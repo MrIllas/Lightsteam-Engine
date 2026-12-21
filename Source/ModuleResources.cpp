@@ -262,11 +262,12 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 {
 	for (int i = 0; i < folder->projectItem.size(); ++i)
 	{
-		// Script metadata and file operations are owned by the editor's document service.
-		if (!_stricmp(folder->projectItem[i]->extension.c_str(), "cs")) continue;
 		if (folder->projectItem[i]->resUuid.empty())
 		{
-			Resource* res = resProps->CreateResource(folder->projectItem[i]->path, GetResourceType(folder->projectItem[i]->extension));
+			// Script metadata and file operations are owned by the editor's document service.
+			const auto type = GetResourceType(folder->projectItem[i]->extension);
+			if (type == RESOURCE_TYPE::SCRIPT) continue;
+			Resource* res = resProps->CreateResource(folder->projectItem[i]->path, type);
 			//Check for meta, if it doesn't has meta file, create it.
 			if (!folder->projectItem[i]->hasMeta)
 			{
@@ -303,40 +304,17 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 
 }
 
-RESOURCE_TYPE ModuleResources::GetResourceType(std::string extension)
+RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
-	switch (str2int(extension.c_str()))
-	{
-		case str2int("dds"):
-		case str2int("DDS"):
-		case str2int("png"):
-		case str2int("PNG"):
-		case str2int("tga"):
-		case str2int("TGA"):
-			return RESOURCE_TYPE::TEXTURE;
-		case str2int("fbx"):
-		case str2int("FBX"):
-		case str2int("dae"):
-		case str2int("DAE"):
-			return RESOURCE_TYPE::MODEL;
-		case str2int("mh"):
-			return RESOURCE_TYPE::MESH;
-		case str2int("sc"):
-		case str2int("SC"):
-			return RESOURCE_TYPE::SCENE;
-		case str2int("lss"):
-		case str2int("LSS"):
-		case str2int("shader"):
-		case str2int("SHADER"):
-			return RESOURCE_TYPE::SHADER;
-		case str2int("material"):
-		case str2int("MATERIAL"):
-		case str2int("mat"):
-		case str2int("MAT"):
-			return RESOURCE_TYPE::MATERIAL;
-		default:
-			return RESOURCE_TYPE::UNKNOWN;
-	}
+	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
+	if (is("cs")) return RESOURCE_TYPE::SCRIPT;
+	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;
+	if (is("shader") || is("lss")) return RESOURCE_TYPE::SHADER;
+	if (is("fbx") || is("dae")) return RESOURCE_TYPE::MODEL;
+	if (is("dds") || is("png") || is("tga")) return RESOURCE_TYPE::TEXTURE;
+	if (is("mh")) return RESOURCE_TYPE::MESH;
+	if (is("sc")) return RESOURCE_TYPE::SCENE;
+	return RESOURCE_TYPE::UNKNOWN;
 }
 
 void ModuleResources::LoadEngineResources()

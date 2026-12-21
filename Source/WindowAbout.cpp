@@ -49,7 +49,7 @@ WindowAbout::~WindowAbout()
 
 void WindowAbout::Update()
 {
-	if (ImGui::Begin("About", &enabled))
+	if (BeginWindow())
 	{
 		ImGui::Text("Lightsteam Engine \n");
 		ImGui::SameLine();

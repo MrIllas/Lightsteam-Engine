@@ -4,7 +4,6 @@
 #include "ModuleScene.h"
 #include "ModuleResources.h"
 #include "GameObject.h"
-#include "ProjectFolder.h"
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
@@ -122,7 +121,7 @@ bool fieldControl(const char* label,const Json& shape,Json& value,const Json& ob
         if (ImGui::BeginDragDropTarget()) {
             if (kind=="resource") {
                 if (auto payload=ImGui::AcceptDragDropPayload("ContentBrowserItem")) {
-                    value=static_cast<const ProjectItem*>(payload->Data)->resUuid;
+                    value=static_cast<const char*>(payload->Data);
                     changed=true;
                 }
             } else if (auto payload=ImGui::AcceptDragDropPayload("Nodes")) {

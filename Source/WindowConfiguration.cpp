@@ -54,7 +54,7 @@ WindowConfiguration::~WindowConfiguration()
 
 void WindowConfiguration::Update()
 {
-	if (ImGui::Begin("Configuration", &enabled))
+	if (BeginWindow())
 	{
 		if (ImGui::CollapsingHeader("Application")) ApplicationHeader();
 		if (ImGui::CollapsingHeader("Native Window")) NativeWindowHeader();

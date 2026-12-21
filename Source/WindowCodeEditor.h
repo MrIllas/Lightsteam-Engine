@@ -28,9 +28,11 @@ public:
     void Dialogs();
 
     void OpenShader(const std::string& uuid);
+    void AssetMoved(const std::string& from, const std::string& to);
     bool PrepareDeleteShader(const std::string& path);
     void OpenScript(const std::string& path, int line = 0, int column = 0);
-    void ManageScript(const std::string& folder, const std::string& path = {}, bool remove = false);
+    void NewBehaviour(const std::string& folder);
+    void DeleteScript(const std::string& path);
     bool Report(const Authoring::Result& result);
     ModuleScene& Scene() const;
 
@@ -92,7 +94,7 @@ private:
 
     std::string notice, description, findText, renameTo;
     std::string destination, origin, request;
-    uint64_t moveRevision = 0;
+    uint64_t deleteRevision = 0;
     double scan = 0, analyzeAt = 0;
     uint64_t observed = 0;
     Authoring::Json status, results = Authoring::Json::array(), choices = Authoring::Json::array();
@@ -105,7 +107,8 @@ private:
 // Entry points shared with the Inspector, Project and editor input tests.
 namespace ScriptUI {
 void open(const std::string& path, int line = 0, int column = 0);
-void manage(const std::string& folder, const std::string& path = {}, bool remove = false);
+void newBehaviour(const std::string& folder);
+void deleteScript(const std::string& path);
 void inspector(ModuleScene&, GameObject&);
 ModuleScene& scene();
 bool report(const Authoring::Result& result);

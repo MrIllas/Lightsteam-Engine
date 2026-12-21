@@ -1,5 +1,6 @@
 #include "Globals.h"
 #include "Authoring.h"
+#include "ProjectCatalog.h"
 #include "LSUUID.h"
 #include "Resource.h"
 #include <set>
@@ -7,6 +8,8 @@
 
 namespace fs=std::filesystem;
 namespace Authoring {
+using Projects::fromUtf8;
+using Projects::utf8;
 Project& project() { static Project instance; return instance; }
 static Result fail(std::string code,std::string message,std::string path={})
 {
@@ -18,19 +21,19 @@ static bool valid(const fs::path& path)
 {
     auto relative=fs::weakly_canonical(fs::absolute(path)).lexically_relative(fs::weakly_canonical(fs::absolute("Assets")));
     return !path.is_absolute() && !relative.empty() && *relative.begin()!=".." && path.extension()==".cs" &&
-        path.generic_string()==path.lexically_normal().generic_string() && path.generic_string().starts_with("Assets/");
+        path.generic_u8string()==path.lexically_normal().generic_u8string() && path.generic_u8string().starts_with(u8"Assets/");
 }
 static std::string source(const std::string& path)
 {
-    auto text=GameFiles::read(path);
+    auto text=GameFiles::read(fromUtf8(path));
     if (text.starts_with("\xef\xbb\xbf")) text.erase(0,3);
     return text;
 }
 static void metadata(const std::string& path,const std::string& id)
 {
-    Json data={{"Type",RESOURCE_TYPE::SCRIPT},{"UUID",id},{"Name",fs::path(path).stem().string()},
+    Json data={{"Type",RESOURCE_TYPE::SCRIPT},{"UUID",id},{"Name",utf8(fromUtf8(path).stem())},
         {"Asset Filepath",path},{"Project Filepath",""},{"Version","1"}};
-    GameFiles::replace(path+".meta",data.dump(2));
+    GameFiles::replace(fromUtf8(path+".meta"),data.dump(2));
 }
 void Project::generateProject()
 {
@@ -84,9 +87,11 @@ Result Project::refresh() try
     if (!initialized && fs::exists(".lightsteam/compile-on-save")) autoCompile=GameFiles::read(".lightsteam/compile-on-save")=="1";
     std::set<std::string> seen,ids;
     if (fs::exists("Assets")) for (auto& f:fs::recursive_directory_iterator("Assets")) {
-        auto path=f.path().generic_string();
-        if (!f.is_regular_file() || _stricmp(f.path().extension().string().c_str(),".cs")) continue;
-        auto meta=path+".meta";
+        if (!f.is_regular_file() || _wcsicmp(f.path().extension().c_str(),L".cs")) continue;
+        // The Library and ImGui use UTF-8 paths with forward slashes.
+        const auto bytes = f.path().generic_u8string();
+        const std::string path(bytes.begin(), bytes.end());
+        const auto meta = fromUtf8(path + ".meta");
         if (!fs::exists(meta)) metadata(path,LS_UUID::Generate());
         auto id=Json::parse(GameFiles::read(meta)).at("UUID").get<std::string>();
         if (id.empty() || !ids.insert(id).second) return fail("LS400","Duplicate or empty script UUID",path);
@@ -116,13 +121,15 @@ Result Project::refresh() try
 
 Result Project::create(std::string path) try
 {
-    if (!main() || !valid(path) || fs::exists(path) || fs::exists(path+".meta") || files.contains(path))
+    const auto file = fromUtf8(path);
+    const auto sidecar = fromUtf8(path + ".meta");
+    if (!main() || !valid(file) || fs::exists(file) || fs::exists(sidecar) || files.contains(path))
         return fail("LS400","Choose an unused .cs path inside Assets",path);
-    auto text=Scripts::invoke({{"tool","template"},{"name",fs::path(path).stem().string()}}).get<std::string>();
+    auto text=Scripts::invoke({{"tool","template"},{"name",utf8(file.stem())}}).get<std::string>();
     auto id=LS_UUID::Generate();
     metadata(path,id);
-    try { GameFiles::replace(path,text); }
-    catch (...) { fs::remove(path+".meta"); throw; }
+    try { GameFiles::replace(file,text); }
+    catch (...) { fs::remove(sidecar); throw; }
     auto result=refresh();
     if (result.ok) result.data={{"path",path},{"id",id}};
     return result;
@@ -140,20 +147,24 @@ Result Project::relocate(std::string path,uint64_t expected,std::string dest) tr
     auto check=refresh();
     if (!check.ok) return check;
     if (!files.contains(path) || files.at(path).revision!=expected || files.at(path).dirty()) return stale(path);
-    if (!valid(dest) || fs::exists(dest) || fs::exists(dest+".meta") || files.contains(dest))
+    const auto file = fromUtf8(path);
+    const auto target = fromUtf8(dest);
+    const auto oldMeta = fromUtf8(path + ".meta");
+    const auto newMeta = fromUtf8(dest + ".meta");
+    if (!valid(target) || fs::exists(target) || fs::exists(newMeta) || files.contains(dest))
         return fail("LS400","Choose an unused .cs path inside Assets",dest);
-    fs::create_directories(fs::path(dest).parent_path());
-    fs::rename(path,dest);
+    fs::create_directories(target.parent_path());
+    fs::rename(file,target);
     try {
-        auto meta=Json::parse(GameFiles::read(path+".meta"));
+        auto meta=Json::parse(GameFiles::read(oldMeta));
         meta["Asset Filepath"]=dest;
-        meta["Name"]=fs::path(dest).stem().string();
-        GameFiles::replace(dest+".meta",meta.dump(2));
-        fs::remove(path+".meta");
+        meta["Name"]=utf8(target.stem());
+        GameFiles::replace(newMeta,meta.dump(2));
+        fs::remove(oldMeta);
     } catch (...) {
-        fs::rename(dest,path);
+        fs::rename(target,file);
         std::error_code ec;
-        fs::remove(dest+".meta",ec);
+        fs::remove(newMeta,ec);
         throw;
     }
     return refresh();
@@ -163,20 +174,23 @@ Result Project::remove(std::string path,uint64_t expected) try
     auto check=refresh();
     if (!check.ok) return check;
     if (!files.contains(path) || files.at(path).revision!=expected || files.at(path).dirty()) return stale(path);
-    auto trash=fs::path(".lightsteam/Trash")/LS_UUID::Generate()/fs::path(path).filename();
+    const auto file = fromUtf8(path);
+    const auto trash = fs::path(".lightsteam/Trash") / LS_UUID::Generate() / file.filename();
+    auto trashMeta = trash;
+    trashMeta += ".meta";
     fs::create_directories(trash.parent_path());
-    fs::rename(path,trash);
-    try { fs::rename(path+".meta",trash.string()+".meta"); }
-    catch (...) { fs::rename(trash,path); throw; }
+    fs::rename(file,trash);
+    try { fs::rename(fromUtf8(path+".meta"),trashMeta); }
+    catch (...) { fs::rename(trash,file); throw; }
     return refresh();
 } catch (const std::exception& e) { return fail("LS500",e.what(),path); }
 Result Project::save(std::string path,uint64_t expected) try
 {
     if (!main() || !files.contains(path) || files.at(path).revision!=expected) return stale(path);
     auto& d=files.at(path);
-    if (d.conflict || !fs::exists(path) || source(path)!=d.disk ||
-        Json::parse(GameFiles::read(path+".meta")).at("UUID")!=d.id) return stale(path);
-    GameFiles::replace(path,d.text);
+    if (d.conflict || !fs::exists(fromUtf8(path)) || source(path)!=d.disk ||
+        Json::parse(GameFiles::read(fromUtf8(path+".meta"))).at("UUID")!=d.id) return stale(path);
+    GameFiles::replace(fromUtf8(path),d.text);
     d.disk=d.text;
     if (autoCompile) compile();
     return success();
@@ -184,9 +198,9 @@ Result Project::save(std::string path,uint64_t expected) try
 Result Project::reload(std::string path,uint64_t expected) try
 {
     if (!main() || !files.contains(path) || files.at(path).revision!=expected) return stale(path);
-    if (!fs::exists(path)) { files.erase(path); ++revision; return success(); }
+    if (!fs::exists(fromUtf8(path))) { files.erase(path); ++revision; return success(); }
     auto disk=source(path);
-    auto id=Json::parse(GameFiles::read(path+".meta")).at("UUID").get<std::string>();
+    auto id=Json::parse(GameFiles::read(fromUtf8(path+".meta"))).at("UUID").get<std::string>();
     files.at(path)={path,id,disk,disk,++revision};
     return success();
 } catch (const std::exception& e) { return fail("LS500",e.what(),path); }

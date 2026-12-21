@@ -1,12 +1,15 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
 #include "ModuleEditor.h"
+#include "LibraryFiles.h"
+#include "ProjectCatalog.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ShaderManager.h"
 #include "GameTime.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
+#include <string_view>
 
 using namespace Authoring;
 using ScriptUI::mark;
@@ -36,10 +39,8 @@ ModuleScene& scene() { return codeEditor().Scene(); }
 bool report(const Result& result) { return codeEditor().Report(result); }
 bool control(Control cmd) { return report(project().control(scene(), cmd)); }
 void open(const std::string& path, int line, int column) { codeEditor().OpenScript(path, line, column); }
-void manage(const std::string& folder, const std::string& path, bool remove)
-{
-    codeEditor().ManageScript(folder, path, remove);
-}
+void newBehaviour(const std::string& folder) { codeEditor().NewBehaviour(folder); }
+void deleteScript(const std::string& path) { codeEditor().DeleteScript(path); }
 } // namespace ScriptUI
 
 WindowCodeEditor::WindowCodeEditor(Application& application) : app(application) { name = "Code Editor"; }
@@ -131,7 +132,7 @@ void WindowCodeEditor::OpenShader(const std::string& uuid)
     const auto path = shader->GetAssetsFile();
     if (!tabs.contains(path)) {
         try {
-            auto text = GameFiles::read(path);
+            auto text = GameFiles::read(Projects::fromUtf8(path));
             auto& tab = tabs.try_emplace(path, false).first->second;
             tab.shaderId = uuid;
             tab.editor.SetText(text);
@@ -143,6 +144,26 @@ void WindowCodeEditor::OpenShader(const std::string& uuid)
         }
     }
     Focus(path, tabs.at(path));
+}
+
+void WindowCodeEditor::AssetMoved(const std::string& from, const std::string& to)
+{
+    // Extract the map node so editor state and the tab's callbacks stay together.
+    const auto remap = [&](std::string& path) {
+        if (LibraryFiles::Contains(from, path)) path.replace(0, from.size(), to);
+    };
+    for (auto it = tabs.begin(); it != tabs.end(); ) {
+        auto current = it++;
+        if (!LibraryFiles::Contains(from, current->first)) continue;
+        auto tab = tabs.extract(current);
+        remap(tab.key());
+        tabs.insert(std::move(tab));
+    }
+    const bool activeMoved = LibraryFiles::Contains(from, activePath);
+    remap(activePath);
+    remap(focus);
+    remap(closing);
+    if (activeMoved) focus = activePath;
 }
 
 bool WindowCodeEditor::PrepareDeleteShader(const std::string& path)
@@ -334,7 +355,7 @@ void WindowCodeEditor::MenuBar(Tab* tab)
     bool file = ImGui::BeginMenu("File");
     mark("FileMenu");
     if (file) {
-        if (ImGui::MenuItem("New behaviour...")) ManageScript("Assets");
+        if (ImGui::MenuItem("New behaviour...")) NewBehaviour("Assets");
         mark("New");
         if (ImGui::BeginMenu("Open")) {
             for (const auto& [path, doc] : project().buffers())
@@ -371,7 +392,7 @@ void WindowCodeEditor::DrawTabs()
     if (ImGui::BeginTabBar("Documents", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll)) {
         for (auto& [path, tab] : tabs) {
             const bool dirty = tab.Dirty(path);
-            const auto title = std::filesystem::path(path).filename().string() + "###" + path;
+            const auto title = Projects::utf8(Projects::fromUtf8(path).filename()) + "###" + path;
             ImGuiTabItemFlags flags = dirty ? ImGuiTabItemFlags_UnsavedDocument : 0;
             if (focus == path) flags |= ImGuiTabItemFlags_SetSelected;
             bool keep = true;
@@ -455,7 +476,7 @@ void WindowCodeEditor::Update()
     }
     ImGuiWindowFlags flags = ImGuiWindowFlags_MenuBar | ImGuiWindowFlags_NoScrollbar;
     if (Dirty()) flags |= ImGuiWindowFlags_UnsavedDocument;
-    if (!ImGui::Begin(name.c_str(), &enabled, flags)) {
+    if (!BeginWindow(flags)) {
         ImGui::End();
         return;
     }
@@ -714,16 +735,22 @@ void WindowCodeEditor::DrawSuggestions(TextEditor& e)
     }
 }
 
-void WindowCodeEditor::ManageScript(const std::string& folder, const std::string& path, bool remove)
+void WindowCodeEditor::NewBehaviour(const std::string& folder)
 {
-    origin = path;
     notice.clear();
-    destination = path.empty() ? folder + "/NewBehaviour.cs" : path;
-    if (!path.empty()) {
-        if (!project().buffers().contains(path)) return;
-        moveRevision = project().buffers().at(path).revision;
-    }
-    request = remove ? "Delete" : path.empty() ? "Create" : "Rename / move";
+    origin.clear();
+    destination = folder + "/NewBehaviour.cs";
+    request = "Create";
+}
+
+void WindowCodeEditor::DeleteScript(const std::string& path)
+{
+    const auto& files = project().buffers();
+    if (!files.contains(path)) return;
+    notice.clear();
+    origin = path;
+    deleteRevision = files.at(path).revision;
+    request = "Delete";
 }
 
 void WindowCodeEditor::AssetDialog()
@@ -734,16 +761,24 @@ void WindowCodeEditor::AssetDialog()
         ImGui::Text("%s %s", request.c_str(), origin.c_str());
         if (request != "Delete") {
             ImGui::TextUnformatted("Project path including .cs");
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
             ImGui::SetNextItemWidth(390);
-            ImGui::InputText("##path", &destination);
+            // Start typing over NewBehaviour without losing the folder or .cs.
+            ImGui::InputText("##path", &destination, ImGuiInputTextFlags_CallbackAlways,
+                [](ImGuiInputTextCallbackData* data) {
+                    const std::string_view path(data->Buf, data->BufTextLen);
+                    if (data->EventActivated && path.ends_with("/NewBehaviour.cs")) {
+                        data->SelectionStart = static_cast<int>(path.find_last_of('/') + 1);
+                        data->SelectionEnd = data->CursorPos = data->BufTextLen - 3;
+                    }
+                    return 0;
+                });
         }
         if (!notice.empty()) ImGui::TextWrapped("%s", notice.c_str());
         bool close = ImGui::Button("Cancel");
         ImGui::SameLine();
         if (ImGui::Button(request.c_str())) {
-            auto r = request == "Delete" ? p.remove(origin, moveRevision)
-                     : origin.empty()    ? p.create(destination)
-                                         : p.relocate(origin, moveRevision, destination);
+            auto r = request == "Delete" ? p.remove(origin, deleteRevision) : p.create(destination);
             if (Report(r)) {
                 if (!origin.empty()) tabs.erase(origin);
                 if (request != "Delete") OpenScript(destination);

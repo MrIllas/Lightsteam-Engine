@@ -2,7 +2,10 @@
 
 #include "Globals.h"
 #include "LSUUID.h"
+#include <cstring>
 #include <filesystem>
+#include <stdexcept>
+#include <unordered_set>
 
 #include "ProjectFolder.h"
 
@@ -10,9 +13,8 @@
 
 void ProjectManager::Init(ProjectFolder& root)
 {
-	PHYSFS_init(nullptr);
-
-
+	if (!PHYSFS_init(nullptr))
+		throw std::runtime_error("Cannot initialize the project filesystem.");
 	if (PHYSFS_setWriteDir(".") == 0)
 		LOG(LOG_TYPE::NONE, "File System error while creating write dir: %s\n", PHYSFS_getLastError());
 
@@ -54,41 +56,37 @@ void ProjectManager::GenerateProject()
 
 void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 {
-	char** aux = PHYSFS_enumerateFiles(folder->path.c_str());
+	char** entries = PHYSFS_enumerateFiles(folder->path.c_str());
+	if (!entries) return;
 
-	std::string extension;
-
-	for (char* c = *aux; c; c = *++aux) {
-		std::string path = folder->path;
-		path += "/";
-		path += c;
-		
-
-		if (folder->ContainsPath(path)) continue; //Continue if the path already exists
-
-
+	std::unordered_set<std::string> known;
+	for (const auto* child : folder->children) known.insert(child->name);
+	for (const auto* file : folder->projectItem) known.insert(file->name);
+	for (char** entry = entries; *entry; ++entry)
+	{
+		const char* name = *entry;
+		if (known.contains(name)) continue;
+		const std::string path = folder->path + "/" + name;
 		if (IsDirectory(path))
 		{
-			ProjectFolder* dir = new ProjectFolder(path, c, folder);
+			ProjectFolder* dir = new ProjectFolder(path, name, folder);
 			folder->children.emplace_back(dir);
-			if (recursive) FolderSystemUpdate(dir);
+			continue;
 		}
-		else
-		{
-			//Get Extension
-			size_t pos = path.find_last_of(".");
-			if (pos != std::string::npos)
-				extension = path.substr(pos + 1);
 
-			if (extension != "meta") //Ignore if extension is meta
-			{
-				std::string meta = path;
-				meta += ".meta";
-
-				folder->projectItem.emplace_back(new ProjectItem(path, c, extension, Exists(meta)));
-			}
-		}
+		// Only the filename contributes an extension, even in dotted folders.
+		const char* dot = std::strrchr(name, '.');
+		const char* extension = dot ? dot + 1 : "";
+		if (_stricmp(extension, "meta") == 0) continue;
+		folder->projectItem.emplace_back(new ProjectItem(path, name, extension, Exists(path + ".meta")));
 	}
+	PHYSFS_freeList(entries);
+	folder->scanned = true;
+
+	// Startup also needs the files in the first level of asset folders.
+	if (recursive)
+		for (auto* child : folder->children)
+			if (!child->scanned) FolderSystemUpdate(child);
 }
 
 bool ProjectManager::Exists(std::string file)
@@ -101,14 +99,12 @@ bool ProjectManager::IsDirectory(std::string dir)
 	return PHYSFS_isDirectory(dir.c_str()) != 0;
 }
 
-bool ProjectManager::CreateDir(std::string dir)
+bool ProjectManager::CreateDir(const std::string& dir)
 {
-	if (!IsDirectory(dir))
-	{
-		PHYSFS_mkdir(dir.c_str());
-		return true;
-	}
-	return false;
+    if (IsDirectory(dir))
+        return false;
+
+    return PHYSFS_mkdir(dir.c_str()) != 0;
 }
 
 bool ProjectManager::RemoveFile(std::string filePath)

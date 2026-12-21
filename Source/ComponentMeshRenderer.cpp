@@ -129,33 +129,17 @@ void ComponentMeshRenderer::MeshDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MeshCFF"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(std::string));
-			std::string item = *static_cast<const std::string*>(payload->Data);
-
-			std::string item2;
-
-			size_t pos = item.find_last_of("/");
-			if (pos != std::string::npos)
+			const auto* id = static_cast<const char*>(payload->Data);
+			auto* resources = ResourceProperties::Instance();
+			if (resources->Find<ResourceMesh>(id))
 			{
-				item2 = item.substr(pos + 1);
-				item.erase(pos);
+				auto* next = static_cast<ResourceMesh*>(resources->LoadResource(id));
+				if (resource) resource->DecreaseRC();
+				resource = next;
 			}
-			
-			ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[item];
-
-			if (resource != nullptr)
-			{
-				/*ResourceModel* currentModel = (ResourceModel*)ResourceProperties::Instance()->resources[mesh->modelUuid];
-				currentModel->meshRendererMap->at(mesh->uuid)->DecreaseRC();*/
-				resource->DecreaseRC();
-			}
-				
-			resource = (ResourceMesh*)ResourceProperties::Instance()->LoadResource(item2);
-
-			//mesh = MeshImporter::ImportMeshFromProject(model, item2);
 		}
+		ImGui::EndDragDropTarget();
 	}
-
 }
 
 void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game)

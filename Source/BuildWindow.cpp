@@ -2,7 +2,7 @@
 #include "Authoring.h"
 #include "ModuleScene.h"
 #include "ModuleResources.h"
-#include "imgui.h"
+#include "ImGuiUtils.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>
@@ -221,7 +221,7 @@ void BuildWindow::draw(ModuleScene& scene)
     if (visible) {
         ImGui::SetNextWindowSize({580, 685}, ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSizeConstraints({455, 320}, {FLT_MAX, FLT_MAX});
-        if (ImGui::Begin("Build Settings", &visible)) options(scene);
+        if (ImGui::BeginEditorWindow("Build Settings", &visible)) options(scene);
         ImGui::End();
     }
     handleDialog(scene);

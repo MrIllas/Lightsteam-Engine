@@ -13,6 +13,7 @@
 #include "ModuleScene.h"
 #include "GameTime.h"
 #include "GameConfig.h"
+#include <sstream>
 
 
 #pragma region Time
@@ -200,13 +201,27 @@ static void UpgradeWindowSettings(pugi::xml_node root)
 		editor.child("Project").set_name("Library");
 }
 
+static bool ReadEditorConfiguration(pugi::xml_document& config)
+{
+	const auto result = config.load_file(CONFIG_FILENAME);
+	auto root = config.child("config");
+	if (!result || !root)
+	{
+		LOG(LOG_TYPE::ERRO, "Cannot read %s: %s", CONFIG_FILENAME,
+			result ? "missing config root" : result.description());
+		return false;
+	}
+	UpgradeWindowSettings(root);
+	if (!root.child("NativeWindow")) root.append_child("NativeWindow");
+	return true;
+}
+
 void Application::LoadEditorConfiguration()
 {
 
 	pugi::xml_document config;
 
-	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
-	UpgradeWindowSettings(config.child("config"));
+	if (!ReadEditorConfiguration(config)) return;
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{
@@ -226,12 +241,11 @@ void Application::SaveEditorConfiguration()
 {
 	pugi::xml_document config;
 
-	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
-	UpgradeWindowSettings(config.child("config"));
+	if (!ReadEditorConfiguration(config)) return;
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{
-		pugi::xml_node data = config.first_child().child(list_modules[i]->name.c_str());
+		pugi::xml_node data = config.child("config").child(list_modules[i]->name.c_str());
 		list_modules[i]->SaveSettingsData(data);
 
 	}
@@ -246,7 +260,16 @@ void Application::SaveEditorConfiguration()
 	limit.attribute("value") = G_Time->frameCap;
 	limit.attribute("enabled") = G_Time->capEnabled;
 
-	config.save_file(CONFIG_FILENAME);
+	try
+	{
+		std::ostringstream xml;
+		config.save(xml);
+		GameFiles::replace(CONFIG_FILENAME, xml.str());
+	}
+	catch (const std::exception& error)
+	{
+		LOG(LOG_TYPE::ERRO, "Cannot save %s: %s", CONFIG_FILENAME, error.what());
+	}
 
 }
 

@@ -21,6 +21,15 @@ struct ResourceProperties
 	Resource* CreateResource(std::string assetsPath, RESOURCE_TYPE type, std::string uuid = "NULL");
 	Resource* LoadResource(const std::string UID);
 
+	// ImGui copies payload bytes. Resolve the UUID at drop time instead of
+	// copying a ProjectItem containing owning strings into the payload.
+	template<class T>
+	T* Find(const char* uuid) const
+	{
+		auto found = resources.find(uuid);
+		return found == resources.end() ? nullptr : dynamic_cast<T*>(found->second);
+	}
+
 	void LoadFileIntoResource(Resource* resource);
 
 	template <class T>
@@ -71,6 +80,7 @@ public:
 
 	void UnloadResource(Resource* resource);
 	void (*importModel)(ResourceModel*) = nullptr;
+	static RESOURCE_TYPE GetResourceType(const std::string& extension);
 
 public:
 	static std::map<std::string, Resource*> resources;
@@ -82,8 +92,6 @@ public:
 private:
 	void ImportFile(Resource* resource);
 	void FolderFileCheck(ProjectFolder* folder, bool fullCheck = false);
-
-	RESOURCE_TYPE GetResourceType(std::string extension);
 
 	void LoadEngineResources();
 

@@ -16,6 +16,7 @@
 #include "Graphics.h"
 #include "NativeWindow/NativeWindowProperties.h"
 int VulkanTest();
+int LibraryTest(bool gpu);
 void ScriptTest(Application& app, int frame);
 void ScriptUiTest(Application& app, int frame);
 bool ValidateCameraImages();
@@ -35,6 +36,8 @@ static int RunEngine(int argc, char** argv)
 	Shader::SetCompiler(Graphics::compile);
 	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::commandLine();
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest();
+	if (argc >= 2 && !strcmp(argv[1], "--library-test"))
+		return LibraryTest(argc == 3 && !strcmp(argv[2], "--gpu"));
     const bool renderOnly = argc == 2 && !strcmp(argv[1], "--vulkan-benchmark-render");
     const bool benchmark = renderOnly || (argc == 2 && !strcmp(argv[1], "--vulkan-benchmark"));
     if (renderOnly) Graphics::setRenderBenchmark();

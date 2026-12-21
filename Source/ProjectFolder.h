@@ -51,7 +51,8 @@ public:
 
 	std::string path;
 	std::string name;
-	ProjectFolder* parent; //If empty it means its root
+	ProjectFolder* parent; // Null for Assets.
+	bool scanned = false;
 
 	std::vector<ProjectFolder*> children;
 

@@ -2,6 +2,7 @@
 
 #include <string>
 #include "../Module.h"
+#include "WindowPlacement.h"
 #include <SDL3/SDL.h>
 
 struct NativeWindowProperties;
@@ -25,6 +26,7 @@ public:
 	void LoadSettingsData(pugi::xml_node& load) override;
 
 private:
+	WindowPlacement placement{1600, 900};
 	NativeWindowProperties* nativeWindowProps = nullptr;
 
 };

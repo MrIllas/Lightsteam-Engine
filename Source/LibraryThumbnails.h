@@ -1,0 +1,37 @@
+#pragma once
+#include "Graphics.h"
+#include <filesystem>
+#include <unordered_map>
+
+class ResourceTexture;
+
+// Only handles created by this cache are owned here. Scene textures are borrowed
+// for the current draw call and remain under resource reference counting.
+class LibraryThumbnails
+{
+public:
+	struct Preview
+	{
+		Graphics::Handle handle = 0;
+		int width = 0, height = 0;
+		bool flipY = false;
+	};
+
+	void BeginFrame();
+	Preview Get(ResourceTexture& resource);
+	void Remove(const std::string& id);
+	void Clear();
+
+private:
+	struct Cached
+	{
+		Preview preview;
+		std::filesystem::file_time_type modified;
+		uint64_t lastUsed = 0;
+		double checkAfter = 0;
+	};
+
+	std::unordered_map<std::string, Cached> cache;
+	uint64_t frame = 0;
+	int remaining = 0;
+};

@@ -1,48 +1,37 @@
-#include "Graphics.h"
 #include "WindowCodeEditor.h"
 #include "WindowLibrary.h"
-#include <stdint.h>
 
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
+#include "ProjectCatalog.h"
 #include "ProjectFolder.h"
 #include "ProjectManager.h"
 
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
-#include "ImGuiUtils.h"
 
-#include "ResourceModel.h"
-#include "ResourceMesh.h"
-
-#include "MeshImporter.h"
-#include "MeshRenderer.h"
+#include "LibraryThumbnails.h"
 
 #include "BaseShaders.h"
 
-WindowLibrary::WindowLibrary(bool enabled) : Window(enabled)
+#include <algorithm>
+#include <filesystem>
+#include <shlobj.h>
+
+#pragma region Window lifecycle
+
+WindowLibrary::WindowLibrary(LibraryThumbnails& thumbnails, bool enabled) : Window(enabled), thumbnails(thumbnails)
 {
 	name = "Library";
 }
 
-WindowLibrary::~WindowLibrary()
-{
-	RELEASE(package);
-}
-
 void WindowLibrary::Start()
 {
-	fsIntance = FileSystemProperties::Instance();
-	sInstance = SceneProperties::Instance();
+	fsInstance = FileSystemProperties::Instance();
 	resInstance = ResourceProperties::Instance();
-
-	currentFolder = fsIntance->rootFolder;
-	fsIntance->currentFolder = currentFolder;
-
-	leftWin = 0;
-	rightWin = 0;
+	NavigateTo(*fsInstance->rootFolder);
 }
 
 void WindowLibrary::Update()
@@ -59,356 +48,488 @@ void WindowLibrary::Update()
 		}
 	}
 
-	if (ImGui::Begin(name.c_str(), &enabled))
+	if (BeginWindow())
 	{
-		
-		ImVec2 winSize = ImGui::GetContentRegionAvail();
-		leftWin = 150;
-		rightWin = winSize.x;// -150;
-		
-		
+		SynchronizeScripts();
 
-		/*ImGui::DrawSplitter(0, 10, &leftWin, &rightWin, 150, 200);*/
-		
-		/*if (leftWin > 0.0f)
+		const float width = ImGui::GetContentRegionAvail().x;
+		if (width >= 340)
 		{
-			Hierarchy();
-		}*/
-
-		/*ImGui::SameLine();*/
-
-		/*if (rightWin > 0.0f)
-		{*/
-			BoxView();
-
-			RightClickMenuContextWindow();
-		//}
-
+			DrawTreeView(width);
+			ImGui::SameLine(0, 5);
+		}
+		DrawBoxGrid();
 		PopUpFileName();
+		RenameDialog();
 
+		// Commit only after the tree and grid have released their iterators.
+		if (pendingDelete)
+		{
+			DeleteResource(pendingDelete);
+			pendingDelete = nullptr;
+		}
+
+		if (dropFolder)
+		{
+			for (auto& move : dragged) move.destination = dropFolder;
+			moveError = ApplyMoves(dragged);
+			if (!moveError.empty()) ImGui::OpenPopup("Cannot move assets");
+			dropFolder = nullptr;
+		}
+
+		if (!ImGui::GetDragDropPayload()) dragged.clear();
+
+		if (nextFolder)
+		{
+			NavigateTo(*nextFolder);
+			nextFolder = nullptr;
+		}
+
+		if (ImGui::BeginPopupModal("Cannot move assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::PushTextWrapPos(420);
+			ImGui::TextUnformatted(moveError.c_str());
+			ImGui::PopTextWrapPos();
+			
+			if (ImGui::Button("OK")) 
+				ImGui::CloseCurrentPopup();
+			
+			ImGui::EndPopup();
+		}
 	}
 	ImGui::End();
-
-	fsIntance->currentFolder = currentFolder;
 }
 
-void WindowLibrary::Hierarchy()
+#pragma endregion
+
+#pragma region File types and capabilities
+
+const std::string& WindowLibrary::Entry::Path() const
 {
-	if (ImGui::BeginChild("Library##Hierarchy", ImVec2(leftWin, 0), true))
+	return item ? item->path : folder.path;
+}
+
+WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
+{
+	switch (ModuleResources::GetResourceType(item.extension))
 	{
-		for (int i = 0; i < currentFolder->children.size(); ++i)
-		{
-			ImGui::Text(currentFolder->children[i]->name.c_str());
-		}
+	case RESOURCE_TYPE::SCRIPT:   
+		return FileType::Script;
+
+	case RESOURCE_TYPE::MATERIAL: 
+		return FileType::Material;
+
+	case RESOURCE_TYPE::SHADER:   
+		return FileType::Shader;
+
+	case RESOURCE_TYPE::MODEL:    
+		return FileType::Model;
+
+	case RESOURCE_TYPE::MESH:     
+		return FileType::Mesh;
+
+	case RESOURCE_TYPE::TEXTURE:  
+		return FileType::Texture;
+
+	case RESOURCE_TYPE::SCENE:    
+		return FileType::Scene;
+
+	default:                      
+		return FileType::Unknown;
 	}
-	ImGui::EndChild();
 }
 
-static bool LibraryIconButton(const char* id, const char* label, float size, bool flip = false)
+WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 {
-	auto texture = ImGui::GetCurrentContext()->GetLabelIcon(label);
-	if (!texture) return ImGui::Button(id, {size, size});
-	return ImGui::ImageButton(id, texture, {size, size}, {0, flip ? 1.f : 0.f},
-		{1, flip ? 0.f : 1.f}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text));
-}
-
-void WindowLibrary::BoxView()
-{
-	static float padding = 12.0f; // 8.0f;
-	static float itemSize = 64;//64;
-	float cellSize = itemSize + padding;
-
-	if (ImGui::BeginChild("Library##BoxView", ImVec2(rightWin, 0), true))
+	switch (type)
 	{
-		float panelWidth = ImGui::GetContentRegionAvail().x;
-		int columnCount = (int)(panelWidth / (cellSize + padding*2));
-
-		if (columnCount <= 0) columnCount = 1;
-
-		ImGui::Columns(columnCount, 0, false);
-
-		//Go to previous folder topping the root Project folder
-		if (currentFolder != fsIntance->rootFolder)
+	case FileType::Background:
+		return
 		{
-			if (LibraryIconButton("iconBack", "Back", cellSize, true)) currentFolder = currentFolder->parent;
-			ImGui::NextColumn();
-		}
+			.canCreate = true
+		};
 
-        auto& scripts=Authoring::project().buffers();
-        // Keep script files in sync without invalidating the resource manager's cached non-script items.
-        std::erase_if(currentFolder->projectItem,[&](ProjectItem* item){
-            if (_stricmp(item->extension.c_str(),"cs") || scripts.contains(item->path)) return false;
-            delete item;
-            return true;
-        });
-        static std::vector<std::string> scanned;
-        std::vector<std::string> paths;
-        for (auto& [path,d]:scripts) paths.push_back(path);
-        if (scanned!=paths) {
-            ProjectManager::FolderSystemUpdate(currentFolder);
-            scanned=std::move(paths);
-        }
-		//Iterate folders
-		for (int i = 0; i < currentFolder->children.size(); ++i)
-		{
-			//if (currentFolder->children[i]->name == "Primitives") continue;
+	case FileType::Folder:
+		return 
+		{ .canOpen = true, 
+			.canCreate = true, 
+			.canRename = true, 
+			.canDrag = true 
+		};
 
-			if (LibraryIconButton(currentFolder->children[i]->name.c_str(), "Library", cellSize))
-			{
-				ProjectManager::FolderSystemUpdate(currentFolder->children[i]);
-				resInstance->requestFolderFileCheck = true;
-				currentFolder = currentFolder->children[i];
-			}
-			else ImGui::Text(currentFolder->children[i]->name.c_str());
-			ImGui::NextColumn();
-		}
+	case FileType::Script:
+		return 
+		{ .icon = "Library.CSharp", 
+			.canOpen = true, 
+			.canRename = true, 
+			.canDelete = true, 
+			.canDrag = true 
+		};
 
-		//Iterate files
-		for (int k = 0; k < currentFolder->projectItem.size(); ++k)
-		{
-			ImGui::PushID(k);
-			auto script=scripts.contains(currentFolder->projectItem[k]->path);
-			const auto& extension = currentFolder->projectItem[k]->extension;
-			const char* icon = "Library.Default";
-			if (!_stricmp(extension.c_str(), "cs")) icon = "Library.CSharp";
-			else if (!_stricmp(extension.c_str(), "material")) icon = "Library.Material";
-			if (LibraryIconButton("##asset", icon, cellSize))
-			{
-				switch (str2int(currentFolder->projectItem[k]->extension.c_str()))
-				{
-					case str2int("dds"):
-					case str2int("png"):
-						break;
-					case str2int("fbx"):
-					case str2int("FBX"):
-					case str2int("dae"):
-					case str2int("DAE"):
-						currentFolder->projectItem[k]->active = !currentFolder->projectItem[k]->active;
-						break;
-					default:
-						
-						break;
-				}
-			}
+	case FileType::Shader:
+		return 
+		{ 
+			.canOpen = true, 
+			.canRename = true, 
+			.canDelete = true, 
+			.canDrag = true 
+		};
 
+	case FileType::Model:
+		return 
+		{ 
+			.canRename = true, 
+			.canDelete = true, 
+			.canExpand = true, 
+			.canDrag = true 
+		};
 
-			if (ImGui::IsItemHovered())
-			{ //Hover tooltip
-				ImGui::SetTooltip(currentFolder->projectItem[k]->name.c_str());
+	case FileType::Material:
+		return 
+		{ 
+			.icon = "Library.Material", 
+			.canRename = true, 
+			.canDelete = true, 
+			.canDrag = true 
+		};
 
-				if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-				{
-					auto item = currentFolder->projectItem[k];
-					if (script) ScriptUI::open(item->path);
-					else if (!_stricmp(item->extension.c_str(), "shader") || !_stricmp(item->extension.c_str(), "lss"))
-						EditorProperties::Instance()->codeEditor->OpenShader(item->resUuid);
-				}
-			}
+	case FileType::Mesh:
+	case FileType::Texture:
+	case FileType::Scene:
 
-			//POPUP MENU over item
-			if (RightClickMenuContextItem(currentFolder->projectItem[k])<0) {
-                ImGui::PopID(); --k; continue;
-            }
-
-			//Drag
-			if (ImGui::BeginDragDropSource())
-			{
-				if (script) {
-                    auto& path=currentFolder->projectItem[k]->path;
-                    ImGui::SetDragDropPayload("ScriptPath",path.c_str(),path.size()+1);
-                } else ImGui::SetDragDropPayload("ContentBrowserItem", currentFolder->projectItem[k], sizeof(ProjectItem));
-				
-				std::string tooltip = "Dragging ";
-				tooltip += currentFolder->projectItem[k]->name;
-				ImGui::Text(tooltip.c_str());
-
-				ImGui::EndDragDropSource();
-			}
-
-			ImGui::Text(currentFolder->projectItem[k]->name.c_str());
-			if (currentFolder->projectItem[k]->active) ExecuteItemActive(currentFolder->projectItem[k], cellSize);
-
-		
-
-			ImGui::NextColumn();
-			ImGui::PopID();
-		}
-
-		ImGui::Columns(1);
-		//Options
-
-		/*ImGui::SliderFloat("Zoom", &itemSize, 16, 128, "%.0f");
-		ImGui::SliderFloat("Pad", &padding, 0, 32);*/
-
+	case FileType::Unknown:
+		return 
+		{ 
+			.canRename = true, 
+			.canDelete = true, 
+			.canDrag = true 
+		};
 	}
-	ImGui::EndChild();
+	return {};
 }
 
+#pragma endregion
 
-void WindowLibrary::ExecuteItemActive(ProjectItem* item, float cellSize)
+#pragma region File operations
+
+void WindowLibrary::NavigateTo(ProjectFolder& folder)
 {
-	ResourceModel* res = (ResourceModel*)ResourceProperties::Instance()->resources[item->resUuid];
+	currentFolder = &folder;
+	fsInstance->currentFolder = currentFolder;
+	ProjectManager::FolderSystemUpdate(currentFolder);
+	resInstance->requestFolderFileCheck = true;
+	search.clear();
+	gridDirty = true;
+	ClearSelection();
+	scrollToTop = true;
+	revealCurrent = true;
+}
 
-	for (ResourceMesh* mesh : res->meshes)
-	{
-		//if (mesh.second != nullptr)
-		//{
-			ImGui::NextColumn();
-			
-			std::string auxStr = mesh->GetUUID();
-			if (ImGui::Button(auxStr.c_str(), {cellSize, cellSize}))
-			{
-				
-			}
-
-			if (ImGui::BeginDragDropSource())
-			{
-				if (package != nullptr) RELEASE(package);
-
-				package = new std::string(res->GetUUID());
-				package->append("/");
-				package->append(auxStr);
-
-				ImGui::SetDragDropPayload("MeshCFF", package, sizeof(std::string));
-
-				std::string tooltip = "Dragging ";
-				tooltip += mesh->GetProjectFile();
-				ImGui::Text(tooltip.c_str());
-
-				ImGui::EndDragDropSource();
-			}
-
-		//}
-	}
+void WindowLibrary::SynchronizeScripts()
+{
+	const auto& project = Authoring::project();
+	if (!gridDirty && scriptVersion == project.version()) 
+		return;
 	
-}
+	scriptVersion = project.version();
+	const auto& scripts = project.buffers();
 
-int WindowLibrary::RightClickMenuContextItem(ProjectItem* item)
-{
-	if (ImGui::IsPopupOpen("ProjectItemMenu##Window")) return 0;
-	int toReturn = 0;
+	// Keep script files in sync without invalidating the resource manager's cached non-script items.
+	std::erase_if(currentFolder->projectItem, [&](ProjectItem* item) {
+		if (GetFileType(*item) != FileType::Script || scripts.contains(item->path)) return false;
+		selected.erase(item->path);
+		gridDirty = true;
+		delete item;
+		return true;
+	});
 
-	bool pop = ImGui::BeginPopupContextItem("ProjectItemMenu##Item", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
+	std::vector<std::string> paths;
 
-	if (pop)
-	{
-		toReturn = RightClickMenuContent(item);
-
-		ImGui::EndPopup();
-	}
-
-	return toReturn;
-}
-
-int WindowLibrary::RightClickMenuContextWindow()
-{
-	if (ImGui::IsPopupOpen("ProjectItemMenu##Item")) return 0;
-	int toReturn = 0;
-
-	bool pop = ImGui::BeginPopupContextItem("ProjectItemMenu##Window", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
+	for (const auto& [path, document] : scripts) 
+		paths.push_back(path);
 	
-	if (pop)
+	if (scannedScripts != paths)
 	{
-		toReturn = RightClickMenuContent();
-		
-		ImGui::EndPopup();
+		ProjectManager::FolderSystemUpdate(currentFolder);
+		scannedScripts = std::move(paths);
+		resInstance->requestFolderFileCheck = true;
 	}
-
-	return toReturn;
 }
 
-
-int WindowLibrary::RightClickMenuContent(ProjectItem* item)
+void WindowLibrary::OpenEntry(const Entry& entry)
 {
-
-    if (item && !_stricmp(item->extension.c_str(),"cs")) {
-        if (ImGui::MenuItem("Open C#")) ScriptUI::open(item->path);
-        if (ImGui::MenuItem("Rename / move...")) ScriptUI::manage(currentFolder->path,item->path);
-        if (ImGui::MenuItem("Delete...")) ScriptUI::manage(currentFolder->path,item->path,true);
-        return 0;
-    }
-	if (ImGui::MenuItem("DELETE", 0, false, item && !ScriptUI::scene().Playing()))
+	switch (entry.type)
 	{
-		if (!EditorProperties::Instance()->codeEditor->PrepareDeleteShader(item->path)) return 0;
-		LOG(LOG_TYPE::ATTENTION, "DELETE PROJECT ITEM %s", item->name.c_str());
+	case FileType::Folder:
+		nextFolder = &entry.folder;
+		break;
+	case FileType::Script:
+		ScriptUI::open(entry.Path());
+		break;
+	case FileType::Shader:
+		EditorProperties::Instance()->codeEditor->OpenShader(entry.item->resUuid);
+		break;
+	}
+}
 
-		std::map<std::string, Resource*>::iterator iterator = resInstance->resources.find(item->resUuid);
-		Resource* resource = iterator->second; // Need a pointer var for RELEASE.
+Resource* WindowLibrary::FindResource(const ProjectItem& item) const
+{
+	const auto it = resInstance->resources.find(item.resUuid);
+	if (it == resInstance->resources.end() || !it->second || it->second->GetAssetsFile() != item.path)
+		return nullptr;
+	
+	return it->second;
+}
 
-		ProjectManager::RemoveFile(iterator->second->GetProjectFile());
-		ProjectManager::RemoveFile(iterator->second->GetAssetsFile());
-		ProjectManager::RemoveFile(item->GetMeta());
-		
-		currentFolder->projectItem.erase(std::find(currentFolder->projectItem.begin(), currentFolder->projectItem.end(), item));
+void WindowLibrary::DeleteResource(ProjectItem* item)
+{
+	Resource* resource = FindResource(*item);
+	if (!resource)
+		return;
 
-		resInstance->resources.erase(iterator);
+	if (resource->GetType() == RESOURCE_TYPE::SHADER &&
+		!EditorProperties::Instance()->codeEditor->PrepareDeleteShader(item->path)) return;
 
-		RELEASE(item);
+	if (!ProjectManager::RemoveFile(item->path)) return;
+	const auto cache = resource->GetProjectFile();
+	if (!cache.empty() && ProjectManager::Exists(cache)) ProjectManager::RemoveFile(cache);
+	if (ProjectManager::Exists(item->GetMeta())) ProjectManager::RemoveFile(item->GetMeta());
 
-		//The delete of resources is handled by a vector on the next iterator iterator. 
-		//PlanDelete() method only tells the pointes on the components that they should nullptr themselves.
-		//Component's pointer = nullptr -> End of engine iteration -> Delete of pointers from memory
-		resource->PlanDelete();
-		resInstance->planDeleteLib.push_back(resource);
+	thumbnails.Remove(item->resUuid);
+	gridDirty = true;
+	selected.erase(item->path);
+	resInstance->resources.erase(item->resUuid);
+	std::erase(currentFolder->projectItem, item);
+	delete item;
 
-		return -1;
+	// Detach live references now. ModuleResources releases the resource next frame.
+	resource->PlanDelete();
+	resInstance->planDeleteLib.push_back(resource);
+}
+
+#pragma endregion
+
+#pragma region Rename and move
+
+void WindowLibrary::BeginRename(const Entry& entry)
+{
+	rename = {};
+	rename.parent = entry.item ? &entry.folder : entry.folder.parent;
+	rename.path = entry.Path();
+	rename.name = entry.item ? entry.item->name : entry.folder.name;
+	if (entry.item && !entry.item->extension.empty())
+	{
+		rename.suffix = "." + entry.item->extension;
+		rename.name.resize(rename.name.size() - rename.suffix.size());
+	}
+	rename.open = true;
+}
+
+void WindowLibrary::RenameDialog()
+{
+	if (rename.open)
+	{
+		ImGui::OpenPopup("Rename");
+		rename.open = false;
+	}
+	if (!ImGui::BeginPopupModal("Rename", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+	ImGui::TextUnformatted(rename.path.c_str());
+	
+	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+	ImGui::SetNextItemWidth(300);
+	const bool enter = ImGui::InputText("##name", &rename.name,
+		ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
+	
+	if (ImGui::IsItemEdited()) rename.error.clear();
+	
+	if (!rename.suffix.empty())
+	{
+		ImGui::SameLine();
+		ImGui::TextUnformatted(rename.suffix.c_str());
 	}
 
-	if (ImGui::BeginMenu("Create"))
+	const std::string filename = rename.name + rename.suffix;
+	const bool valid = LibraryFiles::ValidName(rename.name) && LibraryFiles::ValidName(filename);
+	if (!valid) ImGui::TextUnformatted("Enter a valid name without a path.");
+	else if (!rename.error.empty()) ImGui::TextWrapped("%s", rename.error.c_str());
+
+	if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+	ImGui::SameLine();
+	ImGui::BeginDisabled(!valid);
+	if (ImGui::Button("Rename") || (valid && enter))
 	{
-		/*if (ImGui::MenuItem("Folder", 0, false))
-		{
-			ProjectManager::CreateDir("dir");
-		}*/
+		LibraryFiles::Move change{ rename.parent, rename.path, rename.parent, filename };
+		rename.error = change.source == change.Target() ? "" : ApplyMoves({ change });
+		if (rename.error.empty()) ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndDisabled();
+	ImGui::EndPopup();
+}
 
-        if (ImGui::MenuItem("C# behaviour...")) ScriptUI::manage(currentFolder->path);
-		if (ImGui::MenuItem("Material", 0, false))
+std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& moves)
+{
+	if (ScriptUI::scene().Playing()) return "Stop Play before moving assets.";
+	const auto error = LibraryFiles::Apply(moves, *resInstance);
+	if (!error.empty()) return error;
+
+	ClearSelection();
+	gridDirty = true;
+	for (const auto& move : moves)
+	{
+		EditorProperties::Instance()->codeEditor->AssetMoved(move.source, move.Target());
+		if (move.destination == currentFolder) selected.insert(move.Target());
+	}
+	revealCurrent = true;
+	return {};
+}
+
+#pragma endregion
+
+#pragma region Right-click menu
+
+void WindowLibrary::RightClickMenu(const Entry& entry)
+{
+	constexpr auto flags = ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverExistingPopup;
+	const bool open = entry.type == FileType::Background
+		? ImGui::BeginPopupContextWindow("LibraryMenu", flags | ImGuiPopupFlags_NoOpenOverItems)
+		: ImGui::BeginPopupContextItem("LibraryMenu", flags);
+	if (!open) return;
+
+	const auto& options = entry.options;
+	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);
+	if (options.canCreate) DrawNewMenu(entry.folder);
+	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
+		gridDirty = true;
+
+	if (options.canOpen || options.canCreate || options.canExpand) ImGui::Separator();
+	DrawPathActions(entry);
+
+	const bool renameable = options.canRename && (entry.item || entry.folder.parent);
+	if (renameable || options.canDelete) ImGui::Separator();
+	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::scene().Playing()))
+		BeginRename(entry);
+
+	if (options.canDelete)
+	{
+		const bool script = entry.type == FileType::Script;
+		const bool canDelete = !ScriptUI::scene().Playing() && (script || FindResource(*entry.item));
+		if (ImGui::MenuItem(script ? "Delete..." : "Delete", nullptr, false, canDelete))
 		{
-			newFileData = NewFileData("NewMaterialFile", ".material", "");
+			if (script) ScriptUI::deleteScript(entry.Path());
+			else pendingDelete = entry.item;
 		}
+	}
+	ImGui::EndPopup();
+}
 
-		if (ImGui::MenuItem("Shader", 0, false))
-		{
-			newFileData = NewFileData("NewShaderFile", ".shader", InEngineShaders::newShaderTextFile);
-		}
-
-		ImGui::EndMenu();
+static bool ShowInExplorer(const std::filesystem::path& path, bool selectItem)
+{
+	if (!selectItem)
+	{
+		if (!std::filesystem::is_directory(path)) return false;
+		return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 	}
 
-	return 0;
+	const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+	if (FAILED(init) && init != RPC_E_CHANGED_MODE) return false;
+
+	PIDLIST_ABSOLUTE target = nullptr;
+	HRESULT result = SHParseDisplayName(path.c_str(), nullptr, &target, 0, nullptr);
+	if (SUCCEEDED(result))
+	{
+		// With a zero count, the shell selects this item in its parent folder.
+		result = SHOpenFolderAndSelectItems(target, 0, nullptr, 0);
+		CoTaskMemFree(target);
+	}
+	if (SUCCEEDED(init)) CoUninitialize();
+	return SUCCEEDED(result);
+}
+
+void WindowLibrary::DrawPathActions(const Entry& entry)
+{
+	const bool show = ImGui::MenuItem("Show in Explorer");
+	const bool copy = ImGui::MenuItem("Copy Path");
+	if (!show && !copy) return;
+
+	try
+	{
+		auto path = std::filesystem::absolute(Projects::fromUtf8(entry.Path()));
+		path.make_preferred();
+		if (copy) ImGui::SetClipboardText(Projects::utf8(path).c_str());
+		if (show && !ShowInExplorer(path, entry.type != FileType::Background))
+			LOG(LOG_TYPE::ERRO, "Could not show '%s' in Explorer.", entry.Path().c_str());
+	}
+	catch (const std::exception& error)
+	{
+		LOG(LOG_TYPE::ERRO, "Cannot resolve '%s': %s", entry.Path().c_str(), error.what());
+	}
+}
+
+#pragma endregion
+
+#pragma region File creation
+
+void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
+{
+	// ImGui subtracts ItemInnerSpacing.x from the parent edge for submenus.
+	// Reverse that overlap only while positioning New, on either side.
+	ImGui::PushStyleVarX(ImGuiStyleVar_ItemInnerSpacing, -3.0f);
+	const bool open = ImGui::BeginMenu("New");
+	ImGui::PopStyleVar();
+	if (!open) return;
+
+	if (ImGui::MenuItem("Folder"))
+		newFileData = { FileType::Folder, &folder, "New Folder", true };
+	if (ImGui::MenuItem("Behaviour..."))
+		ScriptUI::newBehaviour(folder.path);
+	if (ImGui::MenuItem("Material"))
+		newFileData = { FileType::Material, &folder, "NewMaterialFile", true };
+	if (ImGui::MenuItem("Shader"))
+		newFileData = { FileType::Shader, &folder, "NewShaderFile", true };
+
+	ImGui::EndMenu();
 }
 
 void WindowLibrary::PopUpFileName()
 {
-	if (newFileData.openPopUp) ImGui::OpenPopup("PopUpFileName");
-	else return;
-	
-	std::string pathfile = currentFolder->path;
-	pathfile += "/";
-
-
-	if (ImGui::BeginPopup("PopUpFileName", ImGuiWindowFlags_AlwaysAutoResize))
+	if (newFileData.openPopup)
 	{
-		ImGui::InputText(newFileData.extension.c_str(), &newFileData.placeHolderName, ImGuiInputTextFlags_AutoSelectAll);
-
-		if (ImGui::Button("Cancel"))
-		{
-			newFileData.openPopUp = false;
-		}
-
-		ImGui::SameLine(0, 4);
-
-		if (ImGui::Button("Create"))
-		{
-			pathfile += newFileData.placeHolderName + newFileData.extension;
-			ProjectManager::SaveJSON(pathfile, newFileData.buffer);
-
-			ProjectManager::FolderSystemUpdate(currentFolder);
-			resInstance->requestFolderFileCheck = true;
-			newFileData.openPopUp = false;
-		}
-		
-
-		ImGui::EndPopup();
+		ImGui::OpenPopup("PopUpFileName");
+		newFileData.openPopup = false;
 	}
+	if (!ImGui::BeginPopup("PopUpFileName", ImGuiWindowFlags_AlwaysAutoResize)) return;
+
+	const bool folder = newFileData.type == FileType::Folder;
+	const bool shader = newFileData.type == FileType::Shader;
+	const char* extension = folder ? "" : shader ? ".shader" : ".material";
+	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
+	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+	ImGui::InputText("##Name", &newFileData.name, ImGuiInputTextFlags_AutoSelectAll);
+
+	const auto& name = newFileData.name;
+	const auto path = newFileData.folder->path + "/" + name + extension;
+	const bool valid = LibraryFiles::ValidName(name);
+	const bool exists = valid && (ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"));
+	if (!valid) ImGui::TextUnformatted("Enter a valid name without a path.");
+	if (exists) ImGui::TextUnformatted("That name is already in use.");
+	if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+	ImGui::SameLine(0, 4);
+	ImGui::BeginDisabled(!valid || exists);
+	if (ImGui::Button("Create"))
+	{
+		if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
+		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
+		if (created)
+		{
+			ProjectManager::FolderSystemUpdate(newFileData.folder);
+			if (newFileData.folder == currentFolder) resInstance->requestFolderFileCheck = true;
+			else resInstance->requestFullFolderFileCheck = true;
+			ImGui::CloseCurrentPopup();
+		}
+	}
+	ImGui::EndDisabled();
+	ImGui::EndPopup();
 }
+
+#pragma endregion

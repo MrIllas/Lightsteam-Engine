@@ -148,7 +148,7 @@ bool ModuleEditor::Start()
 	windowGameCount = windows.size() - 1;
 	windows.emplace_back(new WindowHierarchy());
 	windows.emplace_back(new WindowInspector());
-	windows.emplace_back(new WindowLibrary());
+	windows.emplace_back(new WindowLibrary(thumbnails));
 	eProps->codeEditor = new WindowCodeEditor(*App);
 	windows.emplace_back(eProps->codeEditor);
 		//Always last on this order
@@ -174,6 +174,7 @@ bool ModuleEditor::CleanUp()
 	for (auto handle : iconTextures) Graphics::destroy(handle);
 	iconTextures.clear();
 	icons.clear();
+	thumbnails.Clear();
 	Graphics::shutdownUI();
 	ImGui::DestroyContext();
 

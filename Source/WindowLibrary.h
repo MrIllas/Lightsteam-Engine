@@ -1,63 +1,149 @@
 #pragma once
 #include "Window.h"
+#include "LibraryFiles.h"
+#include <set>
+#include <vector>
+
+class LibraryThumbnails;
+class ResourceMesh;
 
 struct FileSystemProperties;
-struct SceneProperties;
 struct ResourceProperties;
+class Resource;
 class ProjectFolder;
 struct ProjectItem;
-
-typedef unsigned int uint;
-
-struct NewFileData
-{
-	NewFileData(){};
-	NewFileData(std::string placeHolderName, std::string extension, std::string buffer)
-	{
-		this->placeHolderName = placeHolderName;
-		this->extension = extension;
-		this->buffer = buffer;
-		openPopUp = true;
-	}
-
-	std::string placeHolderName;
-	std::string extension;
-	std::string buffer;
-	bool openPopUp = false;
-};
 
 class WindowLibrary : public Window
 {
 public:
-	WindowLibrary(bool enabled = false);
-	~WindowLibrary();
+#pragma region Window lifecycle
 
-	void Start();
-	
-	void Update();
-	
+	explicit WindowLibrary(LibraryThumbnails& thumbnails, bool enabled = false);
+
+	void Start() override;
+	void Update() override;
+
+#pragma endregion
+
 private:
-	void Hierarchy();
-	void BoxView();
+#pragma region File types and capabilities
 
-	void ExecuteItemActive(ProjectItem* item, float cellSize);
+	enum class FileType
+	{
+		Background, Folder, Script, Material, Shader, Model, Mesh, Texture, Scene, Unknown
+	};
 
-	int RightClickMenuContextItem(ProjectItem* item);
-	int RightClickMenuContextWindow();
-	int RightClickMenuContent(ProjectItem* item = nullptr);
+	struct FileOptions
+	{
+		const char* icon = "Library.Default";
+		bool canOpen = false;
+		bool canCreate = false;
+		bool canRename = false;
+		bool canDelete = false;
+		bool canExpand = false;
+		bool canDrag = false;
+	};
 
+	static FileType GetFileType(const ProjectItem& item);
+	static FileOptions OptionsFor(FileType type);
+
+	struct Entry
+	{
+		FileType type;
+		ProjectFolder& folder; // The selected folder, or the containing folder for a file.
+		ProjectItem* item = nullptr;
+		ResourceMesh* mesh = nullptr; // Expanded submesh, owned by its model.
+		FileOptions options = OptionsFor(type);
+
+		const std::string& Path() const;
+	};
+
+#pragma endregion
+
+#pragma region Drawing
+
+	void DrawTreeView(float width);
+	void DrawFolderNode(ProjectFolder& folder);
+	void DrawBoxGrid();
+	void DrawToolbar();
+	void DrawAssetGrid();
+	std::vector<Entry> VisibleEntries() const;
+	void DrawTile(const std::vector<Entry>& entries, int index);
+	void DrawPreview(const Entry& entry, ImVec2 position);
+	void Select(const std::vector<Entry>& entries, int index);
+	void ClearSelection();
+	void DragSource(const Entry& entry);
+	void DropTarget(ProjectFolder& folder);
+
+#pragma endregion
+
+#pragma region File operations
+
+	void NavigateTo(ProjectFolder& folder);
+	void SynchronizeScripts();
+	void BeginRename(const Entry& entry);
+	void RenameDialog();
+	std::string ApplyMoves(const std::vector<LibraryFiles::Move>& moves);
+	void OpenEntry(const Entry& entry);
+	Resource* FindResource(const ProjectItem& item) const;
+	void DeleteResource(ProjectItem* item);
+
+#pragma endregion
+
+#pragma region Right-click menu
+
+	void RightClickMenu(const Entry& entry);
+	void DrawPathActions(const Entry& entry);
+
+#pragma endregion
+
+#pragma region File creation
+
+	struct NewFileData
+	{
+		FileType type = FileType::Unknown;
+		ProjectFolder* folder = nullptr;
+		std::string name;
+		bool openPopup = false;
+	};
+
+	void DrawNewMenu(ProjectFolder& folder);
 	void PopUpFileName();
 
-private:
-	float leftWin;
-	float rightWin;
+#pragma endregion
 
-	FileSystemProperties* fsIntance = nullptr;
+	LibraryThumbnails& thumbnails;
+	std::string search;
+	// Rebuild the sorted view only when the folder, filter or expansion changes.
+	std::vector<Entry> grid;
+	bool gridDirty = true;
+	size_t folderSize = 0;
+	uint64_t scriptVersion = 0;
+	std::vector<std::string> scannedScripts;
+	std::set<std::string> selected;
+	std::string anchor;
+	bool scrollToTop = false;
+	bool revealCurrent = false;
+
+	// Freeze the selection at drag start. Targets may be drawn before the source.
+	std::vector<LibraryFiles::Move> dragged;
+	ProjectFolder* dropFolder = nullptr;
+	std::string moveError;
+
+	struct RenameState
+	{
+		ProjectFolder* parent = nullptr;
+		std::string path, name, suffix, error;
+		bool open = false;
+	} rename;
+
+	FileSystemProperties* fsInstance = nullptr;
 	ResourceProperties* resInstance = nullptr;
-	SceneProperties* sInstance = nullptr;
 	ProjectFolder* currentFolder = nullptr;
 
-	std::string* package = nullptr;
+	// Apply changes after both views finish iterating the current folder.
+	ProjectFolder* nextFolder = nullptr;
+	ProjectItem* pendingDelete = nullptr;
 
 	NewFileData newFileData;
 };

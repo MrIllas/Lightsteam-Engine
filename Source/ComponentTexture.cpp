@@ -9,7 +9,6 @@
 
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
-#include "ProjectFolder.h"
 
 
 
@@ -92,26 +91,15 @@ void ComponentTexture::TextureDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
-			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
-
-			switch (str2int(item.extension.c_str()))
+			if (auto* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
 			{
-			case str2int("png"):
-			case str2int("PNG"):
-			case str2int("DDS"):
-			case str2int("dds"):
-			case str2int("jpg"):
-			case str2int("JPG"):
-
-				ResourceTexture* res = (ResourceTexture*)ResourceProperties::Instance()->resources.at(item.resUuid);
-
 				if (!texture.resUuid.empty()) //Decrease current RC
 					ResourceProperties::Instance()->resources[texture.resUuid]->DecreaseRC();
 
 				this->texture = TextureImporter::ImportFromProject(res);
 			}	
 		}
+		ImGui::EndDragDropTarget();
 	}
 }
 

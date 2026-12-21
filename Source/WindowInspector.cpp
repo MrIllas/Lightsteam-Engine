@@ -20,7 +20,7 @@ void GameObject::UpdateComponentMenuGUI()
             ImGui::SeparatorText("C# scripts");
             for (auto& [name,info]:project.types().items())
                 if (ImGui::Selectable(name.c_str())) ScriptUI::report(project.attach(ScriptUI::scene(),uuid,name));
-            if (ImGui::Selectable("New behaviour...")) ScriptUI::manage("Assets");
+            if (ImGui::Selectable("New behaviour...")) ScriptUI::newBehaviour("Assets");
         } else if (!GetComponent(type) && ImGui::Selectable(ComponentTypeToString(type))) CreateComponent(type);
     }
     ImGui::EndCombo();
@@ -43,7 +43,7 @@ void WindowInspector::Start()
 
 void WindowInspector::Update()
 {
-	if (ImGui::Begin(name.c_str(), &enabled))
+	if (BeginWindow())
 	{
 		//Each Component manages its own ImGui
 		GameObject* go = IterateGameObject(sceneInstance->root);

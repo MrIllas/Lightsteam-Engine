@@ -17,7 +17,6 @@
 
 #include "ImGuizmo/ImGuizmo.h"
 
-#include "ProjectFolder.h"
 #include "ResourceModel.h"
 #include "MeshImporter.h"
 
@@ -47,8 +46,7 @@ void WindowScene::Update()
 {
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
-	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f,0.0f));
-	if (ImGui::Begin(name.c_str(), &enabled, flags))
+	if (BeginWindow(flags, {0.0f, 0.0f}))
 	{
 		ImVec2 winPos = ImGui::GetWindowPos();
 		ImVec2 winSize = ImGui::GetWindowSize();
@@ -91,7 +89,6 @@ void WindowScene::Update()
 		
 	}
 	ImGui::End();
-	ImGui::PopStyleVar();
 }
 
 void WindowScene::RenderSpace()
@@ -141,27 +138,11 @@ void WindowScene::DropTarget()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
-			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
-
-			switch (str2int(item.extension.c_str()))
+			if (auto* model = resourceInstance->Find<ResourceModel>(static_cast<const char*>(payload->Data)))
 			{
-				case str2int("FBX"):
-				case str2int("fbx"):
-				case str2int("DAE"):
-				case str2int("dae"):
-
-					ResourceModel* res = (ResourceModel*)resourceInstance->resources[item.resUuid];
-
-					GameObject* go = MeshImporter::ImportFromProject(res);
-
-					//res.I
-
-					if (go) sceneInstance->root->AddChildren(go);
-					break;
+				if (auto* go = MeshImporter::ImportFromProject(model))
+					sceneInstance->root->AddChildren(go);
 			}
-
-			
 		}
 
 		ImGui::EndDragDropTarget();

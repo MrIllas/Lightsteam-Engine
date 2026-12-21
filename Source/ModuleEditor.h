@@ -4,6 +4,7 @@
 #include "Module.h"
 #include "BuildWindow.h"
 #include "EditorTheme.h"
+#include "LibraryThumbnails.h"
 
 #include <iostream>
 #include <vector>
@@ -64,6 +65,7 @@ private:
 	void MainMenuBar();
 	void SubMenuBar();
 	BuildWindow buildWindow;
+	LibraryThumbnails thumbnails;
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 

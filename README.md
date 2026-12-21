@@ -33,6 +33,20 @@ Choose **Import** and select an existing `project.lightsteam` file to add a proj
 
 **Delete** removes the selected entry from the list. Moving the entire project folder to the Windows Recycle Bin requires checking the box in the confirmation dialog. **Remove Missing** clears entries whose project files are missing.
 
+## Library
+
+Click a folder in the tree or double-click its tile to open it. Use the arrow to go up one level. Search filters the current folder. Double-click a model to show or hide its meshes.
+
+Click a tile to select it. **Shift-click** adds the range from the last individually clicked tile. **Ctrl-click** toggles one tile. Click empty space to clear the selection. Drag the selection onto a folder in the tree or grid to move it. Drag a single asset to assign it to a compatible component.
+
+Right-click a file or folder and choose **Rename** to change its name in place. Extensions stay unchanged. Stop Play and save affected scripts first. The Library keeps asset IDs and rejects conflicting names and moves into descendants. The Assets root stays fixed.
+
+Right-click a folder or empty space in the Library and choose **New** to create a folder, behaviour, material or shader. A folder menu creates the item inside that folder. Empty space uses the folder currently on screen.
+
+**Show in Explorer** selects a file or folder in its parent directory. On empty space it opens the current directory. **Copy Path** copies the corresponding absolute Windows path.
+
+For a regression check, run `& ".\Lightsteam Engine.exe" --library-test` in PowerShell from the build directory. This uses a temporary project and simulated ImGui input. Append `--gpu` to check thumbnail rendering and cache cleanup with a hidden Vulkan window.
+
 ## C# gameplay
 
 Open **View > Code Editor**. In the editor, choose **File > New behaviour...**, then **Scripts > Compile Scripts**. Select a camera or mesh and attach the new behaviour with **Add Component**. Press Play and click the Game view for keyboard input. Stop restores the authored scene. The editor includes its compiler and runtime. Game builds include their own runtime when scripts are present.
@@ -94,15 +108,15 @@ Every ".shader" file created inside the editor starts with a basic template cont
 You can see the default shader inside the GLSL editor [HERE](https://raw.githubusercontent.com/MrIllas/Lightsteam-Engine/main/docs/default_shader_editor.png)
 
 ### Shader file creation
- 1. Right click inside the assets window.
- 2. Create->Shader
+ 1. Right-click a folder or empty space in the Library.
+ 2. Choose **New > Shader**.
  3. Type the desired name and click create.
  
  ![Menu assets](docs/menu_assets.png)
  ![Shader creation](docs/shader_creation.png)
  
  ### Shader editing
-  1. Double-click a shader in the Project to open it in **View > Code Editor**.
+  1. Double-click a shader in the Library or right-click it and choose **Open**.
   2. Edit the shader.
   3. Ctrl+S or File->Save to save and compile the shader.
    * Check the console in case of compilation error.
@@ -119,8 +133,8 @@ You can see the default shader inside the GLSL editor [HERE](https://raw.githubu
     * For 'Vec3' and 'Vec4' colour, click the box to open a colour picker pop-up.
  
  ### Material file creation and usage
- 1. Right click inside the assets window.
- 2. Create->Material
+ 1. Right-click a folder or empty space in the Library.
+ 2. Choose **New > Material**.
  3. Type the desired name and click create.
  4. Select a scene Game Object.
    * Scroll down the inspector window and select Add Component->Material.

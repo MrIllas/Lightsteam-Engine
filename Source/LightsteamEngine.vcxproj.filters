@@ -73,6 +73,18 @@
     <ClCompile Include="WindowLibrary.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="WindowLibraryGrid.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LibraryTest.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LibraryFiles.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LibraryThumbnails.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="WindowScene.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -145,6 +157,12 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowLibrary.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="LibraryFiles.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="LibraryThumbnails.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowScene.h">

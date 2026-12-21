@@ -24,18 +24,16 @@ void WindowConsole::Update()
 		scrollDown = true;
 	}
 
-	if (ImGui::Begin(name.c_str(), &enabled))
+	const auto view = [&]() {
+		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3)
+			| (logEngine << 4) | (logSuccess << 5);
+	};
+	const int previousView = view();
+	if (BeginWindow())
 	{
-		const auto view = [&]() {
-			return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3)
-				| (logEngine << 4) | (logSuccess << 5);
-		};
-		const int previousView = view();
 		ClearGUI();
 		ImGui::SameLine();
 		LogGUI();
-		ImGui::SameLine();
-		OptionsGUI();
 		if (previousView != view()) anchor = caret = 0;
 
 		if (ImGui::BeginChild("TextArea", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
@@ -185,15 +183,8 @@ void WindowConsole::LogGUI()
 	}
 }
 
-void WindowConsole::OptionsGUI()
+void WindowConsole::DrawOptions()
 {
-	if (ImGui::Button("Options")) ImGui::OpenPopup("Options");
-
-	if (ImGui::BeginPopup("Options"))
-	{
-		ImGui::Checkbox("Collapse", &collapse);
-		ImGui::Checkbox("Time", &showTime);
-
-		ImGui::EndPopup();
-	}
+	ImGui::Checkbox("Collapse", &collapse);
+	ImGui::Checkbox("Time", &showTime);
 }

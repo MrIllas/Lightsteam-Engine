@@ -32,7 +32,7 @@ void WindowGame::Update()
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
 	
-	if (ImGui::Begin(name.c_str(), &enabled, flags))
+	if (BeginWindow(flags))
 	{
 		if (mainCamera != nullptr)
 		{

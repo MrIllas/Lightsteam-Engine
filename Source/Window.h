@@ -19,6 +19,13 @@ public:
 
 	virtual void Update(){};
 
+	virtual void DrawOptions() { ImGui::EmptyWindowOptions(); }
+
+	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding)
+	{
+		return ImGui::BeginEditorWindow(name.c_str(), &enabled, flags, [this] { DrawOptions(); }, padding);
+	}
+
 	// XML element names cannot contain the spaces used in window titles.
 	virtual const char* SettingsKey() const { return name.c_str(); }
 

@@ -29,7 +29,7 @@ void WindowHierarchy::Start()
 
 void WindowHierarchy::Update()
 {
-	if (ImGui::Begin(name.c_str(), &enabled))
+	if (BeginWindow())
 	{
 		if (sceneInstance->root != nullptr)
 		{

@@ -3,7 +3,6 @@
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
 
-#include "ProjectFolder.h"
 #include "Material.h"
 
 #include "ShaderManager.h"
@@ -75,13 +74,8 @@ void ComponentMaterial::UpdateDragDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
-			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
-
-			if (item.extension == "material")
+			if (auto* res = resInstance->Find<ResourceMaterial>(static_cast<const char*>(payload->Data)))
 			{
-				ResourceMaterial* res = (ResourceMaterial*)ResourceProperties::Instance()->resources.at(item.resUuid);
-
 				//Clean previous (if there is one)
 				if (this->material != nullptr)
 				{
@@ -102,6 +96,7 @@ void ComponentMaterial::UpdateDragDrop()
 
 			}
 		}
+		ImGui::EndDragDropTarget();
 	}
 }
 
