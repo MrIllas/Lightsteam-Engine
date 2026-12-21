@@ -3,7 +3,7 @@
 param([string]$LayerPath = $env:VK_LAYER_PATH, [switch]$GameBuild)
 
 $ErrorActionPreference = 'Stop'
-$bin = Join-Path $PSScriptRoot 'Output\bin\Release\x64'
+$bin = Join-Path $env:USERPROFILE 'Documents\_Lightsteam Engine\Release\x64'
 $dev = Join-Path $PSScriptRoot 'Output\dev'
 $exe = Join-Path $bin 'Lightsteam Engine.exe'
 if (!(Test-Path -LiteralPath $exe)) { throw "Build Release x64 first. Missing $exe" }
@@ -61,22 +61,22 @@ try {
     $settings.config.Application.FpsCap.value = '240'
     $settings.Save($config)
     if ($original -ne (Get-FileHash "$stage/Assets/TestMat.material").Hash) { throw 'Material import modified the source' }
-    $shaders = @(Get-ChildItem "$stage/Library/Shaders/*.lssbin")
+    $shaders = @(Get-ChildItem "$stage/Project/Shaders/*.lssbin")
     if ($shaders.Count -lt 5 -or $shaders.Count -ne @(Get-ChildItem "$stage/Assets/*.shader").Count) { throw 'Missing shader cache' }
     foreach ($entry in $shaders) {
         $data = [IO.File]::ReadAllBytes($entry.FullName)
         if ([Text.Encoding]::ASCII.GetString($data,0,4) -ne 'LSV1') { throw "Unexpected cache format in $entry" }
     }
-    if (@(Get-ChildItem "$stage/Library/Meshes/*.mh").Count -lt 2) { throw 'Missing BakerHouse meshes' }
+    if (@(Get-ChildItem "$stage/Project/Meshes/*.mh").Count -lt 2) { throw 'Missing BakerHouse meshes' }
     # Link this copy of the material to the newly imported texture and shader.
-    $model = (Get-Content "$stage/Library/Models/*.mdl" -Raw | ConvertFrom-Json).Model
-    $material = Get-Content "$stage/Library/Materials/*.material" -Raw | ConvertFrom-Json
+    $model = (Get-Content "$stage/Project/Models/*.mdl" -Raw | ConvertFrom-Json).Model
+    $material = Get-Content "$stage/Project/Materials/*.material" -Raw | ConvertFrom-Json
     $texture = Get-Content "$stage/Assets/Test.dds.meta" -Raw | ConvertFrom-Json
     $shader = Get-Content "$stage/Assets/NewShaderFile.shader.meta" -Raw | ConvertFrom-Json
     $material.'Shader Uuid' = $shader.UUID
     $material.'Shader Compile Version' = $shader.Version
     ($material.Uniforms | Where-Object Name -eq 'texture_albedo').Value = $texture.UUID
-    $material | ConvertTo-Json -Depth 15 | Set-Content "$stage/Library/Materials/$($material.UUID).material" -Encoding ASCII
+    $material | ConvertTo-Json -Depth 15 | Set-Content "$stage/Project/Materials/$($material.UUID).material" -Encoding ASCII
     foreach ($node in $model) {
         foreach ($component in $node.Components) {
             if ($component.Type -eq 3) { $component | Add-Member -NotePropertyName 'Material Uuid' -NotePropertyValue $material.UUID -Force }
@@ -93,11 +93,11 @@ try {
             @{ Type = 4; UUID = [guid]::NewGuid().ToString(); Active = $true; Main_camera = $true }
         )
     }
-    @{ GameObjects = @($model) + @($camera) } | ConvertTo-Json -Depth 16 | Set-Content "$stage/Library/Scenes/Test.sc" -Encoding ASCII
+    @{ GameObjects = @($model) + @($camera) } | ConvertTo-Json -Depth 16 | Set-Content "$stage/Project/Scenes/Test.sc" -Encoding ASCII
     Invoke-EngineValidation '--vulkan-scene' 'scene'
-    if (!(Select-String -Path "$stage/scene.err" -Pattern 'Loading image .*Library/Textures')) { throw 'The scene texture was not loaded' }
+    if (!(Select-String -Path "$stage/scene.err" -Pattern 'Loading image .*Project/Textures')) { throw 'The scene texture was not loaded' }
     # Simulate the old driver-specific shader binary on the next launch.
-    $path = Join-Path $stage $shader.'Library Filepath'
+    $path = Join-Path $stage $shader.'Project Filepath'
     $shader.'Binary Format' = 1
     $shader | ConvertTo-Json | Set-Content "$stage/Assets/NewShaderFile.shader.meta" -Encoding ASCII
     [IO.File]::WriteAllText($path,'legacy')

@@ -3,7 +3,7 @@
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
 
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 #include "Material.h"
 
 #include "ShaderManager.h"
@@ -75,8 +75,8 @@ void ComponentMaterial::UpdateDragDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(LibraryItem));
-			const LibraryItem item = *static_cast<const LibraryItem*>(payload->Data);
+			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
+			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
 
 			if (item.extension == "material")
 			{
@@ -92,7 +92,7 @@ void ComponentMaterial::UpdateDragDrop()
 				//Import
 				if (res->GetMaterial() == nullptr)
 				{
-					res->ImportFromLibrary(this);
+					res->ImportFromProject(this);
 				}
 				else
 				{
@@ -134,12 +134,12 @@ void ComponentMaterial::ShaderSelectorCombo()
 					{
 						ResourceShader* ress = (ResourceShader*)resInstance->resources.at(material->GetShader()->uuid);
 						if (ress != nullptr) ress->RemoveShaderFromMat(material);
-						//if (ress->shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", ress->GetLibraryFile().c_str());
+						//if (ress->shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", ress->GetProjectFile().c_str());
 					}
 				}
 
 				//Set new shader
-				/*material->SetShader(ShaderManager::ImportFromLibrary(shaderPool[i]));
+				/*material->SetShader(ShaderManager::ImportFromProject(shaderPool[i]));
 				shaderPool[i]->IncreaseRC();*/
 
 				shaderPool[i]->SetShaderToMat(material);
@@ -158,7 +158,7 @@ void ComponentMaterial::ShaderCustomGUI()
 	if (ImGui::Button("Save"))
 	{
 		ResourceMaterial* res = (ResourceMaterial*) ResourceProperties::Instance()->resources.at(this->material->uuid);
-		this->material->Save(res->GetLibraryFile());
+		this->material->Save(res->GetProjectFile());
 	}
 
 	//Custom Shader properties
@@ -193,7 +193,7 @@ void ComponentMaterial::LoadUnique(nlohmann::JsonData data)
 	if (res != nullptr)
 	{
 		if (res->GetMaterial() == nullptr)
-			res->ImportFromLibrary(this);
+			res->ImportFromProject(this);
 		else
 		{
 			res->SetMaterialToComponent(this);

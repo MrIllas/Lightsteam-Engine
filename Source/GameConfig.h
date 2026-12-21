@@ -10,6 +10,7 @@ struct GameConfig {
     std::string mode = "Windowed";
     bool vsync = true, development = false, compressed = true;
     std::vector<std::string> scenes;
+    static bool validProductName(const std::string& product);
     void validate() const;
     NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height,
         mode, vsync, development, compressed, scenes)

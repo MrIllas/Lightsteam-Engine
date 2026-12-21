@@ -6,7 +6,7 @@
 #include "ResourceShader.h"
 #include "ShaderManager.h"
 
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 #include "Shader.h"
 #include "ShaderUniform.h"
@@ -114,7 +114,7 @@ void Material::Save(std::string filepath)
 		data.data.emplace("Uniforms", aux);
 	}
 
-	LibraryManager::SaveJSON(filepath, data.data.dump(4));
+	ProjectManager::SaveJSON(filepath, data.data.dump(4));
 }
 
 void Material::Load(nlohmann::JsonData data)

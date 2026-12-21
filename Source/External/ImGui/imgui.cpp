@@ -7963,6 +7963,16 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
     }
     //if (g.IO.KeyShift) window->DrawList->AddRect(layout_r.Min, layout_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
     //if (g.IO.KeyCtrl) window->DrawList->AddRect(clip_r.Min, clip_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
+    if (ImTextureID icon = g.GetLabelIcon(name))
+    {
+        const float gap = g.FontSize + style.ItemInnerSpacing.x;
+        if (layout_r.GetWidth() >= gap)
+        {
+            ImVec2 pos = layout_r.Min + ImVec2(ImMax(0.0f, layout_r.GetWidth() - text_size.x - gap) * style.WindowTitleAlign.x, (layout_r.GetHeight() - g.FontSize) * 0.5f);
+            window->DrawList->AddImage(icon, pos, pos + ImVec2(g.FontSize, g.FontSize), ImVec2(0,0), ImVec2(1,1), GetColorU32(ImGuiCol_Text));
+            layout_r.Min.x += gap;
+        }
+    }
     RenderTextClipped(layout_r.Min, layout_r.Max, name, NULL, &text_size, style.WindowTitleAlign, &clip_r);
 }
 

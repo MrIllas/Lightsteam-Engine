@@ -5,8 +5,8 @@
 
 #include "PhysFS/include/physfs.h"
 
-#include "LibraryFolder.h"
-#include "LibraryManager.h"
+#include "ProjectFolder.h"
+#include "ProjectManager.h"
 #include "TextureImporter.h"
 
 #include "ModuleResources.h"
@@ -55,7 +55,7 @@ bool ModuleFileSystem::Init()
 {
 	if (App->game) {
         textImp = new TextureImporter();
-        return PHYSFS_init(nullptr) && LibraryManager::AddPath(
+        return PHYSFS_init(nullptr) && ProjectManager::AddPath(
             App->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
     }
     SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
@@ -67,8 +67,8 @@ bool ModuleFileSystem::Init()
 	resProps = ResourceProperties::Instance();
 	sProps = SceneProperties::Instance();
 
-	fsProps->rootFolder = new LibraryFolder("Assets", "Assets", nullptr);
-	LibraryManager::Init(*fsProps->rootFolder);
+	fsProps->rootFolder = new ProjectFolder("Assets", "Assets", nullptr);
+	ProjectManager::Init(*fsProps->rootFolder);
 
 	return true;
 }
@@ -77,7 +77,7 @@ bool ModuleFileSystem::CleanUp()
 {
 	bool ret = true;
 
-	LibraryManager::CleanUp();
+	ProjectManager::CleanUp();
 
 
 	if (fsProps && fsProps->rootFolder != nullptr) RELEASE(fsProps->rootFolder);
@@ -127,14 +127,14 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 		case str2int("shader"):
 		case str2int("lss"):
 		{
-			LibraryManager::Copy(path, fsProps->currentFolder->path);
+			ProjectManager::Copy(path, fsProps->currentFolder->path);
 		}
 			break;
 		case str2int("jpg"):
 			LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
 			break;
 	}	
-	LibraryManager::FolderSystemUpdate(fsProps->currentFolder);
+	ProjectManager::FolderSystemUpdate(fsProps->currentFolder);
 	resProps->requestFolderFileCheck = true;
 }
 

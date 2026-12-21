@@ -214,7 +214,7 @@ bool WindowCodeEditor::Save(const std::string& path)
     notice.clear();
     tab.savedText = std::move(text);
     tab.shaderDirty = false;
-    tab.compilationError = ShaderManager::ImportToLibrary(shader);
+    tab.compilationError = ShaderManager::ImportToProject(shader);
     return true;
 }
 

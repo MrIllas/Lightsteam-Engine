@@ -7,19 +7,19 @@
 #include "SceneFormat.h"
 #include <memory>
 
-void MeshImporter::ImportMeshFromLibrary(ResourceMesh* resource)
+void MeshImporter::ImportMeshFromProject(ResourceMesh* resource)
 {
     if (!resource || resource->meshRenderer) return;
-    resource->meshRenderer = new MeshRenderer(LoadMesh(resource->GetLibraryFile()));
+    resource->meshRenderer = new MeshRenderer(LoadMesh(resource->GetProjectFile()));
     resource->meshRenderer->uuid = resource->GetUUID();
     resource->meshRenderer->modelUuid = resource->modelUuid;
-    LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetLibraryFile().c_str());
+    LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetProjectFile().c_str());
 }
 
-GameObject* MeshImporter::ImportFromLibrary(ResourceModel* resource)
+GameObject* MeshImporter::ImportFromProject(ResourceModel* resource)
 {
     try {
-        auto model = nlohmann::ordered_json::parse(GameFiles::load(resource->GetLibraryFile()));
+        auto model = nlohmann::ordered_json::parse(GameFiles::load(resource->GetProjectFile()));
         auto& objects = model.at("Model");
         SceneFormat::validate({{"GameObjects", objects}}, false);
         return SceneFormat::instantiate(objects, true).release();
@@ -33,7 +33,7 @@ Meshe MeshImporter::LoadMesh(std::string filePath)
 {
 	Meshe mesh;
 	char* fileBuffer = nullptr;
-	const auto size = LibraryManager::Load(filePath, &fileBuffer);
+	const auto size = ProjectManager::Load(filePath, &fileBuffer);
     std::unique_ptr<char[]> owned(fileBuffer);
     if (!fileBuffer || size < 8) throw std::runtime_error("Missing mesh " + filePath);
 	mesh.path = filePath;

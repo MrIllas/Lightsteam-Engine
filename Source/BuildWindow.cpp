@@ -51,7 +51,7 @@ void BuildWindow::choose(const std::string& action)
     if (!dialog.empty()) return;
     dialog = action;
     IGFD::FileDialogConfig config;
-    config.path = "Library/Scenes";
+    config.path = "Project/Scenes";
     const char* filter = ".sc";
     if (action == "Output folder") { config.path = "."; filter = nullptr; }
     else if (action == "Application icon") { config.path = "."; filter = ".ico"; }
@@ -71,8 +71,8 @@ void BuildWindow::handleDialog(ModuleScene& scene)
             else if (dialog == "Application icon") settings.icon = picker->GetFilePathName();
             else {
                 auto path = fs::relative(picker->GetFilePathName()).generic_string();
-                if (!path.starts_with("Library/Scenes/") || !path.ends_with(".sc"))
-                    throw std::runtime_error("Choose a .sc file inside Library/Scenes.");
+                if (!path.starts_with("Project/Scenes/") || !path.ends_with(".sc"))
+                    throw std::runtime_error("Choose a .sc file inside Project/Scenes.");
                 if (dialog == "Add Scene") addScene(path);
                 else {
                     auto result=Authoring::project().sceneFile(scene,path,dialog=="Save Scene As");

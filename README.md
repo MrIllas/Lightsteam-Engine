@@ -14,8 +14,8 @@ Lightsteam Engine targets Windows x64. Install a graphics driver with Vulkan 1.3
 
 1. Install a .NET 10 or later SDK with .NET 10 targeting support and open `LightsteamEngine.sln` with Visual Studio 2026, the v145 C++ tools, ATL and the Windows SDK. The first build restores the Windows x64 runtime packs and Roslyn from NuGet.
 2. Select the `Debug` or `Release` configuration and the `x64` platform.
-3. Build the solution. This creates LightsteamCore, the editor and LightsteamPlayer.
-4. Run `Run-x64.bat` from the repository root. It starts the Release build by default, or pass `Debug` to run the Debug build, from `Output\dev`, where the engine expects its assets and configuration. When debugging from Visual Studio, the project already sets `Output\dev` as the working directory.
+3. Build the solution. LightsteamCore, the editor and LightsteamPlayer go to `%USERPROFILE%\Documents\_Lightsteam Engine\Debug\x64` or `%USERPROFILE%\Documents\_Lightsteam Engine\Release\x64`. Intermediate C++ files go under `_Lightsteam Engine\obj`.
+4. Run `Run-x64.bat` for Release or `Run-x64.bat Debug` for Debug. You can also start the editor from Visual Studio. Both open the Project Manager.
 
 To build from a Developer Command Prompt:
 
@@ -25,6 +25,14 @@ msbuild LightsteamEngine.sln /m /p:Configuration=Release /p:Platform=x64
 
 The x64 build copies its runtime DLLs beside the executable. Dependency versions and build notes are listed in [the x64 dependency notes](Source/External/X64-DEPENDENCIES.md).
 
+## Projects
+
+Choose **Create**, enter a project name and check the full destination path. **Browse** selects the final folder. The folder must be new or empty. The editor opens a blank `Project/Scenes/Main.sc` with an active game camera.
+
+Choose **Import** and select an existing `project.lightsteam` file to add a project to the list. Select a row and choose **Edit** to open it. The manager closes when the editor opens. Launch Lightsteam again to work on another project at the same time. Legacy folders without a project file stay untouched.
+
+**Delete** removes the selected entry from the list. Moving the entire project folder to the Windows Recycle Bin requires checking the box in the confirmation dialog. **Remove Missing** clears entries whose project files are missing.
+
 ## C# gameplay
 
 Open **View > Code Editor**. In the editor, choose **File > New behaviour...**, then **Scripts > Compile Scripts**. Select a camera or mesh and attach the new behaviour with **Add Component**. Press Play and click the Game view for keyboard input. Stop restores the authored scene. The editor includes its compiler and runtime. Game builds include their own runtime when scripts are present.
@@ -33,7 +41,7 @@ See [C# authoring, API and deployment](docs/Scripting.md) and [authoring service
 
 ## Exporting a game
 
-Save a scene with an active game camera, then open **File > Build Settings** (Ctrl+Shift+B). Add the scene, choose a product name and select **Build and Run** (Ctrl+B). The first checked scene starts the game. Exports default to `Output/dev/Builds` when using the standard launcher.
+Save a scene with an active game camera, then open **File > Build Settings** (Ctrl+Shift+B). Add the scene, choose a product name and select **Build and Run** (Ctrl+B). The first checked scene starts the game. Exports default to the project's `Builds` folder.
 
 See [Building a Windows game](docs/BuildingGames.md) for the package layout, command line, settings and tests.
 
@@ -45,7 +53,7 @@ Version 0.3 - CURRENT VERSION:
  - Dockable Code Editor with shared GLSL and C# tabs.
  - Combined Vertex and Fragment code in one code file compilation.
  - Inspector real-time uniform editing.
- - Use of shader binaries and library import.
+ - Use of shader binaries and project import.
  - Play/Pause/Tick functionality.
  - Vulkan rendering for the Scene and Game cameras, editor and debug geometry.
  - Tons of bug fix.
@@ -80,8 +88,8 @@ Version 0.1:
 
 ## Special feature - Shader Pipeline
 
-When importing a model to the library, the default shader will be automatically applied to its material(if there is one in the model's FBX).
-Every ".shader" file created inside the editor starts with a basic template containing the most basic configuration. The template is the same default shader used by the engine every time a new FBX is imported to the library (in case it contains a material).
+When importing a model to the project, the default shader will be automatically applied to its material(if there is one in the model's FBX).
+Every ".shader" file created inside the editor starts with a basic template containing the most basic configuration. The template is the same default shader used by the engine every time a new FBX is imported to the project (in case it contains a material).
 
 You can see the default shader inside the GLSL editor [HERE](https://raw.githubusercontent.com/MrIllas/Lightsteam-Engine/main/docs/default_shader_editor.png)
 
@@ -94,7 +102,7 @@ You can see the default shader inside the GLSL editor [HERE](https://raw.githubu
  ![Shader creation](docs/shader_creation.png)
  
  ### Shader editing
-  1. Double-click a shader in the Library to open it in **View > Code Editor**.
+  1. Double-click a shader in the Project to open it in **View > Code Editor**.
   2. Edit the shader.
   3. Ctrl+S or File->Save to save and compile the shader.
    * Check the console in case of compilation error.
@@ -182,7 +190,7 @@ When using a vec3/vec4 for colour picking, the keywords (Color,Colour,color or c
 
 ### Binaries
 
-Every time a shader is saved in compiled, the compiled binary is saved directly into the library. Every time that an already compiled shader is loaded by the resource system, it checks if the current binary version is the last (if it is not, it recompiles) and loads the binary directly from the library.
+Every time a shader is saved in compiled, the compiled binary is saved directly into the project. Every time that an already compiled shader is loaded by the resource system, it checks if the current binary version is the last (if it is not, it recompiles) and loads the binary directly from the project.
 
 ### Macro
 
@@ -264,7 +272,7 @@ All components and inspector have an 'Active' checkbox that turn off and on the 
 
 ### Drag and Drop functionality
 
- - When dragging an external file into the engine, the engine adds a copy of the file to the currently open content browser folder and performs a file check to import everything to the library.
+ - When dragging an external file into the engine, the engine adds a copy of the file to the currently open content browser folder and performs a file check to import everything to the project.
  
  
 ### Content browser

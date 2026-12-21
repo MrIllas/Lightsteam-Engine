@@ -11,7 +11,7 @@ class Mesh;
 class GameObject;
 class ResourceModel;
 class MeshRenderer;
-class LibraryFolder;
+class ProjectFolder;
 class ResourceMesh;
 
 
@@ -24,9 +24,9 @@ public:
 	static void CleanUp();
 
 public:
-	static void ImportMeshFromLibrary(ResourceMesh* resource);
-	static void ImportToLibrary(ResourceModel* resource);
-	static GameObject* ImportFromLibrary(ResourceModel* resource);
+	static void ImportMeshFromProject(ResourceMesh* resource);
+	static void ImportToProject(ResourceModel* resource);
+	static GameObject* ImportFromProject(ResourceModel* resource);
 
 	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
 	
@@ -41,7 +41,7 @@ private:
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent = nullptr, ResourceModel* resource = nullptr);
 	static void SaveMesh(Meshe mesh, std::string filePath);
 	
-	static void IterateForFolders(LibraryFolder* fol, std::vector<LibraryFolder*>& folders);
+	static void IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders);
 };
 
 

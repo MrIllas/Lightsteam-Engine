@@ -32,7 +32,7 @@ fs::path projectFile(const std::string& path, const fs::path& folder)
 
 struct Asset {
     Type type;
-    std::string source, library, name, version, model;
+    std::string source, project, name, version, model;
 };
 
 class Exporter {
@@ -61,12 +61,12 @@ class Exporter {
                 auto type = meta.at("Type").get<Type>();
                 if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT) continue;
                 auto id = meta.at("UUID").get<std::string>();
-                registerAsset(id, {type, source.generic_string(), meta.at("Library Filepath"),
+                registerAsset(id, {type, source.generic_string(), meta.at("Project Filepath"),
                     meta.value("Name", ""), meta.value("Version", ""), ""});
                 if (type == Type::MODEL)
                     for (auto& mesh : meta.at("Model Meshes"))
                         registerAsset(mesh.at("Uuid"), {Type::MESH, source.generic_string(),
-                            mesh.at("Library Path"), "", "", id});
+                            mesh.at("Project Path"), "", "", id});
             } catch (const std::exception& e) {
                 throw std::runtime_error(path.string() + ": " + e.what());
             }
@@ -108,7 +108,7 @@ class Exporter {
         if (database.contains(id)) return;
         try {
             std::string bytes, path;
-            if (asset.type != Type::SHADER) bytes = GameFiles::read(projectFile(asset.library, "Library"));
+            if (asset.type != Type::SHADER) bytes = GameFiles::read(projectFile(asset.project, "Project"));
             switch (asset.type) {
             case Type::MODEL: {
                 path = "Models/" + id + ".mdl";
@@ -168,7 +168,7 @@ public:
         std::set<std::string> paths;
         for (auto& path : game.scenes) {
             try {
-                auto file = projectFile(path, "Library/Scenes");
+                auto file = projectFile(path, "Project/Scenes");
                 if (file.extension() != ".sc") throw std::runtime_error("Expected a .sc scene.");
                 auto scene = Json::parse(GameFiles::read(file));
                 SceneFormat::validate(scene, true);
@@ -241,10 +241,10 @@ fs::path GameBuilder::build(const Settings& settings)
     if (!compiled.ok) throw std::runtime_error(compiled.message());
     if (settings.output.empty()) throw std::runtime_error("Select an output folder.");
     auto output = fs::weakly_canonical(fs::absolute(settings.output));
-    for (auto folder : {"Assets", "Library"}) {
+    for (auto folder : {"Assets", "Project"}) {
         auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute(folder)));
         if (!relative.empty() && *relative.begin() != "..")
-            throw std::runtime_error("Choose an output folder outside Assets and Library.");
+            throw std::runtime_error("Choose an output folder outside Assets and Project.");
     }
     fs::create_directories(output);
     auto staging = output / (".lightsteam-" + LS_UUID::Generate());

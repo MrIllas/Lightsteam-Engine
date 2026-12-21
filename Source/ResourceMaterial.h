@@ -16,8 +16,8 @@ public:
 	void CleanInstance() override;
 	void PlanDelete() override;
 
-	void ImportToLibrary(Material* material = nullptr);
-	void ImportFromLibrary(ComponentMaterial* component);
+	void ImportToProject(Material* material = nullptr);
+	void ImportFromProject(ComponentMaterial* component);
 
 	Material* GetMaterial() { return material; }
 	void SetMaterialToComponent(ComponentMaterial* component);

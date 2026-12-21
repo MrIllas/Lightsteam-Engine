@@ -4,8 +4,8 @@
 struct FileSystemProperties;
 struct SceneProperties;
 struct ResourceProperties;
-class LibraryFolder;
-struct LibraryItem;
+class ProjectFolder;
+struct ProjectItem;
 
 typedef unsigned int uint;
 
@@ -26,11 +26,11 @@ struct NewFileData
 	bool openPopUp = false;
 };
 
-class WindowLibrary : public Window
+class WindowProject : public Window
 {
 public:
-	WindowLibrary(bool enabled = false);
-	~WindowLibrary();
+	WindowProject(bool enabled = false);
+	~WindowProject();
 
 	void Start();
 	
@@ -40,11 +40,11 @@ private:
 	void Hierarchy();
 	void BoxView();
 
-	void ExecuteItemActive(LibraryItem* item, float cellSize);
+	void ExecuteItemActive(ProjectItem* item, float cellSize);
 
-	int RightClickMenuContextItem(LibraryItem* item);
+	int RightClickMenuContextItem(ProjectItem* item);
 	int RightClickMenuContextWindow();
-	int RightClickMenuContent(LibraryItem* item = nullptr);
+	int RightClickMenuContent(ProjectItem* item = nullptr);
 
 	void PopUpFileName();
 
@@ -55,18 +55,9 @@ private:
 	FileSystemProperties* fsIntance = nullptr;
 	ResourceProperties* resInstance = nullptr;
 	SceneProperties* sInstance = nullptr;
-	LibraryFolder* currentFolder = nullptr;
+	ProjectFolder* currentFolder = nullptr;
 
 	std::string* package = nullptr;
 
 	NewFileData newFileData;
-
-	uint iconFbx = 0;
-	uint iconObj = 0;
-	uint iconBack = 0;
-	uint iconFolder = 0;
-	uint iconJpg = 0;
-	uint iconPng = 0;
-	uint iconMaterial = 0;
-	uint iconShader = 0;
 };

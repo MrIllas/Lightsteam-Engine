@@ -85,7 +85,7 @@ void TestBuildWorkflow(Application& app, int frame)
     if (frame == 2) {
         auto settings = GameBuilder::loadSettings();
         auto path = settings.game.scenes.at(0);
-        if (path != "Library/Scenes/RoundTrip.sc" || !SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") ||
+        if (path != "Project/Scenes/RoundTrip.sc" || !SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") ||
             std::filesystem::exists(path) || !app.scene->SaveScene(path) || !app.scene->LoadScene(path))
             throw std::runtime_error("Expected a new first scene for the build round trip.");
         io.ConfigInputTrickleEventQueue = false;

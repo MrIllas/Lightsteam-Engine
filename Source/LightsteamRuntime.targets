@@ -12,4 +12,13 @@
     <Copy SourceFiles="@(PlayerNotice)" DestinationFolder="$(OutDir)Licences\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(MSBuildThisFileDirectory)..\LICENSE" DestinationFiles="$(OutDir)Licences\Lightsteam.txt" SkipUnchangedFiles="true" />
   </Target>
+  <Target Name="CopyEditorResources" AfterTargets="Build" Condition="'$(MSBuildProjectName)'=='LightsteamEngine'">
+    <ItemGroup>
+      <EditorIcon Include="$(MSBuildThisFileDirectory)..\Output\dev\Resources\icons\**\*.png" />
+      <EditorDefault Include="$(MSBuildThisFileDirectory)EditorDefaults\config.xml" />
+      <EditorDefault Include="$(MSBuildThisFileDirectory)EditorDefaults\imgui.ini" />
+    </ItemGroup>
+    <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

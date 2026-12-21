@@ -12,8 +12,8 @@ namespace ShaderManager
 	void Shutdown();
 	bool SaveSource(ResourceShader* resource, const std::string& text);
 
-	bool ImportToLibrary(ResourceShader* resource);
-	Shader* ImportFromLibrary(ResourceShader* resource);
+	bool ImportToProject(ResourceShader* resource);
+	Shader* ImportFromProject(ResourceShader* resource);
 
 	Shader* BaseShader();
 	Shader* DebugShader();

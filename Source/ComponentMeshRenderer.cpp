@@ -38,7 +38,7 @@ ComponentMeshRenderer::~ComponentMeshRenderer()
 		{*/
 			//ResourceModel* resource = nullptr;
 
-			//Needs to check if contains the resource since Resources are created after imporing the Model to the library.
+			//Needs to check if contains the resource since Resources are created after imporing the Model to the project.
 			/*if(ResourceProperties::Instance()->resources.count(mesh->modelUuid))
 				resource = (ResourceModel*) ResourceProperties::Instance()->resources[mesh->modelUuid];*/
 		
@@ -152,7 +152,7 @@ void ComponentMeshRenderer::MeshDrop()
 				
 			resource = (ResourceMesh*)ResourceProperties::Instance()->LoadResource(item2);
 
-			//mesh = MeshImporter::ImportMeshFromLibrary(model, item2);
+			//mesh = MeshImporter::ImportMeshFromProject(model, item2);
 		}
 	}
 
@@ -214,9 +214,9 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	std::string modelToLoad(data.GetString("Model Uuid"));
 
 	//ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[modelToLoad];
-	//mesh = MeshImporter::ImportMeshFromLibrary(model, meshToLoad);
+	//mesh = MeshImporter::ImportMeshFromProject(model, meshToLoad);
 	resource = (ResourceMesh*) ResourceProperties::Instance()->LoadResource(meshToLoad);
-	//MeshImporter::ImportMeshFromLibrary(resource);
+	//MeshImporter::ImportMeshFromProject(resource);
 
 	normals = (Debug_Normals) data.GetInt("Normals");
 	SetNormalsString();

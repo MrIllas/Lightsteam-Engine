@@ -31,6 +31,21 @@
     <ClCompile Include="Main.cpp">
       <Filter>Source\Globals</Filter>
     </ClCompile>
+    <ClCompile Include="ProjectCatalog.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="ProjectCreation.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="ProjectRecycle.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="ProjectLauncher.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="ProjectWindow.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="ModuleEditor.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
@@ -52,7 +67,7 @@
     <ClCompile Include="WindowInspector.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
-    <ClCompile Include="WindowLibrary.cpp">
+    <ClCompile Include="WindowProject.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowScene.cpp">
@@ -123,7 +138,7 @@
     <ClInclude Include="WindowInspector.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
-    <ClInclude Include="WindowLibrary.h">
+    <ClInclude Include="WindowProject.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowScene.h">
@@ -134,6 +149,21 @@
     </ClInclude>
     <ClInclude Include="GameBuilder.h">
       <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ProjectCatalog.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ProjectCreation.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ProjectRecycle.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ProjectLauncher.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ProjectWindow.h">
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="BuildWindow.h">
       <Filter>Header\Tools</Filter>

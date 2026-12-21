@@ -10,7 +10,7 @@
 
 #include "TextureImporter.h"
 #include "ModuleResources.h"
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 
 #include "ResourceTexture.h"
 #include "ModuleResources.h"
@@ -314,8 +314,8 @@ void ShaderUniform::HandleShaderGUI()
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 			{
-				IM_ASSERT(payload->DataSize == sizeof(LibraryItem));
-				const LibraryItem item = *static_cast<const LibraryItem*>(payload->Data);
+				IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
+				const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
 
 				switch (str2int(item.extension.c_str()))
 				{
@@ -333,7 +333,7 @@ void ShaderUniform::HandleShaderGUI()
 					//Clean current
 					VariableDeleting();
 
-					TextureImporter::ImportFromLibrary(res);
+					TextureImporter::ImportFromProject(res);
 					value = res->texture ? &res->texture->texture : new Texture();
 					tex = static_cast<Texture*>(value);
 				}
@@ -434,7 +434,7 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 
 				if (res != nullptr)
 				{
-					TextureImporter::ImportFromLibrary(res);
+					TextureImporter::ImportFromProject(res);
 					value = res->texture ? &res->texture->texture : new Texture();
 				}
 			}

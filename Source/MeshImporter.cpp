@@ -12,7 +12,7 @@
 #include "ComponentMeshRenderer.h"
 
 #include "ModuleScene.h"
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 #include "ResourceModel.h"
 #include "LSUUID.h"
 
@@ -23,7 +23,7 @@
 #include "Material.h"
 #include "ComponentMaterial.h"
 #include "ModuleFileSystem.h"
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 
 #include "MathGeoLib/include/Math/MathFunc.h"
 
@@ -40,7 +40,7 @@ void MeshImporter::CleanUp()
 	aiDetachAllLogStreams();
 }
 
-void MeshImporter::ImportToLibrary(ResourceModel* resource)
+void MeshImporter::ImportToProject(ResourceModel* resource)
 {
 	GameObject* parent = nullptr;
 
@@ -52,7 +52,7 @@ void MeshImporter::ImportToLibrary(ResourceModel* resource)
 	//Load model from assets
 	if (scene != nullptr && scene->HasMeshes())
 	{
-		LOG(LOG_TYPE::SUCCESS, "IMPORTING MODEL TO LIB: %s", resource->GetAssetsFile().c_str());
+		LOG(LOG_TYPE::SUCCESS, "IMPORTING MODEL TO PROJECT: %s", resource->GetAssetsFile().c_str());
 
 		node = scene->mRootNode;
 
@@ -64,26 +64,26 @@ void MeshImporter::ImportToLibrary(ResourceModel* resource)
 
 	if (parent != nullptr)
 	{
-		//Save model to Library/Model
+		//Save model to Project/Model
 		nlohmann::JsonData data;
 		std::vector<nlohmann::ordered_json> goPool;
 
 		SaveGameObjects(parent, goPool);
 		data.data.emplace("Model", goPool);
 
-		std::string savePath = LIB_MODELS;
+		std::string savePath = PROJECT_MODELS;
 		savePath += "/";
 		savePath += LS_UUID::Generate();
 		savePath += ".mdl";
 
-		LibraryManager::SaveJSON(savePath, data.data.dump(4));
-		resource->SetLibraryFile(savePath);	
+		ProjectManager::SaveJSON(savePath, data.data.dump(4));
+		resource->SetProjectFile(savePath);
 	}
 
 	
 	RELEASE(parent);
 
-	//Unloads anything that has been loaded for Library import reasons.
+	//Unloads anything that has been loaded for Project import reasons.
 	resource->CleanMeshRendererMap();
 }
 
@@ -140,7 +140,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 					{
 						if (res->GetMaterial() == nullptr)
 						{
-							res->ImportFromLibrary(mat);
+							res->ImportFromProject(mat);
 						}
 						else
 						{
@@ -154,7 +154,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 
 			//Checks if the mesh already exists in the engine's CFF
 			std::string uuid = LS_UUID::Generate();
-			std::string aux = LIB_MESHES;
+			std::string aux = PROJECT_MESHES;
 			aux += "/";
 			aux += uuid;
 			aux += ".mh";
@@ -176,7 +176,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 
 				ResourceMesh* resMesh = (ResourceMesh*) ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
 				resMesh->modelUuid = resource->GetUUID();
-				resMesh->SetLibraryFile(aux);
+				resMesh->SetProjectFile(aux);
 				resMesh->IncreaseRC();
 				resMesh->meshRenderer = meshRenderer;
 				resource->meshes.push_back(resMesh);
@@ -186,7 +186,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				//Add Mesh to resources
 				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
 				/*SubMeshResource* subRes = new SubMeshResource();
-				subRes->libPath = aux;
+				subRes->projectPath = aux;
 				subRes->referenceCount++;
 				subRes->meshRenderer = meshRenderer;
 				resource->meshRendererMap->emplace(uuid, subRes);*/
@@ -226,7 +226,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 
 	if (scene->HasMaterials())
 	{
-		std::vector<LibraryFolder*> folders;
+		std::vector<ProjectFolder*> folders;
 		IterateForFolders(FileSystemProperties::Instance()->rootFolder, folders);
 
 		for (unsigned i = 0; i < scene->mNumMaterials; ++i)
@@ -240,40 +240,40 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 
 				for (int m = 0; m < folders.size(); ++m)
 				{
-					for (int k = 0; k < folders[m]->libItem.size(); ++k)
+					for (int k = 0; k < folders[m]->projectItem.size(); ++k)
 					{
-						if (folders[m]->libItem[k]->name == filePath)
+						if (folders[m]->projectItem[k]->name == filePath)
 						{
 							ResourceProperties* resProps = ResourceProperties::Instance();
 							ResourceTexture* resTex = nullptr;
 							
 							//Texture
-							if (folders[m]->libItem[k]->hasMeta && !folders[m]->libItem[k]->resUuid.empty())
+							if (folders[m]->projectItem[k]->hasMeta && !folders[m]->projectItem[k]->resUuid.empty())
 							{
-								resTex = (ResourceTexture*)resProps->resources.at(folders[m]->libItem[k]->resUuid);
-								TextureImporter::ImportFromLibrary(resTex);
+								resTex = (ResourceTexture*)resProps->resources.at(folders[m]->projectItem[k]->resUuid);
+								TextureImporter::ImportFromProject(resTex);
 							}
-							else// (!folders[m]->libItem[k]->hasMeta && folders[m]->libItem[k]->resUuid.empty())
+							else// (!folders[m]->projectItem[k]->hasMeta && folders[m]->projectItem[k]->resUuid.empty())
 							{
-								folders[m]->libItem[k]->hasMeta = true;
+								folders[m]->projectItem[k]->hasMeta = true;
 
-								resTex = (ResourceTexture*)resProps->CreateResource(folders[m]->libItem[k]->path, RESOURCE_TYPE::TEXTURE);
-								TextureImporter::ImportToLibrary(resTex);
-								TextureImporter::ImportFromLibrary(resTex);
+								resTex = (ResourceTexture*)resProps->CreateResource(folders[m]->projectItem[k]->path, RESOURCE_TYPE::TEXTURE);
+								TextureImporter::ImportToProject(resTex);
+								TextureImporter::ImportFromProject(resTex);
 								resProps->resources[resTex->GetUUID()] = resTex;
-								folders[m]->libItem[k]->resUuid = resTex->GetUUID();
+								folders[m]->projectItem[k]->resUuid = resTex->GetUUID();
 								resTex->Save();
 							}
 
 							//Material
 							std::string matBuffer;
-							std::string name = LibraryManager::GetFilename(folders[m]->libItem[k]->name);
-							std::string matName = folders[m]->libItem[k]->crudePath + name + ".material";
+							std::string name = ProjectManager::GetFilename(folders[m]->projectItem[k]->name);
+							std::string matName = folders[m]->projectItem[k]->crudePath + name + ".material";
 							ResourceMaterial* resMat = nullptr;
 
-							if (folders[m]->ContainsPath(folders[m]->path + "/" + LibraryManager::GetFilename(filePath) + ".material"))
+							if (folders[m]->ContainsPath(folders[m]->path + "/" + ProjectManager::GetFilename(filePath) + ".material"))
 							{
-								LibraryItem* item = folders[m]->GetFile(folders[m]->path + "/" + LibraryManager::GetFilename(filePath) + ".material");
+								ProjectItem* item = folders[m]->GetFile(folders[m]->path + "/" + ProjectManager::GetFilename(filePath) + ".material");
 								if (item->resUuid.empty())
 								{
 									resMat = (ResourceMaterial*)resProps->CreateResource(matName, RESOURCE_TYPE::MATERIAL);
@@ -287,13 +287,13 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 							}
 							else
 							{
-								LibraryManager::SaveJSON(matName, matBuffer);
+								ProjectManager::SaveJSON(matName, matBuffer);
 								resMat = (ResourceMaterial*)resProps->CreateResource(matName, RESOURCE_TYPE::MATERIAL);
 
 							}
 							Material* material = new Material(name);
 							if (resTex != nullptr)	material->SetDefaultShader(resTex);
-							resMat->ImportToLibrary(material);
+							resMat->ImportToProject(material);
 							resProps->resources[resMat->GetUUID()] = resMat;
 							resMat->Save();
 														
@@ -301,11 +301,11 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 
 							break;
 						}
-						else if (folders[m]->libItem[k]->name == (LibraryManager::GetFilename(filePath) + ".material"))
+						else if (folders[m]->projectItem[k]->name == (ProjectManager::GetFilename(filePath) + ".material"))
 						{
-							if (folders[m]->libItem[k]->hasMeta && !folders[m]->libItem[k]->resUuid.empty())
+							if (folders[m]->projectItem[k]->hasMeta && !folders[m]->projectItem[k]->resUuid.empty())
 							{
-								toAdd = folders[m]->libItem[k]->resUuid;
+								toAdd = folders[m]->projectItem[k]->resUuid;
 							}
 						}
 					}
@@ -327,7 +327,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 	return toReturn;
 }
 
-void MeshImporter::IterateForFolders(LibraryFolder* fol, std::vector<LibraryFolder*>& folders)
+void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders)
 {
 	folders.emplace_back(fol);
 	for (int i = 0; i < fol->children.size(); ++i)
@@ -388,7 +388,7 @@ void MeshImporter::SaveMesh(Meshe mesh, std::string filePath)
 {
 	const size_t bytesRequired = 3 * sizeof(uint) + sizeof(float3) * 2 +
 		mesh.indices.size() * sizeof(uint) + mesh.vertices.size() * sizeof(Vertex);
-	if (bytesRequired > UINT32_MAX) throw std::runtime_error("Mesh exceeds the library file size limit");
+	if (bytesRequired > UINT32_MAX) throw std::runtime_error("Mesh exceeds the project file size limit");
 	uint ranges[2] = { uint(mesh.indices.size()), uint(mesh.vertices.size()) };
 	uint size = uint(bytesRequired);
 
@@ -430,7 +430,7 @@ void MeshImporter::SaveMesh(Meshe mesh, std::string filePath)
 	memcpy(cursor, &mesh.localAABB.maxPoint[0], bytes);
 	cursor += bytes;
 
-	LibraryManager::Save(filePath, fileBuffer, size);
+	ProjectManager::Save(filePath, fileBuffer, size);
 
 	RELEASE_ARRAY(fileBuffer);
 }

@@ -16,7 +16,7 @@ void ResourceMesh::CleanInstance()
 {
 	if (meshRenderer == nullptr) return;
 
-	LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading mesh '%s' from memory!", libraryFile.c_str());
+	LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading mesh '%s' from memory!", projectFile.c_str());
 	RELEASE(meshRenderer);
 	meshRenderer = nullptr;
 	referenceCount = 0;
@@ -32,7 +32,7 @@ void ResourceMesh::PlanDelete()
 nlohmann::JsonData ResourceMesh::SaveUnique(nlohmann::JsonData data)
 {
 	data.SetString("Uuid", uuid);
-	data.SetString("Library Path", libraryFile);
+	data.SetString("Project Path", projectFile);
 
 	return data;
 }

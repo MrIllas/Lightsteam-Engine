@@ -25,7 +25,7 @@ void ResourceMaterial::CleanInstance()
 
 	if (material != nullptr)
 	{
-		LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading material '%s' from memory!", libraryFile.c_str());
+		LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading material '%s' from memory!", projectFile.c_str());
 		RELEASE(material);
 	}
 }
@@ -41,12 +41,12 @@ void ResourceMaterial::PlanDelete()
 	componentRef->clear();
 }
 
-void ResourceMaterial::ImportToLibrary(Material* material)
+void ResourceMaterial::ImportToProject(Material* material)
 {
-	SetName(LibraryManager::GetFilename(assetsFile));
-	std::string libDir = std::string(LIB_MATERIALS) + "/" + uuid + ".material";
+	SetName(ProjectManager::GetFilename(assetsFile));
+	std::string projectDir = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
 	// A missing cache must preserve the authored shader and texture references.
-	if (!material && LibraryManager::Exists(assetsFile))
+	if (!material && ProjectManager::Exists(assetsFile))
 	{
 		std::ifstream source(assetsFile, std::ios::binary);
 		if (!source)
@@ -63,8 +63,8 @@ void ResourceMaterial::ImportToLibrary(Material* material)
 				return;
 			}
 			data["UUID"] = uuid;
-			LibraryManager::SaveJSON(libDir, data.dump(4));
-			SetLibraryFile(libDir);
+			ProjectManager::SaveJSON(projectDir, data.dump(4));
+			SetProjectFile(projectDir);
 			return;
 		}
 	}
@@ -81,23 +81,23 @@ void ResourceMaterial::ImportToLibrary(Material* material)
 	}
 
 	//Save current material
-	this->material->Save(libDir);
+	this->material->Save(projectDir);
 	this->material->Save(assetsFile);
 
-	SetLibraryFile(libDir);
+	SetProjectFile(projectDir);
 
 	//Unload Material
 	RELEASE(this->material);
 }
 
-void ResourceMaterial::ImportFromLibrary(ComponentMaterial* component)
+void ResourceMaterial::ImportFromProject(ComponentMaterial* component)
 {
-	auto source = GameFiles::load(libraryFile);
+	auto source = GameFiles::load(projectFile);
 	nlohmann::JsonData data;
 	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
 	if (!data.data.is_object())
 	{
-		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", libraryFile.c_str());
+		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", projectFile.c_str());
 		component->material = nullptr;
 		return;
 	}

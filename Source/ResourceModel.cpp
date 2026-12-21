@@ -90,7 +90,7 @@ nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 
 		
 		/*meshData.SetString("Uuid", mesh.first);
-		meshData.SetString("Library Path", mesh.second->libPath);*/
+		meshData.SetString("Project Path", mesh.second->projectPath);*/
 
 
 		aux.emplace_back(mesh->SaveUnique(meshData).data);
@@ -118,12 +118,12 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 
 			meshes.push_back(new ResourceMesh(meshData.GetString("Uuid")));
 			meshes[i]->modelUuid = uuid;
-			meshes[i]->SetLibraryFile(meshData.GetString("Library Path"));
+			meshes[i]->SetProjectFile(meshData.GetString("Project Path"));
 
 			ResourceProperties::Instance()->resources[meshes[i]->GetUUID()] = meshes[i];
 
 			/*SubMeshResource* subRes = new SubMeshResource();
-			subRes->libPath = meshData.GetString("Library Path");
+			subRes->projectPath = meshData.GetString("Project Path");
 
 
 			meshRendererMap->emplace(meshData.GetString("Uuid"), subRes);*/

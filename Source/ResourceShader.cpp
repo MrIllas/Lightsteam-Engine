@@ -36,7 +36,7 @@ void ResourceShader::PlanDelete()
 
 void ResourceShader::SetShaderToMat(Material* mat)
 {
-	auto compiled = ShaderManager::ImportFromLibrary(this);
+	auto compiled = ShaderManager::ImportFromProject(this);
 	mat->SetShader(compiled ? compiled : ShaderManager::BaseShader());
 	if (!compiled) return;
 	IncreaseRC();
@@ -57,7 +57,7 @@ void ResourceShader::RemoveShaderFromMat(Material* mat)
 	}
 
 	DecreaseRC();
-	if (shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", GetLibraryFile().c_str());
+	if (shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", GetProjectFile().c_str());
 }
 
 void ResourceShader::SetShader(Shader* shader)

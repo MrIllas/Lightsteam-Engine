@@ -6,6 +6,9 @@
 
 #include <iostream>
 #include <vector>
+#include <unordered_map>
+#include <string_view>
+#include <cstdint>
 
 class Application;
 
@@ -53,7 +56,12 @@ public:
 
 	void DrawEditorGui();
 
+	uint64_t Icon(std::string_view label) const;
+
 private:
+	void LoadIcons();
+	std::unordered_map<std::string_view, unsigned int> icons;
+	std::vector<unsigned int> iconTextures;
 	void BeginRender();
 	void EndRender();
 

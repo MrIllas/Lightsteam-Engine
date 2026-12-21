@@ -7,7 +7,7 @@
 #include <vector>
 
 class ResourceModel;
-class LibraryFolder;
+class ProjectFolder;
 struct FileSystemProperties;
 
 struct ResourceProperties
@@ -81,7 +81,7 @@ public:
 
 private:
 	void ImportFile(Resource* resource);
-	void FolderFileCheck(LibraryFolder* folder, bool fullCheck = false);
+	void FolderFileCheck(ProjectFolder* folder, bool fullCheck = false);
 
 	RESOURCE_TYPE GetResourceType(std::string extension);
 

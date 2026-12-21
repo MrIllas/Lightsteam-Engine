@@ -9,7 +9,7 @@
 
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 
 
 
@@ -92,8 +92,8 @@ void ComponentTexture::TextureDrop()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(LibraryItem));
-			const LibraryItem item = *static_cast<const LibraryItem*>(payload->Data);
+			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
+			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
 
 			switch (str2int(item.extension.c_str()))
 			{
@@ -109,7 +109,7 @@ void ComponentTexture::TextureDrop()
 				if (!texture.resUuid.empty()) //Decrease current RC
 					ResourceProperties::Instance()->resources[texture.resUuid]->DecreaseRC();
 
-				this->texture = TextureImporter::ImportFromLibrary(res);
+				this->texture = TextureImporter::ImportFromProject(res);
 			}	
 		}
 	}
@@ -169,7 +169,7 @@ void ComponentTexture::LoadUnique(nlohmann::JsonData data)
 		if (res != nullptr)
 		{
 
-			texture = TextureImporter::ImportFromLibrary(res);
+			texture = TextureImporter::ImportFromProject(res);
 		}
 	}
 	else

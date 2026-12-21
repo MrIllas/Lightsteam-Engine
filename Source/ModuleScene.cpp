@@ -3,7 +3,7 @@
 #include "Application.h"
 #include "ModuleInput.h"
 
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 #include "ModuleCamera3D.h"
 
@@ -130,8 +130,11 @@ bool ModuleScene::Start()
         if (std::filesystem::exists(assembly)) Scripts::start(*App, assembly);
         return RequestBuildScene(0);
     }
-	sProps->scenePath = "Library/Scenes/Test.sc"; // Legacy editor startup scene.
-	sProps->loadSceneRequest = LibraryManager::Exists(sProps->scenePath);
+	if (ProjectManager::Exists("project.lightsteam"))
+		sProps->scenePath = "Project/Scenes/Main.sc";
+	else
+		sProps->scenePath = "Project/Scenes/Test.sc";
+	sProps->loadSceneRequest = ProjectManager::Exists(sProps->scenePath);
 	return true;
 }
 

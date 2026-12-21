@@ -5,10 +5,10 @@
 #include <string>
 #include <vector>
 
-struct LibraryItem
+struct ProjectItem
 {
 public:
-	LibraryItem(std::string path, std::string name, std::string extension, bool hasMeta)
+	ProjectItem(std::string path, std::string name, std::string extension, bool hasMeta)
 	{
 		this->path = path;
 		this->name = name;
@@ -35,27 +35,27 @@ public:
 	}
 };
 
-class LibraryFolder
+class ProjectFolder
 {
 public:
-	LibraryFolder(std::string path, std::string name, LibraryFolder* parent)
+	ProjectFolder(std::string path, std::string name, ProjectFolder* parent)
 	{
 		this->path = path;
 		this->name = name;
 		this->parent = parent;
 	}
-	~LibraryFolder()
+	~ProjectFolder()
 	{
 		CleanUp();
 	}
 
 	std::string path;
 	std::string name;
-	LibraryFolder* parent; //If empty it means its root
+	ProjectFolder* parent; //If empty it means its root
 
-	std::vector<LibraryFolder*> children;
+	std::vector<ProjectFolder*> children;
 
-	std::vector<LibraryItem*> libItem; //Contains all files
+	std::vector<ProjectItem*> projectItem; //Contains all files
 
 
 public:
@@ -67,18 +67,18 @@ public:
 		}
 		children.clear();
 
-		for (int i = 0; i < libItem.size(); ++i)
+		for (int i = 0; i < projectItem.size(); ++i)
 		{
-			RELEASE(libItem[i]);
+			RELEASE(projectItem[i]);
 		}
-		libItem.clear();
+		projectItem.clear();
 	}
 
 	bool ContainsPath(std::string path)
 	{
-		for (int i = 0; i < libItem.size(); ++i)
+		for (int i = 0; i < projectItem.size(); ++i)
 		{
-			if (libItem[i]->path == path) return true;
+			if (projectItem[i]->path == path) return true;
 		}
 
 		for (int i = 0; i < children.size(); ++i)
@@ -89,11 +89,11 @@ public:
 		return false;
 	}
 
-	LibraryItem* GetFile(std::string path)
+	ProjectItem* GetFile(std::string path)
 	{
-		for (int i = 0; i < libItem.size(); ++i)
+		for (int i = 0; i < projectItem.size(); ++i)
 		{
-			if (libItem[i]->path == path) return libItem[i];
+			if (projectItem[i]->path == path) return projectItem[i];
 		}
 
 		return nullptr;

@@ -3,23 +3,23 @@
 
 #include <string>
 
-#define LIB_ROOT "Library"
-#define LIB_MESHES "Library/Meshes"
-#define LIB_MODELS "Library/Models"
-#define LIB_MATERIALS "Library/Materials"
-#define LIB_TEXTURES "Library/Textures"
-#define LIB_SCENES "Library/Scenes"
-#define LIB_SHADERS "Library/Shaders"
+#define PROJECT_ROOT "Project"
+#define PROJECT_MESHES "Project/Meshes"
+#define PROJECT_MODELS "Project/Models"
+#define PROJECT_MATERIALS "Project/Materials"
+#define PROJECT_TEXTURES "Project/Textures"
+#define PROJECT_SCENES "Project/Scenes"
+#define PROJECT_SHADERS "Project/Shaders"
 
 
-class LibraryFolder;
+class ProjectFolder;
 
-namespace LibraryManager
+namespace ProjectManager
 {
-	void Init(LibraryFolder& root);
+	void Init(ProjectFolder& root);
 	void CleanUp();
 
-	void GenerateLibrary();
+	void GenerateProject();
 
 	bool Exists(std::string file);
 	bool IsDirectory(std::string dir);
@@ -39,5 +39,5 @@ namespace LibraryManager
 	void SaveJSON(std::string filePath, std::string jsonDump);
 	std::string LoadJSON(std::string filePath);
 
-	void FolderSystemUpdate(LibraryFolder* folder, bool recursive = false);
+	void FolderSystemUpdate(ProjectFolder* folder, bool recursive = false);
 };

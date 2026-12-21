@@ -5,7 +5,7 @@
 #include <iostream>
 #include <vector>
 
-#define LIB_TEXTURE "Library/Textures/"
+#define PROJECT_TEXTURE "Project/Textures/"
 
 typedef unsigned int uint;
 
@@ -37,8 +37,8 @@ public:
 	static TextureData* ImportTexture(std::string filePath);
 	static int ImportResourceIcon(std::string filePath);
 
-	static Texture ImportFromLibrary(ResourceTexture* resource);
-	static void ImportToLibrary(ResourceTexture* resource);
+	static Texture ImportFromProject(ResourceTexture* resource);
+	static void ImportToProject(ResourceTexture* resource);
 
 	static void CheckerImage();
 

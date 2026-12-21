@@ -1,14 +1,14 @@
 #include "Graphics.h"
 #include "WindowCodeEditor.h"
-#include "WindowLibrary.h"
+#include "WindowProject.h"
 #include <stdint.h>
 
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
-#include "LibraryFolder.h"
-#include "LibraryManager.h"
+#include "ProjectFolder.h"
+#include "ProjectManager.h"
 
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
@@ -22,26 +22,17 @@
 
 #include "BaseShaders.h"
 
-WindowLibrary::WindowLibrary(bool enabled) : Window(enabled)
+WindowProject::WindowProject(bool enabled) : Window(enabled)
 {
-	name = "Library";
+	name = "Project";
 }
 
-WindowLibrary::~WindowLibrary()
+WindowProject::~WindowProject()
 {
 	RELEASE(package);
-
-	Graphics::destroy(iconFbx);
-	Graphics::destroy(iconObj);
-	Graphics::destroy(iconBack);
-	Graphics::destroy(iconFolder);
-	Graphics::destroy(iconJpg);
-	Graphics::destroy(iconPng);
-	Graphics::destroy(iconMaterial);
-	Graphics::destroy(iconShader);
 }
 
-void WindowLibrary::Start()
+void WindowProject::Start()
 {
 	fsIntance = FileSystemProperties::Instance();
 	sInstance = SceneProperties::Instance();
@@ -52,19 +43,9 @@ void WindowLibrary::Start()
 
 	leftWin = 0;
 	rightWin = 0;
-
-	iconFbx = TextureImporter::ImportResourceIcon("Resources/icons/icon_fbx.dds");
-	iconObj = TextureImporter::ImportResourceIcon("Resources/icons/icon_obj.dds");
-	iconBack = TextureImporter::ImportResourceIcon("Resources/icons/icon_back.dds");
-	iconFolder = TextureImporter::ImportResourceIcon("Resources/icons/icon_folder.dds");
-	iconJpg = TextureImporter::ImportResourceIcon("Resources/icons/icon_jpg.dds");
-	iconPng = TextureImporter::ImportResourceIcon("Resources/icons/icon_png.dds");
-	iconMaterial = TextureImporter::ImportResourceIcon("Resources/icons/icon_material.dds");
-	iconShader = TextureImporter::ImportResourceIcon("Resources/icons/icon_shader.dds");
-
 }
 
-void WindowLibrary::Update()
+void WindowProject::Update()
 {
 	if (ImGui::Begin(name.c_str(), &enabled))
 	{
@@ -99,9 +80,9 @@ void WindowLibrary::Update()
 	fsIntance->currentFolder = currentFolder;
 }
 
-void WindowLibrary::Hierarchy()
+void WindowProject::Hierarchy()
 {
-	if (ImGui::BeginChild("Library##Hierarchy", ImVec2(leftWin, 0), true))
+	if (ImGui::BeginChild("Project##Hierarchy", ImVec2(leftWin, 0), true))
 	{
 		for (int i = 0; i < currentFolder->children.size(); ++i)
 		{
@@ -111,13 +92,21 @@ void WindowLibrary::Hierarchy()
 	ImGui::EndChild();
 }
 
-void WindowLibrary::BoxView()
+static bool ProjectIconButton(const char* id, const char* label, float size, bool flip = false)
+{
+	auto texture = ImGui::GetCurrentContext()->GetLabelIcon(label);
+	if (!texture) return ImGui::Button(id, {size, size});
+	return ImGui::ImageButton(id, texture, {size, size}, {0, flip ? 1.f : 0.f},
+		{1, flip ? 0.f : 1.f}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text));
+}
+
+void WindowProject::BoxView()
 {
 	static float padding = 12.0f; // 8.0f;
 	static float itemSize = 64;//64;
 	float cellSize = itemSize + padding;
 
-	if (ImGui::BeginChild("Library##BoxView", ImVec2(rightWin, 0), true))
+	if (ImGui::BeginChild("Project##BoxView", ImVec2(rightWin, 0), true))
 	{
 		float panelWidth = ImGui::GetContentRegionAvail().x;
 		int columnCount = (int)(panelWidth / (cellSize + padding*2));
@@ -126,16 +115,16 @@ void WindowLibrary::BoxView()
 
 		ImGui::Columns(columnCount, 0, false);
 
-		//Go to previous folder topping the root Library folder
+		//Go to previous folder topping the root Project folder
 		if (currentFolder != fsIntance->rootFolder)
 		{
-			if (ImGui::ImageButton("iconBack", Graphics::uiTexture(iconBack), { cellSize, cellSize})) currentFolder = currentFolder->parent;
+			if (ProjectIconButton("iconBack", "Back", cellSize, true)) currentFolder = currentFolder->parent;
 			ImGui::NextColumn();
 		}
 
         auto& scripts=Authoring::project().buffers();
         // Keep script files in sync without invalidating the resource manager's cached non-script items.
-        std::erase_if(currentFolder->libItem,[&](LibraryItem* item){
+        std::erase_if(currentFolder->projectItem,[&](ProjectItem* item){
             if (_stricmp(item->extension.c_str(),"cs") || scripts.contains(item->path)) return false;
             delete item;
             return true;
@@ -144,7 +133,7 @@ void WindowLibrary::BoxView()
         std::vector<std::string> paths;
         for (auto& [path,d]:scripts) paths.push_back(path);
         if (scanned!=paths) {
-            LibraryManager::FolderSystemUpdate(currentFolder);
+            ProjectManager::FolderSystemUpdate(currentFolder);
             scanned=std::move(paths);
         }
 		//Iterate folders
@@ -152,9 +141,9 @@ void WindowLibrary::BoxView()
 		{
 			//if (currentFolder->children[i]->name == "Primitives") continue;
 
-			if (ImGui::ImageButton(currentFolder->children[i]->name.c_str(), Graphics::uiTexture(iconFolder), { cellSize, cellSize }))
+			if (ProjectIconButton(currentFolder->children[i]->name.c_str(), "Project", cellSize))
 			{
-				LibraryManager::FolderSystemUpdate(currentFolder->children[i]);
+				ProjectManager::FolderSystemUpdate(currentFolder->children[i]);
 				resInstance->requestFolderFileCheck = true;
 				currentFolder = currentFolder->children[i];
 			}
@@ -163,13 +152,17 @@ void WindowLibrary::BoxView()
 		}
 
 		//Iterate files
-		for (int k = 0; k < currentFolder->libItem.size(); ++k)
+		for (int k = 0; k < currentFolder->projectItem.size(); ++k)
 		{
 			ImGui::PushID(k);
-			auto script=scripts.contains(currentFolder->libItem[k]->path);
-			if (ImGui::ImageButton("iconMaterial", Graphics::uiTexture(iconMaterial), {cellSize, cellSize}))
+			auto script=scripts.contains(currentFolder->projectItem[k]->path);
+			const auto& extension = currentFolder->projectItem[k]->extension;
+			const char* icon = "Project.Default";
+			if (!_stricmp(extension.c_str(), "cs")) icon = "Project.CSharp";
+			else if (!_stricmp(extension.c_str(), "material")) icon = "Project.Material";
+			if (ProjectIconButton("##asset", icon, cellSize))
 			{
-				switch (str2int(currentFolder->libItem[k]->extension.c_str()))
+				switch (str2int(currentFolder->projectItem[k]->extension.c_str()))
 				{
 					case str2int("dds"):
 					case str2int("png"):
@@ -178,7 +171,7 @@ void WindowLibrary::BoxView()
 					case str2int("FBX"):
 					case str2int("dae"):
 					case str2int("DAE"):
-						currentFolder->libItem[k]->active = !currentFolder->libItem[k]->active;
+						currentFolder->projectItem[k]->active = !currentFolder->projectItem[k]->active;
 						break;
 					default:
 						
@@ -189,11 +182,11 @@ void WindowLibrary::BoxView()
 
 			if (ImGui::IsItemHovered())
 			{ //Hover tooltip
-				ImGui::SetTooltip(currentFolder->libItem[k]->name.c_str());
+				ImGui::SetTooltip(currentFolder->projectItem[k]->name.c_str());
 
 				if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 				{
-					auto item = currentFolder->libItem[k];
+					auto item = currentFolder->projectItem[k];
 					if (script) ScriptUI::open(item->path);
 					else if (!_stricmp(item->extension.c_str(), "shader") || !_stricmp(item->extension.c_str(), "lss"))
 						EditorProperties::Instance()->codeEditor->OpenShader(item->resUuid);
@@ -201,7 +194,7 @@ void WindowLibrary::BoxView()
 			}
 
 			//POPUP MENU over item
-			if (RightClickMenuContextItem(currentFolder->libItem[k])<0) {
+			if (RightClickMenuContextItem(currentFolder->projectItem[k])<0) {
                 ImGui::PopID(); --k; continue;
             }
 
@@ -209,19 +202,19 @@ void WindowLibrary::BoxView()
 			if (ImGui::BeginDragDropSource())
 			{
 				if (script) {
-                    auto& path=currentFolder->libItem[k]->path;
+                    auto& path=currentFolder->projectItem[k]->path;
                     ImGui::SetDragDropPayload("ScriptPath",path.c_str(),path.size()+1);
-                } else ImGui::SetDragDropPayload("ContentBrowserItem", currentFolder->libItem[k], sizeof(LibraryItem));
+                } else ImGui::SetDragDropPayload("ContentBrowserItem", currentFolder->projectItem[k], sizeof(ProjectItem));
 				
 				std::string tooltip = "Dragging ";
-				tooltip += currentFolder->libItem[k]->name;
+				tooltip += currentFolder->projectItem[k]->name;
 				ImGui::Text(tooltip.c_str());
 
 				ImGui::EndDragDropSource();
 			}
 
-			ImGui::Text(currentFolder->libItem[k]->name.c_str());
-			if (currentFolder->libItem[k]->active) ExecuteItemActive(currentFolder->libItem[k], cellSize);
+			ImGui::Text(currentFolder->projectItem[k]->name.c_str());
+			if (currentFolder->projectItem[k]->active) ExecuteItemActive(currentFolder->projectItem[k], cellSize);
 
 		
 
@@ -240,7 +233,7 @@ void WindowLibrary::BoxView()
 }
 
 
-void WindowLibrary::ExecuteItemActive(LibraryItem* item, float cellSize)
+void WindowProject::ExecuteItemActive(ProjectItem* item, float cellSize)
 {
 	ResourceModel* res = (ResourceModel*)ResourceProperties::Instance()->resources[item->resUuid];
 
@@ -267,7 +260,7 @@ void WindowLibrary::ExecuteItemActive(LibraryItem* item, float cellSize)
 				ImGui::SetDragDropPayload("MeshCFF", package, sizeof(std::string));
 
 				std::string tooltip = "Dragging ";
-				tooltip += mesh->GetLibraryFile();
+				tooltip += mesh->GetProjectFile();
 				ImGui::Text(tooltip.c_str());
 
 				ImGui::EndDragDropSource();
@@ -278,12 +271,12 @@ void WindowLibrary::ExecuteItemActive(LibraryItem* item, float cellSize)
 	
 }
 
-int WindowLibrary::RightClickMenuContextItem(LibraryItem* item)
+int WindowProject::RightClickMenuContextItem(ProjectItem* item)
 {
-	if (ImGui::IsPopupOpen("LibraryItemMenu##Window")) return 0;
+	if (ImGui::IsPopupOpen("ProjectItemMenu##Window")) return 0;
 	int toReturn = 0;
 
-	bool pop = ImGui::BeginPopupContextItem("LibraryItemMenu##Item", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
+	bool pop = ImGui::BeginPopupContextItem("ProjectItemMenu##Item", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
 
 	if (pop)
 	{
@@ -295,12 +288,12 @@ int WindowLibrary::RightClickMenuContextItem(LibraryItem* item)
 	return toReturn;
 }
 
-int WindowLibrary::RightClickMenuContextWindow()
+int WindowProject::RightClickMenuContextWindow()
 {
-	if (ImGui::IsPopupOpen("LibraryItemMenu##Item")) return 0;
+	if (ImGui::IsPopupOpen("ProjectItemMenu##Item")) return 0;
 	int toReturn = 0;
 
-	bool pop = ImGui::BeginPopupContextItem("LibraryItemMenu##Window", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
+	bool pop = ImGui::BeginPopupContextItem("ProjectItemMenu##Window", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
 	
 	if (pop)
 	{
@@ -313,7 +306,7 @@ int WindowLibrary::RightClickMenuContextWindow()
 }
 
 
-int WindowLibrary::RightClickMenuContent(LibraryItem* item)
+int WindowProject::RightClickMenuContent(ProjectItem* item)
 {
 
     if (item && !_stricmp(item->extension.c_str(),"cs")) {
@@ -325,16 +318,16 @@ int WindowLibrary::RightClickMenuContent(LibraryItem* item)
 	if (ImGui::MenuItem("DELETE", 0, false, item && !ScriptUI::scene().Playing()))
 	{
 		if (!EditorProperties::Instance()->codeEditor->PrepareDeleteShader(item->path)) return 0;
-		LOG(LOG_TYPE::ATTENTION, "DELETE LIBITEM %s", item->name.c_str());
+		LOG(LOG_TYPE::ATTENTION, "DELETE PROJECT ITEM %s", item->name.c_str());
 
 		std::map<std::string, Resource*>::iterator iterator = resInstance->resources.find(item->resUuid);
 		Resource* resource = iterator->second; // Need a pointer var for RELEASE.
 
-		LibraryManager::RemoveFile(iterator->second->GetLibraryFile());
-		LibraryManager::RemoveFile(iterator->second->GetAssetsFile());
-		LibraryManager::RemoveFile(item->GetMeta());
+		ProjectManager::RemoveFile(iterator->second->GetProjectFile());
+		ProjectManager::RemoveFile(iterator->second->GetAssetsFile());
+		ProjectManager::RemoveFile(item->GetMeta());
 		
-		currentFolder->libItem.erase(std::find(currentFolder->libItem.begin(), currentFolder->libItem.end(), item));
+		currentFolder->projectItem.erase(std::find(currentFolder->projectItem.begin(), currentFolder->projectItem.end(), item));
 
 		resInstance->resources.erase(iterator);
 
@@ -353,7 +346,7 @@ int WindowLibrary::RightClickMenuContent(LibraryItem* item)
 	{
 		/*if (ImGui::MenuItem("Folder", 0, false))
 		{
-			LibraryManager::CreateDir("dir");
+			ProjectManager::CreateDir("dir");
 		}*/
 
         if (ImGui::MenuItem("C# behaviour...")) ScriptUI::manage(currentFolder->path);
@@ -373,7 +366,7 @@ int WindowLibrary::RightClickMenuContent(LibraryItem* item)
 	return 0;
 }
 
-void WindowLibrary::PopUpFileName()
+void WindowProject::PopUpFileName()
 {
 	if (newFileData.openPopUp) ImGui::OpenPopup("PopUpFileName");
 	else return;
@@ -396,9 +389,9 @@ void WindowLibrary::PopUpFileName()
 		if (ImGui::Button("Create"))
 		{
 			pathfile += newFileData.placeHolderName + newFileData.extension;
-			LibraryManager::SaveJSON(pathfile, newFileData.buffer);
+			ProjectManager::SaveJSON(pathfile, newFileData.buffer);
 
-			LibraryManager::FolderSystemUpdate(currentFolder);
+			ProjectManager::FolderSystemUpdate(currentFolder);
 			resInstance->requestFolderFileCheck = true;
 			newFileData.openPopUp = false;
 		}

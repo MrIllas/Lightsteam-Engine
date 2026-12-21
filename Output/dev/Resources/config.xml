@@ -30,7 +30,7 @@
 		<Game value="true" />
 		<Hierarchy value="true" />
 		<Inspector value="true" />
-		<Library value="true" />
+		<Project value="true" />
 		<ColorMode value="1" />
 		<CodeEditor value="false" showWhitespace="false" />
 	</Editor>

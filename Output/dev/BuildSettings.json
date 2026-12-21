@@ -10,7 +10,7 @@
     "development": false,
     "compressed": true,
     "scenes": [
-      "Library/Scenes/Main.sc"
+      "Project/Scenes/Main.sc"
     ]
   },
   "output": "C:\\Users\\Robert\\Documents\\GitHub\\Lightsteam-Engine\\Output\\dev",

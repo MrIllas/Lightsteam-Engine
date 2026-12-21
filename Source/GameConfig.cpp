@@ -1,5 +1,5 @@
 #include "GameConfig.h"
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 #include "LSUUID.h"
 #include <fstream>
 #include <algorithm>
@@ -9,15 +9,22 @@
 
 namespace fs = std::filesystem;
 
-void GameConfig::validate() const
+bool GameConfig::validProductName(const std::string& product)
 {
     auto device = product.substr(0, product.find('.'));
     for (auto& ch : device) ch = char(std::toupper(static_cast<unsigned char>(ch)));
     const bool reserved = device == "NUL" || device == "AUX" || device == "CON" || device == "PRN" ||
         (device.size() == 4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
             device.back() >= '1' && device.back() <= '9');
-    if (reserved || product.empty() || product.size() > 120 || product.find_first_of("\\/:*?\"<>|") != std::string::npos ||
-        product.back() == '.' || product.back() == ' ' || std::any_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; }))
+    return !reserved && !product.empty() && product.size() <= 120 &&
+        product.find_first_of("\\/:*?\"<>|") == std::string::npos &&
+        product.back() != '.' && product.back() != ' ' &&
+        std::none_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; });
+}
+
+void GameConfig::validate() const
+{
+    if (!validProductName(product))
         throw std::runtime_error("Choose a valid Windows filename for Product Name.");
     if (width < 320 || width > 16384 || height < 180 || height > 16384)
         throw std::runtime_error("Resolution must be between 320 x 180 and 16384 x 16384.");
@@ -62,7 +69,7 @@ void GameFiles::replace(const fs::path& path, const std::string& data)
 std::string GameFiles::load(const std::string& path)
 {
     char* buffer = nullptr;
-    auto size = LibraryManager::Load(path, &buffer);
+    auto size = ProjectManager::Load(path, &buffer);
     std::unique_ptr<char[]> owned(buffer);
     if (!buffer || !size) throw std::runtime_error("Cannot load " + path);
     return {buffer, size};

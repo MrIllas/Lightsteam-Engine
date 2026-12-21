@@ -1,7 +1,7 @@
 #include "TextureImporter.h"
 #include "GameConfig.h"
 
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 #include "Graphics.h"
 #include "DevIL/include/il.h"
@@ -96,35 +96,43 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 
 int TextureImporter::ImportResourceIcon(std::string filePath)
 {
-	ILuint imgID = 0;
-	uint id = 0;
-
-	ilGenImages(1, &imgID);
-	ilBindImage(imgID);
-
-	ILboolean success = ilLoadImage(filePath.c_str()) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
-
-	if (success == IL_TRUE)
+	std::string bytes;
+	try
 	{
-		uint w = ilGetInteger(IL_IMAGE_WIDTH);
-		uint h = ilGetInteger(IL_IMAGE_HEIGHT);
+		bytes = GameFiles::read(GameFiles::binaries() / filePath);
+	}
+	catch (const std::exception& error)
+	{
+		LOG(LOG_TYPE::ERRO, "Could not read icon %s: %s", filePath.c_str(), error.what());
+		return 0;
+	}
 
-
-		id = Graphics::createTexture(w,h,ilGetData());
-
-		ilDeleteImages(1, &imgID);
-
-		return id;
+	// ImGui uses top-left UVs, unlike imported game textures.
+	ilPushAttrib(IL_ORIGIN_BIT);
+	ilEnable(IL_ORIGIN_SET);
+	ilOriginFunc(IL_ORIGIN_UPPER_LEFT);
+	ILuint image = 0;
+	ilGenImages(1, &image);
+	ilBindImage(image);
+	uint id = 0;
+	if (ilLoadL(IL_TYPE_UNKNOWN, bytes.data(), static_cast<ILuint>(bytes.size())) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+	{
+		const int w = ilGetInteger(IL_IMAGE_WIDTH);
+		const int h = ilGetInteger(IL_IMAGE_HEIGHT);
+		auto* pixels = ilGetData();
+		// Treat monochrome PNGs as alpha masks so even black strokes can be tinted.
+		for (int i = 0; i < w * h * 4; i += 4)
+			pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+		id = Graphics::createTexture(w, h, pixels);
 	}
 	else
-	{
-		LOG(LOG_TYPE::ERRO, "ERROR: Could not load engine's resource icon '%s'", iluErrorString(ilGetError()));
-		ilDeleteImages(1, &imgID);
-	}
-	return 0;
+		LOG(LOG_TYPE::ERRO, "Could not load icon %s: %s", filePath.c_str(), iluErrorString(ilGetError()));
+	ilDeleteImages(1, &image);
+	ilPopAttrib();
+	return id;
 }
 
-Texture TextureImporter::ImportFromLibrary(ResourceTexture* resource)
+Texture TextureImporter::ImportFromProject(ResourceTexture* resource)
 {
 	if (resource == nullptr) return Texture();
 
@@ -135,13 +143,13 @@ Texture TextureImporter::ImportFromLibrary(ResourceTexture* resource)
 	//Check if it has been already loaded
 	if (resource->GetRC() > 1)
 	{
-		LOG(LOG_TYPE::SUCCESS, "RC '%i': Texture '%s' is already loaded.", resource->GetRC(), resource->GetLibraryFile().c_str());
+		LOG(LOG_TYPE::SUCCESS, "RC '%i': Texture '%s' is already loaded.", resource->GetRC(), resource->GetProjectFile().c_str());
 		toReturn = resource->texture;
 	}
 	else
 	{
 		//LOG(LOG_TYPE::ATTENTION, "Loading new texture to memory.");
-		resource->texture = ImportTexture(resource->GetLibraryFile());
+		resource->texture = ImportTexture(resource->GetProjectFile());
 		if (!resource->texture) { resource->DecreaseRC(); return {}; }
 		resource->texture->texture.resUuid = resource->GetUUID(); //Assign the res uuid to the texture.
 		toReturn = resource->texture;
@@ -151,17 +159,17 @@ Texture TextureImporter::ImportFromLibrary(ResourceTexture* resource)
 	else return toReturn->texture;
 }
 
-//Loads assets image to memory, converts it to dds and saves it to Library
-void TextureImporter::ImportToLibrary(ResourceTexture* resource)
+//Loads assets image to memory, converts it to dds and saves it to Project
+void TextureImporter::ImportToProject(ResourceTexture* resource)
 {
-	std::string path = LIB_TEXTURE;
+	std::string path = PROJECT_TEXTURE;
 
-	//Transform to Library path
+	//Transform to Project path
 	////Gives new path
 	path += resource->GetUUID();
 	path += ".dds";
 
-	resource->SetLibraryFile(path);
+	resource->SetProjectFile(path);
 
 	ILuint imgID = 0;
 
@@ -186,12 +194,12 @@ void TextureImporter::ImportToLibrary(ResourceTexture* resource)
 			data = new ILubyte[size]; 
 			if (ilSaveL(IL_DDS, data, size) > 0)
 			{
-				LibraryManager::Save(resource->GetLibraryFile(), (char*)data, size);
+				ProjectManager::Save(resource->GetProjectFile(), (char*)data, size);
 			}
 		}
 		else
 		{
-			LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", iluErrorString(ilGetError()));
+			LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to project '%s'", iluErrorString(ilGetError()));
 		}
 
 		RELEASE_ARRAY(data);
@@ -200,7 +208,7 @@ void TextureImporter::ImportToLibrary(ResourceTexture* resource)
 	}
 	else
 	{
-		LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", iluErrorString(ilGetError()));
+		LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to project '%s'", iluErrorString(ilGetError()));
 		ilDeleteImages(1, &imgID);
 	}
 }

@@ -2525,6 +2525,10 @@ struct ImGuiContext
     int                     FrameCountRendered;
     double                  Time;
     char                    ContextName[16];                    // Storage for a context name (to facilitate debugging multi-context setups)
+    // Optional editor icons. Keep display decoration separate from window and widget IDs.
+    void*                   LabelIconData = nullptr;
+    ImTextureID             (*LabelIcon)(void*, const char*) = nullptr;
+    ImTextureID             GetLabelIcon(const char* label) const { return LabelIcon ? LabelIcon(LabelIconData, label) : ImTextureID_Invalid; }
     ImGuiIO                 IO;
     ImGuiPlatformIO         PlatformIO;
     ImGuiStyle              Style;

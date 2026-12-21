@@ -17,7 +17,7 @@
 
 #include "ImGuizmo/ImGuizmo.h"
 
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 #include "ResourceModel.h"
 #include "MeshImporter.h"
 
@@ -141,8 +141,8 @@ void WindowScene::DropTarget()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			IM_ASSERT(payload->DataSize == sizeof(LibraryItem));
-			const LibraryItem item = *static_cast<const LibraryItem*>(payload->Data);
+			IM_ASSERT(payload->DataSize == sizeof(ProjectItem));
+			const ProjectItem item = *static_cast<const ProjectItem*>(payload->Data);
 
 			switch (str2int(item.extension.c_str()))
 			{
@@ -153,7 +153,7 @@ void WindowScene::DropTarget()
 
 					ResourceModel* res = (ResourceModel*)resourceInstance->resources[item.resUuid];
 
-					GameObject* go = MeshImporter::ImportFromLibrary(res);
+					GameObject* go = MeshImporter::ImportFromProject(res);
 
 					//res.I
 

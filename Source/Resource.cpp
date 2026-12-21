@@ -58,13 +58,13 @@ void Resource::Save()
 	savePath += ".meta";
 
 	data.SetString("Asset Filepath", this->assetsFile);
-	data.SetString("Library Filepath", this->libraryFile);
+	data.SetString("Project Filepath", this->projectFile);
 	data.SetString("UUID", this->uuid);
 	data.SetString("Name", this->name);
 	data.SetString("Version", this->version);
 	data.SetInt("Type", (int)this->type);
 
-	LibraryManager::SaveJSON(savePath, SaveUnique(data).data.dump(4));
+	ProjectManager::SaveJSON(savePath, SaveUnique(data).data.dump(4));
 }
 
 /// <summary>
@@ -80,7 +80,7 @@ bool Resource::Load()
 	nlohmann::JsonData data;
 
 	char* buffer = nullptr;
-	uint size = LibraryManager::Load(metaPath, &buffer);
+	uint size = ProjectManager::Load(metaPath, &buffer);
 
 	if (buffer == nullptr) return false;
 
@@ -88,7 +88,7 @@ bool Resource::Load()
 
 	//Load vars
 	assetsFile = data.GetString("Asset Filepath");
-	libraryFile = data.GetString("Library Filepath");
+	projectFile = data.GetString("Project Filepath");
 	uuid = data.GetString("UUID");
 	name = data.GetString("Name");
 	version = data.GetString("Version");

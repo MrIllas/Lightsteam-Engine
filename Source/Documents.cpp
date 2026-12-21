@@ -29,7 +29,7 @@ static std::string source(const std::string& path)
 static void metadata(const std::string& path,const std::string& id)
 {
     Json data={{"Type",RESOURCE_TYPE::SCRIPT},{"UUID",id},{"Name",fs::path(path).stem().string()},
-        {"Asset Filepath",path},{"Library Filepath",""},{"Version","1"}};
+        {"Asset Filepath",path},{"Project Filepath",""},{"Version","1"}};
     GameFiles::replace(path+".meta",data.dump(2));
 }
 void Project::generateProject()
@@ -273,7 +273,7 @@ Result Project::compile(bool background,bool analysis)
         output.clear();
         return finish({{"ok",true},{"diagnostics",Json::array()},{"classes",Json::object()}});
     }
-    output="Library/Scripts/"+LS_UUID::Generate();
+    output="Project/Scripts/"+LS_UUID::Generate();
     state=analysis?"Analyzing":"Compiling";
     auto task=[request=Json{{"tool",analysis?"analyze":"compile"},{"files",documents()},{"output",output}}]() -> Json {
         try { return Scripts::invoke(request); }

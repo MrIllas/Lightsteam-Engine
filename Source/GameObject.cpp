@@ -10,7 +10,7 @@
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
 
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 #include "LSUUID.h"
 
 GameObject::GameObject(std::string name, bool spatial)

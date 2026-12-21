@@ -1,14 +1,14 @@
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 #include "Globals.h"
 #include "LSUUID.h"
 #include <filesystem>
 
-#include "LibraryFolder.h"
+#include "ProjectFolder.h"
 
 #include "PhysFS/include/physfs.h"
 
-void LibraryManager::Init(LibraryFolder& root)
+void ProjectManager::Init(ProjectFolder& root)
 {
 	PHYSFS_init(nullptr);
 
@@ -19,40 +19,40 @@ void LibraryManager::Init(LibraryFolder& root)
 	AddPath(".");
 	AddPath("Assets");
 
-	GenerateLibrary();
+	GenerateProject();
 	FolderSystemUpdate(&root, true);
 }
 
-void LibraryManager::CleanUp()
+void ProjectManager::CleanUp()
 {
 	PHYSFS_deinit();
 }
 
-void LibraryManager::GenerateLibrary()
+void ProjectManager::GenerateProject()
 {
-	std::string aux = LIB_ROOT;
+	std::string aux = PROJECT_ROOT;
 	CreateDir(aux);
 
-	aux = LIB_MESHES;
+	aux = PROJECT_MESHES;
 	CreateDir(aux);
 
-	aux = LIB_MATERIALS;
+	aux = PROJECT_MATERIALS;
 	CreateDir(aux);
 
-	aux = LIB_MODELS;
+	aux = PROJECT_MODELS;
 	CreateDir(aux);
 
-	aux = LIB_TEXTURES;
+	aux = PROJECT_TEXTURES;
 	CreateDir(aux);
 
-	aux = LIB_SCENES;
+	aux = PROJECT_SCENES;
 	CreateDir(aux);
 
-	aux = LIB_SHADERS;
+	aux = PROJECT_SHADERS;
 	CreateDir(aux);
 }
 
-void LibraryManager::FolderSystemUpdate(LibraryFolder* folder, bool recursive)
+void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 {
 	char** aux = PHYSFS_enumerateFiles(folder->path.c_str());
 
@@ -69,7 +69,7 @@ void LibraryManager::FolderSystemUpdate(LibraryFolder* folder, bool recursive)
 
 		if (IsDirectory(path))
 		{
-			LibraryFolder* dir = new LibraryFolder(path, c, folder);
+			ProjectFolder* dir = new ProjectFolder(path, c, folder);
 			folder->children.emplace_back(dir);
 			if (recursive) FolderSystemUpdate(dir);
 		}
@@ -85,23 +85,23 @@ void LibraryManager::FolderSystemUpdate(LibraryFolder* folder, bool recursive)
 				std::string meta = path;
 				meta += ".meta";
 
-				folder->libItem.emplace_back(new LibraryItem(path, c, extension, Exists(meta)));
+				folder->projectItem.emplace_back(new ProjectItem(path, c, extension, Exists(meta)));
 			}
 		}
 	}
 }
 
-bool LibraryManager::Exists(std::string file)
+bool ProjectManager::Exists(std::string file)
 {
 	return PHYSFS_exists(file.c_str()) != 0;
 }
 
-bool LibraryManager::IsDirectory(std::string dir)
+bool ProjectManager::IsDirectory(std::string dir)
 {
 	return PHYSFS_isDirectory(dir.c_str()) != 0;
 }
 
-bool LibraryManager::CreateDir(std::string dir)
+bool ProjectManager::CreateDir(std::string dir)
 {
 	if (!IsDirectory(dir))
 	{
@@ -111,7 +111,7 @@ bool LibraryManager::CreateDir(std::string dir)
 	return false;
 }
 
-bool LibraryManager::RemoveFile(std::string filePath)
+bool ProjectManager::RemoveFile(std::string filePath)
 {
 	if (!Exists(filePath))
 	{
@@ -124,7 +124,7 @@ bool LibraryManager::RemoveFile(std::string filePath)
 	return num != 0;
 }
 
-std::string LibraryManager::GetFilename(std::string file, bool extension)
+std::string ProjectManager::GetFilename(std::string file, bool extension)
 {
 	std::string toReturn = file;
 
@@ -145,7 +145,7 @@ std::string LibraryManager::GetFilename(std::string file, bool extension)
 	return toReturn;
 }
 
-bool LibraryManager::AddPath(std::string path)
+bool ProjectManager::AddPath(std::string path)
 {
 	if (PHYSFS_mount(path.c_str(), nullptr, 1) == 0)
 	{
@@ -156,7 +156,7 @@ bool LibraryManager::AddPath(std::string path)
 	return false;
 }
 
-std::string LibraryManager::NormalizePath(std::string path)
+std::string ProjectManager::NormalizePath(std::string path)
 {
 	for (int i = 0; i < path.size(); ++i)
 	{
@@ -166,7 +166,7 @@ std::string LibraryManager::NormalizePath(std::string path)
 	return path;
 }
 
-std::string LibraryManager::UnNormalizePath(std::string path)
+std::string ProjectManager::UnNormalizePath(std::string path)
 {
 	for (int i = 0; i < path.size(); ++i)
 	{
@@ -176,7 +176,7 @@ std::string LibraryManager::UnNormalizePath(std::string path)
 	return path;
 }
 
-uint LibraryManager::Load(std::string filePath, char** buffer)
+uint ProjectManager::Load(std::string filePath, char** buffer)
 {
 	uint toReturn = 0;
 
@@ -217,7 +217,7 @@ uint LibraryManager::Load(std::string filePath, char** buffer)
 	return toReturn;
 }
 
-uint LibraryManager::Save(std::string filePath, char* data, uint size, bool append)
+uint ProjectManager::Save(std::string filePath, char* data, uint size, bool append)
 {
 	uint toReturn = 0;
 
@@ -271,7 +271,7 @@ uint LibraryManager::Save(std::string filePath, char* data, uint size, bool appe
 	return toReturn;
 }
 
-uint LibraryManager::Copy(std::string filePath, std::string dir)
+uint ProjectManager::Copy(std::string filePath, std::string dir)
 {
 	uint size = 0;
 	std::string saveDir = dir;
@@ -310,7 +310,7 @@ uint LibraryManager::Copy(std::string filePath, std::string dir)
 	return size;
 }
 
-void LibraryManager::SaveJSON(std::string filePath, std::string jsonDump)
+void ProjectManager::SaveJSON(std::string filePath, std::string jsonDump)
 {
     // Keep the old file intact if the volume is read-only or the write is short.
     const std::string temp = filePath + "." + LS_UUID::Generate() + ".tmp";
@@ -336,7 +336,7 @@ void LibraryManager::SaveJSON(std::string filePath, std::string jsonDump)
     PHYSFS_delete(temp.c_str());
 }
 
-std::string LibraryManager::LoadJSON(std::string filePath)
+std::string ProjectManager::LoadJSON(std::string filePath)
 {
 	std::string toReturn = "";
 	char* buffer = nullptr;

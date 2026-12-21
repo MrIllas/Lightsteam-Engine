@@ -24,7 +24,9 @@
     <Exec Command="dotnet build &quot;$(MSBuildThisFileDirectory)..\Managed\Tools&quot; -c $(Configuration) -p:StageDir=&quot;$(OutDir).&quot;" />
   </Target>
   <ItemDefinitionGroup>
-    <ClCompile><AdditionalIncludeDirectories>$(OutDir)..\Hosting;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories></ClCompile>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(OutDir)..\Hosting;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClInclude Include="GameConfig.h" />
@@ -33,7 +35,7 @@
     <ClCompile Include="ManagedHost.cpp" />
     <ClCompile Include="ScriptRuntime.cpp" />
     <ClCompile Include="GameConfig.cpp" />
-    <ClCompile Include="MeshLibrary.cpp" />
+    <ClCompile Include="MeshProject.cpp" />
     <ClInclude Include="SceneFormat.h" />
     <ClCompile Include="SceneFormat.cpp" />
     <ClCompile Include="External\ImGui\imgui_impl_vulkan.cpp" />
@@ -56,7 +58,7 @@
     <ClCompile Include="External\ImGuizmo\ImSequencer.cpp" />
     <ClCompile Include="GameObject.cpp" />
     <ClCompile Include="GameTime.cpp" />
-    <ClCompile Include="LibraryManager.cpp" />
+    <ClCompile Include="ProjectManager.cpp" />
     <ClCompile Include="Material.cpp" />
     <ClCompile Include="Color.cpp" />
     <ClCompile Include="External\ImGui\imgui.cpp" />
@@ -122,7 +124,6 @@
     <ClCompile Include="Shader.cpp" />
     <ClCompile Include="ShaderManager.cpp" />
     <ClCompile Include="ShaderUniform.cpp" />
-    <ClCompile Include="Singleton.cpp" />
     <ClCompile Include="TextureImporter.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -199,8 +200,8 @@
     <ClInclude Include="GameObject.h" />
     <ClInclude Include="GameTime.h" />
     <ClInclude Include="JsonUtils.h" />
-    <ClInclude Include="LibraryFolder.h" />
-    <ClInclude Include="LibraryManager.h" />
+    <ClInclude Include="ProjectFolder.h" />
+    <ClInclude Include="ProjectManager.h" />
     <ClInclude Include="LSUUID.h" />
     <ClInclude Include="Material.h" />
     <ClInclude Include="MeshImporter.h" />

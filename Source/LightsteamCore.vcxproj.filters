@@ -4,7 +4,7 @@
     <ClCompile Include="GameConfig.cpp">
       <Filter>Source</Filter>
     </ClCompile>
-    <ClCompile Include="MeshLibrary.cpp">
+    <ClCompile Include="MeshProject.cpp">
       <Filter>Source</Filter>
     </ClCompile>
     <ClCompile Include="SceneFormat.cpp">
@@ -61,7 +61,7 @@
     <ClCompile Include="GameTime.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
-    <ClCompile Include="LibraryManager.cpp">
+    <ClCompile Include="ProjectManager.cpp">
       <Filter>Source\Data</Filter>
     </ClCompile>
     <ClCompile Include="Material.cpp">
@@ -256,12 +256,11 @@
     <ClCompile Include="ShaderUniform.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
-    <ClCompile Include="Singleton.cpp">
-      <Filter>Source\Tools</Filter>
-    </ClCompile>
     <ClCompile Include="TextureImporter.cpp">
       <Filter>Source\Data</Filter>
     </ClCompile>
+    <ClCompile Include="ManagedHost.cpp" />
+    <ClCompile Include="ScriptRuntime.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="GameConfig.h">
@@ -504,10 +503,10 @@
     <ClInclude Include="JsonUtils.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="LibraryFolder.h">
+    <ClInclude Include="ProjectFolder.h">
       <Filter>Header\Data</Filter>
     </ClInclude>
-    <ClInclude Include="LibraryManager.h">
+    <ClInclude Include="ProjectManager.h">
       <Filter>Header\Data</Filter>
     </ClInclude>
     <ClInclude Include="LSUUID.h">
@@ -819,6 +818,7 @@
     <ClInclude Include="Timer.hpp">
       <Filter>Header\Tools</Filter>
     </ClInclude>
+    <ClInclude Include="ScriptRuntime.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="External\MathGeoLib\include\Geometry\KDTree.inl">

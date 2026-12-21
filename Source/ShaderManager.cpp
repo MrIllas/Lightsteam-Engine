@@ -3,7 +3,7 @@
 #include <filesystem>
 #include <fstream>
 
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 #include "BaseShaders.h"
 
@@ -68,10 +68,10 @@ bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text
 namespace {
 bool SaveProgram(ResourceShader* resource, const Shader& shader)
 {
-    std::string path = std::string(LIB_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
+    std::string path = std::string(PROJECT_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
     auto bytes = shader.GetBinary();
     if (!WriteShaderFile(path,bytes.data(),bytes.size())) return false;
-    resource->SetLibraryFile(path);
+    resource->SetProjectFile(path);
     resource->binaryFormat = ShaderManager::VulkanFormat;
     resource->SetName(shader.name);
     resource->SetVersion(LS_UUID::Generate());
@@ -79,11 +79,11 @@ bool SaveProgram(ResourceShader* resource, const Shader& shader)
 }
 }
 
-bool ShaderManager::ImportToLibrary(ResourceShader* resource)
+bool ShaderManager::ImportToProject(ResourceShader* resource)
 {
     try {
         auto path = resource->GetAssetsFile();
-        auto name = LibraryManager::GetFilename(path);
+        auto name = ProjectManager::GetFilename(path);
         if (auto shader = resource->GetShader()) {
             shader->Recompile(path.c_str(),name);
             return !SaveProgram(resource,*shader);
@@ -96,16 +96,16 @@ bool ShaderManager::ImportToLibrary(ResourceShader* resource)
     }
 }
 
-Shader* ShaderManager::ImportFromLibrary(ResourceShader* resource)
+Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 {
     if (auto shader = resource->GetShader()) return shader;
     if (resource->GetAssetsFile().empty()) {
-        auto program = Shader::DecodeProgram(GameFiles::load(resource->GetLibraryFile()));
+        auto program = Shader::DecodeProgram(GameFiles::load(resource->GetProjectFile()));
         resource->SetShader(new Shader(std::move(program), resource->GetName()));
         return resource->GetShader();
     }
     try {
-        auto cache = resource->GetLibraryFile();
+        auto cache = resource->GetProjectFile();
         auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(),resource->GetName(),cache);
         if (resource->binaryFormat != VulkanFormat || !shader->LoadedCache())
             SaveProgram(resource,*shader);

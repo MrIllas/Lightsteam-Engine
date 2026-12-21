@@ -1,9 +1,9 @@
 [CmdletBinding()]
 param([ValidateSet("Debug","Release")][string]$Configuration = "Release", [string]$LayerPath = $env:VK_LAYER_PATH)
 $ErrorActionPreference = 'Stop'
-$bin = Join-Path $PSScriptRoot "Output/bin/$Configuration/x64"
+$bin = Join-Path $env:USERPROFILE "Documents\_Lightsteam Engine\$Configuration\x64"
 $editor = Join-Path $bin 'Lightsteam Engine.exe'
-$stage = Join-Path $PSScriptRoot ("Output/bin/CS-" + [guid]::NewGuid().ToString('N').Substring(0,8))
+$stage = Join-Path $bin ("CS-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Path "$stage/Assets" | Out-Null
 Write-Host "Testing in $stage"
 New-Item -ItemType File -Path "$stage/ScriptingTest.fixture" | Out-Null

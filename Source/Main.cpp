@@ -3,6 +3,7 @@
 #include "Application.h"
 #include "ModuleEditor.h"
 #include "GameBuilder.h"
+#include "ProjectLauncher.h"
 #include "Shader.h"
 #include "MemLeaks.h"
 
@@ -47,6 +48,15 @@ static int RunEngine(int argc, char** argv)
     const bool scripting = argc == 2 && !strcmp(argv[1], "--script-test");
     const bool scriptUi = argc == 2 && !strcmp(argv[1], "--script-ui-test");
     const bool smoke = scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+    if (!benchmark && !smoke)
+    {
+        const auto project = Projects::launchEditor();
+        if (project.empty())
+            return EXIT_SUCCESS;
+
+        NativeWindowProperties::Instance()->title = project + " - Lightsteam Engine";
+    }
+
     bool imagesValid = !checkScene;
     int frames = 0;
     srand((unsigned)time(0));

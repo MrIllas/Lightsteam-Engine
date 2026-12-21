@@ -1,5 +1,5 @@
 #pragma once
-#include "LibraryManager.h"
+#include "ProjectManager.h"
 
 
 #include "JsonUtils.h"
@@ -27,8 +27,8 @@ public:
 
 	std::string GetAssetsFile() const { return assetsFile; }
 	void SetAssetsFile(std::string path) { assetsFile = path; }
-	std::string GetLibraryFile() const { return libraryFile; }
-	void SetLibraryFile(std::string path) { libraryFile = path; }
+	std::string GetProjectFile() const { return projectFile; }
+	void SetProjectFile(std::string path) { projectFile = path; }
 
 	virtual bool IsLoadedToMemory();
 	virtual bool LoadToMemory();
@@ -63,7 +63,7 @@ protected:
 	std::string name;
 	std::string version;
 	std::string assetsFile;
-	std::string libraryFile;
+	std::string projectFile;
 	
 	RESOURCE_TYPE type = RESOURCE_TYPE::UNKNOWN;
 	

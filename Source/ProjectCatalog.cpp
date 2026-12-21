@@ -1,0 +1,377 @@
+#include "ProjectCatalog.h"
+
+#include "GameConfig.h"
+#include "Globals.h"
+#include "LSUUID.h"
+#include "ProjectCreation.h"
+#include <SDL3/SDL.h>
+#include <algorithm>
+#include <memory>
+
+namespace fs = std::filesystem;
+using Json = nlohmann::ordered_json;
+
+namespace
+{
+    Json readManifest(const fs::path& root)
+    {
+        const auto path = root / Projects::manifestFile;
+        if (!fs::is_regular_file(path))
+            throw std::runtime_error("Select a Lightsteam project containing project.lightsteam.");
+
+        Json data = Json::parse(GameFiles::read(path), nullptr, false);
+        if (!data.is_object() || data["format"] != 1 ||
+            !data["name"].is_string() || !data["engineVersion"].is_string())
+            throw std::runtime_error("Invalid or unsupported project.lightsteam file.");
+
+        Projects::validateName(data.at("name").get<std::string>());
+        return data;
+    }
+
+    fs::path catalogPath()
+    {
+        std::unique_ptr<char, decltype(&SDL_free)> preferences(
+            SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
+        if (!preferences)
+            throw std::runtime_error(SDL_GetError());
+
+        return Projects::fromUtf8(preferences.get()) / "projects.json";
+    }
+
+    using Roots = std::vector<fs::path>;
+
+    class CatalogLock
+    {
+    public:
+        CatalogLock()
+        {
+            handle = CreateMutexW(nullptr, FALSE, L"Local\\LightsteamProjectCatalog");
+            if (!handle)
+                throw std::runtime_error("Cannot lock the project list.");
+            const auto result = WaitForSingleObject(handle, 3000);
+            if (result != WAIT_OBJECT_0 && result != WAIT_ABANDONED)
+            {
+                CloseHandle(handle);
+                throw std::runtime_error("The project list is busy. Please try again.");
+            }
+        }
+
+        CatalogLock(const CatalogLock&) = delete;
+        CatalogLock& operator=(const CatalogLock&) = delete;
+
+        ~CatalogLock()
+        {
+            ReleaseMutex(handle);
+            CloseHandle(handle);
+        }
+
+    private:
+        HANDLE handle = nullptr;
+    };
+
+    bool samePath(const fs::path& first, const fs::path& second)
+    {
+        return _wcsicmp(first.c_str(), second.c_str()) == 0;
+    }
+
+    Roots readRoots(bool beforeWrite = false)
+    {
+        const auto file = catalogPath();
+        if (!fs::exists(file))
+            return {};
+
+        const auto data = Json::parse(GameFiles::read(file), nullptr, false);
+        Roots roots;
+        if (data.is_array())
+        {
+            for (const auto& value : data)
+            {
+                if (!value.is_string())
+                    continue;
+
+                const auto directory = Projects::fromUtf8(value.get<std::string>());
+                if (directory.is_absolute() && directory == directory.lexically_normal() &&
+                    directory.native().find(L'\0') == std::wstring::npos)
+                    roots.push_back(directory);
+            }
+        }
+
+        if (beforeWrite && (!data.is_array() || roots.size() != data.size()))
+            fs::copy_file(file, file.parent_path() / ("projects-" + LS_UUID::Generate() + ".bak"));
+        return roots;
+    }
+
+    void writeRoots(const Roots& roots)
+    {
+        Json data = Json::array();
+        for (const auto& root : roots)
+            data.push_back(Projects::utf8(root));
+
+        GameFiles::replace(catalogPath(), data.dump(2));
+    }
+
+    bool missingManifest(const fs::path& root)
+    {
+        std::error_code error;
+        const auto status = fs::status(root / Projects::manifestFile, error);
+        return status.type() == fs::file_type::not_found;
+    }
+
+    fs::file_time_type modifiedTime(const fs::path& root)
+    {
+        auto modified = fs::last_write_time(root / Projects::manifestFile);
+        const auto settings = root / "BuildSettings.json";
+        if (fs::is_regular_file(settings))
+            modified = std::max(modified, fs::last_write_time(settings));
+
+        for (const auto& folder : {root / "Assets", root / "Project/Scenes"})
+        {
+            if (!fs::is_directory(folder))
+                continue;
+
+            for (const auto& file : fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied))
+            {
+                if (file.is_regular_file() && file.path().extension() != ".meta")
+                    modified = std::max(modified, file.last_write_time());
+            }
+        }
+        return modified;
+    }
+
+    void seedDefault(const fs::path& destination)
+    {
+        if (fs::exists(destination))
+            return;
+
+        const auto defaults = GameFiles::binaries() / "Resources/Defaults";
+        fs::copy_file(defaults / destination.filename(), destination, fs::copy_options::skip_existing);
+    }
+
+    bool inside(const fs::path& folder, const fs::path& target)
+    {
+        for (auto path = target; path.has_relative_path(); path = path.parent_path())
+        {
+            if (samePath(path, folder))
+                return true;
+        }
+        return false;
+    }
+
+    void copyContents(const fs::path& source, const fs::path& destination, bool projectRoot = false)
+    {
+        if (GetFileAttributesW(source.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
+            throw std::runtime_error("Cannot duplicate a linked or inaccessible path: " + Projects::utf8(source));
+
+        if (fs::is_regular_file(source))
+        {
+            fs::copy_file(source, destination);
+            return;
+        }
+
+        fs::create_directory(destination);
+        for (const auto& file : fs::directory_iterator(source))
+        {
+            if (projectRoot && samePath(file.path().filename(), "Scripts"))
+                continue;
+
+            copyContents(file.path(), destination / file.path().filename());
+        }
+    }
+
+    void copyProjectIcon(Json& settings, const fs::path& original, const fs::path& destination)
+    {
+        const auto icon = Projects::fromUtf8(settings.value("icon", ""));
+        if (icon.empty() || !fs::is_regular_file(original / icon))
+            return;
+
+        const auto resolved = fs::canonical(original / icon);
+        if (!inside(original, resolved))
+            return;
+
+        const auto relative = fs::relative(resolved, original);
+        if (relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+            throw std::runtime_error("Cannot copy the project icon.");
+
+        const auto target = destination / relative;
+        if (!fs::exists(target))
+        {
+            fs::create_directories(target.parent_path());
+            fs::copy_file(resolved, target);
+        }
+        settings["icon"] = Projects::utf8(relative);
+    }
+}
+
+void Projects::renameProject(const fs::path& root, const std::string& name)
+{
+    validateName(name);
+    auto manifest = readManifest(root);
+    if (manifest["name"] != name)
+    {
+        manifest["name"] = name;
+        GameFiles::replace(root / manifestFile, manifest.dump(2));
+    }
+}
+
+fs::path Projects::duplicate(const fs::path& source, const fs::path& destination, const std::string& name)
+{
+    validateName(name);
+    const auto original = importProject(source);
+    if (inside(original, fs::weakly_canonical(destination)))
+        throw std::runtime_error("Choose a destination outside the original project.");
+
+    populateEmptyFolder(destination, [&](const fs::path& root)
+    {
+        for (const fs::path& folder : {fs::path("Assets"), fs::path("Project")})
+        {
+            if (fs::exists(original / folder))
+                copyContents(original / folder, root / folder, folder == "Project");
+            else
+                fs::create_directory(root / folder);
+        }
+
+        const auto buildFile = original / "BuildSettings.json";
+        if (fs::is_regular_file(buildFile))
+        {
+            auto settings = Json::parse(GameFiles::read(buildFile));
+            settings["output"] = "Builds";
+            copyProjectIcon(settings, original, root);
+            GameFiles::write(root / "BuildSettings.json", settings.dump(2));
+        }
+        writeManifest(root, name);
+    });
+
+    return fs::canonical(destination);
+}
+
+void Projects::remember(const fs::path& directory)
+{
+    const auto root = importProject(directory);
+    CatalogLock lock;
+    auto roots = readRoots(true);
+    for (const auto& existing : roots)
+    {
+        if (samePath(existing, root))
+            return;
+    }
+    roots.push_back(root);
+    writeRoots(roots);
+}
+
+void Projects::forget(const fs::path& directory)
+{
+    CatalogLock lock;
+    auto roots = readRoots(true);
+    std::erase_if(roots, [&](const fs::path& root) { return samePath(root, directory); });
+    writeRoots(roots);
+}
+
+void Projects::removeMissing()
+{
+    CatalogLock lock;
+    auto roots = readRoots(true);
+    std::erase_if(roots, missingManifest);
+    writeRoots(roots);
+}
+
+std::vector<Projects::Entry> Projects::list()
+{
+    std::vector<Entry> entries;
+    for (const auto& root : readRoots())
+    {
+        auto& entry = entries.emplace_back();
+        entry.root = root;
+        entry.version = "?";
+        entry.missing = missingManifest(root);
+        if (entry.missing)
+        {
+            entry.name = "Missing Project";
+            entry.error = "The project file is missing.";
+            continue;
+        }
+
+        try
+        {
+            const auto data = readManifest(root);
+            entry.name = data.at("name").get<std::string>();
+            entry.version = data.at("engineVersion").get<std::string>();
+            entry.modified = modifiedTime(root);
+        }
+        catch (const std::exception& failure)
+        {
+            entry.name = "Unavailable Project";
+            entry.error = failure.what();
+        }
+    }
+
+    return entries;
+}
+
+std::string Projects::engineVersion()
+{
+    return std::to_string(ENGINE_VERSION_MAJOR) + "." + std::to_string(ENGINE_VERSION_MINOR);
+}
+
+std::string Projects::utf8(const fs::path& path)
+{
+    const auto bytes = path.u8string();
+    return std::string(bytes.begin(), bytes.end());
+}
+
+fs::path Projects::fromUtf8(const std::string& value)
+{
+    return fs::path(std::u8string(value.begin(), value.end()));
+}
+
+fs::path Projects::defaultDirectory()
+{
+    const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    if (!documents)
+        throw std::runtime_error(SDL_GetError());
+
+    return fromUtf8(documents) / "Lightsteam";
+}
+
+void Projects::validateName(const std::string& name)
+{
+    if (name.empty() || name.front() == ' ' || name.back() == ' ')
+        throw std::runtime_error("Enter a project name without leading or trailing spaces.");
+
+    if (!GameConfig::validProductName(name))
+        throw std::runtime_error("Choose a valid Windows folder name of at most 120 bytes.");
+}
+
+void Projects::writeManifest(const fs::path& root, const std::string& name)
+{
+    validateName(name);
+    const Json data = {{"format", 1}, {"name", name}, {"engineVersion", engineVersion()}};
+    GameFiles::replace(root / manifestFile, data.dump(2));
+}
+
+fs::path Projects::importProject(const fs::path& selection)
+{
+    if (selection.empty() || !selection.is_absolute())
+        throw std::runtime_error("Select project.lightsteam or its containing folder.");
+
+    auto root = fs::canonical(selection);
+    if (!fs::is_directory(root))
+    {
+        if (_wcsicmp(root.filename().c_str(), L"project.lightsteam") != 0)
+            throw std::runtime_error("Select a file named project.lightsteam.");
+
+        root = root.parent_path();
+    }
+
+    readManifest(root);
+    return root;
+}
+
+std::string Projects::prepareEditor(const fs::path& root)
+{
+    const auto data = readManifest(root);
+    fs::create_directories(root / "Assets");
+    fs::create_directories(root / "Resources");
+    seedDefault(root / "Resources/config.xml");
+    seedDefault(root / "imgui.ini");
+    return data.at("name").get<std::string>();
+}

@@ -2,7 +2,7 @@
 #include "Module.h"
 
 class TextureImporter;
-class LibraryFolder;
+class ProjectFolder;
 
 struct SceneProperties;
 struct ResourceProperties;
@@ -17,8 +17,8 @@ public:
 	static void Delete();
 
 public:
-	LibraryFolder* rootFolder = nullptr;
-	LibraryFolder* currentFolder = nullptr;
+	ProjectFolder* rootFolder = nullptr;
+	ProjectFolder* currentFolder = nullptr;
 private:
 	static FileSystemProperties* instance;
 };

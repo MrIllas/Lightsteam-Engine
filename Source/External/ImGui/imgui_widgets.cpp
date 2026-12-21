@@ -800,10 +800,12 @@ bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags
     const char* label_end = FindRenderedTextEnd(label);
     const ImVec2 label_size = CalcTextSize(label, label_end, false);
 
+    const ImTextureID icon = g.GetLabelIcon(label);
+    const float gap = icon ? g.FontSize + style.ItemInnerSpacing.x : 0.0f;
     ImVec2 pos = window->DC.CursorPos;
     if ((flags & ImGuiButtonFlags_AlignTextBaseLine) && style.FramePadding.y < window->DC.CurrLineTextBaseOffset) // Try to vertically align buttons that are smaller/have no padding so that text baseline matches (bit hacky, since it shouldn't be a flag)
         pos.y += window->DC.CurrLineTextBaseOffset - style.FramePadding.y;
-    ImVec2 size = CalcItemSize(size_arg, label_size.x + style.FramePadding.x * 2.0f, label_size.y + style.FramePadding.y * 2.0f);
+    ImVec2 size = CalcItemSize(size_arg, gap + label_size.x + style.FramePadding.x * 2.0f, label_size.y + style.FramePadding.y * 2.0f);
 
     const ImRect bb(pos, pos + size);
     ItemSize(size, style.FramePadding.y);
@@ -820,7 +822,14 @@ bool ImGui::ButtonEx(const char* label, const ImVec2& size_arg, ImGuiButtonFlags
 
     if (g.LogEnabled)
         LogSetNextTextDecoration("[", "]");
-    RenderTextClipped(bb.Min + style.FramePadding, bb.Max - style.FramePadding, label, label_end, &label_size, style.ButtonTextAlign, &bb);
+    ImVec2 text_min = bb.Min + style.FramePadding;
+    if (icon && bb.GetWidth() >= gap + label_size.x)
+    {
+        const ImVec2 p = text_min + ImVec2(ImMax(0.0f, bb.GetWidth() - 2 * style.FramePadding.x - gap - label_size.x) * style.ButtonTextAlign.x, (bb.GetHeight() - 2 * style.FramePadding.y - g.FontSize) * 0.5f);
+        window->DrawList->AddImage(icon, p, p + ImVec2(g.FontSize, g.FontSize), ImVec2(0,0), ImVec2(1,1), GetColorU32(ImGuiCol_Text));
+        text_min.x += gap;
+    }
+    RenderTextClipped(text_min, bb.Max - style.FramePadding, label, label_end, &label_size, style.ButtonTextAlign, &bb);
 
     // Automatically close popups
     //if (pressed && !(flags & ImGuiButtonFlags_DontClosePopups) && (window->Flags & ImGuiWindowFlags_Popup))
@@ -9835,7 +9844,8 @@ bool ImGui::MenuItemEx(const char* label, const char* icon, const char* shortcut
         // Menu item inside a vertical menu
         // (In a typical menu window where all items are BeginMenu() or MenuItem() calls, extra_w will always be 0.0f.
         //  Only when they are other items sticking out we're going to add spacing, yet only register minimum width into the layout system.)
-        float icon_w = (icon && icon[0]) ? CalcTextSize(icon, NULL).x : 0.0f;
+        const ImTextureID image = icon ? ImTextureID_Invalid : g.GetLabelIcon(label);
+        float icon_w = image ? g.FontSize : (icon && icon[0]) ? CalcTextSize(icon, NULL).x : 0.0f;
         float shortcut_w = (shortcut && shortcut[0]) ? CalcTextSize(shortcut, NULL).x : 0.0f;
         float checkmark_w = IM_TRUNC(g.FontSize * 1.20f); // FIXME: Always accounted for, even in a menu with none, because 'selected' has no neutral setting.
         float min_w = offsets->DeclColumns(icon_w, label_size.x, shortcut_w, checkmark_w); // Feedback for next frame
@@ -9845,7 +9855,12 @@ bool ImGui::MenuItemEx(const char* label, const char* icon, const char* shortcut
         if (g.LastItemData.StatusFlags & ImGuiItemStatusFlags_Visible)
         {
             RenderText(text_pos + ImVec2(offsets->OffsetLabel, 0.0f), label, label_end, false);
-            if (icon_w > 0.0f)
+            if (image)
+            {
+                ImVec2 p = text_pos + ImVec2(offsets->OffsetIcon, 0.0f);
+                window->DrawList->AddImage(image, p, p + ImVec2(g.FontSize, g.FontSize), ImVec2(0,0), ImVec2(1,1), GetColorU32(ImGuiCol_Text));
+            }
+            else if (icon_w > 0.0f)
                 RenderText(text_pos + ImVec2(offsets->OffsetIcon, 0.0f), icon);
             if (shortcut_w > 0.0f)
             {
@@ -11188,6 +11203,8 @@ ImVec2 ImGui::TabItemCalcSize(const char* label, bool has_close_button_or_unsave
     ImGuiContext& g = *GImGui;
     ImVec2 label_size = CalcTextSize(label, NULL, true);
     ImVec2 size = ImVec2(label_size.x + g.Style.FramePadding.x, label_size.y + g.Style.FramePadding.y * 2.0f);
+    if (g.GetLabelIcon(label))
+        size.x += g.FontSize + g.Style.ItemInnerSpacing.x;
     if (has_close_button_or_unsaved_marker)
         size.x += g.Style.FramePadding.x + (g.Style.ItemInnerSpacing.x + g.FontSize); // We use Y intentionally to fit the close button circle.
     else
@@ -11247,6 +11264,17 @@ void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb, 
 
     // Render text label (with clipping + alpha gradient) + unsaved marker
     ImRect text_ellipsis_clip_bb(bb.Min.x + frame_padding.x, bb.Min.y + frame_padding.y, bb.Max.x - frame_padding.x, bb.Max.y);
+
+    if (ImTextureID icon = g.GetLabelIcon(label))
+    {
+        const float gap = g.FontSize + g.Style.ItemInnerSpacing.x;
+        if (text_ellipsis_clip_bb.GetWidth() >= gap + (close_button_id ? g.FontSize : 0.0f))
+        {
+            ImVec2 p = text_ellipsis_clip_bb.Min;
+            draw_list->AddImage(icon, p, p + ImVec2(g.FontSize, g.FontSize), ImVec2(0,0), ImVec2(1,1), GetColorU32(ImGuiCol_Text));
+            text_ellipsis_clip_bb.Min.x += gap;
+        }
+    }
 
     // Return clipped state ignoring the close button
     if (out_text_clipped)

@@ -187,9 +187,9 @@ Result Project::sceneFile(ModuleScene& scene,const std::string& path,bool save) 
 {
     if (!main() || scene.Playing()) return mode();
     namespace fs=std::filesystem;
-    auto relative=fs::weakly_canonical(fs::absolute(path)).lexically_relative(fs::weakly_canonical(fs::absolute("Library/Scenes")));
+    auto relative=fs::weakly_canonical(fs::absolute(path)).lexically_relative(fs::weakly_canonical(fs::absolute("Project/Scenes")));
     if (fs::path(path).is_absolute() || relative.empty() || *relative.begin()==".." || !path.ends_with(".sc"))
-        return error("LS400","Choose a .sc file under Library/Scenes");
+        return error("LS400","Choose a .sc file under Project/Scenes");
     if (save?scene.SaveScene(path):scene.LoadScene(path)) return done();
     auto result=error("LS500",scene.LastError());
     result.data["path"]=path;

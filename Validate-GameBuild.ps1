@@ -5,16 +5,16 @@ param(
     [ValidateSet('Debug','Release')][string]$Configuration = 'Release'
 )
 $ErrorActionPreference = 'Stop'
-$bin = Join-Path $PSScriptRoot "Output\bin\$Configuration\x64"
+$bin = Join-Path $env:USERPROFILE "Documents\_Lightsteam Engine\$Configuration\x64"
 $editor = Join-Path $bin 'Lightsteam Engine.exe'
 $stage = Join-Path $bin ("BuildTest-" + [guid]::NewGuid().ToString('N'))
 $project = Join-Path $stage 'Project'
 New-Item -ItemType Directory -Path $project | Out-Null
 Write-Host "Testing exports in $stage"
-foreach ($folder in 'Assets','Library','Resources') {
+foreach ($folder in 'Assets','Project','Resources') {
     Copy-Item -LiteralPath (Join-Path $Fixture $folder) -Destination $project -Recurse
 }
-Copy-Item -LiteralPath "$project/Library/Scenes/Test.sc" -Destination "$project/Library/Scenes/Second.sc"
+Copy-Item -LiteralPath "$project/Project/Scenes/Test.sc" -Destination "$project/Project/Scenes/Second.sc"
 $extra = (Get-Content "$project/Assets/Unlit.shader.meta" -Raw | ConvertFrom-Json).UUID
 $settings = @{
     game = @{
@@ -23,11 +23,11 @@ $settings = @{
         height = 540
         development = $true
         compressed = $false
-        scenes = @('Library/Scenes/Excluded.sc', 'Library/Scenes/Second.sc', 'Library/Scenes/Test.sc')
+        scenes = @('Project/Scenes/Excluded.sc', 'Project/Scenes/Second.sc', 'Project/Scenes/Test.sc')
     }
     output = "$stage/Exports"
     include = @($extra)
-    disabledScenes = @('Library/Scenes/Excluded.sc')
+    disabledScenes = @('Project/Scenes/Excluded.sc')
     symbols = $true
     icon = 'test.ico'
 }
@@ -88,10 +88,10 @@ try {
 $settings.include = @('missing-asset')
 Invoke-GameCheck $editor '--build-game' 'missing' 'Missing resource'
 $settings.include = @()
-$settings.game.scenes = @('Library/Scenes/Invalid.sc')
-$invalid = Get-Content "$project/Library/Scenes/Test.sc" -Raw | ConvertFrom-Json
+$settings.game.scenes = @('Project/Scenes/Invalid.sc')
+$invalid = Get-Content "$project/Project/Scenes/Test.sc" -Raw | ConvertFrom-Json
 $invalid.GameObjects = @($invalid.GameObjects | Where-Object Name -ne 'Game Camera')
-$invalid | ConvertTo-Json -Depth 16 | Set-Content "$project/Library/Scenes/Invalid.sc" -Encoding UTF8
+$invalid | ConvertTo-Json -Depth 16 | Set-Content "$project/Project/Scenes/Invalid.sc" -Encoding UTF8
 Invoke-GameCheck $editor '--build-game' 'noCamera' 'main camera'
 if (@(Get-ChildItem "$stage/Exports" -Force).Count -ne 2) { throw 'Failed export left partial output' }
 
@@ -101,7 +101,7 @@ Invoke-GameCheck "$packed/Build Test.exe" '--verify-scene' 'packedPlayer'
 foreach ($folder in $loose,$packed) {
     if (Get-ChildItem $folder -Recurse -Include *.meta,imgui.ini,config.xml) { throw 'Player wrote editor data' }
 }
-$settings.game.scenes = @('Library/Scenes/RoundTrip.sc', 'Library/Scenes/Test.sc')
+$settings.game.scenes = @('Project/Scenes/RoundTrip.sc', 'Project/Scenes/Test.sc')
 $settings.game.product = 'Editor Test'
 $previous = $env:LIGHTSTEAM_VERIFY_BUILD
 try {

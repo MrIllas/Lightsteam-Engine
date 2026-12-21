@@ -289,7 +289,7 @@ void WindowConfiguration::ActiveResourceHeader()
 						ImGui::NextColumn();
 						ImGui::Text(m->GetName().c_str());
 						ImGui::NextColumn();
-						ImGui::Text(m->GetLibraryFile().c_str());
+						ImGui::Text(m->GetProjectFile().c_str());
 						ImGui::NextColumn();
 						total++;
 					}
@@ -303,7 +303,7 @@ void WindowConfiguration::ActiveResourceHeader()
 					ImGui::NextColumn();
 					ImGui::Text(res.first.c_str());
 					ImGui::NextColumn();
-					ImGui::Text(res.second->GetLibraryFile().c_str());
+					ImGui::Text(res.second->GetProjectFile().c_str());
 					ImGui::NextColumn();
 					total++;
 				}

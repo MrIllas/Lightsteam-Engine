@@ -96,11 +96,11 @@ public class Motion : Behaviour {
     require(!invalid.ok && invalid.data.at("expected").at("max")==20,"Bad range accepted");
     expect(p.setField(scene,key,"speed",3));
     expect(p.setField(scene,key,"shaders",Json::array({shader->GetUUID()})));
-    expect(p.sceneFile(scene,"Library/Scenes/Second.sc",true));
-    require(scene.SaveScene("Library/Scenes/Test.sc"),scene.LastError());
+    expect(p.sceneFile(scene,"Project/Scenes/Second.sc",true));
+    require(scene.SaveScene("Project/Scenes/Test.sc"),scene.LastError());
     GameBuilder::Settings settings;
     settings.game.product="ScriptGame";
-    settings.game.scenes={"Library/Scenes/Test.sc","Library/Scenes/Second.sc"};
+    settings.game.scenes={"Project/Scenes/Test.sc","Project/Scenes/Second.sc"};
     GameBuilder::saveSettings(settings);
     auto original=p.inspect(scene);
     expect(p.control(scene,Control::Play));
@@ -242,21 +242,21 @@ public class Stale : Behaviour {
     expect(p.setField(scene,b,"child",true));
     expect(p.attach(scene,id,"Tests.Fault"));
     expect(p.attach(scene,id,"Tests.Stale"));
-    require(scene.SaveScene("Library/Scenes/Checks.sc"),scene.LastError());
+    require(scene.SaveScene("Project/Scenes/Checks.sc"),scene.LastError());
     auto saved=p.inspect(scene);
     expect(p.edit(extra,p.buffers().at(extra).revision,"namespace Tests;"));
     expect(p.saveAll()); expect(p.compile(false));
-    require(scene.LoadScene("Library/Scenes/Checks.sc") && !p.validate(saved.at("objects")).ok,"Missing script undetected");
-    require(scene.SaveScene("Library/Scenes/Checks.sc") && saved==p.inspect(scene),"Missing script data lost");
+    require(scene.LoadScene("Project/Scenes/Checks.sc") && !p.validate(saved.at("objects")).ok,"Missing script undetected");
+    require(scene.SaveScene("Project/Scenes/Checks.sc") && saved==p.inspect(scene),"Missing script data lost");
     expect(p.edit(extra,p.buffers().at(extra).revision,support));
     expect(p.saveAll()); expect(p.compile(false));
-    require(scene.LoadScene("Library/Scenes/Checks.sc") && saved==p.inspect(scene),"Round trip changed fields");
+    require(scene.LoadScene("Project/Scenes/Checks.sc") && saved==p.inspect(scene),"Round trip changed fields");
     auto copy=expect(p.duplicate(scene,id)).value("id","");
     auto& entries=Scripts::find(scene.Authored(),copy)->GetComponent<ComponentScript>(SCRIPT)->entries;
     require(entries[1].fields.at("peer").at("value")==entries[2].instanceId &&
         entries[1].fields.at("objects").at("value")[0]==copy && entries[1].fields.at("lens").at("value")==copy,"Reference remap failed");
     puts("PASS missing script, hierarchy duplication, forward references, private, hidden, enum list, arrays");
-    require(scene.LoadScene("Library/Scenes/Checks.sc"),scene.LastError());
+    require(scene.LoadScene("Project/Scenes/Checks.sc"),scene.LastError());
     Scripts::find(scene.Authored(),id)->selected=true;
     Scripts::find(scene.Authored(),id)->name="Unsaved";
     auto child=new GameObject("Disposable child");
@@ -293,7 +293,7 @@ public class Stale : Behaviour {
         require(p.inspect(scene)==authored && SceneProperties::Instance()->GetSelectedGO()->uuid==id,"Play state leaked");
     }
     puts("PASS stale references and exception isolation, static reset, fixed steps, enable, destruction and shutdown");
-    require(scene.LoadScene("Library/Scenes/Test.sc"),scene.LastError());
+    require(scene.LoadScene("Project/Scenes/Test.sc"),scene.LastError());
     // The static event survives scene replacement within a single session.
     // A missed unsubscribe produces an extra notification in the next scene.
     auto traced=code;
@@ -311,10 +311,10 @@ public class Stale : Behaviour {
         expect(p.control(scene,Control::Play));
         scene.Step(1.f/60);
         scene.PreUpdate();
-        require(scene.CurrentPath()=="Library/Scenes/Second.sc","Editor scene switch failed");
+        require(scene.CurrentPath()=="Project/Scenes/Second.sc","Editor scene switch failed");
         require(scene.RequestBuildScene(size_t(0)),"Scene index resolution failed");
         scene.PreUpdate();
-        require(scene.CurrentPath()=="Library/Scenes/Test.sc","Index switch failed");
+        require(scene.CurrentPath()=="Project/Scenes/Test.sc","Index switch failed");
         expect(p.control(scene,Control::Stop));
         require(p.inspect(scene)==original,"Switch did not restore original scene");
         std::string sequence;
@@ -328,11 +328,11 @@ public class Stale : Behaviour {
     }
     saveCode(code);
     expect(p.compile(false));
-    auto file=GameFiles::read("Library/Scenes/Test.sc");
+    auto file=GameFiles::read("Project/Scenes/Test.sc");
     auto source=GameFiles::read("Assets/Probe.material");
     auto edited=Scripts::find(scene.Authored(),id);
     auto component=static_cast<ComponentMaterial*>(edited->CreateComponent(MATERIAL));
-    material->ImportFromLibrary(component);
+    material->ImportFromProject(component);
     shader->SetShaderToMat(component->material);
     auto strength=[](ComponentMaterial* c){
         for (auto u:c->material->uniforms) if (u->name=="strength") return *static_cast<float*>(u->value);
@@ -342,7 +342,7 @@ public class Stale : Behaviour {
     auto simulated=Scripts::find(SceneProperties::Instance()->root,id)->GetComponent<ComponentMaterial>(MATERIAL);
     require(simulated->material!=component->material && strength(simulated)==.75f && strength(component)==0,"Material shared");
     expect(p.control(scene,Control::Stop));
-    require(strength(component)==0 && GameFiles::read("Library/Scenes/Test.sc")==file &&
+    require(strength(component)==0 && GameFiles::read("Project/Scenes/Test.sc")==file &&
         GameFiles::read("Assets/Probe.material")==source,"Changed authored files or material");
     puts("PASS isolated material parameter and unchanged authored files");
     puts("PASS scripted editor scene switch and restoration");
@@ -459,7 +459,7 @@ void ScriptUiTest(Application& app,int frame)
     if (stage==39) {
         require((probe->entries[1].fields.contains("speed") || probe->entries[0].fields.at("speed").at("value")!=3),
             "Slider did not apply reflected value "+Json(probe->entries).dump());
-        require(app.scene->SaveScene("Library/Scenes/UI.sc") && app.scene->LoadScene("Library/Scenes/UI.sc"),"UI scene round trip");
+        require(app.scene->SaveScene("Project/Scenes/UI.sc") && app.scene->LoadScene("Project/Scenes/UI.sc"),"UI scene round trip");
         puts("PASS ImGui create, type, save, compile, attach twice, change reflected slider, save/reopen");
         for (auto& [file,d]:p.buffers()) require(!d.dirty(),"Unexpected unsaved edits to "+file);
         source=p.buffers().at(path).text;

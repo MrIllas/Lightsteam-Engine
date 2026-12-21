@@ -5,6 +5,7 @@
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleResources.h"
 #include "MeshImporter.h"
+#include "TextureImporter.h"
 
 #include "Window.h"
 #include "WindowAbout.h"
@@ -14,7 +15,7 @@
 #include "WindowGame.h"
 #include "WindowHierarchy.h"
 #include "WindowInspector.h"
-#include "WindowLibrary.h"
+#include "WindowProject.h"
 #include "WindowCodeEditor.h"
 
 #include "GameTime.h"
@@ -69,7 +70,7 @@ ModuleEditor::~ModuleEditor()
 bool ModuleEditor::Init()
 {
 	MeshImporter::Init();
-	App->resources->importModel = MeshImporter::ImportToLibrary;
+	App->resources->importModel = MeshImporter::ImportToProject;
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	LOG(LOG_TYPE::ENGINE, "INIT: ImGui.")
@@ -84,6 +85,7 @@ bool ModuleEditor::Init()
 
 	// When viewports are enabled we tweak WindowRounding/WindowBg so platform windows can look identical to regular ones.
 	ImGuiStyle& style = ImGui::GetStyle();
+	style.WindowMenuButtonPosition = ImGuiDir_None;
 	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
 	{
 		style.WindowRounding = 0.0f;
@@ -95,8 +97,52 @@ bool ModuleEditor::Init()
 	return true;
 }
 
+void ModuleEditor::LoadIcons()
+{
+	// Keys are stable ImGui labels. Aliases share the same texture.
+	auto load = [this](const char* file, std::initializer_list<std::string_view> labels) {
+		auto handle = TextureImporter::ImportResourceIcon(std::string("Resources/icons/") + file);
+		if (!handle) return;
+		iconTextures.push_back(handle);
+		for (auto label : labels) icons.emplace(label, handle);
+	};
+	load("Windows/window_about.png", {"About"});
+	load("Windows/window_ai.png", {"AI"});
+	load("Windows/window_code.png", {"Code Editor"});
+	load("Windows/window_console.png", {"Console"});
+	load("Windows/window_game.png", {"Game"});
+	load("Windows/window_hierarchy.png", {"Hierarchy"});
+	load("Windows/window_inspector.png", {"Inspector"});
+	load("Windows/window_project.png", {"Project"});
+	load("Windows/window_settings.png", {"Configuration"});
+	load("Windows/winwow_scene.png", {"Scene"});
+	load("player-play.png", {"Play##Toolbar1", "Unpause##Toolbar1", "Build and Run"});
+	load("player-stop.png", {"Stop##Toolbar1"});
+	load("player-pause.png", {"Pause##Toolbar1"});
+	load("player-skip-forward.png", {"Tick##Toolbar1"});
+	load("hammer.png", {"Build", "Build Game", "Build Settings", "Build Settings...", "Compile Scripts"});
+	load("bug.png", {"Icon.Bug"});
+	load("dots-vertical.png", {"Icon.More"});
+	load("plus.png", {"+"});
+	load("caret-down.png", {"Back"});
+	load("Project/icon_csharp.png", {"Project.CSharp"});
+	load("Project/icon_material.png", {"Project.Material"});
+	load("Project/icon_default.png", {"Project.Default"});
+}
+
+uint64_t ModuleEditor::Icon(std::string_view label) const
+{
+	auto it = icons.find(label);
+	return it == icons.end() ? 0 : Graphics::uiTexture(it->second);
+}
+
 bool ModuleEditor::Start()
 {
+	LoadIcons();
+	ImGui::GetCurrentContext()->LabelIconData = this;
+	ImGui::GetCurrentContext()->LabelIcon = [](void* data, const char* label) -> ImTextureID {
+		return static_cast<ModuleEditor*>(data)->Icon(label);
+	};
 	buildWindow.init();
 	windowViewPoolOff = 1;
 
@@ -108,7 +154,7 @@ bool ModuleEditor::Start()
 	windowGameCount = windows.size() - 1;
 	windows.emplace_back(new WindowHierarchy());
 	windows.emplace_back(new WindowInspector());
-	windows.emplace_back(new WindowLibrary());
+	windows.emplace_back(new WindowProject());
 	eProps->codeEditor = new WindowCodeEditor(*App);
 	windows.emplace_back(eProps->codeEditor);
 		//Always last on this order
@@ -129,6 +175,11 @@ bool ModuleEditor::CleanUp()
 {
 	MeshImporter::CleanUp();
 	App->canQuit = nullptr;
+	ImGui::GetCurrentContext()->LabelIcon = nullptr;
+	ImGui::GetCurrentContext()->LabelIconData = nullptr;
+	for (auto handle : iconTextures) Graphics::destroy(handle);
+	iconTextures.clear();
+	icons.clear();
 	Graphics::shutdownUI();
 	ImGui::DestroyContext();
 
@@ -261,14 +312,30 @@ void ModuleEditor::SubMenuBar()
 {
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
-	if (ImGui::BeginViewportSideBar("##Toolbar1", viewport, ImGuiDir_Up, ImGui::GetFrameHeight() * 1.5, flags))
+	
+	constexpr float scale = 1.5f;
+	const float side = scale * ImGui::GetFrameHeight();
+	
+	if (ImGui::BeginViewportSideBar("##Toolbar1", viewport, ImGuiDir_Up, side + ImGui::GetFrameHeight() * 0.5f, flags))
 	{
-		ImVec2 btnSize = { 80, 25 };
-		ImGui::SetCursorPos(ImVec2(ImGui::GetContentRegionAvail().x / 2 - (btnSize.x*1.5), 4));
+		const float width = 3 * side + 2 * ImGui::GetStyle().ItemSpacing.x;
+		ImGui::SetCursorPos({(ImGui::GetWindowWidth() - width) * 0.5f, (ImGui::GetWindowHeight() - side) * 0.5f});
+		const float padding = scale * ImGui::GetStyle().FramePadding.y;
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
+		
+		auto playbackButton = [this, side](const char* id, const char* tooltip) {
+			const auto texture = Icon(id);
+			const float size = scale * ImGui::GetFontSize();
+			const bool pressed = texture
+				? ImGui::ImageButton(id, texture, {size, size}, {0, 0}, {1, 1}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text))
+				: ImGui::Button(id, {0, side});
+			ImGui::SetItemTooltip("%s", tooltip);
+			return pressed;
+		};
 
 		if (GameTime::IsStopped())
 		{
-			if (ImGui::Button("Play##Toolbar1", btnSize))
+			if (playbackButton("Play##Toolbar1", "Play"))
 			{
 				if (ScriptUI::control(Authoring::Control::Play)) {
 					windows[windowGameCount]->enabled = true;
@@ -278,7 +345,7 @@ void ModuleEditor::SubMenuBar()
 		}
 		else
 		{
-			if (ImGui::Button("Stop##Toolbar1", btnSize))
+			if (playbackButton("Stop##Toolbar1", "Stop"))
 			{
 				ScriptUI::control(Authoring::Control::Stop);
 			}
@@ -289,14 +356,14 @@ void ModuleEditor::SubMenuBar()
 		ImGui::BeginDisabled(GameTime::IsStopped());
 		if (GameTime::IsPaused())
 		{
-			if (ImGui::Button("Unpause##Toolbar1", btnSize))
+			if (playbackButton("Unpause##Toolbar1", "Resume"))
 			{
 				ScriptUI::control(Authoring::Control::Resume);
 			}	
 		}
 		else
 		{
-			if (ImGui::Button("Pause##Toolbar1", btnSize))
+			if (playbackButton("Pause##Toolbar1", "Pause"))
 			{
 				ScriptUI::control(Authoring::Control::Pause);
 			}
@@ -305,12 +372,13 @@ void ModuleEditor::SubMenuBar()
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(!GameTime::IsPaused());
-		if (ImGui::Button("Tick##Toolbar1", btnSize))
+		if (playbackButton("Tick##Toolbar1", "Tick"))
 		{
 			ScriptUI::control(Authoring::Control::Tick);
 		}
 		ImGui::EndDisabled();
 		ImGui::EndDisabled();
+		ImGui::PopStyleVar();
 		ImGui::SameLine();
 		auto status=Authoring::project().status();
 		ImGui::TextDisabled("C#  %s",status.value("state","").c_str());

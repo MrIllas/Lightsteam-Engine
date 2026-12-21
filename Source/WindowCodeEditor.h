@@ -102,7 +102,7 @@ private:
     bool showLocations = false;
 };
 
-// Entry points shared with the Inspector, Library and editor input tests.
+// Entry points shared with the Inspector, Project and editor input tests.
 namespace ScriptUI {
 void open(const std::string& path, int line = 0, int column = 0);
 void manage(const std::string& folder, const std::string& path = {}, bool remove = false);

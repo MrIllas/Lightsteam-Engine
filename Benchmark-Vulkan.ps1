@@ -2,13 +2,13 @@
 [CmdletBinding()]
 param(
     [ValidateRange(1,10)][int]$Runs = 3,
-    [string]$Executable = "$PSScriptRoot\Output\bin\Release\x64\Lightsteam Engine.exe",
+    [string]$Executable = "$env:USERPROFILE\Documents\_Lightsteam Engine\Release\x64\Lightsteam Engine.exe",
     [string]$Project = "$PSScriptRoot\Output\dev",
     [switch]$Validate
 )
 $ErrorActionPreference = 'Stop'
 $exe = (Resolve-Path -LiteralPath $Executable).Path
-$stage = Join-Path $PSScriptRoot ("Output\bin\Release\x64\Benchmark-" + [guid]::NewGuid().ToString('N'))
+$stage = Join-Path (Split-Path -Parent $exe) ("Benchmark-" + [guid]::NewGuid().ToString('N'))
 $results = Join-Path $stage 'frames.csv'
 $oldValidation = $env:LIGHTSTEAM_VK_VALIDATION
 $oldSync = $env:VK_LAYER_VALIDATE_SYNC

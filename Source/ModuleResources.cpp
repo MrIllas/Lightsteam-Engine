@@ -11,8 +11,8 @@
 #include "ResourceMesh.h"
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
-#include "LibraryManager.h"
-#include "LibraryFolder.h"
+#include "ProjectManager.h"
+#include "ProjectFolder.h"
 
 #include "TextureImporter.h"
 #include "MeshImporter.h"
@@ -104,7 +104,7 @@ void ResourceProperties::LoadFileIntoResource(Resource* resource)
 		break;
 		case RESOURCE_TYPE::SHADER:
 		{
-			ShaderManager::ImportFromLibrary(static_cast<ResourceShader*>(resource));
+			ShaderManager::ImportFromProject(static_cast<ResourceShader*>(resource));
 		}
 		break;
 		case RESOURCE_TYPE::MODEL:
@@ -116,7 +116,7 @@ void ResourceProperties::LoadFileIntoResource(Resource* resource)
 		case RESOURCE_TYPE::MESH:
 		{
 			ResourceMesh* resMesh = (ResourceMesh*)resource;
-			MeshImporter::ImportMeshFromLibrary(resMesh);
+			MeshImporter::ImportMeshFromProject(resMesh);
 		}
 		break;
 		break;
@@ -144,7 +144,7 @@ bool ModuleResources::Init()
         if (!database.is_object()) throw std::runtime_error("Invalid resource database.");
         for (auto& [id, item] : database.items()) {
             auto resource = resProps->CreateResource("", item.at("type").get<RESOURCE_TYPE>(), id);
-            resource->SetLibraryFile(item.at("path"));
+            resource->SetProjectFile(item.at("path"));
             resource->SetName(item.at("name"));
             resource->SetVersion(item.at("version"));
             if (resource->GetType() == RESOURCE_TYPE::MESH)
@@ -238,12 +238,12 @@ void ModuleResources::ImportFile(Resource* resource)
 {
 	switch (resource->GetType())
 	{
-		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToLibrary((ResourceTexture*)resource); break;
+		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToProject((ResourceTexture*)resource); break;
 		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
-		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToLibrary((ResourceShader*)resource); break;
+		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToProject((ResourceShader*)resource); break;
 		case RESOURCE_TYPE::MATERIAL: 
 			ResourceMaterial* aux = (ResourceMaterial*)resource;
-			aux->ImportToLibrary();
+			aux->ImportToProject();
 				break;
 	}
 
@@ -258,19 +258,19 @@ void ModuleResources::UnloadResource(Resource* resource)
 	resProps->resources.erase(uuid);
 }
 
-void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
+void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 {
-	for (int i = 0; i < folder->libItem.size(); ++i)
+	for (int i = 0; i < folder->projectItem.size(); ++i)
 	{
 		// Script metadata and file operations are owned by the editor's document service.
-		if (!_stricmp(folder->libItem[i]->extension.c_str(), "cs")) continue;
-		if (folder->libItem[i]->resUuid.empty())
+		if (!_stricmp(folder->projectItem[i]->extension.c_str(), "cs")) continue;
+		if (folder->projectItem[i]->resUuid.empty())
 		{
-			Resource* res = resProps->CreateResource(folder->libItem[i]->path, GetResourceType(folder->libItem[i]->extension));
+			Resource* res = resProps->CreateResource(folder->projectItem[i]->path, GetResourceType(folder->projectItem[i]->extension));
 			//Check for meta, if it doesn't has meta file, create it.
-			if (!folder->libItem[i]->hasMeta)
+			if (!folder->projectItem[i]->hasMeta)
 			{
-				folder->libItem[i]->hasMeta = true;
+				folder->projectItem[i]->hasMeta = true;
 			}
 			else
 			{
@@ -278,18 +278,18 @@ void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
 				res->Load();
 			}
 			
-			//Import the file if the meta doesn't have a direction to the library file or the library file can't be found.
+			//Import the file if the meta doesn't have a direction to the project file or the project file can't be found.
 			const bool oldShader = res->GetType() == RESOURCE_TYPE::SHADER &&
                 static_cast<ResourceShader*>(res)->binaryFormat != ShaderManager::VulkanFormat;
-            if (oldShader || res->GetLibraryFile().empty() || !LibraryManager::Exists(res->GetLibraryFile()))
+            if (oldShader || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
 			{
 				res->CleanInstance();
-				ImportFile(res); //Imports to lib
+				ImportFile(res); //Imports to project
 			}
 
 			resProps->resources[res->GetUUID()] = res;
 
-			folder->libItem[i]->resUuid = res->GetUUID();
+			folder->projectItem[i]->resUuid = res->GetUUID();
 		}
 	}
 
