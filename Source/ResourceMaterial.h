@@ -21,7 +21,7 @@ public:
 
 	Material* GetMaterial() { return material; }
 	void SetMaterialToComp(CompMaterial* comp);
-	void RemoveMaterialToComp(CompMaterial* comp);
+	void RemoveMaterialFromComp(CompMaterial* comp);
 
 private:
 	Material* material = nullptr;

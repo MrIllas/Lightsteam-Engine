@@ -3,7 +3,7 @@
 #include "Loggs.h"
 
 //Modules
-#include "ModuleWindow.h"
+#include "NativeWindow/ModuleNativeWindow.h"
 #include "ModuleInput.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
@@ -44,7 +44,7 @@ Time* Time::G_Time = nullptr;
 
 Application::Application()
 {
-	window = new ModuleWindow(this, true);
+	nativeWindow = new ModuleNativeWindow(this, true);
 	input = new ModuleInput(this, true);
 	fileSystem = new ModuleFileSystem(this, true);
 	resources = new ModuleResources(this, true);
@@ -58,7 +58,7 @@ Application::Application()
 	// They will CleanUp() in reverse order
 
 	// Main Modules
-	AddModule(window);
+	AddModule(nativeWindow);
 	AddModule(input);
 	AddModule(fileSystem);
 	AddModule(resources);
@@ -175,12 +175,20 @@ bool Application::CleanUp()
 	return ret;
 }
 
+// Older projects stored native window settings under <Window>.
+static void UpgradeNativeWindowSettings(pugi::xml_node root)
+{
+	if (!root.child("NativeWindow"))
+		root.child("Window").set_name("NativeWindow");
+}
+
 void Application::LoadEditorConfiguration()
 {
 
 	pugi::xml_document config;
 
 	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
+	UpgradeNativeWindowSettings(config.child("config"));
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{
@@ -199,6 +207,7 @@ void Application::SaveEditorConfiguration()
 	pugi::xml_document config;
 
 	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
+	UpgradeNativeWindowSettings(config.child("config"));
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{

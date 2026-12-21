@@ -1,8 +1,8 @@
 #include "MeshImporter.h"
 
-#include "Assimp/include/cimport.h"
-#include "Assimp/include/scene.h"
-#include "Assimp/include/postprocess.h"
+#include "assimp/cimport.h"
+#include "assimp/scene.h"
+#include "assimp/postprocess.h"
 
 #pragma comment (lib, "assimp.lib")
 
@@ -19,6 +19,7 @@
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 #include "ResourceMaterial.h"
+#include "ResourceMesh.h"
 #include "Material.h"
 #include "CompMaterial.h"
 #include "ModuleFileSystem.h"
@@ -50,32 +51,36 @@ void MeshImporter::CleanUp()
 	aiDetachAllLogStreams();
 }
 
-MeshRenderer* MeshImporter::ImportMeshFromLibrary(ResourceModel* model, std::string meshUuid)
+void MeshImporter::ImportMeshFromLibrary(ResourceMesh* resource)
 {
-	if (meshUuid == "NULL") return nullptr;
-	MeshRenderer* toReturn = nullptr;
-	SubMeshResource* subMesh = model->meshRendererMap->at(meshUuid);
-	if (subMesh != nullptr)
+	//if (resource == nullptr) return nullptr;
+
+	/*if (subMesh != nullptr)
 	{
-		subMesh->referenceCount++;
+		subMesh->referenceCount++;*/
 
 		//Id the MeshRenderer == nullptr means that the model is not loaded
-		if (subMesh->meshRenderer == nullptr)
+	if (resource != nullptr)
+	{
+
+	
+		if (resource->meshRenderer == nullptr)
 		{
-			subMesh->meshRenderer = new MeshRenderer(MeshImporter::LoadMesh(subMesh->libPath));
-			LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", subMesh->libPath.c_str());
+			resource->meshRenderer = new MeshRenderer(MeshImporter::LoadMesh(resource->GetLibraryFile()));
+			LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetLibraryFile().c_str());
 		}
-		else LOG(LOG_TYPE::SUCCESS, "RC '%i': Mesh '%s' is already loaded.", subMesh->referenceCount, subMesh->libPath.c_str());
-			
-
-		toReturn = subMesh->meshRenderer;
-
+		//else LOG(LOG_TYPE::SUCCESS, "RC '%i': Mesh '%s' is already loaded.", subMesh->referenceCount, subMesh->libPath.c_str());
 	}
 
-	toReturn->uuid = meshUuid;
-	toReturn->modelUuid = model->GetUUID();
+		//toReturn = subMesh->meshRenderer;
 
-	return toReturn;
+	//}
+
+
+	//toReturn->uuid = meshUuid;
+	//toReturn->modelUuid = model->GetUUID();
+
+	//return toReturn;
 }
 
 GameObject* MeshImporter::ImportFromLibrary(ResourceModel* resource)
@@ -135,7 +140,7 @@ void MeshImporter::ImportToLibrary(ResourceModel* resource)
 {
 	GameObject* parent = nullptr;
 
-	if(resource->meshRendererMap == nullptr) resource->meshRendererMap = new std::map<std::string, SubMeshResource*>();
+	//if(resource->meshRendererMap == nullptr) resource->meshRendererMap = new std::map<std::string, SubMeshResource*>();
 
 	const aiScene* scene = aiImportFile(resource->GetAssetsFile().c_str(), aiProcess_Triangulate | aiProcess_OptimizeMeshes | aiProcess_ValidateDataStructure | aiProcess_FindInstances);
 	aiNode* node = nullptr;
@@ -255,19 +260,36 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			mesh.path = aux;
 
 			MeshRenderer* meshRenderer = new MeshRenderer(mesh);
-			meshGo->GetComponent<CompMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
+			//meshGo->GetComponent<CompMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
 
 			meshRenderer->uuid = uuid;
-			meshRenderer->modelUuid = resource->GetUUID();
+		
 
 			//Store mesh in ModelResource
 			if (resource != nullptr) {
-				SubMeshResource* subRes = new SubMeshResource();
+				meshRenderer->modelUuid = resource->GetUUID();
+
+				ResourceMesh* resMesh = (ResourceMesh*) ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
+				resMesh->SetLibraryFile(aux);
+				resMesh->IncreaseRC();
+				resMesh->meshRenderer = meshRenderer;
+				resource->meshes.push_back(resMesh);
+
+				meshGo->GetComponent<CompMeshRenderer>(MESH_RENDERER)->SetResourceMesh(resMesh);
+				
+				//Add Mesh to resources
+				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
+				/*SubMeshResource* subRes = new SubMeshResource();
 				subRes->libPath = aux;
 				subRes->referenceCount++;
 				subRes->meshRenderer = meshRenderer;
-				resource->meshRendererMap->emplace(uuid, subRes);
+				resource->meshRendererMap->emplace(uuid, subRes);*/
 			}
+			else
+			{
+				RELEASE(meshRenderer);
+			}
+
 			if (node->mNumMeshes != 1) go->AddChildren(meshGo);
 		}
 	}
@@ -329,7 +351,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 							{
 								folders[m]->libItem[k]->hasMeta = true;
 
-								resTex = (ResourceTexture*)resProps->CreateNewResource(folders[m]->libItem[k]->path, RESOURCE_TYPE::TEXTURE);
+								resTex = (ResourceTexture*)resProps->CreateResource(folders[m]->libItem[k]->path, RESOURCE_TYPE::TEXTURE);
 								TextureImporter::ImportToLibrary(resTex);
 								TextureImporter::ImportFromLibrary(resTex);
 								resProps->resources[resTex->GetUUID()] = resTex;
@@ -348,7 +370,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 								LibraryItem* item = folders[m]->GetFile(folders[m]->path + "/" + LibraryManager::GetFilename(filePath) + ".material");
 								if (item->resUuid.empty())
 								{
-									resMat = (ResourceMaterial*)resProps->CreateNewResource(matName, RESOURCE_TYPE::MATERIAL);
+									resMat = (ResourceMaterial*)resProps->CreateResource(matName, RESOURCE_TYPE::MATERIAL);
 									item->resUuid = resMat->GetUUID();
 								}
 								else
@@ -360,7 +382,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 							else
 							{
 								LibraryManager::SaveJSON(matName, matBuffer);
-								resMat = (ResourceMaterial*)resProps->CreateNewResource(matName, RESOURCE_TYPE::MATERIAL);
+								resMat = (ResourceMaterial*)resProps->CreateResource(matName, RESOURCE_TYPE::MATERIAL);
 
 							}
 							Material* material = new Material(name);

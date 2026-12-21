@@ -3,11 +3,13 @@
 #include "ModuleRenderer3D.h"
 #include "ModuleFileSystem.h"
 
-#include "ImGui\imgui_impl_sdl.h"
+#include "ImGui\imgui_impl_sdl3.h"
 
 #include "MeshImporter.h"
 
-#define MAX_KEYS 300
+#include "NativeWindow/NativeWindowProperties.h"
+
+constexpr int MAX_KEYS = SDL_SCANCODE_COUNT;
 
 ModuleInput::ModuleInput(Application* app, bool start_enabled) : Module(app, start_enabled)
 {
@@ -27,13 +29,13 @@ ModuleInput::~ModuleInput()
 bool ModuleInput::Init()
 {
 	bool ret = true;
-	SDL_Init(0);
 
-	if(SDL_InitSubSystem(SDL_INIT_EVENTS) < 0)
+	if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
 	{
 		LOG(LOG_TYPE::ERRO, "SDL_EVENTS could not initialize! SDL_Error: %s\n", SDL_GetError());
 		ret = false;
 	}
+	else
 	{
 		LOG(LOG_TYPE::ENGINE, "INIT: SDL input event system.");
 	}
@@ -46,11 +48,11 @@ UpdateStatus ModuleInput::PreUpdate()
 {
 	SDL_PumpEvents();
 
-	const Uint8* keys = SDL_GetKeyboardState(NULL);
+	const bool* keys = SDL_GetKeyboardState(nullptr);
 	
 	for(int i = 0; i < MAX_KEYS; ++i)
 	{
-		if(keys[i] == 1)
+		if (keys[i])
 		{
 			if(keyboard[i] == KEY_IDLE)
 				keyboard[i] = KEY_DOWN;
@@ -66,15 +68,13 @@ UpdateStatus ModuleInput::PreUpdate()
 		}
 	}
 
-	Uint32 buttons = SDL_GetMouseState(&mouse_x, &mouse_y);
+	SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mouse_x, &mouse_y);
 
-	mouse_x /= 1;
-	mouse_y /= 1;
 	mouse_z = 0;
 
-	for(int i = 0; i < 5; ++i)
+	for(int i = 0; i < MAX_MOUSE_BUTTONS; ++i)
 	{
-		if(buttons & SDL_BUTTON(i))
+		if(buttons & SDL_BUTTON_MASK(i + 1))
 		{
 			if(mouse_buttons[i] == KEY_IDLE)
 				mouse_buttons[i] = KEY_DOWN;
@@ -93,42 +93,40 @@ UpdateStatus ModuleInput::PreUpdate()
 	mouse_x_motion = mouse_y_motion = 0;
 
 	bool quit = false;
+	const SDL_WindowID mainWindow = SDL_GetWindowID(NativeWindowProperties::Instance()->window);
 	SDL_Event e;
 	while(SDL_PollEvent(&e))
 	{
-		ImGui_ImplSDL2_ProcessEvent(&e);
+		ImGui_ImplSDL3_ProcessEvent(&e);
 
 		switch(e.type)
 		{
-			case SDL_MOUSEWHEEL:
-				mouse_z = e.wheel.y;
+			case SDL_EVENT_MOUSE_WHEEL:
+				mouse_z += e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
 				break;
-
-			case SDL_MOUSEMOTION:
-				mouse_x = e.motion.x / 1;
-				mouse_y = e.motion.y / 1;
-
-				mouse_x_motion = e.motion.xrel / 1;
-				mouse_y_motion = e.motion.yrel / 1;
+			case SDL_EVENT_MOUSE_MOTION:
+				mouse_x = e.motion.x;
+				mouse_y = e.motion.y;
+				mouse_x_motion += e.motion.xrel;
+				mouse_y_motion += e.motion.yrel;
 				break;
-
-			case SDL_QUIT:
+			case SDL_EVENT_QUIT:
 				quit = true;
 				break;
-
-			case SDL_WINDOWEVENT:
-				if(e.window.event == SDL_WINDOWEVENT_RESIZED)
+			case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+				if (e.window.windowID == mainWindow) quit = true;
+				break;
+			case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+				if (e.window.windowID == mainWindow)
 					App->renderer3D->OnResize(e.window.data1, e.window.data2);
 				break;
-			case SDL_DROPFILE:
-				App->fileSystem->DragAndDrop(e.drop.file);
-				SDL_free(e.drop.file);    // Free dropped_filedir memory
+			case SDL_EVENT_DROP_FILE:
+				if (e.drop.data) App->fileSystem->DragAndDrop(e.drop.data);
 				break;
 		}
 	}
 
-	//Esc for exit
-	if (quit == true)
+	if (quit)
 		App->StopEngine();
 
 	return UPDATE_CONTINUE;

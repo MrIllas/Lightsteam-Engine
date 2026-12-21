@@ -100,7 +100,7 @@ void ResourceMaterial::SetMaterialToComp(CompMaterial* comp)
 	compRef->push_back(comp);
 }
 
-void ResourceMaterial::RemoveMaterialToComp(CompMaterial* comp)
+void ResourceMaterial::RemoveMaterialFromComp(CompMaterial* comp)
 {
 	auto it = std::find(compRef->begin(), compRef->end(), comp);
 	

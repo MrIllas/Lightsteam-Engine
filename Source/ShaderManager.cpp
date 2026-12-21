@@ -1,4 +1,6 @@
 #include "ShaderManager.h"
+#include <filesystem>
+#include <fstream>
 
 #include "LibraryManager.h"
 
@@ -45,6 +47,30 @@ void ShaderManager::Shutdown()
 	if (debugShader != nullptr) RELEASE(debugShader);
 }
 
+// Shader::RetriveShader reads native paths. Stage beside the destination so
+// a failed write cannot truncate the source or the last working binary.
+static bool WriteShaderFile(const std::string& path, const char* data, size_t size)
+{
+	const auto temporary = path + "." + LS_UUID::Generate() + ".tmp";
+	std::ofstream out(temporary, std::ios::binary);
+	if (out) out.write(data, static_cast<std::streamsize>(size));
+	out.close();
+	std::error_code error;
+	if (out)
+	{
+		std::filesystem::rename(temporary, path, error);
+		if (!error) return true;
+	}
+	std::filesystem::remove(temporary, error);
+	LOG(LOG_TYPE::ERRO, "Could not write shader file '%s'", path.c_str());
+	return false;
+}
+
+bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text)
+{
+	return WriteShaderFile(resource->GetAssetsFile(), text.data(), text.size());
+}
+
 bool ShaderManager::ImportToLibrary(ResourceShader* resource)
 {
 	bool isError = false;
@@ -68,7 +94,7 @@ bool ShaderManager::ImportToLibrary(ResourceShader* resource)
 	//Binary code
 	glGetProgramiv(shader->ID, GL_PROGRAM_BINARY_LENGTH, &size);
 	std::vector<GLubyte> buffer(size);
-	glGetProgramBinary(shader->ID, size, NULL, &format, buffer.data());
+	if (size > 0) glGetProgramBinary(shader->ID, size, &size, &format, buffer.data());
 
 	//Write to a library file
 	std::string filePath = LIB_SHADERS;
@@ -76,15 +102,14 @@ bool ShaderManager::ImportToLibrary(ResourceShader* resource)
 	filePath += resource->GetUUID();
 	filePath += ".lssbin";
 
-	if(buffer.size() != 0) 
-		LibraryManager::Save(filePath, reinterpret_cast<char*>(buffer.data()), size);
-	else 
-		isError = true;
-
-	resource->SetLibraryFile(filePath);
-	resource->binaryFormat = format;
-	resource->SetName(shader->name);
-	resource->SetVersion(LS_UUID::Generate());
+	isError = size <= 0 || !WriteShaderFile(filePath, reinterpret_cast<const char*>(buffer.data()), size);
+	if (!isError)
+	{
+		resource->SetLibraryFile(filePath);
+		resource->binaryFormat = format;
+		resource->SetName(shader->name);
+		resource->SetVersion(LS_UUID::Generate());
+	}
 
 	if(resource->GetRC() < 1) RELEASE(shader);
 

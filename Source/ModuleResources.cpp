@@ -6,6 +6,7 @@
 
 #include "ResourceTexture.h"
 #include "ResourceModel.h"
+#include "ResourceMesh.h"
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
 #include "Material.h"
@@ -37,15 +38,22 @@ void ResourceProperties::Delete()
 }
 
 
-Resource* ResourceProperties::CreateNewResource(std::string assetsPath, RESOURCE_TYPE type)
+Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TYPE type, std::string uuid)
 {
 	Resource* toReturn = nullptr;
-	std::string uuid = LS_UUID::Generate();
+
+	if (uuid.compare("NULL") == 0)
+	{
+		uuid = LS_UUID::Generate();
+	}
+
+	//std::string uuid = LS_UUID::Generate();
 
 	switch (type)
 	{
 		case RESOURCE_TYPE::TEXTURE: toReturn = new ResourceTexture(uuid); break;
 		case RESOURCE_TYPE::MODEL: toReturn = new ResourceModel(uuid); break;
+		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
 		default: toReturn = new Resource(uuid, RESOURCE_TYPE::UNKNOWN); break;
@@ -57,6 +65,62 @@ Resource* ResourceProperties::CreateNewResource(std::string assetsPath, RESOURCE
 	}
 
 	return toReturn;
+}
+
+Resource* ResourceProperties::LoadResource(const std::string UID)
+{
+	if (resources.count(UID) == 0)
+		return nullptr;
+
+	Resource* toReturn = resources[UID];
+
+	if (toReturn == nullptr)
+		return nullptr;
+
+	if (toReturn->GetRC() == 0)
+		LoadFileIntoResource(toReturn);
+
+	toReturn->IncreaseRC();
+
+	return toReturn;
+}
+
+void ResourceProperties::LoadFileIntoResource(Resource* resource)
+{
+	switch (resource->GetType())
+	{
+		case RESOURCE_TYPE::TEXTURE:
+		{
+			ResourceTexture* resText = (ResourceTexture*)resource;
+			resText->LoadToMemory();
+		}
+		break;
+		case RESOURCE_TYPE::MATERIAL:
+		{
+			ResourceMaterial* resMat = (ResourceMaterial*)resource;
+			resMat->LoadToMemory();
+		}
+		break;
+		case RESOURCE_TYPE::SHADER:
+		{
+			ResourceMaterial* resMat = (ResourceMaterial*)resource;
+			resMat->LoadToMemory();
+		}
+		break;
+		case RESOURCE_TYPE::MODEL:
+		{
+			ResourceModel* resModel = (ResourceModel*)resource;
+			resModel->LoadToMemory();
+		}
+		break;
+		case RESOURCE_TYPE::MESH:
+		{
+			ResourceMesh* resMesh = (ResourceMesh*)resource;
+			MeshImporter::ImportMeshFromLibrary(resMesh);
+		}
+		break;
+		break;
+	}
 }
 
 ResourceProperties* ResourceProperties::instance = nullptr;
@@ -165,7 +229,6 @@ void ModuleResources::ImportFile(Resource* resource)
 	resource->Save();
 }
 
-
 void ModuleResources::UnloadResource(Resource* resource)
 {
 	std::string uuid = resource->GetUUID();
@@ -180,7 +243,7 @@ void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
 	{
 		if (folder->libItem[i]->resUuid.empty())
 		{
-			Resource* res = resProps->CreateNewResource(folder->libItem[i]->path, GetResourceType(folder->libItem[i]->extension));
+			Resource* res = resProps->CreateResource(folder->libItem[i]->path, GetResourceType(folder->libItem[i]->extension));
 			//Check for meta, if it doesn't has meta file, create it.
 			if (!folder->libItem[i]->hasMeta)
 			{
@@ -198,6 +261,7 @@ void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
 				res->CleanInstance();
 				ImportFile(res); //Imports to lib
 			}
+
 			resProps->resources[res->GetUUID()] = res;
 
 			folder->libItem[i]->resUuid = res->GetUUID();
@@ -248,4 +312,9 @@ RESOURCE_TYPE ModuleResources::GetResourceType(std::string extension)
 		default:
 			return RESOURCE_TYPE::UNKNOWN;
 	}
+}
+
+void ModuleResources::LoadEngineResources()
+{
+
 }

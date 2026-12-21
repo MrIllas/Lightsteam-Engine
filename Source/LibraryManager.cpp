@@ -4,14 +4,11 @@
 
 #include "LibraryFolder.h"
 
-#include "SDL/include/SDL.h"
 #include "PhysFS/include/physfs.h"
 
 void LibraryManager::Init(LibraryFolder& root)
 {
-	char* base_path = SDL_GetBasePath();
 	PHYSFS_init(nullptr);
-	SDL_free(base_path);
 
 
 	if (PHYSFS_setWriteDir(".") == 0)

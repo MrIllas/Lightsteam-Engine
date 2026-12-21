@@ -1,4 +1,5 @@
 #include "ShaderUniform.h"
+#include <stdint.h>
 
 #include "ImGui/imgui.h"
 #include "Glew/include/glew.h"
@@ -306,7 +307,7 @@ void ShaderUniform::HandleShaderGUI()
 	{
 		Texture* tex = static_cast<Texture*>(value);
 
-		ImGui::ImageButton((ImTextureID)tex->id, { 75, 75 });
+		ImGui::ImageButton(name.c_str(), (ImTextureID)(intptr_t)tex->id, { 75, 75 });
 		if (ImGui::BeginDragDropTarget())
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))

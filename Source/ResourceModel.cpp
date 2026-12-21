@@ -1,10 +1,11 @@
 #include "ResourceModel.h"
 
-#include "MeshRenderer.h"
+#include "ModuleResources.h"
+#include "ResourceMesh.h"
 
 ResourceModel::ResourceModel(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MODEL)
 {
-	meshRendererMap = new std::map<std::string, SubMeshResource*>();
+	/*meshes = new std::map<std::string, SubMeshResource*>();*/
 }
 
 ResourceModel::~ResourceModel()
@@ -14,7 +15,7 @@ ResourceModel::~ResourceModel()
 
 void ResourceModel::CleanInstance()
 {
-	if (meshRendererMap != nullptr)
+	/*if (meshRendererMap != nullptr)
 	{
 		for (auto const& mesh : *meshRendererMap)
 		{
@@ -24,15 +25,23 @@ void ResourceModel::CleanInstance()
 				RELEASE(meshRendererMap->at(mesh.first));
 			}
 		}
-	}
+	}*/
 	
-	meshRendererMap->clear(); //Not releasin SubMeshResource* only Mesh Renderer!!!
-	RELEASE(meshRendererMap)
+	//meshRendererMap->clear(); //Not releasin SubMeshResource* only Mesh Renderer!!!
+	//RELEASE(meshRendererMap)
+
+	//for (ResourceMesh* res : meshes)
+	//{
+	//	//res->CleanInstance();
+	//	//RELEASE(res);
+	//	res = nullptr;
+	//}
+	//meshes.clear();
 }
 
 void ResourceModel::PlanDelete()
 {
-	if (meshRendererMap != nullptr)
+	/*if (meshRendererMap != nullptr)
 	{
 		for (auto const& mesh : *meshRendererMap)
 		{
@@ -41,12 +50,16 @@ void ResourceModel::PlanDelete()
 				meshRendererMap->at(mesh.first)->meshRenderer->planDelete = true;
 			}
 		}
+	}*/
+	for (ResourceMesh* res : meshes)
+	{
+		res->PlanDelete();
 	}
 }
 
 void ResourceModel::CleanMeshRendererMap()
 {
-	if (meshRendererMap != nullptr)
+	/*if (meshRendererMap != nullptr)
 	{
 		for (auto const& mesh : *meshRendererMap)
 		{
@@ -56,6 +69,14 @@ void ResourceModel::CleanMeshRendererMap()
 				meshRendererMap->at(mesh.first)->referenceCount = 0;
 			}
 		}
+	}*/
+
+	if (meshes.size() != 0)
+	{
+		for (auto mesh : meshes)
+		{
+			mesh->CleanInstance();
+		}
 	}
 }
 
@@ -63,14 +84,16 @@ nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 {
 	std::vector<nlohmann::ordered_json> aux;
 	
-	for (auto const& mesh : *meshRendererMap)
+	for (ResourceMesh* mesh : meshes)
 	{
 		nlohmann::JsonData meshData;
 
-		meshData.SetString("Uuid", mesh.first);
-		meshData.SetString("Library Path", mesh.second->libPath);
+		
+		/*meshData.SetString("Uuid", mesh.first);
+		meshData.SetString("Library Path", mesh.second->libPath);*/
 
-		aux.emplace_back(meshData.data);
+
+		aux.emplace_back(mesh->SaveUnique(meshData).data);
 	}
 	
 	data.data.emplace("Model Meshes", aux);
@@ -84,7 +107,7 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 
 	aux = data.data["Model Meshes"].get<nlohmann::ordered_json>();
 
-	if (meshRendererMap == nullptr) meshRendererMap = new std::map<std::string, SubMeshResource*>();
+	//if (meshes.size == nullptr) meshRendererMap = new std::map<std::string, SubMeshResource*>();
 
 	if (aux.size() > 0)
 	{
@@ -93,11 +116,16 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 			nlohmann::JsonData meshData;
 			meshData.data = aux.at(i);
 
-			SubMeshResource* subRes = new SubMeshResource();
+			meshes.push_back(new ResourceMesh(meshData.GetString("Uuid")));
+			meshes[i]->SetLibraryFile(meshData.GetString("Library Path"));
+
+			ResourceProperties::Instance()->resources[meshes[i]->GetUUID()] = meshes[i];
+
+			/*SubMeshResource* subRes = new SubMeshResource();
 			subRes->libPath = meshData.GetString("Library Path");
 
 
-			meshRendererMap->emplace(meshData.GetString("Uuid"), subRes);
+			meshRendererMap->emplace(meshData.GetString("Uuid"), subRes);*/
 		}
 	}
 }

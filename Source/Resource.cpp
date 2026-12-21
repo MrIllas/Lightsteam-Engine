@@ -51,6 +51,8 @@ void Resource::LoadUnique(nlohmann::JsonData data)
 
 void Resource::Save()
 {
+	if (type == RESOURCE_TYPE::MESH) return;
+
 	nlohmann::JsonData data;
 	std::string savePath = assetsFile;
 	savePath += ".meta";

@@ -11,13 +11,14 @@
 #include "Material.h"
 
 #include "ImGui/imgui.h"
-#include "ImGui/imgui_impl_sdl.h"
+#include "ImGui/imgui_impl_sdl3.h"
 #include "ImGui/imgui_impl_opengl3.h"
 
 #include "MeshImporter.h"
 
 #include "ModuleResources.h"
 #include "ResourceModel.h"
+#include "ResourceMesh.h"
 
 CompMeshRenderer::CompMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
@@ -32,33 +33,36 @@ CompMeshRenderer::CompMeshRenderer(GameObject* owner, std::string uuid) : Compon
 
 CompMeshRenderer::~CompMeshRenderer()
 {
-	if (mesh != nullptr)
+	if (resource != nullptr)
 	{
-		if (!mesh->uuid.empty() && !mesh->modelUuid.empty())
-		{
-			ResourceModel* resource = nullptr;
+		/*if (!mesh->uuid.empty() && !mesh->modelUuid.empty())
+		{*/
+			//ResourceModel* resource = nullptr;
 
 			//Needs to check if contains the resource since Resources are created after imporing the Model to the library.
-			if(ResourceProperties::Instance()->resources.count(mesh->modelUuid))
-				resource = (ResourceModel*) ResourceProperties::Instance()->resources[mesh->modelUuid];
+			/*if(ResourceProperties::Instance()->resources.count(mesh->modelUuid))
+				resource = (ResourceModel*) ResourceProperties::Instance()->resources[mesh->modelUuid];*/
 		
-			if(resource != nullptr) resource->meshRendererMap->at(mesh->uuid)->DecreaseRC();
-		}
+			//if(resource != nullptr) resource->meshRendererMap->at(mesh->uuid)->DecreaseRC();
+		//}
+		resource->DecreaseRC();
 	}
 }
 
 void CompMeshRenderer::Update()
 {
-	if (mesh == nullptr ) return;
-	if (mesh->planDelete)
+	if (resource == nullptr ) return;
+
+	if (resource->meshRenderer->planDelete)
 	{
-		mesh = nullptr;
+		resource = nullptr;
 		return;
 	}
+
 	//Update AABB
 	float4x4 aux = owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix();
 	//Generate global OBB
-	obb = this->mesh->mesh.localAABB;
+	obb = this->resource->meshRenderer->mesh.localAABB;
 	obb.Transform(aux.Transposed());
 
 	//Generate global AABB
@@ -93,7 +97,7 @@ void CompMeshRenderer::UpdateGUI()
 
 	MeshDrop();
 
-	if (mesh == nullptr)
+	if (resource == nullptr)
 	{
 		ImGui::Text("No mesh loaded!");
 	}
@@ -101,17 +105,17 @@ void CompMeshRenderer::UpdateGUI()
 	{
 		//Vertex
 		std::string txt = "Vertices: ";
-		txt += std::to_string(mesh->mesh.vertices.size());
+		txt += std::to_string(resource->meshRenderer->mesh.vertices.size());
 		ImGui::Text(txt.c_str());
 
 		//Indices
 		txt = "Indices: ";
-		txt += std::to_string(mesh->mesh.indices.size());
+		txt += std::to_string(resource->meshRenderer->mesh.indices.size());
 		ImGui::Text(txt.c_str());
 
 		//Faces
 		txt = "Faces: ";
-		txt += std::to_string(mesh->mesh.numFaces);
+		txt += std::to_string(resource->meshRenderer->mesh.numFaces);
 		ImGui::Text(txt.c_str());
 	}
 	
@@ -137,17 +141,19 @@ void CompMeshRenderer::MeshDrop()
 				item2 = item.substr(pos + 1);
 				item.erase(pos);
 			}
-				 
-
+			
 			ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[item];
 
-			if (mesh != nullptr)
+			if (resource != nullptr)
 			{
-				ResourceModel* currentModel = (ResourceModel*)ResourceProperties::Instance()->resources[mesh->modelUuid];
-				currentModel->meshRendererMap->at(mesh->uuid)->DecreaseRC();
+				/*ResourceModel* currentModel = (ResourceModel*)ResourceProperties::Instance()->resources[mesh->modelUuid];
+				currentModel->meshRendererMap->at(mesh->uuid)->DecreaseRC();*/
+				resource->DecreaseRC();
 			}
 				
-			mesh = MeshImporter::ImportMeshFromLibrary(model, item2);
+			resource = (ResourceMesh*)ResourceProperties::Instance()->LoadResource(item2);
+
+			//mesh = MeshImporter::ImportMeshFromLibrary(model, item2);
 		}
 	}
 
@@ -155,7 +161,7 @@ void CompMeshRenderer::MeshDrop()
 
 void CompMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game)
 {
-	if (!active || mesh == NULL) return;
+	if (!active || resource == nullptr) return;
 
 	if (owner->GetComponent<CompMaterial>(MATERIAL) != nullptr && owner->GetComponent<CompTransform>(TRANSFORM) != nullptr)
 	{
@@ -164,11 +170,11 @@ void CompMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camer
 		if (mat != nullptr)
 		{
 			if (game)
-				mesh->LiteDraw(mat,
+				resource->meshRenderer->LiteDraw(mat,
 					owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix(),
 				camera);
 			else
-				mesh->FullDraw(mat,
+				resource->meshRenderer->FullDraw(mat,
 					debugShader,
 					owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix(),
 					camera,
@@ -178,23 +184,23 @@ void CompMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camer
 	}
 }
 
-MeshRenderer* CompMeshRenderer::GetMesh()
+//MeshRenderer* CompMeshRenderer::GetMesh()
+//{
+//	return this->resource;
+//}
+//
+void CompMeshRenderer::SetResourceMesh(ResourceMesh* resource)
 {
-	return this->mesh;
-}
-
-void CompMeshRenderer::SetMesh(MeshRenderer* mesh)
-{
-	this->mesh = mesh;
+	this->resource = resource;
 }
 
 #pragma region Save/Load
 nlohmann::ordered_json CompMeshRenderer::SaveUnique(nlohmann::JsonData data)
 {
-	if (mesh != nullptr)
+	if (resource != nullptr)
 	{
-		data.SetString("Mesh Uuid", mesh->uuid);
-		data.SetString("Model Uuid", mesh->modelUuid);
+		data.SetString("Mesh Uuid", resource->meshRenderer->uuid);
+		data.SetString("Model Uuid", resource->meshRenderer->modelUuid);
 	}
 	
 	data.SetInt("Normals", (int) normals);
@@ -208,8 +214,10 @@ void CompMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));
 
-	ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[modelToLoad];
-	mesh = MeshImporter::ImportMeshFromLibrary(model, meshToLoad);
+	//ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[modelToLoad];
+	//mesh = MeshImporter::ImportMeshFromLibrary(model, meshToLoad);
+	resource = (ResourceMesh*) ResourceProperties::Instance()->LoadResource(meshToLoad);
+	//MeshImporter::ImportMeshFromLibrary(resource);
 
 	normals = (Debug_Normals) data.GetInt("Normals");
 	SetNormalsString();

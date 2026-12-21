@@ -7,7 +7,7 @@
 #include "CompMaterial.h"
 
 #include "ImGui/imgui.h"
-#include "ImGui/imgui_impl_sdl.h"
+#include "ImGui/imgui_impl_sdl3.h"
 #include "ImGui/imgui_impl_opengl3.h"
 
 #include "LibraryManager.h"

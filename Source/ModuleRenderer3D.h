@@ -6,7 +6,7 @@
 
 #define MAX_LIGHTS 8
 
-#include "External/SDL/include/SDL.h"
+#include <SDL3/SDL.h>
 
 class Renderer;
 
@@ -44,7 +44,7 @@ private:
 
 };
 
-class WindowProperties;
+struct NativeWindowProperties;
 struct CameraProperties;
 struct SceneProperties;
 
@@ -79,7 +79,7 @@ private:
 	SDL_GLContext context;
 
 	RenderProperties* rProps = nullptr;
-	WindowProperties* wProps = nullptr;
+	NativeWindowProperties* nativeWindowProps = nullptr;
 	CameraProperties* cProps = nullptr;
 	SceneProperties* sProps = nullptr;
 };

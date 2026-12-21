@@ -80,7 +80,7 @@ private:
 	bool CheckParentsOfParent(GameObject* go, GameObject* checkGO);
 
 	//Operator
-	bool operator==(GameObject& other) const
+	bool operator==(const GameObject& other) const
 	{
 		if (this == &other) return true; //This is the pointer for 
 		else return false;

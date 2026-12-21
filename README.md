@@ -8,6 +8,23 @@ Project's Github: https://github.com/MrIllas/Lightsteam-Engine
 
 Robert Recordà i Illas [(MrIllas)](https://github.com/MrIllas)
 
+## Building and running
+
+Lightsteam Engine supports x64 Windows only.
+
+1. Open `LightsteamEngine.sln` with Visual Studio 2022.
+2. Select the `Debug` or `Release` configuration and the `x64` platform.
+3. Build the project.
+4. Run `Run-x64.bat` from the repository root. It starts the Release build by default, or pass `Debug` to run the Debug build, from `Output\dev`, where the engine expects its assets and configuration. When debugging from Visual Studio, the project already sets `Output\dev` as the working directory.
+
+To build from a Developer Command Prompt:
+
+```
+msbuild LightsteamEngine.sln /m /p:Configuration=Release /p:Platform=x64
+```
+
+The x64 build copies its runtime DLLs beside the executable. Dependency versions and build notes are listed in [the x64 dependency notes](Source/External/X64-DEPENDENCIES.md).
+
 ## Features
 
 Version 0.3 - CURRENT VERSION: 
@@ -30,9 +47,9 @@ Version 0.2:
  - Tons of bug fixing.
  - Frustum Culling for meshes.
  - Scene mouse picking.
- - Viewing of active resources from configuration segment.
+ - Viewing of active resources from configuration window.
  - Double camera.
- - Change active camera from configuration segment.
+ - Change active camera from configuration window.
  - Move meshes with gizmo.
 
 Version 0.1:

@@ -3,7 +3,7 @@
 	<Application>
 		<FpsCap value="60" />
 	</Application>
-	<Window>
+	<NativeWindow>
 		<Brightness value="1" />
 		<FullscreenDesktop value="false" />
 		<Fullscreen value="false" />
@@ -11,7 +11,7 @@
 		<Resizable value="true" />
 		<Maximized value="true" />
 		<Resolution Width="1920" Height="1057" />
-	</Window>
+	</NativeWindow>
 	<Renderer3D>
 		<Vsync value="false" />
 		<Wireframe value="false" />
@@ -27,10 +27,10 @@
 		<About value="false" />
 		<Console value="true" />
 		<Scene value="true" />
-		<Game value="true" />
+		<Game value="false" />
 		<Hierarchy value="true" />
 		<Inspector value="true" />
 		<Library value="true" />
-		<ColorMode value="2" />
+		<ColorMode value="1" />
 	</Editor>
 </config>

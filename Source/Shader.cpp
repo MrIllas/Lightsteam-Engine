@@ -149,7 +149,7 @@ void Shader::CompileShader()
 	if (!success)
 	{
 		glGetProgramInfoLog(ID, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::LINKING_FAILED\N %s", infoLog);
+		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::LINKING_FAILED\n %s", infoLog);
 	}
 	else
 	{
@@ -210,7 +210,7 @@ void Shader::LoadBinary(char* buffer, uint size, uint format)
 	if (GL_FALSE == status)
 	{
 		glGetProgramInfoLog(ID, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::BINARY_FAILED\N %s", infoLog);
+		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::BINARY_FAILED\n %s", infoLog);
 	}
 	else
 	{

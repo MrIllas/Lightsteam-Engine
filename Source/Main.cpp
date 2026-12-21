@@ -3,7 +3,8 @@
 #include "Application.h"
 #include "MemLeaks.h"
 
-#include "External/SDL/include/SDL.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 
 enum main_states

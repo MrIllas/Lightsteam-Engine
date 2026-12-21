@@ -111,6 +111,48 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 	return nullptr;
 }
 
+int TextureImporter::ImportResourceIcon(std::string filePath)
+{
+	ILuint imgID = 0;
+	uint id = 0;
+
+	ilGenImages(1, &imgID);
+	ilBindImage(imgID);
+
+	ILboolean success = ilLoadImage(filePath.c_str());
+
+	if (success == IL_TRUE)
+	{
+		uint w = ilGetInteger(IL_IMAGE_WIDTH);
+		uint h = ilGetInteger(IL_IMAGE_HEIGHT);
+
+		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+		ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
+
+		byte* data = nullptr;
+
+		glGenTextures(1, &id);
+		glBindTexture(GL_TEXTURE_2D,id);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+
+		data = ilGetData();
+		glTexImage2D(GL_TEXTURE_2D, 0, IL_RGBA, w, h, 0, IL_RGBA, GL_UNSIGNED_BYTE, data);
+
+		ilDeleteImages(1, &imgID);
+		glBindTexture(GL_TEXTURE_2D, 0);
+
+		return id;
+	}
+	else
+	{
+		LOG(LOG_TYPE::ERRO, "ERROR: Could not load engine's resource icon '%s'", ilutGetString(ilGetError()));
+	}
+	return 0;
+}
+
 Texture TextureImporter::ImportFromLibrary(ResourceTexture* resource)
 {
 	if (resource == nullptr) return Texture();

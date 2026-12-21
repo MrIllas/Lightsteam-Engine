@@ -8,6 +8,7 @@ struct CameraProperties;
 
 class Shader;
 class Camera;
+class ResourceMesh;
 
 class CompMeshRenderer : public Component
 {
@@ -24,8 +25,8 @@ public:
 
 	void Render(Shader* shader, Shader* debugShader, Camera* camera, bool game);
 
-	MeshRenderer* GetMesh();
-	void SetMesh(MeshRenderer* mesh);
+	/*MeshRenderer* GetMesh();*/
+	void SetResourceMesh(ResourceMesh* mesh);
 
 	OBB& GetOBB() { return obb; }
 	AABB& GetAABB() { return aabb; }
@@ -35,7 +36,7 @@ private:
 	void MeshDrop();
 
 private:
-	MeshRenderer* mesh = nullptr;
+	ResourceMesh* resource = nullptr;
 	OBB obb;
 	AABB aabb;
 

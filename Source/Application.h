@@ -8,7 +8,7 @@
 #define CONFIG_FILENAME "Resources/config.xml"
 
 class Module;
-class ModuleWindow;
+class ModuleNativeWindow;
 class ModuleInput;
 class ModuleFileSystem;
 class ModuleResources;
@@ -39,7 +39,7 @@ private:
 class Application
 {
 public:
-	ModuleWindow* window = nullptr;
+	ModuleNativeWindow* nativeWindow = nullptr;
 	ModuleInput* input = nullptr;
 	ModuleFileSystem* fileSystem = nullptr;
 	ModuleResources* resources = nullptr;

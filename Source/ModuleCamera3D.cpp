@@ -91,8 +91,8 @@ void ModuleCamera3D::SceneCameraInput()
 	cProps->editorCamera.frustum.WorldMatrix().Decompose(empty, lookingDir, empty);
 
 	// Mouse motion ----------------
-	int dx = -App->input->GetMouseXMotion();
-	int dy = -App->input->GetMouseYMotion();
+	float dx = -App->input->GetMouseXMotion();
+	float dy = -App->input->GetMouseYMotion();
 
 	float DeltaX = 0;
 	float DeltaY = 0;
@@ -106,7 +106,7 @@ void ModuleCamera3D::SceneCameraInput()
 	zoomSpeed *= App->fps;
 
 	//ZOOM-IN/ZOOM-OUT
-	int mouseZ = App->input->GetMouseZ();
+	float mouseZ = App->input->GetMouseZ();
 	if (mouseZ != 0)
 	{
 		newPos += cProps->editorCamera.frustum.front * zoomSpeed * mouseZ;

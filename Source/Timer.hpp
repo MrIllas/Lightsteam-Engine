@@ -2,17 +2,17 @@
 #define __TIMER_H__
 
 #include "Globals.h"
-#include "External/SDL/include/SDL.h"
+#include <SDL3/SDL.h>
 
 class Timer
 {
 private:
 
-	uint mStartTicks = 0;
-	uint mElapsedTicks = 0;
+	Uint64 mStartTicks = 0;
+	Uint64 mElapsedTicks = 0;
 	float mDeltaTime = 0;
 	float mTimeScale = 0;
-	float lastTime = 0;
+	Uint64 lastTime = 0;
 
 public:
 
@@ -53,22 +53,23 @@ public:
 	{
 		if (second)
 		{
-			return  (SDL_GetTicks() - (SDL_GetTicks() % 1000)) * 0.001f;
+			return static_cast<float>(SDL_GetTicks() / 1000);
 		}
 
-		return SDL_GetTicks();
+		return static_cast<float>(SDL_GetTicks());
 	}
 
 	float Update()
 	{
 		// frame2frame = tiempo que tarda entre ultimo frame hasta este frame en ms
-		float frameTime = SDL_GetTicks() - lastTime;
+		const Uint64 now = SDL_GetTicks();
+		const float frameTime = static_cast<float>(now - lastTime);
 		// Reseteamos el ultimo frame para que sea este
-		lastTime = SDL_GetTicks();
+		lastTime = now;
 		// mElapsedTicks = tiempo que ha pasado desde ultimo reset en ms
-		mElapsedTicks = SDL_GetTicks() - mStartTicks;
+		mElapsedTicks = now - mStartTicks;
 		// mElapsedTicks = tiempo que ha pasado desde ultimo reset en segundo
-		mDeltaTime = mElapsedTicks * 0.001f;
+		mDeltaTime = static_cast<float>(mElapsedTicks) * 0.001f;
 		// retornar frame2frame en segundo
 		return (frameTime * 0.001f);
 	}

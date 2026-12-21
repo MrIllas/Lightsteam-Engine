@@ -4,14 +4,16 @@
 #include <vector>
 #include "JsonUtils.h"
 
-class aiMesh;
-class aiNode;
-class aiScene;
+struct aiMesh;
+struct aiNode;
+struct aiScene;
 class Mesh;
 class GameObject;
 class ResourceModel;
 class MeshRenderer;
 class LibraryFolder;
+class ResourceMesh;
+
 
 struct Meshe;
 
@@ -25,7 +27,7 @@ public:
 	void CleanUp();
 
 public:
-	static MeshRenderer* ImportMeshFromLibrary(ResourceModel* model, std::string meshUuid);
+	static void ImportMeshFromLibrary(ResourceMesh* resource);
 	static void ImportToLibrary(ResourceModel* resource);
 	static GameObject* ImportFromLibrary(ResourceModel* resource);
 

@@ -1,26 +1,27 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "ModuleEditor.h"
 
 #include "Application.h"
-#include "ModuleWindow.h"
+#include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleInput.h"
 #include "ModuleScene.h"
 
-#include "Segment.h"
-#include "SegmentAbout.h"
-#include "SegmentConfiguration.h"
-#include "SegmentConsole.h"
-#include "SegmentScene.h"
-#include "SegmentGame.h"
-#include "SegmentHierarchy.h"
-#include "SegmentInspector.h"
-#include "SegmentLibrary.h"
-#include "SegmentShaderText.h"
+#include "Window.h"
+#include "WindowAbout.h"
+#include "WindowConfiguration.h"
+#include "WindowConsole.h"
+#include "WindowScene.h"
+#include "WindowGame.h"
+#include "WindowHierarchy.h"
+#include "WindowInspector.h"
+#include "WindowLibrary.h"
+#include "WindowShaderText.h"
 
 #include "GameTime.h"
 
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
-#include "ImGui/imgui_impl_sdl.h"
+#include "ImGui/imgui_impl_sdl3.h"
 #include "ImGui/imgui_impl_opengl3.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
@@ -111,32 +112,32 @@ bool ModuleEditor::Init()
 
 bool ModuleEditor::Start()
 {
-	segmentViewPoolOff = 1;
+	windowViewPoolOff = 1;
 
-	//Create Segments
-	segments.emplace_back(new SegmentConfiguration());
-	segments.emplace_back(new SegmentConsole());
-	segments.emplace_back(new SegmentScene());
-	segments.emplace_back(new SegmentGame());
-	segmentGameCount = segments.size() - 1;
-	segments.emplace_back(new SegmentHierarchy());
-	segments.emplace_back(new SegmentInspector());
-	segments.emplace_back(new SegmentLibrary());
+	//Create Windows
+	windows.emplace_back(new WindowConfiguration());
+	windows.emplace_back(new WindowConsole());
+	windows.emplace_back(new WindowScene());
+	windows.emplace_back(new WindowGame());
+	windowGameCount = windows.size() - 1;
+	windows.emplace_back(new WindowHierarchy());
+	windows.emplace_back(new WindowInspector());
+	windows.emplace_back(new WindowLibrary());
 		//Always last on this order
-	segments.emplace_back(new SegmentAbout());
+	windows.emplace_back(new WindowAbout());
 
-	//START Standard segments
-	for (int i = 0; i < segments.size(); ++i)
+	//START Standard windows
+	for (int i = 0; i < windows.size(); ++i)
 	{
-		segments[i]->Start();
+		windows[i]->Start();
 	}
 
-	//Start Special segments
-	segmentShaderText = new SegmentShaderText();
-	segmentShaderText->Start();
+	//Start Special windows
+	windowShaderText = new WindowShaderText();
+	windowShaderText->Start();
 
 	//
-	ImGui_ImplSDL2_InitForOpenGL(WindowProperties::Instance()->window, App->renderer3D->GetGLContext());
+	ImGui_ImplSDL3_InitForOpenGL(NativeWindowProperties::Instance()->window, App->renderer3D->GetGLContext());
 	ImGui_ImplOpenGL3_Init();
 
 	return true;
@@ -145,16 +146,16 @@ bool ModuleEditor::Start()
 bool ModuleEditor::CleanUp()
 {
 	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplSDL2_Shutdown();
+	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
 
-	//Clean Segments
-	for (int i = 0; i < segments.size(); ++i)
+	//Clean Windows
+	for (int i = 0; i < windows.size(); ++i)
 	{
-		RELEASE(segments[i]);
+		RELEASE(windows[i]);
 	}
 
-	RELEASE(segmentShaderText);
+	RELEASE(windowShaderText);
 
 	//Delete Editor Properties
 	eProps->Delete();
@@ -184,7 +185,7 @@ void ModuleEditor::DrawEditorGui()
 	MainMenuBar();
 	SubMenuBar();
 	RequestSwitchHandler();
-	UpdateSegments();
+	UpdateWindows();
 	FileDialogMenu();
 
 	//Demo
@@ -197,15 +198,23 @@ void ModuleEditor::DrawEditorGui()
 void ModuleEditor::BeginRender()
 {
 	ImGui_ImplOpenGL3_NewFrame();
-	ImGui_ImplSDL2_NewFrame();// App->window->GetSDLWindow());
+	ImGui_ImplSDL3_NewFrame();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
-	ImGui::DockSpaceOverViewport(ImGui::GetMainViewport());
+	ImGui::DockSpaceOverViewport();
 }
 
 void ModuleEditor::EndRender()
 {
+	// SDL3 no longer exposes monitor gamma. Dim only the editor viewport.
+	const float brightness = NativeWindowProperties::Instance()->brightness;
+	if (brightness < 1.0f)
+	{
+		ImGuiViewport* viewport = ImGui::GetMainViewport();
+		ImGui::GetForegroundDrawList(viewport)->AddRectFilled(viewport->Pos, viewport->Pos + viewport->Size,
+			ImGui::GetColorU32(ImVec4(0, 0, 0, 1.0f - brightness)));
+	}
 	ImGui::Render();
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -245,7 +254,9 @@ void ModuleEditor::MainMenuBar()
 				ImGuiFileDialogFlags flags = ImGuiFileDialogFlags_DisableCreateDirectoryButton;
 				flags |= ImGuiFileDialogFlags_DontShowHiddenFiles;
 				flags |= ImGuiFileDialogFlags_ReadOnlyFileNameField;
-				ImGuiFileDialog::Instance()->OpenDialog("ChooseSceneFile", "Choose a scene file", ".sc", "", 1, nullptr, flags);
+				IGFD::FileDialogConfig config;
+				config.flags = flags;
+				ImGuiFileDialog::Instance()->OpenDialog("ChooseSceneFile", "Choose a scene file", ".sc", config);
 			}
 
 			if (ImGui::MenuItem("Exit", "ALT+F4"))
@@ -259,11 +270,11 @@ void ModuleEditor::MainMenuBar()
 		if (ImGui::BeginMenu("View"))
 		{
 
-			for (int i = 0; i < (segments.size() - segmentViewPoolOff); ++i)
+			for (int i = 0; i < (windows.size() - windowViewPoolOff); ++i)
 			{
-				if (ImGui::MenuItem(segments[i]->name.c_str(), NULL, &segments[i]->enabled))
+				if (ImGui::MenuItem(windows[i]->name.c_str(), NULL, &windows[i]->enabled))
 				{
-					LOG(LOG_TYPE::ENGINE, "%s '%s'", segments[i]->name.c_str(), segments[i]->enabled ? "OPENED" : "CLOSED");
+					LOG(LOG_TYPE::ENGINE, "%s '%s'", windows[i]->name.c_str(), windows[i]->enabled ? "OPENED" : "CLOSED");
 				}
 			}
 			ImGui::EndMenu();
@@ -277,9 +288,9 @@ void ModuleEditor::MainMenuBar()
 				ShellExecute(0, 0, "https://github.com/MrIllas/Lightsteam-Engine", 0, 0, SW_SHOW);
 			}
 
-			if (ImGui::MenuItem(segments[segments.size()-1]->name.c_str(), NULL, &segments[segments.size()-1]->enabled))
+			if (ImGui::MenuItem(windows[windows.size()-1]->name.c_str(), NULL, &windows[windows.size()-1]->enabled))
 			{
-				LOG(LOG_TYPE::ENGINE, "%s '%s'", segments[segments.size() - 1]->name.c_str(), segments[segments.size() - 1]->enabled ? "OPENED" : "CLOSED");
+				LOG(LOG_TYPE::ENGINE, "%s '%s'", windows[windows.size() - 1]->name.c_str(), windows[windows.size() - 1]->enabled ? "OPENED" : "CLOSED");
 			}
 
 			ImGui::EndMenu();
@@ -303,8 +314,8 @@ void ModuleEditor::SubMenuBar()
 			if (ImGui::Button("Play##Toolbar1", btnSize))
 			{
 				GameTime::Play();
-				segments[segmentGameCount]->enabled = true;
-				ImGui::SetWindowFocus(segments[segmentGameCount]->name.c_str());
+				windows[windowGameCount]->enabled = true;
+				ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
 			}
 		}
 		else
@@ -369,27 +380,27 @@ void ModuleEditor::RequestSwitchHandler()
 {
 	if (eProps->GetShaderTextRequest())
 	{
-		segmentShaderText->enabled = !segmentShaderText->enabled;
+		windowShaderText->enabled = !windowShaderText->enabled;
 
-		if (segmentShaderText->enabled) segmentShaderText->SetResource(eProps->GetShaderTextRequestUuid());
+		if (windowShaderText->enabled) windowShaderText->SetResource(eProps->GetShaderTextRequestUuid());
 	}
 }
 
-void ModuleEditor::UpdateSegments()
+void ModuleEditor::UpdateWindows()
 {
-	//Main acces Segments
-	for (int i = 0; i < segments.size(); ++i)
+	//Main acces Windows
+	for (int i = 0; i < windows.size(); ++i)
 	{
-		if (segments[i]->enabled)
+		if (windows[i]->enabled)
 		{
-			segments[i]->Update();
+			windows[i]->Update();
 		}
 	}
 
-	//Special Segments
-	if (segmentShaderText->enabled)
+	//Special Windows
+	if (windowShaderText->enabled)
 	{
-		segmentShaderText->Update();
+		windowShaderText->Update();
 	}
 }
 #pragma endregion Gui Elements of the editor
@@ -398,9 +409,9 @@ void ModuleEditor::UpdateSegments()
 
 void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 {
-	for (int i = 0; i < segments.size(); ++i)
+	for (int i = 0; i < windows.size(); ++i)
 	{
-		segments[i]->enabled = load.child(segments[i]->name.c_str()).attribute("value").as_bool();
+		windows[i]->enabled = load.child(windows[i]->name.c_str()).attribute("value").as_bool();
 	}
 
 	//Editor Properties
@@ -410,9 +421,9 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 
 void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 {
-	for (int i = 0; i < segments.size(); ++i)
+	for (int i = 0; i < windows.size(); ++i)
 	{
-		save.child(segments[i]->name.c_str()).attribute("value") = segments[i]->enabled;
+		save.child(windows[i]->name.c_str()).attribute("value") = windows[i]->enabled;
 	}
 
 	save.child("ColorMode").attribute("value") = (int)eProps->colorMode;

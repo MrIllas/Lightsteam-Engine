@@ -3,13 +3,13 @@
 	<Application>
 		<FpsCap value="108" />
 	</Application>
-	<Window>
+	<NativeWindow>
 		<Brightness value="1" />
 		<FullscreenDesktop value="false" />
 		<Fullscreen value="false" />
 		<Borderless value="false" />
 		<Resizable value="true" />
-	</Window>
+	</NativeWindow>
 	<Renderer3D>
 		<Vsync value="false" />
 		<Wireframe value="false" />

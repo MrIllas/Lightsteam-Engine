@@ -18,7 +18,7 @@ class Resource
 {
 public:
 	Resource(std::string uuid, RESOURCE_TYPE type);
-	~Resource();
+	virtual ~Resource();
 
 	RESOURCE_TYPE GetType() const;
 

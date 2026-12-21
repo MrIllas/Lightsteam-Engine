@@ -17,7 +17,10 @@ struct ResourceProperties
 
 	static void Delete();
 
-	Resource* CreateNewResource(std::string assetsPath, RESOURCE_TYPE type);
+	Resource* CreateResource(std::string assetsPath, RESOURCE_TYPE type, std::string uuid = "NULL");
+	Resource* LoadResource(const std::string UID);
+
+	void LoadFileIntoResource(Resource* resource);
 
 	template <class T>
 	std::vector<T*> GetResourcePool(RESOURCE_TYPE type)
@@ -65,19 +68,22 @@ public:
 	UpdateStatus Update();
 	UpdateStatus PostUpdate();
 
+	void UnloadResource(Resource* resource);
+
+public:
+	static std::map<std::string, Resource*> resources;
+	std::vector<Resource*> planDeleteLib;
+
+	bool requestFolderFileCheck = false;
+	bool requestFullFolderFileCheck = false;
+
+private:
 	void ImportFile(Resource* resource);
-	
-	void ReleaseResource(std::string uuid);
-
-
 	void FolderFileCheck(LibraryFolder* folder, bool fullCheck = false);
 
-private:
 	RESOURCE_TYPE GetResourceType(std::string extension);
 
-private:
-	
-	void UnloadResource(Resource* resource);
+	void LoadEngineResources();
 
 private:
 	ResourceProperties* resProps = nullptr;

@@ -1,10 +1,10 @@
 #include "Application.h"
 #include "ModuleRenderer3D.h"
-#include "ModuleWindow.h"
+#include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleCamera3D.h"
 
 #include "Glew/include/glew.h"
-#include "SDL/include/SDL_opengl.h"
+#include <SDL3/SDL_opengl.h>
 #include <gl/GL.h>
 #include <gl/GLU.h>
 
@@ -62,20 +62,8 @@ bool ModuleRenderer3D::Init()
 	LOG(LOG_TYPE::ENGINE, "INIT: 3D Renderer context");
 	bool ret = true;
 	
-	//Set context attributes
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-
-
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-	SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-
-	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-	SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
 	//Create context
-	context = SDL_GL_CreateContext(WindowProperties::Instance()->window);
+	context = SDL_GL_CreateContext(NativeWindowProperties::Instance()->window);
 	if(context == NULL)
 	{
 		LOG(LOG_TYPE::ERRO, "OpenGL context could not be created! SDL_Error: %s\n", SDL_GetError());
@@ -95,8 +83,8 @@ bool ModuleRenderer3D::Init()
 	
 	if(ret == true)
 	{
-		//Get instance of WindowProperties
-		wProps = WindowProperties::Instance();
+		//Get instance of NativeWindowProperties
+		nativeWindowProps = NativeWindowProperties::Instance();
 
 		//Render properties singleton
 		rProps = RenderProperties::Instance();
@@ -174,7 +162,9 @@ bool ModuleRenderer3D::Init()
 	}
 	// Projection matrix for
 
-	OnResize(wProps->w, wProps->h);
+	int pixelWidth, pixelHeight;
+	if (SDL_GetWindowSizeInPixels(nativeWindowProps->window, &pixelWidth, &pixelHeight))
+		OnResize(pixelWidth, pixelHeight);
 
 	ShaderManager::Init();
 
@@ -211,7 +201,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 
 
 	//Swap Buffer
-	SDL_GL_SwapWindow(wProps->window);
+	SDL_GL_SwapWindow(nativeWindowProps->window);
 	return UPDATE_CONTINUE;
 }
 
@@ -225,7 +215,7 @@ bool ModuleRenderer3D::CleanUp()
 	LOG(LOG_TYPE::ENGINE, "Destroying 3D Renderer");
 	if (context != NULL)
 	{
-		SDL_GL_DeleteContext(context);
+		SDL_GL_DestroyContext(context);
 	}
 
 	return true;

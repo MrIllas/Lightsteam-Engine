@@ -1,0 +1,62 @@
+# x64 dependency notes
+
+The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from their `libx64` folders. MathGeoLib is compiled from source.
+
+| Dependency | x64 version | Notes |
+| --- | --- | --- |
+| [nlohmann JSON](https://github.com/nlohmann/json/releases/tag/v3.12.0) | 3.12.0 | Header-only, vendored from `include/nlohmann` into `Nlohmann` |
+| [pugixml](https://github.com/zeux/pugixml/releases/tag/v1.16) | 1.16 | Compiled from `PugiXml/src/pugixml.cpp` |
+| [SDL3](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) | 3.4.22 | Headers and x64 binaries from `SDL3-devel-3.4.22-VC.zip` |
+| [Dear ImGui](https://github.com/ocornut/imgui/tree/v1.93.1-docking) | 1.93.1 Docking | SDL3 and OpenGL3 backends from the same tag |
+| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo/releases/tag/1.10) | 1.10 | Upstream release tag. The header comment uses a separate WIP version. |
+| [ImGuiFileDialog](https://github.com/aiekick/ImGuiFileDialog/releases/tag/v0.6.8) | 0.6.8 | Includes bundled dirent and stb headers |
+| [ImGuiColorTextEdit](https://github.com/BalazsJako/ImGuiColorTextEdit/tree/ca2f9f1462e3b60e56351bc466acda448c5ea50d) | ca2f9f1 | Pinned upstream commit. The shader window owns Ctrl+S. |
+| [GLEW](https://github.com/nigels-com/glew/releases/tag/glew-2.3.1) | 2.3.1 | `Glew/libx64/glew32.dll` and `glew32.lib` |
+| [MathGeoLib](https://github.com/juj/MathGeoLib/tree/v1.5) | 1.5 with local changes | Compiled directly from `MathGeoLib/include`. Preserve the additional geometry methods and MSVC adaptations when merging upstream changes. |
+| [Assimp](https://github.com/assimp/assimp/releases/tag/v6.0.6) | 6.0.6 | Import-only (FBX, COLLADA, OBJ). Uses the same zlib.dll as libpng. |
+| [PhysicsFS](https://github.com/icculus/physfs/releases/tag/release-3.2.0) | 3.2.0 | `PhysFS/libx64/physfs.dll` and `physfs.lib` |
+| DevIL | 1.8.0 | Built with PNG support and without optional JPEG/TIFF/JPEG-2000/MNG/OpenEXR/LCMS formats |
+| [libpng](https://github.com/pnggroup/libpng/tree/v1.6.59) / [zlib](https://github.com/madler/zlib/tree/v1.4) | 1.6.59 / 1.4 | DevIL.dll loads libpng16.dll, which loads zlib.dll |
+
+All binaries above are 64-bit (PE `x64`). The MSBuild target `CopyX64Runtime` copies the required x64 DLLs into `Output\bin\<Configuration>\x64` after each x64 build.
+
+DevIL was built with the engine's supported texture formats (DDS, PNG, and TGA). Assimp was built without exporters or unused importers to keep the port's library footprint small.
+
+## Updating the editor libraries
+
+Keep the SDL3 VC package's `include/SDL3` headers and matching `lib/x64/SDL3.dll` and `SDL3.lib` together. Only `Main.cpp` includes `SDL3/SDL_main.h` for the application entry point. The project includes `External/SDL/include` and `External/ImGui` directly for upstream headers. Copy Dear ImGui's top-level sources, headers and `misc` directory, then place the backend files `imgui_impl_sdl3.*`, `imgui_impl_opengl3.*` and `imgui_impl_opengl3_loader.h` alongside `imgui.h`. Use the docking tag for multi-viewport support.
+
+Copy ImGuizmo's `src` contents into `ImGuizmo`, ImGuiFileDialog's sources, config, dirent and stb into `ImGuiFileDialog`, and the two `TextEditor` files into `ImGuiColorTextEdit`. Refresh the matching licenses. Verify the scene dialog, shader editing and gizmos when switching ImGui versions.
+
+## Rebuilding Assimp
+
+Build zlib first as described below. Use its installation prefix (including headers and zlib.lib) as `ZLIB_ROOT`. From the extracted Assimp release root, run these PowerShell commands with the two staging paths set to absolute paths.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DCMAKE_INSTALL_PREFIX=$assimpStage" `
+  "-DZLIB_ROOT=$zlibStage" -DASSIMP_BUILD_ZLIB=OFF -DBUILD_SHARED_LIBS=ON "-DLIBRARY_SUFFIX:STRING=" `
+  -DASSIMP_NO_EXPORT=ON -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF -DASSIMP_BUILD_FBX_IMPORTER=ON `
+  -DASSIMP_BUILD_COLLADA_IMPORTER=ON -DASSIMP_BUILD_OBJ_IMPORTER=ON -DASSIMP_BUILD_TESTS=OFF `
+  -DASSIMP_BUILD_ASSIMP_TOOLS=OFF -DASSIMP_INSTALL_PDB=OFF
+cmake --build build --config Release --target install --parallel 6
+```
+
+Copy the installed `include/assimp` tree into `Assimp/include/assimp` and the matching `bin/assimp.dll` and `lib/assimp.lib` into `Assimp/libx64`. Both project configurations define `ASSIMP_DLL`. The runtime copy target supplies `zlib.dll` from `DevIL/libx64`.
+
+## Rebuilding PhysicsFS and GLEW
+
+Use CMake with the Visual Studio 17 2022 generator, `-A x64`, separate build directories and a temporary `CMAKE_INSTALL_PREFIX`. Build each with `--config Release --target install`.
+
+- PhysicsFS uses the release source root with `-DPHYSFS_BUILD_STATIC=OFF -DPHYSFS_BUILD_TEST=OFF -DPHYSFS_BUILD_DOCS=OFF`.
+- GLEW uses `build/cmake` from the generated `glew-2.3.1.tgz` release archive with `-DBUILD_UTILS=OFF`.
+
+Copy each installed DLL and import library into its corresponding `libx64` directory. Copy `include/physfs.h` into `PhysFS/include` and the four headers from `include/GL` directly into `Glew/include`.
+
+## Rebuilding the texture libraries
+
+Use the linked tags and [DevIL v1.8.0](https://github.com/DentonW/DevIL/tree/v1.8.0) in temporary source directories. Use CMake 3.28 with the Visual Studio 17 2022 generator, `-A x64`, separate build directories and a common empty staging directory for both `CMAKE_INSTALL_PREFIX` and `CMAKE_PREFIX_PATH`. Run each build with `--config Release --target install` before configuring the next.
+
+1. Append `set_target_properties(zlib PROPERTIES OUTPUT_NAME zlib)` to zlib's top-level CMakeLists.txt to preserve the DLL name. Configure with `-DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_STATIC=OFF`.
+2. Configure libpng with `-DPNG_STATIC=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF`. Check that it found the staged zlib.
+3. In DevIL's `DevIL/src-*/msvc/*.rc` files, replace `afxres.h` with the SDK's `winres.h` for builds without MFC. Configure the `DevIL` subdirectory with `-DBUILD_SHARED_LIBS=ON -DIL_NO_PNG=OFF -DIL_NO_TIF=ON -DIL_NO_JPG=ON -DIL_NO_JP2=ON -DIL_NO_EXR=ON -DIL_NO_MNG=ON -DIL_NO_LCMS=ON`. Verify both staged versions in the configure log.
+4. Copy the five DLLs from the staging bin directory and only DevIL.lib, ILU.lib and ILUT.lib from the staging lib directory into `DevIL/libx64`. Keep the zlib and libpng notices in `Licences/DevIL` current.

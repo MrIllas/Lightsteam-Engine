@@ -36,42 +36,42 @@ public:
 
 	KEY_STATE GetMouseButton(int id) const
 	{
-		return mouse_buttons[id];
+		return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouse_buttons[id - 1] : KEY_IDLE;
 	}
 
-	int GetMouseX() const
+	float GetMouseX() const
 	{
 		return mouse_x;
 	}
 
-	int GetMouseY() const
+	float GetMouseY() const
 	{
 		return mouse_y;
 	}
 
-	int GetMouseZ() const
+	float GetMouseZ() const
 	{
 		return mouse_z;
 	}
 
-	int GetMouseXMotion() const
+	float GetMouseXMotion() const
 	{
 		return mouse_x_motion;
 	}
 
-	int GetMouseYMotion() const
+	float GetMouseYMotion() const
 	{
 		return mouse_y_motion;
 	}
 private:
 	KEY_STATE* keyboard = nullptr;
 	KEY_STATE mouse_buttons[MAX_MOUSE_BUTTONS];
-	int mouse_x = 0;
-	int mouse_y = 0;
-	int mouse_z = 0;
-	int mouse_x_motion = 0;
-	int mouse_y_motion = 0;
-	//int mouse_z_motion;
+	float mouse_x = 0;
+	float mouse_y = 0;
+	float mouse_z = 0;
+	float mouse_x_motion = 0;
+	float mouse_y_motion = 0;
+	//float mouse_z_motion;
 };
 
 #endif // !__MODULEINPUT_H__

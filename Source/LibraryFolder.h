@@ -28,7 +28,6 @@ public:
 	std::string extension;
 	bool active = false;
 
-
 	std::string GetMeta() const 
 	{
 		std::string toReturn = path;

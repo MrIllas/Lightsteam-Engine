@@ -8,8 +8,8 @@
 
 class Application;
 
-class Segment;
-class SegmentShaderText;
+class Window;
+class WindowShaderText;
 
 
 enum COLORMODE
@@ -81,7 +81,7 @@ private:
 	void EndRender();
 
 	void RequestSwitchHandler();
-	void UpdateSegments();
+	void UpdateWindows();
 
 	void MainMenuBar();
 	void SubMenuBar();
@@ -92,10 +92,10 @@ private:
 	void LoadSettingsData(pugi::xml_node& load) override;
 
 private:
-	std::vector<Segment*> segments;
-	SegmentShaderText* segmentShaderText = nullptr;
-	int segmentViewPoolOff;
-	int segmentGameCount;
+	std::vector<Window*> windows;
+	WindowShaderText* windowShaderText = nullptr;
+	int windowViewPoolOff;
+	int windowGameCount;
 
 	EditorProperties* eProps = nullptr;
 };

@@ -1,9 +1,10 @@
 #include "CompTexture.h"
+#include <stdint.h>
 
 #include "TextureImporter.h"
 
 #include "ImGui/imgui.h"
-#include "ImGui/imgui_impl_sdl.h"
+#include "ImGui/imgui_impl_sdl3.h"
 #include "ImGui/imgui_impl_opengl3.h"
 
 #include "ModuleResources.h"
@@ -86,7 +87,7 @@ void CompTexture::UpdateGUI()
 
 void CompTexture::TextureDrop()
 {
-	ImGui::ImageButton((ImTextureID)texture.id, { 100, 100 });
+	ImGui::ImageButton("texture.id", (ImTextureID)(intptr_t)texture.id, { 100, 100 });
 
 	if (ImGui::BeginDragDropTarget())
 	{

@@ -18,7 +18,7 @@ enum class LOG_TYPE
 #define ENGINE_VERSION_MAJOR 0
 #define ENGINE_VERSION_MINOR 3
 
-#define LOG(type, format, ...) log(__FILE__, __LINE__, type, format, __VA_ARGS__);
+#define LOG(type, format, ...) log(__FILE__, __LINE__, type, format __VA_OPT__(,) __VA_ARGS__);
 
 void log(const char file[], int line, LOG_TYPE type, const char* format, ...);
 
