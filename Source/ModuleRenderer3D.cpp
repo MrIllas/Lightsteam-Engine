@@ -3,10 +3,8 @@
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleCamera3D.h"
 
-#include "Glew/include/glew.h"
-#include <SDL3/SDL_opengl.h>
-#include <gl/GL.h>
-#include <gl/GLU.h>
+#include "Graphics.h"
+#include "imgui.h"
 
 #include "CompCamera.h"
 #include "ShaderManager.h"
@@ -34,14 +32,7 @@ void RenderProperties::Delete()
 	}
 }
 
-void RenderProperties::ToggleVsync() { SDL_GL_SetSwapInterval(vsync); }
-void RenderProperties::ToggleWireframe() { wireframe ? glPolygonMode(GL_FRONT_AND_BACK, GL_LINE) : glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); }
-void RenderProperties::ToggleDepthTest() { depthTest ? glEnable(GL_DEPTH_TEST) : glDisable(GL_DEPTH_TEST); }
-void RenderProperties::ToggleCullFace() { cullFace ? glEnable(GL_CULL_FACE) : glDisable(GL_CULL_FACE); }
-void RenderProperties::ToggleLighting() { lighting ? glEnable(GL_LIGHTING) : glDisable(GL_LIGHTING); }
-void RenderProperties::ToggleFog() { fog ? glEnable(GL_FOG) : glDisable(GL_FOG); }
-void RenderProperties::ToggleColorMaterial() { colorMaterial ? glEnable(GL_COLOR_MATERIAL) : glDisable(GL_COLOR_MATERIAL); }
-void RenderProperties::ToggleTexture2D() { texture2D ? glEnable(GL_TEXTURE_2D) : glDisable(GL_TEXTURE_2D); }
+void RenderProperties::ToggleVsync() { Graphics::setVsync(vsync); }
 
 RenderProperties* RenderProperties::rProps = nullptr;
 
@@ -59,149 +50,33 @@ ModuleRenderer3D::~ModuleRenderer3D()
 // Called before render is available
 bool ModuleRenderer3D::Init()
 {
-	LOG(LOG_TYPE::ENGINE, "INIT: 3D Renderer context");
-	bool ret = true;
-	
-	//Create context
-	context = SDL_GL_CreateContext(NativeWindowProperties::Instance()->window);
-	if(context == NULL)
-	{
-		LOG(LOG_TYPE::ERRO, "OpenGL context could not be created! SDL_Error: %s\n", SDL_GetError());
-		ret = false;
-	}
-
-	//Initialize glew
-	GLenum error = glewInit();
-	if (error != GLEW_OK)
-	{
-		printf("Glew could not be initialized! Glew_error: %s \n", glewGetErrorString(error));
-	}
-	else
-	{
-		LOG(LOG_TYPE::ENGINE, "INIT: Glew %s, using OpenGL %s", glewGetString(GLEW_VERSION), glGetString(GL_VERSION));
-	}
-	
-	if(ret == true)
-	{
-		//Get instance of NativeWindowProperties
-		nativeWindowProps = NativeWindowProperties::Instance();
-
-		//Render properties singleton
-		rProps = RenderProperties::Instance();
-
-		//Camera properties singleton
-		cProps = CameraProperties::Instance();
-
-		//Initialize Projection Matrix
-		glMatrixMode(GL_PROJECTION);
-		glLoadIdentity();
-
-		//Check for error
-		error = glGetError();
-		if(error != GL_NO_ERROR)
-		{
-			//LOG(LOG_TYPE::ERRO, "ERROR: Initializing OpenGL! %s\n", glewGetErrorString(error));
-			ret = false;
-		}
-
-		//Initialize Modelview Matrix
-		glMatrixMode(GL_MODELVIEW);
-		glLoadIdentity();
-
-		//Check for error
-		error = glGetError();
-		if(error != GL_NO_ERROR)
-		{
-			//LOG(LOG_TYPE::ERRO, "ERROR: Initializing OpenGL! %s\n", glewGetErrorString(error));
-			ret = false;
-		}
-		
-		glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
-		glClearDepth(1.0f);
-		
-		//Initialize clear color
-		glClearColor(0.f, 0.f, 0.f, 1.f);
-
-		//Check for error
-		error = glGetError();
-		if(error != GL_NO_ERROR)
-		{
-			//LOG(LOG_TYPE::ERRO, "ERROR: Initializing OpenGL! %s\n", glewGetErrorString(error));
-			ret = false;
-		}
-
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		
-		GLfloat LightModelAmbient[] = {0.0f, 0.0f, 0.0f, 1.0f};
-		glLightModelfv(GL_LIGHT_MODEL_AMBIENT, LightModelAmbient);
-		
-		/*lights[0].ref = GL_LIGHT0;
-		lights[0].ambient.Set(0.60f, 0.25f, 0.25f, 1.0f);
-		lights[0].diffuse.Set(0.75f, 0.75f, 0.75f, 1.0f);
-		lights[0].SetPos(0.0f, 0.0f, 2.5f);
-		lights[0].Init();*/
-		
-		GLfloat MaterialAmbient[] = {1.0f, 1.0f, 1.0f, 1.0f};
-		glMaterialfv(GL_FRONT_AND_BACK, GL_AMBIENT, MaterialAmbient);
-
-		GLfloat MaterialDiffuse[] = {1.0f, 1.0f, 1.0f, 1.0f};
-		glMaterialfv(GL_FRONT_AND_BACK, GL_DIFFUSE, MaterialDiffuse);
-		
-		//lights[0].Active(true);
-
-		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-		// FOG
-		glFogi(GL_FOG_MODE, GL_LINEAR);
-		glFogf(GL_FOG_START, 1.0f);
-		glFogf(GL_FOG_END, 30.0f);
-		float fogC[] = { 0.5, 0.5, 0.5, 1.0 };
-		glFogfv(GL_FOG_COLOR, fogC);
-
-		glEnable(GL_SCISSOR_TEST);
-	}
-	// Projection matrix for
-
-	int pixelWidth, pixelHeight;
-	if (SDL_GetWindowSizeInPixels(nativeWindowProps->window, &pixelWidth, &pixelHeight))
-		OnResize(pixelWidth, pixelHeight);
-
-	ShaderManager::Init();
-
-	return ret;
+    nativeWindowProps = NativeWindowProperties::Instance();
+    rProps = RenderProperties::Instance();
+    cProps = CameraProperties::Instance();
+    Graphics::initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr);
+    LOG(LOG_TYPE::ENGINE, "Vulkan %s on %s", Graphics::apiVersion().c_str(), Graphics::deviceName().c_str());
+    ShaderManager::Init();
+    return true;
 }
 
-// PreUpdate: clear buffer
 UpdateStatus ModuleRenderer3D::PreUpdate()
 {
-	//Cleaning
-	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-	/*glLoadIdentity();
-
-	glMatrixMode(GL_MODELVIEW);
-	glLoadMatrixf(cProps->editorCamera.GetViewMatrix());
-
-	lights[0].SetPos(cProps->editorCamera.Position.x, cProps->editorCamera.Position.y, cProps->editorCamera.Position.z);
-
-	for(uint i = 0; i < MAX_LIGHTS; ++i)
-		lights[i].Render();*/
-
-	return UPDATE_CONTINUE;
+    Graphics::beginFrame();
+    return UPDATE_CONTINUE;
 }
 
-// PostUpdate present buffer to screen
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
 	//Meshes
 	cProps->editorCamera.renderer->Render(false);
 	
-	if (cProps->gameCameras.size() != 0 && cProps->mainCameraId != -1)
+	if (size_t(cProps->mainCameraId) < cProps->gameCameras.size())
 		if (cProps->gameCameras.at(cProps->mainCameraId)->camera.renderer != nullptr)
 			cProps->gameCameras.at(cProps->mainCameraId)->camera.renderer->Render();
 
 
-	//Swap Buffer
-	SDL_GL_SwapWindow(nativeWindowProps->window);
+	// Composite editor windows and present.
+	Graphics::present(ImGui::GetDrawData());
 	return UPDATE_CONTINUE;
 }
 
@@ -213,27 +88,12 @@ bool ModuleRenderer3D::CleanUp()
 	RenderProperties::Delete();
 
 	LOG(LOG_TYPE::ENGINE, "Destroying 3D Renderer");
-	if (context != NULL)
-	{
-		SDL_GL_DestroyContext(context);
-	}
-
 	return true;
 }
 
-void ModuleRenderer3D::OnResize(int width, int height)
+void ModuleRenderer3D::OnResize(int, int)
 {
-	glViewport(0, 0, width, height);
-
-	/*glMatrixMode(GL_PROJECTION);
-	glLoadIdentity();*/
-	//rProps->ProjectionMatrix = perspective(60.0f, (float)width / (float)height, 0.125f, 2048.0f);
-	//rProps->ProjectionMatrix = rProps->ProjectionMatrix.OpenGLPerspProjRH(0.125f, 2048.0f, 60.f, (float)width / (float)height);
-
-	//glLoadMatrixf(&rProps->ProjectionMatrix); //Without shaders
-
-	/*glMatrixMode(GL_MODELVIEW);
-	glLoadIdentity();*/
+    Graphics::resize();
 }
 
 #pragma region Save/Load Settings
@@ -250,13 +110,7 @@ void ModuleRenderer3D::LoadSettingsData(pugi::xml_node& load)
 	rProps->texture2D = load.child("Texture2D").attribute("value").as_bool();
 
 	rProps->ToggleVsync();
-	rProps->ToggleWireframe();
-	rProps->ToggleDepthTest();
-	rProps->ToggleCullFace();
-	rProps->ToggleLighting();
-	rProps->ToggleFog();
-	rProps->ToggleColorMaterial();
-	rProps->ToggleTexture2D();
+
 }
 
 void ModuleRenderer3D::SaveSettingsData(pugi::xml_node& save)

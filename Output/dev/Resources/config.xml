@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <config>
 	<Application>
-		<FpsCap value="60" />
+		<FpsCap value="240" enabled="false" />
 	</Application>
 	<NativeWindow>
 		<Brightness value="1" />
@@ -24,7 +24,7 @@
 	</Renderer3D>
 	<Editor>
 		<Configuration value="true" />
-		<About value="false" />
+		<About value="true" />
 		<Console value="true" />
 		<Scene value="true" />
 		<Game value="false" />

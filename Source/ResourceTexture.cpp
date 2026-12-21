@@ -2,7 +2,7 @@
 
 #include "TextureImporter.h"
 
-#include "Glew/include/glew.h"
+#include "Graphics.h"
 
 ResourceTexture::ResourceTexture(std::string uuid) : Resource(uuid, RESOURCE_TYPE::TEXTURE)
 {
@@ -19,10 +19,8 @@ void ResourceTexture::CleanInstance()
 	{
 		LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading texture '%s' from memory!", libraryFile.c_str());
 		
-		const GLuint* id = new GLuint(texture->texture.id);
-		glDeleteTextures(1, id);
+		Graphics::destroy(texture->texture.id);
 		RELEASE(texture);
-		RELEASE(id);
 	}
 }
 

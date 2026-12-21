@@ -12,8 +12,6 @@ WindowGame::WindowGame(bool enabled) : Window(enabled)
 
 	windowSize = { 0, 0 };
 
-	cameraID = -1;
-
 }
 
 WindowGame::~WindowGame()
@@ -28,7 +26,7 @@ void WindowGame::Start()
 
 void WindowGame::Update()
 {
-	if (cameraID != camInstance->mainCameraId) LookForCamera();
+	LookForCamera();
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
@@ -37,16 +35,11 @@ void WindowGame::Update()
 	{
 		if (mainCamera != nullptr)
 		{
-			ImVec2 pos = ImGui::GetWindowPos();
-			ImVec2 size = ImGui::GetWindowSize();
-			size.x += pos.x;
-			size.y += pos.y;
-
 			ImVec2 aux = ImGui::GetContentRegionAvail();
 			aux.y = (aux.x / 16) * 9;
 
 
-			if (aux.x != windowSize.x || aux.y != windowSize.y)
+			if (aux.x >= 1 && aux.y >= 1 && (!mainCamera->camera.renderer || aux.x != windowSize.x || aux.y != windowSize.y))
 			{
 				windowSize.x = aux.x;
 				windowSize.y = aux.y;
@@ -60,6 +53,7 @@ void WindowGame::Update()
 
 void WindowGame::Resize()
 {
+	mainCamera->camera.SetAspectRatio(windowSize.x / windowSize.y);
 	if (mainCamera->camera.renderer == nullptr)
 	{
 		mainCamera->camera.SetRenderer({ windowSize.x, windowSize.y });
@@ -72,26 +66,20 @@ void WindowGame::Resize()
 
 void WindowGame::LookForCamera()
 {
-	if (camInstance->gameCameras.size() != 0 && camInstance->mainCameraId != -1)
+	const auto index = camInstance->mainCameraId;
+	auto* current = index >= 0 && size_t(index) < camInstance->gameCameras.size() ? camInstance->gameCameras[index] : nullptr;
+	if (current != mainCamera)
 	{
-		cameraID = camInstance->mainCameraId;
-		mainCamera = camInstance->gameCameras.at(cameraID);
-		Resize();
-	}
-	else
-	{
-		mainCamera = nullptr;
-		cameraID = -1;
-		camInstance->mainCameraId = 0;
+		mainCamera = current;
+		windowSize = { 0, 0 };
 	}
 }
 		
 
 void WindowGame::RenderSpace()
 {
-	if (mainCamera != nullptr)
+	if (mainCamera && mainCamera->camera.renderer && windowSize.y >= 1)
 	{
-		if (mainCamera->isMainCamera == false) mainCamera->isMainCamera = true;
 
 		float aux = (ImGui::GetWindowHeight() + 20 - windowSize.y) * 0.5f;
 		ImGui::SetCursorPosY(aux);

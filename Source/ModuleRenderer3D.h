@@ -31,13 +31,6 @@ public:
 	static void Delete();
 
 	void ToggleVsync();
-	void ToggleWireframe();
-	void ToggleDepthTest();
-	void ToggleCullFace();
-	void ToggleLighting();
-	void ToggleFog();
-	void ToggleColorMaterial();
-	void ToggleTexture2D();
 
 private:
 	static RenderProperties* rProps;
@@ -66,9 +59,6 @@ public:
 	void OnResize(int width, int height);
 
 public:
-	SDL_GLContext GetGLContext() { return context; }
-
-public:
 
 	//Light lights[MAX_LIGHTS];
 	float3x3 NormalMatrix;
@@ -76,7 +66,6 @@ public:
 		//ProjectionMatrix;
 
 private:
-	SDL_GLContext context;
 
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;

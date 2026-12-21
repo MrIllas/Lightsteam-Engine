@@ -6,19 +6,7 @@
 
 #include "BaseShaders.h"
 
-#include "Glew/include/glew.h"
-#include "ImGui/imgui.h"
-
-#include "MathGeoLib/include/Math/float2.h"
-#include "MathGeoLib/include/Math/float3.h"
-#include "MathGeoLib/include/Math/float4.h"
-#include "MathGeoLib/include/Math/float4x4.h"
-
-#include "TextureImporter.h"
-#include "LibraryFolder.h"
-#include "ModuleResources.h"
-#include "ResourceTexture.h"
-
+#include <memory>
 #include "LSUUID.h"
 
 static Shader* baseShader;
@@ -47,7 +35,7 @@ void ShaderManager::Shutdown()
 	if (debugShader != nullptr) RELEASE(debugShader);
 }
 
-// Shader::RetriveShader reads native paths. Stage beside the destination so
+// Stage beside the destination so
 // a failed write cannot truncate the source or the last working binary.
 static bool WriteShaderFile(const std::string& path, const char* data, size_t size)
 {
@@ -71,68 +59,49 @@ bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text
 	return WriteShaderFile(resource->GetAssetsFile(), text.data(), text.size());
 }
 
+namespace {
+bool SaveProgram(ResourceShader* resource, const Shader& shader)
+{
+    std::string path = std::string(LIB_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
+    auto bytes = shader.GetBinary();
+    if (!WriteShaderFile(path,bytes.data(),bytes.size())) return false;
+    resource->SetLibraryFile(path);
+    resource->binaryFormat = ShaderManager::VulkanFormat;
+    resource->SetName(shader.name);
+    resource->SetVersion(LS_UUID::Generate());
+    return true;
+}
+}
+
 bool ShaderManager::ImportToLibrary(ResourceShader* resource)
 {
-	bool isError = false;
-
-	Shader* shader = resource->GetShader();
-
-	if (shader == nullptr)
-	{
-		//Get name
-		resource->SetName(LibraryManager::GetFilename(resource->GetAssetsFile()));
-
-		//Compile Shader
-		shader = new Shader(resource->GetAssetsFile().c_str(), resource->GetName());
-	}
-	else shader->Recompile(resource->GetAssetsFile().c_str(), resource->GetName());
-
-	//Generate and save binary
-	GLint size = 0;
-	GLenum format = 0;
-
-	//Binary code
-	glGetProgramiv(shader->ID, GL_PROGRAM_BINARY_LENGTH, &size);
-	std::vector<GLubyte> buffer(size);
-	if (size > 0) glGetProgramBinary(shader->ID, size, &size, &format, buffer.data());
-
-	//Write to a library file
-	std::string filePath = LIB_SHADERS;
-	filePath += "/";
-	filePath += resource->GetUUID();
-	filePath += ".lssbin";
-
-	isError = size <= 0 || !WriteShaderFile(filePath, reinterpret_cast<const char*>(buffer.data()), size);
-	if (!isError)
-	{
-		resource->SetLibraryFile(filePath);
-		resource->binaryFormat = format;
-		resource->SetName(shader->name);
-		resource->SetVersion(LS_UUID::Generate());
-	}
-
-	if(resource->GetRC() < 1) RELEASE(shader);
-
-	return isError;
+    try {
+        auto path = resource->GetAssetsFile();
+        auto name = LibraryManager::GetFilename(path);
+        if (auto shader = resource->GetShader()) {
+            shader->Recompile(path.c_str(),name);
+            return !SaveProgram(resource,*shader);
+        }
+        Shader shader(path.c_str(),name);
+        return !SaveProgram(resource,shader);
+    } catch (const std::exception& e) {
+        LOG(LOG_TYPE::ERRO, "Shader compilation failed: %s",e.what());
+        return true;
+    }
 }
 
 Shader* ShaderManager::ImportFromLibrary(ResourceShader* resource)
 {
-	//Checks if the binary exists, imports it first if it doesn't
-	if (!LibraryManager::Exists(resource->GetLibraryFile())) ImportToLibrary(resource);
-
-	char* buffer = nullptr;
-	GLint size = 0;
-
-	size = LibraryManager::Load(resource->GetLibraryFile(), &buffer);
-
-	Shader* shader = resource->GetShader();
-
-	if (shader != nullptr) RELEASE(shader); //Clean current shader(if there is one)
-	shader = new Shader(buffer, size, resource->binaryFormat, resource->GetName());
-	
-	resource->SetShader(shader);
-	RELEASE(buffer);
-
-	return shader;
+    if (auto shader = resource->GetShader()) return shader;
+    try {
+        auto cache = resource->GetLibraryFile();
+        auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(),resource->GetName(),cache);
+        if (resource->binaryFormat != VulkanFormat || !shader->LoadedCache())
+            SaveProgram(resource,*shader);
+        resource->SetShader(shader.release());
+        return resource->GetShader();
+    } catch (const std::exception& e) {
+        LOG(LOG_TYPE::ERRO, "Could not load shader: %s",e.what());
+        return nullptr;
+    }
 }

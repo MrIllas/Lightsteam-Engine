@@ -1,278 +1,149 @@
 #include "Shader.h"
-
-#include "Glew/include/glew.h"
-
-#include "Globals.h"
-
-#include <fstream>
-#include <sstream>
-#include <iostream>
-#include <vector>
-
 #include "ShaderUniform.h"
 #include "TextureImporter.h"
+#include "ModuleRenderer3D.h"
+#include <fstream>
+#include <stdexcept>
+#include <cstring>
 
-/// <summary>
-/// Constructor used for shaders binary.
-/// </summary>
-/// <param name="buffer"></param>
-/// <param name="size"></param>
-/// <param name="name"></param>
-Shader::Shader(char* buffer, uint size, uint format, std::string name)
+namespace {
+using Json = nlohmann::json;
+
+std::string readSource(const char* path)
 {
-	this->name = name;
-
-	LoadBinary(buffer, size, format);
+    std::ifstream in(path, std::ios::binary);
+    if (!in) throw std::runtime_error(std::string("Cannot open shader: ") + path);
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
-/// <summary>
-/// Constructor used for shaders that are being compiled from a code std::string variable.
-/// </summary>
-/// <param name="fragmentCode"></param>
-/// <param name="vertexCode"></param>
-/// <param name="name"></param>
-Shader::Shader(std::string fragmentCode, std::string vertexCode, std::string name)
+Graphics::Program build(const std::string& source)
 {
-	this->name = name;
-
-	this->fragmentCode = fragmentCode;
-	this->vertexCode = vertexCode;
-
-	CompileShader();
+    return Graphics::compile("#define VERTEX_PROGRAM\n" + source, "#define FRAGMENT_PROGRAM\n" + source);
 }
 
-/// <summary>
-/// Constructor used for shaders that are being loaded and compiled from an external file.
-/// </summary>
-/// <param name="vertexPath"></param>
-/// <param name="fragmentPath"></param>
-/// <param name="name"></param>
-Shader::Shader(const char* shaderPath, std::string name)
+bool cached(const std::string& path, const std::string& source, Graphics::Program& program)
 {
-	this->name = name;
-
-	RetriveShader(shaderPath);
-	CompileShader();
+    if (path.empty()) return false;
+    std::ifstream in(path,std::ios::binary);
+    char magic[4];
+    if (!in.read(magic,4) || memcmp(magic,"LSV1",4)) return false;
+    try {
+        auto j = Json::from_cbor(in);
+        if (j.at("source") != source) return false;
+        program.vertex = j.at("vertex").get<std::vector<uint32_t>>();
+        program.fragment = j.at("fragment").get<std::vector<uint32_t>>();
+        program.attributes = j.at("attributes");
+        program.blockSize = j.at("bytes");
+        if (program.vertex.size() < 5 || program.fragment.size() < 5 ||
+            program.vertex.front() != 0x07230203 || program.fragment.front() != 0x07230203) return false;
+        for (auto& f : j.at("fields")) {
+            Graphics::Uniform field{f.at(0),f.at(1).get<Graphics::ValueType>(),f.at(2),f.at(3)};
+            if (field.type == Graphics::Sampler2D ? field.offset >= 16 :
+                uint64_t(field.offset) + field.size > program.blockSize) return false;
+            program.uniforms.push_back(field);
+        }
+        return true;
+    } catch (const Json::exception&) {
+        return false;
+    }
+}
 }
 
-Shader::~Shader()
+Shader::Shader(std::string fragment, std::string vertex, std::string label) : name(std::move(label))
 {
-	Clear();
+    install(Graphics::compile(vertex,fragment));
 }
 
-void Shader::Clear()
+Shader::Shader(const char* path, std::string label, const std::string& cache)
+    : name(std::move(label)), source(readSource(path))
 {
-	glDeleteShader(ID);
+    Graphics::Program compiled;
+    loadedCache = cached(cache,source,compiled);
+    if (loadedCache) install(std::move(compiled));
+    else install(build(source));
 }
 
-void Shader::RetriveShader(const char* shaderPath)
+Shader::~Shader() { Graphics::destroy(ID); }
+
+void Shader::install(Graphics::Program next)
 {
-	const char* vDefine = "#define VERTEX_PROGRAM\n";
-	const char* fDefine = "#define FRAGMENT_PROGRAM\n";
-
-	std::ifstream shaderFile;
-
-	//Ensure ifstream objects can throw exceptions:
-	shaderFile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-
-	try
-	{
-		//Open File
-		shaderFile.open(shaderPath);
-		std::stringstream shaderStream;
-
-		//Read file's buffer contents into streams
-		shaderStream << shaderFile.rdbuf();
-
-		//Close file handlers
-		shaderFile.close();
-
-		//Convert stream into string
-		std::string fullFile = shaderStream.str();
-
-		//Gets version line
-		std::string version = fullFile.substr(0, fullFile.find("\n")+1);
-		std::size_t i = fullFile.find(version);
-		fullFile.erase(i, version.length());
-
-		//Code
-		vertexCode = version + vDefine + fullFile;
-		fragmentCode = version + fDefine + fullFile;
-	}
-	catch (std::ifstream::failure e)
-	{
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::FILE_NOT_SUCCESFULLY_READ");
-	}
+    std::vector<uint8_t> block(next.blockSize);
+    std::vector<Graphics::Handle> samplers;
+    for (auto& u : next.uniforms) if (u.type == Graphics::Sampler2D) samplers.push_back(0);
+    auto replacement = Graphics::createProgram(next);
+    Graphics::destroy(ID);
+    ID = replacement;
+    data.swap(block);
+    textures.swap(samplers);
+    program = std::move(next);
 }
 
-void Shader::CompileShader()
+bool Shader::Recompile(const char* path, std::string label)
 {
-	const char* vShaderCode = vertexCode.c_str();
-	const char* fShaderCode = fragmentCode.c_str();
-
-	uint vertex, fragment;
-	int success;
-	char infoLog[512];
-
-	//Vertex Shader
-	vertex = glCreateShader(GL_VERTEX_SHADER);
-	glShaderSource(vertex, 1, &vShaderCode, NULL);
-	glCompileShader(vertex);
-	//Print compiler errors if any
-	glGetShaderiv(vertex, GL_COMPILE_STATUS, &success);
-	if (!success)
-	{
-		glGetShaderInfoLog(vertex, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::VERTEX::COMPILATION_FAILED\n %s", infoLog);
-	}
-
-	//Fragment Shader
-	fragment = glCreateShader(GL_FRAGMENT_SHADER);
-	glShaderSource(fragment, 1, &fShaderCode, NULL);
-	glCompileShader(fragment);
-	//Print compiler errors if any
-	glGetShaderiv(fragment, GL_COMPILE_STATUS, &success);
-	if (!success)
-	{
-		glGetShaderInfoLog(fragment, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::FRAGMENT::COMPILATION_FAILED\n %s", infoLog);
-	}
-
-	//Shader Program
-	ID = glCreateProgram();
-	glAttachShader(ID, vertex);
-	glAttachShader(ID, fragment);
-	//glProgramParameteri(ID, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE); //Allows getting the compiled binary
-	glLinkProgram(ID);
-	//Print Linking errors if any
-	glGetProgramiv(ID, GL_LINK_STATUS, &success);
-	if (!success)
-	{
-		glGetProgramInfoLog(ID, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::LINKING_FAILED\n %s", infoLog);
-	}
-	else
-	{
-		LOG(LOG_TYPE::SUCCESS, "SUCCESS: Shader '%s' is compiled!", name.c_str());
-
-		//Get ActiveUniforms
-		//VariableParser();
-
-		//compilationVersion = LS_UUID::Generate();
-	}
-
-	//Delete the shaders as they're linked into our program now and no longer necessary
-	glDeleteShader(vertex);
-	glDeleteShader(fragment);
+    auto text = readSource(path);
+    install(build(text)); // Keep the live pipeline until compilation and pipeline creation succeed.
+    loadedCache = false;
+    source.swap(text);
+    name.swap(label);
+    return true;
 }
 
-void Shader::Recompile(const char* shaderPath, std::string name)
+std::string Shader::GetBinary() const
 {
-	Clear();
-	RetriveShader(shaderPath);
-	CompileShader();
+    Json fields = Json::array();
+    for (auto& u : program.uniforms) fields.push_back({u.name,u.type,u.offset,u.size});
+    auto bytes = Json::to_cbor({{"source",source},{"vertex",program.vertex},{"fragment",program.fragment},
+        {"bytes",program.blockSize},{"attributes",program.attributes},{"fields",fields}});
+    return "LSV1" + std::string(bytes.begin(),bytes.end());
 }
 
 void Shader::VariableParser(std::vector<ShaderUniform*>& uniforms)
 {
-	GLint maxNameLen, count;
-
-	glGetProgramiv(ID, GL_ACTIVE_UNIFORM_MAX_LENGTH, &maxNameLen);
-	glGetProgramiv(ID, GL_ACTIVE_UNIFORMS, &count);
-	//LOG(LOG_TYPE::ATTENTION, "Number of uniforms %i", count);
-
-	ShaderUniform* uni = nullptr;
-	std::vector<GLchar>uniName(maxNameLen, 0);
-
-	for (GLint i = 0; i < count; ++i)
-	{
-		uni = new ShaderUniform();
-		uni->index = i;
-		glGetActiveUniform(ID, i, maxNameLen, &uni->read, &uni->size, &uni->type, uniName.data());
-
-		uni->name = uniName.data();
-		uni->VariableSetting();
-
-		//LOG(LOG_TYPE::ATTENTION, "%i | %i | %i | %s | %s", uni->read, uni->size, uni->type, uni->strType.c_str(), uni->name.c_str());
-		uniforms.emplace_back(uni);
-	}
-}
-
-void Shader::LoadBinary(char* buffer, uint size, uint format)
-{
-	ID = glCreateProgram();
-
-	glProgramBinary(ID, format, buffer, size);
-
-	GLint status;
-	char infoLog[512];
-	glGetProgramiv(ID, GL_LINK_STATUS, &status);
-	if (GL_FALSE == status)
-	{
-		glGetProgramInfoLog(ID, 512, NULL, infoLog);
-		LOG(LOG_TYPE::ERRO, "ERROR::SHADER::PROGRAM::BINARY_FAILED\n %s", infoLog);
-	}
-	else
-	{
-		LOG(LOG_TYPE::SUCCESS, "SUCCESS: Shader '%s' has been loaded from binaries!", name.c_str());
-		//VariableParser();
-	}
+    for (auto& u : program.uniforms) {
+        auto field = new ShaderUniform();
+        field->name = u.name;
+        field->type = u.type;
+        field->index = int(uniforms.size());
+        field->read = int(u.name.size());
+        field->size = 1;
+        field->VariableSetting();
+        uniforms.push_back(field);
+    }
 }
 
 void Shader::Use()
 {
-	glUseProgram(ID);
+    std::fill(data.begin(), data.end(), 0);
+    std::fill(textures.begin(), textures.end(), 0);
 }
 
-void Shader::SetBool(const std::string &name, bool value) const
+void Shader::Draw(Graphics::Handle mesh, bool lines)
 {
-	glUniform1i(glGetUniformLocation(ID, name.c_str()), (int)value);
+    auto props = RenderProperties::Instance();
+    Graphics::draw(mesh, ID, {lines,props->wireframe,props->depthTest,props->cullFace}, data, textures);
 }
 
-void Shader::SetInt(const std::string &name, int value) const
+void Shader::write(const std::string& key, const void* src, size_t size)
 {
-	glUniform1i(glGetUniformLocation(ID, name.c_str()), value);
+    for (auto& field : program.uniforms)
+        if (field.name == key && field.size == size) {
+            memcpy(data.data()+field.offset,src,size);
+            return;
+        }
 }
 
-void Shader::SetFloat(const std::string &name, float value) const
-{
-	glUniform1f(glGetUniformLocation(ID, name.c_str()), value);
-}
+void Shader::SetBool(const std::string& key, bool b) { SetInt(key, b ? 1 : 0); }
+void Shader::SetInt(const std::string& key, int i) { write(key,&i,sizeof(i)); }
+void Shader::SetFloat(const std::string& key, float f) { write(key,&f,sizeof(f)); }
+void Shader::SetDouble(const std::string& key, double d) { write(key,&d,sizeof(d)); }
+void Shader::SetMat4(const std::string& key, const float* p) { write(key,p,16*sizeof(float)); }
+void Shader::SetVec2(const std::string& key, const float* p) { write(key,p,2*sizeof(float)); }
+void Shader::SetVec3(const std::string& key, const float* p) { write(key,p,3*sizeof(float)); }
+void Shader::SetVec4(const std::string& key, const float* p) { write(key,p,4*sizeof(float)); }
 
-void Shader::SetDouble(const std::string& name, double value) const
+void Shader::SetTexture(const std::string& key, Texture* texture)
 {
-	glUniform1d(glGetUniformLocation(ID, name.c_str()), value);
-}
-
-void Shader::SetMat4(const std::string& name, const float* value) const
-{
-	glUniformMatrix4fv(glGetUniformLocation(ID, name.c_str()), 1, GL_FALSE, value);
-}
-
-void Shader::SetVec2(const std::string& name, const float* value) const
-{
-	glUniform2fv(glGetUniformLocation(ID, name.c_str()), 1, value);
-}
-
-void Shader::SetVec3(const std::string& name, const float* value) const
-{
-	glUniform3fv(glGetUniformLocation(ID, name.c_str()), 1, value);
-}
-
-void Shader::SetVec4(const std::string& name, const float* value) const
-{
-	glUniform4fv(glGetUniformLocation(ID, name.c_str()), 1, value);
-}
-
-void Shader::SetTexture(const std::string& name, Texture* value) 
-{
-	if (value->count == -1)
-	{
-		value->count = textureCount;
-		if (textureCount < 32) ++textureCount;
-	}
-
-	glActiveTexture(GL_TEXTURE0 + value->count);
-	glBindTexture(GL_TEXTURE_2D, value->id);
-	SetInt(name, value->count);
+    for (auto& u : program.uniforms)
+        if (u.name == key && u.type == Graphics::Sampler2D)
+            textures.at(u.offset) = texture ? texture->id : 0;
 }

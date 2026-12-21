@@ -1,6 +1,7 @@
 #include "ResourceMaterial.h"
 
 #include "JsonUtils.h"
+#include <fstream>
 #include "CompMaterial.h"
 #include "Material.h"
 
@@ -42,6 +43,30 @@ void ResourceMaterial::PlanDelete()
 void ResourceMaterial::ImportToLibrary(Material* material)
 {
 	SetName(LibraryManager::GetFilename(assetsFile));
+	std::string libDir = std::string(LIB_MATERIALS) + "/" + uuid + ".material";
+	// A missing cache must preserve the authored shader and texture references.
+	if (!material && LibraryManager::Exists(assetsFile))
+	{
+		std::ifstream source(assetsFile, std::ios::binary);
+		if (!source)
+		{
+			LOG(LOG_TYPE::ERRO, "Cannot read material '%s'", assetsFile.c_str());
+			return;
+		}
+		if (source.peek() != std::char_traits<char>::eof())
+		{
+			auto data = nlohmann::ordered_json::parse(source, nullptr, false);
+			if (!data.is_object())
+			{
+				LOG(LOG_TYPE::ERRO, "Invalid material '%s'", assetsFile.c_str());
+				return;
+			}
+			data["UUID"] = uuid;
+			LibraryManager::SaveJSON(libDir, data.dump(4));
+			SetLibraryFile(libDir);
+			return;
+		}
+	}
 	if (material != nullptr)
 	{
 		this->material = material;
@@ -54,8 +79,6 @@ void ResourceMaterial::ImportToLibrary(Material* material)
 		this->material->SetDefaultShader(nullptr);
 	}
 
-	std::string libDir = LIB_MATERIALS;
-	libDir += "/" + uuid + ".material";
 	//Save current material
 	this->material->Save(libDir);
 	this->material->Save(assetsFile);
@@ -68,25 +91,18 @@ void ResourceMaterial::ImportToLibrary(Material* material)
 
 void ResourceMaterial::ImportFromLibrary(CompMaterial* comp)
 {
-	this->material = new Material("Material");
+	std::ifstream source(libraryFile, std::ios::binary);
 	nlohmann::JsonData data;
-
-	try
+	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
+	if (!data.data.is_object())
 	{
-		char* buffer = nullptr;
-
-		uint size = LibraryManager::Load(libraryFile, &buffer);
-		data.data = nlohmann::ordered_json::parse(buffer, buffer + size);
-		RELEASE(buffer);
-	}
-	catch (nlohmann::json::parse_error& ex)
-	{
-		LOG(LOG_TYPE::ERRO, "Error: Material parse at byte %i: %s", ex.byte, ex.what());
+		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", libraryFile.c_str());
 		comp->material = nullptr;
+		return;
 	}
-
+	this->material = new Material("Material");
 	this->material->Load(data);
-	
+	this->material->uuid = uuid;
 	SetMaterialToComp(comp);
 }
 

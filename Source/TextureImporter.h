@@ -10,10 +10,10 @@
 typedef unsigned int uint;
 
 struct Texture {
-	unsigned int id;
+	unsigned int id = 0;
 	std::string resUuid;
 	std::string path;
-	uint w, h;
+	uint w = 0, h = 0;
 	int count = -1;
 };
 

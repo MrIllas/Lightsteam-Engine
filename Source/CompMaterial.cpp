@@ -2,7 +2,6 @@
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
-#include "ImGui/imgui_impl_opengl3.h"
 
 #include "LibraryFolder.h"
 #include "Material.h"
@@ -23,8 +22,11 @@ CompMaterial::CompMaterial(GameObject* owner, std::string uuid) : Component(owne
 
 CompMaterial::~CompMaterial()
 {
- 	if (this->material != nullptr) ResourceProperties::Instance()->resources.at(material->uuid)->DecreaseRC();
-	else this->material = nullptr;
+	if (!material) return;
+	auto& resources = ResourceProperties::Instance()->resources;
+	auto found = resources.find(material->uuid);
+	if (found != resources.end() && found->second)
+		static_cast<ResourceMaterial*>(found->second)->RemoveMaterialFromComp(this);
 }
 
 void CompMaterial::Init()

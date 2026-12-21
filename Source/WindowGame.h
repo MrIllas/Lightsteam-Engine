@@ -26,6 +26,5 @@ private:
 	CameraProperties* camInstance = nullptr;
 	
 	CompCamera* mainCamera = nullptr;
-	int cameraID;
 };
 

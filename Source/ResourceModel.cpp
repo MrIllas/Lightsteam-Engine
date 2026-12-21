@@ -117,6 +117,7 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 			meshData.data = aux.at(i);
 
 			meshes.push_back(new ResourceMesh(meshData.GetString("Uuid")));
+			meshes[i]->modelUuid = uuid;
 			meshes[i]->SetLibraryFile(meshData.GetString("Library Path"));
 
 			ResourceProperties::Instance()->resources[meshes[i]->GetUUID()] = meshes[i];

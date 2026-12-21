@@ -4,7 +4,6 @@
 
 #include <string>
 #include <vector>
-#
 class Shader;
 class ShaderUniform;
 class ResourceTexture;
@@ -15,7 +14,7 @@ public:
 	Material(std::string name = "Material");
 	~Material();
 
-	Shader* GetShader() { return shader; }
+	Shader* GetShader();
 	void SetShader(Shader* shader);
 	void SetDefaultShader(ResourceTexture* texture);
 
@@ -32,7 +31,6 @@ public:
 	std::vector<ShaderUniform*> uniforms;
 private:
 	Shader* shader = nullptr;
-
-	
+	unsigned int layoutID = 0;
 };
 

@@ -10,9 +10,9 @@ Robert Recordà i Illas [(MrIllas)](https://github.com/MrIllas)
 
 ## Building and running
 
-Lightsteam Engine supports x64 Windows only.
+Lightsteam Engine targets Windows x64. Install a graphics driver with Vulkan 1.3, dynamic rendering and presentation support. The build includes the required SDK headers and libraries. See [Vulkan rendering and validation](docs/Vulkan.md) for shader compatibility and GPU tests.
 
-1. Open `LightsteamEngine.sln` with Visual Studio 2022.
+1. Open `LightsteamEngine.sln` with Visual Studio 2026, the v145 C++ tools, ATL and the Windows SDK.
 2. Select the `Debug` or `Release` configuration and the `x64` platform.
 3. Build the project.
 4. Run `Run-x64.bat` from the repository root. It starts the Release build by default, or pass `Debug` to run the Debug build, from `Output\dev`, where the engine expects its assets and configuration. When debugging from Visual Studio, the project already sets `Output\dev` as the working directory.
@@ -35,7 +35,7 @@ Version 0.3 - CURRENT VERSION:
  - Inspector real-time uniform editing.
  - Use of shader binaries and library import.
  - Play/Pause/Tick functionality.
- - Open GL render updated to 401.
+ - Vulkan rendering for the Scene and Game cameras, editor and debug geometry.
  - Tons of bug fix.
  - Performance and memory management improved.
 	

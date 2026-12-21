@@ -96,7 +96,7 @@ bool Resource::Load()
 
 	LoadUnique(data);
 
-	RELEASE(buffer);
+	RELEASE_ARRAY(buffer);
 
 	return true;
 }

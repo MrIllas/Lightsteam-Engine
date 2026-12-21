@@ -42,7 +42,9 @@ void ResourceShader::PlanDelete()
 
 void ResourceShader::SetShaderToMat(Material* mat)
 {
-	mat->SetShader(ShaderManager::ImportFromLibrary(this));
+	auto compiled = ShaderManager::ImportFromLibrary(this);
+	mat->SetShader(compiled ? compiled : ShaderManager::BaseShader());
+	if (!compiled) return;
 	IncreaseRC();
 
 	if (matRef == nullptr) matRef = new std::vector<Material*>();
@@ -52,6 +54,7 @@ void ResourceShader::SetShaderToMat(Material* mat)
 
 void ResourceShader::RemoveShaderFromMat(Material* mat)
 {
+	if (!matRef) { DecreaseRC(); return; }
 	auto it = std::find(matRef->begin(), matRef->end(), mat);
 
 	if (it != matRef->end())

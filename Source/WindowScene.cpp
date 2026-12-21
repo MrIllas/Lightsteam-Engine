@@ -54,7 +54,7 @@ void WindowScene::Update()
 		winSize.x += winPos.x;
 		winSize.y += winPos.y;
 
-		if (ImGui::IsMouseHoveringRect(winPos, winSize))
+		if (windowSize.x > 0 && windowSize.y > 0 && ImGui::IsMouseHoveringRect(winPos, winSize))
 		{
 			ImVec2 mouseGlobalPos = ImGui::GetMousePos();
 			float2 normMousePos = float2(mouseGlobalPos.x - winPos.x, mouseGlobalPos.y - winPos.y - ImGui::GetFrameHeight());
@@ -68,7 +68,7 @@ void WindowScene::Update()
 
 		ImVec2 aux = ImGui::GetContentRegionAvail();
 
-		if (aux.x != windowSize.x || aux.y != windowSize.y)
+		if (aux.x > 0 && aux.y > 0 && (aux.x != windowSize.x || aux.y != windowSize.y))
 		{
 			windowSize.x = aux.x;
 			windowSize.y = aux.y;
@@ -100,7 +100,6 @@ void WindowScene::RenderSpace()
 	//Render Framebuffer
 	//ImGui::SetCursorPosY(aux);
 
-	camInstance->editorCamera.renderer->GetFrameBufffer()->SetViewport();
 
 	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));

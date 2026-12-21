@@ -2,9 +2,9 @@
 
 #include "LibraryManager.h"
 
-#include "Glew/include/glew.h"
+#include "Graphics.h"
 #include "DevIL/include/il.h"
-#include "DevIL/include/ilut.h"
+#include "DevIL/include/ilu.h"
 
 #include "Nlohmann/json.hpp"
 
@@ -17,6 +17,7 @@ Texture TextureImporter::checkers;
 TextureImporter::TextureImporter()
 {
 	ilInit();
+	iluInit();
 }
 
 TextureImporter::~TextureImporter()
@@ -29,36 +30,26 @@ void TextureImporter::CheckerImage()
 	const uint checkersHeight = 255;
 	const uint checkersWidth = 255;
 
-	GLubyte checkerImage[checkersHeight][checkersWidth][4];
+	unsigned char checkerImage[checkersHeight][checkersWidth][4];
 	for (int i = 0; i < checkersHeight; i++) {
 		for (int j = 0; j < checkersWidth; j++) {
 			int c = ((((i & 0x8) == 0) ^ (((j & 0x8)) == 0))) * 255;
-			checkerImage[i][j][0] = (GLubyte)c;
-			checkerImage[i][j][1] = (GLubyte)c;
-			checkerImage[i][j][2] = (GLubyte)c;
-			checkerImage[i][j][3] = (GLubyte)255;
+			checkerImage[i][j][0] = (unsigned char)c;
+			checkerImage[i][j][1] = (unsigned char)c;
+			checkerImage[i][j][2] = (unsigned char)c;
+			checkerImage[i][j][3] = (unsigned char)255;
 		}
 	}
 
-	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-	glGenTextures(1, &checkers.id);
-	glBindTexture(GL_TEXTURE_2D, checkers.id);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, checkersWidth, checkersHeight,
-		0, GL_RGBA, GL_UNSIGNED_BYTE, checkerImage);
+	checkers.id = Graphics::createTexture(checkersWidth,checkersHeight,checkerImage,true);
 
 	checkers.path = "DEBUG TEXTURE(CHECKERS)";
 	checkers.w = checkersWidth;
 	checkers.h = checkersHeight;
 }
 
-
 TextureData* TextureImporter::ImportTexture(std::string filePath)
 {
-	Texture auxText;
 
 	ILuint imgID = 0;
 
@@ -68,7 +59,7 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 	ilEnable(IL_ORIGIN_SET);
 	ilOriginFunc(IL_ORIGIN_LOWER_LEFT);
 
-	ILboolean success = ilLoadImage(filePath.c_str());
+	ILboolean success = ilLoadImage(filePath.c_str()) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 
 	if (success == IL_TRUE)
 	{
@@ -76,23 +67,12 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 		uint h = ilGetInteger(IL_IMAGE_HEIGHT);
 		LOG(LOG_TYPE::SUCCESS, "SUCCESS: Loading image '%s' of size (%i x %i) pixels .", filePath.c_str(), w, h);
 
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 		
-		TextureData* txtData = new TextureData();;
+		TextureData* txtData = new TextureData();
 
-		glGenTextures(1, &txtData->texture.id);
-		glBindTexture(GL_TEXTURE_2D, txtData->texture.id);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-
-		txtData->data = ilGetData();
-		glTexImage2D(GL_TEXTURE_2D, 0, IL_RGBA, w, h, 0, IL_RGBA, GL_UNSIGNED_BYTE, txtData->data);
+		txtData->texture.id = Graphics::createTexture(w,h,ilGetData());
 
 		ilDeleteImages(1, &imgID);
-		glBindTexture(GL_TEXTURE_2D, 0);
 
 		txtData->texture.w = w;
 		txtData->texture.h = h;
@@ -104,7 +84,8 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 	}
 	else
 	{
-		LOG(LOG_TYPE::ERRO, "ERROR: Could not load Texture '%s'", ilutGetString(ilGetError()));
+		LOG(LOG_TYPE::ERRO, "ERROR: Could not load Texture '%s'", iluErrorString(ilGetError()));
+		ilDeleteImages(1, &imgID);
 	}
 	
 	//return checkers;
@@ -119,36 +100,24 @@ int TextureImporter::ImportResourceIcon(std::string filePath)
 	ilGenImages(1, &imgID);
 	ilBindImage(imgID);
 
-	ILboolean success = ilLoadImage(filePath.c_str());
+	ILboolean success = ilLoadImage(filePath.c_str()) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 
 	if (success == IL_TRUE)
 	{
 		uint w = ilGetInteger(IL_IMAGE_WIDTH);
 		uint h = ilGetInteger(IL_IMAGE_HEIGHT);
 
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 
-		byte* data = nullptr;
-
-		glGenTextures(1, &id);
-		glBindTexture(GL_TEXTURE_2D,id);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-
-		data = ilGetData();
-		glTexImage2D(GL_TEXTURE_2D, 0, IL_RGBA, w, h, 0, IL_RGBA, GL_UNSIGNED_BYTE, data);
+		id = Graphics::createTexture(w,h,ilGetData());
 
 		ilDeleteImages(1, &imgID);
-		glBindTexture(GL_TEXTURE_2D, 0);
 
 		return id;
 	}
 	else
 	{
-		LOG(LOG_TYPE::ERRO, "ERROR: Could not load engine's resource icon '%s'", ilutGetString(ilGetError()));
+		LOG(LOG_TYPE::ERRO, "ERROR: Could not load engine's resource icon '%s'", iluErrorString(ilGetError()));
+		ilDeleteImages(1, &imgID);
 	}
 	return 0;
 }
@@ -171,6 +140,7 @@ Texture TextureImporter::ImportFromLibrary(ResourceTexture* resource)
 	{
 		//LOG(LOG_TYPE::ATTENTION, "Loading new texture to memory.");
 		resource->texture = ImportTexture(resource->GetLibraryFile());
+		if (!resource->texture) { resource->DecreaseRC(); return {}; }
 		resource->texture->texture.resUuid = resource->GetUUID(); //Assign the res uuid to the texture.
 		toReturn = resource->texture;
 	}
@@ -199,27 +169,11 @@ void TextureImporter::ImportToLibrary(ResourceTexture* resource)
 	ilEnable(IL_ORIGIN_SET);
 	ilOriginFunc(IL_ORIGIN_LOWER_LEFT);
 
-	ILboolean success = ilLoadImage(resource->GetAssetsFile().c_str());
+	ILboolean success = ilLoadImage(resource->GetAssetsFile().c_str()) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 
 	if (success == IL_TRUE)
 	{
-		uint w = ilGetInteger(IL_IMAGE_WIDTH);
-		uint h = ilGetInteger(IL_IMAGE_HEIGHT);
-
-		glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-		ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
-
 		BYTE* data = nullptr;
-
-		glGenTextures(1, &imgID);
-		glBindTexture(GL_TEXTURE_2D, imgID);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-
-		data = ilGetData();
-		glTexImage2D(GL_TEXTURE_2D, 0, IL_RGBA, w, h, 0, IL_RGBA, GL_UNSIGNED_BYTE, data);
 
 		//Load to dds
 		ILuint size = 0;
@@ -235,15 +189,16 @@ void TextureImporter::ImportToLibrary(ResourceTexture* resource)
 		}
 		else
 		{
-			LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", ilutGetString(ilGetError()));
+			LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", iluErrorString(ilGetError()));
 		}
 
 		RELEASE_ARRAY(data);
 		ilDeleteImages(1, &imgID);
-		glBindTexture(GL_TEXTURE_2D, 0);
+
 	}
 	else
 	{
-		LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", ilutGetString(ilGetError()));
+		LOG(LOG_TYPE::ERRO, "ERROR: Could not save image to library '%s'", iluErrorString(ilGetError()));
+		ilDeleteImages(1, &imgID);
 	}
 }

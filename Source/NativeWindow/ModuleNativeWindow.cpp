@@ -1,3 +1,4 @@
+#include "../Graphics.h"
 #include "../Application.h"
 #include "ModuleNativeWindow.h"
 #include "NativeWindowProperties.h"
@@ -26,16 +27,7 @@ bool ModuleNativeWindow::Init()
 	}
 	else
 	{
-		LOG(LOG_TYPE::ENGINE, "INIT: SDL OpenGL window.");
-		//Set context attributes
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_FLAGS, 0);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
-		SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
-		SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-		SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
-		SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 8);
-
+		LOG(LOG_TYPE::ENGINE, "INIT: SDL Vulkan window.");
 		// Create the native window.
 		nativeWindowProps->window = SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w, nativeWindowProps->h, nativeWindowProps->flags);
 
@@ -63,6 +55,7 @@ bool ModuleNativeWindow::CleanUp()
 	LOG(LOG_TYPE::ENGINE, "Destroying SDL window and quitting all SDL systems");
 
 	// Release the native window and its properties.
+	Graphics::shutdown();
 	NativeWindowProperties::Delete();
 
 	//Quit SDL subsystems

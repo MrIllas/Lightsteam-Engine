@@ -7,6 +7,7 @@
 
 namespace ShaderManager
 {
+	inline constexpr uint32_t VulkanFormat = 0x4c535631;
 	void Init();
 	void Shutdown();
 	bool SaveSource(ResourceShader* resource, const std::string& text);
@@ -17,6 +18,5 @@ namespace ShaderManager
 	Shader* BaseShader();
 	Shader* DebugShader();
 
-	void HandleShaderGUI(ShaderUniform &uni);
 };
 

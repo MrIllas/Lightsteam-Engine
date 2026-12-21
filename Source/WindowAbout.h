@@ -24,8 +24,7 @@ private:
 	std::string vImGuiFileDialog;
 	std::string vImGuiColorTextEdit;
 	std::string vMathGeoLib;
-	std::string vOpenGl;
-	std::string vGlew;
+	std::string vVulkan;
 	std::string vNlohmann;
 	std::string vAssimp;
 	std::string vPhysfs;

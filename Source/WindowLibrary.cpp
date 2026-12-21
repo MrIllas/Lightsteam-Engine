@@ -1,3 +1,4 @@
+#include "Graphics.h"
 #include "WindowLibrary.h"
 #include <stdint.h>
 
@@ -29,14 +30,14 @@ WindowLibrary::~WindowLibrary()
 {
 	RELEASE(package);
 
-	glDeleteTextures(1, &iconFbx);
-	glDeleteTextures(1, &iconObj);
-	glDeleteTextures(1, &iconBack);
-	glDeleteTextures(1, &iconFolder);
-	glDeleteTextures(1, &iconJpg);
-	glDeleteTextures(1, &iconPng);
-	glDeleteTextures(1, &iconMaterial);
-	glDeleteTextures(1, &iconShader);
+	Graphics::destroy(iconFbx);
+	Graphics::destroy(iconObj);
+	Graphics::destroy(iconBack);
+	Graphics::destroy(iconFolder);
+	Graphics::destroy(iconJpg);
+	Graphics::destroy(iconPng);
+	Graphics::destroy(iconMaterial);
+	Graphics::destroy(iconShader);
 }
 
 void WindowLibrary::Start()
@@ -127,7 +128,7 @@ void WindowLibrary::BoxView()
 		//Go to previous folder topping the root Library folder
 		if (currentFolder != fsIntance->rootFolder)
 		{
-			if (ImGui::ImageButton("iconBack", (ImTextureID)(intptr_t)iconBack, { cellSize, cellSize})) currentFolder = currentFolder->parent;
+			if (ImGui::ImageButton("iconBack", Graphics::uiTexture(iconBack), { cellSize, cellSize})) currentFolder = currentFolder->parent;
 			ImGui::NextColumn();
 		}
 
@@ -136,7 +137,7 @@ void WindowLibrary::BoxView()
 		{
 			//if (currentFolder->children[i]->name == "Primitives") continue;
 
-			if (ImGui::ImageButton(currentFolder->children[i]->name.c_str(), (ImTextureID)(intptr_t)iconFolder, { cellSize, cellSize }))
+			if (ImGui::ImageButton(currentFolder->children[i]->name.c_str(), Graphics::uiTexture(iconFolder), { cellSize, cellSize }))
 			{
 				LibraryManager::FolderSystemUpdate(currentFolder->children[i]);
 				resInstance->requestFolderFileCheck = true;
@@ -151,7 +152,7 @@ void WindowLibrary::BoxView()
 		for (int k = 0; k < currentFolder->libItem.size(); ++k)
 		{
 			ImGui::PushID(k);
-			if (ImGui::ImageButton("iconMaterial", (ImTextureID)(intptr_t)iconMaterial, {cellSize, cellSize}))
+			if (ImGui::ImageButton("iconMaterial", Graphics::uiTexture(iconMaterial), {cellSize, cellSize}))
 			{
 				switch (str2int(currentFolder->libItem[k]->extension.c_str()))
 				{

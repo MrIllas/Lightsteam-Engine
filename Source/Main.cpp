@@ -6,6 +6,13 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <algorithm>
+#include <cstring>
+#include <stdexcept>
+#include "Graphics.h"
+#include "NativeWindow/NativeWindowProperties.h"
+int VulkanTest();
+bool ValidateCameraImages();
 
 enum main_states
 {
@@ -16,9 +23,22 @@ enum main_states
 	MAIN_EXIT
 };
 
-int main(int argc, char** argv)
+static int RunEngine(int argc, char** argv)
 {
-	srand((unsigned)time(0));
+	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest();
+    const bool renderOnly = argc == 2 && !strcmp(argv[1], "--vulkan-benchmark-render");
+    const bool benchmark = renderOnly || (argc == 2 && !strcmp(argv[1], "--vulkan-benchmark"));
+    if (renderOnly) Graphics::setRenderBenchmark();
+    std::vector<double> samples;
+    constexpr int warmup = 90;
+    const unsigned sampleCount = renderOnly ? 720 : 240;
+    Uint64 previous = 0, firstFrame = 0;
+    bool benchmarkOK = false;
+    const bool checkScene = argc == 2 && !strcmp(argv[1], "--vulkan-scene");
+    const bool smoke = checkScene || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+    bool imagesValid = !checkScene;
+    int frames = 0;
+    srand((unsigned)time(0));
 
 	int main_return = EXIT_FAILURE;
 	main_states state = MAIN_CREATION;
@@ -55,6 +75,40 @@ int main(int argc, char** argv)
 		case MAIN_UPDATE:
 		{
 			int update_return = App->Update();
+            if (benchmark && update_return == UPDATE_CONTINUE) {
+                if (++frames == warmup) {
+                    samples.reserve(sampleCount);
+                    Graphics::finishFrames();
+                    firstFrame = Graphics::frameCount();
+                    previous = SDL_GetTicksNS();
+                } else if (frames > warmup) {
+                    if (samples.size() + 1 == sampleCount) Graphics::finishFrames();
+                    auto now = SDL_GetTicksNS();
+                    samples.push_back(double(now - previous) / 1e6);
+                    previous = now;
+                    if (samples.size() == sampleCount) {
+                        auto completed = Graphics::frameCount() - firstFrame;
+                        double elapsed = 0;
+                        for (double ms : samples) elapsed += ms;
+                        std::sort(samples.begin(), samples.end());
+                        auto time = Time::Instance();
+                        int width = 0, height = 0;
+                        SDL_GetWindowSizeInPixels(NativeWindowProperties::Instance()->window, &width, &height);
+                        printf("BENCH,%s,%d,%d,%d,%llu,%.3f,%.4f,%.4f,%.4f,%s\n",
+                            renderOnly ? "render" : "present", width, height,
+                            time->capEnabled ? time->frameCap : 0, (unsigned long long)completed,
+                            completed * 1000.0 / elapsed, elapsed / sampleCount, samples[sampleCount/2],
+                            samples[sampleCount*99/100], Graphics::deviceName().c_str());
+                        benchmarkOK = completed == sampleCount;
+                        App->StopEngine();
+                    }
+                }
+            }
+            if (smoke) {
+                if (++frames == 5) SDL_SetWindowSize(NativeWindowProperties::Instance()->window,960,640);
+                if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
+                if (frames == 20) App->StopEngine();
+            }
 
 			if (update_return == UPDATE_ERROR)
 			{
@@ -91,5 +145,23 @@ int main(int argc, char** argv)
 
 	LOG(LOG_TYPE::ENGINE, "\nBye :)\n");
 
-	return main_return;
+    if (smoke) {
+        printf("Editor frames presented: %llu, validation errors: %d\n",
+            (unsigned long long)Graphics::frameCount(), Graphics::validationErrors());
+        if (!imagesValid || Graphics::frameCount() < 15 || Graphics::validationErrors()) return EXIT_FAILURE;
+    }
+    if (benchmark && (!benchmarkOK || Graphics::validationErrors())) return EXIT_FAILURE;
+    return main_return;
+}
+int main(int argc, char** argv)
+{
+    try {
+        return RunEngine(argc, argv);
+    } catch (const std::exception& e) {
+        fprintf(stderr, "Lightsteam: %s\n", e.what());
+        if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Lightsteam Engine", e.what(), nullptr);
+        Graphics::shutdown();
+        SDL_Quit();
+        return EXIT_FAILURE;
+    }
 }

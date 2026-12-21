@@ -62,17 +62,17 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;_CONSOLE;ASSIMP_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;_CONSOLE;_HAS_EXCEPTIONS=1;SPIRV_REFLECT_USE_SYSTEM_SPIRV_H;SHADERC_SHAREDLIB;ASSIMP_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
-      <AdditionalIncludeDirectories>$(SolutionDir)Source\External\Assimp\include;$(SolutionDir)Source\External;$(SolutionDir)Source\External\ImGui;$(SolutionDir)Source\External\SDL\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)Source\External\Vulkan\include;$(SolutionDir)Source\External\Assimp\include;$(SolutionDir)Source\External;$(SolutionDir)Source\External\ImGui;$(SolutionDir)Source\External\SDL\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp23</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(SolutionDir)Source\External\SDL\lib\x64;$(SolutionDir)Source\External\Glew\libx64;$(SolutionDir)Source\External\Assimp\libx64;$(SolutionDir)Source\External\PhysFS\libx64;$(SolutionDir)Source\External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL3.lib;glew32.lib;opengl32.lib;assimp.lib;physfs.lib;DevIL.lib;ILU.lib;ILUT.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SolutionDir)Source\External\SDL\lib\x64;$(SolutionDir)Source\External\Assimp\libx64;$(SolutionDir)Source\External\PhysFS\libx64;$(SolutionDir)Source\External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(SolutionDir)Source\External\Vulkan\libx64\vulkan-1.lib;$(SolutionDir)Source\External\Vulkan\libx64\shaderc_shared.lib;SDL3.lib;assimp.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -81,10 +81,10 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;_CONSOLE;ASSIMP_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;_CONSOLE;_HAS_EXCEPTIONS=1;SPIRV_REFLECT_USE_SYSTEM_SPIRV_H;SHADERC_SHAREDLIB;ASSIMP_DLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <AdditionalIncludeDirectories>$(SolutionDir)Source\External\Assimp\include;$(SolutionDir)Source\External;$(SolutionDir)Source\External\ImGui;$(SolutionDir)Source\External\SDL\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)Source\External\Vulkan\include;$(SolutionDir)Source\External\Assimp\include;$(SolutionDir)Source\External;$(SolutionDir)Source\External\ImGui;$(SolutionDir)Source\External\SDL\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <LanguageStandard>stdcpp23</LanguageStandard>
     </ClCompile>
     <Link>
@@ -92,11 +92,19 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(SolutionDir)Source\External\SDL\lib\x64;$(SolutionDir)Source\External\Glew\libx64;$(SolutionDir)Source\External\Assimp\libx64;$(SolutionDir)Source\External\PhysFS\libx64;$(SolutionDir)Source\External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>SDL3.lib;glew32.lib;opengl32.lib;assimp.lib;physfs.lib;DevIL.lib;ILU.lib;ILUT.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(SolutionDir)Source\External\SDL\lib\x64;$(SolutionDir)Source\External\Assimp\libx64;$(SolutionDir)Source\External\PhysFS\libx64;$(SolutionDir)Source\External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>$(SolutionDir)Source\External\Vulkan\libx64\vulkan-1.lib;$(SolutionDir)Source\External\Vulkan\libx64\shaderc_shared.lib;SDL3.lib;assimp.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
+    <ClCompile Include="External\ImGui\imgui_impl_vulkan.cpp" />
+    <ClInclude Include="Graphics.h" />
+    <ClInclude Include="RenderTarget.h" />
+    <ClInclude Include="External\ImGui\imgui_impl_vulkan.h" />
+    <ClCompile Include="VulkanTest.cpp" />
+    <ClCompile Include="Graphics.cpp" />
+    <ClCompile Include="ShaderCompiler.cpp" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="CompCamera.cpp" />
@@ -123,7 +131,6 @@
     <ClCompile Include="External\ImGui\imgui.cpp" />
     <ClCompile Include="External\ImGui\imgui_demo.cpp" />
     <ClCompile Include="External\ImGui\imgui_draw.cpp" />
-    <ClCompile Include="External\ImGui\imgui_impl_opengl3.cpp" />
     <ClCompile Include="External\ImGui\imgui_impl_sdl3.cpp" />
     <ClCompile Include="External\ImGui\imgui_tables.cpp" />
     <ClCompile Include="External\ImGui\imgui_widgets.cpp" />
@@ -290,8 +297,6 @@
     <ClInclude Include="Color.h" />
     <ClInclude Include="External\ImGui\imconfig.h" />
     <ClInclude Include="External\ImGui\imgui.h" />
-    <ClInclude Include="External\ImGui\imgui_impl_opengl3.h" />
-    <ClInclude Include="External\ImGui\imgui_impl_opengl3_loader.h" />
     <ClInclude Include="External\ImGui\imgui_impl_sdl3.h" />
     <ClInclude Include="External\ImGui\imgui_internal.h" />
     <ClInclude Include="External\ImGui\imstb_rectpack.h" />
@@ -414,11 +419,11 @@
   </ImportGroup>
   <Target Name="CopyX64Runtime" AfterTargets="Build" Condition="'$(Platform)'=='x64'">
     <ItemGroup>
+      <X64Runtime Include="$(SolutionDir)Source\External\Vulkan\libx64\shaderc_shared.dll" />
       <X64Runtime Include="$(SolutionDir)Source\External\SDL\lib\x64\*.dll" />
-      <X64Runtime Include="$(SolutionDir)Source\External\Glew\libx64\*.dll" />
       <X64Runtime Include="$(SolutionDir)Source\External\Assimp\libx64\*.dll" />
       <X64Runtime Include="$(SolutionDir)Source\External\PhysFS\libx64\*.dll" />
-      <X64Runtime Include="$(SolutionDir)Source\External\DevIL\libx64\*.dll" />
+      <X64Runtime Include="$(SolutionDir)Source\External\DevIL\libx64\*.dll" Exclude="$(SolutionDir)Source\External\DevIL\libx64\ILUT.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(X64Runtime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

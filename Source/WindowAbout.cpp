@@ -2,10 +2,8 @@
 
 #include <SDL3/SDL.h>
 #include "MathGeoLib/include/MathGeoLib.h"
-#include "Glew/include/glew.h"
+#include "Graphics.h"
 #include "Nlohmann/detail/abi_macros.hpp"
-#include <gl/GL.h>
-#include <gl/GLU.h>
 #include "assimp/version.h"
 #include "PhysFS/include/physfs.h"
 #include "PugiXml/src/pugixml.hpp"
@@ -34,10 +32,7 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vImGuiFileDialog = "ImGuiFileDialog " + std::string(IGFD_VERSION);
 	vImGuiColorTextEdit = "ImGuiColorTextEdit " + std::string("22dd074");
 	vMathGeoLib = "MathGeoLib 1.5";
-	vGlew = "Glew ";
-	vGlew += (const char*)glewGetString(GLEW_VERSION);
-	vOpenGl = "OpenGl ";
-	vOpenGl += (const char*)glGetString(GL_VERSION);
+	vVulkan = "Vulkan " + Graphics::apiVersion();
 	vNlohmann = "Nlohmann ";
 	vNlohmann += std::to_string(NLOHMANN_JSON_VERSION_MAJOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_MINOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_PATCH);
 	vAssimp = "Assimp " + std::to_string(aiGetVersionMajor()) + "." + std::to_string(aiGetVersionMinor()) + "." + std::to_string(aiGetVersionPatch());
@@ -92,10 +87,10 @@ void WindowAbout::ThirdPartyLibs()
 	ImGui::TextURL(vImGuiColorTextEdit.c_str(), "https://github.com/goossens/ImGuiColorTextEdit", 1, 0);
 
 	ImGui::BulletText("");
-	ImGui::TextURL(vGlew.c_str(), "http://glew.sourceforge.net", 1, 0);
+	ImGui::TextURL("Vulkan Memory Allocator", "https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator", 1, 0);
 
 	ImGui::BulletText("");
-	ImGui::TextURL(vOpenGl.c_str(), "https://www.opengl.org", 1, 0);
+	ImGui::TextURL(vVulkan.c_str(), "https://www.vulkan.org", 1, 0);
 
 	ImGui::BulletText("");
 	ImGui::TextURL(vNlohmann.c_str(), "https://github.com/nlohmann/json", 1, 0);
@@ -121,10 +116,10 @@ void WindowAbout::MyLicense()
 	ImGui::NewLine();
 	ImGui::TextWrapped("Copyright (c) 2026 Robert Recorda i Illas");
 	ImGui::NewLine();
-	ImGui::TextWrapped("Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files(the \Software\), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions : ");
+	ImGui::TextWrapped("Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files(the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions : ");
 	ImGui::NewLine();
 	ImGui::TextWrapped("The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.");
 	ImGui::NewLine();
-	ImGui::TextWrapped("THE SOFTWARE IS PROVIDED \AS IS\, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.");
+	ImGui::TextWrapped("THE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.");
 }
 #pragma endregion About Text

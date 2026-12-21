@@ -7,11 +7,12 @@ The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from
 | [nlohmann JSON](https://github.com/nlohmann/json/releases/tag/v3.12.0) | 3.12.0 | Header-only, vendored from `include/nlohmann` into `Nlohmann` |
 | [pugixml](https://github.com/zeux/pugixml/releases/tag/v1.16) | 1.16 | Compiled from `PugiXml/src/pugixml.cpp` |
 | [SDL3](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) | 3.4.22 | Headers and x64 binaries from `SDL3-devel-3.4.22-VC.zip` |
-| [Dear ImGui](https://github.com/ocornut/imgui/tree/v1.93.1-docking) | 1.93.1 Docking | SDL3 and OpenGL3 backends from the same tag |
+| [Dear ImGui](https://github.com/ocornut/imgui/tree/v1.93.1-docking) | 1.93.1 Docking | SDL3 and Vulkan backends from the same tag |
 | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo/releases/tag/1.10) | 1.10 | Upstream release tag. The header comment uses a separate WIP version. |
 | [ImGuiFileDialog](https://github.com/aiekick/ImGuiFileDialog/releases/tag/v0.6.8) | 0.6.8 | Includes bundled dirent and stb headers |
 | [ImGuiColorTextEdit](https://github.com/BalazsJako/ImGuiColorTextEdit/tree/ca2f9f1462e3b60e56351bc466acda448c5ea50d) | ca2f9f1 | Pinned upstream commit. The shader window owns Ctrl+S. |
-| [GLEW](https://github.com/nigels-com/glew/releases/tag/glew-2.3.1) | 2.3.1 | `Glew/libx64/glew32.dll` and `glew32.lib` |
+| [Vulkan SDK for Windows](https://vulkan.lunarg.com/sdk/home#windows) | 1.4.370.0 | Vulkan headers, loader import library, shaderc, SPIR-V headers and SPIRV-Reflect |
+| [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tree/v3.3.0) | 3.3.0 | Single header. The implementation is compiled in Graphics.cpp. |
 | [MathGeoLib](https://github.com/juj/MathGeoLib/tree/v1.5) | 1.5 with local changes | Compiled directly from `MathGeoLib/include`. Preserve the additional geometry methods and MSVC adaptations when merging upstream changes. |
 | [Assimp](https://github.com/assimp/assimp/releases/tag/v6.0.6) | 6.0.6 | Import-only (FBX, COLLADA, OBJ). Uses the same zlib.dll as libpng. |
 | [PhysicsFS](https://github.com/icculus/physfs/releases/tag/release-3.2.0) | 3.2.0 | `PhysFS/libx64/physfs.dll` and `physfs.lib` |
@@ -24,7 +25,7 @@ DevIL was built with the engine's supported texture formats (DDS, PNG, and TGA).
 
 ## Updating the editor libraries
 
-Keep the SDL3 VC package's `include/SDL3` headers and matching `lib/x64/SDL3.dll` and `SDL3.lib` together. Only `Main.cpp` includes `SDL3/SDL_main.h` for the application entry point. The project includes `External/SDL/include` and `External/ImGui` directly for upstream headers. Copy Dear ImGui's top-level sources, headers and `misc` directory, then place the backend files `imgui_impl_sdl3.*`, `imgui_impl_opengl3.*` and `imgui_impl_opengl3_loader.h` alongside `imgui.h`. Use the docking tag for multi-viewport support.
+Keep the SDL3 VC package's `include/SDL3` headers and matching `lib/x64/SDL3.dll` and `SDL3.lib` together. Only `Main.cpp` includes `SDL3/SDL_main.h` for the application entry point. The project includes `External/SDL/include` and `External/ImGui` directly for upstream headers. Copy Dear ImGui's top-level sources, headers and `misc` directory, then place the backend files `imgui_impl_sdl3.*` and `imgui_impl_vulkan.*` alongside `imgui.h`. Use the docking tag for multi-viewport support. Preserve the local Vulkan fixes for detached windows. Reset the acquire index after rebuilding the swapchain and use the acquired image index for both signal and presentation wait semaphores (VUID 00067).
 
 Copy ImGuizmo's `src` contents into `ImGuizmo`, ImGuiFileDialog's sources, config, dirent and stb into `ImGuiFileDialog`, and the two `TextEditor` files into `ImGuiColorTextEdit`. Refresh the matching licenses. Verify the scene dialog, shader editing and gizmos when switching ImGui versions.
 
@@ -43,14 +44,15 @@ cmake --build build --config Release --target install --parallel 6
 
 Copy the installed `include/assimp` tree into `Assimp/include/assimp` and the matching `bin/assimp.dll` and `lib/assimp.lib` into `Assimp/libx64`. Both project configurations define `ASSIMP_DLL`. The runtime copy target supplies `zlib.dll` from `DevIL/libx64`.
 
-## Rebuilding PhysicsFS and GLEW
+## Vulkan dependencies
 
-Use CMake with the Visual Studio 17 2022 generator, `-A x64`, separate build directories and a temporary `CMAKE_INSTALL_PREFIX`. Build each with `--config Release --target install`.
+The build uses the files in `Vulkan`. To refresh them together from the Windows x64 SDK, copy the C headers in `Include/vulkan` and `Include/vk_video`, the shaderc headers and `spirv/unified1/spirv.h` into `Vulkan/include`. Place the matching SPIRV-Reflect C source and header in that same directory. The project defines `SPIRV_REFLECT_USE_SYSTEM_SPIRV_H` and `SHADERC_SHAREDLIB`. Copy `Lib/vulkan-1.lib`, `Lib/shaderc_shared.lib` and `Bin/shaderc_shared.dll` into `Vulkan/libx64`. Keep the matching license notices in `Licences/Vulkan`. VMA includes its MIT notice in `vk_mem_alloc.h`.
 
-- PhysicsFS uses the release source root with `-DPHYSFS_BUILD_STATIC=OFF -DPHYSFS_BUILD_TEST=OFF -DPHYSFS_BUILD_DOCS=OFF`.
-- GLEW uses `build/cmake` from the generated `glew-2.3.1.tgz` release archive with `-DBUILD_UTILS=OFF`.
+Use the system Vulkan loader provided with the graphics driver. Only the validation runs need the Khronos validation layer. See [Vulkan validation](../../docs/Vulkan.md) for the commands.
 
-Copy each installed DLL and import library into its corresponding `libx64` directory. Copy `include/physfs.h` into `PhysFS/include` and the four headers from `include/GL` directly into `Glew/include`.
+## Rebuilding PhysicsFS
+
+Use CMake with the Visual Studio 17 2022 generator, `-A x64`, a temporary `CMAKE_INSTALL_PREFIX` and `-DPHYSFS_BUILD_STATIC=OFF -DPHYSFS_BUILD_TEST=OFF -DPHYSFS_BUILD_DOCS=OFF`. Build with `--config Release --target install`. Copy the DLL and import library into `PhysFS/libx64` and copy `include/physfs.h` into `PhysFS/include`.
 
 ## Rebuilding the texture libraries
 
@@ -59,4 +61,4 @@ Use the linked tags and [DevIL v1.8.0](https://github.com/DentonW/DevIL/tree/v1.
 1. Append `set_target_properties(zlib PROPERTIES OUTPUT_NAME zlib)` to zlib's top-level CMakeLists.txt to preserve the DLL name. Configure with `-DZLIB_BUILD_TESTING=OFF -DZLIB_BUILD_STATIC=OFF`.
 2. Configure libpng with `-DPNG_STATIC=OFF -DPNG_TESTS=OFF -DPNG_TOOLS=OFF`. Check that it found the staged zlib.
 3. In DevIL's `DevIL/src-*/msvc/*.rc` files, replace `afxres.h` with the SDK's `winres.h` for builds without MFC. Configure the `DevIL` subdirectory with `-DBUILD_SHARED_LIBS=ON -DIL_NO_PNG=OFF -DIL_NO_TIF=ON -DIL_NO_JPG=ON -DIL_NO_JP2=ON -DIL_NO_EXR=ON -DIL_NO_MNG=ON -DIL_NO_LCMS=ON`. Verify both staged versions in the configure log.
-4. Copy the five DLLs from the staging bin directory and only DevIL.lib, ILU.lib and ILUT.lib from the staging lib directory into `DevIL/libx64`. Keep the zlib and libpng notices in `Licences/DevIL` current.
+4. Copy DevIL.dll, ILU.dll, libpng16.dll and zlib.dll from the staging bin directory and DevIL.lib and ILU.lib from the staging lib directory into `DevIL/libx64`. The engine excludes ILUT from deployment because it loads the legacy graphics libraries. Keep the zlib and libpng notices in `Licences/DevIL` current.

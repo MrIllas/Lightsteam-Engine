@@ -85,7 +85,7 @@ bool Application::Init()
 	// Call Init() in all modules
 	for (int i = 0, count = list_modules.count() ; i <count ; i++)
 	{
-		list_modules[i]->Init();
+		if (!list_modules[i]->Init()) return false;
 	}
 
 	// After all Init calls we call Start() in all modules
@@ -110,13 +110,30 @@ void Application::AddModule(Module* mod)
 // ---------------------------------------------
 void Application::PrepareUpdate()
 {
-	//ms_timer.Start();
 	GameTime::Update(G_Time->frameTime);
 }
 
 // ---------------------------------------------
 void Application::FinishUpdate()
 {
+	const int limit = G_Time->capEnabled ? G_Time->frameCap : 0;
+	if (limit)
+	{
+		// Follow an absolute cadence. Correct small scheduler overshoots, but
+		// restart after a slow frame instead of issuing a burst of catch-up frames.
+		const Uint64 period = (1000000000ull + limit / 2) / limit;
+		if (limit != previousLimit || frameStart > deadline + period / 4)
+			deadline = frameStart;
+		deadline += period;
+		const Uint64 now = SDL_GetTicksNS();
+		if (now < deadline) SDL_DelayPrecise(deadline - now);
+		else deadline = now;
+	}
+	previousLimit = limit;
+
+	// Include time spent waiting for both presentation and the limiter.
+	G_Time->frameTime = float(double(SDL_GetTicksNS() - frameStart) / 1e9);
+	G_Time->deltaTime = G_Time->frameTime;
 }
 
 // Call PreUpdate, Update and PostUpdate on all modules
@@ -124,6 +141,7 @@ UpdateStatus Application::Update()
 {
 	UpdateStatus ret = UPDATE_CONTINUE;
 	if (isStopping) ret = UPDATE_STOP;
+	frameStart = SDL_GetTicksNS();
 	PrepareUpdate();
 
 	for (int i = 0, count = list_modules.count(); i < count && ret == UPDATE_CONTINUE; i++)
@@ -141,17 +159,7 @@ UpdateStatus Application::Update()
 		ret = list_modules[i]->PostUpdate();
 	}
 
-	G_Time->deltaTime = timer.getDeltaTime();
-	G_Time->frameTime = 1.0f / G_Time->frameCap;
-	if (G_Time->deltaTime < G_Time->frameTime)
-	{
-		float sleepTime = (G_Time->frameTime - G_Time->deltaTime) * 1000;
-		Sleep(sleepTime);
-	}
-	
-	timer.Reset();
-
-	FinishUpdate();
+	if (ret == UPDATE_CONTINUE) FinishUpdate();
 	return ret;
 }
 
@@ -198,7 +206,9 @@ void Application::LoadEditorConfiguration()
 	}
 
 	//Load fps cap
-	G_Time->frameCap = config.first_child().child("Application").child("FpsCap").attribute("value").as_int();
+	auto limit = config.child("config").child("Application").child("FpsCap");
+	G_Time->capEnabled = limit.attribute("enabled").as_bool(true);
+	G_Time->frameCap = SDL_clamp(limit.attribute("value").as_int(60), 1, Time::maxFrameCap);
 	
 }
 
@@ -217,7 +227,14 @@ void Application::SaveEditorConfiguration()
 	}
 
 	//Save fps cap
-	config.first_child().child("Application").child("FpsCap").attribute("value") = G_Time->frameCap;
+	auto application = config.child("config").child("Application");
+	if (!application) application = config.child("config").append_child("Application");
+	auto limit = application.child("FpsCap");
+	if (!limit) limit = application.append_child("FpsCap");
+	if (!limit.attribute("value")) limit.append_attribute("value");
+	if (!limit.attribute("enabled")) limit.append_attribute("enabled");
+	limit.attribute("value") = G_Time->frameCap;
+	limit.attribute("enabled") = G_Time->capEnabled;
 
 	config.save_file(CONFIG_FILENAME);
 

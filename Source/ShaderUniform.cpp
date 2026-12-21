@@ -2,7 +2,7 @@
 #include <stdint.h>
 
 #include "ImGui/imgui.h"
-#include "Glew/include/glew.h"
+#include "Graphics.h"
 #include "MathGeoLib/include/Math/float2.h"
 #include "MathGeoLib/include/Math/float3.h"
 #include "MathGeoLib/include/Math/float4.h"
@@ -41,15 +41,15 @@ void ShaderUniform::Update(Shader* shader)
 
 	switch (type)
 	{
-	case GL_BOOL: shader->SetBool(name, *static_cast<bool*>(value)); break;
-	case GL_INT:
-	case GL_UNSIGNED_INT: shader->SetInt(name, *static_cast<int*>(value)); break;
-	case GL_FLOAT: shader->SetFloat(name, *static_cast<float*>(value)); break;
-	case GL_FLOAT_VEC2: shader->SetVec2(name, &static_cast<float2*>(value)->At(0)); break;
-	case GL_FLOAT_VEC3:	shader->SetVec3(name, &static_cast<float3*>(value)->At(0)); break;
-	case GL_FLOAT_VEC4: shader->SetVec4(name, &static_cast<float4*>(value)->At(0)); break;
-	case GL_DOUBLE: shader->SetDouble(name, *static_cast<double*>(value)); break;
-	case GL_SAMPLER_2D:
+	case Graphics::Bool: shader->SetBool(name, *static_cast<bool*>(value)); break;
+	case Graphics::Int: shader->SetInt(name, *static_cast<int*>(value)); break;
+	case Graphics::UInt: shader->SetInt(name, static_cast<int>(*static_cast<uint*>(value))); break;
+	case Graphics::Float: shader->SetFloat(name, *static_cast<float*>(value)); break;
+	case Graphics::Vec2: shader->SetVec2(name, &static_cast<float2*>(value)->At(0)); break;
+	case Graphics::Vec3:	shader->SetVec3(name, &static_cast<float3*>(value)->At(0)); break;
+	case Graphics::Vec4: shader->SetVec4(name, &static_cast<float4*>(value)->At(0)); break;
+	case Graphics::Double: shader->SetDouble(name, *static_cast<double*>(value)); break;
+	case Graphics::Sampler2D:
 	{
 		if (RenderProperties::Instance()->texture2D)
 		{
@@ -59,80 +59,80 @@ void ShaderUniform::Update(Shader* shader)
 		}
 	}
 	break;
-	case GL_FLOAT_MAT4: shader->SetMat4("model", &static_cast<float4x4*>(value)->v[0][0]);  break;
+	case Graphics::Mat4: shader->SetMat4(name, &static_cast<float4x4*>(value)->v[0][0]);  break;
 	}
 }
 
-bool ShaderUniform::isTexture(){ return type == GL_SAMPLER_2D;}
+bool ShaderUniform::isTexture(){ return type == Graphics::Sampler2D;}
 
 void ShaderUniform::VariableSetting()
 {
 	switch (type)
 	{
-		case GL_BOOL:
+		case Graphics::Bool:
 		{
 			strType = "bool";
 			bool* b = new bool(false);
 			value = b;
 		}
 		break;
-		case GL_INT:
+		case Graphics::Int:
 		{
 			strType = "int";
 			int* i = new int(0);
 			value = i;
 		}
 		break;
-		case GL_UNSIGNED_INT:
+		case Graphics::UInt:
 		{
 			strType = "uint";
 			uint* ui = new uint(0);
 			value = ui;
 		}
 		break;
-		case GL_FLOAT:
+		case Graphics::Float:
 		{
 			strType = "float";
 			float* f = new float(0.0f);
 			value = f;
 		}
 		break;
-		case GL_FLOAT_VEC2:
+		case Graphics::Vec2:
 		{
 			strType = "vec2";
 			float2* f2 = new float2();
 			value = f2;
 		}
 		break;
-		case GL_FLOAT_VEC3:
+		case Graphics::Vec3:
 		{
 			strType = "vec3";
 			float3* f3 = new float3();
 			value = f3;
 		}
 		break;
-		case GL_FLOAT_VEC4:
+		case Graphics::Vec4:
 		{
 			strType = "vec4";
 			float4* f4 = new float4();
 			value = f4;
 		}
 		break;
-		case GL_DOUBLE:
+		case Graphics::Double:
 		{
 			strType = "double";
 			double* d = new double(1.0);
 			value = d;
 		}
 		break;
-		case GL_SAMPLER_2D:
+		case Graphics::Sampler2D:
 		{
 			strType = "sampler2D";
 			Texture* s2d = new Texture();
 			value = s2d;
 		}
 		break;
-		case GL_FLOAT_MAT4:
+		case Graphics::Mat4:
 		{
 			strType = "mat4";
 			float4x4* f44 = new float4x4(float4x4::identity);
@@ -144,57 +144,58 @@ void ShaderUniform::VariableSetting()
 
 void ShaderUniform::VariableDeleting()
 {
+	if (!value) return;
 	switch (type)
 	{
-		case GL_BOOL:
+		case Graphics::Bool:
 		{
 			bool* b = static_cast<bool*>(value);
 			RELEASE(b);
 		}
 		break;
-		case GL_INT:
+		case Graphics::Int:
 		{
 			int* i = static_cast<int*>(value);
 			RELEASE(i);
 		}
 		break;
-		case GL_UNSIGNED_INT:
+		case Graphics::UInt:
 		{
 			uint* ui = static_cast<uint*>(value);
 			RELEASE(ui);
 		}
 		break;
-		case GL_FLOAT:
+		case Graphics::Float:
 		{
 			float* f = static_cast<float*>(value);
 			RELEASE(f);
 		}
 		break;
-		case GL_FLOAT_VEC2:
+		case Graphics::Vec2:
 		{
 			float2* f2 = static_cast<float2*>(value);
 			RELEASE(f2);
 		}
 		break;
-		case GL_FLOAT_VEC3:
+		case Graphics::Vec3:
 		{
 			float3* f3 = static_cast<float3*>(value);
 			RELEASE(f3);
 		}
 		break;
-		case GL_FLOAT_VEC4:
+		case Graphics::Vec4:
 		{
 			float4* f4 = static_cast<float4*>(value);
 			RELEASE(f4);
 		}
 		break;
-		case GL_DOUBLE:
+		case Graphics::Double:
 		{
 			double* d = static_cast<double*>(value);
 			RELEASE(d);
 		}
 		break;
-		case GL_SAMPLER_2D:
+		case Graphics::Sampler2D:
 		{
 			Texture* s2d = static_cast<Texture*>(value);
 			
@@ -207,9 +208,10 @@ void ShaderUniform::VariableDeleting()
 				}
 			}
 			else RELEASE(s2d);
+			value = nullptr;
 		}
 		break;
-		case GL_FLOAT_MAT4:
+		case Graphics::Mat4:
 		{
 			float4x4* f44 = static_cast<float4x4*>(value);
 			RELEASE(f44);
@@ -227,36 +229,36 @@ void ShaderUniform::HandleShaderGUI()
 	std::string aux;
 	switch (type)
 	{
-	case GL_BOOL:
+	case Graphics::Bool:
 	{
 		ImGui::Checkbox(name.c_str(), static_cast<bool*>(value));
 	}
 	break;
-	case GL_INT:
+	case Graphics::Int:
 	{
 		ImGui::InputInt(name.c_str(), static_cast<int*>(value));
 	}
 	break;
-	case GL_UNSIGNED_INT:
+	case Graphics::UInt:
 	{
-		ImGui::InputInt(name.c_str(), static_cast<int*>(value), 0, 4294967295);
+		ImGui::InputScalar(name.c_str(), ImGuiDataType_U32, value);
 	}
 	break;
-	case GL_FLOAT:
+	case Graphics::Float:
 	{
 		ImGui::InputFloat(name.c_str(), static_cast<float*>(value));
 	}
 	break;
-	case GL_FLOAT_VEC2:
+	case Graphics::Vec2:
 	{
 		ImGui::InputFloat2(name.c_str(), &static_cast<float2*>(value)->At(0));
 	}
 	break;
-	case GL_FLOAT_VEC3:
+	case Graphics::Vec3:
 	{
-		if (name.find("Colour") || name.find("Color") || name.find("color") || name.find("colour"))
+		if (name.contains("Colour") || name.contains("Color") || name.contains("color") || name.contains("colour"))
 		{
-			std::string popName = "ColorPicker##" + index;
+			std::string popName = "ColorPicker##" + std::to_string(index);
 			float4 color = { *static_cast<float3*>(value), 1.0f };
 			if (ImGui::ColorButton(name.c_str(), (ImVec4&)color, 0, { 50, 50 }))
 			{
@@ -275,19 +277,19 @@ void ShaderUniform::HandleShaderGUI()
 		} else ImGui::InputFloat3(name.c_str(), &static_cast<float3*>(value)->At(0));
 	}
 	break;
-	case GL_FLOAT_VEC4:
+	case Graphics::Vec4:
 	{
-		if (!name.find("Colour") || !name.find("Color") || !name.find("color") || !name.find("colour"))
+		if (name.contains("Colour") || name.contains("Color") || name.contains("color") || name.contains("colour"))
 		{
 			float4 color = *static_cast<float4*>(value);
 			if (ImGui::ColorButton(name.c_str(), (ImVec4&) color, 0, {50, 50}))
 			{
-				ImGui::OpenPopup("ColorPicker");
+				ImGui::OpenPopup(name.c_str());
 			}
 			ImGui::SameLine();
 			ImGui::Text(name.c_str());
 
-			if (ImGui::BeginPopup("ColorPicker"))
+			if (ImGui::BeginPopup(name.c_str()))
 			{
 				ImGui::ColorPicker4(name.c_str(), (float*) static_cast<float4*>(value), 0 | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoSmallPreview);
 
@@ -298,16 +300,16 @@ void ShaderUniform::HandleShaderGUI()
 		
 	}
 	break;
-	case GL_DOUBLE:
+	case Graphics::Double:
 	{
 		ImGui::InputDouble(name.c_str(), static_cast<double*>(value));
 	}
 	break;
-	case GL_SAMPLER_2D:
+	case Graphics::Sampler2D:
 	{
 		Texture* tex = static_cast<Texture*>(value);
 
-		ImGui::ImageButton(name.c_str(), (ImTextureID)(intptr_t)tex->id, { 75, 75 });
+		ImGui::ImageButton(name.c_str(), Graphics::uiTexture(tex->id), { 75, 75 });
 		if (ImGui::BeginDragDropTarget())
 		{
 			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
@@ -332,10 +334,11 @@ void ShaderUniform::HandleShaderGUI()
 					VariableDeleting();
 
 					TextureImporter::ImportFromLibrary(res);
-					value = res->texture;
+					value = res->texture ? &res->texture->texture : new Texture();
 					tex = static_cast<Texture*>(value);
 				}
 			}
+			ImGui::EndDragDropTarget();
 		}
 		ImGui::SameLine();
 		ImGui::Text("%s", name.c_str());
@@ -345,7 +348,7 @@ void ShaderUniform::HandleShaderGUI()
 		ImGui::Text(txt.c_str());
 	}
 	break;
-	case GL_FLOAT_MAT4:
+	case Graphics::Mat4:
 	{
 		float4x4* f44 = static_cast<float4x4*>(value);
 		aux = "1: " + name;
@@ -376,22 +379,22 @@ nlohmann::ordered_json ShaderUniform::GetJSON()
 
 	switch (type)
 	{
-		case GL_BOOL: toReturn.SetBool("Value", static_cast<bool*>(value)); break;
-		case GL_INT:
-		case GL_UNSIGNED_INT: toReturn.SetInt("Value", *static_cast<int*>(value)); break;
-		case GL_FLOAT: toReturn.SetFloat("Value", *static_cast<float*>(value)); break;
-		case GL_FLOAT_VEC2: toReturn.SetFloat2("Value", *static_cast<float2*>(value)); break;
-		case GL_FLOAT_VEC3: toReturn.SetFloat3("Value", *static_cast<float3*>(value)); break;
-		case GL_FLOAT_VEC4: toReturn.SetFloat4("Value", *static_cast<float4*>(value)); break;
-		case GL_DOUBLE: toReturn.SetDouble("Value", *static_cast<double*>(value)); break;
-		case GL_SAMPLER_2D: 
+		case Graphics::Bool: toReturn.SetBool("Value", *static_cast<bool*>(value)); break;
+		case Graphics::Int: toReturn.SetInt("Value", *static_cast<int*>(value)); break;
+		case Graphics::UInt: toReturn.data["Value"] = *static_cast<uint*>(value); break;
+		case Graphics::Float: toReturn.SetFloat("Value", *static_cast<float*>(value)); break;
+		case Graphics::Vec2: toReturn.SetFloat2("Value", *static_cast<float2*>(value)); break;
+		case Graphics::Vec3: toReturn.SetFloat3("Value", *static_cast<float3*>(value)); break;
+		case Graphics::Vec4: toReturn.SetFloat4("Value", *static_cast<float4*>(value)); break;
+		case Graphics::Double: toReturn.SetDouble("Value", *static_cast<double*>(value)); break;
+		case Graphics::Sampler2D:
 		{
 			Texture* tex = static_cast<Texture*>(value);
 
 			toReturn.SetString("Value", tex->resUuid);
 		}
 			break;
-		case GL_FLOAT_MAT4: toReturn.SetFloat4x4("Value", *static_cast<float4x4*>(value)); break;
+		case Graphics::Mat4: toReturn.SetFloat4x4("Value", *static_cast<float4x4*>(value)); break;
 	}
 
 	return toReturn.data;
@@ -412,15 +415,15 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 	VariableDeleting();
 	switch (type)
 	{
-		case GL_BOOL: value = new bool(data.GetBool("Value")); break;
-		case GL_INT:
-		case GL_UNSIGNED_INT: value = new int(data.GetInt("Value")); break;
-		case GL_FLOAT: value = new float(data.GetFloat("Value")); break;
-		case GL_FLOAT_VEC2: value = new float2(data.GetFloat2("Value")); break;
-		case GL_FLOAT_VEC3: value = new float3(data.GetFloat3("Value")); break;
-		case GL_FLOAT_VEC4: value = new float4(data.GetFloat4("Value")); break;
-		case GL_DOUBLE: value = new double(data.GetDouble("Value")); break;
-		case GL_SAMPLER_2D:
+		case Graphics::Bool: value = new bool(data.GetBool("Value")); break;
+		case Graphics::Int: value = new int(data.GetInt("Value")); break;
+		case Graphics::UInt: value = new uint(data.data.at("Value").get<uint>()); break;
+		case Graphics::Float: value = new float(data.GetFloat("Value")); break;
+		case Graphics::Vec2: value = new float2(data.GetFloat2("Value")); break;
+		case Graphics::Vec3: value = new float3(data.GetFloat3("Value")); break;
+		case Graphics::Vec4: value = new float4(data.GetFloat4("Value")); break;
+		case Graphics::Double: value = new double(data.GetDouble("Value")); break;
+		case Graphics::Sampler2D:
 		{
 			std::string texUuid = data.GetString("Value");
 			if (!texUuid.empty())
@@ -432,12 +435,12 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 				if (res != nullptr)
 				{
 					TextureImporter::ImportFromLibrary(res);
-					value = res->texture;
+					value = res->texture ? &res->texture->texture : new Texture();
 				}
 			}
-			else value = new Texture();
+			if (!value) value = new Texture();
 		}
 			break;
-		case GL_FLOAT_MAT4: value = new float4x4(data.GetFloat4x4("Value"));  break;
+		case Graphics::Mat4: value = new float4x4(data.GetFloat4x4("Value"));  break;
 	}
 }

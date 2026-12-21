@@ -120,8 +120,8 @@ bool ModuleScene::Start()
 	if (sProps->root == nullptr) return UPDATE_CONTINUE;
 	InitGameObjects(sProps->root);
 
-	sProps->loadSceneRequest = true;
-	sProps->scenePath = "/Library/Scenes/Test.sc";
+	sProps->scenePath = "Library/Scenes/Test.sc";
+	sProps->loadSceneRequest = LibraryManager::Exists(sProps->scenePath);
 	return true;
 }
 
@@ -135,6 +135,14 @@ bool ModuleScene::CleanUp()
 
 UpdateStatus ModuleScene::PreUpdate()
 {
+	// Replace the scene before any renderer queues borrow its components.
+	if(sProps->loadSceneRequest)
+	{
+		LoadScene(sProps->scenePath);
+		sProps->loadSceneRequest = false;
+		sProps->scenePath = "";
+	}
+
 	SceneControls();
 
 	return UPDATE_CONTINUE;
@@ -153,13 +161,6 @@ UpdateStatus ModuleScene::Update()
 
 UpdateStatus ModuleScene::PostUpdate()
 {
-	if(sProps->loadSceneRequest)
-	{
-		LoadScene(sProps->scenePath);
-		sProps->loadSceneRequest = false;
-		sProps->scenePath = "";
-	}
-
 	return UPDATE_CONTINUE;
 }
 

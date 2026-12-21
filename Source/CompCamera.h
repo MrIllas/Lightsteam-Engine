@@ -3,8 +3,8 @@
 
 #include "Camera.h"
 
-class CameraProperties;
-class DebugMesh;
+struct CameraProperties;
+struct DebugMesh;
 class CompCamera : public Component
 {
 public:

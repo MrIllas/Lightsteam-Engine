@@ -3,7 +3,7 @@
 #include "TextureImporter.h"
 
 //#include "Mesh.h"
-#include "Glew/include/glew.h"
+#include "Graphics.h"
 
 #include "MathGeoLib/include/Math/float2.h"
 #include "MathGeoLib/include/Math/float3.h"
@@ -96,23 +96,18 @@ public:
 	bool planDelete = false;
 
 private:
-	uint VAO;
-	uint VBO;
-	uint EBO;
+	Graphics::Handle geometry = 0;
 
 	//Vertex normals
-	uint VNVAO;
-	uint VNVBO;
+	Graphics::Handle vertexNormals = 0;
 	std::vector<float3> vNormals;
 
 	//Face normals
-	uint FNVAO;
-	uint FNVBO;
+	Graphics::Handle faceNormals = 0;
 	std::vector<float3> fNormals;
 
 	//Bounding box
-	uint BBVAO;
-	uint BBVBO;
+	Graphics::Handle bounds = 0;
 	std::vector<float3> bBox;
 
 	Shader* shader = nullptr;

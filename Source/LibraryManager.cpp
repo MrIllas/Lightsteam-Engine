@@ -1,6 +1,8 @@
 #include "LibraryManager.h"
 
 #include "Globals.h"
+#include "LSUUID.h"
+#include <filesystem>
 
 #include "LibraryFolder.h"
 
@@ -308,16 +310,28 @@ uint LibraryManager::Copy(std::string filePath, std::string dir)
 
 void LibraryManager::SaveJSON(std::string filePath, std::string jsonDump)
 {
-	PHYSFS_file* handler = PHYSFS_openWrite(filePath.c_str());
-
-	uint size = strlen(jsonDump.c_str());
-	//PHYSFS_W
-	PHYSFS_write(handler, jsonDump.c_str(), size, 1);
-
-	if (PHYSFS_close(handler) == 0)
-	{
-		LOG(LOG_TYPE::ERRO, "File System error while closing from file '%s': %s", filePath.c_str(), PHYSFS_getLastError());
-	}
+    // Keep the old file intact if the volume is read-only or the write is short.
+    const std::string temp = filePath + "." + LS_UUID::Generate() + ".tmp";
+    auto file = PHYSFS_openWrite(temp.c_str());
+    if (!file) {
+        LOG(LOG_TYPE::ERRO, "Cannot stage %s: %s", filePath.c_str(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+        return;
+    }
+    const auto written = PHYSFS_writeBytes(file, jsonDump.data(), jsonDump.size());
+    const bool closed = PHYSFS_close(file) != 0;
+    if (closed && written == static_cast<PHYSFS_sint64>(jsonDump.size())) {
+        std::error_code ec;
+        const auto dir = std::filesystem::path(reinterpret_cast<const char8_t*>(PHYSFS_getWriteDir()));
+        const auto absolute = [&](const std::string& path) {
+            return dir / std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())).relative_path();
+        };
+        std::filesystem::rename(absolute(temp), absolute(filePath), ec);
+        if (!ec) return;
+        LOG(LOG_TYPE::ERRO, "Cannot replace %s: %s", filePath.c_str(), ec.message().c_str());
+    } else {
+        LOG(LOG_TYPE::ERRO, "Incomplete write for %s", filePath.c_str());
+    }
+    PHYSFS_delete(temp.c_str());
 }
 
 std::string LibraryManager::LoadJSON(std::string filePath)

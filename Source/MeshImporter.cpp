@@ -39,9 +39,8 @@ MeshImporter::~MeshImporter()
 
 void MeshImporter::Init()
 {
-	//Stream log messages to Debug window
-	struct aiLogStream stream;
-	stream = aiGetPredefinedLogStream(aiDefaultLogStream_DEBUGGER, nullptr);
+	// Assimp can emit diagnostics until the final import completes.
+	static aiLogStream stream{ [](const char* message, char*) { OutputDebugStringA(message); }, nullptr };
 	aiAttachLogStream(&stream);
 }
 
@@ -67,6 +66,8 @@ void MeshImporter::ImportMeshFromLibrary(ResourceMesh* resource)
 		if (resource->meshRenderer == nullptr)
 		{
 			resource->meshRenderer = new MeshRenderer(MeshImporter::LoadMesh(resource->GetLibraryFile()));
+			resource->meshRenderer->uuid = resource->GetUUID();
+			resource->meshRenderer->modelUuid = resource->modelUuid;
 			LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetLibraryFile().c_str());
 		}
 		//else LOG(LOG_TYPE::SUCCESS, "RC '%i': Mesh '%s' is already loaded.", subMesh->referenceCount, subMesh->libPath.c_str());
@@ -155,6 +156,7 @@ void MeshImporter::ImportToLibrary(ResourceModel* resource)
 		std::vector<std::string> matUuid = GetMaterials(scene);
 		parent = GenerateGameObjects(node, scene, matUuid, nullptr, resource);
 	}
+	if (scene) aiReleaseImport(scene);
 	
 
 	if (parent != nullptr)
@@ -270,6 +272,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				meshRenderer->modelUuid = resource->GetUUID();
 
 				ResourceMesh* resMesh = (ResourceMesh*) ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
+				resMesh->modelUuid = resource->GetUUID();
 				resMesh->SetLibraryFile(aux);
 				resMesh->IncreaseRC();
 				resMesh->meshRenderer = meshRenderer;
@@ -323,7 +326,7 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 		std::vector<LibraryFolder*> folders;
 		IterateForFolders(FileSystemProperties::Instance()->rootFolder, folders);
 
-		for (int i = 0; i < scene->mNumMaterials; ++i)
+		for (unsigned i = 0; i < scene->mNumMaterials; ++i)
 		{
 			if (scene->mMaterials[i]->GetTextureCount(aiTextureType_DIFFUSE) >= 1)
 			{
@@ -480,13 +483,11 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh)
 
 void MeshImporter::SaveMesh(Meshe mesh, std::string filePath)
 {
-	uint ranges[2] =
-	{
-		mesh.indices.size(),
-		mesh.vertices.size(),
-	};
-
-	uint size = sizeof(ranges) + sizeof(uint) * ranges[0] + sizeof(Vertex) * ranges[1] + sizeof(uint) + sizeof(float3) * 2;
+	const size_t bytesRequired = 3 * sizeof(uint) + sizeof(float3) * 2 +
+		mesh.indices.size() * sizeof(uint) + mesh.vertices.size() * sizeof(Vertex);
+	if (bytesRequired > UINT32_MAX) throw std::runtime_error("Mesh exceeds the library file size limit");
+	uint ranges[2] = { uint(mesh.indices.size()), uint(mesh.vertices.size()) };
+	uint size = uint(bytesRequired);
 
 	
 	char* fileBuffer = new char[size];//Allocate

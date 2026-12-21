@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "CompCamera.h"
 
 #include "ModuleCamera3D.h"
@@ -9,7 +10,6 @@
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
-#include "ImGui/imgui_impl_opengl3.h"
 
 CompCamera::CompCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
@@ -33,10 +33,19 @@ CompCamera::CompCamera(GameObject* owner, std::string uuid) : Component(owner, u
 
 CompCamera::~CompCamera()
 {
-	if (isMainCamera)
+	auto& cameras = camInstance->gameCameras;
+	auto found = std::find(cameras.begin(), cameras.end(), this);
+	if (found != cameras.end())
 	{
-		camInstance->gameCameras.erase(camInstance->gameCameras.begin() + camInstance->mainCameraId);
-		camInstance->mainCameraId = -1;
+		auto& active = camInstance->mainCameraId;
+		if (found - cameras.begin() < active) --active;
+		cameras.erase(found);
+		if (cameras.empty()) active = -1;
+		else if (isMainCamera)
+		{
+			active = 0;
+			cameras.front()->isMainCamera = true;
+		}
 	}
 
 	RELEASE(frustumMesh->mesh);
@@ -124,10 +133,12 @@ nlohmann::ordered_json CompCamera::SaveUnique(nlohmann::JsonData data)
 
 void CompCamera::LoadUnique(nlohmann::JsonData data)
 {
-	this->isMainCamera = data.GetBool("Main_camera");
-	camInstance->gameCameras.at(camInstance->mainCameraId)->isMainCamera = false;
-
-	camInstance->mainCameraId = camInstance->gameCameras.size() - 1;
+	if (!data.GetBool("Main_camera")) return;
+	auto& cameras = camInstance->gameCameras;
+	auto& active = camInstance->mainCameraId;
+	cameras.at(active)->isMainCamera = false;
+	active = static_cast<int>(std::find(cameras.begin(), cameras.end(), this) - cameras.begin());
+	isMainCamera = true;
 }
 
 #pragma endregion Save & Load

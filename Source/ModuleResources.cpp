@@ -103,8 +103,7 @@ void ResourceProperties::LoadFileIntoResource(Resource* resource)
 		break;
 		case RESOURCE_TYPE::SHADER:
 		{
-			ResourceMaterial* resMat = (ResourceMaterial*)resource;
-			resMat->LoadToMemory();
+			ShaderManager::ImportFromLibrary(static_cast<ResourceShader*>(resource));
 		}
 		break;
 		case RESOURCE_TYPE::MODEL:
@@ -153,13 +152,17 @@ bool ModuleResources::Start()
 
 bool ModuleResources::CleanUp()
 {
-	//Delete Resources from memory
+	// Parent metadata refers to mesh resources. Serialize before releasing any child.
+    for (auto& [id, resource] : resProps->resources)
+        if (resource) resource->Save();
+    for (auto& [id, resource] : resProps->resources)
+        if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
+
 	for (auto const& res : resProps->resources)
 	{
 		if (res.second != nullptr)
 		{
-			res.second->Save(); //Save just in case
-			res.second->CleanInstance();
+			if (res.second->GetType() != RESOURCE_TYPE::MATERIAL) res.second->CleanInstance();
 			RELEASE(resProps->resources[res.first]);
 		}
 	}
@@ -256,7 +259,9 @@ void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
 			}
 			
 			//Import the file if the meta doesn't have a direction to the library file or the library file can't be found.
-			if (res->GetLibraryFile().empty() || !LibraryManager::Exists(res->GetLibraryFile()))
+			const bool oldShader = res->GetType() == RESOURCE_TYPE::SHADER &&
+                static_cast<ResourceShader*>(res)->binaryFormat != ShaderManager::VulkanFormat;
+            if (oldShader || res->GetLibraryFile().empty() || !LibraryManager::Exists(res->GetLibraryFile()))
 			{
 				res->CleanInstance();
 				ImportFile(res); //Imports to lib

@@ -1,8 +1,7 @@
 #include "WindowConfiguration.h"
 
 #include "Application.h"
-
-#include "Application.h"
+#include <algorithm>
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleCamera3D.h"
@@ -16,9 +15,7 @@
 #include "GameObject.h"
 #include "GameTime.h"
 
-#include "Glew/include/glew.h"
-#include <gl/GL.h>
-#include <gl/GLU.h>
+#include "Graphics.h"
 #include <SDL3/SDL.h>
 
 #include "GPUDetect/DeviceId.h"
@@ -33,20 +30,6 @@ WindowConfiguration::WindowConfiguration(bool enabled) : Window(enabled)
 	cProps = CameraProperties::Instance();
 	resProps = ResourceProperties::Instance();
 	time = Time::Instance();
-
-	//GetCaps();
-	vsync = rProps->vsync;
-
-	//framerate queue
-	for (int i = 0; i < 99; i++)
-	{
-		framerateQueue.emplace_back(0);
-	}
-	//miliseconds queue
-	for (int i = 0; i < 99; i++)
-	{
-		milisecondsQueue.emplace_back(0);
-	}
 
 	GetCaps();
 
@@ -71,7 +54,6 @@ WindowConfiguration::~WindowConfiguration()
 
 void WindowConfiguration::Update()
 {
-	io = ImGui::GetIO(); (void)io;
 	if (ImGui::Begin("Configuration"))
 	{
 		if (ImGui::CollapsingHeader("Application")) ApplicationHeader();
@@ -88,21 +70,33 @@ void WindowConfiguration::Update()
 #pragma region Configurations
 void WindowConfiguration::ApplicationHeader()
 {
-	//Framerate
-	framerateQueue.erase(framerateQueue.begin());
-	framerateQueue.emplace_back(io.Framerate);
-	std::string auxTxt = "Framerate: " + std::to_string((int)framerateQueue.back());
-	ImGui::PlotHistogram("", &framerateQueue[0], framerateQueue.size(), 0, auxTxt.c_str(), 0, 180, ImVec2(0, 160.0f));
-	
-	//Miliseconds
-	milisecondsQueue.erase(milisecondsQueue.begin());
-	milisecondsQueue.emplace_back(io.DeltaTime * 1000);
-	auxTxt = "Miliseconds: " + std::to_string((int)milisecondsQueue.back());
-	ImGui::PlotHistogram("", &milisecondsQueue[0], milisecondsQueue.size(), 0, auxTxt.c_str(), 0, 100, ImVec2(0, 160.0f));
-	
-	//Cap Fps
-	ImGui::SliderInt("Cap FPS", &time->frameCap, 1, 180);
-	if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "Fps capped to '%i'", time->frameCap);
+	const auto& io = ImGui::GetIO();
+	framerateQueue[historyPosition] = io.Framerate;
+	millisecondsQueue[historyPosition] = io.DeltaTime * 1000.0f;
+	historyPosition = (historyPosition + 1) % historySize;
+
+	char overlay[64];
+	snprintf(overlay, sizeof(overlay), "Framerate: %.1f FPS", io.Framerate);
+	const float upper = (std::max)(float(Time::maxFrameCap),
+		*std::max_element(framerateQueue.begin(), framerateQueue.end()));
+	ImGui::PlotHistogram("##fps", framerateQueue.data(), historySize, historyPosition, overlay, 0, upper, ImVec2(0, 160));
+	snprintf(overlay, sizeof(overlay), "Frame time: %.2f ms", io.DeltaTime * 1000.0f);
+	ImGui::PlotHistogram("##ms", millisecondsQueue.data(), historySize, historyPosition, overlay, 0, 100, ImVec2(0, 160));
+
+	DrawFrameLimit(*time);
+	if (!time->capEnabled && rProps->vsync)
+		ImGui::TextDisabled("VSync is enabled in Rendering.");
+}
+
+void WindowConfiguration::DrawFrameLimit(Time& settings)
+{
+	if (ImGui::Checkbox("Cap FPS", &settings.capEnabled))
+		LOG(LOG_TYPE::ENGINE, "FPS cap %s", settings.capEnabled ? "enabled" : "disabled");
+	ImGui::BeginDisabled(!settings.capEnabled);
+	ImGui::SetNextItemWidth(-1);
+	ImGui::SliderInt("##fpsLimit", &settings.frameCap, 1, Time::maxFrameCap, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
+	if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "FPS limit set to %d", settings.frameCap);
+	ImGui::EndDisabled();
 }
 
 void WindowConfiguration::NativeWindowHeader()
@@ -138,6 +132,7 @@ void WindowConfiguration::NativeWindowHeader()
 
 void WindowConfiguration::InputHeader()
 {
+	const auto& io = ImGui::GetIO();
 	if (ImGui::IsMousePosValid())
 	{
 		ImGui::Text("Mouse position: (%g, %g)", io.MousePos.x, io.MousePos.y);
@@ -166,45 +161,22 @@ void WindowConfiguration::RenderingHeader()
 
 	if (ImGui::Checkbox("Wireframe", &rProps->wireframe))
 	{
-		rProps->ToggleWireframe();
+
 		LOG(LOG_TYPE::ENGINE, "Wireframe '%s'", rProps->wireframe ? "ON" : "OFF");
 	}
 
 	if (ImGui::Checkbox("DepthTest", &rProps->depthTest))
 	{
-		rProps->ToggleDepthTest();
+
 		LOG(LOG_TYPE::ENGINE, "Depth Test '%s'", rProps->depthTest ? "ON" : "OFF");
 	}
 
 	if (ImGui::Checkbox("Cull Face", &rProps->cullFace))
 	{
-		rProps->ToggleCullFace();
+
 		LOG(LOG_TYPE::ENGINE, "Cull Face '%s'", rProps->cullFace ? "ON" : "OFF");
 	}
 
-	/*if (ImGui::Checkbox("Lighting", &rProps->lighting))
-	{
-		rProps->ToggleLighting();
-		LOG(LOG_TYPE::ENGINE, "Lighting '%s'", rProps->lighting ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("Fog", &rProps->fog))
-	{
-		rProps->ToggleFog();
-		LOG(LOG_TYPE::ENGINE, "Fog '%s'", rProps->fog ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("Color Material", &rProps->colorMaterial))
-	{
-		rProps->ToggleColorMaterial();
-		LOG(LOG_TYPE::ENGINE, "Color Material '%s'", rProps->colorMaterial ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("Texture 2D", &rProps->texture2D))
-	{
-		rProps->ToggleTexture2D();
-		LOG(LOG_TYPE::ENGINE, "Texture 2D '%s'", rProps->texture2D ? "ON" : "OFF");
-	}*/
 
 	ImGui::Separator();
 	ImGui::Text("CPU cores: %i ", cpuCount);
@@ -215,8 +187,8 @@ void WindowConfiguration::RenderingHeader()
 	/*ImGui::Text("Caps: %s", strCaps);*/
 	ImGui::Separator();
 
-	ImGui::Text("GPU Vendor: %s", glGetString(GL_VENDOR));
-	ImGui::Text("GPU: %s", glGetString(GL_RENDERER));
+	ImGui::Text("Vulkan: %s", Graphics::apiVersion().c_str());
+	ImGui::Text("GPU: %s", Graphics::deviceName().c_str());
 
 	ImGui::Text("VRam Budget: %i Mb", (int) (VRamBudget / (1024.f * 1024.f)));
 	ImGui::Text("VRam Usage: %i Mb", (int)(VRamCurrentUsage / (1024.f * 1024.f)));
@@ -268,7 +240,7 @@ void WindowConfiguration::GameHeader()
 	{
 		std::string aux = cProps->gameCameras.at(cProps->mainCameraId)->owner->GetUUName();
 		aux += "##";
-		aux += cProps->mainCameraId;
+		aux += std::to_string(cProps->mainCameraId);
 
 		std::string auxLabel = "Cameras: ";
 		auxLabel += std::to_string(cProps->gameCameras.size());
@@ -279,7 +251,7 @@ void WindowConfiguration::GameHeader()
 			{
 				aux = cProps->gameCameras.at(i)->owner->name;
 				aux += "##";
-				aux += cProps->mainCameraId;
+				aux += std::to_string(i);
 
 				if (ImGui::Selectable(aux.c_str()))
 				{	//Sets new game camera

@@ -22,7 +22,8 @@
 
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include "ImGui/imgui_impl_sdl3.h"
-#include "ImGui/imgui_impl_opengl3.h"
+#include "Graphics.h"
+#include "imgui_impl_vulkan.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 
@@ -137,16 +138,14 @@ bool ModuleEditor::Start()
 	windowShaderText->Start();
 
 	//
-	ImGui_ImplSDL3_InitForOpenGL(NativeWindowProperties::Instance()->window, App->renderer3D->GetGLContext());
-	ImGui_ImplOpenGL3_Init();
+	Graphics::initUI();
 
 	return true;
 }
 
 bool ModuleEditor::CleanUp()
 {
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplSDL3_Shutdown();
+	Graphics::shutdownUI();
 	ImGui::DestroyContext();
 
 	//Clean Windows
@@ -197,7 +196,7 @@ void ModuleEditor::DrawEditorGui()
 #pragma region EditorRender
 void ModuleEditor::BeginRender()
 {
-	ImGui_ImplOpenGL3_NewFrame();
+	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
@@ -216,17 +215,6 @@ void ModuleEditor::EndRender()
 			ImGui::GetColorU32(ImVec4(0, 0, 0, 1.0f - brightness)));
 	}
 	ImGui::Render();
-	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-
-	ImGuiIO& io = ImGui::GetIO(); (void)io;
-	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-	{
-		SDL_Window* backup_current_window = SDL_GL_GetCurrentWindow();
-		SDL_GLContext backup_current_context = SDL_GL_GetCurrentContext();
-		ImGui::UpdatePlatformWindows();
-		ImGui::RenderPlatformWindowsDefault();
-		SDL_GL_MakeCurrent(backup_current_window, backup_current_context);
-	}
 }
 #pragma endregion Imgui Render methods
 

@@ -30,10 +30,11 @@ void log(const char file[], int line, LOG_TYPE type, const char* format, ...)
 
 	// Construct the string from variable arguments
 	va_start(ap, format);
-	vsprintf_s(tmp_string, 4096, format, ap);
+	_vsnprintf_s(tmp_string, sizeof(tmp_string), _TRUNCATE, format, ap);
 	va_end(ap);
-	sprintf_s(tmp_string2, 4096, "\n%s(%d) : %s", file, line, tmp_string);
+	_snprintf_s(tmp_string2, sizeof(tmp_string2), _TRUNCATE, "\n%s(%d) : %s", file, line, tmp_string);
 	OutputDebugString(tmp_string2);
+    if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION",nullptr,0)) fprintf(stderr, "%s\n", tmp_string);
 
 	//Time
 	std::string stt;

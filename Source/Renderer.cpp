@@ -47,23 +47,13 @@ void Renderer::Render(bool game)
 void Renderer::Resize(float2 size)
 {
 	this->size = size;
-	frameBuffer->CreateBuffer(this->size.x, this->size.y);
+	frameBuffer->CreateBuffer(int(size.x), int(size.y));
 }
 
 #pragma region Renderer Update Phases
 void Renderer::PreUpdate()
 {
-	//First Pass for Post-processing
-	glBindFramebuffer(GL_FRAMEBUFFER, frameBuffer->GetFrameBuffer());
-	//glBindFramebuffer(GL_DRAW_FRAMEBUFFER, defaultFrameBuffer->GetFrameBuffer());
-	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	glClearColor(0.5f, 0.5f, 0.5f, 1.0f);
-	//glEnable(GL_DEPTH_TEST);
-	glLineWidth(1.0f);
-	
-	//glEnableClientState(GL_VERTEX_ARRAY); //Type of data
-	//glVertexPointer(3, GL_FLOAT, 0, NULL); //Use bind buffer as vertices
-
+	frameBuffer->begin(meshes.empty() && debugMeshes.empty());
 }
 
 void Renderer::Update(bool game)
@@ -93,10 +83,8 @@ void Renderer::Update(bool game)
 
 void Renderer::PostUpdate()
 {
-	//Second Pass for Post-processing
-	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	frameBuffer->end();
 }
-
 #pragma endregion Renderer Update Phases
 
 void Renderer::QueueMesh(CompMeshRenderer* mesh)

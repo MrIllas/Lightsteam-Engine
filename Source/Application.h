@@ -20,7 +20,9 @@ class ModuleRenderer3D;
 
 struct Time
 {
+	static constexpr int maxFrameCap = 240;
 	int frameCap = 60;
+	bool capEnabled = true;
 	float frameTime = 1.0f / frameCap;
 	float deltaTime = 0;
 
@@ -49,10 +51,11 @@ public:
 	ModuleRenderer3D* renderer3D = nullptr;
 
 	float fps = 1.0f / 60.0f;
-	Timer timer;
 
 private:
-	float deltaTime = 0;
+	Uint64 frameStart = 0;
+	Uint64 deadline = 0;
+	int previousLimit = 0;
 	List<Module*> list_modules;
 
 	bool isStopping = false;

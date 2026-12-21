@@ -10,95 +10,45 @@
 #include "ModuleCamera3D.h"
 #include "ModuleRenderer3D.h"
 
-MeshRenderer::MeshRenderer()
+namespace {
+Graphics::Handle UploadLines(const std::vector<float3>& points)
 {
+    std::vector<Graphics::VertexData> data;
+    for (auto& p : points) data.push_back({{p.x,p.y,p.z}});
+    return Graphics::createMesh(data.data(), data.size(), nullptr, 0);
+}
 }
 
-MeshRenderer::MeshRenderer(Meshe meshData, bool debug)
+MeshRenderer::MeshRenderer() = default;
+
+MeshRenderer::MeshRenderer(Meshe meshData, bool debug) : mesh(std::move(meshData))
 {
-	this->mesh = meshData;
-
-	//init
-	VAO = 0;
-	VBO = 0;
-	EBO	 = 0;
-	
-	//Generation of buffers
-	glGenVertexArrays(1, &VAO);
-	glGenBuffers(1, &VBO);
-	glGenBuffers(1, &EBO);
-
-	glBindVertexArray(VAO);
-	
-	//Vertex
-	glBindBuffer(GL_ARRAY_BUFFER, VBO);
-	glBufferData(GL_ARRAY_BUFFER, mesh.vertices.size() * sizeof(Vertex), &mesh.vertices[0], GL_STATIC_DRAW);
-
-	//VERTEX POSITION
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (void*)0);
-
-	//VERTEX NORMALS
-	glEnableVertexAttribArray(1);
-	glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*) offsetof(Vertex, normal));
-
-
-	//VERTEX TEXTURE COORDS
-	glEnableVertexAttribArray(2);
-	glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), (GLvoid*) offsetof(Vertex, texCoords));
-
-	//Index
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-	glBufferData(GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size() * sizeof(unsigned int), &mesh.indices[0], GL_STATIC_DRAW);
-
-	//Cleaning
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
-
-	if (debug)
-	{
-		CreateNormals();
-		CreateBoundingBox();
-	}
-	
-	time = 0;
+    std::vector<Graphics::VertexData> vertices;
+    vertices.reserve(mesh.vertices.size());
+    for (auto& v : mesh.vertices)
+        vertices.push_back({{v.position.x,v.position.y,v.position.z},
+            {v.normal.x,v.normal.y,v.normal.z},{v.texCoords.x,v.texCoords.y}});
+    geometry = Graphics::createMesh(vertices.data(),vertices.size(),mesh.indices.data(),mesh.indices.size());
+    if (debug) {
+        CreateNormals();
+        CreateBoundingBox();
+    }
 }
-
 
 MeshRenderer::~MeshRenderer()
 {
-	glDeleteVertexArrays(1, &VAO);
-	glDeleteBuffers(1, &VBO);
-	glDeleteBuffers(1, &EBO);
-
-	VAO = 0;
-	VBO = 0;
-	EBO = 0;
-
-	CleanNormals();
-
-	//BoundingBox
-	glDeleteVertexArrays(1, &BBVAO);
-	glDeleteBuffers(1, &BBVBO);
-
-	BBVAO = 0;
-	BBVBO = 0;
+    Graphics::destroy(geometry);
+    Graphics::destroy(bounds);
+    CleanNormals();
 }
 
-#pragma region Drawing
 void MeshRenderer::LiteDraw(Material* material, float4x4 model, Camera* camera)
 {
-	if (this->shader == nullptr) this->shader = shader;
-
 	DrawMesh(material, camera, model);
 }
 
 void MeshRenderer::FullDraw(Material* material, Shader* debugShader, float4x4 model, Camera* camera, Debug_Normals normals)
 {
-	if (this->shader == nullptr) this->shader = shader;
-	if (this->debugShader == nullptr) this->debugShader = shader;
-
 	DrawMesh(material, camera, model);
 
 	//Debug
@@ -115,7 +65,7 @@ void MeshRenderer::FullDraw(Material* material, Shader* debugShader, float4x4 mo
 void MeshRenderer::DrawMesh(Material* material, Camera* camera, float4x4 model)
 {
 	if (material == nullptr || material->GetShader() == nullptr) return;
-	if (EBO != 0)
+	if (geometry)
 	{
 		Shader* shader = material->GetShader();
 		shader->Use();
@@ -130,11 +80,9 @@ void MeshRenderer::DrawMesh(Material* material, Camera* camera, float4x4 model)
 			if (material->uniforms[i]->name == "Projection" || material->uniforms[i]->name == "View" || material->uniforms[i]->name == "Model") continue;
 			material->uniforms[i]->Update(shader);
 		}
-		
-		//Draw Mesh
-		glBindVertexArray(VAO);
-		glDrawElements(GL_TRIANGLES, mesh.indices.size(), GL_UNSIGNED_INT, NULL);
-		glBindVertexArray(0);
+
+		shader->Draw(geometry, false);
+
 	}
 }
 
@@ -142,50 +90,40 @@ void MeshRenderer::DrawNormals(Shader* shader, Camera* camera, float4x4 model, D
 {
 	if (normals == Debug_Normals::VERTEX || normals == Debug_Normals::BOTH)
 	{
-		glBindVertexArray(VNVAO);
-		glDrawArrays(GL_LINES, 0, vNormals.size());
-	}
-	glBindVertexArray(0);
-	if (normals == Debug_Normals::FACE || normals == Debug_Normals::BOTH)
-	{
-		glBindVertexArray(FNVAO);
-		glDrawArrays(GL_LINES, 0, fNormals.size());
+
+		shader->Draw(vertexNormals, true);
 	}
 
-	glBindVertexArray(0);
+	if (normals == Debug_Normals::FACE || normals == Debug_Normals::BOTH)
+	{
+
+		shader->Draw(faceNormals, true);
+	}
+
 }
 
 void MeshRenderer::DrawBBox(Shader* shader, Camera* camera, float4x4 model)
 {
-	glBindVertexArray(BBVAO);
-	glDrawArrays(GL_LINES, 0, bBox.size());
-
-	glBindVertexArray(0);
+	shader->Draw(bounds, true);
 }
 
 void MeshRenderer::DrawFrustumBox(Shader* shader, Camera* camera, float4x4 model)
 {
-	if (this->debugShader == nullptr) this->debugShader = shader;
 
-	debugShader->Use();
-	debugShader->SetMat4("Projection", camera->GetProjectionMatrix());
-	debugShader->SetMat4("View", camera->GetViewMatrix());
-	debugShader->SetMat4("Model", &model.v[0][0]);
+	shader->Use();
+	shader->SetMat4("Projection", camera->GetProjectionMatrix());
+	shader->SetMat4("View", camera->GetViewMatrix());
+	shader->SetMat4("Model", &model.v[0][0]);
 
-	glBindVertexArray(VAO);
-	glDrawElements(GL_LINES, mesh.indices.size(), GL_UNSIGNED_INT, NULL);
-	glBindVertexArray(0);
+	shader->Draw(geometry, true);
+
 }
-
-#pragma endregion Drawing methods
 
 void MeshRenderer::CreateNormals(float magnitude)
 {
-	//VERETX NORMALS
-	vNormals.reserve(mesh.vertices.size() * 2);
 
-	VNVAO = 0;
-	VNVBO = 0;
+	CleanNormals();
+	vNormals.reserve(mesh.vertices.size() * 2);
 
 	for (int i = 0; i < mesh.vertices.size(); ++i)
 	{
@@ -193,32 +131,14 @@ void MeshRenderer::CreateNormals(float magnitude)
 		vNormals.emplace_back(mesh.vertices[i].position + mesh.vertices[i].normal * magnitude);
 	}
 
-	//Buffer generation
-	glGenVertexArrays(1, &VNVAO);
-	glGenBuffers(1, &VNVBO);
-
-	glBindVertexArray(VNVAO);
-
-	//Vertex
-	glBindBuffer(GL_ARRAY_BUFFER, VNVBO);
-	glBufferData(GL_ARRAY_BUFFER, vNormals.size() * sizeof(float3), &vNormals[0], GL_STATIC_DRAW);
-
-	//Vertex Postition
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float3), (void*)0);
-
-	glBindVertexArray(0);
-
+	vertexNormals = UploadLines(vNormals);
 
 	///FACE NORMALS
 	fNormals.reserve((mesh.indices.size() / 3) * 2);
 
-	FNVAO = 0;
-	FNVBO = 0;
-
-	for (int i = 0; i < mesh.indices.size(); i += 3)
+	for (int i = 0; i + 2 < mesh.indices.size(); i += 3)
 	{
-		int aux[3] =
+		uint32_t aux[3] =
 		{
 			mesh.indices[i],
 			mesh.indices[i+1],
@@ -233,21 +153,8 @@ void MeshRenderer::CreateNormals(float magnitude)
 		fNormals.emplace_back(face + dir * magnitude);
 	}
 
-	//Buffer generation
-	glGenVertexArrays(1, &FNVAO);
-	glGenBuffers(1, &FNVBO);
-	
-	glBindVertexArray(FNVAO);
+	faceNormals = UploadLines(fNormals);
 
-	//Vertex
-	glBindBuffer(GL_ARRAY_BUFFER, FNVBO);
-	glBufferData(GL_ARRAY_BUFFER, fNormals.size() * sizeof(float3), &fNormals[0], GL_STATIC_DRAW);
-
-	//Vertex Postition
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float3), (void*)0);
-
-	glBindVertexArray(0);
 }
 
 void MeshRenderer::CreateBoundingBox()
@@ -263,10 +170,8 @@ void MeshRenderer::CreateBoundingBox()
 
 	float3 auxArr[8];
 	mesh.localAABB.GetCornerPoints(auxArr);
-	bBox.reserve(8);
-
-	BBVAO = 0;
-	BBVBO = 0;
+	bBox.clear();
+	bBox.reserve(24);
 
 	for (int ii : i)
 	{
@@ -274,65 +179,25 @@ void MeshRenderer::CreateBoundingBox()
 	}
 
 	//Buffer
-	glGenVertexArrays(1, &BBVAO);
-	glGenBuffers(1, &BBVBO);
-
-	glBindVertexArray(BBVAO);
-
-	//Vertex
-	glBindBuffer(GL_ARRAY_BUFFER, BBVBO);
-	glBufferData(GL_ARRAY_BUFFER, bBox.size() * sizeof(float3), &bBox[0], GL_STATIC_DRAW);
-
-	//Vertex Position
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float3), (void*)0);
-
-	glBindVertexArray(0);
+    Graphics::destroy(bounds);
+    bounds = UploadLines(bBox);
 }
 
 void MeshRenderer::CreateRay(float3 a, float3 b)
 {
-	int i[2] = { 0, 1 };
-
-	float3 auxArr[2] = { a , b };
-
-	//Buffer
-	glGenVertexArrays(1, &BBVAO);
-	glGenBuffers(1, &BBVBO);
-
-	glBindVertexArray(BBVAO);
-
-	//Vertex
-	glBindBuffer(GL_ARRAY_BUFFER, BBVBO);
-	glBufferData(GL_ARRAY_BUFFER, bBox.size() * sizeof(float3), &auxArr[0], GL_STATIC_DRAW);
-
-	//Vertex Position
-	glEnableVertexAttribArray(0);
-	glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float3), (void*)0);
-
-	glBindVertexArray(0);
+    Graphics::destroy(bounds);
+    bounds = UploadLines({a,b});
 }
 
 void MeshRenderer::CleanNormals()
 {
-	vNormals.clear();
-	
-	glDeleteVertexArrays(1, &VNVAO);
-	glDeleteBuffers(1, &VNVBO);
-
-	VNVAO = 0;
-	VNVBO = 0;
-
-	fNormals.clear();
-
-	glDeleteVertexArrays(1, &FNVAO);
-	glDeleteBuffers(1, &FNVBO);
-
-	FNVAO = 0;
-	FNVBO = 0;
+    vNormals.clear();
+    fNormals.clear();
+    Graphics::destroy(vertexNormals);
+    Graphics::destroy(faceNormals);
+    vertexNormals = faceNormals = 0;
 }
 
-#pragma region Getters and Setters
 void MeshRenderer::SetShader(Shader* shader)
 {
 	this->shader = shader;

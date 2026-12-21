@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "Window.h"
 
 #include "Globals.h"
@@ -6,12 +7,12 @@
 #include <iostream>
 #include <queue>
 
-class Time;
-class RenderProperties;
+struct Time;
+struct RenderProperties;
 struct NativeWindowProperties;
-class EditorProperties;
-class CameraProperties;
-class ResourceProperties;
+struct EditorProperties;
+struct CameraProperties;
+struct ResourceProperties;
 
 class WindowConfiguration : public Window
 {
@@ -20,6 +21,7 @@ public:
 	~WindowConfiguration();
 
 	void Update() override;
+	static void DrawFrameLimit(Time& settings);
 
 private:
 	void ApplicationHeader();
@@ -30,11 +32,9 @@ private:
 	void GameHeader();
 	void ActiveResourceHeader();
 
-
 	void GetCaps();
 
 private:
-	ImGuiIO io;
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;
 	EditorProperties* eProps = nullptr;
@@ -43,11 +43,10 @@ private:
 
 	Time* time = nullptr;
 
-	bool vsync = false;
-
-	/*std::string strCaps;*/
-	std::vector<float> framerateQueue;
-	std::vector<float> milisecondsQueue;
+	static constexpr int historySize = 100;
+	int historyPosition = 0;
+	std::array<float, historySize> framerateQueue{};
+	std::array<float, historySize> millisecondsQueue{};
 
 	std::string strCaps;
 

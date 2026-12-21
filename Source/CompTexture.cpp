@@ -1,3 +1,4 @@
+#include "Graphics.h"
 #include "CompTexture.h"
 #include <stdint.h>
 
@@ -5,13 +6,11 @@
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
-#include "ImGui/imgui_impl_opengl3.h"
 
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 #include "LibraryFolder.h"
 
-#include "Glew/include/glew.h"
 
 
 CompTexture::CompTexture(GameObject* owner, std::string uuid) : Component(owner, uuid)
@@ -87,7 +86,7 @@ void CompTexture::UpdateGUI()
 
 void CompTexture::TextureDrop()
 {
-	ImGui::ImageButton("texture.id", (ImTextureID)(intptr_t)texture.id, { 100, 100 });
+	ImGui::ImageButton("texture.id", Graphics::uiTexture(texture.id), { 100, 100 });
 
 	if (ImGui::BeginDragDropTarget())
 	{
@@ -134,7 +133,7 @@ void CompTexture::SetTextureUuid(std::string uuid)
 
 Texture CompTexture::GetTexture()
 {
-	if (!glIsTexture(this->texture.id))
+	if (!Graphics::isTexture(this->texture.id))
 	{
 		this->texture = Texture();
 	}

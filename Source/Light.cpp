@@ -1,7 +1,5 @@
 #include "Globals.h"
 #include "Light.h"
-#include <gl/GL.h>
-//#include <gl/GLU.h>
 
 #include "Shader.h"
 
@@ -21,11 +19,7 @@ Light::~Light()
 
 }
 
-void Light::Init()
-{
-	/*glLightfv(ref, GL_AMBIENT, &ambient);
-	glLightfv(ref, GL_DIFFUSE, &diffuse);*/
-}
+void Light::Init() {}
 
 void Light::SetPos(float x, float y, float z)
 {
@@ -34,27 +28,9 @@ void Light::SetPos(float x, float y, float z)
 	position.z = z;
 }
 
-void Light::Render()
-{
-	if(on)
-	{
-		float pos[] = {position.x, position.y, position.z, 1.0f};
-		glLightfv(ref, GL_POSITION, pos);
-	}
-}
+void Light::Render() {}
 
-void Light::Active(bool active)
-{
-	if(on != active)
-	{
-		on = !on;
-
-		if(on)
-			glEnable(ref);
-		else
-			glDisable(ref);
-	}
-}
+void Light::Active(bool active) { on = active; }
 
 void Light::SetShaderData(Shader* shader)
 {

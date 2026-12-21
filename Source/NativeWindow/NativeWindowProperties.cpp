@@ -16,7 +16,7 @@ NativeWindowProperties::NativeWindowProperties()
 	hMin = 360;
 	wMax = 1920;
 	hMax = 1080;
-	flags = SDL_WINDOW_OPENGL | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
 	brightness = 1.0f;
 }
 

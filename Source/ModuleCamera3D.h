@@ -15,7 +15,7 @@ public:
 	float2 mouseScreenPos = float2(0, 0);
 
 	std::vector<CompCamera*> gameCameras;
-	int mainCameraId;
+	int mainCameraId = -1;
 
 	CameraProperties();
 
