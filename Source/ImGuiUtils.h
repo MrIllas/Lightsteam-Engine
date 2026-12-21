@@ -19,7 +19,7 @@ namespace ImGui
 	inline void TextURL(const char* name_, const char* URL_, uint8_t SameLineBefore_ = 0, uint8_t SameLineAfter_ = 0)
 	{
 		if (1 == SameLineBefore_) { ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x); }
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_ButtonHovered]);
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextLink]);
 		ImGui::Text(name_);
 		ImGui::PopStyleColor();
 		if (ImGui::IsItemHovered())
@@ -28,7 +28,7 @@ namespace ImGui
 			{
 				ShellExecute(0, 0, URL_, 0, 0, SW_SHOW);
 			}
-			AddUnderLine(ImGui::GetStyle().Colors[ImGuiCol_ButtonHovered]);
+			AddUnderLine(ImGui::GetStyle().Colors[ImGuiCol_TextLink]);
 			ImGui::SetTooltip("  Open in browser\n%s", URL_);
 		}
 		else

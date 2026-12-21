@@ -1,4 +1,5 @@
 #include "../Graphics.h"
+#include "../EditorLogo.h"
 #include "../Application.h"
 #include "../GameConfig.h"
 #include "ModuleNativeWindow.h"
@@ -47,6 +48,8 @@ bool ModuleNativeWindow::Init()
 			LOG(LOG_TYPE::ERRO, "Native window could not be created! SDL_Error: %s\n", SDL_GetError());
 			return false;
 		}
+		if (!App->game)
+			EditorLogo::setWindowIcon(nativeWindowProps->window);
 		SDL_SetWindowPosition(nativeWindowProps->window, nativeWindowProps->x, nativeWindowProps->y);
 
 		SDL_SetWindowMinimumSize(nativeWindowProps->window, nativeWindowProps->wMin, nativeWindowProps->hMin);

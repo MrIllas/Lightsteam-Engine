@@ -15,7 +15,7 @@
 #include "WindowGame.h"
 #include "WindowHierarchy.h"
 #include "WindowInspector.h"
-#include "WindowProject.h"
+#include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
 
 #include "GameTime.h"
@@ -44,13 +44,12 @@ void EditorProperties::Delete()
 	}
 }
 
-void EditorProperties::SwitchColorMode() { 
-	switch (colorMode)
-	{
-		case COLORMODE::LightMode: ImGui::StyleColorsLight(); break;
-		case COLORMODE::DarkMode: ImGui::StyleColorsDark(); break;
-		case COLORMODE::ClassicMode: ImGui::StyleColorsClassic(); break;
-	}
+void EditorProperties::SwitchColorMode()
+{
+	auto& style = ImGui::GetStyle();
+	EditorTheme::Apply(colorMode, style);
+	if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+		style.Colors[ImGuiCol_WindowBg].w = 1.0f;
 }
 
 EditorProperties* EditorProperties::instance = nullptr;
@@ -83,16 +82,11 @@ bool ModuleEditor::Init()
 	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;           // Enable Docking
 	io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;         // Enable Multi-Viewport / Platform Windows
 
-	// When viewports are enabled we tweak WindowRounding/WindowBg so platform windows can look identical to regular ones.
+	// Keep detached platform windows square.
 	ImGuiStyle& style = ImGui::GetStyle();
 	style.WindowMenuButtonPosition = ImGuiDir_None;
 	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
-	{
 		style.WindowRounding = 0.0f;
-		style.Colors[ImGuiCol_WindowBg].w = 1.0f;
-	}
-
-
 
 	return true;
 }
@@ -113,7 +107,7 @@ void ModuleEditor::LoadIcons()
 	load("Windows/window_game.png", {"Game"});
 	load("Windows/window_hierarchy.png", {"Hierarchy"});
 	load("Windows/window_inspector.png", {"Inspector"});
-	load("Windows/window_project.png", {"Project"});
+	load("Windows/window_library.png", {"Library"});
 	load("Windows/window_settings.png", {"Configuration"});
 	load("Windows/winwow_scene.png", {"Scene"});
 	load("player-play.png", {"Play##Toolbar1", "Unpause##Toolbar1", "Build and Run"});
@@ -125,9 +119,9 @@ void ModuleEditor::LoadIcons()
 	load("dots-vertical.png", {"Icon.More"});
 	load("plus.png", {"+"});
 	load("caret-down.png", {"Back"});
-	load("Project/icon_csharp.png", {"Project.CSharp"});
-	load("Project/icon_material.png", {"Project.Material"});
-	load("Project/icon_default.png", {"Project.Default"});
+	load("Library/icon_csharp.png", {"Library.CSharp"});
+	load("Library/icon_material.png", {"Library.Material"});
+	load("Library/icon_default.png", {"Library.Default"});
 }
 
 uint64_t ModuleEditor::Icon(std::string_view label) const
@@ -154,7 +148,7 @@ bool ModuleEditor::Start()
 	windowGameCount = windows.size() - 1;
 	windows.emplace_back(new WindowHierarchy());
 	windows.emplace_back(new WindowInspector());
-	windows.emplace_back(new WindowProject());
+	windows.emplace_back(new WindowLibrary());
 	eProps->codeEditor = new WindowCodeEditor(*App);
 	windows.emplace_back(eProps->codeEditor);
 		//Always last on this order
@@ -213,6 +207,7 @@ UpdateStatus ModuleEditor::PostUpdate()
 
 void ModuleEditor::DrawEditorGui()
 {
+	const auto frameTheme = eProps->colorMode;
 	BeginRender();
 
 	// Script builds, disk changes and exit prompts also run with Code Editor hidden.
@@ -230,6 +225,9 @@ void ModuleEditor::DrawEditorGui()
 	//ImGui::ShowDemoWindow();
 
 	EndRender();
+	// Change layout metrics only between frames.
+	if (frameTheme != eProps->colorMode)
+		eProps->SwitchColorMode();
 }
 
 #pragma region EditorRender
@@ -323,19 +321,23 @@ void ModuleEditor::SubMenuBar()
 		const float padding = scale * ImGui::GetStyle().FramePadding.y;
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
 		
-		auto playbackButton = [this, side](const char* id, const char* tooltip) {
+		auto playbackButton = [this, side](const char* id, const char* tooltip, ImVec4 emberColor) {
 			const auto texture = Icon(id);
 			const float size = scale * ImGui::GetFontSize();
+			if (eProps->colorMode == COLORMODE::LightsteamEmber)
+				ImGui::PushStyleColor(ImGuiCol_Text, emberColor);
 			const bool pressed = texture
 				? ImGui::ImageButton(id, texture, {size, size}, {0, 0}, {1, 1}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text))
 				: ImGui::Button(id, {0, side});
+			if (eProps->colorMode == COLORMODE::LightsteamEmber)
+				ImGui::PopStyleColor();
 			ImGui::SetItemTooltip("%s", tooltip);
 			return pressed;
 		};
 
 		if (GameTime::IsStopped())
 		{
-			if (playbackButton("Play##Toolbar1", "Play"))
+			if (playbackButton("Play##Toolbar1", "Play", EditorTheme::Success))
 			{
 				if (ScriptUI::control(Authoring::Control::Play)) {
 					windows[windowGameCount]->enabled = true;
@@ -345,7 +347,7 @@ void ModuleEditor::SubMenuBar()
 		}
 		else
 		{
-			if (playbackButton("Stop##Toolbar1", "Stop"))
+			if (playbackButton("Stop##Toolbar1", "Stop", EditorTheme::Error))
 			{
 				ScriptUI::control(Authoring::Control::Stop);
 			}
@@ -356,14 +358,14 @@ void ModuleEditor::SubMenuBar()
 		ImGui::BeginDisabled(GameTime::IsStopped());
 		if (GameTime::IsPaused())
 		{
-			if (playbackButton("Unpause##Toolbar1", "Resume"))
+			if (playbackButton("Unpause##Toolbar1", "Resume", EditorTheme::Success))
 			{
 				ScriptUI::control(Authoring::Control::Resume);
 			}	
 		}
 		else
 		{
-			if (playbackButton("Pause##Toolbar1", "Pause"))
+			if (playbackButton("Pause##Toolbar1", "Pause", EditorTheme::Warning))
 			{
 				ScriptUI::control(Authoring::Control::Pause);
 			}
@@ -372,7 +374,7 @@ void ModuleEditor::SubMenuBar()
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(!GameTime::IsPaused());
-		if (playbackButton("Tick##Toolbar1", "Tick"))
+		if (playbackButton("Tick##Toolbar1", "Tick", ImGui::GetStyleColorVec4(ImGuiCol_Text)))
 		{
 			ScriptUI::control(Authoring::Control::Tick);
 		}
@@ -412,7 +414,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 
 	//Editor Properties
 	eProps->codeEditor->showWhitespace = load.child(eProps->codeEditor->SettingsKey()).attribute("showWhitespace").as_bool(true);
-	eProps->colorMode = (COLORMODE) load.child("ColorMode").attribute("value").as_int();
+	eProps->colorMode = EditorTheme::Load(load);
 	eProps->SwitchColorMode();
 }
 
@@ -431,7 +433,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		}
 	}
 
-	save.child("ColorMode").attribute("value") = (int)eProps->colorMode;
+	EditorTheme::Save(save, eProps->colorMode);
 }
 
 #pragma endregion Save & Load of Settings

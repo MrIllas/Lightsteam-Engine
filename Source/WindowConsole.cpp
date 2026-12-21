@@ -1,6 +1,7 @@
 #include "WindowConsole.h"
 
 #include "Loggs.h"
+#include "ModuleEditor.h"
 #include <vector>
 
 WindowConsole::WindowConsole(bool enabled) : Window(enabled)
@@ -50,6 +51,7 @@ void WindowConsole::DrawLogText()
 	struct Line { size_t start, end; ImU32 color; };
 	std::vector<Line> lines;
 	std::string text;
+	const bool ember = EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
 	float width = ImGui::GetWindowWidth() - 2 * ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ScrollbarSize;
 	for (unsigned i = 0; i < loggs->Size(collapse); ++i)
 	{
@@ -58,21 +60,21 @@ void WindowConsole::DrawLogText()
 		{
 		case LOG_TYPE::SUCCESS:
 			if (!logSuccess) continue;
-			color = ImVec4(0, 1, 0, 1);
+			color = ember ? EditorTheme::Success : ImVec4(0, 1, 0, 1);
 			break;
 		case LOG_TYPE::ATTENTION:
 			if (!logAttention) continue;
-			color = ImVec4(1, .75f, 0, 1);
+			color = ember ? EditorTheme::Warning : ImVec4(1, .75f, 0, 1);
 			break;
 		case LOG_TYPE::ERRO:
 			if (!logError) continue;
-			color = ImVec4(1, 0, 0, 1);
+			color = ember ? EditorTheme::Error : ImVec4(1, 0, 0, 1);
 			break;
 		case LOG_TYPE::ENGINE:
 			if (!logEngine) continue;
 			break;
 		default:
-			color = ImVec4(.75f, .75f, .75f, 1);
+			color = ember ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : ImVec4(.75f, .75f, .75f, 1);
 		}
 
 		if (!lines.empty()) text += '\n';

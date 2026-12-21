@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectCatalog.h"
+#include "Graphics.h"
 
 #include <future>
 
@@ -33,6 +34,8 @@ private:
     void confirm();
 
     SDL_Window* window;
+    Graphics::Handle projectLogo = 0;
+    Graphics::Handle wordmark = 0;
     ImFont* bold = nullptr;
     std::vector<Projects::Entry> entries;
     bool scrollToSelection = false;

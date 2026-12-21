@@ -2,7 +2,7 @@
 #include "ProjectWindow.h"
 
 #include "Globals.h"
-#include "Graphics.h"
+#include "EditorLogo.h"
 #include "ProjectCreation.h"
 #include "ProjectRecycle.h"
 #include "imgui.h"
@@ -75,16 +75,19 @@ namespace
         return load("segoeuib.ttf");
     }
 
-    void logo(ImVec2 pos, float size, bool disabled = false)
+    Graphics::Handle uploadLogo(SDL_Surface* image)
     {
-        auto draw = ImGui::GetWindowDrawList();
-        const auto point = [=](float x, float y) { return pos + ImVec2(x, y) * size; };
-        const auto light = disabled ? muted : IM_COL32(151, 212, 255, 255);
-        const auto blue = disabled ? IM_COL32(99, 102, 110, 255) : IM_COL32(65, 153, 249, 255);
-        draw->AddQuadFilled(point(.16f, .22f), point(.39f, .09f), point(.39f, .55f), point(.16f, .68f), light);
-        draw->AddQuadFilled(point(.16f, .68f), point(.39f, .55f), point(.65f, .70f), point(.42f, .83f), blue);
-        draw->AddQuadFilled(point(.42f, .83f), point(.86f, .58f), point(.86f, .72f), point(.42f, .97f), light);
-        draw->AddTriangleFilled(point(.53f, .38f), point(.78f, .24f), point(.78f, .52f), blue);
+        if (!image)
+            return 0;
+        EditorLogo::Surface rgba(SDL_ConvertSurface(image, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
+        return rgba ? Graphics::createTexture(rgba->w, rgba->h, rgba->pixels) : 0;
+    }
+
+    void logo(Graphics::Handle texture, ImVec2 pos, float size, bool disabled)
+    {
+        if (texture)
+            ImGui::GetWindowDrawList()->AddImage(Graphics::uiTexture(texture), pos, pos + ImVec2(size, size),
+                {0, 0}, {1, 1}, disabled ? IM_COL32(255, 255, 255, 110) : IM_COL32_WHITE);
     }
 
     bool actionButton(const char* label, const char* symbol, float width)
@@ -129,6 +132,12 @@ ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
 {
     configureStyle();
     bold = loadFonts();
+    if (auto icon = EditorLogo::load("logo.png"))
+    {
+        SDL_SetWindowIcon(window, icon.get());
+        projectLogo = uploadLogo(icon.get());
+    }
+    wordmark = uploadLogo(EditorLogo::load("logotext.png").get());
     try
     {
         refresh();
@@ -424,11 +433,14 @@ void ProjectWindow::row(int index)
     ImGui::PushID(index);
     if (ImGui::InvisibleButton("##project", size, ImGuiButtonFlags_EnableNav))
     {
+        if (selected != index)
+            error.clear();
         selected = index;
-        error.clear();
     }
     const bool hovered = ImGui::IsItemHovered();
     const bool active = selected == index;
+    if (hovered && active && entry.available() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        edit(entry.root);
     if (active && scrollToSelection)
         ImGui::SetScrollHereY();
     ImGui::PopID();
@@ -446,7 +458,7 @@ void ProjectWindow::row(int index)
 
     auto tile = pos + ImVec2(10, 7);
     draw->AddRectFilled(tile, tile + ImVec2(60, 60), IM_COL32(47, 57, 75, 255), 8);
-    logo(tile + ImVec2(6, 4), 48, !entry.available());
+    logo(projectLogo, tile + ImVec2(6, 6), 48, !entry.available());
 
     const auto textColor = entry.available() ? normal : muted;
     const auto detailColor = active ? IM_COL32(196, 216, 240, 255) : muted;
@@ -484,7 +496,7 @@ void ProjectWindow::list()
         const auto center = ImGui::GetCursorScreenPos() + ImGui::GetContentRegionAvail() * 0.5f;
         const auto message = "Create a new project or import project.lightsteam";
         auto draw = ImGui::GetWindowDrawList();
-        logo(center - ImVec2(28, 54), 56, true);
+        logo(projectLogo, center - ImVec2(28, 54), 56, true);
         draw->AddText(center + ImVec2(-ImGui::CalcTextSize(message).x * 0.5f, 20), muted, message);
         return;
     }
@@ -550,8 +562,13 @@ void ProjectWindow::draw()
     const auto top = ImGui::GetCursorScreenPos();
     auto draw = ImGui::GetWindowDrawList();
     draw->AddRectFilled(viewport->Pos, viewport->Pos + ImVec2(viewport->Size.x, 48), IM_COL32(21, 21, 23, 255));
-    logo(top, 30);
-    draw->AddText(bold, 21, top + ImVec2(39, 5), normal, "LIGHTSTEAM");
+    if (wordmark)
+    {
+        const auto start = top - ImVec2(6, 4);
+        draw->AddImage(Graphics::uiTexture(wordmark), start, start + ImVec2(162, 40));
+    }
+    else
+        draw->AddText(bold, 21, top + ImVec2(0, 5), normal, "Lightsteam");
 
     ImGui::SetCursorPosY(56);
     ImGui::BeginDisabled(browser.valid());

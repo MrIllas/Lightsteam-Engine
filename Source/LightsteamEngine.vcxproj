@@ -21,6 +21,8 @@
   </PropertyGroup>
   <Import Project="Lightsteam.props" />
   <ItemGroup>
+    <ResourceCompile Include="Lightsteam.rc" />
+    <Image Include="..\Resources\icons\Logo\logo.ico" />
     <ClCompile Include="VulkanTest.cpp" />
     <ClInclude Include="Authoring.h" />
     <ClCompile Include="Documents.cpp" />
@@ -48,8 +50,9 @@
     <ClCompile Include="ProjectWindow.cpp">
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
-    <None Include="EditorDefaults\config.xml" />
-    <None Include="EditorDefaults\imgui.ini" />
+    <None Include="..\Resources\EditorDefaults\config.xml" />
+    <None Include="..\Resources\EditorDefaults\imgui.ini" />
+    <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="ModuleEditor.cpp" />
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
@@ -57,7 +60,7 @@
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="WindowHierarchy.cpp" />
     <ClCompile Include="WindowInspector.cpp" />
-    <ClCompile Include="WindowProject.cpp" />
+    <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowScene.cpp" />
     <ClCompile Include="WindowCodeEditor.cpp" />
     <ClInclude Include="External\GPUDetect\DeviceId.h" />
@@ -69,6 +72,7 @@
     <ClInclude Include="External\ImGuiFileDialog\stb\stb_image.h" />
     <ClInclude Include="External\ImGuiFileDialog\stb\stb_image_resize2.h" />
     <ClInclude Include="External\ImGui\misc\cpp\imgui_stdlib.h" />
+    <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="ModuleEditor.h" />
     <ClInclude Include="Window.h" />
     <ClInclude Include="WindowAbout.h" />
@@ -77,7 +81,7 @@
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="WindowHierarchy.h" />
     <ClInclude Include="WindowInspector.h" />
-    <ClInclude Include="WindowProject.h" />
+    <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="WindowScene.h" />
     <ClInclude Include="WindowCodeEditor.h" />
     <ClInclude Include="GameBuilder.h" />

@@ -311,9 +311,6 @@
     <ClInclude Include="ComponentTransform.h">
       <Filter>Header\Components</Filter>
     </ClInclude>
-    <ClInclude Include="EngineResources.h">
-      <Filter>Header\Core</Filter>
-    </ClInclude>
     <ClInclude Include="External\DevIL\include\devil_cpp_wrapper.hpp">
       <Filter>External\DevIL</Filter>
     </ClInclude>

@@ -189,11 +189,15 @@ bool Application::CleanUp()
 	return ret;
 }
 
-// Older projects stored native window settings under <Window>.
-static void UpgradeNativeWindowSettings(pugi::xml_node root)
+// Keep existing projects' settings when windows are renamed.
+static void UpgradeWindowSettings(pugi::xml_node root)
 {
 	if (!root.child("NativeWindow"))
 		root.child("Window").set_name("NativeWindow");
+
+	auto editor = root.child("Editor");
+	if (!editor.child("Library"))
+		editor.child("Project").set_name("Library");
 }
 
 void Application::LoadEditorConfiguration()
@@ -202,7 +206,7 @@ void Application::LoadEditorConfiguration()
 	pugi::xml_document config;
 
 	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
-	UpgradeNativeWindowSettings(config.child("config"));
+	UpgradeWindowSettings(config.child("config"));
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{
@@ -223,7 +227,7 @@ void Application::SaveEditorConfiguration()
 	pugi::xml_document config;
 
 	pugi::xml_parse_result result = config.load_file(CONFIG_FILENAME);
-	UpgradeNativeWindowSettings(config.child("config"));
+	UpgradeWindowSettings(config.child("config"));
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{

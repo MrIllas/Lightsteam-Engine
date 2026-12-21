@@ -136,7 +136,6 @@
     <ClInclude Include="Component.h" />
     <ClInclude Include="ComponentTexture.h" />
     <ClInclude Include="ComponentTransform.h" />
-    <ClInclude Include="EngineResources.h" />
     <ClInclude Include="External\DevIL\include\devil_cpp_wrapper.hpp" />
     <ClInclude Include="External\DevIL\include\devil_internal_exports.h" />
     <ClInclude Include="External\DevIL\include\il.h" />

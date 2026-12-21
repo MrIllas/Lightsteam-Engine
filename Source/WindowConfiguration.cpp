@@ -198,24 +198,17 @@ void WindowConfiguration::RenderingHeader()
 
 void WindowConfiguration::EditorHeader()
 {
-	if (ImGui::RadioButton("Light mode", (eProps->colorMode == COLORMODE::LightMode ? true : false)))
-	{
-		eProps->colorMode = COLORMODE::LightMode;
-		eProps->SwitchColorMode();
-		LOG(LOG_TYPE::ENGINE, "Light mode 'ON'");
-	}
-	if (ImGui::RadioButton("Dark mode", (eProps->colorMode == COLORMODE::DarkMode ? true : false)))
-	{
-		eProps->colorMode = COLORMODE::DarkMode;
-		eProps->SwitchColorMode();
-		LOG(LOG_TYPE::ENGINE, "Dark mode 'ON'");
-	}
-	if (ImGui::RadioButton("Classic mode", (eProps->colorMode == COLORMODE::ClassicMode ? true : false)))
-	{
-		eProps->colorMode = COLORMODE::ClassicMode;
-		eProps->SwitchColorMode();
-		LOG(LOG_TYPE::ENGINE, "Classic mode 'ON'");
-	}
+	auto option = [this](const char* label, COLORMODE mode) {
+		if (ImGui::RadioButton(label, eProps->colorMode == mode))
+		{
+			eProps->colorMode = mode;
+			LOG(LOG_TYPE::ENGINE, "%s 'ON'", label);
+		}
+	};
+	option("Lightsteam Ember", COLORMODE::LightsteamEmber);
+	option("Light mode", COLORMODE::LightMode);
+	option("Dark mode", COLORMODE::DarkMode);
+	option("Classic mode", COLORMODE::ClassicMode);
 }
 
 void WindowConfiguration::GameHeader()

@@ -3,6 +3,7 @@
 
 #include "Module.h"
 #include "BuildWindow.h"
+#include "EditorTheme.h"
 
 #include <iostream>
 #include <vector>
@@ -16,17 +17,10 @@ class Window;
 class WindowCodeEditor;
 
 
-enum COLORMODE
-{
-	LightMode = 0,
-	DarkMode,
-	ClassicMode
-};
-
 struct EditorProperties
 {
 public:
-	COLORMODE colorMode = COLORMODE::DarkMode;
+	COLORMODE colorMode = EditorTheme::Default;
 
 	static EditorProperties* Instance();
 

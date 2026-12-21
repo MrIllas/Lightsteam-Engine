@@ -14,9 +14,9 @@
   </Target>
   <Target Name="CopyEditorResources" AfterTargets="Build" Condition="'$(MSBuildProjectName)'=='LightsteamEngine'">
     <ItemGroup>
-      <EditorIcon Include="$(MSBuildThisFileDirectory)..\Output\dev\Resources\icons\**\*.png" />
-      <EditorDefault Include="$(MSBuildThisFileDirectory)EditorDefaults\config.xml" />
-      <EditorDefault Include="$(MSBuildThisFileDirectory)EditorDefaults\imgui.ini" />
+      <EditorIcon Include="$(MSBuildThisFileDirectory)..\Resources\icons\**\*.png" />
+      <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\config.xml" />
+      <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\imgui.ini" />
     </ItemGroup>
     <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />

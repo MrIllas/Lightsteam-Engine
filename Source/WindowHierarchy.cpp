@@ -2,6 +2,7 @@
 #include "WindowCodeEditor.h"
 
 #include "ModuleScene.h"
+#include "ModuleEditor.h"
 #include "GameObject.h"
 
 #include "MeshImporter.h"
@@ -54,7 +55,17 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 	if (!go->HasChildren()) nodeFlags |= ImGuiTreeNodeFlags_Leaf;
 
 	//Recursive Display
+	const bool highlight = go->selected && EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
+	if (highlight)
+		ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
 	const bool nodeOpen = ImGui::TreeNodeEx(go->GetUUName().c_str() , nodeFlags, go->name.c_str());
+	if (highlight)
+	{
+		ImGui::PopStyleColor();
+		const auto start = ImGui::GetItemRectMin();
+		ImGui::GetWindowDrawList()->AddRectFilled(start, {start.x + 3, ImGui::GetItemRectMax().y},
+			ImGui::GetColorU32(ImGuiCol_TabSelectedOverline));
+	}
 	if (nodeOpen)
 	{
 		if (ImGui::IsItemClicked()) { GetSelectedNode(go); }

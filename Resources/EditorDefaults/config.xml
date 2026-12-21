@@ -1,0 +1,37 @@
+<?xml version="1.0"?>
+<config>
+	<Application>
+		<FpsCap value="240" enabled="false" />
+	</Application>
+	<NativeWindow>
+		<Brightness value="1" />
+		<FullscreenDesktop value="false" />
+		<Fullscreen value="false" />
+		<Borderless value="false" />
+		<Resizable value="true" />
+		<Maximized value="false" />
+		<Resolution Width="1600" Height="900" />
+	</NativeWindow>
+	<Renderer3D>
+		<Vsync value="false" />
+		<Wireframe value="false" />
+		<DepthTest value="true" />
+		<CullFace value="true" />
+		<Lighting value="true" />
+		<Fog value="false" />
+		<ColorMaterial value="true" />
+		<Texture2D value="true" />
+	</Renderer3D>
+	<Editor>
+		<Configuration value="true" />
+		<About value="false" />
+		<Console value="true" />
+		<Scene value="true" />
+		<Game value="true" />
+		<Hierarchy value="true" />
+		<Inspector value="true" />
+		<Library value="true" />
+		<ColorMode value="3" />
+		<CodeEditor value="false" showWhitespace="false" />
+	</Editor>
+</config>
