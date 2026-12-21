@@ -22,7 +22,7 @@ private:
 
 	void ClearGUI();
 	void LogGUI();
-	void OptionsGUI();
+	void DrawOptions() override;
 
 private:
 	Loggs* loggs;
