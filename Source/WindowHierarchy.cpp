@@ -1,13 +1,14 @@
 #include "WindowHierarchy.h"
+#include "WindowCodeEditor.h"
 
 #include "ModuleScene.h"
 #include "GameObject.h"
 
 #include "MeshImporter.h"
-#include "CompCamera.h"
-#include "CompMeshRenderer.h"
-#include "CompTexture.h"
-#include "CompCamera.h"
+#include "ComponentCamera.h"
+#include "ComponentMeshRenderer.h"
+#include "ComponentTexture.h"
+#include "ComponentCamera.h"
 
 WindowHierarchy::WindowHierarchy(bool enabled) : Window(enabled)
 {
@@ -27,13 +28,13 @@ void WindowHierarchy::Start()
 
 void WindowHierarchy::Update()
 {
-	if (ImGui::Begin(name.c_str()))
+	if (ImGui::Begin(name.c_str(), &enabled))
 	{
 		if (sceneInstance->root != nullptr)
 		{
 			DisplayGameObject(sceneInstance->root);
 
-			RightClickMenuContextWindow();
+			if (!ScriptUI::scene().Playing()) RightClickMenuContextWindow();
 		}
 		
 		
@@ -59,7 +60,7 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		if (ImGui::IsItemClicked()) { GetSelectedNode(go); }
 		if (ImGui::IsItemHovered()) { toReturn = go; }
 
-		RightClickMenuContextItem(go);
+		if (!ScriptUI::scene().Playing()) RightClickMenuContextItem(go);
 
 #pragma region Drag n Drop
 		//Drag
@@ -67,7 +68,7 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		{
 			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None))
 			{
-				ImGui::SetDragDropPayload("Nodes", go, sizeof(GameObject));
+				ImGui::SetDragDropPayload("Nodes", go->uuid.c_str(), go->uuid.size()+1);
 				ImGui::Text(go->name.c_str());
 				dropGO = go;
 				ImGui::EndDragDropSource();
@@ -77,9 +78,9 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		//Drop
 		if (ImGui::BeginDragDropTarget())
 		{
-			if (ImGui::AcceptDragDropPayload("Nodes"))
+			if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 			{
-				if (dropGO != nullptr) dropGO->SetParent(go);
+				if (!ScriptUI::scene().Playing()) if (auto node=Scripts::find(sceneInstance->root,static_cast<const char*>(payload->Data))) node->SetParent(go);
 
 				dropGO = nullptr;
 			}

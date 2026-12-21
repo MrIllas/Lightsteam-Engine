@@ -9,8 +9,8 @@
 		<Fullscreen value="false" />
 		<Borderless value="false" />
 		<Resizable value="true" />
-		<Maximized value="true" />
-		<Resolution Width="1920" Height="1057" />
+		<Maximized value="false" />
+		<Resolution Width="1600" Height="900" />
 	</NativeWindow>
 	<Renderer3D>
 		<Vsync value="false" />
@@ -24,13 +24,14 @@
 	</Renderer3D>
 	<Editor>
 		<Configuration value="true" />
-		<About value="true" />
+		<About value="false" />
 		<Console value="true" />
 		<Scene value="true" />
-		<Game value="false" />
+		<Game value="true" />
 		<Hierarchy value="true" />
 		<Inspector value="true" />
 		<Library value="true" />
 		<ColorMode value="1" />
+		<CodeEditor value="false" showWhitespace="false" />
 	</Editor>
 </config>

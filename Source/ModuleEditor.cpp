@@ -3,9 +3,8 @@
 
 #include "Application.h"
 #include "NativeWindow/NativeWindowProperties.h"
-#include "ModuleRenderer3D.h"
-#include "ModuleInput.h"
-#include "ModuleScene.h"
+#include "ModuleResources.h"
+#include "MeshImporter.h"
 
 #include "Window.h"
 #include "WindowAbout.h"
@@ -16,11 +15,10 @@
 #include "WindowHierarchy.h"
 #include "WindowInspector.h"
 #include "WindowLibrary.h"
-#include "WindowShaderText.h"
+#include "WindowCodeEditor.h"
 
 #include "GameTime.h"
 
-#include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include "ImGui/imgui_impl_sdl3.h"
 #include "Graphics.h"
 #include "imgui_impl_vulkan.h"
@@ -30,11 +28,6 @@
 
 
 #pragma region EditorProperties
-EditorProperties::EditorProperties()
-{
-	requestShaderTextUuid = "NULL";
-}
-
 EditorProperties* EditorProperties::Instance()
 {
 	if (instance == nullptr) instance = new EditorProperties();
@@ -59,17 +52,6 @@ void EditorProperties::SwitchColorMode() {
 	}
 }
 
-void EditorProperties::RequestShaderTextSwitch(std::string shaderResourceUuid)
-{
-	requestShaderTextSwitch = true;
-	requestShaderTextUuid = shaderResourceUuid;
-}
-
-void EditorProperties::ForceClose()
-{
-	requestShaderTextSwitch = true;
-}
-
 EditorProperties* EditorProperties::instance = nullptr;
 
 #pragma endregion Editor Properties Singleton Struct
@@ -86,6 +68,8 @@ ModuleEditor::~ModuleEditor()
 
 bool ModuleEditor::Init()
 {
+	MeshImporter::Init();
+	App->resources->importModel = MeshImporter::ImportToLibrary;
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	LOG(LOG_TYPE::ENGINE, "INIT: ImGui.")
@@ -113,6 +97,7 @@ bool ModuleEditor::Init()
 
 bool ModuleEditor::Start()
 {
+	buildWindow.init();
 	windowViewPoolOff = 1;
 
 	//Create Windows
@@ -124,6 +109,8 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowHierarchy());
 	windows.emplace_back(new WindowInspector());
 	windows.emplace_back(new WindowLibrary());
+	eProps->codeEditor = new WindowCodeEditor(*App);
+	windows.emplace_back(eProps->codeEditor);
 		//Always last on this order
 	windows.emplace_back(new WindowAbout());
 
@@ -133,11 +120,6 @@ bool ModuleEditor::Start()
 		windows[i]->Start();
 	}
 
-	//Start Special windows
-	windowShaderText = new WindowShaderText();
-	windowShaderText->Start();
-
-	//
 	Graphics::initUI();
 
 	return true;
@@ -145,6 +127,8 @@ bool ModuleEditor::Start()
 
 bool ModuleEditor::CleanUp()
 {
+	MeshImporter::CleanUp();
+	App->canQuit = nullptr;
 	Graphics::shutdownUI();
 	ImGui::DestroyContext();
 
@@ -154,7 +138,7 @@ bool ModuleEditor::CleanUp()
 		RELEASE(windows[i]);
 	}
 
-	RELEASE(windowShaderText);
+	eProps->codeEditor = nullptr;
 
 	//Delete Editor Properties
 	eProps->Delete();
@@ -180,12 +164,16 @@ void ModuleEditor::DrawEditorGui()
 {
 	BeginRender();
 
+	// Script builds, disk changes and exit prompts also run with Code Editor hidden.
+	eProps->codeEditor->PollProject();
+
 	//Menus
 	MainMenuBar();
 	SubMenuBar();
-	RequestSwitchHandler();
+	Scripts::gameFocused=false;
 	UpdateWindows();
-	FileDialogMenu();
+	eProps->codeEditor->Dialogs();
+	buildWindow.draw(*App->scene);
 
 	//Demo
 	//ImGui::ShowDemoWindow();
@@ -198,6 +186,7 @@ void ModuleEditor::BeginRender()
 {
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
+	ScriptUI::testInput();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
@@ -226,27 +215,7 @@ void ModuleEditor::MainMenuBar()
 		//FILE
 		if (ImGui::BeginMenu("File"))
 		{
-			if (ImGui::MenuItem("New Scene"))
-			{
-				App->scene->NewScene();
-			}
-
-			if (ImGui::MenuItem("Save Scene"))
-			{
-				App->scene->SaveScene();
-			}
-
-			if (ImGui::MenuItem("Load Scene"))
-			{
-				//ImGuiFileDialog::OpenModal
-				ImGuiFileDialogFlags flags = ImGuiFileDialogFlags_DisableCreateDirectoryButton;
-				flags |= ImGuiFileDialogFlags_DontShowHiddenFiles;
-				flags |= ImGuiFileDialogFlags_ReadOnlyFileNameField;
-				IGFD::FileDialogConfig config;
-				config.flags = flags;
-				ImGuiFileDialog::Instance()->OpenDialog("ChooseSceneFile", "Choose a scene file", ".sc", config);
-			}
-
+			buildWindow.fileMenu(*App->scene);
 			if (ImGui::MenuItem("Exit", "ALT+F4"))
 			{
 				App->StopEngine();
@@ -301,76 +270,52 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (ImGui::Button("Play##Toolbar1", btnSize))
 			{
-				GameTime::Play();
-				windows[windowGameCount]->enabled = true;
-				ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
+				if (ScriptUI::control(Authoring::Control::Play)) {
+					windows[windowGameCount]->enabled = true;
+					ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
+				}
 			}
 		}
 		else
 		{
 			if (ImGui::Button("Stop##Toolbar1", btnSize))
 			{
-				GameTime::Stop();
+				ScriptUI::control(Authoring::Control::Stop);
 			}
 		}
 		
 		ImGui::SameLine();
 
+		ImGui::BeginDisabled(GameTime::IsStopped());
 		if (GameTime::IsPaused())
 		{
 			if (ImGui::Button("Unpause##Toolbar1", btnSize))
 			{
-				GameTime::Unpause();
+				ScriptUI::control(Authoring::Control::Resume);
 			}	
 		}
 		else
 		{
 			if (ImGui::Button("Pause##Toolbar1", btnSize))
 			{
-				GameTime::Pause();
+				ScriptUI::control(Authoring::Control::Pause);
 			}
 		}
 		
 		ImGui::SameLine();
 
+		ImGui::BeginDisabled(!GameTime::IsPaused());
 		if (ImGui::Button("Tick##Toolbar1", btnSize))
 		{
-			GameTime::Tick(Time::Instance()->frameTime);
+			ScriptUI::control(Authoring::Control::Tick);
 		}
+		ImGui::EndDisabled();
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		auto status=Authoring::project().status();
+		ImGui::TextDisabled("C#  %s",status.value("state","").c_str());
 
 		ImGui::End();
-	}
-}
-
-void ModuleEditor::FileDialogMenu()
-{
-	std::string filePath = "Library/Scenes/";
-	
-	
-	//Display
-	if (ImGuiFileDialog::Instance()->Display("ChooseSceneFile", 32, ImVec2({400, 400})))
-	{
-		//On ok.
-		if (ImGuiFileDialog::Instance()->IsOk())
-		{
-			filePath += ImGuiFileDialog::Instance()->GetCurrentFileName();
-			
-
-			App->scene->LoadScene(filePath);
-		}
-
-		ImGuiFileDialog::Instance()->Close();
-	}
-
-}
-
-void ModuleEditor::RequestSwitchHandler()
-{
-	if (eProps->GetShaderTextRequest())
-	{
-		windowShaderText->enabled = !windowShaderText->enabled;
-
-		if (windowShaderText->enabled) windowShaderText->SetResource(eProps->GetShaderTextRequestUuid());
 	}
 }
 
@@ -385,11 +330,6 @@ void ModuleEditor::UpdateWindows()
 		}
 	}
 
-	//Special Windows
-	if (windowShaderText->enabled)
-	{
-		windowShaderText->Update();
-	}
 }
 #pragma endregion Gui Elements of the editor
 
@@ -399,10 +339,11 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		windows[i]->enabled = load.child(windows[i]->name.c_str()).attribute("value").as_bool();
+		windows[i]->enabled = load.child(windows[i]->SettingsKey()).attribute("value").as_bool();
 	}
 
 	//Editor Properties
+	eProps->codeEditor->showWhitespace = load.child(eProps->codeEditor->SettingsKey()).attribute("showWhitespace").as_bool(true);
 	eProps->colorMode = (COLORMODE) load.child("ColorMode").attribute("value").as_int();
 	eProps->SwitchColorMode();
 }
@@ -411,7 +352,15 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		save.child(windows[i]->name.c_str()).attribute("value") = windows[i]->enabled;
+		auto node = save.child(windows[i]->SettingsKey());
+		if (!node) node = save.append_child(windows[i]->SettingsKey());
+		if (!node.attribute("value")) node.append_attribute("value");
+		node.attribute("value") = windows[i]->enabled;
+		if (windows[i] == eProps->codeEditor)
+		{
+			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");
+			node.attribute("showWhitespace") = eProps->codeEditor->showWhitespace;
+		}
 	}
 
 	save.child("ColorMode").attribute("value") = (int)eProps->colorMode;

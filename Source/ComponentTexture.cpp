@@ -1,5 +1,5 @@
 #include "Graphics.h"
-#include "CompTexture.h"
+#include "ComponentTexture.h"
 #include <stdint.h>
 
 #include "TextureImporter.h"
@@ -13,7 +13,7 @@
 
 
 
-CompTexture::CompTexture(GameObject* owner, std::string uuid) : Component(owner, uuid)
+ComponentTexture::ComponentTexture(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = TESTING;
 
@@ -23,7 +23,7 @@ CompTexture::CompTexture(GameObject* owner, std::string uuid) : Component(owner,
 	checkersTexture = TextureImporter::checkers;
 }
 
-CompTexture::~CompTexture()
+ComponentTexture::~ComponentTexture()
 {
 	if (!texture.resUuid.empty())
 	{
@@ -36,17 +36,17 @@ CompTexture::~CompTexture()
 	}
 }
 
-void CompTexture::Init()
+void ComponentTexture::Init()
 {
 	checkersTexture = TextureImporter::checkers;
 }
 
-void CompTexture::Update()
+void ComponentTexture::Update()
 {
 	if (!active) return;
 }
 
-void CompTexture::UpdateGUI()
+void ComponentTexture::UpdateGUI()
 {
 	ImGui::NewLine();
 	ImGui::Checkbox("Checkers Texture", &isCheckers);
@@ -84,7 +84,7 @@ void CompTexture::UpdateGUI()
 	ImGui::Text(txt.c_str());
 }
 
-void CompTexture::TextureDrop()
+void ComponentTexture::TextureDrop()
 {
 	ImGui::ImageButton("texture.id", Graphics::uiTexture(texture.id), { 100, 100 });
 
@@ -115,23 +115,23 @@ void CompTexture::TextureDrop()
 	}
 }
 
-void CompTexture::SetTexture(Texture texture)
+void ComponentTexture::SetTexture(Texture texture)
 {
 	this->texture = texture;
 }
 
-void CompTexture::SetTexture(unsigned int id, std::string path)
+void ComponentTexture::SetTexture(unsigned int id, std::string path)
 {
 	this->texture.id = id;
 	this->texture.path = path;
 }
 
-void CompTexture::SetTextureUuid(std::string uuid)
+void ComponentTexture::SetTextureUuid(std::string uuid)
 {
 	this->texture.resUuid = uuid;
 }
 
-Texture CompTexture::GetTexture()
+Texture ComponentTexture::GetTexture()
 {
 	if (!Graphics::isTexture(this->texture.id))
 	{
@@ -144,7 +144,7 @@ Texture CompTexture::GetTexture()
 }
 
 #pragma region Save/Load
-nlohmann::ordered_json CompTexture::SaveUnique(nlohmann::JsonData data)
+nlohmann::ordered_json ComponentTexture::SaveUnique(nlohmann::JsonData data)
 {
 	data.SetString("Path", texture.path);
 	data.SetString("Texture Uuid", texture.resUuid);
@@ -154,7 +154,7 @@ nlohmann::ordered_json CompTexture::SaveUnique(nlohmann::JsonData data)
 	return data.data;
 }
 
-void CompTexture::LoadUnique(nlohmann::JsonData data)
+void ComponentTexture::LoadUnique(nlohmann::JsonData data)
 {
 	std::string texToLoad(data.GetString("Path"));
 

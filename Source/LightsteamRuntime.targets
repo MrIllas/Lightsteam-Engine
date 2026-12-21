@@ -1,0 +1,15 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Target Name="CopyX64Runtime" AfterTargets="Build" Condition="'$(Platform)'=='x64'">
+    <ItemGroup>
+      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Vulkan\libx64\shaderc_shared.dll" />
+      <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL\lib\x64\*.dll" />
+      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
+      <X64Runtime Include="$(MSBuildThisFileDirectory)External\PhysFS\libx64\*.dll" />
+      <X64Runtime Include="$(MSBuildThisFileDirectory)External\DevIL\libx64\*.dll" Exclude="$(MSBuildThisFileDirectory)External\DevIL\libx64\ILUT.dll" />
+      <PlayerNotice Include="$(MSBuildThisFileDirectory)..\Licences\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(X64Runtime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(PlayerNotice)" DestinationFolder="$(OutDir)Licences\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\LICENSE" DestinationFiles="$(OutDir)Licences\Lightsteam.txt" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

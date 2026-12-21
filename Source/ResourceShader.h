@@ -25,7 +25,6 @@ public:
 
 public:
 	uint binaryFormat = 0;
-	bool isOpenOnEditor = false;
 
 private:
 	Shader* shader = nullptr;

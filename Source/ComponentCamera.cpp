@@ -1,9 +1,9 @@
 #include <algorithm>
-#include "CompCamera.h"
+#include "ComponentCamera.h"
 
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
-#include "CompTransform.h"
+#include "ComponentTransform.h"
 
 #include "Renderer.h"
 #include "MeshRenderer.h"
@@ -11,7 +11,7 @@
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
 
-CompCamera::CompCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
+ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CAMERA;
 
@@ -28,10 +28,10 @@ CompCamera::CompCamera(GameObject* owner, std::string uuid) : Component(owner, u
 	camInstance->gameCameras.emplace_back(this);
 
 	numOfMeshes = 0;
-	SetFustrumBox();
+	if (camInstance->editorCamera.renderer) SetFustrumBox();
 }
 
-CompCamera::~CompCamera()
+ComponentCamera::~ComponentCamera()
 {
 	auto& cameras = camInstance->gameCameras;
 	auto found = std::find(cameras.begin(), cameras.end(), this);
@@ -48,40 +48,51 @@ CompCamera::~CompCamera()
 		}
 	}
 
-	RELEASE(frustumMesh->mesh);
+	if (frustumMesh) RELEASE(frustumMesh->mesh);
 	RELEASE(frustumMesh);
 }
 
-void CompCamera::Init()
+void ComponentCamera::Init()
 {
 
 }
 
-void CompCamera::Update()
+void ComponentCamera::SyncTransform()
 {
-	CompTransform* transform = owner->GetComponent<CompTransform>(TRANSFORM);
+    if (auto t=owner->GetComponent<ComponentTransform>(TRANSFORM)) {
+        auto world=t->GetWorldMatrix().Transposed();
+        auto m=camera.frustum.WorldMatrix();
+        auto q=t->GetRotationAsQuat();
+        for (auto p=owner->parent; p; p=p->parent) {
+            auto parent=p->GetComponent<ComponentTransform>(TRANSFORM);
+            if (!parent) break;
+            q=parent->GetRotationAsQuat()*q;
+        }
+        m.SetRotatePart(q);
+        camera.frustum.SetWorldMatrix(m);
+        camera.Position=camera.Reference=camera.frustum.pos=world.TranslatePart();
+    }
+}
+
+void ComponentCamera::Update()
+{
+	ComponentTransform* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
 	
 	if (transform != nullptr)
 	{
 
-		float4x4 aux = camera.frustum.WorldMatrix();
-		aux.SetRotatePart(transform->GetRotationAsQuat());
-		camera.frustum.SetWorldMatrix(aux.Float3x4Part());
-
-		camera.Position = transform->position;
-		camera.Reference = transform->position;
-		camera.frustum.pos = transform->position;
+		SyncTransform();
 
 		//Frustum Mesh Debug
 		if (frustumMesh == nullptr) return;
 		frustumMesh->model = transform->GetWorldMatrix();
-		camInstance->editorCamera.renderer->QueueDebug(frustumMesh);
+		if (auto editor = camInstance->editorCamera.renderer) editor->QueueDebug(frustumMesh);
 	}
 
 	if (camera.renderer != nullptr) numOfMeshes = camera.renderer->numOfMeshes;
 }
 
-void CompCamera::UpdateGUI()
+void ComponentCamera::UpdateGUI()
 {
 	if (isMainCamera) ImGui::Text("Im the main 'Game' camera!");
 
@@ -93,7 +104,7 @@ void CompCamera::UpdateGUI()
 
 }
 
-void CompCamera::SetFustrumBox()
+void ComponentCamera::SetFustrumBox()
 {
 	Meshe mesh;
 	float3 cornersArr[8];
@@ -124,14 +135,14 @@ void CompCamera::SetFustrumBox()
 }
 
 #pragma region Save/Load
-nlohmann::ordered_json CompCamera::SaveUnique(nlohmann::JsonData data)
+nlohmann::ordered_json ComponentCamera::SaveUnique(nlohmann::JsonData data)
 {
 	data.SetBool("Main_camera", isMainCamera);
 
 	return data.data;
 }
 
-void CompCamera::LoadUnique(nlohmann::JsonData data)
+void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 {
 	if (!data.GetBool("Main_camera")) return;
 	auto& cameras = camInstance->gameCameras;

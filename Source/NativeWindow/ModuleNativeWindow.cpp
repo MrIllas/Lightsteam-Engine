@@ -1,5 +1,6 @@
 #include "../Graphics.h"
 #include "../Application.h"
+#include "../GameConfig.h"
 #include "ModuleNativeWindow.h"
 #include "NativeWindowProperties.h"
 
@@ -28,7 +29,17 @@ bool ModuleNativeWindow::Init()
 	else
 	{
 		LOG(LOG_TYPE::ENGINE, "INIT: SDL Vulkan window.");
-		// Create the native window.
+		if (auto game = App->game) {
+            nativeWindowProps->title = game->product;
+            nativeWindowProps->w = game->width;
+            nativeWindowProps->h = game->height;
+            nativeWindowProps->wMin = 320;
+            nativeWindowProps->hMin = 180;
+            if (game->mode == "Fullscreen") nativeWindowProps->flags |= SDL_WINDOW_FULLSCREEN;
+            else if (game->mode == "Borderless") nativeWindowProps->flags |= SDL_WINDOW_BORDERLESS;
+            else nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE;
+        }
+        // Create the native window.
 		nativeWindowProps->window = SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w, nativeWindowProps->h, nativeWindowProps->flags);
 
 		if(nativeWindowProps->window == NULL)

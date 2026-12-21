@@ -1,7 +1,7 @@
 #include "Renderer.h"
 
 #include "GameObject.h"
-#include "CompMeshRenderer.h"
+#include "ComponentMeshRenderer.h"
 #include "ShaderManager.h"
 
 #include "FrameBuffer.h"
@@ -87,7 +87,7 @@ void Renderer::PostUpdate()
 }
 #pragma endregion Renderer Update Phases
 
-void Renderer::QueueMesh(CompMeshRenderer* mesh)
+void Renderer::QueueMesh(ComponentMeshRenderer* mesh)
 {
 	if (owner->ContainsBBox(mesh->GetAABB())) //Checks if mesh is inside the render's camera frustum
 	{

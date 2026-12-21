@@ -1,8 +1,9 @@
 #include "ResourceMaterial.h"
+#include "GameConfig.h"
 
 #include "JsonUtils.h"
 #include <fstream>
-#include "CompMaterial.h"
+#include "ComponentMaterial.h"
 #include "Material.h"
 
 ResourceMaterial::ResourceMaterial(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MATERIAL)
@@ -16,10 +17,10 @@ ResourceMaterial::~ResourceMaterial()
 
 void ResourceMaterial::CleanInstance()
 {
-	if (compRef != nullptr)
+	if (componentRef != nullptr)
 	{
-		compRef->clear();
-		RELEASE(compRef);
+		componentRef->clear();
+		RELEASE(componentRef);
 	}
 
 	if (material != nullptr)
@@ -31,13 +32,13 @@ void ResourceMaterial::CleanInstance()
 
 void ResourceMaterial::PlanDelete()
 {
-	if (compRef == nullptr) return;
-	for (int i = 0; i < compRef->size(); ++i)
+	if (componentRef == nullptr) return;
+	for (int i = 0; i < componentRef->size(); ++i)
 	{
-		compRef->at(i)->material = nullptr;
-		compRef->at(i) = nullptr;
+		componentRef->at(i)->material = nullptr;
+		componentRef->at(i) = nullptr;
 	}
-	compRef->clear();
+	componentRef->clear();
 }
 
 void ResourceMaterial::ImportToLibrary(Material* material)
@@ -89,40 +90,40 @@ void ResourceMaterial::ImportToLibrary(Material* material)
 	RELEASE(this->material);
 }
 
-void ResourceMaterial::ImportFromLibrary(CompMaterial* comp)
+void ResourceMaterial::ImportFromLibrary(ComponentMaterial* component)
 {
-	std::ifstream source(libraryFile, std::ios::binary);
+	auto source = GameFiles::load(libraryFile);
 	nlohmann::JsonData data;
 	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
 	if (!data.data.is_object())
 	{
 		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", libraryFile.c_str());
-		comp->material = nullptr;
+		component->material = nullptr;
 		return;
 	}
 	this->material = new Material("Material");
 	this->material->Load(data);
 	this->material->uuid = uuid;
-	SetMaterialToComp(comp);
+	SetMaterialToComponent(component);
 }
 
-void ResourceMaterial::SetMaterialToComp(CompMaterial* comp)
+void ResourceMaterial::SetMaterialToComponent(ComponentMaterial* component)
 {
-	comp->material = this->material;
+	component->material = this->material;
 	IncreaseRC();
 
-	if(compRef == nullptr) compRef = new std::vector<CompMaterial*>();
+	if(componentRef == nullptr) componentRef = new std::vector<ComponentMaterial*>();
 
-	compRef->push_back(comp);
+	componentRef->push_back(component);
 }
 
-void ResourceMaterial::RemoveMaterialFromComp(CompMaterial* comp)
+void ResourceMaterial::RemoveMaterialFromComponent(ComponentMaterial* component)
 {
-	auto it = std::find(compRef->begin(), compRef->end(), comp);
+	auto it = std::find(componentRef->begin(), componentRef->end(), component);
 	
-	if (it != compRef->end())
+	if (it != componentRef->end())
 	{
-		compRef->erase(it);
+		componentRef->erase(it);
 	}
 
 	DecreaseRC();

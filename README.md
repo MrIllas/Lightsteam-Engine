@@ -12,9 +12,9 @@ Robert Recordà i Illas [(MrIllas)](https://github.com/MrIllas)
 
 Lightsteam Engine targets Windows x64. Install a graphics driver with Vulkan 1.3, dynamic rendering and presentation support. The build includes the required SDK headers and libraries. See [Vulkan rendering and validation](docs/Vulkan.md) for shader compatibility and GPU tests.
 
-1. Open `LightsteamEngine.sln` with Visual Studio 2026, the v145 C++ tools, ATL and the Windows SDK.
+1. Install a .NET 10 or later SDK with .NET 10 targeting support and open `LightsteamEngine.sln` with Visual Studio 2026, the v145 C++ tools, ATL and the Windows SDK. The first build restores the Windows x64 runtime packs and Roslyn from NuGet.
 2. Select the `Debug` or `Release` configuration and the `x64` platform.
-3. Build the project.
+3. Build the solution. This creates LightsteamCore, the editor and LightsteamPlayer.
 4. Run `Run-x64.bat` from the repository root. It starts the Release build by default, or pass `Debug` to run the Debug build, from `Output\dev`, where the engine expects its assets and configuration. When debugging from Visual Studio, the project already sets `Output\dev` as the working directory.
 
 To build from a Developer Command Prompt:
@@ -25,12 +25,24 @@ msbuild LightsteamEngine.sln /m /p:Configuration=Release /p:Platform=x64
 
 The x64 build copies its runtime DLLs beside the executable. Dependency versions and build notes are listed in [the x64 dependency notes](Source/External/X64-DEPENDENCIES.md).
 
+## C# gameplay
+
+Open **View > Code Editor**. In the editor, choose **File > New behaviour...**, then **Scripts > Compile Scripts**. Select a camera or mesh and attach the new behaviour with **Add Component**. Press Play and click the Game view for keyboard input. Stop restores the authored scene. The editor includes its compiler and runtime. Game builds include their own runtime when scripts are present.
+
+See [C# authoring, API and deployment](docs/Scripting.md) and [authoring services and tests](docs/ScriptingArchitecture.md). Gameplay code is trusted and executes in process.
+
+## Exporting a game
+
+Save a scene with an active game camera, then open **File > Build Settings** (Ctrl+Shift+B). Add the scene, choose a product name and select **Build and Run** (Ctrl+B). The first checked scene starts the game. Exports default to `Output/dev/Builds` when using the standard launcher.
+
+See [Building a Windows game](docs/BuildingGames.md) for the package layout, command line, settings and tests.
+
 ## Features
 
 Version 0.3 - CURRENT VERSION: 
  - New resource Material and Shader.
  - New "Component Material".
- - In-engine GLSL shader editor.
+ - Dockable Code Editor with shared GLSL and C# tabs.
  - Combined Vertex and Fragment code in one code file compilation.
  - Inspector real-time uniform editing.
  - Use of shader binaries and library import.
@@ -71,7 +83,7 @@ Version 0.1:
 When importing a model to the library, the default shader will be automatically applied to its material(if there is one in the model's FBX).
 Every ".shader" file created inside the editor starts with a basic template containing the most basic configuration. The template is the same default shader used by the engine every time a new FBX is imported to the library (in case it contains a material).
 
-You can see the default shader inside the engine's GLSL editor [HERE](https://raw.githubusercontent.com/MrIllas/Lightsteam-Engine/main/docs/default_shader_editor.png)
+You can see the default shader inside the GLSL editor [HERE](https://raw.githubusercontent.com/MrIllas/Lightsteam-Engine/main/docs/default_shader_editor.png)
 
 ### Shader file creation
  1. Right click inside the assets window.
@@ -82,7 +94,7 @@ You can see the default shader inside the engine's GLSL editor [HERE](https://ra
  ![Shader creation](docs/shader_creation.png)
  
  ### Shader editing
-  1. Double-click a shader to open the GLSL editor.
+  1. Double-click a shader in the Library to open it in **View > Code Editor**.
   2. Edit the shader.
   3. Ctrl+S or File->Save to save and compile the shader.
    * Check the console in case of compilation error.
@@ -108,12 +120,12 @@ You can see the default shader inside the engine's GLSL editor [HERE](https://ra
  6. In the combo menu select the desired Shader.
  7. Click 'SAVE' to save the configuration of that material.
 
-### GLSL editor controls
+### Code Editor controls
  - Saving and compiling: File->Save or CTRL+S to save.
  - Themes:
  	- View->Dark palette.
 	- View->Light palette.
-	- View->Blue palette.
+	- View->Retro blue palette.
  - Undo: Edit->Undo or Ctrl+Z.
  - Redo: Edit->Redo or Ctrl+Y.
  - Copy: Edit->Copy or Ctrl+C.

@@ -6,7 +6,7 @@
 #include "MathGeoLib/include/Geometry/LineSegment.h"
 
 class GameObject;
-class CompCamera;
+class ComponentCamera;
 class MeshRenderer;
 struct CameraProperties;
 
@@ -58,8 +58,25 @@ public:
 
 	void NewScene();
 
-	void SaveScene();
-	void LoadScene(std::string filePath);
+	bool SaveScene(const std::string& path);
+    bool LoadScene(const std::string& path);
+    bool RequestBuildScene(size_t index);
+    bool RequestBuildScene(const std::string& name);
+    void Play(std::vector<std::string> scenes, const std::string& assembly);
+    void Stop();
+    void Step(float delta, bool tick = false);
+    GameObject* Authored() const { return authored ? authored : sProps->root; }
+    const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
+    bool Playing() const { return authored != nullptr; }
+    std::vector<std::string> included;
+private:
+    GameObject* authored = nullptr;
+    std::string authoredPath;
+    int cameraIndex = -1;
+    std::vector<ComponentCamera*> cameras;
+public:
+    const std::string& CurrentPath() const { return currentPath; }
+    const std::string& LastError() const { return lastError; }
 
 private:
 	void InitGameObjects(GameObject* go);
@@ -70,6 +87,7 @@ private:
 	void SceneControls();
 
 private:
+	std::string currentPath, lastError;
 	SceneProperties* sProps = nullptr;
 	CameraProperties* cProps = nullptr;
 

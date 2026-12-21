@@ -121,6 +121,7 @@ bool LibraryManager::RemoveFile(std::string filePath)
 
 	int num = PHYSFS_delete(filePath.c_str());
 	LOG(LOG_TYPE::SUCCESS, "SUCCESS: File '%s' deleted. %i", filePath.c_str(), num);
+	return num != 0;
 }
 
 std::string LibraryManager::GetFilename(std::string file, bool extension)
@@ -189,7 +190,7 @@ uint LibraryManager::Load(std::string filePath, char** buffer)
 
 	PHYSFS_sint64 size = PHYSFS_fileLength(fsFile);
 
-	if (size > 0)
+	if (size > 0 && size <= 0x7fffffff)
 	{
 		*buffer = new char[size + 1];
 		toReturn = (uint) PHYSFS_readBytes(fsFile, *buffer, size);
@@ -198,7 +199,8 @@ uint LibraryManager::Load(std::string filePath, char** buffer)
 		{
 			LOG(LOG_TYPE::ERRO, "File System error while reading from file '%s': %s", filePath.c_str(), PHYSFS_getLastError());
 			RELEASE_ARRAY(*buffer);
-			return toReturn;
+			PHYSFS_close(fsFile);
+			return 0;
 		}
 		else
 		{

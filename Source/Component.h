@@ -10,10 +10,11 @@ enum CO_TYPE
 	MATERIAL,
 	CAMERA,
 	TESTING,
+	SCRIPT,
 	LAST
 };
 
-inline const char* CompTypeToString(CO_TYPE type)
+inline const char* ComponentTypeToString(CO_TYPE type)
 {
 	switch (type)
 	{
@@ -22,6 +23,8 @@ inline const char* CompTypeToString(CO_TYPE type)
 		case MATERIAL: return "Material";
 		case CAMERA: return "Camera";
 		case TESTING: return "Testing";
+		case SCRIPT: return "Script";
+		default: return "Unknown";
 	}
 }
 

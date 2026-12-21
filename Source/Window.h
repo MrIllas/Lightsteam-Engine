@@ -19,6 +19,9 @@ public:
 
 	virtual void Update(){};
 
+	// XML element names cannot contain the spaces used in window titles.
+	virtual const char* SettingsKey() const { return name.c_str(); }
+
 public:
 
 	bool enabled = false;

@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "GameConfig.h"
 #include "ModuleFileSystem.h"
 #include <SDL3/SDL.h>
 
@@ -6,14 +7,13 @@
 
 #include "LibraryFolder.h"
 #include "LibraryManager.h"
-#include "MeshImporter.h"
 #include "TextureImporter.h"
 
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
-#include "CompMeshRenderer.h"
-#include "CompTexture.h"
+#include "ComponentMeshRenderer.h"
+#include "ComponentTexture.h"
 
 
 #pragma region FileSystemProperties
@@ -53,10 +53,14 @@ ModuleFileSystem::~ModuleFileSystem()
 
 bool ModuleFileSystem::Init()
 {
-	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
+	if (App->game) {
+        textImp = new TextureImporter();
+        return PHYSFS_init(nullptr) && LibraryManager::AddPath(
+            App->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
+    }
+    SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
 
 
-	meshImp = new MeshImporter();
 	textImp = new TextureImporter();
 
 	fsProps = FileSystemProperties::Instance();
@@ -69,28 +73,16 @@ bool ModuleFileSystem::Init()
 	return true;
 }
 
-bool ModuleFileSystem::Start()
-{
-	bool ret = true;
-
-
-	meshImp->Init();
-
-	return ret;
-}
-
 bool ModuleFileSystem::CleanUp()
 {
 	bool ret = true;
 
 	LibraryManager::CleanUp();
 
-	meshImp->CleanUp();
 
-	if (fsProps->rootFolder != nullptr) RELEASE(fsProps->rootFolder);
+	if (fsProps && fsProps->rootFolder != nullptr) RELEASE(fsProps->rootFolder);
 	RELEASE(fsProps);
 
-	RELEASE(meshImp);
 	RELEASE(textImp);
 
 	return ret;
@@ -128,6 +120,7 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 
 	switch (str2int(extension.c_str()))
 	{
+		case str2int("cs"):
 		case str2int("fbx"):
 		case str2int("dds"):
 		case str2int("png"):

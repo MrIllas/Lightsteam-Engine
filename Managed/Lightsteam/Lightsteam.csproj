@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="Microsoft.NETCore.App.Runtime.win-x64" Version="[10.0.16]" />
+    <PackageDownload Include="Microsoft.NETCore.App.Host.win-x64" Version="[10.0.16]" />
+  </ItemGroup>
+  <Target Name="StageRuntime" AfterTargets="Build" Condition="'$(StageDir)' != ''">
+    <PropertyGroup>
+      <Pack>$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64/10.0.16/</Pack>
+      <Runtime>$(Pack)runtimes/win-x64/</Runtime>
+    </PropertyGroup>
+    <ItemGroup>
+      <Framework Include="$(Runtime)native/*;$(Runtime)lib/net10.0/*" Exclude="$(Runtime)native/hostfxr.dll" />
+      <Headers Include="$(NuGetPackageRoot)microsoft.netcore.app.host.win-x64/10.0.16/runtimes/win-x64/native/*.h" />
+      <Notices Include="$(Pack)LICENSE.TXT;$(Pack)THIRD-PARTY-NOTICES.TXT" />
+    </ItemGroup>
+    <Copy SourceFiles="@(Framework)" DestinationFolder="$(StageDir)/DotNet/shared/Microsoft.NETCore.App/10.0.16" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(Runtime)native/hostfxr.dll" DestinationFolder="$(StageDir)/DotNet/host/fxr/10.0.16" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(Headers)" DestinationFolder="$(StageDir)/../Hosting" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(Notices)" DestinationFolder="$(StageDir)/Licences/DotNet" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(TargetPath);$(TargetDir)Lightsteam.pdb;$(TargetDir)Lightsteam.runtimeconfig.json;$(TargetDir)Lightsteam.deps.json" DestinationFolder="$(StageDir)/Managed" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -1,4 +1,4 @@
-#include "CompMaterial.h"
+#include "ComponentMaterial.h"
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
@@ -13,34 +13,51 @@
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
 
-CompMaterial::CompMaterial(GameObject* owner, std::string uuid) : Component(owner, uuid)
+ComponentMaterial::ComponentMaterial(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = MATERIAL;
 
 	resInstance = ResourceProperties::Instance();
 }
 
-CompMaterial::~CompMaterial()
+void ComponentMaterial::Isolate()
 {
+	if (isolated || !material) return;
+	auto resource = static_cast<ResourceMaterial*>(resInstance->resources.at(material->uuid));
+	auto copy = std::make_unique<Material>();
+	nlohmann::JsonData data;
+	data.SetString("Name", material->name);
+	data.SetString("UUID", material->uuid);
+	if (auto shader = material->GetShader()) data.SetString("Shader Uuid", shader->uuid);
+	for (auto* uniform : material->uniforms) data.data["Uniforms"].push_back(uniform->GetJSON());
+	copy->Load(data);
+	resource->RemoveMaterialFromComponent(this);
+	material = copy.release();
+	isolated = true;
+}
+
+ComponentMaterial::~ComponentMaterial()
+{
+	if (isolated) { delete material; return; }
 	if (!material) return;
 	auto& resources = ResourceProperties::Instance()->resources;
 	auto found = resources.find(material->uuid);
 	if (found != resources.end() && found->second)
-		static_cast<ResourceMaterial*>(found->second)->RemoveMaterialFromComp(this);
+		static_cast<ResourceMaterial*>(found->second)->RemoveMaterialFromComponent(this);
 }
 
-void CompMaterial::Init()
+void ComponentMaterial::Init()
 {
 	//resInstance = ResourceProperties::Instance();
 }
 
-void CompMaterial::Update()
+void ComponentMaterial::Update()
 {
 
 }
 
 #pragma region GUI Related
-void CompMaterial::UpdateGUI()
+void ComponentMaterial::UpdateGUI()
 {
 	UpdateDragDrop();
 	ShaderSelectorCombo();
@@ -48,7 +65,7 @@ void CompMaterial::UpdateGUI()
 	ShaderCustomGUI();
 }
 
-void CompMaterial::UpdateDragDrop()
+void ComponentMaterial::UpdateDragDrop()
 {
 	std::string btnTxt = "EMPTY";
 
@@ -69,7 +86,7 @@ void CompMaterial::UpdateDragDrop()
 				if (this->material != nullptr)
 				{
 					ResourceMaterial* delRes = (ResourceMaterial*) ResourceProperties::Instance()->resources.at(material->uuid);
-					delRes->RemoveMaterialFromComp(this);
+					delRes->RemoveMaterialFromComponent(this);
 
 				}
 				//Import
@@ -79,7 +96,7 @@ void CompMaterial::UpdateDragDrop()
 				}
 				else
 				{
-					res->SetMaterialToComp(this);
+					res->SetMaterialToComponent(this);
 					//res->IncreaseRC();
 				}
 
@@ -88,7 +105,7 @@ void CompMaterial::UpdateDragDrop()
 	}
 }
 
-void CompMaterial::ShaderSelectorCombo()
+void ComponentMaterial::ShaderSelectorCombo()
 {
 	if (this->material == nullptr)return;
 
@@ -133,7 +150,7 @@ void CompMaterial::ShaderSelectorCombo()
 	}
 }
 
-void CompMaterial::ShaderCustomGUI()
+void ComponentMaterial::ShaderCustomGUI()
 {
 	if (this->material == nullptr || this->material->GetShader() == nullptr) return;
 	
@@ -156,7 +173,7 @@ void CompMaterial::ShaderCustomGUI()
 
 
 #pragma region Save/Load
-nlohmann::ordered_json CompMaterial::SaveUnique(nlohmann::JsonData data)
+nlohmann::ordered_json ComponentMaterial::SaveUnique(nlohmann::JsonData data)
 {
 	if (material != nullptr)
 		data.SetString("Material Uuid", material->uuid);
@@ -164,7 +181,7 @@ nlohmann::ordered_json CompMaterial::SaveUnique(nlohmann::JsonData data)
 	return data.data;
 }
 
-void CompMaterial::LoadUnique(nlohmann::JsonData data)
+void ComponentMaterial::LoadUnique(nlohmann::JsonData data)
 {
 	std::string materialUuid = data.GetString("Material Uuid");
 	ResourceMaterial* res = nullptr;
@@ -179,7 +196,7 @@ void CompMaterial::LoadUnique(nlohmann::JsonData data)
 			res->ImportFromLibrary(this);
 		else
 		{
-			res->SetMaterialToComp(this);
+			res->SetMaterialToComponent(this);
 			/*this->material = res->material;
 			res->IncreaseRC();*/
 		}

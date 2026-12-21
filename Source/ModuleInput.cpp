@@ -54,7 +54,7 @@ UpdateStatus ModuleInput::PreUpdate()
 	{
 		if (keys[i])
 		{
-			if(keyboard[i] == KEY_IDLE)
+			if(keyboard[i] == KEY_IDLE || keyboard[i] == KEY_UP)
 				keyboard[i] = KEY_DOWN;
 			else
 				keyboard[i] = KEY_REPEAT;
@@ -76,7 +76,7 @@ UpdateStatus ModuleInput::PreUpdate()
 	{
 		if(buttons & SDL_BUTTON_MASK(i + 1))
 		{
-			if(mouse_buttons[i] == KEY_IDLE)
+			if(mouse_buttons[i] == KEY_IDLE || mouse_buttons[i] == KEY_UP)
 				mouse_buttons[i] = KEY_DOWN;
 			else
 				mouse_buttons[i] = KEY_REPEAT;
@@ -97,7 +97,7 @@ UpdateStatus ModuleInput::PreUpdate()
 	SDL_Event e;
 	while(SDL_PollEvent(&e))
 	{
-		ImGui_ImplSDL3_ProcessEvent(&e);
+		if (App->editor) ImGui_ImplSDL3_ProcessEvent(&e);
 
 		switch(e.type)
 		{
@@ -121,7 +121,7 @@ UpdateStatus ModuleInput::PreUpdate()
 					App->renderer3D->OnResize(e.window.data1, e.window.data2);
 				break;
 			case SDL_EVENT_DROP_FILE:
-				if (e.drop.data) App->fileSystem->DragAndDrop(e.drop.data);
+				if (App->editor && e.drop.data) App->fileSystem->DragAndDrop(e.drop.data);
 				break;
 		}
 	}

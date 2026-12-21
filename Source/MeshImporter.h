@@ -20,11 +20,8 @@ struct Meshe;
 class MeshImporter
 {
 public:
-	MeshImporter();
-	~MeshImporter();
-
-	void Init();
-	void CleanUp();
+	static void Init();
+	static void CleanUp();
 
 public:
 	static void ImportMeshFromLibrary(ResourceMesh* resource);

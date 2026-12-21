@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Lightsteam/Lightsteam.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.0.0" />
+  </ItemGroup>
+  <Target Name="StageTools" AfterTargets="Build" Condition="'$(StageDir)' != ''">
+    <ItemGroup>
+      <ToolFile Include="NOTICES.txt" />
+      <ToolFile Include="$(TargetDir)*.dll" Exclude="$(TargetDir)Lightsteam.dll" />
+      <Notices Include="$(NuGetPackageRoot)microsoft.codeanalysis.csharp.workspaces/5.0.0/ThirdPartyNotices.rtf" Condition="Exists('$(NuGetPackageRoot)microsoft.codeanalysis.csharp.workspaces/5.0.0/ThirdPartyNotices.rtf')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ToolFile);@(Notices)" DestinationFolder="$(StageDir)/ScriptTools" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

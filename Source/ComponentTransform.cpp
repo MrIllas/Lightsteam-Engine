@@ -1,4 +1,4 @@
-#include "CompTransform.h"
+#include "ComponentTransform.h"
 
 #include "MathGeoLib/include/MathGeoLib.h"
 
@@ -7,7 +7,7 @@
 
 #include "GameObject.h"
 
-CompTransform::CompTransform(GameObject* owner, std::string uuid) : Component (owner, uuid)
+ComponentTransform::ComponentTransform(GameObject* owner, std::string uuid) : Component (owner, uuid)
 {
 	this->type = CO_TYPE::TRANSFORM;
 
@@ -17,22 +17,22 @@ CompTransform::CompTransform(GameObject* owner, std::string uuid) : Component (o
 	localScale = float3(1.0f, 1.0f, 1.0f);
 }
 
-CompTransform::~CompTransform()
+ComponentTransform::~ComponentTransform()
 {
 
 }
 
-void CompTransform::Init()
+void ComponentTransform::Init()
 {
 	
 }
 
-void CompTransform::Update()
+void ComponentTransform::Update()
 {
 
 }
 
-void CompTransform::UpdateGUI()
+void ComponentTransform::UpdateGUI()
 {
 	ImGui::NewLine();
 
@@ -41,12 +41,12 @@ void CompTransform::UpdateGUI()
 	ImGui::DragFloat3("Scale", &localScale[0], 0.25f, 0.0f, 0.0f, "%.2f");
 }
 
-float4x4 CompTransform::GetWorldMatrix()
+float4x4 ComponentTransform::GetWorldMatrix()
 {
 	float4x4 parentFloat = float4x4::identity;
 	if (owner->parent != nullptr)
 	{
-		CompTransform* parentTransform = owner->parent->GetComponent<CompTransform>(TRANSFORM);
+		ComponentTransform* parentTransform = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
 		if (parentTransform != nullptr)
 		{
 			parentFloat = parentTransform->GetWorldMatrix();
@@ -60,7 +60,7 @@ float4x4 CompTransform::GetWorldMatrix()
 	return toReturn;
 }
 
-float4x4 CompTransform::GetLocalMatrix()
+float4x4 ComponentTransform::GetLocalMatrix()
 {
 	math::Quat q = Quat::FromEulerXYZ(math::DegToRad(rotation.x), math::DegToRad(rotation.y), math::DegToRad(rotation.z));
 	float4x4 toReturn = float4x4::FromTRS(position, q.ToFloat4x4(), localScale);
@@ -68,7 +68,7 @@ float4x4 CompTransform::GetLocalMatrix()
 	return toReturn;
 }
 
-void CompTransform::SetWorldMatrix(float4x4 matrix)
+void ComponentTransform::SetWorldMatrix(float4x4 matrix)
 {
 	math::Quat q;
 	matrix.Decompose(position, q, localScale);
@@ -80,13 +80,13 @@ void CompTransform::SetWorldMatrix(float4x4 matrix)
 }
 
 
-Quat CompTransform::GetRotationAsQuat()
+Quat ComponentTransform::GetRotationAsQuat()
 {
 	return Quat::FromEulerXYZ(math::DegToRad(rotation.x), math::DegToRad(rotation.y), math::DegToRad(rotation.z));
 }
 
 #pragma region Save/Load
-nlohmann::ordered_json CompTransform::SaveUnique(nlohmann::JsonData data)
+nlohmann::ordered_json ComponentTransform::SaveUnique(nlohmann::JsonData data)
 {
 	data.SetFloat3("Position", position);
 	data.SetFloat3("Rotation", rotation);
@@ -95,7 +95,7 @@ nlohmann::ordered_json CompTransform::SaveUnique(nlohmann::JsonData data)
 	return data.data;
 }
 
-void CompTransform::LoadUnique(nlohmann::JsonData data)
+void ComponentTransform::LoadUnique(nlohmann::JsonData data)
 {
 	this->position = data.GetFloat3("Position");
 	this->rotation = data.GetFloat3("Rotation");

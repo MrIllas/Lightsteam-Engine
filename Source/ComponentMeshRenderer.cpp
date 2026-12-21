@@ -1,13 +1,13 @@
-#include "CompMeshRenderer.h"
+#include "ComponentMeshRenderer.h"
 
 #include "ModuleCamera3D.h"
 #include "Renderer.h"
 #include "Shader.h"
 
 #include "GameObject.h"
-#include "CompTexture.h"
-#include "CompMaterial.h"
-#include "CompTransform.h"
+#include "ComponentTexture.h"
+#include "ComponentMaterial.h"
+#include "ComponentTransform.h"
 #include "Material.h"
 
 #include "ImGui/imgui.h"
@@ -19,7 +19,7 @@
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
 
-CompMeshRenderer::CompMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
+ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CO_TYPE::MESH_RENDERER;
 
@@ -30,7 +30,7 @@ CompMeshRenderer::CompMeshRenderer(GameObject* owner, std::string uuid) : Compon
 	normalsMagnitude = 0.25f;
 }
 
-CompMeshRenderer::~CompMeshRenderer()
+ComponentMeshRenderer::~ComponentMeshRenderer()
 {
 	if (resource != nullptr)
 	{
@@ -48,7 +48,7 @@ CompMeshRenderer::~CompMeshRenderer()
 	}
 }
 
-void CompMeshRenderer::Update()
+void ComponentMeshRenderer::Update()
 {
 	if (resource == nullptr ) return;
 
@@ -59,7 +59,7 @@ void CompMeshRenderer::Update()
 	}
 
 	//Update AABB
-	float4x4 aux = owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix();
+	float4x4 aux = owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix();
 	//Generate global OBB
 	obb = this->resource->meshRenderer->mesh.localAABB;
 	obb.Transform(aux.Transposed());
@@ -68,7 +68,7 @@ void CompMeshRenderer::Update()
 	aabb.SetNegativeInfinity();
 	aabb.Enclose(obb);
 
-	camInstance->editorCamera.renderer->QueueMesh(this);
+	if (auto editor = camInstance->editorCamera.renderer) editor->QueueMesh(this);
 
 	if (camInstance->gameCameras.size() != 0 && camInstance->mainCameraId != -1)
 	{
@@ -77,7 +77,7 @@ void CompMeshRenderer::Update()
 	}
 }
 
-void CompMeshRenderer::UpdateGUI()
+void ComponentMeshRenderer::UpdateGUI()
 {
 	ImGui::NewLine();
 
@@ -120,7 +120,7 @@ void CompMeshRenderer::UpdateGUI()
 	
 }
 
-void CompMeshRenderer::MeshDrop()
+void ComponentMeshRenderer::MeshDrop()
 {
 	std::string buttonValue = "Drop mesh";
 	ImGui::Button(buttonValue.c_str(), {100, 100});
@@ -158,24 +158,24 @@ void CompMeshRenderer::MeshDrop()
 
 }
 
-void CompMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game)
+void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game)
 {
 	if (!active || resource == nullptr) return;
 
-	if (owner->GetComponent<CompMaterial>(MATERIAL) != nullptr && owner->GetComponent<CompTransform>(TRANSFORM) != nullptr)
+	if (owner->GetComponent<ComponentMaterial>(MATERIAL) != nullptr && owner->GetComponent<ComponentTransform>(TRANSFORM) != nullptr)
 	{
-		Material* mat = owner->GetComponent<CompMaterial>(MATERIAL)->material;
+		Material* mat = owner->GetComponent<ComponentMaterial>(MATERIAL)->material;
 
 		if (mat != nullptr)
 		{
 			if (game)
 				resource->meshRenderer->LiteDraw(mat,
-					owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix(),
+					owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
 				camera);
 			else
 				resource->meshRenderer->FullDraw(mat,
 					debugShader,
-					owner->GetComponent<CompTransform>(TRANSFORM)->GetWorldMatrix(),
+					owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
 					camera,
 					normals);
 		}
@@ -183,18 +183,18 @@ void CompMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camer
 	}
 }
 
-//MeshRenderer* CompMeshRenderer::GetMesh()
+//MeshRenderer* ComponentMeshRenderer::GetMesh()
 //{
 //	return this->resource;
 //}
 //
-void CompMeshRenderer::SetResourceMesh(ResourceMesh* resource)
+void ComponentMeshRenderer::SetResourceMesh(ResourceMesh* resource)
 {
 	this->resource = resource;
 }
 
 #pragma region Save/Load
-nlohmann::ordered_json CompMeshRenderer::SaveUnique(nlohmann::JsonData data)
+nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data)
 {
 	if (resource != nullptr)
 	{
@@ -208,7 +208,7 @@ nlohmann::ordered_json CompMeshRenderer::SaveUnique(nlohmann::JsonData data)
 	return data.data;
 }
 
-void CompMeshRenderer::LoadUnique(nlohmann::JsonData data)
+void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 {
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));
@@ -225,7 +225,7 @@ void CompMeshRenderer::LoadUnique(nlohmann::JsonData data)
 
 #pragma endregion Save & Load
 
-void CompMeshRenderer::SetNormalsString()
+void ComponentMeshRenderer::SetNormalsString()
 {
 	switch (normals)
 	{

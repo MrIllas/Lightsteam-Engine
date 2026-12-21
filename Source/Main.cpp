@@ -1,6 +1,9 @@
 #include <stdlib.h>
 #include "Globals.h"
 #include "Application.h"
+#include "ModuleEditor.h"
+#include "GameBuilder.h"
+#include "Shader.h"
 #include "MemLeaks.h"
 
 #include <SDL3/SDL.h>
@@ -12,7 +15,10 @@
 #include "Graphics.h"
 #include "NativeWindow/NativeWindowProperties.h"
 int VulkanTest();
+void ScriptTest(Application& app, int frame);
+void ScriptUiTest(Application& app, int frame);
 bool ValidateCameraImages();
+void TestBuildWorkflow(Application& app, int frame);
 
 enum main_states
 {
@@ -25,6 +31,8 @@ enum main_states
 
 static int RunEngine(int argc, char** argv)
 {
+	Shader::SetCompiler(Graphics::compile);
+	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::commandLine();
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest();
     const bool renderOnly = argc == 2 && !strcmp(argv[1], "--vulkan-benchmark-render");
     const bool benchmark = renderOnly || (argc == 2 && !strcmp(argv[1], "--vulkan-benchmark"));
@@ -35,7 +43,10 @@ static int RunEngine(int argc, char** argv)
     Uint64 previous = 0, firstFrame = 0;
     bool benchmarkOK = false;
     const bool checkScene = argc == 2 && !strcmp(argv[1], "--vulkan-scene");
-    const bool smoke = checkScene || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+    const bool buildSmoke = argc == 2 && !strcmp(argv[1], "--build-smoke");
+    const bool scripting = argc == 2 && !strcmp(argv[1], "--script-test");
+    const bool scriptUi = argc == 2 && !strcmp(argv[1], "--script-ui-test");
+    const bool smoke = scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
     bool imagesValid = !checkScene;
     int frames = 0;
     srand((unsigned)time(0));
@@ -51,7 +62,7 @@ static int RunEngine(int argc, char** argv)
 		case MAIN_CREATION:
 
 			LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
-			App = new Application();
+			App = new Application([](Application* app) { return new ModuleEditor(app); });
 			state = MAIN_START;
 			break;
 
@@ -105,9 +116,12 @@ static int RunEngine(int argc, char** argv)
                 }
             }
             if (smoke) {
-                if (++frames == 5) SDL_SetWindowSize(NativeWindowProperties::Instance()->window,960,640);
+                if (++frames == 5 && !scriptUi) SDL_SetWindowSize(NativeWindowProperties::Instance()->window,960,640);
+                if (scripting) ScriptTest(*App, frames);
+                if (scriptUi) ScriptUiTest(*App, frames);
+                if (buildSmoke) TestBuildWorkflow(*App, frames);
                 if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
-                if (frames == 20) App->StopEngine();
+                if (frames == (scriptUi?1200:20)) App->StopEngine();
             }
 
 			if (update_return == UPDATE_ERROR)

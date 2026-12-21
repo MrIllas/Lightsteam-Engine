@@ -1,4 +1,5 @@
 #include "WindowGame.h"
+#include "ScriptRuntime.h"
 #include <stdint.h>
 
 #include "ModuleCamera3D.h"
@@ -31,7 +32,7 @@ void WindowGame::Update()
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
 	
-	if (ImGui::Begin(name.c_str(), 0, flags))
+	if (ImGui::Begin(name.c_str(), &enabled, flags))
 	{
 		if (mainCamera != nullptr)
 		{
@@ -46,6 +47,7 @@ void WindowGame::Update()
 				Resize();
 			}
 		}
+		Scripts::gameFocused=ImGui::IsWindowFocused();
 		RenderSpace();
 	}
 	ImGui::End();
@@ -53,15 +55,7 @@ void WindowGame::Update()
 
 void WindowGame::Resize()
 {
-	mainCamera->camera.SetAspectRatio(windowSize.x / windowSize.y);
-	if (mainCamera->camera.renderer == nullptr)
-	{
-		mainCamera->camera.SetRenderer({ windowSize.x, windowSize.y });
-	}
-	else
-	{
-		mainCamera->camera.renderer->Resize({ windowSize.x, windowSize.y });
-	}
+	mainCamera->camera.ResizeTarget({ windowSize.x, windowSize.y });
 }
 
 void WindowGame::LookForCamera()

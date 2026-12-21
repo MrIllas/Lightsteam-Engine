@@ -1,10 +1,11 @@
 #include "GameObject.h"
 
-#include "CompTransform.h"
-#include "CompMeshRenderer.h"
-#include "CompTexture.h"
-#include "CompCamera.h"
-#include "CompMaterial.h"
+#include "ComponentTransform.h"
+#include "ComponentMeshRenderer.h"
+#include "ComponentTexture.h"
+#include "ComponentCamera.h"
+#include "ComponentScript.h"
+#include "ComponentMaterial.h"
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
@@ -34,11 +35,11 @@ GameObject::~GameObject()
 	children.clear();
 
 	//Delete Component
-	for (auto const& comp : components)
+	for (auto const& component : components)
 	{
-		if (comp.second != nullptr)
+		if (component.second != nullptr)
 		{
-			RELEASE(components[comp.first]);
+			RELEASE(components[component.first]);
 		}
 	}
 	components.clear();
@@ -48,11 +49,11 @@ void GameObject::Init()
 {
 	if (components.empty()) return;
 
-	for (auto const& comp : components)
+	for (auto const& component : components)
 	{
-		if (comp.second->active)
+		if (component.second->active)
 		{
-			comp.second->Init();
+			component.second->Init();
 		}
 	}
 }
@@ -61,39 +62,12 @@ void GameObject::Update()
 {
 	if (components.empty()) return;
 
-	for (auto const& comp : components)
+	for (auto const& component : components)
 	{
-		if (comp.second->active)
+		if (component.second->active)
 		{
-			comp.second->Update();
+			component.second->Update();
 		}
-	}
-}
-
-void GameObject::UpdateCompMenuGUI()
-{
-	ImGui::NewLine();
-	ImGui::Separator();
-	ImGui::NewLine();
-
-	
-	if (ImGui::BeginCombo(" ", "Add Component", ImGuiComboFlags_PopupAlignLeft))
-	{
-		for (int compType = TRANSFORM; compType != LAST; compType++)
-		{
-			CO_TYPE coType = static_cast<CO_TYPE>(compType);
-			
-			if (GetComponent(coType) == nullptr) //Checks if the components is already added
-			{
-				if (ImGui::Selectable(CompTypeToString(coType)))
-				{
-					CreateComponent(coType);
-				}
-			}
-			
-		}
-
-		ImGui::EndCombo();
 	}
 }
 
@@ -110,19 +84,22 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 	switch (type)
 	{
 		case TRANSFORM:
-			toReturn = new CompTransform(this, LS_UUID::Generate());
+			toReturn = new ComponentTransform(this, LS_UUID::Generate());
 			break;
 		case MESH_RENDERER:
-			toReturn = new CompMeshRenderer(this, LS_UUID::Generate());
+			toReturn = new ComponentMeshRenderer(this, LS_UUID::Generate());
 			break;
 		case MATERIAL:
-			toReturn = new CompMaterial(this, LS_UUID::Generate());
+			toReturn = new ComponentMaterial(this, LS_UUID::Generate());
 			break;
 		case CAMERA:
-			toReturn = new CompCamera(this, LS_UUID::Generate());
+			toReturn = new ComponentCamera(this, LS_UUID::Generate());
+			break;
+		case SCRIPT:
+			toReturn = new ComponentScript(this, LS_UUID::Generate());
 			break;
 		case TESTING:
-			toReturn = new CompTexture(this, LS_UUID::Generate());
+			toReturn = new ComponentTexture(this, LS_UUID::Generate());
 			break;
 	}
 
@@ -135,11 +112,11 @@ void GameObject::DeleteComponent(CO_TYPE type)
 {
 	if (components.empty()) return;
 
-	Component* comp = components[type];
+	Component* component = components[type];
 
-	if (comp != nullptr)
+	if (component != nullptr)
 	{
-		RELEASE(comp);
+		RELEASE(component);
 	}
 	components.erase(type);
 }
@@ -192,6 +169,7 @@ void GameObject::RemoveChildren(GameObject* go)
 
 void GameObject::SetParent(GameObject* go)
 {
+	if (!go || go == this) return;
 	if (parent != nullptr)
 	{
 		if (CheckParentsOfParent(go, this)) return;
@@ -243,13 +221,14 @@ nlohmann::ordered_json GameObject::Save()
 	nlohmann::JsonData data;
 
 	data.SetString("Name", this->name);
+	if (!active) data.SetBool("Active", false);
 	data.SetString("UUID", this->uuid);
 	if(this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
 
 	std::vector<nlohmann::ordered_json> aux;
-	for (auto const& comp : components)
+	for (auto const& component : components)
 	{
-		aux.push_back(comp.second->Save());
+		aux.push_back(component.second->Save());
 	}
 	data.data.emplace("Components", aux);
 
@@ -258,6 +237,7 @@ nlohmann::ordered_json GameObject::Save()
 
 void GameObject::Load(nlohmann::JsonData data)
 {
+	active = data.data.value("Active", true);
 	this->name = data.GetString("Name");
 	this->uuid = data.GetString("UUID");
 
@@ -271,13 +251,13 @@ void GameObject::Load(nlohmann::JsonData data)
 		{
 			for (int i = 0; i < aux.size(); ++i)
 			{
-				nlohmann::JsonData compData;
-				compData.data = aux.at(i);
+				nlohmann::JsonData componentData;
+				componentData.data = aux.at(i);
 
-				if (compData.data.contains("Type"))
+				if (componentData.data.contains("Type"))
 				{
-					Component* theComp = CreateComponent((CO_TYPE)compData.GetInt("Type"));
-					theComp->Load(compData);
+					Component* theComponent = CreateComponent((CO_TYPE)componentData.GetInt("Type"));
+					theComponent->Load(componentData);
 				}
 			}
 		}

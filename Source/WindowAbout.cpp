@@ -1,7 +1,6 @@
 #include "WindowAbout.h"
 
 #include <SDL3/SDL.h>
-#include "MathGeoLib/include/MathGeoLib.h"
 #include "Graphics.h"
 #include "Nlohmann/detail/abi_macros.hpp"
 #include "assimp/version.h"
@@ -50,7 +49,7 @@ WindowAbout::~WindowAbout()
 
 void WindowAbout::Update()
 {
-	if (ImGui::Begin("About"))
+	if (ImGui::Begin("About", &enabled))
 	{
 		ImGui::Text("Lightsteam Engine \n");
 		ImGui::SameLine();

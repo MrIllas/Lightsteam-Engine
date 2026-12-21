@@ -5,11 +5,11 @@ class Material;
 class Shader;
 struct ResourceProperties;
 
-class CompMaterial : public Component
+class ComponentMaterial : public Component
 {
 public:
-	CompMaterial(GameObject* owner, std::string uuid);
-	~CompMaterial() override;
+	ComponentMaterial(GameObject* owner, std::string uuid);
+	~ComponentMaterial() override;
 
 	void Init() override;
 	void Update() override;
@@ -28,6 +28,8 @@ private:
 	ResourceProperties* resInstance = nullptr;
 
 public:
+	void Isolate();
+	bool isolated = false;
 	Material* material = nullptr;
 };
 

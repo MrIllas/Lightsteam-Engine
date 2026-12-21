@@ -3,11 +3,11 @@
 
 #include "MeshRenderer.h"
 
-class CompTexture : public Component
+class ComponentTexture : public Component
 {
 public:
-	CompTexture(GameObject* owner, std::string uuid);
-	~CompTexture() override;
+	ComponentTexture(GameObject* owner, std::string uuid);
+	~ComponentTexture() override;
 
 	void Init() override;
 	void Update() override;

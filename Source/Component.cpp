@@ -39,7 +39,7 @@ void Component::Enable()
 
 void Component::Disable()
 {
-	active = true;
+	active = false;
 }
 
 #pragma region Save/Load

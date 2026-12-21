@@ -12,6 +12,12 @@ public:
     Shader& operator=(const Shader&) = delete;
     bool Recompile(const char* path, std::string name);
     std::string GetBinary() const;
+    // Source compilation is supplied by the editor. Player packages carry SPIR-V.
+    static void SetCompiler(decltype(&Graphics::compile) compiler);
+    static std::string CompileForPlayer(const std::string& source);
+    static std::string PackProgram(const Graphics::Program& program);
+    static Graphics::Program DecodeProgram(const std::string& bytes);
+    Shader(Graphics::Program program, std::string name);
     bool LoadedCache() const { return loadedCache; }
     void Use();
     void Draw(Graphics::Handle mesh, bool lines);

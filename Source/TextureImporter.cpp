@@ -1,4 +1,5 @@
 #include "TextureImporter.h"
+#include "GameConfig.h"
 
 #include "LibraryManager.h"
 
@@ -51,6 +52,7 @@ void TextureImporter::CheckerImage()
 TextureData* TextureImporter::ImportTexture(std::string filePath)
 {
 
+	auto bytes = GameFiles::load(filePath);
 	ILuint imgID = 0;
 
 	ilGenImages(1, &imgID);
@@ -59,7 +61,7 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 	ilEnable(IL_ORIGIN_SET);
 	ilOriginFunc(IL_ORIGIN_LOWER_LEFT);
 
-	ILboolean success = ilLoadImage(filePath.c_str()) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
+	ILboolean success = ilLoadL(IL_TYPE_UNKNOWN, bytes.data(), static_cast<ILuint>(bytes.size())) && ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE);
 
 	if (success == IL_TRUE)
 	{

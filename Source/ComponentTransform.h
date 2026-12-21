@@ -5,11 +5,11 @@
 #include "MathGeoLib/include/Math/float3.h"
 #include "MathGeoLib/include/Math/Quat.h"
 
-class CompTransform : public Component 
+class ComponentTransform : public Component 
 {
 public:
-	CompTransform(GameObject* owner, std::string uuid);
-	~CompTransform() override;
+	ComponentTransform(GameObject* owner, std::string uuid);
+	~ComponentTransform() override;
 
 	void Init() override;
 	void Update() override;

@@ -1,5 +1,6 @@
 #include "GameTime.h"
 
+namespace { bool freshFrame = false; }
 bool GameTime::isStopped = true;
 bool GameTime::isPaused = false;
 
@@ -12,6 +13,7 @@ float GameTime::deltaTime = 0;
 void GameTime::Play()
 {
 	isStopped = false;
+	freshFrame = true;
 }
 
 void GameTime::Stop()
@@ -20,7 +22,8 @@ void GameTime::Stop()
 	isPaused = false;
 
 	frameCount = 0;
-	timeScale = 0;
+	timeScale = 1;
+	deltaTime = 0;
 	GameTimeSinceStart = 0;
 	GameTimeDeltaTime = 0;
 }
@@ -33,6 +36,7 @@ void GameTime::Pause()
 void GameTime::Unpause()
 {
 	isPaused = false;
+	freshFrame = true;
 }
 
 void GameTime::Tick(float dt)
@@ -50,12 +54,15 @@ void GameTime::Update(float dt)
 {
 	if (!isStopped && !isPaused)
 	{
-		deltaTime = dt;
+        // A synchronous Play compile or an edit made while paused is outside simulation time.
+        if (freshFrame && dt>1.f/60) dt=1.f/60;
+        freshFrame=false;
+		deltaTime = (dt > 0.1f ? 0.1f : dt) * timeScale;
 		frameCount++;
 		GameTimeDeltaTime = deltaTime;
 		GameTimeSinceStart += deltaTime;
 	}
-	else deltaTime = 0;
+	else GameTimeDeltaTime = deltaTime = 0;
 }
 
 bool GameTime::IsStopped() { return isStopped; }

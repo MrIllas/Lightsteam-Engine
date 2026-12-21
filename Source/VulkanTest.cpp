@@ -12,6 +12,9 @@
 #include <fstream>
 #include <filesystem>
 #include "imgui.h"
+#include "imgui_internal.h"
+#include "ModuleScene.h"
+#include "GameBuilder.h"
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_sdl3.h"
 #include "ImGuizmo/ImGuizmo.h"
@@ -73,6 +76,34 @@ static void TestFrameLimit()
     if (!disabled || !atMin || !atMax || !settings.capEnabled || settings.frameCap != 240)
         throw std::runtime_error("FPS toggle or slider failed");
     puts("FPS checkbox, disabled slider and remembered 240 FPS limit OK");
+}
+
+// Run only on a disposable project. Exercise the same keyboard route as the editor.
+void TestBuildWorkflow(Application& app, int frame)
+{
+    auto& io = ImGui::GetIO();
+    if (frame == 2) {
+        auto settings = GameBuilder::loadSettings();
+        auto path = settings.game.scenes.at(0);
+        if (path != "Library/Scenes/RoundTrip.sc" || !SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") ||
+            std::filesystem::exists(path) || !app.scene->SaveScene(path) || !app.scene->LoadScene(path))
+            throw std::runtime_error("Expected a new first scene for the build round trip.");
+        io.ConfigInputTrickleEventQueue = false;
+        io.AddKeyEvent(ImGuiMod_Ctrl, true);
+        io.AddKeyEvent(ImGuiMod_Shift, true);
+        io.AddKeyEvent(ImGuiKey_B, true);
+    }
+    if (frame == 4) {
+        auto window = ImGui::FindWindowByName("Build Settings");
+        if (!window || !window->Active) throw std::runtime_error("Build Settings shortcut failed.");
+        io.AddKeyEvent(ImGuiKey_B, false);
+        io.AddKeyEvent(ImGuiMod_Shift, false);
+    }
+    if (frame == 6) io.AddKeyEvent(ImGuiKey_B, true);
+    if (frame == 8) {
+        io.AddKeyEvent(ImGuiKey_B, false);
+        io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    }
 }
 
 bool ValidateCameraImages()

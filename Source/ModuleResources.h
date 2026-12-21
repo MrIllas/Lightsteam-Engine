@@ -6,6 +6,7 @@
 #include <map>
 #include <vector>
 
+class ResourceModel;
 class LibraryFolder;
 struct FileSystemProperties;
 
@@ -69,6 +70,7 @@ public:
 	UpdateStatus PostUpdate();
 
 	void UnloadResource(Resource* resource);
+	void (*importModel)(ResourceModel*) = nullptr;
 
 public:
 	static std::map<std::string, Resource*> resources;

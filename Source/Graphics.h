@@ -31,7 +31,7 @@ struct DrawOptions {
 struct VertexData {
     float position[3], normal[3], uv[2];
 };
-void initialize(SDL_Window*, bool validation);
+void initialize(SDL_Window*, bool validation, bool player = false);
 void shutdown();
 std::string deviceName();
 std::string apiVersion();
@@ -44,7 +44,7 @@ uint32_t frameSlot();
 void setRenderBenchmark();
 void finishFrames();
 void beginFrame();
-void present(ImDrawData*);
+void present(ImDrawData*, Handle gameTarget = 0);
 void initUI();
 void shutdownUI();
 Handle createMesh(const VertexData*, size_t, const uint32_t*, size_t);

@@ -1,0 +1,222 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using static Lightsteam.NativeBridge;
+
+namespace Lightsteam;
+
+[AttributeUsage(AttributeTargets.Field)] public sealed class HeaderAttribute(string text) : Attribute { public string Text => text; }
+[AttributeUsage(AttributeTargets.Field)] public sealed class TooltipAttribute(string text) : Attribute { public string Text => text; }
+[AttributeUsage(AttributeTargets.Field)] public sealed class RangeAttribute(double min, double max) : Attribute { public double Min => min; public double Max => max; }
+[AttributeUsage(AttributeTargets.Field)] public sealed class SerializeFieldAttribute : Attribute;
+[AttributeUsage(AttributeTargets.Field)] public sealed class HideInInspectorAttribute : Attribute;
+[AttributeUsage(AttributeTargets.All)] public sealed class UsageAttribute(string text) : Attribute { public string Text => text; }
+
+public readonly record struct Vector2(float X, float Y)
+{
+    public static Vector2 operator +(Vector2 a, Vector2 b) => new(a.X+b.X,a.Y+b.Y);
+    public static Vector2 operator -(Vector2 a, Vector2 b) => new(a.X-b.X,a.Y-b.Y);
+    public static Vector2 operator *(Vector2 a, float b) => new(a.X*b,a.Y*b);
+}
+public readonly record struct Vector3(float X, float Y, float Z)
+{
+    public static Vector3 Forward => new(0,0,1);
+    public static Vector3 Up => new(0,1,0);
+    public static Vector3 Right => new(1,0,0);
+    public static Vector3 Zero => default;
+    public static Vector3 operator +(Vector3 a, Vector3 b) => new(a.X+b.X,a.Y+b.Y,a.Z+b.Z);
+    public static Vector3 operator -(Vector3 a, Vector3 b) => new(a.X-b.X,a.Y-b.Y,a.Z-b.Z);
+    public static Vector3 operator *(Vector3 a, float b) => new(a.X*b,a.Y*b,a.Z*b);
+    public static Vector3 operator *(float b, Vector3 a) => a*b;
+    public static Vector3 operator /(Vector3 a, float b) => a*(1/b);
+    public float Length() => MathF.Sqrt(Dot(this,this));
+    public Vector3 Normalized() => Length() is > 0 and var length ? this / length : default;
+    public static float Dot(Vector3 a,Vector3 b) => a.X*b.X+a.Y*b.Y+a.Z*b.Z;
+    public static Vector3 Cross(Vector3 a, Vector3 b) => new(a.Y*b.Z-a.Z*b.Y,a.Z*b.X-a.X*b.Z,a.X*b.Y-a.Y*b.X);
+}
+public readonly record struct Vector4(float X, float Y, float Z, float W);
+public readonly record struct Quaternion(float X, float Y, float Z, float W)
+{
+    public static Quaternion Identity => new(0,0,0,1);
+    public static Quaternion AngleAxis(float degrees, Vector3 axis)
+    {
+        float a = degrees * MathF.PI / 360;
+        var v = axis.Normalized() * MathF.Sin(a);
+        return new(v.X,v.Y,v.Z,MathF.Cos(a));
+    }
+    public static Quaternion operator *(Quaternion a, Quaternion b)
+    {
+        var q = new System.Numerics.Quaternion(a.X,a.Y,a.Z,a.W) * new System.Numerics.Quaternion(b.X,b.Y,b.Z,b.W);
+        return new(q.X,q.Y,q.Z,q.W);
+    }
+}
+public readonly record struct Color(float R, float G, float B, float A=1);
+public static class Mathf
+{
+    public static float Clamp(float x,float min,float max) => Math.Clamp(x,min,max);
+    public static float Lerp(float a,float b,float t) => a+(b-a)*t;
+}
+
+public abstract class Component
+{
+    internal GameObject owner;
+    internal string Kind => this is Behaviour ? "Script" : GetType().Name;
+    public GameObject gameObject { get { owner.Check(); return owner; } }
+    public Transform transform => gameObject.transform;
+    public virtual bool enabled {
+        get => gameObject.Read<bool>("enabled", Kind);
+        set => gameObject.Write("enabled", value, Kind);
+    }
+}
+
+public abstract class Behaviour : Component
+{
+    internal bool on, active, started, failed;
+    public string InstanceId { get; internal set; }
+    public override bool enabled {
+        get { owner.Check(); return on; }
+        set { owner.Check(); on = value; }
+    }
+    public virtual void Awake() {}
+    public virtual void OnEnable() {}
+    public virtual void Start() {}
+    public virtual void FixedUpdate() {}
+    public virtual void Update() {}
+    public virtual void LateUpdate() {}
+    public virtual void OnDisable() {}
+    public virtual void OnDestroy() {}
+    public virtual void OnApplicationQuit() {}
+}
+
+[Usage("Valid only in the owning scene on the engine thread. Structural edits commit after LateUpdate.")]
+public sealed class GameObject
+{
+    internal GameObject(string id) { Id = id; }
+    readonly long generation = Session.Generation;
+    public string Id { get; }
+    internal void Check()
+    {
+        if (generation != Session.Generation || !Call("exists", Id).GetValue<bool>())
+            throw new ObjectDisposedException("GameObject " + Id);
+    }
+    internal T Read<T>(string op,string key="") { Check(); return Call(op,Id,key).Deserialize<T>(); }
+    internal void Write<T>(string op,T value,string key="") { Check(); Call(op,Id,key,JsonSerializer.SerializeToNode(value)); }
+    internal static GameObject From(string id) => string.IsNullOrEmpty(id) ? null : new(id);
+    public static GameObject Create(string name="GameObject") => From((string)Call("create","",name));
+    public static GameObject Find(string name) => From((string)Call("find","",name));
+    public static GameObject FindById(string id) => (bool)Call("exists",id) ? From(id) : null;
+    public void Destroy() { Check(); Call("destroy", Id); }
+    public bool Active { get => Read<bool>("active"); set => Write("active",value); }
+    public string Name { get => Read<string>("name"); set => Write("name",value); }
+    public GameObject Parent {
+        get => From(Read<string>("parent"));
+        set { value?.Check(); Write("parent",value?.Id ?? ""); }
+    }
+    public GameObject[] Children => Read<string[]>("children").Select(From).ToArray();
+    public Transform transform => GetComponent<Transform>();
+    public T GetComponent<T>() where T:Component => GetComponents<T>().FirstOrDefault();
+    public T[] GetComponents<T>() where T:Component
+    {
+        Check();
+        if (typeof(Behaviour).IsAssignableFrom(typeof(T)))
+            return Session.Live.Where(b => b.owner.Id == Id).OfType<T>().ToArray();
+        return Resolve(typeof(T)) is T c ? [c] : [];
+    }
+    internal Component Resolve(Type t)
+    {
+        if (!Read<bool>("has", t.Name)) return null;
+        var c = (Component)Activator.CreateInstance(t);
+        c.owner = this;
+        return c;
+    }
+}
+
+[Usage("Right +X, up +Y, forward +Z. Position in scene units. Euler XYZ in degrees.")]
+public sealed class Transform : Component
+{
+    public Vector3 LocalPosition { get => gameObject.Read<Vector3>("position"); set => gameObject.Write("position",value); }
+    public Vector3 Position { get => gameObject.Read<Vector3>("world"); set => gameObject.Write("world",value); }
+    public Vector3 LocalScale { get => gameObject.Read<Vector3>("scale"); set => gameObject.Write("scale",value); }
+    public Vector3 EulerAngles { get => gameObject.Read<Vector3>("euler"); set => gameObject.Write("euler",value); }
+    public Quaternion LocalRotation { get => gameObject.Read<Quaternion>("rotation"); set => gameObject.Write("rotation",value); }
+    public Quaternion Rotation { get => gameObject.Read<Quaternion>("orientation"); set => gameObject.Write("orientation",value); }
+    public void Translate(Vector3 delta) => Position += delta;
+    public void Rotate(Vector3 degrees) => EulerAngles += degrees;
+}
+public sealed class MeshRenderer : Component;
+public sealed class Camera : Component
+{
+    public static Camera Main => GameObject.From((string)Call("camera"))?.GetComponent<Camera>();
+    public void MakeMain() => Call("camera",gameObject.Id);
+    [Usage("Vertical degrees, 1 to 179")]
+    public float FieldOfView { get => gameObject.Read<float>("fov"); set => gameObject.Write("fov",value); }
+}
+public sealed class Material : Component
+{
+    public string ResourceId => gameObject.Read<string>("material");
+    public float GetFloat(string name) => gameObject.Read<float>("uniform",name);
+    public void SetFloat(string name,float value) => gameObject.Write("uniform",value,name);
+    public void SetInt(string name,int value) => gameObject.Write("uniform",value,name);
+    public void SetBool(string name,bool value) => gameObject.Write("uniform",value,name);
+    public void SetVector(string name,Vector2 v) => gameObject.Write("uniform",new[]{v.X,v.Y},name);
+    public void SetVector(string name,Vector3 v) => gameObject.Write("uniform",new[]{v.X,v.Y,v.Z},name);
+    public void SetVector(string name,Vector4 v) => gameObject.Write("uniform",new[]{v.X,v.Y,v.Z,v.W},name);
+    public void SetColor(string name,Color v) => SetVector(name,new Vector4(v.R,v.G,v.B,v.A));
+    public void SetTexture(string name,Texture texture) => gameObject.Write("uniform",texture?.Id ?? "",name);
+}
+public class Resource
+{
+    internal Resource(string id) { Id = id; }
+    public string Id { get; }
+    public static Resource Find(string id) => (int)Call("resource",id) switch { -1 => null, 0 => new Texture(id), _ => new Resource(id) };
+}
+public sealed class Texture : Resource
+{
+    internal Texture(string id) : base(id) {}
+    public static new Texture Find(string id) => Resource.Find(id) as Texture;
+}
+
+[Usage("SDL physical scancodes")]
+public enum Key
+{
+    A=4,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S,T,U,V,W,X,Y,Z,
+    D1=30,D2,D3,D4,D5,D6,D7,D8,D9,D0,Enter,Escape,Backspace,Tab,Space,
+    Minus,Equals,LeftBracket,RightBracket,Backslash,Semicolon=51,Apostrophe,Grave,Comma,Period,Slash,CapsLock,
+    F1=58,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,PrintScreen,ScrollLock,Pause,Insert,Home,PageUp,Delete,End,PageDown,Right,Left,Down,Up,
+    LeftControl=224,LeftShift,LeftAlt,LeftGui,RightControl,RightShift,RightAlt,RightGui
+}
+public enum MouseButton { Left=1, Middle, Right, X1, X2 }
+[Usage("Only the focused Game view receives input in the editor. Pointer values in window pixels.")]
+public static class Input
+{
+    static int State(Key key) => (int)Call("key","",key.ToString(),(int)key);
+    static int State(MouseButton key) => (int)Call("mouse","",key.ToString(),(int)key);
+    public static bool GetKey(Key key) => State(key) is 1 or 2;
+    public static bool GetKeyDown(Key key) => State(key)==1;
+    public static bool GetKeyUp(Key key) => State(key)==3;
+    public static bool GetMouseButton(MouseButton b) => State(b) is 1 or 2;
+    public static bool GetMouseButtonDown(MouseButton b) => State(b)==1;
+    public static bool GetMouseButtonUp(MouseButton b) => State(b)==3;
+    public static Vector2 MousePosition => Call("pointer").Deserialize<Vector2>();
+    public static Vector2 MouseDelta => Call("motion").Deserialize<Vector2>();
+    public static float Wheel => (float)Call("wheel");
+}
+[Usage("Seconds. Scale 0 through 10. Tick advances one 1/60 s step.")]
+public static class Time
+{
+    public static float DeltaTime { get; internal set; }
+    public const float FixedDeltaTime = 1f/60;
+    public static float Elapsed { get; internal set; }
+    public static float Scale { get => (float)Call("time"); set => Call("time","","",value); }
+}
+public static class Scene
+{
+    public static string Current => (string)Call("scene");
+    public static void Load(string name) => Call("load","",name);
+    public static void Load(int index) => Call("load","","",index);
+}
+public static class Debug
+{
+    public static void Log(object value) => Call("log","","info",value?.ToString() ?? "null");
+    public static void Warning(object value) => Call("log","","warning",value?.ToString() ?? "null");
+    public static void Error(object value) => Call("log","","error",value?.ToString() ?? "null");
+}

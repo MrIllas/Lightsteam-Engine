@@ -7,7 +7,7 @@
 #include <queue>
 
 class FrameBuffer;
-class CompMeshRenderer;
+class ComponentMeshRenderer;
 class MeshRenderer;
 
 class Shader;
@@ -40,7 +40,7 @@ public:
 
 	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
 
-	void QueueMesh(CompMeshRenderer* mesh);
+	void QueueMesh(ComponentMeshRenderer* mesh);
 	void QueueDebug(DebugMesh* mesh);
 
 public:
@@ -52,7 +52,7 @@ private:
 	void PostUpdate();
 
 	//std::vector<MeshRenderer*> meshes;
-	std::queue<CompMeshRenderer*> meshes;
+	std::queue<ComponentMeshRenderer*> meshes;
 	std::queue<DebugMesh*> debugMeshes;
 
 private:

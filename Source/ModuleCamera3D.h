@@ -4,7 +4,7 @@
 #include "Module.h"
 #include "Globals.h"
 
-#include "CompCamera.h"
+#include "ComponentCamera.h"
 #include <vector>
 
 struct CameraProperties
@@ -14,7 +14,7 @@ public:
 	bool isMouseOnScene = false;
 	float2 mouseScreenPos = float2(0, 0);
 
-	std::vector<CompCamera*> gameCameras;
+	std::vector<ComponentCamera*> gameCameras;
 	int mainCameraId = -1;
 
 	CameraProperties();

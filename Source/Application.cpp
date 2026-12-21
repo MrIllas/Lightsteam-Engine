@@ -1,4 +1,4 @@
-﻿#include "Application.h"
+#include "Application.h"
 
 #include "Loggs.h"
 
@@ -12,6 +12,7 @@
 #include "ModuleRenderer3D.h"
 #include "ModuleScene.h"
 #include "GameTime.h"
+#include "GameConfig.h"
 
 
 #pragma region Time
@@ -42,7 +43,7 @@ float Time::GetActiveDeltaTime()
 Time* Time::G_Time = nullptr;
 #pragma endregion Time Singleton struct
 
-Application::Application()
+Application::Application(EditorFactory makeEditor, const GameConfig* game) : game(game)
 {
 	nativeWindow = new ModuleNativeWindow(this, true);
 	input = new ModuleInput(this, true);
@@ -50,7 +51,7 @@ Application::Application()
 	resources = new ModuleResources(this, true);
 	camera = new ModuleCamera3D(this, true);
 	scene = new ModuleScene(this, true);
-	editor = new ModuleEditor(this, true);
+	if (makeEditor) editor = makeEditor(this);
 	renderer3D = new ModuleRenderer3D(this, true);
 	
 	// The order of calls is very important!
@@ -63,7 +64,7 @@ Application::Application()
 	AddModule(fileSystem);
 	AddModule(resources);
 	AddModule(camera);
-	AddModule(editor);
+	if (editor) AddModule(editor);
 	AddModule(scene);
 	
 	// Renderer last!
@@ -93,11 +94,15 @@ bool Application::Init()
 
 	for (int i = 0, count = list_modules.count(); i < count; i++)
 	{
-		list_modules[i]->Start();
+		if (!list_modules[i]->Start()) return false;
 	}
 
 	//Load Editor Configuration
-	LoadEditorConfiguration();
+	if (!game) LoadEditorConfiguration();
+	else {
+		G_Time->capEnabled = false;
+		GameTime::Play();
+	}
 
 	return ret;
 }
@@ -165,6 +170,7 @@ UpdateStatus Application::Update()
 
 bool Application::CleanUp()
 {
+	scene->Stop();
 	bool ret = true;
 
 	for (int i = list_modules.count() -1; i >= 0 && ret; i--)
@@ -242,6 +248,7 @@ void Application::SaveEditorConfiguration()
 
 void Application::StopEngine()
 {
+	if (canQuit && !canQuit()) return;
 	isStopping = true;
 
 	LOG(LOG_TYPE::NONE, "'||'''|,                      |'   .         .   `| ");
@@ -252,5 +259,5 @@ void Application::StopEngine()
 	LOG(LOG_TYPE::NONE, "            ,  |'                      ....        ");
 	LOG(LOG_TYPE::NONE, "             ''                                      ");
 
-	SaveEditorConfiguration();
+	if (!game) SaveEditorConfiguration();
 }

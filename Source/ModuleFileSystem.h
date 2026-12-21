@@ -1,7 +1,6 @@
 #pragma once
 #include "Module.h"
 
-class MeshImporter;
 class TextureImporter;
 class LibraryFolder;
 
@@ -31,7 +30,6 @@ public:
 	~ModuleFileSystem();
 
 	bool Init() override;
-	bool Start() override;
 
 	bool CleanUp() override;
 	
@@ -49,7 +47,6 @@ public:
 	SceneProperties* sProps = nullptr;
 	ResourceProperties* resProps = nullptr;
 
-	MeshImporter* meshImp = nullptr;
 	TextureImporter* textImp = nullptr;
 };
 

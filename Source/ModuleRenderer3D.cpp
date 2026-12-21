@@ -4,9 +4,11 @@
 #include "ModuleCamera3D.h"
 
 #include "Graphics.h"
+#include "FrameBuffer.h"
+#include "GameConfig.h"
 #include "imgui.h"
 
-#include "CompCamera.h"
+#include "ComponentCamera.h"
 #include "ShaderManager.h"
 #include "Renderer.h"
 
@@ -53,30 +55,46 @@ bool ModuleRenderer3D::Init()
     nativeWindowProps = NativeWindowProperties::Instance();
     rProps = RenderProperties::Instance();
     cProps = CameraProperties::Instance();
-    Graphics::initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr);
+    Graphics::initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr, App->game != nullptr);
+    if (App->game) {
+        rProps->depthTest = rProps->cullFace = rProps->lighting = rProps->colorMaterial = rProps->texture2D = true;
+        rProps->vsync = App->game->vsync;
+        rProps->ToggleVsync();
+    }
     LOG(LOG_TYPE::ENGINE, "Vulkan %s on %s", Graphics::apiVersion().c_str(), Graphics::deviceName().c_str());
-    ShaderManager::Init();
+    ShaderManager::Init(App->game != nullptr);
     return true;
 }
 
 UpdateStatus ModuleRenderer3D::PreUpdate()
 {
+    if (App->game) {
+        if (size_t(cProps->mainCameraId) >= cProps->gameCameras.size())
+            throw std::runtime_error("Scene needs an active game camera.");
+        auto main = cProps->gameCameras[cProps->mainCameraId];
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(nativeWindowProps->window, &w, &h);
+        if (w < 1 || h < 1) { w = App->game->width; h = App->game->height; }
+        main->camera.ResizeTarget({float(w), float(h)});
+        main->Update(); // Update the frustum before mesh culling, even if the camera is last.
+    }
+    if (App->editor && size_t(cProps->mainCameraId)<cProps->gameCameras.size())
+        cProps->gameCameras[cProps->mainCameraId]->SyncTransform();
     Graphics::beginFrame();
     return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
-	//Meshes
-	cProps->editorCamera.renderer->Render(false);
-	
-	if (size_t(cProps->mainCameraId) < cProps->gameCameras.size())
-		if (cProps->gameCameras.at(cProps->mainCameraId)->camera.renderer != nullptr)
-			cProps->gameCameras.at(cProps->mainCameraId)->camera.renderer->Render();
-
-
-	// Composite editor windows and present.
-	Graphics::present(ImGui::GetDrawData());
+    if (App->editor) cProps->editorCamera.renderer->Render(false);
+    Graphics::Handle target = 0;
+    if (size_t(cProps->mainCameraId) < cProps->gameCameras.size()) {
+        if (auto renderer = cProps->gameCameras[cProps->mainCameraId]->camera.renderer) {
+            renderer->Render();
+            target = renderer->GetFrameBufffer()->texture();
+        }
+    }
+    Graphics::present(App->editor ? ImGui::GetDrawData() : nullptr, target);
 	return UPDATE_CONTINUE;
 }
 

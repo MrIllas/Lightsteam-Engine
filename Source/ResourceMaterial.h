@@ -2,7 +2,7 @@
 #include "Resource.h"
 
 class Material;
-class CompMaterial;
+class ComponentMaterial;
 
 class ResourceMaterial : public Resource
 {
@@ -17,14 +17,14 @@ public:
 	void PlanDelete() override;
 
 	void ImportToLibrary(Material* material = nullptr);
-	void ImportFromLibrary(CompMaterial* comp);
+	void ImportFromLibrary(ComponentMaterial* component);
 
 	Material* GetMaterial() { return material; }
-	void SetMaterialToComp(CompMaterial* comp);
-	void RemoveMaterialFromComp(CompMaterial* comp);
+	void SetMaterialToComponent(ComponentMaterial* component);
+	void RemoveMaterialFromComponent(ComponentMaterial* component);
 
 private:
 	Material* material = nullptr;
-	std::vector<CompMaterial*>* compRef = nullptr;
+	std::vector<ComponentMaterial*>* componentRef = nullptr;
 };
 

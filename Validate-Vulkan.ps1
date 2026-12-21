@@ -1,6 +1,6 @@
 # Run from Windows PowerShell or pwsh after a Release x64 build.
 [CmdletBinding()]
-param([string]$LayerPath = $env:VK_LAYER_PATH)
+param([string]$LayerPath = $env:VK_LAYER_PATH, [switch]$GameBuild)
 
 $ErrorActionPreference = 'Stop'
 $bin = Join-Path $PSScriptRoot 'Output\bin\Release\x64'
@@ -114,6 +114,7 @@ try {
     [xml]$settings = Get-Content -LiteralPath $config -Raw
     if ($settings.config.Application.FpsCap.enabled -ne 'true' -or $settings.config.Application.FpsCap.value -ne '240') { throw 'Re-enabled FPS cap was not saved' }
     Write-Host 'Vulkan and FPS settings checks passed.'
+    if ($GameBuild) { & "$PSScriptRoot/Validate-GameBuild.ps1" -Fixture $stage }
 }
 finally {
     $env:VK_LAYER_PATH = $oldLayer

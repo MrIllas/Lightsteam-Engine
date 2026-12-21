@@ -2,7 +2,7 @@
 #include "Window.h"
 
 struct CameraProperties;
-class CompCamera;
+class ComponentCamera;
 
 class WindowGame : public Window
 {
@@ -25,6 +25,6 @@ private:
 
 	CameraProperties* camInstance = nullptr;
 	
-	CompCamera* mainCamera = nullptr;
+	ComponentCamera* mainCamera = nullptr;
 };
 

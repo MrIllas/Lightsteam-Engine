@@ -1,4 +1,5 @@
 #include "WindowScene.h"
+#include "GameTime.h"
 #include <stdint.h>
 
 #include "ModuleCamera3D.h"
@@ -9,7 +10,7 @@
 
 #include "Camera.h"
 #include "GameObject.h"
-#include "CompTransform.h"
+#include "ComponentTransform.h"
 
 #include "MathGeoLib/include/Math/float2.h"
 #include "ImGui/imgui_internal.h"
@@ -47,7 +48,7 @@ void WindowScene::Update()
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f,0.0f));
-	if (ImGui::Begin(name.c_str(), 0, flags))
+	if (ImGui::Begin(name.c_str(), &enabled, flags))
 	{
 		ImVec2 winPos = ImGui::GetWindowPos();
 		ImVec2 winSize = ImGui::GetWindowSize();
@@ -103,13 +104,13 @@ void WindowScene::RenderSpace()
 
 	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
-	DropTarget();
+	if (GameTime::IsStopped()) DropTarget();
 }
 
 void WindowScene::Guizmo(Camera& cam, GameObject* go)
 {
 	if (go == nullptr) return;
-	CompTransform* transform = go->GetComponent<CompTransform>(TRANSFORM);
+	ComponentTransform* transform = go->GetComponent<ComponentTransform>(TRANSFORM);
 	if (transform == nullptr) return;
 
 	//ImGuizmo::Enable(true);
@@ -156,7 +157,7 @@ void WindowScene::DropTarget()
 
 					//res.I
 
-					sceneInstance->root->AddChildren(go);
+					if (go) sceneInstance->root->AddChildren(go);
 					break;
 			}
 

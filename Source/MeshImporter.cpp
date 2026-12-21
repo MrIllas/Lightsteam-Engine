@@ -8,8 +8,8 @@
 
 #include "GameObject.h"
 
-#include "CompTransform.h"
-#include "CompMeshRenderer.h"
+#include "ComponentTransform.h"
+#include "ComponentMeshRenderer.h"
 
 #include "ModuleScene.h"
 #include "LibraryManager.h"
@@ -21,21 +21,11 @@
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "Material.h"
-#include "CompMaterial.h"
+#include "ComponentMaterial.h"
 #include "ModuleFileSystem.h"
 #include "LibraryFolder.h"
 
 #include "MathGeoLib/include/Math/MathFunc.h"
-
-MeshImporter::MeshImporter()
-{
-
-}
-
-MeshImporter::~MeshImporter()
-{
-
-}
 
 void MeshImporter::Init()
 {
@@ -48,93 +38,6 @@ void MeshImporter::CleanUp()
 {
 	//detach log stream
 	aiDetachAllLogStreams();
-}
-
-void MeshImporter::ImportMeshFromLibrary(ResourceMesh* resource)
-{
-	//if (resource == nullptr) return nullptr;
-
-	/*if (subMesh != nullptr)
-	{
-		subMesh->referenceCount++;*/
-
-		//Id the MeshRenderer == nullptr means that the model is not loaded
-	if (resource != nullptr)
-	{
-
-	
-		if (resource->meshRenderer == nullptr)
-		{
-			resource->meshRenderer = new MeshRenderer(MeshImporter::LoadMesh(resource->GetLibraryFile()));
-			resource->meshRenderer->uuid = resource->GetUUID();
-			resource->meshRenderer->modelUuid = resource->modelUuid;
-			LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetLibraryFile().c_str());
-		}
-		//else LOG(LOG_TYPE::SUCCESS, "RC '%i': Mesh '%s' is already loaded.", subMesh->referenceCount, subMesh->libPath.c_str());
-	}
-
-		//toReturn = subMesh->meshRenderer;
-
-	//}
-
-
-	//toReturn->uuid = meshUuid;
-	//toReturn->modelUuid = model->GetUUID();
-
-	//return toReturn;
-}
-
-GameObject* MeshImporter::ImportFromLibrary(ResourceModel* resource)
-{
-	GameObject* toReturn = new GameObject("MODEL IMPORT", false);
-	nlohmann::JsonData data;
-
-	try
-	{
-		char* buffer = nullptr;
-
-		uint size = LibraryManager::Load(resource->GetLibraryFile(), &buffer);
-		data.data = nlohmann::ordered_json::parse(buffer, buffer + size);
-		RELEASE(buffer);
-	}
-	catch (nlohmann::json::parse_error& ex)
-	{
-		LOG(LOG_TYPE::ERRO, "Error: Model parse at byte %i: %s", ex.byte, ex.what());
-		return nullptr;
-	}
-
-	//Load model root
-	std::map<std::string, GameObject*> modelMap;
-	std::vector<nlohmann::ordered_json> aux;
-
-	nlohmann::JsonData rootData;
-	aux = data.GetJsonVector("Model");
-
-	rootData.data = aux.at(0);
-	toReturn->Load(rootData);
-
-	//Load all other GO
-	for (int i = 1; i < aux.size(); ++i)
-	{
-		nlohmann::JsonData goData;
-		goData.data = aux.at(i);
-
-		std::string parentUUID(goData.GetString("Parent_UUID"));
-
-		GameObject* go = new GameObject("", false);
-		go->Load(goData);
-
-		if (modelMap.count(parentUUID) == 1)
-		{
-			modelMap[parentUUID]->AddChildren(go);
-		}
-		else toReturn->AddChildren(go);
-
-
-		modelMap.insert({ go->uuid, go });
-	}
-
-	return toReturn;
 }
 
 void MeshImporter::ImportToLibrary(ResourceModel* resource)
@@ -202,7 +105,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	toDeg.y = math::RadToDeg(toDeg.y);
 	toDeg.z = math::RadToDeg(toDeg.z);
 
-	CompTransform* transform = go->GetComponent<CompTransform>(TRANSFORM);
+	ComponentTransform* transform = go->GetComponent<ComponentTransform>(TRANSFORM);
 	transform->position = float3(position.x, position.y, position.z);
 	transform->rotation = toDeg;
 	transform->localScale = float3(localScale.x, localScale.y, localScale.z);
@@ -225,7 +128,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			meshGo->CreateComponent(MESH_RENDERER);
 
 			//Generate Material
-			CompMaterial* mat = (CompMaterial*)meshGo->CreateComponent(MATERIAL);
+			ComponentMaterial* mat = (ComponentMaterial*)meshGo->CreateComponent(MATERIAL);
 
 			if (mat != nullptr && !matUuid.empty())
 			{
@@ -241,7 +144,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 						}
 						else
 						{
-							res->SetMaterialToComp(mat);
+							res->SetMaterialToComponent(mat);
 						}
 					}
 				}
@@ -262,7 +165,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			mesh.path = aux;
 
 			MeshRenderer* meshRenderer = new MeshRenderer(mesh);
-			//meshGo->GetComponent<CompMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
+			//meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
 
 			meshRenderer->uuid = uuid;
 		
@@ -278,7 +181,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				resMesh->meshRenderer = meshRenderer;
 				resource->meshes.push_back(resMesh);
 
-				meshGo->GetComponent<CompMeshRenderer>(MESH_RENDERER)->SetResourceMesh(resMesh);
+				meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetResourceMesh(resMesh);
 				
 				//Add Mesh to resources
 				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
@@ -530,69 +433,4 @@ void MeshImporter::SaveMesh(Meshe mesh, std::string filePath)
 	LibraryManager::Save(filePath, fileBuffer, size);
 
 	RELEASE_ARRAY(fileBuffer);
-}
-
-Meshe MeshImporter::LoadMesh(std::string filePath)
-{
-	Meshe mesh;
-	char* fileBuffer = nullptr;
-	LibraryManager::Load(filePath, &fileBuffer);
-	mesh.path = filePath;
-
-	char* cursor = fileBuffer;
-
-	uint ranges[2];
-	uint bytes = sizeof(ranges);
-	memcpy(ranges, cursor, bytes);
-	cursor += bytes;
-
-	mesh.indices.resize(ranges[0]);
-	mesh.vertices.resize(ranges[1]);
-	mesh.numFaces = 0;
-
-	//Load indices
-	bytes = sizeof(uint) * ranges[0];
-
-	memcpy(&mesh.indices[0], cursor, bytes);
-	cursor += bytes;
-
-	//Load vertices
-	bytes = sizeof(Vertex) * ranges[1];
-
-	memcpy(&mesh.vertices[0], cursor, bytes);
-	cursor += bytes;
-
-	//Load number of faces
-	bytes = sizeof(uint);
-	memcpy(&mesh.numFaces, cursor, bytes);
-	cursor += bytes;
-
-	//Bounding Box
-	mesh.localAABB.SetNegativeInfinity();
-	//Load BoundingBox MinPoint
-	bytes = sizeof(float3);
-	memcpy(&mesh.localAABB.minPoint[0], cursor, bytes);
-	cursor += bytes;
-
-	//Load BoundingBox MaxPoint
-	bytes = sizeof(float3);
-	memcpy(&mesh.localAABB.maxPoint[0], cursor, bytes);
-	cursor += bytes;
-
-	RELEASE_ARRAY(fileBuffer);
-
-	return mesh;
-}
-
-void MeshImporter::SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool)
-{
-	goPool.push_back(go->Save());
-
-	if (go->HasChildren())
-	{
-		for (int i = 0; i < go->children.size(); ++i)
-		{
-			SaveGameObjects(go->children[i], goPool);
-		}
-	}
 }

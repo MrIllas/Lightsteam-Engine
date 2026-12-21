@@ -7,6 +7,7 @@
 
 #define CONFIG_FILENAME "Resources/config.xml"
 
+struct GameConfig;
 class Module;
 class ModuleNativeWindow;
 class ModuleInput;
@@ -63,7 +64,9 @@ private:
 	Time* G_Time = nullptr;
 
 public:
-	Application();
+	using EditorFactory = ModuleEditor* (*)(Application*);
+	explicit Application(EditorFactory makeEditor, const GameConfig* game = nullptr);
+	const GameConfig* const game;
 	~Application();
 
 	bool Init();
@@ -71,6 +74,7 @@ public:
 	bool CleanUp();
 
 	void StopEngine();
+	bool (*canQuit)() = nullptr;
 
 	static Application* Instance();
 

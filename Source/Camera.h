@@ -22,6 +22,7 @@ public:
 	float* GetProjectionMatrix();
 
 	void SetRenderer(float2 size);
+	void ResizeTarget(float2 size);
 
 	bool ContainsBBox(AABB& bBox);
 

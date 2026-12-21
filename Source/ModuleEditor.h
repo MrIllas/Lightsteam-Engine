@@ -2,6 +2,7 @@
 #define __ModuleEditor_H__
 
 #include "Module.h"
+#include "BuildWindow.h"
 
 #include <iostream>
 #include <vector>
@@ -9,7 +10,7 @@
 class Application;
 
 class Window;
-class WindowShaderText;
+class WindowCodeEditor;
 
 
 enum COLORMODE
@@ -24,40 +25,16 @@ struct EditorProperties
 public:
 	COLORMODE colorMode = COLORMODE::DarkMode;
 
-	EditorProperties();
-
 	static EditorProperties* Instance();
 
 	static void Delete();
 
 	void SwitchColorMode();
 
-	void RequestShaderTextSwitch(std::string shaderResourceUuid);
-	void ForceClose();
-
-	bool GetShaderTextRequest() 
-	{ 
-		if (requestShaderTextSwitch)
-		{
-			requestShaderTextSwitch = false;
-			return true;
-		}
-		return false; 
-	}
-
-	std::string GetShaderTextRequestUuid()
-	{
-		std::string aux = requestShaderTextUuid;
-		requestShaderTextUuid = "NULL";
-		return aux;
-	}
+	WindowCodeEditor* codeEditor = nullptr;
 
 private:
 	static EditorProperties* instance;
-
-	bool requestShaderTextSwitch = false;
-	std::string requestShaderTextUuid;
-
 };
 
 class ModuleEditor : public Module
@@ -80,12 +57,11 @@ private:
 	void BeginRender();
 	void EndRender();
 
-	void RequestSwitchHandler();
 	void UpdateWindows();
 
 	void MainMenuBar();
 	void SubMenuBar();
-	void FileDialogMenu();
+	BuildWindow buildWindow;
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 
@@ -93,7 +69,6 @@ private:
 
 private:
 	std::vector<Window*> windows;
-	WindowShaderText* windowShaderText = nullptr;
 	int windowViewPoolOff;
 	int windowGameCount;
 

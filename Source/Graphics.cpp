@@ -44,7 +44,8 @@ VkQueue queue;
 uint32_t family;
 VmaAllocator allocator;
 ImGui_ImplVulkanH_Window swap;
-bool supportsDouble, supportsLines;
+bool supportsDouble, supportsLines, playerOutput;
+void blitGame(Handle target);
 
 void chooseDevice()
 {
@@ -98,8 +99,9 @@ std::string apiVersion()
         + "." + std::to_string(VK_API_VERSION_PATCH(v));
 }
 
-void initialize(SDL_Window* native, bool validation)
+void initialize(SDL_Window* native, bool validation, bool player)
 {
+    playerOutput = player;
     presented = 0;
     window = native;
     errors = 0;
@@ -224,7 +226,10 @@ bool rebuild()
     uint32_t count = std::max(caps.minImageCount, desired);
     if (caps.maxImageCount) count = std::min(count, caps.maxImageCount);
     if (count < framesInFlight) throw std::runtime_error("At least two swapchain images are required");
-    ImGui_ImplVulkanH_CreateOrResizeWindow(instance, gpu, device, &swap, family, nullptr, w, h, count, 0);
+    if (playerOutput && !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+        throw std::runtime_error("Window surface does not support game presentation.");
+    ImGui_ImplVulkanH_CreateOrResizeWindow(instance, gpu, device, &swap, family, nullptr, w, h, count,
+        playerOutput ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0);
     if (!swap.Swapchain || swap.ImageCount < framesInFlight) throw std::runtime_error("Swapchain unavailable");
     dirty = false;
     return true;
@@ -263,7 +268,7 @@ void beginFrame()
     check(vkBeginCommandBuffer(commands, &begin));
 }
 
-void present(ImDrawData* data)
+void present(ImDrawData* data, Handle gameTarget)
 {
     const bool platforms = data && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable);
     if (!commands) {
@@ -273,22 +278,26 @@ void present(ImDrawData* data)
 
     auto& flight = flights[slot];
     auto& frame = swap.Frames[slot];
-    VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-    pass.renderPass = swap.RenderPass;
-    pass.framebuffer = renderOnly ? benchmarkFramebuffer(slot) : swap.Frames[swap.FrameIndex].Framebuffer;
-    pass.renderArea.extent = {uint32_t(swap.Width), uint32_t(swap.Height)};
-    pass.clearValueCount = 1;
-    pass.pClearValues = &swap.ClearValue;
-    vkCmdBeginRenderPass(commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    if (data) ImGui_ImplVulkan_RenderDrawData(data, commands);
-    vkCmdEndRenderPass(commands);
+    if (playerOutput) {
+        blitGame(gameTarget);
+    } else {
+        VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        pass.renderPass = swap.RenderPass;
+        pass.framebuffer = renderOnly ? benchmarkFramebuffer(slot) : swap.Frames[swap.FrameIndex].Framebuffer;
+        pass.renderArea.extent = {uint32_t(swap.Width), uint32_t(swap.Height)};
+        pass.clearValueCount = 1;
+        pass.pClearValues = &swap.ClearValue;
+        vkCmdBeginRenderPass(commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
+        if (data) ImGui_ImplVulkan_RenderDrawData(data, commands);
+        vkCmdEndRenderPass(commands);
+    }
     check(vkEndCommandBuffer(commands));
     flushDraws();
 
     if (platforms) ImGui::UpdatePlatformWindows();
     const bool detached = platforms && ImGui::GetPlatformIO().Viewports.Size > 1;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    VkPipelineStageFlags stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkPipelineStageFlags stage = playerOutput ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     if (!renderOnly) {
         submit.pWaitDstStageMask = &stage;
         submit.waitSemaphoreCount = submit.signalSemaphoreCount = 1;
@@ -592,6 +601,38 @@ struct Texture : Resource {
         check(vkCreateSampler(device, &ci, nullptr, &sampler));
     }
 };
+
+// Game cameras use the same bottom-up texture coordinates as the Game panel.
+void blitGame(Handle target)
+{
+    auto t = find<Texture>(target);
+    if (!t) throw std::runtime_error("Missing game camera render target.");
+    auto dst = swap.Frames[swap.FrameIndex].Backbuffer;
+    VkImageMemoryBarrier barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = dst;
+    barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    // Match the acquisition semaphore wait stage before changing swapchain layout.
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, nullptr, 0, nullptr, 1, &barrier);
+    t->color.transition(commands, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    VkImageBlit region{};
+    region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.srcOffsets[0].y = int(t->extent.height);
+    region.srcOffsets[1] = {int(t->extent.width), 0, 1};
+    region.dstOffsets[1] = {swap.Width, swap.Height, 1};
+    vkCmdBlitImage(commands, t->color.image, t->color.layout, dst, barrier.newLayout, 1, &region, VK_FILTER_NEAREST);
+    t->color.transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    barrier.oldLayout = barrier.newLayout;
+    barrier.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
+    barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    barrier.dstAccessMask = 0;
+    vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+        0, 0, nullptr, 0, nullptr, 1, &barrier);
+}
 
 Texture* sample(Handle h)
 {

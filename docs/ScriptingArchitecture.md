@@ -1,0 +1,104 @@
+# Authoring services and verification
+
+## Where tools connect
+
+The engine has two interfaces. Gameplay runs against [Lightsteam](../Managed/Lightsteam/Gameplay.cs). A future editor adapter would call [Authoring::Project](../Source/Authoring.h) on the editor thread, just like the Code Editor, Inspector and integration test. The services require no windows, dialogs, simulated input or console parser. There is no AI client, transport or model integration. A future adapter should decide independently what operations it may request. It should send requests to the editor thread and return serialized results to its caller.
+
+| Interface | Responsibility |
+| --- | --- |
+| `refresh`, `documents`, `assets` | Read project-relative paths, script and resource IDs, disk conflicts, buffer text and document revisions. |
+| `api`, `types`, `language`, `search` | Reflect actual managed types, input values, methods, attributes and field constraints. Query Roslyn over the current documents. Language requests use zero-based lines and columns. Returned locations and diagnostics are one-based. |
+| `create`, `relocate`, `remove`, `edit`, `save`, `reload`, `saveAll` | Manage source documents. Use the per-file revision for each change. A reload is an explicit discard of local edits. |
+| `compile`, `poll`, `status`, `verify` | Queue or synchronously run Roslyn on an immutable project snapshot. Match requested, current and published project revisions. The editor pumps poll once per frame. A stale completion cannot replace newer code or diagnostics. |
+| `inspect`, `sceneFile`, `duplicate` | Inspect hierarchy, UUIDs, components and ordered script entries. Pass true to inspect the authored tree during Play. Runtime queries include live enabled, active and failed states and visible field values. Save and load project-relative .sc paths in Edit mode. |
+| `attach`, `change`, `setField`, `resetField`, `validate` | Address objects and instances by UUID. Change order, activation, class assignment or typed overrides. A rejected field edit includes the expected descriptor and does not change the entry. |
+| `control`, `build` | Play, Pause, Resume, Tick and Stop. Build wraps the same [GameBuilder](../Source/GameBuilder.cpp) used by the command line. Supply GameBuilder::Settings, including scene order and explicit assets. |
+
+The editor uses ordinary C++ results with a boolean `ok` and an ordered JSON `data` value. File conflicts return LS409. LS428 requires saved buffers. LS403 identifies an invalid execution mode. LS404 identifies missing bindings. LS410 identifies obsolete field overrides. LS422 identifies rejected values or a failed compile. The diagnostics array in status contains Roslyn codes, severity, project file and span. Managed faults are recorded in `Scripts::messages` with code LS600, owner and instance IDs, callback, exception and source frames.
+
+### Query, edit, diagnose and retry
+
+This example assumes an editor-thread caller with a loaded ModuleScene and a compiled CustomBehaviour entry. The document revision and project revision have different scopes. Read the current document before retrying an edit. Merge with the current text instead of blindly resubmitting stale content.
+
+```cpp
+auto& tools = Authoring::project();
+auto files = tools.documents();
+auto keys = tools.api().at("types").at("Lightsteam.Key").at("values");
+auto tree = tools.inspect(scene, true);
+auto path = std::string("Assets/CustomBehaviour.cs");
+auto document = tools.buffers().at(path);
+auto edit = tools.edit(path, document.revision, document.text + "\n// Movement\n");
+if (edit.ok) {
+    auto stale = tools.edit(path, document.revision, document.text);
+    if (!stale.ok && stale.data.at("code") == "LS409") {
+        auto current = tools.buffers().at(path);
+        auto retry = tools.edit(path, current.revision, current.text + "// Reviewed\n");
+        if (retry.ok) tools.save(path, retry.data.at("revision").get<uint64_t>());
+    }
+}
+auto rejected = tools.setField(scene, instanceId, "speed", 25);
+if (!rejected.ok && rejected.data.at("code") == "LS422") {
+    auto hi = rejected.data.at("expected").at("max").get<double>();
+    auto corrected = tools.setField(scene, instanceId, "speed", hi / 2);
+}
+```
+
+[ScriptTest.cpp](../Source/ScriptTest.cpp) contains the executable version, including discovery, an invalid value, a stale document, controlled Tick, native transform readback, restoration and rollback. Its separate ImGui test drives the actual controls.
+
+## Assembly and ownership boundaries
+
+- [ManagedHost.cpp](../Source/ManagedHost.cpp) obtains a single hostfxr delegate. The C ABI uses x64 C calling convention and null-terminated UTF-8 JSON. No native object or STL layout crosses the boundary. The request belongs to the caller. Managed responses use CoTaskMem and the native receiver frees them. Native callback replies live in thread-local storage until the next call and are copied immediately.
+- [Runtime.cs](../Managed/Lightsteam/Runtime.cs) owns the collectible Gameplay context and the live behaviour list. The API assembly stays shared. Gameplay DLLs and matching PDBs load from bytes. The session's class-to-asset map is fixed at startup. Scene generations invalidate earlier wrappers and native calls validate IDs against the current tree. The reverse callback is installed only for synchronous engine-thread entry. No worker thread can use it.
+- [ScriptRuntime.cpp](../Source/ScriptRuntime.cpp) implements native lookups, resource and uniform checks, hierarchy mutation queues and the shared simulation entry. [ModuleScene](../Source/ModuleScene.cpp) retains the authored root and its registered cameras, then runs the simulation in PreUpdate ahead of renderer preparation. Stop restores the original registrations and clock.
+- [Compiler.cs](../Managed/Tools/Compiler.cs) runs only with the editor extension. A separate transient assembly context reads declared field defaults and metadata. No gameplay Type, instance or delegate is stored in the editor descriptor tree. Native code publishes the artifact location only after successful emission, reflection and revision verification. The game archive contains ordinary serialized scene entries. The API and runtime files remain outside the archive.
+- Component tags 0 through 5 and resource tags 0 through 6 keep their original meanings. Script entries use component 6 and script metadata uses resource 7. Authored fields are stored as typed overrides. The reference flag allows hierarchy copies to remap UUIDs without rewriting arbitrary strings.
+
+## Running the checks
+
+Run from the checkout root in a Visual Studio Developer PowerShell. Use your validation layer directory or omit LayerPath when it is registered. Run UI checks sequentially on an interactive Windows desktop.
+
+```powershell
+msbuild LightsteamEngine.sln /m:3 /p:Platform=x64 /p:Configuration=Debug
+msbuild LightsteamEngine.sln /m:3 /p:Platform=x64 /p:Configuration=Release
+$layer = Join-Path $env:VULKAN_SDK Bin
+.\Validate-Scripting.ps1 -Configuration Debug -LayerPath $layer
+.\Validate-Scripting.ps1 -Configuration Release -LayerPath $layer
+.\Validate-Vulkan.ps1 -GameBuild -LayerPath $layer
+```
+
+Each scripting run creates a fresh `Output/bin/CS-*` project with a generated shader, material, scripts, metadata, scenes and copies of editor resources. The harness redirects .NET roots to a nonexistent directory and removes SDK paths from the child environment. The native host checks which CoreCLR module Windows actually loaded. A script-only shader dependency must be present in loose output. Both exported games run from a different working directory. Tests read the main camera's rendered-frame position and require the gameplay-requested scene change. The player test never requests a scene switch itself.
+
+The service test deliberately generates compiler errors, a constructor exception, a callback exception and a stale object access. These are expected. Check the PASS assertions, player JSON, process exit codes and Vulkan validation messages. Keep editor.out, controls.out, the player traces and matching .err logs. The shader and camera regression harness retains its own VulkanTest and BuildTest fixtures. The existing shader hot reload checks concern GLSL only.
+
+## Verification record for this checkout
+
+Windows x64, Visual Studio 18 Community, .NET SDK 11.0.101, app-local .NET 10.0.16, Roslyn 5.0.0, NVIDIA GeForce RTX 3060, Vulkan 1.4.351. The following PowerShell commands show the tools and parameters used. The validation layer came from a temporary directory on this machine. Substitute your own path for a different installation.
+
+```powershell
+dotnet restore Managed/Tools
+$msbuild = 'C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe'
+& $msbuild LightsteamEngine.sln /m:3 /p:Platform=x64 /p:Configuration=Debug /v:minimal
+& $msbuild LightsteamEngine.sln /m:3 /p:Platform=x64 /p:Configuration=Release /v:minimal
+$layer = 'C:/Users/Robert/AppData/Local/Temp/ls-vkmig-72d1/validation'
+.\Validate-Scripting.ps1 -Configuration Debug -LayerPath $layer
+.\Validate-Scripting.ps1 -Configuration Release -LayerPath $layer
+.\Validate-Vulkan.ps1 -GameBuild -LayerPath $layer
+dotnet build Output/bin/CS-7467e420/Lightsteam.Game.sln -c Release -p:NuGetAudit=false
+```
+
+All checks below were automated. Local build logs are in `Output/{Debug,Release}-scripts.log`, `Output/IDE-scripts.log`, `Output/{Debug,Release}-scripting-test.log` and `Output/Vulkan-scripts.log`. The individual scripting logs are under `Output/bin/CS-870ed83c` (Debug) and `Output/bin/CS-739e3d2f` (Release). Disposable folders and logs are ignored by Git. Each rerun generates fresh project IDs.
+
+| Check | Observed result |
+| --- | --- |
+| Native and managed builds | Both x64 configurations built the editor, core and player. The optional IDE solution built with one CS0649 warning on the private camera field assigned by reflection. |
+| Authoring services | Without UI interaction, discovered W and Translate, rejected a stale revision and an out-of-range value, retried both, attached by ID, ticked a camera from X=0 to X=3 and restored X=0 on Stop. Verified unsaved semantic queries, rename, format, stale job rejection, external edit protection and all five field attributes. |
+| Actual editor controls | Automated ImGui input exercised Suggest, Definition, creation, typing, saving, compilation, two attachments, slider editing and navigation to CS1513 and CS0029. The test saved and reopened the scene through the scene API. Each service run presented 20 frames. The controls runs presented 191 Debug and 190 Release frames with zero Vulkan validation errors. |
+| Compile and Play recovery | Both invalid sources blocked new Play and export, preserving the previous DLL. Fixed source compiled. A failed constructor restored the camera and authored state. After a paused compile, Tick and Resume each moved 3 units. The next session moved 6 in one frame. |
+| Persistence and isolation | Verified same-class instances, forward references, private and hidden fields, enum lists, arrays, missing class recovery, remapped duplicates, unsaved object state, selection, private material parameters and unchanged scene and material files. |
+| Lifecycle and faults | Two runs with ticks and 30/120 Hz frame deltas each recorded 2 Start, 9 FixedUpdate, 8 Update, 4 enable, 4 disable, 2 quit and 2 destroy calls on the two recorded instances. An additional destroyed object received no quit. Two faults per run came from the deliberate exception and destroyed reference. Both had Update stack frames. The scene test repeated Test → Second → Test twice, delivering one event per activation and quit only at Stop. No retained session was reported. |
+| Scripted exports | All four combinations of configuration and packaging passed. Each player reported `Test.sc` at X=3 on frame 1, then `Second.sc` at X=9 on frame 4 with no script messages. Each loaded the bundled CoreCLR. Source, editor binaries and Roslyn were absent. |
+| Script-free regression | The Release Vulkan suite passed shader compilation, invalid shader recovery, both camera views, scene save/load, FPS controls and Build and Run. Loose and compressed players each ran two scenes for 40 frames with zero validation errors. |
+
+Earlier runs exposed a missed ImGui click with simultaneous editor tests and one Windows access denial on the final export folder rename. The controls test now retries focus and runs sequentially. Publication retries only access and sharing failures for up to one second and never replaces an existing build. The final runs above passed.
+
+**Manual and unverified checks.** No manual walkthrough or physical keyboard and mouse playthrough was performed. The sample compiled. Automated motion came from the test behaviour. The machine had the SDK installed, so these checks demonstrate actual private runtime resolution with restricted environment paths, without a separate clean-machine test. Arbitrary user threads, leaking external subscriptions, native crashes and infinite loops were not exercised.

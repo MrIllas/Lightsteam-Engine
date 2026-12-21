@@ -10,10 +10,14 @@
 #include "GameObject.h"
 #include "MeshImporter.h"
 #include "TextureImporter.h"
-#include "CompTexture.h"
-#include "CompMeshRenderer.h"
+#include "ComponentTexture.h"
+#include "ComponentMeshRenderer.h"
 
-#include <fstream>
+#include "GameConfig.h"
+#include "GameTime.h"
+#include "ScriptRuntime.h"
+#include "SceneFormat.h"
+#include <memory>
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 
@@ -58,7 +62,7 @@ void SceneProperties::UnselectGO()
 
 bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
 {
-	CompMeshRenderer* meshRenderer = go->GetComponent<CompMeshRenderer>(MESH_RENDERER);
+	ComponentMeshRenderer* meshRenderer = go->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 	if (meshRenderer != nullptr)
 	{
 		if (meshRenderer->GetAABB().Intersects(ray))
@@ -120,7 +124,13 @@ bool ModuleScene::Start()
 	if (sProps->root == nullptr) return UPDATE_CONTINUE;
 	InitGameObjects(sProps->root);
 
-	sProps->scenePath = "Library/Scenes/Test.sc";
+	if (App->game) {
+        included = App->game->scenes;
+        auto assembly = GameFiles::binaries() / "Managed/GameScripts.dll";
+        if (std::filesystem::exists(assembly)) Scripts::start(*App, assembly);
+        return RequestBuildScene(0);
+    }
+	sProps->scenePath = "Library/Scenes/Test.sc"; // Legacy editor startup scene.
 	sProps->loadSceneRequest = LibraryManager::Exists(sProps->scenePath);
 	return true;
 }
@@ -136,14 +146,15 @@ bool ModuleScene::CleanUp()
 UpdateStatus ModuleScene::PreUpdate()
 {
 	// Replace the scene before any renderer queues borrow its components.
-	if(sProps->loadSceneRequest)
+	if(sProps->loadSceneRequest && !GameTime::IsPaused())
 	{
-		LoadScene(sProps->scenePath);
-		sProps->loadSceneRequest = false;
-		sProps->scenePath = "";
+		auto path = std::exchange(sProps->scenePath, {});
+        sProps->loadSceneRequest = false;
+        if (!LoadScene(path) && App->game) throw std::runtime_error(lastError);
 	}
 
-	SceneControls();
+    if (!GameTime::IsStopped() && !GameTime::IsPaused()) Step(GameTime::GetDeltaTime());
+    if (App->editor) SceneControls();
 
 	return UPDATE_CONTINUE;
 }
@@ -166,9 +177,11 @@ UpdateStatus ModuleScene::PostUpdate()
 
 void ModuleScene::NewScene()
 {
+	if (Playing()) return;
 	RELEASE(sProps->root);
 
 	sProps->root = new GameObject("Root", false);
+	currentPath.clear();
 }
 
 void ModuleScene::InitGameObjects(GameObject* go)
@@ -186,6 +199,7 @@ void ModuleScene::InitGameObjects(GameObject* go)
 
 void ModuleScene::UpdateGameObjects(GameObject* go)
 {
+	if (!go->active) return;
 	go->Update();
 
 	if (go->HasChildren())
@@ -218,78 +232,65 @@ void ModuleScene::SceneControls()
 }
 
 #pragma region Save/Load Settings
-void LoadGameObjects()
+bool ModuleScene::RequestBuildScene(size_t index)
 {
-
+    if (index >= included.size()) return false;
+    sProps->scenePath = included[index];
+    sProps->loadSceneRequest = true;
+    return true;
 }
 
-void ModuleScene::SaveScene()
+bool ModuleScene::SaveScene(const std::string& path)
 {
-	nlohmann::JsonData data;
-
-	//GO
-	std::vector<nlohmann::ordered_json> goPool;
-	MeshImporter::SaveGameObjects(sProps->root, goPool);
-
-	data.data.emplace("GameObjects", goPool);
-
-	//Save to JSON
-	LibraryManager::SaveJSON("Library/Scenes/Test.sc", data.data.dump(4));
+    if (App->game || Playing()) return false;
+    try {
+        std::vector<nlohmann::ordered_json> objects;
+        MeshImporter::SaveGameObjects(sProps->root, objects);
+        nlohmann::ordered_json scene = {{"GameObjects", objects}};
+        SceneFormat::validate(scene, false);
+        GameFiles::replace(path, scene.dump(4));
+        currentPath = path;
+        lastError.clear();
+        return true;
+    } catch (const std::exception& e) {
+        lastError = "Cannot save " + path + ": " + e.what();
+        LOG(LOG_TYPE::ERRO, "%s", lastError.c_str());
+        return false;
+    }
 }
 
-void ModuleScene::LoadScene(std::string filePath)
+bool ModuleScene::LoadScene(const std::string& path)
 {
-	NewScene();//Cleans scene
-
-	nlohmann::JsonData data;
-
-	try
-	{
-		char* buffer= nullptr;
-
-		uint size = LibraryManager::Load(filePath, &buffer);
-		data.data = nlohmann::ordered_json::parse(buffer, buffer + size);
-		RELEASE(buffer);
-	}
-	catch (nlohmann::json::parse_error & ex)
-	{
-		LOG(LOG_TYPE::ERRO, "Error: Scene parse at byte %i: %s", ex.byte, ex.what());
-	}
-
-	std::vector<nlohmann::ordered_json> aux;
-	aux = data.GetJsonVector("GameObjects");
-
-	if (aux.size() > 0)
-	{
-		std::map<std::string, GameObject*> sceneMap;
-
-		//Load scene root
-		nlohmann::JsonData rootData;
-		rootData.data = aux.at(0);
-		sProps->root->Load(rootData);
-
-		//Load all other GO
-		for (int i = 1; i < aux.size(); ++i)
-		{
-			nlohmann::JsonData goData;
-			goData.data = aux.at(i);
-
-			std::string parentUUID(goData.GetString("Parent_UUID"));
-
-			GameObject* go = new GameObject("", false);
-			go->Load(goData);
-
-			if (sceneMap.count(parentUUID) == 1)
-			{
-				sceneMap[parentUUID]->AddChildren(go);
-			}
-			else sProps->root->AddChildren(go);
-			
-
-			sceneMap.insert({ go->uuid, go });
-		}
-	}
-
+    const int previousCamera = cProps->mainCameraId;
+    bool replaced = false;
+    try {
+        auto scene = nlohmann::ordered_json::parse(GameFiles::load(path));
+        SceneFormat::validate(scene, App->game != nullptr);
+        auto root = SceneFormat::instantiate(scene.at("GameObjects"), false);
+        InitGameObjects(root.get());
+        if (App->game || Playing()) Scripts::leave();
+        RELEASE(sProps->root);
+        sProps->root = root.release();
+        replaced = true;
+        currentPath = path;
+        if (App->game || Playing()) Scripts::bind();
+        lastError.clear();
+        return true;
+    } catch (const std::exception& e) {
+        if (replaced && Playing()) {
+            Stop();
+            lastError = "Cannot start " + path + ": " + e.what();
+            LOG(LOG_TYPE::ERRO, "%s", lastError.c_str());
+            return false;
+        }
+        // Camera registration occurs during component construction.
+        cProps->mainCameraId = previousCamera;
+        for (size_t i = 0; i < cProps->gameCameras.size(); ++i)
+            cProps->gameCameras[i]->isMainCamera = int(i) == previousCamera;
+        lastError = "Cannot open " + path + ": " + e.what();
+        LOG(LOG_TYPE::ERRO, "%s", lastError.c_str());
+        return false;
+    }
 }
 
 void ModuleScene::LoadSettingsData(pugi::xml_node& load)
@@ -302,3 +303,50 @@ void ModuleScene::SaveSettingsData(pugi::xml_node& save)
 
 }
 #pragma endregion Save & Load of Settings
+
+bool ModuleScene::RequestBuildScene(const std::string& name)
+{
+    for (size_t i=0; i<included.size(); ++i)
+        if (std::filesystem::path(included[i]).stem()==name || included[i]==name) return RequestBuildScene(i);
+    return false;
+}
+
+void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assembly)
+{
+    if (Playing() || sProps->loadSceneRequest) throw std::runtime_error("Wait for the scene to finish loading");
+    auto data=Scripts::snapshot(sProps->root);
+    SceneFormat::validate({{"GameObjects",data}},false);
+    authoredPath=currentPath;
+    authored=std::exchange(sProps->root,nullptr);
+    cameraIndex=std::exchange(cProps->mainCameraId,-1);
+    cameras.swap(cProps->gameCameras);
+    included=std::move(scenes);
+    try {
+        sProps->root=SceneFormat::instantiate(data,false).release();
+        InitGameObjects(sProps->root);
+        GameTime::Play();
+        Scripts::start(*App,assembly);
+        Scripts::bind();
+    } catch (...) { Stop(); throw; }
+}
+
+void ModuleScene::Step(float delta,bool tick)
+{
+    if (tick) GameTime::Tick(delta);
+    Scripts::step(delta,tick);
+}
+
+void ModuleScene::Stop()
+{
+    Scripts::stop();
+    GameTime::Stop();
+    if (!authored) return;
+    delete sProps->root;
+    sProps->root=std::exchange(authored,nullptr);
+    cProps->gameCameras.swap(cameras);
+    cProps->mainCameraId=cameraIndex;
+    currentPath=authoredPath;
+    sProps->loadSceneRequest=false;
+    sProps->scenePath.clear();
+    included.clear();
+}

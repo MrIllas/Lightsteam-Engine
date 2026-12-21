@@ -1,4 +1,5 @@
 #include "Graphics.h"
+#include "WindowCodeEditor.h"
 #include "WindowLibrary.h"
 #include <stdint.h>
 
@@ -65,7 +66,7 @@ void WindowLibrary::Start()
 
 void WindowLibrary::Update()
 {
-	if (ImGui::Begin(name.c_str()))
+	if (ImGui::Begin(name.c_str(), &enabled))
 	{
 		
 		ImVec2 winSize = ImGui::GetContentRegionAvail();
@@ -132,6 +133,20 @@ void WindowLibrary::BoxView()
 			ImGui::NextColumn();
 		}
 
+        auto& scripts=Authoring::project().buffers();
+        // Keep script files in sync without invalidating the resource manager's cached non-script items.
+        std::erase_if(currentFolder->libItem,[&](LibraryItem* item){
+            if (_stricmp(item->extension.c_str(),"cs") || scripts.contains(item->path)) return false;
+            delete item;
+            return true;
+        });
+        static std::vector<std::string> scanned;
+        std::vector<std::string> paths;
+        for (auto& [path,d]:scripts) paths.push_back(path);
+        if (scanned!=paths) {
+            LibraryManager::FolderSystemUpdate(currentFolder);
+            scanned=std::move(paths);
+        }
 		//Iterate folders
 		for (int i = 0; i < currentFolder->children.size(); ++i)
 		{
@@ -147,24 +162,17 @@ void WindowLibrary::BoxView()
 			ImGui::NextColumn();
 		}
 
-		static bool doubleClick = false;
 		//Iterate files
 		for (int k = 0; k < currentFolder->libItem.size(); ++k)
 		{
 			ImGui::PushID(k);
+			auto script=scripts.contains(currentFolder->libItem[k]->path);
 			if (ImGui::ImageButton("iconMaterial", Graphics::uiTexture(iconMaterial), {cellSize, cellSize}))
 			{
 				switch (str2int(currentFolder->libItem[k]->extension.c_str()))
 				{
 					case str2int("dds"):
 					case str2int("png"):
-						break;
-					case str2int("shader"):
-					case str2int("lss"):
-						if (doubleClick)
-						{
-							EditorProperties::Instance()->RequestShaderTextSwitch(currentFolder->libItem[k]->resUuid);
-						}
 						break;
 					case str2int("fbx"):
 					case str2int("FBX"):
@@ -176,7 +184,6 @@ void WindowLibrary::BoxView()
 						
 						break;
 				}
-				if (doubleClick) doubleClick = false;
 			}
 
 
@@ -186,17 +193,25 @@ void WindowLibrary::BoxView()
 
 				if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 				{
-					doubleClick = true;
+					auto item = currentFolder->libItem[k];
+					if (script) ScriptUI::open(item->path);
+					else if (!_stricmp(item->extension.c_str(), "shader") || !_stricmp(item->extension.c_str(), "lss"))
+						EditorProperties::Instance()->codeEditor->OpenShader(item->resUuid);
 				}
 			}
 
 			//POPUP MENU over item
-			k += RightClickMenuContextItem(currentFolder->libItem[k]);
+			if (RightClickMenuContextItem(currentFolder->libItem[k])<0) {
+                ImGui::PopID(); --k; continue;
+            }
 
 			//Drag
 			if (ImGui::BeginDragDropSource())
 			{
-				ImGui::SetDragDropPayload("ContentBrowserItem", currentFolder->libItem[k], sizeof(LibraryItem));
+				if (script) {
+                    auto& path=currentFolder->libItem[k]->path;
+                    ImGui::SetDragDropPayload("ScriptPath",path.c_str(),path.size()+1);
+                } else ImGui::SetDragDropPayload("ContentBrowserItem", currentFolder->libItem[k], sizeof(LibraryItem));
 				
 				std::string tooltip = "Dragging ";
 				tooltip += currentFolder->libItem[k]->name;
@@ -301,8 +316,15 @@ int WindowLibrary::RightClickMenuContextWindow()
 int WindowLibrary::RightClickMenuContent(LibraryItem* item)
 {
 
-	if (ImGui::MenuItem("DELETE", 0, false, item == nullptr ? false : true))
+    if (item && !_stricmp(item->extension.c_str(),"cs")) {
+        if (ImGui::MenuItem("Open C#")) ScriptUI::open(item->path);
+        if (ImGui::MenuItem("Rename / move...")) ScriptUI::manage(currentFolder->path,item->path);
+        if (ImGui::MenuItem("Delete...")) ScriptUI::manage(currentFolder->path,item->path,true);
+        return 0;
+    }
+	if (ImGui::MenuItem("DELETE", 0, false, item && !ScriptUI::scene().Playing()))
 	{
+		if (!EditorProperties::Instance()->codeEditor->PrepareDeleteShader(item->path)) return 0;
 		LOG(LOG_TYPE::ATTENTION, "DELETE LIBITEM %s", item->name.c_str());
 
 		std::map<std::string, Resource*>::iterator iterator = resInstance->resources.find(item->resUuid);
@@ -334,6 +356,7 @@ int WindowLibrary::RightClickMenuContent(LibraryItem* item)
 			LibraryManager::CreateDir("dir");
 		}*/
 
+        if (ImGui::MenuItem("C# behaviour...")) ScriptUI::manage(currentFolder->path);
 		if (ImGui::MenuItem("Material", 0, false))
 		{
 			newFileData = NewFileData("NewMaterialFile", ".material", "");

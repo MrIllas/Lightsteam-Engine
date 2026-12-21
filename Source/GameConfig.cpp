@@ -1,0 +1,76 @@
+#include "GameConfig.h"
+#include "LibraryManager.h"
+#include "LSUUID.h"
+#include <fstream>
+#include <algorithm>
+#include <cctype>
+#include <memory>
+#include <SDL3/SDL.h>
+
+namespace fs = std::filesystem;
+
+void GameConfig::validate() const
+{
+    auto device = product.substr(0, product.find('.'));
+    for (auto& ch : device) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+    const bool reserved = device == "NUL" || device == "AUX" || device == "CON" || device == "PRN" ||
+        (device.size() == 4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
+            device.back() >= '1' && device.back() <= '9');
+    if (reserved || product.empty() || product.size() > 120 || product.find_first_of("\\/:*?\"<>|") != std::string::npos ||
+        product.back() == '.' || product.back() == ' ' || std::any_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; }))
+        throw std::runtime_error("Choose a valid Windows filename for Product Name.");
+    if (width < 320 || width > 16384 || height < 180 || height > 16384)
+        throw std::runtime_error("Resolution must be between 320 x 180 and 16384 x 16384.");
+    if (mode != "Windowed" && mode != "Borderless" && mode != "Fullscreen")
+        throw std::runtime_error("Unknown window mode.");
+    if (scenes.empty()) throw std::runtime_error("Add at least one saved scene to Build Settings.");
+}
+
+std::string GameFiles::read(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    auto size = in.tellg();
+    if (size < 0 || size > 0x7fffffff) throw std::runtime_error("Missing or oversized file: " + path.string());
+    std::string data(size_t(size), '\0');
+    if (!in.seekg(0).read(data.data(), data.size())) throw std::runtime_error("Cannot read " + path.string());
+    return data;
+}
+
+void GameFiles::write(const fs::path& path, const std::string& data)
+{
+    if (path.has_parent_path()) fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out.write(data.data(), data.size());
+    out.close();
+    if (!out) throw std::runtime_error("Cannot write " + path.string());
+}
+
+void GameFiles::replace(const fs::path& path, const std::string& data)
+{
+    auto temp = path;
+    temp += "." + LS_UUID::Generate() + ".tmp";
+    try {
+        write(temp, data);
+        fs::rename(temp, path);
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(temp, ec);
+        throw;
+    }
+}
+
+std::string GameFiles::load(const std::string& path)
+{
+    char* buffer = nullptr;
+    auto size = LibraryManager::Load(path, &buffer);
+    std::unique_ptr<char[]> owned(buffer);
+    if (!buffer || !size) throw std::runtime_error("Cannot load " + path);
+    return {buffer, size};
+}
+
+fs::path GameFiles::binaries()
+{
+    auto path = SDL_GetBasePath();
+    if (!path) throw std::runtime_error(SDL_GetError());
+    return fs::path(reinterpret_cast<const char8_t*>(path));
+}

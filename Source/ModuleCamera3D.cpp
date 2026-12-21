@@ -4,7 +4,7 @@
 #include "ModuleScene.h"
 #include "ModuleInput.h"
 #include "GameObject.h"
-#include "CompTransform.h"
+#include "ComponentTransform.h"
 
 #include "MathGeoLib/include/Math/Quat.h"
 
@@ -73,7 +73,7 @@ bool ModuleCamera3D::CleanUp()
 // -----------------------------------------------------------------
 UpdateStatus ModuleCamera3D::Update()
 {
-	SceneCameraInput();
+	if (App->editor) SceneCameraInput();
 
 	return UPDATE_CONTINUE;
 }
@@ -82,8 +82,8 @@ void ModuleCamera3D::SceneCameraInput()
 {
 	if (!cProps->isMouseOnScene) return;
 	GameObject* selectedGO = sProps->GetSelectedGO();
-	CompTransform* selected = nullptr;
-	if (selectedGO != nullptr) selected = selectedGO->GetComponent<CompTransform>(TRANSFORM);
+	ComponentTransform* selected = nullptr;
+	if (selectedGO != nullptr) selected = selectedGO->GetComponent<ComponentTransform>(TRANSFORM);
 
 	float3 empty = { 0,0,0 };
 	float3 newPos(.0f, .0f, .0f);

@@ -1,4 +1,6 @@
 #include "ModuleResources.h"
+#include "Application.h"
+#include "GameConfig.h"
 
 #include "ModuleFileSystem.h"
 
@@ -9,7 +11,6 @@
 #include "ResourceMesh.h"
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
-#include "Material.h"
 #include "LibraryManager.h"
 #include "LibraryFolder.h"
 
@@ -138,7 +139,23 @@ ModuleResources::~ModuleResources()
 bool ModuleResources::Init()
 {
 	resProps = ResourceProperties::Instance();
-	fsProps = FileSystemProperties::Instance();
+	if (App->game) {
+        auto database = nlohmann::json::parse(GameFiles::load("ResourceDatabase.json"));
+        if (!database.is_object()) throw std::runtime_error("Invalid resource database.");
+        for (auto& [id, item] : database.items()) {
+            auto resource = resProps->CreateResource("", item.at("type").get<RESOURCE_TYPE>(), id);
+            resource->SetLibraryFile(item.at("path"));
+            resource->SetName(item.at("name"));
+            resource->SetVersion(item.at("version"));
+            if (resource->GetType() == RESOURCE_TYPE::MESH)
+                static_cast<ResourceMesh*>(resource)->modelUuid = item.at("model");
+            if (resource->GetType() == RESOURCE_TYPE::SHADER)
+                static_cast<ResourceShader*>(resource)->binaryFormat = ShaderManager::VulkanFormat;
+            resProps->resources.emplace(id, resource);
+        }
+        return true;
+    }
+    fsProps = FileSystemProperties::Instance();
 
 	resProps->requestFullFolderFileCheck = true;
 
@@ -154,7 +171,7 @@ bool ModuleResources::CleanUp()
 {
 	// Parent metadata refers to mesh resources. Serialize before releasing any child.
     for (auto& [id, resource] : resProps->resources)
-        if (resource) resource->Save();
+        if (!App->game && resource) resource->Save();
     for (auto& [id, resource] : resProps->resources)
         if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
 
@@ -176,6 +193,7 @@ bool ModuleResources::CleanUp()
 
 UpdateStatus ModuleResources::PreUpdate()
 {
+	if (App->game) return UPDATE_CONTINUE;
 	//Checks if all the files on the current folder have a meta and creates/loads Resources.
 	if (resProps->requestFolderFileCheck)
 	{
@@ -221,7 +239,7 @@ void ModuleResources::ImportFile(Resource* resource)
 	switch (resource->GetType())
 	{
 		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToLibrary((ResourceTexture*)resource); break;
-		case RESOURCE_TYPE::MODEL: MeshImporter::ImportToLibrary((ResourceModel*)resource); break;
+		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
 		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToLibrary((ResourceShader*)resource); break;
 		case RESOURCE_TYPE::MATERIAL: 
 			ResourceMaterial* aux = (ResourceMaterial*)resource;
@@ -244,6 +262,8 @@ void ModuleResources::FolderFileCheck(LibraryFolder* folder, bool fullCheck)
 {
 	for (int i = 0; i < folder->libItem.size(); ++i)
 	{
+		// Script metadata and file operations are owned by the editor's document service.
+		if (!_stricmp(folder->libItem[i]->extension.c_str(), "cs")) continue;
 		if (folder->libItem[i]->resUuid.empty())
 		{
 			Resource* res = resProps->CreateResource(folder->libItem[i]->path, GetResourceType(folder->libItem[i]->extension));

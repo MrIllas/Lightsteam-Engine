@@ -1,4 +1,5 @@
 #include "ShaderManager.h"
+#include "GameConfig.h"
 #include <filesystem>
 #include <fstream>
 
@@ -15,8 +16,13 @@ Shader* ShaderManager::BaseShader() { return baseShader; }
 static Shader* debugShader;
 Shader* ShaderManager::DebugShader() { return debugShader; }
 
-void ShaderManager::Init()
+void ShaderManager::Init(bool player)
 {
+    if (player) {
+        auto program = Shader::DecodeProgram(GameFiles::load("Shaders/Base.lssbin"));
+        baseShader = new Shader(std::move(program), "Lightsteam basic");
+        return;
+    }
 	LOG(LOG_TYPE::ATTENTION, "Compiling In-Engine shaders.");
 
 	baseShader = new Shader(InEngineShaders::baseFragment,
@@ -93,6 +99,11 @@ bool ShaderManager::ImportToLibrary(ResourceShader* resource)
 Shader* ShaderManager::ImportFromLibrary(ResourceShader* resource)
 {
     if (auto shader = resource->GetShader()) return shader;
+    if (resource->GetAssetsFile().empty()) {
+        auto program = Shader::DecodeProgram(GameFiles::load(resource->GetLibraryFile()));
+        resource->SetShader(new Shader(std::move(program), resource->GetName()));
+        return resource->GetShader();
+    }
     try {
         auto cache = resource->GetLibraryFile();
         auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(),resource->GetName(),cache);

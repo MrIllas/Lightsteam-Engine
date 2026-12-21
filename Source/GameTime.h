@@ -18,6 +18,7 @@ struct GameTime
 
 	static float GetFrameCount();
 	static float GetTimeScale();
+	static void SetTimeScale(float scale) { timeScale = scale; }
 	static float GetGameTimeSinceStart();
 	static float GetGameTimeDeltaTime();
 	static float GetDeltaTime();

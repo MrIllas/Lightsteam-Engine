@@ -11,7 +11,8 @@ enum class RESOURCE_TYPE
 	SCENE,
 	SHADER,
 	MATERIAL,
-	UNKNOWN
+	UNKNOWN,
+	SCRIPT
 };
 
 class Resource

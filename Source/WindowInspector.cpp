@@ -1,9 +1,30 @@
 #include "WindowInspector.h"
+#include "WindowCodeEditor.h"
 
 #include "ModuleScene.h"
 #include "GameObject.h"
 
 #include "ImGui/misc/cpp/imgui_stdlib.h"
+
+// Keep the component chooser editor-only. Scripts can repeat even when the container exists.
+void GameObject::UpdateComponentMenuGUI()
+{
+    ImGui::NewLine();
+    ImGui::Separator();
+    ImGui::NewLine();
+    if (!ImGui::BeginCombo("##add", "Add Component", ImGuiComboFlags_PopupAlignLeft)) return;
+    for (int i=TRANSFORM; i<LAST; ++i) {
+        auto type=static_cast<CO_TYPE>(i);
+        if (type==SCRIPT) {
+            auto& project=Authoring::project();
+            ImGui::SeparatorText("C# scripts");
+            for (auto& [name,info]:project.types().items())
+                if (ImGui::Selectable(name.c_str())) ScriptUI::report(project.attach(ScriptUI::scene(),uuid,name));
+            if (ImGui::Selectable("New behaviour...")) ScriptUI::manage("Assets");
+        } else if (!GetComponent(type) && ImGui::Selectable(ComponentTypeToString(type))) CreateComponent(type);
+    }
+    ImGui::EndCombo();
+}
 
 WindowInspector::WindowInspector(bool enabled) : Window(enabled)
 {
@@ -22,13 +43,15 @@ void WindowInspector::Start()
 
 void WindowInspector::Update()
 {
-	if (ImGui::Begin(name.c_str()))
+	if (ImGui::Begin(name.c_str(), &enabled))
 	{
 		//Each Component manages its own ImGui
 		GameObject* go = IterateGameObject(sceneInstance->root);
 
 		if (go != nullptr)
 		{
+			auto& scene=ScriptUI::scene();
+			ImGui::BeginDisabled(scene.Playing());
 			float windowWidth = ImGui::GetWindowWidth(); //Window Inspector width.
 			
 			if (ImGui::InputText("##Name", &go->name))
@@ -41,34 +64,36 @@ void WindowInspector::Update()
 
 			if (go != sceneInstance->root)
 			{
-				for (auto const& comp : go->components)
+				for (auto const& component : go->components)
 				{
-					std::string aux = CompTypeToString(comp.second->type);
+					std::string aux = ComponentTypeToString(component.second->type);
 
 					if (ImGui::CollapsingHeader(aux.c_str(), ImGuiTreeNodeFlags_Leaf))
 					{
 						//Active checkbox
 						aux.insert(0, "Active##");
-						ImGui::Checkbox(aux.c_str(), &comp.second->active);
+						ImGui::Checkbox(aux.c_str(), &component.second->active);
 
 						//Delete component button
 						aux.erase(0, 8);
 						aux.insert(0, "DELETE##");
 						ImGui::SameLine(windowWidth - 60);
-						if (ImGui::Button(aux.c_str(), ImVec2(0, 0)))
+						if (component.first!=SCRIPT && ImGui::Button(aux.c_str(), ImVec2(0, 0)))
 						{
-							go->DeleteComponent(comp.second->type);
+							go->DeleteComponent(component.second->type);
 							break;
 						}
 						ImGui::Separator();
 
 
-						comp.second->UpdateGUI();
+						component.second->UpdateGUI();
 						ImGui::NewLine();
 					}
 				}
-				go->UpdateCompMenuGUI();
-			}		
+				go->UpdateComponentMenuGUI();
+				ScriptUI::inspector(scene,*go);
+			}
+			ImGui::EndDisabled();
 		}
 		
 	}

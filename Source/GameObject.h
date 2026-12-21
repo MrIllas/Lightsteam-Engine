@@ -9,7 +9,7 @@
 
 #include <typeinfo>
 
-class CompMeshRenderer;
+class ComponentMeshRenderer;
 
 class GameObject
 {
@@ -20,7 +20,7 @@ public:
 	void Init();
 	void Update();
 
-	void UpdateCompMenuGUI();
+	void UpdateComponentMenuGUI();
 
 	Component* CreateComponent(CO_TYPE type);
 	void DeleteComponent(CO_TYPE type);
@@ -69,6 +69,7 @@ public:
 	std::string name;
 	std::string uuid;
 	bool selected;
+	bool active = true;
 
 	std::map<CO_TYPE, Component*> components;
 

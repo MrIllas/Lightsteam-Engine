@@ -5,14 +5,15 @@
 
 struct CameraProperties;
 struct DebugMesh;
-class CompCamera : public Component
+class ComponentCamera : public Component
 {
 public:
-	CompCamera(GameObject* owner, std::string uuid);
-	~CompCamera() override;
+	ComponentCamera(GameObject* owner, std::string uuid);
+	~ComponentCamera() override;
 
 	void Init() override;
 	void Update() override;
+	void SyncTransform();
 	
 	void UpdateGUI() override;
 
@@ -31,6 +32,6 @@ private:
 	CameraProperties* camInstance = nullptr;
 	int numOfMeshes;
 
-	DebugMesh* frustumMesh;
+	DebugMesh* frustumMesh = nullptr;
 };
 

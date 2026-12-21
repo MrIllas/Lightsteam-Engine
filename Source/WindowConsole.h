@@ -15,8 +15,9 @@ public:
 	void Update() override;
 
 private:
-	void NormalLog();
-	void CollapseLog();
+	void DrawLogText();
+	size_t anchor = 0;
+	size_t caret = 0;
 
 
 	void ClearGUI();

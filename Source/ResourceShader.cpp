@@ -1,7 +1,6 @@
 #include "ResourceShader.h"
 
 #include "ShaderManager.h"
-#include "ModuleEditor.h"
 #include "Material.h"
 
 ResourceShader::ResourceShader(std::string uuid) : Resource(uuid, RESOURCE_TYPE::SHADER)
@@ -25,11 +24,6 @@ void ResourceShader::CleanInstance()
 
 void ResourceShader::PlanDelete()
 {
-	if (isOpenOnEditor)
-	{
-		EditorProperties::Instance()->ForceClose();
-	}
-
 	if (matRef == nullptr) return;
 	for (int i = 0; i < matRef->size(); ++i)
 	{

@@ -11,7 +11,7 @@
 #include "ResourceMesh.h"
 #include "ResourceTexture.h"
 
-#include "CompCamera.h"
+#include "ComponentCamera.h"
 #include "GameObject.h"
 #include "GameTime.h"
 
@@ -54,7 +54,7 @@ WindowConfiguration::~WindowConfiguration()
 
 void WindowConfiguration::Update()
 {
-	if (ImGui::Begin("Configuration"))
+	if (ImGui::Begin("Configuration", &enabled))
 	{
 		if (ImGui::CollapsingHeader("Application")) ApplicationHeader();
 		if (ImGui::CollapsingHeader("Native Window")) NativeWindowHeader();

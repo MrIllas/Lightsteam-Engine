@@ -10,11 +10,11 @@ class Shader;
 class Camera;
 class ResourceMesh;
 
-class CompMeshRenderer : public Component
+class ComponentMeshRenderer : public Component
 {
 public:
-	CompMeshRenderer(GameObject* owner, std::string uuid);
-	~CompMeshRenderer() override;
+	ComponentMeshRenderer(GameObject* owner, std::string uuid);
+	~ComponentMeshRenderer() override;
 
 	void Update() override;
 

@@ -83,6 +83,14 @@ void Camera::SetRenderer(float2 size)
 	renderer = new Renderer(size, this);
 }
 
+void Camera::ResizeTarget(float2 size)
+{
+    if (size.x < 1 || size.y < 1) return;
+    SetAspectRatio(size.x / size.y);
+    if (!renderer) SetRenderer(size);
+    else renderer->Resize(size);
+}
+
 LineSegment Camera::ScreenPointToRay(float2 screenPos)
 {
 	float2 translatedPos;
