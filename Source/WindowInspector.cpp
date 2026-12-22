@@ -41,6 +41,12 @@ void WindowInspector::Start()
 	sceneInstance = SceneProperties::Instance();
 }
 
+void WindowInspector::DrawOptions()
+{
+	if (ImGui::Checkbox("Show Debug", &showDebug))
+		expandDebug = showDebug;
+}
+
 void WindowInspector::Update()
 {
 	if (BeginWindow())
@@ -58,12 +64,19 @@ void WindowInspector::Update()
 			{
 				if (go->name.size() == 0) go->name = "NoName";
 			}
-			ImGui::Text("UUID: ");
-			ImGui::SameLine();
-			ImGui::Text(go->uuid.c_str());
+			ImGui::EndDisabled();
+
+			if (showDebug)
+			{
+				if (expandDebug) ImGui::SetNextItemOpen(true);
+				expandDebug = false;
+				if (ImGui::CollapsingHeader("Debug"))
+					ImGui::Text("UUID: %s", go->uuid.c_str());
+			}
 
 			if (go != sceneInstance->root)
 			{
+				ImGui::BeginDisabled(scene.Playing());
 				for (auto const& component : go->components)
 				{
 					std::string aux = ComponentTypeToString(component.second->type);
@@ -92,8 +105,8 @@ void WindowInspector::Update()
 				}
 				go->UpdateComponentMenuGUI();
 				ScriptUI::inspector(scene,*go);
+				ImGui::EndDisabled();
 			}
-			ImGui::EndDisabled();
 		}
 		
 	}

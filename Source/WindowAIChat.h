@@ -1,11 +1,17 @@
 #pragma once
+#include "EmberChat.h"
+#include "EmberComposer.h"
+#include "EmberTranscript.h"
 #include "Window.h"
+#include <functional>
 
 class WindowAIChat : public Window
 {
 public:
 	static constexpr const char* Title = "Ember";
-	WindowAIChat() { name = Title; }
+	WindowAIChat(ModuleAI& module, std::function<void()> openConfiguration);
+	void Start() override;
+	void DrawOptions() override;
 
 	void Update() override
 	{
@@ -22,11 +28,35 @@ public:
 			else
 				SetInitialLayout();
 		}
-		BeginWindow();
+		if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0})) {
+			if (chatFont) ImGui::PushFont(chatFont, 16.f);
+			DrawChat();
+			if (chatFont) ImGui::PopFont();
+		}
 		ImGui::End();
 	}
 
 private:
+	ModuleAI& ai;
+	Ember::Chats chats;
+	std::function<void()> configure;
+	EmberTranscript transcript;
+	ImFont* chatFont = nullptr;
+	EmberComposer composer;
+	std::string search, rename;
+	int shown = 0, editing = 0;
+	bool sidebar = true, focus = false, scroll = false;
+	enum class Dialog { None, Rename, Delete };
+	Dialog pending = Dialog::None;
+
+	void DrawChat();
+	void DrawHeader(bool compact);
+	void DrawSidebar(bool popup);
+	void DrawConversation();
+	void DrawDialogs();
+	void ChatMenu(int id);
+	void NewChat();
+
 	static void SetInitialLayout()
 	{
 		for (const char* title : { "Inspector", "Code Editor" })

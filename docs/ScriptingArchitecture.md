@@ -2,7 +2,15 @@
 
 ## Where tools connect
 
-The engine has two interfaces. Gameplay runs against [Lightsteam](../Managed/Lightsteam/Gameplay.cs). A future editor adapter would call [Authoring::Project](../Source/Authoring.h) on the editor thread, just like the Code Editor, Inspector and integration test. The services require no windows, dialogs, simulated input or console parser. There is no AI client, transport or model integration. A future adapter should decide independently what operations it may request. It should send requests to the editor thread and return serialized results to its caller.
+Gameplay runs against [Lightsteam](../Managed/Lightsteam/Gameplay.cs). The Code Editor, Inspector and integration tests call [Authoring::Project](../Source/Authoring.h) on the editor thread. The services require no windows, dialogs, simulated input or console parser.
+
+The editor owns [ModuleAI](../Source/ModuleAI.h) independently of the Ember window. Call `app.editor->ai->generate(request)` on the editor thread with an [Ember::Request](../Source/Ember.h). Each job snapshots the active profile and runs HTTP on a worker. Poll `takeText()` for incremental text, `cancel()` to stop, and `result()` after `done()`. Check `result().error` before using any output. Up to 16 jobs can run concurrently. Token totals reflect usage reported by the provider. Anthropic requests default to 4,096 output tokens when no limit is selected.
+
+[Ember chat](../Source/EmberChat.cpp) keeps separate session histories by profile ID, provider, server and model. The window owns the conversations and pending jobs. Each chat sends completed user and assistant pairs in order, followed by the new message. Failed and cancelled turns stay out of subsequent requests. The chat supplies no tools or automatic project context.
+
+Ember returns proposed tool calls and parsed JSON as data. DeepSeek receives schema instructions in JSON mode. Schema support on local servers varies. Callers must validate the result before use. A future authoring adapter would decide which operations to permit and dispatch them on the editor thread. There is no current connection from provider responses to game editing or Play.
+
+To check Ember from a Visual Studio Developer Command Prompt, run `msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug` and then `"%USERPROFILE%\Documents\_Lightsteam Engine\Debug\x64\EmberTests.exe"`. The checks use protocol fixtures, a headless ImGui context, temporary preferences, an ephemeral loopback server and a disposable credential. They require no provider account.
 
 | Interface | Responsibility |
 | --- | --- |

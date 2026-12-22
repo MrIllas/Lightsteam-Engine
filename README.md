@@ -33,6 +33,28 @@ Choose **Import** and select an existing `project.lightsteam` file to add a proj
 
 **Delete** removes the selected entry from the list. Moving the entire project folder to the Windows Recycle Bin requires checking the box in the confirmation dialog. **Remove Missing** clears entries whose project files are missing.
 
+## Ember
+
+Open **View → Configuration → Ember** to set up an editor AI provider. Ember starts disabled. Opening the editor, enabling Ember and saving a profile do not contact a server.
+
+1. Name the profile. Choose OpenAI, Anthropic or DeepSeek and enter an API key. For Ollama, LM Studio or llama.cpp, start the server separately and check the suggested address. Enter only the scheme, host and port. Use HTTPS for private data on a network.
+2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
+3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
+
+Profiles and per-model token totals live in `ember.json` and `ember-usage.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
+
+Open **View → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider.
+
+Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported and otherwise uses the provider default. Selecting an effort saves it immediately and closes the menu.
+
+- Use **New chat**, search, pin, rename or delete from the conversation sidebar. Open it with the top-left button when the panel is narrow. Chats and drafts stay in memory until editor exit. Switching profiles, servers or models keeps the histories separate.
+- Select text to copy it, quote it in your draft or start a side chat with the selection. Quoting never sends automatically. Code blocks have a separate copy button.
+- **Stop** interrupts a reply. **Retry** resubmits the last failed or stopped message. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
+- A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
+- Hover the usage indicator beside the composer for conversation totals. These include retries. The context percentage uses the last successful request's input and output tokens divided by the model's reported context window. Missing measurements are omitted.
+
+Each message sends the current conversation's completed exchanges and the new text to the selected provider. Long conversations can reach a model's context limit. Start a new chat for a fresh context. The [editor module](Source/ModuleAI.h) has no connection to project files, Play or scene editing. See [authoring services](docs/ScriptingArchitecture.md) for the integration boundary and tests.
+
 ## Library
 
 Click a folder in the tree or double-click its tile to open it. Use the arrow to go up one level. Search filters the current folder. Double-click a model to show or hide its meshes.

@@ -6,12 +6,14 @@
 #include "LibraryThumbnails.h"
 
 #include <iostream>
+#include <memory>
 #include <vector>
 #include <unordered_map>
 #include <string_view>
 #include <cstdint>
 
 class Application;
+class ModuleAI;
 
 class Window;
 class WindowCodeEditor;
@@ -52,6 +54,7 @@ public:
 	void DrawEditorGui();
 
 	uint64_t Icon(std::string_view label) const;
+	std::unique_ptr<ModuleAI> ai;
 
 private:
 	void LoadIcons();

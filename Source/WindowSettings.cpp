@@ -51,7 +51,13 @@ void WindowSettings::DrawSettings()
 
     // Searching has its own selection. Clearing the query restores the previous page.
     int& current = search[0] ? filtered : selected;
-    if (changed && search[0]) current = -1;
+    if (changed && search[0])
+    {
+        // Prefer a category name over a keyword on another page (e.g. the Ember theme).
+        current = -1;
+        for (int i = 0; i < int(categories.size()); ++i)
+            if (ImStricmp(search, categories[i].label) == 0) { current = i; break; }
+    }
     auto matchesCategory = [&](const Category& page) {
         return Matches(page.label) || (page.group && Matches(page.group));
     };

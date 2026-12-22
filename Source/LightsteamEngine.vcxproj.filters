@@ -49,6 +49,33 @@
     <ClCompile Include="EditorTheme.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
+    <ClCompile Include="ModuleAI.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberHttp.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberProfiles.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberProtocol.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberChat.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberComposer.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTranscript.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowAIChat.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="ModuleEditor.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
@@ -134,6 +161,33 @@
     </ClInclude>
     <ClInclude Include="EditorTheme.h">
       <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="ModuleAI.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberHttp.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="Ember.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberCredentials.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberProtocol.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberChat.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberComposer.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberTranscript.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberSettings.h">
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ModuleEditor.h">
       <Filter>Header\Core\Modules</Filter>

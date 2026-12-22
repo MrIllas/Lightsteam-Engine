@@ -20,7 +20,7 @@
 
 #include "GPUDetect/DeviceId.h"
 
-WindowConfiguration::WindowConfiguration(bool enabled) : WindowSettings(enabled)
+WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSettings(enabled)
 {
 	name = "Configuration";
 
@@ -56,6 +56,11 @@ WindowConfiguration::WindowConfiguration(bool enabled) : WindowSettings(enabled)
 	categories = {
 		{"Editor", {
 			{"Editor theme", [this] { DrawTheme(); }, "Lightsteam Ember Light mode Dark mode Classic mode"}
+		}},
+		{"Ember", {
+			{"AI", [this, &ai] { ember.Draw(ai); },
+			 "provider profile API key model server URL LLM local OpenAI Anthropic DeepSeek Ollama LM Studio llama.cpp "
+			 "test connection tokens usage reasoning effort temperature streaming timeout", true}
 		}},
 		{"Application", {
 			{"Cap FPS", [this] {

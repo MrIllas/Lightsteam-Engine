@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{F40046E8-1E98-4FF1-9B9D-D2D2DE00EA44}</ProjectGuid>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <LightsteamTarget>Application</LightsteamTarget>
+  </PropertyGroup>
+  <Import Project="..\Source\Lightsteam.props" />
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>..\Source;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link><SubSystem>Console</SubSystem></Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="EmberTests.cpp" />
+    <ClCompile Include="EmberProtocolTests.cpp" />
+    <ClCompile Include="EmberSettingsTests.cpp" />
+    <ClCompile Include="EmberTransportTests.cpp" />
+    <ClCompile Include="EmberTranscriptTests.cpp" />
+    <ClCompile Include="EmberChatTests.cpp" />
+    <ClCompile Include="EmberComposerTests.cpp" />
+    <ClCompile Include="..\Source\EmberChat.cpp" />
+    <ClCompile Include="..\Source\EmberComposer.cpp" />
+    <ClCompile Include="..\Source\EmberTranscript.cpp" />
+    <ClCompile Include="..\Source\WindowAIChat.cpp" />
+    <ClCompile Include="..\Source\EmberHttp.cpp" />
+    <ClCompile Include="..\Source\EmberProfiles.cpp" />
+    <ClCompile Include="..\Source\EmberProtocol.cpp" />
+    <ClCompile Include="..\Source\EmberSettings.cpp" />
+    <ClCompile Include="..\Source\ModuleAI.cpp" />
+    <ClCompile Include="..\Source\External\ImGui\misc\cpp\imgui_stdlib.cpp" />
+    <ProjectReference Include="..\Source\LightsteamCore.vcxproj">
+      <Project>{43476beb-0778-4875-b280-54c63d547180}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Import Project="..\Source\LightsteamRuntime.targets" />
+</Project>

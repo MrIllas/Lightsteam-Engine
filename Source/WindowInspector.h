@@ -14,11 +14,15 @@ public:
 	void Start() override;
 
 	void Update() override;
+	void DrawOptions() override;
+
+	bool showDebug = false;
 
 private:
 	GameObject* IterateGameObject(GameObject* go);
 
 private:
 	SceneProperties* sceneInstance = nullptr;
+	bool expandDebug = true;
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include "WindowSettings.h"
+#include "EmberSettings.h"
 
 #include "Globals.h"
 
@@ -14,10 +15,12 @@ struct ResourceProperties;
 class WindowConfiguration : public WindowSettings
 {
 public:
-	WindowConfiguration(bool enabled = false);
+	explicit WindowConfiguration(ModuleAI& ai, bool enabled = false);
+	void OpenEmber() { OpenCategory("Ember"); }
 	static void DrawFrameLimit(Time& settings);
 
 private:
+	EmberSettings ember;
 	void DrawHistory();
 	void DrawTheme();
 	void DrawCamera();

@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ModuleEditor.h"
+#include "ModuleAI.h"
 
 #include "Application.h"
 #include "NativeWindow/NativeWindowProperties.h"
@@ -61,6 +62,7 @@ EditorProperties* EditorProperties::instance = nullptr;
 ModuleEditor::ModuleEditor(Application* app, bool start_enabled) : Module(app, start_enabled)
 {
 	name = "Editor";
+	ai = std::make_unique<ModuleAI>(app);
 	eProps = EditorProperties::Instance();
 }
 
@@ -71,6 +73,7 @@ ModuleEditor::~ModuleEditor()
 bool ModuleEditor::Init()
 {
 	MeshImporter::Init();
+	ai->Init();
 	App->resources->importModel = MeshImporter::ImportToProject;
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
@@ -142,7 +145,8 @@ bool ModuleEditor::Start()
 	windowViewPoolOff = 1;
 
 	//Create Windows
-	windows.emplace_back(new WindowConfiguration());
+	auto* configuration = new WindowConfiguration(*ai);
+	windows.emplace_back(configuration);
 	projectSettings = new WindowProjectSettings(*App->scene);
 	windows.emplace_back(projectSettings);
 	windows.emplace_back(new WindowConsole());
@@ -154,7 +158,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowLibrary(thumbnails));
 	eProps->codeEditor = new WindowCodeEditor(*App);
 	windows.emplace_back(eProps->codeEditor);
-	windows.emplace_back(new WindowAIChat());
+	windows.emplace_back(new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); }));
 		//Always last on this order
 	windows.emplace_back(new WindowAbout());
 
@@ -172,6 +176,7 @@ bool ModuleEditor::Start()
 bool ModuleEditor::CleanUp()
 {
 	projectSettings->SavePending();
+	ai->CleanUp();
 	MeshImporter::CleanUp();
 	App->canQuit = nullptr;
 	ImGui::GetCurrentContext()->LabelIcon = nullptr;
@@ -199,6 +204,7 @@ return true;
 
 UpdateStatus ModuleEditor::Update()
 {
+	ai->Update();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
@@ -419,6 +425,8 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		const auto node = load.child(windows[i]->SettingsKey());
 		windows[i]->enabled = node.attribute("value").as_bool();
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
+		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
+			inspector->showDebug = node.attribute("showDebug").as_bool(false);
 	}
 
 	//Editor Properties
@@ -436,6 +444,11 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		if (!node.attribute("value")) node.append_attribute("value");
 		node.attribute("value") = windows[i]->enabled;
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
+		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
+		{
+			if (!node.attribute("showDebug")) node.append_attribute("showDebug");
+			node.attribute("showDebug") = inspector->showDebug;
+		}
 		if (windows[i] == eProps->codeEditor)
 		{
 			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");
