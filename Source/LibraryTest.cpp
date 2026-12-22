@@ -40,6 +40,7 @@ void TestGrid(ProjectFolder& root)
 	auto& io = ImGui::GetIO();
 	io.DisplaySize = {1100, 600};
 	io.IniFilename = nullptr;
+	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 	io.ConfigInputTrickleEventQueue = false;
 	io.Fonts->Build();
 	auto frame = [&] {
@@ -73,16 +74,17 @@ void TestGrid(ProjectFolder& root)
 		frame();
 		frame();
 	};
-	frame();
-	frame();
-	auto childStart = [](const char* name) {
+	// Allow the floating dock node, tab bar and child windows to settle.
+	for (int i = 0; i < 4; ++i) frame();
+	auto childWindow = [](const char* name) {
 		for (auto* window : ImGui::GetCurrentContext()->Windows)
-			if (strstr(window->Name, name)) return window->DC.CursorStartPos;
+			if (strstr(window->Name, name)) return window;
 		throw std::runtime_error(std::string("Missing child window: ") + name);
 	};
 
-	const auto grid = childStart("Library##BoxView");
-	const auto tree = childStart("Library##Hierarchy");
+	auto* view = childWindow("Library##BoxView");
+	const auto grid = view->DC.CursorStartPos;
+	const auto tree = childWindow("Library##Hierarchy")->DC.CursorStartPos;
 	const auto tile = [&](int column) { return ImVec2(grid.x + 30 + column * 68, grid.y + 24); };
 	auto& context = *ImGui::GetCurrentContext();
 	auto popup = [&]() {
@@ -115,13 +117,55 @@ void TestGrid(ProjectFolder& root)
 		checkFocus("Sample");
 	}
 
+	// At maximum zoom C moves to the second row, below the fold.
+	pugi::xml_document settings;
+	auto node = settings.append_child("Library");
+	library.SaveZoom(node);
+	Require(node.attribute("zoom").as_float() == .25f, "Unexpected default Library zoom");
+	auto loadZoom = [&](float value) {
+		node.attribute("zoom") = value;
+		library.LoadZoom(node);
+		frame();
+		frame();
+	};
+	click(tile(3));
+	loadZoom(1);
+	Require(view->ScrollMax.y > 0 && view->Scroll.y >= view->ScrollMax.y - 1,
+		"Zoom did not keep the selected asset visible");
+	loadZoom(.25f);
+
 	// The folder precedes A, B and C. Select the range, then toggle B off.
 	click(tile(1));
 	click(tile(3), ImGuiMod_Shift);
 	click(tile(2), ImGuiMod_Ctrl);
-	drag(tile(1), tile(0));
+
+	// Drive the Library's own options menu, then move the same selection in list mode.
+	auto* dock = ImGui::FindWindowByName("Library")->DockNode;
+	Require(dock && dock->TabBar, "Missing Library tab bar");
+	const auto bar = dock->TabBar->BarRect;
+	// ImGui's overlapping tab buttons require a hover frame before the press.
+	const ImVec2 button{bar.Max.x - 10, bar.GetCenter().y};
+	io.AddMousePosEvent(button.x, button.y);
+	frame();
+	click(button);
+	auto* options = popup();
+	const auto middle = options->Pos.x + options->Size.x / 2;
+	const float sliderY = options->Pos.y + options->Size.y - options->WindowPadding.y - 9;
+	drag({middle, sliderY}, {middle + 89, sliderY});
+	library.SaveZoom(node);
+	Require(node.attribute("zoom").as_float() == 1, "Zoom slider did not reach maximum");
+	Require(view->ContentSize.y > 512, "Maximum zoom did not produce large tiles");
+	drag({middle + 89, sliderY}, {middle - 89, sliderY});
+	library.SaveZoom(node);
+	Require(node.attribute("zoom").as_float(-1) == 0 && view->ContentSize.x > 600 &&
+		view->ContentSize.y < 120, "Zero zoom did not produce compact full-width rows");
+	ImGui::ClosePopupToLevel(0, true);
+	frame();
+	drag({grid.x + 450, grid.y + 38}, {grid.x + 450, grid.y + 12});
 	Require(fs::exists("Assets/Group/A.txt") && fs::exists("Assets/Group/C.txt") &&
-		fs::exists("Assets/B.txt"), "Shift range, Ctrl toggle or grid drop failed");
+		fs::exists("Assets/B.txt"), "Zoom lost selection or list drop failed");
+	loadZoom(.25f);
+	puts("PASS Library zoom slider, settings, large tiles, list rows and retained selection");
 
 	const ImVec2 group{tree.x + 75, tree.y + 24};
 	drag(tile(1), group);
@@ -134,7 +178,8 @@ void TestGrid(ProjectFolder& root)
 	click({grid.x + 36, grid.y - 17});
 	io.AddInputCharactersUTF8("c.TXT");
 	frame();
-	frame();
+	loadZoom(0);
+	loadZoom(.25f);
 	drag(tile(0), {tree.x + 48, tree.y + 6});
 	Require(fs::exists("Assets/C.txt") && !fs::exists("Assets/Group/C.txt"), "Filtered root drop failed");
 	code.NewBehaviour("Assets/Group");
@@ -238,13 +283,30 @@ static void TestLibraryThumbnails()
 	GameFiles::write(file, image);
 	cache.BeginFrame();
 	const auto preview = cache.Get(texture);
-	fs::remove(file);
 	Require(preview.handle && preview.width == 128 && preview.height == 32, "Thumbnail dimensions failed");
 	Require(Graphics::readCenter(preview.handle) == 0xff113355, "Thumbnail color changed");
 	Require(Graphics::uiTexture(preview.handle) != 0, "Missing ImGui texture");
 	Require(cache.Get(texture).handle == preview.handle && texture.GetRC() == 0, "Preview cache or ownership failed");
+	cache.BeginFrame();
+	const auto large = cache.Get(texture, 129);
+	Require(large.handle && large.width == 256 && large.height == 64 && !Graphics::isTexture(preview.handle),
+		"Large zoom did not replace the low-resolution thumbnail");
+	cache.BeginFrame();
+	Require(cache.Get(texture, 60).handle == large.handle, "Zooming out unnecessarily reloaded a preview");
+	// The original 256-slot budget holds 64 large thumbnails.
+	LibraryThumbnails::Preview newest;
+	for (int i = 1; i <= 64; ++i)
+	{
+		cache.BeginFrame();
+		ResourceTexture other(std::to_string(i));
+		other.SetAssetsFile(texture.GetAssetsFile());
+		newest = cache.Get(other, 256);
+		Require(newest.handle && Graphics::isTexture(large.handle) == (i < 64),
+			"Large thumbnails did not respect the original cache budget");
+	}
+	fs::remove(file);
 	cache.Clear();
-	Require(!Graphics::isTexture(preview.handle), "Thumbnail survived eviction");
+	Require(!Graphics::isTexture(newest.handle), "Thumbnail survived cache clear");
 	Graphics::shutdownUI();
 	ImGui::DestroyContext();
 	Graphics::shutdown();

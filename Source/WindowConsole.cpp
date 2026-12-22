@@ -170,16 +170,14 @@ void WindowConsole::ClearGUI()
 
 void WindowConsole::LogGUI()
 {
-	if (ImGui::Button("Log Types")) ImGui::OpenPopup("Log Types");
-
-	if (ImGui::BeginPopup("Log Types"))
+	if (ImGui::BeginCombo("##LogTypes", "Log Types", ImGuiComboFlags_WidthFitPreview))
 	{
 		ImGui::Checkbox("SUCCESS", &logSuccess);
 		ImGui::Checkbox("ERROR", &logError);
 		ImGui::Checkbox("ATTENTION", &logAttention);
 		ImGui::Checkbox("ENGINE", &logEngine);
 
-		ImGui::EndPopup();
+		ImGui::EndCombo();
 	}
 }
 

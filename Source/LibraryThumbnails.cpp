@@ -11,9 +11,11 @@
 
 namespace
 {
-constexpr int previewSize = 128;
+// Account in 128 x 128 RGBA slots. A 256 px preview consumes four slots.
 constexpr size_t cacheLimit = 256;
 constexpr int uploadsPerFrame = 2;
+
+size_t Slots(int resolution) { return resolution > 128 ? 4 : 1; }
 
 // DevIL's origin and filter are shared with the engine's texture importer.
 struct PreviewImage
@@ -38,7 +40,7 @@ struct PreviewImage
 	}
 };
 
-LibraryThumbnails::Preview LoadPreview(const std::filesystem::path& path)
+LibraryThumbnails::Preview LoadPreview(const std::filesystem::path& path, int previewSize)
 {
 	const auto bytes = GameFiles::read(path);
 	PreviewImage image;
@@ -66,7 +68,7 @@ void LibraryThumbnails::BeginFrame()
 	remaining = uploadsPerFrame;
 }
 
-LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource)
+LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, float displaySize)
 {
 	if (resource.texture)
 	{
@@ -76,26 +78,30 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource)
 	}
 
 	const auto id = resource.GetUUID();
+	const int resolution = displaySize > 128 ? 256 : 128;
 	const double now = ImGui::GetTime();
 	auto found = cache.find(id);
 	if (found != cache.end())
 	{
-		found->second.lastUsed = frame;
-		if (now < found->second.checkAfter || !remaining) return found->second.preview;
+		auto& entry = found->second;
+		if (entry.lastUsed == frame) return entry.preview;
+		entry.lastUsed = frame;
+		if (!remaining || (entry.resolution >= resolution && now < entry.checkAfter))
+			return entry.preview;
 	}
 	if (!remaining) return {};
 
 	const auto path = Projects::fromUtf8(resource.GetAssetsFile());
 	std::error_code error;
 	const auto modified = std::filesystem::last_write_time(path, error);
-	if (found != cache.end() && found->second.modified == modified)
+	if (found != cache.end() && found->second.resolution >= resolution && found->second.modified == modified)
 	{
 		found->second.checkAfter = now + 1;
 		return found->second.preview;
 	}
 
 	Remove(id);
-	if (cache.size() >= cacheLimit)
+	while (usedSlots + Slots(resolution) > cacheLimit)
 	{
 		const auto oldest = std::ranges::min_element(cache, {}, [](const auto& pair) { return pair.second.lastUsed; });
 		// Never evict a texture referenced by this frame's draw list.
@@ -106,12 +112,14 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource)
 	--remaining;
 	// Cache failures too, until the source changes.
 	auto& entry = cache[id];
+	entry.resolution = resolution;
+	usedSlots += Slots(resolution);
 	entry.lastUsed = frame;
 	entry.modified = modified;
 	entry.checkAfter = now + 1;
 	try
 	{
-		if (!error) entry.preview = LoadPreview(path);
+		if (!error) entry.preview = LoadPreview(path, resolution);
 	}
 	catch (const std::exception& exception)
 	{
@@ -124,6 +132,7 @@ void LibraryThumbnails::Remove(const std::string& id)
 {
 	auto it = cache.find(id);
 	if (it == cache.end()) return;
+	usedSlots -= Slots(it->second.resolution);
 	Graphics::destroy(it->second.preview.handle);
 	cache.erase(it);
 }
@@ -132,4 +141,5 @@ void LibraryThumbnails::Clear()
 {
 	for (const auto& [id, entry] : cache) Graphics::destroy(entry.preview.handle);
 	cache.clear();
+	usedSlots = 0;
 }

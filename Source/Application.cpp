@@ -199,6 +199,8 @@ static void UpgradeWindowSettings(pugi::xml_node root)
 	auto editor = root.child("Editor");
 	if (!editor.child("Library"))
 		editor.child("Project").set_name("Library");
+	if (!editor.child("Ember"))
+		editor.child("AIChat").set_name("Ember");
 }
 
 static bool ReadEditorConfiguration(pugi::xml_document& config)

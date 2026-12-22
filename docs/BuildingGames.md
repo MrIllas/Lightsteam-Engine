@@ -5,8 +5,8 @@
 1. Build the solution for **Release x64** and launch the Project Manager with `Run-x64.bat`. Create a project or select an existing one and choose **Edit**.
 2. Position the camera so your objects appear in the Game view. New projects include a main camera. For scenes with more than one camera, select the main camera in Configuration > Game.
 3. Save your materials and shaders. Use **File > Save Scene As** to save each scene under `Project/Scenes`. **Save Scene** updates the open file.
-4. Open **File > Build Settings** with **Ctrl+Shift+B**. Choose **Add Open Scene** or **Add Scene**. Use **Up** and **Down** to order the list. The first checked scene starts the game.
-5. Set the product name, output folder, window mode, resolution and VSync. A Windows `.ico` file is optional. **Save Settings** writes `BuildSettings.json` in the project directory.
+4. Open **View > Project Settings**. Set the product name and optional Windows `.ico` file under **Player**. Choose the window mode, resolution and VSync under **Display**. Completed edits save automatically to `BuildSettings.json` in the project directory.
+5. Select **Build Settings** in the sidebar. **File > Build Settings** and **Ctrl+Shift+B** open this category directly. Choose **Add Open Scene** or **Add Scene**, then use **Up** and **Down** to order the list. The first checked scene starts the game. Choose an output folder.
 6. Choose **Build** or **Build and Run**. Both save settings and export the last saved scene and material files. **Show in Explorer** opens the result. Later builds get numbered folders to preserve previous exports.
 7. Distribute the entire export folder. The destination machine needs a Windows x64 Vulkan 1.3 driver with dynamic rendering and presentation support.
 
@@ -74,7 +74,7 @@ With compression disabled, `Game_Data` contains the virtual files directly. The 
 
 The solution builds `LightsteamCore.lib`, `LightsteamPlayer.exe` and the existing `Lightsteam Engine.exe`. The player resolves data relative to its executable, mounts the selected data source read-only, registers resources by UUID, loads the startup scene and starts game time. It uses the native SDL window and a Vulkan blit of the game camera. Shared rendering and component code still uses some ImGui helpers. The player creates no editor windows or ImGui context.
 
-Native gameplay code can call `ModuleScene::RequestBuildScene(index)` to switch scenes before the next update. Indices start at zero and skip unchecked scenes. Launching the game with `--scene 1` starts the second included scene. C# behaviours can call `Scene.Load(1)` or `Scene.Load("Level")` to queue a scene switch. Save Build Settings before using these calls in editor Play.
+Native gameplay code can call `ModuleScene::RequestBuildScene(index)` to switch scenes before the next update. Indices start at zero and skip unchecked scenes. Launching the game with `--scene 1` starts the second included scene. C# behaviours can call `Scene.Load(1)` or `Scene.Load("Level")` to queue a scene switch. Check the enabled scenes in Project Settings > Build Settings before entering Play.
 
 ## Projects with C# gameplay
 

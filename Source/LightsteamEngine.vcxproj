@@ -80,6 +80,7 @@
     <ClInclude Include="ModuleEditor.h" />
     <ClInclude Include="Window.h" />
     <ClInclude Include="WindowAbout.h" />
+    <ClInclude Include="WindowAIChat.h" />
     <ClInclude Include="WindowConfiguration.h" />
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
@@ -92,8 +93,10 @@
     <ClInclude Include="WindowCodeEditor.h" />
     <ClInclude Include="GameBuilder.h" />
     <ClCompile Include="GameBuilder.cpp" />
-    <ClInclude Include="BuildWindow.h" />
-    <ClCompile Include="BuildWindow.cpp" />
+    <ClInclude Include="WindowSettings.h" />
+    <ClInclude Include="WindowProjectSettings.h" />
+    <ClCompile Include="WindowSettings.cpp" />
+    <ClCompile Include="WindowProjectSettings.cpp" />
     <ClInclude Include="GameArchive.h" />
     <ClCompile Include="GameArchive.cpp" />
     <ProjectReference Include="LightsteamCore.vcxproj"><Project>{43476beb-0778-4875-b280-54c63d547180}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>

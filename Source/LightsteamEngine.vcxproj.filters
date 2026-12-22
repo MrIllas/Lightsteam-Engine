@@ -94,8 +94,11 @@
     <ClCompile Include="GameBuilder.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
-    <ClCompile Include="BuildWindow.cpp">
-      <Filter>Source\Tools</Filter>
+    <ClCompile Include="WindowSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="GameArchive.cpp">
       <Filter>Source\Tools</Filter>
@@ -139,6 +142,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowAbout.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowAIChat.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowConfiguration.h">
@@ -189,8 +195,11 @@
     <ClInclude Include="ProjectWindow.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
-    <ClInclude Include="BuildWindow.h">
-      <Filter>Header\Tools</Filter>
+    <ClInclude Include="WindowSettings.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowProjectSettings.h">
+      <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="GameArchive.h">
       <Filter>Header\Tools</Filter>

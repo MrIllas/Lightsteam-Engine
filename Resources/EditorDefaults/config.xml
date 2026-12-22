@@ -24,6 +24,7 @@
 	</Renderer3D>
 	<Editor>
 		<Configuration value="true" />
+		<ProjectSettings value="false" />
 		<About value="false" />
 		<Console value="true" />
 		<Scene value="true" />
@@ -33,5 +34,6 @@
 		<Library value="true" />
 		<ColorMode value="3" />
 		<CodeEditor value="false" showWhitespace="false" />
+		<Ember value="false" />
 	</Editor>
 </config>

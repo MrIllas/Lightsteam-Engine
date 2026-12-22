@@ -6,6 +6,7 @@
 
 class LibraryThumbnails;
 class ResourceMesh;
+namespace pugi { class xml_node; }
 
 struct FileSystemProperties;
 struct ResourceProperties;
@@ -22,6 +23,9 @@ public:
 
 	void Start() override;
 	void Update() override;
+	void DrawOptions() override;
+	void LoadZoom(const pugi::xml_node& settings);
+	void SaveZoom(pugi::xml_node settings) const;
 
 #pragma endregion
 
@@ -68,8 +72,8 @@ private:
 	void DrawToolbar();
 	void DrawAssetGrid();
 	std::vector<Entry> VisibleEntries() const;
-	void DrawTile(const std::vector<Entry>& entries, int index);
-	void DrawPreview(const Entry& entry, ImVec2 position);
+	void DrawTile(int index, ImVec2 size, float previewSize);
+	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize);
 	void Select(const std::vector<Entry>& entries, int index);
 	void ClearSelection();
 	void DragSource(const Entry& entry);
@@ -113,6 +117,10 @@ private:
 #pragma endregion
 
 	LibraryThumbnails& thumbnails;
+	float zoom = 0.25f;
+	int firstVisible = 0;
+	int previousColumns = 0;
+	float previousRowHeight = 0;
 	std::string search;
 	// Rebuild the sorted view only when the folder, filter or expansion changes.
 	std::vector<Entry> grid;

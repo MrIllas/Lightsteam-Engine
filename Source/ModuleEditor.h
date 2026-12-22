@@ -2,7 +2,6 @@
 #define __ModuleEditor_H__
 
 #include "Module.h"
-#include "BuildWindow.h"
 #include "EditorTheme.h"
 #include "LibraryThumbnails.h"
 
@@ -16,6 +15,7 @@ class Application;
 
 class Window;
 class WindowCodeEditor;
+class WindowProjectSettings;
 
 
 struct EditorProperties
@@ -64,7 +64,7 @@ private:
 
 	void MainMenuBar();
 	void SubMenuBar();
-	BuildWindow buildWindow;
+	WindowProjectSettings* projectSettings = nullptr;
 	LibraryThumbnails thumbnails;
 
 	void SaveSettingsData(pugi::xml_node& save) override;

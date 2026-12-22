@@ -1,11 +1,8 @@
 #pragma once
 #include <array>
-#include "Window.h"
+#include "WindowSettings.h"
 
 #include "Globals.h"
-
-#include <iostream>
-#include <queue>
 
 struct Time;
 struct RenderProperties;
@@ -14,27 +11,20 @@ struct EditorProperties;
 struct CameraProperties;
 struct ResourceProperties;
 
-class WindowConfiguration : public Window
+class WindowConfiguration : public WindowSettings
 {
 public:
 	WindowConfiguration(bool enabled = false);
-	~WindowConfiguration();
-
-	void Update() override;
 	static void DrawFrameLimit(Time& settings);
 
 private:
-	void ApplicationHeader();
-	void NativeWindowHeader();
-	void InputHeader();
-	void RenderingHeader();
-	void EditorHeader();
-	void GameHeader();
-	void ActiveResourceHeader();
+	void DrawHistory();
+	void DrawTheme();
+	void DrawCamera();
+	void DrawResources();
 
 	void GetCaps();
 
-private:
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;
 	EditorProperties* eProps = nullptr;

@@ -54,7 +54,7 @@ Use `using Lightsteam;` and inherit from `Behaviour` in a concrete, non-generic 
 | Time | `Time.DeltaTime`, `FixedDeltaTime`, `Elapsed` use seconds. `Time.Scale` clamps to 0 through 10 and resets to 1 after Stop. |
 | Input | `Input.GetKey(Key.W)`, GetKeyDown, GetKeyUp, GetMouseButton, GetMouseButtonDown, GetMouseButtonUp, MousePosition, MouseDelta and Wheel. Key names represent SDL physical scancodes. Pointer values are in window coordinates. Editor input requires Game focus. |
 | Rendering | `Camera.Main`, `camera.MakeMain()`, `camera.FieldOfView` in vertical degrees. Use `gameObject.GetComponent<Material>()` and GetFloat, SetFloat, SetInt, SetBool, SetVector, SetColor or SetTexture with the shader's reflected name and matching type. Runtime materials are private to the component. `Texture.Find(uuid)` and `Resource.Find(uuid)` query registered resources. |
-| Scenes and logs | `Scene.Current` returns the filename stem. `Scene.Load("Second")` or `Scene.Load(1)` requests a switch from the included list. Indices start at zero. In the editor, save Build Settings before Play. `Debug.Log`, `Warning` and `Error` feed the engine log. |
+| Scenes and logs | `Scene.Current` returns the filename stem. `Scene.Load("Second")` or `Scene.Load(1)` requests a switch from the included list. Indices start at zero. In the editor, check the enabled scenes under Project Settings > Build Settings before Play. `Debug.Log`, `Warning` and `Error` feed the engine log. |
 
 ### Timing and recovery
 

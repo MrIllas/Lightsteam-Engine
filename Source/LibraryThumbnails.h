@@ -18,7 +18,7 @@ public:
 	};
 
 	void BeginFrame();
-	Preview Get(ResourceTexture& resource);
+	Preview Get(ResourceTexture& resource, float displaySize = 128);
 	void Remove(const std::string& id);
 	void Clear();
 
@@ -26,12 +26,14 @@ private:
 	struct Cached
 	{
 		Preview preview;
+		int resolution = 0;
 		std::filesystem::file_time_type modified;
 		uint64_t lastUsed = 0;
 		double checkAfter = 0;
 	};
 
 	std::unordered_map<std::string, Cached> cache;
+	size_t usedSlots = 0;
 	uint64_t frame = 0;
 	int remaining = 0;
 };

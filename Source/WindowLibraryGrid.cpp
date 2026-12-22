@@ -13,15 +13,20 @@
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include <algorithm>
+#include <cmath>
 
 namespace
 {
-constexpr float previewSize = 60;
-constexpr float tileWidth = previewSize + 4;
-constexpr float columnSpacing = 4;
-constexpr float rowSpacing = 6;
+// Interpolate between the slider's quarter marks, reserving zero for the list.
+float GridPreviewSize(float zoom)
+{
+	constexpr float sizes[] = {32, 60, 96, 160, 256};
+	const float step = zoom < .25f ? std::max(0.f, (zoom - .01f) / .24f) : zoom * 4;
+	const int i = std::min(static_cast<int>(step), 3);
+	return std::round(std::lerp(sizes[i], sizes[i + 1], step - i));
+}
 
-void DrawName(const std::string& name, ImVec2 position)
+void DrawName(const std::string& name, ImVec2 position, float width, int lines)
 {
 	const float lineHeight = ImGui::GetFontSize();
 	auto* draw = ImGui::GetWindowDrawList();
@@ -29,13 +34,13 @@ void DrawName(const std::string& name, ImVec2 position)
 	const auto color = ImGui::GetColorU32(ImGuiCol_Text);
 	const char* start = name.c_str();
 	const char* end = start + name.size();
-	for (int line = 0; line < 2 && start < end; ++line)
+	for (int line = 0; line < lines && start < end; ++line)
 	{
 		const char* next = nullptr;
-		font->CalcTextSizeA(lineHeight, previewSize, 0, start, end, &next);
-		const bool truncate = line == 1 && next < end;
+		font->CalcTextSizeA(lineHeight, width, 0, start, end, &next);
+		const bool truncate = line + 1 == lines && next < end;
 		if (truncate)
-			font->CalcTextSizeA(lineHeight, previewSize - ImGui::CalcTextSize("...").x, 0, start, end, &next);
+			font->CalcTextSizeA(lineHeight, width - ImGui::CalcTextSize("...").x, 0, start, end, &next);
 		draw->AddText(position, color, start, next);
 		if (truncate)
 			draw->AddText({position.x + ImGui::CalcTextSize(start, next).x, position.y}, color, "...");
@@ -44,20 +49,41 @@ void DrawName(const std::string& name, ImVec2 position)
 	}
 }
 
-void DrawFolderIcon(ImDrawList& draw, ImVec2 pos, ImU32 color)
+void DrawZoomIcon(bool list)
 {
-	draw.AddRectFilled(pos + ImVec2(3, 10), pos + ImVec2(26, 25), color, 4);
-	draw.AddTriangleFilled(pos + ImVec2(22, 10), pos + ImVec2(34, 20), pos + ImVec2(22, 20), color);
-	draw.AddRectFilled(pos + ImVec2(3, 17), pos + ImVec2(57, 51), color, 4);
+	const float size = ImGui::GetFrameHeight();
+	const float unit = size / 10;
+	const auto pos = ImGui::GetCursorScreenPos();
+	auto* draw = ImGui::GetWindowDrawList();
+	const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+	if (list)
+	{
+		for (int y : {2, 5, 8})
+			draw->AddLine(pos + ImVec2(unit, y * unit), pos + ImVec2(9 * unit, y * unit), color, unit);
+	}
+	else
+	{
+		for (int y : {1, 6})
+			for (int x : {1, 6})
+			{
+				const auto start = pos + ImVec2(x * unit, y * unit);
+				draw->AddRectFilled(start, start + ImVec2(3 * unit, 3 * unit), color);
+			}
+	}
+	ImGui::Dummy({size, size});
+}
 }
 
-void DrawCubeIcon(ImDrawList& draw, ImVec2 pos, ImU32 color)
+void WindowLibrary::DrawOptions()
 {
-	const ImVec2 corners[] = {{30, 4}, {53, 16}, {53, 43}, {30, 56}, {7, 43}, {7, 16}};
-	for (int i = 0; i < 6; ++i)
-		draw.AddLine(pos + corners[i], pos + corners[(i + 1) % 6], color, 2);
-	for (int i : {1, 3, 5}) draw.AddLine(pos + ImVec2(30, 29), pos + corners[i], color, 2);
-}
+	ImGui::TextUnformatted("Zoom");
+	DrawZoomIcon(true);
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(180);
+	ImGui::SliderFloat("##zoom", &zoom, 0.f, 1.f, "",
+		ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat);
+	ImGui::SameLine();
+	DrawZoomIcon(false);
 }
 
 void WindowLibrary::DrawTreeView(float width)
@@ -203,6 +229,7 @@ void WindowLibrary::DrawAssetGrid()
 	if (gridDirty || folderSize != size)
 	{
 		grid = VisibleEntries();
+		previousColumns = 0;
 		gridDirty = false;
 		folderSize = size;
 	}
@@ -212,10 +239,41 @@ void WindowLibrary::DrawAssetGrid()
 		return;
 	}
 
-	const float width = ImGui::GetContentRegionAvail().x;
-	const int columns = std::max(1, static_cast<int>((width + columnSpacing) / (tileWidth + columnSpacing)));
+	const bool list = zoom == 0;
+	const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
+	const float preview = list ? 20.f : std::min(GridPreviewSize(zoom), std::max(1.f, width - 4));
+	const float columnSpacing = 4;
+	const float rowSpacing = list ? 2.f : 6.f;
+	const ImVec2 tile = list
+		? ImVec2(width, std::max(preview, ImGui::GetFontSize()) + 4)
+		: ImVec2(preview + 4, preview + 8 + 2 * ImGui::GetFontSize());
+	const int columns = std::max(1, static_cast<int>((width + columnSpacing) / (tile.x + columnSpacing)));
 	const int count = static_cast<int>(grid.size());
-	const float rowHeight = previewSize + 8 + 2 * ImGui::GetFontSize() + rowSpacing;
+	const float rowHeight = tile.y + rowSpacing;
+
+	// Track an asset across reflows. Reusing the pixel offset would jump to
+	// different files as the column count changes during a drag.
+	if (previousColumns && (columns != previousColumns || rowHeight != previousRowHeight))
+	{
+		float scroll = (firstVisible / columns) * rowHeight;
+		if (!selected.empty())
+		{
+			const auto focus = std::ranges::find_if(grid, [&](const Entry& entry) {
+				return !entry.mesh && selected.contains(entry.Path());
+			});
+			if (focus != grid.end())
+			{
+				const float top = (static_cast<int>(focus - grid.begin()) / columns) * rowHeight;
+				const float room = std::max(0.f, ImGui::GetWindowHeight() - tile.y);
+				scroll = std::clamp(scroll, top - room, top);
+			}
+		}
+		ImGui::SetScrollY(scroll);
+	}
+	else
+		firstVisible = static_cast<int>(ImGui::GetScrollY() / rowHeight) * columns;
+	previousColumns = columns;
+	previousRowHeight = rowHeight;
 
 	// Expanded meshes occupy ordinary cells. Clip complete, fixed-height rows.
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {columnSpacing, rowSpacing});
@@ -228,29 +286,28 @@ void WindowLibrary::DrawAssetGrid()
 			for (int col = 0; col < columns && row * columns + col < count; ++col)
 			{
 				if (col) ImGui::SameLine();
-				DrawTile(grid, row * columns + col);
+				DrawTile(row * columns + col, tile, preview);
 			}
 		}
 	}
 	ImGui::PopStyleVar();
 }
 
-void WindowLibrary::DrawTile(const std::vector<Entry>& entries, int index)
+void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 {
-	const auto& entry = entries[index];
+	const auto& entry = grid[index];
 	const auto& path = entry.Path();
 	const auto& name = entry.item ? entry.item->name : entry.folder.name;
 	const auto label = entry.mesh ? entry.mesh->GetUUID() : name;
 	ImGui::PushID(path.c_str());
 	if (entry.mesh) ImGui::PushID(entry.mesh);
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
-	const ImVec2 size{tileWidth, previewSize + 8 + 2 * ImGui::GetFontSize()};
 	const bool clicked = ImGui::InvisibleButton("##tile", size);
 	const bool hovered = ImGui::IsItemHovered();
 	const bool toggle = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
 	if (!entry.mesh)
 	{
-		if (clicked) Select(entries, index);
+		if (clicked) Select(grid, index);
 		if (hovered && ImGui::IsMouseClicked(1) && !selected.contains(path))
 		{
 			ClearSelection();
@@ -274,8 +331,15 @@ void WindowLibrary::DrawTile(const std::vector<Entry>& entries, int index)
 		const auto color = highlighted ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered;
 		ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + size, ImGui::GetColorU32(color), 4);
 	}
-	DrawPreview(entry, pos + ImVec2(2, 2));
-	DrawName(label, pos + ImVec2(2, previewSize + 6));
+	DrawPreview(entry, pos + ImVec2(2, 2), previewSize);
+	if (zoom == 0)
+	{
+		const float indent = previewSize + 8;
+		if (size.x > indent)
+			DrawName(label, pos + ImVec2(indent, (size.y - ImGui::GetFontSize()) / 2), size.x - indent, 1);
+	}
+	else
+		DrawName(label, pos + ImVec2(2, previewSize + 6), previewSize, 2);
 	ImGui::SetItemTooltip("%s", label.c_str());
 	if (entry.options.canDrag) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
@@ -284,25 +348,46 @@ void WindowLibrary::DrawTile(const std::vector<Entry>& entries, int index)
 	ImGui::PopID();
 }
 
-void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos)
+void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSize)
 {
 	auto& draw = *ImGui::GetWindowDrawList();
 	const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-	if (entry.type == FileType::Folder) return DrawFolderIcon(draw, pos, color);
-	if (entry.type == FileType::Model || entry.type == FileType::Mesh) return DrawCubeIcon(draw, pos, color);
+	// The vector icons share the original 60 x 60 design coordinates.
+	const float unit = previewSize / 60.f;
+	const float stroke = std::max(1.f, 2 * unit);
+	const auto point = [&](float x, float y) { return pos + ImVec2(x, y) * unit; };
+	if (entry.type == FileType::Folder)
+	{
+		draw.AddRectFilled(point(3, 10), point(26, 25), color, 4 * unit);
+		draw.AddTriangleFilled(point(22, 10), point(34, 20), point(22, 20), color);
+		draw.AddRectFilled(point(3, 17), point(57, 51), color, 4 * unit);
+		return;
+	}
+	if (entry.type == FileType::Model || entry.type == FileType::Mesh)
+	{
+		const ImVec2 corners[] = {point(30, 4), point(53, 16), point(53, 43), point(30, 56), point(7, 43), point(7, 16)};
+		for (int i = 0; i < 6; ++i)
+			draw.AddLine(corners[i], corners[(i + 1) % 6], color, stroke);
+		for (int i : {1, 3, 5}) draw.AddLine(point(30, 29), corners[i], color, stroke);
+		return;
+	}
 	if (entry.type == FileType::Shader)
 	{
-		draw.AddRect(pos + ImVec2(4, 9), pos + ImVec2(56, 51), color, 5, 2);
-		draw.AddLine(pos + ImVec2(4, 18), pos + ImVec2(56, 18), color, 2);
-		draw.AddText(pos + ImVec2(12, 26), color, "< / >");
+		draw.AddRect(point(4, 9), point(56, 51), color, 5 * unit, stroke);
+		draw.AddLine(point(4, 18), point(56, 18), color, stroke);
+		draw.AddLine(point(22, 27), point(14, 34), color, stroke);
+		draw.AddLine(point(14, 34), point(22, 41), color, stroke);
+		draw.AddLine(point(34, 25), point(26, 43), color, stroke);
+		draw.AddLine(point(38, 27), point(46, 34), color, stroke);
+		draw.AddLine(point(46, 34), point(38, 41), color, stroke);
 		return;
 	}
 	if (entry.type == FileType::Scene)
 	{
-		draw.AddRect(pos + ImVec2(4, 9), pos + ImVec2(56, 51), color, 5, 2);
-		draw.AddCircleFilled(pos + ImVec2(41, 22), 6, color);
-		draw.AddTriangleFilled(pos + ImVec2(8, 46), pos + ImVec2(23, 24), pos + ImVec2(38, 46), color);
-		draw.AddTriangleFilled(pos + ImVec2(25, 46), pos + ImVec2(40, 32), pos + ImVec2(52, 46), color);
+		draw.AddRect(point(4, 9), point(56, 51), color, 5 * unit, stroke);
+		draw.AddCircleFilled(point(41, 22), 6 * unit, color);
+		draw.AddTriangleFilled(point(8, 46), point(23, 24), point(38, 46), color);
+		draw.AddTriangleFilled(point(25, 46), point(40, 32), point(52, 46), color);
 		return;
 	}
 
@@ -310,7 +395,7 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos)
 	{
 		if (auto* texture = dynamic_cast<ResourceTexture*>(FindResource(*entry.item)))
 		{
-			auto image = thumbnails.Get(*texture);
+			auto image = thumbnails.Get(*texture, previewSize);
 			if (image.handle)
 			{
 				const float scale = previewSize / std::max(image.width, image.height);
@@ -325,7 +410,7 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos)
 
 	const auto icon = ImGui::GetCurrentContext()->GetLabelIcon(entry.options.icon);
 	if (icon) draw.AddImage(icon, pos, pos + ImVec2(previewSize, previewSize), {0, 0}, {1, 1}, color);
-	else draw.AddRect(pos + ImVec2(8, 4), pos + ImVec2(52, 56), color, 3);
+	else draw.AddRect(point(8, 4), point(52, 56), color, 3 * unit, stroke);
 }
 
 void WindowLibrary::ClearSelection()

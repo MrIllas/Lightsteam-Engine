@@ -20,7 +20,7 @@
 
 #include "GPUDetect/DeviceId.h"
 
-WindowConfiguration::WindowConfiguration(bool enabled) : Window(enabled)
+WindowConfiguration::WindowConfiguration(bool enabled) : WindowSettings(enabled)
 {
 	name = "Configuration";
 
@@ -45,30 +45,83 @@ WindowConfiguration::WindowConfiguration(bool enabled) : Window(enabled)
 	cache = SDL_GetCPUCacheLineSize();
 
 	getGraphicsDeviceInfo(0, 0, 0, &VRamBudget, &VRamCurrentUsage, &VRamAvailable, &VRamReserve);
+
+	auto toggle = [](const char* label, bool& value, std::function<void()> apply = {}) {
+		return Toggle(label, value, [label, &value, apply] {
+			if (apply) apply();
+			LOG(LOG_TYPE::ENGINE, "%s '%s'", label, value ? "ON" : "OFF");
+		});
+	};
+	static constexpr auto diagnostics = "Diagnostics";
+	categories = {
+		{"Editor", {
+			{"Editor theme", [this] { DrawTheme(); }, "Lightsteam Ember Light mode Dark mode Classic mode"}
+		}},
+		{"Application", {
+			{"Cap FPS", [this] {
+				DrawFrameLimit(*time);
+				if (!time->capEnabled && rProps->vsync)
+					ImGui::TextDisabled("VSync is enabled in Rendering.");
+			}, "frame limit"},
+			{"Performance", [this] { DrawHistory(); }, "framerate FPS frame time", true}
+		}},
+		{"Native Window", {
+			{"Brightness", [this] {
+				ImGui::SliderFloat("##value", &nativeWindowProps->brightness, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "Brightness set to '%.2f'", nativeWindowProps->brightness);
+			}},
+			{"Window size", [this] {
+				SDL_GetWindowSize(nativeWindowProps->window, &nativeWindowProps->w, &nativeWindowProps->h);
+				ImGui::Text("%d x %d", nativeWindowProps->w, nativeWindowProps->h);
+			}, "resolution"},
+			toggle("Fullscreen", nativeWindowProps->fullscreen, [this] { nativeWindowProps->ToggleFullscreen(); }),
+			toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop, [this] { nativeWindowProps->ToggleFullscreenDesktop(); }),
+			toggle("Borderless", nativeWindowProps->borderless, [this] { nativeWindowProps->ToggleBorderless(); }),
+			toggle("Resizable", nativeWindowProps->resizable, [this] { nativeWindowProps->ToggleResizable(); })
+		}},
+		{"Rendering", {
+			toggle("VSync", rProps->vsync, [this] { rProps->ToggleVsync(); }),
+			toggle("Wireframe", rProps->wireframe),
+			toggle("Depth test", rProps->depthTest),
+			toggle("Cull face", rProps->cullFace)
+		}},
+		{"Game", {
+			{"Main camera", [this] { DrawCamera(); }},
+			{"Time since start", [] { ImGui::Text("%.3f s", GameTime::GetGameTimeSinceStart()); }, "simulation time"},
+			{"Delta time", [] { ImGui::Text("%.6f s", GameTime::GetGameTimeDeltaTime()); }, "simulation time"},
+			{"Frame count", [] { ImGui::Text("%.0f", GameTime::GetFrameCount()); }, "simulation time"}
+		}},
+		{"Input", {
+			{"Mouse position", [] {
+				if (ImGui::IsMousePosValid()) ImGui::Text("%g, %g", ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y);
+				else ImGui::TextDisabled("Outside window");
+			}},
+			{"Mouse motion", [] { ImGui::Text("%g, %g", ImGui::GetIO().MouseDelta.x, ImGui::GetIO().MouseDelta.y); }},
+			{"Mouse wheel", [] { ImGui::Text("%g", ImGui::GetIO().MouseWheel); }},
+			{"Key", [] {
+				for (auto c : ImGui::GetIO().InputQueueCharacters)
+					ImGui::Text("'%c' (0x%04X)", (c > ' ' && c <= 255) ? (char)c : '?', c);
+			}, "keyboard"}
+		}, diagnostics},
+		{"Hardware", {
+			{"CPU cores", [this] { ImGui::Text("%llu", cpuCount); }},
+			{"System RAM", [this] { ImGui::Text("%.1f GB", ram / 1000.0); }},
+			{"Cache", [this] { ImGui::Text("%llu bytes", cache); }},
+			{"CPU capabilities", [this] { ImGui::TextWrapped("%s", strCaps.c_str()); }},
+			{"Vulkan", [] { ImGui::TextUnformatted(Graphics::apiVersion().c_str()); }},
+			{"GPU", [] { ImGui::TextWrapped("%s", Graphics::deviceName().c_str()); }},
+			{"VRAM budget", [this] { ImGui::Text("%llu MB", VRamBudget >> 20); }},
+			{"VRAM usage", [this] { ImGui::Text("%llu MB", VRamCurrentUsage >> 20); }},
+			{"VRAM available", [this] { ImGui::Text("%llu MB", VRamAvailable >> 20); }},
+			{"VRAM reserved", [this] { ImGui::Text("%llu MB", VRamReserve >> 20); }}
+		}, diagnostics},
+		{"Active Resources", {
+			{"Resources", [this] { DrawResources(); }, "references ID project file total", true}
+		}, diagnostics}
+	};
 }
 
-WindowConfiguration::~WindowConfiguration()
-{
-
-}
-
-void WindowConfiguration::Update()
-{
-	if (BeginWindow())
-	{
-		if (ImGui::CollapsingHeader("Application")) ApplicationHeader();
-		if (ImGui::CollapsingHeader("Native Window")) NativeWindowHeader();
-		if (ImGui::CollapsingHeader("Input")) InputHeader();
-		if (ImGui::CollapsingHeader("Rendering")) RenderingHeader();
-		if (ImGui::CollapsingHeader("Active Resource")) ActiveResourceHeader();
-		if (ImGui::CollapsingHeader("Game")) GameHeader();
-		if (ImGui::CollapsingHeader("Editor")) EditorHeader();
-	}
-	ImGui::End();
-}
-
-#pragma region Configurations
-void WindowConfiguration::ApplicationHeader()
+void WindowConfiguration::DrawHistory()
 {
 	const auto& io = ImGui::GetIO();
 	framerateQueue[historyPosition] = io.Framerate;
@@ -79,19 +132,16 @@ void WindowConfiguration::ApplicationHeader()
 	snprintf(overlay, sizeof(overlay), "Framerate: %.1f FPS", io.Framerate);
 	const float upper = (std::max)(float(Time::maxFrameCap),
 		*std::max_element(framerateQueue.begin(), framerateQueue.end()));
-	ImGui::PlotHistogram("##fps", framerateQueue.data(), historySize, historyPosition, overlay, 0, upper, ImVec2(0, 160));
+	ImGui::PlotHistogram("##fps", framerateQueue.data(), historySize, historyPosition, overlay, 0, upper, ImVec2(-1, 120));
 	snprintf(overlay, sizeof(overlay), "Frame time: %.2f ms", io.DeltaTime * 1000.0f);
-	ImGui::PlotHistogram("##ms", millisecondsQueue.data(), historySize, historyPosition, overlay, 0, 100, ImVec2(0, 160));
-
-	DrawFrameLimit(*time);
-	if (!time->capEnabled && rProps->vsync)
-		ImGui::TextDisabled("VSync is enabled in Rendering.");
+	ImGui::PlotHistogram("##ms", millisecondsQueue.data(), historySize, historyPosition, overlay, 0, 100, ImVec2(-1, 120));
 }
 
 void WindowConfiguration::DrawFrameLimit(Time& settings)
 {
-	if (ImGui::Checkbox("Cap FPS", &settings.capEnabled))
+	if (ImGui::Checkbox("##cap", &settings.capEnabled))
 		LOG(LOG_TYPE::ENGINE, "FPS cap %s", settings.capEnabled ? "enabled" : "disabled");
+	ImGui::SameLine();
 	ImGui::BeginDisabled(!settings.capEnabled);
 	ImGui::SetNextItemWidth(-1);
 	ImGui::SliderInt("##fpsLimit", &settings.frameCap, 1, Time::maxFrameCap, "%d FPS", ImGuiSliderFlags_AlwaysClamp);
@@ -99,222 +149,72 @@ void WindowConfiguration::DrawFrameLimit(Time& settings)
 	ImGui::EndDisabled();
 }
 
-void WindowConfiguration::NativeWindowHeader()
+void WindowConfiguration::DrawTheme()
 {
-	ImGui::SliderFloat("Brightness", &nativeWindowProps->brightness, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-	if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "Brightness set to '%.2f'", nativeWindowProps->brightness);
-
-	SDL_GetWindowSize(nativeWindowProps->window, &nativeWindowProps->w, &nativeWindowProps->h);
-	ImGui::Text("Window Size -> ( %i, %i )", nativeWindowProps->w, nativeWindowProps->h);
-
-	if (ImGui::Checkbox("Fullscreen", &nativeWindowProps->fullscreen))
+	static const char* themes[] = {"Light mode", "Dark mode", "Classic mode", "Lightsteam Ember"};
+	int mode = int(eProps->colorMode);
+	if (ImGui::Combo("##theme", &mode, themes, IM_ARRAYSIZE(themes)))
 	{
-		nativeWindowProps->ToggleFullscreen();
-		LOG(LOG_TYPE::ENGINE, "Fullscreen '%s'", nativeWindowProps->fullscreen ? "ON" : "OFF");
-
-	}
-	if (ImGui::Checkbox("Fullscreen Desktop", &nativeWindowProps->fullScreenDesktop))
-	{
-		nativeWindowProps->ToggleFullscreenDesktop();
-		LOG(LOG_TYPE::ENGINE, "Fullscreen Desktop '%s'", nativeWindowProps->fullScreenDesktop ? "ON" : "OFF");
-	}
-	if (ImGui::Checkbox("Borderless", &nativeWindowProps->borderless))
-	{
-		nativeWindowProps->ToggleBorderless();
-		LOG(LOG_TYPE::ENGINE, "Borderless '%s'", nativeWindowProps->borderless ? "ON" : "OFF");
-	}
-	if (ImGui::Checkbox("Resizable", &nativeWindowProps->resizable))
-	{
-		nativeWindowProps->ToggleResizable();
-		LOG(LOG_TYPE::ENGINE, "Resizable '%s'", nativeWindowProps->resizable ? "ON" : "OFF");
+		eProps->colorMode = static_cast<COLORMODE>(mode);
+		LOG(LOG_TYPE::ENGINE, "%s 'ON'", themes[mode]);
 	}
 }
 
-void WindowConfiguration::InputHeader()
+void WindowConfiguration::DrawCamera()
 {
-	const auto& io = ImGui::GetIO();
-	if (ImGui::IsMousePosValid())
+	const auto& cameras = cProps->gameCameras;
+	if (cameras.empty())
 	{
-		ImGui::Text("Mouse position: (%g, %g)", io.MousePos.x, io.MousePos.y);
-		ImGui::Spacing();
-		ImGui::Text("Mouse motion: (%g,  %g)", io.MouseDelta.x, io.MouseDelta.y);
-		ImGui::Spacing();
-		ImGui::Text("Mouse Wheel: %g", io.MouseWheel);
-		ImGui::Spacing();
-		ImGui::Text("Key: "); //ImGui::Text("Chars queue:");
-		for (int i = 0; i < io.InputQueueCharacters.Size; i++) 
-		{ 
-			ImWchar c = io.InputQueueCharacters[i]; 
-			ImGui::SameLine();  
-			ImGui::Text("\'%c\' (0x%04X)", (c > ' ' && c <= 255) ? (char)c : '?', c); 
-		}
+		ImGui::TextWrapped("There are no game objects with a Camera component.");
+		return;
 	}
-}
-
-void WindowConfiguration::RenderingHeader()
-{
-	if (ImGui::Checkbox("Vsync ", &rProps->vsync))
+	int& main = cProps->mainCameraId;
+	const bool valid = main >= 0 && main < int(cameras.size());
+	if (ImGui::BeginCombo("##camera", valid ? cameras[main]->owner->GetUUName().c_str() : "Select camera"))
 	{
-		rProps->ToggleVsync(); 
-		LOG(LOG_TYPE::ENGINE, "Vsync '%s'", rProps->vsync ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("Wireframe", &rProps->wireframe))
-	{
-
-		LOG(LOG_TYPE::ENGINE, "Wireframe '%s'", rProps->wireframe ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("DepthTest", &rProps->depthTest))
-	{
-
-		LOG(LOG_TYPE::ENGINE, "Depth Test '%s'", rProps->depthTest ? "ON" : "OFF");
-	}
-
-	if (ImGui::Checkbox("Cull Face", &rProps->cullFace))
-	{
-
-		LOG(LOG_TYPE::ENGINE, "Cull Face '%s'", rProps->cullFace ? "ON" : "OFF");
-	}
-
-
-	ImGui::Separator();
-	ImGui::Text("CPU cores: %i ", cpuCount);
-	ImGui::Text("System RAM: %.1f Gb", (ram / 1000.0f));
-	ImGui::Text("Cache: %i Bytes", (int)cache);
-	ImGui::Text("%s", strCaps.c_str());
-
-	/*ImGui::Text("Caps: %s", strCaps);*/
-	ImGui::Separator();
-
-	ImGui::Text("Vulkan: %s", Graphics::apiVersion().c_str());
-	ImGui::Text("GPU: %s", Graphics::deviceName().c_str());
-
-	ImGui::Text("VRam Budget: %i Mb", (int) (VRamBudget / (1024.f * 1024.f)));
-	ImGui::Text("VRam Usage: %i Mb", (int)(VRamCurrentUsage / (1024.f * 1024.f)));
-	ImGui::Text("VRam Available: %i Mb", (int) (VRamAvailable / (1024.f * 1024.f)));
-	ImGui::Text("VRAM Reserved: %i Mb", (int) (VRamReserve / (1024.f * 1024.f)));
-}
-
-void WindowConfiguration::EditorHeader()
-{
-	auto option = [this](const char* label, COLORMODE mode) {
-		if (ImGui::RadioButton(label, eProps->colorMode == mode))
+		for (int i = 0; i < int(cameras.size()); ++i)
 		{
-			eProps->colorMode = mode;
-			LOG(LOG_TYPE::ENGINE, "%s 'ON'", label);
-		}
-	};
-	option("Lightsteam Ember", COLORMODE::LightsteamEmber);
-	option("Light mode", COLORMODE::LightMode);
-	option("Dark mode", COLORMODE::DarkMode);
-	option("Classic mode", COLORMODE::ClassicMode);
-}
-
-void WindowConfiguration::GameHeader()
-{
-	//Simulation time
-	ImGui::Text("Simulation Time");
-	std::string times = "Game Time Since Start: " + std::to_string(GameTime::GetGameTimeSinceStart());
-	ImGui::Text(times.c_str());
-	times = "Game Time Delta Time: " + std::to_string(GameTime::GetGameTimeDeltaTime());
-	ImGui::Text(times.c_str());
-	times = "Frame Count: " + std::to_string(GameTime::GetFrameCount());
-	ImGui::Text(times.c_str());
-	
-	ImGui::Separator();
-	
-	//Cameras
-	if (cProps->gameCameras.size() == 0)
-	{
-		ImGui::Text("There are no game objects with a Camera component.");
-	}
-	else
-	{
-		std::string aux = cProps->gameCameras.at(cProps->mainCameraId)->owner->GetUUName();
-		aux += "##";
-		aux += std::to_string(cProps->mainCameraId);
-
-		std::string auxLabel = "Cameras: ";
-		auxLabel += std::to_string(cProps->gameCameras.size());
-
-		if (ImGui::BeginCombo(auxLabel.c_str(), aux.c_str()))
-		{
-			for (int i = 0; i < cProps->gameCameras.size(); ++i)
+			ImGui::PushID(i);
+			if (ImGui::Selectable(cameras[i]->owner->name.c_str(), main == i))
 			{
-				aux = cProps->gameCameras.at(i)->owner->name;
-				aux += "##";
-				aux += std::to_string(i);
-
-				if (ImGui::Selectable(aux.c_str()))
-				{	//Sets new game camera
-					cProps->gameCameras.at(cProps->mainCameraId)->isMainCamera = false;
-
-					cProps->mainCameraId = i;
-					cProps->gameCameras.at(i)->isMainCamera = true;
-				}
+				if (valid) cameras[main]->isMainCamera = false;
+				main = i;
+				cameras[i]->isMainCamera = true;
 			}
-
-			ImGui::EndCombo();
+			ImGui::PopID();
 		}
+		ImGui::EndCombo();
 	}
 }
 
-void WindowConfiguration::ActiveResourceHeader()
+void WindowConfiguration::DrawResources()
 {
-	uint total = 0;
-
-	ImGui::Columns(3, 0);
-	for (auto const& res : resProps->resources)
+	int total = 0;
+	if (ImGui::BeginTable("Resources", 3, ImGuiTableFlags_Resizable | ImGuiTableFlags_RowBg))
 	{
-		if (res.second != nullptr)
+		ImGui::TableSetupColumn("Refs", ImGuiTableColumnFlags_WidthFixed);
+		ImGui::TableSetupColumn("ID");
+		ImGui::TableSetupColumn("Project file");
+		ImGui::TableHeadersRow();
+		for (auto& [id, resource] : resProps->resources)
 		{
-			/*if (res.second->GetType() == RESOURCE_TYPE::MODEL)
-			{
-				ResourceModel* model = (ResourceModel*) resProps->resources[res.first];
-				if (model == nullptr) continue;
-
-				for (ResourceMesh* m : model->meshes)
-				{
-					if (m->GetRC() > 0)
-					{
-						ImGui::Text(std::to_string(m->GetRC()).c_str());
-						ImGui::NextColumn();
-						ImGui::Text(m->GetName().c_str());
-						ImGui::NextColumn();
-						ImGui::Text(m->GetProjectFile().c_str());
-						ImGui::NextColumn();
-						total++;
-					}
-				}
-			}
-			else
-			{*/
-				if (res.second->GetRC() > 0)
-				{
-					ImGui::Text(std::to_string(res.second->GetRC()).c_str());
-					ImGui::NextColumn();
-					ImGui::Text(res.first.c_str());
-					ImGui::NextColumn();
-					ImGui::Text(res.second->GetProjectFile().c_str());
-					ImGui::NextColumn();
-					total++;
-				}
-			//}
+			if (!resource || resource->GetRC() <= 0) continue;
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(std::to_string(resource->GetRC()).c_str());
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(id.c_str());
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(resource->GetProjectFile().c_str());
+			++total;
 		}
+		ImGui::EndTable();
 	}
-	ImGui::Columns(1);
-
-	std::string totalText = "Total: ";
-	totalText += std::to_string(total);
-	ImGui::Text(totalText.c_str());
+	ImGui::Text("Total: %d", total);
 }
-
-#pragma endregion Configuration methods
 
 void WindowConfiguration::GetCaps()
 {
-	strCaps = "Caps: ";
+	strCaps.clear();
 	strCaps += SDL_HasMMX() ? "MMX " : "";
 	strCaps += SDL_HasSSE() ? "SSE " : "";
 	strCaps += SDL_HasSSE2() ? "SSE2 " : "";

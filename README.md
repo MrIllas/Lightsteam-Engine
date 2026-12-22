@@ -55,7 +55,7 @@ See [C# authoring, API and deployment](docs/Scripting.md) and [authoring service
 
 ## Exporting a game
 
-Save a scene with an active game camera, then open **File > Build Settings** (Ctrl+Shift+B). Add the scene, choose a product name and select **Build and Run** (Ctrl+B). The first checked scene starts the game. Exports default to the project's `Builds` folder.
+Save a scene with an active game camera. Open **View > Project Settings** and set the product name under **Player**. Open the **Build Settings** category (Ctrl+Shift+B), add the scene and select **Build and Run** (Ctrl+B). The first checked scene starts the game. Exports default to the project's `Builds` folder.
 
 See [Building a Windows game](docs/BuildingGames.md) for the package layout, command line, settings and tests.
 

@@ -9,7 +9,9 @@
 
 #include "Window.h"
 #include "WindowAbout.h"
+#include "WindowAIChat.h"
 #include "WindowConfiguration.h"
+#include "WindowProjectSettings.h"
 #include "WindowConsole.h"
 #include "WindowScene.h"
 #include "WindowGame.h"
@@ -101,14 +103,14 @@ void ModuleEditor::LoadIcons()
 		for (auto label : labels) icons.emplace(label, handle);
 	};
 	load("Windows/window_about.png", {"About"});
-	load("Windows/window_ai.png", {"AI"});
+	load("Windows/window_ai.png", {"AI", WindowAIChat::Title});
 	load("Windows/window_code.png", {"Code Editor"});
 	load("Windows/window_console.png", {"Console"});
 	load("Windows/window_game.png", {"Game"});
 	load("Windows/window_hierarchy.png", {"Hierarchy"});
 	load("Windows/window_inspector.png", {"Inspector"});
 	load("Windows/window_library.png", {"Library"});
-	load("Windows/window_settings.png", {"Configuration"});
+	load("Windows/window_settings.png", {"Configuration", "Project Settings"});
 	load("Windows/winwow_scene.png", {"Scene"});
 	load("player-play.png", {"Play##Toolbar1", "Unpause##Toolbar1", "Build and Run"});
 	load("player-stop.png", {"Stop##Toolbar1"});
@@ -137,11 +139,12 @@ bool ModuleEditor::Start()
 	ImGui::GetCurrentContext()->LabelIcon = [](void* data, const char* label) -> ImTextureID {
 		return static_cast<ModuleEditor*>(data)->Icon(label);
 	};
-	buildWindow.init();
 	windowViewPoolOff = 1;
 
 	//Create Windows
 	windows.emplace_back(new WindowConfiguration());
+	projectSettings = new WindowProjectSettings(*App->scene);
+	windows.emplace_back(projectSettings);
 	windows.emplace_back(new WindowConsole());
 	windows.emplace_back(new WindowScene());
 	windows.emplace_back(new WindowGame());
@@ -151,6 +154,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowLibrary(thumbnails));
 	eProps->codeEditor = new WindowCodeEditor(*App);
 	windows.emplace_back(eProps->codeEditor);
+	windows.emplace_back(new WindowAIChat());
 		//Always last on this order
 	windows.emplace_back(new WindowAbout());
 
@@ -167,6 +171,7 @@ bool ModuleEditor::Start()
 
 bool ModuleEditor::CleanUp()
 {
+	projectSettings->SavePending();
 	MeshImporter::CleanUp();
 	App->canQuit = nullptr;
 	ImGui::GetCurrentContext()->LabelIcon = nullptr;
@@ -218,9 +223,10 @@ void ModuleEditor::DrawEditorGui()
 	MainMenuBar();
 	SubMenuBar();
 	Scripts::gameFocused=false;
+	projectSettings->Shortcuts();
 	UpdateWindows();
 	eProps->codeEditor->Dialogs();
-	buildWindow.draw(*App->scene);
+	projectSettings->Dialogs();
 
 	//Demo
 	//ImGui::ShowDemoWindow();
@@ -265,7 +271,7 @@ void ModuleEditor::MainMenuBar()
 		//FILE
 		if (ImGui::BeginMenu("File"))
 		{
-			buildWindow.fileMenu(*App->scene);
+			projectSettings->FileMenu();
 			if (ImGui::MenuItem("Exit", "ALT+F4"))
 			{
 				App->StopEngine();
@@ -410,7 +416,9 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		windows[i]->enabled = load.child(windows[i]->SettingsKey()).attribute("value").as_bool();
+		const auto node = load.child(windows[i]->SettingsKey());
+		windows[i]->enabled = node.attribute("value").as_bool();
+		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
 	}
 
 	//Editor Properties
@@ -427,6 +435,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		if (!node) node = save.append_child(windows[i]->SettingsKey());
 		if (!node.attribute("value")) node.append_attribute("value");
 		node.attribute("value") = windows[i]->enabled;
+		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
 		if (windows[i] == eProps->codeEditor)
 		{
 			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");

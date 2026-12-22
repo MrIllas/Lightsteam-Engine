@@ -94,8 +94,12 @@ void TestBuildWorkflow(Application& app, int frame)
         io.AddKeyEvent(ImGuiKey_B, true);
     }
     if (frame == 4) {
-        auto window = ImGui::FindWindowByName("Build Settings");
-        if (!window || !window->Active) throw std::runtime_error("Build Settings shortcut failed.");
+        auto window = ImGui::FindWindowByName("Project Settings");
+        bool buildPage = false;
+        if (window && window->Active)
+            for (auto child : window->DC.ChildWindows)
+                if (child->Active && strstr(child->Name, "/Build Settings_")) buildPage = true;
+        if (!buildPage) throw std::runtime_error("Build Settings shortcut failed.");
         io.AddKeyEvent(ImGuiKey_B, false);
         io.AddKeyEvent(ImGuiMod_Shift, false);
     }
