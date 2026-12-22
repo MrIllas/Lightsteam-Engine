@@ -68,6 +68,7 @@ public:
     std::unique_ptr<Project> exportSnapshot() const;
 private:
     std::map<std::string,Document> files;
+    std::map<std::string,uint64_t> languageRevisions;
     uint64_t revision=1, published=0, requested=0;
     std::string dll;
     Json classes=Json::object(), diagnostics=Json::array();

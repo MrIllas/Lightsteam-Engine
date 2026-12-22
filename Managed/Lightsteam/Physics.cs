@@ -1,4 +1,4 @@
-using System.Globalization;
+using System.Buffers.Text;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -71,11 +71,11 @@ public readonly record struct LayerMask(int Value)
     public static implicit operator int(LayerMask mask) => mask.Value;
     public static implicit operator LayerMask(int value) => new(value);
     public static int NameToLayer(string name) =>
-        string.IsNullOrEmpty(name) ? -1 : Array.IndexOf(Call("layers").Deserialize<string[]>(),name);
-    public static string LayerToName(int layer) => (uint)layer<32 ? (string)Call("layers")[layer] : "";
+        string.IsNullOrEmpty(name) ? -1 : Array.IndexOf(Session.Layers,name);
+    public static string LayerToName(int layer) => (uint)layer<32 ? Session.Layers[layer] : "";
     public static int GetMask(params string[] names)
     {
-        var layers=Call("layers").Deserialize<string[]>();
+        var layers=Session.Layers;
         int mask=0;
         foreach (var name in names) {
             var layer=Array.IndexOf(layers,name);
@@ -98,7 +98,7 @@ public sealed partial class MeshRenderer
 public abstract class Collider : Component
 {
     public string InstanceId => token;
-    internal bool IsAlive => token!=null && Call("collider",owner.Id,token)!=null;
+    internal bool IsAlive => token!=null && Call("colliderEnabled",owner.Id,token)!=null;
     internal void Remove() => Call("collider",owner.Id,token,"remove");
 
     static Collider Bind(JsonNode node)
@@ -135,7 +135,14 @@ public abstract class Collider : Component
         Call("collider",owner.Id,token,new JsonObject { [field]=JsonSerializer.SerializeToNode(value) });
     }
 
-    public override bool enabled { get => Get<bool>("enabled"); set => Set("enabled",value); }
+    public override bool enabled {
+        get {
+            owner?.Check();
+            return token!=null && Call("colliderEnabled",owner.Id,token) is JsonNode state ?
+                (bool)state : throw new ObjectDisposedException(Kind);
+        }
+        set => Set("enabled",value);
+    }
     public bool IsTrigger { get => Get<bool>("trigger"); set => Set("trigger",value); }
     public Bounds Bounds => Get<Bounds>("bounds");
 }
@@ -172,11 +179,12 @@ public readonly struct RaycastHit
     {
         readonly Guid guid;
         readonly string custom;
-        public Id(ref Utf8JsonReader reader)
+        public unsafe Id(nint text)
         {
-            reader.Read();
-            if (!reader.TryGetGuid(out guid) || reader.ValueSpan.IndexOfAnyInRange((byte)'A',(byte)'F')>=0)
-                custom=reader.GetString();
+            var bytes=MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)text);
+            if (bytes.Length!=36 || !Utf8Parser.TryParse(bytes,out guid,out int count) || count!=36 ||
+                bytes.IndexOfAnyInRange((byte)'A',(byte)'F')>=0)
+                custom=System.Text.Encoding.UTF8.GetString(bytes);
         }
         public string Value => custom ?? guid.ToString();
     }
@@ -192,64 +200,55 @@ public readonly struct RaycastHit
     public int TriangleIndex { get; }
     public Vector2 TextureCoord { get; }
 
-    internal RaycastHit(ref Utf8JsonReader reader)
+    internal RaycastHit(in RayResult hit)
     {
-        static float Number(ref Utf8JsonReader r) { r.Read(); return r.GetSingle(); }
         generation=Session.Generation;
-        owner=new(ref reader);
-        collider=new(ref reader);
-        reader.Read();
-        TriangleIndex=reader.GetInt32();
-        Distance=Number(ref reader);
-        Point=new(Number(ref reader),Number(ref reader),Number(ref reader));
-        Normal=new(Number(ref reader),Number(ref reader),Number(ref reader));
-        TextureCoord=new(Number(ref reader),Number(ref reader));
-        reader.Read();
+        owner=new(hit.Owner);
+        collider=new(hit.Collider);
+        TriangleIndex=hit.Triangle;
+        Distance=hit.Distance;
+        Point=hit.Point;
+        Normal=hit.Normal;
+        TextureCoord=hit.UV;
     }
 }
 
 internal static unsafe partial class NativeBridge
 {
-    internal static ReadOnlySpan<byte> Cast(Ray ray,float distance,int layerMask,bool triggers,RaycastTarget target,int capacity)
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RayQuery
     {
-        static void Number<T>(Span<byte> data,ref int length,T value) where T:IUtf8SpanFormattable
-        {
-            if (!value.TryFormat(data[length..],out int written,default,CultureInfo.InvariantCulture))
-                throw new InvalidOperationException("Cannot encode raycast.");
-            length+=written;
-            data[length++]=(byte)',';
-        }
-        if (native==null) throw new InvalidOperationException("Engine access requires an active engine thread callback.");
+        public Vector3 Origin,Direction;
+        public float Distance;
+        public int Mask,Triggers,Target,Capacity;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct RayResult
+    {
+        public nint Owner,Collider;
+        public float Distance;
+        public Vector3 Point,Normal;
+        public Vector2 UV;
+        public int Triangle;
+    }
+
+    // Consume this borrowed span before the next engine call.
+    internal static ReadOnlySpan<RayResult> Cast(Ray ray,float distance,int layerMask,bool triggers,RaycastTarget target,int capacity)
+    {
+        var table=Native;
         var o=ray.Origin;
         var d=ray.Direction;
-        if (distance<0 || d==Vector3.Zero || capacity==0 || layerMask==0) return "[]"u8;
+        if (distance<0 || d==Vector3.Zero || capacity==0 || layerMask==0) return [];
         if (!float.IsFinite(o.X+o.Y+o.Z) || !float.IsFinite(d.X+d.Y+d.Z) || float.IsNaN(distance))
             throw new ArgumentException("Expected a finite ray and valid maximum distance.");
         if ((uint)target>2) throw new ArgumentOutOfRangeException(nameof(target));
         distance=MathF.Min(distance,float.MaxValue);
-        Span<byte> request=stackalloc byte[512];
-        var prefix="""{"op":"cast","id":"","key":"","value":["""u8;
-        prefix.CopyTo(request);
-        int length=prefix.Length;
-        Number(request,ref length,o.X);
-        Number(request,ref length,o.Y);
-        Number(request,ref length,o.Z);
-        Number(request,ref length,d.X);
-        Number(request,ref length,d.Y);
-        Number(request,ref length,d.Z);
-        Number(request,ref length,distance);
-        Number(request,ref length,layerMask);
-        Number(request,ref length,triggers ? 1 : 0);
-        Number(request,ref length,(int)target);
-        Number(request,ref length,capacity);
-        request[length-1]=(byte)']';
-        request[length++]=(byte)'}';
-        request[length]=0;
-        fixed (byte* data=request) {
-            var reply=MemoryMarshal.CreateReadOnlySpanFromNullTerminated((byte*)native(data));
-            if (reply.IsEmpty || reply[0]!='[') throw new InvalidOperationException(System.Text.Encoding.UTF8.GetString(reply));
-            return reply;
-        }
+        var query=new RayQuery { Origin=o,Direction=d,Distance=distance,Mask=layerMask,
+            Triggers=triggers?1:0,Target=(int)target,Capacity=capacity };
+        RayResult* hits;
+        int count=table->Cast(&query,&hits);
+        if (count<0) throw new InvalidOperationException("Invalid physics query");
+        return new(hits,count);
     }
 }
 
@@ -286,12 +285,9 @@ public static class Physics
         int layerMask=DefaultRaycastLayers,QueryTriggerInteraction queryTriggerInteraction=QueryTriggerInteraction.UseGlobal,
         RaycastTarget target=RaycastTarget.Colliders)
     {
-        var reader=new Utf8JsonReader(Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,1));
-        reader.Read();
-        reader.Read();
-        bool hit=reader.TokenType==JsonTokenType.StartArray;
-        hitInfo=hit ? new RaycastHit(ref reader) : default;
-        return hit;
+        var data=Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,1);
+        hitInfo=data.IsEmpty ? default : new RaycastHit(data[0]);
+        return !data.IsEmpty;
     }
 
     public static RaycastHit[] RaycastAll(Vector3 origin,Vector3 direction,float maxDistance=float.PositiveInfinity,
@@ -303,11 +299,10 @@ public static class Physics
         int layerMask=DefaultRaycastLayers,QueryTriggerInteraction queryTriggerInteraction=QueryTriggerInteraction.UseGlobal,
         RaycastTarget target=RaycastTarget.Colliders)
     {
-        var reader=new Utf8JsonReader(Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,int.MaxValue));
-        var hits=new List<RaycastHit>();
-        reader.Read();
-        while (reader.Read() && reader.TokenType==JsonTokenType.StartArray) hits.Add(new(ref reader));
-        return hits.ToArray();
+        var data=Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,int.MaxValue);
+        var hits=new RaycastHit[data.Length];
+        for (int i=0;i<data.Length;++i) hits[i]=new(data[i]);
+        return hits;
     }
 
     public static int RaycastNonAlloc(Vector3 origin,Vector3 direction,RaycastHit[] results,float maxDistance=float.PositiveInfinity,
@@ -320,11 +315,9 @@ public static class Physics
         RaycastTarget target=RaycastTarget.Colliders)
     {
         ArgumentNullException.ThrowIfNull(results);
-        var reader=new Utf8JsonReader(Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,results.Length));
-        int count=0;
-        reader.Read();
-        while (reader.Read() && reader.TokenType==JsonTokenType.StartArray) results[count++]=new(ref reader);
-        return count;
+        var data=Cast(ray,maxDistance,layerMask,IncludeTriggers(queryTriggerInteraction),target,results.Length);
+        for (int i=0;i<data.Length;++i) results[i]=new(data[i]);
+        return data.Length;
     }
 
     public static bool Linecast(Vector3 start,Vector3 end,int layerMask=DefaultRaycastLayers,

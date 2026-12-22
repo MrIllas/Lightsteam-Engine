@@ -1,5 +1,6 @@
 #pragma once
 #include "Graphics.h"
+#include <unordered_map>
 class ShaderUniform;
 struct Texture;
 
@@ -31,6 +32,7 @@ public:
     void SetVec3(const std::string&, const float*);
     void SetVec4(const std::string&, const float*);
     void SetTexture(const std::string&, Texture*);
+    size_t UniformIndex(const std::string& name) const;
     void VariableParser(std::vector<ShaderUniform*>& uniforms);
     Graphics::Handle ID = 0;
     std::string uuid, name;
@@ -38,6 +40,7 @@ private:
     void install(Graphics::Program program);
     void write(const std::string&, const void*, size_t);
     Graphics::Program program;
+    std::unordered_map<std::string,size_t> indices;
     std::vector<uint8_t> data;
     std::vector<Graphics::Handle> textures;
     std::string source;

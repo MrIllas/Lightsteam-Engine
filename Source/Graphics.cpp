@@ -9,6 +9,7 @@
 #include "imgui_impl_vulkan.h"
 #include <algorithm>
 #include <array>
+#include <map>
 #include <memory>
 #include <atomic>
 #include <cstdio>
@@ -188,6 +189,7 @@ std::vector<std::unique_ptr<Resource>> retiring;
 void resetDraws();
 void flushDraws();
 VkPipeline boundPipeline;
+VkBuffer boundMesh;
 
 // A frame fence covers draw data, staging buffers and resources last used in
 // this submission, including any secondary viewports submitted on the queue.
@@ -212,7 +214,8 @@ bool rebuild()
     finishFrames();
     const VkFormat formats[] = {VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM};
     swap.SurfaceFormat = ImGui_ImplVulkanH_SelectSurfaceFormat(gpu, swap.Surface, formats, 2, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR);
-    const VkPresentModeKHR modes[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    VkPresentModeKHR modes[] = {VK_PRESENT_MODE_MAILBOX_KHR, VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+    if (playerOutput) std::swap(modes[0], modes[1]);
     swap.PresentMode = vsync ? VK_PRESENT_MODE_FIFO_KHR : ImGui_ImplVulkanH_SelectPresentMode(gpu, swap.Surface, modes, 3);
     if (renderOnly) {
         releaseBenchmarkImages();
@@ -220,9 +223,11 @@ bool rebuild()
     }
     VkSurfaceCapabilitiesKHR caps{};
     check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu, swap.Surface, &caps));
-    // FIFO benefits from a spare image. In mailbox mode, requesting an
-    // extra queued image increased frame-time spikes in the Windows editor.
-    const auto desired = swap.PresentMode == VK_PRESENT_MODE_FIFO_KHR ? framesInFlight + 1 : framesInFlight;
+    // Keep a spare image for mailbox fallback so the player can render while a frame awaits refresh.
+    // The Windows editor had more frame-time spikes with a third mailbox image.
+    const bool spare = swap.PresentMode == VK_PRESENT_MODE_FIFO_KHR ||
+                       (playerOutput && swap.PresentMode == VK_PRESENT_MODE_MAILBOX_KHR);
+    const auto desired = spare ? framesInFlight + 1 : framesInFlight;
     uint32_t count = std::max(caps.minImageCount, desired);
     if (caps.maxImageCount) count = std::min(count, caps.maxImageCount);
     if (count < framesInFlight) throw std::runtime_error("At least two swapchain images are required");
@@ -259,6 +264,7 @@ void beginFrame()
         if (result == VK_SUBOPTIMAL_KHR) resize(); else check(result);
     }
     boundPipeline = nullptr;
+    boundMesh = nullptr;
     resetDraws();
     auto& frame = swap.Frames[slot];
     check(vkResetCommandPool(device, frame.CommandPool, 0));
@@ -841,7 +847,7 @@ struct Pipeline : Resource {
         attributes = program.attributes;
         bytes = program.blockSize;
         std::vector<VkDescriptorSetLayoutBinding> entries;
-        if (bytes) entries.push_back({0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_ALL_GRAPHICS,nullptr});
+        if (bytes) entries.push_back({0,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,1,VK_SHADER_STAGE_ALL_GRAPHICS,nullptr});
         for (auto& field : program.uniforms) {
             if (field.type == Double && !supportsDouble) throw std::runtime_error("Shader needs float64");
             if (field.type == Sampler2D)
@@ -941,6 +947,8 @@ struct Pipeline : Resource {
 
 // Each slot has independent descriptor pools and uniform memory.
 struct Batch {
+    using Images = std::array<std::pair<VkImageView,VkSampler>,16>;
+    std::map<std::pair<VkDescriptorSetLayout,Images>,VkDescriptorSet> sets;
     VkDescriptorPool pool{};
     Buffer data;
     uint32_t draws = 0, used = 0;
@@ -948,7 +956,7 @@ struct Batch {
     Batch()
     {
         data.create(capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true);
-        VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,256},
+        VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,256},
             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,4096}};
         VkDescriptorPoolCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         ci.maxSets = 256;
@@ -964,6 +972,7 @@ void resetDraws()
     for (auto& b : frameBatches[slot]) {
         if (!b->draws) break;
         check(vkResetDescriptorPool(device, b->pool, 0));
+        b->sets.clear();
         b->used = b->draws = 0;
     }
 }
@@ -978,7 +987,7 @@ void flushDraws()
     }
 }
 
-VkDescriptorSet materialSet(const Pipeline& p, const std::vector<uint8_t>& data, const std::vector<Handle>& textures)
+VkDescriptorSet materialSet(uint32_t& offset, const Pipeline& p, const std::vector<uint8_t>& data, const std::vector<Handle>& textures)
 {
     if (data.size() != p.bytes || data.size() > Batch::capacity) throw std::runtime_error("Material layout mismatch");
     auto& batches = frameBatches[slot];
@@ -987,30 +996,42 @@ VkDescriptorSet materialSet(const Pipeline& p, const std::vector<uint8_t>& data,
         if (b->draws < 256 && b->used + data.size() <= Batch::capacity) { batch = b.get(); break; }
     if (!batch) batch = batches.emplace_back(std::make_unique<Batch>()).get();
     ++batch->draws;
+    offset=batch->used;
+    if (p.bytes) {
+        memcpy(static_cast<uint8_t*>(batch->data.mapped) + offset, data.data(), data.size());
+        auto align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
+        batch->used += (p.bytes + align - 1) & ~(align - 1);
+    }
+    // A dynamic offset selects this draw's constants. Textures and layout
+    // identify the immutable set for this frame slot and uniform buffer.
+    Batch::Images views{};
+    for (uint32_t i=0;i<p.samplers;++i) {
+        auto texture=sample(i<textures.size()?textures[i]:0);
+        views[i]={texture->color.view,texture->sampler};
+    }
+    auto key=std::make_pair(p.bindings,views);
+    if (auto it=batch->sets.find(key);it!=batch->sets.end()) return it->second;
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
     alloc.descriptorPool = batch->pool;
     alloc.descriptorSetCount = 1;
     alloc.pSetLayouts = &p.bindings;
     VkDescriptorSet set;
     check(vkAllocateDescriptorSets(device, &alloc, &set));
-    VkDescriptorBufferInfo buffer{batch->data.buffer, batch->used, p.bytes};
+    VkDescriptorBufferInfo buffer{batch->data.buffer, 0, p.bytes};
     VkDescriptorImageInfo images[16]{};
     VkWriteDescriptorSet writes[17]{};
     uint32_t count = 0;
     if (p.bytes) {
-        memcpy(static_cast<uint8_t*>(batch->data.mapped) + batch->used, data.data(), data.size());
-        auto align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
-        batch->used += (p.bytes + align - 1) & ~(align - 1);
         writes[count++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,set,0,0,1,
-            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,nullptr,&buffer,nullptr};
+            VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,nullptr,&buffer,nullptr};
     }
     for (uint32_t i = 0; i < p.samplers; ++i) {
-        auto texture = sample(i < textures.size() ? textures[i] : 0);
-        images[i] = {texture->sampler,texture->color.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        images[i] = {views[i].second,views[i].first,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         writes[count++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,set,i+1,0,1,
             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,&images[i],nullptr,nullptr};
     }
     vkUpdateDescriptorSets(device, count, writes, 0, nullptr);
+    batch->sets.emplace(key,set);
     return set;
 }
 }
@@ -1088,17 +1109,21 @@ void draw(Handle mesh, Handle shader, DrawOptions state, const std::vector<uint8
     auto p = find<Pipeline>(shader);
     if (!activeTarget || !m || !p) return;
     activeTarget->blank = false;
-    auto set = materialSet(*p, data, textures);
+    uint32_t dynamicOffset;
+    auto set = materialSet(dynamicOffset,*p,data,textures);
     auto pipeline = p->get(state);
     if (boundPipeline != pipeline) {
         vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         boundPipeline = pipeline;
     }
-    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 0, 1, &set, 0, nullptr);
-    VkDeviceSize offset = 0;
-    vkCmdBindVertexBuffers(commands, 0, 1, &m->data.buffer, &offset);
+    vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 0, 1, &set, p->bytes?1:0, &dynamicOffset);
+    if (boundMesh!=m->data.buffer) {
+        boundMesh=m->data.buffer;
+        VkDeviceSize offset=0;
+        vkCmdBindVertexBuffers(commands,0,1,&boundMesh,&offset);
+        if (m->indices) vkCmdBindIndexBuffer(commands,boundMesh,m->indexOffset,VK_INDEX_TYPE_UINT32);
+    }
     if (m->indices) {
-        vkCmdBindIndexBuffer(commands, m->data.buffer, m->indexOffset, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(commands, m->indices, 1, 0, 0, 0);
     } else vkCmdDraw(commands, m->vertices, 1, 0, 0);
 }
@@ -1144,6 +1169,7 @@ void shutdown()
     slot = nextSlot = 0;
     activeTarget = nullptr;
     boundPipeline = nullptr;
+    boundMesh = nullptr;
     renderOnly = false;
     swap.AttachmentDesc.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     dirty = true;

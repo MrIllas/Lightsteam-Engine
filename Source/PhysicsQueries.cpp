@@ -71,6 +71,7 @@ struct Hit {
     float2 uv = {0,0};
     GameObject* owner = nullptr;
     const QueryCollider* collider = nullptr;
+    size_t order=0;
 };
 
 bool boxHit(const Beam& ray, float3 low, float3 high, Hit& hit, bool broadPhase=false)
@@ -185,7 +186,7 @@ struct Query {
     size_t capacity;
     std::vector<Hit> hits;
 
-    void test(GameObject* o, const float4x4& world)
+    void test(GameObject* o, const float4x4& world,const float4x4* cachedInverse=nullptr)
     {
         auto group=o->GetComponent<ComponentColliders>(COLLIDERS);
         auto renderer=o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
@@ -200,8 +201,8 @@ struct Query {
             }
             return;
         }
-        auto inverse=world;
-        if (!inverse.Inverse(1e-8f)) return;
+        auto inverse=cachedInverse ? *cachedInverse : world;
+        if (!cachedInverse && !inverse.Inverse(1e-8f)) return;
         // Keeping the transformed direction unnormalized preserves world-distance t.
         Beam local{inverse.TransformPos(ray.origin),inverse.TransformDir(ray.direction)};
         inverse.SetTranslatePart(float3::zero);
@@ -254,6 +255,128 @@ struct Query {
         return result;
     }
 };
+
+// Build lazily on the first cast after a mutation. Keep the two target sets
+// separate so collider queries never have to visit render-only meshes.
+struct SpatialIndex {
+    struct Item {
+        GameObject* owner;
+        float4x4 world;
+        AABB box;
+        size_t order;
+        float4x4 inverse;
+        bool invertible;
+    };
+    struct Branch {
+        AABB box;
+        size_t first, end, left=0, right=0;
+        unsigned layers=0;
+    };
+    std::vector<Item> items;
+    std::vector<Branch> branches;
+    GameObject* indexed=nullptr;
+
+    void collect(GameObject* o,bool meshes)
+    {
+        if (!o->active) return;
+        auto group=o->GetComponent<ComponentColliders>(COLLIDERS);
+        auto renderer=o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+        if (meshes ? renderer && renderer->active : group && group->active) {
+            auto t=o->GetComponent<ComponentTransform>(TRANSFORM);
+            auto mesh=meshOf(o);
+            if (t && (!meshes || mesh)) {
+                auto world=t->GetWorldMatrix().Transposed();
+                AABB box;
+                box.SetNegativeInfinity();
+                if (meshes) box=bounds(nullptr,mesh,world);
+                else for (auto& c:group->entries)
+                    if (c.enabled) box.Enclose(bounds(&c,mesh,world));
+                if (box.IsFinite()) {
+                    auto inverse=world;
+                    bool valid=inverse.Inverse(1e-8f);
+                    items.push_back({o,world,box,items.size(),inverse,valid});
+                }
+            }
+        }
+        for (auto child:o->children) collect(child,meshes);
+    }
+
+    size_t build(size_t first,size_t end)
+    {
+        size_t index=branches.size();
+        auto& branch=branches.emplace_back();
+        branch.first=first;
+        branch.end=end;
+        branch.box.SetNegativeInfinity();
+        for (size_t i=first;i<end;++i) {
+            branch.box.Enclose(items[i].box);
+            branch.layers|=1u<<items[i].owner->layer;
+        }
+        if (end-first>4) {
+            auto size=branch.box.Size();
+            int axis=size.x>size.y ? 0 : 1;
+            if (size.z>size[axis]) axis=2;
+            auto middle=first+(end-first)/2;
+            std::nth_element(items.begin()+first,items.begin()+middle,items.begin()+end,[axis](auto& a,auto& b){
+                return a.box.CenterPoint()[axis]<b.box.CenterPoint()[axis];
+            });
+            auto left=build(first,middle);
+            auto right=build(middle,end);
+            branches[index].left=left;
+            branches[index].right=right;
+        }
+        return index;
+    }
+
+    void visit(size_t index,Query& query) const
+    {
+        const auto& branch=branches[index];
+        Hit limit{query.distance};
+        if (!(query.mask&branch.layers) || !boxHit(query.ray,branch.box.minPoint,branch.box.maxPoint,limit,true)) return;
+        if (branch.left) {
+            visit(branch.left,query);
+            visit(branch.right,query);
+            return;
+        }
+        for (auto i=branch.first;i<branch.end;++i) {
+            const auto& item=items[i];
+            if (!(query.mask&(1u<<item.owner->layer))) continue;
+            if (!boxHit(query.ray,item.box.minPoint,item.box.maxPoint,limit,true)) continue;
+            if (query.target!=1 && !item.invertible) continue;
+            auto first=query.hits.size();
+            query.test(item.owner,item.world,&item.inverse);
+            for (auto j=first;j<query.hits.size();++j) {
+                query.hits[j].order=item.order;
+                if (query.capacity==1) {
+                    const auto& hit=query.hits[j];
+                    if (hit.distance<query.distance || (hit.distance==query.distance && hit.order<query.hits[0].order))
+                        query.hits[0]=hit;
+                    query.distance=query.hits[0].distance;
+                }
+            }
+            if (query.capacity==1 && query.hits.size()>1) query.hits.resize(1);
+        }
+    }
+
+    void run(GameObject* root,Query& query)
+    {
+        if (indexed!=root) {
+            items.clear();
+            branches.clear();
+            collect(root,query.target!=0);
+            if (!items.empty()) build(0,items.size());
+            indexed=root;
+        }
+        if (!branches.empty()) visit(0,query);
+        // Preserve scene traversal order for equal distances, including compound colliders.
+        auto before=[](const Hit& a,const Hit& b) {
+            return a.distance==b.distance ? a.order<b.order : a.distance<b.distance;
+        };
+        auto& hits=query.hits;
+        if (hits.size()>1) std::stable_sort(hits.begin(),hits.end(),before);
+    }
+};
+SpatialIndex indexes[2];
 
 Json describe(GameObject* o,const QueryCollider& c)
 {
@@ -334,6 +457,35 @@ void ComponentColliders::UpdateGUI()
 }
 
 namespace PhysicsQueries {
+void invalidate()
+{
+    for (auto& index:indexes) index.indexed=nullptr;
+}
+
+int cast(GameObject* root,const Scripts::RayQuery& r,const Scripts::RayResult** results)
+{
+    if (!root || r.capacity<=0 || r.target<0 || r.target>2) return -1;
+    thread_local std::vector<Scripts::RayResult> output;
+    thread_local Query query;
+    query.ray={{r.origin[0],r.origin[1],r.origin[2]},{r.direction[0],r.direction[1],r.direction[2]}};
+    query.distance=r.distance;
+    query.mask=unsigned(r.mask);
+    query.triggers=r.triggers!=0;
+    query.target=r.target;
+    query.capacity=size_t(r.capacity);
+    query.hits.clear();
+    indexes[r.target!=0].run(root,query);
+    output.clear();
+    for (auto& h:query.hits) {
+        auto p=query.ray.at(h.distance);
+        output.push_back({h.owner->uuid.c_str(),h.collider ? h.collider->instanceId.c_str() : "",h.distance,
+            {p.x,p.y,p.z},{h.normal.x,h.normal.y,h.normal.z},{h.uv.x,h.uv.y},h.triangle});
+        if (output.size()==query.capacity) break;
+    }
+    *results=output.data();
+    return int(output.size());
+}
+
 QueryCollider& add(GameObject* o, const std::string& shape)
 {
     checkShape(shape);
@@ -389,11 +541,12 @@ bool process(const Json& r, Json& result, GameObject* root, GameObject* owner)
             if (auto group=owner->GetComponent<ComponentColliders>(COLLIDERS))
                 for (auto& c:group->entries) result.push_back(describe(owner,c));
         }
-    } else if (op=="collider") {
+    } else if (op=="collider" || op=="colliderEnabled") {
         auto group=owner->GetComponent<ComponentColliders>(COLLIDERS);
         if (group) for (auto it=group->entries.begin();it!=group->entries.end();++it) {
             if (key!=it->instanceId) continue;
-            if (value.is_null()) {
+            if (op=="colliderEnabled") result=it->enabled;
+            else if (value.is_null()) {
                 result=*it;
                 result["bounds"]=boundsJson(owner,&*it);
             } else if (value=="remove") {

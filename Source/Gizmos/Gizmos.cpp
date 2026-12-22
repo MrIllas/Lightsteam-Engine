@@ -5,6 +5,10 @@
 #include "../ResourceTexture.h"
 #include "imgui.h"
 #include "ImGuizmo/ImGuizmo.h"
+#include <algorithm>
+#include <cmath>
+#include <vector>
+#include <cstring>
 
 namespace Gizmos {
 float4 Color(1,1,1,1);
@@ -86,6 +90,18 @@ unsigned Detail::ControlID(const char* id)
 
 namespace Detail {
 using Json = nlohmann::ordered_json;
+
+static void drawLines(const Json::binary_t& bytes)
+{
+    if (bytes.empty() || bytes.size() % (6*sizeof(float))) throw std::runtime_error("Invalid gizmo line batch");
+    std::vector<float> points(bytes.size()/sizeof(float));
+    std::memcpy(points.data(),bytes.data(),bytes.size());
+    if (!std::all_of(points.begin(), points.end(), [](float v) { return std::isfinite(v); }))
+        throw std::runtime_error("Invalid gizmo line data");
+    for (size_t i = 0; i < points.size(); i += 6)
+        DrawLine({points[i], points[i+1], points[i+2]}, {points[i+3], points[i+4], points[i+5]});
+}
+
 Json Command(const Json& c)
 {
     auto& op = c.at(0);
@@ -109,6 +125,7 @@ Json Command(const Json& c)
     else if (op == "DepthTest") DepthTest = c.at(1);
     else if (op == "LineWidth") LineWidth = number(1);
     else if (op == "DrawLine") DrawLine(vec(1),vec(2));
+    else if (op == "DrawLines") drawLines(c.at(1).get_binary());
     else if (op == "DrawRay") DrawRay(vec(1),vec(2));
     else if (op == "DrawCube") DrawCube(vec(1),vec(2));
     else if (op == "DrawWireCube") DrawWireCube(vec(1),vec(2));

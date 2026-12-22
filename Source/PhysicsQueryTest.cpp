@@ -111,6 +111,15 @@ public class QueryProbe : Behaviour {
         Check(trigger.Bounds.IntersectRay(ray,out float d) && d==1 && trigger.Bounds.Contains(ray.GetPoint(2)),"bounds");
         var all=Physics.RaycastAll(ray);
         Check(all.Length==2 && all[0].Distance==1 && all[1].Distance==4.5f,"ordered distances");
+        var pose=transform;
+        var home=pose.Position;
+        pose.Position=home+Vector3.Right*30;
+        Check(!Physics.Raycast(ray),"moved collider still in index");
+        pose.Position=home;
+        Check(Physics.Raycast(ray,out var moved) && moved.Distance==1,"same-frame transform invalidation");
+        trigger.enabled=false;
+        Check(Physics.Raycast(ray,out var disabled) && disabled.Distance==4.5f,"same-frame collider invalidation");
+        trigger.enabled=true;
         Check(all[0].GameObject.Id==gameObject.Id && all[0].Collider.InstanceId==trigger.InstanceId,"owner and collider");
         var hits=new RaycastHit[1];
         Check(Physics.RaycastNonAlloc(ray,hits)==1 && hits[0].Normal==Vector3.Back,"reused buffer");

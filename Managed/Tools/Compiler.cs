@@ -151,15 +151,37 @@ public static class Compiler
         return result;
     }
 
+    static readonly Lazy<AdhocWorkspace> workspace=new(()=>new AdhocWorkspace(host.Value));
+    static Project cachedProject;
+    static readonly Dictionary<string,DocumentId> documentIds=new();
+
+    static Project UpdateProject(JsonArray files,bool reset)
+    {
+        lock (documentIds) {
+            if (cachedProject==null || reset) {
+                documentIds.Clear();
+                cachedProject=workspace.Value.CurrentSolution.AddProject("GameScripts","GameScripts",LanguageNames.CSharp)
+                    .WithParseOptions(language).WithCompilationOptions(options).WithMetadataReferences(references.Value);
+            }
+            foreach (var f in files) {
+                var name=Text(f,"path");
+                if (f["text"]==null) {
+                    if (documentIds.Remove(name,out var oldId)) cachedProject=cachedProject.RemoveDocument(oldId);
+                    continue;
+                }
+                var source=SourceText.From(Text(f,"text"),Encoding.UTF8);
+                var document=documentIds.TryGetValue(name,out var id) ? cachedProject.GetDocument(id).WithText(source)
+                    : cachedProject.AddDocument(name,source,filePath:name);
+                documentIds[name]=document.Id;
+                cachedProject=document.Project;
+            }
+            return cachedProject;
+        }
+    }
+
     static async Task<JsonNode> Query(JsonObject r, JsonArray files)
     {
-        using var ws=new AdhocWorkspace(host.Value);
-        var project=ws.AddProject("GameScripts",LanguageNames.CSharp).WithParseOptions(language)
-            .WithCompilationOptions(options).WithMetadataReferences(references.Value);
-        foreach (var f in files) {
-            var name=Text(f,"path");
-            project=project.AddDocument(name,SourceText.From(Text(f,"text"),Encoding.UTF8),filePath:name).Project;
-        }
+        var project=UpdateProject(files,(bool?)r["reset"] ?? true);
         var doc=project.Documents.Single(d=>d.FilePath==Text(r,"path"));
         var action=Text(r,"tool");
         if (action=="format") return Node((await (await Formatter.FormatAsync(doc)).GetTextAsync()).ToString());

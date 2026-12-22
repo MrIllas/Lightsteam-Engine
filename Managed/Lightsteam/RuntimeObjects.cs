@@ -57,7 +57,11 @@ internal static partial class Session
         b.hasGameGizmos=previewPath==null && Overrides(type,nameof(Behaviour.OnDrawGameGizmos));
         b.hasGizmos=(editor || previewPath!=null) &&
             (Overrides(type,nameof(Behaviour.OnDrawGizmos)) || Overrides(type,nameof(Behaviour.OnDrawGizmosSelected)));
+        if (Overrides(type,nameof(Behaviour.Update))) b.update=b.Update;
+        if (Overrides(type,nameof(Behaviour.FixedUpdate))) b.fixedUpdate=b.FixedUpdate;
+        if (Overrides(type,nameof(Behaviour.LateUpdate))) b.lateUpdate=b.LateUpdate;
         Live.Add(b);
+        DirtyEligibility();
     }
 
     internal static void Destroy(object target,float delay)
@@ -130,6 +134,8 @@ internal static partial class Session
         source?.Check();
         parent?.Check();
         if (rotation.HasValue && rotation.Value==default) throw new ArgumentException("Zero rotation.");
+        if (source!=null && parent==null && !position.HasValue && Call("cloneSpatial",source.Id,value:true) is JsonNode id)
+            return new GameObject((string)id);
         if (source!=null && parent==null && !position.HasValue && source.transform is Transform original) {
             position=original.Position;
             rotation=original.Rotation;

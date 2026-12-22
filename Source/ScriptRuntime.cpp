@@ -16,10 +16,14 @@
 #include "MeshImporter.h"
 #include "Material.h"
 #include "ShaderUniform.h"
+#include "Shader.h"
 #include "Graphics.h"
 #include "imgui.h"
 #include <set>
 #include <thread>
+#include <unordered_map>
+#include <cstring>
+#include "ScriptAPI.h"
 
 namespace Scripts {
 const Json* syntheticInput = nullptr;
@@ -46,15 +50,82 @@ template<class Fn> void visit(GameObject* o, const Fn& fn)
     for (auto child : o->children) visit(child,fn);
 }
 
+struct Slot {
+    GameObject* object;
+    uint32_t generation;
+};
+std::vector<Slot> slots;
+std::vector<uint32_t> freeSlots;
+std::unordered_map<std::string,uint64_t> handles;
+std::unordered_map<std::string,GameObject*> firstByName;
+uint32_t serial = 0;
+
+void registerTree(GameObject* tree)
+{
+    visit(tree, [](GameObject* node) {
+        uint32_t index;
+        if (freeSlots.empty()) {
+            index=uint32_t(slots.size());
+            slots.push_back({});
+        } else {
+            index=freeSlots.back();
+            freeSlots.pop_back();
+        }
+        slots[index]={node,++serial};
+        handles[node->uuid]=(uint64_t(serial)<<32) | index;
+    });
+}
+
+void unregisterTree(GameObject* tree)
+{
+    visit(tree, [](GameObject* node) {
+        auto it=handles.find(node->uuid);
+        if (it==handles.end()) return;
+        auto index=uint32_t(it->second);
+        slots[index].object=nullptr;
+        freeSlots.push_back(index);
+        handles.erase(it);
+    });
+}
+
+GameObject* objectFor(uint64_t handle)
+{
+    auto index=uint32_t(handle);
+    if (index>=slots.size() || slots[index].generation!=uint32_t(handle>>32)) return nullptr;
+    return slots[index].object;
+}
+
 GameObject* resolve(const std::string& id)
 {
-    for (auto& pending : created) if (auto node=find(pending.get(),id)) return node;
-    return find(root(),id);
+    if (editFields) return find(root(),id);
+    auto it=handles.find(id);
+    return it==handles.end() ? nullptr : objectFor(it->second);
+}
+
+GameObject* stage(std::unique_ptr<GameObject> item)
+{
+    created.push_back(std::move(item));
+    registerTree(created.back().get());
+    return created.back().get();
+}
+
+bool eligible(GameObject* node)
+{
+    if (!node) return false;
+    auto script=node->GetComponent(SCRIPT);
+    if (!script || !script->active) return false;
+    for (;node;node=node->parent) if (!node->active) return false;
+    return true;
 }
 
 void discard()
 {
     PlayerAPI::sceneChanged();
+    PhysicsQueries::invalidate();
+    firstByName.clear();
+    handles.clear();
+    slots.clear();
+    freeSlots.clear();
     created.clear();
     destroyed.clear();
     parents.clear();
@@ -65,6 +136,8 @@ void discard()
 
 void commit()
 {
+    firstByName.clear();
+    PhysicsQueries::invalidate();
     for (auto& item : created) root()->AddChildren(item.release());
     created.clear();
     for (auto& [id,p] : parents) {
@@ -80,6 +153,9 @@ void commit()
         Json ids = Json::array();
         visit(object,[&](auto o){ ids.push_back(o->uuid); });
         invoke({{"op","remove"},{"ids",ids}});
+        PhysicsQueries::invalidate();
+        firstByName.clear();
+        unregisterTree(object);
         object->parent->RemoveChildren(object);
         delete object;
     }
@@ -126,17 +202,48 @@ Json transform(ComponentTransform& t, const std::string& op, const Json& value)
 
 Json uniform(Material& mat,const std::string& name,const Json& value)
 {
-    mat.GetShader();
-    for (auto u : mat.uniforms) if (u->name==name) {
+    auto shader=mat.GetShader();
+    auto index=shader ? shader->UniformIndex(name) : mat.uniforms.size();
+    if (index<mat.uniforms.size() && mat.uniforms[index]->name==name) {
+        auto u=mat.uniforms[index];
+        auto scalar=[&](auto* field) -> Json {
+            using T=std::remove_pointer_t<decltype(field)>;
+            if (value.is_null()) return *field;
+            if (std::is_same_v<T,bool> ? !value.is_boolean() :
+                std::is_integral_v<T> ? !value.is_number_integer() : !value.is_number())
+                throw std::runtime_error("Wrong shader parameter type: "+name);
+            if constexpr (std::is_same_v<T,unsigned>)
+                if (value.get<int64_t>()<0) throw std::runtime_error("Expected unsigned shader parameter");
+            *field=value.get<T>();
+            return true;
+        };
+        auto vectorField=[&](auto* field,int count) -> Json {
+            if (value.is_null()) {
+                auto data=Json::array();
+                for (int i=0;i<count;++i) data.push_back((*field)[i]);
+                return data;
+            }
+            if (!value.is_array() || value.size()!=count) throw std::runtime_error("Wrong shader parameter type: "+name);
+            std::remove_pointer_t<decltype(field)> next;
+            for (int i=0;i<count;++i) next[i]=value.at(i).get<float>();
+            *field=next;
+            return true;
+        };
+        switch (u->type) {
+        case Graphics::Float: return scalar(static_cast<float*>(u->value));
+        case Graphics::Double: return scalar(static_cast<double*>(u->value));
+        case Graphics::Int: return scalar(static_cast<int*>(u->value));
+        case Graphics::UInt: return scalar(static_cast<unsigned*>(u->value));
+        case Graphics::Bool: return scalar(static_cast<bool*>(u->value));
+        case Graphics::Vec2: return vectorField(static_cast<float2*>(u->value),2);
+        case Graphics::Vec3: return vectorField(static_cast<float3*>(u->value),3);
+        case Graphics::Vec4: return vectorField(static_cast<float4*>(u->value),4);
+        }
+
         nlohmann::JsonData saved;
         saved.data=u->GetJSON();
         if (value.is_null()) return saved.data.at("Value");
-        auto& before=saved.data.at("Value");
-        if ((u->type==Graphics::Int && !value.is_number_integer()) ||
-            (u->type==Graphics::UInt && !value.is_number_unsigned()) ||
-            u->type==Graphics::Mat4 || (before.is_array() && (!value.is_array() || before.size()!=value.size())) ||
-            before.is_number()!=value.is_number() || before.is_boolean()!=value.is_boolean() ||
-            before.is_string()!=value.is_string()) throw std::runtime_error("Wrong shader parameter type: "+name);
+        if (u->type==Graphics::Mat4 || !value.is_string()) throw std::runtime_error("Wrong shader parameter type: "+name);
         if (u->isTexture() && value!="") {
             auto& pool=ResourceProperties::Instance()->resources;
             if (!pool.contains(value) || pool.at(value)->GetType()!=RESOURCE_TYPE::TEXTURE)
@@ -155,6 +262,8 @@ Json process(const Json& r)
     auto op=r.at("op").get<std::string>(), id=r.at("id").get<std::string>(), key=r.at("key").get<std::string>();
     auto& value=r.at("value");
     bool set=!value.is_null();
+    if (set && (op=="enabled" || op=="collider" || op=="colliders" || op=="mesh" || op=="active" ||
+        op=="addComponent" || op=="removeComponent" || op=="layer")) PhysicsQueries::invalidate();
     if (op=="log" || op=="fault") {
         auto text=op=="log" ? value.get<std::string>() : id+" / "+key+" / "+value.at("phase").get<std::string>()+" "+value.at("message").get<std::string>();
         auto level=LOG_TYPE::ENGINE;
@@ -191,6 +300,7 @@ Json process(const Json& r)
     }
     if (editFields) {
         if (op=="gizmoEdit") {
+            PhysicsQueries::invalidate();
             if (!Gizmos::Detail::view.submitted) return false;
             auto owner=resolve(id);
             auto t=owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
@@ -230,11 +340,20 @@ Json process(const Json& r)
             if (std::filesystem::path(paths[i]).lexically_normal()==std::filesystem::path(app->scene->CurrentPath()).lexically_normal()) return i;
         return -1;
     }
-    if (op=="objects" || op=="namedObjects") {
+    if (op=="rootObjects") {
+        auto ids=Json::array();
+        for (auto child:root()->children)
+            if (id=="all" || (child->active && root()->active)) ids.push_back(child->uuid);
+        return ids;
+    }
+    if (op=="objects" || op=="namedObjects" || op=="componentsOfType") {
         auto ids=Json::array();
         auto collect=[&](auto& self,GameObject* node)->void {
             if (id!="all" && !node->active) return;
-            if (node!=root() && (op=="objects" || key==node->name)) ids.push_back(node->uuid);
+            if (node!=root() && op=="componentsOfType") {
+                auto token=RuntimeObjects::component(*node,"componentId",key,nullptr);
+                if (token!="") ids.push_back(Json::array({node->uuid,std::move(token)}));
+            } else if (node!=root() && (op=="objects" || key==node->name)) ids.push_back(node->uuid);
             for (auto child:node->children) self(self,child);
         };
         collect(collect,root());
@@ -282,31 +401,58 @@ Json process(const Json& r)
     }
     if (op=="wheel") return input ? in->GetMouseZ() : 0.f;
     if (op=="primitive") {
-        created.push_back(RuntimeObjects::primitive(key));
-        return created.back()->uuid;
+        return stage(RuntimeObjects::primitive(key))->uuid;
+    }
+    if (op=="cloneSpatial") {
+        auto source=resolve(id);
+        if (!source || source==root() || !source->children.empty() || source->components.size()!=1) return nullptr;
+        auto t=source->GetComponent<ComponentTransform>(TRANSFORM);
+        if (!t) return nullptr;
+        auto clone=std::make_unique<GameObject>(source->name);
+        clone->active=source->active;
+        clone->layer=source->layer;
+        auto copy=clone->GetComponent<ComponentTransform>(TRANSFORM);
+        copy->active=t->active;
+        copy->localScale=t->localScale;
+        copy->position=t->GetWorldMatrix().Transposed().TransformPos(float3::zero);
+        Quat orientation=t->GetRotationAsQuat();
+        for (auto p=source->parent;p;p=p->parent) {
+            auto basis=p->GetComponent<ComponentTransform>(TRANSFORM);
+            if (!basis) break;
+            orientation=basis->GetRotationAsQuat()*orientation;
+        }
+        copy->rotation=orientation.Normalized().ToEulerXYZ()*RADTODEG;
+        clone->Init();
+        return stage(std::move(clone))->uuid;
     }
     if (op=="instantiate") {
         auto source=id.empty() ? nullptr : resolve(id);
         if (!id.empty() && (!source || source==root())) throw std::runtime_error("Cannot clone this object.");
         auto entries=Json::array();
-        created.push_back(RuntimeObjects::spawn(source,key,value,entries));
+        stage(RuntimeObjects::spawn(source,key,value,entries));
         return {{"id",created.back()->uuid},{"entries",std::move(entries)}};
     }
     if (op=="cancelSpawn") {
+        for (auto& node:created) if (node->uuid==id) unregisterTree(node.get());
         std::erase_if(created,[&](auto& node){ return node->uuid==id; });
         std::erase_if(parents,[&](auto& pair){ return pair.first==id; });
         return true;
     }
     if (op=="create") {
-        created.push_back(std::make_unique<GameObject>(key));
-        return created.back()->uuid;
+        return stage(std::make_unique<GameObject>(key))->uuid;
     }
     if (op=="find") {
-        std::string found;
-        visit(root(),[&](auto o){ if (o->name==key && found.empty()) found=o->uuid; });
-        return found;
+        if (firstByName.empty())
+            visit(root(),[](GameObject* node){firstByName.try_emplace(node->name,node);});
+        auto it=firstByName.find(key);
+        return it==firstByName.end() ? "" : it->second->uuid;
     }
     auto cams=CameraProperties::Instance();
+    if (op=="mainCamera") {
+        if (size_t(cams->mainCameraId)>=cams->gameCameras.size()) return nullptr;
+        auto c=cams->gameCameras[cams->mainCameraId];
+        return Json::array({c->owner->uuid,c->uuid});
+    }
     if (op=="camera" && id.empty()) return size_t(cams->mainCameraId)<cams->gameCameras.size() ?
         cams->gameCameras[cams->mainCameraId]->owner->uuid : "";
     auto o=resolve(id);
@@ -320,7 +466,7 @@ Json process(const Json& r)
     if (op=="componentId" || op=="enabled" || op=="addComponent" || op=="removeComponent" || op=="mesh" ||
         op=="material" || op=="uniforms" || op=="attach" || op=="detach")
         return RuntimeObjects::component(*o,op,key,value);
-    if (op=="layer" || op=="collider" || op=="colliders" || op=="meshBounds") {
+    if (op=="layer" || op=="colliderEnabled" || op=="collider" || op=="colliders" || op=="meshBounds") {
         PhysicsQueries::process(r,result,root(),o);
         return result;
     }
@@ -335,7 +481,7 @@ Json process(const Json& r)
         destroyed.push_back(id);
         return true;
     }
-    if (op=="name") { if (set) o->name=value.get<std::string>(); return o->name; }
+    if (op=="name") { if (set) { o->name=value.get<std::string>(); firstByName.clear(); } return o->name; }
     if (op=="active") { if (set) o->active=value; return o->active; }
     if (op=="parent") {
         if (set) {
@@ -377,13 +523,130 @@ Json process(const Json& r)
 }
 }
 
-const char* __cdecl dispatch(const char* request) noexcept
+namespace {
+const uint8_t* dispatch(const uint8_t* data, int length, int* size) noexcept
 {
-    thread_local std::string result;
-    try { result=process(Json::parse(request)).dump(); }
-    catch (const std::exception& e) { result=Json{{"error",e.what()}}.dump(-1,' ',false,Json::error_handler_t::replace); }
-    return result.c_str();
+    thread_local std::vector<uint8_t> result;
+    try {
+        auto request=Json::from_msgpack(data,data+length);
+        auto reply=process(request);
+        result=Json::to_msgpack(reply);
+    } catch (const std::exception& e) {
+        result=Json::to_msgpack(Json{{"error",e.what()}});
+    }
+    *size=int(result.size());
+    return result.data();
 }
+
+uint64_t lookup(const char* id,int length) noexcept
+{
+    try {
+        auto it=handles.find(std::string(id,length));
+        return it==handles.end()?0:it->second;
+    } catch (...) { return 0; }
+}
+int alive(uint64_t handle) { return objectFor(handle)!=nullptr; }
+void eligibility(const uint64_t* ids,uint8_t* flags,int count)
+{
+    for (int i=0;i<count;++i) flags[i]=eligible(objectFor(ids[i]));
+}
+
+int pose(uint64_t handle,int field,int write,float* values)
+{
+    auto node=objectFor(handle);
+    auto t=node ? node->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+    if (!t || editFields) return 0;
+    if (write) PhysicsQueries::invalidate();
+    auto vec=[&](float3& v) {
+        if (write) v={values[0],values[1],values[2]};
+        else {values[0]=v.x;values[1]=v.y;values[2]=v.z;}
+    };
+    auto parent=node->parent ? node->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+    switch (field) {
+    case 0: vec(t->position); break;
+    case 1: vec(t->rotation); break;
+    case 2: vec(t->localScale); break;
+    case 3: {
+        if (!parent) {vec(t->position); break;}
+        auto m=parent->GetWorldMatrix().Transposed();
+        if (write) {
+            if (fabsf(m.Determinant3())<1e-8f) return -1;
+            t->position=m.Inverted().TransformPos(float3(values[0],values[1],values[2]));
+        } else {
+            auto pos=m.TransformPos(t->position);
+            vec(pos);
+        }
+        break;
+    }
+    case 4:
+    case 5: {
+        Quat basis=Quat::identity;
+        if (field==5) for (auto p=parent;p;p=p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
+            basis=p->GetRotationAsQuat()*basis;
+        if (write) {
+            Quat q(values[0],values[1],values[2],values[3]);
+            if (q.LengthSq()<1e-10f) return -2;
+            t->rotation=(basis.Inverted()*q.Normalized()).ToEulerXYZ()*RADTODEG;
+        } else {
+            auto q=basis*t->GetRotationAsQuat();
+            values[0]=q.x; values[1]=q.y; values[2]=q.z; values[3]=q.w;
+        }
+        break;
+    }
+    case 6: {
+        auto m=t->GetWorldMatrix().Transposed();
+        std::memcpy(values,m.v,16*sizeof(float));
+        break;
+    }
+    default: return 0;
+    }
+    return 1;
+}
+
+int cast(const RayQuery* query,const RayResult** results) noexcept
+{
+    try { return PhysicsQueries::cast(root(),*query,results); }
+    catch (...) { return -1; }
+}
+
+int project(uint64_t handle,const char* token,int length,float* point)
+{
+    return PlayerAPI::project(*app,objectFor(handle),token,length,point);
+}
+
+bool frame(float delta,bool tick,bool gizmos)
+{
+    firstByName.clear();
+    PhysicsQueries::invalidate();
+    Frame f{};
+    f.delta=delta;
+    f.elapsed=GameTime::GetGameTimeSinceStart();
+    f.tick=tick;
+    f.gameGizmos=gizmos;
+    f.frame=int(GameTime::GetFrameCount());
+    PlayerAPI::screenSize(*app,f.width,f.height);
+    static_assert(SDL_SCANCODE_COUNT==512);
+    if (syntheticInput) {
+        auto fill=[](const char* key,auto& keys) {
+            if (auto group=syntheticInput->find(key);group!=syntheticInput->end())
+                for (auto& [code,state]:group->items()) {
+                    auto index=std::strtoul(code.c_str(),nullptr,10);
+                    if (index<std::size(keys)) keys[index]=state.get<uint8_t>();
+                }
+        };
+        fill("key",f.keys);
+        fill("mouse",f.mouse);
+        f.wheel=syntheticInput->value("wheel",0.f);
+    } else if (app->game || (gameFocused && ImGui::GetCurrentContext() && !ImGui::GetIO().WantTextInput)) {
+        for (int i=1;i<SDL_SCANCODE_COUNT;++i) f.keys[i]=uint8_t(app->input->GetKey(i));
+        for (int i=1;i<=MAX_MOUSE_BUTTONS;++i) f.mouse[i]=uint8_t(app->input->GetMouseButton(i));
+        f.wheel=app->input->GetMouseZ();
+    }
+    if (consumedLeft) f.mouse[SDL_BUTTON_LEFT]=0;
+    return runFrame(f);
+}
+}
+const Api api{dispatch,lookup,alive,eligibility,pose,cast,project};
 
 GameObject* find(GameObject* o,const std::string& id)
 {
@@ -432,6 +695,8 @@ void drawGizmos(Application& instance, const std::string& assembly, const std::s
     }
     thread=std::this_thread::get_id();
     app=&instance;
+    firstByName.clear();
+    PhysicsQueries::invalidate();
     editFields=&save;
     try { invoke(request); }
     catch (...) {
@@ -441,6 +706,7 @@ void drawGizmos(Application& instance, const std::string& assembly, const std::s
         throw;
     }
     editFields=nullptr;
+    firstByName.clear();
     app=nullptr;
 }
 void start(Application& instance,const std::filesystem::path& assembly)
@@ -454,6 +720,8 @@ void start(Application& instance,const std::filesystem::path& assembly)
 }
 void bind()
 {
+    firstByName.clear();
+    if (app) registerTree(root());
     Json entries=Json::array();
     visit(root(),[&](GameObject* o){
         if (auto c=o->GetComponent<ComponentMaterial>(MATERIAL)) c->Isolate();
@@ -490,7 +758,7 @@ void drawGameGizmos(Camera& camera, float x, float y, float width, float height,
         for (auto& command : pausedDrawings) Gizmos::Detail::Command(command);
     } else {
         pausedDrawings.clear();
-        invoke({{"op","gameGizmos"},{"delta",GameTime::GetDeltaTime()},{"elapsed",GameTime::GetGameTimeSinceStart()}});
+        frame(GameTime::GetDeltaTime(),false,true);
     }
     Gizmos::End();
 }
@@ -521,7 +789,7 @@ void step(float delta,bool tick)
 {
     if (!app) return;
     PlayerAPI::beginFrame();
-    nextGameGizmos=invoke({{"op","step"},{"delta",delta},{"tick",tick},{"elapsed",GameTime::GetGameTimeSinceStart()}}).at("gameGizmos");
+    nextGameGizmos=frame(delta,tick,false);
     commit();
 }
 }

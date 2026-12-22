@@ -1,12 +1,12 @@
 #include "Globals.h"
 #include "ScriptRuntime.h"
+#include "ScriptAPI.h"
 #include <hostfxr.h>
 #include <coreclr_delegates.h>
 #include <memory>
 
 namespace Scripts {
-using Entry = char* (__cdecl*)(const char*, const char* (__cdecl*)(const char*));
-const char* __cdecl dispatch(const char* request) noexcept;
+using Entry = char* (__cdecl*)(const char*, const Api*, Frame*);
 
 static Entry initialize()
 {
@@ -27,7 +27,7 @@ static Entry initialize()
     close(context);
     Entry entry = nullptr;
     if (status || !load || load((managed / "Lightsteam.dll").c_str(), L"Lightsteam.NativeBridge, Lightsteam",
-        L"Invoke", UNMANAGEDCALLERSONLY_METHOD, nullptr, reinterpret_cast<void**>(&entry)) || !entry)
+        L"InvokeV2", UNMANAGEDCALLERSONLY_METHOD, nullptr, reinterpret_cast<void**>(&entry)) || !entry)
         throw std::runtime_error("Cannot load Lightsteam.NativeBridge");
     wchar_t path[32768]{};
     GetModuleFileNameW(GetModuleHandleW(L"coreclr.dll"), path, 32768);
@@ -37,10 +37,22 @@ static Entry initialize()
     return entry;
 }
 
-Json invoke(const Json& request)
+static Entry bridge()
 {
     static Entry entry = initialize();
-    std::unique_ptr<char, decltype(&CoTaskMemFree)> reply(entry(request.dump().c_str(), dispatch), CoTaskMemFree);
+    return entry;
+}
+
+bool runFrame(Frame& frame)
+{
+    std::unique_ptr<char, decltype(&CoTaskMemFree)> error(bridge()(nullptr, &api, &frame), CoTaskMemFree);
+    if (error) throw std::runtime_error(error.get());
+    return frame.gameGizmos != 0;
+}
+
+Json invoke(const Json& request)
+{
+    std::unique_ptr<char, decltype(&CoTaskMemFree)> reply(bridge()(request.dump().c_str(), &api, nullptr), CoTaskMemFree);
     if (!reply) throw std::runtime_error("Managed bridge returned no response");
     auto result = Json::parse(reply.get());
     if (result.contains("exception")) throw std::runtime_error(result.at("exception").get<std::string>());

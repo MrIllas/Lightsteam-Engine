@@ -181,7 +181,7 @@ Json resources(const std::string& op,const std::string& id)
         return pool.at(id)->GetName();
     }
     auto ids=Json::array();
-    for (auto& [key,asset]:pool) if (asset && !IsEditorDocument(asset->GetType())) ids.push_back(key);
+    for (auto& [key,asset]:pool) if (asset && !IsEditorDocument(asset->GetType())) ids.push_back(Json::array({key,int(asset->GetType())}));
     return ids;
 }
 }

@@ -15,8 +15,21 @@ public sealed partial class Camera
     public Matrix4x4 ViewMatrix => Matrix4x4.Read(Query("view"));
     public Matrix4x4 ProjectionMatrix => Matrix4x4.Read(Query("projection"));
 
-    public Vector3 WorldToScreenPoint(Vector3 world) =>
-        Query("worldToScreen",new JsonArray(world.X,world.Y,world.Z)).Deserialize<Vector3>();
+    byte[] cameraToken;
+    public unsafe Vector3 WorldToScreenPoint(Vector3 world)
+    {
+        if (Session.Preview) return Query("worldToScreen",new JsonArray(world.X,world.Y,world.Z)).Deserialize<Vector3>();
+        if (owner==null || token==null) throw new ObjectDisposedException(nameof(Camera));
+        if (!float.IsFinite(world.X) || !float.IsFinite(world.Y) || !float.IsFinite(world.Z))
+            throw new ArgumentException("Expected a finite point.");
+        cameraToken??=System.Text.Encoding.UTF8.GetBytes(token);
+        fixed (byte* bytes=cameraToken) {
+            int status=Native->Project(owner.Handle,bytes,cameraToken.Length,(float*)&world);
+            if (status==0) throw new ObjectDisposedException(nameof(Camera));
+            if (status<0) throw new InvalidOperationException("Point lies on the camera plane");
+            return world;
+        }
+    }
     public Vector3 ScreenToWorldPoint(Vector3 point) =>
         Query("screenToWorld",new JsonArray(point.X,point.Y,point.Z)).Deserialize<Vector3>();
     public Vector3 ScreenToWorldPoint(Vector2 point,float depth) => ScreenToWorldPoint(new Vector3(point.X,point.Y,depth));
@@ -35,7 +48,7 @@ public sealed partial class Camera
 
 public static partial class Time
 {
-    public static int FrameCount => (int)Call("player","","frame");
+    public static int FrameCount => FrameNumber;
     public static bool IsPaused => (bool)Call("player","","paused");
 }
 
@@ -50,8 +63,8 @@ public static class Application
 
 public static class Screen
 {
-    public static int Width => (int)Call("player","","width");
-    public static int Height => (int)Call("player","","height");
+    public static int Width => NativeBridge.Width;
+    public static int Height => NativeBridge.Height;
     public static bool Fullscreen {
         get => (bool)Call("player","","fullscreen");
         set => Call("player","","fullscreen",value);
@@ -89,6 +102,7 @@ public static partial class Debug
 {
     public static void DrawLine(Vector3 start,Vector3 end,Color? color=null,float duration=0,bool depthTest=true)
     {
+        if (Session.Standalone) return;
         var c=color ?? new Color(1,1,1);
         Call("player","","line",new JsonArray(start.X,start.Y,start.Z,end.X,end.Y,end.Z,
             c.R,c.G,c.B,c.A,duration,depthTest));

@@ -20,6 +20,7 @@ public abstract partial class Component
     public bool IsValid => owner is { IsValid:true } && (this switch {
         Behaviour b => !b.removed,
         Collider c => c.IsAlive,
+        Transform => token!=null,
         _ => token!=null && token==(string)Call("componentId",owner.Id,Kind)
     });
     public T GetComponent<T>() where T:Component => gameObject.GetComponent<T>();
@@ -44,7 +45,9 @@ public abstract partial class Behaviour
 
 public sealed partial class GameObject
 {
-    public bool IsValid => generation==Session.Generation && (bool)Call("exists",Id);
+    ulong handle;
+    internal ulong Handle => generation!=Session.Generation ? 0 : handle!=0 ? handle : handle=Lookup(Id);
+    public unsafe bool IsValid => generation==Session.Generation && (Session.Preview ? (bool)Call("exists",Id) : Native->Alive(Handle)!=0);
     public bool ActiveInHierarchy => Read<bool>("activeHierarchy");
     public bool TryGetComponent<T>(out T component) where T:Component => (component=GetComponent<T>())!=null;
     public T GetComponentInParent<T>(bool includeInactive=false) where T:Component
@@ -66,8 +69,22 @@ public sealed partial class GameObject
         Subtree(includeInactive).SelectMany(o=>o.GetComponents<T>()).ToArray();
     public static GameObject[] FindAll(string name,bool includeInactive=false) =>
         Scene.Objects(includeInactive,name ?? throw new ArgumentNullException(nameof(name)));
-    public static T[] FindObjectsOfType<T>(bool includeInactive=false) where T:Component =>
-        Scene.GetAllGameObjects(includeInactive).SelectMany(o=>o.GetComponents<T>()).ToArray();
+    public static T[] FindObjectsOfType<T>(bool includeInactive=false) where T:Component
+    {
+        var type=typeof(T);
+        if (type!=typeof(Transform) && type!=typeof(Camera) && type!=typeof(MeshRenderer) && type!=typeof(Material))
+            return Scene.GetAllGameObjects(includeInactive).SelectMany(o=>o.GetComponents<T>()).ToArray();
+        var rows=Call("componentsOfType",includeInactive?"all":"active",type.Name).AsArray();
+        var results=new T[rows.Count];
+        for (int i=0;i<results.Length;i++) {
+            var c=Activator.CreateInstance<T>();
+            c.owner=new GameObject((string)rows[i][0]);
+            c.token=(string)rows[i][1];
+            if (c is Transform t) c.owner.cachedTransform=t;
+            results[i]=c;
+        }
+        return results;
+    }
 
     public T AddComponent<T>() where T:Component => (T)AddComponent(typeof(T));
     public Component AddComponent(Type type)
@@ -136,10 +153,10 @@ public static partial class Scene
         Load(index);
     }
     public static GameObject[] GetRootGameObjects(bool includeInactive=false) =>
-        Root.Children.Where(o=>includeInactive || o.ActiveInHierarchy).ToArray();
+        ObjectList("rootObjects",includeInactive?"all":"active");
     public static GameObject[] GetAllGameObjects(bool includeInactive=false) => Objects(includeInactive,null);
     internal static GameObject[] Objects(bool includeInactive,string name) =>
-        Call(name==null?"objects":"namedObjects",includeInactive?"all":"active",name ?? "").AsArray().Select(id=>GameObject.From((string)id)).ToArray();
+        ObjectList(name==null?"objects":"namedObjects",includeInactive?"all":"active",name ?? "");
 }
 
 public sealed class Prefab : Resource
@@ -155,7 +172,7 @@ public sealed class MaterialAsset : Resource
 public partial class Resource
 {
     public string Name => (string)Call("resourceName",Id);
-    public static T[] FindAll<T>() where T:Resource => Call("resources").AsArray().Select(id=>Find((string)id)).OfType<T>().ToArray();
+    public static T[] FindAll<T>() where T:Resource => Call("resources").AsArray().Select(pair=>FromType((string)pair[0],(int)pair[1])).OfType<T>().ToArray();
 }
 
 public sealed partial class MeshRenderer

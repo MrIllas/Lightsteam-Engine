@@ -33,5 +33,10 @@ public:
 	//Quat rotation;
 	float3 rotation;
 	float3 localScale;
+
+private:
+    bool cached = false;
+    float3 lastPosition, lastRotation, lastScale;
+    float4x4 lastParent;
 };
 

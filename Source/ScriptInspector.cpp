@@ -1,6 +1,7 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
 #include "ComponentScript.h"
+#include "ScriptRuntime.h"
 #include "ModuleScene.h"
 #include "ModuleResources.h"
 #include "GameObject.h"
@@ -165,7 +166,9 @@ void inspector(ModuleScene& scene,GameObject& go)
     if (scene.Playing()) {
         auto script=go.GetComponent<ComponentScript>(SCRIPT);
         if (!script) return;
-        auto live=p.inspect(scene).at("live");
+        auto ids=Scripts::Json::array();
+        for (auto& entry:script->entries) ids.push_back(entry.instanceId);
+        auto live=Scripts::invoke({{"op","inspect"},{"ids",std::move(ids)}});
         for (auto& e:script->entries) if (live.contains(e.instanceId)) {
             auto& item=live.at(e.instanceId);
             ImGui::TextWrapped("%s  %s",e.className.c_str(),item.value("failed",false)?"Faulted":item.value("active",false)?"Active":"Inactive");

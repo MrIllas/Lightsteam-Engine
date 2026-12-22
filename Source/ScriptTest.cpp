@@ -314,6 +314,11 @@ public class GameProbe : Behaviour {
         frames++;
         if (fail && frames == 5) throw new System.Exception("Game gizmo fault");
         var p = new Vector3(0,0,4);
+        if (fail && frames == 4) {
+            Gizmos.DrawLine(p, p + Vector3.Right);
+            Gizmos.DrawLine(p, p + Vector3.Up);
+            return;
+        }
         Gizmos.Color = new Color(1,0,1);
         var back = new Vector3(0,0,-4);
         var scale = new Vector3(1,1,1);
@@ -375,7 +380,8 @@ public class GameProbe : Behaviour {
     require(play(1) && play(3) && values()==stats,"Paused game callback or input ran");
     expect(p.control(scene,Control::Resume));
     Scripts::beginGameFrame();
-    require(play(1,20) && !play(3,20) && !play(0),"Game gizmo fault did not stop callbacks");
+    require(play(1,20),"Batched game lines missing at callback end");
+    require(!play(3,20) && !play(0),"Game gizmo fault did not stop callbacks");
     begin(false,20);
     p.drawGizmos(app,"");
     end();

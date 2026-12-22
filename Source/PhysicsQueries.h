@@ -1,5 +1,6 @@
 #pragma once
 #include "Component.h"
+#include "ScriptAPI.h"
 #include <vector>
 
 struct QueryCollider {
@@ -27,6 +28,8 @@ private:
 };
 
 namespace PhysicsQueries {
+    void invalidate();
+    int cast(GameObject* root, const Scripts::RayQuery&, const Scripts::RayResult** results);
     inline constexpr const char* shapes[] = {"BoxCollider", "SphereCollider", "CapsuleCollider", "MeshCollider"};
     QueryCollider& add(GameObject*, const std::string& shape);
     void primitive(GameObject*, const std::string& name);

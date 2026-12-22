@@ -76,7 +76,10 @@ void Shader::install(Graphics::Program next)
     std::vector<uint8_t> block(next.blockSize);
     std::vector<Graphics::Handle> samplers;
     for (auto& u : next.uniforms) if (u.type == Graphics::Sampler2D) samplers.push_back(0);
+    decltype(indices) fields;
+    for (size_t i=0;i<next.uniforms.size();++i) fields.emplace(next.uniforms[i].name,i);
     auto replacement = Graphics::createProgram(next);
+    indices.swap(fields);
     Graphics::destroy(ID);
     ID = replacement;
     data.swap(block);
@@ -153,13 +156,18 @@ void Shader::Draw(Graphics::Handle mesh, bool lines)
     Graphics::draw(mesh, ID, {lines,props->wireframe,props->depthTest,props->cullFace}, data, textures);
 }
 
+size_t Shader::UniformIndex(const std::string& name) const
+{
+    auto it=indices.find(name);
+    return it==indices.end() ? program.uniforms.size() : it->second;
+}
+
 void Shader::write(const std::string& key, const void* src, size_t size)
 {
-    for (auto& field : program.uniforms)
-        if (field.name == key && field.size == size) {
-            memcpy(data.data()+field.offset,src,size);
-            return;
-        }
+    auto index=UniformIndex(key);
+    if (index==program.uniforms.size()) return;
+    const auto& field=program.uniforms[index];
+    if (field.type!=Graphics::Sampler2D && field.size==size) memcpy(data.data()+field.offset,src,size);
 }
 
 void Shader::SetBool(const std::string& key, bool b) { SetInt(key, b ? 1 : 0); }
@@ -173,7 +181,8 @@ void Shader::SetVec4(const std::string& key, const float* p) { write(key,p,4*siz
 
 void Shader::SetTexture(const std::string& key, Texture* texture)
 {
-    for (auto& u : program.uniforms)
-        if (u.name == key && u.type == Graphics::Sampler2D)
-            textures.at(u.offset) = texture ? texture->id : 0;
+    auto index=UniformIndex(key);
+    if (index==program.uniforms.size()) return;
+    const auto& field=program.uniforms[index];
+    if (field.type==Graphics::Sampler2D) textures.at(field.offset)=texture ? texture->id : 0;
 }

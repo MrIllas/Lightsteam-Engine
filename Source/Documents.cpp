@@ -353,8 +353,22 @@ Result Project::language(Language action,std::string path,size_t line,size_t col
 {
     if (!main() || !files.contains(path)) return stale(path);
     static const char* names[]={"complete","signature","definition","references","format","rename"};
+    auto changes=Json::array();
+    std::map<std::string,uint64_t> current;
+    for (auto& [file,d]:files) {
+        current.emplace(file,d.revision);
+        auto it=languageRevisions.find(file);
+        if (it==languageRevisions.end() || it->second!=d.revision)
+            changes.push_back({{"path",file},{"text",d.text}});
+    }
+    for (auto& [file,_]:languageRevisions)
+        if (!files.contains(file)) changes.push_back({{"path",file},{"text",nullptr}});
+    bool reset=languageRevisions.empty();
+    // A failed request forces the next query to send a complete snapshot.
+    languageRevisions.clear();
     auto response=Scripts::invoke({{"tool",names[int(action)]},{"path",path},{"line",line},
-        {"column",column},{"name",name},{"files",documents()}});
+        {"column",column},{"name",name},{"files",std::move(changes)},{"reset",reset}});
+    languageRevisions.swap(current);
     if (action==Language::Format) return edit(path,files.at(path).revision,response.get<std::string>());
     if (action==Language::Rename) for (auto& [p,text]:response.items()) edit(p,files.at(p).revision,text.get<std::string>());
     return {true,response};

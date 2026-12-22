@@ -197,6 +197,12 @@ int VulkanTest()
         for (int i = 0; i < 3; ++i) memcpy(matrices.data()+i*64, identity, 64);
         Graphics::beginFrame();
         Graphics::beginTarget(target);
+        // Same sampler, different constants. Reusing the first draw's offset
+        // would leave the center empty even after drawing the visible triangle.
+        auto offscreen=matrices;
+        float shift=10.f;
+        memcpy(offscreen.data()+12*sizeof(float),&shift,sizeof(float));
+        Graphics::draw(mesh, program, {false,false,true,true}, offscreen, {texture});
         Graphics::draw(mesh, program, {false,false,true,true}, matrices, {texture});
         Graphics::endTarget();
         Graphics::present(nullptr);

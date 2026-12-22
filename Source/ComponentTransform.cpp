@@ -1,4 +1,5 @@
 #include "ComponentTransform.h"
+#include <cstring>
 
 #include "MathGeoLib/include/MathGeoLib.h"
 
@@ -53,11 +54,19 @@ float4x4 ComponentTransform::GetWorldMatrix()
 		}
 	}
 
-	math::Quat q = Quat::FromEulerXYZ(math::DegToRad(rotation.x), math::DegToRad(rotation.y), math::DegToRad(rotation.z));
-	float4x4 toReturn = float4x4::FromTRS(position, q.ToFloat4x4(), localScale);
-	toReturn.Transpose();
-	toReturn = toReturn * parentFloat;
-	return toReturn;
+    // Public fields are also edited directly by the Inspector and native code.
+    auto same = [](float3 a, float3 b) { return a.x==b.x && a.y==b.y && a.z==b.z; };
+    if (cached && same(position,lastPosition) && same(rotation,lastRotation) &&
+        same(localScale,lastScale) && !std::memcmp(&parentFloat,&lastParent,sizeof(parentFloat)))
+        return globalTransform;
+    lastPosition=position;
+    lastRotation=rotation;
+    lastScale=localScale;
+    lastParent=parentFloat;
+    localTransform=GetLocalMatrix();
+    globalTransform=localTransform*parentFloat;
+    cached=true;
+    return globalTransform;
 }
 
 float4x4 ComponentTransform::GetLocalMatrix()

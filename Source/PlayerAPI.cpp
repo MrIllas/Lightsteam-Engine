@@ -144,6 +144,17 @@ Json matrix(const float4x4& m)
     return result;
 }
 
+bool worldToScreen(const Frustum& f,const SDL_Rect& view,float3& point)
+{
+    auto relative=point-f.pos;
+    float depth=f.front.Dot(relative);
+    if (fabsf(depth)<1e-7f) return false;
+    float x=f.WorldRight().Dot(relative)/(depth*tanf(f.horizontalFov*.5f));
+    float y=f.up.Dot(relative)/(depth*tanf(f.verticalFov*.5f));
+    point={(x+1)*.5f*view.w,(1-y)*.5f*view.h,depth};
+    return true;
+}
+
 Json projection(GameObject* owner, const std::string& key, const Json& value, const SDL_Rect& view)
 {
     auto* c = owner ? owner->GetComponent<ComponentCamera>(CAMERA) : nullptr;
@@ -173,15 +184,12 @@ Json projection(GameObject* owner, const std::string& key, const Json& value, co
         AABB box(lo, hi);
         return camera.ContainsBBox(box);
     }
-    float halfWidth = tanf(f.horizontalFov*.5f), halfHeight = tanf(f.verticalFov*.5f);
     if (key == "worldToScreen") {
-        auto relative = vec(value) - f.pos;
-        float depth = f.front.Dot(relative);
-        if (fabsf(depth) < 1e-7f) throw std::runtime_error("Point lies on the camera plane");
-        float x = f.WorldRight().Dot(relative)/(depth*halfWidth);
-        float y = f.up.Dot(relative)/(depth*halfHeight);
-        return xyz({(x + 1)*.5f*view.w, (1 - y)*.5f*view.h, depth});
+        auto p=vec(value);
+        if (!worldToScreen(f,view,p)) throw std::runtime_error("Point lies on the camera plane");
+        return xyz(p);
     }
+    float halfWidth = tanf(f.horizontalFov*.5f), halfHeight = tanf(f.verticalFov*.5f);
     float2 ndc(2*value.at(0).get<float>()/view.w-1, 1-2*value.at(1).get<float>()/view.h);
     auto offset = f.front + f.WorldRight()*(ndc.x*halfWidth) + f.up*(ndc.y*halfHeight);
     if (key == "ray") return Json::array({xyz(f.pos + offset*f.nearPlaneDistance),xyz(offset.Normalized())});
@@ -203,6 +211,26 @@ void setResolution(SDL_Window* window, const Json& value)
         throw std::runtime_error(SDL_GetError());
     }
 }
+}
+
+int project(const Application& app,GameObject* owner,const char* token,int length,float* point)
+{
+    auto camera=owner ? owner->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+    if (!camera || camera->uuid!=std::string_view(token,length)) return 0;
+    camera->SyncTransform();
+    auto view=viewport(app).image;
+    camera->camera.SetAspectRatio(float(view.w)/view.h);
+    float3 p(point[0],point[1],point[2]);
+    if (!worldToScreen(camera->camera.frustum,view,p)) return -1;
+    point[0]=p.x; point[1]=p.y; point[2]=p.z;
+    return 1;
+}
+
+void screenSize(const Application& app, int& width, int& height)
+{
+    auto image = viewport(app).image;
+    width = image.w;
+    height = image.h;
 }
 
 void configure(const GameConfig& game) { config = game; }

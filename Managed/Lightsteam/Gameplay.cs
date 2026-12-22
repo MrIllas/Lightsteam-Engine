@@ -63,7 +63,7 @@ public abstract partial class Component
     internal string Kind => this is Behaviour ? "Script" : GetType().Name;
     internal string token;
     public GameObject gameObject => IsValid ? owner : throw new ObjectDisposedException(Kind);
-    public Transform transform => gameObject.transform;
+    public Transform transform => this is Behaviour { removed:false } && owner!=null ? owner.transform : gameObject.transform;
     public virtual bool enabled {
         get => gameObject.Read<bool>("enabled", Kind);
         set => gameObject.Write("enabled", value, Kind);
@@ -72,6 +72,7 @@ public abstract partial class Component
 
 public abstract partial class Behaviour : Component
 {
+    internal Action update,fixedUpdate,lateUpdate;
     internal bool pendingAwake, removed, on, active, started, failed, hasGizmos, gizmoFailed, hasGameGizmos, gameGizmoFailed;
     public string InstanceId { get; internal set; }
     public override bool enabled {
@@ -121,9 +122,10 @@ public sealed partial class GameObject
         get => From(Read<string>("parent"));
         set { value?.Check(); Write("parent",value?.Id ?? ""); }
     }
-    public GameObject[] Children => Read<string[]>("children").Select(From).ToArray();
-    public Transform transform => GetComponent<Transform>();
-    public T GetComponent<T>() where T:Component => GetComponents<T>().FirstOrDefault();
+    public GameObject[] Children { get { Check(); return ObjectList("children",Id); } }
+    Transform cachedTransform;
+    public Transform transform { get { Check(); return (Transform)Resolve(typeof(Transform)); } }
+    public T GetComponent<T>() where T:Component => typeof(T)==typeof(Transform) ? (T)(Component)transform : GetComponents<T>().FirstOrDefault();
     public T[] GetComponents<T>() where T:Component
     {
         Check();
@@ -144,11 +146,13 @@ public sealed partial class GameObject
     {
         if (typeof(Collider).IsAssignableFrom(t)) return Collider.All(this,t).FirstOrDefault();
         if (t!=typeof(Transform) && t!=typeof(MeshRenderer) && t!=typeof(Material) && t!=typeof(Camera)) return null;
+        if (t==typeof(Transform) && cachedTransform!=null) return cachedTransform;
         var token=(string)Call("componentId",Id,t.Name);
         if (string.IsNullOrEmpty(token)) return null;
         var c = (Component)Activator.CreateInstance(t);
         c.owner = this;
         c.token = token;
+        if (c is Transform spatial) cachedTransform=spatial;
         return c;
     }
 }
@@ -156,20 +160,42 @@ public sealed partial class GameObject
 [Usage("Right +X, up +Y, forward +Z. Position in scene units. Euler XYZ in degrees.")]
 public sealed partial class Transform : Component
 {
-    public Matrix4x4 LocalToWorldMatrix => Matrix4x4.Read(Call("localToWorld",gameObject.Id));
-    public Vector3 LocalPosition { get => gameObject.Read<Vector3>("position"); set => gameObject.Write("position",value); }
-    public Vector3 Position { get => gameObject.Read<Vector3>("world"); set => gameObject.Write("world",value); }
-    public Vector3 LocalScale { get => gameObject.Read<Vector3>("scale"); set => gameObject.Write("scale",value); }
-    public Vector3 EulerAngles { get => gameObject.Read<Vector3>("euler"); set => gameObject.Write("euler",value); }
-    public Quaternion LocalRotation { get => gameObject.Read<Quaternion>("rotation"); set => gameObject.Write("rotation",value); }
-    public Quaternion Rotation { get => gameObject.Read<Quaternion>("orientation"); set => gameObject.Write("orientation",value); }
+    unsafe T Read<T>(int property,string op) where T:unmanaged
+    {
+        if (Session.Preview) return gameObject.Read<T>(op);
+        T result=default;
+        if (owner==null || Native->Pose(owner.Handle,property,0,(float*)&result)!=1)
+            throw new ObjectDisposedException(nameof(Transform));
+        return result;
+    }
+    unsafe void Write<T>(int property,string op,T value) where T:unmanaged
+    {
+        if (Session.Preview) { gameObject.Write(op,value); return; }
+        var data=(float*)&value;
+        for (int i=0;i<sizeof(T)/sizeof(float);i++)
+            if (!float.IsFinite(data[i])) throw new ArgumentException("Expected a finite transform.");
+        switch (owner==null?0:Native->Pose(owner.Handle,property,1,data)) {
+            case 1: return;
+            case -1: throw new InvalidOperationException("Singular parent transform");
+            case -2: throw new InvalidOperationException("Zero rotation");
+            default: throw new ObjectDisposedException(nameof(Transform));
+        }
+    }
+    public Matrix4x4 LocalToWorldMatrix => Session.Preview ? Matrix4x4.Read(Call("localToWorld",gameObject.Id)) :
+        Matrix4x4.FromNative(Read<System.Numerics.Matrix4x4>(6,"localToWorld"));
+    public Vector3 LocalPosition { get => Read<Vector3>(0,"position"); set => Write(0,"position",value); }
+    public Vector3 EulerAngles { get => Read<Vector3>(1,"euler"); set => Write(1,"euler",value); }
+    public Vector3 LocalScale { get => Read<Vector3>(2,"scale"); set => Write(2,"scale",value); }
+    public Vector3 Position { get => Read<Vector3>(3,"world"); set => Write(3,"world",value); }
+    public Quaternion LocalRotation { get => Read<Quaternion>(4,"rotation"); set => Write(4,"rotation",value); }
+    public Quaternion Rotation { get => Read<Quaternion>(5,"orientation"); set => Write(5,"orientation",value); }
     public void Translate(Vector3 delta) => Position += delta;
     public void Rotate(Vector3 degrees) => EulerAngles += degrees;
 }
 public sealed partial class MeshRenderer : Component {}
 public sealed partial class Camera : Component
 {
-    public static Camera Main => GameObject.From((string)Call("camera"))?.GetComponent<Camera>();
+    public static Camera Main => Call("mainCamera") is JsonArray pair ? new Camera { owner=new GameObject((string)pair[0]),token=(string)pair[1] } : null;
     public void MakeMain() => Call("camera",gameObject.Id);
     [Usage("Vertical degrees, 1 to 179")]
     public float FieldOfView { get => gameObject.Read<float>("fov"); set => gameObject.Write("fov",value); }
@@ -191,7 +217,8 @@ public partial class Resource
 {
     internal Resource(string id) { Id = id; }
     public string Id { get; }
-    public static Resource Find(string id) => (int)Call("resource",id) switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 5 => new MaterialAsset(id), 11 => new Prefab(id), _ => new Resource(id) };
+    public static Resource Find(string id) => FromType(id,(int)Call("resource",id));
+    internal static Resource FromType(string id,int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 5 => new MaterialAsset(id), 11 => new Prefab(id), _ => new Resource(id) };
 }
 public sealed class Mesh : Resource
 {
@@ -217,17 +244,17 @@ public enum MouseButton { Left=1, Middle, Right, X1, X2 }
 [Usage("Only the focused Game view receives input in the editor. Pointer values in window pixels.")]
 public static partial class Input
 {
-    static int State(Key key) => (int)Call("key","",key.ToString(),(int)key);
-    static int State(MouseButton key) => (int)Call("mouse","",key.ToString(),(int)key);
+    static int State(Key key) => Button((int)key,false);
+    static int State(MouseButton key) => Button((int)key,true);
     public static bool GetKey(Key key) => State(key) is 1 or 2;
     public static bool GetKeyDown(Key key) => State(key)==1;
     public static bool GetKeyUp(Key key) => State(key)==3;
     public static bool GetMouseButton(MouseButton b) => State(b) is 1 or 2;
     public static bool GetMouseButtonDown(MouseButton b) => State(b)==1;
     public static bool GetMouseButtonUp(MouseButton b) => State(b)==3;
-    public static Vector2 MousePosition => Call("pointer").Deserialize<Vector2>();
-    public static Vector2 MouseDelta => Call("motion").Deserialize<Vector2>();
-    public static float Wheel => (float)Call("wheel");
+    public static Vector2 MousePosition => Mouse(false);
+    public static Vector2 MouseDelta => Mouse(true);
+    public static float Wheel => WheelDelta;
 }
 [Usage("Seconds. Scale 0 through 10. Tick advances one 1/60 s step.")]
 public static partial class Time

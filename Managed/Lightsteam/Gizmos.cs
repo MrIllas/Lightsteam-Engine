@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Matrix = System.Numerics.Matrix4x4;
 using static Lightsteam.NativeBridge;
@@ -8,6 +9,7 @@ public readonly partial struct Matrix4x4
 {
     readonly Matrix value;
     Matrix4x4(Matrix matrix) => value = matrix;
+    internal static Matrix4x4 FromNative(Matrix matrix) => new(Matrix.Transpose(matrix));
     public static Matrix4x4 Identity => new(Matrix.Identity);
     public static Matrix4x4 TRS(Vector3 position, Quaternion rotation, Vector3 scale)
     {
@@ -38,15 +40,21 @@ public readonly partial struct Matrix4x4
 public static class Gizmos
 {
     [ThreadStatic] static JsonArray commands;
+    [ThreadStatic] static List<Vector3> endpoints;
     [ThreadStatic] static string scope;
     static int sequence;
     static bool needsReset;
+    static void EnsureReset()
+    {
+        if (commands == null || !needsReset) return;
+        commands.Add(new JsonArray("reset"));
+        needsReset = false;
+    }
+
     static JsonArray Pending {
         get {
-            if (commands != null && needsReset) {
-                commands.Add(new JsonArray("reset"));
-                needsReset = false;
-            }
+            EnsureReset();
+            FlushLines();
             return commands;
         }
     }
@@ -84,6 +92,9 @@ public static class Gizmos
 
     internal static void End()
     {
+        // Update and LateUpdate keep their commands for the next Scene draw.
+        if (scope == null) FlushLines();
+        else endpoints?.Clear();
         commands = null;
         scope = null;
         color = new(1,1,1);
@@ -94,6 +105,7 @@ public static class Gizmos
 
     internal static void Flush()
     {
+        FlushLines();
         if (commands.Count == 0) return;
         Call("gizmoDraw",value:commands);
         commands = new JsonArray();
@@ -115,8 +127,27 @@ public static class Gizmos
         return result;
     }
 
-    public static void DrawLine(Vector3 from,Vector3 to) =>
-        Pending?.Add(new JsonArray(nameof(DrawLine),V(from),V(to)));
+    static void FlushLines()
+    {
+        if (endpoints == null || endpoints.Count == 0) return;
+        if (endpoints.Count == 2)
+            commands.Add(new JsonArray(nameof(DrawLine),V(endpoints[0]),V(endpoints[1])));
+        else {
+            // One binary payload holds all consecutive XYZ pairs.
+            var bytes = MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(endpoints));
+            commands.Add(new JsonArray("DrawLines",JsonValue.Create(bytes.ToArray())));
+        }
+        endpoints.Clear();
+    }
+
+    public static void DrawLine(Vector3 from,Vector3 to)
+    {
+        if (commands == null) return;
+        EnsureReset();
+        endpoints ??= new();
+        endpoints.Add(from);
+        endpoints.Add(to);
+    }
     public static void DrawRay(Vector3 origin,Vector3 direction) =>
         Pending?.Add(new JsonArray(nameof(DrawRay),V(origin),V(direction)));
     public static void DrawSphere(Vector3 center,float radius) =>

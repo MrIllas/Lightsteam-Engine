@@ -13,7 +13,6 @@ namespace Lightsteam;
 
 internal static unsafe partial class NativeBridge
 {
-    [ThreadStatic] static delegate* unmanaged[Cdecl]<byte*,nint> native;
     static readonly Lazy<Func<JsonObject,JsonNode>> extension = new(() => {
         var dir = Path.Combine(Path.GetDirectoryName(typeof(Behaviour).Assembly.Location)!, "../ScriptTools");
         var context = AssemblyLoadContext.GetLoadContext(typeof(Behaviour).Assembly);
@@ -26,14 +25,20 @@ internal static unsafe partial class NativeBridge
     });
 
     [UnmanagedCallersOnly(CallConvs=[typeof(CallConvCdecl)])]
-    public static nint Invoke(nint text, delegate* unmanaged[Cdecl]<byte*,nint> callback)
+    public static nint InvokeV2(nint text,nint callbacks,nint current)
     {
         try {
+            if (current!=0) {
+                api=(Api*)callbacks;
+                frame=(Frame*)current;
+                frame->GameGizmos=Session.RunFrame(frame->GameGizmos!=0,frame->Delta,frame->Elapsed,frame->Tick!=0)?1:0;
+                return 0;
+            }
             var request = JsonNode.Parse(Marshal.PtrToStringUTF8(text)).AsObject();
             JsonNode result;
             if (request.ContainsKey("tool")) result = extension.Value(request);
             else {
-                native = callback;
+                api=(Api*)callbacks;
                 result = Session.Run(request);
             }
             return Marshal.StringToCoTaskMemUTF8(result?.ToJsonString() ?? "{}");
@@ -41,18 +46,7 @@ internal static unsafe partial class NativeBridge
         catch (Exception e) {
             return Marshal.StringToCoTaskMemUTF8(new JsonObject { ["exception"]=e.ToString() }.ToJsonString());
         }
-        finally { native = null; }
-    }
-
-    internal static JsonNode Call(string op,string id="",string key="",JsonNode value=null)
-    {
-        if (native == null) throw new InvalidOperationException("Engine access requires an active engine thread callback.");
-        var request = new JsonObject { ["op"]=op, ["id"]=id, ["key"]=key, ["value"]=value };
-        fixed(byte* data = Encoding.UTF8.GetBytes(request.ToJsonString()+"\0")) {
-            var reply = JsonNode.Parse(Marshal.PtrToStringUTF8(native(data)));
-            if (reply is JsonObject o && o.ContainsKey("error")) throw new InvalidOperationException((string)o["error"]);
-            return reply;
-        }
+        finally { api=null; frame=null; pointer=motion=null; }
     }
 }
 
@@ -71,7 +65,9 @@ internal sealed class GameContext() : AssemblyLoadContext(isCollectible:true)
 
 internal static class Fields
 {
-    internal static IEnumerable<FieldInfo> Of(Type t)
+    static readonly ConditionalWeakTable<Type,FieldInfo[]> fields=new();
+    internal static FieldInfo[] Of(Type t) => fields.GetValue(t,static key=>Discover(key).ToArray());
+    static IEnumerable<FieldInfo> Discover(Type t)
     {
         for (; t!=typeof(Behaviour) && t!=null; t=t.BaseType)
             foreach (var f in t.GetFields(BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly))
@@ -160,6 +156,10 @@ internal static partial class Session
     internal static readonly List<Behaviour> Live = [];
     static double remainder;
     static bool quitting, editor;
+    internal static bool Preview => previewPath!=null;
+    internal static bool Standalone => !editor && !Preview && game!=null;
+    static string[] layers;
+    internal static string[] Layers => layers??=NativeBridge.Call("layers").Deserialize<string[]>();
     static string previewPath, editingOwner;
     static JsonArray stepDrawings;
     static JsonObject transformChanges;
@@ -226,6 +226,7 @@ internal static partial class Session
             if (request["entries"] is JsonArray entries) {
                 Live.Clear();
                 Generation++;
+                layers=null;
                 if (entries.Any(item => {
                     var t = game.GetType((string)item["className"]);
                     return t != null && (Overrides(t,nameof(Behaviour.OnDrawGizmos)) ||
@@ -233,7 +234,7 @@ internal static partial class Session
                 })) Bind(entries);
             }
         } else if (stepDrawings?.Count > 0) {
-            NativeBridge.Call("gizmoDraw",value:stepDrawings.DeepClone());
+            NativeBridge.Call("gizmoDraw",value:stepDrawings);
         }
         for (int i=0,count=Live.Count;i<count;i++) {
             var b=Live[i];
@@ -249,6 +250,7 @@ internal static partial class Session
         if (previewPath == null) return;
         Live.Clear();
         Generation++;
+        layers=null;
         previewPath = null;
         game = null;
         assetIds = null;
@@ -279,19 +281,38 @@ internal static partial class Session
                 ["message"]=ex.ToString(),["frames"]=frames });
         }
     }
+    static ulong[] owners=[];
+    static byte[] flags=[];
+    static bool dirty;
+    internal static void DirtyEligibility() => dirty=true;
+    static unsafe void RefreshEligibility(int count)
+    {
+        if (owners.Length<count) {
+            owners=new ulong[Math.Max(count,owners.Length*2)];
+            flags=new byte[owners.Length];
+        }
+        for (int i=0;i<count;i++) owners[i]=Live[i].owner.Handle;
+        fixed (ulong* ids=owners)
+        fixed (byte* states=flags)
+            NativeBridge.Native->Eligibility(ids,states,count);
+        dirty=false;
+    }
+
     static void Sync()
     {
         for (int i=0,count=Live.Count;i<count;i++) {
             var b=Live[i];
             if (b.pendingAwake) continue;
-            bool eligible = b.on && !b.failed && (bool)NativeBridge.Call("eligible", b.owner.Id);
+            // An earlier OnEnable/OnDisable can change the remaining hierarchy.
+            if (dirty) RefreshEligibility(count);
+            bool eligible=b.on && !b.failed && flags[i]!=0;
             if (eligible==b.active) continue;
             b.active=eligible;
             if (eligible) Invoke(b,b.OnEnable);
             else Invoke(b,b.OnDisable);
         }
     }
-    static void Phase(string name, Action<Behaviour> action)
+    static void Phase(string name)
     {
         Sync();
         for (int i=0,count=Live.Count;i<count;i++) {
@@ -299,9 +320,15 @@ internal static partial class Session
             if (!b.active || b.failed) continue;
             if (!b.started) { b.started=true; Invoke(b,b.Start); }
             if (b.failed) continue;
-            bool drawing = editor && (name is "Update" or "LateUpdate");
+            Action action=name switch {
+                "Update" => b.update,
+                "LateUpdate" => b.lateUpdate,
+                _ => b.fixedUpdate
+            };
+            if (action==null) continue;
+            bool drawing=editor && name!="FixedUpdate";
             if (drawing) Gizmos.Begin(stepDrawings);
-            try { Invoke(b,()=>action(b),name); }
+            try { Invoke(b,action,name); }
             finally { if (drawing) Gizmos.End(); }
         }
     }
@@ -344,6 +371,7 @@ internal static partial class Session
         foreach (var b in Live) Invoke(b,b.OnApplicationQuit);
         Remove(_=>true);
         Generation++;
+        layers=null;
         game=null;
         assetIds=null;
         if (context==null) return;
@@ -351,6 +379,40 @@ internal static partial class Session
         context.Unload();
         context=null;
     }
+    internal static bool RunFrame(bool gizmos,float dt,float elapsed,bool tick)
+    {
+        Time.Elapsed=elapsed;
+        DirtyEligibility();
+        Time.DeltaTime=dt;
+        if (!gizmos) clock+=dt;
+        WakeNew();
+        Sync();
+        for (int i=0,count=Live.Count;i<count;i++) {
+            var b=Live[i];
+            if (b.active && !b.failed && !b.started) { b.started=true; Invoke(b,b.Start); }
+        }
+        if (gizmos) {
+            foreach (var b in Live.ToArray())
+                if (b.active && !b.failed && b.hasGameGizmos)
+                    Draw(b,b.OnDrawGameGizmos,nameof(Behaviour.OnDrawGameGizmos));
+            return true;
+        }
+        if (editor) stepDrawings = new JsonArray();
+        if (!tick) remainder=Math.Min(remainder+dt,8d*Time.FixedDeltaTime);
+        Time.DeltaTime=Time.FixedDeltaTime;
+        if (tick) Phase("FixedUpdate");
+        else while (remainder+1e-9 >= Time.FixedDeltaTime) {
+            remainder-=Time.FixedDeltaTime;
+            Phase("FixedUpdate");
+        }
+        Time.DeltaTime=dt;
+        Phase("Update");
+        Phase("LateUpdate");
+        Sync();
+        FlushDestruction();
+        return Live.Exists(static b=>b.hasGameGizmos);
+    }
+
     internal static JsonNode Run(JsonObject r)
     {
         switch ((string)r["op"]) {
@@ -368,7 +430,9 @@ internal static partial class Session
                 break;
             case "inspect":
                 var state=new JsonObject();
+                var selected=(r["ids"] as JsonArray)?.Select(id=>(string)id).ToHashSet();
                 foreach (var b in Live) {
+                    if (selected!=null && !selected.Contains(b.InstanceId)) continue;
                     var fields=new JsonObject();
                     foreach (var f in Fields.Of(b.GetType())) {
                         if (f.IsDefined(typeof(HideInInspectorAttribute))) continue;
@@ -387,6 +451,7 @@ internal static partial class Session
                 deletions.Clear();
                 Remove(_=>true);
                 Generation++;
+                layers=null;
                 remainder=0;
                 leaving=false;
                 break;
@@ -397,39 +462,6 @@ internal static partial class Session
                     deletions.RemoveAll(d=>removing.Contains(d.Target is GameObject go ? go.Id : ((Component)d.Target).owner.Id));
                 } finally { removing=null; }
                 break;
-            case "gameGizmos":
-            case "step":
-                float dt=(float)r["delta"];
-                Time.Elapsed=(float)r["elapsed"];
-                Time.DeltaTime=dt;
-                if ((string)r["op"]=="step") clock+=dt;
-                WakeNew();
-                Sync();
-                for (int i=0,count=Live.Count;i<count;i++) {
-                    var b=Live[i];
-                    if (b.active && !b.failed && !b.started) { b.started=true; Invoke(b,b.Start); }
-                }
-                if ((string)r["op"] == "gameGizmos") {
-                    foreach (var b in Live.ToArray())
-                        if (b.active && !b.failed && b.hasGameGizmos)
-                            Draw(b,b.OnDrawGameGizmos,nameof(Behaviour.OnDrawGameGizmos));
-                    break;
-                }
-                if (editor) stepDrawings = new JsonArray();
-                bool tick=(bool)r["tick"];
-                if (!tick) remainder=Math.Min(remainder+dt,8d*Time.FixedDeltaTime);
-                Time.DeltaTime=Time.FixedDeltaTime;
-                if (tick) Phase("FixedUpdate",b=>b.FixedUpdate());
-                else while (remainder+1e-9 >= Time.FixedDeltaTime) {
-                    remainder-=Time.FixedDeltaTime;
-                    Phase("FixedUpdate",b=>b.FixedUpdate());
-                }
-                Time.DeltaTime=dt;
-                Phase("Update",b=>b.Update());
-                Phase("LateUpdate",b=>b.LateUpdate());
-                Sync();
-                FlushDestruction();
-                return new JsonObject { ["gameGizmos"]=Live.Any(b=>b.hasGameGizmos) };
             case "stop":
                 if (!quitting) Release();
                 break;
