@@ -8,6 +8,7 @@
 #include <optional>
 
 class ModuleScene;
+enum class RESOURCE_TYPE;
 namespace Authoring {
 using Scripts::Json;
 struct Document {
@@ -32,7 +33,7 @@ public:
     Result relocate(std::string path, uint64_t revision, std::string destination);
     Result remove(std::string path, uint64_t revision);
     Result edit(std::string path, uint64_t revision, std::string text);
-    Result save(std::string path, uint64_t revision);
+    Result save(std::string path, uint64_t revision, bool allowCompile = true);
     Result reload(std::string path, uint64_t revision);
     Result saveAll();
     Json documents() const;
@@ -50,6 +51,7 @@ public:
     uint64_t version() const { return revision; }
     bool busy() const { return job.valid(); }
     Result language(Language action, std::string path, size_t line, size_t column, std::string name={});
+    void drawGizmos(Application&, const std::string& selected);
     Result attach(ModuleScene&, std::string object, std::string type);
     Result change(ModuleScene&, std::string instance, Change change, std::string type={});
     Result setField(ModuleScene&, std::string instance, std::string field, Json value);
@@ -58,9 +60,12 @@ public:
     Result build(const GameBuilder::Settings&);
     Result sceneFile(ModuleScene&,const std::string& path,bool save);
     Result control(ModuleScene&, Control);
-    Result validate(const Json& objects, std::function<void(std::string,bool)> resource = {}) const;
+    Result validate(const Json& objects, std::function<void(std::string,RESOURCE_TYPE)> resource = {}) const;
     void setAutoCompile(bool value);
     bool autoCompile = true;
+    bool awaitingPublication = false;
+    void deferPublication();
+    std::unique_ptr<Project> exportSnapshot() const;
 private:
     std::map<std::string,Document> files;
     uint64_t revision=1, published=0, requested=0;

@@ -9,7 +9,6 @@
 #include "MathGeoLib/include/Math/Quat.h"
 
 #include "ImGui/imgui_internal.h"
-#include "ImGuizmo/ImGuizmo.h"
 
 #pragma region CameraProperties
 CameraProperties::CameraProperties()
@@ -71,16 +70,8 @@ bool ModuleCamera3D::CleanUp()
 }
 
 // -----------------------------------------------------------------
-UpdateStatus ModuleCamera3D::Update()
-{
-	if (App->editor) SceneCameraInput();
-
-	return UPDATE_CONTINUE;
-}
-
 void ModuleCamera3D::SceneCameraInput()
 {
-	if (!cProps->isMouseOnScene) return;
 	GameObject* selectedGO = sProps->GetSelectedGO();
 	ComponentTransform* selected = nullptr;
 	if (selectedGO != nullptr) selected = selectedGO->GetComponent<ComponentTransform>(TRANSFORM);
@@ -205,15 +196,6 @@ void ModuleCamera3D::SceneCameraInput()
 		selected->position = cProps->editorCamera.frustum.pos;
 		float3 rot = cProps->editorCamera.frustum.WorldMatrix().ToEulerXYZ();
 		selected->rotation = float3(math::RadToDeg(rot.x), math::RadToDeg(rot.y), math::RadToDeg(rot.z));
-	}
-
-	//Go selector
-	if (App->input->App->input->GetMouseButton(SDL_BUTTON_LEFT) == KEY_DOWN && !ImGuizmo::IsOver())
-	{
-		LineSegment ray = cProps->editorCamera.ScreenPointToRay(cProps->mouseScreenPos);
-
-		//if (!sProps->Intersect(sProps->root, ray)) sProps->UnselectGO();
-		sProps->Intersect(sProps->root, ray);
 	}
 }
 

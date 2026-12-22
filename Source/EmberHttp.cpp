@@ -141,7 +141,7 @@ std::string validateEndpoint(const Profile& profile)
 }
 
 void http(const Profile& profile, const std::string& key, const std::string& path, const std::string& body,
-    std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume)
+    std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume, const std::string& contentType)
 {
     status = 0;
     if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
@@ -168,7 +168,8 @@ void http(const Profile& profile, const std::string& key, const std::string& pat
     if (!WinHttpSetOption(request.get(), WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)))
         networkError(GetLastError());
 
-    std::wstring headers = body.empty() ? L"" : L"Content-Type: application/json\r\n";
+    std::wstring headers;
+    if (!body.empty()) headers=L"Content-Type: "+std::wstring(contentType.begin(),contentType.end())+L"\r\n";
     if (!key.empty())
     {
         headers += profile.provider == Provider::Anthropic ?

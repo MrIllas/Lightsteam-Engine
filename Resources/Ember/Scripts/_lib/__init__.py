@@ -1,0 +1,1 @@
+"""Shared asset pipeline for every asset (by default models/<asset>/ and scenes/<scene>/; projects may define their own layout). Shipped in the ps2-graphics skill as scripts/ and installed into each project as _lib/. See the skill's documentation/technical/lib.md. Do not modify unless explicitly asked."""

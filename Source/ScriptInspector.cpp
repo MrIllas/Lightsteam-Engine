@@ -26,8 +26,12 @@ void options(const Json& shape,const Json& objects,std::map<std::string,std::str
     auto type=shape.value("type","");
     if (kind=="resource") {
         for (auto& a:project().assets()) {
-            if (a.at("type")==RESOURCE_TYPE::SCRIPT || (type=="Lightsteam.Texture" && a.at("type")!=RESOURCE_TYPE::TEXTURE)) continue;
-            items[a.at("id")]=a.value("path","");
+            if (a.at("type")==RESOURCE_TYPE::SCRIPT || IsEditorDocument(a.at("type").get<RESOURCE_TYPE>()) ||
+                (type=="Lightsteam.Texture" && a.at("type")!=RESOURCE_TYPE::TEXTURE) ||
+                (type=="Lightsteam.MaterialAsset" && a.at("type")!=RESOURCE_TYPE::MATERIAL) ||
+                (type=="Lightsteam.Prefab" && a.at("type")!=RESOURCE_TYPE::PREFAB) ||
+                (type=="Lightsteam.Mesh" && a.at("type")!=RESOURCE_TYPE::MESH)) continue;
+            items[a.at("id")]=a.value("path","") + (a.at("type")==RESOURCE_TYPE::MESH ? " / "+a.value("name","") : "");
         }
     } else for (auto& node:objects) {
         auto id=node.value("UUID",""), name=node.value("Name","");
@@ -36,6 +40,11 @@ void options(const Json& shape,const Json& objects,std::map<std::string,std::str
             int k=c.at("Type");
             if (kind=="component" && ((type=="Lightsteam.Camera" && k==CAMERA) || (type=="Lightsteam.Transform" && k==TRANSFORM) ||
                 (type=="Lightsteam.Material" && k==MATERIAL) || (type=="Lightsteam.MeshRenderer" && k==MESH_RENDERER))) items[id]=name;
+            if (kind=="component" && k==COLLIDERS) for (auto& entry:c.at("Entries")) {
+                auto shapeName=entry.value("shape","");
+                if (type=="Lightsteam.Collider" || type=="Lightsteam."+shapeName)
+                    items[entry.at("instanceId")]=name+" / "+shapeName+" "+entry.value("instanceId","").substr(0,8);
+            }
             if (kind=="script" && k==SCRIPT) for (auto& entry:c.at("Entries")) {
                 auto cls=entry.value("className","");
                 if (!project().types().contains(cls)) continue;
@@ -120,18 +129,26 @@ bool fieldControl(const char* label,const Json& shape,Json& value,const Json& ob
         }
         if (ImGui::BeginDragDropTarget()) {
             if (kind=="resource") {
-                if (auto payload=ImGui::AcceptDragDropPayload("ContentBrowserItem")) {
+                if (auto payload=ImGui::AcceptDragDropPayload(shape.at("type")=="Lightsteam.Mesh" ? "MeshCFF" : "ContentBrowserItem")) {
                     value=static_cast<const char*>(payload->Data);
                     changed=true;
                 }
             } else if (auto payload=ImGui::AcceptDragDropPayload("Nodes")) {
                 std::string object=static_cast<const char*>(payload->Data);
-                if (kind=="script") {
+                if (kind=="script" || (kind=="component" && shape.value("type","").ends_with("Collider"))) {
                     for (auto& node:objects) if (node.at("UUID")==object)
-                        for (auto& c:node.at("Components")) if (c.at("Type")==SCRIPT)
+                        for (auto& c:node.at("Components")) if (c.at("Type")== (kind=="script"?SCRIPT:COLLIDERS)) {
+                            std::string match;
                             for (auto& e:c.at("Entries")) if (items.contains(e.at("instanceId"))) {
-                                value=e.at("instanceId"); changed=true; break;
+                                if (!match.empty()) {
+                                    match.clear();
+                                    LOG(LOG_TYPE::ATTENTION,"Multiple matches. Choose an instance in the field picker.");
+                                    break;
+                                }
+                                match=e.at("instanceId");
                             }
+                            if (!match.empty()) { value=match; changed=true; }
+                        }
                 } else { value=object; changed=true; }
             }
             ImGui::EndDragDropTarget();
@@ -181,10 +198,10 @@ void inspector(ModuleScene& scene,GameObject& go)
         auto id=entry.instanceId;
         auto& name=entry.className;
         ImGui::PushID(id.c_str());
-        bool exists=p.types().contains(name) && p.types().at(name).at("assetId")==entry.assetId;
+        bool exists=std::ranges::any_of(p.buffers(),[&](auto& d){return d.second.id==entry.assetId;}) && p.types().contains(name) && p.types().at(name).at("assetId")==entry.assetId;
         if (ImGui::Checkbox("##enabled",&entry.enabled)) report(p.change(scene,id,entry.enabled?Change::Enable:Change::Disable));
         ImGui::SameLine();
-        bool expanded=ImGui::CollapsingHeader((exists?name:"Missing: "+name).c_str(),ImGuiTreeNodeFlags_DefaultOpen);
+        bool expanded=ImGui::CollapsingHeader((exists?name:"Missing Script: "+name).c_str(),ImGuiTreeNodeFlags_DefaultOpen);
         if (expanded) {
             if (ImGui::SmallButton("Up")) report(p.change(scene,id,Change::Up));
             ImGui::SameLine();

@@ -1,6 +1,11 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "EmberTranscript.h"
+#include "JsonDocument.h"
 #include "WindowLibrary.h"
+#include "WindowHierarchy.h"
+#include "WindowScene.h"
+#include "ImGuizmo/ImGuizmo.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
@@ -9,6 +14,11 @@
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
 #include "ProjectCatalog.h"
+#include "Primitives.h"
+#include "GameBuilder.h"
+#include "GameObject.h"
+#include "ModuleScene.h"
+#include "ComponentMaterial.h"
 #include <SDL3/SDL.h>
 #include "LSUUID.h"
 #include "imgui_internal.h"
@@ -32,6 +42,10 @@ void TestGrid(ProjectFolder& root)
 	EditorProperties::Instance()->codeEditor = &code;
 	auto* files = FileSystemProperties::Instance();
 	files->rootFolder = &root;
+	ProjectFolder packages("Packages", "Packages", nullptr);
+	GameFiles::write("Packages/Primitives/sample.txt", "sample");
+	ProjectManager::FolderSystemUpdate(&packages, true);
+	files->packagesFolder = &packages;
 	LibraryThumbnails thumbnails;
 	WindowLibrary library(thumbnails, true);
 	library.Start();
@@ -48,6 +62,7 @@ void TestGrid(ProjectFolder& root)
 		ImGui::SetNextWindowPos({0, 0});
 		ImGui::SetNextWindowSize({1000, 500});
 		library.Update();
+		if (code.enabled) code.Update();
 		code.Dialogs();
 		ImGui::Render();
 	};
@@ -106,7 +121,7 @@ void TestGrid(ProjectFolder& root)
 	auto* menu = popup();
 	click({menu->Pos.x + 30, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 6});
 	checkFocus("Sample");
-	for (int row : {0, 2}) // Folder and Material
+	for (int row : {0, 2, 5, 6}) // Folder, Material, Text File and JSON File
 	{
 		click({grid.x + 320, grid.y + 120}, ImGuiKey_None, ImGuiMouseButton_Right);
 		menu = popup();
@@ -173,6 +188,16 @@ void TestGrid(ProjectFolder& root)
 	click(group);
 	Require(files->currentFolder->path == "Assets/Group", "Tree navigation failed");
 	frame();
+	const auto* folders = childWindow("Library##Hierarchy");
+	click({tree.x + 75, folders->DC.CursorMaxPos.y - 6});
+	Require(files->currentFolder->path == "Packages/Primitives" && files->currentFolder->ReadOnly(),
+		"Cannot browse read-only package, opened " + files->currentFolder->path);
+	drag(tile(0), group);
+	Require(fs::exists("Packages/Primitives/sample.txt") && !fs::exists("Assets/Group/sample.txt"),
+		"Moved a package file");
+	click(group);
+	frame();
+	puts("PASS Library package navigation and move protection");
 	// A filter changes the order used by range selection and dragging.
 	// The magnifying glass is part of the input's click target.
 	click({grid.x + 36, grid.y - 17});
@@ -182,11 +207,79 @@ void TestGrid(ProjectFolder& root)
 	loadZoom(.25f);
 	drag(tile(0), {tree.x + 48, tree.y + 6});
 	Require(fs::exists("Assets/C.txt") && !fs::exists("Assets/Group/C.txt"), "Filtered root drop failed");
+	// Exercise the real editor save shortcut and warning, including cancellation.
+	const std::string draft = "Assets/Invalid.JSON";
+	GameFiles::write(draft, "[1,]");
+	code.OpenDocument(draft);
+	for (int i = 0; i < 5; ++i) frame();
+	io.AddInputCharactersUTF8("x");
+	frame();
+	auto saveDraft = [&] {
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiKey_S, true);
+		frame();
+		io.AddKeyEvent(ImGuiKey_S, false);
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		frame();
+		frame();
+		auto* warning = popup();
+		Require(strstr(warning->Name, "Invalid JSON"), "Expected JSON save warning");
+		return ImVec2(warning->Pos.x + warning->WindowPadding.x,
+			warning->Pos.y + warning->Size.y - warning->WindowPadding.y - ImGui::GetFrameHeight() / 2);
+	};
+	auto buttons = saveDraft();
+	click({buttons.x + 12, buttons.y});
+	Require(GameFiles::read(draft) == "[1,]", "Cancelled save changed JSON on disk");
+	buttons = saveDraft();
+	click({buttons.x + ImGui::CalcTextSize("Cancel").x + 35, buttons.y});
+	Require(GameFiles::read(draft).contains('x'), "Save Anyway did not persist invalid JSON");
+	code.enabled = false;
+	fs::remove(draft);
+
+	TextEditor json;
+	json.SetLanguage(TextEditor::LookupLanguage("JSON"));
+	Require(json.GetLanguageName() == "JSON", "Missing JSON highlighter");
+	const std::string compact = R"({"z":[{},1.00],"a":"a \" b","z":123456789012345678901})";
+	json.SetText(compact);
+	auto contents = [&] { return json.GetSectionText({0,0}, {json.GetLineCount(),0}); };
+	Require(JsonDocument::Format(json, false) && contents().starts_with("{\n    \"z\": [\n        {}"),
+		"JSON indentation or key order failed");
+	const auto pretty = contents();
+	Require(JsonDocument::Format(json, true) && contents() == compact, "Minification changed JSON tokens");
+	json.Undo();
+	Require(contents() == pretty, "Minify was not undoable");
+	json.Undo();
+	Require(contents() == compact, "Format was not undoable");
+	json.SetText("[1,]");
+	Require(!JsonDocument::Format(json, false) && contents() == "[1,]", "Formatting changed invalid JSON");
+	Require(!JsonDocument::Validate("// comment\ntrue").empty() &&
+		JsonDocument::Validate("[\n  1,]").contains("Line 2, column 5"), "JSON validation or location failed");
+	puts("PASS JSON syntax, validation, formatting, undo, cancel and Save Anyway");
 	code.NewBehaviour("Assets/Group");
 	frame();
 	frame();
 	checkFocus("Assets/Group/Sample.cs");
-	puts("PASS Library submenu spacing and initial focus for rename, folder, material and behaviour");
+	puts("PASS Library submenu spacing and initial focus for rename, folder, material, text file and behaviour");
+
+	// The Vault must leave heading markers literal in TXT, even for uppercase extensions.
+	ImGui::NewFrame();
+	ImGui::SetNextWindowSize({500, 300});
+	ImGui::Begin("Document preview test");
+	EmberTranscript transcript;
+	auto height = [&](int id, const char* text, const char* file) {
+		const float before = ImGui::GetCursorPosY();
+		transcript.Message(id, false, text, nullptr, file);
+		return ImGui::GetCursorPosY() - before;
+	};
+	const float normal = height(0, "A heading", "Note.txt");
+	const float literal = height(1, "# Heading", "Note.TXT");
+	const float heading = height(2, "# Heading", "Note.md");
+	ImGui::End();
+	ImGui::Render();
+	Require(std::abs(literal - normal) < 1.f && heading > literal, "Vault formatted TXT as Markdown");
+	puts("PASS Vault literal TXT and Markdown heading rendering");
+	files->currentFolder = &root;
+	files->packagesFolder = nullptr;
 	ImGui::DestroyContext();
 	EditorProperties::Instance()->codeEditor = nullptr;
 	puts("PASS Library range selection, Ctrl toggle, grid and tree drops, navigation and search");
@@ -332,4 +425,120 @@ int LibraryTest(bool gpu)
 	fs::current_path(previous);
 	fs::remove_all(fixture);
 	return 0;
+}
+
+void TestPrimitives(Application& app)
+{
+	auto* scene = SceneProperties::Instance();
+	auto* editor = ImGui::GetCurrentContext();
+	auto* context = ImGui::CreateContext();
+	ImGui::SetCurrentContext(context);
+	auto& io = ImGui::GetIO();
+	// Scene resizing registers its framebuffer with the running editor's Vulkan backend.
+	io.BackendRendererUserData = editor->IO.BackendRendererUserData;
+	io.IniFilename = nullptr;
+	io.DisplaySize = {1000, 600};
+	io.ConfigInputTrickleEventQueue = false;
+	io.Fonts->Build();
+	WindowHierarchy hierarchy(true);
+	hierarchy.Start();
+	LibraryThumbnails thumbnails;
+	WindowLibrary library(thumbnails, true);
+	library.Start();
+	WindowScene viewport(app, true);
+	bool dragTest = false;
+	auto frame = [&] {
+		ImGui::NewFrame();
+		ImGuizmo::BeginFrame();
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::SetNextWindowSize({400, 500});
+		if (!dragTest) hierarchy.Update();
+		else
+		{
+			library.Update();
+			ImGui::SetNextWindowPos({420, 0});
+			ImGui::SetNextWindowSize({540, 500});
+			viewport.Update();
+		}
+		ImGui::Render();
+	};
+	auto click = [&](ImVec2 pos, int button = ImGuiMouseButton_Left) {
+		io.AddMousePosEvent(pos.x, pos.y);
+		frame();
+		io.AddMouseButtonEvent(button, true);
+		frame();
+		io.AddMouseButtonEvent(button, false);
+		frame();
+		frame();
+	};
+	auto choose = [&](ImVec2 pos, int index) {
+		click(pos, ImGuiMouseButton_Right);
+		for (int row : {1, index})
+		{
+			Require(!context->OpenPopupStack.empty(), "Missing Hierarchy popup");
+			auto start = context->OpenPopupStack.back().Window->DC.CursorStartPos;
+			click({start.x + 15, start.y + 6 + row * ImGui::GetTextLineHeightWithSpacing()});
+		}
+	};
+	frame();
+	frame();
+	choose({100, 250}, 0);
+	auto* parent = scene->GetSelectedGO();
+	Require(parent && parent->name == "Cube" && parent->parent == scene->root, "Cannot place root primitive");
+	const auto id = parent->uuid;
+	const auto start = ImGui::FindWindowByName("Hierarchy")->DC.CursorStartPos;
+	const float y = start.y + 6 + 2 * ImGui::GetTextLineHeightWithSpacing();
+	for (int i = 0; i < static_cast<int>(std::size(Primitives::shapes)); ++i)
+	{
+		if (i == 1) click({start.x + ImGui::GetStyle().IndentSpacing + 5, y});
+		choose({start.x + 80, y}, i);
+		auto* object = scene->GetSelectedGO();
+		Require(object && object->parent == parent && object->name == Primitives::shapes[i].name &&
+			!object->HasChildren(), "Primitive placement failed");
+	}
+	dragTest = true;
+	frame();
+	frame();
+	auto child = [&](const char* name) {
+		for (auto* window : context->Windows)
+			if (strstr(window->Name, name)) return window;
+		throw std::runtime_error(name);
+	};
+	auto* folders = child("Library##Hierarchy");
+	click({folders->DC.CursorStartPos.x + 70, folders->DC.CursorMaxPos.y - 6});
+	const auto grid = child("Library##BoxView")->DC.CursorStartPos;
+	io.AddMousePosEvent(grid.x + 25, grid.y + 25);
+	io.AddMouseButtonEvent(0, true);
+	frame();
+	io.AddMousePosEvent(grid.x + 40, grid.y + 25);
+	frame();
+	io.AddMousePosEvent(600, 150);
+	frame();
+	frame();
+	io.AddMouseButtonEvent(0, false);
+	frame();
+	auto* dropped = scene->GetSelectedGO();
+	Require(dropped && dropped != parent && dropped->name == "Cube" && dropped->parent == scene->root &&
+		!dropped->HasChildren(), "Library drop did not place a primitive");
+	io.BackendRendererUserData = nullptr;
+	ImGui::DestroyContext(context);
+	ImGui::SetCurrentContext(editor);
+	auto settings = GameBuilder::loadSettings();
+	const auto& path = settings.game.scenes.at(0);
+	Require(app.scene->SaveScene(path) && app.scene->LoadScene(path), "Cannot reload primitive scene");
+	parent = Scripts::find(scene->root, id);
+	Require(parent && parent->children.size() == std::size(Primitives::shapes), "Lost primitive children");
+	for (auto* object : parent->children)
+	{
+		auto* surface = object->GetComponent<ComponentMaterial>(MATERIAL);
+		Require(surface && surface->material && object->GetComponent(MESH_RENDERER), "Missing primitive components");
+	}
+	const auto copy = Projects::duplicate(fs::current_path(), fs::temp_directory_path() /
+		("Lightsteam-Copy-" + LS_UUID::Generate()), "Copy");
+	Projects::prepareEditor(copy);
+	for (const auto& file : fs::directory_iterator(Primitives::folder))
+		Require(GameFiles::read(copy / file.path()) == GameFiles::read(file.path()), "Package changed on duplication");
+	fs::remove_all(copy);
+	Require(fs::is_regular_file(GameBuilder::build(settings)), "Primitive export failed");
+	puts("PASS Hierarchy primitives, Library drop, selection, parenting, reload, duplication and export");
 }

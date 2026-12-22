@@ -8,6 +8,7 @@
 #include "Authoring.h"
 #include "ImGuiColorTextEdit/TextEditor.h"
 #include "Window.h"
+#include "EmberTranscript.h"
 #pragma pop_macro("max")
 #pragma pop_macro("min")
 
@@ -16,6 +17,9 @@ class GameObject;
 
 class WindowCodeEditor : public Window
 {
+    friend class ProjectHistory;
+    friend struct EmberEditor;
+    friend struct EmberCapture;
 public:
     explicit WindowCodeEditor(Application& application);
     const char* SettingsKey() const override { return "CodeEditor"; }
@@ -26,33 +30,48 @@ public:
     // These run even when the window is hidden.
     void PollProject();
     void Dialogs();
+    std::string HelpSymbol() const;
 
+    void OpenDocument(const std::string& path);
     void OpenShader(const std::string& uuid);
-    void AssetMoved(const std::string& from, const std::string& to);
-    bool PrepareDeleteShader(const std::string& path);
+    void AssetMoved(const std::string& from, const std::string& to, bool background = false);
+    bool PrepareDeleteDocument(const std::string& path);
     void OpenScript(const std::string& path, int line = 0, int column = 0);
     void NewBehaviour(const std::string& folder);
-    void DeleteScript(const std::string& path);
     bool Report(const Authoring::Result& result);
     ModuleScene& Scene() const;
 
 private:
     struct Tab
     {
-        explicit Tab(bool script);
+        enum class Kind { Script, Shader, Markdown, PlainText, Json };
+        enum class View { Source, Split, Preview };
+        explicit Tab(Kind kind);
+        Kind kind;
+        View view = View::Split;
         TextEditor editor;
-        bool modified = false;
+        bool modified = false, background = false;
+        std::string jsonError;
+        double validateAt = 0;
+        void ValidateJson();
 
         // Scripts are backed by Authoring::Project. Shaders use their resource UUID.
         uint64_t revision = 0;
         Authoring::Json markers;
         std::string shaderId, savedText;
-        bool shaderDirty = false, saveError = false, compilationError = false;
-        bool IsScript() const { return shaderId.empty(); }
+        bool fileDirty = false, saveError = false, compilationError = false;
+        std::string Text() const;
+        bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json; }
+        bool IsScript() const { return kind == Kind::Script; }
         bool Dirty(const std::string& path) const;
     };
+    Tab& DocumentTab(const std::string& path);
+    EmberTranscript preview;
+    void DrawMarkdown(Tab& tab);
+    void DrawJson(Tab& tab);
     enum class Close {
         None,
+        SaveOnly,
         Tab,
         Window,
         Exit
@@ -60,6 +79,8 @@ private:
 
     bool Dirty() const;
     bool RequestExit();
+    std::string SaveWarning(const std::string& path);
+    void RequestSave(const std::string& path);
     bool Save(const std::string& path);
     bool SaveAll();
     bool DiscardScript(const std::string& path);
@@ -93,8 +114,7 @@ private:
     float dragStartHeight = 0.0f;
 
     std::string notice, description, findText, renameTo;
-    std::string destination, origin, request;
-    uint64_t deleteRevision = 0;
+    std::string destination, request;
     double scan = 0, analyzeAt = 0;
     uint64_t observed = 0;
     Authoring::Json status, results = Authoring::Json::array(), choices = Authoring::Json::array();
@@ -108,7 +128,6 @@ private:
 namespace ScriptUI {
 void open(const std::string& path, int line = 0, int column = 0);
 void newBehaviour(const std::string& folder);
-void deleteScript(const std::string& path);
 void inspector(ModuleScene&, GameObject&);
 ModuleScene& scene();
 bool report(const Authoring::Result& result);

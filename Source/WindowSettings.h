@@ -25,6 +25,7 @@ protected:
     static Setting Toggle(const char* label, bool& value, std::function<void()> changed);
     void OpenCategory(const char* label);
     virtual bool DrawStatus() { return true; }
+    virtual bool PageEnabled(const Category&) const { return true; }
 
 private:
     void DrawSettings();

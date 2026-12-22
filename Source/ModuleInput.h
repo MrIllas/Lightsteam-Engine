@@ -3,6 +3,7 @@
 
 #include "Module.h"
 #include "Globals.h"
+#include <functional>
 
 #define MAX_MOUSE_BUTTONS 5
 
@@ -22,6 +23,7 @@ public:
 	~ModuleInput();
 
 	bool Init();
+	std::function<bool(const char*,float,float)> chatDrop;
 	UpdateStatus PreUpdate();
 	bool CleanUp();
 

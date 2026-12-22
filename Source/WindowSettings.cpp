@@ -56,7 +56,8 @@ void WindowSettings::DrawSettings()
         // Prefer a category name over a keyword on another page (e.g. the Ember theme).
         current = -1;
         for (int i = 0; i < int(categories.size()); ++i)
-            if (ImStricmp(search, categories[i].label) == 0) { current = i; break; }
+            if (ImStricmp(search, categories[i].label) == 0 ||
+                (categories[i].group && ImStricmp(search, categories[i].group) == 0)) { current = i; break; }
     }
     auto matchesCategory = [&](const Category& page) {
         return Matches(page.label) || (page.group && Matches(page.group));
@@ -125,6 +126,7 @@ void WindowSettings::DrawSettings()
         ImGui::Spacing();
         const float available = ImGui::GetContentRegionAvail().x;
         const float offset = ImMin(17 * font, available * 0.44f);
+        ImGui::BeginDisabled(!PageEnabled(page));
         for (const auto& row : page.settings)
         {
             if (!matchesCategory(page) && !matchesSetting(row)) continue;
@@ -145,6 +147,7 @@ void WindowSettings::DrawSettings()
             ImGui::PopItemWidth();
             ImGui::PopID();
         }
+        ImGui::EndDisabled();
     }
     ImGui::EndChild();
     ImGui::PopID();

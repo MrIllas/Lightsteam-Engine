@@ -14,6 +14,8 @@ public:
 
 	void Update() override;
 
+	ImRect VisibleViewport() const { return visibleViewport; }
+
 private:
 	void Resize();
 	void RenderSpace();
@@ -21,6 +23,7 @@ private:
 	void LookForCamera();
 
 private:
+	ImRect visibleViewport{};
 	ImVec2 windowSize;
 
 	CameraProperties* camInstance = nullptr;

@@ -29,6 +29,8 @@ private:
 
 public:
 	void Isolate();
+	void CopyRuntime(Material& source);
+	std::string missingMaterial;
 	bool isolated = false;
 	Material* material = nullptr;
 };

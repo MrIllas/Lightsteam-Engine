@@ -1,4 +1,5 @@
 #include "EmberProtocol.h"
+#include "EmberVault.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -12,6 +13,17 @@ namespace Ember
         if (!models) return unknown;
         auto it = models->find(model);
         return it == models->end() ? unknown : it->second;
+    }
+
+    unsigned Profile::inputs() const
+    {
+        if (inputOverrides.contains(model)) return inputOverrides.at(model);
+        if (modelInfo().inputs) return modelInfo().inputs;
+        if (provider==Provider::Anthropic && model.starts_with("claude-")) return Vision|Pdf;
+        if (provider==Provider::OpenAI && (model.starts_with("gpt-4o") || model.starts_with("gpt-4.1") ||
+            model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with("o3") ||
+            model.starts_with("o4"))) return Vision|Pdf;
+        return 0;
     }
 
     const std::string& Profile::modelName() const
@@ -198,6 +210,14 @@ namespace Ember
             if (info.revision.empty()) info.revision = label(entry, "version");
             info.contextWindow = count(entry, "context_window").value_or(0);
             info.maxOutput = count(entry, "max_output_tokens").value_or(0);
+            for (auto k:{"input_modalities","capabilities"}) if (entry.contains(k)) {
+                for (auto& item:entry.at(k)) {
+                    if (item=="vision" || item=="image") info.inputs|=Vision;
+                    if (item=="pdf") info.inputs|=Pdf;
+                    if (item=="audio") info.inputs|=Audio;
+                    if (item=="video") info.inputs|=Video;
+                }
+            }
             auto effort = entry.find("effort");
             if (effort == entry.end() || !effort->is_object()) continue;
             info.defaultEffort = label(*effort, "default_level");
@@ -251,6 +271,7 @@ namespace Ember
         }
 
         auto instructions = request.instructions;
+        if (!request.feedback.empty()) instructions+="\n"+request.feedback;
         if (!request.schema.is_null())
         {
             if (!request.schema.is_object()) throw std::runtime_error("Expected a JSON Schema object.");
@@ -292,7 +313,7 @@ namespace Ember
             else if (claude) body["system"] = instructions;
             else body["messages"].push_back({ {"role", "system"}, {"content", instructions} });
         }
-        if (openAI && request.history.empty()) body["input"] = request.input;
+        if (openAI && request.history.empty() && request.attachments.empty()) body["input"] = request.input;
         else
         {
             auto& messages = body[openAI ? "input" : "messages"];
@@ -301,7 +322,27 @@ namespace Ember
                 messages.push_back({ {"role", "user"}, {"content", exchange.user} });
                 messages.push_back({ {"role", "assistant"}, {"content", exchange.assistant} });
             }
-            messages.push_back({ {"role", "user"}, {"content", request.input} });
+            Json content=request.input;
+            if (!request.attachments.empty()) {
+                content=Json::array({{{"type",openAI ? "input_text" : "text"},{"text",request.input}}});
+                for (auto& a:request.attachments) {
+                    auto encoded=base64(a.bytes);
+                    auto uri="data:"+a.mime+";base64,"+encoded;
+                    bool pdf=a.mime=="application/pdf";
+                    if (claude) content.push_back({{"type",pdf?"document":"image"},
+                        {"source",{{"type","base64"},{"media_type",a.mime},{"data",encoded}}}});
+                    else if (openAI && pdf) content.push_back({{"type","input_file"},{"filename",a.name},{"file_data",uri}});
+                    else if (openAI) content.push_back({{"type","input_image"},{"image_url",uri}});
+                    else if (pdf) content.push_back({{"type","file"},{"file",{{"filename",a.name},{"file_data",uri}}}});
+                    else if (a.mime.starts_with("audio/")) content.push_back({{"type","input_audio"},
+                        {"input_audio",{{"data",encoded},{"format",a.mime=="audio/wav"?"wav":"mp3"}}}});
+                    else {
+                        auto kind=a.mime.starts_with("video/")?"video_url":"image_url";
+                        content.push_back({{"type",kind},{kind,{{"url",uri}}}});
+                    }
+                }
+            }
+            messages.push_back({ {"role", "user"}, {"content", std::move(content)} });
         }
         if (profile.stream && !openAI && !claude) body["stream_options"]["include_usage"] = true;
         return body.dump();
@@ -354,6 +395,26 @@ namespace Ember
             if (auto n = count(*output, "reasoning_tokens")) totals.reasoning = n;
     }
 
+    static std::string callLabel(size_t index, const std::string& name)
+    {
+        auto label="Tool call "+std::to_string(index+1);
+        if (name=="engine_plan" || name=="task_checklist") label+=" ("+name+")";
+        return label;
+    }
+
+    static Json arguments(size_t index,const std::string& name,const std::string& bytes)
+    {
+        try { return Json::parse(bytes); }
+        catch (const Json::parse_error& e) {
+            throw InvalidReply(callLabel(index,name)+" has invalid argument JSON.\nParser byte: "+
+                std::to_string(e.byte)+"\nArgument bytes: "+std::to_string(bytes.size())+
+                "\nExpected: one complete JSON object with quoted keys and escaped strings.");
+        }
+        catch (const Json::exception&) {
+            throw InvalidReply(callLabel(index,name)+" has invalid JSON values. Return a JSON object with finite numbers.");
+        }
+    }
+
     void Decoder::consume(const Json& data)
     {
         const auto type = data.value("type", "");
@@ -377,9 +438,11 @@ namespace Ember
             const bool readText = result.text.empty();
             for (const auto& item : response.at("output"))
             {
-                if (item.at("type") == "function_call")
-                    result.calls.push_back({ item.at("call_id"), item.at("name"),
-                        Json::parse(item.at("arguments").get_ref<const std::string&>()) });
+                if (item.at("type") == "function_call") {
+                    const auto& name=item.at("name").get_ref<const std::string&>();
+                    result.calls.push_back({item.at("call_id"),name,
+                        arguments(result.calls.size(),name,item.at("arguments").get_ref<const std::string&>())});
+                }
                 if (item.at("type") == "message")
                 {
                     for (const auto& part : item.at("content"))
@@ -444,16 +507,32 @@ namespace Ember
                     if (stopError) continue;
                 }
                 const auto& msg = choice.at(stream ? "delta" : "message");
+                if (msg.contains("refusal") && !msg.at("refusal").is_null() && msg.at("refusal")!="")
+                    throw std::runtime_error("The model declined this request.");
                 if (msg.contains("content") && !msg.at("content").is_null()) append(msg.at("content"));
-                if (!msg.contains("tool_calls")) continue;
+                if (!msg.contains("tool_calls") || msg.at("tool_calls").is_null()) continue;
+                if (!msg.at("tool_calls").is_array())
+                    throw std::runtime_error("Provider message expected an array in tool_calls.");
                 int index = 0;
                 for (const auto& item : msg.at("tool_calls"))
                 {
-                    auto& call = calls[item.value("index", index++)];
-                    call.id += item.value("id", "");
-                    const auto& function = item.at("function");
-                    call.name += function.value("name", "");
-                    call.arguments += function.value("arguments", "");
+                    if (!item.is_object() || (item.contains("index") && !item.at("index").is_number_integer()))
+                        throw std::runtime_error("Provider tool_calls expected objects with integer indices.");
+                    const int slot=item.value("index",index++);
+                    if (slot<0) throw std::runtime_error("Provider returned a negative tool call index.");
+                    auto& call=calls[slot];
+                    if (!item.contains("function") || !item.at("function").is_object())
+                        throw std::runtime_error(callLabel(slot,call.name)+" expected a function object.");
+                    auto fragment=[&](const Json& object,const char* key,std::string& target) {
+                        auto it=object.find(key);
+                        if (it==object.end() || it->is_null()) return;
+                        if (!it->is_string()) throw std::runtime_error(callLabel(slot,call.name)+" expected string field "+
+                            key+", received "+it->type_name()+".");
+                        target+=it->get_ref<const std::string&>();
+                    };
+                    fragment(item,"id",call.id);
+                    fragment(item.at("function"),"name",call.name);
+                    fragment(item.at("function"),"arguments",call.arguments);
                 }
             }
             if (!stream) complete = true;
@@ -493,9 +572,13 @@ namespace Ember
         }
         pending.erase(0, pos);
     }
+    catch (const Json::parse_error& e)
+    {
+        throw std::runtime_error("Invalid provider stream. Event JSON failed at byte "+std::to_string(e.byte)+".");
+    }
     catch (const Json::exception&)
     {
-        throw std::runtime_error("Invalid provider stream. Check the server and model.");
+        throw std::runtime_error("Invalid provider stream. Unexpected event structure or field type.");
     }
 
     void Decoder::finish()
@@ -508,16 +591,24 @@ namespace Ember
         for (auto& [index, call] : calls)
         {
             if (provider == Provider::Anthropic && call.arguments.empty()) call.arguments = "{}";
-            result.calls.push_back({ std::move(call.id), std::move(call.name), Json::parse(call.arguments) });
+            auto parsed=arguments(result.calls.size(),call.name,call.arguments);
+            result.calls.push_back({std::move(call.id),std::move(call.name),std::move(parsed)});
         }
-        for (const auto& call : result.calls)
-            if (call.name.empty() || !call.arguments.is_object())
-                throw std::runtime_error("The model returned an invalid tool call.");
+        for (size_t i=0;i<result.calls.size();++i) {
+            const auto& call=result.calls[i];
+            if (call.name.empty()) throw InvalidReply(callLabel(i,call.name)+" requires a tool name.");
+            if (!call.arguments.is_object())
+                throw InvalidReply(callLabel(i,call.name)+" expected object arguments, received "+call.arguments.type_name()+".");
+        }
         if (result.text.empty() && result.calls.empty())
-            throw std::runtime_error("The model returned no text or tool calls. Check the output limit.");
+            throw InvalidReply("The model returned no text or tool calls. Return an answer or a valid tool call.",false);
     }
-    catch (const Json::exception&)
+    catch (const Json::parse_error& e)
     {
-        throw std::runtime_error("Invalid provider response or tool arguments. Check the server and model.");
+        throw std::runtime_error("Invalid provider response JSON at byte "+std::to_string(e.byte)+".");
+    }
+    catch (const Json::exception& e)
+    {
+        throw std::runtime_error("Invalid provider response structure. JSON error "+std::to_string(e.id)+".");
     }
 }

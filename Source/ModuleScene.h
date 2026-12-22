@@ -3,6 +3,7 @@
 
 //#include "GameObject.h"
 #include <vector>
+#include <functional>
 #include "MathGeoLib/include/Geometry/LineSegment.h"
 
 class GameObject;
@@ -56,7 +57,14 @@ public:
 	void SaveSettingsData(pugi::xml_node& save) override;
 	void LoadSettingsData(pugi::xml_node& load) override;
 
+    std::function<bool()> sceneLocked;
+    std::function<void(const std::string&)> beforeSave, afterSave;
+    bool LoadSnapshot(const std::string& path, const std::string& content);
+    bool editingPrefab = false;
+    bool Locked() const { return editingPrefab || (sceneLocked && sceneLocked()); }
+    uint64_t generation = 1;
 	void NewScene();
+	void SceneControls();
 
 	bool SaveScene(const std::string& path);
     bool LoadScene(const std::string& path);
@@ -83,8 +91,6 @@ private:
 	void UpdateGameObjects(GameObject* go);
 
 	//void SaveGameObjects(GameObject* go, nlohmann::JsonData data);
-
-	void SceneControls();
 
 private:
 	std::string currentPath, lastError;

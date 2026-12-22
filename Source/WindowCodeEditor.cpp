@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "JsonDocument.h"
 #include "ModuleEditor.h"
 #include "LibraryFiles.h"
 #include "ProjectCatalog.h"
@@ -40,18 +41,20 @@ bool report(const Result& result) { return codeEditor().Report(result); }
 bool control(Control cmd) { return report(project().control(scene(), cmd)); }
 void open(const std::string& path, int line, int column) { codeEditor().OpenScript(path, line, column); }
 void newBehaviour(const std::string& folder) { codeEditor().NewBehaviour(folder); }
-void deleteScript(const std::string& path) { codeEditor().DeleteScript(path); }
 } // namespace ScriptUI
 
 WindowCodeEditor::WindowCodeEditor(Application& application) : app(application) { name = "Code Editor"; }
 
-WindowCodeEditor::Tab::Tab(bool script)
+WindowCodeEditor::Tab::Tab(Kind kind) : kind(kind)
 {
-    editor.SetLanguage(TextEditor::LookupLanguage(script ? "C#" : "GLSL"));
+    const bool plain = kind == Kind::PlainText;
+    if (kind == Kind::Json) editor.SetLanguage(TextEditor::LookupLanguage("JSON"));
+    else if (!plain)
+        editor.SetLanguage(TextEditor::LookupLanguage(kind == Kind::Markdown ? "Markdown" : kind == Kind::Script ? "C#" : "GLSL"));
     editor.SetInsertSpacesOnTabs(false);
-    editor.SetAutoIndentEnabled(true);
+    editor.SetAutoIndentEnabled(!plain);
     editor.SetShowMatchingBrackets(true);
-    editor.SetCompletePairedGlyphs(true);
+    editor.SetCompletePairedGlyphs(!plain);
     editor.SetShowCodeBlockLines(true);
     editor.SetLineFoldingEnabled(true);
     editor.SetShowLineNumbersEnabled(true);
@@ -63,7 +66,7 @@ void WindowCodeEditor::Start()
 {
     app.canQuit = [] { return codeEditor().RequestExit(); };
     auto& p = project();
-    if (Report(p.refresh()) && !p.buffers().empty()) Report(p.compile());
+    if (Report(p.refresh()) && !p.buffers().empty() && !p.awaitingPublication) Report(p.compile());
 }
 
 ModuleScene& WindowCodeEditor::Scene() const { return *app.scene; }
@@ -86,7 +89,7 @@ void WindowCodeEditor::PollProject()
         auto r = p.refresh();
         if (!r.ok)
             Report(r);
-        else if (old != p.version() && p.autoCompile && !dirtyScripts())
+        else if (old != p.version() && p.autoCompile && !p.awaitingPublication && !dirtyScripts())
             Report(p.compile());
     }
     if (observed != p.version()) {
@@ -110,6 +113,7 @@ void WindowCodeEditor::PollProject()
 
     std::erase_if(tabs, [&](const auto& item) {
         const auto& [path, tab] = item;
+        if (tab.IsDocument()) return false;
         return tab.IsScript() ? !p.buffers().contains(path) : !shaderResource(tab.shaderId);
     });
     if (!tabs.contains(focus)) focus.clear();
@@ -118,8 +122,41 @@ void WindowCodeEditor::PollProject()
 void WindowCodeEditor::Focus(const std::string& path, Tab& tab)
 {
     enabled = true;
+    tab.background = false;
     focus = path;
     tab.editor.SetFocus();
+}
+
+// GetText adds a trailing newline to nonempty final lines. Keep document text exact.
+static std::string documentText(const TextEditor& editor)
+{
+    return editor.GetSectionText({0, 0}, {editor.GetLineCount(), 0});
+}
+
+std::string WindowCodeEditor::Tab::Text() const
+{
+    return IsDocument() ? documentText(editor) : editor.GetText();
+}
+
+WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
+{
+    if (auto it = tabs.find(path); it != tabs.end()) return it->second;
+    const auto text = GameFiles::read(Projects::fromUtf8(path));
+    const auto extension = Projects::fromUtf8(path).extension();
+    auto kind = Tab::Kind::Markdown;
+    if (!_wcsicmp(extension.c_str(), L".txt")) kind = Tab::Kind::PlainText;
+    if (!_wcsicmp(extension.c_str(), L".json")) kind = Tab::Kind::Json;
+    auto& tab = tabs.try_emplace(path, kind).first->second;
+    tab.editor.SetText(text);
+    tab.savedText = tab.Text();
+    if (kind == Tab::Kind::Json) tab.ValidateJson();
+    return tab;
+}
+
+void WindowCodeEditor::OpenDocument(const std::string& path)
+{
+    try { Focus(path, DocumentTab(path)); }
+    catch (const std::exception& e) { LOG(LOG_TYPE::ERRO, "Cannot open document: %s", e.what()); }
 }
 
 void WindowCodeEditor::OpenShader(const std::string& uuid)
@@ -133,10 +170,10 @@ void WindowCodeEditor::OpenShader(const std::string& uuid)
     if (!tabs.contains(path)) {
         try {
             auto text = GameFiles::read(Projects::fromUtf8(path));
-            auto& tab = tabs.try_emplace(path, false).first->second;
+            auto& tab = tabs.try_emplace(path, Tab::Kind::Shader).first->second;
             tab.shaderId = uuid;
             tab.editor.SetText(text);
-            tab.savedText = tab.editor.GetText();
+            tab.savedText = tab.Text();
         }
         catch (const std::exception& e) {
             LOG(LOG_TYPE::ERRO, "Cannot open shader: %s", e.what());
@@ -146,7 +183,7 @@ void WindowCodeEditor::OpenShader(const std::string& uuid)
     Focus(path, tabs.at(path));
 }
 
-void WindowCodeEditor::AssetMoved(const std::string& from, const std::string& to)
+void WindowCodeEditor::AssetMoved(const std::string& from, const std::string& to, bool background)
 {
     // Extract the map node so editor state and the tab's callbacks stay together.
     const auto remap = [&](std::string& path) {
@@ -163,14 +200,14 @@ void WindowCodeEditor::AssetMoved(const std::string& from, const std::string& to
     remap(activePath);
     remap(focus);
     remap(closing);
-    if (activeMoved) focus = activePath;
+    if (activeMoved && !background) focus = activePath;
 }
 
-bool WindowCodeEditor::PrepareDeleteShader(const std::string& path)
+bool WindowCodeEditor::PrepareDeleteDocument(const std::string& path)
 {
     auto it = tabs.find(path);
     if (it == tabs.end() || it->second.IsScript()) return true;
-    if (it->second.shaderDirty) {
+    if (it->second.fileDirty) {
         Focus(path, it->second);
         notice = "Save or discard edits before deleting " + path;
         LOG(LOG_TYPE::ATTENTION, "%s", notice.c_str());
@@ -186,8 +223,8 @@ void WindowCodeEditor::SyncScript(const std::string& path, Tab& tab)
     if (tab.revision == doc.revision) return;
     if (!tab.revision)
         tab.editor.SetText(doc.text);
-    else if (tab.editor.GetText() != doc.text)
-        tab.editor.ReplaceAllText(doc.text);
+    else if (tab.Text() != doc.text)
+        tab.editor.ReplacePreservingView(doc.text);
     tab.revision = doc.revision;
     tab.modified = false;
 }
@@ -199,7 +236,7 @@ void WindowCodeEditor::OpenScript(const std::string& path, int line, int column)
         LOG(LOG_TYPE::ERRO, "%s", notice.c_str());
         return;
     }
-    auto& tab = tabs.try_emplace(path, true).first->second;
+    auto& tab = tabs.try_emplace(path, Tab::Kind::Script).first->second;
     SyncScript(path, tab);
     if (line > 0) tab.editor.SetCursor({size_t(line - 1), size_t(std::max(0, column - 1))});
     Focus(path, tab);
@@ -207,7 +244,7 @@ void WindowCodeEditor::OpenScript(const std::string& path, int line, int column)
 
 bool WindowCodeEditor::Tab::Dirty(const std::string& path) const
 {
-    if (!IsScript()) return shaderDirty;
+    if (!IsScript()) return fileDirty;
     auto it = project().buffers().find(path);
     return it != project().buffers().end() && it->second.dirty();
 }
@@ -216,8 +253,35 @@ bool WindowCodeEditor::Dirty() const
 {
     if (dirtyScripts()) return true;
     for (const auto& [path, tab] : tabs)
-        if (tab.shaderDirty) return true;
+        if (tab.fileDirty) return true;
     return false;
+}
+
+void WindowCodeEditor::Tab::ValidateJson()
+{
+    jsonError = JsonDocument::Validate(Text(), &editor);
+    validateAt = 0;
+}
+
+// An empty path means Save All. Check every affected buffer before writing any.
+std::string WindowCodeEditor::SaveWarning(const std::string& path)
+{
+    std::string warning;
+    for (auto& [file, tab] : tabs) {
+        if (tab.kind != Tab::Kind::Json || (path.empty() ? !tab.fileDirty : path != file)) continue;
+        if (tab.validateAt || tab.modified) tab.ValidateJson();
+        if (!tab.jsonError.empty()) warning += file + " - " + tab.jsonError + "\n";
+    }
+    return warning;
+}
+
+void WindowCodeEditor::RequestSave(const std::string& path)
+{
+    if (!SaveWarning(path).empty()) {
+        closing = path;
+        pendingClose = Close::SaveOnly;
+    } else if (path.empty()) SaveAll();
+    else Save(path);
 }
 
 bool WindowCodeEditor::Save(const std::string& path)
@@ -225,8 +289,33 @@ bool WindowCodeEditor::Save(const std::string& path)
     auto& tab = tabs.at(path);
     if (tab.IsScript()) return Report(project().save(path, tab.revision));
 
+    if (tab.IsDocument()) {
+        try {
+            const auto file = Projects::fromUtf8(path);
+            TextEditor disk;
+            disk.SetText(GameFiles::read(file));
+            if (documentText(disk) != tab.savedText)
+                throw std::runtime_error("File changed on disk. Reopen it before saving.");
+            const auto text = tab.Text();
+            GameFiles::replace(file, text);
+            tab.savedText = text;
+            tab.fileDirty = tab.saveError = false;
+            notice.clear();
+            return true;
+        } catch (const std::exception& e) {
+            tab.saveError = true;
+            notice = "Cannot save " + path + ": " + e.what();
+            LOG(LOG_TYPE::ERRO, "%s", notice.c_str());
+            return false;
+        }
+    }
     auto shader = shaderResource(tab.shaderId);
-    auto text = tab.editor.GetText();
+    try {
+        TextEditor disk;
+        disk.SetText(GameFiles::read(Projects::fromUtf8(path)));
+        if (disk.GetText()!=tab.savedText) throw std::runtime_error("Shader changed on disk. Reload before saving.");
+    } catch (const std::exception& e) { notice=e.what(); tab.saveError=true; return false; }
+    auto text = tab.Text();
     tab.saveError = !shader || !ShaderManager::SaveSource(shader, text);
     if (tab.saveError) {
         notice = "Cannot save " + path + ". Check Console.";
@@ -234,7 +323,7 @@ bool WindowCodeEditor::Save(const std::string& path)
     }
     notice.clear();
     tab.savedText = std::move(text);
-    tab.shaderDirty = false;
+    tab.fileDirty = false;
     tab.compilationError = ShaderManager::ImportToProject(shader);
     return true;
 }
@@ -243,7 +332,7 @@ bool WindowCodeEditor::SaveAll()
 {
     if (!Report(project().saveAll())) return false;
     for (auto& [path, tab] : tabs)
-        if (tab.shaderDirty && !Save(path)) return false;
+        if (tab.fileDirty && !Save(path)) return false;
     return true;
 }
 
@@ -360,13 +449,17 @@ void WindowCodeEditor::MenuBar(Tab* tab)
         if (ImGui::BeginMenu("Open")) {
             for (const auto& [path, doc] : project().buffers())
                 if (ImGui::MenuItem(path.c_str())) OpenScript(path);
+            for (const auto& [id, resource] : ResourceProperties::Instance()->resources)
+                if (resource && IsEditorDocument(resource->GetType()) &&
+                    resource->GetAssetsFile().starts_with("Assets/") && ImGui::MenuItem(resource->GetAssetsFile().c_str()))
+                    OpenDocument(resource->GetAssetsFile());
             for (auto shader : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
                 if (ImGui::MenuItem(shader->GetAssetsFile().c_str())) OpenShader(shader->GetUUID());
             ImGui::EndMenu();
         }
         ImGui::Separator();
-        if (ImGui::MenuItem("Save", "Ctrl+S", false, tab != nullptr)) Save(activePath);
-        if (ImGui::MenuItem("Save All", "Ctrl+Shift+S")) SaveAll();
+        if (ImGui::MenuItem("Save", "Ctrl+S", false, tab != nullptr)) RequestSave(activePath);
+        if (ImGui::MenuItem("Save All", "Ctrl+Shift+S")) RequestSave({});
         ImGui::EndMenu();
     }
     if (ImGui::BeginMenu("Edit", tab != nullptr)) {
@@ -391,6 +484,7 @@ void WindowCodeEditor::DrawTabs()
     std::string selected, close;
     if (ImGui::BeginTabBar("Documents", ImGuiTabBarFlags_Reorderable | ImGuiTabBarFlags_FittingPolicyScroll)) {
         for (auto& [path, tab] : tabs) {
+            if (tab.background) continue;
             const bool dirty = tab.Dirty(path);
             const auto title = Projects::utf8(Projects::fromUtf8(path).filename()) + "###" + path;
             ImGuiTabItemFlags flags = dirty ? ImGuiTabItemFlags_UnsavedDocument : 0;
@@ -417,6 +511,7 @@ void WindowCodeEditor::DrawTabs()
         if (selected == close) selected.clear();
     }
     if (activePath != selected) {
+        preview.Reset();
         activePath = selected;
         if (!selected.empty()) tabs.at(selected).editor.SetFocus();
         description.clear();
@@ -455,14 +550,19 @@ void WindowCodeEditor::DrawSource(Tab& tab, float height)
     if (tab.IsScript() && ImGui::IsItemVisible()) DrawSuggestions(editor);
     if (tab.modified) {
         tab.modified = false;
-        auto text = editor.GetText();
+        auto text = tab.Text();
         if (tab.IsScript()) {
             auto& p = project();
             if (Report(p.edit(activePath, tab.revision, std::move(text))))
                 tab.revision = p.buffers().at(activePath).revision;
         }
-        else
-            tab.shaderDirty = text != tab.savedText;
+        else {
+            tab.fileDirty = text != tab.savedText;
+            if (tab.kind == Tab::Kind::Json) {
+                tab.validateAt = ImGui::GetTime() + .3;
+                editor.ClearSquiggles();
+            }
+        }
         description.clear();
     }
 }
@@ -485,8 +585,8 @@ void WindowCodeEditor::Update()
     Tab* tab = activePath.empty() ? nullptr : &tabs.at(activePath);
     if (tab && tab->IsScript() && project().buffers().contains(activePath)) SyncScript(activePath, *tab);
     MenuBar(tab);
-    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) SaveAll();
-    if (tab && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S)) Save(activePath);
+    if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) RequestSave({});
+    if (tab && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S)) RequestSave(activePath);
 
     // Compile and Save All can refresh the project and remove a deleted file.
     if (tab && tab->IsScript() && !project().buffers().contains(activePath)) tab = nullptr;
@@ -518,17 +618,62 @@ void WindowCodeEditor::Update()
         auto pos = editor.GetCurrentCursorPosition();
         ImGui::Text("%6zu/%-6zu %6zu lines  | %s | %s | %s | %s%s", pos.line + 1, pos.index + 1, editor.GetLineCount(),
                     editor.IsOverwriteEnabled() ? "Ovr" : "Ins", editor.CanUndo() ? "Und" : " ",
-                    editor.GetLanguageName().c_str(), activePath.c_str(),
+                    tab->kind == Tab::Kind::PlainText ? "Plain Text" : editor.GetLanguageName().c_str(), activePath.c_str(),
                     script && !GameTime::IsStopped() ? "   Changes apply on next Play" : "");
-        mark(script ? "ActiveScript" : "ActiveShader");
+        if (tab->kind == Tab::Kind::Json) mark("ActiveJson");
+        else if (tab->kind == Tab::Kind::PlainText) mark("ActiveText");
+        else mark(tab->kind == Tab::Kind::Markdown ? "ActiveMarkdown" : script ? "ActiveScript" : "ActiveShader");
         if (tab->saveError)
             ImGui::TextColored({1, 0, 0, 1}, "Save failed. Check Console.");
         else if (tab->compilationError)
             ImGui::TextColored({1, 0, 0, 1}, "Compilation error. Check Console.");
     }
 
-    DrawPanes(tab);
+    if (tab && tab->kind == Tab::Kind::Json) DrawJson(*tab);
+    else if (tab && tab->kind == Tab::Kind::Markdown) DrawMarkdown(*tab);
+    else if (tab && tab->kind == Tab::Kind::PlainText) DrawSource(*tab, ImGui::GetContentRegionAvail().y);
+    else DrawPanes(tab);
     ImGui::End();
+}
+
+void WindowCodeEditor::DrawJson(Tab& tab)
+{
+    if (tab.validateAt && ImGui::GetTime() >= tab.validateAt) tab.ValidateJson();
+    ImGui::BeginDisabled(tab.validateAt || !tab.jsonError.empty());
+    const bool format = ImGui::Button("Format JSON");
+    ImGui::SameLine();
+    const bool minify = ImGui::Button("Minify JSON");
+    ImGui::EndDisabled();
+    if (format || minify) JsonDocument::Format(tab.editor, minify);
+    if (tab.validateAt) ImGui::TextDisabled("Checking JSON...");
+    else JsonDocument::Status(tab.jsonError);
+    DrawSource(tab, ImGui::GetContentRegionAvail().y);
+}
+
+void WindowCodeEditor::DrawMarkdown(Tab& tab)
+{
+    using View = Tab::View;
+    if (ImGui::RadioButton("Source", tab.view == View::Source)) tab.view = View::Source;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Split", tab.view == View::Split)) tab.view = View::Split;
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Preview", tab.view == View::Preview)) tab.view = View::Preview;
+
+    if (tab.view != View::Preview) {
+        const float width = tab.view == View::Split ? ImGui::GetContentRegionAvail().x * .5f : 0;
+        if (ImGui::BeginChild("##MarkdownSource", {width, 0}))
+            DrawSource(tab, ImGui::GetContentRegionAvail().y);
+        ImGui::EndChild();
+        if (tab.view == View::Split) ImGui::SameLine();
+    }
+    if (tab.view != View::Source) {
+        if (ImGui::BeginChild("##MarkdownPreview", {}, ImGuiChildFlags_Borders)) {
+            preview.Begin();
+            preview.Message(0, false, tab.Text(), nullptr, activePath);
+            preview.End(false);
+        }
+        ImGui::EndChild();
+    }
 }
 
 void WindowCodeEditor::DrawPanes(Tab* tab)
@@ -625,6 +770,20 @@ void WindowCodeEditor::DrawResults()
     }
     ImGui::EndChild();
     mark("Results");
+}
+
+std::string WindowCodeEditor::HelpSymbol() const
+{
+    auto tab = tabs.find(activePath);
+    if (tab == tabs.end() || !tab->second.IsScript()) return {};
+    const auto& editor = tab->second.editor;
+    auto pos = editor.GetMainCursorPosition();
+    auto definition = project().language(Language::Definition,activePath,pos.line,pos.index,{});
+    if (definition.ok && !definition.data.empty()) {
+        auto signature = definition.data[0].value("signature","");
+        if (signature.starts_with("Lightsteam.")) return signature;
+    }
+    return editor.GetWord(pos);
 }
 
 void WindowCodeEditor::DrawApi()
@@ -738,19 +897,8 @@ void WindowCodeEditor::DrawSuggestions(TextEditor& e)
 void WindowCodeEditor::NewBehaviour(const std::string& folder)
 {
     notice.clear();
-    origin.clear();
     destination = folder + "/NewBehaviour.cs";
     request = "Create";
-}
-
-void WindowCodeEditor::DeleteScript(const std::string& path)
-{
-    const auto& files = project().buffers();
-    if (!files.contains(path)) return;
-    notice.clear();
-    origin = path;
-    deleteRevision = files.at(path).revision;
-    request = "Delete";
 }
 
 void WindowCodeEditor::AssetDialog()
@@ -758,8 +906,7 @@ void WindowCodeEditor::AssetDialog()
     auto& p = project();
     ImGui::OpenPopup("Script asset");
     if (ImGui::BeginPopupModal("Script asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::Text("%s %s", request.c_str(), origin.c_str());
-        if (request != "Delete") {
+        {
             ImGui::TextUnformatted("Project path including .cs");
             if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
             ImGui::SetNextItemWidth(390);
@@ -778,10 +925,9 @@ void WindowCodeEditor::AssetDialog()
         bool close = ImGui::Button("Cancel");
         ImGui::SameLine();
         if (ImGui::Button(request.c_str())) {
-            auto r = request == "Delete" ? p.remove(origin, deleteRevision) : p.create(destination);
+            auto r = p.create(destination);
             if (Report(r)) {
-                if (!origin.empty()) tabs.erase(origin);
-                if (request != "Delete") OpenScript(destination);
+                OpenScript(destination);
                 close = true;
             }
         }
@@ -796,20 +942,37 @@ void WindowCodeEditor::AssetDialog()
 
 void WindowCodeEditor::CloseDialog()
 {
-    const bool single = pendingClose == Close::Tab;
+    const bool saveOnly = pendingClose == Close::SaveOnly;
+    const bool single = pendingClose == Close::Tab || (saveOnly && !closing.empty());
     if (single && !tabs.contains(closing)) {
         pendingClose = Close::None;
         return;
     }
-    ImGui::OpenPopup("Unsaved code changes");
-    if (!ImGui::BeginPopupModal("Unsaved code changes", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    const auto warning = SaveWarning(single ? closing : "");
+    const char* title = saveOnly ? "Invalid JSON" : "Unsaved code changes";
+    ImGui::OpenPopup(title);
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::Text("Save changes to %s?", single ? closing.c_str() : "all edited files");
+    if (!warning.empty()) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 36);
+        ImGui::TextColored({1, .4f, .3f, 1}, "Invalid JSON\n%s", warning.c_str());
+        ImGui::PopTextWrapPos();
+    }
     if (!notice.empty()) ImGui::TextWrapped("%s", notice.c_str());
     const bool cancel = ImGui::Button("Cancel");
     mark("CancelClose");
     ImGui::SameLine();
-    const bool save = ImGui::Button("Save");
+    const bool save = ImGui::Button(warning.empty() ? "Save" : "Save Anyway");
     mark("SaveClose");
+    if (saveOnly) {
+        if (cancel || (save && (single ? Save(closing) : SaveAll()))) {
+            closing.clear();
+            pendingClose = Close::None;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+        return;
+    }
     ImGui::SameLine();
     const bool discard = ImGui::Button("Discard");
     mark("DiscardClose");

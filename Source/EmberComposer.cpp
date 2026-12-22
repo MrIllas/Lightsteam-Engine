@@ -111,7 +111,7 @@ namespace
 
     void Totals(const Conversation& chat, uint64_t capacity, ImVec2 start, float width)
     {
-        if (chat.turns.size() <= (chat.job ? 1u : 0u) || width < ImGui::GetFontSize()) return;
+        if (chat.turns.size() <= (chat.busy() ? 1u : 0u) || width < ImGui::GetFontSize()) return;
         const auto time = std::format("{:.1f}s", chat.elapsedMs / 1000.);
         const auto count = chat.tokens ? tokenCount(*chat.tokens) + (chat.partialUsage ? "+ tokens" : " tokens") : "";
         std::string text = count.empty() ? time : count + " | " + time;
@@ -290,10 +290,10 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
     return apply;
 }
 
-EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus)
+EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, Chats* chats)
 {
     auto& draft = chat.draft;
-    const bool busy = !!chat.job;
+    const bool busy = chat.busy();
     const Layout ui;
     const auto pos = ImGui::GetCursorScreenPos();
     const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
@@ -306,16 +306,20 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, 0));
     const auto top = pos + ImVec2(ui.inset, ui.inset);
     ImGui::SetCursorScreenPos(top);
+    if (std::exchange(chat.addSkill,false)) {
+        if (!draft.empty() && !std::isspace((unsigned char)draft.back())) draft+=" ";
+        draft+="$";
+        focus=true;
+    }
     if (focus) {
         // A quotation can be inserted while the composer already owns keyboard focus.
         if (auto* input = ImGui::GetInputTextState(ImGui::GetID("##draft")))
             input->ReloadUserBufAndMoveToEnd();
         ImGui::SetKeyboardFocusHere();
     }
-    const bool enter = ImGui::InputTextMultiline("##draft", &draft,
-        {ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)},
-        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_WordWrap);
-    const bool ready = canSend && draft.find_first_not_of(" \t\r\n") != draft.npos;
+    const bool enter = mentions.draw("##draft",draft,
+        {ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)},ai.skills,&chat,chats);
+    const bool ready = canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
     if (enter && (busy || !ready)) ImGui::SetKeyboardFocusHere(-1);
     if (draft.empty()) {
         draw->PushClipRect(pos, end, true);
@@ -331,7 +335,9 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
     ImGui::PopStyleColor();
     const auto button = end - ImVec2(ui.footer + ui.button, ui.footer + ui.button);
     const float y = button.y + (ui.button - ImGui::GetFrameHeight()) * .5f;
-    const float room = ImMax(0.f, button.x - pos.x - ui.inset - ui.footer);
+    const bool steering = busy && chat.task && !chat.image;
+    const float sendWidth = steering && ready ? ui.button + ui.footer : 0;
+    const float room = ImMax(0.f, button.x - pos.x - ui.inset - ui.footer - sendWidth);
     const char* model = !active ? "Select profile" : active->model.empty() ? active->name.c_str() : active->modelName().c_str();
     const float effort = active && !active->model.empty() && !reasoningOptions(*active).empty() ?
         ImGui::CalcTextSize(EffortLabel(active->reasoning).c_str()).x + .55f * ui.font : 0;
@@ -346,17 +352,19 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
     }
     bool applying = false;
     if (pickerWidth > 0) {
-        ImGui::SetCursorScreenPos({button.x - ui.footer - pickerWidth, y});
+        ImGui::SetCursorScreenPos({button.x - sendWidth - ui.footer - pickerWidth, y});
         // Changing model switches chat IDs. Keep this popup scoped to the window.
         ImGui::PushOverrideID(ImGui::GetCurrentWindow()->ID);
         applying = Picker(ai, pickerWidth);
         ImGui::PopID();
     }
     const bool pressed = SendButton(button, ui.button, busy, ready);
+    const bool steer = sendWidth > 0 && SendButton(button - ImVec2(sendWidth,0), ui.button, false, true);
     ImGui::SetCursorScreenPos(pos);
     ImGui::Dummy({width, height});
     ImGui::EndGroup();
     if (applying) return Action::None;
+    if (steering && ready && (enter || steer)) return Action::Send;
     if (busy) return pressed ? Action::Stop : Action::None;
     return (enter || pressed) && ready ? Action::Send : Action::None;
 }

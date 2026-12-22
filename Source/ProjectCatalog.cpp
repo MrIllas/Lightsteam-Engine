@@ -4,6 +4,7 @@
 #include "Globals.h"
 #include "LSUUID.h"
 #include "ProjectCreation.h"
+#include "Primitives.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
@@ -185,6 +186,10 @@ namespace
             return;
 
         const auto resolved = fs::canonical(original / icon);
+        if (inside(original / "Ember's Vault", resolved)) {
+            settings["icon"]="";
+            return;
+        }
         if (!inside(original, resolved))
             return;
 
@@ -213,7 +218,7 @@ void Projects::renameProject(const fs::path& root, const std::string& name)
     }
 }
 
-fs::path Projects::duplicate(const fs::path& source, const fs::path& destination, const std::string& name)
+fs::path Projects::duplicate(const fs::path& source, const fs::path& destination, const std::string& name, bool includeVault)
 {
     validateName(name);
     const auto original = importProject(source);
@@ -222,7 +227,7 @@ fs::path Projects::duplicate(const fs::path& source, const fs::path& destination
 
     populateEmptyFolder(destination, [&](const fs::path& root)
     {
-        for (const fs::path& folder : {fs::path("Assets"), fs::path("Project")})
+        for (const fs::path& folder : {fs::path("Assets"), fs::path("Packages"), fs::path("Project")})
         {
             if (fs::exists(original / folder))
                 copyContents(original / folder, root / folder, folder == "Project");
@@ -230,6 +235,11 @@ fs::path Projects::duplicate(const fs::path& source, const fs::path& destination
                 fs::create_directory(root / folder);
         }
 
+        if (fs::exists(original / "AGENTS.md")) copyContents(original / "AGENTS.md",root / "AGENTS.md");
+        else GameFiles::write(root / "AGENTS.md","");
+        const auto vault = original / "Ember's Vault";
+        if (includeVault && fs::is_directory(vault)) copyContents(vault,root / "Ember's Vault");
+        GameFiles::write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
         const auto buildFile = original / "BuildSettings.json";
         if (fs::is_regular_file(buildFile))
         {
@@ -371,6 +381,13 @@ std::string Projects::prepareEditor(const fs::path& root)
     const auto data = readManifest(root);
     fs::create_directories(root / "Assets");
     fs::create_directories(root / "Resources");
+    const auto primitives = root / Primitives::folder;
+    const auto source = GameFiles::binaries() / "Resources/Meshes/Primitives";
+    fs::create_directories(primitives);
+    for (const auto& shape : Primitives::shapes)
+        fs::copy_file(source / shape.file, primitives / shape.file, fs::copy_options::skip_existing);
+    if (!fs::exists(primitives / Primitives::material))
+        GameFiles::write(primitives / Primitives::material, "");
     seedDefault(root / "Resources/config.xml");
     seedDefault(root / "imgui.ini");
     return data.at("name").get<std::string>();

@@ -25,6 +25,7 @@ private:
 	void CleanUniforms();
 
 public:
+	std::string missingShader;
 	std::string uuid;
 	std::string name;
 

@@ -7,13 +7,12 @@ struct SceneProperties;
 struct EditorProperties;
 struct ResourceProperties;
 
-class Camera;
-class GameObject;
+class Application;
 
 class WindowScene : public Window
 {
 public:
-	WindowScene(bool enabled = false);
+	explicit WindowScene(Application& application, bool enabled = false);
 	~WindowScene();
 
 	void Update() override;
@@ -22,11 +21,11 @@ public:
 
 private:
 	void RenderSpace();
-	void Guizmo(Camera& cam, GameObject* go);
 
 	void DropTarget();
 
 private:
+	Application& app;
 	ImVec2 windowSize;
 
 	CameraProperties* camInstance = nullptr;

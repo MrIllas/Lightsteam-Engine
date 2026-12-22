@@ -3,6 +3,7 @@
 
 #include "Module.h"
 #include "Light.h"
+#include <functional>
 
 #define MAX_LIGHTS 8
 
@@ -57,6 +58,7 @@ public:
 	void LoadSettingsData(pugi::xml_node& load) override;
 
 	void OnResize(int width, int height);
+    std::function<void()> afterPresent;
 
 public:
 

@@ -3,6 +3,7 @@
 #endif
 #include "ModuleAI.h"
 #include "EmberComposer.h"
+#include "GameConfig.h"
 #include <ImGui/imgui_internal.h>
 #include <cassert>
 
@@ -60,7 +61,7 @@ void testComposer(const std::filesystem::path& directory)
         height = composer.Height(current.draft, ImGui::GetContentRegionAvail().x, 140);
         ImGui::SetCursorPosY(550 - height);
         ImGui::PushID(current.id); // Same scope as WindowAIChat, including across model changes.
-        auto action = composer.Draw(ai, current, height, true, focus);
+        auto action = composer.Draw(ai, current, height, true, focus, &chats);
         ImGui::PopID();
         focus = false;
         ImGui::End();
@@ -94,9 +95,61 @@ void testComposer(const std::filesystem::path& directory)
     io.AddInputCharactersUTF8("next draft");
     assert(frame() == Action::None && draft == "next draft");
     assert(frame("##stop") == Action::Stop && draft == "next draft");
+    chat.task.emplace();
+    assert(frame("##send") == Action::Send);
+    assert(frame("##stop") == Action::Stop);
+    chat.task.reset();
     chat.job.reset();
     frame();
     assert(frame("##send") == Action::Send);
+    draft.clear();
+    frame();
+
+    GameFiles::write(fixture/"default/grilling/SKILL.md","---\nname: grilling\ndescription: Ask questions\n---\nInterview");
+    ai.skills.open(fixture/"new-user",fixture/"default");
+    assert(ai.skills.entries.at("grilling").available());
+    frame("##draft");
+    io.AddInputCharactersUTF8("$gr");
+    frame();
+    assert(draft=="$gr");
+    io.AddKeyEvent(ImGuiKey_Enter,true);
+    auto completion=frame();
+    assert(completion==Action::None && draft=="$grilling ");
+    io.AddKeyEvent(ImGuiKey_Enter,false);
+    frame();
+    io.AddInputCharactersUTF8("@gri");
+    frame();
+    io.AddKeyEvent(ImGuiKey_Tab,true);
+    assert(frame()==Action::None && draft=="$grilling @grilling ");
+    io.AddKeyEvent(ImGuiKey_Tab,false);
+    frame();
+    io.AddInputCharactersUTF8("$g");
+    frame();
+    io.AddKeyEvent(ImGuiKey_Escape,true);
+    assert(frame()==Action::None && draft.ends_with("$g"));
+    io.AddKeyEvent(ImGuiKey_Escape,false);
+    frame();
+    chats.vault.identify=[](const auto&){return "stable-file";};
+    chats.editor.execute=[](const Ember::Step& step) {
+        if (step.action=="hierarchy") return Ember::Json::array({{{"id","node-id"},{"name","Anchor"}}});
+        return Ember::Json::array({{{"path","Assets/Anchor.cs"}}});
+    };
+    io.AddInputCharactersUTF8(" @Anch");
+    frame();
+    assert(draft.ends_with(" @Anch"));
+    io.AddKeyEvent(ImGuiKey_DownArrow,true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_DownArrow,false);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter,true);
+    auto result=frame();
+    assert(result==Action::None && draft.ends_with("@[Scene Objects: Anchor] "));
+    assert(chat.mentions.at("@[Scene Objects: Anchor]").second=="node-id");
+    io.AddKeyEvent(ImGuiKey_Enter,false);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter,true);
+    assert(frame()==Action::Send);
+    io.AddKeyEvent(ImGuiKey_Enter,false);
     draft.clear();
     frame();
 

@@ -272,6 +272,7 @@ void ProjectWindow::show(Action action)
 {
     error.clear();
     recycleFolder = false;
+    includeVault = true;
     automaticPath = action == Action::Create || action == Action::Duplicate;
     if (action == Action::Create)
         name = "New Game Project";
@@ -319,7 +320,7 @@ void ProjectWindow::confirm()
     }
     case Action::Duplicate:
     {
-        const auto directory = Projects::duplicate(entries[selected].root, Projects::fromUtf8(path), name);
+        const auto directory = Projects::duplicate(entries[selected].root, Projects::fromUtf8(path), name, includeVault);
         selectProject(directory);
         break;
     }
@@ -375,8 +376,11 @@ void ProjectWindow::dialog()
             projectFields();
             if (pending == Action::Rename)
                 button = "Rename";
-            if (pending == Action::Duplicate)
+            if (pending == Action::Duplicate) {
                 button = "Duplicate";
+                ImGui::Checkbox("Include Ember's Vault", &includeVault);
+                if (includeVault) ImGui::TextWrapped("Sharing this copy also shares chat history and files.");
+            }
         }
 
         if (!error.empty())

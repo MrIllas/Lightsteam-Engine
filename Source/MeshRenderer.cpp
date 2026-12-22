@@ -107,18 +107,6 @@ void MeshRenderer::DrawBBox(Shader* shader, Camera* camera, float4x4 model)
 	shader->Draw(bounds, true);
 }
 
-void MeshRenderer::DrawFrustumBox(Shader* shader, Camera* camera, float4x4 model)
-{
-
-	shader->Use();
-	shader->SetMat4("Projection", camera->GetProjectionMatrix());
-	shader->SetMat4("View", camera->GetViewMatrix());
-	shader->SetMat4("Model", &model.v[0][0]);
-
-	shader->Draw(geometry, true);
-
-}
-
 void MeshRenderer::CreateNormals(float magnitude)
 {
 

@@ -98,7 +98,11 @@ void ComponentMeshRenderer::UpdateGUI()
 
 	if (resource == nullptr)
 	{
-		ImGui::Text("No mesh loaded!");
+		if (missingMesh.empty()) ImGui::Text("No mesh loaded!");
+		else {
+			ImGui::TextWrapped("Missing Mesh: %s", missingMesh.c_str());
+			if (ImGui::SmallButton("Clear missing mesh")) { missingMesh.clear(); missingModel.clear(); }
+		}
 	}
 	else
 	{
@@ -133,16 +137,14 @@ void ComponentMeshRenderer::MeshDrop()
 			auto* resources = ResourceProperties::Instance();
 			if (resources->Find<ResourceMesh>(id))
 			{
-				auto* next = static_cast<ResourceMesh*>(resources->LoadResource(id));
-				if (resource) resource->DecreaseRC();
-				resource = next;
+				AssignMesh(id);
 			}
 		}
 		ImGui::EndDragDropTarget();
 	}
 }
 
-void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game)
+void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game, const float4x4* pose)
 {
 	if (!active || resource == nullptr) return;
 
@@ -154,7 +156,7 @@ void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* 
 		{
 			if (game)
 				resource->meshRenderer->LiteDraw(mat,
-					owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
+					pose ? *pose : owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
 				camera);
 			else
 				resource->meshRenderer->FullDraw(mat,
@@ -172,6 +174,13 @@ void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* 
 //	return this->resource;
 //}
 //
+void ComponentMeshRenderer::AssignMesh(const std::string& id)
+{
+	auto* next = static_cast<ResourceMesh*>(ResourceProperties::Instance()->LoadResource(id));
+	if (resource) resource->DecreaseRC();
+	resource = next;
+}
+
 void ComponentMeshRenderer::SetResourceMesh(ResourceMesh* resource)
 {
 	this->resource = resource;
@@ -184,6 +193,9 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	{
 		data.SetString("Mesh Uuid", resource->meshRenderer->uuid);
 		data.SetString("Model Uuid", resource->meshRenderer->modelUuid);
+	} else if (!missingMesh.empty()) {
+		data.SetString("Mesh Uuid",missingMesh);
+		data.SetString("Model Uuid",missingModel);
 	}
 	
 	data.SetInt("Normals", (int) normals);
@@ -200,6 +212,7 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	//ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[modelToLoad];
 	//mesh = MeshImporter::ImportMeshFromProject(model, meshToLoad);
 	resource = (ResourceMesh*) ResourceProperties::Instance()->LoadResource(meshToLoad);
+	if (!resource) { missingMesh=meshToLoad; missingModel=modelToLoad; }
 	//MeshImporter::ImportMeshFromProject(resource);
 
 	normals = (Debug_Normals) data.GetInt("Normals");

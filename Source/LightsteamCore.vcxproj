@@ -29,11 +29,26 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="Gizmos\Gizmos.h" />
+    <ClCompile Include="Gizmos\Gizmos.cpp" />
+    <ClCompile Include="Gizmos\GizmosRenderer.cpp" />
+    <ClCompile Include="Gizmos\GizmosPrimitives.cpp" />
+    <ClCompile Include="Gizmos\GizmosInteraction.cpp" />
+    <ClCompile Include="Gizmos\GizmosTransform.cpp" />
+    <ClCompile Include="Gizmos\GizmosUtility.cpp" />
     <ClInclude Include="GameConfig.h" />
     <ClInclude Include="ComponentScript.h" />
     <ClInclude Include="ScriptRuntime.h" />
     <ClCompile Include="ManagedHost.cpp" />
     <ClCompile Include="ScriptRuntime.cpp" />
+    <ClCompile Include="PhysicsQueries.cpp" />
+    <ClInclude Include="PhysicsQueries.h" />
+    <ClCompile Include="Prefabs.cpp" />
+    <ClInclude Include="Prefabs.h" />
+    <ClCompile Include="PlayerAPI.cpp" />
+    <ClInclude Include="PlayerAPI.h" />
+    <ClCompile Include="RuntimeObjects.cpp" />
+    <ClInclude Include="RuntimeObjects.h" />
     <ClCompile Include="GameConfig.cpp" />
     <ClCompile Include="MeshProject.cpp" />
     <ClInclude Include="SceneFormat.h" />

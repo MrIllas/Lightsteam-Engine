@@ -1,6 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <ItemGroup>
+    <ClCompile Include="PlayerAPI.cpp" />
+    <ClInclude Include="PlayerAPI.h" />
+    <ClCompile Include="RuntimeObjects.cpp" />
+    <ClInclude Include="RuntimeObjects.h" />
+    <ClCompile Include="PhysicsQueries.cpp" />
+    <ClInclude Include="PhysicsQueries.h" />
+    <ClCompile Include="Prefabs.cpp" />
+    <ClInclude Include="Prefabs.h" />
+    <ClInclude Include="Gizmos\Gizmos.h"><Filter>Source\Core\Render</Filter></ClInclude>
+    <ClCompile Include="Gizmos\Gizmos.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosRenderer.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosPrimitives.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosInteraction.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosTransform.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosUtility.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
     <ClCompile Include="GameConfig.cpp">
       <Filter>Source</Filter>
     </ClCompile>

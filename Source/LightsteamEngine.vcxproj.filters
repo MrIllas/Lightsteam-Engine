@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <ItemGroup>
+    <ClCompile Include="PrefabEditor.cpp" />
+    <ClInclude Include="PrefabEditor.h" />
+    <ClInclude Include="PrefabTests.h" />
+    <ClInclude Include="ApiProbe.h" />
+    <ClCompile Include="PhysicsQueryTest.cpp" />
     <ClCompile Include="VulkanTest.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
@@ -61,7 +66,45 @@
     <ClCompile Include="EmberProtocol.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
+    <ClCompile Include="EmberActions.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberBackground.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberEditor.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberEditorTest.cpp">
+      <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberVault.cpp" />
+    <ClCompile Include="EmberHistory.cpp" />
+    <ClCompile Include="EmberScreenshots.cpp" />
+    <ClCompile Include="EmberCapture.cpp" />
+    <ClCompile Include="EmberMedia.cpp" />
+    <ClCompile Include="EmberInputs.cpp" />
+    <ClCompile Include="EmberImages.cpp" />
+    <ClCompile Include="EmberModel.cpp" />
+    <ClCompile Include="EmberDocuments.cpp" />
+    <ClInclude Include="EmberVault.h" />
+    <ClInclude Include="EmberMedia.h" />
+    <ClCompile Include="EmberBrowser.cpp" />
+    <ClInclude Include="EmberBrowser.h" />
+    <ClInclude Include="EmberPaths.h" />
+    <ClCompile Include="EmberSkills.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberResearch.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberSkillUI.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="EmberChat.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTasks.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="EmberComposer.cpp">
@@ -70,12 +113,17 @@
     <ClCompile Include="EmberTranscript.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="Docs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
+    <ClCompile Include="WindowDocs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="EmberSettings.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="ProjectHistory.cpp" />
+    <ClCompile Include="HistoryTest.cpp" />
+    <ClInclude Include="ProjectHistory.h" />
     <ClCompile Include="ModuleEditor.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
@@ -89,6 +137,9 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowGame.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Primitives.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowHierarchy.cpp">
@@ -113,6 +164,9 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowScene.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="JsonDocument.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowCodeEditor.cpp">
@@ -177,6 +231,21 @@
     <ClInclude Include="EmberProtocol.h">
       <Filter>Header\Core\Modules</Filter>
     </ClInclude>
+    <ClInclude Include="EmberActions.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberApprovals.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberWindows.h">
+      <Filter>Header\Core\Modules</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberSkills.h">
+      <Filter>Source\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberSkillUI.h">
+      <Filter>Source\Core\Windows</Filter>
+    </ClInclude>
     <ClInclude Include="EmberChat.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
@@ -198,6 +267,8 @@
     <ClInclude Include="WindowAbout.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
+    <ClInclude Include="Docs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
+    <ClInclude Include="WindowDocs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowAIChat.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
@@ -208,6 +279,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowGame.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="Primitives.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowHierarchy.h">
@@ -226,6 +300,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowScene.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="JsonDocument.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowCodeEditor.h">

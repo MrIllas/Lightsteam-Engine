@@ -1,0 +1,129 @@
+# Ember
+
+Use the conversation header's **Undo** and **Redo** buttons to reverse or restore a task. See [History](History.md#ember-tasks) for task limits, conflicts and recovery.
+
+Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Relevant sections can accompany a prompt and appear as links below the reply. A model can request more details through `search_docs`. Opening the manual costs no model requests.
+
+## Skills and references
+
+Type `$grilling` to have Ember interview you about a design, or `$karpathy-guidelines` for focused coding guidance. Type **$** or use **+ → Add skill** to search skills. Type **@** to search skills, files, scene objects and manual pages together. Use the arrow keys and **Tab** or **Enter** to choose a result. **Escape** closes the suggestions. Right-click a highlighted mention to remove it. File and object references follow their IDs across renames. Check the reference if an item was deleted.
+
+Skills start in **Manual** mode. In [Configuration](Configuration.md) → **Ember → Skills**, switch individual skills to **Automatic** to let a tool-capable model choose from their descriptions. A selected skill supplies its instructions to each request in the task. Expand its entry in chat to see how it was selected. Pausing a checklist lets you remove a skill before resuming. Changes to a package apply to new work. Existing tasks keep their approved version. Disabling or removing an active skill pauses work.
+
+For instructions that apply across chats, open [Project Settings](Project-Settings.md) → **Ember → AGENTS.md**. Project rules can mention manual skills and specify conditions for using them. Explicit requests and editor permissions take precedence.
+
+### Read-only subagents
+
+Ember can delegate independent research assignments to your selected model. Each subagent receives the assignment, approved project and skill guidance, and the specific read-only references requested by the parent. Subagents have no conversation history or editing tools. Expand each entry to see its assignment, duration, token count and findings. The parent handles edits and permission requests. Stopping work cancels its pending subagents.
+
+Each assignment uses one request from the parent's allowance and may incur provider charges. The default allows three parallel assignments across chats. Change this under **Configuration → Ember → Skills**. For a provider without tool calling, select **Text only** there. Manual mentions and project guidance still work. Automatic selection, delegation and editor actions require tool calling.
+
+## Profiles and providers
+
+Open **View → Settings → Configuration → Ember → General** to set up an editor AI provider. Ember starts disabled. Opening the editor, enabling Ember and saving a profile do not contact a server.
+
+1. Name the profile. Choose OpenAI, Anthropic or DeepSeek and enter an API key. For Ollama, LM Studio or llama.cpp, start the server separately and check the suggested address. Enter only the scheme, host and port. Use HTTPS for private data on a network.
+2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
+3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
+
+Profiles and per-model token totals live in `ember.json` and `ember-usage.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
+
+## Chat and model selection
+
+Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider.
+
+Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported and otherwise uses the provider default. Selecting an effort saves it immediately and closes the menu.
+
+- Use **New chat**, search, pin, rename or delete from the conversation sidebar. Open it with the top-left button when the panel is narrow. Chats and drafts persist in the project. Each profile, provider, server and model has its own history. **Continue with another model** copies the conversation and shares file references after you review the destination.
+- Select text to copy it, quote it in your draft or start a side chat with the selection. Quoting never sends automatically. Code blocks have a separate copy button.
+- **Stop** interrupts a reply or stops the remaining steps of a task. **Retry** resubmits a failed message that has no editor steps. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
+- A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
+- Hover the usage indicator beside the composer for conversation totals. These include retries. The context percentage uses the last successful request's input and output tokens divided by the model's reported context window. Missing measurements are omitted.
+
+## Multi-step tasks
+
+Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
+
+Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 20, including planning, follow-ups and verification. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows. The full transcript remains in the project.
+
+- Send instructions while work is in progress. Ember reads them at the next safe point before applying more operations. Use a separate conversation for another large task.
+- Switch chats or hide the window to work in the background. The conversation mascot runs during work, bounces while waiting for input or approval, and stands still when paused. Chats can generate replies concurrently. The mascot on the right of the toolbar counts active conversations. Hover for progress or click to open a waiting chat. Completion appears quietly when Ember is closed or unfocused. A chat waiting on approval or an edit releases the editor for other conversations.
+- **Stop** pauses the checklist. **Resume** continues with the saved progress. **Cancel task** archives the unfinished list and keeps completed changes. Reopening the project or continuing with another model requires an explicit resume or new instruction. One-time permissions and pending operations are never replayed on load.
+- Finished tasks leave a report and a collapsed checklist in chat, including requests, active time and reported token totals. A plus sign indicates incomplete usage data.
+
+## Attachments and Ember's Vault
+
+Use **+** above the composer, drop files from Explorer or the Library onto Ember, or paste an image with **Ctrl+V**. Attach several files, remove individual ones with **x**, or send a file without typing a prompt. The chips describe what Ember will send and estimate text tokens. Check the destination and file contents before sending.
+
+- UTF-8 text and code are included directly. Ember extracts text from DOCX, PPTX and XLSX, lists ZIP and 7z contents, and renders FBX, DAE and OBJ geometry for vision models. Other models receive the triangle count. Unrecognized formats send metadata only.
+- Images and PDFs require corresponding model support. Compatible local servers can accept audio and video. Override the selected model's inputs in **Configuration → Ember → General → Advanced** if discovery is incomplete. Embedded media previews depend on installed Windows codecs.
+- The Vault has no storage quota. Ember limits individual raw uploads to 23 MiB and HTTP requests and responses to 32 MiB each. Encoded files, conversation history and provider limits affect how much fits. Later turns refer to earlier files by ID. The model can ask to read a file in that conversation again. Use **Reuse** to share a file with another chat.
+
+Open **Vault** beside the conversation history button to search, filter, sort, preview, rename, export, reuse, delete, import or open the directory in Explorer. Select multiple files for bulk actions. The project root contains `Ember's Vault/Attachments` for copies of external files, `Generated` for delivered files and saved snippets, and `vault.json` for the index, drafts and chat history. Deliveries with matching names in a conversation form versions. **Restore as new** keeps the previous version.
+
+Ask for a file such as “Write me a rotation script” with a tool-capable model, or use **Save** on an example code block. An explicit project edit such as “Make this cube rotate” uses editor commands and window permissions.
+
+Use **Import to Library** for supported assets. Choose an unused filename under `Assets`. Ember checks the import and saves the Library ID before removing the Vault copy. The chat retains its preview and displays **In Library** and **Show in Library**. Library files attached directly use the same ID tracking through moves and renames. Unsupported assets stay in the Vault. The engine's asset pipeline cannot use Vault paths directly. Trusted scripts retain normal operating system file access.
+
+Deleting a conversation keeps its files unless you choose **Delete conversation and its files**. That option preserves shared files and Library assets. Interrupted tasks require a manual retry. Check completed changes first. **Duplicate project** includes the Vault by default. Clear **Include Ember's Vault** before sharing a copy without private chats. New and duplicated projects ignore `/Ember's Vault/` in Git. Add that entry to existing projects before committing.
+
+## Image generation
+
+In **Configuration → Ember → Image Generation**, choose a saved OpenAI or compatible local server profile and an image model ID. Compatible servers must return base64 image data. For local ComfyUI, use the server's base address in a local profile, enable **ComfyUI checkpoint workflow** and enter a checkpoint filename. This workflow uses the standard checkpoint loader and sampler with up to one reference image.
+
+Set size, quality, count and supported transparency options, then choose **Save image settings**. Use **+ → Generate images** for per-chat settings or ask for an image in a prompt. Attach images as editing references. Review the provider, prompt and references before approving each request. Charges may apply.
+
+## Action approvals
+
+Choose **Ask**, **Automatic** or **Custom** beside the composer or in **Configuration → Ember → Approvals**. This preference applies across projects and profiles. Existing settings start in Ask. New installations start in Automatic.
+
+- **Ask** keeps the individual prompts for operations such as saves, compilation and Play.
+- **Automatic** allows routine saves of Ember’s own edits, isolated checks, background Play, shader work and cleanup of unmodified content created by that task. If ownership is uncertain, Ember asks before saving or removing content.
+- **Custom** lets you restrict categories to **Ask once per task**, **Always ask** or **Never allow**. Some actions always need individual review, including external imports, deleting existing content, replacing a scene, overwriting your work and sending image requests.
+
+**Allow once** applies to the displayed action. **Allow for task** covers that category through corrections, pauses and Resume. Build approvals cover the selected destination. The grant expires when work ends, you change model or project, or you close the editor. **Reject** tells Ember to avoid the operation and replan any remaining work. Window permissions still apply.
+
+Review code before approving **Compile and load scripts into the editor**. This compiles all current C# buffers and can run project code with your account permissions. Background checks use a separate process.
+
+## Working alongside Ember
+
+Ember has its own selection and Scene camera. Changes to live objects and open documents appear as they are applied. If a target changes during an approval or edit, Ember must inspect it again. Approvals appear in the conversation. Saving a script or scene can include your unsaved work, so review save requests carefully.
+
+Pause or stop active conversations before changing scenes. Save and Save As stay available. If a paused task belongs to another scene, reopen that scene or choose **Use this scene** to redirect it. You can start your own Play session. Ember waits for it to end before applying editor-only scene edits.
+
+**Automatically compile Ember script changes** in **Configuration → Ember → General** is off by default. When enabled, saving a C# script through Ember checks the current buffers in an isolated process. To attach a new behaviour, use **Compile Scripts** or approve **Compile and load scripts into the editor**. Automatic checks never grant this approval. A Custom policy that restricts isolated C# compilation also disables implicit checks on save. Background builds package saved scenes and published scripts without launching the exported game.
+
+Background Play runs scripts against a private copy of the authored objects and current C# buffers. It advances a bounded number of frames with synthetic input. Pointer coordinates use the top left of the configured Game resolution. The simulation uses project layer names and supports [raycasts](../API/Physics.md) against box, sphere and capsule colliders. Results describe script state and messages. When Game is visible, screenshots show the current editor session, even during a background check. When Game is hidden, the background preview uses the simulated camera and object transforms with the editor’s existing meshes and materials. The worker does not load GPU resources or switch scenes. Mesh queries, [prefab](Prefabs.md) asset loading, primitive creation and runtime material changes require the full editor Play session or exported game. If isolation is unavailable, the check stops. Stop cancels the worker and keeps completed edits.
+
+## Window screenshots
+
+With Ember enabled, type **Take a screenshot of the Scene window** or **Take screenshots of Inspector and Hierarchy**. These direct requests run locally and save PNGs in Ember's Vault. **Take a clean screenshot of the Game viewport** captures the visible game image including its runtime text, gizmos and controls, excluding the editor frame. Scene viewport captures use the clean camera image. Visible panels include their own controls. Shared dock bars are replaced with the panel's own title.
+
+**Take a screenshot of the game scene** shows the Scene viewport while editing and the Game viewport during Play. Name a window explicitly to choose it in either mode. Requested screenshots appear inline. Click an image to zoom or copy it, or use the card to save or import it.
+
+**Show me the screenshot** reuses the latest frame in this conversation. **Show me the last Scene screenshot** selects a specific window. Both run locally and check permissions again. Saved images keep their Vault links across sessions. During visual tasks, Ember keeps the latest internal frame per window in memory for that chat. Compact and Detailed show a clickable preview of the latest internal capture while it is available. Repeated frames share one preview. Click to enlarge, zoom or copy. Asking Ember to show an internal screenshot saves it in the Vault.
+
+During a task, Ember can request full windows or cropped regions for a vision-capable model. Hidden panels use read-only offscreen summaries. These show available content and can differ from the normal panel layout. Hidden Scene and Game views use camera output. Hidden Game previews omit runtime overlays and cannot verify their visibility. Ember identifies the source in the capture result. Capture leaves your tabs, focus and window visibility alone. Capture works during Play without pausing. Each task allows up to 12 captures. An unchanged frame is a successful capture and remaining steps continue. The task history records the panel, mode, native dimensions and time. Ember may reduce the size of the copy sent to the provider.
+
+**Window permission also authorizes sending that panel's visible contents to the selected model.** Ember checks the whole batch and rechecks access before capture and upload. Reusing saved screenshots requires the original permissions. Desktop windows, other applications and unrelated overlays are excluded. Credential fields are masked, and Ember blocks known sensitive text in code, logs and chat. Avoid displaying secrets in permitted panels, especially inside rendered images where text filters cannot detect them.
+
+## Window permissions
+
+Open **View → Settings → Configuration → Ember → Permission** to change individual windows, toggle a whole category or reset the defaults. Permissions apply across projects and profiles for this Windows user. They govern what Ember can use, open or close, including while a window is hidden. You can still use every window yourself.
+
+| Menu | Allowed by default | Off by default |
+| --- | --- | --- |
+| View → Scene & Game | Scene, Game, Hierarchy, Inspector | |
+| View → Development | Library, Code Editor, Console | Ember |
+| View → Settings | | Configuration, Project Settings |
+| Help | | About |
+
+The Ember permission controls conversation management and window visibility. You can still chat when it is off. Configuration access covers a limited set of editor settings. Ember cannot grant itself access or read stored provider keys.
+
+Use a model that supports function calls for editor tasks. Ember checks recognizable requests locally before contacting the provider. For example, asking it to import a model and rotate it with a script while Code Editor is disabled costs no tokens. Other requests may need a model call to plan. Ember checks the declared windows and every operation in the returned batch before starting it. A blocked request lists missing access in chat and the Console. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. Revoking access stops the remaining work and keeps completed changes.
+
+## Data sent to providers
+
+Your selected provider receives your prompt, eligible history and relevant documentation excerpts. When you grant access, a request can also include project files, diagnostics and visible window contents. Use a provider you trust with this data. Window permissions cannot grant a model permission to change the bundled manual.
+
+[Configuration](Configuration.md) · [Troubleshooting](../Troubleshooting/Diagnostics.md)

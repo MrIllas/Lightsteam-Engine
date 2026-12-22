@@ -13,17 +13,6 @@ class MeshRenderer;
 class Shader;
 class Camera;
 
-struct DebugMesh
-{
-	DebugMesh(MeshRenderer* mesh, float4x4 model)
-	{
-		this->mesh = mesh;
-		this->model = model;
-	}
-	MeshRenderer* mesh;
-	float4x4 model;
-};
-
 class Renderer
 {
 public:
@@ -36,24 +25,25 @@ public:
 	void CleanUp();
 
 	void Render(bool game = true);
+    unsigned cleanTarget = 0;
+    Camera* cleanCamera = nullptr;
+    std::queue<ComponentMeshRenderer*> cleanMeshes;
 	void Resize(float2 size);
 
 	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
 
 	void QueueMesh(ComponentMeshRenderer* mesh);
-	void QueueDebug(DebugMesh* mesh);
 
 public:
 	float2 size = {0, 0};
 	int numOfMeshes = 0;
 private:
-	void PreUpdate();
+	void PreUpdate(bool game);
 	void Update(bool game);
 	void PostUpdate();
 
 	//std::vector<MeshRenderer*> meshes;
 	std::queue<ComponentMeshRenderer*> meshes;
-	std::queue<DebugMesh*> debugMeshes;
 
 private:
 	Camera* owner;

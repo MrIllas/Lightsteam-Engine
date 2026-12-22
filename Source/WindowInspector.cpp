@@ -1,8 +1,10 @@
 #include "WindowInspector.h"
+#include "PrefabEditor.h"
 #include "WindowCodeEditor.h"
 
 #include "ModuleScene.h"
 #include "GameObject.h"
+#include "PhysicsQueries.h"
 
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 
@@ -15,7 +17,11 @@ void GameObject::UpdateComponentMenuGUI()
     if (!ImGui::BeginCombo("##add", "Add Component", ImGuiComboFlags_PopupAlignLeft)) return;
     for (int i=TRANSFORM; i<LAST; ++i) {
         auto type=static_cast<CO_TYPE>(i);
-        if (type==SCRIPT) {
+        if (type==COLLIDERS) {
+            ImGui::SeparatorText("Colliders");
+            for (const char* shape : PhysicsQueries::shapes)
+                if (ImGui::Selectable(shape)) PhysicsQueries::add(this,shape);
+        } else if (type==SCRIPT) {
             auto& project=Authoring::project();
             ImGui::SeparatorText("C# scripts");
             for (auto& [name,info]:project.types().items())
@@ -26,7 +32,7 @@ void GameObject::UpdateComponentMenuGUI()
     ImGui::EndCombo();
 }
 
-WindowInspector::WindowInspector(bool enabled) : Window(enabled)
+WindowInspector::WindowInspector(const GameConfig& config) : config(config)
 {
 	name = "Inspector";
 }
@@ -64,6 +70,14 @@ void WindowInspector::Update()
 			{
 				if (go->name.size() == 0) go->name = "NoName";
 			}
+			auto layerName = [&](int i) { return std::to_string(i) + "  " + config.layers.at(i); };
+			if (ImGui::BeginCombo("Layer", layerName(go->layer).c_str()))
+			{
+				for (int i = 0; i < int(config.layers.size()); ++i)
+					if (!config.layers[i].empty() && ImGui::Selectable(layerName(i).c_str(), i == go->layer))
+						go->layer = i;
+				ImGui::EndCombo();
+			}
 			ImGui::EndDisabled();
 
 			if (showDebug)
@@ -77,6 +91,7 @@ void WindowInspector::Update()
 			if (go != sceneInstance->root)
 			{
 				ImGui::BeginDisabled(scene.Playing());
+				PrefabEditor::inspector(*go);
 				for (auto const& component : go->components)
 				{
 					std::string aux = ComponentTypeToString(component.second->type);
@@ -91,7 +106,9 @@ void WindowInspector::Update()
 						aux.erase(0, 8);
 						aux.insert(0, "DELETE##");
 						ImGui::SameLine(windowWidth - 60);
-						if (component.first!=SCRIPT && ImGui::Button(aux.c_str(), ImVec2(0, 0)))
+						bool required = component.first==TRANSFORM && (go->GetComponent(COLLIDERS) ||
+							go->GetComponent(CAMERA) || go->GetComponent(MESH_RENDERER));
+						if (component.first!=SCRIPT && !required && ImGui::Button(aux.c_str(), ImVec2(0, 0)))
 						{
 							go->DeleteComponent(component.second->type);
 							break;

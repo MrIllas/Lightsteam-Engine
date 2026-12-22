@@ -11,7 +11,7 @@ using System.Text.Json.Nodes;
 [assembly:InternalsVisibleTo("Lightsteam.Tools")]
 namespace Lightsteam;
 
-internal static unsafe class NativeBridge
+internal static unsafe partial class NativeBridge
 {
     [ThreadStatic] static delegate* unmanaged[Cdecl]<byte*,nint> native;
     static readonly Lazy<Func<JsonObject,JsonNode>> extension = new(() => {
@@ -95,23 +95,24 @@ internal static class Fields
         return Type.GetTypeCode(t) is >= TypeCode.SByte and <= TypeCode.Decimal ? "number" : "unsupported";
     }
 
-    internal static JsonNode Encode(object value, Type t)
+    internal static JsonNode Encode(object value, Type t,bool live=false)
     {
         if (value==null) return null;
         if (Element(t) is Type e) {
             var array = new JsonArray();
-            foreach (var item in (IEnumerable)value) array.Add(Encode(item,e));
+            foreach (var item in (IEnumerable)value) array.Add(Encode(item,e,live));
             return array;
         }
+        if (live && value is Component { IsValid:false } or GameObject { IsValid:false }) return null;
         // Never feed user types to process-wide serializer caches.
         return value switch {
             Enum v => v.ToString(), GameObject go => go.Id, Behaviour b => b.InstanceId,
-            Component c => c.owner?.Id, Resource r => r.Id,
+            Collider c => c.InstanceId, Component c => c.owner?.Id, Resource r => r.Id,
             _ => Kind(t)=="unsupported" ? null : JsonSerializer.SerializeToNode(value,t)
         };
     }
 
-    static object Decode(JsonNode n,Type t)
+    internal static object Decode(JsonNode n,Type t)
     {
         if (n==null) return null;
         if (Element(t) is Type e) {
@@ -126,9 +127,10 @@ internal static class Fields
         return Kind(t) switch {
             "enum" => Enum.Parse(t,(string)n),
             "object" => GameObject.FindById((string)n),
+            "component" when typeof(Collider).IsAssignableFrom(t) => Collider.Find((string)n),
             "component" => GameObject.FindById((string)n)?.Resolve(t),
             "script" => Session.Live.SingleOrDefault(b=>b.InstanceId==(string)n && t.IsInstanceOfType(b)),
-            "resource" => t==typeof(Texture) ? Texture.Find((string)n) : Resource.Find((string)n),
+            "resource" => t==typeof(Texture) ? Texture.Find((string)n) : t==typeof(Mesh) ? Mesh.Find((string)n) : Resource.Find((string)n),
             "unsupported" => throw new InvalidDataException("Unsupported type "+Name(t)),
             _ => n.Deserialize(t)
         };
@@ -148,7 +150,7 @@ internal static class Fields
     }
 }
 
-internal static class Session
+internal static partial class Session
 {
     static GameContext context;
     static Assembly game;
@@ -157,13 +159,117 @@ internal static class Session
     internal static long Generation;
     internal static readonly List<Behaviour> Live = [];
     static double remainder;
-    static bool quitting;
+    static bool quitting, editor;
+    static string previewPath, editingOwner;
+    static JsonArray stepDrawings;
+    static JsonObject transformChanges;
+
+    internal static bool StageTransform(string id,string op,JsonNode value)
+    {
+        if (previewPath == null) return false;
+        if (id != editingOwner || op is not ("world" or "position" or "rotation" or "orientation" or "euler" or "scale"))
+            throw new InvalidOperationException("Edit gizmos may only change their own transform and serialized fields.");
+        transformChanges[op] = value;
+        return true;
+    }
+
+    static void Draw(Behaviour b, Action callback, string phase)
+    {
+        if (phase == nameof(Behaviour.OnDrawGameGizmos) ? b.gameGizmoFailed : b.gizmoFailed) return;
+        if (callback.Method.DeclaringType == typeof(Behaviour)) return;
+        Invoke(b, () => {
+            bool editing = previewPath != null;
+            var before = new Dictionary<FieldInfo,JsonNode>();
+            if (editing) {
+                editingOwner = b.owner.Id;
+                transformChanges = new JsonObject();
+                foreach (var field in Fields.Of(b.GetType()))
+                    if (Fields.Kind(field.FieldType) != "unsupported")
+                        before[field] = Fields.Encode(field.GetValue(b),field.FieldType);
+            }
+            Gizmos.Begin(new JsonArray(), b.InstanceId + "/" + phase);
+            try {
+                callback();
+                Gizmos.Flush();
+                if (editing && Gizmos.Changed) {
+                    var updates = new JsonObject();
+                    foreach (var (field,old) in before) {
+                        var value = Fields.Encode(field.GetValue(b),field.FieldType);
+                        if (!JsonNode.DeepEquals(value,old)) updates[field.Name] = value;
+                    }
+                    if (updates.Count != 0 || transformChanges.Count != 0)
+                        NativeBridge.Call("gizmoEdit",b.owner.Id,b.InstanceId,
+                            new JsonObject { ["fields"]=updates, ["transform"]=transformChanges });
+                }
+            } finally {
+                Gizmos.End();
+                editingOwner = null;
+                transformChanges = null;
+                foreach (var (field,old) in before)
+                    if (!JsonNode.DeepEquals(Fields.Encode(field.GetValue(b),field.FieldType),old))
+                        field.SetValue(b,Fields.Decode(old,field.FieldType));
+            }
+        },phase);
+    }
+
+    static bool Overrides(Type type,string name) =>
+        type.GetMethod(name,Type.EmptyTypes)?.DeclaringType is Type owner && owner != typeof(Behaviour);
+
+    static void DrawScene(JsonObject request)
+    {
+        if (request["path"] is JsonNode path) {
+            if (previewPath != (string)path) {
+                ClosePreview();
+                previewPath = (string)path;
+                Load(previewPath);
+            }
+            if (request["entries"] is JsonArray entries) {
+                Live.Clear();
+                Generation++;
+                if (entries.Any(item => {
+                    var t = game.GetType((string)item["className"]);
+                    return t != null && (Overrides(t,nameof(Behaviour.OnDrawGizmos)) ||
+                        Overrides(t,nameof(Behaviour.OnDrawGizmosSelected)));
+                })) Bind(entries);
+            }
+        } else if (stepDrawings?.Count > 0) {
+            NativeBridge.Call("gizmoDraw",value:stepDrawings.DeepClone());
+        }
+        for (int i=0,count=Live.Count;i<count;i++) {
+            var b=Live[i];
+            if (b.pendingAwake || !b.on || b.failed || b.gizmoFailed || !b.hasGizmos || !(bool)NativeBridge.Call("eligible", b.owner.Id)) continue;
+            Draw(b,b.OnDrawGizmos,nameof(Behaviour.OnDrawGizmos));
+            if (b.owner.Id == (string)request["selected"])
+                Draw(b,b.OnDrawGizmosSelected,nameof(Behaviour.OnDrawGizmosSelected));
+        }
+    }
+
+    static void ClosePreview()
+    {
+        if (previewPath == null) return;
+        Live.Clear();
+        Generation++;
+        previewPath = null;
+        game = null;
+        assetIds = null;
+        context?.Unload();
+        context = null;
+    }
+
+    static void Load(string path)
+    {
+        context = new GameContext();
+        assetIds = JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(Path.ChangeExtension(path,"types.json")));
+        game = context.Read(path);
+    }
 
     static void Invoke(Behaviour b,Action action,[CallerArgumentExpression("action")]string phase="")
     {
         try { action(); }
         catch (Exception ex) {
-            b.failed=true;
+            if (phase is nameof(Behaviour.OnDrawGizmos) or nameof(Behaviour.OnDrawGizmosSelected)) b.gizmoFailed=true;
+            else if (phase == nameof(Behaviour.OnDrawGameGizmos)) b.gameGizmoFailed=true;
+            else b.failed=true;
             var frames=new JsonArray();
             foreach (var frame in new StackTrace(ex,true).GetFrames())
                 if (frame.GetFileName() is string path && !Path.IsPathRooted(path)) frames.Add(new JsonObject {
@@ -175,7 +281,9 @@ internal static class Session
     }
     static void Sync()
     {
-        foreach (var b in Live) {
+        for (int i=0,count=Live.Count;i<count;i++) {
+            var b=Live[i];
+            if (b.pendingAwake) continue;
             bool eligible = b.on && !b.failed && (bool)NativeBridge.Call("eligible", b.owner.Id);
             if (eligible==b.active) continue;
             b.active=eligible;
@@ -186,13 +294,18 @@ internal static class Session
     static void Phase(string name, Action<Behaviour> action)
     {
         Sync();
-        foreach (var b in Live) {
+        for (int i=0,count=Live.Count;i<count;i++) {
+            var b=Live[i];
             if (!b.active || b.failed) continue;
             if (!b.started) { b.started=true; Invoke(b,b.Start); }
-            if (!b.failed) Invoke(b,()=>action(b),name);
+            if (b.failed) continue;
+            bool drawing = editor && (name is "Update" or "LateUpdate");
+            if (drawing) Gizmos.Begin(stepDrawings);
+            try { Invoke(b,()=>action(b),name); }
+            finally { if (drawing) Gizmos.End(); }
         }
     }
-    static void Bind(JsonArray entries)
+    static void Bind(JsonArray entries,bool pending=false)
     {
         var bindings = new List<(Behaviour,JsonObject)>();
         foreach (var item in entries) {
@@ -202,27 +315,32 @@ internal static class Session
                 Debug.Warning("Missing script "+name+" "+item["instanceId"]);
                 continue;
             }
-            var b=(Behaviour)Activator.CreateInstance(type,true);
-            b.owner = new GameObject((string)item["object"]);
-            b.InstanceId=(string)item["instanceId"];
-            b.on=(bool)item["enabled"];
-            Live.Add(b);
+            Behaviour b;
+            try { b=(Behaviour)Activator.CreateInstance(type,true); }
+            catch (Exception ex) when (previewPath != null) {
+                Debug.Error($"Cannot preview {name}: {ex.GetBaseException().Message}");
+                continue;
+            }
+            Register(b,new GameObject((string)item["object"]),(string)item["instanceId"],(bool)item["enabled"],pending);
             bindings.Add((b,item["fields"].AsObject()));
         }
         foreach (var (b,fields) in bindings) Fields.Bind(b,fields);
-        foreach (var b in Live) Invoke(b,b.Awake);
+        if (previewPath != null || pending) return;
+        foreach (var (b,_) in bindings) Invoke(b,b.Awake);
         Sync();
     }
     static void Remove(Func<Behaviour,bool> match)
     {
         var outgoing = Live.Where(match).ToArray();
         foreach (var b in outgoing) if (b.active) { b.active=false; Invoke(b,b.OnDisable); }
-        foreach (var b in outgoing) { Invoke(b,b.OnDestroy); Live.Remove(b); }
+        foreach (var b in outgoing) { Invoke(b,b.OnDestroy); b.removed=true; Live.Remove(b); }
     }
     [MethodImpl(MethodImplOptions.NoInlining)]
     static void Release()
     {
         quitting=true;
+        deletions.Clear();
+        stepDrawings=null;
         foreach (var b in Live) Invoke(b,b.OnApplicationQuit);
         Remove(_=>true);
         Generation++;
@@ -236,14 +354,17 @@ internal static class Session
     internal static JsonNode Run(JsonObject r)
     {
         switch ((string)r["op"]) {
+            case "gizmos": DrawScene(r); break;
+            case "closePreview": ClosePreview(); break;
             case "start":
-                quitting=false;
+                ClosePreview();
+                editor = (bool?)r["editor"] ?? false;
+                leaving=quitting=false;
+                clock=0;
+                Physics.QueriesHitTriggers=true;
                 Time.Elapsed=Time.DeltaTime=0;
                 remainder=0;
-                context=new GameContext();
-                string path=(string)r["path"];
-                assetIds=JsonSerializer.Deserialize<Dictionary<string,string>>(File.ReadAllText(Path.ChangeExtension(path,"types.json")));
-                game=context.Read(path);
+                Load((string)r["path"]);
                 break;
             case "inspect":
                 var state=new JsonObject();
@@ -257,20 +378,45 @@ internal static class Session
                     state[b.InstanceId]=new JsonObject { ["enabled"]=b.on, ["active"]=b.active, ["failed"]=b.failed, ["values"]=fields };
                 }
                 return state;
-            case "bind": Bind(r["entries"].AsArray()); break;
-            case "leave": Remove(_=>true); Generation++; remainder=0; break;
-            case "remove":
-                var ids=r["ids"].AsArray().Select(n=>(string)n).ToHashSet();
-                Remove(b=>ids.Contains(b.owner.Id));
+            case "bind":
+                Bind(r["entries"].AsArray());
+                return new JsonObject { ["gameGizmos"]=Live.Any(b=>b.hasGameGizmos) };
+            case "leave":
+                leaving=true;
+                stepDrawings=null;
+                deletions.Clear();
+                Remove(_=>true);
+                Generation++;
+                remainder=0;
+                leaving=false;
                 break;
+            case "remove":
+                removing=r["ids"].AsArray().Select(n=>(string)n).ToHashSet();
+                try {
+                    Remove(b=>removing.Contains(b.owner.Id));
+                    deletions.RemoveAll(d=>removing.Contains(d.Target is GameObject go ? go.Id : ((Component)d.Target).owner.Id));
+                } finally { removing=null; }
+                break;
+            case "gameGizmos":
             case "step":
                 float dt=(float)r["delta"];
-                bool tick=(bool)r["tick"];
                 Time.Elapsed=(float)r["elapsed"];
                 Time.DeltaTime=dt;
+                if ((string)r["op"]=="step") clock+=dt;
+                WakeNew();
                 Sync();
-                foreach (var b in Live)
+                for (int i=0,count=Live.Count;i<count;i++) {
+                    var b=Live[i];
                     if (b.active && !b.failed && !b.started) { b.started=true; Invoke(b,b.Start); }
+                }
+                if ((string)r["op"] == "gameGizmos") {
+                    foreach (var b in Live.ToArray())
+                        if (b.active && !b.failed && b.hasGameGizmos)
+                            Draw(b,b.OnDrawGameGizmos,nameof(Behaviour.OnDrawGameGizmos));
+                    break;
+                }
+                if (editor) stepDrawings = new JsonArray();
+                bool tick=(bool)r["tick"];
                 if (!tick) remainder=Math.Min(remainder+dt,8d*Time.FixedDeltaTime);
                 Time.DeltaTime=Time.FixedDeltaTime;
                 if (tick) Phase("FixedUpdate",b=>b.FixedUpdate());
@@ -282,7 +428,8 @@ internal static class Session
                 Phase("Update",b=>b.Update());
                 Phase("LateUpdate",b=>b.LateUpdate());
                 Sync();
-                break;
+                FlushDestruction();
+                return new JsonObject { ["gameGizmos"]=Live.Any(b=>b.hasGameGizmos) };
             case "stop":
                 if (!quitting) Release();
                 break;

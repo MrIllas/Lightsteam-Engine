@@ -18,6 +18,7 @@ public:
 	uint type;
 	std::string strType;
 	std::string name;
+	std::string missingTexture;
 	int index;
 	void* value = nullptr;
 

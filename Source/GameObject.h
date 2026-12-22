@@ -69,7 +69,9 @@ public:
 	std::string name;
 	std::string uuid;
 	bool selected;
+	nlohmann::ordered_json prefab;
 	bool active = true;
+	int layer = 0;
 
 	std::map<CO_TYPE, Component*> components;
 

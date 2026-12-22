@@ -1,11 +1,15 @@
 #include "WindowHierarchy.h"
+#include "PrefabEditor.h"
+#include "ModuleFileSystem.h"
+#include "ProjectFolder.h"
+#include "ImGui/imgui_internal.h"
 #include "WindowCodeEditor.h"
 
 #include "ModuleScene.h"
 #include "ModuleEditor.h"
 #include "GameObject.h"
 
-#include "MeshImporter.h"
+#include "Primitives.h"
 #include "ComponentCamera.h"
 #include "ComponentMeshRenderer.h"
 #include "ComponentTexture.h"
@@ -33,9 +37,21 @@ void WindowHierarchy::Update()
 	{
 		if (sceneInstance->root != nullptr)
 		{
-			DisplayGameObject(sceneInstance->root);
-
-			if (!ScriptUI::scene().Playing()) RightClickMenuContextWindow();
+			auto* hovered = DisplayGameObject(sceneInstance->root);
+			if (dropped)
+			{
+				dropped->SetParent(dropParent);
+				dropped = dropParent = nullptr;
+			}
+			if (!ScriptUI::scene().Playing() && ImGui::BeginPopupContextWindow("HierarchyMenu",
+				ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight))
+			{
+				if (ImGui::IsWindowAppearing()) contextNode = hovered ? hovered->uuid : "";
+				auto* target = contextNode.empty() ? nullptr : Scripts::find(sceneInstance->root, contextNode);
+				if (target || contextNode.empty()) RightClickMenuContent(target);
+				else ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
+			}
 		}
 		
 		
@@ -58,7 +74,30 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 	const bool highlight = go->selected && EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
 	if (highlight)
 		ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-	const bool nodeOpen = ImGui::TreeNodeEx(go->GetUUName().c_str() , nodeFlags, go->name.c_str());
+	if (expandNode == go->uuid)
+	{
+		ImGui::SetNextItemOpen(true);
+		expandNode.clear();
+	}
+	const bool linked = !go->prefab.is_null();
+	const auto pos = ImGui::GetCursorScreenPos();
+	const bool unsaved = go == sceneInstance->root && sceneDirty && sceneDirty();
+	const bool nodeOpen = ImGui::TreeNodeEx(go->GetUUName().c_str(), nodeFlags, "%s%s%s",
+		linked ? "     " : "", go->name.c_str(), unsaved ? "*" : "");
+	if (linked)
+	{
+		const float unit = ImGui::GetFontSize() * .42f;
+		const ImVec2 center(pos.x + ImGui::GetTreeNodeToLabelSpacing() + unit, pos.y + ImGui::GetTextLineHeight()*.5f);
+		auto color = ImGui::GetColorU32(go->prefab.contains("Missing") ? ImGuiCol_PlotHistogram : ImGuiCol_TextLink);
+		auto draw = ImGui::GetWindowDrawList();
+		draw->AddNgon(center,unit,color,6,1.5f);
+		for (int i=0; i<3; ++i)
+		{
+			float angle = i * 2.0943951f;
+			draw->AddLine(center,ImVec2(center.x+cosf(angle)*unit,center.y+sinf(angle)*unit),color);
+		}
+	}
+	if (ImGui::IsItemHovered()) toReturn = go;
 	if (highlight)
 	{
 		ImGui::PopStyleColor();
@@ -66,12 +105,9 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		ImGui::GetWindowDrawList()->AddRectFilled(start, {start.x + 3, ImGui::GetItemRectMax().y},
 			ImGui::GetColorU32(ImGuiCol_TabSelectedOverline));
 	}
-	if (nodeOpen)
+	if (ImGui::IsItemClicked()) GetSelectedNode(go);
+	if (!ScriptUI::scene().Playing())
 	{
-		if (ImGui::IsItemClicked()) { GetSelectedNode(go); }
-		if (ImGui::IsItemHovered()) { toReturn = go; }
-
-		if (!ScriptUI::scene().Playing()) RightClickMenuContextItem(go);
 
 #pragma region Drag n Drop
 		//Drag
@@ -80,8 +116,7 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None))
 			{
 				ImGui::SetDragDropPayload("Nodes", go->uuid.c_str(), go->uuid.size()+1);
-				ImGui::Text(go->name.c_str());
-				dropGO = go;
+				ImGui::TextUnformatted(go->name.c_str());
 				ImGui::EndDragDropSource();
 			}
 		}
@@ -89,16 +124,19 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		//Drop
 		if (ImGui::BeginDragDropTarget())
 		{
+			if (auto payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+				PrefabEditor::drop(static_cast<const char*>(payload->Data),go);
 			if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 			{
-				if (!ScriptUI::scene().Playing()) if (auto node=Scripts::find(sceneInstance->root,static_cast<const char*>(payload->Data))) node->SetParent(go);
-
-				dropGO = nullptr;
+				dropped = Scripts::find(sceneInstance->root,static_cast<const char*>(payload->Data));
+				dropParent = go;
 			}
 			ImGui::EndDragDropTarget();
 		}
 #pragma endregion Drag n Drop
-
+	}
+	if (nodeOpen)
+	{
 		for (int i = 0; i < go->children.size(); ++i)
 		{
 			GameObject* aux = DisplayGameObject(go->children[i]);
@@ -108,36 +146,6 @@ GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
 		ImGui::TreePop();
 	}	
 	return toReturn;
-}
-
-void WindowHierarchy::RightClickMenuContextItem(GameObject* go)
-{
-	if (ImGui::IsPopupOpen("Nodes##Window")) return;
-	if (hoverGO != nullptr && hoverGO != go) return;
-	bool pop = ImGui::BeginPopupContextItem("Nodes##Item", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
-
-	if (pop)
-	{
-		if (hoverGO == nullptr) hoverGO = go;
-		RightClickMenuContent(go);
-		
-		ImGui::EndPopup();
-	}
-
-	if (!ImGui::IsPopupOpen("Nodes##Item")) hoverGO = nullptr;
-}
-
-void WindowHierarchy::RightClickMenuContextWindow()
-{
-	if (ImGui::IsPopupOpen("Nodes##Item")) return;
-
-	bool pop = ImGui::BeginPopupContextWindow("Nodes##Window", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight);
-	if (pop)
-	{
-		RightClickMenuContent(nullptr);
-
-		ImGui::EndPopup();
-	}
 }
 
 void WindowHierarchy::RightClickMenuContent(GameObject* go)
@@ -167,21 +175,25 @@ void WindowHierarchy::RightClickMenuContent(GameObject* go)
 			auxGO->AddChildren(newGO);
 		}
 
-		/*if (ImGui::BeginMenu("Primitive Node"))
-		{
-			if (ImGui::MenuItem("Cube")) MeshImporter::ImportFromProject();
-			if (ImGui::MenuItem("Sphere")) MeshImporter::ImportMesh("Assets/Primitives/Sphere.fbx", auxGO);
-			if (ImGui::MenuItem("Plane")) MeshImporter::ImportMesh("Assets/Primitives/Plane.fbx", auxGO);
-			if (ImGui::MenuItem("Pyramid")) MeshImporter::ImportMesh("Assets/Primitives/Pyramid.fbx", auxGO);
-			if (ImGui::MenuItem("Cylinder")) MeshImporter::ImportMesh("Assets/Primitives/Cylinder.fbx", auxGO);
-			if (ImGui::MenuItem("Capsule")) MeshImporter::ImportMesh("Assets/Primitives/Capsule.fbx", auxGO);
-			ImGui::EndMenu();
-		}*/
-
 		ImGui::EndMenu();
 	}
 
-	if (ImGui::MenuItem("DELETE", 0, false, go == nullptr ? false : true))
+	if (ImGui::BeginMenu("Primitives"))
+	{
+		for (const auto& shape : Primitives::shapes)
+			if (ImGui::MenuItem(shape.name) && Primitives::Place(shape, auxGO))
+				expandNode = auxGO->uuid;
+		ImGui::EndMenu();
+	}
+
+	if (ImGui::MenuItem("Save as Prefab...", nullptr, false, auxGO != sceneInstance->root))
+	{
+		auto fs = FileSystemProperties::Instance();
+		auto folder = fs->currentFolder;
+		PrefabEditor::saveAs(*auxGO, folder && !folder->ReadOnly() ? *folder : *fs->rootFolder);
+	}
+	bool prefabRoot = ScriptUI::scene().editingPrefab && auxGO->parent==sceneInstance->root && sceneInstance->root->children.size()==1;
+	if (ImGui::MenuItem("DELETE", nullptr, false, auxGO != sceneInstance->root && !prefabRoot))
 	{
 		LOG(LOG_TYPE::ATTENTION, "GO '%s' and children deleted.", auxGO->name.c_str());
 		auxGO->DeleteGameObject();

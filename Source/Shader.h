@@ -21,6 +21,7 @@ public:
     bool LoadedCache() const { return loadedCache; }
     void Use();
     void Draw(Graphics::Handle mesh, bool lines);
+    void Draw(Graphics::Handle mesh, Graphics::DrawOptions options) { Graphics::draw(mesh,ID,options,data,textures); }
     void SetBool(const std::string&, bool);
     void SetInt(const std::string&, int);
     void SetFloat(const std::string&, float);

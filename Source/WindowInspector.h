@@ -2,13 +2,14 @@
 #include "Window.h"
 
 class GameObject;
+struct GameConfig;
 struct SceneProperties;
 
 
 class WindowInspector : public Window
 {
 public:
-	WindowInspector(bool enabled = false);
+	explicit WindowInspector(const GameConfig& config);
 	~WindowInspector() override;
 
 	void Start() override;
@@ -23,6 +24,7 @@ private:
 
 private:
 	SceneProperties* sceneInstance = nullptr;
+	const GameConfig& config;
 	bool expandDebug = true;
 };
 

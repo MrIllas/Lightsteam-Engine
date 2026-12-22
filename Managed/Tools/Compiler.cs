@@ -85,7 +85,9 @@ public static class Compiler
             var bases=new List<string>();
             for (var b=t;b!=null;b=b.BaseType) bases.Add(b.FullName);
             classes[t.FullName]=new JsonObject { ["assetId"]=Text(file,"id"), ["path"]=Text(file,"path"),
-                ["fields"]=fields, ["bases"]=Node(bases) };
+                ["fields"]=fields, ["bases"]=Node(bases),
+                ["uniqueBase"]=Session.UniqueBase(t)?.FullName,
+                ["requires"]=Node(t.GetCustomAttributes<RequireComponentAttribute>().Select(a=>a.Type.FullName)) };
         }
         return classes;
     }

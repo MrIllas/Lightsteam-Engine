@@ -14,8 +14,13 @@
 
 class Application;
 class ModuleAI;
+class Camera;
+namespace Ember { struct Executor; }
 
 class Window;
+class WindowAIChat;
+class WindowDocs;
+class ProjectHistory;
 class WindowCodeEditor;
 class WindowProjectSettings;
 
@@ -39,6 +44,18 @@ private:
 
 class ModuleEditor : public Module
 {
+	friend struct EmberEditor;
+    friend struct EmberCapture;
+    void ConnectCapture(Ember::Executor&);
+    void ConnectBackground(Ember::Executor&);
+    struct Perspective {
+        std::string selected;
+        std::shared_ptr<Camera> camera;
+        std::unordered_map<std::string,size_t> objects;
+    };
+    std::unordered_map<int,Perspective> perspectives;
+	friend void EmberEditorTest(Application&,int);
+	void ConnectEmber();
 public:
 	ModuleEditor(Application* app, bool start_enabled = true);
 
@@ -64,6 +81,10 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
+	Window* PanelByTitle(std::string_view title) const;
+	WindowAIChat* ember = nullptr;
+	WindowDocs* docs = nullptr;
+	ProjectHistory* history = nullptr;
 
 	void MainMenuBar();
 	void SubMenuBar();
@@ -76,7 +97,6 @@ private:
 
 private:
 	std::vector<Window*> windows;
-	int windowViewPoolOff;
 	int windowGameCount;
 
 	EditorProperties* eProps = nullptr;

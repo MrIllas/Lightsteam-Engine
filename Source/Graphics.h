@@ -27,6 +27,7 @@ struct Program {
 };
 struct DrawOptions {
     bool lines, wireframe, depth, cull;
+    bool blend = false;
 };
 struct VertexData {
     float position[3], normal[3], uv[2];
@@ -48,12 +49,15 @@ void present(ImDrawData*, Handle gameTarget = 0);
 void initUI();
 void shutdownUI();
 Handle createMesh(const VertexData*, size_t, const uint32_t*, size_t);
+void streamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices);
 Handle createTexture(int width, int height, const void* rgba, bool nearest = false);
 Handle createTarget(int width, int height);
 void destroy(Handle);
 uint64_t uiTexture(Handle);
 uint32_t readCenter(Handle);
 bool hasImageDetail(Handle);
+std::vector<uint8_t> captureCamera(Handle, int& width, int& height);
+std::vector<uint8_t> capturePanel(ImDrawData&, int width, int height);
 bool isTexture(Handle);
 void beginTarget(Handle, bool empty = false);
 void endTarget();

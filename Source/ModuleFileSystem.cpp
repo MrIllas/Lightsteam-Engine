@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "GameConfig.h"
+#include "EmberPaths.h"
 #include "ModuleFileSystem.h"
 #include <SDL3/SDL.h>
 
@@ -69,6 +70,8 @@ bool ModuleFileSystem::Init()
 
 	fsProps->rootFolder = new ProjectFolder("Assets", "Assets", nullptr);
 	ProjectManager::Init(*fsProps->rootFolder);
+	fsProps->packagesFolder = new ProjectFolder("Packages", "Packages", nullptr);
+	ProjectManager::FolderSystemUpdate(fsProps->packagesFolder, true);
 
 	return true;
 }
@@ -81,6 +84,7 @@ bool ModuleFileSystem::CleanUp()
 
 
 	if (fsProps && fsProps->rootFolder != nullptr) RELEASE(fsProps->rootFolder);
+	if (fsProps && fsProps->packagesFolder != nullptr) RELEASE(fsProps->packagesFolder);
 	RELEASE(fsProps);
 
 	RELEASE(textImp);
@@ -110,6 +114,12 @@ UpdateStatus ModuleFileSystem::PostUpdate()
 
 void ModuleFileSystem::DragAndDrop(std::string path)
 {
+	if (onDrop) onDrop();
+	if (Ember::vaultPath(path)) {
+		LOG(LOG_TYPE::ATTENTION, "Use Import to Library in Ember's Vault.");
+		return;
+	}
+	if (fsProps->currentFolder->ReadOnly()) return;
 	std::string extension = "";
 
 	//Find last dot
@@ -118,7 +128,22 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 	if (pos != std::string::npos)
 		extension = path.substr(pos + 1);
 
-	switch (str2int(extension.c_str()))
+	if (IsEditorDocument(ModuleResources::GetResourceType(extension)))
+	{
+		const auto nativePath = [](const std::string& value) {
+			return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(value.data()), value.size()));
+		};
+		const auto source = nativePath(path);
+		const auto target = nativePath(fsProps->currentFolder->path) / source.filename();
+		std::error_code error;
+		if (std::filesystem::exists(target.wstring() + L".meta", error) || error ||
+			!std::filesystem::copy_file(source, target, error))
+		{
+			LOG(LOG_TYPE::ERRO, "Cannot import document. Check the file and destination name.");
+			return;
+		}
+	}
+	else switch (str2int(extension.c_str()))
 	{
 		case str2int("cs"):
 		case str2int("fbx"):

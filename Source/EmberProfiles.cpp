@@ -31,7 +31,8 @@ namespace Ember
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Profile, id, name, provider, endpoint, model, maxTokens,
         temperature, reasoning, stream, timeout, hasKey)
     NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Usage, input, output, cached, reasoning)
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageOptions, profile, model, size, quality, count, transparent, comfy)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs)
 }
 
 namespace
@@ -108,6 +109,18 @@ namespace
     }
 }
 
+namespace Ember
+{
+    void saveSkillSettings(const fs::path& path,const std::string& data,std::string& revision)
+    {
+        PreferenceLock lock;
+        if (fs::exists(path) ? GameFiles::read(path)!=revision : !revision.empty())
+            throw std::runtime_error("Skill settings changed in another editor. Refresh and try again.");
+        GameFiles::replace(path,data);
+        revision=data;
+    }
+}
+
 Secret::~Secret()
 {
     SecureZeroMemory(value.data(), value.size());
@@ -126,14 +139,38 @@ bool ModuleAI::Init()
             if (!path) throw std::runtime_error("No preference directory.");
             directory = std::filesystem::path(reinterpret_cast<const char8_t*>(path.get()));
         }
+        skills.open(directory, GameFiles::binaries() / "Resources/Defaults/skills");
         const auto file = directory / "ember.json";
         if (std::filesystem::exists(file)) {
             const auto data = GameFiles::read(file);
             const auto json = Json::parse(data);
             Settings loaded{json.at("enabled"), json.at("active"), json.at("profiles")};
+            // Pre-existing profiles retain per-action prompts until explicitly switched.
+            const int mode = json.value("approvalMode", 0);
+            loaded.approvals.mode = mode >= 0 && mode <= 2 ? ApprovalMode(mode) : ApprovalMode::Ask;
+            loaded.verbosity = Verbosity(std::clamp(json.value("verbosity",1),0,2));
+            if (json.contains("actionPolicies")) {
+                auto& policies = json.at("actionPolicies");
+                for (auto& rule : approvalRules) {
+                    const int value = policies.value(rule.key,int(rule.minimum));
+                    loaded.approvals.custom[rule.key] = value >= int(rule.minimum) && value <= int(Policy::Deny)
+                        ? Policy(value) : Policy::Ask;
+                }
+            }
+            loaded.images = json.value("images", ImageOptions{});
+            loaded.automaticCompilation = json.value("automaticCompilation", false);
+            loaded.correctionLimit = std::clamp(json.value("correctionLimit",3),0,10);
+            loaded.requestLimit = std::max(1, json.value("requestLimit", 20));
+            if (json.contains("permissions")) {
+                const auto& grants = json.at("permissions");
+                loaded.permissions = 0;
+                for (auto panel : panels)
+                    if (grants.value(panel.title, false)) loaded.permissions |= panel.bit;
+            }
             for (size_t i = 0; i < loaded.profiles.size(); ++i) {
                 auto& profile = loaded.profiles[i];
                 const auto& entry = json.at("profiles")[i];
+                if (entry.contains("inputOverrides")) entry.at("inputOverrides").get_to(profile.inputOverrides);
                 if (entry.contains("modelInfo")) {
                     auto models = std::make_shared<Models>();
                     (*models)[profile.model] = entry.at("modelInfo").get<ModelInfo>();
@@ -182,13 +219,19 @@ try
     // Keep only the selected model's last known details between sessions.
     for (size_t i = 0; i < next.profiles.size(); ++i) {
         const auto& p = next.profiles[i];
+        if (!p.inputOverrides.empty()) profiles[i]["inputOverrides"] = p.inputOverrides;
         if (!p.models || !p.models->contains(p.model)) continue;
         // A refresh can change supported effort levels before the user applies
         // a new choice. An unrelated settings save must still be loadable.
         if (!p.reasoning.empty() && !std::ranges::contains(reasoningOptions(p), p.reasoning)) continue;
         profiles[i]["modelInfo"] = p.modelInfo();
     }
-    auto data = Json{{"enabled", next.enabled}, {"active", next.active}, {"profiles", std::move(profiles)}}.dump(2);
+    Json grants;
+    for (auto panel : panels) grants[panel.title] = (next.permissions & panel.bit) != 0;
+    auto data = Json{{"enabled", next.enabled}, {"active", next.active}, {"profiles", std::move(profiles)},
+                     {"approvalMode",int(next.approvals.mode)},{"actionPolicies",next.approvals.custom},
+                     {"verbosity",int(next.verbosity)},{"automaticCompilation",next.automaticCompilation},{"requestLimit",next.requestLimit},
+                     {"correctionLimit",next.correctionLimit},{"images",next.images},{"permissions", std::move(grants)}}.dump(2);
     const auto* old = changed ? find(changed->id) : nullptr;
     const bool replacing = !newKey.empty();
     const bool removing = old && old->hasKey && (clearKey || !changed->hasKey ||
@@ -215,6 +258,57 @@ try
 catch (const std::exception&)
 {
     return "Could not save Ember preferences. Check file access and Windows Credential Manager.";
+}
+
+std::string ModuleAI::setImages(ImageOptions options)
+{
+    auto next = settings;
+    next.images = std::move(options);
+    return configurationResult("Saving image settings",commit(std::move(next)));
+}
+
+std::string ModuleAI::setApprovals(Approvals value)
+{
+    auto next = settings;
+    next.approvals = std::move(value);
+    return configurationResult("Saving action approvals", commit(std::move(next)));
+}
+
+std::string ModuleAI::setVerbosity(Verbosity value)
+{
+    auto next = settings;
+    next.verbosity = value;
+    return configurationResult("Saving chat view", commit(std::move(next)));
+}
+
+std::string ModuleAI::setAutomaticCompilation(bool value)
+{
+    auto next = settings;
+    next.automaticCompilation = value;
+    return configurationResult("Saving automatic compilation", commit(std::move(next)));
+}
+
+std::string ModuleAI::setCorrectionLimit(int value)
+{
+    auto next = settings;
+    next.correctionLimit = std::clamp(value,0,10);
+    return configurationResult("Saving correction limit", commit(std::move(next)));
+}
+
+std::string ModuleAI::setRequestLimit(int value)
+{
+    auto next = settings;
+    next.requestLimit = std::max(1, value);
+    return configurationResult("Saving task request limit", commit(std::move(next)));
+}
+
+std::string ModuleAI::setPermissions(Permissions value)
+{
+    auto next = settings;
+    next.permissions = value;
+    auto error = commit(std::move(next));
+    if (!error.empty()) settings.permissions &= value; // Revocations still apply to this session.
+    return configurationResult("Saving permissions", std::move(error));
 }
 
 std::string ModuleAI::enable(bool value)

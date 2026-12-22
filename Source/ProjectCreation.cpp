@@ -146,8 +146,12 @@ fs::path Projects::create(const fs::path& directory, const std::string& name)
     populateEmptyFolder(directory, [&](const fs::path& root)
     {
         fs::create_directory(root / "Assets");
+        fs::create_directories(root / "Ember's Vault/Generated");
+        fs::create_directories(root / "Ember's Vault/Attachments");
+        GameFiles::write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
         GameFiles::write(root / settings.game.scenes.front(), mainScene().dump(4));
         GameFiles::write(root / "BuildSettings.json", Json(settings).dump(2));
+        GameFiles::write(root / "AGENTS.md", "");
         writeManifest(root, name);
     });
 

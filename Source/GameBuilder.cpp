@@ -1,7 +1,10 @@
 #include "GameBuilder.h"
+#include "Primitives.h"
+#include "EmberPaths.h"
 #include "Authoring.h"
 #include "GameArchive.h"
 #include "SceneFormat.h"
+#include "Prefabs.h"
 #include "Resource.h"
 #include "Component.h"
 #include "Shader.h"
@@ -39,6 +42,17 @@ class Exporter {
     GameArchive archive;
     std::map<std::string, Asset> assets;
     Json database = Json::object();
+    const Authoring::Project* scripting = nullptr;
+    std::set<std::string> packingPrefabs;
+
+    Prefabs::Reader prefabSource = [this](const std::string& id) -> Json {
+        auto it = assets.find(id);
+        if (it==assets.end() || it->second.type!=Type::PREFAB)
+            throw std::runtime_error("Missing prefab " + id);
+        auto& path = it->second.source;
+        auto file = projectFile(path,path.starts_with("Packages/") ? "Packages" : "Assets");
+        return Json::parse(GameFiles::read(file)).at("GameObjects");
+    };
 
     void registerAsset(const std::string& id, const Asset& asset)
     {
@@ -47,10 +61,10 @@ class Exporter {
             throw std::runtime_error("Invalid or duplicate resource UUID: " + id + " in " + asset.source);
     }
 
-    void indexAssets()
+    void indexAssets(const fs::path& folder)
     {
-        if (!fs::exists("Assets")) return;
-        for (auto& entry : fs::recursive_directory_iterator("Assets")) {
+        if (!fs::exists(folder)) return;
+        for (auto& entry : fs::recursive_directory_iterator(folder)) {
             auto path = entry.path();
             if (path.extension() != ".meta" || !entry.is_regular_file()) continue;
             auto source = path;
@@ -59,7 +73,7 @@ class Exporter {
             try {
                 auto meta = Json::parse(GameFiles::read(path));
                 auto type = meta.at("Type").get<Type>();
-                if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT) continue;
+                if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT || IsEditorDocument(type)) continue;
                 auto id = meta.at("UUID").get<std::string>();
                 registerAsset(id, {type, source.generic_string(), meta.at("Project Filepath"),
                     meta.value("Name", ""), meta.value("Version", ""), ""});
@@ -76,6 +90,7 @@ class Exporter {
     void collect(const Json& objects)
     {
         for (auto& node : objects) {
+            if (node.contains("Prefab")) include(node.at("Prefab").at("Asset"), Type::PREFAB);
             for (auto& c : node.at("Components")) {
                 switch (c.at("Type").get<int>()) {
                 case MESH_RENDERER: {
@@ -108,8 +123,22 @@ class Exporter {
         if (database.contains(id)) return;
         try {
             std::string bytes, path;
-            if (asset.type != Type::SHADER) bytes = GameFiles::read(projectFile(asset.project, "Project"));
+            if (asset.type != Type::SHADER && asset.type != Type::PREFAB) bytes = GameFiles::read(projectFile(asset.project, "Project"));
             switch (asset.type) {
+            case Type::PREFAB: {
+                if (!packingPrefabs.insert(id).second) return;
+                auto rows = Prefabs::resolve(id,prefabSource);
+                auto result = scripting->validate(rows,[&](std::string dependency, Type expected) {
+                    include(dependency,expected);
+                });
+                if (!result.ok) throw std::runtime_error(result.message());
+                collect(rows);
+                Prefabs::stripLinks(rows);
+                path = "Prefabs/" + id + ".prefab";
+                bytes = Json{{"GameObjects",rows}}.dump();
+                packingPrefabs.erase(id);
+                break;
+            }
             case Type::MODEL: {
                 path = "Models/" + id + ".mdl";
                 auto model = Json::parse(bytes);
@@ -156,9 +185,11 @@ class Exporter {
 public:
     Exporter(const fs::path& data, bool compress) : archive(data, compress) {}
 
-    void run(const GameBuilder::Settings& settings, const fs::path& data)
+    void run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
     {
-        indexAssets();
+        scripting = &scripts;
+        indexAssets("Assets");
+        indexAssets("Packages");
         GameConfig game = settings.game;
         std::erase_if(game.scenes, [&](const std::string& path) {
             return std::find(settings.disabledScenes.begin(), settings.disabledScenes.end(), path)
@@ -171,12 +202,14 @@ public:
                 auto file = projectFile(path, "Project/Scenes");
                 if (file.extension() != ".sc") throw std::runtime_error("Expected a .sc scene.");
                 auto scene = Json::parse(GameFiles::read(file));
+                Prefabs::refresh(scene.at("GameObjects"),true,prefabSource);
                 SceneFormat::validate(scene, true);
-                auto result=Authoring::project().validate(scene.at("GameObjects"),[&](std::string id,bool texture){
-                    include(id,texture ? Type::TEXTURE : Type::UNKNOWN);
+                auto result=scripts.validate(scene.at("GameObjects"),[&](std::string id,Type expected){
+                    include(id,expected);
                 });
                 if (!result.ok) throw std::runtime_error(result.message());
                 collect(scene.at("GameObjects"));
+                Prefabs::stripLinks(scene.at("GameObjects"));
                 auto name = "Scenes/" + file.filename().generic_string();
                 if (!paths.insert(name).second) throw std::runtime_error("Duplicate scene filename.");
                 archive.add(name, scene.dump());
@@ -185,9 +218,18 @@ public:
                 throw std::runtime_error(path + ": " + e.what());
             }
         }
+        for (const auto& [id,asset] : assets) {
+            if (asset.type!=Type::MESH && asset.type!=Type::MATERIAL) continue;
+            const fs::path file=asset.source;
+            if (file.parent_path()!=Primitives::folder) continue;
+            include(id,asset.type);
+            database[id]["primitive"]=file.filename().generic_string();
+        }
         for (auto& id : settings.include) include(id, Type::UNKNOWN);
         archive.add("Shaders/Base.lssbin", Shader::PackProgram(
             Graphics::compile(InEngineShaders::baseVertex, InEngineShaders::baseFragment)));
+        archive.add("Shaders/Gizmos.lssbin", Shader::PackProgram(
+            Graphics::compile(InEngineShaders::gizmoVertex, InEngineShaders::gizmoFragment)));
         archive.add("ResourceDatabase.json", database.dump());
         archive.finish();
         Json manifest = game;
@@ -199,6 +241,8 @@ public:
 // Convert the ICO directory into a Windows group resource with one RT_ICON per image.
 void setIcon(const fs::path& exe, const fs::path& icon)
 {
+    for (const auto& part:fs::weakly_canonical(fs::absolute(icon)))
+        if (!_wcsicmp(part.c_str(),L"Ember's Vault")) throw std::runtime_error("Import the icon into the Library first.");
     auto file = GameFiles::read(icon);
     auto word = [&](size_t i) { uint16_t n; memcpy(&n, file.data() + i, 2); return n; };
     auto dword = [&](size_t i) { uint32_t n; memcpy(&n, file.data() + i, 4); return n; };
@@ -239,12 +283,19 @@ fs::path GameBuilder::build(const Settings& settings)
     auto& scripts=Authoring::project();
     auto compiled=scripts.verify();
     if (!compiled.ok) throw std::runtime_error(compiled.message());
+    return package(settings,scripts,{});
+}
+
+fs::path GameBuilder::package(const Settings& settings,const Authoring::Project& scripts,std::stop_token stop)
+{
+    settings.game.validate();
     if (settings.output.empty()) throw std::runtime_error("Select an output folder.");
     auto output = fs::weakly_canonical(fs::absolute(settings.output));
-    for (auto folder : {"Assets", "Project"}) {
+    if (Ember::vaultPath(output)) throw std::runtime_error("Choose an output folder outside Ember's Vault.");
+    for (auto folder : {"Assets", "Packages", "Project"}) {
         auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute(folder)));
         if (!relative.empty() && *relative.begin() != "..")
-            throw std::runtime_error("Choose an output folder outside Assets and Project.");
+            throw std::runtime_error("Choose an output folder outside Assets, Packages and Project.");
     }
     fs::create_directories(output);
     auto staging = output / (".lightsteam-" + LS_UUID::Generate());
@@ -276,7 +327,9 @@ fs::path GameBuilder::build(const Settings& settings)
             }
         }
         auto data = staging / "Game_Data";
-        Exporter(data, settings.game.compressed).run(settings, data);
+        if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
+        Exporter(data, settings.game.compressed).run(settings, data, scripts);
+        if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
         // Keep previous exports intact, including any saves or files the user added.
         auto target = output / settings.game.product;
         for (int i = 2; fs::exists(target); ++i)

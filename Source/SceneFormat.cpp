@@ -1,6 +1,8 @@
 #include "SceneFormat.h"
 #include "Component.h"
 #include "GameObject.h"
+#include "PhysicsQueries.h"
+#include "Prefabs.h"
 #include "LSUUID.h"
 #include <map>
 #include <set>
@@ -16,6 +18,9 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
     for (const auto& object : objects) {
         auto id = object.at("UUID").get<std::string>();
         auto name = object.at("Name").get<std::string>();
+        if (object.contains("Layer") && (!object.at("Layer").is_number_integer() ||
+            object.at("Layer") < 0 || object.at("Layer") > 31))
+            throw std::runtime_error(name + " has an invalid layer.");
         if (ids.empty() ? object.contains("Parent_UUID") : !ids.contains(object.value("Parent_UUID", "")))
             throw std::runtime_error(name + " has an invalid parent.");
         if (id.empty() || !ids.insert(id).second) throw std::runtime_error("Duplicate or empty object UUID on " + name);
@@ -26,6 +31,14 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
             int type = component.at("Type");
             if (type <= NONE || type >= LAST || !types.insert(type).second)
                 throw std::runtime_error(name + " has a duplicate or unknown component.");
+            if (type == COLLIDERS) {
+                if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid colliders on " + name);
+                for (auto& entry : component.at("Entries")) {
+                    auto shape = entry.get<QueryCollider>();
+                    if (shape.instanceId.empty() || !instances.insert(shape.instanceId).second)
+                        throw std::runtime_error("Duplicate or empty collider ID on " + name);
+                }
+            }
             if (type == SCRIPT) {
                 if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid scripts on " + name);
                 for (auto& entry : component.at("Entries")) {
@@ -48,7 +61,7 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
                 }
             }
         }
-        if ((types.contains(CAMERA) || types.contains(MESH_RENDERER)) && !types.contains(TRANSFORM))
+        if ((types.contains(CAMERA) || types.contains(MESH_RENDERER) || types.contains(COLLIDERS)) && !types.contains(TRANSFORM))
             throw std::runtime_error(name + " needs a transform.");
     }
     if (requireCamera && cameras != 1) throw std::runtime_error("Select exactly one active main camera.");
@@ -62,18 +75,22 @@ std::unique_ptr<GameObject> SceneFormat::instantiate(const nlohmann::ordered_jso
     std::map<std::string,std::string> fresh;
     if (instance) for (auto& o : objects) {
         fresh[o.at("UUID")] = LS_UUID::Generate();
-        for (auto& c : o.at("Components")) if (c.at("Type")==SCRIPT)
-            for (auto& e : c.at("Entries")) fresh[e.at("instanceId")] = LS_UUID::Generate();
+        for (auto& c : o.at("Components")) {
+            if (c.contains("UUID")) fresh[c.at("UUID")] = LS_UUID::Generate();
+            if (c.at("Type")==SCRIPT || c.at("Type")==COLLIDERS)
+                for (auto& e : c.at("Entries")) fresh[e.at("instanceId")] = LS_UUID::Generate();
+        }
     }
     for (auto& object : objects) {
         auto node = std::make_unique<GameObject>("", false);
         nlohmann::JsonData data;
         data.data = object;
         if (instance) for (auto& c : data.data["Components"]) {
-            c["UUID"] = LS_UUID::Generate();
-            if (c.at("Type")!=SCRIPT) continue;
+            c["UUID"] = c.contains("UUID") ? fresh.at(c.at("UUID")) : LS_UUID::Generate();
+            if (c.at("Type")!=SCRIPT && c.at("Type")!=COLLIDERS) continue;
             for (auto& e : c["Entries"]) {
                 e["instanceId"] = fresh.at(e.at("instanceId"));
+                if (c.at("Type")==COLLIDERS) continue;
                 auto remap = [&](auto& self, auto& v) -> void {
                     if (v.is_array()) for (auto& item : v) self(self,item);
                     if (v.is_string() && fresh.contains(v)) v = fresh.at(v);
@@ -82,6 +99,7 @@ std::unique_ptr<GameObject> SceneFormat::instantiate(const nlohmann::ordered_jso
                     if (field.value("reference",false)) remap(remap,field["value"]);
             }
         }
+        if (instance) Prefabs::remapLink(data.data,fresh);
         node->Load(data);
         byId.emplace(node->uuid, node.get());
         if (instance) node->uuid = fresh.at(node->uuid);

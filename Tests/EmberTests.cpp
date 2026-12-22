@@ -103,6 +103,65 @@ static void testCredentials(const fs::path& directory)
     assert(ai.remove(p.id).empty());
 }
 
+static void testSkills(const fs::path& dir)
+{
+    auto root=dir/"skill-test";
+    auto library=root/"defaults";
+    auto prefs=root/"prefs";
+    auto file=library/"guidance/SKILL.md";
+    auto source=root/"import";
+    std::string header="---\nname: guidance\ndescription: Help with levels\n---\n";
+    GameFiles::write(file,header+"original");
+    Skills skills;
+    skills.open(prefs,library);
+    auto item=skills.entries.at("guidance");
+    assert(item.available() && item.bundled && !item.automatic && skills.concurrency==3);
+    auto rejects=[](auto action) {
+        try { action(); } catch (const std::exception&) { return true; }
+        return false;
+    };
+    assert(rejects([&]{skills.remove(item.name);}));
+    GameFiles::write(source/"SKILL.md",header+"replacement");
+    GameFiles::write(source/"templates/sample.md","sample");
+    GameFiles::write(source/"scripts/tool.py","print('never executed')");
+    auto custom=inspectSkill(source);
+    assert(custom.scripts && rejects([&]{skills.install(custom,false);}));
+    skills.install(custom,true);
+    auto& installed=skills.entries.at(item.name);
+    assert(installed.available() && !installed.bundled && installed.files.at("templates/sample.md")=="sample");
+    installed.automatic=true;
+    skills.concurrency=2;
+    skills.save();
+    Skills reopened;
+    reopened.open(prefs,library);
+    assert(reopened.entries.at(item.name).automatic && reopened.concurrency==2);
+    GameFiles::write(prefs/"skills/guidance/templates/sample.md","changed");
+    reopened.refresh(true);
+    assert(!reopened.entries.at(item.name).trusted);
+    assert(reopened.pinned(item.name,custom.revision).files.at("templates/sample.md")=="sample");
+    reopened.remove(item.name);
+    assert(reopened.entries.at(item.name).bundled && GameFiles::read(file)==header+"original");
+    reopened.setProject(root);
+    assert(fs::exists(root/"AGENTS.md") && reopened.agents.empty());
+    reopened.saveProject("","Use $guidance");
+    assert(reopened.projectTrusted);
+    GameFiles::write(root/"AGENTS.md","External");
+    assert(rejects([&]{reopened.saveProject("Use $guidance","conflicting draft");}));
+    assert(!reopened.projectTrusted && reopened.agents=="External");
+    reopened.trustProject("External");
+    skills.setProject(root);
+    assert(!skills.projectTrusted);
+    Skills next;
+    next.open(prefs,library);
+    next.setProject(root);
+    assert(next.projectTrusted);
+    GameFiles::write(source/"SKILL.md","---\nname: ../bad\ndescription: bad\n---\ninvalid");
+    assert(rejects([&]{inspectSkill(source);}));
+    assert(skillNames("Use $guidance @second mail@host $20",true).size()==2);
+    assert(skillNames("Use $guidance @second",false).size()==1);
+}
+
+void testVault(const std::filesystem::path&);
 int main()
 {
     setvbuf(stdout, nullptr, _IONBF, 0);
@@ -114,6 +173,8 @@ int main()
     assert(fs::create_directory(directory));
     testProtocol();
     puts("Provider fixtures passed");
+    testSkills(directory);
+    puts("Skill import, trust, snapshots, restoration and conflict protection passed");
     testProfiles(directory);
     puts("Profile persistence and validation passed");
     testSettingsUI(directory);
@@ -126,6 +187,9 @@ int main()
     puts("Composer and profile switching passed");
     testTransport(directory);
     puts("HTTP streaming, cancellation and usage passed");
+    try { testVault(directory); }
+    catch (const std::exception& e) { fprintf(stderr,"Vault test error: %s\n",e.what());return 1; }
+    puts("Vault persistence, sharing, recovery, versions and attachments passed");
     testCredentials(directory);
     puts("Disposable credential round trip passed");
     Loggs::Delete();

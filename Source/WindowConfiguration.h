@@ -2,6 +2,7 @@
 #include <array>
 #include "WindowSettings.h"
 #include "EmberSettings.h"
+#include "EmberSkillUI.h"
 
 #include "Globals.h"
 
@@ -16,11 +17,12 @@ class WindowConfiguration : public WindowSettings
 {
 public:
 	explicit WindowConfiguration(ModuleAI& ai, bool enabled = false);
-	void OpenEmber() { OpenCategory("Ember"); }
+	void OpenEmber() { OpenCategory("General"); }
 	static void DrawFrameLimit(Time& settings);
 
 private:
 	EmberSettings ember;
+	Ember::SkillSettings skills;
 	void DrawHistory();
 	void DrawTheme();
 	void DrawCamera();

@@ -7,6 +7,11 @@
 #include "FrameBuffer.h"
 #include "GameConfig.h"
 #include "imgui.h"
+#include "ImGui/imgui_impl_sdl3.h"
+#include "ImGui/imgui_impl_vulkan.h"
+#include "ImGuizmo/ImGuizmo.h"
+#include "Gizmos/Gizmos.h"
+#include "ScriptRuntime.h"
 
 #include "ComponentCamera.h"
 #include "ShaderManager.h"
@@ -66,6 +71,33 @@ bool ModuleRenderer3D::Init()
     return true;
 }
 
+static void DrawPlayerGizmos(Camera& camera)
+{
+    if (!ImGui::GetCurrentContext()) {
+        ImGui::CreateContext();
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+        Graphics::initUI();
+        Gizmos::InitPlayer();
+    }
+    ImGui_ImplVulkan_NewFrame();
+    ImGui_ImplSDL3_NewFrame();
+    ImGui::NewFrame();
+    ImGuizmo::BeginFrame();
+
+    auto size = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowPos({0,0});
+    ImGui::SetNextWindowSize(size);
+    ImGui::Begin("##Game", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
+        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+    auto image = camera.renderer->GetFrameBufffer()->GetTextureBuffer();
+    ImGui::GetWindowDrawList()->AddImage((ImTextureID)image, {0,0}, size, {0,1}, {1,0});
+    if (size.x > 0 && size.y > 0)
+        Scripts::drawGameGizmos(camera, 0, 0, size.x, size.y, true);
+    ImGui::End();
+    ImGui::Render();
+}
+
 UpdateStatus ModuleRenderer3D::PreUpdate()
 {
     if (App->game) {
@@ -81,6 +113,8 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
     if (App->editor && size_t(cProps->mainCameraId)<cProps->gameCameras.size())
         cProps->gameCameras[cProps->mainCameraId]->SyncTransform();
     Graphics::beginFrame();
+    if (App->game && Scripts::hasGameGizmos())
+        DrawPlayerGizmos(cProps->gameCameras[cProps->mainCameraId]->camera);
     return UPDATE_CONTINUE;
 }
 
@@ -94,13 +128,19 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
             target = renderer->GetFrameBufffer()->texture();
         }
     }
-    Graphics::present(App->editor ? ImGui::GetDrawData() : nullptr, target);
+    Graphics::present(App->editor || Scripts::hasGameGizmos() ? ImGui::GetDrawData() : nullptr, target);
+    if (afterPresent) afterPresent();
 	return UPDATE_CONTINUE;
 }
 
 // Called before quitting
 bool ModuleRenderer3D::CleanUp()
 {
+    if (App->game && ImGui::GetCurrentContext()) {
+        Gizmos::Shutdown();
+        Graphics::shutdownUI();
+        ImGui::DestroyContext();
+    }
 	//Render Properties Struct singleton
 	RELEASE(rProps->worldLight);
 	RenderProperties::Delete();

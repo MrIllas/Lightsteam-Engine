@@ -11,6 +11,7 @@ enum CO_TYPE
 	CAMERA,
 	TESTING,
 	SCRIPT,
+	COLLIDERS,
 	LAST
 };
 
@@ -24,6 +25,7 @@ inline const char* ComponentTypeToString(CO_TYPE type)
 		case CAMERA: return "Camera";
 		case TESTING: return "Testing";
 		case SCRIPT: return "Script";
+		case COLLIDERS: return "Colliders";
 		default: return "Unknown";
 	}
 }

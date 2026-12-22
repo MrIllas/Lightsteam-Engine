@@ -23,10 +23,11 @@ public:
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 
-	void Render(Shader* shader, Shader* debugShader, Camera* camera, bool game);
+	void Render(Shader* shader, Shader* debugShader, Camera* camera, bool game, const float4x4* pose = nullptr);
 
-	/*MeshRenderer* GetMesh();*/
+	ResourceMesh* Resource() const { return resource; }
 	void SetResourceMesh(ResourceMesh* mesh);
+	void AssignMesh(const std::string& id);
 
 	OBB& GetOBB() { return obb; }
 	AABB& GetAABB() { return aabb; }
@@ -37,6 +38,7 @@ private:
 
 private:
 	ResourceMesh* resource = nullptr;
+	std::string missingMesh, missingModel;
 	OBB obb;
 	AABB aabb;
 

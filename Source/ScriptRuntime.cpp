@@ -1,5 +1,9 @@
 #include "Application.h"
 #include "ScriptRuntime.h"
+#include "RuntimeObjects.h"
+#include "PhysicsQueries.h"
+#include "PlayerAPI.h"
+#include "Gizmos/Gizmos.h"
 #include "ModuleScene.h"
 #include "ModuleInput.h"
 #include "ModuleResources.h"
@@ -18,6 +22,7 @@
 #include <thread>
 
 namespace Scripts {
+const Json* syntheticInput = nullptr;
 bool gameFocused = false;
 Json messages = Json::array();
 namespace {
@@ -27,6 +32,11 @@ std::vector<std::unique_ptr<GameObject>> created;
 std::vector<std::pair<std::string,std::string>> parents;
 std::vector<std::string> destroyed;
 bool ending = false;
+bool gameGizmos = false, nextGameGizmos = false, consumedLeft = false;
+Json pausedDrawings = Json::array();
+std::string previewAssembly;
+Json previewEntries;
+const GizmoFields* editFields = nullptr;
 
 GameObject* root() { return SceneProperties::Instance()->root; }
 
@@ -38,11 +48,20 @@ template<class Fn> void visit(GameObject* o, const Fn& fn)
 
 GameObject* resolve(const std::string& id)
 {
-    for (auto& pending : created) if (pending->uuid == id) return pending.get();
+    for (auto& pending : created) if (auto node=find(pending.get(),id)) return node;
     return find(root(),id);
 }
 
-void discard() { created.clear(); destroyed.clear(); parents.clear(); }
+void discard()
+{
+    PlayerAPI::sceneChanged();
+    created.clear();
+    destroyed.clear();
+    parents.clear();
+    if (gameGizmos) Gizmos::ClearGame();
+    gameGizmos = nextGameGizmos = consumedLeft = false;
+    pausedDrawings.clear();
+}
 
 void commit()
 {
@@ -72,6 +91,12 @@ float3 vector(const Json& p) { return {p.at("X"),p.at("Y"),p.at("Z")}; }
 Json transform(ComponentTransform& t, const std::string& op, const Json& value)
 {
     bool set = !value.is_null();
+    if (op=="localToWorld") {
+        auto m = t.GetWorldMatrix().Transposed();
+        Json data = Json::array();
+        for (auto& row : m.v) for (float v : row) data.push_back(v);
+        return data;
+    }
     if (op=="scale" || op=="position" || op=="euler") {
         auto& v = op=="scale" ? t.localScale : op=="position" ? t.position : t.rotation;
         if (set) v = vector(value);
@@ -132,7 +157,11 @@ Json process(const Json& r)
     bool set=!value.is_null();
     if (op=="log" || op=="fault") {
         auto text=op=="log" ? value.get<std::string>() : id+" / "+key+" / "+value.at("phase").get<std::string>()+" "+value.at("message").get<std::string>();
-        auto level=op=="fault" || key=="error" ? LOG_TYPE::ERRO : key=="warning" ? LOG_TYPE::ATTENTION : LOG_TYPE::ENGINE;
+        auto level=LOG_TYPE::ENGINE;
+        if (op=="fault" || key=="error") level=LOG_TYPE::ERRO;
+        else if (key=="warning") level=LOG_TYPE::ATTENTION;
+        else if (key=="success") level=LOG_TYPE::SUCCESS;
+        else if (key=="print") level=LOG_TYPE::NONE;
         LOG(level,"%s",text.c_str());
         if (messages.size()>=256) messages.erase(messages.begin());
         auto message=r;
@@ -145,6 +174,73 @@ Json process(const Json& r)
         messages.push_back(std::move(message));
         return true;
     }
+    if (op=="gizmoDraw" || op=="gizmoHandle") {
+        auto& view = Gizmos::Detail::view;
+        if (!view.camera) throw std::runtime_error("No active gizmo viewport");
+        auto submit = [&](const Json& command) {
+            auto result = Gizmos::Detail::Command(command);
+            if (view.game) {
+                consumedLeft |= view.submitted;
+                if (!app->game) pausedDrawings.push_back(command);
+            }
+            return result;
+        };
+        if (op=="gizmoHandle") return submit(value);
+        for (auto& command : value) submit(command);
+        return true;
+    }
+    if (editFields) {
+        if (op=="gizmoEdit") {
+            if (!Gizmos::Detail::view.submitted) return false;
+            auto owner=resolve(id);
+            auto t=owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+            auto& changes=value.at("transform");
+            if (!changes.empty() && !t) throw std::runtime_error("Transform required");
+            if (changes.empty()) (*editFields)(key,value.at("fields"));
+            else {
+                auto p=t->position, r=t->rotation, s=t->localScale;
+                try {
+                    for (auto& [name,data] : changes.items()) transform(*t,name,data);
+                    (*editFields)(key,value.at("fields"));
+                } catch (...) {
+                    t->position=p; t->rotation=r; t->localScale=s;
+                    throw;
+                }
+            }
+            return true;
+        }
+        if ((set && op!="key" && op!="mouse" && op!="projection" && op!="cast") || (op=="player" && key=="quit") || op=="create" || op=="destroy" ||
+            op=="load" || (op=="camera" && !id.empty()))
+            throw std::runtime_error("Scene changes are restricted during Edit gizmo callbacks");
+    }
+    Json result;
+    if (op=="layers" || op=="cast" || op=="findCollider") {
+        PhysicsQueries::process(r,result,root(),nullptr);
+        if (op=="findCollider" && result.is_null()) for (auto& pending:created) {
+            PhysicsQueries::process(r,result,pending.get(),nullptr);
+            if (!result.is_null()) break;
+        }
+        return result;
+    }
+    if (op=="root") return root()->uuid;
+    if (op=="sceneCount") return app->scene->included.size();
+    if (op=="buildIndex") {
+        auto& paths=app->scene->included;
+        for (size_t i=0;i<paths.size();++i)
+            if (std::filesystem::path(paths[i]).lexically_normal()==std::filesystem::path(app->scene->CurrentPath()).lexically_normal()) return i;
+        return -1;
+    }
+    if (op=="objects" || op=="namedObjects") {
+        auto ids=Json::array();
+        auto collect=[&](auto& self,GameObject* node)->void {
+            if (id!="all" && !node->active) return;
+            if (node!=root() && (op=="objects" || key==node->name)) ids.push_back(node->uuid);
+            for (auto child:node->children) self(self,child);
+        };
+        collect(collect,root());
+        return ids;
+    }
+    if (op=="resources" || op=="resourceName") return RuntimeObjects::resources(op,id);
     if (op=="scene") return std::filesystem::path(app->scene->CurrentPath()).stem().string();
     if (op=="load") {
         if (ending || !(set ? app->scene->RequestBuildScene(value.get<size_t>()) : app->scene->RequestBuildScene(key)))
@@ -159,7 +255,25 @@ Json process(const Json& r)
         if (set) GameTime::SetTimeScale(std::clamp(value.get<float>(),0.f,10.f));
         return GameTime::GetTimeScale();
     }
-    bool input = app->game || (gameFocused && !ImGui::GetIO().WantTextInput);
+    if (op=="mouse" && value==SDL_BUTTON_LEFT && consumedLeft) return KEY_IDLE;
+    if (syntheticInput) {
+        const auto& data = *syntheticInput;
+        if (op=="key" || op=="mouse") {
+            auto group = data.find(op);
+            return group==data.end() ? 0 : group->value(std::to_string(value.get<int>()),0);
+        }
+        if (op=="wheel") return data.value(op,0.f);
+        if (op=="pointer" || op=="motion") {
+            auto point=data.value(op,std::vector<float>{0,0});
+            return {{"X",point.at(0)},{"Y",point.at(1)}};
+        }
+    }
+    bool input = app->game || (gameFocused && ImGui::GetCurrentContext() && !ImGui::GetIO().WantTextInput);
+    if (op=="player" || op=="projection" || op=="pointer" || op=="motion") {
+        if (!PlayerAPI::process(r,result,*app,op=="projection"?resolve(id):nullptr,input))
+            throw std::runtime_error("Unknown player query");
+        return result;
+    }
     auto in=app->input;
     if (op=="key" || op=="mouse") {
         auto code=value.get<int>();
@@ -167,9 +281,22 @@ Json process(const Json& r)
         return !input ? KEY_IDLE : op=="key" ? in->GetKey(code) : in->GetMouseButton(code);
     }
     if (op=="wheel") return input ? in->GetMouseZ() : 0.f;
-    if (op=="pointer" || op=="motion")
-        return {{"X",!input?0.f:op=="pointer"?in->GetMouseX():in->GetMouseXMotion()},
-                {"Y",!input?0.f:op=="pointer"?in->GetMouseY():in->GetMouseYMotion()}};
+    if (op=="primitive") {
+        created.push_back(RuntimeObjects::primitive(key));
+        return created.back()->uuid;
+    }
+    if (op=="instantiate") {
+        auto source=id.empty() ? nullptr : resolve(id);
+        if (!id.empty() && (!source || source==root())) throw std::runtime_error("Cannot clone this object.");
+        auto entries=Json::array();
+        created.push_back(RuntimeObjects::spawn(source,key,value,entries));
+        return {{"id",created.back()->uuid},{"entries",std::move(entries)}};
+    }
+    if (op=="cancelSpawn") {
+        std::erase_if(created,[&](auto& node){ return node->uuid==id; });
+        std::erase_if(parents,[&](auto& pair){ return pair.first==id; });
+        return true;
+    }
     if (op=="create") {
         created.push_back(std::make_unique<GameObject>(key));
         return created.back()->uuid;
@@ -185,8 +312,21 @@ Json process(const Json& r)
     auto o=resolve(id);
     if (op=="exists") return o!=nullptr;
     if (!o) throw std::runtime_error("Stale object "+id);
-    if (op=="eligible") {
+    if (op=="subtree") {
+        auto ids=Json::array();
+        visit(o,[&](auto node){ids.push_back(node->uuid);});
+        return ids;
+    }
+    if (op=="componentId" || op=="enabled" || op=="addComponent" || op=="removeComponent" || op=="mesh" ||
+        op=="material" || op=="uniforms" || op=="attach" || op=="detach")
+        return RuntimeObjects::component(*o,op,key,value);
+    if (op=="layer" || op=="collider" || op=="colliders" || op=="meshBounds") {
+        PhysicsQueries::process(r,result,root(),o);
+        return result;
+    }
+    if (op=="eligible" || op=="activeHierarchy") {
         for (auto p=o; p; p=p->parent) if (!p->active) return false;
+        if (op=="activeHierarchy") return true;
         auto c=o->GetComponent(SCRIPT);
         return c && c->active;
     }
@@ -211,13 +351,6 @@ Json process(const Json& r)
         for (auto c : o->children) ids.push_back(c->uuid);
         return ids;
     }
-    if (op=="has" || op=="enabled") {
-        auto c=o->GetComponent(key=="Transform"?TRANSFORM:key=="MeshRenderer"?MESH_RENDERER:key=="Camera"?CAMERA:key=="Material"?MATERIAL:NONE);
-        if (op=="has") return c!=nullptr;
-        if (!c) throw std::runtime_error("Missing component "+key);
-        if (set) c->active=value;
-        return c->active;
-    }
     if (op=="camera" || op=="fov") {
         auto c=o->GetComponent<ComponentCamera>(CAMERA);
         if (!c) throw std::runtime_error("Camera required");
@@ -234,10 +367,9 @@ Json process(const Json& r)
         }
         return f.verticalFov*RADTODEG;
     }
-    if (op=="uniform" || op=="material") {
+    if (op=="uniform") {
         auto c=o->GetComponent<ComponentMaterial>(MATERIAL);
         if (!c || !c->material) throw std::runtime_error("Material required");
-        if (op=="material") return c->material->uuid;
         return uniform(*c->material,key,value);
     }
     if (auto t=o->GetComponent<ComponentTransform>(TRANSFORM)) return transform(*t,op,value);
@@ -265,14 +397,60 @@ Json snapshot(GameObject* o)
     MeshImporter::SaveGameObjects(o,objects);
     return objects;
 }
-bool running() { return app!=nullptr; }
+bool running() { return app!=nullptr && !editFields; }
+
+void closePreview()
+{
+    if (previewAssembly.empty()) return;
+    previewAssembly.clear();
+    previewEntries.clear();
+    invoke({{"op","closePreview"}});
+}
+
+void drawGizmos(Application& instance, const std::string& assembly, const std::string& selected, const GizmoFields& save)
+{
+    Json request={{"op","gizmos"},{"selected",selected}};
+    if (instance.scene->Playing()) {
+        if (running()) invoke(request);
+        return;
+    }
+    if (assembly.empty()) { closePreview(); return; }
+    Json entries=Json::array();
+    visit(root(),[&](GameObject* o){
+        if (auto c=o->GetComponent<ComponentScript>(SCRIPT)) for (auto& e : c->entries) {
+            Json data=e;
+            data["object"]=o->uuid;
+            entries.push_back(std::move(data));
+        }
+    });
+    if (entries.empty()) { closePreview(); return; }
+    request["path"]=std::filesystem::absolute(assembly).generic_string();
+    if (previewAssembly!=assembly || previewEntries!=entries) {
+        previewAssembly=assembly;
+        previewEntries=std::move(entries);
+        request["entries"]=previewEntries;
+    }
+    thread=std::this_thread::get_id();
+    app=&instance;
+    editFields=&save;
+    try { invoke(request); }
+    catch (...) {
+        editFields=nullptr;
+        app=nullptr;
+        closePreview();
+        throw;
+    }
+    editFields=nullptr;
+    app=nullptr;
+}
 void start(Application& instance,const std::filesystem::path& assembly)
 {
+    closePreview();
     messages=Json::array();
     if (assembly.empty()) return;
     app=&instance;
     thread=std::this_thread::get_id();
-    invoke({{"op","start"},{"path",std::filesystem::absolute(assembly).generic_string()}});
+    invoke({{"op","start"},{"editor",instance.game==nullptr},{"path",std::filesystem::absolute(assembly).generic_string()}});
 }
 void bind()
 {
@@ -285,9 +463,38 @@ void bind()
             entries.push_back(data);
         }
     });
-    if (app) invoke({{"op","bind"},{"entries",entries}});
+    if (app) nextGameGizmos=gameGizmos=invoke({{"op","bind"},{"entries",entries}}).at("gameGizmos");
     else if (!entries.empty()) throw std::runtime_error("Missing GameScripts.dll");
 }
+bool hasGameGizmos() { return gameGizmos; }
+
+void beginGameFrame()
+{
+    // A runtime attachment must not switch simulation phases halfway through a frame.
+    if (gameGizmos && !nextGameGizmos) {
+        Gizmos::ClearGame();
+        pausedDrawings.clear();
+    }
+    gameGizmos=nextGameGizmos;
+    if (!consumedLeft) return;
+    auto state = app->input->GetMouseButton(SDL_BUTTON_LEFT);
+    if (state == KEY_IDLE || state == KEY_DOWN) consumedLeft = false;
+}
+
+void drawGameGizmos(Camera& camera, float x, float y, float width, float height, bool hovered)
+{
+    if (!gameGizmos) return;
+    bool paused = GameTime::IsPaused();
+    Gizmos::Begin(camera,{x,y},{width,height},hovered,true,paused);
+    if (paused) {
+        for (auto& command : pausedDrawings) Gizmos::Detail::Command(command);
+    } else {
+        pausedDrawings.clear();
+        invoke({{"op","gameGizmos"},{"delta",GameTime::GetDeltaTime()},{"elapsed",GameTime::GetGameTimeSinceStart()}});
+    }
+    Gizmos::End();
+}
+
 void leave()
 {
     ending=true;
@@ -306,13 +513,15 @@ void stop()
         }
     } catch (const std::exception& e) { LOG(LOG_TYPE::ERRO,"%s",e.what()); }
     discard();
+    PlayerAPI::reset();
     app=nullptr;
     ending=false;
 }
 void step(float delta,bool tick)
 {
     if (!app) return;
-    invoke({{"op","step"},{"delta",delta},{"tick",tick},{"elapsed",GameTime::GetGameTimeSinceStart()}});
+    PlayerAPI::beginFrame();
+    nextGameGizmos=invoke({{"op","step"},{"delta",delta},{"tick",tick},{"elapsed",GameTime::GetGameTimeSinceStart()}}).at("gameGizmos");
     commit();
 }
 }

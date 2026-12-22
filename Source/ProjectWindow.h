@@ -51,4 +51,5 @@ private:
     std::filesystem::path parentFolder;
     bool automaticPath = false;
     bool recycleFolder = false;
+    bool includeVault = true;
 };

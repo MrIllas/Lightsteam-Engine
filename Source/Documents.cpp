@@ -84,6 +84,7 @@ EndGlobal
 Result Project::refresh() try
 {
     if (!main()) return fail("LS401","Call on the editor thread");
+    if (!initialized) awaitingPublication=fs::exists(".lightsteam/ember-pending");
     if (!initialized && fs::exists(".lightsteam/compile-on-save")) autoCompile=GameFiles::read(".lightsteam/compile-on-save")=="1";
     std::set<std::string> seen,ids;
     if (fs::exists("Assets")) for (auto& f:fs::recursive_directory_iterator("Assets")) {
@@ -184,7 +185,27 @@ Result Project::remove(std::string path,uint64_t expected) try
     catch (...) { fs::rename(trash,file); throw; }
     return refresh();
 } catch (const std::exception& e) { return fail("LS500",e.what(),path); }
-Result Project::save(std::string path,uint64_t expected) try
+void Project::deferPublication()
+{
+    if (!awaitingPublication) GameFiles::write(".lightsteam/ember-pending","1");
+    pending=false;
+    awaitingPublication=true;
+}
+
+std::unique_ptr<Project> Project::exportSnapshot() const
+{
+    if (!files.empty() && (published!=revision || busy() || awaitingPublication ||
+        std::ranges::any_of(files,[](auto& pair){return pair.second.dirty();})))
+        throw std::runtime_error("Save and publish current scripts before exporting.");
+    auto copy=std::make_unique<Project>();
+    if (!files.empty()) {
+        copy->classes=classes;
+        copy->dll=dll;
+    }
+    return copy;
+}
+
+Result Project::save(std::string path,uint64_t expected,bool allowCompile) try
 {
     if (!main() || !files.contains(path) || files.at(path).revision!=expected) return stale(path);
     auto& d=files.at(path);
@@ -192,7 +213,7 @@ Result Project::save(std::string path,uint64_t expected) try
         Json::parse(GameFiles::read(fromUtf8(path+".meta"))).at("UUID")!=d.id) return stale(path);
     GameFiles::replace(fromUtf8(path),d.text);
     d.disk=d.text;
-    if (autoCompile) compile();
+    if (allowCompile && autoCompile && !awaitingPublication) compile();
     return success();
 } catch (const std::exception& e) { return fail("LS500",e.what(),path); }
 Result Project::reload(std::string path,uint64_t expected) try
@@ -264,6 +285,11 @@ Result Project::finish(Json result)
     if (analyze) { state="Analyzed"; return success(); }
     classes=result.at("classes");
     dll=output.empty()?"":output+"/GameScripts.dll";
+    if (awaitingPublication) {
+        std::error_code ec;
+        fs::remove(".lightsteam/ember-pending",ec);
+        awaitingPublication=false;
+    }
     published=revision;
     state="Compiled";
     return success();

@@ -3,7 +3,7 @@
     <ItemGroup>
       <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Vulkan\libx64\shaderc_shared.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL\lib\x64\*.dll" />
-      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
+      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine' Or '$(MSBuildProjectName)'=='EmberTests'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\PhysFS\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\DevIL\libx64\*.dll" Exclude="$(MSBuildThisFileDirectory)External\DevIL\libx64\ILUT.dll" />
       <PlayerNotice Include="$(MSBuildThisFileDirectory)..\Licences\**\*" />
@@ -15,10 +15,16 @@
   <Target Name="CopyEditorResources" AfterTargets="Build" Condition="'$(MSBuildProjectName)'=='LightsteamEngine'">
     <ItemGroup>
       <EditorIcon Include="$(MSBuildThisFileDirectory)..\Resources\icons\**\*.png" />
+      <EditorSkill Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\skills\**\*" />
+      <EditorDocs Include="$(MSBuildThisFileDirectory)..\Resources\Docs\**\*" />
+      <EditorPrimitive Include="$(MSBuildThisFileDirectory)..\Resources\Meshes\Primitives\*.fbx" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\config.xml" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\imgui.ini" />
     </ItemGroup>
     <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(EditorSkill)" DestinationFolder="$(OutDir)Resources\Defaults\skills\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(EditorDocs)" DestinationFolder="$(OutDir)Resources\Docs\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(EditorPrimitive)" DestinationFolder="$(OutDir)Resources\Meshes\Primitives" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />
   </Target>
 </Project>

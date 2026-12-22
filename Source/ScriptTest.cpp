@@ -6,9 +6,13 @@
 #include <SDL3/SDL.h>
 #include "Authoring.h"
 #include "GameBuilder.h"
+#include "PrefabTests.h"
+#include "ApiProbe.h"
+#include "PrefabEditor.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "GameTime.h"
+#include "ScriptRuntime.h"
 #include "ComponentScript.h"
 #include "ComponentTransform.h"
 #include "ComponentMaterial.h"
@@ -19,6 +23,13 @@
 #include "Material.h"
 #include "ShaderUniform.h"
 #include "imgui_internal.h"
+#include "Gizmos/Gizmos.h"
+#include "Renderer.h"
+#include "FrameBuffer.h"
+#include "ResourceMesh.h"
+#include "MeshRenderer.h"
+#include "ResourceTexture.h"
+#include "ImGuizmo/ImGuizmo.h"
 #include <stdexcept>
 
 using namespace Authoring;
@@ -26,18 +37,413 @@ namespace {
 void require(bool ok,std::string reason) { if (!ok) throw std::runtime_error(reason); }
 Json expect(Result r) { if (!r.ok) throw std::runtime_error(r.data.dump()); return r.data; }
 }
+void GizmoTest(Application& app)
+{
+    auto& p = project();
+    auto& scene = *app.scene;
+    while (p.busy()) { p.poll(); SDL_Delay(1); }
+    p.setAutoCompile(false);
+    const std::string path = "Assets/Probe.cs";
+    expect(p.create(path));
+    expect(p.edit(path,p.buffers().at(path).revision,R"(using Lightsteam;
+public class Probe : Behaviour {
+    public float radius = 2;
+    public int updates;
+    public Mesh mesh;
+    public Texture icon;
+    bool awake;
+    public override void Awake() { awake = true; Debug.Log("awake"); }
+    public override void OnDrawGizmos() {
+        var p = transform.Position;
+        if ((transform.LocalToWorldMatrix.TransformPoint(Vector3.Zero)-p).Length() > .001f)
+            throw new System.Exception("Matrix convention");
+        if (awake) throw new System.Exception("Gizmo fault");
+        try { GameObject.Create("forbidden"); throw new System.Exception("Unexpected creation"); }
+        catch (System.InvalidOperationException) {}
+        transform.Position = new Vector3(99,99,99);
+        Gizmos.Color = new Color(1,0,0);
+        Gizmos.DrawText(new Vector2(8,8),"screen");
+        Gizmos.DrawLabel(p,"world");
+        if (Gizmos.Button(p,10,"edit")) {
+            radius++;
+            transform.Position = p+Vector3.Right;
+        }
+    }
+    public override void OnDrawGizmosSelected() {
+        if (Gizmos.Color.G != 1 || Gizmos.LineWidth != 1 || !Gizmos.DepthTest)
+            throw new System.Exception("Style leaked");
+        Gizmos.Matrix = transform.LocalToWorldMatrix;
+        var o = Vector3.Zero;
+        var q = Quaternion.Identity;
+        var x = Vector3.Right;
+        var y = Vector3.Up;
+        var s = new Vector3(1,1,1);
+        Gizmos.DrawLine(o,x);
+        Gizmos.DrawRay(o,y);
+        Gizmos.DrawWireSphere(o,radius);
+        Gizmos.DrawWireCube(o,s);
+        Gizmos.DrawFrustum(o,q,60,.1f,5,1.5f);
+        Gizmos.DrawArc(o,y,x,90,radius);
+        Gizmos.DrawBezier(o,x,y,x+y);
+        if (mesh == null || icon == null) throw new System.Exception("Typed asset binding");
+        Gizmos.DrawMesh(mesh,o,q,s);
+        Gizmos.DrawIcon(o,icon);
+        _ = Gizmos.PositionHandle(o);
+        _ = Gizmos.RotationHandle(q,x);
+        _ = Gizmos.ScaleHandle(s,y);
+        _ = Gizmos.RadiusHandle(o,radius);
+        _ = Gizmos.Slider(o,x);
+        _ = Gizmos.FreeMoveHandle(x+y);
+    }
+    public override void Update() {
+        updates++;
+        Gizmos.DepthTest=false;
+        Gizmos.DrawCube(transform.Position,new Vector3(1,1,1));
+    }
+    public override void LateUpdate() {
+        if (!Gizmos.DepthTest || Gizmos.Button(Vector3.Zero)) throw new System.Exception("Play drawing state");
+        Gizmos.DrawSphere(transform.Position,radius);
+    }
+})"));
+    expect(p.saveAll());
+    expect(p.compile(false));
+    auto parent = new GameObject("Parent");
+    auto child = new GameObject("Child");
+    scene.Authored()->AddChildren(parent);
+    parent->AddChildren(child);
+    auto transform = parent->GetComponent<ComponentTransform>(TRANSFORM);
+    transform->position = {0,0,4};
+    transform->rotation = {0,0,90};
+    transform->localScale = {2,2,2};
+    auto id = expect(p.attach(scene,child->uuid,"Probe")).value("instanceId","");
+    expect(p.setField(scene,id,"radius",5));
+    require(!p.setField(scene,id,"mesh","missing").ok, "Invalid mesh accepted");
+    auto pool = ResourceProperties::Instance();
+    auto mesh = static_cast<ResourceMesh*>(pool->CreateResource("Assets/probe.fbx",RESOURCE_TYPE::MESH));
+    auto icon = static_cast<ResourceTexture*>(pool->CreateResource("Assets/probe.tga",RESOURCE_TYPE::TEXTURE));
+    pool->resources[mesh->GetUUID()]=mesh;
+    pool->resources[icon->GetUUID()]=icon;
+    Meshe triangle{};
+    triangle.vertices.resize(3);
+    triangle.vertices[0].position = {-1,-1,0};
+    triangle.vertices[1].position = {1,-1,0};
+    triangle.vertices[2].position = {0,1,0};
+    triangle.indices = {0,1,2};
+    mesh->meshRenderer = new MeshRenderer(std::move(triangle),false);
+    mesh->IncreaseRC();
+    uint32_t pixel = 0xff1155cc;
+    icon->texture = new TextureData();
+    icon->texture->texture.id = Graphics::createTexture(1,1,&pixel);
+    icon->IncreaseRC();
+    Graphics::uiTexture(icon->texture->texture.id);
+    require(!p.setField(scene,id,"mesh",icon->GetUUID()).ok,"Texture accepted as a mesh");
+    expect(p.setField(scene,id,"mesh",mesh->GetUUID()));
+    expect(p.setField(scene,id,"icon",icon->GetUUID()));
+    auto previous = ImGui::GetCurrentContext();
+    auto context = ImGui::CreateContext();
+    ImGui::SetCurrentContext(context);
+    auto& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.DisplaySize = {400,400};
+    io.ConfigInputTrickleEventQueue = false;
+    unsigned char* pixels;
+    int width,height;
+    io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
+    Camera camera;
+    camera.SetAspectRatio(1);
+    auto begin = [&](bool down, float x, float y=200.f, bool game=false) {
+        io.AddMousePosEvent(x,y);
+        io.AddMouseButtonEvent(0,down);
+        ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
+        ImGui::SetNextWindowPos({0,0});
+        ImGui::SetNextWindowSize(io.DisplaySize);
+        ImGui::Begin("Scene",nullptr,ImGuiWindowFlags_NoDecoration);
+        if (!game) Gizmos::Begin(camera,{0,0},{400,400},true);
+    };
+    auto end = [&]() {
+        Gizmos::End();
+        ImGui::End();
+        ImGui::EndFrame();
+        return Gizmos::HasGeometry();
+    };
+    auto frame = [&](bool selected, bool down, float x=20.f) {
+        begin(down,x);
+        p.drawGizmos(app,selected ? child->uuid : "");
+        if (x==200) require(Gizmos::CapturesMouse(),"Missed script button");
+        return end();
+    };
+    require(!frame(false,false) && frame(true,false),"Selected callback missing or unconditionally drawn");
+    require(child->GetComponent<ComponentTransform>(TRANSFORM)->position.Equals(float3::zero),"Unsolicited transform assignment");
+    expect(p.change(scene,id,Change::Disable));
+    require(!frame(true,false),"Disabled script drew gizmos");
+    expect(p.change(scene,id,Change::Enable));
+    parent->active=false;
+    require(!frame(true,false),"Inactive hierarchy drew gizmos");
+    parent->active=true;
+    frame(true,true,200);
+    frame(true,false,200);
+    auto& fields = child->GetComponent<ComponentScript>(SCRIPT)->entries[0].fields;
+    require(fields.at("radius").at("value")==6, "Button field edit");
+    require(child->GetComponent<ComponentTransform>(TRANSFORM)->position.Equals({0,-.5f,0}),"Parent-space edit");
+    require(Scripts::messages.empty(),"Edit lifecycle or callback error: "+Scripts::messages.dump());
+    require(scene.SaveScene("Project/Scenes/Gizmos.sc"),scene.LastError());
+    auto before = p.inspect(scene);
+    expect(p.control(scene,Control::Play));
+    expect(p.control(scene,Control::Pause));
+    expect(p.control(scene,Control::Tick));
+    require(frame(false,false) && frame(false,false),"Paused drawing lost");
+    expect(p.control(scene,Control::Tick));
+    auto live = p.inspect(scene).at("live").at(id);
+    require(!live.at("failed").get<bool>() && live.at("values").at("updates")==2,"Gizmo fault stopped gameplay");
+    require(Scripts::messages.size()==2 && Scripts::messages.back().at("op")=="fault","Gizmo fault isolation");
+    expect(p.control(scene,Control::Stop));
+    require(!frame(false,false) && before==p.inspect(scene),"Play state leaked into Edit");
+    require(mesh->GetRC()==1 && icon->GetRC()==1,"Gizmo asset reference leaked");
+    puts("PASS typed mesh and texture bindings and resource lifetime");
+    float3 center(0,0,4);
+    for (int type=0; type<3; ++type) {
+        auto drag = [&](float x,float y,bool down) {
+            begin(down,x,y);
+            Gizmos::Matrix = float4x4::FromTRS(center,Quat::identity,float3(2,2,2));
+            float3 result;
+            if (type==0) result=Gizmos::FreeMoveHandle(float3::zero);
+            else if (type==1) result=Gizmos::Slider(float3::zero,float3::unitX);
+            else result={Gizmos::RadiusHandle(float3::zero,0),0,0};
+            require(Gizmos::CapturesMouse(),"Handle lost capture");
+            end();
+            return result;
+        };
+        drag(200,200,true);
+        auto moved = drag(250,220,true);
+        require(fabsf(moved.x)>.1f && (type==0 ? fabsf(moved.y)>.05f : moved.y==0),
+            "Wrong movement constraint for handle " + std::to_string(type));
+        drag(250,220,false);
+    }
+    puts("PASS free movement, slider, radius and matrix conversion");
+    fflush(stdout);
+    auto local = child->GetComponent<ComponentTransform>(TRANSFORM);
+    auto saved = local->position;
+    local->position = float3::zero;
+    auto tool = [&](int op,float x,float y,bool down) {
+        begin(down,x,y);
+        Gizmos::TransformHandle(child,op);
+        bool captured = Gizmos::CapturesMouse();
+        end();
+        return captured;
+    };
+    tool(ImGuizmo::TRANSLATE,200,200,false);
+    require(tool(ImGuizmo::TRANSLATE,200,200,true),"Translation capture");
+    tool(ImGuizmo::TRANSLATE,240,200,true);
+    tool(ImGuizmo::TRANSLATE,240,200,false);
+    require(fabsf(local->position.y)>.1f && fabsf(local->position.x)<.001f,"Translation missed parent basis");
+    local->position = float3::zero;
+    require(tool(ImGuizmo::SCALE,200,200,true),"Scale capture");
+    tool(ImGuizmo::SCALE,240,200,true);
+    tool(ImGuizmo::SCALE,240,200,false);
+    require(local->localScale.x>1 && local->localScale.IsFinite(),"Scale drag");
+    local->localScale = float3::one;
+    int ring = 60;
+    while (ring>10 && !tool(ImGuizmo::ROTATE,200.f+ring,200,false)) --ring;
+    require(tool(ImGuizmo::ROTATE,200.f+ring,200,true),"Rotation capture");
+    tool(ImGuizmo::ROTATE,200.f+ring,225,true);
+    tool(ImGuizmo::ROTATE,200.f+ring,225,false);
+    require(local->rotation.IsFinite() && fabsf(local->rotation.z)>1,"Rotation drag");
+    local->rotation = float3::zero;
+    local->position = saved;
+    puts("PASS parented W/E/R drags");
+
+    fflush(stdout);
+    ImGui::SetCurrentContext(previous);
+    camera.SetRenderer({400,400});
+    Camera gameCamera;
+    gameCamera.SetRenderer({400,400});
+    for (int i=0; i<7; ++i) {
+        Graphics::beginFrame();
+        ImGui::SetCurrentContext(context);
+        begin(false,20);
+        Gizmos::Color = float4(1,0,0,1);
+        Gizmos::DrawCube({0,0,2},{1,1,1});
+        Gizmos::Color = float4(0,0,1,1);
+        Gizmos::DrawSphere(center,1);
+        Gizmos::DepthTest = i%2 == 0;
+        Gizmos::Color = float4(0,1,0,1);
+        Gizmos::LineWidth = 6;
+        Gizmos::DrawLine({-1,.04f,5},{1,.04f,5});
+        if (i==6) {
+            Gizmos::Color = float4(0,0,1,.5f);
+            Gizmos::DrawLine({-1,0,1},{1,0,1});
+        }
+        if (i==4) {
+            Gizmos::Color = float4(1,1,0,1);
+            Gizmos::DrawMesh(mesh,{0,0,1},Quat::identity,float3::one);
+        }
+        Gizmos::End();
+        Gizmos::Begin(gameCamera,{0,0},{400,400},true,true);
+        Gizmos::Color = float4(1,0,1,1);
+        Gizmos::DrawSphere(center,1);
+        end();
+        ImGui::SetCurrentContext(previous);
+        auto target = camera.renderer->GetFrameBufffer()->texture();
+        camera.renderer->Render(false);
+        gameCamera.renderer->Render(true);
+        Graphics::present(nullptr);
+        require(Graphics::readCenter(gameCamera.renderer->GetFrameBufffer()->texture())==0xffff00ffu,
+            "Game and Scene geometry mixed");
+        auto pixel=Graphics::readCenter(target);
+        if (i==6) require(((pixel>>16)&255)>=127 && ((pixel>>16)&255)<=128 &&
+            (pixel&255)>=127 && (pixel&255)<=128,"Alpha blend mismatch");
+        else require(pixel==(i==4 ? 0xff00ffffu : i%2 == 0 ? 0xff0000ffu : 0xff00ff00u),
+            "Depth or line width mismatch: "+std::to_string(pixel));
+    }
+    puts("PASS Vulkan gizmo depth, alpha, color, mesh, line width and frame reuse");
+    fflush(stdout);
+    require(scene.LoadScene("Project/Scenes/Gizmos.sc") && before==p.inspect(scene),"Gizmo save and reload");
+    puts("PASS Gizmos callbacks, selection, parented button, field persistence, Pause, Stop and fault isolation");
+
+    require(scene.LoadScene("Project/Scenes/Main.sc"),scene.LastError());
+    const std::string gamePath = "Assets/GameProbe.cs";
+    expect(p.create(gamePath));
+    expect(p.edit(gamePath,p.buffers().at(gamePath).revision,R"(using Lightsteam;
+public class GameProbe : Behaviour {
+    public int frames, clicks, leaked, right, updates, sceneFrames;
+    public bool fail;
+    public Mesh shape;
+    public Texture badge;
+    public override void OnDrawGameGizmos() {
+        frames++;
+        if (fail && frames == 5) throw new System.Exception("Game gizmo fault");
+        var p = new Vector3(0,0,4);
+        Gizmos.Color = new Color(1,0,1);
+        var back = new Vector3(0,0,-4);
+        var scale = new Vector3(1,1,1);
+        Gizmos.DrawIcon(p,badge);
+        Gizmos.DrawIcon(back,badge);
+        Gizmos.DrawMesh(shape,p,Quaternion.Identity,scale);
+        Gizmos.DrawMesh(shape,back,Quaternion.Identity,scale);
+        Gizmos.DrawText(new Vector2(8,8),"Game");
+        Gizmos.DrawLabel(p,"Control");
+        if (Gizmos.Button(p,10)) {
+            clicks++;
+            GameObject.Find("Target").transform.Position = new Vector3(1,0,0);
+        }
+        _ = Gizmos.PositionHandle(new Vector3(1,0,4));
+    }
+    public override void OnDrawGizmos() { sceneFrames++; }
+    public override void Update() {
+        updates++;
+        if (Input.GetMouseButton(MouseButton.Left) || Input.GetMouseButtonUp(MouseButton.Left)) leaked++;
+        if (Input.GetMouseButton(MouseButton.Right)) right++;
+    }
+})"));
+    expect(p.saveAll());
+    expect(p.compile(false));
+    auto target = new GameObject("Target");
+    scene.Authored()->AddChildren(target);
+    auto gameId = expect(p.attach(scene,scene.Authored()->children.front()->uuid,"GameProbe")).value("instanceId","");
+    auto cube = Json::parse(GameFiles::read("Packages/Primitives/cube.fbx.meta")).at("Model Meshes").at(0).at("Uuid");
+    auto badge = Json::parse(GameFiles::read("Assets/GameIcon.png.meta")).at("UUID");
+    expect(p.setField(scene,gameId,"shape",cube));
+    expect(p.setField(scene,gameId,"badge",badge));
+    const std::string level = "Project/Scenes/GameProbe.sc";
+    require(scene.SaveScene(level),scene.LastError());
+    // The isolated ImGui input context has no Vulkan texture backend.
+    expect(p.resetField(scene,gameId,"badge"));
+    expect(p.setField(scene,gameId,"fail",true));
+    expect(p.control(scene,Control::Play));
+    require(Scripts::hasGameGizmos(),"Missing game gizmo registration");
+    ImGui::SetCurrentContext(context);
+    auto play = [&](int left,float x=200.f) {
+        Json input={{"mouse",{{"1",left},{"3",2}}}};
+        Scripts::syntheticInput=&input;
+        begin(left==1 || left==2,x,200,true);
+        Scripts::drawGameGizmos(camera,0,0,400,400,true);
+        ImGui::End();
+        ImGui::EndFrame();
+        if (!GameTime::IsPaused()) scene.Step(.016f);
+        Scripts::syntheticInput=nullptr;
+        return Gizmos::HasGeometry(true);
+    };
+    auto values = [&]() { return p.inspect(scene).at("live").at(gameId).at("values"); };
+    require(play(1) && play(2,340) && play(3),"Game drawing missing");
+    auto stats=values();
+    require(stats.at("leaked")==0 && stats.at("right")==3 && stats.at("clicks")==1,
+        "Input ownership: "+stats.dump());
+    require(Scripts::find(SceneProperties::Instance()->root,target->uuid)->GetComponent<ComponentTransform>(TRANSFORM)
+        ->position.x==1,"Game handle could not move another object");
+    expect(p.control(scene,Control::Pause));
+    require(play(1) && play(3) && values()==stats,"Paused game callback or input ran");
+    expect(p.control(scene,Control::Resume));
+    Scripts::beginGameFrame();
+    require(play(1,20) && !play(3,20) && !play(0),"Game gizmo fault did not stop callbacks");
+    begin(false,20);
+    p.drawGizmos(app,"");
+    end();
+    stats=values();
+    require(stats.at("frames")==5 && stats.at("updates")==6 && stats.at("sceneFrames")==1 &&
+        stats.at("leaked")==2 && Scripts::messages.size()==1 && Scripts::messages.front().at("op")=="fault",
+        "Game callback isolation: "+stats.dump()+" "+Scripts::messages.dump());
+    expect(p.control(scene,Control::Stop));
+    require(!Scripts::hasGameGizmos() && target->GetComponent<ComponentTransform>(TRANSFORM)->position.x==0,
+        "Game gizmos leaked into Edit");
+    ImGui::DestroyContext(context);
+    ImGui::SetCurrentContext(previous);
+    puts("PASS Game gizmo input ownership, live changes, Pause, Stop and fault isolation");
+    fflush(stdout);
+    GameBuilder::Settings settings;
+    settings.game.product = "GameProbe";
+    settings.game.scenes = {level};
+    auto exe = GameBuilder::build(settings);
+    SDL_setenv_unsafe("LIGHTSTEAM_VERIFY_BUILD","1",1);
+    GameBuilder::launch(exe);
+    puts("PASS exported game rendered gizmo-only scene");
+    expect(p.setField(scene,gameId,"badge",badge));
+    expect(p.setField(scene,gameId,"fail",false));
+    expect(p.control(scene,Control::Play));
+    auto show = [&](const char* title) {
+        ImGui::SetWindowFocus(title);
+        for (int i=0; i<3; ++i) require(app.Update()==UPDATE_CONTINUE,"Editor frame failed");
+    };
+    show("Game");
+    stats=values();
+    require(stats.at("frames")>0 && stats.at("updates")==3,"Game tab skipped callback: "+stats.dump());
+    require(app.Update()==UPDATE_CONTINUE && values().at("frames")==stats.at("frames").get<int>()+1,
+        "Expected one callback per visible Game frame");
+    expect(p.control(scene,Control::Pause));
+    stats=values();
+    require(app.Update()==UPDATE_CONTINUE && values()==stats,"Game tab ran during Pause");
+    expect(p.control(scene,Control::Resume));
+    show("Scene");
+    stats=values();
+    require(app.Update()==UPDATE_CONTINUE && values().at("frames")==stats.at("frames") &&
+        values().at("updates")==stats.at("updates").get<int>()+1,"Hidden Game tab ran or stalled gameplay");
+    expect(p.control(scene,Control::Stop));
+    require(pool->Find<ResourceTexture>(badge.get<std::string>().c_str())->GetRC()==0,
+        "Game icon reference survived Stop");
+    puts("PASS editor Game tab visibility, simulation timing and paused frame");
+}
+
+void PhysicsQueryTest();
+void PhysicsScriptTest(Application&);
 void ScriptTest(Application& app, int frame)
 {
     if (frame!=3) return;
     require(std::filesystem::exists("ScriptingTest.fixture"),"Run Validate-Scripting.ps1 in a disposable project");
     auto& p=project();
     auto& scene=*app.scene;
+    const bool apiTest=GameFiles::read("ScriptingTest.fixture")=="api";
+    if (apiTest) scene.NewScene();
+    PhysicsQueryTest();
+    PrefabTest();
+    if (apiTest) PrefabEditor::test(scene);
     auto camera=new GameObject("Probe");
     scene.Authored()->AddChildren(camera);
     camera->CreateComponent(CAMERA);
     auto resources=ResourceProperties::Instance();
     auto shader=resources->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER).at(0);
     auto material=resources->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL).at(0);
+    for (auto asset:resources->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
+        if (asset->GetAssetsFile()=="Assets/Probe.material") material=asset;
     auto before=p.inspect(scene);
     auto id=before.at("objects").back().at("UUID").get<std::string>();
     expect(p.control(scene,Control::Play));
@@ -67,6 +473,67 @@ public class Motion : Behaviour {
         transform.Translate(Vector3.Right * speed);
         _ = Input.GetKey(Key.INPUT_KEY);
         if (Scene.Current=="Test") Scene.Load("Second");
+    }
+    public override void Start() => CheckMathAndCamera();
+    static void Check(bool ok,string message) {
+        if (!ok) throw new System.Exception(message);
+    }
+    static void Near(Vector3 a,Vector3 b) {
+        Check(Vector3.Distance(a,b)<.001f,$"Expected {a} near {b}");
+    }
+    void CheckMathAndCamera() {
+        Check(new Vector2(3,4).Length()==5 && Vector2.Zero.Normalized()==Vector2.Zero,"Vector2");
+        Check(Mathf.Clamp01(2)==1 && Mathf.SmoothStep(0,1,.5f)==.5f && Mathf.Repeat(-1,4)==3 &&
+            Mathf.PingPong(5,4)==3 && Mathf.MoveTowards(1,2,4)==2,"Mathf");
+        Check(Color.Lerp(Color.Red,Color.Blue,.5f)==new Color(.5f,0,.5f),"Color");
+        Check(Mathf.Approximately(Lightsteam.Random.OnUnitSphere.Length(),1) &&
+            Lightsteam.Random.InsideUnitSphere.Length()<=1.00001f,"Sphere sample");
+        Near(Vector3.Reflect(Vector3.Down,Vector3.Up),Vector3.Up);
+        Near(Vector3.MoveTowards(Vector3.Zero,Vector3.One,2),Vector3.One);
+        Check(Mathf.Approximately(Vector3.Angle(Vector3.Right,Vector3.Up),90),"Angle");
+        var q = Quaternion.Euler(0,90,0);
+        Near(q*Vector3.Forward,Vector3.Right);
+        Near(Quaternion.Inverse(q)*Vector3.Right,Vector3.Forward);
+        Near(Quaternion.Slerp(Quaternion.Identity,q,.5f)*Vector3.Forward,(Vector3.Forward+Vector3.Right).Normalized());
+        Near(Quaternion.LookRotation(Vector3.Up)*Vector3.Forward,Vector3.Up);
+        var t = transform;
+        var originalPosition=t.LocalPosition;
+        var originalEuler=t.EulerAngles;
+        var originalScale=t.LocalScale;
+        t.LocalPosition=new Vector3(3,5,7);
+        t.LocalScale=new Vector3(2,3,4);
+        t.EulerAngles=new Vector3(17,29,-5);
+        var matrix=Matrix4x4.TRS(t.LocalPosition,Quaternion.Euler(t.EulerAngles),t.LocalScale);
+        Near(t.TransformPoint(Vector3.One),matrix.TransformPoint(Vector3.One));
+        Near(t.InverseTransformPoint(t.TransformPoint(Vector3.Right)),Vector3.Right);
+        Near(matrix.Transpose.Transpose.TransformDirection(Vector3.Up),3*t.Up);
+        Near(t.TransformDirection(Vector3.Forward),t.Forward);
+        t.LookAt(t.Position+Vector3.Forward);
+        t.RotateAround(t.Position-Vector3.Forward,Vector3.Up,45);
+        Near(t.Forward,(Vector3.Forward+Vector3.Right).Normalized());
+        var camera=gameObject.GetComponent<Camera>();
+        var center=new Vector2(Screen.Width*.5f,Screen.Height*.5f);
+        Check(center.X>0 && center.Y>0 && Mathf.Approximately(camera.Aspect,center.X/center.Y),"Game viewport");
+        Near(camera.Forward,-t.Forward);
+        var ray=camera.ScreenPointToRay(center);
+        Near(ray.Direction,camera.Forward);
+        Near(ray.Origin,t.Position+camera.Forward*camera.NearClipPlane);
+        var world=t.Position+camera.Forward*5;
+        Near(camera.ViewMatrix.TransformPoint(world),5*Vector3.Back);
+        var point=new Vector3(center.X*.5f,center.Y*.25f,4);
+        var fromPixel=camera.ScreenToWorldPoint(point);
+        Check(Vector3.Distance(camera.WorldToScreenPoint(fromPixel),point)<.02f,"Camera projection round trip");
+        Check(camera.IsVisible(new Bounds(world,Vector3.One)),"Visible bounds");
+        float oldNear=camera.NearClipPlane;
+        camera.NearClipPlane=.25f;
+        Check(camera.NearClipPlane==.25f && camera.FarClipPlane>oldNear,"Clip planes");
+        camera.NearClipPlane=oldNear;
+        t.LocalPosition=originalPosition;
+        t.EulerAngles=originalEuler;
+        t.LocalScale=originalScale;
+        Check(Application.IsPlaying && Application.ProductName=="ScriptGame" && Application.Version.Length>0,"Player settings");
+        Check(Time.FrameCount>=0 && Graphics.DeviceName.Length>0 && Graphics.ApiVersion.Length>0,"Player state");
+        Debug.DrawRay(ray.Origin,ray.Direction,Color.Green,.1f);
     }
 })";
     code.replace(code.find("INPUT_KEY"),9,forward);
@@ -112,6 +579,7 @@ public class Motion : Behaviour {
     expect(p.control(scene,Control::Stop));
     require(original==p.inspect(scene),"Authored data changed");
     require(Scripts::messages.empty(),"Unexpected messages "+Scripts::messages.dump());
+    puts("PASS math, transforms, Game camera projection and player settings");
     puts("PASS editor Play native X=3, Stop restored X=0");
     auto saveCode=[&](std::string text) {
         expect(p.edit(path,p.buffers().at(path).revision,text));
@@ -346,6 +814,49 @@ public class Stale : Behaviour {
         GameFiles::read("Assets/Probe.material")==source,"Changed authored files or material");
     puts("PASS isolated material parameter and unchanged authored files");
     puts("PASS scripted editor scene switch and restoration");
+    if (!apiTest) return;
+    PhysicsScriptTest(app);
+    scene.NewScene();
+    auto host=new GameObject("Host");
+    scene.Authored()->AddChildren(host);
+    host->CreateComponent(CAMERA);
+    std::string probe="Assets/ApiProbe.cs";
+    expect(p.create(probe));
+    expect(p.edit(probe,p.buffers().at(probe).revision,apiProbe));
+    expect(p.saveAll());
+    expect(p.compile(false));
+    auto dependency=new GameObject("Required",false);
+    host->AddChildren(dependency);
+    expect(p.attach(scene,dependency->uuid,"Counter"));
+    require(dependency->GetComponent(TRANSFORM) && dependency->GetComponent(MESH_RENDERER) && !p.attach(scene,dependency->uuid,"Counter").ok,
+        "Inspector did not enforce component attributes");
+    host->RemoveChildren(dependency);
+    delete dependency;
+    auto instance=expect(p.attach(scene,host->uuid,"ApiProbe")).value("instanceId","");
+    auto prefab=Json::parse(GameFiles::read("Assets/Example.prefab.meta")).at("UUID");
+    expect(p.setField(scene,instance,"template",prefab));
+    expect(p.setField(scene,instance,"surface",material->GetUUID()));
+    settings.game.scenes={"Project/Scenes/Api.sc"};
+    GameBuilder::saveSettings(settings);
+    require(scene.SaveScene(settings.game.scenes[0]),scene.LastError());
+    expect(p.control(scene,Control::Play));
+    for (int i=0;i<6;++i) scene.Step(1.f/60);
+    bool passed=false;
+    int removed=0;
+    for (auto& m:Scripts::messages) {
+        require(m.at("op")!="fault",m.dump());
+        if (m.at("value")=="API verified") passed=true;
+        if (m.at("value")=="Counter removed") ++removed;
+    }
+    require(passed && removed==2,Scripts::messages.dump());
+    expect(p.control(scene,Control::Stop));
+    puts("PASS component lifecycle, primitives, asset binding, prefab spawn, clone and discovery");
+    fflush(stdout);
+    auto exe=GameBuilder::build(settings);
+    SDL_setenv_unsafe("LIGHTSTEAM_VERIFY_BUILD","1",1);
+    GameBuilder::launch(exe);
+    require(GameFiles::read(exe.parent_path()/"api-pass.txt")=="passed","Exported script probe did not finish");
+    puts("PASS exported API probe");
 }
 
 namespace {

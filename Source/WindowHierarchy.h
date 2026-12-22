@@ -1,5 +1,6 @@
 #pragma once
 #include "Window.h"
+#include <functional>
 
 struct SceneProperties;
 class GameObject;
@@ -13,12 +14,11 @@ public:
 	void Start() override;
 
 	void Update() override;
+	std::function<bool()> sceneDirty;
 
 private:
 	GameObject* DisplayGameObject(GameObject* go);
 
-	void RightClickMenuContextItem(GameObject* go = nullptr);
-	void RightClickMenuContextWindow();
 	void RightClickMenuContent(GameObject* go);
 
 	void GetSelectedNode(GameObject* go);
@@ -26,8 +26,10 @@ private:
 
 private:
 	SceneProperties* sceneInstance = nullptr;
-	GameObject* hoverGO = nullptr;
-	GameObject* dropGO = nullptr;
+	std::string contextNode;
+	std::string expandNode;
+	GameObject* dropped = nullptr;
+	GameObject* dropParent = nullptr;
 
 
 	bool cleanSelected = false;

@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "Gizmos/Gizmos.h"
 
 #include "GameObject.h"
 #include "ComponentMeshRenderer.h"
@@ -39,7 +40,16 @@ void Renderer::CleanUp()
 
 void Renderer::Render(bool game)
 {
-	PreUpdate();
+    if (!game && cleanTarget) {
+        auto copy = cleanCamera ? std::move(cleanMeshes) : meshes;
+        Graphics::beginTarget(cleanTarget);
+        while (!copy.empty()) {
+            if (auto* mesh = copy.front()) mesh->Render(BaseShader(), DebugShader(), cleanCamera ? cleanCamera : owner, false);
+            copy.pop();
+        }
+        Graphics::endTarget();
+    }
+	PreUpdate(game);
 	Update(game);
 	PostUpdate();
 }
@@ -51,9 +61,9 @@ void Renderer::Resize(float2 size)
 }
 
 #pragma region Renderer Update Phases
-void Renderer::PreUpdate()
+void Renderer::PreUpdate(bool game)
 {
-	frameBuffer->begin(meshes.empty() && debugMeshes.empty());
+	frameBuffer->begin(meshes.empty() && !Gizmos::HasGeometry(game));
 }
 
 void Renderer::Update(bool game)
@@ -68,17 +78,7 @@ void Renderer::Update(bool game)
 	}
 	numOfMeshes = 0;
 
-
-	//Debug Meshes
-	while (debugMeshes.size())
-	{
-		if (debugMeshes.front() != nullptr)
-		{
-			debugMeshes.front()->mesh->DrawFrustumBox(DebugShader(), owner, debugMeshes.front()->model);
-		}
-		debugMeshes.pop();
-	}
-
+	Gizmos::Render(game);
 }
 
 void Renderer::PostUpdate()
@@ -89,15 +89,11 @@ void Renderer::PostUpdate()
 
 void Renderer::QueueMesh(ComponentMeshRenderer* mesh)
 {
+    if (cleanTarget && cleanCamera && cleanCamera->ContainsBBox(mesh->GetAABB())) cleanMeshes.emplace(mesh);
 	if (owner->ContainsBBox(mesh->GetAABB())) //Checks if mesh is inside the render's camera frustum
 	{
 		meshes.emplace(mesh);
 		numOfMeshes++;
 	}
 	//else LOG(LOG_TYPE::ATTENTION, "The mesh of the GO '%s' is outside frustum!", mesh->owner->name.c_str());
-}
-
-void Renderer::QueueDebug(DebugMesh* mesh)
-{
-	debugMeshes.emplace(mesh);
 }

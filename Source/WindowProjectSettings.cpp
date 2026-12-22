@@ -8,6 +8,7 @@
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>
 #include <shellapi.h>
+#include "ProjectHistory.h"
 
 namespace fs = std::filesystem;
 
@@ -15,6 +16,7 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 {
     name = "Project Settings";
     auto changed = [this] { dirty = true; };
+    static constexpr char buildGroup[] = "Build Settings";
     categories = {
         {"Player", {
             {"Product name", [this] { DrawText(settings.game.product); }},
@@ -22,6 +24,30 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
             {"Version", [this] { DrawText(settings.game.version); }},
             {"Application icon", [this] { DrawText(settings.icon, "Application icon"); }, ".ico"}
         }},
+        {"Layers", {
+            {"Layer names", [this] {
+                auto& layers = settings.game.layers;
+                const auto defaults = GameConfig{}.layers;
+                for (int i = 0; i < int(layers.size()); ++i) {
+                    ImGui::PushID(i);
+                    ImGui::Text("%2d", i);
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled(!defaults[i].empty());
+                    DrawText(layers[i]);
+                    ImGui::EndDisabled();
+                    ImGui::PopID();
+                }
+            }, "physics raycast mask", true}
+        }},
+        {"General", {
+            {"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true},
+            {"Additional resources", [this] { DrawResources(); }, "assets clear", true},
+            Toggle("Development build", settings.game.development, changed),
+            Toggle("Include debug symbols", settings.symbols, changed),
+            Toggle("Compress game data", settings.game.compressed, changed),
+            {"Output folder", [this] { DrawText(settings.output, "Output folder"); }},
+            {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}
+        }, buildGroup},
         {"Display", {
             {"Resolution", [this] {
                 auto& game = settings.game;
@@ -42,16 +68,10 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
                 }
             }, "Windowed Borderless Fullscreen"},
             Toggle("VSync", settings.game.vsync, changed)
-        }},
-        {"Build Settings", {
-            {"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true},
-            {"Additional resources", [this] { DrawResources(); }, "assets clear", true},
-            Toggle("Development build", settings.game.development, changed),
-            Toggle("Include debug symbols", settings.symbols, changed),
-            Toggle("Compress game data", settings.game.compressed, changed),
-            {"Output folder", [this] { DrawText(settings.output, "Output folder"); }},
-            {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}
-        }}
+        }, buildGroup},
+        {"AGENTS.md", {
+            {"Instructions", [this] { instructions.draw(); }, "project AI Markdown skills", true}
+        }, "Ember"}
     };
     Load();
 }
@@ -71,6 +91,8 @@ void WindowProjectSettings::SavePending()
     dirty = saveFailed = false;
     pendingInput = 0;
     try {
+        if (ProjectHistory::current) ProjectHistory::current->CheckSettings();
+        settings.game.validateLayers();
         GameBuilder::saveSettings(settings);
         status.clear();
     } catch (const std::exception& e) {
@@ -81,13 +103,13 @@ void WindowProjectSettings::SavePending()
 
 bool WindowProjectSettings::DrawStatus()
 {
-    if (status.empty()) return loaded;
+    if (status.empty()) return true;
     ImGui::PushStyleColor(ImGuiCol_Text, failed ? EditorTheme::Error : EditorTheme::Success);
     ImGui::TextWrapped("%s", status.c_str());
     ImGui::PopStyleColor();
     if (!loaded && ImGui::Button("Retry loading")) Load();
     if (saveFailed && ImGui::Button("Retry saving")) dirty = true;
-    return loaded;
+    return true;
 }
 
 void WindowProjectSettings::DrawText(std::string& value, const char* picker)
@@ -113,9 +135,10 @@ void WindowProjectSettings::report(std::string message, bool error)
 
 void WindowProjectSettings::build(bool run)
 {
-    OpenCategory("Build Settings");
+    OpenCategory("General");
     if (!loaded) return;
     try {
+        if (ProjectHistory::current) ProjectHistory::current->CheckSettings();
         GameBuilder::saveSettings(settings);
         dirty = saveFailed = false;
         pendingInput = 0;
@@ -166,6 +189,7 @@ void WindowProjectSettings::handleDialog()
                 if (!path.starts_with("Project/Scenes/") || !path.ends_with(".sc"))
                     throw std::runtime_error("Choose a .sc file inside Project/Scenes.");
                 if (dialog == "Add Scene") addScene(path);
+                else if (dialog == "Open Scene") ProjectHistory::current->Switch(path);
                 else {
                     auto result=Authoring::project().sceneFile(scene,path,dialog=="Save Scene As");
                     if (!result.ok) sceneError=result.message();
@@ -180,8 +204,16 @@ void WindowProjectSettings::handleDialog()
 void WindowProjectSettings::FileMenu()
 {
     ImGui::BeginDisabled(scene.Playing());
-    if (ImGui::MenuItem("New Scene")) scene.NewScene();
-    if (ImGui::MenuItem("Open Scene...")) choose("Open Scene");
+    ImGui::BeginDisabled(scene.Locked());
+    for (bool create : {true,false}) {
+        if (ImGui::MenuItem(create ? "New Scene" : "Open Scene...")) {
+            if (create) ProjectHistory::current->Switch({});
+            else choose("Open Scene");
+        }
+        if (scene.Locked() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Pause or stop Ember before switching scenes.");
+    }
+    ImGui::EndDisabled();
     if (ImGui::MenuItem("Save Scene")) {
         if (scene.CurrentPath().empty()) choose("Save Scene As");
         else if (auto result=Authoring::project().sceneFile(scene,scene.CurrentPath(),true); !result.ok) sceneError=result.message();
@@ -189,7 +221,7 @@ void WindowProjectSettings::FileMenu()
     if (ImGui::MenuItem("Save Scene As...")) choose("Save Scene As");
     ImGui::EndDisabled();
     ImGui::Separator();
-    if (ImGui::MenuItem("Build Settings...", "Ctrl+Shift+B")) OpenCategory("Build Settings");
+    if (ImGui::MenuItem("Build Settings...", "Ctrl+Shift+B")) OpenCategory("General");
     if (ImGui::MenuItem("Build Game")) build(false);
     if (ImGui::MenuItem("Build and Run", "Ctrl+B")) build(true);
     ImGui::Separator();
@@ -289,7 +321,7 @@ void WindowProjectSettings::DrawBuild()
 void WindowProjectSettings::Shortcuts()
 {
     if (!dialog.empty()) return;
-    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B)) OpenCategory("Build Settings");
+    if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B)) OpenCategory("General");
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B)) build(true);
 }
 

@@ -92,7 +92,8 @@ bool Resource::Load()
 	uuid = data.GetString("UUID");
 	name = data.GetString("Name");
 	version = data.GetString("Version");
-	type = (RESOURCE_TYPE) data.GetInt("Type");
+	// Older projects stored documents as UNKNOWN. Keep the original UUID.
+	if (!IsEditorDocument(type)) type = (RESOURCE_TYPE) data.GetInt("Type");
 
 	LoadUnique(data);
 

@@ -94,7 +94,7 @@ TextureData* TextureImporter::ImportTexture(std::string filePath)
 	return nullptr;
 }
 
-int TextureImporter::ImportResourceIcon(std::string filePath)
+int TextureImporter::ImportResourceIcon(std::string filePath, bool monochrome)
 {
 	std::string bytes;
 	try
@@ -121,8 +121,9 @@ int TextureImporter::ImportResourceIcon(std::string filePath)
 		const int h = ilGetInteger(IL_IMAGE_HEIGHT);
 		auto* pixels = ilGetData();
 		// Treat monochrome PNGs as alpha masks so even black strokes can be tinted.
-		for (int i = 0; i < w * h * 4; i += 4)
-			pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+		if (monochrome)
+			for (int i = 0; i < w * h * 4; i += 4)
+				pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
 		id = Graphics::createTexture(w, h, pixels);
 	}
 	else

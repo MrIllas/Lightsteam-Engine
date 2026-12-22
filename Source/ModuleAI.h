@@ -1,6 +1,9 @@
 #pragma once
 #include "Module.h"
 #include "Ember.h"
+#include "EmberSkills.h"
+#include "EmberWindows.h"
+#include "EmberApprovals.h"
 #include <atomic>
 #include <filesystem>
 #include <map>
@@ -17,13 +20,14 @@ namespace Ember
     inline constexpr auto cancelled = "Request cancelled.";
     // Called on the editor thread with sanitized diagnostics only.
     void reportFailure(const char* action, const std::string& reason, const char* provider = nullptr,
-                       std::string_view model = {});
+                       std::string_view model = {}, LOG_TYPE level = LOG_TYPE::ERRO);
 
     // Hold a Job while interested in the result. Dropping it never blocks the editor.
     class Operation
     {
     public:
         void cancel() { stop.request_stop(); }
+        Request takeRequest() { return std::move(original); } // Editor thread, after done().
         bool done() const { return complete.load(); }
         std::string takeText();
         const Result& result() const; // Read after done().
@@ -35,6 +39,7 @@ namespace Ember
         std::mutex mutex;
         std::string pending;
         Result response;
+        Request original;
     };
 
     using Job = std::shared_ptr<Operation>;
@@ -50,7 +55,22 @@ public:
     UpdateStatus Update() override;
     bool CleanUp() override;
 
+    Ember::Skills skills;
     bool enabled() const { return settings.enabled; }
+    Ember::Permissions permissions() const { return settings.permissions; }
+    std::string setPermissions(Ember::Permissions value);
+    const Ember::Approvals& approvals() const { return settings.approvals; }
+    std::string setApprovals(Ember::Approvals value);
+    Ember::Verbosity verbosity() const { return settings.verbosity; }
+    std::string setVerbosity(Ember::Verbosity value);
+    bool automaticCompilation() const { return settings.automaticCompilation; }
+    std::string setAutomaticCompilation(bool value);
+    int correctionLimit() const { return settings.correctionLimit; }
+    std::string setCorrectionLimit(int value);
+    int requestLimit() const { return settings.requestLimit; }
+    std::string setRequestLimit(int value);
+    const Ember::ImageOptions& images() const { return settings.images; }
+    std::string setImages(Ember::ImageOptions options);
     const std::vector<Ember::Profile>& profiles() const { return settings.profiles; }
     const Ember::Profile* active() const;
     const std::string& warning() const { return status; }
@@ -72,6 +92,12 @@ private:
         bool enabled = false;
         std::string active;
         std::vector<Ember::Profile> profiles;
+        Ember::Permissions permissions = Ember::Access::defaults;
+        Ember::ImageOptions images;
+        bool automaticCompilation = false;
+        int requestLimit = 20, correctionLimit = 3;
+        Ember::Approvals approvals;
+        Ember::Verbosity verbosity = Ember::Verbosity::Compact;
     } settings;
     struct Worker
     {

@@ -1,4 +1,5 @@
 #include "ComponentMaterial.h"
+#include <stdexcept>
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
@@ -22,17 +23,27 @@ ComponentMaterial::ComponentMaterial(GameObject* owner, std::string uuid) : Comp
 void ComponentMaterial::Isolate()
 {
 	if (isolated || !material) return;
-	auto resource = static_cast<ResourceMaterial*>(resInstance->resources.at(material->uuid));
-	auto copy = std::make_unique<Material>();
-	nlohmann::JsonData data;
-	data.SetString("Name", material->name);
-	data.SetString("UUID", material->uuid);
-	if (auto shader = material->GetShader()) data.SetString("Shader Uuid", shader->uuid);
-	for (auto* uniform : material->uniforms) data.data["Uniforms"].push_back(uniform->GetJSON());
-	copy->Load(data);
-	resource->RemoveMaterialFromComponent(this);
-	material = copy.release();
-	isolated = true;
+	CopyRuntime(*material);
+}
+
+void ComponentMaterial::CopyRuntime(Material& source)
+{
+    auto copy = std::make_unique<Material>();
+    nlohmann::JsonData data;
+    data.SetString("Name", source.name);
+    data.SetString("UUID", source.uuid);
+    if (auto shader=source.GetShader()) data.SetString("Shader Uuid",shader->uuid);
+    for (auto* uniform : source.uniforms) data.data["Uniforms"].push_back(uniform->GetJSON());
+    copy->Load(data);
+    if (isolated) delete material;
+    else if (material) {
+        auto original=resInstance->Find<ResourceMaterial>(material->uuid.c_str());
+        if (!original) throw std::runtime_error("Missing runtime material source.");
+        original->RemoveMaterialFromComponent(this);
+    }
+    material=copy.release();
+    isolated=true;
+    missingMaterial.clear();
 }
 
 ComponentMaterial::~ComponentMaterial()
@@ -58,7 +69,15 @@ void ComponentMaterial::Update()
 #pragma region GUI Related
 void ComponentMaterial::UpdateGUI()
 {
+	if (!material && !missingMaterial.empty()) {
+		ImGui::TextWrapped("Missing Material: %s",missingMaterial.c_str());
+		if (ImGui::SmallButton("Clear missing material")) missingMaterial.clear();
+	}
 	UpdateDragDrop();
+	if (material && !material->missingShader.empty()) {
+		ImGui::TextWrapped("Missing Shader: %s",material->missingShader.c_str());
+		if (ImGui::SmallButton("Clear missing shader")) material->missingShader.clear();
+	}
 	ShaderSelectorCombo();
 	ImGui::Separator();
 	ShaderCustomGUI();
@@ -83,6 +102,7 @@ void ComponentMaterial::UpdateDragDrop()
 					delRes->RemoveMaterialFromComponent(this);
 
 				}
+				missingMaterial.clear();
 				//Import
 				if (res->GetMaterial() == nullptr)
 				{
@@ -154,6 +174,7 @@ void ComponentMaterial::ShaderCustomGUI()
 	{
 		ResourceMaterial* res = (ResourceMaterial*) ResourceProperties::Instance()->resources.at(this->material->uuid);
 		this->material->Save(res->GetProjectFile());
+		this->material->Save(res->GetAssetsFile());
 	}
 
 	//Custom Shader properties
@@ -172,6 +193,7 @@ nlohmann::ordered_json ComponentMaterial::SaveUnique(nlohmann::JsonData data)
 {
 	if (material != nullptr)
 		data.SetString("Material Uuid", material->uuid);
+	else if (!missingMaterial.empty()) data.SetString("Material Uuid",missingMaterial);
 
 	return data.data;
 }
@@ -185,6 +207,7 @@ void ComponentMaterial::LoadUnique(nlohmann::JsonData data)
 	if (ResourceProperties::Instance()->resources.count(materialUuid) == 1)
 		res = (ResourceMaterial*)ResourceProperties::Instance()->resources.at(materialUuid);
 	
+	if (!res) missingMaterial=materialUuid;
 	if (res != nullptr)
 	{
 		if (res->GetMaterial() == nullptr)

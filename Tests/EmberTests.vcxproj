@@ -24,13 +24,31 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="EmberTests.cpp" />
+    <ClCompile Include="EmberVaultTests.cpp" />
     <ClCompile Include="EmberProtocolTests.cpp" />
     <ClCompile Include="EmberSettingsTests.cpp" />
     <ClCompile Include="EmberTransportTests.cpp" />
     <ClCompile Include="EmberTranscriptTests.cpp" />
     <ClCompile Include="EmberChatTests.cpp" />
     <ClCompile Include="EmberComposerTests.cpp" />
+    <ClCompile Include="..\Source\EmberVault.cpp" />
+    <ClCompile Include="..\Source\EmberHistory.cpp" />
+    <ClCompile Include="..\Source\EmberScreenshots.cpp" />
+    <ClCompile Include="..\Source\EmberMedia.cpp" />
+    <ClCompile Include="..\Source\EmberInputs.cpp" />
+    <ClCompile Include="..\Source\EmberImages.cpp" />
+    <ClCompile Include="..\Source\EmberModel.cpp" />
+    <ClCompile Include="..\Source\EmberDocuments.cpp" />
+    <ClCompile Include="..\Source\EmberBrowser.cpp" />
+    <ClCompile Include="..\Source\EmberSkills.cpp" />
+    <ClCompile Include="..\Source\EmberResearch.cpp" />
+    <ClCompile Include="..\Source\EmberSkillUI.cpp" />
     <ClCompile Include="..\Source\EmberChat.cpp" />
+    <ClCompile Include="..\Source\Docs.cpp" />
+    <ClCompile Include="..\Source\JsonDocument.cpp" />
+    <ClCompile Include="..\Source\External\ImGuiColorTextEdit\TextEditor.cpp" />
+    <ClCompile Include="..\Source\EmberTasks.cpp" />
+    <ClCompile Include="..\Source\EmberActions.cpp" />
     <ClCompile Include="..\Source\EmberComposer.cpp" />
     <ClCompile Include="..\Source\EmberTranscript.cpp" />
     <ClCompile Include="..\Source\WindowAIChat.cpp" />

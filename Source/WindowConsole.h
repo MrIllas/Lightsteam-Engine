@@ -8,6 +8,8 @@ class Loggs;
 
 class WindowConsole : public Window
 {
+	friend struct EmberEditor;
+    friend struct EmberCapture;
 public:
 	WindowConsole(bool enabled = false);
 	~WindowConsole();

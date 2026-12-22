@@ -22,8 +22,20 @@ bool GameConfig::validProductName(const std::string& product)
         std::none_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; });
 }
 
+void GameConfig::validateLayers() const
+{
+    const auto defaults = GameConfig{}.layers;
+    for (size_t i = 0; i < layers.size(); ++i) {
+        if (!defaults[i].empty() && layers[i] != defaults[i])
+            throw std::runtime_error("Reserved layer " + std::to_string(i) + " must be named " + defaults[i]);
+        if (!layers[i].empty() && std::count(layers.begin(), layers.end(), layers[i]) != 1)
+            throw std::runtime_error("Duplicate layer name: " + layers[i]);
+    }
+}
+
 void GameConfig::validate() const
 {
+    validateLayers();
     if (!validProductName(product))
         throw std::runtime_error("Choose a valid Windows filename for Product Name.");
     if (width < 320 || width > 16384 || height < 180 || height > 16384)

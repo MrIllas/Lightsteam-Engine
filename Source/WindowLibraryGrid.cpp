@@ -3,6 +3,9 @@
 #include "WindowLibrary.h"
 #include "LibraryThumbnails.h"
 #include "ModuleFileSystem.h"
+#include "PrefabEditor.h"
+#include "GameObject.h"
+#include "ScriptRuntime.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ProjectFolder.h"
@@ -93,6 +96,7 @@ void WindowLibrary::DrawTreeView(float width)
 		ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
 	{
 		DrawFolderNode(*fsInstance->rootFolder);
+		if (fsInstance->packagesFolder) DrawFolderNode(*fsInstance->packagesFolder);
 		revealCurrent = false;
 		RightClickMenu({ FileType::Background, *currentFolder });
 	}
@@ -148,6 +152,14 @@ void WindowLibrary::DrawBoxGrid()
 		{
 			scrollToTop = false;
 			DrawAssetGrid();
+			if (!currentFolder->ReadOnly() && !ScriptUI::scene().Playing() && ImGui::BeginDragDropTargetCustom(
+				ImGui::GetCurrentWindow()->InnerRect,ImGui::GetID("##SavePrefab")))
+			{
+				if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
+					if (auto object = Scripts::find(ScriptUI::scene().Authored(),static_cast<const char*>(payload->Data)))
+						PrefabEditor::saveAs(*object,*currentFolder);
+				ImGui::EndDragDropTarget();
+			}
 			if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(0))
 				ClearSelection();
 			RightClickMenu({ FileType::Background, *currentFolder });
@@ -363,12 +375,41 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 		draw.AddRectFilled(point(3, 17), point(57, 51), color, 4 * unit);
 		return;
 	}
-	if (entry.type == FileType::Model || entry.type == FileType::Mesh)
+	if (entry.type == FileType::Model || entry.type == FileType::Mesh || entry.type == FileType::Prefab)
 	{
+		const auto line = entry.type == FileType::Prefab ? ImGui::GetColorU32(ImGuiCol_TextLink) : color;
 		const ImVec2 corners[] = {point(30, 4), point(53, 16), point(53, 43), point(30, 56), point(7, 43), point(7, 16)};
 		for (int i = 0; i < 6; ++i)
-			draw.AddLine(corners[i], corners[(i + 1) % 6], color, stroke);
-		for (int i : {1, 3, 5}) draw.AddLine(point(30, 29), corners[i], color, stroke);
+			draw.AddLine(corners[i], corners[(i + 1) % 6], line, stroke);
+		for (int i : {1, 3, 5}) draw.AddLine(point(30, 29), corners[i], line, stroke);
+		return;
+	}
+	if (entry.type == FileType::Json)
+	{
+		for (float side : {-1.f, 1.f})
+		{
+			const float x = 30 + side * 14;
+			draw.AddBezierCubic(point(30 + side * 6, 6), point(x, 6), point(x, 10), point(x, 18), color, stroke);
+			draw.AddBezierCubic(point(x, 18), point(x, 26), point(x, 30), point(30 + side * 23, 30), color, stroke);
+			draw.AddBezierCubic(point(30 + side * 23, 30), point(x, 30), point(x, 34), point(x, 42), color, stroke);
+			draw.AddBezierCubic(point(x, 42), point(x, 50), point(x, 54), point(30 + side * 6, 54), color, stroke);
+		}
+		return;
+	}
+	if (entry.type == FileType::PlainText)
+	{
+		draw.AddRect(point(10, 4), point(50, 56), color, 3 * unit, stroke);
+		for (float y : {15.f, 25.f, 35.f, 45.f})
+			draw.AddLine(point(17, y), point(y == 45 ? 33.f : 43.f, y), color, stroke);
+		return;
+	}
+	if (entry.type == FileType::Markdown)
+	{
+		draw.AddRect(point(3, 10), point(57, 50), color, 4 * unit, stroke);
+		const ImVec2 m[] = {point(12, 40), point(12, 20), point(21, 31), point(30, 20), point(30, 40)};
+		draw.AddPolyline(m, 5, color, 2 * stroke, 0);
+		draw.AddLine(point(43, 20), point(43, 34), color, 2 * stroke);
+		draw.AddTriangleFilled(point(36, 32), point(50, 32), point(43, 41), color);
 		return;
 	}
 	if (entry.type == FileType::Shader)
@@ -442,6 +483,7 @@ void WindowLibrary::Select(const std::vector<Entry>& entries, int index)
 
 void WindowLibrary::DragSource(const Entry& entry)
 {
+	if (!entry.item && entry.folder.ReadOnly()) return;
 	if (!ImGui::BeginDragDropSource()) return;
 	const auto& path = entry.Path();
 	if (entry.mesh)
@@ -485,8 +527,13 @@ void WindowLibrary::DragSource(const Entry& entry)
 
 void WindowLibrary::DropTarget(ProjectFolder& folder)
 {
-	if (dragged.empty() || ScriptUI::scene().Playing() || !ImGui::BeginDragDropTarget()) return;
-	for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
-		if (ImGui::AcceptDragDropPayload(type)) dropFolder = &folder;
+	if (folder.ReadOnly() || (!dragged.empty() && dragged.front().parent->ReadOnly())) return;
+	if (ScriptUI::scene().Playing() || !ImGui::BeginDragDropTarget()) return;
+	if (!folder.ReadOnly()) if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
+		if (auto object = Scripts::find(ScriptUI::scene().Authored(),static_cast<const char*>(payload->Data)))
+			PrefabEditor::saveAs(*object,folder);
+	if (!dragged.empty())
+		for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
+			if (ImGui::AcceptDragDropPayload(type)) dropFolder = &folder;
 	ImGui::EndDragDropTarget();
 }

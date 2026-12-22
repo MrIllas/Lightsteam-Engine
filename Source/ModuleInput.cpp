@@ -3,6 +3,7 @@
 #include "ModuleRenderer3D.h"
 #include "ModuleFileSystem.h"
 
+#include "imgui.h"
 #include "ImGui\imgui_impl_sdl3.h"
 
 #include "MeshImporter.h"
@@ -97,7 +98,7 @@ UpdateStatus ModuleInput::PreUpdate()
 	SDL_Event e;
 	while(SDL_PollEvent(&e))
 	{
-		if (App->editor) ImGui_ImplSDL3_ProcessEvent(&e);
+		if (ImGui::GetCurrentContext()) ImGui_ImplSDL3_ProcessEvent(&e);
 
 		switch(e.type)
 		{
@@ -121,7 +122,11 @@ UpdateStatus ModuleInput::PreUpdate()
 					App->renderer3D->OnResize(e.window.data1, e.window.data2);
 				break;
 			case SDL_EVENT_DROP_FILE:
-				if (App->editor && e.drop.data) App->fileSystem->DragAndDrop(e.drop.data);
+				if (App->editor && e.drop.data) {
+					float x=0,y=0;
+					SDL_GetGlobalMouseState(&x,&y);
+					if (!chatDrop || !chatDrop(e.drop.data,x,y)) App->fileSystem->DragAndDrop(e.drop.data);
+				}
 				break;
 		}
 	}

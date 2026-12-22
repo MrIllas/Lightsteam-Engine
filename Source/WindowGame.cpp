@@ -1,5 +1,6 @@
 #include "WindowGame.h"
 #include "ScriptRuntime.h"
+#include "PlayerAPI.h"
 #include <stdint.h>
 
 #include "ModuleCamera3D.h"
@@ -27,6 +28,7 @@ void WindowGame::Start()
 
 void WindowGame::Update()
 {
+	visibleViewport = {};
 	LookForCamera();
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
@@ -37,7 +39,8 @@ void WindowGame::Update()
 		if (mainCamera != nullptr)
 		{
 			ImVec2 aux = ImGui::GetContentRegionAvail();
-			aux.y = (aux.x / 16) * 9;
+			aux.x = std::floor(aux.x);
+			aux.y = std::round(aux.x * 9 / 16);
 
 
 			if (aux.x >= 1 && aux.y >= 1 && (!mainCamera->camera.renderer || aux.x != windowSize.x || aux.y != windowSize.y))
@@ -47,7 +50,6 @@ void WindowGame::Update()
 				Resize();
 			}
 		}
-		Scripts::gameFocused=ImGui::IsWindowFocused();
 		RenderSpace();
 	}
 	ImGui::End();
@@ -79,6 +81,16 @@ void WindowGame::RenderSpace()
 		ImGui::SetCursorPosY(aux);
 		ImTextureID texID = (ImTextureID)(intptr_t)mainCamera->camera.renderer->GetFrameBufffer()->GetTextureBuffer();
 		ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
+        if (ImGui::IsItemVisible()) {
+            auto origin = ImGui::GetItemRectMin();
+            origin.x += ImGui::GetStyle().ImageBorderSize;
+            origin.y += ImGui::GetStyle().ImageBorderSize;
+            visibleViewport = ImRect(origin, {origin.x + windowSize.x, origin.y + windowSize.y});
+            visibleViewport.ClipWith(ImGui::GetCurrentWindow()->ClipRect);
+            Scripts::gameFocused = ImGui::IsWindowFocused();
+            PlayerAPI::setGameViewport(origin.x, origin.y, windowSize.x, windowSize.y);
+            Scripts::drawGameGizmos(mainCamera->camera, origin.x, origin.y, windowSize.x, windowSize.y, ImGui::IsItemHovered());
+        }
 	}	
 	else
 	{

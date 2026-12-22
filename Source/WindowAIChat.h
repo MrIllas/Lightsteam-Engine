@@ -1,5 +1,6 @@
 #pragma once
 #include "EmberChat.h"
+#include "EmberBrowser.h"
 #include "EmberComposer.h"
 #include "EmberTranscript.h"
 #include "Window.h"
@@ -11,6 +12,19 @@ public:
 	static constexpr const char* Title = "Ember";
 	WindowAIChat(ModuleAI& module, std::function<void()> openConfiguration);
 	void Start() override;
+    void Poll();
+    void Toolbar(float side);
+    std::function<void(const Ember::Conversation&)> drawHistory;
+    std::function<bool()> sceneDirty;
+    std::function<void()> saveScene;
+    int Working() const;
+    double noticeUntil = 0;
+    std::string notice;
+	void Connect(Ember::Executor editor) { chats.editor = std::move(editor); chats.openVault(std::filesystem::current_path()); }
+	Ember::Vault& Vault() { return chats.vault; }
+	bool Drop(const char* path,float x,float y) { return enabled && browser.drop(path,x,y); }
+	void Shutdown() { if (chats.editor.cancelWork) chats.editor.cancelWork(0); chats.saveVault(); browser.clear(); }
+	Ember::Json Manage(const Ember::Step& step) { return chats.manage(step); }
 	void DrawOptions() override;
 
 	void Update() override
@@ -37,8 +51,13 @@ public:
 	}
 
 private:
+	friend void EmberEditorTest(Application&,int);
+    friend struct EmberCapture;
+    friend class ModuleEditor;
 	ModuleAI& ai;
 	Ember::Chats chats;
+	std::function<void(const std::string&)> openDocs;
+	Ember::Browser browser{chats,ai};
 	std::function<void()> configure;
 	EmberTranscript transcript;
 	ImFont* chatFont = nullptr;
@@ -53,6 +72,7 @@ private:
 	void DrawHeader(bool compact);
 	void DrawSidebar(bool popup);
 	void DrawConversation();
+	void DrawApproval(float height);
 	void DrawDialogs();
 	void ChatMenu(int id);
 	void NewChat();

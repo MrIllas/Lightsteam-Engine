@@ -16,6 +16,9 @@ struct ProjectItem;
 
 class WindowLibrary : public Window
 {
+	friend class ProjectHistory;
+    friend struct EmberEditor;
+    friend struct EmberCapture;
 public:
 #pragma region Window lifecycle
 
@@ -34,7 +37,7 @@ private:
 
 	enum class FileType
 	{
-		Background, Folder, Script, Material, Shader, Model, Mesh, Texture, Scene, Unknown
+		Background, Folder, Script, Markdown, PlainText, Json, Material, Shader, Model, Mesh, Texture, Scene, Prefab, Unknown
 	};
 
 	struct FileOptions
@@ -87,10 +90,10 @@ private:
 	void SynchronizeScripts();
 	void BeginRename(const Entry& entry);
 	void RenameDialog();
-	std::string ApplyMoves(const std::vector<LibraryFiles::Move>& moves);
+	std::string ApplyMoves(const std::vector<LibraryFiles::Move>& moves, bool background = false);
 	void OpenEntry(const Entry& entry);
 	Resource* FindResource(const ProjectItem& item) const;
-	void DeleteResource(ProjectItem* item);
+	void DeleteResource(ProjectItem* item, ProjectFolder* folder = nullptr);
 
 #pragma endregion
 

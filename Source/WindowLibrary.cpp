@@ -1,5 +1,6 @@
 #include "WindowCodeEditor.h"
 #include "WindowLibrary.h"
+#include "PrefabEditor.h"
 
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
@@ -15,11 +16,13 @@
 #include "LibraryThumbnails.h"
 
 #include "BaseShaders.h"
+#include "JsonDocument.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <shlobj.h>
+#include "ProjectHistory.h"
 
 #pragma region Window lifecycle
 
@@ -78,7 +81,7 @@ void WindowLibrary::Update()
 		// Commit only after the tree and grid have released their iterators.
 		if (pendingDelete)
 		{
-			DeleteResource(pendingDelete);
+			ProjectHistory::current->RequestDelete(pendingDelete->path);
 			pendingDelete = nullptr;
 		}
 
@@ -129,6 +132,15 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 	case RESOURCE_TYPE::SCRIPT:   
 		return FileType::Script;
 
+	case RESOURCE_TYPE::JSON_DOCUMENT:
+		return FileType::Json;
+
+	case RESOURCE_TYPE::PLAIN_TEXT:
+		return FileType::PlainText;
+
+	case RESOURCE_TYPE::MARKDOWN:
+		return FileType::Markdown;
+
 	case RESOURCE_TYPE::MATERIAL: 
 		return FileType::Material;
 
@@ -146,6 +158,8 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 
 	case RESOURCE_TYPE::SCENE:    
 		return FileType::Scene;
+	case RESOURCE_TYPE::PREFAB:
+		return FileType::Prefab;
 
 	default:                      
 		return FileType::Unknown;
@@ -179,6 +193,10 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 			.canDrag = true 
 		};
 
+	case FileType::Prefab:
+	case FileType::Json:
+	case FileType::PlainText:
+	case FileType::Markdown:
 	case FileType::Shader:
 		return 
 		{ 
@@ -240,6 +258,7 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 
 void WindowLibrary::SynchronizeScripts()
 {
+	if (currentFolder->ReadOnly()) return;
 	const auto& project = Authoring::project();
 	if (!gridDirty && scriptVersion == project.version()) 
 		return;
@@ -271,6 +290,7 @@ void WindowLibrary::SynchronizeScripts()
 
 void WindowLibrary::OpenEntry(const Entry& entry)
 {
+	if (entry.folder.ReadOnly() && entry.type != FileType::Folder) return;
 	switch (entry.type)
 	{
 	case FileType::Folder:
@@ -278,6 +298,14 @@ void WindowLibrary::OpenEntry(const Entry& entry)
 		break;
 	case FileType::Script:
 		ScriptUI::open(entry.Path());
+		break;
+	case FileType::Prefab:
+		PrefabEditor::open(entry.item->resUuid);
+		break;
+	case FileType::Json:
+	case FileType::PlainText:
+	case FileType::Markdown:
+		EditorProperties::Instance()->codeEditor->OpenDocument(entry.Path());
 		break;
 	case FileType::Shader:
 		EditorProperties::Instance()->codeEditor->OpenShader(entry.item->resUuid);
@@ -294,14 +322,14 @@ Resource* WindowLibrary::FindResource(const ProjectItem& item) const
 	return it->second;
 }
 
-void WindowLibrary::DeleteResource(ProjectItem* item)
+void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 {
 	Resource* resource = FindResource(*item);
 	if (!resource)
 		return;
 
-	if (resource->GetType() == RESOURCE_TYPE::SHADER &&
-		!EditorProperties::Instance()->codeEditor->PrepareDeleteShader(item->path)) return;
+	if ((resource->GetType() == RESOURCE_TYPE::SHADER || IsEditorDocument(resource->GetType())) &&
+		!EditorProperties::Instance()->codeEditor->PrepareDeleteDocument(item->path)) return;
 
 	if (!ProjectManager::RemoveFile(item->path)) return;
 	const auto cache = resource->GetProjectFile();
@@ -312,7 +340,7 @@ void WindowLibrary::DeleteResource(ProjectItem* item)
 	gridDirty = true;
 	selected.erase(item->path);
 	resInstance->resources.erase(item->resUuid);
-	std::erase(currentFolder->projectItem, item);
+	std::erase((folder ? folder : currentFolder)->projectItem, item);
 	delete item;
 
 	// Detach live references now. ModuleResources releases the resource next frame.
@@ -380,20 +408,23 @@ void WindowLibrary::RenameDialog()
 	ImGui::EndPopup();
 }
 
-std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& moves)
+std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& moves, bool background)
 {
 	if (ScriptUI::scene().Playing()) return "Stop Play before moving assets.";
+	try {
+		if (ProjectHistory::current) for (auto& move:moves) ProjectHistory::current->Protect(move.source);
+	} catch (const std::exception& e) { return e.what(); }
 	const auto error = LibraryFiles::Apply(moves, *resInstance);
 	if (!error.empty()) return error;
 
-	ClearSelection();
+	if (!background) ClearSelection();
 	gridDirty = true;
 	for (const auto& move : moves)
 	{
-		EditorProperties::Instance()->codeEditor->AssetMoved(move.source, move.Target());
-		if (move.destination == currentFolder) selected.insert(move.Target());
+		EditorProperties::Instance()->codeEditor->AssetMoved(move.source, move.Target(), background);
+        if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
 	}
-	revealCurrent = true;
+    if (!background) revealCurrent = true;
 	return {};
 }
 
@@ -409,7 +440,12 @@ void WindowLibrary::RightClickMenu(const Entry& entry)
 		: ImGui::BeginPopupContextItem("LibraryMenu", flags);
 	if (!open) return;
 
-	const auto& options = entry.options;
+	auto options = entry.options;
+	if (entry.folder.ReadOnly())
+	{
+		options.canOpen = entry.type == FileType::Folder;
+		options.canCreate = options.canRename = options.canDelete = false;
+	}
 	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);
 	if (options.canCreate) DrawNewMenu(entry.folder);
 	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
@@ -429,8 +465,7 @@ void WindowLibrary::RightClickMenu(const Entry& entry)
 		const bool canDelete = !ScriptUI::scene().Playing() && (script || FindResource(*entry.item));
 		if (ImGui::MenuItem(script ? "Delete..." : "Delete", nullptr, false, canDelete))
 		{
-			if (script) ScriptUI::deleteScript(entry.Path());
-			else pendingDelete = entry.item;
+			pendingDelete = entry.item;
 		}
 	}
 	ImGui::EndPopup();
@@ -500,6 +535,12 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 		newFileData = { FileType::Material, &folder, "NewMaterialFile", true };
 	if (ImGui::MenuItem("Shader"))
 		newFileData = { FileType::Shader, &folder, "NewShaderFile", true };
+	if (ImGui::MenuItem("Markdown"))
+		newFileData = { FileType::Markdown, &folder, "New Document", true };
+	if (ImGui::MenuItem("Text File"))
+		newFileData = { FileType::PlainText, &folder, "New Text File", true };
+	if (ImGui::MenuItem("JSON File"))
+		newFileData = { FileType::Json, &folder, "New JSON File", true };
 
 	ImGui::EndMenu();
 }
@@ -515,7 +556,16 @@ void WindowLibrary::PopUpFileName()
 
 	const bool folder = newFileData.type == FileType::Folder;
 	const bool shader = newFileData.type == FileType::Shader;
-	const char* extension = folder ? "" : shader ? ".shader" : ".material";
+	const char* extension = "";
+	switch (newFileData.type)
+	{
+	case FileType::Json: extension = ".json"; break;
+	case FileType::PlainText: extension = ".txt"; break;
+	case FileType::Markdown: extension = ".md"; break;
+	case FileType::Shader: extension = ".shader"; break;
+	case FileType::Material: extension = ".material"; break;
+	default: break;
+	}
 	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	ImGui::InputText("##Name", &newFileData.name, ImGuiInputTextFlags_AutoSelectAll);
@@ -531,7 +581,8 @@ void WindowLibrary::PopUpFileName()
 	ImGui::BeginDisabled(!valid || exists);
 	if (ImGui::Button("Create"))
 	{
-		if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
+		if (newFileData.type == FileType::Json) ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
+		else if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
 		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
 		if (created)
 		{

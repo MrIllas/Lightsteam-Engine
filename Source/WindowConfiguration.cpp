@@ -19,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include "GPUDetect/DeviceId.h"
+#include "ProjectHistory.h"
 
 WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSettings(enabled)
 {
@@ -53,15 +54,34 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 		});
 	};
 	static constexpr auto diagnostics = "Diagnostics";
+	static constexpr auto assistant = "Ember";
 	categories = {
 		{"Editor", {
+			{"Undo / Redo history length", [] { if (ProjectHistory::current) ProjectHistory::current->Configure(false); }, "operations Ctrl Z Ctrl Y"},
 			{"Editor theme", [this] { DrawTheme(); }, "Lightsteam Ember Light mode Dark mode Classic mode"}
 		}},
-		{"Ember", {
+		{"General", {
+			{"Task history per conversation", [] { if (ProjectHistory::current) ProjectHistory::current->Configure(true); }, "Ember undo redo tasks"},
 			{"AI", [this, &ai] { ember.Draw(ai); },
 			 "provider profile API key model server URL LLM local OpenAI Anthropic DeepSeek Ollama LM Studio llama.cpp "
-			 "test connection tokens usage reasoning effort temperature streaming timeout", true}
-		}},
+			 "test connection tokens usage reasoning effort temperature streaming timeout automatic corrections requests per run verbosity conversation compact detailed", true}
+		}, assistant},
+		{"Image Generation", {
+			{"Image generation", [this, &ai] { ember.DrawImages(ai); },
+			 "image model provider checkpoint ComfyUI quality aspect resolution transparent", true}
+		}, assistant},
+		{"Skills", {
+			{"Skills", [this, &ai] { skills.draw(ai.skills); },
+			 "import instructions manual automatic subagents text only", true}
+		}, assistant},
+		{"Approvals", {
+			{"Action approvals", [this, &ai] { ember.DrawApprovals(ai); },
+			 "ask automatic custom scripts game play builds allow deny task actions", true}
+		}, assistant},
+		{"Permission", {
+			{"Window permissions", [this, &ai] { ember.DrawPermissions(ai); },
+			 "access allow scene game hierarchy inspector library code editor console configuration project settings about", true}
+		}, assistant},
 		{"Application", {
 			{"Cap FPS", [this] {
 				DrawFrameLimit(*time);

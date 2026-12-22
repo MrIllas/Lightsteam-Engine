@@ -4,6 +4,30 @@
 
 namespace InEngineShaders
 {
+    static const std::string gizmoFragment = R"(#version 410 core
+        in vec4 tint;
+        out vec4 result;
+        void main() { result = tint; }
+    )";
+    static const std::string gizmoVertex = R"(#version 410 core
+        layout(location=0) in vec3 clipXYZ;
+        layout(location=1) in vec3 rgb;
+        layout(location=2) in vec2 alphaW;
+        uniform float useMesh;
+        uniform mat4 clipTransform;
+        uniform vec4 meshColor;
+        out vec4 tint;
+        void main() {
+            if (useMesh > 0.5) {
+                gl_Position = clipTransform * vec4(clipXYZ, 1.0);
+                tint = meshColor;
+            } else {
+                gl_Position = vec4(clipXYZ, alphaW.y);
+                tint = vec4(rgb, alphaW.x);
+            }
+        }
+    )";
+
 #pragma region BaseShader
 	static const std::string baseFragment = R"(
 		#version 410 core

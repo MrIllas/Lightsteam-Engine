@@ -78,6 +78,7 @@ void Material::SetDefaultShader(ResourceTexture* resource)
 
 void Material::SetShader(Shader* shader)
 {
+	missingShader.clear();
 	this->shader = shader;
 	CleanUniforms();
 
@@ -96,7 +97,7 @@ void Material::Save(std::string filepath)
 
 	if (GetShader() != nullptr)
 	{
-		data.SetString("Shader Uuid", shader->uuid);
+		data.SetString("Shader Uuid", missingShader.empty() ? shader->uuid : missingShader);
 
 		if(shader->uuid.empty())
 		{
@@ -122,13 +123,18 @@ void Material::Load(nlohmann::JsonData data)
 	this->name = data.GetString("Name");
 	this->uuid = data.GetString("UUID");
 
-	//Load Shader
+	if (shader && !shader->uuid.empty()) {
+		if (auto* previous=ResourceProperties::Instance()->Find<ResourceShader>(shader->uuid.c_str()))
+			previous->RemoveShaderFromMat(this);
+	}
+	SetShader(nullptr);
 	std::string shaderUuid = data.GetString("Shader Uuid");
 
 	auto& resources = ResourceProperties::Instance()->resources;
 	auto found = resources.find(shaderUuid);
 	if (found != resources.end() && found->second && found->second->GetType() == RESOURCE_TYPE::SHADER)
 		static_cast<ResourceShader*>(found->second)->SetShaderToMat(this);
+	else missingShader=shaderUuid;
 
     // Reflection order can change across compilers and shader reloads.
     if (!shader) shader = ShaderManager::BaseShader();

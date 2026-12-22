@@ -244,6 +244,12 @@ std::vector<std::string> MeshImporter::GetMaterials(const aiScene* scene)
 					{
 						if (folders[m]->projectItem[k]->name == filePath)
 						{
+							// A model import must not replace an existing, separately authored material.
+							const auto existing = folders[m]->projectItem[k]->crudePath + ProjectManager::GetFilename(filePath) + ".material";
+							if (ProjectManager::Exists(existing)) {
+								if (auto* item = folders[m]->GetFile(existing)) toAdd = item->resUuid;
+								continue;
+							}
 							ResourceProperties* resProps = ResourceProperties::Instance();
 							ResourceTexture* resTex = nullptr;
 							

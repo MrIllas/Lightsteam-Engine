@@ -57,6 +57,10 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
+		case RESOURCE_TYPE::PREFAB:
+		case RESOURCE_TYPE::MARKDOWN:
+		case RESOURCE_TYPE::PLAIN_TEXT:
+		case RESOURCE_TYPE::JSON_DOCUMENT: toReturn = new Resource(uuid, type); break;
 		default: toReturn = new Resource(uuid, RESOURCE_TYPE::UNKNOWN); break;
 	}
 
@@ -145,6 +149,7 @@ bool ModuleResources::Init()
         for (auto& [id, item] : database.items()) {
             auto resource = resProps->CreateResource("", item.at("type").get<RESOURCE_TYPE>(), id);
             resource->SetProjectFile(item.at("path"));
+            if (item.contains("primitive")) resource->SetAssetsFile("Packages/Primitives/"+item.at("primitive").get<std::string>());
             resource->SetName(item.at("name"));
             resource->SetVersion(item.at("version"));
             if (resource->GetType() == RESOURCE_TYPE::MESH)
@@ -204,6 +209,7 @@ UpdateStatus ModuleResources::PreUpdate()
 	if (resProps->requestFullFolderFileCheck)
 	{
 		FolderFileCheck(fsProps->rootFolder, true);
+		if (fsProps->packagesFolder) FolderFileCheck(fsProps->packagesFolder, true);
 		resProps->requestFullFolderFileCheck = false;
 	}
 
@@ -238,6 +244,10 @@ void ModuleResources::ImportFile(Resource* resource)
 {
 	switch (resource->GetType())
 	{
+		case RESOURCE_TYPE::PREFAB:
+			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
+			resource->SetVersion("1");
+			break;
 		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToProject((ResourceTexture*)resource); break;
 		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
 		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToProject((ResourceShader*)resource); break;
@@ -307,7 +317,11 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
 	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
+	if (is("json")) return RESOURCE_TYPE::JSON_DOCUMENT;
+	if (is("txt")) return RESOURCE_TYPE::PLAIN_TEXT;
+	if (is("md") || is("markdown")) return RESOURCE_TYPE::MARKDOWN;
 	if (is("cs")) return RESOURCE_TYPE::SCRIPT;
+	if (is("prefab")) return RESOURCE_TYPE::PREFAB;
 	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;
 	if (is("shader") || is("lss")) return RESOURCE_TYPE::SHADER;
 	if (is("fbx") || is("dae")) return RESOURCE_TYPE::MODEL;

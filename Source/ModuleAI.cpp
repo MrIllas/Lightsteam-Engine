@@ -1,4 +1,5 @@
 #include "ModuleAI.h"
+#include "EmberVault.h"
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
 #include "EmberCredentials.h"
@@ -10,16 +11,19 @@ using namespace Ember;
 
 namespace Ember
 {
-    void reportFailure(const char* action, const std::string& reason, const char* provider, std::string_view model)
+    void reportFailure(const char* action, const std::string& reason, const char* provider, std::string_view model, LOG_TYPE level)
     {
         if (reason.empty() || reason == cancelled) return;
-        std::string message = std::string("[ERROR] [Ember] ") + action + " failed";
+        std::string message = level==LOG_TYPE::ATTENTION ? "[WARNING] [Ember] " :
+            level==LOG_TYPE::SUCCESS ? "[SUCCESS] [Ember] " : "[ERROR] [Ember] ";
+        message += action;
+        if (level==LOG_TYPE::ERRO) message+=" failed";
         if (provider) message.append("\nProvider: ").append(provider);
-        if (!model.empty() && model.size() <= 160 && !model.contains("sk-") &&
+        if (!model.empty() && model.size() <= 160 && !sensitiveText(model) &&
             model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.:/@+") == model.npos)
             message.append("\nModel: ").append(model);
-        message.append("\nReason: ").append(reason);
-        LOG(LOG_TYPE::ERRO, "%s", message.c_str());
+        message.append(level==LOG_TYPE::SUCCESS ? "\n" : "\nReason: ").append(reason);
+        LOG(level, "%s", message.c_str());
     }
 
     const char* providerName(Provider provider)
@@ -89,6 +93,15 @@ Job ModuleAI::discover(const Profile& profile)
 
 Job ModuleAI::generate(Request request)
 {
+    if (request.image) {
+        auto* source=find(request.image->profile);
+        if (source) {
+            auto profile=*source;
+            profile.model=request.image->model;
+            return start(Task::Generation,&profile,{},false,std::move(request));
+        }
+        return start(Task::Generation,nullptr,{},false,std::move(request));
+    }
     return start(Task::Generation, active(), {}, false, std::move(request));
 }
 
@@ -122,7 +135,7 @@ Job ModuleAI::start(Task task, const Profile* profile, const std::string& newKey
         if (reuse) key->read(*saved);
         else key->value = newKey;
         workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}});
-        workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key] {
+        workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key]() mutable {
             auto start = std::chrono::steady_clock::now();
             auto elapsed = [start] {
                 return int(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -143,6 +156,8 @@ Job ModuleAI::start(Task task, const Profile* profile, const std::string& newKey
                         cursor = readModels(p.provider, body, out.models);
                     } while (!cursor.empty());
                     if (task == Task::Discovery && out.models.empty()) out.error = "No models returned.";
+                } else if (request->image) {
+                    generateImages(p,key->value,*request,stop,status,out);
                 } else {
                     Decoder decoder(p, out, [&](const std::string& text) {
                         if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
@@ -157,13 +172,19 @@ Job ModuleAI::start(Task task, const Profile* profile, const std::string& newKey
                         if (out.structured.is_discarded()) throw std::runtime_error("The model returned invalid JSON.");
                     }
                 }
+            } catch (const InvalidReply& error) {
+                out.correctable = request && request->number>0 && !request->image;
+                if (out.correctable && error.expectsTool && !request->tools.empty()) request->expectsTool=true;
+                out.error = error.what();
             } catch (const std::runtime_error& error) {
                 out.error = error.what();
             } catch (...) {
                 out.error = "Unable to process the provider response.";
             }
-            if (stop.stop_requested()) out.error = cancelled;
-            else if (!out.error.empty() && status) out.error += "\nHTTP status: " + std::to_string(status);
+            out.httpStatus=status;
+            if (request && request->number>0) job->original=std::move(*request);
+            if (stop.stop_requested()) { out.error = cancelled; out.correctable=false; }
+            else if (!out.correctable && !out.error.empty() && status) out.error += "\nHTTP status: " + std::to_string(status);
             if (!out.error.empty()) {
                 out.models.clear();
                 out.calls.clear();
@@ -183,7 +204,13 @@ Job ModuleAI::start(Task task, const Profile* profile, const std::string& newKey
 
 void ModuleAI::finish(const Worker& worker)
 {
-    reportFailure(worker.action, worker.job->result().error, providerName(worker.provider), worker.model);
+    const auto& result=worker.job->result();
+    if (!result.correctable && !result.error.empty() && result.error!=cancelled) {
+        const auto& request=worker.job->original;
+        auto detail=result.error;
+        if (request.number) detail+="\nRequest: "+std::to_string(request.number)+"/"+std::to_string(request.limit);
+        reportFailure(request.subagent?"Subagent generation":worker.action,detail,providerName(worker.provider),worker.model);
+    }
     recordUsage(worker);
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "Module.h"
+#include <functional>
 
 class TextureImporter;
 class ProjectFolder;
@@ -18,6 +19,7 @@ public:
 
 public:
 	ProjectFolder* rootFolder = nullptr;
+	ProjectFolder* packagesFolder = nullptr;
 	ProjectFolder* currentFolder = nullptr;
 private:
 	static FileSystemProperties* instance;
@@ -40,6 +42,7 @@ public:
 	void SaveSettingsData(pugi::xml_node& save) override;
 	void LoadSettingsData(pugi::xml_node& load) override;
 
+	std::function<void()> onDrop;
 	void DragAndDrop(std::string path);
 	
 public:

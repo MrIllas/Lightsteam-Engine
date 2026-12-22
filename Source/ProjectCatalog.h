@@ -28,7 +28,7 @@ namespace Projects
     void renameProject(const std::filesystem::path& root, const std::string& name);
     std::filesystem::path duplicate(const std::filesystem::path& source,
                                     const std::filesystem::path& destination,
-                                    const std::string& name);
+                                    const std::string& name, bool includeVault = true);
 
     std::string engineVersion();
     std::string utf8(const std::filesystem::path& path);

@@ -65,6 +65,8 @@ public:
 
 class ModuleResources : public Module
 {
+    friend class ProjectHistory;
+    friend struct EmberEditor;
 public:
 	ModuleResources(Application* app, bool start_enabled = true);
 	~ModuleResources();

@@ -98,7 +98,7 @@ void TestBuildWorkflow(Application& app, int frame)
         bool buildPage = false;
         if (window && window->Active)
             for (auto child : window->DC.ChildWindows)
-                if (child->Active && strstr(child->Name, "/Build Settings_")) buildPage = true;
+                if (child->Active && strstr(child->Name, "/General_")) buildPage = true;
         if (!buildPage) throw std::runtime_error("Build Settings shortcut failed.");
         io.AddKeyEvent(ImGuiKey_B, false);
         io.AddKeyEvent(ImGuiMod_Shift, false);

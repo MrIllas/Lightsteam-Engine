@@ -1,4 +1,5 @@
 #include "ProjectManager.h"
+#include "EmberPaths.h"
 
 #include "Globals.h"
 #include "LSUUID.h"
@@ -101,6 +102,7 @@ bool ProjectManager::IsDirectory(std::string dir)
 
 bool ProjectManager::CreateDir(const std::string& dir)
 {
+    if (Ember::vaultPath(dir)) return false;
     if (IsDirectory(dir))
         return false;
 
@@ -109,6 +111,7 @@ bool ProjectManager::CreateDir(const std::string& dir)
 
 bool ProjectManager::RemoveFile(std::string filePath)
 {
+    if (Ember::vaultPath(filePath)) return false;
 	if (!Exists(filePath))
 	{
 		LOG(LOG_TYPE::ERRO, "ERROR: Couldn't delete '%s', file not found.", filePath.c_str());
@@ -143,6 +146,7 @@ std::string ProjectManager::GetFilename(std::string file, bool extension)
 
 bool ProjectManager::AddPath(std::string path)
 {
+    if (Ember::vaultPath(path)) return false;
 	if (PHYSFS_mount(path.c_str(), nullptr, 1) == 0)
 	{
 		LOG(LOG_TYPE::ERRO, "File System error while adding a path: %s", PHYSFS_getLastError());
@@ -174,6 +178,7 @@ std::string ProjectManager::UnNormalizePath(std::string path)
 
 uint ProjectManager::Load(std::string filePath, char** buffer)
 {
+    if (Ember::vaultPath(filePath)) return 0;
 	uint toReturn = 0;
 
 	PHYSFS_file* fsFile = PHYSFS_openRead(filePath.c_str());
@@ -215,6 +220,7 @@ uint ProjectManager::Load(std::string filePath, char** buffer)
 
 uint ProjectManager::Save(std::string filePath, char* data, uint size, bool append)
 {
+    if (Ember::vaultPath(filePath)) return 0;
 	uint toReturn = 0;
 
 	bool exists = Exists(filePath);
@@ -269,6 +275,7 @@ uint ProjectManager::Save(std::string filePath, char* data, uint size, bool appe
 
 uint ProjectManager::Copy(std::string filePath, std::string dir)
 {
+    if (Ember::vaultPath(filePath) || Ember::vaultPath(dir)) return 0;
 	uint size = 0;
 	std::string saveDir = dir;
 	saveDir += "/";
@@ -308,6 +315,7 @@ uint ProjectManager::Copy(std::string filePath, std::string dir)
 
 void ProjectManager::SaveJSON(std::string filePath, std::string jsonDump)
 {
+    if (Ember::vaultPath(filePath)) return;
     // Keep the old file intact if the volume is read-only or the write is short.
     const std::string temp = filePath + "." + LS_UUID::Generate() + ".tmp";
     auto file = PHYSFS_openWrite(temp.c_str());
@@ -334,6 +342,7 @@ void ProjectManager::SaveJSON(std::string filePath, std::string jsonDump)
 
 std::string ProjectManager::LoadJSON(std::string filePath)
 {
+    if (Ember::vaultPath(filePath)) return {};
 	std::string toReturn = "";
 	char* buffer = nullptr;
 	PHYSFS_file* fsFile = PHYSFS_openRead(filePath.c_str());

@@ -1,10 +1,12 @@
 #include "GameObject.h"
+#include "Prefabs.h"
 
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"
 #include "ComponentTexture.h"
 #include "ComponentCamera.h"
 #include "ComponentScript.h"
+#include "PhysicsQueries.h"
 #include "ComponentMaterial.h"
 
 #include "ImGui/imgui.h"
@@ -98,6 +100,9 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 		case SCRIPT:
 			toReturn = new ComponentScript(this, LS_UUID::Generate());
 			break;
+		case COLLIDERS:
+			toReturn = new ComponentColliders(this, LS_UUID::Generate());
+			break;
 		case TESTING:
 			toReturn = new ComponentTexture(this, LS_UUID::Generate());
 			break;
@@ -173,7 +178,7 @@ void GameObject::SetParent(GameObject* go)
 	if (parent != nullptr)
 	{
 		if (CheckParentsOfParent(go, this)) return;
-
+		Prefabs::detach(this,go);
 		parent->RemoveChildren(this);
 	}
 	parent = go;
@@ -221,7 +226,9 @@ nlohmann::ordered_json GameObject::Save()
 	nlohmann::JsonData data;
 
 	data.SetString("Name", this->name);
+	if (!prefab.is_null()) data.data["Prefab"] = prefab;
 	if (!active) data.SetBool("Active", false);
+	if (layer != 0) data.SetInt("Layer", layer);
 	data.SetString("UUID", this->uuid);
 	if(this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
 
@@ -238,6 +245,8 @@ nlohmann::ordered_json GameObject::Save()
 void GameObject::Load(nlohmann::JsonData data)
 {
 	active = data.data.value("Active", true);
+	layer = data.data.value("Layer", 0);
+	if (data.data.contains("Prefab")) prefab = data.data.at("Prefab");
 	this->name = data.GetString("Name");
 	this->uuid = data.GetString("UUID");
 

@@ -12,7 +12,7 @@ ComponentTransform::ComponentTransform(GameObject* owner, std::string uuid) : Co
 	this->type = CO_TYPE::TRANSFORM;
 
 	position = float3(.0f, .0f, .0f);
-	//rotation = Quat::identity;
+	rotation = float3::zero;
 	rotation = float3(.0f, .0f, .0f);
 	localScale = float3(1.0f, 1.0f, 1.0f);
 }

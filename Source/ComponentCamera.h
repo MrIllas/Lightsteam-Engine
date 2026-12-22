@@ -4,7 +4,6 @@
 #include "Camera.h"
 
 struct CameraProperties;
-struct DebugMesh;
 class ComponentCamera : public Component
 {
 public:
@@ -20,10 +19,6 @@ public:
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 
-private:
-	void SetFustrumBox();
-
-public:
 	Camera camera;
 
 	bool isMainCamera;
@@ -31,7 +26,5 @@ public:
 private:
 	CameraProperties* camInstance = nullptr;
 	int numOfMeshes;
-
-	DebugMesh* frustumMesh = nullptr;
 };
 

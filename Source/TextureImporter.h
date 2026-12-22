@@ -35,7 +35,7 @@ public:
 	~TextureImporter();
 
 	static TextureData* ImportTexture(std::string filePath);
-	static int ImportResourceIcon(std::string filePath);
+	static int ImportResourceIcon(std::string filePath, bool monochrome = true);
 
 	static Texture ImportFromProject(ResourceTexture* resource);
 	static void ImportToProject(ResourceTexture* resource);

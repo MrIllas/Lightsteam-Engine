@@ -51,7 +51,8 @@ public:
 
 	std::string path;
 	std::string name;
-	ProjectFolder* parent; // Null for Assets.
+	ProjectFolder* parent; // Null for Library roots.
+	bool ReadOnly() const { return parent ? parent->ReadOnly() : path == "Packages"; }
 	bool scanned = false;
 
 	std::vector<ProjectFolder*> children;

@@ -82,6 +82,24 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
         error = ai.enable(enabled);
         if (!ai.enabled()) ResetConnection();
     }
+    bool automatic = ai.automaticCompilation();
+    if (ImGui::Checkbox("Automatically compile Ember script changes", &automatic))
+        error = ai.setAutomaticCompilation(automatic);
+    ImGui::SetItemTooltip("Check saved C# changes in an isolated process. A Custom policy that restricts C# checks disables automatic checks on save.");
+    Label("Conversation view");
+    int view = int(ai.verbosity());
+    if (ImGui::Combo("##verbosity",&view,"Conversation\0Compact\0Detailed\0"))
+        error = ai.setVerbosity(Verbosity(view));
+    int limit = ai.requestLimit();
+    Label("Requests per run");
+    if (ImGui::InputInt("##requestLimit", &limit, 1, 5))
+        error = ai.setRequestLimit(limit);
+    ImGui::SetItemTooltip("Pause after this many model requests. Resume starts a new allowance. Default 20.");
+    int corrections = ai.correctionLimit();
+    Label("Automatic corrections");
+    if (ImGui::SliderInt("##correctionLimit", &corrections, 0, 10, "%d", ImGuiSliderFlags_AlwaysClamp))
+        error = ai.setCorrectionLimit(corrections);
+    ImGui::SetItemTooltip("Attempts per invalid reply. Each uses one request. Default 3. Set 0 to disable.");
     const Profile* active = ai.active();
     Label("Active profile");
     ImGui::BeginDisabled(ai.profiles().empty());
@@ -260,6 +278,26 @@ void EmberSettings::DrawAdvanced()
     if (std::find(options.begin(), options.end(), draft.reasoning) == options.end()) draft.reasoning.clear();
     if (!supportsTemperature(draft)) draft.temperature = -1;
     if (!ImGui::CollapsingHeader("Advanced")) return;
+    if (!draft.model.empty()) {
+        bool manual=draft.inputOverrides.contains(draft.model);
+        if (ImGui::Checkbox("Override model input capabilities",&manual)) {
+            if (manual) draft.inputOverrides[draft.model]=draft.inputs();
+            else draft.inputOverrides.erase(draft.model);
+            dirty=true;
+        }
+        auto inputs=draft.inputs();
+        ImGui::BeginDisabled(!manual);
+        bool changed=ImGui::CheckboxFlags("Images",&inputs,unsigned(Vision));
+        ImGui::SameLine();
+        changed|=ImGui::CheckboxFlags("PDF",&inputs,unsigned(Pdf));
+        if (local(draft.provider)) {
+            changed|=ImGui::CheckboxFlags("Audio",&inputs,unsigned(Audio));
+            ImGui::SameLine();
+            changed|=ImGui::CheckboxFlags("Video",&inputs,unsigned(Video));
+        }
+        ImGui::EndDisabled();
+        if (changed) { draft.inputOverrides[draft.model]=inputs; dirty=true; }
+    }
     Label("Maximum output tokens");
     dirty |= ImGui::InputInt("##tokens", &draft.maxTokens, 0);
     ImGui::SetItemTooltip("%s", draft.provider == Provider::Anthropic ?
@@ -296,6 +334,138 @@ void EmberSettings::DrawAdvanced()
     Label("Timeout (seconds)");
     dirty |= ImGui::InputInt("##timeout", &draft.timeout, 0);
     ImGui::SetItemTooltip("Enter 1 to 3600 seconds.");
+}
+
+void EmberSettings::ImageControls(ModuleAI& ai,ImageOptions& opt)
+{
+    auto it=std::ranges::find(ai.profiles(),opt.profile,&Profile::id);
+    ImGui::TextUnformatted("Provider profile");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##imageProvider",it==ai.profiles().end()?"Select a saved profile":it->name.c_str())) {
+        for (auto& p:ai.profiles()) {
+            if (p.provider!=Provider::OpenAI && !local(p.provider)) continue;
+            if (ImGui::Selectable(p.name.c_str(),p.id==opt.profile)) {
+                opt.profile=p.id;
+                opt.comfy=false;
+                opt.model=p.provider==Provider::OpenAI?"gpt-image-1":"";
+            }
+        }
+        ImGui::EndCombo();
+    }
+    it=std::ranges::find(ai.profiles(),opt.profile,&Profile::id);
+    if (it!=ai.profiles().end()) {
+        ImGui::TextDisabled("%s",it->endpoint.c_str());
+        if (local(it->provider) && ImGui::Checkbox("ComfyUI checkpoint workflow",&opt.comfy)) {
+            opt.model.clear();
+            opt.transparent=false;
+        }
+    }
+    ImGui::TextUnformatted(opt.comfy?"Checkpoint filename":"Image model ID");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputText("##imageModel",&opt.model);
+    Label("Size and aspect");
+    if (ImGui::BeginCombo("##resolution",opt.size.c_str())) {
+        for (auto size:{"1024x1024","1536x1024","1024x1536","512x512","1280x720","720x1280"})
+            if (ImGui::Selectable(size,opt.size==size)) opt.size=size;
+        ImGui::EndCombo();
+    }
+    Label("Quality");
+    if (ImGui::BeginCombo("##quality",opt.quality.c_str())) {
+        for (auto quality:{"auto","low","medium","high"})
+            if (ImGui::Selectable(quality,opt.quality==quality)) opt.quality=quality;
+        ImGui::EndCombo();
+    }
+    Label("Image count");
+    ImGui::SliderInt("##count",&opt.count,1,4);
+    if (!opt.comfy) ImGui::Checkbox("Transparent background",&opt.transparent);
+    ImGui::TextWrapped("Attach reference images to edit. The chosen provider must support the requested options.");
+}
+
+void EmberSettings::DrawImages(ModuleAI& ai)
+{
+    if (!images) images=ai.images();
+    ImGui::TextWrapped("Use an OpenAI profile or a saved local server profile for a compatible endpoint or ComfyUI. Each request requires confirmation.");
+    ImageControls(ai,*images);
+    if (ImGui::Button("Save image settings")) imageError=ai.setImages(*images);
+    Status(imageError,EditorTheme::Error);
+}
+
+void EmberSettings::ModePicker(ModuleAI& ai, std::string& error)
+{
+    int mode = int(ai.approvals().mode);
+    if (ImGui::Combo("##approvalMode",&mode,"Ask\0Automatic\0Custom\0")) {
+        auto updated = ai.approvals();
+        updated.mode = ApprovalMode(mode);
+        error = ai.setApprovals(std::move(updated));
+    }
+    ImGui::SetItemTooltip("Action approvals for all Ember chats. Customize in Configuration > Ember > Approvals.");
+}
+
+void EmberSettings::DrawApprovals(ModuleAI& ai)
+{
+    Label("Approval mode");
+    ModePicker(ai,permissionError);
+    auto settings = ai.approvals();
+    ImGui::TextWrapped("Applies to all projects and chats. Window permissions and protection for your unsaved edits always apply.");
+    if (settings.mode == ApprovalMode::Ask)
+        ImGui::TextWrapped("Review individual requests. For eligible operations you can also allow repeats for this task.");
+    else {
+        ImGui::TextWrapped("Automatic allows routine project work, including isolated script checks and background Play. Loading scripts into the editor can run project code with your account permissions.");
+        const bool custom = settings.mode == ApprovalMode::Custom;
+        constexpr const char* labels[] = {"Automatic","Ask once per task","Always ask","Never allow"};
+        if (custom && ImGui::Button("Restore defaults")) {
+            settings.custom.clear();
+            permissionError = ai.setApprovals(settings);
+        }
+        for (auto& rule : approvalRules) {
+            ImGui::PushID(rule.key);
+            Label(rule.label);
+            const int selected = int(settings.policy(rule.key));
+            if (!custom) ImGui::TextDisabled("%s",labels[selected]);
+            else {
+                ImGui::SetNextItemWidth(-1);
+                if (ImGui::BeginCombo("##policy",labels[selected])) {
+                    for (int i = int(rule.minimum); i <= int(Policy::Deny); ++i)
+                        if (ImGui::Selectable(labels[i],i == selected)) {
+                            settings.custom[rule.key] = Policy(i);
+                            permissionError = ai.setApprovals(settings);
+                        }
+                    ImGui::EndCombo();
+                }
+            }
+            ImGui::PopID();
+        }
+    }
+    Status(permissionError,EditorTheme::Error);
+}
+
+void EmberSettings::DrawPermissions(ModuleAI& ai)
+{
+    ImGui::TextWrapped("Choose which windows Ember can use, open, close or capture across all projects and providers. "
+        "During tasks, Ember can send screenshots of permitted windows to the active model without another prompt.");
+    ImGui::TextDisabled("Only you can change permissions. API keys are never shared with the model.");
+    auto grants = ai.permissions();
+    for (auto group : windowGroups) {
+        ImGui::PushID(group.title);
+        ImGui::Spacing();
+        bool all = (grants & group.members) == group.members;
+        ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, !all && (grants & group.members));
+        if (ImGui::Checkbox("##all", &all))
+            grants = all ? grants | group.members : grants & ~group.members;
+        ImGui::PopItemFlag();
+        ImGui::SetItemTooltip("Toggle all windows in %s", group.title);
+        ImGui::SameLine();
+        if (ImGui::TreeNodeEx(group.title, ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
+            for (auto panel : panels)
+                if (group.members & panel.bit) ImGui::CheckboxFlags(panel.title, &grants, panel.bit);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    ImGui::Spacing();
+    if (ImGui::Button("Reset to defaults")) grants = Access::defaults;
+    if (grants != ai.permissions()) permissionError = ai.setPermissions(grants);
+    Status(permissionError, EditorTheme::Error);
 }
 
 void EmberSettings::Draw(ModuleAI& ai)

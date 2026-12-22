@@ -1,0 +1,46 @@
+# Resource
+
+**Namespace**  `Lightsteam`
+**Inherits**  System.Object
+
+A registered asset identified by UUID. Use typed fields for assets known at authoring time. Dynamic lookups need explicit inclusion in build settings if no saved dependency includes the asset.
+
+## Example
+
+Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
+
+```csharp
+public Resource asset;
+public override void Start()
+{
+    if (asset != null) Debug.Log(Resource.Find(asset.Id)?.Id);
+}
+```
+
+## Id
+
+`string Id { get; }`
+
+Stable identifier used for lookup and saved references.
+
+## Name
+
+`string Name { get; }`
+
+Display name of the registered asset. Names can repeat. Use `Id` for persistent references.
+
+## FindAll
+
+`static T[] FindAll<T>() where T : Resource`
+
+Returns an array of registered runtime resources matching `T`, such as `Resource.FindAll<Mesh>()`. The player can only enumerate assets included in its build. Editor documents are excluded.
+
+## Find
+
+`static Resource Find(string id)`
+
+Returns the Resource registered under id, or null if no compatible resource is registered.
+
+## See also
+
+[Mesh](Mesh.md) · [Texture](Texture.md) · [MaterialAsset](MaterialAsset.md) · [Prefab](Prefab.md)

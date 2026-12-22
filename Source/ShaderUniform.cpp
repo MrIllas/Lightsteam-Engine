@@ -308,6 +308,12 @@ void ShaderUniform::HandleShaderGUI()
 	{
 		Texture* tex = static_cast<Texture*>(value);
 
+		if (!missingTexture.empty()) {
+			ImGui::TextWrapped("Missing Texture: %s",missingTexture.c_str());
+			ImGui::PushID(this);
+			if (ImGui::SmallButton("Clear missing texture")) missingTexture.clear();
+			ImGui::PopID();
+		}
 		ImGui::ImageButton(name.c_str(), Graphics::uiTexture(tex->id), { 75, 75 });
 		if (ImGui::BeginDragDropTarget())
 		{
@@ -315,6 +321,7 @@ void ShaderUniform::HandleShaderGUI()
 			{
 				if (auto* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
 				{
+					missingTexture.clear();
 					//Clean current
 					VariableDeleting();
 
@@ -376,7 +383,7 @@ nlohmann::ordered_json ShaderUniform::GetJSON()
 		{
 			Texture* tex = static_cast<Texture*>(value);
 
-			toReturn.SetString("Value", tex->resUuid);
+			toReturn.SetString("Value", missingTexture.empty()?tex->resUuid:missingTexture);
 		}
 			break;
 		case Graphics::Mat4: toReturn.SetFloat4x4("Value", *static_cast<float4x4*>(value)); break;
@@ -411,6 +418,7 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 		case Graphics::Sampler2D:
 		{
 			std::string texUuid = data.GetString("Value");
+			missingTexture.clear();
 			if (!texUuid.empty())
 			{
 				ResourceTexture* res = nullptr;
@@ -423,7 +431,7 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 					value = res->texture ? &res->texture->texture : new Texture();
 				}
 			}
-			if (!value) value = new Texture();
+			if (!value) { missingTexture=texUuid; value = new Texture(); }
 		}
 			break;
 		case Graphics::Mat4: value = new float4x4(data.GetFloat4x4("Value"));  break;

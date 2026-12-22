@@ -67,11 +67,11 @@ public:
 	void LiteDraw(Material* shader, float4x4 model, Camera* camera);
 	void FullDraw(Material* shader, Shader* debugShader, float4x4 model, Camera* camera, Debug_Normals normals = Debug_Normals::OFF);
 
+	Graphics::Handle Geometry() const { return geometry; }
 	void DrawMesh(Material* shader, Camera* camera, float4x4 model = float4x4::identity);
 
 	void DrawNormals(Shader* shader, Camera* camera, float4x4 model, Debug_Normals normals);
 	void DrawBBox(Shader* shader, Camera* camera, float4x4 model);
-	void DrawFrustumBox(Shader* shader, Camera* camera, float4x4 model);
 
 	void CreateNormals(float magnitude = 0.25f);
 	void CreateBoundingBox();

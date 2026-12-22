@@ -278,7 +278,8 @@ void present(ImDrawData* data, Handle gameTarget)
 
     auto& flight = flights[slot];
     auto& frame = swap.Frames[slot];
-    if (playerOutput) {
+    const bool blit = playerOutput && !data;
+    if (blit) {
         blitGame(gameTarget);
     } else {
         VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -297,7 +298,7 @@ void present(ImDrawData* data, Handle gameTarget)
     if (platforms) ImGui::UpdatePlatformWindows();
     const bool detached = platforms && ImGui::GetPlatformIO().Viewports.Size > 1;
     VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    VkPipelineStageFlags stage = playerOutput ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkPipelineStageFlags stage = blit ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     if (!renderOnly) {
         submit.pWaitDstStageMask = &stage;
         submit.waitSemaphoreCount = submit.signalSemaphoreCount = 1;
@@ -403,7 +404,7 @@ template<class Record> void upload(Record&& record)
     record(uploads);
 }
 
-// Synchronous readbacks are only used by diagnostics.
+// Diagnostics and on-demand screenshots wait for their own transfer.
 void flushReadback()
 {
     check(vkEndCommandBuffer(uploads));
@@ -455,6 +456,23 @@ Handle createMesh(const VertexData* vertices, size_t count, const uint32_t* indi
     });
     retiring.push_back(std::move(staging));
     return store(std::move(mesh));
+}
+
+// Use a separate mapped mesh per frame slot. beginFrame waits for its previous use.
+void streamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices)
+{
+    size_t bytes = vertices.size() * sizeof(VertexData);
+    auto mesh = find<Mesh>(slotMesh);
+    if (!mesh || !mesh->data.mapped || mesh->indexOffset < bytes) {
+        destroy(slotMesh);
+        auto fresh = std::make_unique<Mesh>();
+        fresh->indexOffset = std::max<size_t>(4096, bytes + bytes / 2);
+        fresh->data.create(fresh->indexOffset, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, true);
+        mesh = fresh.get();
+        slotMesh = store(std::move(fresh));
+    }
+    mesh->vertices = uint32_t(vertices.size());
+    mesh->data.write(vertices.data(), bytes);
 }
 
 void destroy(Handle h)
@@ -704,6 +722,98 @@ static std::vector<uint32_t> readPixels(Handle handle, bool centerOnly)
 
 uint32_t readCenter(Handle h) { return readPixels(h, true).front(); }
 
+std::vector<uint8_t> captureCamera(Handle handle, int& width, int& height)
+{
+    auto* texture = find<Texture>(handle);
+    if (!texture || !texture->depth.view || texture->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+        throw std::runtime_error("Camera has no rendered frame.");
+    width = int(texture->extent.width);
+    height = int(texture->extent.height);
+    auto pixels = readPixels(handle, false);
+    std::vector<uint8_t> rgba(pixels.size()*4);
+    for (int y=0; y<height; ++y)
+        memcpy(rgba.data()+size_t(y)*width*4, pixels.data()+size_t(height-1-y)*width, size_t(width)*4);
+    for (size_t i=3;i<rgba.size();i+=4) rgba[i]=255;
+    return rgba;
+}
+
+std::vector<uint8_t> capturePanel(ImDrawData& panel, int width, int height)
+{
+    const auto format = swap.SurfaceFormat.format;
+    bool bgra = format==VK_FORMAT_B8G8R8A8_UNORM || format==VK_FORMAT_B8G8R8A8_SRGB;
+    if (!bgra && format!=colorFormat && format!=VK_FORMAT_R8G8B8A8_SRGB)
+        throw std::runtime_error("Unsupported panel pixel format.");
+    if (width<1 || height<1 || uint64_t(width)*height>100000000 || !panel.TotalVtxCount)
+        throw std::runtime_error("No readable panel content.");
+    // The ImGui backend rotates its own upload buffers. Finish the main and detached
+    // submissions before replaying only the selected lists into a cleared image.
+    finishFrames();
+    VkExtent2D extent{uint32_t(width),uint32_t(height)};
+    struct Pass {
+        VkRenderPass handle{};
+        ~Pass() { if (handle) vkDestroyRenderPass(device,handle,nullptr); }
+    } pass;
+    auto attachment=swap.AttachmentDesc;
+    attachment.format=format;
+    attachment.loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachment.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.initialLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+    attachment.finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference ref{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass{};
+    subpass.colorAttachmentCount=1;
+    subpass.pColorAttachments=&ref;
+    VkSubpassDependency dependency{VK_SUBPASS_EXTERNAL,0,VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,0,VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT};
+    VkRenderPassCreateInfo info{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+    info.attachmentCount=info.subpassCount=info.dependencyCount=1;
+    info.pAttachments=&attachment;
+    info.pSubpasses=&subpass;
+    info.pDependencies=&dependency;
+    check(vkCreateRenderPass(device,&info,nullptr,&pass.handle));
+    BenchmarkImage target;
+    target.color.create(extent,format,VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+    VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
+    fb.renderPass=pass.handle;
+    fb.attachmentCount=fb.layers=1;
+    fb.pAttachments=&target.color.view;
+    fb.width=extent.width;
+    fb.height=extent.height;
+    check(vkCreateFramebuffer(device,&fb,nullptr,&target.framebuffer));
+    Buffer result;
+    const auto bytes=size_t(width)*height*4;
+    result.create(bytes,VK_BUFFER_USAGE_TRANSFER_DST_BIT,true);
+    upload([&](VkCommandBuffer cmd) {
+        auto bg=ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+        VkClearValue clear{};
+        clear.color={{bg.x,bg.y,bg.z,1.f}};
+        VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+        begin.renderPass=pass.handle;
+        begin.framebuffer=target.framebuffer;
+        begin.renderArea.extent=extent;
+        begin.clearValueCount=1;
+        begin.pClearValues=&clear;
+        vkCmdBeginRenderPass(cmd,&begin,VK_SUBPASS_CONTENTS_INLINE);
+        ImGui_ImplVulkan_RenderDrawData(&panel,cmd);
+        vkCmdEndRenderPass(cmd);
+        target.color.layout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        target.color.transition(cmd,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        VkBufferImageCopy copy{};
+        copy.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
+        copy.imageExtent={extent.width,extent.height,1};
+        vkCmdCopyImageToBuffer(cmd,target.color.image,target.color.layout,result.buffer,1,&copy);
+    });
+    flushReadback();
+    check(vmaInvalidateAllocation(allocator,result.memory,0,bytes));
+    std::vector<uint8_t> rgba(bytes);
+    memcpy(rgba.data(),result.mapped,bytes);
+    for (size_t i=0;i<bytes;i+=4) {
+        if (bgra) std::swap(rgba[i],rgba[i+2]);
+        rgba[i+3]=255;
+    }
+    return rgba;
+}
+
 bool hasImageDetail(Handle h)
 {
     if (!isTexture(h)) return false;
@@ -717,7 +827,7 @@ struct Pipeline : Resource {
     VkShaderModule stages[2]{};
     VkDescriptorSetLayout bindings{};
     VkPipelineLayout layout{};
-    VkPipeline variants[16]{};
+    VkPipeline variants[32]{};
     uint32_t attributes{}, samplers{}, bytes{};
     ~Pipeline()
     {
@@ -759,7 +869,7 @@ struct Pipeline : Resource {
     VkPipeline get(DrawOptions state)
     {
         auto& pipeline = variants[(state.lines ? 1 : 0) | (state.wireframe ? 2 : 0) |
-            (state.depth ? 4 : 0) | (state.cull ? 8 : 0)];
+            (state.depth ? 4 : 0) | (state.cull ? 8 : 0) | (state.blend ? 16 : 0)];
         if (pipeline) return pipeline;
         VkPipelineShaderStageCreateInfo shaders[2]{};
         for (int i = 0; i < 2; ++i) {
@@ -792,12 +902,19 @@ struct Pipeline : Resource {
         raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
         raster.cullMode = state.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
         VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-        depth.depthTestEnable = depth.depthWriteEnable = state.depth;
+        depth.depthTestEnable = state.depth;
+        depth.depthWriteEnable = state.depth && !state.blend;
         depth.depthCompareOp = VK_COMPARE_OP_LESS;
         VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
         ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
         VkPipelineColorBlendAttachmentState color{};
         color.colorWriteMask = 15;
+        if (state.blend) {
+            color.blendEnable = true;
+            color.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            color.dstColorBlendFactor = color.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            color.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        }
         VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
         blend.attachmentCount = 1;
         blend.pAttachments = &color;

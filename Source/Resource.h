@@ -12,8 +12,17 @@ enum class RESOURCE_TYPE
 	SHADER,
 	MATERIAL,
 	UNKNOWN,
-	SCRIPT
+	SCRIPT,
+	MARKDOWN,
+	PLAIN_TEXT,
+	JSON_DOCUMENT,
+	PREFAB
 };
+
+constexpr bool IsEditorDocument(RESOURCE_TYPE type)
+{
+	return type == RESOURCE_TYPE::MARKDOWN || type == RESOURCE_TYPE::PLAIN_TEXT || type == RESOURCE_TYPE::JSON_DOCUMENT;
+}
 
 class Resource
 {
