@@ -394,9 +394,9 @@ void ModuleEditor::MainMenuBar()
 		auto item = [this](const char* title)
 		{
 			auto* window = PanelByTitle(title);
-			if (window && ImGui::MenuItem(title, nullptr, &window->enabled))
+			if (window && ImGui::MenuItem(title, nullptr, window->enabled))
 			{
-				LOG(LOG_TYPE::ENGINE, "%s '%s'", title, window->enabled ? "OPENED" : "CLOSED");
+				OpenPanel(*window);
 			}
 		};
 		if (ImGui::BeginMenu("View"))
@@ -419,8 +419,7 @@ void ModuleEditor::MainMenuBar()
 		{
 			if (ImGui::MenuItem("Docs", "F1", docs->enabled))
 			{
-				docs->enabled = !docs->enabled;
-				if (docs->enabled && ImGui::FindWindowByName("Docs")) ImGui::SetWindowFocus("Docs");
+				OpenPanel(*docs);
 			}
 			if (ImGui::MenuItem("Visit Github", ""))
 			{
@@ -541,6 +540,19 @@ Window* ModuleEditor::PanelByTitle(std::string_view title) const
 		if (window->name == title) return window;
 	}
 	return nullptr;
+}
+
+void ModuleEditor::OpenPanel(Window& window)
+{
+	if (!window.enabled)
+	{
+		window.enabled = true;
+		LOG(LOG_TYPE::ENGINE, "%s 'OPENED'", window.name.c_str());
+	}
+
+	// A window that was never drawn does not exist yet. It takes the focus when it appears.
+	ImGui::SetWindowCollapsed(window.name.c_str(), false);
+	ImGui::SetWindowFocus(window.name.c_str());
 }
 
 void ModuleEditor::UpdateWindows()

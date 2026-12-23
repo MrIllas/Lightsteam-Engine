@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 #include <string>
 #include <vector>
 
@@ -21,5 +22,9 @@ namespace LibraryFiles
 
 	bool ValidName(const std::string& name);
 	bool Contains(const std::string& root, const std::string& path);
+	// Append or increase a number, as in "Stone 1", until the name is free in the folder and not reserved.
+	std::string UniqueName(const std::string& folder, const std::string& name, bool directory, const std::set<std::string>& reserved);
 	std::string Apply(const std::vector<Move>& moves, ResourceProperties& resources);
+	// Copies receive new IDs. References inside them still point to the original assets.
+	std::string Copy(const std::vector<Move>& copies, ResourceProperties& resources);
 }

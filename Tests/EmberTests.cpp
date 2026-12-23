@@ -338,6 +338,28 @@ static void TestProcedure()
 		{"action":"create_object","args":{"name":"Fresh"}},{"action":"hierarchy","args":{}}
 	])"))});
 	assert(reads.steps.size() == 3);
+	Plan lookups;
+	AppendPlan(lookups, {batch(Json::parse(R"([
+		{"action":"code_api","args":{"query":"Transform"}},{"action":"code_api","args":{"search":"Transform"}},
+		{"action":"code_api","args":{}},
+		{"action":"investigate","args":{"assignments":[{"task":"Check","reads":[{"action":"code_api","args":{"query":"Light"}}]}]}}
+	])"))});
+	assert(lookups.steps.size() == 3 && lookups.steps[0].args == Json({{"search", "Transform"}}));
+	assert(lookups.steps[1].args.empty());
+	assert(lookups.steps[2].action == "investigate" && (lookups.steps[2].needs & Access::Code));
+	for (auto bad : {R"({"type":"Transform"})", R"({"search":"Transform","query":"Light"})", R"({"query":5})"})
+	{
+		Plan rejected;
+		try
+		{
+			AppendPlan(rejected, {batch(Json::array({{{"action", "code_api"}, {"args", Json::parse(bad)}}}))});
+			assert(false);
+		}
+		catch (const InvalidReply&)
+		{
+			assert(rejected.steps.empty());
+		}
+	}
 	assert(RoutineSceneEdit("Put boxes in a 10x10 pattern with 1m separation with the entire group centered on 000"));
 	assert(!RoutineSceneEdit("Write a script to move a box"));
 	assert(!RoutineSceneEdit("Explain how to place a mesh"));

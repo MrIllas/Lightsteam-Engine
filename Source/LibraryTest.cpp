@@ -300,6 +300,124 @@ namespace
 		loadZoom(.25f);
 		open(group);
 		puts("PASS Library box selection, modifiers, Escape and list rows");
+
+		const auto shortcut = [&](ImGuiKey key)
+		{
+			io.AddKeyEvent(ImGuiMod_Ctrl, true);
+			io.AddKeyEvent(key, true);
+			frame();
+			io.AddKeyEvent(key, false);
+			io.AddKeyEvent(ImGuiMod_Ctrl, false);
+			frame();
+		};
+		click(tile(0));
+		shortcut(ImGuiKey_C);
+		shortcut(ImGuiKey_V);
+		shortcut(ImGuiKey_V);
+		Require(located("Assets/Group", "ABC") && fs::exists("Assets/Group/A 1.txt") && fs::exists("Assets/Group/A 2.txt"),
+			"Copy did not number its names");
+		// The last copy is selected, so it can be cut straight away.
+		shortcut(ImGuiKey_X);
+		Require(fs::exists("Assets/Group/A 2.txt"), "Cut moved the asset before pasting");
+		open(assets);
+		click({grid.x + 600, grid.y + 300});
+		shortcut(ImGuiKey_V);
+		Require(fs::exists("Assets/A 2.txt") && !fs::exists("Assets/Group/A 2.txt"), "Cut and paste did not move the asset");
+		shortcut(ImGuiKey_V);
+		Require(!fs::exists("Assets/A 3.txt"), "A cut item was pasted twice");
+		shortcut(ImGuiKey_X);
+		io.AddKeyEvent(ImGuiKey_Escape, true);
+		frame();
+		io.AddKeyEvent(ImGuiKey_Escape, false);
+		open(group);
+		click({grid.x + 600, grid.y + 300});
+		shortcut(ImGuiKey_V);
+		Require(fs::exists("Assets/A 2.txt") && !fs::exists("Assets/Group/A 2.txt"), "Escape did not cancel the cut");
+		puts("PASS Library cut, copy, paste, numbered names and cancelled cut");
+
+		// Clicking a folder and dragging it straight away must not open it.
+		open(assets);
+		click(tile(0));
+		drag(tile(0), tile(1));
+		Require(files->currentFolder == &root, "Dragging a folder after a click opened it");
+		for (int i = 0; i < 30; ++i)
+		{
+			frame();
+		}
+		click(tile(0));
+		click(tile(0));
+		frame();
+		Require(files->currentFolder->path == "Assets/Group", "Double-click did not open the folder");
+		puts("PASS Library folder drag after a click, and double-click");
+
+		// Tree rows: Assets, Group, Inner, Other. Inner starts closed.
+		fs::create_directories("Assets/Group/Inner/Deep");
+		fs::create_directories("Assets/Other");
+		ProjectManager::FolderSystemUpdate(&root, true);
+		open(assets);
+		open(group);
+		const auto row = [&](int index) { return ImVec2(tree.x + 95, tree.y + 6 + index * ImGui::GetTextLineHeightWithSpacing()); };
+		const auto hold = [&](ImVec2 from, ImVec2 to, int frames)
+		{
+			io.AddMousePosEvent(from.x, from.y);
+			io.AddMouseButtonEvent(0, true);
+			frame();
+			io.AddMousePosEvent(from.x + 12, from.y);
+			frame();
+			io.AddMousePosEvent(to.x, to.y);
+			for (int i = 0; i < frames; ++i)
+			{
+				frame();
+			}
+		};
+		const auto release = [&]
+		{
+			io.AddMouseButtonEvent(0, false);
+			frame();
+			frame();
+		};
+
+		const auto toolbar = childWindow("Library##Browser")->DC.CursorStartPos;
+		drag(tile(1), {toolbar.x + 8, toolbar.y + 8});
+		Require(fs::exists("Assets/A 1.txt") && !fs::exists("Assets/Group/A 1.txt"), "Dropping on the parent arrow failed");
+
+		hold(tile(1), row(2), 60);
+		io.AddMousePosEvent(row(3).x + 20, row(3).y);
+		frame();
+		frame();
+		release();
+		Require(fs::exists("Assets/Group/Inner/Deep/A.txt"), "Hovering a closed tree folder during a drag did not open it");
+
+		drag(row(4), row(2));
+		Require(fs::exists("Assets/Group/Inner/Other") && !fs::exists("Assets/Other"), "Dragging a tree folder into a tree folder failed");
+		drag(tile(0), assets);
+		Require(fs::exists("Assets/Inner/Other") && !fs::exists("Assets/Group/Inner"), "Dragging a folder tile into the tree failed");
+
+		open(assets);
+		click(tile(0));
+		loadZoom(1);
+		const float bottom = view->InnerRect.Max.y - 3;
+		hold({grid.x + 30, grid.y + 24}, {grid.x + 30, bottom}, 90);
+		Require(context.DragDropActive && view->Scroll.y > 100, "Dragging near the edge did not scroll");
+		io.AddMousePosEvent(grid.x + 30, view->InnerRect.Min.y + 3);
+		for (int i = 0; i < 180; ++i)
+		{
+			frame();
+		}
+		Require(context.DragDropActive && view->Scroll.y < 100, "Dragging near the top did not scroll back");
+		io.AddMousePosEvent(1050, 550);
+		release();
+		loadZoom(.25f);
+
+		// Leave A, B and C in Group for the following tests.
+		fs::rename("Assets/Inner/Deep/A.txt", "Assets/Group/A.txt");
+		fs::remove_all("Assets/Inner");
+		fs::remove("Assets/A 1.txt");
+		fs::remove("Assets/A 2.txt");
+		ProjectManager::FolderSystemUpdate(&root, true);
+		open(group);
+		puts("PASS Library parent arrow, tree folder drags, hover to open and edge scrolling");
+
 		// A filter changes the order used by range selection and dragging.
 		// The magnifying glass is part of the input's click target.
 		click({grid.x + 36, grid.y - 17});

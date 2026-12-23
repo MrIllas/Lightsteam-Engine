@@ -516,7 +516,7 @@ namespace Ember
 				"Before choosing tools, infer who should experience the result, where, when and for how long. "
 				"Keep relevant goals, but prioritize the latest request and corrections. Earlier implementation choices are not requirements. "
 				"Distinguish player-facing Game behavior from editor-only Scene aids, project assets and chat deliverables. "
-				"Choose screen-fixed versus world-anchored placement independently of the view. Default player status to a readable Game overlay unless context indicates otherwise. "
+				"Choose screen-fixed versus world-anchored placement independently of the view. Only add a Game overlay when the player needs information the scene cannot show. "
 				"For repeated scene edits use one procedure with loops and as references, never enumerate copies. "
 				"Give repeated creations a folder path or functional parent. Use folder:[] for intentionally ungrouped objects. "
 				"Mesh nodes have a default material. For unit boxes create_object kind mesh then bind_asset component mesh "

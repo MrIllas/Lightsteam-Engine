@@ -12,13 +12,23 @@ Click a tile to select it. **Shift-click** adds the range from the last individu
 
 Drag from empty space to select every tile the rectangle touches. Hold **Shift** to add to the selection or **Ctrl** to toggle tiles. Move near the top or bottom edge to scroll. **Escape** restores the previous selection. In list view, the space to the right of a name also starts a selection.
 
-Drag the selection onto a folder in the tree or grid to move it. Drag a single asset to assign it to a compatible component.
+## Moving and copying
+
+Drag files or folders onto a folder in the tree or grid to move them. Drop them on the up arrow to move them to the parent folder. Hold the drag over a closed tree folder to open it, or near an edge to scroll. The label beside the cursor names the destination or explains why the items cannot go there. Drag a single asset to assign it to a compatible component.
+
+Press **Ctrl+X** to cut or **Ctrl+C** to copy, open another folder and press **Ctrl+V**. To paste into a folder without opening it, right-click it and choose **Paste**. In the folder tree, the shortcuts use the current folder. Cut items stay in place and look faded until you paste. **Escape** cancels the cut. Copied items can be pasted several times. **Ctrl+Z** undoes a paste in one step.
+
+If the name is already in use, a pasted item receives a number, such as `Stone 1`. Dragging never renames an item and refuses the move instead.
+
+Moving keeps asset IDs, so references still work, and keeps unsaved edits. A copy uses the last saved version and receives new IDs. References inside a copy still point to the original assets. After copying a script, rename its class. Scripts cannot compile while two files define the same class.
+
+The Assets root and Packages cannot be cut or copied. Stop Play first.
 
 ## File operations
 
 Drag an object from Hierarchy into a folder under Assets to save a [prefab](Prefabs.md). Double-click a prefab to edit its source in isolation. Drag it into Scene or Hierarchy to place a linked instance.
 
-Right-click a file or folder and choose **Rename** to change its name in place. Extensions stay unchanged. Stop Play and save affected scripts first. The Library keeps asset IDs and rejects conflicting names and moves into descendants. The Assets root stays fixed.
+Right-click a file or folder and choose **Rename** to change its name in place. Extensions stay unchanged. Stop Play first. The Library keeps asset IDs and rejects conflicting names and moves into descendants. The Assets root stays fixed.
 
 Right-click a folder or empty space in the Library and choose **New** to create a folder, behaviour, material or shader. A folder menu creates the item inside that folder. Empty space uses the folder currently on screen.
 

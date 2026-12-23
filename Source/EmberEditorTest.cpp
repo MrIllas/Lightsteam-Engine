@@ -1064,6 +1064,12 @@ void EmberEditorTest(Application& app, int frame)
 	auto context = manual.Context("How do I use Input.GetKeyDown?", sources, true);
 	check(context.contains("GetKeyDown(Key key)") && context.size() < 3400 && sources.size() <= 3,
 		"Missing or excessive Docs context");
+	sources.clear();
+	context = manual.Context("Input GetKey GetMouseButton", sources, false);
+	check(context.contains("GetKey(") && context.contains("GetMouseButton(") && sources.size() <= 3,
+		"Long Docs queries should return partial matches");
+	sources.clear();
+	check(manual.Context("zzqx vvkw", sources, false).empty() && sources.empty(), "Unrelated Docs query returned results");
 	check(manual.Help("Code Editor", "Lightsteam.Texture.Find(string)") == "API/Texture.md#find",
 		"Ambiguous C# method resolved to the wrong class");
 	check(manual.Help("Code Editor", "MeshRenderer.SharedMaterial") == "API/MeshRenderer.md#sharedmaterial" &&

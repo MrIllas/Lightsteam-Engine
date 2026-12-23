@@ -90,6 +90,8 @@ private:
 
 	void UpdateWindows();
 	Window* PanelByTitle(std::string_view title) const;
+	// Opens the window or brings it to the front. Never closes it.
+	void OpenPanel(Window& window);
 	WindowAIChat* ember = nullptr;
 	WindowDocs* docs = nullptr;
 	ProjectHistory* history = nullptr;

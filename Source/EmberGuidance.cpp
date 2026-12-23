@@ -83,6 +83,8 @@ namespace Ember
 		"- Read keys with Input.GetKey(Key.W). There is no KeyCode or GetAxis.\n"
 		"- There is no Rigidbody, collision callback, coroutine, audio or animation API. "
 		"Move objects with their transform and detect hits with Physics.Raycast.\n"
+		"- There is no UI system. Use Gizmos only for HUD text and debugging. "
+		"Build visuals from meshes, materials and lights.\n"
 		"- Never assume another Unity API exists. Check the Lightsteam documentation or say you are unsure.\n"
 		"Example script:\n"
 		"using Lightsteam;\n"

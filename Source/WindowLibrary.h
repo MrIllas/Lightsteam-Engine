@@ -101,7 +101,9 @@ private:
 	void ClearSelection();
 	void BeginBoxSelect(ImVec2 origin);
 	void UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns);
+	void ScrollAtEdges();
 	void DragSource(const Entry& entry);
+	std::string DropProblem(const ProjectFolder& folder) const;
 	void DropTarget(ProjectFolder& folder);
 
 #pragma endregion
@@ -116,7 +118,11 @@ private:
 	void OpenEntry(const Entry& entry);
 	Resource* FindResource(const ProjectItem& item) const;
 	void DeleteResource(ProjectItem* item, ProjectFolder* folder = nullptr);
-	bool DeletePressed() const;
+	void Shortcuts(const std::vector<std::string>& targets);
+	void StoreClipboard(const std::vector<std::string>& paths, bool cut);
+	void Paste(ProjectFolder& folder);
+	ProjectFolder* FindFolder(const std::string& path) const;
+	bool IsCut(const std::string& path) const;
 
 #pragma endregion
 
@@ -171,8 +177,17 @@ private:
 
 	// Freeze the selection at drag start. Targets may be drawn before the source.
 	std::vector<LibraryFiles::Move> dragged;
+	std::string dragPath;
+	// Targets may be drawn after the source, so the drag label shows the previous frame's target.
+	std::string dropHint, nextDropHint;
 	ProjectFolder* dropFolder = nullptr;
 	std::string moveError;
+
+	struct Clipboard
+	{
+		std::vector<std::string> paths;
+		bool cut = false;
+	} clipboard;
 
 	struct RenameState
 	{
@@ -187,6 +202,7 @@ private:
 
 	// Apply changes after both views finish iterating the current folder.
 	ProjectFolder* nextFolder = nullptr;
+	ProjectFolder* pasteFolder = nullptr;
 	std::vector<std::string> pendingDelete;
 
 	NewFileData newFileData;

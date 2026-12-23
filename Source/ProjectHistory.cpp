@@ -1147,7 +1147,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	if (assets.empty()) return;
 	auto view = library.currentFolder->path;
 	library.dragged.clear();
-	library.dropFolder = library.nextFolder = nullptr;
+	library.dropFolder = library.nextFolder = library.pasteFolder = nullptr;
 	library.rename = {};
 	library.newFileData = {};
 	library.box = {};

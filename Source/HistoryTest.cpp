@@ -487,6 +487,83 @@ void HistoryTest(Application& app)
 		puts("PASS folder recovery, restore, older entries, purge, links and Library view");
 	}
 
+	{
+		const std::string source = "Assets/Source", copy = "Assets/Source 1", view = "Assets/View";
+		const std::string look = "/Look.material", cube = "/Deep/Cube.fbx", script = "/CopyCode.cs", text = "/Note 1.txt";
+		fs::create_directories(source + "/Deep");
+		GameFiles::Write(source + look, "");
+		GameFiles::Write(source + text, "note");
+		fs::copy_file(GameFiles::Binaries() / "Resources/Meshes/Primitives/cube.fbx", source + cube);
+		h.Refresh();
+		check(project.Create(source + script).ok, "Create script to copy");
+		h.library.NavigateTo(*h.library.FindFolder(source + "/Deep"));
+		h.library.NavigateTo(*root);
+		h.Capture(true);
+		h.library.resInstance->requestFullFolderFileCheck = true;
+		h.Capture(true);
+		auto meta = [](const std::string& path) { return ProjectHistory::Json::parse(GameFiles::Read(path + ".meta")); };
+		auto paste = [&](const std::string& path, bool cut, const std::string& folder)
+		{
+			h.library.StoreClipboard({path}, cut);
+			h.library.Paste(*h.library.FindFolder(folder));
+			h.Capture(true);
+		};
+		const auto sourceCount = std::distance(fs::recursive_directory_iterator(source), fs::recursive_directory_iterator());
+
+		paste(source, false, "Assets");
+		check(h.library.moveError.empty(), "Copy folder: " + h.library.moveError);
+		check(std::distance(fs::recursive_directory_iterator(copy), fs::recursive_directory_iterator()) == sourceCount, "Copied folder contents");
+		std::set<std::string> ids;
+		for (const auto& name : {look, cube, script, text})
+		{
+			auto a = meta(source + name), b = meta(copy + name);
+			check(b.at("Asset Filepath") == copy + name && ids.insert(a.at("UUID")).second && ids.insert(b.at("UUID")).second,
+				"Copy shares an ID: " + name);
+		}
+		check(GameFiles::Read(source + script) == GameFiles::Read(copy + script) && project.Buffers().contains(copy + script), "Copied script");
+		auto meshes = meta(copy + cube).at("Model Meshes");
+		check(!meshes.empty() && meshes.at(0).at("Uuid") != meta(source + cube).at("Model Meshes").at(0).at("Uuid"), "Copied mesh IDs");
+		check(meta(copy + look).at("Project Filepath") != meta(source + look).at("Project Filepath"), "Copied material shares its cache");
+		check(h.library.selected == std::set<std::string>{copy}, "Copy was not selected");
+		h.Request(0, false);
+		check(!fs::exists(copy) && fs::exists(source + cube) && !project.Buffers().contains(copy + script), "Undo folder copy");
+		h.Request(0, true);
+		check(fs::exists(copy + cube) && project.Buffers().contains(copy + script), "Redo folder copy");
+		h.Request(0, false);
+
+		paste(source + text, false, source);
+		check(fs::exists(source + "/Note 2.txt") && !fs::exists(source + "/Note 1 1.txt"), "Increase an existing number");
+		h.Request(0, false);
+		check(!fs::exists(source + "/Note 2.txt"), "Undo file copy");
+		paste(source, false, source + "/Deep");
+		check(h.library.moveError.contains("itself") && !fs::exists(source + "/Deep/Source"), "Copied a folder into itself");
+
+		// The drag label explains why a folder cannot take the items.
+		h.library.dragged = {{root, source, nullptr, "Source"}};
+		check(h.library.DropProblem(*h.library.FindFolder(source + "/Deep")).contains("into itself") &&
+			h.library.DropProblem(*root).contains("Already in"), "Explain a refused drop");
+		h.library.dragged.clear();
+
+		// Cutting keeps IDs and unsaved script edits. A name in use receives a number.
+		fs::create_directories(view + "/Source");
+		h.Refresh();
+		const auto id = meta(source + script).at("UUID");
+		h.SetDraft(source + script, "// unsaved");
+		paste(source, true, view);
+		const std::string moved = view + "/Source 1";
+		check(h.library.moveError.empty() && !fs::exists(source) && meta(moved + script).at("UUID") == id, "Cut folder: " + h.library.moveError);
+		check(h.Drafts().at(moved + script) == "// unsaved" && h.library.clipboard.paths.empty(), "Cut lost unsaved edits");
+		h.SetDraft(moved + script, nullptr);
+		h.Capture(true);
+		h.Request(0, false);
+		check(fs::exists(source + script) && !fs::exists(moved) && meta(source + script).at("UUID") == id, "Undo cut and paste");
+		h.library.StoreClipboard({source}, true);
+		h.library.Paste(*root);
+		check(h.library.moveError.empty() && fs::exists(source) && !fs::exists(copy), "Paste a cut item in place");
+		h.Delete(std::vector<std::string>{source});
+		puts("PASS copied folders, new IDs, meshes, scripts, numbered names, cut with unsaved edits, undo and redo");
+	}
+
 	GameFiles::Write("Assets/External.txt", "first");
 	h.Capture(true);
 	GameFiles::Write("Assets/External.txt", "second");

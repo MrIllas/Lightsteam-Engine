@@ -2,6 +2,7 @@
 #include "LibraryFiles.h"
 #include "Authoring.h"
 #include "GameConfig.h"
+#include "LSUUID.h"
 #include "ModuleResources.h"
 #include "ProjectCatalog.h"
 #include "ProjectHistory.h"
@@ -338,7 +339,145 @@ namespace LibraryFiles
 				resource->SetAssetsFile(path);
 			}
 		}
+
+		// Copy a complete selection, or remove every file and folder created so far.
+		struct CopyBatch
+		{
+			std::vector<fs::path> created;
+			std::vector<std::string> scripts;
+
+			void CopyMetadata(const fs::path& from, const fs::path& to)
+			{
+				auto source = from;
+				source += ".meta";
+				if (!fs::exists(source)) return;
+				auto data = nlohmann::ordered_json::parse(GameFiles::Read(source), nullptr, false);
+				// Models have no import settings. Importing the copy creates its own mesh IDs.
+				if (!data.is_object() || data.contains("Model Meshes")) return;
+
+				const auto path = to.generic_u8string();
+				data["UUID"] = LS_UUID::Generate();
+				data["Asset Filepath"] = std::string(path.begin(), path.end());
+				// The generated cache belongs to the original ID.
+				data["Project Filepath"] = "";
+				if (data.value("Name", "") == Utf8(from.stem())) data["Name"] = Utf8(to.stem());
+
+				auto target = to;
+				target += ".meta";
+				created.push_back(target);
+				GameFiles::Write(target, data.dump(4));
+			}
+
+			void CopyFile(const fs::path& from, const fs::path& to)
+			{
+				const auto extension = from.extension();
+				if (!_wcsicmp(extension.c_str(), L".meta") || !_wcsicmp(extension.c_str(), L".tmp")) return;
+				CopyMetadata(from, to);
+				created.push_back(to);
+				fs::copy_file(from, to);
+				if (!_wcsicmp(extension.c_str(), L".cs")) scripts.push_back(Utf8(to.generic_wstring()));
+			}
+
+			void Copy(const Move& copy)
+			{
+				const auto from = FromUtf8(copy.source);
+				const auto to = FromUtf8(copy.Target());
+				if (!fs::is_directory(from))
+				{
+					CopyFile(from, to);
+					return;
+				}
+
+				created.push_back(to);
+				fs::create_directory(to);
+				for (const auto& entry : fs::recursive_directory_iterator(from))
+				{
+					if (GetFileAttributesW(entry.path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
+					{
+						throw std::runtime_error("Cannot copy a folder containing links: " + copy.source);
+					}
+					const auto target = to / entry.path().lexically_relative(from);
+					if (!entry.is_directory())
+					{
+						CopyFile(entry.path(), target);
+						continue;
+					}
+					created.push_back(target);
+					fs::create_directory(target);
+				}
+			}
+
+			void Rollback()
+			{
+				std::error_code ignored;
+				for (auto it = created.rbegin(); it != created.rend(); ++it)
+				{
+					fs::remove(*it, ignored);
+				}
+				if (!scripts.empty()) Authoring::GetProject().Refresh();
+			}
+		};
+
+		void CheckCopy(const Move& copy)
+		{
+			const auto from = FromUtf8(copy.source);
+			CheckPath(from);
+			CheckPath(FromUtf8(copy.destination->path));
+			if (from == "Assets" || (fs::is_directory(from) && Contains(copy.source, copy.destination->path)))
+			{
+				throw std::runtime_error("A folder cannot be copied into itself or a descendant.");
+			}
+			if (!ValidName(copy.name)) throw std::runtime_error("Choose a valid name without a path.");
+			if (fs::exists(FromUtf8(copy.Target())) || fs::exists(FromUtf8(copy.Target() + ".meta")))
+			{
+				throw std::runtime_error("Already exists: " + copy.Target());
+			}
+		}
+
+		void ScanCopy(ProjectFolder& folder)
+		{
+			ProjectManager::FolderSystemUpdate(&folder);
+			for (auto* child : folder.children)
+			{
+				ScanCopy(*child);
+			}
+		}
 	} // namespace
+
+	std::string UniqueName(const std::string& folder, const std::string& name, bool directory, const std::set<std::string>& reserved)
+	{
+		const auto available = [&](const std::string& candidate)
+		{
+			const auto path = FromUtf8(folder + "/" + candidate);
+			const auto meta = FromUtf8(folder + "/" + candidate + ".meta");
+			return !fs::exists(path) && !fs::exists(meta) && !reserved.contains(candidate);
+		};
+		if (available(name)) return name;
+
+		const auto dot = directory ? std::string::npos : name.find_last_of('.');
+		const std::string extension = dot == std::string::npos ? "" : name.substr(dot);
+		std::string stem = name.substr(0, dot);
+		int number = 0;
+		const auto space = stem.find_last_of(' ');
+		if (space != std::string::npos && space > 0)
+		{
+			const auto digits = stem.substr(space + 1);
+			const bool numbered = !digits.empty() && digits.size() < 9 &&
+				std::ranges::all_of(digits, [](unsigned char ch) { return ch >= '0' && ch <= '9'; });
+			if (numbered)
+			{
+				number = std::stoi(digits);
+				stem.resize(space);
+			}
+		}
+
+		std::string candidate;
+		do
+		{
+			candidate = stem + " " + std::to_string(++number) + extension;
+		} while (!available(candidate));
+		return candidate;
+	}
 
 	std::string Apply(const std::vector<Move>& moves, ResourceProperties& resources)
 	{
@@ -370,6 +509,46 @@ namespace LibraryFiles
 		if (ProjectHistory::current && !batch.scenes.empty())
 		{
 			ProjectHistory::current->ScenesMoved(batch.scenes);
+		}
+		resources.requestFullFolderFileCheck = true;
+		return {};
+	}
+
+	std::string Copy(const std::vector<Move>& copies, ResourceProperties& resources)
+	{
+		CopyBatch batch;
+		try
+		{
+			for (const auto& copy : copies)
+			{
+				CheckCopy(copy);
+			}
+			for (const auto& copy : copies)
+			{
+				batch.Copy(copy);
+			}
+			if (!batch.scripts.empty())
+			{
+				const auto result = Authoring::GetProject().Refresh();
+				if (!result.ok) throw std::runtime_error(result.Message());
+			}
+		}
+		catch (const std::exception& error)
+		{
+			batch.Rollback();
+			return error.what();
+		}
+
+		for (const auto& copy : copies)
+		{
+			ProjectManager::FolderSystemUpdate(copy.destination);
+			const auto folder = std::ranges::find(copy.destination->children, copy.Target(), &ProjectFolder::path);
+			// Import nested files now, so one undo covers everything the copy creates.
+			if (folder != copy.destination->children.end()) ScanCopy(**folder);
+		}
+		for (const auto& script : batch.scripts)
+		{
+			LOG(LOG_TYPE::ATTENTION, "Rename the class in %s. Scripts cannot compile while two files define it.", script.c_str());
 		}
 		resources.requestFullFolderFileCheck = true;
 		return {};

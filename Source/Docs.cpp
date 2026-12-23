@@ -254,7 +254,10 @@ namespace Docs
 	std::string Manual::Context(View query, std::vector<std::string>& sources, bool automatic) const
 	{
 		std::string result;
-		for (auto& hit : Search(query, automatic))
+		auto hits = Search(query, automatic);
+		// Long queries rarely match every word. Fall back to the best partial matches.
+		if (hits.empty() && !automatic) hits = Search(query, true);
+		for (auto& hit : hits)
 		{
 			const auto& page = pages.at(hit.target.substr(0, hit.target.find('#')));
 			auto section = std::ranges::upper_bound(page.sections, hit.offset, {}, &Section::offset) - 1;

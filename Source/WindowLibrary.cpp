@@ -23,7 +23,10 @@
 #include <cmath>
 #include <filesystem>
 #include <shlobj.h>
+#include <utility>
 #include "ProjectHistory.h"
+
+namespace fs = std::filesystem;
 
 #pragma region Window lifecycle
 
@@ -68,6 +71,7 @@ void WindowLibrary::Update()
 	if (BeginWindow())
 	{
 		SynchronizeScripts();
+		dropHint = std::exchange(nextDropHint, {});
 
 		const float width = ImGui::GetContentRegionAvail().x;
 		if (width >= 340)
@@ -92,12 +96,25 @@ void WindowLibrary::Update()
 			{
 				move.destination = dropFolder;
 			}
-			moveError = ApplyMoves(dragged);
-			if (!moveError.empty()) ImGui::OpenPopup("Cannot move assets");
+			// Releasing over the folder that already holds the items is a cancelled drag.
+			const bool unchanged = dragged.empty() || dragged.front().parent == dropFolder;
+			moveError = unchanged ? "" : ApplyMoves(dragged);
+			if (!moveError.empty()) ImGui::OpenPopup("Cannot move or copy assets");
 			dropFolder = nullptr;
 		}
 
-		if (!ImGui::GetDragDropPayload()) dragged.clear();
+		if (pasteFolder)
+		{
+			Paste(*pasteFolder);
+			if (!moveError.empty()) ImGui::OpenPopup("Cannot move or copy assets");
+			pasteFolder = nullptr;
+		}
+
+		if (!ImGui::GetDragDropPayload())
+		{
+			dragged.clear();
+			dragPath.clear();
+		}
 
 		if (nextFolder)
 		{
@@ -105,7 +122,7 @@ void WindowLibrary::Update()
 			nextFolder = nullptr;
 		}
 
-		if (ImGui::BeginPopupModal("Cannot move assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		if (ImGui::BeginPopupModal("Cannot move or copy assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
 			ImGui::PushTextWrapPos(420);
 			ImGui::TextUnformatted(moveError.c_str());
@@ -359,10 +376,85 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 	resInstance->planDeleteLib.push_back(resource);
 }
 
-bool WindowLibrary::DeletePressed() const
+void WindowLibrary::Shortcuts(const std::vector<std::string>& targets)
 {
-	return !currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && !box.active && !ImGui::GetIO().WantTextInput &&
-		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+	if (currentFolder->ReadOnly() || ScriptUI::Scene().Playing() || box.active || !dragged.empty()) return;
+	if (ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
+
+	if (clipboard.cut && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) clipboard = {};
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) pasteFolder = currentFolder;
+	if (targets.empty()) return;
+
+	if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) pendingDelete = targets;
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) StoreClipboard(targets, true);
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) StoreClipboard(targets, false);
+}
+
+void WindowLibrary::StoreClipboard(const std::vector<std::string>& paths, bool cut)
+{
+	clipboard = {paths, cut};
+}
+
+bool WindowLibrary::IsCut(const std::string& path) const
+{
+	return clipboard.cut && std::ranges::any_of(clipboard.paths, [&](const std::string& source)
+	{
+		return LibraryFiles::Contains(source, path);
+	});
+}
+
+ProjectFolder* WindowLibrary::FindFolder(const std::string& path) const
+{
+	auto* folder = fsInstance->rootFolder;
+	while (folder->path != path)
+	{
+		const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
+		{
+			return LibraryFiles::Contains(child->path, path);
+		});
+		if (next == folder->children.end()) return nullptr;
+		folder = *next;
+	}
+	return folder;
+}
+
+void WindowLibrary::Paste(ProjectFolder& folder)
+{
+	moveError.clear();
+	std::vector<LibraryFiles::Move> items;
+	std::set<std::string> names;
+	for (const auto& path : clipboard.paths)
+	{
+		auto* parent = FindFolder(path.substr(0, path.find_last_of('/')));
+		const auto source = Projects::FromUtf8(path);
+		if (!parent || !fs::exists(source))
+		{
+			moveError = "This item no longer exists: " + path;
+			return;
+		}
+		if (clipboard.cut && parent == &folder) continue;
+		const auto name = LibraryFiles::UniqueName(folder.path, ProjectManager::GetFilename(path, true), fs::is_directory(source), names);
+		names.insert(name);
+		items.push_back({parent, path, &folder, name});
+	}
+
+	if (clipboard.cut)
+	{
+		if (!items.empty()) moveError = ApplyMoves(items);
+		if (moveError.empty()) clipboard = {};
+		return;
+	}
+
+	if (items.empty()) return;
+	moveError = ScriptUI::Scene().Playing() ? "Stop Play before copying assets." : LibraryFiles::Copy(items, *resInstance);
+	if (!moveError.empty()) return;
+	gridDirty = true;
+	if (&folder != currentFolder) return;
+	ClearSelection();
+	for (const auto& item : items)
+	{
+		selected.insert(item.Target());
+	}
 }
 
 #pragma endregion
@@ -442,7 +534,36 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 	{
 		return e.what();
 	}
+
+	// Moving needs the saved text on disk. Put unsaved script edits back afterwards.
+	auto& project = Authoring::GetProject();
+	struct Draft
+	{
+		std::string path, target, text;
+	};
+	std::vector<Draft> drafts;
+	for (const auto& [path, document] : project.Buffers())
+	{
+		if (background || !document.Dirty() || document.conflict) continue;
+		for (const auto& move : moves)
+		{
+			if (!LibraryFiles::Contains(move.source, path)) continue;
+			drafts.push_back({path, move.Target() + path.substr(move.source.size()), document.text});
+			break;
+		}
+	}
+	for (const auto& draft : drafts)
+	{
+		const auto& document = project.Buffers().at(draft.path);
+		const auto saved = document.disk;
+		project.Edit(draft.path, document.revision, saved);
+	}
 	const auto error = LibraryFiles::Apply(moves, *resInstance);
+	for (const auto& draft : drafts)
+	{
+		const auto& path = error.empty() ? draft.target : draft.path;
+		project.Edit(path, project.Buffers().at(path).revision, draft.text);
+	}
 	if (!error.empty()) return error;
 
 	if (!background) ClearSelection();
@@ -450,6 +571,10 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 	for (const auto& move : moves)
 	{
 		EditorProperties::Instance()->codeEditor->AssetMoved(move.source, move.Target(), background);
+		for (auto& path : clipboard.paths)
+		{
+			if (LibraryFiles::Contains(move.source, path)) path.replace(0, move.source.size(), move.Target());
+		}
 		if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
 	}
 	if (!background) revealCurrent = true;
@@ -496,18 +621,24 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	const bool root = !entry.item && !entry.folder.parent;
 	const bool renameable = options.canRename && !root;
 	const bool deletable = options.canDelete && !root;
+	const bool editable = !ScriptUI::Scene().Playing();
+	// Opening the menu on a tile also selects it. The tree has no selection of its own.
+	std::vector<std::string> targets(selected.begin(), selected.end());
+	if (tree) targets = {entry.Path()};
+	if (deletable || options.canCreate) ImGui::Separator();
+	if (deletable && ImGui::MenuItem("Cut", "Ctrl+X", false, editable)) StoreClipboard(targets, true);
+	if (deletable && ImGui::MenuItem("Copy", "Ctrl+C", false, editable)) StoreClipboard(targets, false);
+	if (options.canCreate && ImGui::MenuItem("Paste", "Ctrl+V", false, editable && !clipboard.paths.empty()))
+	{
+		pasteFolder = &entry.folder;
+	}
 	if (renameable || deletable) ImGui::Separator();
 	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::Scene().Playing()))
 	{
 		BeginRename(entry);
 	}
 
-	if (deletable && ImGui::MenuItem("Delete", "Del", false, !ScriptUI::Scene().Playing()))
-	{
-		// Opening the menu on a tile also selects it. The tree has no selection of its own.
-		if (tree) pendingDelete = {entry.Path()};
-		else pendingDelete.assign(selected.begin(), selected.end());
-	}
+	if (deletable && ImGui::MenuItem("Delete", "Del", false, editable)) pendingDelete = targets;
 	ImGui::EndPopup();
 }
 

@@ -107,7 +107,13 @@ void WindowLibrary::DrawTreeView(float width)
 		if (fsInstance->packagesFolder) DrawFolderNode(*fsInstance->packagesFolder);
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
-		if (currentFolder->parent && ImGui::IsWindowFocused() && DeletePressed()) pendingDelete = {currentFolder->path};
+		if (ImGui::IsWindowFocused())
+		{
+			std::vector<std::string> targets;
+			if (currentFolder->parent) targets.push_back(currentFolder->path);
+			Shortcuts(targets);
+		}
+		if (!dragged.empty()) ScrollAtEdges();
 	}
 	ImGui::EndChild();
 }
@@ -125,7 +131,9 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 	}
 
 	ImGui::PushID(folder.path.c_str());
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (IsCut(folder.path) ? 0.5f : 1.f));
 	const bool expanded = ImGui::TreeNodeEx("##folder", flags, "%s", folder.name.c_str());
+	ImGui::PopStyleVar();
 	const Entry entry{FileType::Folder, folder};
 	if (revealCurrent && currentFolder == &folder) ImGui::SetScrollHereY();
 
@@ -159,6 +167,8 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 
 void WindowLibrary::DrawBoxGrid()
 {
+	// Escape during a box selection only cancels that selection.
+	const bool selecting = box.pressed;
 	if (ImGui::BeginChild("Library##Browser", {0, 0}, 0, ImGuiWindowFlags_NoScrollbar))
 	{
 		DrawToolbar();
@@ -182,9 +192,9 @@ void WindowLibrary::DrawBoxGrid()
 			RightClickMenu({FileType::Background, *currentFolder});
 		}
 		ImGui::EndChild();
-		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && DeletePressed())
+		if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
 		{
-			pendingDelete.assign(selected.begin(), selected.end());
+			Shortcuts({selected.begin(), selected.end()});
 		}
 	}
 	ImGui::EndChild();
@@ -195,6 +205,7 @@ void WindowLibrary::DrawToolbar()
 	ImGui::BeginDisabled(!currentFolder->parent);
 	if (ImGui::ArrowButton("##up", ImGuiDir_Left)) nextFolder = currentFolder->parent;
 	ImGui::SetItemTooltip("Parent folder");
+	if (currentFolder->parent) DropTarget(*currentFolder->parent);
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 
@@ -325,6 +336,12 @@ void WindowLibrary::DrawAssetGrid()
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {columnSpacing, rowSpacing});
 	ImGuiListClipper clipper;
 	clipper.Begin((count + columns - 1) / columns, rowHeight);
+	if (!dragged.empty())
+	{
+		// Keep drawing the dragged tile after it scrolls away, because it also draws the drag label.
+		const auto source = std::ranges::find_if(grid, [&](const Entry& entry) { return !entry.mesh && entry.Path() == dragPath; });
+		if (source != grid.end()) clipper.IncludeItemByIndex(static_cast<int>(source - grid.begin()) / columns);
+	}
 	while (clipper.Step())
 	{
 		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
@@ -338,6 +355,7 @@ void WindowLibrary::DrawAssetGrid()
 	}
 	ImGui::PopStyleVar();
 	UpdateBoxSelect(origin, tile, {columnSpacing, rowSpacing}, columns);
+	if (!dragged.empty()) ScrollAtEdges();
 }
 
 void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
@@ -364,7 +382,9 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 			selected.insert(path);
 			anchor = path;
 		}
-		if (hovered && !toggle && ImGui::IsMouseDoubleClicked(0))
+		// Open on release. The second press of a double-click can also start a drag.
+		if (clicked && !toggle && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseClickedLastCount[0] == 2 &&
+			!ImGui::IsMouseDragPastThreshold(0))
 		{
 			if (entry.options.canOpen) OpenEntry(entry);
 			if (entry.options.canExpand)
@@ -381,6 +401,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		const auto color = highlighted ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered;
 		ImGui::GetWindowDrawList()->AddRectFilled(pos, pos + size, ImGui::GetColorU32(color), 4);
 	}
+	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (IsCut(path) ? 0.4f : 1.f));
 	DrawPreview(entry, pos + ImVec2(2, 2), previewSize);
 	if (zoom == 0)
 	{
@@ -394,6 +415,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	{
 		DrawName(label, pos + ImVec2(2, previewSize + 6), previewSize, 2);
 	}
+	ImGui::PopStyleVar();
 	ImGui::SetItemTooltip("%s", label.c_str());
 	if (entry.options.canDrag && !box.pressed) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
@@ -492,7 +514,7 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 				const ImVec2 size{image.width * scale, image.height * scale};
 				const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
 				draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
-					{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, IM_COL32_WHITE, 3);
+					{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, ImGui::GetColorU32(IM_COL32_WHITE), 3);
 				return;
 			}
 		}
@@ -584,6 +606,16 @@ void WindowLibrary::UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, 
 	draw->AddRectFilled(origin + area.Min, origin + area.Max, ImGui::GetColorU32(ImGuiCol_HeaderHovered, .35f));
 	draw->AddRect(origin + area.Min, origin + area.Max, ImGui::GetColorU32(ImGuiCol_HeaderActive));
 
+	ScrollAtEdges();
+}
+
+void WindowLibrary::ScrollAtEdges()
+{
+	auto& io = ImGui::GetIO();
+	auto* window = ImGui::GetCurrentWindow();
+	// A box selection continues outside the view. A drag scrolls only the view under the mouse.
+	if (!box.active && !window->InnerRect.Contains(io.MousePos)) return;
+
 	// Scroll faster as the mouse moves further past the edge.
 	const float margin = ImGui::GetFontSize();
 	const float above = window->InnerRect.Min.y + margin - io.MousePos.y;
@@ -632,6 +664,7 @@ void WindowLibrary::DragSource(const Entry& entry)
 	if (!ImGui::GetDragDropPayload())
 	{
 		dragged.clear();
+		dragPath = path;
 		auto* parent = entry.item ? &entry.folder : entry.folder.parent;
 		if (selected.contains(path))
 		{
@@ -666,14 +699,28 @@ void WindowLibrary::DragSource(const Entry& entry)
 
 	if (dragged.size() == 1) ImGui::TextUnformatted(dragged.front().name.c_str());
 	else ImGui::Text("%zu items", dragged.size());
+	if (!dropHint.empty()) ImGui::TextUnformatted(dropHint.c_str());
 	ImGui::EndDragDropSource();
+}
+
+std::string WindowLibrary::DropProblem(const ProjectFolder& folder) const
+{
+	if (ScriptUI::Scene().Playing()) return "Stop Play to move assets";
+	if (folder.ReadOnly() || dragged.front().parent->ReadOnly()) return "Packages are read-only";
+	if (dragged.front().parent == &folder) return "Already in " + folder.name;
+	for (const auto& move : dragged)
+	{
+		if (LibraryFiles::Contains(move.source, folder.path)) return "Cannot move " + move.name + " into itself";
+		if (ProjectManager::Exists(folder.path + "/" + move.name)) return folder.name + " already contains " + move.name;
+	}
+	return {};
 }
 
 void WindowLibrary::DropTarget(ProjectFolder& folder)
 {
-	if (folder.ReadOnly() || (!dragged.empty() && dragged.front().parent->ReadOnly())) return;
-	if (ScriptUI::Scene().Playing() || !ImGui::BeginDragDropTarget()) return;
-	if (!folder.ReadOnly())
+	if (!ImGui::BeginDragDropTarget()) return;
+	const bool editable = !folder.ReadOnly() && !ScriptUI::Scene().Playing();
+	if (editable)
 	{
 		if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 		{
@@ -685,9 +732,15 @@ void WindowLibrary::DropTarget(ProjectFolder& folder)
 	}
 	if (!dragged.empty())
 	{
-		for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
+		const auto problem = DropProblem(folder);
+		nextDropHint = problem.empty() ? "Move to " + folder.name : problem;
+		const auto flags = problem.empty() ? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+		if (editable && !dragged.front().parent->ReadOnly())
 		{
-			if (ImGui::AcceptDragDropPayload(type)) dropFolder = &folder;
+			for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
+			{
+				if (ImGui::AcceptDragDropPayload(type, flags)) dropFolder = &folder;
+			}
 		}
 	}
 	ImGui::EndDragDropTarget();
