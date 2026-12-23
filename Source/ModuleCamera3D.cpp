@@ -213,13 +213,9 @@ void ModuleCamera3D::SceneCameraInput()
 	}
 
 	// Focus
-	if (app->input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selected != nullptr)
+	if (app->input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selected && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().WantTextInput)
 	{
-		float3 pos = selected->position;
-		float3 dir(.0f, 0.f, 0.f);
-		pos += float3(5.0f, .0f, .0f);
-		cProps->editorCamera.Move(pos);
-		cProps->editorCamera.LookAt(dir);
+		if (sProps->focus) sProps->focus();
 	}
 
 	cProps->editorCamera.reference += newPos;
@@ -227,7 +223,8 @@ void ModuleCamera3D::SceneCameraInput()
 
 
 	// Set GO float4x4 as scene camera
-	if (app->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected != nullptr)
+	if (app->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !ImGui::GetIO().KeyCtrl &&
+		!ImGui::GetIO().WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
 	{
 		selected->position = cProps->editorCamera.frustum.pos;
 		float3 rot = cProps->editorCamera.frustum.WorldMatrix().ToEulerXYZ();

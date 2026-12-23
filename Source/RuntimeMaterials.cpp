@@ -1,0 +1,227 @@
+#include "RuntimeMaterials.h"
+#include "ComponentMeshRenderer.h"
+#include "LSUUID.h"
+#include "Material.h"
+#include "ModuleResources.h"
+#include "ResourceMaterial.h"
+#include "ShaderGlobals.h"
+#include "ShaderManager.h"
+
+#include <map>
+#include <stdexcept>
+
+namespace
+{
+	using Scripts::Json;
+
+	// Script materials and every asset that a script touched stay loaded until Play ends.
+	std::map<std::string, std::shared_ptr<Material>> kept;
+	// Private copies belong to their renderer.
+	std::map<std::string, std::weak_ptr<Material>> copies;
+
+	std::shared_ptr<Material> FindMaterial(const std::string& id)
+	{
+		if (auto it = kept.find(id); it != kept.end()) return it->second;
+		if (auto it = copies.find(id); it != copies.end())
+		{
+			if (auto copy = it->second.lock()) return copy;
+			copies.erase(it);
+		}
+		auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+		auto material = asset ? asset->Get() : nullptr;
+		if (!material) throw std::runtime_error("The material does not exist anymore.");
+		kept[id] = material;
+		return material;
+	}
+
+	std::string Keep(std::shared_ptr<Material> material)
+	{
+		material->uuid = LS_UUID::Generate();
+		const auto id = material->uuid;
+		kept[id] = std::move(material);
+		return id;
+	}
+
+	// Scripts name the kind of a value because JSON has fewer types than shaders.
+	ShaderValue ReadValue(const std::string& kind, const Json& value)
+	{
+		if (kind == "float") return value.get<float>();
+		if (kind == "int") return value.get<int>();
+		if (kind == "texture") return TextureReference{value.get<std::string>()};
+		auto result = ShaderValues::Read(value);
+		const bool matches = kind == "matrix" ? std::holds_alternative<float4x4>(result) : std::holds_alternative<float4>(result);
+		if (!matches) throw std::runtime_error("Invalid shader value.");
+		return result;
+	}
+
+	// A color outside the Properties block has no type to mark it, so it is stored in linear light.
+	ShaderValue ReadColor(const Json& value)
+	{
+		return ShaderValues::ToLinear(std::get<float4>(ReadValue("color", value)));
+	}
+
+	Json WriteValue(const std::string& name, const std::string& kind, const std::optional<ShaderValue>& value, bool linearColor)
+	{
+		if (!value)
+		{
+			if (kind == "float") return 0.f;
+			if (kind == "int") return 0;
+			if (kind == "texture") return "";
+			return ShaderValues::Write(kind == "matrix" ? ShaderValue(float4x4::identity) : ShaderValue(float4::zero));
+		}
+		auto* number = std::get_if<float>(&*value);
+		auto* integer = std::get_if<int>(&*value);
+		if (kind == "float" && integer) return float(*integer);
+		if (kind == "int" && number) return int(*number);
+		const bool matches = kind == "float" || kind == "int" ? number || integer
+			: kind == "texture"								  ? std::holds_alternative<TextureReference>(*value)
+			: kind == "matrix"								  ? std::holds_alternative<float4x4>(*value)
+															  : std::holds_alternative<float4>(*value);
+		if (!matches) throw std::runtime_error("Shader property '" + name + "' has another type.");
+		if (kind == "color" && linearColor) return ShaderValues::Write(ShaderValues::ToGamma(std::get<float4>(*value)));
+		return ShaderValues::Write(*value);
+	}
+
+	void RequireProperty(const Material& material, const std::string& name)
+	{
+		auto* shader = material.GetShader();
+		if (shader && !shader->Uses(name)) throw std::runtime_error("Shader '" + shader->Name() + "' has no property '" + name + "'.");
+	}
+
+	bool IsLinearColor(const Material& material, const std::string& name)
+	{
+		auto* shader = material.GetShader();
+		auto* property = shader ? shader->FindProperty(name) : nullptr;
+		return !property || property->type != PropertyType::Color;
+	}
+
+	Json Describe(const std::string& id)
+	{
+		auto* shader = ShaderManager::Find(id);
+		if (!shader) throw std::runtime_error(ShaderManager::Problem(id));
+		auto properties = Json::array();
+		for (auto& property : shader->Properties())
+		{
+			properties.push_back({{"Name", property.name}, {"Label", property.label}, {"Type", ShaderValues::TypeName(property.type)},
+				{"Minimum", property.minimum}, {"Maximum", property.maximum}});
+		}
+		return {{"name", shader->Name()}, {"properties", properties}};
+	}
+
+	Json ProcessState(Material& material, const std::string& key, const Json& value)
+	{
+		if (!value.is_null())
+		{
+			auto next = material.Overrides();
+			if (key == "blend") next.blend = MaterialFormat::ParseBlend(value.get<std::string>());
+			else if (key == "cull") next.cull = MaterialFormat::ParseCull(value.get<std::string>());
+			else if (key == "depthWrite") next.depthWrite = value.get<bool>();
+			else if (key == "reset") next = {};
+			else throw std::runtime_error("Unknown render state.");
+			material.SetOverrides(next);
+			return true;
+		}
+		const auto state = material.State();
+		if (key == "blend") return MaterialFormat::BlendName(state.blend);
+		if (key == "cull") return MaterialFormat::CullName(state.cull);
+		return state.depthWrite;
+	}
+
+	Json ProcessMaterial(const std::string& op, const std::string& id, const std::string& key, const Json& value)
+	{
+		auto material = FindMaterial(id);
+		const bool write = !value.is_null();
+		if (op == "materialName")
+		{
+			if (write) material->name = value.get<std::string>();
+			return material->name;
+		}
+		if (op == "materialShader")
+		{
+			if (write) material->SetShader(value.get<std::string>());
+			return material->ShaderId();
+		}
+		if (op == "materialHas") return material->Has(key);
+		if (op == "materialReset")
+		{
+			material->Reset(key);
+			return true;
+		}
+		if (op == "materialState") return ProcessState(*material, key, value);
+		if (op == "materialSet")
+		{
+			RequireProperty(*material, key);
+			const auto kind = value.at("kind").get<std::string>();
+			const bool linear = kind == "color" && IsLinearColor(*material, key);
+			material->Set(key, linear ? ReadColor(value.at("value")) : ReadValue(kind, value.at("value")));
+			return true;
+		}
+		if (op != "materialGet") throw std::runtime_error("Unknown material operation.");
+		const auto split = key.find(':');
+		const auto kind = key.substr(0, split), name = key.substr(split + 1);
+		RequireProperty(*material, name);
+		return WriteValue(name, kind, material->Get(name), IsLinearColor(*material, name));
+	}
+}
+
+bool RuntimeMaterials::Process(const std::string& op, const std::string& id, const std::string& key, const Json& value, Json& result)
+{
+	if (op == "shaderFind") result = ShaderManager::FindId(key);
+	else if (op == "shaderInfo") result = Describe(id);
+	else if (op == "globalSet")
+	{
+		const auto kind = value.at("kind").get<std::string>();
+		ShaderGlobals::Set(key, kind == "color" ? ReadColor(value.at("value")) : ReadValue(kind, value.at("value")));
+		result = true;
+	}
+	else if (op == "globalGet")
+	{
+		const auto split = key.find(':');
+		const auto name = key.substr(split + 1);
+		result = WriteValue(name, key.substr(0, split), ShaderGlobals::Get(name), true);
+	}
+	else if (op == "materialCreate")
+	{
+		const auto shader = value.at("shader").get<std::string>();
+		if (shader.empty()) result = Keep(std::make_shared<Material>(*FindMaterial(value.at("source").get<std::string>())));
+		else result = Keep(std::make_shared<Material>("Material", shader));
+	}
+	else if (op == "materialDestroy")
+	{
+		if (ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str())) throw std::runtime_error("Scripts cannot destroy a material asset.");
+		kept.erase(id);
+		copies.erase(id);
+		result = true;
+	}
+	else if (op.starts_with("material") && op.size() > 8) result = ProcessMaterial(op, id, key, value);
+	else return false;
+	return true;
+}
+
+Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer, const std::string& key, const Json& value)
+{
+	if (!value.is_null())
+	{
+		const auto id = value.get<std::string>();
+		const bool asset = id.empty() || ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+		if (asset) renderer.AssignMaterial(id);
+		else renderer.SetMaterial(FindMaterial(id));
+		return true;
+	}
+	if (key != "own") return renderer.GetSharedMaterial() ? renderer.MaterialId() : "";
+	auto material = renderer.GetMaterial();
+	if (!material) return "";
+	copies[material->uuid] = material;
+	return material->uuid;
+}
+
+void RuntimeMaterials::Reset()
+{
+	for (auto* asset : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
+	{
+		asset->Reload();
+	}
+	kept.clear();
+	copies.clear();
+	ShaderGlobals::Clear();
+}

@@ -8,7 +8,9 @@
 #include "ProjectCreation.h"
 #include "ProjectCatalog.h"
 #include "LSUUID.h"
+#include "Material.h"
 #include "Shader.h"
+#include "ShaderCompiler.h"
 #include "BaseShaders.h"
 #include "MemLeaks.h"
 
@@ -50,7 +52,7 @@ static int RunEngine(int argc, char** argv)
 	{
 		return EmberWorkerMain();
 	}
-	Shader::SetCompiler(Graphics::Compile);
+	Shader::SetCompiler(ShaderCompiler::Compile);
 	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::CommandLine();
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest(false);
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-window-test")) return VulkanTest(true);
@@ -91,8 +93,9 @@ static int RunEngine(int argc, char** argv)
 		if (apiTest)
 		{
 			auto shader = InEngineShaders::newShaderTextFile;
-			shader.insert(shader.find("uniform sampler2D"), "uniform float strength;\n");
-			shader.insert(shader.find("texture(texture_albedo"), "strength + ");
+			shader.insert(shader.find("albedo (\"Albedo\""), "strength (\"Strength\", Range(0, 2)) = 0\n\t\t");
+			shader.insert(shader.find("float4 tint;"), "float strength;\n\tfloat4 globalTint;\n\t");
+			shader.insert(shader.find("return surface;"), "surface.rgb += strength * globalTint.rgb;\n\t\t");
 			GameFiles::Write(fixture / "Assets/Probe.shader", shader);
 			GameFiles::Write(fixture / "Assets/Probe.material", "");
 			GameFiles::Write(fixture / "ScriptingTest.fixture", "api");
@@ -205,7 +208,7 @@ static int RunEngine(int argc, char** argv)
 					if (buildSmoke) TestBuildWorkflow(*app, frames);
 					if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
 					if (frames == (scriptUi ? 1200 : emberTest ? 130
-															   : 20))
+															   : historyTest ? 45 : 20))
 					{
 						app->canQuit = nullptr;
 						app->StopEngine();

@@ -2,6 +2,7 @@
 #include "Prefabs.h"
 #include "GameObject.h"
 #include "ModuleScene.h"
+#include "ModuleEditor.h"
 #include "ModuleResources.h"
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
@@ -349,7 +350,7 @@ namespace PrefabEditor
 			auto path = SourcePath(id);
 			auto original = GameFiles::Read(Writable(path));
 			auto source = Prefabs::Resolve(id);
-			auto root = LS_UUID::Generate();
+			const auto& root = id;
 			auto rows = Json::array({{{"UUID", root}, {"Name", "Prefab"}, {"Components", Json::array()}}});
 			for (auto& node : source)
 			{
@@ -363,11 +364,11 @@ namespace PrefabEditor
 		};
 	}
 
-	void Drop(const char* item, GameObject* parent)
+	void Drop(const char* item, GameObject* parent, const std::string& folder)
 	{
 		auto* res = ResourceProperties::Instance()->Find<Resource>(item);
 		if (!res || res->GetType() != RESOURCE_TYPE::PREFAB) return;
-		pending = [id = res->GetUUID(), owner = parent->uuid](ModuleScene& scene)
+		pending = [id = res->GetUUID(), owner = parent->uuid, folder](ModuleScene& scene)
 		{
 			auto parent = Scripts::Find(scene.Authored(), owner);
 			Check(parent, "Missing prefab parent.");
@@ -375,6 +376,9 @@ namespace PrefabEditor
 			{
 				parent = parent->children.front();
 			}
+			auto& hierarchy = EditorProperties::Instance()->hierarchy;
+			Check(folder.empty() || EditorHierarchy::Folders(parent).contains(folder), "Missing destination folder.");
+			Check(!hierarchy.Inherited(parent, folder, hierarchy.locked), "The destination is locked.");
 			auto source = Prefabs::Resolve(id);
 			if (scene.editingPrefab)
 			{
@@ -393,6 +397,7 @@ namespace PrefabEditor
 			SceneProperties::Instance()->UnselectGO();
 			object->selected = true;
 			parent->AddChildren(object.release());
+			EditorHierarchy::Assign(parent->children.back(), folder);
 		};
 	}
 
@@ -507,10 +512,12 @@ namespace PrefabEditor
 		auto id = sample->prefab.at("Asset").get<std::string>();
 		auto loaded = Prefabs::Load(id);
 		Check(loaded.size() == 2 && !loaded.at(0).contains("Prefab"), "Unexpected prefab runtime data");
-		Drop(id.c_str(), scene.Authored());
+		auto folder = EditorHierarchy::AddFolder(scene.Authored(), {}, "Instances");
+		Drop(id.c_str(), scene.Authored(), folder);
 		std::exchange(pending, {})(scene);
 		auto other = GetSelection();
 		Check(!other.empty() && other != original, "Prefab placement failed");
+		Check(EditorHierarchy::Folder(Scripts::Find(scene.Authored(), other)) == folder, "Prefab missed folder");
 		sample->children.front()->name = "Edited";
 		Apply(scene, original);
 		auto second = Scripts::Find(scene.Authored(), other);
@@ -522,6 +529,7 @@ namespace PrefabEditor
 		auto movedId = moved->uuid;
 		moved->SetParent(scene.Authored());
 		Revert(scene, other, {});
+		Check(EditorHierarchy::Folder(Scripts::Find(scene.Authored(), other)) == folder, "Prefab revert lost its folder");
 		Check(Scripts::Find(scene.Authored(), other)->children.front()->uuid != movedId &&
 				Scripts::Find(scene.Authored(), movedId)->parent == scene.Authored(),
 			"Revert reclaimed a detached child");

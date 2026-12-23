@@ -88,6 +88,8 @@ namespace Ember
 		bool repeatedCapturesOnly = false;
 		bool localCapture = false;
 		int requests = 0;
+		uint64_t editorUs = 0;
+		size_t proceduralActions = 0;
 		bool partial = false, continuation = false;
 		bool queuedForEditor = false;
 		std::string progress;
@@ -218,6 +220,8 @@ namespace Ember
 	};
 
 	Tool ChecklistTool();
+	bool RepeatsResearch(const Conversation& chat, size_t first);
+	std::string ResearchRecord(const Conversation& chat, size_t firstTurn, size_t count);
 	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile);
 	Json SaveChecklist(const Checklist& task);
 	Checklist ReadChecklist(const Json& data);

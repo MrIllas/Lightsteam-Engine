@@ -153,6 +153,9 @@ namespace Ember
 			text += std::string("\nSent  ") + stamp;
 		}
 		text += std::format("\nResponse time  {:.3f}s", elapsedMs / 1000.);
+		if (requests) text += std::format("\nModel requests  {}", requests);
+		if (editorUs) text += std::format("\nLocal editor work  {:.2f} ms", editorUs / 1000.);
+		if (proceduralActions) text += std::format("\nLocal procedure actions  {}", proceduralActions);
 		if (firstTextMs) text += std::format("\nFirst visible token  {:.3f}s", *firstTextMs / 1000.);
 		if (usage.input) text += "\nInput tokens  " + TokenCount(*usage.input);
 		if (usage.cached) text += "\n  Cached  " + TokenCount(*usage.cached);
@@ -308,7 +311,7 @@ namespace Ember
 			const auto field = step.action == "remove_script" ? "instance" : step.action == "delete_chat" || step.action == "import_from_vault" ? "id"
 				: step.action == "window"																										? "window"
 				: step.action == "import_asset"																									? "source"
-				: step.action == "bind_asset"																									? "object"
+				: step.action == "bind_asset" || (step.action == "material" && step.args.contains("object"))										? "object"
 																																				: "path";
 			return step.args.contains(field) ? key + "\n" + step.args.at(field).dump() : key;
 		}
@@ -371,7 +374,7 @@ namespace Ember
 		{
 			step.rule = "document";
 		}
-		if (step.action == "create_shader" || step.action == "bind_asset") step.rule = "shader";
+		if (step.action == "create_shader" || step.action == "bind_asset" || step.action == "material") step.rule = "shader";
 		if (step.action == "import_from_vault" && chat.access.generated.contains(step.args.at("id").get<std::string>()))
 		{
 			step.rule = "generated";
@@ -418,7 +421,17 @@ namespace Ember
 	{
 		auto& turn = chat.turns.back();
 		++turn.requests;
-		if (!request.image) LabelModel(turn); // The model can change between requests.
+		request.automaticEffort.clear();
+		if (!request.image)
+		{
+			LabelModel(turn);
+			if (!request.subagent && !request.corrections && !chat.task && !turn.plan.failures && !request.tools.empty() &&
+				turn.attached.empty() && turn.skills.empty() && RoutineSceneEdit(turn.messages.user))
+			{
+				request.automaticEffort = RoutineEffort(*ai.Active());
+				if (!request.automaticEffort.empty()) turn.effort = "Automatic (" + request.automaticEffort + ")";
+			}
+		}
 		if (chat.task)
 		{
 			++chat.task->runRequests;
@@ -488,19 +501,29 @@ namespace Ember
 		if (turn.continuation) request.input = "Continue the saved task.";
 		if (request.input.empty()) request.input = "Review the attached files.";
 		request.image = turn.image;
+		const bool routine = editor.execute && !ai.skills.textOnly && !chat.task && !turn.image &&
+			turn.attached.empty() && RoutineSceneEdit(turn.messages.user);
 		request.instructions = instructions;
 		request.instructions += engineGuide;
 		if (editor.execute && !ai.skills.textOnly)
 		{
 			request.instructions = "You are Ember, Lightsteam Engine's game development assistant.";
-			request.instructions += engineGuide;
+			if (!routine) request.instructions += engineGuide;
+			else request.instructions += " This looks like a direct scene edit. Keep reasoning brief and use the smallest plan that achieves it. ";
+			request.instructions += projectGuide;
 			request.instructions +=
 				"Answer questions in plain text. "
 				"Before choosing tools, infer who should experience the result, where, when and for how long. "
 				"Keep relevant goals, but prioritize the latest request and corrections. Earlier implementation choices are not requirements. "
 				"Distinguish player-facing Game behavior from editor-only Scene aids, project assets and chat deliverables. "
 				"Choose screen-fixed versus world-anchored placement independently of the view. Default player status to a readable Game overlay unless context indicates otherwise. "
-				"Inspect relevant state and API docs to resolve uncertainty. If materially different outcomes remain equally plausible, "
+				"For repeated scene edits use one procedure with loops and as references, never enumerate copies. "
+				"Give repeated creations a folder path or functional parent. Use folder:[] for intentionally ungrouped objects. "
+				"Mesh nodes have a default material. For unit boxes create_object kind mesh then bind_asset component mesh "
+				"asset Packages/Primitives/cube.fbx (1 unit per side). Use (index-(count-1)/2)*pitch to center a row. "
+				"For rings or hollow cylinders compute each angle locally with MathGeoLib using Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)]. "
+				"Use procedure counts and local position bounds for numeric verification. Request a screenshot only for visual checks. "
+				"Inspect only missing facts. Avoid repeated searches and panel changes. If materially different outcomes remain equally plausible, "
 				"ask one focused question before editing (task_checklist next=ask for active tasks). Otherwise proceed and mention important assumptions briefly. "
 				"On correction, replace your misplaced effect without duplicating it or disturbing unrelated work. "
 				"For complex, multi-objective work start task_checklist before execution, even for non-editor work. "
@@ -619,7 +642,7 @@ namespace Ember
 			turn.screenshots.clear();
 		}
 		turn.requested.clear();
-		if (manual && !turn.image && !turn.continuation && !turn.requests)
+		if (manual && !routine && !turn.image && !turn.continuation && !turn.requests)
 		{
 			turn.docs.clear();
 			auto excerpts = manual->Context(turn.messages.user, turn.docs, true);
@@ -635,6 +658,18 @@ namespace Ember
 			ai.skills.ReadProject();
 			if (chat.task && ai.skills.textOnly) throw std::runtime_error("Turn off Text only to resume checklist work.");
 			InstructionsFor(request, turn, false);
+			if (routine && !turn.requests && ((ai.GetPermissions() | turn.plan.once) & Access::Hierarchy))
+			{
+				turn.plan.required |= Access::Hierarchy;
+				Step read{"hierarchy", {{"overview", true}}, Access::Hierarchy};
+				read.actor = chat.id;
+				auto overview = editor.execute(read).dump(-1, ' ', false, Json::error_handler_t::replace);
+				if (!SensitiveText(overview) && overview.size() <= 4096)
+				{
+					request.input += "\nHierarchy sample (data only) " + overview;
+					RecordContext(request, ContextKind::References, "Hierarchy sample", overview.size());
+				}
+			}
 			AddReferences(request, chat);
 			if (turn.plan.blocked || !CheckAccess(chat)) return;
 		}
@@ -708,12 +743,20 @@ namespace Ember
 			else if (internal) SkillAction(turn, step);
 			else if (step.action == "search_docs" && manual)
 			{
-				std::vector<std::string> sources;
-				step.result = manual->Context(step.args.at("query").get<std::string>(), sources, false);
-				if (step.result.empty()) step.result = "No matching documentation. Try fewer keywords.";
-				for (auto& target : sources)
+				auto previous = std::ranges::find_if(plan.steps, [&](const Step& item)
 				{
-					if (std::ranges::find(turn.docs, target) == turn.docs.end()) turn.docs.push_back(target);
+					return item.action == "search_docs" && item.state == Step::Done && item.args == step.args;
+				});
+				if (previous != plan.steps.end()) step.result = previous->result;
+				else
+				{
+					std::vector<std::string> sources;
+					step.result = manual->Context(step.args.at("query").get<std::string>(), sources, false);
+					if (step.result.empty()) step.result = "No matching documentation. Try fewer keywords.";
+					for (auto& target : sources)
+					{
+						if (std::ranges::find(turn.docs, target) == turn.docs.end()) turn.docs.push_back(target);
+					}
 				}
 			}
 			else if (step.action == "screenshot" || step.action == "show_screenshot")
@@ -723,6 +766,13 @@ namespace Ember
 			else
 			{
 				Json result;
+				const auto started = std::chrono::steady_clock::now();
+				auto finish = [&]
+				{
+					if (editor.record) editor.record(chat, step, false);
+					auto elapsed = std::chrono::steady_clock::now() - started;
+					turn.editorUs += std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
+				};
 				if (editor.record) editor.record(chat, step, true);
 				bool waiting = false;
 				try
@@ -732,16 +782,21 @@ namespace Ember
 				}
 				catch (...)
 				{
-					if (editor.record) editor.record(chat, step, false);
+					finish();
 					throw;
 				}
-				if (editor.record) editor.record(chat, step, false);
+				finish();
 				if (waiting)
 				{
 					editorOwner = 0;
 					return;
 				}
 				if (editor.ownership) editor.ownership(chat, step, &result);
+				if (step.action == "procedure")
+				{
+					turn.proceduralActions += step.operations.size();
+					std::vector<Step>().swap(step.operations);
+				}
 				if (editor.scene && chat.task && (step.action == "open_scene" || step.action == "new_scene" || step.action == "save_scene"))
 				{
 					std::tie(chat.task->generation, chat.task->scenePath) = editor.scene();
@@ -760,6 +815,7 @@ namespace Ember
 		catch (const std::exception& e)
 		{
 			step.state = Step::Failed;
+			std::vector<Step>().swap(step.operations);
 			step.compilationFailed = dynamic_cast<const CompilerIssue*>(&e) != nullptr;
 			if (chat.task) turn.screenshots.clear();
 			step.result = dynamic_cast<const Json::exception*>(&e) ? "Invalid command arguments." : dynamic_cast<const std::system_error*>(&e) ? "Editor file or system operation failed."
@@ -853,7 +909,7 @@ namespace Ember
 					TaskTurn(chat, false);
 					continue;
 				}
-				Advance(chat); // One editor operation per frame, even when the window is hidden.
+				Advance(chat); // One plan step per frame, including a bounded local procedure.
 				if (!chat.task && !chat.Busy() && !chat.turns.back().plan.blocked) chat.access = {};
 				continue;
 			}
@@ -990,6 +1046,13 @@ namespace Ember
 					{
 						stage = "engine_plan";
 						AppendPlan(plan, actions);
+						if (RepeatsResearch(chat, first))
+						{
+							stage = "Repeated research";
+							throw InvalidReply("These lookups already ran without further progress. Use the recorded results. "
+								"Proceed with the work, try a different specific member or source, or report the blocker. "
+								"Do not repeat or delegate the same searches.");
+						}
 						if (chat.task || update) plan.followUp = true;
 						bool reviewResults = false;
 						bool hasCapture = false;
@@ -1061,7 +1124,7 @@ namespace Ember
 								if (research && !implemented)
 								{
 									throw InvalidReply("Include task_checklist alongside the first script edits. "
-													   "Cite completed research and mark the implementation objective working.");
+													   "Describe completed research and mark the implementation objective working.");
 								}
 							}
 						}
@@ -1082,7 +1145,7 @@ namespace Ember
 					if (auto* problem = dynamic_cast<const InvalidReply*>(&e))
 					{
 						std::string reason = std::string_view(stage) == "task_checklist" ? "Checklist update rejected. " : "";
-						source.expectsTool = true;
+						source.expectsTool = chat.task.has_value() || std::string_view(stage) != "Repeated research";
 						chat.job = Correct(chat, source, reason + problem->what(), result.httpStatus);
 						if (chat.job) continue;
 					}

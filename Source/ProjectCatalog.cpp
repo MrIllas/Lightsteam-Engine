@@ -145,13 +145,9 @@ namespace
 			modified = std::max(modified, fs::last_write_time(settings));
 		}
 
-		for (const auto& folder : {root / "Assets", root / "Project/Scenes"})
+		const auto folder = root / "Assets";
+		if (fs::is_directory(folder))
 		{
-			if (!fs::is_directory(folder))
-			{
-				continue;
-			}
-
 			for (const auto& file : fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied))
 			{
 				if (file.is_regular_file() && file.path().extension() != ".meta")

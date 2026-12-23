@@ -3,6 +3,7 @@
 
 #include "Globals.h"
 #include "Component.h"
+#include "ComponentLight.h"
 #include "GameBuilder.h"
 #include "LSUUID.h"
 #include "SceneFormat.h"
@@ -17,6 +18,8 @@ namespace fs = std::filesystem;
 namespace
 {
 	using Json = nlohmann::ordered_json;
+
+	constexpr char mainScenePath[] = "Assets/Scenes/Main.sc";
 
 	Json MainScene()
 	{
@@ -42,7 +45,21 @@ namespace
 			{"UUID", LS_UUID::Generate()},
 			{"Parent_UUID", rootId},
 			{"Components", Json::array({transform, camera})}};
-		Json scene = {{"GameObjects", Json::array({root, node})}};
+		Json sunTransform = transform;
+		sunTransform["UUID"] = LS_UUID::Generate();
+		sunTransform["Position"] = {0.0, 3.0, 0.0};
+		sunTransform["Rotation"] = {50.0, -30.0, 0.0};
+		const Json light = {
+			{"Type", LIGHT},
+			{"UUID", LS_UUID::Generate()},
+			{"Active", true},
+			{"Light", LightSettings().Save()}};
+		const Json sun = {
+			{"Name", "Directional Light"},
+			{"UUID", LS_UUID::Generate()},
+			{"Parent_UUID", rootId},
+			{"Components", Json::array({sunTransform, light})}};
+		Json scene = {{"GameObjects", Json::array({root, node, sun})}};
 		SceneFormat::Validate(scene, true);
 		return scene;
 	}
@@ -147,12 +164,71 @@ void Projects::PopulateEmptyFolder(
 	fs::remove(staging, ignored);
 }
 
+std::string Projects::StartupScene(GameBuilder::Settings& settings, bool settingsLoaded)
+{
+	auto available = [](const std::string& path)
+	{
+		return SceneFormat::IsAssetPath(path) && fs::is_regular_file(FromUtf8(path));
+	};
+
+	if (fs::is_regular_file(lastSceneFile))
+	{
+		auto last = GameFiles::Read(lastSceneFile);
+		if (available(last)) return last;
+	}
+	for (const auto& path : settings.game.scenes)
+	{
+		if (std::ranges::find(settings.disabledScenes, path) != settings.disabledScenes.end()) continue;
+		if (available(path)) return path;
+	}
+
+	std::string first;
+	fs::create_directories("Assets");
+	for (auto it = fs::recursive_directory_iterator("Assets"); it != fs::recursive_directory_iterator(); ++it)
+	{
+		if (GetFileAttributesW(it->path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
+		{
+			it.disable_recursion_pending();
+			continue;
+		}
+		if (it->path().extension() != ".sc" || !it->is_regular_file()) continue;
+		const auto name = it->path().generic_u8string();
+		const std::string path(name.begin(), name.end());
+		if (first.empty() || path < first) first = path;
+	}
+	if (!first.empty()) return first;
+	if (!SceneFormat::IsAssetPath(mainScenePath)) throw std::runtime_error("Cannot create the initial scene in Assets/Scenes.");
+
+	const auto temporary = fs::path("Assets/Scenes") / (LS_UUID::Generate() + ".tmp");
+	try
+	{
+		GameFiles::Write(temporary, MainScene().dump(4));
+		if (!MoveFileW(temporary.c_str(), fs::path(mainScenePath).c_str()))
+		{
+			throw std::runtime_error("Cannot create Assets/Scenes/Main.sc.");
+		}
+	}
+	catch (...)
+	{
+		std::error_code ignored;
+		fs::remove(temporary, ignored);
+		throw;
+	}
+	if (settingsLoaded)
+	{
+		settings.game.scenes = {mainScenePath};
+		settings.disabledScenes.clear();
+		GameBuilder::SaveSettings(settings);
+	}
+	return mainScenePath;
+}
+
 fs::path Projects::Create(const fs::path& directory, const std::string& name)
 {
 	ValidateName(name);
 	GameBuilder::Settings settings;
 	settings.game.product = name;
-	settings.game.scenes = {"Project/Scenes/Main.sc"};
+	settings.game.scenes = {mainScenePath};
 	settings.game.Validate();
 
 	PopulateEmptyFolder(directory, [&](const fs::path& root)

@@ -36,6 +36,8 @@ namespace Ember
 					{"attached", t.attached}, {"generated", t.generated}, {"required", t.plan.required}, {"steps", steps},
 					{"image", bool(t.image)}, {"interrupted", t.interrupted || (chat.Busy() && &t == &chat.turns.back())}};
 				row["requests"] = t.requests;
+				if (t.editorUs) row["editorUs"] = t.editorUs;
+				if (t.proceduralActions) row["proceduralActions"] = t.proceduralActions;
 				if (!t.skills.empty()) row["skills"] = t.skills;
 				if (!t.excluded.empty()) row["excluded"] = t.excluded;
 				for (auto& child : t.research)
@@ -122,6 +124,8 @@ namespace Ember
 				t.generated = row.at("generated").get<FileIds>();
 				t.plan.required = row.at("required");
 				t.requests = row.value("requests", 0);
+				t.editorUs = row.value("editorUs", uint64_t{});
+				t.proceduralActions = row.value("proceduralActions", size_t{});
 				t.skills = row.value("skills", SkillPins{});
 				t.excluded = row.value("excluded", std::set<std::string>{});
 				for (auto& child : row.value("research", Json::array()))
@@ -179,6 +183,7 @@ namespace Ember
 		}
 		if (fs::exists(project / "project.lightsteam")) ai.skills.SetProject(fs::absolute(project));
 		auto state = vault.Open(project);
+		ai.OpenUsage(vault.root / "usage.json");
 		std::list<Conversation> loaded;
 		std::set<int> ids;
 		for (const auto& data : state["chats"])

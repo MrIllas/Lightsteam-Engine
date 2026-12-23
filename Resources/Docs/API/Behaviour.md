@@ -123,7 +123,11 @@ References within the hierarchy point at the new copies. References to other liv
 
 `static void Destroy(Component target, float delay = 0)`
 
-Queues removal after the current update or the requested delay in scaled seconds. Destroying a GameObject removes its subtree. Passing a component removes that particular instance. A Transform or a required dependency cannot be removed individually.
+`static void Destroy(Material target)`
+
+The material overload releases a [script-created material](Material.md#destroy) immediately. Detach it from its renderers first. Material assets are protected.
+
+For objects and components, removal runs after the current update or the requested delay in scaled seconds. Destroying a GameObject removes its subtree. Passing a component removes that particular instance. A Transform or a required dependency cannot be removed individually.
 
 ```csharp
 var marker = GameObject.CreatePrimitive(PrimitiveType.Cube);

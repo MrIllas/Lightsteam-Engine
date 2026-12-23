@@ -2,6 +2,7 @@
 #include "GameConfig.h"
 #include <filesystem>
 #include <fstream>
+#include <map>
 
 #include "ProjectManager.h"
 
@@ -9,42 +10,71 @@
 
 #include <memory>
 #include "LSUUID.h"
+#include "ModuleResources.h"
+#include "TextureLease.h"
 
-static Shader* baseShader;
-Shader* ShaderManager::BaseShader()
+namespace
 {
-	return baseShader;
+	const ShaderManager::Builtin builtins[] = {
+		{Shader::lit, InEngineShaders::lit, "Shaders/Lit.lssbin", true},
+		{Shader::unlit, InEngineShaders::unlit, "Shaders/Unlit.lssbin", true},
+		{Shader::error, InEngineShaders::error, "Shaders/Error.lssbin", false},
+		{Shader::gizmos, InEngineShaders::gizmos, "Shaders/Gizmos.lssbin", false},
+		{Shader::debug, InEngineShaders::debug, nullptr, false}};
+	std::map<std::string, std::unique_ptr<Shader>> loaded;
+	bool packaged = false;
+
+	const ShaderManager::Builtin* FindBuiltin(const std::string& name)
+	{
+		for (auto& builtin : builtins)
+		{
+			if (name == builtin.name) return &builtin;
+		}
+		return nullptr;
+	}
+
+	CompiledShader LoadPackagedShader(const std::string& path)
+	{
+		try
+		{
+			return Shader::Decode(GameFiles::Load(path));
+		}
+		catch (const std::exception& error)
+		{
+			throw std::runtime_error(path + ": " + error.what());
+		}
+	}
+
+	Shader* LoadBuiltin(const ShaderManager::Builtin& builtin)
+	{
+		auto& shader = loaded[builtin.name];
+		if (!shader)
+		{
+			if (packaged && !builtin.package) return nullptr;
+			auto compiled = packaged ? LoadPackagedShader(builtin.package) : Shader::Compile(builtin.source, builtin.name);
+			shader = std::make_unique<Shader>(std::move(compiled), builtin.name);
+		}
+		return shader.get();
+	}
 }
 
-static Shader* debugShader;
-Shader* ShaderManager::DebugShader()
+std::span<const ShaderManager::Builtin> ShaderManager::Builtins()
 {
-	return debugShader;
+	return builtins;
 }
 
 void ShaderManager::Init(bool player)
 {
-	if (player)
-	{
-		auto program = Shader::LoadProgram("Shaders/Base.lssbin");
-		baseShader = new Shader(std::move(program), "Lightsteam basic");
-		return;
-	}
-	LOG(LOG_TYPE::ATTENTION, "Compiling In-Engine shaders.");
-
-	baseShader = new Shader(InEngineShaders::baseFragment,
-		InEngineShaders::baseVertex,
-		"Lighsteam basic");
-
-	debugShader = new Shader(InEngineShaders::debugFragment,
-		InEngineShaders::debugVertex,
-		"Lightsteam debug");
+	packaged = player;
+	// Every other shader falls back to this one, so a broken install must stop here.
+	LoadBuiltin(*FindBuiltin(Shader::error));
 }
 
 void ShaderManager::Shutdown()
 {
-	if (baseShader != nullptr) RELEASE(baseShader);
-	if (debugShader != nullptr) RELEASE(debugShader);
+	loaded.clear();
+	Resource::NotifyChanged();
+	TextureLease::ReleaseBuiltins();
 }
 
 // Stage beside the destination so
@@ -73,10 +103,10 @@ bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text
 
 namespace
 {
-	bool SaveProgram(ResourceShader* resource, const Shader& shader)
+	bool SaveProgram(ResourceShader* resource, const CompiledShader& shader, const std::string& source)
 	{
 		std::string path = std::string(PROJECT_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
-		auto bytes = shader.GetBinary();
+		auto bytes = Shader::Encode(shader, source);
 		if (!WriteShaderFile(path, bytes.data(), bytes.size())) return false;
 		resource->SetProjectFile(path);
 		resource->binaryFormat = ShaderManager::VulkanFormat;
@@ -84,25 +114,33 @@ namespace
 		resource->SetVersion(LS_UUID::Generate());
 		return true;
 	}
+
+	void Report(ResourceShader* resource, const std::exception& e)
+	{
+		resource->SetProblem(e.what());
+		LOG(LOG_TYPE::ERRO, "Shader compilation failed: %s", e.what());
+	}
 }
 
 bool ShaderManager::ImportToProject(ResourceShader* resource)
 {
 	try
 	{
-		auto path = resource->GetAssetsFile();
-		auto name = ProjectManager::GetFilename(path);
-		if (auto shader = resource->GetShader())
+		const auto path = resource->GetAssetsFile();
+		const auto source = GameFiles::Read(path);
+		auto compiled = Shader::Compile(source, path);
+		const bool saved = SaveProgram(resource, compiled, source);
+		if (auto* shader = resource->GetShader())
 		{
-			shader->Recompile(path.c_str(), name);
-			return !SaveProgram(resource, *shader);
+			shader->Replace(std::move(compiled));
+			resource->SetProblem({});
 		}
-		Shader shader(path.c_str(), name);
-		return !SaveProgram(resource, shader);
+		else resource->SetShader(std::make_unique<Shader>(std::move(compiled), resource->GetUUID()));
+		return !saved;
 	}
 	catch (const std::exception& e)
 	{
-		LOG(LOG_TYPE::ERRO, "Shader compilation failed: %s", e.what());
+		Report(resource, e);
 		return true;
 	}
 }
@@ -110,26 +148,67 @@ bool ShaderManager::ImportToProject(ResourceShader* resource)
 Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 {
 	if (auto shader = resource->GetShader()) return shader;
-	if (resource->GetAssetsFile().empty())
-	{
-		auto program = Shader::LoadProgram(resource->GetProjectFile());
-		resource->SetShader(new Shader(std::move(program), resource->GetName()));
-		return resource->GetShader();
-	}
+	if (!resource->Problem().empty()) return nullptr;
 	try
 	{
-		auto cache = resource->GetProjectFile();
-		auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(), resource->GetName(), cache);
-		if (resource->binaryFormat != VulkanFormat || !shader->LoadedCache())
+		CompiledShader compiled;
+		if (resource->GetAssetsFile().empty()) compiled = LoadPackagedShader(resource->GetProjectFile());
+		else
 		{
-			SaveProgram(resource, *shader);
+			const auto path = resource->GetAssetsFile();
+			const auto source = GameFiles::Read(path);
+			const auto cache = resource->GetProjectFile();
+			std::optional<CompiledShader> cached;
+			if (resource->binaryFormat == VulkanFormat && !cache.empty() && ProjectManager::Exists(cache))
+			{
+				cached = Shader::DecodeCache(GameFiles::Read(cache), source);
+			}
+			compiled = cached ? std::move(*cached) : Shader::Compile(source, path);
+			if (!cached) SaveProgram(resource, compiled, source);
 		}
-		resource->SetShader(shader.release());
+		resource->SetShader(std::make_unique<Shader>(std::move(compiled), resource->GetUUID()));
 		return resource->GetShader();
 	}
 	catch (const std::exception& e)
 	{
-		LOG(LOG_TYPE::ERRO, "Could not load shader: %s", e.what());
+		Report(resource, e);
 		return nullptr;
 	}
+}
+
+Shader* ShaderManager::Find(const std::string& id)
+{
+	if (auto* builtin = FindBuiltin(id)) return LoadBuiltin(*builtin);
+	auto* resource = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+	return resource ? ImportFromProject(resource) : nullptr;
+}
+
+std::string ShaderManager::Problem(const std::string& id)
+{
+	if (FindBuiltin(id)) return {};
+	auto* resource = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+	return resource ? resource->Problem() : "Missing shader: " + id;
+}
+
+std::string ShaderManager::FindId(const std::string& name)
+{
+	for (auto& entry : List())
+	{
+		if (entry.name == name) return entry.id;
+	}
+	return {};
+}
+
+std::vector<ShaderManager::Entry> ShaderManager::List()
+{
+	std::vector<Entry> entries;
+	for (auto& builtin : builtins)
+	{
+		if (builtin.selectable) entries.push_back({builtin.name, builtin.name});
+	}
+	for (auto* resource : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
+	{
+		entries.push_back({resource->GetUUID(), resource->GetName()});
+	}
+	return entries;
 }

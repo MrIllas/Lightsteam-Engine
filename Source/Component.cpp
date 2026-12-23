@@ -78,11 +78,11 @@ const char* ComponentTypeToString(CO_TYPE type)
 	{
 		case TRANSFORM: return "Transform";
 		case MESH_RENDERER: return "Mesh Renderer";
-		case MATERIAL: return "Material";
 		case CAMERA: return "Camera";
 		case TESTING: return "Testing";
 		case SCRIPT: return "Script";
 		case COLLIDERS: return "Colliders";
+		case LIGHT: return "Light";
 		default: return "Unknown";
 	}
 }

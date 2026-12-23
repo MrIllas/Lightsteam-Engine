@@ -93,6 +93,79 @@ static void TestMeasurement()
 	assert(CompleteContext({}, result).Total() == 90010);
 }
 
+static void TestResearch()
+{
+	Json types;
+	auto addType = [&](const char* type, const char* member, const char* signature)
+	{
+		Json entry = {{"name", member}, {"signature", signature}, {"writable", true}};
+		types[type] = {{"members", Json::array({entry})}, {"values", nullptr}, {"usage", nullptr}};
+	};
+	addType("Lightsteam.Material", "Find", "Lightsteam.Material Find(System.String)");
+	types["Lightsteam.Material"]["usage"] = "Use MeshRenderer.Material";
+	addType("Lightsteam.MeshRenderer", "Material", "Lightsteam.Material Material");
+	addType("Lightsteam.Input", "GetKey", "Boolean GetKey(Lightsteam.Key)");
+	addType("Lightsteam.Light", "Color", "Lightsteam.Color Color");
+	auto input = SearchCodeApi(types, "input");
+	assert(input.size() == 1 && input.front().at("type") == "Lightsteam.Input");
+	assert(input.front().at("members").front() == "Boolean GetKey(Lightsteam.Key) [writable]");
+	assert(SearchCodeApi(types, "Lightsteam.Input.GetKey") == input);
+	assert(SearchCodeApi(types, "GetKey") == input);
+	assert(SearchCodeApi(types, "Input.Get") == input);
+	assert(SearchCodeApi(types, "MeshRenderer").size() == 1);
+	assert(SearchCodeApi(types, "Light").size() == 1);
+	assert(SearchCodeApi(types, "Missing").empty());
+	assert(SearchCodeApi(types, "").size() == types.size());
+
+	Conversation chat;
+	chat.task.emplace();
+	Step found{"code_api", {{"search", "Input"}}};
+	found.state = Step::Done;
+	found.result = input.dump();
+	Step missing{"search_docs", {{"query", "LostTopic"}}};
+	missing.state = Step::Done;
+	missing.result = "No matching documentation. Try fewer keywords.";
+	chat.turns.emplace_back().plan.steps = {found, missing, found};
+	chat.turns.emplace_back().continuation = true;
+	auto& steps = chat.turns.back().plan.steps;
+	steps = {found};
+	steps.back().state = Step::Pending;
+	assert(RepeatsResearch(chat, 0));
+	steps.back().args["search"] = "Input.GetKey";
+	assert(!RepeatsResearch(chat, 0));
+	steps.push_back(found);
+	assert(!RepeatsResearch(chat, 0));
+	steps.clear();
+	Step edit{"edit_code"};
+	edit.state = Step::Done;
+	steps.push_back(edit);
+	steps.push_back(found);
+	assert(!RepeatsResearch(chat, 1));
+	steps.pop_back();
+	steps.back().result = std::string(50000, 'x');
+	Request request;
+	PrepareContext(request, chat, KnownProfile(200000));
+	assert(request.input.contains("3 code_api input -> Lightsteam.Input"));
+	assert(request.input.contains("2 docs losttopic -> no matches"));
+	assert(!request.input.contains("1 code_api input"));
+	steps.clear();
+	steps.push_back(found);
+	steps.push_back(missing);
+	steps.push_back(found);
+	chat.turns.back().continuation = false;
+	assert(!RepeatsResearch(chat, 2));
+	steps.push_back(found);
+	assert(RepeatsResearch(chat, 3));
+	steps.clear();
+	missing.args["query"] = "password=private";
+	steps.push_back(missing);
+	chat.task.reset();
+	request = {};
+	PrepareContext(request, chat, KnownProfile(200000));
+	assert(!request.input.contains("Lightsteam.Input") && !request.input.contains("losttopic"));
+	assert(!request.input.contains("password=private"));
+}
+
 static void TestCompaction()
 {
 	Conversation chat;
@@ -118,6 +191,30 @@ static void TestCompaction()
 	request = original;
 	PrepareContext(request, chat, profile);
 	assert(request.history.size() < kept);
+	auto& turn = chat.turns.back();
+	auto add = [&](const std::string& action, const std::string& result)
+	{
+		Ember::Step step{action, Json::object()};
+		step.state = Ember::Step::Done;
+		step.result = result;
+		turn.plan.steps.push_back(step);
+	};
+	add("hierarchy", "outdated");
+	for (int i = 0; i < 80; ++i)
+	{
+		add("transform", "moved");
+	}
+	add("procedure", "verified grid");
+	add("hierarchy", "updated");
+	request = {};
+	PrepareContext(request, chat, profile);
+	assert(!request.input.contains("outdated") && request.input.contains("updated"));
+	assert(request.input.contains("earlier_successful_actions") && request.input.contains("verified grid"));
+	assert(turn.plan.steps.size() == 83 && request.input.size() < 1200);
+	turn.editorUs = 1234;
+	turn.requests = 2;
+	turn.proceduralActions = 300;
+	assert(turn.Details().contains("1.23 ms") && turn.Details().contains("300") && turn.Details().contains("Model requests  2"));
 }
 
 static void TestPanel(const std::filesystem::path& directory)
@@ -250,6 +347,7 @@ void TestContext(const std::filesystem::path& directory)
 {
 	TestThresholds();
 	TestMeasurement();
+	TestResearch();
 	TestCompaction();
 	TestPanel(directory);
 }

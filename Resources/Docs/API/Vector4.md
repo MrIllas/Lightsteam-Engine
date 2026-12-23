@@ -11,7 +11,7 @@ Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
 var parameters = new Vector4(1, 0.5f, 0, 1);
-gameObject.GetComponent<Material>()?.SetVector("tint", parameters);
+Shader.SetGlobalVector("windParameters", parameters);
 ```
 
 ## Constructor

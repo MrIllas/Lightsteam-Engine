@@ -216,6 +216,44 @@ namespace Ember
 		DrawModal();
 	}
 
+	void Browser::AttachButton(float size)
+	{
+		auto& chat = chats.Current();
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, size * .5f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
+		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
+		const bool pressed = ImGui::Button("+", {size, size});
+		ImGui::PopStyleColor();
+		ImGui::PopStyleVar(2);
+		if (pressed) ImGui::OpenPopup("##add");
+		ImGui::SetItemTooltip("Attach files, paste an image or generate images");
+		if (ImGui::BeginPopup("##add"))
+		{
+			if (ImGui::MenuItem("Add skill", "$", false, !chat.image)) chat.addSkill = true;
+			if (ImGui::MenuItem("Attach files...")) Choose(Picker::Attach);
+			if (ImGui::MenuItem("Paste image", "Ctrl+V"))
+			{
+				try
+				{
+					auto pic = Clipboard();
+					if (!pic.width) throw std::runtime_error("No image available on the clipboard.");
+					Reuse(vault.Store("Clipboard.png", pic.Png(), false).id);
+				}
+				catch (...)
+				{
+					ShowError("No readable clipboard image.");
+				}
+			}
+			if (ImGui::MenuItem("From Vault...")) visible = true;
+			if (ImGui::MenuItem("Generate images", nullptr, bool(chat.image), !chat.task))
+			{
+				if (chat.image) chat.image.reset();
+				else chat.image = ai.GetImages();
+			}
+			ImGui::EndPopup();
+		}
+	}
+
 	void Browser::Controls()
 	{
 		auto& chat = chats.Current();
@@ -223,34 +261,6 @@ namespace Ember
 		if (ImGui::BeginChild("##attachments", {0, h + ImGui::GetStyle().ScrollbarSize}, ImGuiChildFlags_None,
 				ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 		{
-			if (ImGui::Button("+", {h, h})) ImGui::OpenPopup("##add");
-			ImGui::SetItemTooltip("Attach files, paste an image or generate images");
-			if (ImGui::BeginPopup("##add"))
-			{
-				if (ImGui::MenuItem("Add skill", "$", false, !chat.image)) chat.addSkill = true;
-				if (ImGui::MenuItem("Attach files...")) Choose(Picker::Attach);
-				if (ImGui::MenuItem("Paste image", "Ctrl+V"))
-				{
-					try
-					{
-						auto pic = Clipboard();
-						if (!pic.width) throw std::runtime_error("No image available on the clipboard.");
-						Reuse(vault.Store("Clipboard.png", pic.Png(), false).id);
-					}
-					catch (...)
-					{
-						ShowError("No readable clipboard image.");
-					}
-				}
-				if (ImGui::MenuItem("From Vault...")) visible = true;
-				if (ImGui::MenuItem("Generate images", nullptr, bool(chat.image), !chat.task))
-				{
-					if (chat.image) chat.image.reset();
-					else chat.image = ai.GetImages();
-				}
-				ImGui::EndPopup();
-			}
-			ImGui::SameLine();
 			ImGui::SetNextItemWidth(h * 5.2f);
 			EmberSettings::ModePicker(ai, problem);
 			if (chat.image)
@@ -342,7 +352,7 @@ namespace Ember
 	}
 	void Browser::Snippet(int turn, std::string language, std::string text)
 	{
-		static const std::map<std::string, std::string> suffixes = {{"c#", "cs"}, {"csharp", "cs"}, {"python", "py"}, {"javascript", "js"}, {"glsl", "shader"}, {"plain text", "txt"}};
+		static const std::map<std::string, std::string> suffixes = {{"c#", "cs"}, {"csharp", "cs"}, {"python", "py"}, {"javascript", "js"}, {"hlsl", "shader"}, {"plain text", "txt"}};
 		auto lang = LowerCase(language);
 		if (suffixes.contains(lang)) lang = suffixes.at(lang);
 		if (!ValidFileName(lang) || lang.size() > 14) lang = "txt";

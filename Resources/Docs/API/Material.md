@@ -1,138 +1,146 @@
 # Material
 
 **Namespace**  `Lightsteam`
-**Inherits**  [Component](Component.md)
+**Inherits**  [Resource](Resource.md)
 
-Access to the owner's runtime material. Supply the exact shader uniform name and type. Each component has private runtime values. Stop discards these edits.
+A shader, property values and render state for a surface. Assign a material asset to a script field or get it through [MeshRenderer](MeshRenderer.md). Read `renderer.Material` for a private copy or `renderer.SharedMaterial` to edit the current instance in place. Play changes are discarded on Stop.
 
 ## Example
 
-Inside a behaviour callback with `using Lightsteam;` in the file.
+Inside a behaviour callback on an object using Lightsteam/Lit.
 
 ```csharp
-var surface = gameObject.GetComponent<Material>();
-if (surface != null && surface.HasProperty("amount"))
-    surface.SetFloat("amount", 0.5f);
+var paint = gameObject.GetComponent<MeshRenderer>().Material;
+paint.Color = Color.Red;
+int gloss = Shader.PropertyToID("smoothness");
+if (paint.HasProperty(gloss))
+    paint.SetFloat(gloss, 0.8f);
 ```
 
 ## Constructor
 
-`Material()`
+`Material(Shader shader)` creates a runtime material with the shader's defaults.
 
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<Material>() to access an attached component.
+`Material(Material source)` copies another material's shader, values and render state. Assign the result to a renderer to display it.
 
-## ResourceId
+## Find
 
-`string ResourceId { get; }`
+`static Material Find(string id)` looks up a registered asset by UUID. Returns null when absent or of another type.
 
-Returns the identifier of the bound material resource or an empty string when unassigned.
+## Name
 
-## Asset
+`string Name { get; }` is the material's display name.
 
-`MaterialAsset Asset { get; set; }`
+## Shader
 
-Gets or replaces the [MaterialAsset](MaterialAsset.md) supplying the shader and initial values. Assigning an asset initializes private values on this component. Assigning null clears the material.
+`Shader Shader { get; set; }` selects the [Shader](Shader.md). Read `material.Shader.Properties` for its exposed inputs. Changing shaders retains stored values by name.
 
-## Properties
+## Color
 
-`string[] Properties { get; }`
+`Color Color { get; set; }` accesses the property named `color`.
 
-Returns the current shader's uniform names. With no material assigned the array is empty.
+## MainTexture
+
+`Texture MainTexture { get; set; }` accesses the texture named `albedo`.
+
+## Blend
+
+`BlendMode Blend { get; set; }` accepts Opaque, Alpha, Premultiplied, Additive, AlphaAdditive or Multiply. Blended surfaces draw after opaque ones, back to front.
+
+## Cull
+
+`CullMode Cull { get; set; }` accepts Back, Front or Off. Off draws both sides.
+
+## DepthWrite
+
+`bool DepthWrite { get; set; }` controls depth buffer writes. For transparent glass, try Alpha blending, a color with alpha below one and depth writes disabled.
+
+## ResetRenderState
+
+`void ResetRenderState()` removes all three overrides and restores the shader's settings.
 
 ## HasProperty
 
-`bool HasProperty(string name)`
+`bool HasProperty(string name)` checks whether the shader uses this name. Property methods also accept an `int nameID` from [Shader.PropertyToID](Shader.md#propertytoid). Use the matching type for each input.
 
-Returns true when the current shader exposes an exact match for `name`. Check the uniform type before choosing a getter or setter.
+## ResetProperty
 
-## GetFloat
-
-`float GetFloat(string name)`
-
-Returns the value of the named float uniform.
-
-## GetInt
-
-`int GetInt(string name)`
-
-Returns the named integer uniform.
-
-## GetBool
-
-`bool GetBool(string name)`
-
-Returns the named boolean uniform.
-
-## GetVector2
-
-`Vector2 GetVector2(string name)`
-
-Returns the named two-channel uniform.
-
-## GetVector3
-
-`Vector3 GetVector3(string name)`
-
-Returns the named three-channel uniform.
-
-## GetVector
-
-`Vector4 GetVector(string name)`
-
-Returns the named four-channel uniform. A mismatched vector size raises `ArgumentException`.
-
-## GetColor
-
-`Color GetColor(string name)`
-
-Reads a four-channel uniform in RGBA order.
-
-## GetTexture
-
-`Texture GetTexture(string name)`
-
-Returns the texture bound to a named sampler, or null when the binding has no registered texture.
+`void ResetProperty(string name)` removes one override. The shader default applies to exposed properties. Other uniforms can use a global again.
 
 ## SetFloat
 
 `void SetFloat(string name, float value)`
 
-Writes value to a float uniform.
+Sets a scalar, including a Range value.
+
+## GetFloat
+
+`float GetFloat(string name)`
+
+Returns the material value as `float`.
 
 ## SetInt
 
 `void SetInt(string name, int value)`
 
-Writes value to an integer uniform.
+Sets an integer or a numeric toggle.
 
-## SetBool
+## GetInt
 
-`void SetBool(string name, bool value)`
+`int GetInt(string name)`
 
-Writes value to a boolean uniform.
+Returns the material value as `int`.
 
 ## SetVector
 
-`void SetVector(string name, Vector2 v)`
+`void SetVector(string name, Vector4 value)`
 
-`void SetVector(string name, Vector3 v)`
+Sets four raw components without color conversion.
 
-`void SetVector(string name, Vector4 v)`
+## GetVector
 
-Writes the channels of v. The number of channels must match the shader vector type.
+`Vector4 GetVector(string name)`
+
+Returns the material value as `Vector4`.
 
 ## SetColor
 
-`void SetColor(string name, Color v)`
+`void SetColor(string name, Color value)`
 
-Writes the RGBA channels of v to a vec4 uniform.
+Sets an sRGB color, converted to linear RGB for shading.
+
+## GetColor
+
+`Color GetColor(string name)`
+
+Returns the material value as `Color`.
+
+## SetMatrix
+
+`void SetMatrix(string name, Matrix4x4 value)`
+
+Sets a runtime matrix for a float4x4 uniform.
+
+## GetMatrix
+
+`Matrix4x4 GetMatrix(string name)`
+
+Returns the material value as `Matrix4x4`.
 
 ## SetTexture
 
-`void SetTexture(string name, Texture texture)`
+`void SetTexture(string name, Texture value)`
 
-Binds a texture to the named sampler. Null clears the resource ID.
+Sets a texture reference.
 
-## See also
+## GetTexture
 
-[Texture](Texture.md) · [C# behaviours](../Scripting/Behaviours.md)
+`Texture GetTexture(string name)`
+
+Returns the material value as `Texture`. Built-in fallback textures have no registered asset and return null.
+
+## Destroy
+
+`void Destroy()` releases a script-created material. Remove its assignments first. Assets cannot be destroyed. Renderer-owned copies are managed by the renderer.
+
+[Editing materials](../Assets/Materials.md) · [Shader globals](Shader.md#globals)

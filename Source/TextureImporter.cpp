@@ -155,7 +155,7 @@ Texture TextureImporter::ImportFromProject(ResourceTexture* resource)
 
 	TextureData* toReturn = nullptr;
 	// Check if it has been already loaded
-	if (resource->GetRC() > 1)
+	if (resource->GetRC() > 1 && resource->texture)
 	{
 		LOG(LOG_TYPE::SUCCESS, "RC '%i': Texture '%s' is already loaded.", resource->GetRC(), resource->GetProjectFile().c_str());
 		toReturn = resource->texture;

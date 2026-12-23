@@ -176,6 +176,13 @@ data: {"type":"message_stop"}
 	assert(deepseek->at("manual").name.empty());
 	assert(ReasoningOptions(profile) == std::vector<std::string>({"none", "low", "high"}));
 	profile.stream = true;
+	profile.reasoning.clear();
+	request.automaticEffort = RoutineEffort(profile);
+	assert(request.automaticEffort == "low" && Json::parse(Encode(profile, request)).at("reasoning_effort") == "low");
+	assert(profile.reasoning.empty());
+	profile.reasoning = "high";
+	assert(RoutineEffort(profile).empty() && Json::parse(Encode(profile, request)).at("reasoning_effort") == "high");
+	request.automaticEffort.clear();
 	profile.reasoning = "none";
 	profile.temperature = 0.3f;
 	body = Json::parse(Encode(profile, request));

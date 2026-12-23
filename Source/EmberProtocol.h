@@ -6,6 +6,7 @@
 
 namespace Ember
 {
+	std::string RoutineEffort(const Profile& profile);
 	bool SupportsTemperature(const Profile& profile);
 	std::vector<std::string> ReasoningOptions(const Profile& profile);
 	std::string ModelsPath(Provider provider, const std::string& cursor);

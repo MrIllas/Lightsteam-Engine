@@ -1,29 +1,33 @@
 #pragma once
 #include "Resource.h"
+#include <memory>
 
 class Material;
-class ComponentMaterial;
 
+// Every user of the asset shares one Material. It unloads with its last user.
 class ResourceMaterial : public Resource
 {
 public:
 	ResourceMaterial(std::string uuid);
 	~ResourceMaterial();
 
-	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
-	void LoadUnique(nlohmann::JsonData data) override;
+	void ImportToProject();
 
-	void CleanInstance() override;
-	void PlanDelete() override;
+	// Null when the file cannot be read. Problem() then holds the reason.
+	std::shared_ptr<Material> Get();
+	std::shared_ptr<Material> Loaded() const { return material.lock(); }
+	const std::string& Problem() const { return problem; }
 
-	void ImportToProject(Material* material = nullptr);
-	void ImportFromProject(ComponentMaterial* component);
-
-	Material* GetMaterial() { return material; }
-	void SetMaterialToComponent(ComponentMaterial* component);
-	void RemoveMaterialFromComponent(ComponentMaterial* component);
+	// Write the loaded values to the asset.
+	void Store();
+	// Return the loaded material to the saved values.
+	void Reload();
+	// Engine packages are shared by every scene and stay unchanged.
+	bool Editable() const { return assetsFile.starts_with("Assets/"); }
 
 private:
-	Material* material = nullptr;
-	std::vector<ComponentMaterial*>* componentRef = nullptr;
+	void Read(Material& target) const;
+
+	std::weak_ptr<Material> material;
+	std::string problem;
 };

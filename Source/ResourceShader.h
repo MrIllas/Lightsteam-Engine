@@ -2,9 +2,9 @@
 #include "Resource.h"
 
 #include "Shader.h"
+#include <memory>
 
-class Material;
-
+// Owns the compiled shader from its first use until the asset goes away.
 class ResourceShader : public Resource
 {
 public:
@@ -15,19 +15,18 @@ public:
 	void LoadUnique(nlohmann::JsonData data) override;
 
 	void CleanInstance() override;
-	void PlanDelete() override;
 
-	void SetShader(Shader* shader);
-	Shader* GetShader() { return shader; }
+	Shader* GetShader() const { return shader.get(); }
+	void SetShader(std::unique_ptr<Shader> next);
 
-	void SetShaderToMat(Material* mat);
-	void Rebind(Material* from, Material* to);
-	void RemoveShaderFromMat(Material* mat);
+	// The last compile error. The previous shader stays in use while there is one.
+	const std::string& Problem() const { return problem; }
+	void SetProblem(const std::string& message) { problem = message; }
 
 public:
 	uint binaryFormat = 0;
 
 private:
-	Shader* shader = nullptr;
-	std::vector<Material*>* matRef = nullptr;
+	std::unique_ptr<Shader> shader;
+	std::string problem;
 };

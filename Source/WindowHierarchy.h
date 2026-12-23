@@ -1,37 +1,55 @@
 #pragma once
 #include "Window.h"
+#include "EditorHierarchy.h"
 #include <functional>
 
 struct SceneProperties;
-class GameObject;
 
 class WindowHierarchy : public Window
 {
 public:
 	WindowHierarchy(bool enabled = false);
-	~WindowHierarchy() override;
-
 	void Start() override;
-
 	void Update() override;
 	std::function<bool()> sceneDirty;
 
 private:
-	GameObject* DisplayGameObject(GameObject* go);
+	struct Row
+	{
+		GameObject* object;
+		std::string folder, key, label;
+		int parent, depth, color;
+		bool branch, match, visible = false;
+	};
 
-	void RightClickMenuContent(GameObject* go);
+	void Build(GameObject* object, int parent, int depth, int color);
+	void Toolbar();
+	void DrawRow(int index);
+	void Select(int index, bool toggle, bool range);
+	void Drag(int index);
+	void OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved);
+	void Menu(const Row& row);
+	void CreateMenu(GameObject* parent);
+	void Commands(const Row& row, bool menu);
+	void FolderColor(const Row& row);
+	void Rename(const Row& row);
+	void Group(const Row& row, bool selection);
+	void Copy(bool cut);
+	void Paste(GameObject* parent, const std::string& folder);
+	void Remove(bool contents, const Row& row);
+	void Toggle(EditorHierarchy::Keys& keys, const std::string& key);
+	void Marquee();
 
-	void GetSelectedNode(GameObject* go);
-	inline bool CleanSelected(GameObject* go);
-
-private:
-	SceneProperties* sceneInstance = nullptr;
-	std::string contextNode;
-	std::string expandNode;
-	GameObject* dropped = nullptr;
-	GameObject* dropParent = nullptr;
-
-
-	bool cleanSelected = false;
-	bool winHover = false;
+	SceneProperties* scene = nullptr;
+	EditorHierarchy* tree = nullptr;
+	std::vector<Row> rows;
+	std::string search, context, anchor, rename, draft, selectedFolder, previous, reveal;
+	std::string copiedScene;
+	EditorHierarchy::Json clipboard;
+	std::vector<std::string> cutIds;
+	std::function<void()> pending;
+	int filter = 0;
+	bool startRename = false, marquee = false, save = false;
+	ImVec2 origin = {};
+	EditorHierarchy::Keys initial;
 };

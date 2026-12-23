@@ -3,6 +3,7 @@
 #endif
 #include "ModuleAI.h"
 #include "EmberActions.h"
+#include "MathGeoLibUtilities.h"
 #include "EmberCredentials.h"
 #include "EmberGuidance.h"
 #include "EmberHttp.h"
@@ -22,6 +23,7 @@ void TestChats(const fs::path& directory);
 void TestComposer(const fs::path& directory);
 void TestContext(const fs::path& directory);
 void TestPricing(const fs::path& directory);
+void TestUsage(const fs::path& directory);
 void TestTransport(const fs::path& directory);
 void TestSettingsUI(const fs::path& directory);
 
@@ -61,6 +63,14 @@ static void TestProfiles(const fs::path& directory)
 	{
 		LOG(LOG_TYPE::ENGINE, "%s", text);
 		assert(!logs->IsEmber(logs->Size() - 1) && !logs->IsEmber(logs->Size(true) - 1, true));
+	}
+	// Script messages keep their own source, even when they repeat engine text or imitate the Ember tag.
+	for (const char* text : {"Loading scene", "[ERROR] [Ember] Written by a script"})
+	{
+		const auto collapsed = logs->Size(true);
+		LOG_GAME(LOG_TYPE::ENGINE, "%s", text);
+		assert(logs->GetSource(logs->Size() - 1) == LOG_SOURCE::GAME);
+		assert(logs->Size(true) == collapsed + 1 && logs->GetSource(collapsed, true) == LOG_SOURCE::GAME);
 	}
 	assert(ai.Save(cloud, {}, false).empty());
 	assert(ai.Enable(true).empty());
@@ -200,6 +210,139 @@ static void TestSkills(const fs::path& dir)
 	assert(SkillNames("Use $guidance @second", false).size() == 1);
 }
 
+static void TestProcedureMath()
+{
+	auto evaluate = [](std::string_view operation, Json::initializer_list_t operands)
+	{
+		return MathGeoLibUtilities::Evaluate(operation, Json::array(operands));
+	};
+	auto close = [](double actual, double expected)
+	{
+		return actual > expected - 0.0001 && actual < expected + 0.0001;
+	};
+	assert(PlanTool().description.contains("MathGeoLib"));
+	auto rightAngle = evaluate("DegToRad", {90});
+	assert(close(evaluate("Tau", {}), 4 * rightAngle.get<double>()));
+	assert(close(evaluate("sin", {rightAngle}), 1));
+	assert(close(evaluate("Cos", {rightAngle}), 0));
+	assert(close(evaluate("Atan2", {1, 0}), rightAngle));
+	auto pair = evaluate("SinCos", {rightAngle});
+	assert(close(evaluate("At", {pair, 0}), 1) && close(evaluate("At", {pair, 1}), 0));
+	assert(evaluate("ModPos", {-1, 10}) == 9);
+	assert(evaluate("%", {-1, 10}) == -1);
+	assert(evaluate("Clamp", {8, 1, 4}) == 4);
+	assert(evaluate("Pow", {2, 3}) == 8);
+	assert(close(evaluate("Log", {2, 8}), 3));
+
+	const Json x = {1, 0, 0};
+	const Json y = {0, 1, 0};
+	const Json z = {0, 0, 1};
+	assert(evaluate("Cross", {x, y}) == z);
+	assert(evaluate("Dot", {x, y}) == 0);
+	assert(evaluate("Normalize", {evaluate("*", {5, x})}) == x);
+	assert(evaluate("Lerp", {x, z, 0.5}) == Json::array({0.5, 0, 0.5}));
+	auto q = evaluate("RotateAxisAngle", {z, rightAngle});
+	auto rotated = evaluate("Rotate", {q, x});
+	assert(close(evaluate("Distance", {rotated, y}), 0));
+	auto reverse = evaluate("RotateFromTo", {x, evaluate("*", {x, -1})});
+	assert(close(evaluate("Rotate", {reverse, x})[0], -1));
+	auto matrix = evaluate("FromTRS", {x, q, Json::array({2, 2, 2})});
+	auto p = evaluate("TransformPos", {matrix, x});
+	assert(close(p[0], 1) && close(p[1], 2));
+	assert(close(evaluate("TransformDir", {matrix, x})[0], 0));
+	auto original = evaluate("TransformPos", {evaluate("Inverse", {matrix}), p});
+	assert(close(evaluate("Distance", {original, x}), 0));
+}
+
+static void TestProcedure()
+{
+	auto batch = [](Json steps)
+	{
+		return ToolCall{"", "engine_plan", {{"steps", steps}, {"windows", Json::array()}, {"follow_up", false}}};
+	};
+	auto program = [&](const Json& statements)
+	{
+		return batch(Json::array({{{"action", "procedure"}, {"args", {{"steps", statements}}}}}));
+	};
+	auto statements = Json::parse(R"([
+		{"let":"pitch","value":{"/":[4,2]}},
+		{"action":"create_object","args":{"name":"Layout","kind":"empty"},"as":"group"},
+		{"for":"i","count":10,"steps":[
+			{"if":{"==":[{"%":["$i",2]},0]},"steps":[
+				{"action":"create_object","args":{"name":{"concat":["Mesh_","$i"]},"kind":"mesh","parent":"$group"},"as":"node"},
+				{"action":"transform","args":{"object":"$node","position":[{"-":[{"*":["$i","$pitch"]},8]},0,0]}},
+				{"action":"bind_asset","args":{"object":"$node","component":"mesh","asset":"Packages/Primitives/cube.fbx"}}
+			]}
+		]}
+	])");
+	Plan plan;
+	AppendPlan(plan, {program(statements)});
+	assert(plan.steps.size() == 1 && plan.followUp);
+	assert(plan.required == (Access::Hierarchy | Access::Inspector | Access::Library | Access::Scene));
+	const auto& operations = plan.steps.front().operations;
+	assert(operations.size() == 16 && operations[1].args.at("parent") == "$0");
+	assert(operations[13].args.at("name") == "Mesh_8" && operations[14].args.at("object") == "$13");
+	assert(operations[14].args.at("position") == Json::array({8, 0, 0}));
+	Plan placement;
+	AppendPlan(placement, {program(Json::parse(R"([
+		{"let":"q","value":{"FromEulerXYZ":[{"DegToRad":[[0,0,90]]}]}},
+		{"let":"m","value":{"FromTRS":[[1,2,3],"$q",[1,1,1]]}},
+		{"let":"v","value":{"TransformPos":["$m",[1,0,0]]}},
+		{"action":"transform","args":{"object":"Seed","position":"$v","rotation":{"RadToDeg":[{"ToEulerXYZ":["$q"]}]}}}
+	])"))});
+	const auto& transform = placement.steps.front().operations.front().args;
+	assert(transform.at("position")[1].get<double>() > 2.9999 && transform.at("position")[1].get<double>() < 3.0001);
+	assert(transform.at("rotation")[2].get<double>() > 89.9999 && transform.at("rotation")[2].get<double>() < 90.0001);
+	for (auto bad : {
+		R"({"action":"delete_object","args":{"object":"Existing"}})",
+		R"({"action":"organize_object","args":{"object":"Existing","folder":"Trees"}})",
+		R"({"action":"create_object","args":{"name":"Oak","folder":["Environment",""]}})",
+		R"({"action":"place_model","args":{"path":"Assets/Tree.fbx","folder":[1]}})",
+		R"({"action":"procedure","args":{"steps":[]}})",
+		R"({"action":"bind_asset","args":{"object":"Seed","component":"shader","asset":"X"}})",
+		R"({"action":"transform","args":{"object":"$missing"}})",
+		R"({"action":"transform","args":{"object":"X","position":[0,1]}})",
+		R"({"let":"n","value":{"/":[1,0]}})",
+		R"({"let":"n","value":{"other.sin":[0]}})",
+		R"({"let":"n","value":{"Sin":[0,1]}})",
+		R"({"let":"n","value":{"Sqrt":[-1]}})",
+		R"({"let":"n","value":{"Asin":[2]}})",
+		R"({"let":"n","value":{"Exp":[1000]}})",
+		R"({"let":"n","value":{"At":[[1,2],2]}})",
+		R"({"let":"n","value":{"At":[[1,2],0.5]}})",
+		R"({"let":"n","value":{"Cross":[[1,2],[0,0,1]]}})",
+		R"({"let":"n","value":{"Normalize":[[0,0,0]]}})",
+		R"({"let":"n","value":{"Rotate":[[0,0,0,0],[1,0,0]]}})",
+		R"({"let":"n","value":{"Inverse":[[0,0,0,0,0,0,0,0,0,0,0,0]]}})",
+		R"({"let":"n","value":{"*":[[1e30,0,0],1e30]}})",
+		R"({"for":"i","count":4097,"steps":[]})",
+		R"({"for":"i","count":2,"steps":[{"action":"create_object","args":{"name":"Item"}}]})",
+		R"({"for":"i","count":4096,"steps":[{"for":"j","count":4096,"steps":[]}]})"})
+	{
+		auto copy = statements;
+		copy.push_back(Json::parse(bad));
+		Plan rejected;
+		try
+		{
+			AppendPlan(rejected, {program(statements), program(copy)});
+			assert(false);
+		}
+		catch (const InvalidReply&)
+		{
+			assert(rejected.steps.empty() && !rejected.required);
+		}
+	}
+	Plan reads;
+	AppendPlan(reads, {batch(Json::parse(R"([
+		{"action":"hierarchy","args":{}},{"action":"hierarchy","args":{}},
+		{"action":"create_object","args":{"name":"Fresh"}},{"action":"hierarchy","args":{}}
+	])"))});
+	assert(reads.steps.size() == 3);
+	assert(RoutineSceneEdit("Put boxes in a 10x10 pattern with 1m separation with the entire group centered on 000"));
+	assert(!RoutineSceneEdit("Write a script to move a box"));
+	assert(!RoutineSceneEdit("Explain how to place a mesh"));
+}
+
 static void TestGuidance()
 {
 	const auto unity = UnityCorrections("CS0246 Assets/Player.cs(1,7) The type or namespace name 'UnityEngine' could not be found\n"
@@ -226,6 +369,18 @@ int main()
 	assert(fs::create_directory(directory));
 	TestProtocol();
 	puts("Provider fixtures passed");
+	try
+	{
+		TestProcedureMath();
+		puts("MathGeoLib expressions passed");
+		TestProcedure();
+	}
+	catch (const std::exception& error)
+	{
+		fprintf(stderr, "Ember procedure error %s\n", error.what());
+		return 1;
+	}
+	puts("Ember procedure validation and expansion passed");
 	TestGuidance();
 	puts("Unity corrections passed");
 	TestSkills(directory);
@@ -248,6 +403,8 @@ int main()
 	puts("Context measurement, thresholds, compaction and panel passed");
 	TestPricing(directory);
 	puts("Model prices, request costs and chat totals passed");
+	TestUsage(directory);
+	puts("Project usage recording and page passed");
 	TestTransport(directory);
 	puts("HTTP streaming, cancellation and usage passed");
 	try

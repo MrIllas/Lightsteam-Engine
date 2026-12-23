@@ -1,12 +1,30 @@
 #include "SceneFormat.h"
 #include "Component.h"
+#include "ComponentLight.h"
 #include "GameObject.h"
 #include "PhysicsQueries.h"
 #include "Prefabs.h"
 #include "LSUUID.h"
+#include <filesystem>
 #include <map>
 #include <set>
 #include <stdexcept>
+
+bool SceneFormat::IsAssetPath(const std::string& path)
+{
+	if (!path.starts_with("Assets/") || !path.ends_with(".sc") || path.contains("//") ||
+		path.find_first_of("\\:\0", 0, 3) != path.npos) return false;
+
+	std::filesystem::path current;
+	for (const auto& part : std::filesystem::path(std::u8string(path.begin(), path.end())))
+	{
+		if (part == "." || part == ".." || part.native().ends_with(L' ') || part.native().ends_with(L'.')) return false;
+		current /= part;
+		auto attributes = GetFileAttributesW(current.c_str());
+		if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+	}
+	return true;
+}
 
 void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCamera)
 {
@@ -20,9 +38,44 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 	{
 		auto id = object.at("UUID").get<std::string>();
 		auto name = object.at("Name").get<std::string>();
+		if (object.contains("Editor"))
+		{
+			const auto& data = object.at("Editor");
+			if (!data.is_object() || (data.contains("folder") && !data.at("folder").is_string()))
+			{
+				throw std::runtime_error("Invalid editor data on " + name);
+			}
+			if (data.contains("folders"))
+			{
+				const auto& folders = data.at("folders");
+				if (!folders.is_object()) throw std::runtime_error("Invalid folders on " + name);
+				for (const auto& [key, folder] : folders.items())
+				{
+					if (key.empty() || !folder.at("name").is_string() || !folder.at("color").is_number_integer() ||
+						folder.at("color") < 0 || folder.at("color") > 0xffffff || !folder.at("index").is_number_unsigned())
+					{
+						throw std::runtime_error("Invalid folder on " + name);
+					}
+					auto parent = folder.at("parent").get<std::string>();
+					for (int depth = 1; !parent.empty(); ++depth)
+					{
+						if (depth >= 128 || !folders.contains(parent)) throw std::runtime_error("Invalid folder ancestry on " + name);
+						parent = folders.at(parent).at("parent").get<std::string>();
+					}
+				}
+			}
+		}
 		if (object.contains("Layer") && (!object.at("Layer").is_number_integer() || object.at("Layer") < 0 || object.at("Layer") > 31))
 		{
 			throw std::runtime_error(name + " has an invalid layer.");
+		}
+		if (object.contains("Ambient"))
+		{
+			auto& color = object.at("Ambient");
+			if (!color.is_array() || color.size() != 3 || !color[0].is_number() || !color[1].is_number() || !color[2].is_number())
+			{
+				throw std::runtime_error("The scene has an invalid ambient color.");
+			}
 		}
 		if (ids.empty() ? object.contains("Parent_UUID") : !ids.contains(object.value("Parent_UUID", "")))
 		{
@@ -36,6 +89,10 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		for (auto& component : components)
 		{
 			int type = component.at("Type");
+			if (type == RETIRED_MATERIAL)
+			{
+				throw std::runtime_error(name + " uses the old Material component. Materials now belong to the Mesh Renderer, so this scene needs to be rebuilt.");
+			}
 			if (type <= NONE || type >= LAST || !types.insert(type).second)
 			{
 				throw std::runtime_error(name + " has a duplicate or unknown component.");
@@ -52,6 +109,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 					}
 				}
 			}
+			if (type == LIGHT) LightSettings().Load(component.at("Light"));
 			if (type == SCRIPT)
 			{
 				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid scripts on " + name);
@@ -85,7 +143,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 				}
 			}
 		}
-		if ((types.contains(CAMERA) || types.contains(MESH_RENDERER) || types.contains(COLLIDERS)) && !types.contains(TRANSFORM))
+		if ((types.contains(CAMERA) || types.contains(MESH_RENDERER) || types.contains(COLLIDERS) || types.contains(LIGHT)) && !types.contains(TRANSFORM))
 		{
 			throw std::runtime_error(name + " needs a transform.");
 		}

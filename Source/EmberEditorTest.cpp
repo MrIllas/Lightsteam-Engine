@@ -3,6 +3,7 @@
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
 #include "WindowCodeEditor.h"
+#include "WindowConsole.h"
 #include "WindowAIChat.h"
 #include "WindowDocs.h"
 #include "WindowGame.h"
@@ -16,6 +17,271 @@
 #include "ResourceModel.h"
 #include "ProjectCatalog.h"
 #include "GameConfig.h"
+#include "ComponentMeshRenderer.h"
+#include "ProjectHistory.h"
+
+namespace
+{
+	void TestEmberProcedure(Application& app, Ember::Executor& api)
+	{
+		using namespace Ember;
+		using Clock = std::chrono::steady_clock;
+		auto& history = *ProjectHistory::current;
+		auto check = [&](bool ok, const char* text)
+		{
+			if (!ok || !history.error.empty()) throw std::runtime_error(std::string(text) + " " + history.error);
+		};
+		const auto before = Scripts::Snapshot(app.scene->Authored());
+		const auto program = Json::parse(R"({
+			"steps":[
+				{"let":"pitch","value":2},
+				{"for":"z","count":10,"steps":[
+					{"for":"x","count":10,"steps":[
+						{"action":"create_object","args":{"kind":"mesh","folder":["Layout","Boxes"],"name":{"concat":["Box_","$z","_","$x"]}},"as":"box"},
+						{"action":"bind_asset","args":{"object":"$box","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
+						{"action":"transform","args":{"object":"$box","position":[{"-":[{"*":["$x","$pitch"]},9]},0,{"-":[{"*":["$z","$pitch"]},9]}]}}
+					]}
+				]}
+			]})");
+		Conversation chat;
+		chat.id = 8100;
+		chat.title = "Grid benchmark";
+		chat.turns.emplace_back();
+		auto execute = [&](Ember::Step& step)
+		{
+			step.actor = chat.id;
+			api.ownership(chat, step, nullptr);
+			api.record(chat, step, true);
+			Json result;
+			try
+			{
+				result = api.execute(step);
+			}
+			catch (...)
+			{
+				api.record(chat, step, false);
+				throw;
+			}
+			api.record(chat, step, false);
+			api.ownership(chat, step, &result);
+			return result;
+		};
+		auto compile = [](const Json& steps)
+		{
+			Plan plan;
+			AppendPlan(plan, {{"", "engine_plan", {{"steps", steps}, {"windows", Json::array()}, {"follow_up", true}}}});
+			return plan;
+		};
+		auto verify = [&]
+		{
+			check(Scripts::Snapshot(app.scene->Authored()).size() == before.size() + 100, "Grid count");
+			std::set<std::string> names;
+			for (auto* object : app.scene->Authored()->children)
+			{
+				if (!object->name.starts_with("Box_")) continue;
+				auto* mesh = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+				check(mesh && mesh->Resource() && transform, "Grid mesh missing");
+				auto pos = transform->position;
+				int x = int(pos.x + 9) / 2;
+				int z = int(pos.z + 9) / 2;
+				check(x >= 0 && x < 10 && z >= 0 && z < 10 && pos.Equals(float3(float(2 * x - 9), 0, float(2 * z - 9))) &&
+					object->name == "Box_" + std::to_string(z) + "_" + std::to_string(x), "Grid spacing or name");
+				names.insert(object->name);
+			}
+			check(names.size() == 100, "Grid has overlapping boxes");
+		};
+
+		Json expanded = Json::array();
+		for (int z = 0; z < 10; ++z)
+		{
+			for (int x = 0; x < 10; ++x)
+			{
+				auto name = "Box_" + std::to_string(z) + "_" + std::to_string(x);
+				expanded.push_back({{"action", "create_object"}, {"args", {{"name", name}, {"kind", "mesh"}}}});
+				expanded.push_back({{"action", "bind_asset"}, {"args", {{"object", name}, {"component", "mesh"}, {"asset", "Packages/Primitives/cube.fbx"}}}});
+				expanded.push_back({{"action", "transform"}, {"args", {{"object", name}, {"position", {x * 2 - 9, 0, z * 2 - 9}}}}});
+			}
+		}
+		auto compact = Json::array({{{"action", "procedure"}, {"args", program}}});
+		for (bool bulk : {false, true})
+		{
+			api.snapshot(chat.id);
+			const auto& input = bulk ? compact : expanded;
+			auto start = Clock::now();
+			auto plan = compile(input);
+			size_t bytes = 0;
+			for (auto& step : plan.steps)
+			{
+				auto result = execute(step);
+				bytes += result.dump().size();
+				if (bulk)
+				{
+					auto bounds = result.at("localPositions");
+					check(result.at("created") == 100 && bounds.at("verified") == 100 && bounds.at("distinct") == 100 &&
+						bounds.at("min") == Json::array({-9, 0, -9}) && bounds.at("max") == Json::array({9, 0, 9}), "Grid summary");
+				}
+			}
+			auto ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+			printf("Ember grid %s: %zu plan steps, %zu input bytes, %zu result bytes, %.2f ms local with history\n",
+				bulk ? "procedure" : "individual", plan.steps.size(), input.dump().size(), bytes, ms);
+			check(chat.access.objects.size() == 100, "Grid cleanup ownership");
+			if (bulk)
+			{
+				auto& tree = EditorProperties::Instance()->hierarchy;
+				auto* root = app.scene->Authored();
+				auto* box = root->children.back();
+				auto folder = EditorHierarchy::Folder(box);
+				check(!folder.empty() && EditorHierarchy::Folders(root).size() == 2, "Ember did not reuse nested folders");
+				auto rows = api.execute({"hierarchy", Json::object(), Access::Hierarchy});
+				check(rows.back().at("folder") == Json::array({"Layout", "Boxes"}), "Missing folder in Ember hierarchy");
+				auto key = EditorHierarchy::Key(root, folder);
+				tree.locked.insert(key);
+				bool refused = false;
+				try
+				{
+					api.execute({"rename_object", {{"object", box->uuid}, {"name", "Changed"}}, Access::Hierarchy});
+				}
+				catch (const EditorIssue&)
+				{
+					refused = true;
+				}
+				tree.locked.erase(key);
+				check(refused && box->name != "Changed", "Ember bypassed a folder lock");
+			}
+			verify();
+			history.Request(chat.id, false);
+			check(Scripts::Snapshot(app.scene->Authored()) == before, "Grid undo");
+			history.Request(chat.id, true);
+			verify();
+			history.Request(chat.id, false);
+			history.Forget(chat.id);
+			chat.access = {};
+			++chat.id;
+		}
+
+		auto layers = compile(Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"for":"y","count":10,"steps":[
+				{"action":"create_object","args":{"kind":"empty","folder":[],"name":{"concat":["Layer_","$y"]}},"as":"layer"},
+				{"for":"i","count":100,"steps":[
+					{"action":"create_object","args":{"kind":"mesh","parent":"$layer","name":{"concat":["Cube_","$y","_","$i"]}},"as":"cube"},
+					{"action":"bind_asset","args":{"object":"$cube","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
+					{"let":"cell","value":[{"%":["$i",10]},"$y",{"Floor":[{"/":["$i",10]}]}]},
+					{"action":"transform","args":{"object":"$cube","position":{"-":[{"*":[2,"$cell"]},[9,9,9]]}}}
+				]}
+			]}
+		]}}])"));
+		api.snapshot(chat.id);
+		check(execute(layers.steps.front()).at("created") == 1010, "Cylinder setup");
+		const auto grid = Scripts::Snapshot(app.scene->Authored());
+
+		chat.turns.emplace_back();
+		api.snapshot(chat.id);
+		const auto cylinder = Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"for":"y","count":10,"steps":[
+				{"let":"height","value":{"-":[{"*":[2,"$y"]},9]}},
+				{"for":"i","count":100,"steps":[
+					{"let":"angle","value":{"*":[{"Tau":[]},{"/":["$i",100]}]}},
+					{"let":"p","value":[{"*":[32,{"Cos":["$angle"]}]},"$height",{"*":[32,{"Sin":["$angle"]}]}]},
+					{"action":"transform","args":{"object":{"concat":["Cube_","$y","_","$i"]},"position":"$p"}}
+				]}
+			]}
+		]}}])");
+		auto start = Clock::now();
+		auto move = compile(cylinder);
+		auto result = execute(move.steps.front());
+		auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+		const auto& bounds = result.at("localPositions");
+		check(result.at("created") == 0 && bounds.at("verified") == 1000 && bounds.at("distinct") == 1000, "Cylinder summary");
+		int rings = 0;
+		for (auto* layer : app.scene->Authored()->children)
+		{
+			if (!layer->name.starts_with("Layer_")) continue;
+			check(layer->children.size() == 100, "Cylinder ring size");
+			int y = std::stoi(layer->name.substr(6));
+			for (auto* cube : layer->children)
+			{
+				auto* transform = cube->GetComponent<ComponentTransform>(TRANSFORM);
+				check(transform && cube->name.starts_with("Cube_" + std::to_string(y) + "_"), "Cylinder parent");
+				auto pos = transform->position;
+				check(pos.y == float(y * 2 - 9), "Cylinder layer height");
+				pos.y = 0;
+				check(math::Abs(pos.Length() - 32.f) < 0.0001f, "Cylinder radius");
+				int index = std::stoi(cube->name.substr(cube->name.rfind('_') + 1));
+				const float angle = math::DegToRad(3.6f * index);
+				const float3 expected(32.f * math::Cos(angle), 0.f, 32.f * math::Sin(angle));
+				check(pos.Distance(expected) < 0.0001f, "Cylinder angular spacing");
+			}
+			++rings;
+		}
+		check(rings == 10, "Cylinder layer count");
+		printf("Ember hollow cylinder: 1000 moves, %zu input bytes, %zu result bytes, %.2f ms local with history\n",
+			cylinder.dump().size(), result.dump().size(), elapsed);
+		history.Request(chat.id, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == grid, "Cylinder undo");
+		history.Request(chat.id, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == before, "Cylinder setup undo");
+		history.Forget(chat.id);
+		chat.access = {};
+		++chat.id;
+
+		auto mixed = Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"action":"create_object","args":{"name":"Group"},"as":"group"},
+			{"action":"create_object","args":{"name":"Seed","kind":"light"},"as":"a"},
+			{"action":"duplicate_object","args":{"object":"$a"},"as":"b"},
+			{"action":"rename_object","args":{"object":"$b","name":"Copy"}},
+			{"action":"reparent_object","args":{"object":"$b","parent":"$group"}},
+			{"action":"light","args":{"object":"$b","intensity":0.8}},
+			{"action":"set_active","args":{"object":"$a","active":false}},
+			{"action":"create_object","args":{"name":"TestCamera","kind":"camera"},"as":"camera"},
+			{"action":"camera","args":{"object":"$camera","near":0.5,"far":100,"fov":60}}
+		]}}])");
+		auto batch = compile(mixed);
+		api.snapshot(chat.id);
+		check(execute(batch.steps.front()).at("created") == 4, "Mixed scene edit");
+		auto* root = app.scene->Authored();
+		auto found = std::ranges::find(root->children, "Seed", &GameObject::name);
+		check(found != root->children.end() && !(*found)->active, "Procedure reference");
+		auto* seed = *found;
+		api.snapshot(chat.id);
+		seed->active = true;
+		auto conflict = compile(Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"action":"rename_object","args":{"object":"Seed","name":"Overwritten"}}
+		]}}])"));
+		bool preserved = false;
+		try
+		{
+			execute(conflict.steps.front());
+		}
+		catch (const EditorIssue& issue)
+		{
+			preserved = std::string_view(issue.what()).contains("changed while planning");
+		}
+		check(preserved && seed->active && seed->name == "Seed", "Procedure overwrote a manual change");
+		history.Request(0, false);
+		history.Request(chat.id, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == before, "Mixed undo");
+		history.Forget(chat.id);
+		++chat.id;
+
+		auto failing = Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"action":"create_object","args":{"name":"Temporary","kind":"empty"},"as":"temp"},
+			{"action":"transform","args":{"object":"$temp","position":[1,2,3]}}
+		]}}])");
+		auto plan = compile(failing);
+		bool failed = false;
+		try
+		{
+			execute(plan.steps.front());
+		}
+		catch (const EditorIssue& issue)
+		{
+			failed = std::string_view(issue.what()).contains("rolled back");
+		}
+		check(failed && Scripts::Snapshot(app.scene->Authored()) == before, "Grid rollback");
+		puts("PASS Ember procedural grid, ownership, undo, redo and rollback");
+	}
+}
 
 // --ember-test runs in a newly created disposable project with no provider requests.
 void EmberEditorTest(Application& app, int frame)
@@ -261,10 +527,29 @@ void EmberEditorTest(Application& app, int frame)
 		}
 		return;
 	}
+	check(ImGui::GetLabelIcon("Hierarchy.folder") != ImTextureID_Invalid &&
+		ImGui::GetLabelIcon("Hierarchy.lock") != ImTextureID_Invalid, "Missing Hierarchy icons");
 	check(ImGui::GetLabelIcon("Ember.Activity") != ImTextureID_Invalid,
 		"Ember activity sprite did not load");
 	check(ImGui::GetLabelIcon("Ember.Information") != ImTextureID_Invalid,
 		"Ember information icon did not load");
+	check(ImGui::GetLabelIcon("Icon.Engine") != ImTextureID_Invalid,
+		"Engine icon did not load");
+	{
+		auto* console = static_cast<WindowConsole*>(editor.PanelByTitle("Console"));
+		pugi::xml_document project;
+		auto settings = project.append_child("Console");
+		console->LoadFilters(settings);
+		console->SaveFilters(settings);
+		check(!settings.attribute("showEmber").as_bool(true) && !settings.attribute("showEngine").as_bool(true),
+			"Ember and engine messages must start hidden");
+		settings.attribute("showEngine") = true;
+		console->LoadFilters(settings);
+		console->SaveFilters(settings);
+		check(!settings.attribute("showEmber").as_bool(true) && settings.attribute("showEngine").as_bool(false),
+			"Console sources were not kept with the project");
+	}
+	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)
 	{
 		Ember::Plan plan;
@@ -320,6 +605,15 @@ void EmberEditorTest(Application& app, int frame)
 	check(userSelection == SceneProperties::Instance()->GetSelectedGO() &&
 			CameraProperties::Instance()->editorCamera.frustum.pos.Equals(position),
 		"Ember changed selection or camera");
+	for (const std::string type : {"Input", "Physics", "MeshRenderer", "Light", "Gizmos"})
+	{
+		const auto result = run("code_api", {{"search", type}});
+		check(result.size() == 1 && result.front().at("type") == "Lightsteam." + type &&
+			!result.front().at("members").empty() && result.dump().size() < 8192, "Incorrect C# type lookup");
+	}
+	const auto method = run("code_api", {{"search", "Input.GetKey"}});
+	check(method.size() == 1 && method.front().at("members").size() == 1 &&
+		method.front().at("members").front() == "Boolean GetKey(Lightsteam.Key)", "Incorrect C# method lookup");
 	run("create_folder", {{"path", "Assets/Tests"}});
 	auto file = "Assets/Tests/Probe.cs";
 	run("create_script", {{"path", file}});
@@ -493,6 +787,72 @@ void EmberEditorTest(Application& app, int frame)
 	check(bound(cubeMesh), "Ember could not bind a mesh by ID");
 	run("bind_asset", bind("material", materialPath));
 	check(!refuses("material", {{"object", pathProbe}}), "Ember could not bind a material by path");
+
+	// Shader properties, material edits and lights.
+	check(run("shaders", J::object()).dump().contains("Lightsteam/Unlit"), "Ember could not list shaders");
+	const std::string shaderPath = "Assets/EmberProbe.shader";
+	auto createShader = command("create_shader", {{"path", shaderPath}});
+	check(!createShader.approval.empty(), "Missing shader creation approval");
+	createShader.state = Ember::Step::Approved;
+	commands.execute(createShader);
+	auto shaderSource = run("read_code", {{"path", shaderPath}});
+	auto goodSource = shaderSource.at("text").get<std::string>();
+	auto brokenSource = goodSource;
+	constexpr std::string_view fragmentReturn = "return surface;";
+	const auto statement = brokenSource.find(fragmentReturn);
+	check(statement != std::string::npos, "Missing fragment return in shader template");
+	const auto line = 1 + std::count(brokenSource.begin(), brokenSource.begin() + statement, '\n');
+	brokenSource.replace(statement, fragmentReturn.size(), "return unknownColor;");
+	auto saveShader = [&](const std::string& text)
+	{
+		auto current = run("read_code", {{"path", shaderPath}});
+		run("edit_code", {{"path", shaderPath}, {"revision", current.at("revision")}, {"text", text}});
+		auto saveStep = command("save_code", {{"path", shaderPath}});
+		saveStep.approval = commands.review(saveStep);
+		check(!saveStep.approval.empty(), "Missing shader save approval");
+		saveStep.state = Ember::Step::Approved;
+		commands.execute(saveStep);
+	};
+	bool reported = false;
+	try
+	{
+		saveShader(brokenSource);
+	}
+	catch (const Ember::CompilerIssue& error)
+	{
+		const std::string message = error.what();
+		reported = message.contains(shaderPath + ":" + std::to_string(line) + ":") && message.contains("unknownColor");
+	}
+	auto brokenShader = run("shaders", {{"shader", shaderPath}});
+	check(reported && brokenShader.contains("error") && !brokenShader.at("properties").empty(),
+		"Ember lost the compile diagnostic or last working shader");
+	saveShader(goodSource);
+	check(!run("shaders", {{"shader", shaderPath}}).contains("error"), "Ember shader repair failed");
+	puts("PASS Ember shader creation, DXC source diagnostics and repair");
+	auto lit = run("shaders", {{"shader", "Lightsteam/Lit"}}).at("properties");
+	auto smoothness = std::ranges::find_if(lit, [](auto& entry) { return entry.at("name") == "smoothness"; });
+	check(smoothness != lit.end() && smoothness->at("type") == "Range" && smoothness->at("range").size() == 2, "Missing shader property details");
+	check(refuses("material", {{"object", pathProbe}, {"properties", {{"smoothness", 0.25}}}}), "Ember changed a package material");
+	const std::string ownMaterial = "Assets/EmberSurface.material";
+	run("create_material", {{"path", ownMaterial}, {"properties", {{"color", {1, 0.5, 0, 1}}}}});
+	run("bind_asset", bind("material", ownMaterial));
+	run("material", {{"object", pathProbe}, {"properties", {{"smoothness", 0.25}, {"albedo", "gray"}}}, {"blend", "Alpha"}});
+	auto written = J::parse(GameFiles::Read(ownMaterial));
+	check(written.at("Properties").at("smoothness") == 0.25 && written.at("Properties").at("albedo") == "gray" &&
+			written.at("Properties").contains("color") && written.at("State").at("Blend") == "Alpha",
+		"Ember material edit was not saved");
+	check(refuses("material", {{"path", ownMaterial}, {"properties", {{"smoothness", 5}}}}) &&
+			refuses("material", {{"path", ownMaterial}, {"properties", {{"metallic", 1}}}}) &&
+			refuses("material", {{"path", ownMaterial}, {"properties", {{"color", 1}, {"smoothness", 0.5}}}}) &&
+			J::parse(GameFiles::Read(ownMaterial)) == written,
+		"Ember saved an invalid material edit");
+	const auto lamp = run("create_object", {{"name", "Lamp"}, {"kind", "light"}}).at("id");
+	auto lampSettings = run("light", {{"object", lamp}, {"type", "Spot"}, {"color", {1, 0, 0}}, {"intensity", 3}});
+	check(lampSettings.at("type") == "Spot" && lampSettings.at("intensity") == 3 && refuses("light", {{"object", lamp}, {"intensity", -1}}),
+		"Ember light edit");
+	check(run("scene_lighting", {{"ambient", {0, 0, 0}}}).at("ambient").at(0) == 0, "Ember ambient edit");
+	check(!refuses("delete_object", {{"object", lamp}}), "Could not remove the test light");
+	puts("PASS shader properties, material edits, package protection and lights through Ember");
 	check(!refuses("delete_object", {{"object", pathProbe}}), "Could not remove the path probe");
 	puts("Asset paths, resource IDs, unknown assets and ambiguous models passed");
 	auto& chats = editor.ember->chats;
@@ -706,6 +1066,14 @@ void EmberEditorTest(Application& app, int frame)
 		"Missing or excessive Docs context");
 	check(manual.Help("Code Editor", "Lightsteam.Texture.Find(string)") == "API/Texture.md#find",
 		"Ambiguous C# method resolved to the wrong class");
+	check(manual.Help("Code Editor", "MeshRenderer.SharedMaterial") == "API/MeshRenderer.md#sharedmaterial" &&
+			manual.Help("Code Editor", "Material.SetColor") == "API/Material.md#setcolor" &&
+			manual.Help("Code Editor", "Shader.SetGlobalFloat") == "API/Shader.md#setglobalfloat" &&
+			manual.Help("Code Editor", "Light.SpotAngle") == "API/Light.md#spotangle" &&
+			manual.Help("Code Editor", "RenderSettings.AmbientLight") == "API/RenderSettings.md#ambientlight",
+		"Rendering API help is missing or points to the wrong class");
+	hits = manual.Search("MeshRenderer.SharedMaterial");
+	check(!hits.empty() && hits.front().target == "API/MeshRenderer.md#sharedmaterial", "Wrong shared material search result");
 	ImGui::SetWindowFocus("Inspector");
 	ImGui::GetIO().AddKeyEvent(ImGuiKey_F1, true);
 }

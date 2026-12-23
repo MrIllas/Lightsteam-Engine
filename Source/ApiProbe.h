@@ -27,12 +27,79 @@ public class Counter : Behaviour
 public class ApiProbe : Behaviour
 {
     public Prefab template;
-    public MaterialAsset surface;
+    public Material surface;
     GameObject cube, copy, spawned;
     Counter counter;
     MeshRenderer removed;
     int frame;
     void Check(bool ok,string reason) { if (!ok) throw new System.Exception(reason); }
+    void CheckMaterials()
+    {
+        var renderer=cube.GetComponent<MeshRenderer>();
+        var original=renderer.SharedMaterial;
+        renderer.SharedMaterial=surface;
+        Check(renderer.SharedMaterial==surface && Resource.FindAll<Material>().Length>0,"shared material");
+        Check(Shader.Find("Custom/NewShader")==surface.Shader,"custom shader lookup by declared name");
+        var own=renderer.Material;
+        Check(own!=surface && own==renderer.Material && renderer.SharedMaterial==own,"private material");
+        own.SetFloat("strength",.5f);
+        Check(own.GetFloat("strength")==.5f && surface.GetFloat("strength")==0,"private value");
+        Check(Fails(()=>own.SetFloat("nothing",1)) && Fails(()=>own.SetFloat("tint",1)),"property checks");
+        own.SetColor("tint",Color.Red);
+        own.SetTexture("albedo",null);
+        Check(own.GetColor("tint")==Color.Red && own.HasProperty("albedo") && !own.HasProperty("nothing"),"property access");
+        own.ResetProperty("tint");
+        Check(own.GetColor("tint")==Color.White,"property reset");
+        own.Blend=BlendMode.Alpha;
+        own.DepthWrite=false;
+        Check(own.Blend==BlendMode.Alpha && !own.DepthWrite && surface.Blend==BlendMode.Opaque,"render state");
+        own.ResetRenderState();
+        Check(own.Blend==BlendMode.Opaque && own.DepthWrite,"render state reset");
+        var unlit=Shader.Find("Lightsteam/Unlit");
+        Check(unlit!=null && unlit.Properties.Length==2 && Shader.Find("Missing")==null,"shader lookup");
+        var made=new Material(unlit) { Color=Color.Blue };
+        renderer.SharedMaterial=made;
+        Check(renderer.SharedMaterial==made && new Material(made).Color==Color.Blue,"created material");
+        int id=Shader.PropertyToID("globalTint");
+        Shader.SetGlobalColor(id,new Color(.5f,.25f,1));
+        var tint=Shader.GetGlobalColor("globalTint");
+        Check(id==Shader.PropertyToID("globalTint") && System.MathF.Abs(tint.R-.5f)<.001f && System.MathF.Abs(tint.G-.25f)<.001f,"global color");
+        Shader.SetGlobalFloat("globalNumber",3);
+        Check(Shader.GetGlobalFloat("globalNumber")==3 && Shader.GetGlobalFloat("unset")==0,"global number");
+        Shader.SetGlobalInt("globalCount",7);
+        Check(Shader.GetGlobalInt("globalCount")==7 && Shader.GetGlobalInt("unset")==0,"global integer");
+        var wind=new Vector4(2,-3,4,0);
+        Shader.SetGlobalVector("globalWind",wind);
+        Check(Shader.GetGlobalVector("globalWind")==wind,"global vector");
+        var translation=Matrix4x4.TRS(Vector3.Right,Quaternion.Identity,Vector3.One);
+        Shader.SetGlobalMatrix("globalMatrix",translation);
+        Check(Shader.GetGlobalMatrix("globalMatrix").TransformPoint(Vector3.Zero)==Vector3.Right,"global matrix");
+        renderer.SharedMaterial=original;
+        Destroy(made);
+        Check(Fails(()=>made.GetFloat("color")),"material release");
+    }
+    void CheckLights()
+    {
+        var node=GameObject.Create("Lamp");
+        var light=node.AddComponent<Light>();
+        light.Type=LightType.Spot;
+        light.Color=Color.Red;
+        light.Intensity=2;
+        light.Range=5;
+        light.SpotAngle=60;
+        light.InnerSpotAngle=20;
+        Check(light.Type==LightType.Spot && light.Color==Color.Red && light.Intensity==2 && light.Range==5 &&
+            light.SpotAngle==60 && light.InnerSpotAngle==20,"light settings");
+        Check(Fails(()=>light.Intensity=-1) && light.Intensity==2,"light validation");
+        RenderSettings.AmbientLight=new Color(.25f,.5f,0);
+        Check(RenderSettings.AmbientLight==new Color(.25f,.5f,0),"ambient light");
+        Destroy(node);
+    }
+    static bool Fails(System.Action action)
+    {
+        try { action(); } catch (System.Exception) { return true; }
+        return false;
+    }
     public override void Start()
     {
         Check(Scene.BuildIndex==0 && Scene.SceneCount==1 && Scene.Root!=null,"scene metadata");
@@ -43,11 +110,8 @@ public class ApiProbe : Behaviour
             else Destroy(obj);
         }
         cube.transform.Position=Vector3.Back*5;
-        var mat=cube.GetComponent<Material>();
-        var original=mat.Asset;
-        mat.Asset=surface;
-        Check(mat.ResourceId==surface.Id && Resource.FindAll<MaterialAsset>().Length>0,"material binding");
-        mat.Asset=original;
+        CheckMaterials();
+        CheckLights();
         var node=GameObject.Create("Dynamic");
         counter=node.AddComponent<Counter>();
         counter.target=node;

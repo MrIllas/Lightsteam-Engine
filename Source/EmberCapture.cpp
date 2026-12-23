@@ -14,8 +14,10 @@
 #include "Renderer.h"
 #include "GameTime.h"
 #include "FrameBuffer.h"
+#include "ComponentLight.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
+#include <algorithm>
 #include <utility>
 
 namespace
@@ -137,45 +139,37 @@ struct EmberCapture
 		camera.frustum.up = vector("up");
 		camera.frustum.verticalFov = lens.at("fov").get<float>();
 		camera.SetAspectRatio(16.f / 9);
-		std::vector<std::pair<ComponentMeshRenderer*, float4x4>> draws;
+		auto* authored = editor.app->scene->Authored();
+		RenderScene scene;
+		scene.ambient = authored->ambient;
 		auto visit = [&](auto& self, GameObject* node) -> void
 		{
 			if (data["poses"].contains(node->uuid))
 			{
-				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
-				{
-					auto values = data["poses"].at(node->uuid).get<std::array<float, 16>>();
-					float4x4 m;
-					int i = 0;
-					for (auto& row : m.v)
-					{
-						for (auto& value : row)
-						{
-							value = values[i++];
-						}
-					}
-					if (!m.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
-					AABB box;
-					float4x4 pose;
-					if (mesh->Bounds(pose, box, &m) && camera.ContainsBBox(box)) draws.emplace_back(mesh, pose);
-				}
+				auto values = data["poses"].at(node->uuid).get<std::array<float, 16>>();
+				float4x4 pose;
+				std::ranges::copy(values, pose.ptr());
+				if (!pose.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
+				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh, &pose);
+				if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light, &pose);
 			}
 			for (auto* child : node->children)
 			{
 				self(self, child);
 			}
 		};
-		visit(visit, editor.app->scene->Authored());
+		visit(visit, authored);
+		std::vector<size_t> visible;
+		for (size_t i = 0; i < scene.items.size(); ++i)
+		{
+			if (camera.ContainsBBox(scene.items[i].bounds)) visible.push_back(i);
+		}
 		GameTime::PreviewTime previewTime(data.at("time").get<float>());
 		clean = Graphics::CreateTarget(960, 540);
 		Graphics::BeginTarget(clean);
 		try
 		{
-			const auto matrices = camera.GetMatrices();
-			for (auto& [mesh, pose] : draws)
-			{
-				mesh->Render(nullptr, nullptr, matrices, true, &pose);
-			}
+			Renderer::Draw(camera, {960, 540}, scene, visible, false);
 		}
 		catch (...)
 		{
@@ -507,6 +501,7 @@ struct EmberCapture
 					Graphics::Destroy(clean);
 					perspective = editor.perspectives[owner].camera;
 					renderer->cleanCamera = perspective.get();
+					renderer->cleanSize = renderer->size;
 					clean = renderer->cleanTarget = Graphics::CreateTarget(width, height);
 					return;
 				}

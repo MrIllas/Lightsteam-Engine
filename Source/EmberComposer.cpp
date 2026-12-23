@@ -380,13 +380,20 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	const float y = button.y + (ui.button - ImGui::GetFrameHeight()) * .5f;
 	const bool steering = busy && chat.task && !chat.image;
 	const float sendWidth = steering && ready ? ui.button + ui.footer : 0;
-	const float room = ImMax(0.f, button.x - pos.x - ui.inset - ui.footer - sendWidth);
+	float left = top.x;
+	if (attachButton && chats && chats->vault.Enabled())
+	{
+		ImGui::SetCursorScreenPos({pos.x + ui.footer, button.y});
+		attachButton(ui.button);
+		left = pos.x + ui.footer * 2 + ui.button;
+	}
+	const float room = ImMax(0.f, button.x - left - ui.footer - sendWidth);
 	const char* model = !active ? "Select profile" : active->model.empty() ? active->name.c_str()
 																		   : active->ModelName().c_str();
 	const float effort = active && !active->model.empty() && !ReasoningOptions(*active).empty() ? ImGui::CalcTextSize(EffortLabel(active->reasoning).c_str()).x + .55f * ui.font : 0;
 	const float reserve = room >= 10 * ui.font ? 3.8f * ui.font : 0;
 	const float pickerWidth = ImMin(room - reserve, ImMin(ui.font * 26, ImGui::CalcTextSize(model).x + effort + 1.8f * ui.font));
-	context.Draw(ai, chat, {top.x, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - ui.footer);
+	context.Draw(ai, chat, {left, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - ui.footer);
 	bool applying = false;
 	if (pickerWidth > 0)
 	{

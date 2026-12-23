@@ -11,7 +11,7 @@ Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
 var tint = new Color(1f, 0.6f, 0.2f);
-gameObject.GetComponent<Material>()?.SetColor("tint", tint);
+gameObject.GetComponent<MeshRenderer>()?.Material?.SetColor("color", tint);
 ```
 
 ## Constructor

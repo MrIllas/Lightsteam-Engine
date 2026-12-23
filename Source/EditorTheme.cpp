@@ -1,6 +1,7 @@
 #include "EditorTheme.h"
 #include "PugiXml/src/pugixml.hpp"
 
+#include <array>
 #include <charconv>
 #include <string_view>
 
@@ -10,6 +11,20 @@ namespace
 	{
 		return {(hex >> 16) / 255.f, ((hex >> 8) & 255) / 255.f, (hex & 255) / 255.f, alpha};
 	}
+
+	// Ordered so that neighbors stay distinct with color vision deficiencies.
+	constexpr std::array<ImU32, EditorTheme::SeriesColors> darkSeries =
+		{
+			IM_COL32(0x33, 0x8C, 0xED, 255), IM_COL32(0xE7, 0x66, 0x24, 255),
+			IM_COL32(0x00, 0xA8, 0x88, 255), IM_COL32(0xD2, 0x8E, 0x05, 255),
+			IM_COL32(0xE2, 0x4D, 0x8B, 255), IM_COL32(0x0A, 0xAC, 0x23, 255),
+			IM_COL32(0x98, 0x87, 0xEF, 255), IM_COL32(0xEB, 0x62, 0x63, 255)};
+	constexpr std::array<ImU32, EditorTheme::SeriesColors> lightSeries =
+		{
+			IM_COL32(0x25, 0x7D, 0xE0, 255), IM_COL32(0xF4, 0x72, 0x30, 255),
+			IM_COL32(0x00, 0xB8, 0x94, 255), IM_COL32(0xF2, 0xA6, 0x00, 255),
+			IM_COL32(0xEE, 0x7F, 0xAC, 255), IM_COL32(0x00, 0x8A, 0x17, 255),
+			IM_COL32(0x6A, 0x4C, 0xE2, 255), IM_COL32(0xEC, 0x46, 0x47, 255)};
 
 	void ApplyEmber(ImGuiStyle& style)
 	{
@@ -89,6 +104,13 @@ namespace
 		c[ImGuiCol_NavWindowingDimBg] = Rgb(0x100F12, .45f);
 		c[ImGuiCol_ModalWindowDimBg] = Rgb(0x100F12, .65f);
 	}
+}
+
+ImU32 EditorTheme::SeriesColor(size_t index, ImGuiCol background)
+{
+	const ImVec4& color = ImGui::GetStyleColorVec4(background);
+	const bool light = color.x + color.y + color.z > 1.5f;
+	return (light ? lightSeries : darkSeries)[index];
 }
 
 COLORMODE EditorTheme::Load(pugi::xml_node editor)

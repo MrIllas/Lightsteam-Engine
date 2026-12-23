@@ -6,6 +6,13 @@
 #include "Camera.h"
 #include "MeshRenderer.h"
 #include "ModuleRenderer3D.h"
+#include "ModuleResources.h"
+#include "ProjectManager.h"
+#include "GameObject.h"
+#include "ComponentMeshRenderer.h"
+#include "ComponentTransform.h"
+#include "ResourceMesh.h"
+#include "ResourceShader.h"
 #include "ModuleCamera3D.h"
 #include "Renderer.h"
 #include "FrameBuffer.h"
@@ -24,13 +31,14 @@
 #include <SDL3/SDL.h>
 #include "Graphics.h"
 #include "GraphicsTest.h"
-#include "ShaderUniform.h"
+#include "ShaderCompiler.h"
+#include "ShaderGlobals.h"
+#include "ShaderManager.h"
 #include "GameTime.h"
 #include "MeshImporter.h"
 #include <vulkan/vulkan.h>
-#include <shaderc/shaderc.hpp>
-#include <spirv_reflect.h>
 #include <cstdio>
+#include <functional>
 #include <stdexcept>
 
 // Simulate input only in a local ImGui context. No OS mouse events are sent.
@@ -97,7 +105,7 @@ void TestBuildWorkflow(Application& app, int frame)
 	{
 		auto settings = GameBuilder::LoadSettings();
 		auto path = settings.game.scenes.at(0);
-		if (path != "Project/Scenes/RoundTrip.sc" || !SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") ||
+		if (path != "Assets/Scenes/RoundTrip.sc" || !SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") ||
 			std::filesystem::exists(path) || !app.scene->SaveScene(path) || !app.scene->LoadScene(path))
 		{
 			throw std::runtime_error("Expected a new first scene for the build round trip.");
@@ -157,7 +165,63 @@ static Graphics::Frame RequireFrame()
 	throw std::runtime_error("No drawable frame after 10 attempts");
 }
 
-static void TestSkippedFrames(Graphics::Handle program, const std::vector<uint8_t>& matrices)
+// Draws clip-space positions, so these tests do not depend on the camera.
+static const std::string directShader = R"(Shader "Test/Direct"
+{
+	Properties
+	{
+		offset ("Offset", Vector) = (0, 0, 0, 0)
+		albedo ("Albedo", 2D) = "white"
+	}
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+	float4 offset;
+	Texture2D albedo;
+	SamplerState sampler_albedo;
+	struct Varyings
+	{
+		float4 position : SV_POSITION;
+		float2 uv : TEXCOORD0;
+	};
+	Varyings vert(float3 position : POSITION, float2 uv : TEXCOORD0)
+	{
+		Varyings output;
+		output.position = float4(position + offset.xyz, 1);
+		output.uv = uv;
+		return output;
+	}
+	float4 frag(Varyings input) : SV_Target
+	{
+		return albedo.Sample(sampler_albedo, input.uv);
+	}
+	ENDHLSL
+})";
+
+static void DrawDirect(Graphics::Handle mesh, Graphics::Handle program, Graphics::TextureBinding texture, float shift = 0, bool depth = true)
+{
+	const float offset[4] = {shift, 0, 0, 0};
+	std::vector<uint8_t> data(sizeof offset);
+	memcpy(data.data(), offset, sizeof offset);
+	const auto binding = Graphics::BindMaterial(program, data, {texture});
+	Graphics::DrawOptions options;
+	options.depthTest = depth;
+	Graphics::Draw(mesh, program, options, binding);
+}
+
+static void DrawDebug(Graphics::Handle mesh, Graphics::Handle program)
+{
+	Graphics::ViewData view{};
+	Graphics::ObjectData object{};
+	for (int i = 0; i < 4; ++i)
+	{
+		view.viewProjection[i * 5] = object.objectToWorld[i * 5] = object.worldToObject[i * 5] = 1;
+	}
+	Graphics::SetView(view);
+	Graphics::Draw(mesh, program, {}, Graphics::BindMaterial(program, {}, {}), &object);
+}
+
+static void TestSkippedFrames(Graphics::Handle program)
 {
 	using namespace Graphics;
 	using Test::Fault;
@@ -171,7 +235,7 @@ static void TestSkippedFrames(Graphics::Handle program, const std::vector<uint8_
 		last = RequireFrame();
 		StreamMesh(streams[last.slot], vertices);
 		target.Begin();
-		Draw(streams[last.slot], program, {}, matrices, {});
+		DrawDirect(streams[last.slot], program, {});
 		target.End();
 		Present(last, nullptr);
 	}
@@ -190,7 +254,7 @@ static void TestSkippedFrames(Graphics::Handle program, const std::vector<uint8_
 		Handle untouched = 0;
 		StreamMesh(untouched, vertices);
 		target.Begin();
-		Draw(streams[last.slot], program, {}, matrices, {});
+		DrawDirect(streams[last.slot], program, {});
 		target.End();
 		if (untouched) throw std::runtime_error("RND-001 allocated a skipped stream");
 		Destroy(latest);
@@ -226,7 +290,7 @@ static void TestSkippedFrames(Graphics::Handle program, const std::vector<uint8_
 	if (!wrongSlot) throw std::runtime_error("RND-001 wrote another flight's stream");
 	StreamMesh(streams[resumed.slot], vertices);
 	target.Begin();
-	Draw(streams[resumed.slot], program, {}, matrices, {latest});
+	DrawDirect(streams[resumed.slot], program, {latest});
 	target.End();
 	Present(resumed, nullptr);
 	if (ReadCenter(target.GetTexture()) != pixel) throw std::runtime_error("RND-001 lost a suspended upload");
@@ -412,7 +476,7 @@ static void TestSubmissionFailures(SDL_Window* window)
 	puts("PASS RND-017 main, simulated detached tail and readback submit failures, surface and device loss");
 }
 
-static void TestReadback(Graphics::Handle program, const std::vector<uint8_t>& matrices)
+static void TestReadback(Graphics::Handle program)
 {
 	using namespace Graphics;
 	const VertexData triangle[] = {
@@ -436,7 +500,7 @@ static void TestReadback(Graphics::Handle program, const std::vector<uint8_t>& m
 		camera.Resize(w, h);
 		const auto token = RequireFrame();
 		camera.Begin();
-		Draw(mesh, program, {}, matrices, {source});
+		DrawDirect(mesh, program, {source});
 		camera.End();
 		Destroy(source);
 		Present(token, nullptr);
@@ -512,7 +576,7 @@ static void TestPanelReadback()
 	puts("PASS RND-002 odd panel crops, corners and excluded border");
 }
 
-static void TestSampling(Graphics::Handle program, const std::vector<uint8_t>& matrices)
+static void TestSampling(Graphics::Handle program)
 {
 	using namespace Graphics;
 	const VertexData triangle[] = {
@@ -531,12 +595,14 @@ static void TestSampling(Graphics::Handle program, const std::vector<uint8_t>& m
 			Destroy(CreateTexture(2, 1, texels, i % 2 == 0));
 		}
 		target.Begin();
-		Draw(mesh, program, {}, matrices, {texture});
+		DrawDirect(mesh, program, {texture});
 		target.End();
 		Destroy(texture);
 		Present(token, nullptr);
 		auto pixel = ReadCenter(target.GetTexture());
-		if (nearest ? pixel != texels[1] : (pixel & 255) != 64 || ((pixel >> 8) & 255) != 191)
+		const int red = pixel & 255, green = (pixel >> 8) & 255;
+		// The filter mixes linear light. A quarter of full brightness is 137 in sRGB.
+		if (nearest ? pixel != texels[1] : std::abs(red - 137) > 1 || std::abs(green - 225) > 1)
 		{
 			throw std::runtime_error("RND-018 sampler filter mismatch");
 		}
@@ -681,6 +747,280 @@ static void TestMinimize(SDL_Window* window)
 	puts("PASS RND-001 real minimize, suspended upload and restore");
 }
 
+static void Reject(const char* expected, const std::function<void()>& operation)
+{
+	try
+	{
+		operation();
+	}
+	catch (const std::exception& e)
+	{
+		if (strstr(e.what(), expected)) return;
+		throw std::runtime_error(std::string("Expected '") + expected + "' but got '" + e.what() + "'");
+	}
+	throw std::runtime_error(std::string("RND-005 accepted invalid data: ") + expected);
+}
+
+static std::string Replaced(std::string text, const std::string& from, const std::string& to)
+{
+	const auto at = text.find(from);
+	if (at == text.npos) throw std::runtime_error("Test source has no " + from);
+	return text.replace(at, from.size(), to);
+}
+
+static void TestShaders(const CompiledShader& direct)
+{
+	if (direct.name != "Test/Direct" || direct.program.blockSize != 16 || direct.program.uniforms.size() != 1 ||
+		direct.program.textures.size() != 1 || direct.properties.size() != 2)
+	{
+		throw std::runtime_error("Reflected layout mismatch");
+	}
+	for (auto& builtin : ShaderManager::Builtins())
+	{
+		if (ShaderCompiler::Compile(builtin.source, builtin.name).name != builtin.name) throw std::runtime_error("Built-in shader name mismatch");
+	}
+	auto reject = [&](const char* expected, const std::string& from, const std::string& to)
+	{
+		Reject(expected, [&] { ShaderCompiler::Compile(Replaced(directShader, from, to), "Direct.shader"); });
+	};
+	// Errors point at the line in the .shader file.
+	reject("Direct.shader:24", "output.uv = uv;\n		return output;", "output.uv = uv;\n		return broken;");
+	reject("input 'POSITION' must use float components", "float3 position : POSITION", "int3 position : POSITION");
+	reject("SV_Target", "float4 frag(Varyings input) : SV_Target\n	{\n		return albedo.Sample(sampler_albedo, input.uv);",
+		"int frag(Varyings input) : SV_Target\n	{\n		return 1;");
+	reject("HLSLPROGRAM", "HLSLPROGRAM", "GLSLPROGRAM");
+
+	const auto bytes = Shader::Encode(direct, directShader);
+	if (!Shader::DecodeCache(bytes, directShader) || Shader::DecodeCache(bytes, directShader + " "))
+	{
+		throw std::runtime_error("Shader cache does not follow its source");
+	}
+	if (Shader::DecodeCache("LSV1truncated", directShader)) throw std::runtime_error("Accepted a damaged shader cache");
+	for (int fault = 0; fault < 3; ++fault)
+	{
+		auto bad = direct;
+		if (fault == 0) bad.program.vertex[5] = 0;
+		if (fault == 1) bad.program.fragment = bad.program.vertex;
+		if (fault == 2) bad.properties.front().initial = TextureReference{"white"};
+		Reject("", [&] { Shader::Decode(Shader::Encode(bad)); });
+	}
+	puts("PASS RND-005 HLSL compilation, error lines, reflection, cache and damaged programs");
+}
+
+// Exercise the same Shader, Material and Renderer paths as an editor camera.
+static void TestMaterials(Graphics::Handle target)
+{
+	ShaderManager::Init(false);
+	Meshe shape{};
+	shape.vertices = {{float3(-4, -4, 0), float3::unitZ, float2(0, 0)}, {float3(4, -4, 0), float3::unitZ, float2(0, 0)},
+		{float3(0, 4, 0), float3::unitZ, float2(0, 0)}};
+	shape.indices = {0, 1, 2};
+	MeshRenderer renderer(shape);
+	auto invalid = renderer.mesh;
+	invalid.indices.back() = uint(invalid.vertices.size());
+	Reject("", [&] { MeshImporter::Validate(invalid); });
+	invalid = renderer.mesh;
+	invalid.vertices.front().normal.x = NAN;
+	Reject("", [&] { MeshImporter::Validate(invalid); });
+	Reject("", [] { MeshImporter::DecodeMesh(std::string(8, char(255))); });
+
+	auto* mesh = new ResourceMesh("test-mesh");
+	mesh->meshRenderer = new MeshRenderer(shape);
+	mesh->IncreaseRC();
+	auto draw = [&](const std::vector<const Material*>& materials, const std::vector<Graphics::LightData>& lights = {})
+	{
+		// Look at the front of the triangle, whose winding gives a +Z normal.
+		Camera camera;
+		camera.frustum.pos = float3::zero;
+		camera.frustum.front = -float3::unitZ;
+		RenderScene scene;
+		scene.lights = lights;
+		std::vector<std::unique_ptr<GameObject>> objects;
+		std::vector<size_t> visible;
+		for (auto* material : materials)
+		{
+			auto& object = objects.emplace_back(std::make_unique<GameObject>("Probe"));
+			auto* component = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
+			const float distance = 5.f + float(visible.size());
+			object->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -distance);
+			mesh->IncreaseRC();
+			component->SetResourceMesh(mesh);
+			component->SetMaterial(std::make_shared<Material>(*material));
+			visible.push_back(visible.size());
+			scene.AddMesh(component);
+		}
+		if (scene.items.size() != materials.size()) throw std::runtime_error("Test mesh has no bounds");
+		auto token = RequireFrame();
+		Graphics::BeginTarget(target);
+		Renderer::Draw(camera, float2(96, 96), scene, visible, false);
+		Graphics::EndTarget();
+		Graphics::Present(token, nullptr);
+		return Graphics::ReadCenter(target);
+	};
+	auto expect = [](uint32_t actual, uint32_t expected, const char* what)
+	{
+		for (int shift = 0; shift < 32; shift += 8)
+		{
+			if (std::abs(int(actual >> shift & 255) - int(expected >> shift & 255)) <= 1) continue;
+			char text[160];
+			snprintf(text, sizeof text, "%s: expected %08x, got %08x", what, expected, actual);
+			throw std::runtime_error(text);
+		}
+	};
+
+	Material flat("Flat", Shader::unlit);
+	flat.Set("color", float4(0.25f, 0.5f, 0.75f, 1));
+	expect(draw({&flat}), 0xffbf8040, "Colors must survive the linear round trip");
+	Material copy(flat);
+	copy.Set("color", float4(1, 0, 0, 1));
+	expect(draw({&flat}), 0xffbf8040, "A copy changed its source");
+	Reject("type Color", [&] { flat.Set("color", 1.f); });
+	const auto saved = flat.Save();
+	Material loaded;
+	loaded.Load(saved);
+	if (loaded.Save() != saved) throw std::runtime_error("Material did not survive saving");
+	auto old = saved;
+	old["Format"] = 1;
+	Reject("unsupported format", [&] { loaded.Load(old); });
+	if (loaded.Save() != saved) throw std::runtime_error("Failed load changed the material");
+
+	Material missing("Missing", "no-such-shader");
+	missing.Set("future", 0.5f);
+	expect(draw({&missing}), 0xffff00ff, "Missing shader");
+	if (missing.Problem().empty() || missing.Save().at("Properties").at("future") != 0.5f) throw std::runtime_error("Missing shader lost values");
+	missing.SetShader(Shader::unlit);
+	expect(draw({&missing}), 0xffffffff, "Repaired shader");
+	puts("PASS material color space, copies, saving, missing shader and repair");
+
+	auto glass = [](float4 color, Graphics::BlendMode blend)
+	{
+		Material material("Glass", Shader::unlit);
+		material.Set("color", color);
+		MaterialState state;
+		state.blend = blend;
+		state.depthWrite = false;
+		material.SetOverrides(state);
+		return material;
+	};
+	Material black("Black", Shader::unlit);
+	black.Set("color", float4(0, 0, 0, 1));
+	auto alpha = glass(float4(1, 1, 1, 0.5f), Graphics::BlendMode::Alpha);
+	auto additive = glass(float4(1, 0, 0, 1), Graphics::BlendMode::Additive);
+	// Transparent items draw after opaque ones, whatever their order in the scene.
+	expect(draw({&alpha, &black}), 0xffbcbcbc, "Alpha blending");
+	expect(draw({&additive, &black}), 0xff0000ff, "Additive blending");
+	auto red = glass(float4(1, 0, 0, 0.5f), Graphics::BlendMode::Alpha);
+	auto blue = glass(float4(0, 0, 1, 0.5f), Graphics::BlendMode::Alpha);
+	expect(draw({&red, &blue, &black}), 0xff8900bc, "Back-to-front transparent surfaces");
+	auto hidden = flat;
+	MaterialState cull;
+	cull.cull = Graphics::CullMode::Front;
+	hidden.SetOverrides(cull);
+	const auto front = draw({&hidden});
+	cull.cull = Graphics::CullMode::Back;
+	hidden.SetOverrides(cull);
+	const auto back = draw({&hidden});
+	if (front == back) throw std::runtime_error("Culling had no effect");
+	puts("PASS blending, draw order and culling");
+
+	Material lit("Lit");
+	lit.Set("specular", 0.f);
+	expect(draw({&lit}), 0xff000000, "Unlit scene");
+	Graphics::LightData sun{};
+	sun.direction[2] = -1;
+	sun.color[0] = sun.color[1] = sun.color[2] = 1;
+	expect(draw({&lit}, {sun}), 0xffffffff, "Directional light");
+	sun.direction[2] = 1;
+	expect(draw({&lit}, {sun}), 0xff000000, "Light from behind");
+	Graphics::LightData lamp{};
+	lamp.position[2] = -3;
+	lamp.position[3] = 1;
+	lamp.color[1] = 4;
+	lamp.color[3] = 100;
+	lamp.spot[1] = 1;
+	expect(draw({&lit}, {lamp}), 0xff00ff00, "Point light");
+	lamp.color[3] = 1;
+	expect(draw({&lit}, {lamp}), 0xff000000, "Point light range");
+	lamp.color[3] = 100;
+	lamp.spot[0] = 4;
+	lamp.spot[1] = -2;
+	lamp.direction[2] = -1;
+	expect(draw({&lit}, {lamp}), 0xff00ff00, "Inside spot cone");
+	lamp.direction[2] = 1;
+	expect(draw({&lit}, {lamp}), 0xff000000, "Outside spot cone");
+	std::vector<Graphics::LightData> lights(Graphics::maxLights, lamp);
+	sun.direction[2] = -1;
+	lights.push_back(sun);
+	expect(draw({&lit}, lights), 0xffffffff, "Directional light priority");
+	puts("PASS directional, point and spot lights and view limit");
+
+	const std::string source = Replaced(Replaced(directShader, "float4 offset;", "float4 offset;\n	float4 globalTint;"),
+		"return albedo.Sample(sampler_albedo, input.uv);", "return float4(globalTint.rgb, 1);");
+	auto* resource = new ResourceShader("0a1b2c3d");
+	const auto file = (std::filesystem::temp_directory_path() / ("lightsteam-" + std::to_string(GetCurrentProcessId()) + ".shader")).string();
+	const auto folder = std::filesystem::path(PROJECT_SHADERS);
+	const bool existed = std::filesystem::exists("Project");
+	std::filesystem::create_directories(folder);
+	auto save = [&](const std::string& text)
+	{
+		std::ofstream(file, std::ios::binary) << text;
+		return !ShaderManager::ImportToProject(resource);
+	};
+	resource->SetAssetsFile(file);
+	ResourceProperties::Instance()->resources[resource->GetUUID()] = resource;
+	Resource::NotifyChanged();
+	if (!save(source)) throw std::runtime_error("Test shader import failed: " + resource->Problem());
+	Material tinted("Tinted", resource->GetUUID());
+	Material still("Still", resource->GetUUID());
+	for (auto* material : {&tinted, &still})
+	{
+		material->Set("offset", float4(0, 0, 0.5f, 0));
+	}
+	ShaderGlobals::Set("globalTint", float4(0, 1, 0, 1));
+	expect(draw({&tinted}), 0xff00ff00, "Global value");
+	tinted.Set("globalTint", float4(0, 0, 1, 1));
+	expect(draw({&tinted}), 0xffff0000, "Material value over a global value");
+	expect(draw({&still}), 0xff00ff00, "Another material kept the global value");
+	if (save("bad shader") || resource->Problem().empty()) throw std::runtime_error("Accepted a broken shader");
+	expect(draw({&still}), 0xff00ff00, "A broken shader must keep the last working version");
+	if (!save(Replaced(source, "globalTint.rgb", "globalTint.ggg")) || !resource->Problem().empty()) throw std::runtime_error("Shader fix failed");
+	expect(draw({&still}), 0xffffffff, "Reloaded shader");
+	puts("PASS global values, broken shader fallback and reload");
+
+	const auto timed = Replaced(Replaced(source, "float4 offset;", "#include \"Lightsteam.hlsl\"\n	float4 offset;"), "globalTint.rgb", "_Time.yyy");
+	if (!save(timed)) throw std::runtime_error("Time shader failed: " + resource->Problem());
+	GameTime::Play();
+	GameTime::Pause();
+	GameTime::Tick(.25f);
+	GameTime::SampleRenderTime();
+	const uint32_t quarter = 0xff898989, threeQuarters = 0xffe1e1e1;
+	expect(draw({&still, &still, &still}), quarter, "RND-010 paused tick");
+	GameTime::Update(.1f);
+	GameTime::SampleRenderTime();
+	expect(draw({&still}), quarter, "RND-010 paused time moved");
+	{
+		GameTime::PreviewTime preview(.75f);
+		expect(draw({&still}), threeQuarters, "RND-010 simulation override");
+	}
+	expect(draw({&still}), quarter, "RND-010 restored time");
+	GameTime::Stop();
+	GameTime::SampleRenderTime();
+	puts("PASS RND-010 paused tick, repeated draws, simulation override");
+
+	mesh->DecreaseRC();
+	delete mesh;
+	const auto cache = resource->GetProjectFile();
+	ResourceProperties::Instance()->resources.erase(resource->GetUUID());
+	delete resource;
+	Resource::NotifyChanged();
+	std::filesystem::remove(file);
+	std::filesystem::remove(cache);
+	if (!existed) std::filesystem::remove_all("Project");
+	ShaderGlobals::Clear();
+	ShaderManager::Shutdown();
+	RenderProperties::Delete();
+}
+
 int VulkanTest(bool windowChurn)
 {
 	try
@@ -691,25 +1031,7 @@ int VulkanTest(bool windowChurn)
 		{
 			throw std::runtime_error("Vulkan 1.3 loader required");
 		}
-		shaderc::Compiler compiler;
-		auto spv = compiler.CompileGlslToSpv("#version 450\nvoid main(){gl_Position=vec4(0);}",
-			shaderc_vertex_shader, "probe.vert");
-		SpvReflectShaderModule module{};
-		if (spv.GetCompilationStatus() != shaderc_compilation_status_success ||
-			spvReflectCreateShaderModule((spv.cend() - spv.cbegin()) * 4, spv.cbegin(), &module) != SPV_REFLECT_RESULT_SUCCESS)
-		{
-			throw std::runtime_error("Compiler/reflection probe failed");
-		}
-		spvReflectDestroyShaderModule(&module);
-		puts("Vulkan loader, GLSL and SPIR-V reflection OK");
-		ShaderUniform uniform;
-		uniform.type = Graphics::Vec4;
-		uniform.VariableSetting();
-		if (uniform.strType != "vec4" || uniform.type != 0x8B52)
-		{
-			throw std::runtime_error("Material ABI mismatch");
-		}
-		puts("Material type compatibility OK");
+		puts("Vulkan loader OK");
 		if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
 		auto window = SDL_CreateWindow("Vulkan test", 320, 240, SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
 		if (!window) throw std::runtime_error(SDL_GetError());
@@ -753,77 +1075,11 @@ int VulkanTest(bool windowChurn)
 		auto texture = Graphics::CreateTexture(2, 2, pixels, true);
 		if (Graphics::ReadCenter(texture) != pixels[3]) throw std::runtime_error("RGBA mismatch");
 		puts("RGBA upload/readback OK");
-		auto base = Graphics::Compile(InEngineShaders::baseVertex, InEngineShaders::baseFragment);
-		auto reject = [](auto operation)
-		{
-			try
-			{
-				operation();
-			}
-			catch (const std::exception&)
-			{
-				return;
-			}
-			throw std::runtime_error("RND-005 accepted unsupported shader");
-		};
-		reject([] { Graphics::Compile("layout(location=0) in ivec3 p; void main(){gl_Position=vec4(p,1);}",
-						"layout(location=0) out vec4 c; void main(){c=vec4(1);}"); });
-		reject([] { Graphics::Compile("void main(){gl_Position=vec4(1);}",
-						"layout(location=0) out int c; void main(){c=1;}"); });
-		reject([] { Graphics::Compile("uniform int LssTime;\nvoid main(){gl_Position=vec4(LssTime);}",
-						"layout(location=0) out vec4 c; void main(){c=vec4(1);}"); });
-		for (int fault = 0; fault < 4; ++fault)
-		{
-			auto bad = base;
-			if (!fault) bad.attributes ^= 1;
-			if (fault == 1) bad.uniforms.front().offset++;
-			if (fault == 2) bad.vertex[5] = 0;
-			if (fault == 3) bad.fragment = bad.vertex;
-			reject([&] { Shader::DecodeProgram(Shader::PackProgram(bad)); });
-		}
-		auto packed = Shader::PackProgram(base);
-		auto legacy = nlohmann::json::from_cbor(packed.begin() + 4, packed.end());
-		legacy.erase("contract");
-		auto bytes = nlohmann::json::to_cbor(legacy);
-		Shader::DecodeProgram("LSV1" + std::string(bytes.begin(), bytes.end()));
-		legacy["contract"] = 3;
-		bytes = nlohmann::json::to_cbor(legacy);
-		reject([&] { Shader::DecodeProgram("LSV1" + std::string(bytes.begin(), bytes.end())); });
-		auto debug = Graphics::Compile(InEngineShaders::debugVertex, InEngineShaders::debugFragment);
-		if (base.blockSize != 192 || base.uniforms.size() != 4 || debug.blockSize != 192)
-		{
-			throw std::runtime_error("Reflected layout mismatch");
-		}
-		bool rejected = false;
-		try
-		{
-			Graphics::Compile("void main(){broken}", InEngineShaders::debugFragment);
-		}
-		catch (const std::runtime_error&)
-		{
-			rejected = true;
-		}
-		if (!rejected) throw std::runtime_error("Invalid shader accepted");
-		puts("Built-in shaders, material reflection and invalid source rejection OK");
-		auto fp64 = Graphics::Compile("void main(){gl_Position=vec4(0);}",
-			"layout(location=0) out vec4 c; void main(){double d=double(gl_FragCoord.x); c=vec4(float(d*d));}");
-		if (!Graphics::ValidateProgram(fp64).shaderFloat64 || Graphics::ValidateProgram(base).shaderFloat64)
-		{
-			throw std::runtime_error("RND-005 wrong shader requirements");
-		}
-		bool named = false;
-		try
-		{
-			Graphics::ValidateProgram(fp64, false);
-		}
-		catch (const std::runtime_error& e)
-		{
-			named = strstr(e.what(), "Fragment shader") && strstr(e.what(), "shaderFloat64");
-		}
-		if (!named) throw std::runtime_error("RND-005 missing shader feature diagnostic");
-		TestResourceFailures(base);
-		auto program = Graphics::CreateProgram(base);
-		auto lines = Graphics::CreateProgram(debug);
+		const auto direct = ShaderCompiler::Compile(directShader, "Direct.shader");
+		TestShaders(direct);
+		TestResourceFailures(direct.program);
+		auto program = Graphics::CreateProgram(direct.program);
+		auto lines = Graphics::CreateProgram(ShaderCompiler::Compile(InEngineShaders::debug, Shader::debug).program);
 		if (!program || !lines) throw std::runtime_error("Pipeline creation failed");
 		puts("Material and debug pipelines OK");
 		for (auto& vertex : vertices)
@@ -832,26 +1088,16 @@ int VulkanTest(bool windowChurn)
 		}
 		mesh = Graphics::CreateMesh(vertices, 3, indices, 3);
 		auto target = Graphics::CreateTarget(96, 96);
-		std::vector<uint8_t> matrices(192);
-		float identity[16]{};
-		identity[0] = identity[5] = identity[10] = identity[15] = 1;
-		for (int i = 0; i < 3; ++i)
-		{
-			memcpy(matrices.data() + i * 64, identity, 64);
-		}
-		TestReadback(program, matrices);
-		TestSkippedFrames(program, matrices);
-		TestSampling(program, matrices);
+		TestReadback(program);
+		TestSkippedFrames(program);
+		TestSampling(program);
 		if (windowChurn) TestMinimize(window);
 		token = RequireFrame();
 		Graphics::BeginTarget(target);
 		// Same sampler, different constants. Reusing the first draw's offset
 		// would leave the center empty even after drawing the visible triangle.
-		auto offscreen = matrices;
-		float shift = 10.f;
-		memcpy(offscreen.data() + 12 * sizeof(float), &shift, sizeof(float));
-		Graphics::Draw(mesh, program, {false, false, true, true}, offscreen, {texture});
-		Graphics::Draw(mesh, program, {false, false, true, true}, matrices, {texture});
+		DrawDirect(mesh, program, {texture}, 10);
+		DrawDirect(mesh, program, {texture});
 		Graphics::EndTarget();
 		Graphics::Present(token, nullptr);
 		if (Graphics::ReadCenter(target) != pixels[3]) throw std::runtime_error("Textured triangle mismatch");
@@ -866,10 +1112,10 @@ int VulkanTest(bool windowChurn)
 				token = RequireFrame();
 				scene.Resize(i == 0 ? 0 : 192, 96);
 				scene.Begin();
-				Graphics::Draw(mesh, lines, {false, false, true, false}, matrices, {});
+				DrawDebug(mesh, lines);
 				scene.End();
 				game.Begin();
-				Graphics::Draw(mesh, program, {false, false, true, false}, matrices, {texture});
+				DrawDirect(mesh, program, {texture});
 				game.End();
 				Graphics::Present(token, nullptr);
 			}
@@ -896,7 +1142,7 @@ int VulkanTest(bool windowChurn)
 				camera.Begin();
 				for (int draw = 0; draw < 280; ++draw)
 				{
-					Graphics::Draw(mesh, program, {false, false, false, false}, matrices, {color});
+					DrawDirect(mesh, program, {color}, 0, false);
 				}
 				camera.End();
 				Graphics::Destroy(color);
@@ -940,8 +1186,8 @@ int VulkanTest(bool windowChurn)
 		TestTexturePool();
 		TextEditor editor;
 		bool detached = false;
-		editor.SetLanguage(TextEditor::LookupLanguage("GLSL"));
-		editor.SetText("void main(){}");
+		editor.SetLanguage(TextEditor::LookupLanguage("HLSL"));
+		editor.SetText("float4 frag() : SV_Target { return 1; }");
 		for (int i = 0; i < 6; ++i)
 		{
 			SDL_Event e;
@@ -959,7 +1205,7 @@ int VulkanTest(bool windowChurn)
 			ImGui::SetNextWindowSize({300, 200});
 			ImGui::Begin("Scene");
 			ImGui::Image(Graphics::UiTexture(target), {64, 64});
-			editor.Render("GLSL");
+			editor.Render("HLSL");
 			ImGui::End();
 			if (windowChurn && i < 4)
 			{
@@ -981,110 +1227,7 @@ int VulkanTest(bool windowChurn)
 		Graphics::ShutdownUI();
 		ImGui::DestroyContext();
 		puts("SDL3, Vulkan ImGui, Scene image and shader editor OK");
-		{
-			// Exercise the same Shader, Material and MeshRenderer paths as an editor camera.
-			auto path = std::filesystem::path(SDL_GetBasePath()) / ("lightsteam-" + std::to_string(GetCurrentProcessId()) + ".shader");
-			auto file = path.string();
-			auto cache = file + ".lssbin";
-			if (std::filesystem::exists(path) || std::filesystem::exists(cache)) throw std::runtime_error("Shader test file exists");
-			auto save = [&](const std::string& text)
-			{
-				std::ofstream source(file, std::ios::binary);
-				source << text;
-				if (!source) throw std::runtime_error("Shader test file write failed");
-			};
-			save(InEngineShaders::newShaderTextFile);
-			Shader live(file.c_str(), "test");
-			std::ofstream(cache, std::ios::binary) << live.GetBinary();
-			Shader cached(file.c_str(), "cached", cache);
-			if (!cached.LoadedCache() || live.GetBinary() != cached.GetBinary()) throw std::runtime_error("Cache mismatch");
-			std::ofstream(cache, std::ios::binary) << "LSV1truncated";
-			Shader recovered(file.c_str(), "recovered", cache);
-			if (recovered.LoadedCache() || live.GetBinary() != recovered.GetBinary()) throw std::runtime_error("Shader cache recovery failed");
-			Material material;
-			material.SetShader(&live);
-			auto first = live.id;
-			save("bad shader");
-			try
-			{
-				live.Recompile(file.c_str(), "invalid");
-			}
-			catch (const std::runtime_error&)
-			{
-			}
-			if (live.id != first) throw std::runtime_error("Invalid reload replaced the pipeline");
-			auto source = InEngineShaders::newShaderTextFile;
-			auto at = source.find("FragColor = texture");
-			source.replace(at, source.find(';', at) - at, "FragColor = vec4(tint,1.0)");
-			source.insert(source.find("out vec4 FragColor"), "uniform vec3 tint;\n");
-			save(source);
-			live.Recompile(file.c_str(), "reloaded");
-			material.GetShader();
-			for (auto u : material.uniforms)
-			{
-				if (u->name == "tint") *static_cast<float3*>(u->value) = float3(0, 1, 0);
-			}
-			Camera camera;
-			camera.frustum.front = float3(0, 0, -1);
-			Meshe shape{};
-			for (auto& vertex : vertices)
-			{
-				shape.vertices.emplace_back(float3(vertex.position[0], vertex.position[1], -2), float3(0, 0, 1), float2(0, 0));
-			}
-			shape.indices = {0, 1, 2};
-			MeshRenderer renderer(shape);
-			auto invalid = renderer.mesh;
-			invalid.indices.back() = uint(invalid.vertices.size());
-			reject([&] { MeshImporter::Validate(invalid); });
-			invalid = renderer.mesh;
-			invalid.vertices.front().normal.x = NAN;
-			reject([&] { MeshImporter::Validate(invalid); });
-			reject([] { MeshImporter::DecodeMesh(std::string(8, char(255))); });
-			token = RequireFrame();
-			Graphics::BeginTarget(target);
-			renderer.LiteDraw(&material, float4x4::identity, camera.GetMatrices());
-			Graphics::EndTarget();
-			Graphics::Present(token, nullptr);
-			if (Graphics::ReadCenter(target) != 0xff00ff00) throw std::runtime_error("Hot reload draw mismatch");
-			auto timed = source;
-			timed.replace(timed.find("vec4(tint,1.0)"), 14, "vec4(LssTime,0,0,0.25)");
-			timed.insert(timed.find("out vec4 FragColor"), "uniform float LssTime;\n");
-			save(timed);
-			live.Recompile(file.c_str(), "clock");
-			GameTime::Play();
-			GameTime::Pause();
-			GameTime::Tick(.25f);
-			GameTime::SampleRenderTime();
-			auto checkClock = [&](uint32_t expected)
-			{
-				token = RequireFrame();
-				Graphics::BeginTarget(target);
-				for (int i = 0; i < 5; ++i)
-				{
-					renderer.LiteDraw(&material, float4x4::identity, camera.GetMatrices());
-				}
-				Graphics::EndTarget();
-				Graphics::Present(token, nullptr);
-				if (Graphics::ReadCenter(target) != expected) throw std::runtime_error("RND-010 incorrect time or alpha");
-			};
-			checkClock(0xff000040u);
-			GameTime::Update(.1f);
-			GameTime::SampleRenderTime();
-			checkClock(0xff000040u);
-			{
-				GameTime::PreviewTime preview(.75f);
-				checkClock(0xff0000bfu);
-			}
-			checkClock(0xff000040u);
-			GameTime::Stop();
-			GameTime::SampleRenderTime();
-			puts("PASS RND-010 paused tick, repeated draws, simulation override, opaque alpha");
-			std::filesystem::remove(path);
-			std::filesystem::remove(cache);
-			delete RenderProperties::Instance()->worldLight;
-			RenderProperties::Delete();
-			puts("Shader cache, failed/valid hot reload, material, camera and mesh OK");
-		}
+		TestMaterials(target);
 		Graphics::Shutdown();
 		if (Graphics::ValidationErrors()) throw std::runtime_error("Vulkan validation errors");
 		TestSubmissionFailures(window);
@@ -1108,6 +1251,8 @@ int VulkanTest(bool windowChurn)
 	catch (const std::exception& e)
 	{
 		fprintf(stderr, "%s\n", e.what());
+		ShaderGlobals::Clear();
+		ShaderManager::Shutdown();
 		Graphics::Shutdown();
 		SDL_Quit();
 		return 1;

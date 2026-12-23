@@ -1,5 +1,6 @@
 #include "Globals.h"
 #include "Authoring.h"
+#include "EditorHierarchy.h"
 #include "PlayerAPI.h"
 #include "PhysicsQueries.h"
 #include <set>
@@ -59,7 +60,7 @@ namespace Authoring
 		{
 			if (name == "Lightsteam.Transform") return TRANSFORM;
 			if (name == "Lightsteam.MeshRenderer") return MESH_RENDERER;
-			if (name == "Lightsteam.Material") return MATERIAL;
+			if (name == "Lightsteam.Light") return LIGHT;
 			if (name == "Lightsteam.Camera") return CAMERA;
 			for (auto shape : PhysicsQueries::shapes)
 			{
@@ -129,7 +130,8 @@ namespace Authoring
 			}
 			if (kind == "resource" && value.is_string() && value != "")
 			{
-				auto expected = type == "Lightsteam.Texture" ? RESOURCE_TYPE::TEXTURE : type == "Lightsteam.MaterialAsset" ? RESOURCE_TYPE::MATERIAL
+				auto expected = type == "Lightsteam.Texture" ? RESOURCE_TYPE::TEXTURE : type == "Lightsteam.Material" ? RESOURCE_TYPE::MATERIAL
+					: type == "Lightsteam.Shader"																		   ? RESOURCE_TYPE::SHADER
 					: type == "Lightsteam.Prefab"																		   ? RESOURCE_TYPE::PREFAB
 					: type == "Lightsteam.Mesh"																			   ? RESOURCE_TYPE::MESH
 																														   : RESOURCE_TYPE::UNKNOWN;
@@ -155,7 +157,7 @@ namespace Authoring
 						int k = c.at("Type");
 						if (o.at("UUID") == value && kind == "component" &&
 							((k == TRANSFORM && type == "Lightsteam.Transform") || (k == CAMERA && type == "Lightsteam.Camera") ||
-								(k == MATERIAL && type == "Lightsteam.Material") || (k == MESH_RENDERER && type == "Lightsteam.MeshRenderer"))) return;
+								(k == LIGHT && type == "Lightsteam.Light") || (k == MESH_RENDERER && type == "Lightsteam.MeshRenderer"))) return;
 						if (k == COLLIDERS && kind == "component")
 						{
 							for (auto& e : c.at("Entries"))
@@ -211,6 +213,8 @@ namespace Authoring
 				size_t index;
 				auto component = Locate(app.scene->Authored(), id, index);
 				if (!component) throw std::runtime_error("Missing gizmo owner");
+				auto* props = SceneProperties::Instance();
+				if (props->locked && props->locked(component->owner)) return;
 				auto& fields = component->entries[index].fields;
 				auto before = fields;
 				for (auto& [key, value] : values.items())
@@ -418,11 +422,9 @@ namespace Authoring
 	try
 	{
 		if (!Main() || scene.Playing()) return GetMode();
-		namespace fs = std::filesystem;
-		auto relative = fs::weakly_canonical(fs::absolute(path)).lexically_relative(fs::weakly_canonical(fs::absolute("Project/Scenes")));
-		if (fs::path(path).is_absolute() || relative.empty() || *relative.begin() == ".." || !path.ends_with(".sc"))
+		if (!SceneFormat::IsAssetPath(path))
 		{
-			return Error("LS400", "Choose a .sc file under Project/Scenes");
+			return Error("LS400", "Choose a .sc file under Assets");
 		}
 		if (save ? scene.SaveScene(path) : scene.LoadScene(path)) return Done();
 		auto result = Error("LS500", scene.LastError());
@@ -451,8 +453,10 @@ namespace Authoring
 		}
 		auto copy = SceneFormat::Instantiate(data, true);
 		auto fresh = copy->uuid;
+		const auto name = EditorHierarchy::UniqueName(o->parent, o->name);
+		copy->name = name;
 		o->parent->AddChildren(copy.release());
-		return {true, {{"id", fresh}}};
+		return {true, {{"id", fresh}, {"name", name}}};
 	}
 	catch (const std::exception& e)
 	{

@@ -1,11 +1,8 @@
 #include "RuntimeObjects.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
-#include "ComponentMaterial.h"
 #include "ComponentCamera.h"
 #include "ComponentMeshRenderer.h"
-#include "Material.h"
-#include "ShaderUniform.h"
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
@@ -24,12 +21,8 @@ namespace RuntimeObjects
 		void Prepare(GameObject* node, GameObject* source, Json& entries)
 		{
 			node->Init();
-			if (auto c = node->GetComponent<ComponentMaterial>(MATERIAL))
-			{
-				auto from = source ? source->GetComponent<ComponentMaterial>(MATERIAL) : nullptr;
-				if (from && from->material) c->CopyRuntime(*from->material);
-				else c->Isolate();
-			}
+			auto from = source ? source->GetComponent<ComponentMeshRenderer>(MESH_RENDERER) : nullptr;
+			if (from) node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->CopyMaterial(*from);
 			if (auto c = node->GetComponent<ComponentCamera>(CAMERA); c && source)
 			{
 				c->camera.frustum = source->GetComponent<ComponentCamera>(CAMERA)->camera.frustum;
@@ -64,29 +57,11 @@ namespace RuntimeObjects
 			throw std::runtime_error("Missing primitive resource: " + path);
 		}
 
-		void Assign(ComponentMaterial& component, const std::string& id)
-		{
-			if (id.empty())
-			{
-				if (component.isolated) delete component.material;
-				component.material = nullptr;
-				component.missingMaterial.clear();
-				return;
-			}
-			auto resource = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
-			if (!resource) throw std::runtime_error("Missing material asset.");
-			ComponentMaterial loaded(component.owner, "");
-			if (resource->GetMaterial()) resource->SetMaterialToComponent(&loaded);
-			else resource->ImportFromProject(&loaded);
-			if (!loaded.material) throw std::runtime_error("Failed to load material.");
-			component.CopyRuntime(*loaded.material);
-		}
-
 		CO_TYPE GetKind(const std::string& name)
 		{
 			if (name == "Transform") return TRANSFORM;
 			if (name == "MeshRenderer") return MESH_RENDERER;
-			if (name == "Material") return MATERIAL;
+			if (name == "Light") return LIGHT;
 			if (name == "Camera") return CAMERA;
 			throw std::runtime_error("Unknown component: " + name);
 		}
@@ -129,8 +104,7 @@ namespace RuntimeObjects
 			auto mesh = PackageAsset(shape.file);
 			auto renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 			renderer->AssignMesh(mesh);
-			auto material = static_cast<ComponentMaterial*>(object->CreateComponent(MATERIAL));
-			Assign(*material, PackageAsset(Primitives::material));
+			renderer->AssignMaterial(PackageAsset(Primitives::material));
 			PhysicsQueries::Primitive(object.get(), shape.name);
 			object->Init();
 			return object;
@@ -170,26 +144,6 @@ namespace RuntimeObjects
 			}
 			return renderer->Resource() ? renderer->Resource()->GetUUID() : "";
 		}
-		if (op == "material" || op == "uniforms")
-		{
-			auto c = o.GetComponent<ComponentMaterial>(MATERIAL);
-			if (!c) throw std::runtime_error("Material required.");
-			if (op == "material")
-			{
-				if (!value.is_null()) Assign(*c, value.get<std::string>());
-				return c->material ? c->material->uuid : "";
-			}
-			auto names = Json::array();
-			if (c->material)
-			{
-				c->material->GetShader();
-				for (auto u : c->material->uniforms)
-				{
-					names.push_back(u->name);
-				}
-			}
-			return names;
-		}
 		auto type = GetKind(key);
 		auto current = o.GetComponent(type);
 		if (op == "componentId") return current ? current->uuid : "";
@@ -206,7 +160,7 @@ namespace RuntimeObjects
 			return true;
 		}
 		if (current) throw std::runtime_error("Duplicate component: " + key);
-		if ((type == CAMERA || type == MESH_RENDERER) && !o.GetComponent(TRANSFORM)) o.CreateComponent(TRANSFORM);
+		if ((type == CAMERA || type == MESH_RENDERER || type == LIGHT) && !o.GetComponent(TRANSFORM)) o.CreateComponent(TRANSFORM);
 		auto added = o.CreateComponent(type);
 		if (!added) throw std::runtime_error("Cannot attach " + key);
 		added->Init();

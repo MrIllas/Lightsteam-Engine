@@ -24,9 +24,10 @@
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "Material.h"
-#include "ComponentMaterial.h"
+#include "Primitives.h"
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
+#include "GameConfig.h"
 
 #include "MathGeoLib/include/Math/MathFunc.h"
 
@@ -129,30 +130,9 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				go->AddChildren(meshGo);
 			}
 
-			meshGo->CreateComponent(MESH_RENDERER);
-
-			// Generate Material
-			ComponentMaterial* mat = (ComponentMaterial*)meshGo->CreateComponent(MATERIAL);
-
-			if (mat != nullptr && !matUuid.empty())
-			{
-				if (matUuid[aimesh->mMaterialIndex] != "")
-				{
-					ResourceMaterial* res = ResourceProperties::Instance()->Find<ResourceMaterial>(matUuid[aimesh->mMaterialIndex].c_str());
-
-					if (res != nullptr)
-					{
-						if (res->GetMaterial() == nullptr)
-						{
-							res->ImportFromProject(mat);
-						}
-						else
-						{
-							res->SetMaterialToComponent(mat);
-						}
-					}
-				}
-			}
+			auto* renderer = static_cast<ComponentMeshRenderer*>(meshGo->CreateComponent(MESH_RENDERER));
+			const auto& slot = matUuid[aimesh->mMaterialIndex];
+			renderer->AssignMaterial(slot.empty() ? Primitives::DefaultMaterial() : slot);
 
 			Meshe mesh;
 
@@ -186,7 +166,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				resMesh->meshRenderer = meshRenderer;
 				resource->meshes.push_back(resMesh);
 
-				meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetResourceMesh(resMesh);
+				renderer->SetResourceMesh(resMesh);
 
 				// Add Mesh to resources
 				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
@@ -295,11 +275,13 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			texture = owned.release();
 		}
 		auto name = ProjectManager::GetFilename(item->name);
-		auto material = std::make_unique<Material>(name);
-		material->SetDefaultShader(texture);
+		Material material(name);
+		material.Set("albedo", TextureReference{texture->GetUUID()});
 		auto res = std::make_unique<ResourceMaterial>(LS_UUID::Generate());
+		material.uuid = res->GetUUID();
 		res->SetAssetsFile(item->crudePath + name + ".material");
-		res->ImportToProject(material.release());
+		GameFiles::Write(res->GetAssetsFile(), material.Save().dump(4));
+		res->ImportToProject();
 		res->Save();
 		slots[i] = created[item] = res->GetUUID();
 		pool->resources.emplace(slots[i], res.get());

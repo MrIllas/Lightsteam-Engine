@@ -4,7 +4,7 @@
 
 1. Build the solution for **Release x64** and launch the Project Manager with `Lightsteam Engine.exe`. Create a project or select an existing one and choose **Edit**.
 2. Position the camera so your objects appear in the Game view. New projects include a main camera. Keep the camera component, its object and all parents active. Disabling the main camera at runtime clears the view until an eligible camera is selected. For scenes with more than one camera, select the main camera in Configuration > Game.
-3. Save your materials and shaders. Use **File > Save Scene As** to save each scene under `Project/Scenes`. **Save Scene** updates the open file.
+3. Finish material edits and save open shader files. Include shaders used only through `Shader.Find` under Additional resources. Use **File > Save Scene As** to save each scene anywhere under `Assets`. The default folder is `Assets/Scenes`. **Save Scene** updates the open file.
 4. Open **View > Settings > Project Settings**. Set the product name and optional Windows `.ico` file under **Player**. Choose the window mode, resolution and VSync under **Display**. Completed edits save automatically to `BuildSettings.json` in the project directory.
 5. Select **Build Settings** in the sidebar. **File > Build Settings** and **Ctrl+Shift+B** open this category directly. Choose **Add Open Scene** or **Add Scene**, then use **Up** and **Down** to order the list. The first checked scene starts the game. Choose an output folder.
 6. Choose **Build** or **Build and Run**. Both save settings and export the last saved scene and material files. **Show in Explorer** opens the result. Later builds get numbered folders to preserve previous exports.
@@ -12,7 +12,7 @@
 
 The editor also exposes **File > Build Game** and **File > Build and Run** (**Ctrl+B**). A build runs synchronously. Missing dependencies, broken scene hierarchies, shader compilation errors and missing main cameras appear in Build Settings and the console. Failed builds discard the temporary export.
 
-Keep your project files backed up, including `project.lightsteam`, `BuildSettings.json`, `Project/Scenes`, `Project/Materials`, source assets and asset metadata. The exported startup scene comes from the ordered build list.
+Keep your project files backed up, including `project.lightsteam`, `BuildSettings.json`, `Project/Materials` and the entire `Assets` tree with scenes and metadata. The exported startup scene comes from the ordered build list.
 
 ## Build options
 
@@ -49,7 +49,7 @@ A minimal `BuildSettings.json` looks like this.
 {
   "game": {
     "product": "My Game",
-    "scenes": ["Project/Scenes/Main.sc", "Project/Scenes/Level.sc"],
+    "scenes": ["Assets/Scenes/Main.sc", "Assets/Scenes/Level.sc"],
     "compressed": true
   },
   "output": "Builds",
@@ -70,9 +70,9 @@ My Game/
     Resources.pak
 ```
 
-The `Game_Data/GameConfig.json` file lists `shaderRequirements` for both loose and compressed games. Look up a compiled shader by its package path under `programs`. Each entry reports whether it uses `shaderFloat64`, its uniform block size in bytes and its sampled image count. The player checks the actual modules against the device before creating the pipeline. Older packages can omit this list.
+The `Game_Data/GameConfig.json` file lists `shaderRequirements` for both loose and compressed games. Look up a compiled shader by its package path under `programs`. Each entry reports its uniform block size in bytes and its sampled image count. The player checks the actual modules against the device before creating the pipeline.
 
-With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved GLSL into SPIR-V, including the built-in base shader. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
+With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved HLSL into SPIR-V with DXC and packages the built-in shaders alongside it. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
 
 The solution builds `LightsteamCore.lib`, `LightsteamPlayer.exe` and `Lightsteam Engine.exe`. The player resolves data relative to its executable, mounts the selected data source read-only, registers resources by UUID, loads the startup scene and starts game time. It normally blits the camera into the SDL window. Game Gizmos create a player ImGui context for the camera image and interactive overlays. Editor panels stay in the editor.
 

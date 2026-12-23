@@ -59,16 +59,20 @@ def scene(folder, count=0, outside=False, depth=0, alternate=False, offset=0):
         surface = asset_id(f"color-{i % 8}") if alternate else material
         node(name, parent, pose,
              {"Type": 2, "Active": True, "UUID": name + "-mesh",
-              "Model Uuid": cube["UUID"], "Mesh Uuid": mesh["Uuid"], "Normals": 0},
-             {"Type": 3, "Active": True, "UUID": name + "-mat", "Material Uuid": surface})
+              "Model Uuid": cube["UUID"], "Mesh Uuid": mesh["Uuid"], "Material Uuid": surface, "Normals": 0})
     return dict(GameObjects=objects)
+
+
+def material(uuid, name, shader, **properties):
+    return {"Format": 2, "Name": name, "UUID": uuid, "Shader": shader, "Properties": properties, "State": {}}
 
 
 def pressure(folder, count):
     """Keep 32 mesh instances fixed and vary the number of resident texture resources."""
     shader = folder / "Assets/Colors.shader"
-    source = shader.read_text().replace("uniform vec4 tint;", "uniform vec4 tint;\nuniform sampler2D image;")
-    shader.write_text(source.replace("FragColor = tint;", "FragColor = tint * texture(image, vec2(0.5));"))
+    source = shader.read_text().replace("tint (", 'image ("Image", 2D) = "white"\n        tint (')
+    source = source.replace("float4 tint;", "float4 tint;\n    Texture2D image;\n    SamplerState sampler_image;")
+    shader.write_text(source.replace("return tint;", "return tint * image.Sample(sampler_image, float2(0.5, 0.5));"))
     size = 128
     # A single mip, uncompressed RGBA8. The player reads the same bytes from the exported DDS.
     header = b"DDS " + struct.pack("<31I", 124, 0x100F, size, size, 4 * size, 0, 0, *([0] * 11),
@@ -83,20 +87,18 @@ def pressure(folder, count):
             file.write_bytes(pixels)
         save(asset.with_suffix(".dds.meta"), {"Asset Filepath": asset.relative_to(folder).as_posix(),
              "Project Filepath": path, "Name": asset.stem, "UUID": texture, "Type": 0, "Version": "1"})
-        material = asset_id(f"pressure-{i}")
-        path = f"Project/Materials/{material}.material"
+        surface = asset_id(f"pressure-{i}")
+        path = f"Project/Materials/{surface}.material"
         asset = folder / f"Assets/pressure-{i}.material"
-        fields = [{"Name": "tint", "Type": 0x8B52, "Value": [1, 1, 1, 1]},
-                  {"Name": "image", "Type": 0x8B5E, "Value": texture}]
         for file in (asset, folder / path):
-            save(file, {"UUID": material, "Name": asset.stem, "Shader Uuid": asset_id("colors"), "Uniforms": fields})
+            save(file, material(surface, asset.stem, asset_id("colors"), tint=[1, 1, 1, 1], image=texture))
         save(asset.with_suffix(".material.meta"), {"Asset Filepath": asset.relative_to(folder).as_posix(),
-             "Project Filepath": path, "Name": asset.stem, "UUID": material, "Type": 5, "Version": "1"})
-    paths = ["Project/Scenes/Main.sc", "Project/Scenes/Second.sc"]
+             "Project Filepath": path, "Name": asset.stem, "UUID": surface, "Type": 5, "Version": "1"})
+    paths = ["Assets/Scenes/Main.sc", "Assets/Scenes/Second.sc"]
     for index, path in enumerate(paths):
         data = scene(folder, 32, offset=0.1 * index)
         for i, obj in enumerate(data["GameObjects"][2:]):
-            obj["Components"][2]["Material Uuid"] = asset_id(f"pressure-{i % count}")
+            obj["Components"][1]["Material Uuid"] = asset_id(f"pressure-{i % count}")
         save(folder / path, data)
     save(folder / "BuildSettings.json", {"game": {"product": "RenderProbe", "scenes": paths, "compressed": False}})
 
@@ -113,8 +115,8 @@ def seed(folder, binaries, scripting=False):
     if scripting:
         return
     save(folder / "project.lightsteam", dict(format=1, name="RenderProbe", engineVersion="1"))
-    save(folder / "Project/Scenes/Main.sc", scene(folder))
-    save(folder / "BuildSettings.json", {"game": {"product": "RenderProbe", "scenes": ["Project/Scenes/Main.sc"]}})
+    save(folder / "Assets/Scenes/Main.sc", scene(folder))
+    save(folder / "BuildSettings.json", {"game": {"product": "RenderProbe", "scenes": ["Assets/Scenes/Main.sc"]}})
 
 
 def materials(folder):
@@ -124,26 +126,29 @@ def materials(folder):
         save(file.with_suffix(file.suffix + ".meta"), {"Asset Filepath": "Assets/" + name,
              "Project Filepath": "", "Name": file.stem, "UUID": uuid, "Type": kind, "Version": "1"})
 
-    asset("Colors.shader", asset_id("colors"), 4, """#version 410 core
-#ifdef VERTEX_PROGRAM
-layout(location=0) in vec3 position;
-uniform mat4 Projection;
-uniform mat4 View;
-uniform mat4 Model;
-void main() { gl_Position = Projection * View * Model * vec4(position,1.0); }
-#endif
-#ifdef FRAGMENT_PROGRAM
-uniform vec4 tint;
-out vec4 FragColor;
-void main() { FragColor = tint; }
-#endif
+    asset("Colors.shader", asset_id("colors"), 4, """Shader "Test/Colors"
+{
+    Properties
+    {
+        tint ("Tint", Color) = (1, 1, 1, 1)
+    }
+    HLSLPROGRAM
+    #pragma vertex vert
+    #pragma fragment frag
+    #include "Lightsteam.hlsl"
+
+    float4 tint;
+
+    float4 vert(float3 position : POSITION) : SV_POSITION { return ObjectToClipPos(position); }
+    float4 frag() : SV_Target { return tint; }
+    ENDHLSL
+}
 """)
     for i in range(8):
         name = f"color-{i}"
-        field = {"Name": "tint", "Type": 0x8B52, "String Type": "vec4",
-                 "Value": [i / 7, (7 - i) / 7, 0.25, (i % 3) / 2]}
-        asset(name + ".material", asset_id(name), 5, json.dumps({"UUID": asset_id(name), "Name": name,
-              "Shader Uuid": asset_id("colors"), "Uniforms": [field]}))
+        # Eighths survive the engine's 32-bit floats exactly.
+        tint = [i / 8, (8 - i) / 8, 0.25, (i % 3) / 2]
+        asset(name + ".material", asset_id(name), 5, json.dumps(material(asset_id(name), name, asset_id("colors"), tint=tint)))
 
 
 def main():
@@ -215,8 +220,9 @@ def main():
         (project / "ScriptingTest.fixture").write_text("scripts")
         shader_header = Path(__file__).resolve().parents[1] / "Source/BaseShaders.h"
         template = shader_header.read_text().split('newShaderTextFile = R"(', 1)[1].split(')";', 1)[0]
-        shader = template.replace("uniform sampler2D", "uniform float strength;\nuniform sampler2D")
-        shader = shader.replace("texture(texture_albedo", "strength + texture(texture_albedo")
+        shader = template.replace('albedo ("Albedo"', 'strength ("Strength", Range(0, 2)) = 0\n\t\talbedo ("Albedo"')
+        shader = shader.replace("float4 tint;", "float strength;\n\tfloat4 globalTint;\n\tfloat4 tint;")
+        shader = shader.replace("return surface;", "surface.rgb += strength * globalTint.rgb;\n\t\treturn surface;")
         (project / "Assets/Probe.shader").write_text(shader)
         (project / "Assets/Probe.material").touch()
         if run("script-test", project, "--script-test", "PASS scripted editor scene switch"):
@@ -229,7 +235,7 @@ def main():
             (project / "imgui.ini").write_text("")
             run("script-ui-test", project, "--script-ui-test", "PASS empty editor, discard and save")
     if args.suite:
-        for flag, marker in [("vulkan-test", "Shader cache, failed/valid"),
+        for flag, marker in [("vulkan-test", "SDL3, Vulkan ImGui"),
                              ("library-test --gpu", "PASS"), ("primitives-test", "Editor frames"),
                              ("history-test", "Editor frames"), ("api-test", "PASS component lifecycle"),
                              ("gizmos-test", "PASS exported game"), ("ember-test", "Editor frames")]:
@@ -248,8 +254,8 @@ def main():
         defaults = binaries / "Resources/Defaults"
         shutil.copy(defaults / "config.xml", base / "Resources")
         shutil.copy(defaults / "imgui.ini", base)
-        save(base / "Project/Scenes/Main.sc", scene(base, 3, alternate=True))
-        save(base / "Project/Scenes/Second.sc", scene(base, 3, alternate=True, offset=0.6))
+        save(base / "Assets/Scenes/Main.sc", scene(base, 3, alternate=True))
+        save(base / "Assets/Scenes/Second.sc", scene(base, 3, alternate=True, offset=0.6))
     files = {f.relative_to(base).as_posix(): digest(f) for f in base.rglob("*") if f.is_file()}
     if args.reference and files != json.loads((args.reference / "fixture.json").read_text()):
         raise SystemExit("Reference fixture changed")
@@ -262,34 +268,42 @@ def main():
         run("W1", copy("scene"), "--vulkan-scene", "Scene=1 and Game=1")
     for mode in (() if args.timing_only else ("loose", "archive", "shortcut")):
         project = copy(mode)
-        scenes = ["Project/Scenes/Main.sc", "Project/Scenes/Second.sc"]
+        scenes = ["Assets/Scenes/Main.sc", "Assets/Scenes/Second.sc"]
         if mode == "shortcut":
-            scenes = ["Project/Scenes/RoundTrip.sc"]
+            scenes = ["Assets/Scenes/RoundTrip.sc"]
         game = dict(product="RenderProbe", scenes=scenes, compressed=mode != "loose")
         save(project / "BuildSettings.json", dict(game=game))
         if mode == "shortcut":
             run("W8-shortcut", project, "--build-smoke", "Build and Run verified", LIGHTSTEAM_VERIFY_BUILD="1")
         else:
+            if mode == "loose":
+                # The shader can be renamed in source before editor metadata is refreshed.
+                source = project / "Assets/Colors.shader"
+                source.write_text(source.read_text().replace('"Test/Colors"', '"Test/Renamed"'))
             if not run("W8-" + mode, project, "--build-game", "Built "):
                 continue
             package = project / "Builds/RenderProbe"
             data = package / "Game_Data"
+            if mode == "loose":
+                database = json.loads((data / "ResourceDatabase.json").read_text())
+                if database[asset_id("colors")]["name"] != "Test/Renamed":
+                    raise RuntimeError("Export lost the declared shader name")
             requirements = json.loads((data / "GameConfig.json").read_text())["shaderRequirements"]
             programs = requirements["programs"]
-            base_program = dict(shaderFloat64=False, uniformBlockBytes=192, sampledImages=1)
-            colors = dict(shaderFloat64=False, uniformBlockBytes=208, sampledImages=0)
-            if (requirements["vulkan"] != "1.3" or programs["Shaders/Base.lssbin"] != base_program or
+            unlit = dict(uniformBlockBytes=16, sampledImages=1)
+            colors = dict(uniformBlockBytes=16, sampledImages=0)
+            if (requirements["vulkan"] != "1.3" or programs["Shaders/Unlit.lssbin"] != unlit or
                     programs[f"Shaders/{asset_id('colors')}.lssbin"] != colors or "Shaders/Gizmos.lssbin" not in programs):
                 raise RuntimeError(f"Incorrect shader requirements in {mode}: {requirements}")
             for flag in ("smoke", "verify-scene"):
                 run("W8-" + mode + "-" + flag, package, "--" + flag, "Player: 2 scenes", package / "RenderProbe.exe")
 
             if args.sweep and mode == "loose":
-                shader = data / "Shaders/Base.lssbin"
+                shader = data / "Shaders/Error.lssbin"
                 original = shader.read_bytes()
                 try:
                     shader.write_bytes(original[:10])
-                    run("W8-corrupt-shader", package, "--verify-scene", "Shaders/Base.lssbin - Invalid compiled game shader",
+                    run("W8-corrupt-shader", package, "--verify-scene", "Shaders/Error.lssbin",
                         package / "RenderProbe.exe", reject=True)
                 finally:
                     shader.write_bytes(original)
@@ -307,30 +321,30 @@ def main():
         for action in ("repair", "clear"):
             project = copy("shader-" + action)
             save(project / "BuildSettings.json", dict(game=dict(product="RenderProbe", compressed=False,
-                 scenes=["Project/Scenes/Main.sc", "Project/Scenes/Second.sc"])))
+                 scenes=["Assets/Scenes/Main.sc", "Assets/Scenes/Second.sc"])))
             path = project / "Project/Materials" / (asset_id("color-0") + ".material")
             saved = json.loads(path.read_text())
-            missing = dict(saved, **{"Shader Uuid": asset_id("lost-shader")})
+            missing = dict(saved, Shader=asset_id("lost-shader"))
             save(path, missing)
             original = digest(path)
             run("shader-missing-" + action, project, "--build-game", "Missing resource", reject=True)
             package = project / "Builds/RenderProbe"
             if digest(path) != original or package.exists():
                 raise RuntimeError("Unresolved shader export changed inputs or published a build")
-            resolved = saved if action == "repair" else dict(saved, **{"Shader Uuid": "", "Uniforms": []})
+            resolved = saved if action == "repair" else dict(saved, Shader="Lightsteam/Unlit", Properties={})
             save(path, resolved)
             if run("shader-" + action, project, "--build-game", "Built "):
                 exported = package / "Game_Data/Materials" / path.name
                 if json.loads(exported.read_text()) != resolved:
-                    raise RuntimeError("Unexpected exported shader or uniform values")
+                    raise RuntimeError("Unexpected exported shader or property values")
                 run("shader-" + action + "-player", package, "--verify-scene", "Player: 2 scenes", package / "RenderProbe.exe")
         for name, message in [("inactive-ancestor", "main camera but is disabled"),
                               ("bad-index", "Mesh index out of range"),
-                              ("changed-interface", "Uniform type mismatch"),
+                              ("changed-interface", "Material property type mismatch"),
                               ("invalid-vector", "Invalid material value")]:
             project = copy(name)
             if name == "inactive-ancestor":
-                path = project / "Project/Scenes/Main.sc"
+                path = project / "Assets/Scenes/Main.sc"
                 data = json.loads(path.read_text())
                 data["GameObjects"][0]["Active"] = False
                 save(path, data)
@@ -343,9 +357,7 @@ def main():
             else:
                 path = project / "Project/Materials" / (asset_id("color-0") + ".material")
                 data = json.loads(path.read_text())
-                data["Uniforms"][0]["Value"] = [1, 0, 0]
-                if name == "changed-interface":
-                    data["Uniforms"][0]["Type"] = 0x8B51
+                data["Properties"]["tint"] = 1 if name == "changed-interface" else [1, 0, 0]
                 save(path, data)
             original = digest(path)
             run(name, project, "--build-game", message, reject=True)
@@ -355,9 +367,9 @@ def main():
         for name, value, message in [("wrong-kind", asset_id("colors"), "Incorrect resource type"),
                                      ("missing", asset_id("gone"), "Missing resource")]:
             project = copy(name)
-            path = project / "Project/Scenes/Main.sc"
+            path = project / "Assets/Scenes/Main.sc"
             data = json.loads(path.read_text())
-            data["GameObjects"][2]["Components"][2]["Material Uuid"] = value
+            data["GameObjects"][2]["Components"][1]["Material Uuid"] = value
             save(path, data)
             original = digest(path)
             run("RND-008-" + name, project, "--build-game", message, reject=True)
@@ -367,11 +379,11 @@ def main():
             for outside in (False, True):
                 name = f"W2-{count}-{'culled' if outside else 'visible'}"
                 project = copy(name)
-                save(project / "Project/Scenes/Main.sc", scene(project, count, outside))
+                save(project / "Assets/Scenes/Main.sc", scene(project, count, outside))
                 run(name, project, "--vulkan-scene", "Scene=1 and Game=1")
         for name, changes in [("W3", dict(alternate=True)), ("W4", dict(depth=24))]:
             project = copy(name)
-            save(project / "Project/Scenes/Main.sc", scene(project, 257, **changes))
+            save(project / "Assets/Scenes/Main.sc", scene(project, 257, **changes))
             run(name, project, "--vulkan-scene", "Scene=1 and Game=1")
         for view in ("Scene", "Game"):
             project = copy("hidden-" + view)

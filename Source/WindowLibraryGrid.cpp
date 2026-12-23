@@ -107,6 +107,7 @@ void WindowLibrary::DrawTreeView(float width)
 		if (fsInstance->packagesFolder) DrawFolderNode(*fsInstance->packagesFolder);
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
+		if (currentFolder->parent && ImGui::IsWindowFocused() && DeletePressed()) pendingDelete = {currentFolder->path};
 	}
 	ImGui::EndChild();
 }
@@ -138,7 +139,7 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 
 	if (folder.parent) DragSource(entry);
 	DropTarget(folder);
-	RightClickMenu(entry);
+	RightClickMenu(entry, true);
 	if (expanded)
 	{
 		if (!folder.scanned)
@@ -178,13 +179,13 @@ void WindowLibrary::DrawBoxGrid()
 				}
 				ImGui::EndDragDropTarget();
 			}
-			if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(0))
-			{
-				ClearSelection();
-			}
 			RightClickMenu({FileType::Background, *currentFolder});
 		}
 		ImGui::EndChild();
+		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && DeletePressed())
+		{
+			pendingDelete.assign(selected.begin(), selected.end());
+		}
 	}
 	ImGui::EndChild();
 }
@@ -275,6 +276,7 @@ void WindowLibrary::DrawAssetGrid()
 	}
 	if (grid.empty())
 	{
+		box = {};
 		if (!search.empty()) ImGui::TextDisabled("No matching assets");
 		return;
 	}
@@ -317,6 +319,7 @@ void WindowLibrary::DrawAssetGrid()
 	}
 	previousColumns = columns;
 	previousRowHeight = rowHeight;
+	const ImVec2 origin = ImGui::GetCursorScreenPos();
 
 	// Expanded meshes occupy ordinary cells. Clip complete, fixed-height rows.
 	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {columnSpacing, rowSpacing});
@@ -334,6 +337,7 @@ void WindowLibrary::DrawAssetGrid()
 		}
 	}
 	ImGui::PopStyleVar();
+	UpdateBoxSelect(origin, tile, {columnSpacing, rowSpacing}, columns);
 }
 
 void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
@@ -348,6 +352,9 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	const bool clicked = ImGui::InvisibleButton("##tile", size);
 	const bool hovered = ImGui::IsItemHovered();
 	const bool toggle = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
+	// A list row is wider than its content. The space after the name starts a box selection.
+	const bool blank = zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
+	if (hovered && blank && ImGui::IsMouseClicked(0)) box.pressed = true;
 	if (!entry.mesh)
 	{
 		if (clicked) Select(grid, index);
@@ -388,7 +395,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		DrawName(label, pos + ImVec2(2, previewSize + 6), previewSize, 2);
 	}
 	ImGui::SetItemTooltip("%s", label.c_str());
-	if (entry.options.canDrag) DragSource(entry);
+	if (entry.options.canDrag && !box.pressed) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
 	if (entry.mesh) ImGui::PopID();
 	else RightClickMenu(entry);
@@ -500,6 +507,89 @@ void WindowLibrary::ClearSelection()
 {
 	selected.clear();
 	anchor.clear();
+}
+
+void WindowLibrary::BeginBoxSelect(ImVec2 origin)
+{
+	box.pressed = true;
+	box.active = false;
+	box.start = ImGui::GetIO().MouseClickedPos[0] - origin;
+	box.previous = selected;
+	box.previousAnchor = anchor;
+}
+
+void WindowLibrary::UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns)
+{
+	auto& io = ImGui::GetIO();
+	auto* window = ImGui::GetCurrentWindow();
+	// Every tile has been drawn. IsAnyItemHovered would also report an item left during the previous frame.
+	const bool empty = ImGui::IsWindowHovered() && !ImGui::GetCurrentContext()->HoveredId;
+	if (ImGui::IsMouseClicked(0) && (empty || box.pressed))
+	{
+		BeginBoxSelect(origin);
+		if (empty)
+		{
+			if (!io.KeyCtrl && !io.KeyShift) ClearSelection();
+			// Owning the mouse keeps the drag from moving an undocked window.
+			ImGui::SetActiveID(ImGui::GetID("##box"), window);
+			ImGui::FocusWindow(window);
+		}
+	}
+	if (!box.pressed) return;
+
+	const ImGuiID id = ImGui::GetID("##box");
+	const bool cancelled = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+	if (cancelled || !ImGui::IsMouseDown(0))
+	{
+		if (cancelled)
+		{
+			selected = box.previous;
+			anchor = box.previousAnchor;
+		}
+		if (ImGui::GetActiveID() == id) ImGui::ClearActiveID();
+		box = {};
+		return;
+	}
+	if (!box.active)
+	{
+		// Until the drag starts, a press on a list row can still become a click.
+		if (ImGui::GetActiveID() == id) ImGui::KeepAliveID(id);
+		if (!ImGui::IsMouseDragPastThreshold(0)) return;
+		box.active = true;
+	}
+	if (ImGui::GetActiveID() != id) ImGui::SetActiveID(id, window);
+	ImGui::KeepAliveID(id);
+
+	const ImVec2 end = io.MousePos - origin;
+	const ImRect area(ImMin(box.start, end), ImMax(box.start, end));
+	const ImVec2 cell = tile + spacing;
+	const int count = static_cast<int>(grid.size());
+	const int firstRow = std::max(0, static_cast<int>(area.Min.y / cell.y));
+	const int lastRow = std::min((count - 1) / columns, static_cast<int>(area.Max.y / cell.y));
+
+	selected.clear();
+	if (io.KeyCtrl || io.KeyShift) selected = box.previous;
+	anchor.clear();
+	for (int i = firstRow * columns; i < count && i < (lastRow + 1) * columns; ++i)
+	{
+		const ImVec2 position(i % columns * cell.x, i / columns * cell.y);
+		if (grid[i].mesh || !area.Overlaps(ImRect(position, position + tile))) continue;
+		const auto& path = grid[i].Path();
+		if (anchor.empty()) anchor = path;
+		if (io.KeyCtrl && box.previous.contains(path)) selected.erase(path);
+		else selected.insert(path);
+	}
+
+	auto* draw = ImGui::GetWindowDrawList();
+	draw->AddRectFilled(origin + area.Min, origin + area.Max, ImGui::GetColorU32(ImGuiCol_HeaderHovered, .35f));
+	draw->AddRect(origin + area.Min, origin + area.Max, ImGui::GetColorU32(ImGuiCol_HeaderActive));
+
+	// Scroll faster as the mouse moves further past the edge.
+	const float margin = ImGui::GetFontSize();
+	const float above = window->InnerRect.Min.y + margin - io.MousePos.y;
+	const float below = io.MousePos.y - window->InnerRect.Max.y + margin;
+	const float distance = above > 0 ? -above : std::max(0.f, below);
+	if (distance != 0) ImGui::SetScrollY(std::clamp(window->Scroll.y + distance * 12 * io.DeltaTime, 0.f, window->ScrollMax.y));
 }
 
 void WindowLibrary::Select(const std::vector<Entry>& entries, int index)

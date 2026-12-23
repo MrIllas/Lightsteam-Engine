@@ -1,25 +1,38 @@
 # Materials
 
-A material connects a mesh to a shader and its uniform values. **Library > New > Material** creates a material asset. Assign the asset to the object's material component in the [Inspector](../Editor/Inspector.md).
+A material is an asset that stores a [shader](Shaders.md) and its property values. **Library > New > Material** creates one with the Lightsteam/Lit shader. Assign it to the **Mesh renderer** component in the [Inspector](../Editor/Inspector.md).
 
-## Uniforms
+## Editing
 
-Choose a [shader](Shaders.md) and edit its reflected values. A sampler expects a texture. A color passed through `SetColor` expects a four-component vector. The name and type must agree with the shader declaration, including capitalization.
+Select an object to edit its material in the Inspector. Changes appear immediately, can be undone and are saved with the project. They affect every object that uses the material. Materials in Packages are read-only.
 
-## Runtime example
+A material can override the shader's blend, cull and depth write states. Switching shaders keeps values whose names the new shader does not use, so they return if you switch back.
 
-Assign a [MaterialAsset](../API/MaterialAsset.md) field in the Inspector to switch a component to another material at runtime. Setting `Material.Asset` initializes that object's private uniform values from the new asset. Use `Properties` to list the shader's reflected names.
+Legacy scenes and materials use an incompatible format. Keep backups and rebuild these assets before using them in the current engine.
 
-Inside a behaviour callback, the following example reads and increases a float uniform named `amount`. Use the getter matching the shader declaration. `HasProperty` checks only the name.
+## Scripts
+
+`MeshRenderer.SharedMaterial` returns the currently assigned material. Editing a shared asset affects every object using it. Reading `MeshRenderer.Material` creates a private copy on first use. Both properties then refer to that copy on this renderer. Play changes reset on Stop. See the [Material API](../API/Material.md) for typed accessors and render state overrides.
+
+To tint one object that uses Lightsteam/Lit, edit its private copy.
 
 ```csharp
-var material = gameObject.GetComponent<Material>();
-if (material != null && material.HasProperty("amount"))
-    material.SetFloat("amount", material.GetFloat("amount") + 0.25f);
+var renderer = gameObject.GetComponent<MeshRenderer>();
+renderer.Material.SetColor("color", Color.Red);
+renderer.Material.SetFloat("smoothness", 0.8f);
 ```
 
-If a material, shader or texture goes missing, restore the asset with its original metadata so it keeps the same UUID. Once the editor recognizes it, choose **Retry material**, **Retry shader** or **Retry texture** in the Inspector. Shader repair restores values with matching names and types and keeps unmatched entries. **Clear missing shader** returns to the built-in shader and discards the saved overrides. **Clear missing texture** removes the unresolved reference.
+To replace the surface with transparent glass, assign a new runtime material.
 
-Save authoring changes before building. Runtime overrides disappear after Stop. If a value has no effect, verify that the shader reads it, that compilation succeeded and that the object uses the intended material.
+```csharp
+var renderer = gameObject.GetComponent<MeshRenderer>();
+var glass = new Material(Shader.Find("Lightsteam/Unlit"));
+glass.Blend = BlendMode.Alpha;
+glass.Color = new Color(0.6f, 0.8f, 1f, 0.4f);
+glass.DepthWrite = false;
+renderer.SharedMaterial = glass;
+```
 
-[Material API](../API/Material.md) · [MeshRenderer](../API/MeshRenderer.md)
+A setter fails if the shader has no property with that name or the type does not match. Check with `HasProperty`.
+
+[Shaders](Shaders.md) · [MeshRenderer](../API/MeshRenderer.md)

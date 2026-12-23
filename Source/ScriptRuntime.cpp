@@ -8,15 +8,14 @@
 #include "ModuleInput.h"
 #include "ModuleResources.h"
 #include "ModuleCamera3D.h"
-#include "ComponentMaterial.h"
+#include "ComponentLight.h"
+#include "ComponentMeshRenderer.h"
 #include "ComponentScript.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "MeshImporter.h"
-#include "Material.h"
-#include "ShaderUniform.h"
-#include "Shader.h"
+#include "RuntimeMaterials.h"
 #include "Graphics.h"
 #include "imgui.h"
 #include <set>
@@ -245,81 +244,6 @@ namespace Scripts
 			return {{"X", q.x}, {"Y", q.y}, {"Z", q.z}, {"W", q.w}};
 		}
 
-		Json Uniform(Material& mat, const std::string& name, const Json& value)
-		{
-			auto shader = mat.GetShader();
-			auto index = shader ? shader->UniformIndex(name) : mat.uniforms.size();
-			if (index < mat.uniforms.size() && mat.uniforms[index]->name == name)
-			{
-				auto u = mat.uniforms[index];
-				if (!value.is_null()) ShaderUniform::Validate({{"Type", u->type}, {"Name", name}, {"Value", value}});
-				auto scalar = [&](auto* field) -> Json
-				{
-					using T = std::remove_pointer_t<decltype(field)>;
-					if (value.is_null()) return *field;
-					if (std::is_same_v<T, bool> ? !value.is_boolean() : std::is_integral_v<T> ? !value.is_number_integer()
-																							  : !value.is_number())
-					{
-						throw std::runtime_error("Wrong shader parameter type: " + name);
-					}
-					if constexpr (std::is_same_v<T, unsigned>)
-					{
-						if (value.get<int64_t>() < 0) throw std::runtime_error("Expected unsigned shader parameter");
-					}
-					*field = value.get<T>();
-					return true;
-				};
-				auto vectorField = [&](auto* field, int count) -> Json
-				{
-					if (value.is_null())
-					{
-						auto data = Json::array();
-						for (int i = 0; i < count; ++i)
-						{
-							data.push_back((*field)[i]);
-						}
-						return data;
-					}
-					if (!value.is_array() || value.size() != count) throw std::runtime_error("Wrong shader parameter type: " + name);
-					std::remove_pointer_t<decltype(field)> next;
-					for (int i = 0; i < count; ++i)
-					{
-						next[i] = value.at(i).get<float>();
-					}
-					*field = next;
-					return true;
-				};
-				switch (u->type)
-				{
-					case Graphics::Float: return scalar(static_cast<float*>(u->value));
-					case Graphics::Double: return scalar(static_cast<double*>(u->value));
-					case Graphics::Int: return scalar(static_cast<int*>(u->value));
-					case Graphics::UInt: return scalar(static_cast<unsigned*>(u->value));
-					case Graphics::Bool: return scalar(static_cast<bool*>(u->value));
-					case Graphics::Vec2: return vectorField(static_cast<float2*>(u->value), 2);
-					case Graphics::Vec3: return vectorField(static_cast<float3*>(u->value), 3);
-					case Graphics::Vec4: return vectorField(static_cast<float4*>(u->value), 4);
-				}
-
-				nlohmann::JsonData saved;
-				saved.data = u->GetJSON();
-				if (value.is_null()) return saved.data.at("Value");
-				if (u->type == Graphics::Mat4 || !value.is_string()) throw std::runtime_error("Wrong shader parameter type: " + name);
-				if (u->IsTexture() && value != "")
-				{
-					auto& pool = ResourceProperties::Instance()->resources;
-					if (!pool.contains(value) || pool.at(value)->GetType() != RESOURCE_TYPE::TEXTURE)
-					{
-						throw std::runtime_error("Missing texture");
-					}
-				}
-				saved.data["Value"] = value;
-				u->SetJSON(saved, false);
-				return true;
-			}
-			throw std::runtime_error("Unknown shader parameter: " + name);
-		}
-
 		Json Process(const Json& r)
 		{
 			if (!app || thread != std::this_thread::get_id()) throw std::runtime_error("Engine thread required");
@@ -335,7 +259,7 @@ namespace Scripts
 				else if (key == "warning") level = LOG_TYPE::ATTENTION;
 				else if (key == "success") level = LOG_TYPE::SUCCESS;
 				else if (key == "print") level = LOG_TYPE::NONE;
-				LOG(level, "%s", text.c_str());
+				LOG_GAME(level, "%s", text.c_str());
 				if (messages.size() >= 256) messages.erase(messages.begin());
 				auto message = r;
 				message["code"] = op == "fault" ? "LS600" : "LSLOG";
@@ -462,6 +386,13 @@ namespace Scripts
 				collect(collect, Root());
 				return ids;
 			}
+			if (op == "ambient")
+			{
+				auto& ambient = Root()->ambient;
+				if (set) ambient = {value.at(0), value.at(1), value.at(2)};
+				return Json::array({ambient.x, ambient.y, ambient.z});
+			}
+			if (op != "material" && RuntimeMaterials::Process(op, id, key, value, result)) return result;
 			if (op == "resources" || op == "resourceName") return RuntimeObjects::Resources(op, id);
 			if (op == "scene") return std::filesystem::path(app->scene->CurrentPath()).stem().string();
 			if (op == "load")
@@ -593,7 +524,7 @@ namespace Scripts
 				return ids;
 			}
 			if (op == "componentId" || op == "enabled" || op == "addComponent" || op == "removeComponent" || op == "mesh" ||
-				op == "material" || op == "uniforms" || op == "attach" || op == "detach")
+				op == "attach" || op == "detach")
 			{
 				return RuntimeObjects::ParseComponent(*o, op, key, value);
 			}
@@ -677,11 +608,20 @@ namespace Scripts
 				}
 				return f.verticalFov * RADTODEG;
 			}
-			if (op == "uniform")
+			if (op == "material")
 			{
-				auto c = o->GetComponent<ComponentMaterial>(MATERIAL);
-				if (!c || !c->material) throw std::runtime_error("Material required");
-				return Uniform(*c->material, key, value);
+				auto c = o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				if (!c) throw std::runtime_error("MeshRenderer required");
+				// A private copy would change the authored scene.
+				if (editFields && key == "own") throw std::runtime_error("Use SharedMaterial during Edit gizmo callbacks");
+				return RuntimeMaterials::ProcessRenderer(*c, key, value);
+			}
+			if (op == "light")
+			{
+				auto c = o->GetComponent<ComponentLight>(LIGHT);
+				if (!c) throw std::runtime_error("Light required");
+				if (set) c->settings.Set(key, value);
+				return c->settings.Save().at(key);
 			}
 			if (auto t = o->GetComponent<ComponentTransform>(TRANSFORM)) return Transform(*t, op, value);
 			throw std::runtime_error("Transform required");
@@ -919,6 +859,8 @@ namespace Scripts
 		Json entries = Json::array();
 		Visit(Root(), [&](GameObject* o)
 		{
+			auto* props = SceneProperties::Instance();
+			if (props->hidden && props->hidden(o)) return;
 			if (auto c = o->GetComponent<ComponentScript>(SCRIPT))
 			{
 				for (auto& e : c->entries)
@@ -977,7 +919,6 @@ namespace Scripts
 		Json entries = Json::array();
 		Visit(Root(), [&](GameObject* o)
 		{
-			if (auto c = o->GetComponent<ComponentMaterial>(MATERIAL)) c->Isolate();
 			if (auto c = o->GetComponent<ComponentScript>(SCRIPT))
 			{
 				for (auto& entry : c->entries)
@@ -1057,6 +998,7 @@ namespace Scripts
 			}
 		}
 		Discard();
+		RuntimeMaterials::Reset();
 		PlayerAPI::Reset();
 		app = nullptr;
 		ending = false;

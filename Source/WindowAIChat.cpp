@@ -241,6 +241,7 @@ namespace
 	std::string LiveAction(const Step& step)
 	{
 		auto& op = step.action;
+		if (op == "procedure") return std::format("Applying {} scene edits", step.operations.size());
 		if (op == "compile") return "Checking compilation";
 		if (op == "publish_scripts") return "Compiling and loading scripts into the editor";
 		if (op == "search_docs" || op == "code_api") return "Looking up the API";
@@ -272,6 +273,7 @@ namespace
 		if (op == "play" || op == "resume" || op == "tick" || op == "stop" || op == "pause" ||
 			op == "game_state" || op == "logs") return "Game checks";
 		if (op == "screenshot" || op == "show_screenshot") return "Screenshots";
+		if (op == "procedure") return "Scene procedure";
 		if (op == "investigate") return "Research";
 		if (op == "deliver_file" || op == "generate_image") return "Generated files";
 		return "Editor actions";
@@ -542,6 +544,7 @@ WindowAIChat::WindowAIChat(ModuleAI& module, std::function<void()> openConfigura
 {
 	name = Title;
 	composer.context.configure = configure;
+	composer.attachButton = [this](float size) { browser.AttachButton(size); };
 }
 
 void WindowAIChat::Start()

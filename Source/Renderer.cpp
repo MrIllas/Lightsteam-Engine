@@ -4,13 +4,17 @@
 
 #include "GameObject.h"
 #include "ComponentMeshRenderer.h"
-#include "ShaderManager.h"
+#include "ComponentLight.h"
+#include "GameTime.h"
+#include "Material.h"
+#include "ResourceMesh.h"
 
 #include "FrameBuffer.h"
 #include "ModuleCamera3D.h"
 #include "ModuleRenderer3D.h"
 
-using namespace ShaderManager;
+#include <algorithm>
+#include <functional>
 
 Renderer::Renderer(float2 size, Camera* camera)
 {
@@ -42,18 +46,154 @@ void Renderer::Resize(float2 size)
 	this->size = size;
 }
 
-void Renderer::Collect(GameObject* node, std::vector<RenderItem>& items)
+void RenderScene::Clear()
 {
-	if (!node || !node->active) return;
-	if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
-	{
-		RenderItem item;
-		item.component = mesh;
-		if (mesh->Bounds(item.pose, item.bounds)) items.push_back(item);
-	}
+	items.clear();
+	lights.clear();
+}
+
+void RenderScene::AddMesh(ComponentMeshRenderer* mesh, const float4x4* pose)
+{
+	RenderItem item;
+	item.component = mesh;
+	if (mesh->Bounds(item.pose, item.bounds, pose)) items.push_back(item);
+}
+
+void RenderScene::AddLight(const ComponentLight& light, const float4x4* pose)
+{
+	Graphics::LightData data;
+	if (light.Describe(data, pose)) lights.push_back(data);
+}
+
+static void CollectNode(GameObject* node, RenderScene& scene, const std::function<bool(GameObject*)>& exclude)
+{
+	if (!node->active || (exclude && exclude(node))) return;
+	if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh);
+	if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light);
 	for (auto* child : node->children)
 	{
-		Collect(child, items);
+		CollectNode(child, scene, exclude);
+	}
+}
+
+void Renderer::Collect(GameObject* root, RenderScene& scene, const std::function<bool(GameObject*)>& exclude)
+{
+	scene.Clear();
+	if (!root) return;
+	scene.ambient = root->ambient;
+	CollectNode(root, scene, exclude);
+}
+
+static float DistanceSquared(const Graphics::LightData& light, const float3& position)
+{
+	return float3(light.position[0], light.position[1], light.position[2]).DistanceSq(position);
+}
+
+static Graphics::ViewData DescribeView(Camera& camera, float2 size, const RenderScene& scene)
+{
+	Graphics::ViewData view{};
+	const float4x4 viewMatrix = float4x4(camera.frustum.ViewMatrix());
+	// Vulkan clips depth from 0 to w. The camera produces -w to w.
+	const float4x4 depthRange(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5f, 0.5f, 0, 0, 0, 1);
+	const float4x4 projection = depthRange * camera.frustum.ProjectionMatrix();
+	// Shaders store matrices by column and MathGeoLib stores them by row.
+	memcpy(view.view, viewMatrix.Transposed().ptr(), sizeof view.view);
+	memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
+	memcpy(view.viewProjection, (projection * viewMatrix).Transposed().ptr(), sizeof view.viewProjection);
+
+	const float time = GameTime::RenderTime();
+	const float times[4] = {time / 20, time, time * 2, time * 3};
+	memcpy(view.time, times, sizeof times);
+	const float3 position = camera.frustum.pos;
+	const float positions[4] = {position.x, position.y, position.z, 1};
+	memcpy(view.cameraPosition, positions, sizeof positions);
+	const float screen[4] = {size.x, size.y, 1 + 1 / size.x, 1 + 1 / size.y};
+	memcpy(view.screen, screen, sizeof screen);
+	const float4 ambient = ShaderValues::ToLinear(float4(scene.ambient, 1));
+	memcpy(view.ambient, ambient.ptr(), sizeof view.ambient);
+
+	auto lights = scene.lights;
+	if (lights.size() > Graphics::maxLights)
+	{
+		std::ranges::stable_sort(lights, [&](auto& a, auto& b)
+		{
+			const bool directionalA = a.position[3] == 0, directionalB = b.position[3] == 0;
+			if (directionalA || directionalB) return directionalA && !directionalB;
+			return DistanceSquared(a, position) < DistanceSquared(b, position);
+		});
+		lights.resize(Graphics::maxLights);
+	}
+	std::ranges::copy(lights, view.lights);
+	view.lightCount[0] = uint32_t(lights.size());
+	return view;
+}
+
+void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool debug)
+{
+	if (visible.empty()) return;
+	// Shown when an object has no usable material.
+	static Material missing("Missing", Shader::error);
+
+	struct Call
+	{
+		const RenderItem* item;
+		std::shared_ptr<Material> material;
+		float distance;
+	};
+	Graphics::SetView(DescribeView(camera, size, scene));
+	const bool wireframe = RenderProperties::Instance()->wireframe;
+	auto describeObject = [](const RenderItem& item)
+	{
+		// The pose is already stored by column.
+		Graphics::ObjectData object;
+		float4x4 inverse = item.pose;
+		if (!inverse.Inverse()) inverse = float4x4::identity;
+		memcpy(object.objectToWorld, item.pose.ptr(), sizeof object.objectToWorld);
+		memcpy(object.worldToObject, inverse.ptr(), sizeof object.worldToObject);
+		return object;
+	};
+	auto draw = [&](const RenderItem& item, Material& material)
+	{
+		const auto& prepared = material.Prepare();
+		Graphics::DrawOptions options;
+		options.state = prepared.state;
+		options.wireframe = wireframe;
+		const auto object = describeObject(item);
+		Graphics::Draw(item.component->Resource()->meshRenderer->Geometry(), prepared.program, options, prepared.binding, &object);
+	};
+
+	std::vector<Call> transparent;
+	for (auto index : visible)
+	{
+		auto& item = scene.items[index];
+		auto material = item.component->GetSharedMaterial();
+		if (material && material->GetShader() && material->Transparent())
+		{
+			transparent.push_back({&item, material, item.bounds.CenterPoint().DistanceSq(camera.frustum.pos)});
+		}
+		else draw(item, material ? *material : missing);
+	}
+	if (debug)
+	{
+		static Material lines("Debug", Shader::debug);
+		const auto& prepared = lines.Prepare();
+		Graphics::DrawOptions options;
+		options.lines = true;
+		for (auto index : visible)
+		{
+			auto& item = scene.items[index];
+			const auto object = describeObject(item);
+			for (auto geometry : item.component->Resource()->meshRenderer->DebugGeometry(item.component->Normals()))
+			{
+				Graphics::Draw(geometry, prepared.program, options, prepared.binding, &object);
+			}
+		}
+	}
+	// Blending needs the farthest object first.
+	std::ranges::stable_sort(transparent, std::greater{}, &Call::distance);
+	for (auto& call : transparent)
+	{
+		draw(*call.item, *call.material);
 	}
 }
 
@@ -85,8 +225,9 @@ static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vect
 	}
 }
 
-void Renderer::Render(bool game, bool valid, const std::vector<RenderItem>& items)
+void Renderer::Render(bool game, bool valid, const RenderScene& scene)
 {
+	const auto& items = scene.items;
 	RenderTrace::Scope timing{game ? "game" : "scene"};
 	meshes.clear();
 	cleanMeshes.clear();
@@ -103,24 +244,15 @@ void Renderer::Render(bool game, bool valid, const std::vector<RenderItem>& item
 		RenderTrace::counts.candidates += items.size();
 		RenderTrace::counts.visible += meshes.size();
 	}
-	auto draw = [&](Camera* camera, const std::vector<size_t>& indices)
-	{
-		const auto matrices = camera->GetMatrices();
-		for (auto index : indices)
-		{
-			auto& item = items[index];
-			item.component->Render(BaseShader(), DebugShader(), matrices, game, &item.pose);
-		}
-	};
 	if (!game && cleanTarget)
 	{
 		if (cleanCamera) Cull(*cleanCamera, items, cleanMeshes);
 		Graphics::BeginTarget(cleanTarget);
-		draw(cleanCamera ? cleanCamera : owner, cleanCamera ? cleanMeshes : meshes);
+		Draw(cleanCamera ? *cleanCamera : *owner, cleanSize, scene, cleanCamera ? cleanMeshes : meshes, true);
 		Graphics::EndTarget();
 	}
 	frameBuffer->Begin(meshes.empty() && !Gizmos::HasGeometry(game));
-	draw(owner, meshes);
+	Draw(*owner, size, scene, meshes, !game);
 	Gizmos::Render(game);
 	frameBuffer->End();
 }

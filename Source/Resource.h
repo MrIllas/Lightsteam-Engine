@@ -59,6 +59,15 @@ public:
 	virtual void CleanInstance();
 	virtual void PlanDelete() {}
 
+	// Lookups by UUID can be cached until this number changes.
+	static uint64_t Changes() { return changes; }
+	static void NotifyChanged() { ++changes; }
+	// Tells apart two resources that had the same UUID or address.
+	const uint64_t serial;
+
+private:
+	static uint64_t changes;
+
 protected:
 	virtual nlohmann::JsonData SaveUnique(nlohmann::JsonData data);
 	virtual void LoadUnique(nlohmann::JsonData data);

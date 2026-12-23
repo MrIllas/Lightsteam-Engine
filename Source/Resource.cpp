@@ -1,6 +1,8 @@
 #include "Resource.h"
 
-Resource::Resource(std::string uuid, RESOURCE_TYPE type)
+uint64_t Resource::changes = 1;
+
+Resource::Resource(std::string uuid, RESOURCE_TYPE type) : serial(++changes)
 {
 	this->uuid = uuid;
 	this->type = type;
@@ -9,6 +11,7 @@ Resource::Resource(std::string uuid, RESOURCE_TYPE type)
 Resource::~Resource()
 {
 	CleanInstance();
+	NotifyChanged();
 }
 
 RESOURCE_TYPE Resource::GetType() const

@@ -1,208 +1,256 @@
 #include "Material.h"
-#include <algorithm>
-#include <set>
-
-#include "ModuleResources.h"
-#include "ResourceMaterial.h"
-#include "ResourceShader.h"
+#include "Resource.h"
+#include "ShaderGlobals.h"
 #include "ShaderManager.h"
+#include "TextureLease.h"
 
-#include "ProjectManager.h"
+#include <algorithm>
+#include <stdexcept>
 
-#include "Shader.h"
-#include "ShaderUniform.h"
-#include "ResourceTexture.h"
-#include "TextureImporter.h"
-
-Material::Material(std::string name)
+namespace
 {
-	this->name = name;
-}
+	using Graphics::FieldType;
+	constexpr const char* blendNames[] = {"Opaque", "Alpha", "Premultiplied", "Additive", "AlphaAdditive", "Multiply"};
+	constexpr const char* cullNames[] = {"Off", "Front", "Back"};
 
-Material::~Material()
-{
-	if (shader && !shader->uuid.empty())
+	template<size_t count>
+	uint32_t FindName(const char* const (&names)[count], const std::string& name)
 	{
-		if (auto* previous = ResourceProperties::Instance()->Find<ResourceShader>(shader->uuid.c_str()))
+		auto it = std::ranges::find(names, name);
+		if (it != std::end(names)) return uint32_t(it - names);
+		std::string expected;
+		for (auto* option : names)
 		{
-			previous->RemoveShaderFromMat(this);
+			expected += expected.empty() ? option : std::string(", ") + option;
 		}
+		throw std::runtime_error("Unknown value '" + name + "'. Use " + expected + ".");
 	}
-	CleanUniforms();
+
+	template<class T>
+	void Store(uint8_t* target, const T& value)
+	{
+		memcpy(target, &value, sizeof value);
+	}
+
+	// Returns false when the value cannot fill a uniform of this type.
+	bool WriteField(uint8_t* target, FieldType type, const ShaderValue& value)
+	{
+		if (type == FieldType::Matrix)
+		{
+			auto* matrix = std::get_if<float4x4>(&value);
+			if (matrix) memcpy(target, matrix->Transposed().ptr(), 64);
+			return matrix != nullptr;
+		}
+		if (type == FieldType::Float2 || type == FieldType::Float3 || type == FieldType::Float4)
+		{
+			auto* vector = std::get_if<float4>(&value);
+			const size_t count = size_t(type) - size_t(FieldType::Float2) + 2;
+			if (vector) memcpy(target, vector->ptr(), count * sizeof(float));
+			return vector != nullptr;
+		}
+		auto* number = std::get_if<float>(&value);
+		auto* integer = std::get_if<int>(&value);
+		if (!number && !integer) return false;
+		if (type == FieldType::Float) Store(target, number ? *number : float(*integer));
+		else Store(target, number ? int(*number) : *integer);
+		return true;
+	}
 }
 
-Shader* Material::GetShader()
+const char* MaterialFormat::BlendName(Graphics::BlendMode mode)
 {
-	if (shader && shader->id != layoutID) SetShader(shader);
+	return blendNames[size_t(mode)];
+}
+
+const char* MaterialFormat::CullName(Graphics::CullMode mode)
+{
+	return cullNames[size_t(mode)];
+}
+
+Graphics::BlendMode MaterialFormat::ParseBlend(const std::string& name)
+{
+	return Graphics::BlendMode(FindName(blendNames, name));
+}
+
+Graphics::CullMode MaterialFormat::ParseCull(const std::string& name)
+{
+	return Graphics::CullMode(FindName(cullNames, name));
+}
+
+Material::Material(std::string name, std::string shader) : name(std::move(name)), shaderId(std::move(shader))
+{
+}
+
+void Material::SetShader(const std::string& id)
+{
+	if (id.empty()) throw std::runtime_error("Select a shader.");
+	shaderId = id;
+	shaderLookup = 0;
+	changed = true;
+}
+
+Shader* Material::GetShader() const
+{
+	if (shaderLookup != Resource::Changes())
+	{
+		shader = ShaderManager::Find(shaderId);
+		// Loading can change the resources, so read the number afterwards.
+		shaderLookup = Resource::Changes();
+	}
 	return shader;
 }
 
-void Material::CleanUniforms()
+std::string Material::Problem() const
 {
-	for (int i = 0; i < uniforms.size(); ++i)
-	{
-		RELEASE(uniforms[i]);
-	}
-	uniforms.clear();
+	return GetShader() ? "" : ShaderManager::Problem(shaderId);
 }
 
-void Material::SetDefaultShader(ResourceTexture* resource)
+bool Material::Has(const std::string& name) const
 {
-	SetShader(ShaderManager::BaseShader());
-	if (!resource) return;
-	for (auto* u : uniforms)
+	auto* current = GetShader();
+	return current && current->Uses(name);
+}
+
+std::optional<ShaderValue> Material::Get(const std::string& name) const
+{
+	auto* current = GetShader();
+	auto* property = current ? current->FindProperty(name) : nullptr;
+	auto it = values.find(name);
+	if (it != values.end() && (!property || ShaderValues::Accepts(property->type, it->second))) return it->second;
+	if (property) return property->initial;
+	return std::nullopt;
+}
+
+void Material::Set(const std::string& name, const ShaderValue& value)
+{
+	if (name.empty()) throw std::runtime_error("A material property needs a name.");
+	auto* current = GetShader();
+	auto* property = current ? current->FindProperty(name) : nullptr;
+	if (property && !ShaderValues::Accepts(property->type, value))
 	{
-		if (u->IsTexture())
+		throw std::runtime_error("Material property '" + name + "' has type " + ShaderValues::TypeName(property->type) + ".");
+	}
+	auto it = values.find(name);
+	if (it != values.end() && ShaderValues::Equal(it->second, value)) return;
+	auto* texture = std::get_if<TextureReference>(&value);
+	if (texture) textures[name] = std::make_shared<TextureLease>(texture->id);
+	else textures.erase(name);
+	values[name] = value;
+	changed = true;
+}
+
+void Material::Reset(const std::string& name)
+{
+	values.erase(name);
+	textures.erase(name);
+	changed = true;
+}
+
+void Material::SetOverrides(const MaterialState& state)
+{
+	overrides = state;
+	changed = true;
+}
+
+Graphics::RenderState Material::State() const
+{
+	auto* current = GetShader();
+	if (!current) return {};
+	auto state = current->State();
+	state.blend = overrides.blend.value_or(state.blend);
+	state.cull = overrides.cull.value_or(state.cull);
+	state.depthWrite = overrides.depthWrite.value_or(state.depthWrite);
+	return state;
+}
+
+nlohmann::ordered_json Material::Save() const
+{
+	nlohmann::ordered_json data = {{"Format", MaterialFormat::version}, {"Name", name}, {"UUID", uuid}, {"Shader", shaderId}};
+	data["Properties"] = nlohmann::ordered_json::object();
+	for (auto& [key, value] : values)
+	{
+		if (!std::holds_alternative<float4x4>(value)) data["Properties"][key] = ShaderValues::Write(value);
+	}
+	data["State"] = nlohmann::ordered_json::object();
+	if (overrides.blend) data["State"]["Blend"] = MaterialFormat::BlendName(*overrides.blend);
+	if (overrides.cull) data["State"]["Cull"] = MaterialFormat::CullName(*overrides.cull);
+	if (overrides.depthWrite) data["State"]["ZWrite"] = *overrides.depthWrite;
+	return data;
+}
+
+void Material::Load(const nlohmann::ordered_json& data)
+{
+	if (!data.is_object()) throw std::runtime_error("Invalid material.");
+	if (data.value("Format", 0) != MaterialFormat::version)
+	{
+		throw std::runtime_error("This material uses an unsupported format. Create a new material.");
+	}
+	Material next(data.at("Name"), data.at("Shader"));
+	next.uuid = data.at("UUID");
+	if (next.shaderId.empty()) throw std::runtime_error("The material has no shader.");
+	for (auto& [key, saved] : data.at("Properties").items())
+	{
+		const auto value = ShaderValues::Read(saved);
+		if (auto* texture = std::get_if<TextureReference>(&value)) next.textures[key] = std::make_shared<TextureLease>(texture->id);
+		next.values.emplace(key, value);
+	}
+	auto& state = data.at("State");
+	if (state.contains("Blend")) next.overrides.blend = MaterialFormat::ParseBlend(state.at("Blend"));
+	if (state.contains("Cull")) next.overrides.cull = MaterialFormat::ParseCull(state.at("Cull"));
+	if (state.contains("ZWrite")) next.overrides.depthWrite = state.at("ZWrite").get<bool>();
+	*this = std::move(next);
+}
+
+void Material::WriteUniforms(const Shader& current, std::vector<uint8_t>& block) const
+{
+	for (auto& field : current.Program().uniforms)
+	{
+		auto* target = block.data() + field.offset;
+		auto* property = current.FindProperty(field.name);
+		const bool color = property && property->type == PropertyType::Color;
+		auto write = [&](const ShaderValue& value)
 		{
-			nlohmann::JsonData saved;
-			saved.data = u->GetJSON();
-			saved.data["Value"] = resource->GetUUID();
-			u->SetJSON(saved);
-		}
+			auto* vector = std::get_if<float4>(&value);
+			return WriteField(target, field.type, color && vector ? ShaderValue(ShaderValues::ToLinear(*vector)) : value);
+		};
+		auto own = values.find(field.name);
+		if (own != values.end() && write(own->second)) continue;
+		if (property) write(property->initial);
+		else if (auto global = ShaderGlobals::Get(field.name)) write(*global);
 	}
 }
 
-void Material::LoseShader(const std::string& id)
+Graphics::TextureBinding Material::FindTexture(const Shader& current, const std::string& name)
 {
-	auto values = SerializedUniforms();
-	SetShader(ShaderManager::BaseShader());
-	retained.swap(values);
-	missingShader = id;
+	auto* property = current.FindProperty(name);
+	auto own = textures.find(name);
+	Graphics::TextureBinding result;
+	if (own != textures.end()) result = own->second->Binding();
+	else if (property) result = TextureLease::Builtin(std::get<TextureReference>(property->initial).id);
+	else if (auto global = ShaderGlobals::Texture(name)) result = global->Binding();
+	return result.texture ? result : TextureLease::Builtin("white");
 }
 
-void Material::SetShader(Shader* next)
+const MaterialDraw& Material::Prepare()
 {
-	const bool restoring = next && !missingShader.empty() && next->uuid == missingShader;
-	const bool reloading = next && next == shader && layoutID != next->id && missingShader.empty();
-	std::vector<nlohmann::ordered_json> saved;
-	if (restoring || reloading) saved = SerializedUniforms();
-	std::vector<ShaderUniform*> fields;
-	try
+	auto* current = GetShader();
+	const bool usable = current != nullptr;
+	if (!usable) current = ShaderManager::Find(Shader::error);
+	const bool valid = Graphics::IsBound(draw.binding) && draw.program == current->Handle() && !changed &&
+		globalsRevision == ShaderGlobals::Revision() && shaderRevision == current->Revision();
+	if (valid) return draw;
+	std::vector<uint8_t> block(current->Program().blockSize);
+	WriteUniforms(*current, block);
+	std::vector<Graphics::TextureBinding> bindings;
+	for (auto& field : current->Program().textures)
 	{
-		if (next) next->VariableParser(fields);
-		for (auto* field : fields)
-		{
-			auto it = std::find_if(saved.begin(), saved.end(), [&](const auto& entry)
-			{
-				return entry.at("Name") == field->name && entry.at("Type") == field->type;
-			});
-			if (it == saved.end()) continue;
-			nlohmann::JsonData data;
-			data.data = *it;
-			field->SetJSON(data);
-			saved.erase(it);
-		}
+		bindings.push_back(FindTexture(*current, field.name));
 	}
-	catch (...)
-	{
-		for (auto* field : fields)
-		{
-			delete field;
-		}
-		throw;
-	}
-	missingShader.clear();
-	retained.swap(saved);
-	CleanUniforms();
-	uniforms.swap(fields);
-	shader = next;
-	layoutID = next ? next->id : 0;
+	draw.program = current->Handle();
+	draw.state = usable ? State() : current->State();
+	draw.binding = Graphics::BindMaterial(draw.program, block, bindings);
+	changed = false;
+	globalsRevision = ShaderGlobals::Revision();
+	shaderRevision = current->Revision();
+	return draw;
 }
-
-std::vector<nlohmann::ordered_json> Material::SerializedUniforms()
-{
-	auto values = retained;
-	if (missingShader.empty())
-	{
-		for (auto* field : uniforms)
-		{
-			values.push_back(field->GetJSON());
-		}
-	}
-	return values;
-}
-
-#pragma region Save&Load
-
-void Material::Save(std::string filepath)
-{
-	nlohmann::JsonData data;
-
-	data.SetString("Name", this->name);
-	data.SetString("UUID", this->uuid);
-
-	if (GetShader() != nullptr)
-	{
-		data.SetString("Shader Uuid", missingShader.empty() ? shader->uuid : missingShader);
-
-		if (shader->uuid.empty())
-		{
-			data.SetString("Shader Compile Version", BASE_SHADER_KEY);
-		}
-		else
-		{
-			data.SetString("Shader Compile Version", ResourceProperties::Instance()->resources.at(shader->uuid)->GetVersion());
-		}
-
-		data.data.emplace("Uniforms", SerializedUniforms());
-	}
-
-	ProjectManager::SaveJSON(filepath, data.data.dump(4));
-}
-
-void Material::Load(nlohmann::JsonData data)
-{
-	Material next(data.GetString("Name"));
-	next.uuid = data.GetString("UUID");
-	auto id = data.GetString("Shader Uuid");
-	auto* pool = ResourceProperties::Instance();
-	if (auto* r = pool->Find<ResourceShader>(id.c_str())) r->SetShaderToMat(&next);
-	else
-	{
-		next.SetShader(ShaderManager::BaseShader());
-		next.missingShader = id;
-	}
-	std::set<std::pair<std::string, unsigned>> seen;
-	if (data.data.contains("Uniforms"))
-	{
-		if (!data.data["Uniforms"].is_array()) throw std::runtime_error("Invalid material fields");
-		for (auto& saved : data.data["Uniforms"])
-		{
-			auto key = saved.at("Name").get<std::string>();
-			if (!seen.emplace(key, saved.at("Type").get<unsigned>()).second)
-			{
-				throw std::runtime_error("Duplicate material field " + key);
-			}
-			auto it = std::find_if(next.uniforms.begin(), next.uniforms.end(), [&](auto* u)
-			{
-				return u->name == key && u->type == saved.at("Type");
-			});
-			if (it == next.uniforms.end() || !next.missingShader.empty()) next.retained.push_back(saved);
-			else
-			{
-				nlohmann::JsonData field;
-				field.data = saved;
-				(*it)->SetJSON(field);
-			}
-		}
-	}
-	if (shader != next.shader)
-	{
-		if (shader)
-		{
-			if (auto* r = pool->Find<ResourceShader>(shader->uuid.c_str())) r->Rebind(this, &next);
-		}
-		if (next.shader)
-		{
-			if (auto* r = pool->Find<ResourceShader>(next.shader->uuid.c_str())) r->Rebind(&next, this);
-		}
-	}
-	std::swap(shader, next.shader);
-	std::swap(layoutID, next.layoutID);
-	uniforms.swap(next.uniforms);
-	name.swap(next.name);
-	uuid.swap(next.uuid);
-	retained.swap(next.retained);
-	missingShader.swap(next.missingShader);
-}
-#pragma endregion

@@ -23,9 +23,20 @@ void ResourceTexture::CleanInstance()
 	}
 }
 
+void ResourceTexture::SetLinear(bool value)
+{
+	linear = value;
+	Save();
+	NotifyChanged();
+}
+
 nlohmann::JsonData ResourceTexture::SaveUnique(nlohmann::JsonData data)
 {
-
-
+	if (linear) data.SetBool("Linear", true);
 	return data;
+}
+
+void ResourceTexture::LoadUnique(nlohmann::JsonData data)
+{
+	linear = data.data.value("Linear", false);
 }

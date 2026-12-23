@@ -3,6 +3,7 @@
 #include "PrefabEditor.h"
 #include "Application.h"
 #include "GameObject.h"
+#include "EditorHierarchy.h"
 #include "ModuleScene.h"
 #include "ModuleResources.h"
 #include "ModuleFileSystem.h"
@@ -11,6 +12,7 @@
 #include "WindowProjectSettings.h"
 #include "EmberChat.h"
 #include "ProjectCatalog.h"
+#include "ProjectCreation.h"
 #include "ProjectFolder.h"
 #include "LibraryThumbnails.h"
 #include "ScriptRuntime.h"
@@ -18,9 +20,7 @@
 #include "ResourceMaterial.h"
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
-#include "Material.h"
 #include "Shader.h"
-#include "ShaderUniform.h"
 #include "LSUUID.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
@@ -47,8 +47,7 @@ namespace
 
 	fs::path Local(const std::string& path)
 	{
-		Check(path.starts_with("Assets/") || path == "BuildSettings.json" ||
-				(path.starts_with("Project/Scenes/") && path.ends_with(".sc")),
+		Check(path.starts_with("Assets/") || path == "BuildSettings.json",
 			"Invalid history path: " + path);
 		fs::path result;
 		for (auto& part : FromUtf8(path))
@@ -110,6 +109,8 @@ namespace
 			path = (b.is_null() ? a : b).value("Name", path);
 			if (!a.is_null() && !b.is_null())
 			{
+				if (change.contains("beforeOrder")) return "Reorder " + path;
+				if (a.value("Editor", Json{}) != b.value("Editor", Json{})) return "Organize " + path;
 				if (a.at("Name") != b.at("Name")) return "Rename " + a.value("Name", "") + " to " + path;
 				if (a.value("Parent_UUID", "") != b.value("Parent_UUID", "")) return "Reparent " + path;
 				if (a.value("Active", true) != b.value("Active", true))
@@ -126,7 +127,7 @@ namespace
 				{
 					if (components[i] != next[i])
 					{
-						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Entries", "Main_camera"})
+						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Entries", "Main_camera"})
 						{
 							if (next[i].contains(key) && (!components[i].contains(key) || components[i].at(key) != next[i].at(key)))
 							{
@@ -134,6 +135,7 @@ namespace
 								if (field == "Entries") field = "scripts";
 								if (field == "Mesh Uuid") field = "mesh";
 								if (field == "Material Uuid") field = "material";
+								if (field == "Light") field = "light";
 								return "Edit " + field + " on " + path;
 							}
 						}
@@ -144,6 +146,13 @@ namespace
 		return (a.is_null() ? "Create " : b.is_null() ? "Delete "
 													  : "Edit ") +
 			path;
+	}
+
+	bool SameId(const std::string& path, const std::string& id)
+	{
+		const auto meta = Local(path + ".meta");
+		if (!fs::is_regular_file(meta)) return false;
+		return Json::parse(GameFiles::Read(meta)).value("UUID", "") == id;
 	}
 
 	std::string OperationLabel(const Json& changes)
@@ -168,20 +177,11 @@ namespace
 		return ManualLabel(first);
 	}
 
-	Json SceneFiles()
+	void RememberScene(const std::string& path)
 	{
-		auto result = Json::object();
-		if (fs::exists("Project/Scenes"))
-		{
-			for (auto& file : fs::recursive_directory_iterator("Project/Scenes"))
-			{
-				if (!file.is_regular_file() || _wcsicmp(file.path().extension().c_str(), L".sc")) continue;
-				auto path = file.path().generic_u8string();
-				std::string key(path.begin(), path.end());
-				result[key] = {file.last_write_time().time_since_epoch().count(), file.file_size()};
-			}
-		}
-		return result;
+		if (!SceneFormat::IsAssetPath(path)) return;
+		if (fs::exists(Projects::lastSceneFile) && GameFiles::Read(Projects::lastSceneFile) == path) return;
+		GameFiles::Replace(Projects::lastSceneFile, path);
 	}
 
 	Values ById(const Json& rows)
@@ -198,6 +198,19 @@ namespace
 	{
 		if (before == after) return;
 		auto old = ById(before), now = ById(after);
+		std::map<std::string, std::vector<std::string>> oldOrder, newOrder;
+		for (auto& row : before)
+		{
+			auto id = row.at("UUID").get<std::string>();
+			auto parent = row.value("Parent_UUID", "");
+			if (now.contains(id) && now.at(id).value("Parent_UUID", "") == parent) oldOrder[parent].push_back(id);
+		}
+		for (auto& row : after)
+		{
+			auto id = row.at("UUID").get<std::string>();
+			auto parent = row.value("Parent_UUID", "");
+			if (old.contains(id) && old.at(id).value("Parent_UUID", "") == parent) newOrder[parent].push_back(id);
+		}
 		std::map<std::string, size_t> indices;
 		for (size_t i = before.size(); i > 0; --i)
 		{
@@ -212,9 +225,15 @@ namespace
 		for (size_t i = 0; i < after.size(); ++i)
 		{
 			auto id = after[i].at("UUID").get<std::string>();
-			if (old.contains(id) && old.at(id) == after[i]) continue;
+			const bool reordered = oldOrder[id] != newOrder[id];
+			if (!reordered && old.contains(id) && old.at(id) == after[i]) continue;
 			changes.push_back({{"kind", "scene"}, {"path", path}, {"uuid", id}, {"before", Get(old, id)},
 				{"beforeIndex", indices[id]}, {"afterIndex", i}, {"after", after[i]}});
+			if (reordered)
+			{
+				changes.back()["beforeOrder"] = oldOrder[id];
+				changes.back()["afterOrder"] = newOrder[id];
+			}
 		}
 	}
 
@@ -284,41 +303,74 @@ namespace
 		return flags != INVALID_FILE_ATTRIBUTES && (flags & FILE_ATTRIBUTE_REPARSE_POINT);
 	}
 
+	// Everything held by a pending deletion, keyed by its original path. Folders are listed before their contents.
+	Values PendingFiles(const Json& row)
+	{
+		if (row.contains("files")) return row.at("files").get<Values>();
+		// Entries stored before folder deletion hold one asset and its metadata.
+		const auto path = row.at("path").get<std::string>();
+		return {{path, row.at("file")}, {path + ".meta", row.at("meta")}};
+	}
+
+	fs::path TrashFolder(const Json& row)
+	{
+		const auto id = row.at("id").get<std::string>();
+		const auto folder = fs::path(".lightsteam/Trash") / id;
+		Check(ValidId(id) && !Linked(folder) && !Linked(folder / "files") && !Linked(folder / "manifest"), "Invalid trash directory.");
+		return folder;
+	}
+
+	fs::path Staged(const Json& row, const std::string& path)
+	{
+		const auto root = Local(row.at("path").get<std::string>()).parent_path();
+		return TrashFolder(row) / "files" / Local(path).lexically_relative(root);
+	}
+
+	void RemoveStaged(const Json& row)
+	{
+		const auto folder = TrashFolder(row);
+		const auto files = PendingFiles(row);
+		for (auto it = files.rbegin(); it != files.rend(); ++it)
+		{
+			fs::remove(Staged(row, it->first));
+		}
+		fs::remove(folder / "manifest" / "entry.json");
+		fs::remove(folder / "files");
+		fs::remove(folder / "manifest");
+		if (fs::exists(folder) && fs::is_empty(folder)) fs::remove(folder);
+	}
+
+	std::string Describe(const std::string& path, const Values& files)
+	{
+		const auto root = files.find(path);
+		if (root == files.end() || root->second != "folder") return path;
+		const auto count = std::ranges::count_if(files, [&](const auto& file)
+		{
+			return LibraryFiles::Contains(path, file.first) && file.second.is_object() && !file.first.ends_with(".meta");
+		});
+		return path + " (folder, " + std::to_string(count) + (count == 1 ? " file)" : " files)");
+	}
+
 	void SyncTrash(const Json& before, const Json& after)
 	{
 		for (auto& [id, row] : after.items())
 		{
 			if (!before.contains(id))
 			{
-				auto folder = fs::path(".lightsteam/Trash") / id;
-				Check(ValidId(id) && !Linked(folder) && !Linked(folder / "files") && !Linked(folder / "manifest"), "Invalid trash directory.");
-				auto path = row.at("path").get<std::string>();
+				auto folder = TrashFolder(row);
 				fs::create_directories(folder);
 				GameFiles::Replace(folder / "manifest" / "entry.json", row.dump(2));
-				for (auto key : {"file", "meta"})
+				for (auto& [path, value] : PendingFiles(row))
 				{
-					auto file = folder / "files" / Local(path + (std::string_view(key) == "meta" ? ".meta" : "")).filename();
-					fs::create_directories(file.parent_path());
-					if (!fs::exists(file)) fs::copy_file(Blob(row.at(key)), file);
+					auto file = Staged(row, path);
+					fs::create_directories(value == "folder" ? file : file.parent_path());
+					if (value.is_object() && !fs::exists(file)) fs::copy_file(Blob(value), file);
 				}
 			}
 		}
 		for (auto& [id, row] : before.items())
 		{
-			if (!after.contains(id))
-			{
-				auto folder = fs::path(".lightsteam/Trash") / id;
-				Check(ValidId(id) && !Linked(folder) && !Linked(folder / "files") && !Linked(folder / "manifest"), "Invalid trash directory.");
-				auto path = row.at("path").get<std::string>();
-				for (auto file : {path, path + ".meta"})
-				{
-					fs::remove(folder / "files" / Local(file).filename());
-				}
-				fs::remove(folder / "manifest" / "entry.json");
-				fs::remove(folder / "files");
-				fs::remove(folder / "manifest");
-				if (fs::exists(folder) && fs::is_empty(folder)) fs::remove(folder);
-			}
+			if (!after.contains(id)) RemoveStaged(row);
 		}
 	}
 }
@@ -382,18 +434,30 @@ void ProjectHistory::Load()
 		auto path = row.at("path").get<std::string>();
 		if (row.at("id") != id || !path.starts_with("Assets/")) continue;
 		auto source = Local(path);
-		auto staged = folder / "files" / source.filename();
-		if (!fs::is_regular_file(staged) || Linked(staged)) continue;
-		auto side = folder / "files" / Local(path + ".meta").filename();
-		if (!fs::exists(side) && !fs::exists(source) && fs::is_regular_file(Local(path + ".meta")) &&
-			fs::is_regular_file(Blob(row.at("meta"))) &&
-			GameFiles::Read(Local(path + ".meta")) == GameFiles::Read(Blob(row.at("meta"))))
+		auto files = PendingFiles(row);
+		auto staged = Staged(row, path);
+		if (!fs::exists(staged) || Linked(staged)) continue;
+		auto meta = path + ".meta";
+		if (files.contains(meta))
 		{
-			fs::copy_file(Local(path + ".meta"), side);
+			auto side = Staged(row, meta);
+			if (!fs::exists(side) && !fs::exists(source) && fs::is_regular_file(Local(meta)) &&
+				fs::is_regular_file(Blob(files.at(meta))) &&
+				GameFiles::Read(Local(meta)) == GameFiles::Read(Blob(files.at(meta))))
+			{
+				fs::copy_file(Local(meta), side);
+			}
 		}
-		if (!fs::is_regular_file(side) || Linked(side)) continue;
-		if (!fs::exists(Blob(row.at("file")))) fs::copy_file(staged, Blob(row.at("file")));
-		if (!fs::exists(Blob(row.at("meta")))) fs::copy_file(side, Blob(row.at("meta")));
+		const bool complete = std::ranges::all_of(files, [&](const auto& entry)
+		{
+			auto file = Staged(row, entry.first);
+			return !Linked(file) && (entry.second == "folder" ? fs::is_directory(file) : fs::is_regular_file(file));
+		});
+		if (!complete) continue;
+		for (auto& [file, value] : files)
+		{
+			if (value.is_object() && !fs::exists(Blob(value))) fs::copy_file(Staged(row, file), Blob(value));
+		}
 		if (!state.at("pending").contains(id) && !fs::exists(source))
 		{
 			state["pending"][id] = row;
@@ -405,8 +469,6 @@ void ProjectHistory::Load()
 	watch = FindFirstChangeNotificationW(L"Assets", TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
 	ResetScene();
 	drafts = Drafts();
-	materials = Materials();
-	if (!state.contains("scenes")) state["scenes"] = SceneFiles();
 	if (!fs::exists(indexFile))
 	{
 		disk = Files(true);
@@ -436,10 +498,16 @@ void ProjectHistory::Collect()
 	{
 		add(v);
 	}
+	auto addPending = [&](const Json& row)
+	{
+		for (auto& [path, value] : PendingFiles(row))
+		{
+			add(value);
+		}
+	};
 	for (auto& row : state.at("pending"))
 	{
-		add(row.at("file"));
-		add(row.at("meta"));
+		addPending(row);
 	}
 	for (auto& stack : state.at("stacks"))
 	{
@@ -450,11 +518,7 @@ void ProjectHistory::Collect()
 				for (auto k : {"before", "after"})
 				{
 					if (c.at("kind") == "file") add(c.at(k));
-					if (c.at("kind") == "pending" && !c.at(k).is_null())
-					{
-						add(c.at(k).at("file"));
-						add(c.at(k).at("meta"));
-					}
+					if (c.at("kind") == "pending" && !c.at(k).is_null()) addPending(c.at(k));
 				}
 			}
 		}
@@ -573,37 +637,38 @@ void ProjectHistory::Protect(const std::string& path)
 	}
 }
 
+void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseline)
+{
+	auto key = Normalized(path);
+	if (fs::is_directory(path))
+	{
+		result[key] = "folder";
+		return;
+	}
+	if (!fs::is_regular_file(path) || path.extension() == L".tmp") return;
+	auto stamp = fs::last_write_time(path).time_since_epoch().count();
+	auto size = fs::file_size(path);
+	auto old = Get(disk, key);
+	if (old.is_object() && old.at("size") == size)
+	{
+		if (old.at("stamp") == stamp || (old.at("id") != "" && fs::exists(Blob(old)) && GameFiles::Read(path) == GameFiles::Read(Blob(old))))
+		{
+			result[key] = old;
+			return;
+		}
+	}
+	auto ext = Utf8(path.extension());
+	auto type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
+	// Existing imported binaries need a copy only when moved or deleted.
+	bool lazy = baseline && (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MESH || (type == RESOURCE_TYPE::UNKNOWN && ext != ".meta"));
+	Json file = {{"id", lazy ? "" : LS_UUID::Generate()}, {"stamp", stamp}, {"size", size}};
+	if (!lazy) fs::copy_file(path, Blob(file));
+	result[key] = file;
+}
+
 ProjectHistory::Values ProjectHistory::Files(bool baseline)
 {
 	Values result;
-	auto scan = [&](const fs::path& path)
-	{
-		auto key = Normalized(path);
-		if (fs::is_directory(path))
-		{
-			result[key] = "folder";
-			return;
-		}
-		if (!fs::is_regular_file(path) || path.extension() == L".tmp") return;
-		auto stamp = fs::last_write_time(path).time_since_epoch().count();
-		auto size = fs::file_size(path);
-		auto old = Get(disk, key);
-		if (old.is_object() && old.at("size") == size)
-		{
-			if (old.at("stamp") == stamp || (old.at("id") != "" && fs::exists(Blob(old)) && GameFiles::Read(path) == GameFiles::Read(Blob(old))))
-			{
-				result[key] = old;
-				return;
-			}
-		}
-		auto ext = Utf8(path.extension());
-		auto type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
-		// Existing imported binaries need a copy only when moved or deleted.
-		bool lazy = baseline && (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MESH || (type == RESOURCE_TYPE::UNKNOWN && ext != ".meta"));
-		Json file = {{"id", lazy ? "" : LS_UUID::Generate()}, {"stamp", stamp}, {"size", size}};
-		if (!lazy) fs::copy_file(path, Blob(file));
-		result[key] = file;
-	};
 	if (fs::is_directory("Assets") && !Linked("Assets"))
 	{
 		for (auto it = fs::recursive_directory_iterator("Assets"); it != fs::recursive_directory_iterator(); ++it)
@@ -613,10 +678,10 @@ ProjectHistory::Values ProjectHistory::Files(bool baseline)
 				it.disable_recursion_pending();
 				continue;
 			}
-			scan(it->path());
+			TrackFile(result, it->path(), baseline);
 		}
 	}
-	if (fs::exists("BuildSettings.json") && !Linked("BuildSettings.json")) scan("BuildSettings.json");
+	if (fs::exists("BuildSettings.json") && !Linked("BuildSettings.json")) TrackFile(result, "BuildSettings.json", baseline);
 	return result;
 }
 
@@ -634,26 +699,6 @@ ProjectHistory::Values ProjectHistory::Drafts() const
 	return result;
 }
 
-ProjectHistory::Values ProjectHistory::Materials() const
-{
-	Values result;
-	for (auto res : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
-	{
-		auto m = res->GetMaterial();
-		if (!m || !res->GetAssetsFile().starts_with("Assets/")) continue;
-		auto& v = result[res->GetAssetsFile()];
-		v["Name"] = m->name;
-		v["UUID"] = m->uuid;
-		if (auto shader = m->GetShader()) v["Shader Uuid"] = m->missingShader.empty() ? shader->uuid : m->missingShader;
-		for (auto& u : m->SerializedUniforms())
-		{
-			auto name = u.value("Name", "");
-			if (name != "LssTime" && name != "Projection" && name != "View" && name != "Model") v["Uniforms"].push_back(u);
-		}
-	}
-	return result;
-}
-
 void ProjectHistory::ResetScene()
 {
 	generation = app.scene->generation;
@@ -662,17 +707,23 @@ void ProjectHistory::ResetScene()
 	if (scene.empty()) scene = "untitled-" + objects.at(0).at("UUID").get<std::string>();
 	externalScene = fs::is_regular_file(scene) ? GameFiles::Read(scene) : "";
 	declinedScene.reset();
-	if (recovery.is_null()) RememberCursor();
+	sceneDeleted = false;
+	if (recovery.is_null())
+	{
+		RememberCursor();
+		RememberScene(scene);
+	}
 }
 
 bool ProjectHistory::Dirty() const
 {
-	return started && objects != saved;
+	return started && (sceneDeleted || objects != saved);
 }
 
-void ProjectHistory::CheckSettings() const
+void ProjectHistory::CheckSettings(bool movingScenes) const
 {
 	if (!started) return;
+	if (movingScenes) Check(!settings.dirty && !settings.saveFailed, "Finish editing project settings first.");
 	auto last = Get(disk, "BuildSettings.json");
 	Check(last.is_null() ? !fs::exists("BuildSettings.json") : fs::exists("BuildSettings.json") && GameFiles::Read("BuildSettings.json") == GameFiles::Read(Blob(last)),
 		"BuildSettings.json has changed on disk. Reload it before saving.");
@@ -686,9 +737,55 @@ void ProjectHistory::CheckSave(const std::string& path)
 	Check(data == externalScene, "Scene changed outside Lightsteam. Refresh before saving " + path);
 }
 
+void ProjectHistory::RelocateScene(const std::string& from, const std::string& to)
+{
+	// An unsaved scene has no path outside history.
+	const bool detach = to.starts_with("untitled-"), attach = from.starts_with("untitled-");
+	if (scene == from || (!detach && !attach)) app.scene->RelocateScene(attach ? "" : from, detach ? "" : to);
+	if (scene == from)
+	{
+		scene = to;
+		if (detach || attach)
+		{
+			sceneDeleted = detach;
+			externalScene = attach && fs::is_regular_file(Local(to)) ? GameFiles::Read(Local(to)) : "";
+			declinedScene.reset();
+		}
+	}
+	if (target == from) target = to;
+	for (auto& stack : state["stacks"])
+	{
+		for (auto& group : stack)
+		{
+			for (auto& change : group["changes"])
+			{
+				if (change.at("kind") == "scene" && change.at("path") == from) change["path"] = to;
+			}
+		}
+	}
+	if (fs::exists(Projects::lastSceneFile) && GameFiles::Read(Projects::lastSceneFile) == from)
+	{
+		RememberScene(to);
+	}
+}
+
+void ProjectHistory::ScenesMoved(const std::map<std::string, std::string>& paths)
+{
+	Perform([&]
+	{
+		for (const auto& [from, to] : paths)
+		{
+			RelocateScene(from, to);
+			sceneMoves.push_back({{"kind", "sceneMove"}, {"path", to}, {"before", from}, {"after", to}});
+		}
+		settings.Load();
+		Capture(true);
+	});
+}
+
 void ProjectHistory::Saved(const std::string& path)
 {
-	if (!started || !path.starts_with("Project/Scenes/")) return;
+	if (!started || !SceneFormat::IsAssetPath(path)) return;
 	if (scene != path)
 	{
 		if (scene.starts_with("untitled-"))
@@ -709,8 +806,12 @@ void ProjectHistory::Saved(const std::string& path)
 	saved = Scripts::Snapshot(app.scene->Authored());
 	externalScene = GameFiles::Read(Local(path));
 	declinedScene.reset();
+	sceneDeleted = false;
 	RememberCursor();
-	state["scenes"][path] = {fs::last_write_time(Local(path)).time_since_epoch().count(), fs::file_size(Local(path))};
+	RememberScene(path);
+	if (!disk.contains(path)) Reload({path});
+	TrackFile(disk, Local(path), false);
+	TrackFile(disk, Local(path + ".meta"), false);
 	Log("Save scene", path);
 	Save();
 	StoreRecovery();
@@ -769,6 +870,11 @@ void ProjectHistory::Capture(bool force)
 		disk = std::move(now);
 		imported = false;
 	}
+	for (auto& move : sceneMoves)
+	{
+		changes.push_back(std::move(move));
+	}
+	sceneMoves.clear();
 	auto buffers = Drafts();
 	bool draftChanged = drafts != buffers;
 	if (actor) Diff(changes, "draft", drafts, buffers);
@@ -785,15 +891,6 @@ void ProjectHistory::Capture(bool force)
 	auto rows = Scripts::Snapshot(app.scene->Authored());
 	SceneChanges(changes, scene, objects, rows);
 	objects = std::move(rows);
-	auto mats = Materials();
-	for (auto& [path, v] : mats)
-	{
-		if (materials.contains(path) && v != materials.at(path))
-		{
-			changes.push_back({{"kind", "material"}, {"path", path}, {"before", materials.at(path)}, {"after", v}});
-		}
-	}
-	materials = std::move(mats);
 	if (!changes.empty())
 	{
 		auto label = OperationLabel(changes);
@@ -807,6 +904,10 @@ void ProjectHistory::Capture(bool force)
 
 void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& step, bool begin)
 {
+	if (begin && step.action == "procedure" && (!started || !recovery.is_null() || app.scene->editingPrefab || failed))
+	{
+		throw Ember::EditorIssue("Finish recovery or prefab editing and restore history before running a procedure.");
+	}
 	if (!started) return;
 	if (!begin)
 	{
@@ -820,7 +921,7 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	}
 	if (chat.turns.empty()) return;
 	auto first = chat.task ? chat.task->first : chat.turns.size() - 1;
-	if (ImGui::IsAnyItemActive()) Capture(true);
+	if (step.action == "procedure" || ImGui::IsAnyItemActive()) Capture(true);
 	actor = chat.id;
 	action = step.action;
 	taskId = std::to_string(first);
@@ -834,6 +935,15 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	if (reason.empty()) reason = taskLabel;
 	if (Ember::SensitiveText(reason)) reason = action;
 	details = {{"chat", Ember::SensitiveText(chat.Label()) ? "Private" : chat.Label()}, {"model", chat.turns.back().modelName}, {"reason", reason}, {"taskId", taskId}};
+}
+
+void ProjectHistory::RollbackProcedure()
+{
+	if (!actor || action != "procedure" || generation != app.scene->generation)
+	{
+		throw Ember::EditorIssue("Procedure lost its history checkpoint. Inspect the scene before continuing.");
+	}
+	if (Scripts::Snapshot(app.scene->Authored()) != objects) ReplaceScene(scene, objects);
 }
 
 void ProjectHistory::CheckDisk()
@@ -883,38 +993,14 @@ void ProjectHistory::Refresh()
 		{
 			if (path.ends_with(".prefab")) PrefabEditor::ScheduleRefresh();
 		}
+		paths.erase(scene);
 		Invalidate(paths);
 		disk = std::move(now);
 		disk = Files();
 		Save();
 		Collect();
 	}
-	auto scenes = SceneFiles();
-	auto& known = state["scenes"];
-	if (known != scenes)
-	{
-		std::set<std::string> changed;
-		for (auto& [path, value] : known.items())
-		{
-			if (path != scene && !scenes.contains(path))
-			{
-				Log("Scene removed", path, "External");
-				changed.insert(path);
-			}
-		}
-		for (auto& [path, value] : scenes.items())
-		{
-			if (path != scene && (!known.contains(path) || known.at(path) != value))
-			{
-				Log(known.contains(path) ? "Scene changed" : "Scene added", path, "External");
-				changed.insert(path);
-			}
-		}
-		known = scenes;
-		if (!changed.empty()) Invalidate(changed);
-		Save();
-	}
-	if (!scene.starts_with("Project/Scenes/")) return;
+	if (!SceneFormat::IsAssetPath(scene)) return;
 	auto content = fs::exists(Local(scene)) ? GameFiles::Read(Local(scene)) : "";
 	if (content == externalScene)
 	{
@@ -983,15 +1069,18 @@ void ProjectHistory::End()
 void ProjectHistory::ReplaceScene(const std::string& path, const Json& rows)
 {
 	auto content = Json{{"GameObjects", rows}}.dump();
-	auto selected = SceneProperties::Instance()->GetSelectedGO();
-	auto selection = selected ? selected->uuid : "";
+	std::set<std::string> selection;
+	for (auto* object : EditorHierarchy::Selection())
+	{
+		selection.insert(object->uuid);
+	}
 	auto file = path.starts_with("untitled-") ? "" : path;
 	if (!file.empty()) Local(file);
 	if (!app.scene->LoadSnapshot(file, content)) throw std::runtime_error(app.scene->LastError());
 	generation = app.scene->generation;
-	if (!selection.empty())
+	for (auto& id : selection)
 	{
-		if (auto* item = Scripts::Find(app.scene->Authored(), selection)) item->selected = true;
+		if (auto* item = Scripts::Find(app.scene->Authored(), id)) item->selected = true;
 	}
 	scene = path;
 	objects = Scripts::Snapshot(app.scene->Authored());
@@ -1028,8 +1117,19 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		auto ext = Utf8(Local(path).extension());
 		auto type = ModuleResources::GetResourceType(ext.empty() ? ext : ext.substr(1));
 		scripts |= type == RESOURCE_TYPE::SCRIPT;
-		render |= type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::MATERIAL ||
-			type == RESOURCE_TYPE::SHADER || type == RESOURCE_TYPE::TEXTURE;
+		render |= type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE;
+		// Renderers look up materials by ID, so new values can load without rebuilding the scene.
+		if (type == RESOURCE_TYPE::MATERIAL && fs::is_regular_file(Local(path)))
+		{
+			auto loaded = pool.GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL);
+			auto it = std::ranges::find_if(loaded, [&](auto* material) { return material->GetAssetsFile() == path; });
+			if (it != loaded.end() && SameId(path, (*it)->GetUUID()))
+			{
+				(*it)->ImportToProject();
+				(*it)->Reload();
+				assets.erase(path);
+			}
+		}
 		if (auto tab = code.tabs.find(path); tab != code.tabs.end() && !tab->second.IsScript())
 		{
 			auto& doc = tab->second;
@@ -1050,11 +1150,11 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	library.dropFolder = library.nextFolder = nullptr;
 	library.rename = {};
 	library.newFileData = {};
+	library.box = {};
 	library.grid.clear();
 	library.gridDirty = true;
 	library.ClearSelection();
 	auto rows = render ? Scripts::Snapshot(app.scene->Authored()) : Json{};
-	auto live = render ? Materials() : Values{};
 	if (render)
 	{
 		auto blank = Json::array({{{"UUID", LS_UUID::Generate()}, {"Name", "Root"}, {"Components", Json::array()}}});
@@ -1086,7 +1186,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 					auto cache = res->GetProjectFile();
 					if (fs::exists(Local(item->path)) && !cache.empty() && cache.starts_with("Project/") &&
 						!cache.contains("..") && !cache.contains(':') && !cache.contains('\\') &&
-						!cache.starts_with("Project/Scenes/") && res->GetType() != RESOURCE_TYPE::MODEL &&
+						res->GetType() != RESOURCE_TYPE::MODEL &&
 						!IsEditorDocument(res->GetType()) && cache.contains(res->GetUUID()))
 					{
 						if (res->GetType() == RESOURCE_TYPE::MATERIAL || res->GetType() == RESOURCE_TYPE::SHADER ||
@@ -1100,11 +1200,12 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			std::erase_if(folder.children, [&](ProjectFolder* child)
 			{
 				if (!assets.contains(child->path) || fs::exists(Local(child->path))) return false;
+				// Release the resources inside before their folder disappears.
+				self(self, *child);
 				delete child;
 				return true;
 			});
 			ProjectManager::FolderSystemUpdate(&folder);
-			if (folder.path == view) library.currentFolder = &folder;
 			for (auto* child : folder.children)
 			{
 				if (std::ranges::any_of(assets, [&](auto& path) { return LibraryFiles::Contains(child->path, path); }))
@@ -1115,6 +1216,18 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 		};
 		library.currentFolder = &root;
 		refresh(refresh, root);
+		// Stay in the same folder, or in its closest remaining parent.
+		for (auto* folder = &root; folder;)
+		{
+			library.currentFolder = folder;
+			auto next = std::ranges::find_if(folder->children, [&](auto* child) { return LibraryFiles::Contains(child->path, view); });
+			folder = next == folder->children.end() ? nullptr : *next;
+		}
+		if (library.currentFolder->path != view)
+		{
+			library.search.clear();
+			library.scrollToTop = library.revealCurrent = true;
+		}
 		library.fsInstance->currentFolder = library.currentFolder;
 		app.resources->FolderFileCheck(&root, true);
 		if (scripts)
@@ -1131,19 +1244,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	if (render)
 	{
 		ReplaceScene(scene, rows);
-		for (auto& [path, value] : live)
-		{
-			if (!assets.contains(path))
-			{
-				auto* res = pool.Find<ResourceMaterial>(value.at("UUID").get<std::string>().c_str());
-				if (!res || !res->GetMaterial()) continue;
-				nlohmann::JsonData data;
-				data.data = value;
-				res->GetMaterial()->Load(data);
-			}
-		}
 	}
-	materials = Materials();
 }
 
 void ProjectHistory::SetDraft(const std::string& path, const Json& value)
@@ -1207,14 +1308,81 @@ void ProjectHistory::Write(const Values& values)
 	}
 }
 
+ProjectHistory::Values ProjectHistory::Contents(const std::vector<std::string>& paths) const
+{
+	Values result;
+	auto add = [&](const fs::path& file)
+	{
+		const auto path = Normalized(file);
+		Check(!Linked(file), "Linked files and folders cannot be deleted from the Library: " + path);
+		const auto value = Get(disk, path);
+		Check(!value.is_null(), "History does not track " + path + ". Remove it in Explorer first.");
+		result[path] = value;
+	};
+	for (const auto& path : paths)
+	{
+		Check(path.starts_with("Assets/") && !path.ends_with(".meta"), "Select a project asset.");
+		const auto source = Local(path);
+		Check(fs::exists(source), "Missing asset: " + path);
+		add(source);
+		if (!fs::is_directory(source))
+		{
+			if (fs::exists(Local(path + ".meta"))) add(Local(path + ".meta"));
+			continue;
+		}
+		for (auto& entry : fs::recursive_directory_iterator(source))
+		{
+			add(entry.path());
+		}
+	}
+	return result;
+}
+
 std::string ProjectHistory::Review(const std::string& path)
 {
 	Check(path.starts_with("Assets/") && !path.ends_with(".meta") && fs::is_regular_file(Local(path)), "Select a project asset.");
 	Check(!Drafts().contains(path), "Save or discard edits before deleting " + path);
-	auto meta = Json::parse(GameFiles::Read(Local(path + ".meta")));
-	std::set<std::string> ids{meta.at("UUID").get<std::string>()};
-	if (meta.contains("Model Meshes"))
+	return Review(path, {{path, "file"}, {path + ".meta", "file"}});
+}
+
+std::string ProjectHistory::Review(const std::vector<std::string>& paths)
+{
+	const auto files = Contents(paths);
+	std::string title = Describe(paths.front(), files);
+	if (paths.size() > 1)
 	{
+		title = std::to_string(paths.size()) + " items";
+	}
+	auto result = Review(title, files);
+	if (paths.size() > 1)
+	{
+		result += "\n\nSelected items:";
+		for (const auto& path : paths)
+		{
+			result += "\n  " + Describe(path, files);
+		}
+	}
+	std::string unsaved;
+	for (const auto& [path, text] : Drafts())
+	{
+		if (files.contains(path)) unsaved += "\n  " + path;
+	}
+	if (!unsaved.empty()) result += "\n\nThese files have unsaved changes. Only Undo can bring those changes back:" + unsaved;
+	if (files.contains(scene)) result += "\n\n" + scene + " is open. It will stay open as an unsaved scene.";
+	return result;
+}
+
+std::string ProjectHistory::Review(const std::string& title, const Values& files)
+{
+	std::set<std::string> ids;
+	for (const auto& [path, value] : files)
+	{
+		if (SceneFormat::IsAssetPath(path)) ids.insert(path);
+		if (!path.ends_with(".meta")) continue;
+		const auto meta = Json::parse(GameFiles::Read(Local(path)), nullptr, false);
+		if (!meta.is_object()) continue;
+		if (const auto id = meta.value("UUID", ""); !id.empty()) ids.insert(id);
+		if (!meta.contains("Model Meshes")) continue;
 		for (auto& mesh : meta.at("Model Meshes"))
 		{
 			ids.insert(mesh.at("Uuid"));
@@ -1251,47 +1419,41 @@ std::string ProjectHistory::Review(const std::string& path)
 					std::string label = "Component " + std::to_string(component.at("Type").get<int>());
 					if (component.contains("Entries")) label = "Script";
 					if (component.contains("Mesh Uuid")) label = "Mesh";
-					if (component.contains("Material Uuid")) label = "Material";
+					if (component.contains("Light")) label = "Light";
 					hits.insert(title + " / " + row.value("Name", "") + " / " + label);
 				}
 			}
 		}
 	};
-	inspect(scene + " (open)", Scripts::Snapshot(app.scene->Authored()));
-	for (auto root : {"Project/Scenes", "Assets"})
+	if (!files.contains(scene)) inspect(scene + " (open)", Scripts::Snapshot(app.scene->Authored()));
+	const auto root = "Assets";
+	if (fs::is_directory(root))
 	{
-		if (fs::is_directory(root))
+		for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it)
 		{
-			for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it)
+			if (Linked(it->path()))
 			{
-				if (Linked(it->path()))
-				{
-					it.disable_recursion_pending();
-					continue;
-				}
-				auto file = Normalized(it->path());
-				auto ext = it->path().extension();
-				if (file == path || !it->is_regular_file()) continue;
-				if (!_wcsicmp(ext.c_str(), L".sc") || !_wcsicmp(ext.c_str(), L".prefab"))
-				{
-					inspect(file, Json::parse(GameFiles::Read(it->path())).at("GameObjects"));
-				}
-				else if (!_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
-				{
-					if (refers(refers, Json::parse(GameFiles::Read(it->path())))) hits.insert(file);
-				}
+				it.disable_recursion_pending();
+				continue;
+			}
+			auto file = Normalized(it->path());
+			auto ext = it->path().extension();
+			if (files.contains(file) || !it->is_regular_file()) continue;
+			if (!_wcsicmp(ext.c_str(), L".sc") || !_wcsicmp(ext.c_str(), L".prefab"))
+			{
+				inspect(file, Json::parse(GameFiles::Read(it->path())).at("GameObjects"));
+			}
+			else if (!_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
+			{
+				if (refers(refers, Json::parse(GameFiles::Read(it->path())))) hits.insert(file);
 			}
 		}
-	}
-	for (auto& [file, data] : Materials())
-	{
-		if (file != path && refers(refers, data)) hits.insert(file + " (open)");
 	}
 	if (fs::exists("BuildSettings.json") && refers(refers, Json::parse(GameFiles::Read("BuildSettings.json"))))
 	{
 		hits.insert("Build Settings");
 	}
-	std::string result = "Move " + path + " to Pending Deletions?";
+	std::string result = "Move " + title + " to Pending Deletions?";
 	if (!hits.empty())
 	{
 		result += "\n\nReferences will appear as missing until restored or reassigned:";
@@ -1304,23 +1466,21 @@ std::string ProjectHistory::Review(const std::string& path)
 	return result + "\nRuntime lookups in code may still depend on this asset.";
 }
 
-void ProjectHistory::RequestDelete(const std::string& path)
+void ProjectHistory::RequestDelete(const std::vector<std::string>& paths)
 {
 	Perform([&]
 	{
 		Check(!app.scene->editingPrefab, "Return to the scene before deleting project assets.");
 		Check(started, "Project history is unavailable.");
+		Check(!paths.empty(), "Select a project asset.");
 		Capture(true);
-		auto review = Review(path);
-		auto original = Get(disk, path);
-		auto revision = fs::last_write_time(Local(path));
-		auto metadata = GameFiles::Read(Local(path + ".meta"));
-		Ask("Delete asset", review, [this, path, review, original, revision, metadata]
+		auto review = Review(paths);
+		auto original = Contents(paths);
+		Ask("Delete asset", review, [this, paths, review, original]
 		{
-			Check(fs::last_write_time(Local(path)) == revision && metadata == GameFiles::Read(Local(path + ".meta")),
-				"Asset changed. Review deletion again.");
-			Check(Review(path) == review && Get(disk, path) == original, "Asset or references changed. Review deletion again.");
-			Delete(path);
+			Capture(true);
+			Check(Contents(paths) == original && Review(paths) == review, "Asset or references changed. Review deletion again.");
+			Delete(paths);
 		});
 	});
 }
@@ -1330,44 +1490,104 @@ void ProjectHistory::Delete(const std::string& path)
 	Check(started, "Project history is unavailable.");
 	Check(!app.scene->Playing(), "Stop Play before deleting assets.");
 	Review(path);
+	Delete(std::vector<std::string>{path});
+}
+
+void ProjectHistory::Delete(const std::vector<std::string>& paths)
+{
+	Check(started, "Project history is unavailable.");
+	Check(!app.scene->Playing(), "Stop Play before deleting assets.");
 	Capture(true);
-	Protect(path);
-	auto meta = path + ".meta";
-	auto file = disk.at(path), side = disk.at(meta);
-	Check(GameFiles::Read(Local(path)) == GameFiles::Read(Blob(file)) &&
-			GameFiles::Read(Local(meta)) == GameFiles::Read(Blob(side)),
-		"File changed. Refresh first.");
-	auto id = LS_UUID::Generate();
-	Json row = {{"id", id}, {"path", path}, {"time", Date()}, {"actor", actor ? "Ember" : "User"}, {"file", file}, {"meta", side}};
-	auto folder = fs::path(".lightsteam/Trash") / id;
-	Check(fs::create_directory(folder), "Cannot reserve a trash folder.");
-	GameFiles::Write(folder / "manifest" / "entry.json", row.dump(2));
-	fs::create_directory(folder / "files");
-	auto dest = folder / "files" / Local(path).filename();
-	auto sidecar = folder / "files" / Local(meta).filename();
-	fs::rename(Local(path), dest);
+	for (const auto& path : paths)
+	{
+		Protect(path);
+		Protect(path + ".meta");
+	}
+	const auto files = Contents(paths);
+	std::set<std::string> changed;
+	for (const auto& [path, value] : files)
+	{
+		Check(!value.is_object() || GameFiles::Read(Local(path)) == GameFiles::Read(Blob(value)), "File changed. Refresh first.");
+		changed.insert(path);
+	}
+	Values unsaved;
+	for (const auto& [path, text] : Drafts())
+	{
+		if (files.contains(path)) unsaved[path] = text;
+	}
+
+	std::vector<Json> rows;
+	std::vector<std::pair<fs::path, fs::path>> moved;
 	try
 	{
-		fs::rename(Local(meta), sidecar);
-		Reload({path});
+		for (const auto& [path, text] : unsaved)
+		{
+			SetDraft(path, nullptr);
+		}
+		for (const auto& path : paths)
+		{
+			Values contents;
+			for (const auto& [file, value] : files)
+			{
+				if (LibraryFiles::Contains(path, file) || file == path + ".meta") contents[file] = value;
+			}
+			Json row = {{"id", LS_UUID::Generate()}, {"path", path}, {"time", Date()}, {"actor", actor ? "Ember" : "User"}, {"files", contents}};
+			const auto folder = TrashFolder(row);
+			Check(fs::create_directory(folder), "Cannot reserve a trash folder.");
+			rows.push_back(row);
+			GameFiles::Write(folder / "manifest" / "entry.json", row.dump(2));
+			fs::create_directory(folder / "files");
+			// Renaming a folder moves its whole tree at once.
+			for (const auto& source : {path, path + ".meta"})
+			{
+				if (!contents.contains(source)) continue;
+				const auto staged = Staged(row, source);
+				fs::rename(Local(source), staged);
+				moved.emplace_back(Local(source), staged);
+			}
+		}
+		Reload(changed);
 	}
 	catch (...)
 	{
-		fs::rename(dest, Local(path));
-		if (fs::exists(sidecar)) fs::rename(sidecar, Local(meta));
-		fs::remove(folder / "manifest" / "entry.json");
-		fs::remove(folder / "manifest");
-		fs::remove(folder / "files");
-		fs::remove(folder);
+		for (auto it = moved.rbegin(); it != moved.rend(); ++it)
+		{
+			fs::rename(it->second, it->first);
+		}
+		for (const auto& row : rows)
+		{
+			RemoveStaged(row);
+		}
+		Reload(changed);
+		for (const auto& [path, text] : unsaved)
+		{
+			SetDraft(path, text);
+		}
 		throw;
 	}
-	disk.erase(path);
-	disk.erase(meta);
-	state["pending"][id] = row;
+
 	Json changes = Json::array();
-	Diff(changes, "file", {{path, file}, {meta, side}}, {});
-	Diff(changes, "pending", {}, {{path, row}});
-	Record(std::move(changes), "Delete " + path);
+	Diff(changes, "draft", unsaved, {});
+	Diff(changes, "file", files, {});
+	for (const auto& row : rows)
+	{
+		state["pending"][row.at("id").get<std::string>()] = row;
+		Diff(changes, "pending", {}, {{row.at("path").get<std::string>(), row}});
+	}
+	if (files.contains(scene))
+	{
+		const auto from = scene;
+		const auto to = "untitled-" + objects.at(0).at("UUID").get<std::string>();
+		RelocateScene(from, to);
+		changes.push_back({{"kind", "sceneMove"}, {"path", from}, {"before", from}, {"after", to}});
+	}
+	for (const auto& path : changed)
+	{
+		disk.erase(path);
+	}
+	drafts = Drafts();
+	Record(std::move(changes), "Delete " + (paths.size() == 1 ? paths.front() : std::to_string(paths.size()) + " items"));
+	StoreRecovery();
 }
 
 void ProjectHistory::Restore(const std::string& id)
@@ -1375,14 +1595,24 @@ void ProjectHistory::Restore(const std::string& id)
 	auto row = state.at("pending").at(id);
 	auto path = row.at("path").get<std::string>();
 	auto side = Local(path + ".meta");
-	Check(!fs::exists(Local(path)) && (!fs::exists(side) || GameFiles::Read(side) == GameFiles::Read(Blob(row.at("meta")))),
-		"Restore blocked. A file already uses " + path);
-	Values values = {{path, row.at("file")}};
-	if (!fs::exists(side)) values[path + ".meta"] = row.at("meta");
+	auto values = PendingFiles(row);
+	auto meta = values.find(path + ".meta");
+	const bool sameMeta = meta != values.end() && fs::exists(side) && GameFiles::Read(side) == GameFiles::Read(Blob(meta->second));
+	Check(!fs::exists(Local(path)) && (!fs::exists(side) || sameMeta), "Restore blocked. A file already uses " + path);
+	if (sameMeta) values.erase(meta);
+	for (auto parent = Local(path).parent_path(); !fs::exists(parent); parent = parent.parent_path())
+	{
+		values[Normalized(parent)] = "folder";
+	}
+	std::set<std::string> changed;
+	for (auto& [file, value] : values)
+	{
+		changed.insert(file);
+	}
 	try
 	{
 		Write(values);
-		Reload({path});
+		Reload(changed);
 	}
 	catch (...)
 	{
@@ -1407,9 +1637,17 @@ void ProjectHistory::Purge(const std::string& id)
 {
 	auto row = state.at("pending").at(id);
 	auto path = row.at("path").get<std::string>();
-	auto metadata = Json::parse(GameFiles::Read(Blob(row.at("meta"))));
-	auto uuid = metadata.at("UUID").get<std::string>();
-	std::set<std::string> affected{path, path + ".meta"};
+	std::vector<Json> metadata;
+	std::set<std::string> uuids, affected;
+	for (auto& [file, value] : PendingFiles(row))
+	{
+		affected.insert(file);
+		if (!file.ends_with(".meta")) continue;
+		auto meta = Json::parse(GameFiles::Read(Blob(value)), nullptr, false);
+		if (!meta.is_object()) continue;
+		if (auto uuid = meta.value("UUID", ""); !uuid.empty()) uuids.insert(uuid);
+		metadata.push_back(std::move(meta));
+	}
 	for (auto& stack : state.at("stacks"))
 	{
 		for (auto& group : stack)
@@ -1423,7 +1661,7 @@ void ProjectHistory::Purge(const std::string& id)
 					if (c.at(key).is_object())
 					{
 						auto side = Json::parse(GameFiles::Read(Blob(c.at(key))), nullptr, false);
-						if (side.is_object() && side.value("UUID", "") == uuid)
+						if (side.is_object() && uuids.contains(side.value("UUID", "")))
 						{
 							affected.insert(file);
 							affected.insert(file.substr(0, file.size() - 5));
@@ -1450,10 +1688,11 @@ void ProjectHistory::Purge(const std::string& id)
 		}
 		if (fs::is_regular_file(file)) fs::remove(file);
 	};
-	cleanCache(metadata.value("Project Filepath", ""));
-	if (metadata.contains("Model Meshes"))
+	for (auto& meta : metadata)
 	{
-		for (auto& mesh : metadata.at("Model Meshes"))
+		cleanCache(meta.value("Project Filepath", ""));
+		if (!meta.contains("Model Meshes")) continue;
+		for (auto& mesh : meta.at("Model Meshes"))
 		{
 			cleanCache(mesh.value("Project Path", ""));
 		}
@@ -1521,12 +1760,13 @@ void ProjectHistory::Replay(int chat, bool redo)
 	auto currentRows = Scripts::Snapshot(app.scene->Authored());
 	auto rows = currentRows;
 	auto bins = state.at("pending");
-	auto buffers = Drafts(), mats = Materials();
-	auto oldBuffers = buffers, oldMats = mats;
+	auto buffers = Drafts();
+	auto oldBuffers = buffers;
 	Values writes, rollback;
-	std::set<std::string> paths, changedDrafts, changedMaterials;
+	std::set<std::string> paths, changedDrafts;
 	auto& list = group->at("changes");
 	auto src = redo ? "before" : "after", dest = redo ? "after" : "before";
+	std::vector<std::pair<std::string, std::string>> moves;
 	std::map<std::string, Json> otherScenes;
 	std::map<std::string, std::string> originals;
 	for (size_t i = 0; i < list.size(); ++i)
@@ -1540,12 +1780,33 @@ void ProjectHistory::Replay(int chat, bool redo)
 		{
 			if (path != scene && !otherScenes.contains(path))
 			{
-				Check(path.starts_with("Project/Scenes/"), conflict);
+				Check(SceneFormat::IsAssetPath(path), conflict);
 				originals[path] = GameFiles::Read(Local(path));
 				otherScenes[path] = Json::parse(originals[path]).at("GameObjects");
 			}
 			auto& data = path == scene ? rows : otherScenes[path];
 			auto it = std::ranges::find_if(data, [&](auto& row) { return row.at("UUID") == c.at("uuid"); });
+			if (c.contains("beforeOrder"))
+			{
+				auto& from = c.at(std::string(src) + "Order");
+				auto& to = c.at(std::string(dest) + "Order");
+				std::set<std::string> ids = from.get<std::set<std::string>>();
+				std::vector<size_t> positions;
+				Values siblings;
+				for (size_t j = 0; j < data.size(); ++j)
+				{
+					auto id = data[j].at("UUID").get<std::string>();
+					if (!ids.contains(id)) continue;
+					Check(from.at(positions.size()) == id && data[j].at("Parent_UUID") == c.at("uuid"), conflict);
+					positions.push_back(j);
+					siblings[id] = data[j];
+				}
+				Check(positions.size() == from.size(), conflict);
+				for (size_t j = 0; j < positions.size(); ++j)
+				{
+					data[positions[j]] = siblings.at(to.at(j).get<std::string>());
+				}
+			}
 			if (a.is_null())
 			{
 				Check(it == data.end(), conflict);
@@ -1572,6 +1833,10 @@ void ProjectHistory::Replay(int chat, bool redo)
 				}
 			}
 		}
+		else if (c.at("kind") == "sceneMove")
+		{
+			moves.emplace_back(a.get<std::string>(), b.get<std::string>());
+		}
 		else if (c.at("kind") == "pending")
 		{
 			auto id = (a.is_null() ? b : a).at("id").get<std::string>();
@@ -1585,12 +1850,6 @@ void ProjectHistory::Replay(int chat, bool redo)
 			changedDrafts.insert(path);
 			if (b.is_null()) buffers.erase(path);
 			else buffers[path] = b;
-		}
-		else if (c.at("kind") == "material")
-		{
-			Check(mats.contains(path), conflict);
-			changedMaterials.insert(path);
-			mats[path] = Merge(mats.at(path), a, b, path);
 		}
 		else
 		{
@@ -1645,19 +1904,6 @@ void ProjectHistory::Replay(int chat, bool redo)
 	{
 		validate(data);
 	}
-	auto applyMats = [&](const Values& values)
-	{
-		for (auto& path : changedMaterials)
-		{
-			if (!values.contains(path)) continue;
-			auto& value = values.at(path);
-			auto* res = ResourceProperties::Instance()->Find<ResourceMaterial>(value.at("UUID").get<std::string>().c_str());
-			if (!res || !res->GetMaterial()) continue;
-			nlohmann::JsonData data;
-			data.data = value;
-			res->GetMaterial()->Load(data);
-		}
-	};
 	auto previous = disk;
 	auto pendingBefore = state.at("pending");
 	auto id = group->at("id");
@@ -1678,22 +1924,23 @@ void ProjectHistory::Replay(int chat, bool redo)
 		for (auto& [path, data] : otherScenes)
 		{
 			GameFiles::Replace(Local(path), Json{{"GameObjects", data}}.dump(4));
-			state["scenes"][path] = {fs::last_write_time(Local(path)).time_since_epoch().count(), fs::file_size(Local(path))};
 		}
 		for (auto& path : changedDrafts)
 		{
 			if (buffers.contains(path)) SetDraft(path, buffers.at(path));
 		}
-		applyMats(mats);
 		for (auto& [path, v] : writes)
 		{
 			if (v.is_null()) disk.erase(path);
 			else disk[path] = v;
 		}
-		if (!paths.empty()) disk = Files();
+		if (!paths.empty() || !otherScenes.empty()) disk = Files();
 		drafts = Drafts();
-		materials = Materials();
 		state["pending"] = bins;
+		for (const auto& [from, to] : moves)
+		{
+			RelocateScene(from, to);
+		}
 		for (auto& item : state["stacks"][std::to_string(chat)])
 		{
 			if (item.at("id") == id) item["applied"] = redo;
@@ -1705,6 +1952,10 @@ void ProjectHistory::Replay(int chat, bool redo)
 	{
 		disk = previous;
 		state["pending"] = pendingBefore;
+		for (auto it = moves.rbegin(); it != moves.rend(); ++it)
+		{
+			RelocateScene(it->second, it->first);
+		}
 		for (auto& item : state["stacks"][std::to_string(chat)])
 		{
 			if (item.at("id") == id) item["applied"] = !redo;
@@ -1720,7 +1971,6 @@ void ProjectHistory::Replay(int chat, bool redo)
 		{
 			SetDraft(path, Get(oldBuffers, path));
 		}
-		applyMats(oldMats);
 		throw;
 	}
 	SyncTrash(pendingBefore, bins);
@@ -1785,6 +2035,7 @@ void ProjectHistory::Discard()
 	{
 		RevertCursor(scene);
 		ReplaceScene(scene, saved);
+		sceneDeleted = false;
 		Save();
 	}
 	StoreRecovery();
@@ -1861,7 +2112,8 @@ void ProjectHistory::Recover()
 	if (recovery.contains("objects"))
 	{
 		bool untitled = path.starts_with("untitled-");
-		if (!untitled && (!fs::exists(Local(path)) || GameFiles::Read(Local(path)) != recovery.at("base").get<std::string>()))
+		if (!untitled && (!SceneFormat::IsAssetPath(path) || !fs::exists(Local(path)) ||
+			GameFiles::Read(Local(path)) != recovery.at("base").get<std::string>()))
 		{
 			path = "untitled-" + LS_UUID::Generate();
 			untitled = true;
@@ -2025,7 +2277,7 @@ void ProjectHistory::Update()
 				auto id = std::string(key), path = row.value("path", "");
 				ImGui::PushID(id.c_str());
 				ImGui::Separator();
-				ImGui::TextWrapped("%s", path.c_str());
+				ImGui::TextWrapped("%s", Describe(path, PendingFiles(row)).c_str());
 				ImGui::TextDisabled("%s    %s", row.value("actor", "").c_str(), row.value("time", "").c_str());
 				if (ImGui::Button("Restore")) Ask("Restore asset", "Restore " + path + " with its original identity?", [this, id] { Restore(id); });
 				ImGui::SameLine();
@@ -2087,7 +2339,9 @@ void ProjectHistory::Dialogs()
 	}
 	else if (switching && !needsSave)
 	{
-		ImGui::TextWrapped("Save changes to %s?", scene.c_str());
+		// An unsaved scene is keyed by an internal id that means nothing to the user.
+		const auto name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
+		ImGui::TextWrapped("Save changes to %s?", name.c_str());
 		if (button("Save"))
 		{
 			Perform([this]
@@ -2115,16 +2369,30 @@ void ProjectHistory::Dialogs()
 	}
 	else
 	{
-		ImGui::TextWrapped("%s", message.c_str());
-		if (button("Cancel"))
+		const bool deleting = confirm == "Delete asset";
+		if (deleting)
+		{
+			// Long reference lists scroll without hiding the buttons.
+			ImGui::SetNextWindowSizeConstraints({0, 0}, {FLT_MAX, ImGui::GetMainViewport()->Size.y * .6f});
+			if (ImGui::BeginChild("##review", {ImGui::GetFontSize() * 34, 0}, ImGuiChildFlags_AutoResizeY))
+			{
+				ImGui::TextWrapped("%s", message.c_str());
+			}
+			ImGui::EndChild();
+		}
+		else ImGui::TextWrapped("%s", message.c_str());
+		if (button("Cancel") || (deleting && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		{
 			pending = {};
 			confirm.clear();
+			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (button(confirm == "Delete asset" ? "Delete" : confirm == "Delete permanently" ? "Delete permanently"
-																						  : "Continue") &&
-			pending)
+		const bool accepted = button(deleting ? "Delete" : confirm == "Delete permanently" ? "Delete permanently"
+																							: "Continue");
+		// Enter activates the focused button. Tab still reaches Cancel.
+		if (deleting) ImGui::SetItemDefaultFocus();
+		if (accepted && pending)
 		{
 			confirm.clear();
 			Perform(std::exchange(pending, {}));

@@ -20,11 +20,6 @@
 
 #pragma region RenderProperties
 
-RenderProperties::RenderProperties()
-{
-	worldLight = new Light();
-}
-
 RenderProperties* RenderProperties::Instance()
 {
 	if (rProps == nullptr) rProps = new RenderProperties();
@@ -68,7 +63,6 @@ bool ModuleRenderer3D::Init()
 	Graphics::Initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr, app->game != nullptr);
 	if (app->game)
 	{
-		rProps->depthTest = rProps->cullFace = rProps->lighting = rProps->colorMaterial = rProps->texture2D = true;
 		rProps->vsync = app->game->vsync;
 		rProps->ToggleVsync();
 	}
@@ -85,7 +79,6 @@ static void DrawPlayerGizmos(Camera& camera)
 		ImGui::GetIO().IniFilename = nullptr;
 		ImGui::GetIO().ConfigInputTrickleEventQueue = false;
 		Graphics::InitUI();
-		Gizmos::InitPlayer();
 	}
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
@@ -132,9 +125,14 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
 
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
-	items.clear();
-	if (frame.Recording()) Renderer::Collect(SceneProperties::Instance()->root, items);
-	if (app->editor) cProps->editorCamera.renderer->Render(false, true, items);
+	scene.Clear();
+	auto* props = SceneProperties::Instance();
+	if (frame.Recording()) Renderer::Collect(props->root, scene, props->hidden);
+	if (app->editor) cProps->editorCamera.renderer->Render(false, true, scene);
+	if (frame.Recording() && props->hidden && cProps->gameView.renderer)
+	{
+		Renderer::Collect(props->root, scene);
+	}
 	Graphics::Handle target = 0;
 	if (auto* renderer = cProps->gameView.renderer)
 	{
@@ -144,7 +142,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 			if (cProps->boundToken) LOG(LOG_TYPE::ATTENTION, "Game camera unavailable after view binding");
 			Gizmos::Detail::ClearGeometry(true);
 		}
-		renderer->Render(true, valid, items);
+		renderer->Render(true, valid, scene);
 		target = renderer->GetFrameBufffer()->GetTexture();
 	}
 	if (!frame.Recording())
@@ -152,7 +150,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 		Gizmos::Detail::ClearGeometry(false);
 		Gizmos::Detail::ClearGeometry(true);
 	}
-	items.clear();
+	scene.Clear();
 	const bool compose = app->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::HasGameGizmos());
 	Graphics::Present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
 	if (frame.Recording() && afterPresent) afterPresent();
@@ -169,7 +167,6 @@ bool ModuleRenderer3D::CleanUp()
 		ImGui::DestroyContext();
 	}
 	// Render Properties Struct singleton
-	RELEASE(rProps->worldLight);
 	RenderProperties::Delete();
 
 	LOG(LOG_TYPE::ENGINE, "Destroying 3D Renderer");
@@ -187,12 +184,6 @@ void ModuleRenderer3D::LoadSettingsData(pugi::xml_node& load)
 {
 	rProps->vsync = load.child("Vsync").attribute("value").as_bool();
 	rProps->wireframe = load.child("Wireframe").attribute("value").as_bool();
-	rProps->depthTest = load.child("DepthTest").attribute("value").as_bool();
-	rProps->cullFace = load.child("CullFace").attribute("value").as_bool();
-	rProps->lighting = load.child("Lighting").attribute("value").as_bool();
-	rProps->fog = load.child("Fog").attribute("value").as_bool();
-	rProps->colorMaterial = load.child("ColorMaterial").attribute("value").as_bool();
-	rProps->texture2D = load.child("Texture2D").attribute("value").as_bool();
 
 	rProps->ToggleVsync();
 }
@@ -201,12 +192,6 @@ void ModuleRenderer3D::SaveSettingsData(pugi::xml_node& save)
 {
 	save.child("Vsync").attribute("value") = rProps->vsync;
 	save.child("Wireframe").attribute("value") = rProps->wireframe;
-	save.child("Fog").attribute("value") = rProps->fog;
-	save.child("DepthTest").attribute("value") = rProps->depthTest;
-	save.child("CullFace").attribute("value") = rProps->cullFace;
-	save.child("Lighting").attribute("value") = rProps->lighting;
-	save.child("ColorMaterial").attribute("value") = rProps->colorMaterial;
-	save.child("Texture2D").attribute("value") = rProps->texture2D;
 }
 
 #pragma endregion Save& Load of Settings

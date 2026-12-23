@@ -58,7 +58,9 @@
     <ClCompile Include="PlayerAPI.cpp" />
     <ClInclude Include="PlayerAPI.h" />
     <ClCompile Include="RuntimeObjects.cpp" />
+    <ClCompile Include="RuntimeMaterials.cpp" />
     <ClInclude Include="RuntimeObjects.h" />
+    <ClInclude Include="RuntimeMaterials.h" />
     <ClCompile Include="GameConfig.cpp" />
     <ClCompile Include="MeshProject.cpp" />
     <ClInclude Include="SceneFormat.h" />
@@ -72,12 +74,12 @@
     <ClInclude Include="External\ImGui\imgui_impl_vulkan.h" />
     <ClCompile Include="Presentation.cpp" />
     <ClCompile Include="Graphics.cpp" />
-    <ClCompile Include="ProgramValidation.cpp" />
+    <ClCompile Include="ProgramReflection.cpp" />
     <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="ComponentCamera.cpp" />
-    <ClCompile Include="ComponentMaterial.cpp" />
+    <ClCompile Include="ComponentLight.cpp" />
     <ClCompile Include="ComponentMeshRenderer.cpp" />
     <ClCompile Include="Component.cpp" />
     <ClCompile Include="ComponentTexture.cpp" />
@@ -91,6 +93,9 @@
     <ClCompile Include="GameTime.cpp" />
     <ClCompile Include="ProjectManager.cpp" />
     <ClCompile Include="Material.cpp" />
+    <ClCompile Include="TextureLease.cpp" />
+    <ClCompile Include="ShaderValue.cpp" />
+    <ClCompile Include="ShaderGlobals.cpp" />
     <ClCompile Include="Color.cpp" />
     <ClCompile Include="External\ImGui\imgui.cpp" />
     <ClCompile Include="External\ImGui\imgui_draw.cpp" />
@@ -132,7 +137,6 @@
     <ClCompile Include="External\PugiXml\src\pugixml.cpp" />
     <ClCompile Include="FrameBuffer.cpp" />
     <ClInclude Include="Globals.h" />
-    <ClCompile Include="Light.cpp" />
     <ClCompile Include="Loggs.cpp" />
     <ClCompile Include="MeshRenderer.cpp" />
     <ClCompile Include="Module.cpp" />
@@ -154,7 +158,6 @@
     <ClCompile Include="ResourceTexture.cpp" />
     <ClCompile Include="Shader.cpp" />
     <ClCompile Include="ShaderManager.cpp" />
-    <ClCompile Include="ShaderUniform.cpp" />
     <ClCompile Include="TextureImporter.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -162,7 +165,7 @@
     <ClInclude Include="BaseShaders.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ComponentCamera.h" />
-    <ClInclude Include="ComponentMaterial.h" />
+    <ClInclude Include="ComponentLight.h" />
     <ClInclude Include="ComponentMeshRenderer.h" />
     <ClInclude Include="Component.h" />
     <ClInclude Include="ComponentTexture.h" />
@@ -234,6 +237,9 @@
     <ClInclude Include="ProjectManager.h" />
     <ClInclude Include="LSUUID.h" />
     <ClInclude Include="Material.h" />
+    <ClInclude Include="TextureLease.h" />
+    <ClInclude Include="ShaderValue.h" />
+    <ClInclude Include="ShaderGlobals.h" />
     <ClInclude Include="MeshImporter.h" />
     <ClInclude Include="Color.h" />
     <ClInclude Include="External\ImGui\imconfig.h" />
@@ -307,7 +313,6 @@
     <ClInclude Include="External\PugiXml\src\pugixml.hpp" />
     <ClInclude Include="FrameBuffer.h" />
     <ClInclude Include="ImGuiUtilities.h" />
-    <ClInclude Include="Light.h" />
     <ClInclude Include="List.h" />
     <ClInclude Include="MemLeaks.h" />
     <ClInclude Include="MeshRenderer.h" />
@@ -332,7 +337,6 @@
     <ClInclude Include="Loggs.h" />
     <ClInclude Include="Shader.h" />
     <ClInclude Include="ShaderManager.h" />
-    <ClInclude Include="ShaderUniform.h" />
     <ClInclude Include="TextureImporter.h" />
     <ClInclude Include="Timer.hpp" />
   </ItemGroup>

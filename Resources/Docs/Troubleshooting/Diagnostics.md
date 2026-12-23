@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Capture the first relevant error in the [Console](../Editor/Console.md) and note whether it occurred while editing, entering Play or building. Repeating an operation can hide the original error among later messages.
+Capture the first relevant error in the [Console](../Editor/Console.md) and note whether it occurred while editing, entering Play or building. Turn on the Console's **Engine** button first, since engine messages start hidden. Repeating an operation can hide the original error among later messages.
 
 ## Game view is empty
 
@@ -16,7 +16,7 @@ Save all documents and check **Code Editor > Problems**. The first compilation e
 
 ## A build fails
 
-Save affected scenes and materials. Check each enabled scene for a camera and unresolved script fields. Include assets accessed by computed UUID. For a working editor scene that fails after distribution, compare the complete [export folder](../Building/Export.md) with the copied files.
+Save affected scenes and shader files. Finish editing material values before building. Check each enabled scene for a camera and unresolved script fields. Include assets accessed by computed UUID. For a working editor scene that fails after distribution, compare the complete [export folder](../Building/Export.md) with the copied files.
 
 ## Ember cannot complete a request
 

@@ -14,10 +14,6 @@
 
 typedef unsigned int uint;
 
-class Material;
-class Shader;
-struct CameraMatrices;
-
 enum Debug_Normals
 {
 	OFF = 0,
@@ -55,28 +51,14 @@ public:
 	MeshRenderer(Meshe meshData);
 	~MeshRenderer();
 
-	void LiteDraw(Material* shader, float4x4 model, const CameraMatrices& camera);
-	void FullDraw(Material* shader, Shader* debugShader, float4x4 model, const CameraMatrices& camera, Debug_Normals normals = Debug_Normals::OFF);
-
 	Graphics::Handle Geometry() const { return geometry; }
-	void DrawMesh(Material* shader, const CameraMatrices& camera, float4x4 model = float4x4::identity);
-
-	void DrawNormals(Shader* shader, Debug_Normals normals);
-	void DrawBBox(Shader* shader);
+	// Line geometry for the Scene view, uploaded on first use so players never carry it.
+	std::vector<Graphics::Handle> DebugGeometry(Debug_Normals normals);
 
 	void CreateNormals(float magnitude = 0.25f);
 	void CreateBoundingBox();
 	void CreateRay(float3 a, float3 b);
 	void CleanNormals();
-
-	void SetShader(Shader* shader);
-	void SetDebugShader(Shader* shader);
-
-	void SetTexture(Texture texture);
-
-	void SetPosition(float3 newPos);
-	void SetRotation(float3 newRot);
-	void SetSize(float3 newSize);
 
 public:
 	Meshe mesh;
@@ -100,9 +82,4 @@ private:
 	// Bounding box
 	Graphics::Handle bounds = 0;
 	std::vector<float3> bBox;
-
-	Shader* shader = nullptr;
-	Shader* debugShader = nullptr;
-
-	float time;
 };

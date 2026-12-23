@@ -4,6 +4,7 @@
 #include <set>
 #include <vector>
 
+class Application;
 class LibraryThumbnails;
 class ResourceMesh;
 namespace pugi
@@ -20,6 +21,8 @@ struct ProjectItem;
 class WindowLibrary : public Window
 {
 	friend class ProjectHistory;
+	friend void HistoryTest(Application&);
+	friend void HistoryKeyboardTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 
@@ -96,6 +99,8 @@ private:
 	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize);
 	void Select(const std::vector<Entry>& entries, int index);
 	void ClearSelection();
+	void BeginBoxSelect(ImVec2 origin);
+	void UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns);
 	void DragSource(const Entry& entry);
 	void DropTarget(ProjectFolder& folder);
 
@@ -111,12 +116,13 @@ private:
 	void OpenEntry(const Entry& entry);
 	Resource* FindResource(const ProjectItem& item) const;
 	void DeleteResource(ProjectItem* item, ProjectFolder* folder = nullptr);
+	bool DeletePressed() const;
 
 #pragma endregion
 
 #pragma region Right-click menu
 
-	void RightClickMenu(const Entry& entry);
+	void RightClickMenu(const Entry& entry, bool tree = false);
 	void DrawPathActions(const Entry& entry);
 
 #pragma endregion
@@ -153,6 +159,16 @@ private:
 	bool scrollToTop = false;
 	bool revealCurrent = false;
 
+	// Positions are relative to the first tile, so the rectangle follows scrolling.
+	struct BoxSelect
+	{
+		bool pressed = false;
+		bool active = false;
+		ImVec2 start;
+		std::set<std::string> previous;
+		std::string previousAnchor;
+	} box;
+
 	// Freeze the selection at drag start. Targets may be drawn before the source.
 	std::vector<LibraryFiles::Move> dragged;
 	ProjectFolder* dropFolder = nullptr;
@@ -171,7 +187,7 @@ private:
 
 	// Apply changes after both views finish iterating the current folder.
 	ProjectFolder* nextFolder = nullptr;
-	ProjectItem* pendingDelete = nullptr;
+	std::vector<std::string> pendingDelete;
 
 	NewFileData newFileData;
 };

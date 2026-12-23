@@ -104,6 +104,17 @@ namespace Ember
 		return {};
 	}
 
+	std::string RoutineEffort(const Profile& profile)
+	{
+		if (!profile.reasoning.empty() || profile.GetModelInfo().defaultEffort == "none") return {};
+		const auto options = ReasoningOptions(profile);
+		for (auto level : {"minimal", "low", "none"})
+		{
+			if (std::ranges::contains(options, level)) return level;
+		}
+		return {};
+	}
+
 	bool SupportsTemperature(const Profile& profile)
 	{
 		const auto& id = profile.model;
@@ -340,9 +351,11 @@ namespace Ember
 		return "/v1/chat/completions";
 	}
 
-	std::string Encode(const Profile& profile, const Request& request)
+	std::string Encode(const Profile& source, const Request& request)
 	try
 	{
+		auto profile = source;
+		if (profile.reasoning.empty()) profile.reasoning = request.automaticEffort;
 		const bool openAI = profile.provider == Provider::OpenAI;
 		const bool claude = profile.provider == Provider::Anthropic;
 		Json body = {{"model", profile.model}, {"stream", profile.stream}};

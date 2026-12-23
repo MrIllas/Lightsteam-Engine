@@ -1,295 +1,142 @@
 #include "Shader.h"
-#include "GameConfig.h"
-#include "ShaderUniform.h"
-#include "TextureImporter.h"
-#include "ModuleRenderer3D.h"
-#include <fstream>
-#include <memory>
-#include <sstream>
+#include <algorithm>
 #include <stdexcept>
-#include <cstring>
 
 namespace
 {
-	using Json = nlohmann::json;
-	decltype(&Graphics::Compile) compiler = nullptr;
-	Graphics::Program CompileSource(const std::string& vertex, const std::string& fragment)
+	using Json = nlohmann::ordered_json;
+	constexpr const char magic[] = "LSV1";
+	constexpr int contract = 3;
+	Shader::Compiler compiler = nullptr;
+
+	Json ReadPackage(const std::string& bytes)
 	{
-		if (!compiler) throw std::runtime_error("Shader source compilation requires the editor.");
-		return compiler(vertex, fragment);
+		if (!bytes.starts_with(magic)) throw std::runtime_error("Unknown file type");
+		auto data = Json::from_cbor(bytes.begin() + 4, bytes.end());
+		if (data.at("contract") != contract) throw std::runtime_error("Unsupported shader contract");
+		return data;
 	}
 
-	std::string ReadSource(const char* path)
+	template<class T>
+	T ReadEnum(const Json& data, T last)
 	{
-		std::ifstream in(path, std::ios::binary);
-		if (!in) throw std::runtime_error(std::string("Cannot open shader: ") + path);
-		return {std::istreambuf_iterator<char>(in), {}};
+		const auto value = data.get<uint32_t>();
+		if (value > uint32_t(last)) throw std::runtime_error("Invalid shader state");
+		return T(value);
 	}
 
-	Graphics::Program Build(const std::string& source)
+	CompiledShader Unpack(const Json& data)
 	{
-		return CompileSource("#define VERTEX_PROGRAM\n" + source, "#define FRAGMENT_PROGRAM\n" + source);
-	}
-
-	bool Decode(std::istream& in, const std::string* source, Graphics::Program& program)
-	{
-		char magic[4];
-		if (!in.read(magic, 4) || memcmp(magic, "LSV1", 4)) return false;
-		try
+		CompiledShader shader;
+		shader.name = data.at("name");
+		for (auto& item : data.at("properties"))
 		{
-			auto j = Json::from_cbor(in);
-			if (source && (!j.contains("contract") || j.at("source") != *source)) return false;
-			if (j.contains("contract") && j.at("contract") != 2) throw std::runtime_error("Unsupported shader contract");
-			auto word = [](const Json& n)
-			{
-				if (!n.is_number_unsigned() || n.get<uint64_t>() > UINT32_MAX)
-				{
-					throw std::runtime_error("Invalid shader word");
-				}
-				return n.get<uint32_t>();
-			};
-			auto module = [&](const Json& words, std::vector<uint32_t>& code)
-			{
-				if (!words.is_array() || words.size() > 4 * 1024 * 1024) throw std::runtime_error("Invalid shader size");
-				for (const auto& n : words)
-				{
-					code.push_back(word(n));
-				}
-			};
-			module(j.at("vertex"), program.vertex);
-			module(j.at("fragment"), program.fragment);
-			program.attributes = word(j.at("attributes"));
-			program.blockSize = word(j.at("bytes"));
-			if (!j.at("fields").is_array() || j.at("fields").size() > 16400) throw std::runtime_error("Invalid shader fields");
-			for (auto& f : j.at("fields"))
-			{
-				if (!f.is_array() || f.size() != 4) throw std::runtime_error("Invalid shader field");
-				program.uniforms.push_back({f.at(0), Graphics::ValueType(word(f.at(1))), word(f.at(2)), word(f.at(3))});
-			}
-			Graphics::ValidateProgram(program);
-			return true;
+			ShaderProperty property;
+			property.name = item.at("name");
+			property.label = item.at("label");
+			property.type = ReadEnum(item.at("type"), PropertyType::Texture);
+			property.minimum = item.at("minimum");
+			property.maximum = item.at("maximum");
+			property.initial = ShaderValues::Read(item.at("value"));
+			if (!ShaderValues::Accepts(property.type, property.initial)) throw std::runtime_error("Invalid shader property " + property.name);
+			shader.properties.push_back(std::move(property));
 		}
-		catch (const std::exception& e)
-		{
-			if (!source) throw std::runtime_error(std::string("Invalid compiled game shader. ") + e.what());
-			return false;
-		}
+		auto& state = data.at("state");
+		shader.state.blend = ReadEnum(state.at(0), Graphics::BlendMode::Multiply);
+		shader.state.cull = ReadEnum(state.at(1), Graphics::CullMode::Back);
+		shader.state.depthWrite = state.at(2);
+		Graphics::ProgramCode code;
+		code.vertex = data.at("vertex").get<std::vector<uint32_t>>();
+		code.fragment = data.at("fragment").get<std::vector<uint32_t>>();
+		code.vertexEntry = data.at("vertexEntry");
+		code.fragmentEntry = data.at("fragmentEntry");
+		shader.program = Graphics::Reflect(std::move(code));
+		return shader;
 	}
 }
 
-Shader::Shader(std::string fragment, std::string vertex, std::string label) : name(std::move(label))
+Shader::Shader(CompiledShader shader, std::string id) : id(std::move(id)), compiled(std::move(shader))
 {
-	Install(CompileSource(vertex, fragment));
-}
-
-Shader::Shader(const char* path, std::string label, const std::string& cache)
-	: name(std::move(label)), source(ReadSource(path))
-{
-	Graphics::Program compiled;
-	std::ifstream in(cache, std::ios::binary);
-	loadedCache = in && Decode(in, &source, compiled);
-	if (loadedCache) Install(std::move(compiled));
-	else
-	{
-		try
-		{
-			Install(Build(source));
-		}
-		catch (const std::exception& e)
-		{
-			throw std::runtime_error(std::string(path) + " - " + e.what());
-		}
-	}
+	handle = Graphics::CreateProgram(compiled.program);
 }
 
 Shader::~Shader()
 {
-	Graphics::Destroy(id);
+	Graphics::Destroy(handle);
 }
 
-void Shader::Install(Graphics::Program next)
+void Shader::Replace(CompiledShader next)
 {
-	std::vector<uint8_t> block(next.blockSize);
-	std::vector<Graphics::Handle> samplers;
-	for (auto& u : next.uniforms)
-	{
-		if (u.type == Graphics::Sampler2D) samplers.push_back(0);
-	}
-	decltype(indices) fields;
-	for (size_t i = 0; i < next.uniforms.size(); ++i)
-	{
-		fields.emplace(next.uniforms[i].name, i);
-	}
-	Graphics::Handle replacement;
-	try
-	{
-		replacement = Graphics::CreateProgram(next);
-	}
-	catch (const std::exception& e)
-	{
-		throw std::runtime_error(name + " - " + e.what());
-	}
-	indices.swap(fields);
-	Graphics::Destroy(id);
-	id = replacement;
-	data.swap(block);
-	textures.swap(samplers);
-	program = std::move(next);
+	const auto replacement = Graphics::CreateProgram(next.program);
+	Graphics::Destroy(handle);
+	handle = replacement;
+	compiled = std::move(next);
+	++revision;
 }
 
-bool Shader::Recompile(const char* path, std::string label)
+const ShaderProperty* Shader::FindProperty(const std::string& name) const
 {
-	auto text = ReadSource(path);
-	try
-	{
-		Install(Build(text));
-	}
-	catch (const std::exception& e)
-	{
-		throw std::runtime_error(std::string(path) + " - " + e.what());
-	}
-	loadedCache = false;
-	source.swap(text);
-	name.swap(label);
-	return true;
+	auto it = std::ranges::find(compiled.properties, name, &ShaderProperty::name);
+	return it == compiled.properties.end() ? nullptr : &*it;
 }
 
-static std::string Encode(const Graphics::Program& program, const std::string& source)
+bool Shader::Uses(const std::string& name) const
 {
-	Json fields = Json::array();
-	for (auto& u : program.uniforms)
-	{
-		fields.push_back({u.name, u.type, u.offset, u.size});
-	}
-	auto bytes = Json::to_cbor({{"contract", 2}, {"source", source}, {"vertex", program.vertex}, {"fragment", program.fragment},
-		{"bytes", program.blockSize}, {"attributes", program.attributes}, {"fields", fields}});
-	return "LSV1" + std::string(bytes.begin(), bytes.end());
+	return FindProperty(name) || std::ranges::contains(compiled.program.uniforms, name, &Graphics::Uniform::name) ||
+		std::ranges::contains(compiled.program.textures, name, &Graphics::TextureField::name);
 }
 
-std::string Shader::GetBinary() const
-{
-	return Encode(program, source);
-}
-
-void Shader::SetCompiler(decltype(&Graphics::Compile) callback)
+void Shader::SetCompiler(Compiler callback)
 {
 	compiler = callback;
 }
 
-std::string Shader::PackProgram(const Graphics::Program& program)
+CompiledShader Shader::Compile(const std::string& source, const std::string& path)
 {
-	return Encode(program, {});
+	if (!compiler) throw std::runtime_error("Shader source compilation requires the editor.");
+	return compiler(source, path);
 }
 
-std::string Shader::CompileForPlayer(const std::string& text)
+std::string Shader::Encode(const CompiledShader& shader, const std::string& source)
 {
-	return Encode(Build(text), {}); // Strip original GLSL from game packages.
+	Json properties = Json::array();
+	for (auto& property : shader.properties)
+	{
+		properties.push_back({{"name", property.name}, {"label", property.label}, {"type", property.type},
+			{"minimum", property.minimum}, {"maximum", property.maximum}, {"value", ShaderValues::Write(property.initial)}});
+	}
+	const auto& state = shader.state;
+	const auto& program = shader.program;
+	Json data = {{"contract", contract}, {"source", source}, {"name", shader.name}, {"properties", properties},
+		{"state", Json::array({state.blend, state.cull, state.depthWrite})},
+		{"vertexEntry", program.vertexEntry}, {"fragmentEntry", program.fragmentEntry},
+		{"vertex", program.vertex}, {"fragment", program.fragment}};
+	const auto bytes = Json::to_cbor(data);
+	return magic + std::string(bytes.begin(), bytes.end());
 }
 
-Graphics::Program Shader::LoadProgram(const std::string& path)
+CompiledShader Shader::Decode(const std::string& bytes)
 {
 	try
 	{
-		return DecodeProgram(GameFiles::Load(path));
+		return Unpack(ReadPackage(bytes));
 	}
 	catch (const std::exception& e)
 	{
-		throw std::runtime_error(path + " - " + e.what());
+		throw std::runtime_error(std::string("Invalid compiled game shader. ") + e.what());
 	}
 }
 
-Graphics::Program Shader::DecodeProgram(const std::string& bytes)
+std::optional<CompiledShader> Shader::DecodeCache(const std::string& bytes, const std::string& source)
 {
-	std::istringstream in(bytes);
-	Graphics::Program program;
-	if (!Decode(in, nullptr, program)) throw std::runtime_error("Invalid compiled game shader.");
-	return program;
-}
-
-Shader::Shader(Graphics::Program compiled, std::string label) : name(std::move(label)), loadedCache(true)
-{
-	Install(std::move(compiled));
-}
-
-void Shader::VariableParser(std::vector<ShaderUniform*>& uniforms)
-{
-	for (auto& u : program.uniforms)
+	try
 	{
-		auto field = std::make_unique<ShaderUniform>();
-		field->name = u.name;
-		field->type = u.type;
-		field->index = int(uniforms.size());
-		field->read = int(u.name.size());
-		field->size = 1;
-		field->VariableSetting();
-		uniforms.push_back(field.get());
-		field.release();
+		const auto data = ReadPackage(bytes);
+		if (data.at("source") != source) return std::nullopt;
+		return Unpack(data);
 	}
-}
-
-void Shader::Use()
-{
-	std::fill(data.begin(), data.end(), 0);
-	std::fill(textures.begin(), textures.end(), 0);
-}
-
-void Shader::Draw(Graphics::Handle mesh, bool lines)
-{
-	auto props = RenderProperties::Instance();
-	Graphics::Draw(mesh, id, {lines, props->wireframe, props->depthTest, props->cullFace}, data, textures);
-}
-
-size_t Shader::UniformIndex(const std::string& name) const
-{
-	auto it = indices.find(name);
-	return it == indices.end() ? program.uniforms.size() : it->second;
-}
-
-void Shader::Write(const std::string& key, const void* src, size_t size)
-{
-	auto index = UniformIndex(key);
-	if (index == program.uniforms.size()) return;
-	const auto& field = program.uniforms[index];
-	if (field.type != Graphics::Sampler2D && field.size == size) memcpy(data.data() + field.offset, src, size);
-}
-
-void Shader::SetBool(const std::string& key, bool b)
-{
-	SetInt(key, b ? 1 : 0);
-}
-void Shader::SetInt(const std::string& key, int i)
-{
-	Write(key, &i, sizeof(i));
-}
-void Shader::SetFloat(const std::string& key, float f)
-{
-	Write(key, &f, sizeof(f));
-}
-void Shader::SetDouble(const std::string& key, double d)
-{
-	Write(key, &d, sizeof(d));
-}
-void Shader::SetMat4(const std::string& key, const float* p)
-{
-	Write(key, p, 16 * sizeof(float));
-}
-void Shader::SetVec2(const std::string& key, const float* p)
-{
-	Write(key, p, 2 * sizeof(float));
-}
-void Shader::SetVec3(const std::string& key, const float* p)
-{
-	Write(key, p, 3 * sizeof(float));
-}
-void Shader::SetVec4(const std::string& key, const float* p)
-{
-	Write(key, p, 4 * sizeof(float));
-}
-
-void Shader::SetTexture(const std::string& key, Texture* texture)
-{
-	auto index = UniformIndex(key);
-	if (index == program.uniforms.size()) return;
-	const auto& field = program.uniforms[index];
-	if (field.type == Graphics::Sampler2D) textures.at(field.offset) = texture ? texture->id : 0;
+	catch (const std::exception&)
+	{
+		return std::nullopt; // Compile from source instead.
+	}
 }

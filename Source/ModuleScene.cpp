@@ -13,6 +13,7 @@
 #include "TextureImporter.h"
 #include "ComponentTexture.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentTransform.h"
 
 #include "GameConfig.h"
 #include "EmberPaths.h"
@@ -62,8 +63,15 @@ GameObject* SceneProperties::GetSelectedGO(GameObject* go)
 
 void SceneProperties::UnselectGO()
 {
-	GameObject* currentSelected = GetSelectedGO(root);
-	if (currentSelected != nullptr) currentSelected->selected = false;
+	auto clear = [&](auto& self, GameObject* node) -> void
+	{
+		node->selected = false;
+		for (auto* child : node->children)
+		{
+			self(self, child);
+		}
+	};
+	if (root) clear(clear, root);
 }
 
 bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
@@ -77,7 +85,7 @@ bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
 	float best = FLT_MAX;
 	auto visit = [&](auto& self, GameObject* node) -> void
 	{
-		if (!node || !node->active) return;
+		if (!node || !node->active || (hidden && hidden(node))) return;
 		if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
 		{
 			AABB box;
@@ -96,8 +104,12 @@ bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
 	};
 	visit(visit, go);
 	if (!hit) return false;
-	UnselectGO();
-	hit->selected = true;
+	if (ImGui::GetCurrentContext() && ImGui::GetIO().KeyCtrl) hit->selected = !hit->selected;
+	else
+	{
+		UnselectGO();
+		hit->selected = true;
+	}
 	return true;
 }
 
@@ -144,15 +156,6 @@ bool ModuleScene::Start()
 		if (std::filesystem::exists(assembly)) Scripts::Start(*app, assembly);
 		return RequestBuildScene(0);
 	}
-	if (ProjectManager::Exists("project.lightsteam"))
-	{
-		sProps->scenePath = "Project/Scenes/Main.sc";
-	}
-	else
-	{
-		sProps->scenePath = "Project/Scenes/Test.sc";
-	}
-	sProps->loadSceneRequest = ProjectManager::Exists(sProps->scenePath);
 	return true;
 }
 
@@ -217,7 +220,20 @@ void ModuleScene::NewScene()
 	RELEASE(sProps->root);
 
 	sProps->root = new GameObject("Root", false);
+	auto* sun = new GameObject("Directional Light");
+	sun->CreateComponent(LIGHT);
+	auto* transform = sun->GetComponent<ComponentTransform>(TRANSFORM);
+	transform->position = float3(0, 3, 0);
+	transform->rotation = float3(50, -30, 0);
+	sProps->root->AddChildren(sun);
 	currentPath.clear();
+}
+
+void ModuleScene::RelocateScene(const std::string& from, const std::string& to)
+{
+	if (currentPath == from) currentPath = to;
+	if (authoredPath == from) authoredPath = to;
+	if (sProps->scenePath == from) sProps->scenePath = to;
 }
 
 void ModuleScene::InitGameObjects(GameObject* go)
@@ -282,9 +298,9 @@ bool ModuleScene::SaveScene(const std::string& path)
 		lastError = "Save the prefab or return to the scene first.";
 		return false;
 	}
-	if (Ember::VaultPath(path))
+	if (!SceneFormat::IsAssetPath(path) || Ember::VaultPath(path))
 	{
-		lastError = "Choose a project scene path outside Ember's Vault.";
+		lastError = "Choose a .sc file inside Assets.";
 		return false;
 	}
 	if (app->game || Playing()) return false;
@@ -295,7 +311,7 @@ bool ModuleScene::SaveScene(const std::string& path)
 		nlohmann::ordered_json scene = {{"GameObjects", objects}};
 		SceneFormat::Validate(scene, false);
 		if (beforeSave) beforeSave(path);
-		GameFiles::Replace(path, scene.dump(4));
+		GameFiles::Replace(std::filesystem::path(std::u8string(path.begin(), path.end())), scene.dump(4));
 		currentPath = path;
 		if (afterSave) afterSave(path);
 		lastError.clear();
@@ -316,6 +332,11 @@ bool ModuleScene::LoadScene(const std::string& path)
 
 bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& content)
 {
+	if (content.empty() && !app->game && !SceneFormat::IsAssetPath(path))
+	{
+		lastError = "Choose a .sc file inside Assets.";
+		return false;
+	}
 	if (content.empty() && !app->game && !Playing() && Locked())
 	{
 		lastError = editingPrefab ? "Return from prefab editing before switching scenes." : "Pause or stop Ember before switching scenes.";

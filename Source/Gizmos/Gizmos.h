@@ -47,7 +47,6 @@ namespace Gizmos
 	void TransformHandle(GameObject* object, int operation);
 	void End();
 	bool CapturesMouse();
-	void InitPlayer();
 	void ClearGame();
 	bool HasGeometry(bool game = false);
 	void Render(bool game = false);

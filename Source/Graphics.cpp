@@ -86,14 +86,17 @@ namespace Graphics
 		VkDescriptorPool uiPool{};
 		uint32_t uiTextureCount{}, uiTextureLimit{};
 		ImGui_ImplVulkanH_Window swap;
-		bool supportsDouble, supportsLines, playerOutput, maintenance;
+		bool supportsLines, playerOutput, maintenance;
 		bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* name)
 		{
 			return std::any_of(list.begin(), list.end(), [&](auto& e) { return !strcmp(e.extensionName, name); });
 		}
 		void BlitGame(Handle target);
 
+		// Images hold sRGB bytes. The second view converts to linear light for shading and blending.
 		constexpr VkFormat colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
+		constexpr VkFormat shadedFormat = VK_FORMAT_R8G8B8A8_SRGB;
+		constexpr VkFormat colorViews[] = {colorFormat, shadedFormat};
 		constexpr VkFormat depthFormat = VK_FORMAT_D32_SFLOAT;
 		constexpr VkImageUsageFlags sampledUsage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
 			VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -117,10 +120,10 @@ namespace Graphics
 				uint64_t(size.width) * size.height <= image.maxResourceSize / 4;
 		}
 
-		bool ImageSupport(VkPhysicalDevice candidate, VkFormat format, VkImageUsageFlags usage, VkImageFormatProperties& limits)
+		bool ImageSupport(VkPhysicalDevice candidate, VkFormat format, VkImageUsageFlags usage, VkImageFormatProperties& limits, VkImageCreateFlags flags = 0)
 		{
 			auto result = vkGetPhysicalDeviceImageFormatProperties(candidate, format, VK_IMAGE_TYPE_2D,
-				VK_IMAGE_TILING_OPTIMAL, usage, 0, &limits);
+				VK_IMAGE_TILING_OPTIMAL, usage, flags, &limits);
 			if (result == VK_ERROR_FORMAT_NOT_SUPPORTED) return false;
 			Check(result, "vkGetPhysicalDeviceImageFormatProperties");
 			return (limits.sampleCounts & VK_SAMPLE_COUNT_1_BIT) != 0;
@@ -130,13 +133,14 @@ namespace Graphics
 		{
 			if (limits.maxSamplerAllocationCount < 2 + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE ||
 				fault == Test::Fault::LowSamplers) return "insufficient engine and UI sampler capacity";
-			VkFormatProperties format{};
+			VkFormatProperties format{}, shaded{};
 			vkGetPhysicalDeviceFormatProperties(candidate, colorFormat, &format);
+			vkGetPhysicalDeviceFormatProperties(candidate, shadedFormat, &shaded);
 			const VkFormatFeatureFlags flags = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
 				VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | (playerOutput ? VK_FORMAT_FEATURE_BLIT_SRC_BIT : 0);
-			if (fault == Test::Fault::NoFilter || (format.optimalTilingFeatures & flags) != flags ||
-				!ImageSupport(candidate, colorFormat, sampledUsage, out.sampled) ||
-				!ImageSupport(candidate, colorFormat, targetUsage, out.target)) return "RGBA8 sampling, target or blit support";
+			if (fault == Test::Fault::NoFilter || (format.optimalTilingFeatures & shaded.optimalTilingFeatures & flags) != flags ||
+				!ImageSupport(candidate, colorFormat, sampledUsage, out.sampled, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ||
+				!ImageSupport(candidate, colorFormat, targetUsage, out.target, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) return "RGBA8 sampling, target or blit support";
 			if (fault == Test::Fault::NoDepth ||
 				!ImageSupport(candidate, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, out.depth))
 			{
@@ -327,7 +331,6 @@ namespace Graphics
 				imageLimits = std::make_unique<const ImageLimits>(images);
 				family = i;
 				timestampBits = families[i].timestampValidBits;
-				supportsDouble = caps.features.shaderFloat64;
 				supportsLines = caps.features.fillModeNonSolid;
 			}
 			if (best < 0) throw std::runtime_error("No compatible Vulkan graphics device" + rejected);
@@ -442,8 +445,9 @@ namespace Graphics
 		q.pQueuePriorities = &priority;
 		VkPhysicalDeviceVulkan13Features features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
 		features.dynamicRendering = true;
+		// Every Vulkan 1.3 device has this. HLSL discard needs it.
+		features.shaderDemoteToHelperInvocation = true;
 		VkPhysicalDeviceFeatures enabled{};
-		enabled.shaderFloat64 = supportsDouble;
 		enabled.fillModeNonSolid = supportsLines;
 		VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
 		const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
@@ -494,11 +498,11 @@ namespace Graphics
 		if (validation || trace::enabled)
 		{
 			fprintf(stderr, "RENDER1 device session=%llu player=%d layer=%s debug_utils=%d gpu=\"%s\" api=%s "
-							"driver=%u family=%u dynamic_rendering=1 float64=%d wireframe=%d timestamp_bits=%u period_ns=%g "
+							"driver=%u family=%u dynamic_rendering=1 wireframe=%d timestamp_bits=%u period_ns=%g "
 							"max_image=%u max_samplers=%u engine_samplers=2 max_ubo=%u alignment=%llu\n",
 				trace::session, player,
 				validationActive ? layer : "off", messenger != nullptr, properties.deviceName, ApiVersion().c_str(),
-				properties.driverVersion, family, supportsDouble, supportsLines, timestampBits,
+				properties.driverVersion, family, supportsLines, timestampBits,
 				properties.limits.timestampPeriod, properties.limits.maxImageDimension2D,
 				properties.limits.maxSamplerAllocationCount, properties.limits.maxUniformBufferRange,
 				(unsigned long long)properties.limits.minUniformBufferOffsetAlignment);
@@ -604,6 +608,7 @@ namespace Graphics
 		void FlushDraws();
 		VkPipeline boundPipeline;
 		VkBuffer boundMesh;
+		MaterialBinding boundMaterial;
 
 		void MemorySnapshot(const char* event)
 		{
@@ -794,6 +799,7 @@ namespace Graphics
 		slot = nextSlot;
 		boundPipeline = nullptr;
 		boundMesh = nullptr;
+		boundMaterial = {};
 		ResetDraws();
 		auto& frame = flights[slot].frame;
 		Check(vkResetCommandPool(device, frame.CommandPool, 0), "vkResetCommandPool");
@@ -1206,16 +1212,17 @@ namespace Graphics
 		{
 			VkImage image{};
 			VmaAllocation allocation{};
-			VkImageView view{};
+			VkImageView view{}, shaded{};
 			VkImageAspectFlags aspect{};
 			VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
 			~Image()
 			{
 				if (view) vkDestroyImageView(device, view, nullptr);
+				if (shaded) vkDestroyImageView(device, shaded, nullptr);
 				if (image) vmaDestroyImage(allocator, image, allocation);
 			}
 
-			void Create(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage)
+			void Create(VkExtent2D extent, VkFormat format, VkImageUsageFlags usage, bool shadedView = false)
 			{
 				aspect = format == depthFormat ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
 				VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -1225,6 +1232,14 @@ namespace Graphics
 				ci.mipLevels = ci.arrayLayers = 1;
 				ci.samples = VK_SAMPLE_COUNT_1_BIT;
 				ci.usage = usage;
+				VkImageFormatListCreateInfo formats{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO};
+				if (shadedView)
+				{
+					formats.viewFormatCount = 2;
+					formats.pViewFormats = colorViews;
+					ci.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+					ci.pNext = &formats;
+				}
 				VmaAllocationCreateInfo ac{};
 				ac.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 				VkImage created{};
@@ -1239,6 +1254,10 @@ namespace Graphics
 				VkImageView createdView{};
 				Check(vkCreateImageView(device, &vi, nullptr, &createdView), "vkCreateImageView");
 				view = createdView;
+				if (!shadedView) return;
+				vi.format = shadedFormat;
+				Check(vkCreateImageView(device, &vi, nullptr, &createdView), "vkCreateImageView(shaded)");
+				shaded = createdView;
 			}
 
 			void Transition(VkCommandBuffer cmd, VkImageLayout next)
@@ -1349,7 +1368,7 @@ namespace Graphics
 						!Fits(extent, imageLimits->depth)) throw std::runtime_error("Unsupported render target extent");
 				}
 				else if (!Fits(extent, imageLimits->sampled)) throw std::runtime_error("Unsupported texture extent");
-				color.Create(extent, colorFormat, target ? targetUsage : sampledUsage);
+				color.Create(extent, colorFormat, target ? targetUsage : sampledUsage, true);
 				if (target) depth.Create(extent, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
 				sampler = nearest ? nearestSampler : linearSampler;
 			}
@@ -1607,56 +1626,140 @@ namespace Graphics
 
 	namespace
 	{
+		// The view and object sets have one layout for every program. Set 0 therefore
+		// stays bound while pipelines change.
+		struct SharedLayouts
+		{
+			VkDescriptorSetLayout block{};
+			VkPipelineLayout view{};
+			~SharedLayouts()
+			{
+				if (view) vkDestroyPipelineLayout(device, view, nullptr);
+				if (block) vkDestroyDescriptorSetLayout(device, block, nullptr);
+			}
+		};
+		std::unique_ptr<SharedLayouts> sharedLayouts;
+
+		const SharedLayouts& Layouts()
+		{
+			if (sharedLayouts) return *sharedLayouts;
+			auto layouts = std::make_unique<SharedLayouts>();
+			VkDescriptorSetLayoutBinding entry{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr};
+			VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+			set.bindingCount = 1;
+			set.pBindings = &entry;
+			Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &layouts->block), "vkCreateDescriptorSetLayout(shared)");
+			VkPipelineLayoutCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+			info.setLayoutCount = 1;
+			info.pSetLayouts = &layouts->block;
+			Check(vkCreatePipelineLayout(device, &info, nullptr, &layouts->view), "vkCreatePipelineLayout(view)");
+			sharedLayouts = std::move(layouts);
+			return *sharedLayouts;
+		}
+
+		VkPipelineColorBlendAttachmentState BlendState(BlendMode mode)
+		{
+			VkPipelineColorBlendAttachmentState color{};
+			color.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
+			color.blendEnable = mode != BlendMode::Opaque;
+			color.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+			color.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+			switch (mode)
+			{
+				case BlendMode::Opaque:
+					break;
+				case BlendMode::Alpha:
+					color.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+					color.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+					break;
+				case BlendMode::Premultiplied:
+					color.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+					color.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+					break;
+				case BlendMode::Additive:
+					color.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+					color.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+					break;
+				case BlendMode::AlphaAdditive:
+					color.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+					color.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+					break;
+				case BlendMode::Multiply:
+					color.srcColorBlendFactor = VK_BLEND_FACTOR_DST_COLOR;
+					color.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+					break;
+			}
+			return color;
+		}
+
+		VkCullModeFlags CullFlags(CullMode mode)
+		{
+			switch (mode)
+			{
+				case CullMode::Off: return VK_CULL_MODE_NONE;
+				case CullMode::Front: return VK_CULL_MODE_FRONT_BIT;
+				default: return VK_CULL_MODE_BACK_BIT;
+			}
+		}
 
 		struct Pipeline : Resource
 		{
 			VkShaderModule stages[2]{};
-			VkDescriptorSetLayout bindings{};
+			std::string entries[2];
+			VkDescriptorSetLayout materialLayout{};
 			VkPipelineLayout layout{};
-			VkPipeline variants[32]{};
-			uint32_t attributes{}, samplers{}, bytes{};
+			std::map<uint32_t, VkPipeline> variants;
+			std::array<uint32_t, 3> inputs{};
+			std::vector<TextureField> textures;
+			uint32_t bytes{};
+			bool usesView{}, usesObject{};
 			~Pipeline()
 			{
-				for (auto p : variants)
+				for (auto& [key, pipeline] : variants)
 				{
-					if (p) vkDestroyPipeline(device, p, nullptr);
+					vkDestroyPipeline(device, pipeline, nullptr);
 				}
 				for (auto m : stages)
 				{
 					if (m) vkDestroyShaderModule(device, m, nullptr);
 				}
 				if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
-				if (bindings) vkDestroyDescriptorSetLayout(device, bindings, nullptr);
+				if (materialLayout) vkDestroyDescriptorSetLayout(device, materialLayout, nullptr);
 			}
+
+			bool HasMaterial() const { return bytes || !textures.empty(); }
+
 			void Init(const Program& program)
 			{
-				attributes = program.attributes;
+				inputs = program.inputs;
+				textures = program.textures;
 				bytes = program.blockSize;
-				std::vector<VkDescriptorSetLayoutBinding> entries;
-				if (bytes) entries.push_back({0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
-				for (auto& field : program.uniforms)
+				usesView = program.usesView;
+				usesObject = program.usesObject;
+				if (bytes > properties.limits.maxUniformBufferRange) throw std::runtime_error("Material exceeds the uniform limit");
+				std::vector<VkDescriptorSetLayoutBinding> slots;
+				if (bytes) slots.push_back({materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
+				for (auto& field : textures)
 				{
-					if (field.type == Double && !supportsDouble) throw std::runtime_error("Shader needs float64");
-					if (field.type == Sampler2D)
+					slots.push_back({field.binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
+					if (field.sampler != unused)
 					{
-						entries.push_back({++samplers, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
+						slots.push_back({field.sampler, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr});
 					}
 				}
-				if (samplers > 16 || bytes > properties.limits.maxUniformBufferRange)
-				{
-					throw std::runtime_error("Material exceeds descriptor or uniform limits");
-				}
 				VkDescriptorSetLayoutCreateInfo set{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-				set.bindingCount = uint32_t(entries.size());
-				set.pBindings = entries.data();
-				Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &bindings), "vkCreateDescriptorSetLayout");
+				set.bindingCount = uint32_t(slots.size());
+				set.pBindings = slots.data();
+				Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &materialLayout), "vkCreateDescriptorSetLayout");
+				const VkDescriptorSetLayout sets[]{Layouts().block, materialLayout, Layouts().block};
 				VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-				pl.setLayoutCount = 1;
-				pl.pSetLayouts = &bindings;
+				pl.setLayoutCount = 3;
+				pl.pSetLayouts = sets;
 				Check(vkCreatePipelineLayout(device, &pl, nullptr, &layout), "vkCreatePipelineLayout");
 				for (int i = 0; i < 2; ++i)
 				{
 					const auto& code = i ? program.fragment : program.vertex;
+					entries[i] = i ? program.fragmentEntry : program.vertexEntry;
 					VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
 					module.codeSize = code.size() * sizeof(uint32_t);
 					module.pCode = code.data();
@@ -1665,11 +1768,12 @@ namespace Graphics
 				}
 			}
 
-			VkPipeline Get(DrawOptions state)
+			VkPipeline Get(const DrawOptions& options)
 			{
-				auto& pipeline = variants[(state.lines ? 1 : 0) | (state.wireframe ? 2 : 0) |
-					(state.depth ? 4 : 0) | (state.cull ? 8 : 0) | (state.blend ? 16 : 0)];
-				if (pipeline) return pipeline;
+				const auto& state = options.state;
+				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
+					(options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) | (options.wireframe ? 1u << 11 : 0);
+				if (auto it = variants.find(key); it != variants.end()) return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
 				if (trace::enabled) ++trace::counts.variants;
 				VkPipelineShaderStageCreateInfo shaders[2]{};
@@ -1678,23 +1782,21 @@ namespace Graphics
 					shaders[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 					shaders[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
 					shaders[i].module = stages[i];
-					shaders[i].pName = "main";
+					shaders[i].pName = entries[i].c_str();
 				}
 				VkVertexInputBindingDescription binding{0, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX};
-				VkVertexInputAttributeDescription inputs[3]{};
+				VkVertexInputAttributeDescription attributes[3]{};
 				VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
 				vi.vertexBindingDescriptionCount = 1;
 				vi.pVertexBindingDescriptions = &binding;
-				vi.pVertexAttributeDescriptions = inputs;
+				vi.pVertexAttributeDescriptions = attributes;
 				for (uint32_t i = 0; i < 3; ++i)
 				{
-					if (attributes & (1u << i))
-					{
-						inputs[vi.vertexAttributeDescriptionCount++] = {i, 0, i == 2 ? VK_FORMAT_R32G32_SFLOAT : VK_FORMAT_R32G32B32_SFLOAT, i * 12};
-					}
+					if (inputs[i] == unused) continue;
+					attributes[vi.vertexAttributeDescriptionCount++] = {inputs[i], 0, i == 2 ? VK_FORMAT_R32G32_SFLOAT : VK_FORMAT_R32G32B32_SFLOAT, i * 12};
 				}
 				VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
-				assembly.topology = state.lines ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+				assembly.topology = options.lines ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 				VkPipelineViewportStateCreateInfo viewport{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
 				viewport.viewportCount = viewport.scissorCount = 1;
 				VkDynamicState dynamicStates[]{VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
@@ -1702,32 +1804,24 @@ namespace Graphics
 				dyn.dynamicStateCount = 2;
 				dyn.pDynamicStates = dynamicStates;
 				VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-				raster.polygonMode = state.wireframe && supportsLines ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+				raster.polygonMode = options.wireframe && supportsLines ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
 				raster.lineWidth = 1;
 				// Positive viewport height, followed by a vertical flip in the editor image.
 				raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
-				raster.cullMode = state.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
+				raster.cullMode = CullFlags(state.cull);
 				VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
-				depth.depthTestEnable = state.depth;
-				depth.depthWriteEnable = state.depth && !state.blend;
+				depth.depthTestEnable = options.depthTest;
+				depth.depthWriteEnable = options.depthTest && state.depthWrite;
 				depth.depthCompareOp = VK_COMPARE_OP_LESS;
 				VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
 				ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-				VkPipelineColorBlendAttachmentState color{};
-				color.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
-				if (state.blend)
-				{
-					color.blendEnable = true;
-					color.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
-					color.dstColorBlendFactor = color.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-					color.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-				}
+				const auto color = BlendState(state.blend);
 				VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
 				blend.attachmentCount = 1;
 				blend.pAttachments = &color;
 				VkPipelineRenderingCreateInfo rendering{VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO};
 				rendering.colorAttachmentCount = 1;
-				rendering.pColorAttachmentFormats = &colorFormat;
+				rendering.pColorAttachmentFormats = &shadedFormat;
 				rendering.depthAttachmentFormat = depthFormat;
 				VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering};
 				ci.stageCount = 2;
@@ -1742,7 +1836,9 @@ namespace Graphics
 				ci.pDynamicState = &dyn;
 				ci.layout = layout;
 				FailCreation(Test::Fault::Pipeline, "vkCreateGraphicsPipelines");
+				VkPipeline pipeline{};
 				Check(vkCreateGraphicsPipelines(device, nullptr, 1, &ci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
+				variants.emplace(key, pipeline);
 				return pipeline;
 			}
 		};
@@ -1750,35 +1846,63 @@ namespace Graphics
 		// Each slot has independent descriptor pools and uniform memory.
 		struct Batch
 		{
-			using Images = std::array<std::pair<VkImageView, VkSampler>, 16>;
+			using Images = std::array<std::pair<VkImageView, VkSampler>, maxTextures>;
 			std::map<std::pair<VkDescriptorSetLayout, Images>, VkDescriptorSet> sets;
+			VkDescriptorSet view{}, object{};
 			VkDescriptorPool pool{};
 			Buffer data;
-			uint32_t draws = 0, used = 0;
+			uint32_t writes = 0, used = 0;
 			static constexpr unsigned capacity = 1024 * 1024;
 			static constexpr uint32_t maxSets = 256;
 			Batch()
 			{
 				data.Create(capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, Buffer::Access::Write);
-				VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, maxSets},
-					{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096}};
+				VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, maxSets + 2},
+					{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, maxSets * maxTextures},
+					{VK_DESCRIPTOR_TYPE_SAMPLER, maxSets * maxTextures}};
 				VkDescriptorPoolCreateInfo ci{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
-				ci.maxSets = maxSets;
-				ci.poolSizeCount = 2;
+				ci.maxSets = maxSets + 2;
+				ci.poolSizeCount = 3;
 				ci.pPoolSizes = sizes;
 				Check(vkCreateDescriptorPool(device, &ci, nullptr, &pool), "vkCreateDescriptorPool");
 			}
 			~Batch() { vkDestroyDescriptorPool(device, pool, nullptr); }
+
+			VkDescriptorSet Allocate(VkDescriptorSetLayout layout)
+			{
+				if (trace::enabled) ++trace::counts.sets;
+				VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+				alloc.descriptorPool = pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &layout;
+				VkDescriptorSet set{};
+				Check(vkAllocateDescriptorSets(device, &alloc, &set), "vkAllocateDescriptorSets");
+				return set;
+			}
+
+			// The view and object blocks each have a fixed size, so one set serves the whole batch.
+			VkDescriptorSet Block(VkDescriptorSet& set, uint32_t range)
+			{
+				if (set) return set;
+				auto created = Allocate(Layouts().block);
+				VkDescriptorBufferInfo buffer{data.buffer, 0, range};
+				VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, created, 0, 0, 1,
+					VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer, nullptr};
+				vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+				set = created;
+				return set;
+			}
 		};
 		std::array<std::vector<std::unique_ptr<Batch>>, framesInFlight> frameBatches;
 		void ResetDraws()
 		{
 			for (auto& b : frameBatches[slot])
 			{
-				if (!b->draws) break;
+				if (!b->writes) break;
 				Check(vkResetDescriptorPool(device, b->pool, 0), "vkResetDescriptorPool");
 				b->sets.clear();
-				b->used = b->draws = 0;
+				b->view = b->object = nullptr;
+				b->used = b->writes = 0;
 			}
 		}
 
@@ -1788,84 +1912,86 @@ namespace Graphics
 		{
 			for (auto& b : frameBatches[slot])
 			{
-				if (!b->draws) break;
+				if (!b->writes) break;
 				if (b->used) Check(vmaFlushAllocation(allocator, b->data.memory, 0, b->used), "vmaFlushAllocation");
 			}
 		}
 
-		VkDescriptorSet MaterialSet(uint32_t& offset, const Pipeline& p, const std::vector<uint8_t>& data, const std::vector<Handle>& textures)
+		struct Slice
 		{
-			trace::Timer timer{trace::counts.descriptorsNs};
-			if (trace::enabled) trace::counts.uniformBytes += data.size();
-			if (data.size() != p.bytes || data.size() > Batch::capacity) throw std::runtime_error("Material layout mismatch");
+			Batch* batch;
+			uint32_t offset;
+		};
+
+		// Copy one block into the uniform memory of this frame. The dynamic offset selects it later.
+		Slice Write(const void* data, uint32_t bytes)
+		{
+			if (trace::enabled) trace::counts.uniformBytes += bytes;
 			auto& batches = frameBatches[slot];
 			Batch* batch = nullptr;
 			for (auto& b : batches)
 			{
 				if (trace::enabled) ++trace::counts.probes;
-				if (b->sets.size() < Batch::maxSets && b->used + data.size() <= Batch::capacity)
+				if (b->sets.size() < Batch::maxSets && b->used + bytes <= Batch::capacity)
 				{
 					batch = b.get();
 					break;
 				}
 			}
 			if (!batch) batch = batches.emplace_back(std::make_unique<Batch>()).get();
-			++batch->draws;
-			offset = batch->used;
-			if (p.bytes)
+			++batch->writes;
+			const uint32_t offset = batch->used;
+			if (bytes)
 			{
-				memcpy(static_cast<uint8_t*>(batch->data.mapped) + offset, data.data(), data.size());
-				auto align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
-				batch->used += (p.bytes + align - 1) & ~(align - 1);
+				memcpy(static_cast<uint8_t*>(batch->data.mapped) + offset, data, bytes);
+				const auto align = uint32_t(properties.limits.minUniformBufferOffsetAlignment);
+				batch->used += (bytes + align - 1) & ~(align - 1);
 			}
-			// A dynamic offset selects this draw's constants. Textures and layout
-			// identify the immutable set for this frame slot and uniform buffer.
+			return {batch, offset};
+		}
+
+		// Textures and layout identify the immutable set for this frame slot and uniform buffer.
+		VkDescriptorSet MaterialSet(Batch& batch, const Pipeline& p, const std::vector<TextureBinding>& textures)
+		{
 			Batch::Images views{};
-			for (uint32_t i = 0; i < p.samplers; ++i)
+			for (size_t i = 0; i < p.textures.size(); ++i)
 			{
-				auto texture = Sample(i < textures.size() ? textures[i] : 0);
-				views[i] = {texture->color.view, texture->sampler};
+				const auto binding = i < textures.size() ? textures[i] : TextureBinding{};
+				auto texture = Sample(binding.texture);
+				views[i] = {binding.linear ? texture->color.view : texture->color.shaded, texture->sampler};
 			}
-			auto key = std::make_pair(p.bindings, views);
-			if (auto it = batch->sets.find(key); it != batch->sets.end())
+			const auto key = std::make_pair(p.materialLayout, views);
+			if (auto it = batch.sets.find(key); it != batch.sets.end())
 			{
 				if (trace::enabled) ++trace::counts.hits;
 				return it->second;
 			}
-			if (trace::enabled) ++trace::counts.sets;
-			VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
-			alloc.descriptorPool = batch->pool;
-			alloc.descriptorSetCount = 1;
-			alloc.pSetLayouts = &p.bindings;
-			VkDescriptorSet set;
-			Check(vkAllocateDescriptorSets(device, &alloc, &set), "vkAllocateDescriptorSets");
-			VkDescriptorBufferInfo buffer{batch->data.buffer, 0, p.bytes};
-			VkDescriptorImageInfo images[16]{};
-			VkWriteDescriptorSet writes[17]{};
-			uint32_t count = 0;
-			if (p.bytes)
+			auto set = batch.Allocate(p.materialLayout);
+			VkDescriptorBufferInfo buffer{batch.data.buffer, 0, p.bytes};
+			VkDescriptorImageInfo images[maxTextures]{};
+			std::vector<VkWriteDescriptorSet> writes;
+			auto add = [&](uint32_t binding, VkDescriptorType type, const VkDescriptorImageInfo* image, const VkDescriptorBufferInfo* block)
 			{
-				writes[count++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 1,
-					VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer, nullptr};
-			}
-			for (uint32_t i = 0; i < p.samplers; ++i)
+				writes.push_back({VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, binding, 0, 1, type, image, block, nullptr});
+			};
+			if (p.bytes) add(materialBlockBinding, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, nullptr, &buffer);
+			for (size_t i = 0; i < p.textures.size(); ++i)
 			{
 				images[i] = {views[i].second, views[i].first, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-				writes[count++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, i + 1, 0, 1,
-					VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, &images[i], nullptr, nullptr};
+				add(p.textures[i].binding, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &images[i], nullptr);
+				if (p.textures[i].sampler != unused) add(p.textures[i].sampler, VK_DESCRIPTOR_TYPE_SAMPLER, &images[i], nullptr);
 			}
-			vkUpdateDescriptorSets(device, count, writes, 0, nullptr);
-			batch->sets.emplace(key, set);
+			vkUpdateDescriptorSets(device, uint32_t(writes.size()), writes.data(), 0, nullptr);
+			batch.sets.emplace(key, set);
 			return set;
 		}
 	}
 
 	Handle CreateProgram(const Program& program)
 	{
-		ValidateProgram(program, supportsDouble);
 		auto pipeline = std::make_unique<Pipeline>();
 		pipeline->Init(program);
-		pipeline->Get({false, false, true, false});
+		pipeline->Get({});
 		return Store(std::move(pipeline));
 	}
 
@@ -1873,6 +1999,7 @@ namespace Graphics
 	{
 		Texture* activeTarget;
 		Handle activeHandle;
+		bool viewBound;
 	}
 
 	Handle CreateTarget(int width, int height)
@@ -1900,6 +2027,10 @@ namespace Graphics
 		if (empty && target->blank) return;
 		target->blank = true;
 		activeTarget = target;
+		boundPipeline = nullptr;
+		boundMesh = nullptr;
+		boundMaterial = {};
+		viewBound = false;
 		if (trace::enabled)
 		{
 			activeHandle = h;
@@ -1910,11 +2041,12 @@ namespace Graphics
 		target->color.Transition(commands, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 		target->depth.Transition(commands, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 		VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
-		color.imageView = target->color.view;
+		color.imageView = target->color.shaded;
 		color.imageLayout = target->color.layout;
 		color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-		color.clearValue.color = {{0.5f, 0.5f, 0.5f, 1.0f}};
+		// The shaded view stores this linear value as the same mid gray as the initial clear.
+		color.clearValue.color = {{0.2140411f, 0.2140411f, 0.2140411f, 1.0f}};
 		auto depth = color;
 		depth.imageView = target->depth.view;
 		depth.imageLayout = target->depth.layout;
@@ -1941,7 +2073,40 @@ namespace Graphics
 		activeTarget = nullptr;
 	}
 
-	void Draw(Handle mesh, Handle shader, DrawOptions state, const std::vector<uint8_t>& data, const std::vector<Handle>& textures)
+	void SetView(const ViewData& view)
+	{
+		RequireOwner();
+		if (!Recording() || !activeTarget) return;
+		trace::Timer timer{trace::counts.descriptorsNs};
+		auto slice = Write(&view, sizeof(view));
+		auto set = slice.batch->Block(slice.batch->view, sizeof(view));
+		vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, Layouts().view, 0, 1, &set, 1, &slice.offset);
+		viewBound = true;
+	}
+
+	MaterialBinding BindMaterial(Handle program, const std::vector<uint8_t>& data, const std::vector<TextureBinding>& textures)
+	{
+		RequireOwner();
+		auto p = Find<Pipeline>(program);
+		if (!Recording() || !p) return {};
+		trace::Timer timer{trace::counts.descriptorsNs};
+		if (data.size() != p->bytes || data.size() > Batch::capacity) throw std::runtime_error("Material layout mismatch");
+		MaterialBinding binding;
+		binding.frame = current.serial;
+		binding.program = program;
+		if (!p->HasMaterial()) return binding;
+		auto slice = Write(data.data(), p->bytes);
+		binding.offset = slice.offset;
+		binding.set = reinterpret_cast<uint64_t>(MaterialSet(*slice.batch, *p, textures));
+		return binding;
+	}
+
+	bool IsBound(const MaterialBinding& binding)
+	{
+		return Recording() && binding.program && binding.frame == current.serial;
+	}
+
+	void Draw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material, const ObjectData* object)
 	{
 		RequireOwner();
 		if (!Recording()) return;
@@ -1950,17 +2115,18 @@ namespace Graphics
 		{
 			throw std::logic_error("Cannot borrow another flight's streaming mesh");
 		}
-		auto p = Find<Pipeline>(shader);
+		auto p = Find<Pipeline>(program);
 		if (!activeTarget || !m || !p) return;
+		if (!IsBound(material) || material.program != program) throw std::logic_error("Material belongs to another frame or program");
+		if (p->usesView && !viewBound) throw std::logic_error("Set the view before drawing");
+		if (p->usesObject && !object) throw std::logic_error("Program requires an object transform");
 		activeTarget->blank = false;
-		uint32_t dynamicOffset;
-		auto set = MaterialSet(dynamicOffset, *p, data, textures);
-		auto pipeline = p->Get(state);
+		auto pipeline = p->Get(options);
 		if (trace::enabled)
 		{
 			auto& c = trace::counts;
 			++c.draws;
-			if (!state.lines) c.triangles += (m->indices ? m->indices : m->vertices) / 3;
+			if (!options.lines) c.triangles += (m->indices ? m->indices : m->vertices) / 3;
 			if (boundMesh != m->data.buffer) ++c.meshBinds;
 			if (boundPipeline != pipeline) ++c.pipelineBinds;
 		}
@@ -1968,8 +2134,22 @@ namespace Graphics
 		{
 			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 			boundPipeline = pipeline;
+			// Binding an object set with a different layout can invalidate the material set.
+			if (boundMaterial.program != program) boundMaterial = {};
 		}
-		vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 0, 1, &set, p->bytes ? 1 : 0, &dynamicOffset);
+		if (p->HasMaterial() && (boundMaterial.program != program || boundMaterial.set != material.set || boundMaterial.offset != material.offset))
+		{
+			auto set = reinterpret_cast<VkDescriptorSet>(material.set);
+			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 1, 1, &set, p->bytes ? 1 : 0, &material.offset);
+			boundMaterial = material;
+		}
+		if (p->usesObject)
+		{
+			trace::Timer timer{trace::counts.descriptorsNs};
+			auto slice = Write(object, sizeof(*object));
+			auto set = slice.batch->Block(slice.batch->object, sizeof(*object));
+			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 2, 1, &set, 1, &slice.offset);
+		}
 		if (boundMesh != m->data.buffer)
 		{
 			boundMesh = m->data.buffer;
@@ -2090,6 +2270,8 @@ namespace Graphics
 		activeTarget = nullptr;
 		boundPipeline = nullptr;
 		boundMesh = nullptr;
+		boundMaterial = {};
+		viewBound = false;
 		renderOnly = false;
 		current = {};
 		fault = Test::Fault::None;
@@ -2103,6 +2285,7 @@ namespace Graphics
 		{
 			list.clear();
 		}
+		sharedLayouts.reset();
 		if (nearestSampler) vkDestroySampler(device, nearestSampler, nullptr);
 		if (linearSampler) vkDestroySampler(device, linearSampler, nullptr);
 		nearestSampler = linearSampler = nullptr;

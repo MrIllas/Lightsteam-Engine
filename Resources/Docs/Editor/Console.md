@@ -2,7 +2,14 @@
 
 **View > Development > Console** collects editor, compiler, Ember and gameplay messages. Use the severity filters **SUCCESS**, **ERROR**, **ATTENTION** and **ENGINE** to narrow the list.
 
-The Ember button beside **Log Types** shows or hides every Ember message, whatever its severity. It is dimmed while they are hidden. New messages are still recorded and return when you turn it back on.
+Two buttons beside **Log Types** show or hide messages by source, whatever their severity:
+
+| Button | Messages |
+|---|---|
+| Ember | Everything Ember reports |
+| Engine | Everything else from the engine, including asset imports, shader compilation and script builds |
+
+Both start off, so a new project shows only messages from its scripts. A button is dimmed while its messages are hidden. They are still recorded and appear when you turn it on. Each project saves its own choice when the editor closes.
 
 ## Diagnosing repeated messages
 
@@ -10,7 +17,7 @@ The Ember button beside **Log Types** shows or hides every Ember message, whatev
 
 ## Script messages
 
-All four **Log Types** filters start enabled. If a script message is missing, check its filter.
+All four **Log Types** filters start enabled. If a script message is missing, check its filter. The Engine and Ember buttons do not affect script messages.
 
 | C# call | Console filter |
 |---|---|

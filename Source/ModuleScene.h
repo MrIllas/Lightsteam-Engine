@@ -15,6 +15,8 @@ struct SceneProperties
 {
 public:
 	GameObject* root = nullptr;
+	std::function<bool(GameObject*)> hidden, locked;
+	std::function<void()> focus;
 
 	SceneProperties();
 
@@ -64,6 +66,7 @@ public:
 	bool Locked() const { return editingPrefab || (sceneLocked && sceneLocked()); }
 	uint64_t generation = 1;
 	void NewScene();
+	void RelocateScene(const std::string& from, const std::string& to);
 	void SceneControls();
 
 	bool SaveScene(const std::string& path);

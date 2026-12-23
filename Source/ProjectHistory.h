@@ -3,6 +3,7 @@
 #include "GameConfig.h"
 #include <map>
 #include <set>
+#include <vector>
 #include <optional>
 #include <functional>
 
@@ -20,6 +21,7 @@ class ProjectHistory final : public Window
 {
 public:
 	friend void HistoryTest(Application&);
+	friend void HistoryKeyboardTest(Application&, int);
 	using Json = nlohmann::ordered_json;
 	using Values = std::map<std::string, Json>;
 	ProjectHistory(Application&, WindowLibrary&, WindowCodeEditor&, WindowProjectSettings&);
@@ -32,17 +34,22 @@ public:
 	void Configure(bool ember);
 	void ChatButtons(const Ember::Conversation&);
 	void Task(const Ember::Conversation&, const Ember::Step&, bool begin);
+	void RollbackProcedure();
 	void Forget(int chat);
-	void RequestDelete(const std::string& path);
+	void RequestDelete(const std::vector<std::string>& paths);
+	// A single path rejects unsaved edits. A Library selection may include them, and folders.
 	std::string Review(const std::string& path);
+	std::string Review(const std::vector<std::string>& paths);
 	void Delete(const std::string& path);
+	void Delete(const std::vector<std::string>& paths);
 	void SaveCurrent();
 	void Switch(std::string path);
 	bool Quit();
+	void ScenesMoved(const std::map<std::string, std::string>& paths);
 	void Saved(const std::string& path);
 	void Protect(const std::string& path);
 	void Imported() { imported = true; }
-	void CheckSettings() const;
+	void CheckSettings(bool movingScenes = false) const;
 	void CheckSave(const std::string& path);
 	void Request(int chat, bool redo);
 	void Restore(const std::string& id);
@@ -51,7 +58,7 @@ public:
 	bool Dirty() const;
 	bool MatchesSavedScene(uint64_t version, const Json& snapshot) const
 	{
-		return started && generation == version && recovery.is_null() && saved == snapshot;
+		return started && !sceneDeleted && generation == version && recovery.is_null() && saved == snapshot;
 	}
 	std::string error;
 
@@ -61,22 +68,26 @@ private:
 	WindowCodeEditor& code;
 	WindowProjectSettings& settings;
 	Json state, activity = Json::array(), saved, details, recovery;
-	Values disk, drafts, materials;
-	Json objects;
+	Values disk, drafts;
+	Json objects, sceneMoves = Json::array();
+	void RelocateScene(const std::string& from, const std::string& to);
 	std::string scene, gesture, action, confirm, message, target, externalScene;
 	int actor = 0, depth = 100, taskDepth = 20;
 	uint64_t generation = 0;
 	bool started = false, imported = false, switching = false, quitting = false, failed = false;
 	bool needsSave = false, focused = true, closing = false;
+	bool sceneDeleted = false; // The open scene lost its file and must be saved again.
 	std::optional<std::string> declinedScene;
 	void* watch = nullptr;
 	double poll = 0;
 	std::function<void()> pending;
 	std::string taskId, taskLabel;
 	std::string Key() const;
+	void TrackFile(Values& result, const std::filesystem::path& path, bool baseline);
 	Values Files(bool baseline = false);
 	Values Drafts() const;
-	Values Materials() const;
+	Values Contents(const std::vector<std::string>& paths) const;
+	std::string Review(const std::string& title, const Values& files);
 	void Load();
 	void Save();
 	void Collect();

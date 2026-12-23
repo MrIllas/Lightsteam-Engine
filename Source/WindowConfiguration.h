@@ -3,6 +3,7 @@
 #include "WindowSettings.h"
 #include "EmberSettings.h"
 #include "EmberSkillUI.h"
+#include "EmberUsagePanel.h"
 
 #include "Globals.h"
 
@@ -22,6 +23,7 @@ public:
 
 private:
 	EmberSettings ember;
+	EmberUsagePanel usage;
 	Ember::SkillSettings skills;
 	void DrawHistory();
 	void DrawTheme();

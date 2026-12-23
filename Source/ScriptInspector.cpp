@@ -34,7 +34,8 @@ namespace ScriptUI
 				{
 					if (a.at("type") == RESOURCE_TYPE::SCRIPT || IsEditorDocument(a.at("type").get<RESOURCE_TYPE>()) ||
 						(type == "Lightsteam.Texture" && a.at("type") != RESOURCE_TYPE::TEXTURE) ||
-						(type == "Lightsteam.MaterialAsset" && a.at("type") != RESOURCE_TYPE::MATERIAL) ||
+						(type == "Lightsteam.Shader" && a.at("type") != RESOURCE_TYPE::SHADER) ||
+						(type == "Lightsteam.Material" && a.at("type") != RESOURCE_TYPE::MATERIAL) ||
 						(type == "Lightsteam.Prefab" && a.at("type") != RESOURCE_TYPE::PREFAB) ||
 						(type == "Lightsteam.Mesh" && a.at("type") != RESOURCE_TYPE::MESH)) continue;
 					items[a.at("id")] = a.value("path", "") + (a.at("type") == RESOURCE_TYPE::MESH ? " / " + a.value("name", "") : "");
@@ -49,7 +50,7 @@ namespace ScriptUI
 					for (auto& c : node.at("Components"))
 					{
 						int k = c.at("Type");
-						if (kind == "component" && ((type == "Lightsteam.Camera" && k == CAMERA) || (type == "Lightsteam.Transform" && k == TRANSFORM) || (type == "Lightsteam.Material" && k == MATERIAL) || (type == "Lightsteam.MeshRenderer" && k == MESH_RENDERER))) items[id] = name;
+						if (kind == "component" && ((type == "Lightsteam.Camera" && k == CAMERA) || (type == "Lightsteam.Transform" && k == TRANSFORM) || (type == "Lightsteam.Light" && k == LIGHT) || (type == "Lightsteam.MeshRenderer" && k == MESH_RENDERER))) items[id] = name;
 						if (kind == "component" && k == COLLIDERS)
 						{
 							for (auto& entry : c.at("Entries"))
@@ -281,6 +282,58 @@ namespace ScriptUI
 			return changed;
 		}
 	}
+	void SharedFields(ModuleScene& scene, const std::vector<GameObject*>& objects)
+	{
+		auto& project = GetProject();
+		auto data = project.Inspect(scene).at("objects");
+		auto scripts = [](GameObject* node) -> auto& { return node->GetComponent<ComponentScript>(SCRIPT)->entries; };
+		for (size_t i = 0; i < scripts(objects.front()).size(); ++i)
+		{
+			const auto& first = scripts(objects.front())[i];
+			auto matches = [&](GameObject* object)
+			{
+				auto& entries = scripts(object);
+				return entries.size() > i && entries[i].className == first.className && entries[i].assetId == first.assetId;
+			};
+			if (!std::ranges::all_of(objects, matches) || !project.Types().contains(first.className)) continue;
+			ImGui::PushID(int(i));
+			ImGui::SeparatorText(first.className.c_str());
+			bool enabled = first.enabled;
+			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, std::ranges::any_of(objects, [&](auto* o) { return scripts(o)[i].enabled != enabled; }));
+			if (ImGui::Checkbox("Enabled", &enabled))
+			{
+				for (auto* object : objects)
+				{
+					Report(project.ChangeScript(scene, scripts(object)[i].instanceId, enabled ? Change::Enable : Change::Disable));
+				}
+			}
+			ImGui::PopItemFlag();
+			for (auto& [key, field] : project.Types().at(first.className).at("fields").items())
+			{
+				if (field.at("hidden")) continue;
+				auto read = [&](GameObject* object)
+				{
+					auto& fields = scripts(object)[i].fields;
+					if (fields.contains(key) && fields.at(key).at("type") == field.at("type")) return fields.at(key).at("value");
+					return field.at("default");
+				};
+				auto value = read(objects.front());
+				const bool mixed = std::ranges::any_of(objects, [&](auto* o) { return read(o) != value; });
+				ImGui::PushID(key.c_str());
+				if (mixed) ImGui::TextDisabled("%s  -", key.c_str());
+				if (FieldControl(key.c_str(), field, value, data))
+				{
+					for (auto* object : objects)
+					{
+						Report(project.SetField(scene, scripts(object)[i].instanceId, key, value));
+					}
+				}
+				ImGui::PopID();
+			}
+			ImGui::PopID();
+		}
+	}
+
 	void Inspector(ModuleScene& scene, GameObject& go)
 	{
 		auto& p = GetProject();

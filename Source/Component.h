@@ -7,11 +7,12 @@ enum CO_TYPE
 	NONE,
 	TRANSFORM,
 	MESH_RENDERER,
-	MATERIAL,
+	RETIRED_MATERIAL, // Old scenes stored a Material component. The value stays reserved.
 	CAMERA,
 	TESTING,
 	SCRIPT,
 	COLLIDERS,
+	LIGHT,
 	LAST
 };
 

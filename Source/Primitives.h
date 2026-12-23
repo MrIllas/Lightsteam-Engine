@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 
 class GameObject;
 
@@ -20,5 +21,7 @@ namespace Primitives
 	inline constexpr char folder[] = "Packages/Primitives";
 	inline constexpr char material[] = "Default.material";
 
+	// The material asset for new meshes, or an empty string before packages exist.
+	std::string DefaultMaterial();
 	GameObject* Place(const Shape& shape, GameObject* parent);
 }

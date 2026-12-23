@@ -21,9 +21,14 @@ public:
 	~ResourceTexture();
 
 	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
+	void LoadUnique(nlohmann::JsonData data) override;
 
 	void CleanInstance() override;
+	// Saves the choice in the asset metadata.
+	void SetLinear(bool value);
 
 public:
 	TextureData* texture = nullptr;
+	// Data such as normal maps skips the sRGB conversion that colors need.
+	bool linear = false;
 };

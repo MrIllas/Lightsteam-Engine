@@ -15,12 +15,23 @@ enum class LOG_TYPE
 	ENGINE
 };
 
+enum class LOG_SOURCE
+{
+	ENGINE,
+	EMBER,
+	GAME
+};
+
 #define ENGINE_VERSION_MAJOR 0
 #define ENGINE_VERSION_MINOR 3
 
 #define LOG(type, ...) LogMessage(__FILE__, __LINE__, type, __VA_ARGS__);
 
+// Messages written by the project's scripts instead of the engine.
+#define LOG_GAME(type, ...) LogGameMessage(__FILE__, __LINE__, type, __VA_ARGS__);
+
 void LogMessage(const char file[], int line, LOG_TYPE type, const char* format, ...);
+void LogGameMessage(const char file[], int line, LOG_TYPE type, const char* format, ...);
 
 #define CAP(n) ((n <= 0.0f) ? n = 0.0f : (n >= 1.0f) ? n = 1.0f \
 													 : n = n)

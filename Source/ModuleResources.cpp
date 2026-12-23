@@ -17,6 +17,7 @@
 #include "TextureImporter.h"
 #include "MeshImporter.h"
 #include "ShaderManager.h"
+#include "ShaderGlobals.h"
 
 #pragma region ResourceProperties
 ResourceProperties::ResourceProperties()
@@ -57,6 +58,7 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
+		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::PREFAB:
 		case RESOURCE_TYPE::MARKDOWN:
 		case RESOURCE_TYPE::PLAIN_TEXT:
@@ -168,8 +170,13 @@ bool ModuleResources::Init()
 			{
 				static_cast<ResourceShader*>(resource)->binaryFormat = ShaderManager::VulkanFormat;
 			}
+			if (resource->GetType() == RESOURCE_TYPE::TEXTURE)
+			{
+				static_cast<ResourceTexture*>(resource)->linear = item.value("linear", false);
+			}
 			resProps->resources.emplace(id, resource);
 		}
+		Resource::NotifyChanged();
 		return true;
 	}
 	fsProps = FileSystemProperties::Instance();
@@ -188,6 +195,7 @@ bool ModuleResources::CleanUp()
 {
 	// Parent metadata refers to mesh resources. Serialize before releasing any child.
 	bool saved = true;
+	ShaderGlobals::Clear();
 	if (app->SaveOnExit())
 	{
 		for (auto& [id, resource] : resProps->resources)
@@ -203,16 +211,11 @@ bool ModuleResources::CleanUp()
 			}
 		}
 	}
-	for (auto& [id, resource] : resProps->resources)
-	{
-		if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
-	}
-
 	for (auto const& res : resProps->resources)
 	{
 		if (res.second != nullptr)
 		{
-			if (res.second->GetType() != RESOURCE_TYPE::MATERIAL) res.second->CleanInstance();
+			res.second->CleanInstance();
 			RELEASE(resProps->resources[res.first]);
 		}
 	}
@@ -271,6 +274,7 @@ void ModuleResources::ImportFile(Resource* resource)
 {
 	switch (resource->GetType())
 	{
+		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::PREFAB:
 			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
 			resource->SetVersion("1");
@@ -326,6 +330,7 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 			}
 
 			resProps->resources[res->GetUUID()] = res;
+			Resource::NotifyChanged();
 
 			folder->projectItem[i]->resUuid = res->GetUUID();
 		}

@@ -16,6 +16,7 @@ public:
 	Action Draw(ModuleAI& ai, Ember::Conversation& chat, float height, bool canSend, bool focus, Ember::Chats* chats = nullptr);
 	std::string error;
 	EmberContextPanel context;
+	std::function<void(float size)> attachButton;
 
 private:
 	Ember::MentionInput mentions;

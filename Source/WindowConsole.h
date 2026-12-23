@@ -5,6 +5,10 @@
 
 
 class Loggs;
+namespace pugi
+{
+	class xml_node;
+}
 
 class WindowConsole : public Window
 {
@@ -17,6 +21,9 @@ public:
 
 	void Update() override;
 
+	void LoadFilters(const pugi::xml_node& settings);
+	void SaveFilters(pugi::xml_node settings) const;
+
 private:
 	void DrawLogText();
 	size_t anchor = 0;
@@ -25,7 +32,7 @@ private:
 
 	void ClearGUI();
 	void LogGUI();
-	void EmberGUI();
+	void SourceGUI(const char* source, const char* iconLabel, bool& visible);
 	void DrawOptions() override;
 
 private:
@@ -42,5 +49,8 @@ private:
 	bool logAttention = true;
 	bool logEngine = true;
 	bool logSuccess = true;
-	bool logEmber = true;
+
+	// Message sources, saved with each project
+	bool showEmber = false;
+	bool showEngine = false;
 };

@@ -376,6 +376,7 @@ namespace Prefabs
 		for (auto& row : rows)
 		{
 			row.erase("Prefab");
+			row.erase("Editor");
 		}
 	}
 
@@ -416,7 +417,12 @@ namespace Prefabs
 	Json Baseline(const Json& root)
 	{
 		auto link = root.at("Prefab");
-		return Localized(link, link.at("Base"), root.value("Parent_UUID", ""), root.at("UUID"));
+		auto rows = Localized(link, link.at("Base"), root.value("Parent_UUID", ""), root.at("UUID"));
+		if (root.contains("Editor") && root.at("Editor").contains("folder"))
+		{
+			rows.at(0)["Editor"]["folder"] = root.at("Editor").at("folder");
+		}
+		return rows;
 	}
 
 	Json SourceFor(Json& local)
@@ -436,6 +442,11 @@ namespace Prefabs
 		Json source = local;
 		source.at(0).erase("Parent_UUID");
 		source.at(0).erase("Prefab");
+		if (source.at(0).contains("Editor"))
+		{
+			source.at(0)["Editor"].erase("folder");
+			if (source.at(0)["Editor"].empty()) source.at(0).erase("Editor");
+		}
 		for (auto& row : source)
 		{
 			for (auto& c : row.at("Components"))

@@ -139,7 +139,7 @@ public sealed partial class GameObject
 		if (typeof(T) == typeof(Component))
 		{
 			var components = new List<Component>();
-			foreach (var t in new[] { typeof(Transform), typeof(MeshRenderer), typeof(Material), typeof(Camera) })
+			foreach (var t in NativeTypes)
 			{
 				if (Resolve(t) is Component native)
 					components.Add(native);
@@ -156,11 +156,12 @@ public sealed partial class GameObject
 		}
 		return Resolve(typeof(T)) is T c ? [c] : [];
 	}
+	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light)];
 	internal Component Resolve(Type t)
 	{
 		if (typeof(Collider).IsAssignableFrom(t))
 			return Collider.All(this, t).FirstOrDefault();
-		if (t != typeof(Transform) && t != typeof(MeshRenderer) && t != typeof(Material) && t != typeof(Camera))
+		if (!NativeTypes.Contains(t))
 			return null;
 		if (t == typeof(Transform) && cachedTransform != null)
 			return cachedTransform;
@@ -226,7 +227,6 @@ public sealed partial class Transform : Component
 	public void Translate(Vector3 delta) => Position += delta;
 	public void Rotate(Vector3 degrees) => EulerAngles += degrees;
 }
-public sealed partial class MeshRenderer : Component { }
 public sealed partial class Camera : Component
 {
 	public static Camera Main => Call("mainCamera") is JsonArray pair ? new Camera { owner = new GameObject((string)pair[0]), token = (string)pair[1] } : null;
@@ -234,25 +234,17 @@ public sealed partial class Camera : Component
 	[Usage("Vertical degrees, 1 to 179")]
 	public float FieldOfView { get => gameObject.Read<float>("fov"); set => gameObject.Write("fov", value); }
 }
-public sealed partial class Material : Component
-{
-	public string ResourceId => gameObject.Read<string>("material");
-	public float GetFloat(string name) => gameObject.Read<float>("uniform", name);
-	public void SetFloat(string name, float value) => gameObject.Write("uniform", value, name);
-	public void SetInt(string name, int value) => gameObject.Write("uniform", value, name);
-	public void SetBool(string name, bool value) => gameObject.Write("uniform", value, name);
-	public void SetVector(string name, Vector2 v) => gameObject.Write("uniform", new[] { v.X, v.Y }, name);
-	public void SetVector(string name, Vector3 v) => gameObject.Write("uniform", new[] { v.X, v.Y, v.Z }, name);
-	public void SetVector(string name, Vector4 v) => gameObject.Write("uniform", new[] { v.X, v.Y, v.Z, v.W }, name);
-	public void SetColor(string name, Color v) => SetVector(name, new Vector4(v.R, v.G, v.B, v.A));
-	public void SetTexture(string name, Texture texture) => gameObject.Write("uniform", texture?.Id ?? "", name);
-}
 public partial class Resource
 {
 	internal Resource(string id) { Id = id; }
 	public string Id { get; }
+	// Two references to the same asset are equal, even from different calls.
+	public override bool Equals(object other) => other is Resource resource && resource.Id == Id;
+	public override int GetHashCode() => Id.GetHashCode();
+	public static bool operator ==(Resource a, Resource b) => a is null ? b is null : a.Equals(b);
+	public static bool operator !=(Resource a, Resource b) => !(a == b);
 	public static Resource Find(string id) => FromType(id, (int)Call("resource", id));
-	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 5 => new MaterialAsset(id), 11 => new Prefab(id), _ => new Resource(id) };
+	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id), 11 => new Prefab(id), _ => new Resource(id) };
 }
 public sealed class Mesh : Resource
 {

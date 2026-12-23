@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ImGui/imgui.h"
+#include <cstddef>
 
 namespace pugi
 {
@@ -26,4 +27,8 @@ namespace EditorTheme
 	COLORMODE Load(pugi::xml_node editor);
 	void Save(pugi::xml_node editor, COLORMODE mode);
 	void Apply(COLORMODE mode, ImGuiStyle& style);
+
+	// Chart colors that suit the given background. The index must be below SeriesColors.
+	constexpr size_t SeriesColors = 8;
+	ImU32 SeriesColor(size_t index, ImGuiCol background);
 }

@@ -7,9 +7,15 @@
     <ClInclude Include="PlayerAPI.h">
       <Filter>Header\Core\Scripting</Filter>
     </ClInclude>
+    <ClCompile Include="RuntimeMaterials.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
     <ClCompile Include="RuntimeObjects.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClInclude Include="RuntimeMaterials.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
     <ClInclude Include="RuntimeObjects.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
@@ -80,7 +86,7 @@
     <ClCompile Include="Graphics.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="ProgramValidation.cpp">
+    <ClCompile Include="ProgramReflection.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="External\Vulkan\include\spirv_reflect.c">
@@ -92,10 +98,10 @@
     <ClCompile Include="Camera.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
-    <ClCompile Include="ComponentCamera.cpp">
+    <ClCompile Include="ComponentLight.cpp">
       <Filter>Source\Components</Filter>
     </ClCompile>
-    <ClCompile Include="ComponentMaterial.cpp">
+    <ClCompile Include="ComponentCamera.cpp">
       <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="ComponentMeshRenderer.cpp">
@@ -133,6 +139,15 @@
     </ClCompile>
     <ClCompile Include="ProjectManager.cpp">
       <Filter>Source\Data\Projects</Filter>
+    </ClCompile>
+    <ClCompile Include="ShaderGlobals.cpp">
+      <Filter>Source\Core\Render\Materials</Filter>
+    </ClCompile>
+    <ClCompile Include="ShaderValue.cpp">
+      <Filter>Source\Core\Render\Materials</Filter>
+    </ClCompile>
+    <ClCompile Include="TextureLease.cpp">
+      <Filter>Source\Core\Render\Materials</Filter>
     </ClCompile>
     <ClCompile Include="Material.cpp">
       <Filter>Source\Core\Render\Materials</Filter>
@@ -257,9 +272,6 @@
     <ClCompile Include="FrameBuffer.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
-    <ClCompile Include="Light.cpp">
-      <Filter>Source\Tools</Filter>
-    </ClCompile>
     <ClCompile Include="Loggs.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
@@ -323,9 +335,6 @@
     <ClCompile Include="ShaderManager.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
-    <ClCompile Include="ShaderUniform.cpp">
-      <Filter>Source\Core\Render\Shaders</Filter>
-    </ClCompile>
     <ClCompile Include="TextureImporter.cpp">
       <Filter>Source\Data\Importers</Filter>
     </ClCompile>
@@ -373,10 +382,10 @@
     <ClInclude Include="Camera.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
-    <ClInclude Include="ComponentCamera.h">
+    <ClInclude Include="ComponentLight.h">
       <Filter>Header\Components</Filter>
     </ClInclude>
-    <ClInclude Include="ComponentMaterial.h">
+    <ClInclude Include="ComponentCamera.h">
       <Filter>Header\Components</Filter>
     </ClInclude>
     <ClInclude Include="ComponentMeshRenderer.h">
@@ -591,6 +600,15 @@
     </ClInclude>
     <ClInclude Include="LSUUID.h">
       <Filter>Header\Tools</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderGlobals.h">
+      <Filter>Header\Core\Render\Materials</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderValue.h">
+      <Filter>Header\Core\Render\Materials</Filter>
+    </ClInclude>
+    <ClInclude Include="TextureLease.h">
+      <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
     <ClInclude Include="Material.h">
       <Filter>Header\Core\Render\Materials</Filter>
@@ -814,9 +832,6 @@
     <ClInclude Include="ImGuiUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="Light.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
     <ClInclude Include="List.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
@@ -887,9 +902,6 @@
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="ShaderManager.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
-    </ClInclude>
-    <ClInclude Include="ShaderUniform.h">
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="TextureImporter.h">

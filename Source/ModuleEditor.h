@@ -3,6 +3,7 @@
 
 #include "Module.h"
 #include "EditorTheme.h"
+#include "EditorHierarchy.h"
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
 
@@ -33,6 +34,7 @@ struct EditorProperties
 {
 public:
 	COLORMODE colorMode = EditorTheme::Default;
+	EditorHierarchy hierarchy;
 
 	static EditorProperties* Instance();
 

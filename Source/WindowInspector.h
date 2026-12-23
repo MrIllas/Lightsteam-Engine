@@ -1,5 +1,6 @@
 #pragma once
 #include "Window.h"
+#include "MaterialEditor.h"
 
 class GameObject;
 struct GameConfig;
@@ -20,10 +21,8 @@ public:
 	bool showDebug = false;
 
 private:
-	GameObject* IterateGameObject(GameObject* go);
-
-private:
 	SceneProperties* sceneInstance = nullptr;
 	const GameConfig& config;
 	bool expandDebug = true;
+	MaterialEditor materials;
 };

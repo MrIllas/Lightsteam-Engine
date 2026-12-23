@@ -4,7 +4,7 @@
 
 ## Requirements
 
-Every enabled scene needs a valid camera and resolvable dependencies. Save scene, material and source edits before building. The player targets Windows x64 with Vulkan 1.3, dynamic rendering and presentation support.
+Every enabled scene needs a valid camera and resolvable dependencies. Save scenes and source documents before building. Finish any active material edit so it reaches disk. Include custom shaders found only by name under Additional resources. The player targets Windows x64 with Vulkan 1.3, dynamic rendering and presentation support.
 
 The default output location is `Builds`. Numbered folders preserve earlier builds. Distribute the whole export directory. An executable on its own cannot load game data.
 
@@ -38,7 +38,7 @@ My Game/
     Resources.pak
 ```
 
-With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved GLSL into SPIR-V, including the built-in base shader. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
+With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved HLSL into SPIR-V with DXC and packages the built-in shaders alongside it. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
 
 A player launched with `--scene 1` opens the second included scene. [Scene.Load](../API/Scene.md#load) uses the same ordering.
 

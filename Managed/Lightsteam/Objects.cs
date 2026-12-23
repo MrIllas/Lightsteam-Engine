@@ -36,6 +36,7 @@ public abstract partial class Behaviour
 {
 	public static void Destroy(GameObject target, float delay = 0) => target?.Destroy(delay);
 	public static void Destroy(Component target, float delay = 0) => Session.Destroy(target, delay);
+	public static void Destroy(Material target) => target?.Destroy();
 	public static GameObject Instantiate(GameObject original, GameObject parent = null) => GameObject.Instantiate(original, parent);
 	public static GameObject Instantiate(Prefab original, GameObject parent = null) => GameObject.Instantiate(original, parent);
 	public static GameObject Instantiate(GameObject original, Vector3 position, Quaternion rotation, GameObject parent = null)
@@ -83,7 +84,7 @@ public sealed partial class GameObject
 	public static T[] FindObjectsOfType<T>(bool includeInactive = false) where T : Component
 	{
 		var type = typeof(T);
-		if (type != typeof(Transform) && type != typeof(Camera) && type != typeof(MeshRenderer) && type != typeof(Material))
+		if (!NativeTypes.Contains(type))
 		{
 			return Scene.GetAllGameObjects(includeInactive).SelectMany(o => o.GetComponents<T>()).ToArray();
 		}
@@ -137,7 +138,7 @@ public sealed partial class GameObject
 		adding.Remove(type);
 		if (type.IsSubclassOf(typeof(Collider)))
 			return Collider.Add(this, type);
-		if (type != typeof(Transform) && type != typeof(Camera) && type != typeof(Material) && type != typeof(MeshRenderer))
+		if (!NativeTypes.Contains(type))
 		{
 			throw new ArgumentException("Unsupported native component: " + type);
 		}
@@ -194,47 +195,8 @@ public sealed class Prefab : Resource
 	internal Prefab(string id) : base(id) { }
 	public static new Prefab Find(string id) => Resource.Find(id) as Prefab;
 }
-public sealed class MaterialAsset : Resource
-{
-	internal MaterialAsset(string id) : base(id) { }
-	public static new MaterialAsset Find(string id) => Resource.Find(id) as MaterialAsset;
-}
 public partial class Resource
 {
-	public string Name => (string)Call("resourceName", Id);
+	public virtual string Name => (string)Call("resourceName", Id);
 	public static T[] FindAll<T>() where T : Resource => Call("resources").AsArray().Select(pair => FromType((string)pair[0], (int)pair[1])).OfType<T>().ToArray();
-}
-
-public sealed partial class MeshRenderer
-{
-	public Mesh Mesh
-	{
-		get => Lightsteam.Mesh.Find(gameObject.Read<string>("mesh"));
-		set => gameObject.Write("mesh", value?.Id ?? "");
-	}
-}
-
-public sealed partial class Material
-{
-	public MaterialAsset Asset
-	{
-		get => MaterialAsset.Find(ResourceId);
-		set => gameObject.Write("material", value?.Id ?? "");
-	}
-	public string[] Properties => gameObject.Read<string[]>("uniforms");
-	public bool HasProperty(string name) => Properties.Contains(name);
-	public int GetInt(string name) => gameObject.Read<int>("uniform", name);
-	public bool GetBool(string name) => gameObject.Read<bool>("uniform", name);
-	float[] Channels(string name, int size)
-	{
-		var channels = gameObject.Read<float[]>("uniform", name);
-		if (channels.Length != size)
-			throw new ArgumentException("Wrong vector size: " + name);
-		return channels;
-	}
-	public Vector2 GetVector2(string name) { var v = Channels(name, 2); return new(v[0], v[1]); }
-	public Vector3 GetVector3(string name) { var v = Channels(name, 3); return new(v[0], v[1], v[2]); }
-	public Vector4 GetVector(string name) { var v = Channels(name, 4); return new(v[0], v[1], v[2], v[3]); }
-	public Color GetColor(string name) { var v = GetVector(name); return new(v.X, v.Y, v.Z, v.W); }
-	public Texture GetTexture(string name) => Texture.Find(gameObject.Read<string>("uniform", name));
 }

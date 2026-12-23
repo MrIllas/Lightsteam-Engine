@@ -12,6 +12,14 @@ Skills start in **Manual** mode. In [Configuration](Configuration.md) → **Embe
 
 For instructions that apply across chats, open [Project Settings](Project-Settings.md) → **Ember → AGENTS.md**. Project rules can mention manual skills and specify conditions for using them. Explicit requests and editor permissions take precedence.
 
+### Project conventions and scene folders
+
+Ember follows your explicit instructions, then trusted project AGENTS.md rules, then surrounding project patterns, then Lightsteam defaults. This behavior is built in. It applies to object names, folder paths, assets, materials and code. Use project instructions to specify rules that cannot be inferred from examples.
+
+With Hierarchy access, direct scene edits can include a short sample of the current object names, folders and locks. Ember can inspect a specific branch for more context. It uses editor folders to organize related additions and real parents for functional relationships. Existing objects stay in place unless you ask for reorganization. Unlock protected content yourself before asking Ember to change it.
+
+For example, ask Ember to add a row of ten trees to **Environment / Trees**. The editor reuses the folder under the chosen parent or creates it when needed. A repeated creation in a procedure must specify a folder path or parent. An empty path deliberately keeps objects ungrouped. New folders use the [Hierarchy](Hierarchy.md) color palette.
+
 ### Read-only subagents
 
 Ember can delegate independent research assignments to your selected model. Each subagent receives the assignment, approved project and skill guidance, and the specific read-only references requested by the parent. Subagents have no conversation history or editing tools. Expand each entry to see its assignment, duration, token count and findings. The parent handles edits and permission requests. Stopping work cancels its pending subagents.
@@ -27,13 +35,13 @@ Open **View → Settings → Configuration → Ember → General** to set up an 
 2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
 3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
 
-Profiles, per-model token totals and downloaded [model prices](#cost) live in `ember.json`, `ember-usage.json` and `ember-prices.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
+Profiles and downloaded [model prices](#cost) live in `ember.json` and `ember-prices.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
 
 ## Chat and model selection
 
 Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider. Cloud models show their input and output [price](#cost) in USD per million tokens.
 
-Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported and otherwise uses the provider default. Selecting an effort saves it immediately and closes the menu.
+Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported. With **Default** selected, Ember can request a lower supported effort for short, direct scene edits. Other requests use the provider default. An explicit effort always takes priority. Selecting an effort saves it immediately and closes the menu.
 
 Every chat uses the selected model, and switching keeps the open conversation. A request already in progress finishes with the previous model. The next one uses your new selection. Your next message sends the chat's earlier text to the newly selected provider. Hover the statistics below a reply to see the model that made its last request. Work stops if you disable Ember or remove the active profile.
 
@@ -65,6 +73,64 @@ Ember estimates what each request to a cloud provider cost, in USD. The chat's t
 
 Prices come from the public [pi.dev](https://pi.dev) model catalog. Ember refreshes them at most once a day per provider, when you open the model menu, test a connection or send a request to a cloud provider. This asks pi.dev for a provider's price list and never sends keys, messages or your choice of model. The last download is kept for offline use. If a download fails, Ember keeps the previous prices and tries again after an hour.
 
+### Project usage
+
+Open **Configuration → Ember → Usage** to see the tokens and estimated cost of every request in the open project. Retries, subagents and image generation count too.
+
+- The chart shows tokens per day for the last **7 days**, the last **30 days** or the whole project (**Total**). Over long periods, a bar covers several days. Hover a bar for its dates and models. Days follow your computer's local time.
+- The table lists every model the project has used, even if you removed its profile. The project total and the table always cover the whole project. Input includes cached tokens and output includes reasoning. The chart groups less used models as **Other**.
+- A plus sign means the real number may be higher, because a provider did not report complete usage or part of the [cost](#cost) is unknown. This is common for stopped requests.
+
+Totals are stored in `usage.json` in Ember's Vault. Deleting a conversation does not lower them. Duplicating a project with its Vault copies them.
+
+## Shaders, materials and lights
+
+Ask Ember to inspect a shader before editing its material. For example, "Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light."
+
+- `shaders` lists available shaders. Pass `shader` to read property names, types, defaults, ranges and compiler diagnostics. For custom HLSL, use `search_docs` for [Shaders](../Assets/Shaders.md) and `create_shader` for a new file under Assets.
+- `create_material` creates a writable asset. Use `bind_asset` with component `material` to assign it. Use `material` with an object or asset path to inspect or edit shared values. A property map such as `{"color":[0.1,0.3,1,0.4],"albedo":"white"}` works with Lightsteam/Lit. Set `blend` to `Alpha` and `depthWrite` to false for glass. Use `reset` for named properties or `resetState` for render state.
+- Create an object of kind `light` or add the light component. Use `light` for type, color, intensity, range and spot angles. Use `scene_lighting` for ambient RGB.
+
+Package materials are read-only. Changes to a shared asset affect every renderer using it. For changes limited to one object during Play, ask for a script using [MeshRenderer.Material](../API/MeshRenderer.md#material).
+
+## Repeated scene edits
+
+Ask for a layout in one message, such as “Place 100 boxes in a 10 by 10 grid centered at the origin, with a one meter gap between boxes.” Ember can send a single `procedure` in an editor plan. The editor runs it locally and returns counts and the range of final local positions. The number of distinct positions helps catch overlapping copies. It does not measure mesh extents.
+
+A procedure can create nodes, place models, duplicate, rename, reparent, transform, activate, add components, bind existing meshes and materials, or configure cameras, lights and ambient lighting. It uses the same window permissions as those actions. Deletions, file writes, shader changes, scripts and Play stay in the regular action and approval flow.
+
+- Use the conversation's **Undo** and **Redo** controls for the task. If a command fails during a procedure, Ember restores the scene to the start of that procedure.
+- A procedure supports up to 4,096 commands and 4,096 new nodes, including children. The editor checks a two-second execution budget between commands. Split very large layouts into smaller groups.
+- Hover reply statistics for the request count, token usage, local editor time and number of successful procedure actions. Local time measures work inside editor action execution and history capture. It excludes time waiting on the provider or user.
+- Follow-ups keep the latest matching inspection and summarize older routine confirmations. The Vault retains the original plan and results.
+
+### MathGeoLib in procedures
+
+Ember uses MathGeoLib as its only math library for `procedure` expressions. The editor evaluates the expressions locally. Write each function as one key with an array of operands. Names are case insensitive. Use `{"Pi":[]}`, `{"Tau":[]}` for a full turn or `{"E":[]}`. Trigonometry and Euler functions use radians. The editor's `transform.rotation` expects degrees.
+
+For example, the following loop moves 100 existing cubes named `Cube_0` through `Cube_99` into a ring of radius 32. Repeat at different heights for a hollow cylinder. Each position is local to the cube's parent.
+
+```json
+{
+  "steps": [
+    {"for":"i","count":100,"steps":[
+      {"let":"angle","value":{"*":[{"Tau":[]},{"/":["$i",100]}]}},
+      {"let":"point","value":[{"*":[32,{"Cos":["$angle"]}]},0,{"*":[32,{"Sin":["$angle"]}]}]},
+      {"action":"transform","args":{"object":{"concat":["Cube_","$i"]},"position":"$point"}}
+    ]}
+  ]
+}
+```
+
+- Scalar expressions support `+`, `-`, `*`, `/`, `%`, comparisons, `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2(y,x)`, `Sinh`, `Cosh`, `Tanh`, `Sqrt`, `Pow`, `Exp`, `Log(base,x)`, `Ln`, `Log2`, `Log10`, `Abs`, `Sign`, `SignOrZero`, `Floor`, `Ceil`, `Round`, `Frac`, `Min`, `Max`, `Mod` and `ModPos`.
+- Interpolation and limits include `Lerp(a,b,t)`, `InvLerp(a,b,x)`, `Step(edge,x)`, `SmoothStep(low,high,x)`, `Clamp(x,low,high)` and `Clamp01(x)`. Use `t` between 0 and 1 for vectors and quaternions.
+- `SinCos(angle)` returns `[sin,cos]`. `At(array,index)` reads a component starting at index zero. `DegToRad` and `RadToDeg` accept a scalar or a three-component vector.
+- Vectors use `[x,y,z]`. Add, subtract and multiply component by component, multiply or divide by a scalar, or use `Length`, `LengthSq`, `Normalize`, `Dot`, `Cross`, `Distance`, `DistanceSq`, `AngleBetween`, `ProjectTo`, `Reflect` and `Lerp`.
+- Quaternions use `[x,y,z,w]`. Create them with `FromEulerXYZ(vector)`, `RotateAxisAngle(axis,angle)` or `RotateFromTo(a,b)`. Use `Rotate(q,v)`, `QuatMul(a,b)`, `QuatInverse(q)`, `Slerp(a,b,t)` and `ToEulerXYZ(q)`.
+- `FromTRS(position,quaternion,scale)` returns a 3 by 4 transform as 12 numbers in row-major order. Use `MatMul(a,b)`, `Inverse(m)`, `TransformPos(m,v)` and `TransformDir(m,v)`. Only positions include translation.
+
+Unknown functions, invalid dimensions, division by zero and nonfinite math results reject the procedure before any edits run.
+
 ## Multi-step tasks
 
 Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
@@ -78,7 +144,7 @@ Ember can make several model requests on its own. Each request can incur provide
 
 ## Attachments and Ember's Vault
 
-Use **+** above the composer, drop files from Explorer or the Library onto Ember, or paste an image with **Ctrl+V**. Attach several files, remove individual ones with **x**, or send a file without typing a prompt. The chips describe what Ember will send and estimate text tokens. Check the destination and file contents before sending.
+Use **+** inside the composer, drop files from Explorer or the Library onto Ember, or paste an image with **Ctrl+V**. Attach several files, remove individual ones with **x**, or send a file without typing a prompt. The chips describe what Ember will send and estimate text tokens. Check the destination and file contents before sending.
 
 - UTF-8 text and code are included directly. Ember extracts text from DOCX, PPTX and XLSX, lists ZIP and 7z contents, and renders FBX, DAE and OBJ geometry for vision models. Other models receive the triangle count. Unrecognized formats send metadata only.
 - Images and PDFs require corresponding model support. Otherwise Ember sends only the file details and tells the model it cannot read the contents. Compatible local servers can accept audio and video. Override the selected model's inputs in **Configuration → Ember → General → Advanced** if discovery is incomplete. Embedded media previews depend on installed Windows codecs.

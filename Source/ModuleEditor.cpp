@@ -35,6 +35,9 @@
 #include "ImGuizmo/ImGuizmo.h"
 #include "Gizmos/Gizmos.h"
 #include "ProjectHistory.h"
+#include "ProjectCreation.h"
+#include "ProjectManager.h"
+#include "ProjectFolder.h"
 #include "PrefabEditor.h"
 
 
@@ -140,12 +143,34 @@ void ModuleEditor::LoadIcons()
 	load("player-skip-forward.png", {"Tick##Toolbar1"});
 	load("hammer.png", {"Build", "Build Game", "Build Settings", "Build Settings...", "Compile Scripts"});
 	load("bug.png", {"Icon.Bug"});
+	load("engine.png", {"Icon.Engine"});
 	load("dots-vertical.png", {"Icon.More"});
 	load("plus.png", {"+"});
 	load("caret-down.png", {"Back"});
 	load("Library/icon_csharp.png", {"Library.CSharp"});
 	load("Library/icon_material.png", {"Library.Material"});
 	load("Library/icon_default.png", {"Library.Default"});
+	load("Hierarchy/folder.png", {"Hierarchy.folder"});
+	load("Hierarchy/folder-open.png", {"Hierarchy.folder-open"});
+	load("Hierarchy/cube.png", {"Hierarchy.cube"});
+	load("Hierarchy/box.png", {"Hierarchy.box"});
+	load("Hierarchy/axis-x.png", {"Hierarchy.axis-x"});
+	load("Hierarchy/camera.png", {"Hierarchy.camera"});
+	load("Hierarchy/bulb.png", {"Hierarchy.bulb"});
+	load("Hierarchy/sun.png", {"Hierarchy.sun"});
+	load("Hierarchy/packages.png", {"Hierarchy.packages"});
+	load("Hierarchy/hierarchy.png", {"Hierarchy.hierarchy"});
+	load("Hierarchy/eye.png", {"Hierarchy.eye"});
+	load("Hierarchy/eye-off.png", {"Hierarchy.eye-off"});
+	load("Hierarchy/lock.png", {"Hierarchy.lock"});
+	load("Hierarchy/lock-open.png", {"Hierarchy.lock-open"});
+	load("Hierarchy/filter.png", {"Hierarchy.filter"});
+	load("Hierarchy/search.png", {"Hierarchy.search"});
+	load("Hierarchy/chevrons-down.png", {"Hierarchy.chevrons-down"});
+	load("Hierarchy/chevrons-up.png", {"Hierarchy.chevrons-up"});
+	load("Hierarchy/file-code.png", {"Hierarchy.file-code"});
+	load("Hierarchy/square-dashed.png", {"Hierarchy.square-dashed"});
+	load("Hierarchy/point.png", {"Hierarchy.point"});
 }
 
 uint64_t ModuleEditor::Icon(std::string_view label) const
@@ -166,8 +191,20 @@ bool ModuleEditor::Start()
 	auto* configuration = new WindowConfiguration(*ai);
 	windows.emplace_back(configuration);
 	projectSettings = new WindowProjectSettings(*app->scene);
-	projectSettings->instructions.skills = &ai->skills;
 	windows.emplace_back(projectSettings);
+	auto* scene = SceneProperties::Instance();
+	scene->scenePath = Projects::StartupScene(projectSettings->settings, projectSettings->loaded);
+	scene->loadSceneRequest = true;
+	if (scene->scenePath == "Assets/Scenes/Main.sc")
+	{
+		auto* root = FileSystemProperties::Instance()->rootFolder;
+		ProjectManager::FolderSystemUpdate(root, true);
+		for (auto* folder : root->children)
+		{
+			if (folder->path == "Assets/Scenes") ProjectManager::FolderSystemUpdate(folder);
+		}
+	}
+	projectSettings->instructions.skills = &ai->skills;
 	windows.emplace_back(new WindowConsole());
 	windows.emplace_back(new WindowScene(*app));
 	windows.emplace_back(new WindowGame(*app));
@@ -223,6 +260,7 @@ bool ModuleEditor::CleanUp()
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
 	if (ember) ember->Shutdown();
+	eProps->hierarchy.Close();
 	ai->CleanUp();
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
@@ -260,6 +298,7 @@ bool ModuleEditor::CleanUp()
 
 UpdateStatus ModuleEditor::Update()
 {
+	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
 	DrawEditorGui();
 
@@ -531,6 +570,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		windows[i]->enabled = node.attribute("value").as_bool();
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
+		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
 		{
 			inspector->showDebug = node.attribute("showDebug").as_bool(false);
@@ -553,6 +593,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		node.attribute("value") = windows[i]->enabled || windows[i]->hidden;
 		if (windows[i] == docs) docs->Save(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
+		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
 		{
 			if (!node.attribute("showDebug")) node.append_attribute("showDebug");

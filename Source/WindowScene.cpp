@@ -94,7 +94,7 @@ void WindowScene::RenderSpace()
 	Gizmos::color = float4(1, 0, 0, 1);
 	for (auto component : camInstance->gameCameras)
 	{
-		if (!component->Eligible()) continue;
+		if (!component->Eligible() || EditorProperties::Instance()->hierarchy.Hidden(component->owner)) continue;
 		component->SyncTransform();
 		auto& f = component->camera.frustum;
 		auto rotation = Quat(f.WorldMatrix()) * Quat::RotateY(math::pi);
@@ -103,8 +103,9 @@ void WindowScene::RenderSpace()
 	}
 	auto selected = sceneInstance->GetSelectedGO();
 	PlayerAPI::DrawDebugLines();
+	if (EditorProperties::Instance()->hierarchy.Hidden(selected)) selected = nullptr;
 	Authoring::GetProject().DrawGizmos(app, selected ? selected->uuid : "");
-	Gizmos::TransformHandle(selected, sceneInstance->GetGuizmoOperation());
+	if (GameTime::IsStopped()) EditorHierarchy::Handle(sceneInstance->GetGuizmoOperation());
 	Gizmos::End();
 
 	if (hovered && !Gizmos::CapturesMouse() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
@@ -118,6 +119,7 @@ void WindowScene::RenderSpace()
 
 void WindowScene::DropTarget()
 {
+	if (editorInstance->hierarchy.Locked(sceneInstance->root)) return;
 	if (ImGui::BeginDragDropTarget())
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))

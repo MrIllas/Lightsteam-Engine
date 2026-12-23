@@ -47,6 +47,7 @@ namespace Ember
 		std::optional<size_t> inputRevision;
 		bool compilationFailed = false;
 		std::string objective;
+		std::vector<Step> operations;
 	};
 
 	// Bound only by the editor. Providers supply arguments, never callbacks or permission bits.
@@ -82,6 +83,7 @@ namespace Ember
 		bool Pending() const { return next < steps.size(); }
 	};
 
+	bool RoutineSceneEdit(std::string_view prompt);
 	Permissions Preflight(std::string_view prompt);
 	bool ScreenshotPrompt(std::string_view prompt, Plan& plan, bool playing = false);
 	bool RequestsScreenshot(std::string_view prompt);
@@ -90,5 +92,6 @@ namespace Ember
 	std::string AccessSummary(Permissions required, Permissions allowed);
 	const Json& RequireField(const Json& object, const char* key, std::string_view type, const std::string& path);
 	Tool PlanTool();
+	Json SearchCodeApi(const Json& types, std::string_view search);
 	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls);
 }

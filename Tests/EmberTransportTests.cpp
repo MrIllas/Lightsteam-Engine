@@ -89,6 +89,7 @@ void TestTransport(const std::filesystem::path& directory)
 	const auto folder = directory / "loopback";
 	std::filesystem::create_directories(folder);
 	ModuleAI ai(nullptr, folder);
+	ai.OpenUsage(folder / "usage.json");
 	assert(ai.Init() && ai.Enable(true).empty());
 	Ember::Profile draft;
 	draft.provider = Ember::Provider::LMStudio;
@@ -217,8 +218,13 @@ void TestTransport(const std::filesystem::path& directory)
 	assert(stream->TakeText() == " two");
 	ai.Update();
 	assert(logs->Size() == nextLog); // Successful requests and intentional cancellations stay quiet.
-	auto usage = ai.GetUsage(draft.provider, draft.model);
-	assert(usage.input == 8 && usage.output == 2);
+	const Ember::UsageKey usageKey = {Ember::ProviderName(draft.provider), draft.model};
+	const auto& today = ai.GetUsage().Days().rbegin()->second;
+	const Ember::Usage& usage = today.at(usageKey);
+	assert(usage.input == 8 && usage.output == 2 && usage.total == 10);
+	assert(usage.requests == 1 && !usage.unreported); // Connection tests use no tokens.
+	assert(!usage.cost && !usage.unpriced);
+	assert(today.at({Ember::ProviderName(studio.provider), studio.model}).unreported == 1);
 
 	Ember::Chats chats(ai);
 	Docs::Manual manual;
@@ -366,7 +372,14 @@ void TestTransport(const std::filesystem::path& directory)
 	assert(pending->Done() && pending->GetResult().error == "Request cancelled.");
 	closesocket(duringShutdown);
 	ModuleAI restored(nullptr, folder);
-	assert(restored.Init() && restored.GetUsage(draft.provider, draft.model).input == 44);
+	assert(restored.Init());
+	restored.OpenUsage(folder / "usage.json");
+	Ember::Usage recorded;
+	for (const auto& [day, models] : restored.GetUsage().Days())
+	{
+		recorded.Add(models.at(usageKey));
+	}
+	assert(recorded.input == 44);
 
 	using namespace Ember::Access;
 	using J = Ember::Json;
@@ -394,7 +407,14 @@ void TestTransport(const std::filesystem::path& directory)
 	{
 		auto socket = receive(true);
 		assert(posted.at("tools").at(0).at("function").at("name") == "engine_plan");
-		assert(posted.at("messages").front().at("content").get<std::string>().contains(Ember::engineGuide));
+		const auto instructions = posted.at("messages").front().at("content").get<std::string>();
+		if (Ember::RoutineSceneEdit(live.turns.back().messages.user))
+		{
+			assert(instructions.contains("one procedure") && !instructions.contains(Ember::engineGuide));
+			assert(instructions.contains(Ember::projectGuide));
+			assert(posted.at("messages").back().at("content").get<std::string>().contains("Blockout"));
+		}
+		else assert(instructions.contains(Ember::engineGuide));
 		J args = {{"windows", windows}, {"steps", steps}, {"follow_up", follow}};
 		J call = {{"index", 0}, {"id", "op1"}, {"function", {{"name", "engine_plan"}, {"arguments", args.dump()}}}};
 		J delta = {{"tool_calls", J::array({call})}};
@@ -776,6 +796,54 @@ void TestTransport(const std::filesystem::path& directory)
 	assert(live.turns.back().messages.assistant.contains("unchanged"));
 	assert(Ember::SensitiveText("Authorization: Bearer secret"));
 
+	{
+		auto originalExecute = tasks.editor.execute;
+		int executions = 0;
+		tasks.editor.execute = [&](const Ember::Step& step) -> J
+		{
+			if (step.action == "hierarchy")
+			{
+				assert(step.needs == Hierarchy && step.args.at("overview"));
+				return J::array({{{"name", "Blockout"}, {"folder", J::array({"Environment"})}}});
+			}
+			assert(step.action == "procedure" && step.operations.size() == 300);
+			assert(step.operations.front().args.at("folder") == J::array({"Environment", "Boxes"}));
+			assert(step.needs == (Scene | Hierarchy | Inspector | Library));
+			++executions;
+			return {{"created", 100}, {"verified", 100}};
+		};
+		const auto grid = J::parse(R"([{"action":"procedure","args":{"steps":[
+			{"for":"i","count":100,"steps":[
+				{"action":"create_object","args":{"kind":"mesh","folder":["Environment","Boxes"],"name":{"concat":["Box","$i"]}},"as":"item"},
+				{"action":"bind_asset","args":{"object":"$item","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
+				{"action":"transform","args":{"object":"$item","position":[{"-":[{"*":[{"%":["$i",10]},2]},9]},0,{"-":[{"/":[{"-":["$i",{"%":["$i",10]}]},5]},9]}]}}
+			]}
+		]}}])");
+		assert(ai.SetPermissions(defaults & ~Library).empty());
+		sendTask("Put boxes in a 10x10 pattern with 1m separation with the entire group centered on 000");
+		plan(grid, J::array());
+		assert(!live.Busy() && executions == 0 && live.turns.back().plan.blocked == Library);
+		tasks.Grant(false);
+		tasks.Sync();
+		assert(executions == 1 && live.job && !(ai.GetPermissions() & Library));
+		auto peer = receive(true);
+		const auto results = posted.at("messages").back().at("content").get<std::string>();
+		assert(results.contains("verified") && results.contains("100") && !results.contains("Box99") && results.size() < 1024);
+		reply(peer, answer);
+		until("procedure summary", live.job, [&]
+		{
+			tasks.Sync();
+			return !live.Busy();
+		});
+		auto& turn = live.turns.back();
+		assert(turn.requests == 2 && turn.proceduralActions == 300 && turn.error.empty());
+		assert(turn.plan.steps.size() == 1 && turn.plan.steps.front().operations.empty());
+		assert(turn.usage.input == 12 && turn.usage.output == 3);
+		assert(ai.SetPermissions(defaults).empty());
+		tasks.editor.execute = originalExecute;
+		puts("Ember grid permission gate and two-request loopback passed");
+	}
+
 	auto root = directory / "checklist";
 	std::filesystem::create_directories(root);
 	Ember::Chats goals(ai);
@@ -824,13 +892,13 @@ void TestTransport(const std::filesystem::path& directory)
 	assert(goal.job && actions == 10);
 	work["status"] = "done";
 	work["evidence"] = "Created Cube";
-	work["result"] = 1;
 	review["status"] = "working";
 	update["items"] = J::array({work, review});
 	update["message"] = "Checking dimensions.";
 	progress(goals, update);
 	assert(posted.dump().contains("Editor results so far"));
 	assert(!goal.Busy() && goal.task->state == Ember::Checklist::Paused && goal.task->Done() == 1);
+	assert(goal.task->items.front().result == 1);
 	assert(goal.task->requests == 2 && goal.task->tokens == 20 && goal.turns.size() == 1);
 	assert(goal.turns.back().progress.contains("Checking dimensions"));
 	Ember::Chats continued(ai);
@@ -861,6 +929,7 @@ void TestTransport(const std::filesystem::path& directory)
 	assert(posted.dump().contains("12 m"));
 	assert(!restoredGoal.Busy() && !restoredGoal.task && restoredGoal.turns.back().archived);
 	const auto& card = *restoredGoal.turns.back().archived;
+	assert(card.items.front().result == 1 && card.items.back().result == 0);
 	assert(card.Done() == 2 && card.requests == 5 && card.tokens == 50 && !card.partial && actions == 10);
 	Ember::Chats history(ai);
 	history.OpenVault(root);
@@ -885,15 +954,15 @@ void TestTransport(const std::filesystem::path& directory)
 	progress(continued, update, J::array({create}));
 	continued.Sync();
 	assert(continued.Current().job && actions == 11);
+	progress(continued, nullptr, J::array({J{{"action", "hierarchy"}, {"args", J::object()}}}));
+	continued.Sync();
 	update["items"][0]["status"] = "done";
 	update["items"][0]["evidence"] = "Checked the new object";
+	update["items"][0]["result"] = 1;
 	update["next"] = "finish";
 	progress(continued, update);
-	assert(continued.Current().task && continued.Current().job && !continued.Current().task->Done());
-	update["items"][0]["result"] = 1;
-	progress(continued, update);
-	assert(posted.dump().contains("Checklist update rejected"));
 	assert(!continued.Current().task && continued.Current().turns.back().archived->Done() == 1);
+	assert(continued.Current().turns.back().archived->items.front().result == 2);
 	continued.Current().draft = "Inspect the market and design a sign";
 	assert(continued.Send());
 	J market = {{"label", "Inspect market"}, {"status", "working"}};
@@ -903,6 +972,10 @@ void TestTransport(const std::filesystem::path& directory)
 	progress(continued, update, J::array({J{{"action", "inspect"}, {"args", {{"object", "missing"}}}}}));
 	continued.Sync();
 	assert(continued.Current().job && continued.Current().task->items.front().status == "blocked");
+	update["items"][0]["status"] = "done";
+	update["items"][0]["evidence"] = "Inspected the market";
+	progress(continued, update);
+	assert(continued.Current().job && !continued.Current().task->Done());
 	market["status"] = "blocked";
 	market["evidence"] = "No such object";
 	sign["status"] = "done";
@@ -913,7 +986,32 @@ void TestTransport(const std::filesystem::path& directory)
 	progress(continued, update);
 	assert(continued.Current().Waiting() && continued.Current().task->Done() == 1);
 	assert(posted.dump().contains("Missing object"));
+	assert(posted.dump().contains("needs a successful action"));
 	continued.CancelTask();
+
+	Ember::Chats lookup(ai);
+	int searches = 0;
+	lookup.editor.execute = [&](const Ember::Step&) -> J
+	{
+		++searches;
+		return J::array();
+	};
+	lookup.Current().draft = "Research an engine type";
+	assert(lookup.Send());
+	J query = {{"action", "code_api"}, {"args", {{"search", "MissingType"}}}};
+	update["items"] = J::array({J{{"label", "Find type"}, {"status", "working"}}});
+	update["next"] = "continue";
+	progress(lookup, update, J::array({query}));
+	lookup.Sync();
+	assert(searches == 1 && lookup.Current().job);
+	progress(lookup, nullptr, J::array({query}));
+	assert(lookup.Current().job && searches == 1 && lookup.Current().turns.back().plan.steps.size() == 1);
+	update["next"] = "ask";
+	update["message"] = "Which package defines this type?";
+	progress(lookup, update);
+	assert(posted.dump().contains("already ran") && posted.dump().contains("no matches"));
+	assert(lookup.Current().Waiting() && searches == 1);
+	lookup.CancelTask();
 	puts("Checklist execution, steering, limits, recovery and archive passed");
 
 	auto rules = directory / "skill-defaults";

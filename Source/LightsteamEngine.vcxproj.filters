@@ -55,6 +55,12 @@
     <ClCompile Include="ImGuiColorTextEditUtilities.cpp">
       <Filter>Source\Tools\Libraries</Filter>
     </ClCompile>
+    <ClInclude Include="MathGeoLibUtilities.h">
+      <Filter>Header\Tools\Libraries</Filter>
+    </ClInclude>
+    <ClCompile Include="MathGeoLibUtilities.cpp">
+      <Filter>Source\Tools\Libraries</Filter>
+    </ClCompile>
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp">
       <Filter>External\ImGuiColorTextEdit</Filter>
     </ClCompile>
@@ -69,6 +75,9 @@
     </ClCompile>
     <ClCompile Include="MeshImporter.cpp">
       <Filter>Source\Data</Filter>
+    </ClCompile>
+    <ClCompile Include="ShaderFormat.cpp">
+      <Filter>Source\Core\Render</Filter>
     </ClCompile>
     <ClCompile Include="ShaderCompiler.cpp">
       <Filter>Source\Core\Render</Filter>
@@ -109,6 +118,15 @@
     <ClCompile Include="EmberPricing.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberMaterials.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberUsage.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberUsagePanel.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="EmberApprovals.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -125,6 +143,9 @@
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberActions.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberProcedure.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberBackground.cpp">
@@ -243,7 +264,13 @@
     <ClCompile Include="Primitives.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="EditorHierarchy.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="WindowHierarchy.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="MaterialEditor.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowInspector.cpp">
@@ -338,10 +365,22 @@
     <ClInclude Include="EmberPricing.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
+    <ClInclude Include="EmberMaterials.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberUsage.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberUsagePanel.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
     <ClInclude Include="EmberContext.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberActions.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberProcedure.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberApprovals.h">
@@ -400,7 +439,19 @@
     <ClInclude Include="Primitives.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
+    <ClInclude Include="EditorHierarchy.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
     <ClInclude Include="WindowHierarchy.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="MaterialEditor.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderCompiler.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderFormat.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowInspector.h">

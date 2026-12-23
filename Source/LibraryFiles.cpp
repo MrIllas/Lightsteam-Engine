@@ -4,6 +4,7 @@
 #include "GameConfig.h"
 #include "ModuleResources.h"
 #include "ProjectCatalog.h"
+#include "ProjectHistory.h"
 #include "ProjectFolder.h"
 #include "ProjectManager.h"
 
@@ -107,6 +108,37 @@ namespace LibraryFiles
 			std::vector<Rename> renames;
 			std::vector<Metadata> metadata;
 			bool hasScripts = false;
+			std::map<std::string, std::string> scenes;
+
+			void PrepareScene(const fs::path& from, const fs::path& to)
+			{
+				auto oldPath = from.generic_u8string();
+				auto newPath = to.generic_u8string();
+				scenes.emplace(std::string(oldPath.begin(), oldPath.end()), std::string(newPath.begin(), newPath.end()));
+			}
+
+			void PrepareSettings()
+			{
+				if (scenes.empty()) return;
+				if (ProjectHistory::current) ProjectHistory::current->CheckSettings(true);
+				if (!fs::exists("BuildSettings.json")) return;
+				const auto original = GameFiles::Read("BuildSettings.json");
+				auto settings = nlohmann::ordered_json::parse(original);
+				bool changed = false;
+				auto update = [&](nlohmann::ordered_json& paths)
+				{
+					for (auto& path : paths)
+					{
+						auto it = scenes.find(path.get<std::string>());
+						if (it == scenes.end()) continue;
+						path = it->second;
+						changed = true;
+					}
+				};
+				if (settings.contains("game") && settings.at("game").contains("scenes")) update(settings["game"]["scenes"]);
+				if (settings.contains("disabledScenes")) update(settings["disabledScenes"]);
+				if (changed) metadata.push_back({"BuildSettings.json", original, settings.dump(2)});
+			}
 
 			void PrepareMetadata(const fs::path& from, const fs::path& to)
 			{
@@ -173,6 +205,7 @@ namespace LibraryFiles
 
 				if (!directory)
 				{
+					if (from.extension() == ".sc") PrepareScene(from, to);
 					if (!_wcsicmp(from.extension().c_str(), L".cs")) hasScripts = true;
 					return;
 				}
@@ -185,6 +218,7 @@ namespace LibraryFiles
 						throw std::runtime_error("Cannot move a folder containing links: " + move.source);
 					}
 					if (entry.is_directory()) continue;
+					if (path.extension() == ".sc") PrepareScene(path, to / path.lexically_relative(from));
 					if (!_wcsicmp(path.extension().c_str(), L".cs")) hasScripts = true;
 					if (!_wcsicmp(path.extension().c_str(), L".meta"))
 					{
@@ -322,6 +356,7 @@ namespace LibraryFiles
 				if (move.source == move.Target()) return "The item is already in this location.";
 				batch.Prepare(move);
 			}
+			batch.PrepareSettings();
 			batch.Commit();
 		}
 		catch (const std::exception& error)
@@ -331,6 +366,10 @@ namespace LibraryFiles
 		for (const auto& move : moves)
 		{
 			Reparent(move, resources);
+		}
+		if (ProjectHistory::current && !batch.scenes.empty())
+		{
+			ProjectHistory::current->ScenesMoved(batch.scenes);
 		}
 		resources.requestFullFolderFileCheck = true;
 		return {};

@@ -35,7 +35,6 @@ namespace Ember
 	}
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Profile, id, name, provider, endpoint, model, maxTokens,
 		temperature, reasoning, stream, timeout, hasKey)
-	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Usage, input, output, cached, reasoning)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageOptions, profile, model, size, quality, count, transparent, comfy)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs)
 }
@@ -232,16 +231,6 @@ bool ModuleAI::Init()
 	{
 		status = "Ember preferences could not be loaded. Check ember.json in Lightsteam user preferences.";
 		ReportFailure("Loading preferences", status);
-	}
-	try
-	{
-		const auto file = directory / "ember-usage.json";
-		if (!directory.empty() && std::filesystem::exists(file)) totals = Json::parse(GameFiles::Read(file)).get<Totals>();
-	}
-	catch (...)
-	{
-		status = "Cannot load Ember token totals. Check ember-usage.json in Lightsteam user preferences.";
-		ReportFailure("Loading token totals", status);
 	}
 	return true; // Optional editor services must not prevent the project from opening.
 }
@@ -460,33 +449,37 @@ std::string ModuleAI::Remove(const std::string& id)
 	return ConfigurationResult("Profile removal", Commit(std::move(next), old, {}, true));
 }
 
-Usage ModuleAI::GetUsage(Provider provider, const std::string& model) const
+void ModuleAI::OpenUsage(const std::filesystem::path& file)
 {
-	auto group = totals.find(ProviderName(provider));
-	if (group == totals.end()) return {};
-	auto entry = group->second.find(model);
-	return entry == group->second.end() ? Usage{} : entry->second;
+	try
+	{
+		usageError.clear();
+		usage.Open(file);
+	}
+	catch (...)
+	{
+		usageError = "Cannot load this project's token usage. Check usage.json in Ember's Vault.";
+		ReportFailure("Loading token usage", usageError);
+	}
 }
 
 void ModuleAI::RecordUsage(const Worker& worker)
 {
-	const auto& u = worker.job->GetResult().usage;
-	if (!(u.input || u.output || u.cached || u.reasoning)) return;
+	const Result& result = worker.job->GetResult();
+	const bool rejected = result.httpStatus >= 400; // The provider did no work.
+	if (!usage.IsOpen() || worker.model.empty() || rejected)
+	{
+		return;
+	}
 	try
 	{
 		PreferenceLock lock;
-		const auto file = directory / "ember-usage.json";
-		if (std::filesystem::exists(file)) totals = Json::parse(GameFiles::Read(file)).get<Totals>();
-		auto& sum = totals[ProviderName(worker.provider)][worker.model];
-		sum.input += u.input.value_or(0);
-		sum.output += u.output.value_or(0);
-		sum.cached += u.cached.value_or(0);
-		sum.reasoning += u.reasoning.value_or(0);
-		GameFiles::Replace(file, Json(totals).dump(2));
+		usage.Record(Today(), {ProviderName(worker.provider), worker.model}, MeasureRequest(result, worker.job->Charged()));
+		usageError.clear();
 	}
 	catch (...)
 	{
-		status = "Could not update Ember token totals. Check ember-usage.json in Lightsteam user preferences.";
-		ReportFailure("Saving token totals", status);
+		usageError = "Could not update this project's token usage. Check usage.json in Ember's Vault.";
+		ReportFailure("Saving token usage", usageError);
 	}
 }

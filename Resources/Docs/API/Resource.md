@@ -43,4 +43,4 @@ Returns the Resource registered under id, or null if no compatible resource is r
 
 ## See also
 
-[Mesh](Mesh.md) · [Texture](Texture.md) · [MaterialAsset](MaterialAsset.md) · [Prefab](Prefab.md)
+[Mesh](Mesh.md) · [Texture](Texture.md) · [Material](Material.md) · [Shader](Shader.md) · [Prefab](Prefab.md)

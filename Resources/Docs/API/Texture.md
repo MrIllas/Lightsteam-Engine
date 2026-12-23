@@ -13,7 +13,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 public Texture albedo;
 public override void Start()
 {
-    gameObject.GetComponent<Material>()?.SetTexture("texture_albedo", albedo);
+    gameObject.GetComponent<MeshRenderer>()?.Material?.SetTexture("albedo", albedo);
 }
 ```
 

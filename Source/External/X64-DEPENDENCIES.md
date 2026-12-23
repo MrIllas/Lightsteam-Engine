@@ -11,7 +11,8 @@ The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from
 | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo/releases/tag/1.10) | 1.10 | Upstream release tag. The header comment uses a separate WIP version. |
 | [ImGuiFileDialog](https://github.com/aiekick/ImGuiFileDialog/releases/tag/v0.6.8) | 0.6.8 | Includes bundled dirent and stb headers |
 | [ImGuiColorTextEdit](https://github.com/BalazsJako/ImGuiColorTextEdit/tree/ca2f9f1462e3b60e56351bc466acda448c5ea50d) | ca2f9f1 | Pinned upstream commit. The shader window owns Ctrl+S. |
-| [Vulkan SDK for Windows](https://vulkan.lunarg.com/sdk/home#windows) | 1.4.370.0 | Vulkan headers, loader import library, shaderc, SPIR-V headers and SPIRV-Reflect |
+| [Vulkan SDK for Windows](https://vulkan.lunarg.com/sdk/home#windows) | 1.4.370.0 | Vulkan headers, loader import library, SPIR-V headers and SPIRV-Reflect |
+| [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611.19 | Editor-only HLSL to SPIR-V compilation |
 | [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tree/v3.3.0) | 3.3.0 | Single header. The implementation is compiled in Graphics.cpp. |
 | [MathGeoLib](https://github.com/juj/MathGeoLib/tree/v1.5) | 1.5 with local changes | Compiled directly from `MathGeoLib/include`. Preserve the additional geometry methods and MSVC adaptations when merging upstream changes. |
 | [Assimp](https://github.com/assimp/assimp/releases/tag/v6.0.6) | 6.0.6 | Import-only (FBX, COLLADA, OBJ). Uses the same zlib.dll as libpng. |
@@ -46,7 +47,9 @@ Copy the installed `include/assimp` tree into `Assimp/include/assimp` and the ma
 
 ## Vulkan dependencies
 
-The build uses the files in `Vulkan`. To refresh them together from the Windows x64 SDK, copy the C headers in `Include/vulkan` and `Include/vk_video`, the shaderc headers and `spirv/unified1/spirv.h` into `Vulkan/include`. Place the matching SPIRV-Reflect C source and header in that same directory. The project defines `SPIRV_REFLECT_USE_SYSTEM_SPIRV_H` and `SHADERC_SHAREDLIB`. Copy `Lib/vulkan-1.lib`, `Lib/shaderc_shared.lib` and `Bin/shaderc_shared.dll` into `Vulkan/libx64`. Keep the matching license notices in `Licences/Vulkan`. VMA includes its MIT notice in `vk_mem_alloc.h`.
+The build uses the files in `Vulkan`. To refresh them together from the Windows x64 SDK, copy the C headers in `Include/vulkan` and `Include/vk_video`, and `spirv/unified1/spirv.h` into `Vulkan/include`. Place the matching SPIRV-Reflect C source and header in that same directory. The project defines `SPIRV_REFLECT_USE_SYSTEM_SPIRV_H` for reflection. Copy `Lib/vulkan-1.lib` into `Vulkan/libx64`. Keep the matching license notices in `Licences/Vulkan`. VMA includes its MIT notice in `vk_mem_alloc.h`.
+
+Keep `DXC/include/dxcapi.h`, `DXC/libx64/dxcompiler.lib` and `DXC/libx64/dxcompiler.dll` from the same x64 release. Keep its notices under `Licences/DXC`. The editor stages the DLL beside its executable. Exported games load compiled shader programs without the compiler.
 
 Use the system Vulkan loader provided with the graphics driver. Only the validation runs need the Khronos validation layer. See [Vulkan validation](../../docs/Vulkan.md) for the commands.
 

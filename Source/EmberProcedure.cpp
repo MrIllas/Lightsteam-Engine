@@ -1,0 +1,205 @@
+#include "EmberProcedure.h"
+#include "MathGeoLibUtilities.h"
+#include <algorithm>
+#include <format>
+#include <set>
+
+namespace Ember
+{
+	namespace
+	{
+		using Variables = std::map<std::string, Json>;
+
+		struct Compiler
+		{
+			Json commands = Json::array();
+			std::set<const Json*> implicitRoots;
+			size_t work = 0;
+			size_t bytes = 0;
+
+			void Charge(size_t size = 0)
+			{
+				bytes += size;
+				if (++work > 100000 || bytes > 2 * 1024 * 1024)
+				{
+					throw InvalidReply("procedure exceeds its evaluation or memory budget. Split it into smaller groups.");
+				}
+			}
+
+			Json Evaluate(const Json& value, const Variables& scope, int depth = 0)
+			{
+				Charge();
+				if (depth > 12) throw InvalidReply("procedure expression nesting exceeds 12.");
+				if (value.is_string())
+				{
+					const auto& text = value.get_ref<const std::string&>();
+					if (text.size() > 1024) throw InvalidReply("Procedure strings are limited to 1024 bytes.");
+					if (!text.starts_with('$'))
+					{
+						Charge(text.size());
+						return text;
+					}
+					auto found = scope.find(text.substr(1));
+					if (found == scope.end()) throw InvalidReply("Unknown procedure variable " + text.substr(0, 64));
+					if (found->second.is_string()) Charge(found->second.get_ref<const std::string&>().size());
+					return found->second;
+				}
+				if (value.is_array())
+				{
+					Json result = Json::array();
+					for (const auto& item : value)
+					{
+						result.push_back(Evaluate(item, scope, depth + 1));
+					}
+					return result;
+				}
+				if (!value.is_object()) return value;
+				if (value.size() != 1 || !value.begin()->is_array()) throw InvalidReply("Expected {operator:[operands]}.");
+				const auto& op = value.begin().key();
+				Json args = Json::array();
+				for (const auto& operand : *value.begin())
+				{
+					args.push_back(Evaluate(operand, scope, depth + 1));
+				}
+				if (op == "concat")
+				{
+					std::string text;
+					for (const auto& item : args)
+					{
+						if (item.is_string()) text += item.get_ref<const std::string&>();
+						else if (item.is_number()) text += std::format("{}", item.get<double>());
+						else throw InvalidReply("concat takes strings and numbers.");
+						if (text.size() > 1024) throw InvalidReply("Procedure name exceeds 1024 bytes.");
+					}
+					Charge(text.size());
+					return text;
+				}
+				if (op == "==" || op == "!=")
+				{
+					if (args.size() != 2) throw InvalidReply("Expected two operands.");
+					if (op == "==") return args[0] == args[1];
+					return args[0] != args[1];
+				}
+				try
+				{
+					return MathGeoLibUtilities::Evaluate(op, args);
+				}
+				catch (const std::invalid_argument& error)
+				{
+					throw InvalidReply(error.what());
+				}
+			}
+
+			std::string Name(const Json& statement, const char* key)
+			{
+				auto name = RequireField(statement, key, "string", "procedure").get<std::string>();
+				if (name.empty() || name.size() > 48 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != name.npos)
+				{
+					throw InvalidReply("Use a short variable name without a $ prefix.");
+				}
+				return name;
+			}
+
+			void Emit(const Json& statement, Variables& scope)
+			{
+				constexpr std::string_view allowed[] = {"create_object", "duplicate_object", "place_model", "rename_object",
+					"reparent_object", "organize_object", "transform", "set_active", "add_component", "bind_asset", "camera", "light", "scene_lighting"};
+				auto action = RequireField(statement, "action", "string", "procedure").get<std::string>();
+				if (!std::ranges::contains(allowed, action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
+				if (commands.size() >= 4096) throw InvalidReply("A procedure can contain at most 4096 actions.");
+				Json args = Json::object();
+				for (const auto& [key, value] : RequireField(statement, "args", "object", "procedure").items())
+				{
+					Charge(key.size());
+					args[key] = Evaluate(value, scope);
+				}
+				if (action == "bind_asset" && args["component"] != "mesh" && args["component"] != "material")
+				{
+					throw InvalidReply("Procedures can only bind meshes or materials.");
+				}
+				if ((action == "create_object" || action == "place_model") && !args.contains("folder") &&
+					!args.contains("parent") && !implicitRoots.insert(&statement).second)
+				{
+					throw InvalidReply("Give repeated creations a folder path matching this scene or a functional parent. "
+						"Use folder:[] for intentional scene roots.");
+				}
+				if (statement.contains("as"))
+				{
+					if (action != "create_object" && action != "duplicate_object" && action != "place_model")
+					{
+						throw InvalidReply("Only object creation returns a procedure reference.");
+					}
+					scope[Name(statement, "as")] = "$" + std::to_string(commands.size());
+				}
+				commands.push_back({{"action", action}, {"args", std::move(args)}});
+			}
+
+			void Block(const Json& block, Variables& scope, int depth)
+			{
+				if (depth > 8) throw InvalidReply("Procedure blocks may nest up to eight levels.");
+				for (const auto& statement : RequireField(block, "steps", "array", "procedure"))
+				{
+					Charge();
+					if (statement.contains("for"))
+					{
+						auto name = Name(statement, "for");
+						auto count = Evaluate(statement.at("count"), scope);
+						if (!count.is_number()) throw InvalidReply("Expected a numeric loop count.");
+						const double n = count;
+						if (!(n >= 0 && n <= 4096) || n != int(n)) throw InvalidReply("Expected an integer count from 0 to 4096.");
+						for (int i = 0; i < n; ++i)
+						{
+							Charge();
+							for (const auto& [key, value] : scope)
+							{
+								if (value.is_string()) Charge(value.get_ref<const std::string&>().size());
+							}
+							auto local = scope;
+							local[name] = i;
+							Block(statement, local, depth + 1);
+						}
+					}
+					else if (statement.contains("if"))
+					{
+						auto condition = Evaluate(statement.at("if"), scope);
+						if (!condition.is_boolean()) throw InvalidReply("Expected a boolean condition.");
+						if (condition.get<bool>())
+						{
+							auto local = scope;
+							Block(statement, local, depth + 1);
+						}
+					}
+					else if (statement.contains("let"))
+					{
+						auto value = Evaluate(statement.at("value"), scope);
+						if (!value.is_primitive() && !MathGeoLibUtilities::IsNumericArray(value))
+						{
+							throw InvalidReply("Use a scalar, a numeric pair, a vector, a quaternion or a 3x4 matrix.");
+						}
+						scope[Name(statement, "let")] = std::move(value);
+					}
+					else Emit(statement, scope);
+					if (scope.size() > 64) throw InvalidReply("Too many procedure variables.");
+				}
+			}
+		};
+	}
+
+	void CompileProcedure(Step& step)
+	try
+	{
+		if (step.args.size() != 1 || !step.args.contains("steps")) throw InvalidReply("Expected procedure args containing only steps.");
+		Compiler compiler;
+		Variables scope;
+		compiler.Block(step.args, scope, 0);
+		Plan plan;
+		Json batch = {{"windows", Json::array()}, {"steps", std::move(compiler.commands)}, {"follow_up", false}};
+		AppendPlan(plan, {{"", "engine_plan", std::move(batch)}});
+		step.needs = plan.required;
+		step.operations = std::move(plan.steps);
+	}
+	catch (const Json::exception&)
+	{
+		throw InvalidReply("Invalid procedure statement. Check count, value and steps.");
+	}
+}

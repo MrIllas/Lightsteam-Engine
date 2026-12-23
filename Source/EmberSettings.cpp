@@ -617,11 +617,4 @@ void EmberSettings::Draw(ModuleAI& ai)
 	Status(error, EditorTheme::Error);
 	if (error.empty() && dirty) ImGui::TextDisabled("Unsaved profile changes");
 	lastActive = ai.Active() ? ai.Active()->id : "";
-	if (!draft.model.empty() && ImGui::CollapsingHeader("Token usage"))
-	{
-		const auto totals = ai.GetUsage(draft.provider, draft.model);
-		ImGui::TextWrapped("%s / %s", ProviderName(draft.provider), draft.ModelName().c_str());
-		ImGui::TextWrapped("Input %llu    Output %llu    Cached %llu    Reasoning %llu",
-			totals.input, totals.output, totals.cached, totals.reasoning);
-	}
 }

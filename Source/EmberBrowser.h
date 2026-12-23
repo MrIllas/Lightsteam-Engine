@@ -16,6 +16,7 @@ namespace Ember
 		void Begin();
 		void Finish();
 		void Draw();
+		void AttachButton(float size);
 		void Controls();
 		void CapturePreview(const Screenshot& shot);
 		bool Submit();

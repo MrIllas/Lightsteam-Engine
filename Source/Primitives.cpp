@@ -1,7 +1,7 @@
 #include "Primitives.h"
 #include "PhysicsQueries.h"
-#include "ComponentMaterial.h"
 #include "ComponentMeshRenderer.h"
+#include "GameConfig.h"
 #include "GameObject.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
@@ -12,6 +12,13 @@
 #include "ResourceModel.h"
 #include <memory>
 #include <stdexcept>
+
+std::string Primitives::DefaultMaterial()
+{
+	const auto meta = std::string(folder) + "/" + material + ".meta";
+	if (!std::filesystem::exists(meta)) return {};
+	return nlohmann::json::parse(GameFiles::Read(meta)).at("UUID");
+}
 
 GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 {
@@ -43,10 +50,8 @@ GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 		auto* renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 		renderer->AssignMesh(model->meshes.front()->GetUUID());
 		PhysicsQueries::Primitive(object.get(), shape.name);
-		auto* component = static_cast<ComponentMaterial*>(object->CreateComponent(MATERIAL));
-		if (surface->GetMaterial()) surface->SetMaterialToComponent(component);
-		else surface->ImportFromProject(component);
-		if (!component->material) throw std::runtime_error("Cannot load the default material.");
+		renderer->AssignMaterial(surface->GetUUID());
+		if (!renderer->GetSharedMaterial()) throw std::runtime_error("Cannot load the default material.");
 
 		parent->AddChildren(object.get());
 		SceneProperties::Instance()->UnselectGO();

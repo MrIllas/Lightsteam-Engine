@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -10,36 +11,112 @@ namespace Graphics
 {
 	using Handle = uint32_t; // Zero denotes an unbound resource. Handles are never native GPU pointers.
 
-	// Stable material file tags. Old .material files store these numeric values.
-	enum ValueType : uint32_t
+	// Uniform types that a material can fill. HLSL bool uniforms are stored as UInt.
+	enum class FieldType : uint32_t
 	{
-		Int = 0x1404,
-		UInt = 0x1405,
-		Float = 0x1406,
-		Double = 0x140A,
-		Vec2 = 0x8B50,
-		Vec3 = 0x8B51,
-		Vec4 = 0x8B52,
-		Bool = 0x8B56,
-		Mat4 = 0x8B5C,
-		Sampler2D = 0x8B5E
+		Float,
+		Int,
+		UInt,
+		Float2,
+		Float3,
+		Float4,
+		Matrix
 	};
 	struct Uniform
 	{
 		std::string name;
-		ValueType type;
-		uint32_t offset, size;
+		FieldType type;
+		uint32_t offset;
 	};
-	struct Program
+	inline constexpr uint32_t unused = UINT32_MAX;
+	struct TextureField
+	{
+		std::string name;
+		uint32_t binding;
+		uint32_t sampler = unused;
+	};
+	struct ProgramCode
 	{
 		std::vector<uint32_t> vertex, fragment;
+		std::string vertexEntry, fragmentEntry;
+	};
+	// SPIR-V for both stages and the layout read from it. Set 0 holds the view,
+	// set 1 the material and set 2 the object.
+	struct Program : ProgramCode
+	{
 		std::vector<Uniform> uniforms;
-		uint32_t blockSize = 0, attributes = 0;
+		std::vector<TextureField> textures;
+		uint32_t blockSize = 0;
+		// Shader locations of POSITION, NORMAL and TEXCOORD0.
+		std::array<uint32_t, 3> inputs{unused, unused, unused};
+		bool usesView = false, usesObject = false;
+	};
+	// Check the code against the engine contract and read its layout.
+	Program Reflect(ProgramCode code);
+	inline constexpr uint32_t materialBlockBinding = 32;
+	inline constexpr uint32_t maxTextures = 16;
+
+	enum class BlendMode : uint32_t
+	{
+		Opaque,
+		Alpha,
+		Premultiplied,
+		Additive,
+		AlphaAdditive,
+		Multiply
+	};
+	enum class CullMode : uint32_t
+	{
+		Off,
+		Front,
+		Back
+	};
+	struct RenderState
+	{
+		BlendMode blend = BlendMode::Opaque;
+		CullMode cull = CullMode::Back;
+		bool depthWrite = true;
+		bool operator==(const RenderState&) const = default;
 	};
 	struct DrawOptions
 	{
-		bool lines, wireframe, depth, cull;
-		bool blend = false;
+		RenderState state;
+		bool depthTest = true;
+		bool lines = false;
+		bool wireframe = false;
+	};
+
+	// These match the constant buffers in Lightsteam.hlsl.
+	inline constexpr uint32_t maxLights = 32;
+	struct LightData
+	{
+		float position[4];	// w is zero for directional lights.
+		float direction[4]; // From the light into the scene.
+		float color[4];		// Linear color times intensity. w is the range.
+		float spot[4];		// Cone scale and offset.
+	};
+	struct ViewData
+	{
+		float view[16], projection[16], viewProjection[16];
+		float time[4], cameraPosition[4], screen[4], ambient[4];
+		uint32_t lightCount[4];
+		LightData lights[maxLights];
+	};
+	struct ObjectData
+	{
+		float objectToWorld[16], worldToObject[16];
+	};
+	struct TextureBinding
+	{
+		Handle texture = 0;
+		bool linear = false; // Read the stored values without sRGB conversion.
+	};
+	// Uniform memory and descriptors that stay valid for the frame that created them.
+	struct MaterialBinding
+	{
+		uint64_t frame = 0, set = 0;
+		uint32_t offset = 0;
+		Handle program = 0;
 	};
 	struct VertexData
 	{
@@ -91,13 +168,10 @@ namespace Graphics
 	bool IsTexture(Handle);
 	void BeginTarget(Handle, bool empty = false);
 	void EndTarget();
-	Program Compile(const std::string& vertex, const std::string& fragment);
-	struct ProgramRequirements
-	{
-		bool shaderFloat64;
-		uint32_t uniformBlockBytes, sampledImages;
-	};
-	ProgramRequirements ValidateProgram(const Program&, bool allowDouble = true);
 	Handle CreateProgram(const Program&);
-	void Draw(Handle mesh, Handle shader, DrawOptions, const std::vector<uint8_t>& data, const std::vector<Handle>& textures);
+	// Every draw in the current target uses the last view.
+	void SetView(const ViewData&);
+	MaterialBinding BindMaterial(Handle program, const std::vector<uint8_t>& data, const std::vector<TextureBinding>& textures);
+	bool IsBound(const MaterialBinding&);
+	void Draw(Handle mesh, Handle program, const DrawOptions&, const MaterialBinding&, const ObjectData* object = nullptr);
 }

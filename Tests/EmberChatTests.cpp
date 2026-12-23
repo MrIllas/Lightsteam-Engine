@@ -142,11 +142,11 @@ void TestChats(const std::filesystem::path& directory)
 	assert(one.turns.front().messages.user == "Original design");
 	task.sceneBound = true;
 	task.generation = 1;
-	task.scenePath = "Project/Scenes/Main.sc";
-	parallel.editor.scene = [] { return std::pair<uint64_t, std::string>{1, "Project/Scenes/Renamed.sc"}; };
+	task.scenePath = "Assets/Scenes/Main.sc";
+	parallel.editor.scene = [] { return std::pair<uint64_t, std::string>{1, "Assets/Scenes/Renamed.sc"}; };
 	parallel.Sync();
-	assert(task.scenePath == "Project/Scenes/Renamed.sc");
-	parallel.editor.scene = [] { return std::pair<uint64_t, std::string>{2, "Project/Scenes/Other.sc"}; };
+	assert(task.scenePath == "Assets/Scenes/Renamed.sc");
+	parallel.editor.scene = [] { return std::pair<uint64_t, std::string>{2, "Assets/Scenes/Other.sc"}; };
 	parallel.Resume();
 	assert(!one.Busy() && task.redirect && task.reason.contains("Renamed.sc") && task.state == Ember::Checklist::Paused);
 	const auto restoredTask = Ember::ReadChecklist(Ember::SaveChecklist(task));

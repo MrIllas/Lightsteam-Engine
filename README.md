@@ -27,7 +27,7 @@ The x64 build copies its runtime DLLs beside the executable. Dependency versions
 
 ## Projects
 
-Choose **Create**, enter a project name and check the full destination path. **Browse** selects the final folder. The folder must be new or empty. The editor opens a blank `Project/Scenes/Main.sc` with an active game camera.
+Choose **Create**, enter a project name and check the full destination path. **Browse** selects the final folder. The folder must be new or empty. The editor opens `Assets/Scenes/Main.sc`, already saved with a Main Camera and a Directional Light.
 
 Choose **Import** and select an existing `project.lightsteam` file to add a project to the list. Select a row and choose **Edit** to open it. The manager closes when the editor opens. Launch Lightsteam again to work on another project at the same time. Legacy folders without a project file stay untouched.
 
@@ -181,12 +181,10 @@ See [Building a Windows game](docs/BuildingGames.md) for the package layout, com
 ## Features
 
 Version 0.3 - CURRENT VERSION: 
- - New resource Material and Shader.
- - New "Component Material".
- - Dockable Code Editor with shared GLSL and C# tabs.
- - Combined Vertex and Fragment code in one code file compilation.
- - Inspector real-time uniform editing.
- - Use of shader binaries and project import.
+ - Material and shader assets with editable properties and per-material render state.
+ - Dockable Code Editor with shared HLSL and C# tabs.
+ - Directional, point and spot lights, linear lighting and scene ambient color.
+ - Shared and private runtime materials and global shader uniforms in C#.
  - Play/Pause/Tick functionality.
  - Vulkan rendering for the Scene and Game cameras, editor and debug geometry.
  - Tons of bug fix.
@@ -214,52 +212,14 @@ Version 0.1:
  - Transformation, Mesh Renderer and Texture components.
  - Enable/Disable of components
 
-## Additional functionalities
- - Shader Program Binary
- - GLSL enhanced compilation. Vertex and fragment can be coded in the same file through the use of macros.
- - Multiple game cameras support(can be switched in configuration->Game).
+## Shaders, materials and lighting
 
-## Special feature - Shader Pipeline
+1. Choose **Library > New > Material**. Assign the asset in the mesh renderer's Material field. **Lightsteam/Lit** responds to lights. **Lightsteam/Unlit** displays color and texture without lighting.
+2. Edit the shared material in the Inspector. Set color and albedo, or override blend, culling and depth writes. Completed edits are stored automatically and support undo. Blended objects draw after opaque geometry, farthest first.
+3. Add a Light component and set its type, color and intensity. Select the scene root to adjust ambient light. Each view uses up to 32 lights, directional lights first, then the nearest local lights.
+4. For a custom shader, choose **Library > New > Shader**. Open the file, edit its Properties and HLSL vertex and fragment functions, then press **Ctrl+S**. DXC compiles both stages to SPIR-V. Check the Console for source line diagnostics. Select the compiled shader on your material.
 
-When importing a model to the project, the default shader will be automatically applied to its material(if there is one in the model's FBX).
-Every ".shader" file created inside the editor starts with a basic template containing the most basic configuration. The template is the same default shader used by the engine every time a new FBX is imported to the project (in case it contains a material).
-
-You can see the default shader inside the GLSL editor [HERE](https://raw.githubusercontent.com/MrIllas/Lightsteam-Engine/main/docs/default_shader_editor.png)
-
-### Shader file creation
- 1. Right-click a folder or empty space in the Library.
- 2. Choose **New > Shader**.
- 3. Type the desired name and click create.
- 
- ![Menu assets](docs/menu_assets.png)
- ![Shader creation](docs/shader_creation.png)
- 
- ### Shader editing
-  1. Double-click a shader in the Library or right-click it and choose **Open**.
-  2. Edit the shader.
-  3. Ctrl+S or File->Save to save and compile the shader.
-   * Check the console in case of compilation error.
- 
- ![Menu assets](docs/menu_assets.png)
- ![Menu assets](docs/material_creation.png)
- 
- ### Shader usage
-  1. Select a Game Object.
-    * Follow "Material file creation and usage" in case of not having a Material.
-  2. Inside the "Material" component, unfold the combo and select the name of the desired shader.
-  3. Edit the uniform values as desired.
-    * For 'Sampler_2D', drag a texture from the assets window into the uniforms box.
-    * For 'Vec3' and 'Vec4' colour, click the box to open a colour picker pop-up.
- 
- ### Material file creation and usage
- 1. Right-click a folder or empty space in the Library.
- 2. Choose **New > Material**.
- 3. Type the desired name and click create.
- 4. Select a scene Game Object.
-   * Scroll down the inspector window and select Add Component->Material.
- 5. Drag the created material into the 'EMPTY' box.
- 6. In the combo menu select the desired Shader.
- 7. Click 'SAVE' to save the configuration of that material.
+See the [HLSL example and built-in functions](Resources/Docs/Assets/Shaders.md), [material workflow](Resources/Docs/Assets/Materials.md), [C# shader globals](Resources/Docs/API/Shader.md#globals) and [Ember actions](Resources/Docs/Editor/Ember.md#shaders-materials-and-lights).
 
 ### Code Editor controls
  - Saving and compiling: File->Save or CTRL+S to save.
@@ -275,67 +235,6 @@ You can see the default shader inside the GLSL editor [HERE](https://raw.githubu
  - Paste: Edit->Paste or Ctrl+V.
  - Select all: Edit->Select all.
 
-### Uniform list
-
-GLSL(401) has a total of 105 different uniforms due to the current engine capabilities not all uniforms are currently supported, only the most essential ones can be used and updated from the inspector.
-This is the list of supported uniforms:
- - bool
- - int/uint
- - float
- - float vec2 (vec2)
- - float vec3 (vec3)
- - float vec4 (vec4)
- - double
- - sampler2D
- - float mat4 (mat4)
-
-### Special Uniforms
-These are uniforms that are used natively by the engine and that every shader must have if certain functionalities need to be achieved.
-
-**Projection**
-```GLSL
-uniform mat4 Projection;
-```
-Every shader must have it inside the Vertex macro. Allows the use of the projection matrix.
-
-**Model**
-uniform mat4 Model;
-Every shader must have it inside the Vertex macro. Allows the use of the camera view matrix.
-
-**View**
-```GLSL
-uniform mat4 View;
-```
-Every shader must have it inside the Vertex macro. Allows the use of the model matrix.
-
-**Time**
-```GLSL
-uniform float LssTime;
-```
-Every shader must have it inside the Vertex macro. Allows the use of the engine internal time. Necessary for shader that update over time like a water wave.
-
-**Colour special Keyword**
-```GLSL
-uniform vec3 thisIsAColor;
-uniform vec4 thisIsAcolour;
-```
-When using a vec3/vec4 for colour picking, the keywords (Color,Colour,color or colour) inside a name updates the inspector view of the uniform variable to be a colour picker instead of a simple vector input.
-
-### Binaries
-
-Every time a shader is saved in compiled, the compiled binary is saved directly into the project. Every time that an already compiled shader is loaded by the resource system, it checks if the current binary version is the last (if it is not, it recompiles) and loads the binary directly from the project.
-
-### Macro
-
-Encapsulate the vertex and fragment code inside the following macros to compile the shader with only one file.
-NOTE: The shader template used every time a new shader is created inside the editor already uses these macros. Currently, there is no way to compile shaders with separated files for vertex and fragment without accessing the engine's code, but the functions and methods to do so exists.
-
-```
-#ifdef VERTEX_PROGRAM
-#endif
-#ifdef FRAGMENT_PROGRAM
-#endif
-```
 ## Other Controls and features
 
 ### Game
@@ -376,6 +275,7 @@ While having the 'Right click" button of the mouse pressed:
 
  - Clear button -> Clear the list of logs.
  - Log types -> Opens a menu that allows to filter the different log types.
+ - Ember and Engine buttons -> Show or hide the messages from Ember and from the engine. Both start off, and each project keeps its own choice.
  - Options -> Opens a menu with extra options for the console.
 	- Collapse: Collapses all the logs that are exactly the same, adding a count number next to the log.
 	- Time: Shows the time when the log has been registered. When collapsed, it shows the time of the last log.

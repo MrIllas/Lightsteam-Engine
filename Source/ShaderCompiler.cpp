@@ -1,169 +1,211 @@
-#include "Graphics.h"
-#include <shaderc/shaderc.hpp>
+#define NOMINMAX
+#include "ShaderCompiler.h"
+#include "BaseShaders.h"
+#include "ShaderFormat.h"
+#include <windows.h>
+#include <wrl/client.h>
+#include <dxcapi.h>
 #include <spirv_reflect.h>
 #include <algorithm>
+#include <filesystem>
 #include <map>
-#include <regex>
+#include <memory>
 #include <stdexcept>
 
-namespace Graphics
+namespace
 {
-	namespace
+	using Microsoft::WRL::ComPtr;
+
+	void Check(HRESULT result, const char* operation)
 	{
-		struct Field
-		{
-			std::string type, name;
-		};
-		const std::map<std::string, ValueType> types{
-			{"bool", Bool}, {"int", Int}, {"uint", UInt}, {"float", Float}, {"double", Double},
-			{"vec2", Vec2}, {"vec3", Vec3}, {"vec4", Vec4}, {"mat4", Mat4}, {"sampler2D", Sampler2D}};
-
-		struct Reflection
-		{
-			SpvReflectShaderModule module{};
-			explicit Reflection(const std::vector<uint32_t>& code)
-			{
-				if (spvReflectCreateShaderModule(code.size() * 4, code.data(), &module) != SPV_REFLECT_RESULT_SUCCESS)
-				{
-					throw std::runtime_error("Invalid SPIR-V");
-				}
-			}
-			~Reflection() { spvReflectDestroyShaderModule(&module); }
-		};
-
-		struct Compiler
-		{
-			shaderc::Compiler compiler;
-			shaderc::CompileOptions options;
-			std::vector<Field> fields;
-			std::map<std::string, unsigned> locations;
-			std::string declarations;
-
-			Compiler()
-			{
-				options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
-				options.SetAutoMapLocations(true);
-			}
-
-			// Preprocess each stage first so inactive branches and comments never
-			// contribute uniforms. Both stages receive exactly the same std140 layout.
-			std::string Preprocess(std::string source, bool vertex)
-			{
-				static const std::regex version(R"(#\s*version[^\n]*)");
-				source = "#version 450\n" + std::regex_replace(source, version, "");
-				auto result = compiler.PreprocessGlsl(source, vertex ? shaderc_vertex_shader : shaderc_fragment_shader,
-					vertex ? "shader.vert" : "shader.frag", options);
-				if (result.GetCompilationStatus() != shaderc_compilation_status_success)
-				{
-					throw std::runtime_error(result.GetErrorMessage());
-				}
-				std::string body(result.cbegin(), result.cend());
-				body = std::regex_replace(body, version, "");
-				body = std::regex_replace(body, std::regex(R"(\btexture2D\s*\()"), "texture(");
-				static const std::regex uniform(R"(\buniform\s+(\w+)\s+(\w+)\s*;)");
-				for (std::sregex_iterator it(body.begin(), body.end(), uniform), end; it != end; ++it)
-				{
-					Field field{(*it)[1], (*it)[2]};
-					if (!types.contains(field.type)) throw std::runtime_error("Unsupported material type: " + field.type);
-					auto found = std::find_if(fields.begin(), fields.end(), [&](auto& f) { return f.name == field.name; });
-					if (found == fields.end()) fields.push_back(field);
-					else if (found->type != field.type) throw std::runtime_error("Conflicting uniform: " + field.name);
-				}
-				body = std::regex_replace(body, uniform, "");
-				if (std::regex_search(body, std::regex(R"(\b(uniform|buffer)\b)")))
-				{
-					throw std::runtime_error("Use individual engine uniforms, not resource blocks or arrays");
-				}
-
-				// Match inter-stage locations by name rather than declaration order.
-				static const std::regex varying(R"(\b(in|out)\s+(\w+)\s+(\w+)\s*;)");
-				std::string out;
-				size_t pos = 0;
-				for (std::sregex_iterator it(body.begin(), body.end(), varying), end; it != end; ++it)
-				{
-					if ((*it)[1] != (vertex ? "out" : "in")) continue;
-					const std::string name = (*it)[3];
-					if (vertex) locations.emplace(name, static_cast<unsigned>(locations.size()));
-					if (!locations.contains(name)) throw std::runtime_error("No vertex output for " + name);
-					out.append(body, pos, it->position() - pos);
-					out += "layout(location=" + std::to_string(locations.at(name)) + ") ";
-					pos = it->position();
-				}
-				out.append(body, pos);
-				if (vertex)
-				{
-					out = std::regex_replace(out, std::regex(R"(\bvoid\s+main\s*\()"), "void lightsteamVertex(");
-					// MathGeoLib projections use a [-w,w] clip depth.
-					out += "\nvoid main(){lightsteamVertex();gl_Position.z=(gl_Position.z+gl_Position.w)*0.5;}\n";
-				}
-				return out;
-			}
-
-			std::vector<uint32_t> Build(const std::string& body, bool vertex)
-			{
-				auto result = compiler.CompileGlslToSpv("#version 450\n" + declarations + body,
-					vertex ? shaderc_vertex_shader : shaderc_fragment_shader, vertex ? "shader.vert" : "shader.frag", options);
-				if (result.GetCompilationStatus() != shaderc_compilation_status_success)
-				{
-					throw std::runtime_error(result.GetErrorMessage());
-				}
-				return {result.cbegin(), result.cend()};
-			}
-		};
+		if (FAILED(result)) throw std::runtime_error(std::string("Shader compiler: ") + operation + " failed (" + std::to_string(result) + ")");
 	}
 
-	Program Compile(const std::string& vertex, const std::string& fragment)
+	// Lightsteam.hlsl is part of the editor. DXC reports every other name as a missing file.
+	class Includes : public IDxcIncludeHandler
 	{
-		Compiler c;
-		auto vs = c.Preprocess(vertex, true);
-		auto fs = c.Preprocess(fragment, false);
-		std::string members;
-		unsigned binding = 1;
-		for (auto& f : c.fields)
+	public:
+		explicit Includes(IDxcUtils* utils) : utils(utils) {}
+		HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR name, IDxcBlob** result) override
 		{
-			if (f.type == "sampler2D")
+			*result = nullptr;
+			if (std::filesystem::path(name).filename() != L"Lightsteam.hlsl") return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+			ComPtr<IDxcBlobEncoding> blob;
+			const auto& text = InEngineShaders::library;
+			const auto status = utils->CreateBlob(text.data(), UINT32(text.size()), DXC_CP_UTF8, &blob);
+			if (SUCCEEDED(status)) *result = blob.Detach();
+			return status;
+		}
+		// The handler lives on the stack for one compilation.
+		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override
+		{
+			if (id != __uuidof(IUnknown) && id != __uuidof(IDxcIncludeHandler))
 			{
-				c.declarations += "layout(set=0,binding=" + std::to_string(binding++) + ") uniform sampler2D " + f.name + ";\n";
+				*object = nullptr;
+				return E_NOINTERFACE;
 			}
-			else members += f.type + " " + f.name + ";\n";
+			*object = this;
+			return S_OK;
 		}
-		if (!members.empty()) c.declarations += "layout(std140,set=0,binding=0) uniform MaterialBlock{\n" + members + "};\n";
-		Program program;
-		program.vertex = c.Build(vs, true);
-		program.fragment = c.Build(fs, false);
-		Reflection v(program.vertex), f(program.fragment);
-		for (unsigned i = 0; i < f.module.input_variable_count; ++i)
+		ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
+		ULONG STDMETHODCALLTYPE Release() override { return 1; }
+
+	private:
+		IDxcUtils* utils;
+	};
+
+	std::vector<uint32_t> CompileStage(const std::string& code, const std::string& entry, bool vertex)
+	{
+		ComPtr<IDxcUtils> utils;
+		ComPtr<IDxcCompiler3> compiler;
+		Check(DxcCreateInstance(CLSID_DxcUtils, IID_PPV_ARGS(&utils)), "initialization");
+		Check(DxcCreateInstance(CLSID_DxcCompiler, IID_PPV_ARGS(&compiler)), "initialization");
+		const std::wstring function(entry.begin(), entry.end());
+		const std::wstring block = std::to_wstring(Graphics::materialBlockBinding);
+		const wchar_t* arguments[] = {L"-spirv", L"-fspv-target-env=vulkan1.3", L"-HV", L"2021",
+			L"-fvk-bind-globals", block.c_str(), L"1", L"-auto-binding-space", L"1", L"-Wno-unknown-pragmas",
+			L"-T", vertex ? L"vs_6_0" : L"ps_6_0", L"-E", function.c_str()};
+		const DxcBuffer source{code.data(), code.size(), DXC_CP_UTF8};
+		Includes includes(utils.Get());
+		ComPtr<IDxcResult> result;
+		Check(compiler->Compile(&source, arguments, UINT32(std::size(arguments)), &includes, IID_PPV_ARGS(&result)), "compilation");
+		HRESULT status = E_FAIL;
+		Check(result->GetStatus(&status), "status");
+		if (FAILED(status))
 		{
-			auto input = f.module.input_variables[i];
-			if (input->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) continue;
-			auto output = spvReflectGetOutputVariableByLocation(&v.module, input->location, nullptr);
-			if (!output || input->format != output->format) throw std::runtime_error("Incompatible shader stage interfaces");
-		}
-		for (unsigned i = 0; i < v.module.input_variable_count; ++i)
-		{
-			auto input = v.module.input_variables[i];
-			if (input->decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) continue;
-			if (input->location > 2) throw std::runtime_error("Unknown vertex input location");
-			program.attributes |= 1u << input->location;
-		}
-		auto block = spvReflectGetDescriptorBinding(&v.module, 0, 0, nullptr);
-		if (block) program.blockSize = block->block.padded_size;
-		unsigned index = 0, texture = 0;
-		for (auto& field : c.fields)
-		{
-			auto type = types.at(field.type);
-			if (type == Sampler2D)
+			ComPtr<IDxcBlobUtf8> errors;
+			result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
+			std::string text = errors ? std::string(errors->GetStringPointer(), errors->GetStringLength()) : "";
+			while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
 			{
-				program.uniforms.push_back({field.name, type, texture++, 0});
+				text.pop_back();
 			}
-			else
+			throw std::runtime_error(text.empty() ? "Shader compilation failed without a message" : text);
+		}
+		ComPtr<IDxcBlob> object;
+		Check(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&object), nullptr), "output");
+		const auto* words = static_cast<const uint32_t*>(object->GetBufferPointer());
+		return {words, words + object->GetBufferSize() / sizeof(uint32_t)};
+	}
+
+	struct Reflection
+	{
+		SpvReflectShaderModule module{};
+		explicit Reflection(const std::vector<uint32_t>& code)
+		{
+			if (spvReflectCreateShaderModule(code.size() * 4, code.data(), &module) != SPV_REFLECT_RESULT_SUCCESS)
 			{
-				if (!block || index >= block->block.member_count) throw std::runtime_error("Missing material block member");
-				auto& member = block->block.members[index++];
-				program.uniforms.push_back({field.name, type, member.offset, member.size});
+				throw std::runtime_error("Cannot read the compiled shader");
 			}
 		}
-		ValidateProgram(program);
-		return program;
+		Reflection(const Reflection&) = delete;
+		~Reflection() { spvReflectDestroyShaderModule(&module); }
+	};
+
+	// DXC numbers textures and samplers separately in each stage and skips unused ones.
+	// Give each name one binding so both stages share a descriptor set.
+	void AssignBindings(std::vector<uint32_t>& vertex, std::vector<uint32_t>& fragment)
+	{
+		Reflection stages[] = {Reflection(vertex), Reflection(fragment)};
+		std::map<std::string, uint32_t> textures, samplers;
+		auto visit = [&](auto action)
+		{
+			for (auto& stage : stages)
+			{
+				for (uint32_t i = 0; i < stage.module.descriptor_binding_count; ++i)
+				{
+					auto& d = stage.module.descriptor_bindings[i];
+					if (d.set != 1 || !d.name) continue;
+					if (d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE) action(stage.module, d, textures);
+					else if (d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER) action(stage.module, d, samplers);
+				}
+			}
+		};
+		visit([](SpvReflectShaderModule&, const SpvReflectDescriptorBinding& d, auto& slots)
+		{
+			slots.emplace(d.name, 0);
+		});
+		if (textures.size() > Graphics::maxTextures || samplers.size() > Graphics::maxTextures)
+		{
+			throw std::runtime_error("A shader can use at most " + std::to_string(Graphics::maxTextures) + " textures");
+		}
+		uint32_t next = 0;
+		for (auto& [name, binding] : textures)
+		{
+			binding = next++;
+		}
+		next = Graphics::maxTextures;
+		for (auto& [name, binding] : samplers)
+		{
+			binding = next++;
+		}
+		visit([](SpvReflectShaderModule& module, const SpvReflectDescriptorBinding& d, auto& slots)
+		{
+			if (spvReflectChangeDescriptorBindingNumbers(&module, &d, slots.at(d.name), SPV_REFLECT_SET_NUMBER_DONT_CHANGE) != SPV_REFLECT_RESULT_SUCCESS)
+			{
+				throw std::runtime_error(std::string("Cannot assign a binding to ") + d.name);
+			}
+		});
+		auto copy = [](Reflection& stage, std::vector<uint32_t>& code)
+		{
+			const auto* words = spvReflectGetCode(&stage.module);
+			code.assign(words, words + spvReflectGetCodeSize(&stage.module) / sizeof(uint32_t));
+		};
+		copy(stages[0], vertex);
+		copy(stages[1], fragment);
+	}
+
+	void CheckProperties(const CompiledShader& shader)
+	{
+		using Graphics::FieldType;
+		for (auto& property : shader.properties)
+		{
+			auto uniform = std::ranges::find(shader.program.uniforms, property.name, &Graphics::Uniform::name);
+			const bool isUniform = uniform != shader.program.uniforms.end();
+			const bool isTexture = std::ranges::contains(shader.program.textures, property.name, &Graphics::TextureField::name);
+			const char* expected = nullptr;
+			switch (property.type)
+			{
+				case PropertyType::Texture:
+					if (isUniform) expected = "Texture2D";
+					break;
+				case PropertyType::Color:
+				case PropertyType::Vector:
+					if (isTexture || (isUniform && (uniform->type < FieldType::Float2 || uniform->type > FieldType::Float4))) expected = "float4";
+					break;
+				default:
+					if (isTexture || (isUniform && uniform->type > FieldType::UInt)) expected = property.type == PropertyType::Int ? "int" : "float";
+					break;
+			}
+			if (expected)
+			{
+				throw std::runtime_error("property '" + property.name + "' has type " + ShaderValues::TypeName(property.type) +
+					". Declare it as " + expected + " in the HLSL code");
+			}
+		}
+	}
+}
+
+CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path)
+{
+	auto source = ShaderFormat::Parse(text, path);
+	std::string label = path;
+	std::ranges::replace(label, '\\', '/');
+	const auto code = "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";
+	Graphics::ProgramCode program;
+	program.vertexEntry = source.vertexEntry;
+	program.fragmentEntry = source.fragmentEntry;
+	program.vertex = CompileStage(code, source.vertexEntry, true);
+	program.fragment = CompileStage(code, source.fragmentEntry, false);
+	try
+	{
+		AssignBindings(program.vertex, program.fragment);
+		CompiledShader shader{std::move(source.name), std::move(source.properties), source.state, Graphics::Reflect(std::move(program))};
+		CheckProperties(shader);
+		return shader;
+	}
+	catch (const std::exception& e)
+	{
+		throw std::runtime_error(path + ":" + std::to_string(source.codeLine) + ": error: " + e.what());
 	}
 }

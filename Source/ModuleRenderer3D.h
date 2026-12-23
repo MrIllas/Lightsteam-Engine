@@ -2,12 +2,9 @@
 #define __MODULERENDERER3D_H__
 
 #include "Module.h"
-#include "Light.h"
 #include "Graphics.h"
 #include <functional>
 #include "Renderer.h"
-
-#define MAX_LIGHTS 8
 
 #include <SDL3/SDL.h>
 
@@ -18,16 +15,6 @@ struct RenderProperties
 public:
 	bool vsync = false;
 	bool wireframe = false;
-	bool depthTest = false;
-	bool cullFace = false;
-	bool lighting = false;
-	bool fog = false;
-	bool colorMaterial = false;
-	bool texture2D = false;
-
-	Light* worldLight;
-
-	RenderProperties();
 
 	static RenderProperties* Instance();
 
@@ -62,13 +49,12 @@ public:
 	std::function<void()> afterPresent;
 
 public:
-	// Light lights[MAX_LIGHTS];
 	float3x3 normalMatrix;
 	float4x4 modelMatrix, viewMatrix;
 	// ProjectionMatrix;
 
 private:
-	std::vector<RenderItem> items;
+	RenderScene scene;
 	Graphics::Frame frame;
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;

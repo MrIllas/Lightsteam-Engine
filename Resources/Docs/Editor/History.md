@@ -24,9 +24,11 @@ The editor checks for file changes automatically. **Edit > Refresh Assets** requ
 
 ## Pending deletions
 
-Choose **Delete** in the [Library](Library.md). Review affected objects and materials before confirming. The check covers serialized references. Paths or IDs calculated by running code can escape detection.
+Choose **Delete** in the [Library](Library.md#deleting). Review affected objects and materials before confirming. The check covers serialized references. Paths or IDs calculated by running code can escape detection.
 
 Deleted assets leave the active project immediately. Missing references can prevent Play or export. Use **Pending Deletions > Restore** to recover the original file and metadata. If another file occupies the path, move it first. You can also remove or reassign a missing script in the Inspector. Reassigning or clearing a reference changes what will reconnect on restore.
+
+A deleted folder is one entry with everything inside it. Items deleted together have separate entries. Restoring recreates missing parent folders.
 
 Pending files have no expiry. **Delete permanently** removes recoverable contents and related undo operations, including affected Ember tasks. Review the confirmation carefully.
 

@@ -2,15 +2,26 @@
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
-#include "ComponentMaterial.h"
+#include "ComponentMeshRenderer.h"
 #include "Material.h"
-#include "ShaderManager.h"
-#include "Graphics.h"
 #include "ResourceMaterial.h"
 #include "ModuleResources.h"
 #include "Authoring.h"
 #include "EmberChat.h"
 #include "ProjectHistory.h"
+#include "ProjectCreation.h"
+#include "ProjectFolder.h"
+#include "ModuleFileSystem.h"
+#include "LibraryFiles.h"
+#include "WindowLibrary.h"
+#include "GameBuilder.h"
+#include "ModuleEditor.h"
+#include "ComponentTransform.h"
+#include "SceneFormat.h"
+#include "Prefabs.h"
+#include "ProjectManager.h"
+#include "ImGui/imgui_internal.h"
+#include <fstream>
 
 void HistoryTest(Application& app)
 {
@@ -21,6 +32,120 @@ void HistoryTest(Application& app)
 		if (!ok || !h.error.empty()) throw std::runtime_error(reason + " " + h.error);
 	};
 	check(h.started, "History did not initialize");
+	const std::string mainScene = "Assets/Scenes/Main.sc";
+	const std::string movedScene = "Assets/Level.sc";
+	check(app.scene->CurrentPath() == mainScene && !h.Dirty(), "Initial scene was not saved");
+	{
+		auto& tree = EditorProperties::Instance()->hierarchy;
+		auto* parent = app.scene->Authored();
+		auto original = Scripts::Snapshot(parent);
+		auto* oak = new GameObject("Oak_01");
+		auto* grove = new GameObject("Grove");
+		parent->AddChildren(oak);
+		parent->AddChildren(grove);
+		auto groveId = grove->uuid;
+		check(EditorHierarchy::UniqueName(parent, oak->name) == "Oak_02" &&
+			EditorHierarchy::UniqueName(parent, grove->name) == "Grove (1)", "Duplicate names");
+		auto* transform = grove->GetComponent<ComponentTransform>(TRANSFORM);
+		transform->position = float3(7, 1, -3);
+		transform->rotation = float3(15, 30, 0);
+		transform->localScale = float3(2, 2, 2);
+		auto* leaf = oak->GetComponent<ComponentTransform>(TRANSFORM);
+		leaf->position = float3(3, 5, 2);
+		const auto world = leaf->GetWorldMatrix();
+		check(EditorHierarchy::Move({oak}, grove, {}, nullptr) && world.Equals(leaf->GetWorldMatrix()), "World-space reparent");
+		check(!EditorHierarchy::Move({grove}, oak, {}, nullptr), "Allowed a parent cycle");
+		constexpr int custom = 0x167F68;
+		tree.savedColors.push_back(custom);
+		tree.SaveColors();
+		tree.Sync(grove);
+		tree.Sync(parent);
+		check(tree.savedColors == std::vector<int>{custom}, "Saved project colors did not reload");
+		auto group = EditorHierarchy::AddFolder(grove, {}, "Environment");
+		auto nested = EditorHierarchy::AddFolder(grove, group, "Trees");
+		EditorHierarchy::Assign(oak, nested);
+		check(oak->parent == grove && world.Equals(leaf->GetWorldMatrix()), "Folder changed the transform");
+		for (size_t i = 2; i < std::size(EditorHierarchy::palette) + 1; ++i)
+		{
+			EditorHierarchy::AddFolder(grove, {}, "Palette " + std::to_string(i));
+		}
+		std::set<int> colors;
+		for (auto& folder : EditorHierarchy::Folders(grove))
+		{
+			colors.insert(folder.at("color").get<int>());
+		}
+		check(colors.size() == std::size(EditorHierarchy::palette) + 1 && colors.contains(custom), "Repeated an available folder color");
+		auto overflow = EditorHierarchy::AddFolder(grove, {}, "Reuse");
+		check(colors.contains(EditorHierarchy::Folders(grove).at(overflow).at("color").get<int>()), "Unexpected fallback color");
+		tree.savedColors.clear();
+		tree.SaveColors();
+		auto key = EditorHierarchy::Key(grove, group);
+		tree.locked.insert(key);
+		tree.hidden.insert(key);
+		check(tree.Protected(grove) && tree.Locked(oak) && tree.Hidden(oak) && !tree.Hidden(grove) &&
+			!EditorHierarchy::Move({oak}, parent, {}, nullptr), "Folder flags did not propagate");
+		tree.locked.erase(key);
+		tree.hidden.erase(key);
+		grove->selected = oak->selected = true;
+		check(EditorHierarchy::Selection(true).size() == 1 && EditorHierarchy::Selection().size() == 2, "Nested selection");
+		SceneProperties::Instance()->UnselectGO();
+		auto rows = Scripts::Snapshot(grove);
+		rows[0].erase("Parent_UUID");
+		auto instance = SceneFormat::Instantiate(rows, true);
+		check(instance->uuid != groveId && EditorHierarchy::Folder(instance->children.front()) == nested, "Instance folder identity");
+		Prefabs::StripLinks(rows);
+		check(!rows[0].contains("Editor") && !rows[1].contains("Editor"), "Export included editor folders");
+		h.Capture(true);
+		auto grouped = Scripts::Snapshot(parent);
+		EditorHierarchy::Dissolve(grove, nested);
+		check(EditorHierarchy::Folder(oak) == group, "Dissolve lost contents");
+		check(EditorHierarchy::Move({grove}, parent, {}, parent->children.front()), "Reorder failed");
+		h.Capture(true);
+		auto reordered = Scripts::Snapshot(parent);
+		h.Request(0, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == grouped, "Folder and sibling order undo");
+		h.Request(0, true);
+		check(Scripts::Snapshot(app.scene->Authored()) == reordered, "Folder and sibling order redo");
+		h.Request(0, false);
+		h.Request(0, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == original && !h.Dirty(), "Hierarchy cleanup");
+		puts("PASS hierarchy folders, palette, multi-selection, locks, world pose, order, export and history");
+	}
+	auto* root = FileSystemProperties::Instance()->rootFolder;
+	auto folder = std::ranges::find(root->children, "Assets/Scenes", &ProjectFolder::path);
+	check(folder != root->children.end(), "Missing scene folder");
+	auto* item = (*folder)->GetFile(mainScene);
+	check(item && !item->resUuid.empty(), "Missing scene in Library");
+	auto sceneId = item->resUuid;
+	WindowLibrary::Entry entry{WindowLibrary::GetFileType(*item), **folder, item};
+	check(entry.options.canOpen, "Scene does not support Library open");
+	auto* marker = new GameObject("Unsaved");
+	app.scene->Authored()->AddChildren(marker);
+	auto markerId = marker->uuid;
+	h.Capture(true);
+	h.library.OpenEntry(entry);
+	check(h.switching && h.Dirty() && Scripts::Find(app.scene->Authored(), markerId), "Library bypassed the unsaved scene prompt");
+	h.switching = false;
+	auto error = h.library.ApplyMoves({{*folder, mainScene, root, "Level.sc"}});
+	check(error.empty() && app.scene->CurrentPath() == movedScene && h.scene == movedScene && h.Dirty(), "Move open scene " + error);
+	check(root->GetFile(movedScene)->resUuid == sceneId && GameBuilder::LoadSettings().game.scenes.at(0) == movedScene &&
+			GameFiles::Read(Projects::lastSceneFile) == movedScene, "Moved scene references");
+	h.Request(0, false);
+	check(h.scene == mainScene && app.scene->CurrentPath() == mainScene && GameBuilder::LoadSettings().game.scenes.at(0) == mainScene &&
+			Scripts::Find(app.scene->Authored(), markerId), "Undo scene move");
+	h.Request(0, true);
+	check(h.scene == movedScene && fs::exists(movedScene), "Redo scene move");
+	h.Request(0, false);
+	h.Request(0, false);
+	check(!Scripts::Find(app.scene->Authored(), markerId) && !h.Dirty(), "Lost scene history after move");
+	h.Switch("");
+	check(app.scene->CurrentPath().empty(), "New Scene was saved automatically");
+	auto* restored = (*folder)->GetFile(mainScene);
+	check(restored != nullptr, "Library lost restored scene");
+	h.library.OpenEntry({WindowLibrary::GetFileType(*restored), **folder, restored});
+	check(h.scene == mainScene, "Reopen initial scene from Library");
+	puts("PASS saved initial scene, Library move, undo and redo with unsaved edits");
+
 	auto* player = new GameObject("Player");
 	app.scene->Authored()->AddChildren(player);
 	auto id = player->uuid;
@@ -70,7 +195,7 @@ void HistoryTest(Application& app)
 	auto* scripts = static_cast<ComponentScript*>(find()->CreateComponent(SCRIPT));
 	scripts->entries.push_back({"fixture", uuid, "HistoryFixture", false, {{"speed", {{"value", 3}}}}});
 	h.Capture(true);
-	check(app.scene->SaveScene("Project/Scenes/History.sc"), "Scene save");
+	check(app.scene->SaveScene("Assets/Scenes/History.sc"), "Scene save");
 	check(h.Review(file).contains("Player / Script"), "Reference scan");
 	auto before = Scripts::Snapshot(app.scene->Authored());
 	h.Delete(file);
@@ -95,31 +220,34 @@ void HistoryTest(Application& app)
 	auto materialId = ProjectHistory::Json::parse(GameFiles::Read(surface + ".meta")).at("UUID").get<std::string>();
 	auto* material = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
 	check(material != nullptr, "Missing material resource");
-	material->ImportFromProject(static_cast<ComponentMaterial*>(find()->CreateComponent(MATERIAL)));
+	auto slot = [&] { return find()->GetComponent<ComponentMeshRenderer>(MESH_RENDERER); };
+	static_cast<ComponentMeshRenderer*>(find()->CreateComponent(MESH_RENDERER))->AssignMaterial(materialId);
 	h.Capture(true);
 	h.Delete(surface);
-	auto slot = [&] { return find()->GetComponent<ComponentMaterial>(MATERIAL); };
-	check(!slot()->material && slot()->missingMaterial == materialId, "Missing material identity");
+	check(!slot()->GetSharedMaterial() && slot()->MaterialId() == materialId, "Missing material identity");
 	h.Request(0, false);
-	check(slot()->material && slot()->material->uuid == materialId, "Material restoration");
+	check(slot()->GetSharedMaterial() && slot()->GetSharedMaterial()->uuid == materialId, "Material restoration");
 	puts("PASS live material reference preservation and restoration");
-	nlohmann::JsonData missing;
-	missing.SetString("Name", slot()->material->name);
-	missing.SetString("UUID", materialId);
-	missing.SetString("Shader Uuid", "missing-history-shader");
-	missing.data["Uniforms"] = {{{"Name", "exposure"}, {"Type", Graphics::Float}, {"Value", 0.5}}};
-	slot()->material->Load(missing);
-	h.Capture(true);
-	slot()->material->SetShader(ShaderManager::BaseShader());
-	h.Capture(true);
+	auto edit = [&](auto change)
+	{
+		auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
+		change(*asset->Get());
+		asset->Store();
+		h.Capture(true);
+	};
+	auto loaded = slot()->GetSharedMaterial();
+	edit([](Material& values) { values.Set("smoothness", 0.25f); });
+	edit([](Material& values) { values.SetShader("missing-history-shader"); });
 	h.Request(0, false);
-	check(slot()->material->missingShader == "missing-history-shader" &&
-			missing.data["Uniforms"] == slot()->material->SerializedUniforms(),
-		"Undo lost unresolved shader values");
+	check(loaded == slot()->GetSharedMaterial() && loaded->ShaderId() == Shader::lit && loaded->Values().contains("smoothness"),
+		"Undo did not restore the shader");
+	h.Request(0, false);
+	check(!loaded->Values().contains("smoothness") && !GameFiles::Read(surface).contains("smoothness"), "Undo did not restore the value");
 	h.Request(0, true);
-	check(slot()->material->missingShader.empty() && slot()->material->GetShader() == ShaderManager::BaseShader(),
-		"Redo retained missing shader");
-	puts("PASS missing shader clear, undo and redo");
+	h.Request(0, true);
+	check(loaded->ShaderId() == "missing-history-shader" && loaded->Values().contains("smoothness"), "Redo lost material values");
+	edit([](Material& values) { values.SetShader(Shader::lit); });
+	puts("PASS material edits save, undo and redo without replacing the material");
 
 	const std::string generated = "Assets/Task.cs";
 	chat.turns.emplace_back();
@@ -193,13 +321,171 @@ void HistoryTest(Application& app)
 	check(Scripts::Find(app.scene->Authored(), childId)->children.size() == 1, "Subtree redo");
 	auto original = h.scene;
 	check(app.scene->SaveScene(original), "Save original scene");
-	h.Switch("Project/Scenes/Main.sc");
+	h.Switch("Assets/Scenes/Main.sc");
 	h.Request(0, false);
 	check(bool(h.pending), "Cross-scene review missing");
 	h.confirm.clear();
 	std::exchange(h.pending, {})();
 	check(h.scene == original && !Scripts::Find(app.scene->Authored(), childId), "Cross-scene undo");
 	puts("PASS subtree and cross-scene undo");
+
+	{
+		const std::string pack = "Assets/Pack", level = pack + "/Level.sc", note = pack + "/Deep/Note.txt", script = pack + "/Deep/PackCode.cs";
+		const std::string loose = "Assets/Loose.txt";
+		const std::vector<std::string> both{pack, loose};
+		fs::create_directories(pack + "/Empty");
+		fs::create_directories(pack + "/Deep");
+		GameFiles::Write(note, "saved");
+		GameFiles::Write(loose, "loose");
+		GameFiles::Write(level, GameFiles::Read(h.scene));
+		h.Refresh();
+		check(app.scene->SaveScene(h.scene), "Save before opening the folder scene");
+		h.Switch(level);
+		check(h.scene == level, "Open scene inside the folder");
+		check(project.Create(script).ok, "Create script inside the folder");
+		h.Capture(true);
+		const auto noteMeta = GameFiles::Read(note + ".meta");
+		const auto scriptId = project.Buffers().at(script).id;
+		const auto pendingCount = h.state.at("pending").size();
+		auto open = [&](const std::string& path)
+		{
+			auto* current = root;
+			while (current->path != path)
+			{
+				auto next = std::ranges::find_if(current->children, [&](auto* sub) { return LibraryFiles::Contains(sub->path, path); });
+				check(next != current->children.end(), "Missing folder " + path);
+				current = *next;
+				if (!current->scanned) ProjectManager::FolderSystemUpdate(current);
+			}
+			h.library.NavigateTo(*current);
+		};
+		auto refuses = [&](const std::vector<std::string>& paths)
+		{
+			try
+			{
+				h.Delete(paths);
+			}
+			catch (const std::exception&)
+			{
+				return true;
+			}
+			return false;
+		};
+
+		// One locked file cancels the whole selection, including the item already staged.
+		{
+			std::ifstream locked(note);
+			check(refuses({loose, pack}) && fs::exists(loose) && fs::exists(loose + ".meta") && fs::exists(note) && fs::exists(level) &&
+				h.scene == level && h.state.at("pending").size() == pendingCount, "Partial deletion was not rolled back");
+		}
+
+		h.SetDraft(note, "draft");
+		h.SetDraft(script, "// draft");
+		h.Capture(true);
+		open(pack + "/Deep");
+		const auto review = h.Review(both);
+		check(review.contains("2 items") && review.contains(pack + " (folder, 3 files)") && review.contains("unsaved changes") &&
+			review.contains(level + " is open"), "Folder review: " + review);
+		h.RequestDelete(both);
+		check(h.confirm == "Delete asset" && h.pending, "Missing delete confirmation");
+		h.confirm.clear();
+		std::exchange(h.pending, {})();
+		auto deleted = [&]
+		{
+			return !fs::exists(pack) && !fs::exists(loose) && !project.Buffers().contains(script) && h.Drafts().empty() &&
+				h.state.at("pending").size() == pendingCount + 2 && h.scene.starts_with("untitled-") &&
+				app.scene->CurrentPath().empty() && h.Dirty();
+		};
+		check(deleted(), "Folder deletion");
+		check(h.library.currentFolder == root, "Library stayed in a deleted folder");
+		h.Refresh();
+		check(h.confirm.empty(), "Deleted scene was reported as an external change");
+		h.Request(0, false);
+		check(fs::is_directory(pack + "/Empty") && GameFiles::Read(note) == "saved" && GameFiles::Read(note + ".meta") == noteMeta &&
+			fs::exists(loose) && project.Buffers().at(script).id == scriptId && h.state.at("pending").size() == pendingCount,
+			"Undo folder deletion");
+		check(h.Drafts().at(note) == "draft" && h.Drafts().at(script) == "// draft", "Undo lost unsaved changes");
+		check(h.scene == level && app.scene->CurrentPath() == level && !h.Dirty(), "Undo did not reconnect the open scene");
+		h.Refresh();
+		check(h.confirm.empty(), "Restored scene was reported as an external change");
+		h.Request(0, true);
+		check(deleted(), "Redo folder deletion");
+		h.Switch(original);
+		check(h.switching, "Deleted scene closed without a prompt");
+		h.Discard();
+		h.ResumeSwitch();
+		check(h.scene == original, "Leave deleted scene");
+		puts("PASS folder and multi-item deletion, rollback, open scene, unsaved changes, undo and redo");
+
+		auto pendingIds = [&](const std::string& path)
+		{
+			std::vector<std::string> ids;
+			for (auto& [key, row] : h.state.at("pending").items())
+			{
+				if (row.at("path") == path) ids.push_back(key);
+			}
+			check(!ids.empty(), "Missing pending deletion " + path);
+			return ids;
+		};
+		const auto packId = pendingIds(pack).front(), looseId = pendingIds(loose).front();
+		h.state["pending"].erase(packId);
+		h.Save();
+		if (h.watch && h.watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h.watch);
+		h.watch = nullptr;
+		h.activity.clear();
+		h.disk.clear();
+		h.state = nullptr;
+		h.started = false;
+		h.Load();
+		check(h.state.at("pending").contains(packId), "Interrupted folder deletion missing from review");
+		h.Restore(packId);
+		check(fs::is_directory(pack + "/Empty") && GameFiles::Read(note) == "saved" && GameFiles::Read(note + ".meta") == noteMeta &&
+			project.Buffers().at(script).id == scriptId && !fs::exists(fs::path(".lightsteam/Trash") / packId), "Restore folder");
+
+		// Entries written before folder deletion keep one file and its metadata.
+		auto& legacy = h.state["pending"][looseId];
+		legacy["file"] = legacy.at("files").at(loose);
+		legacy["meta"] = legacy.at("files").at(loose + ".meta");
+		legacy.erase("files");
+		h.Restore(looseId);
+		check(GameFiles::Read(loose) == "loose" && fs::exists(loose + ".meta"), "Restore older entry");
+
+		// A restored file recreates its missing parent folders.
+		h.Delete(note);
+		const auto noteId = pendingIds(note).front();
+		h.Delete(std::vector<std::string>{pack});
+		h.Restore(noteId);
+		check(GameFiles::Read(note) == "saved" && !fs::exists(level), "Restore into a deleted folder");
+		h.Delete(std::vector<std::string>{pack});
+		const auto purge = pendingIds(pack);
+		check(purge.size() == 2, "Folder entries");
+		for (auto& key : purge)
+		{
+			h.Purge(key);
+			check(!h.state.at("pending").contains(key) && !fs::exists(fs::path(".lightsteam/Trash") / key), "Purge folder");
+		}
+
+		// Never follow a link out of the project.
+		fs::create_directories("Outside");
+		GameFiles::Write("Outside/Keep.txt", "keep");
+		fs::create_directories(pack);
+		check(!std::system("mklink /J Assets\\Pack\\Link Outside >nul"), "Create junction");
+		h.Capture(true);
+		check(refuses({pack}) && fs::exists(pack) && fs::exists("Outside/Keep.txt"), "Deleted a linked folder");
+		RemoveDirectoryW(L"Assets\\Pack\\Link");
+		fs::remove(pack);
+		h.Capture(true);
+
+		// Deleting elsewhere keeps the current view.
+		fs::create_directories("Assets/View");
+		h.Refresh();
+		open("Assets/View");
+		h.Delete(std::vector<std::string>{loose});
+		check(h.library.currentFolder->path == "Assets/View", "Deletion moved the Library view");
+		h.library.NavigateTo(*root);
+		check(h.scene == original && find(), "Scene after folder deletion");
+		puts("PASS folder recovery, restore, older entries, purge, links and Library view");
+	}
 
 	GameFiles::Write("Assets/External.txt", "first");
 	h.Capture(true);
@@ -219,9 +505,9 @@ void HistoryTest(Application& app)
 	find()->name = "Saved";
 	h.Capture(true);
 	h.Request(0, false);
-	GameFiles::Write("Project/Scenes/Offline.sc", GameFiles::Read(h.scene));
+	GameFiles::Write("Assets/Scenes/Offline.sc", GameFiles::Read(h.scene));
 	h.Refresh();
-	check(h.activity.back().at("actor") == "External" && h.activity.back().at("target") == "Project/Scenes/Offline.sc",
+	check(h.activity.back().at("actor") == "External" && h.activity.back().at("target") == "Assets/Scenes/Offline.sc",
 		"Unopened scene event");
 	auto count = h.activity.size();
 	if (h.watch && h.watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h.watch);
@@ -273,5 +559,119 @@ void HistoryKeyboardTest(Application& app, int frame)
 		io.AddKeyEvent(ImGuiMod_Ctrl, false);
 		if (!has("Saved")) throw std::runtime_error("Ctrl+Y did not redo");
 		puts("PASS keyboard Ctrl+Z and Ctrl+Y");
+	}
+	if (frame == 10)
+	{
+		ImGui::SetWindowFocus("Hierarchy");
+		auto* root = app.scene->Authored();
+		SceneProperties::Instance()->UnselectGO();
+		for (auto name : {"UI_01", "UI_02"})
+		{
+			auto* object = new GameObject(name);
+			root->AddChildren(object);
+			object->selected = true;
+		}
+	}
+	if (frame == 11)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiKey_G, true);
+	}
+	if (frame == 13)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		io.AddKeyEvent(ImGuiKey_G, false);
+		auto selection = EditorHierarchy::Selection();
+		if (selection.size() != 2 || EditorHierarchy::Folder(selection[0]).empty() ||
+			EditorHierarchy::Folder(selection[0]) != EditorHierarchy::Folder(selection[1]))
+		{
+			throw std::runtime_error("Ctrl+G did not group the selection");
+		}
+		io.AddKeyEvent(ImGuiKey_Escape, true);
+	}
+	if (frame == 14) io.AddKeyEvent(ImGuiKey_Escape, false);
+	if (frame == 16)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiMod_Shift, true);
+		io.AddKeyEvent(ImGuiKey_G, true);
+	}
+	if (frame == 18)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		io.AddKeyEvent(ImGuiMod_Shift, false);
+		io.AddKeyEvent(ImGuiKey_G, false);
+		auto objects = EditorHierarchy::Selection();
+		if (objects.size() != 2 || !EditorHierarchy::Folder(objects.front()).empty()) throw std::runtime_error("Ctrl+Shift+G did not dissolve");
+		puts("PASS keyboard grouping and dissolving in Hierarchy");
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiKey_D, true);
+	}
+	if (frame == 20)
+	{
+		auto objects = EditorHierarchy::Selection();
+		if (objects.size() != 2 || objects[0]->name != "UI_03" || objects[1]->name != "UI_04")
+		{
+			throw std::runtime_error("Ctrl+D did not duplicate the selection");
+		}
+		puts("PASS keyboard multi-object duplication");
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		io.AddKeyEvent(ImGuiKey_D, false);
+	}
+
+	// Delete a folder and a file from the grid, then the current folder from the tree.
+	auto& h = *ProjectHistory::current;
+	const std::string file = "Assets/KeyFile.txt", folder = "Assets/KeyFolder";
+	auto require = [&](bool ok, const std::string& reason)
+	{
+		if (!ok || !h.error.empty()) throw std::runtime_error(reason + " " + h.error);
+	};
+	auto press = [&](const char* child, ImGuiKey key)
+	{
+		for (auto* window : ImGui::GetCurrentContext()->Windows)
+		{
+			if (child && std::strstr(window->Name, child))
+			{
+				ImGui::FocusWindow(window);
+				break;
+			}
+		}
+		io.AddKeyEvent(key, true);
+		io.AddKeyEvent(key, false);
+	};
+	if (frame == 21)
+	{
+		std::filesystem::create_directory(folder);
+		GameFiles::Write(folder + "/Inside.txt", "inside");
+		GameFiles::Write(file, "file");
+		h.Refresh();
+		ImGui::SetWindowFocus("Library");
+	}
+	if (frame == 24 || frame == 30)
+	{
+		h.library.selected = {file, folder};
+		press("Library##BoxView", ImGuiKey_Delete);
+	}
+	if (frame == 27)
+	{
+		require(h.confirm == "Delete asset" && std::filesystem::exists(file), "Del did not ask before deleting");
+		press(nullptr, ImGuiKey_Escape);
+	}
+	if (frame == 29) require(h.confirm.empty() && !h.pending && std::filesystem::exists(file), "Escape did not cancel deletion");
+	if (frame == 34 || frame == 41) press(nullptr, ImGuiKey_Enter);
+	if (frame == 37)
+	{
+		require(h.confirm.empty() && !std::filesystem::exists(file) && !std::filesystem::exists(folder), "Enter did not confirm deletion");
+		h.Request(0, false);
+		require(std::filesystem::exists(folder + "/Inside.txt"), "Undo keyboard deletion");
+		auto& children = FileSystemProperties::Instance()->rootFolder->children;
+		h.library.NavigateTo(**std::ranges::find(children, folder, &ProjectFolder::path));
+	}
+	if (frame == 38) press("Library##Hierarchy", ImGuiKey_Delete);
+	if (frame == 44)
+	{
+		require(!std::filesystem::exists(folder) && std::filesystem::exists(file) && h.library.currentFolder->path == "Assets",
+			"Del did not delete the current tree folder");
+		puts("PASS Library Del, Enter and Escape in the grid and folder tree");
 	}
 }

@@ -3,6 +3,7 @@
 #include "Loggs.h"
 #include "ModuleEditor.h"
 #include "ImGuiUtilities.h"
+#include "External/PugiXml/src/pugixml.hpp"
 #include <vector>
 
 WindowConsole::WindowConsole(bool enabled) : Window(enabled)
@@ -27,7 +28,7 @@ void WindowConsole::Update()
 
 	const auto view = [&]()
 	{
-		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3) | (logEngine << 4) | (logSuccess << 5) | (logEmber << 6);
+		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3) | (logEngine << 4) | (logSuccess << 5) | (showEmber << 6) | (showEngine << 7);
 	};
 	const int previousView = view();
 	if (BeginWindow())
@@ -36,7 +37,9 @@ void WindowConsole::Update()
 		ImGui::SameLine();
 		LogGUI();
 		ImGui::SameLine();
-		EmberGUI();
+		SourceGUI("Ember", "Ember.Information", showEmber);
+		ImGui::SameLine();
+		SourceGUI("Engine", "Icon.Engine", showEngine);
 		if (previousView != view()) anchor = caret = 0;
 
 		if (ImGui::BeginChild("TextArea", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
@@ -61,7 +64,9 @@ void WindowConsole::DrawLogText()
 	float width = ImGui::GetWindowWidth() - 2 * ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ScrollbarSize;
 	for (unsigned i = 0; i < loggs->Size(collapse); ++i)
 	{
-		if (!logEmber && loggs->IsEmber(i, collapse)) continue;
+		const LOG_SOURCE source = loggs->GetSource(i, collapse);
+		if (!showEmber && source == LOG_SOURCE::EMBER) continue;
+		if (!showEngine && source == LOG_SOURCE::ENGINE) continue;
 
 		ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		switch (loggs->GetType(i, collapse))
@@ -199,29 +204,45 @@ void WindowConsole::LogGUI()
 	}
 }
 
-void WindowConsole::EmberGUI()
+void WindowConsole::SourceGUI(const char* source, const char* iconLabel, bool& visible)
 {
-	const ImTextureID icon = ImGui::GetLabelIcon("Ember.Information");
+	const ImTextureID icon = ImGui::GetLabelIcon(iconLabel);
 	const float padding = ImGui::GetStyle().FramePadding.y * 0.5f;
 	const float size = ImGui::GetFrameHeight() - 2 * padding;
-	const ImVec4 tint = ImGui::GetStyleColorVec4(logEmber ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+	const ImVec4 tint = ImGui::GetStyleColorVec4(visible ? ImGuiCol_Text : ImGuiCol_TextDisabled);
 
 	bool pressed = false;
+	ImGui::PushID(source);
 	ImGui::PushStyleColor(ImGuiCol_Text, tint);
 	if (icon != ImTextureID_Invalid)
 	{
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
-		pressed = ImGui::ImageButton("##EmberLogs", icon, ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
+		pressed = ImGui::ImageButton("##Source", icon, ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
 		ImGui::PopStyleVar();
 	}
 	else
 	{
-		pressed = ImGui::Button("Ember##EmberLogs");
+		pressed = ImGui::Button(source);
 	}
 	ImGui::PopStyleColor();
+	ImGui::PopID();
 
-	ImGui::SetItemTooltip("%s", logEmber ? "Hide Ember messages" : "Show Ember messages");
-	if (pressed) logEmber = !logEmber;
+	ImGui::SetItemTooltip("%s %s messages", visible ? "Hide" : "Show", source);
+	if (pressed) visible = !visible;
+}
+
+void WindowConsole::LoadFilters(const pugi::xml_node& settings)
+{
+	showEmber = settings.attribute("showEmber").as_bool(false);
+	showEngine = settings.attribute("showEngine").as_bool(false);
+}
+
+void WindowConsole::SaveFilters(pugi::xml_node settings) const
+{
+	if (!settings.attribute("showEmber")) settings.append_attribute("showEmber");
+	if (!settings.attribute("showEngine")) settings.append_attribute("showEngine");
+	settings.attribute("showEmber") = showEmber;
+	settings.attribute("showEngine") = showEngine;
 }
 
 void WindowConsole::DrawOptions()

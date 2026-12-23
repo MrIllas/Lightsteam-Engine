@@ -8,7 +8,6 @@
 #define PROJECT_MODELS "Project/Models"
 #define PROJECT_MATERIALS "Project/Materials"
 #define PROJECT_TEXTURES "Project/Textures"
-#define PROJECT_SCENES "Project/Scenes"
 #define PROJECT_SHADERS "Project/Shaders"
 
 

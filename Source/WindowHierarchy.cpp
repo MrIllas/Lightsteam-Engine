@@ -2,158 +2,770 @@
 #include "PrefabEditor.h"
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
-#include "ImGui/imgui_internal.h"
 #include "WindowCodeEditor.h"
-
 #include "ModuleScene.h"
 #include "ModuleEditor.h"
 #include "GameObject.h"
-
 #include "Primitives.h"
-#include "ComponentCamera.h"
+#include "ComponentLight.h"
 #include "ComponentMeshRenderer.h"
-#include "ComponentTexture.h"
-#include "ComponentCamera.h"
+#include "SceneFormat.h"
+#include "LSUUID.h"
+#include "ImGui/misc/cpp/imgui_stdlib.h"
+#include <algorithm>
+
+namespace
+{
+	using Tree = EditorHierarchy;
+
+	ImVec4 Color(int rgb, float alpha)
+	{
+		return {float(rgb >> 16) / 255, float((rgb >> 8) & 255) / 255, float(rgb & 255) / 255, alpha};
+	}
+
+	const char* Icon(GameObject* object)
+	{
+		if (!object->parent) return "Hierarchy.hierarchy";
+		if (!object->prefab.is_null()) return "Hierarchy.packages";
+		if (object->GetComponent(CAMERA)) return "Hierarchy.camera";
+		if (auto* light = object->GetComponent<ComponentLight>(LIGHT))
+		{
+			if (light->settings.type == LightType::Directional) return "Hierarchy.sun";
+			if (light->settings.type == LightType::Point) return "Hierarchy.point";
+			return "Hierarchy.bulb";
+		}
+		if (object->GetComponent(MESH_RENDERER)) return "Hierarchy.cube";
+		if (object->GetComponent(SCRIPT)) return "Hierarchy.file-code";
+		if (object->GetComponent(COLLIDERS)) return "Hierarchy.box";
+		if (object->GetComponent(TRANSFORM)) return "Hierarchy.axis-x";
+		return "Hierarchy.square-dashed";
+	}
+
+	bool IconButton(const char* label, const char* tooltip, bool active = false)
+	{
+		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
+		auto tint = ImGui::GetStyleColorVec4(active ? ImGuiCol_TextLink : ImGuiCol_Text);
+		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
+		return clicked;
+	}
+
+	Tree::Json CopyRows(const std::vector<GameObject*>& objects)
+	{
+		if (objects.empty()) return {};
+		auto root = LS_UUID::Generate();
+		auto rows = Tree::Json::array({{{"UUID", root}, {"Name", "Clipboard"}, {"Components", Tree::Json::array()}}});
+		for (auto* object : objects)
+		{
+			auto branch = Scripts::Snapshot(object);
+			branch[0]["Parent_UUID"] = root;
+			for (auto& node : branch)
+			{
+				for (auto& component : node["Components"])
+				{
+					if (component.at("Type") == CAMERA) component["Main_camera"] = false;
+				}
+				rows.push_back(std::move(node));
+			}
+		}
+		return rows;
+	}
+
+	void InsertCopies(const Tree::Json& data, const std::vector<GameObject*>& originals, GameObject* target, const std::string& folder)
+	{
+		if (data.empty()) return;
+		auto copies = SceneFormat::Instantiate(data, true);
+		if (!target && copies->children.size() != originals.size()) return;
+		SceneProperties::Instance()->UnselectGO();
+		for (size_t i = 0; i < copies->children.size(); ++i)
+		{
+			auto* parent = target ? target : originals[i]->parent;
+			auto* object = copies->children[i];
+			object->name = Tree::UniqueName(parent, object->name);
+			object->selected = true;
+			object->parent = nullptr;
+			parent->AddChildren(object);
+			copies->children[i] = nullptr;
+			if (target) Tree::Assign(object, folder);
+		}
+		copies->children.clear();
+	}
+
+	bool PrefabRoot(GameObject* object)
+	{
+		return ScriptUI::Scene().editingPrefab && object->parent == SceneProperties::Instance()->root;
+	}
+}
 
 WindowHierarchy::WindowHierarchy(bool enabled) : Window(enabled)
 {
 	name = "Hierarchy";
-	winHover = true;
-}
-
-WindowHierarchy::~WindowHierarchy()
-{
 }
 
 void WindowHierarchy::Start()
 {
-	sceneInstance = SceneProperties::Instance();
+	scene = SceneProperties::Instance();
+	tree = &EditorProperties::Instance()->hierarchy;
 }
 
-void WindowHierarchy::Update()
+void WindowHierarchy::Build(GameObject* object, int parent, int depth, int color)
 {
-	if (BeginWindow())
+	const auto& folders = Tree::Folders(object);
+	using Entry = std::pair<size_t, std::string>;
+	std::map<std::string, std::vector<Entry>> children;
+	for (auto& [id, data] : folders.items())
 	{
-		if (sceneInstance->root != nullptr)
-		{
-			auto* hovered = DisplayGameObject(sceneInstance->root);
-			if (dropped)
-			{
-				dropped->SetParent(dropParent);
-				dropped = dropParent = nullptr;
-			}
-			if (!ScriptUI::Scene().Playing() && ImGui::BeginPopupContextWindow("HierarchyMenu", ImGuiPopupFlags_NoOpenOverExistingPopup | ImGuiPopupFlags_MouseButtonRight))
-			{
-				if (ImGui::IsWindowAppearing()) contextNode = hovered ? hovered->uuid : "";
-				auto* target = contextNode.empty() ? nullptr : Scripts::Find(sceneInstance->root, contextNode);
-				if (target || contextNode.empty()) RightClickMenuContent(target);
-				else ImGui::CloseCurrentPopup();
-				ImGui::EndPopup();
-			}
-		}
+		children[data.at("parent").get<std::string>()].emplace_back(data.at("index").get<size_t>(), id);
 	}
-	ImGui::End();
+	for (size_t i = 0; i < object->children.size(); ++i)
+	{
+		children[Tree::Folder(object->children[i])].emplace_back(i, "");
+	}
+
+	auto append = [&](auto& self, const std::string& folder, int owner, int level, int band) -> void
+	{
+		const bool group = !folder.empty();
+		auto label = group ? folders.at(folder).at("name").get<std::string>() : object->name;
+		const bool type = !filter || (!group && object->GetComponent(static_cast<CO_TYPE>(filter)));
+		const bool match = type && (search.empty() || ImStristr(label.c_str(), nullptr, search.c_str(), nullptr));
+		int index = int(rows.size());
+		if (group) band = folders.at(folder).at("color");
+		rows.push_back({object, folder, Tree::Key(object, folder), label, owner, level, band, children.contains(folder), match});
+		if (!children.contains(folder)) return;
+		auto& entries = children.at(folder);
+		if (!folders.empty())
+		{
+			std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.first < b.first; });
+		}
+		for (auto& [at, id] : entries)
+		{
+			if (id.empty()) Build(object->children[at], index, level + 1, band);
+			else self(self, id, index, level + 1, band);
+		}
+	};
+	append(append, {}, parent, depth, color);
 }
 
-GameObject* WindowHierarchy::DisplayGameObject(GameObject* go)
+void WindowHierarchy::Toggle(Tree::Keys& keys, const std::string& key)
 {
-	GameObject* toReturn = nullptr;
-
-	ImGuiTreeNodeFlags nodeFlags = ImGuiDockNodeFlags_None;
-	nodeFlags += ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DefaultOpen;
-
-	if (go->selected) nodeFlags += ImGuiTreeNodeFlags_Selected;
-	if (!go->HasChildren()) nodeFlags |= ImGuiTreeNodeFlags_Leaf;
-
-	// Recursive Display
-	const bool highlight = go->selected && EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
-	if (highlight)
-	{
-		ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-	}
-	if (expandNode == go->uuid)
-	{
-		ImGui::SetNextItemOpen(true);
-		expandNode.clear();
-	}
-	const bool linked = !go->prefab.is_null();
-	const auto pos = ImGui::GetCursorScreenPos();
-	const bool unsaved = go == sceneInstance->root && sceneDirty && sceneDirty();
-	const bool nodeOpen = ImGui::TreeNodeEx(go->GetUUName().c_str(), nodeFlags, "%s%s%s",
-		linked ? "     " : "", go->name.c_str(), unsaved ? "*" : "");
-	if (linked)
-	{
-		const float unit = ImGui::GetFontSize() * .42f;
-		const ImVec2 center(pos.x + ImGui::GetTreeNodeToLabelSpacing() + unit, pos.y + ImGui::GetTextLineHeight() * .5f);
-		auto color = ImGui::GetColorU32(go->prefab.contains("Missing") ? ImGuiCol_PlotHistogram : ImGuiCol_TextLink);
-		auto draw = ImGui::GetWindowDrawList();
-		draw->AddNgon(center, unit, color, 6, 1.5f);
-		for (int i = 0; i < 3; ++i)
-		{
-			float angle = i * 2.0943951f;
-			draw->AddLine(center, ImVec2(center.x + cosf(angle) * unit, center.y + sinf(angle) * unit), color);
-		}
-	}
-	if (ImGui::IsItemHovered()) toReturn = go;
-	if (highlight)
-	{
-		ImGui::PopStyleColor();
-		const auto start = ImGui::GetItemRectMin();
-		ImGui::GetWindowDrawList()->AddRectFilled(start, {start.x + 3, ImGui::GetItemRectMax().y},
-			ImGui::GetColorU32(ImGuiCol_TabSelectedOverline));
-	}
-	if (ImGui::IsItemClicked()) GetSelectedNode(go);
-	if (!ScriptUI::Scene().Playing())
-	{
-
-#pragma region Drag n Drop
-		// Drag
-		if (sceneInstance->root != go)
-		{
-			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None))
-			{
-				ImGui::SetDragDropPayload("Nodes", go->uuid.c_str(), go->uuid.size() + 1);
-				ImGui::TextUnformatted(go->name.c_str());
-				ImGui::EndDragDropSource();
-			}
-		}
-
-		// Drop
-		if (ImGui::BeginDragDropTarget())
-		{
-			if (auto payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-			{
-				PrefabEditor::Drop(static_cast<const char*>(payload->Data), go);
-			}
-			if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
-			{
-				dropped = Scripts::Find(sceneInstance->root, static_cast<const char*>(payload->Data));
-				dropParent = go;
-			}
-			ImGui::EndDragDropTarget();
-		}
-#pragma endregion Drag n Drop
-	}
-	if (nodeOpen)
-	{
-		for (int i = 0; i < go->children.size(); ++i)
-		{
-			GameObject* aux = DisplayGameObject(go->children[i]);
-			if (aux != nullptr) toReturn = aux;
-		}
-
-		ImGui::TreePop();
-	}
-	return toReturn;
+	if (!keys.erase(key)) keys.insert(key);
+	save = true;
 }
 
-void WindowHierarchy::RightClickMenuContent(GameObject* go)
+void WindowHierarchy::Toolbar()
 {
-	GameObject* auxGO = nullptr;
-	if (go == nullptr) auxGO = sceneInstance->root;
-	else auxGO = go;
+	auto& io = ImGui::GetIO();
+	if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+	auto& style = ImGui::GetStyle();
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float button = ImGui::GetFontSize() + 2 * style.FramePadding.x + style.ItemSpacing.x;
+	const bool narrow = width < button * 3 + ImGui::CalcTextSize("Search Hierarchy...").x + 24;
+	bool expand = false;
+	bool collapse = false;
+	auto pos = ImGui::GetCursorScreenPos();
+	ImGui::SetNextItemWidth((std::max)(24.f, width - button * (narrow ? 1 : 3)));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {style.FramePadding.x + ImGui::GetFontSize() + 4, style.FramePadding.y});
+	ImGui::InputTextWithHint("##Find", narrow ? "Search" : "Search Hierarchy...", &search);
+	ImGui::PopStyleVar();
+	if (auto icon = ImGui::GetLabelIcon("Hierarchy.search"))
+	{
+		float size = ImGui::GetFontSize();
+		float top = pos.y + style.FramePadding.y;
+		ImGui::GetWindowDrawList()->AddImage(icon, {pos.x + 4, top}, {pos.x + 4 + size, top + size},
+			{0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+	}
+	ImGui::SameLine();
+	if (IconButton("Hierarchy.filter", "Filter by component", filter != 0)) ImGui::OpenPopup("Component filter");
+	if (ImGui::BeginPopup("Component filter"))
+	{
+		if (ImGui::MenuItem("All", nullptr, !filter)) filter = 0;
+		for (auto type : {TRANSFORM, MESH_RENDERER, CAMERA, LIGHT, SCRIPT, COLLIDERS})
+		{
+			if (ImGui::MenuItem(ComponentTypeToString(type), nullptr, filter == type)) filter = type;
+		}
+		if (narrow)
+		{
+			ImGui::Separator();
+			expand = ImGui::MenuItem("Expand All");
+			collapse = ImGui::MenuItem("Collapse All");
+		}
+		ImGui::EndPopup();
+	}
+	if (!narrow)
+	{
+		ImGui::SameLine();
+		expand = IconButton("Hierarchy.chevrons-down", "Expand all");
+		ImGui::SameLine();
+		collapse = IconButton("Hierarchy.chevrons-up", "Collapse all");
+	}
+	if (expand)
+	{
+		tree->collapsed.clear();
+		save = true;
+	}
+	if (collapse)
+	{
+		for (auto& row : rows)
+		{
+			if (row.branch && row.depth) tree->collapsed.insert(row.key);
+		}
+		save = true;
+	}
+}
 
-	if (ImGui::BeginMenu("Nodes"))
+void WindowHierarchy::Select(int index, bool toggle, bool range)
+{
+	auto& row = rows[index];
+	auto first = std::ranges::find(rows, anchor, &Row::key);
+	if (!toggle) scene->UnselectGO();
+	selectedFolder.clear();
+	if (range && first != rows.end())
+	{
+		int start = int(first - rows.begin());
+		for (int i = (std::min)(start, index); i <= (std::max)(start, index); ++i)
+		{
+			if (rows[i].visible && rows[i].folder.empty() && rows[i].depth) rows[i].object->selected = true;
+		}
+	}
+	else if (!row.folder.empty())
+	{
+		selectedFolder = row.key;
+		for (auto* child : row.object->children)
+		{
+			if (Tree::Contains(row.object, Tree::Folder(child), row.folder)) child->selected = true;
+		}
+	}
+	else
+	{
+		row.object->selected = !toggle || !row.object->selected;
+	}
+	if (!range) anchor = row.key;
+	auto* selected = scene->GetSelectedGO();
+	previous = selected ? selected->uuid : "";
+}
+
+void WindowHierarchy::Rename(const Row& row)
+{
+	ImGui::SetNextItemWidth(-1);
+	if (startRename) ImGui::SetKeyboardFocusHere();
+	const bool enter = ImGui::InputText("##Rename", &draft, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+	if (ImGui::IsKeyPressed(ImGuiKey_Escape)) rename.clear();
+	else if (enter || (!startRename && ImGui::IsItemDeactivated()))
+	{
+		if (draft.find_first_not_of(" \t") != draft.npos && !tree->Inherited(row.object, row.folder, tree->locked))
+		{
+			if (row.folder.empty()) row.object->name = draft;
+			else row.object->editorData["folders"][row.folder]["name"] = draft;
+		}
+		rename.clear();
+	}
+	startRename = false;
+}
+
+void WindowHierarchy::DrawRow(int index)
+{
+	auto& row = rows[index];
+	auto* object = row.object;
+	auto draw = ImGui::GetWindowDrawList();
+	auto pos = ImGui::GetCursorScreenPos();
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float height = ImGui::GetFrameHeight();
+	const float indent = height * .74f;
+	const float x = pos.x + row.depth * indent;
+	const float y = pos.y + height * .5f;
+	const bool group = !row.folder.empty();
+	const bool selected = group ? selectedFolder == row.key : object->selected;
+	const bool open = !tree->collapsed.contains(row.key) || filter || !search.empty();
+	const bool hidden = tree->Inherited(object, row.folder, tree->hidden);
+	const bool locked = tree->Inherited(object, row.folder, tree->locked);
+	ImGui::PushID(row.key.c_str());
+	if (row.key == reveal)
+	{
+		ImGui::SetScrollFromPosY(ImGui::GetCursorPosY() + height * .5f);
+		reveal.clear();
+	}
+	if (!ImGui::IsRectVisible({width, height}) && rename != row.key && ImGui::GetActiveID() != ImGui::GetID("Row"))
+	{
+		ImGui::Dummy({width, height});
+		ImGui::PopID();
+		return;
+	}
+	for (int level = 1; level < row.depth; ++level)
+	{
+		float guide = pos.x + (level + .5f) * indent;
+		draw->AddLine({guide, pos.y}, {guide, pos.y + height}, ImGui::GetColorU32(ImGuiCol_TextDisabled, .22f));
+	}
+	if (row.color >= 0)
+	{
+		float right = pos.x + width;
+		for (int i = index; i >= 0; i = rows[i].parent)
+		{
+			auto& band = rows[i];
+			if (band.folder.empty()) continue;
+			float left = pos.x + band.depth * indent;
+			draw->AddRectFilled({left, pos.y}, {right, pos.y + height}, ImGui::GetColorU32(Color(band.color, i == index ? .30f : .10f)));
+			draw->AddRectFilled({left, pos.y}, {left + 2, pos.y + height}, ImGui::GetColorU32(Color(band.color, .8f)));
+			right = left;
+		}
+	}
+	if (rename == row.key)
+	{
+		ImGui::SetCursorScreenPos({x + indent, pos.y});
+		Rename(row);
+		ImGui::PopID();
+		return;
+	}
+	ImGui::InvisibleButton("Row", {(std::max)(1.f, width), height});
+	const bool hover = ImGui::IsItemHovered();
+	const auto& io = ImGui::GetIO();
+	const auto mouse = io.MousePos;
+	const ImVec2 end(pos.x + width, pos.y + height);
+	const float actions = end.x - 2 * height;
+	if (selected || hover)
+	{
+		draw->AddRectFilled(pos, end, ImGui::GetColorU32(selected ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered));
+	}
+	auto tint = ImGui::GetColorU32(!object->active || hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+	if (object->prefab.contains("Missing") && !group) tint = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
+	if (row.branch) ImGui::RenderArrow(draw, {x + 3, pos.y + 4}, tint, open ? ImGuiDir_Down : ImGuiDir_Right, .8f);
+	auto icon = group ? (open ? "Hierarchy.folder-open" : "Hierarchy.folder") : Icon(object);
+	float start = x + indent;
+	if (auto image = ImGui::GetLabelIcon(icon))
+	{
+		draw->AddImage(image, {start, pos.y + 3}, {start + height - 6, end.y - 3}, {0, 0}, {1, 1}, tint);
+	}
+	const bool show = hover || hidden || locked;
+	auto label = row.label;
+	if (!row.depth && sceneDirty && sceneDirty()) label += "*";
+	draw->PushClipRect(pos, {show ? actions : end.x, end.y}, true);
+	draw->AddText({start + height, y - ImGui::GetFontSize() * .5f}, tint, label.c_str());
+	draw->PopClipRect();
+	if (show)
+	{
+		auto button = [&](float left, const char* symbol, Tree::Keys& keys, const char* tooltip)
+		{
+			auto color = ImGui::GetColorU32(keys.contains(row.key) ? ImGuiCol_TextLink : ImGuiCol_Text);
+			if (auto image = ImGui::GetLabelIcon(symbol))
+			{
+				draw->AddImage(image, {left + 3, pos.y + 3}, {left + height - 3, end.y - 3}, {0, 0}, {1, 1}, color);
+			}
+			if (hover && mouse.x >= left && mouse.x < left + height)
+			{
+				ImGui::SetTooltip("%s", tooltip);
+				if (ImGui::IsItemClicked()) Toggle(keys, row.key);
+			}
+		};
+		button(actions, hidden ? "Hierarchy.eye-off" : "Hierarchy.eye", tree->hidden, "Toggle Scene visibility");
+		button(actions + height, locked ? "Hierarchy.lock" : "Hierarchy.lock-open", tree->locked, "Toggle editing lock");
+	}
+	if (!marquee && ImGui::IsItemClicked(ImGuiMouseButton_Right))
+	{
+		context = row.key;
+		if (!selected || !selectedFolder.empty()) Select(index, false, false);
+	}
+	if (ImGui::IsItemClicked() && mouse.x < actions && !marquee)
+	{
+		if (row.branch && mouse.x >= x && mouse.x < start) Toggle(tree->collapsed, row.key);
+		else if (!selected || io.KeyCtrl || io.KeyShift) Select(index, io.KeyCtrl, io.KeyShift);
+	}
+	if (hover && ImGui::IsMouseReleased(0) && !io.KeyShift && !io.KeyCtrl && !marquee &&
+		mouse.x >= start && mouse.x < actions && ImGui::IsItemDeactivated() && !ImGui::IsMouseDragPastThreshold(0))
+	{
+		Select(index, false, false);
+	}
+	if (!ScriptUI::Scene().Playing() && !marquee) Drag(index);
+	ImGui::PopID();
+}
+
+void WindowHierarchy::OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved)
+{
+	const int level = rows[target].parent;
+	auto* owner = rows[level].object;
+	if (Tree::Folders(owner).empty()) return;
+	auto& folders = owner->editorData.at("folders");
+	std::map<GameObject*, size_t> positions;
+	for (size_t i = 0; i < owner->children.size(); ++i)
+	{
+		positions[owner->children[i]] = i;
+	}
+
+	Tree::Json ordered = Tree::Json::object();
+	std::vector<std::string> pendingFolders;
+	auto flush = [&](size_t position)
+	{
+		for (const auto& id : pendingFolders)
+		{
+			ordered[id] = folders.at(id);
+			ordered[id]["index"] = position;
+		}
+		pendingFolders.clear();
+	};
+	auto insert = [&]
+	{
+		if (!movedFolder.empty()) pendingFolders.push_back(movedFolder);
+		else flush(positions.at(moved.front()));
+	};
+	for (int i = level + 1; i < int(rows.size()) && rows[i].depth > rows[level].depth; ++i)
+	{
+		const auto& row = rows[i];
+		if (row.parent != level) continue;
+		if (i == target && !below) insert();
+		if (!row.folder.empty())
+		{
+			if (row.folder != movedFolder) pendingFolders.push_back(row.folder);
+		}
+		else if (!std::ranges::contains(moved, row.object)) flush(positions.at(row.object));
+		if (i == target && below) insert();
+	}
+	flush(owner->children.size());
+	for (auto& [id, data] : folders.items())
+	{
+		if (!ordered.contains(id)) ordered[id] = data;
+	}
+	folders = std::move(ordered);
+}
+
+void WindowHierarchy::Drag(int index)
+{
+	auto& row = rows[index];
+	auto* object = row.object;
+	const auto min = ImGui::GetItemRectMin();
+	const auto max = ImGui::GetItemRectMax();
+	if (!marquee && row.depth && !PrefabRoot(object) && !tree->Inherited(object, row.folder, tree->locked) &&
+		ImGui::BeginDragDropSource())
+	{
+		auto type = row.folder.empty() ? "Nodes" : "HierarchyFolder";
+		ImGui::SetDragDropPayload(type, row.key.c_str(), row.key.size() + 1);
+		ImGui::TextUnformatted(row.label.c_str());
+		ImGui::EndDragDropSource();
+	}
+	if (!ImGui::BeginDragDropTarget()) return;
+	const auto* payload = ImGui::GetDragDropPayload();
+	if (payload && payload->IsDataType("ContentBrowserItem") && !tree->Inherited(object, row.folder, tree->locked))
+	{
+		if (ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+		{
+			PrefabEditor::Drop(static_cast<const char*>(payload->Data), object, row.folder);
+		}
+	}
+	else if (payload && (payload->IsDataType("Nodes") || payload->IsDataType("HierarchyFolder")))
+	{
+		const auto ratio = (ImGui::GetIO().MousePos.y - min.y) / (max.y - min.y);
+		const bool above = row.depth && ratio < .25f;
+		const bool below = row.depth && ratio > .75f;
+		const bool insert = above || below;
+		auto* parent = insert ? rows[row.parent].object : object;
+		auto folder = insert ? rows[row.parent].folder : row.folder;
+		auto color = ImGui::GetColorU32(ImGuiCol_TextLink);
+		float y = above ? min.y : max.y;
+		if (insert) ImGui::GetWindowDrawList()->AddLine({min.x, y}, {max.x, y}, color, 2);
+		else ImGui::GetWindowDrawList()->AddRect(min, max, color);
+		auto* delivered = ImGui::AcceptDragDropPayload(payload->DataType, ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+		if (delivered && !tree->Inherited(parent, folder, tree->locked) && !(ScriptUI::Scene().editingPrefab && !parent->parent))
+		{
+			auto& children = parent->children;
+			size_t at = children.size();
+			if (insert)
+			{
+				if (row.folder.empty()) at = size_t(std::ranges::find(children, object) - children.begin());
+				else at = Tree::Folders(object).at(row.folder).at("index").get<size_t>();
+				if (below && row.folder.empty()) ++at;
+			}
+			std::string key(static_cast<const char*>(delivered->Data));
+			if (delivered->IsDataType("HierarchyFolder"))
+			{
+				auto source = std::ranges::find(rows, key, &Row::key);
+				if (source != rows.end() && source->object == parent && row.key != key &&
+					!Tree::Contains(parent, folder, source->folder))
+				{
+					auto& data = parent->editorData["folders"][source->folder];
+					data["parent"] = folder;
+					data["index"] = at;
+					if (insert) OrderFolders(index, below, source->folder, {});
+				}
+			}
+			else
+			{
+				auto* source = Scripts::Find(scene->root, key);
+				if (source && !PrefabRoot(source))
+				{
+					auto moving = source->selected ? Tree::Selection(true) : std::vector<GameObject*>{source};
+					while (at < children.size() && std::ranges::contains(moving, children[at])) ++at;
+					auto* before = at < children.size() ? children[at] : nullptr;
+					if (!folder.empty() && std::ranges::any_of(moving, [parent](auto* node) { return node->parent != parent; }))
+					{
+						LOG(LOG_TYPE::ATTENTION, "Folders can only group siblings.");
+					}
+					else if (!insert && !folder.empty())
+					{
+						for (auto* node : moving)
+						{
+							if (!tree->Protected(node)) Tree::Assign(node, folder);
+						}
+					}
+					else if (!Tree::Move(moving, parent, folder, before))
+					{
+						LOG(LOG_TYPE::ATTENTION, "Cannot move this selection. Check locks, cycles and parent transforms.");
+					}
+					else if (insert) OrderFolders(index, below, {}, moving);
+				}
+			}
+		}
+	}
+	ImGui::EndDragDropTarget();
+}
+
+void WindowHierarchy::Group(const Row& row, bool selection)
+{
+	auto objects = Tree::Selection(true);
+	auto* owner = row.object;
+	auto folder = row.folder;
+	if (selection)
+	{
+		if (objects.empty()) return;
+		owner = objects.front()->parent;
+		folder = Tree::Folder(objects.front());
+		for (auto* object : objects)
+		{
+			if (!owner || object->parent != owner || tree->Protected(object) || PrefabRoot(object))
+			{
+				LOG(LOG_TYPE::ATTENTION, "Choose unlocked siblings to group.");
+				return;
+			}
+			if (Tree::Folder(object) != folder) folder.clear();
+		}
+	}
+	if (tree->Inherited(owner, folder, tree->locked) || (ScriptUI::Scene().editingPrefab && !owner->parent)) return;
+	draft = "Folder";
+	int number = 1;
+	auto exists = [&](const auto& data) { return data.at("parent") == folder && data.at("name") == draft; };
+	while (std::ranges::any_of(Tree::Folders(owner), exists))
+	{
+		draft = "Folder (" + std::to_string(number++) + ")";
+	}
+	auto id = Tree::AddFolder(owner, folder, draft);
+	if (selection)
+	{
+		owner->editorData["folders"][id]["index"] = size_t(std::ranges::find(owner->children, objects.front()) - owner->children.begin());
+		for (auto* object : objects)
+		{
+			Tree::Assign(object, id);
+		}
+	}
+	else scene->UnselectGO();
+	tree->collapsed.erase(Tree::Key(owner, folder));
+	search.clear();
+	filter = 0;
+	auto* selected = scene->GetSelectedGO();
+	previous = selected ? selected->uuid : "";
+	selectedFolder = rename = reveal = Tree::Key(owner, id);
+	startRename = true;
+	save = true;
+}
+
+void WindowHierarchy::Copy(bool cut)
+{
+	cutIds.clear();
+	clipboard.clear();
+	copiedScene = scene->root->uuid;
+	auto objects = Tree::Selection(true);
+	std::erase_if(objects, [](auto* object) { return !object->parent || PrefabRoot(object); });
+	if (cut)
+	{
+		for (auto* object : objects)
+		{
+			cutIds.push_back(object->uuid);
+		}
+	}
+	else clipboard = CopyRows(objects);
+}
+
+void WindowHierarchy::Paste(GameObject* parent, const std::string& folder)
+{
+	if (!parent || tree->Inherited(parent, folder, tree->locked) || (ScriptUI::Scene().editingPrefab && !parent->parent)) return;
+	if (!cutIds.empty())
+	{
+		if (copiedScene != scene->root->uuid) return;
+		std::vector<GameObject*> moving;
+		for (auto& id : cutIds)
+		{
+			auto* object = Scripts::Find(scene->root, id);
+			if (!object || PrefabRoot(object) || (!folder.empty() && object->parent != parent)) return;
+			moving.push_back(object);
+		}
+		if (Tree::Move(moving, parent, folder, nullptr)) cutIds.clear();
+		return;
+	}
+	if (clipboard.empty()) return;
+	selectedFolder.clear();
+	InsertCopies(clipboard, {}, parent, folder);
+}
+
+void WindowHierarchy::Remove(bool contents, const Row& row)
+{
+	if (tree->Inherited(row.object, row.folder, tree->locked)) return;
+	auto objects = Tree::Selection(true);
+	if (!row.folder.empty())
+	{
+		objects.clear();
+		for (auto* child : row.object->children)
+		{
+			if (Tree::Contains(row.object, Tree::Folder(child), row.folder)) objects.push_back(child);
+		}
+	}
+	for (auto* object : objects)
+	{
+		if (!object->parent || PrefabRoot(object) || tree->Protected(object)) return;
+	}
+	if (!row.folder.empty())
+	{
+		if (contents)
+		{
+			std::vector<std::string> nested;
+			for (auto& [id, data] : Tree::Folders(row.object).items())
+			{
+				if (Tree::Contains(row.object, id, row.folder)) nested.push_back(id);
+			}
+			for (auto& id : nested)
+			{
+				Tree::Dissolve(row.object, id);
+			}
+		}
+		else Tree::Dissolve(row.object, row.folder);
+		selectedFolder.clear();
+		if (!contents) return;
+	}
+	for (auto* object : objects)
+	{
+		object->parent->RemoveChildren(object);
+		delete object;
+	}
+}
+
+void WindowHierarchy::FolderColor(const Row& row)
+{
+	auto& color = row.object->editorData["folders"][row.folder]["color"];
+	int current = color.get<int>();
+	int column = 0;
+	auto swatch = [&](int rgb)
+	{
+		ImGui::PushID(rgb);
+		if (column++ % 6) ImGui::SameLine();
+		if (ImGui::ColorButton("##Color", Color(rgb, 1.f)))
+		{
+			color = rgb;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::PopID();
+	};
+	for (int rgb : Tree::palette)
+	{
+		swatch(rgb);
+	}
+	for (int rgb : tree->savedColors)
+	{
+		swatch(rgb);
+	}
+	ImGui::Separator();
+	auto custom = Color(current, 1.f);
+	ImGui::SetNextItemWidth(ImGui::GetFrameHeight() * 7);
+	if (ImGui::ColorEdit3("##Custom", &custom.x, ImGuiColorEditFlags_DisplayHex))
+	{
+		current = (IM_F32_TO_INT8_SAT(custom.x) << 16) | (IM_F32_TO_INT8_SAT(custom.y) << 8) | IM_F32_TO_INT8_SAT(custom.z);
+		color = current;
+	}
+	if (std::ranges::contains(Tree::palette, current)) return;
+	bool saved = std::ranges::contains(tree->savedColors, current);
+	if (ImGui::MenuItem(saved ? "Remove Saved Color" : "Save Color"))
+	{
+		if (saved) std::erase(tree->savedColors, current);
+		else tree->savedColors.push_back(current);
+		tree->SaveColors();
+	}
+}
+
+void WindowHierarchy::Commands(const Row& row, bool menu)
+{
+	auto& io = ImGui::GetIO();
+	const bool folder = !row.folder.empty();
+	bool writable = !tree->Inherited(row.object, row.folder, tree->locked);
+	bool movable = writable && row.depth && !PrefabRoot(row.object);
+	auto action = [&](const char* title, const char* shortcut, ImGuiKey key, bool available, bool ctrl = true, bool shift = false)
+	{
+		if (menu) return ImGui::MenuItem(title, shortcut, false, available);
+		return available && io.KeyCtrl == ctrl && io.KeyShift == shift && ImGui::IsKeyPressed(key, false);
+	};
+	if (action("Rename", "F2", ImGuiKey_F2, writable, false))
+	{
+		rename = row.key;
+		draft = row.label;
+		startRename = true;
+	}
+	if (action("Duplicate", "Ctrl+D", ImGuiKey_D, movable && !folder))
+	{
+		auto selected = Tree::Selection(true);
+		for (auto* object : selected)
+		{
+			if (!object->parent || PrefabRoot(object) || tree->Protected(object)) return;
+		}
+		InsertCopies(CopyRows(selected), selected, nullptr, {});
+	}
+	if (menu) ImGui::Separator();
+	if (action("Cut", "Ctrl+X", ImGuiKey_X, movable && !folder)) Copy(true);
+	if (action("Copy", "Ctrl+C", ImGuiKey_C, row.depth && !folder)) Copy(false);
+	if (action("Paste", "Ctrl+V", ImGuiKey_V, writable && (!clipboard.empty() || !cutIds.empty()))) Paste(row.object, row.folder);
+	if (menu) ImGui::Separator();
+	if (action("Group into Folder", "Ctrl+G", ImGuiKey_G, movable && !folder)) Group(row, true);
+	if (action("Dissolve Folder", "Ctrl+Shift+G", ImGuiKey_G, writable && folder, true, true)) Remove(false, row);
+	if (action("Focus", "F", ImGuiKey_F, true, false)) Tree::Focus();
+	if (menu)
+	{
+		if (ImGui::MenuItem("Hide in Scene", nullptr, tree->hidden.contains(row.key))) Toggle(tree->hidden, row.key);
+		if (ImGui::MenuItem("Lock", nullptr, tree->locked.contains(row.key))) Toggle(tree->locked, row.key);
+		if (folder && writable && ImGui::BeginMenu("Folder Color"))
+		{
+			FolderColor(row);
+			ImGui::EndMenu();
+		}
+		if (!folder && ImGui::MenuItem("Save as Prefab...", nullptr, false, movable))
+		{
+			auto* fs = FileSystemProperties::Instance();
+			auto* current = fs->currentFolder;
+			PrefabEditor::SaveAs(*row.object, current && !current->ReadOnly() ? *current : *fs->rootFolder);
+		}
+		ImGui::Separator();
+		if (folder && ImGui::MenuItem("Delete Folder and Contents", nullptr, false, writable))
+		{
+			pending = [this, row] { Remove(true, row); };
+		}
+	}
+	if (action("Delete", "Del", ImGuiKey_Delete, movable, false)) pending = [this, row] { Remove(false, row); };
+}
+
+void WindowHierarchy::Menu(const Row& row)
+{
+	const bool disabled = tree->Inherited(row.object, row.folder, tree->locked) || (ScriptUI::Scene().editingPrefab && !row.depth);
+	ImGui::BeginDisabled(disabled);
+	auto count = row.object->children.size();
+	CreateMenu(row.object);
+	if (row.object->children.size() > count)
+	{
+		auto* object = row.object->children.back();
+		Tree::Assign(object, row.folder);
+		tree->collapsed.erase(row.key);
+		scene->UnselectGO();
+		object->selected = true;
+		selectedFolder.clear();
+	}
+	if (ImGui::MenuItem("Create Folder")) Group(row, false);
+	ImGui::EndDisabled();
+	ImGui::Separator();
+	Commands(row, true);
+}
+
+void WindowHierarchy::CreateMenu(GameObject* auxGO)
+{
+	if (ImGui::BeginMenu("Create"))
 	{
 		GameObject* newGO = nullptr;
 
@@ -162,8 +774,8 @@ void WindowHierarchy::RightClickMenuContent(GameObject* go)
 		if (ImGui::MenuItem("Mesh Node"))
 		{
 			newGO = new GameObject("Mesh Node");
-			newGO->CreateComponent(MESH_RENDERER);
-			newGO->CreateComponent(MATERIAL);
+			auto* renderer = static_cast<ComponentMeshRenderer*>(newGO->CreateComponent(MESH_RENDERER));
+			renderer->AssignMaterial(Primitives::DefaultMaterial());
 			auxGO->AddChildren(newGO);
 		}
 
@@ -174,6 +786,19 @@ void WindowHierarchy::RightClickMenuContent(GameObject* go)
 			auxGO->AddChildren(newGO);
 		}
 
+		if (ImGui::BeginMenu("Light Node"))
+		{
+			for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
+			{
+				const char* label = LightSettings::TypeName(type);
+				if (!ImGui::MenuItem(label)) continue;
+				newGO = new GameObject(std::string(label) + " Light");
+				static_cast<ComponentLight*>(newGO->CreateComponent(LIGHT))->settings.type = type;
+				auxGO->AddChildren(newGO);
+			}
+			ImGui::EndMenu();
+		}
+
 		ImGui::EndMenu();
 	}
 
@@ -181,47 +806,151 @@ void WindowHierarchy::RightClickMenuContent(GameObject* go)
 	{
 		for (const auto& shape : Primitives::shapes)
 		{
-			if (ImGui::MenuItem(shape.name) && Primitives::Place(shape, auxGO))
-			{
-				expandNode = auxGO->uuid;
-			}
+			if (ImGui::MenuItem(shape.name)) Primitives::Place(shape, auxGO);
 		}
 		ImGui::EndMenu();
 	}
-
-	if (ImGui::MenuItem("Save as Prefab...", nullptr, false, auxGO != sceneInstance->root))
-	{
-		auto fs = FileSystemProperties::Instance();
-		auto folder = fs->currentFolder;
-		PrefabEditor::SaveAs(*auxGO, folder && !folder->ReadOnly() ? *folder : *fs->rootFolder);
-	}
-	bool prefabRoot = ScriptUI::Scene().editingPrefab && auxGO->parent == sceneInstance->root && sceneInstance->root->children.size() == 1;
-	if (ImGui::MenuItem("DELETE", nullptr, false, auxGO != sceneInstance->root && !prefabRoot))
-	{
-		LOG(LOG_TYPE::ATTENTION, "GO '%s' and children deleted.", auxGO->name.c_str());
-		auxGO->DeleteGameObject();
-		RELEASE(auxGO);
-	}
-}
-void WindowHierarchy::GetSelectedNode(GameObject* go)
-{
-	cleanSelected = true;
-
-	cleanSelected = CleanSelected(sceneInstance->root);
-	go->selected = true;
 }
 
-bool WindowHierarchy::CleanSelected(GameObject* go)
+void WindowHierarchy::Marquee()
 {
-	if (!cleanSelected) return false;
-
-	go->selected = false;
-	if (go->HasChildren())
+	const auto cursor = ImGui::GetCursorScreenPos();
+	const auto mousePosition = ImGui::GetMousePos();
+	if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(0))
 	{
-		for (int i = 0; i < go->children.size(); ++i)
+		float top = cursor.y;
+		for (auto& row : rows)
 		{
-			CleanSelected(go->children[i]);
+			if (!row.visible) continue;
+			top += ImGui::GetFrameHeight();
+			if (mousePosition.y < top)
+			{
+				if (mousePosition.x >= cursor.x + row.depth * ImGui::GetFrameHeight() * .74f) return;
+				break;
+			}
+		}
+		origin = ImGui::GetMousePos();
+		marquee = true;
+		initial.clear();
+		if (ImGui::GetIO().KeyCtrl)
+		{
+			for (auto* object : Tree::Selection())
+			{
+				initial.insert(object->uuid);
+			}
+		}
+		else scene->UnselectGO();
+		selectedFolder.clear();
+	}
+	if (!ImGui::IsMouseDown(0)) marquee = false;
+	if (!marquee || !ImGui::IsMouseDragging(0)) return;
+	auto mouse = ImGui::GetMousePos();
+	ImRect rect(ImMin(origin, mouse), ImMax(origin, mouse));
+	auto* draw = ImGui::GetWindowDrawList();
+	draw->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(ImGuiCol_HeaderActive, .35f));
+	draw->AddRect(rect.Min, rect.Max, ImGui::GetColorU32(ImGuiCol_TextLink));
+	float y = ImGui::GetCursorScreenPos().y;
+	for (auto& row : rows)
+	{
+		if (!row.visible) continue;
+		float next = y + ImGui::GetFrameHeight();
+		if (row.depth && row.folder.empty())
+		{
+			row.object->selected = initial.contains(row.key) || (next >= rect.Min.y && y <= rect.Max.y);
+		}
+		y = next;
+	}
+}
+
+void WindowHierarchy::Update()
+{
+	if (!BeginWindow() || !scene->root)
+	{
+		ImGui::End();
+		return;
+	}
+	rows.clear();
+	Build(scene->root, -1, 0, -1);
+	Toolbar();
+	ImGui::Separator();
+	auto* selected = scene->GetSelectedGO();
+	auto selection = selected ? selected->uuid : "";
+	if (previous != selection && !startRename)
+	{
+		previous = selection;
+		selectedFolder.clear();
+		reveal = selection;
+	}
+	for (int i = int(rows.size()) - 1; i > 0; --i)
+	{
+		auto& row = rows[i];
+		if (row.match) rows[row.parent].match = true;
+		if (row.key == reveal)
+		{
+			for (int j = row.parent; j >= 0; j = rows[j].parent)
+			{
+				if (tree->collapsed.erase(rows[j].key)) save = true;
+			}
 		}
 	}
-	return false;
+	const bool filtering = !search.empty() || filter;
+	int current = 0;
+	for (int i = 0; i < int(rows.size()); ++i)
+	{
+		auto& row = rows[i];
+		row.visible = row.match && (filtering || !i || (rows[row.parent].visible && !tree->collapsed.contains(rows[row.parent].key)));
+		if (row.key == (selectedFolder.empty() ? selection : selectedFolder)) current = i;
+	}
+	if (!rows[current].visible && !selectedFolder.empty()) selectedFolder.clear();
+	if (!rename.empty() && std::ranges::none_of(rows, [&](auto& row) { return row.visible && row.key == rename; }))
+	{
+		rename.clear();
+		startRename = false;
+	}
+	const bool editable = !ScriptUI::Scene().Playing();
+	if (ImGui::BeginChild("HierarchyRows"))
+	{
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+		Marquee();
+		for (int i = 0; i < int(rows.size()); ++i)
+		{
+			if (rows[i].visible) DrawRow(i);
+		}
+		ImGui::PopStyleVar();
+		if (editable && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(1))
+		{
+			context = scene->root->uuid;
+			scene->UnselectGO();
+			selectedFolder.clear();
+		}
+		if (editable && ImGui::BeginPopupContextWindow("HierarchyMenu", ImGuiPopupFlags_MouseButtonRight))
+		{
+			auto target = std::ranges::find(rows, context, &Row::key);
+			if (target != rows.end()) Menu(*target);
+			else ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+		}
+	}
+	ImGui::EndChild();
+	if (editable && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::IsMouseDown(1) && rename.empty())
+	{
+		if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A))
+		{
+			scene->UnselectGO();
+			selectedFolder.clear();
+			for (auto& row : rows)
+			{
+				if (row.visible && row.depth && row.folder.empty()) row.object->selected = true;
+			}
+		}
+		else if (rows[current].visible) Commands(rows[current], false);
+	}
+	if (pending) std::exchange(pending, {})();
+	if (save)
+	{
+		tree->Save();
+		save = false;
+	}
+	ImGui::End();
 }

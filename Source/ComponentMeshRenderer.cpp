@@ -1,12 +1,6 @@
 #include "ComponentMeshRenderer.h"
 
-#include "ModuleCamera3D.h"
-#include "Renderer.h"
-#include "Shader.h"
-
 #include "GameObject.h"
-#include "ComponentTexture.h"
-#include "ComponentMaterial.h"
 #include "ComponentTransform.h"
 #include "Material.h"
 
@@ -18,6 +12,8 @@
 #include "ModuleResources.h"
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
+#include "ResourceMaterial.h"
+#include "LSUUID.h"
 
 ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
@@ -148,39 +144,59 @@ void ComponentMeshRenderer::MeshDrop()
 	}
 }
 
-void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, const CameraMatrices& camera, bool game, const float4x4* pose)
+std::shared_ptr<Material> ComponentMeshRenderer::GetSharedMaterial()
 {
-	if (!active || resource == nullptr) return;
-
-	if (owner->GetComponent<ComponentMaterial>(MATERIAL) != nullptr && owner->GetComponent<ComponentTransform>(TRANSFORM) != nullptr)
-	{
-		Material* mat = owner->GetComponent<ComponentMaterial>(MATERIAL)->material;
-
-		if (mat != nullptr)
-		{
-			if (game)
-			{
-				resource->meshRenderer->LiteDraw(mat,
-					pose ? *pose : owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
-					camera);
-			}
-			else
-			{
-				resource->meshRenderer->FullDraw(mat,
-					debugShader,
-					pose ? *pose : owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
-					camera,
-					normals);
-			}
-		}
-	}
+	if (runtimeMaterial || materialLookup == Resource::Changes()) return material;
+	auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
+	material = asset ? asset->Get() : nullptr;
+	materialLookup = Resource::Changes();
+	return material;
 }
 
-// MeshRenderer* ComponentMeshRenderer::GetMesh()
-//{
-//	return this->resource;
-//}
-//
+std::shared_ptr<Material> ComponentMeshRenderer::GetMaterial()
+{
+	if (ownsMaterial) return material;
+	auto shared = GetSharedMaterial();
+	if (!shared) return nullptr;
+	auto copy = std::make_shared<Material>(*shared);
+	copy->uuid = LS_UUID::Generate();
+	copy->name += " (Instance)";
+	SetMaterial(copy);
+	ownsMaterial = true;
+	return copy;
+}
+
+void ComponentMeshRenderer::SetMaterial(std::shared_ptr<Material> next)
+{
+	materialId = next ? next->uuid : "";
+	material = std::move(next);
+	runtimeMaterial = material != nullptr;
+	ownsMaterial = false;
+}
+
+void ComponentMeshRenderer::AssignMaterial(const std::string& id)
+{
+	material.reset();
+	materialId = id;
+	materialLookup = 0;
+	runtimeMaterial = ownsMaterial = false;
+}
+
+void ComponentMeshRenderer::CopyMaterial(ComponentMeshRenderer& source)
+{
+	if (!source.runtimeMaterial)
+	{
+		AssignMaterial(source.materialId);
+		return;
+	}
+	SetMaterial(source.material);
+	if (!source.ownsMaterial) return;
+	auto copy = std::make_shared<Material>(*source.material);
+	copy->uuid = LS_UUID::Generate();
+	SetMaterial(copy);
+	ownsMaterial = true;
+}
+
 void ComponentMeshRenderer::AssignMesh(const std::string& id)
 {
 	auto* pool = ResourceProperties::Instance();
@@ -216,6 +232,7 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 		data.SetString("Model Uuid", missingModel);
 	}
 
+	if (!materialId.empty()) data.SetString("Material Uuid", materialId);
 	data.SetInt("Normals", (int)normals);
 	data.SetFloat("Normals_Magnitude", normalsMagnitude);
 
@@ -238,6 +255,7 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 		missingModel = modelToLoad;
 	}
 
+	AssignMaterial(data.data.value("Material Uuid", ""));
 	normals = (Debug_Normals)data.GetInt("Normals");
 	SetNormalsString();
 	normalsMagnitude = data.GetFloat("Normals_Magnitude");

@@ -75,11 +75,6 @@ namespace Ember
 		const std::string& ModelName() const;
 	};
 
-	struct Usage
-	{
-		uint64_t input = 0, output = 0, cached = 0, reasoning = 0;
-	};
-
 	// Missing counts are distinct from a reported zero. Cached and reasoning
 	// tokens are subsets of input and output respectively. So are tokens
 	// written to the cache, which only affect the price of a request.
@@ -130,6 +125,7 @@ namespace Ember
 		std::optional<ImageOptions> image;
 		int number = 0, limit = 0, corrections = 0;
 		std::string feedback;
+		std::string automaticEffort;
 		bool subagent = false, expectsTool = false;
 		unsigned granted = 0;
 		std::vector<ContextItem> context; // Local estimates. Never sent.

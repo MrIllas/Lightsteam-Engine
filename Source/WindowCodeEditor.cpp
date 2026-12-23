@@ -77,7 +77,7 @@ WindowCodeEditor::Tab::Tab(Kind kind) : kind(kind)
 	else if (!plain)
 	{
 		editor.SetLanguage(TextEditor::LookupLanguage(kind == Kind::Markdown ? "Markdown" : kind == Kind::Script ? "C#"
-																												 : "GLSL"));
+																												 : "HLSL"));
 	}
 	editor.SetInsertSpacesOnTabs(false);
 	editor.SetAutoIndentEnabled(!plain);

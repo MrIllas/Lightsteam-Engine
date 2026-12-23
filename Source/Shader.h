@@ -1,51 +1,57 @@
 #pragma once
 #include "Graphics.h"
-#include <unordered_map>
-class ShaderUniform;
-struct Texture;
+#include "ShaderValue.h"
+#include <optional>
+
+// The result of compiling one .shader file. Player packages carry only this data.
+struct CompiledShader
+{
+	std::string name;
+	std::vector<ShaderProperty> properties;
+	Graphics::RenderState state;
+	Graphics::Program program;
+};
 
 class Shader
 {
 public:
-	Shader(std::string fragment, std::string vertex, std::string name);
-	explicit Shader(const char* path, std::string name = "Shader", const std::string& cache = {});
+	static constexpr const char* lit = "Lightsteam/Lit";
+	static constexpr const char* unlit = "Lightsteam/Unlit";
+	static constexpr const char* error = "Lightsteam/Error";
+	static constexpr const char* gizmos = "Lightsteam/Gizmos";
+	static constexpr const char* debug = "Lightsteam/Debug";
+
+	// The ID is an asset UUID, or the name of a built-in shader.
+	Shader(CompiledShader compiled, std::string id);
 	~Shader();
 	Shader(const Shader&) = delete;
 	Shader& operator=(const Shader&) = delete;
-	bool Recompile(const char* path, std::string name);
-	std::string GetBinary() const;
-	// Source compilation is supplied by the editor. Player packages carry SPIR-V.
-	static void SetCompiler(decltype(&Graphics::Compile) compiler);
-	static std::string CompileForPlayer(const std::string& source);
-	static std::string PackProgram(const Graphics::Program& program);
-	static Graphics::Program LoadProgram(const std::string& path);
-	static Graphics::Program DecodeProgram(const std::string& bytes);
-	Shader(Graphics::Program program, std::string name);
-	bool LoadedCache() const { return loadedCache; }
-	void Use();
-	void Draw(Graphics::Handle mesh, bool lines);
-	void Draw(Graphics::Handle mesh, Graphics::DrawOptions options) { Graphics::Draw(mesh, id, options, data, textures); }
-	void SetBool(const std::string&, bool);
-	void SetInt(const std::string&, int);
-	void SetFloat(const std::string&, float);
-	void SetDouble(const std::string&, double);
-	void SetMat4(const std::string&, const float*);
-	void SetVec2(const std::string&, const float*);
-	void SetVec3(const std::string&, const float*);
-	void SetVec4(const std::string&, const float*);
-	void SetTexture(const std::string&, Texture*);
-	size_t UniformIndex(const std::string& name) const;
-	void VariableParser(std::vector<ShaderUniform*>& uniforms);
-	Graphics::Handle id = 0;
-	std::string uuid, name;
+
+	// Swap in a new program. A failure keeps the working one.
+	void Replace(CompiledShader next);
+
+	const std::string& Id() const { return id; }
+	const std::string& Name() const { return compiled.name; }
+	const std::vector<ShaderProperty>& Properties() const { return compiled.properties; }
+	const ShaderProperty* FindProperty(const std::string& name) const;
+	bool Uses(const std::string& name) const;
+	const Graphics::RenderState& State() const { return compiled.state; }
+	const Graphics::Program& Program() const { return compiled.program; }
+	Graphics::Handle Handle() const { return handle; }
+	uint64_t Revision() const { return revision; }
+
+	// The editor supplies the compiler. Players only decode compiled shaders.
+	using Compiler = CompiledShader (*)(const std::string& source, const std::string& path);
+	static void SetCompiler(Compiler compiler);
+	static CompiledShader Compile(const std::string& source, const std::string& path);
+	// The source text identifies a stale editor cache. Packages leave it empty.
+	static std::string Encode(const CompiledShader& shader, const std::string& source = {});
+	static CompiledShader Decode(const std::string& bytes);
+	static std::optional<CompiledShader> DecodeCache(const std::string& bytes, const std::string& source);
 
 private:
-	void Install(Graphics::Program program);
-	void Write(const std::string&, const void*, size_t);
-	Graphics::Program program;
-	std::unordered_map<std::string, size_t> indices;
-	std::vector<uint8_t> data;
-	std::vector<Graphics::Handle> textures;
-	std::string source;
-	bool loadedCache = false;
+	std::string id;
+	CompiledShader compiled;
+	Graphics::Handle handle = 0;
+	uint64_t revision = 1;
 };

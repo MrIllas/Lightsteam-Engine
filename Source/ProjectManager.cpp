@@ -52,9 +52,6 @@ void ProjectManager::GenerateProject()
 	aux = PROJECT_TEXTURES;
 	CreateDir(aux);
 
-	aux = PROJECT_SCENES;
-	CreateDir(aux);
-
 	aux = PROJECT_SHADERS;
 	CreateDir(aux);
 }

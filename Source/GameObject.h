@@ -70,8 +70,11 @@ public:
 	std::string uuid;
 	bool selected;
 	nlohmann::ordered_json prefab;
+	nlohmann::ordered_json editorData;
 	bool active = true;
 	int layer = 0;
+	// The scene's ambient light in sRGB. Only the root object uses it.
+	float3 ambient = {0.35f, 0.37f, 0.42f};
 
 	std::map<CO_TYPE, Component*> components;
 

@@ -5,13 +5,14 @@
 #include "MathGeoLib/include/Geometry/AABB.h"
 
 #include <vector>
+#include <functional>
 #include "Camera.h"
+#include "Graphics.h"
 
 class FrameBuffer;
 class ComponentMeshRenderer;
 class MeshRenderer;
 
-class Shader;
 class Camera;
 
 struct RenderItem
@@ -19,6 +20,19 @@ struct RenderItem
 	ComponentMeshRenderer* component;
 	float4x4 pose;
 	AABB bounds;
+};
+
+// The visible content of a scene. Every camera that draws this frame shares it.
+struct RenderScene
+{
+	std::vector<RenderItem> items;
+	std::vector<Graphics::LightData> lights;
+	float3 ambient = float3::zero;
+
+	void Clear();
+	// Both take an optional world matrix that replaces the object's transform.
+	void AddMesh(ComponentMeshRenderer* mesh, const float4x4* pose = nullptr);
+	void AddLight(const class ComponentLight& light, const float4x4* pose = nullptr);
 };
 
 class Renderer
@@ -32,15 +46,18 @@ public:
 	void Start();
 	void CleanUp();
 
-	void Render(bool game = true, bool valid = true, const std::vector<RenderItem>& items = {});
+	void Render(bool game = true, bool valid = true, const RenderScene& scene = {});
 	unsigned cleanTarget = 0;
 	Camera* cleanCamera = nullptr;
+	float2 cleanSize = {0, 0};
 	std::vector<size_t> cleanMeshes;
 	void Resize(float2 size);
 
 	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
 
-	static void Collect(class GameObject* node, std::vector<RenderItem>& items);
+	static void Collect(class GameObject* root, RenderScene& scene, const std::function<bool(GameObject*)>& exclude = {});
+	// Draw the listed items into the current target. Debug lines are for the Scene view.
+	static void Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool debug);
 
 public:
 	float2 size = {0, 0};

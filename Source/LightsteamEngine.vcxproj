@@ -37,6 +37,8 @@
     <ClCompile Include="External\GPUDetect\DeviceId.cpp" />
     <ClInclude Include="ImGuiColorTextEditUtilities.h" />
     <ClCompile Include="ImGuiColorTextEditUtilities.cpp" />
+    <ClInclude Include="MathGeoLibUtilities.h" />
+    <ClCompile Include="MathGeoLibUtilities.cpp" />
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp" />
     <ClCompile Include="External\ImGuiFileDialog\ImGuiFileDialog.cpp" />
     <ClCompile Include="External\ImGui\misc\cpp\imgui_stdlib.cpp" />
@@ -45,6 +47,7 @@
     <ClInclude Include="Primitives.h" />
     <ClCompile Include="Primitives.cpp" />
     <ClCompile Include="ShaderCompiler.cpp" />
+    <ClCompile Include="ShaderFormat.cpp" />
     <ClCompile Include="Main.cpp" />
     <ClInclude Include="ProjectCatalog.h" />
     <ClCompile Include="ProjectCatalog.cpp" />
@@ -92,6 +95,7 @@
     <ClCompile Include="EmberChat.cpp" />
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
+    <ClCompile Include="EmberProcedure.cpp" />
     <ClCompile Include="EmberGuidance.cpp" />
     <ClCompile Include="EmberContext.cpp" />
     <ClCompile Include="EmberApprovals.cpp" />
@@ -99,8 +103,11 @@
     <ClCompile Include="PrefabTests.cpp" />
     <ClCompile Include="EmberContextPanel.cpp" />
     <ClCompile Include="EmberPricing.cpp" />
+    <ClCompile Include="EmberUsage.cpp" />
+    <ClCompile Include="EmberUsagePanel.cpp" />
     <ClCompile Include="EmberBackground.cpp" />
     <ClCompile Include="EmberEditor.cpp" />
+    <ClCompile Include="EmberMaterials.cpp" />
     <ClCompile Include="EmberEditorTest.cpp" />
     <ClCompile Include="EmberComposer.cpp" />
     <ClCompile Include="EmberTranscript.cpp" />
@@ -111,8 +118,10 @@
     <ClCompile Include="WindowConfiguration.cpp" />
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
+    <ClCompile Include="EditorHierarchy.cpp" />
     <ClCompile Include="WindowHierarchy.cpp" />
     <ClCompile Include="WindowInspector.cpp" />
+    <ClCompile Include="MaterialEditor.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />
     <ClCompile Include="LibraryFiles.cpp" />
@@ -143,11 +152,15 @@
     <ClInclude Include="EmberSkillUI.h" />
     <ClInclude Include="EmberChat.h" />
     <ClInclude Include="EmberActions.h" />
+    <ClInclude Include="EmberProcedure.h" />
     <ClInclude Include="EmberGuidance.h" />
     <ClInclude Include="EmberContext.h" />
     <ClInclude Include="EmberContextPanel.h" />
     <ClInclude Include="EmberPricing.h" />
+    <ClInclude Include="EmberUsage.h" />
+    <ClInclude Include="EmberUsagePanel.h" />
     <ClInclude Include="EmberApprovals.h" />
+    <ClInclude Include="EmberMaterials.h" />
     <ClInclude Include="EmberWindows.h" />
     <ClInclude Include="EmberComposer.h" />
     <ClInclude Include="EmberTranscript.h" />
@@ -159,8 +172,12 @@
     <ClInclude Include="WindowConfiguration.h" />
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
+    <ClInclude Include="EditorHierarchy.h" />
     <ClInclude Include="WindowHierarchy.h" />
     <ClInclude Include="WindowInspector.h" />
+    <ClInclude Include="ShaderFormat.h" />
+    <ClInclude Include="ShaderCompiler.h" />
+    <ClInclude Include="MaterialEditor.h" />
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
     <ClInclude Include="LibraryThumbnails.h" />

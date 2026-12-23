@@ -14,6 +14,7 @@
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
 #include "ProjectCatalog.h"
+#include "ProjectCreation.h"
 #include "Primitives.h"
 #include "GameBuilder.h"
 #include "GameObject.h"
@@ -25,11 +26,9 @@
 #include "ResourceMaterial.h"
 #include "MeshImporter.h"
 #include "Material.h"
-#include "ShaderUniform.h"
 #include "assimp/scene.h"
 #include "SceneFormat.h"
 #include "Renderer.h"
-#include "ComponentMaterial.h"
 #include <SDL3/SDL.h>
 #include "LSUUID.h"
 #include "imgui_internal.h"
@@ -138,10 +137,10 @@ namespace
 			ImGui::ClosePopupToLevel(0, true);
 			frame();
 		};
-		// The folder menu ends with Rename. Typing should replace the name immediately.
+		// Rename precedes Delete at the end of the folder menu. Typing should replace the name immediately.
 		click(tile(0), ImGuiKey_None, ImGuiMouseButton_Right);
 		auto* menu = popup();
-		click({menu->Pos.x + 30, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 6});
+		click({menu->Pos.x + 30, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 6 - ImGui::GetTextLineHeightWithSpacing()});
 		checkFocus("Sample");
 		for (int row : {0, 2, 5, 6}) // Folder, Material, Text File and JSON File
 		{
@@ -200,7 +199,7 @@ namespace
 			"Zero zoom did not produce compact full-width rows");
 		ImGui::ClosePopupToLevel(0, true);
 		frame();
-		drag({grid.x + 450, grid.y + 38}, {grid.x + 450, grid.y + 12});
+		drag({grid.x + 40, grid.y + 38}, {grid.x + 450, grid.y + 12});
 		Require(fs::exists("Assets/Group/A.txt") && fs::exists("Assets/Group/C.txt") &&
 				fs::exists("Assets/B.txt"),
 			"Zoom lost selection or list drop failed");
@@ -223,6 +222,84 @@ namespace
 		click(group);
 		frame();
 		puts("PASS Library package navigation and move protection");
+
+		// Group holds A, B and C. Moving a selection shows exactly what it contains.
+		const ImVec2 assets{tree.x + 48, tree.y + 6};
+		const auto located = [](const std::string& folder, const std::string& names)
+		{
+			for (char name : names)
+			{
+				if (!fs::exists(folder + "/" + name + ".txt")) return false;
+			}
+			return true;
+		};
+		const auto open = [&](ImVec2 folder)
+		{
+			click(folder);
+			frame();
+		};
+		const ImVec2 corner{tile(2).x + 70, tile(2).y + 90};
+		drag(corner, tile(1));
+		drag(tile(1), assets);
+		Require(located("Assets", "BC") && located("Assets/Group", "A"), "Box selection missed or added a tile");
+		open(assets);
+		drag(corner, tile(1));
+		drag(tile(1), tile(0));
+		Require(located("Assets/Group", "ABC"), "Box selection in the parent folder failed");
+		open(group);
+
+		click(tile(0));
+		io.AddKeyEvent(ImGuiMod_Shift, true);
+		drag(corner, tile(2));
+		io.AddKeyEvent(ImGuiMod_Shift, false);
+		frame();
+		drag(tile(0), assets);
+		Require(located("Assets", "AC") && located("Assets/Group", "B"), "Shift did not add to the box selection");
+		open(assets);
+		click(tile(1));
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		drag(corner, tile(1));
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		frame();
+		drag(tile(2), tile(0));
+		Require(located("Assets/Group", "BC") && located("Assets", "A"), "Ctrl did not toggle the box selection");
+		drag(tile(1), tile(0));
+		open(group);
+
+		// Escape restores the selection held before the drag.
+		click(tile(0));
+		io.AddKeyEvent(ImGuiMod_Shift, true);
+		io.AddMousePosEvent(corner.x, corner.y);
+		io.AddMouseButtonEvent(0, true);
+		frame();
+		io.AddMousePosEvent(tile(1).x, tile(1).y);
+		frame();
+		io.AddKeyEvent(ImGuiKey_Escape, true);
+		frame();
+		io.AddKeyEvent(ImGuiKey_Escape, false);
+		io.AddKeyEvent(ImGuiMod_Shift, false);
+		io.AddMouseButtonEvent(0, false);
+		frame();
+		drag(tile(0), assets);
+		Require(located("Assets", "A") && located("Assets/Group", "BC"), "Escape did not restore the selection");
+		open(assets);
+		drag(tile(1), tile(0));
+		open(group);
+		loadZoom(0);
+
+		// In list view, the space after a name selects instead of moving.
+		drag({grid.x + 450, grid.y + 12}, {grid.x + 460, grid.y + 38});
+		Require(located("Assets/Group", "ABC"), "Dragging beside a name moved the asset");
+		drag({grid.x + 30, grid.y + 12}, assets);
+		Require(located("Assets", "AB") && located("Assets/Group", "C"), "List box selection failed");
+		open(assets);
+		click({grid.x + 450, grid.y + 38});
+		click({grid.x + 450, grid.y + 64}, ImGuiMod_Shift);
+		drag({grid.x + 30, grid.y + 38}, {grid.x + 30, grid.y + 12});
+		Require(located("Assets/Group", "ABC"), "Clicking beside a name did not select its row");
+		loadZoom(.25f);
+		open(group);
+		puts("PASS Library box selection, modifiers, Escape and list rows");
 		// A filter changes the order used by range selection and dragging.
 		// The magnifying glass is part of the input's click target.
 		click({grid.x + 36, grid.y - 17});
@@ -314,6 +391,40 @@ namespace
 		ImGui::DestroyContext();
 		EditorProperties::Instance()->codeEditor = nullptr;
 		puts("PASS Library range selection, Ctrl toggle, grid and tree drops, navigation and search");
+	}
+
+	void TestSceneStartup(ProjectFolder& root)
+	{
+		GameBuilder::Settings settings;
+		const std::string main = "Assets/Scenes/Main.sc";
+		const std::string other = "Assets/Levels/Start.sc";
+		Require(Projects::StartupScene(settings, true) == main, "Empty project did not create Main");
+		auto scene = GameFiles::Read(main);
+		auto rows = nlohmann::ordered_json::parse(scene).at("GameObjects");
+		Require(rows.size() == 3 && rows.at(1).at("Name") == "Main Camera" && rows.at(2).at("Name") == "Directional Light",
+			"Missing initial camera or light");
+		Require(GameBuilder::LoadSettings().game.scenes == std::vector<std::string>{main}, "Missing initial build scene");
+		GameFiles::Write(other, scene);
+		settings.game.scenes = {main, other};
+		settings.disabledScenes = {main};
+		Require(Projects::StartupScene(settings, true) == other, "Disabled scene used for startup");
+		GameFiles::Write(Projects::lastSceneFile, main);
+		Require(Projects::StartupScene(settings, true) == main, "Last edited scene was ignored");
+		fs::remove(main);
+		settings.game.scenes.clear();
+		Require(Projects::StartupScene(settings, true) == other && !fs::exists(main), "Existing scene was ignored");
+		Require(!SceneFormat::IsAssetPath("Assets/../Outside.sc") && !SceneFormat::IsAssetPath("Other/Level.sc"),
+			"Scene outside Assets accepted");
+		settings.game.scenes = {other};
+		settings.disabledScenes = {other};
+		GameBuilder::SaveSettings(settings);
+		ProjectManager::FolderSystemUpdate(&root, true);
+		auto error = LibraryFiles::Apply({{&root, "Assets/Levels", &root, "Maps"}}, *ResourceProperties::Instance());
+		Require(error.empty(), "Cannot rename scene folder: " + error);
+		auto moved = GameBuilder::LoadSettings();
+		Require(moved.game.scenes.at(0) == "Assets/Maps/Start.sc" && moved.disabledScenes == moved.game.scenes,
+			"Folder rename lost disabled scene");
+		puts("PASS initial scene, build order, last scene, missing scene fallback and disabled scene folder rename");
 	}
 
 	void TestMoves(ProjectFolder& root)
@@ -461,6 +572,7 @@ int LibraryTest(bool gpu)
 	ProjectManager::Init(root);
 	TestGrid(root);
 	TestMoves(root);
+	TestSceneStartup(root);
 	if (gpu) TestLibraryThumbnails();
 	ProjectManager::CleanUp();
 	fs::current_path(previous);
@@ -516,44 +628,25 @@ void TestModelInputs(const std::string& materialId)
 	}
 	Require(rejected, "Accepted a line as a triangle");
 
-	auto* resource = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
-	auto refs = resource->GetRC();
 	Material probe;
-	nlohmann::JsonData saved;
-	saved.SetString("Name", "Probe");
-	saved.SetString("UUID", LS_UUID::Generate());
-	saved.SetString("Shader Uuid", materialId);
-	saved.data["Uniforms"] = {{{"Name", "authored"}, {"Type", Graphics::Float}, {"Value", .25}}};
-	probe.Load(saved);
-	Require(probe.missingShader == materialId && nlohmann::ordered_json(probe.SerializedUniforms()) == saved.data.at("Uniforms"),
-		"Unresolved material fields lost");
-	auto malformed = saved;
-	malformed.data["Uniforms"].push_back(saved.data["Uniforms"][0]);
-	rejected = false;
-	try
+	probe.Set("albedo", TextureReference{materialId});
+	const auto saved = probe.Save();
+	for (auto broken : {"Shader", "Properties", "Format"})
 	{
-		probe.Load(malformed);
+		auto malformed = saved;
+		malformed.erase(broken);
+		rejected = false;
+		try
+		{
+			probe.Load(malformed);
+		}
+		catch (const std::exception&)
+		{
+			rejected = true;
+		}
+		Require(rejected && probe.Save() == saved, "Failed material load changed live state");
 	}
-	catch (const std::exception&)
-	{
-		rejected = true;
-	}
-	Require(rejected && probe.missingShader == materialId && resource->GetRC() == refs &&
-			nlohmann::ordered_json(probe.SerializedUniforms()) == saved.data.at("Uniforms"),
-		"Failed material load changed live state");
-	ShaderUniform sampler;
-	sampler.name = "texture_albedo";
-	sampler.type = Graphics::Sampler2D;
-	sampler.VariableSetting();
-	nlohmann::JsonData value;
-	value.data = sampler.GetJSON();
-	value.data["Value"] = materialId;
-	sampler.SetJSON(value);
-	Require(sampler.missingTexture == materialId && sampler.GetJSON().at("Value") == materialId, "Wrong texture type lost");
-	value.data["Value"] = "";
-	sampler.SetJSON(value);
-	Require(sampler.missingTexture.empty() && sampler.GetJSON().at("Value") == "", "Explicit clear failed");
-	puts("PASS RND-006/007/008/009 slot gaps, default vertices, topology, rollback and explicit clear");
+	puts("PASS RND-006/007/008/009 slot gaps, default vertices, topology and material rollback");
 }
 
 void TestPrimitives(Application& app)
@@ -563,6 +656,13 @@ void TestPrimitives(Application& app)
 	auto* context = ImGui::CreateContext();
 	ImGui::SetCurrentContext(context);
 	auto& io = ImGui::GetIO();
+	auto restore = [editor](ImGuiContext* temporary)
+	{
+		temporary->IO.BackendRendererUserData = nullptr;
+		ImGui::DestroyContext(temporary);
+		ImGui::SetCurrentContext(editor);
+	};
+	std::unique_ptr<ImGuiContext, decltype(restore)> temporary(context, restore);
 	// Scene resizing registers its framebuffer with the running editor's Vulkan backend.
 	io.BackendRendererUserData = editor->IO.BackendRendererUserData;
 	io.IniFilename = nullptr;
@@ -614,15 +714,45 @@ void TestPrimitives(Application& app)
 	};
 	frame();
 	frame();
+	auto child = [&](const char* name)
+	{
+		for (auto* window : context->Windows)
+		{
+			if (strstr(window->Name, name)) return window;
+		}
+		throw std::runtime_error(name);
+	};
+	auto folderA = EditorHierarchy::AddFolder(scene->root, {}, "First");
+	auto folderB = EditorHierarchy::AddFolder(scene->root, {}, "Second");
+	frame();
+	auto* rows = child("HierarchyRows");
+	const float line = ImGui::GetFrameHeight();
+	const float firstRow = rows->DC.CursorStartPos.y + float(scene->root->children.size() + 1) * line;
+	io.AddMousePosEvent(100, firstRow + line * 1.5f);
+	frame();
+	io.AddMouseButtonEvent(0, true);
+	frame();
+	io.AddMousePosEvent(110, firstRow + line * 1.5f);
+	frame();
+	io.AddMousePosEvent(100, firstRow + 2);
+	frame();
+	frame();
+	io.AddMouseButtonEvent(0, false);
+	frame();
+	Require(EditorHierarchy::Folders(scene->root).begin().key() == folderB, "Folder reorder failed");
+	EditorHierarchy::Dissolve(scene->root, folderA);
+	EditorHierarchy::Dissolve(scene->root, folderB);
+	frame();
 	choose({100, 250}, 0);
 	auto* parent = scene->GetSelectedGO();
 	Require(parent && parent->name == "Cube" && parent->parent == scene->root, "Cannot place root primitive");
 	const auto id = parent->uuid;
-	const auto start = ImGui::FindWindowByName("Hierarchy")->DC.CursorStartPos;
-	const float y = start.y + 6 + 2 * ImGui::GetTextLineHeightWithSpacing();
+	const auto start = child("HierarchyRows")->DC.CursorStartPos;
+	const float height = ImGui::GetFrameHeight();
+	const float y = start.y + (float(scene->root->children.size()) + .5f) * height;
 	for (int i = 0; i < static_cast<int>(std::size(Primitives::shapes)); ++i)
 	{
-		if (i == 1) click({start.x + ImGui::GetStyle().IndentSpacing + 5, y});
+		if (i == 1) click({start.x + height, y});
 		choose({start.x + 80, y}, i);
 		auto* object = scene->GetSelectedGO();
 		Require(object && object->parent == parent && object->name == Primitives::shapes[i].name &&
@@ -632,14 +762,6 @@ void TestPrimitives(Application& app)
 	dragTest = true;
 	frame();
 	frame();
-	auto child = [&](const char* name)
-	{
-		for (auto* window : context->Windows)
-		{
-			if (strstr(window->Name, name)) return window;
-		}
-		throw std::runtime_error(name);
-	};
 	auto* folders = child("Library##Hierarchy");
 	click({folders->DC.CursorStartPos.x + 70, folders->DC.CursorMaxPos.y - 6});
 	const auto grid = child("Library##BoxView")->DC.CursorStartPos;
@@ -657,9 +779,7 @@ void TestPrimitives(Application& app)
 	Require(dropped && dropped != parent && dropped->name == "Cube" && dropped->parent == scene->root &&
 			!dropped->HasChildren(),
 		"Library drop did not place a primitive");
-	io.BackendRendererUserData = nullptr;
-	ImGui::DestroyContext(context);
-	ImGui::SetCurrentContext(editor);
+	temporary.reset();
 	auto settings = GameBuilder::LoadSettings();
 	const auto& path = settings.game.scenes.at(0);
 	Require(app.scene->SaveScene(path) && app.scene->LoadScene(path), "Cannot reload primitive scene");
@@ -667,8 +787,8 @@ void TestPrimitives(Application& app)
 	Require(parent && parent->children.size() == std::size(Primitives::shapes), "Lost primitive children");
 	for (auto* object : parent->children)
 	{
-		auto* surface = object->GetComponent<ComponentMaterial>(MATERIAL);
-		Require(surface && surface->material && object->GetComponent(MESH_RENDERER), "Missing primitive components");
+		auto* surface = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		Require(surface && surface->GetSharedMaterial() && surface->Resource(), "Missing primitive components");
 	}
 	const auto copy = Projects::Duplicate(fs::current_path(), fs::temp_directory_path() / ("Lightsteam-Copy-" + LS_UUID::Generate()), "Copy");
 	Projects::PrepareEditor(copy);
@@ -678,7 +798,7 @@ void TestPrimitives(Application& app)
 	}
 	fs::remove_all(copy);
 	Require(fs::is_regular_file(GameBuilder::Build(settings)), "Primitive export failed");
-	TestModelInputs(parent->GetComponent<ComponentMaterial>(MATERIAL)->material->uuid);
+	TestModelInputs(parent->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->MaterialId());
 	auto* a = parent->children[0];
 	auto* b = parent->children[1];
 	for (auto* child : parent->children)

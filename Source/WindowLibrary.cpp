@@ -9,6 +9,7 @@
 #include "ProjectCatalog.h"
 #include "ProjectFolder.h"
 #include "ProjectManager.h"
+#include "ResourceTexture.h"
 
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
@@ -79,10 +80,10 @@ void WindowLibrary::Update()
 		RenameDialog();
 
 		// Commit only after the tree and grid have released their iterators.
-		if (pendingDelete)
+		if (!pendingDelete.empty())
 		{
-			ProjectHistory::current->RequestDelete(pendingDelete->path);
-			pendingDelete = nullptr;
+			if (ProjectHistory::current) ProjectHistory::current->RequestDelete(pendingDelete);
+			pendingDelete.clear();
 		}
 
 		if (dropFolder)
@@ -183,6 +184,7 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 			return {.canOpen = true,
 				.canCreate = true,
 				.canRename = true,
+				.canDelete = true,
 				.canDrag = true};
 
 		case FileType::Script:
@@ -217,9 +219,14 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 				.canDelete = true,
 				.canDrag = true};
 
+		case FileType::Scene:
+			return {.canOpen = true,
+				.canRename = true,
+				.canDelete = true,
+				.canDrag = true};
+
 		case FileType::Mesh:
 		case FileType::Texture:
-		case FileType::Scene:
 
 		case FileType::Unknown:
 			return {
@@ -243,6 +250,7 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 	search.clear();
 	gridDirty = true;
 	ClearSelection();
+	box = {};
 	scrollToTop = true;
 	revealCurrent = true;
 }
@@ -291,6 +299,9 @@ void WindowLibrary::OpenEntry(const Entry& entry)
 	{
 		case FileType::Folder:
 			nextFolder = &entry.folder;
+			break;
+		case FileType::Scene:
+			if (ProjectHistory::current) ProjectHistory::current->Switch(entry.Path());
 			break;
 		case FileType::Script:
 			ScriptUI::Open(entry.Path());
@@ -346,6 +357,12 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 	// Detach live references now. ModuleResources releases the resource next frame.
 	resource->PlanDelete();
 	resInstance->planDeleteLib.push_back(resource);
+}
+
+bool WindowLibrary::DeletePressed() const
+{
+	return !currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && !box.active && !ImGui::GetIO().WantTextInput &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && ImGui::IsKeyPressed(ImGuiKey_Delete, false);
 }
 
 #pragma endregion
@@ -443,7 +460,7 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 
 #pragma region Right-click menu
 
-void WindowLibrary::RightClickMenu(const Entry& entry)
+void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 {
 	constexpr auto flags = ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverExistingPopup;
 	const bool open = entry.type == FileType::Background
@@ -464,24 +481,32 @@ void WindowLibrary::RightClickMenu(const Entry& entry)
 		gridDirty = true;
 	}
 
+	if (entry.type == FileType::Texture && entry.item && !entry.folder.ReadOnly())
+	{
+		auto* texture = dynamic_cast<ResourceTexture*>(FindResource(*entry.item));
+		if (texture && ImGui::MenuItem("Linear data (normal maps, masks)", nullptr, texture->linear, !ScriptUI::Scene().Playing()))
+		{
+			texture->SetLinear(!texture->linear);
+		}
+	}
+
 	if (options.canOpen || options.canCreate || options.canExpand) ImGui::Separator();
 	DrawPathActions(entry);
 
-	const bool renameable = options.canRename && (entry.item || entry.folder.parent);
-	if (renameable || options.canDelete) ImGui::Separator();
+	const bool root = !entry.item && !entry.folder.parent;
+	const bool renameable = options.canRename && !root;
+	const bool deletable = options.canDelete && !root;
+	if (renameable || deletable) ImGui::Separator();
 	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::Scene().Playing()))
 	{
 		BeginRename(entry);
 	}
 
-	if (options.canDelete)
+	if (deletable && ImGui::MenuItem("Delete", "Del", false, !ScriptUI::Scene().Playing()))
 	{
-		const bool script = entry.type == FileType::Script;
-		const bool canDelete = !ScriptUI::Scene().Playing() && (script || FindResource(*entry.item));
-		if (ImGui::MenuItem(script ? "Delete..." : "Delete", nullptr, false, canDelete))
-		{
-			pendingDelete = entry.item;
-		}
+		// Opening the menu on a tile also selects it. The tree has no selection of its own.
+		if (tree) pendingDelete = {entry.Path()};
+		else pendingDelete.assign(selected.begin(), selected.end());
 	}
 	ImGui::EndPopup();
 }

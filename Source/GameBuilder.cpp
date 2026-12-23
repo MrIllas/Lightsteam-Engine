@@ -12,7 +12,9 @@
 #include "LSUUID.h"
 #include "MeshRenderer.h"
 #include "MeshImporter.h"
-#include "ShaderUniform.h"
+#include "Material.h"
+#include "ShaderManager.h"
+#include "TextureLease.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -27,13 +29,13 @@ namespace
 {
 	constexpr auto settingsFile = "BuildSettings.json";
 
-	fs::path ProjectFile(const std::string& path, const fs::path& folder)
+	fs::path ProjectFile(const fs::path& path, const fs::path& folder)
 	{
 		auto file = fs::weakly_canonical(path);
 		auto relative = file.lexically_relative(fs::canonical(folder));
 		if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(file))
 		{
-			throw std::runtime_error("Missing or invalid " + folder.string() + " file: " + path);
+			throw std::runtime_error("Missing or invalid " + folder.string() + " file: " + path.string());
 		}
 		return file;
 	}
@@ -42,13 +44,14 @@ namespace
 	{
 		Type type;
 		std::string source, project, name, version, model;
+		bool linear = false;
 	};
 
 	class Exporter
 	{
 		GameArchive archive;
 		std::map<std::string, Asset> assets;
-		std::map<std::string, Graphics::Program> programs;
+		std::map<std::string, CompiledShader> shaders, builtinShaders;
 		Json database = Json::object();
 		const Authoring::Project* scripting = nullptr;
 		std::set<std::string> packingPrefabs;
@@ -90,7 +93,7 @@ namespace
 					auto type = meta.at("Type").get<Type>();
 					if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT || IsEditorDocument(type)) continue;
 					auto id = meta.at("UUID").get<std::string>();
-					RegisterAsset(id, {type, source.generic_string(), meta.at("Project Filepath"), meta.value("Name", ""), meta.value("Version", ""), ""});
+					RegisterAsset(id, {type, source.generic_string(), meta.at("Project Filepath"), meta.value("Name", ""), meta.value("Version", ""), "", meta.value("Linear", false)});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -131,13 +134,36 @@ namespace
 									throw std::runtime_error("Invalid model for mesh " + id);
 								}
 							}
+							Include(c.value("Material Uuid", ""), Type::MATERIAL);
 							break;
 						}
-						case MATERIAL: Include(c.value("Material Uuid", ""), Type::MATERIAL); break;
 						case TESTING: Include(c.value("Texture Uuid", ""), Type::TEXTURE); break;
 					}
 				}
 			}
+		}
+
+		// Includes what the material uses and rejects values that its shader cannot accept.
+		std::string PackMaterial(const std::string& source)
+		{
+			Material material;
+			material.Load(Json::parse(source));
+			const auto& shaderId = material.ShaderId();
+			const auto builtins = ShaderManager::Builtins();
+			auto builtin = std::ranges::find_if(builtins, [&](auto& entry) { return shaderId == entry.name; });
+			if (builtin == builtins.end()) Include(shaderId, Type::SHADER);
+			else builtinShaders.try_emplace(shaderId, Shader::Compile(builtin->source, builtin->name));
+			const auto& shader = builtin == builtins.end() ? shaders.at(shaderId) : builtinShaders.at(shaderId);
+			for (auto& [name, value] : material.Values())
+			{
+				auto property = std::ranges::find(shader.properties, name, &ShaderProperty::name);
+				// Values for another shader stay in the asset but have no use in the game.
+				if (property == shader.properties.end()) continue;
+				if (!ShaderValues::Accepts(property->type, value)) throw std::runtime_error("Material property type mismatch for " + name);
+				auto* texture = std::get_if<TextureReference>(&value);
+				if (texture && !TextureLease::IsBuiltin(texture->id)) Include(texture->id, Type::TEXTURE);
+			}
+			return material.Save().dump();
 		}
 
 		void Include(const std::string& id, Type required)
@@ -190,35 +216,18 @@ namespace
 					case Type::MATERIAL:
 					{
 						path = "Materials/" + id + ".material";
-						auto material = Json::parse(bytes);
-						auto shader = material.value("Shader Uuid", "");
-						Include(shader, Type::SHADER);
-						std::set<std::string> names;
-						for (auto& u : material.at("Uniforms"))
-						{
-							auto name = u.at("Name").get<std::string>();
-							if (u.at("Type") == Graphics::Sampler2D) Include(u.at("Value"), Type::TEXTURE);
-							ShaderUniform::Validate(u);
-							if (!names.insert(name).second) throw std::runtime_error("Duplicate uniform " + name);
-							if (!shader.empty())
-							{
-								for (auto& f : programs.at(shader).uniforms)
-								{
-									if (f.name == name && u.at("Type") != f.type)
-									{
-										throw std::runtime_error("Uniform type mismatch for " + name + " in " + assets.at(shader).source);
-									}
-								}
-							}
-						}
-						bytes = material.dump();
+						bytes = PackMaterial(bytes);
 						break;
 					}
 					case Type::SHADER:
+					{
 						path = "Shaders/" + id + ".lssbin";
-						bytes = Shader::CompileForPlayer(GameFiles::Read(ProjectFile(asset.source, "Assets")));
-						programs.emplace(id, Shader::DecodeProgram(bytes));
+						auto shader = Shader::Compile(GameFiles::Read(ProjectFile(asset.source, "Assets")), asset.source);
+						asset.name = shader.name;
+						bytes = Shader::Encode(shader);
+						shaders.emplace(id, std::move(shader));
 						break;
+					}
 					case Type::TEXTURE:
 						path = "Textures/" + id + ".dds";
 						if (bytes.size() < 128 || !bytes.starts_with("DDS ")) throw std::runtime_error("Invalid DDS.");
@@ -228,6 +237,7 @@ namespace
 				archive.Add(path, bytes);
 				database[id] = {{"type", asset.type}, {"path", path}, {"name", asset.name},
 					{"version", asset.version}, {"model", asset.model}};
+				if (asset.linear) database[id]["linear"] = true;
 			}
 			catch (const std::exception& e)
 			{
@@ -254,8 +264,8 @@ namespace
 			{
 				try
 				{
-					auto file = ProjectFile(path, "Project/Scenes");
-					if (file.extension() != ".sc") throw std::runtime_error("Expected a .sc scene.");
+					if (!SceneFormat::IsAssetPath(path)) throw std::runtime_error("Expected a .sc scene inside Assets.");
+					const auto file = ProjectFile(std::u8string(path.begin(), path.end()), "Assets");
 					auto scene = Json::parse(GameFiles::Read(file));
 					Prefabs::Refresh(scene.at("GameObjects"), true, prefabSource);
 					SceneFormat::Validate(scene, true);
@@ -266,7 +276,7 @@ namespace
 					if (!result.ok) throw std::runtime_error(result.Message());
 					Collect(scene.at("GameObjects"));
 					Prefabs::StripLinks(scene.at("GameObjects"));
-					auto name = "Scenes/" + file.filename().generic_string();
+					auto name = "Scenes/" + path.substr(path.find_last_of('/') + 1);
 					if (!paths.insert(name).second) throw std::runtime_error("Duplicate scene filename.");
 					archive.Add(name, scene.dump());
 					path = name;
@@ -289,23 +299,22 @@ namespace
 				Include(id, Type::UNKNOWN);
 			}
 			Json requirements = {{"vulkan", "1.3"}};
-			auto describe = [&](const std::string& path, const Graphics::Program& program)
+			auto describe = [&](const std::string& path, const CompiledShader& shader)
 			{
-				auto r = Graphics::ValidateProgram(program);
-				requirements["programs"][path] = {{"shaderFloat64", r.shaderFloat64},
-					{"uniformBlockBytes", r.uniformBlockBytes}, {"sampledImages", r.sampledImages}};
+				requirements["programs"][path] = {{"uniformBlockBytes", shader.program.blockSize},
+					{"sampledImages", shader.program.textures.size()}};
 			};
-			for (auto& [id, program] : programs)
+			for (auto& [id, shader] : shaders)
 			{
-				describe(database.at(id).at("path").get<std::string>(), program);
+				describe(database.at(id).at("path").get<std::string>(), shader);
 			}
-			auto builtin = [&](const std::string& path, const Graphics::Program& program)
+			for (auto& builtin : ShaderManager::Builtins())
 			{
-				describe(path, program);
-				archive.Add(path, Shader::PackProgram(program));
-			};
-			builtin("Shaders/Base.lssbin", Graphics::Compile(InEngineShaders::baseVertex, InEngineShaders::baseFragment));
-			builtin("Shaders/Gizmos.lssbin", Graphics::Compile(InEngineShaders::gizmoVertex, InEngineShaders::gizmoFragment));
+				if (!builtin.package) continue;
+				const auto shader = Shader::Compile(builtin.source, builtin.name);
+				describe(builtin.package, shader);
+				archive.Add(builtin.package, Shader::Encode(shader));
+			}
 			archive.Add("ResourceDatabase.json", database.dump());
 			archive.Finish();
 			Json manifest = game;

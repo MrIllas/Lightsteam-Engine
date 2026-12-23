@@ -4,7 +4,6 @@
 #include "ModuleAI.h"
 #include <ImGui/imgui_internal.h>
 #include <algorithm>
-#include <array>
 #include <format>
 
 using namespace Ember;
@@ -14,20 +13,7 @@ namespace
 	constexpr const char* popupName = "##context";
 	constexpr uint64_t thresholds[] = {16000, 32000, 64000, 100000, 200000, 400000};
 	constexpr size_t kinds = size_t(ContextKind::Count);
-
-	// Ordered so that neighbors stay distinct with color vision deficiencies.
-	constexpr std::array<ImU32, kinds> darkColors =
-		{
-			IM_COL32(0x33, 0x8C, 0xED, 255), IM_COL32(0xE7, 0x66, 0x24, 255),
-			IM_COL32(0x00, 0xA8, 0x88, 255), IM_COL32(0xD2, 0x8E, 0x05, 255),
-			IM_COL32(0xE2, 0x4D, 0x8B, 255), IM_COL32(0x0A, 0xAC, 0x23, 255),
-			IM_COL32(0x98, 0x87, 0xEF, 255), IM_COL32(0xEB, 0x62, 0x63, 255)};
-	constexpr std::array<ImU32, kinds> lightColors =
-		{
-			IM_COL32(0x25, 0x7D, 0xE0, 255), IM_COL32(0xF4, 0x72, 0x30, 255),
-			IM_COL32(0x00, 0xB8, 0x94, 255), IM_COL32(0xF2, 0xA6, 0x00, 255),
-			IM_COL32(0xEE, 0x7F, 0xAC, 255), IM_COL32(0x00, 0x8A, 0x17, 255),
-			IM_COL32(0x6A, 0x4C, 0xE2, 255), IM_COL32(0xEC, 0x46, 0x47, 255)};
+	static_assert(kinds <= EditorTheme::SeriesColors);
 
 	struct Segment
 	{
@@ -43,9 +29,7 @@ namespace
 
 	ImU32 KindColor(ContextKind kind)
 	{
-		const ImVec4& background = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg);
-		const bool light = background.x + background.y + background.z > 1.5f;
-		return (light ? lightColors : darkColors)[size_t(kind)];
+		return EditorTheme::SeriesColor(size_t(kind), ImGuiCol_PopupBg);
 	}
 
 	std::string Percent(uint64_t tokens, uint64_t window)

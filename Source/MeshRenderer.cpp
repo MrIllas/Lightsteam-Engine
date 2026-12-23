@@ -3,13 +3,6 @@
 
 #include "MeshImporter.h"
 
-#include "Shader.h"
-#include "Material.h"
-#include "ShaderUniform.h"
-
-#include "ModuleCamera3D.h"
-#include "ModuleRenderer3D.h"
-
 namespace
 {
 	Graphics::Handle UploadLines(const std::vector<float3>& points)
@@ -55,71 +48,15 @@ MeshRenderer::~MeshRenderer()
 	CleanNormals();
 }
 
-void MeshRenderer::LiteDraw(Material* material, float4x4 model, const CameraMatrices& camera)
+std::vector<Graphics::Handle> MeshRenderer::DebugGeometry(Debug_Normals normals)
 {
-	DrawMesh(material, camera, model);
-}
-
-void MeshRenderer::FullDraw(Material* material, Shader* debugShader, float4x4 model, const CameraMatrices& camera, Debug_Normals normals)
-{
-	DrawMesh(material, camera, model);
-
-	// Debug
-	debugShader->Use();
-	debugShader->SetMat4("Projection", &camera.projection.v[0][0]);
-	debugShader->SetMat4("View", &camera.view.v[0][0]);
-	debugShader->SetMat4("Model", &model.v[0][0]);
-
-	if (normals != Debug_Normals::OFF) DrawNormals(debugShader, normals);
-
-	DrawBBox(debugShader);
-}
-
-void MeshRenderer::DrawMesh(Material* material, const CameraMatrices& camera, float4x4 model)
-{
-	if (material == nullptr || material->GetShader() == nullptr) return;
-	if (geometry)
-	{
-		Shader* shader = material->GetShader();
-		shader->Use();
-
-		// Must have uniforms
-		shader->SetMat4("Projection", &camera.projection.v[0][0]);
-		shader->SetMat4("View", &camera.view.v[0][0]);
-		shader->SetMat4("Model", &model.v[0][0]);
-
-		for (int i = 0; i < material->uniforms.size(); ++i)
-		{
-			if (material->uniforms[i]->name == "Projection" || material->uniforms[i]->name == "View" || material->uniforms[i]->name == "Model") continue;
-			material->uniforms[i]->Update(shader);
-		}
-
-		shader->Draw(geometry, false);
-	}
-}
-
-void MeshRenderer::DrawNormals(Shader* shader, Debug_Normals normals)
-{
-	// Uploaded on first use, so players never carry debug geometry
-	if (!vertexNormals) CreateNormals();
-
-	if (normals == Debug_Normals::VERTEX || normals == Debug_Normals::BOTH)
-	{
-
-		shader->Draw(vertexNormals, true);
-	}
-
-	if (normals == Debug_Normals::FACE || normals == Debug_Normals::BOTH)
-	{
-
-		shader->Draw(faceNormals, true);
-	}
-}
-
-void MeshRenderer::DrawBBox(Shader* shader)
-{
+	std::vector<Graphics::Handle> lines;
+	if (normals != Debug_Normals::OFF && !vertexNormals) CreateNormals();
+	if (normals == Debug_Normals::VERTEX || normals == Debug_Normals::BOTH) lines.push_back(vertexNormals);
+	if (normals == Debug_Normals::FACE || normals == Debug_Normals::BOTH) lines.push_back(faceNormals);
 	if (!bounds) CreateBoundingBox();
-	shader->Draw(bounds, true);
+	lines.push_back(bounds);
+	return lines;
 }
 
 void MeshRenderer::CreateNormals(float magnitude)
@@ -198,17 +135,6 @@ void MeshRenderer::CleanNormals()
 	Graphics::Destroy(faceNormals);
 	vertexNormals = faceNormals = 0;
 }
-
-void MeshRenderer::SetShader(Shader* shader)
-{
-	this->shader = shader;
-}
-
-void MeshRenderer::SetDebugShader(Shader* shader)
-{
-	this->debugShader = shader;
-}
-#pragma endregion Getters and Setters
 
 Vertex::Vertex()
 {

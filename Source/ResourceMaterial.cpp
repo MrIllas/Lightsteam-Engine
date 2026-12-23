@@ -1,11 +1,8 @@
 #include "ResourceMaterial.h"
 #include "GameConfig.h"
-
-#include "JsonUtils.h"
-#include <fstream>
-#include <memory>
-#include "ComponentMaterial.h"
 #include "Material.h"
+
+#include <stdexcept>
 
 ResourceMaterial::ResourceMaterial(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MATERIAL)
 {
@@ -15,127 +12,78 @@ ResourceMaterial::~ResourceMaterial()
 {
 }
 
-void ResourceMaterial::CleanInstance()
-{
-	if (componentRef != nullptr)
-	{
-		componentRef->clear();
-		RELEASE(componentRef);
-	}
-
-	if (material != nullptr)
-	{
-		LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading material '%s' from memory!", projectFile.c_str());
-		RELEASE(material);
-	}
-}
-
-void ResourceMaterial::PlanDelete()
-{
-	if (componentRef == nullptr) return;
-	for (int i = 0; i < componentRef->size(); ++i)
-	{
-		componentRef->at(i)->missingMaterial = uuid;
-		componentRef->at(i)->material = nullptr;
-		componentRef->at(i) = nullptr;
-	}
-	componentRef->clear();
-}
-
-void ResourceMaterial::ImportToProject(Material* material)
+void ResourceMaterial::ImportToProject()
 {
 	SetName(ProjectManager::GetFilename(assetsFile));
-	std::string projectDir = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
-	// A missing cache must preserve the authored shader and texture references.
-	if (!material && ProjectManager::Exists(assetsFile))
+	try
 	{
-		std::ifstream source(assetsFile, std::ios::binary);
-		if (!source)
-		{
-			LOG(LOG_TYPE::ERRO, "Cannot read material '%s'", assetsFile.c_str());
-			return;
-		}
-		if (source.peek() != std::char_traits<char>::eof())
-		{
-			auto data = nlohmann::ordered_json::parse(source, nullptr, false);
-			if (!data.is_object())
-			{
-				LOG(LOG_TYPE::ERRO, "Invalid material '%s'", assetsFile.c_str());
-				return;
-			}
-			data["UUID"] = uuid;
-			ProjectManager::SaveJSON(projectDir, data.dump(4));
-			SetProjectFile(projectDir);
-			return;
-		}
+		const auto path = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
+		const auto source = GameFiles::Read(assetsFile);
+		Material staged(name);
+		// An empty file becomes a default material.
+		if (!source.empty()) staged.Load(nlohmann::ordered_json::parse(source));
+		staged.uuid = uuid;
+		staged.name = name;
+		const auto text = staged.Save().dump(4);
+		GameFiles::Write(path, text);
+		if (source.empty()) GameFiles::Replace(assetsFile, text);
+		SetProjectFile(path);
+		problem.clear();
 	}
-	std::unique_ptr<Material> staged(material);
-	if (!staged)
+	catch (const std::exception& e)
 	{
-		staged = std::make_unique<Material>(name);
-		staged->SetDefaultShader(nullptr);
+		problem = e.what();
+		LOG(LOG_TYPE::ERRO, "Could not import material '%s': %s", assetsFile.c_str(), e.what());
 	}
-	staged->uuid = uuid;
-	staged->Save(projectDir);
-	staged->Save(assetsFile);
-	SetProjectFile(projectDir);
 }
 
-void ResourceMaterial::ImportFromProject(ComponentMaterial* component)
+void ResourceMaterial::Read(Material& target) const
 {
-	if (material)
+	if (projectFile.empty()) throw std::runtime_error(problem.empty() ? "The material is not imported." : problem);
+	target.Load(nlohmann::ordered_json::parse(GameFiles::Load(projectFile)));
+	target.uuid = uuid;
+	if (!name.empty()) target.name = name;
+}
+
+std::shared_ptr<Material> ResourceMaterial::Get()
+{
+	if (auto loaded = material.lock()) return loaded;
+	try
 	{
-		SetMaterialToComponent(component);
-		return;
+		auto next = std::make_shared<Material>();
+		Read(*next);
+		material = next;
+		problem.clear();
+		return next;
 	}
-	auto source = GameFiles::Load(projectFile);
-	nlohmann::JsonData data;
-	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
-	if (!data.data.is_object())
+	catch (const std::exception& e)
 	{
-		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", projectFile.c_str());
-		return;
+		problem = e.what();
+		LOG(LOG_TYPE::ERRO, "Could not load material '%s': %s", name.c_str(), e.what());
+		return nullptr;
 	}
-	auto next = std::make_unique<Material>();
-	next->Load(data);
-	next->uuid = uuid;
-	if (!componentRef) componentRef = new std::vector<ComponentMaterial*>();
-	componentRef->reserve(componentRef->size() + 1);
-	material = next.release();
-	SetMaterialToComponent(component);
 }
 
-void ResourceMaterial::SetMaterialToComponent(ComponentMaterial* component)
+void ResourceMaterial::Store()
 {
-	if (!componentRef) componentRef = new std::vector<ComponentMaterial*>();
-	if (std::find(componentRef->begin(), componentRef->end(), component) != componentRef->end()) return;
-	componentRef->push_back(component);
-	component->material = material;
-	IncreaseRC();
+	auto loaded = material.lock();
+	if (!loaded) return;
+	if (!Editable()) throw std::runtime_error("Materials in Packages are read-only. Create a material in Assets.");
+	const auto text = loaded->Save().dump(4);
+	GameFiles::Write(projectFile, text);
+	GameFiles::Replace(assetsFile, text);
 }
 
-void ResourceMaterial::RemoveMaterialFromComponent(ComponentMaterial* component)
+void ResourceMaterial::Reload()
 {
-	if (!componentRef) return;
-	auto it = std::find(componentRef->begin(), componentRef->end(), component);
-
-	if (it != componentRef->end())
+	auto loaded = material.lock();
+	if (!loaded) return;
+	try
 	{
-		componentRef->erase(it);
+		Read(*loaded);
 	}
-	else return;
-
-	DecreaseRC();
+	catch (const std::exception& e)
+	{
+		LOG(LOG_TYPE::ERRO, "Could not reload material '%s': %s", name.c_str(), e.what());
+	}
 }
-
-#pragma region Save&Load
-nlohmann::JsonData ResourceMaterial::SaveUnique(nlohmann::JsonData data)
-{
-
-	return data;
-}
-
-void ResourceMaterial::LoadUnique(nlohmann::JsonData data)
-{
-}
-#pragma endregion

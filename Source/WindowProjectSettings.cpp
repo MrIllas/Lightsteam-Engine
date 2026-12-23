@@ -2,6 +2,7 @@
 #include "Authoring.h"
 #include "EditorTheme.h"
 #include "ModuleScene.h"
+#include "SceneFormat.h"
 #include "ModuleResources.h"
 #include "ImGuiUtilities.h"
 #include "misc/cpp/imgui_stdlib.h"
@@ -175,7 +176,7 @@ void WindowProjectSettings::Choose(const std::string& action)
 	if (!dialog.empty()) return;
 	dialog = action;
 	IGFD::FileDialogConfig config;
-	config.path = "Project/Scenes";
+	config.path = fs::is_directory("Assets/Scenes") ? "Assets/Scenes" : "Assets";
 	const char* filter = ".sc";
 	if (action == "Output folder")
 	{
@@ -206,10 +207,12 @@ void WindowProjectSettings::HandleDialog()
 			else if (dialog == "Application icon") settings.icon = picker->GetFilePathName();
 			else
 			{
-				auto path = fs::relative(picker->GetFilePathName()).generic_string();
-				if (!path.starts_with("Project/Scenes/") || !path.ends_with(".sc"))
+				const auto selected = picker->GetFilePathName();
+				const auto relative = fs::relative(std::u8string(selected.begin(), selected.end())).generic_u8string();
+				const std::string path(relative.begin(), relative.end());
+				if (!SceneFormat::IsAssetPath(path))
 				{
-					throw std::runtime_error("Choose a .sc file inside Project/Scenes.");
+					throw std::runtime_error("Choose a .sc file inside Assets.");
 				}
 				if (dialog == "Add Scene") AddScene(path);
 				else if (dialog == "Open Scene") ProjectHistory::current->Switch(path);

@@ -5,6 +5,7 @@
 #include "EmberWindows.h"
 #include "EmberApprovals.h"
 #include "EmberPricing.h"
+#include "EmberUsage.h"
 #include <atomic>
 #include <filesystem>
 #include <map>
@@ -83,7 +84,10 @@ public:
 	std::string Save(Ember::Profile& draft, const std::string& newKey, bool clearKey, bool activate = false);
 	void RememberModels(const Ember::Profile& source, std::shared_ptr<const Ember::Models> models);
 	std::string Remove(const std::string& id);
-	Ember::Usage GetUsage(Ember::Provider provider, const std::string& model) const;
+	// Records the usage of later requests in this file.
+	void OpenUsage(const std::filesystem::path& file);
+	const Ember::UsageLog& GetUsage() const { return usage; }
+	const std::string& UsageError() const { return usageError; }
 	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const { return catalog.Find(provider); }
 
 	Ember::Job Test(const Ember::Profile& draft, const std::string& newKey = {}, bool clearKey = false);
@@ -121,8 +125,8 @@ private:
 	std::vector<Worker> workers;
 	std::filesystem::path directory;
 	std::string status, revision;
-	using Totals = std::map<std::string, std::map<std::string, Ember::Usage>>;
-	Totals totals;
+	Ember::UsageLog usage;
+	std::string usageError;
 	const Ember::Profile* Find(const std::string& id) const;
 	std::string Commit(Settings next, const Ember::Profile* changed = nullptr,
 		const std::string& newKey = {}, bool clearKey = false);

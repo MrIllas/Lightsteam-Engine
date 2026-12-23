@@ -15,22 +15,26 @@
 #include "ModuleResources.h"
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"
-#include "ComponentMaterial.h"
+#include "ComponentLight.h"
+#include "ComponentScript.h"
+#include "EmberMaterials.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Gizmos/Gizmos.h"
-#include "Material.h"
 #include "MeshImporter.h"
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
+#include "ResourceTexture.h"
+#include "Primitives.h"
 #include "ShaderManager.h"
-#include "ShaderUniform.h"
 #include "BaseShaders.h"
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
+#include "MathGeoLib/include/Math/MathFunc.h"
 #include <algorithm>
-#include <cmath>
+#include <array>
+#include <chrono>
 #include "ProjectHistory.h"
 
 using Ember::Json;
@@ -61,7 +65,7 @@ namespace
 	{
 		const bool package = value.starts_with("Packages/");
 		Require(!package || readPackages, "Packages contains read-only engine resources. Use a path in Assets.");
-		Require((package || value.starts_with(scene ? "Project/Scenes/" : "Assets/")) &&
+		Require((package || value.starts_with("Assets/")) &&
 				value.find_first_of("\\:\0", 0, 3) == value.npos && !value.contains("//"),
 			"Invalid project path.");
 		auto path = Projects::FromUtf8(value);
@@ -73,7 +77,7 @@ namespace
 			auto attr = GetFileAttributesW(current.c_str());
 			Require(attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_REPARSE_POINT), "Linked paths are not supported.");
 		}
-		if (scene) Require(path.extension() == ".sc", "Expected a .sc file in Project/Scenes.");
+		if (scene) Require(path.extension() == ".sc", "Expected a .sc file in Assets.");
 		else Require(_wcsicmp(path.extension().c_str(), L".meta") != 0, "Asset metadata is managed by the editor.");
 		return path;
 	}
@@ -119,24 +123,76 @@ namespace
 		auto name = GetField(args, "component");
 		if (name == "transform") return TRANSFORM;
 		if (name == "mesh") return MESH_RENDERER;
-		if (name == "material") return MATERIAL;
+		if (name == "light") return LIGHT;
 		if (name == "camera") return CAMERA;
-		throw std::runtime_error("Expected transform, mesh, material or camera.");
+		throw std::runtime_error("Expected transform, mesh, light or camera. Assign materials to a mesh with bind_asset.");
 	}
 
-	Json Hierarchy(GameObject* root, const std::string& selected)
+	Json FolderPath(GameObject* owner, std::string folder)
 	{
+		Json path = Json::array();
+		const auto& folders = EditorHierarchy::Folders(owner);
+		while (folders.contains(folder))
+		{
+			const auto& item = folders.at(folder);
+			path.push_back(item.at("name").get<std::string>());
+			folder = item.at("parent");
+		}
+		std::reverse(path.begin(), path.end());
+		return path;
+	}
+
+	std::string ResolveFolder(GameObject* owner, const Json& args)
+	{
+		auto& tree = EditorProperties::Instance()->hierarchy;
+		Require(!tree.Locked(owner), "The parent is locked. Ask the user to unlock it.");
+		if (!args.contains("folder")) return {};
+		std::string parent;
+		for (auto& item : args.at("folder"))
+		{
+			auto name = item.get<std::string>();
+			std::string found;
+			for (auto& [id, folder] : EditorHierarchy::Folders(owner).items())
+			{
+				if (folder.at("parent") != parent || folder.at("name") != name) continue;
+				Require(found.empty(), "Ambiguous folder path. Inspect hierarchy before editing.");
+				found = id;
+			}
+			if (found.empty()) found = EditorHierarchy::AddFolder(owner, parent, name);
+			Require(!tree.locked.contains(EditorHierarchy::Key(owner, found)), "The folder is locked. Ask the user to unlock it.");
+			parent = found;
+		}
+		return parent;
+	}
+
+	Json Hierarchy(GameObject* root, const std::string& selected, const Json& args)
+	{
+		auto& tree = EditorProperties::Instance()->hierarchy;
 		Json nodes = Json::array();
+		const bool overview = args.value("overview", false);
+		auto* parent = args.contains("parent") ? Object(root, GetField(args, "parent")) : nullptr;
 		auto visit = [&](auto& self, GameObject* o) -> void
 		{
-			nodes.push_back({{"id", o->uuid}, {"name", o->name}, {"parent", o->parent ? o->parent->uuid : ""},
-				{"active", o->active}, {"selected", o->uuid == selected}});
-			for (auto child : o->children)
+			Json row = {{"id", o->uuid}, {"name", o->name}, {"parent", o->parent ? o->parent->uuid : ""},
+				{"active", o->active}, {"selected", o->uuid == selected}};
+			if (tree.Locked(o)) row["locked"] = true;
+			auto folder = EditorHierarchy::Folder(o);
+			if (!folder.empty()) row["folder"] = FolderPath(o->parent, folder);
+			for (auto& [id, data] : EditorHierarchy::Folders(o).items())
 			{
+				row["folders"].push_back({{"path", FolderPath(o, id)}, {"color", data.at("color").get<int>()},
+					{"locked", tree.Inherited(o, id, tree.locked)}});
+				if (overview && row["folders"].size() >= 12) break;
+			}
+			nodes.push_back(std::move(row));
+			if (parent && o != parent) return;
+			for (auto* child : o->children)
+			{
+				if (overview && nodes.size() >= 12) break;
 				self(self, child);
 			}
 		};
-		visit(visit, root);
+		visit(visit, parent ? parent : root);
 		return nodes;
 	}
 
@@ -158,86 +214,41 @@ namespace
 			return asset;
 		}
 
-		const auto type = kind == "material" ? RESOURCE_TYPE::MATERIAL : RESOURCE_TYPE::SHADER;
-		for (auto* resource : pool->GetResourcePool<Resource>(type))
-		{
-			if (resource->GetAssetsFile() == asset) return resource->GetUUID();
-		}
-		return asset;
+		return kind == "material" ? EmberMaterials::FindMaterial(asset).GetUUID() : EmberMaterials::FindShader(asset);
 	}
 
 	Json EditMaterial(GameObject* go, const Ember::Step& step)
 	{
 		auto& args = step.args;
 		auto* pool = ResourceProperties::Instance();
-		auto* cm = go->GetComponent<ComponentMaterial>(MATERIAL);
-		if (step.action == "bind_asset")
+		auto* renderer = go->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		Require(renderer, "Add a mesh component first.");
+		if (step.action == "material")
 		{
-			auto kind = GetField(args, "component");
-			auto id = ResolveAsset(GetField(args, "asset"), kind);
-			if (kind == "mesh")
-			{
-				auto* renderer = go->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-				Require(renderer && pool->Find<ResourceMesh>(id.c_str()), "Select a mesh resource and a Mesh Renderer.");
-				renderer->AssignMesh(id);
-			}
-			else if (kind == "material")
-			{
-				auto* selected = pool->Find<ResourceMaterial>(id.c_str());
-				Require(cm && selected, "Select a material resource and a Material component.");
-				if (cm->material && cm->material->uuid == id) return "Already assigned";
-				auto previous = cm->material ? pool->Find<ResourceMaterial>(cm->material->uuid.c_str()) : nullptr;
-				if (selected->GetMaterial()) selected->SetMaterialToComponent(cm);
-				else selected->ImportFromProject(cm);
-				Require(cm->material && cm->material == selected->GetMaterial(), "Material could not be loaded.");
-				if (previous) previous->RemoveMaterialFromComponent(cm);
-				Require(cm->material, "Material could not be loaded.");
-			}
-			else
-			{
-				auto* shader = pool->Find<ResourceShader>(id.c_str());
-				Require(kind == "shader" && shader && cm && cm->material, "Select a shader and a bound material.");
-				auto* current = cm->material->GetShader();
-				if (current && current->uuid == id) return "Already assigned";
-				shader->SetShaderToMat(cm->material);
-			}
-			return "Assigned";
+			Require(!renderer->MaterialId().empty(), "No material is assigned. Use bind_asset.");
+			return EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), args);
 		}
-		Require(cm && cm->material, "No material is assigned.");
-		auto* mat = cm->material;
-		Json values = Json::object();
-		const auto key = args.value("uniform", "");
-		for (auto* u : mat->uniforms)
+		const auto kind = GetField(args, "component");
+		const auto id = ResolveAsset(GetField(args, "asset"), kind);
+		if (kind == "mesh")
 		{
-			if (!u || !u->value || u->name == "Model" || u->name == "View" || u->name == "Projection") continue;
-			if (u->name == key && args.contains("value"))
-			{
-				const auto& v = args.at("value");
-				switch (u->type)
-				{
-					case Graphics::Float: *static_cast<float*>(u->value) = v.get<float>(); break;
-					case Graphics::Double: *static_cast<double*>(u->value) = v.get<double>(); break;
-					case Graphics::Bool: *static_cast<bool*>(u->value) = v.get<bool>(); break;
-					case Graphics::Int: *static_cast<int*>(u->value) = v.get<int>(); break;
-					case Graphics::UInt: *static_cast<unsigned*>(u->value) = v.get<unsigned>(); break;
-					case Graphics::Vec2: *static_cast<float2*>(u->value) = float2(v.at(0), v.at(1)); break;
-					case Graphics::Vec3: *static_cast<float3*>(u->value) = Vector3(args, "value", float3::zero); break;
-					case Graphics::Vec4: *static_cast<float4*>(u->value) = float4(v.at(0), v.at(1), v.at(2), v.at(3)); break;
-					default: throw std::runtime_error("This uniform is not editable.");
-				}
-			}
-			values[u->name] = u->GetJSON().at("Value");
+			Require(pool->Find<ResourceMesh>(id.c_str()), "Select a mesh resource.");
+			renderer->AssignMesh(id);
 		}
-		Require(key.empty() || values.contains(key), "Unknown material uniform.");
-		if (args.value("save", false))
+		else if (kind == "material")
 		{
-			auto* resource = pool->Find<ResourceMaterial>(mat->uuid.c_str());
-			Require(resource, "Missing shared material.");
-			ProjectPath(resource->GetAssetsFile());
-			mat->Save(resource->GetAssetsFile());
-			mat->Save(resource->GetProjectFile());
+			if (renderer->MaterialId() == id) return "Already assigned";
+			auto& selected = EmberMaterials::FindMaterial(id);
+			if (!selected.Get()) throw Ember::EditorIssue("The material cannot be read: " + selected.Problem());
+			renderer->AssignMaterial(id);
 		}
-		return values;
+		else
+		{
+			Require(kind == "shader", "Expected mesh, material or shader.");
+			Require(!renderer->MaterialId().empty(), "Assign a material first.");
+			EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), {{"shader", id}});
+		}
+		return "Assigned";
 	}
 
 	Json SceneAction(ModuleScene& scene, const Ember::Step& step, std::string& selected, std::shared_ptr<Camera>& view)
@@ -257,7 +268,7 @@ namespace
 		if (op == "stop") return Checked(project.SetControl(scene, Control::Stop));
 		if (op == "resume") return Checked(project.SetControl(scene, Control::Resume));
 		if (op == "tick") return Checked(project.SetControl(scene, Control::Tick));
-		if (op == "hierarchy") return Hierarchy(root, selected);
+		if (op == "hierarchy") return Hierarchy(root, selected, a);
 		if (op == "scene_camera")
 		{
 			if (!view)
@@ -292,6 +303,27 @@ namespace
 			return o->uuid;
 		}
 		Require(!scene.Playing(), "Stop Play before editing the scene.");
+		auto& tree = EditorProperties::Instance()->hierarchy;
+		tree.Sync(root);
+		if (op == "script_field" || op == "script_enabled" || op == "remove_script")
+		{
+			const auto id = GetField(a, "instance");
+			auto check = [&](auto& self, GameObject* node) -> void
+			{
+				if (auto* scripts = node->GetComponent<ComponentScript>(SCRIPT))
+				{
+					if (std::ranges::find(scripts->entries, id, &ScriptEntry::instanceId) != scripts->entries.end())
+					{
+						Require(!tree.Locked(node), "Script owner is locked.");
+					}
+				}
+				for (auto* child : node->children)
+				{
+					self(self, child);
+				}
+			};
+			if (!tree.locked.empty()) check(check, root);
+		}
 		if (op == "new_scene")
 		{
 			scene.NewScene();
@@ -327,17 +359,22 @@ namespace
 			else
 			{
 				auto kind = a.value("kind", "spatial");
-				Require(kind == "empty" || kind == "spatial" || kind == "camera" || kind == "mesh", "Unknown node kind.");
+				Require(kind == "empty" || kind == "spatial" || kind == "camera" || kind == "mesh" || kind == "light", "Unknown node kind.");
 				child = std::make_unique<GameObject>(GetField(a, "name"), kind != "empty");
 				if (kind == "camera") child->CreateComponent(CAMERA);
+				if (kind == "light") child->CreateComponent(LIGHT);
 				if (kind == "mesh")
 				{
-					child->CreateComponent(MESH_RENDERER);
-					child->CreateComponent(MATERIAL);
+					auto* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
+					renderer->AssignMaterial(Primitives::DefaultMaterial());
 				}
 			}
+			auto folder = ResolveFolder(parent, a);
 			Json result = {{"id", child->uuid}, {"name", child->name}};
+			auto* node = child.get();
 			parent->AddChildren(child.release());
+			EditorHierarchy::Assign(node, folder);
+			if (!folder.empty()) result["folder"] = FolderPath(parent, folder);
 			return result;
 		}
 		if (op == "script_field")
@@ -353,9 +390,32 @@ namespace
 																							   : Change::Disable;
 			return Checked(project.ChangeScript(scene, GetField(a, "instance"), change));
 		}
+		if (op == "scene_lighting")
+		{
+			Require(!tree.Locked(root), "The scene root is locked.");
+			const auto ambient = Vector3(a, "ambient", root->ambient);
+			Require(ambient.MinElement() >= 0 && ambient.MaxElement() <= 1, "Ambient light needs values from 0 to 1.");
+			root->ambient = ambient;
+			return {{"ambient", Xyz(ambient)}};
+		}
+		if (op == "material" && a.contains("path")) return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
 		auto* o = Object(root, GetField(a, "object"));
 		Require(o != root, "Choose an object other than the scene root.");
-		if (op == "duplicate_object") return Checked(project.Duplicate(scene, o->uuid));
+		Require(!tree.Locked(o), "Object is locked. Ask the user to unlock it.");
+		if (op == "delete_object" || op == "reparent_object" || op == "transform" || op == "set_active" || op == "remove_component")
+		{
+			Require(!tree.Protected(o), "This branch contains locked objects.");
+		}
+		if (op == "organize_object")
+		{
+			auto folder = ResolveFolder(o->parent, a);
+			EditorHierarchy::Assign(o, folder);
+			return FolderPath(o->parent, folder);
+		}
+		if (op == "duplicate_object")
+		{
+			return Checked(project.Duplicate(scene, o->uuid));
+		}
 		if (op == "delete_object")
 		{
 			o->parent->RemoveChildren(o);
@@ -374,7 +434,10 @@ namespace
 			{
 				Require(p != o, "Cannot create a hierarchy cycle.");
 			}
-			o->SetParent(parent);
+			if (o->parent != parent)
+			{
+				Require(EditorHierarchy::Move({o}, parent, {}, nullptr), "Locked parent or world transform cannot be preserved.");
+			}
 			return o->uuid;
 		}
 		if (op == "transform")
@@ -419,7 +482,7 @@ namespace
 			auto& f = c->camera.frustum;
 			auto angle = a.value("fov", math::RadToDeg(f.verticalFov));
 			auto zNear = a.value("near", f.nearPlaneDistance), zFar = a.value("far", f.farPlaneDistance);
-			Require(angle > 0 && angle < 180 && zNear > 0 && zFar > zNear && std::isfinite(zFar), "Invalid camera parameters.");
+			Require(angle > 0 && angle < 180 && zNear > 0 && zFar > zNear && math::IsFinite(zFar), "Invalid camera parameters.");
 			const auto ratio = f.AspectRatio();
 			f.nearPlaneDistance = zNear;
 			f.farPlaneDistance = zFar;
@@ -427,10 +490,163 @@ namespace
 			c->camera.SetAspectRatio(ratio);
 			return {{"fov", angle}, {"near", zNear}, {"far", zFar}};
 		}
+		if (op == "light")
+		{
+			auto* light = o->GetComponent<ComponentLight>(LIGHT);
+			Require(light, "Add a light component first.");
+			auto next = light->settings;
+			for (auto& [key, value] : a.items())
+			{
+				if (key != "object") next.Set(key, value);
+			}
+			light->settings = next;
+			return next.Save();
+		}
 		if (op == "attach_script") return Checked(project.Attach(scene, o->uuid, GetField(a, "type")));
 		if (op == "material" || op == "bind_asset") return EditMaterial(o, step);
 		throw std::runtime_error("Unsupported scene operation.");
 	}
+
+	struct ProcedureRun
+	{
+		GameObject* root;
+		const std::unordered_map<std::string, size_t>& revisions;
+		std::map<std::string, std::string> references;
+		std::set<GameObject*> touched;
+		std::map<GameObject*, float3> positions;
+		std::map<std::string, size_t> counts;
+		size_t added = 0;
+
+		GameObject* Resolve(Json& args, const char* field)
+		{
+			if (!args.contains(field)) return nullptr;
+			auto id = GetField(args, field);
+			if (id.starts_with('$'))
+			{
+				Require(references.contains(id), "Invalid object reference.");
+				id = references.at(id);
+			}
+			auto* object = Object(root, id);
+			args[field] = object->uuid;
+			if (touched.insert(object).second && revisions.contains(object->uuid))
+			{
+				auto revision = std::hash<std::string>{}(object->Save().dump());
+				Require(revisions.at(object->uuid) == revision, "Object changed while planning. Inspect it again before editing.");
+			}
+			return object;
+		}
+
+		void CheckTree(GameObject* node, int depth, bool created)
+		{
+			Require(depth <= 128, "Procedure hierarchy exceeds 128 levels.");
+			if (created)
+			{
+				++added;
+				Require(added <= 4096, "Procedure exceeds 4096 new nodes including child objects.");
+			}
+			for (auto* child : node->children)
+			{
+				CheckTree(child, depth + 1, created);
+			}
+		}
+
+		void Verify(size_t index, const Ember::Step& step, GameObject* target, GameObject* parent, const Json& result)
+		{
+			const auto& op = step.action;
+			const auto& args = step.args;
+			int depth = 0;
+			const bool created = op == "create_object" || op == "place_model" || op == "duplicate_object";
+			if (created)
+			{
+				auto id = GetField(result, "id");
+				references["$" + std::to_string(index)] = id;
+				if (op == "duplicate_object") parent = target->parent;
+				target = Scripts::Find(root, id);
+				Require(target && touched.insert(target).second, "New object was not found or its ID was reused.");
+			}
+			if (created || op == "reparent_object")
+			{
+				Require(target->parent == (parent ? parent : root), "Object parent verification failed.");
+				for (auto* p = target->parent; p; p = p->parent)
+				{
+					++depth;
+				}
+				CheckTree(target, depth, created);
+			}
+			if (args.contains("folder") && (created || op == "organize_object"))
+			{
+				Require(FolderPath(target->parent, EditorHierarchy::Folder(target)) == args.at("folder"), "Folder verification failed.");
+			}
+			if (op == "reparent_object" && positions.contains(target))
+			{
+				positions[target] = target->GetComponent<ComponentTransform>(TRANSFORM)->position;
+			}
+			if (op == "rename_object" || op == "create_object")
+			{
+				Require(target->name == GetField(args, "name"), "Object name verification failed.");
+			}
+			if (op == "transform")
+			{
+				auto* transform = target->GetComponent<ComponentTransform>(TRANSFORM);
+				Require(transform && transform->position.Equals(Vector3(args, "position", transform->position)) &&
+					transform->rotation.Equals(Vector3(args, "rotation", transform->rotation)) &&
+					transform->localScale.Equals(Vector3(args, "scale", transform->localScale)), "Transform verification failed.");
+				if (args.contains("position")) positions[target] = transform->position;
+			}
+			if (op == "bind_asset")
+			{
+				auto* mesh = target->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				const auto kind = GetField(args, "component");
+				const auto id = ResolveAsset(GetField(args, "asset"), kind);
+				if (kind == "mesh") Require(mesh->Resource() && mesh->Resource()->GetUUID() == id, "Mesh assignment failed.");
+				else Require(mesh->MaterialId() == id, "Material assignment failed.");
+			}
+			if (op == "set_active")
+			{
+				const bool active = args.contains("component") ? target->GetComponent(ParseComponent(args))->active : target->active;
+				Require(active == args.at("active").get<bool>(), "Active state verification failed.");
+			}
+			if (op == "add_component") Require(target->GetComponent(ParseComponent(args)), "Component verification failed.");
+			if (op == "scene_lighting") Require(root->ambient.Equals(Vector3(args, "ambient", root->ambient)), "Ambient verification failed.");
+			if (op == "light")
+			{
+				const auto* light = target->GetComponent<ComponentLight>(LIGHT);
+				Require(light && Json(light->settings.Save()) == result, "Light verification failed.");
+			}
+			if (op == "camera")
+			{
+				const auto& frustum = target->GetComponent<ComponentCamera>(CAMERA)->camera.frustum;
+				Require(math::Abs(math::RadToDeg(frustum.verticalFov) - result.at("fov").get<float>()) < 0.001f &&
+					frustum.nearPlaneDistance == result.at("near").get<float>() &&
+					frustum.farPlaneDistance == result.at("far").get<float>(), "Camera verification failed.");
+			}
+			++counts[op];
+		}
+
+		Json Summary() const
+		{
+			Json summary = {{"actions", counts}, {"created", added}, {"objects", touched.size()}};
+			if (!positions.empty())
+			{
+				auto low = positions.begin()->second;
+				auto high = low;
+				std::set<std::array<float, 3>> unique;
+				for (auto& [object, position] : positions)
+				{
+					auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+					Require(transform && transform->position.Equals(position), "Final position verification failed.");
+					unique.insert({position.x, position.y, position.z});
+					for (int axis = 0; axis < 3; ++axis)
+					{
+						low[axis] = math::Min(low[axis], position[axis]);
+						high[axis] = math::Max(high[axis], position[axis]);
+					}
+				}
+				summary["localPositions"] = {{"verified", positions.size()}, {"distinct", unique.size()}, {"min", Xyz(low)}, {"max", Xyz(high)}};
+			}
+			return summary;
+		}
+	};
 }
 
 // Editor-thread adapter. No command accepts a widget ID, arbitrary file operation or shell command.
@@ -542,6 +758,40 @@ struct EmberEditor
 			task.scripts.clear();
 			task.ownsSceneChanges = editor.history && editor.history->MatchesSavedScene(scene.generation, snapshot);
 		}
+		if (result && op == "procedure" && !task.scene.empty())
+		{
+			const auto before = Json::parse(task.scene.substr(task.scene.find('\n') + 1));
+			std::set<std::string> existing;
+			for (const auto& row : before)
+			{
+				existing.insert(row.at("UUID").get<std::string>());
+				for (const auto& component : row.at("Components"))
+				{
+					if (component.contains("UUID")) existing.insert(component.at("UUID").get<std::string>());
+				}
+			}
+			for (const auto& row : snapshot)
+			{
+				const auto id = row.at("UUID").get<std::string>();
+				const bool created = !existing.contains(id);
+				if (created) task.objects.insert(id);
+				for (const auto& component : row.at("Components"))
+				{
+					if (component.contains("UUID"))
+					{
+						const auto key = component.at("UUID").get<std::string>();
+						if (!existing.contains(key)) task.components.insert(key);
+					}
+					if (created && component.contains("Entries"))
+					{
+						for (const auto& entry : component.at("Entries"))
+						{
+							task.scripts.insert(entry.at("instanceId").get<std::string>());
+						}
+					}
+				}
+			}
+		}
 		task.scene = std::move(stamp);
 		if (result)
 		{
@@ -589,7 +839,7 @@ struct EmberEditor
 				auto* item = target->GetComponent(ParseComponent(a));
 				if (!item || !task.components.contains(item->uuid)) return;
 				// Keep components that other content may depend on under explicit review.
-				if (target->GetComponent(SCRIPT) || (item->type == TRANSFORM && (target->HasChildren() || target->GetComponent(CAMERA) || target->GetComponent(MESH_RENDERER)))) return;
+				if (target->GetComponent(SCRIPT) || (item->type == TRANSFORM && (target->HasChildren() || target->GetComponent(CAMERA) || target->GetComponent(MESH_RENDERER) || target->GetComponent(LIGHT)))) return;
 				for (auto& row : snapshot)
 				{
 					if (row.at("UUID") != target->uuid && row.dump().contains(item->uuid)) return;
@@ -686,7 +936,9 @@ struct EmberEditor
 				return "Replace the unsaved edits in this document?";
 			}
 		}
-		if (op == "bind_asset" && step.args.value("component", "") == "shader")
+		const bool assignsShader = (op == "bind_asset" && step.args.value("component", "") == "shader") ||
+			(op == "material" && step.args.contains("shader"));
+		if (assignsShader)
 		{
 			return "Load and compile this shader for the shared material?";
 		}
@@ -723,7 +975,7 @@ struct EmberEditor
 		}
 		Json lines = Json::array();
 		auto search = a.value("search", "");
-		auto limit = std::clamp(a.value("limit", 20), 1, 100);
+		auto limit = math::Clamp(a.value("limit", 20), 1, 100);
 		for (auto i = console.loggs->Size(); i && int(lines.size()) < limit; --i)
 		{
 			std::string text = console.loggs->GetString(i - 1);
@@ -847,13 +1099,7 @@ struct EmberEditor
 		if (op == "code_api")
 		{
 			const auto api = project.GetApi();
-			const auto search = a.value("search", "");
-			Json hits = Json::array();
-			for (auto& type : api.at("types"))
-			{
-				if (type.dump().contains(search)) hits.push_back(type);
-			}
-			return hits;
+			return Ember::SearchCodeApi(api.at("types"), a.value("search", ""));
 		}
 		if (op == "diagnostics") return project.Status();
 		if (op == "compile" && !a.contains("path")) throw std::runtime_error("Use the isolated compilation queue.");
@@ -952,12 +1198,12 @@ struct EmberEditor
 			if (op == "save_code")
 			{
 				Require(code.Save(path), "Could not save shader.");
-				Require(!tab.compilationError, "Shader saved but compilation failed.");
+				if (tab.compilationError) throw Ember::CompilerIssue("The shader was saved but did not compile.\n" + shader->Problem());
 			}
 			else
 			{
 				Require(!tab.fileDirty, "Save the shader before compiling.");
-				Require(!ShaderManager::ImportToProject(shader), "Shader compilation failed.");
+				if (ShaderManager::ImportToProject(shader)) throw Ember::CompilerIssue("The shader did not compile.\n" + shader->Problem());
 			}
 			return "Compiled";
 		}
@@ -1132,6 +1378,13 @@ struct EmberEditor
 		auto path = GetField(a, "path");
 		auto file = ProjectPath(path);
 		auto* parent = Folder(path);
+		if (op == "texture")
+		{
+			auto* texture = library.resInstance->Find<ResourceTexture>(Identify(path).c_str());
+			Require(texture, "Select an imported texture.");
+			if (a.contains("linear")) texture->SetLinear(a.at("linear").get<bool>());
+			return {{"path", path}, {"linear", texture->linear}};
+		}
 		if (op == "move_asset" || op == "delete_asset")
 		{
 			auto* item = parent->GetFile(path);
@@ -1195,10 +1448,11 @@ struct EmberEditor
 		else
 		{
 			Require(op == "create_material" && file.extension() == ".material", "Use a .material filename.");
-			GameFiles::Write(file, "");
+			GameFiles::Write(file, EmberMaterials::Create(Projects::Utf8(file.stem()), a));
 		}
 		ProjectManager::FolderSystemUpdate(parent);
-		if (Ember::DocumentFile(path)) resources.FolderFileCheck(parent);
+		// Import now, so that the next step can use the new asset.
+		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material") resources.FolderFileCheck(parent);
 		else library.resInstance->requestFullFolderFileCheck = true;
 		library.gridDirty = true;
 		return path;
@@ -1376,6 +1630,46 @@ struct EmberEditor
 		return true;
 	}
 
+	Json RunProcedure(const Ember::Step& step) const
+	{
+		Require(!scene.Playing() && !scene.editingPrefab, "Finish Play or prefab editing first.");
+		Require(!step.operations.empty(), "Expected a validated procedure.");
+		auto& view = editor.perspectives[step.actor];
+		ProcedureRun run{scene.Authored(), view.objects};
+		const auto start = std::chrono::steady_clock::now();
+		size_t index = 0;
+		try
+		{
+			for (const auto& operation : step.operations)
+			{
+				Require(std::chrono::steady_clock::now() - start < std::chrono::seconds(2), "Procedure time limit reached. Split it into smaller groups.");
+				auto command = operation;
+				command.actor = step.actor;
+				Require(!(command.needs & ~step.needs) && command.approval.empty() && Review(command).empty(),
+					"Use a separate editor action for commands requiring approval.");
+				if (command.action == "scene_lighting") command.args["object"] = scene.Authored()->uuid;
+				auto* target = run.Resolve(command.args, "object");
+				if (command.args.contains("folder") && !command.args.contains("parent"))
+				{
+					command.args["parent"] = target && target->parent ? target->parent->uuid : scene.Authored()->uuid;
+				}
+				auto* parent = run.Resolve(command.args, "parent");
+				auto result = SceneAction(scene, command, view.selected, view.camera);
+				run.Verify(index, command, target, parent, result);
+				++index;
+			}
+			auto summary = run.Summary();
+			Observe(step.actor);
+			return summary;
+		}
+		catch (const std::exception& e)
+		{
+			editor.history->RollbackProcedure();
+			const auto message = dynamic_cast<const Ember::EditorIssue*>(&e) ? e.what() : "Invalid command arguments or scene operation.";
+			throw Ember::EditorIssue("Procedure rolled back at action " + std::to_string(math::Min(index + 1, step.operations.size())) + ". " + message);
+		}
+	}
+
 	Json Execute(const Ember::Step& step) const
 	{
 		const auto& op = step.action;
@@ -1390,16 +1684,18 @@ struct EmberEditor
 			if (open) ImGui::SetWindowFocus(w->name.c_str());
 			return open ? "Opened" : "Closed";
 		}
+		if (op == "procedure") return RunProcedure(step);
 		if (op == "about")
 		{
 			return {{"engine", "Lightsteam Engine"}, {"major", ENGINE_VERSION_MAJOR}, {"minor", ENGINE_VERSION_MINOR},
 				{"imgui", ImGui::GetVersion()}, {"vulkan", Graphics::ApiVersion()}};
 		}
 		if (op == "configuration" || op == "project_settings" || op == "build") return GetSettings(step);
+		if (op == "shaders") return EmberMaterials::DescribeShader(args);
 		if (step.needs == Ember::Access::Chat) return editor.ember->Manage(step);
 		if (step.needs == Ember::Access::Console) return ConsoleAction(step);
 		if (op == "assets" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
-			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material") return Assets(step);
+			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")
@@ -1416,7 +1712,7 @@ struct EmberEditor
 			return result;
 		}
 		auto result = SceneAction(scene, step, view.selected, view.camera);
-		if (step.args.contains("instance") || op == "rename_object") Observe(step.actor);
+		if (step.args.contains("instance") || op == "rename_object" || step.args.contains("folder")) Observe(step.actor);
 		else if (step.args.contains("object") && op != "delete_object")
 		{
 			auto* node = Object(scene.Authored(), GetField(step.args, "object"));

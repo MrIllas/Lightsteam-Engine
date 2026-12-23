@@ -49,6 +49,8 @@
     <ClCompile Include="..\Source\External\ImGuiColorTextEdit\TextEditor.cpp" />
     <ClCompile Include="..\Source\EmberTasks.cpp" />
     <ClCompile Include="..\Source\EmberActions.cpp" />
+    <ClCompile Include="..\Source\EmberProcedure.cpp" />
+    <ClCompile Include="..\Source\MathGeoLibUtilities.cpp" />
     <ClCompile Include="..\Source\EmberGuidance.cpp" />
     <ClCompile Include="..\Source\EmberContext.cpp" />
     <ClCompile Include="..\Source\EmberApprovals.cpp" />
@@ -57,6 +59,10 @@
     <ClCompile Include="EmberContextTests.cpp" />
     <ClCompile Include="..\Source\EmberPricing.cpp" />
     <ClCompile Include="EmberPricingTests.cpp" />
+    <ClCompile Include="..\Source\EmberUsage.cpp" />
+    <ClCompile Include="..\Source\EmberUsagePanel.cpp" />
+    <ClCompile Include="..\Source\EditorTheme.cpp" />
+    <ClCompile Include="EmberUsageTests.cpp" />
     <ClCompile Include="..\Source\EmberComposer.cpp" />
     <ClCompile Include="..\Source\EmberTranscript.cpp" />
     <ClCompile Include="..\Source\WindowAIChat.cpp" />

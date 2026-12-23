@@ -7,7 +7,7 @@
 #include "ComponentCamera.h"
 #include "ComponentScript.h"
 #include "PhysicsQueries.h"
-#include "ComponentMaterial.h"
+#include "ComponentLight.h"
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
@@ -91,9 +91,6 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 		case MESH_RENDERER:
 			toReturn = new ComponentMeshRenderer(this, LS_UUID::Generate());
 			break;
-		case MATERIAL:
-			toReturn = new ComponentMaterial(this, LS_UUID::Generate());
-			break;
 		case CAMERA:
 			toReturn = new ComponentCamera(this, LS_UUID::Generate());
 			break;
@@ -102,6 +99,9 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			break;
 		case COLLIDERS:
 			toReturn = new ComponentColliders(this, LS_UUID::Generate());
+			break;
+		case LIGHT:
+			toReturn = new ComponentLight(this, LS_UUID::Generate());
 			break;
 		case TESTING:
 			toReturn = new ComponentTexture(this, LS_UUID::Generate());
@@ -226,10 +226,12 @@ nlohmann::ordered_json GameObject::Save()
 
 	data.SetString("Name", this->name);
 	if (!prefab.is_null()) data.data["Prefab"] = prefab;
+	if (!editorData.empty()) data.data["Editor"] = editorData;
 	if (!active) data.SetBool("Active", false);
 	if (layer != 0) data.SetInt("Layer", layer);
 	data.SetString("UUID", this->uuid);
 	if (this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
+	else data.data["Ambient"] = {ambient.x, ambient.y, ambient.z};
 
 	std::vector<nlohmann::ordered_json> aux;
 	for (auto const& component : components)
@@ -245,7 +247,13 @@ void GameObject::Load(nlohmann::JsonData data)
 {
 	active = data.data.value("Active", true);
 	layer = data.data.value("Layer", 0);
+	if (data.data.contains("Ambient"))
+	{
+		auto& color = data.data.at("Ambient");
+		ambient = float3(color.at(0), color.at(1), color.at(2));
+	}
 	if (data.data.contains("Prefab")) prefab = data.data.at("Prefab");
+	if (data.data.contains("Editor") && data.data.at("Editor").is_object()) editorData = data.data.at("Editor");
 	this->name = data.GetString("Name");
 	this->uuid = data.GetString("UUID");
 

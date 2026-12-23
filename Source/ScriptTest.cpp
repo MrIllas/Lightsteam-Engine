@@ -15,13 +15,13 @@
 #include "ScriptRuntime.h"
 #include "ComponentScript.h"
 #include "ComponentTransform.h"
-#include "ComponentMaterial.h"
+#include "ComponentMeshRenderer.h"
 #include "ModuleResources.h"
 #include "ModuleCamera3D.h"
 #include "ResourceMaterial.h"
 #include "ResourceShader.h"
 #include "Material.h"
-#include "ShaderUniform.h"
+#include "ShaderGlobals.h"
 #include "imgui_internal.h"
 #include "Gizmos/Gizmos.h"
 #include "GraphicsTest.h"
@@ -203,7 +203,7 @@ public class Probe : Behaviour {
 	Require(fields.at("radius").at("value") == 6, "Button field edit");
 	Require(child->GetComponent<ComponentTransform>(TRANSFORM)->position.Equals({0, -.5f, 0}), "Parent-space edit");
 	Require(Scripts::messages.empty(), "Edit lifecycle or callback error: " + Scripts::messages.dump());
-	Require(scene.SaveScene("Project/Scenes/Gizmos.sc"), scene.LastError());
+	Require(scene.SaveScene("Assets/Scenes/Gizmos.sc"), scene.LastError());
 	auto before = p.Inspect(scene);
 	Expect(p.SetControl(scene, Control::Play));
 	Expect(p.SetControl(scene, Control::Pause));
@@ -339,9 +339,11 @@ public class Probe : Behaviour {
 		auto pixel = Graphics::ReadCenter(target);
 		if (i == 6)
 		{
-			Require(((pixel >> 16) & 255) >= 127 && ((pixel >> 16) & 255) <= 128 &&
-					(pixel & 255) >= 127 && (pixel & 255) <= 128,
-				"Alpha blend mismatch");
+			// Half-intensity red and blue in linear space encode to 188 in sRGB.
+			const int red = pixel & 255;
+			const int blue = (pixel >> 16) & 255;
+			Require(std::abs(red - 188) <= 1 && std::abs(blue - 188) <= 1 && (pixel & 0xff00) == 0,
+				"Alpha blend mismatch: " + std::to_string(pixel));
 		}
 		else
 		{
@@ -352,10 +354,10 @@ public class Probe : Behaviour {
 	}
 	puts("PASS Vulkan gizmo depth, alpha, color, mesh, line width and frame reuse");
 	fflush(stdout);
-	Require(scene.LoadScene("Project/Scenes/Gizmos.sc") && before == p.Inspect(scene), "Gizmo save and reload");
+	Require(scene.LoadScene("Assets/Scenes/Gizmos.sc") && before == p.Inspect(scene), "Gizmo save and reload");
 	puts("PASS Gizmos callbacks, selection, parented button, field persistence, Pause, Stop and fault isolation");
 
-	Require(scene.LoadScene("Project/Scenes/Main.sc"), scene.LastError());
+	Require(scene.LoadScene("Assets/Scenes/Main.sc"), scene.LastError());
 	const std::string gamePath = "Assets/GameProbe.cs";
 	Expect(p.Create(gamePath));
 	Expect(p.Edit(gamePath, p.Buffers().at(gamePath).revision, R"(using Lightsteam;
@@ -404,7 +406,7 @@ public class GameProbe : Behaviour {
 	auto badge = Json::parse(GameFiles::Read("Assets/GameIcon.png.meta")).at("UUID");
 	Expect(p.SetField(scene, gameId, "shape", cube));
 	Expect(p.SetField(scene, gameId, "badge", badge));
-	const std::string level = "Project/Scenes/GameProbe.sc";
+	const std::string level = "Assets/Scenes/GameProbe.sc";
 	Require(scene.SaveScene(level), scene.LastError());
 	// The isolated ImGui input context has no Vulkan texture backend.
 	Expect(p.ResetField(scene, gameId, "badge"));
@@ -536,8 +538,12 @@ public class Motion : Behaviour {
     public Resource[] shaders;
     public override void Awake() {
         if (shaders[0]==null) throw new System.Exception("Missing script dependency");
-        var material=gameObject.GetComponent<Material>();
-        if (material!=null) material.SetFloat("strength",0.75f);
+        var renderer=gameObject.GetComponent<MeshRenderer>();
+        if (renderer==null) return;
+        // The asset changes for everyone until Stop. The copy changes only this object.
+        renderer.SharedMaterial.SetFloat("strength",0.5f);
+        renderer.Material.SetFloat("strength",0.75f);
+        Shader.SetGlobalColor("globalTint",Color.Green);
     }
     public override void Update() {
         transform.Translate(Vector3.Right * speed);
@@ -633,11 +639,11 @@ public class Motion : Behaviour {
 	Require(!invalid.ok && invalid.data.at("expected").at("max") == 20, "Bad range accepted");
 	Expect(p.SetField(scene, key, "speed", 3));
 	Expect(p.SetField(scene, key, "shaders", Json::array({shader->GetUUID()})));
-	Expect(p.SceneFile(scene, "Project/Scenes/Second.sc", true));
-	Require(scene.SaveScene("Project/Scenes/Test.sc"), scene.LastError());
+	Expect(p.SceneFile(scene, "Assets/Scenes/Second.sc", true));
+	Require(scene.SaveScene("Assets/Scenes/Test.sc"), scene.LastError());
 	GameBuilder::Settings settings;
 	settings.game.product = "ScriptGame";
-	settings.game.scenes = {"Project/Scenes/Test.sc", "Project/Scenes/Second.sc"};
+	settings.game.scenes = {"Assets/Scenes/Test.sc", "Assets/Scenes/Second.sc"};
 	GameBuilder::SaveSettings(settings);
 	auto original = p.Inspect(scene);
 	Expect(p.SetControl(scene, Control::Play));
@@ -787,24 +793,24 @@ public class Stale : Behaviour {
 	Expect(p.SetField(scene, b, "child", true));
 	Expect(p.Attach(scene, id, "Tests.Fault"));
 	Expect(p.Attach(scene, id, "Tests.Stale"));
-	Require(scene.SaveScene("Project/Scenes/Checks.sc"), scene.LastError());
+	Require(scene.SaveScene("Assets/Scenes/Checks.sc"), scene.LastError());
 	auto saved = p.Inspect(scene);
 	Expect(p.Edit(extra, p.Buffers().at(extra).revision, "namespace Tests;"));
 	Expect(p.SaveAll());
 	Expect(p.Compile(false));
-	Require(scene.LoadScene("Project/Scenes/Checks.sc") && !p.Validate(saved.at("objects")).ok, "Missing script undetected");
-	Require(scene.SaveScene("Project/Scenes/Checks.sc") && saved == p.Inspect(scene), "Missing script data lost");
+	Require(scene.LoadScene("Assets/Scenes/Checks.sc") && !p.Validate(saved.at("objects")).ok, "Missing script undetected");
+	Require(scene.SaveScene("Assets/Scenes/Checks.sc") && saved == p.Inspect(scene), "Missing script data lost");
 	Expect(p.Edit(extra, p.Buffers().at(extra).revision, support));
 	Expect(p.SaveAll());
 	Expect(p.Compile(false));
-	Require(scene.LoadScene("Project/Scenes/Checks.sc") && saved == p.Inspect(scene), "Round trip changed fields");
+	Require(scene.LoadScene("Assets/Scenes/Checks.sc") && saved == p.Inspect(scene), "Round trip changed fields");
 	auto copy = Expect(p.Duplicate(scene, id)).value("id", "");
 	auto& entries = Scripts::Find(scene.Authored(), copy)->GetComponent<ComponentScript>(SCRIPT)->entries;
 	Require(entries[1].fields.at("peer").at("value") == entries[2].instanceId &&
 			entries[1].fields.at("objects").at("value")[0] == copy && entries[1].fields.at("lens").at("value") == copy,
 		"Reference remap failed");
 	puts("PASS missing script, hierarchy duplication, forward references, private, hidden, enum list, arrays");
-	Require(scene.LoadScene("Project/Scenes/Checks.sc"), scene.LastError());
+	Require(scene.LoadScene("Assets/Scenes/Checks.sc"), scene.LastError());
 	Scripts::Find(scene.Authored(), id)->selected = true;
 	Scripts::Find(scene.Authored(), id)->name = "Unsaved";
 	auto child = new GameObject("Disposable child");
@@ -848,7 +854,7 @@ public class Stale : Behaviour {
 		Require(p.Inspect(scene) == authored && SceneProperties::Instance()->GetSelectedGO()->uuid == id, "Play state leaked");
 	}
 	puts("PASS stale references and exception isolation, static reset, fixed steps, enable, destruction and shutdown");
-	Require(scene.LoadScene("Project/Scenes/Test.sc"), scene.LastError());
+	Require(scene.LoadScene("Assets/Scenes/Test.sc"), scene.LastError());
 	// The static event survives scene replacement within a single session.
 	// A missed unsubscribe produces an extra notification in the next scene.
 	auto traced = code;
@@ -867,10 +873,10 @@ public class Stale : Behaviour {
 		Expect(p.SetControl(scene, Control::Play));
 		scene.Step(1.f / 60);
 		scene.PreUpdate();
-		Require(scene.CurrentPath() == "Project/Scenes/Second.sc", "Editor scene switch failed");
+		Require(scene.CurrentPath() == "Assets/Scenes/Second.sc", "Editor scene switch failed");
 		Require(scene.RequestBuildScene(size_t(0)), "Scene index resolution failed");
 		scene.PreUpdate();
-		Require(scene.CurrentPath() == "Project/Scenes/Test.sc", "Index switch failed");
+		Require(scene.CurrentPath() == "Assets/Scenes/Test.sc", "Index switch failed");
 		Expect(p.SetControl(scene, Control::Stop));
 		Require(p.Inspect(scene) == original, "Switch did not restore original scene");
 		std::string sequence;
@@ -886,82 +892,39 @@ public class Stale : Behaviour {
 	}
 	saveCode(code);
 	Expect(p.Compile(false));
-	auto file = GameFiles::Read("Project/Scenes/Test.sc");
+	auto file = GameFiles::Read("Assets/Scenes/Test.sc");
 	auto source = GameFiles::Read("Assets/Probe.material");
 	auto edited = Scripts::Find(scene.Authored(), id);
-	auto component = static_cast<ComponentMaterial*>(edited->CreateComponent(MATERIAL));
-	material->ImportFromProject(component);
-	shader->SetShaderToMat(component->material);
-	auto strength = [](ComponentMaterial* c)
-	{
-		for (auto u : c->material->uniforms)
-		{
-			if (u->name == "strength") return *static_cast<float*>(u->value);
-		}
-		throw std::runtime_error("Missing test float");
-	};
+	auto component = static_cast<ComponentMeshRenderer*>(edited->CreateComponent(MESH_RENDERER));
+	component->AssignMaterial(material->GetUUID());
+	auto surface = material->Get();
+	Require(bool(surface), "Probe material did not load: " + material->Problem());
+	surface->SetShader(shader->GetUUID());
+	material->Store();
+	source = GameFiles::Read("Assets/Probe.material");
+	auto strength = [](Material& values) { return std::get<float>(values.Get("strength").value()); };
 	Expect(p.SetControl(scene, Control::Play));
-	auto simulated = Scripts::Find(SceneProperties::Instance()->root, id)->GetComponent<ComponentMaterial>(MATERIAL);
-	Require(simulated->material != component->material && strength(simulated) == .75f && strength(component) == 0, "Material shared");
+	auto simulated = Scripts::Find(SceneProperties::Instance()->root, id)->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+	Require(simulated->GetSharedMaterial() != surface && strength(*simulated->GetSharedMaterial()) == .75f && strength(*surface) == .5f,
+		"Script material changes reached the wrong material");
+	Require(ShaderGlobals::Get("globalTint").has_value(), "Script did not set a global shader value");
 	Expect(p.SetControl(scene, Control::Stop));
-	Require(strength(component) == 0 && GameFiles::Read("Project/Scenes/Test.sc") == file &&
+	Require(strength(*surface) == 0 && !ShaderGlobals::Get("globalTint") && GameFiles::Read("Assets/Scenes/Test.sc") == file &&
 			GameFiles::Read("Assets/Probe.material") == source,
-		"Changed authored files or material");
-	const auto shaderReferences = shader->GetRC();
+		"Stop did not restore materials, global values or authored files");
 	{
-		nlohmann::JsonData saved;
-		saved.SetString("Shader Uuid", shader->GetUUID());
-		saved.SetString("UUID", "repair-probe");
-		saved.SetString("Name", "Repair");
-		saved.data["Uniforms"] = {{{"Name", "strength"}, {"Type", Graphics::Float}, {"Value", 0.625f}},
-			{{"Name", "future"}, {"Type", Graphics::Int}, {"Value", 42}}};
-		auto malformed = saved;
-		malformed.data["Uniforms"][0]["Value"] = "broken";
-		Material probe, invalid;
+		// A missing shader keeps the values, and the material works again when the shader returns.
+		surface->Set("strength", 0.625f);
 		auto unavailable = resources->resources.extract(shader->GetUUID());
-		Require(!unavailable.empty(), "Probe shader unavailable");
-		try
-		{
-			probe.Load(saved);
-			invalid.Load(malformed);
-		}
-		catch (...)
-		{
-			resources->resources.insert(std::move(unavailable));
-			throw;
-		}
+		Resource::NotifyChanged();
+		const bool lost = !surface->GetShader() && !surface->Problem().empty() && surface->Save().at("Properties").at("strength") == 0.625f;
 		resources->resources.insert(std::move(unavailable));
-		Require(probe.missingShader == shader->GetUUID() && saved.data["Uniforms"] == probe.SerializedUniforms(),
-			"Missing shader values were lost");
-		probe.Save("Project/repair-probe.material");
-		auto written = nlohmann::ordered_json::parse(GameFiles::Read("Project/repair-probe.material"));
-		Require(written.at("Shader Uuid") == shader->GetUUID() && written.at("Uniforms") == saved.data["Uniforms"],
-			"Manual save overwrote unresolved values");
-		bool rejected = false;
-		try
-		{
-			shader->SetShaderToMat(&invalid);
-		}
-		catch (const std::runtime_error&)
-		{
-			rejected = true;
-		}
-		Require(rejected && invalid.missingShader == shader->GetUUID() && shader->GetRC() == shaderReferences &&
-				malformed.data["Uniforms"] == invalid.SerializedUniforms(),
-			"Invalid shader repair changed material");
-		shader->SetShaderToMat(&probe);
-		bool restored = false;
-		for (auto* u : probe.uniforms)
-		{
-			if (u->name == "strength") restored = *static_cast<float*>(u->value) == .625f;
-		}
-		auto fields = probe.SerializedUniforms();
-		Require(restored && probe.missingShader.empty() && !fields.empty() && fields.front() == saved.data["Uniforms"][1] &&
-				shader->GetRC() == shaderReferences + 1,
-			"Failed to rebind matching shader values");
+		Resource::NotifyChanged();
+		Require(lost && surface->GetShader() && strength(*surface) == .625f, "Missing shader lost material values");
+		material->Reload();
+		Require(strength(*surface) == 0, "Material reload kept an unsaved value");
 	}
-	Require(shader->GetRC() == shaderReferences, "Shader reference leaked on repair");
-	puts("PASS missing shader, matching values, retained fields and reference release");
+	puts("PASS missing shader and retained values");
 	puts("PASS isolated material parameter and unchanged authored files");
 	puts("PASS scripted editor scene switch and restoration");
 	if (!apiTest) return;
@@ -986,7 +949,7 @@ public class Stale : Behaviour {
 	auto prefab = Json::parse(GameFiles::Read("Assets/Example.prefab.meta")).at("UUID");
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
-	settings.game.scenes = {"Project/Scenes/Api.sc"};
+	settings.game.scenes = {"Assets/Scenes/Api.sc"};
 	GameBuilder::SaveSettings(settings);
 	Require(scene.SaveScene(settings.game.scenes[0]), scene.LastError());
 	Expect(p.SetControl(scene, Control::Play));
@@ -1043,6 +1006,7 @@ void ScriptUiTest(Application& app, int frame)
 {
 	auto& p = GetProject();
 	static int stage = -16;
+	static int translateLine = 0;
 	auto& io = ImGui::GetIO();
 	if (frame == 2)
 	{
@@ -1054,7 +1018,11 @@ void ScriptUiTest(Application& app, int frame)
 		ImGui::SetWindowSize("Inspector", {390, viewport->Size.y - 80});
 		auto camera = SceneProperties::Instance()->root->children.at(0);
 		camera->selected = true;
-		ScriptUI::Open("Assets/Tests/Motion.cs", 11, 19);
+		const auto motion = GameFiles::Read("Assets/Tests/Motion.cs");
+		const auto translate = motion.find("transform.Translate");
+		Require(translate != std::string::npos, "Missing Translate call in Motion.cs");
+		translateLine = 1 + int(std::count(motion.begin(), motion.begin() + translate, '\n'));
+		ScriptUI::Open("Assets/Tests/Motion.cs", translateLine, 19);
 	}
 	if (!capture || frame < 5) return;
 	if (frame >= 1150) throw std::runtime_error("UI test timed out at stage " + std::to_string(stage));
@@ -1084,7 +1052,7 @@ void ScriptUiTest(Application& app, int frame)
 		io.AddKeyEvent(ImGuiKey_Escape, true);
 	}
 	if (stage == -8) io.AddKeyEvent(ImGuiKey_Escape, false);
-	if (stage == -7) ScriptUI::Open("Assets/Tests/Motion.cs", 11, 47);
+	if (stage == -7) ScriptUI::Open("Assets/Tests/Motion.cs", translateLine, 47);
 	if (stage == -4 || stage == -3) io.AddKeyEvent(ImGuiKey_F12, stage == -4);
 	if (stage == 1)
 	{
@@ -1144,7 +1112,7 @@ void ScriptUiTest(Application& app, int frame)
 	{
 		Require((probe->entries[1].fields.contains("speed") || probe->entries[0].fields.at("speed").at("value") != 3),
 			"Slider did not apply reflected value " + Json(probe->entries).dump());
-		Require(app.scene->SaveScene("Project/Scenes/UI.sc") && app.scene->LoadScene("Project/Scenes/UI.sc"), "UI scene round trip");
+		Require(app.scene->SaveScene("Assets/Scenes/UI.sc") && app.scene->LoadScene("Assets/Scenes/UI.sc"), "UI scene round trip");
 		puts("PASS ImGui create, type, save, compile, attach twice, change reflected slider, save/reopen");
 		for (auto& [file, d] : p.Buffers())
 		{
@@ -1216,7 +1184,7 @@ void ScriptUiTest(Application& app, int frame)
 	if (stage == 90)
 	{
 		Require(GameFiles::Read("Assets/Probe.shader").starts_with("// test shader edit"), "Lost shader edit across tabs");
-		puts("PASS mixed GLSL and C# tabs, cancel close and shader save");
+		puts("PASS mixed HLSL and C# tabs, cancel close and shader save");
 		grip = controls.at("ResultsGrip");
 		press("ResultsGrip");
 	}

@@ -611,8 +611,9 @@ int EmberWorkerMain()
 					{
 						if (!node->active) return;
 						auto* t = node->GetComponent<ComponentTransform>(TRANSFORM);
-						auto* mesh = node->GetComponent<Component>(MESH_RENDERER);
-						if (t && mesh && mesh->active)
+						auto* mesh = node->GetComponent(MESH_RENDERER);
+						auto* light = node->GetComponent(LIGHT);
+						if (t && ((mesh && mesh->active) || (light && light->active)))
 						{
 							auto matrix = t->GetWorldMatrix();
 							auto& values = render["poses"][node->uuid];

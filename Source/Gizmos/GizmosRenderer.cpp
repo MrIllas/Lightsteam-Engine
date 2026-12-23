@@ -1,8 +1,6 @@
 #include "Gizmos.h"
 #include "../Graphics.h"
-#include "../Shader.h"
-#include "../GameConfig.h"
-#include "../BaseShaders.h"
+#include "../Material.h"
 #include <memory>
 
 namespace Gizmos
@@ -31,7 +29,7 @@ namespace Gizmos
 		{
 			Batch opaque, transparent, overlay;
 		} geometry[2];
-		std::unique_ptr<Shader> shader;
+		std::unique_ptr<Material> material;
 
 		Batch& Current()
 		{
@@ -57,20 +55,27 @@ namespace Gizmos
 		void Draw(Batch& batch, bool depth, bool blend)
 		{
 			if (batch.Empty()) return;
-			Graphics::DrawOptions state{false, false, depth, false, blend};
-			shader->Use();
+			Graphics::DrawOptions options;
+			options.state = {blend ? Graphics::BlendMode::Alpha : Graphics::BlendMode::Opaque, Graphics::CullMode::Off, !blend};
+			options.depthTest = depth;
+			auto draw = [&](Graphics::Handle mesh)
+			{
+				const auto& prepared = material->Prepare();
+				Graphics::Draw(mesh, prepared.program, options, prepared.binding);
+			};
+			material->Set("useMesh", 0.f);
 			if (!batch.vertices.empty())
 			{
 				auto& mesh = batch.meshes[Graphics::FrameSlot()];
 				Graphics::StreamMesh(mesh, batch.vertices);
-				shader->Draw(mesh, state);
+				draw(mesh);
 			}
-			shader->SetFloat("useMesh", 1.f);
+			material->Set("useMesh", 1.f);
 			for (auto& instance : batch.instances)
 			{
-				shader->SetMat4("clipTransform", &instance.clipTransform.v[0][0]);
-				shader->SetVec4("meshColor", &instance.color.x);
-				shader->Draw(instance.geometry, state);
+				material->Set("clipTransform", instance.clipTransform);
+				material->Set("meshColor", instance.color);
+				draw(instance.geometry);
 			}
 			batch.Clear();
 		}
@@ -86,7 +91,7 @@ namespace Gizmos
 
 	void Detail::Mesh(uint32_t geometry, const float4x4& model)
 	{
-		Current().instances.push_back({geometry, (view.projection * matrix * model).Transposed(), color});
+		Current().instances.push_back({geometry, view.projection * matrix * model, color});
 	}
 
 	void Detail::Triangle(float3 a, float3 b, float3 c)
@@ -116,11 +121,6 @@ namespace Gizmos
 		AddTriangle(a - u, b + v, b - v);
 	}
 
-	void InitPlayer()
-	{
-		shader = std::make_unique<Shader>(Shader::LoadProgram("Shaders/Gizmos.lssbin"), "Gizmos");
-	}
-
 	bool HasGeometry(bool game)
 	{
 		auto& [opaque, transparent, overlay] = geometry[game];
@@ -136,7 +136,7 @@ namespace Gizmos
 			return;
 		}
 		auto& [opaque, transparent, overlay] = geometry[game];
-		if (!shader) shader = std::make_unique<Shader>(InEngineShaders::gizmoFragment, InEngineShaders::gizmoVertex, "Gizmos");
+		if (!material) material = std::make_unique<Material>("Gizmos", Shader::gizmos);
 		Draw(opaque, true, false);
 		Draw(transparent, true, true);
 		Draw(overlay, false, true);
@@ -146,7 +146,7 @@ namespace Gizmos
 	{
 		ClearGame();
 		Detail::ReleaseAssets(false);
-		shader.reset();
+		material.reset();
 		for (auto& [opaque, transparent, overlay] : geometry)
 		{
 			for (auto batch : {&opaque, &transparent, &overlay})

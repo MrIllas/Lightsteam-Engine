@@ -1,6 +1,8 @@
 #include "EmberActions.h"
+#include "EmberProcedure.h"
 #include <algorithm>
 #include <cctype>
+#include <set>
 #include <stdexcept>
 
 namespace Ember
@@ -31,48 +33,70 @@ namespace Ember
 			{"window", "window, open:bool", 0},
 			{"scene_camera", "optional position:[x,y,z],target:[x,y,z]", Scene},
 			{"new_scene", "", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
-			{"open_scene", "path:Project/Scenes/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
-			{"save_scene", "optional path:Project/Scenes/*.sc", Scene},
+			{"open_scene", "path:Assets/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
+			{"save_scene", "optional path:Assets/*.sc", Scene},
 			{"game_state", "", simulation},
 			{"play", "optional frames:1..600, input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number}. States 1 down,2 held,3 up. Headless logic test.", simulation, "Compile and run the current scene in isolated background Play?"},
 			{"pause", "", simulation}, {"stop", "", Game},
 			{"resume", "optional frames:1..600, input as for play", simulation, "Resume isolated background Play?"},
 			{"tick", "optional frames:1..600, input as for play", simulation, "Execute one frame in isolated background Play?"},
-			{"hierarchy", "", Hierarchy},
-			{"create_object", "name, optional kind:empty/spatial/mesh/camera,parent", Hierarchy},
+			{"hierarchy", "optional parent:UUID to list direct children, overview:bool for a small sample. Folders are editor-only paths relative to the real parent.", Hierarchy},
+			{"organize_object", "object,folder:array of folder names, [] for ungrouped. Only reorganize existing objects on request.", Hierarchy},
+			{"procedure", "steps: ordered local scene program, up to 4096 actions. Use for repeated edits. "
+				"Statements: {let:name,value:expr}, {for:name,count:N,steps:[...]} (0..N-1), {if:expr,steps:[...]}, "
+				"{action,args,as?:name}. Refer to variables or newly created objects as $name. Expressions are literals, "
+				"arrays, or single-key objects with operand arrays: + - * / % == != < <= > >= concat. "
+				R"(MathGeoLib only, case insensitive, radians. E.g. {"Tau":[]}, {"Sin":["$angle"]}, {"Dot":[[1,0,0],"$v"]}. )"
+				"Constants Pi Tau E. Unary Sin Cos Tan SinCos Asin Acos Atan Sinh Cosh Tanh DegToRad RadToDeg Sqrt Exp Ln Log2 Log10 "
+				"Abs Sign SignOrZero Floor Ceil Round Frac Clamp01. Binary Atan2(y,x) Pow Log(base,x) Min Max Step Mod ModPos. "
+				"Clamp(x,min,max) Lerp(a,b,t) InvLerp(a,b,x) SmoothStep(a,b,x). At(array,index) starts at 0. "
+				"Vectors [x,y,z] support + - * /scalar Lerp Length LengthSq Normalize Dot Cross Distance DistanceSq AngleBetween ProjectTo Reflect. "
+				"Quaternions [x,y,z,w] via FromEulerXYZ(vec) RotateAxisAngle(axis,angle) RotateFromTo(a,b). "
+				"Rotate(q,v) QuatMul QuatInverse Slerp(a,b,t) ToEulerXYZ(q). Use RadToDeg on Euler vectors for transform.rotation. "
+				"3x4 matrices via FromTRS(pos,q,scale). MatMul Inverse TransformPos(m,v) TransformDir(m,v). "
+				"Allowed: create_object, duplicate_object, place_model (as binds object ID), rename_object, reparent_object, organize_object, "
+				"transform, set_active, add_component, bind_asset (mesh/material), camera, light, scene_lighting. "
+				"Requires each command's windows. Returns checked counts and position bounds. Example args: "
+				R"({"steps":[{"for":"i","count":8,"steps":[{"action":"create_object","args":{"kind":"mesh","folder":["Layout"],"name":{"concat":["Item","$i"]}},"as":"o"},{"action":"transform","args":{"object":"$o","position":[{"*":["$i",2]},0,0]}}]}]})", 0},
+			{"create_object", "name, optional kind:empty/spatial/mesh/camera/light,parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders", Hierarchy},
 			{"select_object", "object", Hierarchy},
 			{"rename_object", "object,name", Hierarchy},
 			{"duplicate_object", "object", Hierarchy},
-			{"reparent_object", "object,parent", Hierarchy},
+			{"reparent_object", "object,parent. Preserves world pose", Hierarchy},
 			{"delete_object", "object", Hierarchy, "Delete this object and all of its children?"},
 			{"transform", "object, optional position/rotation/scale:[x,y,z] local degrees", Scene | Inspector},
 			{"inspect", "object", Inspector},
 			{"set_active", "object, optional component, active:bool", Inspector},
-			{"add_component", "object,component:transform/camera/mesh/material", Inspector},
+			{"add_component", "object,component:transform/camera/mesh/light", Inspector},
 			{"remove_component", "object,component", Inspector, "Remove this component?"},
 			{"camera", "object, optional fov,near,far", Inspector},
-			{"bind_asset", "object,component:mesh/material/shader,asset:path from assets (preferred) or resource ID", Inspector | Library},
-			{"material", "object, optional uniform,value,save:bool", Inspector | Library},
+			{"light", "object, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
+			{"scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
+			{"bind_asset", "object,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
+			{"shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
+			{"material", "object or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
+				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Saves the shared asset and returns its values. Without changes it only reads.", Inspector | Library},
 			{"attach_script", "object,type:compiled class", Inspector | Code},
 			{"script_field", "instance,field,value (omit value to reset)", Inspector | Code},
 			{"script_enabled", "instance,enabled:bool", Inspector | Code},
 			{"remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
 			{"assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
 			{"create_folder", "path", Library},
-			{"create_material", "path:*.material", Library},
+			{"create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
+			{"texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
 			{"import_asset", "source:absolute local .fbx/.png/.dds/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
-			{"place_model", "path:Assets/*.fbx, optional name", Library | Scene | Hierarchy},
+			{"place_model", "path:Assets/*.fbx, optional name,parent,folder:[names]", Library | Scene | Hierarchy},
 			{"move_asset", "path,to (same file extension)", Library},
 			{"delete_asset", "path, optional reason", Library, "Move this asset to Pending Deletions? References will appear as missing."},
 			{"code_list", "optional search", Code},
-			{"code_api", "optional search", Code},
+			{"code_api", "optional search: type, member or Type.Member. Exact names first. Omit to list types.", Code},
 			{"read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
 			{"create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
 			{"create_json", "path:Assets/*.json, optional text (defaults to an empty object)", Code | Library},
 			{"create_text", "path:Assets/*.txt, optional text", Code | Library, "Create this text file?"},
 			{"create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
-			{"create_shader", "path:Assets/*.shader, optional text", Code | Library, "Create and compile this shader?"},
+			{"create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first)", Code | Library, "Create and compile this shader?"},
 			{"edit_code", "path,text:complete source,revision from read_code", Code},
 			{"save_code", "path", Code},
 			{"publish_scripts", "Only if explicitly needed for the live editor, attaching new behaviours or export", Code,
@@ -100,11 +124,113 @@ namespace Ember
 			return text;
 		}
 
+		std::string ApiSignature(const Json& type, const Json& member)
+		{
+			const auto& name = member.at("name").get_ref<const std::string&>();
+			const auto& values = type.at("values");
+			if (values.contains(name)) return name + " = " + values.at(name).dump();
+
+			auto signature = member.at("signature").get<std::string>();
+			if (member.value("writable", false)) signature += " [writable]";
+			return signature;
+		}
+
+		enum class ApiMatch
+		{
+			Type,
+			Member,
+			Partial
+		};
+
+		Json ApiMembers(const Json& type, const std::string& name, const std::string& query, ApiMatch match)
+		{
+			const auto full = Lower(name);
+			const auto shortName = full.substr(full.find_last_of(".+") + 1);
+			const bool exact = query == full || query == shortName;
+			if (match == ApiMatch::Type && !exact) return nullptr;
+
+			const bool wholeType = exact || (match == ApiMatch::Partial && shortName.contains(query));
+			Json hit = {{"type", name}, {"members", Json::array()}};
+			auto& signatures = hit.at("members");
+			size_t bytes = 0;
+			for (const auto& member : type.at("members"))
+			{
+				if (!wholeType)
+				{
+					const auto key = Lower(member.at("name").get_ref<const std::string&>());
+					if (match == ApiMatch::Member)
+					{
+						if (key != query && shortName + "." + key != query && full + "." + key != query) continue;
+					}
+					else if (!(shortName + "." + key).contains(query) && !(full + "." + key).starts_with(query)) continue;
+				}
+				auto signature = ApiSignature(type, member);
+				bytes += signature.size() + 3;
+				if (bytes > 4096)
+				{
+					hit["more"] = "Narrow to Type.Member";
+					break;
+				}
+				signatures.push_back(std::move(signature));
+			}
+			if (!wholeType && signatures.empty()) return nullptr;
+			if (wholeType && type.at("usage").is_string()) hit["usage"] = type.at("usage");
+			return hit;
+		}
+
 		bool CodeFile(const std::string& path)
 		{
 			auto name = Lower(path);
 			return name.ends_with(".json") || name.ends_with(".txt") || name.ends_with(".md") || name.ends_with(".markdown") || name.ends_with(".cs") || name.ends_with(".shader") || name.ends_with(".lss");
 		}
+	}
+
+	Json SearchCodeApi(const Json& types, std::string_view search)
+	{
+		const auto query = Lower(search);
+		Json hits = Json::array();
+		size_t remaining = 7600;
+		for (auto match : {ApiMatch::Type, ApiMatch::Member, ApiMatch::Partial})
+		{
+			for (auto& [name, type] : types.items())
+			{
+				Json hit = {{"type", name}};
+				if (!query.empty())
+				{
+					hit = ApiMembers(type, name, query, match);
+					if (hit.is_null()) continue;
+				}
+				const auto size = hit.dump().size() + 1;
+				if (size > remaining)
+				{
+					hits.push_back({{"more", "Narrow the search"}});
+					break;
+				}
+				remaining -= size;
+				hits.push_back(std::move(hit));
+			}
+			if (!hits.empty() || query.empty()) break;
+		}
+		return hits;
+	}
+
+	bool RoutineSceneEdit(std::string_view prompt)
+	{
+		if (prompt.empty() || prompt.size() > 320) return false;
+		auto text = " " + Lower(prompt) + " ";
+		constexpr std::string_view complex[] = {"script", "code", "shader", "gameplay", "debug", "investigate", "design",
+			"implement", "explain", "why ", "how ", "build ", "export", "physics", "animation", "runtime", "logic", "play mode",
+			"delete", "remove", " and then ", "?", "\n"};
+		for (auto word : complex)
+		{
+			if (text.contains(word)) return false;
+		}
+		constexpr std::string_view verbs[] = {" move ", " rotate ", " scale ", " rename ", " duplicate ", " position ",
+			" place ", " put ", " arrange ", " create ", " add ", " align ", " distribute ", " make "};
+		constexpr std::string_view subjects[] = {" object", " node", " cube", " box", " grid", " pattern", " row", " column",
+			" camera", " light", " transform", " sphere", " mesh", " hierarchy", " selected ", " scene "};
+		auto has = [&](std::string_view word) { return text.contains(word); };
+		return std::ranges::any_of(verbs, has) && std::ranges::any_of(subjects, has);
 	}
 
 	Permissions Preflight(std::string_view prompt)
@@ -162,7 +288,7 @@ namespace Ember
 			if (has(" attach ") || has(" rotate ") || has(" component") || has(" object")) needs |= Inspector;
 		}
 		if (change && (has(" object") || has(" node") || has(" hierarchy"))) needs |= Hierarchy;
-		if (change && (has(" component") || has(" material") || has(" inspector"))) needs |= Inspector;
+		if (change && (has(" component") || has(" material") || has(" light") || has(" inspector"))) needs |= Inspector;
 		if (has(" rotate ") || has(" scale ") || has(" transform ") || has(" position ")) needs |= Scene | Inspector;
 		if (has(" save scene") || has(" save the scene")) needs |= Scene;
 		if (has(" new scene") || has(" load scene") || has(" load the scene") || (has(" open ") && has(".sc ")))
@@ -248,12 +374,23 @@ namespace Ember
 		};
 		constexpr std::string_view paths[] = {"open_scene", "create_folder", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
-			"create_shader", "edit_code", "save_code", "import_from_vault", "skill_file"};
+			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view objects[] = {"inspect", "select_object", "rename_object", "duplicate_object", "reparent_object",
-			"delete_object", "transform", "set_active", "add_component", "remove_component", "camera", "bind_asset", "material", "attach_script"};
+			"delete_object", "transform", "set_active", "add_component", "remove_component", "camera", "light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action)) need("path");
 		if (std::ranges::contains(objects, action)) need("object");
 		if (action == "save_scene" || action == "compile") optional("path");
+		if (action == "shaders" || action == "material" || action == "create_material") optional("shader");
+		if (action == "material")
+		{
+			need(args.contains("path") ? "path" : "object");
+			for (auto key : {"blend", "cull"})
+			{
+				optional(key);
+			}
+		}
+		if (action == "material" || action == "create_material") optional("properties", "object");
+		if (action == "texture") optional("linear", "boolean");
 		if (action == "move_asset") need("to");
 		if (action == "import_asset") need("source");
 		if (action == "search_docs") need("query");
@@ -268,16 +405,35 @@ namespace Ember
 			need("revision", ext.ends_with(".cs") ? "integer" : "string");
 		}
 		if (action.starts_with("create_")) optional("text");
-		if (action == "create_object" || action == "place_model") optional("parent");
+		if (action == "create_object" || action == "place_model" || action == "hierarchy") optional("parent");
+		if (action == "hierarchy") optional("overview", "boolean");
+		if (action == "organize_object")
+		{
+			need("object");
+			need("folder", "array");
+		}
+		if ((action == "create_object" || action == "place_model" || action == "organize_object") && args.contains("folder"))
+		{
+			need("folder", "array");
+			const auto& folders = args.at("folder");
+			if (folders.size() > 128) throw InvalidReply("Limit folder nesting to 128 levels.");
+			for (auto& name : folders)
+			{
+				if (!name.is_string()) throw InvalidReply("Use an array of folder names.");
+				const auto& value = name.get_ref<const std::string&>();
+				if (value.size() > 256 || value.find_first_not_of(" \t") == value.npos ||
+					value.find_first_of("\r\n\0", 0, 3) != value.npos) throw InvalidReply("Use a short, single-line folder name.");
+			}
+		}
 		if (action == "reparent_object") need("parent");
 		if (action == "set_active")
 		{
 			need("active", "boolean");
 			optional("component");
 		}
-		if (action == "transform" || action == "scene_camera")
+		if (action == "transform" || action == "scene_camera" || action == "scene_lighting" || action == "light")
 		{
-			for (auto key : {"position", "rotation", "scale", "target"})
+			for (auto key : {"position", "rotation", "scale", "target", "ambient", "color"})
 			{
 				if (args.contains(key))
 				{
@@ -313,6 +469,8 @@ namespace Ember
 	{
 		// Validate the entire batch before making the first step executable.
 		std::vector<Step> batch;
+		std::set<std::string> reads;
+		size_t localActions = 0;
 		Permissions required = 0;
 		bool follow = false;
 		size_t number = 0;
@@ -344,6 +502,13 @@ namespace Ember
 				ValidateArgs(action, step.args, path + ".args");
 				step.approval = cmd->approval;
 				step.needs = cmd->needs;
+				if (action == "procedure")
+				{
+					CompileProcedure(step);
+					localActions += step.operations.size();
+					if (localActions > 4096) throw InvalidReply("Limit procedures to 4096 actions per plan.");
+					follow = true;
+				}
 				if (step.action == "search_docs" || step.action == "load_skill" || step.action == "skill_file") follow = true;
 				if (step.action == "investigate")
 				{
@@ -365,7 +530,7 @@ namespace Ember
 							auto& read = reads[r];
 							auto where = entry + ".reads[" + std::to_string(r) + "]";
 							auto op = RequireField(read, "action", "string", where).get<std::string>();
-							constexpr std::string_view allowed[] = {"hierarchy", "inspect", "assets", "code_list", "code_api", "read_code", "diagnostics", "logs", "search_docs"};
+							constexpr std::string_view allowed[] = {"hierarchy", "inspect", "assets", "shaders", "code_list", "code_api", "read_code", "diagnostics", "logs", "search_docs"};
 							if (!std::ranges::contains(allowed, op))
 							{
 								throw EditorIssue(where + ".action is outside the subagent read-only allowlist.");
@@ -408,7 +573,13 @@ namespace Ember
 				}
 				if ((step.action == "import_from_vault" || step.action == "import_asset") && CodeFile(step.args.at("path"))) step.needs |= Access::Code;
 				if (step.action == "bind_asset" && step.args.value("component", "") == "shader") step.needs |= Access::Code;
+				if (step.action == "material" && step.args.contains("shader")) step.needs |= Access::Code;
 				required |= step.needs;
+				if (action == "inspect" || action == "hierarchy" || action == "assets" || action == "search_docs" || action == "code_api")
+				{
+					if (!reads.insert(action + step.args.dump()).second) continue;
+				}
+				else reads.clear();
 				batch.push_back(std::move(step));
 			}
 		}

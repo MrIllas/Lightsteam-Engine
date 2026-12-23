@@ -26,6 +26,25 @@ The default constructor creates an unbound wrapper. Use gameObject.GetComponent<
 
 The mesh used by this renderer. Assign another mesh to change the geometry or null to clear it. A model's UUID differs from its mesh asset UUID.
 
+## Material
+
+`Material Material { get; set; }`
+
+Reading this property creates a private copy of the assigned [Material](Material.md) on first use. Later reads return that same instance. It returns null when no material is available. Replace the assignment or remove the renderer to release its copy.
+
+```csharp
+var renderer = gameObject.GetComponent<MeshRenderer>();
+var paint = renderer?.Material;
+if (paint != null && paint.HasProperty("color"))
+    paint.Color = Color.Red;
+```
+
+## SharedMaterial
+
+`Material SharedMaterial { get; set; }`
+
+Returns the current material without copying it. Changes affect all renderers using that instance during Play. After reading `Material`, this renderer's current material is its private copy. Assigning either property replaces the current binding. Assign null to clear it.
+
 ## Bounds
 
 `Bounds Bounds { get; }`
