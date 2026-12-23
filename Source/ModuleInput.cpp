@@ -69,6 +69,10 @@ UpdateStatus ModuleInput::PreUpdate()
 		}
 	}
 
+	// Reserve the key until its next press, including the frame that releases it.
+	if (keyboard[SDL_SCANCODE_SPACE] == KEY_DOWN)
+		editorSpace = App->editor && (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]);
+
 	SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mouse_x, &mouse_y);
 
 	mouse_z = 0;

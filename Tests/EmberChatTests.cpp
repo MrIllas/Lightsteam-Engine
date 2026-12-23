@@ -21,7 +21,7 @@ void testChats(const std::filesystem::path& directory)
     p.model = "first";
     assert(ai.save(p, {}, false).empty() && ai.enable(true).empty());
     chats.sync();
-    assert(!chats.unavailable() && chats.current().draft.empty());
+    assert(!chats.unavailable() && chats.current().draft == "Offline draft");
     const int first = chats.current().id;
     chats.current().draft = "Private draft";
     chats.current().pinned = true;
@@ -38,27 +38,28 @@ void testChats(const std::filesystem::path& directory)
     cloud.name = "Cloud";
     cloud.model = "first";
     assert(ai.save(cloud, {}, false).empty() && ai.select(cloud.id).empty());
-    assert(!chats.send()); // The old thread cannot be submitted between profile selection and redraw.
-    chats.sync();
-    assert(chats.unavailable() && !chats.find(first) && chats.current().draft.empty());
-    chats.select(first);
-    assert(chats.current().id != first);
-    assert(ai.select(p.id).empty());
-    chats.sync();
-    assert(chats.current().id == first && chats.current().title == "Keep this title");
+    // Changing the provider, model or server keeps the open conversation.
+    auto kept = [&] {
+        chats.sync();
+        return chats.all().size() == 1 && chats.current().id == first && chats.current().title == "Keep this title" &&
+            chats.current().draft.starts_with("Private draft");
+    };
+    assert(!chats.send()); // The cloud profile has no key.
+    assert(kept() && chats.unavailable());
+    assert(ai.select(p.id).empty() && kept());
     p.model = "second";
-    assert(ai.save(p, {}, false).empty());
-    chats.sync();
-    assert(chats.current().draft.empty() && !chats.find(first));
-    p.model = "first";
-    assert(ai.save(p, {}, false).empty());
-    chats.sync();
-    assert(chats.current().id == first);
+    assert(ai.save(p, {}, false).empty() && kept());
     p.endpoint = "http://localhost:20000";
-    assert(ai.save(p, {}, false).empty());
-    assert(!chats.send());
-    chats.sync();
-    assert(chats.current().draft.empty() && !chats.find(first));
+    assert(ai.save(p, {}, false).empty() && kept());
+    // Work continues with another profile and stops when no profile remains active.
+    int steps = 0;
+    chats.editor.execute = [&](const Ember::Step&) -> Ember::Json { ++steps; return "ok"; };
+    auto& work = chats.current().turns.emplace_back();
+    work.plan.steps = {{"hierarchy"},{"hierarchy"}};
+    assert(ai.select(cloud.id).empty() && kept() && steps == 1 && chats.current().busy());
+    assert(ai.remove(cloud.id).empty() && !ai.active() && kept());
+    assert(steps == 1 && !chats.current().busy() && work.error.contains("no active profile"));
+    assert(ai.select(p.id).empty());
     assert(!GameFiles::read(path / "ember.json").contains("Private draft"));
     assert(Ember::Chats(ai).current().draft.empty());
 

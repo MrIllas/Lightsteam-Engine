@@ -449,7 +449,7 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 		}
 	}
 
-	const auto icon = ImGui::GetCurrentContext()->GetLabelIcon(entry.options.icon);
+	const auto icon = ImGui::GetLabelIcon(entry.options.icon);
 	if (icon) draw.AddImage(icon, pos, pos + ImVec2(previewSize, previewSize), {0, 0}, {1, 1}, color);
 	else draw.AddRect(point(8, 4), point(52, 56), color, 3 * unit, stroke);
 }

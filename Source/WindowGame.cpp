@@ -1,4 +1,6 @@
 #include "WindowGame.h"
+#include "ModuleScene.h"
+#include "Application.h"
 #include "ScriptRuntime.h"
 #include "PlayerAPI.h"
 #include <stdint.h>
@@ -8,7 +10,7 @@
 #include "Renderer.h"
 #include "FrameBuffer.h"
 
-WindowGame::WindowGame(bool enabled) : Window(enabled)
+WindowGame::WindowGame(Application& app, bool enabled) : Window(enabled), app(app)
 {
 	name = "Game";
 
@@ -29,57 +31,29 @@ void WindowGame::Start()
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	LookForCamera();
+	bound=false;
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
 	
 	if (BeginWindow(flags))
 	{
-		if (mainCamera != nullptr)
-		{
-			ImVec2 aux = ImGui::GetContentRegionAvail();
-			aux.x = std::floor(aux.x);
-			aux.y = std::round(aux.x * 9 / 16);
-
-
-			if (aux.x >= 1 && aux.y >= 1 && (!mainCamera->camera.renderer || aux.x != windowSize.x || aux.y != windowSize.y))
-			{
-				windowSize.x = aux.x;
-				windowSize.y = aux.y;
-				Resize();
-			}
-		}
+        const float width=std::floor(ImGui::GetContentRegionAvail().x);
+        windowSize={width,std::round(width*9/16)};
+        bound=camInstance->Bind(app.scene->generation,{windowSize.x,windowSize.y});
 		RenderSpace();
 	}
 	ImGui::End();
 }
 
-void WindowGame::Resize()
-{
-	mainCamera->camera.ResizeTarget({ windowSize.x, windowSize.y });
-}
-
-void WindowGame::LookForCamera()
-{
-	const auto index = camInstance->mainCameraId;
-	auto* current = index >= 0 && size_t(index) < camInstance->gameCameras.size() ? camInstance->gameCameras[index] : nullptr;
-	if (current != mainCamera)
-	{
-		mainCamera = current;
-		windowSize = { 0, 0 };
-	}
-}
-		
-
 void WindowGame::RenderSpace()
 {
-	if (mainCamera && mainCamera->camera.renderer && windowSize.y >= 1)
+	if (bound && camInstance->gameView.renderer && windowSize.y >= 1)
 	{
 
 		float aux = (ImGui::GetWindowHeight() + 20 - windowSize.y) * 0.5f;
 		ImGui::SetCursorPosY(aux);
-		ImTextureID texID = (ImTextureID)(intptr_t)mainCamera->camera.renderer->GetFrameBufffer()->GetTextureBuffer();
+		ImTextureID texID = (ImTextureID)(intptr_t)camInstance->gameView.renderer->GetFrameBufffer()->GetTextureBuffer();
 		ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
         if (ImGui::IsItemVisible()) {
             auto origin = ImGui::GetItemRectMin();
@@ -89,7 +63,7 @@ void WindowGame::RenderSpace()
             visibleViewport.ClipWith(ImGui::GetCurrentWindow()->ClipRect);
             Scripts::gameFocused = ImGui::IsWindowFocused();
             PlayerAPI::setGameViewport(origin.x, origin.y, windowSize.x, windowSize.y);
-            Scripts::drawGameGizmos(mainCamera->camera, origin.x, origin.y, windowSize.x, windowSize.y, ImGui::IsItemHovered());
+            Scripts::drawGameGizmos(camInstance->gameView, origin.x, origin.y, windowSize.x, windowSize.y, ImGui::IsItemHovered());
         }
 	}	
 	else

@@ -67,7 +67,8 @@ public:
     std::string setAutomaticCompilation(bool value);
     int correctionLimit() const { return settings.correctionLimit; }
     std::string setCorrectionLimit(int value);
-    int requestLimit() const { return settings.requestLimit; }
+    int requestLimit() const { return settings.requestLimit; } // 0 is unlimited
+    bool requestsLeft(int used) const { return !settings.requestLimit || used < settings.requestLimit; }
     std::string setRequestLimit(int value);
     const Ember::ImageOptions& images() const { return settings.images; }
     std::string setImages(Ember::ImageOptions options);
@@ -95,7 +96,7 @@ private:
         Ember::Permissions permissions = Ember::Access::defaults;
         Ember::ImageOptions images;
         bool automaticCompilation = false;
-        int requestLimit = 20, correctionLimit = 3;
+        int requestLimit = 100, correctionLimit = 3;
         Ember::Approvals approvals;
         Ember::Verbosity verbosity = Ember::Verbosity::Compact;
     } settings;

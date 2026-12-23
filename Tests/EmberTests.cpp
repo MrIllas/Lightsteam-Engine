@@ -2,7 +2,9 @@
 #undef NDEBUG
 #endif
 #include "ModuleAI.h"
+#include "EmberActions.h"
 #include "EmberCredentials.h"
+#include "EmberGuidance.h"
 #include "EmberHttp.h"
 #include "GameConfig.h"
 #include "LSUUID.h"
@@ -76,14 +78,18 @@ static void testProfiles(const fs::path& directory)
     assert(!corrupt.enable(true).empty() && GameFiles::read(directory / "ember.json") == "{");
 }
 
-static void testCredentials(const fs::path& directory)
+static void testCredentials(const fs::path& directory, Provider provider)
 {
     ModuleAI ai(nullptr, directory / "credentials");
     assert(ai.Init());
     Profile p;
     p.name = "Fixture";
+    p.provider = provider;
+    p.endpoint = defaultEndpoint(provider);
     const std::string dummy = "ember-dummy-" + LS_UUID::Generate();
     assert(ai.save(p, dummy, false).empty() && p.hasKey);
+    ModuleAI restored(nullptr, directory / "credentials");
+    assert(restored.Init() && restored.active() && restored.active()->provider == provider);
     Secret saved;
     saved.read(p);
     assert(saved.value == dummy && !GameFiles::read(directory / "credentials/ember.json").contains(dummy));
@@ -161,6 +167,20 @@ static void testSkills(const fs::path& dir)
     assert(skillNames("Use $guidance @second",false).size()==1);
 }
 
+static void testGuidance()
+{
+    const auto unity=UnityCorrections("CS0246 Assets/Player.cs(1,7) The type or namespace name 'UnityEngine' could not be found\n"
+        "CS0246 Assets/Player.cs(3,23) The type or namespace name 'MonoBehaviour' could not be found\n"
+        "CS0246 Assets/Player.cs(4,5) The type or namespace name 'Rigidbody' could not be found\n"
+        "CS0246 Assets/Player.cs(5,5) The type or namespace name 'CharacterController' could not be found\n"
+        "CS0117 Assets/Player.cs(9,30) 'Vector3' does not contain a definition for 'up'");
+    assert(unity.contains("using Lightsteam;") && unity.contains("Inherit from Behaviour") && unity.contains("PascalCase"));
+    assert(unity.contains("Physics.Raycast") && unity.find("Physics.Raycast")==unity.rfind("Physics.Raycast"));
+    assert(!unity.contains("KeyCode") && !sensitiveText(unity));
+    assert(UnityCorrections("CS1002 Assets/Rigidbody.cs(4,10) ; expected").empty());
+    assert(UnityCorrections("CS0117 Assets/Player.cs(9,30) 'Vector3' does not contain a definition for 'Upward'").empty());
+}
+
 void testVault(const std::filesystem::path&);
 int main()
 {
@@ -173,16 +193,22 @@ int main()
     assert(fs::create_directory(directory));
     testProtocol();
     puts("Provider fixtures passed");
+    testGuidance();
+    puts("Unity corrections passed");
     testSkills(directory);
     puts("Skill import, trust, snapshots, restoration and conflict protection passed");
     testProfiles(directory);
     puts("Profile persistence and validation passed");
+    testCredentials(directory, Provider::OpenAI);
+    testCredentials(directory, Provider::OpenCode);
+    testCredentials(directory, Provider::Unsloth);
+    puts("Disposable credential round trip passed");
     testSettingsUI(directory);
     puts("Configuration UI passed");
     testTranscript();
     puts("Transcript rendering, copying and selection passed");
     testChats(directory);
-    puts("Chat isolation, side chats and responsive window passed");
+    puts("Chat switching, side chats and responsive window passed");
     testComposer(directory);
     puts("Composer and profile switching passed");
     testTransport(directory);
@@ -190,8 +216,6 @@ int main()
     try { testVault(directory); }
     catch (const std::exception& e) { fprintf(stderr,"Vault test error: %s\n",e.what());return 1; }
     puts("Vault persistence, sharing, recovery, versions and attachments passed");
-    testCredentials(directory);
-    puts("Disposable credential round trip passed");
     Loggs::Delete();
     fs::remove_all(directory);
 }

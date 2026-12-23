@@ -1,10 +1,12 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 #include <vector>
 #include "JsonUtils.h"
 
 struct aiMesh;
+struct aiMaterial;
 struct aiNode;
 struct aiScene;
 class Mesh;
@@ -30,12 +32,15 @@ public:
 
 	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
 	
+	static Meshe DecodeMesh(std::string_view bytes);
+	static void Validate(const Meshe& mesh);
 	static Meshe LoadMesh(std::string filePath);
 
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 
 private:
-	static std::vector<std::string> GetMaterials(const aiScene* scene);
+	friend void TestModelInputs(const std::string&);
+	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count);
 
 	static Meshe GenerateMesh(aiMesh* mesh);
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent = nullptr, ResourceModel* resource = nullptr);

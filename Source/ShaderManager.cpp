@@ -19,7 +19,7 @@ Shader* ShaderManager::DebugShader() { return debugShader; }
 void ShaderManager::Init(bool player)
 {
     if (player) {
-        auto program = Shader::DecodeProgram(GameFiles::load("Shaders/Base.lssbin"));
+        auto program = Shader::LoadProgram("Shaders/Base.lssbin");
         baseShader = new Shader(std::move(program), "Lightsteam basic");
         return;
     }
@@ -100,7 +100,7 @@ Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 {
     if (auto shader = resource->GetShader()) return shader;
     if (resource->GetAssetsFile().empty()) {
-        auto program = Shader::DecodeProgram(GameFiles::load(resource->GetProjectFile()));
+        auto program = Shader::LoadProgram(resource->GetProjectFile());
         resource->SetShader(new Shader(std::move(program), resource->GetName()));
         return resource->GetShader();
     }

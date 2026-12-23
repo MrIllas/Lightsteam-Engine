@@ -21,6 +21,7 @@ public:
 	Shader* GetShader() { return shader; }
 
 	void SetShaderToMat(Material* mat);
+	void Rebind(Material* from, Material* to);
 	void RemoveShaderFromMat(Material* mat);
 
 public:

@@ -12,7 +12,7 @@
 | Resume | Continue with the same runtime assembly. |
 | Stop | Restore the authored scene and selection. |
 
-Click inside Game to give [Input](../API/Input.md) keyboard and pointer focus. Holding a key in the Code Editor will not move a character. A focused game keeps F1.
+Click inside Game to give [Input](../API/Input.md) keyboard and pointer focus. Holding a key in the Code Editor will not move a character. A focused game keeps F1. **Shift+Space** is reserved for maximizing panels in the editor, so test that combination in an exported game.
 
 `Input.MousePosition` starts at the top left of the camera image. [Screen](../API/Screen.md) reports the full image dimensions even when the panel clips the image. Press Escape to release a [locked or confined cursor](../API/Cursor.md). Pause and focus loss temporarily release it. Stop restores normal editor control.
 

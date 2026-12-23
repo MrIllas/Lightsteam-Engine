@@ -1,5 +1,6 @@
 #include "EmberChat.h"
 #include "Docs.h"
+#include "EmberGuidance.h"
 #include "EmberProtocol.h"
 #include "EmberMedia.h"
 #include <algorithm>
@@ -89,10 +90,17 @@ namespace Ember
         return text;
     }
 
+    std::string formatDuration(uint64_t seconds)
+    {
+        if (seconds >= 3600) return std::format("{}h {}m {}s", seconds / 3600, seconds / 60 % 60, seconds % 60);
+        if (seconds >= 60) return std::format("{}m {}s", seconds / 60, seconds % 60);
+        return std::format("{}s", seconds);
+    }
+
     std::string Turn::summary() const
     {
         if (elapsedMs < 0) return {};
-        auto text = std::format("{:.1f}s", elapsedMs / 1000.);
+        auto text = formatDuration(elapsedMs / 1000);
         if (auto total = usage.total()) text += " | " + tokenCount(*total) + " tokens";
         else if (usage.output) text += " | " + tokenCount(*usage.output) + " output tokens";
         else if (usage.input) text += " | " + tokenCount(*usage.input) + " input tokens";
@@ -119,13 +127,6 @@ namespace Ember
         return text;
     }
 
-    bool Conversation::matches(const Profile* active) const
-    {
-        if (!active) return profile.empty();
-        return profile == active->id && provider == active->provider &&
-            endpoint == active->endpoint && model == active->model;
-    }
-
     const char* Chats::unavailable() const
     {
         if (!ai.enabled()) return "Enable Ember in Configuration to start chatting.";
@@ -134,6 +135,24 @@ namespace Ember
         if (!local(p->provider) && !p->hasKey) return "Add an API key to the active profile.";
         if (p->model.empty()) return "Choose a model for the active profile.";
         return nullptr;
+    }
+
+    void Chats::report(const char* action,const std::string& detail,LOG_TYPE level) const
+    {
+        const auto* p = ai.active();
+        reportFailure(action,detail,p ? providerName(p->provider) : nullptr,
+            p ? std::string_view(p->model) : std::string_view{},level);
+    }
+
+    void Chats::labelModel(Turn& turn) const
+    {
+        const auto& profile = *ai.active();
+        turn.modelName = profile.modelName();
+        turn.effort = profile.reasoning;
+        if (turn.effort.empty() && !reasoningOptions(profile).empty()) {
+            const auto& level = profile.modelInfo().defaultEffort;
+            turn.effort = level.empty() ? "Provider default" : "Default (" + level + ")";
+        }
     }
 
     void Chats::cancel(Conversation& chat, const std::string& reason)
@@ -175,14 +194,14 @@ namespace Ember
             "Task cancelled - missing window permissions.") + accessSummary(plan.required, allowed);
         reason += changed ? "\nCompleted steps are preserved. Remaining steps stopped." : "\nNo changes were made.";
         cancel(chat, reason);
-        reportFailure("Permission check",reason,providerName(chat.provider),chat.model);
+        report("Permission check",reason);
         return false;
     }
 
     void Chats::grant(bool persist)
     {
         auto& chat = current();
-        if (chat.turns.empty() || chat.busy() || !chat.matches(ai.active()) || !ai.enabled() ||
+        if (chat.turns.empty() || chat.busy() || !ai.enabled() ||
             (unavailable() && !chat.turns.back().localCapture)) return;
         auto& turn = chat.turns.back();
         auto& plan = turn.plan;
@@ -332,6 +351,7 @@ namespace Ember
     {
         auto& turn=chat.turns.back();
         ++turn.requests;
+        if (!request.image) labelModel(turn); // The model can change between requests.
         if (chat.task) {
             ++chat.task->runRequests;
             ++chat.task->requests;
@@ -347,12 +367,12 @@ namespace Ember
         auto& turn=chat.turns.back();
         const int limit=ai.correctionLimit();
         const int used=chat.task ? chat.task->runRequests : turn.requests;
-        const bool budget=used+(request.subagent?1:0)<ai.requestLimit();
-        const bool permitted=ai.enabled() && chat.matches(ai.active()) && !request.image &&
+        const bool budget=ai.requestsLeft(used+(request.subagent?1:0));
+        const bool permitted=ai.enabled() && ai.active() && !request.image &&
             !((request.granted|turn.plan.required) & ~(ai.permissions()|turn.plan.once)) &&
             (request.tools.empty() || !ai.skills.textOnly);
         const bool retry=request.corrections<limit && budget && permitted;
-        auto detail=reason+std::format("\nRequest: {}/{}",request.number,request.limit);
+        auto detail=reason+std::format("\nRequest: {}",requestCount(request.number,request.limit));
         if (status) detail+="\nHTTP status: "+std::to_string(status);
         detail+="\nNo operations from the rejected reply ran.";
         if (retry) detail+=std::format("\nCorrection attempt {}/{}",request.corrections+1,limit);
@@ -360,8 +380,8 @@ namespace Ember
         else if (!budget) detail+="\nNo request budget left for correction.";
         else if (!limit) detail+="\nAutomatic corrections disabled.";
         else detail+=std::format("\nCorrections used: {}/{}",request.corrections,limit);
-        reportFailure(request.subagent?"Subagent reply validation":"Reply validation",detail,
-            providerName(chat.provider),chat.model,retry?LOG_TYPE::ATTENTION:LOG_TYPE::ERRO);
+        report(request.subagent?"Subagent reply validation":"Reply validation",detail,
+            retry?LOG_TYPE::ATTENTION:LOG_TYPE::ERRO);
         if (!retry) return {};
         ++request.corrections;
         request.feedback="The previous reply was rejected before execution. "+reason+
@@ -374,18 +394,18 @@ namespace Ember
         return dispatch(chat,std::move(request));
     }
 
-    void Chats::recovered(const Conversation& chat,const Request& request)
+    void Chats::recovered(const Request& request)
     {
         if (!request.corrections) return;
-        reportFailure(request.subagent?"Subagent reply corrected":"Reply corrected",
-            std::format("Request: {}/{}\nCorrection attempts: {}",request.number,request.limit,request.corrections),
-            providerName(chat.provider),chat.model,LOG_TYPE::SUCCESS);
+        report(request.subagent?"Subagent reply corrected":"Reply corrected",
+            std::format("Request: {}\nCorrection attempts: {}",requestCount(request.number,request.limit),request.corrections),
+            LOG_TYPE::SUCCESS);
     }
 
     void Chats::request(Conversation& chat) try
     {
         auto& turn = chat.turns.back();
-        if ((chat.task ? chat.task->runRequests : turn.requests) >= ai.requestLimit()) {
+        if (!ai.requestsLeft(chat.task ? chat.task->runRequests : turn.requests)) {
             if (chat.task) {
                 chat.task->setState(Checklist::Paused, "Request limit reached");
                 turn.screenshots.clear();
@@ -399,9 +419,12 @@ namespace Ember
         if (request.input.empty()) request.input = "Review the attached files.";
         request.image=turn.image;
         request.instructions = instructions;
+        request.instructions += engineGuide;
         if (editor.execute && !ai.skills.textOnly) {
-            request.instructions =
-                "You are Ember, Lightsteam Engine's game development assistant. Answer questions in plain text. "
+            request.instructions = "You are Ember, Lightsteam Engine's game development assistant.";
+            request.instructions += engineGuide;
+            request.instructions +=
+                "Answer questions in plain text. "
                 "Before choosing tools, infer who should experience the result, where, when and for how long. "
                 "Keep relevant goals, but prioritize the latest request and corrections. Earlier implementation choices are not requirements. "
                 "Distinguish player-facing Game behavior from editor-only Scene aids, project assets and chat deliverables. "
@@ -512,8 +535,7 @@ namespace Ember
         cancel(chat,dynamic_cast<const std::system_error*>(&e) || dynamic_cast<const Json::exception*>(&e)
             ? "Cannot read the attached file." : editorOutput(e.what()));
         auto* issue=dynamic_cast<const EditorIssue*>(&e);
-        reportFailure("Request preparation",issue?issue->what():"Check the selected references, attachments, skills and project instructions.",
-            providerName(chat.provider),chat.model);
+        report("Request preparation",issue?issue->what():"Check the selected references, attachments, skills and project instructions.");
     }
 
     void Chats::advance(Conversation& chat)
@@ -596,14 +618,14 @@ namespace Ember
             step.result = dynamic_cast<const Json::exception*>(&e) ? "Invalid command arguments." :
                           dynamic_cast<const std::system_error*>(&e) ? "Editor file or system operation failed." :
                           editorOutput(e.what());
-            auto detail=std::format("Step: {}\nAction: {}\nRequest: {}/{}\n",plan.next+1,step.action,
-                chat.task?chat.task->runRequests:turn.requests,ai.requestLimit());
+            auto detail=std::format("Step: {}\nAction: {}\nRequest: {}\n",plan.next+1,step.action,
+                requestCount(chat.task?chat.task->runRequests:turn.requests,ai.requestLimit()));
             if (auto* issue=dynamic_cast<const EditorIssue*>(&e)) detail+=issue->what();
             else if (auto* json=dynamic_cast<const Json::exception*>(&e))
                 detail+="Invalid command structure. JSON error "+std::to_string(json->id)+".";
             else if (dynamic_cast<const std::system_error*>(&e)) detail+="Editor file or system operation failed.";
             else detail+="Editor rejected the operation. Check the step result in the task plan.";
-            reportFailure("Editor action",detail,providerName(chat.provider),chat.model);
+            report("Editor action",detail);
             if (step.action != plan.lastFailure) plan.failures = 0;
             plan.lastFailure = step.action;
             ++plan.failures;
@@ -634,7 +656,9 @@ namespace Ember
     {
         ai.skills.refresh();
         for (auto& chat : threads) {
-            if ((!ai.enabled() || !chat.matches(ai.active())) && (chat.busy() || chat.task ||
+            const bool offline = !chat.turns.empty() && chat.turns.back().localCapture;
+            const bool stopped = !ai.enabled() || (!ai.active() && !offline); // Local screenshots need no provider.
+            if (stopped && (chat.busy() || chat.task ||
                 (!chat.turns.empty() && chat.turns.back().plan.blocked))) chat.access={};
             if (editor.scene && chat.task && chat.task->sceneBound) {
                 auto [generation,path]=editor.scene();
@@ -643,9 +667,9 @@ namespace Ember
             if (!chat.busy()) continue;
             auto& turn = chat.turns.back();
             auto& plan = turn.plan;
-            if (editor.execute && (!ai.enabled() || !chat.matches(ai.active()))) {
-                cancel(chat, chat.task ? "Paused because Ember was disabled or the active model changed." :
-                    "Task cancelled because Ember was disabled or the active profile changed.");
+            if (editor.execute && stopped) {
+                cancel(chat, chat.task ? "Paused because Ember was disabled or has no active profile." :
+                    "Task cancelled because Ember was disabled or has no active profile.");
                 continue;
             }
             if (!turn.image) {
@@ -738,7 +762,7 @@ namespace Ember
                     continue;
                 }
                 if (result.calls.empty()) {
-                    recovered(chat,source);
+                    recovered(source);
                     if (chat.task) {
                         if (turn.messages.assistant.ends_with('?'))
                             chat.task->setState(Checklist::Waiting,"Waiting for your answer");
@@ -795,7 +819,7 @@ namespace Ember
                             else if (step.args.value("save",false))
                                 throw EditorIssue("Saving screenshots requires an explicit user request.");
                         }
-                        if (reviewResults && turn.requests<ai.requestLimit() && (!hasCapture || (ai.active()->inputs()&Vision)))
+                        if (reviewResults && ai.requestsLeft(turn.requests) && (!hasCapture || (ai.active()->inputs()&Vision)))
                             plan.followUp=true;
                         stage="Attachment access";
                         validateFiles(chat,first);
@@ -838,19 +862,19 @@ namespace Ember
                         chat.job=correct(chat,source,reason+problem->what(),result.httpStatus);
                         if (chat.job) continue;
                     } else {
-                        auto detail=std::format("Stage: {}\nRequest: {}/{}\nHTTP status: {}\n",stage,
-                            source.number,source.limit,result.httpStatus);
+                        auto detail=std::format("Stage: {}\nRequest: {}\nHTTP status: {}\n",stage,
+                            requestCount(source.number,source.limit),result.httpStatus);
                         if (auto* issue=dynamic_cast<const EditorIssue*>(&e)) detail+=issue->what();
                         else if (auto* json=dynamic_cast<const Json::exception*>(&e))
                             detail+="Invalid field structure. JSON error "+std::to_string(json->id)+".";
                         else detail+="Plan blocked by editor constraints or access checks.";
-                        reportFailure("Planning",detail,providerName(chat.provider),chat.model);
+                        report("Planning",detail);
                     }
                     cancel(chat,"Task stopped. The model returned an invalid editor plan.");
                     if (vault.enabled()) saveVault();
                     continue;
                 }
-                recovered(chat,source);
+                recovered(source);
                 if (plan.steps.size()==first) {
                     if (chat.task && chat.task->state==Checklist::Running) followUp(chat);
                     else if (vault.enabled()) saveVault();
@@ -865,46 +889,30 @@ namespace Ember
             }
         }
 
-        selectActive();
         if (vault.enabled() && std::chrono::steady_clock::now()>=nextSave) saveVault();
-    }
-
-    void Chats::selectActive()
-    {
-        // Most recently opened conversation for each destination comes first.
-        auto selected = std::ranges::find_if(threads, [&](const auto& chat) { return chat.matches(ai.active()); });
-        if (selected == threads.end()) create();
-        else if (selected != threads.begin()) threads.splice(threads.begin(), threads, selected);
     }
 
     void Chats::create()
     {
-        auto& chat = threads.emplace_front();
-        chat.id = nextId++;
-        if (const auto* p = ai.active()) {
-            chat.profile = p->id;
-            chat.provider = p->provider;
-            chat.endpoint = p->endpoint;
-            chat.model = p->model;
-        }
+        threads.emplace_front().id = nextId++;
     }
 
     Conversation* Chats::find(int id)
     {
         auto it = std::ranges::find(threads, id, &Conversation::id);
-        return it != threads.end() && it->matches(ai.active()) ? &*it : nullptr;
+        return it != threads.end() ? &*it : nullptr;
     }
 
     void Chats::select(int id)
     {
         auto it = std::ranges::find(threads, id, &Conversation::id);
-        if (it != threads.end() && it->matches(ai.active())) threads.splice(threads.begin(), threads, it);
+        if (it != threads.end()) threads.splice(threads.begin(), threads, it);
     }
 
     void Chats::remove(int id,bool removeFiles)
     {
         auto it = std::ranges::find(threads, id, &Conversation::id);
-        if (it == threads.end() || !it->matches(ai.active())) return;
+        if (it == threads.end()) return;
         if (editor.cancelWork) editor.cancelWork(id);
         if (it->job) it->job->cancel();
         if (!it->turns.empty()) it->turns.back().stopResearch();
@@ -919,7 +927,7 @@ namespace Ember
         }
         threads.erase(it);
         if (editor.forget) editor.forget(id);
-        selectActive();
+        if (threads.empty()) create();
         if (vault.enabled() && saveVault()) {
             for (auto& file:unused) {
                 try { vault.erase(file); } catch (...) { vault.error="Some files are in use and were kept."; }
@@ -930,7 +938,7 @@ namespace Ember
 
     void Chats::quote(const std::string& text, bool side)
     {
-        if (text.empty() || !current().matches(ai.active())) return;
+        if (text.empty()) return;
         if (side) create();
         auto& draft = current().draft;
         if (!draft.empty() && draft.back() != '\n') draft += '\n';
@@ -954,7 +962,7 @@ namespace Ember
     {
         auto& chat = current();
         if (chat.task) {
-            if (retry || !chat.matches(ai.active()) || unavailable() || chat.image ||
+            if (retry || unavailable() || chat.image ||
                 (chat.draft.find_first_not_of(" \t\r\n") == chat.draft.npos && chat.attached.empty())) return false;
             auto& task = *chat.task;
             if (!task.queued.empty()) task.queued += "\n";
@@ -966,7 +974,7 @@ namespace Ember
             if (vault.enabled()) saveVault();
             return true;
         }
-        if (chat.busy() || !chat.matches(ai.active()) || (unavailable() && (retry || !canCaptureLocally()))) return false;
+        if (chat.busy() || (unavailable() && (retry || !canCaptureLocally()))) return false;
         chat.access={};
         if (retry) {
             if (chat.turns.empty() || chat.turns.back().error.empty()) return false;
@@ -1003,12 +1011,7 @@ namespace Ember
             return true;
         }
         const auto& profile = *ai.active();
-        currentTurn.modelName = profile.modelName();
-        currentTurn.effort = profile.reasoning;
-        if (currentTurn.effort.empty() && !reasoningOptions(profile).empty()) {
-            const auto& level = profile.modelInfo().defaultEffort;
-            currentTurn.effort = level.empty() ? "Provider default" : "Default (" + level + ")";
-        }
+        labelModel(currentTurn);
         if (editor.execute && !ai.skills.textOnly && !currentTurn.image) {
             currentTurn.plan.required = preflight(currentTurn.messages.user);
             if (requiresVision(currentTurn.messages.user) && !(profile.inputs()&Vision)) {
@@ -1054,7 +1057,7 @@ namespace Ember
     {
         if (step.action == "chats") {
             Json list = Json::array();
-            for (const auto& c : threads) if (c.matches(ai.active()))
+            for (const auto& c : threads)
                 list.push_back({{"id", c.id}, {"title", c.title}, {"pinned", c.pinned}});
             return list;
         }
@@ -1066,7 +1069,7 @@ namespace Ember
             return created;
         }
         auto* target = find(step.args.at("id").get<int>());
-        if (!target) throw std::runtime_error("No such conversation for this profile.");
+        if (!target) throw std::runtime_error("No such conversation.");
         if (step.action == "rename_chat") target->title = step.args.at("name").get<std::string>();
         else if (step.action == "pin_chat") target->pinned = step.args.at("pinned").get<bool>();
         else if (step.action == "delete_chat" && !target->busy()) remove(target->id);

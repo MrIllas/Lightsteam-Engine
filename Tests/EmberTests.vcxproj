@@ -49,6 +49,7 @@
     <ClCompile Include="..\Source\External\ImGuiColorTextEdit\TextEditor.cpp" />
     <ClCompile Include="..\Source\EmberTasks.cpp" />
     <ClCompile Include="..\Source\EmberActions.cpp" />
+    <ClCompile Include="..\Source\EmberGuidance.cpp" />
     <ClCompile Include="..\Source\EmberComposer.cpp" />
     <ClCompile Include="..\Source\EmberTranscript.cpp" />
     <ClCompile Include="..\Source\WindowAIChat.cpp" />

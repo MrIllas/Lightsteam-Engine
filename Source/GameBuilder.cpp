@@ -11,6 +11,8 @@
 #include "BaseShaders.h"
 #include "LSUUID.h"
 #include "MeshRenderer.h"
+#include "MeshImporter.h"
+#include "ShaderUniform.h"
 #include <algorithm>
 #include <map>
 #include <set>
@@ -41,6 +43,7 @@ struct Asset {
 class Exporter {
     GameArchive archive;
     std::map<std::string, Asset> assets;
+    std::map<std::string, Graphics::Program> programs;
     Json database = Json::object();
     const Authoring::Project* scripting = nullptr;
     std::set<std::string> packingPrefabs;
@@ -148,25 +151,32 @@ class Exporter {
             }
             case Type::MESH: {
                 path = "Meshes/" + id + ".mh";
-                uint32_t counts[2]{};
-                if (bytes.size() >= sizeof counts) memcpy(counts, bytes.data(), sizeof counts);
-                if (!counts[0] || !counts[1] || bytes.size() != 3 * sizeof(uint32_t) + 2 * sizeof(float3) +
-                    uint64_t(counts[0]) * sizeof(uint32_t) + uint64_t(counts[1]) * sizeof(Vertex))
-                    throw std::runtime_error("Invalid mesh data.");
+                MeshImporter::DecodeMesh(bytes);
                 break;
             }
             case Type::MATERIAL: {
                 path = "Materials/" + id + ".material";
                 auto material = Json::parse(bytes);
-                include(material.value("Shader Uuid", ""), Type::SHADER);
-                for (auto& u : material.at("Uniforms"))
-                    if (u.at("Type") == Graphics::Sampler2D) include(u.at("Value"), Type::TEXTURE);
+                auto shader=material.value("Shader Uuid", "");
+                include(shader, Type::SHADER);
+                std::set<std::string> names;
+                for (auto& u : material.at("Uniforms")) {
+                    auto name=u.at("Name").get<std::string>();
+                    if (u.at("Type")==Graphics::Sampler2D) include(u.at("Value"), Type::TEXTURE);
+                    ShaderUniform::Validate(u);
+                    if (!names.insert(name).second) throw std::runtime_error("Duplicate uniform "+name);
+                    if (!shader.empty())
+                        for (auto& f:programs.at(shader).uniforms)
+                            if (f.name==name && u.at("Type")!=f.type)
+                                throw std::runtime_error("Uniform type mismatch for "+name+" in "+assets.at(shader).source);
+                }
                 bytes = material.dump();
                 break;
             }
             case Type::SHADER:
                 path = "Shaders/" + id + ".lssbin";
                 bytes = Shader::CompileForPlayer(GameFiles::read(projectFile(asset.source, "Assets")));
+                programs.emplace(id,Shader::DecodeProgram(bytes));
                 break;
             case Type::TEXTURE:
                 path = "Textures/" + id + ".dds";
@@ -226,14 +236,24 @@ public:
             database[id]["primitive"]=file.filename().generic_string();
         }
         for (auto& id : settings.include) include(id, Type::UNKNOWN);
-        archive.add("Shaders/Base.lssbin", Shader::PackProgram(
-            Graphics::compile(InEngineShaders::baseVertex, InEngineShaders::baseFragment)));
-        archive.add("Shaders/Gizmos.lssbin", Shader::PackProgram(
-            Graphics::compile(InEngineShaders::gizmoVertex, InEngineShaders::gizmoFragment)));
+        Json requirements = {{"vulkan","1.3"}};
+        auto describe = [&](const std::string& path, const Graphics::Program& program) {
+            auto r = Graphics::validateProgram(program);
+            requirements["programs"][path] = {{"shaderFloat64",r.shaderFloat64},
+                {"uniformBlockBytes",r.uniformBlockBytes},{"sampledImages",r.sampledImages}};
+        };
+        for (auto& [id,program] : programs) describe(database.at(id).at("path").get<std::string>(),program);
+        auto builtin = [&](const std::string& path, const Graphics::Program& program) {
+            describe(path,program);
+            archive.add(path,Shader::PackProgram(program));
+        };
+        builtin("Shaders/Base.lssbin", Graphics::compile(InEngineShaders::baseVertex, InEngineShaders::baseFragment));
+        builtin("Shaders/Gizmos.lssbin", Graphics::compile(InEngineShaders::gizmoVertex, InEngineShaders::gizmoFragment));
         archive.add("ResourceDatabase.json", database.dump());
         archive.finish();
         Json manifest = game;
         manifest["format"] = 1;
+        manifest["shaderRequirements"] = std::move(requirements);
         GameFiles::write(data / "GameConfig.json", manifest.dump(2));
     }
 };

@@ -1,41 +1,66 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <ItemGroup>
-    <ClCompile Include="PlayerAPI.cpp" />
-    <ClInclude Include="PlayerAPI.h" />
-    <ClCompile Include="RuntimeObjects.cpp" />
-    <ClInclude Include="RuntimeObjects.h" />
-    <ClCompile Include="PhysicsQueries.cpp" />
-    <ClInclude Include="PhysicsQueries.h" />
-    <ClCompile Include="Prefabs.cpp" />
-    <ClInclude Include="Prefabs.h" />
-    <ClInclude Include="Gizmos\Gizmos.h"><Filter>Source\Core\Render</Filter></ClInclude>
-    <ClCompile Include="Gizmos\Gizmos.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
-    <ClCompile Include="Gizmos\GizmosRenderer.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
-    <ClCompile Include="Gizmos\GizmosPrimitives.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
-    <ClCompile Include="Gizmos\GizmosInteraction.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
-    <ClCompile Include="Gizmos\GizmosTransform.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
-    <ClCompile Include="Gizmos\GizmosUtility.cpp"><Filter>Source\Core\Render</Filter></ClCompile>
+    <ClCompile Include="PlayerAPI.cpp">
+      <Filter>Source\Core\Scripting</Filter>
+    </ClCompile>
+    <ClInclude Include="PlayerAPI.h">
+      <Filter>Header\Core\Scripting</Filter>
+    </ClInclude>
+    <ClCompile Include="RuntimeObjects.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="RuntimeObjects.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsQueries.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsQueries.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="Prefabs.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="Prefabs.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="Gizmos\Gizmos.h"><Filter>Header\Core\Render\Gizmos</Filter></ClInclude>
+    <ClCompile Include="Gizmos\Gizmos.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosRenderer.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosPrimitives.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosInteraction.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosTransform.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
+    <ClCompile Include="Gizmos\GizmosUtility.cpp"><Filter>Source\Core\Render\Gizmos</Filter></ClCompile>
     <ClCompile Include="GameConfig.cpp">
-      <Filter>Source</Filter>
+      <Filter>Source\Data\Projects</Filter>
     </ClCompile>
     <ClCompile Include="MeshProject.cpp">
-      <Filter>Source</Filter>
+      <Filter>Source\Data\Importers</Filter>
     </ClCompile>
     <ClCompile Include="SceneFormat.cpp">
-      <Filter>Source</Filter>
+      <Filter>Source\Data\Projects</Filter>
     </ClCompile>
-    <ClCompile Include="External\ImGui\imgui_impl_vulkan.cpp">
-      <Filter>External\ImGui</Filter>
+    <ClCompile Include="ImGuiVulkanUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="Presentation.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Graphics.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="ProgramValidation.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="External\Vulkan\include\spirv_reflect.c">
+      <Filter>External\Vulkan</Filter>
     </ClCompile>
     <ClCompile Include="Application.cpp">
       <Filter>Source\Globals</Filter>
     </ClCompile>
     <ClCompile Include="Camera.cpp">
-      <Filter>Source\Core\GameObject</Filter>
+      <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
     <ClCompile Include="ComponentCamera.cpp">
       <Filter>Source\Components</Filter>
@@ -71,13 +96,13 @@
       <Filter>External\ImGuizmo</Filter>
     </ClCompile>
     <ClCompile Include="GameObject.cpp">
-      <Filter>Source\Core\GameObject</Filter>
+      <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
     <ClCompile Include="GameTime.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="ProjectManager.cpp">
-      <Filter>Source\Data</Filter>
+      <Filter>Source\Data\Projects</Filter>
     </ClCompile>
     <ClCompile Include="Material.cpp">
       <Filter>Source\Core\Render\Materials</Filter>
@@ -200,7 +225,7 @@
       <Filter>External\PugiXml</Filter>
     </ClCompile>
     <ClCompile Include="FrameBuffer.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Light.cpp">
       <Filter>Source\Tools</Filter>
@@ -209,28 +234,28 @@
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="MeshRenderer.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Module.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleCamera3D.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleFileSystem.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleInput.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleRenderer3D.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleResources.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="ModuleScene.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
     <ClCompile Include="NativeWindow\ModuleNativeWindow.cpp">
       <Filter>Source\Core\Modules\NativeWindow</Filter>
@@ -242,7 +267,7 @@
       <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="Renderer.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
     <ClCompile Include="Resource.cpp">
       <Filter>Source\Data\Resources</Filter>
@@ -272,23 +297,36 @@
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
     <ClCompile Include="TextureImporter.cpp">
-      <Filter>Source\Data</Filter>
+      <Filter>Source\Data\Importers</Filter>
     </ClCompile>
-    <ClCompile Include="ManagedHost.cpp" />
-    <ClCompile Include="ScriptRuntime.cpp" />
+    <ClCompile Include="ManagedHost.cpp">
+      <Filter>Source\Core\Scripting</Filter>
+    </ClCompile>
+    <ClCompile Include="ScriptRuntime.cpp">
+      <Filter>Source\Core\Scripting</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="GameConfig.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Data\Projects</Filter>
     </ClInclude>
     <ClInclude Include="SceneFormat.h">
-      <Filter>Header</Filter>
+      <Filter>Header\Data\Projects</Filter>
+    </ClInclude>
+    <ClInclude Include="Presentation.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Graphics.h">
-      <Filter>Header\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="RenderTrace.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsTest.h">
+      <Filter>Header\Tests</Filter>
     </ClInclude>
     <ClInclude Include="RenderTarget.h">
-      <Filter>Header\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="External\ImGui\imgui_impl_vulkan.h">
       <Filter>External\ImGui</Filter>
@@ -303,7 +341,7 @@
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="Camera.h">
-      <Filter>Header\GameObjects</Filter>
+      <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClInclude Include="ComponentCamera.h">
       <Filter>Header\Components</Filter>
@@ -507,7 +545,7 @@
       <Filter>External\Nlohmann</Filter>
     </ClInclude>
     <ClInclude Include="GameObject.h">
-      <Filter>Header\GameObjects</Filter>
+      <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClInclude Include="GameTime.h">
       <Filter>Header\Tools</Filter>
@@ -516,10 +554,10 @@
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="ProjectFolder.h">
-      <Filter>Header\Data</Filter>
+      <Filter>Header\Data\Projects</Filter>
     </ClInclude>
     <ClInclude Include="ProjectManager.h">
-      <Filter>Header\Data</Filter>
+      <Filter>Header\Data\Projects</Filter>
     </ClInclude>
     <ClInclude Include="LSUUID.h">
       <Filter>Header\Tools</Filter>
@@ -528,7 +566,7 @@
       <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
     <ClInclude Include="MeshImporter.h">
-      <Filter>Header\Data</Filter>
+      <Filter>Header\Data\Importers</Filter>
     </ClInclude>
     <ClInclude Include="Color.h">
       <Filter>Header\Tools</Filter>
@@ -741,9 +779,9 @@
       <Filter>External\PugiXml</Filter>
     </ClInclude>
     <ClInclude Include="FrameBuffer.h">
-      <Filter>Header\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="ImGuiUtils.h">
+    <ClInclude Include="ImGuiUtilities.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="Light.h">
@@ -756,28 +794,28 @@
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="MeshRenderer.h">
-      <Filter>Header\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Module.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleCamera3D.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleFileSystem.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleInput.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleRenderer3D.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleResources.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="ModuleScene.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Core\Modules\Engine</Filter>
     </ClInclude>
     <ClInclude Include="NativeWindow\ModuleNativeWindow.h">
       <Filter>Header\Core\Modules\NativeWindow</Filter>
@@ -792,7 +830,7 @@
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="Renderer.h">
-      <Filter>Header\Core\Render</Filter>
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="Resource.h">
       <Filter>Header\Data\Resources</Filter>
@@ -825,12 +863,14 @@
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="TextureImporter.h">
-      <Filter>Header\Data</Filter>
+      <Filter>Header\Data\Importers</Filter>
     </ClInclude>
     <ClInclude Include="Timer.hpp">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="ScriptRuntime.h" />
+    <ClInclude Include="ScriptRuntime.h">
+      <Filter>Header\Core\Scripting</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="External\MathGeoLib\include\Geometry\KDTree.inl">
@@ -916,7 +956,7 @@
     <Filter Include="Source\Components">
       <UniqueIdentifier>{6c7edacd-4189-44ed-b82c-3ec70c6cb1ae}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Header\GameObjects">
+    <Filter Include="Header\Core\GameObjects">
       <UniqueIdentifier>{dce66f4e-3fb1-47b2-a91b-2187e72f21d3}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source\Data">
@@ -931,7 +971,7 @@
     <Filter Include="External\ImGuizmo">
       <UniqueIdentifier>{bc77e2e5-9cc4-4631-9348-9827441c9f9d}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Source\Core\GameObject">
+    <Filter Include="Source\Core\GameObjects">
       <UniqueIdentifier>{e510e1f8-6a62-44cc-92f6-d5e6ef696735}</UniqueIdentifier>
     </Filter>
     <Filter Include="Header\Data\Resources">
@@ -951,6 +991,48 @@
     </Filter>
     <Filter Include="Source\Core\Render\Materials">
       <UniqueIdentifier>{13a05ca2-b3f7-4c42-ac61-4d9baa5aadd6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Scripting">
+      <UniqueIdentifier>{50e6f8f2-6303-464c-999b-4ba2125322ef}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Scripting">
+      <UniqueIdentifier>{74a49ef3-3936-4b53-883a-37fc1caff862}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="External\Vulkan">
+      <UniqueIdentifier>{f862e298-e3e7-42a4-a559-c83f0b1449bd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Modules\Engine">
+      <UniqueIdentifier>{1fc713ee-8f55-46a2-9ba4-857eb073ee29}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Gizmos">
+      <UniqueIdentifier>{d73897d4-adaa-40c4-87a0-69a6a7ffbfe3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Graphics">
+      <UniqueIdentifier>{c79ad7b6-7230-4e88-a4a7-4f0a69769843}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Data\Importers">
+      <UniqueIdentifier>{133e3c3e-36c8-46cd-afd3-39d4600aa0b3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Data\Projects">
+      <UniqueIdentifier>{ab28de55-652e-4bd0-b413-c7b3ac5f4592}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tests">
+      <UniqueIdentifier>{c95d0d20-9098-4be2-a04d-4eac77239c16}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Modules\Engine">
+      <UniqueIdentifier>{5eb7f81a-12d3-4035-9262-25f5ef77c2d0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Gizmos">
+      <UniqueIdentifier>{82fef9aa-a79f-4df9-99dc-5a6516f42ef1}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Graphics">
+      <UniqueIdentifier>{2721b0ab-0019-4963-a110-26137db95ffd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Data\Importers">
+      <UniqueIdentifier>{74a383ef-f464-4d21-8123-8abb528f46bb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Data\Projects">
+      <UniqueIdentifier>{2da7a452-51b0-4df4-ade3-98460ec351ba}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

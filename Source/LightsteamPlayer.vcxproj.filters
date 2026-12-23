@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <ClCompile Include="PlayerMain.cpp">
+      <Filter>Source\Globals</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Source">
+      <UniqueIdentifier>{722c1b17-1320-4fac-8994-5d381e157462}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Globals">
+      <UniqueIdentifier>{a9a685d4-7f2b-4596-91bf-5e570162e112}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

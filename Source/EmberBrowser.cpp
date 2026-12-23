@@ -2,7 +2,6 @@
 #include "EmberBrowser.h"
 #include "ImGuiColorTextEdit/TextEditor.h"
 #include "EmberSettings.h"
-#include "EmberProtocol.h"
 #include "GameConfig.h"
 #include "Graphics.h"
 #include <ImGui/imgui_internal.h>
@@ -228,11 +227,6 @@ void Browser::controls()
     ImGui::EndChild();
 }
 
-void Browser::branch(int id)
-{
-    conversation=id;
-    pending=Action::Branch;
-}
 bool Browser::submit()
 {
     const auto& chat=chats.current();
@@ -630,12 +624,11 @@ void Browser::drawPreview(File& file)
 void Browser::drawModal()
 {
     static constexpr const char* titles[]={"","Preview","Import to Library","Delete files?","Rename file",
-        "Continue with another model","Save to Vault","Retry task?","Review attachments","Screenshot"};
+        "Save to Vault","Retry task?","Review attachments","Screenshot"};
     if (pending!=Action::None) {
         active=std::exchange(pending,Action::None);
         problem.clear();
         ImGui::OpenPopup(titles[int(active)]);
-        if (active==Action::Branch && ai.active()) choice=*ai.active();
     }
     if (active==Action::None) return;
     auto size=ImGui::GetWindowViewport()->WorkSize;
@@ -656,9 +649,9 @@ void Browser::drawModal()
         if (active==Action::Preview) drawPreview(vault.byId(targets.front()));
         if (active==Action::Review) {
             const auto& chat=chats.current();
-            if (conversation!=chat.id || chat.attached!=targets || !chat.matches(ai.active()))
+            if (conversation!=chat.id || chat.attached!=targets || !ai.active())
                 throw std::runtime_error("The chat or its attachments changed. Cancel and review them again.");
-            ImGui::TextWrapped("Ember will send only the listed content for each file to %s.",chat.endpoint.c_str());
+            ImGui::TextWrapped("Ember will send only the listed content for each file to %s.",ai.active()->endpoint.c_str());
             for (auto& id:targets) {
                 auto& file=vault.byId(id);
                 ImGui::TextWrapped("%s    %s",file.name.c_str(),vault.describe(file,ai.active()).c_str());
@@ -668,25 +661,6 @@ void Browser::drawModal()
         if (active==Action::Retry) {
             ImGui::TextWrapped("Retry the original request? Completed steps may run again. Image generation requires fresh approval.");
             if (ImGui::Button("Retry request") && conversation==chats.current().id) done=chats.send(true);
-        }
-        if (active==Action::Branch) {
-            ImGui::TextWrapped("The new chat will share prior messages and references. Sending will share eligible history with the selected server.");
-            if (ImGui::BeginCombo("Profile",choice.name.c_str())) {
-                for (auto& p:ai.profiles()) if (ImGui::Selectable(p.name.c_str())) choice=p;
-                ImGui::EndCombo();
-            }
-            ImGui::TextWrapped("%s",choice.endpoint.c_str());
-            ImGui::InputText("Model ID",&choice.model);
-            if (choice.models && ImGui::BeginCombo("Models","Choose model")) {
-                for (auto& [id,info]:*choice.models) if (ImGui::Selectable(id.c_str())) choice.model=id;
-                ImGui::EndCombo();
-            }
-            if (!choice.model.empty() && ImGui::Button("Create branch")) {
-                choice.reasoning.clear();
-                if (!supportsTemperature(choice)) choice.temperature=-1;
-                problem=ai.save(choice,{},false,true);
-                if (problem.empty()) { chats.branch(conversation);done=true;visible=false; }
-            }
         }
         if (active==Action::Delete) {
             ImGui::TextWrapped("Delete %zu file(s) from the Vault? They will be unavailable in every chat. Library assets are kept.",targets.size());

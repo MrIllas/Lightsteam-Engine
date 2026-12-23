@@ -15,6 +15,7 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
     std::set<std::string> ids;
     std::set<std::string> instances;
     int cameras = 0;
+    std::set<std::string> inactive;
     for (const auto& object : objects) {
         auto id = object.at("UUID").get<std::string>();
         auto name = object.at("Name").get<std::string>();
@@ -24,6 +25,7 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
         if (ids.empty() ? object.contains("Parent_UUID") : !ids.contains(object.value("Parent_UUID", "")))
             throw std::runtime_error(name + " has an invalid parent.");
         if (id.empty() || !ids.insert(id).second) throw std::runtime_error("Duplicate or empty object UUID on " + name);
+        if (!object.value("Active",true) || inactive.contains(object.value("Parent_UUID",""))) inactive.insert(id);
         auto& components = object.at("Components");
         if (!components.is_array()) throw std::runtime_error(name + " has invalid components.");
         std::set<int> types;
@@ -49,7 +51,7 @@ void SceneFormat::validate(const nlohmann::ordered_json& scene, bool requireCame
                 }
             }
             if (type == CAMERA && component.value("Main_camera", false)) {
-                if (requireCamera && !component.value("Active", false))
+                if (requireCamera && (inactive.contains(id) || !component.value("Active", false)))
                     throw std::runtime_error(name + " is the main camera but is disabled.");
                 ++cameras;
             }

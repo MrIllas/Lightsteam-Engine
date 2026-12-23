@@ -4,6 +4,8 @@
 #include "ComponentScript.h"
 #include "ComponentMaterial.h"
 #include "Material.h"
+#include "ShaderManager.h"
+#include "Graphics.h"
 #include "ResourceMaterial.h"
 #include "ModuleResources.h"
 #include "Authoring.h"
@@ -100,6 +102,22 @@ void HistoryTest(Application& app)
     h.Request(0,false);
     check(slot()->material && slot()->material->uuid==materialId,"Material restoration");
     puts("PASS live material reference preservation and restoration");
+    nlohmann::JsonData missing;
+    missing.SetString("Name",slot()->material->name);
+    missing.SetString("UUID",materialId);
+    missing.SetString("Shader Uuid","missing-history-shader");
+    missing.data["Uniforms"]={{{"Name","exposure"},{"Type",Graphics::Float},{"Value",0.5}}};
+    slot()->material->Load(missing);
+    h.Capture(true);
+    slot()->material->SetShader(ShaderManager::BaseShader());
+    h.Capture(true);
+    h.Request(0,false);
+    check(slot()->material->missingShader=="missing-history-shader" &&
+        missing.data["Uniforms"]==slot()->material->SerializedUniforms(),"Undo lost unresolved shader values");
+    h.Request(0,true);
+    check(slot()->material->missingShader.empty() && slot()->material->GetShader()==ShaderManager::BaseShader(),
+        "Redo retained missing shader");
+    puts("PASS missing shader clear, undo and redo");
 
     const std::string generated="Assets/Task.cs";
     chat.turns.emplace_back();

@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "RenderTrace.h"
 
 #include "Loggs.h"
 
@@ -74,6 +75,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game) : gam
 
 Application::~Application()
 {
+	if (!cleaned) { running=false; CleanUp(); }
 }
 
 bool Application::Init()
@@ -87,6 +89,7 @@ bool Application::Init()
 	// Call Init() in all modules
 	for (int i = 0, count = list_modules.count() ; i <count ; i++)
 	{
+		initialized=i+1;
 		if (!list_modules[i]->Init()) return false;
 	}
 
@@ -105,6 +108,7 @@ bool Application::Init()
 		GameTime::Play();
 	}
 
+	running=true;
 	return ret;
 }
 
@@ -122,6 +126,7 @@ void Application::PrepareUpdate()
 // ---------------------------------------------
 void Application::FinishUpdate()
 {
+    RenderTrace::Scope timing{"limiter"};
 	const int limit = G_Time->capEnabled ? G_Time->frameCap : 0;
 	if (limit)
 	{
@@ -145,6 +150,7 @@ void Application::FinishUpdate()
 // Call PreUpdate, Update and PostUpdate on all modules
 UpdateStatus Application::Update()
 {
+    RenderTrace::Scope timing{"update"};
 	UpdateStatus ret = UPDATE_CONTINUE;
 	if (isStopping) ret = UPDATE_STOP;
 	frameStart = SDL_GetTicksNS();
@@ -171,23 +177,26 @@ UpdateStatus Application::Update()
 
 bool Application::CleanUp()
 {
-	scene->Stop();
-	bool ret = true;
-
-	for (int i = list_modules.count() -1; i >= 0 && ret; i--)
-	{
-		ret = list_modules[i]->CleanUp();
-	}
-
-	for (int i = list_modules.count() - 1; i >= 0; i--)
-	{
-		RELEASE(list_modules[i]);
-	}
-
-	//Cleans the global Timer
-	G_Time->Delete();
-
-	return ret;
+    if (cleaned) return true;
+    cleaned=true;
+    persist=running && !game;
+    bool ok=true;
+    for (int i=initialized-1;i>=0;--i) {
+        auto module=list_modules[i];
+        if (module==renderer3D) {
+            try { scene->Stop(); } catch (...) { ok=false; persist=false; }
+        }
+        try {
+            if (!module->CleanUp()) ok=false;
+        } catch (const std::exception& e) {
+            fprintf(stderr,"Cleanup %s failed: %s\n",module->name.c_str(),e.what());
+            ok=false;
+        } catch (...) { ok=false; }
+        if (!ok) persist=false;
+    }
+    for (int i=list_modules.count()-1;i>=0;--i) RELEASE(list_modules[i]);
+    if (G_Time) Time::Delete();
+    return ok;
 }
 
 // Keep existing projects' settings when windows are renamed.
@@ -280,13 +289,20 @@ void Application::StopEngine()
 	if (canQuit && !canQuit()) return;
 	isStopping = true;
 
-	LOG(LOG_TYPE::NONE, "'||'''|,                      |'   .         .   `| ");
-	LOG(LOG_TYPE::NONE, " ||   ||                     |'  .| |,     .| |,  `|");
-	LOG(LOG_TYPE::NONE, " ||;;;;   '||  ||` .|''|,    |   |   |     |   |   |");
-	LOG(LOG_TYPE::NONE, " ||   ||   `|..||  ||..||    |,                   ,|");
-	LOG(LOG_TYPE::NONE, ".||...|'       ||  `|...      |.                 .|");
-	LOG(LOG_TYPE::NONE, "            ,  |'                      ....        ");
-	LOG(LOG_TYPE::NONE, "             ''                                      ");
+	LOG(LOG_TYPE::NONE, "                                        ,;######;,   ## ");
+	LOG(LOG_TYPE::NONE, "                                    ,;###########'   '' ");
+	LOG(LOG_TYPE::NONE, "                                   ;#######'            ");
+	LOG(LOG_TYPE::NONE, "                                   '########;,          ");
+	LOG(LOG_TYPE::NONE, "                                 ,;############;,       ");
+	LOG(LOG_TYPE::NONE, "'||'''|,                       ,######'    '######,     ");
+	LOG(LOG_TYPE::NONE, " ||   ||                      ,####'          '####,    ");
+	LOG(LOG_TYPE::NONE, " ||;;;;   '||  ||` .|''|,     ####    ||   ||   ####    ");
+	LOG(LOG_TYPE::NONE, " ||   ||   `|..||  ||..||     ####    ||   ||   ####    ");
+	LOG(LOG_TYPE::NONE, ".||...|'       ||  `|...      '####,          ,####'    ");
+	LOG(LOG_TYPE::NONE, "            ,  |'              '######;,,,,;######'     ");
+	LOG(LOG_TYPE::NONE, "             ''                  '##############'       ");
+	LOG(LOG_TYPE::NONE, "                                 ####       ####        ");
+	LOG(LOG_TYPE::NONE, "                                 #####      #####       ");
 
 	if (!game) SaveEditorConfiguration();
 }

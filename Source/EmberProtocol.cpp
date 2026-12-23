@@ -106,6 +106,7 @@ namespace Ember
     std::string modelsPath(Provider provider, const std::string& cursor)
     {
         if (provider == Provider::DeepSeek) return "/models";
+        if (provider == Provider::OpenCode) return "/inference/v1/models";
         if (cursor.empty()) return "/v1/models";
         std::string path = provider == Provider::Anthropic ? "/v1/models?after_id=" : "/v1/models?after=";
         for (unsigned char c : cursor)
@@ -203,13 +204,35 @@ namespace Ember
         {
             auto id = entry.at("id").get<std::string>();
             if (id.empty() || id.find_first_of("\r\n\0", 0, 3) != std::string::npos) continue;
+            if (provider == Provider::OpenCode) {
+                if (label(entry, "type") != "chat") continue;
+                // Free chat models require OpenCode's own client.
+                if (entry.value(Json::json_pointer("/cost/text/input/price"), -1.0) == 0 &&
+                    entry.value(Json::json_pointer("/cost/text/output/price"), -1.0) == 0) continue;
+            }
+            if (provider == Provider::Unsloth) {
+                const auto task = label(entry, "task");
+                if (task == "text-to-image" || task == "text-to-video" || task == "text-to-speech" ||
+                    task == "automatic-speech-recognition" || task == "audio-to-audio") continue;
+            }
             auto& info = models.insert_or_assign(id, ModelInfo{}).first->second;
             info.name = label(entry, "display_name");
             if (info.name.empty()) info.name = label(entry, "name");
             info.revision = label(entry, "revision");
             if (info.revision.empty()) info.revision = label(entry, "version");
             info.contextWindow = count(entry, "context_window").value_or(0);
+            if (provider == Provider::Unsloth)
+                info.contextWindow = count(entry, "context_length").value_or(
+                    count(entry, "max_context_length").value_or(info.contextWindow));
             info.maxOutput = count(entry, "max_output_tokens").value_or(0);
+            if (provider == Provider::OpenCode) {
+                if (auto limit = entry.find("limit"); limit != entry.end()) {
+                    info.contextWindow = count(*limit, "context").value_or(0);
+                    info.maxOutput = count(*limit, "output").value_or(0);
+                }
+                for (const auto& input : entry.value(Json::json_pointer("/modalities/input"), Json::array()))
+                    if (input == "image") info.inputs |= Vision;
+            }
             for (auto k:{"input_modalities","capabilities"}) if (entry.contains(k)) {
                 for (auto& item:entry.at(k)) {
                     if (item=="vision" || item=="image") info.inputs|=Vision;
@@ -248,6 +271,7 @@ namespace Ember
         if (provider == Provider::OpenAI) return "/v1/responses";
         if (provider == Provider::Anthropic) return "/v1/messages";
         if (provider == Provider::DeepSeek) return "/chat/completions";
+        if (provider == Provider::OpenCode) return "/inference/openai/v1/chat/completions";
         return "/v1/chat/completions";
     }
 

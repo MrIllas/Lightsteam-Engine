@@ -6,6 +6,13 @@
 
 class Renderer;
 
+// Shader-ready matrices for one view. Compute once and share across its draws.
+struct CameraMatrices
+{
+	float4x4 view;
+	float4x4 projection;
+};
+
 class Camera
 {
 public:
@@ -20,6 +27,7 @@ public:
 
 	float* GetViewMatrix(); 
 	float* GetProjectionMatrix();
+	CameraMatrices GetMatrices();
 
 	void SetRenderer(float2 size);
 	void ResizeTarget(float2 size);

@@ -25,10 +25,16 @@ void testTranscript()
     Ember::Turn stats;
     assert(stats.summary().empty());
     stats.elapsedMs = 4200;
-    assert(stats.summary() == "4.2s" && !stats.details().contains("tokens"));
+    assert(stats.summary() == "4s" && !stats.details().contains("tokens"));
+    assert(Ember::formatDuration(59) == "59s");
+    assert(Ember::formatDuration(60) == "1m 0s");
+    assert(Ember::formatDuration(92) == "1m 32s");
+    assert(Ember::formatDuration(3599) == "59m 59s");
+    assert(Ember::formatDuration(3600) == "1h 0m 0s");
+    assert(Ember::formatDuration(3752) == "1h 2m 32s");
     stats.usage = {1024, 260, 12, 8};
     stats.firstTextMs = 500;
-    assert(stats.summary() == "4.2s | 1,284 tokens | 61.9 tok/s");
+    assert(stats.summary() == "4s | 1,284 tokens | 61.9 tok/s");
     assert(stats.details().contains("0.500s") && stats.details().contains("1,024"));
     std::string reply = "**Alpha** `beta`\n\n# Title\n- First\n2. Next\n```cpp\n  return 42;\n```";
     float width = 480;

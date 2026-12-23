@@ -15,6 +15,36 @@ CameraProperties::CameraProperties()
 {
 }
 
+ComponentCamera* CameraProperties::Main() const
+{
+    if (size_t(mainCameraId)>=gameCameras.size()) return nullptr;
+    auto* c=gameCameras[mainCameraId];
+    return c && c->Eligible()?c:nullptr;
+}
+
+bool CameraProperties::Bound(uint64_t scene) const
+{
+    if (!boundToken || scene!=boundScene) return false;
+    for (auto* c:gameCameras) if (c->token==boundToken) return c->Eligible();
+    return false;
+}
+
+bool CameraProperties::Bind(uint64_t scene, float2 size)
+{
+    if (boundToken) return Bound(scene);
+    auto* c=Main();
+    if (!c || size.x<1 || size.y<1) return false;
+    c->SyncTransform();
+    gameView.frustum=c->camera.frustum;
+    gameView.Position=c->camera.Position;
+    gameView.Reference=c->camera.Reference;
+    gameView.ResizeTarget(size);
+    c->camera.SetAspectRatio(size.x/size.y);
+    boundScene=scene;
+    boundToken=c->token;
+    return true;
+}
+
 CameraProperties* CameraProperties::Instance()
 {
 	if (cProps == nullptr) cProps = new CameraProperties();

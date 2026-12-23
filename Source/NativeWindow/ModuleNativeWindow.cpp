@@ -1,4 +1,4 @@
-#include "../Graphics.h"
+#include "../GraphicsTest.h"
 #include "../EditorLogo.h"
 #include "../Application.h"
 #include "../GameConfig.h"
@@ -42,7 +42,11 @@ bool ModuleNativeWindow::Init()
             else nativeWindowProps->flags |= SDL_WINDOW_RESIZABLE;
         }
         // Create the native window.
-		nativeWindowProps->window = SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w, nativeWindowProps->h, nativeWindowProps->flags);
+        if (Graphics::Test::take(Graphics::Test::Fault::Window))
+            SDL_SetError("Injected SDL_CreateWindow failure");
+        else
+            nativeWindowProps->window = SDL_CreateWindow(nativeWindowProps->title.c_str(), nativeWindowProps->w,
+                nativeWindowProps->h, nativeWindowProps->flags);
 
 		if(nativeWindowProps->window == NULL)
 		{

@@ -175,8 +175,16 @@ bool ModuleResources::Start()
 bool ModuleResources::CleanUp()
 {
 	// Parent metadata refers to mesh resources. Serialize before releasing any child.
-    for (auto& [id, resource] : resProps->resources)
-        if (!App->game && resource) resource->Save();
+    bool saved=true;
+    if (App->SaveOnExit()) {
+        for (auto& [id, resource] : resProps->resources) {
+            try { if (resource) resource->Save(); }
+            catch (const std::exception& e) {
+                fprintf(stderr,"Metadata save %s failed: %s\n",id.c_str(),e.what());
+                saved=false;
+            }
+        }
+    }
     for (auto& [id, resource] : resProps->resources)
         if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
 
@@ -190,10 +198,10 @@ bool ModuleResources::CleanUp()
 	}
 	resProps->resources.clear();
 
-	RELEASE(resProps);
-
+	ResourceProperties::Delete();
+	resProps=nullptr;
 	ShaderManager::Shutdown();
-	return true;
+	return saved;
 }
 
 UpdateStatus ModuleResources::PreUpdate()

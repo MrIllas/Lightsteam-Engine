@@ -139,6 +139,7 @@ Program compile(const std::string& vertex, const std::string& fragment)
             program.uniforms.push_back({field.name, type, member.offset, member.size});
         }
     }
+    validateProgram(program);
     return program;
 }
 }

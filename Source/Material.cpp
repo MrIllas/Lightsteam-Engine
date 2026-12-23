@@ -1,5 +1,6 @@
 #include "Material.h"
 #include <algorithm>
+#include <set>
 
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
@@ -22,31 +23,15 @@ Material::~Material()
 {
 	if (shader && !shader->uuid.empty())
 	{
-		auto& resources = ResourceProperties::Instance()->resources;
-		auto found = resources.find(shader->uuid);
-		if (found != resources.end() && found->second)
-			static_cast<ResourceShader*>(found->second)->RemoveShaderFromMat(this);
+        if (auto* previous=ResourceProperties::Instance()->Find<ResourceShader>(shader->uuid.c_str()))
+            previous->RemoveShaderFromMat(this);
 	}
 	CleanUniforms();
 }
 
 Shader* Material::GetShader()
 {
-    if (shader && shader->ID != layoutID)
-    {
-        std::vector<ShaderUniform*> updated;
-        shader->VariableParser(updated);
-        for (auto& field : updated)
-            for (auto& old : uniforms)
-                if (old && old->name == field->name && old->type == field->type)
-                {
-                    std::swap(old->value, field->value);
-                    break;
-                }
-        CleanUniforms();
-        uniforms.swap(updated);
-        layoutID = shader->ID;
-    }
+    if (shader && shader->ID != layoutID) SetShader(shader);
     return shader;
 }
 
@@ -61,29 +46,61 @@ void Material::CleanUniforms()
 
 void Material::SetDefaultShader(ResourceTexture* resource)
 {
-	this->shader = ShaderManager::BaseShader();
-	CleanUniforms();
-	layoutID = 0;
-	GetShader();
-	
-	for (int i = 0; i < uniforms.size(); ++i)
-	{
-		if (uniforms[i]->isTexture() && resource != nullptr && resource->texture != nullptr)
-		{
-			uniforms[i]->VariableDeleting();
-			uniforms[i]->value = &resource->texture->texture;
-		}
-	}
+    SetShader(ShaderManager::BaseShader());
+    if (!resource) return;
+    for (auto* u:uniforms) if (u->isTexture()) {
+        nlohmann::JsonData saved;
+        saved.data=u->GetJSON();
+        saved.data["Value"]=resource->GetUUID();
+        u->SetJSON(saved);
+    }
 }
 
-void Material::SetShader(Shader* shader)
+void Material::LoseShader(const std::string& id)
 {
-	missingShader.clear();
-	this->shader = shader;
-	CleanUniforms();
+    auto values=SerializedUniforms();
+    SetShader(ShaderManager::BaseShader());
+    retained.swap(values);
+    missingShader=id;
+}
 
-	layoutID = 0;
-	GetShader();
+void Material::SetShader(Shader* next)
+{
+    const bool restoring = next && !missingShader.empty() && next->uuid==missingShader;
+    const bool reloading = next && next==shader && layoutID!=next->ID && missingShader.empty();
+    std::vector<nlohmann::ordered_json> saved;
+    if (restoring || reloading) saved=SerializedUniforms();
+    std::vector<ShaderUniform*> fields;
+    try {
+        if (next) next->VariableParser(fields);
+        for (auto* field:fields) {
+            auto it=std::find_if(saved.begin(),saved.end(),[&](const auto& entry) {
+                return entry.at("Name")==field->name && entry.at("Type")==field->type;
+            });
+            if (it==saved.end()) continue;
+            nlohmann::JsonData data;
+            data.data=*it;
+            field->SetJSON(data);
+            saved.erase(it);
+        }
+    } catch (...) {
+        for (auto* field:fields) delete field;
+        throw;
+    }
+    missingShader.clear();
+    retained.swap(saved);
+    CleanUniforms();
+    uniforms.swap(fields);
+    shader=next;
+    layoutID=next?next->ID:0;
+}
+
+std::vector<nlohmann::ordered_json> Material::SerializedUniforms()
+{
+    auto values=retained;
+    if (missingShader.empty())
+        for (auto* field:uniforms) values.push_back(field->GetJSON());
+    return values;
 }
 
 #pragma region Save&Load
@@ -106,13 +123,7 @@ void Material::Save(std::string filepath)
 		else
 			data.SetString("Shader Compile Version", ResourceProperties::Instance()->resources.at(shader->uuid)->GetVersion());
 
-		std::vector<nlohmann::ordered_json> aux;
-		//Save uniforms variables
-		for (int i = 0; i < uniforms.size(); ++i)
-		{
-			aux.push_back(uniforms[i]->GetJSON());
-		}
-		data.data.emplace("Uniforms", aux);
+        data.data.emplace("Uniforms",SerializedUniforms());
 	}
 
 	ProjectManager::SaveJSON(filepath, data.data.dump(4));
@@ -120,34 +131,43 @@ void Material::Save(std::string filepath)
 
 void Material::Load(nlohmann::JsonData data)
 {
-	this->name = data.GetString("Name");
-	this->uuid = data.GetString("UUID");
-
-	if (shader && !shader->uuid.empty()) {
-		if (auto* previous=ResourceProperties::Instance()->Find<ResourceShader>(shader->uuid.c_str()))
-			previous->RemoveShaderFromMat(this);
-	}
-	SetShader(nullptr);
-	std::string shaderUuid = data.GetString("Shader Uuid");
-
-	auto& resources = ResourceProperties::Instance()->resources;
-	auto found = resources.find(shaderUuid);
-	if (found != resources.end() && found->second && found->second->GetType() == RESOURCE_TYPE::SHADER)
-		static_cast<ResourceShader*>(found->second)->SetShaderToMat(this);
-	else missingShader=shaderUuid;
-
-    // Reflection order can change across compilers and shader reloads.
-    if (!shader) shader = ShaderManager::BaseShader();
-    GetShader();
-    if (data.data.contains("Uniforms"))
-        for (auto& saved : data.data["Uniforms"])
-            for (auto* uniform : uniforms)
-                if (saved.value("Name", "") == uniform->name && saved.value("Type", 0u) == uniform->type)
-                {
-                    nlohmann::JsonData field;
-                    field.data = saved;
-                    uniform->SetJSON(field);
-                    break;
-                }
+    Material next(data.GetString("Name"));
+    next.uuid=data.GetString("UUID");
+    auto id=data.GetString("Shader Uuid");
+    auto* pool=ResourceProperties::Instance();
+    if (auto* r=pool->Find<ResourceShader>(id.c_str())) r->SetShaderToMat(&next);
+    else {
+        next.SetShader(ShaderManager::BaseShader());
+        next.missingShader=id;
+    }
+    std::set<std::pair<std::string,unsigned>> seen;
+    if (data.data.contains("Uniforms")) {
+        if (!data.data["Uniforms"].is_array()) throw std::runtime_error("Invalid material fields");
+        for (auto& saved:data.data["Uniforms"]) {
+            auto key=saved.at("Name").get<std::string>();
+            if (!seen.emplace(key,saved.at("Type").get<unsigned>()).second)
+                throw std::runtime_error("Duplicate material field "+key);
+            auto it=std::find_if(next.uniforms.begin(),next.uniforms.end(),[&](auto* u) {
+                return u->name==key && u->type==saved.at("Type");
+            });
+            if (it==next.uniforms.end() || !next.missingShader.empty()) next.retained.push_back(saved);
+            else {
+                nlohmann::JsonData field;
+                field.data=saved;
+                (*it)->SetJSON(field);
+            }
+        }
+    }
+    if (shader!=next.shader) {
+        if (shader) if (auto* r=pool->Find<ResourceShader>(shader->uuid.c_str())) r->Rebind(this,&next);
+        if (next.shader) if (auto* r=pool->Find<ResourceShader>(next.shader->uuid.c_str())) r->Rebind(&next,this);
+    }
+    std::swap(shader,next.shader);
+    std::swap(layoutID,next.layoutID);
+    uniforms.swap(next.uniforms);
+    name.swap(next.name);
+    uuid.swap(next.uuid);
+    retained.swap(next.retained);
+    missingShader.swap(next.missingShader);
 }
 #pragma endregion

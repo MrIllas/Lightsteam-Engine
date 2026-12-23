@@ -31,14 +31,29 @@ GameObject* MeshImporter::ImportFromProject(ResourceModel* resource)
 
 Meshe MeshImporter::LoadMesh(std::string filePath)
 {
-	Meshe mesh;
-	char* fileBuffer = nullptr;
-	const auto size = ProjectManager::Load(filePath, &fileBuffer);
-    std::unique_ptr<char[]> owned(fileBuffer);
-    if (!fileBuffer || size < 8) throw std::runtime_error("Missing mesh " + filePath);
-	mesh.path = filePath;
+    auto mesh=DecodeMesh(GameFiles::load(filePath));
+    mesh.path=std::move(filePath);
+    return mesh;
+}
 
-	char* cursor = fileBuffer;
+void MeshImporter::Validate(const Meshe& mesh)
+{
+    if (mesh.vertices.empty() || mesh.vertices.size()>UINT32_MAX || mesh.indices.empty() ||
+        mesh.indices.size()>UINT32_MAX || 3ull*mesh.numFaces!=mesh.indices.size() ||
+        !mesh.localAABB.IsFinite()) throw std::runtime_error("Invalid triangle mesh or bounds");
+    for (auto index:mesh.indices)
+        if (index>=mesh.vertices.size()) throw std::runtime_error("Mesh index out of range");
+    for (auto& v:mesh.vertices)
+        if (!v.position.IsFinite() || !v.normal.IsFinite() || !v.texCoords.IsFinite() ||
+            !mesh.localAABB.Contains(v.position)) throw std::runtime_error("Invalid mesh vertex or bounds");
+}
+
+Meshe MeshImporter::DecodeMesh(std::string_view data)
+{
+    Meshe mesh{};
+    const auto size=data.size();
+    if (size<8 || size>UINT32_MAX) throw std::runtime_error("Invalid mesh size");
+    const char* cursor=data.data();
 
 	uint ranges[2];
 	uint bytes = sizeof(ranges);
@@ -47,7 +62,7 @@ Meshe MeshImporter::LoadMesh(std::string filePath)
 
 	const uint64_t expected = 3 * sizeof(uint) + 2 * sizeof(float3) +
         uint64_t(ranges[0]) * sizeof(uint) + uint64_t(ranges[1]) * sizeof(Vertex);
-    if (!ranges[0] || !ranges[1] || expected != size) throw std::runtime_error("Invalid mesh " + filePath);
+    if (!ranges[0] || ranges[0]%3 || !ranges[1] || expected != size) throw std::runtime_error("Invalid mesh data");
     mesh.indices.resize(ranges[0]);
 	mesh.vertices.resize(ranges[1]);
 	mesh.numFaces = 0;
@@ -79,7 +94,8 @@ Meshe MeshImporter::LoadMesh(std::string filePath)
 	//Load BoundingBox MaxPoint
 	bytes = sizeof(float3);
 	memcpy(&mesh.localAABB.maxPoint[0], cursor, bytes);
-	return mesh;
+    Validate(mesh);
+    return mesh;
 }
 
 void MeshImporter::SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool)

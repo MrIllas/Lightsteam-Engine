@@ -52,8 +52,7 @@ namespace
             optional(row,"firstText",t.firstTextMs);
             turns.push_back(std::move(row));
         }
-        Json data={{"id",chat.id},{"profile",chat.profile},{"provider",int(chat.provider)},{"server",chat.endpoint},
-            {"model",chat.model},{"title",chat.title},{"draft",chat.draft},{"pinned",chat.pinned},
+        Json data={{"id",chat.id},{"title",chat.title},{"draft",chat.draft},{"pinned",chat.pinned},
             {"attached",chat.attached},{"turns",turns},{"elapsed",chat.elapsedMs},{"partial",chat.partialUsage}};
         if (!chat.mentions.empty()) data["mentions"]=chat.mentions;
         if (chat.task) data["task"]=saveChecklist(*chat.task);
@@ -66,10 +65,6 @@ namespace
     void restore(Conversation& c,const Json& data,const ImageOptions& image)
     {
         c.id=data.at("id");
-        c.profile=data.at("profile");
-        c.endpoint=data.at("server");
-        c.provider=Provider(data.at("provider").get<int>());
-        c.model=data.at("model");
         c.title=data.at("title");
         c.draft=data.at("draft");
         c.mentions=data.value("mentions",Mentions{});
@@ -151,7 +146,6 @@ try {
         nextId=std::max(nextId,chat.id+1);
     }
     if (!loaded.empty()) threads.swap(loaded);
-    selectActive();
 } catch (...) {
     vault.root.clear();
     vault.files.clear();
@@ -192,25 +186,6 @@ bool Conversation::canRead(const std::string& id, Permissions allowed) const
         if (!turn.error.empty() || turn.plan.dismissed || (&turn!=&turns.back() && (turn.plan.required & ~allowed))) return false;
         return std::ranges::contains(turn.attached,id) || std::ranges::contains(turn.generated,id);
     });
-}
-
-void Chats::branch(int id)
-{
-    auto it=std::ranges::find(threads,id,&Conversation::id);
-    if (it==threads.end() || it->busy() || !ai.active()) return;
-    create();
-    auto& chat=current();
-    chat.title=std::string(it->label())+" (branch)";
-    chat.draft=it->draft;
-    chat.mentions=it->mentions;
-    chat.attached=it->attached;
-    chat.turns=it->turns;
-    chat.task=it->task;
-    if (chat.task) chat.task->setState(Checklist::Paused,"Review progress with the new model before continuing.");
-    for (auto& shot:it->recentCaptures)
-        if (!shot.file.empty()) chat.recentCaptures.push_back(shot);
-    for (auto& turn:chat.turns) { turn.plan.once=0; turn.plan.blocked=0; }
-    saveVault();
 }
 
 void Chats::attach(const fs::path& source)

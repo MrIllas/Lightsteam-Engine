@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include "ModuleAI.h"
 #include "EmberChat.h"
+#include "EmberGuidance.h"
 #include "Docs.h"
 #include "EmberMedia.h"
 #include "GameConfig.h"
@@ -115,6 +116,26 @@ void testTransport(const std::filesystem::path& directory)
         assert(!entry.contains("test-fixture") && !entry.contains("private") && !entry.contains("sensitive"));
         return entry;
     };
+    auto studio = draft;
+    studio.provider = Ember::Provider::Unsloth;
+    assert(Ember::defaultEndpoint(studio.provider) == "http://127.0.0.1:8888");
+    auto catalog = ai.test(studio, "test-fixture");
+    reply(receive(false, true), "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n"
+        R"({"data":[{"id":"local:Q4","context_length":8192,"max_context_length":32768},)"
+        R"({"id":"cached","max_context_length":16384},{"id":"voice","task":"text-to-speech"}]})");
+    until("Unsloth discovery", catalog, [&] { return catalog->done(); });
+    const auto& available = catalog->result().models;
+    assert(available.size() == 2 && available.at("local:Q4").contextWindow == 8192);
+    assert(available.at("cached").contextWindow == 16384);
+    assert(ai.save(studio, {}, false).empty());
+    auto completion = ai.generate({ .input = "hello" });
+    reply(receive(true), "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\n\r\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    until("Unsloth streaming", completion, [&] { return completion->done(); });
+    assert(completion->result().error.empty() && completion->result().text == "Hello");
+    assert(ai.save(draft, {}, false).empty());
+    puts("Unsloth authenticated discovery and keyless streaming passed");
+
     auto list = ai.test(draft);
     reply(receive(), "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n"
         R"({"data":[{"id":"fixture"}]})");
@@ -219,6 +240,7 @@ void testTransport(const std::filesystem::path& directory)
     const auto prompt = system.at("content").get<std::string>();
     assert(prompt.contains("Ember") && prompt.contains("Lightsteam") && !posted.contains("tools"));
     assert(prompt.contains("only see this text conversation") && prompt.contains("cannot inspect the user's project"));
+    assert(prompt.contains(Ember::engineGuide));
 
     c.draft = "Second";
     assert(chats.send());
@@ -342,6 +364,7 @@ void testTransport(const std::filesystem::path& directory)
     auto plan = [&](J steps, J windows) {
         auto socket = receive(true);
         assert(posted.at("tools").at(0).at("function").at("name") == "engine_plan");
+        assert(posted.at("messages").front().at("content").get<std::string>().contains(Ember::engineGuide));
         J args = {{"windows", windows}, {"steps", steps}, {"follow_up", false}};
         J call = {{"index",0},{"id","op1"},{"function",{{"name","engine_plan"},{"arguments",args.dump()}}}};
         J delta = {{"tool_calls",J::array({call})}};
@@ -417,6 +440,9 @@ void testTransport(const std::filesystem::path& directory)
     plan(J::array({{{"action","logs"},{"args",J::object()}}}), J::array());
     tasks.sync();
     assert(live.turns.back().plan.steps.front().result.contains("withheld"));
+    auto logsJob=live.job; // Reading logs requests a follow-up with the results.
+    reply(receive(true),answer);
+    until("log follow-up",logsJob,[&]{ tasks.sync(); return !live.busy(); });
     sendTask("Continue");
     plan({create, {{"action","set_permissions"},{"args",J::object()}}}, J::array());
     assert(!live.busy() && live.turns.back().error.contains("invalid editor plan") && actions == 8);
@@ -430,6 +456,26 @@ void testTransport(const std::filesystem::path& directory)
     reply(docsReply, answer);
     until("manual follow-up",live.job,[&]{ tasks.sync(); return !live.job; });
     assert(live.turns.back().docs==std::vector<std::string>{"Nested/First.md"});
+
+    // Switching during a request lets it finish and hands the next request to the new model.
+    const int conversation=live.id;
+    const auto turnCount=live.turns.size();
+    const auto original=ai.active()->modelName();
+    sendTask("Check the manual again");
+    auto replacement=draft;
+    replacement.model="replacement";
+    assert(ai.save(replacement,{},false).empty());
+    plan(J::array({{{"action","search_docs"},{"args",{{"query","First"}}}}}), J::array());
+    assert(live.busy() && live.turns.back().modelName==original);
+    tasks.sync();
+    assert(live.job && tasks.current().id==conversation && live.turns.size()==turnCount+1);
+    auto handover=receive(true,false,true,"POST /v1/chat/completions ");
+    assert(posted.at("model")=="replacement" && posted.dump().contains("Explain the manual"));
+    reply(handover,answer);
+    until("model handover",live.job,[&]{ tasks.sync(); return !live.job; });
+    assert(live.turns.back().error.empty() && live.turns.back().messages.assistant=="Hello");
+    assert(live.turns.back().modelName=="replacement");
+    assert(ai.save(draft,{},false).empty());
     sendTask("Open the Console");
     auto active = live.job;
     auto running = receive(true);
@@ -648,7 +694,12 @@ void testTransport(const std::filesystem::path& directory)
     goals.openVault(root);
     goals.editor.execute = tasks.editor.execute;
     assert(!ai.automaticCompilation() && ai.setAutomaticCompilation(true).empty());
-    assert(ai.requestLimit()==20 && ai.setRequestLimit(2).empty());
+    assert(ai.requestLimit()==100 && !ai.requestsLeft(100));
+    assert(ai.setRequestLimit(0).empty() && ai.requestsLeft(100000));
+    ModuleAI unlimitedSettings(nullptr,folder);
+    assert(unlimitedSettings.Init() && unlimitedSettings.requestLimit()==0);
+    assert(Ember::requestCount(5,0)=="5" && Ember::requestCount(5,100)=="5/100");
+    assert(ai.setRequestLimit(2).empty() && ai.requestsLeft(1) && !ai.requestsLeft(2));
     ModuleAI savedSettings(nullptr,folder);
     assert(savedSettings.Init() && savedSettings.automaticCompilation() && savedSettings.requestLimit()==2);
     auto& goal = goals.current();
@@ -732,11 +783,8 @@ void testTransport(const std::filesystem::path& directory)
     until("stop checklist",pausedJob,[&]{return pausedJob->done();});
     closesocket(pausedSocket);
     assert(restoredGoal.task->state==Ember::Checklist::Paused && !restoredGoal.busy());
-    continued.branch(restoredGoal.id);
-    assert(continued.current().task && !continued.current().busy());
     continued.cancelTask();
-    assert(!continued.current().task && continued.current().turns.back().archived->state==Ember::Checklist::Cancelled);
-    assert(restoredGoal.task);
+    assert(!restoredGoal.task && restoredGoal.turns.back().archived->state==Ember::Checklist::Cancelled);
     assert(ai.setRequestLimit(6).empty());
     continued.create();
     continued.current().draft="Build and check a market";
@@ -773,7 +821,7 @@ void testTransport(const std::filesystem::path& directory)
     assert(continued.current().waiting() && continued.current().task->done()==1);
     assert(posted.dump().contains("Missing object"));
     continued.cancelTask();
-    puts("Checklist execution, steering, limits, recovery, branch and archive passed");
+    puts("Checklist execution, steering, limits, recovery and archive passed");
 
     auto rules=directory/"skill-defaults";
     GameFiles::write(rules/"manual/SKILL.md","---\nname: manual\ndescription: Manual fixture\n---\nUnique manual rule");
@@ -809,6 +857,7 @@ void testTransport(const std::filesystem::path& directory)
     auto firstChild=receive(true);
     assert(!posted.contains("tools") && !posted.dump().contains("Parent private history") && posted.dump().contains("Unique project rule"));
     auto secondChild=receive(true);
+    assert(posted.at("messages").front().at("content").get<std::string>().contains(Ember::engineGuide));
     assert(!posted.contains("tools") && posted.dump().contains("Unique manual rule"));
     reply(secondChild,answer);
     reply(firstChild,answer);

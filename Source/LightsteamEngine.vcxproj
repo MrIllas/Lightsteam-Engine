@@ -35,6 +35,8 @@
     <ClInclude Include="ApiProbe.h" />
     <ClCompile Include="ScriptInspector.cpp" />
     <ClCompile Include="External\GPUDetect\DeviceId.cpp" />
+    <ClInclude Include="ImGuiColorTextEditUtilities.h" />
+    <ClCompile Include="ImGuiColorTextEditUtilities.cpp" />
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp" />
     <ClCompile Include="External\ImGuiFileDialog\ImGuiFileDialog.cpp" />
     <ClCompile Include="External\ImGui\misc\cpp\imgui_stdlib.cpp" />
@@ -43,7 +45,6 @@
     <ClInclude Include="Primitives.h" />
     <ClCompile Include="Primitives.cpp" />
     <ClCompile Include="ShaderCompiler.cpp" />
-    <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Main.cpp" />
     <ClInclude Include="ProjectCatalog.h" />
     <ClCompile Include="ProjectCatalog.cpp" />
@@ -64,6 +65,8 @@
     <ClCompile Include="HistoryTest.cpp" />
     <ClInclude Include="ProjectHistory.h" />
     <ClCompile Include="ModuleEditor.cpp" />
+    <ClCompile Include="PanelMaximizer.cpp" />
+    <ClCompile Include="PanelMaximizerTest.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberHttp.cpp" />
     <ClCompile Include="EmberProfiles.cpp" />
@@ -89,6 +92,7 @@
     <ClCompile Include="EmberChat.cpp" />
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
+    <ClCompile Include="EmberGuidance.cpp" />
     <ClCompile Include="EmberBackground.cpp" />
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberEditorTest.cpp" />
@@ -122,6 +126,7 @@
     <ClInclude Include="External\ImGui\misc\cpp\imgui_stdlib.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="ModuleEditor.h" />
+    <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberHttp.h" />
     <ClInclude Include="Ember.h" />
@@ -132,6 +137,7 @@
     <ClInclude Include="EmberSkillUI.h" />
     <ClInclude Include="EmberChat.h" />
     <ClInclude Include="EmberActions.h" />
+    <ClInclude Include="EmberGuidance.h" />
     <ClInclude Include="EmberApprovals.h" />
     <ClInclude Include="EmberWindows.h" />
     <ClInclude Include="EmberComposer.h" />

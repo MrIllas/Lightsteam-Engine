@@ -91,6 +91,7 @@ namespace Ember
     };
 
     std::string tokenCount(uint64_t value);
+    std::string formatDuration(uint64_t seconds);
 
     // Never serialized or copied to another conversation.
     struct TaskAccess
@@ -102,12 +103,9 @@ namespace Ember
         bool ownsSceneChanges = false;
     };
 
-    // The profile, server and model form a history boundary.
     struct Conversation
     {
         int id = 0;
-        std::string profile, endpoint, model;
-        Provider provider = Provider::OpenAI;
         std::string title, draft;
         Mentions mentions;
         bool addSkill = false;
@@ -126,7 +124,6 @@ namespace Ember
         bool references(const std::string& id) const;
         bool canRead(const std::string& id, Permissions allowed) const;
 
-        bool matches(const Profile* active) const;
         bool busy() const { return job || (!turns.empty() && turns.back().plan.pending() && turns.back().error.empty()); }
         const char* label() const { return title.empty() ? "New chat" : title.c_str(); }
     };
@@ -134,7 +131,7 @@ namespace Ember
     class Chats
     {
     public:
-        explicit Chats(ModuleAI& module) : ai(module) { sync(); }
+        explicit Chats(ModuleAI& module) : ai(module) { create(); sync(); }
         Conversation& current() { return threads.front(); }
         const std::list<Conversation>& all() const { return threads; }
         Conversation* find(int id);
@@ -145,7 +142,6 @@ namespace Ember
         Vault vault;
         void openVault(const fs::path& project);
         bool saveVault();
-        void branch(int id);
         void transfer(const std::string& id,const std::string& target);
         void attach(const fs::path& source);
         File& deliver(Conversation& chat,Turn& turn,const std::string& name,const std::string& bytes);
@@ -164,12 +160,13 @@ namespace Ember
         const char* unavailable() const;
 
     private:
-        void selectActive();
+        void report(const char* action,const std::string& detail,LOG_TYPE level=LOG_TYPE::ERRO) const;
+        void labelModel(Turn& turn) const;
         bool checkAccess(Conversation& chat);
         void request(Conversation& chat);
         Job dispatch(Conversation& chat,Request request);
         Job correct(Conversation& chat,Request& request,const std::string& reason,unsigned status);
-        void recovered(const Conversation& chat,const Request& request);
+        void recovered(const Request& request);
         void advance(Conversation& chat);
         bool authorize(Conversation& chat, Step& step);
         void reject(Conversation& chat, Step& step);

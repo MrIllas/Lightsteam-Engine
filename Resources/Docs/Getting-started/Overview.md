@@ -16,6 +16,12 @@ Choose **Import** and select an existing `project.lightsteam` file to add a proj
 
 A scene describes a tree of [game objects](../Editor/Hierarchy.md). Components add a transform, renderable geometry, a camera or script behaviour. A scene can have several cameras. Choose the active view under **Configuration > Game**.
 
+## Maximizing a panel
+
+Double-click a panel's tab to fill the workspace. Double-click it again to restore the previous layout. **Shift+Space** does the same for the panel under the cursor, except while you type. A floating panel fills its monitor.
+
+Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until Stop. The editor always starts with the normal layout.
+
 ## Project files
 
 Keep `project.lightsteam`, `BuildSettings.json`, `Project/Scenes`, `Project/Materials` and the Assets tree with its metadata together. A reference records a stable ID. A new file with the same name can have a different ID. Use the [Library](../Editor/Library.md) for renames and moves.

@@ -1022,7 +1022,7 @@ void WindowCodeEditor::CloseDialog()
 void WindowCodeEditor::Dialogs()
 {
     // Both the title-bar X and the main View menu toggle Window::enabled.
-    if (!enabled && wasEnabled && Dirty() && pendingClose == Close::None) {
+    if (!enabled && !hidden && wasEnabled && Dirty() && pendingClose == Close::None) {
         enabled = true;
         pendingClose = Close::Window;
     }

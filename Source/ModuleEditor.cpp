@@ -148,10 +148,10 @@ uint64_t ModuleEditor::Icon(std::string_view label) const
 bool ModuleEditor::Start()
 {
 	LoadIcons();
-	ImGui::GetCurrentContext()->LabelIconData = this;
-	ImGui::GetCurrentContext()->LabelIcon = [](void* data, const char* label) -> ImTextureID {
+	ImGui::SetLabelIconProvider(this, [](void* data, const char* label) -> ImTextureID
+	{
 		return static_cast<ModuleEditor*>(data)->Icon(label);
-	};
+	});
 
 	//Create Windows
 	auto* configuration = new WindowConfiguration(*ai);
@@ -161,7 +161,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(projectSettings);
 	windows.emplace_back(new WindowConsole());
 	windows.emplace_back(new WindowScene(*App));
-	windows.emplace_back(new WindowGame());
+	windows.emplace_back(new WindowGame(*App));
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
 	windows.emplace_back(hierarchy);
@@ -208,24 +208,27 @@ bool ModuleEditor::Start()
 
 bool ModuleEditor::CleanUp()
 {
-	projectSettings->SavePending();
+	if (App->SaveOnExit() && projectSettings) projectSettings->SavePending();
 	App->input->chatDrop = {};
     App->renderer3D->afterPresent = {};
-    if (ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
-	ember->Shutdown();
+    if (ember && ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
+	if (ember) ember->Shutdown();
 	ai->CleanUp();
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
 	App->canQuit = nullptr;
-	ImGui::GetCurrentContext()->LabelIcon = nullptr;
-	ImGui::GetCurrentContext()->LabelIconData = nullptr;
+    if (auto* context=ImGui::GetCurrentContext()) {
+		ImGui::SetLabelIconProvider(nullptr, nullptr);
+		maximizer.Restore();
+        if (!App->SaveOnExit()) context->IO.IniFilename=nullptr;
+    }
 	for (auto handle : iconTextures) Graphics::destroy(handle);
 	iconTextures.clear();
 	icons.clear();
 	EmberTranscript::ClearImages();
 	thumbnails.Clear();
 	Graphics::shutdownUI();
-	ImGui::DestroyContext();
+	if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
 
 	//Clean Windows
 	for (int i = 0; i < windows.size(); ++i)
@@ -415,6 +418,7 @@ void ModuleEditor::SubMenuBar()
 				if (ScriptUI::control(Authoring::Control::Play)) {
 					windows[windowGameCount]->enabled = true;
 					ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
+					maximizer.PlayStarted(*windows[windowGameCount]);
 				}
 			}
 		}
@@ -471,6 +475,8 @@ Window* ModuleEditor::PanelByTitle(std::string_view title) const
 
 void ModuleEditor::UpdateWindows()
 {
+	maximizer.BeginPanels();
+
 	//Main acces Windows
 	for (int i = 0; i < windows.size(); ++i)
 	{
@@ -480,6 +486,7 @@ void ModuleEditor::UpdateWindows()
 		}
 	}
 
+	maximizer.EndPanels();
 }
 #pragma endregion Gui Elements of the editor
 
@@ -510,7 +517,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		auto node = save.child(windows[i]->SettingsKey());
 		if (!node) node = save.append_child(windows[i]->SettingsKey());
 		if (!node.attribute("value")) node.append_attribute("value");
-		node.attribute("value") = windows[i]->enabled;
+		node.attribute("value") = windows[i]->enabled || windows[i]->hidden;
 		if (windows[i] == docs) docs->Save(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))

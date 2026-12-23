@@ -18,6 +18,17 @@
 #include "GameBuilder.h"
 #include "GameObject.h"
 #include "ModuleScene.h"
+#include "ModuleCamera3D.h"
+#include "ComponentTransform.h"
+#include "ComponentMeshRenderer.h"
+#include "ResourceMesh.h"
+#include "ResourceMaterial.h"
+#include "MeshImporter.h"
+#include "Material.h"
+#include "ShaderUniform.h"
+#include "assimp/scene.h"
+#include "SceneFormat.h"
+#include "Renderer.h"
 #include "ComponentMaterial.h"
 #include <SDL3/SDL.h>
 #include "LSUUID.h"
@@ -356,7 +367,7 @@ static void TestLibraryThumbnails()
 	Require(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
 	auto* window = SDL_CreateWindow("Thumbnail test", 320, 240, SDL_WINDOW_HIDDEN | SDL_WINDOW_VULKAN);
 	if (!window) throw std::runtime_error(SDL_GetError());
-	Graphics::initialize(window, false);
+	Graphics::initialize(window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr);
 	ImGui::CreateContext();
 	Graphics::initUI();
 	TextureImporter importer;
@@ -425,6 +436,72 @@ int LibraryTest(bool gpu)
 	fs::current_path(previous);
 	fs::remove_all(fixture);
 	return 0;
+}
+
+void TestModelInputs(const std::string& materialId)
+{
+    aiMaterial absent,found;
+    aiString known("SlotProbe.png"),missing("AbsentProbe.png");
+    found.AddProperty(&known,AI_MATKEY_TEXTURE_DIFFUSE(0));
+    absent.AddProperty(&missing,AI_MATKEY_TEXTURE_DIFFUSE(0));
+    aiMaterial* materials[]={&absent,&found,&absent,&found,&absent};
+    auto* folder=FileSystemProperties::Instance()->rootFolder;
+    auto item=std::make_unique<ProjectItem>("Assets/SlotProbe.material","SlotProbe.material","material",true);
+    item->resUuid=materialId;
+    folder->projectItem.push_back(item.get());
+    std::vector<std::string> slots;
+    try { slots=MeshImporter::GetMaterials(materials,unsigned(std::size(materials))); }
+    catch (...) { folder->projectItem.pop_back(); throw; }
+    folder->projectItem.pop_back();
+    Require(slots==std::vector<std::string>{"",materialId,"",materialId,""},"Shifted material slots");
+
+    aiMesh triangle;
+    triangle.mNumVertices=3;
+    triangle.mVertices=new aiVector3D[3]{{0,0,0},{1,0,0},{0,1,0}};
+    triangle.mNumFaces=1;
+    triangle.mFaces=new aiFace[1];
+    triangle.mFaces[0].mNumIndices=3;
+    triangle.mFaces[0].mIndices=new unsigned[3]{0,1,2};
+    auto mesh=MeshImporter::GenerateMesh(&triangle);
+    for (const auto& v:mesh.vertices)
+        Require(v.normal.LengthSq()==0 && v.texCoords.LengthSq()==0,"Nondeterministic vertex defaults");
+    triangle.mFaces[0].mNumIndices=2;
+    bool rejected=false;
+    try { MeshImporter::GenerateMesh(&triangle); }
+    catch (const std::exception&) { rejected=true; }
+    Require(rejected,"Accepted a line as a triangle");
+
+    auto* resource=ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
+    auto refs=resource->GetRC();
+    Material probe;
+    nlohmann::JsonData saved;
+    saved.SetString("Name","Probe");
+    saved.SetString("UUID",LS_UUID::Generate());
+    saved.SetString("Shader Uuid",materialId);
+    saved.data["Uniforms"]={{{"Name","authored"},{"Type",Graphics::Float},{"Value",.25}}};
+    probe.Load(saved);
+    Require(probe.missingShader==materialId && nlohmann::ordered_json(probe.SerializedUniforms())==saved.data.at("Uniforms"),
+        "Unresolved material fields lost");
+    auto malformed=saved;
+    malformed.data["Uniforms"].push_back(saved.data["Uniforms"][0]);
+    rejected=false;
+    try { probe.Load(malformed); }
+    catch (const std::exception&) { rejected=true; }
+    Require(rejected && probe.missingShader==materialId && resource->GetRC()==refs &&
+        nlohmann::ordered_json(probe.SerializedUniforms())==saved.data.at("Uniforms"),"Failed material load changed live state");
+    ShaderUniform sampler;
+    sampler.name="texture_albedo";
+    sampler.type=Graphics::Sampler2D;
+    sampler.VariableSetting();
+    nlohmann::JsonData value;
+    value.data=sampler.GetJSON();
+    value.data["Value"]=materialId;
+    sampler.SetJSON(value);
+    Require(sampler.missingTexture==materialId && sampler.GetJSON().at("Value")==materialId,"Wrong texture type lost");
+    value.data["Value"]="";
+    sampler.SetJSON(value);
+    Require(sampler.missingTexture.empty() && sampler.GetJSON().at("Value")=="","Explicit clear failed");
+    puts("PASS RND-006/007/008/009 slot gaps, default vertices, topology, rollback and explicit clear");
 }
 
 void TestPrimitives(Application& app)
@@ -540,5 +617,61 @@ void TestPrimitives(Application& app)
 		Require(GameFiles::read(copy / file.path()) == GameFiles::read(file.path()), "Package changed on duplication");
 	fs::remove_all(copy);
 	Require(fs::is_regular_file(GameBuilder::build(settings)), "Primitive export failed");
-	puts("PASS Hierarchy primitives, Library drop, selection, parenting, reload, duplication and export");
+    TestModelInputs(parent->GetComponent<ComponentMaterial>(MATERIAL)->material->uuid);
+    auto* a=parent->children[0];
+    auto* b=parent->children[1];
+    for (auto* child:parent->children) child->active=(child==a || child==b);
+    auto move=[](GameObject* node,float z) {
+        node->GetComponent<ComponentTransform>(TRANSFORM)->position={0,0,z};
+    };
+    parent->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->active=false;
+    move(parent,1);
+    move(a,5);
+    move(b,2);
+    LineSegment ray(float3(0,0,0),float3(0,0,10));
+    Require(scene->Intersect(parent,ray) && scene->GetSelectedGO()==b,"Nearest primitive was not selected");
+    b->active=false;
+    Require(scene->Intersect(parent,ray) && scene->GetSelectedGO()==a,"Inactive pick");
+    b->active=true;
+    auto* first=a->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+    auto* second=b->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+    second->AssignMesh(first->Resource()->GetUUID());
+    move(b,5);
+    Require(scene->Intersect(parent,ray) && scene->GetSelectedGO()==a,"Unstable pick tie");
+    move(parent,-5);
+    Require(scene->Intersect(parent,ray) && scene->GetSelectedGO()==a,"Ray inside bounds");
+    parent->active=false;
+    Require(!scene->Intersect(parent,ray),"Inactive parent pick");
+    auto* views=CameraProperties::Instance();
+    auto* original=views->Main();
+    Require(original!=nullptr,"Missing main camera");
+    auto* alternative=static_cast<ComponentCamera*>(a->CreateComponent(CAMERA));
+    Require(!alternative->Eligible(),"Inactive parent camera");
+    parent->active=true;
+    views->boundToken=0;
+    auto epoch=app.scene->generation;
+    Require(views->Bind(epoch,{160,90}),"Cannot latch camera");
+    auto bound=views->boundToken;
+    auto* target=views->gameView.renderer;
+    original->isMainCamera=false;
+    alternative->isMainCamera=true;
+    views->mainCameraId=int(views->gameCameras.size()-1);
+    Require(views->Main()==alternative && views->Bound(epoch) && bound==original->token &&
+        !views->Bound(epoch+1),"Incorrect camera switch or stale scene");
+    original->active=false;
+    Require(!views->Bound(epoch),"Disabled camera stayed bound");
+    views->boundToken=0;
+    Require(views->Bind(epoch,{160,90}) && views->boundToken==alternative->token,"Late switch lost");
+    const auto frozen=views->gameView.frustum.pos;
+    move(a,8);
+    alternative->SyncTransform();
+    Require(!alternative->camera.frustum.pos.Equals(frozen) && views->Bind(epoch,{160,90}) &&
+        views->gameView.frustum.pos.Equals(frozen),"Input changed a bound camera pose");
+    views->boundToken=0;
+    Require(views->Bind(epoch,{160,90}) && views->gameView.frustum.pos.Equals(alternative->camera.frustum.pos),
+        "Camera motion was not applied on the following frame");
+    app.scene->NewScene();
+    Require(!views->Bound(epoch) && views->gameView.renderer==target,"Camera deletion invalidated target");
+    puts("PASS RND-011/016 nearest, tie, inside, disabled parent, switch, epoch and deletion");
+    puts("PASS Hierarchy primitives, Library drop, selection, parenting, reload, duplication and export");
 }

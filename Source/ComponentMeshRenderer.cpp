@@ -23,7 +23,7 @@ ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid
 {
 	this->type = CO_TYPE::MESH_RENDERER;
 
-	camInstance = CameraProperties::Instance();
+
 
 	normals = Debug_Normals::OFF;
 	SetNormalsString();
@@ -50,31 +50,29 @@ ComponentMeshRenderer::~ComponentMeshRenderer()
 
 void ComponentMeshRenderer::Update()
 {
-	if (resource == nullptr ) return;
+    if (resource && resource->meshRenderer && resource->meshRenderer->planDelete)
+        resource=nullptr;
+}
 
-	if (resource->meshRenderer->planDelete)
-	{
-		resource = nullptr;
-		return;
-	}
-
-	//Update AABB
-	float4x4 aux = owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix();
-	//Generate global OBB
-	obb = this->resource->meshRenderer->mesh.localAABB;
-	obb.Transform(aux.Transposed());
-
-	//Generate global AABB
-	aabb.SetNegativeInfinity();
-	aabb.Enclose(obb);
-
-	if (auto editor = camInstance->editorCamera.renderer) editor->QueueMesh(this);
-
-	if (camInstance->gameCameras.size() != 0 && camInstance->mainCameraId != -1)
-	{
-		if (camInstance->gameCameras.at(camInstance->mainCameraId)->camera.renderer != nullptr)
-			camInstance->gameCameras.at(camInstance->mainCameraId)->camera.renderer->QueueMesh(this);
-	}
+bool ComponentMeshRenderer::Bounds(float4x4& pose,AABB& box,const float4x4* supplied) const
+{
+    if (!active || !resource || !resource->meshRenderer || resource->meshRenderer->planDelete) return false;
+    auto* transform=owner->GetComponent<ComponentTransform>(TRANSFORM);
+    if (!transform) return false;
+    pose=supplied?*supplied:transform->GetWorldMatrix();
+    if (!pose.IsFinite()) return false;
+    auto local=resource->meshRenderer->mesh.localAABB;
+    if (!local.IsFinite()) return false;
+    float3 corners[8];
+    local.GetCornerPoints(corners);
+    const auto world=pose.Transposed();
+    box.SetNegativeInfinity();
+    for (auto corner:corners) {
+        auto point=world.TransformPos(corner);
+        if (!point.IsFinite()) return false;
+        box.Enclose(point);
+    }
+    return box.IsFinite();
 }
 
 void ComponentMeshRenderer::UpdateGUI()
@@ -144,7 +142,7 @@ void ComponentMeshRenderer::MeshDrop()
 	}
 }
 
-void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* camera, bool game, const float4x4* pose)
+void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, const CameraMatrices& camera, bool game, const float4x4* pose)
 {
 	if (!active || resource == nullptr) return;
 
@@ -161,7 +159,7 @@ void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* 
 			else
 				resource->meshRenderer->FullDraw(mat,
 					debugShader,
-					owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
+					pose ? *pose : owner->GetComponent<ComponentTransform>(TRANSFORM)->GetWorldMatrix(),
 					camera,
 					normals);
 		}
@@ -176,7 +174,12 @@ void ComponentMeshRenderer::Render(Shader* shader, Shader* debugShader, Camera* 
 //
 void ComponentMeshRenderer::AssignMesh(const std::string& id)
 {
-	auto* next = static_cast<ResourceMesh*>(ResourceProperties::Instance()->LoadResource(id));
+	auto* pool=ResourceProperties::Instance();
+    auto* next=pool->Find<ResourceMesh>(id.c_str());
+    if (!next && !id.empty()) { if (!resource) missingMesh=id; return; }
+    if (next) pool->LoadResource(id);
+    missingModel.clear();
+    missingMesh.clear();
 	if (resource) resource->DecreaseRC();
 	resource = next;
 }
@@ -209,11 +212,10 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));
 
-	//ResourceModel* model = (ResourceModel*)ResourceProperties::Instance()->resources[modelToLoad];
-	//mesh = MeshImporter::ImportMeshFromProject(model, meshToLoad);
-	resource = (ResourceMesh*) ResourceProperties::Instance()->LoadResource(meshToLoad);
-	if (!resource) { missingMesh=meshToLoad; missingModel=modelToLoad; }
-	//MeshImporter::ImportMeshFromProject(resource);
+    auto* candidate=ResourceProperties::Instance()->Find<ResourceMesh>(meshToLoad.c_str());
+    if (candidate && (modelToLoad.empty() || candidate->modelUuid==modelToLoad))
+        AssignMesh(meshToLoad);
+    else if (!resource) { missingMesh=meshToLoad; missingModel=modelToLoad; }
 
 	normals = (Debug_Normals) data.GetInt("Normals");
 	SetNormalsString();

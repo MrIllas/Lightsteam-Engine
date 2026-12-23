@@ -13,6 +13,7 @@
 #include "WindowProjectSettings.h"
 #include "ProjectCatalog.h"
 #include "Authoring.h"
+#include "EmberGuidance.h"
 #include "LSUUID.h"
 #include <windows.h>
 #include <aclapi.h>
@@ -53,7 +54,7 @@ namespace
             text+="\n"+code+" "+path+"("+std::to_string(d.value("line",0))+","+
                 std::to_string(d.value("column",0))+") "+message;
         }
-        if (count) throw Ember::CompilerIssue(text);
+        if (count) throw Ember::CompilerIssue(text+Ember::UnityCorrections(text));
     }
 
     void check(bool valid,const char* operation)
@@ -505,8 +506,8 @@ int EmberWorkerMain()
                     {"objects",Scripts::snapshot(SceneProperties::Instance()->root)}};
                 auto& render=reply["render"]=Data::object();
                 auto* cameras=CameraProperties::Instance();
-                if (size_t(cameras->mainCameraId)<cameras->gameCameras.size()) {
-                    auto* camera=cameras->gameCameras[cameras->mainCameraId];
+                render["time"]=GameTime::GetGameTimeSinceStart();
+                if (auto* camera=cameras->Main()) {
                     camera->SyncTransform();
                     auto& f=camera->camera.frustum;
                     auto vector=[](float3 v){return Data::array({v.x,v.y,v.z});};

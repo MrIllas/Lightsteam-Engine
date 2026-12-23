@@ -2,6 +2,7 @@
 
 #include "ShaderManager.h"
 #include "Material.h"
+#include "ModuleResources.h"
 
 ResourceShader::ResourceShader(std::string uuid) : Resource(uuid, RESOURCE_TYPE::SHADER)
 {
@@ -27,7 +28,7 @@ void ResourceShader::PlanDelete()
 	if (matRef == nullptr) return;
 	for (int i = 0; i < matRef->size(); ++i)
 	{
-		matRef->at(i)->SetShader(nullptr);
+		matRef->at(i)->LoseShader(uuid);
 		matRef->at(i) = nullptr;
 	}
 
@@ -37,24 +38,38 @@ void ResourceShader::PlanDelete()
 void ResourceShader::SetShaderToMat(Material* mat)
 {
 	auto compiled = ShaderManager::ImportFromProject(this);
-	mat->SetShader(compiled ? compiled : ShaderManager::BaseShader());
-	if (!compiled) return;
-	IncreaseRC();
+    auto* current=mat->GetShader();
+    if (!compiled) {
+        if (!current) {
+            mat->SetShader(ShaderManager::BaseShader());
+            mat->missingShader=uuid;
+        }
+        return;
+    }
+    if (current==compiled) return;
+    auto* old=current?ResourceProperties::Instance()->Find<ResourceShader>(current->uuid.c_str()):nullptr;
+    if (!matRef) matRef=new std::vector<Material*>();
+    matRef->reserve(matRef->size()+1);
+    mat->SetShader(compiled);
+    matRef->push_back(mat);
+    IncreaseRC();
+    if (old) old->RemoveShaderFromMat(mat);
+}
 
-	if (matRef == nullptr) matRef = new std::vector<Material*>();
-
-	matRef->push_back(mat);
+void ResourceShader::Rebind(Material* from, Material* to)
+{
+    if (matRef) for (auto& m:*matRef) if (m==from) { m=to; return; }
 }
 
 void ResourceShader::RemoveShaderFromMat(Material* mat)
 {
-	if (!matRef) { DecreaseRC(); return; }
+	if (!matRef) return;
 	auto it = std::find(matRef->begin(), matRef->end(), mat);
 
 	if (it != matRef->end())
 	{
 		matRef->erase(it);
-	}
+	} else return;
 
 	DecreaseRC();
 	if (shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", GetProjectFile().c_str());

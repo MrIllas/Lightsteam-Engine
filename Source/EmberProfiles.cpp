@@ -19,8 +19,8 @@ namespace Ember
     void to_json(Json& json, const Provider& provider) { json = providerName(provider); }
     void from_json(const Json& json, Provider& provider)
     {
-        for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek,
-                          Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp}) {
+        for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
+                          Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth}) {
             if (json == providerName(item)) {
                 provider = item;
                 return;
@@ -160,7 +160,7 @@ bool ModuleAI::Init()
             loaded.images = json.value("images", ImageOptions{});
             loaded.automaticCompilation = json.value("automaticCompilation", false);
             loaded.correctionLimit = std::clamp(json.value("correctionLimit",3),0,10);
-            loaded.requestLimit = std::max(1, json.value("requestLimit", 20));
+            loaded.requestLimit = std::max(0, json.value("requestLimit", 100));
             if (json.contains("permissions")) {
                 const auto& grants = json.at("permissions");
                 loaded.permissions = 0;
@@ -298,7 +298,7 @@ std::string ModuleAI::setCorrectionLimit(int value)
 std::string ModuleAI::setRequestLimit(int value)
 {
     auto next = settings;
-    next.requestLimit = std::max(1, value);
+    next.requestLimit = std::max(0, value);
     return configurationResult("Saving task request limit", commit(std::move(next)));
 }
 

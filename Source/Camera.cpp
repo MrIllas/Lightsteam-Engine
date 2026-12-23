@@ -78,6 +78,13 @@ float* Camera::GetProjectionMatrix()
 	return &ProjectionMatrix.v[0][0];
 }
 
+CameraMatrices Camera::GetMatrices()
+{
+	GetViewMatrix();
+	GetProjectionMatrix();
+	return {ViewMatrix, ProjectionMatrix};
+}
+
 void Camera::SetRenderer(float2 size)
 {
 	renderer = new Renderer(size, this);

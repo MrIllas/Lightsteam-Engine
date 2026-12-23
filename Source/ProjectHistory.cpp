@@ -496,7 +496,10 @@ ProjectHistory::Values ProjectHistory::Materials() const
         v["Name"]=m->name;
         v["UUID"]=m->uuid;
         if (auto shader=m->GetShader()) v["Shader Uuid"]=m->missingShader.empty()?shader->uuid:m->missingShader;
-        for (auto* u:m->uniforms) if (u && u->name!="LssTime" && u->name!="Projection" && u->name!="View" && u->name!="Model") v["Uniforms"].push_back(u->GetJSON());
+        for (auto& u:m->SerializedUniforms()) {
+            auto name=u.value("Name","");
+            if (name!="LssTime" && name!="Projection" && name!="View" && name!="Model") v["Uniforms"].push_back(u);
+        }
     }
     return result;
 }
@@ -635,7 +638,7 @@ void ProjectHistory::Task(const Ember::Conversation& chat,const Ember::Step& ste
     auto reason=chat.task?chat.task->title:(step.args.contains("reason") && step.args.at("reason").is_string()?step.args.at("reason").get<std::string>():std::string{});
     if (reason.empty()) reason=taskLabel;
     if (Ember::sensitiveText(reason)) reason=action;
-    details={{"chat",Ember::sensitiveText(chat.label())?"Private":chat.label()},{"model",chat.model},{"reason",reason},{"taskId",taskId}};
+    details={{"chat",Ember::sensitiveText(chat.label())?"Private":chat.label()},{"model",chat.turns.back().modelName},{"reason",reason},{"taskId",taskId}};
 }
 
 void ProjectHistory::CheckDisk()

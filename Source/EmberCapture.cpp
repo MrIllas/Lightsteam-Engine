@@ -12,6 +12,7 @@
 #include "WindowCodeEditor.h"
 #include "EmberMedia.h"
 #include "Renderer.h"
+#include "GameTime.h"
 #include "FrameBuffer.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
@@ -92,7 +93,7 @@ struct EmberCapture
             auto* renderer=CameraProperties::Instance()->editorCamera.renderer;
             renderer->cleanTarget=0;
             renderer->cleanCamera=nullptr;
-            renderer->cleanMeshes={};
+            renderer->cleanMeshes.clear();
             perspective.reset();
             Graphics::destroy(clean);
             clean=0;
@@ -130,16 +131,20 @@ struct EmberCapture
                     int i=0;
                     for (auto& row:m.v) for (auto& value:row) value=values[i++];
                     if (!m.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
-                    draws.emplace_back(mesh,m);
+                    AABB box;
+                    float4x4 pose;
+                    if (mesh->Bounds(pose,box,&m) && camera.ContainsBBox(box)) draws.emplace_back(mesh,pose);
                 }
             }
             for (auto* child:node->children) self(self,child);
         };
         visit(visit,editor.App->scene->Authored());
+        GameTime::PreviewTime previewTime(data.at("time").get<float>());
         clean=Graphics::createTarget(960,540);
         Graphics::beginTarget(clean);
         try {
-            for (auto& [mesh,pose]:draws) mesh->Render(nullptr,nullptr,&camera,true,&pose);
+            const auto matrices=camera.GetMatrices();
+            for (auto& [mesh,pose]:draws) mesh->Render(nullptr,nullptr,matrices,true,&pose);
         } catch (...) { Graphics::endTarget(); throw; }
         Graphics::endTarget();
         preview=Preview::Simulation;
@@ -161,7 +166,7 @@ struct EmberCapture
             frame=Graphics::frameCount();
         }
         // Only prepare a hidden Game view during an active graphics frame.
-        if (preview==Preview::Requested && error.empty()) {
+        if (preview==Preview::Requested && error.empty() && Graphics::recording()) {
             try {
                 auto view=editor.ember->chats.editor.simulation(id);
                 if (!view.is_null()) {
@@ -183,7 +188,7 @@ struct EmberCapture
             restore(id);
             return true;
         }
-        if (++attempts>12) {
+        if (Graphics::recording() && ++attempts>12) {
             restore(id);
             throw std::runtime_error("Cannot render the requested window. Restore the editor and try again.");
         }
@@ -217,7 +222,7 @@ struct EmberCapture
             auto& panel=*editor.ember;
             if (&panel.chats.current()!=&chat || panel.browser.visible || !chat.draft.empty() || !chat.attached.empty())
                 throw std::runtime_error("Capture blocked. Close the Vault and clear unsent drafts before capturing this chat.");
-            for (auto& other:panel.chats.all()) if (other.matches(editor.ai->active())) {
+            for (auto& other:panel.chats.all()) {
                 inspect(other.title);
                 if (other.task) inspect(other.task->title);
             }
@@ -361,9 +366,12 @@ struct EmberCapture
             auto* cameras=CameraProperties::Instance();
             Graphics::Handle texture=0;
             if (sources==Ember::Access::Game) {
-                if (size_t(cameras->mainCameraId)<cameras->gameCameras.size()) {
-                    auto& camera=cameras->gameCameras[cameras->mainCameraId]->camera;
-                    if (!camera.renderer) { camera.ResizeTarget({960,540}); return; }
+                if (!cameras->gameView.renderer && cameras->Main()) {
+                    cameras->gameView.ResizeTarget({960,540});
+                    return;
+                }
+                if (cameras->Bound(editor.App->scene->generation)) {
+                    auto& camera=cameras->gameView;
                     auto* renderer=camera.renderer;
                     if (renderer) texture=renderer->GetFrameBufffer()->texture();
                 }

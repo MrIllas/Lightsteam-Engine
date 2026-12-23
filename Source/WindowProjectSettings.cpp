@@ -3,7 +3,7 @@
 #include "EditorTheme.h"
 #include "ModuleScene.h"
 #include "ModuleResources.h"
-#include "ImGuiUtils.h"
+#include "ImGuiUtilities.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>

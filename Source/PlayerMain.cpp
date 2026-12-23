@@ -42,9 +42,9 @@ int main(int argc, char** argv)
             }
             if (scriptTest && (frames==1 || frames==4)) {
                 auto cameras=CameraProperties::Instance();
-                auto main=cameras->gameCameras.at(cameras->mainCameraId);
+                auto& view=cameras->gameView;
                 Scripts::Json trace={{"frame",frames},{"scene",app.scene->CurrentPath()},
-                    {"cameraX",main->camera.Position.x},{"messages",Scripts::messages}};
+                    {"cameraX",view.Position.x},{"messages",Scripts::messages}};
                 puts(trace.dump().c_str());
                 if (frames==4) break;
             }
@@ -53,7 +53,7 @@ int main(int argc, char** argv)
             if (frames == 20) {
                 Graphics::finishFrames();
                 auto cameras = CameraProperties::Instance();
-                auto renderer = cameras->gameCameras.at(cameras->mainCameraId)->camera.renderer;
+                auto renderer = cameras->gameView.renderer;
                 if (verify && !Graphics::hasImageDetail(renderer->GetFrameBufffer()->texture()))
                     throw std::runtime_error("No image detail in " + app.scene->CurrentPath());
                 if (app.scene->CurrentPath() != game.scenes.at(sceneIndex) || GameTime::IsStopped())
@@ -67,11 +67,14 @@ int main(int argc, char** argv)
             }
         }
         if (!app.CleanUp() || !passed || Graphics::validationErrors()) return EXIT_FAILURE;
-        if (smoke) printf("Player: %zu scenes, %llu frames, no validation errors\n", sceneIndex,
-            static_cast<unsigned long long>(Graphics::frameCount()));
+        if (smoke) printf("Player: %zu scenes, %llu frames, %s\n", sceneIndex,
+            static_cast<unsigned long long>(Graphics::frameCount()),
+            Graphics::validationEnabled() ? "validation enabled, zero errors" : "validation disabled");
         return EXIT_SUCCESS;
     } catch (const std::exception& e) {
         fprintf(stderr, "Lightsteam Player: %s\n", e.what());
+        Graphics::shutdown();
+        SDL_Quit();
         if (argc == 1) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Lightsteam Player", e.what(), nullptr);
         return EXIT_FAILURE;
     }

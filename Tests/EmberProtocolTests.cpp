@@ -17,9 +17,18 @@ void testProtocol()
     assert(modelsPath(Provider::Anthropic, cursor) == "/v1/models?after_id=a%26b");
     assert(modelsPath(Provider::OpenAI, cursor) == "/v1/models?after=a%26b");
     assert(modelsPath(Provider::DeepSeek, {}) == "/models");
+    assert(modelsPath(Provider::OpenCode, {}) == "/inference/v1/models");
+    assert(generationPath(Provider::OpenCode) == "/inference/openai/v1/chat/completions");
+    Models catalog;
+    readModels(Provider::OpenCode, R"({"data":[
+        {"id":"chat","type":"chat","limit":{"context":200000,"output":32000},"modalities":{"input":["text","image"]}},
+        {"id":"free","type":"chat","cost":{"text":{"input":{"price":0},"output":{"price":0}}}},
+        {"id":"image","type":"image"}]})", catalog);
+    assert(catalog.size() == 1 && catalog.at("chat").inputs == Vision);
+    assert(catalog.at("chat").contextWindow == 200000 && catalog.at("chat").maxOutput == 32000);
 
-    for (auto provider : { Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek,
-                           Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp })
+    for (auto provider : { Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
+                           Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth })
     {
         Profile p;
         p.provider = provider;
@@ -189,7 +198,7 @@ data: [DONE])");
     profile.stream = false;
     profile.reasoning.clear();
     reject("sensitive");
-    for (auto server : { Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp })
+    for (auto server : { Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth })
     {
         profile.provider = server;
         assert(generationPath(server) == "/v1/chat/completions");

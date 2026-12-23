@@ -2,8 +2,8 @@
 
 ## First export
 
-1. Build the solution for **Release x64** and launch the Project Manager with `Run-x64.bat`. Create a project or select an existing one and choose **Edit**.
-2. Position the camera so your objects appear in the Game view. New projects include a main camera. For scenes with more than one camera, select the main camera in Configuration > Game.
+1. Build the solution for **Release x64** and launch the Project Manager with `Lightsteam Engine.exe`. Create a project or select an existing one and choose **Edit**.
+2. Position the camera so your objects appear in the Game view. New projects include a main camera. Keep the camera component, its object and all parents active. Disabling the main camera at runtime clears the view until an eligible camera is selected. For scenes with more than one camera, select the main camera in Configuration > Game.
 3. Save your materials and shaders. Use **File > Save Scene As** to save each scene under `Project/Scenes`. **Save Scene** updates the open file.
 4. Open **View > Settings > Project Settings**. Set the product name and optional Windows `.ico` file under **Player**. Choose the window mode, resolution and VSync under **Display**. Completed edits save automatically to `BuildSettings.json` in the project directory.
 5. Select **Build Settings** in the sidebar. **File > Build Settings** and **Ctrl+Shift+B** open this category directly. Choose **Add Open Scene** or **Add Scene**, then use **Up** and **Down** to order the list. The first checked scene starts the game. Choose an output folder.
@@ -70,9 +70,11 @@ My Game/
     Resources.pak
 ```
 
+The `Game_Data/GameConfig.json` file lists `shaderRequirements` for both loose and compressed games. Look up a compiled shader by its package path under `programs`. Each entry reports whether it uses `shaderFloat64`, its uniform block size in bytes and its sampled image count. The player checks the actual modules against the device before creating the pipeline. Older packages can omit this list.
+
 With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved GLSL into SPIR-V, including the built-in base shader. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
 
-The solution builds `LightsteamCore.lib`, `LightsteamPlayer.exe` and the existing `Lightsteam Engine.exe`. The player resolves data relative to its executable, mounts the selected data source read-only, registers resources by UUID, loads the startup scene and starts game time. It uses the native SDL window and a Vulkan blit of the game camera. Shared rendering and component code still uses some ImGui helpers. The player creates no editor windows or ImGui context.
+The solution builds `LightsteamCore.lib`, `LightsteamPlayer.exe` and `Lightsteam Engine.exe`. The player resolves data relative to its executable, mounts the selected data source read-only, registers resources by UUID, loads the startup scene and starts game time. It normally blits the camera into the SDL window. Game Gizmos create a player ImGui context for the camera image and interactive overlays. Editor panels stay in the editor.
 
 Native gameplay code can call `ModuleScene::RequestBuildScene(index)` to switch scenes before the next update. Indices start at zero and skip unchecked scenes. Launching the game with `--scene 1` starts the second included scene. C# behaviours can call `Scene.Load(1)` or `Scene.Load("Level")` to queue a scene switch. Check the enabled scenes in Project Settings > Build Settings before entering Play.
 
@@ -84,6 +86,4 @@ Distribute the generated `Managed` and `DotNet` directories alongside the execut
 
 ## Regression checks
 
-With the Vulkan validation layer available, run `.\Validate-Vulkan.ps1 -GameBuild` after a Release build. Use `-LayerPath` for an unpacked SDK. This creates a fresh BakerHouse fixture, then calls `Validate-GameBuild.ps1` with that fixture. To exercise Debug, build Debug x64 and run `.\Validate-GameBuild.ps1 -Fixture '<VulkanTest directory>' -Configuration Debug`.
-
-The checks compare loose and archived file hashes, exercise asset inclusion and exclusion, reject missing dependencies and cameras, verify both players from an unrelated working directory, and simulate the two editor shortcuts. The player accepts `--smoke` to cycle through all scenes and resize a windowed game. Use `--verify-scene` to additionally require nonuniform camera pixels in every scene. The test scripts keep their isolated projects and logs in separate folders beside the editor executable.
+The [rendering checks](Vulkan.md) create a disposable two-scene project, build both loose and archived players and exercise the editor shortcuts. The player accepts `--smoke` to cycle through all scenes and resize a windowed game. Use `--verify-scene` to additionally require nonuniform camera pixels in every scene. A deliberate solid clear will fail that detail check.

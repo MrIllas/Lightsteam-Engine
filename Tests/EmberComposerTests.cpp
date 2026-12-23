@@ -171,7 +171,7 @@ void testComposer(const std::filesystem::path& directory)
     ModuleAI afterModel(nullptr, fixture);
     assert(afterModel.Init() && afterModel.active()->model == "deepseek-flash");
     chats.sync();
-    assert(chats.current().draft.empty() && draft == "Local draft");
+    assert(&chats.current() == &chat && draft == "Local draft"); // The open chat and its draft stay.
     frame();
     assert(popups.Size == 1 && popups.back().Window == menu);
     assert(frame("##effort/max", menu) == Action::None);

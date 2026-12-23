@@ -7,6 +7,7 @@
 #include "Graphics.h"
 #include "ModuleInput.h"
 #include "ModuleRenderer3D.h"
+#include "ModuleCamera3D.h"
 #include "ModuleScene.h"
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ScriptRuntime.h"
@@ -160,10 +161,12 @@ Json projection(GameObject* owner, const std::string& key, const Json& value, co
     auto* c = owner ? owner->GetComponent<ComponentCamera>(CAMERA) : nullptr;
     if (!c) throw std::runtime_error("Camera required");
     c->SyncTransform();
-    auto& camera = c->camera;
+    auto* views=CameraProperties::Instance();
+    const bool frozen=c->token==views->boundToken && key!="near" && key!="far";
+    auto& camera = frozen?views->gameView:c->camera;
     auto& f = camera.frustum;
     float aspect = float(view.w) / view.h;
-    camera.SetAspectRatio(aspect);
+    if (!frozen) camera.SetAspectRatio(aspect);
     if (key == "near" || key == "far") {
         if (!value.is_null()) {
             if (GameTime::IsStopped()) throw std::runtime_error("Clip planes can only change in Play");
@@ -221,7 +224,9 @@ int project(const Application& app,GameObject* owner,const char* token,int lengt
     auto view=viewport(app).image;
     camera->camera.SetAspectRatio(float(view.w)/view.h);
     float3 p(point[0],point[1],point[2]);
-    if (!worldToScreen(camera->camera.frustum,view,p)) return -1;
+    auto* views=CameraProperties::Instance();
+    auto& f=camera->token==views->boundToken?views->gameView.frustum:camera->camera.frustum;
+    if (!worldToScreen(f,view,p)) return -1;
     point[0]=p.x; point[1]=p.y; point[2]=p.z;
     return 1;
 }

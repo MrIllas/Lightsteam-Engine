@@ -26,9 +26,9 @@ ComponentTexture::~ComponentTexture()
 {
 	if (!texture.resUuid.empty())
 	{
-		ResourceTexture* resource = (ResourceTexture*) ResourceProperties::Instance()->resources[texture.resUuid];
+		ResourceTexture* resource = ResourceProperties::Instance()->Find<ResourceTexture>(texture.resUuid.c_str());
 		
-		if (resource != nullptr)
+		if (resource && resource->texture && resource->texture->texture.id==texture.id)
 		{
 			resource->DecreaseRC();
 		}
@@ -93,10 +93,12 @@ void ComponentTexture::TextureDrop()
 		{
 			if (auto* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
 			{
-				if (!texture.resUuid.empty()) //Decrease current RC
-					ResourceProperties::Instance()->resources[texture.resUuid]->DecreaseRC();
-
-				this->texture = TextureImporter::ImportFromProject(res);
+                auto next=TextureImporter::ImportFromProject(res);
+                if (next.id) {
+                    auto* old=ResourceProperties::Instance()->Find<ResourceTexture>(texture.resUuid.c_str());
+                    if (old && old->texture && old->texture->texture.id==texture.id) old->DecreaseRC();
+                    texture=std::move(next);
+                }
 			}	
 		}
 		ImGui::EndDragDropTarget();
@@ -123,7 +125,7 @@ Texture ComponentTexture::GetTexture()
 {
 	if (!Graphics::isTexture(this->texture.id))
 	{
-		this->texture = Texture();
+		return checkersTexture;
 	}
 
 	if (isCheckers) return this->checkersTexture;
@@ -148,20 +150,16 @@ void ComponentTexture::LoadUnique(nlohmann::JsonData data)
 
 	std::string texUuid = data.GetString("Texture Uuid");
 
-	if (!texUuid.empty())
-	{
-
-		ResourceTexture* res = nullptr;
-		if(ResourceProperties::Instance()->resources.count(texUuid) == 1)
-			res =(ResourceTexture*) ResourceProperties::Instance()->resources.at(texUuid);
-		if (res != nullptr)
-		{
-
-			texture = TextureImporter::ImportFromProject(res);
-		}
-	}
-	else
-		texture = Texture();
+    auto* pool=ResourceProperties::Instance();
+    auto next=TextureImporter::ImportFromProject(pool->Find<ResourceTexture>(texUuid.c_str()));
+    if (!texUuid.empty() && !next.id) {
+        if (texture.id) return;
+        next.resUuid=texUuid;
+        next.path=texToLoad;
+    }
+    auto* old=pool->Find<ResourceTexture>(texture.resUuid.c_str());
+    if (old && old->texture && old->texture->texture.id==texture.id) old->DecreaseRC();
+    texture=std::move(next);
 	isCheckers = data.GetBool("Checkers");
 }
 

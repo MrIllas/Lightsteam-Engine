@@ -4,7 +4,8 @@
 #include "MathGeoLib/include/Math/float4x4.h"
 #include "MathGeoLib/include/Geometry/AABB.h"
 
-#include <queue>
+#include <vector>
+#include "Camera.h"
 
 class FrameBuffer;
 class ComponentMeshRenderer;
@@ -12,6 +13,12 @@ class MeshRenderer;
 
 class Shader;
 class Camera;
+
+struct RenderItem {
+    ComponentMeshRenderer* component;
+    float4x4 pose;
+    AABB bounds;
+};
 
 class Renderer
 {
@@ -24,26 +31,21 @@ public:
 	void Start();
 	void CleanUp();
 
-	void Render(bool game = true);
+	void Render(bool game=true, bool valid=true, const std::vector<RenderItem>& items={});
     unsigned cleanTarget = 0;
     Camera* cleanCamera = nullptr;
-    std::queue<ComponentMeshRenderer*> cleanMeshes;
+    std::vector<size_t> cleanMeshes;
 	void Resize(float2 size);
 
 	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
 
-	void QueueMesh(ComponentMeshRenderer* mesh);
+	static void Collect(class GameObject* node, std::vector<RenderItem>& items);
 
 public:
 	float2 size = {0, 0};
 	int numOfMeshes = 0;
 private:
-	void PreUpdate(bool game);
-	void Update(bool game);
-	void PostUpdate();
-
-	//std::vector<MeshRenderer*> meshes;
-	std::queue<ComponentMeshRenderer*> meshes;
+    std::vector<size_t> meshes;
 
 private:
 	Camera* owner;

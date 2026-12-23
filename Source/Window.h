@@ -1,7 +1,7 @@
 #pragma once
 
 //#include "ImGui/imgui.h"
-#include "ImGuiUtils.h"
+#include "ImGuiUtilities.h"
 
 #include <string>
 
@@ -23,6 +23,8 @@ public:
 
 	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding)
 	{
+		if (keepFocus) flags |= ImGuiWindowFlags_NoFocusOnAppearing;
+		keepFocus = false;
 		return ImGui::BeginEditorWindow(name.c_str(), &enabled, flags, [this] { DrawOptions(); }, padding);
 	}
 
@@ -32,6 +34,12 @@ public:
 public:
 
 	bool enabled = false;
+
+	// Closed temporarily behind a maximized panel. See PanelMaximizer.
+	bool hidden = false;
+
+	// Reopen without taking the focus.
+	bool keepFocus = false;
 
 	std::string name = "EmptyWindow";
 

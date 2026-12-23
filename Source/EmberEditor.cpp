@@ -143,6 +143,7 @@ namespace
                 auto previous = cm->material ? pool->Find<ResourceMaterial>(cm->material->uuid.c_str()) : nullptr;
                 if (selected->GetMaterial()) selected->SetMaterialToComponent(cm);
                 else selected->ImportFromProject(cm);
+                require(cm->material && cm->material==selected->GetMaterial(), "Material could not be loaded.");
                 if (previous) previous->RemoveMaterialFromComponent(cm);
                 require(cm->material, "Material could not be loaded.");
             } else {
@@ -150,8 +151,6 @@ namespace
                 require(kind == "shader" && shader && cm && cm->material, "Select a shader and a bound material.");
                 auto* current = cm->material->GetShader();
                 if (current && current->uuid == id) return "Already assigned";
-                if (current)
-                    if (auto* old = pool->Find<ResourceShader>(current->uuid.c_str())) old->RemoveShaderFromMat(cm->material);
                 shader->SetShaderToMat(cm->material);
             }
             return "Assigned";

@@ -4,7 +4,14 @@
 
 struct GameTime
 {
-	static void Play();
+	static float RenderTime();
+    static void SampleRenderTime();
+    struct PreviewTime {
+        explicit PreviewTime(float seconds);
+        ~PreviewTime();
+        float saved;
+    };
+    static void Play();
 	static void Stop();
 
 	static void Pause();

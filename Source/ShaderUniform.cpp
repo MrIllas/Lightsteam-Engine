@@ -16,12 +16,13 @@
 #include "ModuleRenderer3D.h"
 
 #include "Shader.h"
+#include <cmath>
+#include <memory>
+#include <stdexcept>
 
 #include "Application.h"
-ShaderUniform::ShaderUniform()
-{
-	time = 0;
-}
+#include "GameTime.h"
+ShaderUniform::ShaderUniform() = default;
 
 ShaderUniform::~ShaderUniform()
 {
@@ -32,8 +33,7 @@ void ShaderUniform::Update(Shader* shader)
 {
 	if (name == "LssTime")
 	{
-		time += Time::Instance()->GetActiveDeltaTime();
-		shader->SetFloat(name, time);
+        shader->SetFloat(name,GameTime::RenderTime());
 		return;
 	}
 
@@ -50,12 +50,8 @@ void ShaderUniform::Update(Shader* shader)
 	case Graphics::Double: shader->SetDouble(name, *static_cast<double*>(value)); break;
 	case Graphics::Sampler2D:
 	{
-		if (RenderProperties::Instance()->texture2D)
-		{
-
-			Texture* tex = static_cast<Texture*>(value);
-			shader->SetTexture(name, tex);
-		}
+        auto* tex=static_cast<Texture*>(value);
+        shader->SetTexture(name,RenderProperties::Instance()->texture2D && tex && Graphics::isTexture(tex->id)?tex:nullptr);
 	}
 	break;
 	case Graphics::Mat4: shader->SetMat4(name, &static_cast<float4x4*>(value)->v[0][0]);  break;
@@ -99,21 +95,21 @@ void ShaderUniform::VariableSetting()
 		case Graphics::Vec2:
 		{
 			strType = "vec2";
-			float2* f2 = new float2();
+			float2* f2 = new float2(0,0);
 			value = f2;
 		}
 		break;
 		case Graphics::Vec3:
 		{
 			strType = "vec3";
-			float3* f3 = new float3();
+			float3* f3 = new float3(0,0,0);
 			value = f3;
 		}
 		break;
 		case Graphics::Vec4:
 		{
 			strType = "vec4";
-			float4* f4 = new float4();
+			float4* f4 = new float4(0,0,0,0);
 			value = f4;
 		}
 		break;
@@ -200,13 +196,13 @@ void ShaderUniform::VariableDeleting()
 			
 			if (!s2d->resUuid.empty())
 			{
-				ResourceTexture* res = (ResourceTexture*)ResourceProperties::Instance()->resources.at(s2d->resUuid);
-				if (res != nullptr)
+				ResourceTexture* res = ResourceProperties::Instance()->Find<ResourceTexture>(s2d->resUuid.c_str());
+				if (res && res->texture && res->texture->texture.id==s2d->id)
 				{
 					res->DecreaseRC();
 				}
 			}
-			else RELEASE(s2d);
+			RELEASE(s2d);
 			value = nullptr;
 		}
 		break;
@@ -217,6 +213,7 @@ void ShaderUniform::VariableDeleting()
 		}
 		break;
 	}
+    value=nullptr;
 }
 
 void ShaderUniform::HandleShaderGUI()
@@ -308,9 +305,23 @@ void ShaderUniform::HandleShaderGUI()
 	{
 		Texture* tex = static_cast<Texture*>(value);
 
-		if (!missingTexture.empty()) {
+		if (tex->id && !Graphics::isTexture(tex->id)) {
+            missingTexture=tex->resUuid;
+            *tex=Texture{};
+        }
+        if (!missingTexture.empty()) {
 			ImGui::TextWrapped("Missing Texture: %s",missingTexture.c_str());
 			ImGui::PushID(this);
+            if (ResourceProperties::Instance()->Find<ResourceTexture>(missingTexture.c_str())) {
+                if (ImGui::SmallButton("Retry texture")) {
+                    nlohmann::JsonData saved;
+                    saved.data=GetJSON();
+                    try { SetJSON(saved,false); }
+                    catch (const std::exception& e) { LOG(LOG_TYPE::ERRO,"Could not restore texture: %s",e.what()); }
+                    tex=static_cast<Texture*>(value);
+                }
+                ImGui::SameLine();
+            }
 			if (ImGui::SmallButton("Clear missing texture")) missingTexture.clear();
 			ImGui::PopID();
 		}
@@ -321,12 +332,13 @@ void ShaderUniform::HandleShaderGUI()
 			{
 				if (auto* res = ResourceProperties::Instance()->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
 				{
-					missingTexture.clear();
-					//Clean current
-					VariableDeleting();
-
-					TextureImporter::ImportFromProject(res);
-					value = res->texture ? &res->texture->texture : new Texture();
+                    auto replacement=std::make_unique<Texture>();
+                    *replacement=TextureImporter::ImportFromProject(res);
+                    if (replacement->id) {
+                        VariableDeleting();
+                        missingTexture.clear();
+                        value=replacement.release();
+                    }
 					tex = static_cast<Texture*>(value);
 				}
 			}
@@ -392,19 +404,43 @@ nlohmann::ordered_json ShaderUniform::GetJSON()
 	return toReturn.data;
 }
 
-void ShaderUniform::SetJSON(nlohmann::JsonData data)
+void ShaderUniform::Validate(const nlohmann::ordered_json& field)
 {
-	name = data.GetString("Name");
-	type = data.GetInt("Type");
-	strType = data.GetString("String Type");
-	index = data.GetInt("Index");
+    const auto& v=field.at("Value");
+    const auto& tag=field.at("Type");
+    auto finite=[](const auto& n) { return n.is_number() && std::isfinite(n.template get<float>()); };
+    if (tag.is_number_integer() && tag>0 && tag<=UINT32_MAX) {
+        auto t=tag.get<uint>();
+        switch (t) {
+        case Graphics::Bool: if (v.is_boolean()) return; break;
+        case Graphics::Int: if (v.is_number_integer() && v>=INT32_MIN && v<=INT32_MAX) return; break;
+        case Graphics::UInt: if (v.is_number_integer() && v>=0 && v<=UINT32_MAX) return; break;
+        case Graphics::Float: if (finite(v)) return; break;
+        case Graphics::Double: if (v.is_number() && std::isfinite(v.get<double>())) return; break;
+        case Graphics::Sampler2D: if (v.is_string()) return; break;
+        case Graphics::Vec2: case Graphics::Vec3: case Graphics::Vec4: case Graphics::Mat4:
+            if (v.is_array() && v.size()==(t==Graphics::Mat4?16u:2u+t-Graphics::Vec2)
+                && std::all_of(v.begin(),v.end(),finite)) return;
+        }
+    }
+    throw std::runtime_error("Invalid material value for "+field.value("Name",""));
+}
 
-	read = data.GetInt("Read");
-	size = data.GetInt("Size");
+void ShaderUniform::SetJSON(nlohmann::JsonData data, bool allowMissing)
+{
+    Validate(data.data);
+    if (data.data.at("Type")!=type || data.data.at("Name")!=name)
+        throw std::runtime_error("Mismatched uniform "+name);
+    ShaderUniform next;
+    next.type=type;
+    next.ReadValue(data);
+    if (!allowMissing && !next.missingTexture.empty()) throw std::runtime_error("Cannot load texture "+next.missingTexture);
+    std::swap(value,next.value);
+    missingTexture.swap(next.missingTexture);
+}
 
-
-	//Clean current var & get new one
-	VariableDeleting();
+void ShaderUniform::ReadValue(nlohmann::JsonData& data)
+{
 	switch (type)
 	{
 		case Graphics::Bool: value = new bool(data.GetBool("Value")); break;
@@ -421,15 +457,12 @@ void ShaderUniform::SetJSON(nlohmann::JsonData data)
 			missingTexture.clear();
 			if (!texUuid.empty())
 			{
-				ResourceTexture* res = nullptr;
-				if (ResourceProperties::Instance()->resources.count(texUuid) == 1)
-					res = (ResourceTexture*)ResourceProperties::Instance()->resources.at(texUuid);
-
-				if (res != nullptr)
-				{
-					TextureImporter::ImportFromProject(res);
-					value = res->texture ? &res->texture->texture : new Texture();
-				}
+                auto* res=ResourceProperties::Instance()->Find<ResourceTexture>(texUuid.c_str());
+                if (res) {
+                    auto loaded=std::make_unique<Texture>();
+                    *loaded=TextureImporter::ImportFromProject(res);
+                    if (loaded->id) value=loaded.release();
+                }
 			}
 			if (!value) { missingTexture=texUuid; value = new Texture(); }
 		}

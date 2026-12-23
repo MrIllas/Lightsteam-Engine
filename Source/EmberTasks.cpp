@@ -93,7 +93,7 @@ void Checklist::setState(State value, std::string message)
 std::string Checklist::totals() const
 {
     const auto usage = partial && !tokens ? "tokens unavailable" : tokenCount(tokens) + (partial ? "+ tokens" : " tokens");
-    return std::format("{} requests | {} | {:.1f}s", requests, usage, duration() / 1000.);
+    return std::format("{} requests | {} | {}", requests, usage, formatDuration(duration() / 1000));
 }
 
 bool Conversation::waiting() const
@@ -260,7 +260,7 @@ void Chats::cancelTask()
 void Chats::resume()
 {
     auto& chat = current();
-    if (!chat.task || chat.busy() || unavailable() || !chat.matches(ai.active())) return;
+    if (!chat.task || chat.busy() || unavailable()) return;
     taskTurn(chat,true);
 }
 
@@ -298,8 +298,7 @@ void Chats::taskTurn(Conversation& chat, bool resume)
     turn.continuation = turn.messages.user.empty() && turn.attached.empty();
     turn.sent = std::time(nullptr);
     turn.started = Clock::now();
-    turn.modelName = ai.active()->modelName();
-    turn.effort = ai.active()->reasoning;
+    labelModel(turn);
     turn.plan.required = task.required | preflight(turn.messages.user);
     if (requiresVision(turn.messages.user) && !(ai.active()->inputs() & Vision)) {
         cancel(chat,"Choose a model with vision to inspect images.");

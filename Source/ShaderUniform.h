@@ -14,12 +14,12 @@ public:
 
 	void Update(Shader* shader);
 
-	int read, size;
-	uint type;
+	int read=0, size=0;
+	uint type=0;
 	std::string strType;
 	std::string name;
 	std::string missingTexture;
-	int index;
+	int index=0;
 	void* value = nullptr;
 
 public:
@@ -30,9 +30,10 @@ public:
 	void HandleShaderGUI();
 
 	nlohmann::ordered_json GetJSON();
-	void SetJSON(nlohmann::JsonData data);
+	static void Validate(const nlohmann::ordered_json& field);
+	void SetJSON(nlohmann::JsonData data, bool allowMissing=true);
 
 private:
-	float time;
+	void ReadValue(nlohmann::JsonData& data);
 };
 

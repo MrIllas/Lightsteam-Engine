@@ -13,6 +13,8 @@
 ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CAMERA;
+	static uint64_t nextToken=0;
+	token=++nextToken;
 
 	camInstance = CameraProperties::Instance();
 
@@ -47,6 +49,13 @@ ComponentCamera::~ComponentCamera()
 	}
 }
 
+bool ComponentCamera::Eligible() const
+{
+    if (!active || !owner || !owner->GetComponent<ComponentTransform>(TRANSFORM)) return false;
+    for (auto* node=owner;node;node=node->parent) if (!node->active) return false;
+    return true;
+}
+
 void ComponentCamera::Init()
 {
 
@@ -72,7 +81,7 @@ void ComponentCamera::SyncTransform()
 void ComponentCamera::Update()
 {
 	SyncTransform();
-	if (camera.renderer != nullptr) numOfMeshes = camera.renderer->numOfMeshes;
+	numOfMeshes = camInstance->boundToken==token && camInstance->gameView.renderer ? camInstance->gameView.renderer->numOfMeshes : 0;
 }
 
 void ComponentCamera::UpdateGUI()
@@ -100,7 +109,7 @@ void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 	if (!data.GetBool("Main_camera")) return;
 	auto& cameras = camInstance->gameCameras;
 	auto& active = camInstance->mainCameraId;
-	cameras.at(active)->isMainCamera = false;
+	if (size_t(active)<cameras.size()) cameras[active]->isMainCamera = false;
 	active = static_cast<int>(std::find(cameras.begin(), cameras.end(), this) - cameras.begin());
 	isMainCamera = true;
 }

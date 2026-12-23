@@ -18,6 +18,8 @@ if (material != null && material.HasProperty("amount"))
     material.SetFloat("amount", material.GetFloat("amount") + 0.25f);
 ```
 
+If a material, shader or texture goes missing, restore the asset with its original metadata so it keeps the same UUID. Once the editor recognizes it, choose **Retry material**, **Retry shader** or **Retry texture** in the Inspector. Shader repair restores values with matching names and types and keeps unmatched entries. **Clear missing shader** returns to the built-in shader and discards the saved overrides. **Clear missing texture** removes the unresolved reference.
+
 Save authoring changes before building. Runtime overrides disappear after Stop. If a value has no effect, verify that the shader reads it, that compilation succeeded and that the object uses the intended material.
 
 [Material API](../API/Material.md) · [MeshRenderer](../API/MeshRenderer.md)

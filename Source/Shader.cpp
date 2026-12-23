@@ -1,8 +1,10 @@
 #include "Shader.h"
+#include "GameConfig.h"
 #include "ShaderUniform.h"
 #include "TextureImporter.h"
 #include "ModuleRenderer3D.h"
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <cstring>
@@ -34,21 +36,30 @@ bool decode(std::istream& in, const std::string* source, Graphics::Program& prog
     if (!in.read(magic,4) || memcmp(magic,"LSV1",4)) return false;
     try {
         auto j = Json::from_cbor(in);
-        if (source && j.at("source") != *source) return false;
-        program.vertex = j.at("vertex").get<std::vector<uint32_t>>();
-        program.fragment = j.at("fragment").get<std::vector<uint32_t>>();
-        program.attributes = j.at("attributes");
-        program.blockSize = j.at("bytes");
-        if (program.vertex.size() < 5 || program.fragment.size() < 5 ||
-            program.vertex.front() != 0x07230203 || program.fragment.front() != 0x07230203) return false;
+        if (source && (!j.contains("contract") || j.at("source") != *source)) return false;
+        if (j.contains("contract") && j.at("contract")!=2) throw std::runtime_error("Unsupported shader contract");
+        auto word=[](const Json& n) {
+            if (!n.is_number_unsigned() || n.get<uint64_t>()>UINT32_MAX)
+                throw std::runtime_error("Invalid shader word");
+            return n.get<uint32_t>();
+        };
+        auto module=[&](const Json& words, std::vector<uint32_t>& code) {
+            if (!words.is_array() || words.size()>4*1024*1024) throw std::runtime_error("Invalid shader size");
+            for (const auto& n:words) code.push_back(word(n));
+        };
+        module(j.at("vertex"), program.vertex);
+        module(j.at("fragment"), program.fragment);
+        program.attributes = word(j.at("attributes"));
+        program.blockSize = word(j.at("bytes"));
+        if (!j.at("fields").is_array() || j.at("fields").size()>16400) throw std::runtime_error("Invalid shader fields");
         for (auto& f : j.at("fields")) {
-            Graphics::Uniform field{f.at(0),f.at(1).get<Graphics::ValueType>(),f.at(2),f.at(3)};
-            if (field.type == Graphics::Sampler2D ? field.offset >= 16 :
-                uint64_t(field.offset) + field.size > program.blockSize) return false;
-            program.uniforms.push_back(field);
+            if (!f.is_array() || f.size()!=4) throw std::runtime_error("Invalid shader field");
+            program.uniforms.push_back({f.at(0),Graphics::ValueType(word(f.at(1))),word(f.at(2)),word(f.at(3))});
         }
+        Graphics::validateProgram(program);
         return true;
-    } catch (const Json::exception&) {
+    } catch (const std::exception& e) {
+        if (!source) throw std::runtime_error(std::string("Invalid compiled game shader. ")+e.what());
         return false;
     }
 }
@@ -66,7 +77,8 @@ Shader::Shader(const char* path, std::string label, const std::string& cache)
     std::ifstream in(cache, std::ios::binary);
     loadedCache = in && decode(in, &source, compiled);
     if (loadedCache) install(std::move(compiled));
-    else install(build(source));
+    else try { install(build(source)); }
+    catch (const std::exception& e) { throw std::runtime_error(std::string(path)+" - "+e.what()); }
 }
 
 Shader::~Shader() { Graphics::destroy(ID); }
@@ -78,7 +90,9 @@ void Shader::install(Graphics::Program next)
     for (auto& u : next.uniforms) if (u.type == Graphics::Sampler2D) samplers.push_back(0);
     decltype(indices) fields;
     for (size_t i=0;i<next.uniforms.size();++i) fields.emplace(next.uniforms[i].name,i);
-    auto replacement = Graphics::createProgram(next);
+    Graphics::Handle replacement;
+    try { replacement = Graphics::createProgram(next); }
+    catch (const std::exception& e) { throw std::runtime_error(name+" - "+e.what()); }
     indices.swap(fields);
     Graphics::destroy(ID);
     ID = replacement;
@@ -90,7 +104,8 @@ void Shader::install(Graphics::Program next)
 bool Shader::Recompile(const char* path, std::string label)
 {
     auto text = readSource(path);
-    install(build(text)); // Keep the live pipeline until compilation and pipeline creation succeed.
+    try { install(build(text)); }
+    catch (const std::exception& e) { throw std::runtime_error(std::string(path)+" - "+e.what()); }
     loadedCache = false;
     source.swap(text);
     name.swap(label);
@@ -101,7 +116,7 @@ static std::string encode(const Graphics::Program& program, const std::string& s
 {
     Json fields = Json::array();
     for (auto& u : program.uniforms) fields.push_back({u.name,u.type,u.offset,u.size});
-    auto bytes = Json::to_cbor({{"source",source},{"vertex",program.vertex},{"fragment",program.fragment},
+    auto bytes = Json::to_cbor({{"contract",2},{"source",source},{"vertex",program.vertex},{"fragment",program.fragment},
         {"bytes",program.blockSize},{"attributes",program.attributes},{"fields",fields}});
     return "LSV1" + std::string(bytes.begin(),bytes.end());
 }
@@ -115,6 +130,12 @@ std::string Shader::PackProgram(const Graphics::Program& program) { return encod
 std::string Shader::CompileForPlayer(const std::string& text)
 {
     return encode(build(text), {}); // Strip original GLSL from game packages.
+}
+
+Graphics::Program Shader::LoadProgram(const std::string& path)
+{
+    try { return DecodeProgram(GameFiles::load(path)); }
+    catch (const std::exception& e) { throw std::runtime_error(path+" - "+e.what()); }
 }
 
 Graphics::Program Shader::DecodeProgram(const std::string& bytes)
@@ -133,14 +154,15 @@ Shader::Shader(Graphics::Program compiled, std::string label) : name(std::move(l
 void Shader::VariableParser(std::vector<ShaderUniform*>& uniforms)
 {
     for (auto& u : program.uniforms) {
-        auto field = new ShaderUniform();
+        auto field = std::make_unique<ShaderUniform>();
         field->name = u.name;
         field->type = u.type;
         field->index = int(uniforms.size());
         field->read = int(u.name.size());
         field->size = 1;
         field->VariableSetting();
-        uniforms.push_back(field);
+        uniforms.push_back(field.get());
+        field.release();
     }
 }
 

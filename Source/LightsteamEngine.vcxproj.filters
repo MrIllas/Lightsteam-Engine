@@ -1,16 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="4.0">
   <ItemGroup>
-    <ClCompile Include="PrefabEditor.cpp" />
-    <ClInclude Include="PrefabEditor.h" />
-    <ClInclude Include="PrefabTests.h" />
-    <ClInclude Include="ApiProbe.h" />
-    <ClCompile Include="PhysicsQueryTest.cpp" />
+    <ResourceCompile Include="Lightsteam.rc">
+      <Filter>Resources\Application</Filter>
+    </ResourceCompile>
+    <Image Include="..\Resources\icons\Logo\logo.ico">
+      <Filter>Resources\Application</Filter>
+    </Image>
+    <ClInclude Include="Authoring.h">
+      <Filter>Header\Tools\Authoring</Filter>
+    </ClInclude>
+    <ClCompile Include="Documents.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClCompile Include="Authoring.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClCompile Include="ScriptTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="ScriptInspector.cpp">
+      <Filter>Source\Tools\Scripting</Filter>
+    </ClCompile>
+    <None Include="..\Resources\EditorDefaults\config.xml">
+      <Filter>Resources\EditorDefaults</Filter>
+    </None>
+    <None Include="..\Resources\EditorDefaults\imgui.ini">
+      <Filter>Resources\EditorDefaults</Filter>
+    </None>
+    <ClCompile Include="PrefabEditor.cpp">
+      <Filter>Source\Tools\Prefabs</Filter>
+    </ClCompile>
+    <ClInclude Include="PrefabEditor.h">
+      <Filter>Header\Tools\Prefabs</Filter>
+    </ClInclude>
+    <ClInclude Include="PrefabTests.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="ApiProbe.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsQueryTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
     <ClCompile Include="VulkanTest.cpp">
-      <Filter>Source\Core\Render</Filter>
+      <Filter>Source\Tests</Filter>
     </ClCompile>
     <ClCompile Include="External\GPUDetect\DeviceId.cpp">
       <Filter>External\GPUDetect</Filter>
+    </ClCompile>
+    <ClInclude Include="ImGuiColorTextEditUtilities.h">
+      <Filter>Header\Tools\Libraries</Filter>
+    </ClInclude>
+    <ClCompile Include="ImGuiColorTextEditUtilities.cpp">
+      <Filter>Source\Tools\Libraries</Filter>
     </ClCompile>
     <ClCompile Include="External\ImGuiColorTextEdit\TextEditor.cpp">
       <Filter>External\ImGuiColorTextEdit</Filter>
@@ -30,23 +73,20 @@
     <ClCompile Include="ShaderCompiler.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
-    <ClCompile Include="External\Vulkan\include\spirv_reflect.c">
-      <Filter>External</Filter>
-    </ClCompile>
     <ClCompile Include="Main.cpp">
       <Filter>Source\Globals</Filter>
     </ClCompile>
     <ClCompile Include="ProjectCatalog.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Projects</Filter>
     </ClCompile>
     <ClCompile Include="ProjectCreation.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Projects</Filter>
     </ClCompile>
     <ClCompile Include="ProjectRecycle.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Projects</Filter>
     </ClCompile>
     <ClCompile Include="ProjectLauncher.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Projects</Filter>
     </ClCompile>
     <ClCompile Include="ProjectWindow.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -55,75 +95,112 @@
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
     <ClCompile Include="ModuleAI.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberHttp.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberProfiles.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberGuidance.cpp">
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberProtocol.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberActions.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberBackground.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberEditor.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberEditorTest.cpp">
-      <Filter>Source\Core\Modules</Filter>
+      <Filter>Source\Tests</Filter>
     </ClCompile>
-    <ClCompile Include="EmberVault.cpp" />
-    <ClCompile Include="EmberHistory.cpp" />
-    <ClCompile Include="EmberScreenshots.cpp" />
-    <ClCompile Include="EmberCapture.cpp" />
-    <ClCompile Include="EmberMedia.cpp" />
-    <ClCompile Include="EmberInputs.cpp" />
-    <ClCompile Include="EmberImages.cpp" />
-    <ClCompile Include="EmberModel.cpp" />
-    <ClCompile Include="EmberDocuments.cpp" />
-    <ClInclude Include="EmberVault.h" />
-    <ClInclude Include="EmberMedia.h" />
-    <ClCompile Include="EmberBrowser.cpp" />
-    <ClInclude Include="EmberBrowser.h" />
-    <ClInclude Include="EmberPaths.h" />
+    <ClCompile Include="EmberVault.cpp">
+      <Filter>Source\Ember\Storage</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberHistory.cpp">
+      <Filter>Source\Ember\Storage</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberScreenshots.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberCapture.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberMedia.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberInputs.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberImages.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberModel.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberDocuments.cpp">
+      <Filter>Source\Ember\Media</Filter>
+    </ClCompile>
+    <ClInclude Include="EmberVault.h">
+      <Filter>Header\Ember\Storage</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberMedia.h">
+      <Filter>Header\Ember\Media</Filter>
+    </ClInclude>
+    <ClCompile Include="EmberBrowser.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClInclude Include="EmberBrowser.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPaths.h">
+      <Filter>Header\Ember\Storage</Filter>
+    </ClInclude>
     <ClCompile Include="EmberSkills.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberResearch.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberSkillUI.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberChat.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberTasks.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberComposer.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberTranscript.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="Docs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowDocs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberSettings.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Ember\UI</Filter>
     </ClCompile>
-    <ClCompile Include="ProjectHistory.cpp" />
-    <ClCompile Include="HistoryTest.cpp" />
-    <ClInclude Include="ProjectHistory.h" />
+    <ClCompile Include="ProjectHistory.cpp">
+      <Filter>Source\Tools\History</Filter>
+    </ClCompile>
+    <ClCompile Include="HistoryTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClInclude Include="ProjectHistory.h">
+      <Filter>Header\Tools\History</Filter>
+    </ClInclude>
     <ClCompile Include="ModuleEditor.cpp">
       <Filter>Source\Core\Modules</Filter>
     </ClCompile>
@@ -135,6 +212,12 @@
     </ClCompile>
     <ClCompile Include="WindowConsole.cpp">
       <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="PanelMaximizer.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="PanelMaximizerTest.cpp">
+      <Filter>Source\Tests</Filter>
     </ClCompile>
     <ClCompile Include="WindowGame.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -155,7 +238,7 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="LibraryTest.cpp">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Source\Tests</Filter>
     </ClCompile>
     <ClCompile Include="LibraryFiles.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -173,7 +256,7 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="GameBuilder.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Build</Filter>
     </ClCompile>
     <ClCompile Include="WindowSettings.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -182,7 +265,7 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="GameArchive.cpp">
-      <Filter>Source\Tools</Filter>
+      <Filter>Source\Tools\Build</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -217,46 +300,49 @@
       <Filter>Header\Core\Modules</Filter>
     </ClInclude>
     <ClInclude Include="ModuleAI.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberHttp.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="Ember.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberCredentials.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Storage</Filter>
     </ClInclude>
     <ClInclude Include="EmberProtocol.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberGuidance.h">
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberActions.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberApprovals.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberWindows.h">
-      <Filter>Header\Core\Modules</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberSkills.h">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberSkillUI.h">
-      <Filter>Source\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberChat.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberComposer.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberTranscript.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberSettings.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="ModuleEditor.h">
       <Filter>Header\Core\Modules</Filter>
@@ -270,12 +356,15 @@
     <ClInclude Include="Docs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowDocs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowAIChat.h">
-      <Filter>Header\Core\Windows</Filter>
+      <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="WindowConfiguration.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowConsole.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="PanelMaximizer.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowGame.h">
@@ -309,19 +398,19 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="GameBuilder.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Build</Filter>
     </ClInclude>
     <ClInclude Include="ProjectCatalog.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Projects</Filter>
     </ClInclude>
     <ClInclude Include="ProjectCreation.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Projects</Filter>
     </ClInclude>
     <ClInclude Include="ProjectRecycle.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Projects</Filter>
     </ClInclude>
     <ClInclude Include="ProjectLauncher.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Projects</Filter>
     </ClInclude>
     <ClInclude Include="ProjectWindow.h">
       <Filter>Header\Core\Windows</Filter>
@@ -333,7 +422,7 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="GameArchive.h">
-      <Filter>Header\Tools</Filter>
+      <Filter>Header\Tools\Build</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -390,6 +479,90 @@
     </Filter>
     <Filter Include="External\ImGuiColorTextEdit">
       <UniqueIdentifier>{af43323e-302e-4e20-89f6-77457a93c04b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tests">
+      <UniqueIdentifier>{7ffabd49-608d-4581-9172-d3eef04fa127}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resources">
+      <UniqueIdentifier>{8ad77a8c-df21-4cbb-95a2-5233a96e90ae}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tests">
+      <UniqueIdentifier>{f7104896-a5da-474b-8c2f-e9d6e4b7f29c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resources\Application">
+      <UniqueIdentifier>{8a0e0a38-a05b-4122-ae05-f683eca28787}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resources\EditorDefaults">
+      <UniqueIdentifier>{000c4f9a-35f0-42e2-a7a2-9e81499ee4a7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Ember">
+      <UniqueIdentifier>{4e2523c8-d105-4a5b-a6d5-f2713d4d93b4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Ember\Core">
+      <UniqueIdentifier>{24ab1b01-6d81-49d3-8bf4-3444cd337011}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Ember\Media">
+      <UniqueIdentifier>{40460e90-b4e9-4e16-b601-75cfbda043ab}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Ember\Storage">
+      <UniqueIdentifier>{99954bc9-361f-4116-b329-47ab5e0cb45f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Ember\UI">
+      <UniqueIdentifier>{bd329b4f-d409-4010-8afc-a243ca7d791e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Authoring">
+      <UniqueIdentifier>{0e717820-56f0-468b-8adf-fc666329e8dc}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Build">
+      <UniqueIdentifier>{78a396b9-aa48-4dba-9e9e-de0a8f993b55}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\History">
+      <UniqueIdentifier>{934aebba-e4b2-4775-bdb9-16a0201409c9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Prefabs">
+      <UniqueIdentifier>{877908b2-2eef-47c4-bb7f-7333bdc99cda}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Libraries">
+      <UniqueIdentifier>{255312bf-9fb4-4e25-ab6d-d6fac4ed6615}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Tools\Projects">
+      <UniqueIdentifier>{1fecbd8e-21ec-4d10-87dd-b01a5ed8834c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Ember">
+      <UniqueIdentifier>{38da5b45-6473-4b93-9efd-bfe222ef0bc2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Ember\Core">
+      <UniqueIdentifier>{1be583d3-3c3a-4297-b708-86ad874c4308}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Ember\Media">
+      <UniqueIdentifier>{944aab8c-2bb5-4040-b93f-35e4236380cb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Ember\Storage">
+      <UniqueIdentifier>{7ad137d2-91b7-4af3-a789-7f642a850157}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Ember\UI">
+      <UniqueIdentifier>{3839e7c5-3f97-458d-9c6d-ba9527b0c281}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Authoring">
+      <UniqueIdentifier>{bc257219-a872-411e-81c7-baab83d2f752}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Build">
+      <UniqueIdentifier>{295d2c15-d0b5-47cb-a621-9ffff942186b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\History">
+      <UniqueIdentifier>{b853c001-535b-4f83-8187-c47995365471}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Prefabs">
+      <UniqueIdentifier>{78de9f4c-d5b0-45c7-aa3a-bd67adfa31c9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Libraries">
+      <UniqueIdentifier>{f1ab1bd8-b6ac-4fc6-9b6e-18a8d1f309c4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Projects">
+      <UniqueIdentifier>{8ac8a759-7d9e-480c-b527-1a31fdc3263c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Tools\Scripting">
+      <UniqueIdentifier>{d49afbcc-96b7-4006-9f89-11425c520f0c}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

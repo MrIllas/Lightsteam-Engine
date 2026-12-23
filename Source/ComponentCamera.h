@@ -22,6 +22,8 @@ public:
 	Camera camera;
 
 	bool isMainCamera;
+	uint64_t token = 0;
+	bool Eligible() const;
 
 private:
 	CameraProperties* camInstance = nullptr;

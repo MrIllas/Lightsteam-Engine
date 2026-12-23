@@ -36,6 +36,12 @@ public:
 		return keyboard[id];
 	}
 
+	// Shift + Space maximizes editor panels, so a game running in the editor does not receive it.
+	KEY_STATE GetGameKey(int id) const
+	{
+		return editorSpace && id == SDL_SCANCODE_SPACE ? KEY_IDLE : keyboard[id];
+	}
+
 	KEY_STATE GetMouseButton(int id) const
 	{
 		return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouse_buttons[id - 1] : KEY_IDLE;
@@ -67,6 +73,7 @@ public:
 	}
 private:
 	KEY_STATE* keyboard = nullptr;
+	bool editorSpace = false;
 	KEY_STATE mouse_buttons[MAX_MOUSE_BUTTONS];
 	float mouse_x = 0;
 	float mouse_y = 0;

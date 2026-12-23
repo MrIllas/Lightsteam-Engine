@@ -9,6 +9,20 @@
 
 namespace ImGui
 {
+	using LabelIconProvider = ImTextureID (*)(void*, const char*);
+
+	inline void SetLabelIconProvider(void* data, LabelIconProvider provider)
+	{
+		ImGuiContext* context = GetCurrentContext();
+		context->LabelIconData = data;
+		context->LabelIcon = provider;
+	}
+
+	inline ImTextureID GetLabelIcon(const char* label)
+	{
+		return GetCurrentContext()->GetLabelIcon(label);
+	}
+
 	inline void EmptyWindowOptions()
 	{
 		MenuItem("No options available", nullptr, false, false);
@@ -46,7 +60,7 @@ namespace ImGui
 				const ImVec2 center = GetCurrentContext()->LastItemData.Rect.GetCenter();
 				const float size = GetFontSize();
 				const ImVec2 pos(center.x - size * 0.5f, center.y - size * 0.5f);
-				if (ImTextureID icon = GetCurrentContext()->GetLabelIcon("Icon.More"))
+				if (ImTextureID icon = GetLabelIcon("Icon.More"))
 					GetWindowDrawList()->AddImage(icon, pos, {pos.x + size, pos.y + size}, {0,0}, {1,1}, GetColorU32(ImGuiCol_Text));
 			}
 			DockNodeEndAmendTabBar();

@@ -53,11 +53,17 @@
     <ClCompile Include="MeshProject.cpp" />
     <ClInclude Include="SceneFormat.h" />
     <ClCompile Include="SceneFormat.cpp" />
-    <ClCompile Include="External\ImGui\imgui_impl_vulkan.cpp" />
+    <ClCompile Include="ImGuiVulkanUtilities.cpp" />
+    <ClInclude Include="Presentation.h" />
     <ClInclude Include="Graphics.h" />
+    <ClInclude Include="GraphicsTest.h" />
+    <ClInclude Include="RenderTrace.h" />
     <ClInclude Include="RenderTarget.h" />
     <ClInclude Include="External\ImGui\imgui_impl_vulkan.h" />
+    <ClCompile Include="Presentation.cpp" />
     <ClCompile Include="Graphics.cpp" />
+    <ClCompile Include="ProgramValidation.cpp" />
+    <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="ComponentCamera.cpp" />
@@ -290,7 +296,7 @@
     <ClInclude Include="External\PugiXml\src\pugiconfig.hpp" />
     <ClInclude Include="External\PugiXml\src\pugixml.hpp" />
     <ClInclude Include="FrameBuffer.h" />
-    <ClInclude Include="ImGuiUtils.h" />
+    <ClInclude Include="ImGuiUtilities.h" />
     <ClInclude Include="Light.h" />
     <ClInclude Include="List.h" />
     <ClInclude Include="MemLeaks.h" />

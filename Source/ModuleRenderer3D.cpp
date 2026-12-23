@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "ModuleRenderer3D.h"
+#include "ModuleScene.h"
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleCamera3D.h"
 
@@ -101,35 +102,41 @@ static void DrawPlayerGizmos(Camera& camera)
 UpdateStatus ModuleRenderer3D::PreUpdate()
 {
     if (App->game) {
-        if (size_t(cProps->mainCameraId) >= cProps->gameCameras.size())
-            throw std::runtime_error("Scene needs an active game camera.");
-        auto main = cProps->gameCameras[cProps->mainCameraId];
-        int w = 0, h = 0;
-        SDL_GetWindowSizeInPixels(nativeWindowProps->window, &w, &h);
-        if (w < 1 || h < 1) { w = App->game->width; h = App->game->height; }
-        main->camera.ResizeTarget({float(w), float(h)});
-        main->Update(); // Update the frustum before mesh culling, even if the camera is last.
+        int w=0,h=0;
+        SDL_GetWindowSizeInPixels(nativeWindowProps->window,&w,&h);
+        if (w<1 || h<1) { w=App->game->width; h=App->game->height; }
+        if (!cProps->Bind(App->scene->generation,{float(w),float(h)}))
+            cProps->gameView.ResizeTarget({float(w),float(h)});
     }
-    if (App->editor && size_t(cProps->mainCameraId)<cProps->gameCameras.size())
-        cProps->gameCameras[cProps->mainCameraId]->SyncTransform();
-    Graphics::beginFrame();
-    if (App->game && Scripts::hasGameGizmos())
-        DrawPlayerGizmos(cProps->gameCameras[cProps->mainCameraId]->camera);
+    frame = Graphics::beginFrame();
+    if (App->game && cProps->boundToken && Scripts::hasGameGizmos() && (frame.recording() || ImGui::GetCurrentContext()))
+        DrawPlayerGizmos(cProps->gameView);
     return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
-    if (App->editor) cProps->editorCamera.renderer->Render(false);
+    items.clear();
+    if (frame.recording()) Renderer::Collect(SceneProperties::Instance()->root,items);
+    if (App->editor) cProps->editorCamera.renderer->Render(false,true,items);
     Graphics::Handle target = 0;
-    if (size_t(cProps->mainCameraId) < cProps->gameCameras.size()) {
-        if (auto renderer = cProps->gameCameras[cProps->mainCameraId]->camera.renderer) {
-            renderer->Render();
-            target = renderer->GetFrameBufffer()->texture();
+    if (auto* renderer=cProps->gameView.renderer) {
+        const bool valid=cProps->Bound(App->scene->generation);
+        if (!valid) {
+            if (cProps->boundToken) LOG(LOG_TYPE::ATTENTION,"Game camera unavailable after view binding");
+            Gizmos::Detail::ClearGeometry(true);
         }
+        renderer->Render(true,valid,items);
+        target=renderer->GetFrameBufffer()->texture();
     }
-    Graphics::present(App->editor || Scripts::hasGameGizmos() ? ImGui::GetDrawData() : nullptr, target);
-    if (afterPresent) afterPresent();
+    if (!frame.recording()) {
+        Gizmos::Detail::ClearGeometry(false);
+        Gizmos::Detail::ClearGeometry(true);
+    }
+    items.clear();
+    const bool compose = App->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::hasGameGizmos());
+    Graphics::present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
+    if (frame.recording() && afterPresent) afterPresent();
 	return UPDATE_CONTINUE;
 }
 

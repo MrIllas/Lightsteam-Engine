@@ -22,7 +22,8 @@ Each assignment uses one request from the parent's allowance and may incur provi
 
 Open **View → Settings → Configuration → Ember → General** to set up an editor AI provider. Ember starts disabled. Opening the editor, enabling Ember and saving a profile do not contact a server.
 
-1. Name the profile. Choose OpenAI, Anthropic or DeepSeek and enter an API key. For Ollama, LM Studio or llama.cpp, start the server separately and check the suggested address. Enter only the scheme, host and port. Use HTTPS for private data on a network.
+1. Name the profile. Choose OpenAI, Anthropic, DeepSeek or OpenCode and enter an API key. For OpenCode, use a [Console API key](https://opencode.ai/docs/console/models/) and a paid chat model. Free chat models require the OpenCode client. For Ollama, LM Studio, llama.cpp or Unsloth Studio, start the server separately and check the suggested address. Enter only the scheme, host and port. Use HTTPS for private data on a network.
+   - For **Unsloth Studio**, load a chat model and use `http://127.0.0.1:8888` or your Studio address without `/v1`. Enter a key from **Studio → Settings → API** unless you enabled keyless inference.
 2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
 3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
 
@@ -34,7 +35,9 @@ Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Ent
 
 Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported and otherwise uses the provider default. Selecting an effort saves it immediately and closes the menu.
 
-- Use **New chat**, search, pin, rename or delete from the conversation sidebar. Open it with the top-left button when the panel is narrow. Chats and drafts persist in the project. Each profile, provider, server and model has its own history. **Continue with another model** copies the conversation and shares file references after you review the destination.
+Every chat uses the selected model, and switching keeps the open conversation. A request already in progress finishes with the previous model. The next one uses your new selection. Your next message sends the chat's earlier text to the newly selected provider. Hover the statistics below a reply to see the model that made its last request. Work stops if you disable Ember or remove the active profile.
+
+- Use **New chat**, search, pin, rename or delete from the conversation sidebar. Open it with the top-left button when the panel is narrow. Chats and drafts persist in the project. All chats are listed whichever profile or model is active.
 - Select text to copy it, quote it in your draft or start a side chat with the selection. Quoting never sends automatically. Code blocks have a separate copy button.
 - **Stop** interrupts a reply or stops the remaining steps of a task. **Retry** resubmits a failed message that has no editor steps. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
 - A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
@@ -44,11 +47,11 @@ Selecting a model immediately updates the active profile in Configuration and sh
 
 Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
 
-Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 20, including planning, follow-ups and verification. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows. The full transcript remains in the project.
+Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows. The full transcript remains in the project.
 
 - Send instructions while work is in progress. Ember reads them at the next safe point before applying more operations. Use a separate conversation for another large task.
 - Switch chats or hide the window to work in the background. The conversation mascot runs during work, bounces while waiting for input or approval, and stands still when paused. Chats can generate replies concurrently. The mascot on the right of the toolbar counts active conversations. Hover for progress or click to open a waiting chat. Completion appears quietly when Ember is closed or unfocused. A chat waiting on approval or an edit releases the editor for other conversations.
-- **Stop** pauses the checklist. **Resume** continues with the saved progress. **Cancel task** archives the unfinished list and keeps completed changes. Reopening the project or continuing with another model requires an explicit resume or new instruction. One-time permissions and pending operations are never replayed on load.
+- **Stop** pauses the checklist. **Resume** continues with the saved progress. **Cancel task** archives the unfinished list and keeps completed changes. Reopening the project requires an explicit resume or new instruction. One-time permissions and pending operations are never replayed on load.
 - Finished tasks leave a report and a collapsed checklist in chat, including requests, active time and reported token totals. A plus sign indicates incomplete usage data.
 
 ## Attachments and Ember's Vault
@@ -81,7 +84,7 @@ Choose **Ask**, **Automatic** or **Custom** beside the composer or in **Configur
 - **Automatic** allows routine saves of Ember’s own edits, isolated checks, background Play, shader work and cleanup of unmodified content created by that task. If ownership is uncertain, Ember asks before saving or removing content.
 - **Custom** lets you restrict categories to **Ask once per task**, **Always ask** or **Never allow**. Some actions always need individual review, including external imports, deleting existing content, replacing a scene, overwriting your work and sending image requests.
 
-**Allow once** applies to the displayed action. **Allow for task** covers that category through corrections, pauses and Resume. Build approvals cover the selected destination. The grant expires when work ends, you change model or project, or you close the editor. **Reject** tells Ember to avoid the operation and replan any remaining work. Window permissions still apply.
+**Allow once** applies to the displayed action. **Allow for task** covers that category through corrections, pauses and Resume. Build approvals cover the selected destination. The grant survives a model change. It expires when work ends, you change project, or you close the editor. **Reject** tells Ember to avoid the operation and replan any remaining work. Window permissions still apply.
 
 Review code before approving **Compile and load scripts into the editor**. This compiles all current C# buffers and can run project code with your account permissions. Background checks use a separate process.
 
@@ -124,6 +127,6 @@ Use a model that supports function calls for editor tasks. Ember checks recogniz
 
 ## Data sent to providers
 
-Your selected provider receives your prompt, eligible history and relevant documentation excerpts. When you grant access, a request can also include project files, diagnostics and visible window contents. Use a provider you trust with this data. Window permissions cannot grant a model permission to change the bundled manual.
+Your selected provider receives your prompt, eligible history and relevant documentation excerpts. History includes earlier messages written with other models. If you switch from a local model to a cloud provider, your next message sends that earlier text to the cloud provider. When you grant access, a request can also include project files, diagnostics and visible window contents. Use a provider you trust with this data. Window permissions cannot grant a model permission to change the bundled manual.
 
 [Configuration](Configuration.md) · [Troubleshooting](../Troubleshooting/Diagnostics.md)

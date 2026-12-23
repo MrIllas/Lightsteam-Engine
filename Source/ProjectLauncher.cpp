@@ -126,13 +126,13 @@ std::string Projects::launchEditor()
             continue;
         }
 
-        Graphics::beginFrame();
+        auto frame = Graphics::beginFrame();
         ImGui_ImplVulkan_NewFrame();
         ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
         projects.draw();
         ImGui::Render();
-        Graphics::present(ImGui::GetDrawData());
+        Graphics::present(frame, ImGui::GetDrawData());
 
         if (!projects.openedName().empty())
             break;

@@ -23,15 +23,13 @@ namespace Ember
         void snippet(int turn,std::string language,std::string text);
         void clear();
         bool drop(const char* path,float x,float y);
-        void branch(int id);
         void retry();
     private:
         Chats& chats;
         Vault& vault;
         ModuleAI& ai;
-        enum class Action { None, Preview, Import, Delete, Rename, Branch, Snippet, Retry, Review, Capture };
+        enum class Action { None, Preview, Import, Delete, Rename, Snippet, Retry, Review, Capture };
         Action pending=Action::None,active=Action::None;
-        Profile choice;
         enum class Picker { Attach, Destination, Export };
         Picker picker=Picker::Attach;
         std::future<FileIds> chosen;

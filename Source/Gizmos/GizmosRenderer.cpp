@@ -104,7 +104,7 @@ void DrawLine(float3 from, float3 to)
 
 void InitPlayer()
 {
-    shader = std::make_unique<Shader>(Shader::DecodeProgram(GameFiles::load("Shaders/Gizmos.lssbin")), "Gizmos");
+    shader = std::make_unique<Shader>(Shader::LoadProgram("Shaders/Gizmos.lssbin"), "Gizmos");
 }
 
 bool HasGeometry(bool game)
@@ -116,6 +116,10 @@ bool HasGeometry(bool game)
 void Render(bool game)
 {
     if (!HasGeometry(game)) return;
+    if (!Graphics::recording()) {
+        Detail::ClearGeometry(game);
+        return;
+    }
     auto& [opaque, transparent, overlay] = geometry[game];
     if (!shader) shader = std::make_unique<Shader>(InEngineShaders::gizmoFragment, InEngineShaders::gizmoVertex, "Gizmos");
     draw(opaque, true, false);

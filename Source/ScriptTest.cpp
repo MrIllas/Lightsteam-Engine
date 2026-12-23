@@ -24,6 +24,7 @@
 #include "ShaderUniform.h"
 #include "imgui_internal.h"
 #include "Gizmos/Gizmos.h"
+#include "GraphicsTest.h"
 #include "Renderer.h"
 #include "FrameBuffer.h"
 #include "ResourceMesh.h"
@@ -129,7 +130,7 @@ public class Probe : Behaviour {
     triangle.vertices[1].position = {1,-1,0};
     triangle.vertices[2].position = {0,1,0};
     triangle.indices = {0,1,2};
-    mesh->meshRenderer = new MeshRenderer(std::move(triangle),false);
+    mesh->meshRenderer = new MeshRenderer(std::move(triangle));
     mesh->IncreaseRC();
     uint32_t pixel = 0xff1155cc;
     icon->texture = new TextureData();
@@ -259,7 +260,26 @@ public class Probe : Behaviour {
     Camera gameCamera;
     gameCamera.SetRenderer({400,400});
     for (int i=0; i<7; ++i) {
-        Graphics::beginFrame();
+        if (i==2) {
+            const auto count=Graphics::frameCount();
+            for (int skip=0; skip<3; ++skip) {
+                Graphics::Test::inject(Graphics::Test::Fault::NoDrawable);
+                auto skipped=Graphics::beginFrame();
+                require(skipped.status==Graphics::FrameStatus::Skipped,"Expected skipped gizmo frame");
+                ImGui::SetCurrentContext(context);
+                begin(false,20);
+                Gizmos::DrawLine({-1,0,2},{1,0,2});
+                end();
+                ImGui::SetCurrentContext(previous);
+                require(Gizmos::HasGeometry(),"Missing test line");
+                camera.renderer->Render(false);
+                Graphics::present(skipped,nullptr);
+                require(!Gizmos::HasGeometry() && Graphics::frameCount()==count,"Skipped gizmo retained or counted");
+            }
+            puts("PASS RND-001 skipped gizmo geometry discarded");
+        }
+        auto frame = Graphics::beginFrame();
+        require(frame.recording(),"Gizmo pixel test requires a drawable frame");
         ImGui::SetCurrentContext(context);
         begin(false,20);
         Gizmos::Color = float4(1,0,0,1);
@@ -287,7 +307,7 @@ public class Probe : Behaviour {
         auto target = camera.renderer->GetFrameBufffer()->texture();
         camera.renderer->Render(false);
         gameCamera.renderer->Render(true);
-        Graphics::present(nullptr);
+        Graphics::present(frame,nullptr);
         require(Graphics::readCenter(gameCamera.renderer->GetFrameBufffer()->texture())==0xffff00ffu,
             "Game and Scene geometry mixed");
         auto pixel=Graphics::readCenter(target);
@@ -818,6 +838,41 @@ public class Stale : Behaviour {
     expect(p.control(scene,Control::Stop));
     require(strength(component)==0 && GameFiles::read("Project/Scenes/Test.sc")==file &&
         GameFiles::read("Assets/Probe.material")==source,"Changed authored files or material");
+    const auto shaderReferences=shader->GetRC();
+    {
+        nlohmann::JsonData saved;
+        saved.SetString("Shader Uuid",shader->GetUUID());
+        saved.SetString("UUID","repair-probe");
+        saved.SetString("Name","Repair");
+        saved.data["Uniforms"]={{{"Name","strength"},{"Type",Graphics::Float},{"Value",0.625f}},
+                                {{"Name","future"},{"Type",Graphics::Int},{"Value",42}}};
+        auto malformed=saved;
+        malformed.data["Uniforms"][0]["Value"]="broken";
+        Material probe,invalid;
+        auto unavailable=resources->resources.extract(shader->GetUUID());
+        require(!unavailable.empty(),"Probe shader unavailable");
+        try { probe.Load(saved); invalid.Load(malformed); }
+        catch (...) { resources->resources.insert(std::move(unavailable)); throw; }
+        resources->resources.insert(std::move(unavailable));
+        require(probe.missingShader==shader->GetUUID() && saved.data["Uniforms"]==probe.SerializedUniforms(),
+            "Missing shader values were lost");
+        probe.Save("Project/repair-probe.material");
+        auto written=nlohmann::ordered_json::parse(GameFiles::read("Project/repair-probe.material"));
+        require(written.at("Shader Uuid")==shader->GetUUID() && written.at("Uniforms")==saved.data["Uniforms"],
+            "Manual save overwrote unresolved values");
+        bool rejected=false;
+        try { shader->SetShaderToMat(&invalid); } catch (const std::runtime_error&) { rejected=true; }
+        require(rejected && invalid.missingShader==shader->GetUUID() && shader->GetRC()==shaderReferences &&
+            malformed.data["Uniforms"]==invalid.SerializedUniforms(),"Invalid shader repair changed material");
+        shader->SetShaderToMat(&probe);
+        bool restored=false;
+        for (auto* u:probe.uniforms) if (u->name=="strength") restored=*static_cast<float*>(u->value)==.625f;
+        auto fields=probe.SerializedUniforms();
+        require(restored && probe.missingShader.empty() && !fields.empty() && fields.front()==saved.data["Uniforms"][1] &&
+            shader->GetRC()==shaderReferences+1,"Failed to rebind matching shader values");
+    }
+    require(shader->GetRC()==shaderReferences,"Shader reference leaked on repair");
+    puts("PASS missing shader, matching values, retained fields and reference release");
     puts("PASS isolated material parameter and unchanged authored files");
     puts("PASS scripted editor scene switch and restoration");
     if (!apiTest) return;
@@ -875,6 +930,7 @@ void ScriptUI::mark(const char* item)
     if (!capture) return;
     auto lo=ImGui::GetItemRectMin(),hi=ImGui::GetItemRectMax();
     controls[item]={(lo.x+hi.x)/2,(lo.y+hi.y)/2};
+    if (!strcmp(item,"CancelClose")) ImGui::SetWindowFocus();
     if (!strcmp(item,"speed") && ImGui::IsItemVisible()) controls["visibleSpeed"]=controls[item];
 }
 void ScriptUI::testInput()
@@ -900,7 +956,7 @@ void ScriptUiTest(Application& app,int frame)
         io.ConfigInputTrickleEventQueue=false;
         auto viewport=ImGui::GetMainViewport();
         ImGui::SetWindowPos("Inspector",{viewport->Pos.x+785,viewport->Pos.y+60});
-        ImGui::SetWindowSize("Inspector",{390,674});
+        ImGui::SetWindowSize("Inspector",{390,viewport->Size.y-80});
         auto camera=SceneProperties::Instance()->root->children.at(0);
         camera->selected=true;
         ScriptUI::open("Assets/Tests/Motion.cs",11,19);
@@ -960,7 +1016,8 @@ void ScriptUiTest(Application& app,int frame)
     }
     if (stage==21) press("Compile");
     if (stage==24 && p.busy()) { --stage; return; }
-    if (stage==25) {
+    if (stage==25) ImGui::SetWindowFocus("Inspector");
+    if (stage==26) {
         require(p.types().contains("NewBehaviour"),"Compile menu failed "+p.status().dump());
         press("Attach");
     }
@@ -1021,7 +1078,8 @@ void ScriptUiTest(Application& app,int frame)
     }
     if (stage==80) press("CancelClose");
     if (stage==84) {
-        require(EditorProperties::Instance()->codeEditor->enabled,"Cancel lost the editor");
+        require(EditorProperties::Instance()->codeEditor->enabled && ImGui::GetCurrentContext()->OpenPopupStack.empty(),
+            "Cancel did not return to the editor");
         ImGui::SetWindowFocus("Code Editor");
     }
     if (stage==86 || stage==87) ctrl(ImGuiKey_S,stage==86);

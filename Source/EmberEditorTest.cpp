@@ -219,7 +219,7 @@ void EmberEditorTest(Application& app,int frame)
         }
         return;
     }
-    check(ImGui::GetCurrentContext()->GetLabelIcon("Ember.Activity") != ImTextureID_Invalid,
+    check(ImGui::GetLabelIcon("Ember.Activity") != ImTextureID_Invalid,
         "Ember activity sprite did not load");
     auto command = [&](std::string action, J args) {
         Ember::Plan plan;
@@ -512,7 +512,7 @@ void EmberEditorTest(Application& app,int frame)
     editor.ember->browser.visible=true;
     printf("Ember Vault imports, failure preservation, Library references and previews passed\n");
     printf("Ember window, scene, asset, script and permission checks passed\n");
-    check(ImGui::GetCurrentContext()->GetLabelIcon("Docs") != ImTextureID_Invalid, "Missing Docs icon");
+    check(ImGui::GetLabelIcon("Docs") != ImTextureID_Invalid, "Missing Docs icon");
     auto& manual = editor.docs->manual;
     check(editor.ember->chats.manual == &manual && !editor.docs->enabled, "Manual must work while hidden");
     auto hits = manual.search("Input.GetKeyDown");

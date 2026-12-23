@@ -10,7 +10,7 @@
 
 namespace Ember
 {
-    enum class Provider { OpenAI, Anthropic, DeepSeek, Ollama, LMStudio, LlamaCpp };
+    enum class Provider { OpenAI, Anthropic, DeepSeek, Ollama, LMStudio, LlamaCpp, OpenCode, Unsloth };
     const char* providerName(Provider provider);
     bool local(Provider provider);
     std::string defaultEndpoint(Provider provider);
@@ -97,6 +97,9 @@ namespace Ember
         bool subagent = false, expectsTool = false;
         unsigned granted = 0;
     };
+
+    // "used/limit", or only "used" when the limit is 0 (unlimited).
+    std::string requestCount(int used, int limit);
 
     // Only structural model errors raised before execution qualify for correction.
     struct InvalidReply : std::runtime_error

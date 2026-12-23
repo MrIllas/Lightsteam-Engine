@@ -94,7 +94,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
     Label("Requests per run");
     if (ImGui::InputInt("##requestLimit", &limit, 1, 5))
         error = ai.setRequestLimit(limit);
-    ImGui::SetItemTooltip("Pause after this many model requests. Resume starts a new allowance. Default 20.");
+    ImGui::SetItemTooltip("Pause after this many model requests. Resume starts a new allowance. Default 100. Set 0 for unlimited.");
     int corrections = ai.correctionLimit();
     Label("Automatic corrections");
     if (ImGui::SliderInt("##correctionLimit", &corrections, 0, 10, "%d", ImGuiSliderFlags_AlwaysClamp))
@@ -149,8 +149,8 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
     dirty |= ImGui::InputTextWithHint("##name", "Name this profile", &draft.name);
     Label("Provider");
     if (ImGui::BeginCombo("##provider", providerName(draft.provider))) {
-        for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek,
-                          Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp}) {
+        for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
+                          Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth}) {
             if (ImGui::Selectable(providerName(item), item == draft.provider) && draft.provider != item) {
                 draft.provider = item;
                 draft.endpoint = defaultEndpoint(item);
@@ -184,7 +184,9 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 
     Label("API key");
     const bool saved = draft.hasKey && !clearKey;
-    const char* hint = saved ? "Saved. Type to replace" : local(draft.provider) ? "Optional" : "Enter API key";
+    const char* hint = saved ? "Saved. Type to replace" :
+        draft.provider == Provider::Unsloth ? "Studio key unless keyless access is enabled" :
+        local(draft.provider) ? "Optional" : "Enter API key";
     ImGui::PushID(keyRevision);
     if (ImGui::InputTextWithHint("##key", hint, key, sizeof(key),
         ImGuiInputTextFlags_Password | ImGuiInputTextFlags_NoUndoRedo | ImGuiInputTextFlags_CharsNoBlank)) {

@@ -19,10 +19,12 @@
 #include <cstring>
 #include <stdexcept>
 #include "Graphics.h"
+#include <memory>
 #include "NativeWindow/NativeWindowProperties.h"
 int EmberWorkerMain();
-int VulkanTest();
+int VulkanTest(bool windowChurn);
 int LibraryTest(bool gpu);
+int PanelMaximizerTest();
 void TestPrimitives(Application& app);
 void ScriptTest(Application& app, int frame);
 void GizmoTest(Application& app);
@@ -48,9 +50,11 @@ static int RunEngine(int argc, char** argv)
         return EmberWorkerMain();
 	Shader::SetCompiler(Graphics::compile);
 	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::commandLine();
-	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest();
+	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest(false);
+	if (argc == 2 && !strcmp(argv[1], "--vulkan-window-test")) return VulkanTest(true);
 	if (argc >= 2 && !strcmp(argv[1], "--library-test"))
 		return LibraryTest(argc == 3 && !strcmp(argv[2], "--gpu"));
+	if (argc == 2 && !strcmp(argv[1], "--panel-test")) return PanelMaximizerTest();
     const bool renderOnly = argc == 2 && !strcmp(argv[1], "--vulkan-benchmark-render");
     const bool benchmark = renderOnly || (argc == 2 && !strcmp(argv[1], "--vulkan-benchmark"));
     if (renderOnly) Graphics::setRenderBenchmark();
@@ -105,7 +109,8 @@ static int RunEngine(int argc, char** argv)
 
 	int main_return = EXIT_FAILURE;
 	main_states state = MAIN_CREATION;
-	Application* App = nullptr;
+	std::unique_ptr<Application> owner;
+    Application* App = nullptr;
 
 	while (state != MAIN_EXIT)
 	{
@@ -114,7 +119,8 @@ static int RunEngine(int argc, char** argv)
 		case MAIN_CREATION:
 
 			LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
-			App = new Application([](Application* app) { return new ModuleEditor(app); });
+			owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); });
+            App = owner.get();
             if (emberTest || historyTest) App->editor->ai=std::make_unique<ModuleAI>(App,fixture/"TestPreferences");
 			state = MAIN_START;
 			break;
@@ -211,7 +217,7 @@ static int RunEngine(int argc, char** argv)
 		}
 	}
 
-	delete App;
+	owner.reset();
 	App = nullptr;
 
 	ReportMemoryLeaks();
@@ -223,8 +229,9 @@ static int RunEngine(int argc, char** argv)
         std::filesystem::remove_all(fixture);
     }
     if (smoke) {
-        printf("Editor frames presented: %llu, validation errors: %d\n",
-            (unsigned long long)Graphics::frameCount(), Graphics::validationErrors());
+        printf("Editor frames presented: %llu, validation errors: %d, layer: %s\n",
+            (unsigned long long)Graphics::frameCount(), Graphics::validationErrors(),
+            Graphics::validationEnabled() ? "on" : "off");
         if (!imagesValid || Graphics::frameCount() < 15 || Graphics::validationErrors()) return EXIT_FAILURE;
     }
     if (benchmark && (!benchmarkOK || Graphics::validationErrors())) return EXIT_FAILURE;

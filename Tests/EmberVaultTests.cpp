@@ -160,6 +160,13 @@ void testVault(const std::filesystem::path& directory)
     assert(blocked && fs::exists(source) && second.asset.empty());
     turn.plan.steps.push_back({"delete_object",Json::object()});
     assert(chats.saveVault());
+    // Vaults saved before chats became independent of the model still open.
+    auto older=Json::parse(GameFiles::read(vault.root/"vault.json"));
+    for (auto& chat:older.at("chats")) {
+        assert(!chat.contains("profile") && !chat.contains("server") && !chat.contains("model"));
+        chat.update({{"profile","removed"},{"provider",0},{"server","https://example.invalid"},{"model","old"}});
+    }
+    GameFiles::write(vault.root/"vault.json",older.dump());
     Chats resumed(ai);
     resumed.openVault(root);
     auto& restored=resumed.current();
@@ -167,7 +174,9 @@ void testVault(const std::filesystem::path& directory)
     assert(restored.turns.front().interrupted && !restored.busy());
     resumed.sync();
     assert(!restored.job);
-    resumed.branch(restored.id);
+    resumed.create();
+    resumed.current().turns=restored.turns;
+    resumed.current().attached=restored.attached;
     assert(resumed.current().id!=restored.id && resumed.current().references(first.id));
     resumed.remove(restored.id,true);
     assert(resumed.vault.files.contains(file) && resumed.vault.files.contains(first.id));

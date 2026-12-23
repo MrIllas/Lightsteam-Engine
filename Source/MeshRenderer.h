@@ -16,7 +16,7 @@ typedef unsigned int uint;
 
 class Material;
 class Shader;
-class Camera;
+struct CameraMatrices;
 
 enum Debug_Normals
 {
@@ -50,7 +50,7 @@ struct Meshe
 	std::vector<Vertex> vertices;
 	std::vector<unsigned int> indices;
 	std::vector<Texture> textures;
-	uint numFaces;
+	uint numFaces = 0;
 	AABB localAABB;
 	std::string path;
 };
@@ -61,17 +61,17 @@ class MeshRenderer
 {
 public:
 	MeshRenderer();
-	MeshRenderer(Meshe meshData, bool debug = true);
+	MeshRenderer(Meshe meshData);
 	~MeshRenderer();
 
-	void LiteDraw(Material* shader, float4x4 model, Camera* camera);
-	void FullDraw(Material* shader, Shader* debugShader, float4x4 model, Camera* camera, Debug_Normals normals = Debug_Normals::OFF);
+	void LiteDraw(Material* shader, float4x4 model, const CameraMatrices& camera);
+	void FullDraw(Material* shader, Shader* debugShader, float4x4 model, const CameraMatrices& camera, Debug_Normals normals = Debug_Normals::OFF);
 
 	Graphics::Handle Geometry() const { return geometry; }
-	void DrawMesh(Material* shader, Camera* camera, float4x4 model = float4x4::identity);
+	void DrawMesh(Material* shader, const CameraMatrices& camera, float4x4 model = float4x4::identity);
 
-	void DrawNormals(Shader* shader, Camera* camera, float4x4 model, Debug_Normals normals);
-	void DrawBBox(Shader* shader, Camera* camera, float4x4 model);
+	void DrawNormals(Shader* shader, Debug_Normals normals);
+	void DrawBBox(Shader* shader);
 
 	void CreateNormals(float magnitude = 0.25f);
 	void CreateBoundingBox();

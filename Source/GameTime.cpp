@@ -1,6 +1,14 @@
 #include "GameTime.h"
 
-namespace { bool freshFrame = false; }
+namespace {
+bool freshFrame = false;
+float editorSeconds=0, renderSeconds=0;
+}
+
+void GameTime::SampleRenderTime() { renderSeconds=isStopped?editorSeconds:GameTimeSinceStart; }
+float GameTime::RenderTime() { return renderSeconds; }
+GameTime::PreviewTime::PreviewTime(float seconds) : saved(renderSeconds) { renderSeconds=seconds; }
+GameTime::PreviewTime::~PreviewTime() { renderSeconds=saved; }
 bool GameTime::isStopped = true;
 bool GameTime::isPaused = false;
 
@@ -52,6 +60,7 @@ void GameTime::Tick(float dt)
 
 void GameTime::Update(float dt)
 {
+    if (isStopped) editorSeconds+=dt;
 	if (!isStopped && !isPaused)
 	{
         // A synchronous Play compile or an edit made while paused is outside simulation time.

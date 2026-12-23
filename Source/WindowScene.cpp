@@ -77,7 +77,9 @@ void WindowScene::RenderSpace()
 
 	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
-	const ImVec2 origin = ImGui::GetItemRectMin();
+	ImVec2 origin = ImGui::GetItemRectMin();
+	origin.x+=ImGui::GetStyle().ImageBorderSize;
+	origin.y+=ImGui::GetStyle().ImageBorderSize;
 	const bool hovered = ImGui::IsItemHovered();
 	if (GameTime::IsStopped()) DropTarget();
 	if (hovered)
@@ -90,10 +92,7 @@ void WindowScene::RenderSpace()
 	Gizmos::Color = float4(1,0,0,1);
 	for (auto component : camInstance->gameCameras)
 	{
-		if (!component->active) continue;
-		bool active = true;
-		for (auto p = component->owner; p; p = p->parent) active &= p->active;
-		if (!active) continue;
+		if (!component->Eligible()) continue;
 		component->SyncTransform();
 		auto& f = component->camera.frustum;
 		auto rotation = Quat(f.WorldMatrix()) * Quat::RotateY(math::pi);

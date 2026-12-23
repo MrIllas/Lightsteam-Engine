@@ -22,6 +22,8 @@
 #include "SceneFormat.h"
 #include "Prefabs.h"
 #include <memory>
+#include <cmath>
+#include "Renderer.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 
@@ -66,30 +68,29 @@ void SceneProperties::UnselectGO()
 
 bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
 {
-	ComponentMeshRenderer* meshRenderer = go->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-	if (meshRenderer != nullptr)
-	{
-		if (meshRenderer->GetAABB().Intersects(ray))
-		{
-			UnselectGO(); //Unselects current selected GO;
-			go->selected = true;
-			return true;
-		}
-	}
-	
-
-	//Iteration and check of childrens
-	if (go->HasChildren())
-	{
-		for (int i = 0; i < go->children.size(); ++i)
-		{
-			if (Intersect(go->children[i], ray))
-			{
-				return true;
-			}
-		}
-	}
-	return false;
+    if (!ray.a.IsFinite() || !ray.b.IsFinite()) return false;
+    for (auto* p=go?go->parent:nullptr;p;p=p->parent) if (!p->active) return false;
+    GameObject* hit=nullptr;
+    float best=FLT_MAX;
+    auto visit=[&](auto& self,GameObject* node)->void {
+        if (!node || !node->active) return;
+        if (auto* mesh=node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) {
+            AABB box;
+            float4x4 pose;
+            float entry=0,exit=0;
+            if (mesh->Bounds(pose,box) && box.Intersects(ray,entry,exit) && std::isfinite(entry)
+                && std::isfinite(exit) && exit>=0 && entry<best) {
+                hit=node;
+                best=entry;
+            }
+        }
+        for (auto* child:node->children) self(self,child);
+    };
+    visit(visit,go);
+    if (!hit) return false;
+    UnselectGO();
+    hit->selected=true;
+    return true;
 }
 
 void SceneProperties::Delete()
@@ -154,6 +155,7 @@ bool ModuleScene::CleanUp()
 
 UpdateStatus ModuleScene::PreUpdate()
 {
+    cProps->boundToken=0;
     PlayerAPI::preUpdate(*App);
 	// Replace the scene before any renderer queues borrow its components.
 	if(sProps->loadSceneRequest && !GameTime::IsPaused())
@@ -176,9 +178,10 @@ UpdateStatus ModuleScene::Update()
 
     if (Scripts::hasGameGizmos() && !GameTime::IsPaused()) {
         Step(GameTime::GetDeltaTime());
-        if (size_t(cProps->mainCameraId) < cProps->gameCameras.size())
-            cProps->gameCameras[cProps->mainCameraId]->SyncTransform();
     }
+    GameTime::SampleRenderTime();
+    if (!cProps->boundToken && cProps->gameView.renderer)
+        cProps->Bind(generation,cProps->gameView.renderer->size);
 
 	//Update Game Objects
 	UpdateGameObjects(sProps->root);

@@ -17,6 +17,7 @@ public:
     static void SetCompiler(decltype(&Graphics::compile) compiler);
     static std::string CompileForPlayer(const std::string& source);
     static std::string PackProgram(const Graphics::Program& program);
+    static Graphics::Program LoadProgram(const std::string& path);
     static Graphics::Program DecodeProgram(const std::string& bytes);
     Shader(Graphics::Program program, std::string name);
     bool LoadedCache() const { return loadedCache; }

@@ -3,7 +3,9 @@
 
 #include "Module.h"
 #include "Light.h"
+#include "Graphics.h"
 #include <functional>
+#include "Renderer.h"
 
 #define MAX_LIGHTS 8
 
@@ -69,6 +71,8 @@ public:
 
 private:
 
+    std::vector<RenderItem> items;
+    Graphics::Frame frame;
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;
 	CameraProperties* cProps = nullptr;

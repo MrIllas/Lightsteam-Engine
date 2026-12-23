@@ -4,6 +4,7 @@
 #include "Module.h"
 #include "EditorTheme.h"
 #include "LibraryThumbnails.h"
+#include "PanelMaximizer.h"
 
 #include <iostream>
 #include <memory>
@@ -97,6 +98,7 @@ private:
 
 private:
 	std::vector<Window*> windows;
+	PanelMaximizer maximizer{ windows };
 	int windowGameCount;
 
 	EditorProperties* eProps = nullptr;

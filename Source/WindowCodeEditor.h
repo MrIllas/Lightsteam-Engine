@@ -6,7 +6,7 @@
 #undef min
 #undef max
 #include "Authoring.h"
-#include "ImGuiColorTextEdit/TextEditor.h"
+#include "ImGuiColorTextEditUtilities.h"
 #include "Window.h"
 #include "EmberTranscript.h"
 #pragma pop_macro("max")
@@ -49,7 +49,7 @@ private:
         explicit Tab(Kind kind);
         Kind kind;
         View view = View::Split;
-        TextEditor editor;
+        ImGuiColorTextEditUtilities editor;
         bool modified = false, background = false;
         std::string jsonError;
         double validateAt = 0;

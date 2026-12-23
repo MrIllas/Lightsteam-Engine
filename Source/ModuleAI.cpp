@@ -32,16 +32,19 @@ namespace Ember
         case Provider::OpenAI: return "OpenAI";
         case Provider::Anthropic: return "Anthropic";
         case Provider::DeepSeek: return "DeepSeek";
+        case Provider::OpenCode: return "OpenCode";
         case Provider::Ollama: return "Ollama";
         case Provider::LMStudio: return "LM Studio";
         case Provider::LlamaCpp: return "llama.cpp";
+        case Provider::Unsloth: return "Unsloth Studio";
         }
         throw std::runtime_error("Unknown AI provider.");
     }
 
     bool local(Provider provider)
     {
-        return provider == Provider::Ollama || provider == Provider::LMStudio || provider == Provider::LlamaCpp;
+        return provider == Provider::Ollama || provider == Provider::LMStudio ||
+               provider == Provider::LlamaCpp || provider == Provider::Unsloth;
     }
 
     std::string defaultEndpoint(Provider provider)
@@ -50,11 +53,20 @@ namespace Ember
         case Provider::OpenAI: return "https://api.openai.com";
         case Provider::Anthropic: return "https://api.anthropic.com";
         case Provider::DeepSeek: return "https://api.deepseek.com";
+        case Provider::OpenCode: return "https://opencode.ai";
         case Provider::Ollama: return "http://localhost:11434";
         case Provider::LMStudio: return "http://localhost:1234";
         case Provider::LlamaCpp: return "http://localhost:8080";
+        case Provider::Unsloth: return "http://127.0.0.1:8888";
         }
         throw std::runtime_error("Unknown AI provider.");
+    }
+
+    std::string requestCount(int used, int limit)
+    {
+        auto count = std::to_string(used);
+        if (limit) count += "/" + std::to_string(limit);
+        return count;
     }
 
     std::string Operation::takeText()
@@ -208,7 +220,7 @@ void ModuleAI::finish(const Worker& worker)
     if (!result.correctable && !result.error.empty() && result.error!=cancelled) {
         const auto& request=worker.job->original;
         auto detail=result.error;
-        if (request.number) detail+="\nRequest: "+std::to_string(request.number)+"/"+std::to_string(request.limit);
+        if (request.number) detail+="\nRequest: "+Ember::requestCount(request.number,request.limit);
         reportFailure(request.subagent?"Subagent generation":worker.action,detail,providerName(worker.provider),worker.model);
     }
     recordUsage(worker);

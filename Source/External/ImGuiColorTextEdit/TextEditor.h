@@ -220,7 +220,6 @@ public:
 	// replace text in editor (new text must be UTF-8 encoded)
 	// replace and insert functions create undoable transactions and execute configured callbacks
 	// after any of these calls, the cursor is set to the end of the action, made visible and additional cursors are cancelled
-    void ReplacePreservingView(std::string_view text);
 	inline void ReplaceAllText(const std::string_view& text) { if (!config.readOnly) replaceSectionText(document.getTop(), document.getBottom(), text); }
 	inline void ReplaceSectionText(DocPos start, DocPos end, const std::string_view& text) { if (!config.readOnly) replaceSectionText(normalizePos(start), normalizePos(end), text); }
 	inline void ReplaceSectionText(const DocSelection& selection, const std::string_view& text) { if (!config.readOnly) ReplaceSectionText(selection.start, selection.end, text); }

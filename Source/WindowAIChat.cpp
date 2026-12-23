@@ -49,7 +49,7 @@ namespace
 
     void activity(const Ember::Conversation& chat, ImVec2 pos, float size)
     {
-        const auto texture = ImGui::GetCurrentContext()->GetLabelIcon("Ember.Activity");
+        const auto texture = ImGui::GetLabelIcon("Ember.Activity");
         auto* draw = ImGui::GetWindowDrawList();
         if (!texture) {
             draw->AddCircleFilled(pos + ImVec2(size,size)*.5f, size*.16f, ImGui::GetColorU32(ImGuiCol_TextLink));
@@ -138,7 +138,7 @@ namespace
             pos.y += (row-em)/2;
             auto accent = ImGui::GetColorU32(ImGuiCol_TextLink);
             ImGui::RenderArrow(draw,pos,accent,task.collapsed ? ImGuiDir_Right : ImGuiDir_Down);
-            auto count = std::format("{}/{}  |  {}/{}{}",task.done(),task.items.size(),task.runRequests,limit,
+            auto count = std::format("{}/{}  |  {}{}",task.done(),task.items.size(),Ember::requestCount(task.runRequests,limit),
                 width > 23*em ? " requests" : " req");
             const auto x = pos.x+width-ImGui::CalcTextSize(count.c_str()).x;
             ellipsis(queued ? "Message queued" : task.title,pos+ImVec2(em*1.2f,0),x-pos.x-em*1.7f,ImGuiCol_Text);
@@ -255,8 +255,8 @@ namespace
             if (step.action=="investigate") for (auto& child:turn.research) {
                 if (child.step!=i) continue;
                 ImGui::PushID(&child);
-                auto seconds=child.job?std::chrono::duration<double>(std::chrono::steady_clock::now()-child.started).count():child.elapsedMs/1000.;
-                if (ImGui::TreeNode("research","Subagent   %s   %.1fs   %s tokens",child.status.c_str(),seconds,Ember::tokenCount(child.tokens).c_str())) {
+                auto seconds=child.job?std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-child.started).count():child.elapsedMs/1000;
+                if (ImGui::TreeNode("research","Subagent   %s   %s   %s tokens",child.status.c_str(),Ember::formatDuration(seconds).c_str(),Ember::tokenCount(child.tokens).c_str())) {
                     ImGui::TextWrapped("%s",child.assignment.c_str());
                     if (!child.findings.empty()) ImGui::TextWrapped("%s",child.findings.c_str());
                     ImGui::TreePop();
@@ -375,7 +375,7 @@ namespace
 int WindowAIChat::Working() const
 {
     return int(std::ranges::count_if(chats.all(), [this](const auto& chat) {
-        return chat.busy() || (ai.enabled() && chat.matches(ai.active()) && chat.waiting());
+        return chat.busy() || (ai.enabled() && chat.waiting());
     }));
 }
 
@@ -411,7 +411,7 @@ void WindowAIChat::Toolbar(float side)
     }
     if (!count) return;
     const Ember::Conversation* urgent = nullptr;
-    for (auto& chat : chats.all()) if (chat.matches(ai.active()) && (chat.busy() || chat.waiting())) {
+    for (auto& chat : chats.all()) if (chat.busy() || chat.waiting()) {
         if (!urgent || chat.waiting()) urgent = &chat;
         if (chat.waiting()) break;
     }
@@ -430,7 +430,7 @@ void WindowAIChat::Toolbar(float side)
     activity(*urgent,pos,side);
     draw->AddText(pos+ImVec2(side+4,(side-ImGui::GetFontSize())/2),ImGui::GetColorU32(ImGuiCol_Text),text.c_str());
     if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) {
-        for (auto& c : chats.all()) if (c.matches(ai.active()) && (c.busy() || c.waiting())) {
+        for (auto& c : chats.all()) if (c.busy() || c.waiting()) {
             auto& plan = c.turns.back().plan;
             const auto detail = plan.pending() ? plan.steps[plan.next].waitingFor : std::string{};
             ImGui::Text("%s  %s",c.label(),c.waiting() ? "Waiting for you" : detail.empty() ? "Working" : detail.c_str());
@@ -490,7 +490,6 @@ void WindowAIChat::ChatMenu(int id)
     auto* chat = chats.find(id);
     if (!chat) return;
     if (ImGui::MenuItem(chat->pinned ? "Unpin" : "Pin")) chat->pinned = !chat->pinned;
-    if (chats.vault.enabled() && !chat->busy() && ImGui::MenuItem("Continue with another model...")) browser.branch(id);
     if (ImGui::MenuItem("Rename")) {
         editing = id;
         rename = chat->label();
@@ -562,7 +561,7 @@ void WindowAIChat::DrawSidebar(bool popup)
     for (bool pinned : {true, false}) {
         bool heading = false;
         for (const auto& chat : chats.all()) {
-            if (chat.id == wasUnpinned || chat.pinned != pinned || !chat.matches(ai.active()) || !matches(chat, search)) continue;
+            if (chat.id == wasUnpinned || chat.pinned != pinned || !matches(chat, search)) continue;
             if (!heading) {
                 ImGui::Spacing();
                 ImGui::TextDisabled("%s", pinned ? "Pinned" : "Chats");
@@ -757,7 +756,7 @@ void WindowAIChat::DrawConversation()
         const auto center = [&](float w) { ImGui::SetCursorPosX(ImMax(0.f, (width - w) * .5f)); };
         if (chat.turns.empty()) {
             ImGui::SetCursorPosY(ImMax(0.f, (pageHeight - em * (problem ? 9 : 5)) * .45f));
-            if (auto icon = ImGui::GetCurrentContext()->GetLabelIcon(Title)) {
+            if (auto icon = ImGui::GetLabelIcon(Title)) {
                 center(em * 2);
                 ImGui::ImageWithBg(icon, {em * 2, em * 2}, {0,0}, {1,1}, {}, ImGui::GetStyleColorVec4(ImGuiCol_TextLink));
             }
@@ -884,8 +883,8 @@ void WindowAIChat::DrawConversation()
             std::string status;
             if (turn.queuedForEditor) status="Waiting for the editor";
             else if (chat.job) {
-                auto seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-turn.started).count();
-                status=std::format("Generating... {:.1f}s",seconds);
+                auto seconds=std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()-turn.started).count();
+                status="Generating... "+Ember::formatDuration(seconds);
             } else if (plan.pending()) status=liveAction(plan.steps[plan.next]);
             if (plan.pending() && !plan.steps[plan.next].waitingFor.empty()) status=plan.steps[plan.next].waitingFor;
             const auto pos=ImGui::GetCursorScreenPos();

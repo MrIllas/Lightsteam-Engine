@@ -37,6 +37,7 @@ void shutdown();
 std::string deviceName();
 std::string apiVersion();
 int validationErrors();
+bool validationEnabled();
 void resize();
 void setVsync(bool);
 uint64_t frameCount();
@@ -44,8 +45,16 @@ inline constexpr uint32_t framesInFlight = 2;
 uint32_t frameSlot();
 void setRenderBenchmark();
 void finishFrames();
-void beginFrame();
-void present(ImDrawData*, Handle gameTarget = 0);
+enum class FrameStatus { Idle, Ready, Offscreen, Skipped, Fatal };
+struct Frame {
+    FrameStatus status = FrameStatus::Idle;
+    uint32_t slot = framesInFlight;
+    uint64_t serial = 0;
+    bool recording() const { return status == FrameStatus::Ready || status == FrameStatus::Offscreen; }
+};
+[[nodiscard]] Frame beginFrame();
+bool recording();
+void present(Frame frame, ImDrawData*, Handle gameTarget = 0);
 void initUI();
 void shutdownUI();
 Handle createMesh(const VertexData*, size_t, const uint32_t*, size_t);
@@ -62,6 +71,11 @@ bool isTexture(Handle);
 void beginTarget(Handle, bool empty = false);
 void endTarget();
 Program compile(const std::string& vertex, const std::string& fragment);
+struct ProgramRequirements {
+    bool shaderFloat64;
+    uint32_t uniformBlockBytes, sampledImages;
+};
+ProgramRequirements validateProgram(const Program&, bool allowDouble = true);
 Handle createProgram(const Program&);
 void draw(Handle mesh, Handle shader, DrawOptions, const std::vector<uint8_t>& data, const std::vector<Handle>& textures);
 }

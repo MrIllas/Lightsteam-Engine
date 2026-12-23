@@ -3,6 +3,7 @@
 
 #include "JsonUtils.h"
 #include <fstream>
+#include <memory>
 #include "ComponentMaterial.h"
 #include "Material.h"
 
@@ -35,6 +36,7 @@ void ResourceMaterial::PlanDelete()
 	if (componentRef == nullptr) return;
 	for (int i = 0; i < componentRef->size(); ++i)
 	{
+		componentRef->at(i)->missingMaterial=uuid;
 		componentRef->at(i)->material = nullptr;
 		componentRef->at(i) = nullptr;
 	}
@@ -68,63 +70,55 @@ void ResourceMaterial::ImportToProject(Material* material)
 			return;
 		}
 	}
-	if (material != nullptr)
-	{
-		this->material = material;
-		this->material->uuid = uuid;
-	}
-	else
-	{
-		this->material = new Material(name);
-		this->material->uuid = uuid;
-		this->material->SetDefaultShader(nullptr);
-	}
-
-	//Save current material
-	this->material->Save(projectDir);
-	this->material->Save(assetsFile);
-
-	SetProjectFile(projectDir);
-
-	//Unload Material
-	RELEASE(this->material);
+    std::unique_ptr<Material> staged(material);
+    if (!staged) {
+        staged=std::make_unique<Material>(name);
+        staged->SetDefaultShader(nullptr);
+    }
+    staged->uuid=uuid;
+    staged->Save(projectDir);
+    staged->Save(assetsFile);
+    SetProjectFile(projectDir);
 }
 
 void ResourceMaterial::ImportFromProject(ComponentMaterial* component)
 {
+	if (material) { SetMaterialToComponent(component); return; }
 	auto source = GameFiles::load(projectFile);
 	nlohmann::JsonData data;
 	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
 	if (!data.data.is_object())
 	{
 		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", projectFile.c_str());
-		component->material = nullptr;
 		return;
 	}
-	this->material = new Material("Material");
-	this->material->Load(data);
-	this->material->uuid = uuid;
-	SetMaterialToComponent(component);
+    auto next=std::make_unique<Material>();
+    next->Load(data);
+    next->uuid=uuid;
+    if (!componentRef) componentRef=new std::vector<ComponentMaterial*>();
+    componentRef->reserve(componentRef->size()+1);
+    material=next.release();
+    SetMaterialToComponent(component);
 }
 
 void ResourceMaterial::SetMaterialToComponent(ComponentMaterial* component)
 {
-	component->material = this->material;
-	IncreaseRC();
-
-	if(componentRef == nullptr) componentRef = new std::vector<ComponentMaterial*>();
-
-	componentRef->push_back(component);
+    if (!componentRef) componentRef=new std::vector<ComponentMaterial*>();
+    if (std::find(componentRef->begin(),componentRef->end(),component)!=componentRef->end()) return;
+    componentRef->push_back(component);
+    component->material=material;
+    IncreaseRC();
 }
 
 void ResourceMaterial::RemoveMaterialFromComponent(ComponentMaterial* component)
 {
+	if (!componentRef) return;
 	auto it = std::find(componentRef->begin(), componentRef->end(), component);
 	
 	if (it != componentRef->end())
 	{
 		componentRef->erase(it);
-	}
+	} else return;
 
 	DecreaseRC();
 }

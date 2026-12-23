@@ -112,7 +112,7 @@ namespace
     void Totals(const Conversation& chat, uint64_t capacity, ImVec2 start, float width)
     {
         if (chat.turns.size() <= (chat.busy() ? 1u : 0u) || width < ImGui::GetFontSize()) return;
-        const auto time = std::format("{:.1f}s", chat.elapsedMs / 1000.);
+        const auto time = formatDuration(chat.elapsedMs / 1000);
         const auto count = chat.tokens ? tokenCount(*chat.tokens) + (chat.partialUsage ? "+ tokens" : " tokens") : "";
         std::string text = count.empty() ? time : count + " | " + time;
         const bool context = capacity && chat.lastContext;

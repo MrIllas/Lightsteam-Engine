@@ -362,3 +362,8 @@ Managed/*/obj/
 Managed/*/bin/
 Output/dev/Lightsteam.Game.*
 Output/dev/.lightsteam/
+
+# Local agent instructions (root only: Resources/EditorDefaults/skills must stay tracked)
+/AGENTS.md
+/CLAUDE.md
+/SKILLS/

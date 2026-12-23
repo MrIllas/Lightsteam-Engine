@@ -206,6 +206,7 @@ Json uniform(Material& mat,const std::string& name,const Json& value)
     auto index=shader ? shader->UniformIndex(name) : mat.uniforms.size();
     if (index<mat.uniforms.size() && mat.uniforms[index]->name==name) {
         auto u=mat.uniforms[index];
+        if (!value.is_null()) ShaderUniform::Validate({{"Type",u->type},{"Name",name},{"Value",value}});
         auto scalar=[&](auto* field) -> Json {
             using T=std::remove_pointer_t<decltype(field)>;
             if (value.is_null()) return *field;
@@ -250,7 +251,7 @@ Json uniform(Material& mat,const std::string& name,const Json& value)
                 throw std::runtime_error("Missing texture");
         }
         saved.data["Value"]=value;
-        u->SetJSON(saved);
+        u->SetJSON(saved,false);
         return true;
     }
     throw std::runtime_error("Unknown shader parameter: "+name);
@@ -397,7 +398,7 @@ Json process(const Json& r)
     if (op=="key" || op=="mouse") {
         auto code=value.get<int>();
         if (code<1 || code>=(op=="key" ? SDL_SCANCODE_COUNT : 6)) throw std::runtime_error("Invalid input code");
-        return !input ? KEY_IDLE : op=="key" ? in->GetKey(code) : in->GetMouseButton(code);
+        return !input ? KEY_IDLE : op=="key" ? in->GetGameKey(code) : in->GetMouseButton(code);
     }
     if (op=="wheel") return input ? in->GetMouseZ() : 0.f;
     if (op=="primitive") {
@@ -449,12 +450,11 @@ Json process(const Json& r)
     }
     auto cams=CameraProperties::Instance();
     if (op=="mainCamera") {
-        if (size_t(cams->mainCameraId)>=cams->gameCameras.size()) return nullptr;
-        auto c=cams->gameCameras[cams->mainCameraId];
+        auto* c=cams->Main();
+        if (!c) return nullptr;
         return Json::array({c->owner->uuid,c->uuid});
     }
-    if (op=="camera" && id.empty()) return size_t(cams->mainCameraId)<cams->gameCameras.size() ?
-        cams->gameCameras[cams->mainCameraId]->owner->uuid : "";
+    if (op=="camera" && id.empty()) return cams->Main()?cams->Main()->owner->uuid:"";
     auto o=resolve(id);
     if (op=="exists") return o!=nullptr;
     if (!o) throw std::runtime_error("Stale object "+id);
@@ -501,6 +501,7 @@ Json process(const Json& r)
         auto c=o->GetComponent<ComponentCamera>(CAMERA);
         if (!c) throw std::runtime_error("Camera required");
         if (op=="camera") {
+            if (!c->Eligible()) throw std::runtime_error("Inactive camera");
             for (size_t i=0;i<cams->gameCameras.size();++i)
                 if ((cams->gameCameras[i]->isMainCamera=(cams->gameCameras[i]==c))) cams->mainCameraId=int(i);
             return id;
@@ -638,7 +639,7 @@ bool frame(float delta,bool tick,bool gizmos)
         fill("mouse",f.mouse);
         f.wheel=syntheticInput->value("wheel",0.f);
     } else if (app->game || (gameFocused && ImGui::GetCurrentContext() && !ImGui::GetIO().WantTextInput)) {
-        for (int i=1;i<SDL_SCANCODE_COUNT;++i) f.keys[i]=uint8_t(app->input->GetKey(i));
+        for (int i=1;i<SDL_SCANCODE_COUNT;++i) f.keys[i]=uint8_t(app->input->GetGameKey(i));
         for (int i=1;i<=MAX_MOUSE_BUTTONS;++i) f.mouse[i]=uint8_t(app->input->GetMouseButton(i));
         f.wheel=app->input->GetMouseZ();
     }

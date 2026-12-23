@@ -14,25 +14,30 @@ namespace {
 Graphics::Handle UploadLines(const std::vector<float3>& points)
 {
     std::vector<Graphics::VertexData> data;
-    for (auto& p : points) data.push_back({{p.x,p.y,p.z}});
+    for (auto& p : points) {
+        if (!p.IsFinite()) throw std::runtime_error("Invalid debug geometry");
+        data.push_back({{p.x,p.y,p.z}});
+    }
     return Graphics::createMesh(data.data(), data.size(), nullptr, 0);
 }
 }
 
 MeshRenderer::MeshRenderer() = default;
 
-MeshRenderer::MeshRenderer(Meshe meshData, bool debug) : mesh(std::move(meshData))
+MeshRenderer::MeshRenderer(Meshe meshData) : mesh(std::move(meshData))
 {
+    if (!mesh.numFaces) {
+        mesh.numFaces=uint(mesh.indices.size()/3);
+        mesh.localAABB.SetNegativeInfinity();
+        for (const auto& v:mesh.vertices) mesh.localAABB.Enclose(v.position);
+    }
+    MeshImporter::Validate(mesh);
     std::vector<Graphics::VertexData> vertices;
     vertices.reserve(mesh.vertices.size());
     for (auto& v : mesh.vertices)
         vertices.push_back({{v.position.x,v.position.y,v.position.z},
             {v.normal.x,v.normal.y,v.normal.z},{v.texCoords.x,v.texCoords.y}});
     geometry = Graphics::createMesh(vertices.data(),vertices.size(),mesh.indices.data(),mesh.indices.size());
-    if (debug) {
-        CreateNormals();
-        CreateBoundingBox();
-    }
 }
 
 MeshRenderer::~MeshRenderer()
@@ -42,27 +47,27 @@ MeshRenderer::~MeshRenderer()
     CleanNormals();
 }
 
-void MeshRenderer::LiteDraw(Material* material, float4x4 model, Camera* camera)
+void MeshRenderer::LiteDraw(Material* material, float4x4 model, const CameraMatrices& camera)
 {
 	DrawMesh(material, camera, model);
 }
 
-void MeshRenderer::FullDraw(Material* material, Shader* debugShader, float4x4 model, Camera* camera, Debug_Normals normals)
+void MeshRenderer::FullDraw(Material* material, Shader* debugShader, float4x4 model, const CameraMatrices& camera, Debug_Normals normals)
 {
 	DrawMesh(material, camera, model);
 
 	//Debug
 	debugShader->Use();
-	debugShader->SetMat4("Projection", camera->GetProjectionMatrix());
-	debugShader->SetMat4("View", camera->GetViewMatrix());
+	debugShader->SetMat4("Projection", &camera.projection.v[0][0]);
+	debugShader->SetMat4("View", &camera.view.v[0][0]);
 	debugShader->SetMat4("Model", &model.v[0][0]);
 
-	if (normals != Debug_Normals::OFF) DrawNormals(debugShader, camera, model, normals);
+	if (normals != Debug_Normals::OFF) DrawNormals(debugShader, normals);
 
-	DrawBBox(debugShader, camera, model);
+	DrawBBox(debugShader);
 }
 
-void MeshRenderer::DrawMesh(Material* material, Camera* camera, float4x4 model)
+void MeshRenderer::DrawMesh(Material* material, const CameraMatrices& camera, float4x4 model)
 {
 	if (material == nullptr || material->GetShader() == nullptr) return;
 	if (geometry)
@@ -71,8 +76,8 @@ void MeshRenderer::DrawMesh(Material* material, Camera* camera, float4x4 model)
 		shader->Use();
 
 		//Must have uniforms
-		shader->SetMat4("Projection", camera->GetProjectionMatrix());
-		shader->SetMat4("View", camera->GetViewMatrix());
+		shader->SetMat4("Projection", &camera.projection.v[0][0]);
+		shader->SetMat4("View", &camera.view.v[0][0]);
 		shader->SetMat4("Model", &model.v[0][0]);
 
 		for (int i = 0; i < material->uniforms.size(); ++i)
@@ -86,8 +91,11 @@ void MeshRenderer::DrawMesh(Material* material, Camera* camera, float4x4 model)
 	}
 }
 
-void MeshRenderer::DrawNormals(Shader* shader, Camera* camera, float4x4 model, Debug_Normals normals)
+void MeshRenderer::DrawNormals(Shader* shader, Debug_Normals normals)
 {
+	//Uploaded on first use, so players never carry debug geometry
+	if (!vertexNormals) CreateNormals();
+
 	if (normals == Debug_Normals::VERTEX || normals == Debug_Normals::BOTH)
 	{
 
@@ -102,8 +110,9 @@ void MeshRenderer::DrawNormals(Shader* shader, Camera* camera, float4x4 model, D
 
 }
 
-void MeshRenderer::DrawBBox(Shader* shader, Camera* camera, float4x4 model)
+void MeshRenderer::DrawBBox(Shader* shader)
 {
+	if (!bounds) CreateBoundingBox();
 	shader->Draw(bounds, true);
 }
 
@@ -135,7 +144,8 @@ void MeshRenderer::CreateNormals(float magnitude)
 
 		float3 face = (mesh.vertices[aux[0]].position + mesh.vertices[aux[1]].position + mesh.vertices[aux[2]].position) / 3;
 		float3 dir = (mesh.vertices[aux[0]].normal + mesh.vertices[aux[1]].normal + mesh.vertices[aux[2]].normal) / 3;
-		dir.Normalize();
+		if (dir.IsFinite() && dir.LengthSq()>0) dir.Normalize();
+		else dir=float3::zero;
 
 		fNormals.emplace_back(face);
 		fNormals.emplace_back(face + dir * magnitude);

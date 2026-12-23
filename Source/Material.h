@@ -16,13 +16,16 @@ public:
 
 	Shader* GetShader();
 	void SetShader(Shader* shader);
+	void LoseShader(const std::string& id);
 	void SetDefaultShader(ResourceTexture* texture);
 
 	void Save(std::string filepath);
 	void Load(nlohmann::JsonData data);
+	std::vector<nlohmann::ordered_json> SerializedUniforms();
 
 private:
 	void CleanUniforms();
+	std::vector<nlohmann::ordered_json> retained;
 
 public:
 	std::string missingShader;

@@ -2,12 +2,12 @@
 #include "Window.h"
 
 struct CameraProperties;
-class ComponentCamera;
+class Application;
 
 class WindowGame : public Window
 {
 public:
-	WindowGame(bool enabled = false);
+	explicit WindowGame(Application& app, bool enabled = false);
 	~WindowGame();
 
 	void Start() override;
@@ -17,17 +17,13 @@ public:
 	ImRect VisibleViewport() const { return visibleViewport; }
 
 private:
-	void Resize();
 	void RenderSpace();
-
-	void LookForCamera();
-
-private:
+	Application& app;
 	ImRect visibleViewport{};
 	ImVec2 windowSize;
 
 	CameraProperties* camInstance = nullptr;
 	
-	ComponentCamera* mainCamera = nullptr;
+	bool bound = false;
 };
 

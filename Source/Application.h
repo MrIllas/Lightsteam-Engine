@@ -60,6 +60,8 @@ private:
 	List<Module*> list_modules;
 
 	bool isStopping = false;
+	int initialized = 0;
+	bool running = false, cleaned = false, persist = false;
 
 	Time* G_Time = nullptr;
 
@@ -72,6 +74,7 @@ public:
 	bool Init();
 	UpdateStatus Update();
 	bool CleanUp();
+	bool SaveOnExit() const { return persist; }
 
 	void StopEngine();
 	bool (*canQuit)() = nullptr;
