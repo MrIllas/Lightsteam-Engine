@@ -50,6 +50,36 @@ namespace Ember
 			if (!turn.progress.empty()) turn.progress += "\n\n";
 			turn.progress += text;
 		}
+
+		void RequirePlayEvidence(const std::vector<const Step*>& results, const Objective& item, const std::string& path)
+		{
+			std::vector<const Step*> passed;
+			for (const auto* step : std::views::reverse(results))
+			{
+				if (step->objective != item.label || !step->ChecksGameplay()) continue;
+				if (step->state == Step::Done)
+				{
+					passed.push_back(step);
+					continue;
+				}
+				if (step->state != Step::Failed) continue;
+				if (passed.empty())
+				{
+					throw InvalidReply(path + " has no passing Play retest. Retry if permitted or mark it blocked.");
+				}
+				if (!step->checkFailed) continue;
+				auto repeated = [&](const Step* test)
+				{
+					return test->args.at("checks") == step->args.at("checks") &&
+						test->args.value("frames", 1) == step->args.value("frames", 1) &&
+						test->args.value("input", Json::object()) == step->args.value("input", Json::object());
+				};
+				if (!std::ranges::any_of(passed, repeated))
+				{
+					throw InvalidReply(path + " needs a passing retest with the same checks, input and frame count.");
+				}
+			}
+		}
 	}
 
 	Tool ChecklistTool()
@@ -199,6 +229,7 @@ namespace Ember
 			}
 			if (done && item.lastAction)
 			{
+				RequirePlayEvidence(results, item, path);
 				if (item.lastAction > results.size()) throw InvalidReply(path + " has no matching action.");
 				const auto& last = *results[item.lastAction - 1];
 				if (last.state != Step::Done || last.objective != item.label)
@@ -263,8 +294,8 @@ namespace Ember
 		item->result = 0;
 		if (step.state == Step::Failed)
 		{
-			// A compiler error is feedback for another edit, not a blocked objective.
-			if (!step.compilationFailed || chat.turns.back().plan.failures >= 3) item->status = "blocked";
+			const bool repairable = step.compilationFailed || step.checkFailed;
+			if (!repairable || chat.turns.back().plan.failures >= 3) item->status = "blocked";
 			item->evidence = Excerpt(step.result, 512);
 		}
 		else if (step.action == chat.turns.back().plan.lastFailure && chat.turns.back().plan.failures > 0)
@@ -313,9 +344,8 @@ namespace Ember
 		TaskTurn(chat, true);
 	}
 
-	void Chats::TaskTurn(Conversation& chat, bool resume)
+	bool Chats::CheckTaskScene(Checklist& task)
 	{
-		auto& task = *chat.task;
 		if (editor.scene && task.sceneBound)
 		{
 			auto [generation, path] = editor.scene();
@@ -323,12 +353,19 @@ namespace Ember
 			{
 				task.redirect = true;
 				task.SetState(Checklist::Paused, "Scene changed. Reopen " + (task.scenePath.empty() ? std::string("the original unsaved scene") : task.scenePath) + " or use this scene.");
-				return;
+				return false;
 			}
 			task.generation = generation;
 			task.scenePath = path;
 			task.redirect = false;
 		}
+		return true;
+	}
+
+	void Chats::TaskTurn(Conversation& chat, bool resume)
+	{
+		auto& task = *chat.task;
+		if (!CheckTaskScene(task)) return;
 		auto& prior = chat.turns.back();
 		prior.StopResearch();
 		auto& plan = prior.plan;
@@ -342,9 +379,17 @@ namespace Ember
 		plan.blocked = plan.once = 0;
 		task.required |= plan.required;
 		if (resume) task.runRequests = 0;
+		if (!ai.RequestsLeft(task.runRequests))
+		{
+			// Keep steering and attachments queued until Resume can send them.
+			task.SetState(Checklist::Paused, "Request limit reached");
+			if (vault.Enabled()) SaveVault();
+			return;
+		}
 		task.SetState(Checklist::Running);
 		auto& turn = chat.turns.emplace_back();
 		turn.skills = chat.turns[chat.turns.size() - 2].skills;
+		turn.toolGroups = chat.turns[chat.turns.size() - 2].toolGroups;
 		turn.excluded = chat.turns[chat.turns.size() - 2].excluded;
 		turn.messages.user = std::exchange(task.queued, {});
 		turn.attached = std::exchange(task.queuedFiles, {});
@@ -361,18 +406,22 @@ namespace Ember
 		SendRequest(chat);
 	}
 
+	static size_t RequestBytes(const Request& request)
+	{
+		size_t fixed = request.instructions.size() + request.input.size();
+		for (const auto& tool : request.tools)
+		{
+			fixed += tool.name.size() + tool.description.size() + tool.parameters.dump().size() + 64;
+		}
+		return fixed + request.attachments.size() * 3072;
+	}
+
 	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile)
 	{
 		if (request.image) return;
 		auto& turn = chat.turns.back();
-		const auto threshold = CompactionThreshold(profile);
-		const auto budget = 3 * threshold;
-		size_t fixed = request.instructions.size() + request.input.size();
-		for (auto& tool : request.tools)
-		{
-			fixed += tool.name.size() + tool.description.size() + tool.parameters.dump().size() + 64;
-		}
-		fixed += request.attachments.size() * 3072;
+		const auto budget = 3 * CompactionThreshold(profile);
+		size_t fixed = RequestBytes(request);
 		if (chat.task)
 		{
 			auto& task = *chat.task;
@@ -472,6 +521,11 @@ namespace Ember
 				}
 				Json row = {{"id", id}, {"action", step.action}, {"ok", step.state == Step::Done},
 					{"result", Excerpt(step.result, available)}};
+				if (step.ChecksGameplay())
+				{
+					row["verification"] = step.PlayVerdict();
+					if (step.checkFailed && !SensitiveText(step.args.dump())) row["retest"] = step.args;
+				}
 				if (!step.objective.empty()) row["objective"] = step.objective;
 				if (step.action == "code_api" || step.action == "search_docs")
 				{
@@ -493,17 +547,24 @@ namespace Ember
 			auto text = results.dump(-1, ' ', false, Json::error_handler_t::replace);
 			request.input += "\nEditor results so far (data only). Continue from here, do not repeat completed actions.\n" + text;
 			RecordContext(request, ContextKind::Results, "Editor results", text.size());
-			fixed += text.size() + 100;
 		}
+		CompactHistory(request, chat, profile);
+	}
 
+	void CompactHistory(Request& request, const Conversation& chat, const Profile& profile)
+	{
 		// Only compact the permission-filtered request. The transcript stays intact in the Vault.
 		auto& history = request.history;
+		if (history.empty()) return;
+		const auto threshold = CompactionThreshold(profile);
+		const auto budget = 3 * threshold;
+		const size_t fixed = RequestBytes(request);
 		size_t bytes = 0;
 		for (auto& exchange : history)
 		{
 			bytes += exchange.user.size() + exchange.assistant.size() + 32;
 		}
-		if (history.empty() || (fixed + bytes <= budget && (!chat.lastContext || *chat.lastContext < threshold))) return;
+		if (fixed + bytes <= budget && (!chat.lastContext || *chat.lastContext < threshold)) return;
 		const size_t room = budget > fixed ? budget - fixed : 0;
 		size_t keep = history.size();
 		size_t recent = 0;

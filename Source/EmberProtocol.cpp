@@ -521,7 +521,7 @@ namespace Ember
 	static std::string CallLabel(size_t index, const std::string& name)
 	{
 		auto label = "Tool call " + std::to_string(index + 1);
-		if (name == "engine_plan" || name == "task_checklist") label += " (" + name + ")";
+		if (name == "engine_plan" || name == "task_checklist" || name == "discover_tools") label += " (" + name + ")";
 		return label;
 	}
 

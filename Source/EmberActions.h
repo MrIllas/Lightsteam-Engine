@@ -2,6 +2,7 @@
 #include "Ember.h"
 #include "EmberWindows.h"
 #include <functional>
+#include <set>
 
 namespace Ember
 {
@@ -48,6 +49,9 @@ namespace Ember
 		bool compilationFailed = false;
 		std::string objective;
 		std::vector<Step> operations;
+		bool checkFailed = false;
+		bool ChecksGameplay() const;
+		const char* PlayVerdict() const;
 	};
 
 	// Bound only by the editor. Providers supply arguments, never callbacks or permission bits.
@@ -91,7 +95,11 @@ namespace Ember
 	bool SensitiveText(std::string_view text);
 	std::string AccessSummary(Permissions required, Permissions allowed);
 	const Json& RequireField(const Json& object, const char* key, std::string_view type, const std::string& path);
-	Tool PlanTool();
+	using ToolGroups = std::set<std::string>;
+	Tool DiscoveryTool(const ToolGroups& selected);
+	Tool PlanTool(const ToolGroups& selected);
+	void DiscoverTools(ToolGroups& selected, const Json& arguments);
+	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);
-	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls);
+	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected = nullptr);
 }

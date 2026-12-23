@@ -102,10 +102,8 @@ namespace Ember
 
 			void Emit(const Json& statement, Variables& scope)
 			{
-				constexpr std::string_view allowed[] = {"create_object", "duplicate_object", "place_model", "rename_object",
-					"reparent_object", "organize_object", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
 				auto action = RequireField(statement, "action", "string", "procedure").get<std::string>();
-				if (!std::ranges::contains(allowed, action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
+				if (!ProcedureAction(action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
 				if (commands.size() >= 4096) throw InvalidReply("A procedure can contain at most 4096 actions.");
 				Json args = Json::object();
 				for (const auto& [key, value] : RequireField(statement, "args", "object", "procedure").items())
@@ -185,7 +183,14 @@ namespace Ember
 		};
 	}
 
-	void CompileProcedure(Step& step)
+	bool ProcedureAction(std::string_view action)
+	{
+		constexpr std::string_view allowed[] = {"create_object", "duplicate_object", "place_model", "rename_object",
+			"reparent_object", "organize_object", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
+		return std::ranges::contains(allowed, action);
+	}
+
+	void CompileProcedure(Step& step, const ToolGroups* selected)
 	try
 	{
 		if (step.args.size() != 1 || !step.args.contains("steps")) throw InvalidReply("Expected procedure args containing only steps.");
@@ -194,7 +199,7 @@ namespace Ember
 		compiler.Block(step.args, scope, 0);
 		Plan plan;
 		Json batch = {{"windows", Json::array()}, {"steps", std::move(compiler.commands)}, {"follow_up", false}};
-		AppendPlan(plan, {{"", "engine_plan", std::move(batch)}});
+		AppendPlan(plan, {{"", "engine_plan", std::move(batch)}}, selected);
 		step.needs = plan.required;
 		step.operations = std::move(plan.steps);
 	}

@@ -265,7 +265,7 @@ namespace Ember
 			{
 				if (item.Available() && item.automatic && !turn.skills.contains(name) && !turn.excluded.contains(name))
 				{
-					context += "\nUse load_skill if applicable: " + name + " - " + item.description;
+					context += "\nLoad via the research group if applicable: " + name + " - " + item.description;
 				}
 			}
 		}

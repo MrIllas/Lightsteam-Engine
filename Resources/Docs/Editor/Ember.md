@@ -4,6 +4,14 @@ Use the conversation header's **Undo** and **Redo** buttons to reverse or restor
 
 Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Relevant sections can accompany a prompt and appear as links below the reply. A model can request more details through `search_docs`. Opening the manual costs no model requests.
 
+## Tool discovery
+
+For editor work, your selected model sees a short catalogue first. It can choose several groups together, such as **scene**, **code** and **play**. The next request gives the same model those commands. It can add more groups later. Plain questions can finish in one request. Direct screenshot requests still work offline.
+
+Each discovery round uses one request from the normal limit and may incur provider charges. The next request includes the same input, including any attached files and screenshots. **Compact** and **Detailed** show the selected groups. They stay selected through retries and checklist resumes and reset for a new task.
+
+Discovery grants no permissions. If a plan uses a command outside the selected groups, Ember rejects the entire batch before making changes and can ask the model to correct it. This includes commands inside procedures and delegated reads.
+
 ## Skills and references
 
 Type `$grilling` to have Ember interview you about a design, or `$karpathy-guidelines` for focused coding guidance. Type **$** or use **+ → Add skill** to search skills. Type **@** to search skills, files, scene objects and manual pages together. Use the arrow keys and **Tab** or **Enter** to choose a result. **Escape** closes the suggestions. Right-click a highlighted mention to remove it. File and object references follow their IDs across renames. Check the reference if an item was deleted.
@@ -16,7 +24,7 @@ For instructions that apply across chats, open [Project Settings](Project-Settin
 
 Ember follows your explicit instructions, then trusted project AGENTS.md rules, then surrounding project patterns, then Lightsteam defaults. This behavior is built in. It applies to object names, folder paths, assets, materials and code. Use project instructions to specify rules that cannot be inferred from examples.
 
-With Hierarchy access, direct scene edits can include a short sample of the current object names, folders and locks. Ember can inspect a specific branch for more context. It uses editor folders to organize related additions and real parents for functional relationships. Existing objects stay in place unless you ask for reorganization. Unlock protected content yourself before asking Ember to change it.
+After selecting the **scene** group, Ember can request an overview of object names, folders and locks or inspect a specific branch with Hierarchy access. It uses editor folders to organize related additions and real parents for functional relationships. Existing objects stay in place unless you ask for reorganization. Unlock protected content yourself before asking Ember to change it.
 
 For example, ask Ember to add a row of ten trees to **Environment / Trees**. The editor reuses the folder under the chosen parent or creates it when needed. A repeated creation in a procedure must specify a folder path or parent. An empty path deliberately keeps objects ungrouped. New folders use the [Hierarchy](Hierarchy.md) color palette.
 
@@ -137,6 +145,8 @@ Ask Ember to do something with several objectives, such as building a player con
 
 Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows, including in **Text only** mode. See [Context usage](#context-usage). The full transcript remains in the project.
 
+Ember rejects an invalid plan before running any of its steps. If **Automatic corrections** runs out of attempts, Ember automatically requests one fresh plan from the last confirmed progress. This uses the current request allowance. If the replacement is also invalid, Ember stops and leaves any active checklist paused. Set **Automatic corrections** to 0 to disable both corrections and automatic resumption. Permission and approval requirements still apply.
+
 - Send instructions while work is in progress. Ember reads them at the next safe point before applying more operations. Use a separate conversation for another large task.
 - Switch chats or hide the window to work in the background. The conversation mascot runs during work, bounces while waiting for input or approval, and stands still when paused. Chats can generate replies concurrently. The mascot on the right of the toolbar counts active conversations. Hover for progress or click to open a waiting chat. Completion appears quietly when Ember is closed or unfocused. A chat waiting on approval or an edit releases the editor for other conversations.
 - **Stop** pauses the checklist. **Resume** continues with the saved progress. **Cancel task** archives the unfinished list and keeps completed changes. Reopening the project requires an explicit resume or new instruction. One-time permissions and pending operations are never replayed on load.
@@ -185,6 +195,16 @@ Pause or stop active conversations before changing scenes. Save and Save As stay
 **Automatically compile Ember script changes** in **Configuration → Ember → General** is off by default. When enabled, saving a C# script through Ember checks the current buffers in an isolated process. To attach a new behaviour, use **Compile Scripts** or approve **Compile and load scripts into the editor**. Automatic checks never grant this approval. A Custom policy that restricts isolated C# compilation also disables implicit checks on save. Background builds package saved scenes and published scripts without launching the exported game.
 
 Background Play runs scripts against a private copy of the authored objects and current C# buffers. It advances a bounded number of frames with synthetic input. Pointer coordinates use the top left of the configured Game resolution. The simulation uses project layer names and physics settings. It moves [rigid bodies](../API/Rigidbody.md), joints and characters and supports [physics queries](../API/Physics.md) against every collider. Results describe script state and messages. When Game is visible, screenshots show the current editor session, even during a background check. When Game is hidden, the background preview uses the simulated camera and object transforms with the editor’s existing meshes and materials. The worker does not load GPU resources or switch scenes. Raycasts against renderer meshes, [prefab](Prefabs.md) asset loading, primitive creation and runtime material changes require the full editor Play session or exported game. If isolation is unavailable, the check stops. Stop cancels the worker and keeps completed edits.
+
+### Gameplay checks
+
+Try “Hold D for 30 frames and check that Player moves at least one metre to the right.” Ember chooses checks from your request. The isolated worker measures them at 60 frames per second. Expand **Game checks** in the conversation to compare expected and actual values at the reported frame.
+
+- **Passed** means every requested measurement matched and the run reported no script errors.
+- **Failed** means a value missed its target or a script reported an error. Ember can use the result to fix the game and repeat the check within the existing request limit and permissions.
+- **Unverified** means the test could not establish the result. For example, an object may lack a transform, or the scene may have changed during Play. A skipped check supplies no evidence.
+
+Each Play, Tick or Resume command can check up to 12 conditions over 1–600 frames. Ember can test existence, activity including parents, and world position. Movement is the difference between the starting and ending positions for that command, in metres. A round trip can end with zero displacement. To check a jump, ask for a measurement in midair and another after landing.
 
 ## Window screenshots
 

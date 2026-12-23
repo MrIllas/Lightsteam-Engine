@@ -22,6 +22,70 @@
 
 namespace
 {
+	void TestEmberDiscovery()
+	{
+		using namespace Ember;
+		const auto catalogue = DiscoveryTool({});
+		auto groups = catalogue.parameters.at("properties").at("groups").at("items").at("enum");
+		auto commands = [](const Tool& tool)
+		{
+			return tool.parameters.at("properties").at("steps").at("items").at("properties").at("action").at("enum");
+		};
+		ToolGroups all;
+		DiscoverTools(all, {{"groups", groups}});
+		const auto full = PlanTool(all);
+		std::set<std::string> seen;
+		for (const auto& group : all)
+		{
+			const auto tools = PlanTool({group});
+			const auto names = commands(tools);
+			if (names.empty()) throw std::runtime_error("Empty Ember tool group " + group);
+			for (const auto& name : names)
+			{
+				if (!seen.insert(name.get<std::string>()).second) throw std::runtime_error("Duplicate Ember command");
+			}
+		}
+		if (seen.size() != 77 || commands(full).size() != seen.size() || !DiscoveryTool(all).name.empty())
+		{
+			throw std::runtime_error("Incomplete Ember discovery catalogue");
+		}
+		ToolGroups selected;
+		DiscoverTools(selected, {{"groups", {"procedure", "research"}}});
+		const auto partial = PlanTool(selected);
+		if (partial.description.contains("create_object") || commands(partial).dump().contains("create_object"))
+		{
+			throw std::runtime_error("Undiscovered Ember command in tool definition");
+		}
+		const auto create = Json::parse(R"({"action":"create_object","args":{"name":"Box"}})");
+		const auto read = Json::parse(R"({"action":"search_docs","args":{"query":"Transform"}})");
+		const auto nested = Json::parse(R"({"action":"procedure","args":{"steps":[{"action":"create_object","args":{"name":"Box"}}]}})");
+		const auto delegated = Json::parse(R"({"action":"investigate","args":{"assignments":[{"task":"Review","reads":[{"action":"hierarchy","args":{}}]}]}})");
+		for (const auto& step : {create, nested, delegated})
+		{
+			Plan plan;
+			ToolCall call{"", "engine_plan", {{"steps", Json::array({read, step})}, {"windows", Json::array()}, {"follow_up", true}}};
+			try
+			{
+				AppendPlan(plan, {call}, &selected);
+				throw std::runtime_error("Undiscovered Ember command accepted");
+			}
+			catch (const InvalidReply& issue)
+			{
+				if (!std::string_view(issue.what()).contains("group scene") || !plan.steps.empty() || plan.required) throw;
+			}
+			auto expanded = selected;
+			DiscoverTools(expanded, {{"groups", {"scene"}}});
+			AppendPlan(plan, {call}, &expanded);
+			if (plan.steps.size() != 2 || !(plan.required & Access::Hierarchy)) throw std::runtime_error("Discovery lost required access");
+		}
+		auto bytes = [](const Tool& tool)
+		{
+			return tool.name.size() + tool.description.size() + tool.parameters.dump().size();
+		};
+		printf("PASS Ember discovery: %zu commands, %zu groups, %zu catalogue bytes, %zu scene plan bytes, %zu full plan bytes\n",
+			seen.size(), all.size(), bytes(catalogue), bytes(PlanTool({"scene"})), bytes(full));
+	}
+
 	void TestEmberProcedure(Application& app, Ember::Executor& api)
 	{
 		using namespace Ember;
@@ -549,6 +613,7 @@ void EmberEditorTest(Application& app, int frame)
 		check(!settings.attribute("showEmber").as_bool(true) && settings.attribute("showEngine").as_bool(false),
 			"Console sources were not kept with the project");
 	}
+	TestEmberDiscovery();
 	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)
 	{
@@ -668,7 +733,9 @@ void EmberEditorTest(Application& app, int frame)
 	check(commands.prepare(91, pending), "Unexpected script wait");
 	check(project.Edit(file, project.Buffers().at(file).revision,
 					 "using Lightsteam; public class Probe : Behaviour { public override void Update() { "
-					 "if(Input.GetKeyDown(Key.W) && Input.GetMouseButtonDown(MouseButton.Left)) Debug.Log(\"Private input\"); } }")
+					 "if(Input.GetKeyDown(Key.W) && Input.GetMouseButtonDown(MouseButton.Left)) "
+					 "{ Debug.Log(\"Private input\"); transform.Translate(Vector3.Right * 2); } "
+					 "if(Input.GetKeyDown(Key.A)) { Debug.Error(\"Probe error\"); for(int i = 0; i < 256; ++i) Debug.Log(i); } } }")
 			  .ok,
 		"Could not prepare unsaved script");
 	bool stale = false;
@@ -681,11 +748,29 @@ void EmberEditorTest(Application& app, int frame)
 		stale = true;
 	}
 	check(stale, "Stale save approval was accepted");
-	auto checkPlay = simulate("play", {{"frames", 3}, {"input", {{"key", {{"26", 1}}}, {"mouse", {{"1", 1}}}}}});
+	const auto movement = J::array({
+		{{"object", id}, {"property", "exists"}, {"expected", true}},
+		{{"object", id}, {"property", "active"}, {"expected", true}},
+		{{"object", id}, {"property", "dx"}, {"min", 1.99}, {"max", 2.01}},
+		{{"object", id}, {"property", "distance"}, {"min", 1.99}}});
+	auto checkPlay = simulate("play", {{"frames", 3}, {"input", {{"key", {{"26", 1}}}, {"mouse", {{"1", 1}}}}}, {"checks", movement}});
 	check(checkPlay.at("frame") == 3 && checkPlay.at("isolated") && checkPlay.at("messages").size() == 1 &&
 			checkPlay.at("messages").dump().contains("Private input") && saved == GameFiles::Read(file),
 		"Isolated input or buffer simulation failed");
-	check(simulate("pause", J::object()).at("paused") && simulate("tick", J::object()).at("frame") == 4, "Isolated tick failed");
+	const auto& passed = checkPlay.at("verification");
+	check(passed.at("status") == "passed" && passed.at("frame") == 3 && passed.at("fromFrame") == 0 &&
+			passed.at("checks").at(2).at("actual") == 2, "Play failed to measure input-driven movement");
+	check(simulate("pause", J::object()).at("paused"), "Isolated pause failed");
+	auto stopped = simulate("tick", {{"checks", movement}}).at("verification");
+	check(stopped.at("frame") == 4 && stopped.at("fromFrame") == 3 && stopped.at("status") == "failed" &&
+			stopped.at("checks").at(2).at("actual") == 0, "A stationary frame passed the movement check");
+	auto unknown = J::array({{{"object", "missing"}, {"property", "x"}, {"min", 0}}});
+	check(simulate("tick", {{"checks", unknown}}).at("verification").at("status") == "unverified",
+		"A missing transform was measured as zero");
+	auto errorRun = simulate("resume", {{"input", {{"key", {{"4", 1}}}}}, {"checks", J::array({movement.front()})}});
+	check(errorRun.at("verification").at("status") == "failed" && errorRun.at("verification").at("scriptErrors") == 1 &&
+			!errorRun.at("messages").dump().contains("Probe error"), "A script error was hidden by log rollover");
+	puts("Verified input, frame deltas, stationary failure, missing target and retained script error count");
 	simulate("stop", J::object());
 	check(app.scene->Playing() && transform->rotation.y > 49.f && transform->rotation.y < 51.f, "Worker modified live Play");
 	puts("Verified isolated compilation and independent Play while the live session was paused");
@@ -897,6 +982,11 @@ void EmberEditorTest(Application& app, int frame)
 		]}]})"));
 	check(chain.at("actions").at("physics") == 6, "Ember physics procedure");
 
+	const auto parent = run("create_object", {{"name", "Check parent"}, {"kind", "spatial"}}).at("id");
+	const auto child = run("create_object", {{"name", "Check child"}, {"kind", "spatial"}, {"parent", parent}}).at("id");
+	run("transform", {{"object", parent}, {"position", {10, 0, 0}}});
+	run("transform", {{"object", child}, {"position", {2, 0, 0}}});
+	run("set_active", {{"object", parent}, {"active", false}});
 	const auto physicsSettings = run("project_settings", J::object()).at("game");
 	auto setGravity = [&](const J& gravity)
 	{
@@ -919,14 +1009,34 @@ void EmberEditorTest(Application& app, int frame)
 		}
 		throw std::runtime_error("The worker lost the crate");
 	};
-	const float falling = height(simulate("play", {{"frames", 30}}));
-	const float resting = height(simulate("tick", {{"frames", 120}}));
+	const auto hierarchyChecks = J::array({
+		{{"object", child}, {"property", "active"}, {"expected", false}},
+		{{"object", child}, {"property", "x"}, {"min", 11.99}, {"max", 12.01}}});
+	const auto initial = simulate("play", {{"frames", 30}, {"checks", hierarchyChecks}});
+	check(initial.at("verification").at("status") == "passed", "Play ignored the parent transform or active state");
+	const float falling = height(initial);
+	const auto bounds = J::array({{{"object", crate}, {"property", "y"}, {"min", .48}, {"max", .52}}});
+	const auto settled = simulate("tick", {{"frames", 120}, {"checks", bounds}});
+	const float resting = height(settled);
+	const auto& measured = settled.at("verification");
+	check(measured.at("frame") == 150 && measured.at("status") == "passed" &&
+			measured.at("checks").front().at("actual").get<float>() == resting, "Incorrect measured crate height");
+	setGravity(physicsSettings.at("gravity"));
+	bool stalePhysics = false;
+	try
+	{
+		simulate("tick", {{"checks", bounds}});
+	}
+	catch (const std::runtime_error& error)
+	{
+		stalePhysics = std::string_view(error.what()).contains("Inputs changed");
+	}
+	check(stalePhysics, "Play accepted measurements from obsolete physics settings");
 	simulate("stop", J::object());
 	printf("Background physics: %.3f m after half a second, %.3f m at rest\n", falling, resting);
 	check(falling > 2.2f && falling < 2.7f, "The worker ignored the project gravity");
 	check(resting > .48f && resting < .52f, "The worker lost the mesh collider");
-	setGravity(physicsSettings.at("gravity"));
-	for (auto& name : {"Physics floor", "Physics crate", "Physics chain"})
+	for (auto& name : {"Physics floor", "Physics crate", "Physics chain", "Check parent"})
 	{
 		check(!refuses("delete_object", {{"object", name}}), "Could not remove the physics objects");
 	}

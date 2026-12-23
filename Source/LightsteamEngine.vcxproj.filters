@@ -163,6 +163,9 @@
     <ClCompile Include="EmberBackground.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberPlayChecks.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberEditor.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -393,6 +396,9 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberActions.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPlayChecks.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberProcedure.h">

@@ -111,7 +111,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	{
 		error = ai.SetCorrectionLimit(corrections);
 	}
-	ImGui::SetItemTooltip("Attempts per invalid reply. Each uses one request. Default 3. Set 0 to disable.");
+	ImGui::SetItemTooltip("Attempts per invalid reply. After these, Ember can request one fresh editor plan. Each uses one request. Default 3. Set 0 to disable both.");
 	const Profile* active = ai.Active();
 	Label("Active profile");
 	ImGui::BeginDisabled(ai.Profiles().empty());

@@ -30,6 +30,7 @@ namespace Ember
 					if (!s.decision.empty()) steps.back()["decision"] = s.decision;
 					if (!s.objective.empty()) steps.back()["objective"] = s.objective;
 					if (s.compilationFailed) steps.back()["compilationFailed"] = true;
+					if (s.checkFailed) steps.back()["checkFailed"] = true;
 				}
 				Json row = {{"user", t.messages.user}, {"assistant", t.messages.assistant}, {"error", t.error},
 					{"sent", t.sent}, {"elapsed", t.elapsedMs}, {"modelName", t.modelName}, {"effort", t.effort},
@@ -39,6 +40,7 @@ namespace Ember
 				if (t.editorUs) row["editorUs"] = t.editorUs;
 				if (t.proceduralActions) row["proceduralActions"] = t.proceduralActions;
 				if (!t.skills.empty()) row["skills"] = t.skills;
+				if (!t.toolGroups.empty()) row["toolGroups"] = t.toolGroups;
 				if (!t.excluded.empty()) row["excluded"] = t.excluded;
 				for (auto& child : t.research)
 				{
@@ -127,6 +129,7 @@ namespace Ember
 				t.editorUs = row.value("editorUs", uint64_t{});
 				t.proceduralActions = row.value("proceduralActions", size_t{});
 				t.skills = row.value("skills", SkillPins{});
+				if (row.contains("toolGroups")) t.toolGroups = SavedToolGroups(row.at("toolGroups"));
 				t.excluded = row.value("excluded", std::set<std::string>{});
 				for (auto& child : row.value("research", Json::array()))
 				{
@@ -154,6 +157,7 @@ namespace Ember
 					s.decision = item.value("decision", "");
 					s.objective = item.value("objective", "");
 					s.compilationFailed = item.value("compilationFailed", false);
+					s.checkFailed = item.value("checkFailed", false);
 					s.state = item.at("state") == Step::Done ? Step::Done : item.at("state") == Step::Failed ? Step::Failed
 																											 : Step::Skipped;
 					t.plan.steps.push_back(std::move(s));

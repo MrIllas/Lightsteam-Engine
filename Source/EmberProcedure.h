@@ -3,5 +3,6 @@
 
 namespace Ember
 {
-	void CompileProcedure(Step& step);
+	bool ProcedureAction(std::string_view action);
+	void CompileProcedure(Step& step, const ToolGroups* selected);
 }

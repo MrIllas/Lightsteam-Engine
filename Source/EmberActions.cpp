@@ -2,6 +2,7 @@
 #include "EmberProcedure.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <set>
 #include <stdexcept>
 
@@ -10,8 +11,29 @@ namespace Ember
 	namespace
 	{
 		using namespace Access;
+
+		struct ToolGroup
+		{
+			const char* name;
+			const char* purpose;
+		};
+
+		constexpr ToolGroup catalogue[] = {
+			{"scene", "Scenes, hierarchy, object IDs, components, transforms and cameras"},
+			{"procedure", "Loops and math for repeated edits. Also select the commands used inside"},
+			{"physics", "Configure bodies, colliders and joints. Add components via scene"},
+			{"appearance", "Lights, materials, textures and shaders"},
+			{"assets", "Library, import, placement, mesh and material binding, move or delete"},
+			{"code", "C# API, scripts, documents, shader source, compilation and diagnostics"},
+			{"play", "Isolated Play, input, gameplay checks and console logs"},
+			{"view", "Screenshots and window visibility"},
+			{"project", "Settings, engine details and game export"},
+			{"chat", "Attachments, file delivery and conversations"},
+			{"research", "Manual, skills and read-only delegation. Also select groups for delegated reads"}};
+
 		struct Command
 		{
+			const char* group;
 			const char* name;
 			const char* arguments;
 			Permissions needs;
@@ -21,28 +43,33 @@ namespace Ember
 		// The same list describes the model's commands and enforces their minimum access.
 		constexpr auto simulation = Game | Code | Hierarchy | Inspector | Console;
 		constexpr Command commands[] = {
-			{"screenshot", "window (exact panel title), mode: window (default) or viewport (clean Scene or visible Game image including overlays). Visible Game shows the editor session, independent of background Play. Hidden Game previews omit runtime overlays. Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
-			{"deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
-			{"read_attachment", "id from this conversation only. Set follow_up true.", 0},
-			{"load_skill", "name: exact eligible automatic skill slug, before doing applicable work. Wait for instructions.", 0},
-			{"skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
-			{"investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. Allowed reads: hierarchy, inspect, assets, code_list, code_api, read_code, diagnostics, logs, search_docs. No edits or nested delegation.", 0},
-			{"search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
-			{"import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
+			{"view", "screenshot", "window (exact panel title), mode: window (default) or viewport (clean Scene or visible Game image including overlays). Visible Game shows the editor session, independent of background Play. Hidden Game previews omit runtime overlays. Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
+			{"chat", "deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
+			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
+			{"research", "load_skill", "name: exact eligible automatic skill slug, before doing applicable work. Wait for instructions.", 0},
+			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
+			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. No edits or nested delegation.", 0},
+			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
+			{"assets", "import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
 				"Move this file out of the Vault into the Library? Scripts and shaders may compile."},
-			{"window", "window, open:bool", 0},
-			{"scene_camera", "optional position:[x,y,z],target:[x,y,z]", Scene},
-			{"new_scene", "", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
-			{"open_scene", "path:Assets/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
-			{"save_scene", "optional path:Assets/*.sc", Scene},
-			{"game_state", "", simulation},
-			{"play", "optional frames:1..600, input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number}. States 1 down,2 held,3 up. Headless logic test.", simulation, "Compile and run the current scene in isolated background Play?"},
-			{"pause", "", simulation}, {"stop", "", Game},
-			{"resume", "optional frames:1..600, input as for play", simulation, "Resume isolated background Play?"},
-			{"tick", "optional frames:1..600, input as for play", simulation, "Execute one frame in isolated background Play?"},
-			{"hierarchy", "optional parent:UUID to list direct children, overview:bool for a small sample. Folders are editor-only paths relative to the real parent.", Hierarchy},
-			{"organize_object", "object,folder:array of folder names, [] for ungrouped. Only reorganize existing objects on request.", Hierarchy},
-			{"procedure", "steps: ordered local scene program, up to 4096 actions. Use for repeated edits. "
+			{"view", "window", "window, open:bool", 0},
+			{"scene", "scene_camera", "optional position:[x,y,z],target:[x,y,z]", Scene},
+			{"scene", "new_scene", "", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
+			{"scene", "open_scene", "path:Assets/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
+			{"scene", "save_scene", "optional path:Assets/*.sc", Scene},
+			{"play", "game_state", "", simulation},
+			{"play", "play", "optional frames:1..600, input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number}. States 1 down,2 held,3 up. Headless logic test. "
+				"For play, tick or resume supply checks:[{object:UUID,property:exists/active,expected:bool} or "
+				"{object:UUID,property:x/y/z/dx/dy/dz/distance,min:number and/or max:number}]. "
+				"1..12 checks, hierarchy activity, final world coordinates or signed axis changes or net displacement in metres over this command. "
+				"Bounds inclusive. Script errors since Play began fail the run. Example: checks:[{\"object\":\"UUID\",\"property\":\"dy\",\"min\":0.2}].",
+				simulation, "Compile and run the current scene in isolated background Play?"},
+			{"play", "pause", "", simulation}, {"play", "stop", "", Game},
+			{"play", "resume", "optional frames, input and checks as for play", simulation, "Resume isolated background Play?"},
+			{"play", "tick", "optional frames, input and checks as for play", simulation, "Advance isolated background Play?"},
+			{"scene", "hierarchy", "optional parent:UUID to list direct children, overview:bool for a small sample. Folders are editor-only paths relative to the real parent.", Hierarchy},
+			{"scene", "organize_object", "object,folder:array of folder names, [] for ungrouped. Only reorganize existing objects on request.", Hierarchy},
+			{"procedure", "procedure", "steps: ordered local scene program, up to 4096 actions. Use for repeated edits. "
 				"Statements: {let:name,value:expr}, {for:name,count:N,steps:[...]} (0..N-1), {if:expr,steps:[...]}, "
 				"{action,args,as?:name}. Refer to variables or newly created objects as $name. Expressions are literals, "
 				"arrays, or single-key objects with operand arrays: + - * / % == != < <= > >= concat. "
@@ -54,69 +81,67 @@ namespace Ember
 				"Quaternions [x,y,z,w] via FromEulerXYZ(vec) RotateAxisAngle(axis,angle) RotateFromTo(a,b). "
 				"Rotate(q,v) QuatMul QuatInverse Slerp(a,b,t) ToEulerXYZ(q). Use RadToDeg on Euler vectors for transform.rotation. "
 				"3x4 matrices via FromTRS(pos,q,scale). MatMul Inverse TransformPos(m,v) TransformDir(m,v). "
-				"Allowed: create_object, duplicate_object, place_model (as binds object ID), rename_object, reparent_object, organize_object, "
-				"transform, set_active, add_component, physics, bind_asset (mesh/material), camera, light, scene_lighting. "
-				"Requires each command's windows. Returns checked counts and position bounds. Example args: "
-				R"({"steps":[{"for":"i","count":8,"steps":[{"action":"create_object","args":{"kind":"mesh","folder":["Layout"],"name":{"concat":["Item","$i"]}},"as":"o"},{"action":"transform","args":{"object":"$o","position":[{"*":["$i",2]},0,0]}}]}]})", 0},
-			{"create_object", "name, optional kind:empty/spatial/mesh/camera/light,parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders", Hierarchy},
-			{"select_object", "object", Hierarchy},
-			{"rename_object", "object,name", Hierarchy},
-			{"duplicate_object", "object", Hierarchy},
-			{"reparent_object", "object,parent. Preserves world pose", Hierarchy},
-			{"delete_object", "object", Hierarchy, "Delete this object and all of its children?"},
-			{"transform", "object, optional position/rotation/scale:[x,y,z] local metres and degrees", Scene | Inspector},
-			{"inspect", "object", Inspector},
-			{"set_active", "object, optional component, active:bool", Inspector},
-			{"add_component", "object,component:transform/camera/mesh/light/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"
+				"Requires each command's windows. Returns checked counts and position bounds. Bind only meshes or materials. "
+				"Center a row with (index-(count-1)/2)*pitch. For rings use angle=Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)].", 0},
+			{"scene", "create_object", "name, optional kind:empty/spatial/mesh/camera/light,parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders", Hierarchy},
+			{"scene", "select_object", "object", Hierarchy},
+			{"scene", "rename_object", "object,name", Hierarchy},
+			{"scene", "duplicate_object", "object", Hierarchy},
+			{"scene", "reparent_object", "object,parent. Preserves world pose", Hierarchy},
+			{"scene", "delete_object", "object", Hierarchy, "Delete this object and all of its children?"},
+			{"scene", "transform", "object, optional position/rotation/scale:[x,y,z] local metres and degrees", Scene | Inspector},
+			{"scene", "inspect", "object", Inspector},
+			{"scene", "set_active", "object, optional component, active:bool", Inspector},
+			{"scene", "add_component", "object,component:transform/camera/mesh/light/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"
 				"FixedJoint/HingeJoint/SliderJoint/DistanceJoint/BallJoint. Colliders without a rigidbody are static.", Inspector},
-			{"physics", "object,component:a physics component above, instance if it has several, plus settings to change as fields. "
-				"Returns every setting, as does add_component. constraints sums 1,2,4 to lock position X,Y,Z and 8,16,32 for rotation. "
+			{"physics", "physics", "object,component:existing physics component, instance if it has several, plus settings to change as fields. "
+				"Returns every setting. constraints sums 1,2,4 to lock position X,Y,Z and 8,16,32 for rotation. "
 				"connected takes an object ID or world.", Inspector},
-			{"remove_component", "object,component, optional instance", Inspector, "Remove this component?"},
-			{"camera", "object, optional fov,near,far", Inspector},
-			{"light", "object, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
-			{"scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
-			{"bind_asset", "object,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
-			{"shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
-			{"material", "object or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
+			{"scene", "remove_component", "object,component, optional instance", Inspector, "Remove this component?"},
+			{"scene", "camera", "object, optional fov,near,far", Inspector},
+			{"appearance", "light", "object, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
+			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
+			{"assets", "bind_asset", "object,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
+			{"appearance", "shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
+			{"appearance", "material", "object or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
 				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Saves the shared asset and returns its values. Without changes it only reads.", Inspector | Library},
-			{"attach_script", "object,type:compiled class", Inspector | Code},
-			{"script_field", "instance,field,value (omit value to reset)", Inspector | Code},
-			{"script_enabled", "instance,enabled:bool", Inspector | Code},
-			{"remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
-			{"assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
-			{"create_folder", "path", Library},
-			{"create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
-			{"texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
-			{"import_asset", "source:absolute local .fbx/.png/.dds/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
+			{"code", "attach_script", "object,type:compiled class", Inspector | Code},
+			{"code", "script_field", "instance,field,value (omit value to reset)", Inspector | Code},
+			{"code", "script_enabled", "instance,enabled:bool", Inspector | Code},
+			{"code", "remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
+			{"assets", "assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
+			{"assets", "create_folder", "path", Library},
+			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
+			{"appearance", "texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
+			{"assets", "import_asset", "source:absolute local .fbx/.png/.dds/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
-			{"place_model", "path:Assets/*.fbx, optional name,parent,folder:[names]", Library | Scene | Hierarchy},
-			{"move_asset", "path,to (same file extension)", Library},
-			{"delete_asset", "path, optional reason", Library, "Move this asset to Pending Deletions? References will appear as missing."},
-			{"code_list", "optional search", Code},
-			{"code_api", "optional search: type, member or Type.Member. Exact names first. Omit to list types.", Code},
-			{"read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
-			{"create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
-			{"create_json", "path:Assets/*.json, optional text (defaults to an empty object)", Code | Library},
-			{"create_text", "path:Assets/*.txt, optional text", Code | Library, "Create this text file?"},
-			{"create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
-			{"create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first)", Code | Library, "Create and compile this shader?"},
-			{"edit_code", "path,text:complete source,revision from read_code", Code},
-			{"save_code", "path", Code},
-			{"publish_scripts", "Only if explicitly needed for the live editor, attaching new behaviours or export", Code,
+			{"assets", "place_model", "path:Assets/*.fbx, optional name,parent,folder:[names]", Library | Scene | Hierarchy},
+			{"assets", "move_asset", "path,to (same file extension)", Library},
+			{"assets", "delete_asset", "path, include a short reason for the project activity log", Library, "Move this asset to Pending Deletions? References will appear as missing."},
+			{"code", "code_list", "optional search", Code},
+			{"code", "code_api", "optional search: type, member or Type.Member. Exact names first. Omit to list types.", Code},
+			{"code", "read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
+			{"code", "create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
+			{"code", "create_json", "path:Assets/*.json, optional text (defaults to an empty object)", Code | Library},
+			{"code", "create_text", "path:Assets/*.txt, optional text", Code | Library, "Create this text file?"},
+			{"code", "create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
+			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first)", Code | Library, "Create and compile this shader?"},
+			{"code", "edit_code", "path,text:complete source,revision from read_code", Code},
+			{"code", "save_code", "path", Code},
+			{"code", "publish_scripts", "After saving new behaviours, publish once before attaching. Only for live editor use or export. Never for tests alone.", Code,
 				"Compile and load all current C# scripts into the editor? Project code can run with your Windows account permissions."},
-			{"compile", "optional path for a shader, otherwise C#", Code, "Compile this shader or check C# in isolation? Code may run during compilation."},
-			{"diagnostics", "", Code},
-			{"logs", "optional search,limit", Console},
-			{"log_filter", "optional error,warning,success,engine:bool", Console},
-			{"clear_logs", "", Console, "Clear the Console?"},
-			{"chats", "", Chat}, {"new_chat", "", Chat},
-			{"rename_chat", "id,name", Chat}, {"pin_chat", "id,pinned:bool", Chat},
-			{"delete_chat", "id", Chat, "Delete this conversation?"},
-			{"configuration", "optional theme:0..3,vsync:bool,fps:1..240,wireframe:bool", Configuration},
-			{"project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed,layers,gravity:[x,y,z],ignoredCollisions:[[layer,layer]]},symbols,include,disabledScenes", Project},
-			{"build", "Export saved content. Use play for a separate isolated test.", Project | Code, "Export a game build using the published scripts?"},
-			{"about", "", About}};
+			{"code", "compile", "optional path for a shader, otherwise C#", Code, "Compile this shader or check C# in isolation? Code may run during compilation."},
+			{"code", "diagnostics", "", Code},
+			{"play", "logs", "optional search,limit", Console},
+			{"play", "log_filter", "optional error,warning,success,engine:bool", Console},
+			{"play", "clear_logs", "", Console, "Clear the Console?"},
+			{"chat", "chats", "", Chat}, {"chat", "new_chat", "", Chat},
+			{"chat", "rename_chat", "id,name", Chat}, {"chat", "pin_chat", "id,pinned:bool", Chat},
+			{"chat", "delete_chat", "id", Chat, "Delete this conversation?"},
+			{"project", "configuration", "optional theme:0..3,vsync:bool,fps:1..240,wireframe:bool", Configuration},
+			{"project", "project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed,layers,gravity:[x,y,z],ignoredCollisions:[[layer,layer]]},symbols,include,disabledScenes", Project},
+			{"project", "build", "Export saved content. Use play for a separate isolated test.", Project | Code, "Export a game build using the published scripts?"},
+			{"project", "about", "", About}};
 
 		std::string Lower(std::string_view value)
 		{
@@ -325,10 +350,70 @@ namespace Ember
 		return text;
 	}
 
-	Tool PlanTool()
+	bool Step::ChecksGameplay() const
+	{
+		return (action == "play" || action == "tick" || action == "resume") && args.contains("checks");
+	}
+
+	const char* Step::PlayVerdict() const
+	{
+		if (state == Done) return "Passed";
+		if (state == Failed && checkFailed) return "Failed";
+		return "Unverified";
+	}
+
+	Tool DiscoveryTool(const ToolGroups& selected)
+	{
+		std::string description = "Call alone with all needed groups together. Their commands become available next request for this task.";
+		Json names = Json::array();
+		for (const auto& group : catalogue)
+		{
+			if (selected.contains(group.name)) continue;
+			names.push_back(group.name);
+			description.append("\n").append(group.name).append(" - ").append(group.purpose);
+		}
+		if (names.empty()) return {};
+		Json groups = {{"type", "array"}, {"items", {{"type", "string"}, {"enum", names}}}};
+		return {"discover_tools", std::move(description), {{"type", "object"}, {"required", {"groups"}}, {"properties", {{"groups", groups}}}}};
+	}
+
+	ToolGroups SavedToolGroups(const Json& groups)
+	{
+		ToolGroups selected;
+		if (!groups.is_array()) return selected;
+		for (const auto& group : catalogue)
+		{
+			if (std::ranges::contains(groups, group.name)) selected.insert(group.name);
+		}
+		return selected;
+	}
+
+	void DiscoverTools(ToolGroups& selected, const Json& arguments)
+	{
+		const auto& names = RequireField(arguments, "groups", "array", "discover_tools");
+		auto additions = SavedToolGroups(names);
+		if (arguments.size() != 1 || names.empty() || additions.size() != names.size())
+		{
+			throw InvalidReply("Use discover_tools with a nonempty groups array of distinct listed names only.");
+		}
+		for (const auto& name : additions)
+		{
+			if (selected.contains(name)) throw InvalidReply("Select only additional groups from discover_tools.");
+		}
+		selected.merge(additions);
+	}
+
+	static bool ResearchRead(std::string_view action)
+	{
+		constexpr std::string_view allowed[] = {"hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
+			"read_code", "diagnostics", "logs", "search_docs"};
+		return std::ranges::contains(allowed, action);
+	}
+
+	Tool PlanTool(const ToolGroups& selected)
 	{
 		std::string description =
-			"Use for editor tasks and chat files. Chat-only deliver_file needs no windows. "
+			"Use only listed commands, including inside loops and delegated reads. "
 			"Declare ALL windows needed for the entire task, including later steps. "
 			"Return one ordered batch. Set follow_up true for reads, changes needing verification and further planning. "
 			"Check whether an API targets Scene or Game before editing. "
@@ -343,14 +428,34 @@ namespace Ember
 		}
 		description += "\nCommands with args:";
 		Json names = Json::array();
+		std::string operations, reads;
 		for (auto cmd : commands)
 		{
+			if (!selected.contains(cmd.group)) continue;
+			if (ProcedureAction(cmd.name)) operations.append(" ").append(cmd.name);
+			if (ResearchRead(cmd.name)) reads.append(" ").append(cmd.name);
 			names.push_back(cmd.name);
 			description.append("\n").append(cmd.name).append(" ").append(cmd.arguments);
 			for (auto panel : panels)
 			{
 				if (panel.bit & cmd.needs) description.append(" [").append(panel.title).append("]");
 			}
+		}
+		if (selected.contains("research")) description += "\nAllowed investigate reads:" + reads;
+		if (selected.contains("play")) description += "\nUse hierarchy UUIDs, realistic inputs and frame counts. Tick or resume with checks for later phases.";
+		if (selected.contains("procedure"))
+		{
+			description += "\nAllowed procedure actions:" + operations;
+			if (selected.contains("scene"))
+			{
+				description += "\nUse one procedure with loops for repeated edits. Give repeated creations a folder path or functional parent. "
+					"Use folder:[] for intentional scene roots. Example args: "
+					R"({"steps":[{"for":"i","count":8,"steps":[{"action":"create_object","args":{"kind":"mesh","folder":["Layout"],"name":{"concat":["Item","$i"]}},"as":"o"},{"action":"transform","args":{"object":"$o","position":[{"*":["$i",2]},0,0]}}]}]})";
+			}
+		}
+		if (selected.contains("scene") && selected.contains("assets"))
+		{
+			description += "\nMesh nodes have a default material. For unit boxes create_object kind mesh then bind_asset component mesh asset Packages/Primitives/cube.fbx.";
 		}
 		Json step = {{"type", "object"}, {"required", {"action", "args"}}, {"properties", {{"action", {{"type", "string"}, {"enum", names}}}, {"args", {{"type", "object"}}}}}};
 		return {"engine_plan", std::move(description), {{"type", "object"}, {"required", {"windows", "steps", "follow_up"}}, {"properties", {{"windows", {{"type", "array"}, {"items", {{"type", "string"}, {"enum", titles}}}}}, {"steps", {{"type", "array"}, {"items", step}}}, {"follow_up", {{"type", "boolean"}}}}}}};
@@ -378,8 +483,86 @@ namespace Ember
 		}
 	}
 
+	static void ValidatePlayInput(const Json& input, const std::string& path)
+	{
+		for (const auto& [key, value] : input.items())
+		{
+			if (key == "wheel" && value.is_number()) continue;
+			if (key == "pointer" || key == "motion")
+			{
+				if (value.is_array() && value.size() == 2 && value[0].is_number() && value[1].is_number()) continue;
+				throw InvalidReply(path + "." + key + " expected two numbers.");
+			}
+			if ((key != "key" && key != "mouse") || !value.is_object())
+			{
+				throw InvalidReply(path + " expected key or mouse state maps, pointer, motion or wheel.");
+			}
+			const int last = key == "key" ? 511 : 5;
+			for (const auto& [code, state] : value.items())
+			{
+				if (code.empty() || code.size() > 3 || code.front() == '0' || code.find_first_not_of("0123456789") != std::string::npos ||
+					std::stoi(code) > last || !state.is_number_integer() || state < 0 || state > 3)
+				{
+					throw InvalidReply(path + "." + key + " expected numeric codes 1.." + std::to_string(last) + " with states 0..3.");
+				}
+			}
+		}
+	}
+
+	static void ValidatePlayChecks(const Json& args, const std::string& path)
+	{
+		const auto& checks = RequireField(args, "checks", "array", path);
+		if (checks.empty() || checks.size() > 12) throw InvalidReply(path + ".checks expected 1 to 12 checks.");
+		if (args.size() != 1 + args.count("frames") + args.count("input"))
+		{
+			throw InvalidReply(path + " expected only frames, input and checks.");
+		}
+		if (args.contains("frames"))
+		{
+			const auto& frames = RequireField(args, "frames", "integer", path);
+			if (frames < 1 || frames > 600) throw InvalidReply(path + ".frames expected 1 to 600 frames.");
+		}
+		if (args.contains("input")) ValidatePlayInput(RequireField(args, "input", "object", path), path + ".input");
+		for (size_t i = 0; i < checks.size(); ++i)
+		{
+			const auto& check = checks[i];
+			const auto where = path + ".checks[" + std::to_string(i) + "]";
+			const auto& id = RequireField(check, "object", "string", where).get_ref<const std::string&>();
+			if (id.empty() || id.size() > 128 || id.find_first_of(" \t\r\n\0", 0, 5) != std::string::npos || SensitiveText(id))
+			{
+				throw InvalidReply(where + ".object expected a UUID from hierarchy or game_state.");
+			}
+			const auto property = RequireField(check, "property", "string", where).get<std::string>();
+			if (property == "exists" || property == "active")
+			{
+				RequireField(check, "expected", "boolean", where);
+				if (check.size() != 3) throw InvalidReply(where + " expected only object, property and expected.");
+				continue;
+			}
+			constexpr std::string_view measures[] = {"x", "y", "z", "dx", "dy", "dz", "distance"};
+			if (!std::ranges::contains(measures, property))
+			{
+				throw InvalidReply(where + ".property expected exists, active, x, y, z, dx, dy, dz or distance.");
+			}
+			const size_t bounds = check.count("min") + check.count("max");
+			if (!bounds || check.size() != 2 + bounds) throw InvalidReply(where + " expected object, property and min or max or both.");
+			for (auto key : {"min", "max"})
+			{
+				if (!check.contains(key)) continue;
+				const auto& limit = check.at(key);
+				if (!limit.is_number() || !std::isfinite(limit.get<double>())) throw InvalidReply(where + "." + key + " expected a finite number.");
+			}
+			if (bounds == 2 && check.at("min") > check.at("max")) throw InvalidReply(where + ".min exceeds max.");
+		}
+	}
+
 	static void ValidateArgs(const std::string& action, const Json& args, const std::string& path)
 	{
+		if (args.contains("checks"))
+		{
+			if (action != "play" && action != "tick" && action != "resume") throw InvalidReply(path + ".checks requires play, tick or resume.");
+			ValidatePlayChecks(args, path);
+		}
 		auto need = [&](const char* key, const char* type = "string") { RequireField(args, key, type, path); };
 		auto optional = [&](const char* key, const char* type = "string")
 		{
@@ -483,7 +666,18 @@ namespace Ember
 		if (action == "investigate") need("assignments", "array");
 	}
 
-	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls)
+	static const Command& RequireCommand(const std::string& action, const ToolGroups* selected, const std::string& path)
+	{
+		auto cmd = std::ranges::find(commands, action, &Command::name);
+		if (cmd == std::end(commands)) throw InvalidReply(path + ".action expected a listed editor command.");
+		if (selected && !selected->contains(cmd->group))
+		{
+			throw InvalidReply(path + " requires discover_tools with group " + cmd->group + " first. Call it alone, then resubmit the batch.");
+		}
+		return *cmd;
+	}
+
+	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected)
 	{
 		// Validate the entire batch before making the first step executable.
 		std::vector<Step> batch;
@@ -495,7 +689,7 @@ namespace Ember
 		for (const auto& call : calls)
 		{
 			auto tool = "Tool: engine_plan #" + std::to_string(++number);
-			if (call.name != "engine_plan") throw InvalidReply("Unknown tool. Use engine_plan or task_checklist.");
+			if (call.name != "engine_plan") throw InvalidReply("Unknown tool. Use only the supplied tools.");
 			const auto& input = call.arguments;
 			const auto& steps = RequireField(input, "steps", "array", tool);
 			const auto& windows = RequireField(input, "windows", "array", tool);
@@ -513,22 +707,21 @@ namespace Ember
 				const auto& item = steps[i];
 				auto action = RequireField(item, "action", "string", path).get<std::string>();
 				if (action == "set_permissions" || action == "approve") throw EditorIssue(path + " cannot change permissions or approve actions.");
-				auto cmd = std::ranges::find(commands, action, &Command::name);
-				if (cmd == std::end(commands)) throw InvalidReply(path + ".action expected a listed editor command.");
+				const auto& cmd = RequireCommand(action, selected, path);
 				path = tool + "\nStep: " + std::to_string(i + 1) + "\nAction: " + action + "\nField: steps[" + std::to_string(i) + "]";
 				Step step{action, RequireField(item, "args", "object", path)};
 				NormalizeApiSearch(action, step.args);
 				ValidateArgs(action, step.args, path + ".args");
-				step.approval = cmd->approval;
-				step.needs = cmd->needs;
+				step.approval = cmd.approval;
+				step.needs = cmd.needs;
 				if (action == "procedure")
 				{
-					CompileProcedure(step);
+					CompileProcedure(step, selected);
 					localActions += step.operations.size();
 					if (localActions > 4096) throw InvalidReply("Limit procedures to 4096 actions per plan.");
 					follow = true;
 				}
-				if (step.action == "search_docs" || step.action == "load_skill" || step.action == "skill_file") follow = true;
+				if (step.action == "search_docs" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
 				if (step.action == "investigate")
 				{
 					follow = true;
@@ -549,15 +742,15 @@ namespace Ember
 							auto& read = reads[r];
 							auto where = entry + ".reads[" + std::to_string(r) + "]";
 							auto op = RequireField(read, "action", "string", where).get<std::string>();
-							constexpr std::string_view allowed[] = {"hierarchy", "inspect", "assets", "shaders", "code_list", "code_api", "read_code", "diagnostics", "logs", "search_docs"};
-							if (!std::ranges::contains(allowed, op))
+							if (!ResearchRead(op))
 							{
 								throw EditorIssue(where + ".action is outside the subagent read-only allowlist.");
 							}
+							const auto& readCommand = RequireCommand(op, selected, where);
 							RequireField(read, "args", "object", where);
 							NormalizeApiSearch(op, read.at("args"));
 							ValidateArgs(op, read.at("args"), where + ".args");
-							step.needs |= std::ranges::find(commands, op, &Command::name)->needs;
+							step.needs |= readCommand.needs;
 						}
 					}
 				}

@@ -109,6 +109,7 @@
     <ClCompile Include="EmberUsage.cpp" />
     <ClCompile Include="EmberUsagePanel.cpp" />
     <ClCompile Include="EmberBackground.cpp" />
+    <ClCompile Include="EmberPlayChecks.cpp" />
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberMaterials.cpp" />
     <ClCompile Include="EmberPhysics.cpp" />
@@ -156,6 +157,7 @@
     <ClInclude Include="EmberSkillUI.h" />
     <ClInclude Include="EmberChat.h" />
     <ClInclude Include="EmberActions.h" />
+    <ClInclude Include="EmberPlayChecks.h" />
     <ClInclude Include="EmberProcedure.h" />
     <ClInclude Include="EmberGuidance.h" />
     <ClInclude Include="EmberContext.h" />

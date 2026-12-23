@@ -288,6 +288,7 @@ namespace
 			: active && turn.queuedForEditor												? "Queued"
 			: active																		? "Running"
 																							: "Pending";
+		if (step.ChecksGameplay() && (step.state == Step::Done || step.state == Step::Failed)) status = step.PlayVerdict();
 		ImGui::PushID(int(i));
 		const bool open = ImGui::TreeNodeEx("step", ImGuiTreeNodeFlags_SpanAvailWidth, "%s   %s", status, ActionName(step).c_str());
 		toggled |= ImGui::IsItemToggledOpen();
@@ -326,17 +327,19 @@ namespace
 	{
 		auto& steps = turn.plan.steps;
 		auto name = GetCategory(steps[first]);
-		size_t failed = 0, skipped = 0, agents = 0;
+		size_t failed = 0, skipped = 0, unverified = 0, passed = 0;
 		std::set<std::string> files;
 		for (auto i = first; i < end; ++i)
 		{
 			auto& step = steps[i];
-			failed += step.state == Step::Failed;
+			if (step.ChecksGameplay() && step.state == Step::Failed && !step.checkFailed) ++unverified;
+			else if (step.state == Step::Failed) ++failed;
+			if (step.ChecksGameplay() && step.state == Step::Done) ++passed;
 			skipped += step.state == Step::Skipped;
 			if (name == "File edits" && step.args.contains("path")) files.insert(step.args.at("path").dump());
 		}
 		std::string title(name);
-		if (!failed && !skipped)
+		if (!failed && !skipped && !unverified)
 		{
 			if (name == "Files and APIs") title = "Explored files and APIs";
 			if (name == "Project inspection") title = "Inspected the project";
@@ -357,6 +360,7 @@ namespace
 			}
 			if (name == "Research")
 			{
+				size_t agents = 0;
 				for (auto& child : turn.research)
 				{
 					if (child.step >= first && child.step < end) ++agents;
@@ -365,6 +369,8 @@ namespace
 			}
 		}
 		if (end - first > 1) title += std::format("  ·  {} actions", end - first);
+		if (passed) title += std::format("  ·  {} passed", passed);
+		if (unverified) title += std::format("  ·  {} unverified", unverified);
 		if (failed) title += std::format("  ·  {} failed", failed);
 		if (skipped) title += std::format("  ·  {} skipped", skipped);
 		return title;
@@ -372,6 +378,16 @@ namespace
 
 	void DrawActivity(const Ember::Turn& turn, Ember::Verbosity view, bool busy, bool& toggled)
 	{
+		if (!turn.toolGroups.empty() && view != Ember::Verbosity::Conversation)
+		{
+			std::string groups;
+			for (const auto& group : turn.toolGroups)
+			{
+				if (!groups.empty()) groups += ", ";
+				groups += group;
+			}
+			ImGui::TextWrapped("Tool groups: %s", groups.c_str());
+		}
 		auto& plan = turn.plan;
 		auto& steps = plan.steps;
 		if (steps.empty()) return;
@@ -415,11 +431,18 @@ namespace
 				ImGui::PopID();
 			}
 		}
+		if (view == Ember::Verbosity::Conversation)
+		{
+			for (size_t i = 0; i < plan.next; ++i)
+			{
+				if (steps[i].ChecksGameplay()) DrawStep(turn, i, false, toggled);
+			}
+		}
 		if (view == Ember::Verbosity::Detailed || (turn.archived && turn.archived->state == Ember::Checklist::Complete)) return;
 		for (size_t i = 0; i < plan.next; ++i)
 		{
 			auto& step = steps[i];
-			if (step.state != Step::Failed) continue;
+			if (step.state != Step::Failed || step.ChecksGameplay()) continue;
 			const auto retry = [&](const Step& later)
 			{
 				if (later.state != Step::Done || step.action != later.action) return false;

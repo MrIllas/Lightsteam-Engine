@@ -96,6 +96,7 @@ namespace Ember
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
 		SkillPins skills;
+		ToolGroups toolGroups;
 		std::set<std::string> excluded;
 		std::vector<Research> research;
 		std::string skillWarning;
@@ -188,7 +189,8 @@ namespace Ember
 		void Report(const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
 		void LabelModel(Turn& turn) const;
 		bool CheckAccess(Conversation& chat);
-		void SendRequest(Conversation& chat);
+		void SendRequest(Conversation& chat, Request* discovery = nullptr);
+		bool PrepareRequest(Conversation& chat, Request& request);
 		Job Dispatch(Conversation& chat, Request request);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
 		void Recovered(const Request& request);
@@ -200,6 +202,7 @@ namespace Ember
 		bool Investigate(Conversation& chat, Step& step);
 		void AddReferences(Request& request, Conversation& chat);
 		void TaskTurn(Conversation& chat, bool resume);
+		bool CheckTaskScene(Checklist& task);
 		void Archive(Conversation& chat, Checklist::State state);
 		void UpdateTask(Conversation& chat, const Json& update, bool hasActions);
 		void RecordAction(Conversation& chat, const Step& step);
@@ -223,6 +226,7 @@ namespace Ember
 	bool RepeatsResearch(const Conversation& chat, size_t first);
 	std::string ResearchRecord(const Conversation& chat, size_t firstTurn, size_t count);
 	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile);
+	void CompactHistory(Request& request, const Conversation& chat, const Profile& profile);
 	Json SaveChecklist(const Checklist& task);
 	Checklist ReadChecklist(const Json& data);
 }

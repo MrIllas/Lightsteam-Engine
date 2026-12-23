@@ -33,6 +33,7 @@ namespace Scripts
 	namespace
 	{
 		Application* app = nullptr;
+		size_t errorCount = 0;
 		std::thread::id thread;
 		std::vector<std::unique_ptr<GameObject>> created;
 		std::vector<std::pair<std::string, std::string>> parents;
@@ -260,6 +261,7 @@ namespace Scripts
 				else if (key == "warning") level = LOG_TYPE::ATTENTION;
 				else if (key == "success") level = LOG_TYPE::SUCCESS;
 				else if (key == "print") level = LOG_TYPE::NONE;
+				if (level == LOG_TYPE::ERRO) ++errorCount;
 				LOG_GAME(level, "%s", text.c_str());
 				if (messages.size() >= 256) messages.erase(messages.begin());
 				auto message = r;
@@ -880,6 +882,11 @@ namespace Scripts
 		return app != nullptr && !editFields;
 	}
 
+	size_t ErrorCount()
+	{
+		return errorCount;
+	}
+
 	void ClosePreview()
 	{
 		if (previewAssembly.empty()) return;
@@ -951,6 +958,7 @@ namespace Scripts
 	void Start(Application& instance, const std::filesystem::path& assembly)
 	{
 		ClosePreview();
+		errorCount = 0;
 		messages = Json::array();
 		Physics::Clear();
 		Physics::Configure(PlayerAPI::GetSettings());

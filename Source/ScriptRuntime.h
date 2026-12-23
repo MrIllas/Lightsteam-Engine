@@ -24,6 +24,7 @@ namespace Scripts
 	void Stop();
 	void Step(float delta, bool tick = false);
 	bool Running();
+	size_t ErrorCount();
 	extern const Json* syntheticInput;
 	extern bool gameFocused;
 	extern Json messages;

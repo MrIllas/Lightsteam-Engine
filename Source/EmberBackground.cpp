@@ -15,6 +15,7 @@
 #include "Authoring.h"
 #include "EmberGuidance.h"
 #include "EmberPhysics.h"
+#include "EmberPlayChecks.h"
 #include "LSUUID.h"
 #include <windows.h>
 #include <aclapi.h>
@@ -219,10 +220,18 @@ namespace
 		return Json::parse(data);
 	}
 
+	Json SimulationSettings(const GameConfig& game)
+	{
+		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
+			{"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
+	}
+
 	struct Worker
 	{
 		uint64_t revision = 0;
 		std::string scene;
+		Json settings;
+		std::string meshes;
 		bool play = false;
 		std::atomic_bool finished = false;
 		std::mutex mutex;
@@ -357,7 +366,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (!workers->active.contains(id)) return {};
 		auto& worker = *workers->active.at(id);
 		if (!worker.play) return {};
-		if (worker.revision != Authoring::GetProject().Version() || worker.scene != Scripts::Snapshot(app->scene->Authored()).dump())
+		if (worker.revision != Authoring::GetProject().Version() || worker.scene != Scripts::Snapshot(app->scene->Authored()).dump() ||
+			worker.settings != SimulationSettings(projectSettings->settings.game))
 		{
 			throw std::runtime_error("Simulation is stale. Repeat Play before capturing.");
 		}
@@ -469,10 +479,10 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				{
 					auto data = Scripts::Snapshot(scene.Authored());
 					worker->scene = data.dump();
-					auto& game = projectSettings->settings.game;
-					command["viewport"] = {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
-						{"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
+					worker->settings = SimulationSettings(projectSettings->settings.game);
+					command["viewport"] = worker->settings;
 					command["meshes"] = EmberPhysics::DescribeMeshes(scene.Authored());
+					worker->meshes = command.at("meshes").dump();
 					command["scene"] = data;
 					command["path"] = scene.Path(true);
 				}
@@ -499,7 +509,16 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			output = std::exchange(worker.reply, Json{});
 		}
 		step.waitingFor.clear();
-		const bool stale = worker.revision != project.Version() || (worker.play && worker.scene != Scripts::Snapshot(scene.Authored()).dump());
+		bool stale = worker.revision != project.Version();
+		if (worker.play && !stale)
+		{
+			stale = worker.settings != SimulationSettings(projectSettings->settings.game) ||
+				worker.scene != Scripts::Snapshot(scene.Authored()).dump();
+			if (!stale && step.ChecksGameplay())
+			{
+				stale = worker.meshes != EmberPhysics::DescribeMeshes(scene.Authored()).dump();
+			}
+		}
 		if (worker.play && output.contains("render"))
 		{
 			worker.render = std::move(output["render"]);
@@ -573,6 +592,8 @@ int EmberWorkerMain()
 			if (app)
 			{
 				auto& args = request.at("args");
+				std::optional<Ember::PlayChecks> checks;
+				if (args.contains("checks")) checks.emplace(SceneProperties::Instance()->root, args.at("checks"));
 				if (action == "pause") GameTime::Pause();
 				if (action == "resume") GameTime::Unpause();
 				if (action == "play" || action == "tick" || action == "resume")
@@ -600,8 +621,9 @@ int EmberWorkerMain()
 				}
 				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Visible Game screenshots show the editor session. Hidden Game previews use simulated transforms and authored materials without runtime overlays. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
-					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages},
+					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"objects", Scripts::Snapshot(SceneProperties::Instance()->root)}};
+				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = Data::object();
 				auto* cameras = CameraProperties::Instance();
 				render["time"] = GameTime::GetGameTimeSinceStart();

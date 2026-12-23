@@ -127,6 +127,7 @@ namespace Ember
 		std::string feedback;
 		std::string automaticEffort;
 		bool subagent = false, expectsTool = false;
+		bool resumingPlan = false;
 		unsigned granted = 0;
 		std::vector<ContextItem> context; // Local estimates. Never sent.
 	};
