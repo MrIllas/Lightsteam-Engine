@@ -1,7 +1,8 @@
 #include "Application.h"
 #include "ScriptRuntime.h"
 #include "RuntimeObjects.h"
-#include "PhysicsQueries.h"
+#include "Physics.h"
+#include "PhysicsCommands.h"
 #include "PlayerAPI.h"
 #include "Gizmos/Gizmos.h"
 #include "ModuleScene.h"
@@ -137,7 +138,7 @@ namespace Scripts
 		void Discard()
 		{
 			PlayerAPI::SceneChanged();
-			PhysicsQueries::Invalidate();
+			Physics::Clear();
 			firstByName.clear();
 			handles.clear();
 			slots.clear();
@@ -153,7 +154,7 @@ namespace Scripts
 		void Commit()
 		{
 			firstByName.clear();
-			PhysicsQueries::Invalidate();
+			Physics::Invalidate();
 			for (auto& item : created)
 			{
 				Root()->AddChildren(item.release());
@@ -174,7 +175,7 @@ namespace Scripts
 				Json ids = Json::array();
 				Visit(object, [&](auto o) { ids.push_back(o->uuid); });
 				Invoke({{"op", "remove"}, {"ids", ids}});
-				PhysicsQueries::Invalidate();
+				Physics::Invalidate();
 				firstByName.clear();
 				UnregisterTree(object);
 				object->parent->RemoveChildren(object);
@@ -250,7 +251,7 @@ namespace Scripts
 			auto op = r.at("op").get<std::string>(), id = r.at("id").get<std::string>(), key = r.at("key").get<std::string>();
 			auto& value = r.at("value");
 			bool set = !value.is_null();
-			if (set && (op == "enabled" || op == "collider" || op == "colliders" || op == "mesh" || op == "active" || op == "addComponent" || op == "removeComponent" || op == "layer")) PhysicsQueries::Invalidate();
+			if (set && (op == "enabled" || op == "mesh" || op == "active" || op == "addComponent" || op == "removeComponent" || PhysicsCommands::Changes(op))) Physics::Invalidate();
 			if (op == "log" || op == "fault")
 			{
 				auto text = op == "log" ? value.get<std::string>() : id + " / " + key + " / " + value.at("phase").get<std::string>() + " " + value.at("message").get<std::string>();
@@ -298,7 +299,7 @@ namespace Scripts
 			{
 				if (op == "gizmoEdit")
 				{
-					PhysicsQueries::Invalidate();
+					Physics::Invalidate();
 					if (!Gizmos::Detail::view.submitted) return false;
 					auto owner = Resolve(id);
 					auto t = owner ? owner->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
@@ -326,21 +327,20 @@ namespace Scripts
 					}
 					return true;
 				}
-				if ((set && op != "key" && op != "mouse" && op != "projection" && op != "cast") || (op == "player" && key == "quit") || op == "create" || op == "destroy" ||
+				if ((set && op != "key" && op != "mouse" && op != "projection" && !(op == "ignoreLayers" && value.size() == 2)) || (op == "player" && key == "quit") || op == "create" || op == "destroy" ||
 					op == "load" || (op == "camera" && !id.empty()))
 				{
 					throw std::runtime_error("Scene changes are restricted during Edit gizmo callbacks");
 				}
 			}
 			Json result;
-			if (op == "layers" || op == "cast" || op == "findCollider")
+			if (PhysicsCommands::Handles(op) && PhysicsCommands::Process(r, result, Root(), nullptr))
 			{
-				PhysicsQueries::Process(r, result, Root(), nullptr);
-				if (op == "findCollider" && result.is_null())
+				if ((op == "findCollider" || op == "findJoint") && result.is_null())
 				{
 					for (auto& pending : created)
 					{
-						PhysicsQueries::Process(r, result, pending.get(), nullptr);
+						PhysicsCommands::Process(r, result, pending.get(), nullptr);
 						if (!result.is_null()) break;
 					}
 				}
@@ -528,9 +528,9 @@ namespace Scripts
 			{
 				return RuntimeObjects::ParseComponent(*o, op, key, value);
 			}
-			if (op == "layer" || op == "colliderEnabled" || op == "collider" || op == "colliders" || op == "meshBounds")
+			if (PhysicsCommands::Handles(op))
 			{
-				PhysicsQueries::Process(r, result, Root(), o);
+				PhysicsCommands::Process(r, result, Root(), o);
 				return result;
 			}
 			if (op == "eligible" || op == "activeHierarchy")
@@ -676,7 +676,7 @@ namespace Scripts
 			auto node = ObjectFor(handle);
 			auto t = node ? node->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 			if (!t || editFields) return 0;
-			if (write) PhysicsQueries::Invalidate();
+			if (write) Physics::Invalidate();
 			auto vec = [&](float3& v)
 			{
 				if (write) v = {values[0], values[1], values[2]};
@@ -755,12 +755,56 @@ namespace Scripts
 		{
 			try
 			{
-				return PhysicsQueries::Cast(Root(), *query, results);
+				return Physics::Cast(Root(), *query, results);
 			}
 			catch (...)
 			{
 				return -1;
 			}
+		}
+
+		int CastShape(const ShapeQuery* query, const RayResult** results) noexcept
+		{
+			try
+			{
+				return Physics::Cast(Root(), *query, results);
+			}
+			catch (...)
+			{
+				return -1;
+			}
+		}
+
+		int Body(uint64_t handle, int action, float* values) noexcept
+		{
+			try
+			{
+				auto* node = ObjectFor(handle);
+				return node && !editFields ? Physics::Control(Root(), node, BodyAction(action), values) : 0;
+			}
+			catch (...)
+			{
+				return 0;
+			}
+		}
+
+		int Simulate(int impulses, StepResult* result) noexcept
+		{
+			try
+			{
+				*result = Physics::Simulate(Root(), impulses != 0);
+				return 1;
+			}
+			catch (const std::exception& error)
+			{
+				LOG(LOG_TYPE::ERRO, "Physics step failed: %s", error.what());
+				return 0;
+			}
+		}
+
+		void Interpolate() noexcept
+		{
+			Physics::Interpolate(Root());
 		}
 
 		int Project(uint64_t handle, const char* token, int length, float* point)
@@ -771,9 +815,10 @@ namespace Scripts
 		bool UpdateFrame(float delta, bool tick, bool gizmos)
 		{
 			firstByName.clear();
-			PhysicsQueries::Invalidate();
+			Physics::Invalidate();
 			Frame f{};
 			f.delta = delta;
+			if (!gizmos) f.steps = Physics::BeginFrame(Root(), delta, tick);
 			f.elapsed = GameTime::GetGameTimeSinceStart();
 			f.tick = tick;
 			f.gameGizmos = gizmos;
@@ -813,7 +858,7 @@ namespace Scripts
 			return RunFrame(f);
 		}
 	}
-	const Api api{Dispatch, Lookup, Alive, Eligibility, Pose, Cast, Project};
+	const Api api{Dispatch, Lookup, Alive, Eligibility, Pose, Cast, Project, CastShape, Body, Simulate, Interpolate};
 
 	GameObject* Find(GameObject* o, const std::string& id)
 	{
@@ -886,7 +931,7 @@ namespace Scripts
 		thread = std::this_thread::get_id();
 		app = &instance;
 		firstByName.clear();
-		PhysicsQueries::Invalidate();
+		Physics::Invalidate();
 		editFields = &save;
 		try
 		{
@@ -907,6 +952,8 @@ namespace Scripts
 	{
 		ClosePreview();
 		messages = Json::array();
+		Physics::Clear();
+		Physics::Configure(PlayerAPI::GetSettings());
 		if (assembly.empty()) return;
 		app = &instance;
 		thread = std::this_thread::get_id();
@@ -1000,12 +1047,25 @@ namespace Scripts
 		Discard();
 		RuntimeMaterials::Reset();
 		PlayerAPI::Reset();
+		// Scripts change gravity and layer collisions for one session only.
+		Physics::Configure(PlayerAPI::GetSettings());
 		app = nullptr;
 		ending = false;
 	}
 	void Step(float delta, bool tick)
 	{
-		if (!app) return;
+		if (!app)
+		{
+			// Scenes without scripts still simulate.
+			Physics::Invalidate();
+			const int steps = Physics::BeginFrame(Root(), delta, tick);
+			for (int i = 0; i < steps; ++i)
+			{
+				Physics::Simulate(Root(), false);
+			}
+			Physics::Interpolate(Root());
+			return;
+		}
 		PlayerAPI::BeginFrame();
 		nextGameGizmos = UpdateFrame(delta, tick, false);
 		Commit();

@@ -23,6 +23,7 @@ public:
 	float4x4 GetLocalMatrix();
 	void SetWorldMatrix(float4x4 matrix);
 	Quat GetRotationAsQuat();
+	Quat GetWorldRotation();
 
 public:
 	float4x4 localTransform;

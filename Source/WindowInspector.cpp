@@ -11,7 +11,10 @@
 #include "ComponentTransform.h"
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
-#include "PhysicsQueries.h"
+#include "ComponentCharacterController.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
+#include "ComponentRigidbody.h"
 
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 
@@ -42,10 +45,10 @@ namespace
 	}
 
 	template<class Field>
-	void SharedNumber(const Selection& objects, const char* name, Field field, float low = -FLT_MAX, float high = FLT_MAX)
+	void SharedNumber(const Selection& objects, const char* name, Field field, float low = -FLT_MAX, float high = FLT_MAX, const char* unit = "%.3f")
 	{
 		float value = field(objects.front());
-		auto format = Mixed(objects, field) ? "-" : "%.3f";
+		auto format = Mixed(objects, field) ? "-" : unit;
 		if (ImGui::DragFloat(name, &value, .05f, low, high, format, ImGuiSliderFlags_AlwaysClamp))
 		{
 			for (auto* object : objects)
@@ -121,6 +124,9 @@ namespace
 			ImGui::SeparatorText(shape.c_str());
 			SharedToggle(objects, "Enabled", [&](GameObject* o) -> bool& { return item(o).enabled; });
 			SharedToggle(objects, "Trigger", [&](GameObject* o) -> bool& { return item(o).trigger; });
+			if (shape == "MeshCollider") SharedToggle(objects, "Convex", [&](GameObject* o) -> bool& { return item(o).convex; });
+			SharedNumber(objects, "Friction", [&](GameObject* o) -> float& { return item(o).friction; }, 0);
+			SharedNumber(objects, "Bounciness", [&](GameObject* o) -> float& { return item(o).bounciness; }, 0, 1);
 			if (shape != "MeshCollider")
 			{
 				SharedVector(objects, "Center", [&](GameObject* o) -> auto& { return item(o).center; });
@@ -139,6 +145,69 @@ namespace
 						}
 					}
 				}
+			}
+			ImGui::PopID();
+		}
+	}
+
+	void SharedRigidbody(const Selection& objects)
+	{
+		auto settings = [](GameObject* o) -> RigidbodySettings& { return o->GetComponent<ComponentRigidbody>(RIGIDBODY)->settings; };
+		SharedNumber(objects, "Mass", [&](GameObject* o) -> float& { return settings(o).mass; }, .0001f, 1e9f, "%.3f kg");
+		SharedNumber(objects, "Linear damping", [&](GameObject* o) -> float& { return settings(o).linearDamping; }, 0, 1e6f);
+		SharedNumber(objects, "Angular damping", [&](GameObject* o) -> float& { return settings(o).angularDamping; }, 0, 1e6f);
+		SharedToggle(objects, "Use gravity", [&](GameObject* o) -> bool& { return settings(o).useGravity; });
+		SharedToggle(objects, "Kinematic", [&](GameObject* o) -> bool& { return settings(o).isKinematic; });
+		SharedToggle(objects, "Interpolate", [&](GameObject* o) -> bool& { return settings(o).interpolate; });
+		SharedToggle(objects, "Continuous collision", [&](GameObject* o) -> bool& { return settings(o).continuous; });
+		constexpr const char* locks[] = {"Freeze position X", "Freeze position Y", "Freeze position Z", "Freeze rotation X", "Freeze rotation Y", "Freeze rotation Z"};
+		for (int i = 0; i < 6; ++i)
+		{
+			auto locked = [&](GameObject* o) { return (settings(o).constraints & (1 << i)) != 0; };
+			bool value = locked(objects.front());
+			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, Mixed(objects, locked));
+			const bool changed = ImGui::Checkbox(locks[i], &value);
+			ImGui::PopItemFlag();
+			if (!changed) continue;
+			for (auto* object : objects)
+			{
+				auto& constraints = settings(object).constraints;
+				constraints = value ? constraints | (1 << i) : constraints & ~(1 << i);
+			}
+		}
+	}
+
+	void SharedCharacters(const Selection& objects)
+	{
+		auto settings = [](GameObject* o) -> CharacterSettings& { return o->GetComponent<ComponentCharacterController>(CHARACTER_CONTROLLER)->settings; };
+		SharedVector(objects, "Center", [&](GameObject* o) -> auto& { return settings(o).center; });
+		SharedNumber(objects, "Radius", [&](GameObject* o) -> float& { return settings(o).radius; }, .0001f, 1e6f, "%.3f m");
+		SharedNumber(objects, "Height", [&](GameObject* o) -> float& { return settings(o).height; }, .0001f, 1e6f, "%.3f m");
+		SharedNumber(objects, "Slope limit", [&](GameObject* o) -> float& { return settings(o).slopeLimit; }, 0, 90, "%.0f deg");
+		SharedNumber(objects, "Step offset", [&](GameObject* o) -> float& { return settings(o).stepOffset; }, 0, 1e6f, "%.3f m");
+		SharedNumber(objects, "Push force", [&](GameObject* o) -> float& { return settings(o).pushForce; }, 0, 1e9f, "%.1f N");
+	}
+
+	void SharedJoints(const Selection& objects)
+	{
+		auto list = [](GameObject* o) -> auto& { return o->GetComponent<ComponentJoints>(JOINTS)->entries; };
+		for (size_t i = 0; i < list(objects.front()).size(); ++i)
+		{
+			auto& first = list(objects.front())[i];
+			if (!std::ranges::all_of(objects, [&](auto* o) { return list(o).size() > i && list(o)[i].shape == first.shape; })) continue;
+			auto item = [&](GameObject* o) -> auto& { return list(o)[i]; };
+			ImGui::PushID(int(i));
+			ImGui::SeparatorText(first.shape.c_str());
+			SharedToggle(objects, "Enabled", [&](GameObject* o) -> bool& { return item(o).enabled; });
+			SharedVector(objects, "Anchor", [&](GameObject* o) -> auto& { return item(o).anchor; });
+			SharedNumber(objects, "Break force", [&](GameObject* o) -> float& { return item(o).breakForce; }, 0, FLT_MAX, "%.1f N");
+			SharedToggle(objects, "Collide with connected object", [&](GameObject* o) -> bool& { return item(o).collideConnected; });
+			if (first.HasAxis()) SharedToggle(objects, "Use limits", [&](GameObject* o) -> bool& { return item(o).useLimits; });
+			if (first.HasMotor())
+			{
+				SharedToggle(objects, "Use motor", [&](GameObject* o) -> bool& { return item(o).useMotor; });
+				SharedNumber(objects, "Motor speed", [&](GameObject* o) -> float& { return item(o).motorSpeed; }, -1e9f, 1e9f);
+				SharedNumber(objects, first.shape == "HingeJoint" ? "Motor torque" : "Motor force", [&](GameObject* o) -> float& { return item(o).motorForce; }, 0, 1e9f);
 			}
 			ImGui::PopID();
 		}
@@ -209,6 +278,9 @@ namespace
 			}
 			if (type == LIGHT) SharedLights(objects);
 			if (type == COLLIDERS) SharedColliders(objects);
+			if (type == RIGIDBODY) SharedRigidbody(objects);
+			if (type == CHARACTER_CONTROLLER) SharedCharacters(objects);
+			if (type == JOINTS) SharedJoints(objects);
 			if (type == SCRIPT) ScriptUI::SharedFields(ScriptUI::Scene(), objects);
 			if (type == MESH_RENDERER)
 			{
@@ -227,6 +299,30 @@ namespace
 	}
 }
 
+namespace
+{
+	void PhysicsMenu(GameObject* object)
+	{
+		ImGui::SeparatorText("Physics");
+		for (auto type : {RIGIDBODY, CHARACTER_CONTROLLER})
+		{
+			if (object->GetComponent(type) || !ImGui::Selectable(ComponentTypeToString(type))) continue;
+			if (!object->GetComponent(TRANSFORM)) object->CreateComponent(TRANSFORM);
+			object->CreateComponent(type);
+		}
+		ImGui::SeparatorText("Colliders");
+		for (const char* shape : ComponentColliders::shapes)
+		{
+			if (ImGui::Selectable(shape)) ComponentColliders::Add(object, shape);
+		}
+		ImGui::SeparatorText("Joints");
+		for (const char* shape : ComponentJoints::shapes)
+		{
+			if (ImGui::Selectable(shape)) ComponentJoints::Add(object, shape);
+		}
+	}
+}
+
 // Keep the component chooser editor-only. Scripts can repeat even when the container exists.
 void GameObject::UpdateComponentMenuGUI()
 {
@@ -238,14 +334,8 @@ void GameObject::UpdateComponentMenuGUI()
 	{
 		auto type = static_cast<CO_TYPE>(i);
 		if (type == RETIRED_MATERIAL) continue;
-		if (type == COLLIDERS)
-		{
-			ImGui::SeparatorText("Colliders");
-			for (const char* shape : PhysicsQueries::shapes)
-			{
-				if (ImGui::Selectable(shape)) PhysicsQueries::Add(this, shape);
-			}
-		}
+		if (type == RIGIDBODY || type == CHARACTER_CONTROLLER || type == JOINTS) continue;
+		if (type == COLLIDERS) PhysicsMenu(this);
 		else if (type == SCRIPT)
 		{
 			auto& project = Authoring::GetProject();
@@ -358,7 +448,11 @@ void WindowInspector::Update()
 						aux.erase(0, 8);
 						aux.insert(0, "DELETE##");
 						ImGui::SameLine(windowWidth - 60);
-						bool required = component.first == TRANSFORM && (go->GetComponent(COLLIDERS) || go->GetComponent(CAMERA) || go->GetComponent(MESH_RENDERER) || go->GetComponent(LIGHT));
+						bool required = component.first == RIGIDBODY && go->GetComponent(JOINTS);
+						if (component.first == TRANSFORM)
+						{
+							required = std::ranges::any_of(go->components, [](auto& item) { return item.first != TRANSFORM && item.first != SCRIPT; });
+						}
 						if (component.first != SCRIPT && !required && ImGui::Button(aux.c_str(), ImVec2(0, 0)))
 						{
 							go->DeleteComponent(component.second->type);

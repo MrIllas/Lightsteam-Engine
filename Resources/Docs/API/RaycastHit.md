@@ -51,7 +51,7 @@ World-space unit surface normal. For double-sided triangles the normal faces the
 
 `float Distance { get; }`
 
-Distance from the ray origin to the hit point in scene units.
+Distance from the ray origin to the hit point in metres. A shape cast returns how far the shape moved.
 
 ## TriangleIndex
 

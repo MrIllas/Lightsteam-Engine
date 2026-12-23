@@ -61,7 +61,7 @@ Number of enabled scenes in the current build list.
 
 `static bool Raycast(Ray ray, out RaycastHit hit, float maxDistance = float.PositiveInfinity, int layerMask = Physics.DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal, RaycastTarget target = RaycastTarget.Colliders)`
 
-Returns true for the nearest hit in the committed scene within maxDistance world units. The layer mask, trigger policy and target match [Physics.Raycast](Physics.md#raycast). Read hit only when the method returns true.
+Returns true for the nearest hit in the committed scene within maxDistance metres. The layer mask, trigger policy and target match [Physics.Raycast](Physics.md#raycast). Read hit only when the method returns true.
 
 ## Reload
 

@@ -305,6 +305,7 @@ namespace Ember
 			{
 				if (step.destination.empty() && step.args.contains("object")) key += step.args.at("object").dump();
 				if (step.action == "remove_component" && step.args.contains("component")) key += "\n" + step.args.at("component").dump();
+				if (step.action == "remove_component" && step.args.contains("instance")) key += "\n" + step.args.at("instance").dump();
 				return key;
 			}
 			if (step.action == "window" && step.args.contains("open")) key += "\n" + step.args.at("open").dump();
@@ -520,7 +521,7 @@ namespace Ember
 				"For repeated scene edits use one procedure with loops and as references, never enumerate copies. "
 				"Give repeated creations a folder path or functional parent. Use folder:[] for intentionally ungrouped objects. "
 				"Mesh nodes have a default material. For unit boxes create_object kind mesh then bind_asset component mesh "
-				"asset Packages/Primitives/cube.fbx (1 unit per side). Use (index-(count-1)/2)*pitch to center a row. "
+				"asset Packages/Primitives/cube.fbx (1 m per side). Use (index-(count-1)/2)*pitch to center a row. "
 				"For rings or hollow cylinders compute each angle locally with MathGeoLib using Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)]. "
 				"Use procedure counts and local position bounds for numeric verification. Request a screenshot only for visual checks. "
 				"Inspect only missing facts. Avoid repeated searches and panel changes. If materially different outcomes remain equally plausible, "

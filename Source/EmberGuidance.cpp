@@ -10,10 +10,12 @@ namespace Ember
 			std::string_view advice;
 		};
 
-		constexpr std::string_view noPhysics =
-			"There is no rigid body or character controller. Move objects with their transform and detect hits with Physics.Raycast.";
-		constexpr std::string_view noCollisions =
-			"There are no collision callbacks. Detect hits with Physics.Raycast.";
+		constexpr std::string_view noFlatPhysics =
+			"There is no 2D physics. Use Rigidbody with Constraints to lock an axis, and the 3D colliders and callbacks.";
+		constexpr std::string_view noMaterials =
+			"There is no physics material. Set Friction and Bounciness on each collider.";
+		constexpr std::string_view otherJoints =
+			"Use FixedJoint, HingeJoint, SliderJoint, DistanceJoint (with SpringFrequency for a spring) or BallJoint.";
 		constexpr std::string_view noCoroutines =
 			"There are no coroutines. Accumulate Time.DeltaTime in Update.";
 		constexpr std::string_view noAudio = "There is no audio API.";
@@ -29,11 +31,14 @@ namespace Ember
 				{"KeyCode", "Use Key instead of KeyCode, for example Input.GetKey(Key.W)."},
 				{"GetAxis", noAxes},
 				{"GetAxisRaw", noAxes},
-				{"Rigidbody", noPhysics},
-				{"Rigidbody2D", noPhysics},
-				{"CharacterController", noPhysics},
-				{"Collision", noCollisions},
-				{"Collision2D", noCollisions},
+				{"Rigidbody2D", noFlatPhysics},
+				{"Collider2D", noFlatPhysics},
+				{"Collision2D", noFlatPhysics},
+				{"PhysicMaterial", noMaterials},
+				{"PhysicsMaterial", noMaterials},
+				{"SpringJoint", otherJoints},
+				{"ConfigurableJoint", otherJoints},
+				{"CharacterJoint", otherJoints},
 				{"StartCoroutine", noCoroutines},
 				{"WaitForSeconds", noCoroutines},
 				{"AudioSource", noAudio},
@@ -81,8 +86,10 @@ namespace Ember
 		"- Engine members are PascalCase, for example transform.Position, gameObject.Name, Time.DeltaTime, Vector3.Up and v.X. "
 		"Only transform, gameObject and enabled are lowercase.\n"
 		"- Read keys with Input.GetKey(Key.W). There is no KeyCode or GetAxis.\n"
-		"- There is no Rigidbody, collision callback, coroutine, audio or animation API. "
-		"Move objects with their transform and detect hits with Physics.Raycast.\n"
+		"- Units are metres, kilograms, seconds and degrees. Y is up.\n"
+		"- For physics use a collider with a Rigidbody, driven in FixedUpdate. Writing its transform teleports it. "
+		"Override OnCollisionEnter(Collision) or OnTriggerEnter(Collider). Move players with CharacterController.Move.\n"
+		"- There is no coroutine, audio or animation API.\n"
 		"- There is no UI system. Use Gizmos only for HUD text and debugging. "
 		"Build visuals from meshes, materials and lights.\n"
 		"- Never assume another Unity API exists. Check the Lightsteam documentation or say you are unsure.\n"

@@ -18,7 +18,7 @@ Cube uses a [BoxCollider](BoxCollider.md).
 
 ## Cylinder
 
-Cylinder uses a [MeshCollider](MeshCollider.md).
+Cylinder uses a [MeshCollider](MeshCollider.md) with [Convex](MeshCollider.md#convex) on.
 
 ## IcoSphere
 

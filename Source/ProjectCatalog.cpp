@@ -439,7 +439,10 @@ std::string Projects::PrepareEditor(const fs::path& root)
 	fs::create_directories(primitives);
 	for (const auto& shape : Primitives::shapes)
 	{
-		fs::copy_file(source / shape.file, primitives / shape.file, fs::copy_options::skip_existing);
+		// Packages are read-only copies, so an older project receives the corrected meshes. Its metadata keeps the IDs.
+		const auto copy = primitives / shape.file;
+		if (fs::exists(copy) && GameFiles::Read(copy) == GameFiles::Read(source / shape.file)) continue;
+		fs::copy_file(source / shape.file, copy, fs::copy_options::overwrite_existing);
 	}
 	if (!fs::exists(primitives / Primitives::material))
 	{

@@ -55,7 +55,7 @@ namespace Ember
 				"Rotate(q,v) QuatMul QuatInverse Slerp(a,b,t) ToEulerXYZ(q). Use RadToDeg on Euler vectors for transform.rotation. "
 				"3x4 matrices via FromTRS(pos,q,scale). MatMul Inverse TransformPos(m,v) TransformDir(m,v). "
 				"Allowed: create_object, duplicate_object, place_model (as binds object ID), rename_object, reparent_object, organize_object, "
-				"transform, set_active, add_component, bind_asset (mesh/material), camera, light, scene_lighting. "
+				"transform, set_active, add_component, physics, bind_asset (mesh/material), camera, light, scene_lighting. "
 				"Requires each command's windows. Returns checked counts and position bounds. Example args: "
 				R"({"steps":[{"for":"i","count":8,"steps":[{"action":"create_object","args":{"kind":"mesh","folder":["Layout"],"name":{"concat":["Item","$i"]}},"as":"o"},{"action":"transform","args":{"object":"$o","position":[{"*":["$i",2]},0,0]}}]}]})", 0},
 			{"create_object", "name, optional kind:empty/spatial/mesh/camera/light,parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders", Hierarchy},
@@ -64,11 +64,15 @@ namespace Ember
 			{"duplicate_object", "object", Hierarchy},
 			{"reparent_object", "object,parent. Preserves world pose", Hierarchy},
 			{"delete_object", "object", Hierarchy, "Delete this object and all of its children?"},
-			{"transform", "object, optional position/rotation/scale:[x,y,z] local degrees", Scene | Inspector},
+			{"transform", "object, optional position/rotation/scale:[x,y,z] local metres and degrees", Scene | Inspector},
 			{"inspect", "object", Inspector},
 			{"set_active", "object, optional component, active:bool", Inspector},
-			{"add_component", "object,component:transform/camera/mesh/light", Inspector},
-			{"remove_component", "object,component", Inspector, "Remove this component?"},
+			{"add_component", "object,component:transform/camera/mesh/light/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"
+				"FixedJoint/HingeJoint/SliderJoint/DistanceJoint/BallJoint. Colliders without a rigidbody are static.", Inspector},
+			{"physics", "object,component:a physics component above, instance if it has several, plus settings to change as fields. "
+				"Returns every setting, as does add_component. constraints sums 1,2,4 to lock position X,Y,Z and 8,16,32 for rotation. "
+				"connected takes an object ID or world.", Inspector},
+			{"remove_component", "object,component, optional instance", Inspector, "Remove this component?"},
 			{"camera", "object, optional fov,near,far", Inspector},
 			{"light", "object, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
@@ -110,7 +114,7 @@ namespace Ember
 			{"rename_chat", "id,name", Chat}, {"pin_chat", "id,pinned:bool", Chat},
 			{"delete_chat", "id", Chat, "Delete this conversation?"},
 			{"configuration", "optional theme:0..3,vsync:bool,fps:1..240,wireframe:bool", Configuration},
-			{"project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed},symbols,include,disabledScenes", Project},
+			{"project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed,layers,gravity:[x,y,z],ignoredCollisions:[[layer,layer]]},symbols,include,disabledScenes", Project},
 			{"build", "Export saved content. Use play for a separate isolated test.", Project | Code, "Export a game build using the published scripts?"},
 			{"about", "", About}};
 
@@ -385,7 +389,7 @@ namespace Ember
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view objects[] = {"inspect", "select_object", "rename_object", "duplicate_object", "reparent_object",
-			"delete_object", "transform", "set_active", "add_component", "remove_component", "camera", "light", "bind_asset", "attach_script"};
+			"delete_object", "transform", "set_active", "add_component", "remove_component", "physics", "camera", "light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action)) need("path");
 		if (std::ranges::contains(objects, action)) need("object");
 		if (action == "save_scene" || action == "compile") optional("path");
@@ -455,7 +459,8 @@ namespace Ember
 				}
 			}
 		}
-		if (action == "add_component" || action == "remove_component" || action == "bind_asset") need("component");
+		if (action == "add_component" || action == "remove_component" || action == "physics" || action == "bind_asset") need("component");
+		if (action == "physics" || action == "remove_component") optional("instance");
 		if (action == "bind_asset") need("asset");
 		if (action == "attach_script") need("type");
 		if (action == "script_field" || action == "script_enabled" || action == "remove_script") need("instance");

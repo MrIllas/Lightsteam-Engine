@@ -13,6 +13,10 @@ Drop supported files into the editor or place source files under `Assets`. The [
 
 Convert JPEG images to PNG before dropping them. File scanning and drag and drop have different format checks. An imported FBX model supplies geometry. Its presence does not provide a C# animation player.
 
+## Model size
+
+One unit is one metre. The importer reads the unit that an FBX file declares and converts the model to metres. A cube modeled as 100 centimetres is one metre wide in the scene. If a model appears 100 times too large or too small, correct the unit or scale in the export settings of your modeling tool. Models imported by an earlier version keep their size until they are imported again.
+
 ## Models and references
 
 Expand a model in the Library to choose one of its meshes. Assign a compatible asset to a component by dragging it into the Inspector. A script field typed as [Mesh](../API/Mesh.md) expects a mesh subasset. A [Texture](../API/Texture.md) field accepts a texture asset.

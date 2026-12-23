@@ -18,6 +18,7 @@
 #include "GameConfig.h"
 #include "EmberPaths.h"
 #include "GameTime.h"
+#include "Physics.h"
 #include "PlayerAPI.h"
 #include "ScriptRuntime.h"
 #include "SceneFormat.h"
@@ -151,6 +152,7 @@ bool ModuleScene::Start()
 	if (app->game)
 	{
 		PlayerAPI::Configure(*app->game);
+		Physics::Configure(*app->game);
 		included = app->game->scenes;
 		auto assembly = GameFiles::Binaries() / "Managed/GameScripts.dll";
 		if (std::filesystem::exists(assembly)) Scripts::Start(*app, assembly);
@@ -162,6 +164,7 @@ bool ModuleScene::Start()
 bool ModuleScene::CleanUp()
 {
 	Scripts::ClosePreview();
+	Physics::Clear();
 	RELEASE(sProps->root);
 	sProps->Delete();
 
@@ -217,6 +220,7 @@ void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
 	++generation;
+	Physics::Clear();
 	RELEASE(sProps->root);
 
 	sProps->root = new GameObject("Root", false);
@@ -352,6 +356,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 		auto root = SceneFormat::Instantiate(scene.at("GameObjects"), false);
 		InitGameObjects(root.get());
 		if (app->game || Playing()) Scripts::Leave();
+		Physics::Clear();
 		RELEASE(sProps->root);
 		sProps->root = root.release();
 		replaced = true;

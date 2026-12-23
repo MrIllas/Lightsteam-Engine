@@ -47,7 +47,8 @@ void MeshImporter::CleanUp()
 void MeshImporter::ImportToProject(ResourceModel* resource)
 {
 	std::unique_ptr<GameObject> parent;
-	const aiScene* scene = aiImportFile(resource->GetAssetsFile().c_str(), aiProcess_Triangulate | aiProcess_OptimizeMeshes | aiProcess_ValidateDataStructure | aiProcess_FindInstances);
+	// GlobalScale converts the unit that the file declares to metres.
+	const aiScene* scene = aiImportFile(resource->GetAssetsFile().c_str(), aiProcess_Triangulate | aiProcess_OptimizeMeshes | aiProcess_ValidateDataStructure | aiProcess_FindInstances | aiProcess_GlobalScale);
 	std::unique_ptr<const aiScene, decltype(&aiReleaseImport)> imported(scene, aiReleaseImport);
 	aiNode* node = nullptr;
 

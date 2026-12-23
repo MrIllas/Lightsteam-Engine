@@ -103,7 +103,7 @@ namespace Ember
 			void Emit(const Json& statement, Variables& scope)
 			{
 				constexpr std::string_view allowed[] = {"create_object", "duplicate_object", "place_model", "rename_object",
-					"reparent_object", "organize_object", "transform", "set_active", "add_component", "bind_asset", "camera", "light", "scene_lighting"};
+					"reparent_object", "organize_object", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
 				auto action = RequireField(statement, "action", "string", "procedure").get<std::string>();
 				if (!std::ranges::contains(allowed, action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
 				if (commands.size() >= 4096) throw InvalidReply("A procedure can contain at most 4096 actions.");

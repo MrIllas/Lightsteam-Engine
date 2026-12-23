@@ -30,13 +30,13 @@ Transforms local points into world space, including ancestor transforms.
 
 `Vector3 LocalPosition { get; set; }`
 
-Position relative to the parent in scene units.
+Position relative to the parent in metres.
 
 ## Position
 
 `Vector3 Position { get; set; }`
 
-Position in world coordinates, in scene units.
+Position in world coordinates, in metres.
 
 ## LocalScale
 

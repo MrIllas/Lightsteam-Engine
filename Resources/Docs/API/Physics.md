@@ -3,7 +3,9 @@
 **Namespace**  `Lightsteam`
 **Inherits**  System.Object
 
-Query active scene objects from engine callbacks. Queries read the current transforms of committed objects. A GameObject created during a callback joins the scene after LateUpdate. Use [Inspector](../Editor/Inspector.md#colliders) to attach query shapes. The engine does not simulate rigid bodies or send contact events.
+Query the scene and change physics settings from engine callbacks. Queries read the current transforms of committed objects. A GameObject created during a callback joins the scene after LateUpdate. Use [Inspector](../Editor/Inspector.md#colliders) to attach shapes.
+
+Add a [Rigidbody](Rigidbody.md) to move an object with physics, a [CharacterController](CharacterController.md) for players, and a [Joint](Joint.md) to connect bodies. Physics runs 60 steps per second. After each step the [collision and trigger callbacks](Behaviour.md#oncollisionenter) run.
 
 ## Example
 
@@ -25,9 +27,9 @@ if (camera != null && mouse.X >= 0 && Input.GetMouseButtonDown(MouseButton.Left)
 
 ## Query options
 
-Use world coordinates and distances in scene units. Direction is normalized automatically. A zero direction or negative distance yields no hits. The layerMask argument takes a bitmask, such as `LayerMask.GetMask("Default", "Water")`.
+Use world coordinates and distances in metres. Direction is normalized automatically. A zero direction or negative distance yields no hits. The layerMask argument takes a bitmask, such as `LayerMask.GetMask("Default", "Water")`.
 
-The default [target](RaycastTarget.md) tests enabled colliders. A ray starting inside a box, sphere or capsule ignores that shape. Use `RaycastTarget.MeshBounds` for coarse renderer picking or `RaycastTarget.MeshTriangles` for precise triangle hits. Both renderer modes ignore trigger flags and require an enabled renderer with a mesh.
+The default [target](RaycastTarget.md) tests enabled colliders. A ray starting inside a box, sphere or capsule ignores that shape. A shape cast ignores the colliders that it touches at the start. Use `RaycastTarget.MeshBounds` for coarse renderer picking or `RaycastTarget.MeshTriangles` for precise triangle hits. Both renderer modes ignore trigger flags and require an enabled renderer with a mesh.
 
 ## Raycast
 
@@ -65,6 +67,80 @@ Writes the nearest hits in distance order into the supplied array and returns th
 
 Tests the segment from start to end, including the endpoint. Returns true on a hit. The overload with `out RaycastHit` supplies the nearest hit.
 
+## SphereCast
+
+`static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+`static RaycastHit[] SphereCastAll(Vector3 origin, float radius, Vector3 direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Moves a sphere through the scene and returns the first collider that it touches. Use it for thick rays, such as ground checks or a wide melee swing. SphereCastAll returns every collider on the way, nearest first.
+
+## BoxCast
+
+`static bool BoxCast(Vector3 center, Vector3 halfExtents, Vector3 direction, out RaycastHit hitInfo, Quaternion? rotation = null, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+`static RaycastHit[] BoxCastAll(Vector3 center, Vector3 halfExtents, Vector3 direction, Quaternion? rotation = null, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Moves a box through the scene. The half extents are half of its width, height and depth.
+
+## CapsuleCast
+
+`static bool CapsuleCast(Vector3 point1, Vector3 point2, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+`static RaycastHit[] CapsuleCastAll(Vector3 point1, Vector3 point2, float radius, Vector3 direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Moves a capsule through the scene. The two points are the centers of its round ends.
+
+## OverlapSphere
+
+`static Collider[] OverlapSphere(Vector3 center, float radius, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns every collider that touches the sphere. The result includes the caller's own colliders and has no particular order.
+
+## OverlapBox
+
+`static Collider[] OverlapBox(Vector3 center, Vector3 halfExtents, Quaternion? rotation = null, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns every collider that touches the box.
+
+## OverlapCapsule
+
+`static Collider[] OverlapCapsule(Vector3 point1, Vector3 point2, float radius, int layerMask = AllLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns every collider that touches the capsule.
+
+## CheckSphere
+
+`static bool CheckSphere(Vector3 center, float radius, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns true when any collider touches the sphere.
+
+## CheckBox
+
+`static bool CheckBox(Vector3 center, Vector3 halfExtents, Quaternion? rotation = null, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns true when any collider touches the box.
+
+## CheckCapsule
+
+`static bool CheckCapsule(Vector3 point1, Vector3 point2, float radius, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
+
+Returns true when any collider touches the capsule.
+
+## Gravity
+
+`static Vector3 Gravity { get; set; }`
+
+Acceleration of falling bodies in metres per second squared. Set the starting value in [Project Settings](../Editor/Project-Settings.md#physics). A change lasts until Play stops.
+
+## IgnoreLayerCollision
+
+`static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true)`
+
+`static bool GetIgnoreLayerCollision(int layer1, int layer2)`
+
+Turns collisions between two layers off or on. Their objects also stop calling trigger callbacks for each other. Queries still find them. Set the starting values in [Project Settings](../Editor/Project-Settings.md#physics). A change lasts until Play stops.
+
 ## QueriesHitTriggers
 
 `static bool QueriesHitTriggers { get; set; }`
@@ -91,4 +167,4 @@ Mask that includes all 32 layers.
 
 ## See also
 
-[Ray](Ray.md) · [RaycastHit](RaycastHit.md) · [LayerMask](LayerMask.md) · [Collider](Collider.md) · [Camera](Camera.md)
+[Ray](Ray.md) · [RaycastHit](RaycastHit.md) · [LayerMask](LayerMask.md) · [Collider](Collider.md) · [Rigidbody](Rigidbody.md) · [CharacterController](CharacterController.md) · [Joint](Joint.md) · [Camera](Camera.md)

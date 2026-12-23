@@ -491,7 +491,9 @@ public class GameProbe : Behaviour {
 }
 
 void PhysicsQueryTest();
+void PhysicsTest();
 void PhysicsScriptTest(Application&);
+void PhysicsApiTest(Application&);
 void ScriptTest(Application& app, int frame)
 {
 	if (frame != 3) return;
@@ -501,6 +503,7 @@ void ScriptTest(Application& app, int frame)
 	const bool apiTest = GameFiles::Read("ScriptingTest.fixture") == "api";
 	if (apiTest) scene.NewScene();
 	PhysicsQueryTest();
+	PhysicsTest();
 	PrefabTest();
 	if (apiTest) PrefabEditor::Test(scene);
 	auto camera = new GameObject("Probe");
@@ -929,6 +932,7 @@ public class Stale : Behaviour {
 	puts("PASS scripted editor scene switch and restoration");
 	if (!apiTest) return;
 	PhysicsScriptTest(app);
+	PhysicsApiTest(app);
 	scene.NewScene();
 	auto host = new GameObject("Host");
 	scene.Authored()->AddChildren(host);
@@ -949,21 +953,24 @@ public class Stale : Behaviour {
 	auto prefab = Json::parse(GameFiles::Read("Assets/Example.prefab.meta")).at("UUID");
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
+	Expect(p.Attach(scene, host->uuid, "PhysicsState"));
 	settings.game.scenes = {"Assets/Scenes/Api.sc"};
 	GameBuilder::SaveSettings(settings);
 	Require(scene.SaveScene(settings.game.scenes[0]), scene.LastError());
 	Expect(p.SetControl(scene, Control::Play));
-	for (int i = 0; i < 6; ++i)
+	for (int i = 0; i < 10; ++i)
 	{
 		scene.Step(1.f / 60);
 	}
 	bool passed = false;
+	std::string physicsState;
 	int removed = 0;
 	for (auto& m : Scripts::messages)
 	{
 		Require(m.at("op") != "fault", m.dump());
 		if (m.at("value") == "API verified") passed = true;
 		if (m.at("value") == "Counter removed") ++removed;
+		if (m.at("value").get<std::string>().starts_with("State ")) physicsState = m.at("value").get<std::string>().substr(6);
 	}
 	Require(passed && removed == 2, Scripts::messages.dump());
 	Expect(p.SetControl(scene, Control::Stop));
@@ -973,7 +980,8 @@ public class Stale : Behaviour {
 	SDL_setenv_unsafe("LIGHTSTEAM_VERIFY_BUILD", "1", 1);
 	GameBuilder::Launch(exe);
 	Require(GameFiles::Read(exe.parent_path() / "api-pass.txt") == "passed", "Exported script probe did not finish");
-	puts("PASS exported API probe");
+	Require(!physicsState.empty() && GameFiles::Read(exe.parent_path() / "physics-state.txt") == physicsState, "The exported game simulated a different result");
+	puts("PASS exported API probe with identical physics");
 }
 
 namespace
@@ -981,6 +989,14 @@ namespace
 	std::string click;
 	bool down = false, capture = false;
 	std::map<std::string, ImVec2> controls;
+
+	GameObject* ScriptedObject()
+	{
+		const auto& children = SceneProperties::Instance()->root->children;
+		const auto found = std::ranges::find(children, "Probe", &GameObject::name);
+		Require(found != children.end(), "The UI test needs the Probe object from Test.sc");
+		return *found;
+	}
 }
 void ScriptUI::Mark(const char* item)
 {
@@ -1016,8 +1032,7 @@ void ScriptUiTest(Application& app, int frame)
 		auto viewport = ImGui::GetMainViewport();
 		ImGui::SetWindowPos("Inspector", {viewport->Pos.x + 785, viewport->Pos.y + 60});
 		ImGui::SetWindowSize("Inspector", {390, viewport->Size.y - 80});
-		auto camera = SceneProperties::Instance()->root->children.at(0);
-		camera->selected = true;
+		ScriptedObject()->selected = true;
 		const auto motion = GameFiles::Read("Assets/Tests/Motion.cs");
 		const auto translate = motion.find("transform.Translate");
 		Require(translate != std::string::npos, "Missing Translate call in Motion.cs");
@@ -1099,7 +1114,7 @@ void ScriptUiTest(Application& app, int frame)
 		press("Attach");
 	}
 	if (stage == 30) press("Motion");
-	auto probe = SceneProperties::Instance()->root->children.at(0)->GetComponent<ComponentScript>(SCRIPT);
+	auto probe = ScriptedObject()->GetComponent<ComponentScript>(SCRIPT);
 	if (stage == 34)
 	{
 		Require(probe && probe->entries.size() == 2, "Inspector attachment failed");

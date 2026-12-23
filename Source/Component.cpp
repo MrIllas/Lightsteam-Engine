@@ -83,6 +83,9 @@ const char* ComponentTypeToString(CO_TYPE type)
 		case SCRIPT: return "Script";
 		case COLLIDERS: return "Colliders";
 		case LIGHT: return "Light";
+		case RIGIDBODY: return "Rigidbody";
+		case CHARACTER_CONTROLLER: return "Character Controller";
+		case JOINTS: return "Joints";
 		default: return "Unknown";
 	}
 }

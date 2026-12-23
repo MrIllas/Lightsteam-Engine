@@ -20,7 +20,7 @@ public abstract partial class Component
 	public bool IsValid => owner is { IsValid: true } && (this switch
 	{
 		Behaviour b => !b.removed,
-		Collider c => c.IsAlive,
+		Collider or Joint => Entries.IsAlive(this),
 		Transform => token != null,
 		_ => token != null && token == (string)Call("componentId", owner.Id, Kind)
 	});
@@ -136,9 +136,9 @@ public sealed partial class GameObject
 			return Session.Attach(this, type);
 		}
 		adding.Remove(type);
-		if (type.IsSubclassOf(typeof(Collider)))
-			return Collider.Add(this, type);
-		if (!NativeTypes.Contains(type))
+		if (Entries.Contains(type) && type != typeof(CharacterController))
+			return Entries.Add(this, type);
+		if (!NativeTypes.Contains(type) && type != typeof(CharacterController))
 		{
 			throw new ArgumentException("Unsupported native component: " + type);
 		}

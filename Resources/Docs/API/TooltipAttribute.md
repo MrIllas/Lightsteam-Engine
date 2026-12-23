@@ -10,7 +10,7 @@ Provides help text for a field in the Inspector. Include units or constraints th
 Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 ```csharp
-[Tooltip("World units per second")] public float speed = 5f;
+[Tooltip("Metres per second")] public float speed = 5f;
 ```
 
 ## Constructor

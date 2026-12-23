@@ -1,8 +1,11 @@
 #include "SceneFormat.h"
 #include "Component.h"
+#include "ComponentCharacterController.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
 #include "ComponentLight.h"
+#include "ComponentRigidbody.h"
 #include "GameObject.h"
-#include "PhysicsQueries.h"
 #include "Prefabs.h"
 #include "LSUUID.h"
 #include <filesystem>
@@ -102,14 +105,28 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid colliders on " + name);
 				for (auto& entry : component.at("Entries"))
 				{
-					auto shape = entry.get<QueryCollider>();
+					auto shape = entry.get<ColliderSettings>();
 					if (shape.instanceId.empty() || !instances.insert(shape.instanceId).second)
 					{
 						throw std::runtime_error("Duplicate or empty collider ID on " + name);
 					}
 				}
 			}
+			if (type == JOINTS)
+			{
+				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid joints on " + name);
+				for (auto& entry : component.at("Entries"))
+				{
+					auto joint = entry.get<JointSettings>();
+					if (joint.instanceId.empty() || !instances.insert(joint.instanceId).second)
+					{
+						throw std::runtime_error("Duplicate or empty joint ID on " + name);
+					}
+				}
+			}
 			if (type == LIGHT) LightSettings().Load(component.at("Light"));
+			if (type == RIGIDBODY) RigidbodySettings().Load(component.at("Rigidbody"));
+			if (type == CHARACTER_CONTROLLER) CharacterSettings().Load(component.at("Character"));
 			if (type == SCRIPT)
 			{
 				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid scripts on " + name);
@@ -143,9 +160,9 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 				}
 			}
 		}
-		if ((types.contains(CAMERA) || types.contains(MESH_RENDERER) || types.contains(COLLIDERS) || types.contains(LIGHT)) && !types.contains(TRANSFORM))
+		for (int type : {CAMERA, MESH_RENDERER, COLLIDERS, LIGHT, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS})
 		{
-			throw std::runtime_error(name + " needs a transform.");
+			if (types.contains(type) && !types.contains(TRANSFORM)) throw std::runtime_error(name + " needs a transform.");
 		}
 	}
 	if (requireCamera && cameras != 1) throw std::runtime_error("Select exactly one active main camera.");
@@ -165,7 +182,7 @@ std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_jso
 			for (auto& c : o.at("Components"))
 			{
 				if (c.contains("UUID")) fresh[c.at("UUID")] = LS_UUID::Generate();
-				if (c.at("Type") == SCRIPT || c.at("Type") == COLLIDERS)
+				if (c.contains("Entries"))
 				{
 					for (auto& e : c.at("Entries"))
 					{
@@ -185,11 +202,12 @@ std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_jso
 			for (auto& c : data.data["Components"])
 			{
 				c["UUID"] = c.contains("UUID") ? fresh.at(c.at("UUID")) : LS_UUID::Generate();
-				if (c.at("Type") != SCRIPT && c.at("Type") != COLLIDERS) continue;
+				if (!c.contains("Entries")) continue;
 				for (auto& e : c["Entries"])
 				{
 					e["instanceId"] = fresh.at(e.at("instanceId"));
-					if (c.at("Type") == COLLIDERS) continue;
+					if (c.at("Type") == JOINTS && fresh.contains(e.at("connected"))) e["connected"] = fresh.at(e.at("connected"));
+					if (c.at("Type") != SCRIPT) continue;
 					auto remap = [&](auto& self, auto& v) -> void
 					{
 						if (v.is_array())

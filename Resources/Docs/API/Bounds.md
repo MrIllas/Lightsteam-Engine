@@ -18,7 +18,7 @@ if (area.Contains(transform.Position)) Debug.Log("Inside area");
 
 `Bounds(Vector3 Center, Vector3 Size)`
 
-Creates a box with a center point and full dimensions in scene units. Use nonnegative sizes.
+Creates a box with a center point and full dimensions in metres. Use nonnegative sizes.
 
 ## Center
 
@@ -68,7 +68,7 @@ Returns true when the two boxes touch or overlap.
 
 `bool IntersectRay(Ray ray, out float distance)`
 
-Returns true when a nonzero ray intersects the box. The optional distance is in scene units and is zero for a miss or an origin already inside.
+Returns true when a nonzero ray intersects the box. The optional distance is in metres and is zero for a miss or an origin already inside.
 
 ## See also
 

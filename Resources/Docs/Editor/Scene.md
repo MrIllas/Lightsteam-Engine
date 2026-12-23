@@ -16,6 +16,8 @@ Select a visible object by clicking it or use the [Hierarchy](Hierarchy.md). W m
 
 [Scene gizmos](../Scripting/Gizmos.md) draw editor-only previews. A scripted handle receives the mouse before object picking or the built-in tools. If a click changes a radius instead of selecting the mesh, select it in Hierarchy.
 
+The colliders, joints and character controller of the selected object are outlined. Turn on **Show colliders** in the Scene toolbar to outline every collider in the scene. Edit their sizes in the [Inspector](Inspector.md#physics).
+
 ## Related
 
 [Transform](../API/Transform.md) · [Configuration](Configuration.md)

@@ -47,22 +47,16 @@ namespace ScriptUI
 				{
 					auto id = node.value("UUID", ""), name = node.value("Name", "");
 					if (kind == "object") items[id] = name;
+					if (kind == "component")
+					{
+						for (auto& [reference, shapeName] : FindReferences(node, type))
+						{
+							items[reference] = shapeName.empty() ? name : name + " / " + shapeName + " " + reference.substr(0, 8);
+						}
+					}
 					for (auto& c : node.at("Components"))
 					{
-						int k = c.at("Type");
-						if (kind == "component" && ((type == "Lightsteam.Camera" && k == CAMERA) || (type == "Lightsteam.Transform" && k == TRANSFORM) || (type == "Lightsteam.Light" && k == LIGHT) || (type == "Lightsteam.MeshRenderer" && k == MESH_RENDERER))) items[id] = name;
-						if (kind == "component" && k == COLLIDERS)
-						{
-							for (auto& entry : c.at("Entries"))
-							{
-								auto shapeName = entry.value("shape", "");
-								if (type == "Lightsteam.Collider" || type == "Lightsteam." + shapeName)
-								{
-									items[entry.at("instanceId")] = name + " / " + shapeName + " " + entry.value("instanceId", "").substr(0, 8);
-								}
-							}
-						}
-						if (kind == "script" && k == SCRIPT)
+						if (kind == "script" && c.at("Type") == SCRIPT)
 						{
 							for (auto& entry : c.at("Entries"))
 							{
@@ -75,6 +69,28 @@ namespace ScriptUI
 					}
 				}
 			}
+		}
+		// The instances on a dropped object that fit a component or script field.
+		std::vector<std::string> DroppedReferences(const Json& shape, const Json& node, const std::map<std::string, std::string>& items)
+		{
+			std::vector<std::string> matches;
+			if (shape.value("kind", "") == "component")
+			{
+				for (auto& [reference, name] : FindReferences(node, shape.value("type", "")))
+				{
+					matches.push_back(reference);
+				}
+				return matches;
+			}
+			for (auto& c : node.at("Components"))
+			{
+				if (c.at("Type") != SCRIPT) continue;
+				for (auto& entry : c.at("Entries"))
+				{
+					if (items.contains(entry.at("instanceId"))) matches.push_back(entry.at("instanceId"));
+				}
+			}
+			return matches;
 		}
 		bool FieldControl(const char* label, const Json& shape, Json& value, const Json& objects)
 		{
@@ -236,38 +252,15 @@ namespace ScriptUI
 					else if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 					{
 						std::string object = static_cast<const char*>(payload->Data);
-						if (kind == "script" || (kind == "component" && shape.value("type", "").ends_with("Collider")))
+						if (kind == "script" || kind == "component")
 						{
-							for (auto& node : objects)
+							auto node = std::ranges::find_if(objects, [&](auto& item) { return item.at("UUID") == object; });
+							const auto matches = node == objects.end() ? std::vector<std::string>() : DroppedReferences(shape, *node, items);
+							if (matches.size() > 1) LOG(LOG_TYPE::ATTENTION, "Multiple matches. Choose an instance in the field picker.");
+							if (matches.size() == 1)
 							{
-								if (node.at("UUID") == object)
-								{
-									for (auto& c : node.at("Components"))
-									{
-										if (c.at("Type") == (kind == "script" ? SCRIPT : COLLIDERS))
-										{
-											std::string match;
-											for (auto& e : c.at("Entries"))
-											{
-												if (items.contains(e.at("instanceId")))
-												{
-													if (!match.empty())
-													{
-														match.clear();
-														LOG(LOG_TYPE::ATTENTION, "Multiple matches. Choose an instance in the field picker.");
-														break;
-													}
-													match = e.at("instanceId");
-												}
-											}
-											if (!match.empty())
-											{
-												value = match;
-												changed = true;
-											}
-										}
-									}
-								}
+								value = matches.front();
+								changed = true;
 							}
 						}
 						else

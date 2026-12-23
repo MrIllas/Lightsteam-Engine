@@ -43,6 +43,15 @@
     <ClCompile Include="PhysicsQueryTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
+    <ClCompile Include="PhysicsTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="PhysicsGizmos.cpp">
+      <Filter>Source\Tools\Authoring</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsGizmos.h">
+      <Filter>Header\Tools\Authoring</Filter>
+    </ClInclude>
     <ClCompile Include="VulkanTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
@@ -119,6 +128,9 @@
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberMaterials.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPhysics.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberUsage.cpp">
@@ -366,6 +378,9 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberMaterials.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPhysics.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberUsage.h">

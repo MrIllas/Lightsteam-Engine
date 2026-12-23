@@ -36,7 +36,10 @@ namespace
 		}
 		if (object->GetComponent(MESH_RENDERER)) return "Hierarchy.cube";
 		if (object->GetComponent(SCRIPT)) return "Hierarchy.file-code";
-		if (object->GetComponent(COLLIDERS)) return "Hierarchy.box";
+		for (auto type : {RIGIDBODY, CHARACTER_CONTROLLER, COLLIDERS, JOINTS})
+		{
+			if (object->GetComponent(type)) return "Hierarchy.box";
+		}
 		if (object->GetComponent(TRANSFORM)) return "Hierarchy.axis-x";
 		return "Hierarchy.square-dashed";
 	}
@@ -179,7 +182,7 @@ void WindowHierarchy::Toolbar()
 	if (ImGui::BeginPopup("Component filter"))
 	{
 		if (ImGui::MenuItem("All", nullptr, !filter)) filter = 0;
-		for (auto type : {TRANSFORM, MESH_RENDERER, CAMERA, LIGHT, SCRIPT, COLLIDERS})
+		for (auto type : {TRANSFORM, MESH_RENDERER, CAMERA, LIGHT, SCRIPT, COLLIDERS, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS})
 		{
 			if (ImGui::MenuItem(ComponentTypeToString(type), nullptr, filter == type)) filter = type;
 		}

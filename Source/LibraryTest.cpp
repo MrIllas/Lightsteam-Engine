@@ -24,6 +24,7 @@
 #include "ComponentMeshRenderer.h"
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
+#include "ResourceModel.h"
 #include "MeshImporter.h"
 #include "Material.h"
 #include "assimp/scene.h"
@@ -746,6 +747,38 @@ void TestModelInputs(const std::string& materialId)
 	}
 	Require(rejected, "Accepted a line as a triangle");
 
+	// The same cube is one metre wide when its file declares metres, and one centimetre when it declares centimetres.
+	auto width = [](const std::string& path)
+	{
+		ResourceModel model(LS_UUID::Generate());
+		model.SetAssetsFile(path);
+		MeshImporter::ImportToProject(&model);
+		Require(model.meshes.size() == 1, "Cannot import " + path);
+		std::unique_ptr<ResourceMesh> imported(model.meshes.front());
+		ResourceProperties::Instance()->resources.erase(imported->GetUUID());
+		return MeshImporter::LoadMesh(imported->GetProjectFile()).localAABB.Size().x;
+	};
+	const std::string cube = (fs::path(Primitives::folder) / Primitives::shapes[0].file).generic_string();
+	auto content = GameFiles::Read(cube);
+	auto declare = [&content](const std::string& key, double unit)
+	{
+		// The value is the first double after the name of the property.
+		const auto name = content.find(key);
+		Require(name != std::string::npos, "Missing FBX unit");
+		const double metres = 100;
+		const std::string current(reinterpret_cast<const char*>(&metres), sizeof(metres));
+		const auto value = content.find(current, name);
+		Require(value != std::string::npos && value - name < 80, "Primitive is not declared in metres");
+		std::memcpy(content.data() + value, &unit, sizeof(unit));
+	};
+	declare("UnitScaleFactor", 1);
+	const std::string centimetres = "Assets/UnitProbe.fbx";
+	GameFiles::Write(centimetres, content);
+	Require(std::abs(width(cube) - 1) < 1e-5f, "Primitive cube is not one metre wide");
+	Require(std::abs(width(centimetres) - .01f) < 1e-6f, "Import ignored the unit of the file");
+	fs::remove(centimetres);
+	puts("PASS metric model import");
+
 	Material probe;
 	probe.Set("albedo", TextureReference{materialId});
 	const auto saved = probe.Save();
@@ -909,6 +942,7 @@ void TestPrimitives(Application& app)
 		Require(surface && surface->GetSharedMaterial() && surface->Resource(), "Missing primitive components");
 	}
 	const auto copy = Projects::Duplicate(fs::current_path(), fs::temp_directory_path() / ("Lightsteam-Copy-" + LS_UUID::Generate()), "Copy");
+	GameFiles::Write(copy / Primitives::folder / Primitives::shapes[0].file, "older copy");
 	Projects::PrepareEditor(copy);
 	for (const auto& file : fs::directory_iterator(Primitives::folder))
 	{

@@ -172,7 +172,7 @@ Linearly blends from `a` to `b`. Values of `t` outside zero through one extrapol
 
 `static Vector3 MoveTowards(Vector3 current, Vector3 target, float maxDistanceDelta)`
 
-Moves from `current` toward `target` by at most `maxDistanceDelta` scene units, stopping at the target. Negative distances move away.
+Moves from `current` toward `target` by at most `maxDistanceDelta` metres, stopping at the target. Negative distances move away.
 
 ## Reflect
 

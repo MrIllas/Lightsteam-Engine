@@ -36,6 +36,16 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 						 }
 					 },
 					   "physics raycast mask", true}}},
+		{"Physics", {{"Gravity", [this]
+					  {
+						  if (ImGui::DragFloat3("##gravity", settings.game.gravity.data(), 0.05f, -1e6f, 1e6f, "%.2f m/s2", ImGuiSliderFlags_AlwaysClamp))
+						  {
+							  dirty = true;
+							  pendingInput = ImGui::GetActiveID();
+						  }
+					  },
+						"physics acceleration metres"},
+						{"Layer collisions", [this] { DrawCollisionMatrix(); }, "physics collision matrix ignore", true}}},
 		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup}, {"Display", {{"Resolution", [this]
 																																																																																																																																																	{
 																																																																																																																																																		auto& game = settings.game;
@@ -95,6 +105,7 @@ void WindowProjectSettings::SavePending()
 	{
 		if (ProjectHistory::current) ProjectHistory::current->CheckSettings();
 		settings.game.ValidateLayers();
+		settings.game.ValidatePhysics();
 		GameBuilder::SaveSettings(settings);
 		status.clear();
 	}
@@ -360,6 +371,54 @@ void WindowProjectSettings::DrawResources()
 			dirty = true;
 		}
 	}
+}
+
+void WindowProjectSettings::DrawCollisionMatrix()
+{
+	ImGui::TextWrapped("Checked layers collide with each other. Name more layers on the Layers page.");
+	auto& ignored = settings.game.ignoredCollisions;
+	const auto& layers = settings.game.layers;
+	std::vector<int> named;
+	for (int i = 0; i < int(layers.size()); ++i)
+	{
+		if (!layers[i].empty()) named.push_back(i);
+	}
+	const ImGuiTableFlags flags = ImGuiTableFlags_ScrollX | ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_HighlightHoveredColumn;
+	if (!ImGui::BeginTable("##collisions", int(named.size()) + 1, flags, {0, ImGui::GetFrameHeightWithSpacing() * (named.size() + 6)})) return;
+	ImGui::TableSetupScrollFreeze(1, 0);
+	ImGui::TableSetupColumn("##layer", ImGuiTableColumnFlags_NoHide);
+	for (auto column = named.rbegin(); column != named.rend(); ++column)
+	{
+		ImGui::TableSetupColumn(layers[*column].c_str(), ImGuiTableColumnFlags_AngledHeader);
+	}
+	ImGui::TableAngledHeadersRow();
+	for (int row : named)
+	{
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(layers[row].c_str());
+		// Each pair appears once, like a triangle.
+		for (auto column = named.rbegin(); column != named.rend() && *column >= row; ++column)
+		{
+			ImGui::TableNextColumn();
+			ImGui::PushID(row * 32 + *column);
+			auto match = [&](const std::array<int, 2>& pair)
+			{
+				return pair == std::array{row, *column} || pair == std::array{*column, row};
+			};
+			bool collides = std::ranges::none_of(ignored, match);
+			if (ImGui::Checkbox("##collides", &collides))
+			{
+				dirty = true;
+				if (collides) std::erase_if(ignored, match);
+				else ignored.push_back({row, *column});
+			}
+			ImGui::SetItemTooltip("%s and %s", layers[row].c_str(), layers[*column].c_str());
+			ImGui::PopID();
+		}
+	}
+	ImGui::EndTable();
 }
 
 void WindowProjectSettings::DrawBuild()

@@ -17,6 +17,7 @@
 #include "ImGui/imgui_internal.h"
 
 #include "Gizmos/Gizmos.h"
+#include "PhysicsGizmos.h"
 #include "PlayerAPI.h"
 #include "Authoring.h"
 
@@ -54,6 +55,9 @@ void WindowScene::Update()
 	{
 		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
 		ImGui::BeginChild("Scene##Toolbar", {0, ImGui::GetFrameHeight()}, 0, flags);
+		ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + ImGui::GetStyle().ItemInnerSpacing.x);
+		ImGui::Checkbox("Show colliders", &showColliders);
+		ImGui::SetItemTooltip("Outlines every collider. Selected objects always show theirs.");
 		ImGui::EndChild();
 		ImGui::Separator();
 		ImGui::PopStyleVar();
@@ -101,6 +105,7 @@ void WindowScene::RenderSpace()
 		Gizmos::DrawFrustum(f.pos, rotation, math::RadToDeg(f.verticalFov), f.nearPlaneDistance,
 			(std::min)(10.f, f.farPlaneDistance), tanf(f.horizontalFov * .5f) / tanf(f.verticalFov * .5f));
 	}
+	DrawPhysics();
 	auto selected = sceneInstance->GetSelectedGO();
 	PlayerAPI::DrawDebugLines();
 	if (EditorProperties::Instance()->hierarchy.Hidden(selected)) selected = nullptr;
@@ -114,6 +119,27 @@ void WindowScene::RenderSpace()
 		const auto ray = camInstance->editorCamera.ScreenPointToRay({2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
 			1.0f - 2.0f * (mouse.y - origin.y) / windowSize.y});
 		sceneInstance->Intersect(sceneInstance->root, ray);
+	}
+}
+
+void WindowScene::DrawPhysics()
+{
+	auto& hierarchy = EditorProperties::Instance()->hierarchy;
+	auto drawAll = [&](auto& self, GameObject* object) -> void
+	{
+		if (!object->active || hierarchy.Hidden(object)) return;
+		PhysicsGizmos::DrawColliders(object);
+		for (auto* child : object->children)
+		{
+			self(self, child);
+		}
+	};
+	if (showColliders) drawAll(drawAll, sceneInstance->root);
+	for (auto* object : EditorHierarchy::Selection())
+	{
+		if (hierarchy.Hidden(object)) continue;
+		PhysicsGizmos::DrawColliders(object);
+		PhysicsGizmos::DrawJoints(object);
 	}
 }
 

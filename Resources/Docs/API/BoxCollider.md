@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Collider](Collider.md)
 
-A local box for raycasts. The box inherits the object's rotation, position and scale. Newly created Cube primitives include a fitted box.
+A local box. The box inherits the object's rotation, position and scale, including a different scale per axis. Newly created Cube primitives include a fitted box.
 
 ## Example
 
@@ -25,13 +25,13 @@ Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddCompone
 
 `Vector3 Center { get; set; }`
 
-Offset from the object origin in local scene units. Defaults to zero.
+Offset from the object origin in local metres. Defaults to zero.
 
 ## Size
 
 `Vector3 Size { get; set; }`
 
-Positive local width, height and depth in scene units. Each defaults to 1.
+Positive local width, height and depth in metres. Each defaults to 1.
 
 ## See also
 

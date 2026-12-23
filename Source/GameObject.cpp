@@ -6,7 +6,10 @@
 #include "ComponentTexture.h"
 #include "ComponentCamera.h"
 #include "ComponentScript.h"
-#include "PhysicsQueries.h"
+#include "ComponentCharacterController.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
+#include "ComponentRigidbody.h"
 #include "ComponentLight.h"
 
 #include "ImGui/imgui.h"
@@ -102,6 +105,15 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			break;
 		case LIGHT:
 			toReturn = new ComponentLight(this, LS_UUID::Generate());
+			break;
+		case RIGIDBODY:
+			toReturn = new ComponentRigidbody(this, LS_UUID::Generate());
+			break;
+		case CHARACTER_CONTROLLER:
+			toReturn = new ComponentCharacterController(this, LS_UUID::Generate());
+			break;
+		case JOINTS:
+			toReturn = new ComponentJoints(this, LS_UUID::Generate());
 			break;
 		case TESTING:
 			toReturn = new ComponentTexture(this, LS_UUID::Generate());

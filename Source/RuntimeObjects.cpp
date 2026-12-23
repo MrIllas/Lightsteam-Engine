@@ -2,13 +2,14 @@
 #include "GameObject.h"
 #include "ComponentScript.h"
 #include "ComponentCamera.h"
+#include "ComponentColliders.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentRigidbody.h"
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "ModuleResources.h"
 #include "LSUUID.h"
-#include "PhysicsQueries.h"
 #include "Prefabs.h"
 #include "Primitives.h"
 #include "SceneFormat.h"
@@ -26,6 +27,13 @@ namespace RuntimeObjects
 			if (auto c = node->GetComponent<ComponentCamera>(CAMERA); c && source)
 			{
 				c->camera.frustum = source->GetComponent<ComponentCamera>(CAMERA)->camera.frustum;
+			}
+			if (auto body = node->GetComponent<ComponentRigidbody>(RIGIDBODY); body && source)
+			{
+				auto& motion = source->GetComponent<ComponentRigidbody>(RIGIDBODY)->motion;
+				body->motion.velocity = motion.velocity;
+				body->motion.angularVelocity = motion.angularVelocity;
+				body->motion.velocityChanged = true;
 			}
 			if (auto scripts = node->GetComponent<ComponentScript>(SCRIPT))
 			{
@@ -63,6 +71,8 @@ namespace RuntimeObjects
 			if (name == "MeshRenderer") return MESH_RENDERER;
 			if (name == "Light") return LIGHT;
 			if (name == "Camera") return CAMERA;
+			if (name == "Rigidbody") return RIGIDBODY;
+			if (name == "CharacterController") return CHARACTER_CONTROLLER;
 			throw std::runtime_error("Unknown component: " + name);
 		}
 	}
@@ -105,7 +115,7 @@ namespace RuntimeObjects
 			auto renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 			renderer->AssignMesh(mesh);
 			renderer->AssignMaterial(PackageAsset(Primitives::material));
-			PhysicsQueries::Primitive(object.get(), shape.name);
+			ComponentColliders::AddPrimitive(object.get(), shape.name);
 			object->Init();
 			return object;
 		}
@@ -160,7 +170,7 @@ namespace RuntimeObjects
 			return true;
 		}
 		if (current) throw std::runtime_error("Duplicate component: " + key);
-		if ((type == CAMERA || type == MESH_RENDERER || type == LIGHT) && !o.GetComponent(TRANSFORM)) o.CreateComponent(TRANSFORM);
+		if (type != TRANSFORM && !o.GetComponent(TRANSFORM)) o.CreateComponent(TRANSFORM);
 		auto added = o.CreateComponent(type);
 		if (!added) throw std::runtime_error("Cannot attach " + key);
 		added->Init();

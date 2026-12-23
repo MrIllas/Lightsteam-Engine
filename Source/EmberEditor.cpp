@@ -18,6 +18,7 @@
 #include "ComponentLight.h"
 #include "ComponentScript.h"
 #include "EmberMaterials.h"
+#include "EmberPhysics.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Gizmos/Gizmos.h"
@@ -125,7 +126,8 @@ namespace
 		if (name == "mesh") return MESH_RENDERER;
 		if (name == "light") return LIGHT;
 		if (name == "camera") return CAMERA;
-		throw std::runtime_error("Expected transform, mesh, light or camera. Assign materials to a mesh with bind_asset.");
+		if (const auto physics = EmberPhysics::FindType(name)) return physics;
+		throw std::runtime_error("Expected transform, mesh, light, camera, rigidbody, character, or a collider or joint type. Assign materials to a mesh with bind_asset.");
 	}
 
 	Json FolderPath(GameObject* owner, std::string folder)
@@ -457,7 +459,9 @@ namespace
 			if (!a.contains("component")) o->active = enabled;
 			else
 			{
-				auto* c = o->GetComponent(ParseComponent(a));
+				const auto type = ParseComponent(a);
+				Require(type != COLLIDERS && type != JOINTS, "Set enabled on one collider or joint with physics.");
+				auto* c = o->GetComponent(type);
 				Require(c, "Missing component.");
 				c->active = enabled;
 			}
@@ -465,16 +469,28 @@ namespace
 		}
 		if (op == "add_component")
 		{
-			Require(o->CreateComponent(ParseComponent(a)), "This component already exists.");
+			const auto type = ParseComponent(a);
+			if (EmberPhysics::FindType(GetField(a, "component"))) return EmberPhysics::Add(o, GetField(a, "component"));
+			Require(o->CreateComponent(type), "This component already exists.");
 			return "Added";
 		}
 		if (op == "remove_component")
 		{
 			auto type = ParseComponent(a);
+			if (EmberPhysics::FindType(GetField(a, "component")))
+			{
+				EmberPhysics::Remove(o, a);
+				return "Removed";
+			}
 			Require(o->GetComponent(type), "Missing component.");
+			for (auto physics : {RIGIDBODY, CHARACTER_CONTROLLER, COLLIDERS, JOINTS})
+			{
+				Require(type != TRANSFORM || !o->GetComponent(physics), "Remove the physics components first. They need this transform.");
+			}
 			o->DeleteComponent(type);
 			return "Removed";
 		}
+		if (op == "physics") return EmberPhysics::Edit(o, a);
 		if (op == "camera")
 		{
 			auto* c = o->GetComponent<ComponentCamera>(CAMERA);
@@ -607,6 +623,12 @@ namespace
 				Require(active == args.at("active").get<bool>(), "Active state verification failed.");
 			}
 			if (op == "add_component") Require(target->GetComponent(ParseComponent(args)), "Component verification failed.");
+			if (op == "physics")
+			{
+				Json address = {{"component", args.at("component")}};
+				if (args.contains("instance")) address["instance"] = args.at("instance");
+				Require(EmberPhysics::Edit(target, address) == result, "Physics verification failed.");
+			}
 			if (op == "scene_lighting") Require(root->ambient.Equals(Vector3(args, "ambient", root->ambient)), "Ambient verification failed.");
 			if (op == "light")
 			{
@@ -840,9 +862,16 @@ struct EmberEditor
 				if (!item || !task.components.contains(item->uuid)) return;
 				// Keep components that other content may depend on under explicit review.
 				if (target->GetComponent(SCRIPT) || (item->type == TRANSFORM && (target->HasChildren() || target->GetComponent(CAMERA) || target->GetComponent(MESH_RENDERER) || target->GetComponent(LIGHT)))) return;
+				// Colliders and joints are referenced by their instance, and bodies by their object.
+				std::vector<std::string> ids = {item->uuid};
+				if (item->type == RIGIDBODY) ids.push_back(target->uuid);
+				if (a.contains("instance")) ids.push_back(GetField(a, "instance"));
+				else if (item->type == COLLIDERS || item->type == JOINTS) return;
 				for (auto& row : snapshot)
 				{
-					if (row.at("UUID") != target->uuid && row.dump().contains(item->uuid)) return;
+					if (row.at("UUID") == target->uuid) continue;
+					const auto text = row.dump();
+					if (std::ranges::any_of(ids, [&](auto& id) { return text.contains(id); })) return;
 				}
 				step.rule = "cleanup";
 			}
@@ -1654,6 +1683,7 @@ struct EmberEditor
 					command.args["parent"] = target && target->parent ? target->parent->uuid : scene.Authored()->uuid;
 				}
 				auto* parent = run.Resolve(command.args, "parent");
+				if (command.args.value("connected", "world") != "world") run.Resolve(command.args, "connected");
 				auto result = SceneAction(scene, command, view.selected, view.camera);
 				run.Verify(index, command, target, parent, result);
 				++index;

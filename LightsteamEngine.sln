@@ -9,12 +9,18 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamCore", "Source\Li
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamPlayer", "Source\LightsteamPlayer.vcxproj", "{08A4673C-1D2C-4C7B-80F3-786103231CDE}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamJolt", "Source\LightsteamJolt.vcxproj", "{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
 		Release|x64 = Release|x64
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}.Debug|x64.ActiveCfg = Debug|x64
+		{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}.Debug|x64.Build.0 = Debug|x64
+		{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}.Release|x64.ActiveCfg = Release|x64
+		{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}.Release|x64.Build.0 = Release|x64
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Debug|x64.ActiveCfg = Debug|x64
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Debug|x64.Build.0 = Debug|x64
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Release|x64.ActiveCfg = Release|x64

@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Collider](Collider.md)
 
-Tests both sides of the triangles in the object's current [MeshRenderer.Mesh](MeshRenderer.md#mesh). A missing or unassigned mesh yields no hits. The collider remains queryable when the renderer is hidden. Newly created Cylinder, Plane and Quad primitives include this shape.
+Uses both sides of the triangles in the object's current [MeshRenderer.Mesh](MeshRenderer.md#mesh). A missing or unassigned mesh yields no hits. The collider keeps working when the renderer is hidden. A dynamic [Rigidbody](Rigidbody.md) always uses the convex hull, which fills holes and hollows. Combine several simple colliders when a moving object needs a hollow shape. Newly created Cylinder, Plane and Quad primitives include this shape.
 
 ## Example
 
@@ -20,6 +20,12 @@ if (gameObject.GetComponent<MeshRenderer>()?.Mesh != null &&
 `MeshCollider()`
 
 Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddComponent<MeshCollider>()` or `GetComponent<MeshCollider>()`.
+
+## Convex
+
+`bool Convex { get; set; }`
+
+Uses the convex hull of the mesh instead of its triangles. Defaults to false. New Cylinder primitives turn it on. The Console shows a warning when a dynamic body uses the hull of a collider that has this off.
 
 ## See also
 

@@ -854,6 +854,83 @@ void EmberEditorTest(Application& app, int frame)
 	check(!refuses("delete_object", {{"object", lamp}}), "Could not remove the test light");
 	puts("PASS shader properties, material edits, package protection and lights through Ember");
 	check(!refuses("delete_object", {{"object", pathProbe}}), "Could not remove the path probe");
+
+	// Physics components, project physics settings and a simulation in the background worker.
+	const auto floor = run("create_object", {{"name", "Physics floor"}, {"kind", "mesh"}}).at("id");
+	run("bind_asset", {{"object", floor}, {"component", "mesh"}, {"asset", "Packages/Primitives/plane.fbx"}});
+	run("transform", {{"object", floor}, {"position", {500, 0, 0}}, {"scale", {10, 1, 10}}});
+	run("add_component", {{"object", floor}, {"component", "MeshCollider"}});
+	const auto crate = run("create_object", {{"name", "Physics crate"}}).at("id");
+	run("transform", {{"object", crate}, {"position", {500, 5, 0}}});
+	const auto box = run("add_component", {{"object", crate}, {"component", "BoxCollider"}});
+	check(box.at("size") == J::array({1, 1, 1}) && box.at("friction").get<float>() == .6f, "Ember collider defaults");
+	run("add_component", {{"object", crate}, {"component", "rigidbody"}});
+	const auto rigidbody = run("physics", {{"object", crate}, {"component", "rigidbody"}, {"mass", 5}, {"constraints", 56}});
+	check(rigidbody.at("mass") == 5 && rigidbody.at("constraints") == 56 && rigidbody.at("useGravity") == true, "Ember rigidbody edit");
+	const auto second = run("add_component", {{"object", crate}, {"component", "BoxCollider"}}).at("instanceId");
+	check(refuses("physics", {{"object", crate}, {"component", "BoxCollider"}, {"trigger", true}}), "Ember guessed between several colliders");
+	const auto edited = run("physics", {{"object", crate}, {"component", "BoxCollider"}, {"instance", second}, {"center", {0, 1, 0}}, {"trigger", true}});
+	check(edited.at("center") == J::array({0, 1, 0}) && edited.at("trigger") == true, "Ember collider edit");
+	check(refuses("physics", {{"object", crate}, {"component", "rigidbody"}, {"weight", 2}}) &&
+			refuses("physics", {{"object", crate}, {"component", "rigidbody"}, {"angularDamping", 1}, {"mass", -1}}) &&
+			refuses("physics", {{"object", crate}, {"component", "character"}}) &&
+			refuses("add_component", {{"object", crate}, {"component", "rigidbody"}}) &&
+			refuses("remove_component", {{"object", crate}, {"component", "transform"}}) &&
+			run("physics", {{"object", crate}, {"component", "rigidbody"}}) == rigidbody,
+		"Ember accepted an invalid physics edit");
+	const auto hinge = run("add_component", {{"object", crate}, {"component", "HingeJoint"}});
+	check(hinge.at("connected") == "world" && refuses("remove_component", {{"object", crate}, {"component", "rigidbody"}}), "Ember removed a body that a joint needs");
+	check(run("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", floor}, {"axis", {0, 1, 0}}}).at("connected") == floor &&
+			refuses("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", "missing"}}) &&
+			run("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", "world"}}).at("connected") == "world",
+		"Ember joint edit");
+	check(!refuses("remove_component", {{"object", crate}, {"component", "HingeJoint"}}) &&
+			!refuses("remove_component", {{"object", crate}, {"component", "BoxCollider"}, {"instance", second}}),
+		"Ember could not remove a joint or collider");
+	const auto chain = run("procedure", J::parse(R"({"steps":[
+		{"action":"create_object","args":{"name":"Physics chain","kind":"spatial","folder":[]},"as":"chain"},
+		{"for":"i","count":3,"steps":[
+			{"action":"create_object","args":{"name":{"concat":["Link_","$i"]},"parent":"$chain"},"as":"link"},
+			{"action":"add_component","args":{"object":"$link","component":"BallJoint"}},
+			{"action":"physics","args":{"object":"$link","component":"rigidbody","mass":{"+":["$i",1]}}},
+			{"action":"physics","args":{"object":"$link","component":"BallJoint","connected":"$chain","anchor":[0,1,0]}}
+		]}]})"));
+	check(chain.at("actions").at("physics") == 6, "Ember physics procedure");
+
+	const auto physicsSettings = run("project_settings", J::object()).at("game");
+	auto setGravity = [&](const J& gravity)
+	{
+		Ember::Conversation chat;
+		chat.id = 91;
+		chat.turns.emplace_back();
+		auto step = command("project_settings", {{"game", {{"gravity", gravity}}}});
+		step.actor = chat.id;
+		commands.record(chat, step, true);
+		const auto result = commands.execute(step);
+		commands.record(chat, step, false);
+		return result;
+	};
+	check(setGravity({0, -20, 0}).at("game").at("gravity").at(1) == -20, "Ember gravity edit");
+	auto height = [&](const J& reply)
+	{
+		for (auto& row : reply.at("objects"))
+		{
+			if (row.at("UUID") == crate) return row.at("Components").at(0).at("Position").at(1).get<float>();
+		}
+		throw std::runtime_error("The worker lost the crate");
+	};
+	const float falling = height(simulate("play", {{"frames", 30}}));
+	const float resting = height(simulate("tick", {{"frames", 120}}));
+	simulate("stop", J::object());
+	printf("Background physics: %.3f m after half a second, %.3f m at rest\n", falling, resting);
+	check(falling > 2.2f && falling < 2.7f, "The worker ignored the project gravity");
+	check(resting > .48f && resting < .52f, "The worker lost the mesh collider");
+	setGravity(physicsSettings.at("gravity"));
+	for (auto& name : {"Physics floor", "Physics crate", "Physics chain"})
+	{
+		check(!refuses("delete_object", {{"object", name}}), "Could not remove the physics objects");
+	}
+	puts("Verified Ember physics components, settings and background simulation");
 	puts("Asset paths, resource IDs, unknown assets and ambiguous models passed");
 	auto& chats = editor.ember->chats;
 	namespace fs = std::filesystem;

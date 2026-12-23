@@ -111,3 +111,15 @@ void ComponentTransform::LoadUnique(nlohmann::JsonData data)
 }
 
 #pragma endregion Save& Load
+
+Quat ComponentTransform::GetWorldRotation()
+{
+	Quat rotation = GetRotationAsQuat();
+	for (auto* object = owner->parent; object; object = object->parent)
+	{
+		auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+		if (!transform) break;
+		rotation = transform->GetRotationAsQuat() * rotation;
+	}
+	return rotation;
+}

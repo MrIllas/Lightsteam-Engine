@@ -99,6 +99,17 @@ namespace
 		}
 	}
 
+	// Scripts, colliders and joints are all stored as entries.
+	std::string EntriesName(const Json& component)
+	{
+		switch (component.at("Type").get<int>())
+		{
+			case COLLIDERS: return "colliders";
+			case JOINTS: return "joints";
+			default: return "scripts";
+		}
+	}
+
 	std::string ManualLabel(const Json& change)
 	{
 		auto path = change.at("path").get<std::string>();
@@ -127,12 +138,14 @@ namespace
 				{
 					if (components[i] != next[i])
 					{
-						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Entries", "Main_camera"})
+						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Rigidbody", "Character", "Entries", "Main_camera"})
 						{
 							if (next[i].contains(key) && (!components[i].contains(key) || components[i].at(key) != next[i].at(key)))
 							{
 								std::string field = key;
-								if (field == "Entries") field = "scripts";
+								if (field == "Entries") field = EntriesName(next[i]);
+								if (field == "Rigidbody") field = "rigidbody";
+								if (field == "Character") field = "character controller";
 								if (field == "Mesh Uuid") field = "mesh";
 								if (field == "Material Uuid") field = "material";
 								if (field == "Light") field = "light";
@@ -1417,7 +1430,7 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 				if (refers(refers, component))
 				{
 					std::string label = "Component " + std::to_string(component.at("Type").get<int>());
-					if (component.contains("Entries")) label = "Script";
+					if (component.contains("Entries")) label = component.at("Type") == COLLIDERS ? "Collider" : "Script";
 					if (component.contains("Mesh Uuid")) label = "Mesh";
 					if (component.contains("Light")) label = "Light";
 					hits.insert(title + " / " + row.value("Name", "") + " / " + label);

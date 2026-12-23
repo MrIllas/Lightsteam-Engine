@@ -1,5 +1,8 @@
 #include "JsonUtils.h"
 
+#include <cmath>
+#include <stdexcept>
+
 namespace nlohmann
 {
 	int JsonData::GetInt(std::string name)
@@ -167,5 +170,37 @@ namespace nlohmann
 
 		if (data.contains(name)) toReturn = data[name].get<nlohmann::ordered_json>();
 		return toReturn;
+	}
+}
+
+namespace SettingValues
+{
+	float ToNumber(const std::string& name, const nlohmann::ordered_json& value, float minimum, float maximum)
+	{
+		if (!value.is_number() || !std::isfinite(value.get<float>())) throw std::runtime_error("Setting '" + name + "' must be a number.");
+		const auto number = value.get<float>();
+		if (number < minimum || number > maximum) throw std::runtime_error("Setting '" + name + "' is out of range.");
+		return number;
+	}
+
+	bool ToToggle(const std::string& name, const nlohmann::ordered_json& value)
+	{
+		if (!value.is_boolean()) throw std::runtime_error("Setting '" + name + "' must be true or false.");
+		return value.get<bool>();
+	}
+
+	float3 ToVector(const std::string& name, const nlohmann::ordered_json& value)
+	{
+		if (!value.is_object() || !value.contains("X") || !value.contains("Y") || !value.contains("Z"))
+		{
+			throw std::runtime_error("Setting '" + name + "' must have X, Y and Z.");
+		}
+		constexpr float limit = 3e38f;
+		return {ToNumber(name, value.at("X"), -limit, limit), ToNumber(name, value.at("Y"), -limit, limit), ToNumber(name, value.at("Z"), -limit, limit)};
+	}
+
+	nlohmann::ordered_json FromVector(const float3& value)
+	{
+		return {{"X", value.x}, {"Y", value.y}, {"Z", value.z}};
 	}
 }

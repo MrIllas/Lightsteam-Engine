@@ -19,7 +19,7 @@ if (Physics.Raycast(ray, out var hit, target: RaycastTarget.MeshTriangles))
 
 `Colliders = 0`
 
-Default. Tests enabled query colliders and applies the trigger policy.
+Default. Tests enabled colliders and applies the trigger policy.
 
 ## MeshBounds
 

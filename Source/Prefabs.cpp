@@ -57,6 +57,13 @@ namespace Prefabs
 			};
 			for (auto& component : row.at("Components"))
 			{
+				if (component.at("Type") == JOINTS)
+				{
+					for (auto& entry : component.at("Entries"))
+					{
+						recurse(recurse, entry.at("connected"));
+					}
+				}
 				if (component.at("Type") == SCRIPT)
 				{
 					for (auto& entry : component.at("Entries"))

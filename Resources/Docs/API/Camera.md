@@ -41,13 +41,13 @@ Vertical field of view in degrees from 1 to 179.
 
 `float NearClipPlane { get; set; }`
 
-Distance from the camera to the near plane in scene units. Defaults to 0.1. During Play, set a positive distance smaller than `FarClipPlane`.
+Distance from the camera to the near plane in metres. Defaults to 0.1. During Play, set a positive distance smaller than `FarClipPlane`.
 
 ## FarClipPlane
 
 `float FarClipPlane { get; set; }`
 
-Distance to the far plane in scene units. Defaults to 500. During Play, set a distance greater than `NearClipPlane`. Invalid clip distances raise `InvalidOperationException`.
+Distance to the far plane in metres. Defaults to 500. During Play, set a distance greater than `NearClipPlane`. Invalid clip distances raise `InvalidOperationException`.
 
 ## Aspect
 
@@ -77,7 +77,7 @@ Returns the perspective projection from camera space to clip space. For pixel co
 
 `Vector3 WorldToScreenPoint(Vector3 world)`
 
-Projects a world position to Game pixels X and Y. Z is signed distance along the viewing direction in scene units. Negative depth indicates a point behind the camera. Projection at zero depth throws `InvalidOperationException`.
+Projects a world position to Game pixels X and Y. Z is signed distance along the viewing direction in metres. Negative depth indicates a point behind the camera. Projection at zero depth throws `InvalidOperationException`.
 
 ## ScreenToWorldPoint
 
@@ -85,7 +85,7 @@ Projects a world position to Game pixels X and Y. Z is signed distance along the
 
 `Vector3 ScreenToWorldPoint(Vector2 point, float depth)`
 
-Returns the world position at the specified Game pixels. Supply the distance along the camera's forward axis in scene units as `point.Z` or `depth`.
+Returns the world position at the specified Game pixels. Supply the distance along the camera's forward axis in metres as `point.Z` or `depth`.
 
 ## ScreenPointToRay
 

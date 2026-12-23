@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Collider](Collider.md)
 
-A spherical query shape defined in local space. Nonuniform scale produces an ellipsoid. Newly created Ico Sphere and UV Sphere primitives include a fitted sphere.
+A sphere defined in local space. It stays round under an uneven scale and uses the largest axis. Newly created Ico Sphere and UV Sphere primitives include a fitted sphere.
 
 ## Example
 
@@ -25,13 +25,13 @@ Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddCompone
 
 `Vector3 Center { get; set; }`
 
-Offset from the object origin in local scene units. Defaults to zero.
+Offset from the object origin in local metres. Defaults to zero.
 
 ## Radius
 
 `float Radius { get; set; }`
 
-Positive local radius in scene units. Defaults to 0.5.
+Positive local radius in metres. Defaults to 0.5.
 
 ## See also
 

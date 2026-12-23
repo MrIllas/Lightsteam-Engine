@@ -33,6 +33,7 @@ private:
 	void DrawText(std::string& value, const char* picker = nullptr);
 	void DrawScenes();
 	void DrawResources();
+	void DrawCollisionMatrix();
 	void DrawBuild();
 	void Build(bool run);
 	void Report(std::string message, bool error);

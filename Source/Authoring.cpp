@@ -2,7 +2,8 @@
 #include "Authoring.h"
 #include "EditorHierarchy.h"
 #include "PlayerAPI.h"
-#include "PhysicsQueries.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
 #include <set>
 #include "Application.h"
 #include "ComponentScript.h"
@@ -62,11 +63,21 @@ namespace Authoring
 			if (name == "Lightsteam.MeshRenderer") return MESH_RENDERER;
 			if (name == "Lightsteam.Light") return LIGHT;
 			if (name == "Lightsteam.Camera") return CAMERA;
-			for (auto shape : PhysicsQueries::shapes)
-			{
-				if (name == std::string("Lightsteam.") + shape) return COLLIDERS;
-			}
+			if (name == "Lightsteam.Rigidbody") return RIGIDBODY;
+			if (name == "Lightsteam.CharacterController") return CHARACTER_CONTROLLER;
+			if (!name.starts_with("Lightsteam.")) return NONE;
+			const auto shape = name.substr(std::size("Lightsteam.") - 1);
+			if (ComponentColliders::IsShape(shape)) return COLLIDERS;
+			if (ComponentJoints::IsShape(shape)) return JOINTS;
 			return NONE;
+		}
+
+		// Colliders and joints are entries of one component that can repeat.
+		bool MatchesEntry(int component, const Json& entry, const std::string& type)
+		{
+			if (component != COLLIDERS && component != JOINTS) return false;
+			const char* base = component == COLLIDERS ? "Lightsteam.Collider" : "Lightsteam.Joint";
+			return type == base || type == "Lightsteam." + entry.value("shape", "");
 		}
 
 		bool Dependency(const Json& object, const Json& classes, const std::string& name, const std::string& ignore = {})
@@ -74,12 +85,14 @@ namespace Authoring
 			auto type = NativeType(name);
 			for (auto& c : object.at("Components"))
 			{
-				if (type != NONE && c.at("Type") == type && type != COLLIDERS) return true;
-				if (c.at("Type") == COLLIDERS)
+				const int kind = c.at("Type");
+				if (kind == type && kind != COLLIDERS && kind != JOINTS) return true;
+				if (kind == CHARACTER_CONTROLLER && name == "Lightsteam.Collider") return true;
+				if (kind == COLLIDERS || kind == JOINTS)
 				{
 					for (auto& entry : c.at("Entries"))
 					{
-						if (name == "Lightsteam.Collider" || name == "Lightsteam." + entry.value("shape", "")) return true;
+						if (MatchesEntry(kind, entry, name)) return true;
 					}
 				}
 				if (c.at("Type") == SCRIPT)
@@ -152,20 +165,10 @@ namespace Authoring
 				for (auto& o : objects)
 				{
 					if (o.at("UUID") == value && kind == "object") return;
+					if (kind == "component" && FindReferences(o, type).contains(value)) return;
 					for (auto& c : o.at("Components"))
 					{
-						int k = c.at("Type");
-						if (o.at("UUID") == value && kind == "component" &&
-							((k == TRANSFORM && type == "Lightsteam.Transform") || (k == CAMERA && type == "Lightsteam.Camera") ||
-								(k == LIGHT && type == "Lightsteam.Light") || (k == MESH_RENDERER && type == "Lightsteam.MeshRenderer"))) return;
-						if (k == COLLIDERS && kind == "component")
-						{
-							for (auto& e : c.at("Entries"))
-							{
-								if (e.at("instanceId") == value && (type == "Lightsteam.Collider" || type == "Lightsteam." + e.value("shape", ""))) return;
-							}
-						}
-						if (k == SCRIPT && kind == "script")
+						if (c.at("Type") == SCRIPT && kind == "script")
 						{
 							for (auto& e : c.at("Entries"))
 							{
@@ -178,6 +181,29 @@ namespace Authoring
 			}
 			throw std::runtime_error("Expected " + type + " or a compatible selection");
 		}
+	}
+
+	std::map<std::string, std::string> FindReferences(const Json& object, const std::string& type)
+	{
+		std::map<std::string, std::string> result;
+		for (auto& component : object.at("Components"))
+		{
+			const int kind = component.at("Type");
+			if (kind == COLLIDERS || kind == JOINTS)
+			{
+				for (auto& entry : component.at("Entries"))
+				{
+					if (MatchesEntry(kind, entry, type)) result[entry.at("instanceId")] = entry.at("shape");
+				}
+			}
+			else if (kind == CHARACTER_CONTROLLER)
+			{
+				// Scripts see the controller as a collider, so it has an ID of its own.
+				if (type == "Lightsteam.CharacterController" || type == "Lightsteam.Collider") result[component.at("UUID")] = "CharacterController";
+			}
+			else if (NativeType(type) == kind) result[object.at("UUID")] = "";
+		}
+		return result;
 	}
 
 	Json Project::Assets() const
@@ -282,10 +308,11 @@ namespace Authoring
 		for (auto& name : plan)
 		{
 			auto kind = NativeType(name);
-			if (kind == COLLIDERS) PhysicsQueries::Add(o, name.substr(11));
+			if (kind == COLLIDERS) ComponentColliders::Add(o, name.substr(11));
+			else if (kind == JOINTS) ComponentJoints::Add(o, name.substr(11));
 			else if (kind != NONE)
 			{
-				if ((kind == CAMERA || kind == MESH_RENDERER) && !o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
+				if (kind != TRANSFORM && !o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
 				if (!o->GetComponent(kind)) o->CreateComponent(kind);
 			}
 			else c->entries.push_back({LS_UUID::Generate(), classes.at(name).at("assetId"), name});

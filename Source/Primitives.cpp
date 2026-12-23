@@ -1,5 +1,5 @@
 #include "Primitives.h"
-#include "PhysicsQueries.h"
+#include "ComponentColliders.h"
 #include "ComponentMeshRenderer.h"
 #include "GameConfig.h"
 #include "GameObject.h"
@@ -49,7 +49,7 @@ GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 		auto object = std::make_unique<GameObject>(shape.name);
 		auto* renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 		renderer->AssignMesh(model->meshes.front()->GetUUID());
-		PhysicsQueries::Primitive(object.get(), shape.name);
+		ComponentColliders::AddPrimitive(object.get(), shape.name);
 		renderer->AssignMaterial(surface->GetUUID());
 		if (!renderer->GetSharedMaterial()) throw std::runtime_error("Cannot load the default material.");
 

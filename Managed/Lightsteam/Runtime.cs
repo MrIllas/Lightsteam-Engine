@@ -35,7 +35,7 @@ internal static unsafe partial class NativeBridge
 			{
 				api = (Api*)callbacks;
 				frame = (Frame*)current;
-				frame->GameGizmos = Session.RunFrame(frame->GameGizmos != 0, frame->Delta, frame->Elapsed, frame->Tick != 0) ? 1 : 0;
+				frame->GameGizmos = Session.RunFrame(frame->GameGizmos != 0, frame->Delta, frame->Elapsed, frame->Steps) ? 1 : 0;
 				return 0;
 			}
 			var request = JsonNode.Parse(Marshal.PtrToStringUTF8(text)).AsObject();
@@ -133,7 +133,7 @@ internal static class Fields
 			Enum v => v.ToString(),
 			GameObject go => go.Id,
 			Behaviour b => b.InstanceId,
-			Collider c => c.InstanceId,
+			Collider or Joint => ((Component)value).token,
 			Component c => c.owner?.Id,
 			Resource r => r.Id,
 			_ => Kind(t) == "unsupported" ? null : JsonSerializer.SerializeToNode(value, t)
@@ -162,7 +162,7 @@ internal static class Fields
 		{
 			"enum" => Enum.Parse(t, (string)n),
 			"object" => GameObject.FindById((string)n),
-			"component" when typeof(Collider).IsAssignableFrom(t) => Collider.Find((string)n),
+			"component" when Entries.Contains(t) => Entries.Find(t, (string)n),
 			"component" => GameObject.FindById((string)n)?.Resolve(t),
 			"script" => Session.Live.SingleOrDefault(b => b.InstanceId == (string)n && t.IsInstanceOfType(b)),
 			"resource" => t == typeof(Texture) ? Texture.Find((string)n) : t == typeof(Mesh) ? Mesh.Find((string)n) : Resource.Find((string)n),
@@ -199,7 +199,6 @@ internal static partial class Session
 	static WeakReference released;
 	internal static long Generation;
 	internal static readonly List<Behaviour> Live = [];
-	static double remainder;
 	static bool quitting, editor;
 	internal static bool Preview => previewPath != null;
 	internal static bool Standalone => !editor && !Preview && game != null;
@@ -280,8 +279,8 @@ internal static partial class Session
 		}, phase);
 	}
 
-	static bool Overrides(Type type, string name) =>
-		type.GetMethod(name, Type.EmptyTypes)?.DeclaringType is Type owner && owner != typeof(Behaviour);
+	static bool Overrides(Type type, string name, params Type[] parameters) =>
+		type.GetMethod(name, parameters)?.DeclaringType is Type owner && owner != typeof(Behaviour);
 
 	static void DrawScene(JsonObject request)
 	{
@@ -537,7 +536,7 @@ internal static partial class Session
 		context.Unload();
 		context = null;
 	}
-	internal static bool RunFrame(bool gizmos, float dt, float elapsed, bool tick)
+	internal static unsafe bool RunFrame(bool gizmos, float dt, float elapsed, int steps)
 	{
 		Time.Elapsed = elapsed;
 		DirtyEligibility();
@@ -568,19 +567,13 @@ internal static partial class Session
 		}
 		if (editor)
 			stepDrawings = new JsonArray();
-		if (!tick)
-			remainder = Math.Min(remainder + dt, 8d * Time.FixedDeltaTime);
 		Time.DeltaTime = Time.FixedDeltaTime;
-		if (tick)
-			Phase("FixedUpdate");
-		else
+		for (int i = 0; i < steps; i++)
 		{
-			while (remainder + 1e-9 >= Time.FixedDeltaTime)
-			{
-				remainder -= Time.FixedDeltaTime;
-				Phase("FixedUpdate");
-			}
+			Phase("FixedUpdate");
+			Simulate();
 		}
+		NativeBridge.Native->Interpolate();
 		Time.DeltaTime = dt;
 		Phase("Update");
 		Phase("LateUpdate");
@@ -606,7 +599,6 @@ internal static partial class Session
 				clock = 0;
 				Physics.QueriesHitTriggers = true;
 				Time.Elapsed = Time.DeltaTime = 0;
-				remainder = 0;
 				Load((string)r["path"]);
 				break;
 			case "inspect":
@@ -640,7 +632,6 @@ internal static partial class Session
 				Remove(_ => true);
 				Generation++;
 				layers = null;
-				remainder = 0;
 				leaving = false;
 				break;
 			case "remove":

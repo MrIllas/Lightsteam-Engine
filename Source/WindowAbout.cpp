@@ -31,6 +31,7 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vImGuiFileDialog = "ImGuiFileDialog " + std::string(IGFD_VERSION);
 	vImGuiColorTextEdit = "ImGuiColorTextEdit " + std::string("22dd074");
 	vMathGeoLib = "MathGeoLib 1.5";
+	vJolt = "Jolt Physics 5.7.0";
 	vVulkan = "Vulkan " + Graphics::ApiVersion();
 	vNlohmann = "Nlohmann ";
 	vNlohmann += std::to_string(NLOHMANN_JSON_VERSION_MAJOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_MINOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_PATCH);
@@ -94,6 +95,9 @@ void WindowAbout::ThirdPartyLibs()
 
 	ImGui::BulletText("");
 	ImGui::TextURL(vMathGeoLib.c_str(), "https://github.com/juj/MathGeoLib", 1, 0);
+
+	ImGui::BulletText("");
+	ImGui::TextURL(vJolt.c_str(), "https://github.com/jrouwe/JoltPhysics", 1, 0);
 
 	ImGui::BulletText("");
 	ImGui::TextURL(vAssimp.c_str(), "https://github.com/assimp/assimp", 1, 0);

@@ -74,6 +74,7 @@ internal static partial class Session
 			b.fixedUpdate = b.FixedUpdate;
 		if (Overrides(type, nameof(Behaviour.LateUpdate)))
 			b.lateUpdate = b.LateUpdate;
+		RegisterContacts(b, type);
 		Live.Add(b);
 		DirtyEligibility();
 	}
@@ -91,7 +92,7 @@ internal static partial class Session
 		{
 			var owner = component.gameObject;
 			if (Required(component, owner))
-				throw new InvalidOperationException("Component required by another behaviour.");
+				throw new InvalidOperationException("Component required by another component.");
 		}
 		if (target is GameObject go)
 		{
@@ -103,10 +104,11 @@ internal static partial class Session
 	}
 
 	static bool Required(Component component, GameObject owner) =>
+		component is Rigidbody && Entries.All(owner, typeof(Joint)).Length > 0 ||
 		owner.GetComponents<Behaviour>().Any(b => b != component &&
 			b.GetType().GetCustomAttributes<RequireComponentAttribute>().Any(r => r.Type.IsInstanceOfType(component) &&
 				(component is Behaviour ? owner.GetComponents<Behaviour>().Count(r.Type.IsInstanceOfType) <= 1 :
-				component is not Collider || Collider.All(owner, r.Type).Length <= 1)));
+				!Entries.Contains(component.GetType()) || Entries.All(owner, r.Type).Length <= 1)));
 
 	static void FlushDestruction()
 	{
@@ -125,8 +127,8 @@ internal static partial class Session
 			var c = (Component)target;
 			if (!c.IsValid || Required(c, c.owner))
 				continue;
-			if (c is Collider collider)
-				collider.Remove();
+			if (Entries.Contains(c.GetType()))
+				Entries.Remove(c);
 			else if (c is Behaviour b)
 			{
 				Remove(item => item == b);

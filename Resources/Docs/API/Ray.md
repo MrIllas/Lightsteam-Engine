@@ -36,7 +36,7 @@ Unit direction for a valid ray.
 
 `Vector3 GetPoint(float distance)`
 
-Returns the point at the specified distance in scene units. Negative distances extend behind the origin.
+Returns the point at the specified distance in metres. Negative distances extend behind the origin.
 
 ## See also
 

@@ -13,11 +13,16 @@ struct GameConfig
 	bool vsync = true, development = false, compressed = true;
 	std::vector<std::string> scenes;
 	std::array<std::string, 32> layers = {"Default", "TransparentFX", "Ignore Raycast", "", "Water", "UI"};
+	// Metres per second squared.
+	std::array<float, 3> gravity = {0, -9.81f, 0};
+	// Pairs of layer indices that pass through each other.
+	std::vector<std::array<int, 2>> ignoredCollisions;
 	void ValidateLayers() const;
+	void ValidatePhysics() const;
 	static bool ValidProductName(const std::string& product);
 	void Validate() const;
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height,
-		mode, vsync, development, compressed, scenes, layers)
+		mode, vsync, development, compressed, scenes, layers, gravity, ignoredCollisions)
 };
 
 namespace GameFiles

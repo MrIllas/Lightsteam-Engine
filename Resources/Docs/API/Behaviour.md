@@ -53,7 +53,7 @@ Runs once before the first simulation callback of an active instance.
 
 `virtual void FixedUpdate()`
 
-Runs at a fixed 60 Hz simulation interval. A frame can run zero to eight steps.
+Runs before each physics step, 60 times per second. A frame can run zero to eight steps. Apply forces to a [Rigidbody](Rigidbody.md) here.
 
 ## Update
 
@@ -66,6 +66,42 @@ Runs once per simulation frame after fixed steps. Use Time.DeltaTime for movemen
 `virtual void LateUpdate()`
 
 Runs after Update across eligible instances. Use it to follow another object's final pose.
+
+## OnCollisionEnter
+
+`virtual void OnCollisionEnter(Collision collision)`
+
+Runs after the physics step in which the object starts touching another one. Both objects receive it. At least one of them needs a [Rigidbody](Rigidbody.md) that is not kinematic, or a [CharacterController](CharacterController.md). The object with the Rigidbody receives the collisions of its child colliders. See [Collision](Collision.md) for the contact details.
+
+## OnCollisionStay
+
+`virtual void OnCollisionStay(Collision collision)`
+
+Runs after every physics step while the objects keep touching. It stops when both bodies fall asleep.
+
+## OnCollisionExit
+
+`virtual void OnCollisionExit(Collision collision)`
+
+Runs once when the objects stop touching. It also runs when the other object is destroyed or disabled.
+
+## OnTriggerEnter
+
+`virtual void OnTriggerEnter(Collider other)`
+
+Runs when a collider starts touching a [trigger](Collider.md#istrigger). Both objects receive it, with the other collider as the argument. At least one of them needs a [Rigidbody](Rigidbody.md) or a [CharacterController](CharacterController.md). A child trigger also calls its own object.
+
+## OnTriggerStay
+
+`virtual void OnTriggerStay(Collider other)`
+
+Runs after every physics step while the colliders keep touching.
+
+## OnTriggerExit
+
+`virtual void OnTriggerExit(Collider other)`
+
+Runs once when the colliders stop touching. It also runs when the other object is destroyed or disabled, so check `other.IsValid`.
 
 ## OnDrawGizmos
 

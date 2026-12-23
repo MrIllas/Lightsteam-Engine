@@ -1,6 +1,6 @@
 # x64 dependency notes
 
-The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from their `libx64` folders. MathGeoLib is compiled from source.
+The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from their `libx64` folders. MathGeoLib and Jolt Physics are compiled from source.
 
 | Dependency | x64 version | Notes |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from
 | [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) | 1.10.2611.19 | Editor-only HLSL to SPIR-V compilation |
 | [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tree/v3.3.0) | 3.3.0 | Single header. The implementation is compiled in Graphics.cpp. |
 | [MathGeoLib](https://github.com/juj/MathGeoLib/tree/v1.5) | 1.5 with local changes | Compiled directly from `MathGeoLib/include`. Preserve the additional geometry methods and MSVC adaptations when merging upstream changes. |
+| [Jolt Physics](https://github.com/jrouwe/JoltPhysics/tree/v5.7.0) | 5.7.0 | Unmodified `Jolt` folder from commit cf16769bb0ede9c45d57d06068ff0689e9702f5c. Compiled by `LightsteamJolt.vcxproj`. |
 | [Assimp](https://github.com/assimp/assimp/releases/tag/v6.0.6) | 6.0.6 | Import-only (FBX, COLLADA, OBJ). Uses the same zlib.dll as libpng. |
 | [PhysicsFS](https://github.com/icculus/physfs/releases/tag/release-3.2.0) | 3.2.0 | `PhysFS/libx64/physfs.dll` and `physfs.lib` |
 | DevIL | 1.8.0 | Built with PNG support and without optional JPEG/TIFF/JPEG-2000/MNG/OpenEXR/LCMS formats |
@@ -29,6 +30,12 @@ DevIL was built with the engine's supported texture formats (DDS, PNG, and TGA).
 Keep the SDL3 VC package's `include/SDL3` headers and matching `lib/x64/SDL3.dll` and `SDL3.lib` together. The editor and player entry points in `Main.cpp` and `PlayerMain.cpp` each include `SDL3/SDL_main.h`. The project includes `External/SDL/include` and `External/ImGui` directly for upstream headers. Copy Dear ImGui's top-level sources, headers and `misc` directory, then place the backend files `imgui_impl_sdl3.*` and `imgui_impl_vulkan.*` alongside `imgui.h`. Use the docking tag for multi-viewport support. Lightsteam installs its own viewport callbacks in ImGuiVulkanUtilities.cpp. Presentation.cpp resets the acquire index on rebuild and uses the acquired image index for signal and presentation wait semaphores (VUID 00067).
 
 Copy ImGuizmo's `src` contents into `ImGuizmo`, ImGuiFileDialog's sources, config, dirent and stb into `ImGuiFileDialog`, and the two `TextEditor` files into `ImGuiColorTextEdit`. Refresh the matching licenses. Verify the scene dialog, shader editing and gizmos when switching ImGui versions.
+
+## Updating Jolt Physics
+
+Replace `Jolt` with the `Jolt` folder of the new release and copy the release's `LICENSE` into `Licences/Jolt`. Do not edit the vendored files. `LightsteamJolt.vcxproj` lists every source file, so add new ones and remove deleted ones there.
+
+Jolt and the engine must be compiled with the same `JPH_` definitions. `Lightsteam.props` sets them for every project: `JPH_USE_SSE4_2` in all configurations and `JPH_DEBUG` in Debug. SSE4.2 is also the oldest processor the engine supports. Engine code reaches Jolt through `JoltUtilities` and the `Physics*` files in `Source`.
 
 ## Rebuilding Assimp
 

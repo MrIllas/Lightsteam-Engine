@@ -124,9 +124,9 @@ Returns every matching component on committed scene objects, excluding the root.
 
 `Component AddComponent(System.Type type)`
 
-Adds a concrete behaviour, collider, Transform, Camera, MeshRenderer or [Light](Light.md) to the runtime object. A Camera, MeshRenderer or Light also needs a Transform, which is added automatically. Use [Destroy](Behaviour.md#destroy) to remove a specific instance.
+Adds a concrete behaviour, [collider](Collider.md), [Rigidbody](Rigidbody.md), [CharacterController](CharacterController.md), [joint](Joint.md), Transform, Camera, MeshRenderer or [Light](Light.md) to the runtime object. A missing Transform is added automatically, and a joint also adds a missing Rigidbody. Use [Destroy](Behaviour.md#destroy) to remove a specific instance.
 
-Each object can have one of each native renderer, camera, light and transform. Assign a material through [MeshRenderer.SharedMaterial](MeshRenderer.md#sharedmaterial). Multiple colliders and behaviours are supported. See [RequireComponentAttribute](RequireComponentAttribute.md) and [DisallowMultipleComponentAttribute](DisallowMultipleComponentAttribute.md).
+Each object can have one of each native renderer, camera, light, rigidbody, character controller and transform. Assign a material through [MeshRenderer.SharedMaterial](MeshRenderer.md#sharedmaterial). Multiple colliders, joints and behaviours are supported. See [RequireComponentAttribute](RequireComponentAttribute.md) and [DisallowMultipleComponentAttribute](DisallowMultipleComponentAttribute.md).
 
 ```csharp
 var target = GameObject.Create("Target");

@@ -20,13 +20,17 @@ internal static unsafe partial class NativeBridge
 		public delegate* unmanaged[Cdecl]<ulong, int, int, float*, int> Pose;
 		public delegate* unmanaged[Cdecl]<RayQuery*, RayResult**, int> Cast;
 		public delegate* unmanaged[Cdecl]<ulong, byte*, int, float*, int> Project;
+		public delegate* unmanaged[Cdecl]<ShapeQuery*, RayResult**, int> Shape;
+		public delegate* unmanaged[Cdecl]<ulong, int, float*, int> Body;
+		public delegate* unmanaged[Cdecl]<int, StepResult*, int> Simulate;
+		public delegate* unmanaged[Cdecl]<void> Interpolate;
 	}
 
 	[StructLayout(LayoutKind.Sequential)]
 	internal struct Frame
 	{
 		public float Delta, Elapsed, Wheel;
-		public int Tick, GameGizmos, Number, Width, Height;
+		public int Tick, GameGizmos, Number, Width, Height, Steps;
 		public fixed byte Keys[512];
 		public fixed byte Mouse[6];
 	}

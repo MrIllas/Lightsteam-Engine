@@ -12,6 +12,10 @@ enum class RESOURCE_TYPE;
 namespace Authoring
 {
 	using Scripts::Json;
+	// The IDs that a script field of a native component type can hold on this object.
+	// Colliders and joints also name their shape, because an object can have several.
+	std::map<std::string, std::string> FindReferences(const Json& object, const std::string& type);
+
 	struct Document
 	{
 		std::string path, id, text, disk;

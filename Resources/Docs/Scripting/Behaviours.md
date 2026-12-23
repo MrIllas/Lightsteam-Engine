@@ -28,7 +28,41 @@ Call [Debug](../API/Debug.md) from a behaviour callback. For example, put `Debug
 
 Use [AddComponent](../API/GameObject.md#addcomponent) to attach a behaviour or collider. Set its fields immediately. Newly added behaviours run Awake on the next gameplay step, then OnEnable when eligible and Start before their first simulation callback. [Destroy](../API/Behaviour.md#destroy) accepts the exact component instance or an entire hierarchy.
 
-Use [Instantiate](../API/GameObject.md#instantiate) for live copies and [prefabs](../Editor/Prefabs.md). Query [colliders](../API/Collider.md) with [Physics](../API/Physics.md). Raycasts can detect hits without simulating gravity or moving objects.
+Use [Instantiate](../API/GameObject.md#instantiate) for live copies and [prefabs](../Editor/Prefabs.md). Query [colliders](../API/Collider.md) with [Physics](../API/Physics.md).
+
+## Physics
+
+Add a [Rigidbody](../API/Rigidbody.md) and a collider to an object to let physics move it. Apply forces in FixedUpdate and read input in Update. Move players with a [CharacterController](../API/CharacterController.md). Connect bodies with [joints](../API/Joint.md).
+
+```csharp
+using Lightsteam;
+
+public sealed class Ball : Behaviour
+{
+    public float jump = 5;
+    bool jumping;
+
+    public override void Update()
+    {
+        if (Input.GetKeyDown(Key.Space))
+            jumping = true;
+    }
+
+    public override void FixedUpdate()
+    {
+        if (jumping)
+            gameObject.GetComponent<Rigidbody>().AddForce(Vector3.Up * jump, ForceMode.VelocityChange);
+        jumping = false;
+    }
+
+    public override void OnCollisionEnter(Collision collision)
+    {
+        Debug.Log("Hit " + collision.GameObject.Name);
+    }
+}
+```
+
+Each step runs FixedUpdate, moves the bodies and then calls the [collision and trigger callbacks](../API/Behaviour.md#oncollisionenter). Writing a Transform teleports the body. Stop restores the authored scene, gravity and layer collisions.
 
 ## Timing and recovery
 
@@ -40,6 +74,6 @@ Removal disables active instances and calls OnDestroy. Scene changes reuse the s
 
 ## Constraints
 
-Scripts are trusted in-process code. An infinite loop can hang the editor. Stop restores the authored scene and cannot undo external file writes. The public API has no built-in rigid body, audio playback or animation service. Check the API pages before assuming another engine's classes exist.
+Scripts are trusted in-process code. An infinite loop can hang the editor. Stop restores the authored scene and cannot undo external file writes. The public API has no built-in audio playback or animation service. Check the API pages before assuming another engine's classes exist.
 
 [Inspector fields](../Editor/Inspector.md#inspector-and-saved-data) · [Code Editor](../Editor/Code-Editor.md) · [Scene gizmos](Gizmos.md)

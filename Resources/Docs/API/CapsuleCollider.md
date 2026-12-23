@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Collider](Collider.md)
 
-A local cylinder with hemispherical ends for raycasts. The object's transform applies to the whole shape.
+A local cylinder with hemispherical ends. It keeps its round shape under an uneven scale. The scale along the length axis changes the height, and the larger of the other two scales changes the radius.
 
 ## Example
 
@@ -26,19 +26,19 @@ Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddCompone
 
 `Vector3 Center { get; set; }`
 
-Offset from the object origin in local scene units. Defaults to zero.
+Offset from the object origin in local metres. Defaults to zero.
 
 ## Radius
 
 `float Radius { get; set; }`
 
-Positive local radius of the cylinder and end caps. Defaults to 0.5 scene units.
+Positive local radius of the cylinder and end caps. Defaults to 0.5 metres.
 
 ## Height
 
 `float Height { get; set; }`
 
-Positive total height in local scene units, including both caps. Defaults to 2. A height at or below twice the radius produces a sphere.
+Positive total height in local metres, including both caps. Defaults to 2. A height at or below twice the radius produces a sphere.
 
 ## Direction
 

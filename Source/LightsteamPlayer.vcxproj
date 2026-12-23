@@ -23,6 +23,7 @@
   <ItemGroup>
     <ClCompile Include="PlayerMain.cpp" />
     <ProjectReference Include="LightsteamCore.vcxproj"><Project>{43476beb-0778-4875-b280-54c63d547180}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
+    <ProjectReference Include="LightsteamJolt.vcxproj"><Project>{b1f0c5c2-6a0e-4d0b-9f35-2f6d1c0a7e41}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

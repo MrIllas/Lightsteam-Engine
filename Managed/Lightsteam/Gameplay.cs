@@ -145,22 +145,23 @@ public sealed partial class GameObject
 					components.Add(native);
 			}
 			components.AddRange(GetComponents<Behaviour>());
-			components.AddRange(Collider.All(this, typeof(Collider)));
+			components.AddRange(Entries.All(this, typeof(Collider)));
+			components.AddRange(Entries.All(this, typeof(Joint)));
 			return components.Cast<T>().ToArray();
 		}
-		if (typeof(Collider).IsAssignableFrom(typeof(T)))
-			return Collider.All(this, typeof(T)).Cast<T>().ToArray();
+		if (Entries.Contains(typeof(T)))
+			return Entries.All(this, typeof(T)).Cast<T>().ToArray();
 		if (typeof(Behaviour).IsAssignableFrom(typeof(T)))
 		{
 			return Session.Live.Where(b => b.owner.Id == Id).OfType<T>().ToArray();
 		}
 		return Resolve(typeof(T)) is T c ? [c] : [];
 	}
-	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light)];
+	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light), typeof(Rigidbody)];
 	internal Component Resolve(Type t)
 	{
-		if (typeof(Collider).IsAssignableFrom(t))
-			return Collider.All(this, t).FirstOrDefault();
+		if (Entries.Contains(t))
+			return Entries.All(this, t).FirstOrDefault();
 		if (!NativeTypes.Contains(t))
 			return null;
 		if (t == typeof(Transform) && cachedTransform != null)
@@ -177,7 +178,7 @@ public sealed partial class GameObject
 	}
 }
 
-[Usage("Right +X, up +Y, forward +Z. Position in scene units. Euler XYZ in degrees.")]
+[Usage("Right +X, up +Y, forward +Z. Position in metres. Euler XYZ in degrees.")]
 public sealed partial class Transform : Component
 {
 	unsafe T Read<T>(int property, string op) where T : unmanaged

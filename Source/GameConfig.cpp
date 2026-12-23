@@ -4,6 +4,7 @@
 #include <fstream>
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <memory>
 #include <SDL3/SDL.h>
 
@@ -41,9 +42,22 @@ void GameConfig::ValidateLayers() const
 	}
 }
 
+void GameConfig::ValidatePhysics() const
+{
+	for (float axis : gravity)
+	{
+		if (!std::isfinite(axis) || std::abs(axis) > 1e6f) throw std::runtime_error("Gravity must be a finite acceleration.");
+	}
+	for (auto& [first, second] : ignoredCollisions)
+	{
+		if (first < 0 || first > 31 || second < 0 || second > 31) throw std::runtime_error("Ignored collisions must use layer indices from 0 to 31.");
+	}
+}
+
 void GameConfig::Validate() const
 {
 	ValidateLayers();
+	ValidatePhysics();
 	if (!ValidProductName(product))
 	{
 		throw std::runtime_error("Choose a valid Windows filename for Product Name.");

@@ -19,11 +19,92 @@
     <ClInclude Include="RuntimeObjects.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
-    <ClCompile Include="PhysicsQueries.cpp">
+    <ClCompile Include="ComponentColliders.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
-    <ClInclude Include="PhysicsQueries.h">
+    <ClInclude Include="ComponentColliders.h">
       <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="ComponentRigidbody.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="ComponentRigidbody.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="ComponentJoints.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="ComponentJoints.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="ComponentCharacterController.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClInclude Include="ComponentCharacterController.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClCompile Include="MeshQueries.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="MeshQueries.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="Physics.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="Physics.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsCommands.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsCommands.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsWorld.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsWorld.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsShapes.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsShapes.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsContacts.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsContacts.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsJoints.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsJoints.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsCharacters.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsCharacters.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="PhysicsCasts.cpp">
+      <Filter>Source\Core\Physics</Filter>
+    </ClCompile>
+    <ClInclude Include="PhysicsCasts.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClInclude Include="PhysicsBody.h">
+      <Filter>Header\Core\Physics</Filter>
+    </ClInclude>
+    <ClCompile Include="JoltUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClInclude Include="JoltUtilities.h">
+      <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClCompile Include="RenderTarget.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
@@ -1075,6 +1156,12 @@
     </Filter>
     <Filter Include="Source\Data\Projects">
       <UniqueIdentifier>{2da7a452-51b0-4df4-ade3-98460ec351ba}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Physics">
+      <UniqueIdentifier>{6a3b1b5e-0c1f-4f0e-9d3a-7e5e3f1a9c21}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Physics">
+      <UniqueIdentifier>{1d9f4c77-52b8-4b36-8e0d-94c6a1f7b2d3}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
 </Project>

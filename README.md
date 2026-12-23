@@ -33,6 +33,10 @@ Choose **Import** and select an existing `project.lightsteam` file to add a proj
 
 **Delete** removes the selected entry from the list. Moving the entire project folder to the Windows Recycle Bin requires checking the box in the confirmation dialog. **Remove Missing** clears entries whose project files are missing.
 
+## Physics
+
+Lightsteam uses metres, kilograms and seconds. [Jolt Physics](https://github.com/jrouwe/JoltPhysics) simulates rigid bodies, joints and characters at 60 steps per second. Add them in **Inspector → Add Component**, and set gravity and layer collisions under **Project Settings → Physics**. See the [Rigidbody](Resources/Docs/API/Rigidbody.md) and [Physics](Resources/Docs/API/Physics.md) pages for the C# API.
+
 ## Docs
 
 Open **Help > Docs** for the offline [Lightsteam manual](Resources/Docs/index.md). F1 opens help for the focused window or the C# identifier at the caret. A running game with input focus keeps F1. Search for a topic or a member such as `Input.GetKeyDown`. Select text to copy it, add it to a draft or ask Ember in a new chat.

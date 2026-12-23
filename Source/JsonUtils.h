@@ -47,3 +47,12 @@ namespace nlohmann
 		std::vector<nlohmann::ordered_json> GetJsonVector(std::string name);
 	};
 }
+
+// Readers for component settings that come from scenes, scripts and Ember. They throw on invalid values.
+namespace SettingValues
+{
+	float ToNumber(const std::string& name, const nlohmann::ordered_json& value, float minimum, float maximum);
+	bool ToToggle(const std::string& name, const nlohmann::ordered_json& value);
+	float3 ToVector(const std::string& name, const nlohmann::ordered_json& value);
+	nlohmann::ordered_json FromVector(const float3& value);
+}

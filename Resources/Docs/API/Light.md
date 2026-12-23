@@ -33,7 +33,7 @@ lamp.InnerSpotAngle = 25f;
 
 ## Range
 
-`float Range { get; set; }` sets the cutoff distance for point and spot lights, from 0.001 to 1,000,000 world units.
+`float Range { get; set; }` sets the cutoff distance for point and spot lights, from 0.001 to 1,000,000 metres.
 
 ## SpotAngle
 

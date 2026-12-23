@@ -14,6 +14,7 @@
 #include "ProjectCatalog.h"
 #include "Authoring.h"
 #include "EmberGuidance.h"
+#include "EmberPhysics.h"
 #include "LSUUID.h"
 #include <windows.h>
 #include <aclapi.h>
@@ -469,7 +470,9 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					auto data = Scripts::Snapshot(scene.Authored());
 					worker->scene = data.dump();
 					auto& game = projectSettings->settings.game;
-					command["viewport"] = {{"width", game.width}, {"height", game.height}, {"layers", game.layers}};
+					command["viewport"] = {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
+						{"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
+					command["meshes"] = EmberPhysics::DescribeMeshes(scene.Authored());
 					command["scene"] = data;
 					command["path"] = scene.Path(true);
 				}
@@ -556,6 +559,7 @@ int EmberWorkerMain()
 					app = std::make_unique<Application>(nullptr);
 					app->camera->Init();
 					app->scene->Init();
+					EmberPhysics::LoadMeshes(request.at("meshes"));
 					auto& objects = request.at("scene");
 					auto root = SceneFormat::Instantiate(objects, false);
 					auto* scene = SceneProperties::Instance();
@@ -594,7 +598,7 @@ int EmberWorkerMain()
 					}
 					input = Data::object();
 				}
-				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script simulation. Visible Game screenshots show the editor session. Hidden Game previews use simulated transforms and authored materials without runtime overlays. No runtime scene loading."},
+				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Visible Game screenshots show the editor session. Hidden Game previews use simulated transforms and authored materials without runtime overlays. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages},
 					{"objects", Scripts::Snapshot(SceneProperties::Instance()->root)}};

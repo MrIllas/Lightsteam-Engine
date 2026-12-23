@@ -98,62 +98,71 @@ public sealed partial class MeshRenderer
 	public Bounds Bounds => gameObject.Read<Bounds>("meshBounds");
 }
 
+// Colliders and joints are entries of a shared native component, so an object can hold several of them.
+internal static class Entries
+{
+	static readonly Type[] types = [typeof(BoxCollider), typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(CharacterController),
+		typeof(FixedJoint), typeof(HingeJoint), typeof(SliderJoint), typeof(DistanceJoint), typeof(BallJoint)];
+
+	static string Operation(Type type) => typeof(Joint).IsAssignableFrom(type) ? "joint" : "collider";
+	internal static bool Contains(Type type) => typeof(Collider).IsAssignableFrom(type) || typeof(Joint).IsAssignableFrom(type);
+
+	internal static Component Create(string owner, string shape, string id)
+	{
+		var type = Array.Find(types, t => t.Name == shape) ?? throw new InvalidOperationException("Unknown component type.");
+		var c = (Component)Activator.CreateInstance(type);
+		c.owner = new GameObject(owner);
+		c.token = id;
+		return c;
+	}
+	static Component Bind(JsonNode node) => node == null ? null : Create((string)node["owner"], (string)node["shape"], (string)node["instanceId"]);
+
+	internal static Component Add(GameObject owner, Type type) => Bind(Call(Operation(type) + "s", owner.Id, "", type.Name));
+	internal static Component[] All(GameObject owner, Type type) =>
+		Call(Operation(type) + "s", owner.Id).AsArray().Select(Bind).Where(type.IsInstanceOfType).ToArray();
+	internal static Component Find(Type type, string id) =>
+		string.IsNullOrEmpty(id) ? null : Bind(Call(typeof(Joint).IsAssignableFrom(type) ? "findJoint" : "findCollider", "", id));
+	internal static void Remove(Component c) => Call(Operation(c.GetType()), c.owner.Id, c.token, "remove");
+	internal static bool IsAlive(Component c) => c.token != null && Call(Operation(c.GetType()) + "Enabled", c.owner.Id, c.token) != null;
+
+	internal static bool IsEnabled(Component c)
+	{
+		c.owner?.Check();
+		return c.token != null && Call(Operation(c.GetType()) + "Enabled", c.owner.Id, c.token) is JsonNode state ?
+			(bool)state : throw new ObjectDisposedException(c.Kind);
+	}
+	internal static T Get<T>(Component c, string field)
+	{
+		c.owner?.Check();
+		var data = c.token == null ? null : Call(Operation(c.GetType()), c.owner.Id, c.token);
+		if (data == null)
+			throw new ObjectDisposedException(c.Kind);
+		return data[field].Deserialize<T>();
+	}
+	internal static void Set<T>(Component c, string field, T value)
+	{
+		c.owner?.Check();
+		if (c.token == null)
+			throw new ObjectDisposedException(c.Kind);
+		Call(Operation(c.GetType()), c.owner.Id, c.token, new JsonObject { [field] = JsonSerializer.SerializeToNode(value) });
+	}
+}
+
 public abstract class Collider : Component
 {
 	public string InstanceId => token;
-	internal bool IsAlive => token != null && Call("colliderEnabled", owner.Id, token) != null;
-	internal void Remove() => Call("collider", owner.Id, token, "remove");
+	private protected T Get<T>(string field) => Entries.Get<T>(this, field);
+	private protected void Set<T>(string field, T value) => Entries.Set(this, field, value);
 
-	static Collider Bind(JsonNode node)
-	{
-		if (node == null)
-			return null;
-		Collider c = (string)node["shape"] switch
-		{
-			nameof(BoxCollider) => new BoxCollider(),
-			nameof(SphereCollider) => new SphereCollider(),
-			nameof(CapsuleCollider) => new CapsuleCollider(),
-			nameof(MeshCollider) => new MeshCollider(),
-			_ => throw new InvalidOperationException("Unknown collider type.")
-		};
-		c.owner = new GameObject((string)node["owner"]);
-		c.token = (string)node["instanceId"];
-		return c;
-	}
-
-	internal static Collider Add(GameObject owner, Type type) => Bind(Call("colliders", owner.Id, "", type.Name));
-	internal static Collider[] All(GameObject owner, Type type) =>
-		Call("colliders", owner.Id).AsArray().Select(Bind).Where(type.IsInstanceOfType).ToArray();
-	internal static Collider Find(string id) => string.IsNullOrEmpty(id) ? null : Bind(Call("findCollider", "", id));
-
-	private protected T Get<T>(string field)
-	{
-		owner?.Check();
-		var data = token == null ? null : Call("collider", owner.Id, token);
-		if (data == null)
-			throw new ObjectDisposedException(Kind);
-		return data[field].Deserialize<T>();
-	}
-	private protected void Set<T>(string field, T value)
-	{
-		owner?.Check();
-		if (token == null)
-			throw new ObjectDisposedException(Kind);
-		Call("collider", owner.Id, token, new JsonObject { [field] = JsonSerializer.SerializeToNode(value) });
-	}
-
-	public override bool enabled
-	{
-		get
-		{
-			owner?.Check();
-			return token != null && Call("colliderEnabled", owner.Id, token) is JsonNode state ?
-				(bool)state : throw new ObjectDisposedException(Kind);
-		}
-		set => Set("enabled", value);
-	}
+	public override bool enabled { get => Entries.IsEnabled(this); set => Set("enabled", value); }
 	public bool IsTrigger { get => Get<bool>("trigger"); set => Set("trigger", value); }
+	[Usage("Two touching colliders combine their friction. 0 slides like ice.")]
+	public float Friction { get => Get<float>("friction"); set => Set("friction", value); }
+	[Usage("0 to 1. Two touching colliders use the larger value.")]
+	public float Bounciness { get => Get<float>("bounciness"); set => Set("bounciness", value); }
 	public Bounds Bounds => Get<Bounds>("bounds");
+	[Usage("The nearest Rigidbody on this object or its parents. Null for a static collider.")]
+	public Rigidbody AttachedRigidbody => gameObject.GetComponentInParent<Rigidbody>(true);
 }
 
 public sealed class BoxCollider : Collider
@@ -176,7 +185,11 @@ public sealed class CapsuleCollider : Collider
 	public int Direction { get => Get<int>("direction"); set => Set("direction", value); }
 }
 
-public sealed class MeshCollider : Collider;
+public sealed class MeshCollider : Collider
+{
+	[Usage("Uses a simplified shape without holes. Bodies that move freely always use it.")]
+	public bool Convex { get => Get<bool>("convex"); set => Set("convex", value); }
+}
 
 public enum QueryTriggerInteraction { UseGlobal, Ignore, Collide }
 public enum RaycastTarget { Colliders, MeshBounds, MeshTriangles }
@@ -204,7 +217,7 @@ public readonly struct RaycastHit
 	readonly long generation;
 	public GameObject GameObject => generation == Session.Generation ? Lightsteam.GameObject.From(owner.Value) : null;
 	public Transform Transform => GameObject?.transform;
-	public Collider Collider => generation == Session.Generation ? Lightsteam.Collider.Find(collider.Value) : null;
+	public Collider Collider => generation == Session.Generation ? (Collider)Entries.Find(typeof(Collider), collider.Value) : null;
 	public Vector3 Point { get; }
 	public Vector3 Normal { get; }
 	public float Distance { get; }
@@ -241,6 +254,70 @@ internal static unsafe partial class NativeBridge
 		public Vector3 Point, Normal;
 		public Vector2 UV;
 		public int Triangle;
+	}
+
+	[StructLayout(LayoutKind.Sequential)]
+	internal struct ShapeQuery
+	{
+		public int Shape, Moves;
+		public Vector3 Start, End, HalfExtents;
+		public Quaternion Rotation;
+		public float Radius;
+		public Vector3 Direction;
+		public float Distance;
+		public int Mask, Triggers, Capacity;
+
+		public static ShapeQuery Sphere(Vector3 center, float radius) => new() { Shape = 0, Start = center, End = center, Radius = CheckSize(radius) };
+		public static ShapeQuery Box(Vector3 center, Vector3 halfExtents, Quaternion? rotation)
+		{
+			CheckSize(halfExtents.X);
+			CheckSize(halfExtents.Y);
+			CheckSize(halfExtents.Z);
+			if (rotation == default(Quaternion))
+				throw new ArgumentException("Zero rotation.");
+			return new() { Shape = 1, Start = center, End = center, HalfExtents = halfExtents, Rotation = rotation ?? Quaternion.Identity };
+		}
+		public static ShapeQuery Capsule(Vector3 start, Vector3 end, float radius) => new() { Shape = 2, Start = start, End = end, Radius = CheckSize(radius) };
+
+		static float CheckSize(float size) => size >= 0 && float.IsFinite(size) ? size :
+			throw new ArgumentOutOfRangeException(nameof(size), "Expected a finite size of zero or more.");
+	}
+
+	// Consume this borrowed span before the next engine call.
+	internal static ReadOnlySpan<RayResult> Overlap(ShapeQuery query, int layerMask, bool triggers, int capacity)
+	{
+		query.Moves = 0;
+		return Run(query, layerMask, triggers, capacity);
+	}
+
+	// Consume this borrowed span before the next engine call.
+	internal static ReadOnlySpan<RayResult> Sweep(ShapeQuery query, Vector3 direction, float distance, int layerMask, bool triggers, int capacity)
+	{
+		if (distance < 0 || direction == Vector3.Zero)
+			return [];
+		if (!float.IsFinite(direction.X + direction.Y + direction.Z) || float.IsNaN(distance))
+			throw new ArgumentException("Expected a finite direction and valid maximum distance.");
+		query.Moves = 1;
+		query.Direction = direction.Normalized();
+		query.Distance = MathF.Min(distance, float.MaxValue);
+		return Run(query, layerMask, triggers, capacity);
+	}
+
+	static ReadOnlySpan<RayResult> Run(ShapeQuery query, int layerMask, bool triggers, int capacity)
+	{
+		var sum = query.Start + query.End;
+		if (!float.IsFinite(sum.X + sum.Y + sum.Z))
+			throw new ArgumentException("Expected a finite position.");
+		if (layerMask == 0)
+			return [];
+		query.Mask = layerMask;
+		query.Triggers = triggers ? 1 : 0;
+		query.Capacity = capacity;
+		RayResult* hits;
+		int count = Native->Shape(&query, &hits);
+		if (count < 0)
+			throw new InvalidOperationException("Invalid physics query");
+		return new(hits, count);
 	}
 
 	// Consume this borrowed span before the next engine call.
@@ -358,4 +435,81 @@ public static class Physics
 	public static bool Linecast(Vector3 start, Vector3 end, out RaycastHit hitInfo, int layerMask = DefaultRaycastLayers,
 		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal, RaycastTarget target = RaycastTarget.Colliders) =>
 		Raycast(start, end - start, out hitInfo, (end - start).Length(), layerMask, queryTriggerInteraction, target);
+
+	static bool First(ReadOnlySpan<RayResult> data, out RaycastHit hitInfo)
+	{
+		hitInfo = data.IsEmpty ? default : new RaycastHit(data[0]);
+		return !data.IsEmpty;
+	}
+
+	static RaycastHit[] Copy(ReadOnlySpan<RayResult> data)
+	{
+		var hits = new RaycastHit[data.Length];
+		for (int i = 0; i < data.Length; ++i)
+		{
+			hits[i] = new(data[i]);
+		}
+		return hits;
+	}
+
+	static Collider[] FindColliders(ReadOnlySpan<RayResult> data) => Copy(data).Select(hit => hit.Collider).ToArray();
+
+	public static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity,
+		int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		First(Sweep(ShapeQuery.Sphere(origin, radius), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), 1), out hitInfo);
+
+	public static RaycastHit[] SphereCastAll(Vector3 origin, float radius, Vector3 direction, float maxDistance = float.PositiveInfinity,
+		int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		Copy(Sweep(ShapeQuery.Sphere(origin, radius), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static bool BoxCast(Vector3 center, Vector3 halfExtents, Vector3 direction, out RaycastHit hitInfo, Quaternion? rotation = null,
+		float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		First(Sweep(ShapeQuery.Box(center, halfExtents, rotation), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), 1), out hitInfo);
+
+	public static RaycastHit[] BoxCastAll(Vector3 center, Vector3 halfExtents, Vector3 direction, Quaternion? rotation = null,
+		float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		Copy(Sweep(ShapeQuery.Box(center, halfExtents, rotation), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static bool CapsuleCast(Vector3 point1, Vector3 point2, float radius, Vector3 direction, out RaycastHit hitInfo,
+		float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		First(Sweep(ShapeQuery.Capsule(point1, point2, radius), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), 1), out hitInfo);
+
+	public static RaycastHit[] CapsuleCastAll(Vector3 point1, Vector3 point2, float radius, Vector3 direction,
+		float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		Copy(Sweep(ShapeQuery.Capsule(point1, point2, radius), direction, maxDistance, layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static Collider[] OverlapSphere(Vector3 center, float radius, int layerMask = AllLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		FindColliders(Overlap(ShapeQuery.Sphere(center, radius), layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static Collider[] OverlapBox(Vector3 center, Vector3 halfExtents, Quaternion? rotation = null, int layerMask = AllLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		FindColliders(Overlap(ShapeQuery.Box(center, halfExtents, rotation), layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static Collider[] OverlapCapsule(Vector3 point1, Vector3 point2, float radius, int layerMask = AllLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		FindColliders(Overlap(ShapeQuery.Capsule(point1, point2, radius), layerMask, IncludeTriggers(queryTriggerInteraction), int.MaxValue));
+
+	public static bool CheckSphere(Vector3 center, float radius, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		!Overlap(ShapeQuery.Sphere(center, radius), layerMask, IncludeTriggers(queryTriggerInteraction), 1).IsEmpty;
+
+	public static bool CheckBox(Vector3 center, Vector3 halfExtents, Quaternion? rotation = null, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		!Overlap(ShapeQuery.Box(center, halfExtents, rotation), layerMask, IncludeTriggers(queryTriggerInteraction), 1).IsEmpty;
+
+	public static bool CheckCapsule(Vector3 point1, Vector3 point2, float radius, int layerMask = DefaultRaycastLayers,
+		QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal) =>
+		!Overlap(ShapeQuery.Capsule(point1, point2, radius), layerMask, IncludeTriggers(queryTriggerInteraction), 1).IsEmpty;
+
+	[Usage("Metres per second squared. Project Settings sets the starting value, and changes last until Play ends.")]
+	public static Vector3 Gravity { get => Call("gravity").Deserialize<Vector3>(); set => Call("gravity", value: JsonSerializer.SerializeToNode(value)); }
+
+	[Usage("Changes last until Play ends.")]
+	public static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true) => Call("ignoreLayers", value: new JsonArray(layer1, layer2, ignore));
+	public static bool GetIgnoreLayerCollision(int layer1, int layer2) => (bool)Call("ignoreLayers", value: new JsonArray(layer1, layer2));
 }
