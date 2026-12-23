@@ -9,24 +9,23 @@
 
 Camera::Camera()
 {
-	X = float3(1.0f, 0.0f, 0.0f);
-	Y = float3(0.0f, 1.0f, 0.0f);
-	Z = float3(0.0f, 0.0f, 1.0f);
+	x = float3(1.0f, 0.0f, 0.0f);
+	y = float3(0.0f, 1.0f, 0.0f);
+	z = float3(0.0f, 0.0f, 1.0f);
 
-	Position = float3(0.0f, 0.0f, 0.0f);
-	Reference = float3(0.0f, 0.0f, 0.0f);
-	
+	position = float3(0.0f, 0.0f, 0.0f);
+	reference = float3(0.0f, 0.0f, 0.0f);
+
 	frustum.type = FrustumType::PerspectiveFrustum;
 	frustum.verticalFov = DegToRad(60.0f);
 	frustum.horizontalFov = 2.0f * atanf(tanf(frustum.verticalFov / 2.0f) * 1.7f);
-	
+
 	frustum.nearPlaneDistance = 0.1f;
 	frustum.farPlaneDistance = 500.0f;
-	frustum.front = Z;
-	frustum.up = Y;
+	frustum.front = z;
+	frustum.up = y;
 
-	frustum.pos = Position;
-	
+	frustum.pos = position;
 }
 
 Camera::~Camera()
@@ -34,55 +33,55 @@ Camera::~Camera()
 	RELEASE(renderer);
 }
 
-void Camera::Look(const float3& Position, const float3& Reference, bool RotateAroundReference)
+void Camera::Look(const float3& position, const float3& reference, bool rotateAroundReference)
 {
-	this->Position = Position;
-	this->Reference = Reference;
+	this->position = position;
+	this->reference = reference;
 
-	Z = (Position - Reference).Normalized();
-	X = (float3(0.0f, 1.0f, 0.0f).Cross(Z)).Normalized();
-	Y = Cross(Z, X); //cross(Z, X);
+	z = (position - reference).Normalized();
+	x = (float3(0.0f, 1.0f, 0.0f).Cross(z)).Normalized();
+	y = Cross(z, x); // cross(Z, X);
 
-	if (!RotateAroundReference)
+	if (!rotateAroundReference)
 	{
-		this->Reference = this->Position;
-		this->Position += Z * 0.05f;
+		this->reference = this->position;
+		this->position += z * 0.05f;
 	}
 }
 
-void Camera::LookAt(const float3& Spot)
+void Camera::LookAt(const float3& spot)
 {
-	frustum.front = (Spot - frustum.pos).Normalized();
+	frustum.front = (spot - frustum.pos).Normalized();
 	frustum.up = frustum.front.Cross(float3(.0f, 1.0f, .0f).Cross(frustum.front).Normalized()); // normalize(cross(float3(0.0f, 1.0f, 0.0f), Z));
 }
 
-void Camera::Move(const float3& Movement)
+void Camera::Move(const float3& movement)
 {
-	frustum.pos = Movement;
+	frustum.pos = movement;
 }
 
 float* Camera::GetViewMatrix()
 {
-	ViewMatrix = frustum.ViewMatrix();
-	ViewMatrix.Transpose();
-	//float4x4 aux = frustum.ViewMatrix();
-	///aux.Transpose(); 
-	return &ViewMatrix.v[0][0];
+	viewMatrix = frustum.ViewMatrix();
+	viewMatrix.Transpose();
+	// float4x4 aux = frustum.ViewMatrix();
+	/// aux.Transpose();
+	return &viewMatrix.v[0][0];
 }
 
 float* Camera::GetProjectionMatrix()
 {
-	ProjectionMatrix = frustum.ProjectionMatrix().Transposed();
+	projectionMatrix = frustum.ProjectionMatrix().Transposed();
 	/*float4x4 aux = frustum.ProjectionMatrix();
 	aux = aux.Transposed();*/
-	return &ProjectionMatrix.v[0][0];
+	return &projectionMatrix.v[0][0];
 }
 
 CameraMatrices Camera::GetMatrices()
 {
 	GetViewMatrix();
 	GetProjectionMatrix();
-	return {ViewMatrix, ProjectionMatrix};
+	return {viewMatrix, projectionMatrix};
 }
 
 void Camera::SetRenderer(float2 size)
@@ -92,10 +91,10 @@ void Camera::SetRenderer(float2 size)
 
 void Camera::ResizeTarget(float2 size)
 {
-    if (size.x < 1 || size.y < 1) return;
-    SetAspectRatio(size.x / size.y);
-    if (!renderer) SetRenderer(size);
-    else renderer->Resize(size);
+	if (size.x < 1 || size.y < 1) return;
+	SetAspectRatio(size.x / size.y);
+	if (!renderer) SetRenderer(size);
+	else renderer->Resize(size);
 }
 
 LineSegment Camera::ScreenPointToRay(float2 screenPos)
@@ -124,19 +123,24 @@ bool Camera::ContainsBBox(AABB& bBox)
 	// test all 8 corners against the 6 sides
 	// if all points are behind 1 specific plane, we are out
 	// if we are in with all points, then we are fully in
-	for (int p = 0; p < 6; ++p) {
+	for (int p = 0; p < 6; ++p)
+	{
 		int iInCount = 8;
 		int iPtIn = 1;
-		for (int i = 0; i < 8; ++i) {
+		for (int i = 0; i < 8; ++i)
+		{
 			// test this point against the planes
-			if (frustumPlanes[p].IsOnPositiveSide(vCorner[i])) { //<-- “IsOnPositiveSide” from MathGeoLib
+			if (frustumPlanes[p].IsOnPositiveSide(vCorner[i]))
+			{ //<-- “IsOnPositiveSide” from MathGeoLib
 				iPtIn = 0;
 				--iInCount;
 			}
 		}
 		// were all the points outside of plane p?
-		if(iInCount == 0)
+		if (iInCount == 0)
+		{
 			return false;
+		}
 		// check if they were all on the right side of the plane
 		iTotalIn += iPtIn;
 	}

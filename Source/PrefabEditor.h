@@ -4,13 +4,14 @@ class GameObject;
 class ProjectFolder;
 class ModuleScene;
 
-namespace PrefabEditor {
-    void open(const std::string& id);
-    void saveAs(GameObject& object, ProjectFolder& folder);
-    void drop(const char* item, GameObject* parent);
-    void inspector(GameObject& object);
-    void toolbar();
-    bool finish(ModuleScene& scene);
-    void scheduleRefresh();
-    void test(ModuleScene& scene);
+namespace PrefabEditor
+{
+	void Open(const std::string& id);
+	void SaveAs(GameObject& object, ProjectFolder& folder);
+	void Drop(const char* item, GameObject* parent);
+	void Inspector(GameObject& object);
+	void Toolbar();
+	bool Finish(ModuleScene& scene);
+	void ScheduleRefresh();
+	void Test(ModuleScene& scene);
 }

@@ -93,6 +93,12 @@
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
     <ClCompile Include="EmberGuidance.cpp" />
+    <ClCompile Include="EmberContext.cpp" />
+    <ClCompile Include="EmberApprovals.cpp" />
+    <ClCompile Include="EmberWindows.cpp" />
+    <ClCompile Include="PrefabTests.cpp" />
+    <ClCompile Include="EmberContextPanel.cpp" />
+    <ClCompile Include="EmberPricing.cpp" />
     <ClCompile Include="EmberBackground.cpp" />
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberEditorTest.cpp" />
@@ -138,6 +144,9 @@
     <ClInclude Include="EmberChat.h" />
     <ClInclude Include="EmberActions.h" />
     <ClInclude Include="EmberGuidance.h" />
+    <ClInclude Include="EmberContext.h" />
+    <ClInclude Include="EmberContextPanel.h" />
+    <ClInclude Include="EmberPricing.h" />
     <ClInclude Include="EmberApprovals.h" />
     <ClInclude Include="EmberWindows.h" />
     <ClInclude Include="EmberComposer.h" />

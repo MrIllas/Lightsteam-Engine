@@ -10,15 +10,15 @@ public:
 	void Update() override;
 
 public:
-	//About Text
+	// About Text
 	void ThirdPartyLibs();
 	void MyLicense();
 
 private:
-	//Engine version
+	// Engine version
 	std::string vEngine;
 
-	//Lib versions
+	// Lib versions
 	std::string vSdl;
 	std::string vImGui;
 	std::string vImGuiFileDialog;
@@ -30,4 +30,3 @@ private:
 	std::string vPhysfs;
 	std::string vPugiXml;
 };
-

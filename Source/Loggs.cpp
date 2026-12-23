@@ -13,7 +13,7 @@ Loggs* Loggs::Instance()
 
 bool Loggs::HasInstance()
 {
-	if (instance == nullptr)return false;
+	if (instance == nullptr) return false;
 	else return true;
 }
 
@@ -22,21 +22,21 @@ void Loggs::Delete()
 	if (instance != nullptr) RELEASE(instance);
 }
 
-void log(const char file[], int line, LOG_TYPE type, const char* format, ...)
+void LogMessage(const char file[], int line, LOG_TYPE type, const char* format, ...)
 {
-	static char tmp_string[4096];
-	static char tmp_string2[4096];
-	static va_list  ap;
+	static char tmpString[4096];
+	static char tmpString2[4096];
+	static va_list ap;
 
 	// Construct the string from variable arguments
 	va_start(ap, format);
-	_vsnprintf_s(tmp_string, sizeof(tmp_string), _TRUNCATE, format, ap);
+	_vsnprintf_s(tmpString, sizeof(tmpString), _TRUNCATE, format, ap);
 	va_end(ap);
-	_snprintf_s(tmp_string2, sizeof(tmp_string2), _TRUNCATE, "\n%s(%d) : %s", file, line, tmp_string);
-	OutputDebugString(tmp_string2);
-    if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION",nullptr,0)) fprintf(stderr, "%s\n", tmp_string);
+	_snprintf_s(tmpString2, sizeof(tmpString2), _TRUNCATE, "\n%s(%d) : %s", file, line, tmpString);
+	OutputDebugString(tmpString2);
+	if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION", nullptr, 0)) fprintf(stderr, "%s\n", tmpString);
 
-	//Time
+	// Time
 	std::string stt;
 	CString cstrMessage;
 	SYSTEMTIME st;
@@ -50,7 +50,17 @@ void log(const char file[], int line, LOG_TYPE type, const char* format, ...)
 
 	stt = cstrMessage;
 
-	if(Loggs::HasInstance()) Loggs::Instance()->AddLog(tmp_string, type, stt);
+	if (Loggs::HasInstance()) Loggs::Instance()->AddLog(tmpString, type, stt);
+}
+
+bool Loggs::HasEmberTag(const std::string& text)
+{
+	if (!text.starts_with('[')) return false;
+
+	const size_t severityEnd = text.find("] ");
+	if (severityEnd == std::string::npos) return false;
+
+	return text.compare(severityEnd + 2, strlen(EmberTag), EmberTag) == 0;
 }
 
 void Loggs::AddLogCollapse(Log log)
@@ -69,4 +79,15 @@ void Loggs::AddLogCollapse(Log log)
 	logC.count = 1;
 	logC.log = log;
 	logCollapse.emplace_back(logC);
+}
+
+void Loggs::AddLog(std::string ss, LOG_TYPE tt, std::string time)
+{
+	Log aux;
+	aux.log = ss;
+	aux.type = tt;
+	aux.time = time;
+	aux.ember = HasEmberTag(ss);
+	log.emplace_back(aux);
+	AddLogCollapse(aux);
 }

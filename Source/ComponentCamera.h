@@ -13,7 +13,7 @@ public:
 	void Init() override;
 	void Update() override;
 	void SyncTransform();
-	
+
 	void UpdateGUI() override;
 
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
@@ -29,4 +29,3 @@ private:
 	CameraProperties* camInstance = nullptr;
 	int numOfMeshes;
 };
-

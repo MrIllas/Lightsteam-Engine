@@ -20,7 +20,6 @@
 #pragma region FileSystemProperties
 FileSystemProperties::FileSystemProperties()
 {
-
 }
 
 FileSystemProperties* FileSystemProperties::Instance()
@@ -42,24 +41,23 @@ void FileSystemProperties::Delete()
 FileSystemProperties* FileSystemProperties::instance = nullptr;
 #pragma endregion File System Properties singleton struct
 
-ModuleFileSystem::ModuleFileSystem(Application* app, bool start_enabled) : Module(app, start_enabled)
+ModuleFileSystem::ModuleFileSystem(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
 	name = "FileSystem";
 }
 
 ModuleFileSystem::~ModuleFileSystem()
 {
-	
 }
 
 bool ModuleFileSystem::Init()
 {
-	if (App->game) {
-        textImp = new TextureImporter();
-        return PHYSFS_init(nullptr) && ProjectManager::AddPath(
-            App->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
-    }
-    SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
+	if (app->game)
+	{
+		textImp = new TextureImporter();
+		return PHYSFS_init(nullptr) && ProjectManager::AddPath(app->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
+	}
+	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);
 
 
 	textImp = new TextureImporter();
@@ -107,7 +105,7 @@ UpdateStatus ModuleFileSystem::Update()
 
 UpdateStatus ModuleFileSystem::PostUpdate()
 {
-	
+
 
 	return UPDATE_CONTINUE;
 }
@@ -115,22 +113,26 @@ UpdateStatus ModuleFileSystem::PostUpdate()
 void ModuleFileSystem::DragAndDrop(std::string path)
 {
 	if (onDrop) onDrop();
-	if (Ember::vaultPath(path)) {
+	if (Ember::VaultPath(path))
+	{
 		LOG(LOG_TYPE::ATTENTION, "Use Import to Library in Ember's Vault.");
 		return;
 	}
 	if (fsProps->currentFolder->ReadOnly()) return;
 	std::string extension = "";
 
-	//Find last dot
+	// Find last dot
 	size_t pos = path.find_last_of(".");
-	//make sure the poisition is valid
+	// make sure the poisition is valid
 	if (pos != std::string::npos)
+	{
 		extension = path.substr(pos + 1);
+	}
 
 	if (IsEditorDocument(ModuleResources::GetResourceType(extension)))
 	{
-		const auto nativePath = [](const std::string& value) {
+		const auto nativePath = [](const std::string& value)
+		{
 			return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(value.data()), value.size()));
 		};
 		const auto source = nativePath(path);
@@ -143,22 +145,25 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 			return;
 		}
 	}
-	else switch (str2int(extension.c_str()))
+	else
 	{
-		case str2int("cs"):
-		case str2int("fbx"):
-		case str2int("dds"):
-		case str2int("png"):
-		case str2int("shader"):
-		case str2int("lss"):
+		switch (Str2int(extension.c_str()))
 		{
-			ProjectManager::Copy(path, fsProps->currentFolder->path);
+			case Str2int("cs"):
+			case Str2int("fbx"):
+			case Str2int("dds"):
+			case Str2int("png"):
+			case Str2int("shader"):
+			case Str2int("lss"):
+			{
+				ProjectManager::Copy(path, fsProps->currentFolder->path);
+			}
+			break;
+			case Str2int("jpg"):
+				LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
+				break;
 		}
-			break;
-		case str2int("jpg"):
-			LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
-			break;
-	}	
+	}
 	ProjectManager::FolderSystemUpdate(fsProps->currentFolder);
 	resProps->requestFolderFileCheck = true;
 }
@@ -166,11 +171,9 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 #pragma region Save/Load Settings
 void ModuleFileSystem::LoadSettingsData(pugi::xml_node& load)
 {
-
 }
 
 void ModuleFileSystem::SaveSettingsData(pugi::xml_node& save)
 {
-
 }
-#pragma endregion Save & Load of Settings
+#pragma endregion Save& Load of Settings

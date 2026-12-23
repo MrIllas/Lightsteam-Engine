@@ -2,10 +2,10 @@
 
 void FrameBuffer::CreateBuffer(int width, int height)
 {
-    resize(width, height);
+	Resize(width, height);
 }
 
 uint64_t FrameBuffer::GetTextureBuffer() const
 {
-    return Graphics::uiTexture(texture());
+	return Graphics::UiTexture(GetTexture());
 }

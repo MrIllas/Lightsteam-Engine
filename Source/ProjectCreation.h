@@ -6,9 +6,9 @@
 
 namespace Projects
 {
-    std::filesystem::path create(const std::filesystem::path& directory, const std::string& name);
+	std::filesystem::path Create(const std::filesystem::path& directory, const std::string& name);
 
-    void populateEmptyFolder(
-        const std::filesystem::path& directory,
-        const std::function<void(const std::filesystem::path&)>& populate);
+	void PopulateEmptyFolder(
+		const std::filesystem::path& directory,
+		const std::function<void(const std::filesystem::path&)>& populate);
 }

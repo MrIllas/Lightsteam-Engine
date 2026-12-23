@@ -4,5 +4,5 @@
 
 namespace Projects
 {
-    void recycle(const std::filesystem::path& directory);
+	void Recycle(const std::filesystem::path& directory);
 }

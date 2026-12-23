@@ -4,14 +4,15 @@ Module::Module()
 {
 }
 
-Module::Module(Application* parent, bool start_enabled)
+Module::Module(Application* parent, bool startEnabled)
 {
-	App = parent;
-	enabled = start_enabled;
+	app = parent;
+	enabled = startEnabled;
 }
 
 Module::~Module()
-{}
+{
+}
 
 bool Module::Init()
 {
@@ -45,13 +46,8 @@ bool Module::CleanUp()
 
 void Module::SaveSettingsData(pugi::xml_node& save)
 {
-
 }
 
 void Module::LoadSettingsData(pugi::xml_node& load)
 {
-
 }
-
-
-

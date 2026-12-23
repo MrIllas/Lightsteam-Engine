@@ -2,7 +2,7 @@
 #define __LIGHT_H__
 
 #include "Color.h"
-//#include "glmath.h"
+// #include "glmath.h"
 #include "MathGeoLib/include/Math/float3.h"
 #include "MathGeoLib/include/Math/float3x3.h"
 #include "MathGeoLib/include/Math/float4x4.h"

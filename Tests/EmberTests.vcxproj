@@ -50,6 +50,13 @@
     <ClCompile Include="..\Source\EmberTasks.cpp" />
     <ClCompile Include="..\Source\EmberActions.cpp" />
     <ClCompile Include="..\Source\EmberGuidance.cpp" />
+    <ClCompile Include="..\Source\EmberContext.cpp" />
+    <ClCompile Include="..\Source\EmberApprovals.cpp" />
+    <ClCompile Include="..\Source\EmberWindows.cpp" />
+    <ClCompile Include="..\Source\EmberContextPanel.cpp" />
+    <ClCompile Include="EmberContextTests.cpp" />
+    <ClCompile Include="..\Source\EmberPricing.cpp" />
+    <ClCompile Include="EmberPricingTests.cpp" />
     <ClCompile Include="..\Source\EmberComposer.cpp" />
     <ClCompile Include="..\Source\EmberTranscript.cpp" />
     <ClCompile Include="..\Source\WindowAIChat.cpp" />

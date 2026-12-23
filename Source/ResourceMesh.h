@@ -19,4 +19,3 @@ public:
 	MeshRenderer* meshRenderer = nullptr;
 	std::string modelUuid;
 };
-

@@ -1,201 +1,224 @@
 #pragma once
 #include "ModuleAI.h"
+#include "EmberContext.h"
 #include "EmberVault.h"
 #include <chrono>
 #include <ctime>
 #include <list>
 
-namespace Docs { class Manual; }
+namespace Docs
+{
+	class Manual;
+}
 namespace Ember
 {
-    struct Screenshot
-    {
-        Attachment image;
-        Permissions source=0;
-        bool save=false;
-        std::string window, file;
-        uint64_t captureId = 0;
-    };
+	struct Screenshot
+	{
+		Attachment image;
+		Permissions source = 0;
+		bool save = false;
+		std::string window, file;
+		uint64_t captureId = 0;
+	};
 
-    struct Objective
-    {
-        std::string label, status, evidence;
-        size_t result = 0, lastAction = 0;
-    };
+	struct Objective
+	{
+		std::string label, status, evidence;
+		size_t result = 0, lastAction = 0;
+	};
 
-    struct Checklist
-    {
-        enum State { Running, Waiting, Paused, Complete, Cancelled } state = Running;
-        std::string title, notes, reason, scenePath;
-        uint64_t generation = 0;
-        bool sceneBound = false, redirect = false;
-        std::vector<Objective> items;
-        size_t first = 0;
-        Permissions required = 0;
-        int runRequests = 0, requests = 0;
-        uint64_t tokens = 0, elapsedMs = 0;
-        bool partial = false, collapsed = false;
-        std::chrono::steady_clock::time_point started;
-        std::string queued;
-        FileIds queuedFiles;
+	struct Checklist
+	{
+		enum State
+		{
+			Running,
+			Waiting,
+			Paused,
+			Complete,
+			Cancelled
+		} state = Running;
+		std::string title, notes, reason, scenePath;
+		uint64_t generation = 0;
+		bool sceneBound = false, redirect = false;
+		std::vector<Objective> items;
+		size_t first = 0;
+		Permissions required = 0;
+		int runRequests = 0, requests = 0;
+		uint64_t tokens = 0, elapsedMs = 0;
+		bool partial = false, collapsed = false;
+		std::chrono::steady_clock::time_point started;
+		std::string queued;
+		FileIds queuedFiles;
 
-        size_t done() const;
-        uint64_t duration() const;
-        std::string totals() const;
-        void setState(State value, std::string message = {});
-    };
+		size_t Done() const;
+		uint64_t Duration() const;
+		std::string GetTotals() const;
+		void SetState(State value, std::string message = {});
+	};
 
-    struct Research
-    {
-        size_t step = 0;
-        std::string assignment, status = "Queued", findings;
-        int elapsedMs = 0;
-        uint64_t tokens = 0;
-        Job job;
-        std::chrono::steady_clock::time_point started;
-    };
+	struct Research
+	{
+		size_t step = 0;
+		std::string assignment, status = "Queued", findings;
+		int elapsedMs = 0;
+		uint64_t tokens = 0;
+		Job job;
+		std::chrono::steady_clock::time_point started;
+	};
 
-    using Mentions = std::map<std::string,std::pair<std::string,std::string>>;
+	using Mentions = std::map<std::string, std::pair<std::string, std::string>>;
 
-    struct Turn
-    {
-        Exchange messages;
-        std::string error;
-        std::string modelName, effort;
-        std::time_t sent = 0;
-        std::chrono::steady_clock::time_point started;
-        int elapsedMs = -1;
-        std::optional<int> firstTextMs;
-        ResponseUsage usage;
-        Plan plan;
-        FileIds attached, generated, requested;
-        std::optional<ImageOptions> image;
-        bool interrupted = false;
-        std::vector<Screenshot> screenshots;
-        bool repeatedCapturesOnly=false;
-        bool localCapture = false;
-        int requests = 0;
-        bool partial = false, continuation = false;
-        bool queuedForEditor = false;
-        std::string progress;
-        std::optional<Checklist> archived;
-        std::vector<std::string> docs;
-        SkillPins skills;
-        std::set<std::string> excluded;
-        std::vector<Research> research;
-        std::string skillWarning;
-        void stopResearch();
+	struct Turn
+	{
+		Exchange messages;
+		std::string error;
+		std::string modelName, effort;
+		std::time_t sent = 0;
+		std::chrono::steady_clock::time_point started;
+		int elapsedMs = -1;
+		std::optional<int> firstTextMs;
+		ResponseUsage usage;
+		std::optional<double> cost; // Estimated USD for the requests that could be priced.
+		bool unpriced = false; // At least one paid request could not be priced.
+		Plan plan;
+		FileIds attached, generated, requested;
+		std::optional<ImageOptions> image;
+		bool interrupted = false;
+		std::vector<Screenshot> screenshots;
+		bool repeatedCapturesOnly = false;
+		bool localCapture = false;
+		int requests = 0;
+		bool partial = false, continuation = false;
+		bool queuedForEditor = false;
+		std::string progress;
+		std::optional<Checklist> archived;
+		std::vector<std::string> docs;
+		SkillPins skills;
+		std::set<std::string> excluded;
+		std::vector<Research> research;
+		std::string skillWarning;
+		void StopResearch();
+		void AddCost(const Operation& job);
 
-        std::string summary() const;
-        std::string details() const;
-    };
+		std::string Summary() const;
+		std::string Details() const;
+	};
 
-    std::string tokenCount(uint64_t value);
-    std::string formatDuration(uint64_t seconds);
+	std::string TokenCount(uint64_t value);
+	std::string FormatDuration(uint64_t seconds);
 
-    // Never serialized or copied to another conversation.
-    struct TaskAccess
-    {
-        std::set<std::string> grants, denied, generated;
-        std::map<std::string,std::string> drafts;
-        std::set<std::string> objects, components, scripts;
-        std::string scene;
-        bool ownsSceneChanges = false;
-    };
+	// Estimated USD. The total leaves out whatever could not be priced.
+	struct ChatCost
+	{
+		std::optional<double> total;
+		size_t unpriced = 0; // Turns
+	};
 
-    struct Conversation
-    {
-        int id = 0;
-        std::string title, draft;
-        Mentions mentions;
-        bool addSkill = false;
-        bool pinned = false;
-        std::vector<Turn> turns;
-        Job job;
-        uint64_t elapsedMs = 0;
-        std::optional<uint64_t> tokens, lastContext;
-        bool partialUsage = false;
-        FileIds attached;
-        std::optional<ImageOptions> image;
-        std::vector<Screenshot> recentCaptures;
-        std::optional<Checklist> task;
-        TaskAccess access;
-        bool waiting() const;
-        bool references(const std::string& id) const;
-        bool canRead(const std::string& id, Permissions allowed) const;
+	// Never serialized or copied to another conversation.
+	struct TaskAccess
+	{
+		std::set<std::string> grants, denied, generated;
+		std::map<std::string, std::string> drafts;
+		std::set<std::string> objects, components, scripts;
+		std::string scene;
+		bool ownsSceneChanges = false;
+	};
 
-        bool busy() const { return job || (!turns.empty() && turns.back().plan.pending() && turns.back().error.empty()); }
-        const char* label() const { return title.empty() ? "New chat" : title.c_str(); }
-    };
+	struct Conversation
+	{
+		int id = 0;
+		std::string title, draft;
+		Mentions mentions;
+		bool addSkill = false;
+		bool pinned = false;
+		std::vector<Turn> turns;
+		Job job;
+		uint64_t elapsedMs = 0;
+		std::optional<uint64_t> tokens, lastContext;
+		std::optional<ContextUsage> context;
+		bool partialUsage = false;
+		FileIds attached;
+		std::optional<ImageOptions> image;
+		std::vector<Screenshot> recentCaptures;
+		std::optional<Checklist> task;
+		TaskAccess access;
+		ChatCost Cost() const;
+		bool Waiting() const;
+		bool References(const std::string& id) const;
+		bool CanRead(const std::string& id, Permissions allowed) const;
 
-    class Chats
-    {
-    public:
-        explicit Chats(ModuleAI& module) : ai(module) { create(); sync(); }
-        Conversation& current() { return threads.front(); }
-        const std::list<Conversation>& all() const { return threads; }
-        Conversation* find(int id);
-        void sync();
-        void create();
-        void select(int id);
-        void remove(int id,bool removeFiles=false);
-        Vault vault;
-        void openVault(const fs::path& project);
-        bool saveVault();
-        void transfer(const std::string& id,const std::string& target);
-        void attach(const fs::path& source);
-        File& deliver(Conversation& chat,Turn& turn,const std::string& name,const std::string& bytes);
-        void quote(const std::string& text, bool side);
-        bool send(bool retry = false);
-        bool canCaptureLocally() const;
-        Executor editor;
-        const Docs::Manual* manual = nullptr;
-        void grant(bool persist);
-        void dismiss();
-        void approve(bool allow, bool forTask = false);
-        Json manage(const Step& step);
-        void stop();
-        void resume();
-        void cancelTask();
-        const char* unavailable() const;
+		bool Busy() const { return job || (!turns.empty() && turns.back().plan.Pending() && turns.back().error.empty()); }
+		const char* Label() const { return title.empty() ? "New chat" : title.c_str(); }
+	};
 
-    private:
-        void report(const char* action,const std::string& detail,LOG_TYPE level=LOG_TYPE::ERRO) const;
-        void labelModel(Turn& turn) const;
-        bool checkAccess(Conversation& chat);
-        void request(Conversation& chat);
-        Job dispatch(Conversation& chat,Request request);
-        Job correct(Conversation& chat,Request& request,const std::string& reason,unsigned status);
-        void recovered(const Request& request);
-        void advance(Conversation& chat);
-        bool authorize(Conversation& chat, Step& step);
-        void reject(Conversation& chat, Step& step);
-        void instructionsFor(Request& request,Turn& turn,bool child);
-        void skillAction(Turn& turn,Step& step);
-        bool investigate(Conversation& chat,Step& step);
-        void addReferences(Request& request,Conversation& chat);
-        void taskTurn(Conversation& chat, bool resume);
-        void archive(Conversation& chat, Checklist::State state);
-        void updateTask(Conversation& chat, const Json& update, bool hasActions);
-        void recordAction(Conversation& chat, const Step& step);
-        void followUp(Conversation& chat);
-        bool editorAvailable(const Conversation& chat);
-        int editorOwner = 0, playOwner = 0;
-        bool capture(Conversation& chat,Step& step);
-        bool planCapture(const Conversation& chat,std::string_view prompt,Plan& plan) const;
-        void finishCaptures(Conversation& chat);
-        void cancel(Conversation& chat, const std::string& reason);
-        ModuleAI& ai;
-        std::list<Conversation> threads;
-        int nextId = 1;
-        uint64_t nextCapture = 1;
-        std::chrono::steady_clock::time_point nextSave;
-        void validateFiles(Conversation& chat,size_t first);
-        Json fileAction(Conversation& chat,const Step& step);
-    };
+	class Chats
+	{
+	public:
+		explicit Chats(ModuleAI& module);
+		Conversation& Current() { return threads.front(); }
+		const std::list<Conversation>& All() const { return threads; }
+		Conversation* Find(int id);
+		void Sync();
+		void Create();
+		void Select(int id);
+		void Remove(int id, bool removeFiles = false);
+		Vault vault;
+		void OpenVault(const fs::path& project);
+		bool SaveVault();
+		void Transfer(const std::string& id, const std::string& target);
+		void Attach(const fs::path& source);
+		File& Deliver(Conversation& chat, Turn& turn, const std::string& name, const std::string& bytes);
+		void Quote(const std::string& text, bool side);
+		bool Send(bool retry = false);
+		bool CanCaptureLocally() const;
+		Executor editor;
+		const Docs::Manual* manual = nullptr;
+		void Grant(bool persist);
+		void Dismiss();
+		void Approve(bool allow, bool forTask = false);
+		Json Manage(const Step& step);
+		void Stop();
+		void Resume();
+		void CancelTask();
+		const char* Unavailable() const;
 
-    Tool checklistTool();
-    void prepareContext(Request& request, const Conversation& chat, const Profile& profile);
-    Json saveChecklist(const Checklist& task);
-    Checklist readChecklist(const Json& data);
+	private:
+		void Report(const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
+		void LabelModel(Turn& turn) const;
+		bool CheckAccess(Conversation& chat);
+		void SendRequest(Conversation& chat);
+		Job Dispatch(Conversation& chat, Request request);
+		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
+		void Recovered(const Request& request);
+		void Advance(Conversation& chat);
+		bool Authorize(Conversation& chat, Step& step);
+		void Reject(Conversation& chat, Step& step);
+		void InstructionsFor(Request& request, Turn& turn, bool child);
+		void SkillAction(Turn& turn, Step& step);
+		bool Investigate(Conversation& chat, Step& step);
+		void AddReferences(Request& request, Conversation& chat);
+		void TaskTurn(Conversation& chat, bool resume);
+		void Archive(Conversation& chat, Checklist::State state);
+		void UpdateTask(Conversation& chat, const Json& update, bool hasActions);
+		void RecordAction(Conversation& chat, const Step& step);
+		void FollowUp(Conversation& chat);
+		bool EditorAvailable(const Conversation& chat);
+		int editorOwner = 0, playOwner = 0;
+		bool Capture(Conversation& chat, Step& step);
+		bool PlanCapture(const Conversation& chat, std::string_view prompt, Plan& plan) const;
+		void FinishCaptures(Conversation& chat);
+		void Cancel(Conversation& chat, const std::string& reason);
+		ModuleAI& ai;
+		std::list<Conversation> threads;
+		int nextId = 1;
+		uint64_t nextCapture = 1;
+		std::chrono::steady_clock::time_point nextSave;
+		void ValidateFiles(Conversation& chat, size_t first);
+		Json FileAction(Conversation& chat, const Step& step);
+	};
+
+	Tool ChecklistTool();
+	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile);
+	Json SaveChecklist(const Checklist& task);
+	Checklist ReadChecklist(const Json& data);
 }

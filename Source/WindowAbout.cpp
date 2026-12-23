@@ -20,7 +20,7 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vEngine += ".";
 	vEngine += std::to_string(ENGINE_VERSION_MINOR);
 
-	//Versions
+	// Versions
 	const int version = SDL_GetVersion();
 
 	PHYSFS_Version versionPhys;
@@ -31,20 +31,18 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vImGuiFileDialog = "ImGuiFileDialog " + std::string(IGFD_VERSION);
 	vImGuiColorTextEdit = "ImGuiColorTextEdit " + std::string("22dd074");
 	vMathGeoLib = "MathGeoLib 1.5";
-	vVulkan = "Vulkan " + Graphics::apiVersion();
+	vVulkan = "Vulkan " + Graphics::ApiVersion();
 	vNlohmann = "Nlohmann ";
 	vNlohmann += std::to_string(NLOHMANN_JSON_VERSION_MAJOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_MINOR) + "." + std::to_string(NLOHMANN_JSON_VERSION_PATCH);
 	vAssimp = "Assimp " + std::to_string(aiGetVersionMajor()) + "." + std::to_string(aiGetVersionMinor()) + "." + std::to_string(aiGetVersionPatch());
 	vPhysfs = "PhysFS " + std::to_string(versionPhys.major) + "." + std::to_string(versionPhys.minor) + "." + std::to_string(versionPhys.patch);
-	
+
 	vPugiXml = "PugiXML " + std::to_string(PUGIXML_VERSION / 1000) + "." +
 		std::to_string(PUGIXML_VERSION / 10 % 100) + "." + std::to_string(PUGIXML_VERSION % 10);
-
 }
 
 WindowAbout::~WindowAbout()
 {
-
 }
 
 void WindowAbout::Update()
@@ -59,12 +57,12 @@ void WindowAbout::Update()
 		ImGui::Text("A 3D engine as light as steam.");
 		ImGui::Spacing();
 		ImGui::TextURL("Made by Robert Recorda i Illas (MrIllas)", "https://github.com/MrIllas/Lightsteam-Engine");
-		
+
 		ImGui::NewLine();
 		ThirdPartyLibs();
 
 		ImGui::NewLine();
-		MyLicense();	
+		MyLicense();
 	}
 	ImGui::End();
 }
@@ -73,7 +71,7 @@ void WindowAbout::Update()
 void WindowAbout::ThirdPartyLibs()
 {
 	ImGui::Text("3rd Party Libraries used: ");
-	ImGui::BulletText(""); 
+	ImGui::BulletText("");
 	ImGui::TextURL(vSdl.c_str(), "https://libsdl.org/index.php", 1, 0);
 
 	ImGui::BulletText("");

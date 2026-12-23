@@ -14,9 +14,9 @@ public:
 	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 
-	void CleanInstance() override; 
+	void CleanInstance() override;
 	void PlanDelete() override;
-	
+
 	void SetShader(Shader* shader);
 	Shader* GetShader() { return shader; }
 
@@ -31,4 +31,3 @@ private:
 	Shader* shader = nullptr;
 	std::vector<Material*>* matRef = nullptr;
 };
-

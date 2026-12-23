@@ -11,14 +11,15 @@ struct ListItem
 	ListItem<tdata>* next = nullptr;
 	ListItem<tdata>* prev = nullptr;
 
-	inline ListItem(const tdata& _data)
+	inline ListItem(const tdata& data)
 	{
-		data = _data;
+		this->data = data;
 		next = prev = nullptr;
 	}
 
 	~ListItem()
-	{}
+	{
+	}
 };
 
 // Manages a double linked list
@@ -31,7 +32,6 @@ public:
 	ListItem<tdata>* end = nullptr;
 
 private:
-
 	unsigned int size;
 
 public:
@@ -45,17 +45,17 @@ public:
 	// Destructor
 	~List()
 	{
-		clear();
+		Clear();
 	}
 
 	// Get Size
-	unsigned int count() const
+	unsigned int Count() const
 	{
 		return size;
 	}
 
 	// Add new item
-	ListItem<tdata>* add(const tdata& item)
+	ListItem<tdata>* Add(const tdata& item)
 	{
 		ListItem<tdata>* dataItem = nullptr;
 		dataItem = new ListItem<tdata>(item);
@@ -72,11 +72,11 @@ public:
 		}
 
 		++size;
-		return(dataItem);
+		return (dataItem);
 	}
 
 	// Deletes an item from the list
-	bool del(ListItem<tdata>* item)
+	bool Del(ListItem<tdata>* item)
 	{
 		if (item == nullptr)
 		{
@@ -112,11 +112,11 @@ public:
 
 		RELEASE(item);
 		--size;
-		return(true);
+		return (true);
 	}
 
 	// Remove an itrm from the list
-	bool remove(ListItem<tdata>* item)
+	bool Remove(ListItem<tdata>* item)
 	{
 		if (item == nullptr)
 		{
@@ -151,10 +151,10 @@ public:
 		}
 		RELEASE(item);
 		--size;
-		return(true);
+		return (true);
 	}
 
-	bool delPtr(ListItem<tdata>* item)
+	bool DelPtr(ListItem<tdata>* item)
 	{
 		if (item == nullptr)
 		{
@@ -191,21 +191,21 @@ public:
 		RELEASE(item->data);
 		RELEASE(item);
 		--size;
-		return(true);
+		return (true);
 	}
 
 	// Destroy and free all mem
-	void clear()
+	void Clear()
 	{
-		ListItem<tdata>* p_data = nullptr;
-		ListItem<tdata>* p_next = nullptr;
-		p_data = start;
+		ListItem<tdata>* pData = nullptr;
+		ListItem<tdata>* pNext = nullptr;
+		pData = start;
 
-		while (p_data != nullptr)
+		while (pData != nullptr)
 		{
-			p_next = p_data->next;
-			RELEASE(p_data);
-			p_data = p_next;
+			pNext = pData->next;
+			RELEASE(pData);
+			pData = pNext;
 		}
 
 		start = end = NULL;
@@ -213,18 +213,18 @@ public:
 	}
 
 	// Destroy and free all mem and node.data ptr
-	void clearPtr()
+	void ClearPtr()
 	{
-		ListItem<tdata>* p_data = nullptr;
-		ListItem<tdata>* p_next = nullptr;
-		p_data = start;
+		ListItem<tdata>* pData = nullptr;
+		ListItem<tdata>* pNext = nullptr;
+		pData = start;
 
-		while (p_data != NULL)
+		while (pData != NULL)
 		{
-			p_next = p_data->next;
-			RELEASE(p_data->data);
-			RELEASE(p_data);
-			p_data = p_next;
+			pNext = pData->next;
+			RELEASE(pData->data);
+			RELEASE(pData);
+			pData = pNext;
 		}
 
 		start = end = NULL;
@@ -232,14 +232,14 @@ public:
 	}
 
 	// Read/write operator access directly to a position in the list
-	tdata& operator [](const unsigned int index)
+	tdata& operator[](const unsigned int index)
 	{
 		long pos;
-		ListItem<tdata>* p_item = nullptr;
+		ListItem<tdata>* pItem = nullptr;
 		pos = 0;
-		p_item = start;
+		pItem = start;
 
-		while (p_item != nullptr)
+		while (pItem != nullptr)
 		{
 			if (pos == index)
 			{
@@ -247,23 +247,23 @@ public:
 			}
 
 			++pos;
-			p_item = p_item->next;
+			pItem = pItem->next;
 		}
 
-		return(p_item->data);
+		return (pItem->data);
 	}
 
 	/**
-	* const read operator access directly to a position in the list
-	*/
-	const tdata& operator [](const unsigned int index) const
+	 * const read operator access directly to a position in the list
+	 */
+	const tdata& operator[](const unsigned int index) const
 	{
-		long				  pos;
-		ListItem<tdata>* p_item = nullptr;
+		long pos;
+		ListItem<tdata>* pItem = nullptr;
 		pos = 0;
-		p_item = start;
+		pItem = start;
 
-		while (p_item != nullptr)
+		while (pItem != nullptr)
 		{
 			if (pos == index)
 			{
@@ -271,66 +271,70 @@ public:
 			}
 
 			++pos;
-			p_item = p_item->next;
+			pItem = pItem->next;
 		}
 
-		ASSERT(p_item);
+		ASSERT(pItem);
 
-		return(p_item->data);
+		return (pItem->data);
 	}
 
 	/**
-	* const read operator access directly to a position in the list
-	*/
-	const List<tdata>& operator +=(const List<tdata>& other_list)
+	 * const read operator access directly to a position in the list
+	 */
+	const List<tdata>& operator+=(const List<tdata>& otherList)
 	{
-		ListItem<tdata>* p_item = other_list.start;
+		ListItem<tdata>* pItem = otherList.start;
 
-		while (p_item != NULL)
+		while (pItem != NULL)
 		{
-			add(p_item->data);
-			p_item = p_item->next;
+			Add(pItem->data);
+			pItem = pItem->next;
 		}
 
-		return(*this);
+		return (*this);
 	}
 
 	/**
-	* const access to a node in a position in the list
-	*/
+	 * const access to a node in a position in the list
+	 */
 	const ListItem<tdata>* At(unsigned int index) const
 	{
-		long				  pos = 0;
-		ListItem<tdata>* p_item = start;
+		long pos = 0;
+		ListItem<tdata>* pItem = start;
 
-		while (p_item != nullptr)
+		while (pItem != nullptr)
 		{
 			if (pos++ == index)
+			{
 				break;
+			}
 
-			p_item = p_item->next;
+			pItem = pItem->next;
 		}
 
-		return p_item;
+		return pItem;
 	}
 
 	/**
-	* access to a node in a position in the list
-	*/
+	 * access to a node in a position in the list
+	 */
 	ListItem<tdata>* At(unsigned int index)
 	{
-		long				  pos = 0;
-		ListItem<tdata>* p_item = start;
+		long pos = 0;
+		ListItem<tdata>* pItem = start;
 
-		while (p_item != nullptr)
+		while (pItem != nullptr)
 		{
 			if (pos++ == index)
+			{
 				break;
+			}
 
-			p_item = p_item->next;
+			pItem = pItem->next;
 		}
 
-		return p_item;
+		return pItem;
 	}
 
 	// Sort
@@ -361,9 +365,9 @@ public:
 	}
 
 	/**
-	* returns the first apperance of data as index (-1 if not found)
-	*/
-	int find(const tdata& data)
+	 * returns the first apperance of data as index (-1 if not found)
+	 */
+	int Find(const tdata& data)
 	{
 		ListItem<tdata>* tmp = start;
 		int index = 0;
@@ -371,7 +375,9 @@ public:
 		while (tmp != nullptr)
 		{
 			if (tmp->data == data)
-				return(index);
+			{
+				return (index);
+			}
 
 			++index;
 			tmp = tmp->next;
@@ -381,29 +387,37 @@ public:
 
 	void InsertAfter(uint position, const List<tdata>& list)
 	{
-		ListItem<tdata>* p_my_list = At(position);
-		ListItem<tdata>* p_other_list = list.start;
+		ListItem<tdata>* pMyList = At(position);
+		ListItem<tdata>* pOtherList = list.start;
 
-		while (p_other_list != nullptr)
+		while (pOtherList != nullptr)
 		{
-			ListItem<tdata>* p_new_item = new ListItem<tdata>(p_other_list->data);
+			ListItem<tdata>* pNewItem = new ListItem<tdata>(pOtherList->data);
 
-			p_new_item->next = (p_my_list) ? p_my_list->next : nullptr;
+			pNewItem->next = (pMyList) ? pMyList->next : nullptr;
 
-			if (p_new_item->next != nullptr)
-				p_new_item->next->prev = p_new_item;
+			if (pNewItem->next != nullptr)
+			{
+				pNewItem->next->prev = pNewItem;
+			}
 			else
-				end = p_new_item;
+			{
+				end = pNewItem;
+			}
 
-			p_new_item->prev = p_my_list;
+			pNewItem->prev = pMyList;
 
-			if (p_new_item->prev != nullptr)
-				p_new_item->prev->next = p_new_item;
+			if (pNewItem->prev != nullptr)
+			{
+				pNewItem->prev->next = pNewItem;
+			}
 			else
-				start = p_new_item;
+			{
+				start = pNewItem;
+			}
 
-			p_my_list = p_new_item;
-			p_other_list = p_other_list->next;
+			pMyList = pNewItem;
+			pOtherList = pOtherList->next;
 		}
 	}
 };

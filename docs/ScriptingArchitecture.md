@@ -6,7 +6,7 @@ The [native API](../Source/Gizmos/Gizmos.h) and [C# API](../Managed/Lightsteam/G
 
 The Game window and standalone player invoke `OnDrawGameGizmos` before the simulation step so handles can claim left-button input. The editor records game commands for paused redraws. The player loads packaged SPIR-V and composites the camera image and interactive overlay with ImGui. Scenes without game gizmo overrides keep the direct player blit.
 
-Edit previews use a collectible assembly context. The native bridge stages owner transform assignments and validates changed fields through `Project::setField`. Play uses the running behaviours and retains the most recent simulation drawings for Pause. See the [C# example and conventions](Scripting.md#scene-gizmos).
+Edit previews use a collectible assembly context. The native bridge stages owner transform assignments and validates changed fields through `Project::SetField`. Play uses the running behaviours and retains the most recent simulation drawings for Pause. See the [C# example and conventions](Scripting.md#scene-gizmos).
 
 Run `& ".\Lightsteam Engine.exe" --gizmos-test` from the build directory. This uses a temporary project, simulated ImGui input and Vulkan pixel readback. It checks callbacks, selection, parented transforms, typed assets, persistence, mouse capture, drawing, Pause, Stop, Game input priority, independent viewport colors, fault isolation and a standalone export with gizmos as its only geometry. Set `LIGHTSTEAM_VK_VALIDATION=1` to include Khronos layer diagnostics on a machine with the validation layer installed.
 

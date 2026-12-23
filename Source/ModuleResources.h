@@ -19,7 +19,7 @@ struct ResourceProperties
 	static void Delete();
 
 	Resource* CreateResource(std::string assetsPath, RESOURCE_TYPE type, std::string uuid = "NULL");
-	Resource* LoadResource(const std::string UID);
+	Resource* LoadResource(const std::string uid);
 
 	// ImGui copies payload bytes. Resolve the UUID at drop time instead of
 	// copying a ProjectItem containing owning strings into the payload.
@@ -32,7 +32,7 @@ struct ResourceProperties
 
 	void LoadFileIntoResource(Resource* resource);
 
-	template <class T>
+	template<class T>
 	std::vector<T*> GetResourcePool(RESOURCE_TYPE type)
 	{
 		std::vector<T*> toReturn;
@@ -41,7 +41,7 @@ struct ResourceProperties
 		{
 			if (res.second->GetType() == type)
 			{
-				T* aux = (T*) resources.at(res.first);
+				T* aux = (T*)resources.at(res.first);
 
 				toReturn.emplace_back(aux);
 			}
@@ -60,15 +60,15 @@ public:
 
 	bool requestFolderFileCheck = false;
 	bool requestFullFolderFileCheck = false;
-	
 };
 
 class ModuleResources : public Module
 {
-    friend class ProjectHistory;
-    friend struct EmberEditor;
+	friend class ProjectHistory;
+	friend struct EmberEditor;
+
 public:
-	ModuleResources(Application* app, bool start_enabled = true);
+	ModuleResources(Application* app, bool startEnabled = true);
 	~ModuleResources();
 
 	bool Init() override;
@@ -101,4 +101,3 @@ private:
 	ResourceProperties* resProps = nullptr;
 	FileSystemProperties* fsProps = nullptr;
 };
-

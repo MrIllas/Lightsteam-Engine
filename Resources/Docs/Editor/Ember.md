@@ -27,11 +27,11 @@ Open **View → Settings → Configuration → Ember → General** to set up an 
 2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
 3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
 
-Profiles and per-model token totals live in `ember.json` and `ember-usage.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
+Profiles, per-model token totals and downloaded [model prices](#cost) live in `ember.json`, `ember-usage.json` and `ember-prices.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
 
 ## Chat and model selection
 
-Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider.
+Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider. Cloud models show their input and output [price](#cost) in USD per million tokens.
 
 Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported and otherwise uses the provider default. Selecting an effort saves it immediately and closes the menu.
 
@@ -41,13 +41,35 @@ Every chat uses the selected model, and switching keeps the open conversation. A
 - Select text to copy it, quote it in your draft or start a side chat with the selection. Quoting never sends automatically. Code blocks have a separate copy button.
 - **Stop** interrupts a reply or stops the remaining steps of a task. **Retry** resubmits a failed message that has no editor steps. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
 - A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
-- Hover the usage indicator beside the composer for conversation totals. These include retries. The context percentage uses the last successful request's input and output tokens divided by the model's reported context window. Missing measurements are omitted.
+- Hover the usage indicator beside the composer for conversation totals. These include retries. Click it to see [what fills the context](#context-usage) and [what the chat cost](#cost). Missing measurements are omitted.
+
+### Context usage
+
+The context panel shows how much of the model's window the last successful request and its reply used. It refreshes after every request, including those within a task. Subagents and image generation do not count. After you switch models, percentages use the new model's window.
+
+- Categories cover messages, editor results and task state, tools, the system prompt, skills, project instructions, references and attachments. Empty categories are hidden. Expand a list to see its skills, tools, references or attachments.
+- Category sizes are local estimates scaled to the provider's reported total. If the provider reports no usage, the total is an estimate marked with **~**.
+- **Compaction reserve** is the part of the window kept free by the auto-compact threshold.
+- **Auto-compact at** sets when Ember starts shortening older messages in requests. **Auto** uses 80% of the window, or less if the profile reserves more for output. A lower size sends fewer tokens but keeps less detail from earlier messages. The setting is saved per model in the profile. Ember estimates sizes cautiously, so it can compact somewhat earlier. Skills, tools and attachments are never shortened and can push a request past the threshold.
+
+Some providers do not report a window size. The panel then shows token counts without percentages, and compaction assumes 8,192 tokens. Enter the size under **Configuration → Ember → General → Advanced → Context window (tokens)**. Use 0 to return to the reported size. Opening the model menu refreshes reported sizes.
+
+### Cost
+
+Ember estimates what each request to a cloud provider cost, in USD. The chat's total appears first in the usage indicator beside the composer. Click the indicator for the total, cache hit rate and cost per turn. Totals include retries, follow-ups and subagents.
+
+- A plus sign means that part of the chat could not be priced, so the real cost is higher. This happens when a request is stopped or fails, the provider reports no token counts, the model has no known price, or Ember generated an image. Expand **Cost per turn** to find those turns. Chats saved before Ember recorded costs show as unpriced.
+- Each cost is fixed when its request finishes. Later price changes do not alter it.
+- Estimates use list prices, including cheaper cached input and higher rates for long requests. They exclude taxes, discounts and credits, so your provider's bill may differ.
+- Local servers show no price.
+
+Prices come from the public [pi.dev](https://pi.dev) model catalog. Ember refreshes them at most once a day per provider, when you open the model menu, test a connection or send a request to a cloud provider. This asks pi.dev for a provider's price list and never sends keys, messages or your choice of model. The last download is kept for offline use. If a download fails, Ember keeps the previous prices and tries again after an hour.
 
 ## Multi-step tasks
 
 Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
 
-Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows. The full transcript remains in the project.
+Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows, including in **Text only** mode. See [Context usage](#context-usage). The full transcript remains in the project.
 
 - Send instructions while work is in progress. Ember reads them at the next safe point before applying more operations. Use a separate conversation for another large task.
 - Switch chats or hide the window to work in the background. The conversation mascot runs during work, bounces while waiting for input or approval, and stands still when paused. Chats can generate replies concurrently. The mascot on the right of the toolbar counts active conversations. Hover for progress or click to open a waiting chat. Completion appears quietly when Ember is closed or unfocused. A chat waiting on approval or an edit releases the editor for other conversations.
@@ -59,7 +81,7 @@ Ember can make several model requests on its own. Each request can incur provide
 Use **+** above the composer, drop files from Explorer or the Library onto Ember, or paste an image with **Ctrl+V**. Attach several files, remove individual ones with **x**, or send a file without typing a prompt. The chips describe what Ember will send and estimate text tokens. Check the destination and file contents before sending.
 
 - UTF-8 text and code are included directly. Ember extracts text from DOCX, PPTX and XLSX, lists ZIP and 7z contents, and renders FBX, DAE and OBJ geometry for vision models. Other models receive the triangle count. Unrecognized formats send metadata only.
-- Images and PDFs require corresponding model support. Compatible local servers can accept audio and video. Override the selected model's inputs in **Configuration → Ember → General → Advanced** if discovery is incomplete. Embedded media previews depend on installed Windows codecs.
+- Images and PDFs require corresponding model support. Otherwise Ember sends only the file details and tells the model it cannot read the contents. Compatible local servers can accept audio and video. Override the selected model's inputs in **Configuration → Ember → General → Advanced** if discovery is incomplete. Embedded media previews depend on installed Windows codecs.
 - The Vault has no storage quota. Ember limits individual raw uploads to 23 MiB and HTTP requests and responses to 32 MiB each. Encoded files, conversation history and provider limits affect how much fits. Later turns refer to earlier files by ID. The model can ask to read a file in that conversation again. Use **Reuse** to share a file with another chat.
 
 Open **Vault** beside the conversation history button to search, filter, sort, preview, rename, export, reuse, delete, import or open the directory in Explorer. Select multiple files for bulk actions. The project root contains `Ember's Vault/Attachments` for copies of external files, `Generated` for delivered files and saved snippets, and `vault.json` for the index, drafts and chat history. Deliveries with matching names in a conversation form versions. **Restore as new** keeps the previous version.

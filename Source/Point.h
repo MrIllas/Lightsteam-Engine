@@ -8,11 +8,11 @@ template<class TYPE>
 class Point
 {
 public:
-
 	TYPE x = 0, y = 0;
 
 	Point() : x(0), y(0)
-	{}
+	{
+	}
 
 	Point(const Point& v)
 	{
@@ -26,83 +26,83 @@ public:
 		this->y = y;
 	}
 
-	Point& create(const TYPE& x, const TYPE& y)
+	Point& Create(const TYPE& x, const TYPE& y)
 	{
 		this->x = x;
 		this->y = y;
 
-		return(*this);
+		return (*this);
 	}
 
 	// Math ------------------------------------------------
-	Point operator - (const Point& v) const
+	Point operator-(const Point& v) const
 	{
 		Point r;
 
 		r.x = x - v.x;
 		r.y = y - v.y;
 
-		return(r);
+		return (r);
 	}
 
-	Point operator + (const Point& v) const
+	Point operator+(const Point& v) const
 	{
 		Point r;
 
 		r.x = x + v.x;
 		r.y = y + v.y;
 
-		return(r);
+		return (r);
 	}
 
-	Point operator * (const TYPE num) const
+	Point operator*(const TYPE num) const
 	{
 		Point r;
 
 		r.x = x * num;
 		r.y = y * num;
 
-		return(r);
+		return (r);
 	}
 
-	const Point& operator -=(const Point& v)
+	const Point& operator-=(const Point& v)
 	{
 		x -= v.x;
 		y -= v.y;
 
-		return(*this);
+		return (*this);
 	}
 
-	const Point& operator +=(const Point& v)
+	const Point& operator+=(const Point& v)
 	{
 		x += v.x;
 		y += v.y;
 
-		return(*this);
+		return (*this);
 	}
 
-	const Point& operator +=(int num)
+	const Point& operator+=(int num)
 	{
 		x += num;
 		y += num;
 
-		return(*this);
+		return (*this);
 	}
 
-	Point operator *=(const int num)
+	Point operator*=(const int num)
 	{
 		x *= num;
 		y *= num;
 
-		return(*this);
+		return (*this);
 	}
 
-	bool operator ==(const Point& v) const
+	bool operator==(const Point& v) const
 	{
 		return (x == v.x && y == v.y);
 	}
 
-	bool operator !=(const Point& v) const
+	bool operator!=(const Point& v) const
 	{
 		return (x != v.x || y != v.y);
 	}
@@ -116,7 +116,7 @@ public:
 	Point& SetToZero()
 	{
 		x = y = 0;
-		return(*this);
+		return (*this);
 	}
 
 	Point& Negate()
@@ -124,7 +124,7 @@ public:
 		x = -x;
 		y = -y;
 
-		return(*this);
+		return (*this);
 	}
 
 	Point Normalize()
@@ -133,9 +133,9 @@ public:
 
 		TYPE magnitud = sqrt(pow(x, 2) + pow(y, 2));
 
-		if (magnitud == 0) return { 0,0 };
+		if (magnitud == 0) return {0, 0};
 
-		result = { x / magnitud, y / magnitud };
+		result = {x / magnitud, y / magnitud};
 
 		return result;
 	}

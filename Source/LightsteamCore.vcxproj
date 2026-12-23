@@ -44,6 +44,16 @@
     <ClCompile Include="PhysicsQueries.cpp" />
     <ClInclude Include="PhysicsQueries.h" />
     <ClCompile Include="Prefabs.cpp" />
+    <ClCompile Include="RenderTarget.cpp" />
+    <ClCompile Include="RenderTrace.cpp" />
+    <ClCompile Include="Timer.cpp" />
+    <ClCompile Include="LSUUID.cpp" />
+    <ClCompile Include="JsonUtils.cpp" />
+    <ClCompile Include="ProjectFolder.cpp" />
+    <ClCompile Include="ImGuiUtilities.cpp" />
+    <ClCompile Include="EditorLogo.cpp" />
+    <ClCompile Include="NativeWindow\WindowPlacement.cpp" />
+    <ClCompile Include="EmberPaths.cpp" />
     <ClInclude Include="Prefabs.h" />
     <ClCompile Include="PlayerAPI.cpp" />
     <ClInclude Include="PlayerAPI.h" />

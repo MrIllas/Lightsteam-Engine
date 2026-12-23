@@ -106,6 +106,21 @@
     <ClCompile Include="EmberGuidance.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberPricing.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberApprovals.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberWindows.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="PrefabTests.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberContext.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberProtocol.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -179,6 +194,9 @@
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberComposer.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberContextPanel.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberTranscript.cpp">
@@ -317,6 +335,12 @@
     <ClInclude Include="EmberGuidance.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
+    <ClInclude Include="EmberPricing.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberContext.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
     <ClInclude Include="EmberActions.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
@@ -336,6 +360,9 @@
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberComposer.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberContextPanel.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberTranscript.h">

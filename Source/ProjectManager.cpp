@@ -15,9 +15,13 @@
 void ProjectManager::Init(ProjectFolder& root)
 {
 	if (!PHYSFS_init(nullptr))
+	{
 		throw std::runtime_error("Cannot initialize the project filesystem.");
+	}
 	if (PHYSFS_setWriteDir(".") == 0)
+	{
 		LOG(LOG_TYPE::NONE, "File System error while creating write dir: %s\n", PHYSFS_getLastError());
+	}
 
 	AddPath(".");
 	AddPath("Assets");
@@ -61,8 +65,14 @@ void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 	if (!entries) return;
 
 	std::unordered_set<std::string> known;
-	for (const auto* child : folder->children) known.insert(child->name);
-	for (const auto* file : folder->projectItem) known.insert(file->name);
+	for (const auto* child : folder->children)
+	{
+		known.insert(child->name);
+	}
+	for (const auto* file : folder->projectItem)
+	{
+		known.insert(file->name);
+	}
 	for (char** entry = entries; *entry; ++entry)
 	{
 		const char* name = *entry;
@@ -86,8 +96,12 @@ void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 
 	// Startup also needs the files in the first level of asset folders.
 	if (recursive)
+	{
 		for (auto* child : folder->children)
+		{
 			if (!child->scanned) FolderSystemUpdate(child);
+		}
+	}
 }
 
 bool ProjectManager::Exists(std::string file)
@@ -102,16 +116,18 @@ bool ProjectManager::IsDirectory(std::string dir)
 
 bool ProjectManager::CreateDir(const std::string& dir)
 {
-    if (Ember::vaultPath(dir)) return false;
-    if (IsDirectory(dir))
-        return false;
+	if (Ember::VaultPath(dir)) return false;
+	if (IsDirectory(dir))
+	{
+		return false;
+	}
 
-    return PHYSFS_mkdir(dir.c_str()) != 0;
+	return PHYSFS_mkdir(dir.c_str()) != 0;
 }
 
 bool ProjectManager::RemoveFile(std::string filePath)
 {
-    if (Ember::vaultPath(filePath)) return false;
+	if (Ember::VaultPath(filePath)) return false;
 	if (!Exists(filePath))
 	{
 		LOG(LOG_TYPE::ERRO, "ERROR: Couldn't delete '%s', file not found.", filePath.c_str());
@@ -146,7 +162,7 @@ std::string ProjectManager::GetFilename(std::string file, bool extension)
 
 bool ProjectManager::AddPath(std::string path)
 {
-    if (Ember::vaultPath(path)) return false;
+	if (Ember::VaultPath(path)) return false;
 	if (PHYSFS_mount(path.c_str(), nullptr, 1) == 0)
 	{
 		LOG(LOG_TYPE::ERRO, "File System error while adding a path: %s", PHYSFS_getLastError());
@@ -161,7 +177,9 @@ std::string ProjectManager::NormalizePath(std::string path)
 	for (int i = 0; i < path.size(); ++i)
 	{
 		if (path[i] == '\\')
+		{
 			path[i] = '/';
+		}
 	}
 	return path;
 }
@@ -171,14 +189,16 @@ std::string ProjectManager::UnNormalizePath(std::string path)
 	for (int i = 0; i < path.size(); ++i)
 	{
 		if (path[i] == '/')
+		{
 			path[i] = '\\';
+		}
 	}
 	return path;
 }
 
 uint ProjectManager::Load(std::string filePath, char** buffer)
 {
-    if (Ember::vaultPath(filePath)) return 0;
+	if (Ember::VaultPath(filePath)) return 0;
 	uint toReturn = 0;
 
 	PHYSFS_file* fsFile = PHYSFS_openRead(filePath.c_str());
@@ -194,7 +214,7 @@ uint ProjectManager::Load(std::string filePath, char** buffer)
 	if (size > 0 && size <= 0x7fffffff)
 	{
 		*buffer = new char[size + 1];
-		toReturn = (uint) PHYSFS_readBytes(fsFile, *buffer, size);
+		toReturn = (uint)PHYSFS_readBytes(fsFile, *buffer, size);
 
 		if (toReturn != size)
 		{
@@ -205,7 +225,7 @@ uint ProjectManager::Load(std::string filePath, char** buffer)
 		}
 		else
 		{
-			//Adding end of file at the end of the buffer. Loading a shader file does not add this for some reason
+			// Adding end of file at the end of the buffer. Loading a shader file does not add this for some reason
 			(*buffer)[size] = '\0';
 		}
 	}
@@ -220,7 +240,7 @@ uint ProjectManager::Load(std::string filePath, char** buffer)
 
 uint ProjectManager::Save(std::string filePath, char* data, uint size, bool append)
 {
-    if (Ember::vaultPath(filePath)) return 0;
+	if (Ember::VaultPath(filePath)) return 0;
 	uint toReturn = 0;
 
 	bool exists = Exists(filePath);
@@ -238,7 +258,7 @@ uint ProjectManager::Save(std::string filePath, char* data, uint size, bool appe
 	if (size == 0) size = strlen(data);
 	toReturn = PHYSFS_writeBytes(handler, data, size);
 
-	//Logging
+	// Logging
 	if (toReturn == size)
 	{
 		if (exists)
@@ -262,7 +282,7 @@ uint ProjectManager::Save(std::string filePath, char* data, uint size, bool appe
 		LOG(LOG_TYPE::ERRO, "FILE SYSTEM: Could not write to file '%s'. ERROR: %s", filePath.data(), PHYSFS_getLastError());
 	}
 
-	//Close fileSystem
+	// Close fileSystem
 	if (PHYSFS_close(handler) == 0)
 	{
 		LOG(LOG_TYPE::ERRO, "File System error while closing from file '%s': %s", filePath.c_str(), PHYSFS_getLastError());
@@ -275,18 +295,20 @@ uint ProjectManager::Save(std::string filePath, char* data, uint size, bool appe
 
 uint ProjectManager::Copy(std::string filePath, std::string dir)
 {
-    if (Ember::vaultPath(filePath) || Ember::vaultPath(dir)) return 0;
+	if (Ember::VaultPath(filePath) || Ember::VaultPath(dir)) return 0;
 	uint size = 0;
 	std::string saveDir = dir;
 	saveDir += "/";
 
-	//Copy name to new direction
+	// Copy name to new direction
 	size_t pos = NormalizePath(filePath).find_last_of("/");
 	if (pos != std::string::npos)
+	{
 		saveDir += filePath.substr(pos + 1);
+	}
 
 	char* buffer = nullptr;
-	//Load(NormalizePath(filePath), &buffer);
+	// Load(NormalizePath(filePath), &buffer);
 
 	std::FILE* handler;
 	fopen_s(&handler, filePath.c_str(), "rb");
@@ -315,34 +337,39 @@ uint ProjectManager::Copy(std::string filePath, std::string dir)
 
 void ProjectManager::SaveJSON(std::string filePath, std::string jsonDump)
 {
-    if (Ember::vaultPath(filePath)) return;
-    // Keep the old file intact if the volume is read-only or the write is short.
-    const std::string temp = filePath + "." + LS_UUID::Generate() + ".tmp";
-    auto file = PHYSFS_openWrite(temp.c_str());
-    if (!file) {
-        LOG(LOG_TYPE::ERRO, "Cannot stage %s: %s", filePath.c_str(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
-        return;
-    }
-    const auto written = PHYSFS_writeBytes(file, jsonDump.data(), jsonDump.size());
-    const bool closed = PHYSFS_close(file) != 0;
-    if (closed && written == static_cast<PHYSFS_sint64>(jsonDump.size())) {
-        std::error_code ec;
-        const auto dir = std::filesystem::path(reinterpret_cast<const char8_t*>(PHYSFS_getWriteDir()));
-        const auto absolute = [&](const std::string& path) {
-            return dir / std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())).relative_path();
-        };
-        std::filesystem::rename(absolute(temp), absolute(filePath), ec);
-        if (!ec) return;
-        LOG(LOG_TYPE::ERRO, "Cannot replace %s: %s", filePath.c_str(), ec.message().c_str());
-    } else {
-        LOG(LOG_TYPE::ERRO, "Incomplete write for %s", filePath.c_str());
-    }
-    PHYSFS_delete(temp.c_str());
+	if (Ember::VaultPath(filePath)) return;
+	// Keep the old file intact if the volume is read-only or the write is short.
+	const std::string temp = filePath + "." + LS_UUID::Generate() + ".tmp";
+	auto file = PHYSFS_openWrite(temp.c_str());
+	if (!file)
+	{
+		LOG(LOG_TYPE::ERRO, "Cannot stage %s: %s", filePath.c_str(), PHYSFS_getErrorByCode(PHYSFS_getLastErrorCode()));
+		return;
+	}
+	const auto written = PHYSFS_writeBytes(file, jsonDump.data(), jsonDump.size());
+	const bool closed = PHYSFS_close(file) != 0;
+	if (closed && written == static_cast<PHYSFS_sint64>(jsonDump.size()))
+	{
+		std::error_code ec;
+		const auto dir = std::filesystem::path(reinterpret_cast<const char8_t*>(PHYSFS_getWriteDir()));
+		const auto absolute = [&](const std::string& path)
+		{
+			return dir / std::filesystem::path(reinterpret_cast<const char8_t*>(path.c_str())).relative_path();
+		};
+		std::filesystem::rename(absolute(temp), absolute(filePath), ec);
+		if (!ec) return;
+		LOG(LOG_TYPE::ERRO, "Cannot replace %s: %s", filePath.c_str(), ec.message().c_str());
+	}
+	else
+	{
+		LOG(LOG_TYPE::ERRO, "Incomplete write for %s", filePath.c_str());
+	}
+	PHYSFS_delete(temp.c_str());
 }
 
 std::string ProjectManager::LoadJSON(std::string filePath)
 {
-    if (Ember::vaultPath(filePath)) return {};
+	if (Ember::VaultPath(filePath)) return {};
 	std::string toReturn = "";
 	char* buffer = nullptr;
 	PHYSFS_file* fsFile = PHYSFS_openRead(filePath.c_str());
@@ -352,7 +379,7 @@ std::string ProjectManager::LoadJSON(std::string filePath)
 		LOG(LOG_TYPE::ERRO, "File System error while opening file %s: %s\n", filePath.c_str(), PHYSFS_getLastError());
 		return toReturn;
 	}
-	
+
 	PHYSFS_sint64 size = PHYSFS_fileLength(fsFile);
 	buffer = new char[size + 1];
 

@@ -11,11 +11,11 @@ struct CameraProperties
 {
 public:
 	Camera editorCamera;
-    Camera gameView;
-    uint64_t boundToken=0, boundScene=0;
-    ComponentCamera* Main() const;
-    bool Bound(uint64_t scene) const;
-    bool Bind(uint64_t scene, float2 size);
+	Camera gameView;
+	uint64_t boundToken = 0, boundScene = 0;
+	ComponentCamera* Main() const;
+	bool Bound(uint64_t scene) const;
+	bool Bind(uint64_t scene, float2 size);
 
 	std::vector<ComponentCamera*> gameCameras;
 	int mainCameraId = -1;
@@ -28,7 +28,6 @@ public:
 
 private:
 	static CameraProperties* cProps;
-
 };
 
 struct SceneProperties;
@@ -36,7 +35,7 @@ struct SceneProperties;
 class ModuleCamera3D : public Module
 {
 public:
-	ModuleCamera3D(Application* app, bool start_enabled = true);
+	ModuleCamera3D(Application* app, bool startEnabled = true);
 	~ModuleCamera3D();
 
 	bool Init() override;

@@ -35,4 +35,3 @@ private:
 	bool cleanSelected = false;
 	bool winHover = false;
 };
-

@@ -1,7 +1,7 @@
 #pragma once
 #include "Window.h"
 
-//#include "Globals.h"
+// #include "Globals.h"
 
 
 class Loggs;
@@ -9,7 +9,8 @@ class Loggs;
 class WindowConsole : public Window
 {
 	friend struct EmberEditor;
-    friend struct EmberCapture;
+	friend struct EmberCapture;
+
 public:
 	WindowConsole(bool enabled = false);
 	~WindowConsole();
@@ -24,6 +25,7 @@ private:
 
 	void ClearGUI();
 	void LogGUI();
+	void EmberGUI();
 	void DrawOptions() override;
 
 private:
@@ -34,11 +36,11 @@ private:
 	bool scrollDown = false;
 	bool showTime = true;
 	bool collapse = false;
-	
+
 
 	bool logError = true;
 	bool logAttention = true;
 	bool logEngine = true;
 	bool logSuccess = true;
+	bool logEmber = true;
 };
-

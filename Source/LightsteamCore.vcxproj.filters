@@ -19,6 +19,36 @@
     <ClInclude Include="PhysicsQueries.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
+    <ClCompile Include="RenderTarget.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="RenderTrace.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Timer.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="LSUUID.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="JsonUtils.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="ProjectFolder.cpp">
+      <Filter>Source\Data\Projects</Filter>
+    </ClCompile>
+    <ClCompile Include="ImGuiUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="EditorLogo.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="NativeWindow\WindowPlacement.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPaths.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Prefabs.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>

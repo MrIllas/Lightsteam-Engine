@@ -28,7 +28,7 @@ struct Time
 	float deltaTime = 0;
 
 	Time();
-	
+
 	static Time* Instance();
 
 	static void Delete();
@@ -36,7 +36,7 @@ struct Time
 	float GetActiveDeltaTime();
 
 private:
-	static Time* G_Time;
+	static Time* gTime;
 };
 
 class Application
@@ -57,13 +57,13 @@ private:
 	Uint64 frameStart = 0;
 	Uint64 deadline = 0;
 	int previousLimit = 0;
-	List<Module*> list_modules;
+	List<Module*> listModules;
 
 	bool isStopping = false;
 	int initialized = 0;
 	bool running = false, cleaned = false, persist = false;
 
-	Time* G_Time = nullptr;
+	Time* gTime = nullptr;
 
 public:
 	using EditorFactory = ModuleEditor* (*)(Application*);
@@ -88,7 +88,6 @@ private:
 
 	void SaveEditorConfiguration();
 	void LoadEditorConfiguration();
-
 };
 
 #endif // !__APPLICATION_H__

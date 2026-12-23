@@ -17,32 +17,35 @@ CameraProperties::CameraProperties()
 
 ComponentCamera* CameraProperties::Main() const
 {
-    if (size_t(mainCameraId)>=gameCameras.size()) return nullptr;
-    auto* c=gameCameras[mainCameraId];
-    return c && c->Eligible()?c:nullptr;
+	if (size_t(mainCameraId) >= gameCameras.size()) return nullptr;
+	auto* c = gameCameras[mainCameraId];
+	return c && c->Eligible() ? c : nullptr;
 }
 
 bool CameraProperties::Bound(uint64_t scene) const
 {
-    if (!boundToken || scene!=boundScene) return false;
-    for (auto* c:gameCameras) if (c->token==boundToken) return c->Eligible();
-    return false;
+	if (!boundToken || scene != boundScene) return false;
+	for (auto* c : gameCameras)
+	{
+		if (c->token == boundToken) return c->Eligible();
+	}
+	return false;
 }
 
 bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
-    if (boundToken) return Bound(scene);
-    auto* c=Main();
-    if (!c || size.x<1 || size.y<1) return false;
-    c->SyncTransform();
-    gameView.frustum=c->camera.frustum;
-    gameView.Position=c->camera.Position;
-    gameView.Reference=c->camera.Reference;
-    gameView.ResizeTarget(size);
-    c->camera.SetAspectRatio(size.x/size.y);
-    boundScene=scene;
-    boundToken=c->token;
-    return true;
+	if (boundToken) return Bound(scene);
+	auto* c = Main();
+	if (!c || size.x < 1 || size.y < 1) return false;
+	c->SyncTransform();
+	gameView.frustum = c->camera.frustum;
+	gameView.position = c->camera.position;
+	gameView.reference = c->camera.reference;
+	gameView.ResizeTarget(size);
+	c->camera.SetAspectRatio(size.x / size.y);
+	boundScene = scene;
+	boundToken = c->token;
+	return true;
 }
 
 CameraProperties* CameraProperties::Instance()
@@ -63,13 +66,14 @@ void CameraProperties::Delete()
 CameraProperties* CameraProperties::cProps = nullptr;
 #pragma endregion Camera Properties Singleton Struct
 
-ModuleCamera3D::ModuleCamera3D(Application* app, bool start_enabled) : Module(app, start_enabled)
+ModuleCamera3D::ModuleCamera3D(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
 	name = "Camera3D";
 }
 
 ModuleCamera3D::~ModuleCamera3D()
-{}
+{
+}
 
 bool ModuleCamera3D::Init()
 {
@@ -106,63 +110,65 @@ void ModuleCamera3D::SceneCameraInput()
 	ComponentTransform* selected = nullptr;
 	if (selectedGO != nullptr) selected = selectedGO->GetComponent<ComponentTransform>(TRANSFORM);
 
-	float3 empty = { 0,0,0 };
+	float3 empty = {0, 0, 0};
 	float3 newPos(.0f, .0f, .0f);
 	Quat lookingDir = Quat::identity;
 	cProps->editorCamera.frustum.WorldMatrix().Decompose(empty, lookingDir, empty);
 
 	// Mouse motion ----------------
-	float dx = -App->input->GetMouseXMotion();
-	float dy = -App->input->GetMouseYMotion();
+	float dx = -app->input->GetMouseXMotion();
+	float dy = -app->input->GetMouseYMotion();
 
-	float DeltaX = 0;
-	float DeltaY = 0;
+	float deltaX = 0;
+	float deltaY = 0;
 
-	float Sensitivity = 0.25f;
+	float sensitivity = 0.25f;
 
 	float speed = 6.0f, zoomSpeed = 8.0f;
-	if (App->input->GetKey(SDL_SCANCODE_LSHIFT) == KEY_REPEAT)
+	if (app->input->GetKey(SDL_SCANCODE_LSHIFT) == KEY_REPEAT)
+	{
 		speed *= 2.0f, zoomSpeed *= 2.0f;
-	speed *= App->fps;
-	zoomSpeed *= App->fps;
+	}
+	speed *= app->fps;
+	zoomSpeed *= app->fps;
 
-	//ZOOM-IN/ZOOM-OUT
-	float mouseZ = App->input->GetMouseZ();
+	// ZOOM-IN/ZOOM-OUT
+	float mouseZ = app->input->GetMouseZ();
 	if (mouseZ != 0)
 	{
 		newPos += cProps->editorCamera.frustum.front * zoomSpeed * mouseZ;
 	}
 
-	//WASD movement
-	if (App->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT)
-	{	
-		if (App->input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.front * speed;
-		if (App->input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.front * speed;
+	// WASD movement
+	if (app->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT)
+	{
+		if (app->input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.front * speed;
+		if (app->input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.front * speed;
 
-		if (App->input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.WorldRight() * speed;
-		if (App->input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.WorldRight() * speed;
+		if (app->input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.WorldRight() * speed;
+		if (app->input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.WorldRight() * speed;
 
-		if (App->input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT) newPos.y += speed;
-		if (App->input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
+		if (app->input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT) newPos.y += speed;
+		if (app->input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
 
-		cProps->editorCamera.Position -= cProps->editorCamera.Reference;
+		cProps->editorCamera.position -= cProps->editorCamera.reference;
 
 		if (dx != 0)
 		{
-			DeltaX = math::DegToRad((float)dx * Sensitivity * 0.75f);
+			deltaX = math::DegToRad((float)dx * sensitivity * 0.75f);
 
 			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), DeltaX);
+			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), deltaX);
 
 			lookingDir = rotation * lookingDir;
 		}
 
 		if (dy != 0)
 		{
-			DeltaY = math::DegToRad((float)dy * Sensitivity * 0.75f);
+			deltaY = math::DegToRad((float)dy * sensitivity * 0.75f);
 
 			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), DeltaY);
+			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), deltaY);
 
 			lookingDir = lookingDir * rotation;
 		}
@@ -172,29 +178,29 @@ void ModuleCamera3D::SceneCameraInput()
 		cProps->editorCamera.frustum.SetWorldMatrix(aux.Float3x4Part());
 	}
 
-	//Orbit
-	if (App->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT && (App->input->GetKey(SDL_SCANCODE_LALT) || App->input->GetKey(SDL_SCANCODE_RALT)) && selected != nullptr)
+	// Orbit
+	if (app->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT && (app->input->GetKey(SDL_SCANCODE_LALT) || app->input->GetKey(SDL_SCANCODE_RALT)) && selected != nullptr)
 	{
 		float3 center = selected->position;
 
 		float distance = cProps->editorCamera.frustum.pos.Distance(center);
 
-		if(dx != 0)
+		if (dx != 0)
 		{
-			DeltaX = (float)dx * Sensitivity;
+			deltaX = (float)dx * sensitivity;
 
 			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), DeltaX * DEGTORAD);
+			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), deltaX * DEGTORAD);
 
 			lookingDir = rotation * lookingDir;
 		}
 
 		if (dy != 0)
 		{
-			DeltaY = (float)dy * Sensitivity;
+			deltaY = (float)dy * sensitivity;
 
 			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), DeltaY * DEGTORAD);
+			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), deltaY * DEGTORAD);
 
 			lookingDir = lookingDir * rotation;
 		}
@@ -206,8 +212,8 @@ void ModuleCamera3D::SceneCameraInput()
 		cProps->editorCamera.frustum.pos = center + (cProps->editorCamera.frustum.front * -distance);
 	}
 
-	//Focus
-	if (App->input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selected != nullptr)
+	// Focus
+	if (app->input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selected != nullptr)
 	{
 		float3 pos = selected->position;
 		float3 dir(.0f, 0.f, 0.f);
@@ -216,12 +222,12 @@ void ModuleCamera3D::SceneCameraInput()
 		cProps->editorCamera.LookAt(dir);
 	}
 
-	cProps->editorCamera.Reference += newPos;
+	cProps->editorCamera.reference += newPos;
 	cProps->editorCamera.frustum.pos += newPos;
 
-	
-	//Set GO float4x4 as scene camera
-	if (App->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected != nullptr)
+
+	// Set GO float4x4 as scene camera
+	if (app->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected != nullptr)
 	{
 		selected->position = cProps->editorCamera.frustum.pos;
 		float3 rot = cProps->editorCamera.frustum.WorldMatrix().ToEulerXYZ();
@@ -234,12 +240,10 @@ void ModuleCamera3D::SceneCameraInput()
 
 void ModuleCamera3D::LoadSettingsData(pugi::xml_node& load)
 {
-
 }
 
 void ModuleCamera3D::SaveSettingsData(pugi::xml_node& save)
 {
-
 }
 
-#pragma endregion Save & Load of Settings
+#pragma endregion Save& Load of Settings

@@ -38,7 +38,6 @@
 #include "PrefabEditor.h"
 
 
-
 #pragma region EditorProperties
 EditorProperties* EditorProperties::Instance()
 {
@@ -60,14 +59,16 @@ void EditorProperties::SwitchColorMode()
 	auto& style = ImGui::GetStyle();
 	EditorTheme::Apply(colorMode, style);
 	if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+	{
 		style.Colors[ImGuiCol_WindowBg].w = 1.0f;
+	}
 }
 
 EditorProperties* EditorProperties::instance = nullptr;
 
 #pragma endregion Editor Properties Singleton Struct
 
-ModuleEditor::ModuleEditor(Application* app, bool start_enabled) : Module(app, start_enabled)
+ModuleEditor::ModuleEditor(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
 	name = "Editor";
 	ai = std::make_unique<ModuleAI>(app);
@@ -82,24 +83,27 @@ bool ModuleEditor::Init()
 {
 	MeshImporter::Init();
 	ai->Init();
-	App->resources->importModel = MeshImporter::ImportToProject;
+	app->resources->importModel = MeshImporter::ImportToProject;
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
 	LOG(LOG_TYPE::ENGINE, "INIT: ImGui.")
-	
-	//Flags
-	ImGuiIO& io = ImGui::GetIO(); (void)io;
+
+	// Flags
+	ImGuiIO& io = ImGui::GetIO();
+	(void)io;
 	io.WantCaptureMouse = true;
-	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;       // Enable Keyboard Controls
-	//io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
-	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;           // Enable Docking
-	io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;         // Enable Multi-Viewport / Platform Windows
+	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard; // Enable Keyboard Controls
+	// io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;      // Enable Gamepad Controls
+	io.ConfigFlags |= ImGuiConfigFlags_DockingEnable; // Enable Docking
+	io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // Enable Multi-Viewport / Platform Windows
 
 	// Keep detached platform windows square.
 	ImGuiStyle& style = ImGui::GetStyle();
 	style.WindowMenuButtonPosition = ImGuiDir_None;
 	if (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
+	{
 		style.WindowRounding = 0.0f;
+	}
 
 	return true;
 }
@@ -107,16 +111,21 @@ bool ModuleEditor::Init()
 void ModuleEditor::LoadIcons()
 {
 	// Keys are stable ImGui labels. Aliases share the same texture.
-	auto load = [this](const char* file, std::initializer_list<std::string_view> labels, bool monochrome = true) {
+	auto load = [this](const char* file, std::initializer_list<std::string_view> labels, bool monochrome = true)
+	{
 		auto handle = TextureImporter::ImportResourceIcon(std::string("Resources/icons/") + file, monochrome);
 		if (!handle) return;
 		iconTextures.push_back(handle);
-		for (auto label : labels) icons.emplace(label, handle);
+		for (auto label : labels)
+		{
+			icons.emplace(label, handle);
+		}
 	};
 	load("Windows/window_about.png", {"About"});
 	load("Windows/window_documentation.png", {"Docs"});
 	load("Windows/window_ai.png", {"AI", WindowAIChat::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
+	load("Ember/information.png", {"Ember.Information"});
 	load("Windows/window_code.png", {"Code Editor"});
 	load("Windows/window_console.png", {"Console"});
 	load("Windows/window_game.png", {"Game"});
@@ -142,7 +151,7 @@ void ModuleEditor::LoadIcons()
 uint64_t ModuleEditor::Icon(std::string_view label) const
 {
 	auto it = icons.find(label);
-	return it == icons.end() ? 0 : Graphics::uiTexture(it->second);
+	return it == icons.end() ? 0 : Graphics::UiTexture(it->second);
 }
 
 bool ModuleEditor::Start()
@@ -153,21 +162,21 @@ bool ModuleEditor::Start()
 		return static_cast<ModuleEditor*>(data)->Icon(label);
 	});
 
-	//Create Windows
+	// Create Windows
 	auto* configuration = new WindowConfiguration(*ai);
 	windows.emplace_back(configuration);
-	projectSettings = new WindowProjectSettings(*App->scene);
-	projectSettings->instructions.skills=&ai->skills;
+	projectSettings = new WindowProjectSettings(*app->scene);
+	projectSettings->instructions.skills = &ai->skills;
 	windows.emplace_back(projectSettings);
 	windows.emplace_back(new WindowConsole());
-	windows.emplace_back(new WindowScene(*App));
-	windows.emplace_back(new WindowGame(*App));
+	windows.emplace_back(new WindowScene(*app));
+	windows.emplace_back(new WindowGame(*app));
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
 	windows.emplace_back(hierarchy);
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game));
 	windows.emplace_back(new WindowLibrary(thumbnails));
-	eProps->codeEditor = new WindowCodeEditor(*App);
+	eProps->codeEditor = new WindowCodeEditor(*app);
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
@@ -175,62 +184,67 @@ bool ModuleEditor::Start()
 	windows.emplace_back(docs);
 	ember->chats.manual = &docs->manual;
 	ember->openDocs = [this](const std::string& target) { docs->Open(target); };
-	docs->quote = [this](const std::string& text, bool side) {
+	docs->quote = [this](const std::string& text, bool side)
+	{
 		ember->enabled = ember->focus = true;
 		ember->browser.visible = false;
-		ember->chats.quote(text,side);
+		ember->chats.Quote(text, side);
 		if (ImGui::FindWindowByName("Ember")) ImGui::SetWindowFocus("Ember");
 	};
 	windows.emplace_back(new WindowAbout());
-	history = new ProjectHistory(*App, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
+	history = new ProjectHistory(*app, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
 	windows.emplace_back(history);
-	ember->drawHistory = [this](const Ember::Conversation& chat){ history->ChatButtons(chat); };
-	ember->sceneDirty = [this]{ return history->Dirty(); };
+	ember->drawHistory = [this](const Ember::Conversation& chat) { history->ChatButtons(chat); };
+	ember->sceneDirty = [this] { return history->Dirty(); };
 	hierarchy->sceneDirty = ember->sceneDirty;
-	ember->saveScene = [this]{ history->SaveCurrent(); };
-	App->scene->beforeSave = [this](const std::string& path){ history->CheckSave(path); };
-	App->scene->afterSave = [this](const std::string& path){ history->Saved(path); };
-	App->fileSystem->onDrop = [this]{ history->Imported(); };
+	ember->saveScene = [this] { history->SaveCurrent(); };
+	app->scene->beforeSave = [this](const std::string& path) { history->CheckSave(path); };
+	app->scene->afterSave = [this](const std::string& path) { history->Saved(path); };
+	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
-	App->input->chatDrop = [this](const char* path,float x,float y) { return ember->Drop(path,x,y); };
+	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
-	//START Standard windows
+	// START Standard windows
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		windows[i]->Start();
 	}
 
-	App->canQuit = []{ return ProjectHistory::current->Quit(); };
-	Graphics::initUI();
+	app->canQuit = [] { return ProjectHistory::current->Quit(); };
+	Graphics::InitUI();
 
 	return true;
 }
 
 bool ModuleEditor::CleanUp()
 {
-	if (App->SaveOnExit() && projectSettings) projectSettings->SavePending();
-	App->input->chatDrop = {};
-    App->renderer3D->afterPresent = {};
-    if (ember && ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
+	if (app->SaveOnExit() && projectSettings) projectSettings->SavePending();
+	app->input->chatDrop = {};
+	app->renderer3D->afterPresent = {};
+	if (ember && ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
 	if (ember) ember->Shutdown();
 	ai->CleanUp();
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
-	App->canQuit = nullptr;
-    if (auto* context=ImGui::GetCurrentContext()) {
+	app->canQuit = nullptr;
+	if (auto* context = ImGui::GetCurrentContext())
+	{
 		ImGui::SetLabelIconProvider(nullptr, nullptr);
 		maximizer.Restore();
-        if (!App->SaveOnExit()) context->IO.IniFilename=nullptr;
-    }
-	for (auto handle : iconTextures) Graphics::destroy(handle);
+		if (!app->SaveOnExit()) context->IO.IniFilename = nullptr;
+	}
+	for (auto handle : iconTextures)
+	{
+		Graphics::Destroy(handle);
+	}
 	iconTextures.clear();
 	icons.clear();
 	EmberTranscript::ClearImages();
 	thumbnails.Clear();
-	Graphics::shutdownUI();
+	Graphics::ShutdownUI();
 	if (ImGui::GetCurrentContext()) ImGui::DestroyContext();
 
-	//Clean Windows
+	// Clean Windows
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		RELEASE(windows[i]);
@@ -238,10 +252,10 @@ bool ModuleEditor::CleanUp()
 
 	eProps->codeEditor = nullptr;
 
-	//Delete Editor Properties
+	// Delete Editor Properties
 	eProps->Delete();
 
-return true;
+	return true;
 }
 
 UpdateStatus ModuleEditor::Update()
@@ -250,11 +264,10 @@ UpdateStatus ModuleEditor::Update()
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
-
 }
 UpdateStatus ModuleEditor::PostUpdate()
 {
-	//DrawEditorGui();
+	// DrawEditorGui();
 
 	return UPDATE_CONTINUE;
 }
@@ -268,29 +281,32 @@ void ModuleEditor::DrawEditorGui()
 	history->Begin();
 	eProps->codeEditor->PollProject();
 	ember->Poll();
-	if (ImGui::IsKeyPressed(ImGuiKey_F1,false) && (GameTime::IsStopped() || !Scripts::gameFocused)) {
+	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && (GameTime::IsStopped() || !Scripts::gameFocused))
+	{
 		auto* focused = ImGui::GetCurrentContext()->NavWindow;
 		std::string_view panel = focused ? focused->RootWindow->Name : "";
-		docs->Open(docs->manual.help(panel,panel=="Code Editor" ? eProps->codeEditor->HelpSymbol() : ""));
+		docs->Open(docs->manual.Help(panel, panel == "Code Editor" ? eProps->codeEditor->HelpSymbol() : ""));
 	}
 
-	//Menus
+	// Menus
 	MainMenuBar();
 	SubMenuBar();
-	Scripts::gameFocused=false;
+	Scripts::gameFocused = false;
 	projectSettings->Shortcuts();
 	UpdateWindows();
 	eProps->codeEditor->Dialogs();
 	projectSettings->Dialogs();
 	history->End();
 
-	//Demo
-	//ImGui::ShowDemoWindow();
+	// Demo
+	// ImGui::ShowDemoWindow();
 
 	EndRender();
 	// Change layout metrics only between frames.
 	if (frameTheme != eProps->colorMode)
+	{
 		eProps->SwitchColorMode();
+	}
 }
 
 #pragma region EditorRender
@@ -298,7 +314,7 @@ void ModuleEditor::BeginRender()
 {
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
-	ScriptUI::testInput();
+	ScriptUI::TestInput();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
@@ -324,40 +340,46 @@ void ModuleEditor::MainMenuBar()
 {
 	if (ImGui::BeginMainMenuBar())
 	{
-		//FILE
+		// FILE
 		if (ImGui::BeginMenu("File"))
 		{
 			projectSettings->FileMenu();
 			if (ImGui::MenuItem("Exit", "ALT+F4"))
 			{
-				App->StopEngine();
+				app->StopEngine();
 			}
 			ImGui::EndMenu();
 		}
 
 		history->Menu();
-		auto item = [this](const char* title) {
+		auto item = [this](const char* title)
+		{
 			auto* window = PanelByTitle(title);
-			if (window && ImGui::MenuItem(title, nullptr, &window->enabled)) {
+			if (window && ImGui::MenuItem(title, nullptr, &window->enabled))
+			{
 				LOG(LOG_TYPE::ENGINE, "%s '%s'", title, window->enabled ? "OPENED" : "CLOSED");
 			}
 		};
 		if (ImGui::BeginMenu("View"))
 		{
-			for (auto group : Ember::windowGroups) {
+			for (auto group : Ember::windowGroups)
+			{
 				if (group.members == Ember::Access::About || !ImGui::BeginMenu(group.title)) continue;
 				for (auto panel : Ember::panels)
+				{
 					if (group.members & panel.bit) item(panel.title);
+				}
 				if (group.members & Ember::Access::Library) item("History");
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();
 		}
 
-		//HELP
+		// HELP
 		if (ImGui::BeginMenu("Help"))
 		{
-			if (ImGui::MenuItem("Docs", "F1", docs->enabled)) {
+			if (ImGui::MenuItem("Docs", "F1", docs->enabled))
+			{
 				docs->enabled = !docs->enabled;
 				if (docs->enabled && ImGui::FindWindowByName("Docs")) ImGui::SetWindowFocus("Docs");
 			}
@@ -379,16 +401,16 @@ void ModuleEditor::SubMenuBar()
 {
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
-	
+
 	constexpr float scale = 1.5f;
 	const float side = scale * ImGui::GetFrameHeight();
-	
+
 	if (ImGui::BeginViewportSideBar("##Toolbar1", viewport, ImGuiDir_Up, side + ImGui::GetFrameHeight() * 0.5f, flags))
 	{
-		if (App->scene->editingPrefab)
+		if (app->scene->editingPrefab)
 		{
-			ImGui::SetCursorPosY((ImGui::GetWindowHeight()-ImGui::GetFrameHeight())*.5f);
-			PrefabEditor::toolbar();
+			ImGui::SetCursorPosY((ImGui::GetWindowHeight() - ImGui::GetFrameHeight()) * .5f);
+			PrefabEditor::Toolbar();
 			ImGui::End();
 			return;
 		}
@@ -396,17 +418,22 @@ void ModuleEditor::SubMenuBar()
 		ImGui::SetCursorPos({(ImGui::GetWindowWidth() - width) * 0.5f, (ImGui::GetWindowHeight() - side) * 0.5f});
 		const float padding = scale * ImGui::GetStyle().FramePadding.y;
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
-		
-		auto playbackButton = [this, side](const char* id, const char* tooltip, ImVec4 emberColor) {
+
+		auto playbackButton = [this, side](const char* id, const char* tooltip, ImVec4 emberColor)
+		{
 			const auto texture = Icon(id);
 			const float size = scale * ImGui::GetFontSize();
 			if (eProps->colorMode == COLORMODE::LightsteamEmber)
+			{
 				ImGui::PushStyleColor(ImGuiCol_Text, emberColor);
+			}
 			const bool pressed = texture
 				? ImGui::ImageButton(id, texture, {size, size}, {0, 0}, {1, 1}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text))
 				: ImGui::Button(id, {0, side});
 			if (eProps->colorMode == COLORMODE::LightsteamEmber)
+			{
 				ImGui::PopStyleColor();
+			}
 			ImGui::SetItemTooltip("%s", tooltip);
 			return pressed;
 		};
@@ -415,7 +442,8 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (playbackButton("Play##Toolbar1", "Play", EditorTheme::Success))
 			{
-				if (ScriptUI::control(Authoring::Control::Play)) {
+				if (ScriptUI::SetControl(Authoring::Control::Play))
+				{
 					windows[windowGameCount]->enabled = true;
 					ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
 					maximizer.PlayStarted(*windows[windowGameCount]);
@@ -426,10 +454,10 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (playbackButton("Stop##Toolbar1", "Stop", EditorTheme::Error))
 			{
-				ScriptUI::control(Authoring::Control::Stop);
+				ScriptUI::SetControl(Authoring::Control::Stop);
 			}
 		}
-		
+
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(GameTime::IsStopped());
@@ -437,31 +465,31 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (playbackButton("Unpause##Toolbar1", "Resume", EditorTheme::Success))
 			{
-				ScriptUI::control(Authoring::Control::Resume);
-			}	
+				ScriptUI::SetControl(Authoring::Control::Resume);
+			}
 		}
 		else
 		{
 			if (playbackButton("Pause##Toolbar1", "Pause", EditorTheme::Warning))
 			{
-				ScriptUI::control(Authoring::Control::Pause);
+				ScriptUI::SetControl(Authoring::Control::Pause);
 			}
 		}
-		
+
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(!GameTime::IsPaused());
 		if (playbackButton("Tick##Toolbar1", "Tick", ImGui::GetStyleColorVec4(ImGuiCol_Text)))
 		{
-			ScriptUI::control(Authoring::Control::Tick);
+			ScriptUI::SetControl(Authoring::Control::Tick);
 		}
 		ImGui::EndDisabled();
 		ImGui::EndDisabled();
 		ImGui::PopStyleVar();
 		ImGui::SameLine();
-		auto status=Authoring::project().status();
-		ImGui::TextDisabled("C#  %s",status.value("state","").c_str());
-        ember->Toolbar(side);
+		auto status = Authoring::GetProject().Status();
+		ImGui::TextDisabled("C#  %s", status.value("state", "").c_str());
+		ember->Toolbar(side);
 
 		ImGui::End();
 	}
@@ -469,7 +497,10 @@ void ModuleEditor::SubMenuBar()
 
 Window* ModuleEditor::PanelByTitle(std::string_view title) const
 {
-	for (auto* window : windows) if (window->name == title) return window;
+	for (auto* window : windows)
+	{
+		if (window->name == title) return window;
+	}
 	return nullptr;
 }
 
@@ -477,7 +508,7 @@ void ModuleEditor::UpdateWindows()
 {
 	maximizer.BeginPanels();
 
-	//Main acces Windows
+	// Main acces Windows
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		if (windows[i]->enabled)
@@ -501,10 +532,12 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
+		{
 			inspector->showDebug = node.attribute("showDebug").as_bool(false);
+		}
 	}
 
-	//Editor Properties
+	// Editor Properties
 	eProps->codeEditor->showWhitespace = load.child(eProps->codeEditor->SettingsKey()).attribute("showWhitespace").as_bool(true);
 	eProps->colorMode = EditorTheme::Load(load);
 	eProps->SwitchColorMode();
@@ -535,4 +568,4 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 	EditorTheme::Save(save, eProps->colorMode);
 }
 
-#pragma endregion Save & Load of Settings
+#pragma endregion Save& Load of Settings

@@ -3,35 +3,38 @@
 #include <memory>
 
 class ModuleAI;
-namespace Ember { class Operation; }
+namespace Ember
+{
+	class Operation;
+}
 
 class EmberSettings
 {
 public:
-    ~EmberSettings();
-    void Draw(ModuleAI& ai);
-    void DrawApprovals(ModuleAI& ai);
-    static void ModePicker(ModuleAI& ai, std::string& error);
-    void DrawPermissions(ModuleAI& ai);
-    static void ImageControls(ModuleAI& ai,Ember::ImageOptions& options);
-    void DrawImages(ModuleAI& ai);
+	~EmberSettings();
+	void Draw(ModuleAI& ai);
+	void DrawApprovals(ModuleAI& ai);
+	static void ModePicker(ModuleAI& ai, std::string& error);
+	void DrawPermissions(ModuleAI& ai);
+	static void ImageControls(ModuleAI& ai, Ember::ImageOptions& options);
+	void DrawImages(ModuleAI& ai);
 
 private:
-    void Load(const Ember::Profile* profile);
-    void ResetConnection();
-    void ClearInput();
-    void DrawProfiles(ModuleAI& ai);
-    void DrawConnection(ModuleAI& ai);
-    void DrawModel();
-    void DrawAdvanced();
+	void Load(const Ember::Profile* profile);
+	void ResetConnection();
+	void ClearInput();
+	void DrawProfiles(ModuleAI& ai);
+	void DrawConnection(ModuleAI& ai);
+	void DrawModel();
+	void DrawAdvanced();
 
-    Ember::Profile draft, savedProfile;
-    std::optional<Ember::ImageOptions> images;
-    std::string imageError;
-    std::string lastActive;
-    std::shared_ptr<Ember::Operation> test;
-    std::string filter, error, connection, permissionError;
-    char key[2561]{}; // Windows generic credential limit plus terminator
-    int keyRevision = 0;
-    bool loaded = false, dirty = false, clearKey = false, failed = false;
+	Ember::Profile draft, savedProfile;
+	std::optional<Ember::ImageOptions> images;
+	std::string imageError;
+	std::string lastActive;
+	std::shared_ptr<Ember::Operation> test;
+	std::string filter, error, connection, permissionError;
+	char key[2561]{}; // Windows generic credential limit plus terminator
+	int keyRevision = 0;
+	bool loaded = false, dirty = false, clearKey = false, failed = false;
 };

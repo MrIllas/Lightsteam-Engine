@@ -33,8 +33,8 @@ public:
 	std::string name;
 
 	std::vector<ShaderUniform*> uniforms;
+
 private:
 	Shader* shader = nullptr;
 	unsigned int layoutID = 0;
 };
-

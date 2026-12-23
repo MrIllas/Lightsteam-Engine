@@ -19,4 +19,3 @@ namespace ShaderManager
 	Shader* DebugShader();
 
 };
-

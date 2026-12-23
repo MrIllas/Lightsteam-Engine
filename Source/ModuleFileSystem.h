@@ -21,6 +21,7 @@ public:
 	ProjectFolder* rootFolder = nullptr;
 	ProjectFolder* packagesFolder = nullptr;
 	ProjectFolder* currentFolder = nullptr;
+
 private:
 	static FileSystemProperties* instance;
 };
@@ -28,13 +29,13 @@ private:
 class ModuleFileSystem : public Module
 {
 public:
-	ModuleFileSystem(Application* app, bool start_enabled = true);
+	ModuleFileSystem(Application* app, bool startEnabled = true);
 	~ModuleFileSystem();
 
 	bool Init() override;
 
 	bool CleanUp() override;
-	
+
 	UpdateStatus PreUpdate();
 	UpdateStatus Update();
 	UpdateStatus PostUpdate();
@@ -44,7 +45,7 @@ public:
 
 	std::function<void()> onDrop;
 	void DragAndDrop(std::string path);
-	
+
 public:
 	FileSystemProperties* fsProps = nullptr;
 	SceneProperties* sProps = nullptr;
@@ -52,4 +53,3 @@ public:
 
 	TextureImporter* textImp = nullptr;
 };
-

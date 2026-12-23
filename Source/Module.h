@@ -16,14 +16,14 @@ private:
 public:
 	std::string name = "NONAME";
 
-	Application* App = nullptr;
+	Application* app = nullptr;
 
 	pugi::xml_node config;
 
 public:
 	Module();
 
-	Module(Application* parent, bool start_enabled = true);
+	Module(Application* parent, bool startEnabled = true);
 
 	virtual ~Module();
 

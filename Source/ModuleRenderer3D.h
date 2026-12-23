@@ -37,7 +37,6 @@ public:
 
 private:
 	static RenderProperties* rProps;
-
 };
 
 struct NativeWindowProperties;
@@ -47,7 +46,7 @@ struct SceneProperties;
 class ModuleRenderer3D : public Module
 {
 public:
-	ModuleRenderer3D(Application* app, bool start_enabled = true);
+	ModuleRenderer3D(Application* app, bool startEnabled = true);
 	~ModuleRenderer3D();
 
 	bool Init();
@@ -60,19 +59,17 @@ public:
 	void LoadSettingsData(pugi::xml_node& load) override;
 
 	void OnResize(int width, int height);
-    std::function<void()> afterPresent;
+	std::function<void()> afterPresent;
 
 public:
-
-	//Light lights[MAX_LIGHTS];
-	float3x3 NormalMatrix;
-	float4x4 ModelMatrix, ViewMatrix;
-		//ProjectionMatrix;
+	// Light lights[MAX_LIGHTS];
+	float3x3 normalMatrix;
+	float4x4 modelMatrix, viewMatrix;
+	// ProjectionMatrix;
 
 private:
-
-    std::vector<RenderItem> items;
-    Graphics::Frame frame;
+	std::vector<RenderItem> items;
+	Graphics::Frame frame;
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;
 	CameraProperties* cProps = nullptr;

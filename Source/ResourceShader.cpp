@@ -38,27 +38,39 @@ void ResourceShader::PlanDelete()
 void ResourceShader::SetShaderToMat(Material* mat)
 {
 	auto compiled = ShaderManager::ImportFromProject(this);
-    auto* current=mat->GetShader();
-    if (!compiled) {
-        if (!current) {
-            mat->SetShader(ShaderManager::BaseShader());
-            mat->missingShader=uuid;
-        }
-        return;
-    }
-    if (current==compiled) return;
-    auto* old=current?ResourceProperties::Instance()->Find<ResourceShader>(current->uuid.c_str()):nullptr;
-    if (!matRef) matRef=new std::vector<Material*>();
-    matRef->reserve(matRef->size()+1);
-    mat->SetShader(compiled);
-    matRef->push_back(mat);
-    IncreaseRC();
-    if (old) old->RemoveShaderFromMat(mat);
+	auto* current = mat->GetShader();
+	if (!compiled)
+	{
+		if (!current)
+		{
+			mat->SetShader(ShaderManager::BaseShader());
+			mat->missingShader = uuid;
+		}
+		return;
+	}
+	if (current == compiled) return;
+	auto* old = current ? ResourceProperties::Instance()->Find<ResourceShader>(current->uuid.c_str()) : nullptr;
+	if (!matRef) matRef = new std::vector<Material*>();
+	matRef->reserve(matRef->size() + 1);
+	mat->SetShader(compiled);
+	matRef->push_back(mat);
+	IncreaseRC();
+	if (old) old->RemoveShaderFromMat(mat);
 }
 
 void ResourceShader::Rebind(Material* from, Material* to)
 {
-    if (matRef) for (auto& m:*matRef) if (m==from) { m=to; return; }
+	if (matRef)
+	{
+		for (auto& m : *matRef)
+		{
+			if (m == from)
+			{
+				m = to;
+				return;
+			}
+		}
+	}
 }
 
 void ResourceShader::RemoveShaderFromMat(Material* mat)
@@ -69,7 +81,8 @@ void ResourceShader::RemoveShaderFromMat(Material* mat)
 	if (it != matRef->end())
 	{
 		matRef->erase(it);
-	} else return;
+	}
+	else return;
 
 	DecreaseRC();
 	if (shader == nullptr) LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading shader '%s' from memory!", GetProjectFile().c_str());
@@ -77,7 +90,7 @@ void ResourceShader::RemoveShaderFromMat(Material* mat)
 
 void ResourceShader::SetShader(Shader* shader)
 {
-	this->shader = shader; 
+	this->shader = shader;
 	shader->uuid = uuid;
 }
 

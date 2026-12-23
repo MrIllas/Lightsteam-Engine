@@ -1,7 +1,7 @@
 #pragma once
 #include "Module.h"
 
-//#include "GameObject.h"
+// #include "GameObject.h"
 #include <vector>
 #include <functional>
 #include "MathGeoLib/include/Geometry/LineSegment.h"
@@ -27,7 +27,7 @@ public:
 
 	bool Intersect(GameObject* go, LineSegment ray);
 
-	int GetGuizmoOperation() { return guizmoOperation;  }
+	int GetGuizmoOperation() { return guizmoOperation; }
 	void SetGuizmoOperation(int value) { guizmoOperation = value; }
 
 	bool loadSceneRequest = false;
@@ -36,13 +36,13 @@ public:
 private:
 	static SceneProperties* instance;
 
-	int guizmoOperation = 7;//Translate
+	int guizmoOperation = 7; // Translate
 };
 
 class ModuleScene : public Module
 {
 public:
-	ModuleScene(Application* app, bool start_enabled = true);
+	ModuleScene(Application* app, bool startEnabled = true);
 	~ModuleScene();
 
 	bool Init() override;
@@ -57,45 +57,45 @@ public:
 	void SaveSettingsData(pugi::xml_node& save) override;
 	void LoadSettingsData(pugi::xml_node& load) override;
 
-    std::function<bool()> sceneLocked;
-    std::function<void(const std::string&)> beforeSave, afterSave;
-    bool LoadSnapshot(const std::string& path, const std::string& content);
-    bool editingPrefab = false;
-    bool Locked() const { return editingPrefab || (sceneLocked && sceneLocked()); }
-    uint64_t generation = 1;
+	std::function<bool()> sceneLocked;
+	std::function<void(const std::string&)> beforeSave, afterSave;
+	bool LoadSnapshot(const std::string& path, const std::string& content);
+	bool editingPrefab = false;
+	bool Locked() const { return editingPrefab || (sceneLocked && sceneLocked()); }
+	uint64_t generation = 1;
 	void NewScene();
 	void SceneControls();
 
 	bool SaveScene(const std::string& path);
-    bool LoadScene(const std::string& path);
-    bool RequestBuildScene(size_t index);
-    bool RequestBuildScene(const std::string& name);
-    void Play(std::vector<std::string> scenes, const std::string& assembly);
-    void Stop();
-    void Step(float delta, bool tick = false);
-    GameObject* Authored() const { return authored ? authored : sProps->root; }
-    const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
-    bool Playing() const { return authored != nullptr; }
-    std::vector<std::string> included;
+	bool LoadScene(const std::string& path);
+	bool RequestBuildScene(size_t index);
+	bool RequestBuildScene(const std::string& name);
+	void Play(std::vector<std::string> scenes, const std::string& assembly);
+	void Stop();
+	void Step(float delta, bool tick = false);
+	GameObject* Authored() const { return authored ? authored : sProps->root; }
+	const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
+	bool Playing() const { return authored != nullptr; }
+	std::vector<std::string> included;
+
 private:
-    GameObject* authored = nullptr;
-    std::string authoredPath;
-    int cameraIndex = -1;
-    std::vector<ComponentCamera*> cameras;
+	GameObject* authored = nullptr;
+	std::string authoredPath;
+	int cameraIndex = -1;
+	std::vector<ComponentCamera*> cameras;
+
 public:
-    const std::string& CurrentPath() const { return currentPath; }
-    const std::string& LastError() const { return lastError; }
+	const std::string& CurrentPath() const { return currentPath; }
+	const std::string& LastError() const { return lastError; }
 
 private:
 	void InitGameObjects(GameObject* go);
 	void UpdateGameObjects(GameObject* go);
 
-	//void SaveGameObjects(GameObject* go, nlohmann::JsonData data);
+	// void SaveGameObjects(GameObject* go, nlohmann::JsonData data);
 
 private:
 	std::string currentPath, lastError;
 	SceneProperties* sProps = nullptr;
 	CameraProperties* cProps = nullptr;
-
 };
-

@@ -11,45 +11,53 @@ struct ImFont;
 class ProjectWindow
 {
 public:
-    explicit ProjectWindow(SDL_Window* window);
+	explicit ProjectWindow(SDL_Window* window);
 
-    void draw();
-    const std::string& openedName() const { return opened; }
+	void Draw();
+	const std::string& OpenedName() const { return opened; }
 
 private:
-    enum class Action { None, Create, Rename, Duplicate, Delete, RemoveMissing };
+	enum class Action
+	{
+		None,
+		Create,
+		Rename,
+		Duplicate,
+		Delete,
+		RemoveMissing
+	};
 
-    void browse(bool importing);
-    void handleBrowser();
-    void refresh(std::filesystem::path selection = {});
-    void selectProject(const std::filesystem::path& directory);
-    void edit(const std::filesystem::path& directory);
-    void list();
-    void row(int index);
-    void actions();
-    void show(Action action);
-    const char* dialogTitle() const;
-    void dialog();
-    void projectFields();
-    void confirm();
+	void Browse(bool importing);
+	void HandleBrowser();
+	void Refresh(std::filesystem::path selection = {});
+	void SelectProject(const std::filesystem::path& directory);
+	void Edit(const std::filesystem::path& directory);
+	void DrawProjects();
+	void DrawRow(int index);
+	void Actions();
+	void Show(Action action);
+	const char* DialogTitle() const;
+	void DrawDialog();
+	void ProjectFields();
+	void Confirm();
 
-    SDL_Window* window;
-    Graphics::Handle projectLogo = 0;
-    Graphics::Handle wordmark = 0;
-    ImFont* bold = nullptr;
-    std::vector<Projects::Entry> entries;
-    bool scrollToSelection = false;
-    bool focused = true;
-    int selected = -1;
-    std::future<std::string> browser;
-    std::string opened;
-    std::string error;
+	SDL_Window* window;
+	Graphics::Handle projectLogo = 0;
+	Graphics::Handle wordmark = 0;
+	ImFont* bold = nullptr;
+	std::vector<Projects::Entry> entries;
+	bool scrollToSelection = false;
+	bool focused = true;
+	int selected = -1;
+	std::future<std::string> browser;
+	std::string opened;
+	std::string error;
 
-    Action pending = Action::None;
-    std::string name;
-    std::string path;
-    std::filesystem::path parentFolder;
-    bool automaticPath = false;
-    bool recycleFolder = false;
-    bool includeVault = true;
+	Action pending = Action::None;
+	std::string name;
+	std::string path;
+	std::filesystem::path parentFolder;
+	bool automaticPath = false;
+	bool recycleFolder = false;
+	bool includeVault = true;
 };

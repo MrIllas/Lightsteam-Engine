@@ -2,7 +2,10 @@
 
 #include "ImGui/imgui.h"
 
-namespace pugi { class xml_node; }
+namespace pugi
+{
+	class xml_node;
+}
 
 // These values are persisted in each project's Resources/config.xml.
 enum COLORMODE

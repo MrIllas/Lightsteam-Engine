@@ -27,4 +27,3 @@ private:
 	const GameConfig& config;
 	bool expandDebug = true;
 };
-

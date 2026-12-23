@@ -19,13 +19,13 @@ public:
 	Camera();
 	~Camera();
 
-	void Look(const float3& Position, const float3& Reference, bool RotateAroundReference);
-	void LookAt(const float3& Spot);
-	void Move(const float3& Movement);
+	void Look(const float3& position, const float3& reference, bool rotateAroundReference);
+	void LookAt(const float3& spot);
+	void Move(const float3& movement);
 
-	//Quat GetRotationQuat();
+	// Quat GetRotationQuat();
 
-	float* GetViewMatrix(); 
+	float* GetViewMatrix();
 	float* GetProjectionMatrix();
 	CameraMatrices GetMatrices();
 
@@ -39,17 +39,15 @@ public:
 	void SetAspectRatio(float aspectRatio);
 
 
-
 public:
-	float4x4 ProjectionMatrix;
-	float4x4 ViewMatrix;
+	float4x4 projectionMatrix;
+	float4x4 viewMatrix;
 
-	float3 X, Y, Z;
-	float3 Position;
-	float3 Reference;
+	float3 x, y, z;
+	float3 position;
+	float3 reference;
 
 	Frustum frustum;
 
 	Renderer* renderer = nullptr;
 };
-

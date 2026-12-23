@@ -8,7 +8,7 @@
 
 #include "GameObject.h"
 
-ComponentTransform::ComponentTransform(GameObject* owner, std::string uuid) : Component (owner, uuid)
+ComponentTransform::ComponentTransform(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CO_TYPE::TRANSFORM;
 
@@ -20,17 +20,14 @@ ComponentTransform::ComponentTransform(GameObject* owner, std::string uuid) : Co
 
 ComponentTransform::~ComponentTransform()
 {
-
 }
 
 void ComponentTransform::Init()
 {
-	
 }
 
 void ComponentTransform::Update()
 {
-
 }
 
 void ComponentTransform::UpdateGUI()
@@ -54,19 +51,21 @@ float4x4 ComponentTransform::GetWorldMatrix()
 		}
 	}
 
-    // Public fields are also edited directly by the Inspector and native code.
-    auto same = [](float3 a, float3 b) { return a.x==b.x && a.y==b.y && a.z==b.z; };
-    if (cached && same(position,lastPosition) && same(rotation,lastRotation) &&
-        same(localScale,lastScale) && !std::memcmp(&parentFloat,&lastParent,sizeof(parentFloat)))
-        return globalTransform;
-    lastPosition=position;
-    lastRotation=rotation;
-    lastScale=localScale;
-    lastParent=parentFloat;
-    localTransform=GetLocalMatrix();
-    globalTransform=localTransform*parentFloat;
-    cached=true;
-    return globalTransform;
+	// Public fields are also edited directly by the Inspector and native code.
+	auto same = [](float3 a, float3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+	if (cached && same(position, lastPosition) && same(rotation, lastRotation) &&
+		same(localScale, lastScale) && !std::memcmp(&parentFloat, &lastParent, sizeof(parentFloat)))
+	{
+		return globalTransform;
+	}
+	lastPosition = position;
+	lastRotation = rotation;
+	lastScale = localScale;
+	lastParent = parentFloat;
+	localTransform = GetLocalMatrix();
+	globalTransform = localTransform * parentFloat;
+	cached = true;
+	return globalTransform;
 }
 
 float4x4 ComponentTransform::GetLocalMatrix()
@@ -111,4 +110,4 @@ void ComponentTransform::LoadUnique(nlohmann::JsonData data)
 	this->localScale = data.GetFloat3("Scale");
 }
 
-#pragma endregion Save & Load
+#pragma endregion Save& Load

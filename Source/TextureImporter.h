@@ -9,7 +9,8 @@
 
 typedef unsigned int uint;
 
-struct Texture {
+struct Texture
+{
 	unsigned int id = 0;
 	std::string resUuid;
 	std::string path;
@@ -44,7 +45,4 @@ public:
 
 public:
 	static Texture checkers;
-
-	
 };
-

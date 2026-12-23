@@ -30,24 +30,24 @@ public:
 	Component* GetComponent(CO_TYPE type);
 	Component* GetComponentInChildren(CO_TYPE type);
 
-	template <class T>
+	template<class T>
 	std::vector<T*> GetComponentsInChildrens(CO_TYPE type)
 	{
 		std::vector<T*> toReturn;
-		
+
 		for (int i = 0; i < children.size(); ++i)
 		{
 			T* aux = children[i]->GetComponent<T>(type);
-		
-			if(aux != nullptr) toReturn.emplace_back(aux);
+
+			if (aux != nullptr) toReturn.emplace_back(aux);
 		}
 
 		return toReturn;
 	}
 
-	template <class T>
+	template<class T>
 	T* GetComponent(CO_TYPE type)
-	{ 
+	{
 		if (components.count(type)) return (T*)components[type];
 		else return nullptr;
 	}
@@ -79,14 +79,12 @@ public:
 	GameObject* parent = nullptr;
 
 private:
-
 	bool CheckParentsOfParent(GameObject* go, GameObject* checkGO);
 
-	//Operator
+	// Operator
 	bool operator==(const GameObject& other) const
 	{
-		if (this == &other) return true; //This is the pointer for 
+		if (this == &other) return true; // This is the pointer for
 		else return false;
 	}
 };
-

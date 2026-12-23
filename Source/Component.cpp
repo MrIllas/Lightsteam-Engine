@@ -14,22 +14,18 @@ Component::Component(GameObject* owner, std::string uuid)
 
 Component::~Component()
 {
-
 }
 
 void Component::Init()
 {
-
 }
 
 void Component::Update()
 {
-
 }
 
 void Component::UpdateGUI()
 {
-
 }
 
 void Component::Enable()
@@ -49,7 +45,7 @@ nlohmann::ordered_json Component::Save()
 {
 	nlohmann::JsonData data;
 
-	data.SetInt("Type", (int) type);
+	data.SetInt("Type", (int)type);
 	data.SetString("UUID", uuid);
 	data.SetBool("Active", active);
 
@@ -72,7 +68,21 @@ void Component::Load(nlohmann::JsonData data)
 
 void Component::LoadUnique(nlohmann::JsonData data)
 {
-	
 }
 
-#pragma endregion Save & Load
+#pragma endregion Save& Load
+
+const char* ComponentTypeToString(CO_TYPE type)
+{
+	switch (type)
+	{
+		case TRANSFORM: return "Transform";
+		case MESH_RENDERER: return "Mesh Renderer";
+		case MATERIAL: return "Material";
+		case CAMERA: return "Camera";
+		case TESTING: return "Testing";
+		case SCRIPT: return "Script";
+		case COLLIDERS: return "Colliders";
+		default: return "Unknown";
+	}
+}

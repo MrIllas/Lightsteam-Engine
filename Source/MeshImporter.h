@@ -31,7 +31,7 @@ public:
 	static GameObject* ImportFromProject(ResourceModel* resource);
 
 	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
-	
+
 	static Meshe DecodeMesh(std::string_view bytes);
 	static void Validate(const Meshe& mesh);
 	static Meshe LoadMesh(std::string filePath);
@@ -45,9 +45,6 @@ private:
 	static Meshe GenerateMesh(aiMesh* mesh);
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent = nullptr, ResourceModel* resource = nullptr);
 	static void SaveMesh(Meshe mesh, std::string filePath);
-	
+
 	static void IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders);
 };
-
-
-

@@ -6,7 +6,10 @@
 
 class LibraryThumbnails;
 class ResourceMesh;
-namespace pugi { class xml_node; }
+namespace pugi
+{
+	class xml_node;
+}
 
 struct FileSystemProperties;
 struct ResourceProperties;
@@ -17,8 +20,9 @@ struct ProjectItem;
 class WindowLibrary : public Window
 {
 	friend class ProjectHistory;
-    friend struct EmberEditor;
-    friend struct EmberCapture;
+	friend struct EmberEditor;
+	friend struct EmberCapture;
+
 public:
 #pragma region Window lifecycle
 
@@ -37,7 +41,20 @@ private:
 
 	enum class FileType
 	{
-		Background, Folder, Script, Markdown, PlainText, Json, Material, Shader, Model, Mesh, Texture, Scene, Prefab, Unknown
+		Background,
+		Folder,
+		Script,
+		Markdown,
+		PlainText,
+		Json,
+		Material,
+		Shader,
+		Model,
+		Mesh,
+		Texture,
+		Scene,
+		Prefab,
+		Unknown
 	};
 
 	struct FileOptions

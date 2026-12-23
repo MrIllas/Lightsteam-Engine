@@ -43,12 +43,7 @@ public:
 	virtual bool LoadToMemory();
 
 	void IncreaseRC() { ++referenceCount; }
-	void DecreaseRC() 
-	{ 
-		--referenceCount;
-
-		if (referenceCount < 1) CleanInstance();
-	}
+	void DecreaseRC();
 	uint GetRC() { return referenceCount; }
 
 	std::string GetName() { return name; }
@@ -60,22 +55,22 @@ public:
 	void Save();
 	bool Load();
 
-	//Called by resources when the reference count is 0. Unloads
+	// Called by resources when the reference count is 0. Unloads
 	virtual void CleanInstance();
 	virtual void PlanDelete() {}
 
 protected:
 	virtual nlohmann::JsonData SaveUnique(nlohmann::JsonData data);
 	virtual void LoadUnique(nlohmann::JsonData data);
+
 protected:
 	std::string uuid;
 	std::string name;
 	std::string version;
 	std::string assetsFile;
 	std::string projectFile;
-	
+
 	RESOURCE_TYPE type = RESOURCE_TYPE::UNKNOWN;
-	
+
 	uint referenceCount = 0;
 };
-

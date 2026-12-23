@@ -40,115 +40,135 @@ void RenderProperties::Delete()
 	}
 }
 
-void RenderProperties::ToggleVsync() { Graphics::setVsync(vsync); }
+void RenderProperties::ToggleVsync()
+{
+	Graphics::SetVsync(vsync);
+}
 
 RenderProperties* RenderProperties::rProps = nullptr;
 
 #pragma endregion Render Properties Singleton Struct
 
-ModuleRenderer3D::ModuleRenderer3D(Application* app, bool start_enabled) : Module(app, start_enabled)
+ModuleRenderer3D::ModuleRenderer3D(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
 	name = "Renderer3D";
 }
 
 // Destructor
 ModuleRenderer3D::~ModuleRenderer3D()
-{}
+{
+}
 
 // Called before render is available
 bool ModuleRenderer3D::Init()
 {
-    nativeWindowProps = NativeWindowProperties::Instance();
-    rProps = RenderProperties::Instance();
-    cProps = CameraProperties::Instance();
-    Graphics::initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr, App->game != nullptr);
-    if (App->game) {
-        rProps->depthTest = rProps->cullFace = rProps->lighting = rProps->colorMaterial = rProps->texture2D = true;
-        rProps->vsync = App->game->vsync;
-        rProps->ToggleVsync();
-    }
-    LOG(LOG_TYPE::ENGINE, "Vulkan %s on %s", Graphics::apiVersion().c_str(), Graphics::deviceName().c_str());
-    ShaderManager::Init(App->game != nullptr);
-    return true;
+	nativeWindowProps = NativeWindowProperties::Instance();
+	rProps = RenderProperties::Instance();
+	cProps = CameraProperties::Instance();
+	Graphics::Initialize(nativeWindowProps->window, SDL_getenv("LIGHTSTEAM_VK_VALIDATION") != nullptr, app->game != nullptr);
+	if (app->game)
+	{
+		rProps->depthTest = rProps->cullFace = rProps->lighting = rProps->colorMaterial = rProps->texture2D = true;
+		rProps->vsync = app->game->vsync;
+		rProps->ToggleVsync();
+	}
+	LOG(LOG_TYPE::ENGINE, "Vulkan %s on %s", Graphics::ApiVersion().c_str(), Graphics::DeviceName().c_str());
+	ShaderManager::Init(app->game != nullptr);
+	return true;
 }
 
 static void DrawPlayerGizmos(Camera& camera)
 {
-    if (!ImGui::GetCurrentContext()) {
-        ImGui::CreateContext();
-        ImGui::GetIO().IniFilename = nullptr;
-        ImGui::GetIO().ConfigInputTrickleEventQueue = false;
-        Graphics::initUI();
-        Gizmos::InitPlayer();
-    }
-    ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplSDL3_NewFrame();
-    ImGui::NewFrame();
-    ImGuizmo::BeginFrame();
+	if (!ImGui::GetCurrentContext())
+	{
+		ImGui::CreateContext();
+		ImGui::GetIO().IniFilename = nullptr;
+		ImGui::GetIO().ConfigInputTrickleEventQueue = false;
+		Graphics::InitUI();
+		Gizmos::InitPlayer();
+	}
+	ImGui_ImplVulkan_NewFrame();
+	ImGui_ImplSDL3_NewFrame();
+	ImGui::NewFrame();
+	ImGuizmo::BeginFrame();
 
-    auto size = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos({0,0});
-    ImGui::SetNextWindowSize(size);
-    ImGui::Begin("##Game", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
-    auto image = camera.renderer->GetFrameBufffer()->GetTextureBuffer();
-    ImGui::GetWindowDrawList()->AddImage((ImTextureID)image, {0,0}, size, {0,1}, {1,0});
-    if (size.x > 0 && size.y > 0)
-        Scripts::drawGameGizmos(camera, 0, 0, size.x, size.y, true);
-    ImGui::End();
-    ImGui::Render();
+	auto size = ImGui::GetIO().DisplaySize;
+	ImGui::SetNextWindowPos({0, 0});
+	ImGui::SetNextWindowSize(size);
+	ImGui::Begin("##Game", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav);
+	auto image = camera.renderer->GetFrameBufffer()->GetTextureBuffer();
+	ImGui::GetWindowDrawList()->AddImage((ImTextureID)image, {0, 0}, size, {0, 1}, {1, 0});
+	if (size.x > 0 && size.y > 0)
+	{
+		Scripts::DrawGameGizmos(camera, 0, 0, size.x, size.y, true);
+	}
+	ImGui::End();
+	ImGui::Render();
 }
 
 UpdateStatus ModuleRenderer3D::PreUpdate()
 {
-    if (App->game) {
-        int w=0,h=0;
-        SDL_GetWindowSizeInPixels(nativeWindowProps->window,&w,&h);
-        if (w<1 || h<1) { w=App->game->width; h=App->game->height; }
-        if (!cProps->Bind(App->scene->generation,{float(w),float(h)}))
-            cProps->gameView.ResizeTarget({float(w),float(h)});
-    }
-    frame = Graphics::beginFrame();
-    if (App->game && cProps->boundToken && Scripts::hasGameGizmos() && (frame.recording() || ImGui::GetCurrentContext()))
-        DrawPlayerGizmos(cProps->gameView);
-    return UPDATE_CONTINUE;
+	if (app->game)
+	{
+		int w = 0, h = 0;
+		SDL_GetWindowSizeInPixels(nativeWindowProps->window, &w, &h);
+		if (w < 1 || h < 1)
+		{
+			w = app->game->width;
+			h = app->game->height;
+		}
+		if (!cProps->Bind(app->scene->generation, {float(w), float(h)}))
+		{
+			cProps->gameView.ResizeTarget({float(w), float(h)});
+		}
+	}
+	frame = Graphics::BeginFrame();
+	if (app->game && cProps->boundToken && Scripts::HasGameGizmos() && (frame.Recording() || ImGui::GetCurrentContext()))
+	{
+		DrawPlayerGizmos(cProps->gameView);
+	}
+	return UPDATE_CONTINUE;
 }
 
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
-    items.clear();
-    if (frame.recording()) Renderer::Collect(SceneProperties::Instance()->root,items);
-    if (App->editor) cProps->editorCamera.renderer->Render(false,true,items);
-    Graphics::Handle target = 0;
-    if (auto* renderer=cProps->gameView.renderer) {
-        const bool valid=cProps->Bound(App->scene->generation);
-        if (!valid) {
-            if (cProps->boundToken) LOG(LOG_TYPE::ATTENTION,"Game camera unavailable after view binding");
-            Gizmos::Detail::ClearGeometry(true);
-        }
-        renderer->Render(true,valid,items);
-        target=renderer->GetFrameBufffer()->texture();
-    }
-    if (!frame.recording()) {
-        Gizmos::Detail::ClearGeometry(false);
-        Gizmos::Detail::ClearGeometry(true);
-    }
-    items.clear();
-    const bool compose = App->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::hasGameGizmos());
-    Graphics::present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
-    if (frame.recording() && afterPresent) afterPresent();
+	items.clear();
+	if (frame.Recording()) Renderer::Collect(SceneProperties::Instance()->root, items);
+	if (app->editor) cProps->editorCamera.renderer->Render(false, true, items);
+	Graphics::Handle target = 0;
+	if (auto* renderer = cProps->gameView.renderer)
+	{
+		const bool valid = cProps->Bound(app->scene->generation);
+		if (!valid)
+		{
+			if (cProps->boundToken) LOG(LOG_TYPE::ATTENTION, "Game camera unavailable after view binding");
+			Gizmos::Detail::ClearGeometry(true);
+		}
+		renderer->Render(true, valid, items);
+		target = renderer->GetFrameBufffer()->GetTexture();
+	}
+	if (!frame.Recording())
+	{
+		Gizmos::Detail::ClearGeometry(false);
+		Gizmos::Detail::ClearGeometry(true);
+	}
+	items.clear();
+	const bool compose = app->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::HasGameGizmos());
+	Graphics::Present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
+	if (frame.Recording() && afterPresent) afterPresent();
 	return UPDATE_CONTINUE;
 }
 
 // Called before quitting
 bool ModuleRenderer3D::CleanUp()
 {
-    if (App->game && ImGui::GetCurrentContext()) {
-        Gizmos::Shutdown();
-        Graphics::shutdownUI();
-        ImGui::DestroyContext();
-    }
-	//Render Properties Struct singleton
+	if (app->game && ImGui::GetCurrentContext())
+	{
+		Gizmos::Shutdown();
+		Graphics::ShutdownUI();
+		ImGui::DestroyContext();
+	}
+	// Render Properties Struct singleton
 	RELEASE(rProps->worldLight);
 	RenderProperties::Delete();
 
@@ -158,7 +178,7 @@ bool ModuleRenderer3D::CleanUp()
 
 void ModuleRenderer3D::OnResize(int, int)
 {
-    Graphics::resize();
+	Graphics::Resize();
 }
 
 #pragma region Save/Load Settings
@@ -175,7 +195,6 @@ void ModuleRenderer3D::LoadSettingsData(pugi::xml_node& load)
 	rProps->texture2D = load.child("Texture2D").attribute("value").as_bool();
 
 	rProps->ToggleVsync();
-
 }
 
 void ModuleRenderer3D::SaveSettingsData(pugi::xml_node& save)
@@ -190,4 +209,4 @@ void ModuleRenderer3D::SaveSettingsData(pugi::xml_node& save)
 	save.child("Texture2D").attribute("value") = rProps->texture2D;
 }
 
-#pragma endregion Save & Load of Settings
+#pragma endregion Save& Load of Settings

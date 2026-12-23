@@ -4,12 +4,12 @@
 
 namespace InEngineShaders
 {
-    static const std::string gizmoFragment = R"(#version 410 core
+	static const std::string gizmoFragment = R"(#version 410 core
         in vec4 tint;
         out vec4 result;
         void main() { result = tint; }
     )";
-    static const std::string gizmoVertex = R"(#version 410 core
+	static const std::string gizmoVertex = R"(#version 410 core
         layout(location=0) in vec3 clipXYZ;
         layout(location=1) in vec3 rgb;
         layout(location=2) in vec2 alphaW;

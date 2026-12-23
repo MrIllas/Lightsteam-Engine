@@ -33,4 +33,3 @@ private:
 	EditorProperties* editorInstance = nullptr;
 	ResourceProperties* resourceInstance = nullptr;
 };
-

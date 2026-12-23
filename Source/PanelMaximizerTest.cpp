@@ -32,7 +32,10 @@ namespace
 			{
 				if (input) ImGui::InputText("##Input", text, sizeof(text));
 				if (ImGui::Button("Activate")) ++activations;
-				for (int i = 0; i < 200; ++i) ImGui::Text("Row %d", i);
+				for (int i = 0; i < 200; ++i)
+				{
+					ImGui::Text("Row %d", i);
+				}
 			}
 			ImGui::End();
 		}
@@ -49,7 +52,7 @@ namespace
 		{
 			ImGui::CreateContext();
 			ImGuiIO& io = ImGui::GetIO();
-			io.DisplaySize = { 1280, 720 };
+			io.DisplaySize = {1280, 720};
 			io.DeltaTime = 1.0f / 60.0f;
 			io.IniFilename = nullptr;
 			io.ConfigFlags |= ImGuiConfigFlags_DockingEnable | ImGuiConfigFlags_NavEnableKeyboard;
@@ -58,8 +61,10 @@ namespace
 			ImGui::GetStyle().WindowMenuButtonPosition = ImGuiDir_None;
 			ImGui::GetCurrentContext()->SettingsLoaded = true;
 
-			for (Window* panel : { &scene, &game, &inspector, &library, &console, &docs, &loose, &groupA, &groupB })
+			for (Window* panel : {&scene, &game, &inspector, &library, &console, &docs, &loose, &groupA, &groupB})
+			{
 				panels.push_back(panel);
+			}
 
 			beforePanels = [this, emptyCentralNode] { Build(emptyCentralNode); };
 			Frame();
@@ -83,7 +88,10 @@ namespace
 			ImGui::DockSpaceOverViewport(Dockspace);
 			if (ImGui::BeginMainMenuBar()) ImGui::EndMainMenuBar();
 			maximizer.BeginPanels();
-			for (Window* panel : panels) if (panel->enabled) panel->Update();
+			for (Window* panel : panels)
+			{
+				if (panel->enabled) panel->Update();
+			}
 			maximizer.EndPanels();
 			ImGui::Render();
 		}
@@ -91,7 +99,10 @@ namespace
 		// Also lets the double-click time expire between gestures.
 		void Settle()
 		{
-			for (int i = 0; i < 30; ++i) Frame();
+			for (int i = 0; i < 30; ++i)
+			{
+				Frame();
+			}
 		}
 
 		void MoveTo(ImVec2 position)
@@ -140,7 +151,7 @@ namespace
 		static ImVec2 Tab(const Window& panel)
 		{
 			const ImRect rect = Get(panel)->DC.DockTabItemRect;
-			return { rect.Min.x + 12, rect.GetCenter().y };
+			return {rect.Min.x + 12, rect.GetCenter().y};
 		}
 
 		static ImVec2 Center(const Window& panel)
@@ -189,8 +200,10 @@ namespace
 					layout += Visible(*panel) ? " visible" : " behind";
 					layout += " tab " + std::to_string(TabOrder(*panel));
 					layout += " scroll " + std::to_string(window->Scroll.y);
-					for (float value : { rect.Min.x, rect.Min.y, rect.Max.x, rect.Max.y })
+					for (float value : {rect.Min.x, rect.Min.y, rect.Max.x, rect.Max.y})
+					{
 						layout += " " + std::to_string(value);
+					}
 				}
 				layout += "\n";
 			}
@@ -205,36 +218,42 @@ namespace
 			throw std::runtime_error(message);
 		}
 
-		TestPanel scene{ "Scene" }, game{ "Game" }, inspector{ "Inspector" }, library{ "Library" }, console{ "Console" };
-		TestPanel docs{ "Docs", false }, loose{ "Loose" }, groupA{ "Group A" }, groupB{ "Group B" };
+		TestPanel scene{"Scene"}, game{"Game"}, inspector{"Inspector"}, library{"Library"}, console{"Console"};
+		TestPanel docs{"Docs", false}, loose{"Loose"}, groupA{"Group A"}, groupB{"Group B"};
 		std::vector<Window*> panels;
-		PanelMaximizer maximizer{ panels };
+		PanelMaximizer maximizer{panels};
 
 	private:
 		void Build(bool emptyCentralNode)
 		{
 			ImGui::DockBuilderAddNode(Dockspace, ImGuiDockNodeFlags_DockSpace);
-			ImGui::DockBuilderSetNodeSize(Dockspace, { 1280, 700 });
+			ImGui::DockBuilderSetNodeSize(Dockspace, {1280, 700});
 			ImGuiID center = Dockspace;
 			const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
 			const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.3f, nullptr, &center);
 			const ImGuiID middle = emptyCentralNode ? bottom : center;
-			for (const char* title : { "Game", "Scene", "Docs" }) ImGui::DockBuilderDockWindow(title, middle);
+			for (const char* title : {"Game", "Scene", "Docs"})
+			{
+				ImGui::DockBuilderDockWindow(title, middle);
+			}
 			ImGui::DockBuilderDockWindow("Inspector", right);
-			for (const char* title : { "Library", "Console" }) ImGui::DockBuilderDockWindow(title, bottom);
+			for (const char* title : {"Library", "Console"})
+			{
+				ImGui::DockBuilderDockWindow(title, bottom);
+			}
 			ImGui::DockBuilderFinish(Dockspace);
 
 			ImGuiID left = ImGui::DockBuilderAddNode();
 			const ImGuiID group = left;
-			ImGui::DockBuilderSetNodePos(group, { 300, 120 });
-			ImGui::DockBuilderSetNodeSize(group, { 400, 260 });
+			ImGui::DockBuilderSetNodePos(group, {300, 120});
+			ImGui::DockBuilderSetNodeSize(group, {400, 260});
 			const ImGuiID other = ImGui::DockBuilderSplitNode(left, ImGuiDir_Right, 0.4f, nullptr, &left);
 			ImGui::DockBuilderDockWindow("Group A", left);
 			ImGui::DockBuilderDockWindow("Group B", other);
 			ImGui::DockBuilderFinish(group);
 
-			ImGui::SetNextWindowPos({ 760, 100 });
-			ImGui::SetNextWindowSize({ 240, 200 });
+			ImGui::SetNextWindowPos({760, 100});
+			ImGui::SetNextWindowSize({240, 200});
 			ImGui::Begin("Loose");
 			ImGui::End();
 		}
@@ -245,7 +264,7 @@ namespace
 	void TestDocked(bool emptyCentralNode)
 	{
 		Fixture f(emptyCentralNode);
-		for (TestPanel* panel : { &f.scene, &f.game, &f.inspector, &f.library, &f.console })
+		for (TestPanel* panel : {&f.scene, &f.game, &f.inspector, &f.library, &f.console})
 		{
 			// Select the tab and give the panel some state first.
 			f.MoveTo(f.Tab(*panel));
@@ -261,10 +280,14 @@ namespace
 			Require(f.maximizer.Maximized() == panel, "Double-click did not maximize " + panel->name);
 			Require(f.Fills(*panel, f.Workspace()), panel->name + " does not fill the workspace");
 			Require(f.Get(*panel)->DockNode->Windows.Size == 1, "Neighboring tabs stayed next to " + panel->name);
-			for (Window* other : { (Window*)&f.scene, (Window*)&f.game, (Window*)&f.inspector, (Window*)&f.library, (Window*)&f.console })
+			for (Window* other : {(Window*)&f.scene, (Window*)&f.game, (Window*)&f.inspector, (Window*)&f.library, (Window*)&f.console})
+			{
 				Require(other == panel || !f.Get(*other)->Active, other->name + " stayed visible");
-			for (Window* floating : { (Window*)&f.loose, (Window*)&f.groupA, (Window*)&f.groupB })
+			}
+			for (Window* floating : {(Window*)&f.loose, (Window*)&f.groupA, (Window*)&f.groupB})
+			{
 				Require(f.Visible(*floating), floating->name + " was hidden by a docked panel");
+			}
 			f.Settle();
 			Require(ImGui::GetCurrentContext()->SettingsDirtyTimer == 0.0f, "Maximized layout could be saved");
 
@@ -298,9 +321,9 @@ namespace
 		Fixture f;
 		const std::string layout = f.Layout();
 		const ImRect bar = f.Get(f.scene)->DockNode->TabBar->BarRect;
-		f.DoubleClick({ bar.Max.x - 80, bar.GetCenter().y });
+		f.DoubleClick({bar.Max.x - 80, bar.GetCenter().y});
 		Require(!f.maximizer.Maximized(), "Empty tab bar space maximized a panel");
-		f.DoubleClick({ bar.Max.x - 10, bar.GetCenter().y });
+		f.DoubleClick({bar.Max.x - 10, bar.GetCenter().y});
 		Require(!f.maximizer.Maximized(), "The options menu maximized a panel");
 		if (ImGui::GetCurrentContext()->OpenPopupStack.Size > 0) ImGui::ClosePopupToLevel(0, true);
 		f.Settle();
@@ -310,7 +333,7 @@ namespace
 		f.RequireLayout(layout, "Ignored double-clicks changed the layout");
 
 		const ImRect tab = f.Get(f.inspector)->DC.DockTabItemRect;
-		f.DoubleClick({ tab.Max.x - 10, tab.GetCenter().y });
+		f.DoubleClick({tab.Max.x - 10, tab.GetCenter().y});
 		Require(!f.maximizer.Maximized() && !f.inspector.enabled, "The close button did not just close its panel");
 		puts("PASS only the tab itself reacts to double-clicks");
 	}
@@ -349,7 +372,7 @@ namespace
 		f.inspector.input = true;
 		f.Settle();
 		const ImGuiWindow* window = f.Get(f.inspector);
-		f.MoveTo({ window->DC.CursorStartPos.x + 20, window->DC.CursorStartPos.y + 8 });
+		f.MoveTo({window->DC.CursorStartPos.x + 20, window->DC.CursorStartPos.y + 8});
 		f.Button(true);
 		f.Button(false);
 		f.Frame();
@@ -383,12 +406,13 @@ namespace
 		f.console.enabled = true;
 		f.Settle();
 		Require(!f.maximizer.Maximized() && f.Visible(f.console) && !f.console.hidden &&
-			ImGui::GetCurrentContext()->NavWindow == f.Get(f.console), "A hidden panel did not open");
+				ImGui::GetCurrentContext()->NavWindow == f.Get(f.console),
+			"A hidden panel did not open");
 
 		f.DoubleClick(f.Tab(f.scene));
 		f.Settle();
 		const ImRect tab = f.Get(f.scene)->DC.DockTabItemRect;
-		f.MoveTo({ tab.Max.x - 10, tab.GetCenter().y });
+		f.MoveTo({tab.Max.x - 10, tab.GetCenter().y});
 		f.Button(true);
 		f.Button(false);
 		f.Settle();
@@ -409,8 +433,8 @@ namespace
 		const ImVec2 start = f.Tab(f.inspector);
 		f.MoveTo(start);
 		f.Button(true);
-		f.MoveTo({ start.x + 30, start.y + 60 });
-		f.MoveTo({ 500, 300 });
+		f.MoveTo({start.x + 30, start.y + 60});
+		f.MoveTo({500, 300});
 		Require(!f.maximizer.Maximized() && f.Visible(f.scene) && f.Visible(f.library), "Dragging did not restore the layout");
 		Require(ImGui::GetCurrentContext()->MovingWindow == f.Get(f.inspector), "The dragged panel stopped following the cursor");
 		f.Button(false);
@@ -428,7 +452,7 @@ namespace
 		const ImGuiPlatformMonitor& monitor = ImGui::GetCurrentContext()->FallbackMonitor;
 		const ImRect screen(monitor.WorkPos.x, monitor.WorkPos.y,
 			monitor.WorkPos.x + monitor.WorkSize.x, monitor.WorkPos.y + monitor.WorkSize.y);
-		for (TestPanel* panel : { &f.loose, &f.groupA, &f.groupB })
+		for (TestPanel* panel : {&f.loose, &f.groupA, &f.groupB})
 		{
 			f.DoubleClick(f.Tab(*panel));
 			f.Settle();
@@ -445,7 +469,7 @@ namespace
 		const ImVec2 start = f.Tab(f.loose);
 		f.MoveTo(start);
 		f.Button(true);
-		f.MoveTo({ start.x + 200, start.y + 150 });
+		f.MoveTo({start.x + 200, start.y + 150});
 		Require(!f.maximizer.Maximized() && f.Get(f.loose)->Size.x == size.x && f.Get(f.loose)->Size.y == size.y,
 			"Dragging a floating panel did not restore its size");
 		Require(f.Get(f.loose)->Rect().Contains(ImGui::GetIO().MousePos), "The floating panel left the cursor");

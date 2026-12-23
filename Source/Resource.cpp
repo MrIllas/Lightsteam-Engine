@@ -35,18 +35,16 @@ bool Resource::LoadToMemory()
 
 void Resource::CleanInstance()
 {
-
 }
 
 nlohmann::JsonData Resource::SaveUnique(nlohmann::JsonData data)
 {
-	
+
 	return data;
 }
 
 void Resource::LoadUnique(nlohmann::JsonData data)
 {
-
 }
 
 void Resource::Save()
@@ -86,18 +84,25 @@ bool Resource::Load()
 
 	data.data = nlohmann::ordered_json::parse(buffer, buffer + size);
 
-	//Load vars
+	// Load vars
 	assetsFile = data.GetString("Asset Filepath");
 	projectFile = data.GetString("Project Filepath");
 	uuid = data.GetString("UUID");
 	name = data.GetString("Name");
 	version = data.GetString("Version");
 	// Older projects stored documents as UNKNOWN. Keep the original UUID.
-	if (!IsEditorDocument(type)) type = (RESOURCE_TYPE) data.GetInt("Type");
+	if (!IsEditorDocument(type)) type = (RESOURCE_TYPE)data.GetInt("Type");
 
 	LoadUnique(data);
 
 	RELEASE_ARRAY(buffer);
 
 	return true;
+}
+
+void Resource::DecreaseRC()
+{
+	--referenceCount;
+
+	if (referenceCount < 1) CleanInstance();
 }

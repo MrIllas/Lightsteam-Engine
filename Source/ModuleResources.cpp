@@ -48,7 +48,7 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		uuid = LS_UUID::Generate();
 	}
 
-	//std::string uuid = LS_UUID::Generate();
+	// std::string uuid = LS_UUID::Generate();
 
 	switch (type)
 	{
@@ -72,18 +72,24 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 	return toReturn;
 }
 
-Resource* ResourceProperties::LoadResource(const std::string UID)
+Resource* ResourceProperties::LoadResource(const std::string uid)
 {
-	if (resources.count(UID) == 0)
+	if (resources.count(uid) == 0)
+	{
 		return nullptr;
+	}
 
-	Resource* toReturn = resources[UID];
+	Resource* toReturn = resources[uid];
 
 	if (toReturn == nullptr)
+	{
 		return nullptr;
+	}
 
 	if (toReturn->GetRC() == 0)
+	{
 		LoadFileIntoResource(toReturn);
+	}
 
 	toReturn->IncreaseRC();
 
@@ -123,7 +129,7 @@ void ResourceProperties::LoadFileIntoResource(Resource* resource)
 			MeshImporter::ImportMeshFromProject(resMesh);
 		}
 		break;
-		break;
+			break;
 	}
 }
 
@@ -131,7 +137,7 @@ ResourceProperties* ResourceProperties::instance = nullptr;
 #pragma endregion Resource Properties singleton struct
 
 
-ModuleResources::ModuleResources(Application* app, bool start_enabled) : Module(app, start_enabled)
+ModuleResources::ModuleResources(Application* app, bool startEnabled) : Module(app, startEnabled)
 {
 	name = "Resources";
 }
@@ -143,24 +149,30 @@ ModuleResources::~ModuleResources()
 bool ModuleResources::Init()
 {
 	resProps = ResourceProperties::Instance();
-	if (App->game) {
-        auto database = nlohmann::json::parse(GameFiles::load("ResourceDatabase.json"));
-        if (!database.is_object()) throw std::runtime_error("Invalid resource database.");
-        for (auto& [id, item] : database.items()) {
-            auto resource = resProps->CreateResource("", item.at("type").get<RESOURCE_TYPE>(), id);
-            resource->SetProjectFile(item.at("path"));
-            if (item.contains("primitive")) resource->SetAssetsFile("Packages/Primitives/"+item.at("primitive").get<std::string>());
-            resource->SetName(item.at("name"));
-            resource->SetVersion(item.at("version"));
-            if (resource->GetType() == RESOURCE_TYPE::MESH)
-                static_cast<ResourceMesh*>(resource)->modelUuid = item.at("model");
-            if (resource->GetType() == RESOURCE_TYPE::SHADER)
-                static_cast<ResourceShader*>(resource)->binaryFormat = ShaderManager::VulkanFormat;
-            resProps->resources.emplace(id, resource);
-        }
-        return true;
-    }
-    fsProps = FileSystemProperties::Instance();
+	if (app->game)
+	{
+		auto database = nlohmann::json::parse(GameFiles::Load("ResourceDatabase.json"));
+		if (!database.is_object()) throw std::runtime_error("Invalid resource database.");
+		for (auto& [id, item] : database.items())
+		{
+			auto resource = resProps->CreateResource("", item.at("type").get<RESOURCE_TYPE>(), id);
+			resource->SetProjectFile(item.at("path"));
+			if (item.contains("primitive")) resource->SetAssetsFile("Packages/Primitives/" + item.at("primitive").get<std::string>());
+			resource->SetName(item.at("name"));
+			resource->SetVersion(item.at("version"));
+			if (resource->GetType() == RESOURCE_TYPE::MESH)
+			{
+				static_cast<ResourceMesh*>(resource)->modelUuid = item.at("model");
+			}
+			if (resource->GetType() == RESOURCE_TYPE::SHADER)
+			{
+				static_cast<ResourceShader*>(resource)->binaryFormat = ShaderManager::VulkanFormat;
+			}
+			resProps->resources.emplace(id, resource);
+		}
+		return true;
+	}
+	fsProps = FileSystemProperties::Instance();
 
 	resProps->requestFullFolderFileCheck = true;
 
@@ -175,18 +187,26 @@ bool ModuleResources::Start()
 bool ModuleResources::CleanUp()
 {
 	// Parent metadata refers to mesh resources. Serialize before releasing any child.
-    bool saved=true;
-    if (App->SaveOnExit()) {
-        for (auto& [id, resource] : resProps->resources) {
-            try { if (resource) resource->Save(); }
-            catch (const std::exception& e) {
-                fprintf(stderr,"Metadata save %s failed: %s\n",id.c_str(),e.what());
-                saved=false;
-            }
-        }
-    }
-    for (auto& [id, resource] : resProps->resources)
-        if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
+	bool saved = true;
+	if (app->SaveOnExit())
+	{
+		for (auto& [id, resource] : resProps->resources)
+		{
+			try
+			{
+				if (resource) resource->Save();
+			}
+			catch (const std::exception& e)
+			{
+				fprintf(stderr, "Metadata save %s failed: %s\n", id.c_str(), e.what());
+				saved = false;
+			}
+		}
+	}
+	for (auto& [id, resource] : resProps->resources)
+	{
+		if (resource && resource->GetType() == RESOURCE_TYPE::MATERIAL) resource->CleanInstance();
+	}
 
 	for (auto const& res : resProps->resources)
 	{
@@ -199,15 +219,15 @@ bool ModuleResources::CleanUp()
 	resProps->resources.clear();
 
 	ResourceProperties::Delete();
-	resProps=nullptr;
+	resProps = nullptr;
 	ShaderManager::Shutdown();
 	return saved;
 }
 
 UpdateStatus ModuleResources::PreUpdate()
 {
-	if (App->game) return UPDATE_CONTINUE;
-	//Checks if all the files on the current folder have a meta and creates/loads Resources.
+	if (app->game) return UPDATE_CONTINUE;
+	// Checks if all the files on the current folder have a meta and creates/loads Resources.
 	if (resProps->requestFolderFileCheck)
 	{
 		FolderFileCheck(fsProps->currentFolder);
@@ -221,18 +241,17 @@ UpdateStatus ModuleResources::PreUpdate()
 		resProps->requestFullFolderFileCheck = false;
 	}
 
-	//Delete Plan delete
+	// Delete Plan delete
 	if (!resProps->planDeleteLib.empty())
 	{
 		for (int i = 0; i < resProps->planDeleteLib.size(); ++i)
 		{
 			resProps->planDeleteLib[i]->CleanInstance();
 			RELEASE(resProps->planDeleteLib[i]);
-
 		}
 		resProps->planDeleteLib.clear();
 	}
-	
+
 	return UPDATE_CONTINUE;
 }
 
@@ -259,10 +278,10 @@ void ModuleResources::ImportFile(Resource* resource)
 		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToProject((ResourceTexture*)resource); break;
 		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
 		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToProject((ResourceShader*)resource); break;
-		case RESOURCE_TYPE::MATERIAL: 
+		case RESOURCE_TYPE::MATERIAL:
 			ResourceMaterial* aux = (ResourceMaterial*)resource;
 			aux->ImportToProject();
-				break;
+			break;
 	}
 
 	resource->Save();
@@ -286,24 +305,24 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 			const auto type = GetResourceType(folder->projectItem[i]->extension);
 			if (type == RESOURCE_TYPE::SCRIPT) continue;
 			Resource* res = resProps->CreateResource(folder->projectItem[i]->path, type);
-			//Check for meta, if it doesn't has meta file, create it.
+			// Check for meta, if it doesn't has meta file, create it.
 			if (!folder->projectItem[i]->hasMeta)
 			{
 				folder->projectItem[i]->hasMeta = true;
 			}
 			else
 			{
-				//Load meta file
+				// Load meta file
 				res->Load();
 			}
-			
-			//Import the file if the meta doesn't have a direction to the project file or the project file can't be found.
+
+			// Import the file if the meta doesn't have a direction to the project file or the project file can't be found.
 			const bool oldShader = res->GetType() == RESOURCE_TYPE::SHADER &&
-                static_cast<ResourceShader*>(res)->binaryFormat != ShaderManager::VulkanFormat;
-            if (oldShader || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
+				static_cast<ResourceShader*>(res)->binaryFormat != ShaderManager::VulkanFormat;
+			if (oldShader || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
 			{
 				res->CleanInstance();
-				ImportFile(res); //Imports to project
+				ImportFile(res); // Imports to project
 			}
 
 			resProps->resources[res->GetUUID()] = res;
@@ -319,7 +338,6 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 			FolderFileCheck(folder->children[k], fullCheck);
 		}
 	}
-
 }
 
 RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
@@ -341,5 +359,4 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 
 void ModuleResources::LoadEngineResources()
 {
-
 }

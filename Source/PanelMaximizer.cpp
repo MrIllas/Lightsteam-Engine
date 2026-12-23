@@ -131,7 +131,9 @@ void PanelMaximizer::Restore()
 	ImGuiWindow* window = Find(*panel);
 
 	if (ImGuiDockNode* central = ImGui::DockContextFindNodeByID(context, centralId))
+	{
 		central->SetLocalFlags(central->LocalFlags | ImGuiDockNodeFlags_CentralNode);
+	}
 
 	// A lone floating panel keeps following the cursor while its tab is dragged.
 	ImGuiDockNode* root = ImGui::DockContextFindNodeByID(context, rootId);
@@ -176,7 +178,10 @@ void PanelMaximizer::Restore()
 void PanelMaximizer::RestoreTabs()
 {
 	// Returning tabs are appended after the ones that stayed. Put them back in order.
-	for (const auto& [window, order] : tabOrder) window->DockOrder = order;
+	for (const auto& [window, order] : tabOrder)
+	{
+		window->DockOrder = order;
+	}
 	for (const auto& [window, order] : tabOrder)
 	{
 		if (!window->DockNode || !window->DockNode->TabBar) continue;
@@ -207,7 +212,9 @@ Window* PanelMaximizer::ToggledPanel() const
 
 	// Own Space while Shift is held, so keyboard navigation does not activate an item with it.
 	if (context.IO.KeyMods == ImGuiMod_Shift)
+	{
 		ImGui::SetKeyOwner(ImGuiKey_Space, ImHashStr("PanelMaximizer"));
+	}
 
 	return ImGui::IsKeyChordPressed(ImGuiMod_Shift | ImGuiKey_Space) ? HoveredPanel() : nullptr;
 }

@@ -28,7 +28,7 @@
 WindowScene::WindowScene(Application& application, bool enabled) : Window(enabled), app(application)
 {
 	name = "Scene";
-	windowSize = { 0, 0 };
+	windowSize = {0, 0};
 
 	camInstance = CameraProperties::Instance();
 	sceneInstance = SceneProperties::Instance();
@@ -38,13 +38,13 @@ WindowScene::WindowScene(Application& application, bool enabled) : Window(enable
 
 WindowScene::~WindowScene()
 {
-	//renderer->CleanUp();
-	//RELEASE(renderer);
+	// renderer->CleanUp();
+	// RELEASE(renderer);
 }
 
 void WindowScene::Start()
 {
-	camInstance->editorCamera.SetRenderer({ windowSize.x, windowSize.y });
+	camInstance->editorCamera.SetRenderer({windowSize.x, windowSize.y});
 }
 
 void WindowScene::Update()
@@ -59,7 +59,9 @@ void WindowScene::Update()
 		ImGui::PopStyleVar();
 
 		if (ImGui::BeginChild("Scene##Viewport", {0, 0}, 0, flags))
+		{
 			RenderSpace();
+		}
 		ImGui::EndChild();
 	}
 	ImGui::End();
@@ -78,8 +80,8 @@ void WindowScene::RenderSpace()
 	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
 	ImVec2 origin = ImGui::GetItemRectMin();
-	origin.x+=ImGui::GetStyle().ImageBorderSize;
-	origin.y+=ImGui::GetStyle().ImageBorderSize;
+	origin.x += ImGui::GetStyle().ImageBorderSize;
+	origin.y += ImGui::GetStyle().ImageBorderSize;
 	const bool hovered = ImGui::IsItemHovered();
 	if (GameTime::IsStopped()) DropTarget();
 	if (hovered)
@@ -88,8 +90,8 @@ void WindowScene::RenderSpace()
 		app.camera->SceneCameraInput();
 	}
 
-	Gizmos::Begin(camInstance->editorCamera, {origin.x,origin.y}, {size.x,size.y}, hovered);
-	Gizmos::Color = float4(1,0,0,1);
+	Gizmos::Begin(camInstance->editorCamera, {origin.x, origin.y}, {size.x, size.y}, hovered);
+	Gizmos::color = float4(1, 0, 0, 1);
 	for (auto component : camInstance->gameCameras)
 	{
 		if (!component->Eligible()) continue;
@@ -97,21 +99,19 @@ void WindowScene::RenderSpace()
 		auto& f = component->camera.frustum;
 		auto rotation = Quat(f.WorldMatrix()) * Quat::RotateY(math::pi);
 		Gizmos::DrawFrustum(f.pos, rotation, math::RadToDeg(f.verticalFov), f.nearPlaneDistance,
-			(std::min)(10.f, f.farPlaneDistance), tanf(f.horizontalFov*.5f)/tanf(f.verticalFov*.5f));
+			(std::min)(10.f, f.farPlaneDistance), tanf(f.horizontalFov * .5f) / tanf(f.verticalFov * .5f));
 	}
 	auto selected = sceneInstance->GetSelectedGO();
-	PlayerAPI::drawDebugLines();
-	Authoring::project().drawGizmos(app, selected ? selected->uuid : "");
+	PlayerAPI::DrawDebugLines();
+	Authoring::GetProject().DrawGizmos(app, selected ? selected->uuid : "");
 	Gizmos::TransformHandle(selected, sceneInstance->GetGuizmoOperation());
 	Gizmos::End();
 
 	if (hovered && !Gizmos::CapturesMouse() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 	{
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const auto ray = camInstance->editorCamera.ScreenPointToRay({
-			2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
-			1.0f - 2.0f * (mouse.y - origin.y) / windowSize.y
-		});
+		const auto ray = camInstance->editorCamera.ScreenPointToRay({2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
+			1.0f - 2.0f * (mouse.y - origin.y) / windowSize.y});
 		sceneInstance->Intersect(sceneInstance->root, ray);
 	}
 }
@@ -122,17 +122,22 @@ void WindowScene::DropTarget()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
-			PrefabEditor::drop(static_cast<const char*>(payload->Data),sceneInstance->root);
+			PrefabEditor::Drop(static_cast<const char*>(payload->Data), sceneInstance->root);
 			if (auto* model = resourceInstance->Find<ResourceModel>(static_cast<const char*>(payload->Data)))
 			{
 				const auto path = model->GetAssetsFile();
-				const auto* primitive = std::ranges::find_if(Primitives::shapes, [&](const auto& shape) {
+				const auto* primitive = std::ranges::find_if(Primitives::shapes, [&](const auto& shape)
+				{
 					return path == std::string(Primitives::folder) + "/" + shape.file;
 				});
 				if (primitive != std::end(Primitives::shapes))
+				{
 					Primitives::Place(*primitive, sceneInstance->root);
+				}
 				else if (auto* go = MeshImporter::ImportFromProject(model))
+				{
 					sceneInstance->root->AddChildren(go);
+				}
 			}
 		}
 

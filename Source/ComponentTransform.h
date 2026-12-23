@@ -5,7 +5,7 @@
 #include "MathGeoLib/include/Math/float3.h"
 #include "MathGeoLib/include/Math/Quat.h"
 
-class ComponentTransform : public Component 
+class ComponentTransform : public Component
 {
 public:
 	ComponentTransform(GameObject* owner, std::string uuid);
@@ -25,18 +25,16 @@ public:
 	Quat GetRotationAsQuat();
 
 public:
-
 	float4x4 localTransform;
 	float4x4 globalTransform;
 
 	float3 position;
-	//Quat rotation;
+	// Quat rotation;
 	float3 rotation;
 	float3 localScale;
 
 private:
-    bool cached = false;
-    float3 lastPosition, lastRotation, lastScale;
-    float4x4 lastParent;
+	bool cached = false;
+	float3 lastPosition, lastRotation, lastScale;
+	float4x4 lastParent;
 };
-

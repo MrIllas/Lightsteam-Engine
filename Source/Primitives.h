@@ -16,8 +16,7 @@ namespace Primitives
 		{"Ico Sphere", "icoSphere.fbx"},
 		{"Plane", "plane.fbx"},
 		{"Quad", "quad.fbx"},
-		{"UV Sphere", "uvSphere.fbx"}
-	};
+		{"UV Sphere", "uvSphere.fbx"}};
 	inline constexpr char folder[] = "Packages/Primitives";
 	inline constexpr char material[] = "Default.material";
 

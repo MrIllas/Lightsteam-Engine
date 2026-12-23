@@ -10,7 +10,7 @@ struct NativeWindowProperties;
 class ModuleNativeWindow : public Module
 {
 public:
-	ModuleNativeWindow(Application* app, bool start_enabled = true);
+	ModuleNativeWindow(Application* app, bool startEnabled = true);
 
 	virtual ~ModuleNativeWindow();
 
@@ -28,5 +28,4 @@ public:
 private:
 	WindowPlacement placement{1600, 900};
 	NativeWindowProperties* nativeWindowProps = nullptr;
-
 };

@@ -15,7 +15,7 @@ public:
 	void Update() override;
 
 	void UpdateGUI() override;
-	
+
 
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
@@ -34,4 +34,3 @@ public:
 	bool isolated = false;
 	Material* material = nullptr;
 };
-

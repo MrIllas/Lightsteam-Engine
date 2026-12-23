@@ -23,7 +23,6 @@ private:
 	ImVec2 windowSize;
 
 	CameraProperties* camInstance = nullptr;
-	
+
 	bool bound = false;
 };
-

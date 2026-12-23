@@ -23,32 +23,31 @@ namespace Ember
 
 		// Corrections that share the same advice must stay adjacent.
 		constexpr Correction corrections[] =
-		{
-			{"UnityEngine", "This is Lightsteam, not Unity. Replace UnityEngine namespaces with `using Lightsteam;`."},
-			{"MonoBehaviour", "Inherit from Behaviour instead of MonoBehaviour. Callbacks need override."},
-			{"KeyCode", "Use Key instead of KeyCode, for example Input.GetKey(Key.W)."},
-			{"GetAxis", noAxes},
-			{"GetAxisRaw", noAxes},
-			{"Rigidbody", noPhysics},
-			{"Rigidbody2D", noPhysics},
-			{"CharacterController", noPhysics},
-			{"Collision", noCollisions},
-			{"Collision2D", noCollisions},
-			{"StartCoroutine", noCoroutines},
-			{"WaitForSeconds", noCoroutines},
-			{"AudioSource", noAudio},
-			{"AudioClip", noAudio},
-			{"Animator", noAnimation},
-			{"Animation", noAnimation},
-			{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
-			{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
-			{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."},
-			{"LogError", "Use Debug.Error instead of Debug.LogError."},
-			{"time", "Use Time.Elapsed instead of Time.time."},
-			{"timeScale", "Use Time.Scale instead of Time.timeScale."},
-			{"normalized", "Call Normalized() instead of reading normalized."},
-			{"magnitude", "Call Length() instead of reading magnitude."}
-		};
+			{
+				{"UnityEngine", "This is Lightsteam, not Unity. Replace UnityEngine namespaces with `using Lightsteam;`."},
+				{"MonoBehaviour", "Inherit from Behaviour instead of MonoBehaviour. Callbacks need override."},
+				{"KeyCode", "Use Key instead of KeyCode, for example Input.GetKey(Key.W)."},
+				{"GetAxis", noAxes},
+				{"GetAxisRaw", noAxes},
+				{"Rigidbody", noPhysics},
+				{"Rigidbody2D", noPhysics},
+				{"CharacterController", noPhysics},
+				{"Collision", noCollisions},
+				{"Collision2D", noCollisions},
+				{"StartCoroutine", noCoroutines},
+				{"WaitForSeconds", noCoroutines},
+				{"AudioSource", noAudio},
+				{"AudioClip", noAudio},
+				{"Animator", noAnimation},
+				{"Animation", noAnimation},
+				{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
+				{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
+				{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."},
+				{"LogError", "Use Debug.Error instead of Debug.LogError."},
+				{"time", "Use Time.Elapsed instead of Time.time."},
+				{"timeScale", "Use Time.Scale instead of Time.timeScale."},
+				{"normalized", "Call Normalized() instead of reading normalized."},
+				{"magnitude", "Call Length() instead of reading magnitude."}};
 
 		bool MissingLowercaseMember(std::string_view errors)
 		{

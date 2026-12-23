@@ -17,121 +17,136 @@ class GameObject;
 
 class WindowCodeEditor : public Window
 {
-    friend class ProjectHistory;
-    friend struct EmberEditor;
-    friend struct EmberCapture;
+	friend class ProjectHistory;
+	friend struct EmberEditor;
+	friend struct EmberCapture;
+
 public:
-    explicit WindowCodeEditor(Application& application);
-    const char* SettingsKey() const override { return "CodeEditor"; }
-    bool showWhitespace = true;
-    void Start() override;
-    void Update() override;
+	explicit WindowCodeEditor(Application& application);
+	const char* SettingsKey() const override { return "CodeEditor"; }
+	bool showWhitespace = true;
+	void Start() override;
+	void Update() override;
 
-    // These run even when the window is hidden.
-    void PollProject();
-    void Dialogs();
-    std::string HelpSymbol() const;
+	// These run even when the window is hidden.
+	void PollProject();
+	void Dialogs();
+	std::string HelpSymbol() const;
 
-    void OpenDocument(const std::string& path);
-    void OpenShader(const std::string& uuid);
-    void AssetMoved(const std::string& from, const std::string& to, bool background = false);
-    bool PrepareDeleteDocument(const std::string& path);
-    void OpenScript(const std::string& path, int line = 0, int column = 0);
-    void NewBehaviour(const std::string& folder);
-    bool Report(const Authoring::Result& result);
-    ModuleScene& Scene() const;
+	void OpenDocument(const std::string& path);
+	void OpenShader(const std::string& uuid);
+	void AssetMoved(const std::string& from, const std::string& to, bool background = false);
+	bool PrepareDeleteDocument(const std::string& path);
+	void OpenScript(const std::string& path, int line = 0, int column = 0);
+	void NewBehaviour(const std::string& folder);
+	bool Report(const Authoring::Result& result);
+	ModuleScene& Scene() const;
 
 private:
-    struct Tab
-    {
-        enum class Kind { Script, Shader, Markdown, PlainText, Json };
-        enum class View { Source, Split, Preview };
-        explicit Tab(Kind kind);
-        Kind kind;
-        View view = View::Split;
-        ImGuiColorTextEditUtilities editor;
-        bool modified = false, background = false;
-        std::string jsonError;
-        double validateAt = 0;
-        void ValidateJson();
+	struct Tab
+	{
+		enum class Kind
+		{
+			Script,
+			Shader,
+			Markdown,
+			PlainText,
+			Json
+		};
+		enum class View
+		{
+			Source,
+			Split,
+			Preview
+		};
+		explicit Tab(Kind kind);
+		Kind kind;
+		View view = View::Split;
+		ImGuiColorTextEditUtilities editor;
+		bool modified = false, background = false;
+		std::string jsonError;
+		double validateAt = 0;
+		void ValidateJson();
 
-        // Scripts are backed by Authoring::Project. Shaders use their resource UUID.
-        uint64_t revision = 0;
-        Authoring::Json markers;
-        std::string shaderId, savedText;
-        bool fileDirty = false, saveError = false, compilationError = false;
-        std::string Text() const;
-        bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json; }
-        bool IsScript() const { return kind == Kind::Script; }
-        bool Dirty(const std::string& path) const;
-    };
-    Tab& DocumentTab(const std::string& path);
-    EmberTranscript preview;
-    void DrawMarkdown(Tab& tab);
-    void DrawJson(Tab& tab);
-    enum class Close {
-        None,
-        SaveOnly,
-        Tab,
-        Window,
-        Exit
-    };
+		// Scripts are backed by Authoring::Project. Shaders use their resource UUID.
+		uint64_t revision = 0;
+		Authoring::Json markers;
+		std::string shaderId, savedText;
+		bool fileDirty = false, saveError = false, compilationError = false;
+		std::string Text() const;
+		bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json; }
+		bool IsScript() const { return kind == Kind::Script; }
+		bool Dirty(const std::string& path) const;
+	};
+	Tab& DocumentTab(const std::string& path);
+	EmberTranscript preview;
+	void DrawMarkdown(Tab& tab);
+	void DrawJson(Tab& tab);
+	enum class Close
+	{
+		None,
+		SaveOnly,
+		Tab,
+		Window,
+		Exit
+	};
 
-    bool Dirty() const;
-    bool RequestExit();
-    std::string SaveWarning(const std::string& path);
-    void RequestSave(const std::string& path);
-    bool Save(const std::string& path);
-    bool SaveAll();
-    bool DiscardScript(const std::string& path);
-    void Focus(const std::string& path, Tab& tab);
-    void SyncScript(const std::string& path, Tab& tab);
-    void DrawTabs();
-    void MenuBar(Tab* tab);
-    void EditMenu(TextEditor& editor);
-    void ViewMenu();
-    void ScriptsMenu(bool script);
-    void DrawPanes(Tab* tab);
-    void DrawSource(Tab& tab, float height);
-    void DrawResults();
-    void DrawApi();
-    void DrawRow(const Authoring::Json& item);
-    void Navigate(const Authoring::Json& item);
-    void Query(Authoring::Language action);
-    void DrawSuggestions(TextEditor& editor);
-    void AssetDialog();
-    void CloseDialog();
+	bool Dirty() const;
+	bool RequestExit();
+	std::string SaveWarning(const std::string& path);
+	void RequestSave(const std::string& path);
+	bool Save(const std::string& path);
+	bool SaveAll();
+	bool DiscardScript(const std::string& path);
+	void Focus(const std::string& path, Tab& tab);
+	void SyncScript(const std::string& path, Tab& tab);
+	void DrawTabs();
+	void MenuBar(Tab* tab);
+	void EditMenu(TextEditor& editor);
+	void ViewMenu();
+	void ScriptsMenu(bool script);
+	void DrawPanes(Tab* tab);
+	void DrawSource(Tab& tab, float height);
+	void DrawResults();
+	void DrawApi();
+	void DrawRow(const Authoring::Json& item);
+	void Navigate(const Authoring::Json& item);
+	void Query(Authoring::Language action);
+	void DrawSuggestions(TextEditor& editor);
+	void AssetDialog();
+	void CloseDialog();
 
-    Application& app;
-    std::map<std::string, Tab> tabs;
-    std::string focus, activePath, closing;
-    Close pendingClose = Close::None;
-    bool wasEnabled = false, allowQuit = false;
+	Application& app;
+	std::map<std::string, Tab> tabs;
+	std::string focus, activePath, closing;
+	Close pendingClose = Close::None;
+	bool wasEnabled = false, allowQuit = false;
 
-    bool minimap = true, wordWrap = true;
-    TextEditor::Palette palette = TextEditor::GetDefaultPalette();
-    float resultsHeight = 160.0f;
-    float dragStartHeight = 0.0f;
+	bool minimap = true, wordWrap = true;
+	TextEditor::Palette palette = TextEditor::GetDefaultPalette();
+	float resultsHeight = 160.0f;
+	float dragStartHeight = 0.0f;
 
-    std::string notice, description, findText, renameTo;
-    std::string destination, request;
-    double scan = 0, analyzeAt = 0;
-    uint64_t observed = 0;
-    Authoring::Json status, results = Authoring::Json::array(), choices = Authoring::Json::array();
-    Authoring::Json api;
-    std::string apiFilter, lastBuild;
-    std::optional<Authoring::Language> command;
-    bool showLocations = false;
+	std::string notice, description, findText, renameTo;
+	std::string destination, request;
+	double scan = 0, analyzeAt = 0;
+	uint64_t observed = 0;
+	Authoring::Json status, results = Authoring::Json::array(), choices = Authoring::Json::array();
+	Authoring::Json api;
+	std::string apiFilter, lastBuild;
+	std::optional<Authoring::Language> command;
+	bool showLocations = false;
 };
 
 // Entry points shared with the Inspector, Project and editor input tests.
-namespace ScriptUI {
-void open(const std::string& path, int line = 0, int column = 0);
-void newBehaviour(const std::string& folder);
-void inspector(ModuleScene&, GameObject&);
-ModuleScene& scene();
-bool report(const Authoring::Result& result);
-bool control(Authoring::Control);
-void mark(const char* item);
-void testInput();
+namespace ScriptUI
+{
+	void Open(const std::string& path, int line = 0, int column = 0);
+	void NewBehaviour(const std::string& folder);
+	void Inspector(ModuleScene&, GameObject&);
+	ModuleScene& Scene();
+	bool Report(const Authoring::Result& result);
+	bool SetControl(Authoring::Control);
+	void Mark(const char* item);
+	void TestInput();
 } // namespace ScriptUI

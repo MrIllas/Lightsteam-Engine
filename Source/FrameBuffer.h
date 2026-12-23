@@ -4,6 +4,6 @@
 class FrameBuffer : public RenderTarget
 {
 public:
-    void CreateBuffer(int width, int height);
-    uint64_t GetTextureBuffer() const;
+	void CreateBuffer(int width, int height);
+	uint64_t GetTextureBuffer() const;
 };

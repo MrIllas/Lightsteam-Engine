@@ -11,18 +11,25 @@
 #include "LSUUID.h"
 
 static Shader* baseShader;
-Shader* ShaderManager::BaseShader() { return baseShader; }
+Shader* ShaderManager::BaseShader()
+{
+	return baseShader;
+}
 
 static Shader* debugShader;
-Shader* ShaderManager::DebugShader() { return debugShader; }
+Shader* ShaderManager::DebugShader()
+{
+	return debugShader;
+}
 
 void ShaderManager::Init(bool player)
 {
-    if (player) {
-        auto program = Shader::LoadProgram("Shaders/Base.lssbin");
-        baseShader = new Shader(std::move(program), "Lightsteam basic");
-        return;
-    }
+	if (player)
+	{
+		auto program = Shader::LoadProgram("Shaders/Base.lssbin");
+		baseShader = new Shader(std::move(program), "Lightsteam basic");
+		return;
+	}
 	LOG(LOG_TYPE::ATTENTION, "Compiling In-Engine shaders.");
 
 	baseShader = new Shader(InEngineShaders::baseFragment,
@@ -32,7 +39,6 @@ void ShaderManager::Init(bool player)
 	debugShader = new Shader(InEngineShaders::debugFragment,
 		InEngineShaders::debugVertex,
 		"Lightsteam debug");
-
 }
 
 void ShaderManager::Shutdown()
@@ -65,54 +71,65 @@ bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text
 	return WriteShaderFile(resource->GetAssetsFile(), text.data(), text.size());
 }
 
-namespace {
-bool SaveProgram(ResourceShader* resource, const Shader& shader)
+namespace
 {
-    std::string path = std::string(PROJECT_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
-    auto bytes = shader.GetBinary();
-    if (!WriteShaderFile(path,bytes.data(),bytes.size())) return false;
-    resource->SetProjectFile(path);
-    resource->binaryFormat = ShaderManager::VulkanFormat;
-    resource->SetName(shader.name);
-    resource->SetVersion(LS_UUID::Generate());
-    return true;
-}
+	bool SaveProgram(ResourceShader* resource, const Shader& shader)
+	{
+		std::string path = std::string(PROJECT_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
+		auto bytes = shader.GetBinary();
+		if (!WriteShaderFile(path, bytes.data(), bytes.size())) return false;
+		resource->SetProjectFile(path);
+		resource->binaryFormat = ShaderManager::VulkanFormat;
+		resource->SetName(shader.name);
+		resource->SetVersion(LS_UUID::Generate());
+		return true;
+	}
 }
 
 bool ShaderManager::ImportToProject(ResourceShader* resource)
 {
-    try {
-        auto path = resource->GetAssetsFile();
-        auto name = ProjectManager::GetFilename(path);
-        if (auto shader = resource->GetShader()) {
-            shader->Recompile(path.c_str(),name);
-            return !SaveProgram(resource,*shader);
-        }
-        Shader shader(path.c_str(),name);
-        return !SaveProgram(resource,shader);
-    } catch (const std::exception& e) {
-        LOG(LOG_TYPE::ERRO, "Shader compilation failed: %s",e.what());
-        return true;
-    }
+	try
+	{
+		auto path = resource->GetAssetsFile();
+		auto name = ProjectManager::GetFilename(path);
+		if (auto shader = resource->GetShader())
+		{
+			shader->Recompile(path.c_str(), name);
+			return !SaveProgram(resource, *shader);
+		}
+		Shader shader(path.c_str(), name);
+		return !SaveProgram(resource, shader);
+	}
+	catch (const std::exception& e)
+	{
+		LOG(LOG_TYPE::ERRO, "Shader compilation failed: %s", e.what());
+		return true;
+	}
 }
 
 Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 {
-    if (auto shader = resource->GetShader()) return shader;
-    if (resource->GetAssetsFile().empty()) {
-        auto program = Shader::LoadProgram(resource->GetProjectFile());
-        resource->SetShader(new Shader(std::move(program), resource->GetName()));
-        return resource->GetShader();
-    }
-    try {
-        auto cache = resource->GetProjectFile();
-        auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(),resource->GetName(),cache);
-        if (resource->binaryFormat != VulkanFormat || !shader->LoadedCache())
-            SaveProgram(resource,*shader);
-        resource->SetShader(shader.release());
-        return resource->GetShader();
-    } catch (const std::exception& e) {
-        LOG(LOG_TYPE::ERRO, "Could not load shader: %s",e.what());
-        return nullptr;
-    }
+	if (auto shader = resource->GetShader()) return shader;
+	if (resource->GetAssetsFile().empty())
+	{
+		auto program = Shader::LoadProgram(resource->GetProjectFile());
+		resource->SetShader(new Shader(std::move(program), resource->GetName()));
+		return resource->GetShader();
+	}
+	try
+	{
+		auto cache = resource->GetProjectFile();
+		auto shader = std::make_unique<Shader>(resource->GetAssetsFile().c_str(), resource->GetName(), cache);
+		if (resource->binaryFormat != VulkanFormat || !shader->LoadedCache())
+		{
+			SaveProgram(resource, *shader);
+		}
+		resource->SetShader(shader.release());
+		return resource->GetShader();
+	}
+	catch (const std::exception& e)
+	{
+		LOG(LOG_TYPE::ERRO, "Could not load shader: %s", e.what());
+		return nullptr;
+	}
 }

@@ -17,7 +17,7 @@ public:
 	~ComponentMeshRenderer() override;
 
 	void Update() override;
-    bool Bounds(float4x4& pose, AABB& box, const float4x4* supplied=nullptr) const;
+	bool Bounds(float4x4& pose, AABB& box, const float4x4* supplied = nullptr) const;
 
 	void UpdateGUI() override;
 
@@ -42,4 +42,3 @@ private:
 
 	float normalsMagnitude;
 };
-

@@ -27,4 +27,3 @@ private:
 	Material* material = nullptr;
 	std::vector<ComponentMaterial*>* componentRef = nullptr;
 };
-

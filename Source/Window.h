@@ -1,6 +1,6 @@
 #pragma once
 
-//#include "ImGui/imgui.h"
+// #include "ImGui/imgui.h"
 #include "ImGuiUtilities.h"
 
 #include <string>
@@ -8,7 +8,7 @@
 class Window
 {
 public:
-	Window(bool enabled = false) 
+	Window(bool enabled = false)
 	{
 		name = "NONE";
 		this->enabled = enabled;
@@ -17,7 +17,7 @@ public:
 
 	virtual void Start() {};
 
-	virtual void Update(){};
+	virtual void Update() {};
 
 	virtual void DrawOptions() { ImGui::EmptyWindowOptions(); }
 
@@ -32,7 +32,6 @@ public:
 	virtual const char* SettingsKey() const { return name.c_str(); }
 
 public:
-
 	bool enabled = false;
 
 	// Closed temporarily behind a maximized panel. See PanelMaximizer.
@@ -42,6 +41,4 @@ public:
 	bool keepFocus = false;
 
 	std::string name = "EmptyWindow";
-
 };
-

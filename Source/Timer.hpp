@@ -7,7 +7,6 @@
 class Timer
 {
 private:
-
 	Uint64 mStartTicks = 0;
 	Uint64 mElapsedTicks = 0;
 	float mDeltaTime = 0;
@@ -15,64 +14,29 @@ private:
 	Uint64 lastTime = 0;
 
 public:
-
-	Timer()
-	{
-		Reset();
-		mTimeScale = 1.0f;
-	}
+	Timer();
 
 	~Timer()
 	{
 	}
 
-	void Reset()
-	{
-		mStartTicks = SDL_GetTicks();
-		mElapsedTicks = 0;
-		mDeltaTime = 0.0f;
-	}
+	void Reset();
 
-	float getDeltaTime()
-	{
-		Update();
-		return mDeltaTime;
-	}
+	float GetDeltaTime();
 
-	void setTimeScale(float t)
+	void SetTimeScale(float t)
 	{
 		mTimeScale = t;
 	}
 
-	float getTimeScale()
+	float GetTimeScale()
 	{
 		return mTimeScale;
 	}
 
-	float getExecuteTime(bool second = false)
-	{
-		if (second)
-		{
-			return static_cast<float>(SDL_GetTicks() / 1000);
-		}
+	float GetExecuteTime(bool second = false);
 
-		return static_cast<float>(SDL_GetTicks());
-	}
-
-	float Update()
-	{
-		// frame2frame = tiempo que tarda entre ultimo frame hasta este frame en ms
-		const Uint64 now = SDL_GetTicks();
-		const float frameTime = static_cast<float>(now - lastTime);
-		// Reseteamos el ultimo frame para que sea este
-		lastTime = now;
-		// mElapsedTicks = tiempo que ha pasado desde ultimo reset en ms
-		mElapsedTicks = now - mStartTicks;
-		// mElapsedTicks = tiempo que ha pasado desde ultimo reset en segundo
-		mDeltaTime = static_cast<float>(mElapsedTicks) * 0.001f;
-		// retornar frame2frame en segundo
-		return (frameTime * 0.001f);
-	}
+	float Update();
 };
 
 #endif

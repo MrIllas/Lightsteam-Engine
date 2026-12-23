@@ -2,7 +2,7 @@
 
 #include "TextureImporter.h"
 
-//#include "Mesh.h"
+// #include "Mesh.h"
 #include "Graphics.h"
 
 #include "MathGeoLib/include/Math/float2.h"
@@ -26,19 +26,10 @@ enum Debug_Normals
 	BOTH
 };
 
-struct Vertex {
-	Vertex()
-	{
-		this->position = float3(0, 0, 0);
-		this->normal = float3(0, 0, 0);
-		this->texCoords = float2(0, 0);
-	}
-	Vertex(float3 position, float3 normal, float2 texCoord)
-	{
-		this->position = position;
-		this->normal = normal;
-		this->texCoords = texCoord;
-	}
+struct Vertex
+{
+	Vertex();
+	Vertex(float3 position, float3 normal, float2 texCoord);
 
 	float3 position;
 	float3 normal;
@@ -98,15 +89,15 @@ public:
 private:
 	Graphics::Handle geometry = 0;
 
-	//Vertex normals
+	// Vertex normals
 	Graphics::Handle vertexNormals = 0;
 	std::vector<float3> vNormals;
 
-	//Face normals
+	// Face normals
 	Graphics::Handle faceNormals = 0;
 	std::vector<float3> fNormals;
 
-	//Bounding box
+	// Bounding box
 	Graphics::Handle bounds = 0;
 	std::vector<float3> bBox;
 
@@ -115,4 +106,3 @@ private:
 
 	float time;
 };
-

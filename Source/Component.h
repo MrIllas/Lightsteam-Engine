@@ -15,20 +15,7 @@ enum CO_TYPE
 	LAST
 };
 
-inline const char* ComponentTypeToString(CO_TYPE type)
-{
-	switch (type)
-	{
-		case TRANSFORM:   return "Transform";
-		case MESH_RENDERER:   return "Mesh Renderer";
-		case MATERIAL: return "Material";
-		case CAMERA: return "Camera";
-		case TESTING: return "Testing";
-		case SCRIPT: return "Script";
-		case COLLIDERS: return "Colliders";
-		default: return "Unknown";
-	}
-}
+const char* ComponentTypeToString(CO_TYPE type);
 
 class GameObject;
 
@@ -58,7 +45,6 @@ public:
 	CO_TYPE type;
 	bool active;
 	bool deleteQueue;
-	
+
 	GameObject* owner = nullptr;
 };
-

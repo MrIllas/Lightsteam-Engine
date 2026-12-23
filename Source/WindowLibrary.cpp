@@ -87,7 +87,10 @@ void WindowLibrary::Update()
 
 		if (dropFolder)
 		{
-			for (auto& move : dragged) move.destination = dropFolder;
+			for (auto& move : dragged)
+			{
+				move.destination = dropFolder;
+			}
 			moveError = ApplyMoves(dragged);
 			if (!moveError.empty()) ImGui::OpenPopup("Cannot move assets");
 			dropFolder = nullptr;
@@ -106,10 +109,12 @@ void WindowLibrary::Update()
 			ImGui::PushTextWrapPos(420);
 			ImGui::TextUnformatted(moveError.c_str());
 			ImGui::PopTextWrapPos();
-			
-			if (ImGui::Button("OK")) 
+
+			if (ImGui::Button("OK"))
+			{
 				ImGui::CloseCurrentPopup();
-			
+			}
+
 			ImGui::EndPopup();
 		}
 	}
@@ -129,40 +134,40 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 {
 	switch (ModuleResources::GetResourceType(item.extension))
 	{
-	case RESOURCE_TYPE::SCRIPT:   
-		return FileType::Script;
+		case RESOURCE_TYPE::SCRIPT:
+			return FileType::Script;
 
-	case RESOURCE_TYPE::JSON_DOCUMENT:
-		return FileType::Json;
+		case RESOURCE_TYPE::JSON_DOCUMENT:
+			return FileType::Json;
 
-	case RESOURCE_TYPE::PLAIN_TEXT:
-		return FileType::PlainText;
+		case RESOURCE_TYPE::PLAIN_TEXT:
+			return FileType::PlainText;
 
-	case RESOURCE_TYPE::MARKDOWN:
-		return FileType::Markdown;
+		case RESOURCE_TYPE::MARKDOWN:
+			return FileType::Markdown;
 
-	case RESOURCE_TYPE::MATERIAL: 
-		return FileType::Material;
+		case RESOURCE_TYPE::MATERIAL:
+			return FileType::Material;
 
-	case RESOURCE_TYPE::SHADER:   
-		return FileType::Shader;
+		case RESOURCE_TYPE::SHADER:
+			return FileType::Shader;
 
-	case RESOURCE_TYPE::MODEL:    
-		return FileType::Model;
+		case RESOURCE_TYPE::MODEL:
+			return FileType::Model;
 
-	case RESOURCE_TYPE::MESH:     
-		return FileType::Mesh;
+		case RESOURCE_TYPE::MESH:
+			return FileType::Mesh;
 
-	case RESOURCE_TYPE::TEXTURE:  
-		return FileType::Texture;
+		case RESOURCE_TYPE::TEXTURE:
+			return FileType::Texture;
 
-	case RESOURCE_TYPE::SCENE:    
-		return FileType::Scene;
-	case RESOURCE_TYPE::PREFAB:
-		return FileType::Prefab;
+		case RESOURCE_TYPE::SCENE:
+			return FileType::Scene;
+		case RESOURCE_TYPE::PREFAB:
+			return FileType::Prefab;
 
-	default:                      
-		return FileType::Unknown;
+		default:
+			return FileType::Unknown;
 	}
 }
 
@@ -170,71 +175,57 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 {
 	switch (type)
 	{
-	case FileType::Background:
-		return
-		{
-			.canCreate = true
-		};
+		case FileType::Background:
+			return {
+				.canCreate = true};
 
-	case FileType::Folder:
-		return 
-		{ .canOpen = true, 
-			.canCreate = true, 
-			.canRename = true, 
-			.canDrag = true 
-		};
+		case FileType::Folder:
+			return {.canOpen = true,
+				.canCreate = true,
+				.canRename = true,
+				.canDrag = true};
 
-	case FileType::Script:
-		return 
-		{ .icon = "Library.CSharp", 
-			.canOpen = true, 
-			.canRename = true, 
-			.canDelete = true, 
-			.canDrag = true 
-		};
+		case FileType::Script:
+			return {.icon = "Library.CSharp",
+				.canOpen = true,
+				.canRename = true,
+				.canDelete = true,
+				.canDrag = true};
 
-	case FileType::Prefab:
-	case FileType::Json:
-	case FileType::PlainText:
-	case FileType::Markdown:
-	case FileType::Shader:
-		return 
-		{ 
-			.canOpen = true, 
-			.canRename = true, 
-			.canDelete = true, 
-			.canDrag = true 
-		};
+		case FileType::Prefab:
+		case FileType::Json:
+		case FileType::PlainText:
+		case FileType::Markdown:
+		case FileType::Shader:
+			return {
+				.canOpen = true,
+				.canRename = true,
+				.canDelete = true,
+				.canDrag = true};
 
-	case FileType::Model:
-		return 
-		{ 
-			.canRename = true, 
-			.canDelete = true, 
-			.canExpand = true, 
-			.canDrag = true 
-		};
+		case FileType::Model:
+			return {
+				.canRename = true,
+				.canDelete = true,
+				.canExpand = true,
+				.canDrag = true};
 
-	case FileType::Material:
-		return 
-		{ 
-			.icon = "Library.Material", 
-			.canRename = true, 
-			.canDelete = true, 
-			.canDrag = true 
-		};
+		case FileType::Material:
+			return {
+				.icon = "Library.Material",
+				.canRename = true,
+				.canDelete = true,
+				.canDrag = true};
 
-	case FileType::Mesh:
-	case FileType::Texture:
-	case FileType::Scene:
+		case FileType::Mesh:
+		case FileType::Texture:
+		case FileType::Scene:
 
-	case FileType::Unknown:
-		return 
-		{ 
-			.canRename = true, 
-			.canDelete = true, 
-			.canDrag = true 
-		};
+		case FileType::Unknown:
+			return {
+				.canRename = true,
+				.canDelete = true,
+				.canDrag = true};
 	}
 	return {};
 }
@@ -259,15 +250,18 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 void WindowLibrary::SynchronizeScripts()
 {
 	if (currentFolder->ReadOnly()) return;
-	const auto& project = Authoring::project();
-	if (!gridDirty && scriptVersion == project.version()) 
+	const auto& project = Authoring::GetProject();
+	if (!gridDirty && scriptVersion == project.Version())
+	{
 		return;
-	
-	scriptVersion = project.version();
-	const auto& scripts = project.buffers();
+	}
+
+	scriptVersion = project.Version();
+	const auto& scripts = project.Buffers();
 
 	// Keep script files in sync without invalidating the resource manager's cached non-script items.
-	std::erase_if(currentFolder->projectItem, [&](ProjectItem* item) {
+	std::erase_if(currentFolder->projectItem, [&](ProjectItem* item)
+	{
 		if (GetFileType(*item) != FileType::Script || scripts.contains(item->path)) return false;
 		selected.erase(item->path);
 		gridDirty = true;
@@ -277,9 +271,11 @@ void WindowLibrary::SynchronizeScripts()
 
 	std::vector<std::string> paths;
 
-	for (const auto& [path, document] : scripts) 
+	for (const auto& [path, document] : scripts)
+	{
 		paths.push_back(path);
-	
+	}
+
 	if (scannedScripts != paths)
 	{
 		ProjectManager::FolderSystemUpdate(currentFolder);
@@ -293,23 +289,23 @@ void WindowLibrary::OpenEntry(const Entry& entry)
 	if (entry.folder.ReadOnly() && entry.type != FileType::Folder) return;
 	switch (entry.type)
 	{
-	case FileType::Folder:
-		nextFolder = &entry.folder;
-		break;
-	case FileType::Script:
-		ScriptUI::open(entry.Path());
-		break;
-	case FileType::Prefab:
-		PrefabEditor::open(entry.item->resUuid);
-		break;
-	case FileType::Json:
-	case FileType::PlainText:
-	case FileType::Markdown:
-		EditorProperties::Instance()->codeEditor->OpenDocument(entry.Path());
-		break;
-	case FileType::Shader:
-		EditorProperties::Instance()->codeEditor->OpenShader(entry.item->resUuid);
-		break;
+		case FileType::Folder:
+			nextFolder = &entry.folder;
+			break;
+		case FileType::Script:
+			ScriptUI::Open(entry.Path());
+			break;
+		case FileType::Prefab:
+			PrefabEditor::Open(entry.item->resUuid);
+			break;
+		case FileType::Json:
+		case FileType::PlainText:
+		case FileType::Markdown:
+			EditorProperties::Instance()->codeEditor->OpenDocument(entry.Path());
+			break;
+		case FileType::Shader:
+			EditorProperties::Instance()->codeEditor->OpenShader(entry.item->resUuid);
+			break;
 	}
 }
 
@@ -317,8 +313,10 @@ Resource* WindowLibrary::FindResource(const ProjectItem& item) const
 {
 	const auto it = resInstance->resources.find(item.resUuid);
 	if (it == resInstance->resources.end() || !it->second || it->second->GetAssetsFile() != item.path)
+	{
 		return nullptr;
-	
+	}
+
 	return it->second;
 }
 
@@ -326,7 +324,9 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 {
 	Resource* resource = FindResource(*item);
 	if (!resource)
+	{
 		return;
+	}
 
 	if ((resource->GetType() == RESOURCE_TYPE::SHADER || IsEditorDocument(resource->GetType())) &&
 		!EditorProperties::Instance()->codeEditor->PrepareDeleteDocument(item->path)) return;
@@ -376,14 +376,14 @@ void WindowLibrary::RenameDialog()
 	if (!ImGui::BeginPopupModal("Rename", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
 
 	ImGui::TextUnformatted(rename.path.c_str());
-	
+
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	ImGui::SetNextItemWidth(300);
 	const bool enter = ImGui::InputText("##name", &rename.name,
 		ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_EnterReturnsTrue);
-	
+
 	if (ImGui::IsItemEdited()) rename.error.clear();
-	
+
 	if (!rename.suffix.empty())
 	{
 		ImGui::SameLine();
@@ -400,8 +400,8 @@ void WindowLibrary::RenameDialog()
 	ImGui::BeginDisabled(!valid);
 	if (ImGui::Button("Rename") || (valid && enter))
 	{
-		LibraryFiles::Move change{ rename.parent, rename.path, rename.parent, filename };
-		rename.error = change.source == change.Target() ? "" : ApplyMoves({ change });
+		LibraryFiles::Move change{rename.parent, rename.path, rename.parent, filename};
+		rename.error = change.source == change.Target() ? "" : ApplyMoves({change});
 		if (rename.error.empty()) ImGui::CloseCurrentPopup();
 	}
 	ImGui::EndDisabled();
@@ -410,10 +410,21 @@ void WindowLibrary::RenameDialog()
 
 std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& moves, bool background)
 {
-	if (ScriptUI::scene().Playing()) return "Stop Play before moving assets.";
-	try {
-		if (ProjectHistory::current) for (auto& move:moves) ProjectHistory::current->Protect(move.source);
-	} catch (const std::exception& e) { return e.what(); }
+	if (ScriptUI::Scene().Playing()) return "Stop Play before moving assets.";
+	try
+	{
+		if (ProjectHistory::current)
+		{
+			for (auto& move : moves)
+			{
+				ProjectHistory::current->Protect(move.source);
+			}
+		}
+	}
+	catch (const std::exception& e)
+	{
+		return e.what();
+	}
 	const auto error = LibraryFiles::Apply(moves, *resInstance);
 	if (!error.empty()) return error;
 
@@ -422,9 +433,9 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 	for (const auto& move : moves)
 	{
 		EditorProperties::Instance()->codeEditor->AssetMoved(move.source, move.Target(), background);
-        if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
+		if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
 	}
-    if (!background) revealCurrent = true;
+	if (!background) revealCurrent = true;
 	return {};
 }
 
@@ -449,20 +460,24 @@ void WindowLibrary::RightClickMenu(const Entry& entry)
 	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);
 	if (options.canCreate) DrawNewMenu(entry.folder);
 	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
+	{
 		gridDirty = true;
+	}
 
 	if (options.canOpen || options.canCreate || options.canExpand) ImGui::Separator();
 	DrawPathActions(entry);
 
 	const bool renameable = options.canRename && (entry.item || entry.folder.parent);
 	if (renameable || options.canDelete) ImGui::Separator();
-	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::scene().Playing()))
+	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::Scene().Playing()))
+	{
 		BeginRename(entry);
+	}
 
 	if (options.canDelete)
 	{
 		const bool script = entry.type == FileType::Script;
-		const bool canDelete = !ScriptUI::scene().Playing() && (script || FindResource(*entry.item));
+		const bool canDelete = !ScriptUI::Scene().Playing() && (script || FindResource(*entry.item));
 		if (ImGui::MenuItem(script ? "Delete..." : "Delete", nullptr, false, canDelete))
 		{
 			pendingDelete = entry.item;
@@ -502,11 +517,13 @@ void WindowLibrary::DrawPathActions(const Entry& entry)
 
 	try
 	{
-		auto path = std::filesystem::absolute(Projects::fromUtf8(entry.Path()));
+		auto path = std::filesystem::absolute(Projects::FromUtf8(entry.Path()));
 		path.make_preferred();
-		if (copy) ImGui::SetClipboardText(Projects::utf8(path).c_str());
+		if (copy) ImGui::SetClipboardText(Projects::Utf8(path).c_str());
 		if (show && !ShowInExplorer(path, entry.type != FileType::Background))
+		{
 			LOG(LOG_TYPE::ERRO, "Could not show '%s' in Explorer.", entry.Path().c_str());
+		}
 	}
 	catch (const std::exception& error)
 	{
@@ -528,19 +545,33 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	if (!open) return;
 
 	if (ImGui::MenuItem("Folder"))
-		newFileData = { FileType::Folder, &folder, "New Folder", true };
+	{
+		newFileData = {FileType::Folder, &folder, "New Folder", true};
+	}
 	if (ImGui::MenuItem("Behaviour..."))
-		ScriptUI::newBehaviour(folder.path);
+	{
+		ScriptUI::NewBehaviour(folder.path);
+	}
 	if (ImGui::MenuItem("Material"))
-		newFileData = { FileType::Material, &folder, "NewMaterialFile", true };
+	{
+		newFileData = {FileType::Material, &folder, "NewMaterialFile", true};
+	}
 	if (ImGui::MenuItem("Shader"))
-		newFileData = { FileType::Shader, &folder, "NewShaderFile", true };
+	{
+		newFileData = {FileType::Shader, &folder, "NewShaderFile", true};
+	}
 	if (ImGui::MenuItem("Markdown"))
-		newFileData = { FileType::Markdown, &folder, "New Document", true };
+	{
+		newFileData = {FileType::Markdown, &folder, "New Document", true};
+	}
 	if (ImGui::MenuItem("Text File"))
-		newFileData = { FileType::PlainText, &folder, "New Text File", true };
+	{
+		newFileData = {FileType::PlainText, &folder, "New Text File", true};
+	}
 	if (ImGui::MenuItem("JSON File"))
-		newFileData = { FileType::Json, &folder, "New JSON File", true };
+	{
+		newFileData = {FileType::Json, &folder, "New JSON File", true};
+	}
 
 	ImGui::EndMenu();
 }
@@ -559,12 +590,12 @@ void WindowLibrary::PopUpFileName()
 	const char* extension = "";
 	switch (newFileData.type)
 	{
-	case FileType::Json: extension = ".json"; break;
-	case FileType::PlainText: extension = ".txt"; break;
-	case FileType::Markdown: extension = ".md"; break;
-	case FileType::Shader: extension = ".shader"; break;
-	case FileType::Material: extension = ".material"; break;
-	default: break;
+		case FileType::Json: extension = ".json"; break;
+		case FileType::PlainText: extension = ".txt"; break;
+		case FileType::Markdown: extension = ".md"; break;
+		case FileType::Shader: extension = ".shader"; break;
+		case FileType::Material: extension = ".material"; break;
+		default: break;
 	}
 	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();

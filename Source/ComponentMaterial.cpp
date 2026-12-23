@@ -29,71 +29,93 @@ void ComponentMaterial::Isolate()
 
 void ComponentMaterial::CopyRuntime(Material& source)
 {
-    auto copy = std::make_unique<Material>();
-    nlohmann::JsonData data;
-    data.SetString("Name", source.name);
-    data.SetString("UUID", source.uuid);
-    if (auto shader=source.GetShader()) data.SetString("Shader Uuid",source.missingShader.empty()?shader->uuid:source.missingShader);
-    data.data["Uniforms"]=source.SerializedUniforms();
-    copy->Load(data);
-    if (isolated) delete material;
-    else if (material) {
-        auto original=resInstance->Find<ResourceMaterial>(material->uuid.c_str());
-        if (!original) throw std::runtime_error("Missing runtime material source.");
-        original->RemoveMaterialFromComponent(this);
-    }
-    material=copy.release();
-    isolated=true;
-    missingMaterial.clear();
+	auto copy = std::make_unique<Material>();
+	nlohmann::JsonData data;
+	data.SetString("Name", source.name);
+	data.SetString("UUID", source.uuid);
+	if (auto shader = source.GetShader()) data.SetString("Shader Uuid", source.missingShader.empty() ? shader->uuid : source.missingShader);
+	data.data["Uniforms"] = source.SerializedUniforms();
+	copy->Load(data);
+	if (isolated) delete material;
+	else if (material)
+	{
+		auto original = resInstance->Find<ResourceMaterial>(material->uuid.c_str());
+		if (!original) throw std::runtime_error("Missing runtime material source.");
+		original->RemoveMaterialFromComponent(this);
+	}
+	material = copy.release();
+	isolated = true;
+	missingMaterial.clear();
 }
 
 ComponentMaterial::~ComponentMaterial()
 {
-	if (isolated) { delete material; return; }
+	if (isolated)
+	{
+		delete material;
+		return;
+	}
 	if (!material) return;
-    if (auto* r=resInstance->Find<ResourceMaterial>(material->uuid.c_str()))
-        r->RemoveMaterialFromComponent(this);
+	if (auto* r = resInstance->Find<ResourceMaterial>(material->uuid.c_str()))
+	{
+		r->RemoveMaterialFromComponent(this);
+	}
 }
 
 void ComponentMaterial::Init()
 {
-	//resInstance = ResourceProperties::Instance();
+	// resInstance = ResourceProperties::Instance();
 }
 
 void ComponentMaterial::Update()
 {
-
 }
 
 #pragma region GUI Related
 static void AssignShader(ResourceShader* resource, Material* material)
 {
-    try { resource->SetShaderToMat(material); }
-    catch (const std::exception& e) { LOG(LOG_TYPE::ERRO,"Could not assign shader '%s': %s",resource->GetName().c_str(),e.what()); }
+	try
+	{
+		resource->SetShaderToMat(material);
+	}
+	catch (const std::exception& e)
+	{
+		LOG(LOG_TYPE::ERRO, "Could not assign shader '%s': %s", resource->GetName().c_str(), e.what());
+	}
 }
 
 void ComponentMaterial::UpdateGUI()
 {
-	if (!material && !missingMaterial.empty()) {
-		ImGui::TextWrapped("Missing Material: %s",missingMaterial.c_str());
-        if (auto* restored=resInstance->Find<ResourceMaterial>(missingMaterial.c_str()); restored && !isolated) {
-            if (ImGui::SmallButton("Retry material")) {
-                try {
-                    restored->ImportFromProject(this);
-                    if (material) missingMaterial.clear();
-                } catch (const std::exception& e) { LOG(LOG_TYPE::ERRO,"Could not restore material: %s",e.what()); }
-            }
-            ImGui::SameLine();
-        }
+	if (!material && !missingMaterial.empty())
+	{
+		ImGui::TextWrapped("Missing Material: %s", missingMaterial.c_str());
+		if (auto* restored = resInstance->Find<ResourceMaterial>(missingMaterial.c_str()); restored && !isolated)
+		{
+			if (ImGui::SmallButton("Retry material"))
+			{
+				try
+				{
+					restored->ImportFromProject(this);
+					if (material) missingMaterial.clear();
+				}
+				catch (const std::exception& e)
+				{
+					LOG(LOG_TYPE::ERRO, "Could not restore material: %s", e.what());
+				}
+			}
+			ImGui::SameLine();
+		}
 		if (ImGui::SmallButton("Clear missing material")) missingMaterial.clear();
 	}
 	UpdateDragDrop();
-	if (material && !material->missingShader.empty()) {
-		ImGui::TextWrapped("Missing Shader: %s",material->missingShader.c_str());
-        if (auto* restored=ResourceProperties::Instance()->Find<ResourceShader>(material->missingShader.c_str())) {
-            if (ImGui::SmallButton("Retry shader")) AssignShader(restored,material);
-            ImGui::SameLine();
-        }
+	if (material && !material->missingShader.empty())
+	{
+		ImGui::TextWrapped("Missing Shader: %s", material->missingShader.c_str());
+		if (auto* restored = ResourceProperties::Instance()->Find<ResourceShader>(material->missingShader.c_str()))
+		{
+			if (ImGui::SmallButton("Retry shader")) AssignShader(restored, material);
+			ImGui::SameLine();
+		}
 		if (ImGui::SmallButton("Clear missing shader")) material->SetShader(ShaderManager::BaseShader());
 	}
 	ShaderSelectorCombo();
@@ -105,7 +127,7 @@ void ComponentMaterial::UpdateDragDrop()
 {
 	std::string btnTxt = "EMPTY";
 
-	ImGui::Button(material == nullptr ? btnTxt.c_str() : material->name.c_str(), { 50, 50 });
+	ImGui::Button(material == nullptr ? btnTxt.c_str() : material->name.c_str(), {50, 50});
 
 	if (ImGui::BeginDragDropTarget())
 	{
@@ -113,15 +135,17 @@ void ComponentMaterial::UpdateDragDrop()
 		{
 			if (auto* res = resInstance->Find<ResourceMaterial>(static_cast<const char*>(payload->Data)))
 			{
-                if (!isolated && (!material || res->GetMaterial()!=material)) {
-                    auto* previous=material?resInstance->Find<ResourceMaterial>(material->uuid.c_str()):nullptr;
-                    if (res->GetMaterial()) res->SetMaterialToComponent(this);
-                    else res->ImportFromProject(this);
-                    if (material && material==res->GetMaterial()) {
-                        missingMaterial.clear();
-                        if (previous) previous->RemoveMaterialFromComponent(this);
-                    }
-                }
+				if (!isolated && (!material || res->GetMaterial() != material))
+				{
+					auto* previous = material ? resInstance->Find<ResourceMaterial>(material->uuid.c_str()) : nullptr;
+					if (res->GetMaterial()) res->SetMaterialToComponent(this);
+					else res->ImportFromProject(this);
+					if (material && material == res->GetMaterial())
+					{
+						missingMaterial.clear();
+						if (previous) previous->RemoveMaterialFromComponent(this);
+					}
+				}
 			}
 		}
 		ImGui::EndDragDropTarget();
@@ -130,7 +154,7 @@ void ComponentMaterial::UpdateDragDrop()
 
 void ComponentMaterial::ShaderSelectorCombo()
 {
-	if (this->material == nullptr)return;
+	if (this->material == nullptr) return;
 
 	std::string strSelected = "Select a shader";
 	if (material->GetShader() != nullptr) strSelected = material->GetShader()->name;
@@ -150,7 +174,7 @@ void ComponentMaterial::ShaderSelectorCombo()
 			aux += shaderPool[i]->GetUUID();
 			if (ImGui::Selectable(aux.c_str()))
 			{
-				AssignShader(shaderPool[i],material);
+				AssignShader(shaderPool[i], material);
 			}
 		}
 
@@ -161,16 +185,16 @@ void ComponentMaterial::ShaderSelectorCombo()
 void ComponentMaterial::ShaderCustomGUI()
 {
 	if (this->material == nullptr || this->material->GetShader() == nullptr) return;
-	
-	//Save Material button
+
+	// Save Material button
 	if (ImGui::Button("Save"))
 	{
-		ResourceMaterial* res = (ResourceMaterial*) ResourceProperties::Instance()->resources.at(this->material->uuid);
+		ResourceMaterial* res = (ResourceMaterial*)ResourceProperties::Instance()->resources.at(this->material->uuid);
 		this->material->Save(res->GetProjectFile());
 		this->material->Save(res->GetAssetsFile());
 	}
 
-	//Custom Shader properties
+	// Custom Shader properties
 	for (int i = 0; i < material->uniforms.size(); ++i)
 	{
 		if (material->uniforms[i] == nullptr) continue;
@@ -185,8 +209,10 @@ void ComponentMaterial::ShaderCustomGUI()
 nlohmann::ordered_json ComponentMaterial::SaveUnique(nlohmann::JsonData data)
 {
 	if (material != nullptr)
+	{
 		data.SetString("Material Uuid", material->uuid);
-	else if (!missingMaterial.empty()) data.SetString("Material Uuid",missingMaterial);
+	}
+	else if (!missingMaterial.empty()) data.SetString("Material Uuid", missingMaterial);
 
 	return data.data;
 }
@@ -194,20 +220,21 @@ nlohmann::ordered_json ComponentMaterial::SaveUnique(nlohmann::JsonData data)
 void ComponentMaterial::LoadUnique(nlohmann::JsonData data)
 {
 	std::string materialUuid = data.GetString("Material Uuid");
-    auto* res=resInstance->Find<ResourceMaterial>(materialUuid.c_str());
-	if (!res) missingMaterial=materialUuid;
+	auto* res = resInstance->Find<ResourceMaterial>(materialUuid.c_str());
+	if (!res) missingMaterial = materialUuid;
 	if (res != nullptr)
 	{
 		if (res->GetMaterial() == nullptr)
-			{ res->ImportFromProject(this); if (!material) missingMaterial=materialUuid; }
+		{
+			res->ImportFromProject(this);
+			if (!material) missingMaterial = materialUuid;
+		}
 		else
 		{
 			res->SetMaterialToComponent(this);
 			/*this->material = res->material;
 			res->IncreaseRC();*/
 		}
-			
 	}
-	
 }
 #pragma endregion

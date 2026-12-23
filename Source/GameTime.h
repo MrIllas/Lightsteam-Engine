@@ -5,13 +5,14 @@
 struct GameTime
 {
 	static float RenderTime();
-    static void SampleRenderTime();
-    struct PreviewTime {
-        explicit PreviewTime(float seconds);
-        ~PreviewTime();
-        float saved;
-    };
-    static void Play();
+	static void SampleRenderTime();
+	struct PreviewTime
+	{
+		explicit PreviewTime(float seconds);
+		~PreviewTime();
+		float saved;
+	};
+	static void Play();
 	static void Stop();
 
 	static void Pause();
@@ -29,14 +30,15 @@ struct GameTime
 	static float GetGameTimeSinceStart();
 	static float GetGameTimeDeltaTime();
 	static float GetDeltaTime();
+
 private:
-	//Flags
+	// Flags
 	static bool isStopped;
 	static bool isPaused;
 
 	static float frameCount;
 	static float timeScale;
-	static float GameTimeSinceStart;
-	static float GameTimeDeltaTime;
+	static float gameTimeSinceStart;
+	static float gameTimeDeltaTime;
 	static float deltaTime;
 };

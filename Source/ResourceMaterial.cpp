@@ -13,7 +13,6 @@ ResourceMaterial::ResourceMaterial(std::string uuid) : Resource(uuid, RESOURCE_T
 
 ResourceMaterial::~ResourceMaterial()
 {
-
 }
 
 void ResourceMaterial::CleanInstance()
@@ -36,7 +35,7 @@ void ResourceMaterial::PlanDelete()
 	if (componentRef == nullptr) return;
 	for (int i = 0; i < componentRef->size(); ++i)
 	{
-		componentRef->at(i)->missingMaterial=uuid;
+		componentRef->at(i)->missingMaterial = uuid;
 		componentRef->at(i)->material = nullptr;
 		componentRef->at(i) = nullptr;
 	}
@@ -70,21 +69,26 @@ void ResourceMaterial::ImportToProject(Material* material)
 			return;
 		}
 	}
-    std::unique_ptr<Material> staged(material);
-    if (!staged) {
-        staged=std::make_unique<Material>(name);
-        staged->SetDefaultShader(nullptr);
-    }
-    staged->uuid=uuid;
-    staged->Save(projectDir);
-    staged->Save(assetsFile);
-    SetProjectFile(projectDir);
+	std::unique_ptr<Material> staged(material);
+	if (!staged)
+	{
+		staged = std::make_unique<Material>(name);
+		staged->SetDefaultShader(nullptr);
+	}
+	staged->uuid = uuid;
+	staged->Save(projectDir);
+	staged->Save(assetsFile);
+	SetProjectFile(projectDir);
 }
 
 void ResourceMaterial::ImportFromProject(ComponentMaterial* component)
 {
-	if (material) { SetMaterialToComponent(component); return; }
-	auto source = GameFiles::load(projectFile);
+	if (material)
+	{
+		SetMaterialToComponent(component);
+		return;
+	}
+	auto source = GameFiles::Load(projectFile);
 	nlohmann::JsonData data;
 	data.data = nlohmann::ordered_json::parse(source, nullptr, false);
 	if (!data.data.is_object())
@@ -92,33 +96,34 @@ void ResourceMaterial::ImportFromProject(ComponentMaterial* component)
 		LOG(LOG_TYPE::ERRO, "Could not read material '%s'", projectFile.c_str());
 		return;
 	}
-    auto next=std::make_unique<Material>();
-    next->Load(data);
-    next->uuid=uuid;
-    if (!componentRef) componentRef=new std::vector<ComponentMaterial*>();
-    componentRef->reserve(componentRef->size()+1);
-    material=next.release();
-    SetMaterialToComponent(component);
+	auto next = std::make_unique<Material>();
+	next->Load(data);
+	next->uuid = uuid;
+	if (!componentRef) componentRef = new std::vector<ComponentMaterial*>();
+	componentRef->reserve(componentRef->size() + 1);
+	material = next.release();
+	SetMaterialToComponent(component);
 }
 
 void ResourceMaterial::SetMaterialToComponent(ComponentMaterial* component)
 {
-    if (!componentRef) componentRef=new std::vector<ComponentMaterial*>();
-    if (std::find(componentRef->begin(),componentRef->end(),component)!=componentRef->end()) return;
-    componentRef->push_back(component);
-    component->material=material;
-    IncreaseRC();
+	if (!componentRef) componentRef = new std::vector<ComponentMaterial*>();
+	if (std::find(componentRef->begin(), componentRef->end(), component) != componentRef->end()) return;
+	componentRef->push_back(component);
+	component->material = material;
+	IncreaseRC();
 }
 
 void ResourceMaterial::RemoveMaterialFromComponent(ComponentMaterial* component)
 {
 	if (!componentRef) return;
 	auto it = std::find(componentRef->begin(), componentRef->end(), component);
-	
+
 	if (it != componentRef->end())
 	{
 		componentRef->erase(it);
-	} else return;
+	}
+	else return;
 
 	DecreaseRC();
 }
@@ -132,6 +137,5 @@ nlohmann::JsonData ResourceMaterial::SaveUnique(nlohmann::JsonData data)
 
 void ResourceMaterial::LoadUnique(nlohmann::JsonData data)
 {
-
 }
 #pragma endregion

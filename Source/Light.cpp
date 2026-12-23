@@ -16,7 +16,6 @@ Light::Light() : ref(-1), on(false), position(0.0f, 0.0f, 0.0f)
 
 Light::~Light()
 {
-
 }
 
 void Light::Init() {}
@@ -30,7 +29,10 @@ void Light::SetPos(float x, float y, float z)
 
 void Light::Render() {}
 
-void Light::Active(bool active) { on = active; }
+void Light::Active(bool active)
+{
+	on = active;
+}
 
 void Light::SetShaderData(Shader* shader)
 {

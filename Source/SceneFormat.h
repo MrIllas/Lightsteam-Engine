@@ -3,7 +3,8 @@
 #include <memory>
 class GameObject;
 
-namespace SceneFormat {
-    void validate(const nlohmann::ordered_json& scene, bool requireCamera);
-    std::unique_ptr<GameObject> instantiate(const nlohmann::ordered_json& objects, bool instance);
+namespace SceneFormat
+{
+	void Validate(const nlohmann::ordered_json& scene, bool requireCamera);
+	std::unique_ptr<GameObject> Instantiate(const nlohmann::ordered_json& objects, bool instance);
 }

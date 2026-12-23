@@ -21,12 +21,12 @@ GameObject::GameObject(std::string name, bool spatial)
 	this->uuid = LS_UUID::Generate();
 	selected = false;
 
-	if(spatial) CreateComponent(CO_TYPE::TRANSFORM);
+	if (spatial) CreateComponent(CO_TYPE::TRANSFORM);
 }
 
 GameObject::~GameObject()
 {
-	//Delete Children
+	// Delete Children
 	for (int i = 0; i < children.size(); ++i)
 	{
 		if (children[i] != nullptr)
@@ -36,7 +36,7 @@ GameObject::~GameObject()
 	}
 	children.clear();
 
-	//Delete Component
+	// Delete Component
 	for (auto const& component : components)
 	{
 		if (component.second != nullptr)
@@ -78,7 +78,7 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 	if (GetComponent(type) != nullptr)
 	{
 		LOG(LOG_TYPE::ATTENTION, "A component of type %s already exists in %s !", std::to_string(type).c_str(), name.c_str());
-		return nullptr; 
+		return nullptr;
 	}
 
 	Component* toReturn = nullptr;
@@ -145,7 +145,7 @@ Component* GameObject::GetComponentInChildren(CO_TYPE type)
 
 		if (toReturn != nullptr) return toReturn;
 	}
-	return nullptr; 
+	return nullptr;
 }
 
 std::vector<GameObject*> GameObject::GetChildrens()
@@ -178,7 +178,7 @@ void GameObject::SetParent(GameObject* go)
 	if (parent != nullptr)
 	{
 		if (CheckParentsOfParent(go, this)) return;
-		Prefabs::detach(this,go);
+		Prefabs::Detach(this, go);
 		parent->RemoveChildren(this);
 	}
 	parent = go;
@@ -198,14 +198,13 @@ bool GameObject::CheckParentsOfParent(GameObject* go, GameObject* checkGO)
 void GameObject::DeleteGameObject()
 {
 	parent->RemoveChildren(this);
-	while(children.size() != 0)
+	while (children.size() != 0)
 	{
 		if (children[0] != nullptr)
 		{
 			GameObject* go = children[0];
 			go->DeleteGameObject();
 			RELEASE(go);
-
 		}
 	}
 	children.clear();
@@ -230,7 +229,7 @@ nlohmann::ordered_json GameObject::Save()
 	if (!active) data.SetBool("Active", false);
 	if (layer != 0) data.SetInt("Layer", layer);
 	data.SetString("UUID", this->uuid);
-	if(this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
+	if (this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
 
 	std::vector<nlohmann::ordered_json> aux;
 	for (auto const& component : components)
@@ -273,4 +272,4 @@ void GameObject::Load(nlohmann::JsonData data)
 	}
 }
 
-#pragma endregion Save & Load
+#pragma endregion Save& Load

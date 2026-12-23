@@ -48,9 +48,8 @@ private:
 	uint64 ram;
 	uint64 cpuCount;
 	uint64 cache;
-	uint64 VRamBudget;
-	uint64 VRamCurrentUsage;
-	uint64 VRamAvailable;
-	uint64 VRamReserve;
+	uint64 vRamBudget;
+	uint64 vRamCurrentUsage;
+	uint64 vRamAvailable;
+	uint64 vRamReserve;
 };
-

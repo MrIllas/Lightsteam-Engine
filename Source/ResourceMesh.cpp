@@ -4,12 +4,10 @@
 
 ResourceMesh::ResourceMesh(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MESH)
 {
-
 }
 
 ResourceMesh::~ResourceMesh()
 {
-
 }
 
 void ResourceMesh::CleanInstance()

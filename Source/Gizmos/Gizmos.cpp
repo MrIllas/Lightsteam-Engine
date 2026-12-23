@@ -10,148 +10,173 @@
 #include <vector>
 #include <cstring>
 
-namespace Gizmos {
-float4 Color(1,1,1,1);
-float4x4 Matrix = float4x4::identity;
-bool DepthTest = true;
-float LineWidth = 1;
-Detail::Viewport Detail::view;
-using Detail::view;
-namespace {
-struct Capture {
-    unsigned id = 0;
-    bool game = false;
-    int frame = 0;
-} capture;
-
-void cancelCapture()
+namespace Gizmos
 {
-    ImGuizmo::Enable(false);
-    ImGuizmo::Enable(true);
-    capture = {};
-}
-}
+	float4 color(1, 1, 1, 1);
+	float4x4 matrix = float4x4::identity;
+	bool depthTest = true;
+	float lineWidth = 1;
+	Detail::Viewport Detail::view;
+	using Detail::view;
+	namespace
+	{
+		struct Capture
+		{
+			unsigned id = 0;
+			bool game = false;
+			int frame = 0;
+		} capture;
 
-void Reset()
-{
-    Color = float4(1,1,1,1);
-    Matrix = float4x4::identity;
-    DepthTest = true;
-    LineWidth = 1;
-    view.sequence = 0;
-}
+		void CancelCapture()
+		{
+			ImGuizmo::Enable(false);
+			ImGuizmo::Enable(true);
+			capture = {};
+		}
+	}
 
-void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game, bool frozen)
-{
-    view.game = game;
-    view.frozen = frozen;
-    Reset();
-    Detail::ClearGeometry(game);
-    if (capture.id && (capture.frame < ImGui::GetFrameCount()-1 || (capture.game == game && frozen)))
-        cancelCapture();
-    view.active = capture.game == game ? capture.id : 0;
-    view.camera = &camera;
-    view.projection = camera.frustum.ViewProjMatrix();
-    view.origin = origin;
-    view.size = size;
-    view.hovered = hovered && !frozen;
-    view.claimed = view.submitted = false;
-    ImGui::PushClipRect({origin.x,origin.y}, {origin.x+size.x,origin.y+size.y}, true);
-    ImGuizmo::SetDrawlist();
-    ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
-    ImGuizmo::SetOrthographic(camera.frustum.type == FrustumType::OrthographicFrustum);
-}
+	void Reset()
+	{
+		color = float4(1, 1, 1, 1);
+		matrix = float4x4::identity;
+		depthTest = true;
+		lineWidth = 1;
+		view.sequence = 0;
+	}
 
-void End()
-{
-    if (view.active && (!view.submitted || !ImGui::IsMouseDown(ImGuiMouseButton_Left))) {
-        cancelCapture();
-        view.active = 0;
-    } else if (view.active) capture = {view.active, view.game, ImGui::GetFrameCount()};
-    ImGui::PopClipRect();
-    view.camera = nullptr;
-    Detail::ReleaseAssets(view.game, false);
-    Reset();
-}
+	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game, bool frozen)
+	{
+		view.game = game;
+		view.frozen = frozen;
+		Reset();
+		Detail::ClearGeometry(game);
+		if (capture.id && (capture.frame < ImGui::GetFrameCount() - 1 || (capture.game == game && frozen)))
+		{
+			CancelCapture();
+		}
+		view.active = capture.game == game ? capture.id : 0;
+		view.camera = &camera;
+		view.projection = camera.frustum.ViewProjMatrix();
+		view.origin = origin;
+		view.size = size;
+		view.hovered = hovered && !frozen;
+		view.claimed = view.submitted = false;
+		ImGui::PushClipRect({origin.x, origin.y}, {origin.x + size.x, origin.y + size.y}, true);
+		ImGuizmo::SetDrawlist();
+		ImGuizmo::SetRect(origin.x, origin.y, size.x, size.y);
+		ImGuizmo::SetOrthographic(camera.frustum.type == FrustumType::OrthographicFrustum);
+	}
 
-void ClearGame()
-{
-    if (capture.game) cancelCapture();
-    Detail::ClearGeometry(true);
-    Detail::ReleaseAssets(true);
-}
+	void End()
+	{
+		if (view.active && (!view.submitted || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
+		{
+			CancelCapture();
+			view.active = 0;
+		}
+		else if (view.active) capture = {view.active, view.game, ImGui::GetFrameCount()};
+		ImGui::PopClipRect();
+		view.camera = nullptr;
+		Detail::ReleaseAssets(view.game, false);
+		Reset();
+	}
 
-bool CapturesMouse() { return view.claimed || view.active; }
+	void ClearGame()
+	{
+		if (capture.game) CancelCapture();
+		Detail::ClearGeometry(true);
+		Detail::ReleaseAssets(true);
+	}
 
-unsigned Detail::ControlID(const char* id)
-{
-    return id ? ImGui::GetID(id) : ImGui::GetID(int(++view.sequence));
-}
+	bool CapturesMouse()
+	{
+		return view.claimed || view.active;
+	}
 
-namespace Detail {
-using Json = nlohmann::ordered_json;
+	unsigned Detail::ControlID(const char* id)
+	{
+		return id ? ImGui::GetID(id) : ImGui::GetID(int(++view.sequence));
+	}
 
-static void drawLines(const Json::binary_t& bytes)
-{
-    if (bytes.empty() || bytes.size() % (6*sizeof(float))) throw std::runtime_error("Invalid gizmo line batch");
-    std::vector<float> points(bytes.size()/sizeof(float));
-    std::memcpy(points.data(),bytes.data(),bytes.size());
-    if (!std::all_of(points.begin(), points.end(), [](float v) { return std::isfinite(v); }))
-        throw std::runtime_error("Invalid gizmo line data");
-    for (size_t i = 0; i < points.size(); i += 6)
-        DrawLine({points[i], points[i+1], points[i+2]}, {points[i+3], points[i+4], points[i+5]});
-}
+	namespace Detail
+	{
+		using Json = nlohmann::ordered_json;
 
-Json Command(const Json& c)
-{
-    auto& op = c.at(0);
-    auto number = [&](int i) { return c.at(i).get<float>(); };
-    auto vec = [&](int i) { auto& v = c.at(i); return float3(v.at(0),v.at(1),v.at(2)); };
-    auto quat = [&](int i) {
-        auto& v = c.at(i);
-        Quat q(v.at(0),v.at(1),v.at(2),v.at(3));
-        return q.LengthSq() > 1e-12f ? q.Normalized() : Quat::identity;
-    };
-    auto text = [&](int i) { return c.at(i).get_ref<const std::string&>().c_str(); };
-    auto result = [](float3 v) { return Json::array({v.x,v.y,v.z}); };
-    if (op == "reset") Reset();
-    else if (op == "Color") Color = float4(number(1),number(2),number(3),number(4));
-    else if (op == "Matrix") {
-        float4x4 matrix;
-        for (int i = 0; i < 16; ++i) matrix.v[i/4][i%4] = c.at(1).at(i);
-        if (matrix.ContainsProjection()) throw std::runtime_error("Gizmos.Matrix requires an affine matrix");
-        Matrix = matrix;
-    }
-    else if (op == "DepthTest") DepthTest = c.at(1);
-    else if (op == "LineWidth") LineWidth = number(1);
-    else if (op == "DrawLine") DrawLine(vec(1),vec(2));
-    else if (op == "DrawLines") drawLines(c.at(1).get_binary());
-    else if (op == "DrawRay") DrawRay(vec(1),vec(2));
-    else if (op == "DrawCube") DrawCube(vec(1),vec(2));
-    else if (op == "DrawWireCube") DrawWireCube(vec(1),vec(2));
-    else if (op == "DrawSphere") DrawSphere(vec(1),number(2));
-    else if (op == "DrawWireSphere") DrawWireSphere(vec(1),number(2));
-    else if (op == "DrawFrustum") DrawFrustum(vec(1),quat(2),number(3),number(4),number(5),number(6));
-    else if (op == "DrawArc") DrawArc(vec(1),vec(2),vec(3),number(4),number(5));
-    else if (op == "DrawBezier") DrawBezier(vec(1),vec(2),vec(3),vec(4));
-    else if (op == "DrawMesh") DrawMesh(ResourceProperties::Instance()->Find<ResourceMesh>(text(1)),vec(2),quat(3),vec(4));
-    else if (op == "DrawIcon") DrawIcon(vec(1),ResourceProperties::Instance()->Find<ResourceTexture>(text(2)),number(3));
-    else if (op == "DrawText") DrawText({number(1),number(2)},text(3));
-    else if (op == "DrawLabel") DrawLabel(vec(1),text(2));
-    else if (op == "PositionHandle") return result(PositionHandle(vec(1),quat(2),text(3)));
-    else if (op == "RotationHandle") {
-        auto initial = quat(1);
-        auto q = RotationHandle(initial,vec(2),text(3));
-        if (q.Equals(initial, 1e-7f)) return c.at(1);
-        return Json::array({q.x,q.y,q.z,q.w});
-    }
-    else if (op == "ScaleHandle") return result(ScaleHandle(vec(1),vec(2),quat(3),text(4)));
-    else if (op == "RadiusHandle") return RadiusHandle(vec(1),number(2),text(3));
-    else if (op == "Slider") return result(Slider(vec(1),vec(2),text(3)));
-    else if (op == "Button") return Button(vec(1),number(2),text(3));
-    else if (op == "FreeMoveHandle") return result(FreeMoveHandle(vec(1),text(2)));
-    else throw std::runtime_error("Unknown gizmo command");
-    return nullptr;
-}
-}
+		static void DrawLines(const Json::binary_t& bytes)
+		{
+			if (bytes.empty() || bytes.size() % (6 * sizeof(float))) throw std::runtime_error("Invalid gizmo line batch");
+			std::vector<float> points(bytes.size() / sizeof(float));
+			std::memcpy(points.data(), bytes.data(), bytes.size());
+			if (!std::all_of(points.begin(), points.end(), [](float v) { return std::isfinite(v); }))
+			{
+				throw std::runtime_error("Invalid gizmo line data");
+			}
+			for (size_t i = 0; i < points.size(); i += 6)
+			{
+				DrawLine({points[i], points[i + 1], points[i + 2]}, {points[i + 3], points[i + 4], points[i + 5]});
+			}
+		}
+
+		Json Command(const Json& c)
+		{
+			auto& op = c.at(0);
+			auto number = [&](int i) { return c.at(i).get<float>(); };
+			auto vec = [&](int i)
+			{
+				auto& v = c.at(i);
+				return float3(v.at(0), v.at(1), v.at(2));
+			};
+			auto quat = [&](int i)
+			{
+				auto& v = c.at(i);
+				Quat q(v.at(0), v.at(1), v.at(2), v.at(3));
+				return q.LengthSq() > 1e-12f ? q.Normalized() : Quat::identity;
+			};
+			auto text = [&](int i) { return c.at(i).get_ref<const std::string&>().c_str(); };
+			auto result = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
+			if (op == "reset") Reset();
+			else if (op == "Color") color = float4(number(1), number(2), number(3), number(4));
+			else if (op == "Matrix")
+			{
+				float4x4 next;
+				for (int i = 0; i < 16; ++i)
+				{
+					next.v[i / 4][i % 4] = c.at(1).at(i);
+				}
+				if (next.ContainsProjection()) throw std::runtime_error("Gizmos.Matrix requires an affine matrix");
+				matrix = next;
+			}
+			else if (op == "DepthTest") depthTest = c.at(1);
+			else if (op == "LineWidth") lineWidth = number(1);
+			else if (op == "DrawLine") DrawLine(vec(1), vec(2));
+			else if (op == "DrawLines") DrawLines(c.at(1).get_binary());
+			else if (op == "DrawRay") DrawRay(vec(1), vec(2));
+			else if (op == "DrawCube") DrawCube(vec(1), vec(2));
+			else if (op == "DrawWireCube") DrawWireCube(vec(1), vec(2));
+			else if (op == "DrawSphere") DrawSphere(vec(1), number(2));
+			else if (op == "DrawWireSphere") DrawWireSphere(vec(1), number(2));
+			else if (op == "DrawFrustum") DrawFrustum(vec(1), quat(2), number(3), number(4), number(5), number(6));
+			else if (op == "DrawArc") DrawArc(vec(1), vec(2), vec(3), number(4), number(5));
+			else if (op == "DrawBezier") DrawBezier(vec(1), vec(2), vec(3), vec(4));
+			else if (op == "DrawMesh") DrawMesh(ResourceProperties::Instance()->Find<ResourceMesh>(text(1)), vec(2), quat(3), vec(4));
+			else if (op == "DrawIcon") DrawIcon(vec(1), ResourceProperties::Instance()->Find<ResourceTexture>(text(2)), number(3));
+			else if (op == "DrawText") DrawText({number(1), number(2)}, text(3));
+			else if (op == "DrawLabel") DrawLabel(vec(1), text(2));
+			else if (op == "PositionHandle") return result(PositionHandle(vec(1), quat(2), text(3)));
+			else if (op == "RotationHandle")
+			{
+				auto initial = quat(1);
+				auto q = RotationHandle(initial, vec(2), text(3));
+				if (q.Equals(initial, 1e-7f)) return c.at(1);
+				return Json::array({q.x, q.y, q.z, q.w});
+			}
+			else if (op == "ScaleHandle") return result(ScaleHandle(vec(1), vec(2), quat(3), text(4)));
+			else if (op == "RadiusHandle") return RadiusHandle(vec(1), number(2), text(3));
+			else if (op == "Slider") return result(Slider(vec(1), vec(2), text(3)));
+			else if (op == "Button") return Button(vec(1), number(2), text(3));
+			else if (op == "FreeMoveHandle") return result(FreeMoveHandle(vec(1), text(2)));
+			else throw std::runtime_error("Unknown gizmo command");
+			return nullptr;
+		}
+	}
 }

@@ -13,12 +13,12 @@ public:
 	void PlanDelete() override;
 
 	void CleanMeshRendererMap();
-	
+
 protected:
 	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
+
 public:
-	//For some reason this two maps require to be pointers or otherwise they leave memory leaks.
+	// For some reason this two maps require to be pointers or otherwise they leave memory leaks.
 	std::vector<ResourceMesh*> meshes;
 };
-

@@ -23,20 +23,26 @@ GameObject* Primitives::Place(const Shape& shape, GameObject* parent)
 	{
 		if (package->path != folder) continue;
 		if (auto* item = package->GetFile(package->path + "/" + shape.file))
+		{
 			model = pool->Find<ResourceModel>(item->resUuid.c_str());
+		}
 		if (auto* item = package->GetFile(package->path + "/" + material))
+		{
 			surface = pool->Find<ResourceMaterial>(item->resUuid.c_str());
+		}
 		break;
 	}
 	try
 	{
 		if (!model || model->meshes.size() != 1 || !surface)
+		{
 			throw std::runtime_error("Missing primitive mesh or default material in Packages/Primitives.");
+		}
 
 		auto object = std::make_unique<GameObject>(shape.name);
 		auto* renderer = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 		renderer->AssignMesh(model->meshes.front()->GetUUID());
-		PhysicsQueries::primitive(object.get(), shape.name);
+		PhysicsQueries::Primitive(object.get(), shape.name);
 		auto* component = static_cast<ComponentMaterial*>(object->CreateComponent(MATERIAL));
 		if (surface->GetMaterial()) surface->SetMaterialToComponent(component);
 		else surface->ImportFromProject(component);

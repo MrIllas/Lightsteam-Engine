@@ -2,6 +2,7 @@
 
 #include "Loggs.h"
 #include "ModuleEditor.h"
+#include "ImGuiUtilities.h"
 #include <vector>
 
 WindowConsole::WindowConsole(bool enabled) : Window(enabled)
@@ -24,9 +25,9 @@ void WindowConsole::Update()
 		scrollDown = true;
 	}
 
-	const auto view = [&]() {
-		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3)
-			| (logEngine << 4) | (logSuccess << 5);
+	const auto view = [&]()
+	{
+		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3) | (logEngine << 4) | (logSuccess << 5) | (logEmber << 6);
 	};
 	const int previousView = view();
 	if (BeginWindow())
@@ -34,45 +35,54 @@ void WindowConsole::Update()
 		ClearGUI();
 		ImGui::SameLine();
 		LogGUI();
+		ImGui::SameLine();
+		EmberGUI();
 		if (previousView != view()) anchor = caret = 0;
 
 		if (ImGui::BeginChild("TextArea", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
+		{
 			DrawLogText();
+		}
 		ImGui::EndChild();
-
 	}
 	ImGui::End();
 }
 
 void WindowConsole::DrawLogText()
 {
-	struct Line { size_t start, end; ImU32 color; };
+	struct Line
+	{
+		size_t start, end;
+		ImU32 color;
+	};
 	std::vector<Line> lines;
 	std::string text;
 	const bool ember = EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
 	float width = ImGui::GetWindowWidth() - 2 * ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ScrollbarSize;
 	for (unsigned i = 0; i < loggs->Size(collapse); ++i)
 	{
+		if (!logEmber && loggs->IsEmber(i, collapse)) continue;
+
 		ImVec4 color = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		switch (loggs->GetType(i, collapse))
 		{
-		case LOG_TYPE::SUCCESS:
-			if (!logSuccess) continue;
-			color = ember ? EditorTheme::Success : ImVec4(0, 1, 0, 1);
-			break;
-		case LOG_TYPE::ATTENTION:
-			if (!logAttention) continue;
-			color = ember ? EditorTheme::Warning : ImVec4(1, .75f, 0, 1);
-			break;
-		case LOG_TYPE::ERRO:
-			if (!logError) continue;
-			color = ember ? EditorTheme::Error : ImVec4(1, 0, 0, 1);
-			break;
-		case LOG_TYPE::ENGINE:
-			if (!logEngine) continue;
-			break;
-		default:
-			color = ember ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : ImVec4(.75f, .75f, .75f, 1);
+			case LOG_TYPE::SUCCESS:
+				if (!logSuccess) continue;
+				color = ember ? EditorTheme::Success : ImVec4(0, 1, 0, 1);
+				break;
+			case LOG_TYPE::ATTENTION:
+				if (!logAttention) continue;
+				color = ember ? EditorTheme::Warning : ImVec4(1, .75f, 0, 1);
+				break;
+			case LOG_TYPE::ERRO:
+				if (!logError) continue;
+				color = ember ? EditorTheme::Error : ImVec4(1, 0, 0, 1);
+				break;
+			case LOG_TYPE::ENGINE:
+				if (!logEngine) continue;
+				break;
+			default:
+				color = ember ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : ImVec4(.75f, .75f, .75f, 1);
 		}
 
 		if (!lines.empty()) text += '\n';
@@ -108,8 +118,10 @@ void WindowConsole::DrawLogText()
 			const Line& line = lines[row];
 			const char* remaining = text.data() + line.start;
 			if (mouse.x > origin.x)
+			{
 				ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), mouse.x - origin.x, 0,
 					text.data() + line.start, text.data() + line.end, &remaining);
+			}
 			caret = remaining - text.data();
 		}
 		if (ImGui::IsItemActivated()) anchor = caret;
@@ -118,16 +130,22 @@ void WindowConsole::DrawLogText()
 			const ImVec2 top = ImGui::GetWindowDrawList()->GetClipRectMin();
 			const ImVec2 bottom = ImGui::GetWindowDrawList()->GetClipRectMax();
 			if (mouse.y < top.y || mouse.y > bottom.y)
+			{
 				ImGui::SetScrollY(ImGui::GetScrollY() + (mouse.y < top.y ? -step : step));
+			}
 			if (mouse.x < top.x || mouse.x > bottom.x)
+			{
 				ImGui::SetScrollX(ImGui::GetScrollX() + (mouse.x < top.x ? -step : step));
+			}
 		}
 		scrollDown = false;
 	}
 	const size_t first = anchor < caret ? anchor : caret;
 	const size_t last = anchor < caret ? caret : anchor;
 	if (first < last && ImGui::IsWindowFocused() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C))
+	{
 		ImGui::SetClipboardText(text.substr(first, last - first).c_str());
+	}
 
 	ImDrawList* draw = ImGui::GetWindowDrawList();
 	ImVec2 pos = origin;
@@ -142,7 +160,7 @@ void WindowConsole::DrawLogText()
 			{
 				const float left = first <= line.start ? 0 : ImGui::CalcTextSize(begin, text.data() + first).x;
 				const float right = last > line.end ? ImGui::CalcTextSize(begin, end).x + 4
-					: ImGui::CalcTextSize(begin, text.data() + last).x;
+													: ImGui::CalcTextSize(begin, text.data() + last).x;
 				draw->AddRectFilled(ImVec2(pos.x + left, pos.y), ImVec2(pos.x + right, pos.y + step),
 					ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
 			}
@@ -179,6 +197,31 @@ void WindowConsole::LogGUI()
 
 		ImGui::EndCombo();
 	}
+}
+
+void WindowConsole::EmberGUI()
+{
+	const ImTextureID icon = ImGui::GetLabelIcon("Ember.Information");
+	const float padding = ImGui::GetStyle().FramePadding.y * 0.5f;
+	const float size = ImGui::GetFrameHeight() - 2 * padding;
+	const ImVec4 tint = ImGui::GetStyleColorVec4(logEmber ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+
+	bool pressed = false;
+	ImGui::PushStyleColor(ImGuiCol_Text, tint);
+	if (icon != ImTextureID_Invalid)
+	{
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
+		pressed = ImGui::ImageButton("##EmberLogs", icon, ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
+		ImGui::PopStyleVar();
+	}
+	else
+	{
+		pressed = ImGui::Button("Ember##EmberLogs");
+	}
+	ImGui::PopStyleColor();
+
+	ImGui::SetItemTooltip("%s", logEmber ? "Hide Ember messages" : "Show Ember messages");
+	if (pressed) logEmber = !logEmber;
 }
 
 void WindowConsole::DrawOptions()

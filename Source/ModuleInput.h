@@ -18,12 +18,11 @@ enum KEY_STATE
 class ModuleInput : public Module
 {
 public:
-	
-	ModuleInput(Application* app, bool start_enabled = true);
+	ModuleInput(Application* app, bool startEnabled = true);
 	~ModuleInput();
 
 	bool Init();
-	std::function<bool(const char*,float,float)> chatDrop;
+	std::function<bool(const char*, float, float)> chatDrop;
 	UpdateStatus PreUpdate();
 	bool CleanUp();
 
@@ -44,43 +43,44 @@ public:
 
 	KEY_STATE GetMouseButton(int id) const
 	{
-		return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouse_buttons[id - 1] : KEY_IDLE;
+		return id > 0 && id <= MAX_MOUSE_BUTTONS ? mouseButtons[id - 1] : KEY_IDLE;
 	}
 
 	float GetMouseX() const
 	{
-		return mouse_x;
+		return mouseX;
 	}
 
 	float GetMouseY() const
 	{
-		return mouse_y;
+		return mouseY;
 	}
 
 	float GetMouseZ() const
 	{
-		return mouse_z;
+		return mouseZ;
 	}
 
 	float GetMouseXMotion() const
 	{
-		return mouse_x_motion;
+		return mouseXMotion;
 	}
 
 	float GetMouseYMotion() const
 	{
-		return mouse_y_motion;
+		return mouseYMotion;
 	}
+
 private:
 	KEY_STATE* keyboard = nullptr;
 	bool editorSpace = false;
-	KEY_STATE mouse_buttons[MAX_MOUSE_BUTTONS];
-	float mouse_x = 0;
-	float mouse_y = 0;
-	float mouse_z = 0;
-	float mouse_x_motion = 0;
-	float mouse_y_motion = 0;
-	//float mouse_z_motion;
+	KEY_STATE mouseButtons[MAX_MOUSE_BUTTONS];
+	float mouseX = 0;
+	float mouseY = 0;
+	float mouseZ = 0;
+	float mouseXMotion = 0;
+	float mouseYMotion = 0;
+	// float mouse_z_motion;
 };
 
 #endif // !__MODULEINPUT_H__

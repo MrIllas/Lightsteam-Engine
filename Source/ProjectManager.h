@@ -27,7 +27,7 @@ namespace ProjectManager
 	bool RemoveFile(std::string filePath);
 	std::string GetFilename(std::string file, bool extension = false);
 
-	bool AddPath(std::string path); 
+	bool AddPath(std::string path);
 	std::string NormalizePath(std::string path);
 	std::string UnNormalizePath(std::string path);
 

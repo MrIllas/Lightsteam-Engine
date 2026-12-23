@@ -2,6 +2,8 @@
 
 **View > Development > Console** collects editor, compiler, Ember and gameplay messages. Use the severity filters **SUCCESS**, **ERROR**, **ATTENTION** and **ENGINE** to narrow the list.
 
+The Ember button beside **Log Types** shows or hides every Ember message, whatever its severity. It is dimmed while they are hidden. New messages are still recorded and return when you turn it back on.
+
 ## Diagnosing repeated messages
 
 **Time** shows timestamps by default. **Clear** removes current entries. **Collapse** is off by default. When enabled, it groups identical text under the first message's type. Turn it off to distinguish messages with the same text but different types.

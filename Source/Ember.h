@@ -10,121 +10,159 @@
 
 namespace Ember
 {
-    enum class Provider { OpenAI, Anthropic, DeepSeek, Ollama, LMStudio, LlamaCpp, OpenCode, Unsloth };
-    const char* providerName(Provider provider);
-    bool local(Provider provider);
-    std::string defaultEndpoint(Provider provider);
+	enum class Provider
+	{
+		OpenAI,
+		Anthropic,
+		DeepSeek,
+		Ollama,
+		LMStudio,
+		LlamaCpp,
+		OpenCode,
+		Unsloth
+	};
+	const char* ProviderName(Provider provider);
+	bool Local(Provider provider);
+	std::string DefaultEndpoint(Provider provider);
 
-    enum InputKind : unsigned { Vision=1, Pdf=2, Audio=4, Video=8 };
-    struct ImageOptions
-    {
-        std::string profile, model, size = "1024x1024", quality = "auto";
-        int count = 1;
-        bool transparent = false, comfy = false;
-    };
-    struct Attachment
-    {
-        std::string name, mime, bytes;
-    };
+	enum InputKind : unsigned
+	{
+		Vision = 1,
+		Pdf = 2,
+		Audio = 4,
+		Video = 8
+	};
+	struct ImageOptions
+	{
+		std::string profile, model, size = "1024x1024", quality = "auto";
+		int count = 1;
+		bool transparent = false, comfy = false;
+	};
+	struct Attachment
+	{
+		std::string name, mime, bytes;
+	};
 
-    struct ModelInfo
-    {
-        std::string name, revision, defaultEffort;
-        uint64_t contextWindow = 0, maxOutput = 0;
-        std::vector<std::string> efforts;
-        unsigned inputs = 0;
-        std::string description(const std::string& id) const;
-    };
-    using Models = std::map<std::string, ModelInfo>;
+	struct ModelInfo
+	{
+		std::string name, revision, defaultEffort;
+		uint64_t contextWindow = 0, maxOutput = 0;
+		std::vector<std::string> efforts;
+		unsigned inputs = 0;
+		std::string Description(const std::string& id) const;
+	};
+	using Models = std::map<std::string, ModelInfo>;
 
-    struct Profile
-    {
-        std::string id, name;
-        Provider provider = Provider::OpenAI;
-        std::string endpoint = defaultEndpoint(provider);
-        std::string model;
-        int maxTokens = 0;          // Zero uses the provider default where possible.
-        float temperature = -1;     // Negative means no override.
-        std::string reasoning;
-        bool stream = true;
-        int timeout = 120;          // Seconds
-        bool hasKey = false;        // Status only. Secrets never belong in profiles.
-        std::shared_ptr<const Models> models; // Last discovery for this profile, shared with the editor.
-        std::map<std::string, unsigned> inputOverrides;
-        unsigned inputs() const;
-        const ModelInfo& modelInfo() const;
-        const std::string& modelName() const;
-    };
+	struct Profile
+	{
+		std::string id, name;
+		Provider provider = Provider::OpenAI;
+		std::string endpoint = DefaultEndpoint(provider);
+		std::string model;
+		int maxTokens = 0; // Zero uses the provider default where possible.
+		float temperature = -1; // Negative means no override.
+		std::string reasoning;
+		bool stream = true;
+		int timeout = 120; // Seconds
+		bool hasKey = false; // Status only. Secrets never belong in profiles.
+		std::shared_ptr<const Models> models; // Last discovery for this profile, shared with the editor.
+		std::map<std::string, unsigned> inputOverrides;
+		// Tokens per model ID. A missing entry uses the reported window or the automatic threshold.
+		std::map<std::string, uint64_t> windowOverrides, compactAt;
+		unsigned Inputs() const;
+		uint64_t ContextWindow() const; // Zero when unknown.
+		const ModelInfo& GetModelInfo() const;
+		const std::string& ModelName() const;
+	};
 
-    struct Usage
-    {
-        uint64_t input = 0, output = 0, cached = 0, reasoning = 0;
-    };
+	struct Usage
+	{
+		uint64_t input = 0, output = 0, cached = 0, reasoning = 0;
+	};
 
-    // Missing counts are distinct from a reported zero. Cached and reasoning
-    // tokens are subsets of input and output respectively.
-    struct ResponseUsage
-    {
-        std::optional<uint64_t> input, output, cached, reasoning, reportedTotal;
-        std::optional<uint64_t> total() const
-        {
-            if (input && output) return *input + *output;
-            return reportedTotal;
-        }
-    };
+	// Missing counts are distinct from a reported zero. Cached and reasoning
+	// tokens are subsets of input and output respectively. So are tokens
+	// written to the cache, which only affect the price of a request.
+	struct ResponseUsage
+	{
+		std::optional<uint64_t> input, output, cached, reasoning, reportedTotal, cacheWrite;
+		std::optional<uint64_t> Total() const;
+	};
 
-    struct Tool
-    {
-        std::string name, description;
-        nlohmann::json parameters;
-    };
+	struct Tool
+	{
+		std::string name, description;
+		nlohmann::json parameters;
+	};
 
-    struct Exchange
-    {
-        std::string user, assistant;
-    };
+	struct Exchange
+	{
+		std::string user, assistant;
+	};
 
-    struct Request
-    {
-        std::string instructions, input;
-        std::vector<Tool> tools;
-        nlohmann::json schema;      // Optional JSON Schema for a structured answer.
-        std::vector<Exchange> history; // Completed exchanges before input, oldest first.
-        std::vector<Attachment> attachments;
-        std::optional<ImageOptions> image;
-        int number = 0, limit = 0, corrections = 0;
-        std::string feedback;
-        bool subagent = false, expectsTool = false;
-        unsigned granted = 0;
-    };
+	enum class ContextKind
+	{
+		Messages,
+		Results,
+		Tools,
+		System,
+		Skills,
+		Project,
+		References,
+		Attachments,
+		Count
+	};
+	struct ContextItem
+	{
+		ContextKind kind = ContextKind::Messages;
+		std::string name;
+		uint64_t tokens = 0;
+		bool unmeasured = false; // PDFs, audio and video have no useful local estimate.
+	};
 
-    // "used/limit", or only "used" when the limit is 0 (unlimited).
-    std::string requestCount(int used, int limit);
+	struct Request
+	{
+		std::string instructions, input;
+		std::vector<Tool> tools;
+		nlohmann::json schema; // Optional JSON Schema for a structured answer.
+		std::vector<Exchange> history; // Completed exchanges before input, oldest first.
+		std::vector<Attachment> attachments;
+		std::optional<ImageOptions> image;
+		int number = 0, limit = 0, corrections = 0;
+		std::string feedback;
+		bool subagent = false, expectsTool = false;
+		unsigned granted = 0;
+		std::vector<ContextItem> context; // Local estimates. Never sent.
+	};
 
-    // Only structural model errors raised before execution qualify for correction.
-    struct InvalidReply : std::runtime_error
-    {
-        explicit InvalidReply(const std::string& reason,bool tool=true) : std::runtime_error(reason),expectsTool(tool) {}
-        bool expectsTool;
-    };
+	// "used/limit", or only "used" when the limit is 0 (unlimited).
+	std::string RequestCount(int used, int limit);
 
-    struct ToolCall
-    {
-        std::string id, name;
-        nlohmann::json arguments;
-    };
+	// Only structural model errors raised before execution qualify for correction.
+	struct InvalidReply : std::runtime_error
+	{
+		explicit InvalidReply(const std::string& reason, bool tool = true) : std::runtime_error(reason), expectsTool(tool) {}
+		bool expectsTool;
+	};
 
-    struct Result
-    {
-        std::string error, text;
-        std::vector<ToolCall> calls;
-        nlohmann::json structured;
-        ResponseUsage usage;
-        Models models;
-        int elapsedMs = 0;
-        std::optional<int> firstTextMs;
-        std::vector<Attachment> files;
-        bool correctable = false;
-        unsigned httpStatus = 0;
-    };
+	struct ToolCall
+	{
+		std::string id, name;
+		nlohmann::json arguments;
+	};
+
+	struct Result
+	{
+		std::string error, text;
+		std::vector<ToolCall> calls;
+		nlohmann::json structured;
+		ResponseUsage usage;
+		std::optional<double> cost; // Estimated USD. Missing when the request could not be priced.
+		Models models;
+		int elapsedMs = 0;
+		std::optional<int> firstTextMs;
+		std::vector<Attachment> files;
+		bool correctable = false;
+		unsigned httpStatus = 0;
+	};
 }

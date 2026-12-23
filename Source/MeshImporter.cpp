@@ -7,7 +7,7 @@
 #include "assimp/scene.h"
 #include "assimp/postprocess.h"
 
-#pragma comment (lib, "assimp.lib")
+#pragma comment(lib, "assimp.lib")
 
 #include "GameObject.h"
 
@@ -33,39 +33,38 @@
 void MeshImporter::Init()
 {
 	// Assimp can emit diagnostics until the final import completes.
-	static aiLogStream stream{ [](const char* message, char*) { OutputDebugStringA(message); }, nullptr };
+	static aiLogStream stream{[](const char* message, char*) { OutputDebugStringA(message); }, nullptr};
 	aiAttachLogStream(&stream);
 }
 
 void MeshImporter::CleanUp()
 {
-	//detach log stream
+	// detach log stream
 	aiDetachAllLogStreams();
 }
 
 void MeshImporter::ImportToProject(ResourceModel* resource)
 {
-    std::unique_ptr<GameObject> parent;
+	std::unique_ptr<GameObject> parent;
 	const aiScene* scene = aiImportFile(resource->GetAssetsFile().c_str(), aiProcess_Triangulate | aiProcess_OptimizeMeshes | aiProcess_ValidateDataStructure | aiProcess_FindInstances);
-	std::unique_ptr<const aiScene,decltype(&aiReleaseImport)> imported(scene,aiReleaseImport);
+	std::unique_ptr<const aiScene, decltype(&aiReleaseImport)> imported(scene, aiReleaseImport);
 	aiNode* node = nullptr;
 
-	//Load model from assets
+	// Load model from assets
 	if (scene != nullptr && scene->HasMeshes())
 	{
 		LOG(LOG_TYPE::SUCCESS, "IMPORTING MODEL TO PROJECT: %s", resource->GetAssetsFile().c_str());
 
 		node = scene->mRootNode;
 
-		std::vector<std::string> matUuid = GetMaterials(scene->mMaterials,scene->mNumMaterials);
+		std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials);
 		parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, resource));
 	}
 
-	
 
 	if (parent != nullptr)
 	{
-		//Save model to Project/Model
+		// Save model to Project/Model
 		nlohmann::JsonData data;
 		std::vector<nlohmann::ordered_json> goPool;
 
@@ -81,19 +80,19 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 		resource->SetProjectFile(savePath);
 	}
 
-	
+
 	parent.reset();
 
-	//Unloads anything that has been loaded for Project import reasons.
+	// Unloads anything that has been loaded for Project import reasons.
 	resource->CleanMeshRendererMap();
 }
 
 GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent, ResourceModel* resource)
 {
-	auto owned=std::make_unique<GameObject>(node->mName.C_Str());
-    auto* go=owned.get();
+	auto owned = std::make_unique<GameObject>(node->mName.C_Str());
+	auto* go = owned.get();
 
-	//GET SET transform
+	// GET SET transform
 	aiVector3D position;
 	aiQuaternion rotation;
 	aiVector3D localScale;
@@ -115,23 +114,24 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	{
 		for (uint i = 0; i < node->mNumMeshes; ++i)
 		{
-			//New Spatial GameObject with MeshRenderer component
-			if (node->mMeshes[i]>=scene->mNumMeshes) throw std::runtime_error("Invalid model mesh reference");
+			// New Spatial GameObject with MeshRenderer component
+			if (node->mMeshes[i] >= scene->mNumMeshes) throw std::runtime_error("Invalid model mesh reference");
 			aiMesh* aimesh = scene->mMeshes[node->mMeshes[i]];
 			GameObject* meshGo = nullptr;
 
-			if (aimesh->mMaterialIndex>=matUuid.size()) throw std::runtime_error("Invalid model material slot");
+			if (aimesh->mMaterialIndex >= matUuid.size()) throw std::runtime_error("Invalid model material slot");
 
 
-			meshGo=go;
-            if (node->mNumMeshes!=1) {
-                meshGo=new GameObject(aimesh->mName.C_Str());
-                go->AddChildren(meshGo);
-            }
+			meshGo = go;
+			if (node->mNumMeshes != 1)
+			{
+				meshGo = new GameObject(aimesh->mName.C_Str());
+				go->AddChildren(meshGo);
+			}
 
 			meshGo->CreateComponent(MESH_RENDERER);
 
-			//Generate Material
+			// Generate Material
 			ComponentMaterial* mat = (ComponentMaterial*)meshGo->CreateComponent(MATERIAL);
 
 			if (mat != nullptr && !matUuid.empty())
@@ -139,7 +139,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				if (matUuid[aimesh->mMaterialIndex] != "")
 				{
 					ResourceMaterial* res = ResourceProperties::Instance()->Find<ResourceMaterial>(matUuid[aimesh->mMaterialIndex].c_str());
-					
+
 					if (res != nullptr)
 					{
 						if (res->GetMaterial() == nullptr)
@@ -156,7 +156,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 
 			Meshe mesh;
 
-			//Checks if the mesh already exists in the engine's CFF
+			// Checks if the mesh already exists in the engine's CFF
 			std::string uuid = LS_UUID::Generate();
 			std::string aux = PROJECT_MESHES;
 			aux += "/";
@@ -169,16 +169,17 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			mesh.path = aux;
 
 			MeshRenderer* meshRenderer = new MeshRenderer(mesh);
-			//meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
+			// meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
 
 			meshRenderer->uuid = uuid;
-		
 
-			//Store mesh in ModelResource
-			if (resource != nullptr) {
+
+			// Store mesh in ModelResource
+			if (resource != nullptr)
+			{
 				meshRenderer->modelUuid = resource->GetUUID();
 
-				ResourceMesh* resMesh = (ResourceMesh*) ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
+				ResourceMesh* resMesh = (ResourceMesh*)ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
 				resMesh->modelUuid = resource->GetUUID();
 				resMesh->SetProjectFile(aux);
 				resMesh->IncreaseRC();
@@ -186,8 +187,8 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 				resource->meshes.push_back(resMesh);
 
 				meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetResourceMesh(resMesh);
-				
-				//Add Mesh to resources
+
+				// Add Mesh to resources
 				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
 				/*SubMeshResource* subRes = new SubMeshResource();
 				subRes->projectPath = aux;
@@ -199,12 +200,10 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			{
 				RELEASE(meshRenderer);
 			}
-
-
 		}
 	}
 
-	//Recursivnes
+	// Recursivnes
 	if (node->mNumChildren >= 1)
 	{
 		for (uint k = 0; k < node->mNumChildren; ++k)
@@ -213,82 +212,100 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 		}
 	}
 
-	//Add GameObject to it's parent
+	// Add GameObject to it's parent
 	if (parent == nullptr) parent = go;
 	else
 	{
 		parent->AddChildren(go);
 	}
 
-    owned.release();
+	owned.release();
 	return parent;
 }
 
-std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials,unsigned count)
+std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials, unsigned count)
 {
-    std::vector<std::string> slots(count);
-    if (!materials) return slots;
-    auto* pool=ResourceProperties::Instance();
-    std::vector<ProjectFolder*> folders;
-    IterateForFolders(FileSystemProperties::Instance()->rootFolder,folders);
-    std::map<std::string,std::vector<ProjectItem*>> files;
-    for (auto* folder:folders)
-        for (auto* item:folder->projectItem) files[item->name].push_back(item);
-    auto lookup=[&](const std::string& filename)->ProjectItem* {
-        auto& candidates=files[filename];
-        if (candidates.size()>1) throw std::runtime_error("Ambiguous material mapping for "+filename);
-        return candidates.empty()?nullptr:candidates.front();
-    };
-    std::vector<ProjectItem*> textures(slots.size());
-    std::map<std::string,ProjectItem*> destinations;
-    for (unsigned i=0;i<slots.size();++i) {
-        aiString path;
-        if (!materials[i] || materials[i]->GetTexture(aiTextureType_DIFFUSE,0,&path)!=AI_SUCCESS) continue;
-        auto filename=std::filesystem::path(path.C_Str()).filename().string();
-        if (filename.empty()) continue;
-        auto* texture=lookup(filename);
-        auto material=ProjectManager::GetFilename(filename)+".material";
-        if (auto* existing=lookup(material)) {
-            slots[i]=existing->resUuid;
-            if (!slots[i].empty() && !pool->Find<ResourceMaterial>(slots[i].c_str()))
-                throw std::runtime_error("Invalid material "+existing->path);
-        } else if (texture) {
-            auto target=texture->crudePath+material;
-            if (ProjectManager::Exists(target)) continue;
-            auto [it,inserted]=destinations.emplace(target,texture);
-            if (!inserted && it->second!=texture) throw std::runtime_error("Ambiguous material "+target);
-            textures[i]=texture;
-        }
-    }
-    std::map<ProjectItem*,std::string> created;
-    for (unsigned i=0;i<slots.size();++i) {
-        auto* item=textures[i];
-        if (!item) continue;
-        if (auto it=created.find(item);it!=created.end()) { slots[i]=it->second; continue; }
-        auto* texture=pool->Find<ResourceTexture>(item->resUuid.c_str());
-        if (!texture) {
-            if (!item->resUuid.empty()) throw std::runtime_error("Invalid texture "+item->path);
-            auto owned=std::make_unique<ResourceTexture>(LS_UUID::Generate());
-            owned->SetAssetsFile(item->path);
-            TextureImporter::ImportToProject(owned.get());
-            owned->Save();
-            item->resUuid=owned->GetUUID();
-            item->hasMeta=true;
-            pool->resources.emplace(item->resUuid,owned.get());
-            texture=owned.release();
-        }
-        auto name=ProjectManager::GetFilename(item->name);
-        auto material=std::make_unique<Material>(name);
-        material->SetDefaultShader(texture);
-        auto res=std::make_unique<ResourceMaterial>(LS_UUID::Generate());
-        res->SetAssetsFile(item->crudePath+name+".material");
-        res->ImportToProject(material.release());
-        res->Save();
-        slots[i]=created[item]=res->GetUUID();
-        pool->resources.emplace(slots[i],res.get());
-        res.release();
-    }
-    return slots;
+	std::vector<std::string> slots(count);
+	if (!materials) return slots;
+	auto* pool = ResourceProperties::Instance();
+	std::vector<ProjectFolder*> folders;
+	IterateForFolders(FileSystemProperties::Instance()->rootFolder, folders);
+	std::map<std::string, std::vector<ProjectItem*>> files;
+	for (auto* folder : folders)
+	{
+		for (auto* item : folder->projectItem)
+		{
+			files[item->name].push_back(item);
+		}
+	}
+	auto lookup = [&](const std::string& filename) -> ProjectItem*
+	{
+		auto& candidates = files[filename];
+		if (candidates.size() > 1) throw std::runtime_error("Ambiguous material mapping for " + filename);
+		return candidates.empty() ? nullptr : candidates.front();
+	};
+	std::vector<ProjectItem*> textures(slots.size());
+	std::map<std::string, ProjectItem*> destinations;
+	for (unsigned i = 0; i < slots.size(); ++i)
+	{
+		aiString path;
+		if (!materials[i] || materials[i]->GetTexture(aiTextureType_DIFFUSE, 0, &path) != AI_SUCCESS) continue;
+		auto filename = std::filesystem::path(path.C_Str()).filename().string();
+		if (filename.empty()) continue;
+		auto* texture = lookup(filename);
+		auto material = ProjectManager::GetFilename(filename) + ".material";
+		if (auto* existing = lookup(material))
+		{
+			slots[i] = existing->resUuid;
+			if (!slots[i].empty() && !pool->Find<ResourceMaterial>(slots[i].c_str()))
+			{
+				throw std::runtime_error("Invalid material " + existing->path);
+			}
+		}
+		else if (texture)
+		{
+			auto target = texture->crudePath + material;
+			if (ProjectManager::Exists(target)) continue;
+			auto [it, inserted] = destinations.emplace(target, texture);
+			if (!inserted && it->second != texture) throw std::runtime_error("Ambiguous material " + target);
+			textures[i] = texture;
+		}
+	}
+	std::map<ProjectItem*, std::string> created;
+	for (unsigned i = 0; i < slots.size(); ++i)
+	{
+		auto* item = textures[i];
+		if (!item) continue;
+		if (auto it = created.find(item); it != created.end())
+		{
+			slots[i] = it->second;
+			continue;
+		}
+		auto* texture = pool->Find<ResourceTexture>(item->resUuid.c_str());
+		if (!texture)
+		{
+			if (!item->resUuid.empty()) throw std::runtime_error("Invalid texture " + item->path);
+			auto owned = std::make_unique<ResourceTexture>(LS_UUID::Generate());
+			owned->SetAssetsFile(item->path);
+			TextureImporter::ImportToProject(owned.get());
+			owned->Save();
+			item->resUuid = owned->GetUUID();
+			item->hasMeta = true;
+			pool->resources.emplace(item->resUuid, owned.get());
+			texture = owned.release();
+		}
+		auto name = ProjectManager::GetFilename(item->name);
+		auto material = std::make_unique<Material>(name);
+		material->SetDefaultShader(texture);
+		auto res = std::make_unique<ResourceMaterial>(LS_UUID::Generate());
+		res->SetAssetsFile(item->crudePath + name + ".material");
+		res->ImportToProject(material.release());
+		res->Save();
+		slots[i] = created[item] = res->GetUUID();
+		pool->resources.emplace(slots[i], res.get());
+		res.release();
+	}
+	return slots;
 }
 
 void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders)
@@ -298,19 +315,18 @@ void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFold
 	{
 		IterateForFolders(fol->children[i], folders);
 	}
-
 }
 
 Meshe MeshImporter::GenerateMesh(aiMesh* mesh)
 {
 	Meshe newMesh = Meshe();
-	//newMesh.InitMesh();
+	// newMesh.InitMesh();
 
 	bool hasTex = mesh->HasTextureCoords(0);
 
 	newMesh.numFaces = mesh->mNumFaces;
 
-	//Vertex
+	// Vertex
 	for (uint i = 0; i < mesh->mNumVertices; ++i)
 	{
 		float3 position = float3(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
@@ -321,17 +337,16 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh)
 		if (hasTex) textCoords = float2(mesh->mTextureCoords[0][i].x, mesh->mTextureCoords[0][i].y);
 
 		newMesh.vertices.emplace_back(position, normal, textCoords);
-
 	}
 
-	//Index
+	// Index
 	if (mesh->HasFaces())
 	{
-		if (mesh->mNumFaces>UINT32_MAX/3) throw std::runtime_error("Too many triangles");
+		if (mesh->mNumFaces > UINT32_MAX / 3) throw std::runtime_error("Too many triangles");
 		newMesh.indices.resize(mesh->mNumFaces * 3);
 		for (uint i = 0; i < mesh->mNumFaces; ++i)
 		{
-			if (mesh->mFaces[i].mNumIndices != 3) 
+			if (mesh->mFaces[i].mNumIndices != 3)
 			{
 				throw std::runtime_error("Only triangles can be imported");
 			}
@@ -342,9 +357,12 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh)
 		}
 	}
 
-	//Generate AABB
+	// Generate AABB
 	newMesh.localAABB.SetNegativeInfinity();
-	for (auto& vertex:newMesh.vertices) newMesh.localAABB.Enclose(vertex.position);
+	for (auto& vertex : newMesh.vertices)
+	{
+		newMesh.localAABB.Enclose(vertex.position);
+	}
 	Validate(newMesh);
 
 	return newMesh;
@@ -356,43 +374,43 @@ void MeshImporter::SaveMesh(Meshe mesh, std::string filePath)
 	const size_t bytesRequired = 3 * sizeof(uint) + sizeof(float3) * 2 +
 		mesh.indices.size() * sizeof(uint) + mesh.vertices.size() * sizeof(Vertex);
 	if (bytesRequired > UINT32_MAX) throw std::runtime_error("Mesh exceeds the project file size limit");
-	uint ranges[2] = { uint(mesh.indices.size()), uint(mesh.vertices.size()) };
+	uint ranges[2] = {uint(mesh.indices.size()), uint(mesh.vertices.size())};
 	uint size = uint(bytesRequired);
 
-	
-	char* fileBuffer = new char[size];//Allocate
+
+	char* fileBuffer = new char[size]; // Allocate
 	char* cursor = fileBuffer;
 
 	uint bytes = 0;
 
-	//Store ranges
+	// Store ranges
 	bytes = sizeof(ranges);
 	memcpy(cursor, ranges, bytes);
 	cursor += bytes;
 
-	//Store indices
+	// Store indices
 	bytes = sizeof(uint) * ranges[0];
 	memcpy(cursor, &mesh.indices[0], bytes);
-	
+
 	cursor += bytes;
 
-	//Store vertex position
+	// Store vertex position
 	bytes = sizeof(Vertex) * ranges[1];
 	memcpy(cursor, &mesh.vertices[0], bytes);
 	cursor += bytes;
 
-	//Store number of faces
+	// Store number of faces
 	bytes = sizeof(uint);
 	memcpy(cursor, &mesh.numFaces, bytes);
 	cursor += bytes;
 
-	//Bounding Box
-	//Store BoundingBox MinPoint
+	// Bounding Box
+	// Store BoundingBox MinPoint
 	bytes = sizeof(float3);
 	memcpy(cursor, &mesh.localAABB.minPoint[0], bytes);
 	cursor += bytes;
 
-	//Store BoundingBox MaxPoint
+	// Store BoundingBox MaxPoint
 	bytes = sizeof(float3);
 	memcpy(cursor, &mesh.localAABB.maxPoint[0], bytes);
 	cursor += bytes;

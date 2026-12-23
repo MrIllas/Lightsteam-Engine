@@ -32,18 +32,17 @@ void Mesh::Init(PrimitiveTypes primitiveType, float3 position, float3 size)
 
 void Mesh::InitMesh()
 {
-
 }
 
 #pragma region Primitives
 void Mesh::Cube()
 {
-	//float x, y, z;
-	//x = size.x * 1.0f;
-	//y = size.y * 1.0f;
-	//z = size.z * 1.0f;
+	// float x, y, z;
+	// x = size.x * 1.0f;
+	// y = size.y * 1.0f;
+	// z = size.z * 1.0f;
 
-	//vertex = std::vector<float3>
+	// vertex = std::vector<float3>
 	//{
 	//	{x, y, z},
 	//	{-x, y, z},
@@ -56,7 +55,7 @@ void Mesh::Cube()
 	//};
 
 	////Fix index Cullaface
-	//index = std::vector<uint>
+	// index = std::vector<uint>
 	//{
 	//	0,1,2,2,3,0,
 	//	0,3,4,4,5,0,
@@ -69,14 +68,14 @@ void Mesh::Cube()
 
 void Mesh::Sphere()
 {
-	//float radius = 1.0f;
-	//int rings = 15;
-	//int sectors = 15;
+	// float radius = 1.0f;
+	// int rings = 15;
+	// int sectors = 15;
 
-	//float const R = 1. / (float)(rings - 1);
-	//float const S = 1. / (float)(sectors - 1);
+	// float const R = 1. / (float)(rings - 1);
+	// float const S = 1. / (float)(sectors - 1);
 
-	//for (int r = 0; r < rings; ++r)
+	// for (int r = 0; r < rings; ++r)
 	//{
 	//	for (int s = 0; s < sectors; ++s)
 	//	{
@@ -135,15 +134,15 @@ void Mesh::Pyramid()
 
 void Mesh::Cylinder()
 {
-	//int sector = 3;
-	//float height = 1.0f;
-	//float radius = 0.5f;
+	// int sector = 3;
+	// float height = 1.0f;
+	// float radius = 0.5f;
 
-	//float sectorStep = 2 * M_PI / sector;
-	//float sectorAngle;  // radian
+	// float sectorStep = 2 * M_PI / sector;
+	// float sectorAngle;  // radian
 
-	//std::vector<float> unitVertices;
-	//for (int i = 0; i <= sector; ++i)
+	// std::vector<float> unitVertices;
+	// for (int i = 0; i <= sector; ++i)
 	//{
 	//	sectorAngle = i * sectorStep;
 	//	unitVertices.push_back(cos(sectorAngle)); // x
@@ -152,7 +151,7 @@ void Mesh::Cylinder()
 	//}
 
 	//// put side vertices to arrays
-	//for (int i = 0; i < 2; ++i)
+	// for (int i = 0; i < 2; ++i)
 	//{
 	//	float h = -height / 2.0f + i * height;           // z value; -h/2 to h/2
 	//	float t = 1.0f - i;                              // vertical tex coord; 1 to 0
@@ -163,7 +162,7 @@ void Mesh::Cylinder()
 	//		float uy = unitVertices[k + 1];
 	//		float uz = unitVertices[k + 2];
 	//		// position vector
-	//		vertex.push_back(float3(ux * radius , uy * radius, h));             
+	//		vertex.push_back(float3(ux * radius , uy * radius, h));
 	//		// normal vector
 	//		//normals.push_back(ux);                       // nx
 	//		//normals.push_back(uy);                       // ny
@@ -176,11 +175,11 @@ void Mesh::Cylinder()
 
 	//// the starting index for the base/top surface
 	////NOTE: it is used for generating indices later
-	//int baseCenterIndex = (int)vertex.size() / 3;
-	//int topCenterIndex = baseCenterIndex + sector + 1; // include center vertex
+	// int baseCenterIndex = (int)vertex.size() / 3;
+	// int topCenterIndex = baseCenterIndex + sector + 1; // include center vertex
 
 	//// put base and top vertices to arrays
-	//for (int i = 0; i < 2; ++i)
+	// for (int i = 0; i < 2; ++i)
 	//{
 	//	float h = -height / 2.0f + i * height;           // z value; -h/2 to h/2
 	//	float nz = -1 + i * 2;                           // z value of normal; -1 to 1
@@ -209,11 +208,11 @@ void Mesh::Cylinder()
 	////index
 
 	//// generate CCW index list of cylinder triangles
-	//int k1 = 0;                         // 1st vertex index at base
-	//int k2 = sector + 1;           // 1st vertex index at top
+	// int k1 = 0;                         // 1st vertex index at base
+	// int k2 = sector + 1;           // 1st vertex index at top
 
 	//// indices for the side surface
-	//for (int i = 0; i < sector; ++i, ++k1, ++k2)
+	// for (int i = 0; i < sector; ++i, ++k1, ++k2)
 	//{
 	//	// 2 triangles per sector
 	//	// k1 => k1+1 => k2
@@ -228,7 +227,7 @@ void Mesh::Cylinder()
 	//}
 
 	//// indices for the base surface
-	//for (int i = 0, k = baseCenterIndex + 1; i < sector; ++i, ++k)
+	// for (int i = 0, k = baseCenterIndex + 1; i < sector; ++i, ++k)
 	//{
 	//	if (i < sector - 1)
 	//	{
@@ -246,7 +245,7 @@ void Mesh::Cylinder()
 
 
 	//// indices for the top surface
-	//for (int i = 0, k = topCenterIndex + 1; i < sector; ++i, ++k)
+	// for (int i = 0, k = topCenterIndex + 1; i < sector; ++i, ++k)
 	//{
 	//	if (i < sector - 1)
 	//	{

@@ -3,7 +3,7 @@
 
 #include "Loggs.h"
 
-//Modules
+// Modules
 #include "NativeWindow/ModuleNativeWindow.h"
 #include "ModuleInput.h"
 #include "ModuleFileSystem.h"
@@ -24,15 +24,15 @@ Time::Time()
 
 Time* Time::Instance()
 {
-	if (G_Time == nullptr) G_Time = new Time();
-	return G_Time;
+	if (gTime == nullptr) gTime = new Time();
+	return gTime;
 }
 
 void Time::Delete()
 {
-	if (G_Time != nullptr)
+	if (gTime != nullptr)
 	{
-		RELEASE(G_Time);
+		RELEASE(gTime);
 	}
 }
 
@@ -42,7 +42,7 @@ float Time::GetActiveDeltaTime()
 	else return GameTime::GetDeltaTime();
 }
 
-Time* Time::G_Time = nullptr;
+Time* Time::gTime = nullptr;
 #pragma endregion Time Singleton struct
 
 Application::Application(EditorFactory makeEditor, const GameConfig* game) : game(game)
@@ -55,7 +55,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game) : gam
 	scene = new ModuleScene(this, true);
 	if (makeEditor) editor = makeEditor(this);
 	renderer3D = new ModuleRenderer3D(this, true);
-	
+
 	// The order of calls is very important!
 	// Modules will Init() Start() and Update in this order
 	// They will CleanUp() in reverse order
@@ -68,73 +68,80 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game) : gam
 	AddModule(camera);
 	if (editor) AddModule(editor);
 	AddModule(scene);
-	
+
 	// Renderer last!
 	AddModule(renderer3D);
 }
 
 Application::~Application()
 {
-	if (!cleaned) { running=false; CleanUp(); }
+	if (!cleaned)
+	{
+		running = false;
+		CleanUp();
+	}
 }
 
 bool Application::Init()
 {
 	bool ret = true;
 
-	G_Time = Time::Instance();
+	gTime = Time::Instance();
 	Loggs::Instance();
 
 	LOG(LOG_TYPE::ENGINE, "-------------- Initializing Modules --------------");
 	// Call Init() in all modules
-	for (int i = 0, count = list_modules.count() ; i <count ; i++)
+	for (int i = 0, count = listModules.Count(); i < count; i++)
 	{
-		initialized=i+1;
-		if (!list_modules[i]->Init()) return false;
+		initialized = i + 1;
+		if (!listModules[i]->Init()) return false;
 	}
 
 	// After all Init calls we call Start() in all modules
 	LOG(LOG_TYPE::ENGINE, "-------------- Starting Modules --------------");
 
-	for (int i = 0, count = list_modules.count(); i < count; i++)
+	for (int i = 0, count = listModules.Count(); i < count; i++)
 	{
-		if (!list_modules[i]->Start()) return false;
+		if (!listModules[i]->Start()) return false;
 	}
 
-	//Load Editor Configuration
+	// Load Editor Configuration
 	if (!game) LoadEditorConfiguration();
-	else {
-		G_Time->capEnabled = false;
+	else
+	{
+		gTime->capEnabled = false;
 		GameTime::Play();
 	}
 
-	running=true;
+	running = true;
 	return ret;
 }
 
 void Application::AddModule(Module* mod)
 {
-	list_modules.add(mod);
+	listModules.Add(mod);
 }
 
 // ---------------------------------------------
 void Application::PrepareUpdate()
 {
-	GameTime::Update(G_Time->frameTime);
+	GameTime::Update(gTime->frameTime);
 }
 
 // ---------------------------------------------
 void Application::FinishUpdate()
 {
-    RenderTrace::Scope timing{"limiter"};
-	const int limit = G_Time->capEnabled ? G_Time->frameCap : 0;
+	RenderTrace::Scope timing{"limiter"};
+	const int limit = gTime->capEnabled ? gTime->frameCap : 0;
 	if (limit)
 	{
 		// Follow an absolute cadence. Correct small scheduler overshoots, but
 		// restart after a slow frame instead of issuing a burst of catch-up frames.
 		const Uint64 period = (1000000000ull + limit / 2) / limit;
 		if (limit != previousLimit || frameStart > deadline + period / 4)
+		{
 			deadline = frameStart;
+		}
 		deadline += period;
 		const Uint64 now = SDL_GetTicksNS();
 		if (now < deadline) SDL_DelayPrecise(deadline - now);
@@ -143,32 +150,32 @@ void Application::FinishUpdate()
 	previousLimit = limit;
 
 	// Include time spent waiting for both presentation and the limiter.
-	G_Time->frameTime = float(double(SDL_GetTicksNS() - frameStart) / 1e9);
-	G_Time->deltaTime = G_Time->frameTime;
+	gTime->frameTime = float(double(SDL_GetTicksNS() - frameStart) / 1e9);
+	gTime->deltaTime = gTime->frameTime;
 }
 
 // Call PreUpdate, Update and PostUpdate on all modules
 UpdateStatus Application::Update()
 {
-    RenderTrace::Scope timing{"update"};
+	RenderTrace::Scope timing{"update"};
 	UpdateStatus ret = UPDATE_CONTINUE;
 	if (isStopping) ret = UPDATE_STOP;
 	frameStart = SDL_GetTicksNS();
 	PrepareUpdate();
 
-	for (int i = 0, count = list_modules.count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
 	{
-		ret = list_modules[i]->PreUpdate();
+		ret = listModules[i]->PreUpdate();
 	}
 
-	for (int i = 0, count = list_modules.count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
 	{
-		ret = list_modules[i]->Update();
+		ret = listModules[i]->Update();
 	}
 
-	for (int i = 0, count = list_modules.count(); i < count && ret == UPDATE_CONTINUE; i++)
+	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
 	{
-		ret = list_modules[i]->PostUpdate();
+		ret = listModules[i]->PostUpdate();
 	}
 
 	if (ret == UPDATE_CONTINUE) FinishUpdate();
@@ -177,39 +184,65 @@ UpdateStatus Application::Update()
 
 bool Application::CleanUp()
 {
-    if (cleaned) return true;
-    cleaned=true;
-    persist=running && !game;
-    bool ok=true;
-    for (int i=initialized-1;i>=0;--i) {
-        auto module=list_modules[i];
-        if (module==renderer3D) {
-            try { scene->Stop(); } catch (...) { ok=false; persist=false; }
-        }
-        try {
-            if (!module->CleanUp()) ok=false;
-        } catch (const std::exception& e) {
-            fprintf(stderr,"Cleanup %s failed: %s\n",module->name.c_str(),e.what());
-            ok=false;
-        } catch (...) { ok=false; }
-        if (!ok) persist=false;
-    }
-    for (int i=list_modules.count()-1;i>=0;--i) RELEASE(list_modules[i]);
-    if (G_Time) Time::Delete();
-    return ok;
+	if (cleaned) return true;
+	cleaned = true;
+	persist = running && !game;
+	bool ok = true;
+	for (int i = initialized - 1; i >= 0; --i)
+	{
+		auto module = listModules[i];
+		if (module == renderer3D)
+		{
+			try
+			{
+				scene->Stop();
+			}
+			catch (...)
+			{
+				ok = false;
+				persist = false;
+			}
+		}
+		try
+		{
+			if (!module->CleanUp()) ok = false;
+		}
+		catch (const std::exception& e)
+		{
+			fprintf(stderr, "Cleanup %s failed: %s\n", module->name.c_str(), e.what());
+			ok = false;
+		}
+		catch (...)
+		{
+			ok = false;
+		}
+		if (!ok) persist = false;
+	}
+	for (int i = listModules.Count() - 1; i >= 0; --i)
+	{
+		RELEASE(listModules[i]);
+	}
+	if (gTime) Time::Delete();
+	return ok;
 }
 
 // Keep existing projects' settings when windows are renamed.
 static void UpgradeWindowSettings(pugi::xml_node root)
 {
 	if (!root.child("NativeWindow"))
+	{
 		root.child("Window").set_name("NativeWindow");
+	}
 
 	auto editor = root.child("Editor");
 	if (!editor.child("Library"))
+	{
 		editor.child("Project").set_name("Library");
+	}
 	if (!editor.child("Ember"))
+	{
 		editor.child("AIChat").set_name("Ember");
+	}
 }
 
 static bool ReadEditorConfiguration(pugi::xml_document& config)
@@ -234,18 +267,16 @@ void Application::LoadEditorConfiguration()
 
 	if (!ReadEditorConfiguration(config)) return;
 
-	for (int i = 0, count = list_modules.count(); i < count; i++)
+	for (int i = 0, count = listModules.Count(); i < count; i++)
 	{
-		pugi::xml_node data = config.child("config").child(list_modules[i]->name.c_str());
-		list_modules[i]->LoadSettingsData(data);
-		
+		pugi::xml_node data = config.child("config").child(listModules[i]->name.c_str());
+		listModules[i]->LoadSettingsData(data);
 	}
 
-	//Load fps cap
+	// Load fps cap
 	auto limit = config.child("config").child("Application").child("FpsCap");
-	G_Time->capEnabled = limit.attribute("enabled").as_bool(true);
-	G_Time->frameCap = SDL_clamp(limit.attribute("value").as_int(60), 1, Time::maxFrameCap);
-	
+	gTime->capEnabled = limit.attribute("enabled").as_bool(true);
+	gTime->frameCap = SDL_clamp(limit.attribute("value").as_int(60), 1, Time::maxFrameCap);
 }
 
 void Application::SaveEditorConfiguration()
@@ -254,34 +285,32 @@ void Application::SaveEditorConfiguration()
 
 	if (!ReadEditorConfiguration(config)) return;
 
-	for (int i = 0, count = list_modules.count(); i < count; i++)
+	for (int i = 0, count = listModules.Count(); i < count; i++)
 	{
-		pugi::xml_node data = config.child("config").child(list_modules[i]->name.c_str());
-		list_modules[i]->SaveSettingsData(data);
-
+		pugi::xml_node data = config.child("config").child(listModules[i]->name.c_str());
+		listModules[i]->SaveSettingsData(data);
 	}
 
-	//Save fps cap
+	// Save fps cap
 	auto application = config.child("config").child("Application");
 	if (!application) application = config.child("config").append_child("Application");
 	auto limit = application.child("FpsCap");
 	if (!limit) limit = application.append_child("FpsCap");
 	if (!limit.attribute("value")) limit.append_attribute("value");
 	if (!limit.attribute("enabled")) limit.append_attribute("enabled");
-	limit.attribute("value") = G_Time->frameCap;
-	limit.attribute("enabled") = G_Time->capEnabled;
+	limit.attribute("value") = gTime->frameCap;
+	limit.attribute("enabled") = gTime->capEnabled;
 
 	try
 	{
 		std::ostringstream xml;
 		config.save(xml);
-		GameFiles::replace(CONFIG_FILENAME, xml.str());
+		GameFiles::Replace(CONFIG_FILENAME, xml.str());
 	}
 	catch (const std::exception& error)
 	{
 		LOG(LOG_TYPE::ERRO, "Cannot save %s: %s", CONFIG_FILENAME, error.what());
 	}
-
 }
 
 void Application::StopEngine()

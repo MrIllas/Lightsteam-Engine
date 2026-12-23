@@ -27,4 +27,3 @@ public:
 public:
 	TextureData* texture = nullptr;
 };
-

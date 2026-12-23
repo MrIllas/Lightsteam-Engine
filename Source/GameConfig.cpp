@@ -9,87 +9,104 @@
 
 namespace fs = std::filesystem;
 
-bool GameConfig::validProductName(const std::string& product)
+bool GameConfig::ValidProductName(const std::string& product)
 {
-    auto device = product.substr(0, product.find('.'));
-    for (auto& ch : device) ch = char(std::toupper(static_cast<unsigned char>(ch)));
-    const bool reserved = device == "NUL" || device == "AUX" || device == "CON" || device == "PRN" ||
-        (device.size() == 4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
-            device.back() >= '1' && device.back() <= '9');
-    return !reserved && !product.empty() && product.size() <= 120 &&
-        product.find_first_of("\\/:*?\"<>|") == std::string::npos &&
-        product.back() != '.' && product.back() != ' ' &&
-        std::none_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; });
+	auto device = product.substr(0, product.find('.'));
+	for (auto& ch : device)
+	{
+		ch = char(std::toupper(static_cast<unsigned char>(ch)));
+	}
+	const bool reserved = device == "NUL" || device == "AUX" || device == "CON" || device == "PRN" ||
+		(device.size() == 4 && (device.starts_with("COM") || device.starts_with("LPT")) &&
+			device.back() >= '1' && device.back() <= '9');
+	return !reserved && !product.empty() && product.size() <= 120 &&
+		product.find_first_of("\\/:*?\"<>|") == std::string::npos &&
+		product.back() != '.' && product.back() != ' ' &&
+		std::none_of(product.begin(), product.end(), [](unsigned char ch) { return ch < 32; });
 }
 
-void GameConfig::validateLayers() const
+void GameConfig::ValidateLayers() const
 {
-    const auto defaults = GameConfig{}.layers;
-    for (size_t i = 0; i < layers.size(); ++i) {
-        if (!defaults[i].empty() && layers[i] != defaults[i])
-            throw std::runtime_error("Reserved layer " + std::to_string(i) + " must be named " + defaults[i]);
-        if (!layers[i].empty() && std::count(layers.begin(), layers.end(), layers[i]) != 1)
-            throw std::runtime_error("Duplicate layer name: " + layers[i]);
-    }
+	const auto defaults = GameConfig{}.layers;
+	for (size_t i = 0; i < layers.size(); ++i)
+	{
+		if (!defaults[i].empty() && layers[i] != defaults[i])
+		{
+			throw std::runtime_error("Reserved layer " + std::to_string(i) + " must be named " + defaults[i]);
+		}
+		if (!layers[i].empty() && std::count(layers.begin(), layers.end(), layers[i]) != 1)
+		{
+			throw std::runtime_error("Duplicate layer name: " + layers[i]);
+		}
+	}
 }
 
-void GameConfig::validate() const
+void GameConfig::Validate() const
 {
-    validateLayers();
-    if (!validProductName(product))
-        throw std::runtime_error("Choose a valid Windows filename for Product Name.");
-    if (width < 320 || width > 16384 || height < 180 || height > 16384)
-        throw std::runtime_error("Resolution must be between 320 x 180 and 16384 x 16384.");
-    if (mode != "Windowed" && mode != "Borderless" && mode != "Fullscreen")
-        throw std::runtime_error("Unknown window mode.");
-    if (scenes.empty()) throw std::runtime_error("Add at least one saved scene to Build Settings.");
+	ValidateLayers();
+	if (!ValidProductName(product))
+	{
+		throw std::runtime_error("Choose a valid Windows filename for Product Name.");
+	}
+	if (width < 320 || width > 16384 || height < 180 || height > 16384)
+	{
+		throw std::runtime_error("Resolution must be between 320 x 180 and 16384 x 16384.");
+	}
+	if (mode != "Windowed" && mode != "Borderless" && mode != "Fullscreen")
+	{
+		throw std::runtime_error("Unknown window mode.");
+	}
+	if (scenes.empty()) throw std::runtime_error("Add at least one saved scene to Build Settings.");
 }
 
-std::string GameFiles::read(const fs::path& path)
+std::string GameFiles::Read(const fs::path& path)
 {
-    std::ifstream in(path, std::ios::binary | std::ios::ate);
-    auto size = in.tellg();
-    if (size < 0 || size > 0x7fffffff) throw std::runtime_error("Missing or oversized file: " + path.string());
-    std::string data(size_t(size), '\0');
-    if (!in.seekg(0).read(data.data(), data.size())) throw std::runtime_error("Cannot read " + path.string());
-    return data;
+	std::ifstream in(path, std::ios::binary | std::ios::ate);
+	auto size = in.tellg();
+	if (size < 0 || size > 0x7fffffff) throw std::runtime_error("Missing or oversized file: " + path.string());
+	std::string data(size_t(size), '\0');
+	if (!in.seekg(0).read(data.data(), data.size())) throw std::runtime_error("Cannot read " + path.string());
+	return data;
 }
 
-void GameFiles::write(const fs::path& path, const std::string& data)
+void GameFiles::Write(const fs::path& path, const std::string& data)
 {
-    if (path.has_parent_path()) fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out.write(data.data(), data.size());
-    out.close();
-    if (!out) throw std::runtime_error("Cannot write " + path.string());
+	if (path.has_parent_path()) fs::create_directories(path.parent_path());
+	std::ofstream out(path, std::ios::binary);
+	out.write(data.data(), data.size());
+	out.close();
+	if (!out) throw std::runtime_error("Cannot write " + path.string());
 }
 
-void GameFiles::replace(const fs::path& path, const std::string& data)
+void GameFiles::Replace(const fs::path& path, const std::string& data)
 {
-    auto temp = path;
-    temp += "." + LS_UUID::Generate() + ".tmp";
-    try {
-        write(temp, data);
-        fs::rename(temp, path);
-    } catch (...) {
-        std::error_code ec;
-        fs::remove(temp, ec);
-        throw;
-    }
+	auto temp = path;
+	temp += "." + LS_UUID::Generate() + ".tmp";
+	try
+	{
+		Write(temp, data);
+		fs::rename(temp, path);
+	}
+	catch (...)
+	{
+		std::error_code ec;
+		fs::remove(temp, ec);
+		throw;
+	}
 }
 
-std::string GameFiles::load(const std::string& path)
+std::string GameFiles::Load(const std::string& path)
 {
-    char* buffer = nullptr;
-    auto size = ProjectManager::Load(path, &buffer);
-    std::unique_ptr<char[]> owned(buffer);
-    if (!buffer || !size) throw std::runtime_error("Cannot load " + path);
-    return {buffer, size};
+	char* buffer = nullptr;
+	auto size = ProjectManager::Load(path, &buffer);
+	std::unique_ptr<char[]> owned(buffer);
+	if (!buffer || !size) throw std::runtime_error("Cannot load " + path);
+	return {buffer, size};
 }
 
-fs::path GameFiles::binaries()
+fs::path GameFiles::Binaries()
 {
-    auto path = SDL_GetBasePath();
-    if (!path) throw std::runtime_error(SDL_GetError());
-    return fs::path(reinterpret_cast<const char8_t*>(path));
+	auto path = SDL_GetBasePath();
+	if (!path) throw std::runtime_error(SDL_GetError());
+	return fs::path(reinterpret_cast<const char8_t*>(path));
 }

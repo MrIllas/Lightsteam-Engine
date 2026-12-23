@@ -20,61 +20,69 @@
 
 namespace
 {
-// Interpolate between the slider's quarter marks, reserving zero for the list.
-float GridPreviewSize(float zoom)
-{
-	constexpr float sizes[] = {32, 60, 96, 160, 256};
-	const float step = zoom < .25f ? std::max(0.f, (zoom - .01f) / .24f) : zoom * 4;
-	const int i = std::min(static_cast<int>(step), 3);
-	return std::round(std::lerp(sizes[i], sizes[i + 1], step - i));
-}
-
-void DrawName(const std::string& name, ImVec2 position, float width, int lines)
-{
-	const float lineHeight = ImGui::GetFontSize();
-	auto* draw = ImGui::GetWindowDrawList();
-	auto* font = ImGui::GetFont();
-	const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-	const char* start = name.c_str();
-	const char* end = start + name.size();
-	for (int line = 0; line < lines && start < end; ++line)
+	// Interpolate between the slider's quarter marks, reserving zero for the list.
+	float GridPreviewSize(float zoom)
 	{
-		const char* next = nullptr;
-		font->CalcTextSizeA(lineHeight, width, 0, start, end, &next);
-		const bool truncate = line + 1 == lines && next < end;
-		if (truncate)
-			font->CalcTextSizeA(lineHeight, width - ImGui::CalcTextSize("...").x, 0, start, end, &next);
-		draw->AddText(position, color, start, next);
-		if (truncate)
-			draw->AddText({position.x + ImGui::CalcTextSize(start, next).x, position.y}, color, "...");
-		start = next;
-		position.y += lineHeight;
+		constexpr float sizes[] = {32, 60, 96, 160, 256};
+		const float step = zoom < .25f ? std::max(0.f, (zoom - .01f) / .24f) : zoom * 4;
+		const int i = std::min(static_cast<int>(step), 3);
+		return std::round(std::lerp(sizes[i], sizes[i + 1], step - i));
 	}
-}
 
-void DrawZoomIcon(bool list)
-{
-	const float size = ImGui::GetFrameHeight();
-	const float unit = size / 10;
-	const auto pos = ImGui::GetCursorScreenPos();
-	auto* draw = ImGui::GetWindowDrawList();
-	const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-	if (list)
+	void DrawName(const std::string& name, ImVec2 position, float width, int lines)
 	{
-		for (int y : {2, 5, 8})
-			draw->AddLine(pos + ImVec2(unit, y * unit), pos + ImVec2(9 * unit, y * unit), color, unit);
-	}
-	else
-	{
-		for (int y : {1, 6})
-			for (int x : {1, 6})
+		const float lineHeight = ImGui::GetFontSize();
+		auto* draw = ImGui::GetWindowDrawList();
+		auto* font = ImGui::GetFont();
+		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+		const char* start = name.c_str();
+		const char* end = start + name.size();
+		for (int line = 0; line < lines && start < end; ++line)
+		{
+			const char* next = nullptr;
+			font->CalcTextSizeA(lineHeight, width, 0, start, end, &next);
+			const bool truncate = line + 1 == lines && next < end;
+			if (truncate)
 			{
-				const auto start = pos + ImVec2(x * unit, y * unit);
-				draw->AddRectFilled(start, start + ImVec2(3 * unit, 3 * unit), color);
+				font->CalcTextSizeA(lineHeight, width - ImGui::CalcTextSize("...").x, 0, start, end, &next);
 			}
+			draw->AddText(position, color, start, next);
+			if (truncate)
+			{
+				draw->AddText({position.x + ImGui::CalcTextSize(start, next).x, position.y}, color, "...");
+			}
+			start = next;
+			position.y += lineHeight;
+		}
 	}
-	ImGui::Dummy({size, size});
-}
+
+	void DrawZoomIcon(bool list)
+	{
+		const float size = ImGui::GetFrameHeight();
+		const float unit = size / 10;
+		const auto pos = ImGui::GetCursorScreenPos();
+		auto* draw = ImGui::GetWindowDrawList();
+		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+		if (list)
+		{
+			for (int y : {2, 5, 8})
+			{
+				draw->AddLine(pos + ImVec2(unit, y * unit), pos + ImVec2(9 * unit, y * unit), color, unit);
+			}
+		}
+		else
+		{
+			for (int y : {1, 6})
+			{
+				for (int x : {1, 6})
+				{
+					const auto start = pos + ImVec2(x * unit, y * unit);
+					draw->AddRectFilled(start, start + ImVec2(3 * unit, 3 * unit), color);
+				}
+			}
+		}
+		ImGui::Dummy({size, size});
+	}
 }
 
 void WindowLibrary::DrawOptions()
@@ -93,12 +101,12 @@ void WindowLibrary::DrawTreeView(float width)
 {
 	ImGui::SetNextWindowSizeConstraints({130, 0}, {width - 195, FLT_MAX});
 	if (ImGui::BeginChild("Library##Hierarchy", {std::min(width * 0.25f, 300.0f), 0},
-		ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
+			ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
 	{
 		DrawFolderNode(*fsInstance->rootFolder);
 		if (fsInstance->packagesFolder) DrawFolderNode(*fsInstance->packagesFolder);
 		revealCurrent = false;
-		RightClickMenu({ FileType::Background, *currentFolder });
+		RightClickMenu({FileType::Background, *currentFolder});
 	}
 	ImGui::EndChild();
 }
@@ -111,18 +119,22 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 	if (folder.scanned && folder.children.empty()) flags |= ImGuiTreeNodeFlags_Leaf;
 	if (currentFolder == &folder) flags |= ImGuiTreeNodeFlags_Selected;
 	if (revealCurrent && LibraryFiles::Contains(folder.path, currentFolder->path))
+	{
 		ImGui::SetNextItemOpen(true);
+	}
 
 	ImGui::PushID(folder.path.c_str());
 	const bool expanded = ImGui::TreeNodeEx("##folder", flags, "%s", folder.name.c_str());
-	const Entry entry{ FileType::Folder, folder };
+	const Entry entry{FileType::Folder, folder};
 	if (revealCurrent && currentFolder == &folder) ImGui::SetScrollHereY();
 
 	// A mouse press may start a drag. Navigate only on a completed label click.
 	if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() && ImGui::IsMouseReleased(0) &&
 		!ImGui::IsMouseDragPastThreshold(0) &&
 		ImGui::GetMousePos().x >= ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing())
+	{
 		OpenEntry(entry);
+	}
 
 	if (folder.parent) DragSource(entry);
 	DropTarget(folder);
@@ -135,7 +147,10 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 			resInstance->requestFullFolderFileCheck = true;
 		}
 		ImGui::Indent();
-		for (auto* child : folder.children) DrawFolderNode(*child);
+		for (auto* child : folder.children)
+		{
+			DrawFolderNode(*child);
+		}
 		ImGui::Unindent();
 	}
 	ImGui::PopID();
@@ -152,17 +167,22 @@ void WindowLibrary::DrawBoxGrid()
 		{
 			scrollToTop = false;
 			DrawAssetGrid();
-			if (!currentFolder->ReadOnly() && !ScriptUI::scene().Playing() && ImGui::BeginDragDropTargetCustom(
-				ImGui::GetCurrentWindow()->InnerRect,ImGui::GetID("##SavePrefab")))
+			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
 			{
 				if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
-					if (auto object = Scripts::find(ScriptUI::scene().Authored(),static_cast<const char*>(payload->Data)))
-						PrefabEditor::saveAs(*object,*currentFolder);
+				{
+					if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
+					{
+						PrefabEditor::SaveAs(*object, *currentFolder);
+					}
+				}
 				ImGui::EndDragDropTarget();
 			}
 			if (ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered() && ImGui::IsMouseClicked(0))
+			{
 				ClearSelection();
-			RightClickMenu({ FileType::Background, *currentFolder });
+			}
+			RightClickMenu({FileType::Background, *currentFolder});
 		}
 		ImGui::EndChild();
 	}
@@ -208,28 +228,36 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 {
 	auto folders = currentFolder->children;
 	auto files = currentFolder->projectItem;
-	const auto byName = [](const auto* a, const auto* b) {
+	const auto byName = [](const auto* a, const auto* b)
+	{
 		return _stricmp(a->name.c_str(), b->name.c_str()) < 0;
 	};
 	std::ranges::sort(folders, byName);
 	std::ranges::sort(files, byName);
 
-	const auto matches = [&](const std::string& name) {
+	const auto matches = [&](const std::string& name)
+	{
 		return search.empty() || ImStristr(name.c_str(), nullptr, search.c_str(), nullptr) != nullptr;
 	};
 	std::vector<Entry> entries;
 	entries.reserve(folders.size() + files.size());
 	for (auto* folder : folders)
-		if (matches(folder->name)) entries.push_back({ FileType::Folder, *folder });
+	{
+		if (matches(folder->name)) entries.push_back({FileType::Folder, *folder});
+	}
 
 	for (auto* file : files)
 	{
 		if (!matches(file->name)) continue;
-		entries.push_back({ GetFileType(*file), *currentFolder, file });
+		entries.push_back({GetFileType(*file), *currentFolder, file});
 		if (!file->active) continue;
 		if (auto* model = dynamic_cast<ResourceModel*>(FindResource(*file)))
+		{
 			for (auto* mesh : model->meshes)
-				if (mesh) entries.push_back({ FileType::Mesh, *currentFolder, file, mesh });
+			{
+				if (mesh) entries.push_back({FileType::Mesh, *currentFolder, file, mesh});
+			}
+		}
 	}
 	return entries;
 }
@@ -270,7 +298,8 @@ void WindowLibrary::DrawAssetGrid()
 		float scroll = (firstVisible / columns) * rowHeight;
 		if (!selected.empty())
 		{
-			const auto focus = std::ranges::find_if(grid, [&](const Entry& entry) {
+			const auto focus = std::ranges::find_if(grid, [&](const Entry& entry)
+			{
 				return !entry.mesh && selected.contains(entry.Path());
 			});
 			if (focus != grid.end())
@@ -283,7 +312,9 @@ void WindowLibrary::DrawAssetGrid()
 		ImGui::SetScrollY(scroll);
 	}
 	else
+	{
 		firstVisible = static_cast<int>(ImGui::GetScrollY() / rowHeight) * columns;
+	}
 	previousColumns = columns;
 	previousRowHeight = rowHeight;
 
@@ -348,10 +379,14 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	{
 		const float indent = previewSize + 8;
 		if (size.x > indent)
+		{
 			DrawName(label, pos + ImVec2(indent, (size.y - ImGui::GetFontSize()) / 2), size.x - indent, 1);
+		}
 	}
 	else
+	{
 		DrawName(label, pos + ImVec2(2, previewSize + 6), previewSize, 2);
+	}
 	ImGui::SetItemTooltip("%s", label.c_str());
 	if (entry.options.canDrag) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
@@ -380,8 +415,13 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 		const auto line = entry.type == FileType::Prefab ? ImGui::GetColorU32(ImGuiCol_TextLink) : color;
 		const ImVec2 corners[] = {point(30, 4), point(53, 16), point(53, 43), point(30, 56), point(7, 43), point(7, 16)};
 		for (int i = 0; i < 6; ++i)
+		{
 			draw.AddLine(corners[i], corners[(i + 1) % 6], line, stroke);
-		for (int i : {1, 3, 5}) draw.AddLine(point(30, 29), corners[i], line, stroke);
+		}
+		for (int i : {1, 3, 5})
+		{
+			draw.AddLine(point(30, 29), corners[i], line, stroke);
+		}
 		return;
 	}
 	if (entry.type == FileType::Json)
@@ -400,7 +440,9 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	{
 		draw.AddRect(point(10, 4), point(50, 56), color, 3 * unit, stroke);
 		for (float y : {15.f, 25.f, 35.f, 45.f})
+		{
 			draw.AddLine(point(17, y), point(y == 45 ? 33.f : 43.f, y), color, stroke);
+		}
 		return;
 	}
 	if (entry.type == FileType::Markdown)
@@ -442,7 +484,7 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 				const float scale = previewSize / std::max(image.width, image.height);
 				const ImVec2 size{image.width * scale, image.height * scale};
 				const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
-				draw.AddImageRounded(Graphics::uiTexture(image.handle), start, start + size,
+				draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
 					{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, IM_COL32_WHITE, 3);
 				return;
 			}
@@ -471,7 +513,9 @@ void WindowLibrary::Select(const std::vector<Entry>& entries, int index)
 		{
 			const int first = static_cast<int>(start - entries.begin());
 			for (int i = std::min(first, index); i <= std::max(first, index); ++i)
+			{
 				if (!entries[i].mesh) selected.insert(entries[i].Path());
+			}
 			return;
 		}
 	}
@@ -502,7 +546,9 @@ void WindowLibrary::DragSource(const Entry& entry)
 		if (selected.contains(path))
 		{
 			for (const auto& source : selected)
+			{
 				dragged.push_back({parent, source, nullptr, ProjectManager::GetFilename(source, true)});
+			}
 		}
 		else
 		{
@@ -512,13 +558,21 @@ void WindowLibrary::DragSource(const Entry& entry)
 
 	// Only a single file can be assigned to a component or opened in the scene.
 	if (dragged.size() > 1 || !entry.item)
+	{
 		ImGui::SetDragDropPayload("LibraryPaths", path.c_str(), path.size() + 1);
+	}
 	else if (entry.type == FileType::Script)
+	{
 		ImGui::SetDragDropPayload("ScriptPath", path.c_str(), path.size() + 1);
+	}
 	else if (const auto& id = entry.item->resUuid; !id.empty())
+	{
 		ImGui::SetDragDropPayload("ContentBrowserItem", id.c_str(), id.size() + 1);
+	}
 	else
+	{
 		ImGui::SetDragDropPayload("LibraryPaths", path.c_str(), path.size() + 1);
+	}
 
 	if (dragged.size() == 1) ImGui::TextUnformatted(dragged.front().name.c_str());
 	else ImGui::Text("%zu items", dragged.size());
@@ -528,12 +582,23 @@ void WindowLibrary::DragSource(const Entry& entry)
 void WindowLibrary::DropTarget(ProjectFolder& folder)
 {
 	if (folder.ReadOnly() || (!dragged.empty() && dragged.front().parent->ReadOnly())) return;
-	if (ScriptUI::scene().Playing() || !ImGui::BeginDragDropTarget()) return;
-	if (!folder.ReadOnly()) if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
-		if (auto object = Scripts::find(ScriptUI::scene().Authored(),static_cast<const char*>(payload->Data)))
-			PrefabEditor::saveAs(*object,folder);
+	if (ScriptUI::Scene().Playing() || !ImGui::BeginDragDropTarget()) return;
+	if (!folder.ReadOnly())
+	{
+		if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
+		{
+			if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
+			{
+				PrefabEditor::SaveAs(*object, folder);
+			}
+		}
+	}
 	if (!dragged.empty())
+	{
 		for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
+		{
 			if (ImGui::AcceptDragDropPayload(type)) dropFolder = &folder;
+		}
+	}
 	ImGui::EndDragDropTarget();
 }

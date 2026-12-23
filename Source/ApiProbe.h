@@ -1,6 +1,6 @@
 #pragma once
 
-inline constexpr auto apiProbe=R"cs(using Lightsteam;
+inline constexpr auto apiProbe = R"cs(using Lightsteam;
 
 [RequireComponent(typeof(MeshRenderer)), DisallowMultipleComponent]
 public class Counter : Behaviour
