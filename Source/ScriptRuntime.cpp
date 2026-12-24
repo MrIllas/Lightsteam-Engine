@@ -895,9 +895,9 @@ namespace Scripts
 		Invoke({{"op", "closePreview"}});
 	}
 
-	void DrawGizmos(Application& instance, const std::string& assembly, const std::string& selected, const GizmoFields& save)
+	void DrawGizmos(Application& instance, const std::string& assembly, const std::string& selected, const GizmoFields& save, const Json& filters)
 	{
-		Json request = {{"op", "gizmos"}, {"selected", selected}};
+		Json request = {{"op", "gizmos"}, {"selected", selected}, {"filters", filters}};
 		if (instance.scene->Playing())
 		{
 			if (Running()) Invoke(request);

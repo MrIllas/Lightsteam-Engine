@@ -1,4 +1,6 @@
 #include <iostream>
+#include "Renderer.h"
+#include <algorithm>
 #include "Application.h"
 #include "ModuleCamera3D.h"
 #include "ModuleScene.h"
@@ -104,112 +106,61 @@ bool ModuleCamera3D::CleanUp()
 }
 
 // -----------------------------------------------------------------
-void ModuleCamera3D::SceneCameraInput()
+void ModuleCamera3D::SceneCameraInput(bool locked)
 {
-	GameObject* selectedGO = sProps->GetSelectedGO();
-	ComponentTransform* selected = nullptr;
-	if (selectedGO != nullptr) selected = selectedGO->GetComponent<ComponentTransform>(TRANSFORM);
-
-	float3 empty = {0, 0, 0};
-	float3 newPos(.0f, .0f, .0f);
-	Quat lookingDir = Quat::identity;
-	cProps->editorCamera.frustum.WorldMatrix().Decompose(empty, lookingDir, empty);
-
-	// Mouse motion ----------------
-	float dx = -app->input->GetMouseXMotion();
-	float dy = -app->input->GetMouseYMotion();
-
-	float deltaX = 0;
-	float deltaY = 0;
-
-	float sensitivity = 0.25f;
-
-	float speed = 6.0f, zoomSpeed = 8.0f;
-	if (app->input->GetKey(SDL_SCANCODE_LSHIFT) == KEY_REPEAT)
+	auto& camera = cProps->editorCamera;
+	auto& f = camera.frustum;
+	auto& io = ImGui::GetIO();
+	auto* selectedGO = sProps->GetSelectedGO();
+	auto* selected = selectedGO ? selectedGO->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	auto* input = app->input;
+	const float speed = app->fps * (io.KeyShift ? 12.f : 6.f);
+	float3 newPos = float3::zero;
+	const float wheel = input->GetMouseZ();
+	if (wheel && f.type == OrthographicFrustum)
 	{
-		speed *= 2.0f, zoomSpeed *= 2.0f;
+		const float ratio = f.orthographicWidth / f.orthographicHeight;
+		f.orthographicHeight = std::clamp(f.orthographicHeight * powf(.85f, wheel), .01f, 100000.f);
+		f.orthographicWidth = f.orthographicHeight * ratio;
 	}
-	speed *= app->fps;
-	zoomSpeed *= app->fps;
-
-	// ZOOM-IN/ZOOM-OUT
-	float mouseZ = app->input->GetMouseZ();
-	if (mouseZ != 0)
+	else if (wheel)
 	{
-		newPos += cProps->editorCamera.frustum.front * zoomSpeed * mouseZ;
+		f.pos += f.front * (speed * 1.33333f * wheel);
 	}
-
-	// WASD movement
-	if (app->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT)
+	if (io.MouseDown[2] && camera.renderer && camera.renderer->size.y > 0)
 	{
-		if (app->input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.front * speed;
-		if (app->input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.front * speed;
-
-		if (app->input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= cProps->editorCamera.frustum.WorldRight() * speed;
-		if (app->input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT) newPos += cProps->editorCamera.frustum.WorldRight() * speed;
-
-		if (app->input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT) newPos.y += speed;
-		if (app->input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
-
-		cProps->editorCamera.position -= cProps->editorCamera.reference;
-
-		if (dx != 0)
-		{
-			deltaX = math::DegToRad((float)dx * sensitivity * 0.75f);
-
-			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), deltaX);
-
-			lookingDir = rotation * lookingDir;
-		}
-
-		if (dy != 0)
-		{
-			deltaY = math::DegToRad((float)dy * sensitivity * 0.75f);
-
-			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), deltaY);
-
-			lookingDir = lookingDir * rotation;
-		}
-
-		float4x4 aux = cProps->editorCamera.frustum.WorldMatrix();
-		aux.SetRotatePart(lookingDir.Normalized());
-		cProps->editorCamera.frustum.SetWorldMatrix(aux.Float3x4Part());
+		float distance = (camera.reference - f.pos).Dot(f.front);
+		if (distance < .1f) distance = 10.f;
+		float height = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
+		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (height / camera.renderer->size.y);
 	}
-
-	// Orbit
-	if (app->input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT && (app->input->GetKey(SDL_SCANCODE_LALT) || app->input->GetKey(SDL_SCANCODE_RALT)) && selected != nullptr)
+	if (input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT)
 	{
-		float3 center = selected->position;
-
-		float distance = cProps->editorCamera.frustum.pos.Distance(center);
-
-		if (dx != 0)
+		if (input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += f.front * speed;
+		if (input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= f.front * speed;
+		if (input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= f.WorldRight() * speed;
+		if (input->GetKey(SDL_SCANCODE_D) == KEY_REPEAT) newPos += f.WorldRight() * speed;
+		if (input->GetKey(SDL_SCANCODE_E) == KEY_REPEAT) newPos.y += speed;
+		if (input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
+		if (!locked && (input->GetMouseXMotion() || input->GetMouseYMotion()))
 		{
-			deltaX = (float)dx * sensitivity;
-
-			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(.0f, 1.0f, .0f), deltaX * DEGTORAD);
-
-			lookingDir = rotation * lookingDir;
+			const bool orbit = io.KeyAlt && selected;
+			const float rate = math::DegToRad(orbit ? .25f : .1875f);
+			auto q = Quat::RotateY(-input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
+				Quat::RotateX(-input->GetMouseYMotion() * rate);
+			f.front = q.Transform(-float3::unitZ);
+			f.up = q.Transform(float3::unitY);
+			if (orbit)
+			{
+				camera.reference = selected->GetWorldMatrix().Transposed().TranslatePart();
+				f.pos = camera.reference - f.front * f.pos.Distance(camera.reference);
+			}
+			else
+			{
+				float distance = f.pos.Distance(camera.reference);
+				camera.reference = f.pos + f.front * (distance < .1f ? 10.f : distance);
+			}
 		}
-
-		if (dy != 0)
-		{
-			deltaY = (float)dy * sensitivity;
-
-			Quat rotation = Quat::identity;
-			rotation.SetFromAxisAngle(float3(1.0f, .0f, .0f), deltaY * DEGTORAD);
-
-			lookingDir = lookingDir * rotation;
-		}
-
-		float4x4 aux = cProps->editorCamera.frustum.WorldMatrix();
-		aux.SetRotatePart(lookingDir.Normalized());
-		cProps->editorCamera.frustum.SetWorldMatrix(aux.Float3x4Part());
-
-		cProps->editorCamera.frustum.pos = center + (cProps->editorCamera.frustum.front * -distance);
 	}
 
 	// Focus

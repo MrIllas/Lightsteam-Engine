@@ -82,7 +82,7 @@ namespace Authoring
 		uint64_t Version() const { return revision; }
 		bool Busy() const { return job.valid(); }
 		Result QueryLanguage(Language action, std::string path, size_t line, size_t column, std::string name = {});
-		void DrawGizmos(Application&, const std::string& selected);
+		void DrawGizmos(Application&, const std::string& selected, const Json& filters = Json::object());
 		Result Attach(ModuleScene&, std::string object, std::string type);
 		Result ChangeScript(ModuleScene&, std::string instance, Change change, std::string type = {});
 		Result SetField(ModuleScene&, std::string instance, std::string field, Json value);

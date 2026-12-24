@@ -89,13 +89,14 @@ static float DistanceSquared(const Graphics::LightData& light, const float3& pos
 	return float3(light.position[0], light.position[1], light.position[2]).DistanceSq(position);
 }
 
-static Graphics::ViewData DescribeView(Camera& camera, float2 size, const RenderScene& scene)
+Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const RenderScene& scene)
 {
 	Graphics::ViewData view{};
 	const float4x4 viewMatrix = float4x4(camera.frustum.ViewMatrix());
-	// Vulkan clips depth from 0 to w. The camera produces -w to w.
+	// MathGeoLib already uses Vulkan depth [0, w] for orthographic views.
 	const float4x4 depthRange(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5f, 0.5f, 0, 0, 0, 1);
-	const float4x4 projection = depthRange * camera.frustum.ProjectionMatrix();
+	auto projection = camera.frustum.ProjectionMatrix();
+	if (camera.frustum.type == PerspectiveFrustum) projection = depthRange * projection;
 	// Shaders store matrices by column and MathGeoLib stores them by row.
 	memcpy(view.view, viewMatrix.Transposed().ptr(), sizeof view.view);
 	memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
@@ -112,6 +113,11 @@ static Graphics::ViewData DescribeView(Camera& camera, float2 size, const Render
 	const float4 ambient = ShaderValues::ToLinear(float4(scene.ambient, 1));
 	memcpy(view.ambient, ambient.ptr(), sizeof view.ambient);
 
+	if (camera.drawMode == DrawMode::Unlit)
+	{
+		std::fill_n(view.ambient, 4, 1.f);
+		return view;
+	}
 	auto lights = scene.lights;
 	if (lights.size() > Graphics::maxLights)
 	{
@@ -128,8 +134,19 @@ static Graphics::ViewData DescribeView(Camera& camera, float2 size, const Render
 	return view;
 }
 
-void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool debug)
+Graphics::ObjectData Renderer::DescribeObject(const RenderItem& item)
 {
+	Graphics::ObjectData object;
+	float4x4 inverse = item.pose;
+	if (!inverse.Inverse()) inverse = float4x4::identity;
+	memcpy(object.objectToWorld, item.pose.ptr(), sizeof object.objectToWorld);
+	memcpy(object.worldToObject, inverse.ptr(), sizeof object.worldToObject);
+	return object;
+}
+
+void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
+{
+	Graphics::SetView(DescribeView(camera, size, scene));
 	if (visible.empty()) return;
 	// Shown when an object has no usable material.
 	static Material missing("Missing", Shader::error);
@@ -140,67 +157,60 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		std::shared_ptr<Material> material;
 		float distance;
 	};
-	Graphics::SetView(DescribeView(camera, size, scene));
-	const bool wireframe = RenderProperties::Instance()->wireframe;
-	auto describeObject = [](const RenderItem& item)
-	{
-		// The pose is already stored by column.
-		Graphics::ObjectData object;
-		float4x4 inverse = item.pose;
-		if (!inverse.Inverse()) inverse = float4x4::identity;
-		memcpy(object.objectToWorld, item.pose.ptr(), sizeof object.objectToWorld);
-		memcpy(object.worldToObject, inverse.ptr(), sizeof object.worldToObject);
-		return object;
-	};
 	auto draw = [&](const RenderItem& item, Material& material)
 	{
 		const auto& prepared = material.Prepare();
 		Graphics::DrawOptions options;
 		options.state = prepared.state;
-		options.wireframe = wireframe;
-		const auto object = describeObject(item);
+		const auto object = DescribeObject(item);
 		Graphics::Draw(item.component->Resource()->meshRenderer->Geometry(), prepared.program, options, prepared.binding, &object);
 	};
 
-	std::vector<Call> transparent;
-	for (auto index : visible)
+	if (camera.drawMode != DrawMode::Wireframe)
 	{
-		auto& item = scene.items[index];
-		auto material = item.component->GetSharedMaterial();
-		if (material && material->GetShader() && material->Transparent())
-		{
-			transparent.push_back({&item, material, item.bounds.CenterPoint().DistanceSq(camera.frustum.pos)});
-		}
-		else draw(item, material ? *material : missing);
-	}
-	if (debug)
-	{
-		static Material lines("Debug", Shader::debug);
-		const auto& prepared = lines.Prepare();
-		Graphics::DrawOptions options;
-		options.lines = true;
+		std::vector<Call> transparent;
 		for (auto index : visible)
 		{
 			auto& item = scene.items[index];
-			const auto object = describeObject(item);
-			for (auto geometry : item.component->Resource()->meshRenderer->DebugGeometry(item.component->Normals()))
+			auto material = item.component->GetSharedMaterial();
+			if (material && material->GetShader() && material->Transparent())
 			{
-				Graphics::Draw(geometry, prepared.program, options, prepared.binding, &object);
+				transparent.push_back({&item, material, item.bounds.CenterPoint().DistanceSq(camera.frustum.pos)});
 			}
+			else draw(item, material ? *material : missing);
+		}
+		// Blending needs the farthest object first.
+		std::ranges::stable_sort(transparent, std::greater{}, &Call::distance);
+		for (auto& call : transparent)
+		{
+			draw(*call.item, *call.material);
 		}
 	}
-	// Blending needs the farthest object first.
-	std::ranges::stable_sort(transparent, std::greater{}, &Call::distance);
-	for (auto& call : transparent)
+	if (camera.drawMode == DrawMode::Wireframe || camera.drawMode == DrawMode::ShadedWireframe)
 	{
-		draw(*call.item, *call.material);
+		static Material lines("Wireframe", Shader::debug);
+		Graphics::DrawOptions options;
+		options.lines = true;
+		options.state.cull = Graphics::CullMode::Off;
+		options.state.depthWrite = false;
+		options.depthTest = camera.drawMode == DrawMode::ShadedWireframe;
+		options.surfaceOverlay = options.depthTest;
+		lines.Set("lineColor", float4(.025f, .033f, .045f, 1));
+		const auto& prepared = lines.Prepare();
+		for (auto index : visible)
+		{
+			const auto& item = scene.items[index];
+			const auto object = DescribeObject(item);
+			auto edges = item.component->Resource()->meshRenderer->Edges();
+			Graphics::Draw(edges, prepared.program, options, prepared.binding, &object);
+		}
 	}
 }
 
 static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices)
 {
 	Plane planes[6];
-	camera.frustum.GetPlanes(planes);
+	camera.CullingPlanes(planes);
 	indices.clear();
 	for (size_t i = 0; i < items.size(); ++i)
 	{
@@ -248,11 +258,14 @@ void Renderer::Render(bool game, bool valid, const RenderScene& scene)
 	{
 		if (cleanCamera) Cull(*cleanCamera, items, cleanMeshes);
 		Graphics::BeginTarget(cleanTarget);
-		Draw(cleanCamera ? *cleanCamera : *owner, cleanSize, scene, cleanCamera ? cleanMeshes : meshes, true);
+		Draw(cleanCamera ? *cleanCamera : *owner, cleanSize, scene, cleanCamera ? cleanMeshes : meshes);
 		Graphics::EndTarget();
 	}
-	frameBuffer->Begin(meshes.empty() && !Gizmos::HasGeometry(game));
-	Draw(*owner, size, scene, meshes, !game);
+	auto* pass = std::exchange(overlay, nullptr);
+	if (pass && valid) pass->Prepare(*owner, size, scene, meshes);
+	frameBuffer->Begin(!pass && meshes.empty() && !Gizmos::HasGeometry(game));
+	Draw(*owner, size, scene, meshes);
+	if (pass && valid) pass->Draw(*owner, scene, meshes);
 	Gizmos::Render(game);
 	frameBuffer->End();
 }

@@ -1,4 +1,5 @@
 #include "PhysicsGizmos.h"
+#include "SceneSettings.h"
 #include "ComponentCharacterController.h"
 #include "ComponentColliders.h"
 #include "ComponentJoints.h"
@@ -39,7 +40,7 @@ namespace
 	{
 		float3 up = float3::zero, side = float3::zero, front = float3::zero;
 		up[axis] = side[(axis + 1) % 3] = front[(axis + 2) % 3] = 1;
-		const float3 top = up * std::max(height * 0.5f - radius, 0.f);
+		const float3 top = up * (std::max)(height * 0.5f - radius, 0.f);
 		for (float end : {1.f, -1.f})
 		{
 			const float3 center = top * end;
@@ -73,10 +74,10 @@ namespace
 		}
 	}
 
-	void DrawCollider(GameObject* object, const Place& place, const ColliderSettings& collider)
+	void DrawCollider(GameObject* object, const Place& place, const ColliderSettings& collider, float opacity)
 	{
 		Gizmos::color = collider.trigger ? triggerColor : colliderColor;
-		Gizmos::color.w = collider.enabled ? 1.f : 0.3f;
+		Gizmos::color.w = opacity * (collider.enabled ? 1.f : 0.3f);
 		if (collider.shape == "MeshCollider")
 		{
 			DrawMesh(object, place.world);
@@ -95,16 +96,16 @@ namespace
 			return;
 		}
 		const int axis = collider.direction;
-		DrawCapsule(axis, collider.radius * std::max(scale[(axis + 1) % 3], scale[(axis + 2) % 3]), collider.height * scale[axis]);
+		DrawCapsule(axis, collider.radius * (std::max)(scale[(axis + 1) % 3], scale[(axis + 2) % 3]), collider.height * scale[axis]);
 	}
 
-	void DrawCharacter(const Place& place, const ComponentCharacterController& character)
+	void DrawCharacter(const Place& place, const ComponentCharacterController& character, float opacity)
 	{
 		Gizmos::color = colliderColor;
-		Gizmos::color.w = character.active ? 1.f : 0.3f;
+		Gizmos::color.w = opacity * (character.active ? 1.f : 0.3f);
 		// The capsule stands upright however its object turns.
 		Gizmos::matrix = float4x4(Quat::identity, place.world.TransformPos(character.settings.center));
-		DrawCapsule(1, character.settings.radius * std::max(place.scale.x, place.scale.z), character.settings.height * place.scale.y);
+		DrawCapsule(1, character.settings.radius * (std::max)(place.scale.x, place.scale.z), character.settings.height * place.scale.y);
 	}
 
 	GameObject* FindObject(GameObject* object, const std::string& id)
@@ -148,11 +149,11 @@ namespace
 		}
 	}
 
-	void DrawJoint(GameObject* object, const Place& place, const JointSettings& joint)
+	void DrawJoint(GameObject* object, const Place& place, const JointSettings& joint, float opacity)
 	{
 		constexpr float size = 0.5f, mark = 0.05f;
 		Gizmos::color = jointColor;
-		Gizmos::color.w = joint.enabled ? 1.f : 0.3f;
+		Gizmos::color.w = opacity * (joint.enabled ? 1.f : 0.3f);
 		const float3 anchor = place.world.TransformPos(joint.anchor);
 		Gizmos::DrawWireCube(anchor, {mark, mark, mark});
 
@@ -179,7 +180,7 @@ namespace
 	}
 }
 
-void PhysicsGizmos::DrawColliders(GameObject* object)
+void PhysicsGizmos::DrawColliders(GameObject* object, const SceneSettings& settings, float opacity)
 {
 	auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
 	auto* colliders = object->GetComponent<ComponentColliders>(COLLIDERS);
@@ -192,15 +193,20 @@ void PhysicsGizmos::DrawColliders(GameObject* object)
 	{
 		for (auto& collider : colliders->entries)
 		{
-			DrawCollider(object, place, collider);
+			if ((!collider.enabled || !colliders->active) && !object->selected) continue;
+			if (!settings.layers.at(collider.shape).Visible(object->selected)) continue;
+			DrawCollider(object, place, collider, colliders->active ? opacity : opacity * .3f);
 		}
 	}
-	if (character) DrawCharacter(place, *character);
+	if (character && (character->active || object->selected) && settings.layers.at("CharacterController").Visible(object->selected))
+	{
+		DrawCharacter(place, *character, opacity);
+	}
 	Gizmos::matrix = matrix;
 	Gizmos::color = color;
 }
 
-void PhysicsGizmos::DrawJoints(GameObject* object)
+void PhysicsGizmos::DrawJoints(GameObject* object, const SceneSettings& settings, float opacity)
 {
 	auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
 	auto* joints = object->GetComponent<ComponentJoints>(JOINTS);
@@ -210,7 +216,9 @@ void PhysicsGizmos::DrawJoints(GameObject* object)
 	const Place place(*transform);
 	for (auto& joint : joints->entries)
 	{
-		DrawJoint(object, place, joint);
+		if ((!joint.enabled || !joints->active) && !object->selected) continue;
+		if (!settings.layers.at(joint.shape).Visible(object->selected)) continue;
+		DrawJoint(object, place, joint, joints->active ? opacity : opacity * .3f);
 	}
 	Gizmos::matrix = matrix;
 	Gizmos::color = color;

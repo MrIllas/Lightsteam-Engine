@@ -930,6 +930,17 @@ void TestPrimitives(Application& app)
 	Require(dropped && dropped != parent && dropped->name == "Cube" && dropped->parent == scene->root &&
 			!dropped->HasChildren(),
 		"Library drop did not place a primitive");
+	scene->Select(parent, true);
+	const auto* toolbar = child("Scene##Toolbar");
+	click({toolbar->InnerRect.Max.x - 24, toolbar->InnerRect.GetCenter().y});
+	Require(!context->OpenPopupStack.empty() && parent->selected && dropped->selected, "Scene toolbar changed selection");
+	const auto* view = child("Scene##Viewport");
+	const ImVec2 emptySpace(view->InnerRect.Min.x + 30, view->InnerRect.Min.y + 30);
+	click(emptySpace);
+	Require(parent->selected && dropped->selected, "Closing a Scene popup cleared selection");
+	click(emptySpace);
+	Require(!scene->GetSelectedGO(), "Empty Scene click kept a selection");
+	puts("PASS Scene toolbar, popup dismissal and empty-space deselection");
 	temporary.reset();
 	auto settings = GameBuilder::LoadSettings();
 	const auto& path = settings.game.scenes.at(0);

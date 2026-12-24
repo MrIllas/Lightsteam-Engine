@@ -44,18 +44,43 @@ MeshRenderer::MeshRenderer(Meshe meshData) : mesh(std::move(meshData))
 MeshRenderer::~MeshRenderer()
 {
 	Graphics::Destroy(geometry);
+	Graphics::Destroy(edges);
 	Graphics::Destroy(bounds);
 	CleanNormals();
 }
 
-std::vector<Graphics::Handle> MeshRenderer::DebugGeometry(Debug_Normals normals)
+Graphics::Handle MeshRenderer::Edges()
+{
+	if (edges) return edges;
+	std::vector<Graphics::VertexData> points;
+	points.reserve(mesh.vertices.size());
+	for (const auto& vertex : mesh.vertices)
+	{
+		auto& p = vertex.position;
+		points.push_back({{p.x, p.y, p.z}});
+	}
+	std::vector<uint32_t> pairs;
+	pairs.reserve(mesh.indices.size() * 2);
+	for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+	{
+		auto a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+		pairs.insert(pairs.end(), {a, b, b, c, c, a});
+	}
+	edges = Graphics::CreateMesh(points.data(), points.size(), pairs.data(), pairs.size());
+	return edges;
+}
+
+std::vector<Graphics::Handle> MeshRenderer::DebugGeometry(Debug_Normals normals, bool showBounds)
 {
 	std::vector<Graphics::Handle> lines;
 	if (normals != Debug_Normals::OFF && !vertexNormals) CreateNormals();
 	if (normals == Debug_Normals::VERTEX || normals == Debug_Normals::BOTH) lines.push_back(vertexNormals);
 	if (normals == Debug_Normals::FACE || normals == Debug_Normals::BOTH) lines.push_back(faceNormals);
-	if (!bounds) CreateBoundingBox();
-	lines.push_back(bounds);
+	if (showBounds)
+	{
+		if (!bounds) CreateBoundingBox();
+		lines.push_back(bounds);
+	}
 	return lines;
 }
 

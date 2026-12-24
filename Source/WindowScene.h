@@ -1,6 +1,10 @@
 #pragma once
 #include "Window.h"
-#include "Renderer.h"
+#include "SceneDisplay.h"
+#include "SceneGizmos.h"
+#include "SceneToolbar.h"
+#include "SceneTransform.h"
+#include "SceneNavigation.h"
 
 struct CameraProperties;
 struct SceneProperties;
@@ -23,12 +27,17 @@ private:
 	void RenderSpace();
 
 	void DropTarget();
-	void DrawPhysics();
+	void Controls();
 
 private:
 	Application& app;
 	ImVec2 windowSize;
-	bool showColliders = false;
+	SceneSettings settings;
+	SceneToolbar toolbar;
+	SceneGizmos gizmos;
+	SceneDisplay display{settings};
+	SceneNavigation navigation;
+	SceneTransform transform;
 
 	CameraProperties* camInstance = nullptr;
 	SceneProperties* sceneInstance = nullptr;

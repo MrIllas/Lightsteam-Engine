@@ -4,6 +4,12 @@ using static Lightsteam.NativeBridge;
 
 namespace Lightsteam;
 
+[AttributeUsage(AttributeTargets.Class)]
+public sealed class SceneIconAttribute(string path) : Attribute
+{
+	public string Path => path;
+}
+
 [AttributeUsage(AttributeTargets.Field)] public sealed class HeaderAttribute(string text) : Attribute { public string Text => text; }
 [AttributeUsage(AttributeTargets.Field)] public sealed class TooltipAttribute(string text) : Attribute { public string Text => text; }
 [AttributeUsage(AttributeTargets.Field)] public sealed class RangeAttribute(double min, double max) : Attribute { public double Min => min; public double Max => max; }

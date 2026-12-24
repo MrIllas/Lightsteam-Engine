@@ -229,7 +229,7 @@ namespace Authoring
 			{"path", scene.Path(authored)}, {"playing", scene.Playing()}, {"paused", GameTime::IsPaused()},
 			{"objects", Scripts::Snapshot(runtime ? SceneProperties::Instance()->root : scene.Authored())}};
 	}
-	void Project::DrawGizmos(Application& app, const std::string& selected)
+	void Project::DrawGizmos(Application& app, const std::string& selected, const Json& filters)
 	{
 		try
 		{
@@ -252,7 +252,7 @@ namespace Authoring
 						throw std::runtime_error(result.Message());
 					}
 				}
-			});
+			}, filters);
 		}
 		catch (const std::exception& e)
 		{

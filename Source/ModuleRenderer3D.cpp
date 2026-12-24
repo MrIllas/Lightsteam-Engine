@@ -183,7 +183,6 @@ void ModuleRenderer3D::OnResize(int, int)
 void ModuleRenderer3D::LoadSettingsData(pugi::xml_node& load)
 {
 	rProps->vsync = load.child("Vsync").attribute("value").as_bool();
-	rProps->wireframe = load.child("Wireframe").attribute("value").as_bool();
 
 	rProps->ToggleVsync();
 }
@@ -191,7 +190,7 @@ void ModuleRenderer3D::LoadSettingsData(pugi::xml_node& load)
 void ModuleRenderer3D::SaveSettingsData(pugi::xml_node& save)
 {
 	save.child("Vsync").attribute("value") = rProps->vsync;
-	save.child("Wireframe").attribute("value") = rProps->wireframe;
+	save.remove_child("Wireframe");
 }
 
 #pragma endregion Save& Load of Settings

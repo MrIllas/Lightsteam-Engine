@@ -306,6 +306,24 @@
     <ClCompile Include="LibraryThumbnails.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="SceneSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneToolbar.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneNavigation.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneTransform.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneGizmos.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneDisplay.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="WindowScene.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -485,6 +503,24 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryThumbnails.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneSettings.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneToolbar.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneNavigation.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneTransform.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneGizmos.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneDisplay.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowScene.h">

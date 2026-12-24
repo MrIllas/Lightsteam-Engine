@@ -7,8 +7,6 @@
 #include "ProjectCatalog.h"
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"
-#include "Gizmos/Gizmos.h"
-#include "ImGuizmo/ImGuizmo.h"
 #include "LSUUID.h"
 #include "SDL3/SDL.h"
 
@@ -415,70 +413,18 @@ void EditorHierarchy::Focus()
 	if (!bounds.IsFinite()) return;
 	auto& camera = CameraProperties::Instance()->editorCamera;
 	auto center = bounds.CenterPoint();
+	if (camera.frustum.type == OrthographicFrustum)
+	{
+		auto& f = camera.frustum;
+		const float ratio = f.orthographicWidth / f.orthographicHeight;
+		f.orthographicHeight = (std::max)(1.f, bounds.Size().Length() * 1.1f / (std::min)(1.f, ratio));
+		f.orthographicWidth = f.orthographicHeight * ratio;
+		camera.Move(center - f.front * (std::max)(2.f, f.pos.Distance(camera.reference)));
+		camera.reference = center;
+		return;
+	}
 	auto angle = (std::min)(camera.frustum.verticalFov, camera.frustum.horizontalFov);
 	auto distance = (std::max)(2.f, bounds.Size().Length() * .55f / sinf(angle * .5f));
 	camera.Move(center - camera.frustum.front * distance);
 	camera.reference = center;
-}
-
-void EditorHierarchy::Handle(int operation)
-{
-	auto& tree = EditorProperties::Instance()->hierarchy;
-	std::vector<GameObject*> objects;
-	auto collect = [&](auto& self, GameObject* object) -> void
-	{
-		if (!object->parent || tree.Hidden(object)) return;
-		if (object->GetComponent(TRANSFORM))
-		{
-			objects.push_back(object);
-			return;
-		}
-		for (auto* child : object->children)
-		{
-			self(self, child);
-		}
-	};
-	for (auto* object : Selection(true))
-	{
-		if (tree.Protected(object)) return;
-		collect(collect, object);
-	}
-	if (objects.empty()) return;
-	if (objects.size() == 1)
-	{
-		Gizmos::TransformHandle(objects.front(), operation);
-		return;
-	}
-	Gizmos::Reset();
-	float3 center = float3::zero;
-	for (auto* object : objects)
-	{
-		center += World(object).TranslatePart();
-	}
-	center /= float(objects.size());
-	auto position = center;
-	auto rotation = Quat::identity;
-	auto scale = float3::one;
-	if (operation == ImGuizmo::TRANSLATE) position = Gizmos::PositionHandle(center);
-	else if (operation == ImGuizmo::ROTATE) rotation = Gizmos::RotationHandle(rotation, center);
-	else if (operation == ImGuizmo::SCALE) scale = Gizmos::ScaleHandle(scale, center, rotation);
-	if (position.Equals(center, 1e-7f) && scale.Equals(float3::one, 1e-7f) && rotation.Equals(Quat::identity, 1e-7f)) return;
-	std::vector<Pose> poses;
-	for (auto* object : objects)
-	{
-		auto parent = World(object->parent);
-		if (fabsf(parent.Determinant3()) < 1e-8f) return;
-		auto world = World(object);
-		auto offset = world.TranslatePart() - center;
-		auto moved = rotation.ToFloat4x4() * world;
-		moved.SetTranslatePart(position + rotation.Transform(offset.Mul(scale)));
-		Pose pose{object->GetComponent<ComponentTransform>(TRANSFORM)};
-		if (!pose.Prepare(parent.Inverted() * moved)) return;
-		pose.scale = pose.scale.Mul(scale);
-		poses.push_back(pose);
-	}
-	for (auto& pose : poses)
-	{
-		pose.Apply();
-	}
 }

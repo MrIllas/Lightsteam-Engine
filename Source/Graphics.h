@@ -83,7 +83,7 @@ namespace Graphics
 		RenderState state;
 		bool depthTest = true;
 		bool lines = false;
-		bool wireframe = false;
+		bool surfaceOverlay = false;
 	};
 
 	// These match the constant buffers in Lightsteam.hlsl.

@@ -132,6 +132,12 @@
     <ClCompile Include="LibraryFiles.cpp" />
     <ClCompile Include="LibraryTest.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
+    <ClCompile Include="SceneSettings.cpp" />
+    <ClCompile Include="SceneToolbar.cpp" />
+    <ClCompile Include="SceneNavigation.cpp" />
+    <ClCompile Include="SceneTransform.cpp" />
+    <ClCompile Include="SceneGizmos.cpp" />
+    <ClCompile Include="SceneDisplay.cpp" />
     <ClCompile Include="WindowScene.cpp" />
     <ClCompile Include="JsonDocument.cpp" />
     <ClCompile Include="WindowCodeEditor.cpp" />
@@ -188,6 +194,12 @@
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
     <ClInclude Include="LibraryThumbnails.h" />
+    <ClInclude Include="SceneSettings.h" />
+    <ClInclude Include="SceneToolbar.h" />
+    <ClInclude Include="SceneNavigation.h" />
+    <ClInclude Include="SceneTransform.h" />
+    <ClInclude Include="SceneGizmos.h" />
+    <ClInclude Include="SceneDisplay.h" />
     <ClInclude Include="WindowScene.h" />
     <ClInclude Include="JsonDocument.h" />
     <ClInclude Include="WindowCodeEditor.h" />

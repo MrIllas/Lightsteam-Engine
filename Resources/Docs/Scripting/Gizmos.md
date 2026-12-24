@@ -26,11 +26,24 @@ public class RangePreview : Behaviour
 }
 ```
 
-Enabled behaviours on active objects receive `OnDrawGizmos` once per visible Scene frame. The selected object also receives `OnDrawGizmosSelected`. Edit mode uses the last successful script compilation and current field overrides. Constructors and field initializers can run, while gameplay lifecycle methods stay idle. Keep initialization side effects out of constructors. A failed Scene callback reports its exception to Console and stops further Scene callbacks on that instance. Gameplay and game gizmos continue.
+Enabled behaviours on active objects receive `OnDrawGizmos` once per visible Scene frame. Every selected object also receives `OnDrawGizmosSelected`. Edit mode uses the last successful script compilation and current field overrides. Constructors and field initializers can run, while gameplay lifecycle methods stay idle. Keep initialization side effects out of constructors. A failed Scene callback reports its exception to Console and stops further Scene callbacks on that instance. Gameplay and game gizmos continue.
 
 In Edit mode, assign the returned value to a serialized field or your own transform. For example, use `transform.Position = Gizmos.PositionHandle(transform.Position)`. During a successful handle edit the engine commits the callback's changed serialized fields and owner transform assignments. Keep unrelated assignments out of these callbacks. Other scene modifications are blocked in Edit mode. Save the scene to keep changes on disk. Play and Pause use live instances, and Stop restores the original scene.
 
 `Update` and `LateUpdate` can submit Scene drawings. Pause retains the last simulation step until Tick, Resume or Stop. During those updates, handles return their input and buttons return false.
+
+## Scene icons
+
+Add a class attribute to display a clickable icon at each object's transform. The path names an imported project texture.
+
+```csharp
+[SceneIcon("Assets/Icons/SpawnPoint.png")]
+public class SpawnPoint : Behaviour
+{
+}
+```
+
+Open the Scene Gizmos menu to toggle the icon and script callbacks separately. Use `Gizmos.DrawIcon` when you need to choose the drawing position in code. The Scene master switch and class visibility controls leave Game callbacks unchanged.
 
 **Drawing in Game and exported builds**
 
@@ -64,7 +77,7 @@ The editor skips this callback while Game is hidden. Pause freezes the last game
 | Curves and cameras | `DrawArc(center, normal, from, degrees, radius)` uses a signed angle and starting direction. `DrawBezier(start, control1, control2, end)` draws a cubic curve. `DrawFrustum(position, rotation, verticalFov, nearPlane, farPlane, aspect)` uses degrees and local +Z forward. |
 | Assets | Assign a mesh subasset from an expanded model to a `Mesh` field, then use `DrawMesh(mesh, position, rotation, scale)`. Assign a project texture to a `Texture` field for `DrawIcon(position, texture, pixels)`. |
 | Overlays | `DrawText(pixels, text)` measures pixels from the top left of the Scene image. `DrawLabel(position, text)` anchors to a 3D point. Text, icons and handles remain visible through geometry. |
-| Transform handles | `PositionHandle(position, rotation)`, `RotationHandle(rotation, position)` and `ScaleHandle(scale, position, rotation)` return the edited vector or quaternion. The built-in W/E/R tools move and rotate on world axes and scale on local axes. |
+| Transform handles | `PositionHandle(position, rotation)`, `RotationHandle(rotation, position)` and `ScaleHandle(scale, position, rotation)` return the edited vector or quaternion. These handles follow the Scene toolbar snap settings. The built-in W/E/R tools move and rotate in Local, Global or Grid coordinates and scale on local axes. |
 | Other handles | `RadiusHandle(center, radius)` keeps the radius nonnegative. `Slider(position, direction)` follows an axis. `FreeMoveHandle(position)` moves parallel to the camera plane. `Button(position, pixels)` fires once on release over the button. |
 | Interaction | Script handles receive input before W/E/R and object picking. The active handle keeps the drag until release. Use the optional `id` argument for stable identity when reordering a list. Otherwise IDs follow call order within a callback. |
 

@@ -259,6 +259,116 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 }
 )";
 
+	inline const std::string grid = R"(Shader "Lightsteam/Grid"
+{
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+	#include "Lightsteam.hlsl"
+
+	float4 gridOrigin, gridU, gridV, gridStyle, colorU, colorV;
+
+	struct GridPoint
+	{
+		float4 position : SV_Position;
+		float2 coordinates : TEXCOORD0;
+	};
+
+	GridPoint vert(float3 position : POSITION)
+	{
+		GridPoint gridPoint;
+		gridPoint.coordinates = position.xy * gridOrigin.w + float2(gridU.w, gridV.w);
+		float3 world = gridOrigin.xyz + gridU.xyz * gridPoint.coordinates.x + gridV.xyz * gridPoint.coordinates.y;
+		gridPoint.position = WorldToClipPos(world);
+		return gridPoint;
+	}
+
+	float Coverage(float2 position, float2 footprint, float spacing)
+	{
+		float2 distance = abs(frac(position / spacing + 0.5) - 0.5) * spacing;
+		float2 lines = saturate(1 - distance / footprint);
+		return max(lines.x, lines.y);
+	}
+
+	float4 frag(GridPoint gridPoint) : SV_Target
+	{
+		float2 p = gridPoint.coordinates;
+		float2 width = max(fwidth(p), 0.00001);
+		float pixels = max(width.x, width.y);
+		float level = max(0, log10(10 * pixels / gridStyle.x));
+		float stepSize = gridStyle.x * pow(10, floor(level));
+		float minor = Coverage(p, width, stepSize);
+		float major = Coverage(p, width, stepSize * 10);
+		float coarse = Coverage(p, width, stepSize * 100);
+		float strength = lerp(0.42 * minor + 0.58 * major, 0.42 * major + 0.58 * coarse, frac(level));
+		float2 axis = saturate(1.5 - abs(p) / width);
+		float3 color = lerp(float3(0.045, 0.053, 0.065), colorU.rgb, axis.y);
+		color = lerp(color, colorV.rgb, axis.x);
+		float fade = 1 - smoothstep(0.08, 0.52, length(p - float2(gridU.w, gridV.w)) / gridStyle.z);
+		return float4(color, gridStyle.y * fade * max(strength, max(axis.x, axis.y)));
+	}
+	ENDHLSL
+}
+)";
+
+	inline const std::string selection = R"(Shader "Lightsteam/Selection"
+{
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+	#include "Lightsteam.hlsl"
+
+	float primary;
+
+	float4 vert(float3 position : POSITION) : SV_Position
+	{
+		return ObjectToClipPos(position);
+	}
+
+	float4 frag(float4 position : SV_Position) : SV_Target
+	{
+		float depth = position.z * 255;
+		return float4(primary, 1 - primary, frac(depth), floor(depth) / 255);
+	}
+	ENDHLSL
+}
+)";
+
+	inline const std::string outline = R"(Shader "Lightsteam/Outline"
+{
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+
+	Texture2D selectionMask;
+	float outlineOpacity;
+	float4 vert(float3 position : POSITION) : SV_Position
+	{
+		return float4(position, 1);
+	}
+
+	float4 frag(float4 position : SV_Position, out float depth : SV_Depth) : SV_Target
+	{
+		int2 p = int2(position.xy);
+		float4 center = selectionMask.Load(int3(p, 0));
+		float id = center.r - center.g;
+		if (abs(id) < 0.5) discard;
+		float edge = 0;
+		const int2 offsets[4] = {int2(-2, 0), int2(2, 0), int2(0, -2), int2(0, 2)};
+		for (int i = 0; i < 4; ++i)
+		{
+			float2 adjacent = selectionMask.Load(int3(p + offsets[i], 0)).rg;
+			edge = max(edge, abs(id - (adjacent.x - adjacent.y)));
+		}
+		if (edge < 0.5) discard;
+		depth = saturate(center.a + center.b / 255 - 0.000025);
+		float3 tint = id > 0 ? float3(1, 0.32, 0.018) : float3(0.04, 0.33, 1);
+		return float4(tint, outlineOpacity);
+	}
+	ENDHLSL
+}
+)";
+
 	// Normals and bounding boxes in the Scene view.
 	inline const std::string debug = R"(Shader "Lightsteam/Debug"
 {
@@ -272,9 +382,10 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		return ObjectToClipPos(position);
 	}
 
+	float4 lineColor;
 	float4 frag() : SV_Target
 	{
-		return float4(1, 0, 0, 1);
+		return lineColor;
 	}
 	ENDHLSL
 }

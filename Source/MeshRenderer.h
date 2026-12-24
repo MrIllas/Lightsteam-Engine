@@ -53,7 +53,8 @@ public:
 
 	Graphics::Handle Geometry() const { return geometry; }
 	// Line geometry for the Scene view, uploaded on first use so players never carry it.
-	std::vector<Graphics::Handle> DebugGeometry(Debug_Normals normals);
+	std::vector<Graphics::Handle> DebugGeometry(Debug_Normals normals, bool showBounds);
+	Graphics::Handle Edges();
 
 	void CreateNormals(float magnitude = 0.25f);
 	void CreateBoundingBox();
@@ -69,7 +70,7 @@ public:
 	bool planDelete = false;
 
 private:
-	Graphics::Handle geometry = 0;
+	Graphics::Handle geometry = 0, edges = 0;
 
 	// Vertex normals
 	Graphics::Handle vertexNormals = 0;

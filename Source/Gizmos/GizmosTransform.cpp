@@ -1,7 +1,5 @@
 #include "Gizmos.h"
 #include "../Camera.h"
-#include "../GameObject.h"
-#include "../ComponentTransform.h"
 #include "imgui.h"
 #include "ImGuizmo/ImGuizmo.h"
 
@@ -10,6 +8,30 @@ namespace Gizmos
 	using Detail::view;
 	namespace
 	{
+		struct Drag
+		{
+			float3 position, scale;
+			Quat rotation;
+			bool cancelled = false;
+		};
+
+		Drag drags[2];
+
+		float3 SnapPosition(const float3& start, float3 moved, const Quat& basis)
+		{
+			const auto& snap = view.snaps;
+			const float step = snap.absolute ? snap.cell : snap.distance;
+			const Quat axes = snap.absolute ? snap.grid : basis;
+			const auto anchor = snap.absolute ? snap.origin : start;
+			auto offset = axes.Inverted().Transform(moved - anchor);
+			const auto delta = axes.Inverted().Transform(moved - start);
+			for (int i = 0; i < 3; ++i)
+			{
+				if (fabsf(delta[i]) > 1e-5f) offset[i] = roundf(offset[i] / step) * step;
+			}
+			return anchor + axes.Transform(offset);
+		}
+
 		Quat Basis()
 		{
 			auto x = matrix.TransformDir(float3::unitX).Normalized();
@@ -30,7 +52,8 @@ namespace Gizmos
 				fabsf(matrix.Determinant3()) < 1e-8f) return false;
 			auto world = matrix.TransformPos(position);
 			auto clip = view.projection.Mul(float4(world, 1));
-			if (clip.z < .001f && view.active != id) return false;
+			const bool perspective = view.camera->frustum.type == PerspectiveFrustum;
+			if ((clip.w <= 0 || clip.z < -clip.w || clip.z > clip.w || (perspective && clip.z < .001f)) && view.active != id) return false;
 			auto frame = Basis();
 			auto displayScale = scale;
 			for (int i = 0; i < 3; ++i)
@@ -39,20 +62,46 @@ namespace Gizmos
 			}
 			auto model = float4x4::FromTRS(world, frame * rotation, displayScale).Transposed();
 			ImGuizmo::PushID(int(id));
-			auto mode = op == ImGuizmo::TRANSLATE ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
+			auto& drag = drags[view.game];
+			const bool starting = view.active != id;
+			if (starting) drag = {position, scale, rotation};
+			const bool invert = !view.game && ImGui::GetIO().KeyCtrl;
+			const auto& snap = view.snaps;
+			const float* step = nullptr;
+			if (!view.game && op == ImGuizmo::ROTATE && snap.rotate != invert) step = &snap.angle;
 			auto& io = ImGui::GetIO();
 			auto mouse = io.MousePos;
 			if (view.frozen) io.MousePos = {-FLT_MAX, -FLT_MAX};
 			bool changed = ImGuizmo::Manipulate(view.camera->GetViewMatrix(), view.camera->GetProjectionMatrix(),
-				op, mode, &model.v[0][0]);
+				op, ImGuizmo::LOCAL, &model.v[0][0], nullptr, step);
 			io.MousePos = mouse;
 			if (ImGuizmo::IsUsing()) view.active = id;
 			if (view.active == id) view.submitted = true;
 			view.claimed |= view.active == id || (view.hovered && ImGuizmo::IsOver());
 			ImGuizmo::PopID();
-			if (!changed) return false;
+			if (view.active == id && !view.game)
+			{
+				if (ImGui::IsKeyPressed(ImGuiKey_Escape)) drag.cancelled = true;
+				if (drag.cancelled)
+				{
+					position = drag.position;
+					scale = drag.scale;
+					rotation = drag.rotation;
+					return true;
+				}
+			}
+			// ImGuizmo can return a small nonzero angle on the press that sets the drag origin.
+			if (!changed || (starting && step)) return false;
 			model.Transpose();
-			if (op == ImGuizmo::TRANSLATE) position = matrix.Inverted().TransformPos(model.TranslatePart());
+			if (op == ImGuizmo::TRANSLATE)
+			{
+				auto result = model.TranslatePart();
+				if (!view.game && snap.move != invert)
+				{
+					result = SnapPosition(matrix.TransformPos(drag.position), result, frame * rotation);
+				}
+				position = matrix.Inverted().TransformPos(result);
+			}
 			else if (op == ImGuizmo::ROTATE) rotation = (frame.Inverted() * Quat(model.RotatePart())).Normalized();
 			else
 			{
@@ -60,6 +109,13 @@ namespace Gizmos
 				for (int i = 0; i < 3; ++i)
 				{
 					scale[i] = axes.Col(i).Dot(model.Col3(i));
+					if (!view.game && snap.scale != invert)
+					{
+						const float initial = drag.scale[i];
+						const float units = roundf((scale[i] - initial) / snap.amount);
+						scale[i] = initial + units * snap.amount;
+						if (fabsf(scale[i]) < 1e-6f) scale[i] = copysignf(snap.amount, initial);
+					}
 				}
 			}
 			return true;
@@ -84,41 +140,5 @@ namespace Gizmos
 	{
 		Manipulate(position, rotation, scale, ImGuizmo::SCALE, id);
 		return scale;
-	}
-
-	void TransformHandle(GameObject* object, int operation)
-	{
-		if (!object) return;
-		auto t = object->GetComponent<ComponentTransform>(TRANSFORM);
-		if (!t) return;
-		Reset();
-		auto parent = object->parent ? object->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-		auto m = parent ? parent->GetWorldMatrix().Transposed() : float4x4::identity;
-		if (fabsf(m.Determinant3()) < 1e-8f) return;
-		auto position = m.TransformPos(t->position);
-		Quat orientation = Quat::identity;
-		for (auto p = parent; p; p = p->owner->parent ? p->owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr)
-		{
-			orientation = p->GetRotationAsQuat() * orientation;
-		}
-		auto rotation = orientation * t->GetRotationAsQuat();
-		auto id = object->uuid.c_str();
-		if (operation == ImGuizmo::TRANSLATE)
-		{
-			auto result = PositionHandle(position, Quat::identity, id);
-			if (!result.Equals(position, 1e-7f)) t->position = m.Inverted().TransformPos(result);
-		}
-		else if (operation == ImGuizmo::ROTATE)
-		{
-			auto result = RotationHandle(rotation, position, id);
-			if (!result.Equals(rotation, 1e-7f))
-			{
-				t->rotation = (orientation.Inverted() * result).ToEulerXYZ() * math::RadToDeg(1.f);
-			}
-		}
-		else if (operation == ImGuizmo::SCALE)
-		{
-			t->localScale = ScaleHandle(t->localScale, position, rotation, id);
-		}
 	}
 }

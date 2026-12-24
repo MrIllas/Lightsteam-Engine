@@ -64,6 +64,8 @@ namespace
 		bool triangles;
 		size_t capacity;
 		std::vector<Found> found;
+		std::function<bool(GameObject*)> blocks;
+		bool blocked = false;
 
 		void Add(const Found& next)
 		{
@@ -165,7 +167,11 @@ namespace
 			if (!HitBox(local, item.mesh->localAABB, query.distance, nullptr)) return;
 			for (size_t i = 0; i < item.mesh->indices.size() / 3; ++i)
 			{
-				MeshQueries::HitTriangle(*item.mesh, i, local.origin, local.direction, found.hit);
+				if (MeshQueries::HitTriangle(*item.mesh, i, local.origin, local.direction, found.hit) && query.blocks)
+				{
+					query.blocked = true;
+					return;
+				}
 			}
 			if (found.hit.triangle < 0) return;
 			auto normals = item.inverse;
@@ -184,14 +190,16 @@ namespace
 			if (branch.left)
 			{
 				Visit(branch.left, query);
-				Visit(branch.right, query);
+				if (!query.blocked) Visit(branch.right, query);
 				return;
 			}
 			for (auto i = branch.first; i < branch.end; ++i)
 			{
 				const auto& item = items[i];
 				if (!(query.mask & (1u << item.owner->layer)) || !HitBox(query.ray, item.box, query.distance, nullptr)) continue;
+				if (query.blocks && !query.blocks(item.owner)) continue;
 				Test(item, query);
+				if (query.blocked) return;
 			}
 		}
 
@@ -257,6 +265,18 @@ bool MeshQueries::HitTriangle(const Meshe& mesh, size_t triangle, const float3& 
 void MeshQueries::Invalidate()
 {
 	spatialIndex.indexed = nullptr;
+}
+
+bool MeshQueries::Occluded(GameObject* root, const float3& from, const float3& to, std::function<bool(GameObject*)> blocks)
+{
+	Query query{};
+	query.ray = {from, to - from};
+	query.distance = .9999f;
+	query.mask = ~0u;
+	query.triangles = true;
+	query.blocks = std::move(blocks);
+	spatialIndex.Run(root, query);
+	return query.blocked;
 }
 
 int MeshQueries::Cast(GameObject* root, const Scripts::RayQuery& request, const Scripts::RayResult** results)

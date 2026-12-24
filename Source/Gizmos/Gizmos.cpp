@@ -47,6 +47,7 @@ namespace Gizmos
 	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game, bool frozen)
 	{
 		view.game = game;
+		view.snaps = {};
 		view.frozen = frozen;
 		Reset();
 		Detail::ClearGeometry(game);
@@ -57,6 +58,11 @@ namespace Gizmos
 		view.active = capture.game == game ? capture.id : 0;
 		view.camera = &camera;
 		view.projection = camera.frustum.ViewProjMatrix();
+		if (camera.frustum.type == OrthographicFrustum)
+		{
+			// Gizmo clipping and the gizmo shader both expect depth in [-w, w].
+			view.projection.SetRow(2, view.projection.Row(2) * 2 - view.projection.Row(3));
+		}
 		view.origin = origin;
 		view.size = size;
 		view.hovered = hovered && !frozen;

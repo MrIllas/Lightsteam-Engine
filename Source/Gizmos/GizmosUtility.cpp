@@ -83,11 +83,18 @@ namespace Gizmos
 		}
 	}
 
+	uint64_t Detail::IconTexture(ResourceTexture* texture)
+	{
+		if (!texture || !Retain(texture) || !texture->texture) return 0;
+		return Graphics::UiTexture(texture->texture->texture.id);
+	}
+
 	void DrawIcon(float3 position, ResourceTexture* texture, float pixels)
 	{
 		float2 p;
-		if (!texture || pixels <= 0 || !Detail::Project(matrix.TransformPos(position), p) || !Retain(texture)) return;
-		auto id = Graphics::UiTexture(texture->texture->texture.id);
+		if (!texture || pixels <= 0 || !Detail::Project(matrix.TransformPos(position), p)) return;
+		auto id = Detail::IconTexture(texture);
+		if (!id) return;
 		float h = pixels * .5f;
 		ImGui::GetWindowDrawList()->AddImage((ImTextureID)id, {p.x - h, p.y - h}, {p.x + h, p.y + h}, {0, 1}, {1, 0}, Tint());
 	}

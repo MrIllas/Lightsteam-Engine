@@ -1,7 +1,6 @@
 #include "ModuleScene.h"
 
 #include "Application.h"
-#include "ModuleInput.h"
 
 #include "ProjectManager.h"
 
@@ -23,11 +22,11 @@
 #include "ScriptRuntime.h"
 #include "SceneFormat.h"
 #include "Prefabs.h"
+#include <algorithm>
 #include <memory>
 #include <cmath>
 #include "Renderer.h"
 #include "ImGui/imgui_internal.h"
-#include "ImGuizmo/ImGuizmo.h"
 
 #pragma region SceneProperties
 SceneProperties::SceneProperties()
@@ -45,25 +44,43 @@ SceneProperties* SceneProperties::Instance()
 
 GameObject* SceneProperties::GetSelectedGO(GameObject* go)
 {
-	GameObject* toReturn = go;
-	if (go == nullptr) toReturn = root;
-
-	if (toReturn->selected) return toReturn;
-	else
+	GameObject* first = nullptr;
+	auto find = [&](auto& self, GameObject* object) -> GameObject*
 	{
-		GameObject* aux = nullptr;
-		for (int i = 0; i < toReturn->children.size(); ++i)
+		if (!object) return nullptr;
+		if (object->selected)
 		{
-			aux = GetSelectedGO(toReturn->children[i]);
-			if (aux != nullptr && aux->selected) return aux;
+			if (selectionOrder.empty() || object->uuid == selectionOrder.back()) return object;
+			if (!first) first = object;
 		}
-	}
+		for (auto* child : object->children)
+		{
+			if (auto* selected = self(self, child)) return selected;
+		}
+		return nullptr;
+	};
+	auto* active = find(find, go ? go : root);
+	return active ? active : first;
+}
 
-	return nullptr;
+void SceneProperties::Select(GameObject* object, bool toggle)
+{
+	if (!object) return;
+	if (!toggle) UnselectGO();
+	SetSelected(object, !toggle || !object->selected);
+}
+
+void SceneProperties::SetSelected(GameObject* object, bool selected)
+{
+	if (!object) return;
+	object->selected = selected;
+	std::erase(selectionOrder, object->uuid);
+	if (selected) selectionOrder.push_back(object->uuid);
 }
 
 void SceneProperties::UnselectGO()
 {
+	selectionOrder.clear();
 	auto clear = [&](auto& self, GameObject* node) -> void
 	{
 		node->selected = false;
@@ -105,12 +122,7 @@ bool SceneProperties::Intersect(GameObject* go, LineSegment ray)
 	};
 	visit(visit, go);
 	if (!hit) return false;
-	if (ImGui::GetCurrentContext() && ImGui::GetIO().KeyCtrl) hit->selected = !hit->selected;
-	else
-	{
-		UnselectGO();
-		hit->selected = true;
-	}
+	Select(hit, ImGui::GetCurrentContext() && ImGui::GetIO().KeyCtrl);
 	return true;
 }
 
@@ -264,25 +276,6 @@ void ModuleScene::UpdateGameObjects(GameObject* go)
 		{
 			UpdateGameObjects(go->children[i]);
 		}
-	}
-}
-
-void ModuleScene::SceneControls()
-{
-	// Translate
-	if (app->input->GetKey(SDL_SCANCODE_W) == KEY_DOWN && app->input->GetMouseButton(SDL_BUTTON_RIGHT) != KEY_REPEAT)
-	{
-		sProps->SetGuizmoOperation(ImGuizmo::OPERATION::TRANSLATE);
-	}
-	// Rotate
-	if (app->input->GetKey(SDL_SCANCODE_E) == KEY_DOWN && app->input->GetMouseButton(SDL_BUTTON_RIGHT) != KEY_REPEAT)
-	{
-		sProps->SetGuizmoOperation(ImGuizmo::OPERATION::ROTATE);
-	}
-	// Scale
-	if (app->input->GetKey(SDL_SCANCODE_R) == KEY_DOWN && app->input->GetMouseButton(SDL_BUTTON_RIGHT) != KEY_REPEAT)
-	{
-		sProps->SetGuizmoOperation(ImGuizmo::OPERATION::SCALE);
 	}
 }
 

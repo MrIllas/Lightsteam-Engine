@@ -205,7 +205,8 @@ internal static partial class Session
 	static string[] layers;
 	internal static string[] Layers => layers ??= NativeBridge.Call("layers").Deserialize<string[]>();
 	static string previewPath, editingOwner;
-	static JsonArray stepDrawings;
+	static readonly List<(string Type, string Owner, JsonArray Commands)> stepDrawings = new();
+	static JsonArray stepBuffer = new();
 	static JsonObject transformChanges;
 
 	internal static bool StageTransform(string id, string op, JsonNode value)
@@ -284,6 +285,9 @@ internal static partial class Session
 
 	static void DrawScene(JsonObject request)
 	{
+		var filters = request["filters"];
+		bool Visible(string type, string owner) =>
+			filters?["disabled"]?[type] == null && filters?["hidden"]?[owner] == null;
 		if (request["path"] is JsonNode path)
 		{
 			if (previewPath != (string)path)
@@ -308,17 +312,21 @@ internal static partial class Session
 				}
 			}
 		}
-		else if (stepDrawings?.Count > 0)
+		else if (stepDrawings.Count > 0)
 		{
-			NativeBridge.Call("gizmoDraw", value: stepDrawings);
+			foreach (var batch in stepDrawings)
+			{
+				if (Visible(batch.Type, batch.Owner))
+					NativeBridge.Call("gizmoDraw", value: batch.Commands);
+			}
 		}
 		for (int i = 0, count = Live.Count; i < count; i++)
 		{
 			var b = Live[i];
-			if (b.pendingAwake || !b.on || b.failed || b.gizmoFailed || !b.hasGizmos || !(bool)NativeBridge.Call("eligible", b.owner.Id))
+			if (b.pendingAwake || !b.on || b.failed || b.gizmoFailed || !b.hasGizmos || !Visible(b.GetType().FullName, b.owner.Id) || !(bool)NativeBridge.Call("eligible", b.owner.Id))
 				continue;
 			Draw(b, b.OnDrawGizmos, nameof(Behaviour.OnDrawGizmos));
-			if (b.owner.Id == (string)request["selected"])
+			if (b.owner.Id == (string)request["selected"] || filters?["selected"]?[b.owner.Id] != null)
 			{
 				Draw(b, b.OnDrawGizmosSelected, nameof(Behaviour.OnDrawGizmosSelected));
 			}
@@ -452,12 +460,23 @@ internal static partial class Session
 				continue;
 			bool drawing = editor && name != "FixedUpdate";
 			if (drawing)
-				Gizmos.Begin(stepDrawings);
+				Gizmos.Begin(stepBuffer);
 			try
 			{
 				Invoke(b, action, name);
 			}
-			finally { if (drawing) Gizmos.End(); }
+			finally
+			{
+				if (drawing)
+				{
+					Gizmos.End();
+					if (stepBuffer.Count > 0)
+					{
+						stepDrawings.Add((b.GetType().FullName, b.owner.Id, stepBuffer));
+						stepBuffer = new();
+					}
+				}
+			}
 		}
 	}
 	static void Bind(JsonArray entries, bool pending = false)
@@ -520,7 +539,7 @@ internal static partial class Session
 	{
 		quitting = true;
 		deletions.Clear();
-		stepDrawings = null;
+		stepDrawings.Clear();
 		foreach (var b in Live)
 		{
 			Invoke(b, b.OnApplicationQuit);
@@ -566,7 +585,7 @@ internal static partial class Session
 			return true;
 		}
 		if (editor)
-			stepDrawings = new JsonArray();
+			stepDrawings.Clear();
 		Time.DeltaTime = Time.FixedDeltaTime;
 		for (int i = 0; i < steps; i++)
 		{
@@ -627,7 +646,7 @@ internal static partial class Session
 				return new JsonObject { ["gameGizmos"] = Live.Any(b => b.hasGameGizmos) };
 			case "leave":
 				leaving = true;
-				stepDrawings = null;
+				stepDrawings.Clear();
 				deletions.Clear();
 				Remove(_ => true);
 				Generation++;

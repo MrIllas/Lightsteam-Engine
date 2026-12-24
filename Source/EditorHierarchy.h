@@ -35,7 +35,6 @@ public:
 	static void Dissolve(GameObject* owner, const std::string& folder);
 	static std::vector<GameObject*> Selection(bool rootsOnly = false);
 	static bool Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before);
-	static void Handle(int operation);
 	static void Focus();
 
 	std::vector<int> savedColors;

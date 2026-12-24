@@ -14,7 +14,7 @@ namespace Scripts
 	Json Snapshot(GameObject* root);
 	void Start(Application& app, const std::filesystem::path& assembly);
 	using GizmoFields = std::function<void(const std::string&, const Json&)>;
-	void DrawGizmos(Application&, const std::string& assembly, const std::string& selected, const GizmoFields&);
+	void DrawGizmos(Application&, const std::string& assembly, const std::string& selected, const GizmoFields&, const Json& filters);
 	bool HasGameGizmos();
 	void BeginGameFrame();
 	void DrawGameGizmos(Camera&, float x, float y, float width, float height, bool hovered);

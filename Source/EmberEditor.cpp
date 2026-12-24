@@ -8,6 +8,7 @@
 #include "WindowLibrary.h"
 #include "WindowProjectSettings.h"
 #include "Loggs.h"
+#include "SceneSettings.h"
 #include "ModuleScene.h"
 #include "ModuleCamera3D.h"
 #include "ModuleFileSystem.h"
@@ -281,6 +282,7 @@ namespace
 				view->reference = source.reference;
 			}
 			auto& cam = *view;
+			const auto drawMode = SceneSettings::ParseMode(a.value("drawMode", SceneSettings::ModeName(cam.drawMode)));
 			const auto pos = Vector3(a, "position", cam.frustum.pos);
 			if (a.contains("target"))
 			{
@@ -291,7 +293,8 @@ namespace
 				cam.LookAt(target);
 			}
 			else cam.Move(pos);
-			return {{"position", Xyz(pos)}, {"direction", Xyz(cam.frustum.front)}};
+			cam.drawMode = drawMode;
+			return {{"position", Xyz(pos)}, {"direction", Xyz(cam.frustum.front)}, {"drawMode", SceneSettings::ModeName(drawMode)}};
 		}
 		if (op == "inspect")
 		{
@@ -1025,10 +1028,10 @@ struct EmberEditor
 			auto& theme = editor.eProps->colorMode;
 			for (auto& [k, v] : a.items())
 			{
-				Require(k == "theme" || k == "vsync" || k == "fps" || k == "wireframe", "This setting is not available to Ember.");
+				Require(k == "theme" || k == "vsync" || k == "fps", "This setting is not available to Ember.");
 			}
 			int mode = a.value("theme", int(theme)), fps = a.value("fps", time->frameCap);
-			const bool vsync = a.value("vsync", render->vsync), wireframe = a.value("wireframe", render->wireframe);
+			const bool vsync = a.value("vsync", render->vsync);
 			Require(mode >= 0 && mode <= 3 && fps >= 1 && fps <= Time::maxFrameCap, "Invalid theme or frame limit.");
 			theme = static_cast<COLORMODE>(mode);
 			if (render->vsync != vsync)
@@ -1036,13 +1039,12 @@ struct EmberEditor
 				render->vsync = vsync;
 				render->ToggleVsync();
 			}
-			render->wireframe = wireframe;
 			if (a.contains("fps"))
 			{
 				time->frameCap = fps;
 				time->capEnabled = true;
 			}
-			return {{"theme", mode}, {"vsync", vsync}, {"fps", fps}, {"wireframe", wireframe}};
+			return {{"theme", mode}, {"vsync", vsync}, {"fps", fps}};
 		}
 		auto& page = *editor.projectSettings;
 		Require(page.loaded && !page.dirty && !page.pendingInput, "Finish the pending Project Settings edit first.");

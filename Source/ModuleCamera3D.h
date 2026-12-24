@@ -42,7 +42,7 @@ public:
 	bool Start();
 	bool CleanUp();
 
-	void SceneCameraInput();
+	void SceneCameraInput(bool locked = false);
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 

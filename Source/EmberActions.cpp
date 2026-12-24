@@ -53,7 +53,7 @@ namespace Ember
 			{"assets", "import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
 				"Move this file out of the Vault into the Library? Scripts and shaders may compile."},
 			{"view", "window", "window, open:bool", 0},
-			{"scene", "scene_camera", "optional position:[x,y,z],target:[x,y,z]", Scene},
+			{"scene", "scene_camera", "optional position:[x,y,z],target:[x,y,z],drawMode:Shaded|Unlit|Wireframe|Shaded Wireframe (private viewport)", Scene},
 			{"scene", "new_scene", "", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
 			{"scene", "open_scene", "path:Assets/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
 			{"scene", "save_scene", "optional path:Assets/*.sc", Scene},
@@ -138,7 +138,7 @@ namespace Ember
 			{"chat", "chats", "", Chat}, {"chat", "new_chat", "", Chat},
 			{"chat", "rename_chat", "id,name", Chat}, {"chat", "pin_chat", "id,pinned:bool", Chat},
 			{"chat", "delete_chat", "id", Chat, "Delete this conversation?"},
-			{"project", "configuration", "optional theme:0..3,vsync:bool,fps:1..240,wireframe:bool", Configuration},
+			{"project", "configuration", "optional theme:0..3,vsync:bool,fps:1..240", Configuration},
 			{"project", "project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed,layers,gravity:[x,y,z],ignoredCollisions:[[layer,layer]]},symbols,include,disabledScenes", Project},
 			{"project", "build", "Export saved content.", Project | Code, "Export a game build using the published scripts?"},
 			{"project", "about", "", About}};
@@ -654,6 +654,7 @@ namespace Ember
 			need("active", "boolean");
 			optional("component");
 		}
+		if (action == "scene_camera") optional("drawMode");
 		if (action == "transform" || action == "scene_camera" || action == "scene_lighting" || action == "light")
 		{
 			for (auto key : {"position", "rotation", "scale", "target", "ambient", "color"})

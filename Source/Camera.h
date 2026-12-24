@@ -6,6 +6,8 @@
 
 class Renderer;
 
+enum class DrawMode { Shaded, Unlit, ShadedWireframe, Wireframe };
+
 class Camera
 {
 public:
@@ -24,6 +26,7 @@ public:
 	void SetRenderer(float2 size);
 	void ResizeTarget(float2 size);
 
+	void CullingPlanes(math::Plane (&planes)[6]) const;
 	bool ContainsBBox(AABB& bBox);
 
 	LineSegment ScreenPointToRay(float2 screenPos);
@@ -40,6 +43,7 @@ public:
 	float3 reference;
 
 	Frustum frustum;
+	DrawMode drawMode = DrawMode::Shaded;
 
 	Renderer* renderer = nullptr;
 };

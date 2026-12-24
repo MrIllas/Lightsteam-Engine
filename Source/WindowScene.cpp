@@ -17,9 +17,7 @@
 #include "ImGui/imgui_internal.h"
 
 #include "Gizmos/Gizmos.h"
-#include "PhysicsGizmos.h"
-#include "PlayerAPI.h"
-#include "Authoring.h"
+#include "ImGuizmo/ImGuizmo.h"
 
 #include "ResourceModel.h"
 #include "MeshImporter.h"
@@ -39,13 +37,21 @@ WindowScene::WindowScene(Application& application, bool enabled) : Window(enable
 
 WindowScene::~WindowScene()
 {
-	// renderer->CleanUp();
-	// RELEASE(renderer);
+	auto* renderer = camInstance->editorCamera.renderer;
+	if (renderer && renderer->overlay == &display) renderer->overlay = nullptr;
+	if (app.SaveOnExit()) settings.Save();
 }
 
 void WindowScene::Start()
 {
-	camInstance->editorCamera.SetRenderer({windowSize.x, windowSize.y});
+	auto& camera = camInstance->editorCamera;
+	camera.SetRenderer({windowSize.x, windowSize.y});
+	if (camera.frustum.pos.Equals(camera.reference))
+	{
+		camera.Move(camera.reference + float3(5, 4, -7));
+		camera.LookAt(camera.reference);
+	}
+	settings.Load();
 }
 
 void WindowScene::Update()
@@ -53,13 +59,18 @@ void WindowScene::Update()
 	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 	if (BeginWindow(flags, {0.0f, 0.0f}))
 	{
+		const float spacing = ImGui::GetStyle().ItemSpacing.y;
 		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0.0f);
+		ImGui::PushStyleColor(ImGuiCol_Separator, ImGui::GetStyleColorVec4(ImGuiCol_SeparatorActive));
 		ImGui::BeginChild("Scene##Toolbar", {0, ImGui::GetFrameHeight()}, 0, flags);
 		ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + ImGui::GetStyle().ItemInnerSpacing.x);
-		ImGui::Checkbox("Show colliders", &showColliders);
-		ImGui::SetItemTooltip("Outlines every collider. Selected objects always show theirs.");
+		settings.RefreshScripts();
+		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, spacing);
+		toolbar.Draw(settings, *sceneInstance);
+		ImGui::PopStyleVar();
 		ImGui::EndChild();
 		ImGui::Separator();
+		ImGui::PopStyleColor();
 		ImGui::PopStyleVar();
 
 		if (ImGui::BeginChild("Scene##Viewport", {0, 0}, 0, flags))
@@ -86,60 +97,59 @@ void WindowScene::RenderSpace()
 	ImVec2 origin = ImGui::GetItemRectMin();
 	origin.x += ImGui::GetStyle().ImageBorderSize;
 	origin.y += ImGui::GetStyle().ImageBorderSize;
-	const bool hovered = ImGui::IsItemHovered();
-	if (GameTime::IsStopped()) DropTarget();
-	if (hovered)
+	auto& camera = camInstance->editorCamera;
+	camera.drawMode = settings.mode;
+	camera.renderer->overlay = &display;
+	bool hovered = ImGui::IsItemHovered();
+	auto* list = ImGui::GetWindowDrawList();
+	ImDrawListSplitter channels;
+	channels.Split(list, 2);
+	channels.SetCurrentChannel(list, 1);
+	const bool overWidget = navigation.Update(camera, origin, windowSize, hovered && !transform.Dragging(), settings.locked);
+	channels.SetCurrentChannel(list, 0);
+	hovered = hovered && !overWidget;
+	if (GameTime::IsStopped() && !overWidget) DropTarget();
+	if (hovered && !transform.Dragging())
 	{
-		app.scene->SceneControls();
-		app.camera->SceneCameraInput();
+		Controls();
+		app.camera->SceneCameraInput(settings.locked);
 	}
 
-	Gizmos::Begin(camInstance->editorCamera, {origin.x, origin.y}, {size.x, size.y}, hovered);
-	Gizmos::color = float4(1, 0, 0, 1);
-	for (auto component : camInstance->gameCameras)
-	{
-		if (!component->Eligible() || EditorProperties::Instance()->hierarchy.Hidden(component->owner)) continue;
-		component->SyncTransform();
-		auto& f = component->camera.frustum;
-		auto rotation = Quat(f.WorldMatrix()) * Quat::RotateY(math::pi);
-		Gizmos::DrawFrustum(f.pos, rotation, math::RadToDeg(f.verticalFov), f.nearPlaneDistance,
-			(std::min)(10.f, f.farPlaneDistance), tanf(f.horizontalFov * .5f) / tanf(f.verticalFov * .5f));
-	}
-	DrawPhysics();
-	auto selected = sceneInstance->GetSelectedGO();
-	PlayerAPI::DrawDebugLines();
-	if (EditorProperties::Instance()->hierarchy.Hidden(selected)) selected = nullptr;
-	Authoring::GetProject().DrawGizmos(app, selected ? selected->uuid : "");
-	if (GameTime::IsStopped()) EditorHierarchy::Handle(sceneInstance->GetGuizmoOperation());
+	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered);
+	Gizmos::Detail::view.snaps = settings.Snapping();
+	auto* icon = gizmos.Draw(app, settings);
+	if (GameTime::IsStopped()) transform.Draw(settings, app.scene->generation);
 	Gizmos::End();
+	channels.Merge(list);
 
 	if (hovered && !Gizmos::CapturesMouse() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 	{
+		if (icon)
+		{
+			sceneInstance->Select(icon, ImGui::GetIO().KeyCtrl);
+			return;
+		}
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const auto ray = camInstance->editorCamera.ScreenPointToRay({2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
+		const auto ray = camera.ScreenPointToRay({2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
 			1.0f - 2.0f * (mouse.y - origin.y) / windowSize.y});
-		sceneInstance->Intersect(sceneInstance->root, ray);
+		if (!sceneInstance->Intersect(sceneInstance->root, ray))
+		{
+			sceneInstance->UnselectGO();
+		}
 	}
 }
 
-void WindowScene::DrawPhysics()
+void WindowScene::Controls()
 {
-	auto& hierarchy = EditorProperties::Instance()->hierarchy;
-	auto drawAll = [&](auto& self, GameObject* object) -> void
+	auto& io = ImGui::GetIO();
+	if (io.WantTextInput || io.KeyCtrl || io.KeyAlt || io.KeySuper || io.MouseDown[1] || io.MouseDown[0]) return;
+	if (ImGui::IsKeyPressed(ImGuiKey_W, false)) settings.operation = ImGuizmo::TRANSLATE;
+	if (ImGui::IsKeyPressed(ImGuiKey_E, false)) settings.operation = ImGuizmo::ROTATE;
+	if (ImGui::IsKeyPressed(ImGuiKey_R, false)) settings.operation = ImGuizmo::SCALE;
+	if (!io.KeyShift)
 	{
-		if (!object->active || hierarchy.Hidden(object)) return;
-		PhysicsGizmos::DrawColliders(object);
-		for (auto* child : object->children)
-		{
-			self(self, child);
-		}
-	};
-	if (showColliders) drawAll(drawAll, sceneInstance->root);
-	for (auto* object : EditorHierarchy::Selection())
-	{
-		if (hierarchy.Hidden(object)) continue;
-		PhysicsGizmos::DrawColliders(object);
-		PhysicsGizmos::DrawJoints(object);
+		if (ImGui::IsKeyPressed(ImGuiKey_Z, false)) settings.center = !settings.center;
+		if (ImGui::IsKeyPressed(ImGuiKey_X, false)) settings.space = SceneSpace((int(settings.space) + 1) % 3);
 	}
 }
 

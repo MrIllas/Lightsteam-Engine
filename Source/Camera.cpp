@@ -102,7 +102,32 @@ LineSegment Camera::ScreenPointToRay(float2 screenPos)
 
 void Camera::SetAspectRatio(float aspectRatio)
 {
+	if (frustum.type == OrthographicFrustum)
+	{
+		frustum.orthographicWidth = frustum.orthographicHeight * aspectRatio;
+		return;
+	}
 	frustum.horizontalFov = 2.0f * atanf(tanf(frustum.verticalFov * 0.5f) * aspectRatio);
+}
+
+void Camera::CullingPlanes(math::Plane (&planes)[6]) const
+{
+	if (frustum.type == PerspectiveFrustum)
+	{
+		frustum.GetPlanes(planes);
+		return;
+	}
+
+	// Orthographic side planes are parallel to the viewing direction.
+	const auto right = frustum.WorldRight();
+	const auto horizontal = right * (frustum.orthographicWidth * .5f);
+	const auto vertical = frustum.up * (frustum.orthographicHeight * .5f);
+	planes[0] = frustum.NearPlane();
+	planes[1] = frustum.FarPlane();
+	planes[2] = math::Plane(frustum.pos - horizontal, -right);
+	planes[3] = math::Plane(frustum.pos + horizontal, right);
+	planes[4] = math::Plane(frustum.pos + vertical, frustum.up);
+	planes[5] = math::Plane(frustum.pos - vertical, -frustum.up);
 }
 
 bool Camera::ContainsBBox(AABB& bBox)
@@ -110,7 +135,7 @@ bool Camera::ContainsBBox(AABB& bBox)
 	float3 vCorner[8];
 	int iTotalIn = 0;
 	math::Plane frustumPlanes[6];
-	frustum.GetPlanes(frustumPlanes);
+	CullingPlanes(frustumPlanes);
 
 	bBox.GetCornerPoints(vCorner); // get the corners of the box into the vCorner array
 	// test all 8 corners against the 6 sides

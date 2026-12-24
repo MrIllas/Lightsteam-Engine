@@ -35,6 +35,14 @@ struct RenderScene
 	void AddLight(const class ComponentLight& light, const float4x4* pose = nullptr);
 };
 
+class RenderOverlay
+{
+public:
+	virtual ~RenderOverlay() = default;
+	virtual void Prepare(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible) = 0;
+	virtual void Draw(Camera& camera, const RenderScene& scene, const std::vector<size_t>& visible) = 0;
+};
+
 class Renderer
 {
 public:
@@ -47,6 +55,7 @@ public:
 	void CleanUp();
 
 	void Render(bool game = true, bool valid = true, const RenderScene& scene = {});
+	RenderOverlay* overlay = nullptr;
 	unsigned cleanTarget = 0;
 	Camera* cleanCamera = nullptr;
 	float2 cleanSize = {0, 0};
@@ -56,8 +65,9 @@ public:
 	FrameBuffer* GetFrameBufffer() { return frameBuffer; }
 
 	static void Collect(class GameObject* root, RenderScene& scene, const std::function<bool(GameObject*)>& exclude = {});
-	// Draw the listed items into the current target. Debug lines are for the Scene view.
-	static void Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool debug);
+	static Graphics::ViewData DescribeView(Camera& camera, float2 size, const RenderScene& scene);
+	static Graphics::ObjectData DescribeObject(const RenderItem& item);
+	static void Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible);
 
 public:
 	float2 size = {0, 0};

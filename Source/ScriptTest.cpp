@@ -25,6 +25,10 @@
 #include "imgui_internal.h"
 #include "Gizmos/Gizmos.h"
 #include "GraphicsTest.h"
+#include "SceneTransform.h"
+#include "SceneDisplay.h"
+#include "SceneGizmos.h"
+#include "SceneNavigation.h"
 #include "Renderer.h"
 #include "FrameBuffer.h"
 #include "ResourceMesh.h"
@@ -59,6 +63,7 @@ void GizmoTest(Application& app)
 	const std::string path = "Assets/Probe.cs";
 	Expect(p.Create(path));
 	Expect(p.Edit(path, p.Buffers().at(path).revision, R"(using Lightsteam;
+[SceneIcon("Assets/probe.tga")]
 public class Probe : Behaviour {
     public float radius = 2;
     public int updates;
@@ -120,6 +125,8 @@ public class Probe : Behaviour {
 })"));
 	Expect(p.SaveAll());
 	Expect(p.Compile(false));
+	Require(p.Types().at("Probe").at("sceneIcon") == "Assets/probe.tga" && p.Types().at("Probe").at("gizmos") == true,
+		"Script Scene icon or gizmo metadata missing");
 	auto parent = new GameObject("Parent");
 	auto child = new GameObject("Child");
 	scene.Authored()->AddChildren(parent);
@@ -153,7 +160,13 @@ public class Probe : Behaviour {
 	Expect(p.SetField(scene, id, "mesh", mesh->GetUUID()));
 	Expect(p.SetField(scene, id, "icon", icon->GetUUID()));
 	auto previous = ImGui::GetCurrentContext();
-	auto context = ImGui::CreateContext();
+	auto restore = [previous](ImGuiContext* context)
+	{
+		ImGui::DestroyContext(context);
+		ImGui::SetCurrentContext(previous);
+	};
+	std::unique_ptr<ImGuiContext, decltype(restore)> isolated(ImGui::CreateContext(), restore);
+	auto* context = isolated.get();
 	ImGui::SetCurrentContext(context);
 	auto& io = ImGui::GetIO();
 	io.IniFilename = nullptr;
@@ -190,6 +203,12 @@ public class Probe : Behaviour {
 		return end();
 	};
 	Require(!frame(false, false) && frame(true, false), "Selected callback missing or unconditionally drawn");
+	begin(false, 20);
+	p.DrawGizmos(app, "", {{"selected", {{child->uuid, true}}}});
+	Require(end(), "Multi-selection did not reach script callbacks");
+	begin(false, 20);
+	p.DrawGizmos(app, child->uuid, {{"disabled", {{"Probe", true}}}});
+	Require(!end(), "Hidden script gizmo was submitted");
 	Require(child->GetComponent<ComponentTransform>(TRANSFORM)->position.Equals(float3::zero), "Unsolicited transform assignment");
 	Expect(p.ChangeScript(scene, id, Change::Disable));
 	Require(!frame(true, false), "Disabled script drew gizmos");
@@ -209,6 +228,9 @@ public class Probe : Behaviour {
 	Expect(p.SetControl(scene, Control::Pause));
 	Expect(p.SetControl(scene, Control::Tick));
 	Require(frame(false, false) && frame(false, false), "Paused drawing lost");
+	begin(false, 20);
+	p.DrawGizmos(app, "", {{"disabled", {{"Probe", true}}}});
+	Require(!end() && frame(false, false), "Filtering a paused script lost or leaked its drawing");
 	Expect(p.SetControl(scene, Control::Tick));
 	auto live = p.Inspect(scene).at("live").at(id);
 	Require(!live.at("failed").get<bool>() && live.at("values").at("updates") == 2, "Gizmo fault stopped gameplay");
@@ -243,37 +265,206 @@ public class Probe : Behaviour {
 	auto local = child->GetComponent<ComponentTransform>(TRANSFORM);
 	auto saved = local->position;
 	local->position = float3::zero;
-	auto tool = [&](int op, float x, float y, bool down)
 	{
-		begin(down, x, y);
-		Gizmos::TransformHandle(child, op);
-		bool captured = Gizmos::CapturesMouse();
+		auto* selection = SceneProperties::Instance();
+		selection->Select(child, false);
+		SceneSettings settings;
+		settings.center = false;
+		SceneTransform tools;
+		auto tool = [&](int op, float x, float y, bool down)
+		{
+			begin(down, x, y);
+			settings.operation = op;
+			Gizmos::Detail::view.snaps = settings.Snapping();
+			tools.Draw(settings, scene.generation);
+			bool captured = Gizmos::CapturesMouse();
+			end();
+			return captured;
+		};
+		tool(ImGuizmo::TRANSLATE, 200, 200, false);
+		Require(tool(ImGuizmo::TRANSLATE, 200, 200, true), "Translation capture");
+		tool(ImGuizmo::TRANSLATE, 240, 200, true);
+		tool(ImGuizmo::TRANSLATE, 240, 200, false);
+		Require(fabsf(local->position.y) > .1f && fabsf(local->position.x) < .001f, "Translation missed parent basis");
+		local->position = float3::zero;
+		Require(tool(ImGuizmo::SCALE, 200, 200, true), "Scale capture");
+		tool(ImGuizmo::SCALE, 240, 200, true);
+		tool(ImGuizmo::SCALE, 240, 200, false);
+		Require(local->localScale.x > 1 && local->localScale.IsFinite(), "Scale drag");
+		local->localScale = float3::one;
+		int ring = 60;
+		while (ring > 10 && !tool(ImGuizmo::ROTATE, 200.f + ring, 200, false))
+		{
+			--ring;
+		}
+		Require(tool(ImGuizmo::ROTATE, 200.f + ring, 200, true), "Rotation capture");
+		tool(ImGuizmo::ROTATE, 200.f + ring, 225, true);
+		tool(ImGuizmo::ROTATE, 200.f + ring, 225, false);
+		Require(local->rotation.IsFinite() && fabsf(local->rotation.z) > 1, "Rotation drag");
+		local->rotation = float3::zero;
+		local->position = saved;
+		puts("PASS parented W/E/R drags");
+		selection->Select(parent, false);
+		selection->Select(child, true);
+		Require(selection->GetSelectedGO() == child, "Active selection ignored click order");
+		selection->Select(child, false);
+		settings.snaps.move = true;
+		local->position = float3::zero;
+		auto drag = [&](float x, bool down)
+		{
+			tool(ImGuizmo::TRANSLATE, x, 200, down);
+		};
+		drag(200, false);
+		drag(200, true);
+		drag(241, true);
+		auto world = local->GetWorldMatrix().Transposed().TranslatePart();
+		Require(fabsf(world.x) > .1f && fabsf(world.x * 4 - roundf(world.x * 4)) < .001f, "Parented incremental snap");
+		io.AddKeyEvent(ImGuiKey_Escape, true);
+		drag(241, true);
+		io.AddKeyEvent(ImGuiKey_Escape, false);
+		drag(241, false);
+		Require(local->position.Equals(float3::zero), "Escape left a transform change");
+
+		settings.snaps.absolute = true;
+		settings.grid.position.x = .1f;
+		local->position = {0, -.15f, 0};
+		drag(174, false);
+		drag(174, true);
+		drag(116, true);
+		drag(116, false);
+		world = local->GetWorldMatrix().Transposed().TranslatePart();
+		Require(world.Equals({1.1f, 0, 4}, .001f), "Absolute snap ignored grid position or moved a fixed axis: " + std::to_string(world.x));
+		settings.space = SceneSpace::Local;
+		Require(!settings.Snapping().absolute, "Absolute snap in Local space");
+
+		local->position = float3::zero;
+		settings.snaps.scale = true;
+		settings.snaps.amount = .3f;
+		tool(ImGuizmo::SCALE, 200, 200, false);
+		tool(ImGuizmo::SCALE, 200, 200, true);
+		tool(ImGuizmo::SCALE, 240, 200, true);
+		tool(ImGuizmo::SCALE, 240, 200, false);
+		float steps = (local->localScale.x - 1) / settings.snaps.amount;
+		Require(steps > .5f && fabsf(steps - roundf(steps)) < .001f, "Additive scale snap: " + std::to_string(steps));
+		local->localScale = float3::one;
+		settings.snaps.rotate = true;
+		tool(ImGuizmo::ROTATE, 200.f + ring, 200, false);
+		tool(ImGuizmo::ROTATE, 200.f + ring, 200, true);
+		tool(ImGuizmo::ROTATE, 200.f + ring, 225, true);
+		tool(ImGuizmo::ROTATE, 200.f + ring, 225, false);
+		steps = local->rotation.z / settings.snaps.angle;
+		Require(fabsf(steps) > .5f && fabsf(steps - roundf(steps)) < .001f, "Rotation snap in degrees: " + std::to_string(steps));
+		local->rotation = float3::zero;
+
+		auto* sibling = new GameObject("Second transform");
+		parent->AddChildren(sibling);
+		auto* other = sibling->GetComponent<ComponentTransform>(TRANSFORM);
+		selection->Select(sibling, true);
+		selection->Select(parent, true);
+		selection->Select(parent, true);
+		Require(selection->GetSelectedGO() == sibling, "Removing the active object lost selection order");
+		local->position.y = -.25f;
+		other->position.y = .25f;
+		auto scaleGroup = [&](float x)
+		{
+			tool(ImGuizmo::SCALE, x, 200, false);
+			tool(ImGuizmo::SCALE, x, 200, true);
+			tool(ImGuizmo::SCALE, x + 40, 200, true);
+			tool(ImGuizmo::SCALE, x + 40, 200, false);
+		};
+		settings.center = true;
+		scaleGroup(200);
+		Require(other->position.y > .26f && other->position.Equals(-local->position, .001f), "Center did not scale group offsets");
+		auto offset = other->position;
+		auto pivot = camera.frustum.Project(other->GetWorldMatrix().Transposed().TranslatePart());
+		auto size = other->localScale.x;
+		settings.center = false;
+		scaleGroup(200 * (1 + pivot.x));
+		Require(other->localScale.x > size && other->position.Equals(offset) && local->position.Equals(-offset, .001f),
+			"Pivot scale moved an origin");
+		selection->UnselectGO();
+		parent->RemoveChildren(sibling);
+		delete sibling;
+		local->position = float3::zero;
+		local->localScale = float3::one;
+		SceneGizmos overlays;
+		settings.RefreshScripts();
+		auto& probe = settings.scripts.at("Probe");
+		probe.visible = false;
+		auto pickedIcon = [&]()
+		{
+			begin(false, 200);
+			auto* picked = overlays.Draw(app, settings);
+			end();
+			return picked;
+		};
+		Require(pickedIcon() == child, "Script icon hit test");
+		auto* blocker = new GameObject("Icon occluder");
+		scene.Authored()->AddChildren(blocker);
+		auto* pose = blocker->GetComponent<ComponentTransform>(TRANSFORM);
+		pose->position.z = 2;
+		auto* surface = static_cast<ComponentMeshRenderer*>(blocker->CreateComponent(MESH_RENDERER));
+		mesh->IncreaseRC();
+		surface->SetResourceMesh(mesh);
+		Require(!pickedIcon(), "3D icon picked through a mesh");
+		settings.icons3D = false;
+		Require(pickedIcon() == child, "2D icon hidden behind a mesh");
+		settings.icons3D = true;
+		pose->position.x = 5;
+		Require(pickedIcon() == child, "Moving a mesh left stale icon occlusion");
+		pose->position.x = 0;
+		auto& hidden = EditorProperties::Instance()->hierarchy.hidden;
+		hidden.insert(blocker->uuid);
+		Require(pickedIcon() == child, "Hidden mesh blocked an icon");
+		hidden.erase(blocker->uuid);
+		auto glass = std::make_shared<Material>();
+		MaterialState transparent;
+		transparent.blend = Graphics::BlendMode::Alpha;
+		glass->SetOverrides(transparent);
+		surface->SetMaterial(glass);
+		Require(pickedIcon() == child, "Transparent mesh blocked an icon");
+		scene.Authored()->RemoveChildren(blocker);
+		delete blocker;
+		Require(pickedIcon() == child, "Removing a mesh left stale icon occlusion");
+		probe.showIcon = false;
+		Require(!pickedIcon(), "Hidden script icon intercepted pointer");
+		puts("PASS Scene icon occlusion, visibility and mesh edits");
+		local->position = saved;
+		SceneNavigation navigation;
+		camera.reference = center;
+		navigation.ToggleProjection(camera);
+		Require(camera.frustum.type == OrthographicFrustum && camera.frustum.orthographicHeight > 4, "Ortho framing");
+		AABB nearEdge({1.9f, -.1f, .2f}, {2.f, .1f, .3f});
+		AABB outside({3.f, -.1f, 20.f}, {3.1f, .1f, 21.f});
+		Require(camera.ContainsBBox(nearEdge) && !camera.ContainsBBox(outside), "Orthographic width changed with depth");
+		Require(settings.grid.Plane(camera) == ScenePlane::XY && settings.grid.plane == ScenePlane::XZ, "Orthographic grid plane");
+		begin(false, 200);
+		float2 screen;
+		bool visible = Gizmos::Detail::Project(center, screen);
+		bool behind = Gizmos::Detail::Project(-center, screen);
 		end();
-		return captured;
-	};
-	tool(ImGuizmo::TRANSLATE, 200, 200, false);
-	Require(tool(ImGuizmo::TRANSLATE, 200, 200, true), "Translation capture");
-	tool(ImGuizmo::TRANSLATE, 240, 200, true);
-	tool(ImGuizmo::TRANSLATE, 240, 200, false);
-	Require(fabsf(local->position.y) > .1f && fabsf(local->position.x) < .001f, "Translation missed parent basis");
-	local->position = float3::zero;
-	Require(tool(ImGuizmo::SCALE, 200, 200, true), "Scale capture");
-	tool(ImGuizmo::SCALE, 240, 200, true);
-	tool(ImGuizmo::SCALE, 240, 200, false);
-	Require(local->localScale.x > 1 && local->localScale.IsFinite(), "Scale drag");
-	local->localScale = float3::one;
-	int ring = 60;
-	while (ring > 10 && !tool(ImGuizmo::ROTATE, 200.f + ring, 200, false))
-	{
-		--ring;
+		Require(visible && !behind, "Orthographic clipping failed");
+		drag(200, false);
+		drag(200, true);
+		drag(241, true);
+		drag(241, false);
+		Require(local->position.Equals(saved), "Deselected handle still active");
+		navigation.ToggleProjection(camera);
+		Require(camera.frustum.type == PerspectiveFrustum && camera.frustum.pos.Equals(float3::zero), "Projection round trip");
+		Camera aligned;
+		aligned.reference = center;
+		navigation.Align(aligned, float3::unitY);
+		bool locked = false;
+		for (int i = 0; i < 16; ++i)
+		{
+			begin(false, 20);
+			navigation.Update(aligned, {0, 0}, {400, 400}, true, locked);
+			end();
+		}
+		Require(aligned.frustum.front.Equals(-float3::unitY, .001f) && aligned.frustum.pos.Equals(center + float3(0, 4, 0), .001f),
+			"Top view lost its focal point");
+		puts("PASS Scene selection, Center and Pivot, script icons, snapping, Escape, axis views and orthographic clipping");
 	}
-	Require(tool(ImGuizmo::ROTATE, 200.f + ring, 200, true), "Rotation capture");
-	tool(ImGuizmo::ROTATE, 200.f + ring, 225, true);
-	tool(ImGuizmo::ROTATE, 200.f + ring, 225, false);
-	Require(local->rotation.IsFinite() && fabsf(local->rotation.z) > 1, "Rotation drag");
-	local->rotation = float3::zero;
-	local->position = saved;
-	puts("PASS parented W/E/R drags");
 
 	fflush(stdout);
 	ImGui::SetCurrentContext(previous);
@@ -353,6 +544,68 @@ public class Probe : Behaviour {
 		}
 	}
 	puts("PASS Vulkan gizmo depth, alpha, color, mesh, line width and frame reuse");
+	{
+		SceneSettings settings;
+		SceneDisplay display(settings);
+		GameObject object("Draw mode test");
+		object.selected = true;
+		object.GetComponent<ComponentTransform>(TRANSFORM)->position = center;
+		auto* surface = static_cast<ComponentMeshRenderer*>(object.CreateComponent(MESH_RENDERER));
+		mesh->IncreaseRC();
+		surface->SetResourceMesh(mesh);
+		auto material = std::make_shared<Material>();
+		MaterialState state;
+		state.cull = Graphics::CullMode::Off;
+		material->SetOverrides(state);
+		surface->SetMaterial(material);
+		RenderScene batch;
+		batch.AddMesh(surface);
+		settings.gridVisible = false;
+		RenderTarget clean;
+		clean.Resize(400, 400);
+		camera.renderer->cleanSize = {400, 400};
+		std::vector<uint8_t> scenePixels;
+		auto render = [&](DrawMode mode)
+		{
+			auto token = Graphics::BeginFrame();
+			Require(token.Recording(), "Missing Scene frame");
+			camera.drawMode = mode;
+			auto* renderer = camera.renderer;
+			renderer->overlay = &display;
+			renderer->cleanTarget = clean.GetTexture();
+			const auto target = renderer->GetFrameBufffer()->GetTexture();
+			renderer->Render(false, true, batch);
+			Graphics::Present(token, nullptr);
+			renderer->cleanTarget = 0;
+			int w, h;
+			auto pixels = Graphics::CaptureCamera(target, w, h);
+			auto reference = Graphics::CaptureCamera(clean.GetTexture(), w, h);
+			if (settings.gizmos || settings.gridVisible) Require(reference != pixels, "Scene overlay missing");
+			else Require(reference == pixels, "Gizmo master left overlays behind");
+			scenePixels = std::move(pixels);
+			return reference;
+		};
+		auto shaded = render(DrawMode::Shaded);
+		auto edges = render(DrawMode::Wireframe);
+		auto unlit = render(DrawMode::Unlit);
+		auto combined = render(DrawMode::ShadedWireframe);
+		Require(shaded != edges && shaded != unlit && combined != shaded && combined != edges, "Indistinguishable draw modes");
+		settings.gizmos = false;
+		Require(shaded == render(DrawMode::Shaded), "Master toggle changed draw mode");
+		settings.grid.plane = ScenePlane::XY;
+		settings.grid.position.z = 5;
+		settings.gridVisible = true;
+		Require(shaded == render(DrawMode::Shaded), "Grid leaked into clean capture");
+		const size_t middle = (200 * 400 + 200) * 4;
+		auto gridCoversMesh = [&]()
+		{
+			return std::memcmp(scenePixels.data() + middle, shaded.data() + middle, 3) != 0;
+		};
+		Require(settings.grid.drawOnTop && gridCoversMesh(), "Default grid hidden behind mesh");
+		settings.grid.drawOnTop = false;
+		Require(shaded == render(DrawMode::Shaded) && !gridCoversMesh(), "Depth-tested grid drew through mesh");
+		puts("PASS Scene draw modes, outline, grid depth toggle, master switch and clean capture");
+	}
 	fflush(stdout);
 	Require(scene.LoadScene("Assets/Scenes/Gizmos.sc") && before == p.Inspect(scene), "Gizmo save and reload");
 	puts("PASS Gizmos callbacks, selection, parented button, field persistence, Pause, Stop and fault isolation");
@@ -448,8 +701,7 @@ public class GameProbe : Behaviour {
 	Expect(p.SetControl(scene, Control::Stop));
 	Require(!Scripts::HasGameGizmos() && target->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 0,
 		"Game gizmos leaked into Edit");
-	ImGui::DestroyContext(context);
-	ImGui::SetCurrentContext(previous);
+	isolated.reset();
 	puts("PASS Game gizmo input ownership, live changes, Pause, Stop and fault isolation");
 	fflush(stdout);
 	GameBuilder::Settings settings;

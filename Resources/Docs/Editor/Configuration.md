@@ -8,7 +8,7 @@
 
 ## Performance and rendering
 
-**Application** shows frame rate and frame time. VSync under **Rendering** takes priority over the frame cap. Wireframe reveals triangle edges. To diagnose reversed faces, set Cull to Off on the affected [material](../Assets/Materials.md). Its shader supplies the default culling and depth write settings.
+**Application** shows frame rate and frame time. VSync under **Rendering** takes priority over the frame cap. Use the Scene toolbar’s Draw Mode menu to see triangle edges. To diagnose reversed faces, set Cull to Off on the affected [material](../Assets/Materials.md). Its shader supplies the default culling and depth write settings.
 
 **Game** selects the main camera. A missing camera can leave the Game view empty even when Scene shows geometry.
 

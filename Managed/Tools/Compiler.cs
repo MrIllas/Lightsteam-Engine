@@ -111,6 +111,9 @@ public static class Compiler
 				["fields"] = fields,
 				["bases"] = Node(bases),
 				["uniqueBase"] = Session.UniqueBase(t)?.FullName,
+				["sceneIcon"] = t.GetCustomAttribute<SceneIconAttribute>()?.Path ?? "",
+				["gizmos"] = t.GetMethod(nameof(Behaviour.OnDrawGizmos), Type.EmptyTypes)?.DeclaringType != typeof(Behaviour) ||
+					t.GetMethod(nameof(Behaviour.OnDrawGizmosSelected), Type.EmptyTypes)?.DeclaringType != typeof(Behaviour),
 				["requires"] = Node(t.GetCustomAttributes<RequireComponentAttribute>().Select(a => a.Type.FullName))
 			};
 		}

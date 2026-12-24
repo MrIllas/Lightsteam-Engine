@@ -10,7 +10,6 @@
 #include <string>
 
 class Camera;
-class GameObject;
 class ResourceMesh;
 class ResourceTexture;
 
@@ -43,8 +42,15 @@ namespace Gizmos
 	bool Button(float3 position, float pixels = 8, const char* id = nullptr);
 	float3 FreeMoveHandle(float3 position, const char* id = nullptr);
 
+	struct SnapSettings
+	{
+		bool move = false, rotate = false, scale = false, absolute = false;
+		float distance = .25f, angle = 15.f, amount = .1f, cell = 1.f;
+		float3 origin = float3::zero;
+		Quat grid = Quat::identity;
+	};
+
 	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game = false, bool frozen = false);
-	void TransformHandle(GameObject* object, int operation);
 	void End();
 	bool CapturesMouse();
 	void ClearGame();
@@ -57,6 +63,7 @@ namespace Gizmos
 	{
 		struct Viewport
 		{
+			SnapSettings snaps;
 			Camera* camera = nullptr;
 			float4x4 projection;
 			float2 origin, size;
@@ -66,6 +73,7 @@ namespace Gizmos
 		};
 		extern Viewport view;
 		unsigned ControlID(const char* id);
+		uint64_t IconTexture(ResourceTexture* texture);
 		bool Project(float3 world, float2& pixel);
 		void Triangle(float3 a, float3 b, float3 c);
 		void Mesh(uint32_t geometry, const float4x4& model);

@@ -1,3 +1,4 @@
+#include "SceneSettings.h"
 #include "WindowHierarchy.h"
 #include "PrefabEditor.h"
 #include "ModuleFileSystem.h"
@@ -21,27 +22,6 @@ namespace
 	ImVec4 Color(int rgb, float alpha)
 	{
 		return {float(rgb >> 16) / 255, float((rgb >> 8) & 255) / 255, float(rgb & 255) / 255, alpha};
-	}
-
-	const char* Icon(GameObject* object)
-	{
-		if (!object->parent) return "Hierarchy.hierarchy";
-		if (!object->prefab.is_null()) return "Hierarchy.packages";
-		if (object->GetComponent(CAMERA)) return "Hierarchy.camera";
-		if (auto* light = object->GetComponent<ComponentLight>(LIGHT))
-		{
-			if (light->settings.type == LightType::Directional) return "Hierarchy.sun";
-			if (light->settings.type == LightType::Point) return "Hierarchy.point";
-			return "Hierarchy.bulb";
-		}
-		if (object->GetComponent(MESH_RENDERER)) return "Hierarchy.cube";
-		if (object->GetComponent(SCRIPT)) return "Hierarchy.file-code";
-		for (auto type : {RIGIDBODY, CHARACTER_CONTROLLER, COLLIDERS, JOINTS})
-		{
-			if (object->GetComponent(type)) return "Hierarchy.box";
-		}
-		if (object->GetComponent(TRANSFORM)) return "Hierarchy.axis-x";
-		return "Hierarchy.square-dashed";
 	}
 
 	bool IconButton(const char* label, const char* tooltip)
@@ -233,6 +213,7 @@ void WindowHierarchy::Select(int index, bool toggle, bool range)
 		{
 			if (rows[i].visible && rows[i].folder.empty() && rows[i].depth) rows[i].object->selected = true;
 		}
+		if (row.folder.empty() && row.depth) scene->SetSelected(row.object, true);
 	}
 	else if (!row.folder.empty())
 	{
@@ -244,7 +225,7 @@ void WindowHierarchy::Select(int index, bool toggle, bool range)
 	}
 	else
 	{
-		row.object->selected = !toggle || !row.object->selected;
+		scene->SetSelected(row.object, !toggle || !row.object->selected);
 	}
 	if (!range) anchor = row.key;
 	auto* selected = scene->GetSelectedGO();
@@ -335,7 +316,7 @@ void WindowHierarchy::DrawRow(int index)
 	auto tint = ImGui::GetColorU32(!object->active || hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
 	if (object->prefab.contains("Missing") && !group) tint = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
 	if (row.branch) ImGui::RenderArrow(draw, {x + 3, pos.y + 4}, tint, open ? ImGuiDir_Down : ImGuiDir_Right, .8f);
-	auto icon = group ? (open ? "Hierarchy.folder-open" : "Hierarchy.folder") : Icon(object);
+	auto icon = group ? (open ? "Hierarchy.folder-open" : "Hierarchy.folder") : SceneSettings::ObjectIcon(object);
 	float start = x + indent;
 	if (auto image = ImGui::GetLabelIcon(icon))
 	{

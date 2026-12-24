@@ -1,5 +1,6 @@
 #pragma once
 #include "ScriptAPI.h"
+#include <functional>
 
 #include "MathGeoLib/include/Geometry/AABB.h"
 #include "MathGeoLib/include/Math/float2.h"
@@ -26,5 +27,6 @@ namespace MeshQueries
 	bool HitTriangle(const Meshe& mesh, size_t triangle, const float3& origin, const float3& direction, Hit& hit);
 
 	void Invalidate();
+	bool Occluded(GameObject* root, const float3& from, const float3& to, std::function<bool(GameObject*)> blocks);
 	int Cast(GameObject* root, const Scripts::RayQuery& query, const Scripts::RayResult** results);
 }

@@ -169,7 +169,7 @@ struct EmberCapture
 		Graphics::BeginTarget(clean);
 		try
 		{
-			Renderer::Draw(camera, {960, 540}, scene, visible, false);
+			Renderer::Draw(camera, {960, 540}, scene, visible);
 		}
 		catch (...)
 		{

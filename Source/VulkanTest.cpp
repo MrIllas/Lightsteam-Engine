@@ -218,7 +218,10 @@ static void DrawDebug(Graphics::Handle mesh, Graphics::Handle program)
 		view.viewProjection[i * 5] = object.objectToWorld[i * 5] = object.worldToObject[i * 5] = 1;
 	}
 	Graphics::SetView(view);
-	Graphics::Draw(mesh, program, {}, Graphics::BindMaterial(program, {}, {}), &object);
+	const float red[] = {1, 0, 0, 1};
+	std::vector<uint8_t> block(sizeof(red));
+	std::memcpy(block.data(), red, sizeof(red));
+	Graphics::Draw(mesh, program, {}, Graphics::BindMaterial(program, block, {}), &object);
 }
 
 static void TestSkippedFrames(Graphics::Handle program)
@@ -852,7 +855,7 @@ static void TestMaterials(Graphics::Handle target)
 		if (scene.items.size() != materials.size()) throw std::runtime_error("Test mesh has no bounds");
 		auto token = RequireFrame();
 		Graphics::BeginTarget(target);
-		Renderer::Draw(camera, float2(96, 96), scene, visible, false);
+		Renderer::Draw(camera, float2(96, 96), scene, visible);
 		Graphics::EndTarget();
 		Graphics::Present(token, nullptr);
 		return Graphics::ReadCenter(target);

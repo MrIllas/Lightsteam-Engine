@@ -86,7 +86,7 @@ namespace Graphics
 		VkDescriptorPool uiPool{};
 		uint32_t uiTextureCount{}, uiTextureLimit{};
 		ImGui_ImplVulkanH_Window swap;
-		bool supportsLines, playerOutput, maintenance;
+		bool playerOutput, maintenance;
 		bool HasExtension(const std::vector<VkExtensionProperties>& list, const char* name)
 		{
 			return std::any_of(list.begin(), list.end(), [&](auto& e) { return !strcmp(e.extensionName, name); });
@@ -331,7 +331,6 @@ namespace Graphics
 				imageLimits = std::make_unique<const ImageLimits>(images);
 				family = i;
 				timestampBits = families[i].timestampValidBits;
-				supportsLines = caps.features.fillModeNonSolid;
 			}
 			if (best < 0) throw std::runtime_error("No compatible Vulkan graphics device" + rejected);
 		}
@@ -447,8 +446,6 @@ namespace Graphics
 		features.dynamicRendering = true;
 		// Every Vulkan 1.3 device has this. HLSL discard needs it.
 		features.shaderDemoteToHelperInvocation = true;
-		VkPhysicalDeviceFeatures enabled{};
-		enabled.fillModeNonSolid = supportsLines;
 		VkDeviceCreateInfo dc{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, &features};
 		const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
 		VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR completion{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
@@ -469,7 +466,6 @@ namespace Graphics
 		dc.ppEnabledExtensionNames = deviceExtensions;
 		dc.queueCreateInfoCount = 1;
 		dc.pQueueCreateInfos = &q;
-		dc.pEnabledFeatures = &enabled;
 		FailCreation(Test::Fault::Device, "vkCreateDevice");
 		VkDevice createdDevice{};
 		Check(vkCreateDevice(gpu, &dc, nullptr, &createdDevice), "vkCreateDevice");
@@ -498,11 +494,11 @@ namespace Graphics
 		if (validation || trace::enabled)
 		{
 			fprintf(stderr, "RENDER1 device session=%llu player=%d layer=%s debug_utils=%d gpu=\"%s\" api=%s "
-							"driver=%u family=%u dynamic_rendering=1 wireframe=%d timestamp_bits=%u period_ns=%g "
+							"driver=%u family=%u dynamic_rendering=1 timestamp_bits=%u period_ns=%g "
 							"max_image=%u max_samplers=%u engine_samplers=2 max_ubo=%u alignment=%llu\n",
 				trace::session, player,
 				validationActive ? layer : "off", messenger != nullptr, properties.deviceName, ApiVersion().c_str(),
-				properties.driverVersion, family, supportsLines, timestampBits,
+				properties.driverVersion, family, timestampBits,
 				properties.limits.timestampPeriod, properties.limits.maxImageDimension2D,
 				properties.limits.maxSamplerAllocationCount, properties.limits.maxUniformBufferRange,
 				(unsigned long long)properties.limits.minUniformBufferOffsetAlignment);
@@ -1772,7 +1768,7 @@ namespace Graphics
 			{
 				const auto& state = options.state;
 				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
-					(options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) | (options.wireframe ? 1u << 11 : 0);
+					(options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) | (options.surfaceOverlay ? 1u << 11 : 0);
 				if (auto it = variants.find(key); it != variants.end()) return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
 				if (trace::enabled) ++trace::counts.variants;
@@ -1804,7 +1800,7 @@ namespace Graphics
 				dyn.dynamicStateCount = 2;
 				dyn.pDynamicStates = dynamicStates;
 				VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-				raster.polygonMode = options.wireframe && supportsLines ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
+				raster.polygonMode = VK_POLYGON_MODE_FILL;
 				raster.lineWidth = 1;
 				// Positive viewport height, followed by a vertical flip in the editor image.
 				raster.frontFace = VK_FRONT_FACE_CLOCKWISE;
@@ -1812,7 +1808,13 @@ namespace Graphics
 				VkPipelineDepthStencilStateCreateInfo depth{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
 				depth.depthTestEnable = options.depthTest;
 				depth.depthWriteEnable = options.depthTest && state.depthWrite;
-				depth.depthCompareOp = VK_COMPARE_OP_LESS;
+				depth.depthCompareOp = options.surfaceOverlay ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
+				if (options.surfaceOverlay)
+				{
+					raster.depthBiasEnable = true;
+					raster.depthBiasConstantFactor = -2.f;
+					raster.depthBiasSlopeFactor = -1.f;
+				}
 				VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
 				ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 				const auto color = BlendState(state.blend);

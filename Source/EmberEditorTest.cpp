@@ -721,7 +721,11 @@ void EmberEditorTest(Application& app, int frame)
 	auto* userSelection = SceneProperties::Instance()->GetSelectedGO();
 	const auto position = CameraProperties::Instance()->editorCamera.frustum.pos;
 	run("select_object", {{"object", id}});
-	run("scene_camera", {{"position", {7, 12, 16}}, {"target", {0, 0, 0}}});
+	const auto mode = CameraProperties::Instance()->editorCamera.drawMode;
+	auto view = run("scene_camera", {{"position", {7, 12, 16}}, {"target", {0, 0, 0}}, {"drawMode", "Wireframe"}});
+	check(view.at("drawMode") == "Wireframe" && CameraProperties::Instance()->editorCamera.drawMode == mode,
+		"Ember draw mode leaked to the editor");
+	run("scene_camera", {{"drawMode", "Shaded"}});
 	check(userSelection == SceneProperties::Instance()->GetSelectedGO() &&
 			CameraProperties::Instance()->editorCamera.frustum.pos.Equals(position),
 		"Ember changed selection or camera");

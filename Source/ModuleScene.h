@@ -26,19 +26,17 @@ public:
 
 	GameObject* GetSelectedGO(GameObject* go = nullptr);
 	void UnselectGO();
+	void Select(GameObject* object, bool toggle);
+	void SetSelected(GameObject* object, bool selected);
 
 	bool Intersect(GameObject* go, LineSegment ray);
-
-	int GetGuizmoOperation() { return guizmoOperation; }
-	void SetGuizmoOperation(int value) { guizmoOperation = value; }
 
 	bool loadSceneRequest = false;
 	std::string scenePath = "";
 
 private:
+	std::vector<std::string> selectionOrder;
 	static SceneProperties* instance;
-
-	int guizmoOperation = 7; // Translate
 };
 
 class ModuleScene : public Module
@@ -67,7 +65,6 @@ public:
 	uint64_t generation = 1;
 	void NewScene();
 	void RelocateScene(const std::string& from, const std::string& to);
-	void SceneControls();
 
 	bool SaveScene(const std::string& path);
 	bool LoadScene(const std::string& path);

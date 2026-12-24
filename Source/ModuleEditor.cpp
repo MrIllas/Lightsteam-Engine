@@ -171,6 +171,25 @@ void ModuleEditor::LoadIcons()
 	load("Hierarchy/file-code.png", {"Hierarchy.file-code"});
 	load("Hierarchy/square-dashed.png", {"Hierarchy.square-dashed"});
 	load("Hierarchy/point.png", {"Hierarchy.point"});
+	load("Scene/arrows-move.png", {"Scene.arrows-move"});
+	load("Scene/rotate.png", {"Scene.rotate"});
+	load("Scene/resize.png", {"Scene.resize"});
+	load("Scene/focus-centered.png", {"Scene.focus-centered"});
+	load("Scene/transform-point.png", {"Scene.transform-point"});
+	load("Scene/world.png", {"Scene.world"});
+	load("Scene/grid-4x4.png", {"Scene.grid-4x4"});
+	load("Scene/ruler-measure.png", {"Scene.ruler-measure"});
+	load("Scene/angle.png", {"Scene.angle"});
+	load("Scene/arrows-diagonal-2.png", {"Scene.arrows-diagonal-2"});
+	load("Scene/view-360.png", {"Scene.view-360"});
+	load("Scene/sphere.png", {"Scene.sphere"});
+	load("Scene/circle-half.png", {"Scene.circle-half"});
+	load("Scene/circle-filled.png", {"Scene.circle-filled"});
+	load("Scene/3d-cube-sphere.png", {"Scene.3d-cube-sphere"});
+	load("Scene/vector-triangle.png", {"Scene.vector-triangle"});
+	load("Scene/capsule.png", {"Scene.capsule"});
+	load("Scene/link.png", {"Scene.link"});
+	load("Scene/weight.png", {"Scene.weight"});
 }
 
 uint64_t ModuleEditor::Icon(std::string_view label) const

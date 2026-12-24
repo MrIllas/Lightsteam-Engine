@@ -20,6 +20,9 @@ namespace
 		{Shader::unlit, InEngineShaders::unlit, "Shaders/Unlit.lssbin", true},
 		{Shader::error, InEngineShaders::error, "Shaders/Error.lssbin", false},
 		{Shader::gizmos, InEngineShaders::gizmos, "Shaders/Gizmos.lssbin", false},
+		{Shader::grid, InEngineShaders::grid, nullptr, false},
+		{Shader::selection, InEngineShaders::selection, nullptr, false},
+		{Shader::outline, InEngineShaders::outline, nullptr, false},
 		{Shader::debug, InEngineShaders::debug, nullptr, false}};
 	std::map<std::string, std::unique_ptr<Shader>> loaded;
 	bool packaged = false;

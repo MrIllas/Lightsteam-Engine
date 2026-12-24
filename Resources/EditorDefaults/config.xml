@@ -14,7 +14,6 @@
 	</NativeWindow>
 	<Renderer3D>
 		<Vsync value="false" />
-		<Wireframe value="false" />
 	</Renderer3D>
 	<Editor>
 		<Configuration value="true" />

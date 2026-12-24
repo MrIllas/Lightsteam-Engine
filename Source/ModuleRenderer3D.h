@@ -14,7 +14,6 @@ struct RenderProperties
 {
 public:
 	bool vsync = false;
-	bool wireframe = false;
 
 	static RenderProperties* Instance();
 
