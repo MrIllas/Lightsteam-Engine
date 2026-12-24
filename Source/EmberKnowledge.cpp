@@ -120,7 +120,7 @@ namespace Ember
 		const size_t used = RequestBytes(request);
 		if (budget <= used) return;
 		const auto allowed = ai.skills.textOnly ? 0u : ai.GetPermissions() | chat.turns.back().plan.once;
-		references.Append(request, chat, manual, editor, allowed, (budget - used) / 2);
+		references.Append(request, chat, manual, editor, allowed, (budget - used) * ai.GetHarness().referenceShare / 100);
 	}
 
 	void ReferenceCache::Append(Request& request, Conversation& chat, const Docs::Manual* manual, const Executor& editor,

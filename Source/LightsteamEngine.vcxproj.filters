@@ -169,6 +169,45 @@
     <ClCompile Include="EmberEditor.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberHarness.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPracticeFiles.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberScriptedModel.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberOptimizerPanel.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberOptimizer.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPracticeTasks.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPracticePrompts.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberPractice.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTrialHost.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTrialRunner.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTrialChecks.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTrial.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTrialTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
     <ClCompile Include="EmberEditorTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
@@ -393,6 +432,42 @@
       <Filter>Header\Ember\Storage</Filter>
     </ClInclude>
     <ClInclude Include="EmberProtocol.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberHarness.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPracticeFiles.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberScriptedModel.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberOptimizerPanel.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberOptimizer.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPracticeTasks.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPracticePrompts.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPractice.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberTrialHost.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberTrialRunner.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberTrialChecks.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberTrial.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberGuidance.h">

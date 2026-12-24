@@ -434,15 +434,16 @@ namespace LibraryFiles
 			}
 		}
 
-		void ScanCopy(ProjectFolder& folder)
-		{
-			ProjectManager::FolderSystemUpdate(&folder);
-			for (auto* child : folder.children)
-			{
-				ScanCopy(*child);
-			}
-		}
 	} // namespace
+
+	void Scan(ProjectFolder& folder)
+	{
+		ProjectManager::FolderSystemUpdate(&folder);
+		for (auto* child : folder.children)
+		{
+			Scan(*child);
+		}
+	}
 
 	std::string UniqueName(const std::string& folder, const std::string& name, bool directory, const std::set<std::string>& reserved)
 	{
@@ -544,7 +545,7 @@ namespace LibraryFiles
 			ProjectManager::FolderSystemUpdate(copy.destination);
 			const auto folder = std::ranges::find(copy.destination->children, copy.Target(), &ProjectFolder::path);
 			// Import nested files now, so one undo covers everything the copy creates.
-			if (folder != copy.destination->children.end()) ScanCopy(**folder);
+			if (folder != copy.destination->children.end()) Scan(**folder);
 		}
 		for (const auto& script : batch.scripts)
 		{

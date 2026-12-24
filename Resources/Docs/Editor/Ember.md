@@ -103,6 +103,63 @@ Open **Configuration → Ember → Usage** to see the tokens and estimated cost 
 
 Totals are stored in `usage.json` in Ember's Vault. Archiving the conversation keeps these totals. Duplicating a project with its Vault copies them.
 
+## Self-optimization
+
+Ember can practise requests from your project and look for changes to its own instructions and settings that give better results with your model. The AI model itself never changes. Ember never practises on its own and never applies a change on its own.
+
+Open **Configuration → Ember → Optimization**:
+
+1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Any saved profile works for either one.
+2. Choose at least 6 requests. Tick messages from your chats in this project, type your own, or use the bundled Lightsteam tasks with automatic checks.
+3. Set how many changes to try, the token limit and, for paid providers, the cost limit. The page shows an estimate before you start.
+4. Press **Start practice**. You can keep working. **Stop** ends the practice and keeps the results so far.
+5. Review the results and choose **Apply** if you like the change. **Remove improvements** restores the original instructions and settings.
+
+Changes apply to one provider and model, in every project. Ember can change its guides, extra rules, advice for known errors, final review, preselected tool groups, project overview and the size of tool results. Your permissions, approvals and Ember's safety rules stay locked.
+
+### How practice works
+
+- A hidden editor runs each request in a disposable copy of the project's saved files. Your open project is only read. The copy leaves out Ember's Vault and the results of earlier practice, and is deleted afterwards. Large projects need time and disk space for the copies.
+- Actions inside the copy run without asking, with the window permissions you gave Ember. Actions you set to **Deny** stay denied. Importing outside files, exporting games and generating images are always refused.
+- A chat message starts from the scene at the time of the message, when Ember saved it. Other files are today's versions. Requests that no longer fit the project are skipped. Messages with images or attached files cannot be repeated.
+- Ember runs each request twice with each harness. It holds back a third of the requests and never shows them to the model that suggests changes.
+- A change wins when its average score is at least 5 points higher, or equal with 20% fewer tokens. **Apply** also requires that it is not worse on the held-back requests.
+
+### Inspect and play the results
+
+When the whole practice ends, Ember adds everything it made to `Assets/Ember Practice`. No run can see the work of another one, and later practice leaves this folder out. Each practice gets a folder with its start time, then one folder per request and run:
+
+```
+Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Current run 1
+Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Suggestion 2 run 1
+```
+
+A run folder holds the final scene and every asset that Ember created or changed, such as scripts, materials, shaders and prefabs. Open its scene from the Library to inspect and play it.
+
+- The files are separate copies with their own IDs. Your own assets never change.
+- Scripts of a run are in their own namespace, such as `Practice20261224213005.Request5.Current.Run1`, because several runs often create the same class. Scripts that do not compile are saved as `.cs.txt`, so they cannot stop your project from compiling.
+- If Ember changed one of your scripts, the folder also holds copies of your other scripts. Scripts that refer to each other keep working together.
+- Runs that changed nothing, failed or were stopped before they finished have no folder. After **Stop**, or when you close the editor, the finished runs are still saved.
+- Delete `Ember Practice` or any folder in it when you no longer need it. Games you export include its scripts.
+
+### Scores
+
+Scores go from 0 to 100. Bundled tasks score by their automatic checks. For other requests a model scores the result without knowing which harness produced it. A result with failed compilation or a failed Play check gets 40 at most.
+
+Open a request in the results to see what Ember did in each run. Change the score if you disagree. Your score always replaces Ember's and the ranking updates immediately. If another change becomes the best one, use **Test on held-back requests** before applying it.
+
+Fewer than 12 requests, or fewer than 3 of your own, show **Low confidence**. The bundled tasks alone say little about your project.
+
+### Cost and privacy
+
+- Practice can use millions of tokens. It counts in [project usage](#project-usage). Ember keeps enough of the limit for the final test and stops when the rest is used. Two runs at once can go slightly over the limit.
+- The cost limit needs known prices. Without them only the token limit applies.
+- Chat messages, results and project files go to the chosen providers. Ember warns you when a chosen chat used a different one.
+- Closing the editor ends the practice. It cannot be resumed.
+- If the project has `AGENTS.md`, review it under Project Settings before you start.
+
+Applied changes are stored in `ember-harness.json` in Ember's preferences. Starting scenes are stored in the `Scenes` folder of Ember's Vault.
+
 ## Shaders, materials and lights
 
 Ask Ember to inspect a shader before editing its material. For example, "Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light."

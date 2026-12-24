@@ -20,6 +20,8 @@ class Camera;
 namespace Ember
 {
 	struct Executor;
+	class Optimizer;
+	class TrialHost;
 }
 
 class Window;
@@ -63,6 +65,8 @@ class ModuleEditor : public Module
 	};
 	std::unordered_map<int, Perspective> perspectives;
 	friend void EmberEditorTest(Application&, int);
+	friend void EmberTrialTest(Application&);
+	friend class Ember::TrialHost;
 	void ConnectEmber();
 
 public:
@@ -81,6 +85,7 @@ public:
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;
+	std::unique_ptr<Ember::Optimizer> optimizer; // Uses ai, so it is destroyed first.
 
 private:
 	void LoadIcons();

@@ -62,6 +62,9 @@ namespace Ember
 		std::vector<std::string> Archives() const;
 		Json ReadArchive(const std::string& id) const;
 		std::string ExportArchive(const std::string& id) const;
+		// Scenes are named by their content, so an unchanged scene is stored once.
+		std::string StoreScene(const std::string& scene);
+		std::string ReadScene(const std::string& name) const;
 		static std::string Transcript(const Json& history, bool detailed);
 
 	private:

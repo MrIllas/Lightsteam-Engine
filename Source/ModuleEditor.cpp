@@ -34,6 +34,7 @@
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include "Gizmos/Gizmos.h"
+#include "LibraryFiles.h"
 #include "ProjectHistory.h"
 #include "ProjectCreation.h"
 #include "ProjectManager.h"
@@ -259,6 +260,14 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
+	optimizer = std::make_unique<Ember::Optimizer>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Publish);
+	optimizer->onSaved = [this]
+	{
+		LibraryFiles::Scan(*FileSystemProperties::Instance()->rootFolder);
+		ResourceProperties::Instance()->requestFullFolderFileCheck = true;
+		history->Imported();
+	};
+	configuration->optimization.Connect(*optimizer, ember->Vault(), [this] { return app->scene->Path(true); });
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows
@@ -279,6 +288,7 @@ bool ModuleEditor::CleanUp()
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
+	if (optimizer) optimizer->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -320,6 +330,7 @@ UpdateStatus ModuleEditor::Update()
 {
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
+	optimizer->Update();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;

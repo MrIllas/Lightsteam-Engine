@@ -78,6 +78,7 @@ namespace Ember
 		std::function<std::pair<uint64_t, std::string>()> scene;
 		std::function<void(const Conversation&, const Step&, bool)> record;
 		std::function<std::string()> selection;
+		std::function<std::string()> authoredScene; // The edited scene as JSON.
 		std::function<void(Conversation&, Step&, const Json*)> ownership;
 		std::function<std::optional<size_t>(const Step&)> revision;
 		std::function<ApiSnapshot()> codeApi;

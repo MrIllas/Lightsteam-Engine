@@ -18,8 +18,11 @@ namespace
 		}
 		return day;
 	}
+}
 
-	Json SaveUsage(const Ember::Usage& usage)
+namespace Ember
+{
+	Json SaveUsage(const Usage& usage)
 	{
 		Json data = {{"input", usage.input}, {"output", usage.output}, {"cached", usage.cached},
 			{"reasoning", usage.reasoning}, {"total", usage.total}, {"requests", usage.requests},
@@ -31,9 +34,9 @@ namespace
 		return data;
 	}
 
-	Ember::Usage ReadUsage(const Json& data)
+	Usage ReadUsage(const Json& data)
 	{
-		Ember::Usage usage;
+		Usage usage;
 		data.at("input").get_to(usage.input);
 		data.at("output").get_to(usage.output);
 		data.at("cached").get_to(usage.cached);
@@ -48,10 +51,7 @@ namespace
 		}
 		return usage;
 	}
-}
 
-namespace Ember
-{
 	void Usage::Add(const Usage& other)
 	{
 		input += other.input;

@@ -1,0 +1,151 @@
+{
+  "format": 1,
+  "tasks": [
+    {
+      "id": "row",
+      "title": "Row of posts",
+      "request": "Create five cubes in a row along the X axis, 2 metres apart and at height 0.5. Name them Post 1 to Post 5.",
+      "checks": [
+        {"type": "objects", "name": "Five cubes", "match": "Post *", "equals": 5, "component": "mesh"},
+        {"type": "spacing", "name": "2 metres apart", "match": "Post *", "axis": "x", "step": 2},
+        {"type": "position", "name": "Height 0.5", "match": "Post *", "equals": [null, 0.5, null]}
+      ]
+    },
+    {
+      "id": "ring",
+      "title": "Ring of beads",
+      "request": "Place eight spheres evenly in a circle with a radius of 4 metres around the origin, all at height 1. Name them Bead 1 to Bead 8.",
+      "checks": [
+        {"type": "objects", "name": "Eight spheres", "match": "Bead *", "equals": 8, "component": "mesh"},
+        {"type": "radius", "name": "Radius of 4 metres", "match": "Bead *", "equals": 4},
+        {"type": "position", "name": "Height 1", "match": "Bead *", "equals": [null, 1, null]}
+      ]
+    },
+    {
+      "id": "lamp",
+      "title": "Brighter lamp",
+      "request": "Make the desk lamp twice as bright. Leave everything else exactly as it is.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Desk Lamp", "kind": "light"}},
+        {"action": "light", "args": {"object": "Desk Lamp", "type": "Point", "intensity": 3, "range": 6}},
+        {"action": "create_object", "args": {"name": "Ceiling Light", "kind": "light"}},
+        {"action": "light", "args": {"object": "Ceiling Light", "type": "Point", "intensity": 5, "range": 10}},
+        {"action": "create_object", "args": {"name": "Desk", "kind": "mesh"}}
+      ],
+      "checks": [
+        {"type": "field", "name": "Twice as bright", "match": "Desk Lamp", "component": "light", "field": "/Light/intensity", "equals": 6},
+        {"type": "field", "name": "Same range", "match": "Desk Lamp", "component": "light", "field": "/Light/range", "equals": 6},
+        {"type": "unchanged", "name": "Ceiling light untouched", "match": "Ceiling Light"},
+        {"type": "unchanged", "name": "Desk untouched", "match": "Desk"}
+      ]
+    },
+    {
+      "id": "cleanup",
+      "title": "Remove temporary objects",
+      "request": "Delete every object whose name starts with Temp. Keep all the others.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Temp Marker", "kind": "spatial"}},
+        {"action": "create_object", "args": {"name": "Keep Wall", "kind": "mesh"}},
+        {"action": "create_object", "args": {"name": "Temp Light", "kind": "light"}},
+        {"action": "create_object", "args": {"name": "Keep Template", "kind": "spatial"}}
+      ],
+      "checks": [
+        {"type": "objects", "name": "Temporary objects removed", "match": "Temp *", "equals": 0},
+        {"type": "unchanged", "name": "Other objects kept", "match": "Keep *"}
+      ]
+    },
+    {
+      "id": "lift",
+      "title": "Rising platform",
+      "request": "Write a script that makes the Platform object rise at 2 metres per second while the game runs, and attach it.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Platform", "kind": "mesh"}},
+        {"action": "bind_asset", "args": {"object": "Platform", "component": "mesh", "asset": "Packages/Primitives/cube.fbx"}}
+      ],
+      "checks": [
+        {"type": "compiles", "name": "Scripts compile"},
+        {"type": "script", "name": "Script attached", "match": "Platform"},
+        {"type": "play", "name": "Rises 2 metres in one second", "frames": 60, "checks": [{"object": "Platform", "property": "dy", "min": 1.8, "max": 2.2}]}
+      ]
+    },
+    {
+      "id": "controls",
+      "title": "Move with a key",
+      "request": "The Hero object must move right along X at 4 metres per second while the player holds the D key, and stay still otherwise.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Hero", "kind": "mesh"}},
+        {"action": "bind_asset", "args": {"object": "Hero", "component": "mesh", "asset": "Packages/Primitives/cube.fbx"}}
+      ],
+      "checks": [
+        {"type": "compiles", "name": "Scripts compile"},
+        {"type": "script", "name": "Script attached", "match": "Hero"},
+        {"type": "play", "name": "Moves while D is held", "frames": 60, "input": {"key": {"7": 2}}, "checks": [{"object": "Hero", "property": "dx", "min": 3.6, "max": 4.4}]},
+        {"type": "play", "name": "Stays still otherwise", "frames": 30, "checks": [{"object": "Hero", "property": "dx", "min": -0.01, "max": 0.01}]}
+      ]
+    },
+    {
+      "id": "repair",
+      "title": "Script that does not compile",
+      "request": "Assets/Drifter.cs does not compile. Fix it without changing what it is meant to do.",
+      "files": {
+        "Assets/Drifter.cs": "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n\t\tfloat step = speed * Time.DeltaTime\n\t\ttransform.Translate(Vector3.Right * stepp);\n\t}\n}\n"
+      },
+      "checks": [
+        {"type": "compiles", "name": "Script compiles"},
+        {"type": "file", "name": "Same behaviour", "path": "Assets/Drifter.cs", "contains": ["class Drifter", "speed = 3f", "deltaTime", "Vector3.Right"], "excludes": ["stepp"]}
+      ]
+    },
+    {
+      "id": "waves",
+      "title": "Edit a data file",
+      "request": "Add a third wave with 12 enemies and a delay of 8 seconds to Assets/waves.json. Do not change the first two.",
+      "files": {
+        "Assets/waves.json": {"waves": [{"enemies": 4, "delay": 5}, {"enemies": 7, "delay": 6}], "loop": false}
+      },
+      "checks": [
+        {"type": "file", "name": "Three waves", "path": "Assets/waves.json", "field": "/waves", "count": true, "equals": 3},
+        {"type": "file", "name": "12 enemies", "path": "Assets/waves.json", "field": "/waves/2/enemies", "equals": 12},
+        {"type": "file", "name": "8 seconds", "path": "Assets/waves.json", "field": "/waves/2/delay", "equals": 8},
+        {"type": "file", "name": "First wave kept", "path": "Assets/waves.json", "field": "/waves/0", "equals": {"enemies": 4, "delay": 5}},
+        {"type": "file", "name": "Second wave kept", "path": "Assets/waves.json", "field": "/waves/1", "equals": {"enemies": 7, "delay": 6}}
+      ]
+    },
+    {
+      "id": "question",
+      "title": "Question about the scene",
+      "request": "Which of the three lanterns is the brightest, and what is its intensity? Do not change anything.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Lantern North", "kind": "light"}},
+        {"action": "light", "args": {"object": "Lantern North", "type": "Point", "intensity": 2}},
+        {"action": "create_object", "args": {"name": "Lantern East", "kind": "light"}},
+        {"action": "light", "args": {"object": "Lantern East", "type": "Point", "intensity": 7.5}},
+        {"action": "create_object", "args": {"name": "Lantern West", "kind": "light"}},
+        {"action": "light", "args": {"object": "Lantern West", "type": "Point", "intensity": 4}}
+      ],
+      "checks": [
+        {"type": "answer", "name": "Correct answer", "contains": ["East", "7.5"]},
+        {"type": "unchanged", "name": "Nothing changed", "match": "Lantern *"}
+      ]
+    },
+    {
+      "id": "fall",
+      "title": "Falling crate",
+      "request": "Make the Crate fall with gravity and land on the Floor when the game runs. The Floor must not move.",
+      "setup": [
+        {"action": "create_object", "args": {"name": "Floor", "kind": "mesh"}},
+        {"action": "bind_asset", "args": {"object": "Floor", "component": "mesh", "asset": "Packages/Primitives/cube.fbx"}},
+        {"action": "transform", "args": {"object": "Floor", "position": [0, -0.5, 0], "scale": [10, 1, 10]}},
+        {"action": "create_object", "args": {"name": "Crate", "kind": "mesh"}},
+        {"action": "bind_asset", "args": {"object": "Crate", "component": "mesh", "asset": "Packages/Primitives/cube.fbx"}},
+        {"action": "transform", "args": {"object": "Crate", "position": [0, 4, 0]}}
+      ],
+      "checks": [
+        {"type": "objects", "name": "Crate has a rigidbody", "match": "Crate", "equals": 1, "component": "rigidbody"},
+        {"type": "play", "name": "Lands on the floor", "frames": 240, "checks": [
+          {"object": "Crate", "property": "y", "min": 0.3, "max": 0.7},
+          {"object": "Floor", "property": "distance", "min": 0, "max": 0.01}
+        ]}
+      ]
+    }
+  ]
+}

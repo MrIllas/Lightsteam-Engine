@@ -102,6 +102,9 @@ namespace Ember
 		std::vector<Research> research;
 		std::string skillWarning;
 		std::string selectedObject, scenePath;
+		std::string startScene; // Vault copy of the scene before this message.
+		bool reviewed = false; // The tuned self-check already ran.
+		std::string providerError; // Original reason when the provider or network failed, not the model's reply.
 		void StopResearch();
 		void AddCost(const Operation& job);
 
@@ -218,6 +221,9 @@ namespace Ember
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
 		bool PrepareRequest(Conversation& chat, Request& request);
 		void AddKnowledge(Conversation& chat, Request& request);
+		void AddOverview(const Turn& turn, Request& request);
+		void SaveStartScene(Turn& turn);
+		bool Review(Conversation& chat, Request& request);
 		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
 		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);

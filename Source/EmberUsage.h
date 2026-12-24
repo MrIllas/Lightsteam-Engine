@@ -22,6 +22,8 @@ namespace Ember
 	};
 
 	Usage MeasureRequest(const Result& result, bool paid);
+	nlohmann::json SaveUsage(const Usage& usage);
+	Usage ReadUsage(const nlohmann::json& data);
 
 	using Day = std::chrono::sys_days; // A calendar day in local time.
 	Day Today();

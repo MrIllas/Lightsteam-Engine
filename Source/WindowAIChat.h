@@ -6,6 +6,11 @@
 #include "Window.h"
 #include <functional>
 
+namespace Ember
+{
+	class TrialHost;
+}
+
 class WindowAIChat : public Window
 {
 public:
@@ -30,6 +35,8 @@ public:
 
 private:
 	friend void EmberEditorTest(Application&, int);
+	friend void EmberTrialTest(Application&);
+	friend class Ember::TrialHost;
 	friend struct EmberCapture;
 	friend class ModuleEditor;
 	friend class ProjectHistory;

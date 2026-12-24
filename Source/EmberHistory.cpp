@@ -41,6 +41,7 @@ namespace Ember
 				row["autoTesting"] = t.plan.autoTesting;
 				if (t.editorUs) row["editorUs"] = t.editorUs;
 				if (t.proceduralActions) row["proceduralActions"] = t.proceduralActions;
+				if (!t.startScene.empty()) row["startScene"] = t.startScene;
 				if (!t.skills.empty()) row["skills"] = t.skills;
 				if (!t.toolGroups.empty()) row["toolGroups"] = t.toolGroups;
 				if (!t.excluded.empty()) row["excluded"] = t.excluded;
@@ -144,6 +145,7 @@ namespace Ember
 				t.plan.autoTesting = row.value("autoTesting", false);
 				t.editorUs = row.value("editorUs", uint64_t{});
 				t.proceduralActions = row.value("proceduralActions", size_t{});
+				t.startScene = row.value("startScene", "");
 				t.skills = row.value("skills", SkillPins{});
 				if (row.contains("toolGroups")) t.toolGroups = SavedToolGroups(row.at("toolGroups"));
 				t.excluded = row.value("excluded", std::set<std::string>{});

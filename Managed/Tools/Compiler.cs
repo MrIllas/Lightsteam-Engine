@@ -163,6 +163,8 @@ public static class Compiler
 			return Node($"using Lightsteam;\n\npublic sealed class {name} : Behaviour\n{{\n    public float speed = 5f;\n\n    public override void Update()\n    {{\n        if (Input.GetKey(Key.W))\n            transform.Translate(Vector3.Forward * speed * Time.DeltaTime);\n    }}\n}}\n");
 		}
 		var files = r["files"].AsArray();
+		if (action == "enclose")
+			return ScriptScope.Enclose(files, Text(r, "scope"), language);
 		if (action is not ("compile" or "analyze"))
 			return Query(r, files).GetAwaiter().GetResult();
 		var trees = files.Select(f => CSharpSyntaxTree.ParseText(Text(f, "text"), language, Text(f, "path"), Encoding.UTF8)).ToArray();

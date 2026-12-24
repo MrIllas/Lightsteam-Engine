@@ -136,6 +136,11 @@ Job ModuleAI::Generate(Request request)
 	return Start(Task::Generation, Active(), {}, false, std::move(request));
 }
 
+Job ModuleAI::Generate(Request request, const Profile& profile)
+{
+	return Start(Task::Generation, &profile, {}, false, std::move(request));
+}
+
 Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey, bool clearKey,
 	std::optional<Request> request)
 {

@@ -278,6 +278,31 @@ EndGlobal
 		awaitingPublication = true;
 	}
 
+	void Project::Contain()
+	{
+		contained = true;
+	}
+
+	Result Project::Publish(uint64_t compiledRevision, const Json& compiled)
+	{
+		if (!Main() || !contained || Busy()) return Fail("LS403", "Only a contained project accepts sandboxed scripts");
+		if (compiledRevision != revision) return Stale("");
+		const auto& types = compiled.at("classes");
+		for (auto& [name, type] : types.items())
+		{
+			// The description comes from project code. Only accept classes that belong to this project's files.
+			const auto file = files.find(type.at("path").get<std::string>());
+			if (file == files.end() || type.at("assetId") != file->second.id || !type.at("fields").is_object() || !type.at("bases").is_array())
+			{
+				return Fail("LS422", "Invalid description of " + name);
+			}
+		}
+		requested = revision;
+		analyze = false;
+		output.clear();
+		return Finish(compiled);
+	}
+
 	std::unique_ptr<Project> Project::ExportSnapshot() const
 	{
 		if (!files.empty() && (published != revision || Busy() || awaitingPublication || std::ranges::any_of(files, [](auto& pair) { return pair.second.Dirty(); })))
@@ -445,6 +470,8 @@ EndGlobal
 			output.clear();
 			return Finish({{"ok", true}, {"diagnostics", Json::array()}, {"classes", Json::object()}});
 		}
+		// Reading the fields of a script runs its constructor, so compilation counts as running project code.
+		if (contained && !analysis) return Fail("LS403", "Scripts only compile in the sandbox");
 		output = "Project/Scripts/" + LS_UUID::Generate();
 		state = analysis ? "Analyzing" : "Compiling";
 		auto task = [request = Json{{"tool", analysis ? "analyze" : "compile"}, {"files", Documents()}, {"output", output}}]() -> Json

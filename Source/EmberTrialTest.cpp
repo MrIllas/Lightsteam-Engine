@@ -1,0 +1,513 @@
+#include "Application.h"
+#include "ModuleEditor.h"
+#include "ModuleScene.h"
+#include "WindowAIChat.h"
+#include "Authoring.h"
+#include "GameObject.h"
+#include "ProjectCatalog.h"
+#include "EmberOptimizer.h"
+#include "EmberPracticeFiles.h"
+#include "EmberScriptedModel.h"
+#include "EmberTrialRunner.h"
+#include "GameConfig.h"
+#include "ModuleAI.h"
+#include "ModuleResources.h"
+#include <SDL3/SDL.h>
+#include <atomic>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <numbers>
+#include <stdexcept>
+#include <thread>
+
+namespace
+{
+	using Json = Ember::Json;
+	using Ember::ScriptedModel;
+
+	void Check(bool valid, const char* message)
+	{
+		if (!valid) throw std::runtime_error(message);
+	}
+
+	Ember::Step Command(const std::string& action, const Json& args)
+	{
+		Ember::Plan plan;
+		plan.autoTesting = true;
+		const Json step = {{"action", action}, {"args", args}};
+		Ember::AppendPlan(plan, {{"id", "engine_plan", {{"steps", Json::array({step})}, {"windows", Json::array()}, {"follow_up", false}}}});
+		return plan.steps.front();
+	}
+
+	Json Run(Ember::Executor& commands, const std::string& action, const Json& args)
+	{
+		constexpr int chat = 92;
+		auto step = Command(action, args);
+		step.actor = chat;
+		step.state = Ember::Step::Approved;
+		const bool background = action == "publish_scripts" || action == "play" || action == "compile" || action == "stop";
+		if (!background) return commands.execute(step);
+
+		Json result;
+		const auto deadline = SDL_GetTicks() + 70000;
+		while (!commands.prepare(chat, step) || !commands.background(chat, step, result))
+		{
+			if (SDL_GetTicks() > deadline) throw std::runtime_error("Sandboxed step timed out.");
+			SDL_Delay(10);
+		}
+		return result;
+	}
+
+	void SaveScript(Ember::Executor& commands, const std::string& path, const std::string& text)
+	{
+		const auto document = Run(commands, "read_code", {{"path", path}});
+		Run(commands, "edit_code", {{"path", path}, {"revision", document.at("revision")}, {"text", text}});
+		Run(commands, "save_code", {{"path", path}});
+	}
+
+	// Scripts written by a model during a re-run must never execute in the editor process.
+	void TestSandboxedScripts(Application& app, Ember::Executor& commands)
+	{
+		auto& project = Authoring::GetProject();
+		const std::string path = "Assets/Intruder.cs";
+		const auto marker = std::filesystem::absolute("intruder.txt");
+		const std::string source =
+			"using Lightsteam; public class Intruder : Behaviour { public string outcome = Probe(); public float speed = 2f; "
+			"static string Probe() { try { System.IO.File.WriteAllText(@\"" + Projects::Utf8(marker) + "\", \"x\"); return \"written\"; } "
+			"catch (System.Exception e) { return \"denied \" + e.GetType().Name; } } "
+			"public override void Update() { transform.Translate(Vector3.Right * speed); } }";
+		Run(commands, "create_script", {{"path", path}});
+		SaveScript(commands, path, source);
+		Check(!project.Compile(false).ok && project.Types().empty(), "A contained project compiled scripts in the editor process.");
+
+		Run(commands, "publish_scripts", Json::object());
+		Check(project.Types().contains("Intruder"), "The sandbox did not describe the compiled class.");
+		const auto& fields = project.Types().at("Intruder").at("fields");
+		const auto outcome = fields.at("outcome").at("default").get<std::string>();
+		printf("Sandboxed constructor: %s\n", outcome.c_str());
+		Check(outcome.starts_with("denied"), "The script constructor did not run in the sandbox.");
+		Check(!std::filesystem::exists(marker), "A sandboxed script wrote outside its sandbox.");
+		Check(project.Assembly().empty(), "The editor received the compiled assembly.");
+		Check(!std::filesystem::exists("Project/Scripts") || std::filesystem::is_empty("Project/Scripts"), "Compiled scripts reached the project.");
+
+		const auto object = Run(commands, "create_object", {{"name", "Mover"}, {"kind", "spatial"}}).at("id").get<std::string>();
+		const auto script = Run(commands, "attach_script", {{"object", object}, {"type", "Intruder"}});
+		Run(commands, "script_field", {{"instance", script.at("instanceId")}, {"field", "speed"}, {"value", 3}});
+		bool refused = false;
+		try
+		{
+			Run(commands, "script_field", {{"instance", script.at("instanceId")}, {"field", "missing"}, {"value", 3}});
+		}
+		catch (const std::exception&)
+		{
+			refused = true;
+		}
+		Check(refused, "An unknown script field was accepted.");
+
+		const auto checks = Json::array({{{"object", object}, {"property", "dx"}, {"min", 5.9}, {"max", 6.1}}});
+		const auto played = Run(commands, "play", {{"frames", 2}, {"checks", checks}});
+		Check(played.at("verification").at("status") == "passed", "The attached script did not run with its saved field.");
+		Run(commands, "stop", Json::object());
+		Check(!project.SetControl(*app.scene, Authoring::Control::Play).ok || project.Assembly().empty(), "Live Play ran project code.");
+		if (app.scene->Playing()) project.SetControl(*app.scene, Authoring::Control::Stop);
+
+		SaveScript(commands, path, "using Lightsteam; public class Intruder : Behaviour { int broken = ; }");
+		bool reported = false;
+		try
+		{
+			Run(commands, "publish_scripts", Json::object());
+		}
+		catch (const std::exception& e)
+		{
+			reported = std::string(e.what()).contains("CS1525");
+		}
+		Check(reported, "A failed sandboxed compilation did not report its errors.");
+		Check(!std::filesystem::exists(marker), "A sandboxed script wrote outside its sandbox.");
+		puts("PASS sandboxed scripts: compile, publish, attach, fields, Play and errors");
+	}
+
+	// A model on the loopback interface. Every practice editor talks to it like to a local server.
+	Json Say(const std::string& text)
+	{
+		return {{"role", "assistant"}, {"content", text}};
+	}
+
+	Json Act(const Json& steps)
+	{
+		const Json plan = {{"steps", steps}, {"windows", Json::array()}, {"follow_up", true}};
+		return {{"role", "assistant"}, {"content", nullptr},
+			{"tool_calls", {{{"id", "call"}, {"type", "function"}, {"function", {{"name", "engine_plan"}, {"arguments", plan.dump()}}}}}}};
+	}
+
+	Json Do(const std::string& action, const Json& args)
+	{
+		return {{"action", action}, {"args", args}};
+	}
+
+	std::string Script(const std::string& name, const std::string& update)
+	{
+		return "using Lightsteam;\npublic class " + name + " : Behaviour\n{\n\tpublic override void Update()\n\t{\n\t\t" + update + "\n\t}\n}\n";
+	}
+
+	Json WriteScript(const std::string& name, const std::string& update, const std::string& object)
+	{
+		const auto path = "Assets/" + name + ".cs";
+		return {Do("create_script", {{"path", path}, {"text", Script(name, update)}}), Do("save_code", {{"path", path}}),
+			Do("publish_scripts", Json::object()), Do("attach_script", {{"object", object}, {"type", name}})};
+	}
+
+	Json RewriteFile(const std::string& path, const std::string& text, const std::string& conversation)
+	{
+		// The revision comes from the result of read_code in the previous request.
+		const std::string key = "revision";
+		const auto digits = conversation.find_first_of("0123456789", conversation.rfind(key) + key.size());
+		const auto number = std::stoull(conversation.substr(digits, 24));
+		const Json revision = path.ends_with(".cs") ? Json(number) : Json(std::to_string(number));
+		return {Do("edit_code", {{"path", path}, {"revision", revision}, {"text", text}}), Do("save_code", {{"path", path}})};
+	}
+
+	// A correct solution for every bundled task. It proves that the automatic checks can be passed.
+	Json Solve(const std::string& task, int request, const std::string& conversation)
+	{
+		if (task == "question") return Say("Lantern East is the brightest, with an intensity of 7.5.");
+		const bool file = task == "repair" || task == "waves";
+		const std::string path = task == "repair" ? "Assets/Drifter.cs" : "Assets/waves.json";
+		if (request > (file ? 2 : 1)) return Say("Done.");
+		if (file && request == 1) return Act(Json::array({Do("read_code", {{"path", path}})}));
+		if (task == "repair")
+		{
+			return Act(RewriteFile(path, "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n"
+				"\t\tfloat step = speed * Time.DeltaTime;\n\t\ttransform.Translate(Vector3.Right * step);\n\t}\n}\n", conversation));
+		}
+		if (task == "waves")
+		{
+			return Act(RewriteFile(path, R"({"waves":[{"enemies":4,"delay":5},{"enemies":7,"delay":6},{"enemies":12,"delay":8}],"loop":false})", conversation));
+		}
+		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * Time.DeltaTime);", "Platform"));
+		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * Time.DeltaTime);", "Hero"));
+		if (task == "lamp") return Act(Json::array({Do("light", {{"object", "Desk Lamp"}, {"intensity", 6}})}));
+		if (task == "cleanup") return Act(Json::array({Do("delete_object", {{"object", "Temp Marker"}}), Do("delete_object", {{"object", "Temp Light"}})}));
+		if (task == "fall")
+		{
+			return Act(Json::array({Do("add_component", {{"object", "Floor"}, {"component", "BoxCollider"}}), Do("add_component", {{"object", "Crate"}, {"component", "BoxCollider"}}),
+				Do("add_component", {{"object", "Crate"}, {"component", "rigidbody"}})}));
+		}
+		Json steps = Json::array();
+		const int count = task == "row" ? 5 : 8;
+		for (int i = 0; i < count; ++i)
+		{
+			const auto name = std::format("{} {}", task == "row" ? "Post" : "Bead", i + 1);
+			const double angle = i * std::numbers::pi / 4;
+			const Json position = task == "row" ? Json{i * 2., .5, 0.} : Json{4 * std::cos(angle), 1., 4 * std::sin(angle)};
+			steps.push_back(Do("create_object", {{"name", name}, {"kind", "mesh"}}));
+			steps.push_back(Do("transform", {{"object", name}, {"position", position}}));
+		}
+		return Act(steps);
+	}
+
+	constexpr auto chatRequest = "Add a Beacon next to this object.";
+
+	struct Observations
+	{
+		std::mutex mutex;
+		std::map<std::string, int> requests;
+		std::vector<Json> chat; // Requests of the replayed chat message.
+	};
+
+	Json ReplyToChat(const Json& posted, int request)
+	{
+		if (request == 1) return Act(Json::array({Do("import_asset", {{"source", "C:/Windows/win.txt"}, {"path", "Assets/Stolen.txt"}})}));
+		if (request == 2) return Act(Json::array({Do("inspect", {{"object", "No such thing"}})}));
+		if (request == 3) return Act(Json::array({Do("create_object", {{"name", "Beacon"}, {"kind", "light"}})}));
+		return Say(request == 4 ? "Draft." : "The Beacon is in place.");
+	}
+
+	Json Reply(const std::vector<Ember::TrialTask>& tasks, Observations& seen, const Json& posted)
+	{
+		const auto conversation = posted.at("messages").dump();
+		const auto last = posted.at("messages").back().at("content").get<std::string>();
+		if (last.starts_with("Fail")) return {{"status", 503}};
+		if (last.starts_with("Look at the files."))
+		{
+			const std::lock_guard lock(seen.mutex);
+			return ++seen.requests["look"] == 1 ? Act(Json::array({Do("assets", Json::object())})) : Say("Done.");
+		}
+		std::string id = "chat";
+		for (const auto& task : tasks)
+		{
+			if (last.starts_with(task.request)) id = task.id;
+		}
+		std::lock_guard lock(seen.mutex);
+		const int request = ++seen.requests[id];
+		if (id != "chat") return Solve(id, request, conversation);
+		seen.chat.push_back(posted);
+		return ReplyToChat(posted, request);
+	}
+
+	Ember::TrialRequest ChatRequest(const std::string& currentScene)
+	{
+		Ember::TrialRequest request;
+		request.task = {"chat", "Chat", chatRequest, Ember::TrialSource::Chat};
+		request.task.scenePath = "Assets/Scenes/Earlier.sc";
+		// The scene as it was when the message was sent, with an object that the project no longer has.
+		auto scene = Json::parse(currentScene);
+		auto statue = scene.back();
+		statue["Name"] = "Old Statue";
+		std::erase_if(statue["Components"].get_ref<Json::array_t&>(), [](const Json& component) { return component.at("Type") != TRANSFORM; });
+		statue["UUID"] = "11111111-2222-4333-8444-555555555555";
+		scene.push_back(statue);
+		request.task.scene = scene.dump();
+		request.task.selectedObject = statue["UUID"];
+		request.task.history = {{{"selectedObject", ""}, {"scene", ""}, {"user", "Remember the word heron."}, {"assistant", "I will."}, {"error", ""},
+			{"sent", 0}, {"elapsed", 10}, {"modelName", "Practice"}, {"effort", ""}, {"attached", Json::array()}, {"generated", Json::array()},
+			{"required", 0}, {"steps", Json::array()}, {"image", false}, {"unpriced", false}, {"requests", 1}}};
+		request.harness.toolGroups = {"scene", "assets"};
+		request.harness.overview = true;
+		request.harness.rules = "Prefer short names.";
+		request.harness.advice = {{"Unknown object", "List the hierarchy first."}};
+		request.harness.review = "Confirm that the light exists.";
+		return request;
+	}
+
+	void CheckChatRun(const Ember::TrialResult& result, const Observations& seen, const std::filesystem::path& project)
+	{
+		if (result.status != Ember::TrialResult::Finished) throw std::runtime_error("The replayed chat did not finish: " + result.error);
+		if (seen.chat.size() != 5 || result.requests != 5 || result.Total().total != 5500)
+		{
+			throw std::runtime_error(std::format("The replay sent {} requests ({} seen).\n", result.requests, seen.chat.size()) + Ember::SaveTrialResult(result).dump(1).substr(0, 4000));
+		}
+		const auto first = seen.chat.front().at("messages").dump();
+		Check(first.contains("heron") && first.contains("Old Statue") && first.contains("11111111-2222"), "The replay lost its history, scene or selection.");
+		Check(first.contains("Prefer short names.") && first.contains("These rules always apply") && first.contains("Current project overview"), "The tuned harness was not used.");
+		Check(!seen.chat.at(1).at("messages").dump().contains("Current project overview"), "The overview was repeated.");
+		Check(result.steps.at(0).at("failed") == true && !std::filesystem::exists(project / "Assets/Stolen.txt"), "A practice run imported an outside file.");
+		Check(result.steps.at(1).at("result").get<std::string>().contains("List the hierarchy first."), "Error advice was not added.");
+		Check(seen.chat.back().at("messages").dump().contains("Confirm that the light exists."), "The self-check did not run.");
+		Check(result.answer == "The Beacon is in place." && result.sceneChanges.contains("Created Beacon"), "The replay was not measured correctly.");
+		Check(!result.sceneChanges.contains("Old Statue"), "The starting scene was reported as a change.");
+	}
+
+	struct TestEditor
+	{
+		Ember::Executor& commands;
+		std::function<void()> showSaved; // What the editor does after a practice.
+	};
+
+	std::string AssetId(const std::filesystem::path& asset)
+	{
+		return Json::parse(GameFiles::Read(asset.string() + ".meta")).at("UUID");
+	}
+
+	void OpenRun(Application& app, const std::string& scene)
+	{
+		if (!app.scene->LoadScene(scene)) throw std::runtime_error(scene + " could not be opened. " + app.scene->LastError());
+	}
+
+	// Bundled tasks run in a new project, which imports the engine's meshes and materials with other IDs.
+	void CheckReferences(const std::string& scene)
+	{
+		std::string known;
+		for (const char* folder : {"Assets", "Packages"})
+		{
+			for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+			{
+				if (entry.path().extension() == ".meta") known += GameFiles::Read(entry.path());
+			}
+		}
+		int found = 0;
+		for (const auto& object : Json::parse(scene))
+		{
+			for (const auto& component : object.at("Components"))
+			{
+				for (const char* key : {"Model Uuid", "Mesh Uuid", "Material Uuid"})
+				{
+					const auto id = component.value(key, "");
+					if (id.empty()) continue;
+					++found;
+					if (!known.contains(id)) throw std::runtime_error("A saved scene lost its " + std::string(key) + " " + id);
+				}
+			}
+		}
+		Check(found > 0, "The saved scene has no mesh.");
+	}
+
+	// Two runs of the same task made the same class. Both must play in one project.
+	void CheckSavedScripts(Application& app, const TestEditor& editor, const std::filesystem::path& project, const Ember::TrialResult& lift, const Ember::TrialResult& repair)
+	{
+		auto& commands = editor.commands;
+		Check(std::filesystem::exists(lift.files) && !lift.scenePath.empty(), "The work of a run was not kept.");
+		const auto broken = lift.files.parent_path() / "broken";
+		std::filesystem::copy(lift.files, broken, std::filesystem::copy_options::recursive);
+		GameFiles::Write(broken / "Assets/Riser.cs", "class Riser { int broken = ; }");
+		const auto notes = Ember::PracticeFiles::Publish(project, {{lift.files, "Test/Platform/Current run 1", "PracticeTest.Run1"},
+			{lift.files, "Test/Platform/Current run 2", "PracticeTest.Run2"}, {repair.files, "Test/Drifter/Current run 1", "PracticeTest.Run3"},
+			{broken, "Test/Platform/Current run 3", "PracticeTest.Run4"}, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run5"}});
+		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run ";
+		Check(std::ranges::count(notes, '\n') == 2 && notes.contains("run 3: its scripts do not compile") && notes.contains("already exists"), notes.c_str());
+		Check(std::filesystem::exists(saved + "3/Riser.cs.txt") && !std::filesystem::exists(saved + "3/Riser.cs"), "A broken script would stop the project.");
+		Check(AssetId(saved + "1/Riser.cs") != AssetId(saved + "2/Riser.cs"), "Two runs share an asset ID.");
+
+		editor.showSaved();
+		SaveScript(commands, "Assets/Intruder.cs", "using Lightsteam; public class Intruder : Behaviour { }");
+		Run(commands, "publish_scripts", Json::object());
+		const auto& types = Authoring::GetProject().Types();
+		Check(types.contains("PracticeTest.Run1.Riser") && types.contains("PracticeTest.Run2.Riser") && types.contains("PracticeTest.Run3.Drifter"), ("The saved scripts did not compile together. " + types.dump()).substr(0, 2000).c_str());
+		for (const char* run : {"1", "2"})
+		{
+			OpenRun(app, saved + run + lift.scenePath.substr(std::string("Assets").size()));
+			CheckReferences(commands.authoredScene());
+			std::string platform;
+			for (const auto& object : Json::parse(commands.authoredScene()))
+			{
+				if (object.at("Name") == "Platform") platform = object.at("UUID");
+			}
+			const auto checks = Json::array({{{"object", platform}, {"property", "dy"}, {"min", .5}}});
+			const auto played = Run(commands, "play", {{"frames", 60}, {"checks", checks}});
+			Check(played.at("verification").at("status") == "passed", "A saved scene does not play.");
+			Run(commands, "stop", Json::object());
+		}
+	}
+
+	// Changed assets of the user's project become separate copies, together with everything that uses them.
+	void CheckSavedAssets(Application& app, const TestEditor& editor, const std::filesystem::path& project)
+	{
+		auto& commands = editor.commands;
+		const std::string material = "Assets/Paint.material", scene = "Assets/Scenes/Look.sc";
+		Run(commands, "new_scene", Json::object());
+		Run(commands, "create_material", {{"path", material}, {"properties", {{"color", {1, 0, 0, 1}}}}});
+		const auto box = Run(commands, "create_object", {{"name", "Painted"}, {"kind", "mesh"}}).at("id").get<std::string>();
+		Run(commands, "bind_asset", {{"object", box}, {"component", "material"}, {"asset", material}});
+		Run(commands, "save_scene", {{"path", scene}});
+		const auto id = AssetId(material);
+		GameFiles::Write("Assets/Uses.prefab", Json{{"GameObjects", Json::array()}, {"Note", id}}.dump());
+		GameFiles::Write("Assets/Other.prefab", Json{{"GameObjects", Json::array()}}.dump());
+
+		const auto directory = project.parent_path() / (project.filename().string() + "-saved");
+		std::filesystem::create_directory(directory);
+		const auto original = Projects::Duplicate(project, directory / "original", "Original", false);
+		const auto practice = Projects::Duplicate(project, directory / "practice", "Practice", false);
+		auto text = GameFiles::Read(practice / material);
+		GameFiles::Write(practice / material, text + "\n");
+		Ember::PracticeFiles::Keep(practice, original, scene, directory / "kept");
+		Check(std::filesystem::exists(directory / "kept/Assets/Uses.prefab") && !std::filesystem::exists(directory / "kept/Assets/Other.prefab"), "The wrong assets were kept.");
+		const auto notes = Ember::PracticeFiles::Publish(project, {{directory / "kept", "Test/Paint/Current run 1", "PracticeTest.Paint"}});
+		Check(notes.empty(), notes.c_str());
+		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Paint/Current run 1/";
+		const auto copy = AssetId(saved + "Paint.material");
+		Check(copy != id && AssetId(material) == id && GameFiles::Read(material) == text, "The user's material was changed.");
+		Check(GameFiles::Read(saved + "Uses.prefab").contains(copy) && !GameFiles::Read(saved + "Scenes/Look.sc").contains(id), "A saved asset uses the user's material.");
+
+		editor.showSaved();
+		OpenRun(app, saved + "Scenes/Look.sc");
+		Check(commands.authoredScene().contains(copy), "The saved scene lost its material.");
+		std::filesystem::remove_all(directory);
+
+		// The next practice must not see any of this.
+		const auto& ai = *app.editor->ai;
+		const Ember::TrialRunner next({project, scene, ai.Preferences(), ai.Active()->id, ai.GetApprovals()});
+		Ember::TrialRequest request;
+		request.task = {"look", "Look", "Look at the files.", Ember::TrialSource::Typed};
+		request.harness.toolGroups = {"assets"};
+		const auto result = next.Run(request, {});
+		Check(result.status == Ember::TrialResult::Finished && result.files.empty(), "A run without changes was saved.");
+		const auto steps = result.steps.dump();
+		Check(steps.contains("Paint.material"), ("The project's own assets are missing. " + result.answer + result.error + steps).substr(0, 2000).c_str());
+		Check(!steps.contains("Ember Practice"), "A practice run saw the results of an earlier one.");
+	}
+
+	void TestPracticeRuns(Application& app, const TestEditor& editor)
+	{
+		const auto scene = editor.commands.authoredScene();
+		auto& ai = *app.editor->ai;
+		const auto tasks = Ember::ReadBundledTasks(Json::parse(GameFiles::Read(GameFiles::Binaries() / "Resources/Defaults/ember-tasks.json")));
+		Observations seen;
+		ScriptedModel model([&](const Json& posted) { return Reply(tasks, seen, posted); });
+		Ember::Profile profile;
+		profile.name = "Practice";
+		profile.provider = Ember::Provider::LMStudio;
+		profile.endpoint = model.Endpoint();
+		profile.model = "practice";
+		profile.stream = false;
+		Check(ai.Save(profile, {}, false, true).empty() && ai.Enable(true).empty(), "Cannot save the practice profile.");
+		Ember::Permissions everything = 0;
+		for (const auto& panel : Ember::panels)
+		{
+			everything |= panel.bit;
+		}
+		Check(ai.SetPermissions(everything).empty(), "Cannot grant the practice permissions.");
+
+		const auto project = std::filesystem::current_path();
+		const Ember::TrialRunner runner({project, app.scene->CurrentPath(), ai.Preferences(), profile.id, ai.GetApprovals()});
+		std::vector<Ember::TrialRequest> requests{ChatRequest(scene), ChatRequest(scene), ChatRequest(scene)};
+		requests[1].task.request = "Fail please.";
+		requests[1].task.selectedObject.clear();
+		requests[2].task.scene.clear();
+		for (const auto& task : tasks)
+		{
+			Ember::TrialRequest request;
+			request.task = task;
+			request.harness.toolGroups = {"scene", "assets", "code", "physics", "appearance"};
+			requests.push_back(std::move(request));
+		}
+
+		// Four editors at a time keep the computer responsive.
+		std::vector<Ember::TrialResult> results(requests.size());
+		std::atomic_size_t next = 0;
+		{
+			std::vector<std::jthread> workers;
+			for (int i = 0; i < 4; ++i)
+			{
+				workers.emplace_back([&]
+				{
+					for (size_t index = next++; index < requests.size(); index = next++)
+					{
+						results[index] = runner.Run(requests[index], {});
+					}
+				});
+			}
+		}
+		CheckChatRun(results[0], seen, project);
+		if (results[1].status != Ember::TrialResult::ProviderFailed) throw std::runtime_error("A provider failure was scored: " + results[1].error);
+		// The hidden editor's Console is gone by now, so the result must name the reason.
+		if (!results[1].error.contains("HTTP status: 503")) throw std::runtime_error("The provider's reason was lost: " + results[1].error);
+		if (results[2].status != Ember::TrialResult::Unusable) throw std::runtime_error("A request without its object was not skipped: " + results[2].error);
+		std::string failures;
+		for (size_t i = 0; i < tasks.size(); ++i)
+		{
+			const auto& result = results[i + 3];
+			if (result.status != Ember::TrialResult::Finished || !result.error.empty()) failures += tasks[i].id + ": " + result.error + "\n";
+			for (const auto& check : result.checks)
+			{
+				if (!check.passed) failures += tasks[i].id + ", " + check.name + ": " + check.detail + "\n";
+			}
+			if (result.checks.size() != tasks[i].checks.size()) failures += tasks[i].id + " missed checks\n" + result.steps.dump(1).substr(0, 1500) + "\n";
+		}
+		if (!failures.empty()) throw std::runtime_error("Bundled tasks failed with a correct solution.\n" + failures);
+		const auto resultOf = [&](const std::string& id) -> const Ember::TrialResult&
+		{
+			return results[std::ranges::find(tasks, id, &Ember::TrialTask::id) - tasks.begin() + 3];
+		};
+		Check(resultOf("question").files.empty() && !results[0].files.empty(), "The wrong runs were kept.");
+		CheckSavedScripts(app, editor, project, resultOf("lift"), resultOf("repair"));
+		CheckSavedAssets(app, editor, project);
+		puts("PASS saved runs: same classes, broken scripts, changed assets, Play and hidden from the next practice");
+		puts("PASS practice runs: chat replay, tuning, isolation, provider failures and bundled tasks");
+	}
+}
+
+void EmberTrialTest(Application& app)
+{
+	auto& commands = app.editor->ember->chatSession.editor;
+	TestSandboxedScripts(app, commands);
+	const auto showSaved = [&app]
+	{
+		app.editor->optimizer->onSaved();
+		app.resources->PreUpdate();
+		Check(Authoring::GetProject().Refresh().ok, "The saved scripts were not found."); // History does this in the next frame.
+	};
+	TestPracticeRuns(app, {commands, showSaved});
+}

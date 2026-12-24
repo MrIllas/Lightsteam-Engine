@@ -1820,6 +1820,7 @@ void ModuleEditor::ConnectEmber()
 	api.snapshot = [bridge](int actor) { bridge.Observe(actor); };
 	api.prepare = [bridge](int, Ember::Step& step) { return bridge.Prepare(step); };
 	api.scene = [this] { return std::pair{app->scene->generation, app->scene->Path(true)}; };
+	api.authoredScene = [this] { return Scripts::Snapshot(app->scene->Authored()).dump(); };
 	ConnectCapture(api);
 	ConnectBackground(api);
 }

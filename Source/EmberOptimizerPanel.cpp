@@ -1,0 +1,621 @@
+#include "EmberOptimizerPanel.h"
+#include "EditorTheme.h"
+#include "EmberChat.h"
+#include "EmberPricing.h"
+#include "GameConfig.h"
+#include <ImGui/imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
+#include <algorithm>
+#include <ctime>
+#include <format>
+
+using namespace Ember;
+
+namespace
+{
+	constexpr uint64_t typicalTokens = 72000; // Median of a normal editor request.
+	constexpr int listRows = 8;
+
+	void Wrapped(const std::string& text)
+	{
+		ImGui::PushTextWrapPos(0);
+		ImGui::TextUnformatted(text.data(), text.data() + text.size());
+		ImGui::PopTextWrapPos();
+	}
+
+	void Colored(const std::string& text, ImVec4 color)
+	{
+		if (text.empty()) return;
+		ImGui::PushStyleColor(ImGuiCol_Text, color);
+		Wrapped(text);
+		ImGui::PopStyleColor();
+	}
+
+	std::string FirstLine(const std::string& text)
+	{
+		auto line = text.substr(0, text.find_first_of("\r\n"));
+		constexpr size_t limit = 100;
+		if (line.size() <= limit) return line;
+		size_t end = limit;
+		while (end && (line[end] & 0xC0) == 0x80)
+		{
+			--end;
+		}
+		return line.substr(0, end) + "...";
+	}
+
+	std::string DateLabel(std::time_t time)
+	{
+		std::tm local{};
+		char text[32]{};
+		if (!time || localtime_s(&local, &time)) return {};
+		std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", &local);
+		return text;
+	}
+
+	std::string ScoreLabel(const std::optional<double>& score)
+	{
+		return score ? std::format("{:.0f}", *score) : "-";
+	}
+
+	const Profile* FindProfile(const ModuleAI& ai, const std::string& id)
+	{
+		const auto it = std::ranges::find(ai.Profiles(), id, &Profile::id);
+		return it == ai.Profiles().end() ? nullptr : &*it;
+	}
+
+	void DrawText(const char* label, const std::string& text)
+	{
+		if (text.empty()) return;
+		ImGui::TextDisabled("%s", label);
+		Wrapped(text);
+	}
+
+	bool BeginList(const char* id, size_t rows)
+	{
+		const float height = ImGui::GetFrameHeightWithSpacing() * std::min<size_t>(rows, listRows) + ImGui::GetStyle().WindowPadding.y * 2;
+		return ImGui::BeginChild(id, {0, height}, ImGuiChildFlags_Borders);
+	}
+
+	void DrawChoice(size_t index, const std::string& label, std::set<size_t>& chosen)
+	{
+		bool enabled = chosen.contains(index);
+		ImGui::PushID(int(index));
+		if (ImGui::Checkbox("##choice", &enabled))
+		{
+			if (enabled) chosen.insert(index);
+			else chosen.erase(index);
+		}
+		ImGui::SameLine();
+		ImGui::TextUnformatted(label.c_str());
+		ImGui::PopID();
+	}
+
+	void DrawAllButtons(size_t count, std::set<size_t>& chosen)
+	{
+		if (ImGui::SmallButton("Select all"))
+		{
+			for (size_t i = 0; i < count; ++i)
+			{
+				chosen.insert(i);
+			}
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Select none")) chosen.clear();
+	}
+}
+
+void EmberOptimizerPanel::Connect(Optimizer& target, const Vault& files, std::function<std::string()> scene)
+{
+	optimizer = &target;
+	vault = &files;
+	scenePath = std::move(scene);
+}
+
+void EmberOptimizerPanel::Load(const ModuleAI& ai)
+{
+	loaded = true;
+	chats = FindChatMessages(*vault);
+	chosenChats.clear();
+	try
+	{
+		bundled = ReadBundledTasks(Json::parse(GameFiles::Read(GameFiles::Binaries() / "Resources/Defaults/ember-tasks.json")));
+	}
+	catch (const std::exception&)
+	{
+		bundled.clear();
+		error = "The bundled tasks could not be loaded. Reinstall or rebuild the engine.";
+	}
+	chosenBundled.clear();
+	for (size_t i = 0; i < bundled.size(); ++i)
+	{
+		chosenBundled.insert(i);
+	}
+	if (!FindProfile(ai, profile)) profile = ai.Active() ? ai.Active()->id : "";
+	if (!FindProfile(ai, judge)) judge = profile;
+}
+
+void EmberOptimizerPanel::Draw(ModuleAI& ai)
+{
+	if (!optimizer) return;
+	if (!loaded) Load(ai);
+	Wrapped("Ember repeats requests in a hidden copy of this project, tries changes to its own instructions and settings, and keeps what "
+		"scores better. The AI model itself never changes, and nothing is applied until you choose Apply.");
+	DrawActive(ai);
+	if (optimizer->Running()) DrawProgress();
+	else DrawSetup(ai);
+	Colored(error, EditorTheme::Error);
+	Colored(notice, EditorTheme::Success);
+	if (!optimizer->Report().candidates.empty()) DrawResults();
+}
+
+void EmberOptimizerPanel::DrawActive(ModuleAI& ai)
+{
+	const auto* target = FindProfile(ai, profile);
+	const auto* tuning = target ? ai.FindHarness(*target) : nullptr;
+	if (!tuning) return;
+	ImGui::SeparatorText("Applied improvements");
+	Wrapped(std::format("{} ({}) uses these changes in every project.", target->ModelName(), ProviderName(target->provider)));
+	for (const auto& change : CompareHarness({}, *tuning))
+	{
+		if (!ImGui::TreeNode(change.part.c_str())) continue;
+		Wrapped(change.after.empty() ? "Empty" : change.after);
+		ImGui::TreePop();
+	}
+	ImGui::BeginDisabled(optimizer->Running());
+	if (ImGui::Button("Remove improvements"))
+	{
+		error = ai.SetHarness(*target, nullptr);
+		notice = error.empty() ? "Removed. Ember uses its original instructions and settings again." : "";
+	}
+	ImGui::EndDisabled();
+}
+
+bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std::string& id)
+{
+	const auto* current = FindProfile(ai, id);
+	const auto describe = [](const Profile& item) { return item.name + " - " + (item.model.empty() ? "no model" : item.ModelName()); };
+	const auto text = current ? describe(*current) : std::string("Choose a profile");
+	bool changed = false;
+	ImGui::TextUnformatted(label);
+	ImGui::PushID(label);
+	ImGui::SetNextItemWidth(-1);
+	if (ImGui::BeginCombo("##profile", text.c_str()))
+	{
+		for (const auto& item : ai.Profiles())
+		{
+			ImGui::PushID(item.id.c_str());
+			if (ImGui::Selectable(describe(item).c_str(), item.id == id))
+			{
+				id = item.id;
+				changed = true;
+			}
+			ImGui::PopID();
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::PopID();
+	return changed;
+}
+
+void EmberOptimizerPanel::DrawSetup(ModuleAI& ai)
+{
+	ImGui::SeparatorText("New practice");
+	const bool same = profile == judge;
+	if (DrawProfile(ai, "Model to improve", profile) && same) judge = profile;
+	DrawProfile(ai, "Model that suggests changes and scores results", judge);
+	ImGui::Spacing();
+	Wrapped(std::format("Requests to practise ({} chosen, at least {})", Chosen(), fewestRequests));
+	DrawChats();
+	DrawTyped();
+	DrawBundled();
+	DrawLimits(ai);
+	DrawStart(ai);
+}
+
+void EmberOptimizerPanel::DrawChats()
+{
+	const auto label = std::format("From your chats ({} of {})###chats", chosenChats.size(), chats.size());
+	if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
+	if (ImGui::SmallButton("Refresh"))
+	{
+		chats = FindChatMessages(*vault);
+		chosenChats.clear();
+	}
+	if (chats.empty()) Wrapped("No repeatable messages in this project yet. Messages with images or attached files cannot be repeated.");
+	else
+	{
+		ImGui::SameLine();
+		DrawAllButtons(chats.size(), chosenChats);
+		if (BeginList("##chatList", chats.size()))
+		{
+			for (size_t i = 0; i < chats.size(); ++i)
+			{
+				DrawChoice(i, FirstLine(chats[i].request), chosenChats);
+				ImGui::SetItemTooltip("%s\n%s   %s tokens", DateLabel(chats[i].sent).c_str(), chats[i].model.c_str(), TokenCount(chats[i].tokens).c_str());
+			}
+		}
+		ImGui::EndChild();
+	}
+	ImGui::TreePop();
+}
+
+void EmberOptimizerPanel::DrawTyped()
+{
+	const auto chosen = std::ranges::count(typed, true, &TypedRequest::chosen);
+	const auto label = std::format("Your own requests ({} of {})###typed", chosen, typed.size());
+	if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
+	ImGui::SetNextItemWidth(-1);
+	ImGui::InputTextMultiline("##draft", &draft, {-1, ImGui::GetTextLineHeight() * 3.5f}, ImGuiInputTextFlags_WordWrap);
+	const bool empty = draft.find_first_not_of(" \t\r\n") == draft.npos;
+	ImGui::BeginDisabled(empty);
+	if (ImGui::Button("Add request"))
+	{
+		typed.push_back({std::exchange(draft, {})});
+	}
+	ImGui::EndDisabled();
+	for (size_t i = 0; i < typed.size(); ++i)
+	{
+		ImGui::PushID(int(i));
+		ImGui::Checkbox("##choice", &typed[i].chosen);
+		ImGui::SameLine();
+		const bool remove = ImGui::SmallButton("Remove");
+		ImGui::SameLine();
+		ImGui::TextUnformatted(FirstLine(typed[i].text).c_str());
+		ImGui::SetItemTooltip("%s", typed[i].text.c_str());
+		ImGui::PopID();
+		if (remove)
+		{
+			typed.erase(typed.begin() + i);
+			break;
+		}
+	}
+	ImGui::TreePop();
+}
+
+void EmberOptimizerPanel::DrawBundled()
+{
+	const auto label = std::format("Lightsteam tasks with automatic checks ({} of {})###bundled", chosenBundled.size(), bundled.size());
+	if (!ImGui::TreeNodeEx(label.c_str())) return;
+	DrawAllButtons(bundled.size(), chosenBundled);
+	for (size_t i = 0; i < bundled.size(); ++i)
+	{
+		DrawChoice(i, bundled[i].title, chosenBundled);
+		ImGui::SetItemTooltip("%s", bundled[i].request.c_str());
+	}
+	ImGui::TreePop();
+}
+
+size_t EmberOptimizerPanel::Chosen() const
+{
+	return chosenChats.size() + std::ranges::count(typed, true, &TypedRequest::chosen) + chosenBundled.size();
+}
+
+void EmberOptimizerPanel::DrawLimits(const ModuleAI& ai)
+{
+	ImGui::Spacing();
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+	ImGui::SliderInt("Changes to try", &suggestions, 1, 5, "%d", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+	ImGui::InputFloat("Token limit (millions)", &millionTokens, 0, 0, "%.1f");
+	millionTokens = std::clamp(millionTokens, .1f, 1000.f);
+	const auto estimate = EstimatePractice(BuildOptions(ai));
+	const auto* target = FindProfile(ai, profile);
+	const auto* coach = FindProfile(ai, judge);
+	const bool paid = (target && !Local(target->provider)) || (coach && !Local(coach->provider));
+	if (paid)
+	{
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+		ImGui::InputFloat("Cost limit (USD, 0 for none)", &costLimit, 0, 0, "%.2f");
+		costLimit = std::clamp(costLimit, 0.f, 10000.f);
+	}
+	if (!estimate.runs) return;
+	auto text = std::format("About {} runs and {} tokens", estimate.runs, TokenCount(estimate.tokens));
+	if (estimate.cost) text += ", around " + FormatCost(*estimate.cost);
+	else if (paid) text += ". The price of this model is unknown, so only the token limit applies";
+	Wrapped(text + ".");
+	if (estimate.tokens > uint64_t(millionTokens * 1e6))
+	{
+		Colored("This is more than the token limit. Ember will try fewer changes or stop early and keep the results so far.", EditorTheme::Warning);
+	}
+}
+
+OptimizerOptions EmberOptimizerPanel::BuildOptions(const ModuleAI& ai) const
+{
+	OptimizerOptions options;
+	options.profile = profile;
+	options.judge = judge;
+	options.suggestions = suggestions;
+	options.tokenLimit = uint64_t(double(millionTokens) * 1e6);
+	options.tasks.resize(Chosen());
+
+	uint64_t tokens = 0;
+	size_t counted = 0;
+	for (const auto& chat : chats)
+	{
+		if (!chat.tokens) continue;
+		tokens += chat.tokens;
+		++counted;
+	}
+	options.tokensPerRun = counted ? tokens / counted : typicalTokens;
+
+	const auto* target = FindProfile(ai, profile);
+	const auto* coach = FindProfile(ai, judge);
+	if ((target && !Local(target->provider)) || (coach && !Local(coach->provider))) options.costLimit = costLimit;
+	if (!target || Local(target->provider)) return options;
+	const auto prices = ai.Prices(target->provider);
+	if (!prices || !prices->contains(target->model)) return options;
+	// Editor requests are mostly input. Cached input costs less, so this is a high guess.
+	const auto& rates = prices->at(target->model).base;
+	options.costPerRun = options.tokensPerRun * (rates.input * .95 + rates.output * .05) / 1e6;
+	return options;
+}
+
+std::string EmberOptimizerPanel::PrivacyWarning(const ModuleAI& ai) const
+{
+	if (chosenChats.empty()) return {};
+	std::set<std::string> providers;
+	for (const auto* target : {FindProfile(ai, profile), FindProfile(ai, judge)})
+	{
+		if (!target || Local(target->provider)) continue;
+		const bool known = std::ranges::all_of(chosenChats, [&](size_t index)
+		{
+			return std::ranges::any_of(ai.Profiles(), [&](const Profile& item)
+			{
+				return item.provider == target->provider && item.ModelName() == chats[index].model;
+			});
+		});
+		if (!known) providers.insert(ProviderName(target->provider));
+	}
+	if (providers.empty()) return {};
+	std::string names;
+	for (const auto& name : providers)
+	{
+		names += (names.empty() ? "" : " and ") + name;
+	}
+	return "Some chosen chats used another provider. Their messages, results and project files will be sent to " + names + ".";
+}
+
+std::vector<TrialTask> EmberOptimizerPanel::BuildTasks(const ModuleAI& ai) const
+{
+	std::vector<TrialTask> tasks;
+	for (const size_t index : chosenChats)
+	{
+		tasks.push_back(LoadChatTask(*vault, chats[index]));
+	}
+	for (const auto& item : typed)
+	{
+		if (!item.chosen) continue;
+		TrialTask task;
+		task.title = task.request = item.text;
+		task.source = TrialSource::Typed;
+		task.autoTesting = ai.AutoTesting();
+		tasks.push_back(std::move(task));
+	}
+	for (const size_t index : chosenBundled)
+	{
+		tasks.push_back(bundled[index]);
+		tasks.back().autoTesting = ai.AutoTesting();
+	}
+	return tasks;
+}
+
+void EmberOptimizerPanel::Start(ModuleAI& ai)
+{
+	notice.clear();
+	try
+	{
+		auto options = BuildOptions(ai);
+		options.tasks = BuildTasks(ai);
+		error = optimizer->Start(std::move(options), fs::current_path(), scenePath());
+		selected = 0;
+	}
+	catch (const std::exception& e)
+	{
+		error = e.what();
+	}
+}
+
+void EmberOptimizerPanel::DrawStart(ModuleAI& ai)
+{
+	Colored(PrivacyWarning(ai), EditorTheme::Warning);
+	ImGui::BeginDisabled(Chosen() < fewestRequests || !ai.IsEnabled() || !FindProfile(ai, profile) || !FindProfile(ai, judge));
+	if (ImGui::Button("Start practice")) Start(ai);
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::TextDisabled("Uses the saved files of this project.");
+}
+
+void EmberOptimizerPanel::DrawProgress()
+{
+	ImGui::SeparatorText("Practice");
+	Wrapped(optimizer->Status());
+	const auto [finished, planned] = optimizer->Progress();
+	const auto label = std::format("{} of {} runs", finished, planned);
+	if (planned) ImGui::ProgressBar(float(finished) / planned, {-1, 0}, label.c_str());
+	const auto& spent = optimizer->Spent();
+	auto text = TokenCount(spent.total) + " of " + TokenCount(optimizer->Options().tokenLimit) + " tokens";
+	if (spent.cost) text += ", " + FormatCost(*spent.cost);
+	Wrapped(text);
+	ImGui::BeginDisabled(optimizer->Stopping() || optimizer->GetPhase() == Optimizer::Phase::Saving);
+	if (ImGui::Button("Stop")) optimizer->Stop();
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	ImGui::TextDisabled("Closing the editor also ends the practice.");
+}
+
+void EmberOptimizerPanel::DrawResults()
+{
+	const auto& report = optimizer->Report();
+	ImGui::SeparatorText("Results");
+	if (!optimizer->Running())
+	{
+		Wrapped(optimizer->Status());
+		const auto& spent = optimizer->Spent();
+		ImGui::TextDisabled("%s tokens%s", TokenCount(spent.total).c_str(), spent.cost ? (", " + FormatCost(*spent.cost)).c_str() : "");
+		if (report.LowConfidence())
+		{
+			Colored("Low confidence: fewer than 12 usable requests, or fewer than 3 of your own.", EditorTheme::Warning);
+		}
+		if (!optimizer->SavedFolder().empty())
+		{
+			Wrapped("Everything Ember made is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
+		}
+		Colored(optimizer->SavedNotes(), EditorTheme::Warning);
+	}
+	DrawHarnesses();
+	selected = std::min(selected, report.candidates.size() - 1);
+	const auto& candidate = report.candidates[selected];
+	ImGui::PushID(int(selected));
+	if (selected)
+	{
+		Wrapped(candidate.idea);
+		DrawChanges(selected);
+		if (!optimizer->Running()) DrawApply(selected);
+	}
+	DrawScores(selected);
+	ImGui::PopID();
+}
+
+void EmberOptimizerPanel::DrawHarnesses()
+{
+	const auto& report = optimizer->Report();
+	const auto best = report.Best();
+	if (!ImGui::BeginTable("##harnesses", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) return;
+	for (const char* column : {"Harness", "Practice score", "Held-back score", "Tokens per run"})
+	{
+		ImGui::TableSetupColumn(column);
+	}
+	ImGui::TableHeadersRow();
+	for (size_t i = 0; i < report.candidates.size(); ++i)
+	{
+		const auto practice = report.Compare(i ? 0 : i, i, false), final = report.Compare(i ? 0 : i, i, true);
+		auto name = i ? std::format("Suggestion {}", i) : std::string("Current");
+		if (i && i == best) name += " (best)";
+		ImGui::TableNextColumn();
+		if (ImGui::Selectable((name + "###harness" + std::to_string(i)).c_str(), selected == i, ImGuiSelectableFlags_SpanAllColumns)) selected = i;
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(practice.requests ? ScoreLabel(practice.after).c_str() : "-");
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(final.requests ? ScoreLabel(final.after).c_str() : "-");
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted(practice.requests ? TokenCount(uint64_t(practice.tokensAfter)).c_str() : "-");
+	}
+	ImGui::EndTable();
+}
+
+void EmberOptimizerPanel::DrawChanges(size_t candidate)
+{
+	const auto& report = optimizer->Report();
+	for (const auto& change : CompareHarness(report.candidates.front().harness, report.candidates[candidate].harness))
+	{
+		if (!ImGui::TreeNodeEx((change.part + "###change" + change.part).c_str(), ImGuiTreeNodeFlags_DefaultOpen)) continue;
+		DrawText("Before", change.before.empty() ? "Empty" : change.before);
+		DrawText("After", change.after.empty() ? "Empty" : change.after);
+		ImGui::TreePop();
+	}
+}
+
+void EmberOptimizerPanel::DrawScores(size_t candidate)
+{
+	const auto& report = optimizer->Report();
+	ImGui::TextDisabled("Open a request to see what Ember did. Change a score if you disagree.");
+	for (size_t task = 0; task < report.tasks.size(); ++task)
+	{
+		const auto& item = report.tasks[task];
+		ImGui::PushID(int(task));
+		if (!item.skipped.empty())
+		{
+			ImGui::TextDisabled("Skipped: %s", FirstLine(item.task.title).c_str());
+			ImGui::SetItemTooltip("%s", item.skipped.c_str());
+			ImGui::PopID();
+			continue;
+		}
+		const auto runs = report.candidates[candidate].runs.find(task);
+		if (runs != report.candidates[candidate].runs.end())
+		{
+			const auto label = std::format("{}   {}{}###task", ScoreLabel(report.Average(candidate, task)), item.heldBack ? "[held back] " : "", FirstLine(item.task.title));
+			if (ImGui::TreeNode(label.c_str()))
+			{
+				DrawText("Request", item.task.request);
+				for (size_t run = 0; run < runs->second.size(); ++run)
+				{
+					DrawRun(candidate, task, run);
+				}
+				ImGui::TreePop();
+			}
+		}
+		ImGui::PopID();
+	}
+}
+
+void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
+{
+	const auto& run = optimizer->Report().candidates[candidate].runs.at(task)[index];
+	ImGui::PushID(int(index));
+	ImGui::Separator();
+	const bool finished = run.result.status == TrialResult::Finished;
+	if (!finished) ImGui::TextDisabled("Run %d has no result yet.", int(index) + 1);
+	else
+	{
+		ImGui::AlignTextToFramePadding();
+		ImGui::Text("Run %d", int(index) + 1);
+		ImGui::SameLine();
+		int score = int(run.Score().value_or(0) + .5);
+		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
+		if (ImGui::InputInt("Score", &score, 0)) optimizer->SetScore(candidate, task, index, score);
+		ImGui::SetItemTooltip("0 to 100. Your score replaces Ember's.");
+		if (run.userScore)
+		{
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Use Ember's score")) optimizer->SetScore(candidate, task, index, {});
+			ImGui::SetItemTooltip("Ember's score: %s", ScoreLabel(run.score).c_str());
+		}
+		DrawText("Reason", run.reason);
+		for (const auto& failure : run.result.failures)
+		{
+			Colored(failure, EditorTheme::Warning);
+		}
+		DrawText("Answer", run.result.answer);
+		if (ImGui::TreeNode("What Ember did"))
+		{
+			DrawText("Scene", run.result.sceneChanges);
+			DrawText("Files", run.result.fileChanges);
+			for (const auto& step : run.result.steps)
+			{
+				const bool failed = step.at("failed");
+				const auto action = step.at("action").get<std::string>() + "  " + step.at("args").dump(-1, ' ', false, Json::error_handler_t::replace).substr(0, 300);
+				if (failed) Colored(action, EditorTheme::Error);
+				else Wrapped(action);
+				ImGui::SetItemTooltip("%s", step.at("result").get<std::string>().substr(0, 2000).c_str());
+			}
+			ImGui::TextDisabled("%s tokens, %d model requests, %s", TokenCount(run.result.Total().total).c_str(), run.result.requests,
+				FormatDuration(run.result.elapsedMs / 1000).c_str());
+			ImGui::TreePop();
+		}
+	}
+	ImGui::PopID();
+}
+
+void EmberOptimizerPanel::DrawApply(size_t candidate)
+{
+	const auto& report = optimizer->Report();
+	const auto blocker = report.Blocker(candidate);
+	if (blocker.empty())
+	{
+		if (ImGui::Button("Apply"))
+		{
+			error = optimizer->Apply(candidate);
+			notice = error.empty() ? "Applied to " + optimizer->Tuned().ModelName() + ". Remove it above at any time." : "";
+		}
+		return;
+	}
+	Wrapped("Cannot apply. " + blocker);
+	const auto& item = report.candidates[candidate];
+	const bool untested = item.practiced && !item.tested && report.Compare(0, candidate, false).Better();
+	if (untested && ImGui::Button("Test on held-back requests"))
+	{
+		notice.clear();
+		error = optimizer->TestHeldBack(candidate);
+	}
+}

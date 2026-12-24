@@ -15,4 +15,6 @@ The common pattern is to inspect the project, edit through engine APIs and use o
 
 **[Tool discovery](../Resources/Docs/Editor/Ember.md#tool-discovery)** lets the same model choose among [11 groups covering 77 commands](../Source/EmberActions.cpp). The opening catalogue measured 1,073 bytes versus 12,088 for the full plan definition. Each discovery round costs a model request, so smaller definitions do not guarantee lower total cost.
 
+**[Self-optimization](../Resources/Docs/Editor/Ember.md#self-optimization)** follows [Meta-Harness](https://arxiv.org/abs/2603.28052). A model reads raw practice results and suggests one [harness](../Source/EmberHarness.h) change at a time. [Hidden editors](../Source/EmberTrialHost.h) measure it in disposable project copies, and [held-back requests](../Source/EmberPractice.h) confirm the winner before the user can apply it. After the last run, [the work of every run](../Source/EmberPracticeFiles.h) is added to the project for inspection. Permissions, approvals and safety rules are outside the harness format, so a suggestion cannot change them. Run `--ember-trial-test` from the build folder to check the whole path without a provider.
+
 Source review against Lightsteam `7b6dffb`. Rankings reflect fit for editor-based game creation. No comparative benchmarks were run.
