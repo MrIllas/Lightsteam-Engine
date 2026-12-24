@@ -196,6 +196,7 @@ namespace Ember
 	void ChatSession::OpenVault(const fs::path& project)
 	try
 	{
+		references = {};
 		session = Conversation{};
 		if (fs::exists(project / "project.lightsteam")) ai.skills.SetProject(fs::absolute(project));
 		auto state = vault.Open(project);

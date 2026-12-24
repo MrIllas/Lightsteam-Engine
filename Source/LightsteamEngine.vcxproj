@@ -94,6 +94,7 @@
     <ClInclude Include="EmberPaths.h" />
     <ClCompile Include="EmberSkills.cpp" />
     <ClCompile Include="EmberResearch.cpp" />
+    <ClCompile Include="EmberKnowledge.cpp" />
     <ClCompile Include="EmberSkillUI.cpp" />
     <ClCompile Include="EmberChat.cpp" />
     <ClCompile Include="EmberTasks.cpp" />

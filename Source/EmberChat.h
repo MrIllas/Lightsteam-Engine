@@ -95,6 +95,7 @@ namespace Ember
 		std::string progress;
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
+		std::string discoveryObjective;
 		SkillPins skills;
 		ToolGroups toolGroups;
 		std::set<std::string> excluded;
@@ -158,6 +159,26 @@ namespace Ember
 		const char* Label() const { return title.empty() ? "Ember" : title.c_str(); }
 	};
 
+	class ReferenceCache
+	{
+	public:
+		void Append(Request& request, Conversation& chat, const Docs::Manual* manual, const Executor& editor,
+			Permissions allowed, size_t budget);
+
+	private:
+		struct Entry
+		{
+			std::string query, excerpts;
+			std::vector<std::string> sources;
+		};
+		std::list<Entry> entries;
+		std::map<std::string, std::vector<std::string>> symbols;
+		const Docs::Manual* lastManual = nullptr;
+		size_t manualVersion = 0;
+		const Json* catalogue = nullptr;
+		uint64_t projectVersion = 0;
+	};
+
 	class ChatSession
 	{
 	public:
@@ -196,6 +217,7 @@ namespace Ember
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
 		bool PrepareRequest(Conversation& chat, Request& request);
+		void AddKnowledge(Conversation& chat, Request& request);
 		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
 		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
@@ -220,6 +242,7 @@ namespace Ember
 		void FinishCaptures(Conversation& chat);
 		void Cancel(Conversation& chat, const std::string& reason);
 		ModuleAI& ai;
+		ReferenceCache references;
 		Conversation session;
 		bool sendingQueued = false;
 		uint64_t nextCapture = 1;
@@ -231,6 +254,7 @@ namespace Ember
 	Tool ChecklistTool();
 	bool RepeatsResearch(const Conversation& chat, size_t first);
 	std::string ResearchRecord(const Conversation& chat, size_t firstTurn, size_t count);
+	size_t RequestBytes(const Request& request);
 	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile);
 	void CompactHistory(Request& request, const Conversation& chat, const Profile& profile);
 	Json SaveChecklist(const Checklist& task);

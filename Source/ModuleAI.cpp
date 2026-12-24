@@ -154,7 +154,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	if (!profile) return fail("Choose an active Ember profile.");
 	if (request && profile->model.empty()) return fail("Choose a model for this profile.");
 	if (request && request->input.empty()) return fail("Enter a request.");
-	if (profile->timeout < 1 || profile->timeout > 3600) return fail("Enter a timeout from 1 to 3600 seconds.");
+	if (profile->timeout < 0 || profile->timeout > 3600) return fail("Enter 0 for no timeout or 1 to 3600 seconds.");
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
 	if (workers.size() >= 16) return fail("Too many active requests. Wait for one to finish.");
 	const auto* saved = Find(profile->id);

@@ -16,6 +16,7 @@ namespace Ember
 	namespace
 	{
 		using Clock = std::chrono::steady_clock;
+		constexpr auto noDeadline = (Clock::time_point::max)();
 		constexpr size_t maxBytes = 32 * 1024 * 1024;
 
 		struct Origin
@@ -133,7 +134,9 @@ namespace Ember
 			{
 				if (!started) NetworkError(GetLastError());
 				std::unique_lock lock(mutex);
-				changed.wait_until(lock, stop, deadline, [this] { return ready; });
+				auto completed = [this] { return ready; };
+				if (deadline == noDeadline) changed.wait(lock, stop, completed);
+				else changed.wait_until(lock, stop, deadline, completed);
 				if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
 				if (!ready || Clock::now() >= deadline) NetworkError(ERROR_WINHTTP_TIMEOUT);
 				if (error) NetworkError(error);
@@ -164,7 +167,7 @@ namespace Ember
 		{
 			throw std::runtime_error("Invalid provider API path.");
 		}
-		if (profile.timeout < 1 || profile.timeout > 86400) throw std::runtime_error("Invalid request timeout.");
+		if (profile.timeout < 0 || profile.timeout > 86400) throw std::runtime_error("Invalid request timeout.");
 		if (key.empty() && !Local(profile.provider)) throw std::runtime_error("Enter an API key.");
 		for (unsigned char c : key)
 		{
@@ -198,10 +201,17 @@ namespace Ember
 		void SendRequest(const Origin& origin, DWORD proxy, int timeout, std::wstring headers, const std::string& path,
 			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume)
 		{
-			const auto deadline = Clock::now() + std::chrono::seconds(timeout);
+			auto deadline = noDeadline;
+			if (timeout > 0) deadline = Clock::now() + std::chrono::seconds(timeout);
 			auto session = MakeHandle(WinHttpOpen(L"Lightsteam/Ember", proxy, nullptr, nullptr, WINHTTP_FLAG_ASYNC));
 			const int ms = timeout * 1000;
 			if (!WinHttpSetTimeouts(session.get(), ms, ms, ms, ms)) NetworkError(GetLastError());
+			// WinHTTP also has an independent deadline for receiving all response headers.
+			DWORD headerTimeout = timeout == 0 ? INFINITE : static_cast<DWORD>(ms);
+			if (!WinHttpSetOption(session.get(), WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, &headerTimeout, sizeof(headerTimeout)))
+			{
+				NetworkError(GetLastError());
+			}
 			auto connection = MakeHandle(WinHttpConnect(session.get(), origin.host.c_str(), origin.port, 0));
 			const std::wstring route(path.begin(), path.end());
 			auto request = MakeHandle(WinHttpOpenRequest(connection.get(), body.empty() ? L"GET" : L"POST",

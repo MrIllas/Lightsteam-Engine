@@ -152,17 +152,6 @@ namespace Ember
 			return text;
 		}
 
-		std::string ApiSignature(const Json& type, const Json& member)
-		{
-			const auto& name = member.at("name").get_ref<const std::string&>();
-			const auto& values = type.at("values");
-			if (values.contains(name)) return name + " = " + values.at(name).dump();
-
-			auto signature = member.at("signature").get<std::string>();
-			if (member.value("writable", false)) signature += " [writable]";
-			return signature;
-		}
-
 		enum class ApiMatch
 		{
 			Type,
@@ -211,6 +200,17 @@ namespace Ember
 			auto name = Lower(path);
 			return name.ends_with(".json") || name.ends_with(".txt") || name.ends_with(".md") || name.ends_with(".markdown") || name.ends_with(".cs") || name.ends_with(".shader") || name.ends_with(".lss");
 		}
+	}
+
+	std::string ApiSignature(const Json& type, const Json& member)
+	{
+		const auto& name = member.at("name").get_ref<const std::string&>();
+		const auto& values = type.at("values");
+		if (values.contains(name)) return name + " = " + values.at(name).dump();
+
+		auto signature = member.at("signature").get<std::string>();
+		if (member.value("writable", false)) signature += " [writable]";
+		return signature;
 	}
 
 	Json SearchCodeApi(const Json& types, std::string_view search)
@@ -461,7 +461,8 @@ namespace Ember
 
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting)
 	{
-		std::string description = "Call alone with all needed groups together. Their commands become available next request for this task.";
+		std::string description = "Call alone with all needed groups together. Their commands become available next request for this task. "
+			"If choosing a design for an open-ended request, include the concrete objective for relevant Lightsteam references.";
 		Json names = Json::array();
 		for (const auto& group : catalogue)
 		{
@@ -472,7 +473,9 @@ namespace Ember
 		}
 		if (names.empty()) return {};
 		Json groups = {{"type", "array"}, {"items", {{"type", "string"}, {"enum", names}}}};
-		return {"discover_tools", std::move(description), {{"type", "object"}, {"required", {"groups"}}, {"properties", {{"groups", groups}}}}};
+		Json objective = {{"type", "string"}, {"maxLength", 320}, {"description", "Short gameplay or scripting goal"}};
+		return {"discover_tools", std::move(description), {{"type", "object"}, {"required", {"groups"}},
+			{"properties", {{"groups", groups}, {"objective", objective}}}}};
 	}
 
 	ToolGroups SavedToolGroups(const Json& groups)
@@ -486,11 +489,17 @@ namespace Ember
 		return selected;
 	}
 
-	void DiscoverTools(ToolGroups& selected, const Json& arguments)
+	std::string DiscoverTools(ToolGroups& selected, const Json& arguments)
 	{
 		const auto& names = RequireField(arguments, "groups", "array", "discover_tools");
+		std::string objective;
+		if (arguments.contains("objective"))
+		{
+			objective = RequireField(arguments, "objective", "string", "discover_tools").get<std::string>();
+			if (objective.size() > 320) throw InvalidReply("Keep discover_tools.objective within 320 bytes.");
+		}
 		auto additions = SavedToolGroups(names);
-		if (arguments.size() != 1 || names.empty() || additions.size() != names.size())
+		if (arguments.size() != 1 + arguments.count("objective") || names.empty() || additions.size() != names.size())
 		{
 			throw InvalidReply("Use discover_tools with a nonempty groups array of distinct listed names only.");
 		}
@@ -499,6 +508,7 @@ namespace Ember
 			if (selected.contains(name)) throw InvalidReply("Select only additional groups from discover_tools.");
 		}
 		selected.merge(additions);
+		return objective;
 	}
 
 	static bool ResearchRead(std::string_view action)

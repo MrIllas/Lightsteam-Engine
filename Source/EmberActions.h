@@ -55,6 +55,12 @@ namespace Ember
 		const char* PlayVerdict() const;
 	};
 
+	struct ApiSnapshot
+	{
+		const Json& types;
+		uint64_t projectVersion;
+	};
+
 	// Bound only by the editor. Providers supply arguments, never callbacks or permission bits.
 	struct Executor
 	{
@@ -74,6 +80,7 @@ namespace Ember
 		std::function<std::string()> selection;
 		std::function<void(Conversation&, Step&, const Json*)> ownership;
 		std::function<std::optional<size_t>(const Step&)> revision;
+		std::function<ApiSnapshot()> codeApi;
 	};
 
 	struct Plan
@@ -103,8 +110,9 @@ namespace Ember
 	using ToolGroups = std::set<std::string>;
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = false);
 	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false);
-	void DiscoverTools(ToolGroups& selected, const Json& arguments);
+	std::string DiscoverTools(ToolGroups& selected, const Json& arguments);
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);
+	std::string ApiSignature(const Json& type, const Json& member);
 	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected = nullptr);
 }

@@ -69,6 +69,7 @@ namespace Authoring
 		Result SaveAll();
 		Json Documents() const;
 		const auto& Buffers() const { return files; }
+		static const Json& ApiTypes();
 		Json GetApi() const;
 		Json Search(std::string term) const;
 		Json Assets() const;

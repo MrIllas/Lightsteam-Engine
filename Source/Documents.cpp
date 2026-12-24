@@ -377,10 +377,14 @@ EndGlobal
 		}
 		return hits;
 	}
-	Json Project::GetApi() const
+	const Json& Project::ApiTypes()
 	{
 		static const Json types = Scripts::Invoke({{"tool", "api"}});
-		return {{"types", types}, {"behaviours", classes}};
+		return types;
+	}
+	Json Project::GetApi() const
+	{
+		return {{"types", ApiTypes()}, {"behaviours", classes}};
 	}
 	Json Project::Status() const
 	{

@@ -1139,8 +1139,7 @@ struct EmberEditor
 		}
 		if (op == "code_api")
 		{
-			const auto api = project.GetApi();
-			return Ember::SearchCodeApi(api.at("types"), a.value("search", ""));
+			return Ember::SearchCodeApi(Authoring::Project::ApiTypes(), a.value("search", ""));
 		}
 		if (op == "diagnostics") return project.Status();
 		if (op == "compile" && !a.contains("path")) throw std::runtime_error("Use the isolated compilation queue.");
@@ -1809,6 +1808,7 @@ void ModuleEditor::ConnectEmber()
 			return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics");
 		}});
 	auto& api = ember->chatSession.editor;
+	api.codeApi = [bridge] { return Ember::ApiSnapshot{Authoring::Project::ApiTypes(), bridge.project.Version()}; };
 	api.revision = [bridge](const Ember::Step& step) { return bridge.Revision(step); };
 	api.ownership = [bridge](auto& chat, auto& step, const Json* result) { bridge.Ownership(chat, step, result); };
 	api.record = [this](auto& chat, auto& step, bool begin) { history->Task(chat, step, begin); };

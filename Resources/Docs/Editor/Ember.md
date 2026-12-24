@@ -4,6 +4,10 @@ Use the conversation header's **Undo** and **Redo** buttons to reverse or restor
 
 Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Expand **Docs (N)** below a reply to inspect its references and open a page or section. Each reply starts with its references collapsed. A model can request more details through `search_docs`. Opening the manual costs no model requests.
 
+Ember looks up relevant manual excerpts locally. With Code Editor access, it also supplies matching C# signatures from the loaded Lightsteam API. These references use your request, the goal chosen during tool discovery, or the current checklist objective. For example, choosing an orbit can bring in `Transform.RotateAround` and `Time.DeltaTime` before Ember writes a script. Ember can still request missing details through `code_api`.
+
+The editor reuses the API index and recent manual matches across tasks in memory. Opening a project resets the cache. Script edits, a manual reload or a change to the loaded API invalidate the saved matches. Automatic references use part of the model's context window and require no separate model request. Routine scene edits skip this lookup.
+
 ## Tool discovery
 
 For editor work, your selected model sees a short catalogue first. It can choose several groups together, such as **scene**, **code** and **play**. The next request gives the same model those commands. It can add more groups later. Plain questions can finish in one request. Direct screenshot requests still work offline.
@@ -42,6 +46,8 @@ Open **View → Settings → Configuration → Ember → General** to set up an 
    - For **Unsloth Studio**, load a chat model and use `http://127.0.0.1:8888` or your Studio address without `/v1`. Enter a key from **Studio → Settings → API** unless you enabled keyless inference.
 2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
 3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
+
+**Timeout (seconds)** defaults to **0** for new profiles. With 0, Ember waits until the request finishes, you press **Stop**, or the connection fails. Enter 1 to 3600 to limit the total time for each request, including streaming. Existing profiles keep their saved value.
 
 Profiles and downloaded [model prices](#cost) live in `ember.json` and `ember-prices.json` in the user's Lightsteam Engine preferences directory. Keys are saved separately in Windows Credential Manager. Changing provider or server clears the previous key on save. Disabling Ember cancels pending requests. The editor does not fall back to another provider.
 

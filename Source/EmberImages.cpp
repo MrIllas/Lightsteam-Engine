@@ -157,7 +157,10 @@ namespace Ember
 			const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(profile.timeout);
 			while (!stop.stop_requested())
 			{
-				if (std::chrono::steady_clock::now() > limit) throw std::runtime_error("ComfyUI image generation timed out.");
+				if (profile.timeout > 0 && std::chrono::steady_clock::now() > limit)
+				{
+					throw std::runtime_error("ComfyUI image generation timed out.");
+				}
 				std::this_thread::sleep_for(350ms);
 				auto history = Json::parse(call("/history/" + id));
 				if (!history.contains(id)) continue;

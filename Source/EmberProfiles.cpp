@@ -115,7 +115,7 @@ namespace
 		{
 			return "Enter a valid model ID.";
 		}
-		if (p.timeout < 1 || p.timeout > 3600) return "Enter a timeout from 1 to 3600 seconds.";
+		if (p.timeout < 0 || p.timeout > 3600) return "Enter 0 for no timeout or 1 to 3600 seconds.";
 		if (p.maxTokens < 0 || p.maxTokens > 10000000) return "Enter 0 to 10000000 output tokens.";
 		const auto validSize = [](const auto& entry) { return entry.second >= 1024 && entry.second <= 100000000; };
 		if (!std::ranges::all_of(p.windowOverrides, validSize)) return "Enter 0 or 1024 to 100000000 context tokens.";

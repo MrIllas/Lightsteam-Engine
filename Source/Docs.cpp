@@ -99,6 +99,7 @@ namespace Docs
 
 	void Manual::Load(const fs::path& directory)
 	{
+		++version;
 		pages.clear();
 		std::error_code ec;
 		auto root = fs::canonical(directory, ec);

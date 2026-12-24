@@ -71,7 +71,7 @@ namespace Ember
 		void SetEffort(const std::string& value);
 		void RefreshEfforts(std::shared_ptr<const Models> catalog);
 		bool stream = true;
-		int timeout = 120; // Seconds
+		int timeout = 0; // Seconds. Zero disables the request deadline.
 		bool hasKey = false; // Status only. Secrets never belong in profiles.
 		std::shared_ptr<const Models> models; // Last discovery for this profile, shared with the editor.
 		std::map<std::string, unsigned> inputOverrides;

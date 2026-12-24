@@ -413,7 +413,7 @@ namespace Ember
 		SendRequest(chat);
 	}
 
-	static size_t RequestBytes(const Request& request)
+	size_t RequestBytes(const Request& request)
 	{
 		size_t fixed = request.instructions.size() + request.input.size();
 		for (const auto& tool : request.tools)

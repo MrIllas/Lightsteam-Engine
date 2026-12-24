@@ -1414,6 +1414,29 @@ void EmberEditorTest(Application& app, int frame)
 	check(ImGui::GetLabelIcon("Docs") != ImTextureID_Invalid, "Missing Docs icon");
 	auto& manual = editor.docs->manual;
 	check(editor.ember->chatSession.manual == &manual && !editor.docs->enabled, "Manual must work while hidden");
+	{
+		Ember::Conversation chat;
+		auto& turn = chat.turns.emplace_back();
+		turn.messages.user = "Surprise me";
+		turn.requests = 2;
+		auto& task = chat.task.emplace();
+		task.title = "Tabletop model";
+		task.items = {{"Design a rotating orrery", "working"}, {"Handle keyboard input", "pending"}};
+		Ember::ReferenceCache cache;
+		Ember::Request orbit;
+		cache.Append(orbit, chat, &manual, commands, Ember::Access::Code, 5000);
+		check(orbit.input.contains("Void RotateAround(") && orbit.input.contains("Single DeltaTime") &&
+			!turn.docs.empty() && !editor.docs->enabled, "Missing objective-specific API references");
+		task.items.front().status = "done";
+		task.items.back().status = "working";
+		Ember::Request input;
+		cache.Append(input, chat, &manual, commands, Ember::Access::Code, 5000);
+		check(input.input.contains("Boolean GetKeyDown(") && !input.input.contains("Void RotateAround("),
+			"Ember did not refresh the working objective");
+		Ember::Request restricted;
+		cache.Append(restricted, chat, &manual, commands, 0, 5000);
+		check(!restricted.input.contains("Boolean GetKeyDown("), "Cached C# signatures bypassed Code permissions");
+	}
 	auto hits = manual.Search("Input.GetKeyDown");
 	check(!hits.empty() && hits.front().target == "API/Input.md#getkeydown", "Wrong API search result");
 	check(manual.Resolve("Editor/Game.md", "../API/Input.md#getkeydown") == hits.front().target,

@@ -412,7 +412,7 @@ void EmberSettings::DrawAdvanced()
 	dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
 	Label("Timeout (seconds)");
 	dirty |= ImGui::InputInt("##timeout", &draft.timeout, 0);
-	ImGui::SetItemTooltip("Enter 1 to 3600 seconds.");
+	ImGui::SetItemTooltip("0 disables the timeout. Enter 1 to 3600 seconds to limit each request. You can always use Stop.");
 }
 
 void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
