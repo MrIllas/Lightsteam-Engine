@@ -14,6 +14,64 @@ namespace ImGui
 		return GetCurrentContext()->GetLabelIcon(label);
 	}
 
+	ImU32 DrawToggleFrame(const ImRect& bounds, bool selected, bool hovered, bool held)
+	{
+		const auto& style = GetStyle();
+		const auto& text = style.Colors[ImGuiCol_Text];
+		ImVec4 fill = style.Colors[ImGuiCol_WindowBg];
+		fill.w = 1.f;
+		if (selected)
+		{
+			const auto& background = style.Colors[ImGuiCol_CheckboxSelectedBg];
+			fill = ImLerp(fill, background, background.w);
+		}
+		else
+		{
+			fill = ImLerp(fill, ImVec4(0, 0, 0, 1), .14f);
+		}
+		if (hovered)
+		{
+			fill = ImLerp(fill, text, held ? .16f : .09f);
+		}
+		fill.w = 1.f;
+
+		auto* draw = GetWindowDrawList();
+		draw->AddRectFilled(bounds.Min, bounds.Max, GetColorU32(fill), style.FrameRounding);
+		if (selected)
+		{
+			draw->AddRect(bounds.Min, bounds.Max, GetColorU32(ImGuiCol_CheckMark), style.FrameRounding);
+			return GetColorU32(ImGuiCol_Text);
+		}
+		return GetColorU32(ImGuiCol_Text, hovered ? .68f : .52f);
+	}
+
+	bool ToggleButton(const char* label, bool selected, ImTextureID icon, float padding)
+	{
+		const float height = GetFrameHeight();
+		ImVec2 size(height, height);
+		if (icon == ImTextureID_Invalid)
+		{
+			size.x = CalcTextSize(label, nullptr, true).x + 2 * GetStyle().FramePadding.x;
+		}
+		const bool pressed = InvisibleButton(label, size, ImGuiButtonFlags_EnableNav);
+		if (!IsItemVisible()) return pressed;
+
+		ImRect bounds(GetItemRectMin(), GetItemRectMax());
+		const auto tint = DrawToggleFrame(bounds, selected, IsItemHovered(), IsItemActive());
+		if (icon != ImTextureID_Invalid)
+		{
+			bounds.Expand(-padding);
+			GetWindowDrawList()->AddImage(icon, bounds.Min, bounds.Max, {0, 0}, {1, 1}, tint);
+		}
+		else
+		{
+			const auto& offset = GetStyle().FramePadding;
+			const ImVec2 start(bounds.Min.x + offset.x, bounds.Min.y + offset.y);
+			GetWindowDrawList()->AddText(start, tint, label, FindRenderedTextEnd(label));
+		}
+		return pressed;
+	}
+
 	void EmptyWindowOptions()
 	{
 		MenuItem("No options available", nullptr, false, false);

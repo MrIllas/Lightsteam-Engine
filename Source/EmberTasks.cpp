@@ -388,6 +388,7 @@ namespace Ember
 		}
 		task.SetState(Checklist::Running);
 		auto& turn = chat.turns.emplace_back();
+		turn.plan.autoTesting = chat.turns[chat.turns.size() - 2].plan.autoTesting;
 		turn.skills = chat.turns[chat.turns.size() - 2].skills;
 		turn.toolGroups = chat.turns[chat.turns.size() - 2].toolGroups;
 		turn.excluded = chat.turns[chat.turns.size() - 2].excluded;
@@ -397,7 +398,7 @@ namespace Ember
 		turn.sent = std::time(nullptr);
 		turn.started = Clock::now();
 		LabelModel(turn);
-		turn.plan.required = task.required | Preflight(turn.messages.user);
+		turn.plan.required = task.required | Preflight(turn.messages.user, turn.plan.autoTesting);
 		if (RequiresVision(turn.messages.user) && !(ai.Active()->Inputs() & Vision))
 		{
 			Cancel(chat, "Choose a model with vision to inspect images.");

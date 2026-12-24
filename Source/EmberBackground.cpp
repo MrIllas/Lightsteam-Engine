@@ -461,8 +461,10 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (saving && !step.started)
 		{
 			output = execute(step);
-			// A custom restriction on checks also applies to the implicit check after saving.
-			if (!ai->AutomaticCompilation() || (ai->GetApprovals().mode == Ember::ApprovalMode::Custom && ai->GetApprovals().GetPolicy("compile") != Ember::Policy::Automatic)) return true;
+			if (!ai->AutomaticCompilation() || ai->GetApprovals().GetPolicy("compile") != Ember::Policy::Automatic)
+			{
+				return true;
+			}
 		}
 		else if (!build && !saving && !compile && !start && op != "pause" && op != "resume" && op != "tick" && op != "game_state") return true;
 		if (!step.started)

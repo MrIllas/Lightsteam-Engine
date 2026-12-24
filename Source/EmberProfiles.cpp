@@ -36,7 +36,7 @@ namespace Ember
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Profile, id, name, provider, endpoint, model, maxTokens,
 		temperature, reasoning, stream, timeout, hasKey)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageOptions, profile, model, size, quality, count, transparent, comfy)
-	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs, effortUnsupported, thinkingToggle)
 }
 
 namespace
@@ -122,7 +122,7 @@ namespace
 		if (!std::ranges::all_of(p.compactAt, validSize)) return "Invalid auto-compact threshold.";
 		if (!std::isfinite(p.temperature) || (p.temperature < 0 && p.temperature != -1) ||
 			p.temperature > (p.provider == Provider::Anthropic ? 1.f : 2.f)) return "Invalid temperature.";
-		if (!p.reasoning.empty() && !std::ranges::contains(ReasoningOptions(p), p.reasoning))
+		if (!p.reasoning.empty() && p.reasoning != "default" && !std::ranges::contains(ReasoningOptions(p), p.reasoning))
 		{
 			return "Choose an available reasoning effort.";
 		}
@@ -172,23 +172,29 @@ bool ModuleAI::Init()
 			const auto data = GameFiles::Read(file);
 			const auto json = Json::parse(data);
 			Settings loaded{json.at("enabled"), json.at("active"), json.at("profiles")};
-			// Pre-existing profiles retain per-action prompts until explicitly switched.
-			const int mode = json.value("approvalMode", 0);
-			loaded.approvals.mode = mode >= 0 && mode <= 2 ? ApprovalMode(mode) : ApprovalMode::Ask;
 			loaded.verbosity = Verbosity(std::clamp(json.value("verbosity", 1), 0, 2));
-			if (json.contains("actionPolicies"))
+			const auto approvals = json.value("approvals", Json::object());
+			auto readPolicy = [](int value)
 			{
-				auto& policies = json.at("actionPolicies");
-				for (auto& rule : approvalRules)
+				if (value < 0 || value > int(Policy::Deny))
 				{
-					const int value = policies.value(rule.key, int(rule.minimum));
-					loaded.approvals.custom[rule.key] = value >= int(rule.minimum) && value <= int(Policy::Deny)
-						? Policy(value)
-						: Policy::Ask;
+					return Policy::Ask;
+				}
+				return Policy(value);
+			};
+			loaded.approvals.global = readPolicy(approvals.value("global", int(Policy::Automatic)));
+			const auto overrides = approvals.value("overrides", Json::object());
+			for (const auto& rule : approvalRules)
+			{
+				if (overrides.contains(rule.key))
+				{
+					const auto& entry = overrides.at(rule.key);
+					loaded.approvals.overrides[rule.key] = {readPolicy(entry.at("policy").get<int>()), entry.at("enabled").get<bool>()};
 				}
 			}
 			loaded.images = json.value("images", ImageOptions{});
 			loaded.automaticCompilation = json.value("automaticCompilation", false);
+			loaded.autoTesting = json.value("autoTesting", true);
 			loaded.correctionLimit = std::clamp(json.value("correctionLimit", 3), 0, 10);
 			loaded.requestLimit = std::max(0, json.value("requestLimit", 100));
 			if (json.contains("permissions"))
@@ -213,6 +219,10 @@ bool ModuleAI::Init()
 					(*models)[profile.model] = entry.at("modelInfo").get<ModelInfo>();
 					profile.models = std::move(models);
 				}
+				if (entry.contains("modelEfforts")) entry.at("modelEfforts").get_to(profile.modelEfforts);
+				else if (!profile.reasoning.empty()) profile.modelEfforts[profile.model] = profile.reasoning;
+				if (entry.contains("rejectedEfforts")) entry.at("rejectedEfforts").get_to(profile.rejectedEfforts);
+				profile.RestoreEffort();
 				if (profile.id.size() != 36 || profile.id.find_first_not_of("0123456789abcdef-") != std::string::npos ||
 					std::ranges::count(loaded.profiles, profile.id, &Profile::id) != 1 || !Validate(profile).empty())
 				{
@@ -264,10 +274,9 @@ try
 		if (!p.inputOverrides.empty()) profiles[i]["inputOverrides"] = p.inputOverrides;
 		if (!p.windowOverrides.empty()) profiles[i]["windowOverrides"] = p.windowOverrides;
 		if (!p.compactAt.empty()) profiles[i]["compactAt"] = p.compactAt;
+		profiles[i]["modelEfforts"] = p.modelEfforts;
+		if (!p.rejectedEfforts.empty()) profiles[i]["rejectedEfforts"] = p.rejectedEfforts;
 		if (!p.models || !p.models->contains(p.model)) continue;
-		// A refresh can change supported effort levels before the user applies
-		// a new choice. An unrelated settings save must still be loadable.
-		if (!p.reasoning.empty() && !std::ranges::contains(ReasoningOptions(p), p.reasoning)) continue;
 		profiles[i]["modelInfo"] = p.GetModelInfo();
 	}
 	Json grants;
@@ -275,9 +284,15 @@ try
 	{
 		grants[panel.title] = (next.permissions & panel.bit) != 0;
 	}
+	Json overrides = Json::object();
+	for (const auto& [key, entry] : next.approvals.overrides)
+	{
+		overrides[key] = {{"policy", int(entry.policy)}, {"enabled", entry.enabled}};
+	}
 	auto data = Json{{"enabled", next.enabled}, {"active", next.active}, {"profiles", std::move(profiles)},
-		{"approvalMode", int(next.approvals.mode)}, {"actionPolicies", next.approvals.custom},
-		{"verbosity", int(next.verbosity)}, {"automaticCompilation", next.automaticCompilation}, {"requestLimit", next.requestLimit},
+		{"approvals", {{"global", int(next.approvals.global)}, {"overrides", std::move(overrides)}}},
+		{"verbosity", int(next.verbosity)}, {"automaticCompilation", next.automaticCompilation}, {"autoTesting", next.autoTesting},
+		{"requestLimit", next.requestLimit},
 		{"correctionLimit", next.correctionLimit}, {"images", next.images}, {"permissions", std::move(grants)}}
 					.dump(2);
 	const auto* old = changed ? Find(changed->id) : nullptr;
@@ -341,6 +356,13 @@ std::string ModuleAI::SetAutomaticCompilation(bool value)
 	return ConfigurationResult("Saving automatic compilation", Commit(std::move(next)));
 }
 
+std::string ModuleAI::SetAutoTesting(bool value)
+{
+	auto next = settings;
+	next.autoTesting = value;
+	return ConfigurationResult("Saving Auto-testing", Commit(std::move(next)));
+}
+
 std::string ModuleAI::SetCorrectionLimit(int value)
 {
 	auto next = settings;
@@ -395,14 +417,48 @@ void ModuleAI::RememberModels(const Profile& source, std::shared_ptr<const Model
 {
 	auto it = std::ranges::find(settings.profiles, source.id, &Profile::id);
 	if (it == settings.profiles.end() || it->provider != source.provider || it->endpoint != source.endpoint) return;
-	it->models = std::move(models);
-	// A cached model can be selected before its updated effort levels arrive.
-	if (!it->reasoning.empty() && !it->GetModelInfo().efforts.empty() &&
-		!std::ranges::contains(ReasoningOptions(*it), it->reasoning))
+	const auto blocked = it->rejectedEfforts;
+	it->RefreshEfforts(std::move(models));
+	if (it->rejectedEfforts != blocked) ConfigurationResult("Restore effort levels", Commit(settings));
+}
+
+void Profile::SetEffort(const std::string& value)
+{
+	reasoning = value;
+	if (value.empty()) modelEfforts.erase(model);
+	else modelEfforts[model] = value;
+	if (!SupportsTemperature(*this)) temperature = -1;
+}
+
+void Profile::RefreshEfforts(std::shared_ptr<const Models> catalog)
+{
+	discoveryFailed = !catalog;
+	if (catalog)
 	{
-		it->reasoning.clear();
-		if (!SupportsTemperature(*it)) it->temperature = -1;
+		models = std::move(catalog);
+		for (const auto& [id, info] : *models)
+		{
+			auto blocked = rejectedEfforts.find(id);
+			if (blocked == rejectedEfforts.end() || info.effortUnsupported) continue;
+			std::erase_if(blocked->second, [&](const std::string& level)
+			{
+				return std::ranges::contains(info.efforts, level) || (level == "none" && info.thinkingToggle);
+			});
+			if (blocked->second.empty()) rejectedEfforts.erase(blocked);
+		}
 	}
+	RestoreEffort();
+}
+
+void ModuleAI::RejectEffort(const Request& request)
+{
+	auto it = std::ranges::find(settings.profiles, request.effortProfile, &Profile::id);
+	if (it == settings.profiles.end() || it->endpoint != request.effortEndpoint || request.sentEffort.empty()) return;
+	auto& blocked = it->rejectedEfforts[request.effortModel];
+	if (std::ranges::contains(blocked, request.sentEffort)) return;
+	blocked.push_back(request.sentEffort);
+	if (it->model == request.effortModel) it->RestoreEffort();
+	ConfigurationResult("Remember rejected effort", Commit(settings));
 }
 
 std::string ModuleAI::Save(Profile& draft, const std::string& newKey, bool clearKey, bool activate)
@@ -420,6 +476,10 @@ std::string ModuleAI::Save(Profile& draft, const std::string& newKey, bool clear
 	auto next = settings;
 	auto updated = draft;
 	const auto* old = Find(draft.id);
+	if (!updated.model.empty() && (!old || old->model != updated.model || old->reasoning != updated.reasoning))
+	{
+		if (!updated.reasoning.empty() || !updated.modelEfforts.contains(updated.model)) updated.SetEffort(updated.reasoning);
+	}
 	clearKey = clearKey && newKey.empty();
 	updated.hasKey = !newKey.empty() || (old && !clearKey && old->hasKey && old->provider == draft.provider && old->endpoint == draft.endpoint);
 	if (draft.id.empty())

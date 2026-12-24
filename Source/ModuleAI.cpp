@@ -220,6 +220,11 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					}
 				}
 			}
+			catch (const RejectedEffort& error)
+			{
+				out.effortRejected = request && !request->sentEffort.empty() && out.text.empty() && out.calls.empty();
+				out.error = error.what();
+			}
 			catch (const InvalidReply& error)
 			{
 				out.correctable = request && request->number > 0 && !request->image;

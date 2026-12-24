@@ -55,14 +55,16 @@ namespace Ember
 	}
 
 	// Unknown model IDs are still usable with provider defaults.
-	std::vector<std::string> ReasoningOptions(const Profile& profile)
+	static std::vector<std::string> SupportedEfforts(const Profile& profile)
 	{
 		const auto& id = profile.model;
-		const auto& levels = profile.GetModelInfo().efforts;
-		if (!levels.empty() && !Local(profile.provider))
+		const auto& info = profile.GetModelInfo();
+		if (id.empty() || Local(profile.provider) || info.effortUnsupported) return {};
+		const auto& levels = info.efforts;
+		if (!levels.empty() || info.thinkingToggle)
 		{
 			auto options = levels;
-			if (profile.provider == Provider::DeepSeek && !std::ranges::contains(options, "none"))
+			if ((profile.provider == Provider::DeepSeek || info.thinkingToggle) && !std::ranges::contains(options, "none"))
 			{
 				options.insert(options.begin(), "none");
 			}
@@ -70,7 +72,12 @@ namespace Ember
 		}
 		if (profile.provider == Provider::DeepSeek)
 		{
-			return {"none", "low", "high", "max"};
+			if (id == "deepseek-flash" || id == "deepseek-v4-pro") return {"none", "low", "high", "max"};
+		}
+		if (profile.provider == Provider::OpenCode && profile.endpoint == DefaultEndpoint(Provider::OpenCode))
+		{
+			if (id == "deepseek-v4.1-flash") return {"none", "low", "high", "max"};
+			if (id == "deepseek-v4-pro") return {"none", "high", "max"};
 		}
 		if (profile.provider == Provider::Anthropic)
 		{
@@ -104,15 +111,58 @@ namespace Ember
 		return {};
 	}
 
-	std::string RoutineEffort(const Profile& profile)
+	std::vector<std::string> ReasoningOptions(const Profile& profile)
 	{
-		if (!profile.reasoning.empty() || profile.GetModelInfo().defaultEffort == "none") return {};
-		const auto options = ReasoningOptions(profile);
-		for (auto level : {"minimal", "low", "none"})
+		if (profile.discoveryFailed) return {};
+		auto options = SupportedEfforts(profile);
+		auto blocked = profile.rejectedEfforts.find(profile.model);
+		if (blocked != profile.rejectedEfforts.end())
 		{
-			if (std::ranges::contains(options, level)) return level;
+			std::erase_if(options, [&](const auto& value) { return std::ranges::contains(blocked->second, value); });
 		}
-		return {};
+		return options;
+	}
+
+	void Profile::RestoreEffort()
+	{
+		auto saved = modelEfforts.find(model);
+		reasoning = saved == modelEfforts.end() ? "" : saved->second;
+		if (!reasoning.empty() && reasoning != "default" && !std::ranges::contains(ReasoningOptions(*this), reasoning))
+		{
+			reasoning.clear();
+		}
+		if (!SupportsTemperature(*this)) temperature = -1;
+	}
+
+	std::string EffortLabel(std::string value)
+	{
+		if (value.empty()) return "Automatic";
+		if (value == "default") return "Provider default";
+		if (value == "none") return "Off";
+		if (value == "xhigh") return "Extra high";
+		if (value[0] >= 'a' && value[0] <= 'z') value[0] -= 'a' - 'A';
+		return value;
+	}
+
+	std::string AutomaticEffort(const Profile& profile, std::string_view target)
+	{
+		if (!profile.reasoning.empty()) return {};
+		const auto options = ReasoningOptions(profile);
+		constexpr std::string_view levels[] = {"minimal", "low", "medium", "high", "xhigh", "max"};
+		const auto desired = std::ranges::find(levels, target);
+		if (desired == std::end(levels)) return {};
+		std::string closest;
+		int distance = 100;
+		for (auto level = std::begin(levels); level != std::end(levels); ++level)
+		{
+			const int gap = std::abs(int(level - desired));
+			if (gap < distance && std::ranges::contains(options, *level))
+			{
+				closest = *level;
+				distance = gap;
+			}
+		}
+		return closest;
 	}
 
 	bool SupportsTemperature(const Profile& profile)
@@ -170,6 +220,23 @@ namespace Ember
 		return it->get<uint64_t>();
 	}
 
+	bool EffortRejected(const Json& data)
+	{
+		const auto& response = data.contains("response") ? data.at("response") : data;
+		const auto& error = response.contains("error") ? response.at("error") : response;
+		const auto param = Label(error, "param");
+		const auto code = Label(error, "code");
+		if (code != "unsupported_parameter" && code != "unsupported_value" && code != "invalid_value" &&
+			code != "invalid_parameter" && code != "invalid_request_error" &&
+			(!code.empty() || Label(error, "type") != "invalid_request_error")) return false;
+		if (param == "reasoning_effort" || param == "reasoning.effort" || param == "output_config.effort" ||
+			param == "thinking.type" || param == "thinking" || param == "reasoning") return true;
+		if (!param.empty()) return false;
+		const auto message = Label(error, "message");
+		return message.starts_with("output_config.effort:") || message.starts_with("reasoning_effort:") ||
+			message.starts_with("reasoning.effort:") || message.starts_with("thinking.type:");
+	}
+
 	// Error messages and even arbitrary field values can echo prompts or credentials.
 	// Only emit identifiers we recognize, with our own explanation.
 	std::string ProviderError(const Json& data, const char* fallback)
@@ -213,7 +280,7 @@ namespace Ember
 		if (auto param = error.find("param"); param != error.end())
 		{
 			for (auto name : {"model", "temperature", "max_tokens", "max_output_tokens", "max_completion_tokens",
-					 "reasoning", "reasoning.effort", "reasoning_effort", "output_config.effort", "stream",
+					 "reasoning", "reasoning.effort", "reasoning_effort", "output_config.effort", "thinking", "thinking.type", "stream",
 					 "stream_options", "input", "instructions", "messages", "tools", "response_format",
 					 "text.format", "output_config.format", "store"})
 			{
@@ -317,16 +384,52 @@ namespace Ember
 			{
 				info.inputs |= ReadInputs(modalities->at("input"));
 			}
-			auto effort = entry.find("effort");
-			if (effort == entry.end() || !effort->is_object()) continue;
-			info.defaultEffort = Label(*effort, "default_level");
-			auto levels = effort->find("supported_levels");
-			if (levels == effort->end() || !levels->is_array()) continue;
+			const Json* levels = nullptr;
+			if (provider == Provider::OpenCode)
+			{
+				const auto api = entry.find("api");
+				if (api != entry.end() && !api->contains("chat-completions"))
+				{
+					info.effortUnsupported = true;
+					continue;
+				}
+				const Json::json_pointer reasoning("/capabilities/reasoning");
+				const Json::json_pointer route("/api/chat-completions/capabilities/reasoning");
+				if (!entry.contains(route) && !entry.contains(reasoning))
+				{
+					info.effortUnsupported = true;
+					continue;
+				}
+				const auto& support = entry.at(entry.contains(route) ? route : reasoning);
+				if (!support.is_object() || (support.contains("supported") && support.at("supported") != true))
+				{
+					info.effortUnsupported = true;
+					continue;
+				}
+				info.thinkingToggle = id.starts_with("deepseek-") && support.contains("toggle") && support.at("toggle") == true;
+				if (support.contains("effort")) levels = &support.at("effort");
+				if (!info.thinkingToggle && (!levels || !levels->is_array())) info.effortUnsupported = true;
+				if (support.contains("default") && Label(support.at("default"), "type") == "effort")
+				{
+					info.defaultEffort = Label(support.at("default"), "value");
+				}
+			}
+			else if (auto effort = entry.find("effort"); effort != entry.end() && effort->is_object())
+			{
+				info.defaultEffort = Label(*effort, "default_level");
+				if (effort->contains("supported_levels")) levels = &effort->at("supported_levels");
+			}
+			if (!levels || !levels->is_array()) continue;
+			info.effortUnsupported = levels->empty() && !info.thinkingToggle;
 			for (const auto& level : *levels)
 			{
 				if (!level.is_string()) continue;
 				const auto& value = level.get_ref<const std::string&>();
-				if (!value.empty() && value.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == value.npos && !std::ranges::contains(info.efforts, value)) info.efforts.push_back(value);
+				if (!value.empty() && value.size() <= 32 && value != "default" && value != "auto" &&
+					value.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == value.npos && !std::ranges::contains(info.efforts, value))
+				{
+					info.efforts.push_back(value);
+				}
 			}
 		}
 		if ((provider == Provider::OpenAI || provider == Provider::Anthropic) && page.value("has_more", false))
@@ -355,7 +458,8 @@ namespace Ember
 	try
 	{
 		auto profile = source;
-		if (profile.reasoning.empty()) profile.reasoning = request.automaticEffort;
+		if (request.omitEffort || profile.reasoning == "default") profile.reasoning.clear();
+		else if (profile.reasoning.empty()) profile.reasoning = request.automaticEffort;
 		const bool openAI = profile.provider == Provider::OpenAI;
 		const bool claude = profile.provider == Provider::Anthropic;
 		Json body = {{"model", profile.model}, {"stream", profile.stream}};
@@ -371,6 +475,10 @@ namespace Ember
 			}
 			if (openAI) body["reasoning"]["effort"] = profile.reasoning;
 			else if (claude) body["output_config"]["effort"] = profile.reasoning;
+			else if (profile.provider == Provider::OpenCode && profile.model.starts_with("deepseek-") && profile.reasoning == "none")
+			{
+				body["thinking"]["type"] = "disabled";
+			}
 			else body["reasoning_effort"] = profile.reasoning;
 		}
 
@@ -551,6 +659,7 @@ namespace Ember
 		{
 			auto reason = ProviderError(data, "The provider reported a generation error without a recognized code.");
 			if (type == "error" || type == "response.failed") reason += "\nEvent: " + type;
+			if (EffortRejected(data)) throw RejectedEffort(reason);
 			throw std::runtime_error(reason);
 		}
 		if (provider == Provider::OpenAI)

@@ -6,7 +6,13 @@
 
 namespace Ember
 {
-	std::string RoutineEffort(const Profile& profile);
+	std::string EffortLabel(std::string value);
+	std::string AutomaticEffort(const Profile& profile, std::string_view target);
+	struct RejectedEffort : std::runtime_error
+	{
+		using std::runtime_error::runtime_error;
+	};
+	bool EffortRejected(const nlohmann::json& data);
 	bool SupportsTemperature(const Profile& profile);
 	std::vector<std::string> ReasoningOptions(const Profile& profile);
 	std::string ModelsPath(Provider provider, const std::string& cursor);

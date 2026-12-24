@@ -15,6 +15,9 @@ namespace ImGui
 
 	ImTextureID GetLabelIcon(const char* label);
 
+	ImU32 DrawToggleFrame(const ImRect& bounds, bool selected, bool hovered, bool held);
+	bool ToggleButton(const char* label, bool selected, ImTextureID icon = ImTextureID_Invalid, float padding = 0.f);
+
 	void EmptyWindowOptions();
 
 	template<class DrawOptions = void (*)()>

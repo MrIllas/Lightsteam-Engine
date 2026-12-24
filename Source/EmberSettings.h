@@ -14,7 +14,6 @@ public:
 	~EmberSettings();
 	void Draw(ModuleAI& ai);
 	void DrawApprovals(ModuleAI& ai);
-	static void ModePicker(ModuleAI& ai, std::string& error);
 	void DrawPermissions(ModuleAI& ai);
 	static void ImageControls(ModuleAI& ai, Ember::ImageOptions& options);
 	void DrawImages(ModuleAI& ai);
@@ -31,6 +30,10 @@ private:
 	Ember::Profile draft, savedProfile;
 	std::optional<Ember::ImageOptions> images;
 	std::string imageError;
+	std::string approvalSearch;
+	int approvalCategory = 0;
+	int approvalPolicy = 0;
+	bool overriddenOnly = false;
 	std::string lastActive;
 	std::shared_ptr<Ember::Operation> test;
 	std::string filter, error, connection, permissionError;

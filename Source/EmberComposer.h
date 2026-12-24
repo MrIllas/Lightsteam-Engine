@@ -21,6 +21,7 @@ public:
 private:
 	Ember::MentionInput mentions;
 	bool Picker(ModuleAI& ai, float width);
+	bool EffortPicker(ModuleAI& ai, float width);
 	bool ModelList(const ModuleAI& ai, Ember::Profile& choice);
 	struct Discovery
 	{

@@ -391,7 +391,17 @@ namespace Ember
 				add(turn.usage.reasoning, response.usage.reasoning);
 				add(turn.usage.reportedTotal, count);
 				turn.AddCost(*job);
-				if (response.correctable || !response.calls.empty())
+				if (response.effortRejected)
+				{
+					child.job = RetryEffort(chat, source);
+					if (child.job)
+					{
+						child.status = "Running";
+						child.findings.clear();
+						++active;
+					}
+				}
+				else if (response.correctable || !response.calls.empty())
 				{
 					auto reason = response.correctable ? response.error : "Read-only subagent expected text, received tool calls.";
 					child.job = Correct(chat, source, reason, response.httpStatus);

@@ -6,7 +6,7 @@
 
 Use **Create Folder** to make an editor-only folder or select siblings and press **Ctrl+G**. A folder belongs to a single real parent. It can contain nested folders. Folder membership leaves object IDs, script references, transforms and runtime parenting intact. Use a Spatial Node when objects should inherit movement.
 
-Each new folder gets a random palette color, favoring colors unused in the scene. The title uses a stronger tint than the rows beneath it. Right-click a folder and choose **Folder Color** to change it. Click the color preview or enter a hex value, then choose **Save Color** to add it to your project palette. Removing a saved color leaves existing folders unchanged. Nested bands keep their own tint and show the outer color at the left edge.
+Each new folder gets a random palette color, favoring colors unused in the scene. Only folder rows have a tinted background. Right-click a folder and choose **Folder Color** to change it. Click the color preview or enter a hex value, then choose **Save Color** to add it to your project palette. Removing a saved color leaves existing folders unchanged. Nested folders keep their own tint and show the outer color at the left edge.
 
 **Delete** on a folder and **Ctrl+Shift+G** dissolve it, leaving the contents in place. **Delete Folder and Contents** removes the whole group. Folder layout saves with the scene or prefab and is excluded from exported game data. Use [History](History.md) to undo scene changes.
 

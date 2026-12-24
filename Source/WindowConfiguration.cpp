@@ -70,7 +70,8 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 					  },
 						 "Ember undo redo tasks"},
 						{"AI", [this, &ai] { ember.Draw(ai); }, "provider profile API key model server URL LLM local OpenAI Anthropic DeepSeek OpenCode Ollama LM Studio llama.cpp Unsloth Studio "
-																"test connection tokens reasoning effort temperature streaming timeout automatic corrections requests per run verbosity conversation compact detailed",
+																"test connection tokens reasoning effort temperature streaming timeout automatic corrections requests per run verbosity conversation compact detailed "
+																"auto-testing auto testing gameplay background play",
 							true}},
 			assistant},
 		{"Usage", {{"Token usage", [this, &ai] { usage.Draw(ai); }, "total tokens spent models cost price chart history project", true}}, assistant},

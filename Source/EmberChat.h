@@ -72,7 +72,7 @@ namespace Ember
 	{
 		Exchange messages;
 		std::string error;
-		std::string modelName, effort;
+		std::string modelName, effort, effortWarning;
 		std::time_t sent = 0;
 		std::chrono::steady_clock::time_point started;
 		int elapsedMs = -1;
@@ -191,7 +191,8 @@ namespace Ember
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
 		bool PrepareRequest(Conversation& chat, Request& request);
-		Job Dispatch(Conversation& chat, Request request);
+		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
+		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
 		void Recovered(const Request& request);
 		void Advance(Conversation& chat);

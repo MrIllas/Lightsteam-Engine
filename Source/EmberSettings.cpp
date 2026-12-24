@@ -92,6 +92,12 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		error = ai.SetAutomaticCompilation(automatic);
 	}
 	ImGui::SetItemTooltip("Check saved C# changes in an isolated process. A Custom policy that restricts C# checks disables automatic checks on save.");
+	bool autoTesting = ai.AutoTesting();
+	if (ImGui::Checkbox("Auto-testing", &autoTesting))
+	{
+		error = ai.SetAutoTesting(autoTesting);
+	}
+	ImGui::SetItemTooltip("Allow Ember to test gameplay in background Play for new tasks. Turn off to test gameplay yourself. Compilation and visual checks stay available.");
 	Label("Conversation view");
 	int view = int(ai.GetVerbosity());
 	if (ImGui::Combo("##verbosity", &view, "Conversation\0Compact\0Detailed\0"))
@@ -181,6 +187,9 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 				draft.endpoint = DefaultEndpoint(item);
 				draft.model.clear();
 				draft.reasoning.clear();
+				draft.modelEfforts.clear();
+				draft.rejectedEfforts.clear();
+				draft.discoveryFailed = false;
 				draft.temperature = -1;
 				ClearInput();
 				clearKey = draft.hasKey;
@@ -237,11 +246,9 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 	{
 		const auto& result = test->GetResult();
 		failed = !result.error.empty();
-		if (!failed)
-		{
-			draft.models = std::make_shared<Models>(result.models);
-			if (!key[0] && !clearKey) ai.RememberModels(draft, draft.models);
-		}
+		auto catalog = failed ? nullptr : std::make_shared<Models>(result.models);
+		draft.RefreshEfforts(catalog);
+		if (!key[0] && !clearKey) ai.RememberModels(draft, catalog);
 		connection = failed ? result.error : "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) + (result.models.size() == 1 ? " model." : " models.");
 		test.reset();
 	}
@@ -274,7 +281,11 @@ void EmberSettings::DrawModel()
 	const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
 	const bool listed = draft.models && !draft.models->empty();
 	if (listed) ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - gap);
-	dirty |= ImGui::InputTextWithHint("##model", "Enter a model ID", &draft.model);
+	if (ImGui::InputTextWithHint("##model", "Enter a model ID", &draft.model))
+	{
+		draft.RestoreEffort();
+		dirty = true;
+	}
 	if (!listed) return;
 	if (!draft.model.empty()) ImGui::SetItemTooltip("%s", draft.GetModelInfo().Description(draft.model).c_str());
 
@@ -300,6 +311,7 @@ void EmberSettings::DrawModel()
 			if (ImGui::Selectable(name.c_str(), model == draft.model))
 			{
 				draft.model = model;
+				draft.RestoreEffort();
 				dirty = true;
 			}
 			ImGui::SetItemTooltip("%s", info.Description(model).c_str());
@@ -318,7 +330,6 @@ void EmberSettings::DrawModel()
 void EmberSettings::DrawAdvanced()
 {
 	const auto options = ReasoningOptions(draft);
-	if (std::find(options.begin(), options.end(), draft.reasoning) == options.end()) draft.reasoning.clear();
 	if (!SupportsTemperature(draft)) draft.temperature = -1;
 	if (!ImGui::CollapsingHeader("Advanced")) return;
 	if (!draft.model.empty())
@@ -366,21 +377,19 @@ void EmberSettings::DrawAdvanced()
 	if (!options.empty())
 	{
 		Label("Reasoning effort");
-		if (ImGui::BeginCombo("##reasoning", draft.reasoning.empty() ? "Provider default" : draft.reasoning.c_str()))
+		if (ImGui::BeginCombo("##reasoning", EffortLabel(draft.reasoning).c_str()))
 		{
-			if (ImGui::Selectable("Provider default", draft.reasoning.empty()))
+			auto select = [&](const std::string& value)
 			{
-				draft.reasoning.clear();
-				dirty = true;
-			}
-			for (const auto& option : options)
-			{
-				if (ImGui::Selectable(option.c_str(), draft.reasoning == option))
+				if (ImGui::Selectable(EffortLabel(value).c_str(), draft.reasoning == value))
 				{
-					draft.reasoning = option;
+					draft.SetEffort(value);
 					dirty = true;
 				}
-			}
+			};
+			select("");
+			select("default");
+			for (const auto& option : options) select(option);
 			ImGui::EndCombo();
 		}
 	}
@@ -465,68 +474,205 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 void EmberSettings::DrawImages(ModuleAI& ai)
 {
 	if (!images) images = ai.GetImages();
-	ImGui::TextWrapped("Use an OpenAI profile or a saved local server profile for a compatible endpoint or ComfyUI. Each request requires confirmation.");
+	ImGui::TextWrapped("Use an OpenAI profile or a saved local server profile for a compatible endpoint or ComfyUI. Image requests follow your approval settings and may incur charges.");
 	ImageControls(ai, *images);
 	if (ImGui::Button("Save image settings")) imageError = ai.SetImages(*images);
 	Status(imageError, EditorTheme::Error);
 }
 
-void EmberSettings::ModePicker(ModuleAI& ai, std::string& error)
+namespace
 {
-	int mode = int(ai.GetApprovals().mode);
-	if (ImGui::Combo("##approvalMode", &mode, "Ask\0Automatic\0Custom\0"))
+	constexpr const char* policyNames[] = {"Automatic", "Ask once per task", "Always ask", "Never allow"};
+
+	bool PolicyPicker(const char* id, Policy& policy)
 	{
-		auto updated = ai.GetApprovals();
-		updated.mode = ApprovalMode(mode);
-		error = ai.SetApprovals(std::move(updated));
+		int selected = int(policy);
+		if (!ImGui::Combo(id, &selected, policyNames, IM_ARRAYSIZE(policyNames)))
+		{
+			return false;
+		}
+		policy = Policy(selected);
+		return true;
 	}
-	ImGui::SetItemTooltip("Action approvals for all Ember chats. Customize in Configuration > Ember > Approvals.");
+
+	void ApprovalFilter(const char* id, const char* all, int& selection, const char* const* names, int count)
+	{
+		const char* preview = selection == 0 ? all : names[selection - 1];
+		if (ImGui::BeginCombo(id, preview))
+		{
+			if (ImGui::Selectable(all, selection == 0))
+			{
+				selection = 0;
+			}
+			for (int i = 0; i < count; ++i)
+			{
+				if (ImGui::Selectable(names[i], selection == i + 1))
+				{
+					selection = i + 1;
+				}
+			}
+			ImGui::EndCombo();
+		}
+	}
+
+	bool DrawApprovalRow(const ApprovalRule& rule, Approvals& settings)
+	{
+		ImGui::PushID(rule.key);
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		auto entry = settings.overrides.find(rule.key);
+		bool enabled = entry != settings.overrides.end() && entry->second.enabled;
+		bool changed = ImGui::Checkbox("##override", &enabled);
+		ImGui::SetItemTooltip("Override Global for %s", rule.label);
+		if (changed)
+		{
+			auto it = settings.overrides.try_emplace(rule.key, ApprovalOverride{settings.global, enabled}).first;
+			it->second.enabled = enabled;
+		}
+		ImGui::TableNextColumn();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextWrapped("%s", rule.label);
+		ImGui::TableNextColumn();
+		ImGui::BeginDisabled(!enabled);
+		ImGui::SetNextItemWidth(-1);
+		Policy policy = settings.GetPolicy(rule.key);
+		if (PolicyPicker("##policy", policy))
+		{
+			settings.overrides.at(rule.key).policy = policy;
+			changed = true;
+		}
+		ImGui::EndDisabled();
+		ImGui::PopID();
+		return changed;
+	}
 }
 
 void EmberSettings::DrawApprovals(ModuleAI& ai)
 {
-	Label("Approval mode");
-	ModePicker(ai, permissionError);
 	auto settings = ai.GetApprovals();
-	ImGui::TextWrapped("Applies to all projects and chats. Window permissions and protection for your unsaved edits always apply.");
-	if (settings.mode == ApprovalMode::Ask)
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float em = ImGui::GetFontSize();
+	const float pickerWidth = ImGui::CalcTextSize("Ask once per task").x + ImGui::GetFrameHeight() * 1.6f;
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextUnformatted("Global");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(ImMin(pickerWidth, ImGui::GetContentRegionAvail().x));
+	bool changed = PolicyPicker("##global", settings.global);
+	if (width > pickerWidth + 18 * em)
 	{
-		ImGui::TextWrapped("Review individual requests. For eligible operations you can also allow repeats for this task.");
+		ImGui::SameLine();
 	}
-	else
+	ImGui::SetNextItemWidth(-1);
+	ImGui::InputTextWithHint("##approvalSearch", "Search approvals...", &approvalSearch, ImGuiInputTextFlags_EscapeClearsAll);
+
+	const float categoryWidth = ImGui::CalcTextSize("Scenes and GameObjects").x + ImGui::GetFrameHeight() * 1.6f;
+	ImGui::SetNextItemWidth(ImMin(categoryWidth, width));
+	ApprovalFilter("##category", "All categories", approvalCategory, approvalCategories, IM_ARRAYSIZE(approvalCategories));
+	if (width > categoryWidth + pickerWidth + em)
 	{
-		ImGui::TextWrapped("Automatic allows routine project work, including isolated script checks and background Play. Loading scripts into the editor can run project code with your account permissions.");
-		const bool custom = settings.mode == ApprovalMode::Custom;
-		constexpr const char* labels[] = {"Automatic", "Ask once per task", "Always ask", "Never allow"};
-		if (custom && ImGui::Button("Restore defaults"))
+		ImGui::SameLine();
+	}
+	ImGui::SetNextItemWidth(ImMin(pickerWidth, width));
+	ApprovalFilter("##policyFilter", "All policies", approvalPolicy, policyNames, IM_ARRAYSIZE(policyNames));
+	Beside("    Overridden only");
+	ImGui::Checkbox("Overridden only", &overriddenOnly);
+
+	ImGui::Spacing();
+	bool found = false;
+	ImGui::PushID(approvalSearch.empty() ? "All" : "Filtered");
+	for (int i = 0; i < IM_ARRAYSIZE(approvalCategories); ++i)
+	{
+		if (approvalCategory && approvalCategory != i + 1)
 		{
-			settings.custom.clear();
-			permissionError = ai.SetApprovals(settings);
+			continue;
 		}
-		for (auto& rule : approvalRules)
+		const auto* category = approvalCategories[i];
+		const ApprovalRule* matches[IM_ARRAYSIZE(approvalRules)];
+		int count = 0;
+		for (const auto& rule : approvalRules)
 		{
-			ImGui::PushID(rule.key);
-			Label(rule.label);
-			const int selected = int(settings.GetPolicy(rule.key));
-			if (!custom) ImGui::TextDisabled("%s", labels[selected]);
-			else
+			if (std::string_view(rule.category) != category)
 			{
-				ImGui::SetNextItemWidth(-1);
-				if (ImGui::BeginCombo("##policy", labels[selected]))
-				{
-					for (int i = int(rule.minimum); i <= int(Policy::Deny); ++i)
-					{
-						if (ImGui::Selectable(labels[i], i == selected))
-						{
-							settings.custom[rule.key] = Policy(i);
-							permissionError = ai.SetApprovals(settings);
-						}
-					}
-					ImGui::EndCombo();
-				}
+				continue;
 			}
-			ImGui::PopID();
+			auto entry = settings.overrides.find(rule.key);
+			if (overriddenOnly && (entry == settings.overrides.end() || !entry->second.enabled))
+			{
+				continue;
+			}
+			if (approvalPolicy && approvalPolicy != int(settings.GetPolicy(rule.key)) + 1)
+			{
+				continue;
+			}
+			if (!approvalSearch.empty() && !ImStristr(rule.label, nullptr, approvalSearch.c_str(), nullptr) &&
+				!ImStristr(category, nullptr, approvalSearch.c_str(), nullptr) &&
+				!ImStristr(rule.key, nullptr, approvalSearch.c_str(), nullptr))
+			{
+				continue;
+			}
+			matches[count++] = &rule;
 		}
+		if (count == 0)
+		{
+			continue;
+		}
+		found = true;
+		if (!approvalSearch.empty())
+		{
+			ImGui::SetNextItemOpen(true);
+		}
+		if (!ImGui::CollapsingHeader(category, ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			continue;
+		}
+		ImGui::PushID(category);
+		if (ImGui::BeginTable("##rules", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings))
+		{
+			ImGui::TableSetupColumn("Override", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
+			ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("Policy", ImGuiTableColumnFlags_WidthFixed, ImMin(pickerWidth, width * .48f));
+			for (int row = 0; row < count; ++row)
+			{
+				changed |= DrawApprovalRow(*matches[row], settings);
+			}
+			ImGui::EndTable();
+		}
+		ImGui::PopID();
+	}
+	ImGui::PopID();
+	if (!found)
+	{
+		ImGui::TextDisabled("No matching approvals");
+	}
+	ImGui::Spacing();
+	ImGui::TextWrapped("Applies to all projects and chats. Automatic can discard unsaved work, run project code and send paid image requests. Window permissions still apply.");
+	if (ImGui::Button("Reset approvals"))
+	{
+		ImGui::OpenPopup("Reset approvals?");
+	}
+	if (ImGui::BeginPopupModal("Reset approvals?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::TextUnformatted("Set Global to Automatic and clear all saved overrides?");
+		if (ImGui::Button("Reset"))
+		{
+			settings = {};
+			changed = true;
+			approvalSearch.clear();
+			approvalPolicy = 0;
+			approvalCategory = 0;
+			overriddenOnly = false;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel"))
+		{
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+	if (changed)
+	{
+		permissionError = ai.SetApprovals(std::move(settings));
 	}
 	Status(permissionError, EditorTheme::Error);
 }
@@ -578,10 +724,19 @@ void EmberSettings::Draw(ModuleAI& ai)
 		const auto it = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
 		if (it != ai.Profiles().end())
 		{
-			if (draft.model == savedProfile.model) draft.model = it->model;
-			if (draft.reasoning == savedProfile.reasoning) draft.reasoning = it->reasoning;
+			if (draft.provider == it->provider && draft.endpoint == it->endpoint)
+			{
+				if (draft.model == savedProfile.model) draft.model = it->model;
+				if (draft.modelEfforts == savedProfile.modelEfforts) draft.modelEfforts = it->modelEfforts;
+				draft.rejectedEfforts = it->rejectedEfforts;
+				draft.discoveryFailed = it->discoveryFailed;
+			}
 			if (draft.temperature == savedProfile.temperature) draft.temperature = it->temperature;
-			if (!key[0] && !clearKey && draft.provider == it->provider && draft.endpoint == it->endpoint && !test) draft.models = it->models;
+			if (!key[0] && !clearKey && draft.provider == it->provider && draft.endpoint == it->endpoint && !test)
+			{
+				draft.models = it->models;
+				draft.RestoreEffort();
+			}
 			savedProfile = *it;
 		}
 	}

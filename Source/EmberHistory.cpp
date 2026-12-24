@@ -36,7 +36,9 @@ namespace Ember
 					{"sent", t.sent}, {"elapsed", t.elapsedMs}, {"modelName", t.modelName}, {"effort", t.effort},
 					{"attached", t.attached}, {"generated", t.generated}, {"required", t.plan.required}, {"steps", steps},
 					{"image", bool(t.image)}, {"interrupted", t.interrupted || (chat.Busy() && &t == &chat.turns.back())}};
+				if (!t.effortWarning.empty()) row["effortWarning"] = t.effortWarning;
 				row["requests"] = t.requests;
+				row["autoTesting"] = t.plan.autoTesting;
 				if (t.editorUs) row["editorUs"] = t.editorUs;
 				if (t.proceduralActions) row["proceduralActions"] = t.proceduralActions;
 				if (!t.skills.empty()) row["skills"] = t.skills;
@@ -121,11 +123,13 @@ namespace Ember
 				t.sent = row.at("sent");
 				t.elapsedMs = row.at("elapsed");
 				t.effort = row.at("effort");
+				t.effortWarning = row.value("effortWarning", "");
 				t.modelName = row.at("modelName");
 				t.attached = row.at("attached").get<FileIds>();
 				t.generated = row.at("generated").get<FileIds>();
 				t.plan.required = row.at("required");
 				t.requests = row.value("requests", 0);
+				t.plan.autoTesting = row.value("autoTesting", true);
 				t.editorUs = row.value("editorUs", uint64_t{});
 				t.proceduralActions = row.value("proceduralActions", size_t{});
 				t.skills = row.value("skills", SkillPins{});

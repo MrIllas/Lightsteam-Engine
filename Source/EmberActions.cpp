@@ -140,7 +140,7 @@ namespace Ember
 			{"chat", "delete_chat", "id", Chat, "Delete this conversation?"},
 			{"project", "configuration", "optional theme:0..3,vsync:bool,fps:1..240,wireframe:bool", Configuration},
 			{"project", "project_settings", "optional game:{product,company,version,width,height,mode,vsync,scenes,development,compressed,layers,gravity:[x,y,z],ignoredCollisions:[[layer,layer]]},symbols,include,disabledScenes", Project},
-			{"project", "build", "Export saved content. Use play for a separate isolated test.", Project | Code, "Export a game build using the published scripts?"},
+			{"project", "build", "Export saved content.", Project | Code, "Export a game build using the published scripts?"},
 			{"project", "about", "", About}};
 
 		std::string Lower(std::string_view value)
@@ -262,7 +262,25 @@ namespace Ember
 		return std::ranges::any_of(verbs, has) && std::ranges::any_of(subjects, has);
 	}
 
-	Permissions Preflight(std::string_view prompt)
+	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references)
+	{
+		const auto text = Lower(prompt);
+		const auto mentions = [&](std::initializer_list<std::string_view> terms)
+		{
+			return std::ranges::any_of(terms, [&](auto term) { return text.contains(term); });
+		};
+		if (mentions({"particularly difficult", "extremely complex", "hardest", "deadlock", "race condition",
+				"non-deterministic", "nondeterministic", "distributed simulation"})) return "max";
+		if (retry || task || text.size() > 2000 ||
+			mentions({"architecture", "architectural", "gameplay system", "build a game", "make a game",
+				"multiplayer", "pathfinding", "complex", "physics engine", "surprise me"})) return "high";
+		if (research || RoutineSceneEdit(prompt)) return "low";
+		if (references || text.size() > 320 || mentions({"script", "code", "debug", "bug", "implement", "compile",
+				"shader", "exception", "refactor", "c#", "gameplay", "fix ", "error"})) return "medium";
+		return "low";
+	}
+
+	Permissions Preflight(std::string_view prompt, bool autoTesting)
 	{
 		using namespace Access;
 		// Only intercept recognizable requests to act. Explanations and ambiguous tasks go to planning.
@@ -325,7 +343,7 @@ namespace Ember
 			needs |= Scene | Hierarchy;
 		}
 		if (has(" compile ") || has(" compile.")) needs |= Code;
-		if (has(" play ") || has(" play.")) needs |= simulation;
+		if (autoTesting && (has(" play ") || has(" play."))) needs |= simulation;
 		if (has(" build the game") || has(" build game") || has(" export ")) needs |= Project | Code;
 		if (change && has(" project settings")) needs |= Project;
 		if (change && (has(" configuration") || has(" editor theme"))) needs |= Configuration;
@@ -362,7 +380,13 @@ namespace Ember
 		return "Unverified";
 	}
 
-	Tool DiscoveryTool(const ToolGroups& selected)
+	static bool BackgroundPlay(std::string_view action)
+	{
+		constexpr std::string_view controls[] = {"play", "pause", "resume", "tick", "stop", "game_state"};
+		return std::ranges::contains(controls, action);
+	}
+
+	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting)
 	{
 		std::string description = "Call alone with all needed groups together. Their commands become available next request for this task.";
 		Json names = Json::array();
@@ -370,7 +394,8 @@ namespace Ember
 		{
 			if (selected.contains(group.name)) continue;
 			names.push_back(group.name);
-			description.append("\n").append(group.name).append(" - ").append(group.purpose);
+			const bool logsOnly = !autoTesting && std::string_view(group.name) == "play";
+			description.append("\n").append(group.name).append(" - ").append(logsOnly ? "Console logs only" : group.purpose);
 		}
 		if (names.empty()) return {};
 		Json groups = {{"type", "array"}, {"items", {{"type", "string"}, {"enum", names}}}};
@@ -410,7 +435,7 @@ namespace Ember
 		return std::ranges::contains(allowed, action);
 	}
 
-	Tool PlanTool(const ToolGroups& selected)
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting)
 	{
 		std::string description =
 			"Use only listed commands, including inside loops and delegated reads. "
@@ -432,17 +457,19 @@ namespace Ember
 		for (auto cmd : commands)
 		{
 			if (!selected.contains(cmd.group)) continue;
+			if (!autoTesting && BackgroundPlay(cmd.name)) continue;
 			if (ProcedureAction(cmd.name)) operations.append(" ").append(cmd.name);
 			if (ResearchRead(cmd.name)) reads.append(" ").append(cmd.name);
 			names.push_back(cmd.name);
 			description.append("\n").append(cmd.name).append(" ").append(cmd.arguments);
+			if (autoTesting && std::string_view(cmd.name) == "build") description += " Use play for a separate isolated test.";
 			for (auto panel : panels)
 			{
 				if (panel.bit & cmd.needs) description.append(" [").append(panel.title).append("]");
 			}
 		}
 		if (selected.contains("research")) description += "\nAllowed investigate reads:" + reads;
-		if (selected.contains("play")) description += "\nUse hierarchy UUIDs, realistic inputs and frame counts. Tick or resume with checks for later phases.";
+		if (autoTesting && selected.contains("play")) description += "\nUse hierarchy UUIDs, realistic inputs and frame counts. Tick or resume with checks for later phases.";
 		if (selected.contains("procedure"))
 		{
 			description += "\nAllowed procedure actions:" + operations;
@@ -706,6 +733,10 @@ namespace Ember
 				auto path = tool + ".steps[" + std::to_string(i) + "]";
 				const auto& item = steps[i];
 				auto action = RequireField(item, "action", "string", path).get<std::string>();
+				if (!plan.autoTesting && BackgroundPlay(action))
+				{
+					throw InvalidReply("Auto-testing is off for this task. Omit background Play commands and continue the edits. Leave gameplay testing to the user.");
+				}
 				if (action == "set_permissions" || action == "approve") throw EditorIssue(path + " cannot change permissions or approve actions.");
 				const auto& cmd = RequireCommand(action, selected, path);
 				path = tool + "\nStep: " + std::to_string(i + 1) + "\nAction: " + action + "\nField: steps[" + std::to_string(i) + "]";

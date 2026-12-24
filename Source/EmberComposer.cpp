@@ -68,13 +68,12 @@ float EmberComposer::Height(const std::string& draft, float width, float maxHeig
 
 namespace
 {
-	std::string EffortLabel(std::string value)
+	std::string EffortPreview(const Profile* profile)
 	{
-		if (value.empty()) return "Default";
-		if (value == "none") return "Off";
-		if (value == "xhigh") return "Extra high";
-		if (value[0] >= 'a' && value[0] <= 'z') value[0] -= 'a' - 'A';
-		return value;
+		if (!profile || profile->discoveryFailed || profile->model.empty()) return "Unknown";
+		if (!ReasoningOptions(*profile).empty()) return EffortLabel(profile->reasoning);
+		if (!Local(profile->provider) && (!profile->models || !profile->models->contains(profile->model))) return "Unknown";
+		return "Unsupported";
 	}
 
 	void Label(const std::string& text, ImVec2 pos, float width, ImGuiCol color)
@@ -173,6 +172,7 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 			{
 				choice = profile;
 				choice.model = id;
+				choice.RestoreEffort();
 				clicked = true;
 			}
 			if (ImGui::IsItemHovered() && !id.empty())
@@ -203,7 +203,7 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		if (!refresh.job || !refresh.job->Done()) continue;
 		const auto& result = refresh.job->GetResult();
 		refresh.error = result.error;
-		if (refresh.error.empty()) ai.RememberModels(refresh.source, std::make_shared<Models>(result.models));
+		ai.RememberModels(refresh.source, refresh.error.empty() ? std::make_shared<Models>(result.models) : nullptr);
 		refresh.job.reset();
 	}
 
@@ -240,17 +240,7 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		draw->AddRectFilled(anchor, anchor + ImVec2(width, height), ImGui::GetColorU32(ImGuiCol_ButtonHovered), em * .4f);
 	}
 	const auto pos = anchor + ImVec2(.3f * em, (height - em) * .5f);
-	float room = width - 1.65f * em;
-	if (active && !active->model.empty() && !ReasoningOptions(*active).empty())
-	{
-		const auto level = EffortLabel(active->reasoning);
-		const auto w = ImGui::CalcTextSize(level.c_str()).x;
-		if (room > w + 3 * em)
-		{
-			draw->AddText(pos + ImVec2(room - w, 0), ImGui::GetColorU32(ImGuiCol_TextLink), level.c_str());
-			room -= w + .55f * em;
-		}
-	}
+	const float room = width - 1.65f * em;
 	Label(!active ? "Select profile" : active->model.empty() ? active->name
 															 : active->ModelName(),
 		pos, room, ImGuiCol_Text);
@@ -287,43 +277,95 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 			apply = ModelList(ai, choice);
 		}
 		ImGui::EndChild();
-		// Model discovery includes effort levels. Recompute them for the clicked
-		// model immediately and retain the saved effort only when supported.
-		const auto levels = choice.model.empty() ? std::vector<std::string>{} : ReasoningOptions(choice);
-		if (!std::ranges::contains(levels, choice.reasoning)) choice.reasoning.clear();
-		bool close = levels.empty();
-		if (!levels.empty())
-		{
-			ImGui::Separator();
-			ImGui::TextDisabled("Reasoning effort");
-			auto level = [&](const std::string& value)
-			{
-				const auto& defaultLevel = choice.GetModelInfo().defaultEffort;
-				auto label = EffortLabel(value);
-				if (value.empty() && !defaultLevel.empty()) label += " (" + EffortLabel(defaultLevel) + ")";
-				if (ChoiceRow("##effort/" + value, label, choice.reasoning == value))
-				{
-					choice.reasoning = value;
-					apply = close = true;
-				}
-			};
-			level("");
-			for (const auto& value : levels)
-			{
-				level(value);
-			}
-		}
 		if (apply)
 		{
 			if (!SupportsTemperature(choice)) choice.temperature = -1;
 			error = ai.Save(choice, {}, false, true);
-			if (error.empty() && close) ImGui::CloseCurrentPopup();
+			if (error.empty()) ImGui::CloseCurrentPopup();
 		}
 		if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
 		ImGui::EndPopup();
 	}
 	ImGui::PopStyleVar(2);
 	return apply;
+}
+
+bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
+{
+	const auto* profile = ai.Active();
+	const auto options = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
+	const bool enabled = !options.empty();
+	const auto label = EffortPreview(profile);
+	const float em = ImGui::GetFontSize();
+	const float height = ImGui::GetFrameHeight();
+	const auto anchor = ImGui::GetCursorScreenPos();
+	ImGui::BeginDisabled(!enabled);
+	if (ImGui::InvisibleButton("##effortPicker", {width, height}, ImGuiButtonFlags_EnableNav))
+	{
+		error.clear();
+		ImGui::OpenPopup("##efforts");
+	}
+	auto* draw = ImGui::GetWindowDrawList();
+	if (ImGui::IsItemHovered() || ImGui::IsPopupOpen("##efforts"))
+	{
+		draw->AddRectFilled(anchor, anchor + ImVec2(width, height), ImGui::GetColorU32(ImGuiCol_ButtonHovered), em * .4f);
+	}
+	const auto color = enabled ? ImGuiCol_TextLink : ImGuiCol_TextDisabled;
+	const auto pos = anchor + ImVec2(.25f * em, (height - em) * .5f);
+	const auto ink = ImGui::GetColorU32(color);
+	if (width >= 1.25f * em)
+	{
+		draw->AddTriangleFilled(pos + ImVec2(.53f, .04f) * em, pos + ImVec2(0, .56f) * em, pos + ImVec2(.4f, .56f) * em, ink);
+		draw->AddTriangleFilled(pos + ImVec2(.22f, .96f) * em, pos + ImVec2(.74f, .4f) * em, pos + ImVec2(.33f, .4f) * em, ink);
+	}
+	Label(label, pos + ImVec2(em, 0), width - 2.5f * em, color);
+	if (width > 2.3f * em) ImGui::RenderArrow(draw, anchor + ImVec2(width - em, (height - .7f * em) / 2), ink, ImGuiDir_Up, .7f);
+	ImGui::EndDisabled();
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+	{
+		if (enabled) ImGui::SetTooltip("Reasoning effort: %s", label.c_str());
+		else if (label == "Unknown") ImGui::SetTooltip("Could not verify effort levels. Open the model picker to refresh.");
+		else ImGui::SetTooltip("This API and model have no available effort controls.");
+	}
+	if (!enabled || !ImGui::IsPopupOpen("##efforts")) return false;
+	const auto* viewport = ImGui::GetWindowViewport();
+	const float popupWidth = ImMin(16 * em, viewport->WorkSize.x - em);
+	const float x = ImMax(viewport->WorkPos.x + .5f * em, anchor.x + width - popupWidth);
+	const float bottom = anchor.y - .35f * em;
+	ImGui::SetNextWindowPos({x, bottom}, ImGuiCond_Always, {0, 1});
+	ImGui::SetNextWindowSizeConstraints({popupWidth, 0}, {popupWidth, ImMax(4 * em, bottom - viewport->WorkPos.y - .5f * em)});
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, em * .65f);
+	bool changed = false;
+	if (ImGui::BeginPopup("##efforts", ImGuiWindowFlags_NoMove))
+	{
+		auto choice = *profile;
+		auto select = [&](const std::string& value)
+		{
+			auto text = EffortLabel(value);
+			if (value == "default" && !choice.GetModelInfo().defaultEffort.empty())
+			{
+				text += " (" + EffortLabel(choice.GetModelInfo().defaultEffort) + ")";
+			}
+			if (ChoiceRow("##effort/" + value, text, choice.reasoning == value))
+			{
+				choice.SetEffort(value);
+				changed = true;
+			}
+		};
+		select("");
+		select("default");
+		ImGui::Separator();
+		for (const auto& option : options) select(option);
+		if (changed)
+		{
+			error = ai.Save(choice, {}, false, true);
+			if (error.empty()) ImGui::CloseCurrentPopup();
+		}
+		if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
+		ImGui::EndPopup();
+	}
+	ImGui::PopStyleVar();
+	return changed;
 }
 
 EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, Chats* chats)
@@ -390,17 +432,22 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	const float room = ImMax(0.f, button.x - left - ui.footer - sendWidth);
 	const char* model = !active ? "Select profile" : active->model.empty() ? active->name.c_str()
 																		   : active->ModelName().c_str();
-	const float effort = active && !active->model.empty() && !ReasoningOptions(*active).empty() ? ImGui::CalcTextSize(EffortLabel(active->reasoning).c_str()).x + .55f * ui.font : 0;
-	const float reserve = room >= 10 * ui.font ? 3.8f * ui.font : 0;
-	const float pickerWidth = ImMin(room - reserve, ImMin(ui.font * 26, ImGui::CalcTextSize(model).x + effort + 1.8f * ui.font));
-	context.Draw(ai, chat, {left, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - ui.footer);
+	const auto level = EffortPreview(active);
+	const float reserve = room >= 9 * ui.font ? 3.8f * ui.font : 0;
+	const float space = room - reserve;
+	const float fullWidth = ImGui::CalcTextSize(level.c_str()).x + 2.8f * ui.font;
+	const float effortWidth = space >= fullWidth + 5 * ui.font ? fullWidth : ImMin(space * .4f, 1.65f * ui.font);
+	const float pickerWidth = ImMin(space - effortWidth, ImMin(ui.font * 26, ImGui::CalcTextSize(model).x + 1.8f * ui.font));
+	context.Draw(ai, chat, {left, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - effortWidth - ui.footer);
 	bool applying = false;
 	if (pickerWidth > 0)
 	{
-		ImGui::SetCursorScreenPos({button.x - sendWidth - ui.footer - pickerWidth, y});
-		// Changing model switches chat IDs. Keep this popup scoped to the window.
+		const float right = button.x - sendWidth - ui.footer;
 		ImGui::PushOverrideID(ImGui::GetCurrentWindow()->ID);
+		ImGui::SetCursorScreenPos({right - effortWidth - pickerWidth, y});
 		applying = Picker(ai, pickerWidth);
+		ImGui::SetCursorScreenPos({right - effortWidth, y});
+		if (EffortPicker(ai, effortWidth)) applying = true;
 		ImGui::PopID();
 	}
 	const bool pressed = SendButton(button, ui.button, busy, ready);

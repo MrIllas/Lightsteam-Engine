@@ -254,6 +254,12 @@ namespace Ember
 		}
 	}
 
+	bool Browser::HasControls() const
+	{
+		const auto& chat = chats.Current();
+		return chat.image || !chat.attached.empty() || !problem.empty() || !vault.error.empty();
+	}
+
 	void Browser::Controls()
 	{
 		auto& chat = chats.Current();
@@ -261,11 +267,10 @@ namespace Ember
 		if (ImGui::BeginChild("##attachments", {0, h + ImGui::GetStyle().ScrollbarSize}, ImGuiChildFlags_None,
 				ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 		{
-			ImGui::SetNextItemWidth(h * 5.2f);
-			EmberSettings::ModePicker(ai, problem);
+			bool sameLine = false;
 			if (chat.image)
 			{
-				ImGui::SameLine();
+				sameLine = true;
 				if (ImGui::Button("Image settings")) ImGui::OpenPopup("##imageOptions");
 				ImGui::SetNextWindowSizeConstraints({260, 0}, {480, ImGui::GetIO().DisplaySize.y * .8f});
 				if (ImGui::BeginPopup("##imageOptions"))
@@ -278,7 +283,11 @@ namespace Ember
 			}
 			if (!problem.empty() || !vault.error.empty())
 			{
-				ImGui::SameLine();
+				if (sameLine)
+				{
+					ImGui::SameLine();
+				}
+				sameLine = true;
 				ImGui::TextColored({1, .65f, .35f, 1}, "%s", problem.empty() ? vault.error.c_str() : problem.c_str());
 				ImGui::SameLine();
 				if (ImGui::Button("Dismiss"))
@@ -291,7 +300,11 @@ namespace Ember
 			{
 				auto found = vault.files.find(*it);
 				ImGui::PushID(it->c_str());
-				ImGui::SameLine();
+				if (sameLine)
+				{
+					ImGui::SameLine();
+				}
+				sameLine = true;
 				bool remove = ImGui::Button("x");
 				ImGui::SetItemTooltip("Remove from message");
 				ImGui::SameLine(0, 2);
@@ -939,7 +952,7 @@ namespace Ember
 			}
 			if (active == Action::Retry)
 			{
-				ImGui::TextWrapped("Retry the original request? Completed steps may run again. Image generation requires fresh approval.");
+				ImGui::TextWrapped("Retry the original request? Completed steps may run again. Image generation may incur additional charges.");
 				if (ImGui::Button("Retry request") && conversation == chats.Current().id) done = chats.Send(true);
 			}
 			if (active == Action::Delete)

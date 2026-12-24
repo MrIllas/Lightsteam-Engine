@@ -2,7 +2,6 @@
 #include "WindowAIChat.h"
 #include "Docs.h"
 #include "EditorTheme.h"
-#include "EmberSettings.h"
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
 #include <format>
@@ -17,7 +16,7 @@ namespace
 		Bottom
 	};
 
-	bool IconButton(const char* id, Icon kind, const char* tooltip)
+	bool IconButton(const char* id, Icon kind, const char* tooltip, const bool* selected = nullptr)
 	{
 		const float side = ImGui::GetFrameHeight();
 		const auto p = ImGui::GetCursorScreenPos();
@@ -26,11 +25,15 @@ namespace
 		const bool clicked = ImGui::InvisibleButton(id, {side, side}, ImGuiButtonFlags_EnableNav);
 		const bool hover = ImGui::IsItemHovered();
 		auto* draw = ImGui::GetWindowDrawList();
-		if (hover || kind == Icon::Bottom)
+		auto color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+		if (selected)
+		{
+			color = ImGui::DrawToggleFrame({p, p + ImVec2(side, side)}, *selected, hover, ImGui::IsItemActive());
+		}
+		else if (hover || kind == Icon::Bottom)
 		{
 			draw->AddRectFilled(p, p + ImVec2(side, side), ImGui::GetColorU32(hover ? ImGuiCol_ButtonHovered : ImGuiCol_Button), kind == Icon::Bottom ? side : 5.f);
 		}
-		const auto color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
 		const auto a = center - ImVec2(r, r), b = center + ImVec2(r, r);
 		if (kind == Icon::Sidebar)
 		{
@@ -398,37 +401,39 @@ namespace
 				DrawStep(turn, i, busy && i == plan.next, toggled);
 			}
 		}
-		else if (view == Ember::Verbosity::Compact)
+		else if (view == Ember::Verbosity::Compact && plan.next > 0)
 		{
-			std::vector<size_t> groups;
-			for (size_t i = 0; i < plan.next; ++i)
+			const char* label = plan.next == 1 ? "action" : "actions";
+			const bool expanded = ImGui::TreeNodeEx("earlier", ImGuiTreeNodeFlags_SpanAvailWidth,
+				"Earlier activity (%zu %s)", plan.next, label);
+			toggled |= ImGui::IsItemToggledOpen();
+			if (expanded)
 			{
-				if (!i || GetCategory(steps[i]) != GetCategory(steps[i - 1])) groups.push_back(i);
-			}
-			// Bound compact history even when edits, checks and captures alternate.
-			const size_t older = groups.size() > 4 ? groups.size() - 4 : 0;
-			bool showOlder = false;
-			if (older)
-			{
-				showOlder = ImGui::TreeNodeEx("earlier", ImGuiTreeNodeFlags_SpanAvailWidth, "Earlier activity  ·  %zu actions", groups[older]);
-				toggled |= ImGui::IsItemToggledOpen();
-			}
-			for (size_t g = showOlder ? 0 : older; g < groups.size(); ++g)
-			{
-				if (showOlder && g == older) ImGui::TreePop();
-				size_t first = groups[g], end = g + 1 < groups.size() ? groups[g + 1] : plan.next;
-				ImGui::PushID(int(first));
-				bool open = ImGui::TreeNodeEx("group", ImGuiTreeNodeFlags_SpanAvailWidth, "%s", GroupTitle(turn, first, end).c_str());
-				toggled |= ImGui::IsItemToggledOpen();
-				if (open)
+				size_t first = 0;
+				while (first < plan.next)
 				{
-					for (size_t i = first; i < end; ++i)
+					const auto category = GetCategory(steps[first]);
+					size_t end = first + 1;
+					while (end < plan.next && GetCategory(steps[end]) == category)
 					{
-						DrawStep(turn, i, false, toggled);
+						++end;
 					}
-					ImGui::TreePop();
+
+					ImGui::PushID(int(first));
+					const bool open = ImGui::TreeNodeEx("group", ImGuiTreeNodeFlags_SpanAvailWidth, "%s", GroupTitle(turn, first, end).c_str());
+					toggled |= ImGui::IsItemToggledOpen();
+					if (open)
+					{
+						for (size_t i = first; i < end; ++i)
+						{
+							DrawStep(turn, i, false, toggled);
+						}
+						ImGui::TreePop();
+					}
+					ImGui::PopID();
+					first = end;
 				}
-				ImGui::PopID();
+				ImGui::TreePop();
 			}
 		}
 		if (view == Ember::Verbosity::Conversation)
@@ -754,7 +759,7 @@ void WindowAIChat::DrawHeader(bool compact)
 	const float height = ImMax(side, 1.95f * em);
 	const float y = start.y + (height - side) / 2;
 	ImGui::SetCursorScreenPos({start.x, y});
-	if (IconButton("##sidebar", Icon::Sidebar, "Conversations"))
+	if (IconButton("##sidebar", Icon::Sidebar, "Conversations", compact ? nullptr : &sidebar))
 	{
 		if (compact) ImGui::OpenPopup("##chats");
 		else sidebar = !sidebar;
@@ -811,7 +816,7 @@ void WindowAIChat::DrawApproval(float height)
 			}
 		};
 		const bool replace = step && (step->action == "open_scene" || step->action == "new_scene") && sceneDirty && sceneDirty();
-		const bool task = step && step->allowTask && !replace;
+		const bool task = step && step->allowTask;
 		const auto room = ImGui::GetContentRegionAvail();
 		const float rows = room.x < (blocked ? 24.f : replace ? 21.f
 											: task			  ? 18.f
@@ -886,6 +891,64 @@ void WindowAIChat::DrawApproval(float height)
 	ImGui::PopID();
 }
 
+void WindowAIChat::DrawDocs(const Ember::Turn& turn, bool& toggled)
+{
+	if (!openDocs || !chats.manual || turn.messages.assistant.empty() || turn.docs.empty())
+	{
+		return;
+	}
+
+	const auto& pages = chats.manual->pages;
+	auto findPage = [&](const std::string& target)
+	{
+		return pages.find(target.substr(0, target.find('#')));
+	};
+	size_t count = 0;
+	for (const auto& target : turn.docs)
+	{
+		if (findPage(target) != pages.end())
+		{
+			++count;
+		}
+	}
+	if (count == 0)
+	{
+		return;
+	}
+
+	const bool open = ImGui::TreeNodeEx("##docs", ImGuiTreeNodeFlags_SpanAvailWidth, "Docs (%zu)", count);
+	toggled |= ImGui::IsItemToggledOpen();
+	if (!open)
+	{
+		return;
+	}
+
+	for (const auto& target : turn.docs)
+	{
+		auto page = findPage(target);
+		if (page == pages.end())
+		{
+			continue;
+		}
+		auto title = "Docs / " + page->second.title;
+		for (const auto& section : page->second.sections)
+		{
+			if (target == page->first + "#" + section.anchor)
+			{
+				title += " / " + section.heading;
+				break;
+			}
+		}
+		ImGui::PushID(target.c_str());
+		if (ImGui::TextLink(title.c_str()))
+		{
+			openDocs(target);
+		}
+		ImGui::PopID();
+	}
+	ImGui::TreePop();
+}
+
 void WindowAIChat::DrawConversation()
 {
 	auto& chat = chats.Current();
@@ -900,7 +963,8 @@ void WindowAIChat::DrawConversation()
 	const float gap = ImGui::GetStyle().ItemSpacing.y;
 	const auto room = ImGui::GetContentRegionAvail();
 	const float height = composer.Height(chat.draft, room.x, room.y * .45f);
-	const float bar = ImGui::GetFrameHeightWithSpacing() + (chats.vault.Enabled() ? ImGui::GetStyle().ScrollbarSize + gap : 0.f);
+	const bool showControls = chats.vault.Enabled() && browser.HasControls();
+	const float bar = showControls ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ScrollbarSize + gap : 0.f;
 	const float available = room.y - height - gap - bar;
 	const bool needsApproval = !chat.turns.empty() && (chat.turns.back().plan.blocked || (chat.Busy() && chat.turns.back().plan.Pending() && chat.turns.back().plan.steps[chat.turns.back().plan.next].state == Step::Waiting));
 	const bool showActivity = chat.Busy() && !needsApproval;
@@ -964,6 +1028,12 @@ void WindowAIChat::DrawConversation()
 			const auto& plan = turn.plan;
 			ImGui::PushID(index);
 			browser.Cards(turn.attached);
+			if (!turn.effortWarning.empty())
+			{
+				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
+				ImGui::TextWrapped("%s", turn.effortWarning.c_str());
+				ImGui::PopStyleColor();
+			}
 			if (!turn.skillWarning.empty()) ImGui::TextWrapped("%s", turn.skillWarning.c_str());
 			for (auto it = turn.skills.begin(); it != turn.skills.end();)
 			{
@@ -1015,22 +1085,7 @@ void WindowAIChat::DrawConversation()
 			}
 			if (turn.progress.empty()) transcript.Message(index++, false, turn.messages.assistant, &turn);
 			else transcript.Message(index++, false, turn.progress + "\n\n" + turn.messages.assistant, &turn);
-			if (openDocs && chats.manual && !turn.messages.assistant.empty())
-			{
-				for (auto& target : turn.docs)
-				{
-					auto page = chats.manual->pages.find(target.substr(0, target.find('#')));
-					if (page == chats.manual->pages.end()) continue;
-					auto title = "Docs / " + page->second.title;
-					for (auto& section : page->second.sections)
-					{
-						if (target == page->first + "#" + section.anchor) title += " / " + section.heading;
-					}
-					ImGui::PushID(target.c_str());
-					if (ImGui::TextLink(title.c_str())) openDocs(target);
-					ImGui::PopID();
-				}
-			}
+			DrawDocs(turn, toggled);
 			if (turn.archived)
 			{
 				auto& task = *turn.archived;
@@ -1124,11 +1179,9 @@ void WindowAIChat::DrawConversation()
 		}
 		if (chat.task) DrawChecklist(chats, taskHeight, ai.RequestLimit());
 		if (needsApproval) DrawApproval(cardHeight);
-		if (chats.vault.Enabled()) browser.Controls();
-		else
+		if (showControls)
 		{
-			ImGui::SetNextItemWidth(em * 8);
-			EmberSettings::ModePicker(ai, composer.error);
+			browser.Controls();
 		}
 		const auto action = composer.Draw(ai, chat, height, !problem || chats.CanCaptureLocally(), std::exchange(focus, false), &chats);
 		if (action == EmberComposer::Action::Send && browser.Submit()) focus = scroll = true;

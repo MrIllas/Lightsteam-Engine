@@ -73,7 +73,7 @@ namespace Ember
 		{
 			switch (error)
 			{
-				case ERROR_WINHTTP_TIMEOUT: throw std::runtime_error("Request timed out. Check the server or increase the timeout.");
+				case ERROR_WINHTTP_TIMEOUT: throw std::runtime_error(requestTimeout);
 				case ERROR_WINHTTP_NAME_NOT_RESOLVED: throw std::runtime_error("Cannot resolve the server name. Check the URL and network.");
 				case ERROR_WINHTTP_CANNOT_CONNECT: throw std::runtime_error("Cannot connect. Check the server address, port and availability.");
 				case ERROR_WINHTTP_SECURE_FAILURE: throw std::runtime_error("TLS failed. Check the server certificate and your system clock.");
@@ -264,7 +264,9 @@ namespace Ember
 					throw std::runtime_error(fallback);
 				}
 				const auto data = nlohmann::json::parse(details, nullptr, false);
-				throw std::runtime_error(ProviderError(data, fallback));
+				const auto reason = ProviderError(data, fallback);
+				if ((status == 400 || status == 422) && EffortRejected(data)) throw RejectedEffort(reason);
+				throw std::runtime_error(reason);
 			}
 
 			size_t total = 0;

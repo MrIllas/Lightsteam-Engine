@@ -57,6 +57,31 @@ namespace
 			throw std::runtime_error("Undiscovered Ember command in tool definition");
 		}
 		const auto create = Json::parse(R"({"action":"create_object","args":{"name":"Box"}})");
+		const auto manual = commands(PlanTool(all, false));
+		if (!Preflight("Run Play", true) || Preflight("Run Play", false) ||
+			!std::ranges::contains(manual, "compile") || !std::ranges::contains(manual, "screenshot") ||
+			!std::ranges::contains(manual, "logs") || !std::ranges::contains(manual, "publish_scripts"))
+		{
+			throw std::runtime_error("Auto-testing affected unrelated editor tools or permissions");
+		}
+		for (const auto* action : {"play", "tick", "resume", "pause", "stop", "game_state"})
+		{
+			if (std::ranges::contains(manual, action)) throw std::runtime_error("Disabled Play command advertised");
+			Plan plan;
+			plan.autoTesting = false;
+			Json command = {{"action", action}, {"args", Json::object()}};
+			ToolCall call{"", "engine_plan", {{"steps", Json::array({create, command})}, {"windows", Json::array()}, {"follow_up", true}}};
+			try
+			{
+				AppendPlan(plan, {call}, &all);
+				throw std::runtime_error("Disabled Play command accepted");
+			}
+			catch (const InvalidReply& issue)
+			{
+				if (!std::string_view(issue.what()).contains("Auto-testing") || !plan.steps.empty() || plan.required) throw;
+			}
+		}
+		puts("PASS Auto-testing blocks background Play and preserves compilation, logs and screenshots");
 		const auto read = Json::parse(R"({"action":"search_docs","args":{"query":"Transform"}})");
 		const auto nested = Json::parse(R"({"action":"procedure","args":{"steps":[{"action":"create_object","args":{"name":"Box"}}]}})");
 		const auto delegated = Json::parse(R"({"action":"investigate","args":{"assignments":[{"task":"Review","reads":[{"action":"hierarchy","args":{}}]}]}})");
@@ -612,6 +637,36 @@ void EmberEditorTest(Application& app, int frame)
 		console->SaveFilters(settings);
 		check(!settings.attribute("showEmber").as_bool(true) && settings.attribute("showEngine").as_bool(false),
 			"Console sources were not kept with the project");
+	}
+	{
+		using Ember::Policy;
+		Ember::Approvals approvals;
+		for (const auto& rule : Ember::approvalRules)
+		{
+			check(approvals.GetPolicy(rule.key) == Policy::Automatic, "Approval default is not Automatic");
+			for (Policy policy : {Policy::Automatic, Policy::Task, Policy::Ask, Policy::Deny})
+			{
+				approvals.global = policy;
+				check(approvals.GetPolicy(rule.key) == policy, "Global approval was ignored");
+				approvals.overrides[rule.key] = {Policy::Automatic, true};
+				check(approvals.GetPolicy(rule.key) == Policy::Automatic, "Automatic override was ignored");
+				approvals.overrides.at(rule.key).enabled = false;
+				check(approvals.GetPolicy(rule.key) == policy, "Disabled override did not inherit Global");
+			}
+			approvals.global = Policy::Automatic;
+		}
+		approvals.global = Policy::Task;
+		approvals.overrides["compile"] = {Policy::Deny, true};
+		approvals.overrides["build"] = {Policy::Ask, false};
+		check(editor.ai->SetApprovals(approvals).empty(), "Failed to save approvals");
+		ModuleAI restored(&app, std::filesystem::current_path() / "TestPreferences");
+		restored.Init();
+		const auto& loaded = restored.GetApprovals();
+		check(loaded.GetPolicy("compile") == Policy::Deny && loaded.GetPolicy("build") == Policy::Task &&
+			loaded.overrides.at("build").policy == Policy::Ask, "Approval overrides did not survive reload");
+		check(editor.ai->SetApprovals({}).empty() && editor.ai->GetApprovals().overrides.empty() &&
+			editor.ai->GetApprovals().global == Policy::Automatic, "Failed to reset approvals");
+		printf("Ember approval defaults, overrides, persistence and reset passed\n");
 	}
 	TestEmberDiscovery();
 	TestEmberProcedure(app, commands);

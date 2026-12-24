@@ -6,6 +6,8 @@
 
 namespace Ember
 {
+	inline constexpr auto requestTimeout = "Request timed out. Check the server or increase the timeout.";
+
 	struct Profile;
 	std::string ValidateEndpoint(const Profile& profile);
 

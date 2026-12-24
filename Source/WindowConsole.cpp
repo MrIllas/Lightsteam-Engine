@@ -193,7 +193,23 @@ void WindowConsole::ClearGUI()
 
 void WindowConsole::LogGUI()
 {
-	if (ImGui::BeginCombo("##LogTypes", "Log Types", ImGuiComboFlags_WidthFitPreview))
+	const bool filtered = !logSuccess || !logError || !logAttention || !logEngine;
+	if (filtered)
+	{
+		const auto& style = ImGui::GetStyle();
+		const auto background = style.Colors[ImGuiCol_CheckboxSelectedBg];
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, background);
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImLerp(background, style.Colors[ImGuiCol_Text], .09f));
+		ImGui::PushStyleColor(ImGuiCol_Border, style.Colors[ImGuiCol_CheckMark]);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	}
+	const bool open = ImGui::BeginCombo("##LogTypes", "Log Types", ImGuiComboFlags_WidthFitPreview);
+	if (filtered)
+	{
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+	}
+	if (open)
 	{
 		ImGui::Checkbox("SUCCESS", &logSuccess);
 		ImGui::Checkbox("ERROR", &logError);
@@ -208,24 +224,7 @@ void WindowConsole::SourceGUI(const char* source, const char* iconLabel, bool& v
 {
 	const ImTextureID icon = ImGui::GetLabelIcon(iconLabel);
 	const float padding = ImGui::GetStyle().FramePadding.y * 0.5f;
-	const float size = ImGui::GetFrameHeight() - 2 * padding;
-	const ImVec4 tint = ImGui::GetStyleColorVec4(visible ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-
-	bool pressed = false;
-	ImGui::PushID(source);
-	ImGui::PushStyleColor(ImGuiCol_Text, tint);
-	if (icon != ImTextureID_Invalid)
-	{
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding, padding));
-		pressed = ImGui::ImageButton("##Source", icon, ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1), ImVec4(0, 0, 0, 0), tint);
-		ImGui::PopStyleVar();
-	}
-	else
-	{
-		pressed = ImGui::Button(source);
-	}
-	ImGui::PopStyleColor();
-	ImGui::PopID();
+	const bool pressed = ImGui::ToggleButton(source, visible, icon, padding);
 
 	ImGui::SetItemTooltip("%s %s messages", visible ? "Hide" : "Show", source);
 	if (pressed) visible = !visible;

@@ -44,10 +44,10 @@ namespace
 		return "Hierarchy.square-dashed";
 	}
 
-	bool IconButton(const char* label, const char* tooltip, bool active = false)
+	bool IconButton(const char* label, const char* tooltip)
 	{
 		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
-		auto tint = ImGui::GetStyleColorVec4(active ? ImGuiCol_TextLink : ImGuiCol_Text);
+		auto tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
 		return clicked;
@@ -178,7 +178,11 @@ void WindowHierarchy::Toolbar()
 			{0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
 	}
 	ImGui::SameLine();
-	if (IconButton("Hierarchy.filter", "Filter by component", filter != 0)) ImGui::OpenPopup("Component filter");
+	if (ImGui::ToggleButton("Filter", filter != 0, ImGui::GetLabelIcon("Hierarchy.filter"), style.FramePadding.y))
+	{
+		ImGui::OpenPopup("Component filter");
+	}
+	ImGui::SetItemTooltip("Filter by component");
 	if (ImGui::BeginPopup("Component filter"))
 	{
 		if (ImGui::MenuItem("All", nullptr, !filter)) filter = 0;
@@ -298,7 +302,7 @@ void WindowHierarchy::DrawRow(int index)
 		float guide = pos.x + (level + .5f) * indent;
 		draw->AddLine({guide, pos.y}, {guide, pos.y + height}, ImGui::GetColorU32(ImGuiCol_TextDisabled, .22f));
 	}
-	if (row.color >= 0)
+	if (group && row.color >= 0)
 	{
 		float right = pos.x + width;
 		for (int i = index; i >= 0; i = rows[i].parent)
@@ -347,12 +351,14 @@ void WindowHierarchy::DrawRow(int index)
 	{
 		auto button = [&](float left, const char* symbol, Tree::Keys& keys, const char* tooltip)
 		{
-			auto color = ImGui::GetColorU32(keys.contains(row.key) ? ImGuiCol_TextLink : ImGuiCol_Text);
+			const bool hovered = hover && mouse.x >= left && mouse.x < left + height;
+			const ImRect bounds({left + 1, pos.y + 1}, {left + height - 1, end.y - 1});
+			const auto color = ImGui::DrawToggleFrame(bounds, keys.contains(row.key), hovered, ImGui::IsItemActive());
 			if (auto image = ImGui::GetLabelIcon(symbol))
 			{
 				draw->AddImage(image, {left + 3, pos.y + 3}, {left + height - 3, end.y - 3}, {0, 0}, {1, 1}, color);
 			}
-			if (hover && mouse.x >= left && mouse.x < left + height)
+			if (hovered)
 			{
 				ImGui::SetTooltip("%s", tooltip);
 				if (ImGui::IsItemClicked()) Toggle(keys, row.key);

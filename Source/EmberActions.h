@@ -82,13 +82,15 @@ namespace Ember
 		size_t next = 0;
 		bool followUp = false;
 		bool dismissed = false;
+		bool autoTesting = true;
 		int failures = 0;
 		std::string lastFailure;
 		bool Pending() const { return next < steps.size(); }
 	};
 
 	bool RoutineSceneEdit(std::string_view prompt);
-	Permissions Preflight(std::string_view prompt);
+	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references);
+	Permissions Preflight(std::string_view prompt, bool autoTesting = true);
 	bool ScreenshotPrompt(std::string_view prompt, Plan& plan, bool playing = false);
 	bool RequestsScreenshot(std::string_view prompt);
 	bool RequiresVision(std::string_view prompt);
@@ -96,8 +98,8 @@ namespace Ember
 	std::string AccessSummary(Permissions required, Permissions allowed);
 	const Json& RequireField(const Json& object, const char* key, std::string_view type, const std::string& path);
 	using ToolGroups = std::set<std::string>;
-	Tool DiscoveryTool(const ToolGroups& selected);
-	Tool PlanTool(const ToolGroups& selected);
+	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = true);
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting = true);
 	void DiscoverTools(ToolGroups& selected, const Json& arguments);
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);

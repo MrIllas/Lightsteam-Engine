@@ -2,7 +2,7 @@
 
 Use the conversation header's **Undo** and **Redo** buttons to reverse or restore a task. See [History](History.md#ember-tasks) for task limits, conflicts and recovery.
 
-Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Relevant sections can accompany a prompt and appear as links below the reply. A model can request more details through `search_docs`. Opening the manual costs no model requests.
+Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Expand **Docs (N)** below a reply to inspect its references and open a page or section. Each reply starts with its references collapsed. A model can request more details through `search_docs`. Opening the manual costs no model requests.
 
 ## Tool discovery
 
@@ -49,7 +49,13 @@ Profiles and downloaded [model prices](#cost) live in `ember.json` and `ember-pr
 
 Open **View → Development → Ember** to chat. **Enter** sends and **Shift+Enter** inserts a line break. Click the model beside Send to open the menu above the composer. When Ember is enabled, opening this menu refreshes the model lists for saved local servers and cloud accounts with keys. You can search by display name or API ID while it loads. Hover a model for its ID and any limits reported by the provider. Cloud models show their input and output [price](#cost) in USD per million tokens.
 
-Selecting a model immediately updates the active profile in Configuration and shows the supported reasoning efforts. Ember keeps the profile's previous effort if supported. With **Default** selected, Ember can request a lower supported effort for short, direct scene edits. Other requests use the provider default. An explicit effort always takes priority. Selecting an effort saves it immediately and closes the menu.
+Use the lightning button next to the model to change reasoning effort. On narrow panels, hover the icon to see the current selection. Changes in the composer apply immediately to the next request, including requests in a running task. Ember remembers each model's choice separately in its provider profile across chats and restarts. You can also edit the choice under **Configuration → Ember → Advanced** and save the profile.
+
+- **Automatic** is the initial setting. Ember estimates complexity from the prompt and task state, then requests the closest available level. It targets Low for quick questions, routine edits and simple research, Medium for scripting and debugging, High for architecture and multi-step tasks, and Max for especially difficult problems. A tie favors the lower level. The reply statistics show the last effort requested by the main assistant.
+- **Provider default** leaves the effort setting out of the request.
+- **Manual** levels depend on the model and API. Choosing a level also applies it to research subagents. **Off** disables reasoning where the API supports it.
+
+**Unsupported** means no compatible effort controls are available. **Unknown** means Ember could not verify support. Open the model menu to refresh the list. If the API explicitly rejects a level, Ember shows a warning and retries once with the provider default when permissions and the request budget allow. The rejected level stays unavailable until a refresh confirms support.
 
 Every chat uses the selected model, and switching keeps the open conversation. A request already in progress finishes with the previous model. The next one uses your new selection. Your next message sends the chat's earlier text to the newly selected provider. Hover the statistics below a reply to see the model that made its last request. Work stops if you disable Ember or remove the active profile.
 
@@ -172,15 +178,20 @@ Deleting a conversation keeps its files unless you choose **Delete conversation 
 
 In **Configuration → Ember → Image Generation**, choose a saved OpenAI or compatible local server profile and an image model ID. Compatible servers must return base64 image data. For local ComfyUI, use the server's base address in a local profile, enable **ComfyUI checkpoint workflow** and enter a checkpoint filename. This workflow uses the standard checkpoint loader and sampler with up to one reference image.
 
-Set size, quality, count and supported transparency options, then choose **Save image settings**. Use **+ → Generate images** for per-chat settings or ask for an image in a prompt. Attach images as editing references. Review the provider, prompt and references before approving each request. Charges may apply.
+Set size, quality, count and supported transparency options, then choose **Save image settings**. Use **+ → Generate images** for per-chat settings or ask for an image in a prompt. Attach images as editing references. To review requests before sending, set **Send an image generation request** to **Always ask**. Charges may apply.
 
 ## Action approvals
 
-Choose **Ask**, **Automatic** or **Custom** beside the composer or in **Configuration → Ember → Approvals**. This preference applies across projects and profiles. Existing settings start in Ask. New installations start in Automatic.
+Open **Configuration → Ember → Approvals**. **Global** starts at **Automatic** for all 27 actions. Changes apply immediately across chats and projects, including pending requests, and persist when you restart the engine.
 
-- **Ask** keeps the individual prompts for operations such as saves, compilation and Play.
-- **Automatic** allows routine saves of Ember’s own edits, isolated checks, background Play, shader work and cleanup of unmodified content created by that task. If ownership is uncertain, Ember asks before saving or removing content.
-- **Custom** lets you restrict categories to **Ask once per task**, **Always ask** or **Never allow**. Some actions always need individual review, including external imports, deleting existing content, replacing a scene, overwriting your work and sending image requests.
+- **Automatic** runs the action without prompting. This includes deleting assets, replacing unsaved work, loading project code and sending potentially paid image requests.
+- **Ask once per task** offers **Allow once** and **Allow for task**.
+- **Always ask** prompts each time.
+- **Never allow** blocks the action.
+
+Search by action or category, filter by category or effective policy, or select **Overridden only**. Check an action to choose its own policy. Uncheck it to inherit Global while keeping its saved choice. **Reset approvals** clears all overrides and restores Automatic after confirmation.
+
+When several rules apply, the strictest wins. For example, a script save that includes other unsaved work also follows **Replace or include other unsaved work**. Window access, screenshot permissions and instruction trust remain separate.
 
 **Allow once** applies to the displayed action. **Allow for task** covers that category through corrections, pauses and Resume. Build approvals cover the selected destination. The grant survives a model change. It expires when work ends, you change project, or you close the editor. **Reject** tells Ember to avoid the operation and replan any remaining work. Window permissions still apply.
 
@@ -192,11 +203,15 @@ Ember has its own selection and Scene camera. Changes to live objects and open d
 
 Pause or stop active conversations before changing scenes. Save and Save As stay available. If a paused task belongs to another scene, reopen that scene or choose **Use this scene** to redirect it. You can start your own Play session. Ember waits for it to end before applying editor-only scene edits.
 
-**Automatically compile Ember script changes** in **Configuration → Ember → General** is off by default. When enabled, saving a C# script through Ember checks the current buffers in an isolated process. To attach a new behaviour, use **Compile Scripts** or approve **Compile and load scripts into the editor**. Automatic checks never grant this approval. A Custom policy that restricts isolated C# compilation also disables implicit checks on save. Background builds package saved scenes and published scripts without launching the exported game.
+**Automatically compile Ember script changes** in **Configuration → Ember → General** is off by default. When enabled, saving a C# script through Ember checks the current buffers in an isolated process. To attach a new behaviour, use **Compile Scripts** or let Ember **Compile and load scripts into the editor**. Automatic checks never grant this approval. Implicit checks on save run only when isolated C# compilation is set to **Automatic**. Background builds package saved scenes and published scripts without launching the exported game.
 
 Background Play runs scripts against a private copy of the authored objects and current C# buffers. It advances a bounded number of frames with synthetic input. Pointer coordinates use the top left of the configured Game resolution. The simulation uses project layer names and physics settings. It moves [rigid bodies](../API/Rigidbody.md), joints and characters and supports [physics queries](../API/Physics.md) against every collider. Results describe script state and messages. When Game is visible, screenshots show the current editor session, even during a background check. When Game is hidden, the background preview uses the simulated camera and object transforms with the editor’s existing meshes and materials. The worker does not load GPU resources or switch scenes. Raycasts against renderer meshes, [prefab](Prefabs.md) asset loading, primitive creation and runtime material changes require the full editor Play session or exported game. If isolation is unavailable, the check stops. Stop cancels the worker and keeps completed edits.
 
 ### Gameplay checks
+
+**Configuration → Ember → General → Auto-testing** is on by default. Turn it off to apply edits and test gameplay yourself. Ember skips background Play, simulated input and gameplay retests, even if a prompt asks for them. You can still use Play yourself. Compilation, visual checks and console logs remain available.
+
+This setting applies across projects to new tasks. Active tasks, retries and resumed checklists keep the setting they started with.
 
 Try “Hold D for 30 frames and check that Player moves at least one metre to the right.” Ember chooses checks from your request. The isolated worker measures them at 60 frames per second. Expand **Game checks** in the conversation to compare expected and actual values at the reported frame.
 

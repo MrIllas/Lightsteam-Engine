@@ -56,6 +56,7 @@ private:
 	void DrawHeader(bool compact);
 	void DrawSidebar(bool popup);
 	void DrawConversation();
+	void DrawDocs(const Ember::Turn& turn, bool& toggled);
 	void DrawApproval(float height);
 	void DrawDialogs();
 	void ChatMenu(int id);

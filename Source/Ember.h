@@ -49,6 +49,8 @@ namespace Ember
 		uint64_t contextWindow = 0, maxOutput = 0;
 		std::vector<std::string> efforts;
 		unsigned inputs = 0;
+		bool effortUnsupported = false;
+		bool thinkingToggle = false;
 		std::string Description(const std::string& id) const;
 	};
 	using Models = std::map<std::string, ModelInfo>;
@@ -61,7 +63,13 @@ namespace Ember
 		std::string model;
 		int maxTokens = 0; // Zero uses the provider default where possible.
 		float temperature = -1; // Negative means no override.
-		std::string reasoning;
+		std::string reasoning; // Empty selects Automatic. "default" leaves effort to the provider.
+		std::map<std::string, std::string> modelEfforts;
+		std::map<std::string, std::vector<std::string>> rejectedEfforts;
+		bool discoveryFailed = false;
+		void RestoreEffort();
+		void SetEffort(const std::string& value);
+		void RefreshEfforts(std::shared_ptr<const Models> catalog);
 		bool stream = true;
 		int timeout = 120; // Seconds
 		bool hasKey = false; // Status only. Secrets never belong in profiles.
@@ -126,6 +134,8 @@ namespace Ember
 		int number = 0, limit = 0, corrections = 0;
 		std::string feedback;
 		std::string automaticEffort;
+		std::string effortProfile, effortEndpoint, effortModel, sentEffort;
+		bool omitEffort = false;
 		bool subagent = false, expectsTool = false;
 		bool resumingPlan = false;
 		unsigned granted = 0;
@@ -160,6 +170,7 @@ namespace Ember
 		std::optional<int> firstTextMs;
 		std::vector<Attachment> files;
 		bool correctable = false;
+		bool effortRejected = false;
 		unsigned httpStatus = 0;
 	};
 }

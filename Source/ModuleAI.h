@@ -69,6 +69,8 @@ public:
 	std::string SetVerbosity(Ember::Verbosity value);
 	bool AutomaticCompilation() const { return settings.automaticCompilation; }
 	std::string SetAutomaticCompilation(bool value);
+	bool AutoTesting() const { return settings.autoTesting; }
+	std::string SetAutoTesting(bool value);
 	int CorrectionLimit() const { return settings.correctionLimit; }
 	std::string SetCorrectionLimit(int value);
 	int RequestLimit() const { return settings.requestLimit; } // 0 is unlimited
@@ -82,6 +84,7 @@ public:
 	std::string Enable(bool value);
 	std::string Select(const std::string& id);
 	std::string Save(Ember::Profile& draft, const std::string& newKey, bool clearKey, bool activate = false);
+	void RejectEffort(const Ember::Request& request);
 	void RememberModels(const Ember::Profile& source, std::shared_ptr<const Ember::Models> models);
 	std::string Remove(const std::string& id);
 	// Records the usage of later requests in this file.
@@ -109,6 +112,7 @@ private:
 		Ember::Permissions permissions = Ember::Access::defaults;
 		Ember::ImageOptions images;
 		bool automaticCompilation = false;
+		bool autoTesting = true;
 		int requestLimit = 100, correctionLimit = 3;
 		Ember::Approvals approvals;
 		Ember::Verbosity verbosity = Ember::Verbosity::Compact;
