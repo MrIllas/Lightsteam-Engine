@@ -256,7 +256,7 @@ void WindowProjectSettings::FileMenu()
 		}
 		if (scene.Locked() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		{
-			ImGui::SetTooltip("Pause or stop Ember before switching scenes.");
+			ImGui::SetTooltip("Return from prefab editing before switching scenes.");
 		}
 	}
 	ImGui::EndDisabled();

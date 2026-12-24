@@ -196,6 +196,7 @@ private:
 		bool open = false;
 	} rename;
 
+	bool inspection = false;
 	FileSystemProperties* fsInstance = nullptr;
 	ResourceProperties* resInstance = nullptr;
 	ProjectFolder* currentFolder = nullptr;

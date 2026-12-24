@@ -13,7 +13,7 @@ public:
 		Stop
 	};
 	float Height(const std::string& draft, float width, float maxHeight) const;
-	Action Draw(ModuleAI& ai, Ember::Conversation& chat, float height, bool canSend, bool focus, Ember::Chats* chats = nullptr);
+	Action Draw(ModuleAI& ai, Ember::Conversation& chat, float height, bool canSend, bool focus, Ember::ChatSession* chatSession = nullptr);
 	std::string error;
 	EmberContextPanel context;
 	std::function<void(float size)> attachButton;

@@ -58,6 +58,11 @@ namespace Ember
 		bool Enabled() const { return !root.empty(); }
 		Json Open(const fs::path& project);
 		void Save(Json state);
+		void StoreArchive(const Json& history);
+		std::vector<std::string> Archives() const;
+		Json ReadArchive(const std::string& id) const;
+		std::string ExportArchive(const std::string& id) const;
+		static std::string Transcript(const Json& history, bool detailed);
 
 	private:
 		std::string revision;

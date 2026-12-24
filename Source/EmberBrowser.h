@@ -11,7 +11,7 @@ namespace Ember
 	class Browser
 	{
 	public:
-		Browser(Chats& owner, ModuleAI& module) : chats(owner), vault(owner.vault), ai(module) {}
+		Browser(ChatSession& owner, ModuleAI& module) : chatSession(owner), vault(owner.vault), ai(module) {}
 		bool visible = false;
 		void Begin();
 		void Finish();
@@ -28,7 +28,7 @@ namespace Ember
 		void Retry();
 
 	private:
-		Chats& chats;
+		ChatSession& chatSession;
 		Vault& vault;
 		ModuleAI& ai;
 		enum class Action
@@ -55,8 +55,14 @@ namespace Ember
 		std::set<std::string> selected;
 		FileIds targets;
 		std::string search, filename, folder, body, problem, viewId, content;
-		int conversation = 0, turnIndex = 0, filter = 0, type = 0, sort = 0;
+		uint64_t archiveNumber = 0;
+		int turnIndex = 0, filter = 0, type = 0, sort = 0;
 		bool grid = true;
+		bool showingArchives = false;
+		std::string archiveQuery, archiveId, archiveText, archiveStatus;
+		std::vector<std::pair<std::string, std::string>> archiveMatches;
+		void DrawArchives();
+		void SearchArchives();
 		float left = 0, top = 0, right = 0, bottom = 0;
 		int lastFrame = -1, page = 0, pages = 0;
 		float zoom = 1, panX = 0, panY = 0, yaw = .55f, pitch = .34f;

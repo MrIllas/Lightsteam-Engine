@@ -16,6 +16,7 @@ namespace Scripts
 	using GizmoFields = std::function<void(const std::string&, const Json&)>;
 	void DrawGizmos(Application&, const std::string& assembly, const std::string& selected, const GizmoFields&, const Json& filters);
 	bool HasGameGizmos();
+	const Json& CaptureGameDrawings();
 	void BeginGameFrame();
 	void DrawGameGizmos(Camera&, float x, float y, float width, float height, bool hovered);
 	void ClosePreview();

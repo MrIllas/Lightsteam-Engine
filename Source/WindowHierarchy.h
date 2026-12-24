@@ -7,6 +7,7 @@ struct SceneProperties;
 
 class WindowHierarchy : public Window
 {
+	friend struct EmberCapture;
 public:
 	WindowHierarchy(bool enabled = false);
 	void Start() override;

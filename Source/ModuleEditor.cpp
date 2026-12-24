@@ -238,13 +238,13 @@ bool ModuleEditor::Start()
 	windows.emplace_back(ember);
 	docs = new WindowDocs();
 	windows.emplace_back(docs);
-	ember->chats.manual = &docs->manual;
+	ember->chatSession.manual = &docs->manual;
 	ember->openDocs = [this](const std::string& target) { docs->Open(target); };
-	docs->quote = [this](const std::string& text, bool side)
+	docs->quote = [this](const std::string& text)
 	{
 		ember->enabled = ember->focus = true;
 		ember->browser.visible = false;
-		ember->chats.Quote(text, side);
+		ember->chatSession.Quote(text);
 		if (ImGui::FindWindowByName("Ember")) ImGui::SetWindowFocus("Ember");
 	};
 	windows.emplace_back(new WindowAbout());
@@ -258,6 +258,7 @@ bool ModuleEditor::Start()
 	app->scene->afterSave = [this](const std::string& path) { history->Saved(path); };
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
+	history->ConnectEmber(*ember);
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows
@@ -277,7 +278,7 @@ bool ModuleEditor::CleanUp()
 	if (app->SaveOnExit() && projectSettings) projectSettings->SavePending();
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
-	if (ember && ember->chats.editor.cancelCapture) ember->chats.editor.cancelCapture(0);
+	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -338,7 +339,7 @@ void ModuleEditor::DrawEditorGui()
 	// Script builds, disk changes and exit prompts also run with Code Editor hidden.
 	history->Begin();
 	eProps->codeEditor->PollProject();
-	ember->Poll();
+	history->PollEmber();
 	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && (GameTime::IsStopped() || !Scripts::gameFocused))
 	{
 		auto* focused = ImGui::GetCurrentContext()->NavWindow;

@@ -194,7 +194,7 @@ bool ModuleAI::Init()
 			}
 			loaded.images = json.value("images", ImageOptions{});
 			loaded.automaticCompilation = json.value("automaticCompilation", false);
-			loaded.autoTesting = json.value("autoTesting", true);
+			loaded.autoTesting = json.value("autoTesting", false);
 			loaded.correctionLimit = std::clamp(json.value("correctionLimit", 3), 0, 10);
 			loaded.requestLimit = std::max(0, json.value("requestLimit", 100));
 			if (json.contains("permissions"))

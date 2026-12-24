@@ -47,7 +47,7 @@ namespace Ember
 		uint64_t tokens = 0, elapsedMs = 0;
 		bool partial = false, collapsed = false;
 		std::chrono::steady_clock::time_point started;
-		std::string queued;
+		std::string queued, queuedSelection;
 		FileIds queuedFiles;
 
 		size_t Done() const;
@@ -100,6 +100,7 @@ namespace Ember
 		std::set<std::string> excluded;
 		std::vector<Research> research;
 		std::string skillWarning;
+		std::string selectedObject, scenePath;
 		void StopResearch();
 		void AddCost(const Operation& job);
 
@@ -129,11 +130,14 @@ namespace Ember
 
 	struct Conversation
 	{
-		int id = 0;
+		int id = 1;
 		std::string title, draft;
 		Mentions mentions;
 		bool addSkill = false;
-		bool pinned = false;
+		uint64_t archiveNumber = 0;
+		std::string queuedScene, queuedMessage, queuedObject;
+		uint64_t queuedGeneration = 0;
+		FileIds queuedAttachments;
 		std::vector<Turn> turns;
 		Job job;
 		uint64_t elapsedMs = 0;
@@ -151,27 +155,29 @@ namespace Ember
 		bool CanRead(const std::string& id, Permissions allowed) const;
 
 		bool Busy() const { return job || (!turns.empty() && turns.back().plan.Pending() && turns.back().error.empty()); }
-		const char* Label() const { return title.empty() ? "New chat" : title.c_str(); }
+		const char* Label() const { return title.empty() ? "Ember" : title.c_str(); }
 	};
 
-	class Chats
+	class ChatSession
 	{
 	public:
-		explicit Chats(ModuleAI& module);
-		Conversation& Current() { return threads.front(); }
-		const std::list<Conversation>& All() const { return threads; }
-		Conversation* Find(int id);
+		explicit ChatSession(ModuleAI& module);
+		Conversation& Current() { return session; }
+		const Conversation& Current() const { return session; }
 		void Sync();
-		void Create();
-		void Select(int id);
-		void Remove(int id, bool removeFiles = false);
+		bool ArchiveConversation();
+		std::string workingScene;
+		void RunQueued();
+		bool resumeRequested = false;
+		bool dispatchRequested = false;
+		void InvalidateScene();
 		Vault vault;
 		void OpenVault(const fs::path& project);
 		bool SaveVault();
 		void Transfer(const std::string& id, const std::string& target);
 		void Attach(const fs::path& source);
 		File& Deliver(Conversation& chat, Turn& turn, const std::string& name, const std::string& bytes);
-		void Quote(const std::string& text, bool side);
+		void Quote(const std::string& text);
 		bool Send(bool retry = false);
 		bool CanCaptureLocally() const;
 		Executor editor;
@@ -179,7 +185,6 @@ namespace Ember
 		void Grant(bool persist);
 		void Dismiss();
 		void Approve(bool allow, bool forTask = false);
-		Json Manage(const Step& step);
 		void Stop();
 		void Resume();
 		void CancelTask();
@@ -208,15 +213,15 @@ namespace Ember
 		void UpdateTask(Conversation& chat, const Json& update, bool hasActions);
 		void RecordAction(Conversation& chat, const Step& step);
 		void FollowUp(Conversation& chat);
-		bool EditorAvailable(const Conversation& chat);
-		int editorOwner = 0, playOwner = 0;
+		void PollResponse(Conversation& chat);
+		std::string SelectionFor(const std::string& message) const;
 		bool Capture(Conversation& chat, Step& step);
 		bool PlanCapture(const Conversation& chat, std::string_view prompt, Plan& plan) const;
 		void FinishCaptures(Conversation& chat);
 		void Cancel(Conversation& chat, const std::string& reason);
 		ModuleAI& ai;
-		std::list<Conversation> threads;
-		int nextId = 1;
+		Conversation session;
+		bool sendingQueued = false;
 		uint64_t nextCapture = 1;
 		std::chrono::steady_clock::time_point nextSave;
 		void ValidateFiles(Conversation& chat, size_t first);

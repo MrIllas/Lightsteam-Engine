@@ -368,7 +368,7 @@ bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 	return changed;
 }
 
-EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, Chats* chats)
+EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, ChatSession* chatSession)
 {
 	auto& draft = chat.draft;
 	const bool busy = chat.Busy();
@@ -400,7 +400,7 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 		ImGui::SetKeyboardFocusHere();
 	}
 	const bool enter = mentions.Draw("##draft", draft,
-		{ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chats);
+		{ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chatSession);
 	const bool ready = canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
 	if (enter && (busy || !ready)) ImGui::SetKeyboardFocusHere(-1);
 	if (draft.empty())
@@ -420,10 +420,10 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	ImGui::PopStyleColor();
 	const auto button = end - ImVec2(ui.footer + ui.button, ui.footer + ui.button);
 	const float y = button.y + (ui.button - ImGui::GetFrameHeight()) * .5f;
-	const bool steering = busy && chat.task && !chat.image;
+	const bool steering = busy && (chat.task || (chatSession && !chatSession->workingScene.empty())) && !chat.image;
 	const float sendWidth = steering && ready ? ui.button + ui.footer : 0;
 	float left = top.x;
-	if (attachButton && chats && chats->vault.Enabled())
+	if (attachButton && chatSession && chatSession->vault.Enabled())
 	{
 		ImGui::SetCursorScreenPos({pos.x + ui.footer, button.y});
 		attachButton(ui.button);

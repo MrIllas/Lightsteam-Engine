@@ -940,7 +940,9 @@ struct EmberEditor
 		if (op == "delete_asset") return editor.history->Review(GetField(step.args, "path"));
 		if (step.actor && op == "window")
 		{
-			return std::string(step.args.at("open").get<bool>() ? "Open and focus " : "Close ") + GetField(step.args, "window") + "?";
+			std::string verb = step.args.at("open").get<bool>() ? "Open " : "Close ";
+			if (step.args.value("focus", false)) verb = "Focus ";
+			return verb + GetField(step.args, "window") + "?";
 		}
 		if (op == "create_json" || op == "save_code")
 		{
@@ -998,11 +1000,11 @@ struct EmberEditor
 		}
 		if (step.action == "log_filter")
 		{
-			console.logError = a.value("error", console.logError);
-			console.logAttention = a.value("warning", console.logAttention);
-			console.logSuccess = a.value("success", console.logSuccess);
-			console.logEngine = a.value("engine", console.logEngine);
-			console.anchor = console.caret = 0;
+			auto& view = editor.perspectives[step.actor];
+			view.errors = a.value("error", view.errors);
+			view.warnings = a.value("warning", view.warnings);
+			view.successes = a.value("success", view.successes);
+			view.engine = a.value("engine", view.engine);
 			return "Updated";
 		}
 		Json lines = Json::array();
@@ -1010,6 +1012,10 @@ struct EmberEditor
 		auto limit = math::Clamp(a.value("limit", 20), 1, 100);
 		for (auto i = console.loggs->Size(); i && int(lines.size()) < limit; --i)
 		{
+			const auto& view = editor.perspectives[step.actor];
+			const auto type = console.loggs->GetType(i - 1);
+			if ((type == LOG_TYPE::ERRO && !view.errors) || (type == LOG_TYPE::ATTENTION && !view.warnings) ||
+				(type == LOG_TYPE::SUCCESS && !view.successes) || (type == LOG_TYPE::ENGINE && !view.engine)) continue;
 			std::string text = console.loggs->GetString(i - 1);
 			if (!text.contains(search)) continue;
 			// Do not export potential secret-bearing log lines.
@@ -1047,7 +1053,11 @@ struct EmberEditor
 			return {{"theme", mode}, {"vsync", vsync}, {"fps", fps}};
 		}
 		auto& page = *editor.projectSettings;
-		Require(page.loaded && !page.dirty && !page.pendingInput, "Finish the pending Project Settings edit first.");
+		Require(page.loaded, "Project Settings are not loaded.");
+		if (!a.empty() || step.action == "build")
+		{
+			Require(!page.dirty && !page.pendingInput, "Finish the pending Project Settings edit first.");
+		}
 		if (step.action == "build") throw std::runtime_error("Use the background build queue.");
 		Json data = page.settings;
 		if (!a.empty())
@@ -1081,7 +1091,7 @@ struct EmberEditor
 			editor.history->CheckSettings();
 			GameBuilder::SaveSettings(next);
 			page.settings = std::move(next);
-			page.selectedScene = -1;
+			if (page.selectedScene >= int(page.settings.game.scenes.size())) page.selectedScene = -1;
 		}
 		data.erase("icon");
 		data.erase("output");
@@ -1551,7 +1561,11 @@ struct EmberEditor
 		{
 			return wait("Waiting for you to finish Play.");
 		}
-		if (replace) Require(editor.ember->Working() <= 1, "Another conversation depends on this scene. Defer scene replacement.");
+		if (editor.history->Detached())
+		{
+			Require(!replace && (op != "save_scene" || step.args.value("path", scene.CurrentPath()) == scene.CurrentPath()),
+				"Save the background scene at its original path.");
+		}
 		auto* ctx = ImGui::GetCurrentContext();
 		auto active = [&](const char* title)
 		{
@@ -1584,13 +1598,17 @@ struct EmberEditor
 			else if (fs::is_regular_file(disk)) stamp = fs::file_size(disk);
 			if (fs::exists(disk)) stamp ^= size_t(fs::last_write_time(disk).time_since_epoch().count());
 			editing = code.activePath == path && (active("Code Editor") || (ctx->NavWindow && ctx->NavWindow->RootWindow == ImGui::FindWindowByName("Code Editor") && (ctx->IO.WantTextInput || !ctx->IO.InputQueueCharacters.empty() || ImGui::IsMouseDown(0))));
-			if (op == "delete_asset" || op == "move_asset") editing |= active("Library");
+			if (op == "delete_asset" || op == "move_asset")
+			{
+				editing |= active("Library") || library.rename.open || library.box.active || !library.dragged.empty() ||
+					library.newFileData.openPopup || library.nextFolder || library.pasteFolder;
+			}
 		}
 		else if (change)
 		{
 			auto* target = step.args.contains("object") ? Object(scene.Authored(), GetField(step.args, "object")) : nullptr;
 			auto* selected = SceneProperties::Instance()->GetSelectedGO();
-			editing = (!target || target == selected || op == "delete_object") &&
+			editing = !editor.history->Detached() && (!target || target == selected || op == "delete_object") &&
 				(active("Inspector") || active("Hierarchy") || Gizmos::CapturesMouse());
 			if (target)
 			{
@@ -1642,8 +1660,12 @@ struct EmberEditor
 				}
 			}
 		}
-		else if (op == "configuration" && active("Configuration")) return wait("Waiting for Configuration.");
-		else if ((op == "project_settings" || op == "build") && active("Project Settings")) return wait("Waiting for Project Settings.");
+		else if (op == "configuration" && !step.args.empty() && active("Configuration")) return wait("Waiting for Configuration.");
+		else if ((op == "project_settings" && !step.args.empty()) || op == "build")
+		{
+			const auto& page = *editor.projectSettings;
+			if (active("Project Settings") || page.dirty || page.pendingInput) return wait("Waiting for Project Settings.");
+		}
 		if (op == "delete_asset" && !editing)
 		{
 			auto review = editor.history->Review(GetField(step.args, "path"));
@@ -1708,12 +1730,37 @@ struct EmberEditor
 		auto& args = step.args;
 		if (op == "window")
 		{
+			Require(step.userWindow, "Only a user request can change a window.");
 			auto* w = editor.PanelByTitle(GetField(args, "window"));
 			Require(w, "Unknown window.");
 			const bool open = args.at("open").get<bool>();
 			if (w == &code && !open) Require(!code.Dirty(), "Save or discard unsaved code before closing.");
+			if (w == &code && args.contains("path"))
+			{
+				const auto wanted = GetField(args, "path");
+				std::string path;
+				for (const auto& item : CodeAction({"code_list", Json::object(), Ember::Access::Code}))
+				{
+					const auto candidate = GetField(item, "path");
+					if (candidate != wanted && Projects::Utf8(Projects::FromUtf8(candidate).filename()) != wanted) continue;
+					Require(path.empty() || path == candidate, "Use a unique Assets path to open that file.");
+					path = candidate;
+				}
+				Require(!path.empty(), "Cannot find that file in the project.");
+				if (path.ends_with(".cs")) code.OpenScript(path);
+				else if (Ember::DocumentFile(path)) code.OpenDocument(path);
+				else code.OpenShader(Identify(path));
+			}
+			const bool focus = open && (args.value("focus", false) || args.contains("path"));
+			if (open && !w->enabled) w->keepFocus = !focus;
 			w->enabled = open;
-			if (open) ImGui::SetWindowFocus(w->name.c_str());
+			if (open) ImGui::SetWindowCollapsed(w->name.c_str(), false);
+			if (focus)
+			{
+				w->keepFocus = false;
+				ImGui::SetWindowFocus(w->name.c_str());
+				return "Focused";
+			}
 			return open ? "Opened" : "Closed";
 		}
 		if (op == "procedure") return RunProcedure(step);
@@ -1724,7 +1771,6 @@ struct EmberEditor
 		}
 		if (op == "configuration" || op == "project_settings" || op == "build") return GetSettings(step);
 		if (op == "shaders") return EmberMaterials::DescribeShader(args);
-		if (step.needs == Ember::Access::Chat) return editor.ember->Manage(step);
 		if (step.needs == Ember::Access::Console) return ConsoleAction(step);
 		if (op == "assets" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "texture") return Assets(step);
@@ -1732,13 +1778,7 @@ struct EmberEditor
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")
 		{
-			Require(editor.ember->Working() <= 1, "Other conversations still depend on this scene. Try again after they finish.");
-			struct Unlock
-			{
-				ModuleScene& scene;
-				std::function<bool()> lock;
-				~Unlock() { scene.sceneLocked = std::move(lock); }
-			} unlock{scene, std::exchange(scene.sceneLocked, {})};
+			Require(!editor.history->Detached(), "Finish the background scene before replacing it.");
 			auto result = SceneAction(scene, step, view.selected, view.camera);
 			editor.perspectives.clear();
 			return result;
@@ -1768,15 +1808,18 @@ void ModuleEditor::ConnectEmber()
 		{
 			return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics");
 		}});
-	auto& api = ember->chats.editor;
+	auto& api = ember->chatSession.editor;
 	api.revision = [bridge](const Ember::Step& step) { return bridge.Revision(step); };
 	api.ownership = [bridge](auto& chat, auto& step, const Json* result) { bridge.Ownership(chat, step, result); };
 	api.record = [this](auto& chat, auto& step, bool begin) { history->Task(chat, step, begin); };
-	api.forget = [this](int chat) { history->Forget(chat); };
+	api.selection = []() -> std::string
+	{
+		auto* selected = SceneProperties::Instance()->GetSelectedGO();
+		return selected ? selected->uuid : "";
+	};
 	api.snapshot = [bridge](int actor) { bridge.Observe(actor); };
 	api.prepare = [bridge](int, Ember::Step& step) { return bridge.Prepare(step); };
 	api.scene = [this] { return std::pair{app->scene->generation, app->scene->Path(true)}; };
-	app->scene->sceneLocked = [this] { return ember && ember->Working() > 0; };
 	ConnectCapture(api);
 	ConnectBackground(api);
 }

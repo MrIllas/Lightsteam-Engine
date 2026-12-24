@@ -38,6 +38,11 @@ namespace Gizmos
 			return true;
 		}
 
+		ImDrawList* Overlay()
+		{
+			return Detail::view.overlay ? Detail::view.overlay : ImGui::GetWindowDrawList();
+		}
+
 		ImU32 Tint()
 		{
 			return ImGui::ColorConvertFloat4ToU32({color.x, color.y, color.z, color.w});
@@ -71,7 +76,7 @@ namespace Gizmos
 	void DrawText(float2 pixels, const std::string& text)
 	{
 		auto p = Detail::view.origin + pixels;
-		ImGui::GetWindowDrawList()->AddText({p.x, p.y}, Tint(), text.c_str());
+		Overlay()->AddText({p.x, p.y}, Tint(), text.c_str());
 	}
 
 	void DrawLabel(float3 position, const std::string& text)
@@ -96,7 +101,7 @@ namespace Gizmos
 		auto id = Detail::IconTexture(texture);
 		if (!id) return;
 		float h = pixels * .5f;
-		ImGui::GetWindowDrawList()->AddImage((ImTextureID)id, {p.x - h, p.y - h}, {p.x + h, p.y + h}, {0, 1}, {1, 0}, Tint());
+		Overlay()->AddImage((ImTextureID)id, {p.x - h, p.y - h}, {p.x + h, p.y + h}, {0, 1}, {1, 0}, Tint());
 	}
 
 	void DrawMesh(ResourceMesh* resource, float3 position, Quat rotation, float3 scale)

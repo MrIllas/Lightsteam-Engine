@@ -50,6 +50,7 @@ namespace Ember
 		std::string objective;
 		std::vector<Step> operations;
 		bool checkFailed = false;
+		bool userWindow = false;
 		bool ChecksGameplay() const;
 		const char* PlayVerdict() const;
 	};
@@ -70,7 +71,7 @@ namespace Ember
 		std::function<Json(int)> simulation;
 		std::function<std::pair<uint64_t, std::string>()> scene;
 		std::function<void(const Conversation&, const Step&, bool)> record;
-		std::function<void(int)> forget;
+		std::function<std::string()> selection;
 		std::function<void(Conversation&, Step&, const Json*)> ownership;
 		std::function<std::optional<size_t>(const Step&)> revision;
 	};
@@ -82,15 +83,17 @@ namespace Ember
 		size_t next = 0;
 		bool followUp = false;
 		bool dismissed = false;
-		bool autoTesting = true;
+		bool autoTesting = false;
 		int failures = 0;
 		std::string lastFailure;
+		std::vector<Json> windowRequests;
 		bool Pending() const { return next < steps.size(); }
 	};
 
 	bool RoutineSceneEdit(std::string_view prompt);
 	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references);
-	Permissions Preflight(std::string_view prompt, bool autoTesting = true);
+	Permissions Preflight(std::string_view prompt, bool autoTesting = false);
+	bool WindowPrompt(std::string_view prompt, Plan& plan, bool local = true);
 	bool ScreenshotPrompt(std::string_view prompt, Plan& plan, bool playing = false);
 	bool RequestsScreenshot(std::string_view prompt);
 	bool RequiresVision(std::string_view prompt);
@@ -98,8 +101,8 @@ namespace Ember
 	std::string AccessSummary(Permissions required, Permissions allowed);
 	const Json& RequireField(const Json& object, const char* key, std::string_view type, const std::string& path);
 	using ToolGroups = std::set<std::string>;
-	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = true);
-	Tool PlanTool(const ToolGroups& selected, bool autoTesting = true);
+	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = false);
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false);
 	void DiscoverTools(ToolGroups& selected, const Json& arguments);
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);

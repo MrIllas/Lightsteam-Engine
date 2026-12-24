@@ -645,7 +645,7 @@ void EmberSettings::DrawApprovals(ModuleAI& ai)
 		ImGui::TextDisabled("No matching approvals");
 	}
 	ImGui::Spacing();
-	ImGui::TextWrapped("Applies to all projects and chats. Automatic can discard unsaved work, run project code and send paid image requests. Window permissions still apply.");
+	ImGui::TextWrapped("Applies to all projects. Automatic can discard unsaved work, run project code and send paid image requests. Window permissions still apply.");
 	if (ImGui::Button("Reset approvals"))
 	{
 		ImGui::OpenPopup("Reset approvals?");

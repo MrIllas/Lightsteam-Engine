@@ -170,7 +170,7 @@ namespace Ember
 		}
 	}
 
-	void MentionInput::Search(Skills& skills, Chats* chats)
+	void MentionInput::Search(Skills& skills, ChatSession* chatSession)
 	{
 		candidates.clear();
 		auto term = LowerCase(query.substr(1));
@@ -182,20 +182,20 @@ namespace Ember
 				candidates.push_back({"Skills", name, name, item.description});
 			}
 		}
-		if (!chats || query.front() != '@') return;
-		if (chats->editor.execute)
+		if (!chatSession || query.front() != '@') return;
+		if (chatSession->editor.execute)
 		{
 			try
 			{
-				if (chats->vault.identify)
+				if (chatSession->vault.identify)
 				{
 					std::map<std::string, std::string> paths;
-					for (auto& asset : chats->editor.execute({"assets", Json::object(), Access::Library}))
+					for (auto& asset : chatSession->editor.execute({"assets", Json::object(), Access::Library}))
 					{
 						auto path = asset.value("path", "");
 						if (!path.starts_with("Assets/") || !matches(path)) continue;
 						auto id = asset.value("id", "");
-						if (id.empty() || paths.contains(path)) id = chats->vault.identify(path);
+						if (id.empty() || paths.contains(path)) id = chatSession->vault.identify(path);
 						if (!id.empty()) paths[path] = id;
 					}
 					for (auto& [path, id] : paths)
@@ -203,7 +203,7 @@ namespace Ember
 						candidates.push_back({"Files", path, id, path});
 					}
 				}
-				for (auto& node : chats->editor.execute({"hierarchy", Json::object(), Access::Hierarchy}))
+				for (auto& node : chatSession->editor.execute({"hierarchy", Json::object(), Access::Hierarchy}))
 				{
 					auto name = node.value("name", "");
 					if (matches(name)) candidates.push_back({"Scene Objects", name, node.at("id"), node.at("id")});
@@ -213,16 +213,16 @@ namespace Ember
 			{
 			}
 		}
-		if (chats->manual)
+		if (chatSession->manual)
 		{
-			for (auto& [id, page] : chats->manual->pages)
+			for (auto& [id, page] : chatSession->manual->pages)
 			{
 				if (matches(page.title + " " + id)) candidates.push_back({"Docs", page.title, id, id});
 			}
 		}
 	}
 
-	bool MentionInput::Draw(const char* label, std::string& value, ImVec2 size, Skills& skills, Conversation* chat, Chats* chats)
+	bool MentionInput::Draw(const char* label, std::string& value, ImVec2 size, Skills& skills, Conversation* chat, ChatSession* chatSession)
 	{
 		auto id = ImGui::GetID(label);
 		if (owner != id)
@@ -312,7 +312,7 @@ namespace Ember
 				query = next;
 				selected = 0;
 				candidates.clear();
-				if (!query.empty() && closed.empty()) Search(skills, chats);
+				if (!query.empty() && closed.empty()) Search(skills, chatSession);
 			}
 		}
 		if (chat && value.find_first_of("$@") != value.npos)

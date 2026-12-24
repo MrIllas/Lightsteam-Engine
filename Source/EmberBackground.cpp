@@ -15,6 +15,7 @@
 #include "Authoring.h"
 #include "EmberGuidance.h"
 #include "EmberPhysics.h"
+#include "EmberVault.h"
 #include "EmberPlayChecks.h"
 #include "LSUUID.h"
 #include <windows.h>
@@ -621,12 +622,22 @@ int EmberWorkerMain()
 					}
 					input = Data::object();
 				}
-				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Visible Game screenshots show the editor session. Hidden Game previews use simulated transforms and authored materials without runtime overlays. No runtime scene loading."},
+				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"objects", Scripts::Snapshot(SceneProperties::Instance()->root)}};
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = Data::object();
+				const auto& drawings = Scripts::CaptureGameDrawings();
+				if (!drawings.empty())
+				{
+					auto bytes = Data::to_cbor(drawings);
+					if (bytes.size() > 1024 * 1024) throw std::runtime_error("Game drawings exceed the preview limit.");
+					render["drawings"] = Ember::Base64(std::string(bytes.begin(), bytes.end()));
+					int width, height;
+					PlayerAPI::ScreenSize(*app, width, height);
+					render["size"] = {width, height};
+				}
 				auto* cameras = CameraProperties::Instance();
 				render["time"] = GameTime::GetGameTimeSinceStart();
 				if (auto* camera = cameras->Main())

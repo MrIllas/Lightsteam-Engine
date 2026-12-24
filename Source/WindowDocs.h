@@ -18,7 +18,7 @@ public:
 	void Load(pugi::xml_node node);
 	void Save(pugi::xml_node node) const;
 	Docs::Manual manual;
-	std::function<void(const std::string&, bool)> quote;
+	std::function<void(const std::string&)> quote;
 
 private:
 	struct Location

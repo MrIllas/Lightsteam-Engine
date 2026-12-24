@@ -70,7 +70,7 @@ void WindowLibrary::Update()
 
 	if (BeginWindow())
 	{
-		SynchronizeScripts();
+		if (!inspection) SynchronizeScripts();
 		dropHint = std::exchange(nextDropHint, {});
 
 		const float width = ImGui::GetContentRegionAvail().x;

@@ -15,7 +15,7 @@ WindowConsole::WindowConsole(bool enabled) : Window(enabled)
 
 WindowConsole::~WindowConsole()
 {
-	loggs->Delete();
+	if (ownsLogs) loggs->Delete();
 }
 
 void WindowConsole::Update()

@@ -693,9 +693,7 @@ EmberTranscript::Selection EmberTranscript::End(bool chatActions)
 		{
 			const bool wide = ImGui::GetWindowViewport()->WorkSize.x > 20 * ImGui::GetFontSize();
 			if (wide) ImGui::SameLine();
-			if (ImGui::SmallButton("Add to Chat")) result.action = Action::Add;
-			if (wide) ImGui::SameLine();
-			if (ImGui::SmallButton(openPage ? "Ask Ember" : "Ask in Side Chat")) result.action = Action::Side;
+			if (ImGui::SmallButton(openPage ? "Ask Ember" : "Add to Chat")) result.action = Action::Add;
 		}
 		if (copy || result.action != Action::None || selection.empty())
 		{

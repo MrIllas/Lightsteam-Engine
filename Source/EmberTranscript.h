@@ -21,8 +21,7 @@ public:
 	enum class Action
 	{
 		None,
-		Add,
-		Side
+		Add
 	};
 	struct Selection
 	{

@@ -377,7 +377,7 @@ void WindowInspector::Update()
 {
 	if (BeginWindow())
 	{
-		auto objects = EditorHierarchy::Selection();
+		auto objects = previewObject ? std::vector<GameObject*>{previewObject} : EditorHierarchy::Selection();
 		auto& scene = ScriptUI::Scene();
 		auto& tree = EditorProperties::Instance()->hierarchy;
 		bool locked = std::ranges::any_of(objects, [&](auto* object) { return tree.Protected(object); });

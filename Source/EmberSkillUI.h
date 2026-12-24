@@ -10,7 +10,7 @@ namespace Ember
 	{
 	public:
 		bool Draw(const char* label, std::string& value, ImVec2 size, Skills& skills,
-			Conversation* chat = nullptr, Chats* chats = nullptr);
+			Conversation* chat = nullptr, ChatSession* chatSession = nullptr);
 
 	private:
 		struct Item
@@ -22,7 +22,7 @@ namespace Ember
 		int selected = 0;
 		ImGuiID owner = 0;
 		size_t start = 0, end = 0;
-		void Search(Skills& skills, Chats* chats);
+		void Search(Skills& skills, ChatSession* chatSession);
 	};
 
 	struct SkillSettings

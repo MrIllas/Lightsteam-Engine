@@ -25,7 +25,7 @@ namespace Ember
 		{"Library", Access::Library, "Project assets"},
 		{"Code Editor", Access::Code, "Scripts and shaders"},
 		{"Console", Access::Console, "Editor logs"},
-		{"Ember", Access::Chat, "Conversation management"},
+		{"Ember", Access::Chat, "Conversation and archive access"},
 		{"Configuration", Access::Configuration, "Editor settings"},
 		{"Project Settings", Access::Project, "Project settings and builds"},
 		{"About", Access::About, "Engine information under Help"}};

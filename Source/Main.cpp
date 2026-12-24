@@ -202,12 +202,13 @@ static int RunEngine(int argc, char** argv)
 					if (historyTest && frames > 3) HistoryKeyboardTest(*app, frames);
 					if (scripting) ScriptTest(*app, frames);
 					if (gizmos && frames == 3) GizmoTest(*app);
-					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 110 || frames == 124 || frames == 128)) EmberEditorTest(*app, frames);
+					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
+						frames == 128 || frames == 136 || frames == 144 || frames == 164)) EmberEditorTest(*app, frames);
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);
 					if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
-					if (frames == (scriptUi ? 1200 : emberTest ? 130
+					if (frames == (scriptUi ? 1200 : emberTest ? 166
 															   : historyTest ? 45 : 20))
 					{
 						app->canQuit = nullptr;

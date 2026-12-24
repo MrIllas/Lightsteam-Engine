@@ -14,7 +14,7 @@ Text fields and the [Code Editor](Code-Editor.md) handle their own typing shortc
 
 Use **Undo** and **Redo** in the [Ember](Ember.md) conversation header. Hover over a button to see the task. Finish or cancel active work first. A task includes the edits that succeeded, even when it ended early. Redo applies recorded changes locally without another model request. It does not rerun builds or Play.
 
-Each conversation keeps its own history across restarts. **Configuration > Ember > General > Task history per conversation** defaults to 20 tasks and accepts 1 to 100. Deleting the conversation removes its task history. Its changes, Activity entries and pending deletions remain.
+Ember keeps task history across restarts and conversation archives. **Configuration > Ember > General > Task history per conversation** defaults to 20 tasks and accepts 1 to 100. Archiving the conversation leaves its changes, Activity entries and pending deletions in place.
 
 ## Activity and conflicts
 

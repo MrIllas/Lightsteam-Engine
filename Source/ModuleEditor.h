@@ -57,6 +57,7 @@ class ModuleEditor : public Module
 	struct Perspective
 	{
 		std::string selected;
+		bool errors = true, warnings = true, successes = true, engine = true;
 		std::shared_ptr<Camera> camera;
 		std::unordered_map<std::string, size_t> objects;
 	};

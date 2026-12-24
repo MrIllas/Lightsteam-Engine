@@ -41,6 +41,7 @@ namespace Scripts
 		bool ending = false;
 		bool gameGizmos = false, nextGameGizmos = false, consumedLeft = false;
 		Json pausedDrawings = Json::array();
+		bool capturingDrawings = false;
 		std::string previewAssembly;
 		Json previewEntries;
 		const GizmoFields* editFields = nullptr;
@@ -278,6 +279,21 @@ namespace Scripts
 			}
 			if (op == "gizmoDraw" || op == "gizmoHandle")
 			{
+				if (capturingDrawings)
+				{
+					if (op == "gizmoHandle")
+					{
+						const auto& handle = value.at(0);
+						if (handle == "Button") return false;
+						return value.at(handle == "RadiusHandle" ? 2 : 1);
+					}
+					if (pausedDrawings.size() + value.size() > 8192) throw std::runtime_error("Too many drawing commands.");
+					for (const auto& command : value)
+					{
+						pausedDrawings.push_back(command);
+					}
+					return true;
+				}
 				auto& view = Gizmos::Detail::view;
 				if (!view.camera) throw std::runtime_error("No active gizmo viewport");
 				auto submit = [&](const Json& command)
@@ -1004,6 +1020,26 @@ namespace Scripts
 		if (!consumedLeft) return;
 		auto state = app->input->GetMouseButton(SDL_BUTTON_LEFT);
 		if (state == KEY_IDLE || state == KEY_DOWN) consumedLeft = false;
+	}
+
+	const Json& CaptureGameDrawings()
+	{
+		if (!syntheticInput) throw std::runtime_error("Drawing capture requires a simulation.");
+		if (GameTime::IsPaused()) return pausedDrawings;
+		pausedDrawings.clear();
+		if (!app || !nextGameGizmos) return pausedDrawings;
+		capturingDrawings = true;
+		try
+		{
+			UpdateFrame(GameTime::GetDeltaTime(), false, true);
+		}
+		catch (...)
+		{
+			capturingDrawings = false;
+			throw;
+		}
+		capturingDrawings = false;
+		return pausedDrawings;
 	}
 
 	void DrawGameGizmos(Camera& camera, float x, float y, float width, float height, bool hovered)

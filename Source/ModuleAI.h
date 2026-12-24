@@ -112,7 +112,7 @@ private:
 		Ember::Permissions permissions = Ember::Access::defaults;
 		Ember::ImageOptions images;
 		bool automaticCompilation = false;
-		bool autoTesting = true;
+		bool autoTesting = false;
 		int requestLimit = 100, correctionLimit = 3;
 		Ember::Approvals approvals;
 		Ember::Verbosity verbosity = Ember::Verbosity::Compact;

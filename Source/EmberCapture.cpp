@@ -10,6 +10,16 @@
 #include "WindowGame.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
+#include "WindowHierarchy.h"
+#include "WindowConfiguration.h"
+#include "WindowAbout.h"
+#include "WindowProjectSettings.h"
+#include "WindowInspector.h"
+#include "ScriptRuntime.h"
+#include "ProjectHistory.h"
+#include "ComponentTransform.h"
+#include "ComponentCamera.h"
+#include "Gizmos/Gizmos.h"
 #include "EmberMedia.h"
 #include "Renderer.h"
 #include "GameTime.h"
@@ -76,12 +86,68 @@ namespace
 	}
 }
 
+namespace
+{
+	class InspectionFrame
+	{
+	public:
+		InspectionFrame()
+		{
+			original = ImGui::GetCurrentContext();
+			frame = ImGui::CreateContext(original->IO.Fonts);
+			ImGui::SetCurrentContext(frame);
+			auto& io = ImGui::GetIO();
+			io.DisplaySize = {960, 680};
+			io.ConfigFlags = ImGuiConfigFlags_DockingEnable;
+			io.BackendRendererUserData = original->IO.BackendRendererUserData;
+			io.IniFilename = nullptr;
+			io.LogFilename = nullptr;
+			io.BackendFlags = original->IO.BackendFlags & (ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_RendererHasVtxOffset);
+			ImGui::GetStyle() = original->Style;
+			ImGui::SetLabelIconProvider(original->LabelIconData, original->LabelIcon);
+		}
+
+		~InspectionFrame()
+		{
+			ImGui::SetCurrentContext(original);
+			frame->IO.BackendRendererUserData = nullptr;
+			ImGui::DestroyContext(frame);
+		}
+
+		Ember::Picture Draw(const std::function<void()>& paint)
+		{
+			for (int pass = 0; pass < 2; ++pass)
+			{
+				ImGui::NewFrame();
+				ImGui::SetNextWindowPos({0, 0});
+				ImGui::SetNextWindowSize(ImGui::GetIO().DisplaySize);
+				paint();
+				ImGui::Render();
+			}
+			auto& data = *ImGui::GetDrawData();
+			ImGui::SetCurrentContext(original);
+			data.OwnerViewport = ImGui::GetMainViewport();
+			Ember::Picture picture;
+			picture.width = int(data.DisplaySize.x);
+			picture.height = int(data.DisplaySize.y);
+			picture.rgba = Graphics::CapturePanel(data, picture.width, picture.height);
+			return picture;
+		}
+
+	private:
+		ImGuiContext* original = nullptr;
+		ImGuiContext* frame = nullptr;
+	};
+}
+
 struct EmberCapture
 {
 	ModuleEditor& editor;
 	int owner = 0, attempts = 0;
 	Window* target = nullptr;
-	bool viewport = false;
+	bool viewport = false, userView = false, detached = false, liveOnly = false;
+	std::unique_ptr<ImDrawList> overlay;
+	ImVec2 overlaySize{};
 	enum class Preview
 	{
 		None,
@@ -107,14 +173,18 @@ struct EmberCapture
 		if (clean)
 		{
 			auto* renderer = CameraProperties::Instance()->editorCamera.renderer;
-			renderer->cleanTarget = 0;
-			renderer->cleanCamera = nullptr;
-			renderer->cleanMeshes.clear();
+			if (renderer && renderer->cleanTarget == clean)
+			{
+				renderer->cleanTarget = 0;
+				renderer->cleanCamera = nullptr;
+				renderer->cleanMeshes.clear();
+			}
 			perspective.reset();
 			Graphics::Destroy(clean);
 			clean = 0;
 		}
 		preview = Preview::None;
+		overlay.reset();
 		gameSource.clear();
 		target = nullptr;
 		owner = 0;
@@ -122,7 +192,7 @@ struct EmberCapture
 		error.clear();
 	}
 
-	void DrawSimulation(Ember::Json& data)
+	void SimulationCamera(Camera& camera, const Ember::Json& data)
 	{
 		if (!data.contains("camera")) throw std::runtime_error("No active camera in background Play.");
 		auto& lens = data.at("camera");
@@ -133,18 +203,58 @@ struct EmberCapture
 			if (!result.IsFinite()) throw std::runtime_error("Invalid simulation camera.");
 			return result;
 		};
-		Camera camera;
 		camera.frustum.pos = vector("pos");
 		camera.frustum.front = vector("front");
 		camera.frustum.up = vector("up");
 		camera.frustum.verticalFov = lens.at("fov").get<float>();
-		camera.SetAspectRatio(16.f / 9);
+	}
+
+	void DrawPreview(Ember::Json& data)
+	{
+		const bool simulation = !data.is_null();
+		auto* cameras = CameraProperties::Instance();
+		Camera camera;
+		if (simulation) SimulationCamera(camera, data);
+		else if (sources == Ember::Access::Game)
+		{
+			auto* main = cameras->Main();
+			if (!main) throw std::runtime_error("Game has no active camera.");
+			main->SyncTransform();
+			camera.frustum = main->camera.frustum;
+		}
+		else
+		{
+			const auto& own = editor.perspectives[owner].camera;
+			const auto& source = own ? *own : cameras->editorCamera;
+			camera.frustum = source.frustum;
+			camera.drawMode = source.drawMode;
+		}
+		width = 960;
+		height = 540;
+		if (simulation && data.contains("drawings"))
+		{
+			auto size = data.at("size").get<std::array<int, 2>>();
+			overlaySize = {float(std::clamp(size[0], 320, 16384)), float(std::clamp(size[1], 180, 16384))};
+			height = std::clamp(int(width * overlaySize.y / overlaySize.x), 128, 2160);
+		}
+		camera.SetAspectRatio(float(width) / height);
 		auto* authored = editor.app->scene->Authored();
 		RenderScene scene;
 		scene.ambient = authored->ambient;
 		auto visit = [&](auto& self, GameObject* node) -> void
 		{
-			if (data["poses"].contains(node->uuid))
+			if (!simulation)
+			{
+				if (!node->active) return;
+				auto* transform = node->GetComponent<ComponentTransform>(TRANSFORM);
+				if (transform)
+				{
+					auto pose = transform->GetWorldMatrix();
+					if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER); mesh && mesh->active) scene.AddMesh(mesh, &pose);
+					if (auto* light = node->GetComponent<ComponentLight>(LIGHT); light && light->active) scene.AddLight(*light, &pose);
+				}
+			}
+			else if (data["poses"].contains(node->uuid))
 			{
 				auto values = data["poses"].at(node->uuid).get<std::array<float, 16>>();
 				float4x4 pose;
@@ -164,12 +274,25 @@ struct EmberCapture
 		{
 			if (camera.ContainsBBox(scene.items[i].bounds)) visible.push_back(i);
 		}
-		GameTime::PreviewTime previewTime(data.at("time").get<float>());
-		clean = Graphics::CreateTarget(960, 540);
+		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : GameTime::GetGameTimeSinceStart());
+		clean = Graphics::CreateTarget(width, height);
 		Graphics::BeginTarget(clean);
 		try
 		{
-			Renderer::Draw(camera, {960, 540}, scene, visible);
+			Renderer::Draw(camera, {float(width), float(height)}, scene, visible);
+			if (simulation && data.contains("drawings"))
+			{
+				auto bytes = Ember::Unbase64(data.at("drawings").get<std::string>());
+				if (bytes.size() > 1024 * 1024) throw std::runtime_error("Game drawings exceed the preview limit.");
+				auto drawings = Scripts::Json::from_cbor(bytes);
+				overlay = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
+				overlay->_ResetForNewFrame();
+				overlay->PushTexture(ImGui::GetIO().Fonts->TexRef);
+				overlay->PushClipRect({0, 0}, overlaySize);
+				Gizmos::Detail::RenderPreview(camera, {overlaySize.x, overlaySize.y}, *overlay, drawings);
+				overlay->PopClipRect();
+				overlay->PopTexture();
+			}
 		}
 		catch (...)
 		{
@@ -177,7 +300,7 @@ struct EmberCapture
 			throw;
 		}
 		Graphics::EndTarget();
-		preview = Preview::Simulation;
+		preview = simulation ? Preview::Simulation : Preview::Camera;
 	}
 
 	bool Poll(int id, Ember::Step& step, Ember::Permissions allowed, Ember::Picture& output)
@@ -193,22 +316,27 @@ struct EmberCapture
 			owner = id;
 			sources = bit;
 			viewport = step.args.value("mode", "window") == "viewport";
+			detached = editor.history->Detached();
+			liveOnly = step.args.value("view", "") == "user";
+			userView = liveOnly || (!detached && !step.args.contains("view") && step.args.value("save", false));
+			if (!userView && (bit == Ember::Access::Game || bit == Ember::Access::Scene)) preview = Preview::Requested;
 			attempts = 0;
 			frame = Graphics::FrameCount();
 		}
-		// Only prepare a hidden Game view during an active graphics frame.
+		// Only prepare a private camera view during an active graphics frame.
 		if (preview == Preview::Requested && error.empty() && Graphics::Recording())
 		{
 			try
 			{
-				auto view = editor.ember->chats.editor.simulation(id);
+				Ember::Json view;
+				if (sources == Ember::Access::Game && !liveOnly) view = editor.ember->chatSession.editor.simulation(id);
 				if (!view.is_null())
 				{
 					sources |= Ember::Access::Code | Ember::Access::Hierarchy | Ember::Access::Inspector | Ember::Access::Console;
 					if (sources & ~allowed) throw std::runtime_error("Background Play access was revoked.");
-					DrawSimulation(view);
 				}
-				else preview = Preview::Camera;
+				if (liveOnly) preview = Preview::Camera;
+				else DrawPreview(view);
 			}
 			catch (...)
 			{
@@ -273,7 +401,7 @@ struct EmberCapture
 				if (!file.asset.empty() && file.sourceWindows)
 				{
 					auto path = vault.resolve(file.asset);
-					for (auto& entry : library.grid)
+					for (auto& entry : library.VisibleEntries())
 					{
 						if (entry.Path() == path) sources |= file.sourceWindows;
 					}
@@ -283,15 +411,11 @@ struct EmberCapture
 		else if (sources == Access::Chat)
 		{
 			auto& panel = *editor.ember;
-			if (&panel.chats.Current() != &chat || panel.browser.visible || !chat.draft.empty() || !chat.attached.empty())
+			if (&panel.chatSession.Current() != &chat || panel.browser.visible || !chat.draft.empty() || !chat.attached.empty())
 			{
 				throw std::runtime_error("Capture blocked. Close the Vault and clear unsent drafts before capturing this chat.");
 			}
-			for (auto& other : panel.chats.All())
-			{
-				inspect(other.title);
-				if (other.task) inspect(other.task->title);
-			}
+			inspect(chat.title);
 			if (chat.task)
 			{
 				sources |= chat.task->required;
@@ -323,72 +447,119 @@ struct EmberCapture
 		}
 	}
 
-	Ember::Picture Inspection(Ember::Conversation& chat, Graphics::Handle texture = 0)
+	Ember::Picture RenderPanel(Ember::Conversation& chat)
 	{
 		using namespace Ember;
-		auto& api = editor.ember->chats.editor;
-		std::string body;
-		auto read = [&](const char* command)
+		const auto panel = WindowBit(target->name);
+		auto& view = editor.perspectives[owner];
+		InspectionFrame frame;
+		std::unique_ptr<Window> copy;
+		EditorHierarchy hierarchy;
+		switch (panel)
 		{
-			Ember::Step step{command, Json::object(), WindowBit(target->name)};
-			step.actor = owner;
-			return api.execute(step);
-		};
-		switch (WindowBit(target->name))
-		{
-			case Access::Game:
-			case Access::Scene: break;
 			case Access::Hierarchy:
-				for (auto& row : read("hierarchy"))
-				{
-					body += row.at("name").get<std::string>() + "\n";
-				}
+			{
+				auto tree = std::make_unique<WindowHierarchy>();
+				tree->Start();
+				hierarchy = *tree->tree;
+				tree->tree = &hierarchy;
+				auto* selected = SceneProperties::Instance()->GetSelectedGO();
+				if (selected) tree->previous = selected->uuid;
+				copy = std::move(tree);
 				break;
+			}
 			case Access::Inspector:
 			{
-				auto id = editor.perspectives[owner].selected;
-				if (id.empty()) body = "No object selected by Ember";
-				else body = api.execute({"inspect", {{"object", id}}, Access::Inspector}).dump(2);
+				auto inspector = std::make_unique<WindowInspector>(editor.projectSettings->settings.game);
+				inspector->Start();
+				if (!userView && !view.selected.empty())
+				{
+					inspector->previewObject = Scripts::Find(editor.app->scene->Authored(), view.selected);
+					if (!inspector->previewObject) throw std::runtime_error("The inspected object no longer exists.");
+				}
+				copy = std::move(inspector);
+				break;
+			}
+			case Access::Code:
+			{
+				auto code = std::make_unique<WindowCodeEditor>(*editor.app);
+				auto& source = *editor.eProps->codeEditor;
+				code->status = source.status;
+				const auto& path = source.activePath;
+				if (auto it = source.tabs.find(path); it != source.tabs.end())
+				{
+					auto& tab = code->tabs.try_emplace(path, it->second.kind).first->second;
+					tab.editor.SetText(it->second.Text());
+					tab.savedText = it->second.savedText;
+					tab.shaderId = it->second.shaderId;
+					tab.view = it->second.view;
+					code->activePath = path;
+				}
+				copy = std::move(code);
 				break;
 			}
 			case Access::Library:
-				for (auto& item : static_cast<WindowLibrary*>(target)->grid)
-				{
-					body += item.Path() + "\n";
-				}
-				break;
-			case Access::Code:
 			{
-				auto& code = *editor.eProps->codeEditor;
-				if (code.tabs.contains(code.activePath)) body = code.activePath + "\n" + code.tabs.at(code.activePath).Text();
-				else
-				{
-					for (auto& row : read("code_list"))
-					{
-						body += row.value("path", "") + "\n";
-					}
-				}
+				auto& source = *static_cast<WindowLibrary*>(target);
+				auto library = std::make_unique<WindowLibrary>(editor.thumbnails);
+				library->inspection = true;
+				library->fsInstance = source.fsInstance;
+				library->resInstance = source.resInstance;
+				library->currentFolder = source.currentFolder;
+				library->search = source.search;
+				library->zoom = source.zoom;
+				copy = std::move(library);
 				break;
 			}
-			case Access::Chat:
-				body = chat.Label();
-				for (auto& turn : chat.turns)
-				{
-					body += "\n" + turn.messages.user + "\n" + turn.messages.assistant;
-				}
-				break;
 			case Access::Console:
-				for (auto& line : read("logs"))
-				{
-					body += line.at("text").get<std::string>() + "\n";
-				}
+			{
+				auto console = std::make_unique<WindowConsole>();
+				console->ownsLogs = false;
+				console->logError = view.errors;
+				console->logAttention = view.warnings;
+				console->logSuccess = view.successes;
+				console->logEngine = view.engine;
+				copy = std::move(console);
 				break;
-			case Access::Configuration: body = read("configuration").dump(2); break;
-			case Access::Project: body = read("project_settings").dump(2); break;
-			case Access::About: body = read("about").dump(2); break;
-			default: throw std::runtime_error("No offscreen view for this panel.");
+			}
+			case Access::Project:
+			{
+				auto project = std::make_unique<WindowProjectSettings>(*editor.app->scene);
+				project->settings = editor.projectSettings->settings;
+				project->loaded = true;
+				copy = std::move(project);
+				break;
+			}
+			case Access::Configuration: copy = std::make_unique<WindowConfiguration>(*editor.ai); break;
+			case Access::About: copy = std::make_unique<WindowAbout>(); break;
+			case Access::Chat:
+			{
+				EmberTranscript transcript;
+				return frame.Draw([&]
+				{
+					ImGui::Begin("Ember");
+					ImGui::TextUnformatted(chat.Label());
+					ImGui::Separator();
+					transcript.Begin();
+					int index = 0;
+					for (const auto& turn : chat.turns)
+					{
+						transcript.Message(index++, true, turn.messages.user);
+						transcript.Message(index++, false, turn.messages.assistant);
+					}
+					transcript.End(false);
+					ImGui::End();
+				});
+			}
+			default: throw std::runtime_error("Unknown private panel.");
 		}
-		if (SensitiveText(body)) throw std::runtime_error("Capture blocked. The panel may contain credentials.");
+		copy->enabled = true;
+		return frame.Draw([&] { copy->Update(); });
+	}
+
+	Ember::Picture Inspection(Graphics::Handle texture)
+	{
+		using namespace Ember;
 		ImDrawData data;
 		data.OwnerViewport = ImGui::GetMainViewport();
 		data.DisplaySize = {800, 560};
@@ -401,9 +572,7 @@ struct EmberCapture
 		list.AddRectFilled({0, 0}, data.DisplaySize, ImGui::GetColorU32(ImGuiCol_WindowBg));
 		list.AddRectFilled({0, 0}, {800, 36}, ImGui::GetColorU32(ImGuiCol_TabSelected));
 		list.AddText({14, 9}, ImGui::GetColorU32(ImGuiCol_Text), (target->name + "    |    Offscreen inspection").c_str());
-		body = body.substr(0, 12000);
-		if (texture) list.AddImage(Graphics::UiTexture(texture), {0, 73}, {800, 523}, {0, 1}, {1, 0});
-		else list.AddText(nullptr, 0, {14, 48}, ImGui::GetColorU32(ImGuiCol_Text), body.c_str(), nullptr, 770);
+		list.AddImage(Graphics::UiTexture(texture), {0, 73}, {800, 523}, {0, 1}, {1, 0});
 		list.PopClipRect();
 		list.PopTexture();
 		data.AddDrawList(&list);
@@ -420,8 +589,8 @@ struct EmberCapture
 		frame = Graphics::FrameCount();
 		try
 		{
-			auto* chat = editor.ember->chats.Find(owner);
-			if (!editor.ai->IsEnabled() || !chat || !chat->Busy())
+			auto* chat = &editor.ember->chatSession.Current();
+			if (!editor.ai->IsEnabled() || chat->id != owner || !chat->Busy())
 			{
 				throw std::runtime_error("Capture cancelled because the active task changed.");
 			}
@@ -438,7 +607,7 @@ struct EmberCapture
 			}
 			if (Ember::WindowBit(target->name) == Ember::Access::Game)
 			{
-				if (visible)
+				if (visible && userView && !clean)
 				{
 					const auto area = static_cast<WindowGame*>(target)->VisibleViewport();
 					if (viewport && (area.GetWidth() <= 0 || area.GetHeight() <= 0))
@@ -451,26 +620,48 @@ struct EmberCapture
 					gameSource = editor.app->scene->Playing() ? "Live Game window during editor Play" : "Live Game window outside editor Play";
 					return;
 				}
-				if (target->enabled && w && w->Appearing) return;
+				if (userView && target->enabled && w && w->Appearing) return;
 				if (preview == Preview::None) preview = Preview::Requested;
 				if (preview == Preview::Requested) return;
-				gameSource = preview == Preview::Simulation ? "Hidden Game, background Play preview" : "Hidden Game, camera preview";
-				gameSource += " without runtime overlays or game gizmos. Cannot verify their visibility.";
+				gameSource = visible ? "Private Game" : "Hidden Game";
+				if (preview == Preview::Simulation)
+				{
+					gameSource += ", isolated Play with authored materials and recorded Game drawings. Interactive handles omitted.";
+				}
+				else gameSource += ", camera preview without runtime overlays.";
 			}
-			if (preview == Preview::Simulation)
+			if (clean && (preview == Preview::Camera || preview == Preview::Simulation))
 			{
-				if (viewport) result.rgba = Graphics::CaptureCamera(clean, result.width, result.height);
-				else result = Inspection(*chat, clean);
+				if (overlay)
+				{
+					ImDrawData data;
+					data.OwnerViewport = ImGui::GetMainViewport();
+					data.DisplaySize = overlaySize;
+					data.FramebufferScale = {width / overlaySize.x, height / overlaySize.y};
+					data.Valid = true;
+					ImDrawList image(ImGui::GetDrawListSharedData());
+					image._ResetForNewFrame();
+					image.PushClipRect({0, 0}, overlaySize);
+					image.AddImage(Graphics::UiTexture(clean), {0, 0}, overlaySize, {0, 1}, {1, 0});
+					image.PopClipRect();
+					data.AddDrawList(&image);
+					if (!overlay->VtxBuffer.empty()) data.AddDrawList(overlay.get());
+					result.width = width;
+					result.height = height;
+					result.rgba = Graphics::CapturePanel(data, width, height);
+				}
+				else if (viewport) result.rgba = Graphics::CaptureCamera(clean, result.width, result.height);
+				else result = Inspection(clean);
 				return;
 			}
-			if (!viewport && visible && !(sources == Ember::Access::Scene && editor.perspectives[owner].camera))
+			if (!viewport && visible && userView)
 			{
 				result = CapturePanel(w);
 				return;
 			}
 			if (!viewport && !(Ember::WindowBit(target->name) & (Ember::Access::Game | Ember::Access::Scene)))
 			{
-				result = Inspection(*chat);
+				result = RenderPanel(*chat);
 				return;
 			}
 			auto* cameras = CameraProperties::Instance();
@@ -499,7 +690,7 @@ struct EmberCapture
 					width = int(renderer->size.x);
 					height = int(renderer->size.y);
 					Graphics::Destroy(clean);
-					perspective = editor.perspectives[owner].camera;
+					perspective = userView ? nullptr : editor.perspectives[owner].camera;
 					renderer->cleanCamera = perspective.get();
 					renderer->cleanSize = renderer->size;
 					clean = renderer->cleanTarget = Graphics::CreateTarget(width, height);
@@ -509,7 +700,7 @@ struct EmberCapture
 			}
 			else throw std::runtime_error("Only Scene and Game support viewport capture.");
 			if (viewport) result.rgba = Graphics::CaptureCamera(texture, result.width, result.height);
-			else result = Inspection(*chat, texture);
+			else result = Inspection(texture);
 		}
 		catch (const std::exception& e)
 		{
@@ -527,5 +718,12 @@ void ModuleEditor::ConnectCapture(Ember::Executor& executor)
 	};
 	executor.cancelCapture = [state](int id) { state->Restore(id); };
 	executor.playing = [this] { return app->scene->Playing(); };
-	app->renderer3D->afterPresent = [state] { state->AfterPresent(); };
+	app->renderer3D->afterPresent = [this, state]
+	{
+		if (state->target && state->detached && !state->userView)
+		{
+			history->WithEmberScene([&] { state->AfterPresent(); });
+		}
+		else state->AfterPresent();
+	};
 }

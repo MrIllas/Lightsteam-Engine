@@ -35,8 +35,7 @@ namespace Ember
 		"Shaders",
 		"Builds",
 		"Editor and Windows",
-		"Images",
-		"Chat and History"};
+		"Images"};
 
 	inline constexpr ApprovalRule approvalRules[] = {
 		{"edit_code", "Revise this task's unsaved edits", approvalCategories[0]},
@@ -64,8 +63,7 @@ namespace Ember
 		{"build", "Export a build to the selected destination", approvalCategories[6]},
 		{"window", "Open, focus or close a window", approvalCategories[7]},
 		{"clear_logs", "Clear the Console", approvalCategories[7]},
-		{"generate_image", "Send an image generation request", approvalCategories[8]},
-		{"delete_chat", "Delete conversations", approvalCategories[9]}};
+		{"generate_image", "Send an image generation request", approvalCategories[8]}};
 
 	struct ApprovalOverride
 	{

@@ -11,6 +11,9 @@
 #include "WindowCodeEditor.h"
 #include "WindowProjectSettings.h"
 #include "EmberChat.h"
+#include "WindowAIChat.h"
+#include "ModuleEditor.h"
+#include "ModuleCamera3D.h"
 #include "ProjectCatalog.h"
 #include "ProjectCreation.h"
 #include "ProjectFolder.h"
@@ -388,6 +391,17 @@ namespace
 	}
 }
 
+struct ProjectHistory::BackgroundScene
+{
+	SceneDocument document;
+	EditorHierarchy hierarchy;
+	Json objects, saved;
+	std::string path, external;
+	uint64_t generation = 0;
+	bool deleted = false;
+	std::optional<std::string> declined;
+};
+
 ProjectHistory* ProjectHistory::current = nullptr;
 
 ProjectHistory::ProjectHistory(Application& application, WindowLibrary& lib, WindowCodeEditor& editor, WindowProjectSettings& project)
@@ -399,6 +413,7 @@ ProjectHistory::ProjectHistory(Application& application, WindowLibrary& lib, Win
 
 ProjectHistory::~ProjectHistory()
 {
+	ReleaseBackground();
 	if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
 	if (current == this) current = nullptr;
 }
@@ -799,6 +814,12 @@ void ProjectHistory::ScenesMoved(const std::map<std::string, std::string>& paths
 void ProjectHistory::Saved(const std::string& path)
 {
 	if (!started || !SceneFormat::IsAssetPath(path)) return;
+	if (ember && (!background || runningBackground) && scene != path)
+	{
+		auto& chat = ember->chatSession.Current();
+		if (ember->Working() && !chat.turns.empty()) chat.turns.back().scenePath = path;
+		if (chat.task && chat.task->generation == app.scene->generation) chat.task->scenePath = path;
+	}
 	if (scene != path)
 	{
 		if (scene.starts_with("untitled-"))
@@ -821,7 +842,7 @@ void ProjectHistory::Saved(const std::string& path)
 	declinedScene.reset();
 	sceneDeleted = false;
 	RememberCursor();
-	RememberScene(path);
+	if (!runningBackground) RememberScene(path);
 	if (!disk.contains(path)) Reload({path});
 	TrackFile(disk, Local(path), false);
 	TrackFile(disk, Local(path + ".meta"), false);
@@ -832,6 +853,7 @@ void ProjectHistory::Saved(const std::string& path)
 
 void ProjectHistory::StoreRecovery()
 {
+	if (runningBackground) return;
 	if (!recovery.is_null() || closing) return;
 	if (!Dirty() && drafts.empty())
 	{
@@ -937,7 +959,7 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	if (step.action == "procedure" || ImGui::IsAnyItemActive()) Capture(true);
 	actor = chat.id;
 	action = step.action;
-	taskId = std::to_string(first);
+	taskId = std::to_string(chat.archiveNumber) + "/" + std::to_string(first);
 	taskLabel = chat.task ? chat.task->title : step.action;
 	if (!chat.task && step.args.contains("path") && step.args.at("path").is_string())
 	{
@@ -1166,7 +1188,11 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	library.box = {};
 	library.grid.clear();
 	library.gridDirty = true;
-	library.ClearSelection();
+	if (actor)
+	{
+		std::erase_if(library.selected, [](const auto& path) { return !fs::exists(Local(path)); });
+	}
+	else library.ClearSelection();
 	auto rows = render ? Scripts::Snapshot(app.scene->Authored()) : Json{};
 	if (render)
 	{
@@ -1740,7 +1766,7 @@ void ProjectHistory::Request(int chat, bool redo)
 {
 	Perform([&]
 	{
-		Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play or pause Ember before using history.");
+		Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before using history.");
 		auto group = Next(chat, redo);
 		if (!group) return;
 		for (auto& c : group->at("changes"))
@@ -1755,8 +1781,7 @@ void ProjectHistory::Request(int chat, bool redo)
 					Check(!Dirty(), "Save the current scene before switching.");
 					Check(Next(chat, redo) && Next(chat, redo)->at("id") == id, "History changed. Try again.");
 					Local(path);
-					if (!app.scene->LoadScene(path)) throw std::runtime_error(app.scene->LastError());
-					ResetScene();
+					OpenTarget(path);
 					Replay(chat, redo);
 				});
 				return;
@@ -2044,6 +2069,10 @@ void ProjectHistory::RevertCursor(const std::string& path)
 
 void ProjectHistory::Discard()
 {
+	if (ember && !background && (ember->Working() || ember->chatSession.Current().task))
+	{
+		ember->chatSession.InvalidateScene();
+	}
 	if (Dirty())
 	{
 		RevertCursor(scene);
@@ -2065,6 +2094,153 @@ void ProjectHistory::SaveCurrent()
 	else if (!app.scene->SaveScene(scene)) Fail(app.scene->LastError());
 }
 
+void ProjectHistory::ConnectEmber(WindowAIChat& window)
+{
+	ember = &window;
+}
+
+bool ProjectHistory::Detached() const
+{
+	return runningBackground;
+}
+
+bool ProjectHistory::Switching() const
+{
+	return switching;
+}
+
+void ProjectHistory::ExchangeScene()
+{
+	auto& other = *background;
+	app.scene->Exchange(other.document);
+	std::swap(EditorProperties::Instance()->hierarchy, other.hierarchy);
+	std::swap(generation, other.generation);
+	std::swap(scene, other.path);
+	std::swap(objects, other.objects);
+	std::swap(saved, other.saved);
+	std::swap(externalScene, other.external);
+	std::swap(sceneDeleted, other.deleted);
+	std::swap(declinedScene, other.declined);
+}
+
+void ProjectHistory::ReleaseBackground()
+{
+	if (!background) return;
+	auto* cameras = CameraProperties::Instance();
+	std::swap(cameras->gameCameras, background->document.cameras);
+	std::swap(cameras->mainCameraId, background->document.mainCamera);
+	delete background->document.root;
+	std::swap(cameras->gameCameras, background->document.cameras);
+	std::swap(cameras->mainCameraId, background->document.mainCamera);
+	background.reset();
+}
+
+void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
+{
+	if (!background || runningBackground)
+	{
+		operation();
+		return;
+	}
+	if (app.scene->Playing() || app.scene->editingPrefab || switching) return;
+	runningBackground = true;
+	ExchangeScene();
+	try
+	{
+		operation();
+	}
+	catch (...)
+	{
+		ExchangeScene();
+		runningBackground = false;
+		throw;
+	}
+	ExchangeScene();
+	runningBackground = false;
+}
+
+void ProjectHistory::PollEmber()
+{
+	if (!ember || switching || app.scene->editingPrefab) return;
+	auto& session = ember->chatSession;
+	auto& chat = session.Current();
+	if (!background)
+	{
+		session.workingScene.clear();
+		session.RunQueued();
+		ember->Poll();
+		return;
+	}
+	if (app.scene->Playing()) return;
+	session.workingScene = background->path;
+	if (chat.Busy() || session.resumeRequested || session.dispatchRequested)
+	{
+		WithEmberScene([this] { ember->Poll(); });
+	}
+	if (!chat.queuedMessage.empty() && chat.queuedScene == background->path)
+	{
+		WithEmberScene([&] { session.RunQueued(); });
+	}
+	if (chat.Busy() || chat.task || chat.Waiting()) return;
+	if (background->objects != background->saved)
+	{
+		if (!chat.turns.empty())
+		{
+			auto& turn = chat.turns.back();
+			auto& plan = turn.plan;
+			if (turn.error.empty() && (plan.steps.empty() || plan.steps.back().action != "save_scene"))
+			{
+				plan.steps.push_back({"save_scene", Ember::Json::object(), Ember::Access::Scene});
+				plan.required |= Ember::Access::Scene;
+				plan.followUp = false;
+			}
+		}
+		return;
+	}
+	ReleaseBackground();
+	session.workingScene.clear();
+}
+
+void ProjectHistory::OpenTarget(const std::string& path)
+{
+	if (background && background->path == path)
+	{
+		const auto next = app.scene->generation + 1;
+		ExchangeScene();
+		app.scene->generation = generation = next;
+		ReleaseBackground();
+		ember->chatSession.workingScene.clear();
+		RememberScene(path);
+		return;
+	}
+	const bool active = ember && !background && (ember->Working() || ember->chatSession.Current().task);
+	if (active && path == scene) return;
+	const bool retain = active && !app.scene->CurrentPath().empty();
+	if (retain)
+	{
+		background = std::make_unique<BackgroundScene>();
+		background->document.generation = app.scene->generation;
+		ExchangeScene();
+	}
+	try
+	{
+		if (path.empty()) app.scene->NewScene();
+		else if (!app.scene->LoadScene(path)) throw std::runtime_error(app.scene->LastError());
+	}
+	catch (...)
+	{
+		if (retain)
+		{
+			ExchangeScene();
+			ReleaseBackground();
+		}
+		throw;
+	}
+	if (retain) ember->chatSession.workingScene = background->path;
+	else if (active) ember->chatSession.InvalidateScene();
+	ResetScene();
+}
+
 void ProjectHistory::Switch(std::string path)
 {
 	if (app.scene->Playing() || app.scene->Locked()) return;
@@ -2084,15 +2260,18 @@ void ProjectHistory::ResumeSwitch()
 		app.StopEngine();
 		return;
 	}
-	if (target.empty()) app.scene->NewScene();
-	else if (!app.scene->LoadScene(target)) throw std::runtime_error(app.scene->LastError());
-	ResetScene();
+	OpenTarget(target);
 	Log(target.empty() ? "New scene" : "Open scene", scene);
 	StoreRecovery();
 }
 
 bool ProjectHistory::Quit()
 {
+	if (background && background->objects != background->saved)
+	{
+		Fail("Finish saving or reopen " + background->path + " before closing the project.");
+		return false;
+	}
 	if (app.scene->editingPrefab)
 	{
 		Fail("Return from prefab editing with Back in the top toolbar before quitting.");

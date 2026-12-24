@@ -32,7 +32,7 @@ namespace Ember
 					if (s.compilationFailed) steps.back()["compilationFailed"] = true;
 					if (s.checkFailed) steps.back()["checkFailed"] = true;
 				}
-				Json row = {{"user", t.messages.user}, {"assistant", t.messages.assistant}, {"error", t.error},
+				Json row = {{"selectedObject", t.selectedObject}, {"scene", t.scenePath}, {"user", t.messages.user}, {"assistant", t.messages.assistant}, {"error", t.error},
 					{"sent", t.sent}, {"elapsed", t.elapsedMs}, {"modelName", t.modelName}, {"effort", t.effort},
 					{"attached", t.attached}, {"generated", t.generated}, {"required", t.plan.required}, {"steps", steps},
 					{"image", bool(t.image)}, {"interrupted", t.interrupted || (chat.Busy() && &t == &chat.turns.back())}};
@@ -69,8 +69,13 @@ namespace Ember
 				Optional(row, "firstText", t.firstTextMs);
 				turns.push_back(std::move(row));
 			}
-			Json data = {{"id", chat.id}, {"title", chat.title}, {"draft", chat.draft}, {"pinned", chat.pinned},
+			Json data = {{"title", chat.title}, {"draft", chat.draft}, {"archiveNumber", chat.archiveNumber},
 				{"attached", chat.attached}, {"turns", turns}, {"elapsed", chat.elapsedMs}, {"partial", chat.partialUsage}};
+			if (!chat.queuedMessage.empty())
+			{
+				data["queue"] = {{"scene", chat.queuedScene}, {"message", chat.queuedMessage},
+					{"object", chat.queuedObject}, {"attachments", chat.queuedAttachments}};
+			}
 			if (!chat.mentions.empty()) data["mentions"] = chat.mentions;
 			if (chat.task) data["task"] = SaveChecklist(*chat.task);
 			Optional(data, "tokens", chat.tokens);
@@ -92,12 +97,17 @@ namespace Ember
 		}
 		void Restore(Conversation& c, const Json& data, const ImageOptions& image)
 		{
-			c.id = data.at("id");
 			c.title = data.at("title");
 			c.draft = data.at("draft");
 			c.mentions = data.value("mentions", Mentions{});
-			c.pinned = data.at("pinned");
+			c.archiveNumber = data.at("archiveNumber");
 			c.attached = data.at("attached").get<FileIds>();
+			if (data.contains("queue"))
+			{
+				const auto& pending = data.at("queue");
+				c.draft = pending.at("message").get<std::string>() + "\n" + c.draft;
+				for (const auto& id : pending.at("attachments")) c.attached.push_back(id.get<std::string>());
+			}
 			c.elapsedMs = data.at("elapsed");
 			c.partialUsage = data.at("partial");
 			Load(data, "tokens", c.tokens);
@@ -118,6 +128,8 @@ namespace Ember
 			for (auto& row : data.at("turns"))
 			{
 				auto& t = c.turns.emplace_back();
+				t.selectedObject = row.at("selectedObject");
+				t.scenePath = row.at("scene");
 				t.messages = {row.at("user"), row.at("assistant")};
 				t.error = row.at("error");
 				t.sent = row.at("sent");
@@ -129,7 +141,7 @@ namespace Ember
 				t.generated = row.at("generated").get<FileIds>();
 				t.plan.required = row.at("required");
 				t.requests = row.value("requests", 0);
-				t.plan.autoTesting = row.value("autoTesting", true);
+				t.plan.autoTesting = row.value("autoTesting", false);
 				t.editorUs = row.value("editorUs", uint64_t{});
 				t.proceduralActions = row.value("proceduralActions", size_t{});
 				t.skills = row.value("skills", SkillPins{});
@@ -150,8 +162,7 @@ namespace Ember
 				Load(row, "reasoning", t.usage.reasoning);
 				Load(row, "total", t.usage.reportedTotal);
 				Load(row, "cost", t.cost);
-				// Chats saved before prices were recorded cannot be priced later.
-				t.unpriced = row.value("unpriced", t.requests > 0 || t.usage.Total().has_value());
+				t.unpriced = row.at("unpriced");
 				Load(row, "firstText", t.firstTextMs);
 				if (row.at("image").get<bool>()) t.image = image;
 				for (auto& item : row.at("steps"))
@@ -182,21 +193,17 @@ namespace Ember
 		}
 	}
 
-	void Chats::OpenVault(const fs::path& project)
+	void ChatSession::OpenVault(const fs::path& project)
 	try
 	{
-		for (auto& chat : threads)
-		{
-			chat.access = {};
-		}
+		session = Conversation{};
 		if (fs::exists(project / "project.lightsteam")) ai.skills.SetProject(fs::absolute(project));
 		auto state = vault.Open(project);
 		ai.OpenUsage(vault.root / "usage.json");
-		std::list<Conversation> loaded;
-		std::set<int> ids;
-		for (const auto& data : state["chats"])
+		if (state.contains("conversation"))
 		{
-			auto& chat = loaded.emplace_back();
+			auto& data = state.at("conversation");
+			Conversation chat;
 			Restore(chat, data, ai.GetImages());
 			for (auto& shot : data.value("screenshots", Json::array()))
 			{
@@ -207,30 +214,25 @@ namespace Ember
 					chat.recentCaptures.push_back({{}, file->second.sourceWindows, true, window, file->first});
 				}
 			}
-			if (chat.id <= 0 || chat.id >= INT_MAX || !ids.insert(chat.id).second) throw std::runtime_error("Invalid chat ID.");
-			nextId = std::max(nextId, chat.id + 1);
+			if (chat.id != 1) throw std::runtime_error("Invalid session.");
+			session = std::move(chat);
 		}
-		if (!loaded.empty()) threads.swap(loaded);
 	}
 	catch (...)
 	{
 		vault.root.clear();
 		vault.files.clear();
-		vault.error = "Cannot open Ember's Vault. Existing data was preserved. Check vault.json and file access.";
+		vault.error = "Cannot open Ember's Vault. Existing data was preserved. Check session.json and file access.";
 		ReportFailure("Opening Vault", vault.error);
 	}
 
-	bool Chats::SaveVault()
+	bool ChatSession::SaveVault()
 	{
 		if (!vault.Enabled()) return false;
+		if (sendingQueued) return true;
 		try
 		{
-			Json chats = Json::array();
-			for (auto& chat : threads)
-			{
-				chats.push_back(Snapshot(chat));
-			}
-			vault.Save({{"chats", std::move(chats)}});
+			vault.Save({{"conversation", Snapshot(session)}});
 			nextSave = std::chrono::steady_clock::now() + std::chrono::seconds(1);
 			return true;
 		}
@@ -244,10 +246,37 @@ namespace Ember
 		}
 	}
 
+	bool ChatSession::ArchiveConversation()
+	{
+		if (!vault.Enabled() || !workingScene.empty() || !session.queuedMessage.empty() || session.Busy() || session.task || session.Waiting()) return false;
+		try
+		{
+			Conversation fresh;
+			fresh.archiveNumber = session.archiveNumber + 1;
+			auto data = Snapshot(session);
+			Json names = Json::object();
+			for (auto& [id, file] : vault.files)
+			{
+				if (session.References(id)) names[id] = file.name;
+			}
+			data["files"] = std::move(names);
+			vault.StoreArchive(data);
+			vault.Save({{"conversation", Snapshot(fresh)}});
+			session = std::move(fresh);
+			if (editor.cancelWork) editor.cancelWork(session.id);
+			return true;
+		}
+		catch (const std::exception&)
+		{
+			vault.error = "Unable to write and verify the archive or reset the session. Your conversation is unchanged.";
+			return false;
+		}
+	}
+
 	bool Conversation::References(const std::string& id) const
 	{
 		if (task && std::ranges::contains(task->queuedFiles, id)) return true;
-		if (std::ranges::contains(attached, id)) return true;
+		if (std::ranges::contains(attached, id) || std::ranges::contains(queuedAttachments, id)) return true;
 		return std::ranges::any_of(turns, [&](auto& t)
 		{
 			return std::ranges::contains(t.attached, id) || std::ranges::contains(t.generated, id);
@@ -263,7 +292,7 @@ namespace Ember
 		});
 	}
 
-	void Chats::Attach(const fs::path& source)
+	void ChatSession::Attach(const fs::path& source)
 	{
 		auto& item = vault.Attach(source);
 		auto& ids = Current().attached;
@@ -271,7 +300,7 @@ namespace Ember
 		SaveVault();
 	}
 
-	File& Chats::Deliver(Conversation& chat, Turn& turn, const std::string& name, const std::string& bytes)
+	File& ChatSession::Deliver(Conversation& chat, Turn& turn, const std::string& name, const std::string& bytes)
 	{
 		std::string family;
 		for (auto& t : chat.turns)
@@ -288,7 +317,7 @@ namespace Ember
 		return file;
 	}
 
-	void Chats::Transfer(const std::string& id, const std::string& target)
+	void ChatSession::Transfer(const std::string& id, const std::string& target)
 	{
 		auto& file = vault.ById(id);
 		if (!vault.transfer || !file.asset.empty() || !Importable(file.name) || Extension(target) != Extension(file.name))
@@ -311,7 +340,7 @@ namespace Ember
 		fs::remove(original.parent_path(), ec);
 	}
 
-	void Chats::ValidateFiles(Conversation& chat, size_t first)
+	void ChatSession::ValidateFiles(Conversation& chat, size_t first)
 	{
 		auto& plan = chat.turns.back().plan;
 		for (size_t i = first; i < plan.steps.size(); ++i)
@@ -331,10 +360,57 @@ namespace Ember
 		}
 	}
 
-	Json Chats::FileAction(Conversation& chat, const Step& step)
+	Json ChatSession::FileAction(Conversation& chat, const Step& step)
 	{
 		auto& turn = chat.turns.back();
 		auto& a = step.args;
+		if (step.action == "search_archives" || step.action == "read_archive")
+		{
+			const auto allowed = ai.GetPermissions() | turn.plan.once;
+			const bool search = step.action == "search_archives";
+			Json matches = Json::array();
+			for (const auto& id : vault.Archives())
+			{
+				if (!search && id != a.at("id").get<std::string>()) continue;
+				Json history;
+				try
+				{
+					history = vault.ReadArchive(id);
+				}
+				catch (const std::exception&)
+				{
+					if (search) continue;
+					throw EditorIssue("Archive is unreadable.");
+				}
+				Permissions sources = 0;
+				std::string text;
+				for (const auto& row : history.at("turns"))
+				{
+					auto required = row.at("required").get<Permissions>();
+					if ((required & ~allowed) || SensitiveText(row.dump())) continue;
+					sources |= required;
+					text += "User: " + row.at("user").get<std::string>() + "\nEmber: " + row.at("assistant").get<std::string>() + "\n";
+					for (const auto& item : row.at("steps"))
+					{
+						text += item.at("action").get<std::string>() + ": " + item.at("result").get<std::string>() + "\n";
+					}
+				}
+				if (!search)
+				{
+					auto offset = a.value("offset", size_t{});
+					if (offset > text.size()) throw EditorIssue("Invalid archive offset.");
+					turn.plan.required |= sources;
+					return {{"history", text.substr(offset, 10000)}, {"size", text.size()}};
+				}
+				auto pos = LowerCase(text).find(LowerCase(a.at("query").get<std::string>()));
+				if (pos == text.npos || text.empty()) continue;
+				turn.plan.required |= sources;
+				matches.push_back({{"id", id}, {"excerpt", text.substr(pos > 100 ? pos - 100 : 0, 360)}});
+				if (matches.size() == 20) break;
+			}
+			if (!search) throw EditorIssue("Archive is unavailable.");
+			return matches;
+		}
 		if (step.action == "deliver_file")
 		{
 			auto bytes = a.contains("base64") ? Unbase64(a.at("base64").get<std::string>()) : a.at("text").get<std::string>();

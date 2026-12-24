@@ -2,6 +2,7 @@
 #include "Window.h"
 #include "GameConfig.h"
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 #include <optional>
@@ -9,6 +10,7 @@
 
 class Application;
 class WindowLibrary;
+class WindowAIChat;
 class WindowCodeEditor;
 class WindowProjectSettings;
 namespace Ember
@@ -44,6 +46,11 @@ public:
 	void Delete(const std::vector<std::string>& paths);
 	void SaveCurrent();
 	void Switch(std::string path);
+	void ConnectEmber(WindowAIChat& window);
+	void PollEmber();
+	void WithEmberScene(const std::function<void()>& operation);
+	bool Detached() const;
+	bool Switching() const;
 	bool Quit();
 	void ScenesMoved(const std::map<std::string, std::string>& paths);
 	void Saved(const std::string& path);
@@ -63,6 +70,13 @@ public:
 	std::string error;
 
 private:
+	struct BackgroundScene;
+	std::unique_ptr<BackgroundScene> background;
+	WindowAIChat* ember = nullptr;
+	bool runningBackground = false;
+	void ExchangeScene();
+	void ReleaseBackground();
+	void OpenTarget(const std::string& path);
 	Application& app;
 	WindowLibrary& library;
 	WindowCodeEditor& code;

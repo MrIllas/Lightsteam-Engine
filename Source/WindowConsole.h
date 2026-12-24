@@ -37,6 +37,7 @@ private:
 
 private:
 	Loggs* loggs;
+	bool ownsLogs = true;
 
 	// TODO - Save/Load
 	int lastSize = 0;

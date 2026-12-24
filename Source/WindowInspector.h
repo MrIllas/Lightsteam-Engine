@@ -9,6 +9,8 @@ struct SceneProperties;
 
 class WindowInspector : public Window
 {
+	friend struct EmberCapture;
+	GameObject* previewObject = nullptr;
 public:
 	explicit WindowInspector(const GameConfig& config);
 	~WindowInspector() override;

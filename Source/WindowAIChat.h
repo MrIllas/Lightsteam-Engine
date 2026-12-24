@@ -21,10 +21,9 @@ public:
 	double noticeUntil = 0;
 	std::string notice;
 	void Connect(Ember::Executor editor);
-	Ember::Vault& Vault() { return chats.vault; }
+	Ember::Vault& Vault() { return chatSession.vault; }
 	bool Drop(const char* path, float x, float y) { return enabled && browser.Drop(path, x, y); }
 	void Shutdown();
-	Ember::Json Manage(const Ember::Step& step) { return chats.Manage(step); }
 	void DrawOptions() override;
 
 	void Update() override;
@@ -33,34 +32,22 @@ private:
 	friend void EmberEditorTest(Application&, int);
 	friend struct EmberCapture;
 	friend class ModuleEditor;
+	friend class ProjectHistory;
 	ModuleAI& ai;
-	Ember::Chats chats;
+	Ember::ChatSession chatSession;
 	std::function<void(const std::string&)> openDocs;
-	Ember::Browser browser{chats, ai};
+	Ember::Browser browser{chatSession, ai};
 	std::function<void()> configure;
 	EmberTranscript transcript;
 	ImFont* chatFont = nullptr;
 	EmberComposer composer;
-	std::string search, rename;
-	int shown = 0, editing = 0;
-	bool sidebar = true, focus = false, scroll = false;
-	enum class Dialog
-	{
-		None,
-		Rename,
-		Delete
-	};
-	Dialog pending = Dialog::None;
+	bool focus = false, scroll = false;
 
 	void DrawChat();
-	void DrawHeader(bool compact);
-	void DrawSidebar(bool popup);
+	void DrawHeader();
 	void DrawConversation();
 	void DrawDocs(const Ember::Turn& turn, bool& toggled);
 	void DrawApproval(float height);
-	void DrawDialogs();
-	void ChatMenu(int id);
-	void NewChat();
 
 	static void SetInitialLayout();
 };

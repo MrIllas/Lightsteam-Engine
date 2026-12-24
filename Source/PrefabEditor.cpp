@@ -346,7 +346,7 @@ namespace PrefabEditor
 	{
 		pending = [id](ModuleScene& scene)
 		{
-			Check(!scene.Locked(), "Close the current prefab or pause Ember before opening another prefab.");
+			Check(!scene.Locked(), "Close the current prefab before opening another prefab.");
 			auto path = SourcePath(id);
 			auto original = GameFiles::Read(Writable(path));
 			auto source = Prefabs::Resolve(id);

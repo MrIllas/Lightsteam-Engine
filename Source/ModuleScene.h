@@ -11,8 +11,19 @@ class ComponentCamera;
 class MeshRenderer;
 struct CameraProperties;
 
+struct SceneDocument
+{
+	GameObject* root = nullptr;
+	std::string path;
+	uint64_t generation = 0;
+	std::vector<ComponentCamera*> cameras;
+	int mainCamera = -1;
+	std::vector<std::string> selection;
+};
+
 struct SceneProperties
 {
+	friend class ModuleScene;
 public:
 	GameObject* root = nullptr;
 	std::function<bool(GameObject*)> hidden, locked;
@@ -57,13 +68,13 @@ public:
 	void SaveSettingsData(pugi::xml_node& save) override;
 	void LoadSettingsData(pugi::xml_node& load) override;
 
-	std::function<bool()> sceneLocked;
 	std::function<void(const std::string&)> beforeSave, afterSave;
 	bool LoadSnapshot(const std::string& path, const std::string& content);
 	bool editingPrefab = false;
-	bool Locked() const { return editingPrefab || (sceneLocked && sceneLocked()); }
+	bool Locked() const { return editingPrefab; }
 	uint64_t generation = 1;
 	void NewScene();
+	void Exchange(SceneDocument& document);
 	void RelocateScene(const std::string& from, const std::string& to);
 
 	bool SaveScene(const std::string& path);

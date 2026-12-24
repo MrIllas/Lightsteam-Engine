@@ -114,7 +114,7 @@ namespace Ember
 				word == "a" || word == "the" || word == "window" || word == "windows" || word == "and" || word == "please" ||
 				word == "me" || word == "give" || word == "show" || word == "save" || word == "get" || word == "panel" ||
 				word == "panels" || word == "can" || word == "you" || word == "last" || word == "latest" || word == "previous" ||
-				word == "retrieve" || word == "again" || word == "that" || word == "my" || word == "view") continue;
+				word == "retrieve" || word == "again" || word == "that" || word == "this" || word == "current" || word == "my" || word == "view") continue;
 			if ((word == "code" || word == "project") && i + 1 < tokens.size()) word += " " + tokens[++i];
 			auto panel = std::ranges::find_if(panels, [&](auto& p) { return LowerCase(p.title) == word; });
 			if (panel == std::end(panels)) return false;
@@ -135,6 +135,7 @@ namespace Ember
 			if (!selected || (clean && (selected & ~(Access::Game | Access::Scene)))) return false;
 			for (auto& step : steps)
 			{
+				if (has("my")) step.args["view"] = "user";
 				step.args["mode"] = clean || (!explicitShot && !has("window")) ? "viewport" : "window";
 			}
 		}
@@ -143,7 +144,7 @@ namespace Ember
 		return true;
 	}
 
-	bool Chats::PlanCapture(const Conversation& chat, std::string_view prompt, Plan& plan) const
+	bool ChatSession::PlanCapture(const Conversation& chat, std::string_view prompt, Plan& plan) const
 	{
 		if (!ScreenshotPrompt(prompt, plan, editor.playing && editor.playing())) return false;
 		for (auto& step : plan.steps)
@@ -160,7 +161,7 @@ namespace Ember
 		return true;
 	}
 
-	bool Chats::Capture(Conversation& chat, Step& step)
+	bool ChatSession::Capture(Conversation& chat, Step& step)
 	{
 		auto& turn = chat.turns.back();
 		auto& plan = turn.plan;
@@ -255,7 +256,7 @@ namespace Ember
 		return true;
 	}
 
-	void Chats::FinishCaptures(Conversation& chat)
+	void ChatSession::FinishCaptures(Conversation& chat)
 	{
 		auto& turn = chat.turns.back();
 		FileIds created;

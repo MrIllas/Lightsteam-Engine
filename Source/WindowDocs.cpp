@@ -222,7 +222,7 @@ void WindowDocs::Reader(bool compact)
 		auto action = article.End();
 		if (action.action != EmberTranscript::Action::None && quote)
 		{
-			quote("Lightsteam Docs / " + page.title + "\n" + action.text, action.action == EmberTranscript::Action::Side);
+			quote("Lightsteam Docs / " + page.title + "\n" + action.text);
 		}
 		if (current.page == "index.md")
 		{

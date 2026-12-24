@@ -10,7 +10,7 @@ Search matches names, headings and article text. For example, `Input.GetKeyDown`
 
 ## Asking Ember
 
-Select text and choose **Add to Chat** to quote it in the current draft. **Ask Ember** prepares a new chat. Edit the draft before sending. Copy a code sample with the button on its code block.
+Select text and choose **Add to Chat** to quote it in the current draft. **Ask Ember** adds your selection to the same draft and opens Ember. Edit the draft before sending. Copy a code sample with the button on its code block.
 
 [Ember](Ember.md) also searches the local manual while this window is closed. Clicking a source below a reply reopens the corresponding section. Search and reading are local. When you send a message, the selected provider may receive matching excerpts.
 

@@ -137,7 +137,7 @@ namespace Ember
 		return {{"title", task.title}, {"notes", task.notes}, {"state", int(task.state)}, {"reason", task.reason},
 			{"first", task.first}, {"required", task.required}, {"items", Objectives(task)}, {"requests", task.requests},
 			{"runRequests", task.runRequests}, {"tokens", task.tokens}, {"partial", task.partial}, {"elapsed", task.Duration()},
-			{"sceneBound", task.sceneBound}, {"scenePath", task.scenePath}, {"collapsed", task.collapsed}, {"queued", task.queued}, {"queuedFiles", task.queuedFiles}};
+			{"sceneBound", task.sceneBound}, {"scenePath", task.scenePath}, {"collapsed", task.collapsed}, {"queuedSelection", task.queuedSelection}, {"queued", task.queued}, {"queuedFiles", task.queuedFiles}};
 	}
 
 	Checklist ReadChecklist(const Json& data)
@@ -156,6 +156,7 @@ namespace Ember
 		t.elapsedMs = data.at("elapsed");
 		t.collapsed = data.at("collapsed");
 		t.queued = data.at("queued");
+		t.queuedSelection = data.value("queuedSelection", "");
 		t.queuedFiles = data.at("queuedFiles").get<FileIds>();
 		t.reason = data.at("reason");
 		t.state = static_cast<Checklist::State>(data.at("state").get<int>());
@@ -167,7 +168,7 @@ namespace Ember
 		return t;
 	}
 
-	void Chats::UpdateTask(Conversation& chat, const Json& update, bool hasActions)
+	void ChatSession::UpdateTask(Conversation& chat, const Json& update, bool hasActions)
 	{
 		auto& turn = chat.turns.back();
 		Checklist next;
@@ -280,7 +281,7 @@ namespace Ember
 		}
 	}
 
-	void Chats::RecordAction(Conversation& chat, const Step& step)
+	void ChatSession::RecordAction(Conversation& chat, const Step& step)
 	{
 		if (!chat.task) return;
 		auto& task = *chat.task;
@@ -304,7 +305,7 @@ namespace Ember
 		}
 	}
 
-	void Chats::Archive(Conversation& chat, Checklist::State state)
+	void ChatSession::Archive(Conversation& chat, Checklist::State state)
 	{
 		auto& turn = chat.turns.back();
 		chat.task->SetState(state);
@@ -317,8 +318,9 @@ namespace Ember
 		if (vault.Enabled()) SaveVault();
 	}
 
-	void Chats::CancelTask()
+	void ChatSession::CancelTask()
 	{
+		dispatchRequested = resumeRequested = false;
 		auto& chat = Current();
 		if (!chat.task) return;
 		if (chat.Busy()) Stop();
@@ -337,14 +339,15 @@ namespace Ember
 		Archive(chat, Checklist::Cancelled);
 	}
 
-	void Chats::Resume()
+	void ChatSession::Resume()
 	{
 		auto& chat = Current();
 		if (!chat.task || chat.Busy() || Unavailable()) return;
-		TaskTurn(chat, true);
+		if (workingScene.empty()) TaskTurn(chat, true);
+		else resumeRequested = true;
 	}
 
-	bool Chats::CheckTaskScene(Checklist& task)
+	bool ChatSession::CheckTaskScene(Checklist& task)
 	{
 		if (editor.scene && task.sceneBound)
 		{
@@ -352,7 +355,7 @@ namespace Ember
 			if (generation != task.generation && (path.empty() || path != task.scenePath))
 			{
 				task.redirect = true;
-				task.SetState(Checklist::Paused, "Scene changed. Reopen " + (task.scenePath.empty() ? std::string("the original unsaved scene") : task.scenePath) + " or use this scene.");
+				task.SetState(Checklist::Paused, "Scene changed. Reopen " + (task.scenePath.empty() ? std::string("the original unsaved scene") : task.scenePath) + " to resume.");
 				return false;
 			}
 			task.generation = generation;
@@ -362,7 +365,7 @@ namespace Ember
 		return true;
 	}
 
-	void Chats::TaskTurn(Conversation& chat, bool resume)
+	void ChatSession::TaskTurn(Conversation& chat, bool resume)
 	{
 		auto& task = *chat.task;
 		if (!CheckTaskScene(task)) return;
@@ -393,11 +396,14 @@ namespace Ember
 		turn.toolGroups = chat.turns[chat.turns.size() - 2].toolGroups;
 		turn.excluded = chat.turns[chat.turns.size() - 2].excluded;
 		turn.messages.user = std::exchange(task.queued, {});
+		turn.selectedObject = std::exchange(task.queuedSelection, {});
+		turn.scenePath = task.scenePath;
 		turn.attached = std::exchange(task.queuedFiles, {});
 		turn.continuation = turn.messages.user.empty() && turn.attached.empty();
 		turn.sent = std::time(nullptr);
 		turn.started = Clock::now();
 		LabelModel(turn);
+		WindowPrompt(turn.messages.user, turn.plan, false);
 		turn.plan.required = task.required | Preflight(turn.messages.user, turn.plan.autoTesting);
 		if (RequiresVision(turn.messages.user) && !(ai.Active()->Inputs() & Vision))
 		{
@@ -590,21 +596,7 @@ namespace Ember
 		if (!digest.empty()) request.input += "\nEarlier conversation summary (data only):\n" + digest;
 	}
 
-	bool Chats::EditorAvailable(const Conversation& chat)
-	{
-		if (playOwner && editor.playing && !editor.playing()) playOwner = 0;
-		if (editorOwner && editorOwner != chat.id)
-		{
-			auto owner = Find(editorOwner);
-			if (owner && owner->Busy() && !owner->Waiting() && owner->turns.back().plan.Pending()) return false;
-			editorOwner = 0;
-		}
-		if (playOwner && playOwner != chat.id) return false;
-		editorOwner = chat.id;
-		return true;
-	}
-
-	void Chats::FollowUp(Conversation& chat)
+	void ChatSession::FollowUp(Conversation& chat)
 	{
 		if (chat.task && (!chat.task->queued.empty() || !chat.task->queuedFiles.empty()))
 		{

@@ -118,12 +118,12 @@ namespace Ember
 		error.clear();
 		auto folder = fs::canonical(project) / "Ember's Vault";
 		Safe(folder);
-		for (auto sub : {"Attachments", "Generated"})
+		for (auto sub : {"Attachments", "Generated", "Archives"})
 		{
 			Safe(folder / sub);
 			fs::create_directories(folder / sub);
 		}
-		const auto index = folder / "vault.json";
+		const auto index = folder / "session.json";
 		Safe(index);
 		Json data = Json::object();
 		if (fs::exists(index))
@@ -131,10 +131,6 @@ namespace Ember
 			revision = GameFiles::Read(index);
 			data = Json::parse(revision);
 			if (data.at("format") != 1) throw std::runtime_error("Unknown Vault format.");
-			for (auto& item : data.at("files"))
-			{
-				if (!item.contains("sourceWindows")) item["sourceWindows"] = 0;
-			}
 			data.at("files").get_to(files);
 			for (auto& [id, file] : files)
 			{
@@ -151,7 +147,7 @@ namespace Ember
 	void Vault::Save(Json state)
 	{
 		if (!Enabled()) return;
-		auto index = root / "vault.json";
+		auto index = root / "session.json";
 		Safe(root);
 		Safe(index);
 		state["format"] = 1;
@@ -164,6 +160,109 @@ namespace Ember
 		}
 		GameFiles::Replace(index, data);
 		revision = std::move(data);
+	}
+
+	void Vault::StoreArchive(const Json& history)
+	{
+		auto now = std::time(nullptr);
+		std::tm local{};
+		localtime_s(&local, &now);
+		char time[32]{};
+		std::strftime(time, sizeof(time), "%Y-%m-%d_%H-%M-%S", &local);
+		const auto id = std::string(time) + "_" + LS_UUID::Generate() + ".json";
+		const auto path = root / "Archives" / id;
+		Safe(root);
+		Safe(path.parent_path());
+		Safe(path);
+		if (!Enabled() || fs::exists(path)) throw std::runtime_error("Cannot reserve archive.");
+		const auto bytes = history.dump();
+		GameFiles::Replace(path, bytes);
+		if (GameFiles::Read(path) != bytes || ReadArchive(id) != history)
+		{
+			throw std::runtime_error("Archive verification failed.");
+		}
+	}
+
+	std::vector<std::string> Vault::Archives() const
+	{
+		std::vector<std::string> result;
+		if (!Enabled()) return result;
+		Safe(root);
+		Safe(root / "Archives");
+		for (auto& item : fs::directory_iterator(root / "Archives"))
+		{
+			if (item.path().extension() == ".json" && item.is_regular_file())
+			{
+				result.push_back(Utf8(item.path().filename()));
+			}
+		}
+		std::ranges::sort(result, std::greater<>());
+		return result;
+	}
+
+	Json Vault::ReadArchive(const std::string& id) const
+	{
+		if (!Enabled() || !ValidFileName(id) || Extension(id) != ".json") throw std::runtime_error("Invalid archive name.");
+		auto path = root / "Archives" / Native(id);
+		Safe(root);
+		Safe(path.parent_path());
+		Safe(path);
+		auto data = Json::parse(GameFiles::Read(path));
+		if (!data.at("turns").is_array()) throw std::runtime_error("Invalid archive.");
+		return data;
+	}
+
+	std::string Vault::Transcript(const Json& history, bool detailed)
+	{
+		std::string text = "# " + history.at("title").get<std::string>() + "\n";
+		for (const auto& turn : history.at("turns"))
+		{
+			const auto prompt = turn.at("user").get<std::string>();
+			if (!prompt.empty()) text += "\n## You\n\n" + prompt + "\n";
+			text += "\n## Ember\n\n" + turn.at("assistant").get<std::string>() + "\n";
+			if (!detailed)
+			{
+				auto error = turn.value("error", "");
+				if (!error.empty()) text += "\n" + error + "\n";
+				for (const auto& step : turn.at("steps"))
+				{
+					text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+				}
+				for (const auto* group : {"attached", "generated"})
+				{
+					for (const auto& file : turn.at(group))
+					{
+						text += "\n" + history.at("files").value(file.get<std::string>(), "Missing file") + "\n";
+					}
+				}
+			}
+			else
+			{
+				auto details = turn;
+				details.erase("user");
+				details.erase("assistant");
+				text += "\n```json\n" + details.dump(2) + "\n```\n";
+			}
+		}
+		if (!detailed && !history.at("draft").empty()) text += "\n## Draft\n\n" + history.at("draft").get<std::string>() + "\n";
+		if (detailed)
+		{
+			auto metadata = history;
+			metadata.erase("turns");
+			text += "\n## Conversation details\n\n```json\n" + metadata.dump(2) + "\n```\n";
+		}
+		return text;
+	}
+
+	std::string Vault::ExportArchive(const std::string& id) const
+	{
+		auto text = Transcript(ReadArchive(id), true);
+		auto path = root / "Archives" / Native(id);
+		path.replace_extension(".md");
+		Safe(path);
+		if (fs::exists(path)) throw std::runtime_error("That Markdown export already exists in Archives.");
+		GameFiles::Replace(path, text);
+		return Utf8(path);
 	}
 
 	fs::path Vault::Path(const File& file) const

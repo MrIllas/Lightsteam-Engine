@@ -25,7 +25,7 @@ namespace
 	void TestEmberDiscovery()
 	{
 		using namespace Ember;
-		const auto catalogue = DiscoveryTool({});
+		const auto catalogue = DiscoveryTool({}, true);
 		auto groups = catalogue.parameters.at("properties").at("groups").at("items").at("enum");
 		auto commands = [](const Tool& tool)
 		{
@@ -33,11 +33,11 @@ namespace
 		};
 		ToolGroups all;
 		DiscoverTools(all, {{"groups", groups}});
-		const auto full = PlanTool(all);
+		const auto full = PlanTool(all, true);
 		std::set<std::string> seen;
 		for (const auto& group : all)
 		{
-			const auto tools = PlanTool({group});
+			const auto tools = PlanTool({group}, true);
 			const auto names = commands(tools);
 			if (names.empty()) throw std::runtime_error("Empty Ember tool group " + group);
 			for (const auto& name : names)
@@ -45,7 +45,7 @@ namespace
 				if (!seen.insert(name.get<std::string>()).second) throw std::runtime_error("Duplicate Ember command");
 			}
 		}
-		if (seen.size() != 77 || commands(full).size() != seen.size() || !DiscoveryTool(all).name.empty())
+		if (seen.contains("window") || !seen.contains("read_archive") || !seen.contains("search_archives") || seen.contains("new_chat") || commands(full).size() != seen.size() || !DiscoveryTool(all).name.empty())
 		{
 			throw std::runtime_error("Incomplete Ember discovery catalogue");
 		}
@@ -57,8 +57,24 @@ namespace
 			throw std::runtime_error("Undiscovered Ember command in tool definition");
 		}
 		const auto create = Json::parse(R"({"action":"create_object","args":{"name":"Box"}})");
-		const auto manual = commands(PlanTool(all, false));
-		if (!Preflight("Run Play", true) || Preflight("Run Play", false) ||
+		for (const char* prompt : {"Check Console", "Show me errors", "Take a screenshot of Scene", "Explain how to open Console", "Don't open the Console"})
+		{
+			Plan plan;
+			if (WindowPrompt(prompt, plan) || !plan.windowRequests.empty()) throw std::runtime_error("Unsolicited layout permission.");
+			Json open = {{"action", "window"}, {"args", {{"window", "Console"}, {"open", true}}}};
+			ToolCall call{"", "engine_plan", {{"steps", Json::array({create, open})}, {"windows", Json::array()}, {"follow_up", false}}};
+			try
+			{
+				AppendPlan(plan, {call}, &all);
+				throw std::runtime_error("Unrequested window change accepted.");
+			}
+			catch (const InvalidReply&)
+			{
+				if (!plan.steps.empty()) throw std::runtime_error("Partially accepted an invalid batch.");
+			}
+		}
+		const auto manual = commands(PlanTool(all));
+		if (!Preflight("Run Play", true) || Preflight("Run Play") ||
 			!std::ranges::contains(manual, "compile") || !std::ranges::contains(manual, "screenshot") ||
 			!std::ranges::contains(manual, "logs") || !std::ranges::contains(manual, "publish_scripts"))
 		{
@@ -68,7 +84,6 @@ namespace
 		{
 			if (std::ranges::contains(manual, action)) throw std::runtime_error("Disabled Play command advertised");
 			Plan plan;
-			plan.autoTesting = false;
 			Json command = {{"action", action}, {"args", Json::object()}};
 			ToolCall call{"", "engine_plan", {{"steps", Json::array({create, command})}, {"windows", Json::array()}, {"follow_up", true}}};
 			try
@@ -377,18 +392,62 @@ void EmberEditorTest(Application& app, int frame)
 {
 	using J = Ember::Json;
 	auto& editor = *app.editor;
-	auto& commands = editor.ember->chats.editor;
+	auto& commands = editor.ember->chatSession.editor;
 	auto check = [](bool valid, const char* message)
 	{
 		if (!valid) throw std::runtime_error(message);
 	};
 	if (frame != 3)
 	{
-		auto& chats = editor.ember->chats;
+		auto& chatSession = editor.ember->chatSession;
 		static ImGuiID overlay = 0;
 		static std::map<ImGuiID, ImGuiID> selectedTabs;
 		static ImGuiID initialFocus = 0;
 		static int openedMarkdown = 0;
+		static GameObject* original = nullptr;
+		static GameObject* other = nullptr;
+		const std::string first = "Assets/Scenes/EmberA.sc";
+		if (frame == 136)
+		{
+			auto& chat = chatSession.Current();
+			check(app.scene->Authored() == other && !Scripts::Snapshot(other).dump().contains("Only in A"),
+				"Background edit affected the new scene");
+			check(chat.Waiting() && chat.turns.back().plan.steps.back().action == "save_scene",
+				"Detached scene did not wait for save approval");
+			editor.history->Switch(first);
+			check(app.scene->Authored() == original && chatSession.workingScene.empty() &&
+					Scripts::Snapshot(original).dump().contains("Only in A"), "Scene did not reattach with live changes");
+			chatSession.Approve(true);
+			return;
+		}
+		if (frame == 144)
+		{
+			auto& chat = chatSession.Current();
+			check(!chat.Busy() && chat.turns.back().error.empty() && GameFiles::Read(first).contains("Only in A"),
+				"Background task failed after the user returned");
+			check(editor.ai->SetApprovals({}).empty(), "Failed to reset save approvals");
+			auto& pending = chat.turns.emplace_back();
+			pending.messages.user = "Place another object";
+			pending.scenePath = first;
+			pending.plan.required = Ember::Access::Hierarchy;
+			pending.plan.steps.push_back({"create_object", {{"name", "Save in background"}}, Ember::Access::Hierarchy});
+			editor.history->Switch("");
+			other = app.scene->Authored();
+			chat.draft = "Take a screenshot of this scene";
+			check(chatSession.Send() && chat.queuedMessage == "Take a screenshot of this scene" && chat.queuedScene.empty(),
+				"New scene request did not wait for the previous scene");
+			return;
+		}
+		if (frame == 164)
+		{
+			auto& chat = chatSession.Current();
+			check(!chat.Busy() && chatSession.workingScene.empty() && chat.queuedMessage.empty() &&
+					chat.turns.back().localCapture && !chat.turns.back().generated.empty(), "Queued command did not complete");
+			check(app.scene->Authored() == other && GameFiles::Read(first).contains("Save in background") &&
+					!Scripts::Snapshot(other).dump().contains("Save in background"), "Background save changed the active scene");
+			puts("Verified archive completeness, scene continuity, save approvals and queued work");
+			return;
+		}
 		if (frame == 6)
 		{
 			ImGui::GetIO().AddKeyEvent(ImGuiKey_F1, false);
@@ -404,12 +463,12 @@ void EmberEditorTest(Application& app, int frame)
 			check(restored.attribute("scroll").as_float() == 135.f &&
 					std::string_view(restored.child("Open").attribute("folder").as_string()) == "Editor",
 				"Docs reading position or categories were lost");
-			editor.docs->quote("Inspector selection", true);
-			check(chats.Current().draft.contains("Inspector selection") && !chats.Current().job,
+			editor.docs->quote("Inspector selection");
+			check(chatSession.Current().draft.contains("Inspector selection") && !chatSession.Current().job,
 				"Ask Ember failed to prepare a draft");
-			editor.docs->quote("More details", false);
-			check(chats.Current().draft.contains("Inspector selection") &&
-					chats.Current().draft.contains("More details") && !chats.Current().job,
+			editor.docs->quote("More details");
+			check(chatSession.Current().draft.contains("Inspector selection") &&
+					chatSession.Current().draft.contains("More details") && !chatSession.Current().job,
 				"Add to Chat replaced or sent the draft");
 			auto* docs = ImGui::FindWindowByName("Docs");
 			auto* scene = ImGui::FindWindowByName("Scene");
@@ -452,19 +511,35 @@ void EmberEditorTest(Application& app, int frame)
 			profile.endpoint = Ember::DefaultEndpoint(profile.provider);
 			profile.model = "text-only";
 			check(editor.ai->Save(profile, {}, false, true).empty() && editor.ai->Enable(true).empty(), "Offline setup failed");
-			chats.Sync();
+			chatSession.Sync();
 			editor.ember->browser.visible = false;
-			chats.Current().draft = "Take screenshots of the Scene, Hierarchy, Code Editor, Inspector, Game, Console, Library, Configuration, Project Settings, About and Ember windows";
-			check(chats.Send() && !chats.Current().job && chats.Current().turns.back().plan.blocked, "Screenshot preflight missing");
-			chats.Grant(false);
-			check(app.scene->Locked(), "Active Ember conversation did not lock scene switching");
-			auto generation = app.scene->generation;
-			app.scene->NewScene();
-			check(generation == app.scene->generation, "New Scene bypassed the lock");
+			chatSession.Current().draft = "Take screenshots of the Scene, Hierarchy, Code Editor, Inspector, Game, Console, Library, Configuration, Project Settings, About and Ember windows";
+			check(chatSession.Send() && !chatSession.Current().job && chatSession.Current().turns.back().plan.blocked, "Screenshot preflight missing");
+			chatSession.Grant(false);
+			check(!app.scene->Locked(), "Ember unexpectedly blocked scene switching");
 			return;
 		}
-		auto& chat = chats.Current();
+		auto& chat = chatSession.Current();
 		auto& turn = chat.turns.back();
+		if (frame == 102)
+		{
+			ImGui::RemoveContextHook(ImGui::GetCurrentContext(), overlay);
+			check(!chat.Busy() && turn.error.empty() && turn.generated.size() == 1, "Private Game inspection did not finish");
+			const auto& file = chatSession.vault.ById(turn.generated.front());
+			check((file.sourceWindows & Ember::Access::Code) && turn.plan.steps.front().result.contains("Private Game"),
+				"Game verification accidentally captured the user's Play session");
+			auto pic = Ember::LoadPicture(chatSession.vault.Path(file));
+			auto center = (size_t(pic.height / 2) * pic.width + pic.width / 2) * 4;
+			check(pic.rgba.at(center) != 255 || pic.rgba.at(center + 1) != 0 || pic.rgba.at(center + 2) != 255,
+				"The live Game overlay leaked into the private preview");
+			check(app.scene->Playing(), "Private inspection stopped the user's Play session");
+			puts("Verified private Game rendering while the live Game is visible");
+			commands.execute({"stop", J::object()});
+			chat.draft = "Take a screenshot of Ember";
+			check(chatSession.Send() && chat.turns.back().plan.blocked == Ember::Access::Chat, "Expected Ember permission");
+			chatSession.Grant(false);
+			return;
+		}
 		if (frame == 110)
 		{
 			openedMarkdown = ImGui::GetFrameCount();
@@ -473,7 +548,7 @@ void EmberEditorTest(Application& app, int frame)
 				"Ember capture leaked a previously authorized panel");
 			printf("Verified revoked permissions inside Ember\n");
 			chat.draft = "Takea  screenshot of the game scene";
-			check(chats.Send() && !chat.job, "Edit mode screenshot used a provider");
+			check(chatSession.Send() && !chat.job, "Edit mode screenshot used a provider");
 			return;
 		}
 		if (!turn.error.empty()) throw std::runtime_error(turn.error);
@@ -499,22 +574,26 @@ void EmberEditorTest(Application& app, int frame)
 					"Markdown split preview did not render");
 				EditorProperties::Instance()->codeEditor->OpenDocument("Assets/Tests/Notes.TXT");
 				chat.draft = "show me the screenshot";
-				check(chats.Send() && !chat.job, "Screenshot replay used a provider");
+				check(chatSession.Send() && !chat.job, "Screenshot replay used a provider");
 			}
 			else
 			{
-				ImGui::RemoveContextHook(ImGui::GetCurrentContext(), overlay);
-				auto& file = chats.vault.ById(turn.generated.front());
+				auto& file = chatSession.vault.ById(turn.generated.front());
 				check(file.sourceWindows == Ember::Access::Game && turn.plan.steps.front().result.contains("Live Game"),
 					"Visible Game was replaced by the background preview");
-				auto pic = Ember::LoadPicture(chats.vault.Path(file));
+				auto pic = Ember::LoadPicture(chatSession.vault.Path(file));
 				auto center = (size_t(pic.height / 2) * pic.width + pic.width / 2) * 4;
 				check(pic.rgba.at(center) == 255 && pic.rgba.at(center + 1) == 0 && pic.rgba.at(center + 2) == 255,
 					"Game viewport lost its overlay");
-				commands.execute({"stop", J::object()});
-				chat.draft = "Take a screenshot of Ember";
-				check(chats.Send() && chat.turns.back().plan.blocked == Ember::Access::Chat, "Expected Ember permission");
-				chats.Grant(false);
+				Ember::Step isolated{"play", {{"frames", 2}}};
+				J background;
+				while (!commands.background(chat.id, isolated, background))
+				{
+					SDL_Delay(5);
+				}
+				chat.draft = "Take a clean screenshot of Game";
+				check(chatSession.Send() && !chat.job, "Private capture used a provider");
+				chat.turns.back().plan.steps.front().args["view"] = "private";
 			}
 			return;
 		}
@@ -532,13 +611,38 @@ void EmberEditorTest(Application& app, int frame)
 					turn.plan.steps.front().action == "show_screenshot",
 				"Screenshot replay did not use the original file");
 			printf("Verified game scene routing during Play and editing, and local screenshot replay\n");
+			const auto referenced = turn.generated.front();
+			const auto file = chatSession.vault.Path(chatSession.vault.ById(referenced));
+			const auto count = chat.turns.size();
+			chat.draft = "Keep this draft";
+			check(chatSession.ArchiveConversation(), "Could not archive the conversation");
+			const auto archives = chatSession.vault.Archives();
+			check(archives.size() == 1 && chat.turns.empty() && chat.draft.empty(), "Archive did not reset the conversation");
+			const auto archive = chatSession.vault.ReadArchive(archives.front());
+			check(archive.at("turns").size() == count && archive.at("draft") == "Keep this draft" &&
+					archive.at("files").contains(referenced) && std::filesystem::exists(file), "Archive lost history or removed a file");
+
+			check(app.scene->SaveScene(first), "Could not prepare the first scene");
+			Ember::Approvals ask;
+			ask.overrides["save_scene"] = {Ember::Policy::Ask, true};
+			check(editor.ai->SetApprovals(ask).empty(), "Could not require save approval");
+			original = app.scene->Authored();
+			auto& pending = chat.turns.emplace_back();
+			pending.messages.user = "Place an object";
+			pending.scenePath = first;
+			pending.plan.required = Ember::Access::Hierarchy;
+			pending.plan.steps.push_back({"create_object", {{"name", "Only in A"}}, Ember::Access::Hierarchy});
+			check(!chatSession.ArchiveConversation(), "Archived a busy conversation");
+			editor.history->Switch("");
+			other = app.scene->Authored();
+			check(other != original && chatSession.workingScene == first, "A scene switch replaced Ember's work");
 			return;
 		}
 		check(turn.generated.size() == (frame == 68 ? 11 : 2), "Incomplete screenshot batch");
 		for (auto& id : turn.generated)
 		{
-			auto& file = chats.vault.ById(id);
-			auto pic = Ember::LoadPicture(chats.vault.Path(file));
+			auto& file = chatSession.vault.ById(id);
+			auto pic = Ember::LoadPicture(chatSession.vault.Path(file));
 			check(file.sourceWindows && pic.width > 10 && pic.height > 10, "Invalid screenshot dimensions or access");
 			if (frame == 68)
 			{
@@ -580,15 +684,18 @@ void EmberEditorTest(Application& app, int frame)
 			{
 				SDL_Delay(5);
 			}
-			check(commands.simulation(chat.id).contains("camera"), "Missing simulation camera");
+			const auto preview = commands.simulation(chat.id);
+			check(preview.contains("camera"), "Missing simulation camera");
+			check(preview.contains("drawings") && Ember::Unbase64(preview.at("drawings").get<std::string>()).contains("Private HUD"),
+				"Missing private Game drawings");
 			editor.PanelByTitle("Game")->enabled = false;
 			chat.draft = "Take clean screenshots of the Scene and Game viewports";
-			check(chats.Send() && !chat.job, "Viewport capture used the provider");
+			check(chatSession.Send() && !chat.job, "Viewport capture used the provider");
 		}
 		else
 		{
 			auto state = commands.execute({"game_state", J::object()});
-			check(chats.vault.ById(turn.generated.back()).sourceWindows & Ember::Access::Code,
+			check(chatSession.vault.ById(turn.generated.back()).sourceWindows & Ember::Access::Code,
 				"The background Game screenshot did not retain the simulation permissions");
 			check(state.at("playing") && !state.at("paused") && state.at("frame") > 0, "Capture interrupted gameplay");
 			check(turn.plan.steps.back().result.contains("Hidden Game"), "Missing hidden Game preview warning");
@@ -612,7 +719,7 @@ void EmberEditorTest(Application& app, int frame)
 			overlay = ImGui::AddContextHook(ImGui::GetCurrentContext(), &marker);
 			printf("Verified capture during Play\n");
 			chat.draft = "Takea  screenshot of the game scene";
-			check(chats.Send() && !chat.job, "Play screenshot used a provider");
+			check(chatSession.Send() && !chat.job, "Play screenshot used a provider");
 		}
 		return;
 	}
@@ -673,6 +780,13 @@ void EmberEditorTest(Application& app, int frame)
 	auto command = [&](std::string action, J args)
 	{
 		Ember::Plan plan;
+		plan.autoTesting = true;
+		if (action == "window")
+		{
+			const std::string verb = args.at("open").get<bool>() ? "Open " : "Close ";
+			check(Ember::WindowPrompt(verb + args.at("window").get<std::string>(), plan), "Missing local command");
+			return plan.steps.front();
+		}
 		J step = {{"action", action}, {"args", args}};
 		Ember::AppendPlan(plan, {{"id", "engine_plan", {{"steps", J::array({step})}, {"windows", J::array()}, {"follow_up", false}}}});
 		return plan.steps.front();
@@ -743,6 +857,7 @@ void EmberEditorTest(Application& app, int frame)
 	run("create_script", {{"path", file}});
 	auto doc = run("read_code", {{"path", file}});
 	run("edit_code", {{"path", file}, {"revision", doc.at("revision")}, {"text", "using Lightsteam; public class Probe : Behaviour { "
+																				 "public override void OnDrawGameGizmos() { Gizmos.DrawText(new Vector2(8,8), \"Private HUD\"); } "
 																				 "public override void Update() { transform.Rotate(Vector3.Up * 5); } }"}});
 	auto save = command("save_code", {{"path", file}});
 	check(!commands.review(save).empty(), "Missing script save confirmation");
@@ -1101,7 +1216,7 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	puts("Verified Ember physics components, settings and background simulation");
 	puts("Asset paths, resource IDs, unknown assets and ambiguous models passed");
-	auto& chats = editor.ember->chats;
+	auto& chatSession = editor.ember->chatSession;
 	namespace fs = std::filesystem;
 	check(fs::exists("AGENTS.md"), "Missing project instructions file");
 	auto defaults = GameFiles::Binaries() / "Resources/Defaults/skills";
@@ -1122,12 +1237,12 @@ void EmberEditorTest(Application& app, int frame)
 	check(GameFiles::Read(included / "Ember's Vault" / "marker.txt") == "test" &&
 			!fs::exists(excluded / "Ember's Vault" / "marker.txt"),
 		"Project Vault duplication option failed.");
-	auto& vault = chats.vault;
+	auto& vault = chatSession.vault;
 	check(vault.Enabled(), "Vault failed to open.");
 	auto& invalid = vault.Store("Bad.png", "invalid image");
 	try
 	{
-		chats.Transfer(invalid.id, "Assets/Bad.png");
+		chatSession.Transfer(invalid.id, "Assets/Bad.png");
 	}
 	catch (const std::exception&)
 	{
@@ -1138,7 +1253,7 @@ void EmberEditorTest(Application& app, int frame)
 	auto& shader = vault.Store("Broken.shader", "invalid shader");
 	try
 	{
-		chats.Transfer(shader.id, "Assets/Tests/Broken.shader");
+		chatSession.Transfer(shader.id, "Assets/Tests/Broken.shader");
 	}
 	catch (const std::exception&)
 	{
@@ -1152,13 +1267,13 @@ void EmberEditorTest(Application& app, int frame)
 	auto authored = GameFiles::Read(file);
 	try
 	{
-		chats.Transfer(script.id, file);
+		chatSession.Transfer(script.id, file);
 	}
 	catch (const std::exception&)
 	{
 	}
 	check(fs::exists(previous) && GameFiles::Read(file) == authored, "Import replaced an existing file.");
-	chats.Transfer(script.id, "Assets/Tests/FromChat.cs");
+	chatSession.Transfer(script.id, "Assets/Tests/FromChat.cs");
 	check(!std::filesystem::exists(previous) && script.asset == project.Buffers().at("Assets/Tests/FromChat.cs").id,
 		"Script was not moved into the Library.");
 	auto moved = project.Relocate("Assets/Tests/FromChat.cs", project.Buffers().at("Assets/Tests/FromChat.cs").revision, "Assets/Tests/Renamed.cs");
@@ -1170,13 +1285,13 @@ void EmberEditorTest(Application& app, int frame)
 	Ember::Picture image{4, 4, std::vector<unsigned char>(64, 255)};
 	auto& picture = vault.Store("Preview.png", image.Png());
 	previous = vault.Path(picture);
-	chats.Transfer(picture.id, "Assets/Tests/Preview.png");
+	chatSession.Transfer(picture.id, "Assets/Tests/Preview.png");
 	check(!std::filesystem::exists(previous) && vault.Path(picture) == "Assets/Tests/Preview.png", "Texture transfer failed.");
 	const std::string notes = "Assets/Tests/Design.MD";
 	const std::string body = "# Plan\n- [x] *Done*\n[Link](https://example.org)\n"
 							 "| A | B |\n| --- | --- |\n| Left | Right |\n![Image](Preview.png)";
 	auto& note = vault.Store("Design.MD", "# Draft");
-	chats.Transfer(note.id, notes);
+	chatSession.Transfer(note.id, notes);
 	check(vault.Path(note) == notes && fs::exists(notes + ".meta"), "Markdown Vault transfer failed");
 	auto draft = run("read_code", {{"path", notes}});
 	auto change = command("edit_code", {{"path", notes}, {"revision", draft.at("revision")}, {"text", body}});
@@ -1208,7 +1323,7 @@ void EmberEditorTest(Application& app, int frame)
 	const std::string plain = "Assets/Tests/Draft.TXT";
 	const std::string literal = "# Heading\n**literal** [link](https://example.org)\n- [ ] task";
 	auto& txt = vault.Store("Draft.TXT", literal);
-	chats.Transfer(txt.id, plain);
+	chatSession.Transfer(txt.id, plain);
 	check(txt.Needs() == (Ember::Access::Library | Ember::Access::Code) && fs::exists(plain + ".meta"),
 		"TXT Vault transfer lost metadata or permissions");
 	auto originalText = run("read_code", {{"path", plain}});
@@ -1236,7 +1351,7 @@ void EmberEditorTest(Application& app, int frame)
 	printf("TXT imports, permissions, literal text, create, edit, save, rename and delete passed\n");
 	const std::string jsonPath = "Assets/Tests/Settings.JSON";
 	auto& jsonFile = vault.Store("Settings.JSON", "{\"unfinished\":");
-	chats.Transfer(jsonFile.id, jsonPath);
+	chatSession.Transfer(jsonFile.id, jsonPath);
 	auto invalidJson = run("read_code", {{"path", jsonPath}});
 	check(!invalidJson.at("valid").get<bool>() && invalidJson.at("error").get<std::string>().contains("column"),
 		"JSON import did not expose a syntax error");
@@ -1285,20 +1400,20 @@ void EmberEditorTest(Application& app, int frame)
 		auto preview = Ember::MeshPreview(vault.Path(cube)).Render(120);
 		check(!preview.Png().empty() && !std::filesystem::exists("Assets/cube.fbx"), "Vault model registered without import.");
 		previous = vault.Path(cube);
-		chats.Transfer(cube.id, "Assets/Tests/FromVault.fbx");
+		chatSession.Transfer(cube.id, "Assets/Tests/FromVault.fbx");
 		check(!fs::exists(previous) && vault.Path(cube) == "Assets/Tests/FromVault.fbx", "FBX transfer failed.");
 	}
-	auto& turn = chats.Current().turns.emplace_back();
+	auto& turn = chatSession.Current().turns.emplace_back();
 	turn.messages = {"Sample", "Generated test files"};
-	chats.Deliver(chats.Current(), turn, "example.txt", "Example");
-	chats.Deliver(chats.Current(), turn, "image.png", image.Png());
+	chatSession.Deliver(chatSession.Current(), turn, "example.txt", "Example");
+	chatSession.Deliver(chatSession.Current(), turn, "image.png", image.Png());
 	editor.ember->enabled = true;
 	editor.ember->browser.visible = true;
 	printf("Ember Vault imports, failure preservation, Library references and previews passed\n");
 	printf("Ember window, scene, asset, script and permission checks passed\n");
 	check(ImGui::GetLabelIcon("Docs") != ImTextureID_Invalid, "Missing Docs icon");
 	auto& manual = editor.docs->manual;
-	check(editor.ember->chats.manual == &manual && !editor.docs->enabled, "Manual must work while hidden");
+	check(editor.ember->chatSession.manual == &manual && !editor.docs->enabled, "Manual must work while hidden");
 	auto hits = manual.Search("Input.GetKeyDown");
 	check(!hits.empty() && hits.front().target == "API/Input.md#getkeydown", "Wrong API search result");
 	check(manual.Resolve("Editor/Game.md", "../API/Input.md#getkeydown") == hits.front().target,

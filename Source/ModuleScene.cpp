@@ -228,6 +228,16 @@ UpdateStatus ModuleScene::PostUpdate()
 	return UPDATE_CONTINUE;
 }
 
+void ModuleScene::Exchange(SceneDocument& document)
+{
+	std::swap(document.root, sProps->root);
+	std::swap(document.path, currentPath);
+	std::swap(document.generation, generation);
+	std::swap(document.cameras, cProps->gameCameras);
+	std::swap(document.mainCamera, cProps->mainCameraId);
+	std::swap(document.selection, sProps->selectionOrder);
+}
+
 void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
@@ -336,7 +346,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 	}
 	if (content.empty() && !app->game && !Playing() && Locked())
 	{
-		lastError = editingPrefab ? "Return from prefab editing before switching scenes." : "Pause or stop Ember before switching scenes.";
+		lastError = "Return from prefab editing before switching scenes.";
 		return false;
 	}
 	const int previousCamera = cProps->mainCameraId;

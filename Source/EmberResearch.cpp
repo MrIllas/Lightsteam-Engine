@@ -132,7 +132,7 @@ namespace Ember
 		return record;
 	}
 
-	void Chats::AddReferences(Request& request, Conversation& chat)
+	void ChatSession::AddReferences(Request& request, Conversation& chat)
 	{
 		auto& turn = chat.turns.back();
 		auto first = chat.task ? chat.task->first : chat.turns.size() - 1;
@@ -183,7 +183,7 @@ namespace Ember
 		}
 	}
 
-	void Chats::InstructionsFor(Request& request, Turn& turn, bool child)
+	void ChatSession::InstructionsFor(Request& request, Turn& turn, bool child)
 	{
 		auto& library = ai.skills;
 		if (!library.projectError.empty()) throw std::runtime_error(library.projectError);
@@ -281,7 +281,7 @@ namespace Ember
 			context;
 	}
 
-	void Chats::SkillAction(Turn& turn, Step& step)
+	void ChatSession::SkillAction(Turn& turn, Step& step)
 	{
 		auto name = step.args.at("name").get<std::string>();
 		if (step.action == "load_skill")
@@ -328,7 +328,7 @@ namespace Ember
 		}
 	}
 
-	bool Chats::Investigate(Conversation& chat, Step& step)
+	bool ChatSession::Investigate(Conversation& chat, Step& step)
 	{
 		auto& turn = chat.turns.back();
 		auto index = turn.plan.next;
@@ -342,15 +342,9 @@ namespace Ember
 			step.started = true;
 		}
 		int active = 0;
-		for (auto& thread : threads)
+		for (auto& child : turn.research)
 		{
-			if (!thread.turns.empty())
-			{
-				for (auto& child : thread.turns.back().research)
-				{
-					if (child.job) ++active;
-				}
-			}
+			if (child.job) ++active;
 		}
 		bool pending = false;
 		size_t i = 0;

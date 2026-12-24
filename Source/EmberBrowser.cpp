@@ -65,7 +65,7 @@ namespace Ember
 		auto* promise = new std::promise<FileIds>();
 		chosen = promise->get_future();
 		picker = mode;
-		conversation = chats.Current().id;
+		archiveNumber = chatSession.Current().archiveNumber;
 		if (mode == Picker::Attach) SDL_ShowOpenFileDialog(ChosenFiles, promise, nullptr, nullptr, 0, nullptr, true);
 		else if (mode == Picker::Export && targets.size() == 1)
 		{
@@ -83,9 +83,9 @@ namespace Ember
 		if (!chosen.valid() || chosen.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
 		auto paths = chosen.get();
 		if (paths.empty()) return;
-		if (conversation != chats.Current().id)
+		if (archiveNumber != chatSession.Current().archiveNumber)
 		{
-			ShowError("The active chat changed. Select the files again.");
+			ShowError("The conversation was archived. Select the files again.");
 			return;
 		}
 		if (picker == Picker::Attach)
@@ -121,16 +121,16 @@ namespace Ember
 
 	void Browser::Reuse(const std::string& id)
 	{
-		auto& chat = chats.Current();
+		auto& chat = chatSession.Current();
 		if (!std::ranges::contains(chat.attached, id)) chat.attached.push_back(id);
 		visible = false;
-		chats.SaveVault();
+		chatSession.SaveVault();
 	}
 	void Browser::Attach(const std::string& path)
 	{
 		try
 		{
-			chats.Attach(Native(path));
+			chatSession.Attach(Native(path));
 			visible = false;
 		}
 		catch (...)
@@ -218,7 +218,7 @@ namespace Ember
 
 	void Browser::AttachButton(float size)
 	{
-		auto& chat = chats.Current();
+		auto& chat = chatSession.Current();
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, size * .5f);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
 		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(0, 0, 0, 0));
@@ -256,13 +256,13 @@ namespace Ember
 
 	bool Browser::HasControls() const
 	{
-		const auto& chat = chats.Current();
+		const auto& chat = chatSession.Current();
 		return chat.image || !chat.attached.empty() || !problem.empty() || !vault.error.empty();
 	}
 
 	void Browser::Controls()
 	{
-		auto& chat = chats.Current();
+		auto& chat = chatSession.Current();
 		auto h = ImGui::GetFrameHeight();
 		if (ImGui::BeginChild("##attachments", {0, h + ImGui::GetStyle().ScrollbarSize}, ImGuiChildFlags_None,
 				ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
@@ -339,7 +339,7 @@ namespace Ember
 
 	bool Browser::Submit()
 	{
-		const auto& chat = chats.Current();
+		const auto& chat = chatSession.Current();
 		if (!chat.image && !WantsImage(chat.draft))
 		{
 			for (auto& id : chat.attached)
@@ -349,18 +349,18 @@ namespace Ember
 				if (description.contains("Metadata only") || description.contains("details only") ||
 					description.contains("Archive listing") || description.contains("Extracted text"))
 				{
-					conversation = chat.id;
+					archiveNumber = chat.archiveNumber;
 					targets = chat.attached;
 					pending = Action::Review;
 					return false;
 				}
 			}
 		}
-		return chats.Send();
+		return chatSession.Send();
 	}
 	void Browser::Retry()
 	{
-		conversation = chats.Current().id;
+		archiveNumber = chatSession.Current().archiveNumber;
 		pending = Action::Retry;
 	}
 	void Browser::Snippet(int turn, std::string language, std::string text)
@@ -371,7 +371,7 @@ namespace Ember
 		if (!ValidFileName(lang) || lang.size() > 14) lang = "txt";
 		filename = "Snippet." + lang;
 		turnIndex = turn;
-		conversation = chats.Current().id;
+		archiveNumber = chatSession.Current().archiveNumber;
 		body = std::move(text);
 		pending = Action::Snippet;
 	}
@@ -503,8 +503,109 @@ namespace Ember
 		}
 	}
 
+	void Browser::SearchArchives()
+	{
+		archiveMatches.clear();
+		archiveStatus.clear();
+		for (const auto& id : vault.Archives())
+		{
+			try
+			{
+				auto data = vault.ReadArchive(id);
+				const auto query = LowerCase(archiveQuery);
+				if (!query.empty() && !LowerCase(id).contains(query) && !LowerCase(data.dump()).contains(query)) continue;
+				auto title = data.at("title").get<std::string>();
+				if (title.empty()) title = "Untitled";
+				archiveMatches.emplace_back(id, std::move(title));
+			}
+			catch (const std::exception&)
+			{
+				archiveStatus = "Some archives could not be read.";
+			}
+		}
+	}
+
+	void Browser::DrawArchives()
+	{
+		if (archiveId.empty())
+		{
+			ImGui::SetNextItemWidth(-1);
+			if (ImGui::InputTextWithHint("##archiveSearch", "Search archives", &archiveQuery)) SearchArchives();
+			if (archiveMatches.empty()) ImGui::TextDisabled("No matching archives");
+			if (ImGui::BeginChild("Archive list"))
+			{
+				for (const auto& [id, title] : archiveMatches)
+				{
+					auto label = id.substr(0, 19);
+					if (label.size() == 19)
+					{
+						label[10] = ' ';
+						label[13] = label[16] = ':';
+					}
+					label += "    " + title;
+					if (!ImGui::Selectable((label + "##" + id).c_str())) continue;
+					try
+					{
+						auto data = vault.ReadArchive(id);
+						archiveText = Vault::Transcript(data, false);
+						for (const auto& [key, name] : data.at("files").items())
+						{
+							if (!vault.files.contains(key) || !fs::is_regular_file(vault.Path(vault.files.at(key))))
+							{
+								archiveText += "\nMissing file: " + name.get<std::string>() + "\n";
+							}
+						}
+						archiveId = id;
+						archiveStatus.clear();
+					}
+					catch (const std::exception&)
+					{
+						archiveStatus = "Could not read the archive.";
+					}
+				}
+			}
+			ImGui::EndChild();
+			return;
+		}
+		if (ImGui::SmallButton("Back to archives"))
+		{
+			archiveId.clear();
+			archiveText.clear();
+			archiveStatus.clear();
+			return;
+		}
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Export Markdown")) archiveStatus = "Saved " + vault.ExportArchive(archiveId);
+		if (ImGui::BeginChild("Archive transcript"))
+		{
+			ImGui::PushTextWrapPos(0);
+			ImGui::TextUnformatted(archiveText.c_str());
+			ImGui::PopTextWrapPos();
+		}
+		ImGui::EndChild();
+	}
+
 	void Browser::Draw()
 	{
+		if (ImGui::SmallButton(showingArchives ? "Back to files" : "Archives"))
+		{
+			showingArchives = !showingArchives;
+			archiveId.clear();
+			archiveStatus.clear();
+			archiveText.clear();
+			if (showingArchives)
+			{
+				try { SearchArchives(); }
+				catch (const std::exception&) { archiveStatus = "Cannot list archives."; }
+			}
+		}
+		if (showingArchives)
+		{
+			if (!archiveStatus.empty()) ImGui::TextWrapped("%s", archiveStatus.c_str());
+			try { DrawArchives(); }
+			catch (const std::exception& e) { archiveStatus = e.what(); }
+			return;
+		}
 		auto width = ImGui::GetContentRegionAvail().x;
 		ImGui::SetNextItemWidth(-1);
 		ImGui::InputTextWithHint("##searchVault", "Search by filename or extension", &search);
@@ -604,7 +705,7 @@ namespace Ember
 		ImGui::TextDisabled("Sharing the Vault also shares chat history.");
 		if (ImGui::BeginChild("##vaultItems"))
 		{
-			if (items.empty()) ImGui::TextWrapped("No matching files. Drop files onto Ember to attach them to a conversation.");
+			if (items.empty()) ImGui::TextWrapped("No matching files. Drop files onto Ember to attach them to the conversation.");
 			int cols = grid ? std::clamp(int(width / 160), 1, 12) : 1;
 			if (ImGui::BeginTable("##vaultGrid", cols, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInner))
 			{
@@ -735,7 +836,7 @@ namespace Ember
 	void Browser::CapturePreview(const Screenshot& shot)
 	{
 		if (!vault.Enabled() || shot.image.bytes.empty() || !shot.captureId) return;
-		auto& chat = chats.Current();
+		auto& chat = chatSession.Current();
 		if (shot.source & ~(ai.GetPermissions() | chat.turns.back().plan.once)) return;
 		auto& entry = cache["internal/" + std::to_string(shot.captureId)];
 		try
@@ -790,7 +891,7 @@ namespace Ember
 		{
 			auto& copy = vault.Restore(file);
 			targets = {copy.id};
-			for (auto& t : chats.Current().turns)
+			for (auto& t : chatSession.Current().turns)
 			{
 				if (std::ranges::contains(t.generated, file.id))
 				{
@@ -798,7 +899,7 @@ namespace Ember
 					break;
 				}
 			}
-			chats.SaveVault();
+			chatSession.SaveVault();
 		}
 		if (full.id)
 		{
@@ -937,10 +1038,10 @@ namespace Ember
 			if (active == Action::Preview) DrawPreview(vault.ById(targets.front()));
 			if (active == Action::Review)
 			{
-				const auto& chat = chats.Current();
-				if (conversation != chat.id || chat.attached != targets || !ai.Active())
+				const auto& chat = chatSession.Current();
+				if (archiveNumber != chat.archiveNumber || chat.attached != targets || !ai.Active())
 				{
-					throw std::runtime_error("The chat or its attachments changed. Cancel and review them again.");
+					throw std::runtime_error("The draft or its attachments changed. Cancel and review them again.");
 				}
 				ImGui::TextWrapped("Ember will send only the listed content for each file to %s.", ai.Active()->endpoint.c_str());
 				for (auto& id : targets)
@@ -948,16 +1049,16 @@ namespace Ember
 					auto& file = vault.ById(id);
 					ImGui::TextWrapped("%s    %s", file.name.c_str(), vault.Describe(file, ai.Active()).c_str());
 				}
-				if (ImGui::Button("Send as shown")) done = chats.Send();
+				if (ImGui::Button("Send as shown")) done = chatSession.Send();
 			}
 			if (active == Action::Retry)
 			{
 				ImGui::TextWrapped("Retry the original request? Completed steps may run again. Image generation may incur additional charges.");
-				if (ImGui::Button("Retry request") && conversation == chats.Current().id) done = chats.Send(true);
+				if (ImGui::Button("Retry request") && archiveNumber == chatSession.Current().archiveNumber) done = chatSession.Send(true);
 			}
 			if (active == Action::Delete)
 			{
-				ImGui::TextWrapped("Delete %zu file(s) from the Vault? They will be unavailable in every chat. Library assets are kept.", targets.size());
+				ImGui::TextWrapped("Delete %zu file(s) from the Vault? The conversation and any archives referencing them will lose access. Library assets are kept.", targets.size());
 				if (ImGui::Button("Delete permanently"))
 				{
 					for (auto& id : targets)
@@ -965,7 +1066,7 @@ namespace Ember
 						if (vault.files.contains(id)) vault.Erase(id);
 					}
 					selected.clear();
-					chats.SaveVault();
+					chatSession.SaveVault();
 					done = true;
 				}
 			}
@@ -987,16 +1088,16 @@ namespace Ember
 				if (active != Action::Import || targets.size() == 1) ImGui::InputText("Filename", &filename);
 				if (active == Action::Snippet && ImGui::Button("Save"))
 				{
-					auto& chat = chats.Current();
-					if (chat.id != conversation) throw std::runtime_error("The active chat changed.");
-					chats.Deliver(chat, chat.turns.at(turnIndex), filename, body);
+					auto& chat = chatSession.Current();
+					if (chat.archiveNumber != archiveNumber) throw std::runtime_error("The conversation was archived.");
+					chatSession.Deliver(chat, chat.turns.at(turnIndex), filename, body);
 					body.clear();
 					done = true;
 				}
 				if (active == Action::Rename && ImGui::Button("Rename"))
 				{
 					vault.Rename(vault.ById(targets.front()), filename);
-					chats.SaveVault();
+					chatSession.SaveVault();
 					done = true;
 				}
 				if (active == Action::Import)
@@ -1012,7 +1113,7 @@ namespace Ember
 						for (auto& id : targets)
 						{
 							auto& f = vault.ById(id);
-							if (f.asset.empty()) chats.Transfer(id, folder + "/" + (targets.size() == 1 ? filename : f.name));
+							if (f.asset.empty()) chatSession.Transfer(id, folder + "/" + (targets.size() == 1 ? filename : f.name));
 						}
 						selected.clear();
 						done = true;
