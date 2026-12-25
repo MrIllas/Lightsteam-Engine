@@ -15,12 +15,6 @@ box.Size = new Vector3(3, 1, 2);
 box.Center = Vector3.Up * 0.5f;
 ```
 
-## Constructor
-
-`BoxCollider()`
-
-Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddComponent<BoxCollider>()` or `GetComponent<BoxCollider>()`.
-
 ## Center
 
 `Vector3 Center { get; set; }`

@@ -2,8 +2,6 @@
 #include "ProjectCatalog.h"
 
 #include "Globals.h"
-#include "Component.h"
-#include "ComponentLight.h"
 #include "GameBuilder.h"
 #include "LSUUID.h"
 #include "SceneFormat.h"
@@ -20,49 +18,6 @@ namespace
 	using Json = nlohmann::ordered_json;
 
 	constexpr char mainScenePath[] = "Assets/Scenes/Main.sc";
-
-	Json MainScene()
-	{
-		const auto rootId = LS_UUID::Generate();
-		const Json root = {
-			{"Name", "Scene"},
-			{"UUID", rootId},
-			{"Components", Json::array()}};
-		const Json transform = {
-			{"Type", TRANSFORM},
-			{"UUID", LS_UUID::Generate()},
-			{"Active", true},
-			{"Position", {0.0, 0.0, 0.0}},
-			{"Rotation", {0.0, 0.0, 0.0}},
-			{"Scale", {1.0, 1.0, 1.0}}};
-		const Json camera = {
-			{"Type", CAMERA},
-			{"UUID", LS_UUID::Generate()},
-			{"Active", true},
-			{"Main_camera", true}};
-		const Json node = {
-			{"Name", "Main Camera"},
-			{"UUID", LS_UUID::Generate()},
-			{"Parent_UUID", rootId},
-			{"Components", Json::array({transform, camera})}};
-		Json sunTransform = transform;
-		sunTransform["UUID"] = LS_UUID::Generate();
-		sunTransform["Position"] = {0.0, 3.0, 0.0};
-		sunTransform["Rotation"] = {50.0, -30.0, 0.0};
-		const Json light = {
-			{"Type", LIGHT},
-			{"UUID", LS_UUID::Generate()},
-			{"Active", true},
-			{"Light", LightSettings().Save()}};
-		const Json sun = {
-			{"Name", "Directional Light"},
-			{"UUID", LS_UUID::Generate()},
-			{"Parent_UUID", rootId},
-			{"Components", Json::array({sunTransform, light})}};
-		Json scene = {{"GameObjects", Json::array({root, node, sun})}};
-		SceneFormat::Validate(scene, true);
-		return scene;
-	}
 
 	void Publish(const fs::path& staging, const fs::path& directory)
 	{
@@ -202,7 +157,7 @@ std::string Projects::StartupScene(GameBuilder::Settings& settings, bool setting
 	const auto temporary = fs::path("Assets/Scenes") / (LS_UUID::Generate() + ".tmp");
 	try
 	{
-		GameFiles::Write(temporary, MainScene().dump(4));
+		GameFiles::Write(temporary, SceneFormat::CreateDefault().dump(4));
 		if (!MoveFileW(temporary.c_str(), fs::path(mainScenePath).c_str()))
 		{
 			throw std::runtime_error("Cannot create Assets/Scenes/Main.sc.");
@@ -237,7 +192,7 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name)
 		fs::create_directories(root / "Ember's Vault/Generated");
 		fs::create_directories(root / "Ember's Vault/Attachments");
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
-		GameFiles::Write(root / settings.game.scenes.front(), MainScene().dump(4));
+		GameFiles::Write(root / settings.game.scenes.front(), SceneFormat::CreateDefault().dump(4));
 		GameFiles::Write(root / "BuildSettings.json", Json(settings).dump(2));
 		GameFiles::Write(root / "AGENTS.md", "");
 		WriteManifest(root, name);

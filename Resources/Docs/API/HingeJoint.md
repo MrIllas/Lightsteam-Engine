@@ -33,13 +33,13 @@ Keeps the angle between MinAngle and MaxAngle. Defaults to false.
 
 `float MinAngle { get; set; }`
 
-From -180 to 0 degrees.
+The smallest angle, from -180 to 0 degrees. Applies when `UseLimits` is true. Defaults to -45.
 
 ## MaxAngle
 
 `float MaxAngle { get; set; }`
 
-From 0 to 180 degrees.
+The largest angle, from 0 to 180 degrees. Applies when `UseLimits` is true. Defaults to 45.
 
 ## UseMotor
 
@@ -51,13 +51,13 @@ Turns the joint at MotorSpeed. Defaults to false.
 
 `float MotorSpeed { get; set; }`
 
-Degrees per second. A negative speed turns the other way.
+Degrees per second. A negative speed turns the other way. Defaults to 90.
 
 ## MotorTorque
 
 `float MotorTorque { get; set; }`
 
-The largest torque of the motor, in newton metres.
+The largest torque of the motor, in newton metres. Zero or more. Defaults to 100.
 
 ## See also
 

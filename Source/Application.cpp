@@ -15,6 +15,7 @@
 #include "GameTime.h"
 #include "GameConfig.h"
 #include <sstream>
+#include <stdexcept>
 
 
 #pragma region Time
@@ -45,7 +46,7 @@ float Time::GetActiveDeltaTime()
 Time* Time::gTime = nullptr;
 #pragma endregion Time Singleton struct
 
-Application::Application(EditorFactory makeEditor, const GameConfig* game) : game(game)
+Application::Application(EditorFactory makeEditor, const GameConfig* game, ModuleFactory editorModule) : game(game)
 {
 	nativeWindow = new ModuleNativeWindow(this, true);
 	input = new ModuleInput(this, true);
@@ -54,6 +55,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game) : gam
 	camera = new ModuleCamera3D(this, true);
 	scene = new ModuleScene(this, true);
 	if (makeEditor) editor = makeEditor(this);
+	Module* extra = editor && editorModule ? editorModule(this) : nullptr;
 	renderer3D = new ModuleRenderer3D(this, true);
 
 	// The order of calls is very important!
@@ -67,6 +69,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game) : gam
 	AddModule(resources);
 	AddModule(camera);
 	if (editor) AddModule(editor);
+	if (extra) AddModule(extra);
 	AddModule(scene);
 
 	// Renderer last!
@@ -97,6 +100,24 @@ bool Application::Init()
 		if (!listModules[i]->Init()) return false;
 	}
 
+	// Every module can add a fixed Library root. The filesystem is ready after Init.
+	if (!game)
+	{
+		try
+		{
+			for (int i = 0, count = listModules.Count(); i < count; i++)
+			{
+				const auto root = listModules[i]->GetLibraryRoot();
+				if (root) fileSystem->RegisterLibraryRoot(*root);
+			}
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ERRO, "Cannot register module Library root: %s", e.what());
+			return false;
+		}
+	}
+
 	// After all Init calls we call Start() in all modules
 	LOG(LOG_TYPE::ENGINE, "-------------- Starting Modules --------------");
 
@@ -125,7 +146,7 @@ void Application::AddModule(Module* mod)
 // ---------------------------------------------
 void Application::PrepareUpdate()
 {
-	GameTime::Update(gTime->frameTime);
+	GameTime::SampleFrame(gTime->frameTime);
 }
 
 // ---------------------------------------------

@@ -15,6 +15,7 @@ namespace Ember
 		std::string profile; // Profile being tuned.
 		Approvals approvals;
 		bool trustInstructions = false;
+		std::string effort; // Reasoning effort of the tuned model. Empty selects Automatic.
 	};
 
 	class TrialRunner
@@ -41,5 +42,10 @@ namespace Ember
 	std::function<TrialResult(TrialRequest, std::stop_token)> StartPracticeEditors(const TrialSetup& setup);
 
 	// Everything inside the copy is allowed, except what the user denied and what reaches outside the copy.
+	inline bool DeniedInPractice(const Approvals& approvals, std::string_view key)
+	{
+		return key == "import_asset" || key == "build" || key == "generate_image" || approvals.GetPolicy(key) == Policy::Deny;
+	}
+
 	Json TrialApprovals(const Approvals& approvals);
 }

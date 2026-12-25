@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "EmberVault.h"
 #include "GameConfig.h"
+#include "ModuleFileSystem.h"
 #include "LSUUID.h"
 #include <algorithm>
 #include <format>
@@ -303,8 +304,8 @@ namespace Ember
 		if (!file.asset.empty())
 		{
 			auto p = resolve ? resolve(file.asset) : "";
-			if (!(p.starts_with("Assets/") || p.starts_with("Packages/")) || p.contains('\\') || p.contains("/../") ||
-				Extension(file.name) != Extension(p)) return {};
+			if (!FileSystemProperties::Instance()->IsProjectPath(p) || !FileSystemProperties::Instance()->CanUserRead(p) ||
+				p.contains('\\') || p.contains("/../") || Extension(file.name) != Extension(p)) return {};
 			fs::path current;
 			for (auto& part : Native(p))
 			{
@@ -393,9 +394,12 @@ namespace Ember
 		File file;
 		file.name = Utf8(absolute.filename());
 		auto relative = ProjectRelative(absolute);
-		if (LowerCase(relative).starts_with("assets/") || LowerCase(relative).starts_with("packages/"))
+		auto normalized = relative;
+		std::replace(normalized.begin(), normalized.end(), '\\', '/');
+		if (FileSystemProperties::Instance()->IsProjectPath(normalized) &&
+			FileSystemProperties::Instance()->CanUserRead(normalized))
 		{
-			file.asset = identify ? identify(relative) : "";
+			file.asset = identify ? identify(normalized) : "";
 			if (file.asset.empty()) throw std::runtime_error("This Library item has no registered asset ID.");
 			for (auto& [id, item] : files)
 			{

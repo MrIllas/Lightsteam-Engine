@@ -210,7 +210,10 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 	if (!materials) return slots;
 	auto* pool = ResourceProperties::Instance();
 	std::vector<ProjectFolder*> folders;
-	IterateForFolders(FileSystemProperties::Instance()->rootFolder, folders);
+	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
+	{
+		IterateForFolders(root, folders);
+	}
 	std::map<std::string, std::vector<ProjectItem*>> files;
 	for (auto* folder : folders)
 	{

@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "WindowProjectSettings.h"
 #include "ModuleEditor.h"
 #include "Loggs.h"
 #include "imgui.h"
@@ -8,6 +9,8 @@
 #include "GameBuilder.h"
 #include "PrefabTests.h"
 #include "ApiProbe.h"
+#include "MathProbe.h"
+#include "CurveEditor.h"
 #include "PrefabEditor.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
@@ -135,6 +138,24 @@ public class Probe : Behaviour {
 	transform->position = {0, 0, 4};
 	transform->rotation = {0, 0, 90};
 	transform->localScale = {2, 2, 2};
+	auto pose = child->GetComponent<ComponentTransform>(TRANSFORM);
+	const auto original = pose->GetWorldMatrix();
+	for (const float3 scale : {float3(2, 3, 4), float3(-2, 3, 4)})
+	{
+		pose->position = {1, 2, 3};
+		pose->rotation = {17, 29, -5};
+		pose->localScale = scale;
+		const auto expected = pose->GetWorldMatrix();
+		pose->position = pose->rotation = float3::zero;
+		pose->localScale = float3::one;
+		pose->SetWorldMatrix(expected);
+		Require(pose->GetWorldMatrix().Equals(expected, .001f) && pose->rotation.Equals({17, 29, -5}, .01f), "World matrix round trip");
+	}
+	pose->SetWorldMatrix(original);
+	Require(pose->GetWorldMatrix().Equals(original, .001f), "World matrix restoration");
+	pose->position = pose->rotation = float3::zero;
+	pose->localScale = float3::one;
+	puts("PASS world matrix round trip under a rotated and scaled parent");
 	auto id = Expect(p.Attach(scene, child->uuid, "Probe")).value("instanceId", "");
 	Expect(p.SetField(scene, id, "radius", 5));
 	Require(!p.SetField(scene, id, "mesh", "missing").ok, "Invalid mesh accepted");
@@ -742,6 +763,150 @@ public class GameProbe : Behaviour {
 	puts("PASS editor Game tab visibility, simulation timing and paused frame");
 }
 
+static auto TestEditorContext()
+{
+	auto previous = ImGui::GetCurrentContext();
+	auto restore = [previous](ImGuiContext* context)
+	{
+		ImGui::DestroyContext(context);
+		ImGui::SetCurrentContext(previous);
+	};
+	std::unique_ptr<ImGuiContext, decltype(restore)> isolated(ImGui::CreateContext(), restore);
+	ImGui::SetCurrentContext(isolated.get());
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = {800, 600};
+	io.ConfigInputTrickleEventQueue = false;
+	unsigned char* pixels;
+	int width, height;
+	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+	return isolated;
+}
+
+static void TestWorldSpeedField(ModuleScene& scene)
+{
+	auto context = TestEditorContext();
+	auto& io = ImGui::GetIO();
+	struct SettingsProbe : WindowProjectSettings
+	{
+		using WindowProjectSettings::WindowProjectSettings;
+		using WindowSettings::categories;
+	};
+	SettingsProbe panel(scene);
+	ImVec2 speed;
+	auto draw = [&](ImVec2 mouse, bool down)
+	{
+		io.AddMousePosEvent(mouse.x, mouse.y);
+		io.AddMouseButtonEvent(0, down);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::SetNextWindowSize({540, 480});
+		ImGui::Begin("Clock settings");
+		for (auto& page : panel.categories)
+		{
+			if (strcmp(page.label, "Time") != 0) continue;
+			for (auto& row : page.settings)
+			{
+				row.draw();
+				if (strcmp(row.label, "World speed") == 0)
+				{
+					speed = ImGui::GetCurrentContext()->LastItemData.Rect.GetCenter();
+				}
+			}
+		}
+		ImGui::End();
+		ImGui::EndFrame();
+	};
+
+	const auto settings = GameFiles::Read("BuildSettings.json");
+	draw({0, 0}, false);
+	draw(speed, false);
+	draw(speed, true);
+	draw({speed.x - 150, speed.y}, true);
+	draw(speed, false);
+	scene.Step(1.0 / 60);
+	Require(WorldTime::Get().scale == 0 && GameTime::GetFrameCount() == 1, "Speed field did not pause the world");
+	// A second click inside ImGui's double-click interval would open numeric text entry.
+	io.DeltaTime = io.MouseDoubleClickTime + 0.01f;
+	draw(speed, false);
+	io.DeltaTime = 1.f / 60;
+	draw(speed, true);
+	draw({speed.x + 200, speed.y}, true);
+	draw(speed, false);
+	scene.Step(1.0 / 60);
+	Require(WorldTime::Get().scale == 2 && WorldTime::Get().steps == 2,
+		"Speed field did not resume at 2x, got " + std::to_string(WorldTime::Get().scale));
+	panel.SavePending();
+	Require(GameFiles::Read("BuildSettings.json") == settings, "Play speed leaked to project settings");
+	puts("PASS Project Settings time diagnostics and runtime speed field");
+}
+
+void CurveEditorTest()
+{
+	auto isolated = TestEditorContext();
+	auto& io = ImGui::GetIO();
+	auto key = [](float time, float value) { return Json{{"Time", time}, {"Value", value}, {"InTangent", 1.f}, {"OutTangent", 1.f}}; };
+	const Json initial = {{"Keys", Json::array({key(0, 0), key(1, 1)})}, {"PreWrapMode", "Clamp"}, {"PostWrapMode", "Clamp"}};
+	const Json shape = {{"initial", initial}, {"choices", {"Clamp", "Loop", "PingPong"}}};
+	Json curve = initial;
+	ImVec2 origin;
+	auto frame = [&](ImVec2 mouse, bool left = false, bool right = false)
+	{
+		io.DeltaTime = 1.f / 60;
+		io.AddMousePosEvent(mouse.x, mouse.y);
+		io.AddMouseButtonEvent(0, left);
+		io.AddMouseButtonEvent(1, right);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::SetNextWindowSize({400, 100});
+		ImGui::Begin("Curve test");
+		origin = ImGui::GetCursorScreenPos();
+		const bool changed = CurveEditor::Field("curve", shape, curve);
+		ImGui::End();
+		ImGui::EndFrame();
+		return changed;
+	};
+	frame({0, 0});
+	const ImVec2 preview(origin.x + 10, origin.y + 5);
+	frame(preview);
+	frame(preview, true);
+	frame(preview);
+	for (int i = 0; i < 40; ++i)
+	{
+		Require(!frame({1, 1}) && curve == initial, "An idle curve editor changed the curve");
+	}
+	auto& popups = isolated->OpenPopupStack;
+	Require(popups.Size == 1 && popups[0].Window, "The curve preview did not open its editor");
+	auto at = [&](float x, float y)
+	{
+		const float unit = isolated->FontSize;
+		const ImVec2 canvas = popups[0].Window->DC.CursorStartPos;
+		return ImVec2(canvas.x + unit * (1 + 22 * x), canvas.y + unit * (1 + 11 * (1 - y)));
+	};
+	frame(at(.5f, .75f), true);
+	frame(at(.5f, .75f));
+	Require(frame(at(.5f, .75f), true) && curve.at("Keys").size() == 3, "Double-click did not add a key");
+	frame(at(.5f, .75f));
+	auto added = curve.at("Keys").at(1);
+	Require(fabsf(added.at("Time").get<float>() - .5f) < .01f && fabsf(added.at("Value").get<float>() - .75f) < .01f, "Wrong new key " + added.dump());
+
+	for (int i = 0; i < 40; ++i)
+	{
+		frame({1, 1});
+	}
+	frame(at(.5f, .75f), true);
+	Require(frame(at(.25f, .5f), true), "Key did not follow the mouse");
+	frame(at(1.2f, .5f), true);
+	frame(at(1.2f, .5f));
+	added = curve.at("Keys").at(1);
+	Require(added.at("Time") == 1.f && fabsf(added.at("Value").get<float>() - .5f) < .01f, "Dragged key passed its neighbour " + added.dump());
+	Require(frame(at(1, .5f), false, true) && curve.at("Keys") == initial.at("Keys"), "Right-click did not delete the key");
+
+	curve = nullptr;
+	frame({1, 1});
+	Require(curve.is_null(), "A curve field without a value was filled in");
+	puts("PASS curve editor adds, moves and deletes keys");
+}
 void PhysicsQueryTest();
 void PhysicsTest();
 void PhysicsScriptTest(Application&);
@@ -771,11 +936,14 @@ void ScriptTest(Application& app, int frame)
 	auto before = p.Inspect(scene);
 	auto id = before.at("objects").back().at("UUID").get<std::string>();
 	Expect(p.SetControl(scene, Control::Play));
+	if (apiTest) TestWorldSpeedField(scene);
 	Expect(p.SetControl(scene, Control::Pause));
 	Expect(p.SetControl(scene, Control::Tick));
 	Expect(p.SetControl(scene, Control::Stop));
 	Require(before == p.Inspect(scene), "Script-free Play regression");
 	auto api = p.GetApi();
+	Require(api.at("types").contains("Lightsteam.GameTime") && api.at("types").contains("Lightsteam.WorldTime") &&
+			!api.at("types").contains("Lightsteam.Time"), "Clock API discovery");
 	Require(api.at("types").at("Lightsteam.Transform").at("members").dump().find("Translate(Lightsteam.Vector3)") != std::string::npos, "Missing Translate signature");
 	std::string forward;
 	for (auto& [name, key] : api.at("types").at("Lightsteam.Key").at("values").items())
@@ -863,7 +1031,7 @@ public class Motion : Behaviour {
         t.EulerAngles=originalEuler;
         t.LocalScale=originalScale;
         Check(Application.IsPlaying && Application.ProductName=="ScriptGame" && Application.Version.Length>0,"Player settings");
-        Check(Time.FrameCount>=0 && Graphics.DeviceName.Length>0 && Graphics.ApiVersion.Length>0,"Player state");
+        Check(GameTime.FrameCount>=0 && Graphics.DeviceName.Length>0 && Graphics.ApiVersion.Length>0,"Player state");
         Debug.DrawRay(ray.Origin,ray.Direction,Color.Green,.1f);
     }
 })";
@@ -999,6 +1167,67 @@ public class Record : Behaviour {
     public override void OnDestroy() => Debug.Log("Destroy");
     public override void OnApplicationQuit() => Debug.Log("Quit");
 }
+public sealed class ClockProbe : Behaviour
+{
+	GameObject door;
+	int fixedSteps;
+	string order = "";
+
+	static void Check(bool condition, string message)
+	{
+		if (!condition) throw new System.Exception(message);
+	}
+
+	public override void FixedUpdate()
+	{
+		++fixedSteps;
+		Check(WorldTime.FixedStepCount == fixedSteps && WorldTime.DeltaTime == WorldTime.FixedDeltaTime, "Fixed interval");
+		Check(System.Math.Abs(WorldTime.Elapsed - fixedSteps / 60.0) < 1e-9, "Fixed elapsed");
+		order += "F";
+	}
+
+	public override void Update()
+	{
+		order += "U";
+		switch (GameTime.FrameCount)
+		{
+			case 1:
+				door = GameObject.Create();
+				door.Destroy(0.2f);
+				WorldTime.Scale = 10;
+				Check(WorldTime.Scale == 1, "Speed changed mid-frame");
+				break;
+			case 2:
+				Check(WorldTime.Scale == 10 && fixedSteps == 9, "Fast-forward step budget");
+				Check(System.Math.Abs(WorldTime.DroppedTime - 0.2) < 1e-9, "Dropped world seconds");
+				Check(System.Math.Abs(WorldTime.DeltaTime - 8.0 / 60) < 1e-6, "World delta");
+				WorldTime.Pause();
+				break;
+			case 3:
+				Check(WorldTime.IsPaused && !GameTime.IsPaused && WorldTime.FrameCount == 2, "World pause");
+				Check(GameTime.DeltaTime == 0.5f && WorldTime.DeltaTime == 0 && door.IsValid, "Paused door timer");
+				Check(System.Math.Abs(GameTime.Elapsed - 0.55) < 1e-9, "Unscaled elapsed");
+				WorldTime.Resume();
+				break;
+			case 4:
+				Check(WorldTime.Scale == 10 && door.IsValid && fixedSteps == 17, "Resume");
+				WorldTime.Scale = 0;
+				break;
+			case 5:
+				Check(!door.IsValid && WorldTime.IsPaused && GameTime.IsPaused && fixedSteps == 18, "Tick while paused");
+				Check(GameTime.DeltaTime == WorldTime.FixedDeltaTime && WorldTime.DeltaTime == GameTime.DeltaTime, "Tick duration");
+				break;
+		}
+	}
+
+	public override void WorldUpdate() => order += "W";
+	public override void WorldLateUpdate() => order += "L";
+	public override void LateUpdate()
+	{
+		order += "G";
+		if (GameTime.FrameCount == 5) Debug.Log(order);
+	}
+}
 public class Fault : Behaviour {
     public override void Update() => throw new System.Exception("deliberate");
 }
@@ -1038,6 +1267,21 @@ public class Stale : Behaviour {
 	Expect(p.ChangeScript(scene, badCtor, Change::Remove));
 	puts("PASS failed startup rollback and camera restoration");
 	Expect(p.ChangeScript(scene, key, Change::Disable));
+	auto clockProbe = Expect(p.Attach(scene, id, "Tests.ClockProbe")).value("instanceId", "");
+	Expect(p.SetControl(scene, Control::Play));
+	scene.Step(1.0 / 60);
+	scene.Step(1.0 / 30);
+	scene.Step(0.5);
+	scene.Step(1.0 / 30);
+	Expect(p.SetControl(scene, Control::Pause));
+	Expect(p.SetControl(scene, Control::Tick));
+	Require(Scripts::messages.size() == 1 && Scripts::messages[0].at("value") == "FUWLGFFFFFFFFUWLGUGFFFFFFFFUWLGFUWLG",
+		"Clock callbacks: " + Scripts::messages.dump());
+	Expect(p.SetControl(scene, Control::Stop));
+	Expect(p.ChangeScript(scene, clockProbe, Change::Remove));
+	Require(GameTime::GetElapsed() == 0 && WorldTime::Get().elapsed == 0 && WorldTime::Get().scale == 1 &&
+			WorldTime::Get().droppedTime == 0, "Session clocks leaked");
+	puts("PASS managed clocks, fixed elapsed, callback order, delayed destruction and paused tick");
 	auto a = Expect(p.Attach(scene, id, "Tests.Record")).value("instanceId", "");
 	auto b = Expect(p.Attach(scene, id, "Tests.Record")).value("instanceId", "");
 	Expect(p.SetField(scene, a, "lens", id));
@@ -1126,12 +1370,19 @@ public class Stale : Behaviour {
 	for (int repeat = 0; repeat < 2; ++repeat)
 	{
 		Expect(p.SetControl(scene, Control::Play));
-		scene.Step(1.f / 60);
+		WorldTime::SetScale(2.5f);
+		scene.Step(1.0 / 60);
 		scene.PreUpdate();
+		Require(WorldTime::Get().scale == 2.5f && WorldTime::Get().fixedStepCount == 2 &&
+				std::abs(WorldTime::Get().elapsed - 2.5 / 60) < 1e-9, "Scene switch changed world time");
+		WorldTime::SetScale(0);
+		scene.Step(1.0 / 60);
 		Require(scene.CurrentPath() == "Assets/Scenes/Second.sc", "Editor scene switch failed");
 		Require(scene.RequestBuildScene(size_t(0)), "Scene index resolution failed");
 		scene.PreUpdate();
 		Require(scene.CurrentPath() == "Assets/Scenes/Test.sc", "Index switch failed");
+		Require(WorldTime::Get().scale == 0 && WorldTime::Get().frameCount == 1 && GameTime::GetFrameCount() == 2,
+			"Scene switch lost world pause or game time");
 		Expect(p.SetControl(scene, Control::Stop));
 		Require(p.Inspect(scene) == original, "Switch did not restore original scene");
 		std::string sequence;
@@ -1202,6 +1453,38 @@ public class Stale : Behaviour {
 	host->RemoveChildren(dependency);
 	delete dependency;
 	auto instance = Expect(p.Attach(scene, host->uuid, "ApiProbe")).value("instanceId", "");
+	std::string mathPath = "Assets/MathProbe.cs";
+	Expect(p.Create(mathPath));
+	Expect(p.Edit(mathPath, p.Buffers().at(mathPath).revision, mathProbe));
+	Expect(p.SaveAll());
+	Expect(p.Compile(false));
+	auto maths = new GameObject("Maths");
+	scene.Authored()->AddChildren(maths);
+	auto math = Expect(p.Attach(scene, maths->uuid, "MathProbe")).value("instanceId", "");
+	const auto& mathFields = p.Types().at("MathProbe").at("fields");
+	Require(mathFields.at("area").at("default") == Json({{"X", 1.f}, {"Y", 2.f}, {"Width", 3.f}, {"Height", 4.f}}) &&
+			mathFields.at("zone").at("default").size() == 2 && mathFields.at("curve").at("default").at("Keys").size() == 2 &&
+			mathFields.at("unset").at("default").is_null(),
+		"Wrong default maths fields " + mathFields.dump());
+	auto point = [](float x, float y, float z) { return Json{{"X", x}, {"Y", y}, {"Z", z}}; };
+	auto curveKey = [](float time, float value) { return Json{{"Time", time}, {"Value", value}, {"InTangent", 0}, {"OutTangent", 0}}; };
+	Json curve = {{"Keys", Json::array({curveKey(0, 0), curveKey(1, 5), curveKey(2, 0)})}, {"PreWrapMode", "Clamp"}, {"PostWrapMode", "Loop"}};
+	Expect(p.SetField(scene, math, "cell", {{"X", 7}, {"Y", -8}}));
+	Expect(p.SetField(scene, math, "voxel", {{"X", 1}, {"Y", 2}, {"Z", 3}}));
+	Expect(p.SetField(scene, math, "area", {{"X", 5}, {"Y", 6}, {"Width", 7}, {"Height", 8}}));
+	Expect(p.SetField(scene, math, "zone", {{"Center", point(1, 2, 3)}, {"Size", point(4, 5, 6)}}));
+	Expect(p.SetField(scene, math, "cells", Json::array({{{"X", 1}, {"Y", 2}}, {{"X", 3}, {"Y", 4}}})));
+	Expect(p.SetField(scene, math, "curve", curve));
+	Require(!p.SetField(scene, math, "cell", {{"X", 1.5}, {"Y", 0}}).ok && !p.SetField(scene, math, "cell", {{"X", 3000000000}, {"Y", 0}}).ok,
+		"Invalid integer vector accepted");
+	Require(!p.SetField(scene, math, "zone", {{"Center", 1}, {"Size", point(1, 1, 1)}}).ok, "Invalid bounds accepted");
+	curve["PostWrapMode"] = "Never";
+	Require(!p.SetField(scene, math, "curve", curve).ok, "Invalid wrap mode accepted");
+	curve["PostWrapMode"] = "Loop";
+	curve["Keys"][0]["Time"] = "soon";
+	Require(!p.SetField(scene, math, "curve", curve).ok && !p.SetField(scene, math, "curve", Json::object()).ok, "Invalid curve accepted");
+	puts("PASS maths field defaults and validation");
+	CurveEditorTest();
 	auto prefab = Json::parse(GameFiles::Read("Assets/Example.prefab.meta")).at("UUID");
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
@@ -1214,17 +1497,18 @@ public class Stale : Behaviour {
 	{
 		scene.Step(1.f / 60);
 	}
-	bool passed = false;
+	bool passed = false, mathPassed = false;
 	std::string physicsState;
 	int removed = 0;
 	for (auto& m : Scripts::messages)
 	{
 		Require(m.at("op") != "fault", m.dump());
 		if (m.at("value") == "API verified") passed = true;
+		if (m.at("value") == "Maths verified") mathPassed = true;
 		if (m.at("value") == "Counter removed") ++removed;
 		if (m.at("value").get<std::string>().starts_with("State ")) physicsState = m.at("value").get<std::string>().substr(6);
 	}
-	Require(passed && removed == 2, Scripts::messages.dump());
+	Require(passed && mathPassed && removed == 2, Scripts::messages.dump());
 	Expect(p.SetControl(scene, Control::Stop));
 	puts("PASS component lifecycle, primitives, asset binding, prefab spawn, clone and discovery");
 	fflush(stdout);

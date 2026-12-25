@@ -29,8 +29,10 @@ internal static unsafe partial class NativeBridge
 	[StructLayout(LayoutKind.Sequential)]
 	internal struct Frame
 	{
-		public float Delta, Elapsed, Wheel;
-		public int Tick, GameGizmos, Number, Width, Height, Steps;
+		public double GameElapsed, WorldElapsed, DroppedTime;
+		public long FixedStepCount;
+		public float GameDelta, WorldDelta, Wheel;
+		public int WorldFrame, GameGizmos, Number, Width, Height, Steps;
 		public fixed byte Keys[512];
 		public fixed byte Mouse[6];
 	}

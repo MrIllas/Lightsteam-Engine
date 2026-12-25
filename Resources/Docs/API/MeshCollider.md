@@ -15,12 +15,6 @@ if (gameObject.GetComponent<MeshRenderer>()?.Mesh != null &&
     gameObject.AddComponent<MeshCollider>();
 ```
 
-## Constructor
-
-`MeshCollider()`
-
-Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddComponent<MeshCollider>()` or `GetComponent<MeshCollider>()`.
-
 ## Convex
 
 `bool Convex { get; set; }`

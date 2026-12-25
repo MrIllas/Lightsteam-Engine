@@ -4,6 +4,7 @@
 #include "EmberSettings.h"
 #include "GameConfig.h"
 #include "Graphics.h"
+#include "ModuleFileSystem.h"
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <SDL3/SDL.h>
@@ -98,7 +99,9 @@ namespace Ember
 		else if (picker == Picker::Destination)
 		{
 			auto relative = vault.ProjectRelative(fs::canonical(Native(paths.front())));
-			if (relative != "Assets" && !relative.starts_with("Assets/")) throw std::runtime_error("Choose a folder inside Assets.");
+			std::replace(relative.begin(), relative.end(), '\\', '/');
+			const auto& fs = *FileSystemProperties::Instance();
+			if (!fs.IsProjectPath(relative) || !fs.CanUserWrite(relative)) throw std::runtime_error("Choose a writable folder inside the Library.");
 			folder = relative;
 		}
 		else

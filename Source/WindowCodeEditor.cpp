@@ -5,6 +5,7 @@
 #include "LibraryFiles.h"
 #include "ProjectCatalog.h"
 #include "ModuleResources.h"
+#include "ModuleFileSystem.h"
 #include "ModuleScene.h"
 #include "ShaderManager.h"
 #include "GameTime.h"
@@ -94,7 +95,7 @@ void WindowCodeEditor::Start()
 {
 	app.canQuit = [] { return CodeEditor().RequestExit(); };
 	auto& p = GetProject();
-	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication) Report(p.Compile());
+	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication && !p.Contained()) Report(p.Compile());
 }
 
 ModuleScene& WindowCodeEditor::Scene() const
@@ -123,7 +124,7 @@ void WindowCodeEditor::PollProject()
 		{
 			Report(r);
 		}
-		else if (old != p.Version() && p.autoCompile && !p.awaitingPublication && !DirtyScripts())
+		else if (old != p.Version() && p.autoCompile && !p.awaitingPublication && !DirtyScripts() && !p.Contained())
 		{
 			Report(p.Compile());
 		}
@@ -353,6 +354,13 @@ void WindowCodeEditor::RequestSave(const std::string& path)
 bool WindowCodeEditor::Save(const std::string& path)
 {
 	auto& tab = tabs.at(path);
+	if (!FileSystemProperties::Instance()->CanUserWrite(path))
+	{
+		tab.saveError = true;
+		notice = "Cannot save " + path + ": the folder is read-only.";
+		LOG(LOG_TYPE::ERRO, "%s", notice.c_str());
+		return false;
+	}
 	if (tab.IsScript()) return Report(GetProject().Save(path, tab.revision));
 
 	if (tab.IsDocument())
@@ -544,10 +552,11 @@ void WindowCodeEditor::MenuBar(Tab* tab)
 			}
 			for (const auto& [id, resource] : ResourceProperties::Instance()->resources)
 			{
-				if (resource && IsEditorDocument(resource->GetType()) &&
-					resource->GetAssetsFile().starts_with("Assets/") && ImGui::MenuItem(resource->GetAssetsFile().c_str()))
+				const auto& path = resource ? resource->GetAssetsFile() : std::string();
+				if (resource && IsEditorDocument(resource->GetType()) && FileSystemProperties::Instance()->IsAssetPath(path) &&
+					FileSystemProperties::Instance()->CanUserRead(path) && ImGui::MenuItem(path.c_str()))
 				{
-					OpenDocument(resource->GetAssetsFile());
+					OpenDocument(path);
 				}
 			}
 			for (auto shader : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))

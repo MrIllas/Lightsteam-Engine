@@ -2,6 +2,7 @@ using System.Buffers.Text;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using static Lightsteam.NativeBridge;
 
 namespace Lightsteam;
@@ -22,9 +23,18 @@ public readonly record struct Ray
 
 public readonly record struct Bounds(Vector3 Center, Vector3 Size)
 {
-	public Vector3 Extents => Size * .5f;
-	public Vector3 Min => Center - Extents;
-	public Vector3 Max => Center + Extents;
+	// The Inspector and scenes store the center and size only.
+	[JsonIgnore] public Vector3 Extents => Size * .5f;
+	[JsonIgnore] public Vector3 Min => Center - Extents;
+	[JsonIgnore] public Vector3 Max => Center + Extents;
+
+	public static Bounds FromMinMax(Vector3 min, Vector3 max) => new((min + max) * .5f, max - min);
+	public Bounds Encapsulate(Vector3 point) => FromMinMax(Vector3.Min(Min, point), Vector3.Max(Max, point));
+	public Bounds Encapsulate(Bounds other) => FromMinMax(Vector3.Min(Min, other.Min), Vector3.Max(Max, other.Max));
+	public Bounds Expand(float amount) => Expand(new Vector3(amount, amount, amount));
+	public Bounds Expand(Vector3 amount) => new(Center, Size + amount);
+	public Vector3 ClosestPoint(Vector3 point) => Vector3.Min(Vector3.Max(point, Min), Max);
+	public float Distance(Vector3 point) => Vector3.Distance(point, ClosestPoint(point));
 
 	public bool Contains(Vector3 point)
 	{

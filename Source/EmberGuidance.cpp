@@ -18,7 +18,7 @@ namespace Ember
 		constexpr std::string_view otherJoints =
 			"Use FixedJoint, HingeJoint, SliderJoint, DistanceJoint (with SpringFrequency for a spring) or BallJoint.";
 		constexpr std::string_view noCoroutines =
-			"There are no coroutines. Accumulate Time.DeltaTime in Update.";
+			"There are no coroutines. Accumulate WorldTime.DeltaTime in WorldUpdate.";
 		constexpr std::string_view noAudio = "There is no audio API.";
 		constexpr std::string_view noAnimation = "There is no animation API. Animate the transform in Update.";
 		constexpr std::string_view noAxes =
@@ -50,8 +50,8 @@ namespace Ember
 				{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
 				{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."},
 				{"LogError", "Use Debug.Error instead of Debug.LogError."},
-				{"time", "Use Time.Elapsed instead of Time.time."},
-				{"timeScale", "Use Time.Scale instead of Time.timeScale."},
+				{"time", "Use WorldTime.Elapsed instead of Time.time."},
+				{"timeScale", "Use WorldTime.Scale instead of Time.timeScale."},
 				{"normalized", "Call Normalized() instead of reading normalized."},
 				{"magnitude", "Call Length() instead of reading magnitude."}};
 
@@ -96,7 +96,9 @@ namespace Ember
 		"\nLightsteam is a custom engine. It is not Unity and Unity scripts do not compile here.\n"
 		"- Start C# scripts with `using Lightsteam;` and inherit from Behaviour, not MonoBehaviour.\n"
 		"- Callbacks need override, for example `public override void Update()`.\n"
-		"- Engine members are PascalCase, for example transform.Position, gameObject.Name, Time.DeltaTime, Vector3.Up and v.X. "
+		"- Use Update with GameTime.DeltaTime for menus and cameras. WorldUpdate and WorldLateUpdate stop during WorldTime.Pause(). "
+		"WorldTime.Resume() restores speed. WorldTime.Scale accepts 0 to 10 and takes effect next frame.\n"
+		"- Engine members are PascalCase, for example transform.Position, gameObject.Name, WorldTime.DeltaTime, Vector3.Up and v.X. "
 		"Only transform, gameObject and enabled are lowercase.\n"
 		"- Read keys with Input.GetKey(Key.W). There is no KeyCode or GetAxis.\n"
 		"- Units are metres, kilograms, seconds and degrees. Y is up.\n"
@@ -111,9 +113,9 @@ namespace Ember
 		"public sealed class Spin : Behaviour\n"
 		"{\n"
 		"    public float speed = 60f;\n"
-		"    public override void Update()\n"
+		"    public override void WorldUpdate()\n"
 		"    {\n"
-		"        transform.Rotate(Vector3.Up * speed * Time.DeltaTime);\n"
+		"        transform.Rotate(Vector3.Up * speed * WorldTime.DeltaTime);\n"
 		"    }\n"
 		"}\n";
 

@@ -1,17 +1,15 @@
 #pragma once
+#include "EmberApprovals.h"
 #include "EmberPractice.h"
 
-// The two model requests of self-optimization: judging a result and suggesting one change.
 namespace Ember
 {
 	// Never mentions the harness, so the judge cannot favor one.
-	Request JudgeRequest(const TrialTask& task, const TrialResult& result);
-	struct Judgement
-	{
-		double score = 0;
-		std::string reason;
-	};
-	Judgement ReadJudgement(const Result& reply); // Throws when the reply has no valid score or no reason.
+	Request JudgeRequest(const TrialTask& task, const TrialResult& result, Permissions allowed = Access::defaults, const Approvals& approvals = {});
+	Evaluation ReadJudgement(const Result& reply);
+
+	Request FinalRequest(const PracticeReport& report, size_t bytes);
+	std::string ReadFinal(const Result& reply);
 
 	// Shows the raw practice results of the best harness so far. Held-back requests are left out.
 	Request SuggestionRequest(const PracticeReport& report, size_t best, size_t bytes, const std::string& rejected);

@@ -46,7 +46,7 @@ namespace Ember
 			{"view", "screenshot", "window (exact panel title), mode: window (default) or viewport (Scene or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
 			{"chat", "deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
-			{"research", "load_skill", "name: exact eligible automatic skill slug, before doing applicable work. Wait for instructions.", 0},
+			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
 			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. No edits or nested delegation.", 0},
 			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
@@ -305,6 +305,7 @@ namespace Ember
 			if (words.starts_with("the ")) words.erase(0, 4);
 			if (words.ends_with(" window")) words.resize(words.size() - 7);
 			if (words.ends_with(" panel")) words.resize(words.size() - 6);
+			if (words == Lower(previousChatTitle)) words = "ember chat";
 			for (auto panel : panels)
 			{
 				if (words != Lower(panel.title)) continue;
@@ -366,6 +367,13 @@ namespace Ember
 		}
 		text = " " + text + " ";
 		const auto has = [&](std::string_view word) { return text.contains(word); };
+		const auto names = [&](const Panel& panel)
+		{
+			const auto title = Lower(panel.title);
+			if (has(" " + title + " ") || has(" " + title + ". ")) return true;
+			// "Ember" alone means the chat. Only the user can open Evolve Ember.
+			return panel.bit == Chat && (has(" ember ") || has(" ember. ")) && !has(" evolve ember");
+		};
 		if (has(" how ") || has(" explain ") || has(" example ") || has(" what is ") ||
 			has(" do not ") || has(" don t ")) return 0;
 		if ((has(" write me ") || has(" give me ") || has(" downloadable ") || has(" in chat ") ||
@@ -377,8 +385,7 @@ namespace Ember
 		{
 			for (auto panel : panels)
 			{
-				auto title = Lower(panel.title);
-				if (has(" " + title + " ") || has(" " + title + ". ")) needs |= panel.bit;
+				if (names(panel)) needs |= panel.bit;
 			}
 		}
 		const bool read = has(" read ") || has(" check ") || has(" inspect ") || has(" list ");
@@ -387,9 +394,8 @@ namespace Ember
 		{
 			for (auto panel : panels)
 			{
-				const auto title = Lower(panel.title);
 				if (panel.bit == Chat && text.starts_with(" ember ")) continue;
-				if (has(" " + title + " ") || has(" " + title + ". ")) needs |= panel.bit;
+				if (names(panel)) needs |= panel.bit;
 			}
 			if (has(" open help ") || has(" show help ") || has(" close help ")) needs |= About;
 		}
@@ -458,6 +464,20 @@ namespace Ember
 	{
 		constexpr std::string_view controls[] = {"play", "pause", "resume", "tick", "stop", "game_state"};
 		return std::ranges::contains(controls, action);
+	}
+
+	std::string CommandInventory(Permissions allowed, bool autoTesting)
+	{
+		std::string available, restricted;
+		for (const auto& command : commands)
+		{
+			const bool blocked = (command.needs & ~allowed) || (!autoTesting && BackgroundPlay(command.name));
+			auto& list = blocked ? restricted : available;
+			list += " ";
+			list += command.name;
+		}
+		return "Discoverable commands (subject to approval and context):" + available +
+			"\nRestricted by window access or Play settings:" + restricted;
 	}
 
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting)
@@ -945,11 +965,6 @@ namespace Ember
 			}
 		}
 		if (batch.empty()) throw InvalidReply("engine_plan.steps expected at least one command.");
-		auto captures = [](const Step& step) { return step.action == "screenshot"; };
-		if (std::ranges::count_if(plan.steps, captures) + std::ranges::count_if(batch, captures) > 12)
-		{
-			throw EditorIssue("Screenshot limit reached for this task.");
-		}
 		plan.required |= required;
 		plan.followUp = follow;
 		plan.windowRequests = std::move(requested);

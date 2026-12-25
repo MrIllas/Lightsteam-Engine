@@ -39,7 +39,7 @@ public readonly partial record struct Vector3(float X, float Y, float Z)
 	public static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 	public static Vector3 Cross(Vector3 a, Vector3 b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 }
-public readonly record struct Vector4(float X, float Y, float Z, float W);
+public readonly partial record struct Vector4(float X, float Y, float Z, float W);
 public readonly partial record struct Quaternion(float X, float Y, float Z, float W)
 {
 	public static Quaternion Identity => new(0, 0, 0, 1);
@@ -80,7 +80,7 @@ public abstract partial class Component
 
 public abstract partial class Behaviour : Component
 {
-	internal Action update, fixedUpdate, lateUpdate;
+	internal Action update, fixedUpdate, worldUpdate, worldLateUpdate, lateUpdate;
 	internal bool pendingAwake, removed, on, active, started, failed, hasGizmos, gizmoFailed, hasGameGizmos, gameGizmoFailed;
 	public string InstanceId { get; internal set; }
 	public override bool enabled
@@ -93,6 +93,8 @@ public abstract partial class Behaviour : Component
 	public virtual void Start() { }
 	public virtual void FixedUpdate() { }
 	public virtual void Update() { }
+	public virtual void WorldUpdate() { }
+	public virtual void WorldLateUpdate() { }
 	public virtual void LateUpdate() { }
 	public virtual void OnDrawGizmos() { }
 	public virtual void OnDrawGizmosSelected() { }
@@ -289,14 +291,39 @@ public static partial class Input
 	public static Vector2 MouseDelta => Mouse(true);
 	public static float Wheel => WheelDelta;
 }
-[Usage("Seconds. Scale 0 through 10. Tick advances one 1/60 s step.")]
-public static partial class Time
+[Usage("Unscaled session seconds. Use for menus, input and cameras in Update, including during world pause.")]
+public static class GameTime
 {
+	public static double Elapsed { get; internal set; }
 	public static float DeltaTime { get; internal set; }
-	public const float FixedDeltaTime = 1f / 60;
-	public static float Elapsed { get; internal set; }
-	public static float Scale { get => (float)Call("time"); set => Call("time", "", "", value); }
+	public static int FrameCount => FrameNumber;
+	public static bool IsPaused => (bool)Call("player", "", "paused");
 }
+
+[Usage("Simulation seconds shared with physics. Scale changes take effect next frame. WorldUpdate stops at zero speed.")]
+public static class WorldTime
+{
+	public const float FixedDeltaTime = 1f / 60;
+	public static double Elapsed { get; internal set; }
+	public static float DeltaTime { get; internal set; }
+	public static int FrameCount { get; internal set; }
+	public static long FixedStepCount { get; internal set; }
+	public static double DroppedTime { get; internal set; }
+	public static bool IsPaused => Scale == 0;
+	public static float Scale
+	{
+		get => (float)Call("time");
+		set
+		{
+			if (!float.IsFinite(value)) throw new ArgumentOutOfRangeException(nameof(value));
+			Call("time", "", "", value);
+		}
+	}
+
+	public static void Pause() => Scale = 0;
+	public static void Resume() => Call("time", "", "resume", true);
+}
+
 public static partial class Scene
 {
 	public static string Current => (string)Call("scene");

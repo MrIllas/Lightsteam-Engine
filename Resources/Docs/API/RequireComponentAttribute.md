@@ -25,3 +25,7 @@ Use a concrete component type. Circular dependencies are rejected.
 `System.Type Type { get; }`
 
 The required component type.
+
+## See also
+
+[DisallowMultipleComponentAttribute](DisallowMultipleComponentAttribute.md) · [AddComponent](GameObject.md#addcomponent)

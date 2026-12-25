@@ -11,6 +11,9 @@ namespace Ember
 		constexpr Permissions defaults = Scene | Game | Hierarchy | Inspector | Library | Code | Console;
 	}
 
+	// Settings, chats and layouts from before the window became Ember Chat still use this title.
+	inline constexpr const char* previousChatTitle = "Ember";
+
 	struct Panel
 	{
 		const char* title;
@@ -25,7 +28,7 @@ namespace Ember
 		{"Library", Access::Library, "Project assets"},
 		{"Code Editor", Access::Code, "Scripts and shaders"},
 		{"Console", Access::Console, "Editor logs"},
-		{"Ember", Access::Chat, "Conversation and archive access"},
+		{"Ember Chat", Access::Chat, "Conversation and archive access"},
 		{"Configuration", Access::Configuration, "Editor settings"},
 		{"Project Settings", Access::Project, "Project settings and builds"},
 		{"About", Access::About, "Engine information under Help"}};
@@ -36,7 +39,8 @@ namespace Ember
 	};
 	inline constexpr WindowGroup windowGroups[] = {
 		{"Scene & Game", Access::Scene | Access::Game | Access::Hierarchy | Access::Inspector},
-		{"Development", Access::Library | Access::Code | Access::Console | Access::Chat},
+		{"Development", Access::Library | Access::Code | Access::Console},
+		{"Ember", Access::Chat},
 		{"Settings", Access::Configuration | Access::Project},
 		{"Help", Access::About}};
 

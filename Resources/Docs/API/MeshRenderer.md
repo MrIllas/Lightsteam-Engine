@@ -14,12 +14,6 @@ var renderer = gameObject.GetComponent<MeshRenderer>();
 if (renderer?.Mesh != null) Debug.Log(renderer.Bounds.Size);
 ```
 
-## Constructor
-
-`MeshRenderer()`
-
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<MeshRenderer>() to access an attached component.
-
 ## Mesh
 
 `Mesh Mesh { get; set; }`
@@ -30,7 +24,7 @@ The mesh used by this renderer. Assign another mesh to change the geometry or nu
 
 `Material Material { get; set; }`
 
-Reading this property creates a private copy of the assigned [Material](Material.md) on first use. Later reads return that same instance. It returns null when no material is available. Replace the assignment or remove the renderer to release its copy.
+Reading this property creates a private copy of the assigned [Material](Material.md) on first use. Later reads return that same instance. It returns null when no material is available. Replace the assignment or remove the renderer to release its copy. While you edit, gizmo callbacks cannot create the copy. Use `SharedMaterial` there.
 
 ```csharp
 var renderer = gameObject.GetComponent<MeshRenderer>();
@@ -49,7 +43,7 @@ Returns the current material without copying it. Changes affect all renderers us
 
 `Bounds Bounds { get; }`
 
-The world-space axis-aligned box enclosing the assigned mesh using the current transform. Pass this [Bounds](Bounds.md) to [Camera.IsVisible](Camera.md#isvisible) for a frustum test.
+The world-space axis-aligned box enclosing the assigned mesh using the current transform. Pass this [Bounds](Bounds.md) to [Camera.IsVisible](Camera.md#isvisible) for a frustum test. Without a mesh its size is zero.
 
 ## See also
 

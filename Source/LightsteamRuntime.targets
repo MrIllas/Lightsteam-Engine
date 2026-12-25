@@ -10,10 +10,12 @@
     </ItemGroup>
     <Copy SourceFiles="@(X64Runtime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(PlayerNotice)" DestinationFolder="$(OutDir)Licences\%(RecursiveDir)" SkipUnchangedFiles="true" />
-    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\LICENSE" DestinationFiles="$(OutDir)Licences\Lightsteam.txt" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\LICENSE.md" DestinationFiles="$(OutDir)Licences\Lightsteam.md" SkipUnchangedFiles="true" />
+    <Delete Files="$(OutDir)Licences\Lightsteam.txt" />
   </Target>
   <Target Name="CopyEditorResources" AfterTargets="Build" Condition="'$(MSBuildProjectName)'=='LightsteamEngine'">
     <Delete Files="$(OutDir)Resources\Docs\API\MaterialAsset.md" />
+    <Delete Files="$(OutDir)Resources\Docs\API\Time.md" />
     <ItemGroup>
       <EditorIcon Include="$(MSBuildThisFileDirectory)..\Resources\icons\**\*.png" />
       <EditorSkill Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\skills\**\*" />

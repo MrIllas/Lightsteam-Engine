@@ -167,11 +167,11 @@ public sealed class CharacterController : Collider
 
 	Vector4 State => Session.Preview ? default : Control(this, BodyAction.GetCharacterState).First;
 
-	[Usage("Moves by a distance in metres. Multiply speeds by Time.DeltaTime.")]
+	[Usage("Moves by a distance in metres. Multiply speeds by WorldTime.DeltaTime.")]
 	public void Move(Vector3 displacement)
 	{
 		if (Session.Preview)
 			throw new InvalidOperationException("Characters only move in Play mode.");
-		Control(this, BodyAction.MoveCharacter, new() { First = new(displacement.X, displacement.Y, displacement.Z, Time.DeltaTime) });
+		Control(this, BodyAction.MoveCharacter, new() { First = new(displacement.X, displacement.Y, displacement.Z, WorldTime.DeltaTime) });
 	}
 }

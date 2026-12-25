@@ -145,6 +145,14 @@ namespace Ember
 		return value;
 	}
 
+	std::string EffortPreview(const Profile* profile)
+	{
+		if (!profile || profile->discoveryFailed || profile->model.empty()) return "Unknown";
+		if (!ReasoningOptions(*profile).empty()) return EffortLabel(profile->reasoning);
+		if (!Local(profile->provider) && (!profile->models || !profile->models->contains(profile->model))) return "Unknown";
+		return "Unsupported";
+	}
+
 	std::string AutomaticEffort(const Profile& profile, std::string_view target)
 	{
 		if (!profile.reasoning.empty()) return {};
@@ -481,15 +489,10 @@ namespace Ember
 
 	const char* PlanUsagePath(Provider provider)
 	{
-		switch (provider)
-		{
-			case Provider::OpenCode: return goUsagePath;
-			case Provider::DeepSeek: return "/user/balance";
-			default: return nullptr;
-		}
+		return GetProviderDetails(provider).usagePath;
 	}
 
-	static PlanMeter ReadGoMeter(const char* label, const Json& data)
+	static PlanMeter ReadPercentMeter(const char* label, const Json& data)
 	{
 		PlanMeter meter;
 		meter.label = label;
@@ -497,7 +500,7 @@ namespace Ember
 		meter.limited = status == "rate-limited";
 		if (!meter.limited && status != "ok")
 		{
-			throw std::runtime_error("Unknown OpenCode Go usage status. No generation sent.");
+			throw std::runtime_error("Unknown plan usage status. No generation sent.");
 		}
 		const auto percent = Count(data, "percent");
 		if (percent && *percent <= 100)
@@ -513,41 +516,60 @@ namespace Ember
 		return meter;
 	}
 
+	static PlanUsage ReadOpenCodePlanUsage(Provider provider, const Json& response)
+	{
+		const auto& usage = response.at("usage");
+		PlanUsage plan{provider, GetProviderDetails(provider).planName};
+		plan.meters.push_back(ReadPercentMeter("5-hour window", usage.at("rolling")));
+		plan.meters.push_back(ReadPercentMeter("Weekly", usage.at("weekly")));
+		plan.meters.push_back(ReadPercentMeter("Monthly", usage.at("monthly")));
+		plan.resetsAt = plan.meters.back().resetsAt;
+		return plan;
+	}
+
+	static PlanUsage ReadDeepSeekPlanUsage(Provider provider, const Json& response)
+	{
+		PlanUsage plan{provider, GetProviderDetails(provider).planName};
+		const auto& balances = response.at("balance_infos");
+		if (!balances.is_array() || balances.empty())
+		{
+			throw std::runtime_error("DeepSeek returned no account balance.");
+		}
+		for (const auto& entry : balances)
+		{
+			const auto currency = Label(entry, "currency");
+			const auto total = Label(entry, "total_balance");
+			const auto granted = Label(entry, "granted_balance");
+			if (currency.empty() || total.empty() || granted.empty())
+			{
+				throw std::runtime_error("DeepSeek returned an incomplete balance.");
+			}
+			plan.meters.push_back({"Available", total + " " + currency});
+			plan.meters.push_back({"Included grants", granted + " " + currency});
+		}
+		return plan;
+	}
+
+	struct UsageReader
+	{
+		Provider provider;
+		PlanUsage (*Read)(Provider provider, const Json& response);
+	};
+
+	static constexpr UsageReader usageReaders[] = {
+		{Provider::OpenCode, ReadOpenCodePlanUsage},
+		{Provider::DeepSeek, ReadDeepSeekPlanUsage},
+	};
+
 	PlanUsage ReadPlanUsage(Provider provider, const std::string& body)
 	try
 	{
-		const auto response = Json::parse(body);
-		if (provider == Provider::OpenCode)
+		for (const auto& reader : usageReaders)
 		{
-			const auto& usage = response.at("usage");
-			PlanUsage plan{provider, "Go"};
-			plan.meters.push_back(ReadGoMeter("5-hour window", usage.at("rolling")));
-			plan.meters.push_back(ReadGoMeter("Weekly", usage.at("weekly")));
-			plan.meters.push_back(ReadGoMeter("Monthly", usage.at("monthly")));
-			plan.resetsAt = plan.meters.back().resetsAt;
-			return plan;
-		}
-		if (provider == Provider::DeepSeek)
-		{
-			PlanUsage plan{provider, "DeepSeek balance"};
-			const auto& balances = response.at("balance_infos");
-			if (!balances.is_array() || balances.empty())
+			if (reader.provider == provider)
 			{
-				throw std::runtime_error("DeepSeek returned no account balance.");
+				return reader.Read(provider, Json::parse(body));
 			}
-			for (const auto& entry : balances)
-			{
-				const auto currency = Label(entry, "currency");
-				const auto total = Label(entry, "total_balance");
-				const auto granted = Label(entry, "granted_balance");
-				if (currency.empty() || total.empty() || granted.empty())
-				{
-					throw std::runtime_error("DeepSeek returned an incomplete balance.");
-				}
-				plan.meters.push_back({"Available", total + " " + currency});
-				plan.meters.push_back({"Included grants", granted + " " + currency});
-			}
-			return plan;
 		}
 		throw std::runtime_error("This provider has no supported usage endpoint.");
 	}

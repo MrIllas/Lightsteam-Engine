@@ -3,28 +3,28 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform.
+Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform. NaN or infinity throws `ArgumentException`.
 
 ## Example
 
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-transform.Translate(Vector3.Right * Time.DeltaTime);
-transform.Rotate(Vector3.Up * 30f * Time.DeltaTime);
+transform.Translate(Vector3.Right * WorldTime.DeltaTime);
+transform.Rotate(Vector3.Up * 30f * WorldTime.DeltaTime);
 ```
-
-## Constructor
-
-`Transform()`
-
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<Transform>() to access an attached component.
 
 ## LocalToWorldMatrix
 
 `Matrix4x4 LocalToWorldMatrix { get; }`
 
 Transforms local points into world space, including ancestor transforms.
+
+## WorldToLocalMatrix
+
+`Matrix4x4 WorldToLocalMatrix { get; }`
+
+Transforms world points into local space. A noninvertible transform throws `InvalidOperationException`.
 
 ## LocalPosition
 
@@ -36,7 +36,7 @@ Position relative to the parent in metres.
 
 `Vector3 Position { get; set; }`
 
-Position in world coordinates, in metres.
+Position in world coordinates, in metres. Setting it throws `InvalidOperationException` when a parent has zero scale on any axis.
 
 ## LocalScale
 
@@ -48,31 +48,25 @@ Per-axis size multiplier relative to the parent.
 
 `Vector3 EulerAngles { get; set; }`
 
-Local rotation expressed as XYZ angles in degrees.
+Local rotation expressed as XYZ angles in degrees. For world angles, use `Rotation.ToEulerAngles()`.
 
 ## LocalRotation
 
 `Quaternion LocalRotation { get; set; }`
 
-Local orientation as an XYZW quaternion.
+Local orientation as an XYZW quaternion. An all-zero quaternion throws `InvalidOperationException`. Use [Quaternion.Identity](Quaternion.md#identity) for no rotation.
 
 ## Rotation
 
 `Quaternion Rotation { get; set; }`
 
-World orientation as an XYZW quaternion.
+World orientation as an XYZW quaternion. An all-zero quaternion throws `InvalidOperationException`. Use [Quaternion.Identity](Quaternion.md#identity) for no rotation.
 
-## Translate
+## WorldScale
 
-`void Translate(Vector3 delta)`
+`Vector3 WorldScale { get; }`
 
-Adds delta in world space. Multiply velocity by Time.DeltaTime before calling.
-
-## Rotate
-
-`void Rotate(Vector3 degrees)`
-
-Adds local Euler angles in degrees.
+Scale along the local axes, including ancestor scale. Shear from rotated children of a stretched parent is left out.
 
 ## Forward
 
@@ -92,6 +86,22 @@ World direction of the local +X axis.
 
 World direction of the local +Y axis.
 
+## Translate
+
+`void Translate(Vector3 delta)`
+
+`void Translate(Vector3 delta, Space relativeTo)`
+
+Adds delta in world space. With `Space.Self`, delta follows the local axes. Its length stays in metres and ignores scale. Multiply velocity by WorldTime.DeltaTime before calling.
+
+## Rotate
+
+`void Rotate(Vector3 degrees)`
+
+`void Rotate(Vector3 degrees, Space relativeTo)`
+
+Without a space, adds to the local Euler angles in degrees. This is fine for a turn on one axis. For an object that is already tilted, choose a [Space](Space.md). `Space.Self` turns around its own axes and `Space.World` around the world axes.
+
 ## TransformPoint
 
 `Vector3 TransformPoint(Vector3 point)`
@@ -110,6 +120,24 @@ Converts a world point to local space. A noninvertible transform throws `Invalid
 
 Rotates a local direction into world space. Translation and scale have no effect.
 
+## InverseTransformDirection
+
+`Vector3 InverseTransformDirection(Vector3 direction)`
+
+Rotates a world direction into local space. Translation and scale have no effect.
+
+## TransformVector
+
+`Vector3 TransformVector(Vector3 vector)`
+
+Converts a local offset to world space, including rotation and scale but not translation.
+
+## InverseTransformVector
+
+`Vector3 InverseTransformVector(Vector3 vector)`
+
+Converts a world offset to local space, including rotation and scale but not translation. A noninvertible transform throws `InvalidOperationException`.
+
 ## LookAt
 
 `void LookAt(Vector3 target)`
@@ -126,4 +154,4 @@ Rotates the position and orientation around the world-space line through `point`
 
 ## See also
 
-[Vector3](Vector3.md) · [C# behaviours](../Scripting/Behaviours.md)
+[Space](Space.md) · [Vector3](Vector3.md) · [Quaternion](Quaternion.md) · [Matrix4x4](Matrix4x4.md) · [C# behaviours](../Scripting/Behaviours.md)

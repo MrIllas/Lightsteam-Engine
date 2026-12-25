@@ -1,25 +1,77 @@
 # Troubleshooting
 
-Capture the first relevant error in the [Console](../Editor/Console.md) and note whether it occurred while editing, entering Play or building. Turn on the Console's **Engine** button first, since engine messages start hidden. Repeating an operation can hide the original error among later messages.
+Open the [Console](../Editor/Console.md) and turn on its **Engine** button, because engine messages start hidden. Look for the first error. Later ones are often a result of it.
 
-## Game view is empty
+## The Game view is empty or black
 
-Check the main camera in Configuration, its active state and clip planes. Verify the object's transform and mesh, assign a material and verify shader compilation. The Scene camera can see objects outside the Game camera's view.
+A gray or black screen usually means that no camera sees anything.
 
-## Input is unresponsive
+- **No Main Camera set!** Choose one under **Configuration > Diagnostics > Game**. The camera, its object and all parents must be active.
+- The object may be outside the picture. Select the camera, find a good view in Scene and press **G**.
+- Check that the object has a mesh and a material and is active.
+- Check the near and far clipping planes of the camera.
 
-Click inside Game during Play. Use `GetKey` for continuous input and `GetKeyDown` for a single press. Confirm that the object and script are enabled. A paused game needs a Tick or Resume.
+## An object is magenta or pink
 
-## A script is missing or stale
+Its shader is missing or has never compiled. Open the shader and look for the error in the Console. If the shader was deleted, choose another one in the material.
 
-Save all documents and check **Code Editor > Problems**. The first compilation error can prevent all new types from loading. Restore missing script metadata or reassign the attachment in Inspector. A paused session retains its existing assembly. Restart Play after compiling.
+## An object is black
+
+Lightsteam/Lit needs light. Add a light, check its direction and range, or raise the ambient light on the root of the scene. Lightsteam/Unlit needs none.
+
+## Colors or bumps look wrong
+
+Turn on **Linear data (normal maps, masks)** for normal maps and masks in the [Library](../Editor/Library.md). Leave it off for color textures.
+
+## Input does not work
+
+- Click inside the Game view during Play.
+- Use `GetKey` while a key is held and `GetKeyDown` for a single press. Read them in `Update`.
+- Check that the object and the behaviour are active and that the game is not paused.
+
+## Objects fall through or do not collide
+
+If an object falls through the floor, check these points:
+
+- Both objects need a collider, and at least one needs a [Rigidbody](../API/Rigidbody.md) or a [CharacterController](../API/CharacterController.md).
+- Check **Is Trigger** and the [layer collisions](../Editor/Project-Settings.md#physics).
+- Turn on **Continuous collision** for fast, small objects.
+- Do not move a body by writing its Transform every frame. That teleports it.
+
+## A raycast finds nothing
+
+It needs an enabled collider that is not on layer 2. A ray that starts inside a box, sphere or capsule ignores that shape. See [Physics](../API/Physics.md#query-options).
+
+## A script is not working, missing or old
+
+- Save all files and check **Code Editor > Problems**. One error stops every new script from loading.
+- Code compiled during Play applies on the next Play.
+- Two files must not define the same class.
+- If the `.meta` file of a script is lost, assign the script again with **Reassign** in the Inspector.
+
+## Play does not start
+
+The Console names the object and field. Usual causes are scripts that do not compile, a missing script or prefab, and an exception while the scene starts.
 
 ## A build fails
 
-Save affected scenes and shader files. Finish editing material values before building. Check each enabled scene for a camera and unresolved script fields. Include assets accessed by computed UUID. For a working editor scene that fails after distribution, compare the complete [export folder](../Building/Export.md) with the copied files.
+- Save scenes, scripts, shaders and materials first.
+- Every enabled scene needs exactly one main camera, and it must be active.
+- The message names the scene and the missing asset. Assign it again or remove the reference.
 
-## Ember cannot complete a request
+If the game works in the editor but not after the export, an asset that a script finds by ID or name may be missing from [Additional resources](../Building/Export.md#which-assets-are-included). If it works only on your computer, make sure that you copied the whole export folder and that the other computer supports Vulkan 1.3.
 
-Check the active model, endpoint and provider credentials in Configuration. A planning model needs function calling for editor actions. Inspect the missing window permissions and the request limit before retrying. Never paste an API key into chat or a bug report.
+## The editor does not start
+
+Check the [system requirements](../Getting-started/Overview.md#system-requirements) and update the graphics driver.
+
+## Ember does not answer
+
+- Check the provider, key and model under **Configuration > Ember > General** and press **Test connection**.
+- Editor actions need a model with tool calling.
+- A blocked request names the [window permission](../Editor/Ember-Permissions.md#window-permissions) that is missing.
+- At the request limit, choose **Resume** to continue.
+
+Never paste an API key into the chat or a bug report.
 
 [Ember](../Editor/Ember.md) · [Configuration](../Editor/Configuration.md)

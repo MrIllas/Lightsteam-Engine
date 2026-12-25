@@ -24,13 +24,15 @@ private:
 		Rename,
 		Duplicate,
 		Delete,
-		RemoveMissing
+		RemoveMissing,
+		OpenMismatch
 	};
 
 	void Browse(bool importing);
 	void HandleBrowser();
 	void Refresh(std::filesystem::path selection = {});
 	void SelectProject(const std::filesystem::path& directory);
+	void RequestEdit(int index);
 	void Edit(const std::filesystem::path& directory);
 	void DrawProjects();
 	void DrawRow(int index);
@@ -44,6 +46,7 @@ private:
 	SDL_Window* window;
 	Graphics::Handle projectLogo = 0;
 	Graphics::Handle wordmark = 0;
+	Graphics::Handle warningIcon = 0;
 	ImFont* bold = nullptr;
 	std::vector<Projects::Entry> entries;
 	bool scrollToSelection = false;

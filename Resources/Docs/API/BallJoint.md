@@ -19,7 +19,7 @@ link.Anchor = Vector3.Up * 0.5f;
 
 `Vector3 Axis { get; set; }`
 
-The local direction that the limit keeps inside a cone. Defaults to X. Zero is not allowed.
+The local direction that the limit keeps inside a cone. Defaults to Y. Zero is not allowed.
 
 ## UseLimits
 
@@ -31,7 +31,7 @@ Limits the joint to ConeAngle. Defaults to false.
 
 `float ConeAngle { get; set; }`
 
-The largest angle between the axis and its starting direction, from 0 to 180 degrees.
+The largest angle between the axis and its starting direction, from 0 to 180 degrees. Defaults to 45.
 
 ## See also
 

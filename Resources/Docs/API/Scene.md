@@ -19,31 +19,11 @@ if (Input.GetKeyDown(Key.Enter)) Scene.Load("Level");
 
 Returns the filename stem of the active scene.
 
-## Load
-
-`static void Load(string name)`
-
-`static void Load(int index)`
-
-Requests a switch by scene name or zero-based enabled build index. For example, Level selects Level.sc. The method returns before the scene is replaced.
-
 ## Root
 
 `static GameObject Root { get; }`
 
 The internal root of the current hierarchy. It can lack a transform. Use GetRootGameObjects for user-created top-level objects.
-
-## GetRootGameObjects
-
-`static GameObject[] GetRootGameObjects(bool includeInactive = false)`
-
-Returns a snapshot of the root's direct children. Pass true to include inactive objects.
-
-## GetAllGameObjects
-
-`static GameObject[] GetAllGameObjects(bool includeInactive = false)`
-
-Returns a depth-first snapshot below Root. The default skips inactive subtrees. Pending edits appear after LateUpdate.
 
 ## BuildIndex
 
@@ -57,6 +37,26 @@ Zero-based index among enabled scenes, or -1 if this scene has no enabled entry.
 
 Number of enabled scenes in the current build list.
 
+## Load
+
+`static void Load(string name)`
+
+`static void Load(int index)`
+
+Changes to another scene or level, by scene name or by zero-based index in the build list. For example, Level selects Level.sc. The method returns before the scene is replaced. A scene that is not enabled in the build list throws `InvalidOperationException`.
+
+## GetRootGameObjects
+
+`static GameObject[] GetRootGameObjects(bool includeInactive = false)`
+
+Returns a snapshot of the root's direct children. Pass true to include inactive objects.
+
+## GetAllGameObjects
+
+`static GameObject[] GetAllGameObjects(bool includeInactive = false)`
+
+Returns a depth-first snapshot below Root. The default skips inactive subtrees. Pending edits appear after LateUpdate.
+
 ## Raycast
 
 `static bool Raycast(Ray ray, out RaycastHit hit, float maxDistance = float.PositiveInfinity, int layerMask = Physics.DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal, RaycastTarget target = RaycastTarget.Colliders)`
@@ -67,7 +67,7 @@ Returns true for the nearest hit in the committed scene within maxDistance metre
 
 `static void Reload()`
 
-Queues the current enabled scene again from disk. Throws if BuildIndex is -1. Reacquire object and component references after the switch.
+Queues the current enabled scene again from disk. Throws `InvalidOperationException` if BuildIndex is -1. Reacquire object and component references after the switch.
 
 ## See also
 

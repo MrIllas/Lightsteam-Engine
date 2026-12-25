@@ -16,6 +16,7 @@ namespace Projects
 		std::filesystem::path icon;
 		std::filesystem::file_time_type modified = std::filesystem::file_time_type::min();
 		bool missing = false;
+		bool versionMismatch = false;
 		std::string error;
 
 		bool Available() const { return !missing && error.empty(); }
@@ -31,12 +32,14 @@ namespace Projects
 		const std::string& name, bool includeVault = true);
 
 	std::string EngineVersion();
+	bool MatchesEngineVersion(const std::string& version);
 	std::string Utf8(const std::filesystem::path& path);
 	std::filesystem::path FromUtf8(const std::string& value);
 	std::filesystem::path DefaultDirectory();
 
 	void ValidateName(const std::string& name);
 	void WriteManifest(const std::filesystem::path& root, const std::string& name);
+	void UpdateEngineVersion(const std::filesystem::path& root);
 	std::filesystem::path ImportProject(const std::filesystem::path& selection);
 	std::string PrepareEditor(const std::filesystem::path& root);
 }

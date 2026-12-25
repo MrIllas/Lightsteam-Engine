@@ -73,6 +73,13 @@ void PanelMaximizer::PlayStarted(Window& game)
 	requested = &game;
 }
 
+void PanelMaximizer::Forget(Window& closed)
+{
+	if (afterPlay == &closed) afterPlay = nullptr;
+	if (requested == &closed) requested = nullptr;
+	if (panel == &closed) Restore();
+}
+
 bool PanelMaximizer::Maximize(Window& target)
 {
 	ImGuiContext& context = *ImGui::GetCurrentContext();

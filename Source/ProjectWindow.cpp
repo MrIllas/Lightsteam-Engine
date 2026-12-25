@@ -79,14 +79,30 @@ namespace
 		return load("segoeuib.ttf");
 	}
 
-	Graphics::Handle UploadLogo(SDL_Surface* image)
+	Graphics::Handle UploadLogo(SDL_Surface* image, bool mask = false)
 	{
 		if (!image)
 		{
 			return 0;
 		}
 		EditorLogo::Surface rgba(SDL_ConvertSurface(image, SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface);
-		return rgba ? Graphics::CreateTexture(rgba->w, rgba->h, rgba->pixels) : 0;
+		if (!rgba)
+		{
+			return 0;
+		}
+		if (mask)
+		{
+			auto* pixels = static_cast<Uint8*>(rgba->pixels);
+			for (int y = 0; y < rgba->h; ++y)
+			{
+				auto* row = pixels + y * rgba->pitch;
+				for (int x = 0; x < rgba->w; ++x)
+				{
+					row[x * 4] = row[x * 4 + 1] = row[x * 4 + 2] = 255;
+				}
+			}
+		}
+		return Graphics::CreateTexture(rgba->w, rgba->h, rgba->pixels);
 	}
 
 	void Logo(Graphics::Handle texture, ImVec2 pos, float size, bool disabled)
@@ -154,6 +170,13 @@ ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
 		projectLogo = UploadLogo(icon.get());
 	}
 	wordmark = UploadLogo(EditorLogo::Load("logotext.png").get());
+	const char* base = SDL_GetBasePath();
+	if (base)
+	{
+		const auto file = Projects::FromUtf8(base) / "Resources/icons/ProjectManager/alert-triangle.png";
+		EditorLogo::Surface icon(SDL_LoadPNG(Projects::Utf8(file).c_str()), SDL_DestroySurface);
+		warningIcon = UploadLogo(icon.get(), true);
+	}
 	try
 	{
 		Refresh();
@@ -212,11 +235,29 @@ void ProjectWindow::HandleBrowser()
 	}
 }
 
+void ProjectWindow::RequestEdit(int index)
+{
+	const auto& entry = entries[index];
+	if (!entry.Available())
+	{
+		return;
+	}
+	error.clear();
+	if (entry.versionMismatch)
+	{
+		selected = index;
+		pending = Action::OpenMismatch;
+		return;
+	}
+	Edit(entry.root);
+}
+
 void ProjectWindow::Edit(const fs::path& directory)
 {
 	try
 	{
 		const auto project = Projects::PrepareEditor(directory);
+		Projects::UpdateEngineVersion(directory);
 		fs::current_path(directory);
 		opened = project;
 	}
@@ -294,6 +335,7 @@ const char* ProjectWindow::DialogTitle() const
 		case Action::Duplicate: return "Duplicate Project";
 		case Action::Delete: return "Delete Project";
 		case Action::RemoveMissing: return "Remove Missing Projects";
+		case Action::OpenMismatch: return "Open Project?";
 		default: return "";
 	}
 }
@@ -372,6 +414,9 @@ void ProjectWindow::Confirm()
 			Projects::RemoveMissing();
 			Refresh();
 			break;
+		case Action::OpenMismatch:
+			Edit(entries[selected].root);
+			break;
 		case Action::None:
 			break;
 	}
@@ -414,6 +459,20 @@ void ProjectWindow::DrawDialog()
 		{
 			button = "Remove Missing";
 			ImGui::TextWrapped("Remove all missing projects from the list? Files on disk will be kept.");
+		}
+		else if (pending == Action::OpenMismatch)
+		{
+			const auto& entry = entries[selected];
+			button = "Open Anyway";
+			if (warningIcon)
+			{
+				const auto icon = ImGui::GetCursorScreenPos();
+				ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(warningIcon), icon, icon + ImVec2(22, 22), {0, 0}, {1, 1}, warning);
+				ImGui::Dummy({22, 22});
+				ImGui::SameLine(0, 8);
+			}
+			ImGui::TextWrapped("This project was made with Lightsteam Engine %s. You are using Lightsteam Engine %s. Open it anyway?",
+				entry.version.c_str(), Projects::EngineVersion().c_str());
 		}
 		else
 		{
@@ -500,7 +559,7 @@ void ProjectWindow::DrawRow(int index)
 	const bool active = selected == index;
 	if (hovered && active && entry.Available() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
 	{
-		Edit(entry.root);
+		RequestEdit(index);
 	}
 	if (active && scrollToSelection)
 	{
@@ -533,25 +592,45 @@ void ProjectWindow::DrawRow(int index)
 	const auto date = LocalTime(entry.modified);
 	const float dateLeft = right - ImGui::CalcTextSize(date.c_str()).x;
 	const float versionLeft = dateLeft - 24 - ImGui::CalcTextSize(entry.version.c_str()).x;
+	const bool flagged = entry.Available() && entry.versionMismatch;
+	constexpr float warningSize = 16;
+	const float warningLeft = versionLeft - 8 - warningSize;
+	const float pathRight = flagged ? warningLeft - 16 : versionLeft - 16;
 
 	draw->PushClipRect({left, pos.y}, {right, pos.y + 36}, true);
 	draw->AddText(bold, 17, {left, pos.y + 12}, textColor, entry.name.c_str());
 	draw->PopClipRect();
 
-	draw->PushClipRect({left, baseline}, {versionLeft - 16, pos.y + size.y}, true);
+	draw->PushClipRect({left, baseline}, {pathRight, pos.y + size.y}, true);
 	draw->AddText({left, baseline}, entry.Available() ? detailColor : warning, "\uE188");
 	draw->AddText({left + 26, baseline}, detailColor, directory.c_str());
 	draw->PopClipRect();
+	if (flagged)
+	{
+		if (warningIcon)
+		{
+			draw->AddImage(Graphics::UiTexture(warningIcon), {warningLeft, baseline}, {warningLeft + warningSize, baseline + warningSize}, {0, 0}, {1, 1}, warning);
+		}
+		else
+		{
+			draw->AddText({warningLeft + 5, baseline}, warning, "!");
+		}
+	}
 	draw->AddText({versionLeft, baseline}, textColor, entry.version.c_str());
 	draw->AddText({dateLeft, baseline}, detailColor, date.c_str());
 
 	if (hovered)
 	{
-		if (!entry.error.empty())
+		if (flagged && ImGui::IsMouseHoveringRect({warningLeft, baseline}, {warningLeft + warningSize, baseline + warningSize}))
+		{
+			ImGui::SetTooltip("This project was made with Lightsteam Engine %s. You are using Lightsteam Engine %s.",
+				entry.version.c_str(), Projects::EngineVersion().c_str());
+		}
+		else if (!entry.error.empty())
 		{
 			ImGui::SetTooltip("%s\n%s", directory.c_str(), entry.error.c_str());
 		}
-		else if (ImGui::CalcTextSize(directory.c_str()).x > versionLeft - left - 42)
+		else if (ImGui::CalcTextSize(directory.c_str()).x > pathRight - left - 42)
 		{
 			ImGui::SetTooltip("%s", directory.c_str());
 		}
@@ -609,7 +688,7 @@ void ProjectWindow::Actions()
 
 	if (open)
 	{
-		Edit(entries[selected].root);
+		RequestEdit(selected);
 	}
 }
 

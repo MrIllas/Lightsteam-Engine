@@ -15,19 +15,19 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 ## Constructor
 
-`RangeAttribute(Double min, Double max)`
+`RangeAttribute(double min, double max)`
 
-Applies RangeAttribute to the declaration. Displays a numeric Inspector slider between the supplied bounds.
+Apply it to a numeric field of a [Behaviour](Behaviour.md). Both limits are inclusive.
 
 ## Min
 
-`Double Min { get; }`
+`double Min { get; }`
 
 Lower Inspector slider limit.
 
 ## Max
 
-`Double Max { get; }`
+`double Max { get; }`
 
 Upper Inspector slider limit.
 

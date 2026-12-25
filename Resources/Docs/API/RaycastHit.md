@@ -21,7 +21,7 @@ if (Physics.Raycast(transform.Position, transform.Forward, out var hit, 12))
 
 `GameObject GameObject { get; }`
 
-Scene object containing the hit geometry.
+Scene object containing the hit geometry. Null after a scene change.
 
 ## Transform
 

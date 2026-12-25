@@ -77,7 +77,7 @@ void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 		const std::string path = folder->path + "/" + name;
 		if (IsDirectory(path))
 		{
-			ProjectFolder* dir = new ProjectFolder(path, name, folder);
+			ProjectFolder* dir = new ProjectFolder(path, name, folder, folder->access);
 			folder->children.emplace_back(dir);
 			continue;
 		}

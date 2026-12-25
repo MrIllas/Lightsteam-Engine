@@ -1,7 +1,38 @@
 # Lightsteam Engine documentation
 
-Find a workflow, check a C# signature or diagnose a problem in your project. Use **Search docs** for a topic such as `camera` or a member such as `Input.GetKeyDown`.
+Lightsteam is a 3D game engine for Windows. You build scenes in the editor, write gameplay in C# and export a game that runs on its own.
 
-New to the editor? Start with [Projects and scenes](Getting-started/Overview.md). For keyboard navigation and Ember integration, see [Using Docs](Editor/Docs.md).
+- **New here?** Follow [Your first project](Getting-started/First-Project.md). It takes you from an empty scene to a game you can share.
+- **Looking for a C# member?** Type it in **Search docs**, for example `Input.GetKeyDown`.
+- **Stuck on an error?** Start with [Troubleshooting](Troubleshooting/Diagnostics.md).
+
+Press **F1** in any window to open its page. In the Code Editor, F1 looks up the C# name under the cursor. See [Docs](Editor/Docs.md) for more ways to use this manual.
+
+## Common tasks
+
+| I want to | Read |
+| --- | --- |
+| Bring in models and textures | [Importing assets](Assets/Import.md) |
+| Place, move and snap objects | [Scene](Editor/Scene.md#transform-tools) |
+| Change a color or make glass | [Materials](Assets/Materials.md) |
+| Add a light | [Hierarchy](Editor/Hierarchy.md#nodes-and-primitives) |
+| Move a player with the keyboard | [Input and player movement](Scripting/Behaviours.md#input-and-player-movement) |
+| Shape a movement with a curve | [Curves](Editor/Inspector.md#curves) |
+| Add gravity and collisions | [Physics in the Inspector](Editor/Inspector.md#physics) |
+| Reuse an object many times | [Prefabs](Editor/Prefabs.md) |
+| Switch to another scene | [Scene.Load](API/Scene.md#load) |
+| Undo a change or restore a file | [History](Editor/History.md) |
+| Learn the keyboard shortcuts | [Scene](Editor/Scene.md#camera-shortcuts), [Hierarchy](Editor/Hierarchy.md#keyboard-shortcuts), [Code Editor](Editor/Code-Editor.md#keyboard-shortcuts) |
+| Share my game | [Building a Windows game](Building/Export.md) |
+| Set up the AI assistant | [Ember](Editor/Ember.md#quick-start) |
+
+If you know another engine, see [Coming from another engine](Scripting/Behaviours.md#coming-from-another-engine).
 
 ## Browse by topic
+
+- **Getting started**: [Your first project](Getting-started/First-Project.md) · [Projects and scenes](Getting-started/Overview.md)
+- **Editor**: [Scene](Editor/Scene.md) · [Game](Editor/Game.md) · [Hierarchy](Editor/Hierarchy.md) · [Inspector](Editor/Inspector.md) · [Prefabs](Editor/Prefabs.md) · [Library](Editor/Library.md) · [Code Editor](Editor/Code-Editor.md) · [Console](Editor/Console.md) · [History](Editor/History.md) · [Project Settings](Editor/Project-Settings.md) · [Configuration](Editor/Configuration.md) · [Docs](Editor/Docs.md) · [About](Editor/About.md)
+- **Assets**: [Importing](Assets/Import.md) · [Materials](Assets/Materials.md) · [Shaders](Assets/Shaders.md)
+- **C#**: [Behaviours](Scripting/Behaviours.md) · [Gizmos](Scripting/Gizmos.md) · [API overview](Scripting/API-Overview.md)
+- **Ember**: [Overview](Editor/Ember.md) · [Chat](Editor/Ember-Chat.md) · [Tasks](Editor/Ember-Tasks.md) · [Providers and cost](Editor/Ember-Providers.md) · [Permissions and privacy](Editor/Ember-Permissions.md) · [Evolve Ember](Editor/Evolve-Ember.md)
+- **Finishing**: [Building a Windows game](Building/Export.md) · [Troubleshooting](Troubleshooting/Diagnostics.md)

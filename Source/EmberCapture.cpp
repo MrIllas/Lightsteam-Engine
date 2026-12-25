@@ -274,7 +274,7 @@ struct EmberCapture
 		{
 			if (camera.ContainsBBox(scene.items[i].bounds)) visible.push_back(i);
 		}
-		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : GameTime::GetGameTimeSinceStart());
+		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : float(WorldTime::Get().elapsed));
 		clean = Graphics::CreateTarget(width, height);
 		Graphics::BeginTarget(clean);
 		try
@@ -535,9 +535,10 @@ struct EmberCapture
 			case Access::Chat:
 			{
 				EmberTranscript transcript;
+				transcript.copyOnHover = true;
 				return frame.Draw([&]
 				{
-					ImGui::Begin("Ember");
+					ImGui::Begin(WindowAIChat::Title);
 					ImGui::TextUnformatted(chat.Label());
 					ImGui::Separator();
 					transcript.Begin();

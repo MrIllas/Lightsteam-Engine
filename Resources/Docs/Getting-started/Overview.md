@@ -1,32 +1,64 @@
 # Projects and scenes
 
-A Lightsteam project contains source assets, scenes, build settings and editor state. The Project Manager opens before the editor.
+A project is a folder with your assets, scenes and settings. The Project Manager opens first and lists your projects. For a guided start, see [Your first project](First-Project.md).
+
+## System requirements
+
+Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a processor with SSE4.2.
 
 ## Projects
 
-Choose **Create**, enter a project name and check the full destination path. **Browse** selects the final folder. The folder must be new or empty. The editor opens `Assets/Scenes/Main.sc`, already saved with a Main Camera and a Directional Light.
+| Button | What it does |
+| --- | --- |
+| **Create** | Makes a new project. The folder must be new or empty. The default location is `Documents\Lightsteam`. |
+| **Import** | Adds an existing `project.lightsteam` file to the list. |
+| **Edit** | Opens the selected project. The manager closes. |
+| **Rename** | Changes the project name. |
+| **Duplicate** | Copies the project. Clear **Include Ember's Vault** to leave out your private [Ember](../Editor/Ember.md) files. |
+| **Delete** | Removes the project from the list. The files stay unless you tick the box that moves the folder to the Recycle Bin. |
+| **Remove Missing** | Clears entries whose project file no longer exists. |
 
-Choose **Import** and select an existing `project.lightsteam` file to add a project to the list. Select a row and choose **Edit** to open it. The manager closes when the editor opens. Launch Lightsteam again to work on another project at the same time. Legacy folders without a project file stay untouched.
+To work on two projects at once, start Lightsteam again.
 
-**Delete** removes the selected entry from the list. Moving the entire project folder to the Windows Recycle Bin requires checking the box in the confirmation dialog. **Remove Missing** clears entries whose project files are missing.
+## Scenes
+
+A scene is a tree of [game objects](../Editor/Hierarchy.md). Components give an object a position, a mesh, a camera, physics or a script. Scenes are `.sc` files and can live in any folder inside `Assets`.
+
+A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera and a Directional Light. A scene can have several cameras. Choose the one that the game uses under **Configuration > Diagnostics > Game**.
 
 ## Saving scenes
 
-The editor reopens the last saved scene you worked on. If that file is missing, it tries the first available enabled scene in Build Settings, then the first `.sc` file in alphabetical path order under `Assets`. If there are no scenes, it creates `Assets/Scenes/Main.sc` and makes it the initial build scene.
+- **File > New Scene** starts an unsaved scene with a Main Camera and a Directional Light, like a new project.
+- **File > Save Scene** updates the open file. **Save Scene As** starts in `Assets/Scenes`.
+- To open a scene, double-click it in [Library](../Editor/Library.md) or choose **File > Open Scene**. If the current scene has changes, you can save them, discard them or cancel.
 
-**File > New Scene** starts an unsaved scene. **Save Scene As** defaults to `Assets/Scenes` and accepts any folder inside `Assets`. **Save Scene** updates the open file. Double-click a scene in [Library](../Editor/Library.md) or choose **File > Open Scene**. If the current scene has changes, you can save, discard or cancel the switch.
-
-A scene describes a tree of [game objects](../Editor/Hierarchy.md). Components add a transform, renderable geometry, a camera or script behaviour. A scene can have several cameras. Choose the active view under **Configuration > Game**.
+The editor reopens the last saved scene you worked on. If that file is missing, it opens the first enabled scene in Build Settings, then the first `.sc` file in alphabetical order. If there is none, it creates `Assets/Scenes/Main.sc`.
 
 ## Maximizing a panel
 
-Double-click a panel's tab to fill the workspace. Double-click it again to restore the previous layout. **Shift+Space** does the same for the panel under the cursor, except while you type. A floating panel fills its monitor.
+Double-click the tab of a panel to fill the workspace. Double-click it again to go back. **Shift+Space** does the same for the panel under the cursor, except while you type. A floating panel fills its monitor.
 
-Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until Stop. The editor always starts with the normal layout.
+Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until you press Stop. The editor always starts with the normal layout.
 
 ## Project files
 
-Keep `project.lightsteam`, `BuildSettings.json`, `Project/Materials` and the full `Assets` tree with its scenes and metadata together. A reference records a stable ID. A new file with the same name can have a different ID. Use the [Library](../Editor/Library.md) for renames and moves.
+| Path | Contents |
+| --- | --- |
+| `project.lightsteam` | Marks the folder as a project. |
+| `Assets` | Everything you make. Each file has a `.meta` file beside it with its ID and import settings. |
+| `Project` | Imported versions of your assets and compiled scripts. |
+| `Packages` | Built-in primitives. Read-only. |
+| `BuildSettings.json` | [Project Settings](../Editor/Project-Settings.md). |
+| `AGENTS.md` | Your instructions for [Ember](../Editor/Ember.md). |
+| `Resources` | Editor settings and window layout of this project. |
+| `Ember's Vault` | Ember's conversation and files. Private. |
+| `.lightsteam` | History, undo data and deleted files. Private. |
+
+## Backup and version control
+
+Back up `project.lightsteam`, `BuildSettings.json`, `Project/Materials` and the whole `Assets` folder. Keep every `.meta` file with its asset: references use the ID inside it, so a new file with the same name is a different asset. To move or rename assets, use the [Library](../Editor/Library.md).
+
+If you use Git, the `.gitignore` of a new project leaves out the private folders.
 
 ## Related
 

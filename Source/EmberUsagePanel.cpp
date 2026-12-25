@@ -19,19 +19,6 @@ namespace
 	constexpr int maxBars = 60;
 	constexpr float segmentGap = 2;
 
-	const char* ManageUrl(Provider provider)
-	{
-		switch (provider)
-		{
-			case Provider::OpenCode: return "https://opencode.ai/console";
-			case Provider::OpenAI: return "https://platform.openai.com/usage";
-			case Provider::Anthropic: return "https://platform.claude.com/spending/billing";
-			case Provider::DeepSeek: return "https://platform.deepseek.com/usage";
-			case Provider::Ollama: return "https://ollama.com/settings";
-			default: return nullptr;
-		}
-	}
-
 	std::string ResetCountdown(std::chrono::sys_seconds reset, std::chrono::sys_seconds now)
 	{
 		using namespace std::chrono;
@@ -84,7 +71,7 @@ namespace
 			ImGui::SameLine();
 			ImGui::TextDisabled("%s", date.c_str());
 		}
-		if (const auto url = ManageUrl(plan.provider))
+		if (const auto url = GetProviderDetails(plan.provider).manageUrl)
 		{
 			if (nameEnd + gap < right - buttonWidth)
 			{
@@ -581,13 +568,18 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 		snapshot.reset();
 		planProfile = profile ? profile->id : "";
 	}
-	if (!profile || (!ManageUrl(profile->provider) && !PlanUsagePath(profile->provider)))
+	if (!profile)
 	{
 		return;
 	}
-	if (!PlanUsagePath(profile->provider))
+	const auto& details = GetProviderDetails(profile->provider);
+	if (!details.manageUrl && !details.usagePath)
 	{
-		DrawPlanCard({profile->provider, ProviderName(profile->provider)});
+		return;
+	}
+	if (!details.usagePath)
+	{
+		DrawPlanCard({profile->provider, details.name});
 		ImGui::TextWrapped("Open Manage to check plan usage. This connection does not report subscription limits.");
 		return;
 	}
@@ -630,7 +622,8 @@ void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
 	DrawPlanCard({profile->provider, ProviderName(profile->provider)});
 	if (result.openCodeRoute == OpenCodeRoute::NoSubscription)
 	{
-		ImGui::TextWrapped("This API key has no Go subscription.");
+		const auto* planName = details.planName ? details.planName : details.name;
+		ImGui::TextWrapped("This API key has no %s subscription.", planName);
 		return;
 	}
 	ImGui::TextWrapped("%s", result.error.c_str());

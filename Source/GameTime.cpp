@@ -1,15 +1,87 @@
 #include "GameTime.h"
 
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
 namespace
 {
+	WorldTime world;
+	bool stopped = true;
+	bool paused = false;
 	bool freshFrame = false;
-	float editorSeconds = 0, renderSeconds = 0;
+	bool framePending = false;
+	double elapsed = 0;
+	float delta = 0;
+	int frameCount = 0;
+	float editorSeconds = 0;
+	float renderSeconds = 0;
+}
+
+const WorldTime& WorldTime::Get()
+{
+	return world;
+}
+
+void WorldTime::SetScale(float scale)
+{
+	if (!std::isfinite(scale)) return;
+
+	world.requestedScale = std::clamp(scale, 0.f, maxScale);
+	if (world.requestedScale > 0)
+	{
+		world.resumeScale = world.requestedScale;
+	}
+}
+
+void WorldTime::Resume()
+{
+	SetScale(world.resumeScale);
+}
+
+float WorldTime::RequestedScale()
+{
+	return world.requestedScale;
+}
+
+void WorldTime::Advance(double seconds, bool tick)
+{
+	scale = requestedScale;
+	steps = 0;
+	delta = 0;
+	if (tick)
+	{
+		delta = fixedDeltaTime;
+		steps = 1;
+		interpolation = 1;
+	}
+	else
+	{
+		if (seconds <= 0 || scale == 0) return;
+
+		// Cap new work only. A partial step was already credited to the previous frame.
+		const double scaled = std::min(seconds, 0.1) * scale;
+		delta = std::min(scaled, maxSteps * fixedDeltaTime);
+		droppedTime += seconds * scale - delta;
+		remainder += delta;
+		while (steps < maxSteps && remainder + 1e-12 >= fixedDeltaTime)
+		{
+			remainder = std::max(0.0, remainder - fixedDeltaTime);
+			++steps;
+		}
+		interpolation = remainder / fixedDeltaTime;
+	}
+
+	++frameCount;
+	fixedStepCount += steps;
+	elapsed = fixedStepCount * fixedDeltaTime + remainder;
 }
 
 void GameTime::SampleRenderTime()
 {
-	renderSeconds = isStopped ? editorSeconds : gameTimeSinceStart;
+	renderSeconds = stopped ? editorSeconds : float(world.elapsed);
 }
+
 float GameTime::RenderTime()
 {
 	return renderSeconds;
@@ -22,97 +94,103 @@ GameTime::PreviewTime::~PreviewTime()
 {
 	renderSeconds = saved;
 }
-bool GameTime::isStopped = true;
-bool GameTime::isPaused = false;
-
-float GameTime::frameCount = 0;
-float GameTime::timeScale = 1;
-float GameTime::gameTimeSinceStart = 0;
-float GameTime::gameTimeDeltaTime = 0;
-float GameTime::deltaTime = 0;
 
 void GameTime::Play()
 {
-	isStopped = false;
+	stopped = false;
 	freshFrame = true;
 }
 
 void GameTime::Stop()
 {
-	isStopped = true;
-	isPaused = false;
-
+	stopped = true;
+	paused = false;
+	framePending = false;
 	frameCount = 0;
-	timeScale = 1;
-	deltaTime = 0;
-	gameTimeSinceStart = 0;
-	gameTimeDeltaTime = 0;
+	delta = 0;
+	elapsed = 0;
+	world = {};
 }
 
 void GameTime::Pause()
 {
-	isPaused = true;
+	paused = true;
 }
 
 void GameTime::Unpause()
 {
-	isPaused = false;
+	paused = false;
 	freshFrame = true;
 }
 
-void GameTime::Tick(float dt)
+void GameTime::Tick()
 {
-	if (!isStopped)
-	{
-		deltaTime = dt;
-		frameCount++;
-		gameTimeDeltaTime = deltaTime;
-		gameTimeSinceStart += deltaTime;
-	}
+	if (!stopped) Advance(WorldTime::fixedDeltaTime, true);
 }
 
-void GameTime::Update(float dt)
+void GameTime::SampleFrame(double seconds)
 {
-	if (isStopped) editorSeconds += dt;
-	if (!isStopped && !isPaused)
+	// The previous editor frame may include synchronous compilation or time spent paused.
+	if (freshFrame && !paused && !stopped)
 	{
-		// A synchronous Play compile or an edit made while paused is outside simulation time.
-		if (freshFrame && dt > 1.f / 60) dt = 1.f / 60;
-		freshFrame = false;
-		deltaTime = (dt > 0.1f ? 0.1f : dt) * timeScale;
-		frameCount++;
-		gameTimeDeltaTime = deltaTime;
-		gameTimeSinceStart += deltaTime;
+		seconds = std::min(seconds, WorldTime::fixedDeltaTime);
 	}
-	else gameTimeDeltaTime = deltaTime = 0;
+	Update(seconds);
+}
+
+void GameTime::Update(double seconds)
+{
+	if (!std::isfinite(seconds) || seconds < 0) seconds = 0;
+	if (stopped) editorSeconds += float(seconds);
+	if (stopped || paused)
+	{
+		framePending = false;
+		delta = 0;
+		world.delta = 0;
+		world.steps = 0;
+		return;
+	}
+
+	freshFrame = false;
+	Advance(seconds, false);
+}
+
+void GameTime::Advance(double seconds, bool tick)
+{
+	delta = float(seconds);
+	elapsed += seconds;
+	++frameCount;
+	world.Advance(seconds, tick);
+	framePending = true;
+}
+
+bool GameTime::ConsumeFrame()
+{
+	// A game gizmo can defer the simulation until after the editor has handled Pause.
+	return std::exchange(framePending, false);
 }
 
 bool GameTime::IsStopped()
 {
-	return isStopped;
-}
-bool GameTime::IsPaused()
-{
-	return isPaused;
+	return stopped;
 }
 
-float GameTime::GetFrameCount()
+bool GameTime::IsPaused()
+{
+	return paused;
+}
+
+int GameTime::GetFrameCount()
 {
 	return frameCount;
 }
-float GameTime::GetTimeScale()
+
+double GameTime::GetElapsed()
 {
-	return timeScale;
+	return elapsed;
 }
-float GameTime::GetGameTimeSinceStart()
-{
-	return gameTimeSinceStart;
-}
-float GameTime::GetGameTimeDeltaTime()
-{
-	return gameTimeDeltaTime;
-}
+
 float GameTime::GetDeltaTime()
 {
-	return deltaTime;
+	return delta;
 }

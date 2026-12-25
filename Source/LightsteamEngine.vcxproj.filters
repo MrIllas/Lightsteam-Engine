@@ -22,6 +22,9 @@
     <ClCompile Include="ScriptInspector.cpp">
       <Filter>Source\Tools\Scripting</Filter>
     </ClCompile>
+    <ClCompile Include="CurveEditor.cpp">
+      <Filter>Source\Tools\Scripting</Filter>
+    </ClCompile>
     <None Include="..\Resources\EditorDefaults\config.xml">
       <Filter>Resources\EditorDefaults</Filter>
     </None>
@@ -39,6 +42,12 @@
     </ClInclude>
     <ClInclude Include="ApiProbe.h">
       <Filter>Header\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="MathProbe.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="CurveEditor.h">
+      <Filter>Header\Tools\Authoring</Filter>
     </ClInclude>
     <ClCompile Include="PhysicsQueryTest.cpp">
       <Filter>Source\Tests</Filter>
@@ -181,10 +190,10 @@
     <ClCompile Include="EmberScriptedModel.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
-    <ClCompile Include="EmberOptimizerPanel.cpp">
+    <ClCompile Include="EvolveEmberPanel.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
-    <ClCompile Include="EmberOptimizer.cpp">
+    <ClCompile Include="EvolveEmber.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberPracticeTasks.cpp">
@@ -285,6 +294,12 @@
     </ClCompile>
     <ClCompile Include="Docs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowDocs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
+    <ClCompile Include="ModuleEvolveEmber.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowEvolveEmber.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -449,10 +464,10 @@
     <ClInclude Include="EmberScriptedModel.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
-    <ClInclude Include="EmberOptimizerPanel.h">
+    <ClInclude Include="EvolveEmberPanel.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
-    <ClInclude Include="EmberOptimizer.h">
+    <ClInclude Include="EvolveEmber.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberPracticeTasks.h">
@@ -544,6 +559,12 @@
     </ClInclude>
     <ClInclude Include="Docs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowDocs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
+    <ClInclude Include="ModuleEvolveEmber.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowEvolveEmber.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
     <ClInclude Include="WindowAIChat.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>

@@ -1,44 +1,50 @@
 # Prefabs
 
-A `.prefab` asset stores a reusable GameObject hierarchy, components and serialized script fields. Each linked instance has its own object and script IDs. A cube icon marks the instance root in [Hierarchy](Hierarchy.md).
+A prefab is an object with its children, saved as an asset that you can place many times. Change the prefab and every copy, called an instance, follows. A cube icon marks instances in the [Hierarchy](Hierarchy.md).
 
 ## Create a prefab
 
-Stop Play. Drag a non-root object from Hierarchy onto a writable folder or the background in [Library](Library.md). Alternatively, right-click the object and choose **Save as Prefab...**. Check **Folder**, enter a new name without the extension and click **Save**. The original object becomes a linked instance.
+Drag an object from the Hierarchy into a folder of the [Library](Library.md), or right-click it and choose **Save as Prefab...**. The object becomes the first instance. Play must be stopped, and the root of the scene cannot be a prefab.
 
-References to objects and scripts inside the hierarchy follow each new instance. Asset references stay shared. A reference to a scene object outside the prefab prevents saving. Clear that field or move its target into the hierarchy, then assign scene-specific references on individual instances.
+References between objects inside the prefab work in every instance. A reference to an object outside it prevents saving. Clear that field, save, and set it on each instance.
 
 ## Place and nest instances
 
-Drag a single prefab from Library onto a parent in Hierarchy, or onto [Scene](Scene.md) to add it under the scene root. The prefab keeps its saved local transform. Use the Inspector to adjust its placement.
+Drag the prefab onto an object in the Hierarchy or into [Scene](Scene.md). It starts at its saved position.
 
-Place a prefab inside another prefab to keep a nested link. Nested instances receive updates from their own sources. Circular dependencies are rejected.
+You can put a prefab inside another one. The inner instance still follows its own prefab. A prefab cannot contain itself.
 
 ## Edit the source
 
-Double-click the asset in Library or click **Open Prefab** in [Inspector](Inspector.md). The editor sets the current scene aside and displays the prefab in isolation. Keep exactly one object under the temporary root. Edit that object and its descendants in the normal Scene, Hierarchy and Inspector panels.
+Double-click the prefab in the Library, or choose **Open Prefab** in the [Inspector](Inspector.md). The editor sets your scene aside and shows only the prefab. Keep exactly one object under the temporary root.
 
-The top toolbar shows the asset path. **Save** writes the source and stays in prefab mode. **Back** offers **Save and return**, **Discard unsaved edits** and **Cancel**. Discarding edits preserves earlier saves. Return to the scene before using Play, scene save, scene switching or project history.
+The toolbar shows the file. **Save** writes it. **Back** returns to the scene and asks about unsaved edits. Return to the scene before you use Play, open another scene or use the project history.
 
 ## Overrides
 
-Edit a linked instance to override inherited values, add or remove objects and components, or change parenting. Moving a child outside its containing instance detaches it from that instance. Select the instance or a descendant in Hierarchy. Inspector shows each containing prefab with its destination asset path.
+Change an instance as you like: values, objects, components or parents. These changes are its overrides and they win over the prefab. The Inspector shows each containing prefab with its file.
 
-- **Overrides** lists changed properties and structural additions or removals. **Revert** beside a change restores that property or branch.
-- **Apply** writes all overrides of the displayed instance to its source, including its transform. Check the destination before confirming **Apply to source**. Apply to a containing prefab to keep a nested change specific to that container. Apply to the nested prefab itself to update all its instances.
-- **Revert** beside Apply restores the entire instance from its saved source state, discarding local changes.
-- **Unpack** removes that link and preserves the current objects. Other nested links remain intact.
-- **Refresh** checks source assets for updates. Locally overridden properties take precedence.
+| Control | Effect |
+| --- | --- |
+| **Overrides** | Lists the changes. **Revert** beside one undoes it. |
+| **Apply** | Writes all changes of this instance to the prefab, including its position. Check the file before you confirm. |
+| **Revert** | Discards all changes of this instance. |
+| **Unpack** | Removes the link and keeps the objects. |
+| **Refresh** | Looks for changes to the prefab file. |
+
+With nested prefabs, apply to the outer one to change only that combination. Apply to the inner one to change all its instances.
+
+Moving a child out of an instance disconnects it from the prefab.
 
 ## Missing sources and removed children
 
-If a source disappears or fails to load, its saved instance stays in the scene with a warning. Restore the asset and its metadata through [History](History.md#pending-deletions), then click **Refresh**. To keep the objects independently, use **Unpack**. Resolve missing links before Play or export.
+If the prefab file is missing, its instances stay in the scene with a warning. Restore the file through [History](History.md#pending-deletions) and choose **Refresh**, or choose **Unpack** to keep the objects. Fix this before Play or export.
 
-When a source removes a child, Lightsteam preserves locally edited or referenced objects and their required ancestors as local overrides. Inspector warns about preserved objects. Untouched, unreferenced children disappear on refresh.
+If the prefab loses a child that you changed or that something refers to, the instance keeps it and the Inspector warns you. Other removed children disappear.
 
 ## Spawn at runtime
 
-Assign a [Prefab](../API/Prefab.md) asset to a public script field in Inspector. An instance created during Play lasts only in the runtime scene.
+Give a script a public [Prefab](../API/Prefab.md) field and assign the asset in the Inspector.
 
 ```csharp
 using Lightsteam;
@@ -55,4 +61,6 @@ public sealed class SpawnEnemy : Behaviour
 }
 ```
 
-Export collects prefabs referenced by included scenes, serialized fields and nested instances. For assets found only by ID at runtime, include them explicitly in [Project Settings](Project-Settings.md). The exported player uses resolved hierarchies without the editor's override metadata.
+An export includes prefabs used by scenes, script fields and other prefabs. Add a prefab that you only find by ID to **Additional resources** in [Project Settings](Project-Settings.md#build-settings).
+
+[Prefab API](../API/Prefab.md) · [Instantiate](../API/GameObject.md#instantiate)

@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Base class of the joints that connect the object's [Rigidbody](Rigidbody.md) to another object or to the world. Adding a joint also adds a missing Rigidbody. The joint keeps the pose that both objects have when it starts, so place them first. An object can have several joints.
+Base class of the joints that connect the object's [Rigidbody](Rigidbody.md) to another object or to the world. Adding a joint also adds a missing Rigidbody. The joint keeps the pose that both objects have when it starts, so place them first. An object can have several joints. A value outside its limits throws `InvalidOperationException`.
 
 ## Example
 
@@ -27,13 +27,13 @@ Unique ID of this joint. Compare it to tell several joints of one object apart.
 
 `bool enabled { get; set; }`
 
-A disabled joint has no effect. A joint that breaks becomes disabled. Enabling it again connects the objects in their current pose.
+A disabled joint has no effect. A joint that breaks becomes disabled. Enabling it again connects the objects in their current pose. Defaults to true.
 
 ## ConnectedObject
 
 `GameObject ConnectedObject { get; set; }`
 
-The other object. Null connects to the world. An object without a Rigidbody counts as a fixed point.
+The other object. Null connects to the world. An object without a Rigidbody counts as a fixed point. Defaults to null.
 
 ## Anchor
 

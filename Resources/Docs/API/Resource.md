@@ -27,7 +27,7 @@ Stable identifier used for lookup and saved references.
 
 `string Name { get; }`
 
-Display name of the registered asset. Names can repeat. Use `Id` for persistent references.
+Display name of the registered asset. Names can repeat. Use `Id` for persistent references. Throws `InvalidOperationException` when the asset no longer exists.
 
 ## FindAll
 
@@ -40,6 +40,26 @@ Returns an array of registered runtime resources matching `T`, such as `Resource
 `static Resource Find(string id)`
 
 Returns the Resource registered under id, or null if no compatible resource is registered.
+
+## Operators
+
+`static bool operator ==(Resource a, Resource b)`
+
+`static bool operator !=(Resource a, Resource b)`
+
+Two references to the same asset are equal, even when they come from different calls.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash of the Id.
+
+## Equals
+
+`bool Equals(object other)`
+
+Returns true when the other object is a Resource with the same Id.
 
 ## See also
 

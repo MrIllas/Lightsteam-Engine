@@ -16,6 +16,7 @@
 #include "WindowAbout.h"
 #include "WindowAIChat.h"
 #include "WindowDocs.h"
+#include "WindowEvolveEmber.h"
 #include "WindowConfiguration.h"
 #include "WindowProjectSettings.h"
 #include "WindowConsole.h"
@@ -34,12 +35,12 @@
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include "Gizmos/Gizmos.h"
-#include "LibraryFiles.h"
 #include "ProjectHistory.h"
 #include "ProjectCreation.h"
 #include "ProjectManager.h"
 #include "ProjectFolder.h"
 #include "PrefabEditor.h"
+#include <algorithm>
 
 
 #pragma region EditorProperties
@@ -127,7 +128,7 @@ void ModuleEditor::LoadIcons()
 	};
 	load("Windows/window_about.png", {"About"});
 	load("Windows/window_documentation.png", {"Docs"});
-	load("Windows/window_ai.png", {"AI", WindowAIChat::Title});
+	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
 	load("Ember/information.png", {"Ember.Information"});
 	load("Windows/window_code.png", {"Code Editor"});
@@ -246,7 +247,7 @@ bool ModuleEditor::Start()
 		ember->enabled = ember->focus = true;
 		ember->browser.visible = false;
 		ember->chatSession.Quote(text);
-		if (ImGui::FindWindowByName("Ember")) ImGui::SetWindowFocus("Ember");
+		if (ImGui::FindWindowByName(WindowAIChat::Title)) ImGui::SetWindowFocus(WindowAIChat::Title);
 	};
 	windows.emplace_back(new WindowAbout());
 	history = new ProjectHistory(*app, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
@@ -260,15 +261,6 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
-	optimizer = std::make_unique<Ember::Optimizer>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Publish);
-	optimizer->onSaved = [this]
-	{
-		LibraryFiles::Scan(*FileSystemProperties::Instance()->rootFolder);
-		ResourceProperties::Instance()->requestFullFolderFileCheck = true;
-		history->Imported();
-	};
-	configuration->optimization.Connect(*optimizer, ember->Vault(), [this] { return app->scene->Path(true); });
-	configuration->optimization.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows
@@ -289,7 +281,6 @@ bool ModuleEditor::CleanUp()
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
-	if (optimizer) optimizer->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -331,10 +322,35 @@ UpdateStatus ModuleEditor::Update()
 {
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
-	optimizer->Update();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
+}
+
+void ModuleEditor::RegisterWindow(Window& window)
+{
+	windows.emplace_back(&window);
+}
+
+void ModuleEditor::UnregisterWindow(Window& window)
+{
+	maximizer.Forget(window);
+	std::erase(windows, &window);
+}
+
+ModuleAI& ModuleEditor::GetAI() const
+{
+	return *ai;
+}
+
+std::string ModuleEditor::ScenePath() const
+{
+	return app && app->scene ? app->scene->Path(true) : std::string();
+}
+
+void ModuleEditor::OpenDocument(const std::string& path)
+{
+	if (eProps && eProps->codeEditor) eProps->codeEditor->OpenDocument(path, true);
 }
 UpdateStatus ModuleEditor::PostUpdate()
 {
@@ -441,6 +457,7 @@ void ModuleEditor::MainMenuBar()
 					if (group.members & panel.bit) item(panel.title);
 				}
 				if (group.members & Ember::Access::Library) item("History");
+				if (group.members & Ember::Access::Chat) item(WindowEvolveEmber::Title);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();

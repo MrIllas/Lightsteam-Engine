@@ -15,12 +15,6 @@ glue.ConnectedObject = GameObject.Find("Wall");
 glue.BreakForce = 500;
 ```
 
-## Constructor
-
-`FixedJoint()`
-
-Creates an unbound wrapper. Obtain an attached joint with `gameObject.AddComponent<FixedJoint>()` or `GetComponent<FixedJoint>()`.
-
 ## See also
 
 [Joint](Joint.md) · [Rigidbody](Rigidbody.md)

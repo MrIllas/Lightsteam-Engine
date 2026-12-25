@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  System.ValueType
 
-An axis-aligned box. Use a common coordinate space for every point, ray or box you compare. Mesh and collider bounds are in world space.
+An axis-aligned box. Use a common coordinate space for every point, ray or box you compare. Mesh and collider bounds are in world space. Methods return a new box and leave this one unchanged. A script field of this type appears in the [Inspector](../Editor/Inspector.md#which-fields-appear).
 
 ## Example
 
@@ -70,6 +70,74 @@ Returns true when the two boxes touch or overlap.
 
 Returns true when a nonzero ray intersects the box. The optional distance is in metres and is zero for a miss or an origin already inside.
 
+## FromMinMax
+
+`static Bounds FromMinMax(Vector3 min, Vector3 max)`
+
+Creates a box from its smallest and largest corner. Swapped corners give a negative size, and such a box contains nothing.
+
+## Encapsulate
+
+`Bounds Encapsulate(Vector3 point)`
+
+`Bounds Encapsulate(Bounds other)`
+
+Returns the smallest box that contains this box and the point or other box. Start with the first real box, because a default Bounds contains the origin.
+
+## Expand
+
+`Bounds Expand(float amount)`
+
+`Bounds Expand(Vector3 amount)`
+
+Returns a box with the amount added to its size. Each side moves by half of it. A negative amount shrinks the box.
+
+## ClosestPoint
+
+`Vector3 ClosestPoint(Vector3 point)`
+
+Returns the nearest point of the box. A point inside is returned unchanged.
+
+## Distance
+
+`float Distance(Vector3 point)`
+
+Returns the distance in metres from the point to the box. It is zero inside.
+
+## Operators
+
+`static bool operator !=(Bounds left, Bounds right)`
+
+`static bool operator ==(Bounds left, Bounds right)`
+
+Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Bounds other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out Vector3 Center, out Vector3 Size)`
+
+Copies the stored components into the corresponding output parameters.
+
 ## See also
 
-[Ray](Ray.md) · [MeshRenderer](MeshRenderer.md) · [Collider](Collider.md) · [Camera](Camera.md)
+[Rect](Rect.md) · [Plane](Plane.md) · [Ray](Ray.md) · [MeshRenderer](MeshRenderer.md) · [Collider](Collider.md) · [Camera](Camera.md)

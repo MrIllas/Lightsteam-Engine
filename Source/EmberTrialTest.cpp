@@ -1,18 +1,24 @@
 #include "Application.h"
 #include "ModuleEditor.h"
-#include "WindowConfiguration.h"
+#include "WindowEvolveEmber.h"
 #include "ModuleScene.h"
 #include "WindowAIChat.h"
 #include "Authoring.h"
 #include "GameObject.h"
 #include "ProjectCatalog.h"
-#include "EmberOptimizer.h"
+#include "EvolveEmber.h"
 #include "EmberPracticeFiles.h"
+#include "EmberPracticePrompts.h"
 #include "EmberPracticeLog.h"
 #include "EmberScriptedModel.h"
 #include "EmberTrialRunner.h"
 #include "GameConfig.h"
 #include "ModuleAI.h"
+#include "ModuleFileSystem.h"
+#include "ProjectFolder.h"
+#include "ProjectManager.h"
+#include "ProjectHistory.h"
+#include "LibraryFiles.h"
 #include "ModuleResources.h"
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -84,7 +90,9 @@ namespace
 			"public override void Update() { transform.Translate(Vector3.Right * speed); } }";
 		Run(commands, "create_script", {{"path", path}});
 		SaveScript(commands, path, source);
+		const auto before = project.Status();
 		Check(!project.Compile(false).ok && project.Types().empty(), "A contained project compiled scripts in the editor process.");
+		Check(project.Status() == before, "A rejected contained compile changed the project status.");
 
 		Run(commands, "publish_scripts", Json::object());
 		Check(project.Types().contains("Intruder"), "The sandbox did not describe the compiled class.");
@@ -128,6 +136,16 @@ namespace
 			reported = std::string(e.what()).contains("CS1525");
 		}
 		Check(reported, "A failed sandboxed compilation did not report its errors.");
+		auto diagnostics = Run(commands, "diagnostics", Json::object());
+		Check(diagnostics.at("state") == "Failed" && diagnostics.at("requested") == diagnostics.at("revision") &&
+			diagnostics.dump().contains("CS1525"), ("Sandboxed compiler errors were not recorded: " + diagnostics.dump()).c_str());
+		const auto failed = project.Status();
+		Check(!project.Compile(false).ok && project.Status() == failed, "A rejected contained compile changed failed diagnostics.");
+		SaveScript(commands, path, source);
+		Run(commands, "publish_scripts", Json::object());
+		diagnostics = Run(commands, "diagnostics", Json::object());
+		Check(diagnostics.at("state") == "Compiled" && diagnostics.at("current").get<bool>() && diagnostics.at("diagnostics").empty(),
+			("A successful publication did not clear compiler errors: " + diagnostics.dump()).c_str());
 		Check(!std::filesystem::exists(marker), "A sandboxed script wrote outside its sandbox.");
 		puts("PASS sandboxed scripts: compile, publish, attach, fields, Play and errors");
 	}
@@ -183,14 +201,14 @@ namespace
 		if (task == "repair")
 		{
 			return Act(RewriteFile(path, "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n"
-				"\t\tfloat step = speed * Time.DeltaTime;\n\t\ttransform.Translate(Vector3.Right * step);\n\t}\n}\n", conversation));
+				"\t\tfloat step = speed * WorldTime.DeltaTime;\n\t\ttransform.Translate(Vector3.Right * step);\n\t}\n}\n", conversation));
 		}
 		if (task == "waves")
 		{
 			return Act(RewriteFile(path, R"({"waves":[{"enemies":4,"delay":5},{"enemies":7,"delay":6},{"enemies":12,"delay":8}],"loop":false})", conversation));
 		}
-		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * Time.DeltaTime);", "Platform"));
-		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * Time.DeltaTime);", "Hero"));
+		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * WorldTime.DeltaTime);", "Platform"));
+		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * WorldTime.DeltaTime);", "Hero"));
 		if (task == "lamp") return Act(Json::array({Do("light", {{"node", "Desk Lamp"}, {"intensity", 6}})}));
 		if (task == "cleanup") return Act(Json::array({Do("delete_node", {{"node", "Temp Marker"}}), Do("delete_node", {{"node", "Temp Light"}})}));
 		if (task == "fall")
@@ -297,7 +315,7 @@ namespace
 	struct TestEditor
 	{
 		Ember::Executor& commands;
-		std::function<void()> showSaved; // What the editor does after a practice.
+		std::function<void()> showSaved; // What the editor does when a run was saved.
 		std::function<void(const std::string& path)> openLog;
 	};
 
@@ -339,6 +357,14 @@ namespace
 		Check(found > 0, "The saved scene has no mesh.");
 	}
 
+	std::string SaveRun(const std::filesystem::path& project, const Ember::PracticeFiles::Work& run)
+	{
+		const auto staged = Ember::PracticeFiles::Stage(project, run);
+		Check(!std::filesystem::exists(staged.target), "A run was in the project before it was complete.");
+		Ember::PracticeFiles::Publish(staged);
+		return staged.notes;
+	}
+
 	// Two runs of the same task made the same class. Both must play in one project.
 	void CheckSavedScripts(Application& app, const TestEditor& editor, const std::filesystem::path& project, const Ember::TrialResult& lift, const Ember::TrialResult& repair)
 	{
@@ -347,11 +373,25 @@ namespace
 		const auto broken = lift.files.parent_path() / "broken";
 		std::filesystem::copy(lift.files, broken, std::filesystem::copy_options::recursive);
 		GameFiles::Write(broken / "Assets/Riser.cs", "class Riser { int broken = ; }");
-		const auto notes = Ember::PracticeFiles::Publish(project, {{lift.files, "Test/Platform/Current run 1", "PracticeTest.Run1"},
-			{lift.files, "Test/Platform/Current run 2", "PracticeTest.Run2"}, {repair.files, "Test/Drifter/Current run 1", "PracticeTest.Run3"},
-			{broken, "Test/Platform/Current run 3", "PracticeTest.Run4"}, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run5"}});
+		auto notes = SaveRun(project, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run1"});
+		editor.showSaved(); // The next runs are saved while the first one is already in use.
+		notes += SaveRun(project, {lift.files, "Test/Platform/Current run 2", "PracticeTest.Run2"});
+		notes += SaveRun(project, {repair.files, "Test/Drifter/Current run 1", "PracticeTest.Run3"});
+		Check(notes.empty(), notes.c_str());
+		notes = SaveRun(project, {broken, "Test/Platform/Current run 3", "PracticeTest.Run4"});
+		Check(notes.contains("run 3: its scripts do not compile"), notes.c_str());
+		const auto repeated = Ember::PracticeFiles::Stage(project, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run5"});
+		bool refused = false;
+		try
+		{
+			Ember::PracticeFiles::Publish(repeated);
+		}
+		catch (const std::exception&)
+		{
+			refused = true;
+		}
+		Check(refused && !std::filesystem::exists(repeated.files), "A run replaced another one or left its files behind.");
 		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run ";
-		Check(std::ranges::count(notes, '\n') == 2 && notes.contains("run 3: its scripts do not compile") && notes.contains("already exists"), notes.c_str());
 		Check(std::filesystem::exists(saved + "3/Riser.cs.txt") && !std::filesystem::exists(saved + "3/Riser.cs"), "A broken script would stop the project.");
 		Check(AssetId(saved + "1/Riser.cs") != AssetId(saved + "2/Riser.cs"), "Two runs share an asset ID.");
 
@@ -398,7 +438,7 @@ namespace
 		GameFiles::Write(practice / material, text + "\n");
 		Ember::PracticeFiles::Keep(practice, original, scene, directory / "kept");
 		Check(std::filesystem::exists(directory / "kept/Assets/Uses.prefab") && !std::filesystem::exists(directory / "kept/Assets/Other.prefab"), "The wrong assets were kept.");
-		const auto notes = Ember::PracticeFiles::Publish(project, {{directory / "kept", "Test/Paint/Current run 1", "PracticeTest.Paint"}});
+		const auto notes = SaveRun(project, {directory / "kept", "Test/Paint/Current run 1", "PracticeTest.Paint"});
 		Check(notes.empty(), notes.c_str());
 		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Paint/Current run 1/";
 		const auto copy = AssetId(saved + "Paint.material");
@@ -420,7 +460,7 @@ namespace
 		Check(result.status == Ember::TrialResult::Finished && result.files.empty(), "A run without changes was saved.");
 		const auto steps = result.steps.dump();
 		Check(steps.contains("Paint.material"), ("The project's own assets are missing. " + result.answer + result.error + steps).substr(0, 2000).c_str());
-		Check(!steps.contains("Ember Practice"), "A practice run saw the results of an earlier one.");
+		Check(!steps.contains("Evolve Ember"), "A practice run saw the results of an earlier one.");
 	}
 
 	const std::string logPath = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run 1 log.md";
@@ -428,7 +468,28 @@ namespace
 	// The Log button. The next frames draw it.
 	void OpenLog(const TestEditor& editor, const Ember::TrialTask& task, const Ember::TrialResult& result)
 	{
-		const auto text = Ember::PracticeLog(task, "Current run 1", result, {});
+		Ember::Result reply;
+		reply.calls.push_back({"id", "score_result", {
+			{"resultScore", 95}, {"aiScore", 90}, {"engineScore", 80},
+			{"resultReason", "Added the platform."}, {"aiReason", "Checked movement."}, {"engineReason", "Supports Play."},
+			{"findings", Json::array({{{"owner", "Restriction"}, {"severity", "Minor"}, {"feature", "Export"},
+				{"issue", "Disabled in practice"}, {"evidence", "Denied build"}, {"fix", "Verify in Play."}, {"impact", "Test locally."}}})}}});
+		Ember::PracticeRun run;
+		run.result = result;
+		run.evaluation = Ember::ReadJudgement(reply);
+		const auto text = Ember::PracticeLog(task, "Current run 1", result, run);
+		Check(text.contains("| AI performance | 90.0") && text.contains("| Engine capabilities | 80.0") &&
+			text.contains("## Practice restrictions") && text.contains("- [ ]") && !text.contains("## Engine issues"), "Wrong patch attribution.");
+		run.result.failures.push_back("Test failure");
+		Check(run.Score() == 40 && run.Score(Ember::Metric::AI) == 90 && run.Score(Ember::Metric::Engine) == 80, "Failure affected attribution.");
+		run.overrides[Ember::Metric::AI] = 100;
+		Check(run.Score() == 40 && run.Score(Ember::Metric::AI) == 100, "A diagnostic score changed the ranking.");
+		Ember::PracticeReport report;
+		report.tasks.push_back({task});
+		report.candidates.resize(1);
+		report.candidates.front().runs[0] = {run, run};
+		const auto summary = Ember::SessionPatch(report, "Keep Current.", "Review the restriction.");
+		Check(summary.contains("2 runs") && summary.contains("## Final verdict") && summary.contains("Review the restriction."), "Missing session summary.");
 		Check(text.contains("## What Ember did") && text.contains("### 1. ") && text.contains("- Status: Finished"), "The log is incomplete.");
 		GameFiles::Write(logPath, text);
 		editor.openLog(logPath);
@@ -447,9 +508,218 @@ namespace
 		puts("PASS log: opened in the Code Editor in read mode");
 	}
 
+	void TestModuleRoot(Ember::Executor& commands)
+	{
+		namespace fs = std::filesystem;
+		auto* properties = FileSystemProperties::Instance();
+		const auto roots = properties->Roots();
+		Check(roots.size() >= 3 && roots[0]->path == "Assets" && roots[1]->path == "Packages" && roots[2]->path == "Evolve Ember",
+			"Evolve Ember is not a Library root after Assets and Packages.");
+		ProjectFolder* root = roots[2];
+		Check(root->name == "Evolve Ember" && root->access == FolderAccess::UserOnly && fs::is_directory("Evolve Ember"),
+			"The Evolve Ember root has the wrong folder flags or is missing on disk.");
+		Check(properties->CanUserRead("Evolve Ember/Probe.txt") && properties->CanUserWrite("Evolve Ember/Probe.txt") &&
+				!properties->CanAIRead("Evolve Ember/Probe.txt") && !properties->CanAIWrite("Evolve Ember/Probe.txt"),
+			"Evolve Ember must be user read/write and unavailable to AI.");
+
+		GameFiles::Write("Assets/ModuleRootProbe.txt", "probe");
+		ProjectManager::FolderSystemUpdate(properties->rootFolder);
+		const auto moved = LibraryFiles::Apply({{properties->rootFolder, "Assets/ModuleRootProbe.txt", root, "ModuleRootProbe.txt"}},
+			*ResourceProperties::Instance());
+		Check(moved.empty() && fs::exists("Evolve Ember/ModuleRootProbe.txt") && !fs::exists("Assets/ModuleRootProbe.txt"),
+			"User could not move a file into the Evolve Ember root.");
+		ProjectManager::FolderSystemUpdate(root);
+
+		auto rejects = [&](const std::string& action, const Json& args)
+		{
+			try
+			{
+				Run(commands, action, args);
+			}
+			catch (const std::exception& error)
+			{
+				return std::string_view(error.what()).contains("not available to Ember");
+			}
+			return false;
+		};
+		Check(rejects("read_code", {{"path", "Evolve Ember/ModuleRootProbe.txt"}}), "AI read a hidden module root file.");
+		Check(rejects("create_text", {{"path", "Evolve Ember/Denied.txt"}}), "AI created a hidden module root file.");
+		Check(rejects("create_folder", {{"path", "Evolve Ember/Denied"}}), "AI created a hidden module root folder.");
+		Check(rejects("delete_asset", {{"path", "Evolve Ember/ModuleRootProbe.txt"}}), "AI deleted a hidden module root file.");
+		Check(rejects("move_asset", {{"path", "Evolve Ember/ModuleRootProbe.txt"}, {"to", "Assets/Stolen.txt"}}), "AI moved a hidden module root file.");
+		Check(rejects("import_asset", {{"source", Projects::Utf8(fs::absolute("Evolve Ember/ModuleRootProbe.txt"))}, {"path", "Assets/Stolen.txt"}}),
+			"AI imported from a hidden module root file.");
+		auto list = Command("assets", Json::object());
+		list.actor = 92;
+		list.state = Ember::Step::Approved;
+		Check(!commands.execute(list).dump().contains("Evolve Ember"), "AI asset listing exposed the hidden module root.");
+		Check(fs::exists("Evolve Ember/ModuleRootProbe.txt") && !fs::exists("Evolve Ember/Denied.txt") &&
+				!fs::exists("Assets/Stolen.txt"),
+			"An AI action changed the hidden module root.");
+
+		const auto returned = LibraryFiles::Apply({{root, "Evolve Ember/ModuleRootProbe.txt", properties->rootFolder, "ModuleRootProbe.txt"}},
+			*ResourceProperties::Instance());
+		Check(returned.empty() && fs::exists("Assets/ModuleRootProbe.txt") && !fs::exists("Evolve Ember/ModuleRootProbe.txt"),
+			"User could not move a file out of the Evolve Ember root.");
+		ProjectManager::FolderSystemUpdate(properties->rootFolder);
+		ProjectManager::FolderSystemUpdate(root);
+		fs::remove("Assets/ModuleRootProbe.txt");
+		fs::remove("Assets/ModuleRootProbe.txt.meta");
+		puts("PASS Evolve Ember Library root, folder access flags and AI isolation");
+	}
+
+	std::string SystemInstructions(const Json& posted)
+	{
+		std::string text;
+		for (const auto& message : posted.at("messages"))
+		{
+			if (message.value("role", "") == "system" && message.at("content").is_string())
+			{
+				text += message.at("content").get<std::string>();
+			}
+		}
+		return text;
+	}
+
+	bool HasTool(const Json& posted, const std::string& name)
+	{
+		for (const auto& tool : posted.value("tools", Json::array()))
+		{
+			const auto& function = tool.contains("function") ? tool.at("function") : tool;
+			if (function.value("name", "") == name) return true;
+		}
+		return false;
+	}
+
+	// Manual skills activate from $ or @ mentions. Automatic skills are offered for the model to load when useful.
+	void TestSkillLoading(Application& app, const std::filesystem::path& project, const std::string& scene)
+	{
+		auto& ai = *app.editor->ai;
+		Check(ai.skills.entries.contains("grilling") && ai.skills.entries.contains("karpathy-guidelines"),
+			"Default skills are unavailable for the skill test.");
+		auto setAutomatic = [&](const char* name, bool automatic)
+		{
+			auto& item = ai.skills.entries.at(name);
+			Check(item.enabled && item.trusted, "A default skill is disabled or untrusted before the skill test.");
+			item.automatic = automatic;
+			ai.skills.Save();
+		};
+		auto saveProfile = [&](const std::string& name, const std::string& endpoint)
+		{
+			Ember::Profile profile;
+			profile.name = name;
+			profile.provider = Ember::Provider::LMStudio;
+			profile.endpoint = endpoint;
+			profile.model = "practice";
+			profile.stream = false;
+			Check(ai.Save(profile, {}, false, true).empty() && ai.Enable(true).empty(), "Cannot save a skill practice profile.");
+			return profile;
+		};
+
+		setAutomatic("grilling", false);
+		setAutomatic("karpathy-guidelines", false);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "karpathy-guidelines"}})}));
+				return Say("Manual skill done.");
+			});
+			const auto profile = saveProfile("Skill manual", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"manual-skill", "Manual skill", "Use @karpathy-guidelines and finish.", Ember::TrialSource::Typed};
+			request.harness.toolGroups = {"research"};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual skill done.",
+				("The @ mention practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(requests.size() == 2 && result.requests == 2, "The @ mention did not take one model request.");
+			const auto instructions = SystemInstructions(requests.front());
+			Check(instructions.contains("Skill $karpathy-guidelines (Manual)") && instructions.contains("Think Before Coding"),
+				"The @ mention did not load the Manual skill instructions.");
+			Check(HasTool(requests.front(), "engine_plan") && requests.front().at("tools").dump().contains("load_skill"),
+				"The research tool group was not supplied.");
+			Check(result.steps.size() == 1 && !result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>() == "Skill $karpathy-guidelines is already active.",
+				"A repeated load_skill for an active Manual skill failed.");
+			Check(requests.front().at("messages").back().at("content").get<std::string>().contains("@karpathy-guidelines"),
+				"The @ mention was not sent to the model.");
+		}
+
+		setAutomatic("grilling", true);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
+				if (requests.size() == 2) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				return Say("Automatic skill done.");
+			});
+			const auto profile = saveProfile("Skill automatic", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"automatic-skill", "Automatic skill", "Stress-test this design.", Ember::TrialSource::Typed};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Automatic skill done.",
+				("The Automatic skill practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(requests.size() == 3 && result.requests == 3, "Automatic skill discovery or loading took the wrong number of requests.");
+			Check(HasTool(requests.front(), "discover_tools") && !HasTool(requests.front(), "engine_plan"),
+				"The Automatic skill request offered undiscovered editor commands.");
+			const auto offered = SystemInstructions(requests.front());
+			Check(offered.contains("Automatic skill available when useful") && offered.contains("grilling - Grill the user relentlessly"),
+				"The Automatic skill was not offered to the model.");
+			Check(!offered.contains("Skill $grilling (Automatic)") && !offered.contains("Skill $karpathy-guidelines"),
+				"Inactive skill instructions were sent before loading.");
+			Check(HasTool(requests[1], "engine_plan") && requests[1].at("tools").dump().contains("load_skill"),
+				"Selecting the research group did not make load_skill available.");
+			const auto loaded = SystemInstructions(requests[2]);
+			Check(loaded.contains("Skill $grilling (Automatic)") && loaded.contains("Interview the user relentlessly"),
+				"Loading the Automatic skill did not add its instructions.");
+			Check(!loaded.contains("grilling - Grill the user relentlessly"), "The active Automatic skill was offered again.");
+			Check(result.steps.size() == 1 && !result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>() == "Loaded $grilling",
+				"Loading the Automatic skill did not complete.");
+		}
+
+		setAutomatic("grilling", false);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				return Say("Manual rejection done.");
+			});
+			const auto profile = saveProfile("Skill rejected", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"manual-rejection", "Manual rejection", "Inspect the scene.", Ember::TrialSource::Typed};
+			request.harness.toolGroups = {"research"};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual rejection done.",
+				("The Manual rejection practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(result.steps.size() == 1 && result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>().contains("Skill unavailable for automatic use."),
+				"An unmentioned Manual skill was loaded automatically.");
+			Check(!SystemInstructions(requests.front()).contains("Skill $grilling"), "An unmentioned Manual skill was sent to the model.");
+		}
+		setAutomatic("grilling", false);
+		setAutomatic("karpathy-guidelines", false);
+		puts("PASS skill loading: @ mentions, Automatic loading and Manual rejection");
+	}
+
 	void TestPracticeRuns(Application& app, const TestEditor& editor)
 	{
 		const auto scene = editor.commands.authoredScene();
+		const auto initialScene = app.scene->CurrentPath();
 		auto& ai = *app.editor->ai;
 		const auto tasks = Ember::ReadBundledTasks(Json::parse(GameFiles::Read(GameFiles::Binaries() / "Resources/Defaults/ember-tasks.json")));
 		Observations seen;
@@ -525,6 +795,8 @@ namespace
 		OpenLog(editor, *std::ranges::find(tasks, "lift", &Ember::TrialTask::id), resultOf("lift"));
 		puts("PASS saved runs: same classes, broken scripts, changed assets, Play and hidden from the next practice");
 		puts("PASS practice runs: chat replay, tuning, isolation, provider failures and bundled tasks");
+		TestModuleRoot(editor.commands);
+		TestSkillLoading(app, project, initialScene);
 	}
 }
 
@@ -537,12 +809,16 @@ void EmberTrialTest(Application& app, int frame)
 	}
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);
-	const auto showSaved = [&app]
+	const auto showSaved = []
 	{
-		app.editor->optimizer->onSaved();
-		app.resources->PreUpdate();
-		Check(Authoring::GetProject().Refresh().ok, "The saved scripts were not found."); // History does this in the next frame.
+		auto& history = *ProjectHistory::current;
+		history.Begin(); // Finds the new files like in every frame.
+		Check(history.error.empty(), history.error.c_str());
+		// Undo must keep belonging to the user's own work.
+		const auto index = Json::parse(GameFiles::Read(".lightsteam/Undo/index.json"));
+		Check(index.at("files").dump().contains(Ember::PracticeFiles::folder), "The editor did not notice the saved run.");
+		Check(!index.at("stacks").dump().contains(Ember::PracticeFiles::folder), "A saved run became an action of the user.");
 	};
-	const auto& openLog = dynamic_cast<WindowConfiguration&>(*app.editor->PanelByTitle("Configuration")).optimization.openLog;
+	const auto& openLog = dynamic_cast<WindowEvolveEmber&>(*app.editor->PanelByTitle(WindowEvolveEmber::Title)).panel.openLog;
 	TestPracticeRuns(app, {commands, showSaved, openLog});
 }

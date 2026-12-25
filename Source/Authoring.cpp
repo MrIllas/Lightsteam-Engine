@@ -11,10 +11,13 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "LSUUID.h"
+#include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "SceneFormat.h"
 #include <algorithm>
+#include <cfloat>
+#include <climits>
 #include <cmath>
 
 namespace Authoring
@@ -107,12 +110,29 @@ namespace Authoring
 			return false;
 		}
 
+		void CheckCurve(const Json& field, const Json& curve)
+		{
+			for (const char* wrap : {"PreWrapMode", "PostWrapMode"})
+			{
+				if (!Contains(field.at("choices"), curve.at(wrap))) throw std::runtime_error("Unknown wrap mode");
+			}
+			if (!curve.at("Keys").is_array()) throw std::runtime_error("Expected a list of keys");
+			for (auto& key : curve.at("Keys"))
+			{
+				for (const char* part : {"Time", "Value", "InTangent", "OutTangent"})
+				{
+					auto& number = key.at(part);
+					if (!number.is_number() || !(std::abs(number.get<double>()) <= FLT_MAX)) throw std::runtime_error("Expected finite curve keys");
+				}
+			}
+		}
+
 		using ResourceCheck = std::function<void(std::string, RESOURCE_TYPE)>;
 		void CheckValue(const Json& field, const Json& value, const Json& objects, const Json& classes, const ResourceCheck& resource)
 		{
 			auto kind = field.at("kind").get<std::string>();
 			auto type = field.at("type").get<std::string>();
-			if (value.is_null() && (kind == "object" || kind == "script" || kind == "component" || kind == "resource" || kind == "string" || kind == "collection")) return;
+			if (value.is_null() && (kind == "object" || kind == "script" || kind == "component" || kind == "resource" || kind == "string" || kind == "collection" || kind == "curve")) return;
 			if (kind == "number" && value.is_number())
 			{
 				auto n = value.get<long double>();
@@ -127,10 +147,29 @@ namespace Authoring
 			if (kind == "enum" && Contains(field.at("choices"), value)) return;
 			if (kind == "vector" && value.is_object() && field.at("axes").size() == value.size())
 			{
+				const bool integral = field.value("integral", false);
 				for (auto& axis : field.at("axes"))
 				{
-					if (!value.at(axis.get<std::string>()).is_number()) throw std::runtime_error("Expected numeric coordinates");
+					auto& number = value.at(axis.get<std::string>());
+					if (!number.is_number()) throw std::runtime_error("Expected numeric coordinates");
+					if (integral && (!number.is_number_integer() || number.get<double>() < INT_MIN || number.get<double>() > INT_MAX))
+					{
+						throw std::runtime_error("Expected 32-bit integer coordinates");
+					}
 				}
+				return;
+			}
+			if (kind == "group" && value.is_object() && field.at("parts").size() == value.size())
+			{
+				for (auto& [name, part] : field.at("parts").items())
+				{
+					CheckValue(part, value.at(name), objects, classes, resource);
+				}
+				return;
+			}
+			if (kind == "curve" && value.is_object())
+			{
+				CheckCurve(field, value);
 				return;
 			}
 			if (kind == "collection" && value.is_array())
@@ -449,9 +488,10 @@ namespace Authoring
 	try
 	{
 		if (!Main() || scene.Playing()) return GetMode();
+		if (save && !FileSystemProperties::Instance()->CanUserWrite(path)) return Error("LS403", "Save the scene in a writable Library folder");
 		if (!SceneFormat::IsAssetPath(path))
 		{
-			return Error("LS400", "Choose a .sc file under Assets");
+			return Error("LS400", "Choose a .sc file in a project asset folder");
 		}
 		if (save ? scene.SaveScene(path) : scene.LoadScene(path)) return Done();
 		auto result = Error("LS500", scene.LastError());

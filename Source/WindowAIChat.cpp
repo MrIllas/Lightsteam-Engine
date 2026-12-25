@@ -443,11 +443,19 @@ namespace
 				title = std::format("Delegated to {} subagent{}", agents, agents == 1 ? "" : "s");
 			}
 		}
-		if (end - first > 1) title += std::format("  ·  {} actions", end - first);
-		if (passed) title += std::format("  ·  {} passed", passed);
-		if (unverified) title += std::format("  ·  {} unverified", unverified);
-		if (failed) title += std::format("  ·  {} failed", failed);
-		if (skipped) title += std::format("  ·  {} skipped", skipped);
+		std::string counts;
+		auto addCount = [&](size_t count, const char* label)
+		{
+			if (count == 0) return;
+			if (!counts.empty()) counts += ", ";
+			counts += std::format("{} {}", count, label);
+		};
+		if (end - first > 1) addCount(end - first, "actions");
+		addCount(passed, "passed");
+		addCount(unverified, "unverified");
+		addCount(failed, "failed");
+		addCount(skipped, "skipped");
+		if (!counts.empty()) title += "(" + counts + ")";
 		return title;
 	}
 
@@ -465,6 +473,67 @@ namespace
 		}
 	}
 
+	std::string IssueTitle(const Step& step)
+	{
+		const char* status = step.decision == "Denied" ? "Denied" : "Failed";
+		return std::format("{}   {}", status, ActionName(step));
+	}
+
+	std::vector<size_t> UnresolvedIssues(const Ember::Turn& turn, size_t begin, size_t completed)
+	{
+		std::vector<size_t> issues;
+		if (turn.archived && turn.archived->state == Ember::Checklist::Complete) return issues;
+
+		const auto& steps = turn.plan.steps;
+		for (size_t i = begin; i < completed; ++i)
+		{
+			const auto& step = steps[i];
+			if (step.state != Step::Failed || step.ChecksGameplay()) continue;
+			const auto retry = [&](const Step& later)
+			{
+				if (later.state != Step::Done || step.action != later.action) return false;
+				for (auto key : {"path", "node", "object", "instance", "window", "id"})
+				{
+					if (step.args.contains(key) && (!later.args.contains(key) || step.args.at(key) != later.args.at(key))) return false;
+				}
+				return true;
+			};
+			if (!std::any_of(steps.begin() + i + 1, steps.end(), retry)) issues.push_back(i);
+		}
+		return issues;
+	}
+
+	bool ShowActivityList(const Ember::Turn& turn, size_t begin, size_t completed, const std::vector<size_t>& issues, bool& toggled)
+	{
+		const auto& steps = turn.plan.steps;
+		size_t last = completed - 1;
+		if (issues.empty())
+		{
+			const auto category = GetCategory(steps[last]);
+			while (last > begin && GetCategory(steps[last - 1]) == category)
+			{
+				--last;
+			}
+			if (last == begin) return true;
+		}
+
+		ImGui::PushID(int(begin));
+		const bool expanded = ImGui::TreeNodeGetOpen(ImGui::GetID("activity"));
+		std::string title = "Activity";
+		if (!expanded)
+		{
+			if (issues.empty()) title = GroupTitle(turn, last, completed);
+			else title = IssueTitle(steps[issues.back()]);
+		}
+		const auto color = !expanded && !issues.empty() ? EditorTheme::Warning : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+		ImGui::PushStyleColor(ImGuiCol_Text, color);
+		const bool open = ImGui::TreeNodeEx("activity", ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", title.c_str());
+		ImGui::PopStyleColor();
+		toggled |= ImGui::IsItemToggledOpen();
+		ImGui::PopID();
+		return open;
+	}
+
 	void DrawActivity(const Ember::Turn& turn, size_t begin, size_t limit, Ember::Verbosity view, bool busy, bool& toggled)
 	{
 		auto& plan = turn.plan;
@@ -479,8 +548,11 @@ namespace
 			return;
 		}
 		const size_t completed = std::min(limit, plan.next);
+		if (begin >= completed) return;
+		const auto issues = UnresolvedIssues(turn, begin, completed);
 		if (view == Ember::Verbosity::Compact)
 		{
+			if (!ShowActivityList(turn, begin, completed, issues, toggled)) return;
 			size_t first = begin;
 			while (first < completed)
 			{
@@ -516,24 +588,12 @@ namespace
 				if (steps[i].ChecksGameplay()) DrawStep(turn, i, false, toggled);
 			}
 		}
-		if (turn.archived && turn.archived->state == Ember::Checklist::Complete) return;
-		for (size_t i = begin; i < completed; ++i)
+		for (size_t i : issues)
 		{
 			auto& step = steps[i];
-			if (step.state != Step::Failed || step.ChecksGameplay()) continue;
-			const auto retry = [&](const Step& later)
-			{
-				if (later.state != Step::Done || step.action != later.action) return false;
-				for (auto key : {"path", "node", "object", "instance", "window", "id"})
-				{
-					if (step.args.contains(key) && (!later.args.contains(key) || step.args.at(key) != later.args.at(key))) return false;
-				}
-				return true;
-			};
-			if (std::any_of(steps.begin() + i + 1, steps.end(), retry)) continue;
 			ImGui::PushID(int(i));
 			ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
-			auto open = ImGui::TreeNode("issue", "%s   %s", step.decision == "Denied" ? "Denied" : "Failed", ActionName(step).c_str());
+			auto open = ImGui::TreeNode("issue", "%s", IssueTitle(step).c_str());
 			ImGui::PopStyleColor();
 			toggled |= ImGui::IsItemToggledOpen();
 			if (open)
@@ -595,6 +655,7 @@ WindowAIChat::WindowAIChat(ModuleAI& module, std::function<void()> openConfigura
 	: ai(module), chatSession(module), configure(std::move(openConfiguration))
 {
 	name = Title;
+	transcript.copyOnHover = true;
 	composer.context.configure = configure;
 	composer.attachButton = [this](float size) { browser.AttachButton(size); };
 }
@@ -870,7 +931,9 @@ void WindowAIChat::DrawReply(size_t turnIndex, int& messageIndex, bool& toggled)
 	size_t first = 0;
 	auto activity = [&](size_t end)
 	{
+		ImGui::PushID(chat.id);
 		DrawActivity(turn, first, end, view, busy, toggled);
+		ImGui::PopID();
 		if (view != Ember::Verbosity::Conversation && !chat.recentCaptures.empty())
 		{
 			const auto& shot = chat.recentCaptures.back();
@@ -1160,18 +1223,20 @@ void WindowAIChat::Update()
 {
 	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
 	{
-		// Keep the previous tab's position when opening Ember for the first time.
-		if (auto* previous = ImGui::FindWindowSettingsByID(ImHashStr("AI Chat")))
+		// Keep the position saved under an earlier title.
+		bool moved = false;
+		for (const char* title : {Ember::previousChatTitle, "AI Chat"})
 		{
+			auto* previous = ImGui::FindWindowSettingsByID(ImHashStr(title));
+			if (!previous) continue;
 			auto layout = *previous;
 			layout.ID = ImHashStr(Title);
-			ImGui::ClearWindowSettings("AI Chat");
+			ImGui::ClearWindowSettings(title);
 			*ImGui::CreateNewWindowSettings(Title) = layout;
+			moved = true;
+			break;
 		}
-		else
-		{
-			SetInitialLayout();
-		}
+		if (!moved) SetInitialLayout();
 	}
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0}))
 	{

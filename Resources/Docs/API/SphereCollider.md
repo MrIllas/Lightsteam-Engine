@@ -15,12 +15,6 @@ sphere.Radius = 4;
 sphere.IsTrigger = true;
 ```
 
-## Constructor
-
-`SphereCollider()`
-
-Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddComponent<SphereCollider>()` or `GetComponent<SphereCollider>()`.
-
 ## Center
 
 `Vector3 Center { get; set; }`

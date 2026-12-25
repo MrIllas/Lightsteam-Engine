@@ -5,6 +5,7 @@
 #include "EmberChat.h"
 #include "EmberMedia.h"
 #include "Graphics.h"
+#include "ModuleFileSystem.h"
 #include <SDL3/SDL.h>
 #include <map>
 #include <ImGui/imgui_internal.h>
@@ -63,12 +64,29 @@ namespace
 		{
 			const auto relative = Ember::Native(std::string(target));
 			if (relative.is_absolute() || !Ember::ImageFile(std::string(target))) return nullptr;
-			const auto root = manual ? GameFiles::Binaries() / "Resources/Docs" : fs::path("Assets");
-			auto base = document.empty() ? root : Ember::Native(document).parent_path();
-			if (manual) base = root / base;
-			const auto path = fs::canonical(!manual && relative.begin()->wstring() == L"Assets" ? relative : base / relative);
-			const auto inside = path.lexically_relative(fs::canonical(root));
-			if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+			fs::path path;
+			if (manual)
+			{
+				const auto root = GameFiles::Binaries() / "Resources/Docs";
+				auto base = document.empty() ? root : root / Ember::Native(document).parent_path();
+				path = fs::canonical(base / relative);
+				const auto inside = path.lexically_relative(fs::canonical(root));
+				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+			}
+			else
+			{
+				const auto bytes = relative.generic_u8string();
+				const std::string value(bytes.begin(), bytes.end());
+				const auto base = document.empty() ? fs::path() : Ember::Native(document).parent_path();
+				path = fs::canonical(FileSystemProperties::Instance()->RootOf(value) ? relative : base / relative);
+				const auto project = fs::canonical(fs::current_path());
+				const auto inside = path.lexically_relative(project);
+				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+				const auto relativeBytes = inside.generic_u8string();
+				const std::string name(relativeBytes.begin(), relativeBytes.end());
+				if (!FileSystemProperties::Instance()->IsProjectPath(name) ||
+					!FileSystemProperties::Instance()->CanUserRead(name)) return nullptr;
+			}
 			const int frame = ImGui::GetFrameCount();
 			const auto modified = fs::last_write_time(path);
 			if (!pictures.contains(path) && pictures.size() >= 32)
@@ -499,15 +517,20 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 		return;
 	}
 	const float em = ImGui::GetFontSize(), button = ImGui::GetFrameHeight();
-	const float pad = user ? em * .86f : 0;
 	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
+	const float pad = user ? em * .86f : copyOnHover ? em * .25f : 0;
+	const float copySpace = copyOnHover ? button + em * .25f : 0;
+	const float contentWidth = ImMax(1.f, (user ? width * .86f : width) - 2 * pad - copySpace);
 	const bool literal = user || (!document.empty() && Ember::Extension(document) == ".txt");
-	Layout layout(text, ImMax(1.f, (user ? width * .86f : width) - 2 * pad), literal, codeFont, document, *this);
+	Layout layout(text, contentWidth, literal, codeFont, document, *this);
 	const auto start = ImGui::GetCursorScreenPos();
-	const ImVec2 area(user ? ImMin(width, layout.widest + 2 * pad) : width, ImMax(1.f, layout.height + 2 * pad));
+	const float height = ImMax(copyOnHover ? button : 1.f, layout.height + 2 * pad);
+	const ImVec2 area(user ? ImMin(width, layout.widest + 2 * pad + copySpace) : width, height);
 	const auto origin = start + ImVec2(width - area.x, 0);
 	const auto base = origin + ImVec2(pad, pad);
-	const ImVec2 bounds(width, area.y + button + .4f * em);
+	const bool showSummary = reply && reply->elapsedMs >= 0;
+	const float footer = copyOnHover ? (showSummary ? button : 0.f) : button + .4f * em;
+	const ImVec2 bounds(width, area.y + footer);
 	if (!ImGui::IsRectVisible(bounds) && selected != index)
 	{
 		ImGui::Dummy(bounds);
@@ -520,6 +543,12 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const ImU32 surface = ImGui::GetColorU32(ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg),
 		ImGui::GetStyleColorVec4(ImGuiCol_Text), .065f));
 	if (user) draw->AddRectFilled(origin, origin + area, ImGui::GetColorU32(ImGuiCol_Button), em * 1.2f);
+	const bool hovered = copyOnHover && ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+		ImGui::IsMouseHoveringRect(origin, origin + area);
+	if (hovered)
+	{
+		draw->AddRectFilled(origin, origin + area, ImGui::GetColorU32(ImGuiCol_Text, .055f), user ? em * 1.2f : em * .4f);
+	}
 	for (const auto& cell : layout.borders)
 	{
 		draw->AddRect(base + cell.Min, base + cell.Max, ImGui::GetColorU32(ImGuiCol_Border));
@@ -533,20 +562,21 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	for (const auto& card : layout.cards)
 	{
 		const auto a = base + ImVec2(0, card.top);
-		const auto b = base + ImVec2(width, card.bottom);
+		const auto b = base + ImVec2(contentWidth, card.bottom);
 		if (!ImGui::IsRectVisible(a, b)) continue;
 		draw->AddRectFilled(a, b, surface, em);
 		draw->AddRect(a, b, ImGui::GetColorU32(ImGuiCol_Border), em);
-		if (width > button + 4 * em)
+		const bool showSave = save && contentWidth > 10 * em;
+		if (contentWidth > button + 4 * em)
 		{
-			draw->PushClipRect(a, {b.x - button - (save && width > 10 * em ? 4.25f : .5f) * em, b.y}, true);
+			draw->PushClipRect(a, {b.x - button - (showSave ? 4.25f : .5f) * em, b.y}, true);
 			draw->AddText(a + ImVec2(.8f, .68f) * em, ImGui::GetColorU32(ImGuiCol_TextDisabled), "</>");
 			draw->AddText(a + ImVec2(3, .68f) * em, foreground, card.language.data(), card.language.data() + card.language.size());
 			draw->PopClipRect();
 		}
 		CopyButton(++id, {b.x - button - .4f * em, a.y + .35f * em},
 			View(layout.plain).substr(card.first, card.last - card.first));
-		if (save && width > 10 * em)
+		if (showSave)
 		{
 			ImGui::PushID(id);
 			ImGui::SetCursorScreenPos({b.x - button - 4 * em, a.y + .36f * em});
@@ -555,12 +585,21 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 			ImGui::PopID();
 		}
 	}
-	CopyButton(0, {user ? start.x + width - button : start.x, start.y + area.y}, text);
-	if (reply && reply->elapsedMs >= 0 && width > button + em)
+	if (hovered)
+	{
+		const float inset = ImMin(em * .25f, (height - button) * .5f);
+		CopyButton(0, {origin.x + area.x - button - inset, origin.y + inset}, text);
+	}
+	else if (!copyOnHover)
+	{
+		CopyButton(0, {user ? start.x + width - button : start.x, start.y + area.y}, text);
+	}
+	const float summaryOffset = copyOnHover ? 0.f : button + em * .35f;
+	if (showSummary && width > summaryOffset + em)
 	{
 		const auto label = reply->Summary();
-		const auto at = start + ImVec2(button + em * .35f, area.y);
-		const auto room = ImVec2(width - button - em * .35f, button);
+		const auto at = start + ImVec2(summaryOffset, area.y);
+		const auto room = ImVec2(width - summaryOffset, button);
 		ImGui::SetCursorScreenPos(at);
 		ImGui::Dummy(room);
 		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reply->Details().c_str());

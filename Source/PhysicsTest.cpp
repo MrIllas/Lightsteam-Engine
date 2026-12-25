@@ -4,6 +4,7 @@
 #include "ComponentRigidbody.h"
 #include "ComponentTransform.h"
 #include "GameConfig.h"
+#include "GameTime.h"
 #include "GameObject.h"
 #include "MeshRenderer.h"
 #include "Physics.h"
@@ -49,10 +50,12 @@ namespace
 		{
 			Physics::Clear();
 			Physics::Configure(GameConfig{});
+			GameTime::Play();
 		}
 
 		~TestScene()
 		{
+			GameTime::Stop();
 			Physics::Clear();
 			Physics::Configure(GameConfig{});
 		}
@@ -78,7 +81,8 @@ namespace
 			for (int i = 0; i < count; ++i)
 			{
 				Physics::Invalidate();
-				Check(Physics::BeginFrame(root.get(), 1.0 / 60, true) == 1, "a tick is one step");
+				GameTime::Tick();
+				Check(Physics::BeginFrame(root.get()) == 1, "a tick is one step");
 				Keep(Physics::Simulate(root.get(), true));
 				Physics::Interpolate(root.get());
 			}
@@ -336,6 +340,65 @@ namespace
 		Check(TestScene::Transform(mirrored).localScale.x == -1 && TestScene::Transform(box).localScale.z == 3, "physics never changes the scale");
 	}
 
+	void TestWorldTime()
+	{
+		for (int fps : {30, 60, 144})
+		{
+			for (float scale : {1.f, 10.f})
+			{
+				TestScene scene;
+				auto* body = scene.AddBox("Clock", {0, 0, 0}, {1, 1, 1}, true);
+				TestScene::Settings(body).useGravity = false;
+				TestScene::Settings(body).interpolate = false;
+				TestScene::Push(body, {1, 0, 0});
+				WorldTime::SetScale(scale);
+				int completed = 0;
+				auto advance = [&](double seconds)
+				{
+					GameTime::Update(seconds);
+					const auto& world = WorldTime::Get();
+					Physics::Invalidate();
+					const int steps = Physics::BeginFrame(scene.root.get());
+					Check(steps <= 8, "eight-step budget");
+					for (int i = 0; i < steps; ++i)
+					{
+						Physics::Simulate(scene.root.get(), false);
+						++completed;
+					}
+					Physics::Interpolate(scene.root.get());
+					const double gap = world.elapsed - completed / 60.0;
+					Check(world.fixedStepCount == completed && gap >= -1e-10 && gap < 1.0 / 60, "fractional step drift");
+					CheckNear(TestScene::Position(body).x, float(completed / 60.0), 0.001f, "travel at one metre per second");
+					Check(std::abs(world.elapsed + world.droppedTime - GameTime::GetElapsed() * scale) < 1e-8, "lost time");
+				};
+				for (int frame = 0; frame < fps; ++frame) advance(1.0 / fps);
+				Check(completed == std::min(int(scale * 60), fps * 8), "one second of accelerated simulation");
+				advance(0.5);
+				Check(completed == std::min(int(scale * 60), fps * 8) + (scale == 1 ? 6 : 8), "stall budget");
+				printf("Timing %d FPS %.0fx with stall: game %.3f world %.3f discarded %.3f steps %d travel %.3f m\n",
+					fps, scale, GameTime::GetElapsed(), WorldTime::Get().elapsed, WorldTime::Get().droppedTime, completed, TestScene::Position(body).x);
+			}
+		}
+		TestScene scene;
+		GameTime::Update(1.0 / 120);
+		WorldTime::SetScale(10);
+		GameTime::Update(1.0 / 30);
+		CheckNear(float(WorldTime::Get().interpolation), .5f, 1e-6f, "fast-forward keeps the partial step");
+		WorldTime::SetScale(0);
+		GameTime::Update(1);
+		Check(WorldTime::Get().steps == 0 && WorldTime::Get().frameCount == 2 && GameTime::GetFrameCount() == 3, "world pause");
+		GameTime::Pause();
+		const double elapsed = GameTime::GetElapsed();
+		GameTime::Update(1);
+		Check(GameTime::GetElapsed() == elapsed && GameTime::GetDeltaTime() == 0, "editor pause");
+		GameTime::Tick();
+		Check(WorldTime::Get().steps == 1 && WorldTime::Get().scale == 0 && GameTime::IsPaused(), "paused tick");
+		GameTime::Unpause();
+		WorldTime::Resume();
+		GameTime::Update(1.0 / 1200);
+		Check(WorldTime::Get().steps == 1 && WorldTime::Get().scale == 10, "resume speed and remainder");
+	}
+
 	void TestInterpolation()
 	{
 		TestScene scene;
@@ -354,7 +417,8 @@ namespace
 		TestScene::Motion(driven).moves = true;
 		// Half a step later the smooth body is shown halfway between its last two poses.
 		Physics::Invalidate();
-		Check(Physics::BeginFrame(scene.root.get(), 1.5 / 60, false) == 1, "one and a half frames are one step");
+		GameTime::Update(1.5 / 60);
+		Check(Physics::BeginFrame(scene.root.get()) == 1, "one and a half frames are one step");
 		CheckNear(TestScene::Position(smooth).x, 0.1f, 1e-4f, "fixed updates see the exact pose");
 		Physics::Simulate(scene.root.get(), false);
 		Physics::Interpolate(scene.root.get());
@@ -362,13 +426,15 @@ namespace
 		CheckNear(TestScene::Position(direct).x, 5.2f, 1e-3f, "pose without interpolation");
 		CheckNear(TestScene::Position(driven).x, 0.5f, 1e-3f, "interpolated kinematic body");
 		Physics::Invalidate();
-		Check(Physics::BeginFrame(scene.root.get(), 0.25 / 60, false) == 0, "no step yet");
+		GameTime::Update(0.25 / 60);
+		Check(Physics::BeginFrame(scene.root.get()) == 0, "no step yet");
 		Physics::Interpolate(scene.root.get());
 		CheckNear(TestScene::Position(smooth).x, 0.175f, 1e-3f, "interpolation follows the frame rate");
 		// A script write teleports the body instead of being overwritten.
 		TestScene::Transform(smooth).position = {0, 50, 0};
 		Physics::Invalidate();
-		Check(Physics::BeginFrame(scene.root.get(), 1.0 / 60, false) == 1, "next step");
+		GameTime::Update(1.0 / 60);
+		Check(Physics::BeginFrame(scene.root.get()) == 1, "next step");
 		Physics::Simulate(scene.root.get(), false);
 		Physics::Interpolate(scene.root.get());
 		CheckNear(TestScene::Position(smooth).y, 50, 1e-3f, "a script write teleports");
@@ -689,6 +755,7 @@ void PhysicsTest()
 		{"layer collisions", TestLayers},
 		{"compound, child and kinematic bodies", TestHierarchy},
 		{"scaled colliders", TestScale},
+		{"world time, fast-forward, stalls and pause", TestWorldTime},
 		{"interpolation and teleports", TestInterpolation},
 		{"mesh colliders", TestMeshes},
 		{"joints, motors, limits and breaking", TestJoints},

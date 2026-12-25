@@ -35,7 +35,7 @@ internal static unsafe partial class NativeBridge
 			{
 				api = (Api*)callbacks;
 				frame = (Frame*)current;
-				frame->GameGizmos = Session.RunFrame(frame->GameGizmos != 0, frame->Delta, frame->Elapsed, frame->Steps) ? 1 : 0;
+				frame->GameGizmos = Session.RunFrame(frame) ? 1 : 0;
 				return 0;
 			}
 			var request = JsonNode.Parse(Marshal.PtrToStringUTF8(text)).AsObject();
@@ -87,6 +87,9 @@ internal static class Fields
 	}
 	internal static Type Element(Type t) => t.IsArray && t.GetArrayRank() == 1 ? t.GetElementType() :
 		t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) ? t.GetGenericArguments()[0] : null;
+	// Computed properties cannot be written and are not stored.
+	internal static IEnumerable<PropertyInfo> Parts(Type t) =>
+		t.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(p => p.CanWrite);
 	internal static string Name(Type t) => Element(t) is Type e ?
 		(t.IsArray ? Name(e) + "[]" : "List<" + Name(e) + ">") : t.FullName;
 	internal static string Kind(Type t)
@@ -107,8 +110,13 @@ internal static class Fields
 			return "script";
 		if (typeof(Component).IsAssignableFrom(t))
 			return "component";
-		if (t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color))
+		if (t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) ||
+			t == typeof(Rect) || t == typeof(Vector2Int) || t == typeof(Vector3Int))
 			return "vector";
+		if (t == typeof(Bounds))
+			return "group";
+		if (t == typeof(AnimationCurve))
+			return "curve";
 		return Type.GetTypeCode(t) is >= TypeCode.SByte and <= TypeCode.Decimal ? "number" : "unsupported";
 	}
 
@@ -453,6 +461,8 @@ internal static partial class Session
 			Action action = name switch
 			{
 				"Update" => b.update,
+				"WorldUpdate" => b.worldUpdate,
+				"WorldLateUpdate" => b.worldLateUpdate,
 				"LateUpdate" => b.lateUpdate,
 				_ => b.fixedUpdate
 			};
@@ -555,13 +565,17 @@ internal static partial class Session
 		context.Unload();
 		context = null;
 	}
-	internal static unsafe bool RunFrame(bool gizmos, float dt, float elapsed, int steps)
+	internal static unsafe bool RunFrame(NativeBridge.Frame* frame)
 	{
-		Time.Elapsed = elapsed;
+		bool gizmos = frame->GameGizmos != 0;
+		GameTime.Elapsed = frame->GameElapsed;
+		GameTime.DeltaTime = frame->GameDelta;
+		WorldTime.Elapsed = frame->WorldElapsed;
+		WorldTime.DeltaTime = frame->WorldDelta;
+		WorldTime.FrameCount = frame->WorldFrame;
+		WorldTime.DroppedTime = frame->DroppedTime;
+		WorldTime.FixedStepCount = frame->FixedStepCount - frame->Steps;
 		DirtyEligibility();
-		Time.DeltaTime = dt;
-		if (!gizmos)
-			clock += dt;
 		WakeNew();
 		Sync();
 		for (int i = 0, count = Live.Count; i < count; i++)
@@ -586,19 +600,38 @@ internal static partial class Session
 		}
 		if (editor)
 			stepDrawings.Clear();
-		Time.DeltaTime = Time.FixedDeltaTime;
-		for (int i = 0; i < steps; i++)
+		WorldTime.DeltaTime = WorldTime.FixedDeltaTime;
+		for (int i = 0; i < frame->Steps; i++)
 		{
+			WorldTime.FixedStepCount++;
+			WorldTime.Elapsed = WorldTime.FixedStepCount / 60.0;
 			Phase("FixedUpdate");
 			Simulate();
 		}
 		NativeBridge.Native->Interpolate();
-		Time.DeltaTime = dt;
+		WorldTime.Elapsed = frame->WorldElapsed;
+		WorldTime.DeltaTime = frame->WorldDelta;
 		Phase("Update");
+		if (frame->WorldDelta > 0)
+		{
+			Phase("WorldUpdate");
+			Phase("WorldLateUpdate");
+		}
 		Phase("LateUpdate");
 		Sync();
 		FlushDestruction();
 		return Live.Exists(static b => b.hasGameGizmos);
+	}
+
+	static void ResetTime()
+	{
+		GameTime.Elapsed = 0;
+		GameTime.DeltaTime = 0;
+		WorldTime.Elapsed = 0;
+		WorldTime.DeltaTime = 0;
+		WorldTime.DroppedTime = 0;
+		WorldTime.FixedStepCount = 0;
+		WorldTime.FrameCount = 0;
 	}
 
 	internal static JsonNode Run(JsonObject r)
@@ -615,9 +648,9 @@ internal static partial class Session
 				ClosePreview();
 				editor = (bool?)r["editor"] ?? false;
 				leaving = quitting = false;
-				clock = 0;
 				Physics.QueriesHitTriggers = true;
-				Time.Elapsed = Time.DeltaTime = 0;
+				ResetTime();
+				Random.Reset();
 				Load((string)r["path"]);
 				break;
 			case "inspect":
@@ -665,6 +698,7 @@ internal static partial class Session
 			case "stop":
 				if (!quitting)
 					Release();
+				ResetTime();
 				break;
 			case "check":
 				for (int i = 0; i < 3 && released?.IsAlive == true; i++)

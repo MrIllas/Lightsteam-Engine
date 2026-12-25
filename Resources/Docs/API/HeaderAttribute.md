@@ -17,7 +17,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 `HeaderAttribute(string text)`
 
-Applies HeaderAttribute to the declaration. Starts a labelled section above a serialized field in the Inspector.
+Apply it to a field of a [Behaviour](Behaviour.md). The text is the title of the section.
 
 ## Text
 

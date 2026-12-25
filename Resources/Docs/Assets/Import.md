@@ -1,24 +1,48 @@
 # Importing assets
 
-Drop supported files into the editor or place source files under `Assets`. The [Library](../Editor/Library.md) shows the imported items. Preserve the metadata beside each source when backing up the project.
+Drop files from Windows Explorer onto the editor to copy them into the folder that is open in [Library](../Editor/Library.md). You can also place files in `Assets` yourself. The editor imports them and shows the result in the Library.
 
-## Supported files
+## Supported file formats
 
-| Type | File extensions for drag and drop | Use |
+| Type | Drop onto the editor | Also imported from `Assets` |
 | --- | --- | --- |
-| Models | .fbx | Hierarchies and individual meshes |
-| Textures | .png, .dds | Material samplers and script references |
-| Source | .cs, .shader, .lss | Gameplay and rendering |
-| Documents | .md, .markdown, .txt, .json | Notes, previews and data |
+| Models | `.fbx` | `.dae` |
+| Textures | `.png`, `.dds` | `.tga` |
+| Scripts and shaders | `.cs`, `.shader`, `.lss` | |
+| Documents | `.md`, `.markdown`, `.txt`, `.json` | |
 
-Convert JPEG images to PNG before dropping them. File scanning and drag and drop have different format checks. An imported FBX model supplies geometry. Its presence does not provide a C# animation player.
+- JPEG (`.jpg`) is not supported. Convert the image to PNG.
+- Animations in a model are not imported. Lightsteam has no animation player.
+- A document is not copied when a file with the same name already exists.
+
+Each imported file gets a `.meta` file with its ID. Keep the two together.
 
 ## Model size
 
-One unit is one metre. The importer reads the unit that an FBX file declares and converts the model to metres. A cube modeled as 100 centimetres is one metre wide in the scene. If a model appears 100 times too large or too small, correct the unit or scale in the export settings of your modeling tool. Models imported by an earlier version keep their size until they are imported again.
+One unit is one metre. The importer reads the unit stored in the file and converts the model. A cube modeled as 100 centimetres is one metre wide in the scene. If a model is too big or too small, often by 100 times, correct the unit or scale in the export settings of your modeling tool and import it again.
 
-## Models and references
+## Using models
 
-Expand a model in the Library to choose one of its meshes. Assign a compatible asset to a component by dragging it into the Inspector. A script field typed as [Mesh](../API/Mesh.md) expects a mesh subasset. A [Texture](../API/Texture.md) field accepts a texture asset.
+Double-click a model in the Library to show its meshes. Drag the model into [Scene](../Editor/Scene.md) to place all of it. The nodes of the file become game objects. A node with several meshes gets one child per mesh.
 
-A missing reference after a manual move can mean that the metadata was left behind. Restore the matching metadata or reassign the reference and save the scene. When a script looks up an asset by a computed ID, include it under **Additional resources** in [Project Settings](../Editor/Project-Settings.md).
+The importer also looks for a material for each mesh. It uses the file name of the diffuse texture in the model:
+
+1. If `Assets` has a material with that name, the mesh uses it.
+2. Otherwise, if `Assets` has a texture with that name, the importer creates a material beside it.
+3. Otherwise the mesh uses the default material.
+
+Import the textures before the model to get textured materials at once. Two textures with the same name in different folders are an error, because the importer cannot choose.
+
+## Textures
+
+A color texture is read as sRGB. For normal maps, masks and other data, right-click the texture in the Library and turn on **Linear data (normal maps, masks)**.
+
+## References
+
+Drag an asset onto a matching field in the Inspector. A script field of type [Mesh](../API/Mesh.md) takes a mesh inside a model. A [Texture](../API/Texture.md) field takes a texture.
+
+If a reference is missing after you moved a file outside the editor, its `.meta` file probably stayed behind. Move it back beside the asset, or assign the reference again and save the scene.
+
+An exported game contains the assets that its scenes use. If a script finds an asset by ID or name, add that asset to **Additional resources** in [Project Settings](../Editor/Project-Settings.md#build-settings).
+
+[Materials](Materials.md) · [Library](../Editor/Library.md)

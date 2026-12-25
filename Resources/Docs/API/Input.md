@@ -10,7 +10,7 @@ Read keyboard and mouse state in gameplay callbacks. The Game view must have foc
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-if (Input.GetKey(Key.W)) transform.Translate(Vector3.Forward * Time.DeltaTime);
+if (Input.GetKey(Key.W)) transform.Translate(Vector3.Forward * WorldTime.DeltaTime);
 if (Input.GetKeyDown(Key.Space)) Debug.Log("Pressed");
 ```
 
@@ -30,7 +30,7 @@ Pointer displacement for the frame. Use this for relative motion when [Cursor.Lo
 
 `static float Wheel { get; }`
 
-Signed mouse wheel movement for the frame.
+Mouse wheel movement for the frame. Positive when the wheel turns away from the user, zero when it does not move.
 
 ## GetKey
 

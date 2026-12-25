@@ -7,12 +7,14 @@ Describes one collision, seen from the object that receives the [callback](Behav
 
 ## Example
 
-Inside a behaviour callback with `using Lightsteam;` in the file.
+Inside a behaviour with `using Lightsteam;` in the file.
 
 ```csharp
-// public override void OnCollisionEnter(Collision collision)
-if (collision.Impulse.Length() > 10)
-    Debug.Log("Hard hit by " + collision.GameObject.Name);
+public override void OnCollisionEnter(Collision collision)
+{
+    if (collision.Impulse.Length() > 10)
+        Debug.Log("Hard hit by " + collision.GameObject.Name);
+}
 ```
 
 ## GameObject

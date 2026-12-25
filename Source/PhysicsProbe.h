@@ -260,8 +260,8 @@ public class PhysicsApiProbe : Behaviour
             sleeper.GetComponent<Rigidbody>().WakeUp();
         }
         if (step > 5 && step <= 25) carried.MovePosition(carried.transform.Position + Vector3.Right * .05f);
-        fall = controller.IsGrounded ? -.5f : fall - 9.81f * Time.DeltaTime;
-        controller.Move(new Vector3(3, fall, 0) * Time.DeltaTime);
+        fall = controller.IsGrounded ? -.5f : fall - 9.81f * WorldTime.DeltaTime;
+        controller.Move(new Vector3(3, fall, 0) * WorldTime.DeltaTime);
         if (step == 60) CheckLate();
         if (step == 62)
         {

@@ -56,7 +56,15 @@ public static class Compiler
 		if (Fields.Element(t) is Type e)
 			result["element"] = Shape(e);
 		if (Fields.Kind(t) == "vector")
-			result["axes"] = Node(t.GetProperties(BindingFlags.Instance | BindingFlags.Public).Select(p => p.Name));
+		{
+			var parts = Fields.Parts(t).ToArray();
+			result["axes"] = Node(parts.Select(p => p.Name));
+			result["integral"] = parts[0].PropertyType == typeof(int);
+		}
+		if (Fields.Kind(t) == "group")
+			result["parts"] = new JsonObject(Fields.Parts(t).Select(p => KeyValuePair.Create<string, JsonNode>(p.Name, Shape(p.PropertyType))));
+		if (Fields.Kind(t) == "curve")
+			result["choices"] = Node(Enum.GetNames<WrapMode>());
 		if (Fields.Kind(t) == "number")
 		{
 			result["integral"] = Type.GetTypeCode(t) <= TypeCode.UInt64;
@@ -66,7 +74,9 @@ public static class Compiler
 				result["max"] = JsonSerializer.SerializeToNode(t.GetField("MaxValue").GetValue(null), t);
 			}
 		}
-		if (t.IsValueType || t == typeof(string))
+		if (Fields.Kind(t) == "curve")
+			result["initial"] = Fields.Encode(AnimationCurve.Linear(0, 0, 1, 1), t);
+		else if (t.IsValueType || t == typeof(string))
 		{
 			result["initial"] = t == typeof(string) ? JsonValue.Create("") : Fields.Encode(Activator.CreateInstance(t), t);
 		}
@@ -160,7 +170,7 @@ public static class Compiler
 			{
 				throw new ArgumentException("Use a valid C# identifier as the filename.");
 			}
-			return Node($"using Lightsteam;\n\npublic sealed class {name} : Behaviour\n{{\n    public float speed = 5f;\n\n    public override void Update()\n    {{\n        if (Input.GetKey(Key.W))\n            transform.Translate(Vector3.Forward * speed * Time.DeltaTime);\n    }}\n}}\n");
+			return Node($"using Lightsteam;\n\npublic sealed class {name} : Behaviour\n{{\n    public float speed = 5f;\n\n    public override void WorldUpdate()\n    {{\n        if (Input.GetKey(Key.W))\n            transform.Translate(Vector3.Forward * speed * WorldTime.DeltaTime);\n    }}\n}}\n");
 		}
 		var files = r["files"].AsArray();
 		if (action == "enclose")

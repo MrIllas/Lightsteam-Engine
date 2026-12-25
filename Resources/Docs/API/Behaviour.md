@@ -12,9 +12,9 @@ using Lightsteam;
 
 public sealed class Spinner : Behaviour
 {
-    public override void Update()
+    public override void WorldUpdate()
     {
-        transform.Rotate(Vector3.Up * 60f * Time.DeltaTime);
+        transform.Rotate(Vector3.Up * 60f * WorldTime.DeltaTime);
     }
 }
 ```
@@ -35,7 +35,7 @@ Controls the component's enabled state. An inactive owner can still prevent call
 
 `virtual void Awake()`
 
-Runs after binding fields and references. Initialize per-instance state here.
+Runs after binding fields and references. Initialize per-instance state here. It also runs when the behaviour is disabled or its object is inactive. OnEnable and Start wait until both are active.
 
 ## OnEnable
 
@@ -53,19 +53,31 @@ Runs once before the first simulation callback of an active instance.
 
 `virtual void FixedUpdate()`
 
-Runs before each physics step, 60 times per second. A frame can run zero to eight steps. Apply forces to a [Rigidbody](Rigidbody.md) here.
+Runs before each physics step, 60 times per world second. A frame can run zero to eight steps. Apply forces to a [Rigidbody](Rigidbody.md) here.
 
 ## Update
 
 `virtual void Update()`
 
-Runs once per simulation frame after fixed steps. Use Time.DeltaTime for movement.
+Runs once per game frame after physics. Use [GameTime.DeltaTime](GameTime.md#deltatime) for camera or menu movement that continues during world pause.
+
+## WorldUpdate
+
+`virtual void WorldUpdate()`
+
+Runs once after all Update callbacks when [WorldTime](WorldTime.md) advances. Multiply speeds by `WorldTime.DeltaTime` for simulation movement. Use FixedUpdate for forces.
+
+## WorldLateUpdate
+
+`virtual void WorldLateUpdate()`
+
+Runs after all WorldUpdate callbacks on the same advancing frames. Use it to react to other objects' simulation changes before cameras follow them.
 
 ## LateUpdate
 
 `virtual void LateUpdate()`
 
-Runs after Update across eligible instances. Use it to follow another object's final pose.
+Runs after all frame and world updates, including on frames when the world stays paused. Use it to follow another object's final pose.
 
 ## OnCollisionEnter
 
@@ -125,13 +137,13 @@ Draws [gizmos](Gizmos.md) and handles using the active game camera in Play and e
 
 `virtual void OnDisable()`
 
-Runs when the active instance is deactivated.
+Runs when the active instance is deactivated. It also runs before OnDestroy, and after another callback of this behaviour threw an exception. Exceptions in the gizmo callbacks only stop the drawing.
 
 ## OnDestroy
 
 `virtual void OnDestroy()`
 
-Runs on removal. Release subscriptions and stop background work.
+Runs on removal. Release subscriptions and stop background work. It also runs for behaviours that were never active.
 
 ## OnApplicationQuit
 
@@ -149,7 +161,7 @@ Runs for remaining instances during final shutdown before destruction.
 
 `static GameObject Instantiate(Prefab original, Vector3 position, Quaternion rotation, GameObject parent = null)`
 
-Creates an independent hierarchy from a live object or a [Prefab](Prefab.md). The optional position and rotation are in world space and require a transform. Without a pose, a parented copy uses the original local transform. An unparented live clone keeps its world position and rotation. The scene root cannot be cloned.
+Creates an independent hierarchy from a live object or a [Prefab](Prefab.md). The optional position and rotation are in world space and require a transform. Without a pose, a parented copy uses the original local transform. An unparented live clone keeps its world position and rotation. The scene root cannot be cloned. Works only during Play. A null original throws `ArgumentNullException`, and an all-zero rotation throws `ArgumentException`.
 
 References within the hierarchy point at the new copies. References to other live scene objects remain external. Script fields follow Inspector serialization rules. The clone has fresh component identities and private runtime materials. Configure the returned object before its new behaviours run. Scene searches see it after the hierarchy commits.
 
@@ -163,7 +175,7 @@ References within the hierarchy point at the new copies. References to other liv
 
 The material overload releases a [script-created material](Material.md#destroy) immediately. Detach it from its renderers first. Material assets are protected.
 
-For objects and components, removal runs after the current update or the requested delay in scaled seconds. Destroying a GameObject removes its subtree. Passing a component removes that particular instance. A Transform or a required dependency cannot be removed individually.
+For objects and components, removal runs after the current update or the requested delay in scaled seconds. Destroying a GameObject removes its subtree. Passing a component removes that particular instance. A Transform, a component that another one requires, or a Rigidbody with joints cannot be removed individually: this throws `InvalidOperationException`. A null target is ignored.
 
 ```csharp
 var marker = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -172,4 +184,4 @@ Destroy(marker, 2f);
 
 ## See also
 
-[Time](Time.md) · [C# behaviours](../Scripting/Behaviours.md)
+[WorldTime](WorldTime.md) · [C# behaviours](../Scripting/Behaviours.md)

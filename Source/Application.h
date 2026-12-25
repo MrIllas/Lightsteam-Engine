@@ -67,7 +67,8 @@ private:
 
 public:
 	using EditorFactory = ModuleEditor* (*)(Application*);
-	explicit Application(EditorFactory makeEditor, const GameConfig* game = nullptr);
+	using ModuleFactory = Module* (*)(Application*);
+	explicit Application(EditorFactory makeEditor, const GameConfig* game = nullptr, ModuleFactory editorModule = nullptr);
 	const GameConfig* const game;
 	~Application();
 

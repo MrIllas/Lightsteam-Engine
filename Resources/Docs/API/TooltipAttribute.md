@@ -17,7 +17,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 `TooltipAttribute(string text)`
 
-Applies TooltipAttribute to the declaration. Provides help text for a field in the Inspector.
+Apply it to a field of a [Behaviour](Behaviour.md). The text appears when the pointer rests on the field.
 
 ## Text
 

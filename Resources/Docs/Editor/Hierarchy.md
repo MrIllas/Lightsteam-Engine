@@ -1,41 +1,63 @@
 # Hierarchy
 
-**View > Scene & Game > Hierarchy** shows the scene tree. Select a row to inspect that node. The context menu creates children under the target node.
-
-## Folders and order
-
-Use **Create Folder** to make an editor-only folder or select siblings and press **Ctrl+G**. A folder belongs to a single real parent. It can contain nested folders. Folder membership leaves node IDs, script references, transforms and runtime parenting intact. Use a Spatial Node when nodes should inherit movement.
-
-Each new folder gets a random palette color, favoring colors unused in the scene. Only folder rows have a tinted background. Right-click a folder and choose **Folder Color** to change it. Click the color preview or enter a hex value, then choose **Save Color** to add it to your project palette. Removing a saved color leaves existing folders unchanged. Nested folders keep their own tint and show the outer color at the left edge.
-
-**Delete** on a folder and **Ctrl+Shift+G** dissolve it, leaving the contents in place. **Delete Folder and Contents** removes the whole group. Folder layout saves with the scene or prefab and is excluded from exported game data. Use [History](History.md) to undo scene changes.
-
-Drop between rows to reorder siblings. Drop on a node to change the real parent. Reparenting preserves world pose and refuses cycles or transformations that cannot be represented safely, such as shear. Drop siblings on a folder to organize them.
-
-## Selection and navigation
-
-- **Ctrl+click** toggles a row. **Shift+click** selects a range. Drag from the indentation gutter or blank space to box-select rows. **Ctrl+A** selects visible node rows.
-- Selecting a folder selects its contents. The Scene gizmo uses the selection center and moves selected descendants with their parent only once. **F** frames the selection.
-- The [Inspector](Inspector.md) shows common components. A dash indicates a mixed value. Editing a shared property applies it across the selection.
-- **F2** renames inline. **Ctrl+D** duplicates. **Ctrl+X**, **Ctrl+C** and **Ctrl+V** cut, copy and paste under the target. Duplicates continue numeric suffixes or add a number in parentheses.
-- **Ctrl+F** focuses search. Combine a name search with a component filter. Matching branches open temporarily. Use the double arrows to expand or collapse all branches. In narrow panels these commands move into the filter menu.
-
-## Visibility and locking
-
-Hover over the right edge of a row to show its eye and lock controls. Hiding a branch excludes it from Scene rendering and picking. You can still select it here. The Game view and node activation are unchanged. A lock blocks edits in the Hierarchy, Inspector, transform tools and Ember. Unlock at the row where the lock was set. Visibility, locks and expansion state are local preferences.
+**View > Scene & Game > Hierarchy** shows the objects of the scene as a tree. Select a row to edit the object in the [Inspector](Inspector.md). Right-click a row for the menu.
 
 ## Nodes and primitives
 
-**Empty Node** starts without a Transform. Use it for non-spatial groups or scripts that need no position, rotation or scale. It can have children. Transform inheritance stops at this node.
+**Create** adds an empty kind of object below the one you clicked:
 
-**Spatial Node** starts with a Transform. Use it for a pivot, a movable parent or a position in the scene. Use **Mesh Node** for renderable geometry and **Camera Node** for a game viewpoint. Use **Nodes > Light Node** for a directional, point or spot [light](../API/Light.md). New scenes include a directional light. **Primitives** offers Cube, Cylinder, Ico Sphere, Plane, Quad and UV Sphere with a mesh renderer and a default material.
+| Entry | Use it for |
+| --- | --- |
+| **Empty Node** | Groups and scripts that need no position. It has no Transform. |
+| **Spatial Node** | A pivot, a position or a parent that moves its children. |
+| **Mesh Node** | Geometry that you assign yourself. |
+| **Camera Node** | A viewpoint for the game. |
+| **Light Node** | A directional, point or spot [light](../API/Light.md). |
+
+**Primitives** adds a Cube, Cylinder, Ico Sphere, Plane, Quad or UV Sphere with a mesh, a material and a fitting [collider](Inspector.md#colliders).
 
 ## Parent and child nodes
 
-Right-click a non-root node and choose **Save as Prefab...** to link a reusable hierarchy. Drag a [prefab](Prefabs.md) from Library onto a parent to create a linked child. The cube icon marks instance roots.
+Drop an object on another one to make it a child. Drop it between rows to change the order. A child moves, turns and scales with its parent. Deleting an object deletes its children.
 
-A spatial child inherits its spatial parent's Transform. Moving a parent moves descendants connected through an unbroken chain of Transforms. Use local values when placing a child relative to its parent. Deleting a branch removes its children. The root is protected. Check script references after removing a target.
+- The object keeps its place in the world when you change its parent. A move that would need a skewed shape is refused.
+- An Empty Node breaks the chain. Its children do not follow the objects above it.
+- The root is the scene itself. It cannot be deleted. Select it to change the [ambient light](../API/RenderSettings.md).
 
-For example, grouping several meshes under a spatial parent lets you rotate them together. In C# use [GameObject.Parent](../API/GameObject.md#parent) and [Transform](../API/Transform.md).
+To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube icon marks prefab instances.
 
-[Inspector](Inspector.md) · [Scene](Scene.md)
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+click, Shift+click | Add one row, select a range |
+| Ctrl+A | Select all visible rows |
+| Ctrl+F | Search. Combine it with the component filter. |
+| F | Frame the selection in [Scene](Scene.md) |
+| F2 | Rename |
+| Ctrl+D | Duplicate. The copy gets the next number. |
+| Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste below the selected object |
+| Ctrl+G, Ctrl+Shift+G | Group objects in a folder, dissolve a folder |
+| Delete | Delete the selection |
+
+Drag from an empty area to select rows with a box. The double arrows expand or collapse the whole tree. In a narrow panel they are in the filter menu.
+
+## Folders and order
+
+A folder keeps the list tidy and has no effect on the game. It does not change parents, positions or script references. Use a Spatial Node instead when objects should move together.
+
+- Choose **Create Folder**, or select objects with the same parent and press **Ctrl+G**. Folders can be nested.
+- Selecting a folder selects its contents.
+- **Delete** on a folder removes only the folder. **Delete Folder and Contents** removes everything.
+- **Folder Color** changes the tint of the folder. **Save Color** adds the color to the palette of the project.
+
+Folders are saved with the scene or prefab and left out of exported games.
+
+## Visibility and locking
+
+Point at the right edge of a row to see two controls. They are your own preferences and do not affect the game.
+
+- The **eye** hides the object and its children in Scene. You can still select them here.
+- The **lock** prevents changes in the Hierarchy, the Inspector, the transform tools and Ember. Unlock at the row where the lock was set.
+
+[Inspector](Inspector.md) · [Scene](Scene.md) · [GameObject](../API/GameObject.md)

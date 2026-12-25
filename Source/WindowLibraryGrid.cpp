@@ -103,8 +103,10 @@ void WindowLibrary::DrawTreeView(float width)
 	if (ImGui::BeginChild("Library##Hierarchy", {std::min(width * 0.25f, 300.0f), 0},
 			ImGuiChildFlags_ResizeX | ImGuiChildFlags_Borders))
 	{
-		DrawFolderNode(*fsInstance->rootFolder);
-		if (fsInstance->packagesFolder) DrawFolderNode(*fsInstance->packagesFolder);
+		for (ProjectFolder* root : fsInstance->Roots())
+		{
+			if (root && root->CanUserRead()) DrawFolderNode(*root);
+		}
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
 		if (ImGui::IsWindowFocused())
@@ -158,7 +160,7 @@ void WindowLibrary::DrawFolderNode(ProjectFolder& folder)
 		ImGui::Indent();
 		for (auto* child : folder.children)
 		{
-			DrawFolderNode(*child);
+			if (child->CanUserRead()) DrawFolderNode(*child);
 		}
 		ImGui::Unindent();
 	}
@@ -255,7 +257,7 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 	entries.reserve(folders.size() + files.size());
 	for (auto* folder : folders)
 	{
-		if (matches(folder->name)) entries.push_back({FileType::Folder, *folder});
+		if (folder->CanUserRead() && matches(folder->name)) entries.push_back({FileType::Folder, *folder});
 	}
 
 	for (auto* file : files)

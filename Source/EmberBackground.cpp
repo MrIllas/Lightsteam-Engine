@@ -533,6 +533,10 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (output.contains("error")) throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
 		if (!output.value("ok", false))
 		{
+			if (project.Contained() && output.contains("diagnostics"))
+			{
+				project.RecordCompilerFailure(worker.revision, output.at("diagnostics"));
+			}
 			if (output.contains("diagnostics")) ReportCompilerErrors(output.at("diagnostics"), saving);
 			throw Ember::EditorIssue("Isolated check failed without compiler diagnostics.");
 		}
@@ -612,7 +616,7 @@ int EmberWorkerMain()
 					auto frames = std::clamp(args.value("frames", 1), 1, 600);
 					for (int i = 0; i < frames; ++i)
 					{
-						app->scene->Step(1.f / 60, true);
+						app->scene->Step(WorldTime::fixedDeltaTime, action == "tick");
 						for (auto key : {"key", "mouse"})
 						{
 							if (input.contains(key))
@@ -631,7 +635,10 @@ int EmberWorkerMain()
 				}
 				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
-					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
+					{"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()},
+					{"worldTime", WorldTime::Get().elapsed}, {"worldScale", WorldTime::Get().scale},
+					{"worldPaused", WorldTime::Get().scale == 0}, {"droppedTime", WorldTime::Get().droppedTime},
+					{"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = Data::object();
@@ -646,7 +653,7 @@ int EmberWorkerMain()
 					render["size"] = {width, height};
 				}
 				auto* cameras = CameraProperties::Instance();
-				render["time"] = GameTime::GetGameTimeSinceStart();
+				render["time"] = WorldTime::Get().elapsed;
 				if (auto* camera = cameras->Main())
 				{
 					camera->SyncTransform();

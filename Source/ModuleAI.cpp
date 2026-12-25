@@ -6,6 +6,7 @@
 #include "LSUUID.h"
 #include "Loggs.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <stdexcept>
 
@@ -31,42 +32,37 @@ namespace Ember
 		LOG(level, "%s", message.c_str());
 	}
 
+	const ProviderDetails& GetProviderDetails(Provider provider)
+	{
+		// Same order as the Provider enum.
+		static constexpr std::array<ProviderDetails, 8> providers = {{
+			{"OpenAI", "https://api.openai.com", "https://platform.openai.com/usage", nullptr, nullptr, false},
+			{"Anthropic", "https://api.anthropic.com", "https://platform.claude.com/spending/billing", nullptr, nullptr, false},
+			{"DeepSeek", "https://api.deepseek.com", "https://platform.deepseek.com/usage", "/user/balance", "DeepSeek balance", false},
+			{"Ollama", "http://localhost:11434", "https://ollama.com/settings", nullptr, nullptr, false},
+			{"LM Studio", "http://localhost:1234", nullptr, nullptr, nullptr, true},
+			{"llama.cpp", "http://localhost:8080", nullptr, nullptr, nullptr, true},
+			{"OpenCode", "https://opencode.ai", "https://opencode.ai/console", goUsagePath, "Go", false},
+			{"Unsloth Studio", "http://127.0.0.1:8888", nullptr, nullptr, nullptr, true},
+		}};
+		const auto index = static_cast<size_t>(provider);
+		if (index >= providers.size()) throw std::runtime_error("Unknown AI provider.");
+		return providers[index];
+	}
+
 	const char* ProviderName(Provider provider)
 	{
-		switch (provider)
-		{
-			case Provider::OpenAI: return "OpenAI";
-			case Provider::Anthropic: return "Anthropic";
-			case Provider::DeepSeek: return "DeepSeek";
-			case Provider::OpenCode: return "OpenCode";
-			case Provider::Ollama: return "Ollama";
-			case Provider::LMStudio: return "LM Studio";
-			case Provider::LlamaCpp: return "llama.cpp";
-			case Provider::Unsloth: return "Unsloth Studio";
-		}
-		throw std::runtime_error("Unknown AI provider.");
+		return GetProviderDetails(provider).name;
 	}
 
 	bool Local(Provider provider)
 	{
-		return provider == Provider::Ollama || provider == Provider::LMStudio ||
-			provider == Provider::LlamaCpp || provider == Provider::Unsloth;
+		return GetProviderDetails(provider).local;
 	}
 
 	std::string DefaultEndpoint(Provider provider)
 	{
-		switch (provider)
-		{
-			case Provider::OpenAI: return "https://api.openai.com";
-			case Provider::Anthropic: return "https://api.anthropic.com";
-			case Provider::DeepSeek: return "https://api.deepseek.com";
-			case Provider::OpenCode: return "https://opencode.ai";
-			case Provider::Ollama: return "http://localhost:11434";
-			case Provider::LMStudio: return "http://localhost:1234";
-			case Provider::LlamaCpp: return "http://localhost:8080";
-			case Provider::Unsloth: return "http://127.0.0.1:8888";
-		}
-		throw std::runtime_error("Unknown AI provider.");
+		return GetProviderDetails(provider).endpoint;
 	}
 
 	std::string RequestCount(int used, int limit)

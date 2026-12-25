@@ -23,7 +23,8 @@ enum class LOG_SOURCE
 };
 
 #define ENGINE_VERSION_MAJOR 0
-#define ENGINE_VERSION_MINOR 3
+#define ENGINE_VERSION_MINOR 4
+#define ENGINE_VERSION_PATCH 0
 
 #define LOG(type, ...) LogMessage(__FILE__, __LINE__, type, __VA_ARGS__);
 

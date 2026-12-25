@@ -19,3 +19,7 @@ public sealed class PlayerController : Behaviour {}
 `DisallowMultipleComponentAttribute()`
 
 Apply to a [Behaviour](Behaviour.md) class. An attempt to add a duplicate with [AddComponent](GameObject.md#addcomponent) throws InvalidOperationException.
+
+## See also
+
+[RequireComponentAttribute](RequireComponentAttribute.md) · [Behaviour](Behaviour.md)

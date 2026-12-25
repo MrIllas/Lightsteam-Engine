@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberSkillUI.h"
 #include "Docs.h"
+#include "ModuleFileSystem.h"
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <SDL3/SDL.h>
@@ -69,7 +70,7 @@ namespace Ember
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Refresh")) skills.Refresh(true);
-		ImGui::TextWrapped("Skills are shared across your projects. Manual skills run when named. Automatic skills let the model decide from their descriptions.");
+		ImGui::TextWrapped("Skills are shared across your projects. In Manual mode a skill runs only when you mention it with $ or @. In Automatic mode the model can also load it when useful.");
 		ImGui::SetNextItemWidth(180);
 		if (ImGui::SliderInt("Parallel subagents", &skills.concurrency, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp))
 		{
@@ -133,6 +134,7 @@ namespace Ember
 				item.automatic = mode == 1;
 				attempt([&] { skills.Save(); });
 			}
+			ImGui::SetItemTooltip("Manual: runs only when mentioned with $ or @. Automatic: the model can load it when useful, even without a mention.");
 			ImGui::TextWrapped("%s", item.description.c_str());
 			if (!item.trusted) ImGui::TextWrapped("The files changed. Review them before using this version.");
 			if (ImGui::TreeNode("View instructions and files"))
@@ -193,7 +195,8 @@ namespace Ember
 					for (auto& asset : chatSession->editor.execute({"assets", Json::object(), Access::Library}))
 					{
 						auto path = asset.value("path", "");
-						if (!path.starts_with("Assets/") || !matches(path)) continue;
+						const auto& fs = *FileSystemProperties::Instance();
+						if (!fs.IsAssetPath(path) || !fs.CanAIRead(path) || !matches(path)) continue;
 						auto id = asset.value("id", "");
 						if (id.empty() || paths.contains(path)) id = chatSession->vault.identify(path);
 						if (!id.empty()) paths[path] = id;

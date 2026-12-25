@@ -9,14 +9,15 @@
 #include <future>
 #include <thread>
 
-// Self-optimization: practises requests with the current harness, lets a model suggest changes one at a time
+// Evolve Ember: practises requests with the current harness, lets a model suggest changes one at a time
 // and keeps what measurably helps. It never changes the model and applies nothing by itself.
 namespace Ember
 {
-	struct OptimizerOptions
+	struct EvolveEmberOptions
 	{
 		std::string profile; // Being tuned.
 		std::string judge; // Suggests changes and scores results.
+		std::optional<std::string> effort, judgeEffort; // Only for the practice. Missing uses the profile's effort.
 		std::vector<TrialTask> tasks;
 		int suggestions = 3;
 		int repeats = 2; // Runs of each request with each harness.
@@ -32,14 +33,14 @@ namespace Ember
 		uint64_t tokens = 0;
 		std::optional<double> cost;
 	};
-	PracticeEstimate EstimatePractice(const OptimizerOptions& options);
+	PracticeEstimate EstimatePractice(const EvolveEmberOptions& options);
 
 	using PracticeRunner = std::function<TrialResult(TrialRequest, std::stop_token)>;
 	using PracticeStarter = std::function<PracticeRunner(const TrialSetup&)>; // Called on a worker thread.
-	// Adds the finished runs to the project on a worker thread. Returns what the user should know.
-	using PracticePublisher = std::function<std::string(const fs::path& project, const std::vector<PracticeFiles::Work>& runs)>;
+	// Prepares the files of a finished run for the project. Called on a worker thread.
+	using PracticeStager = std::function<PracticeFiles::Staged(const fs::path& project, const PracticeFiles::Work& run)>;
 
-	class Optimizer
+	class EvolveEmber
 	{
 	public:
 		enum class Phase
@@ -49,15 +50,16 @@ namespace Ember
 			Practicing,
 			Suggesting,
 			FinalTest,
+			Evaluating,
 			Saving,
 			Finished
 		};
 
-		Optimizer(ModuleAI& ai, PracticeStarter starter, PracticePublisher publisher);
-		~Optimizer();
+		EvolveEmber(ModuleAI& ai, PracticeStarter starter, PracticeStager stager);
+		~EvolveEmber();
 
 		// Returns an error, or nothing when the run started.
-		std::string Start(OptimizerOptions options, const fs::path& project, const std::string& scenePath);
+		std::string Start(EvolveEmberOptions options, const fs::path& project, const std::string& scenePath);
 		std::string TestHeldBack(size_t candidate); // For a harness that became the best after its scores were edited.
 		void Stop();
 		void Update();
@@ -66,20 +68,23 @@ namespace Ember
 		Phase GetPhase() const { return phase; }
 		bool Running() const { return phase != Phase::Idle && phase != Phase::Finished; }
 		bool Stopping() const { return stopping; }
-		const std::string& SavedFolder() const { return savedFolder; } // What Ember made. Empty until it is in the project.
+		const std::string& SavedFolder() const { return savedFolder; } // What Ember made. Empty until the first run is in the project.
 		const std::string& SavedNotes() const { return savedNotes; }
 		const std::string& Message() const { return message; }
 		std::string Status() const;
 		std::pair<int, int> Progress() const; // Finished and planned runs of the current phase.
 		const Usage& Spent() const { return spent; }
-		const OptimizerOptions& Options() const { return options; }
+		const EvolveEmberOptions& Options() const { return options; }
 		const Profile& Tuned() const { return tuned; }
+		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
 		const PracticeReport& Report() const { return report; }
-		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score);
+		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric = Metric::Result);
+		const std::string& FinalPatch() const { return finalPatch; }
+		const std::string& FinalPath() const { return finalPath; }
+		void Regenerate();
 		std::string Apply(size_t candidate);
 
 		std::chrono::milliseconds retryDelay{10000};
-		std::function<void()> onSaved; // The project has new files.
 
 	private:
 		using Clock = std::chrono::steady_clock;
@@ -125,7 +130,13 @@ namespace Ember
 		std::string RunFolder(const Item& item) const; // Holds the runs of one request in this practice.
 		void SaveLog(const Item& item, const TrialResult& result);
 		void KeepFiles(const Item& item, const TrialResult& result);
-		void CollectSaving();
+		void SaveFiles();
+		void PublishFiles();
+		void Evaluate();
+		void CollectFinal();
+		void WriteReport(const std::string& path, const std::string& text);
+		void SaveFinal();
+		void SaveComparisons(const Item& baseline);
 		void Finish(const std::string& text);
 		Usage JobUsage(const Job& job) const;
 		bool Idle() const;
@@ -135,8 +146,8 @@ namespace Ember
 
 		ModuleAI& ai;
 		PracticeStarter starter;
-		PracticePublisher publisher;
-		OptimizerOptions options;
+		PracticeStager stager;
+		EvolveEmberOptions options;
 		Profile tuned, judge;
 		TrialSetup setup;
 		PracticeReport report;
@@ -152,9 +163,15 @@ namespace Ember
 		std::vector<Judging> judging;
 		std::string session; // Start time, which names the folder of this practice.
 		std::vector<std::string> requestFolders;
-		std::vector<PracticeFiles::Work> unsaved; // Finished runs that the project does not have yet.
-		std::future<std::string> saving;
+		std::deque<PracticeFiles::Work> unsaved; // Finished runs that the project does not have yet.
+		std::future<PracticeFiles::Staged> saving; // The first unsaved run.
 		std::string savedFolder, savedNotes;
+		Permissions allowed = 0;
+		Job finalJob;
+		std::map<std::string, size_t> savedReports;
+		std::string review, finalPatch, finalPath;
+		uint64_t reserve = 0;
+		double reserveCost = 0;
 		Job suggestion;
 		std::string rejection;
 		int suggestionAttempts = 0, suggestionsUsed = 0;

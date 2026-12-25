@@ -3,6 +3,7 @@
 #include "Application.h"
 #include "ModuleEditor.h"
 #include "ModuleAI.h"
+#include "ModuleEvolveEmber.h"
 #include "Authoring.h"
 #include "EmberTrialHost.h"
 #include "GameBuilder.h"
@@ -144,7 +145,8 @@ static int RunEngine(int argc, char** argv)
 			case MAIN_CREATION:
 
 				LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
-				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); });
+				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); },
+					nullptr, [](Application* app) -> Module* { return new ModuleEvolveEmber(app); });
 				app = owner.get();
 				if (emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
 				if (trial) app->editor->ai = std::make_unique<ModuleAI>(app, trial->Preferences());

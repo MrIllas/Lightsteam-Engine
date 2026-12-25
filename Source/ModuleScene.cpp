@@ -5,6 +5,7 @@
 #include "ProjectManager.h"
 
 #include "ModuleCamera3D.h"
+#include "ModuleFileSystem.h"
 #include "ComponentCamera.h"
 
 #include "GameObject.h"
@@ -197,7 +198,7 @@ UpdateStatus ModuleScene::PreUpdate()
 
 	// Interactive game controls must see the press before FixedUpdate and Update.
 	Scripts::BeginGameFrame();
-	if (!Scripts::HasGameGizmos() && !GameTime::IsStopped() && !GameTime::IsPaused()) Step(GameTime::GetDeltaTime());
+	if (!Scripts::HasGameGizmos()) Scripts::Step();
 
 	return UPDATE_CONTINUE;
 }
@@ -206,9 +207,9 @@ UpdateStatus ModuleScene::Update()
 {
 	if (sProps->root == nullptr) return UPDATE_CONTINUE;
 
-	if (Scripts::HasGameGizmos() && !GameTime::IsPaused())
+	if (Scripts::HasGameGizmos())
 	{
-		Step(GameTime::GetDeltaTime());
+		Scripts::Step();
 	}
 	GameTime::SampleRenderTime();
 	if (!cProps->boundToken && cProps->gameView.renderer)
@@ -241,18 +242,7 @@ void ModuleScene::Exchange(SceneDocument& document)
 void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
-	++generation;
-	Physics::Clear();
-	RELEASE(sProps->root);
-
-	sProps->root = new GameObject("Root", false);
-	auto* sun = new GameObject("Directional Light");
-	sun->CreateComponent(LIGHT);
-	auto* transform = sun->GetComponent<ComponentTransform>(TRANSFORM);
-	transform->position = float3(0, 3, 0);
-	transform->rotation = float3(50, -30, 0);
-	sProps->root->AddChildren(sun);
-	currentPath.clear();
+	LoadSnapshot({}, SceneFormat::CreateDefault().dump());
 }
 
 void ModuleScene::RelocateScene(const std::string& from, const std::string& to)
@@ -305,9 +295,9 @@ bool ModuleScene::SaveScene(const std::string& path)
 		lastError = "Save the prefab or return to the scene first.";
 		return false;
 	}
-	if (!SceneFormat::IsAssetPath(path) || Ember::VaultPath(path))
+	if (!SceneFormat::IsAssetPath(path) || !FileSystemProperties::Instance()->CanUserWrite(path) || Ember::VaultPath(path))
 	{
-		lastError = "Choose a .sc file inside Assets.";
+		lastError = "Choose a writable .sc file in a project asset folder.";
 		return false;
 	}
 	if (app->game || Playing()) return false;
@@ -341,7 +331,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 {
 	if (content.empty() && !app->game && !SceneFormat::IsAssetPath(path))
 	{
-		lastError = "Choose a .sc file inside Assets.";
+		lastError = "Choose a .sc file in a project asset folder.";
 		return false;
 	}
 	if (content.empty() && !app->game && !Playing() && Locked())
@@ -436,10 +426,19 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 	}
 }
 
-void ModuleScene::Step(float delta, bool tick)
+void ModuleScene::Step(double delta, bool tick)
 {
-	if (tick) GameTime::Tick(delta);
-	Scripts::Step(delta, tick);
+	if (GameTime::IsStopped()) return;
+	if (tick)
+	{
+		GameTime::Tick();
+	}
+	else
+	{
+		if (GameTime::IsPaused()) return;
+		GameTime::Update(delta);
+	}
+	Scripts::Step();
 }
 
 void ModuleScene::Stop()

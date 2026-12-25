@@ -19,6 +19,8 @@ public:
 
 	void PlayStarted(Window& game);
 	void Restore();
+	// Clears references before a window is removed from the panel list.
+	void Forget(Window& closed);
 
 	const Window* Maximized() const { return panel; }
 

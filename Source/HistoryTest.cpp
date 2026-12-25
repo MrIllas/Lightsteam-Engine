@@ -284,8 +284,8 @@ void HistoryTest(Application& app)
 	auto pending = h.state.at("pending").begin().key();
 	h.state["pending"].erase(pending);
 	h.Save();
-	if (h.watch && h.watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h.watch);
-	h.watch = nullptr;
+	if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
+	h.watch.clear();
 	h.activity.clear();
 	h.disk.clear();
 	h.state = nullptr;
@@ -430,8 +430,8 @@ void HistoryTest(Application& app)
 		const auto packId = pendingIds(pack).front(), looseId = pendingIds(loose).front();
 		h.state["pending"].erase(packId);
 		h.Save();
-		if (h.watch && h.watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h.watch);
-		h.watch = nullptr;
+		if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
+		h.watch.clear();
 		h.activity.clear();
 		h.disk.clear();
 		h.state = nullptr;
@@ -587,8 +587,8 @@ void HistoryTest(Application& app)
 	check(h.activity.back().at("actor") == "External" && h.activity.back().at("target") == "Assets/Scenes/Offline.sc",
 		"Unopened scene event");
 	auto count = h.activity.size();
-	if (h.watch && h.watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(h.watch);
-	h.watch = nullptr;
+	if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
+	h.watch.clear();
 	h.activity.clear();
 	h.disk.clear();
 	h.state = nullptr;

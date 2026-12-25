@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-A shape that other objects collide with and that [Physics](Physics.md) queries find. Attach colliders using [Inspector](../Editor/Inspector.md#colliders) or AddComponent. One object can have several. A collider without a [Rigidbody](Rigidbody.md) on its object or a parent is static. Contacts call the [collision and trigger callbacks](Behaviour.md#oncollisionenter).
+A shape that other objects collide with and that [Physics](Physics.md) queries find. Attach colliders using [Inspector](../Editor/Inspector.md#colliders) or AddComponent. One object can have several. A collider without a [Rigidbody](Rigidbody.md) on its object or a parent is static. Contacts call the [collision and trigger callbacks](Behaviour.md#oncollisionenter). A size or value outside its limits throws `InvalidOperationException`.
 
 ## Example
 
@@ -24,7 +24,7 @@ Unique ID of this shape. Compare it to identify hits on a specific shape of a co
 
 `bool enabled { get; set; }`
 
-Controls participation in collisions and queries. A disabled Colliders group or inactive ancestor also excludes the shape.
+Controls participation in collisions and queries. A disabled Colliders group or inactive ancestor also excludes the shape. Defaults to true.
 
 ## IsTrigger
 
@@ -36,7 +36,7 @@ False by default. Other objects pass through a trigger, and it calls [OnTriggerE
 
 `float Friction { get; set; }`
 
-Zero slides like ice. Defaults to 0.6. Two touching colliders use the square root of their friction values multiplied together.
+From 0 to 100. Zero slides like ice. Defaults to 0.6. Two touching colliders use the square root of their friction values multiplied together.
 
 ## Bounciness
 

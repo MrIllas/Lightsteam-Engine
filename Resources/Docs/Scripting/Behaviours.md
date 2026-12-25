@@ -1,6 +1,6 @@
 # C# behaviours
 
-Use `using Lightsteam;` and derive a concrete, non-generic class from [Behaviour](../API/Behaviour.md). It needs a parameterless constructor. Multiple classes per file and helper files are supported. Keep constructors and field initializers free of engine calls. The editor can instantiate scripts during inspection.
+A behaviour is a C# class that you attach to an object. The engine calls its methods at the right moments. If you are new, start with [Your first project](../Getting-started/First-Project.md).
 
 ## Example
 
@@ -11,28 +11,51 @@ public sealed class Spin : Behaviour
 {
     [Range(0, 360)] public float speed = 60f;
 
-    public override void Update()
+    public override void WorldUpdate()
     {
-        transform.Rotate(Vector3.Up * speed * Time.DeltaTime);
+        transform.Rotate(Vector3.Up * speed * WorldTime.DeltaTime);
     }
 }
 ```
 
-The speed is in degrees per second. A zero speed leaves the object still. This example requires an owner with a transform.
+The speed is in degrees per second and appears as a slider in the [Inspector](../Editor/Inspector.md#inspector-and-saved-data).
 
-## Console messages
+- The class must derive from [Behaviour](../API/Behaviour.md), be neither abstract nor generic, and have a constructor without parameters.
+- A file can hold several classes. You can use the .NET base library, but not NuGet packages.
+- **Do not call the engine in constructors or field initializers.** The editor runs them to read the default values. Use `Awake` or `Start`.
 
-Call [Debug](../API/Debug.md) from a behaviour callback. For example, put `Debug.Success("Ready")` in `Start()` to confirm that the behaviour started. Open [Console](../Editor/Console.md) and enable **SUCCESS** under **Log Types** to see it. Use `Debug.Print(gameObject.Name)` for a neutral message. Avoid logging every frame in `Update()`.
+## Callbacks
 
-## Runtime objects
+| Callback | When it runs |
+| --- | --- |
+| `Awake` | Once, after the fields have their values |
+| `OnEnable`, `OnDisable` | Each time the behaviour becomes active or inactive |
+| `Start` | Once, before its first update |
+| `FixedUpdate` | Before each physics step, 60 times per world second. Apply forces here. |
+| `Update` | Once per frame. Read input here. |
+| `WorldUpdate` | Once after Update when world time advances. Run simulation logic here. |
+| `WorldLateUpdate` | After all WorldUpdate calls on the same frames. |
+| `LateUpdate` | Last, including during world pause. Use it for cameras that follow something. |
+| `OnCollisionEnter`, `OnTriggerEnter` and similar | After a physics step in which objects touch |
+| `OnDestroy` | When the behaviour is removed or the scene changes |
+| `OnApplicationQuit` | When the game ends |
 
-Use [AddComponent](../API/GameObject.md#addcomponent) to attach a behaviour or collider. Set its fields immediately. Newly added behaviours run Awake on the next gameplay step, then OnEnable when eligible and Start before their first simulation callback. [Destroy](../API/Behaviour.md#destroy) accepts the exact component instance or an entire hierarchy.
+A frame can have no physics step or up to eight, so never read `GetKeyDown` in `FixedUpdate`. Each callback runs on every object before the next one starts, from the top of the Hierarchy to the bottom.
 
-Use [Instantiate](../API/GameObject.md#instantiate) for live copies and [prefabs](../Editor/Prefabs.md). Query [colliders](../API/Collider.md) with [Physics](../API/Physics.md).
+## Input and player movement
+
+Multiply by `WorldTime.DeltaTime` so that the speed does not depend on the frame rate.
+
+```csharp
+if (Input.GetKey(Key.D))
+    transform.Translate(Vector3.Right * 4 * WorldTime.DeltaTime);
+```
+
+Right is +X, up is +Y and forward is +Z. `Position` and `Rotation` of a [Transform](../API/Transform.md) are world values. `LocalPosition`, `LocalScale` and `EulerAngles` are relative to the parent.
 
 ## Physics
 
-Add a [Rigidbody](../API/Rigidbody.md) and a collider to an object to let physics move it. Apply forces in FixedUpdate and read input in Update. Move players with a [CharacterController](../API/CharacterController.md). Connect bodies with [joints](../API/Joint.md).
+Add a [Rigidbody](../API/Rigidbody.md) and a collider to an object to let physics move it. For a player, use a [CharacterController](../API/CharacterController.md). Connect bodies with [joints](../API/Joint.md), and ask what is around with [Physics.Raycast](../API/Physics.md#raycast).
 
 ```csharp
 using Lightsteam;
@@ -62,18 +85,59 @@ public sealed class Ball : Behaviour
 }
 ```
 
-Each step runs FixedUpdate, moves the bodies and then calls the [collision and trigger callbacks](../API/Behaviour.md#oncollisionenter). Writing a Transform teleports the body. Stop restores the authored scene, gravity and layer collisions.
+Writing the Transform of a body teleports it.
 
-## Timing and recovery
+## Runtime objects
 
-Play retains the authored root, selection, scene path and camera registry and constructs a runtime tree from in-memory component state. Each Play uses a new collectible assembly context. Stop restores the original objects even when scripts switched scenes. Only the two Scene gizmo callbacks run in Edit mode. While paused you may save and recompile. Tick and Resume keep using the old assembly. Restart Play to use the new code.
+- [GameObject.Create](../API/GameObject.md#create), [CreatePrimitive](../API/GameObject.md#createprimitive) and [Instantiate](../API/GameObject.md#instantiate) make objects. Instantiate also spawns [prefabs](../Editor/Prefabs.md).
+- [AddComponent](../API/GameObject.md#addcomponent) adds a component. Set its fields right after. A new behaviour starts on the next frame.
+- [Destroy](../API/Behaviour.md#destroy) removes an object or a single component after the current update, or after a delay.
+- `Find` and similar searches see new objects after the current frame.
+- An object you keep in a field can disappear. Check `IsValid` before you use it.
 
-Callbacks run in depth-first hierarchy order, then attachment order. Each phase finishes across the eligible instances before the next phase. Field and reference binding precedes Awake. Initially active instances receive OnEnable. Start runs once before their first simulation callback. Activation changes are reconciled between phases. Each frame has zero or more FixedUpdate calls at 60 Hz with an eight-step bound, Update, then LateUpdate. The engine clamps incoming frame time to 100 ms before scaling. Pause accumulates no time. Tick advances one 1/60-second fixed step and one Update and LateUpdate, remaining paused. The next unpaused frame processes queued scene switches before simulation and camera preparation.
+[Scene.Load](../API/Scene.md#load) opens another scene from the build list. Its objects replace all current ones.
 
-Removal disables active instances and calls OnDestroy. Scene changes reuse the session assembly. Final shutdown first calls OnApplicationQuit on remaining instances. Stop clears engine references and requests collection. Persistent external subscriptions or user threads can prevent unloading. Unsubscribe and cancel custom work in OnDestroy. Failures are isolated per instance with object, instance, callback and stack diagnostics. A managed exception during startup rolls back the Play copy. Callback exceptions disable the affected instance. Native engine calls from worker threads or stale objects are rejected.
+## Console messages
+
+[Debug.Log](../API/Debug.md) writes to the [Console](../Editor/Console.md). Avoid logging in every `Update`.
+
+## Time and errors
+
+- [GameTime](../API/GameTime.md) advances in real seconds during Play. Read input and handle menus in `Update`.
+- [WorldTime](../API/WorldTime.md) advances with physics. Change `WorldTime.Scale` or call `WorldTime.Pause()` and `WorldTime.Resume()` from `Update`. A paused world skips both world callbacks and fixed steps.
+- Editor **Pause** stops both clocks. **Tick** advances both by 1/60 second, runs one physics step and runs all four frame callbacks once.
+- To migrate an existing script, replace `Time` with `WorldTime` for simulation and `GameTime` for unscaled behavior. Both `Elapsed` values are doubles. Use `GameTime.IsPaused` for editor pause.
+- If a callback throws an exception, the Console shows it and only that behaviour stops. If an exception occurs while Play starts, Play is cancelled.
+- Call the engine only from callbacks, never from another thread.
+
+Stop unloads your code. Unsubscribe from events and end your own threads and tasks in `OnDestroy`, or the old code stays in memory.
 
 ## Constraints
 
-Scripts are trusted in-process code. An infinite loop can hang the editor. Stop restores the authored scene and cannot undo external file writes. The public API has no built-in audio playback or animation service. Check the API pages before assuming another engine's classes exist.
+Scripts run inside the editor without a sandbox. An endless loop freezes the editor, and files that a script changes stay changed after Stop. Only run code you trust.
 
-[Inspector fields](../Editor/Inspector.md#inspector-and-saved-data) · [Code Editor](../Editor/Code-Editor.md) · [Scene gizmos](Gizmos.md)
+## Coming from another engine
+
+Many names are the same as in Unity, but not all of them. The [API overview](API-Overview.md) lists everything that exists.
+
+| You know | In Lightsteam |
+| --- | --- |
+| MonoBehaviour | [Behaviour](../API/Behaviour.md). Callbacks are overrides, such as `public override void Update()`. |
+| `Time.timeScale` | [WorldTime.Scale](../API/WorldTime.md#scale) |
+| `SceneManager.LoadScene` | [Scene.Load](../API/Scene.md#load) |
+| `transform.eulerAngles` | [EulerAngles](../API/Transform.md#eulerangles) is local. World angles are `transform.Rotation.ToEulerAngles()`. |
+| `transform.Translate`, `transform.Rotate` | Without a [Space](../API/Space.md), [Translate](../API/Transform.md#translate) follows the world axes and [Rotate](../API/Transform.md#rotate) adds to the local Euler angles. |
+| `transform.lossyScale` | [WorldScale](../API/Transform.md#worldscale) |
+| `magnitude`, `sqrMagnitude` | [Length()](../API/Vector3.md#length) and [LengthSquared()](../API/Vector3.md#lengthsquared) |
+| `Mathf.Lerp`, `Vector3.Lerp` | They do not limit `t`. Use [Mathf.Clamp01](../API/Mathf.md#clamp01) first. |
+| `Color.HSVToRGB`, `ColorUtility` | [Color.FromHsv](../API/Color.md#fromhsv) and [Color.FromHex](../API/Color.md#fromhex) |
+| `OnGUI` | [OnDrawGameGizmos](Gizmos.md#game-gizmos) for text and simple buttons |
+| Coroutine, timer | Not available. Add up `WorldTime.DeltaTime` in `WorldUpdate`, or use `Destroy` with a delay. |
+| Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
+| Audio and sound | Not available |
+| Animation | Not available. Move objects from a script, for example along an [AnimationCurve](../API/AnimationCurve.md). |
+| UI toolkit | Not available |
+| Skybox and shadows | Not available |
+| Multiplayer networking | Not available |
+
+[Inspector fields](../Editor/Inspector.md#inspector-and-saved-data) · [Code Editor](../Editor/Code-Editor.md) · [Gizmos](Gizmos.md)

@@ -41,7 +41,7 @@ The game's configured version string. The engine's own version is independent.
 
 `static void Quit()`
 
-Requests a clean player exit or Stop in editor Play. The current callback can finish. The editor stays open. Headless simulation does not quit the host.
+Quits the game. In editor Play this presses Stop. The current callback can finish. The editor stays open. Headless simulation does not quit the host.
 
 ## See also
 

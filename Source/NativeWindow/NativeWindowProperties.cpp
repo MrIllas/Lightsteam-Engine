@@ -7,6 +7,8 @@ NativeWindowProperties::NativeWindowProperties()
 	title += std::to_string(ENGINE_VERSION_MAJOR);
 	title += ".";
 	title += std::to_string(ENGINE_VERSION_MINOR);
+	title += ".";
+	title += std::to_string(ENGINE_VERSION_PATCH);
 
 	x = SDL_WINDOWPOS_CENTERED;
 	y = SDL_WINDOWPOS_CENTERED;

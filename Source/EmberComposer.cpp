@@ -68,14 +68,6 @@ float EmberComposer::Height(const std::string& draft, float width, float maxHeig
 
 namespace
 {
-	std::string EffortPreview(const Profile* profile)
-	{
-		if (!profile || profile->discoveryFailed || profile->model.empty()) return "Unknown";
-		if (!ReasoningOptions(*profile).empty()) return EffortLabel(profile->reasoning);
-		if (!Local(profile->provider) && (!profile->models || !profile->models->contains(profile->model))) return "Unknown";
-		return "Unsupported";
-	}
-
 	void Label(const std::string& text, ImVec2 pos, float width, ImGuiCol color)
 	{
 		if (width <= 0) return;

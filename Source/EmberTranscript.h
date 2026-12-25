@@ -14,6 +14,7 @@ class EmberTranscript
 {
 public:
 	ImFont* codeFont = nullptr;
+	bool copyOnHover = false;
 	std::function<void(std::string_view)> openPage;
 	std::vector<std::string> highlight;
 	size_t scrollTo = std::string::npos;

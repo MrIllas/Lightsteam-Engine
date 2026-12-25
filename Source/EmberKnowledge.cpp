@@ -45,7 +45,8 @@ namespace Ember
 			if (matches(" orbit orbits orbiting orbital revolve revolving ")) add("rotatearound");
 			if (matches(" spin spins spinning rotate rotates rotating rotation ")) add("rotate rotatearound");
 			if (matches(" movement moving locomotion ")) add("translate");
-			if (!query.empty()) add("deltatime behaviour update");
+			if (!query.empty()) add("worldtime deltatime behaviour worldupdate");
+			if (matches(" pause paused resume simulation speed timing ")) add("worldtime scale pause resume gametime deltatime");
 			if (matches(" keyboard keys wasd ")) add("getkey getkeydown");
 			if (matches(" click clicking mouse ")) add("getmousebuttondown");
 			if (matches(" raycast raycasting ")) add("physics raycast");

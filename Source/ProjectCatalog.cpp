@@ -3,11 +3,13 @@
 #include "GameConfig.h"
 #include "Globals.h"
 #include "LSUUID.h"
+#include "ModuleEvolveEmber.h"
 #include "ProjectCreation.h"
 #include "Primitives.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <memory>
+#include <string_view>
 
 namespace fs = std::filesystem;
 using Json = nlohmann::ordered_json;
@@ -240,6 +242,50 @@ namespace
 		}
 		settings["icon"] = Projects::Utf8(relative);
 	}
+
+	std::string NormalizeVersionPart(const std::string& part)
+	{
+		if (part.empty() || !std::ranges::all_of(part, [](char value) { return value >= '0' && value <= '9'; }))
+		{
+			return part;
+		}
+
+		const auto first = part.find_first_not_of('0');
+		return first == std::string::npos ? "0" : part.substr(first);
+	}
+
+	std::vector<std::string> VersionParts(const std::string& version)
+	{
+		std::vector<std::string> parts;
+		size_t start = 0;
+		while (true)
+		{
+			const auto end = version.find('.', start);
+			parts.push_back(NormalizeVersionPart(version.substr(start, end == std::string::npos ? std::string::npos : end - start)));
+			if (end == std::string::npos)
+			{
+				return parts;
+			}
+			start = end + 1;
+		}
+	}
+
+	bool SameVersion(const std::string& first, const std::string& second)
+	{
+		const auto left = VersionParts(first);
+		const auto right = VersionParts(second);
+		constexpr std::string_view zero = "0";
+		for (size_t i = 0; i < std::max(left.size(), right.size()); ++i)
+		{
+			const std::string_view a = i < left.size() ? std::string_view(left[i]) : zero;
+			const std::string_view b = i < right.size() ? std::string_view(right[i]) : zero;
+			if (a != b)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 }
 
 void Projects::RenameProject(const fs::path& root, const std::string& name)
@@ -264,7 +310,8 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 
 	PopulateEmptyFolder(destination, [&](const fs::path& root)
 	{
-		for (const fs::path& folder : {fs::path("Assets"), fs::path("Packages"), fs::path("Project")})
+		std::vector<fs::path> roots = {"Assets", "Packages", "Project", ModuleEvolveEmber::DeclaredRoot().path};
+		for (const fs::path& folder : roots)
 		{
 			if (fs::exists(original / folder))
 			{
@@ -348,6 +395,7 @@ std::vector<Projects::Entry> Projects::List()
 			const auto data = ReadManifest(root);
 			entry.name = data.at("name").get<std::string>();
 			entry.version = data.at("engineVersion").get<std::string>();
+			entry.versionMismatch = !MatchesEngineVersion(entry.version);
 			entry.modified = ModifiedTime(root);
 		}
 		catch (const std::exception& failure)
@@ -362,7 +410,12 @@ std::vector<Projects::Entry> Projects::List()
 
 std::string Projects::EngineVersion()
 {
-	return std::to_string(ENGINE_VERSION_MAJOR) + "." + std::to_string(ENGINE_VERSION_MINOR);
+	return std::to_string(ENGINE_VERSION_MAJOR) + "." + std::to_string(ENGINE_VERSION_MINOR) + "." + std::to_string(ENGINE_VERSION_PATCH);
+}
+
+bool Projects::MatchesEngineVersion(const std::string& version)
+{
+	return SameVersion(version, EngineVersion());
 }
 
 std::string Projects::Utf8(const fs::path& path)
@@ -405,6 +458,18 @@ void Projects::WriteManifest(const fs::path& root, const std::string& name)
 	ValidateName(name);
 	const Json data = {{"format", 1}, {"name", name}, {"engineVersion", EngineVersion()}};
 	GameFiles::Replace(root / manifestFile, data.dump(2));
+}
+
+void Projects::UpdateEngineVersion(const fs::path& root)
+{
+	auto manifest = ReadManifest(root);
+	const auto version = EngineVersion();
+	if (MatchesEngineVersion(manifest.at("engineVersion").get<std::string>()))
+	{
+		return;
+	}
+	manifest["engineVersion"] = version;
+	GameFiles::Replace(root / manifestFile, manifest.dump(2));
 }
 
 fs::path Projects::ImportProject(const fs::path& selection)

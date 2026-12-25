@@ -21,7 +21,7 @@ The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from
 | DevIL | 1.8.0 | Built with PNG support and without optional JPEG/TIFF/JPEG-2000/MNG/OpenEXR/LCMS formats |
 | [libpng](https://github.com/pnggroup/libpng/tree/v1.6.59) / [zlib](https://github.com/madler/zlib/tree/v1.4) | 1.6.59 / 1.4 | DevIL.dll loads libpng16.dll, which loads zlib.dll |
 
-All binaries above are 64-bit (PE `x64`). The MSBuild target `CopyX64Runtime` copies the required x64 DLLs into `Output\bin\<Configuration>\x64` after each x64 build.
+All binaries above are 64-bit (PE `x64`). The MSBuild target `CopyX64Runtime` copies the required x64 DLLs into `%USERPROFILE%\Documents\_Lightsteam Engine\<Configuration>\x64` after each x64 build.
 
 DevIL was built with the engine's supported texture formats (DDS, PNG, and TGA). Assimp was built without exporters or unused importers to keep the port's library footprint small.
 

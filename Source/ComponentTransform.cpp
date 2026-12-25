@@ -76,17 +76,31 @@ float4x4 ComponentTransform::GetLocalMatrix()
 	return toReturn;
 }
 
+// Takes the same row-vector layout that GetWorldMatrix returns.
 void ComponentTransform::SetWorldMatrix(float4x4 matrix)
 {
-	math::Quat q;
-	matrix.Decompose(position, q, localScale);
+	auto* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	const float4x4 basis = parent ? parent->GetWorldMatrix().Transposed() : float4x4::identity;
+	if (fabsf(basis.Determinant3()) < 1e-8f) return;
 
-	rotation = q.ToEulerXYX();
-	rotation.x = math::RadToDeg(rotation.x);
-	rotation.y = math::RadToDeg(rotation.y);
-	rotation.z = math::RadToDeg(rotation.z);
+	const float4x4 local = basis.Inverted() * matrix.Transposed();
+	const float determinant = local.Determinant3();
+	if (!local.IsFinite() || fabsf(determinant) < 1e-8f) return;
+
+	float3 scale = local.ExtractScale();
+	// A quaternion cannot mirror, so a mirrored matrix keeps its sign in the scale.
+	if (determinant < 0) scale.x *= -1;
+	float3x3 axes;
+	for (int i = 0; i < 3; ++i)
+	{
+		axes.SetCol(i, local.Col3(i) / scale[i]);
+	}
+	axes.Orthonormalize(0, 1, 2);
+
+	position = local.TranslatePart();
+	rotation = Quat(axes).ToEulerXYZ() * RADTODEG;
+	localScale = scale;
 }
-
 
 Quat ComponentTransform::GetRotationAsQuat()
 {

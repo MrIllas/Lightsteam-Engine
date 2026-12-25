@@ -15,12 +15,9 @@
 #include <cstdint>
 
 class Application;
-class ModuleAI;
-class Camera;
 namespace Ember
 {
 	struct Executor;
-	class Optimizer;
 	class TrialHost;
 }
 
@@ -30,6 +27,8 @@ class WindowDocs;
 class ProjectHistory;
 class WindowCodeEditor;
 class WindowProjectSettings;
+class Camera;
+class ModuleAI;
 
 
 struct EditorProperties
@@ -85,7 +84,13 @@ public:
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;
-	std::unique_ptr<Ember::Optimizer> optimizer; // Uses ai, so it is destroyed first.
+	// Editor-hosted windows: other modules can add and remove their own windows.
+	void RegisterWindow(Window& window);
+	void UnregisterWindow(Window& window);
+	ModuleAI& GetAI() const;
+	WindowAIChat* GetChat() const { return ember; }
+	std::string ScenePath() const;
+	void OpenDocument(const std::string& path);
 
 private:
 	void LoadIcons();

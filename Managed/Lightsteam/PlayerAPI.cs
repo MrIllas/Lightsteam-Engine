@@ -53,12 +53,6 @@ public sealed partial class Camera
 	}
 }
 
-public static partial class Time
-{
-	public static int FrameCount => FrameNumber;
-	public static bool IsPaused => (bool)Call("player", "", "paused");
-}
-
 public static class Application
 {
 	public static bool IsEditor => (bool)Call("player", "", "editor");
