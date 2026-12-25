@@ -38,6 +38,6 @@ Say what you want to see, name the objects and mention limits. Ember sees the se
 | [Ember tasks](Ember-Tasks.md) | How Ember works in the editor, tests games and follows your rules |
 | [Ember providers and cost](Ember-Providers.md) | Profiles, models, reasoning effort, context, prices, usage and images |
 | [Ember permissions and privacy](Ember-Permissions.md) | Approvals, window access and what is sent |
-| [Ember Optimization](Ember-Optimization.md) | Let Ember practise to get better results from your model |
+| [Evolve Ember](Evolve-Ember.md) | Let Ember practise to get better results from your model |
 
 [Configuration](Configuration.md) · [Troubleshooting](../Troubleshooting/Diagnostics.md#ember-does-not-answer)

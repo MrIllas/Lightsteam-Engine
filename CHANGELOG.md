@@ -17,7 +17,7 @@ Work since December 2026. The engine still reports version 0.3.
 - Prefabs, project history and restoring deleted assets.
 - Scene grid, snapping, draw modes and gizmo settings, and gizmos drawn by scripts.
 - Ember, the AI assistant, with approvals, window permissions, skills, background gameplay checks and usage tracking.
-- Ember Optimization window, where Ember practises to get better results from a model.
+- Evolve Ember window, where Ember practises to get better results from a model.
 - Built-in manual with search and F1 help.
 
 ### Changed

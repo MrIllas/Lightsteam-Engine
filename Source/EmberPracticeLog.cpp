@@ -214,7 +214,7 @@ namespace Ember
 
 	std::string SessionPatch(const PracticeReport& report, const std::string& conclusion, const std::string& review)
 	{
-		std::string text = "# Final Evaluation\n\n**Optimizer decision** " + Clean(conclusion) + "\n";
+		std::string text = "# Final Evaluation\n\n**Evolve Ember decision** " + Clean(conclusion) + "\n";
 		if (review.starts_with("**Incomplete") || review.starts_with("**Outdated"))
 		{
 			text += "\n" + review.substr(0, review.find('\n')) + "\n";

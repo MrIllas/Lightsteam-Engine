@@ -533,6 +533,10 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (output.contains("error")) throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
 		if (!output.value("ok", false))
 		{
+			if (project.Contained() && output.contains("diagnostics"))
+			{
+				project.RecordCompilerFailure(worker.revision, output.at("diagnostics"));
+			}
 			if (output.contains("diagnostics")) ReportCompilerErrors(output.at("diagnostics"), saving);
 			throw Ember::EditorIssue("Isolated check failed without compiler diagnostics.");
 		}

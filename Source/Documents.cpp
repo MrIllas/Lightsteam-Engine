@@ -303,6 +303,18 @@ EndGlobal
 		return Finish(compiled);
 	}
 
+	Result Project::RecordCompilerFailure(uint64_t compiledRevision, const Json& errors)
+	{
+		if (!Main() || !contained || Busy()) return Fail("LS403", "Only a contained project accepts sandboxed compiler results");
+		if (compiledRevision != revision) return Stale("");
+		requested = revision;
+		analyze = false;
+		output.clear();
+		diagnostics = errors;
+		state = "Failed";
+		return Success();
+	}
+
 	std::unique_ptr<Project> Project::ExportSnapshot() const
 	{
 		if (!files.empty() && (published != revision || Busy() || awaitingPublication || std::ranges::any_of(files, [](auto& pair) { return pair.second.Dirty(); })))
@@ -463,6 +475,8 @@ EndGlobal
 			pending = false;
 			Poll();
 		}
+		// Reading the fields of a script runs its constructor, so compilation counts as running project code.
+		if (!files.empty() && contained && !analysis) return Fail("LS403", "Scripts only compile in the sandbox");
 		requested = revision;
 		analyze = analysis;
 		if (files.empty())
@@ -470,8 +484,6 @@ EndGlobal
 			output.clear();
 			return Finish({{"ok", true}, {"diagnostics", Json::array()}, {"classes", Json::object()}});
 		}
-		// Reading the fields of a script runs its constructor, so compilation counts as running project code.
-		if (contained && !analysis) return Fail("LS403", "Scripts only compile in the sandbox");
 		output = "Project/Scripts/" + LS_UUID::Generate();
 		state = analysis ? "Analyzing" : "Compiling";
 		auto task = [request = Json{{"tool", analysis ? "analyze" : "compile"}, {"files", Documents()}, {"output", output}}]() -> Json

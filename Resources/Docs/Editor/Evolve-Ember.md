@@ -1,6 +1,6 @@
-# Ember Optimization
+# Evolve Ember
 
-**View > Ember > Ember Optimization** lets [Ember](Ember.md) practise requests and look for changes to its own instructions and settings that give better results with your model. The AI model itself does not change. Ember never practises or applies a change on its own.
+**View > Ember > Evolve Ember** lets [Ember](Ember.md) practise requests and look for changes to its own instructions and settings that give better results with your model. The AI model itself does not change. Ember never practises or applies a change on its own.
 
 **Practice can use millions of tokens.** Set a limit before you start.
 
@@ -43,7 +43,7 @@ The evaluator sees editor actions, recorded changes, checks, the tool list and a
 
 ## Final evaluation
 
-After practice and any held-back tests, the scoring model reviews the results together. **Open Final Evaluation** opens `Final Evaluation.md` in the session folder. The same Markdown appears in the optimization window. Look for regressions, recurring issues and separate recommendations for Ember and engine development. The AI verdict is advisory. **Apply** still uses measured comparisons and requires your choice.
+After practice and any held-back tests, the scoring model reviews the results together. **Open Final Evaluation** opens `Final Evaluation.md` in the session folder. The same Markdown appears in the Evolve Ember window. Look for regressions, recurring issues and separate recommendations for Ember and engine development. The AI verdict is advisory. **Apply** still uses measured comparisons and requires your choice.
 
 A try's change column compares the same request and try number with Current. Session averages give each comparable request equal weight after averaging its scored tries. The tables separate practice from held-back tests. A dash means no comparison is available.
 

@@ -16,7 +16,7 @@
 #include "WindowAbout.h"
 #include "WindowAIChat.h"
 #include "WindowDocs.h"
-#include "WindowEmberOptimization.h"
+#include "WindowEvolveEmber.h"
 #include "WindowConfiguration.h"
 #include "WindowProjectSettings.h"
 #include "WindowConsole.h"
@@ -127,7 +127,7 @@ void ModuleEditor::LoadIcons()
 	};
 	load("Windows/window_about.png", {"About"});
 	load("Windows/window_documentation.png", {"Docs"});
-	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEmberOptimization::Title});
+	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
 	load("Ember/information.png", {"Ember.Information"});
 	load("Windows/window_code.png", {"Code Editor"});
@@ -237,8 +237,8 @@ bool ModuleEditor::Start()
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
-	auto* optimization = new WindowEmberOptimization(*ai);
-	windows.emplace_back(optimization);
+	auto* evolveWindow = new WindowEvolveEmber(*ai);
+	windows.emplace_back(evolveWindow);
 	docs = new WindowDocs();
 	windows.emplace_back(docs);
 	ember->chatSession.manual = &docs->manual;
@@ -262,9 +262,9 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
-	optimizer = std::make_unique<Ember::Optimizer>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
-	optimization->panel.Connect(*optimizer, ember->Vault(), [this] { return app->scene->Path(true); });
-	optimization->panel.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
+	evolveEmber = std::make_unique<Ember::EvolveEmber>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
+	evolveWindow->panel.Connect(*evolveEmber, ember->Vault(), [this] { return app->scene->Path(true); });
+	evolveWindow->panel.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows
@@ -285,7 +285,7 @@ bool ModuleEditor::CleanUp()
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
-	if (optimizer) optimizer->Shutdown();
+	if (evolveEmber) evolveEmber->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -327,7 +327,7 @@ UpdateStatus ModuleEditor::Update()
 {
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
-	optimizer->Update();
+	evolveEmber->Update();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
@@ -437,7 +437,7 @@ void ModuleEditor::MainMenuBar()
 					if (group.members & panel.bit) item(panel.title);
 				}
 				if (group.members & Ember::Access::Library) item("History");
-				if (group.members & Ember::Access::Chat) item(WindowEmberOptimization::Title);
+				if (group.members & Ember::Access::Chat) item(WindowEvolveEmber::Title);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();

@@ -1,4 +1,4 @@
-#include "EmberOptimizerPanel.h"
+#include "EvolveEmberPanel.h"
 #include "EmberPracticeLog.h"
 #include "EditorTheme.h"
 #include "EmberChat.h"
@@ -143,14 +143,14 @@ namespace
 	}
 }
 
-void EmberOptimizerPanel::Connect(Optimizer& target, const Vault& files, std::function<std::string()> scene)
+void EvolveEmberPanel::Connect(EvolveEmber& target, const Vault& files, std::function<std::string()> scene)
 {
-	optimizer = &target;
+	evolveEmber = &target;
 	vault = &files;
 	scenePath = std::move(scene);
 }
 
-void EmberOptimizerPanel::Load(const ModuleAI& ai)
+void EvolveEmberPanel::Load(const ModuleAI& ai)
 {
 	loaded = true;
 	chats = FindChatMessages(*vault);
@@ -169,21 +169,21 @@ void EmberOptimizerPanel::Load(const ModuleAI& ai)
 	if (!FindProfile(ai, judge)) judge = profile;
 }
 
-void EmberOptimizerPanel::Draw(ModuleAI& ai)
+void EvolveEmberPanel::Draw(ModuleAI& ai)
 {
-	if (!optimizer) return;
+	if (!evolveEmber) return;
 	if (!loaded) Load(ai);
 	Wrapped("Ember repeats requests in a hidden copy of this project, tries changes to its own instructions and settings, and keeps what "
 		"scores better. The AI model itself never changes, and nothing is applied until you choose Apply.");
 	DrawActive(ai);
-	if (optimizer->Running()) DrawProgress();
+	if (evolveEmber->Running()) DrawProgress();
 	else DrawSetup(ai);
 	Colored(error, EditorTheme::Error);
 	Colored(notice, EditorTheme::Success);
-	if (!optimizer->Report().candidates.empty()) DrawResults();
+	if (!evolveEmber->Report().candidates.empty()) DrawResults();
 }
 
-void EmberOptimizerPanel::DrawActive(ModuleAI& ai)
+void EvolveEmberPanel::DrawActive(ModuleAI& ai)
 {
 	const auto* target = FindProfile(ai, profile);
 	const auto* tuning = target ? ai.FindHarness(*target) : nullptr;
@@ -196,7 +196,7 @@ void EmberOptimizerPanel::DrawActive(ModuleAI& ai)
 		Wrapped(change.after.empty() ? "Empty" : change.after);
 		ImGui::TreePop();
 	}
-	ImGui::BeginDisabled(optimizer->Running());
+	ImGui::BeginDisabled(evolveEmber->Running());
 	if (ImGui::Button("Remove improvements"))
 	{
 		error = ai.SetHarness(*target, nullptr);
@@ -205,7 +205,7 @@ void EmberOptimizerPanel::DrawActive(ModuleAI& ai)
 	ImGui::EndDisabled();
 }
 
-bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std::string& id, std::optional<std::string>& effort, bool automatic)
+bool EvolveEmberPanel::DrawProfile(const ModuleAI& ai, const char* label, std::string& id, std::optional<std::string>& effort, bool automatic)
 {
 	const auto* current = FindProfile(ai, id);
 	const auto describe = [](const Profile& item) { return item.name + " - " + (item.model.empty() ? "no model" : item.ModelName()); };
@@ -238,7 +238,7 @@ bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std
 	return changed;
 }
 
-void EmberOptimizerPanel::DrawSetup(ModuleAI& ai)
+void EvolveEmberPanel::DrawSetup(ModuleAI& ai)
 {
 	ImGui::SeparatorText("New practice");
 	const bool same = profile == judge;
@@ -257,7 +257,7 @@ void EmberOptimizerPanel::DrawSetup(ModuleAI& ai)
 	DrawStart(ai);
 }
 
-void EmberOptimizerPanel::DrawChats()
+void EvolveEmberPanel::DrawChats()
 {
 	const auto label = std::format("From your chats ({} of {})###chats", chosenChats.size(), chats.size());
 	if (!ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen)) return;
@@ -284,7 +284,7 @@ void EmberOptimizerPanel::DrawChats()
 	ImGui::TreePop();
 }
 
-void EmberOptimizerPanel::DrawTyped()
+void EvolveEmberPanel::DrawTyped()
 {
 	const auto chosen = std::ranges::count(typed, true, &TypedRequest::chosen);
 	const auto label = std::format("Your own requests ({} of {})###typed", chosen, typed.size());
@@ -317,7 +317,7 @@ void EmberOptimizerPanel::DrawTyped()
 	ImGui::TreePop();
 }
 
-void EmberOptimizerPanel::DrawBundled()
+void EvolveEmberPanel::DrawBundled()
 {
 	const auto label = std::format("Lightsteam tasks with automatic checks ({} of {})###bundled", chosenBundled.size(), bundled.size());
 	if (!ImGui::TreeNodeEx(label.c_str())) return;
@@ -330,12 +330,12 @@ void EmberOptimizerPanel::DrawBundled()
 	ImGui::TreePop();
 }
 
-size_t EmberOptimizerPanel::Chosen() const
+size_t EvolveEmberPanel::Chosen() const
 {
 	return chosenChats.size() + std::ranges::count(typed, true, &TypedRequest::chosen) + chosenBundled.size();
 }
 
-void EmberOptimizerPanel::DrawLimits(const ModuleAI& ai)
+void EvolveEmberPanel::DrawLimits(const ModuleAI& ai)
 {
 	ImGui::Spacing();
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
@@ -370,9 +370,9 @@ void EmberOptimizerPanel::DrawLimits(const ModuleAI& ai)
 	}
 }
 
-OptimizerOptions EmberOptimizerPanel::BuildOptions(const ModuleAI& ai) const
+EvolveEmberOptions EvolveEmberPanel::BuildOptions(const ModuleAI& ai) const
 {
-	OptimizerOptions options;
+	EvolveEmberOptions options;
 	options.profile = profile;
 	options.judge = judge;
 	options.suggestions = suggestions;
@@ -404,7 +404,7 @@ OptimizerOptions EmberOptimizerPanel::BuildOptions(const ModuleAI& ai) const
 	return options;
 }
 
-std::string EmberOptimizerPanel::PrivacyWarning(const ModuleAI& ai) const
+std::string EvolveEmberPanel::PrivacyWarning(const ModuleAI& ai) const
 {
 	if (chosenChats.empty()) return {};
 	std::set<std::string> providers;
@@ -429,7 +429,7 @@ std::string EmberOptimizerPanel::PrivacyWarning(const ModuleAI& ai) const
 	return "Some chosen chats used another provider. Their messages, results and project files will be sent to " + names + ".";
 }
 
-std::vector<TrialTask> EmberOptimizerPanel::BuildTasks(const ModuleAI& ai) const
+std::vector<TrialTask> EvolveEmberPanel::BuildTasks(const ModuleAI& ai) const
 {
 	std::vector<TrialTask> tasks;
 	for (const size_t index : chosenChats)
@@ -453,14 +453,14 @@ std::vector<TrialTask> EmberOptimizerPanel::BuildTasks(const ModuleAI& ai) const
 	return tasks;
 }
 
-void EmberOptimizerPanel::Start(ModuleAI& ai)
+void EvolveEmberPanel::Start(ModuleAI& ai)
 {
 	notice.clear();
 	try
 	{
 		auto options = BuildOptions(ai);
 		options.tasks = BuildTasks(ai);
-		error = optimizer->Start(std::move(options), fs::current_path(), scenePath());
+		error = evolveEmber->Start(std::move(options), fs::current_path(), scenePath());
 		selected = 0;
 	}
 	catch (const std::exception& e)
@@ -469,7 +469,7 @@ void EmberOptimizerPanel::Start(ModuleAI& ai)
 	}
 }
 
-void EmberOptimizerPanel::DrawStart(ModuleAI& ai)
+void EvolveEmberPanel::DrawStart(ModuleAI& ai)
 {
 	Colored(PrivacyWarning(ai), EditorTheme::Warning);
 	ImGui::BeginDisabled(!Chosen() || !ai.IsEnabled() || !FindProfile(ai, profile) || !FindProfile(ai, judge));
@@ -479,32 +479,32 @@ void EmberOptimizerPanel::DrawStart(ModuleAI& ai)
 	ImGui::TextDisabled("Uses the saved files of this project.");
 }
 
-void EmberOptimizerPanel::DrawProgress()
+void EvolveEmberPanel::DrawProgress()
 {
 	ImGui::SeparatorText("Practice");
-	Wrapped(optimizer->Status());
-	const auto [finished, planned] = optimizer->Progress();
+	Wrapped(evolveEmber->Status());
+	const auto [finished, planned] = evolveEmber->Progress();
 	const auto label = std::format("{} of {} runs", finished, planned);
 	if (planned) ImGui::ProgressBar(float(finished) / planned, {-1, 0}, label.c_str());
-	const auto& spent = optimizer->Spent();
-	auto text = TokenCount(spent.total) + " of " + TokenCount(optimizer->Options().tokenLimit) + " tokens";
+	const auto& spent = evolveEmber->Spent();
+	auto text = TokenCount(spent.total) + " of " + TokenCount(evolveEmber->Options().tokenLimit) + " tokens";
 	if (spent.cost) text += ", " + FormatCost(*spent.cost);
 	Wrapped(text);
-	ImGui::BeginDisabled(optimizer->Stopping() || optimizer->GetPhase() == Optimizer::Phase::Saving);
-	if (ImGui::Button("Stop")) optimizer->Stop();
+	ImGui::BeginDisabled(evolveEmber->Stopping() || evolveEmber->GetPhase() == EvolveEmber::Phase::Saving);
+	if (ImGui::Button("Stop")) evolveEmber->Stop();
 	ImGui::EndDisabled();
 	ImGui::SameLine();
 	ImGui::TextDisabled("Closing the editor also ends the practice.");
 }
 
-void EmberOptimizerPanel::DrawResults()
+void EvolveEmberPanel::DrawResults()
 {
-	const auto& report = optimizer->Report();
+	const auto& report = evolveEmber->Report();
 	ImGui::SeparatorText("Results");
-	if (!optimizer->Running())
+	if (!evolveEmber->Running())
 	{
-		Wrapped(optimizer->Status());
-		const auto& spent = optimizer->Spent();
+		Wrapped(evolveEmber->Status());
+		const auto& spent = evolveEmber->Spent();
 		ImGui::TextDisabled("%s tokens%s", TokenCount(spent.total).c_str(), spent.cost ? (", " + FormatCost(*spent.cost)).c_str() : "");
 		if (report.LowConfidence())
 		{
@@ -512,21 +512,21 @@ void EmberOptimizerPanel::DrawResults()
 		}
 		if (!report.HoldsBack()) Colored("One request cannot be confirmed on another one. An improvement may only help this request.", EditorTheme::Warning);
 	}
-	if (!optimizer->SavedFolder().empty())
+	if (!evolveEmber->SavedFolder().empty())
 	{
-		Wrapped("What Ember made in each finished run is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
+		Wrapped("What Ember made in each finished run is in " + evolveEmber->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
 	}
-	Colored(optimizer->SavedNotes(), EditorTheme::Warning);
-	if (!optimizer->Running() && !optimizer->FinalPatch().empty())
+	Colored(evolveEmber->SavedNotes(), EditorTheme::Warning);
+	if (!evolveEmber->Running() && !evolveEmber->FinalPatch().empty())
 	{
-		if (!optimizer->FinalPath().empty() && ImGui::Button("Open Final Evaluation")) openLog(optimizer->FinalPath());
-		if (ImGui::Button("Regenerate Final Evaluation")) optimizer->Regenerate();
+		if (!evolveEmber->FinalPath().empty() && ImGui::Button("Open Final Evaluation")) openLog(evolveEmber->FinalPath());
+		if (ImGui::Button("Regenerate Final Evaluation")) evolveEmber->Regenerate();
 		ImGui::SetItemTooltip("Uses the scoring model and remaining practice budget. This can cost tokens.");
 		if (ImGui::CollapsingHeader("Final Evaluation", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			if (ImGui::BeginChild("##evaluation", {0, ImGui::GetFontSize() * 18}, ImGuiChildFlags_Borders))
 			{
-				DrawPatch(optimizer->FinalPatch());
+				DrawPatch(evolveEmber->FinalPatch());
 			}
 			ImGui::EndChild();
 		}
@@ -539,15 +539,15 @@ void EmberOptimizerPanel::DrawResults()
 	{
 		Wrapped(candidate.idea);
 		DrawChanges(selected);
-		if (!optimizer->Running()) DrawApply(selected);
+		if (!evolveEmber->Running()) DrawApply(selected);
 	}
 	DrawScores(selected);
 	ImGui::PopID();
 }
 
-void EmberOptimizerPanel::DrawHarnesses()
+void EvolveEmberPanel::DrawHarnesses()
 {
-	const auto& report = optimizer->Report();
+	const auto& report = evolveEmber->Report();
 	const auto best = report.Best();
 	if (!ImGui::BeginTable("##harnesses", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerH)) return;
 	for (const char* column : {"Harness", "Practice score", "Held-back score", "Tokens per run"})
@@ -572,9 +572,9 @@ void EmberOptimizerPanel::DrawHarnesses()
 	ImGui::EndTable();
 }
 
-void EmberOptimizerPanel::DrawChanges(size_t candidate)
+void EvolveEmberPanel::DrawChanges(size_t candidate)
 {
-	const auto& report = optimizer->Report();
+	const auto& report = evolveEmber->Report();
 	for (const auto& change : CompareHarness(report.candidates.front().harness, report.candidates[candidate].harness))
 	{
 		if (!ImGui::TreeNodeEx((change.part + "###change" + change.part).c_str(), ImGuiTreeNodeFlags_DefaultOpen)) continue;
@@ -584,9 +584,9 @@ void EmberOptimizerPanel::DrawChanges(size_t candidate)
 	}
 }
 
-void EmberOptimizerPanel::DrawScores(size_t candidate)
+void EvolveEmberPanel::DrawScores(size_t candidate)
 {
-	const auto& report = optimizer->Report();
+	const auto& report = evolveEmber->Report();
 	ImGui::TextDisabled("Open a request to review patch notes. Only result quality affects ranking. Edit scores after practice ends.");
 	for (size_t task = 0; task < report.tasks.size(); ++task)
 	{
@@ -617,9 +617,9 @@ void EmberOptimizerPanel::DrawScores(size_t candidate)
 	}
 }
 
-void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
+void EvolveEmberPanel::DrawRun(size_t candidate, size_t task, size_t index)
 {
-	const auto& run = optimizer->Report().candidates[candidate].runs.at(task)[index];
+	const auto& run = evolveEmber->Report().candidates[candidate].runs.at(task)[index];
 	ImGui::PushID(int(index));
 	ImGui::Separator();
 	const bool finished = run.result.status == TrialResult::Finished;
@@ -628,7 +628,7 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 	{
 		ImGui::AlignTextToFramePadding();
 		ImGui::Text("Run %d", int(index) + 1);
-		ImGui::BeginDisabled(optimizer->Running());
+		ImGui::BeginDisabled(evolveEmber->Running());
 		const auto edit = [&](Metric metric, const char* label)
 		{
 			ImGui::PushID(label);
@@ -637,7 +637,7 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
 			if (rating)
 			{
-				if (ImGui::InputInt(label, &value, 0)) optimizer->SetScore(candidate, task, index, value, metric);
+				if (ImGui::InputInt(label, &value, 0)) evolveEmber->SetScore(candidate, task, index, value, metric);
 			}
 			else if (ImGui::SmallButton("Set score"))
 			{
@@ -654,7 +654,7 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 					ImGui::InputInt(label, &manualScore, 0);
 					if (ImGui::Button("Save"))
 					{
-						optimizer->SetScore(candidate, task, index, manualScore, metric);
+						evolveEmber->SetScore(candidate, task, index, manualScore, metric);
 						ImGui::CloseCurrentPopup();
 					}
 					ImGui::EndPopup();
@@ -663,7 +663,7 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 			if (run.overrides.contains(metric))
 			{
 				ImGui::SameLine();
-				if (ImGui::SmallButton("Reset")) optimizer->SetScore(candidate, task, index, {}, metric);
+				if (ImGui::SmallButton("Reset")) evolveEmber->SetScore(candidate, task, index, {}, metric);
 			}
 			ImGui::PopID();
 		};
@@ -671,7 +671,7 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 		edit(Metric::Engine, "Engine capabilities");
 		edit(Metric::Result, "Result quality");
 		ImGui::EndDisabled();
-		DrawPatch(RunPatch(run, Baseline(optimizer->Report(), candidate, task, index)));
+		DrawPatch(RunPatch(run, Baseline(evolveEmber->Report(), candidate, task, index)));
 		for (const auto& failure : run.result.failures)
 		{
 			Colored(failure, EditorTheme::Warning);
@@ -686,23 +686,23 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 	ImGui::PopID();
 }
 
-void EmberOptimizerPanel::DrawPatch(const std::string& text)
+void EvolveEmberPanel::DrawPatch(const std::string& text)
 {
 	preview.Begin();
 	preview.Message(int(ImGui::GetID("##patch")), false, text);
 	preview.End(false);
 }
 
-void EmberOptimizerPanel::DrawApply(size_t candidate)
+void EvolveEmberPanel::DrawApply(size_t candidate)
 {
-	const auto& report = optimizer->Report();
+	const auto& report = evolveEmber->Report();
 	const auto blocker = report.Blocker(candidate);
 	if (blocker.empty())
 	{
 		if (ImGui::Button("Apply"))
 		{
-			error = optimizer->Apply(candidate);
-			notice = error.empty() ? "Applied to " + optimizer->Tuned().ModelName() + ". Remove it above at any time." : "";
+			error = evolveEmber->Apply(candidate);
+			notice = error.empty() ? "Applied to " + evolveEmber->Tuned().ModelName() + ". Remove it above at any time." : "";
 		}
 		return;
 	}
@@ -712,6 +712,6 @@ void EmberOptimizerPanel::DrawApply(size_t candidate)
 	if (untested && ImGui::Button("Test on held-back requests"))
 	{
 		notice.clear();
-		error = optimizer->TestHeldBack(candidate);
+		error = evolveEmber->TestHeldBack(candidate);
 	}
 }

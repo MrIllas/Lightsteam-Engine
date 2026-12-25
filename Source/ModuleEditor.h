@@ -20,7 +20,7 @@ class Camera;
 namespace Ember
 {
 	struct Executor;
-	class Optimizer;
+	class EvolveEmber;
 	class TrialHost;
 }
 
@@ -85,7 +85,7 @@ public:
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;
-	std::unique_ptr<Ember::Optimizer> optimizer; // Uses ai, so it is destroyed first.
+	std::unique_ptr<Ember::EvolveEmber> evolveEmber; // Uses ai, so it is destroyed first.
 
 private:
 	void LoadIcons();

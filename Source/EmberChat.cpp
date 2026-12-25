@@ -846,8 +846,8 @@ namespace Ember
 		}
 		catch (const std::exception&)
 		{
-			// Only self-optimization needs this copy. The conversation continues without it.
-			ReportFailure("Saving the starting scene", "Self-optimization will use the current scene for this message.", nullptr, {}, LOG_TYPE::ATTENTION);
+			// Only Evolve Ember needs this copy. The conversation continues without it.
+			ReportFailure("Saving the starting scene", "Evolve Ember will use the current scene for this message.", nullptr, {}, LOG_TYPE::ATTENTION);
 		}
 	}
 

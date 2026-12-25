@@ -1,6 +1,6 @@
 #pragma once
 #include "EmberTranscript.h"
-#include "EmberOptimizer.h"
+#include "EvolveEmber.h"
 #include "EmberPracticeTasks.h"
 #include <functional>
 #include <optional>
@@ -8,11 +8,11 @@
 #include <string>
 #include <vector>
 
-// The contents of the Ember Optimization window: chooses the practice requests, follows the run and applies its result.
-class EmberOptimizerPanel
+// The contents of the Evolve Ember window: chooses the practice requests, follows the run and applies its result.
+class EvolveEmberPanel
 {
 public:
-	void Connect(Ember::Optimizer& optimizer, const Ember::Vault& vault, std::function<std::string()> scenePath);
+	void Connect(Ember::EvolveEmber& evolveEmber, const Ember::Vault& vault, std::function<std::string()> scenePath);
 	void Draw(ModuleAI& ai);
 
 	std::function<void(const std::string& path)> openLog;
@@ -35,7 +35,7 @@ private:
 	void DrawLimits(const ModuleAI& ai);
 	void DrawStart(ModuleAI& ai);
 	std::string PrivacyWarning(const ModuleAI& ai) const;
-	Ember::OptimizerOptions BuildOptions(const ModuleAI& ai) const; // Tasks hold only their count until Start.
+	Ember::EvolveEmberOptions BuildOptions(const ModuleAI& ai) const; // Tasks hold only their count until Start.
 	std::vector<Ember::TrialTask> BuildTasks(const ModuleAI& ai) const;
 	size_t Chosen() const;
 	void Start(ModuleAI& ai);
@@ -51,7 +51,7 @@ private:
 	EmberTranscript preview;
 	void DrawApply(size_t candidate);
 
-	Ember::Optimizer* optimizer = nullptr;
+	Ember::EvolveEmber* evolveEmber = nullptr;
 	const Ember::Vault* vault = nullptr;
 	std::function<std::string()> scenePath;
 

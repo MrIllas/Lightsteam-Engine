@@ -28,6 +28,6 @@
 		<ColorMode value="3" />
 		<CodeEditor value="false" showWhitespace="false" />
 		<Ember value="false" />
-		<EmberOptimization value="false" />
+		<EvolveEmber value="false" />
 	</Editor>
 </config>

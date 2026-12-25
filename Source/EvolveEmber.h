@@ -9,11 +9,11 @@
 #include <future>
 #include <thread>
 
-// Self-optimization: practises requests with the current harness, lets a model suggest changes one at a time
+// Evolve Ember: practises requests with the current harness, lets a model suggest changes one at a time
 // and keeps what measurably helps. It never changes the model and applies nothing by itself.
 namespace Ember
 {
-	struct OptimizerOptions
+	struct EvolveEmberOptions
 	{
 		std::string profile; // Being tuned.
 		std::string judge; // Suggests changes and scores results.
@@ -33,14 +33,14 @@ namespace Ember
 		uint64_t tokens = 0;
 		std::optional<double> cost;
 	};
-	PracticeEstimate EstimatePractice(const OptimizerOptions& options);
+	PracticeEstimate EstimatePractice(const EvolveEmberOptions& options);
 
 	using PracticeRunner = std::function<TrialResult(TrialRequest, std::stop_token)>;
 	using PracticeStarter = std::function<PracticeRunner(const TrialSetup&)>; // Called on a worker thread.
 	// Prepares the files of a finished run for the project. Called on a worker thread.
 	using PracticeStager = std::function<PracticeFiles::Staged(const fs::path& project, const PracticeFiles::Work& run)>;
 
-	class Optimizer
+	class EvolveEmber
 	{
 	public:
 		enum class Phase
@@ -55,11 +55,11 @@ namespace Ember
 			Finished
 		};
 
-		Optimizer(ModuleAI& ai, PracticeStarter starter, PracticeStager stager);
-		~Optimizer();
+		EvolveEmber(ModuleAI& ai, PracticeStarter starter, PracticeStager stager);
+		~EvolveEmber();
 
 		// Returns an error, or nothing when the run started.
-		std::string Start(OptimizerOptions options, const fs::path& project, const std::string& scenePath);
+		std::string Start(EvolveEmberOptions options, const fs::path& project, const std::string& scenePath);
 		std::string TestHeldBack(size_t candidate); // For a harness that became the best after its scores were edited.
 		void Stop();
 		void Update();
@@ -74,7 +74,7 @@ namespace Ember
 		std::string Status() const;
 		std::pair<int, int> Progress() const; // Finished and planned runs of the current phase.
 		const Usage& Spent() const { return spent; }
-		const OptimizerOptions& Options() const { return options; }
+		const EvolveEmberOptions& Options() const { return options; }
 		const Profile& Tuned() const { return tuned; }
 		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
 		const PracticeReport& Report() const { return report; }
@@ -147,7 +147,7 @@ namespace Ember
 		ModuleAI& ai;
 		PracticeStarter starter;
 		PracticeStager stager;
-		OptimizerOptions options;
+		EvolveEmberOptions options;
 		Profile tuned, judge;
 		TrialSetup setup;
 		PracticeReport report;

@@ -94,7 +94,7 @@ void WindowCodeEditor::Start()
 {
 	app.canQuit = [] { return CodeEditor().RequestExit(); };
 	auto& p = GetProject();
-	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication) Report(p.Compile());
+	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication && !p.Contained()) Report(p.Compile());
 }
 
 ModuleScene& WindowCodeEditor::Scene() const
@@ -123,7 +123,7 @@ void WindowCodeEditor::PollProject()
 		{
 			Report(r);
 		}
-		else if (old != p.Version() && p.autoCompile && !p.awaitingPublication && !DirtyScripts())
+		else if (old != p.Version() && p.autoCompile && !p.awaitingPublication && !DirtyScripts() && !p.Contained())
 		{
 			Report(p.Compile());
 		}

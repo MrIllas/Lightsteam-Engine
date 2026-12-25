@@ -39,7 +39,7 @@ Open **Configuration > Ember > Permission**. Ember can only read, change, open o
 
 - **Ember Chat** covers archives and screenshots of the chat. You can chat without it.
 - **Configuration** covers only some settings. Ember cannot change its own permissions or read your keys.
-- Only you can open Ember Optimization.
+- Only you can open Evolve Ember.
 
 If a request needs a blocked window, the chat names it before anything runs. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. When you take a permission away, Ember stops the remaining work and keeps finished changes.
 

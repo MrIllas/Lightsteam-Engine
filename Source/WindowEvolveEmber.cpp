@@ -1,13 +1,13 @@
-#include "WindowEmberOptimization.h"
+#include "WindowEvolveEmber.h"
 #include "WindowAIChat.h"
 #include <ImGui/imgui_internal.h>
 
-WindowEmberOptimization::WindowEmberOptimization(ModuleAI& ai) : ai(ai)
+WindowEvolveEmber::WindowEvolveEmber(ModuleAI& ai) : ai(ai)
 {
 	name = Title;
 }
 
-void WindowEmberOptimization::Update()
+void WindowEvolveEmber::Update()
 {
 	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
 	{
@@ -20,7 +20,7 @@ void WindowEmberOptimization::Update()
 	ImGui::End();
 }
 
-void WindowEmberOptimization::SetInitialLayout()
+void WindowEvolveEmber::SetInitialLayout()
 {
 	ImGui::SetNextWindowSize({520, 640});
 	for (const char* title : {WindowAIChat::Title, Ember::previousChatTitle, "Inspector"})

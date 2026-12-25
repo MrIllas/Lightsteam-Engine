@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// Scores of a self-optimization run and the rules that decide which harness wins.
+// Scores of an Evolve Ember run and the rules that decide which harness wins.
 namespace Ember
 {
 	size_t HeldBackCount(size_t requests); // A third, at least one. A single request is only practised.

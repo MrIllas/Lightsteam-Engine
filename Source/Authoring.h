@@ -87,6 +87,7 @@ namespace Authoring
 		void Contain();
 		bool Contained() const { return contained; }
 		Result Publish(uint64_t compiledRevision, const Json& compiled);
+		Result RecordCompilerFailure(uint64_t compiledRevision, const Json& diagnostics);
 		Result QueryLanguage(Language action, std::string path, size_t line, size_t column, std::string name = {});
 		void DrawGizmos(Application&, const std::string& selected, const Json& filters = Json::object());
 		Result Attach(ModuleScene&, std::string object, std::string type);

@@ -1,12 +1,12 @@
 #include "Application.h"
 #include "ModuleEditor.h"
-#include "WindowEmberOptimization.h"
+#include "WindowEvolveEmber.h"
 #include "ModuleScene.h"
 #include "WindowAIChat.h"
 #include "Authoring.h"
 #include "GameObject.h"
 #include "ProjectCatalog.h"
-#include "EmberOptimizer.h"
+#include "EvolveEmber.h"
 #include "EmberPracticeFiles.h"
 #include "EmberPracticePrompts.h"
 #include "EmberPracticeLog.h"
@@ -85,7 +85,9 @@ namespace
 			"public override void Update() { transform.Translate(Vector3.Right * speed); } }";
 		Run(commands, "create_script", {{"path", path}});
 		SaveScript(commands, path, source);
+		const auto before = project.Status();
 		Check(!project.Compile(false).ok && project.Types().empty(), "A contained project compiled scripts in the editor process.");
+		Check(project.Status() == before, "A rejected contained compile changed the project status.");
 
 		Run(commands, "publish_scripts", Json::object());
 		Check(project.Types().contains("Intruder"), "The sandbox did not describe the compiled class.");
@@ -129,6 +131,16 @@ namespace
 			reported = std::string(e.what()).contains("CS1525");
 		}
 		Check(reported, "A failed sandboxed compilation did not report its errors.");
+		auto diagnostics = Run(commands, "diagnostics", Json::object());
+		Check(diagnostics.at("state") == "Failed" && diagnostics.at("requested") == diagnostics.at("revision") &&
+			diagnostics.dump().contains("CS1525"), ("Sandboxed compiler errors were not recorded: " + diagnostics.dump()).c_str());
+		const auto failed = project.Status();
+		Check(!project.Compile(false).ok && project.Status() == failed, "A rejected contained compile changed failed diagnostics.");
+		SaveScript(commands, path, source);
+		Run(commands, "publish_scripts", Json::object());
+		diagnostics = Run(commands, "diagnostics", Json::object());
+		Check(diagnostics.at("state") == "Compiled" && diagnostics.at("current").get<bool>() && diagnostics.at("diagnostics").empty(),
+			("A successful publication did not clear compiler errors: " + diagnostics.dump()).c_str());
 		Check(!std::filesystem::exists(marker), "A sandboxed script wrote outside its sandbox.");
 		puts("PASS sandboxed scripts: compile, publish, attach, fields, Play and errors");
 	}
@@ -591,6 +603,6 @@ void EmberTrialTest(Application& app, int frame)
 		Check(index.at("files").dump().contains(Ember::PracticeFiles::folder), "The editor did not notice the saved run.");
 		Check(!index.at("stacks").dump().contains(Ember::PracticeFiles::folder), "A saved run became an action of the user.");
 	};
-	const auto& openLog = dynamic_cast<WindowEmberOptimization&>(*app.editor->PanelByTitle(WindowEmberOptimization::Title)).panel.openLog;
+	const auto& openLog = dynamic_cast<WindowEvolveEmber&>(*app.editor->PanelByTitle(WindowEvolveEmber::Title)).panel.openLog;
 	TestPracticeRuns(app, {commands, showSaved, openLog});
 }

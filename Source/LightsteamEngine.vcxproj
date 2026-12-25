@@ -123,8 +123,8 @@
     <ClCompile Include="EmberPracticeLog.cpp" />
     <ClCompile Include="EmberPracticeFiles.cpp" />
     <ClCompile Include="EmberScriptedModel.cpp" />
-    <ClCompile Include="EmberOptimizerPanel.cpp" />
-    <ClCompile Include="EmberOptimizer.cpp" />
+    <ClCompile Include="EvolveEmberPanel.cpp" />
+    <ClCompile Include="EvolveEmber.cpp" />
     <ClCompile Include="EmberPracticeTasks.cpp" />
     <ClCompile Include="EmberPracticePrompts.cpp" />
     <ClCompile Include="EmberPractice.cpp" />
@@ -139,7 +139,7 @@
     <ClCompile Include="WindowDocs.cpp" />
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
-    <ClCompile Include="WindowEmberOptimization.cpp" />
+    <ClCompile Include="WindowEvolveEmber.cpp" />
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="EditorHierarchy.cpp" />
@@ -189,8 +189,8 @@
     <ClInclude Include="EmberPracticeLog.h" />
     <ClInclude Include="EmberPracticeFiles.h" />
     <ClInclude Include="EmberScriptedModel.h" />
-    <ClInclude Include="EmberOptimizerPanel.h" />
-    <ClInclude Include="EmberOptimizer.h" />
+    <ClInclude Include="EvolveEmberPanel.h" />
+    <ClInclude Include="EvolveEmber.h" />
     <ClInclude Include="EmberPracticeTasks.h" />
     <ClInclude Include="EmberPracticePrompts.h" />
     <ClInclude Include="EmberPractice.h" />
@@ -215,7 +215,7 @@
     <ClInclude Include="Docs.h" />
     <ClInclude Include="WindowDocs.h" />
     <ClInclude Include="WindowConfiguration.h" />
-    <ClInclude Include="WindowEmberOptimization.h" />
+    <ClInclude Include="WindowEvolveEmber.h" />
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="EditorHierarchy.h" />

@@ -371,8 +371,8 @@ namespace Ember
 		{
 			const auto title = Lower(panel.title);
 			if (has(" " + title + " ") || has(" " + title + ". ")) return true;
-			// "Ember" alone means the chat. Only the user can open Ember Optimization.
-			return panel.bit == Chat && (has(" ember ") || has(" ember. ")) && !has(" ember optimization");
+			// "Ember" alone means the chat. Only the user can open Evolve Ember.
+			return panel.bit == Chat && (has(" ember ") || has(" ember. ")) && !has(" evolve ember");
 		};
 		if (has(" how ") || has(" explain ") || has(" example ") || has(" what is ") ||
 			has(" do not ") || has(" don t ")) return 0;
