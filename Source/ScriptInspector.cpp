@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "CurveEditor.h"
 #include "ComponentScript.h"
 #include "ScriptRuntime.h"
 #include "ModuleScene.h"
@@ -193,6 +194,31 @@ namespace ScriptUI
 						}
 					}
 					ImGui::EndCombo();
+				}
+			}
+			else if (kind == "group")
+			{
+				if (ImGui::TreeNode(label))
+				{
+					for (auto& [name, part] : shape.at("parts").items())
+					{
+						changed |= FieldControl(name.c_str(), part, value.at(name), objects);
+					}
+					ImGui::TreePop();
+				}
+			}
+			else if (kind == "curve") changed = CurveEditor::Field(label, shape, value);
+			else if (kind == "vector" && shape.value("integral", false))
+			{
+				std::vector<int> v;
+				for (auto& a : shape.at("axes"))
+				{
+					v.push_back(value.at(a.get<std::string>()));
+				}
+				changed = ImGui::DragScalarN(label, ImGuiDataType_S32, v.data(), int(v.size()), .1f);
+				for (size_t i = 0; changed && i < v.size(); ++i)
+				{
+					value[shape.at("axes").at(i).get<std::string>()] = v[i];
 				}
 			}
 			else if (kind == "vector")

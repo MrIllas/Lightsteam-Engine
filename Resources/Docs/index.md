@@ -17,6 +17,7 @@ Press **F1** in any window to open its page. In the Code Editor, F1 looks up the
 | Change a color or make glass | [Materials](Assets/Materials.md) |
 | Add a light | [Hierarchy](Editor/Hierarchy.md#nodes-and-primitives) |
 | Move a player with the keyboard | [Input and player movement](Scripting/Behaviours.md#input-and-player-movement) |
+| Shape a movement with a curve | [Curves](Editor/Inspector.md#curves) |
 | Add gravity and collisions | [Physics in the Inspector](Editor/Inspector.md#physics) |
 | Reuse an object many times | [Prefabs](Editor/Prefabs.md) |
 | Switch to another scene | [Scene.Load](API/Scene.md#load) |

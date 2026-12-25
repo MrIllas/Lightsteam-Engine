@@ -65,7 +65,7 @@ Transforms world positions into camera space. Visible points have negative camer
 
 `Matrix4x4 ProjectionMatrix { get; }`
 
-Returns the perspective projection from camera space to clip space. For pixel coordinates, use `WorldToScreenPoint`, which handles the perspective divide.
+Returns the perspective projection from camera space to clip space. For pixel coordinates, use `WorldToScreenPoint`, which handles the perspective divide. To build one from your own values, use [Matrix4x4.Perspective](Matrix4x4.md#perspective).
 
 ## WorldToScreenPoint
 

@@ -87,6 +87,9 @@ internal static class Fields
 	}
 	internal static Type Element(Type t) => t.IsArray && t.GetArrayRank() == 1 ? t.GetElementType() :
 		t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) ? t.GetGenericArguments()[0] : null;
+	// Computed properties cannot be written and are not stored.
+	internal static IEnumerable<PropertyInfo> Parts(Type t) =>
+		t.GetProperties(BindingFlags.Instance | BindingFlags.Public).Where(p => p.CanWrite);
 	internal static string Name(Type t) => Element(t) is Type e ?
 		(t.IsArray ? Name(e) + "[]" : "List<" + Name(e) + ">") : t.FullName;
 	internal static string Kind(Type t)
@@ -107,8 +110,13 @@ internal static class Fields
 			return "script";
 		if (typeof(Component).IsAssignableFrom(t))
 			return "component";
-		if (t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color))
+		if (t == typeof(Vector2) || t == typeof(Vector3) || t == typeof(Vector4) || t == typeof(Quaternion) || t == typeof(Color) ||
+			t == typeof(Rect) || t == typeof(Vector2Int) || t == typeof(Vector3Int))
 			return "vector";
+		if (t == typeof(Bounds))
+			return "group";
+		if (t == typeof(AnimationCurve))
+			return "curve";
 		return Type.GetTypeCode(t) is >= TypeCode.SByte and <= TypeCode.Decimal ? "number" : "unsupported";
 	}
 
@@ -618,6 +626,7 @@ internal static partial class Session
 				clock = 0;
 				Physics.QueriesHitTriggers = true;
 				Time.Elapsed = Time.DeltaTime = 0;
+				Random.Reset();
 				Load((string)r["path"]);
 				break;
 			case "inspect":

@@ -8,6 +8,8 @@
 #include "GameBuilder.h"
 #include "PrefabTests.h"
 #include "ApiProbe.h"
+#include "MathProbe.h"
+#include "CurveEditor.h"
 #include "PrefabEditor.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
@@ -135,6 +137,24 @@ public class Probe : Behaviour {
 	transform->position = {0, 0, 4};
 	transform->rotation = {0, 0, 90};
 	transform->localScale = {2, 2, 2};
+	auto pose = child->GetComponent<ComponentTransform>(TRANSFORM);
+	const auto original = pose->GetWorldMatrix();
+	for (const float3 scale : {float3(2, 3, 4), float3(-2, 3, 4)})
+	{
+		pose->position = {1, 2, 3};
+		pose->rotation = {17, 29, -5};
+		pose->localScale = scale;
+		const auto expected = pose->GetWorldMatrix();
+		pose->position = pose->rotation = float3::zero;
+		pose->localScale = float3::one;
+		pose->SetWorldMatrix(expected);
+		Require(pose->GetWorldMatrix().Equals(expected, .001f) && pose->rotation.Equals({17, 29, -5}, .01f), "World matrix round trip");
+	}
+	pose->SetWorldMatrix(original);
+	Require(pose->GetWorldMatrix().Equals(original, .001f), "World matrix restoration");
+	pose->position = pose->rotation = float3::zero;
+	pose->localScale = float3::one;
+	puts("PASS world matrix round trip under a rotated and scaled parent");
 	auto id = Expect(p.Attach(scene, child->uuid, "Probe")).value("instanceId", "");
 	Expect(p.SetField(scene, id, "radius", 5));
 	Require(!p.SetField(scene, id, "mesh", "missing").ok, "Invalid mesh accepted");
@@ -742,6 +762,86 @@ public class GameProbe : Behaviour {
 	puts("PASS editor Game tab visibility, simulation timing and paused frame");
 }
 
+void CurveEditorTest()
+{
+	auto previous = ImGui::GetCurrentContext();
+	auto restore = [previous](ImGuiContext* context)
+	{
+		ImGui::DestroyContext(context);
+		ImGui::SetCurrentContext(previous);
+	};
+	std::unique_ptr<ImGuiContext, decltype(restore)> isolated(ImGui::CreateContext(), restore);
+	ImGui::SetCurrentContext(isolated.get());
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = {800, 600};
+	io.ConfigInputTrickleEventQueue = false;
+	unsigned char* pixels;
+	int width, height;
+	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+
+	auto key = [](float time, float value) { return Json{{"Time", time}, {"Value", value}, {"InTangent", 1.f}, {"OutTangent", 1.f}}; };
+	const Json initial = {{"Keys", Json::array({key(0, 0), key(1, 1)})}, {"PreWrapMode", "Clamp"}, {"PostWrapMode", "Clamp"}};
+	const Json shape = {{"initial", initial}, {"choices", {"Clamp", "Loop", "PingPong"}}};
+	Json curve = initial;
+	ImVec2 origin;
+	auto frame = [&](ImVec2 mouse, bool left = false, bool right = false)
+	{
+		io.DeltaTime = 1.f / 60;
+		io.AddMousePosEvent(mouse.x, mouse.y);
+		io.AddMouseButtonEvent(0, left);
+		io.AddMouseButtonEvent(1, right);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::SetNextWindowSize({400, 100});
+		ImGui::Begin("Curve test");
+		origin = ImGui::GetCursorScreenPos();
+		const bool changed = CurveEditor::Field("curve", shape, curve);
+		ImGui::End();
+		ImGui::EndFrame();
+		return changed;
+	};
+	frame({0, 0});
+	const ImVec2 preview(origin.x + 10, origin.y + 5);
+	frame(preview);
+	frame(preview, true);
+	frame(preview);
+	for (int i = 0; i < 40; ++i)
+	{
+		Require(!frame({1, 1}) && curve == initial, "An idle curve editor changed the curve");
+	}
+	auto& popups = isolated->OpenPopupStack;
+	Require(popups.Size == 1 && popups[0].Window, "The curve preview did not open its editor");
+	auto at = [&](float x, float y)
+	{
+		const float unit = isolated->FontSize;
+		const ImVec2 canvas = popups[0].Window->DC.CursorStartPos;
+		return ImVec2(canvas.x + unit * (1 + 22 * x), canvas.y + unit * (1 + 11 * (1 - y)));
+	};
+	frame(at(.5f, .75f), true);
+	frame(at(.5f, .75f));
+	Require(frame(at(.5f, .75f), true) && curve.at("Keys").size() == 3, "Double-click did not add a key");
+	frame(at(.5f, .75f));
+	auto added = curve.at("Keys").at(1);
+	Require(fabsf(added.at("Time").get<float>() - .5f) < .01f && fabsf(added.at("Value").get<float>() - .75f) < .01f, "Wrong new key " + added.dump());
+
+	for (int i = 0; i < 40; ++i)
+	{
+		frame({1, 1});
+	}
+	frame(at(.5f, .75f), true);
+	Require(frame(at(.25f, .5f), true), "Key did not follow the mouse");
+	frame(at(1.2f, .5f), true);
+	frame(at(1.2f, .5f));
+	added = curve.at("Keys").at(1);
+	Require(added.at("Time") == 1.f && fabsf(added.at("Value").get<float>() - .5f) < .01f, "Dragged key passed its neighbour " + added.dump());
+	Require(frame(at(1, .5f), false, true) && curve.at("Keys") == initial.at("Keys"), "Right-click did not delete the key");
+
+	curve = nullptr;
+	frame({1, 1});
+	Require(curve.is_null(), "A curve field without a value was filled in");
+	puts("PASS curve editor adds, moves and deletes keys");
+}
 void PhysicsQueryTest();
 void PhysicsTest();
 void PhysicsScriptTest(Application&);
@@ -1202,6 +1302,38 @@ public class Stale : Behaviour {
 	host->RemoveChildren(dependency);
 	delete dependency;
 	auto instance = Expect(p.Attach(scene, host->uuid, "ApiProbe")).value("instanceId", "");
+	std::string mathPath = "Assets/MathProbe.cs";
+	Expect(p.Create(mathPath));
+	Expect(p.Edit(mathPath, p.Buffers().at(mathPath).revision, mathProbe));
+	Expect(p.SaveAll());
+	Expect(p.Compile(false));
+	auto maths = new GameObject("Maths");
+	scene.Authored()->AddChildren(maths);
+	auto math = Expect(p.Attach(scene, maths->uuid, "MathProbe")).value("instanceId", "");
+	const auto& mathFields = p.Types().at("MathProbe").at("fields");
+	Require(mathFields.at("area").at("default") == Json({{"X", 1.f}, {"Y", 2.f}, {"Width", 3.f}, {"Height", 4.f}}) &&
+			mathFields.at("zone").at("default").size() == 2 && mathFields.at("curve").at("default").at("Keys").size() == 2 &&
+			mathFields.at("unset").at("default").is_null(),
+		"Wrong default maths fields " + mathFields.dump());
+	auto point = [](float x, float y, float z) { return Json{{"X", x}, {"Y", y}, {"Z", z}}; };
+	auto curveKey = [](float time, float value) { return Json{{"Time", time}, {"Value", value}, {"InTangent", 0}, {"OutTangent", 0}}; };
+	Json curve = {{"Keys", Json::array({curveKey(0, 0), curveKey(1, 5), curveKey(2, 0)})}, {"PreWrapMode", "Clamp"}, {"PostWrapMode", "Loop"}};
+	Expect(p.SetField(scene, math, "cell", {{"X", 7}, {"Y", -8}}));
+	Expect(p.SetField(scene, math, "voxel", {{"X", 1}, {"Y", 2}, {"Z", 3}}));
+	Expect(p.SetField(scene, math, "area", {{"X", 5}, {"Y", 6}, {"Width", 7}, {"Height", 8}}));
+	Expect(p.SetField(scene, math, "zone", {{"Center", point(1, 2, 3)}, {"Size", point(4, 5, 6)}}));
+	Expect(p.SetField(scene, math, "cells", Json::array({{{"X", 1}, {"Y", 2}}, {{"X", 3}, {"Y", 4}}})));
+	Expect(p.SetField(scene, math, "curve", curve));
+	Require(!p.SetField(scene, math, "cell", {{"X", 1.5}, {"Y", 0}}).ok && !p.SetField(scene, math, "cell", {{"X", 3000000000}, {"Y", 0}}).ok,
+		"Invalid integer vector accepted");
+	Require(!p.SetField(scene, math, "zone", {{"Center", 1}, {"Size", point(1, 1, 1)}}).ok, "Invalid bounds accepted");
+	curve["PostWrapMode"] = "Never";
+	Require(!p.SetField(scene, math, "curve", curve).ok, "Invalid wrap mode accepted");
+	curve["PostWrapMode"] = "Loop";
+	curve["Keys"][0]["Time"] = "soon";
+	Require(!p.SetField(scene, math, "curve", curve).ok && !p.SetField(scene, math, "curve", Json::object()).ok, "Invalid curve accepted");
+	puts("PASS maths field defaults and validation");
+	CurveEditorTest();
 	auto prefab = Json::parse(GameFiles::Read("Assets/Example.prefab.meta")).at("UUID");
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
@@ -1214,17 +1346,18 @@ public class Stale : Behaviour {
 	{
 		scene.Step(1.f / 60);
 	}
-	bool passed = false;
+	bool passed = false, mathPassed = false;
 	std::string physicsState;
 	int removed = 0;
 	for (auto& m : Scripts::messages)
 	{
 		Require(m.at("op") != "fault", m.dump());
 		if (m.at("value") == "API verified") passed = true;
+		if (m.at("value") == "Maths verified") mathPassed = true;
 		if (m.at("value") == "Counter removed") ++removed;
 		if (m.at("value").get<std::string>().starts_with("State ")) physicsState = m.at("value").get<std::string>().substr(6);
 	}
-	Require(passed && removed == 2, Scripts::messages.dump());
+	Require(passed && mathPassed && removed == 2, Scripts::messages.dump());
 	Expect(p.SetControl(scene, Control::Stop));
 	puts("PASS component lifecycle, primitives, asset binding, prefab spawn, clone and discovery");
 	fflush(stdout);

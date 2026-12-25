@@ -52,7 +52,15 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 
 ## Math
 
-[Vector2](../API/Vector2.md) · [Vector3](../API/Vector3.md) · [Vector4](../API/Vector4.md) · [Quaternion](../API/Quaternion.md) · [Matrix4x4](../API/Matrix4x4.md) · [Color](../API/Color.md) · [Bounds](../API/Bounds.md) · [Mathf](../API/Mathf.md) · [Random](../API/Random.md)
+| Type | Purpose |
+| --- | --- |
+| [Vector2](../API/Vector2.md), [Vector3](../API/Vector3.md), [Vector4](../API/Vector4.md) | Positions, directions and shader values |
+| [Vector2Int](../API/Vector2Int.md), [Vector3Int](../API/Vector3Int.md) | Grid cells |
+| [Quaternion](../API/Quaternion.md), [Matrix4x4](../API/Matrix4x4.md), [Space](../API/Space.md) | Rotations and transforms |
+| [Bounds](../API/Bounds.md), [Rect](../API/Rect.md), [Plane](../API/Plane.md) | Areas and surfaces |
+| [Color](../API/Color.md) | Colors, with HSV and hex |
+| [AnimationCurve](../API/AnimationCurve.md), [Keyframe](../API/Keyframe.md), [WrapMode](../API/WrapMode.md) | Values that follow an editable curve |
+| [Mathf](../API/Mathf.md), [Random](../API/Random.md) | Number helpers, noise and random samples |
 
 ## Attributes and debugging
 

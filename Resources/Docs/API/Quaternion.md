@@ -89,6 +89,48 @@ Blends the orientations linearly and normalizes the result. Use `t` from zero th
 
 Interpolates orientations at constant angular speed for a linearly changing `t` from zero to one.
 
+## Normalized
+
+`Quaternion Normalized()`
+
+Returns the rotation with unit length. A zero quaternion returns the identity rotation.
+
+## Dot
+
+`static float Dot(Quaternion a, Quaternion b)`
+
+Returns the dot product. For unit quaternions, 1 and -1 both mean the same orientation.
+
+## Angle
+
+`static float Angle(Quaternion a, Quaternion b)`
+
+Returns the smallest turn between two orientations in degrees, from zero to 180.
+
+## RotateTowards
+
+`static Quaternion RotateTowards(Quaternion from, Quaternion to, float maxDegreesDelta)`
+
+Turns `from` toward `to` by at most `maxDegreesDelta`, stopping at the target. A negative step does not turn it.
+
+## FromToRotation
+
+`static Quaternion FromToRotation(Vector3 from, Vector3 to)`
+
+Returns the shortest rotation that turns one direction into another. Opposite directions use an arbitrary perpendicular axis. A zero direction returns the identity rotation.
+
+## ToEulerAngles
+
+`Vector3 ToEulerAngles()`
+
+Returns XYZ angles in degrees, in the same order as `Euler`. Y is from -90 to 90. At either end Z is zero, because X and Z then turn around the same axis. Several sets of angles describe the same rotation, so the result can differ from the angles you started with. For the world angles of an object, use `transform.Rotation.ToEulerAngles()`.
+
+## ToAngleAxis
+
+`void ToAngleAxis(out float degrees, out Vector3 axis)`
+
+Returns the rotation as a turn from zero to 180 degrees around a unit axis. Without rotation the axis is `Vector3.Right`.
+
 ## Operators
 
 `static Quaternion operator *(Quaternion a, Quaternion b)`
@@ -129,4 +171,4 @@ Copies the stored components into the corresponding output parameters.
 
 ## See also
 
-[Transform](Transform.md) · [C# behaviours](../Scripting/Behaviours.md)
+[Vector3](Vector3.md) · [Matrix4x4](Matrix4x4.md) · [Transform](Transform.md) · [C# behaviours](../Scripting/Behaviours.md)

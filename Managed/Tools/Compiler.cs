@@ -56,7 +56,15 @@ public static class Compiler
 		if (Fields.Element(t) is Type e)
 			result["element"] = Shape(e);
 		if (Fields.Kind(t) == "vector")
-			result["axes"] = Node(t.GetProperties(BindingFlags.Instance | BindingFlags.Public).Select(p => p.Name));
+		{
+			var parts = Fields.Parts(t).ToArray();
+			result["axes"] = Node(parts.Select(p => p.Name));
+			result["integral"] = parts[0].PropertyType == typeof(int);
+		}
+		if (Fields.Kind(t) == "group")
+			result["parts"] = new JsonObject(Fields.Parts(t).Select(p => KeyValuePair.Create<string, JsonNode>(p.Name, Shape(p.PropertyType))));
+		if (Fields.Kind(t) == "curve")
+			result["choices"] = Node(Enum.GetNames<WrapMode>());
 		if (Fields.Kind(t) == "number")
 		{
 			result["integral"] = Type.GetTypeCode(t) <= TypeCode.UInt64;
@@ -66,7 +74,9 @@ public static class Compiler
 				result["max"] = JsonSerializer.SerializeToNode(t.GetField("MaxValue").GetValue(null), t);
 			}
 		}
-		if (t.IsValueType || t == typeof(string))
+		if (Fields.Kind(t) == "curve")
+			result["initial"] = Fields.Encode(AnimationCurve.Linear(0, 0, 1, 1), t);
+		else if (t.IsValueType || t == typeof(string))
 		{
 			result["initial"] = t == typeof(string) ? JsonValue.Create("") : Fields.Encode(Activator.CreateInstance(t), t);
 		}

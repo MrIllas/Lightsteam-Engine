@@ -80,19 +80,77 @@ Opaque black.
 
 Transparent black with all four channels at zero.
 
+## Yellow
+
+`static Color Yellow { get; }`
+
+Opaque yellow.
+
+## Cyan
+
+`static Color Cyan { get; }`
+
+Opaque cyan.
+
+## Magenta
+
+`static Color Magenta { get; }`
+
+Opaque magenta.
+
+## Gray
+
+`static Color Gray { get; }`
+
+Opaque gray with each color channel at 0.5.
+
 ## Lerp
 
 `static Color Lerp(Color a, Color b, float t)`
 
 Linearly blends each channel, including alpha, from `a` to `b`. Values of `t` outside zero through one extrapolate.
 
+## FromHsv
+
+`static Color FromHsv(float hue, float saturation, float value, float alpha = 1)`
+
+Creates a color from hue, saturation and value, each from zero to one. Hue wraps around: 0 is red, 1/3 is green and 2/3 is blue.
+
+## ToHsv
+
+`void ToHsv(out float hue, out float saturation, out float value)`
+
+Returns the hue, saturation and value of the color. Grays have a hue of zero.
+
+## FromHex
+
+`static Color FromHex(string hex)`
+
+Reads `#RRGGBB` or `#RRGGBBAA`. The `#` is optional. Any other text, including the short form `#RGB`, throws `ArgumentException`. Null throws `ArgumentNullException`.
+
+## ToHex
+
+`string ToHex()`
+
+Returns the color as `#RRGGBBAA`. Channels outside zero through one are clamped.
+
 ## Operators
+
+`static implicit operator Vector4(Color c)`
+
+`static implicit operator Color(Vector4 v)`
+
+`static Color operator *(Color a, float b)`
+
+`static Color operator *(float b, Color a)`
+
+`static Color operator *(Color a, Color b)`
 
 `static bool operator !=(Color left, Color right)`
 
 `static bool operator ==(Color left, Color right)`
 
-Equality compares stored components.
+Color and Vector4 convert to each other without a cast. A product multiplies every channel, including alpha. Equality compares stored components.
 
 ## ToString
 

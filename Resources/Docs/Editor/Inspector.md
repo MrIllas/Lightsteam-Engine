@@ -61,11 +61,25 @@ Supported types:
 
 - numbers, `bool`, `string` and enums
 - [Vector2](../API/Vector2.md), Vector3, Vector4, Quaternion and Color
+- [Vector2Int](../API/Vector2Int.md), Vector3Int, [Rect](../API/Rect.md) and [Bounds](../API/Bounds.md)
+- [AnimationCurve](../API/AnimationCurve.md)
 - [GameObject](../API/GameObject.md), components, colliders, joints and your own behaviours
 - assets: Resource, Mesh, Texture, Material, Shader and Prefab
 - one-dimensional arrays and `List<T>` of these
 
 Drag an object or asset onto a reference field, or use its picker. If an object has several colliders or joints, the picker lets you choose one.
+
+### Curves
+
+Click the preview of an [AnimationCurve](../API/AnimationCurve.md) field to edit it.
+
+| Action | Effect |
+| --- | --- |
+| Double-click an empty spot | Adds a key |
+| Drag a key | Moves it, up to the keys beside it |
+| Right-click a key | Deletes it |
+
+Click a key to type its time and value and to change its slopes. **Smooth** follows the neighbouring keys, **Flat** levels the curve there and **Delete key** removes it. **Before first key** and **After last key** choose the [wrap mode](../API/WrapMode.md). **Null** clears the field and **Create** starts a new curve.
 
 ### How values are saved
 

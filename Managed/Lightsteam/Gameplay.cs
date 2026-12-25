@@ -39,7 +39,7 @@ public readonly partial record struct Vector3(float X, float Y, float Z)
 	public static float Dot(Vector3 a, Vector3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
 	public static Vector3 Cross(Vector3 a, Vector3 b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
 }
-public readonly record struct Vector4(float X, float Y, float Z, float W);
+public readonly partial record struct Vector4(float X, float Y, float Z, float W);
 public readonly partial record struct Quaternion(float X, float Y, float Z, float W)
 {
 	public static Quaternion Identity => new(0, 0, 0, 1);

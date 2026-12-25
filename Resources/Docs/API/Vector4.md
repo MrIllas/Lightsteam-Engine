@@ -18,6 +18,8 @@ Shader.SetGlobalVector("windParameters", parameters);
 
 `Vector4(float X, float Y, float Z, float W)`
 
+`Vector4(Vector3 xyz, float w)`
+
 Creates the value from the components in the order shown.
 
 ## X
@@ -44,13 +46,59 @@ Z component.
 
 W component.
 
+## Zero
+
+`static Vector4 Zero { get; }`
+
+Vector (0, 0, 0, 0).
+
+## One
+
+`static Vector4 One { get; }`
+
+Vector (1, 1, 1, 1).
+
+## Length
+
+`float Length()`
+
+Returns the Euclidean magnitude over all four components.
+
+## Dot
+
+`static float Dot(Vector4 a, Vector4 b)`
+
+Returns the dot product.
+
+## Lerp
+
+`static Vector4 Lerp(Vector4 a, Vector4 b, float t)`
+
+Linearly blends from `a` to `b`. Values of `t` outside zero through one extrapolate.
+
 ## Operators
+
+`static explicit operator Vector4(Vector2 v)`
+
+`static explicit operator Vector4(Vector3 v)`
+
+`static Vector4 operator +(Vector4 a, Vector4 b)`
+
+`static Vector4 operator -(Vector4 a, Vector4 b)`
+
+`static Vector4 operator -(Vector4 a)`
+
+`static Vector4 operator *(Vector4 a, float b)`
+
+`static Vector4 operator *(float b, Vector4 a)`
+
+`static Vector4 operator /(Vector4 a, float b)`
 
 `static bool operator !=(Vector4 left, Vector4 right)`
 
 `static bool operator ==(Vector4 left, Vector4 right)`
 
-Equality compares stored components.
+Add or subtract corresponding components, negate a vector, or multiply or divide all components by a scalar. A cast from a smaller vector fills the missing components with zero. [Color](Color.md) converts without a cast. Equality compares stored components.
 
 ## ToString
 

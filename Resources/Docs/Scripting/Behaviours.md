@@ -122,11 +122,17 @@ Many names are the same as in Unity, but not all of them. The [API overview](API
 | MonoBehaviour | [Behaviour](../API/Behaviour.md). Callbacks are overrides, such as `public override void Update()`. |
 | `Time.timeScale` | [Time.Scale](../API/Time.md#scale) |
 | `SceneManager.LoadScene` | [Scene.Load](../API/Scene.md#load) |
+| `transform.eulerAngles` | [EulerAngles](../API/Transform.md#eulerangles) is local. World angles are `transform.Rotation.ToEulerAngles()`. |
+| `transform.Translate`, `transform.Rotate` | Without a [Space](../API/Space.md), [Translate](../API/Transform.md#translate) follows the world axes and [Rotate](../API/Transform.md#rotate) adds to the local Euler angles. |
+| `transform.lossyScale` | [WorldScale](../API/Transform.md#worldscale) |
+| `magnitude`, `sqrMagnitude` | [Length()](../API/Vector3.md#length) and [LengthSquared()](../API/Vector3.md#lengthsquared) |
+| `Mathf.Lerp`, `Vector3.Lerp` | They do not limit `t`. Use [Mathf.Clamp01](../API/Mathf.md#clamp01) first. |
+| `Color.HSVToRGB`, `ColorUtility` | [Color.FromHsv](../API/Color.md#fromhsv) and [Color.FromHex](../API/Color.md#fromhex) |
 | `OnGUI` | [OnDrawGameGizmos](Gizmos.md#game-gizmos) for text and simple buttons |
 | Coroutine, timer | Not available. Add up `Time.DeltaTime` in `Update`, or use `Destroy` with a delay. |
 | Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
 | Audio and sound | Not available |
-| Animation | Not available. Move objects from a script. |
+| Animation | Not available. Move objects from a script, for example along an [AnimationCurve](../API/AnimationCurve.md). |
 | UI toolkit | Not available |
 | Skybox and shadows | Not available |
 | Multiplayer networking | Not available |
