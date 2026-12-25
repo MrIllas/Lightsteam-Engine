@@ -141,22 +141,32 @@ namespace
 	fs::file_time_type ModifiedTime(const fs::path& root)
 	{
 		auto modified = fs::last_write_time(root / Projects::manifestFile);
-		const auto settings = root / "BuildSettings.json";
-		if (fs::is_regular_file(settings))
+		std::error_code error;
+		fs::recursive_directory_iterator next(root, fs::directory_options::skip_permission_denied, error);
+		const fs::recursive_directory_iterator end;
+		while (!error && next != end)
 		{
-			modified = std::max(modified, fs::last_write_time(settings));
-		}
-
-		const auto folder = root / "Assets";
-		if (fs::is_directory(folder))
-		{
-			for (const auto& file : fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied))
+			const auto& entry = *next;
+			const auto relative = entry.path().lexically_relative(root);
+			if (!relative.empty() && *relative.begin() != "..")
 			{
-				if (file.is_regular_file() && file.path().extension() != ".meta")
+				const auto& top = *relative.begin();
+				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" || top == "Builds" || top == ".git")
 				{
-					modified = std::max(modified, file.last_write_time());
+					std::error_code status;
+					if (entry.is_directory(status)) next.disable_recursion_pending();
+					next.increment(error);
+					continue;
+				}
+				std::error_code status;
+				if (entry.is_regular_file(status) && !status && relative != "imgui.ini" &&
+					relative != "Resources/config.xml" && entry.path().extension() != ".meta")
+				{
+					const auto stamp = entry.last_write_time(status);
+					if (!status) modified = std::max(modified, stamp);
 				}
 			}
+			next.increment(error);
 		}
 		return modified;
 	}

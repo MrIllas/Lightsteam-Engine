@@ -7,6 +7,10 @@
 
 struct SDL_Window;
 struct ImFont;
+namespace pugi
+{
+	class xml_node;
+}
 
 class ProjectWindow
 {
@@ -15,8 +19,17 @@ public:
 
 	void Draw();
 	const std::string& OpenedName() const { return opened; }
+	void LoadSorting(const pugi::xml_node& settings);
+	void SaveSorting(pugi::xml_node settings) const;
 
 private:
+	enum class SortColumn
+	{
+		Name,
+		Version,
+		Date
+	};
+
 	enum class Action
 	{
 		None,
@@ -35,6 +48,7 @@ private:
 	void RequestEdit(int index);
 	void Edit(const std::filesystem::path& directory);
 	void DrawProjects();
+	void DrawHeader();
 	void DrawRow(int index);
 	void Actions();
 	void Show(Action action);
@@ -55,6 +69,8 @@ private:
 	std::future<std::string> browser;
 	std::string opened;
 	std::string error;
+	SortColumn sortColumn = SortColumn::Date;
+	bool sortAscending = false;
 
 	Action pending = Action::None;
 	std::string name;

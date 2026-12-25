@@ -19,6 +19,7 @@ namespace
 		SDL_Window* window = nullptr;
 		WindowPlacement placement{1152, 800};
 		std::filesystem::path settings;
+		pugi::xml_document config;
 
 		void LoadPlacement()
 		{
@@ -30,24 +31,25 @@ namespace
 			}
 			settings = Projects::FromUtf8(directory) / "ProjectManager.xml";
 			SDL_free(directory);
-			pugi::xml_document xml;
-			const auto result = xml.load_file(settings.c_str());
+			const auto result = config.load_file(settings.c_str());
 			if (result.status == pugi::status_file_not_found) return;
-			if (!result || !xml.child("Window"))
+			if (!result || !config.child("Window"))
 			{
 				SDL_Log("Cannot read ProjectManager.xml: %s", result ? "missing Window" : result.description());
+				config.reset();
 				settings.clear();
 				return;
 			}
-			placement.Load(xml.child("Window"), 760, 440);
+			placement.Load(config.child("Window"), 760, 440);
 		}
 
-		void SavePlacement()
+		void SaveSettings(const ProjectWindow& projects)
 		{
 			if (settings.empty()) return;
 			placement.Capture(window);
 			pugi::xml_document xml;
 			placement.Save(xml.append_child("Window"));
+			projects.SaveSorting(xml.append_child("Sorting"));
 			try
 			{
 				std::ostringstream data;
@@ -132,6 +134,7 @@ std::string Projects::LaunchEditor()
 	Launcher launcher;
 	launcher.Initialize();
 	ProjectWindow projects(launcher.window);
+	projects.LoadSorting(launcher.config.child("Sorting"));
 
 	while (launcher.PollEvents())
 	{
@@ -155,6 +158,6 @@ std::string Projects::LaunchEditor()
 		}
 	}
 
-	launcher.SavePlacement();
+	launcher.SaveSettings(projects);
 	return projects.OpenedName();
 }

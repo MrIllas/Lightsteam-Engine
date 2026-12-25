@@ -6,12 +6,15 @@
 #include "ProjectCreation.h"
 #include "ProjectRecycle.h"
 #include "imgui.h"
+#include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
+#include "External/PugiXml/src/pugixml.hpp"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <memory>
+#include <numeric>
 
 namespace fs = std::filesystem;
 
@@ -144,6 +147,48 @@ namespace
 		return buffer;
 	}
 
+	std::vector<unsigned> VersionParts(const std::string& version)
+	{
+		std::vector<unsigned> parts;
+		size_t start = 0;
+		while (start <= version.size())
+		{
+			const auto end = version.find('.', start);
+			const auto part = version.substr(start, end == std::string::npos ? end : end - start);
+			if (part.empty() || part.find_first_not_of("0123456789") != std::string::npos)
+			{
+				return {};
+			}
+			unsigned value = 0;
+			for (const char digit : part)
+			{
+				value = value * 10 + unsigned(digit - '0');
+			}
+			parts.push_back(value);
+			if (end == std::string::npos) break;
+			start = end + 1;
+		}
+		return parts;
+	}
+
+	int CompareVersions(const std::string& left, const std::string& right)
+	{
+		const auto first = VersionParts(left);
+		const auto second = VersionParts(right);
+		if (first.empty() || second.empty())
+		{
+			const int result = _stricmp(left.c_str(), right.c_str());
+			return result < 0 ? -1 : result > 0 ? 1 : 0;
+		}
+		for (size_t i = 0; i < std::max(first.size(), second.size()); ++i)
+		{
+			const unsigned a = i < first.size() ? first[i] : 0;
+			const unsigned b = i < second.size() ? second[i] : 0;
+			if (a != b) return a < b ? -1 : 1;
+		}
+		return 0;
+	}
+
 	using Selection = std::promise<std::string>;
 
 	void SDLCALL BrowserResult(void* data, const char* const* files, int)
@@ -185,6 +230,24 @@ ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
 	{
 		error = failure.what();
 	}
+}
+
+void ProjectWindow::LoadSorting(const pugi::xml_node& settings)
+{
+	if (!settings) return;
+	const int column = settings.attribute("column").as_int(static_cast<int>(SortColumn::Date));
+	sortColumn = column == static_cast<int>(SortColumn::Name) ? SortColumn::Name
+		: column == static_cast<int>(SortColumn::Version) ? SortColumn::Version
+		: SortColumn::Date;
+	sortAscending = settings.attribute("ascending").as_bool(false);
+}
+
+void ProjectWindow::SaveSorting(pugi::xml_node settings) const
+{
+	if (!settings.attribute("column")) settings.append_attribute("column");
+	if (!settings.attribute("ascending")) settings.append_attribute("ascending");
+	settings.attribute("column") = static_cast<int>(sortColumn);
+	settings.attribute("ascending") = sortAscending;
 }
 
 void ProjectWindow::Browse(bool importing)
@@ -637,6 +700,72 @@ void ProjectWindow::DrawRow(int index)
 	}
 }
 
+void ProjectWindow::DrawHeader()
+{
+	const auto start = ImGui::GetCursorScreenPos();
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float right = start.x + width - 16;
+	const float dateWidth = ImGui::CalcTextSize("0000-00-00 00:00:00").x;
+	const float dateLeft = right - dateWidth;
+	const float versionWidth = ImMax(96.f, ImGui::CalcTextSize("Version").x + 30.f);
+	const float versionLeft = dateLeft - 24 - versionWidth;
+	const float nameLeft = start.x + 86;
+	const float height = 28;
+	ImFont* font = bold ? bold : ImGui::GetFont();
+	const float fontSize = bold ? 15.f : ImGui::GetFontSize();
+	auto* draw = ImGui::GetWindowDrawList();
+	const struct Column
+	{
+		SortColumn column;
+		const char* label;
+		float left;
+		float right;
+	} columns[] = {
+		{SortColumn::Name, "Name", nameLeft, versionLeft - 8},
+		{SortColumn::Version, "Version", versionLeft, dateLeft - 10},
+		{SortColumn::Date, "Date", dateLeft, right},
+	};
+	for (const auto& column : columns)
+	{
+		ImGui::SetCursorScreenPos({column.left, start.y});
+		ImGui::PushID(static_cast<int>(column.column));
+		const bool pressed = ImGui::InvisibleButton("##sort", {ImMax(1.f, column.right - column.left), height});
+		ImGui::PopID();
+		const bool active = sortColumn == column.column;
+		const bool hovered = ImGui::IsItemHovered();
+		const ImU32 color = hovered ? IM_COL32(242, 244, 248, 255) : normal;
+		const auto labelSize = font->CalcTextSizeA(fontSize, FLT_MAX, 0.f, column.label);
+		const ImVec2 labelPos(column.left, start.y + (height - labelSize.y) * .5f);
+		draw->AddText(font, fontSize, labelPos, color, column.label);
+		if (active)
+		{
+			const float arrowScale = .75f;
+			const float arrowSize = ImGui::GetFontSize() * arrowScale;
+			const ImVec2 arrowPos(labelPos.x + labelSize.x + 6, start.y + (height - arrowSize) * .5f);
+			ImGui::RenderArrow(draw, arrowPos, color, sortAscending ? ImGuiDir_Up : ImGuiDir_Down, arrowScale);
+		}
+		if (pressed)
+		{
+			if (sortColumn == column.column)
+			{
+				sortAscending = !sortAscending;
+			}
+			else
+			{
+				sortColumn = column.column;
+				sortAscending = true;
+			}
+		}
+		ImGui::SetItemTooltip("Sort by %s", column.label);
+	}
+	const auto separator = IM_COL32(76, 79, 86, 255);
+	draw->AddLine({versionLeft - 6, start.y + 6}, {versionLeft - 6, start.y + height - 6}, separator);
+	draw->AddLine({dateLeft - 6, start.y + 6}, {dateLeft - 6, start.y + height - 6}, separator);
+	const float dividerY = start.y + height + 2;
+	draw->AddLine({start.x, dividerY}, {start.x + width - 16, dividerY}, separator);
+	ImGui::SetCursorScreenPos({start.x, dividerY + 6});
+}
+
 void ProjectWindow::DrawProjects()
 {
 	if (entries.empty())
@@ -649,9 +778,34 @@ void ProjectWindow::DrawProjects()
 		return;
 	}
 
-	for (int i = 0; i < int(entries.size()); ++i)
+	DrawHeader();
+	std::vector<int> order(entries.size());
+	std::iota(order.begin(), order.end(), 0);
+	const auto compare = [&](int left, int right)
 	{
-		DrawRow(i);
+		switch (sortColumn)
+		{
+			case SortColumn::Name:
+			{
+				const int result = _stricmp(entries[left].name.c_str(), entries[right].name.c_str());
+				return result < 0 ? -1 : result > 0 ? 1 : 0;
+			}
+			case SortColumn::Version:
+				return CompareVersions(entries[left].version, entries[right].version);
+			case SortColumn::Date:
+				if (entries[left].modified == entries[right].modified) return 0;
+				return entries[left].modified < entries[right].modified ? -1 : 1;
+		}
+		return 0;
+	};
+	std::stable_sort(order.begin(), order.end(), [&](int left, int right)
+	{
+		const int result = compare(left, right);
+		return sortAscending ? result < 0 : result > 0;
+	});
+	for (const int index : order)
+	{
+		DrawRow(index);
 	}
 	scrollToSelection = false;
 }
@@ -731,6 +885,9 @@ void ProjectWindow::Draw()
 	{
 		draw->AddText(bold, 21, top + ImVec2(0, 5), normal, "Lightsteam");
 	}
+	const auto version = "v" + Projects::EngineVersion();
+	const auto versionPos = ImVec2(top.x + 164, viewport->Pos.y + (48 - ImGui::GetTextLineHeight()) * .5f + 5.f);
+	draw->AddText(versionPos, muted, version.c_str());
 
 	ImGui::SetCursorPosY(56);
 	ImGui::BeginDisabled(browser.valid());
@@ -761,16 +918,14 @@ void ProjectWindow::Draw()
 	ImGui::PopStyleVar(2);
 	ImGui::EndDisabled();
 
-	const auto version = "Lightsteam Engine " + Projects::EngineVersion();
-	const float versionLeft = viewport->Pos.x + viewport->Size.x - ImGui::CalcTextSize(version.c_str()).x - 12;
 	const float footer = viewport->Pos.y + viewport->Size.y - 24;
-	draw->AddText({versionLeft, footer}, muted, version.c_str());
+	const float footerRight = viewport->Pos.x + viewport->Size.x - 12;
 	if (!error.empty() && pending == Action::None)
 	{
-		draw->PushClipRect({top.x, footer}, {versionLeft - 12, footer + 24}, true);
+		draw->PushClipRect({top.x, footer}, {footerRight, footer + 24}, true);
 		draw->AddText({top.x, footer}, warning, error.c_str());
 		draw->PopClipRect();
-		if (ImGui::IsMouseHoveringRect({top.x, footer}, {versionLeft - 12, footer + 24}))
+		if (ImGui::IsMouseHoveringRect({top.x, footer}, {footerRight, footer + 24}))
 		{
 			ImGui::SetTooltip("%s", error.c_str());
 		}
