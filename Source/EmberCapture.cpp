@@ -475,7 +475,7 @@ struct EmberCapture
 				if (!userView && !view.selected.empty())
 				{
 					inspector->previewObject = Scripts::Find(editor.app->scene->Authored(), view.selected);
-					if (!inspector->previewObject) throw std::runtime_error("The inspected object no longer exists.");
+					if (!inspector->previewObject) throw std::runtime_error("The inspected node no longer exists.");
 				}
 				copy = std::move(inspector);
 				break;

@@ -632,7 +632,7 @@ int EmberWorkerMain()
 				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
-					{"objects", Scripts::Snapshot(SceneProperties::Instance()->root)}};
+					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = Data::object();
 				const auto& drawings = Scripts::CaptureGameDrawings();

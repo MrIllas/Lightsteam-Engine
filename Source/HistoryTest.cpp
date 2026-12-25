@@ -159,7 +159,7 @@ void HistoryTest(Application& app)
 	chat.id = 77;
 	chat.title = "Test";
 	chat.turns.emplace_back();
-	Ember::Step step{"rename_object"};
+	Ember::Step step{"rename_node"};
 	h.Task(chat, step, true);
 	find()->name = "Hero";
 	h.Task(chat, step, false);

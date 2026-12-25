@@ -13,6 +13,8 @@ public:
 	void Connect(Ember::Optimizer& optimizer, const Ember::Vault& vault, std::function<std::string()> scenePath);
 	void Draw(ModuleAI& ai);
 
+	std::function<void(const std::string& path)> openLog;
+
 private:
 	struct TypedRequest
 	{
@@ -41,6 +43,7 @@ private:
 	void DrawChanges(size_t candidate);
 	void DrawScores(size_t candidate);
 	void DrawRun(size_t candidate, size_t task, size_t run);
+	void DrawReasons(const Ember::PracticeRun& run);
 	void DrawApply(size_t candidate);
 
 	Ember::Optimizer* optimizer = nullptr;
@@ -55,6 +58,7 @@ private:
 	std::vector<Ember::TrialTask> bundled;
 	std::set<size_t> chosenBundled;
 	int suggestions = 3;
+	int repeats = 2;
 	float millionTokens = 4;
 	float costLimit = 5;
 	bool loaded = false;

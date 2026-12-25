@@ -194,11 +194,13 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 	return tab;
 }
 
-void WindowCodeEditor::OpenDocument(const std::string& path)
+void WindowCodeEditor::OpenDocument(const std::string& path, bool reading)
 {
 	try
 	{
-		Focus(path, DocumentTab(path));
+		auto& tab = DocumentTab(path);
+		if (reading) tab.view = Tab::View::Preview;
+		Focus(path, tab);
 	}
 	catch (const std::exception& e)
 	{

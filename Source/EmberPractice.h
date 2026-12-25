@@ -9,17 +9,18 @@
 // Scores of a self-optimization run and the rules that decide which harness wins.
 namespace Ember
 {
-	inline constexpr int practiceRepeats = 2; // Runs of each request with each harness.
-	inline constexpr size_t fewestRequests = 6;
+	size_t HeldBackCount(size_t requests); // A third, at least one. A single request is only practised.
 
 	struct PracticeRun
 	{
 		TrialResult result;
-		std::optional<double> score; // 0 to 100, given by Ember.
-		std::string reason;
-		std::optional<double> userScore; // Always replaces Ember's score.
+		// 0 to 100. Only bundled tasks have automatic checks.
+		std::optional<double> checkScore, aiScore;
+		std::string checkReason, aiReason;
+		std::optional<double> userScore; // Always replaces the other two.
+		std::string log; // Path in the project. Empty until the run ends.
 
-		std::optional<double> Score() const { return userScore ? userScore : score; }
+		std::optional<double> Score() const;
 	};
 
 	struct PracticeTask
@@ -52,7 +53,8 @@ namespace Ember
 		std::vector<PracticeTask> tasks;
 		std::vector<HarnessCandidate> candidates; // The first one is the harness in use at the start.
 
-		void HoldBack(std::mt19937& random); // A third of the requests, at least two.
+		void HoldBack(std::mt19937& random);
+		bool HoldsBack() const; // False for a single request, which nothing can confirm.
 		HarnessComparison Compare(size_t base, size_t candidate, bool heldBack) const;
 		std::optional<double> Average(size_t candidate, size_t task) const;
 		size_t Best() const; // Best in practice. 0 when nothing beats the current harness.
@@ -65,7 +67,7 @@ namespace Ember
 	// Valid and short folder names for the requests, in the same order and all different.
 	std::vector<std::string> RequestFolders(const std::vector<PracticeTask>& tasks);
 
-	// Facts the model cannot argue with. Bundled tasks need nothing else, other requests also get a judge.
+	// Facts the AI evaluator cannot argue with. Nothing for requests without automatic checks.
 	std::optional<double> MeasuredScore(const TrialTask& task, const TrialResult& result, std::string& reason);
 	double LimitScore(double score, const TrialResult& result); // 40 at most when something measurably failed.
 }

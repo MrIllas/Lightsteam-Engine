@@ -115,5 +115,8 @@ namespace Ember
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);
 	std::string ApiSignature(const Json& type, const Json& member);
+	// Accept older plans before checking command permissions and arguments.
+	std::string NodeAction(std::string action);
+	void NormalizeNodeArgument(Json& args);
 	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected = nullptr);
 }

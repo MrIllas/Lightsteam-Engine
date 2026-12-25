@@ -99,6 +99,12 @@ namespace Ember
 			{{"type", "object"}, {"required", {"title", "items", "next", "message", "notes"}}, {"properties", {{"title", {{"type", "string"}}}, {"items", {{"type", "array"}, {"items", item}}}, {"next", {{"type", "string"}, {"enum", {"continue", "ask", "finish"}}}}, {"message", {{"type", "string"}}}, {"notes", {{"type", "string"}}}}}}};
 	}
 
+	void Turn::KeepProgress()
+	{
+		AddProgress(*this, messages.assistant);
+		messages.assistant.clear();
+	}
+
 	size_t Checklist::Done() const
 	{
 		return std::ranges::count(items, "done", &Objective::status);
@@ -270,11 +276,15 @@ namespace Ember
 		chat.task = std::move(next);
 		if (more)
 		{
+			turn.KeepProgress();
 			AddProgress(turn, message);
-			turn.messages.assistant.clear();
 		}
 		else
 		{
+			if (turn.messages.assistant != message)
+			{
+				turn.KeepProgress();
+			}
 			turn.messages.assistant = message;
 			if (action == "finish") Archive(chat, Checklist::Complete);
 			else chat.task->SetState(Checklist::Waiting, "Waiting for your answer");
@@ -516,7 +526,7 @@ namespace Ember
 						auto key = op + "\n" + step.objective + "\n" + step.args.dump();
 						if (!latestReads.insert(std::move(key)).second) continue;
 					}
-					if (!chat.task && (op == "transform" || op == "rename_object" || op == "bind_asset" || op == "set_active"))
+					if (!chat.task && (op == "transform" || op == "rename_node" || op == "bind_asset" || op == "set_active"))
 					{
 						++confirmations;
 						if (confirmations > 8)

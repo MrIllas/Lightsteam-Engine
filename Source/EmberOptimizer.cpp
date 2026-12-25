@@ -1,5 +1,7 @@
 #include "EmberOptimizer.h"
+#include "EmberPracticeLog.h"
 #include "EmberPracticePrompts.h"
+#include "GameConfig.h"
 #include <algorithm>
 #include <ctime>
 #include <format>
@@ -14,11 +16,6 @@ namespace Ember
 		constexpr int attemptLimit = 3;
 		constexpr size_t parallelRuns = 2; // Cloud providers. A local server answers one request at a time.
 		constexpr size_t defaultTraceBytes = 96000, smallestTraceBytes = 12000, largestTraceBytes = 160000;
-
-		size_t HeldBackCount(size_t requests)
-		{
-			return std::max<size_t>(2, requests / 3);
-		}
 
 		bool Ready(const auto& result)
 		{
@@ -46,10 +43,10 @@ namespace Ember
 	PracticeEstimate EstimatePractice(const OptimizerOptions& options)
 	{
 		PracticeEstimate estimate;
-		if (options.tasks.size() < fewestRequests) return estimate;
+		if (options.tasks.empty()) return estimate;
 		const auto heldBack = HeldBackCount(options.tasks.size());
 		const auto practice = options.tasks.size() - heldBack;
-		estimate.runs = int(practiceRepeats * (practice * (1 + options.suggestions) + heldBack * 2));
+		estimate.runs = int(options.repeats * (practice * (1 + options.suggestions) + heldBack * 2));
 		estimate.tokens = estimate.runs * options.tokensPerRun;
 		if (options.costPerRun) estimate.cost = estimate.runs * *options.costPerRun;
 		return estimate;
@@ -69,7 +66,8 @@ namespace Ember
 	{
 		if (Running()) return "Ember is already practising.";
 		if (!ai.IsEnabled()) return "Enable Ember first.";
-		if (next.tasks.size() < fewestRequests) return std::format("Choose at least {} requests.", fewestRequests);
+		if (next.tasks.empty()) return "Choose at least one request.";
+		if (next.repeats < 1 || next.suggestions < 1) return "Choose at least one try and one change.";
 		const auto& profiles = ai.Profiles();
 		const auto target = std::ranges::find(profiles, next.profile, &Profile::id);
 		const auto coach = std::ranges::find(profiles, next.judge, &Profile::id);
@@ -233,12 +231,12 @@ namespace Ember
 	{
 		auto& runs = report.candidates[candidate].runs;
 		// Alternating the requests spreads provider changes over all of them.
-		for (size_t run = 0; run < practiceRepeats; ++run)
+		for (size_t run = 0; run < size_t(options.repeats); ++run)
 		{
 			for (size_t task = 0; task < report.tasks.size(); ++task)
 			{
 				if (report.tasks[task].heldBack != heldBack || !report.tasks[task].skipped.empty()) continue;
-				runs[task].resize(practiceRepeats);
+				runs[task].resize(options.repeats);
 				waiting.push_back({candidate, task, run});
 			}
 		}
@@ -273,7 +271,7 @@ namespace Ember
 
 	int Optimizer::ReservedRuns() const
 	{
-		return phase == Phase::FinalTest ? 0 : int(report.Usable(true)) * practiceRepeats * 2;
+		return phase == Phase::FinalTest ? 0 : int(report.Usable(true)) * options.repeats * 2;
 	}
 
 	void Optimizer::Dispatch()
@@ -340,6 +338,10 @@ namespace Ember
 		spent.Add(total);
 		ai.AddUsage(result.usage);
 		KeepFiles(item, result);
+		auto& run = RunOf(item);
+		run.checkReason.clear();
+		run.checkScore = result.status == TrialResult::Finished ? MeasuredScore(report.tasks[item.task].task, result, run.checkReason) : std::nullopt;
+		SaveLog(item, result);
 		if (stopping || !report.tasks[item.task].skipped.empty()) return;
 		if (result.status == TrialResult::Stopped)
 		{
@@ -359,15 +361,7 @@ namespace Ember
 		}
 		measured.Add(total);
 		++measuredRuns;
-		auto& run = RunOf(item);
 		run.result = std::move(result);
-		run.reason.clear();
-		if (const auto score = MeasuredScore(report.tasks[item.task].task, run.result, run.reason))
-		{
-			run.score = score;
-			++finishedRuns;
-			return;
-		}
 		unjudged.push_back({item.candidate, item.task, item.run});
 	}
 
@@ -428,8 +422,12 @@ namespace Ember
 			try
 			{
 				const auto judgement = ReadJudgement(reply);
-				run.score = LimitScore(judgement.score, run.result);
-				run.reason = judgement.reason;
+				run.aiScore = LimitScore(judgement.score, run.result);
+				run.aiReason = judgement.reason;
+				if (*run.aiScore < judgement.score)
+				{
+					run.aiReason += std::format("\nThe AI gave {:.0f}. The engine lowered it to {:.0f} because of the problems below.", judgement.score, *run.aiScore);
+				}
 			}
 			catch (const std::exception& e)
 			{
@@ -438,8 +436,9 @@ namespace Ember
 					unjudged.push_front(entry.item);
 					continue;
 				}
-				run.reason = std::string("Not scored. ") + e.what() + " You can enter a score.";
+				run.aiReason = std::string("Not scored. ") + e.what() + " This run does not count until you enter a score.";
 			}
+			SaveLog(entry.item, run.result);
 			++finishedRuns;
 		}
 	}
@@ -476,7 +475,7 @@ namespace Ember
 
 	void Optimizer::NextSuggestion()
 	{
-		const int runs = int(report.Usable(false)) * practiceRepeats + ReservedRuns();
+		const int runs = int(report.Usable(false)) * options.repeats + ReservedRuns();
 		if (!limited && suggestionsUsed < options.suggestions && Affordable(runs))
 		{
 			phase = Phase::Suggesting;
@@ -560,10 +559,38 @@ namespace Ember
 		return text + "Found a better harness. Review it before applying.";
 	}
 
+	std::string Optimizer::RunName(const Item& item) const
+	{
+		return std::format("{} run {}", item.candidate ? std::format("Suggestion {}", item.candidate) : std::string("Current"), item.run + 1);
+	}
+
+	std::string Optimizer::RunFolder(const Item& item) const
+	{
+		return session + "/" + requestFolders[item.task];
+	}
+
+	// Practice editors work in copies made before the first run, so none of them can read it.
+	void Optimizer::SaveLog(const Item& item, const TrialResult& result)
+	{
+		auto& run = RunOf(item);
+		// Next to the folder of the run, which must not exist before its files are published.
+		const auto path = std::format("{}/{}/{} log.md", PracticeFiles::folder, RunFolder(item), RunName(item));
+		try
+		{
+			const auto file = setup.project / Native(path);
+			fs::create_directories(file.parent_path());
+			GameFiles::Replace(file, PracticeLog(report.tasks[item.task].task, RunName(item), result, run));
+			run.log = path;
+		}
+		catch (const std::exception& e)
+		{
+			savedNotes += path + " could not be saved. " + e.what() + "\n";
+		}
+	}
+
 	void Optimizer::KeepFiles(const Item& item, const TrialResult& result)
 	{
-		const auto name = std::format("{}/{}/{} run {}", session, requestFolders[item.task],
-			item.candidate ? std::format("Suggestion {}", item.candidate) : std::string("Current"), item.run + 1);
+		const auto name = RunFolder(item) + "/" + RunName(item);
 		if (!result.filesError.empty()) savedNotes += name + " could not be saved. " + result.filesError + "\n";
 		if (result.files.empty()) return;
 		auto digits = session;

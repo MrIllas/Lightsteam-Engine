@@ -15,6 +15,7 @@ namespace
 {
 	constexpr uint64_t typicalTokens = 72000; // Median of a normal editor request.
 	constexpr int listRows = 8;
+	constexpr int mostTries = 20;
 
 	void Wrapped(const std::string& text)
 	{
@@ -127,10 +128,6 @@ void EmberOptimizerPanel::Load(const ModuleAI& ai)
 		error = "The bundled tasks could not be loaded. Reinstall or rebuild the engine.";
 	}
 	chosenBundled.clear();
-	for (size_t i = 0; i < bundled.size(); ++i)
-	{
-		chosenBundled.insert(i);
-	}
 	if (!FindProfile(ai, profile)) profile = ai.Active() ? ai.Active()->id : "";
 	if (!FindProfile(ai, judge)) judge = profile;
 }
@@ -205,7 +202,7 @@ void EmberOptimizerPanel::DrawSetup(ModuleAI& ai)
 	if (DrawProfile(ai, "Model to improve", profile) && same) judge = profile;
 	DrawProfile(ai, "Model that suggests changes and scores results", judge);
 	ImGui::Spacing();
-	Wrapped(std::format("Requests to practise ({} chosen, at least {})", Chosen(), fewestRequests));
+	Wrapped(std::format("Requests to practise ({} chosen)", Chosen()));
 	DrawChats();
 	DrawTyped();
 	DrawBundled();
@@ -295,7 +292,13 @@ void EmberOptimizerPanel::DrawLimits(const ModuleAI& ai)
 {
 	ImGui::Spacing();
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
-	ImGui::SliderInt("Changes to try", &suggestions, 1, 5, "%d", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::InputInt("Tries per request", &repeats);
+	ImGui::SetItemTooltip("How often Ember repeats each request with each version of its instructions. More tries give steadier scores and cost more.");
+	repeats = std::clamp(repeats, 1, mostTries);
+	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+	ImGui::InputInt("Changes to try", &suggestions);
+	ImGui::SetItemTooltip("How many different improvements Ember tests, one after another.");
+	suggestions = std::clamp(suggestions, 1, mostTries);
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 	ImGui::InputFloat("Token limit (millions)", &millionTokens, 0, 0, "%.1f");
 	millionTokens = std::clamp(millionTokens, .1f, 1000.f);
@@ -326,6 +329,7 @@ OptimizerOptions EmberOptimizerPanel::BuildOptions(const ModuleAI& ai) const
 	options.profile = profile;
 	options.judge = judge;
 	options.suggestions = suggestions;
+	options.repeats = repeats;
 	options.tokenLimit = uint64_t(double(millionTokens) * 1e6);
 	options.tasks.resize(Chosen());
 
@@ -419,7 +423,7 @@ void EmberOptimizerPanel::Start(ModuleAI& ai)
 void EmberOptimizerPanel::DrawStart(ModuleAI& ai)
 {
 	Colored(PrivacyWarning(ai), EditorTheme::Warning);
-	ImGui::BeginDisabled(Chosen() < fewestRequests || !ai.IsEnabled() || !FindProfile(ai, profile) || !FindProfile(ai, judge));
+	ImGui::BeginDisabled(!Chosen() || !ai.IsEnabled() || !FindProfile(ai, profile) || !FindProfile(ai, judge));
 	if (ImGui::Button("Start practice")) Start(ai);
 	ImGui::EndDisabled();
 	ImGui::SameLine();
@@ -457,6 +461,7 @@ void EmberOptimizerPanel::DrawResults()
 		{
 			Colored("Low confidence: fewer than 12 usable requests, or fewer than 3 of your own.", EditorTheme::Warning);
 		}
+		if (!report.HoldsBack()) Colored("One request cannot be confirmed on another one. An improvement may only help this request.", EditorTheme::Warning);
 		if (!optimizer->SavedFolder().empty())
 		{
 			Wrapped("Everything Ember made is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
@@ -519,7 +524,7 @@ void EmberOptimizerPanel::DrawChanges(size_t candidate)
 void EmberOptimizerPanel::DrawScores(size_t candidate)
 {
 	const auto& report = optimizer->Report();
-	ImGui::TextDisabled("Open a request to see what Ember did. Change a score if you disagree.");
+	ImGui::TextDisabled("Open a request to see both scores, their reasons and the log of each run. Change the score if you disagree.");
 	for (size_t task = 0; task < report.tasks.size(); ++task)
 	{
 		const auto& item = report.tasks[task];
@@ -564,37 +569,35 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 		int score = int(run.Score().value_or(0) + .5);
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
 		if (ImGui::InputInt("Score", &score, 0)) optimizer->SetScore(candidate, task, index, score);
-		ImGui::SetItemTooltip("0 to 100. Your score replaces Ember's.");
+		ImGui::SetItemTooltip("0 to 100. The average of the automatic checks and the AI evaluator. Your score replaces it.");
 		if (run.userScore)
 		{
 			ImGui::SameLine();
-			if (ImGui::SmallButton("Use Ember's score")) optimizer->SetScore(candidate, task, index, {});
-			ImGui::SetItemTooltip("Ember's score: %s", ScoreLabel(run.score).c_str());
+			if (ImGui::SmallButton("Remove my score")) optimizer->SetScore(candidate, task, index, {});
 		}
-		DrawText("Reason", run.reason);
-		for (const auto& failure : run.result.failures)
-		{
-			Colored(failure, EditorTheme::Warning);
-		}
+		DrawReasons(run);
 		DrawText("Answer", run.result.answer);
-		if (ImGui::TreeNode("What Ember did"))
-		{
-			DrawText("Scene", run.result.sceneChanges);
-			DrawText("Files", run.result.fileChanges);
-			for (const auto& step : run.result.steps)
-			{
-				const bool failed = step.at("failed");
-				const auto action = step.at("action").get<std::string>() + "  " + step.at("args").dump(-1, ' ', false, Json::error_handler_t::replace).substr(0, 300);
-				if (failed) Colored(action, EditorTheme::Error);
-				else Wrapped(action);
-				ImGui::SetItemTooltip("%s", step.at("result").get<std::string>().substr(0, 2000).c_str());
-			}
-			ImGui::TextDisabled("%s tokens, %d model requests, %s", TokenCount(run.result.Total().total).c_str(), run.result.requests,
-				FormatDuration(run.result.elapsedMs / 1000).c_str());
-			ImGui::TreePop();
-		}
+	}
+	if (!run.log.empty())
+	{
+		if (ImGui::Button("Log")) openLog(run.log);
+		ImGui::SetItemTooltip("Opens everything Ember did in this run in the Code Editor.\n%s", run.log.c_str());
 	}
 	ImGui::PopID();
+}
+
+void EmberOptimizerPanel::DrawReasons(const PracticeRun& run)
+{
+	if (run.checkScore) DrawText(("Automatic checks: " + ScoreLabel(run.checkScore)).c_str(), run.checkReason);
+	else ImGui::TextDisabled("Automatic checks: none for this request");
+	const bool waiting = run.aiReason.empty();
+	DrawText(("AI evaluator: " + ScoreLabel(run.aiScore)).c_str(), waiting ? "No score yet." : run.aiReason);
+	if (run.result.failures.empty()) return;
+	ImGui::TextDisabled("Problems during the run");
+	for (const auto& failure : run.result.failures)
+	{
+		Colored(failure, EditorTheme::Warning);
+	}
 }
 
 void EmberOptimizerPanel::DrawApply(size_t candidate)

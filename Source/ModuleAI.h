@@ -103,6 +103,7 @@ public:
 
 	Ember::Job Test(const Ember::Profile& draft, const std::string& newKey = {}, bool clearKey = false);
 	Ember::Job Discover(const Ember::Profile& profile);
+	Ember::Job FetchPlanUsage(const Ember::Profile& profile);
 	Ember::Job Generate(Ember::Request request);
 	Ember::Job Generate(Ember::Request request, const Ember::Profile& profile);
 
@@ -111,6 +112,7 @@ private:
 	{
 		Generation,
 		ConnectionTest,
+		PlanUsage,
 		Discovery
 	};
 	struct Settings

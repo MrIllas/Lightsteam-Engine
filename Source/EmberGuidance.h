@@ -5,6 +5,7 @@
 namespace Ember
 {
 	// Small models assume Unity unless every prompt says how Lightsteam scripts differ.
+	extern const std::string_view nodeGuide;
 	extern const std::string_view engineGuide;
 	extern const std::string_view projectGuide;
 

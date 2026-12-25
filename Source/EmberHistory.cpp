@@ -32,6 +32,10 @@ namespace Ember
 					if (s.compilationFailed) steps.back()["compilationFailed"] = true;
 					if (s.checkFailed) steps.back()["checkFailed"] = true;
 				}
+				for (const auto& split : t.activityBreaks)
+				{
+					steps.at(split.firstStep)["progressEnd"] = split.progressEnd;
+				}
 				Json row = {{"selectedObject", t.selectedObject}, {"scene", t.scenePath}, {"user", t.messages.user}, {"assistant", t.messages.assistant}, {"error", t.error},
 					{"sent", t.sent}, {"elapsed", t.elapsedMs}, {"modelName", t.modelName}, {"effort", t.effort},
 					{"attached", t.attached}, {"generated", t.generated}, {"required", t.plan.required}, {"steps", steps},
@@ -177,6 +181,12 @@ namespace Ember
 					s.checkFailed = item.value("checkFailed", false);
 					s.state = item.at("state") == Step::Done ? Step::Done : item.at("state") == Step::Failed ? Step::Failed
 																											 : Step::Skipped;
+					const size_t end = item.value("progressEnd", size_t{});
+					const size_t start = t.activityBreaks.empty() ? 0 : t.activityBreaks.back().progressEnd + 2;
+					if (end > start && end <= t.progress.size() && (end == t.progress.size() || t.progress.compare(end, 2, "\n\n") == 0))
+					{
+						t.activityBreaks.push_back({t.plan.steps.size(), end});
+					}
 					t.plan.steps.push_back(std::move(s));
 				}
 				// Restored editor operations are a transcript, never an executable queue.

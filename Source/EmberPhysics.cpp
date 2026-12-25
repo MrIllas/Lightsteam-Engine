@@ -17,7 +17,7 @@
 namespace
 {
 	using Json = EmberPhysics::Json;
-	constexpr const char* addresses[] = {"object", "component", "instance"};
+	constexpr const char* addresses[] = {"node", "component", "instance"};
 
 	// Ember writes vectors as arrays, as in every other action.
 	Json ReadSettings(const Json& args)
@@ -53,7 +53,7 @@ namespace
 		auto matches = [&](auto& entry) { return entry.shape == shape && (instance.empty() || entry.instanceId == instance); };
 		const auto count = std::ranges::count_if(group->entries, matches);
 		if (!count) throw Ember::EditorIssue("Missing component.");
-		if (count > 1) throw Ember::EditorIssue("This object has several of these components. Add the instance from inspect.");
+		if (count > 1) throw Ember::EditorIssue("This node has several of these components. Add the instance from inspect.");
 		return std::ranges::find_if(group->entries, matches);
 	}
 
@@ -86,7 +86,7 @@ namespace
 			if (connected == "world") connected = "";
 			else if (connected == object->uuid || connected == root->uuid || !Scripts::Find(root, connected.get<std::string>()))
 			{
-				throw Ember::EditorIssue("Connect a joint to another object's ID, or to world.");
+				throw Ember::EditorIssue("Connect a joint to another node's ID, or to world.");
 			}
 		}
 		joint->Update(settings);

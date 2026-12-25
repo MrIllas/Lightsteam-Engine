@@ -68,6 +68,12 @@ namespace Ember
 
 	using Mentions = std::map<std::string, std::pair<std::string, std::string>>;
 
+	struct ActivityBreak
+	{
+		size_t firstStep;
+		size_t progressEnd;
+	};
+
 	struct Turn
 	{
 		Exchange messages;
@@ -93,6 +99,7 @@ namespace Ember
 		bool partial = false, continuation = false;
 		bool queuedForEditor = false;
 		std::string progress;
+		std::vector<ActivityBreak> activityBreaks;
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
 		std::string discoveryObjective;
@@ -107,6 +114,7 @@ namespace Ember
 		std::string providerError; // Original reason when the provider or network failed, not the model's reply.
 		void StopResearch();
 		void AddCost(const Operation& job);
+		void KeepProgress();
 
 		std::string Summary() const;
 		std::string Details() const;
@@ -139,6 +147,7 @@ namespace Ember
 		Mentions mentions;
 		bool addSkill = false;
 		uint64_t archiveNumber = 0;
+		std::string sessionId;
 		std::string queuedScene, queuedMessage, queuedObject;
 		uint64_t queuedGeneration = 0;
 		FileIds queuedAttachments;

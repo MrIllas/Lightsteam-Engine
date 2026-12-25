@@ -19,6 +19,7 @@ namespace Ember
 		std::string judge; // Suggests changes and scores results.
 		std::vector<TrialTask> tasks;
 		int suggestions = 3;
+		int repeats = 2; // Runs of each request with each harness.
 		uint64_t tokenLimit = 4000000;
 		double costLimit = 0; // USD. 0 is unlimited.
 		uint64_t tokensPerRun = 72000; // First guess, replaced by measurements.
@@ -120,6 +121,9 @@ namespace Ember
 		void AdvancePractice();
 		void NextSuggestion();
 		void BeginFinalTest(size_t candidate);
+		std::string RunName(const Item& item) const; // Such as "Suggestion 2 run 1".
+		std::string RunFolder(const Item& item) const; // Holds the runs of one request in this practice.
+		void SaveLog(const Item& item, const TrialResult& result);
 		void KeepFiles(const Item& item, const TrialResult& result);
 		void CollectSaving();
 		void Finish(const std::string& text);

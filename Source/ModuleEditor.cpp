@@ -268,6 +268,7 @@ bool ModuleEditor::Start()
 		history->Imported();
 	};
 	configuration->optimization.Connect(*optimizer, ember->Vault(), [this] { return app->scene->Path(true); });
+	configuration->optimization.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows

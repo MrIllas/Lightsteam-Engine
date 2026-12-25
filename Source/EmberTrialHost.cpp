@@ -178,7 +178,7 @@ namespace Ember
 		if (!selected.empty())
 		{
 			const bool found = std::ranges::any_of(evidence.before, [&](const Json& object) { return object.at("UUID") == selected; });
-			if (!found) throw std::runtime_error("The object selected in the original message no longer exists.");
+			if (!found) throw std::runtime_error("The node selected in the original message no longer exists.");
 		}
 		editor.selection = [selected] { return selected; };
 		auto& conversation = chat->Current();
@@ -299,11 +299,12 @@ namespace Ember
 		args.erase("name");
 		for (auto& measurement : args.at("checks"))
 		{
-			// Practice tasks name their objects. Play needs the ID.
-			const auto name = measurement.at("object").get<std::string>();
+			// Practice tasks name their nodes. Play needs the ID.
+			NormalizeNodeArgument(measurement);
+			const auto name = measurement.at("node").get<std::string>();
 			const auto found = TrialChecks::Find(evidence.after, name);
-			if (found.size() != 1) throw std::runtime_error(std::format("{} objects are named {}.", found.size(), name));
-			measurement["object"] = found.front().at("UUID");
+			if (found.size() != 1) throw std::runtime_error(std::format("{} nodes are named {}.", found.size(), name));
+			measurement["node"] = found.front().at("UUID");
 		}
 		return MakeStep("play", std::move(args));
 	}

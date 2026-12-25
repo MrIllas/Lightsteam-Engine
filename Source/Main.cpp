@@ -33,7 +33,7 @@ void TestPrimitives(Application& app);
 void ScriptTest(Application& app, int frame);
 void GizmoTest(Application& app);
 void EmberEditorTest(Application& app, int frame);
-void EmberTrialTest(Application& app);
+void EmberTrialTest(Application& app, int frame);
 void HistoryTest(Application&);
 void HistoryKeyboardTest(Application&, int);
 void ScriptUiTest(Application& app, int frame);
@@ -223,7 +223,7 @@ static int RunEngine(int argc, char** argv)
 					if (gizmos && frames == 3) GizmoTest(*app);
 					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
 						frames == 128 || frames == 136 || frames == 144 || frames == 164)) EmberEditorTest(*app, frames);
-					if (trialTest && frames == 3) EmberTrialTest(*app);
+					if (trialTest && (frames == 3 || frames == 18)) EmberTrialTest(*app, frames);
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);

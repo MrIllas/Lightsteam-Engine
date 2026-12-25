@@ -206,7 +206,7 @@ namespace Ember
 				for (auto& node : chatSession->editor.execute({"hierarchy", Json::object(), Access::Hierarchy}))
 				{
 					auto name = node.value("name", "");
-					if (matches(name)) candidates.push_back({"Scene Objects", name, node.at("id"), node.at("id")});
+					if (matches(name)) candidates.push_back({"Scene Nodes", name, node.at("id"), node.at("id")});
 				}
 			}
 			catch (const std::exception&)

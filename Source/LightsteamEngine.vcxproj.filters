@@ -172,6 +172,9 @@
     <ClCompile Include="EmberHarness.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberPracticeLog.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberPracticeFiles.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -435,6 +438,9 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberHarness.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberPracticeLog.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberPracticeFiles.h">

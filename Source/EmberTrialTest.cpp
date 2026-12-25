@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "ModuleEditor.h"
+#include "WindowConfiguration.h"
 #include "ModuleScene.h"
 #include "WindowAIChat.h"
 #include "Authoring.h"
@@ -7,6 +8,7 @@
 #include "ProjectCatalog.h"
 #include "EmberOptimizer.h"
 #include "EmberPracticeFiles.h"
+#include "EmberPracticeLog.h"
 #include "EmberScriptedModel.h"
 #include "EmberTrialRunner.h"
 #include "GameConfig.h"
@@ -94,8 +96,8 @@ namespace
 		Check(project.Assembly().empty(), "The editor received the compiled assembly.");
 		Check(!std::filesystem::exists("Project/Scripts") || std::filesystem::is_empty("Project/Scripts"), "Compiled scripts reached the project.");
 
-		const auto object = Run(commands, "create_object", {{"name", "Mover"}, {"kind", "spatial"}}).at("id").get<std::string>();
-		const auto script = Run(commands, "attach_script", {{"object", object}, {"type", "Intruder"}});
+		const auto object = Run(commands, "create_node", {{"name", "Mover"}, {"kind", "spatial"}}).at("id").get<std::string>();
+		const auto script = Run(commands, "attach_script", {{"node", object}, {"type", "Intruder"}});
 		Run(commands, "script_field", {{"instance", script.at("instanceId")}, {"field", "speed"}, {"value", 3}});
 		bool refused = false;
 		try
@@ -108,7 +110,7 @@ namespace
 		}
 		Check(refused, "An unknown script field was accepted.");
 
-		const auto checks = Json::array({{{"object", object}, {"property", "dx"}, {"min", 5.9}, {"max", 6.1}}});
+		const auto checks = Json::array({{{"node", object}, {"property", "dx"}, {"min", 5.9}, {"max", 6.1}}});
 		const auto played = Run(commands, "play", {{"frames", 2}, {"checks", checks}});
 		Check(played.at("verification").at("status") == "passed", "The attached script did not run with its saved field.");
 		Run(commands, "stop", Json::object());
@@ -157,7 +159,7 @@ namespace
 	{
 		const auto path = "Assets/" + name + ".cs";
 		return {Do("create_script", {{"path", path}, {"text", Script(name, update)}}), Do("save_code", {{"path", path}}),
-			Do("publish_scripts", Json::object()), Do("attach_script", {{"object", object}, {"type", name}})};
+			Do("publish_scripts", Json::object()), Do("attach_script", {{"node", object}, {"type", name}})};
 	}
 
 	Json RewriteFile(const std::string& path, const std::string& text, const std::string& conversation)
@@ -189,12 +191,12 @@ namespace
 		}
 		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * Time.DeltaTime);", "Platform"));
 		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * Time.DeltaTime);", "Hero"));
-		if (task == "lamp") return Act(Json::array({Do("light", {{"object", "Desk Lamp"}, {"intensity", 6}})}));
-		if (task == "cleanup") return Act(Json::array({Do("delete_object", {{"object", "Temp Marker"}}), Do("delete_object", {{"object", "Temp Light"}})}));
+		if (task == "lamp") return Act(Json::array({Do("light", {{"node", "Desk Lamp"}, {"intensity", 6}})}));
+		if (task == "cleanup") return Act(Json::array({Do("delete_node", {{"node", "Temp Marker"}}), Do("delete_node", {{"node", "Temp Light"}})}));
 		if (task == "fall")
 		{
-			return Act(Json::array({Do("add_component", {{"object", "Floor"}, {"component", "BoxCollider"}}), Do("add_component", {{"object", "Crate"}, {"component", "BoxCollider"}}),
-				Do("add_component", {{"object", "Crate"}, {"component", "rigidbody"}})}));
+			return Act(Json::array({Do("add_component", {{"node", "Floor"}, {"component", "BoxCollider"}}), Do("add_component", {{"node", "Crate"}, {"component", "BoxCollider"}}),
+				Do("add_component", {{"node", "Crate"}, {"component", "rigidbody"}})}));
 		}
 		Json steps = Json::array();
 		const int count = task == "row" ? 5 : 8;
@@ -203,8 +205,8 @@ namespace
 			const auto name = std::format("{} {}", task == "row" ? "Post" : "Bead", i + 1);
 			const double angle = i * std::numbers::pi / 4;
 			const Json position = task == "row" ? Json{i * 2., .5, 0.} : Json{4 * std::cos(angle), 1., 4 * std::sin(angle)};
-			steps.push_back(Do("create_object", {{"name", name}, {"kind", "mesh"}}));
-			steps.push_back(Do("transform", {{"object", name}, {"position", position}}));
+			steps.push_back(Do("create_node", {{"name", name}, {"kind", "mesh"}}));
+			steps.push_back(Do("transform", {{"node", name}, {"position", position}}));
 		}
 		return Act(steps);
 	}
@@ -221,8 +223,8 @@ namespace
 	Json ReplyToChat(const Json& posted, int request)
 	{
 		if (request == 1) return Act(Json::array({Do("import_asset", {{"source", "C:/Windows/win.txt"}, {"path", "Assets/Stolen.txt"}})}));
-		if (request == 2) return Act(Json::array({Do("inspect", {{"object", "No such thing"}})}));
-		if (request == 3) return Act(Json::array({Do("create_object", {{"name", "Beacon"}, {"kind", "light"}})}));
+		if (request == 2) return Act(Json::array({Do("inspect", {{"node", "No such thing"}})}));
+		if (request == 3) return Act(Json::array({Do("create_node", {{"name", "Beacon"}, {"kind", "light"}})}));
 		return Say(request == 4 ? "Draft." : "The Beacon is in place.");
 	}
 
@@ -268,7 +270,7 @@ namespace
 		request.harness.toolGroups = {"scene", "assets"};
 		request.harness.overview = true;
 		request.harness.rules = "Prefer short names.";
-		request.harness.advice = {{"Unknown object", "List the hierarchy first."}};
+		request.harness.advice = {{"Unknown node", "List the hierarchy first."}};
 		request.harness.review = "Confirm that the light exists.";
 		return request;
 	}
@@ -282,6 +284,7 @@ namespace
 		}
 		const auto first = seen.chat.front().at("messages").dump();
 		Check(first.contains("heron") && first.contains("Old Statue") && first.contains("11111111-2222"), "The replay lost its history, scene or selection.");
+		Check(first.contains("Empty Node") && first.contains("Spatial Node"), "The tuned harness lost the node rules.");
 		Check(first.contains("Prefer short names.") && first.contains("These rules always apply") && first.contains("Current project overview"), "The tuned harness was not used.");
 		Check(!seen.chat.at(1).at("messages").dump().contains("Current project overview"), "The overview was repeated.");
 		Check(result.steps.at(0).at("failed") == true && !std::filesystem::exists(project / "Assets/Stolen.txt"), "A practice run imported an outside file.");
@@ -295,6 +298,7 @@ namespace
 	{
 		Ember::Executor& commands;
 		std::function<void()> showSaved; // What the editor does after a practice.
+		std::function<void(const std::string& path)> openLog;
 	};
 
 	std::string AssetId(const std::filesystem::path& asset)
@@ -365,7 +369,7 @@ namespace
 			{
 				if (object.at("Name") == "Platform") platform = object.at("UUID");
 			}
-			const auto checks = Json::array({{{"object", platform}, {"property", "dy"}, {"min", .5}}});
+			const auto checks = Json::array({{{"node", platform}, {"property", "dy"}, {"min", .5}}});
 			const auto played = Run(commands, "play", {{"frames", 60}, {"checks", checks}});
 			Check(played.at("verification").at("status") == "passed", "A saved scene does not play.");
 			Run(commands, "stop", Json::object());
@@ -379,8 +383,8 @@ namespace
 		const std::string material = "Assets/Paint.material", scene = "Assets/Scenes/Look.sc";
 		Run(commands, "new_scene", Json::object());
 		Run(commands, "create_material", {{"path", material}, {"properties", {{"color", {1, 0, 0, 1}}}}});
-		const auto box = Run(commands, "create_object", {{"name", "Painted"}, {"kind", "mesh"}}).at("id").get<std::string>();
-		Run(commands, "bind_asset", {{"object", box}, {"component", "material"}, {"asset", material}});
+		const auto box = Run(commands, "create_node", {{"name", "Painted"}, {"kind", "mesh"}}).at("id").get<std::string>();
+		Run(commands, "bind_asset", {{"node", box}, {"component", "material"}, {"asset", material}});
 		Run(commands, "save_scene", {{"path", scene}});
 		const auto id = AssetId(material);
 		GameFiles::Write("Assets/Uses.prefab", Json{{"GameObjects", Json::array()}, {"Note", id}}.dump());
@@ -417,6 +421,30 @@ namespace
 		const auto steps = result.steps.dump();
 		Check(steps.contains("Paint.material"), ("The project's own assets are missing. " + result.answer + result.error + steps).substr(0, 2000).c_str());
 		Check(!steps.contains("Ember Practice"), "A practice run saw the results of an earlier one.");
+	}
+
+	const std::string logPath = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run 1 log.md";
+
+	// The Log button. The next frames draw it.
+	void OpenLog(const TestEditor& editor, const Ember::TrialTask& task, const Ember::TrialResult& result)
+	{
+		const auto text = Ember::PracticeLog(task, "Current run 1", result, {});
+		Check(text.contains("## What Ember did") && text.contains("### 1. ") && text.contains("- Status: Finished"), "The log is incomplete.");
+		GameFiles::Write(logPath, text);
+		editor.openLog(logPath);
+	}
+
+	void CheckOpenLog()
+	{
+		const auto drawn = [](const char* part)
+		{
+			return std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [&](const ImGuiWindow* window)
+			{
+				return std::string_view(window->Name).contains(part) && window->LastFrameActive >= ImGui::GetFrameCount() - 1 && window->ContentSize.y > 0;
+			});
+		};
+		Check(drawn("##MarkdownPreview") && !drawn("##MarkdownSource"), "The log did not open in read mode.");
+		puts("PASS log: opened in the Code Editor in read mode");
 	}
 
 	void TestPracticeRuns(Application& app, const TestEditor& editor)
@@ -494,13 +522,19 @@ namespace
 		Check(resultOf("question").files.empty() && !results[0].files.empty(), "The wrong runs were kept.");
 		CheckSavedScripts(app, editor, project, resultOf("lift"), resultOf("repair"));
 		CheckSavedAssets(app, editor, project);
+		OpenLog(editor, *std::ranges::find(tasks, "lift", &Ember::TrialTask::id), resultOf("lift"));
 		puts("PASS saved runs: same classes, broken scripts, changed assets, Play and hidden from the next practice");
 		puts("PASS practice runs: chat replay, tuning, isolation, provider failures and bundled tasks");
 	}
 }
 
-void EmberTrialTest(Application& app)
+void EmberTrialTest(Application& app, int frame)
 {
+	if (frame > 3)
+	{
+		CheckOpenLog();
+		return;
+	}
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);
 	const auto showSaved = [&app]
@@ -509,5 +543,6 @@ void EmberTrialTest(Application& app)
 		app.resources->PreUpdate();
 		Check(Authoring::GetProject().Refresh().ok, "The saved scripts were not found."); // History does this in the next frame.
 	};
-	TestPracticeRuns(app, {commands, showSaved});
+	const auto& openLog = dynamic_cast<WindowConfiguration&>(*app.editor->PanelByTitle("Configuration")).optimization.openLog;
+	TestPracticeRuns(app, {commands, showSaved, openLog});
 }

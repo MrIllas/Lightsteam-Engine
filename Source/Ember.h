@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -140,6 +141,7 @@ namespace Ember
 		bool resumingPlan = false;
 		unsigned granted = 0;
 		std::vector<ContextItem> context; // Local estimates. Never sent.
+		std::string sessionId;
 	};
 
 	// "used/limit", or only "used" when the limit is 0 (unlimited).
@@ -158,6 +160,32 @@ namespace Ember
 		nlohmann::json arguments;
 	};
 
+	enum class OpenCodeRoute
+	{
+		Unchecked,
+		Go,
+		GoLimited,
+		NoSubscription,
+		ModelNotIncluded
+	};
+
+	struct PlanMeter
+	{
+		std::string label, value;
+		std::optional<unsigned> percent;
+		std::optional<std::chrono::sys_seconds> resetsAt;
+		bool limited = false;
+	};
+
+	struct PlanUsage
+	{
+		Provider provider;
+		std::string name;
+		std::vector<PlanMeter> meters;
+		std::optional<std::chrono::sys_seconds> resetsAt;
+		std::optional<std::chrono::sys_seconds> renewsAt;
+	};
+
 	struct Result
 	{
 		std::string error, text;
@@ -172,5 +200,7 @@ namespace Ember
 		bool correctable = false;
 		bool effortRejected = false;
 		unsigned httpStatus = 0;
+		OpenCodeRoute openCodeRoute = OpenCodeRoute::Unchecked;
+		std::optional<PlanUsage> planUsage;
 	};
 }

@@ -39,6 +39,7 @@ namespace Ember::TrialChecks
 
 		int ComponentType(const std::string& name)
 		{
+			if (name == "transform") return TRANSFORM;
 			if (name == "mesh") return MESH_RENDERER;
 			if (name == "light") return LIGHT;
 			if (name == "camera") return CAMERA;
@@ -64,14 +65,12 @@ namespace Ember::TrialChecks
 			for (int depth = 0; !parent.empty() && depth < 64; ++depth)
 			{
 				const auto it = std::ranges::find_if(objects, [&](const Json& other) { return other.at("UUID") == parent; });
-				if (it == objects.end()) break;
-				if (FindComponent(*it, TRANSFORM))
+				if (it == objects.end() || !FindComponent(*it, TRANSFORM)) break;
+				const auto offset = ReadVector(*it, "Position");
+				const auto scale = ReadVector(*it, "Scale");
+				for (int axis = 0; axis < 3; ++axis)
 				{
-					const auto offset = ReadVector(*it, "Position"), scale = ReadVector(*it, "Scale");
-					for (int axis = 0; axis < 3; ++axis)
-					{
-						position[axis] = offset[axis] + scale[axis] * position[axis];
-					}
+					position[axis] = offset[axis] + scale[axis] * position[axis];
 				}
 				parent = it->value("Parent_UUID", "");
 			}
@@ -187,7 +186,7 @@ namespace Ember::TrialChecks
 				result.passed = result.passed && attached;
 				result.detail = attached ? component->at("Entries").front().value("className", "") : object.at("Name").get<std::string>() + " has no script";
 			}
-			if (found.empty()) result.detail = "No matching object";
+			if (found.empty()) result.detail = "No matching node";
 		}
 
 		void Unchanged(const std::string& pattern, const Evidence& evidence, Outcome& result)
@@ -246,7 +245,8 @@ namespace Ember::TrialChecks
 		std::string Describe(const Json& object)
 		{
 			std::string text = object.at("Name").get<std::string>();
-			if (FindComponent(object, TRANSFORM)) text += " at " + Text(ReadVector(object, "Position"));
+			if (FindComponent(object, TRANSFORM)) text += " (Transform) local position " + Text(ReadVector(object, "Position"));
+			else text += " (no Transform)";
 			for (const auto& component : object.at("Components"))
 			{
 				const int type = component.at("Type");
@@ -285,7 +285,7 @@ namespace Ember::TrialChecks
 		{
 			const auto type = check.at("type").get<std::string>();
 			const auto found = check.contains("match") ? Find(evidence.after, check.at("match").get<std::string>()) : std::vector<Json>{};
-			if (type == "objects") Objects(check, found, result);
+			if (type == "nodes" || type == "objects") Objects(check, found, result);
 			else if (type == "spacing")
 			{
 				std::vector<Vector> positions;

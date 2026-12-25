@@ -1,6 +1,7 @@
 #include "EmberProtocol.h"
 #include "EmberVault.h"
 #include <algorithm>
+#include <sstream>
 #include <stdexcept>
 
 namespace Ember
@@ -445,12 +446,164 @@ namespace Ember
 		throw std::runtime_error("Invalid model list. Check the provider and server URL.");
 	}
 
-	std::string GenerationPath(Provider provider)
+	static bool GoIncludesModel(const Json& catalog, const std::string& model)
+	{
+		const auto& models = catalog.at("data");
+		if (!models.is_array() || catalog.value("has_more", false) || catalog.contains("error"))
+		{
+			throw std::runtime_error("Incomplete OpenCode Go model list. No generation sent.");
+		}
+
+		bool hasChat = false;
+		for (const auto& entry : models)
+		{
+			const auto& id = entry.at("id").get_ref<const std::string&>();
+			const auto& type = entry.at("type").get_ref<const std::string&>();
+			if (id.empty() || type.empty() || id.find_first_of("\r\n\0", 0, 3) != id.npos)
+			{
+				throw std::runtime_error("Invalid OpenCode Go model. No generation sent.");
+			}
+			if (type == "chat")
+			{
+				hasChat = true;
+				if (id == model)
+				{
+					return true;
+				}
+			}
+		}
+		if (!hasChat)
+		{
+			throw std::runtime_error("OpenCode Go returned no chat models. No generation sent.");
+		}
+		return false;
+	}
+
+	const char* PlanUsagePath(Provider provider)
+	{
+		switch (provider)
+		{
+			case Provider::OpenCode: return goUsagePath;
+			case Provider::DeepSeek: return "/user/balance";
+			default: return nullptr;
+		}
+	}
+
+	static PlanMeter ReadGoMeter(const char* label, const Json& data)
+	{
+		PlanMeter meter;
+		meter.label = label;
+		const auto& status = data.at("status");
+		meter.limited = status == "rate-limited";
+		if (!meter.limited && status != "ok")
+		{
+			throw std::runtime_error("Unknown OpenCode Go usage status. No generation sent.");
+		}
+		const auto percent = Count(data, "percent");
+		if (percent && *percent <= 100)
+		{
+			meter.percent = static_cast<unsigned>(*percent);
+		}
+		std::istringstream input(Label(data, "resetsAt"));
+		std::chrono::sys_time<std::chrono::milliseconds> reset;
+		if (input >> std::chrono::parse("%FT%TZ", reset))
+		{
+			meter.resetsAt = std::chrono::floor<std::chrono::seconds>(reset);
+		}
+		return meter;
+	}
+
+	PlanUsage ReadPlanUsage(Provider provider, const std::string& body)
+	try
+	{
+		const auto response = Json::parse(body);
+		if (provider == Provider::OpenCode)
+		{
+			const auto& usage = response.at("usage");
+			PlanUsage plan{provider, "Go"};
+			plan.meters.push_back(ReadGoMeter("5-hour window", usage.at("rolling")));
+			plan.meters.push_back(ReadGoMeter("Weekly", usage.at("weekly")));
+			plan.meters.push_back(ReadGoMeter("Monthly", usage.at("monthly")));
+			plan.resetsAt = plan.meters.back().resetsAt;
+			return plan;
+		}
+		if (provider == Provider::DeepSeek)
+		{
+			PlanUsage plan{provider, "DeepSeek balance"};
+			const auto& balances = response.at("balance_infos");
+			if (!balances.is_array() || balances.empty())
+			{
+				throw std::runtime_error("DeepSeek returned no account balance.");
+			}
+			for (const auto& entry : balances)
+			{
+				const auto currency = Label(entry, "currency");
+				const auto total = Label(entry, "total_balance");
+				const auto granted = Label(entry, "granted_balance");
+				if (currency.empty() || total.empty() || granted.empty())
+				{
+					throw std::runtime_error("DeepSeek returned an incomplete balance.");
+				}
+				plan.meters.push_back({"Available", total + " " + currency});
+				plan.meters.push_back({"Included grants", granted + " " + currency});
+			}
+			return plan;
+		}
+		throw std::runtime_error("This provider has no supported usage endpoint.");
+	}
+	catch (const Json::exception&)
+	{
+		throw std::runtime_error("Cannot read the provider's usage information.");
+	}
+
+	OpenCodeRoute CheckOpenCodePlan(const std::string& model, const std::function<std::string(const std::string&)>& get,
+		std::optional<PlanUsage>& plan)
+	try
+	{
+		plan.reset();
+		plan = ReadPlanUsage(Provider::OpenCode, get(goUsagePath));
+
+		if (!model.empty())
+		{
+			const auto catalog = Json::parse(get("/inference/go/v1/models"));
+			if (!GoIncludesModel(catalog, model))
+			{
+				return OpenCodeRoute::ModelNotIncluded;
+			}
+		}
+
+		// Go enforces the workspace's Use balance setting when a limit is reached.
+		const bool limited = std::ranges::any_of(plan->meters, &PlanMeter::limited);
+		return limited ? OpenCodeRoute::GoLimited : OpenCodeRoute::Go;
+	}
+	catch (const GoEntitlementError&)
+	{
+		return OpenCodeRoute::NoSubscription;
+	}
+	catch (const Json::exception&)
+	{
+		throw std::runtime_error("Cannot verify OpenCode Go coverage. No generation sent.");
+	}
+
+	std::string GenerationPath(Provider provider, OpenCodeRoute route)
 	{
 		if (provider == Provider::OpenAI) return "/v1/responses";
 		if (provider == Provider::Anthropic) return "/v1/messages";
 		if (provider == Provider::DeepSeek) return "/chat/completions";
-		if (provider == Provider::OpenCode) return "/inference/openai/v1/chat/completions";
+		if (provider == Provider::OpenCode)
+		{
+			switch (route)
+			{
+				case OpenCodeRoute::Go:
+				case OpenCodeRoute::GoLimited:
+					return "/inference/go/openai/v1/chat/completions";
+				case OpenCodeRoute::NoSubscription:
+				case OpenCodeRoute::ModelNotIncluded:
+					return "/inference/openai/v1/chat/completions";
+				default:
+					throw std::runtime_error("Check OpenCode Go coverage before generation.");
+			}
+		}
 		return "/v1/chat/completions";
 	}
 

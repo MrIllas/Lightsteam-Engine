@@ -49,6 +49,13 @@ namespace
 		if (!ok) throw Ember::EditorIssue(message);
 	}
 
+	const Json& CodeApiTypes()
+	{
+		// ApiSnapshot borrows this conversion from the authoring catalogue's ordered JSON.
+		static const Json types = Authoring::Project::ApiTypes();
+		return types;
+	}
+
 	Json Checked(const Authoring::Result& result)
 	{
 		if (!result.ok) throw std::runtime_error(result.Message());
@@ -107,7 +114,7 @@ namespace
 		{
 			if (node->name == id)
 			{
-				Require(!match, "Ambiguous object name. Use the UUID from hierarchy.");
+				Require(!match, "Ambiguous node name. Use the UUID from hierarchy.");
 				match = node;
 			}
 			for (auto child : node->children)
@@ -116,7 +123,7 @@ namespace
 			}
 		};
 		visit(visit, root);
-		Require(match, "Unknown object. Use hierarchy to look up its UUID.");
+		Require(match, "Unknown node. Use hierarchy to look up its UUID.");
 		return match;
 	}
 
@@ -177,7 +184,7 @@ namespace
 		auto visit = [&](auto& self, GameObject* o) -> void
 		{
 			Json row = {{"id", o->uuid}, {"name", o->name}, {"parent", o->parent ? o->parent->uuid : ""},
-				{"active", o->active}, {"selected", o->uuid == selected}};
+				{"active", o->active}, {"selected", o->uuid == selected}, {"hasTransform", o->GetComponent(TRANSFORM) != nullptr}};
 			if (tree.Locked(o)) row["locked"] = true;
 			auto folder = EditorHierarchy::Folder(o);
 			if (!folder.empty()) row["folder"] = FolderPath(o->parent, folder);
@@ -298,12 +305,12 @@ namespace
 		}
 		if (op == "inspect")
 		{
-			auto* o = Object(root, GetField(a, "object"));
+			auto* o = Object(root, GetField(a, "node"));
 			return o->Save();
 		}
-		if (op == "select_object")
+		if (op == "select_node")
 		{
-			auto* o = Object(root, GetField(a, "object"));
+			auto* o = Object(root, GetField(a, "node"));
 			selected = o->uuid;
 			return o->uuid;
 		}
@@ -340,7 +347,7 @@ namespace
 			ProjectPath(path, true);
 			return Checked(project.SceneFile(scene, path, op == "save_scene"));
 		}
-		if (op == "create_object" || op == "place_model")
+		if (op == "create_node" || op == "place_model")
 		{
 			auto* parent = a.contains("parent") ? Object(root, GetField(a, "parent")) : root;
 			std::unique_ptr<GameObject> child;
@@ -375,7 +382,7 @@ namespace
 				}
 			}
 			auto folder = ResolveFolder(parent, a);
-			Json result = {{"id", child->uuid}, {"name", child->name}};
+			Json result = {{"id", child->uuid}, {"name", child->name}, {"hasTransform", child->GetComponent(TRANSFORM) != nullptr}};
 			auto* node = child.get();
 			parent->AddChildren(child.release());
 			EditorHierarchy::Assign(node, folder);
@@ -404,35 +411,35 @@ namespace
 			return {{"ambient", Xyz(ambient)}};
 		}
 		if (op == "material" && a.contains("path")) return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
-		auto* o = Object(root, GetField(a, "object"));
-		Require(o != root, "Choose an object other than the scene root.");
-		Require(!tree.Locked(o), "Object is locked. Ask the user to unlock it.");
-		if (op == "delete_object" || op == "reparent_object" || op == "transform" || op == "set_active" || op == "remove_component")
+		auto* o = Object(root, GetField(a, "node"));
+		Require(o != root, "Choose a node other than the scene root.");
+		Require(!tree.Locked(o), "Node is locked. Ask the user to unlock it.");
+		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
 		{
-			Require(!tree.Protected(o), "This branch contains locked objects.");
+			Require(!tree.Protected(o), "This branch contains locked nodes.");
 		}
-		if (op == "organize_object")
+		if (op == "organize_node")
 		{
 			auto folder = ResolveFolder(o->parent, a);
 			EditorHierarchy::Assign(o, folder);
 			return FolderPath(o->parent, folder);
 		}
-		if (op == "duplicate_object")
+		if (op == "duplicate_node")
 		{
 			return Checked(project.Duplicate(scene, o->uuid));
 		}
-		if (op == "delete_object")
+		if (op == "delete_node")
 		{
 			o->parent->RemoveChildren(o);
 			delete o;
 			return "Deleted";
 		}
-		if (op == "rename_object")
+		if (op == "rename_node")
 		{
 			o->name = GetField(a, "name");
 			return o->uuid;
 		}
-		if (op == "reparent_object")
+		if (op == "reparent_node")
 		{
 			auto* parent = Object(root, GetField(a, "parent"));
 			for (auto* p = parent; p; p = p->parent)
@@ -448,7 +455,8 @@ namespace
 		if (op == "transform")
 		{
 			auto* t = o->GetComponent<ComponentTransform>(TRANSFORM);
-			Require(t, "Add a Transform first.");
+			Require(t, "This node has no Transform. For a new pivot or positioned node use create_node kind spatial. "
+				"For an existing node, add_component transform only if intended.");
 			const auto pos = Vector3(a, "position", t->position), rot = Vector3(a, "rotation", t->rotation),
 					   scale = Vector3(a, "scale", t->localScale);
 			t->position = pos;
@@ -516,7 +524,7 @@ namespace
 			auto next = light->settings;
 			for (auto& [key, value] : a.items())
 			{
-				if (key != "object") next.Set(key, value);
+				if (key != "node") next.Set(key, value);
 			}
 			light->settings = next;
 			return next.Save();
@@ -542,7 +550,7 @@ namespace
 			auto id = GetField(args, field);
 			if (id.starts_with('$'))
 			{
-				Require(references.contains(id), "Invalid object reference.");
+				Require(references.contains(id), "Invalid node reference.");
 				id = references.at(id);
 			}
 			auto* object = Object(root, id);
@@ -550,7 +558,7 @@ namespace
 			if (touched.insert(object).second && revisions.contains(object->uuid))
 			{
 				auto revision = std::hash<std::string>{}(object->Save().dump());
-				Require(revisions.at(object->uuid) == revision, "Object changed while planning. Inspect it again before editing.");
+				Require(revisions.at(object->uuid) == revision, "Node changed while planning. Inspect it again before editing.");
 			}
 			return object;
 		}
@@ -561,7 +569,7 @@ namespace
 			if (created)
 			{
 				++added;
-				Require(added <= 4096, "Procedure exceeds 4096 new nodes including child objects.");
+				Require(added <= 4096, "Procedure exceeds 4096 new nodes including child nodes.");
 			}
 			for (auto* child : node->children)
 			{
@@ -574,35 +582,35 @@ namespace
 			const auto& op = step.action;
 			const auto& args = step.args;
 			int depth = 0;
-			const bool created = op == "create_object" || op == "place_model" || op == "duplicate_object";
+			const bool created = op == "create_node" || op == "place_model" || op == "duplicate_node";
 			if (created)
 			{
 				auto id = GetField(result, "id");
 				references["$" + std::to_string(index)] = id;
-				if (op == "duplicate_object") parent = target->parent;
+				if (op == "duplicate_node") parent = target->parent;
 				target = Scripts::Find(root, id);
-				Require(target && touched.insert(target).second, "New object was not found or its ID was reused.");
+				Require(target && touched.insert(target).second, "New node was not found or its ID was reused.");
 			}
-			if (created || op == "reparent_object")
+			if (created || op == "reparent_node")
 			{
-				Require(target->parent == (parent ? parent : root), "Object parent verification failed.");
+				Require(target->parent == (parent ? parent : root), "Node parent verification failed.");
 				for (auto* p = target->parent; p; p = p->parent)
 				{
 					++depth;
 				}
 				CheckTree(target, depth, created);
 			}
-			if (args.contains("folder") && (created || op == "organize_object"))
+			if (args.contains("folder") && (created || op == "organize_node"))
 			{
 				Require(FolderPath(target->parent, EditorHierarchy::Folder(target)) == args.at("folder"), "Folder verification failed.");
 			}
-			if (op == "reparent_object" && positions.contains(target))
+			if (op == "reparent_node" && positions.contains(target))
 			{
 				positions[target] = target->GetComponent<ComponentTransform>(TRANSFORM)->position;
 			}
-			if (op == "rename_object" || op == "create_object")
+			if (op == "rename_node" || op == "create_node")
 			{
-				Require(target->name == GetField(args, "name"), "Object name verification failed.");
+				Require(target->name == GetField(args, "name"), "Node name verification failed.");
 			}
 			if (op == "transform")
 			{
@@ -650,7 +658,7 @@ namespace
 
 		Json Summary() const
 		{
-			Json summary = {{"actions", counts}, {"created", added}, {"objects", touched.size()}};
+			Json summary = {{"actions", counts}, {"created", added}, {"nodes", touched.size()}};
 			if (!positions.empty())
 			{
 				auto low = positions.begin()->second;
@@ -770,7 +778,7 @@ struct EmberEditor
 
 		if (!(step.needs & (Ember::Access::Hierarchy | Ember::Access::Scene | Ember::Access::Inspector)) ||
 			(step.needs & Ember::Access::Game) || op == "window" ||
-			op == "hierarchy" || op == "inspect" || op == "select_object" || op == "scene_camera" ||
+			op == "hierarchy" || op == "inspect" || op == "select_node" || op == "scene_camera" ||
 			op == "screenshot" || op == "show_screenshot" || op == "investigate") return;
 
 		auto snapshot = Scripts::Snapshot(scene.Authored());
@@ -822,7 +830,7 @@ struct EmberEditor
 		{
 			if (op == "save_scene") task.ownsSceneChanges = true;
 			if (op == "new_scene" || op == "open_scene") task.scene.clear();
-			if (op == "create_object" || op == "place_model" || op == "duplicate_object")
+			if (op == "create_node" || op == "place_model" || op == "duplicate_node")
 			{
 				auto* created = Object(scene.Authored(), result->at("id").get<std::string>());
 				for (auto& row : Scripts::Snapshot(created))
@@ -844,7 +852,7 @@ struct EmberEditor
 			if (op == "attach_script") task.scripts.insert(result->at("instanceId").get<std::string>());
 			if (op == "add_component")
 			{
-				auto* target = Object(scene.Authored(), GetField(a, "object"));
+				auto* target = Object(scene.Authored(), GetField(a, "node"));
 				if (auto* added = target->GetComponent(ParseComponent(a))) task.components.insert(added->uuid);
 			}
 			return;
@@ -855,9 +863,9 @@ struct EmberEditor
 			if (path != scene.CurrentPath() && fs::exists(ProjectPath(path, true))) step.protection = "overwrite";
 			else if (!task.ownsSceneChanges) step.protection = "changes";
 		}
-		if (op == "delete_object" || op == "remove_component")
+		if (op == "delete_node" || op == "remove_component")
 		{
-			auto* target = Object(scene.Authored(), GetField(a, "object"));
+			auto* target = Object(scene.Authored(), GetField(a, "node"));
 			step.destination = target->uuid;
 			if (op == "remove_component")
 			{
@@ -1139,7 +1147,7 @@ struct EmberEditor
 		}
 		if (op == "code_api")
 		{
-			return Ember::SearchCodeApi(Authoring::Project::ApiTypes(), a.value("search", ""));
+			return Ember::SearchCodeApi(CodeApiTypes(), a.value("search", ""));
 		}
 		if (op == "diagnostics") return project.Status();
 		if (op == "compile" && !a.contains("path")) throw std::runtime_error("Use the isolated compilation queue.");
@@ -1547,7 +1555,7 @@ struct EmberEditor
 		const bool replace = op == "open_scene" || op == "new_scene";
 		const bool whole = replace || op == "save_scene";
 		const bool change = !(step.needs & Access::Game) && (step.needs & (Access::Hierarchy | Access::Inspector | Access::Scene)) &&
-			op != "inspect" && op != "hierarchy" && op != "select_object" && op != "scene_camera" &&
+			op != "inspect" && op != "hierarchy" && op != "select_node" && op != "scene_camera" &&
 			op != "screenshot" && op != "show_screenshot" && op != "window";
 		const bool file = op == "save_code" || op == "edit_code" || op == "move_asset" || op == "delete_asset";
 		auto wait = [&](const char* reason)
@@ -1605,9 +1613,9 @@ struct EmberEditor
 		}
 		else if (change)
 		{
-			auto* target = step.args.contains("object") ? Object(scene.Authored(), GetField(step.args, "object")) : nullptr;
+			auto* target = step.args.contains("node") ? Object(scene.Authored(), GetField(step.args, "node")) : nullptr;
 			auto* selected = SceneProperties::Instance()->GetSelectedGO();
-			editing = !editor.history->Detached() && (!target || target == selected || op == "delete_object") &&
+			editing = !editor.history->Detached() && (!target || target == selected || op == "delete_node") &&
 				(active("Inspector") || active("Hierarchy") || Gizmos::CapturesMouse());
 			if (target)
 			{
@@ -1615,7 +1623,7 @@ struct EmberEditor
 				const auto& prior = editor.perspectives[step.actor].objects;
 				if (!editing && prior.contains(target->uuid))
 				{
-					Require(prior.at(target->uuid) == stamp, "Object changed while planning. Inspect it again and preserve the user's edits.");
+					Require(prior.at(target->uuid) == stamp, "Node changed while planning. Inspect it again and preserve the user's edits.");
 				}
 			}
 			if (step.args.contains("instance"))
@@ -1644,7 +1652,7 @@ struct EmberEditor
 				}
 				Require(found, "Script instance was removed.");
 			}
-			else if (whole || !target || op == "delete_object")
+			else if (whole || !target || op == "delete_node")
 			{
 				stamp = std::hash<std::string>{}(Scripts::Snapshot(target ? target : scene.Authored()).dump());
 				if (whole && op != "new_scene")
@@ -1699,8 +1707,8 @@ struct EmberEditor
 				command.actor = step.actor;
 				Require(!(command.needs & ~step.needs) && command.approval.empty() && Review(command).empty(),
 					"Use a separate editor action for commands requiring approval.");
-				if (command.action == "scene_lighting") command.args["object"] = scene.Authored()->uuid;
-				auto* target = run.Resolve(command.args, "object");
+				if (command.action == "scene_lighting") command.args["node"] = scene.Authored()->uuid;
+				auto* target = run.Resolve(command.args, "node");
 				if (command.args.contains("folder") && !command.args.contains("parent"))
 				{
 					command.args["parent"] = target && target->parent ? target->parent->uuid : scene.Authored()->uuid;
@@ -1783,10 +1791,10 @@ struct EmberEditor
 			return result;
 		}
 		auto result = SceneAction(scene, step, view.selected, view.camera);
-		if (step.args.contains("instance") || op == "rename_object" || step.args.contains("folder")) Observe(step.actor);
-		else if (step.args.contains("object") && op != "delete_object")
+		if (step.args.contains("instance") || op == "rename_node" || step.args.contains("folder")) Observe(step.actor);
+		else if (step.args.contains("node") && op != "delete_node")
 		{
-			auto* node = Object(scene.Authored(), GetField(step.args, "object"));
+			auto* node = Object(scene.Authored(), GetField(step.args, "node"));
 			view.objects[node->uuid] = std::hash<std::string>{}(node->Save().dump());
 		}
 		return result;
@@ -1808,7 +1816,7 @@ void ModuleEditor::ConnectEmber()
 			return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics");
 		}});
 	auto& api = ember->chatSession.editor;
-	api.codeApi = [bridge] { return Ember::ApiSnapshot{Authoring::Project::ApiTypes(), bridge.project.Version()}; };
+	api.codeApi = [bridge] { return Ember::ApiSnapshot{CodeApiTypes(), bridge.project.Version()}; };
 	api.revision = [bridge](const Ember::Step& step) { return bridge.Revision(step); };
 	api.ownership = [bridge](auto& chat, auto& step, const Json* result) { bridge.Ownership(chat, step, result); };
 	api.record = [this](auto& chat, auto& step, bool begin) { history->Task(chat, step, begin); };

@@ -18,7 +18,16 @@ namespace Ember
 	std::string ModelsPath(Provider provider, const std::string& cursor);
 	std::string ReadModels(Provider provider, const std::string& body, Models& models);
 	std::string ProviderError(const nlohmann::json& data, const char* fallback);
-	std::string GenerationPath(Provider provider);
+	inline constexpr auto goUsagePath = "/inference/go/v1/usage";
+	const char* PlanUsagePath(Provider provider);
+	PlanUsage ReadPlanUsage(Provider provider, const std::string& body);
+	struct GoEntitlementError : std::runtime_error
+	{
+		using std::runtime_error::runtime_error;
+	};
+	OpenCodeRoute CheckOpenCodePlan(const std::string& model, const std::function<std::string(const std::string&)>& get,
+		std::optional<PlanUsage>& plan);
+	std::string GenerationPath(Provider provider, OpenCodeRoute route = OpenCodeRoute::Unchecked);
 	std::string Encode(const Profile& profile, const Request& request);
 
 	// One decoder per request. HTTP reads can end in the middle of any SSE line or UTF-8 character.

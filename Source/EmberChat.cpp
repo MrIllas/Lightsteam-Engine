@@ -4,6 +4,7 @@
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
 #include "EmberMedia.h"
+#include "LSUUID.h"
 #include <algorithm>
 #include <cctype>
 #include <format>
@@ -133,7 +134,7 @@ namespace Ember
 			for (const auto& check : checks)
 			{
 				if (check.contains("name")) text += check.at("name").dump() + " ";
-				text += check.at("object").get<std::string>() + " " + check.at("property").get<std::string>() + " expected";
+				text += check.at("node").get<std::string>() + " " + check.at("property").get<std::string>() + " expected";
 				if (check.contains("expected")) text += " " + check.at("expected").dump();
 				if (check.contains("min")) text += " >= " + check.at("min").dump();
 				if (check.contains("max")) text += " <= " + check.at("max").dump();
@@ -380,9 +381,9 @@ namespace Ember
 			if (step.action == "build" || step.action == "publish_scripts" || step.action == "clear_logs" ||
 				step.action == "generate_image" || step.action == "new_scene" || step.action == "play" ||
 				step.action == "tick" || step.action == "resume") return key;
-			if (step.action == "delete_object" || step.action == "remove_component")
+			if (step.action == "delete_node" || step.action == "remove_component")
 			{
-				if (step.destination.empty() && step.args.contains("object")) key += step.args.at("object").dump();
+				if (step.destination.empty() && step.args.contains("node")) key += step.args.at("node").dump();
 				if (step.action == "remove_component" && step.args.contains("component")) key += "\n" + step.args.at("component").dump();
 				if (step.action == "remove_component" && step.args.contains("instance")) key += "\n" + step.args.at("instance").dump();
 				return key;
@@ -391,7 +392,7 @@ namespace Ember
 			const auto field = step.action == "remove_script" ? "instance" : step.action == "import_from_vault" ? "id"
 				: step.action == "window"																										? "window"
 				: step.action == "import_asset"																									? "source"
-				: step.action == "bind_asset" || (step.action == "material" && step.args.contains("object"))										? "object"
+				: step.action == "bind_asset" || (step.action == "material" && step.args.contains("node"))										? "node"
 																																				: "path";
 			return step.args.contains(field) ? key + "\n" + step.args.at(field).dump() : key;
 		}
@@ -447,7 +448,7 @@ namespace Ember
 		const auto previousRule = step.rule;
 		const auto protection = step.protection;
 		const auto invalidJson = step.invalidJson;
-		step.rule = step.action;
+		step.rule = step.action == "delete_node" ? "delete_object" : step.action;
 		step.protection.clear();
 		if (step.action == "open_scene" || step.action == "new_scene") step.rule = "replace_scene";
 		if (step.action == "create_json" || step.action == "create_text" || step.action == "create_markdown")
@@ -522,6 +523,14 @@ namespace Ember
 		if (!request.image)
 		{
 			const auto& profile = *ai.Active();
+			if (profile.provider == Provider::OpenCode)
+			{
+				if (chat.sessionId.empty())
+				{
+					chat.sessionId = LS_UUID::Generate();
+				}
+				request.sessionId = chat.sessionId;
+			}
 			request.effortProfile = profile.id;
 			request.effortEndpoint = profile.endpoint;
 			request.effortModel = profile.model;
@@ -641,8 +650,8 @@ namespace Ember
 		{
 			turn.plan.required |= Access::Hierarchy | Access::Inspector;
 			if (!CheckAccess(chat)) return false;
-			request.input += "\nThe object selected when this message was sent has UUID " + turn.selectedObject +
-				". Use that exact object. If unavailable, report it and never substitute the current selection.";
+			request.input += "\nThe node selected when this message was sent has UUID " + turn.selectedObject +
+				". Use that exact node. If unavailable, report it and never substitute the current selection.";
 		}
 		if (turn.continuation && turn.selectedObject.empty()) request.input = "Continue the saved task.";
 		if (request.input.empty()) request.input = "Review the attached files.";
@@ -672,6 +681,7 @@ namespace Ember
 			}
 		}
 		request.instructions += ExtraRules(harness);
+		request.instructions += nodeGuide;
 		if (!turn.image)
 		{
 			for (const auto& past : chat.turns)
@@ -1288,8 +1298,7 @@ namespace Ember
 					}
 					else
 					{
-						if (!turn.progress.empty()) turn.progress += "\n\n";
-						turn.progress += std::exchange(turn.messages.assistant, {});
+						turn.KeepProgress();
 						FollowUp(chat);
 					}
 				}
@@ -1313,7 +1322,7 @@ namespace Ember
 					}
 					turn.discoveryObjective = DiscoverTools(turn.toolGroups, result.calls.front().arguments);
 					if (!source.resumingPlan) Recovered(source);
-					turn.messages.assistant.clear();
+					turn.KeepProgress();
 					SendRequest(chat, &source);
 					return;
 				}
@@ -1348,13 +1357,14 @@ namespace Ember
 							throw InvalidReply("engine_plan step " + std::to_string(i - first + 1) + " (" + step.action +
 								") repeats a completed operation. Omit it and continue from the results.");
 						}
-						if (!turn.selectedObject.empty() && step.args.contains("object") && step.args.at("object").is_string())
+						if (!turn.selectedObject.empty() && step.args.contains("node") && step.args.at("node").is_string())
 						{
-							const auto object = LowerCase(step.args.at("object").get<std::string>());
-							if (object == "selected" || object == "selection" || object == "this object" ||
-								object == "selected object" || object == "this gameobject" || object == "my selection")
+							const auto object = LowerCase(step.args.at("node").get<std::string>());
+							if (object == "selected" || object == "selection" || object == "this node" || object == "selected node" ||
+								object == "this object" || object == "selected object" || object == "this gameobject" ||
+								object == "selected gameobject" || object == "my selection")
 							{
-								step.args["object"] = turn.selectedObject;
+								step.args["node"] = turn.selectedObject;
 							}
 						}
 						if (step.action == "clear_logs" || step.action == "open_scene" || step.action == "new_scene")
@@ -1480,7 +1490,12 @@ namespace Ember
 			}
 			if (plan.followUp || std::ranges::any_of(plan.steps, [](const Step& s) { return s.action != "deliver_file"; }))
 			{
-				turn.messages.assistant.clear();
+				turn.KeepProgress();
+			}
+			const size_t previousEnd = turn.activityBreaks.empty() ? 0 : turn.activityBreaks.back().progressEnd;
+			if (turn.progress.size() > previousEnd)
+			{
+				turn.activityBreaks.push_back({first, turn.progress.size()});
 			}
 			if (chat.task) chat.task->required |= plan.required;
 			CheckAccess(chat);
@@ -1517,7 +1532,8 @@ namespace Ember
 	std::string ChatSession::SelectionFor(const std::string& message) const
 	{
 		auto prompt = LowerCase(message);
-		if (!editor.selection || (!prompt.contains("this object") && !prompt.contains("this gameobject") &&
+		if (!editor.selection || (!prompt.contains("this node") && !prompt.contains("selected node") &&
+			!prompt.contains("this object") && !prompt.contains("this gameobject") &&
 			!prompt.contains("selected object") && !prompt.contains("my selection") && !prompt.contains("selected gameobject"))) return {};
 		return editor.selection();
 	}
@@ -1580,7 +1596,7 @@ namespace Ember
 			const auto stem = LowerCase(Utf8(Native(path).stem()));
 			const bool mentioned = std::ranges::any_of(chat.mentions, [&](const auto& ref)
 			{
-				return ref.second.first == "Scene Objects" && chat.draft.contains(ref.first);
+				return (ref.second.first == "Scene Nodes" || ref.second.first == "Scene Objects") && chat.draft.contains(ref.first);
 			});
 			const bool current = mentioned || !selected.empty() || prompt.contains("this scene") || prompt.contains("current scene") ||
 				(!stem.empty() && (prompt.contains("scene " + stem) || prompt.contains(stem + ".sc")));

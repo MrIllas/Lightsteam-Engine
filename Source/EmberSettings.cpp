@@ -1,6 +1,7 @@
 #include "EmberSettings.h"
 #include "ModuleAI.h"
 #include "EmberProtocol.h"
+#include "EmberUsagePanel.h"
 #include "EditorTheme.h"
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -61,6 +62,7 @@ void EmberSettings::ResetConnection()
 {
 	if (test) test->Cancel();
 	test.reset();
+	planUsage.reset();
 	draft.models.reset();
 	connection.clear();
 	filter.clear();
@@ -245,11 +247,29 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 	if (test && test->Done())
 	{
 		const auto& result = test->GetResult();
+		planUsage = result.planUsage;
 		failed = !result.error.empty();
 		auto catalog = failed ? nullptr : std::make_shared<Models>(result.models);
 		draft.RefreshEfforts(catalog);
 		if (!key[0] && !clearKey) ai.RememberModels(draft, catalog);
 		connection = failed ? result.error : "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) + (result.models.size() == 1 ? " model." : " models.");
+		switch (failed ? OpenCodeRoute::Unchecked : result.openCodeRoute)
+		{
+			case OpenCodeRoute::Unchecked:
+				break;
+			case OpenCodeRoute::Go:
+				connection += " Go allowance available.";
+				break;
+			case OpenCodeRoute::GoLimited:
+				connection += " Go limit reached. OpenCode uses credits only if Use balance is on.";
+				break;
+			case OpenCodeRoute::NoSubscription:
+				connection += " Go does not cover this key. Requests use credits.";
+				break;
+			case OpenCodeRoute::ModelNotIncluded:
+				connection += " Go does not include this model. Requests use credits.";
+				break;
+		}
 		test.reset();
 	}
 	if (test)
@@ -264,14 +284,26 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		if (ImGui::Button("Test connection"))
 		{
 			ResetConnection();
+			testedModel = draft.model;
 			test = ai.Test(draft, key, clearKey && !key[0]);
 		}
 		ImGui::EndDisabled();
 		const char* note = ai.IsEnabled() ? "Refreshes models only" : "Enable Ember to test";
+		if (ai.IsEnabled() && draft.provider == Provider::OpenCode)
+		{
+			note = "Checks Go coverage and refreshes models";
+		}
 		Beside(note);
 		ImGui::TextDisabled("%s", note);
 	}
-	Status(connection, failed ? EditorTheme::Error : EditorTheme::Success);
+	if (draft.provider != Provider::OpenCode || testedModel == draft.model || failed)
+	{
+		Status(connection, failed ? EditorTheme::Error : EditorTheme::Success);
+	}
+	if (planUsage && draft.provider == planUsage->provider)
+	{
+		EmberUsagePanel::DrawPlanCard(*planUsage);
+	}
 }
 
 void EmberSettings::DrawModel()
@@ -565,7 +597,7 @@ void EmberSettings::DrawApprovals(ModuleAI& ai)
 	ImGui::SetNextItemWidth(-1);
 	ImGui::InputTextWithHint("##approvalSearch", "Search approvals...", &approvalSearch, ImGuiInputTextFlags_EscapeClearsAll);
 
-	const float categoryWidth = ImGui::CalcTextSize("Scenes and GameObjects").x + ImGui::GetFrameHeight() * 1.6f;
+	const float categoryWidth = ImGui::CalcTextSize("Play and Simulation").x + ImGui::GetFrameHeight() * 1.6f;
 	ImGui::SetNextItemWidth(ImMin(categoryWidth, width));
 	ApprovalFilter("##category", "All categories", approvalCategory, approvalCategories, IM_ARRAYSIZE(approvalCategories));
 	if (width > categoryWidth + pickerWidth + em)

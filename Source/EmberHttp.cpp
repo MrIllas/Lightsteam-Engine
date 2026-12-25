@@ -156,7 +156,8 @@ namespace Ember
 	}
 
 	void Http(const Profile& profile, const std::string& key, const std::string& path, const std::string& body,
-		std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume, const std::string& contentType)
+		std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume, const std::string& contentType,
+		std::string_view sessionId)
 	{
 		status = 0;
 		if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
@@ -177,6 +178,16 @@ namespace Ember
 		const auto proxy = Local(profile.provider) ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
 		std::wstring headers;
 		if (!body.empty()) headers = L"Content-Type: " + std::wstring(contentType.begin(), contentType.end()) + L"\r\n";
+		if (profile.provider == Provider::OpenCode && !body.empty())
+		{
+			if (sessionId.empty() || sessionId.size() > 64 || sessionId.find_first_not_of("0123456789abcdef-") != sessionId.npos)
+			{
+				throw std::runtime_error("Invalid OpenCode session ID.");
+			}
+			headers += L"x-opencode-session: ";
+			headers.append(sessionId.begin(), sessionId.end());
+			headers += L"\r\n";
+		}
 		if (!key.empty())
 		{
 			headers += profile.provider == Provider::Anthropic ? L"anthropic-version: 2023-06-01\r\nx-api-key: " : L"Authorization: Bearer ";
@@ -275,6 +286,11 @@ namespace Ember
 				}
 				const auto data = nlohmann::json::parse(details, nullptr, false);
 				const auto reason = ProviderError(data, fallback);
+				if (status == 403 && path == goUsagePath && data.contains("error") &&
+					data.at("error").contains("type") && data.at("error").at("type") == "EntitlementError")
+				{
+					throw GoEntitlementError(reason);
+				}
 				if ((status == 400 || status == 422) && EffortRejected(data)) throw RejectedEffort(reason);
 				throw std::runtime_error(reason);
 			}

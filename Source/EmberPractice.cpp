@@ -54,6 +54,14 @@ namespace Ember
 		return folders;
 	}
 
+	std::optional<double> PracticeRun::Score() const
+	{
+		if (userScore) return userScore;
+		// Without the AI's score a run would not compare fairly with the others.
+		if (!aiScore || !checkScore) return aiScore;
+		return (*aiScore + *checkScore) / 2;
+	}
+
 	bool HarnessComparison::Better() const
 	{
 		if (!requests) return false;
@@ -61,12 +69,22 @@ namespace Ember
 		return after >= before && tokensBefore > 0 && tokensAfter <= tokensBefore * tokenSaving;
 	}
 
+	size_t HeldBackCount(size_t requests)
+	{
+		return requests < 2 ? 0 : std::max<size_t>(1, requests / 3);
+	}
+
+	bool PracticeReport::HoldsBack() const
+	{
+		return std::ranges::any_of(tasks, &PracticeTask::heldBack);
+	}
+
 	void PracticeReport::HoldBack(std::mt19937& random)
 	{
 		std::vector<size_t> order(tasks.size());
 		std::iota(order.begin(), order.end(), size_t{});
 		std::ranges::shuffle(order, random);
-		const size_t count = std::max<size_t>(2, tasks.size() / 3);
+		const size_t count = HeldBackCount(tasks.size());
 		for (size_t i = 0; i < order.size(); ++i)
 		{
 			tasks[order[i]].heldBack = i < count;
@@ -138,6 +156,7 @@ namespace Ember
 		if (!candidate || candidate >= candidates.size()) return "This is the harness in use.";
 		if (!candidates[candidate].practiced) return "Its practice did not finish.";
 		if (!Compare(0, candidate, false).Better()) return "It does not beat the current harness in practice.";
+		if (!HoldsBack()) return {};
 		if (!candidates[candidate].tested || !candidates.front().tested) return "It was not tested on the held-back requests.";
 		const auto final = Compare(0, candidate, true);
 		if (!final.requests) return "No held-back request could be scored.";

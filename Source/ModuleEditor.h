@@ -65,7 +65,7 @@ class ModuleEditor : public Module
 	};
 	std::unordered_map<int, Perspective> perspectives;
 	friend void EmberEditorTest(Application&, int);
-	friend void EmberTrialTest(Application&);
+	friend void EmberTrialTest(Application&, int);
 	friend class Ember::TrialHost;
 	void ConnectEmber();
 

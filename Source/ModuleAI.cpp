@@ -3,6 +3,7 @@
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
 #include "EmberCredentials.h"
+#include "LSUUID.h"
 #include "Loggs.h"
 #include <algorithm>
 #include <chrono>
@@ -120,6 +121,11 @@ Job ModuleAI::Discover(const Profile& profile)
 	return Start(Task::Discovery, &profile, {}, false, std::nullopt);
 }
 
+Job ModuleAI::FetchPlanUsage(const Profile& profile)
+{
+	return Start(Task::PlanUsage, &profile, {}, false, std::nullopt);
+}
+
 Job ModuleAI::Generate(Request request)
 {
 	if (request.image)
@@ -144,8 +150,20 @@ Job ModuleAI::Generate(Request request, const Profile& profile)
 Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey, bool clearKey,
 	std::optional<Request> request)
 {
-	const char* action = task == Task::Generation ? "Generation" : task == Task::Discovery ? "Model discovery"
-																						   : "Connection test";
+	const char* action = "Connection test";
+	switch (task)
+	{
+		case Task::Generation:
+			action = "Generation";
+			break;
+		case Task::Discovery:
+			action = "Model discovery";
+			break;
+		case Task::PlanUsage:
+			action = "Plan usage";
+			break;
+		case Task::ConnectionTest: break;
+	}
 	auto job = std::make_shared<Operation>();
 	auto fail = [&](const char* reason)
 	{
@@ -157,6 +175,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	};
 	if (!IsEnabled()) return fail("Enable Ember in Configuration first.");
 	if (!profile) return fail("Choose an active Ember profile.");
+	if (task == Task::PlanUsage && !PlanUsagePath(profile->provider))
+	{
+		return fail("This provider has no supported usage endpoint.");
+	}
 	if (request && profile->model.empty()) return fail("Choose a model for this profile.");
 	if (request && request->input.empty()) return fail("Enter a request.");
 	if (profile->timeout < 0 || profile->timeout > 3600) return fail("Enter 0 for no timeout or 1 to 3600 seconds.");
@@ -172,9 +194,16 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		auto key = std::make_shared<Secret>();
 		if (reuse) key->Read(*saved);
 		else key->value = newKey;
+		if (profile->provider == Provider::OpenCode && request && request->sessionId.empty())
+		{
+			request->sessionId = LS_UUID::Generate();
+		}
 		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}});
 		job->remote = request && !Local(profile->provider);
-		catalog.Refresh(profile->provider);
+		if (task != Task::PlanUsage)
+		{
+			catalog.Refresh(profile->provider);
+		}
 		workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key, &prices = catalog]() mutable
 		{
 			auto start = std::chrono::steady_clock::now();
@@ -189,25 +218,39 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			unsigned status = 0;
 			try
 			{
-				if (!request)
+				auto get = [&](const std::string& path)
+				{
+					std::string body;
+					Http(p, key->value, path, {}, stop, status,
+						[&](std::string_view bytes) { body.append(bytes); });
+					return body;
+				};
+				if (task == Task::PlanUsage)
+				{
+					out.planUsage = ReadPlanUsage(p.provider, get(PlanUsagePath(p.provider)));
+				}
+				else if (p.provider == Provider::OpenCode && task != Task::Discovery && (!request || !request->image))
+				{
+					out.openCodeRoute = CheckOpenCodePlan(p.model, get, out.planUsage);
+					status = 0;
+				}
+				if (task == Task::ConnectionTest || task == Task::Discovery)
 				{
 					std::string cursor;
 					int pages = 0;
 					do
 					{
 						if (++pages > 100) throw std::runtime_error("Too many model list pages.");
-						std::string body;
-						Http(p, key->value, ModelsPath(p.provider, cursor), {}, stop, status,
-							[&](std::string_view bytes) { body.append(bytes); });
+						const auto body = get(ModelsPath(p.provider, cursor));
 						cursor = ReadModels(p.provider, body, out.models);
 					} while (!cursor.empty());
 					if (task == Task::Discovery && out.models.empty()) out.error = "No models returned.";
 				}
-				else if (request->image)
+				else if (request && request->image)
 				{
 					GenerateImages(p, key->value, *request, stop, status, out);
 				}
-				else
+				else if (request)
 				{
 					Decoder decoder(p, out, [&](const std::string& text)
 					{
@@ -215,8 +258,8 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 						std::lock_guard lock(job->mutex);
 						job->pending += text;
 					});
-					Http(p, key->value, GenerationPath(p.provider), Encode(p, *request), stop, status,
-						[&](std::string_view bytes) { decoder.Feed(bytes); });
+					Http(p, key->value, GenerationPath(p.provider, out.openCodeRoute), Encode(p, *request), stop, status,
+						[&](std::string_view bytes) { decoder.Feed(bytes); }, "application/json", request->sessionId);
 					decoder.Finish();
 					if (!request->schema.is_null() && out.calls.empty())
 					{
@@ -224,6 +267,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 						if (out.structured.is_discarded()) throw std::runtime_error("The model returned invalid JSON.");
 					}
 				}
+			}
+			catch (const GoEntitlementError&)
+			{
+				out.openCodeRoute = OpenCodeRoute::NoSubscription;
 			}
 			catch (const RejectedEffort& error)
 			{
