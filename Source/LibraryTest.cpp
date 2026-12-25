@@ -1022,6 +1022,11 @@ void TestPrimitives(Application& app)
 		"Camera motion was not applied on the following frame");
 	app.scene->NewScene();
 	Require(!views->Bound(epoch) && views->gameView.renderer == target, "Camera deletion invalidated target");
+	const auto& created = app.scene->Authored()->children;
+	Require(created.size() == 2 && created[0]->name == "Main Camera" && created[1]->name == "Directional Light" &&
+			created[1]->GetComponent(LIGHT) && app.scene->CurrentPath().empty(),
+		"New scene does not match the scene of a new project");
+	Require(views->gameCameras.size() == 1 && views->Main() && views->Main()->owner == created[0], "New scene has no main camera");
 	puts("PASS RND-011/016 nearest, tie, inside, disabled parent, switch, epoch and deletion");
 	puts("PASS Hierarchy primitives, Library drop, selection, parenting, reload, duplication and export");
 }

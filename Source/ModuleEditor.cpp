@@ -35,7 +35,6 @@
 #include "ImGui/imgui_internal.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include "Gizmos/Gizmos.h"
-#include "LibraryFiles.h"
 #include "ProjectHistory.h"
 #include "ProjectCreation.h"
 #include "ProjectManager.h"
@@ -263,13 +262,7 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
-	optimizer = std::make_unique<Ember::Optimizer>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Publish);
-	optimizer->onSaved = [this]
-	{
-		LibraryFiles::Scan(*FileSystemProperties::Instance()->rootFolder);
-		ResourceProperties::Instance()->requestFullFolderFileCheck = true;
-		history->Imported();
-	};
+	optimizer = std::make_unique<Ember::Optimizer>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
 	optimization->panel.Connect(*optimizer, ember->Vault(), [this] { return app->scene->Path(true); });
 	optimization->panel.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };

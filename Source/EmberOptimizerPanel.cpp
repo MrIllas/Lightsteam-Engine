@@ -510,12 +510,12 @@ void EmberOptimizerPanel::DrawResults()
 			Colored("Low confidence: fewer than 12 usable requests, or fewer than 3 of your own.", EditorTheme::Warning);
 		}
 		if (!report.HoldsBack()) Colored("One request cannot be confirmed on another one. An improvement may only help this request.", EditorTheme::Warning);
-		if (!optimizer->SavedFolder().empty())
-		{
-			Wrapped("Everything Ember made is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
-		}
-		Colored(optimizer->SavedNotes(), EditorTheme::Warning);
 	}
+	if (!optimizer->SavedFolder().empty())
+	{
+		Wrapped("What Ember made in each finished run is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
+	}
+	Colored(optimizer->SavedNotes(), EditorTheme::Warning);
 	DrawHarnesses();
 	selected = std::min(selected, report.candidates.size() - 1);
 	const auto& candidate = report.candidates[selected];

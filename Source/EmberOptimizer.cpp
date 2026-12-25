@@ -52,8 +52,8 @@ namespace Ember
 		return estimate;
 	}
 
-	Optimizer::Optimizer(ModuleAI& module, PracticeStarter start, PracticePublisher publish) :
-		ai(module), starter(std::move(start)), publisher(std::move(publish))
+	Optimizer::Optimizer(ModuleAI& module, PracticeStarter start, PracticeStager stage) :
+		ai(module), starter(std::move(start)), stager(std::move(stage))
 	{
 	}
 
@@ -143,8 +143,11 @@ namespace Ember
 			work.result.wait();
 		}
 		CollectWork();
-		if (saving.valid()) saving.wait();
-		if (!unsaved.empty()) publisher(setup.project, std::exchange(unsaved, {}));
+		while (!unsaved.empty())
+		{
+			if (saving.valid()) saving.wait();
+			SaveFiles();
+		}
 		judging.clear();
 		suggestion.reset();
 		preparation = {};
@@ -161,7 +164,7 @@ namespace Ember
 				return practicing ? std::format("Practising with suggestion {} of {}", suggestionsUsed, options.suggestions) : "Practising with the current harness";
 			case Phase::Suggesting: return std::format("Looking for improvement {} of {}", suggestionsUsed + 1, options.suggestions);
 			case Phase::FinalTest: return "Testing the winner on the held-back requests";
-			case Phase::Saving: return std::format("Adding every run to {}...", PracticeFiles::folder);
+			case Phase::Saving: return std::format("Adding the last runs to {}...", PracticeFiles::folder);
 			default: return message;
 		}
 	}
@@ -189,9 +192,10 @@ namespace Ember
 	void Optimizer::Update()
 	{
 		if (!Running()) return;
+		SaveFiles();
 		if (phase == Phase::Saving)
 		{
-			CollectSaving();
+			if (unsaved.empty()) phase = Phase::Finished;
 			return;
 		}
 		if (!ai.IsEnabled() && !stopping)
@@ -606,20 +610,34 @@ namespace Ember
 	{
 		stopping = false;
 		message = text;
-		phase = Phase::Finished;
-		if (unsaved.empty()) return;
-		// No practice editor is left that could see these files.
-		phase = Phase::Saving;
-		saving = std::async(std::launch::async, publisher, setup.project, std::exchange(unsaved, {}));
+		phase = unsaved.empty() ? Phase::Finished : Phase::Saving;
 	}
 
-	void Optimizer::CollectSaving()
+	// One run at a time, because its scripts must compile together with those of the runs before it.
+	void Optimizer::SaveFiles()
 	{
-		if (!Ready(saving)) return;
-		savedNotes += saving.get();
-		savedFolder = std::format("{}/{}", PracticeFiles::folder, session);
-		phase = Phase::Finished;
-		if (onSaved) onSaved();
+		if (Ready(saving)) PublishFiles();
+		if (saving.valid() || unsaved.empty()) return;
+		saving = std::async(std::launch::async, stager, setup.project, unsaved.front());
+	}
+
+	// The project history checks the disk right after the update of the optimizer. Files that appear later in
+	// the frame would become the user's last action, which Undo removes.
+	void Optimizer::PublishFiles()
+	{
+		const auto name = unsaved.front().name;
+		unsaved.pop_front();
+		try
+		{
+			const auto run = saving.get();
+			PracticeFiles::Publish(run);
+			savedNotes += run.notes;
+			savedFolder = std::format("{}/{}", PracticeFiles::folder, session);
+		}
+		catch (const std::exception& e)
+		{
+			savedNotes += name + " could not be saved. " + e.what() + "\n";
+		}
 	}
 
 	void Optimizer::SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score)

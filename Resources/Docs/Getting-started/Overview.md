@@ -28,7 +28,7 @@ A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera an
 
 ## Saving scenes
 
-- **File > New Scene** starts an unsaved scene.
+- **File > New Scene** starts an unsaved scene with a Main Camera and a Directional Light, like a new project.
 - **File > Save Scene** updates the open file. **Save Scene As** starts in `Assets/Scenes`.
 - To open a scene, double-click it in [Library](../Editor/Library.md) or choose **File > Open Scene**. If the current scene has changes, you can save them, discard them or cancel.
 

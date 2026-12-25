@@ -168,6 +168,50 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 	if (requireCamera && cameras != 1) throw std::runtime_error("Select exactly one active main camera.");
 }
 
+nlohmann::ordered_json SceneFormat::CreateDefault()
+{
+	using Json = nlohmann::ordered_json;
+	const auto rootId = LS_UUID::Generate();
+	const Json root = {
+		{"Name", "Scene"},
+		{"UUID", rootId},
+		{"Components", Json::array()}};
+	const Json transform = {
+		{"Type", TRANSFORM},
+		{"UUID", LS_UUID::Generate()},
+		{"Active", true},
+		{"Position", {0.0, 0.0, 0.0}},
+		{"Rotation", {0.0, 0.0, 0.0}},
+		{"Scale", {1.0, 1.0, 1.0}}};
+	const Json camera = {
+		{"Type", CAMERA},
+		{"UUID", LS_UUID::Generate()},
+		{"Active", true},
+		{"Main_camera", true}};
+	const Json node = {
+		{"Name", "Main Camera"},
+		{"UUID", LS_UUID::Generate()},
+		{"Parent_UUID", rootId},
+		{"Components", Json::array({transform, camera})}};
+	Json sunTransform = transform;
+	sunTransform["UUID"] = LS_UUID::Generate();
+	sunTransform["Position"] = {0.0, 3.0, 0.0};
+	sunTransform["Rotation"] = {50.0, -30.0, 0.0};
+	const Json light = {
+		{"Type", LIGHT},
+		{"UUID", LS_UUID::Generate()},
+		{"Active", true},
+		{"Light", LightSettings().Save()}};
+	const Json sun = {
+		{"Name", "Directional Light"},
+		{"UUID", LS_UUID::Generate()},
+		{"Parent_UUID", rootId},
+		{"Components", Json::array({sunTransform, light})}};
+	Json scene = {{"GameObjects", Json::array({root, node, sun})}};
+	Validate(scene, true);
+	return scene;
+}
+
 std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_json& objects, bool instance)
 {
 	// Resolve parent references by the serialized ID even when assigning new instance IDs.

@@ -241,18 +241,7 @@ void ModuleScene::Exchange(SceneDocument& document)
 void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
-	++generation;
-	Physics::Clear();
-	RELEASE(sProps->root);
-
-	sProps->root = new GameObject("Root", false);
-	auto* sun = new GameObject("Directional Light");
-	sun->CreateComponent(LIGHT);
-	auto* transform = sun->GetComponent<ComponentTransform>(TRANSFORM);
-	transform->position = float3(0, 3, 0);
-	transform->rotation = float3(50, -30, 0);
-	sProps->root->AddChildren(sun);
-	currentPath.clear();
+	LoadSnapshot({}, SceneFormat::CreateDefault().dump());
 }
 
 void ModuleScene::RelocateScene(const std::string& from, const std::string& to)

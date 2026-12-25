@@ -13,7 +13,7 @@
 #include "EmberTrialRunner.h"
 #include "GameConfig.h"
 #include "ModuleAI.h"
-#include "ModuleResources.h"
+#include "ProjectHistory.h"
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <cmath>
@@ -297,7 +297,7 @@ namespace
 	struct TestEditor
 	{
 		Ember::Executor& commands;
-		std::function<void()> showSaved; // What the editor does after a practice.
+		std::function<void()> showSaved; // What the editor does when a run was saved.
 		std::function<void(const std::string& path)> openLog;
 	};
 
@@ -339,6 +339,14 @@ namespace
 		Check(found > 0, "The saved scene has no mesh.");
 	}
 
+	std::string SaveRun(const std::filesystem::path& project, const Ember::PracticeFiles::Work& run)
+	{
+		const auto staged = Ember::PracticeFiles::Stage(project, run);
+		Check(!std::filesystem::exists(staged.target), "A run was in the project before it was complete.");
+		Ember::PracticeFiles::Publish(staged);
+		return staged.notes;
+	}
+
 	// Two runs of the same task made the same class. Both must play in one project.
 	void CheckSavedScripts(Application& app, const TestEditor& editor, const std::filesystem::path& project, const Ember::TrialResult& lift, const Ember::TrialResult& repair)
 	{
@@ -347,11 +355,25 @@ namespace
 		const auto broken = lift.files.parent_path() / "broken";
 		std::filesystem::copy(lift.files, broken, std::filesystem::copy_options::recursive);
 		GameFiles::Write(broken / "Assets/Riser.cs", "class Riser { int broken = ; }");
-		const auto notes = Ember::PracticeFiles::Publish(project, {{lift.files, "Test/Platform/Current run 1", "PracticeTest.Run1"},
-			{lift.files, "Test/Platform/Current run 2", "PracticeTest.Run2"}, {repair.files, "Test/Drifter/Current run 1", "PracticeTest.Run3"},
-			{broken, "Test/Platform/Current run 3", "PracticeTest.Run4"}, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run5"}});
+		auto notes = SaveRun(project, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run1"});
+		editor.showSaved(); // The next runs are saved while the first one is already in use.
+		notes += SaveRun(project, {lift.files, "Test/Platform/Current run 2", "PracticeTest.Run2"});
+		notes += SaveRun(project, {repair.files, "Test/Drifter/Current run 1", "PracticeTest.Run3"});
+		Check(notes.empty(), notes.c_str());
+		notes = SaveRun(project, {broken, "Test/Platform/Current run 3", "PracticeTest.Run4"});
+		Check(notes.contains("run 3: its scripts do not compile"), notes.c_str());
+		const auto repeated = Ember::PracticeFiles::Stage(project, {lift.files, "Test/Platform/Current run 1", "PracticeTest.Run5"});
+		bool refused = false;
+		try
+		{
+			Ember::PracticeFiles::Publish(repeated);
+		}
+		catch (const std::exception&)
+		{
+			refused = true;
+		}
+		Check(refused && !std::filesystem::exists(repeated.files), "A run replaced another one or left its files behind.");
 		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run ";
-		Check(std::ranges::count(notes, '\n') == 2 && notes.contains("run 3: its scripts do not compile") && notes.contains("already exists"), notes.c_str());
 		Check(std::filesystem::exists(saved + "3/Riser.cs.txt") && !std::filesystem::exists(saved + "3/Riser.cs"), "A broken script would stop the project.");
 		Check(AssetId(saved + "1/Riser.cs") != AssetId(saved + "2/Riser.cs"), "Two runs share an asset ID.");
 
@@ -398,7 +420,7 @@ namespace
 		GameFiles::Write(practice / material, text + "\n");
 		Ember::PracticeFiles::Keep(practice, original, scene, directory / "kept");
 		Check(std::filesystem::exists(directory / "kept/Assets/Uses.prefab") && !std::filesystem::exists(directory / "kept/Assets/Other.prefab"), "The wrong assets were kept.");
-		const auto notes = Ember::PracticeFiles::Publish(project, {{directory / "kept", "Test/Paint/Current run 1", "PracticeTest.Paint"}});
+		const auto notes = SaveRun(project, {directory / "kept", "Test/Paint/Current run 1", "PracticeTest.Paint"});
 		Check(notes.empty(), notes.c_str());
 		const std::string saved = std::string(Ember::PracticeFiles::folder) + "/Test/Paint/Current run 1/";
 		const auto copy = AssetId(saved + "Paint.material");
@@ -537,11 +559,15 @@ void EmberTrialTest(Application& app, int frame)
 	}
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);
-	const auto showSaved = [&app]
+	const auto showSaved = []
 	{
-		app.editor->optimizer->onSaved();
-		app.resources->PreUpdate();
-		Check(Authoring::GetProject().Refresh().ok, "The saved scripts were not found."); // History does this in the next frame.
+		auto& history = *ProjectHistory::current;
+		history.Begin(); // Finds the new files like in every frame.
+		Check(history.error.empty(), history.error.c_str());
+		// Undo must keep belonging to the user's own work.
+		const auto index = Json::parse(GameFiles::Read(".lightsteam/Undo/index.json"));
+		Check(index.at("files").dump().contains(Ember::PracticeFiles::folder), "The editor did not notice the saved run.");
+		Check(!index.at("stacks").dump().contains(Ember::PracticeFiles::folder), "A saved run became an action of the user.");
 	};
 	const auto& openLog = dynamic_cast<WindowEmberOptimization&>(*app.editor->PanelByTitle(WindowEmberOptimization::Title)).panel.openLog;
 	TestPracticeRuns(app, {commands, showSaved, openLog});

@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <vector>
 
 namespace Ember::PracticeFiles
 {
@@ -15,6 +16,12 @@ namespace Ember::PracticeFiles
 		using Json = nlohmann::ordered_json; // Scenes keep their order.
 		using Names = std::map<std::string, std::string>; // Old IDs and paths with their new ones.
 		constexpr auto packagesFile = "packages.json";
+
+		void Discard(const fs::path& staging)
+		{
+			std::error_code ignored;
+			fs::remove_all(staging, ignored);
+		}
 
 		fs::path Sidecar(fs::path path)
 		{
@@ -197,8 +204,8 @@ namespace Ember::PracticeFiles
 			});
 		}
 
-		Scripts PrepareScripts(const fs::path& source, const std::vector<fs::path>& files, const std::string& name, const std::string& scope,
-			const Names& names, const Json& projectScripts)
+		Scripts PrepareScripts(const fs::path& project, const fs::path& source, const std::vector<fs::path>& files, const std::string& name,
+			const std::string& scope, const Names& names)
 		{
 			Scripts scripts;
 			for (const auto& file : files)
@@ -217,7 +224,7 @@ namespace Ember::PracticeFiles
 			{
 				scoped[i]["text"] = enclosed.at("texts").at(i);
 			}
-			scripts.compiles = Compiles(scoped, projectScripts);
+			scripts.compiles = Compiles(scoped, ReadScripts(project));
 			if (scripts.compiles) scripts.files = std::move(scoped);
 			return scripts;
 		}
@@ -266,40 +273,6 @@ namespace Ember::PracticeFiles
 				}
 				WriteSidecar(source / file, target / file, path, names);
 			}
-		}
-
-		std::string PublishRun(const fs::path& project, const Work& work, const Json& projectScripts)
-		{
-			const auto source = work.files / "Assets";
-			const auto files = ListFiles(source);
-			const auto name = std::string(folder) + "/" + work.name;
-			const auto target = project / Native(name);
-			if (fs::exists(target)) throw std::runtime_error("The folder already exists.");
-
-			Names names;
-			MapPackages(Json::parse(GameFiles::Read(work.files / packagesFile)), ReadPackages(project), names);
-			for (const auto& file : files)
-			{
-				if (const auto id = ReadId(source / file); !id.empty()) names[id] = LS_UUID::Generate();
-				names["Assets/" + Name(file)] = name + "/" + Name(file);
-			}
-			const auto scripts = PrepareScripts(source, files, name, work.scope, names, projectScripts);
-
-			// Prepared outside Assets and moved at once, so the editor never sees half of a run.
-			const auto staging = project / ".lightsteam" / ("Practice-" + LS_UUID::Generate());
-			try
-			{
-				WriteFiles(source, files, name, work, names, scripts, staging);
-				fs::create_directories(target.parent_path());
-				fs::rename(staging, target);
-			}
-			catch (...)
-			{
-				std::error_code ignored;
-				fs::remove_all(staging, ignored);
-				throw;
-			}
-			return scripts.compiles ? "" : work.name + ": its scripts do not compile, so they were saved as .cs.txt files.\n";
 		}
 	}
 
@@ -353,28 +326,47 @@ namespace Ember::PracticeFiles
 		GameFiles::Write(target / packagesFile, ReadPackages(project).dump());
 	}
 
-	std::string Publish(const fs::path& project, const std::vector<Work>& runs)
+	Staged Stage(const fs::path& project, const Work& run)
 	{
-		std::string notes;
+		const auto source = run.files / "Assets";
+		const auto files = ListFiles(source);
+		const auto name = std::string(folder) + "/" + run.name;
+
+		Names names;
+		MapPackages(Json::parse(GameFiles::Read(run.files / packagesFile)), ReadPackages(project), names);
+		for (const auto& file : files)
+		{
+			if (const auto id = ReadId(source / file); !id.empty()) names[id] = LS_UUID::Generate();
+			names["Assets/" + Name(file)] = name + "/" + Name(file);
+		}
+		const auto scripts = PrepareScripts(project, source, files, name, run.scope, names);
+
+		Staged staged{project / ".lightsteam" / ("Practice-" + LS_UUID::Generate()), project / Native(name)};
+		if (!scripts.compiles) staged.notes = run.name + ": its scripts do not compile, so they were saved as .cs.txt files.\n";
 		try
 		{
-			const auto projectScripts = ReadScripts(project);
-			for (const auto& run : runs)
-			{
-				try
-				{
-					notes += PublishRun(project, run, projectScripts);
-				}
-				catch (const std::exception& e)
-				{
-					notes += run.name + " could not be saved. " + e.what() + "\n";
-				}
-			}
+			WriteFiles(source, files, name, run, names, scripts, staged.files);
 		}
-		catch (const std::exception& e)
+		catch (...)
 		{
-			notes += std::string("The practice runs could not be saved. ") + e.what();
+			Discard(staged.files);
+			throw;
 		}
-		return notes;
+		return staged;
+	}
+
+	void Publish(const Staged& run)
+	{
+		try
+		{
+			if (fs::exists(run.target)) throw std::runtime_error("The folder already exists.");
+			fs::create_directories(run.target.parent_path());
+			fs::rename(run.files, run.target);
+		}
+		catch (...)
+		{
+			Discard(run.files);
+			throw;
+		}
 	}
 }
