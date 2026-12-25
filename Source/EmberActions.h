@@ -51,6 +51,7 @@ namespace Ember
 		std::vector<Step> operations;
 		bool checkFailed = false;
 		bool userWindow = false;
+		std::chrono::steady_clock::time_point activeSince;
 		bool ChecksGameplay() const;
 		const char* PlayVerdict() const;
 	};

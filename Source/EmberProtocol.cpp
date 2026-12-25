@@ -730,14 +730,21 @@ namespace Ember
 		throw std::runtime_error("Unable to serialize this AI request. Check the schema and UTF-8 input.");
 	}
 
-	Decoder::Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText)
-		: provider(profile.provider), result(result), onText(std::move(onText)), stream(profile.stream)
+	Decoder::Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText,
+		std::function<void(RequestPhase)> onActivity)
+		: provider(profile.provider), result(result), onText(std::move(onText)), onActivity(std::move(onActivity)), stream(profile.stream)
 	{
+	}
+
+	void Decoder::Signal(RequestPhase phase)
+	{
+		if (stream && onActivity) onActivity(phase);
 	}
 
 	void Decoder::Append(const std::string& text)
 	{
 		if (text.empty()) return;
+		Signal(RequestPhase::Writing);
 		result.text += text;
 		if (onText) onText(text);
 	}
@@ -817,6 +824,18 @@ namespace Ember
 		}
 		if (provider == Provider::OpenAI)
 		{
+			if (type == "response.output_item.added" && data.contains("item") && data.at("item").is_object())
+			{
+				const auto& item = data.at("item");
+				if (item.contains("type") && item.at("type") == "reasoning") Signal(RequestPhase::Thinking);
+				if (item.contains("type") && item.at("type") == "function_call") Signal(RequestPhase::PreparingAction);
+			}
+			if (type == "response.output_item.done") Signal(RequestPhase::Waiting);
+			if (type == "response.reasoning_summary_text.delta" || type == "response.reasoning_text.delta")
+			{
+				Signal(RequestPhase::Thinking);
+			}
+			if (type == "response.function_call_arguments.delta") Signal(RequestPhase::PreparingAction);
 			if (type == "response.output_text.delta") Append(data.at("delta"));
 			if (type == "response.incomplete") throw std::runtime_error("Incomplete response. Check the output limit.");
 			if (stream && type != "response.completed") return;
@@ -876,21 +895,26 @@ namespace Ember
 			else if (type == "content_block_start")
 			{
 				const auto& block = data.at("content_block");
+				if (block.at("type") == "thinking") Signal(RequestPhase::Thinking);
 				if (block.at("type") == "text") Append(block.at("text"));
 				if (block.at("type") == "tool_use")
 				{
+					Signal(RequestPhase::PreparingAction);
 					calls[data.at("index").get<int>()] = {block.at("id"), block.at("name"), {}};
 				}
 			}
 			else if (type == "content_block_delta")
 			{
 				const auto& delta = data.at("delta");
+				if (delta.at("type") == "thinking_delta") Signal(RequestPhase::Thinking);
 				if (delta.at("type") == "text_delta") Append(delta.at("text"));
 				if (delta.at("type") == "input_json_delta")
 				{
+					Signal(RequestPhase::PreparingAction);
 					calls[data.at("index").get<int>()].arguments += delta.at("partial_json").get_ref<const std::string&>();
 				}
 			}
+			else if (type == "content_block_stop") Signal(RequestPhase::Waiting);
 			else if (type == "message_stop") complete = true;
 		}
 		else
@@ -914,6 +938,15 @@ namespace Ember
 				if (msg.contains("refusal") && !msg.at("refusal").is_null() && msg.at("refusal") != "")
 				{
 					throw std::runtime_error("The model declined this request.");
+				}
+				for (const auto* key : {"reasoning_content", "reasoning"})
+				{
+					auto it = msg.find(key);
+					if (it != msg.end() && it->is_string() && !it->get_ref<const std::string&>().empty())
+					{
+						Signal(RequestPhase::Thinking);
+						break;
+					}
 				}
 				if (msg.contains("content") && !msg.at("content").is_null()) Append(msg.at("content"));
 				if (!msg.contains("tool_calls") || msg.at("tool_calls").is_null()) continue;
@@ -949,6 +982,7 @@ namespace Ember
 					fragment(item, "id", call.id);
 					fragment(item.at("function"), "name", call.name);
 					fragment(item.at("function"), "arguments", call.arguments);
+					Signal(RequestPhase::PreparingAction);
 				}
 			}
 			if (!stream) complete = true;

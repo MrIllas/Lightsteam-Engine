@@ -76,6 +76,55 @@ namespace Ember
 		return count;
 	}
 
+	bool RequestActivity::Quiet(Clock::time_point now) const
+	{
+		if (phase == RequestPhase::Preparing || phase == RequestPhase::Processing) return false;
+		return now - lastUpdate >= std::chrono::seconds(15);
+	}
+
+	std::string RequestActivity::Label(Clock::time_point now) const
+	{
+		if (Quiet(now))
+		{
+			const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(now - lastUpdate).count();
+			return "No update for " + std::to_string(seconds) + "s";
+		}
+		const char* label = "Waiting for response";
+		switch (phase)
+		{
+			case RequestPhase::Preparing: label = "Preparing request"; break;
+			case RequestPhase::CheckingPlan: label = "Checking OpenCode plan"; break;
+			case RequestPhase::Sending: label = "Sending request"; break;
+			case RequestPhase::Waiting: break;
+			case RequestPhase::Thinking: label = "Thinking"; break;
+			case RequestPhase::Writing: label = "Writing response"; break;
+			case RequestPhase::PreparingAction: label = "Preparing tool call"; break;
+			case RequestPhase::Receiving: label = "Receiving response"; break;
+			case RequestPhase::Processing: label = "Processing response"; break;
+			case RequestPhase::WaitingForImage: label = "Waiting for image"; break;
+			case RequestPhase::ReceivingImage: label = "Receiving image"; break;
+		}
+		if (retry) return std::string("Retrying  ·  ") + label;
+		return label;
+	}
+
+	void Operation::SetPhase(RequestPhase phase)
+	{
+		std::lock_guard lock(mutex);
+		activity.lastUpdate = RequestActivity::Clock::now();
+		if (phase != activity.phase)
+		{
+			activity.phase = phase;
+			activity.started = activity.lastUpdate;
+		}
+	}
+
+	RequestActivity Operation::GetActivity() const
+	{
+		std::lock_guard lock(mutex);
+		return activity;
+	}
+
 	std::string Operation::TakeText()
 	{
 		std::lock_guard lock(mutex);
@@ -200,6 +249,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		}
 		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}});
 		job->remote = request && !Local(profile->provider);
+		job->activity.retry = request && (request->corrections > 0 || request->omitEffort || request->resumingPlan);
 		if (task != Task::PlanUsage)
 		{
 			catalog.Refresh(profile->provider);
@@ -218,6 +268,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			unsigned status = 0;
 			try
 			{
+				auto progress = [&](RequestPhase phase)
+				{
+					job->SetPhase(phase);
+				};
 				auto get = [&](const std::string& path)
 				{
 					std::string body;
@@ -231,6 +285,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				}
 				else if (p.provider == Provider::OpenCode && task != Task::Discovery && (!request || !request->image))
 				{
+					progress(RequestPhase::CheckingPlan);
 					out.openCodeRoute = CheckOpenCodePlan(p.model, get, out.planUsage);
 					status = 0;
 				}
@@ -248,18 +303,26 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				}
 				else if (request && request->image)
 				{
-					GenerateImages(p, key->value, *request, stop, status, out);
+					GenerateImages(p, key->value, *request, stop, status, out, progress);
 				}
 				else if (request)
 				{
+					progress(RequestPhase::Preparing);
 					Decoder decoder(p, out, [&](const std::string& text)
 					{
 						if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
 						std::lock_guard lock(job->mutex);
 						job->pending += text;
-					});
-					Http(p, key->value, GenerationPath(p.provider, out.openCodeRoute), Encode(p, *request), stop, status,
-						[&](std::string_view bytes) { decoder.Feed(bytes); }, "application/json", request->sessionId);
+					}, progress);
+					const auto body = Encode(p, *request);
+					progress(RequestPhase::Sending);
+					Http(p, key->value, GenerationPath(p.provider, out.openCodeRoute), body, stop, status,
+						[&](std::string_view bytes)
+						{
+							if (!p.stream) progress(RequestPhase::Receiving);
+							decoder.Feed(bytes);
+						}, "application/json", request->sessionId, [&] { progress(RequestPhase::Waiting); });
+					progress(RequestPhase::Processing);
 					decoder.Finish();
 					if (!request->schema.is_null() && out.calls.empty())
 					{

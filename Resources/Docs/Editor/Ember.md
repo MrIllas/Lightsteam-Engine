@@ -74,7 +74,10 @@ Each project has one conversation. Switching models keeps the transcript and dra
 - Select text to copy it or quote it in your draft. Code blocks have a separate copy button. Review the draft before sending it.
 - Use the archive icon in the header to archive the whole conversation. Hover over the icon to see **Archive conversation**. Finish or cancel the current task first. [Read about archives](#archives).
 - **Stop** interrupts a reply or stops the remaining steps of a task. **Retry** resubmits a failed message that has no editor steps. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
-- A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
+- The activity row above the composer shows the current operation and its elapsed time. Hover it to see the full label and total time for the turn or checklist. The toolbar mascot also shows the current activity on hover.
+- **Thinking** appears only when the provider signals reasoning. **Writing response** means visible text is arriving. **Preparing tool call** means the model is proposing an action. Ember checks the proposal and any required approvals before running it. With streaming disabled, expect **Waiting for response** until the response arrives.
+- **No update for 15s** means Ember has seen no new progress for 15 seconds. The counter keeps running until progress resumes. This notice does not cancel the request or change its timeout.
+- Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
 - Hover the usage indicator beside the composer for conversation totals. These include retries. Click it to see [what fills the context](#context-usage) and [what the chat cost](#cost). Missing measurements are omitted.
 
 ### Context usage

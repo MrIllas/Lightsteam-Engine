@@ -15,7 +15,7 @@ namespace Ember
 	void Http(const Profile& profile, const std::string& key, const std::string& path,
 		const std::string& body, std::stop_token stop, unsigned& status,
 		const std::function<void(std::string_view)>& consume, const std::string& contentType = "application/json",
-		std::string_view sessionId = {});
+		std::string_view sessionId = {}, const std::function<void()>& onSent = {});
 
 	// Fetches a public file over HTTPS on a worker thread. Sends no key, cookies or user data.
 	std::string HttpDownload(const std::string& host, const std::string& path, std::stop_token stop);

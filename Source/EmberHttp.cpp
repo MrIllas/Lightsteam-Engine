@@ -110,6 +110,7 @@ namespace Ember
 			std::mutex mutex;
 			std::condition_variable_any changed;
 			bool ready = false;
+			bool sent = false;
 			DWORD error = 0, bytes = 0;
 
 			static void CALLBACK Notify(HINTERNET, DWORD_PTR context, DWORD event, void* data, DWORD size)
@@ -121,6 +122,13 @@ namespace Ember
 					return;
 				}
 				std::lock_guard lock(self->mutex);
+				if (event == WINHTTP_CALLBACK_STATUS_SENDING_REQUEST) return;
+				if (event == WINHTTP_CALLBACK_STATUS_REQUEST_SENT)
+				{
+					self->sent = true;
+					self->changed.notify_one();
+					return;
+				}
 				if (event == WINHTTP_CALLBACK_STATUS_REQUEST_ERROR)
 				{
 					self->error = static_cast<WINHTTP_ASYNC_RESULT*>(data)->dwError;
@@ -130,23 +138,35 @@ namespace Ember
 				self->changed.notify_one();
 			}
 
-			DWORD Wait(BOOL started, std::stop_token stop, Clock::time_point deadline)
+			DWORD Wait(BOOL started, std::stop_token stop, Clock::time_point deadline,
+				const std::function<void()>& onSent = {})
 			{
 				if (!started) NetworkError(GetLastError());
 				std::unique_lock lock(mutex);
-				auto completed = [this] { return ready; };
-				if (deadline == noDeadline) changed.wait(lock, stop, completed);
-				else changed.wait_until(lock, stop, deadline, completed);
-				if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
-				if (!ready || Clock::now() >= deadline) NetworkError(ERROR_WINHTTP_TIMEOUT);
-				if (error) NetworkError(error);
+				auto waitFor = [&](auto condition)
+				{
+					if (deadline == noDeadline) changed.wait(lock, stop, condition);
+					else changed.wait_until(lock, stop, deadline, condition);
+					if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
+					if (!condition() || Clock::now() >= deadline) NetworkError(ERROR_WINHTTP_TIMEOUT);
+					if (error) NetworkError(error);
+				};
+				if (onSent)
+				{
+					waitFor([this] { return sent || ready; });
+					lock.unlock();
+					onSent();
+					lock.lock();
+				}
+				waitFor([this] { return ready; });
 				ready = false;
 				return bytes;
 			}
 		};
 
 		void SendRequest(const Origin& origin, DWORD proxy, int timeout, std::wstring headers, const std::string& path,
-			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume);
+			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume,
+			const std::function<void()>& onSent = {});
 	}
 
 	std::string ValidateEndpoint(const Profile& profile)
@@ -157,7 +177,7 @@ namespace Ember
 
 	void Http(const Profile& profile, const std::string& key, const std::string& path, const std::string& body,
 		std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume, const std::string& contentType,
-		std::string_view sessionId)
+		std::string_view sessionId, const std::function<void()>& onSent)
 	{
 		status = 0;
 		if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
@@ -194,7 +214,7 @@ namespace Ember
 			headers.append(key.begin(), key.end());
 			headers += L"\r\n";
 		}
-		SendRequest(origin, proxy, profile.timeout, std::move(headers), path, body, stop, status, consume);
+		SendRequest(origin, proxy, profile.timeout, std::move(headers), path, body, stop, status, consume, onSent);
 	}
 
 	std::string HttpDownload(const std::string& host, const std::string& path, std::stop_token stop)
@@ -210,7 +230,8 @@ namespace Ember
 	namespace
 	{
 		void SendRequest(const Origin& origin, DWORD proxy, int timeout, std::wstring headers, const std::string& path,
-			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume)
+			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume,
+			const std::function<void()>& onSent)
 		{
 			auto deadline = noDeadline;
 			if (timeout > 0) deadline = Clock::now() + std::chrono::seconds(timeout);
@@ -236,15 +257,17 @@ namespace Ember
 			auto pending = std::make_unique<Transfer>();
 			pending->payload = body;
 			DWORD_PTR context = reinterpret_cast<DWORD_PTR>(pending.get());
+			DWORD events = WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES;
+			if (onSent) events |= WINHTTP_CALLBACK_FLAG_SEND_REQUEST;
 			if (!WinHttpSetOption(request.get(), WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof(context)) ||
-				WinHttpSetStatusCallback(request.get(), Transfer::Notify, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) NetworkError(GetLastError());
+				WinHttpSetStatusCallback(request.get(), Transfer::Notify, events, 0) == WINHTTP_INVALID_STATUS_CALLBACK) NetworkError(GetLastError());
 			auto* transfer = pending.release(); // HANDLE_CLOSING owns the lifetime from here.
 			if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
 			const auto size = static_cast<DWORD>(body.size());
 			const BOOL sent = WinHttpSendRequest(request.get(), headers.c_str(), static_cast<DWORD>(headers.size()),
 				size ? transfer->payload.data() : nullptr, size, size, context);
 			SecureZeroMemory(headers.data(), headers.size() * sizeof(wchar_t));
-			transfer->Wait(sent, stop, deadline);
+			transfer->Wait(sent, stop, deadline, onSent);
 			transfer->Wait(WinHttpReceiveResponse(request.get(), nullptr), stop, deadline);
 			DWORD code = 0, length = sizeof(code);
 			if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,

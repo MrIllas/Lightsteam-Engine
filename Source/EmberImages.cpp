@@ -71,7 +71,7 @@ namespace Ember
 	}
 
 	void GenerateImages(const Profile& profile, const std::string& key, const Request& request,
-		std::stop_token stop, unsigned& status, Result& result)
+		std::stop_token stop, unsigned& status, Result& result, const std::function<void(RequestPhase)>& progress)
 	{
 		using namespace std::chrono_literals;
 		const auto& opt = *request.image;
@@ -82,7 +82,18 @@ namespace Ember
 		auto call = [&](std::string path, std::string body = {}, std::string type = "application/json")
 		{
 			std::string data;
-			Http(profile, key, path, body, stop, status, [&](std::string_view b) { data.append(b); }, type);
+			const bool polling = path.starts_with("/history/");
+			const bool image = !opt.comfy || path.starts_with("/view?");
+			if (!polling) progress(RequestPhase::Sending);
+			Http(profile, key, path, body, stop, status, [&](std::string_view bytes)
+			{
+				if (image) progress(RequestPhase::ReceivingImage);
+				data.append(bytes);
+			}, type, {}, [&]
+			{
+				if (!polling) progress(image ? RequestPhase::WaitingForImage : RequestPhase::Waiting);
+			});
+			if (!polling) progress(RequestPhase::Processing);
 			return data;
 		};
 		if (!opt.comfy)
@@ -155,6 +166,7 @@ namespace Ember
 			auto id = submitted.at("prompt_id").get<std::string>();
 			if (id.empty() || id.find_first_not_of("0123456789abcdefABCDEF-") != id.npos) throw std::runtime_error("Invalid ComfyUI job ID.");
 			const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(profile.timeout);
+			progress(RequestPhase::WaitingForImage);
 			while (!stop.stop_requested())
 			{
 				if (profile.timeout > 0 && std::chrono::steady_clock::now() > limit)
@@ -163,6 +175,7 @@ namespace Ember
 				}
 				std::this_thread::sleep_for(350ms);
 				auto history = Json::parse(call("/history/" + id));
+				progress(RequestPhase::WaitingForImage);
 				if (!history.contains(id)) continue;
 				auto& entry = history.at(id);
 				if (!entry.contains("outputs") || !entry.at("outputs").contains("7"))

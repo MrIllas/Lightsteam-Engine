@@ -74,6 +74,7 @@ namespace Ember
 
 	std::string Base64(std::string_view bytes);
 	std::string Unbase64(std::string_view bytes);
-	void GenerateImages(const Profile&, const std::string& key, const Request&, std::stop_token, unsigned&, Result&);
+	void GenerateImages(const Profile&, const std::string& key, const Request&, std::stop_token, unsigned&, Result&,
+		const std::function<void(RequestPhase)>& progress);
 	bool WantsImage(const std::string& text);
 }

@@ -34,7 +34,8 @@ namespace Ember
 	class Decoder
 	{
 	public:
-		Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText);
+		Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText,
+			std::function<void(RequestPhase)> onActivity = {});
 		void Feed(std::string_view bytes);
 		void Finish();
 
@@ -42,6 +43,7 @@ namespace Ember
 		void Consume(const nlohmann::json& data);
 		void GetLine(std::string_view value);
 		void Append(const std::string& text);
+		void Signal(RequestPhase phase);
 		void ReadUsage(const nlohmann::json& data);
 		struct Call
 		{
@@ -51,6 +53,7 @@ namespace Ember
 		Provider provider;
 		Result& result;
 		std::function<void(const std::string&)> onText;
+		std::function<void(RequestPhase)> onActivity;
 		bool stream, complete = false;
 		const char* stopError = nullptr;
 		std::string pending, event;

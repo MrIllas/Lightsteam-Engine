@@ -25,6 +25,18 @@ namespace Ember
 	void ReportFailure(const char* action, const std::string& reason, const char* provider = nullptr,
 		std::string_view model = {}, LOG_TYPE level = LOG_TYPE::ERRO);
 
+	struct RequestActivity
+	{
+		using Clock = std::chrono::steady_clock;
+		RequestPhase phase = RequestPhase::Preparing;
+		Clock::time_point started = Clock::now();
+		Clock::time_point lastUpdate = started;
+		bool retry = false;
+
+		bool Quiet(Clock::time_point now) const;
+		std::string Label(Clock::time_point now) const;
+	};
+
 	// Hold a Job while interested in the result. Dropping it never blocks the editor.
 	class Operation
 	{
@@ -33,6 +45,7 @@ namespace Ember
 		Request TakeRequest() { return std::move(original); } // Editor thread, after done().
 		bool Done() const { return complete.load(); }
 		std::string TakeText();
+		RequestActivity GetActivity() const;
 		const Result& GetResult() const; // Read after done().
 		bool Charged() const { return remote; } // Sent to a paid provider, so it can cost money.
 
@@ -41,7 +54,9 @@ namespace Ember
 		std::stop_source stop;
 		std::atomic_bool complete = false;
 		bool remote = false; // Set before the worker starts.
-		std::mutex mutex;
+		void SetPhase(RequestPhase phase);
+		mutable std::mutex mutex;
+		RequestActivity activity;
 		std::string pending;
 		Result response;
 		Request original;

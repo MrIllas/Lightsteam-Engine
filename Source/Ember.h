@@ -26,6 +26,21 @@ namespace Ember
 	bool Local(Provider provider);
 	std::string DefaultEndpoint(Provider provider);
 
+	enum class RequestPhase
+	{
+		Preparing,
+		CheckingPlan,
+		Sending,
+		Waiting,
+		Thinking,
+		Writing,
+		PreparingAction,
+		Receiving,
+		Processing,
+		WaitingForImage,
+		ReceivingImage
+	};
+
 	enum InputKind : unsigned
 	{
 		Vision = 1,

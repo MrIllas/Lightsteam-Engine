@@ -489,6 +489,7 @@ namespace Ember
 		else
 		{
 			step.state = Step::Waiting;
+			step.activeSince = {};
 			step.decision.clear();
 			return false;
 		}
@@ -943,16 +944,21 @@ namespace Ember
 			step.state = Step::Pending;
 		}
 		const bool internal = step.action == "investigate" || step.action == "skill_file" || step.action == "load_skill";
-		turn.queuedForEditor = false;
+		const bool wasQueued = std::exchange(turn.queuedForEditor, false);
 		try
 		{
 			if (!internal && ((editor.ready && !editor.ready(step)) || (editor.prepare && !editor.prepare(chat.id, step))))
 			{
 				turn.queuedForEditor = true;
+				if (!wasQueued) step.activeSince = std::chrono::steady_clock::now();
 				return;
 			}
 			if (!internal && step.approval.empty() && editor.review) step.approval = editor.review(step);
 			if (!internal && !Authorize(chat, step)) return;
+			if (wasQueued || step.activeSince == std::chrono::steady_clock::time_point{})
+			{
+				step.activeSince = std::chrono::steady_clock::now();
+			}
 			if (!step.started && editor.revision && (step.action == "save_code" || step.action == "publish_scripts"))
 			{
 				step.inputRevision = editor.revision(step);

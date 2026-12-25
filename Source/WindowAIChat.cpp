@@ -62,6 +62,14 @@ namespace
 		ImGui::PopStyleColor();
 	}
 
+	struct LiveActivity
+	{
+		std::string label, elapsed, total;
+		bool quiet = false;
+	};
+
+	LiveActivity CurrentActivity(const Ember::Conversation& chat);
+
 	void Activity(const Ember::Conversation& chat, ImVec2 pos, float size)
 	{
 		const auto texture = ImGui::GetLabelIcon("Ember.Activity");
@@ -77,11 +85,9 @@ namespace
 		draw->AddImage(texture, pos, pos + ImVec2(size, size), {frame / 12.f, 0}, {(frame + 1) / 12.f, 1});
 		if (ImGui::IsMouseHoveringRect(pos, pos + ImVec2(size, size)))
 		{
-			const char* status = chat.Waiting() ? "Waiting for you" : chat.Busy() && chat.turns.back().queuedForEditor ? "Waiting for editor"
-				: chat.Busy()																						   ? "Working"
-																													   : "Paused";
-			if (chat.task) ImGui::SetTooltip("%s   %zu/%zu\n%s", status, chat.task->Done(), chat.task->items.size(), chat.task->title.c_str());
-			else ImGui::SetTooltip("%s", status);
+			const auto status = CurrentActivity(chat);
+			if (chat.task) ImGui::SetTooltip("%s   %zu/%zu\n%s", status.label.c_str(), chat.task->Done(), chat.task->items.size(), chat.task->title.c_str());
+			else ImGui::SetTooltip("%s", status.label.c_str());
 		}
 	}
 
@@ -220,10 +226,14 @@ namespace
 		if (step.action == "publish_scripts") return "compile and load scripts into the editor";
 		auto name = step.action;
 		std::replace(name.begin(), name.end(), '_', ' ');
-		if ((step.action == "screenshot" || step.action == "show_screenshot") &&
-			step.args.contains("window") && step.args.at("window").is_string())
+		const char* target = nullptr;
+		if (step.action == "screenshot" || step.action == "show_screenshot") target = "window";
+		else if (step.action == "create_node" || step.action == "rename_node") target = "name";
+		else if (step.action == "add_component" || step.action == "remove_component") target = "component";
+		else if (step.action == "read_code" || step.action == "edit_code" || step.action == "save_code") target = "path";
+		if (target && step.args.contains(target) && step.args.at(target).is_string())
 		{
-			name += " " + step.args.at("window").get<std::string>();
+			name += " " + step.args.at(target).get<std::string>();
 		}
 		return name;
 	}
@@ -231,6 +241,20 @@ namespace
 	std::string LiveAction(const Step& step)
 	{
 		auto& op = step.action;
+		if (!step.waitingFor.empty()) return step.waitingFor;
+		if (op == "hierarchy") return "Reading scene hierarchy";
+		if (op == "inspect") return "Inspecting scene object";
+		if (op == "assets") return "Browsing assets";
+		if (op == "save_scene") return "Saving scene";
+		if (op == "transform") return "Updating transform";
+		if (op == "create_node" && step.args.contains("name") && step.args.at("name").is_string())
+		{
+			return "Creating " + step.args.at("name").get<std::string>();
+		}
+		if (op == "add_component" && step.args.contains("component") && step.args.at("component").is_string())
+		{
+			return "Adding " + step.args.at("component").get<std::string>();
+		}
 		if (op == "procedure") return std::format("Applying {} scene edits", step.operations.size());
 		if (op == "compile") return "Checking compilation";
 		if (op == "publish_scripts") return "Compiling and loading scripts into the editor";
@@ -249,6 +273,66 @@ namespace
 			return verb + (step.args.contains("path") && step.args.at("path").is_string() ? step.args.at("path").get<std::string>() : "code");
 		}
 		return "Working  ·  " + ActionName(step);
+	}
+
+	LiveActivity CurrentActivity(const Ember::Conversation& chat)
+	{
+		using Clock = std::chrono::steady_clock;
+		if (chat.Waiting()) return {"Waiting for you"};
+		if (!chat.Busy()) return {"Paused"};
+		const auto& turn = chat.turns.back();
+		const auto now = Clock::now();
+		auto duration = [now](Clock::time_point start)
+		{
+			if (start == Clock::time_point{} || start >= now) return Ember::FormatDuration(0);
+			return Ember::FormatDuration(std::chrono::duration_cast<std::chrono::seconds>(now - start).count());
+		};
+		LiveActivity status;
+		status.total = chat.task ? Ember::FormatDuration(chat.task->Duration() / 1000) : duration(turn.started);
+		if (chat.job)
+		{
+			const auto activity = chat.job->GetActivity();
+			status.label = activity.Label(now);
+			status.quiet = activity.Quiet(now);
+			status.elapsed = duration(activity.started);
+		}
+		else
+		{
+			const auto& step = turn.plan.steps[turn.plan.next];
+			if (turn.queuedForEditor && step.waitingFor.empty()) status.label = "Waiting for the editor";
+			else if (step.activeSince == Clock::time_point{}) status.label = "Next  ·  " + ActionName(step);
+			else status.label = LiveAction(step);
+			status.elapsed = duration(step.activeSince);
+		}
+		return status;
+	}
+
+	void DrawLiveActivity(const Ember::Conversation& chat, float width, float em)
+	{
+		const auto status = CurrentActivity(chat);
+		const auto pos = ImGui::GetCursorScreenPos();
+		Activity(chat, pos, em);
+		const auto start = pos + ImVec2(em * 1.35f, 0);
+		const float room = width - (start.x - pos.x);
+		auto timers = status.elapsed + "  ·  " + status.total + " total";
+		if (ImGui::CalcTextSize(timers.c_str()).x + 10 * em > room) timers = status.elapsed;
+		const float timerWidth = ImGui::CalcTextSize(timers.c_str()).x;
+		const bool showTimer = timerWidth + 6 * em <= room;
+		const float labelWidth = showTimer ? room - timerWidth - em * .6f : room;
+		if (status.quiet) ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
+		Ellipsis(status.label, start, labelWidth, ImGuiCol_Text);
+		if (status.quiet) ImGui::PopStyleColor();
+		if (showTimer)
+		{
+			ImGui::GetWindowDrawList()->AddText({pos.x + width - timerWidth, pos.y},
+				ImGui::GetColorU32(ImGuiCol_TextDisabled), timers.c_str());
+		}
+		ImGui::Dummy({width, em});
+		if (ImGui::IsItemHovered())
+		{
+			ImGui::SetTooltip("%s\nCurrent activity   %s\n%s   %s", status.label.c_str(), status.elapsed.c_str(),
+				chat.task ? "Task total" : "Turn total", status.total.c_str());
+		}
 	}
 
 	std::string_view GetCategory(const Step& step)
@@ -276,7 +360,7 @@ namespace
 			: step.state == Step::Skipped													? "Skipped"
 			: step.state == Step::Waiting													? "Approval"
 			: active && turn.queuedForEditor												? "Queued"
-			: active																		? "Running"
+			: active && step.activeSince != std::chrono::steady_clock::time_point{}		? "Running"
 																							: "Pending";
 		if (step.ChecksGameplay() && (step.state == Step::Done || step.state == Step::Failed)) status = step.PlayVerdict();
 		ImGui::PushID(int(i));
@@ -299,7 +383,8 @@ namespace
 					if (child.step != i) continue;
 					ImGui::PushID(&child);
 					auto seconds = child.job ? std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - child.started).count() : child.elapsedMs / 1000;
-					if (ImGui::TreeNode("research", "Subagent   %s   %s   %s tokens", child.status.c_str(), Ember::FormatDuration(seconds).c_str(), Ember::TokenCount(child.tokens).c_str()))
+					const auto activity = child.job ? child.job->GetActivity().Label(std::chrono::steady_clock::now()) : child.status;
+					if (ImGui::TreeNode("research", "Subagent   %s   %s   %s tokens", activity.c_str(), Ember::FormatDuration(seconds).c_str(), Ember::TokenCount(child.tokens).c_str()))
 					{
 						ImGui::TextWrapped("%s", child.assignment.c_str());
 						if (!child.findings.empty()) ImGui::TextWrapped("%s", child.findings.c_str());
@@ -1005,21 +1090,7 @@ void WindowAIChat::DrawConversation()
 	{
 		if (showActivity && chat.Busy())
 		{
-			auto& turn = chat.turns.back();
-			auto& plan = turn.plan;
-			std::string status;
-			if (turn.queuedForEditor) status = "Waiting for the editor";
-			else if (chat.job)
-			{
-				auto seconds = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - turn.started).count();
-				status = "Generating... " + Ember::FormatDuration(seconds);
-			}
-			else if (plan.Pending()) status = LiveAction(plan.steps[plan.next]);
-			if (plan.Pending() && !plan.steps[plan.next].waitingFor.empty()) status = plan.steps[plan.next].waitingFor;
-			const auto pos = ImGui::GetCursorScreenPos();
-			Activity(chat, pos, em);
-			Ellipsis(status, pos + ImVec2(em * 1.35f, 0), room.x - em * 1.35f, ImGuiCol_TextDisabled);
-			ImGui::Dummy({room.x, em});
+			DrawLiveActivity(chat, room.x, em);
 		}
 		if (chat.task) DrawChecklist(chatSession, taskHeight, ai.RequestLimit());
 		if (needsApproval) DrawApproval(cardHeight);
