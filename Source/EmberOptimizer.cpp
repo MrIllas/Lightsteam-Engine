@@ -82,6 +82,8 @@ namespace Ember
 		options = std::move(next);
 		tuned = *target;
 		judge = *coach;
+		if (options.effort) tuned.SetEffort(*options.effort);
+		if (options.judgeEffort) judge.SetEffort(*options.judgeEffort);
 		report = {};
 		for (auto& task : options.tasks)
 		{
@@ -95,7 +97,7 @@ namespace Ember
 		savedNotes.clear();
 		const auto* current = ai.FindHarness(tuned);
 		report.candidates.push_back({"Current harness", current ? *current : Harness{}});
-		setup = {project, scenePath, ai.Preferences(), tuned.id, ai.GetApprovals(), ai.skills.projectTrusted};
+		setup = {project, scenePath, ai.Preferences(), tuned.id, ai.GetApprovals(), ai.skills.projectTrusted, tuned.reasoning};
 		spent = measured = {};
 		measuredRuns = finishedRuns = suggestionsUsed = 0;
 		message.clear();
@@ -212,7 +214,7 @@ namespace Ember
 			phase = Phase::Practicing;
 			practicing = 0;
 			finishedRuns = 0;
-			Queue(0, false);
+			if (!stopping) Queue(0, false); // Stop may come while the project is copied.
 		}
 		CollectWork();
 		CollectJudgements();

@@ -17,6 +17,7 @@ namespace Ember
 	{
 		std::string profile; // Being tuned.
 		std::string judge; // Suggests changes and scores results.
+		std::optional<std::string> effort, judgeEffort; // Only for the practice. Missing uses the profile's effort.
 		std::vector<TrialTask> tasks;
 		int suggestions = 3;
 		int repeats = 2; // Runs of each request with each harness.
@@ -74,6 +75,7 @@ namespace Ember
 		const Usage& Spent() const { return spent; }
 		const OptimizerOptions& Options() const { return options; }
 		const Profile& Tuned() const { return tuned; }
+		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
 		const PracticeReport& Report() const { return report; }
 		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score);
 		std::string Apply(size_t candidate);

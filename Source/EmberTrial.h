@@ -71,6 +71,8 @@ namespace Ember
 	Json SaveTrialResult(const TrialResult& result);
 	TrialResult ReadTrialResult(const Json& data);
 	std::vector<TrialTask> ReadBundledTasks(const Json& data);
+	// Changes the reasoning effort of a saved profile. Empty selects Automatic.
+	void SetSavedEffort(Json& profile, const std::string& effort);
 
 	namespace TrialFiles
 	{

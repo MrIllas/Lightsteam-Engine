@@ -126,7 +126,7 @@ Ember can practise requests from your project and look for changes to its own in
 
 Open **View → Ember → Ember Optimization**. The window starts closed. Closing it does not stop a running practice:
 
-1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Any saved profile works for either one.
+1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Any saved profile works for either one. Set the reasoning **Effort** of each model beside it. It starts with the effort of the profile and applies only to the practice, so the chat keeps its own. Models without known effort levels show it greyed out.
 2. Choose one or more requests. Tick messages from your chats in this project, type your own, or tick the bundled Lightsteam tasks with automatic checks. The bundled tasks are off at first.
 3. Set the **Tries per request**, the **Changes to try**, the token limit and, for paid providers, the cost limit. The window shows an estimate before you start.
 4. Press **Start practice**. You can keep working. **Stop** ends the practice and keeps the results so far.

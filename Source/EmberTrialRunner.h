@@ -15,6 +15,7 @@ namespace Ember
 		std::string profile; // Profile being tuned.
 		Approvals approvals;
 		bool trustInstructions = false;
+		std::string effort; // Reasoning effort of the tuned model. Empty selects Automatic.
 	};
 
 	class TrialRunner

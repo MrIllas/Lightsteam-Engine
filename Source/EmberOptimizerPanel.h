@@ -2,6 +2,7 @@
 #include "EmberOptimizer.h"
 #include "EmberPracticeTasks.h"
 #include <functional>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -25,7 +26,8 @@ private:
 	void Load(const ModuleAI& ai);
 	void DrawActive(ModuleAI& ai);
 	void DrawSetup(ModuleAI& ai);
-	bool DrawProfile(const ModuleAI& ai, const char* label, std::string& id);
+	// The scoring model has no automatic effort, because that depends on editor requests.
+	bool DrawProfile(const ModuleAI& ai, const char* label, std::string& id, std::optional<std::string>& effort, bool automatic);
 	void DrawChats();
 	void DrawTyped();
 	void DrawBundled();
@@ -51,6 +53,7 @@ private:
 	std::function<std::string()> scenePath;
 
 	std::string profile, judge;
+	std::optional<std::string> effort, judgeEffort; // Missing until the user chooses one.
 	std::vector<Ember::ChatMessage> chats;
 	std::set<size_t> chosenChats;
 	std::vector<TypedRequest> typed;

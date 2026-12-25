@@ -2,6 +2,7 @@
 #include "EditorTheme.h"
 #include "EmberChat.h"
 #include "EmberPricing.h"
+#include "EmberProtocol.h"
 #include "GameConfig.h"
 #include <ImGui/imgui.h>
 #include <misc/cpp/imgui_stdlib.h>
@@ -63,6 +64,41 @@ namespace
 	{
 		const auto it = std::ranges::find(ai.Profiles(), id, &Profile::id);
 		return it == ai.Profiles().end() ? nullptr : &*it;
+	}
+
+	std::string CurrentEffort(const Profile& profile, const std::optional<std::string>& chosen, bool automatic)
+	{
+		auto effort = chosen.value_or(profile.reasoning);
+		const bool level = !effort.empty() && effort != "default";
+		// The model of a profile can change in the chat after the choice.
+		if (level && !std::ranges::contains(ReasoningOptions(profile), effort)) effort = profile.reasoning;
+		return effort.empty() && !automatic ? "default" : effort;
+	}
+
+	void DrawEffort(const Profile* profile, std::optional<std::string>& chosen, bool automatic)
+	{
+		const auto levels = profile ? ReasoningOptions(*profile) : std::vector<std::string>{};
+		const auto current = levels.empty() ? std::string() : CurrentEffort(*profile, chosen, automatic);
+		const auto text = "Effort: " + (levels.empty() ? EffortPreview(profile) : EffortLabel(current));
+		ImGui::BeginDisabled(levels.empty());
+		if (ImGui::BeginCombo("##effort", text.c_str()))
+		{
+			auto select = [&](const std::string& value)
+			{
+				if (ImGui::Selectable(EffortLabel(value).c_str(), current == value)) chosen = value;
+			};
+			if (automatic) select("");
+			select("default");
+			for (const auto& level : levels)
+			{
+				select(level);
+			}
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+		if (!ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) return;
+		if (levels.empty()) ImGui::SetTooltip("No reasoning effort levels are known for this model.");
+		else ImGui::SetTooltip("Reasoning effort during practice. The chat keeps its own.");
 	}
 
 	void DrawText(const char* label, const std::string& text)
@@ -168,7 +204,7 @@ void EmberOptimizerPanel::DrawActive(ModuleAI& ai)
 	ImGui::EndDisabled();
 }
 
-bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std::string& id)
+bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std::string& id, std::optional<std::string>& effort, bool automatic)
 {
 	const auto* current = FindProfile(ai, id);
 	const auto describe = [](const Profile& item) { return item.name + " - " + (item.model.empty() ? "no model" : item.ModelName()); };
@@ -176,7 +212,9 @@ bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std
 	bool changed = false;
 	ImGui::TextUnformatted(label);
 	ImGui::PushID(label);
-	ImGui::SetNextItemWidth(-1);
+	const float width = ImGui::GetContentRegionAvail().x;
+	const float effortWidth = std::min(ImGui::GetFontSize() * 14, width * .4f);
+	ImGui::SetNextItemWidth(width - effortWidth - ImGui::GetStyle().ItemSpacing.x);
 	if (ImGui::BeginCombo("##profile", text.c_str()))
 	{
 		for (const auto& item : ai.Profiles())
@@ -185,12 +223,16 @@ bool EmberOptimizerPanel::DrawProfile(const ModuleAI& ai, const char* label, std
 			if (ImGui::Selectable(describe(item).c_str(), item.id == id))
 			{
 				id = item.id;
+				effort.reset();
 				changed = true;
 			}
 			ImGui::PopID();
 		}
 		ImGui::EndCombo();
 	}
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(effortWidth);
+	DrawEffort(FindProfile(ai, id), effort, automatic);
 	ImGui::PopID();
 	return changed;
 }
@@ -199,8 +241,12 @@ void EmberOptimizerPanel::DrawSetup(ModuleAI& ai)
 {
 	ImGui::SeparatorText("New practice");
 	const bool same = profile == judge;
-	if (DrawProfile(ai, "Model to improve", profile) && same) judge = profile;
-	DrawProfile(ai, "Model that suggests changes and scores results", judge);
+	if (DrawProfile(ai, "Model to improve", profile, effort, true) && same)
+	{
+		judge = profile;
+		judgeEffort.reset();
+	}
+	DrawProfile(ai, "Model that suggests changes and scores results", judge, judgeEffort, false);
 	ImGui::Spacing();
 	Wrapped(std::format("Requests to practise ({} chosen)", Chosen()));
 	DrawChats();
@@ -345,6 +391,8 @@ OptimizerOptions EmberOptimizerPanel::BuildOptions(const ModuleAI& ai) const
 
 	const auto* target = FindProfile(ai, profile);
 	const auto* coach = FindProfile(ai, judge);
+	if (target) options.effort = CurrentEffort(*target, effort, true);
+	if (coach) options.judgeEffort = CurrentEffort(*coach, judgeEffort, false);
 	if ((target && !Local(target->provider)) || (coach && !Local(coach->provider))) options.costLimit = costLimit;
 	if (!target || Local(target->provider)) return options;
 	const auto prices = ai.Prices(target->provider);

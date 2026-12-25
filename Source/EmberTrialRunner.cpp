@@ -154,6 +154,7 @@ namespace Ember
 			if (profile.at("id") == setup.profile) profiles.push_back(profile);
 		}
 		if (profiles.empty()) throw std::runtime_error("The tuned profile no longer exists.");
+		SetSavedEffort(profiles.front(), setup.effort);
 		// API keys stay in Windows Credential Manager. Only their profile is copied.
 		data["profiles"] = std::move(profiles);
 		data["active"] = setup.profile;

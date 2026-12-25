@@ -145,6 +145,14 @@ namespace Ember
 		return value;
 	}
 
+	std::string EffortPreview(const Profile* profile)
+	{
+		if (!profile || profile->discoveryFailed || profile->model.empty()) return "Unknown";
+		if (!ReasoningOptions(*profile).empty()) return EffortLabel(profile->reasoning);
+		if (!Local(profile->provider) && (!profile->models || !profile->models->contains(profile->model))) return "Unknown";
+		return "Unsupported";
+	}
+
 	std::string AutomaticEffort(const Profile& profile, std::string_view target)
 	{
 		if (!profile.reasoning.empty()) return {};

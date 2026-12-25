@@ -113,6 +113,15 @@ namespace Ember
 		return result;
 	}
 
+	void SetSavedEffort(Json& profile, const std::string& effort)
+	{
+		const auto model = profile.at("model").get<std::string>();
+		profile["reasoning"] = effort;
+		if (!profile.contains("modelEfforts")) profile["modelEfforts"] = Json::object();
+		if (effort.empty()) profile["modelEfforts"].erase(model);
+		else profile["modelEfforts"][model] = effort;
+	}
+
 	std::vector<TrialTask> ReadBundledTasks(const Json& data)
 	{
 		RequireFormat(data);
