@@ -10,7 +10,7 @@ Selects the axes for [Transform.Translate](Transform.md#translate) and [Transfor
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-transform.Rotate(Vector3.Up * 90f * Time.DeltaTime, Space.Self);
+transform.Rotate(Vector3.Up * 90f * WorldTime.DeltaTime, Space.Self);
 ```
 
 ## World

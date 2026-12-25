@@ -43,7 +43,7 @@ The two Scene callbacks also run while you edit, with the last compiled version 
 - A handle returns the edited value. Assign it to a saved field or to your own transform, for example `transform.Position = Gizmos.PositionHandle(transform.Position)`.
 - While editing, a callback can change only its own fields and transform. Other changes are refused.
 - An exception stops the Scene gizmos of that behaviour and appears in the Console. The game keeps running.
-- `Update` and `LateUpdate` can draw in Scene too. Handles do nothing there.
+- `Update`, `WorldUpdate`, `WorldLateUpdate` and `LateUpdate` can draw in Scene too. Handles do nothing there.
 
 The **Gizmos** menu in Scene hides these drawings.
 

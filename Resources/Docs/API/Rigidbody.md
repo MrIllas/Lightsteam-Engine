@@ -5,7 +5,7 @@
 
 Moves its object with physics. Every collider on the object, and on children without a Rigidbody of their own, belongs to the same body. A child with its own Rigidbody moves independently. Colliders without a Rigidbody are static. Units are metres, kilograms, seconds and degrees.
 
-Physics runs in fixed steps, 60 times per second. Apply forces in [FixedUpdate](Behaviour.md#fixedupdate). Writing the [Transform](Transform.md) of a body, or of one of its parents, teleports it. A teleported body does not push what is in between.
+Physics runs in fixed steps, 60 times per world second. Apply forces in [FixedUpdate](Behaviour.md#fixedupdate). Writing the [Transform](Transform.md) of a body, or of one of its parents, teleports it. A teleported body does not push what is in between.
 
 A setting outside its limits throws `InvalidOperationException`. So do the methods and velocity changes while you edit, because bodies only move during Play. NaN or infinity throws `ArgumentException`.
 

@@ -83,7 +83,7 @@ public:
 	bool RequestBuildScene(const std::string& name);
 	void Play(std::vector<std::string> scenes, const std::string& assembly);
 	void Stop();
-	void Step(float delta, bool tick = false);
+	void Step(double delta, bool tick = false);
 	GameObject* Authored() const { return authored ? authored : sProps->root; }
 	const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
 	bool Playing() const { return authored != nullptr; }

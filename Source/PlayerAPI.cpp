@@ -36,7 +36,7 @@ namespace PlayerAPI
 		{
 			float3 from, to;
 			float4 color;
-			float end;
+			double end;
 			bool depth;
 			bool fresh = true;
 		};
@@ -316,7 +316,7 @@ namespace PlayerAPI
 
 	void BeginFrame()
 	{
-		auto elapsed = GameTime::GetGameTimeSinceStart();
+		auto elapsed = WorldTime::Get().elapsed;
 		std::erase_if(lines, [&](const Line& line) { return !line.fresh && line.end <= elapsed; });
 		for (auto& line : lines)
 		{
@@ -424,7 +424,7 @@ namespace PlayerAPI
 		{
 			if (app.editor)
 			{
-				auto end = GameTime::GetGameTimeSinceStart() + std::max(0.f, value.at(10).get<float>());
+				auto end = WorldTime::Get().elapsed + std::max(0.f, value.at(10).get<float>());
 				lines.push_back({Vec(value), Vec(value, 3), float4(Vec(value, 6), value.at(9).get<float>()), end, value.at(11).get<bool>()});
 			}
 			result = true;

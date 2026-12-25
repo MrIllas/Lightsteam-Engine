@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  System.Object
 
-Use `OnDrawGameGizmos` for drawings and interactive handles visible to players in Game and all exports. `OnDrawGizmos` and `OnDrawGizmosSelected` draw interactive controls in Scene. `Update` and `LateUpdate` draw in Scene only and ignore handle input. Assign the returned value to keep edits. An optional id stabilizes a handle when call order changes. Outside these callbacks, drawing has no effect and a handle returns the value it received.
+Use `OnDrawGameGizmos` for drawings and interactive handles visible to players in Game and all exports. `OnDrawGizmos` and `OnDrawGizmosSelected` draw interactive controls in Scene. `Update`, `WorldUpdate`, `WorldLateUpdate` and `LateUpdate` draw in Scene only and ignore handle input. Assign the returned value to keep edits. An optional id stabilizes a handle when call order changes. Outside these callbacks, drawing has no effect and a handle returns the value it received.
 
 ## Example
 

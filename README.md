@@ -2,7 +2,7 @@
 
 A 3D game engine and editor for Windows, written in C++23. Build scenes in the editor, write gameplay in C#, and export a game that runs without the engine.
 
-**Version** 0.3 · **Platform** Windows x64, Vulkan 1.3 · **Licence** [MIT](LICENSE)
+**Version** 0.3 · **Platform** Windows x64, Vulkan 1.3 · **Licence** [MIT](LICENSE.md)
 
 ## Features
 
@@ -51,9 +51,9 @@ public sealed class Spin : Behaviour
 {
     public float speed = 60;
 
-    public override void Update()
+    public override void WorldUpdate()
     {
-        transform.Rotate(Vector3.Up * speed * Time.DeltaTime);
+        transform.Rotate(Vector3.Up * speed * WorldTime.DeltaTime);
     }
 }
 ```
@@ -99,4 +99,4 @@ Start at the [engine documentation index](docs/README.md), or go straight to a p
 
 Lightsteam was started by Robert Recordà i Illas ([MrIllas](https://github.com/MrIllas)) for the third-year *Engine development* course of the Video Game Design and Development degree at UPC CITM.
 
-The engine is available under the [MIT licence](LICENSE). Third-party libraries keep their own licences, which are in [Licences](Licences).
+The engine is available under the [MIT licence](LICENSE.md). Third-party libraries keep their own licences, which are in [Licences](Licences).

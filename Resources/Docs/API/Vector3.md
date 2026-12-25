@@ -11,7 +11,7 @@ Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
 Vector3 direction = (Vector3.Forward + Vector3.Right).Normalized();
-transform.Translate(direction * 3f * Time.DeltaTime);
+transform.Translate(direction * 3f * WorldTime.DeltaTime);
 ```
 
 ## Constructor
@@ -174,7 +174,7 @@ Shortens the vector to `maxLength` if it is longer. The direction stays the same
 
 `static Vector3 SmoothDamp(Vector3 current, Vector3 target, ref Vector3 currentVelocity, float smoothTime, float maxSpeed = Mathf.Infinity, float? deltaTime = null)`
 
-Moves toward a target like a damped spring and does not overshoot it. Keep `currentVelocity` in a field that starts at zero and pass the same one every frame. From rest, the value covers about 60% of the way in `smoothTime` seconds and 98% in three times as long. `maxSpeed` limits the speed in units per second. `deltaTime` defaults to [Time.DeltaTime](Time.md#deltatime). A step of zero, such as in a paused game, returns `current`.
+Moves toward a target like a damped spring and does not overshoot it. Keep `currentVelocity` in a field that starts at zero and pass the same one every frame. From rest, the value covers about 60% of the way in `smoothTime` seconds and 98% in three times as long. `maxSpeed` limits the speed in units per second. `deltaTime` defaults to [WorldTime.DeltaTime](WorldTime.md#deltatime). A step of zero, such as in a paused game, returns `current`.
 
 ## Slerp
 

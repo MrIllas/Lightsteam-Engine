@@ -23,7 +23,7 @@ namespace Scripts
 	void Bind();
 	void Leave();
 	void Stop();
-	void Step(float delta, bool tick = false);
+	void Step();
 	bool Running();
 	size_t ErrorCount();
 	extern const Json* syntheticInput;

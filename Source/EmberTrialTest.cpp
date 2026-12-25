@@ -183,14 +183,14 @@ namespace
 		if (task == "repair")
 		{
 			return Act(RewriteFile(path, "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n"
-				"\t\tfloat step = speed * Time.DeltaTime;\n\t\ttransform.Translate(Vector3.Right * step);\n\t}\n}\n", conversation));
+				"\t\tfloat step = speed * WorldTime.DeltaTime;\n\t\ttransform.Translate(Vector3.Right * step);\n\t}\n}\n", conversation));
 		}
 		if (task == "waves")
 		{
 			return Act(RewriteFile(path, R"({"waves":[{"enemies":4,"delay":5},{"enemies":7,"delay":6},{"enemies":12,"delay":8}],"loop":false})", conversation));
 		}
-		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * Time.DeltaTime);", "Platform"));
-		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * Time.DeltaTime);", "Hero"));
+		if (task == "lift") return Act(WriteScript("Riser", "transform.Translate(Vector3.Up * 2f * WorldTime.DeltaTime);", "Platform"));
+		if (task == "controls") return Act(WriteScript("Walker", "if (Input.GetKey(Key.D)) transform.Translate(Vector3.Right * 4f * WorldTime.DeltaTime);", "Hero"));
 		if (task == "lamp") return Act(Json::array({Do("light", {{"node", "Desk Lamp"}, {"intensity", 6}})}));
 		if (task == "cleanup") return Act(Json::array({Do("delete_node", {{"node", "Temp Marker"}}), Do("delete_node", {{"node", "Temp Light"}})}));
 		if (task == "fall")

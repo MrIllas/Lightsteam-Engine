@@ -10,9 +10,9 @@ Number helpers for gameplay: trigonometry, rounding, blending, angles and noise.
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-float t = Mathf.Clamp(Time.Elapsed / 2f, 0, 1);
+float t = Mathf.Clamp((float)WorldTime.Elapsed / 2f, 0, 1);
 float height = Mathf.Lerp(1, 5, t);
-float sway = Mathf.Sin(Time.Elapsed * 90 * Mathf.Deg2Rad);
+float sway = Mathf.Sin((float)WorldTime.Elapsed * 90 * Mathf.Deg2Rad);
 ```
 
 ## Infinity
@@ -217,7 +217,7 @@ Returns the `t` for which `Lerp(a, b, t)` gives `value`. A value outside the ran
 
 `static float SmoothDamp(float current, float target, ref float currentVelocity, float smoothTime, float maxSpeed = Infinity, float? deltaTime = null)`
 
-Moves toward a target like a damped spring and does not overshoot it. Keep `currentVelocity` in a field that starts at zero and pass the same one every frame. From rest, the value covers about 60% of the way in `smoothTime` seconds and 98% in three times as long. `maxSpeed` limits the speed in units per second. `deltaTime` defaults to [Time.DeltaTime](Time.md#deltatime). A step of zero, such as in a paused game, returns `current`.
+Moves toward a target like a damped spring and does not overshoot it. Keep `currentVelocity` in a field that starts at zero and pass the same one every frame. From rest, the value covers about 60% of the way in `smoothTime` seconds and 98% in three times as long. `maxSpeed` limits the speed in units per second. `deltaTime` defaults to [WorldTime.DeltaTime](WorldTime.md#deltatime). A step of zero, such as in a paused game, returns `current`.
 
 ## DeltaAngle
 
@@ -245,4 +245,4 @@ Returns smooth noise from zero to one. Most values are near the middle. The same
 
 ## See also
 
-[AnimationCurve](AnimationCurve.md) · [Random](Random.md) · [Time](Time.md) · [C# behaviours](../Scripting/Behaviours.md)
+[AnimationCurve](AnimationCurve.md) · [Random](Random.md) · [WorldTime](WorldTime.md) · [C# behaviours](../Scripting/Behaviours.md)

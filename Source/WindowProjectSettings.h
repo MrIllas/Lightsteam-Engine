@@ -28,6 +28,9 @@ private:
 	int selectedScene = -1;
 	std::string status, dialog, sceneError;
 	std::filesystem::path lastBuild;
+	void DrawGameTime();
+	void DrawWorldSpeed();
+	void DrawWorldTime();
 	void Load();
 	bool DrawStatus() override;
 	bool PageEnabled(const Category& page) const override { return loaded || (page.group && strcmp(page.group, "Ember") == 0); }

@@ -90,7 +90,7 @@ public readonly partial record struct Vector3
 	public static Vector3 SmoothDamp(Vector3 current, Vector3 target, ref Vector3 currentVelocity, float smoothTime,
 		float maxSpeed = Mathf.Infinity, float? deltaTime = null)
 	{
-		float step = deltaTime ?? Time.DeltaTime;
+		float step = deltaTime ?? WorldTime.DeltaTime;
 		if (step <= 0)
 			return current;
 		// A critically damped spring. The polynomial approximates e^x and stays stable for long steps.

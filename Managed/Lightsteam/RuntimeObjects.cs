@@ -7,7 +7,6 @@ namespace Lightsteam;
 internal static partial class Session
 {
 	static readonly List<(object Target, double Due)> deletions = [];
-	static double clock;
 	static bool leaving;
 	static HashSet<string> removing;
 
@@ -72,6 +71,10 @@ internal static partial class Session
 			b.update = b.Update;
 		if (Overrides(type, nameof(Behaviour.FixedUpdate)))
 			b.fixedUpdate = b.FixedUpdate;
+		if (Overrides(type, nameof(Behaviour.WorldUpdate)))
+			b.worldUpdate = b.WorldUpdate;
+		if (Overrides(type, nameof(Behaviour.WorldLateUpdate)))
+			b.worldLateUpdate = b.WorldLateUpdate;
 		if (Overrides(type, nameof(Behaviour.LateUpdate)))
 			b.lateUpdate = b.LateUpdate;
 		RegisterContacts(b, type);
@@ -100,7 +103,7 @@ internal static partial class Session
 			if (go.Id == Scene.Root.Id)
 				throw new InvalidOperationException("Cannot destroy the scene root.");
 		}
-		deletions.Add((target, clock + Math.Max(0, delay)));
+		deletions.Add((target, WorldTime.Elapsed + Math.Max(0, delay)));
 	}
 
 	static bool Required(Component component, GameObject owner) =>
@@ -114,8 +117,8 @@ internal static partial class Session
 	{
 		if (deletions.Count == 0)
 			return;
-		var ready = deletions.Where(d => d.Due <= clock).ToArray();
-		deletions.RemoveAll(d => d.Due <= clock);
+		var ready = deletions.Where(d => d.Due <= WorldTime.Elapsed).ToArray();
+		deletions.RemoveAll(d => d.Due <= WorldTime.Elapsed);
 		foreach (var (target, _) in ready)
 		{
 			if (target is GameObject go)

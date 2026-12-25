@@ -18,7 +18,8 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 | --- | --- |
 | [Application](../API/Application.md) | Version, product name and quitting |
 | [Scene](../API/Scene.md) | Load scenes and get the current one |
-| [Time](../API/Time.md) | Frame time and game speed |
+| [GameTime](../API/GameTime.md) | Unscaled session time for input, menus and cameras |
+| [WorldTime](../API/WorldTime.md) | Simulation speed, pause, physics steps and discarded time |
 | [Input](../API/Input.md), [Key](../API/Key.md), [MouseButton](../API/MouseButton.md) | Keyboard and mouse |
 | [Cursor](../API/Cursor.md), [CursorLockMode](../API/CursorLockMode.md) | Hide or lock the pointer |
 | [Screen](../API/Screen.md), [Graphics](../API/Graphics.md) | Resolution, fullscreen and VSync |

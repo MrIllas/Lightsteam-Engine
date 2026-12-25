@@ -11,6 +11,8 @@
 | **Tick** | Advances one step of 1/60 second while paused |
 | **Stop** | Returns to the scene as it was before Play |
 
+To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Tick** advances both clocks and physics once, even at zero world speed.
+
 Click inside Game to give it the keyboard and mouse. Keys pressed in another panel do not reach the game. Press **Escape** to release a [locked cursor](../API/Cursor.md). Pause and switching to another window also release it.
 
 **Shift+Space** maximizes panels in the editor, so test that combination in an exported game.
@@ -29,4 +31,4 @@ You can edit and compile scripts while the game runs. The new code applies on th
 
 Scripts can draw on the game image with [game gizmos](../Scripting/Gizmos.md#game-gizmos).
 
-[Camera](../API/Camera.md) · [Time](../API/Time.md) · [C# behaviours](../Scripting/Behaviours.md)
+[Camera](../API/Camera.md) · [WorldTime](../API/WorldTime.md) · [C# behaviours](../Scripting/Behaviours.md)

@@ -35,7 +35,7 @@ namespace Physics
 	void Clear();
 
 	// Returns how many fixed steps this frame needs. A tick always runs exactly one.
-	int BeginFrame(GameObject* root, double delta, bool tick);
+	int BeginFrame(GameObject* root);
 	Scripts::StepResult Simulate(GameObject* root, bool impulses);
 	void Interpolate(GameObject* root);
 

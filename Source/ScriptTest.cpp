@@ -1,5 +1,6 @@
 #include "Application.h"
 #include "WindowCodeEditor.h"
+#include "WindowProjectSettings.h"
 #include "ModuleEditor.h"
 #include "Loggs.h"
 #include "imgui.h"
@@ -762,7 +763,7 @@ public class GameProbe : Behaviour {
 	puts("PASS editor Game tab visibility, simulation timing and paused frame");
 }
 
-void CurveEditorTest()
+static auto TestEditorContext()
 {
 	auto previous = ImGui::GetCurrentContext();
 	auto restore = [previous](ImGuiContext* context)
@@ -779,7 +780,71 @@ void CurveEditorTest()
 	unsigned char* pixels;
 	int width, height;
 	io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
+	return isolated;
+}
 
+static void TestWorldSpeedField(ModuleScene& scene)
+{
+	auto context = TestEditorContext();
+	auto& io = ImGui::GetIO();
+	struct SettingsProbe : WindowProjectSettings
+	{
+		using WindowProjectSettings::WindowProjectSettings;
+		using WindowSettings::categories;
+	};
+	SettingsProbe panel(scene);
+	ImVec2 speed;
+	auto draw = [&](ImVec2 mouse, bool down)
+	{
+		io.AddMousePosEvent(mouse.x, mouse.y);
+		io.AddMouseButtonEvent(0, down);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowPos({0, 0});
+		ImGui::SetNextWindowSize({540, 480});
+		ImGui::Begin("Clock settings");
+		for (auto& page : panel.categories)
+		{
+			if (strcmp(page.label, "Time") != 0) continue;
+			for (auto& row : page.settings)
+			{
+				row.draw();
+				if (strcmp(row.label, "World speed") == 0)
+				{
+					speed = ImGui::GetCurrentContext()->LastItemData.Rect.GetCenter();
+				}
+			}
+		}
+		ImGui::End();
+		ImGui::EndFrame();
+	};
+
+	const auto settings = GameFiles::Read("BuildSettings.json");
+	draw({0, 0}, false);
+	draw(speed, false);
+	draw(speed, true);
+	draw({speed.x - 150, speed.y}, true);
+	draw(speed, false);
+	scene.Step(1.0 / 60);
+	Require(WorldTime::Get().scale == 0 && GameTime::GetFrameCount() == 1, "Speed field did not pause the world");
+	// A second click inside ImGui's double-click interval would open numeric text entry.
+	io.DeltaTime = io.MouseDoubleClickTime + 0.01f;
+	draw(speed, false);
+	io.DeltaTime = 1.f / 60;
+	draw(speed, true);
+	draw({speed.x + 200, speed.y}, true);
+	draw(speed, false);
+	scene.Step(1.0 / 60);
+	Require(WorldTime::Get().scale == 2 && WorldTime::Get().steps == 2,
+		"Speed field did not resume at 2x, got " + std::to_string(WorldTime::Get().scale));
+	panel.SavePending();
+	Require(GameFiles::Read("BuildSettings.json") == settings, "Play speed leaked to project settings");
+	puts("PASS Project Settings time diagnostics and runtime speed field");
+}
+
+void CurveEditorTest()
+{
+	auto isolated = TestEditorContext();
+	auto& io = ImGui::GetIO();
 	auto key = [](float time, float value) { return Json{{"Time", time}, {"Value", value}, {"InTangent", 1.f}, {"OutTangent", 1.f}}; };
 	const Json initial = {{"Keys", Json::array({key(0, 0), key(1, 1)})}, {"PreWrapMode", "Clamp"}, {"PostWrapMode", "Clamp"}};
 	const Json shape = {{"initial", initial}, {"choices", {"Clamp", "Loop", "PingPong"}}};
@@ -871,11 +936,14 @@ void ScriptTest(Application& app, int frame)
 	auto before = p.Inspect(scene);
 	auto id = before.at("objects").back().at("UUID").get<std::string>();
 	Expect(p.SetControl(scene, Control::Play));
+	if (apiTest) TestWorldSpeedField(scene);
 	Expect(p.SetControl(scene, Control::Pause));
 	Expect(p.SetControl(scene, Control::Tick));
 	Expect(p.SetControl(scene, Control::Stop));
 	Require(before == p.Inspect(scene), "Script-free Play regression");
 	auto api = p.GetApi();
+	Require(api.at("types").contains("Lightsteam.GameTime") && api.at("types").contains("Lightsteam.WorldTime") &&
+			!api.at("types").contains("Lightsteam.Time"), "Clock API discovery");
 	Require(api.at("types").at("Lightsteam.Transform").at("members").dump().find("Translate(Lightsteam.Vector3)") != std::string::npos, "Missing Translate signature");
 	std::string forward;
 	for (auto& [name, key] : api.at("types").at("Lightsteam.Key").at("values").items())
@@ -963,7 +1031,7 @@ public class Motion : Behaviour {
         t.EulerAngles=originalEuler;
         t.LocalScale=originalScale;
         Check(Application.IsPlaying && Application.ProductName=="ScriptGame" && Application.Version.Length>0,"Player settings");
-        Check(Time.FrameCount>=0 && Graphics.DeviceName.Length>0 && Graphics.ApiVersion.Length>0,"Player state");
+        Check(GameTime.FrameCount>=0 && Graphics.DeviceName.Length>0 && Graphics.ApiVersion.Length>0,"Player state");
         Debug.DrawRay(ray.Origin,ray.Direction,Color.Green,.1f);
     }
 })";
@@ -1099,6 +1167,67 @@ public class Record : Behaviour {
     public override void OnDestroy() => Debug.Log("Destroy");
     public override void OnApplicationQuit() => Debug.Log("Quit");
 }
+public sealed class ClockProbe : Behaviour
+{
+	GameObject door;
+	int fixedSteps;
+	string order = "";
+
+	static void Check(bool condition, string message)
+	{
+		if (!condition) throw new System.Exception(message);
+	}
+
+	public override void FixedUpdate()
+	{
+		++fixedSteps;
+		Check(WorldTime.FixedStepCount == fixedSteps && WorldTime.DeltaTime == WorldTime.FixedDeltaTime, "Fixed interval");
+		Check(System.Math.Abs(WorldTime.Elapsed - fixedSteps / 60.0) < 1e-9, "Fixed elapsed");
+		order += "F";
+	}
+
+	public override void Update()
+	{
+		order += "U";
+		switch (GameTime.FrameCount)
+		{
+			case 1:
+				door = GameObject.Create();
+				door.Destroy(0.2f);
+				WorldTime.Scale = 10;
+				Check(WorldTime.Scale == 1, "Speed changed mid-frame");
+				break;
+			case 2:
+				Check(WorldTime.Scale == 10 && fixedSteps == 9, "Fast-forward step budget");
+				Check(System.Math.Abs(WorldTime.DroppedTime - 0.2) < 1e-9, "Dropped world seconds");
+				Check(System.Math.Abs(WorldTime.DeltaTime - 8.0 / 60) < 1e-6, "World delta");
+				WorldTime.Pause();
+				break;
+			case 3:
+				Check(WorldTime.IsPaused && !GameTime.IsPaused && WorldTime.FrameCount == 2, "World pause");
+				Check(GameTime.DeltaTime == 0.5f && WorldTime.DeltaTime == 0 && door.IsValid, "Paused door timer");
+				Check(System.Math.Abs(GameTime.Elapsed - 0.55) < 1e-9, "Unscaled elapsed");
+				WorldTime.Resume();
+				break;
+			case 4:
+				Check(WorldTime.Scale == 10 && door.IsValid && fixedSteps == 17, "Resume");
+				WorldTime.Scale = 0;
+				break;
+			case 5:
+				Check(!door.IsValid && WorldTime.IsPaused && GameTime.IsPaused && fixedSteps == 18, "Tick while paused");
+				Check(GameTime.DeltaTime == WorldTime.FixedDeltaTime && WorldTime.DeltaTime == GameTime.DeltaTime, "Tick duration");
+				break;
+		}
+	}
+
+	public override void WorldUpdate() => order += "W";
+	public override void WorldLateUpdate() => order += "L";
+	public override void LateUpdate()
+	{
+		order += "G";
+		if (GameTime.FrameCount == 5) Debug.Log(order);
+	}
+}
 public class Fault : Behaviour {
     public override void Update() => throw new System.Exception("deliberate");
 }
@@ -1138,6 +1267,21 @@ public class Stale : Behaviour {
 	Expect(p.ChangeScript(scene, badCtor, Change::Remove));
 	puts("PASS failed startup rollback and camera restoration");
 	Expect(p.ChangeScript(scene, key, Change::Disable));
+	auto clockProbe = Expect(p.Attach(scene, id, "Tests.ClockProbe")).value("instanceId", "");
+	Expect(p.SetControl(scene, Control::Play));
+	scene.Step(1.0 / 60);
+	scene.Step(1.0 / 30);
+	scene.Step(0.5);
+	scene.Step(1.0 / 30);
+	Expect(p.SetControl(scene, Control::Pause));
+	Expect(p.SetControl(scene, Control::Tick));
+	Require(Scripts::messages.size() == 1 && Scripts::messages[0].at("value") == "FUWLGFFFFFFFFUWLGUGFFFFFFFFUWLGFUWLG",
+		"Clock callbacks: " + Scripts::messages.dump());
+	Expect(p.SetControl(scene, Control::Stop));
+	Expect(p.ChangeScript(scene, clockProbe, Change::Remove));
+	Require(GameTime::GetElapsed() == 0 && WorldTime::Get().elapsed == 0 && WorldTime::Get().scale == 1 &&
+			WorldTime::Get().droppedTime == 0, "Session clocks leaked");
+	puts("PASS managed clocks, fixed elapsed, callback order, delayed destruction and paused tick");
 	auto a = Expect(p.Attach(scene, id, "Tests.Record")).value("instanceId", "");
 	auto b = Expect(p.Attach(scene, id, "Tests.Record")).value("instanceId", "");
 	Expect(p.SetField(scene, a, "lens", id));
@@ -1226,12 +1370,19 @@ public class Stale : Behaviour {
 	for (int repeat = 0; repeat < 2; ++repeat)
 	{
 		Expect(p.SetControl(scene, Control::Play));
-		scene.Step(1.f / 60);
+		WorldTime::SetScale(2.5f);
+		scene.Step(1.0 / 60);
 		scene.PreUpdate();
+		Require(WorldTime::Get().scale == 2.5f && WorldTime::Get().fixedStepCount == 2 &&
+				std::abs(WorldTime::Get().elapsed - 2.5 / 60) < 1e-9, "Scene switch changed world time");
+		WorldTime::SetScale(0);
+		scene.Step(1.0 / 60);
 		Require(scene.CurrentPath() == "Assets/Scenes/Second.sc", "Editor scene switch failed");
 		Require(scene.RequestBuildScene(size_t(0)), "Scene index resolution failed");
 		scene.PreUpdate();
 		Require(scene.CurrentPath() == "Assets/Scenes/Test.sc", "Index switch failed");
+		Require(WorldTime::Get().scale == 0 && WorldTime::Get().frameCount == 1 && GameTime::GetFrameCount() == 2,
+			"Scene switch lost world pause or game time");
 		Expect(p.SetControl(scene, Control::Stop));
 		Require(p.Inspect(scene) == original, "Switch did not restore original scene");
 		std::string sequence;

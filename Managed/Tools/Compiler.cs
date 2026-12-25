@@ -170,7 +170,7 @@ public static class Compiler
 			{
 				throw new ArgumentException("Use a valid C# identifier as the filename.");
 			}
-			return Node($"using Lightsteam;\n\npublic sealed class {name} : Behaviour\n{{\n    public float speed = 5f;\n\n    public override void Update()\n    {{\n        if (Input.GetKey(Key.W))\n            transform.Translate(Vector3.Forward * speed * Time.DeltaTime);\n    }}\n}}\n");
+			return Node($"using Lightsteam;\n\npublic sealed class {name} : Behaviour\n{{\n    public float speed = 5f;\n\n    public override void WorldUpdate()\n    {{\n        if (Input.GetKey(Key.W))\n            transform.Translate(Vector3.Forward * speed * WorldTime.DeltaTime);\n    }}\n}}\n");
 		}
 		var files = r["files"].AsArray();
 		if (action == "enclose")

@@ -11,9 +11,9 @@ public sealed class Spin : Behaviour
 {
     [Range(0, 360)] public float speed = 60f;
 
-    public override void Update()
+    public override void WorldUpdate()
     {
-        transform.Rotate(Vector3.Up * speed * Time.DeltaTime);
+        transform.Rotate(Vector3.Up * speed * WorldTime.DeltaTime);
     }
 }
 ```
@@ -31,9 +31,11 @@ The speed is in degrees per second and appears as a slider in the [Inspector](..
 | `Awake` | Once, after the fields have their values |
 | `OnEnable`, `OnDisable` | Each time the behaviour becomes active or inactive |
 | `Start` | Once, before its first update |
-| `FixedUpdate` | Before each physics step, 60 times per second. Apply forces here. |
+| `FixedUpdate` | Before each physics step, 60 times per world second. Apply forces here. |
 | `Update` | Once per frame. Read input here. |
-| `LateUpdate` | After every `Update`. Use it for cameras that follow something. |
+| `WorldUpdate` | Once after Update when world time advances. Run simulation logic here. |
+| `WorldLateUpdate` | After all WorldUpdate calls on the same frames. |
+| `LateUpdate` | Last, including during world pause. Use it for cameras that follow something. |
 | `OnCollisionEnter`, `OnTriggerEnter` and similar | After a physics step in which objects touch |
 | `OnDestroy` | When the behaviour is removed or the scene changes |
 | `OnApplicationQuit` | When the game ends |
@@ -42,11 +44,11 @@ A frame can have no physics step or up to eight, so never read `GetKeyDown` in `
 
 ## Input and player movement
 
-Multiply by `Time.DeltaTime` so that the speed does not depend on the frame rate.
+Multiply by `WorldTime.DeltaTime` so that the speed does not depend on the frame rate.
 
 ```csharp
 if (Input.GetKey(Key.D))
-    transform.Translate(Vector3.Right * 4 * Time.DeltaTime);
+    transform.Translate(Vector3.Right * 4 * WorldTime.DeltaTime);
 ```
 
 Right is +X, up is +Y and forward is +Z. `Position` and `Rotation` of a [Transform](../API/Transform.md) are world values. `LocalPosition`, `LocalScale` and `EulerAngles` are relative to the parent.
@@ -101,9 +103,10 @@ Writing the Transform of a body teleports it.
 
 ## Time and errors
 
-- The engine counts at most 0.1 seconds per frame, so a long pause does not make objects jump.
-- [Time.Scale](../API/Time.md#scale) slows down or speeds up the game, for example for slow motion.
-- **Tick** runs one physics step, one Update and one LateUpdate.
+- [GameTime](../API/GameTime.md) advances in real seconds during Play. Read input and handle menus in `Update`.
+- [WorldTime](../API/WorldTime.md) advances with physics. Change `WorldTime.Scale` or call `WorldTime.Pause()` and `WorldTime.Resume()` from `Update`. A paused world skips both world callbacks and fixed steps.
+- Editor **Pause** stops both clocks. **Tick** advances both by 1/60 second, runs one physics step and runs all four frame callbacks once.
+- To migrate an existing script, replace `Time` with `WorldTime` for simulation and `GameTime` for unscaled behavior. Both `Elapsed` values are doubles. Use `GameTime.IsPaused` for editor pause.
 - If a callback throws an exception, the Console shows it and only that behaviour stops. If an exception occurs while Play starts, Play is cancelled.
 - Call the engine only from callbacks, never from another thread.
 
@@ -120,7 +123,7 @@ Many names are the same as in Unity, but not all of them. The [API overview](API
 | You know | In Lightsteam |
 | --- | --- |
 | MonoBehaviour | [Behaviour](../API/Behaviour.md). Callbacks are overrides, such as `public override void Update()`. |
-| `Time.timeScale` | [Time.Scale](../API/Time.md#scale) |
+| `Time.timeScale` | [WorldTime.Scale](../API/WorldTime.md#scale) |
 | `SceneManager.LoadScene` | [Scene.Load](../API/Scene.md#load) |
 | `transform.eulerAngles` | [EulerAngles](../API/Transform.md#eulerangles) is local. World angles are `transform.Rotation.ToEulerAngles()`. |
 | `transform.Translate`, `transform.Rotate` | Without a [Space](../API/Space.md), [Translate](../API/Transform.md#translate) follows the world axes and [Rotate](../API/Transform.md#rotate) adds to the local Euler angles. |
@@ -129,7 +132,7 @@ Many names are the same as in Unity, but not all of them. The [API overview](API
 | `Mathf.Lerp`, `Vector3.Lerp` | They do not limit `t`. Use [Mathf.Clamp01](../API/Mathf.md#clamp01) first. |
 | `Color.HSVToRGB`, `ColorUtility` | [Color.FromHsv](../API/Color.md#fromhsv) and [Color.FromHex](../API/Color.md#fromhex) |
 | `OnGUI` | [OnDrawGameGizmos](Gizmos.md#game-gizmos) for text and simple buttons |
-| Coroutine, timer | Not available. Add up `Time.DeltaTime` in `Update`, or use `Destroy` with a delay. |
+| Coroutine, timer | Not available. Add up `WorldTime.DeltaTime` in `WorldUpdate`, or use `Destroy` with a delay. |
 | Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
 | Audio and sound | Not available |
 | Animation | Not available. Move objects from a script, for example along an [AnimationCurve](../API/AnimationCurve.md). |

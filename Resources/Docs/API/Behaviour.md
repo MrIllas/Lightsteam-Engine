@@ -12,9 +12,9 @@ using Lightsteam;
 
 public sealed class Spinner : Behaviour
 {
-    public override void Update()
+    public override void WorldUpdate()
     {
-        transform.Rotate(Vector3.Up * 60f * Time.DeltaTime);
+        transform.Rotate(Vector3.Up * 60f * WorldTime.DeltaTime);
     }
 }
 ```
@@ -53,19 +53,31 @@ Runs once before the first simulation callback of an active instance.
 
 `virtual void FixedUpdate()`
 
-Runs before each physics step, 60 times per second. A frame can run zero to eight steps. Apply forces to a [Rigidbody](Rigidbody.md) here.
+Runs before each physics step, 60 times per world second. A frame can run zero to eight steps. Apply forces to a [Rigidbody](Rigidbody.md) here.
 
 ## Update
 
 `virtual void Update()`
 
-Runs once per simulation frame after fixed steps. Use Time.DeltaTime for movement.
+Runs once per game frame after physics. Use [GameTime.DeltaTime](GameTime.md#deltatime) for camera or menu movement that continues during world pause.
+
+## WorldUpdate
+
+`virtual void WorldUpdate()`
+
+Runs once after all Update callbacks when [WorldTime](WorldTime.md) advances. Multiply speeds by `WorldTime.DeltaTime` for simulation movement. Use FixedUpdate for forces.
+
+## WorldLateUpdate
+
+`virtual void WorldLateUpdate()`
+
+Runs after all WorldUpdate callbacks on the same advancing frames. Use it to react to other objects' simulation changes before cameras follow them.
 
 ## LateUpdate
 
 `virtual void LateUpdate()`
 
-Runs after Update across eligible instances. Use it to follow another object's final pose.
+Runs after all frame and world updates, including on frames when the world stays paused. Use it to follow another object's final pose.
 
 ## OnCollisionEnter
 
@@ -172,4 +184,4 @@ Destroy(marker, 2f);
 
 ## See also
 
-[Time](Time.md) · [C# behaviours](../Scripting/Behaviours.md)
+[WorldTime](WorldTime.md) · [C# behaviours](../Scripting/Behaviours.md)

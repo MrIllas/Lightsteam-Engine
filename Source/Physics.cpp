@@ -3,6 +3,7 @@
 #include "ComponentRigidbody.h"
 #include "ComponentTransform.h"
 #include "GameConfig.h"
+#include "GameTime.h"
 #include "GameObject.h"
 #include "MeshQueries.h"
 #include "PhysicsCasts.h"
@@ -13,14 +14,8 @@
 
 namespace
 {
-	constexpr float fixedStep = 1.f / 60;
-	constexpr int maxSteps = 8;
-
 	Physics::Settings settings;
 	std::unique_ptr<PhysicsWorld> world;
-	// Time that no fixed step has used yet.
-	double leftover = 0;
-	double blend = 1;
 
 	PhysicsWorld& FindWorld(GameObject* root)
 	{
@@ -130,40 +125,24 @@ void Physics::Invalidate()
 void Physics::Clear()
 {
 	world.reset();
-	leftover = 0;
 	MeshQueries::Invalidate();
 }
 
-int Physics::BeginFrame(GameObject* root, double delta, bool tick)
+int Physics::BeginFrame(GameObject* root)
 {
-	int steps = 0;
-	if (tick)
-	{
-		steps = 1;
-		blend = 1;
-	}
-	else
-	{
-		leftover = std::min(leftover + delta, maxSteps * double(fixedStep));
-		while (leftover + 1e-9 >= fixedStep)
-		{
-			leftover -= fixedStep;
-			++steps;
-		}
-		blend = std::clamp(leftover / fixedStep, 0.0, 1.0);
-	}
+	const int steps = WorldTime::Get().steps;
 	if (steps && world) FindWorld(root).RestorePoses();
 	return steps;
 }
 
 Scripts::StepResult Physics::Simulate(GameObject* root, bool impulses)
 {
-	return FindWorld(root).Step(fixedStep, impulses);
+	return FindWorld(root).Step(float(WorldTime::fixedDeltaTime), impulses);
 }
 
 void Physics::Interpolate(GameObject* root)
 {
-	if (world) FindWorld(root).Interpolate(float(blend));
+	if (world) FindWorld(root).Interpolate(float(WorldTime::Get().interpolation));
 }
 
 int Physics::Cast(GameObject* root, const Scripts::RayQuery& query, const Scripts::RayResult** results)
@@ -255,9 +234,10 @@ int Physics::Control(GameObject* root, GameObject* object, Scripts::BodyAction a
 
 void Physics::MoveCharacter(GameObject* root, ComponentCharacterController& character, const float3& displacement, float delta)
 {
+	if (delta <= 0) return;
 	auto& current = FindWorld(root);
 	current.Sync();
 	auto* controller = current.FindCharacter(character.owner);
 	if (!controller || !displacement.IsFinite()) return;
-	current.MoveCharacter(*controller, displacement, delta > 0 ? delta : fixedStep);
+	current.MoveCharacter(*controller, displacement, delta);
 }

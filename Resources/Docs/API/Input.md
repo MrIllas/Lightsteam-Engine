@@ -10,7 +10,7 @@ Read keyboard and mouse state in gameplay callbacks. The Game view must have foc
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-if (Input.GetKey(Key.W)) transform.Translate(Vector3.Forward * Time.DeltaTime);
+if (Input.GetKey(Key.W)) transform.Translate(Vector3.Forward * WorldTime.DeltaTime);
 if (Input.GetKeyDown(Key.Space)) Debug.Log("Pressed");
 ```
 

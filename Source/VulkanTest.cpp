@@ -994,7 +994,7 @@ static void TestMaterials(Graphics::Handle target)
 	if (!save(timed)) throw std::runtime_error("Time shader failed: " + resource->Problem());
 	GameTime::Play();
 	GameTime::Pause();
-	GameTime::Tick(.25f);
+	for (int step = 0; step < 15; ++step) GameTime::Tick();
 	GameTime::SampleRenderTime();
 	const uint32_t quarter = 0xff898989, threeQuarters = 0xffe1e1e1;
 	expect(draw({&still, &still, &still}), quarter, "RND-010 paused tick");

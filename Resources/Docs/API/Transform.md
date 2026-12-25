@@ -10,8 +10,8 @@ Position, rotation and scale of a spatial node. Position and Rotation are world 
 Inside a behaviour callback with `using Lightsteam;` in the file.
 
 ```csharp
-transform.Translate(Vector3.Right * Time.DeltaTime);
-transform.Rotate(Vector3.Up * 30f * Time.DeltaTime);
+transform.Translate(Vector3.Right * WorldTime.DeltaTime);
+transform.Rotate(Vector3.Up * 30f * WorldTime.DeltaTime);
 ```
 
 ## LocalToWorldMatrix
@@ -92,7 +92,7 @@ World direction of the local +Y axis.
 
 `void Translate(Vector3 delta, Space relativeTo)`
 
-Adds delta in world space. With `Space.Self`, delta follows the local axes. Its length stays in metres and ignores scale. Multiply velocity by Time.DeltaTime before calling.
+Adds delta in world space. With `Space.Self`, delta follows the local axes. Its length stays in metres and ignores scale. Multiply velocity by WorldTime.DeltaTime before calling.
 
 ## Rotate
 

@@ -14,6 +14,15 @@ Name slots 3 and 6 to 31 with unique names. The others are reserved: 0 Default, 
 
 Choose the **Layer** of an object in the [Inspector](Inspector.md). Objects store the number, so renaming a slot does not affect them. Update scripts that use the name, such as [LayerMask.GetMask](../API/LayerMask.md#getmask), and restart Play.
 
+## Time
+
+Open **View > Settings > Project Settings > Time** during Play. Drag **World speed** or Ctrl-click to enter a multiplier from 0 to 10. Zero pauses the simulation. A positive value restarts it. Speed changes apply on the next frame and reset to 1 on Stop. The Time page shows live session data and saves nothing to disk.
+
+- **Game time** shows unscaled elapsed seconds, frame duration, frame count and editor pause.
+- **World time** shows simulation seconds, frame duration, advancing frames, world pause, effective speed, fixed steps this frame, total steps and discarded seconds.
+
+Effective speed divides this frame's world delta by the game delta. At 30 FPS, a request for 10x can deliver at most 4x because physics can take eight steps per frame. See [WorldTime](../API/WorldTime.md) for the calculation.
+
 ## Physics
 
 **Gravity** is in metres per second squared. The default is -9.81 on Y.

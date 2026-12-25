@@ -13,7 +13,6 @@
 
 #include "ComponentCamera.h"
 #include "GameObject.h"
-#include "GameTime.h"
 
 #include "Graphics.h"
 #include <SDL3/SDL.h>
@@ -97,7 +96,7 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 							   },
 								  "resolution"},
 							  toggle("Fullscreen", nativeWindowProps->fullscreen, [this] { nativeWindowProps->ToggleFullscreen(); }), toggle("Fullscreen Desktop", nativeWindowProps->fullScreenDesktop, [this] { nativeWindowProps->ToggleFullscreenDesktop(); }), toggle("Borderless", nativeWindowProps->borderless, [this] { nativeWindowProps->ToggleBorderless(); }), toggle("Resizable", nativeWindowProps->resizable, [this] { nativeWindowProps->ToggleResizable(); })}},
-		{"Rendering", {toggle("VSync", rProps->vsync, [this] { rProps->ToggleVsync(); })}}, {"Game", {{"Main camera", [this] { DrawCamera(); }}, {"Time since start", [] { ImGui::Text("%.3f s", GameTime::GetGameTimeSinceStart()); }, "simulation time"}, {"Delta time", [] { ImGui::Text("%.6f s", GameTime::GetGameTimeDeltaTime()); }, "simulation time"}, {"Frame count", [] { ImGui::Text("%.0f", GameTime::GetFrameCount()); }, "simulation time"}}}, {"Input", {{"Mouse position", []
+		{"Rendering", {toggle("VSync", rProps->vsync, [this] { rProps->ToggleVsync(); })}}, {"Game", {{"Main camera", [this] { DrawCamera(); }}}}, {"Input", {{"Mouse position", []
 																																																																																																																																																  {
 																																																																																																																																																	  if (ImGui::IsMousePosValid()) ImGui::Text("%g, %g", ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y);
 																																																																																																																																																	  else ImGui::TextDisabled("Outside window");

@@ -428,8 +428,9 @@ namespace Scripts
 			}
 			if (op == "time")
 			{
-				if (set) GameTime::SetTimeScale(std::clamp(value.get<float>(), 0.f, 10.f));
-				return GameTime::GetTimeScale();
+				if (key == "resume") WorldTime::Resume();
+				else if (set) WorldTime::SetScale(value.get<float>());
+				return WorldTime::Get().scale;
 			}
 			if (op == "mouse" && value == SDL_BUTTON_LEFT && consumedLeft) return KEY_IDLE;
 			if (syntheticInput)
@@ -830,17 +831,22 @@ namespace Scripts
 			return PlayerAPI::Project(*app, ObjectFor(handle), token, length, point);
 		}
 
-		bool UpdateFrame(float delta, bool tick, bool gizmos)
+		bool UpdateFrame(bool gizmos)
 		{
 			firstByName.clear();
 			Physics::Invalidate();
 			Frame f{};
-			f.delta = delta;
-			if (!gizmos) f.steps = Physics::BeginFrame(Root(), delta, tick);
-			f.elapsed = GameTime::GetGameTimeSinceStart();
-			f.tick = tick;
+			const auto& world = WorldTime::Get();
+			if (!gizmos) f.steps = Physics::BeginFrame(Root());
+			f.gameElapsed = GameTime::GetElapsed();
+			f.gameDelta = GameTime::GetDeltaTime();
+			f.frame = GameTime::GetFrameCount();
+			f.worldElapsed = world.elapsed;
+			f.worldDelta = float(world.delta);
+			f.worldFrame = world.frameCount;
+			f.fixedStepCount = world.fixedStepCount;
+			f.droppedTime = world.droppedTime;
 			f.gameGizmos = gizmos;
-			f.frame = int(GameTime::GetFrameCount());
 			PlayerAPI::ScreenSize(*app, f.width, f.height);
 			static_assert(SDL_SCANCODE_COUNT == 512);
 			if (syntheticInput)
@@ -1031,7 +1037,7 @@ namespace Scripts
 		capturingDrawings = true;
 		try
 		{
-			UpdateFrame(GameTime::GetDeltaTime(), false, true);
+			UpdateFrame(true);
 		}
 		catch (...)
 		{
@@ -1057,7 +1063,7 @@ namespace Scripts
 		else
 		{
 			pausedDrawings.clear();
-			UpdateFrame(GameTime::GetDeltaTime(), false, true);
+			UpdateFrame(true);
 		}
 		Gizmos::End();
 	}
@@ -1096,13 +1102,14 @@ namespace Scripts
 		app = nullptr;
 		ending = false;
 	}
-	void Step(float delta, bool tick)
+	void Step()
 	{
+		if (!GameTime::ConsumeFrame()) return;
 		if (!app)
 		{
 			// Scenes without scripts still simulate.
 			Physics::Invalidate();
-			const int steps = Physics::BeginFrame(Root(), delta, tick);
+			const int steps = Physics::BeginFrame(Root());
 			for (int i = 0; i < steps; ++i)
 			{
 				Physics::Simulate(Root(), false);
@@ -1111,7 +1118,7 @@ namespace Scripts
 			return;
 		}
 		PlayerAPI::BeginFrame();
-		nextGameGizmos = UpdateFrame(delta, tick, false);
+		nextGameGizmos = UpdateFrame(false);
 		Commit();
 	}
 }

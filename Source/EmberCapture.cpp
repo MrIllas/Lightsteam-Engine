@@ -274,7 +274,7 @@ struct EmberCapture
 		{
 			if (camera.ContainsBBox(scene.items[i].bounds)) visible.push_back(i);
 		}
-		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : GameTime::GetGameTimeSinceStart());
+		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : float(WorldTime::Get().elapsed));
 		clean = Graphics::CreateTarget(width, height);
 		Graphics::BeginTarget(clean);
 		try

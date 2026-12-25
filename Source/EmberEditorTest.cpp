@@ -913,6 +913,9 @@ void EmberEditorTest(Application& app, int frame)
 	check(commands.prepare(91, pending), "Unexpected script wait");
 	check(project.Edit(file, project.Buffers().at(file).revision,
 					 "using Lightsteam; public class Probe : Behaviour { public override void Update() { "
+					 "if (GameTime.FrameCount == 1) WorldTime.Scale = 2; "
+					 "if (GameTime.FrameCount == 2) WorldTime.Pause(); "
+					 "if (GameTime.FrameCount == 5) WorldTime.Resume(); "
 					 "if(Input.GetKeyDown(Key.W) && Input.GetMouseButtonDown(MouseButton.Left)) "
 					 "{ Debug.Log(\"Private input\"); transform.Translate(Vector3.Right * 2); } "
 					 "if(Input.GetKeyDown(Key.A)) { Debug.Error(\"Probe error\"); for(int i = 0; i < 256; ++i) Debug.Log(i); } } }")
@@ -937,6 +940,9 @@ void EmberEditorTest(Application& app, int frame)
 	check(checkPlay.at("frame") == 3 && checkPlay.at("isolated") && checkPlay.at("messages").size() == 1 &&
 			checkPlay.at("messages").dump().contains("Private input") && saved == GameFiles::Read(file),
 		"Isolated input or buffer simulation failed");
+	check(checkPlay.at("worldPaused") && checkPlay.at("worldScale") == 0 &&
+			std::abs(checkPlay.at("worldTime").get<double>() - 3.0 / 60) < 1e-8 &&
+			std::abs(checkPlay.at("gameTime").get<double>() - 3.0 / 60) < 1e-8, "Isolated world pause failed");
 	const auto& passed = checkPlay.at("verification");
 	check(passed.at("status") == "passed" && passed.at("frame") == 3 && passed.at("fromFrame") == 0 &&
 			passed.at("checks").at(2).at("actual") == 2, "Play failed to measure input-driven movement");
@@ -948,6 +954,8 @@ void EmberEditorTest(Application& app, int frame)
 	check(simulate("tick", {{"checks", unknown}}).at("verification").at("status") == "unverified",
 		"A missing transform was measured as zero");
 	auto errorRun = simulate("resume", {{"input", {{"key", {{"4", 1}}}}}, {"checks", J::array({movement.front()})}});
+	check(errorRun.at("worldScale") == 2 && std::abs(errorRun.at("worldTime").get<double>() - 7.0 / 60) < 1e-8 &&
+			std::abs(errorRun.at("gameTime").get<double>() - 6.0 / 60) < 1e-8, "Isolated tick or accelerated resume failed");
 	check(errorRun.at("verification").at("status") == "failed" && errorRun.at("verification").at("scriptErrors") == 1 &&
 			!errorRun.at("messages").dump().contains("Probe error"), "A script error was hidden by log rollover");
 	puts("Verified input, frame deltas, stationary failure, missing target and retained script error count");
@@ -1471,6 +1479,9 @@ void EmberEditorTest(Application& app, int frame)
 	check(manual.Context("zzqx vvkw", sources, false).empty() && sources.empty(), "Unrelated Docs query returned results");
 	check(manual.Help("Code Editor", "Lightsteam.Texture.Find(string)") == "API/Texture.md#find",
 		"Ambiguous C# method resolved to the wrong class");
+	check(manual.Help("Code Editor", "WorldTime.Scale") == "API/WorldTime.md#scale" &&
+			manual.Help("Code Editor", "GameTime.Elapsed") == "API/GameTime.md#elapsed" &&
+			manual.Help("Code Editor", "Behaviour.WorldUpdate") == "API/Behaviour.md#worldupdate", "Clock API help");
 	check(manual.Help("Code Editor", "MeshRenderer.SharedMaterial") == "API/MeshRenderer.md#sharedmaterial" &&
 			manual.Help("Code Editor", "Material.SetColor") == "API/Material.md#setcolor" &&
 			manual.Help("Code Editor", "Shader.SetGlobalFloat") == "API/Shader.md#setglobalfloat" &&

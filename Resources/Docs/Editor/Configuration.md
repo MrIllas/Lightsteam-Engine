@@ -13,7 +13,7 @@
 
 ## Diagnostics
 
-- **Game** selects the **Main camera** of the scene and shows the game time.
+- **Game** selects the **Main camera** of the scene. The clock readouts are under [Project Settings > Time](Project-Settings.md#time).
 - **Input** shows the mouse and keyboard state that the editor receives.
 - **Hardware** shows your processor, memory and graphics card.
 - **Active Resources** lists the loaded assets.

@@ -6,8 +6,10 @@ namespace Scripts
 	// Kept in lockstep with NativeBridge.Api. All pointers are borrowed for one synchronous call.
 	struct Frame
 	{
-		float delta, elapsed, wheel;
-		int tick, gameGizmos, frame, width, height, steps;
+		double gameElapsed, worldElapsed, droppedTime;
+		int64_t fixedStepCount;
+		float gameDelta, worldDelta, wheel;
+		int worldFrame, gameGizmos, frame, width, height, steps;
 		uint8_t keys[512], mouse[6];
 	};
 	struct RayQuery

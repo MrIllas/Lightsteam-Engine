@@ -197,7 +197,7 @@ UpdateStatus ModuleScene::PreUpdate()
 
 	// Interactive game controls must see the press before FixedUpdate and Update.
 	Scripts::BeginGameFrame();
-	if (!Scripts::HasGameGizmos() && !GameTime::IsStopped() && !GameTime::IsPaused()) Step(GameTime::GetDeltaTime());
+	if (!Scripts::HasGameGizmos()) Scripts::Step();
 
 	return UPDATE_CONTINUE;
 }
@@ -206,9 +206,9 @@ UpdateStatus ModuleScene::Update()
 {
 	if (sProps->root == nullptr) return UPDATE_CONTINUE;
 
-	if (Scripts::HasGameGizmos() && !GameTime::IsPaused())
+	if (Scripts::HasGameGizmos())
 	{
-		Step(GameTime::GetDeltaTime());
+		Scripts::Step();
 	}
 	GameTime::SampleRenderTime();
 	if (!cProps->boundToken && cProps->gameView.renderer)
@@ -425,10 +425,19 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 	}
 }
 
-void ModuleScene::Step(float delta, bool tick)
+void ModuleScene::Step(double delta, bool tick)
 {
-	if (tick) GameTime::Tick(delta);
-	Scripts::Step(delta, tick);
+	if (GameTime::IsStopped()) return;
+	if (tick)
+	{
+		GameTime::Tick();
+	}
+	else
+	{
+		if (GameTime::IsPaused()) return;
+		GameTime::Update(delta);
+	}
+	Scripts::Step();
 }
 
 void ModuleScene::Stop()

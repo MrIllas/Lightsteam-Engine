@@ -17,7 +17,7 @@ public AnimationCurve jump = AnimationCurve.EaseInOut(0, 0, 1, 2);
 public override void Update()
 {
     var position = transform.LocalPosition;
-    transform.LocalPosition = position with { Y = jump.Evaluate(Time.Elapsed) };
+    transform.LocalPosition = position with { Y = jump.Evaluate((float)WorldTime.Elapsed) };
 }
 ```
 
@@ -105,4 +105,4 @@ Sets both tangents of a key to the average slope toward its neighbours. An unkno
 
 ## See also
 
-[Keyframe](Keyframe.md) · [WrapMode](WrapMode.md) · [Mathf](Mathf.md) · [Time](Time.md)
+[Keyframe](Keyframe.md) · [WrapMode](WrapMode.md) · [Mathf](Mathf.md) · [WorldTime](WorldTime.md)

@@ -110,7 +110,7 @@ The lighting functions expect a world position and a world normal.
 | `_WorldSpaceCameraPos` | World position of the camera |
 | `_ScreenParams` | Width and height of the view in pixels, then 1 + 1/width and 1 + 1/height |
 
-Time follows scaled game time in Play and freezes on Pause. A view uses up to 32 lights: directional lights first, then the nearest.
+During Play, `_Time` follows [WorldTime.Elapsed](../API/WorldTime.md#elapsed) and freezes during world or editor pause. A view uses up to 32 lights: directional lights first, then the nearest.
 
 ## Color
 

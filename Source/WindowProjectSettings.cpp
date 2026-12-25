@@ -2,6 +2,7 @@
 #include "Authoring.h"
 #include "EditorTheme.h"
 #include "ModuleScene.h"
+#include "GameTime.h"
 #include "SceneFormat.h"
 #include "ModuleResources.h"
 #include "ImGuiUtilities.h"
@@ -36,6 +37,11 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 						 }
 					 },
 					   "physics raycast mask", true}}},
+		{"Time", {
+			{"Game time", [this] { DrawGameTime(); }, "elapsed delta frame count pause", true},
+			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},
+			{"World time", [this] { DrawWorldTime(); }, "elapsed delta frame count fixed steps effective speed dropped pause", true}
+		}},
 		{"Physics", {{"Gravity", [this]
 					  {
 						  if (ImGui::DragFloat3("##gravity", settings.game.gravity.data(), 0.05f, -1e6f, 1e6f, "%.2f m/s2", ImGuiSliderFlags_AlwaysClamp))
@@ -80,6 +86,43 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 																																																																																																																																														  buildGroup},
 		{"AGENTS.md", {{"Instructions", [this] { instructions.Draw(); }, "project AI Markdown skills", true}}, "Ember"}};
 	Load();
+}
+
+void WindowProjectSettings::DrawGameTime()
+{
+	ImGui::SeparatorText("Game time");
+	ImGui::Text("Elapsed: %.3f s", GameTime::GetElapsed());
+	ImGui::Text("Delta: %.6f s", GameTime::GetDeltaTime());
+	ImGui::Text("Frames: %d", GameTime::GetFrameCount());
+	ImGui::Text("Editor pause: %s", GameTime::IsPaused() ? "Yes" : "No");
+}
+
+void WindowProjectSettings::DrawWorldSpeed()
+{
+	float scale = WorldTime::RequestedScale();
+	ImGui::BeginDisabled(!scene.Playing());
+	if (ImGui::DragFloat("##speed", &scale, 0.01f, 0, WorldTime::maxScale, "%.3fx", ImGuiSliderFlags_AlwaysClamp))
+	{
+		WorldTime::SetScale(scale);
+	}
+	ImGui::EndDisabled();
+	ImGui::SetItemTooltip("Set to zero to pause the world. Resets to 1x on Stop.");
+}
+
+void WindowProjectSettings::DrawWorldTime()
+{
+	ImGui::SeparatorText("World time");
+	const auto& world = WorldTime::Get();
+	const double gameDelta = GameTime::GetDeltaTime();
+	const double effective = gameDelta > 0 ? world.delta / gameDelta : 0;
+	ImGui::Text("Elapsed: %.3f s", world.elapsed);
+	ImGui::Text("Delta: %.6f s", world.delta);
+	ImGui::Text("Frames: %d", world.frameCount);
+	ImGui::Text("World pause: %s", world.scale == 0 ? "Yes" : "No");
+	ImGui::Text("Effective speed: %.3fx", effective);
+	ImGui::Text("Fixed steps this frame: %d", world.steps);
+	ImGui::Text("Total fixed steps: %lld", world.fixedStepCount);
+	ImGui::Text("Discarded time: %.6f s", world.droppedTime);
 }
 
 void WindowProjectSettings::Load()

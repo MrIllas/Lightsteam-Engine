@@ -26,14 +26,14 @@ public sealed class PlayerMove : Behaviour
 {
     [Tooltip("Metres per second")] public float speed = 4f;
 
-    public override void Update()
+    public override void WorldUpdate()
     {
         var direction = Vector3.Zero;
         if (Input.GetKey(Key.W)) direction += Vector3.Forward;
         if (Input.GetKey(Key.S)) direction -= Vector3.Forward;
         if (Input.GetKey(Key.D)) direction += Vector3.Right;
         if (Input.GetKey(Key.A)) direction -= Vector3.Right;
-        transform.Translate(direction.Normalized() * speed * Time.DeltaTime);
+        transform.Translate(direction.Normalized() * speed * WorldTime.DeltaTime);
     }
 }
 ```

@@ -271,7 +271,9 @@ namespace
 		if (op == "game_state")
 		{
 			return {{"playing", scene.Playing()}, {"paused", GameTime::IsPaused()},
-				{"frame", GameTime::GetFrameCount()}, {"time", GameTime::GetGameTimeSinceStart()}, {"scene", scene.CurrentPath()}};
+				{"frame", GameTime::GetFrameCount()}, {"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()},
+				{"worldTime", WorldTime::Get().elapsed}, {"worldScale", WorldTime::Get().scale},
+				{"worldPaused", WorldTime::Get().scale == 0}, {"droppedTime", WorldTime::Get().droppedTime}, {"scene", scene.CurrentPath()}};
 		}
 		if (op == "play") return Checked(project.SetControl(scene, Control::Play));
 		if (op == "pause") return Checked(project.SetControl(scene, Control::Pause));

@@ -14,14 +14,14 @@ public sealed class Walker : Behaviour
 {
     float fall;
 
-    public override void Update()
+    public override void WorldUpdate()
     {
         var controller = gameObject.GetComponent<CharacterController>();
-        fall = controller.IsGrounded ? -1 : fall + Physics.Gravity.Y * Time.DeltaTime;
+        fall = controller.IsGrounded ? -1 : fall + Physics.Gravity.Y * WorldTime.DeltaTime;
         if (controller.IsGrounded && Input.GetKeyDown(Key.Space))
             fall = 5;
         var walk = transform.Forward * (Input.GetKey(Key.W) ? 4 : 0);
-        controller.Move((walk + Vector3.Up * fall) * Time.DeltaTime);
+        controller.Move((walk + Vector3.Up * fall) * WorldTime.DeltaTime);
     }
 }
 ```
@@ -78,7 +78,7 @@ The speed that the last Move reached, in metres per second. It is lower than the
 
 `void Move(Vector3 displacement)`
 
-Moves by a world distance in metres and stops at obstacles. Multiply speeds by [Time.DeltaTime](Time.md). Writing the Transform teleports the character instead. While you edit, it throws `InvalidOperationException`.
+Moves by a world distance in metres and stops at obstacles. Multiply speeds by [WorldTime.DeltaTime](WorldTime.md). Writing the Transform teleports the character instead. While you edit, it throws `InvalidOperationException`.
 
 ## See also
 

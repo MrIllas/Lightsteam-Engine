@@ -125,7 +125,7 @@ void Application::AddModule(Module* mod)
 // ---------------------------------------------
 void Application::PrepareUpdate()
 {
-	GameTime::Update(gTime->frameTime);
+	GameTime::SampleFrame(gTime->frameTime);
 }
 
 // ---------------------------------------------

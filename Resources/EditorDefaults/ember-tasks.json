@@ -88,7 +88,7 @@
       "title": "Script that does not compile",
       "request": "Assets/Drifter.cs does not compile. Fix it without changing what it is meant to do.",
       "files": {
-        "Assets/Drifter.cs": "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n\t\tfloat step = speed * Time.DeltaTime\n\t\ttransform.Translate(Vector3.Right * stepp);\n\t}\n}\n"
+        "Assets/Drifter.cs": "using Lightsteam;\n\npublic class Drifter : Behaviour\n{\n\tpublic float speed = 3f;\n\n\tpublic override void Update()\n\t{\n\t\tfloat step = speed * WorldTime.DeltaTime\n\t\ttransform.Translate(Vector3.Right * stepp);\n\t}\n}\n"
       },
       "checks": [
         {"type": "compiles", "name": "Script compiles"},
