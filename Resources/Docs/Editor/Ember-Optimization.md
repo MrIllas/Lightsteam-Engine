@@ -10,7 +10,7 @@
 2. Choose requests: messages from your chats, your own text or the bundled Lightsteam tasks.
 3. Set **Tries per request**, **Changes to try**, the token limit and, for paid providers, a cost limit. The window shows an estimate.
 4. Choose **Start practice**. You can keep working and close the window. **Stop** keeps the results so far.
-5. Review the results and choose **Apply** if you like the change. **Remove improvements** goes back to the original.
+5. Read **Final Evaluation**, then review the results and choose **Apply** if you like the change. **Remove improvements** goes back to the original.
 
 A change applies to one model, in every project. It can affect Ember's guides, rules, advice for errors, final review, first choice of tools, project overview and the size of results. Your permissions, approvals and the safety rules cannot be changed this way.
 
@@ -29,12 +29,25 @@ With a single request nothing can be held back, so no test shows whether the cha
 
 ## Scores
 
-Scores go from 0 to 100, with a reason.
+Open a request in **Results** to see patch notes for each try. Scores range from 0 to 100. An evaluation can show N/A when there is too little evidence. N/A scores stay out of averages.
 
-- **Automatic checks** measure the result. Only the bundled tasks have them.
-- **AI evaluator** is the opinion of the model you chose. It does not know which version made the result. A run with a recorded problem, such as a failed compile, gets 40 at most.
+| Score | What it measures |
+| --- | --- |
+| AI performance | How well Ember chose tools, handled limits, verified its work and described the result |
+| Engine capabilities | How well Lightsteam supported this request. A conversation may need no engine features |
+| Result quality | How much of the request the user received. This decides the ranking |
 
-The ranking uses the average of both, or only the AI's score when there are no checks. Open a request to see its runs and change a score you disagree with. Your score replaces both. If this makes another change the best one, choose **Test on held-back requests** before you apply it.
+For bundled tasks, result quality averages the evaluator's quality score and the percentage of automatic checks passed. For other tasks the evaluator supplies the quality score. A recorded failure such as a script that still fails to compile caps calculated quality at 40. AI and engine performance depend on the cause of the problem.
+
+The evaluator sees editor actions, recorded changes, checks, the tool list and access restrictions. It judges each try without knowing which configuration ran it. It reports AI, engine, shared and undetermined issues separately, along with deliberate practice restrictions. Check its evidence against the log. It has no screenshot of the result.
+
+## Final evaluation
+
+After practice and any held-back tests, the scoring model reviews the results together. **Open Final Evaluation** opens `Final Evaluation.md` in the session folder. The same Markdown appears in the optimization window. Look for regressions, recurring issues and separate recommendations for Ember and engine development. The AI verdict is advisory. **Apply** still uses measured comparisons and requires your choice.
+
+A try's change column compares the same request and try number with Current. Session averages give each comparable request equal weight after averaging its scored tries. The tables separate practice from held-back tests. A dash means no comparison is available.
+
+After practice, edit any of the three scores or choose **Reset** next to one. A manual score replaces the calculated value for that category. This updates the reports and marks the AI verdict outdated. **Regenerate Final Evaluation** requests another review within the remaining budget. If a different configuration wins, choose **Test on held-back requests** before applying it. Completing a new test refreshes the review automatically when budget allows.
 
 **Low confidence** appears with fewer than 12 requests or fewer than 3 of your own. The bundled tasks alone say little about your project.
 
@@ -56,11 +69,11 @@ Open the scene of a run from the [Library](Library.md) to look at it and play it
 
 ## Logs
 
-Each run has a log beside its folder, such as `Current run 1 log.md`. It is saved as soon as the run ends. Choose **Log** under a run to read it. It has the request, time, tokens, scores, problems, every action and the answer. Text that may contain a password or key is left out.
+Each run has a log beside its folder, such as `Current run 1 log.md`. It is saved as soon as the run ends. Choose **Log** under a run to read it. It starts with the evaluation and keeps the request, time, tokens, scores, problems, every action and the answer. Text that may contain a password or key is left out.
 
 ## Cost and privacy
 
-- Practice counts in [project usage](Ember-Providers.md#project-usage). Ember keeps part of the limit for the final test. Two runs at once can go slightly over it.
+- Practice counts in [project usage](Ember-Providers.md#project-usage). Ember reserves part of the limit for the final test and review. If the review fails, the budget runs out or you choose **Stop**, Ember saves an incomplete local summary. Stop cancels pending requests. Two runs at once can go slightly over it.
 - The cost limit needs a model with known prices. Otherwise only the token limit applies.
 - Chat messages, results and project files go to the providers of both models. Ember warns you when a chat used a different one.
 

@@ -1,6 +1,7 @@
 #include "EmberOptimizer.h"
 #include "EmberPracticeLog.h"
 #include "EmberPracticePrompts.h"
+#include "EmberPricing.h"
 #include "GameConfig.h"
 #include <algorithm>
 #include <ctime>
@@ -16,6 +17,12 @@ namespace Ember
 		constexpr int attemptLimit = 3;
 		constexpr size_t parallelRuns = 2; // Cloud providers. A local server answers one request at a time.
 		constexpr size_t defaultTraceBytes = 96000, smallestTraceBytes = 12000, largestTraceBytes = 160000;
+
+		uint64_t ReviewTokens(int runs, uint64_t limit)
+		{
+			const auto maximum = limit ? std::clamp<uint64_t>(limit / 10, 4096, 24000) : 24000;
+			return std::clamp<uint64_t>(3000 + 300ull * runs, 4096, maximum);
+		}
 
 		bool Ready(const auto& result)
 		{
@@ -47,8 +54,8 @@ namespace Ember
 		const auto heldBack = HeldBackCount(options.tasks.size());
 		const auto practice = options.tasks.size() - heldBack;
 		estimate.runs = int(options.repeats * (practice * (1 + options.suggestions) + heldBack * 2));
-		estimate.tokens = estimate.runs * options.tokensPerRun;
-		if (options.costPerRun) estimate.cost = estimate.runs * *options.costPerRun;
+		estimate.tokens = estimate.runs * options.tokensPerRun + ReviewTokens(estimate.runs, options.tokenLimit);
+		if (options.costPerRun) estimate.cost = double(estimate.tokens) / std::max<uint64_t>(1, options.tokensPerRun) * *options.costPerRun;
 		return estimate;
 	}
 
@@ -84,6 +91,19 @@ namespace Ember
 		judge = *coach;
 		if (options.effort) tuned.SetEffort(*options.effort);
 		if (options.judgeEffort) judge.SetEffort(*options.judgeEffort);
+		allowed = ai.GetPermissions();
+		reserve = ReviewTokens(EstimatePractice(options).runs, options.tokenLimit);
+		if (judge.ContextWindow()) reserve = std::min(reserve, judge.ContextWindow());
+		reserveCost = 0;
+		if (const auto prices = ai.Prices(judge.provider); !Local(judge.provider) && prices && prices->contains(judge.model))
+		{
+			const auto& rates = prices->at(judge.model).base;
+			reserveCost = (rates.input * (reserve - std::min<uint64_t>(reserve, 2048)) + rates.output * 2048) / 1e6;
+		}
+		review.clear();
+		finalPatch.clear();
+		savedReports.clear();
+		finalPath.clear();
 		report = {};
 		for (auto& task : options.tasks)
 		{
@@ -93,6 +113,11 @@ namespace Ember
 		report.HoldBack(random);
 		requestFolders = RequestFolders(report.tasks);
 		session = TimeLabel();
+		const auto stamp = session;
+		for (int i = 2; fs::exists(project / PracticeFiles::folder / session); ++i)
+		{
+			session = std::format("{} ({})", stamp, i);
+		}
 		savedFolder.clear();
 		savedNotes.clear();
 		const auto* current = ai.FindHarness(tuned);
@@ -132,6 +157,7 @@ namespace Ember
 			item.job->Cancel();
 		}
 		if (suggestion) suggestion->Cancel();
+		if (finalJob) finalJob->Cancel();
 	}
 
 	void Optimizer::Shutdown()
@@ -150,6 +176,9 @@ namespace Ember
 		}
 		judging.clear();
 		suggestion.reset();
+		finalJob.reset();
+		if (stopping && !report.candidates.empty()) Finish("Stopped.");
+		phase = Phase::Idle;
 		preparation = {};
 		runner = {}; // Removes the project copies.
 	}
@@ -164,6 +193,7 @@ namespace Ember
 				return practicing ? std::format("Practising with suggestion {} of {}", suggestionsUsed, options.suggestions) : "Practising with the current harness";
 			case Phase::Suggesting: return std::format("Looking for improvement {} of {}", suggestionsUsed + 1, options.suggestions);
 			case Phase::FinalTest: return "Testing the winner on the held-back requests";
+			case Phase::Evaluating: return "Writing the final evaluation...";
 			case Phase::Saving: return std::format("Adding the last runs to {}...", PracticeFiles::folder);
 			default: return message;
 		}
@@ -202,6 +232,11 @@ namespace Ember
 		{
 			Stop();
 			message = "Stopped because Ember was disabled.";
+		}
+		if (phase == Phase::Evaluating)
+		{
+			CollectFinal();
+			return;
 		}
 		if (phase == Phase::Preparing)
 		{
@@ -250,10 +285,10 @@ namespace Ember
 
 	bool Optimizer::Affordable(int runs) const
 	{
-		if (options.tokenLimit && spent.total + runs * TokensPerRun() > options.tokenLimit) return false;
+		if (options.tokenLimit && spent.total + reserve + runs * TokensPerRun() > options.tokenLimit) return false;
 		if (options.costLimit <= 0) return true;
 		const double cost = measuredRuns && measured.cost ? *measured.cost / measuredRuns : options.costPerRun.value_or(0);
-		return spent.cost.value_or(0) + runs * cost <= options.costLimit;
+		return spent.cost.value_or(0) + reserveCost + runs * cost <= options.costLimit;
 	}
 
 	uint64_t Optimizer::TokensPerRun() const
@@ -264,10 +299,10 @@ namespace Ember
 	uint64_t Optimizer::RunLimit() const
 	{
 		double left = std::numeric_limits<double>::max();
-		if (options.tokenLimit) left = double(options.tokenLimit) - double(spent.total);
+		if (options.tokenLimit) left = double(options.tokenLimit) - double(spent.total) - double(reserve);
 		if (options.costLimit > 0 && spent.cost && *spent.cost > 0)
 		{
-			left = std::min(left, (options.costLimit - *spent.cost) / *spent.cost * double(spent.total));
+			left = std::min(left, (options.costLimit - reserveCost - *spent.cost) / *spent.cost * double(spent.total));
 		}
 		if (left == std::numeric_limits<double>::max()) return 0;
 		// The final test and the runs in progress keep their share.
@@ -393,7 +428,7 @@ namespace Ember
 
 	void Optimizer::Judge(Item item)
 	{
-		auto request = JudgeRequest(report.tasks[item.task].task, RunOf(item).result);
+		auto request = JudgeRequest(report.tasks[item.task].task, RunOf(item).result, allowed, setup.approvals);
 		request.omitEffort = item.attempts > 0; // The first failure may come from an unsupported effort level.
 		judging.push_back({item, ai.Generate(std::move(request), judge)});
 	}
@@ -427,13 +462,7 @@ namespace Ember
 			auto& run = RunOf(entry.item);
 			try
 			{
-				const auto judgement = ReadJudgement(reply);
-				run.aiScore = LimitScore(judgement.score, run.result);
-				run.aiReason = judgement.reason;
-				if (*run.aiScore < judgement.score)
-				{
-					run.aiReason += std::format("\nThe AI gave {:.0f}. The engine lowered it to {:.0f} because of the problems below.", judgement.score, *run.aiScore);
-				}
+				run.evaluation = ReadJudgement(reply);
 			}
 			catch (const std::exception& e)
 			{
@@ -442,9 +471,10 @@ namespace Ember
 					unjudged.push_front(entry.item);
 					continue;
 				}
-				run.aiReason = std::string("Not scored. ") + e.what() + " This run does not count until you enter a score.";
+				run.evaluation.resultReason = std::string("Not scored. ") + e.what() + " This run does not count until you enter a score.";
 			}
 			SaveLog(entry.item, run.result);
+			if (!entry.item.candidate) SaveComparisons(entry.item);
 			++finishedRuns;
 		}
 	}
@@ -459,7 +489,7 @@ namespace Ember
 				report.candidates.front().tested = true;
 				report.candidates[practicing].tested = true;
 			}
-			Finish(Conclusion());
+			Evaluate();
 		}
 	}
 
@@ -492,7 +522,7 @@ namespace Ember
 		}
 		if (suggestionsUsed < options.suggestions) shortened = true;
 		if (const auto best = report.Best()) BeginFinalTest(best);
-		else Finish(Conclusion());
+		else Evaluate();
 	}
 
 	void Optimizer::Suggest()
@@ -575,6 +605,21 @@ namespace Ember
 		return session + "/" + requestFolders[item.task];
 	}
 
+	// Score edits and retests may refresh documents long after the user has opened them.
+	void Optimizer::WriteReport(const std::string& path, const std::string& text)
+	{
+		const auto file = setup.project / Native(path);
+		const auto previous = savedReports.find(path);
+		const std::hash<std::string> fingerprint;
+		if (fs::exists(file) && (previous == savedReports.end() || fingerprint(GameFiles::Read(file)) != previous->second))
+		{
+			throw std::runtime_error("The report was edited outside the optimizer. Your changes were kept.");
+		}
+		fs::create_directories(file.parent_path());
+		GameFiles::Replace(file, text);
+		savedReports[path] = fingerprint(text);
+	}
+
 	// Practice editors work in copies made before the first run, so none of them can read it.
 	void Optimizer::SaveLog(const Item& item, const TrialResult& result)
 	{
@@ -583,14 +628,26 @@ namespace Ember
 		const auto path = std::format("{}/{}/{} log.md", PracticeFiles::folder, RunFolder(item), RunName(item));
 		try
 		{
-			const auto file = setup.project / Native(path);
-			fs::create_directories(file.parent_path());
-			GameFiles::Replace(file, PracticeLog(report.tasks[item.task].task, RunName(item), result, run));
+			WriteReport(path, PracticeLog(report.tasks[item.task].task, RunName(item), result, run,
+				Baseline(report, item.candidate, item.task, item.run)));
 			run.log = path;
 		}
 		catch (const std::exception& e)
 		{
 			savedNotes += path + " could not be saved. " + e.what() + "\n";
+		}
+	}
+
+	// Held-back pairs can finish in either order. Refresh the delta once the baseline arrives.
+	void Optimizer::SaveComparisons(const Item& baseline)
+	{
+		for (size_t i = 1; i < report.candidates.size(); ++i)
+		{
+			auto& runs = report.candidates[i].runs;
+			const auto found = runs.find(baseline.task);
+			if (found == runs.end() || baseline.run >= found->second.size()) continue;
+			const auto& run = found->second[baseline.run];
+			if (run.result.status == TrialResult::Finished) SaveLog({i, baseline.task, baseline.run}, run.result);
 		}
 	}
 
@@ -606,10 +663,76 @@ namespace Ember
 		unsaved.push_back({result.files, name, scope});
 	}
 
+	void Optimizer::Regenerate()
+	{
+		if (phase != Phase::Finished || !ai.IsEnabled() || !measuredRuns) return;
+		Evaluate();
+	}
+
+	void Optimizer::Evaluate()
+	{
+		review.clear();
+		message = Conclusion();
+		if (limited || !measuredRuns || reserve < 4096 ||
+			(options.tokenLimit && spent.total + reserve > options.tokenLimit) ||
+			(options.costLimit > 0 && spent.cost.value_or(0) + reserveCost >= options.costLimit))
+		{
+			review = "**Incomplete** - Insufficient results or remaining budget for the final AI review.";
+			Finish(message);
+			return;
+		}
+		auto profile = judge;
+		if (!profile.maxTokens || profile.maxTokens > 2048) profile.maxTokens = 2048;
+		auto request = FinalRequest(report, std::min<size_t>(TraceBytes(profile), (reserve - 2700) * 2));
+		phase = Phase::Evaluating;
+		finalJob = ai.Generate(std::move(request), profile);
+	}
+
+	void Optimizer::CollectFinal()
+	{
+		if (!finalJob->Done()) return;
+		const auto job = std::exchange(finalJob, {});
+		spent.Add(JobUsage(job));
+		if (stopping)
+		{
+			Finish("Stopped.");
+			return;
+		}
+		try
+		{
+			const auto& reply = job->GetResult();
+			if (!reply.error.empty()) throw std::runtime_error(reply.error);
+			review = ReadFinal(reply);
+		}
+		catch (const std::exception& e)
+		{
+			review = "**Incomplete** - Final AI evaluation failed. " + std::string(SensitiveText(e.what()) ? "Details withheld." : e.what());
+		}
+		Finish(Conclusion());
+	}
+
+	void Optimizer::SaveFinal()
+	{
+		const auto path = std::format("{}/{}/Final Evaluation.md", PracticeFiles::folder, session);
+		finalPatch = SessionPatch(report, message, review);
+		try
+		{
+			WriteReport(path, finalPatch);
+			finalPath = path;
+		}
+		catch (const std::exception& e)
+		{
+			finalPath.clear();
+			savedNotes += path + " could not be saved. " + e.what() + "\n";
+		}
+	}
+
 	void Optimizer::Finish(const std::string& text)
 	{
+		if (stopping || review.empty()) review = "**Incomplete** - Local summary only. No final AI evaluation.";
 		stopping = false;
 		message = text;
+		SaveFinal();
 		phase = unsaved.empty() ? Phase::Finished : Phase::Saving;
 	}
 
@@ -640,11 +763,18 @@ namespace Ember
 		}
 	}
 
-	void Optimizer::SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score)
+	void Optimizer::SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric)
 	{
 		auto& target = report.candidates.at(candidate).runs.at(task).at(run);
-		target.userScore = score ? std::optional(std::clamp(*score, 0., 100.)) : std::nullopt;
-		if (phase == Phase::Finished && report.candidates.front().practiced) message = Conclusion();
+		if (phase != Phase::Finished || target.result.status != TrialResult::Finished) return;
+		if (score) target.overrides[metric] = std::clamp(*score, 0., 100.);
+		else target.overrides.erase(metric);
+		const Item item{candidate, task, run};
+		SaveLog(item, target.result);
+		if (!candidate) SaveComparisons(item);
+		if (report.candidates.front().practiced) message = Conclusion();
+		if (!review.starts_with("**Outdated")) review = "**Outdated after a manual score change.** Regenerate to update the AI verdict.\n\n" + review;
+		SaveFinal();
 	}
 
 	std::string Optimizer::Apply(size_t candidate)

@@ -1,4 +1,5 @@
 #include "EmberOptimizerPanel.h"
+#include "EmberPracticeLog.h"
 #include "EditorTheme.h"
 #include "EmberChat.h"
 #include "EmberPricing.h"
@@ -359,7 +360,7 @@ void EmberOptimizerPanel::DrawLimits(const ModuleAI& ai)
 		costLimit = std::clamp(costLimit, 0.f, 10000.f);
 	}
 	if (!estimate.runs) return;
-	auto text = std::format("About {} runs and {} tokens", estimate.runs, TokenCount(estimate.tokens));
+	auto text = std::format("About {} runs and {} tokens including final review", estimate.runs, TokenCount(estimate.tokens));
 	if (estimate.cost) text += ", around " + FormatCost(*estimate.cost);
 	else if (paid) text += ". The price of this model is unknown, so only the token limit applies";
 	Wrapped(text + ".");
@@ -516,6 +517,20 @@ void EmberOptimizerPanel::DrawResults()
 		Wrapped("What Ember made in each finished run is in " + optimizer->SavedFolder() + ". Open the scene of a run from the Library to inspect and play it.");
 	}
 	Colored(optimizer->SavedNotes(), EditorTheme::Warning);
+	if (!optimizer->Running() && !optimizer->FinalPatch().empty())
+	{
+		if (!optimizer->FinalPath().empty() && ImGui::Button("Open Final Evaluation")) openLog(optimizer->FinalPath());
+		if (ImGui::Button("Regenerate Final Evaluation")) optimizer->Regenerate();
+		ImGui::SetItemTooltip("Uses the scoring model and remaining practice budget. This can cost tokens.");
+		if (ImGui::CollapsingHeader("Final Evaluation", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			if (ImGui::BeginChild("##evaluation", {0, ImGui::GetFontSize() * 18}, ImGuiChildFlags_Borders))
+			{
+				DrawPatch(optimizer->FinalPatch());
+			}
+			ImGui::EndChild();
+		}
+	}
 	DrawHarnesses();
 	selected = std::min(selected, report.candidates.size() - 1);
 	const auto& candidate = report.candidates[selected];
@@ -572,7 +587,7 @@ void EmberOptimizerPanel::DrawChanges(size_t candidate)
 void EmberOptimizerPanel::DrawScores(size_t candidate)
 {
 	const auto& report = optimizer->Report();
-	ImGui::TextDisabled("Open a request to see both scores, their reasons and the log of each run. Change the score if you disagree.");
+	ImGui::TextDisabled("Open a request to review patch notes. Only result quality affects ranking. Edit scores after practice ends.");
 	for (size_t task = 0; task < report.tasks.size(); ++task)
 	{
 		const auto& item = report.tasks[task];
@@ -613,17 +628,54 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 	{
 		ImGui::AlignTextToFramePadding();
 		ImGui::Text("Run %d", int(index) + 1);
-		ImGui::SameLine();
-		int score = int(run.Score().value_or(0) + .5);
-		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
-		if (ImGui::InputInt("Score", &score, 0)) optimizer->SetScore(candidate, task, index, score);
-		ImGui::SetItemTooltip("0 to 100. The average of the automatic checks and the AI evaluator. Your score replaces it.");
-		if (run.userScore)
+		ImGui::BeginDisabled(optimizer->Running());
+		const auto edit = [&](Metric metric, const char* label)
 		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Remove my score")) optimizer->SetScore(candidate, task, index, {});
+			ImGui::PushID(label);
+			const auto rating = run.Score(metric);
+			int value = int(rating.value_or(0) + .5);
+			ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
+			if (rating)
+			{
+				if (ImGui::InputInt(label, &value, 0)) optimizer->SetScore(candidate, task, index, value, metric);
+			}
+			else if (ImGui::SmallButton("Set score"))
+			{
+				ImGui::OpenPopup("Manual score");
+			}
+			ImGui::SetItemTooltip("0 to 100. Overrides only this category. Blank evidence is excluded from averages.");
+			if (!rating)
+			{
+				ImGui::SameLine();
+				ImGui::TextDisabled("%s  N/A", label);
+				if (ImGui::BeginPopup("Manual score"))
+				{
+					if (ImGui::IsWindowAppearing()) manualScore = 0;
+					ImGui::InputInt(label, &manualScore, 0);
+					if (ImGui::Button("Save"))
+					{
+						optimizer->SetScore(candidate, task, index, manualScore, metric);
+						ImGui::CloseCurrentPopup();
+					}
+					ImGui::EndPopup();
+				}
+			}
+			if (run.overrides.contains(metric))
+			{
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Reset")) optimizer->SetScore(candidate, task, index, {}, metric);
+			}
+			ImGui::PopID();
+		};
+		edit(Metric::AI, "AI performance");
+		edit(Metric::Engine, "Engine capabilities");
+		edit(Metric::Result, "Result quality");
+		ImGui::EndDisabled();
+		DrawPatch(RunPatch(run, Baseline(optimizer->Report(), candidate, task, index)));
+		for (const auto& failure : run.result.failures)
+		{
+			Colored(failure, EditorTheme::Warning);
 		}
-		DrawReasons(run);
 		DrawText("Answer", run.result.answer);
 	}
 	if (!run.log.empty())
@@ -634,18 +686,11 @@ void EmberOptimizerPanel::DrawRun(size_t candidate, size_t task, size_t index)
 	ImGui::PopID();
 }
 
-void EmberOptimizerPanel::DrawReasons(const PracticeRun& run)
+void EmberOptimizerPanel::DrawPatch(const std::string& text)
 {
-	if (run.checkScore) DrawText(("Automatic checks: " + ScoreLabel(run.checkScore)).c_str(), run.checkReason);
-	else ImGui::TextDisabled("Automatic checks: none for this request");
-	const bool waiting = run.aiReason.empty();
-	DrawText(("AI evaluator: " + ScoreLabel(run.aiScore)).c_str(), waiting ? "No score yet." : run.aiReason);
-	if (run.result.failures.empty()) return;
-	ImGui::TextDisabled("Problems during the run");
-	for (const auto& failure : run.result.failures)
-	{
-		Colored(failure, EditorTheme::Warning);
-	}
+	preview.Begin();
+	preview.Message(int(ImGui::GetID("##patch")), false, text);
+	preview.End(false);
 }
 
 void EmberOptimizerPanel::DrawApply(size_t candidate)

@@ -1,5 +1,8 @@
 #include "EmberPracticeLog.h"
 #include "EmberChat.h"
+#include <algorithm>
+#include <set>
+#include "EmberVault.h"
 #include <format>
 
 namespace Ember
@@ -34,7 +37,7 @@ namespace Ember
 			return std::format("```{}\n{}\n```\n", language, text);
 		}
 
-		std::string Section(const char* title, const std::string& text)
+		std::string Section(const std::string& title, const std::string& text)
 		{
 			return text.empty() ? "" : std::format("\n## {}\n\n{}\n", title, text);
 		}
@@ -51,10 +54,80 @@ namespace Ember
 			}
 		}
 
-		std::string DescribeScore(const char* name, const std::optional<double>& score, const std::string& reason)
+		constexpr Metric metrics[] = {Metric::AI, Metric::Engine, Metric::Result};
+
+		const char* Label(Metric metric)
 		{
-			if (!score && reason.empty()) return {};
-			return std::format("### {}: {}\n\n{}\n\n", name, score ? std::format("{:.0f}", *score) : "no score", Clean(reason));
+			if (metric == Metric::AI) return "AI performance";
+			if (metric == Metric::Engine) return "Engine capabilities";
+			return "Result quality";
+		}
+
+		std::string Points(std::optional<double> value)
+		{
+			return value ? std::format("{:.1f}", *value) : "N/A";
+		}
+
+		std::string Delta(std::optional<double> value, std::optional<double> before)
+		{
+			if (!value || !before) return "-";
+			return std::format("{:+.1f}", *value - *before);
+		}
+
+		std::string Name(size_t candidate)
+		{
+			return candidate ? std::format("Suggestion {}", candidate) : "Current";
+		}
+
+		struct Issue
+		{
+			Finding example;
+			std::set<std::string> runs;
+		};
+		using Issues = std::map<std::string, Issue>;
+
+		std::string Key(const Finding& item)
+		{
+			return LowerCase(item.owner + "/" + item.feature + "/" + item.issue);
+		}
+
+		void Gather(Issues& issues, const PracticeRun& run, const std::string& reference)
+		{
+			for (const auto& item : run.evaluation.findings)
+			{
+				auto& group = issues[Key(item)];
+				if (group.runs.empty() || item.severity == "Critical" || group.example.severity == "Minor") group.example = item;
+				group.runs.insert(reference);
+			}
+		}
+
+		std::string DescribeIssues(const Issues& issues)
+		{
+			std::string text, fixes;
+			for (const auto* owner : {"AI", "Engine", "Shared", "Undetermined", "Restriction"})
+			{
+				std::string entries;
+				for (const auto& [key, group] : issues)
+				{
+					const auto& item = group.example;
+					if (item.owner != owner) continue;
+					std::string examples;
+					size_t shown = 0;
+					for (const auto& reference : group.runs)
+					{
+						if (reference.empty() || ++shown > 3) break;
+						if (!examples.empty()) examples += ", ";
+						examples += reference;
+					}
+					const auto title = std::format("**[{}] {}**", item.severity, item.feature);
+					entries += std::format("- {} - {}. Evidence: {}", title, item.issue, item.evidence);
+					if (!examples.empty()) entries += std::format(" ({} runs, e.g. {})", group.runs.size(), examples);
+					entries += "\n";
+					fixes += std::format("- [ ] **{}** - {} - {} Expected impact: {}\n", owner, title, item.fix, item.impact);
+				}
+				if (!entries.empty()) text += Section(std::string_view(owner) == "Restriction" ? "Practice restrictions" : std::string(owner) + " issues", entries);
+			}
+			return text + Section("Recommended changes", fixes);
 		}
 
 		std::string DescribeProblems(const TrialResult& result)
@@ -85,13 +158,123 @@ namespace Ember
 		}
 	}
 
-	std::string PracticeLog(const TrialTask& task, const std::string& name, const TrialResult& result, const PracticeRun& run)
+	const PracticeRun* Baseline(const PracticeReport& report, size_t candidate, size_t task, size_t index)
 	{
-		auto text = std::format("# {}\n\n- Status: {}\n- Time: {}\n- Tokens: {}\n- Model requests: {}\n", name, StatusLabel(result.status),
+		if (!candidate) return nullptr;
+		const auto& current = report.candidates.front().runs;
+		const auto it = current.find(task);
+		if (it == current.end() || index >= it->second.size()) return nullptr;
+		const auto& run = it->second[index];
+		return run.result.status == TrialResult::Finished ? &run : nullptr;
+	}
+
+	std::string RunPatch(const PracticeRun& run, const PracticeRun* baseline)
+	{
+		const auto& evaluation = run.evaluation;
+		std::string text = "## Performance\n\n| Category | Score / 100 | Change |\n| --- | --- | --- |\n";
+		for (const auto metric : metrics)
+		{
+			const auto score = run.Score(metric);
+			text += std::format("| {}{} | {} | {} |\n", Label(metric), run.overrides.contains(metric) ? " (manual)" : "",
+				Points(score), Delta(score, baseline ? baseline->Score(metric) : std::nullopt));
+		}
+		if (baseline) text += "\nChanges compare the same request and try with Current.\n";
+		if (run.checkScore) text += "\n**Automatic checks** " + Points(run.checkScore) + " / 100. " + Clean(run.checkReason) + "\n";
+		if (evaluation.resultScore)
+		{
+			text += "\n**Evaluator quality** " + Points(evaluation.resultScore) + " / 100.";
+			if (!run.result.failures.empty()) text += " Recorded failures cap calculated quality at 40.";
+			text += "\n";
+		}
+		if (!evaluation.resultReason.empty()) text += Section("Changes and result", "- " + evaluation.resultReason);
+		text += Section("AI performance", evaluation.aiReason);
+		text += Section("Engine capabilities", evaluation.engineReason);
+		Issues issues;
+		Gather(issues, run, "");
+		if (baseline && baseline->Score() && run.Score())
+		{
+			Issues previous;
+			Gather(previous, *baseline, "");
+			std::string resolved, persistent, introduced;
+			for (const auto& [key, issue] : previous)
+			{
+				auto& list = issues.contains(key) ? persistent : resolved;
+				list += "- " + issue.example.issue + "\n";
+			}
+			for (const auto& [key, issue] : issues)
+			{
+				if (!previous.contains(key)) introduced += "- " + issue.example.issue + "\n";
+			}
+			text += Section("Newly reported", introduced) + Section("Persistent issues", persistent) + Section("No longer reported", resolved);
+		}
+		text += DescribeIssues(issues);
+		if (evaluation.resultReason.empty()) text += "\n**Unscored** - No evaluation available.\n";
+		return text;
+	}
+
+	std::string SessionPatch(const PracticeReport& report, const std::string& conclusion, const std::string& review)
+	{
+		std::string text = "# Final Evaluation\n\n**Optimizer decision** " + Clean(conclusion) + "\n";
+		if (review.starts_with("**Incomplete") || review.starts_with("**Outdated"))
+		{
+			text += "\n" + review.substr(0, review.find('\n')) + "\n";
+		}
+		if (report.LowConfidence()) text += "\n**Low confidence** - Few requests or too few of your own.\n";
+		if (!report.HoldsBack()) text += "\nNo held-back requests were available.\n";
+		Issues issues;
+		size_t completed = 0, scored = 0, pending = 0;
+		for (const bool held : {false, true})
+		{
+			if (held && std::ranges::none_of(report.candidates.front().runs, [&](const auto& pair) { return report.tasks[pair.first].heldBack; }))
+			{
+				if (report.HoldsBack()) text += "\nHeld-back tests did not run.\n";
+				continue;
+			}
+			text += held ? "\n## Held-back tests\n" : "\n## Practice\n";
+			text += "\n| Configuration | Category | Score / 100 | Change | Requests |\n| --- | --- | --- | --- | --- |\n";
+			for (size_t i = 0; i < report.candidates.size(); ++i)
+			{
+				const auto& candidate = report.candidates[i];
+				if (held && !candidate.tested && std::ranges::none_of(candidate.runs, [&](const auto& pair) { return report.tasks[pair.first].heldBack; })) continue;
+				for (const auto metric : metrics)
+				{
+					const auto comparison = report.Compare(0, i, held, metric);
+					const std::optional<double> value = comparison.requests ? std::optional(comparison.after) : std::nullopt;
+					text += std::format("| {} | {} | {} | {} | {} |\n", Name(i), Label(metric), Points(value),
+						i ? Delta(value, comparison.before) : "-", comparison.requests);
+				}
+				for (const auto& [task, runs] : candidate.runs)
+				{
+					if (report.tasks[task].heldBack != held || !report.tasks[task].skipped.empty()) continue;
+					for (size_t index = 0; index < runs.size(); ++index)
+					{
+						const auto& run = runs[index];
+						if (run.result.status != TrialResult::Finished)
+						{
+							++pending;
+							continue;
+						}
+						++completed;
+						if (run.Score()) ++scored;
+						Gather(issues, run, std::format("{} / request {} ({}) / try {}", Name(i), task + 1, Clean(report.tasks[task].task.title), index + 1));
+					}
+				}
+			}
+		}
+		text += std::format("\n{} of {} completed runs scored. {} unfinished. Changes compare matching requests with Current.\n",
+			scored, completed, pending);
+		if (pending || scored < completed) text += "\n**Incomplete coverage** - Missing results are excluded from averages.\n";
+		text += DescribeIssues(issues);
+		if (!review.starts_with("**Incomplete")) text += Section("Final verdict", review);
+		return text;
+	}
+
+	std::string PracticeLog(const TrialTask& task, const std::string& name, const TrialResult& result, const PracticeRun& run, const PracticeRun* baseline)
+	{
+		auto text = "# " + name + " - Patch notes\n\n" + RunPatch(run, baseline) + std::format("\n## Technical log\n\n- Status: {}\n- Time: {}\n- Tokens: {}\n- Model requests: {}\n", StatusLabel(result.status),
 			FormatDuration(result.elapsedMs / 1000), TokenCount(result.Total().total), result.requests);
 		text += Section("Request", Clean(task.request));
 		text += Section("Error", Clean(result.error));
-		text += Section("Scores", DescribeScore("Automatic checks", run.checkScore, run.checkReason) + DescribeScore("AI evaluator", run.aiScore, run.aiReason));
 		text += Section("Problems during the run", DescribeProblems(result));
 		text += Section("Scene changes", Clean(result.sceneChanges));
 		text += Section("File changes", Clean(result.fileChanges));

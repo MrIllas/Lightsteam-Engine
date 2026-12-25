@@ -90,8 +90,9 @@ A *harness* is everything that shapes a request without being the model: guides,
 1. `Ember::Optimizer` runs each request with the current harness.
 2. Each run starts a hidden editor (`--ember-trial`) on a temporary copy of the project. `trial.json` describes the run and `result.json` receives the outcome.
 3. `EmberPracticeFiles` adds the work of each run to `Assets/Ember Practice` when it ends. The copies are made before the first run, so no run sees it.
-4. A model reads the results and suggests one change.
-5. The best change must hold up on requests that were kept back.
+4. The judge scores AI performance, engine support and result quality separately. Only quality enters the ranking. The suggestion model receives practice findings and proposes one change.
+5. The best change must hold up on requests that were kept back. Only the final reviewer sees comparisons across both groups.
+6. `EmberPracticeLog` renders patch notes for the optimizer and the Markdown files. The final review is advisory. Stops and failed reviews keep a local summary.
 
 The method follows [Meta-Harness](https://arxiv.org/abs/2603.28052). `--ember-trial-test` runs all of it without a provider.
 

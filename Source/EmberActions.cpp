@@ -466,6 +466,20 @@ namespace Ember
 		return std::ranges::contains(controls, action);
 	}
 
+	std::string CommandInventory(Permissions allowed, bool autoTesting)
+	{
+		std::string available, restricted;
+		for (const auto& command : commands)
+		{
+			const bool blocked = (command.needs & ~allowed) || (!autoTesting && BackgroundPlay(command.name));
+			auto& list = blocked ? restricted : available;
+			list += " ";
+			list += command.name;
+		}
+		return "Discoverable commands (subject to approval and context):" + available +
+			"\nRestricted by window access or Play settings:" + restricted;
+	}
+
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting)
 	{
 		std::string description = "Call alone with all needed groups together. Their commands become available next request for this task. "

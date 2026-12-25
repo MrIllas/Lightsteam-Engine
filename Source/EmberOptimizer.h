@@ -50,6 +50,7 @@ namespace Ember
 			Practicing,
 			Suggesting,
 			FinalTest,
+			Evaluating,
 			Saving,
 			Finished
 		};
@@ -77,7 +78,10 @@ namespace Ember
 		const Profile& Tuned() const { return tuned; }
 		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
 		const PracticeReport& Report() const { return report; }
-		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score);
+		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric = Metric::Result);
+		const std::string& FinalPatch() const { return finalPatch; }
+		const std::string& FinalPath() const { return finalPath; }
+		void Regenerate();
 		std::string Apply(size_t candidate);
 
 		std::chrono::milliseconds retryDelay{10000};
@@ -128,6 +132,11 @@ namespace Ember
 		void KeepFiles(const Item& item, const TrialResult& result);
 		void SaveFiles();
 		void PublishFiles();
+		void Evaluate();
+		void CollectFinal();
+		void WriteReport(const std::string& path, const std::string& text);
+		void SaveFinal();
+		void SaveComparisons(const Item& baseline);
 		void Finish(const std::string& text);
 		Usage JobUsage(const Job& job) const;
 		bool Idle() const;
@@ -157,6 +166,12 @@ namespace Ember
 		std::deque<PracticeFiles::Work> unsaved; // Finished runs that the project does not have yet.
 		std::future<PracticeFiles::Staged> saving; // The first unsaved run.
 		std::string savedFolder, savedNotes;
+		Permissions allowed = 0;
+		Job finalJob;
+		std::map<std::string, size_t> savedReports;
+		std::string review, finalPatch, finalPath;
+		uint64_t reserve = 0;
+		double reserveCost = 0;
 		Job suggestion;
 		std::string rejection;
 		int suggestionAttempts = 0, suggestionsUsed = 0;

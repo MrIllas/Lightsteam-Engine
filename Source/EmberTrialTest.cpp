@@ -8,6 +8,7 @@
 #include "ProjectCatalog.h"
 #include "EmberOptimizer.h"
 #include "EmberPracticeFiles.h"
+#include "EmberPracticePrompts.h"
 #include "EmberPracticeLog.h"
 #include "EmberScriptedModel.h"
 #include "EmberTrialRunner.h"
@@ -450,7 +451,28 @@ namespace
 	// The Log button. The next frames draw it.
 	void OpenLog(const TestEditor& editor, const Ember::TrialTask& task, const Ember::TrialResult& result)
 	{
-		const auto text = Ember::PracticeLog(task, "Current run 1", result, {});
+		Ember::Result reply;
+		reply.calls.push_back({"id", "score_result", {
+			{"resultScore", 95}, {"aiScore", 90}, {"engineScore", 80},
+			{"resultReason", "Added the platform."}, {"aiReason", "Checked movement."}, {"engineReason", "Supports Play."},
+			{"findings", Json::array({{{"owner", "Restriction"}, {"severity", "Minor"}, {"feature", "Export"},
+				{"issue", "Disabled in practice"}, {"evidence", "Denied build"}, {"fix", "Verify in Play."}, {"impact", "Test locally."}}})}}});
+		Ember::PracticeRun run;
+		run.result = result;
+		run.evaluation = Ember::ReadJudgement(reply);
+		const auto text = Ember::PracticeLog(task, "Current run 1", result, run);
+		Check(text.contains("| AI performance | 90.0") && text.contains("| Engine capabilities | 80.0") &&
+			text.contains("## Practice restrictions") && text.contains("- [ ]") && !text.contains("## Engine issues"), "Wrong patch attribution.");
+		run.result.failures.push_back("Test failure");
+		Check(run.Score() == 40 && run.Score(Ember::Metric::AI) == 90 && run.Score(Ember::Metric::Engine) == 80, "Failure affected attribution.");
+		run.overrides[Ember::Metric::AI] = 100;
+		Check(run.Score() == 40 && run.Score(Ember::Metric::AI) == 100, "A diagnostic score changed the ranking.");
+		Ember::PracticeReport report;
+		report.tasks.push_back({task});
+		report.candidates.resize(1);
+		report.candidates.front().runs[0] = {run, run};
+		const auto summary = Ember::SessionPatch(report, "Keep Current.", "Review the restriction.");
+		Check(summary.contains("2 runs") && summary.contains("## Final verdict") && summary.contains("Review the restriction."), "Missing session summary.");
 		Check(text.contains("## What Ember did") && text.contains("### 1. ") && text.contains("- Status: Finished"), "The log is incomplete.");
 		GameFiles::Write(logPath, text);
 		editor.openLog(logPath);

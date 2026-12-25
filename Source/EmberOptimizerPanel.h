@@ -1,4 +1,5 @@
 #pragma once
+#include "EmberTranscript.h"
 #include "EmberOptimizer.h"
 #include "EmberPracticeTasks.h"
 #include <functional>
@@ -45,7 +46,9 @@ private:
 	void DrawChanges(size_t candidate);
 	void DrawScores(size_t candidate);
 	void DrawRun(size_t candidate, size_t task, size_t run);
-	void DrawReasons(const Ember::PracticeRun& run);
+	void DrawPatch(const std::string& text);
+	int manualScore = 0;
+	EmberTranscript preview;
 	void DrawApply(size_t candidate);
 
 	Ember::Optimizer* optimizer = nullptr;

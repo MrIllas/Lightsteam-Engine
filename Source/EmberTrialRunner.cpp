@@ -99,11 +99,6 @@ namespace Ember
 			Handle job, process;
 		};
 
-		bool ReachesOutside(std::string_view rule)
-		{
-			return rule == "import_asset" || rule == "build" || rule == "generate_image";
-		}
-
 		void CopyFolder(const fs::path& source, const fs::path& target)
 		{
 			if (fs::is_directory(source)) fs::copy(source, target, fs::copy_options::recursive);
@@ -115,7 +110,7 @@ namespace Ember
 		Json overrides = Json::object();
 		for (const auto& rule : approvalRules)
 		{
-			const bool denied = ReachesOutside(rule.key) || approvals.GetPolicy(rule.key) == Policy::Deny;
+			const bool denied = DeniedInPractice(approvals, rule.key);
 			overrides[rule.key] = {{"policy", int(denied ? Policy::Deny : Policy::Automatic)}, {"enabled", true}};
 		}
 		return {{"global", int(Policy::Automatic)}, {"overrides", std::move(overrides)}};

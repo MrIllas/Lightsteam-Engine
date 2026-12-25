@@ -54,12 +54,16 @@ namespace Ember
 		return folders;
 	}
 
-	std::optional<double> PracticeRun::Score() const
+	std::optional<double> PracticeRun::Score(Metric metric) const
 	{
-		if (userScore) return userScore;
-		// Without the AI's score a run would not compare fairly with the others.
-		if (!aiScore || !checkScore) return aiScore;
-		return (*aiScore + *checkScore) / 2;
+		const auto edited = overrides.find(metric);
+		if (edited != overrides.end()) return edited->second;
+		if (metric == Metric::AI) return evaluation.aiScore;
+		if (metric == Metric::Engine) return evaluation.engineScore;
+		if (!evaluation.resultScore) return {};
+		double quality = *evaluation.resultScore;
+		if (checkScore) quality = (quality + *checkScore) / 2;
+		return LimitScore(quality, result);
 	}
 
 	bool HarnessComparison::Better() const
@@ -91,7 +95,7 @@ namespace Ember
 		}
 	}
 
-	std::optional<double> PracticeReport::Average(size_t candidate, size_t task) const
+	std::optional<double> PracticeReport::Average(size_t candidate, size_t task, Metric metric) const
 	{
 		const auto runs = candidates[candidate].runs.find(task);
 		if (runs == candidates[candidate].runs.end()) return {};
@@ -99,7 +103,7 @@ namespace Ember
 		int count = 0;
 		for (const auto& run : runs->second)
 		{
-			if (const auto score = run.Score())
+			if (const auto score = run.Score(metric))
 			{
 				total += *score;
 				++count;
@@ -108,7 +112,7 @@ namespace Ember
 		return count ? std::optional(total / count) : std::nullopt;
 	}
 
-	HarnessComparison PracticeReport::Compare(size_t base, size_t candidate, bool heldBack) const
+	HarnessComparison PracticeReport::Compare(size_t base, size_t candidate, bool heldBack, Metric metric) const
 	{
 		HarnessComparison result;
 		auto tokens = [&](size_t index, size_t task)
@@ -124,7 +128,7 @@ namespace Ember
 		for (size_t i = 0; i < tasks.size(); ++i)
 		{
 			if (tasks[i].heldBack != heldBack || !tasks[i].skipped.empty()) continue;
-			const auto before = Average(base, i), after = Average(candidate, i);
+			const auto before = Average(base, i, metric), after = Average(candidate, i, metric);
 			if (!before || !after) continue;
 			result.before += *before;
 			result.after += *after;

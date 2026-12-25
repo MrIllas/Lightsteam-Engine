@@ -110,6 +110,7 @@ namespace Ember
 	std::string AccessSummary(Permissions required, Permissions allowed);
 	const Json& RequireField(const Json& object, const char* key, std::string_view type, const std::string& path);
 	using ToolGroups = std::set<std::string>;
+	std::string CommandInventory(Permissions allowed, bool autoTesting);
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = false);
 	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false);
 	std::string DiscoverTools(ToolGroups& selected, const Json& arguments);

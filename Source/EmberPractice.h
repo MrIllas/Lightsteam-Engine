@@ -11,16 +11,35 @@ namespace Ember
 {
 	size_t HeldBackCount(size_t requests); // A third, at least one. A single request is only practised.
 
+	enum class Metric
+	{
+		Result,
+		AI,
+		Engine
+	};
+
+	struct Finding
+	{
+		std::string owner, severity, feature, issue, evidence, fix, impact;
+	};
+
+	struct Evaluation
+	{
+		std::optional<double> resultScore, aiScore, engineScore;
+		std::string resultReason, aiReason, engineReason;
+		std::vector<Finding> findings;
+	};
+
 	struct PracticeRun
 	{
 		TrialResult result;
-		// 0 to 100. Only bundled tasks have automatic checks.
-		std::optional<double> checkScore, aiScore;
-		std::string checkReason, aiReason;
-		std::optional<double> userScore; // Always replaces the other two.
-		std::string log; // Path in the project. Empty until the run ends.
+		std::optional<double> checkScore;
+		std::string checkReason;
+		Evaluation evaluation;
+		std::map<Metric, double> overrides;
+		std::string log;
 
-		std::optional<double> Score() const;
+		std::optional<double> Score(Metric metric = Metric::Result) const;
 	};
 
 	struct PracticeTask
@@ -55,8 +74,8 @@ namespace Ember
 
 		void HoldBack(std::mt19937& random);
 		bool HoldsBack() const; // False for a single request, which nothing can confirm.
-		HarnessComparison Compare(size_t base, size_t candidate, bool heldBack) const;
-		std::optional<double> Average(size_t candidate, size_t task) const;
+		HarnessComparison Compare(size_t base, size_t candidate, bool heldBack, Metric metric = Metric::Result) const;
+		std::optional<double> Average(size_t candidate, size_t task, Metric metric = Metric::Result) const;
 		size_t Best() const; // Best in practice. 0 when nothing beats the current harness.
 		// Why this harness cannot be applied. Empty when it can.
 		std::string Blocker(size_t candidate) const;
