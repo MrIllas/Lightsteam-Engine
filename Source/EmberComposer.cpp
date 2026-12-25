@@ -42,7 +42,7 @@ namespace
 			draw->AddLine(tip, center - ImVec2(r, 0), ink, stroke);
 			draw->AddLine(tip, center + ImVec2(r, 0), ink, stroke);
 		}
-		ImGui::SetItemTooltip("%s", busy ? "Stop generating" : "Send (Enter)   New line (Shift+Enter)");
+		ImGui::SetItemTooltip("%s", busy ? "Stop" : "Send (Enter)   New line (Shift+Enter)");
 		ImGui::EndDisabled();
 		return pressed;
 	}

@@ -33,7 +33,7 @@ public:
 	void Dialogs();
 	std::string HelpSymbol() const;
 
-	void OpenDocument(const std::string& path);
+	void OpenDocument(const std::string& path, bool reading = false); // Reading shows only the Markdown preview.
 	void OpenShader(const std::string& uuid);
 	void AssetMoved(const std::string& from, const std::string& to, bool background = false);
 	bool PrepareDeleteDocument(const std::string& path);

@@ -104,6 +104,26 @@ namespace
 		return true;
 	}
 
+	constexpr auto harnessFile = "ember-harness.json";
+
+	std::string HarnessKey(const Profile& profile)
+	{
+		return std::string(ProviderName(profile.provider)) + "/" + profile.model;
+	}
+
+	std::map<std::string, Harness> ReadHarnesses(const std::filesystem::path& file)
+	{
+		std::map<std::string, Harness> result;
+		if (!std::filesystem::exists(file)) return result;
+		const auto data = Json::parse(GameFiles::Read(file));
+		if (data.at("format") != 1) throw std::runtime_error("Unknown tuning format.");
+		for (const auto& [model, harness] : data.at("models").items())
+		{
+			result[model] = ReadHarness(harness);
+		}
+		return result;
+	}
+
 	std::string Validate(const Profile& p)
 	{
 		if (p.name.find_first_not_of(" \t") == std::string::npos || p.name.size() > 128 ||
@@ -166,6 +186,7 @@ bool ModuleAI::Init()
 		}
 		skills.Open(directory, GameFiles::Binaries() / "Resources/Defaults/skills");
 		catalog.Open(directory / "ember-prices.json");
+		LoadHarnesses();
 		const auto file = directory / "ember.json";
 		if (std::filesystem::exists(file))
 		{
@@ -243,6 +264,54 @@ bool ModuleAI::Init()
 		ReportFailure("Loading preferences", status);
 	}
 	return true; // Optional editor services must not prevent the project from opening.
+}
+
+void ModuleAI::LoadHarnesses()
+try
+{
+	harnesses = ReadHarnesses(directory / harnessFile);
+}
+catch (const std::exception&)
+{
+	harnesses.clear();
+	ReportFailure("Loading Ember tuning", "Ember runs without tuning. Check ember-harness.json in Lightsteam user preferences.");
+}
+
+const Harness& ModuleAI::GetHarness() const
+{
+	static const Harness normal;
+	const auto* profile = Active();
+	const auto* tuned = profile ? FindHarness(*profile) : nullptr;
+	return tuned ? *tuned : normal;
+}
+
+const Harness* ModuleAI::FindHarness(const Profile& profile) const
+{
+	const auto it = harnesses.find(HarnessKey(profile));
+	return it == harnesses.end() ? nullptr : &it->second;
+}
+
+std::string ModuleAI::SetHarness(const Profile& profile, const Harness* harness)
+try
+{
+	PreferenceLock lock;
+	const auto file = directory / harnessFile;
+	// Another editor may have tuned a different model since this one started.
+	auto next = ReadHarnesses(file);
+	if (harness) next[HarnessKey(profile)] = *harness;
+	else next.erase(HarnessKey(profile));
+	Json models = Json::object();
+	for (const auto& [model, tuned] : next)
+	{
+		models[model] = SaveHarness(tuned);
+	}
+	GameFiles::Replace(file, Json{{"format", 1}, {"models", std::move(models)}}.dump(2));
+	harnesses = std::move(next);
+	return {};
+}
+catch (const std::exception&)
+{
+	return ConfigurationResult("Saving Ember tuning", "Could not save Ember tuning. Check ember-harness.json and file access.");
 }
 
 const Profile* ModuleAI::Find(const std::string& id) const
@@ -520,6 +589,24 @@ void ModuleAI::OpenUsage(const std::filesystem::path& file)
 	{
 		usageError = "Cannot load this project's token usage. Check usage.json in Ember's Vault.";
 		ReportFailure("Loading token usage", usageError);
+	}
+}
+
+void ModuleAI::AddUsage(const ModelUsage& amounts)
+{
+	if (!usage.IsOpen() || amounts.empty()) return;
+	try
+	{
+		PreferenceLock lock;
+		for (const auto& [model, amount] : amounts)
+		{
+			usage.Record(Today(), model, amount);
+		}
+	}
+	catch (...)
+	{
+		usageError = "Could not update this project's token usage. Check usage.json in Ember's Vault.";
+		ReportFailure("Saving token usage", usageError);
 	}
 }
 

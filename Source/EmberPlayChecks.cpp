@@ -64,7 +64,7 @@ namespace Ember
 	{
 		for (const auto& check : checks)
 		{
-			auto* object = Scripts::Find(root, check.at("object").get<std::string>());
+			auto* object = Scripts::Find(root, check.at("node").get<std::string>());
 			positions.push_back(WorldPosition(object));
 		}
 	}
@@ -78,7 +78,7 @@ namespace Ember
 		for (size_t i = 0; i < results.size(); ++i)
 		{
 			auto& check = results[i];
-			auto* object = Scripts::Find(root, check.at("object").get<std::string>());
+			auto* object = Scripts::Find(root, check.at("node").get<std::string>());
 			if (object && !object->name.empty() && object->name.size() <= 128) check["name"] = object->name;
 			const auto actual = Measure(object, check.at("property").get<std::string>(), positions[i]);
 			check["actual"] = actual;
@@ -86,7 +86,7 @@ namespace Ember
 			{
 				incomplete = true;
 				check["status"] = "unverified";
-				check["reason"] = object ? "Missing transform or starting position" : "Object UUID not found";
+				check["reason"] = object ? "Missing transform or starting position" : "Node UUID not found";
 			}
 			else if (Matches(check, actual)) check["status"] = "passed";
 			else

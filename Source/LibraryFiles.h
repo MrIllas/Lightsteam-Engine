@@ -27,4 +27,6 @@ namespace LibraryFiles
 	std::string Apply(const std::vector<Move>& moves, ResourceProperties& resources);
 	// Copies receive new IDs. References inside them still point to the original assets.
 	std::string Copy(const std::vector<Move>& copies, ResourceProperties& resources);
+	// Find files that were added to a folder or below it outside the Library.
+	void Scan(ProjectFolder& folder);
 }

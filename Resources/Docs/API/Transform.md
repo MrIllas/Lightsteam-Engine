@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. Empty nodes can lack a transform.
+Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform.
 
 ## Example
 

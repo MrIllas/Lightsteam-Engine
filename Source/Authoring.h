@@ -82,6 +82,11 @@ namespace Authoring
 		std::string Assembly() const { return dll; }
 		uint64_t Version() const { return revision; }
 		bool Busy() const { return job.valid(); }
+		// Project code never runs in a contained process. A sandboxed worker compiles
+		// the scripts and Publish installs only the type descriptions it returns.
+		void Contain();
+		bool Contained() const { return contained; }
+		Result Publish(uint64_t compiledRevision, const Json& compiled);
 		Result QueryLanguage(Language action, std::string path, size_t line, size_t column, std::string name = {});
 		void DrawGizmos(Application&, const std::string& selected, const Json& filters = Json::object());
 		Result Attach(ModuleScene&, std::string object, std::string type);
@@ -106,7 +111,7 @@ namespace Authoring
 		std::string dll;
 		Json classes = Json::object(), diagnostics = Json::array();
 		std::future<Json> job;
-		bool analyze = false, pending = false, initialized = false;
+		bool analyze = false, pending = false, initialized = false, contained = false;
 		std::string output, state = "Idle";
 		const std::thread::id thread = std::this_thread::get_id();
 		bool Main() const { return std::this_thread::get_id() == thread; }

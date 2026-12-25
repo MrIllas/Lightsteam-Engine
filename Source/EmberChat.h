@@ -68,6 +68,12 @@ namespace Ember
 
 	using Mentions = std::map<std::string, std::pair<std::string, std::string>>;
 
+	struct ActivityBreak
+	{
+		size_t firstStep;
+		size_t progressEnd;
+	};
+
 	struct Turn
 	{
 		Exchange messages;
@@ -93,6 +99,7 @@ namespace Ember
 		bool partial = false, continuation = false;
 		bool queuedForEditor = false;
 		std::string progress;
+		std::vector<ActivityBreak> activityBreaks;
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
 		std::string discoveryObjective;
@@ -102,8 +109,12 @@ namespace Ember
 		std::vector<Research> research;
 		std::string skillWarning;
 		std::string selectedObject, scenePath;
+		std::string startScene; // Vault copy of the scene before this message.
+		bool reviewed = false; // The tuned self-check already ran.
+		std::string providerError; // Original reason when the provider or network failed, not the model's reply.
 		void StopResearch();
 		void AddCost(const Operation& job);
+		void KeepProgress();
 
 		std::string Summary() const;
 		std::string Details() const;
@@ -136,6 +147,7 @@ namespace Ember
 		Mentions mentions;
 		bool addSkill = false;
 		uint64_t archiveNumber = 0;
+		std::string sessionId;
 		std::string queuedScene, queuedMessage, queuedObject;
 		uint64_t queuedGeneration = 0;
 		FileIds queuedAttachments;
@@ -218,6 +230,9 @@ namespace Ember
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
 		bool PrepareRequest(Conversation& chat, Request& request);
 		void AddKnowledge(Conversation& chat, Request& request);
+		void AddOverview(const Turn& turn, Request& request);
+		void SaveStartScene(Turn& turn);
+		bool Review(Conversation& chat, Request& request);
 		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
 		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);

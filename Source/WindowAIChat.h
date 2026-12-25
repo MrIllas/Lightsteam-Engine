@@ -6,6 +6,11 @@
 #include "Window.h"
 #include <functional>
 
+namespace Ember
+{
+	class TrialHost;
+}
+
 class WindowAIChat : public Window
 {
 public:
@@ -30,6 +35,8 @@ public:
 
 private:
 	friend void EmberEditorTest(Application&, int);
+	friend void EmberTrialTest(Application&, int);
+	friend class Ember::TrialHost;
 	friend struct EmberCapture;
 	friend class ModuleEditor;
 	friend class ProjectHistory;
@@ -46,6 +53,7 @@ private:
 	void DrawChat();
 	void DrawHeader();
 	void DrawConversation();
+	void DrawReply(size_t turnIndex, int& messageIndex, bool& toggled);
 	void DrawDocs(const Ember::Turn& turn, bool& toggled);
 	void DrawApproval(float height);
 

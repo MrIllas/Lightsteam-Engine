@@ -21,6 +21,7 @@
       <EditorPrimitive Include="$(MSBuildThisFileDirectory)..\Resources\Meshes\Primitives\*.fbx" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\config.xml" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\imgui.ini" />
+      <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\ember-tasks.json" />
     </ItemGroup>
     <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorSkill)" DestinationFolder="$(OutDir)Resources\Defaults\skills\%(RecursiveDir)" SkipUnchangedFiles="true" />

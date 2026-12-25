@@ -49,14 +49,19 @@ namespace
 		{
 			throw std::runtime_error("Incomplete Ember discovery catalogue");
 		}
+		if (!seen.contains("create_node") || seen.contains("create_object") || !full.description.contains("empty (no Transform)") ||
+			!full.description.contains("spatial (default, with Transform)"))
+		{
+			throw std::runtime_error("Missing node creation guidance");
+		}
 		ToolGroups selected;
 		DiscoverTools(selected, {{"groups", {"procedure", "research"}}});
 		const auto partial = PlanTool(selected);
-		if (partial.description.contains("create_object") || commands(partial).dump().contains("create_object"))
+		if (partial.description.contains("create_node") || commands(partial).dump().contains("create_node"))
 		{
 			throw std::runtime_error("Undiscovered Ember command in tool definition");
 		}
-		const auto create = Json::parse(R"({"action":"create_object","args":{"name":"Box"}})");
+		const auto create = Json::parse(R"({"action":"create_node","args":{"name":"Box"}})");
 		for (const char* prompt : {"Check Console", "Show me errors", "Take a screenshot of Scene", "Explain how to open Console", "Don't open the Console"})
 		{
 			Plan plan;
@@ -98,7 +103,7 @@ namespace
 		}
 		puts("PASS Auto-testing blocks background Play and preserves compilation, logs and screenshots");
 		const auto read = Json::parse(R"({"action":"search_docs","args":{"query":"Transform"}})");
-		const auto nested = Json::parse(R"({"action":"procedure","args":{"steps":[{"action":"create_object","args":{"name":"Box"}}]}})");
+		const auto nested = Json::parse(R"({"action":"procedure","args":{"steps":[{"action":"create_node","args":{"name":"Box"}}]}})");
 		const auto delegated = Json::parse(R"({"action":"investigate","args":{"assignments":[{"task":"Review","reads":[{"action":"hierarchy","args":{}}]}]}})");
 		for (const auto& step : {create, nested, delegated})
 		{
@@ -141,9 +146,9 @@ namespace
 				{"let":"pitch","value":2},
 				{"for":"z","count":10,"steps":[
 					{"for":"x","count":10,"steps":[
-						{"action":"create_object","args":{"kind":"mesh","folder":["Layout","Boxes"],"name":{"concat":["Box_","$z","_","$x"]}},"as":"box"},
-						{"action":"bind_asset","args":{"object":"$box","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
-						{"action":"transform","args":{"object":"$box","position":[{"-":[{"*":["$x","$pitch"]},9]},0,{"-":[{"*":["$z","$pitch"]},9]}]}}
+						{"action":"create_node","args":{"kind":"mesh","folder":["Layout","Boxes"],"name":{"concat":["Box_","$z","_","$x"]}},"as":"box"},
+						{"action":"bind_asset","args":{"node":"$box","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
+						{"action":"transform","args":{"node":"$box","position":[{"-":[{"*":["$x","$pitch"]},9]},0,{"-":[{"*":["$z","$pitch"]},9]}]}}
 					]}
 				]}
 			]})");
@@ -202,9 +207,9 @@ namespace
 			for (int x = 0; x < 10; ++x)
 			{
 				auto name = "Box_" + std::to_string(z) + "_" + std::to_string(x);
-				expanded.push_back({{"action", "create_object"}, {"args", {{"name", name}, {"kind", "mesh"}}}});
-				expanded.push_back({{"action", "bind_asset"}, {"args", {{"object", name}, {"component", "mesh"}, {"asset", "Packages/Primitives/cube.fbx"}}}});
-				expanded.push_back({{"action", "transform"}, {"args", {{"object", name}, {"position", {x * 2 - 9, 0, z * 2 - 9}}}}});
+				expanded.push_back({{"action", "create_node"}, {"args", {{"name", name}, {"kind", "mesh"}}}});
+				expanded.push_back({{"action", "bind_asset"}, {"args", {{"node", name}, {"component", "mesh"}, {"asset", "Packages/Primitives/cube.fbx"}}}});
+				expanded.push_back({{"action", "transform"}, {"args", {{"node", name}, {"position", {x * 2 - 9, 0, z * 2 - 9}}}}});
 			}
 		}
 		auto compact = Json::array({{{"action", "procedure"}, {"args", program}}});
@@ -244,7 +249,7 @@ namespace
 				bool refused = false;
 				try
 				{
-					api.execute({"rename_object", {{"object", box->uuid}, {"name", "Changed"}}, Access::Hierarchy});
+					api.execute({"rename_node", {{"node", box->uuid}, {"name", "Changed"}}, Access::Hierarchy});
 				}
 				catch (const EditorIssue&)
 				{
@@ -266,12 +271,12 @@ namespace
 
 		auto layers = compile(Json::parse(R"([{"action":"procedure","args":{"steps":[
 			{"for":"y","count":10,"steps":[
-				{"action":"create_object","args":{"kind":"empty","folder":[],"name":{"concat":["Layer_","$y"]}},"as":"layer"},
+				{"action":"create_node","args":{"kind":"empty","folder":[],"name":{"concat":["Layer_","$y"]}},"as":"layer"},
 				{"for":"i","count":100,"steps":[
-					{"action":"create_object","args":{"kind":"mesh","parent":"$layer","name":{"concat":["Cube_","$y","_","$i"]}},"as":"cube"},
-					{"action":"bind_asset","args":{"object":"$cube","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
+					{"action":"create_node","args":{"kind":"mesh","parent":"$layer","name":{"concat":["Cube_","$y","_","$i"]}},"as":"cube"},
+					{"action":"bind_asset","args":{"node":"$cube","component":"mesh","asset":"Packages/Primitives/cube.fbx"}},
 					{"let":"cell","value":[{"%":["$i",10]},"$y",{"Floor":[{"/":["$i",10]}]}]},
-					{"action":"transform","args":{"object":"$cube","position":{"-":[{"*":[2,"$cell"]},[9,9,9]]}}}
+					{"action":"transform","args":{"node":"$cube","position":{"-":[{"*":[2,"$cell"]},[9,9,9]]}}}
 				]}
 			]}
 		]}}])"));
@@ -287,7 +292,7 @@ namespace
 				{"for":"i","count":100,"steps":[
 					{"let":"angle","value":{"*":[{"Tau":[]},{"/":["$i",100]}]}},
 					{"let":"p","value":[{"*":[32,{"Cos":["$angle"]}]},"$height",{"*":[32,{"Sin":["$angle"]}]}]},
-					{"action":"transform","args":{"object":{"concat":["Cube_","$y","_","$i"]},"position":"$p"}}
+					{"action":"transform","args":{"node":{"concat":["Cube_","$y","_","$i"]},"position":"$p"}}
 				]}
 			]}
 		]}}])");
@@ -330,15 +335,15 @@ namespace
 		++chat.id;
 
 		auto mixed = Json::parse(R"([{"action":"procedure","args":{"steps":[
-			{"action":"create_object","args":{"name":"Group"},"as":"group"},
-			{"action":"create_object","args":{"name":"Seed","kind":"light"},"as":"a"},
-			{"action":"duplicate_object","args":{"object":"$a"},"as":"b"},
-			{"action":"rename_object","args":{"object":"$b","name":"Copy"}},
-			{"action":"reparent_object","args":{"object":"$b","parent":"$group"}},
-			{"action":"light","args":{"object":"$b","intensity":0.8}},
-			{"action":"set_active","args":{"object":"$a","active":false}},
-			{"action":"create_object","args":{"name":"TestCamera","kind":"camera"},"as":"camera"},
-			{"action":"camera","args":{"object":"$camera","near":0.5,"far":100,"fov":60}}
+			{"action":"create_node","args":{"name":"Group"},"as":"group"},
+			{"action":"create_node","args":{"name":"Seed","kind":"light"},"as":"a"},
+			{"action":"duplicate_node","args":{"node":"$a"},"as":"b"},
+			{"action":"rename_node","args":{"node":"$b","name":"Copy"}},
+			{"action":"reparent_node","args":{"node":"$b","parent":"$group"}},
+			{"action":"light","args":{"node":"$b","intensity":0.8}},
+			{"action":"set_active","args":{"node":"$a","active":false}},
+			{"action":"create_node","args":{"name":"TestCamera","kind":"camera"},"as":"camera"},
+			{"action":"camera","args":{"node":"$camera","near":0.5,"far":100,"fov":60}}
 		]}}])");
 		auto batch = compile(mixed);
 		api.snapshot(chat.id);
@@ -350,7 +355,7 @@ namespace
 		api.snapshot(chat.id);
 		seed->active = true;
 		auto conflict = compile(Json::parse(R"([{"action":"procedure","args":{"steps":[
-			{"action":"rename_object","args":{"object":"Seed","name":"Overwritten"}}
+			{"action":"rename_node","args":{"node":"Seed","name":"Overwritten"}}
 		]}}])"));
 		bool preserved = false;
 		try
@@ -369,8 +374,8 @@ namespace
 		++chat.id;
 
 		auto failing = Json::parse(R"([{"action":"procedure","args":{"steps":[
-			{"action":"create_object","args":{"name":"Temporary","kind":"empty"},"as":"temp"},
-			{"action":"transform","args":{"object":"$temp","position":[1,2,3]}}
+			{"action":"create_node","args":{"name":"Temporary","kind":"empty"},"as":"temp"},
+			{"action":"transform","args":{"node":"$temp","position":[1,2,3]}}
 		]}}])");
 		auto plan = compile(failing);
 		bool failed = false;
@@ -380,7 +385,8 @@ namespace
 		}
 		catch (const EditorIssue& issue)
 		{
-			failed = std::string_view(issue.what()).contains("rolled back");
+			const std::string_view error = issue.what();
+			failed = error.contains("rolled back") && error.contains("kind spatial");
 		}
 		check(failed && Scripts::Snapshot(app.scene->Authored()) == before, "Grid rollback");
 		puts("PASS Ember procedural grid, ownership, undo, redo and rollback");
@@ -430,7 +436,7 @@ void EmberEditorTest(Application& app, int frame)
 			pending.messages.user = "Place another object";
 			pending.scenePath = first;
 			pending.plan.required = Ember::Access::Hierarchy;
-			pending.plan.steps.push_back({"create_object", {{"name", "Save in background"}}, Ember::Access::Hierarchy});
+			pending.plan.steps.push_back({"create_node", {{"name", "Save in background"}}, Ember::Access::Hierarchy});
 			editor.history->Switch("");
 			other = app.scene->Authored();
 			chat.draft = "Take a screenshot of this scene";
@@ -631,7 +637,7 @@ void EmberEditorTest(Application& app, int frame)
 			pending.messages.user = "Place an object";
 			pending.scenePath = first;
 			pending.plan.required = Ember::Access::Hierarchy;
-			pending.plan.steps.push_back({"create_object", {{"name", "Only in A"}}, Ember::Access::Hierarchy});
+			pending.plan.steps.push_back({"create_node", {{"name", "Only in A"}}, Ember::Access::Hierarchy});
 			check(!chatSession.ArchiveConversation(), "Archived a busy conversation");
 			editor.history->Switch("");
 			other = app.scene->Authored();
@@ -828,13 +834,13 @@ void EmberEditorTest(Application& app, int frame)
 		probe = run("place_model", {{"path", "Assets/Probe.fbx"}, {"name", "Ember probe"}});
 		printf("Imported and placed the FBX fixture\n");
 	}
-	else probe = run("create_object", {{"name", "Ember probe"}});
+	else probe = run("create_node", {{"name", "Ember probe"}});
 	auto id = probe.at("id");
-	run("transform", {{"object", id}, {"rotation", {0, 45, 0}}});
-	check(run("inspect", {{"object", id}}).at("Name") == "Ember probe", "Missing scene edit");
+	run("transform", {{"node", id}, {"rotation", {0, 45, 0}}});
+	check(run("inspect", {{"node", id}}).at("Name") == "Ember probe", "Missing scene edit");
 	auto* userSelection = SceneProperties::Instance()->GetSelectedGO();
 	const auto position = CameraProperties::Instance()->editorCamera.frustum.pos;
-	run("select_object", {{"object", id}});
+	run("select_node", {{"node", id}});
 	const auto mode = CameraProperties::Instance()->editorCamera.drawMode;
 	auto view = run("scene_camera", {{"position", {7, 12, 16}}, {"target", {0, 0, 0}}, {"drawMode", "Wireframe"}});
 	check(view.at("drawMode") == "Wireframe" && CameraProperties::Instance()->editorCamera.drawMode == mode,
@@ -867,7 +873,7 @@ void EmberEditorTest(Application& app, int frame)
 	Authoring::Project reopened;
 	check(reopened.Refresh().ok && reopened.awaitingPublication, "Lost pending Ember script state on reopen");
 	check(project.Compile(false).ok && !project.awaitingPublication, "Manual compilation failed");
-	run("attach_script", {{"object", id}, {"type", "Probe"}});
+	run("attach_script", {{"node", id}, {"type", "Probe"}});
 	auto deletion = command("delete_asset", {{"path", file}});
 	deletion.actor = 91;
 	check(commands.review(deletion).contains("Ember probe / Script"), "Script deletion omitted affected object");
@@ -923,10 +929,10 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	check(stale, "Stale save approval was accepted");
 	const auto movement = J::array({
-		{{"object", id}, {"property", "exists"}, {"expected", true}},
-		{{"object", id}, {"property", "active"}, {"expected", true}},
-		{{"object", id}, {"property", "dx"}, {"min", 1.99}, {"max", 2.01}},
-		{{"object", id}, {"property", "distance"}, {"min", 1.99}}});
+		{{"node", id}, {"property", "exists"}, {"expected", true}},
+		{{"node", id}, {"property", "active"}, {"expected", true}},
+		{{"node", id}, {"property", "dx"}, {"min", 1.99}, {"max", 2.01}},
+		{{"node", id}, {"property", "distance"}, {"min", 1.99}}});
 	auto checkPlay = simulate("play", {{"frames", 3}, {"input", {{"key", {{"26", 1}}}, {"mouse", {{"1", 1}}}}}, {"checks", movement}});
 	check(checkPlay.at("frame") == 3 && checkPlay.at("isolated") && checkPlay.at("messages").size() == 1 &&
 			checkPlay.at("messages").dump().contains("Private input") && saved == GameFiles::Read(file),
@@ -938,7 +944,7 @@ void EmberEditorTest(Application& app, int frame)
 	auto stopped = simulate("tick", {{"checks", movement}}).at("verification");
 	check(stopped.at("frame") == 4 && stopped.at("fromFrame") == 3 && stopped.at("status") == "failed" &&
 			stopped.at("checks").at(2).at("actual") == 0, "A stationary frame passed the movement check");
-	auto unknown = J::array({{{"object", "missing"}, {"property", "x"}, {"min", 0}}});
+	auto unknown = J::array({{{"node", "missing"}, {"property", "x"}, {"min", 0}}});
 	check(simulate("tick", {{"checks", unknown}}).at("verification").at("status") == "unverified",
 		"A missing transform was measured as zero");
 	auto errorRun = simulate("resume", {{"input", {{"key", {{"4", 1}}}}}, {"checks", J::array({movement.front()})}});
@@ -962,7 +968,7 @@ void EmberEditorTest(Application& app, int frame)
 	puts("Verified stale save rejection, private inputs, automatic checks, live publication and background export");
 	check(!editor.PanelByTitle("Code Editor")->enabled, "Script editing opened a hidden window");
 	check(!editor.PanelByTitle("Hierarchy")->enabled, "Scene editing opened a hidden window");
-	check(!command("delete_object", {{"object", id}}).approval.empty(), "Missing delete confirmation");
+	check(!command("delete_node", {{"node", id}}).approval.empty(), "Missing delete confirmation");
 	check(!run("configuration", J::object()).contains("permissions"), "Exposed Ember settings");
 	bool denied = false;
 	try
@@ -1023,14 +1029,14 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	check(cube && cube->meshes.size() == 1, "Missing primitive cube");
 	const auto cubeMesh = cube->meshes.front()->GetUUID();
-	const auto pathProbe = run("create_object", {{"name", "Path probe"}, {"kind", "mesh"}}).at("id");
+	const auto pathProbe = run("create_node", {{"name", "Path probe"}, {"kind", "mesh"}}).at("id");
 	auto bind = [&](const std::string& kind, const std::string& asset)
 	{
-		return J{{"object", pathProbe}, {"component", kind}, {"asset", asset}};
+		return J{{"node", pathProbe}, {"component", kind}, {"asset", asset}};
 	};
 	auto bound = [&](const std::string& value)
 	{
-		return run("inspect", {{"object", pathProbe}}).dump().contains(value);
+		return run("inspect", {{"node", pathProbe}}).dump().contains(value);
 	};
 	check(refuses("bind_asset", bind("mesh", "197486a5-bd8f-4c9e-9c5e-1f9d5f1c4b2a")) &&
 			refuses("bind_asset", bind("mesh", "Packages/Primitives/Missing.fbx")) &&
@@ -1045,7 +1051,7 @@ void EmberEditorTest(Application& app, int frame)
 	run("bind_asset", bind("mesh", cubeMesh));
 	check(bound(cubeMesh), "Ember could not bind a mesh by ID");
 	run("bind_asset", bind("material", materialPath));
-	check(!refuses("material", {{"object", pathProbe}}), "Ember could not bind a material by path");
+	check(!refuses("material", {{"node", pathProbe}}), "Ember could not bind a material by path");
 
 	// Shader properties, material edits and lights.
 	check(run("shaders", J::object()).dump().contains("Lightsteam/Unlit"), "Ember could not list shaders");
@@ -1091,11 +1097,11 @@ void EmberEditorTest(Application& app, int frame)
 	auto lit = run("shaders", {{"shader", "Lightsteam/Lit"}}).at("properties");
 	auto smoothness = std::ranges::find_if(lit, [](auto& entry) { return entry.at("name") == "smoothness"; });
 	check(smoothness != lit.end() && smoothness->at("type") == "Range" && smoothness->at("range").size() == 2, "Missing shader property details");
-	check(refuses("material", {{"object", pathProbe}, {"properties", {{"smoothness", 0.25}}}}), "Ember changed a package material");
+	check(refuses("material", {{"node", pathProbe}, {"properties", {{"smoothness", 0.25}}}}), "Ember changed a package material");
 	const std::string ownMaterial = "Assets/EmberSurface.material";
 	run("create_material", {{"path", ownMaterial}, {"properties", {{"color", {1, 0.5, 0, 1}}}}});
 	run("bind_asset", bind("material", ownMaterial));
-	run("material", {{"object", pathProbe}, {"properties", {{"smoothness", 0.25}, {"albedo", "gray"}}}, {"blend", "Alpha"}});
+	run("material", {{"node", pathProbe}, {"properties", {{"smoothness", 0.25}, {"albedo", "gray"}}}, {"blend", "Alpha"}});
 	auto written = J::parse(GameFiles::Read(ownMaterial));
 	check(written.at("Properties").at("smoothness") == 0.25 && written.at("Properties").at("albedo") == "gray" &&
 			written.at("Properties").contains("color") && written.at("State").at("Blend") == "Alpha",
@@ -1105,62 +1111,71 @@ void EmberEditorTest(Application& app, int frame)
 			refuses("material", {{"path", ownMaterial}, {"properties", {{"color", 1}, {"smoothness", 0.5}}}}) &&
 			J::parse(GameFiles::Read(ownMaterial)) == written,
 		"Ember saved an invalid material edit");
-	const auto lamp = run("create_object", {{"name", "Lamp"}, {"kind", "light"}}).at("id");
-	auto lampSettings = run("light", {{"object", lamp}, {"type", "Spot"}, {"color", {1, 0, 0}}, {"intensity", 3}});
-	check(lampSettings.at("type") == "Spot" && lampSettings.at("intensity") == 3 && refuses("light", {{"object", lamp}, {"intensity", -1}}),
+	const auto group = run("create_node", {{"name", "Logic group"}, {"kind", "empty"}});
+	const auto pivot = run("create_node", {{"name", "Pivot"}, {"kind", "spatial"}, {"parent", group.at("id")}});
+	check(group.at("hasTransform") == false && pivot.at("hasTransform") == true, "Incorrect node presets");
+	check(refuses("transform", {{"node", group.at("id")}, {"position", {1, 0, 0}}}), "Empty node accepted a position");
+	run("transform", {{"node", pivot.at("id")}, {"position", {1, 0, 0}}});
+	const auto legacyDelete = command("delete_object", {{"object", group.at("id")}});
+	check(legacyDelete.action == "delete_node" && legacyDelete.args.at("node") == group.at("id") &&
+		!legacyDelete.approval.empty(), "Legacy deletion lost its target or approval");
+	check(!refuses("delete_node", {{"node", group.at("id")}}), "Could not remove the test nodes");
+	const auto lamp = run("create_node", {{"name", "Lamp"}, {"kind", "light"}}).at("id");
+	auto lampSettings = run("light", {{"node", lamp}, {"type", "Spot"}, {"color", {1, 0, 0}}, {"intensity", 3}});
+	check(lampSettings.at("type") == "Spot" && lampSettings.at("intensity") == 3 && refuses("light", {{"node", lamp}, {"intensity", -1}}),
 		"Ember light edit");
 	check(run("scene_lighting", {{"ambient", {0, 0, 0}}}).at("ambient").at(0) == 0, "Ember ambient edit");
-	check(!refuses("delete_object", {{"object", lamp}}), "Could not remove the test light");
+	check(!refuses("delete_node", {{"node", lamp}}), "Could not remove the test light");
 	puts("PASS shader properties, material edits, package protection and lights through Ember");
-	check(!refuses("delete_object", {{"object", pathProbe}}), "Could not remove the path probe");
+	check(!refuses("delete_node", {{"node", pathProbe}}), "Could not remove the path probe");
 
 	// Physics components, project physics settings and a simulation in the background worker.
-	const auto floor = run("create_object", {{"name", "Physics floor"}, {"kind", "mesh"}}).at("id");
-	run("bind_asset", {{"object", floor}, {"component", "mesh"}, {"asset", "Packages/Primitives/plane.fbx"}});
-	run("transform", {{"object", floor}, {"position", {500, 0, 0}}, {"scale", {10, 1, 10}}});
-	run("add_component", {{"object", floor}, {"component", "MeshCollider"}});
-	const auto crate = run("create_object", {{"name", "Physics crate"}}).at("id");
-	run("transform", {{"object", crate}, {"position", {500, 5, 0}}});
-	const auto box = run("add_component", {{"object", crate}, {"component", "BoxCollider"}});
+	const auto floor = run("create_node", {{"name", "Physics floor"}, {"kind", "mesh"}}).at("id");
+	run("bind_asset", {{"node", floor}, {"component", "mesh"}, {"asset", "Packages/Primitives/plane.fbx"}});
+	run("transform", {{"node", floor}, {"position", {500, 0, 0}}, {"scale", {10, 1, 10}}});
+	run("add_component", {{"node", floor}, {"component", "MeshCollider"}});
+	const auto crate = run("create_node", {{"name", "Physics crate"}}).at("id");
+	run("transform", {{"node", crate}, {"position", {500, 5, 0}}});
+	const auto box = run("add_component", {{"node", crate}, {"component", "BoxCollider"}});
 	check(box.at("size") == J::array({1, 1, 1}) && box.at("friction").get<float>() == .6f, "Ember collider defaults");
-	run("add_component", {{"object", crate}, {"component", "rigidbody"}});
-	const auto rigidbody = run("physics", {{"object", crate}, {"component", "rigidbody"}, {"mass", 5}, {"constraints", 56}});
+	run("add_component", {{"node", crate}, {"component", "rigidbody"}});
+	const auto rigidbody = run("physics", {{"node", crate}, {"component", "rigidbody"}, {"mass", 5}, {"constraints", 56}});
 	check(rigidbody.at("mass") == 5 && rigidbody.at("constraints") == 56 && rigidbody.at("useGravity") == true, "Ember rigidbody edit");
-	const auto second = run("add_component", {{"object", crate}, {"component", "BoxCollider"}}).at("instanceId");
-	check(refuses("physics", {{"object", crate}, {"component", "BoxCollider"}, {"trigger", true}}), "Ember guessed between several colliders");
-	const auto edited = run("physics", {{"object", crate}, {"component", "BoxCollider"}, {"instance", second}, {"center", {0, 1, 0}}, {"trigger", true}});
+	const auto second = run("add_component", {{"node", crate}, {"component", "BoxCollider"}}).at("instanceId");
+	check(refuses("physics", {{"node", crate}, {"component", "BoxCollider"}, {"trigger", true}}), "Ember guessed between several colliders");
+	const auto edited = run("physics", {{"node", crate}, {"component", "BoxCollider"}, {"instance", second}, {"center", {0, 1, 0}}, {"trigger", true}});
 	check(edited.at("center") == J::array({0, 1, 0}) && edited.at("trigger") == true, "Ember collider edit");
-	check(refuses("physics", {{"object", crate}, {"component", "rigidbody"}, {"weight", 2}}) &&
-			refuses("physics", {{"object", crate}, {"component", "rigidbody"}, {"angularDamping", 1}, {"mass", -1}}) &&
-			refuses("physics", {{"object", crate}, {"component", "character"}}) &&
-			refuses("add_component", {{"object", crate}, {"component", "rigidbody"}}) &&
-			refuses("remove_component", {{"object", crate}, {"component", "transform"}}) &&
-			run("physics", {{"object", crate}, {"component", "rigidbody"}}) == rigidbody,
+	check(refuses("physics", {{"node", crate}, {"component", "rigidbody"}, {"weight", 2}}) &&
+			refuses("physics", {{"node", crate}, {"component", "rigidbody"}, {"angularDamping", 1}, {"mass", -1}}) &&
+			refuses("physics", {{"node", crate}, {"component", "character"}}) &&
+			refuses("add_component", {{"node", crate}, {"component", "rigidbody"}}) &&
+			refuses("remove_component", {{"node", crate}, {"component", "transform"}}) &&
+			run("physics", {{"node", crate}, {"component", "rigidbody"}}) == rigidbody,
 		"Ember accepted an invalid physics edit");
-	const auto hinge = run("add_component", {{"object", crate}, {"component", "HingeJoint"}});
-	check(hinge.at("connected") == "world" && refuses("remove_component", {{"object", crate}, {"component", "rigidbody"}}), "Ember removed a body that a joint needs");
-	check(run("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", floor}, {"axis", {0, 1, 0}}}).at("connected") == floor &&
-			refuses("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", "missing"}}) &&
-			run("physics", {{"object", crate}, {"component", "HingeJoint"}, {"connected", "world"}}).at("connected") == "world",
+	const auto hinge = run("add_component", {{"node", crate}, {"component", "HingeJoint"}});
+	check(hinge.at("connected") == "world" && refuses("remove_component", {{"node", crate}, {"component", "rigidbody"}}), "Ember removed a body that a joint needs");
+	check(run("physics", {{"node", crate}, {"component", "HingeJoint"}, {"connected", floor}, {"axis", {0, 1, 0}}}).at("connected") == floor &&
+			refuses("physics", {{"node", crate}, {"component", "HingeJoint"}, {"connected", "missing"}}) &&
+			run("physics", {{"node", crate}, {"component", "HingeJoint"}, {"connected", "world"}}).at("connected") == "world",
 		"Ember joint edit");
-	check(!refuses("remove_component", {{"object", crate}, {"component", "HingeJoint"}}) &&
-			!refuses("remove_component", {{"object", crate}, {"component", "BoxCollider"}, {"instance", second}}),
+	check(!refuses("remove_component", {{"node", crate}, {"component", "HingeJoint"}}) &&
+			!refuses("remove_component", {{"node", crate}, {"component", "BoxCollider"}, {"instance", second}}),
 		"Ember could not remove a joint or collider");
 	const auto chain = run("procedure", J::parse(R"({"steps":[
-		{"action":"create_object","args":{"name":"Physics chain","kind":"spatial","folder":[]},"as":"chain"},
+		{"action":"create_node","args":{"name":"Physics chain","kind":"spatial","folder":[]},"as":"chain"},
 		{"for":"i","count":3,"steps":[
-			{"action":"create_object","args":{"name":{"concat":["Link_","$i"]},"parent":"$chain"},"as":"link"},
-			{"action":"add_component","args":{"object":"$link","component":"BallJoint"}},
-			{"action":"physics","args":{"object":"$link","component":"rigidbody","mass":{"+":["$i",1]}}},
-			{"action":"physics","args":{"object":"$link","component":"BallJoint","connected":"$chain","anchor":[0,1,0]}}
+			{"action":"create_node","args":{"name":{"concat":["Link_","$i"]},"parent":"$chain"},"as":"link"},
+			{"action":"add_component","args":{"node":"$link","component":"BallJoint"}},
+			{"action":"physics","args":{"node":"$link","component":"rigidbody","mass":{"+":["$i",1]}}},
+			{"action":"physics","args":{"node":"$link","component":"BallJoint","connected":"$chain","anchor":[0,1,0]}}
 		]}]})"));
 	check(chain.at("actions").at("physics") == 6, "Ember physics procedure");
 
-	const auto parent = run("create_object", {{"name", "Check parent"}, {"kind", "spatial"}}).at("id");
-	const auto child = run("create_object", {{"name", "Check child"}, {"kind", "spatial"}, {"parent", parent}}).at("id");
-	run("transform", {{"object", parent}, {"position", {10, 0, 0}}});
-	run("transform", {{"object", child}, {"position", {2, 0, 0}}});
-	run("set_active", {{"object", parent}, {"active", false}});
+	const auto parent = run("create_node", {{"name", "Check parent"}, {"kind", "spatial"}}).at("id");
+	const auto child = run("create_node", {{"name", "Check child"}, {"kind", "spatial"}, {"parent", parent}}).at("id");
+	run("transform", {{"node", parent}, {"position", {10, 0, 0}}});
+	run("transform", {{"node", child}, {"position", {2, 0, 0}}});
+	run("set_active", {{"node", parent}, {"active", false}});
 	const auto physicsSettings = run("project_settings", J::object()).at("game");
 	auto setGravity = [&](const J& gravity)
 	{
@@ -1177,19 +1192,19 @@ void EmberEditorTest(Application& app, int frame)
 	check(setGravity({0, -20, 0}).at("game").at("gravity").at(1) == -20, "Ember gravity edit");
 	auto height = [&](const J& reply)
 	{
-		for (auto& row : reply.at("objects"))
+		for (auto& row : reply.at("nodes"))
 		{
 			if (row.at("UUID") == crate) return row.at("Components").at(0).at("Position").at(1).get<float>();
 		}
 		throw std::runtime_error("The worker lost the crate");
 	};
 	const auto hierarchyChecks = J::array({
-		{{"object", child}, {"property", "active"}, {"expected", false}},
-		{{"object", child}, {"property", "x"}, {"min", 11.99}, {"max", 12.01}}});
+		{{"node", child}, {"property", "active"}, {"expected", false}},
+		{{"node", child}, {"property", "x"}, {"min", 11.99}, {"max", 12.01}}});
 	const auto initial = simulate("play", {{"frames", 30}, {"checks", hierarchyChecks}});
 	check(initial.at("verification").at("status") == "passed", "Play ignored the parent transform or active state");
 	const float falling = height(initial);
-	const auto bounds = J::array({{{"object", crate}, {"property", "y"}, {"min", .48}, {"max", .52}}});
+	const auto bounds = J::array({{{"node", crate}, {"property", "y"}, {"min", .48}, {"max", .52}}});
 	const auto settled = simulate("tick", {{"frames", 120}, {"checks", bounds}});
 	const float resting = height(settled);
 	const auto& measured = settled.at("verification");
@@ -1212,7 +1227,7 @@ void EmberEditorTest(Application& app, int frame)
 	check(resting > .48f && resting < .52f, "The worker lost the mesh collider");
 	for (auto& name : {"Physics floor", "Physics crate", "Physics chain", "Check parent"})
 	{
-		check(!refuses("delete_object", {{"object", name}}), "Could not remove the physics objects");
+		check(!refuses("delete_node", {{"node", name}}), "Could not remove the physics objects");
 	}
 	puts("Verified Ember physics components, settings and background simulation");
 	puts("Asset paths, resource IDs, unknown assets and ambiguous models passed");

@@ -118,7 +118,7 @@ namespace Ember
 		error.clear();
 		auto folder = fs::canonical(project) / "Ember's Vault";
 		Safe(folder);
-		for (auto sub : {"Attachments", "Generated", "Archives"})
+		for (auto sub : {"Attachments", "Generated", "Archives", "Scenes"})
 		{
 			Safe(folder / sub);
 			fs::create_directories(folder / sub);
@@ -181,6 +181,38 @@ namespace Ember
 		{
 			throw std::runtime_error("Archive verification failed.");
 		}
+	}
+
+	std::string Vault::StoreScene(const std::string& scene)
+	{
+		if (!Enabled()) throw std::runtime_error("Vault unavailable.");
+		constexpr size_t limit = 32 * 1024 * 1024;
+		if (scene.size() > limit) throw std::runtime_error("The scene is too large to keep.");
+		Safe(root);
+		Safe(root / "Scenes");
+		const auto hash = std::format("{:016x}", std::hash<std::string>{}(scene));
+		for (int copy = 0;; ++copy)
+		{
+			const auto name = hash + (copy ? "-" + std::to_string(copy) : "") + ".json";
+			const auto path = root / "Scenes" / name;
+			Safe(path);
+			if (!fs::exists(path))
+			{
+				GameFiles::Replace(path, scene);
+				return name;
+			}
+			if (GameFiles::Read(path) == scene) return name;
+		}
+	}
+
+	std::string Vault::ReadScene(const std::string& name) const
+	{
+		if (!Enabled() || !ValidFileName(name) || Extension(name) != ".json") throw std::runtime_error("Invalid scene copy.");
+		const auto path = root / "Scenes" / Native(name);
+		Safe(root);
+		Safe(path.parent_path());
+		Safe(path);
+		return GameFiles::Read(path);
 	}
 
 	std::vector<std::string> Vault::Archives() const

@@ -3,6 +3,8 @@
 #include "Application.h"
 #include "ModuleEditor.h"
 #include "ModuleAI.h"
+#include "Authoring.h"
+#include "EmberTrialHost.h"
 #include "GameBuilder.h"
 #include "ProjectLauncher.h"
 #include "ProjectCreation.h"
@@ -31,6 +33,7 @@ void TestPrimitives(Application& app);
 void ScriptTest(Application& app, int frame);
 void GizmoTest(Application& app);
 void EmberEditorTest(Application& app, int frame);
+void EmberTrialTest(Application& app, int frame);
 void HistoryTest(Application&);
 void HistoryKeyboardTest(Application&, int);
 void ScriptUiTest(Application& app, int frame);
@@ -77,14 +80,23 @@ static int RunEngine(int argc, char** argv)
 	const bool gizmos = argc == 2 && !strcmp(argv[1], "--gizmos-test");
 	const bool historyTest = argc == 2 && !strcmp(argv[1], "--history-test");
 	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
+	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
 	const bool primitives = argc == 2 && !strcmp(argv[1], "--primitives-test");
 	std::filesystem::path fixture, previousPath;
-	if (apiTest || gizmos || emberTest || primitives || historyTest)
+	std::unique_ptr<Ember::TrialHost> trial; // Practice run in a hidden editor.
+	if (argc == 3 && !strcmp(argv[1], "--ember-trial"))
+	{
+		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+		trial = std::make_unique<Ember::TrialHost>(Projects::FromUtf8(argv[2]));
+		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
+		std::filesystem::current_path(trial->Project());
+	}
+	if (apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
 		const std::string name = apiTest ? "Scripting" : primitives ? "Primitives"
-			: emberTest												? "Ember"
+			: emberTest || trialTest								? "Ember"
 																	: "Gizmos";
 		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()), name);
 		if (gizmos) std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", fixture / "Assets/GameIcon.png");
@@ -104,8 +116,8 @@ static int RunEngine(int argc, char** argv)
 		Projects::PrepareEditor(fixture);
 		std::filesystem::current_path(fixture);
 	}
-	const bool smoke = historyTest || primitives || emberTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
-	if (!benchmark && !smoke)
+	const bool smoke = historyTest || primitives || emberTest || trialTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+	if (!benchmark && !smoke && !trial)
 	{
 		const auto project = Projects::LaunchEditor();
 		if (project.empty())
@@ -134,7 +146,9 @@ static int RunEngine(int argc, char** argv)
 				LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
 				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); });
 				app = owner.get();
-				if (emberTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
+				if (emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
+				if (trial) app->editor->ai = std::make_unique<ModuleAI>(app, trial->Preferences());
+				if (trial || trialTest) Authoring::GetProject().Contain();
 				state = MAIN_START;
 				break;
 
@@ -158,6 +172,11 @@ static int RunEngine(int argc, char** argv)
 			case MAIN_UPDATE:
 			{
 				int updateReturn = app->Update();
+				if (trial && !trial->Update(*app))
+				{
+					app->canQuit = nullptr;
+					app->StopEngine();
+				}
 				if (benchmark && updateReturn == UPDATE_CONTINUE)
 				{
 					if (++frames == warmup)
@@ -204,6 +223,7 @@ static int RunEngine(int argc, char** argv)
 					if (gizmos && frames == 3) GizmoTest(*app);
 					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
 						frames == 128 || frames == 136 || frames == 144 || frames == 164)) EmberEditorTest(*app, frames);
+					if (trialTest && (frames == 3 || frames == 18)) EmberTrialTest(*app, frames);
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);

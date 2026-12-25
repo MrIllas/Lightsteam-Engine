@@ -20,7 +20,7 @@ namespace Ember
 	inline constexpr Panel panels[] = {
 		{"Scene", Access::Scene, "Scene files and placement"},
 		{"Game", Access::Game, "Game playback"},
-		{"Hierarchy", Access::Hierarchy, "Scene objects"},
+		{"Hierarchy", Access::Hierarchy, "Scene nodes"},
 		{"Inspector", Access::Inspector, "Components and properties"},
 		{"Library", Access::Library, "Project assets"},
 		{"Code Editor", Access::Code, "Scripts and shaders"},

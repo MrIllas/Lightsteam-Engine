@@ -6,6 +6,7 @@
 #include "EmberApprovals.h"
 #include "EmberPricing.h"
 #include "EmberUsage.h"
+#include "EmberHarness.h"
 #include <atomic>
 #include <filesystem>
 #include <map>
@@ -24,6 +25,18 @@ namespace Ember
 	void ReportFailure(const char* action, const std::string& reason, const char* provider = nullptr,
 		std::string_view model = {}, LOG_TYPE level = LOG_TYPE::ERRO);
 
+	struct RequestActivity
+	{
+		using Clock = std::chrono::steady_clock;
+		RequestPhase phase = RequestPhase::Preparing;
+		Clock::time_point started = Clock::now();
+		Clock::time_point lastUpdate = started;
+		bool retry = false;
+
+		bool Quiet(Clock::time_point now) const;
+		std::string Label(Clock::time_point now) const;
+	};
+
 	// Hold a Job while interested in the result. Dropping it never blocks the editor.
 	class Operation
 	{
@@ -32,6 +45,7 @@ namespace Ember
 		Request TakeRequest() { return std::move(original); } // Editor thread, after done().
 		bool Done() const { return complete.load(); }
 		std::string TakeText();
+		RequestActivity GetActivity() const;
 		const Result& GetResult() const; // Read after done().
 		bool Charged() const { return remote; } // Sent to a paid provider, so it can cost money.
 
@@ -40,7 +54,9 @@ namespace Ember
 		std::stop_source stop;
 		std::atomic_bool complete = false;
 		bool remote = false; // Set before the worker starts.
-		std::mutex mutex;
+		void SetPhase(RequestPhase phase);
+		mutable std::mutex mutex;
+		RequestActivity activity;
 		std::string pending;
 		Result response;
 		Request original;
@@ -81,6 +97,12 @@ public:
 	const std::vector<Ember::Profile>& Profiles() const { return settings.profiles; }
 	const Ember::Profile* Active() const;
 	const std::string& Warning() const { return status; }
+	// The tuning of the active model, or the defaults.
+	const Ember::Harness& GetHarness() const;
+	const Ember::Harness* FindHarness(const Ember::Profile& profile) const;
+	// Applies to every profile with the same provider and model. Null removes the tuning.
+	std::string SetHarness(const Ember::Profile& profile, const Ember::Harness* harness);
+	const std::filesystem::path& Preferences() const { return directory; }
 	std::string Enable(bool value);
 	std::string Select(const std::string& id);
 	std::string Save(Ember::Profile& draft, const std::string& newKey, bool clearKey, bool activate = false);
@@ -90,18 +112,22 @@ public:
 	// Records the usage of later requests in this file.
 	void OpenUsage(const std::filesystem::path& file);
 	const Ember::UsageLog& GetUsage() const { return usage; }
+	void AddUsage(const Ember::ModelUsage& amounts); // Spent by another process for this project.
 	const std::string& UsageError() const { return usageError; }
 	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const { return catalog.Find(provider); }
 
 	Ember::Job Test(const Ember::Profile& draft, const std::string& newKey = {}, bool clearKey = false);
 	Ember::Job Discover(const Ember::Profile& profile);
+	Ember::Job FetchPlanUsage(const Ember::Profile& profile);
 	Ember::Job Generate(Ember::Request request);
+	Ember::Job Generate(Ember::Request request, const Ember::Profile& profile);
 
 private:
 	enum class Task
 	{
 		Generation,
 		ConnectionTest,
+		PlanUsage,
 		Discovery
 	};
 	struct Settings
@@ -131,6 +157,8 @@ private:
 	std::string status, revision;
 	Ember::UsageLog usage;
 	std::string usageError;
+	std::map<std::string, Ember::Harness> harnesses;
+	void LoadHarnesses();
 	const Ember::Profile* Find(const std::string& id) const;
 	std::string Commit(Settings next, const Ember::Profile* changed = nullptr,
 		const std::string& newKey = {}, bool clearKey = false);

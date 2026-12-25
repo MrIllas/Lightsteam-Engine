@@ -102,7 +102,7 @@ namespace Ember
 
 			void Emit(const Json& statement, Variables& scope)
 			{
-				auto action = RequireField(statement, "action", "string", "procedure").get<std::string>();
+				auto action = NodeAction(RequireField(statement, "action", "string", "procedure").get<std::string>());
 				if (!ProcedureAction(action)) throw InvalidReply("Unsupported procedure command. Use the normal editor plan for other operations.");
 				if (commands.size() >= 4096) throw InvalidReply("A procedure can contain at most 4096 actions.");
 				Json args = Json::object();
@@ -115,7 +115,7 @@ namespace Ember
 				{
 					throw InvalidReply("Procedures can only bind meshes or materials.");
 				}
-				if ((action == "create_object" || action == "place_model") && !args.contains("folder") &&
+				if ((action == "create_node" || action == "place_model") && !args.contains("folder") &&
 					!args.contains("parent") && !implicitRoots.insert(&statement).second)
 				{
 					throw InvalidReply("Give repeated creations a folder path matching this scene or a functional parent. "
@@ -123,9 +123,9 @@ namespace Ember
 				}
 				if (statement.contains("as"))
 				{
-					if (action != "create_object" && action != "duplicate_object" && action != "place_model")
+					if (action != "create_node" && action != "duplicate_node" && action != "place_model")
 					{
-						throw InvalidReply("Only object creation returns a procedure reference.");
+						throw InvalidReply("Only node creation returns a procedure reference.");
 					}
 					scope[Name(statement, "as")] = "$" + std::to_string(commands.size());
 				}
@@ -185,8 +185,8 @@ namespace Ember
 
 	bool ProcedureAction(std::string_view action)
 	{
-		constexpr std::string_view allowed[] = {"create_object", "duplicate_object", "place_model", "rename_object",
-			"reparent_object", "organize_object", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
+		constexpr std::string_view allowed[] = {"create_node", "duplicate_node", "place_model", "rename_node",
+			"reparent_node", "organize_node", "transform", "set_active", "add_component", "physics", "bind_asset", "camera", "light", "scene_lighting"};
 		return std::ranges::contains(allowed, action);
 	}
 

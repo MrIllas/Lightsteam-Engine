@@ -36,6 +36,8 @@ private:
 	bool overriddenOnly = false;
 	std::string lastActive;
 	std::shared_ptr<Ember::Operation> test;
+	std::string testedModel;
+	std::optional<Ember::PlanUsage> planUsage;
 	std::string filter, error, connection, permissionError;
 	char key[2561]{}; // Windows generic credential limit plus terminator
 	int keyRevision = 0;

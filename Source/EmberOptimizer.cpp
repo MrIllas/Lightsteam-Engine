@@ -1,0 +1,636 @@
+#include "EmberOptimizer.h"
+#include "EmberPracticeLog.h"
+#include "EmberPracticePrompts.h"
+#include "GameConfig.h"
+#include <algorithm>
+#include <ctime>
+#include <format>
+#include <limits>
+#include <stdexcept>
+
+namespace Ember
+{
+	namespace
+	{
+		using namespace std::chrono_literals;
+		constexpr int attemptLimit = 3;
+		constexpr size_t parallelRuns = 2; // Cloud providers. A local server answers one request at a time.
+		constexpr size_t defaultTraceBytes = 96000, smallestTraceBytes = 12000, largestTraceBytes = 160000;
+
+		bool Ready(const auto& result)
+		{
+			return result.valid() && result.wait_for(0s) == std::future_status::ready;
+		}
+
+		std::string TimeLabel()
+		{
+			const auto now = std::time(nullptr);
+			std::tm local{};
+			char text[32]{};
+			localtime_s(&local, &now);
+			std::strftime(text, sizeof(text), "%Y-%m-%d %H.%M.%S", &local);
+			return text;
+		}
+
+		size_t TraceBytes(const Profile& profile)
+		{
+			const auto window = profile.ContextWindow();
+			// About half of the window. The rest holds the guides, the schema and the answer.
+			return window ? std::clamp(size_t(window * 2), smallestTraceBytes, largestTraceBytes) : defaultTraceBytes;
+		}
+	}
+
+	PracticeEstimate EstimatePractice(const OptimizerOptions& options)
+	{
+		PracticeEstimate estimate;
+		if (options.tasks.empty()) return estimate;
+		const auto heldBack = HeldBackCount(options.tasks.size());
+		const auto practice = options.tasks.size() - heldBack;
+		estimate.runs = int(options.repeats * (practice * (1 + options.suggestions) + heldBack * 2));
+		estimate.tokens = estimate.runs * options.tokensPerRun;
+		if (options.costPerRun) estimate.cost = estimate.runs * *options.costPerRun;
+		return estimate;
+	}
+
+	Optimizer::Optimizer(ModuleAI& module, PracticeStarter start, PracticePublisher publish) :
+		ai(module), starter(std::move(start)), publisher(std::move(publish))
+	{
+	}
+
+	Optimizer::~Optimizer()
+	{
+		Shutdown();
+	}
+
+	std::string Optimizer::Start(OptimizerOptions next, const fs::path& project, const std::string& scenePath)
+	{
+		if (Running()) return "Ember is already practising.";
+		if (!ai.IsEnabled()) return "Enable Ember first.";
+		if (next.tasks.empty()) return "Choose at least one request.";
+		if (next.repeats < 1 || next.suggestions < 1) return "Choose at least one try and one change.";
+		const auto& profiles = ai.Profiles();
+		const auto target = std::ranges::find(profiles, next.profile, &Profile::id);
+		const auto coach = std::ranges::find(profiles, next.judge, &Profile::id);
+		if (target == profiles.end() || coach == profiles.end()) return "Choose saved profiles.";
+		for (const auto* profile : {&*target, &*coach})
+		{
+			if (profile->model.empty()) return "Choose a model for the profile " + profile->name + ".";
+			if (!Local(profile->provider) && !profile->hasKey) return "Add an API key to the profile " + profile->name + ".";
+		}
+		if (!ai.skills.agents.empty() && !ai.skills.projectTrusted) return "Review AGENTS.md under Project Settings first.";
+		if (ai.skills.textOnly) return "Turn off Text only under Skills. Practice needs editor tools.";
+		options = std::move(next);
+		tuned = *target;
+		judge = *coach;
+		report = {};
+		for (auto& task : options.tasks)
+		{
+			report.tasks.push_back({std::move(task)});
+		}
+		options.tasks.clear();
+		report.HoldBack(random);
+		requestFolders = RequestFolders(report.tasks);
+		session = TimeLabel();
+		savedFolder.clear();
+		savedNotes.clear();
+		const auto* current = ai.FindHarness(tuned);
+		report.candidates.push_back({"Current harness", current ? *current : Harness{}});
+		setup = {project, scenePath, ai.Preferences(), tuned.id, ai.GetApprovals(), ai.skills.projectTrusted};
+		spent = measured = {};
+		measuredRuns = finishedRuns = suggestionsUsed = 0;
+		message.clear();
+		stopping = limited = shortened = false;
+		phase = Phase::Preparing;
+		preparation = std::async(std::launch::async, starter, setup);
+		return {};
+	}
+
+	std::string Optimizer::TestHeldBack(size_t candidate)
+	{
+		if (phase != Phase::Finished || !runner) return "Start a new run first.";
+		if (candidate >= report.candidates.size() || !report.candidates[candidate].practiced) return "Its practice did not finish.";
+		stopping = limited = shortened = false;
+		message.clear();
+		BeginFinalTest(candidate);
+		return {};
+	}
+
+	void Optimizer::Stop()
+	{
+		if (!Running() || stopping || phase == Phase::Saving) return;
+		stopping = true;
+		waiting.clear();
+		unjudged.clear();
+		for (auto& work : working)
+		{
+			work.stop.request_stop();
+		}
+		for (auto& item : judging)
+		{
+			item.job->Cancel();
+		}
+		if (suggestion) suggestion->Cancel();
+	}
+
+	void Optimizer::Shutdown()
+	{
+		Stop();
+		if (preparation.valid()) preparation.wait();
+		for (auto& work : working)
+		{
+			work.result.wait();
+		}
+		CollectWork();
+		if (saving.valid()) saving.wait();
+		if (!unsaved.empty()) publisher(setup.project, std::exchange(unsaved, {}));
+		judging.clear();
+		suggestion.reset();
+		preparation = {};
+		runner = {}; // Removes the project copies.
+	}
+
+	std::string Optimizer::Status() const
+	{
+		if (stopping && Running()) return "Stopping...";
+		switch (phase)
+		{
+			case Phase::Preparing: return "Copying the project...";
+			case Phase::Practicing:
+				return practicing ? std::format("Practising with suggestion {} of {}", suggestionsUsed, options.suggestions) : "Practising with the current harness";
+			case Phase::Suggesting: return std::format("Looking for improvement {} of {}", suggestionsUsed + 1, options.suggestions);
+			case Phase::FinalTest: return "Testing the winner on the held-back requests";
+			case Phase::Saving: return std::format("Adding every run to {}...", PracticeFiles::folder);
+			default: return message;
+		}
+	}
+
+	std::pair<int, int> Optimizer::Progress() const
+	{
+		return {finishedRuns, finishedRuns + int(waiting.size() + working.size() + unjudged.size() + judging.size())};
+	}
+
+	size_t Optimizer::Capacity() const
+	{
+		return Local(tuned.provider) || Local(judge.provider) ? 1 : parallelRuns;
+	}
+
+	bool Optimizer::Idle() const
+	{
+		return waiting.empty() && unjudged.empty() && working.empty() && judging.empty();
+	}
+
+	PracticeRun& Optimizer::RunOf(const Item& item)
+	{
+		return report.candidates[item.candidate].runs.at(item.task).at(item.run);
+	}
+
+	void Optimizer::Update()
+	{
+		if (!Running()) return;
+		if (phase == Phase::Saving)
+		{
+			CollectSaving();
+			return;
+		}
+		if (!ai.IsEnabled() && !stopping)
+		{
+			Stop();
+			message = "Stopped because Ember was disabled.";
+		}
+		if (phase == Phase::Preparing)
+		{
+			if (!Ready(preparation)) return;
+			try
+			{
+				runner = preparation.get();
+			}
+			catch (const std::exception& e)
+			{
+				Finish(std::string("The project could not be copied. ") + e.what());
+				return;
+			}
+			phase = Phase::Practicing;
+			practicing = 0;
+			finishedRuns = 0;
+			Queue(0, false);
+		}
+		CollectWork();
+		CollectJudgements();
+		if (phase == Phase::Suggesting) CollectSuggestion();
+		if (stopping)
+		{
+			if (Idle() && !suggestion) Finish(message.empty() ? "Stopped." : message);
+			return;
+		}
+		Dispatch();
+		if (phase == Phase::Suggesting && !suggestion && Clock::now() >= suggestionReady) Suggest();
+		if (Idle() && phase != Phase::Suggesting) Advance();
+	}
+
+	void Optimizer::Queue(size_t candidate, bool heldBack)
+	{
+		auto& runs = report.candidates[candidate].runs;
+		// Alternating the requests spreads provider changes over all of them.
+		for (size_t run = 0; run < size_t(options.repeats); ++run)
+		{
+			for (size_t task = 0; task < report.tasks.size(); ++task)
+			{
+				if (report.tasks[task].heldBack != heldBack || !report.tasks[task].skipped.empty()) continue;
+				runs[task].resize(options.repeats);
+				waiting.push_back({candidate, task, run});
+			}
+		}
+	}
+
+	bool Optimizer::Affordable(int runs) const
+	{
+		if (options.tokenLimit && spent.total + runs * TokensPerRun() > options.tokenLimit) return false;
+		if (options.costLimit <= 0) return true;
+		const double cost = measuredRuns && measured.cost ? *measured.cost / measuredRuns : options.costPerRun.value_or(0);
+		return spent.cost.value_or(0) + runs * cost <= options.costLimit;
+	}
+
+	uint64_t Optimizer::TokensPerRun() const
+	{
+		return measuredRuns ? measured.total / measuredRuns : options.tokensPerRun;
+	}
+
+	uint64_t Optimizer::RunLimit() const
+	{
+		double left = std::numeric_limits<double>::max();
+		if (options.tokenLimit) left = double(options.tokenLimit) - double(spent.total);
+		if (options.costLimit > 0 && spent.cost && *spent.cost > 0)
+		{
+			left = std::min(left, (options.costLimit - *spent.cost) / *spent.cost * double(spent.total));
+		}
+		if (left == std::numeric_limits<double>::max()) return 0;
+		// The final test and the runs in progress keep their share.
+		left -= double(TokensPerRun()) * double(ReservedRuns() + working.size());
+		return uint64_t(std::max(1., left));
+	}
+
+	int Optimizer::ReservedRuns() const
+	{
+		return phase == Phase::FinalTest ? 0 : int(report.Usable(true)) * options.repeats * 2;
+	}
+
+	void Optimizer::Dispatch()
+	{
+		const auto now = Clock::now();
+		while (!unjudged.empty() && working.size() + judging.size() < Capacity() && unjudged.front().ready <= now)
+		{
+			auto item = unjudged.front();
+			unjudged.pop_front();
+			Judge(item);
+		}
+		while (!waiting.empty() && working.size() + judging.size() < Capacity() && waiting.front().ready <= now)
+		{
+			if (!Affordable(int(working.size()) + 1 + ReservedRuns()))
+			{
+				ReachLimit();
+				return;
+			}
+			const auto item = waiting.front();
+			waiting.pop_front();
+			TrialRequest request;
+			request.task = report.tasks[item.task].task;
+			request.harness = report.candidates[item.candidate].harness;
+			request.tokenLimit = RunLimit();
+			Work work{item};
+			work.result = std::async(std::launch::async, runner, std::move(request), work.stop.get_token());
+			working.push_back(std::move(work));
+		}
+	}
+
+	void Optimizer::ReachLimit()
+	{
+		limited = shortened = true;
+		waiting.clear();
+	}
+
+	void Optimizer::CollectWork()
+	{
+		std::vector<std::pair<Item, TrialResult>> done;
+		std::erase_if(working, [&](Work& work)
+		{
+			if (!Ready(work.result)) return false;
+			TrialResult result;
+			try
+			{
+				result = work.result.get();
+			}
+			catch (const std::exception& e)
+			{
+				result.error = e.what();
+			}
+			done.emplace_back(work.item, std::move(result));
+			return true;
+		});
+		for (auto& [item, result] : done)
+		{
+			Collect(item, std::move(result));
+		}
+	}
+
+	void Optimizer::Collect(const Item& item, TrialResult result)
+	{
+		const auto total = result.Total();
+		spent.Add(total);
+		ai.AddUsage(result.usage);
+		KeepFiles(item, result);
+		auto& run = RunOf(item);
+		run.checkReason.clear();
+		run.checkScore = result.status == TrialResult::Finished ? MeasuredScore(report.tasks[item.task].task, result, run.checkReason) : std::nullopt;
+		SaveLog(item, result);
+		if (stopping || !report.tasks[item.task].skipped.empty()) return;
+		if (result.status == TrialResult::Stopped)
+		{
+			// Only the token limit stops a run from inside. An unfinished run is never scored.
+			ReachLimit();
+			return;
+		}
+		if (result.status == TrialResult::Unusable)
+		{
+			Skip(item.task, result.error);
+			return;
+		}
+		if (result.status != TrialResult::Finished)
+		{
+			Retry(item, waiting, result.error);
+			return;
+		}
+		measured.Add(total);
+		++measuredRuns;
+		run.result = std::move(result);
+		unjudged.push_back({item.candidate, item.task, item.run});
+	}
+
+	void Optimizer::Skip(size_t task, const std::string& reason)
+	{
+		report.tasks[task].skipped = reason;
+		std::erase_if(waiting, [&](const Item& item) { return item.task == task; });
+		std::erase_if(unjudged, [&](const Item& item) { return item.task == task; });
+	}
+
+	void Optimizer::Retry(Item item, std::deque<Item>& queue, const std::string& reason)
+	{
+		if (++item.attempts < attemptLimit)
+		{
+			item.ready = Clock::now() + retryDelay * item.attempts;
+			queue.push_front(item);
+			return;
+		}
+		// Missing results would make the comparison unfair, so the run ends here.
+		Stop();
+		message = "Stopped after repeated failures. " + reason;
+	}
+
+	void Optimizer::Judge(Item item)
+	{
+		auto request = JudgeRequest(report.tasks[item.task].task, RunOf(item).result);
+		request.omitEffort = item.attempts > 0; // The first failure may come from an unsupported effort level.
+		judging.push_back({item, ai.Generate(std::move(request), judge)});
+	}
+
+	Usage Optimizer::JobUsage(const Job& job) const
+	{
+		return MeasureRequest(job->GetResult(), job->Charged());
+	}
+
+	void Optimizer::CollectJudgements()
+	{
+		std::vector<Judging> done;
+		std::erase_if(judging, [&](Judging& entry)
+		{
+			if (!entry.job->Done()) return false;
+			done.push_back(std::move(entry));
+			return true;
+		});
+		for (auto& entry : done)
+		{
+			const auto usage = JobUsage(entry.job);
+			spent.Add(usage);
+			measured.Add(usage);
+			if (stopping || !report.tasks[entry.item.task].skipped.empty()) continue;
+			const auto& reply = entry.job->GetResult();
+			if (!reply.error.empty())
+			{
+				Retry(entry.item, unjudged, "The scoring model failed. " + reply.error);
+				continue;
+			}
+			auto& run = RunOf(entry.item);
+			try
+			{
+				const auto judgement = ReadJudgement(reply);
+				run.aiScore = LimitScore(judgement.score, run.result);
+				run.aiReason = judgement.reason;
+				if (*run.aiScore < judgement.score)
+				{
+					run.aiReason += std::format("\nThe AI gave {:.0f}. The engine lowered it to {:.0f} because of the problems below.", judgement.score, *run.aiScore);
+				}
+			}
+			catch (const std::exception& e)
+			{
+				if (++entry.item.attempts < attemptLimit)
+				{
+					unjudged.push_front(entry.item);
+					continue;
+				}
+				run.aiReason = std::string("Not scored. ") + e.what() + " This run does not count until you enter a score.";
+			}
+			SaveLog(entry.item, run.result);
+			++finishedRuns;
+		}
+	}
+
+	void Optimizer::Advance()
+	{
+		if (phase == Phase::Practicing) AdvancePractice();
+		else if (phase == Phase::FinalTest)
+		{
+			if (!limited)
+			{
+				report.candidates.front().tested = true;
+				report.candidates[practicing].tested = true;
+			}
+			Finish(Conclusion());
+		}
+	}
+
+	void Optimizer::AdvancePractice()
+	{
+		if (!limited) report.candidates[practicing].practiced = true;
+		if (!report.candidates.front().practiced)
+		{
+			Finish("The limit was reached before the current harness finished its practice. Raise it or choose fewer requests.");
+			return;
+		}
+		if (!report.Usable(false))
+		{
+			Finish("None of the practice requests fit the project any more.");
+			return;
+		}
+		NextSuggestion();
+	}
+
+	void Optimizer::NextSuggestion()
+	{
+		const int runs = int(report.Usable(false)) * options.repeats + ReservedRuns();
+		if (!limited && suggestionsUsed < options.suggestions && Affordable(runs))
+		{
+			phase = Phase::Suggesting;
+			suggestionAttempts = 0;
+			suggestionReady = {};
+			rejection.clear();
+			return;
+		}
+		if (suggestionsUsed < options.suggestions) shortened = true;
+		if (const auto best = report.Best()) BeginFinalTest(best);
+		else Finish(Conclusion());
+	}
+
+	void Optimizer::Suggest()
+	{
+		improving = report.Best();
+		auto request = SuggestionRequest(report, improving, TraceBytes(judge), rejection);
+		request.omitEffort = suggestionAttempts > 0;
+		suggestion = ai.Generate(std::move(request), judge);
+	}
+
+	void Optimizer::CollectSuggestion()
+	{
+		if (!suggestion || !suggestion->Done()) return;
+		const auto job = std::exchange(suggestion, {});
+		spent.Add(JobUsage(job));
+		if (stopping) return;
+		const auto& reply = job->GetResult();
+		try
+		{
+			if (!reply.error.empty()) throw std::runtime_error(reply.error);
+			report.candidates.push_back(ReadSuggestion(reply, report, improving));
+			++suggestionsUsed;
+			practicing = report.candidates.size() - 1;
+			phase = Phase::Practicing;
+			finishedRuns = 0;
+			Queue(practicing, false);
+		}
+		catch (const std::exception& e)
+		{
+			const bool failed = !reply.error.empty();
+			if (!failed) rejection = e.what();
+			if (++suggestionAttempts < attemptLimit)
+			{
+				if (failed) suggestionReady = Clock::now() + retryDelay * suggestionAttempts;
+			}
+			else if (failed)
+			{
+				Stop();
+				message = "Stopped because the suggesting model failed. " + reply.error;
+			}
+			else
+			{
+				ReportFailure("Suggesting a harness change", "The model gave no usable suggestion. " + rejection, nullptr, {}, LOG_TYPE::ATTENTION);
+				++suggestionsUsed;
+				NextSuggestion();
+			}
+		}
+	}
+
+	void Optimizer::BeginFinalTest(size_t candidate)
+	{
+		phase = Phase::FinalTest;
+		practicing = candidate;
+		limited = false; // These runs were reserved.
+		finishedRuns = 0;
+		for (const size_t index : {size_t(0), candidate})
+		{
+			if (!report.candidates[index].tested) Queue(index, true);
+		}
+	}
+
+	std::string Optimizer::Conclusion() const
+	{
+		std::string text;
+		if (shortened) text = "The limit was reached. ";
+		const auto best = report.Best();
+		if (!best) return text + "No suggestion beat the current harness. Nothing to apply.";
+		const auto blocker = report.Blocker(best);
+		if (!blocker.empty()) return text + "The best suggestion cannot be applied. " + blocker;
+		return text + "Found a better harness. Review it before applying.";
+	}
+
+	std::string Optimizer::RunName(const Item& item) const
+	{
+		return std::format("{} run {}", item.candidate ? std::format("Suggestion {}", item.candidate) : std::string("Current"), item.run + 1);
+	}
+
+	std::string Optimizer::RunFolder(const Item& item) const
+	{
+		return session + "/" + requestFolders[item.task];
+	}
+
+	// Practice editors work in copies made before the first run, so none of them can read it.
+	void Optimizer::SaveLog(const Item& item, const TrialResult& result)
+	{
+		auto& run = RunOf(item);
+		// Next to the folder of the run, which must not exist before its files are published.
+		const auto path = std::format("{}/{}/{} log.md", PracticeFiles::folder, RunFolder(item), RunName(item));
+		try
+		{
+			const auto file = setup.project / Native(path);
+			fs::create_directories(file.parent_path());
+			GameFiles::Replace(file, PracticeLog(report.tasks[item.task].task, RunName(item), result, run));
+			run.log = path;
+		}
+		catch (const std::exception& e)
+		{
+			savedNotes += path + " could not be saved. " + e.what() + "\n";
+		}
+	}
+
+	void Optimizer::KeepFiles(const Item& item, const TrialResult& result)
+	{
+		const auto name = RunFolder(item) + "/" + RunName(item);
+		if (!result.filesError.empty()) savedNotes += name + " could not be saved. " + result.filesError + "\n";
+		if (result.files.empty()) return;
+		auto digits = session;
+		std::erase_if(digits, [](unsigned char c) { return !std::isdigit(c); });
+		const auto scope = std::format("Practice{}.Request{}.{}{}.Run{}", digits, item.task + 1,
+			item.candidate ? "Suggestion" : "Current", item.candidate ? std::to_string(item.candidate) : "", item.run + 1);
+		unsaved.push_back({result.files, name, scope});
+	}
+
+	void Optimizer::Finish(const std::string& text)
+	{
+		stopping = false;
+		message = text;
+		phase = Phase::Finished;
+		if (unsaved.empty()) return;
+		// No practice editor is left that could see these files.
+		phase = Phase::Saving;
+		saving = std::async(std::launch::async, publisher, setup.project, std::exchange(unsaved, {}));
+	}
+
+	void Optimizer::CollectSaving()
+	{
+		if (!Ready(saving)) return;
+		savedNotes += saving.get();
+		savedFolder = std::format("{}/{}", PracticeFiles::folder, session);
+		phase = Phase::Finished;
+		if (onSaved) onSaved();
+	}
+
+	void Optimizer::SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score)
+	{
+		auto& target = report.candidates.at(candidate).runs.at(task).at(run);
+		target.userScore = score ? std::optional(std::clamp(*score, 0., 100.)) : std::nullopt;
+		if (phase == Phase::Finished && report.candidates.front().practiced) message = Conclusion();
+	}
+
+	std::string Optimizer::Apply(size_t candidate)
+	{
+		if (Running()) return "Wait for the practice to finish.";
+		if (auto blocker = report.Blocker(candidate); !blocker.empty()) return blocker;
+		return ai.SetHarness(tuned, &report.candidates[candidate].harness);
+	}
+}

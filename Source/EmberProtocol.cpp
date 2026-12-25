@@ -1,6 +1,7 @@
 #include "EmberProtocol.h"
 #include "EmberVault.h"
 #include <algorithm>
+#include <sstream>
 #include <stdexcept>
 
 namespace Ember
@@ -445,12 +446,164 @@ namespace Ember
 		throw std::runtime_error("Invalid model list. Check the provider and server URL.");
 	}
 
-	std::string GenerationPath(Provider provider)
+	static bool GoIncludesModel(const Json& catalog, const std::string& model)
+	{
+		const auto& models = catalog.at("data");
+		if (!models.is_array() || catalog.value("has_more", false) || catalog.contains("error"))
+		{
+			throw std::runtime_error("Incomplete OpenCode Go model list. No generation sent.");
+		}
+
+		bool hasChat = false;
+		for (const auto& entry : models)
+		{
+			const auto& id = entry.at("id").get_ref<const std::string&>();
+			const auto& type = entry.at("type").get_ref<const std::string&>();
+			if (id.empty() || type.empty() || id.find_first_of("\r\n\0", 0, 3) != id.npos)
+			{
+				throw std::runtime_error("Invalid OpenCode Go model. No generation sent.");
+			}
+			if (type == "chat")
+			{
+				hasChat = true;
+				if (id == model)
+				{
+					return true;
+				}
+			}
+		}
+		if (!hasChat)
+		{
+			throw std::runtime_error("OpenCode Go returned no chat models. No generation sent.");
+		}
+		return false;
+	}
+
+	const char* PlanUsagePath(Provider provider)
+	{
+		switch (provider)
+		{
+			case Provider::OpenCode: return goUsagePath;
+			case Provider::DeepSeek: return "/user/balance";
+			default: return nullptr;
+		}
+	}
+
+	static PlanMeter ReadGoMeter(const char* label, const Json& data)
+	{
+		PlanMeter meter;
+		meter.label = label;
+		const auto& status = data.at("status");
+		meter.limited = status == "rate-limited";
+		if (!meter.limited && status != "ok")
+		{
+			throw std::runtime_error("Unknown OpenCode Go usage status. No generation sent.");
+		}
+		const auto percent = Count(data, "percent");
+		if (percent && *percent <= 100)
+		{
+			meter.percent = static_cast<unsigned>(*percent);
+		}
+		std::istringstream input(Label(data, "resetsAt"));
+		std::chrono::sys_time<std::chrono::milliseconds> reset;
+		if (input >> std::chrono::parse("%FT%TZ", reset))
+		{
+			meter.resetsAt = std::chrono::floor<std::chrono::seconds>(reset);
+		}
+		return meter;
+	}
+
+	PlanUsage ReadPlanUsage(Provider provider, const std::string& body)
+	try
+	{
+		const auto response = Json::parse(body);
+		if (provider == Provider::OpenCode)
+		{
+			const auto& usage = response.at("usage");
+			PlanUsage plan{provider, "Go"};
+			plan.meters.push_back(ReadGoMeter("5-hour window", usage.at("rolling")));
+			plan.meters.push_back(ReadGoMeter("Weekly", usage.at("weekly")));
+			plan.meters.push_back(ReadGoMeter("Monthly", usage.at("monthly")));
+			plan.resetsAt = plan.meters.back().resetsAt;
+			return plan;
+		}
+		if (provider == Provider::DeepSeek)
+		{
+			PlanUsage plan{provider, "DeepSeek balance"};
+			const auto& balances = response.at("balance_infos");
+			if (!balances.is_array() || balances.empty())
+			{
+				throw std::runtime_error("DeepSeek returned no account balance.");
+			}
+			for (const auto& entry : balances)
+			{
+				const auto currency = Label(entry, "currency");
+				const auto total = Label(entry, "total_balance");
+				const auto granted = Label(entry, "granted_balance");
+				if (currency.empty() || total.empty() || granted.empty())
+				{
+					throw std::runtime_error("DeepSeek returned an incomplete balance.");
+				}
+				plan.meters.push_back({"Available", total + " " + currency});
+				plan.meters.push_back({"Included grants", granted + " " + currency});
+			}
+			return plan;
+		}
+		throw std::runtime_error("This provider has no supported usage endpoint.");
+	}
+	catch (const Json::exception&)
+	{
+		throw std::runtime_error("Cannot read the provider's usage information.");
+	}
+
+	OpenCodeRoute CheckOpenCodePlan(const std::string& model, const std::function<std::string(const std::string&)>& get,
+		std::optional<PlanUsage>& plan)
+	try
+	{
+		plan.reset();
+		plan = ReadPlanUsage(Provider::OpenCode, get(goUsagePath));
+
+		if (!model.empty())
+		{
+			const auto catalog = Json::parse(get("/inference/go/v1/models"));
+			if (!GoIncludesModel(catalog, model))
+			{
+				return OpenCodeRoute::ModelNotIncluded;
+			}
+		}
+
+		// Go enforces the workspace's Use balance setting when a limit is reached.
+		const bool limited = std::ranges::any_of(plan->meters, &PlanMeter::limited);
+		return limited ? OpenCodeRoute::GoLimited : OpenCodeRoute::Go;
+	}
+	catch (const GoEntitlementError&)
+	{
+		return OpenCodeRoute::NoSubscription;
+	}
+	catch (const Json::exception&)
+	{
+		throw std::runtime_error("Cannot verify OpenCode Go coverage. No generation sent.");
+	}
+
+	std::string GenerationPath(Provider provider, OpenCodeRoute route)
 	{
 		if (provider == Provider::OpenAI) return "/v1/responses";
 		if (provider == Provider::Anthropic) return "/v1/messages";
 		if (provider == Provider::DeepSeek) return "/chat/completions";
-		if (provider == Provider::OpenCode) return "/inference/openai/v1/chat/completions";
+		if (provider == Provider::OpenCode)
+		{
+			switch (route)
+			{
+				case OpenCodeRoute::Go:
+				case OpenCodeRoute::GoLimited:
+					return "/inference/go/openai/v1/chat/completions";
+				case OpenCodeRoute::NoSubscription:
+				case OpenCodeRoute::ModelNotIncluded:
+					return "/inference/openai/v1/chat/completions";
+				default:
+					throw std::runtime_error("Check OpenCode Go coverage before generation.");
+			}
+		}
 		return "/v1/chat/completions";
 	}
 
@@ -577,14 +730,21 @@ namespace Ember
 		throw std::runtime_error("Unable to serialize this AI request. Check the schema and UTF-8 input.");
 	}
 
-	Decoder::Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText)
-		: provider(profile.provider), result(result), onText(std::move(onText)), stream(profile.stream)
+	Decoder::Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText,
+		std::function<void(RequestPhase)> onActivity)
+		: provider(profile.provider), result(result), onText(std::move(onText)), onActivity(std::move(onActivity)), stream(profile.stream)
 	{
+	}
+
+	void Decoder::Signal(RequestPhase phase)
+	{
+		if (stream && onActivity) onActivity(phase);
 	}
 
 	void Decoder::Append(const std::string& text)
 	{
 		if (text.empty()) return;
+		Signal(RequestPhase::Writing);
 		result.text += text;
 		if (onText) onText(text);
 	}
@@ -664,6 +824,18 @@ namespace Ember
 		}
 		if (provider == Provider::OpenAI)
 		{
+			if (type == "response.output_item.added" && data.contains("item") && data.at("item").is_object())
+			{
+				const auto& item = data.at("item");
+				if (item.contains("type") && item.at("type") == "reasoning") Signal(RequestPhase::Thinking);
+				if (item.contains("type") && item.at("type") == "function_call") Signal(RequestPhase::PreparingAction);
+			}
+			if (type == "response.output_item.done") Signal(RequestPhase::Waiting);
+			if (type == "response.reasoning_summary_text.delta" || type == "response.reasoning_text.delta")
+			{
+				Signal(RequestPhase::Thinking);
+			}
+			if (type == "response.function_call_arguments.delta") Signal(RequestPhase::PreparingAction);
 			if (type == "response.output_text.delta") Append(data.at("delta"));
 			if (type == "response.incomplete") throw std::runtime_error("Incomplete response. Check the output limit.");
 			if (stream && type != "response.completed") return;
@@ -723,21 +895,26 @@ namespace Ember
 			else if (type == "content_block_start")
 			{
 				const auto& block = data.at("content_block");
+				if (block.at("type") == "thinking") Signal(RequestPhase::Thinking);
 				if (block.at("type") == "text") Append(block.at("text"));
 				if (block.at("type") == "tool_use")
 				{
+					Signal(RequestPhase::PreparingAction);
 					calls[data.at("index").get<int>()] = {block.at("id"), block.at("name"), {}};
 				}
 			}
 			else if (type == "content_block_delta")
 			{
 				const auto& delta = data.at("delta");
+				if (delta.at("type") == "thinking_delta") Signal(RequestPhase::Thinking);
 				if (delta.at("type") == "text_delta") Append(delta.at("text"));
 				if (delta.at("type") == "input_json_delta")
 				{
+					Signal(RequestPhase::PreparingAction);
 					calls[data.at("index").get<int>()].arguments += delta.at("partial_json").get_ref<const std::string&>();
 				}
 			}
+			else if (type == "content_block_stop") Signal(RequestPhase::Waiting);
 			else if (type == "message_stop") complete = true;
 		}
 		else
@@ -761,6 +938,15 @@ namespace Ember
 				if (msg.contains("refusal") && !msg.at("refusal").is_null() && msg.at("refusal") != "")
 				{
 					throw std::runtime_error("The model declined this request.");
+				}
+				for (const auto* key : {"reasoning_content", "reasoning"})
+				{
+					auto it = msg.find(key);
+					if (it != msg.end() && it->is_string() && !it->get_ref<const std::string&>().empty())
+					{
+						Signal(RequestPhase::Thinking);
+						break;
+					}
 				}
 				if (msg.contains("content") && !msg.at("content").is_null()) Append(msg.at("content"));
 				if (!msg.contains("tool_calls") || msg.at("tool_calls").is_null()) continue;
@@ -796,6 +982,7 @@ namespace Ember
 					fragment(item, "id", call.id);
 					fragment(item.at("function"), "name", call.name);
 					fragment(item.at("function"), "arguments", call.arguments);
+					Signal(RequestPhase::PreparingAction);
 				}
 			}
 			if (!stream) complete = true;

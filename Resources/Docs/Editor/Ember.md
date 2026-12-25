@@ -18,7 +18,7 @@ Discovery grants no permissions. If a plan uses a command outside the selected g
 
 ## Skills and references
 
-Type `$grilling` to have Ember interview you about a design, or `$karpathy-guidelines` for focused coding guidance. Type **$** or use **+ → Add skill** to search skills. Type **@** to search skills, files, scene objects and manual pages together. Use the arrow keys and **Tab** or **Enter** to choose a result. **Escape** closes the suggestions. Right-click a highlighted mention to remove it. File and object references follow their IDs across renames. Check the reference if an item was deleted.
+Type `$grilling` to have Ember interview you about a design, or `$karpathy-guidelines` for focused coding guidance. Type **$** or use **+ → Add skill** to search skills. Type **@** to search skills, files, scene nodes and manual pages together. Use the arrow keys and **Tab** or **Enter** to choose a result. **Escape** closes the suggestions. Right-click a highlighted mention to remove it. File and node references follow their IDs across renames. Check the reference if an item was deleted.
 
 Skills start in **Manual** mode. In [Configuration](Configuration.md) → **Ember → Skills**, switch individual skills to **Automatic** to let a tool-capable model choose from their descriptions. A selected skill supplies its instructions to each request in the task. Expand its entry in chat to see how it was selected. Pausing a checklist lets you remove a skill before resuming. Changes to a package apply to new work. Existing tasks keep their approved version. Disabling or removing an active skill pauses work.
 
@@ -26,11 +26,15 @@ For instructions that apply throughout the project, open [Project Settings](Proj
 
 ### Project conventions and scene folders
 
-Ember follows your explicit instructions, then trusted project AGENTS.md rules, then surrounding project patterns, then Lightsteam defaults. This behavior is built in. It applies to object names, folder paths, assets, materials and code. Use project instructions to specify rules that cannot be inferred from examples.
+Ember follows your explicit instructions, then trusted project AGENTS.md rules, then surrounding project patterns, then Lightsteam defaults. This behavior is built in. It applies to node names, folder paths, assets, materials and code. Use project instructions to specify rules that cannot be inferred from examples.
 
-After selecting the **scene** group, Ember can request an overview of object names, folders and locks or inspect a specific branch with Hierarchy access. It uses editor folders to organize related additions and real parents for functional relationships. Existing objects stay in place unless you ask for reorganization. Unlock protected content yourself before asking Ember to change it.
+After selecting the **scene** group, Ember can request an overview of node names, folders and locks or inspect a specific branch with Hierarchy access. It uses editor folders to organize related additions and real parents for functional relationships. Existing nodes stay in place unless you ask for reorganization. Unlock protected content yourself before asking Ember to change it.
 
-For example, ask Ember to add a row of ten trees to **Environment / Trees**. The editor reuses the folder under the chosen parent or creates it when needed. A repeated creation in a procedure must specify a folder path or parent. An empty path deliberately keeps objects ungrouped. New folders use the [Hierarchy](Hierarchy.md) color palette.
+Ember uses `create_node` and addresses existing nodes with `node`. An "empty node" or "empty object" means an **Empty Node** (`kind: "empty"`) without a Transform. Ember prefers this for non-spatial groups and logic-only scripts. Children can belong to an Empty Node, but transform inheritance stops there.
+
+For a position, pivot or inherited movement, Ember chooses a **Spatial Node** (`kind: "spatial"`), the equivalent of Unity's empty GameObject. If you ask for an empty node at a position, Ember explains the spatial choice. If you explicitly prohibit a Transform as well, it asks for clarification. These rules also apply to practice scoring and optimization suggestions.
+
+For example, ask Ember to add a row of ten trees to **Environment / Trees**. The editor reuses the folder under the chosen parent or creates it when needed. A repeated creation in a procedure must specify a folder path or parent. An empty path deliberately keeps nodes ungrouped. New folders use the [Hierarchy](Hierarchy.md) color palette.
 
 ### Read-only subagents
 
@@ -44,6 +48,8 @@ Open **View → Settings → Configuration → Ember → General** to set up an 
 
 1. Name the profile. Choose OpenAI, Anthropic, DeepSeek or OpenCode and enter an API key. For OpenCode, use a [Console API key](https://opencode.ai/docs/console/models/) and a paid chat model. Free chat models require the OpenCode client. For Ollama, LM Studio, llama.cpp or Unsloth Studio, start the server separately and check the suggested address. Enter only the scheme, host and port. Use HTTPS for private data on a network.
    - For **Unsloth Studio**, load a chat model and use `http://127.0.0.1:8888` or your Studio address without `/v1`. Enter a key from **Studio → Settings → API** unless you enabled keyless inference.
+   - For **OpenCode**, use the model ID from the list. **Test connection** checks the key's [Go allowance](https://opencode.ai/docs/console/go) and the selected model. Ember repeats the check before each chat request. If the key or model is outside Go, Ember uses workspace credits. If the check fails, Ember stops before sending the prompt.
+   - When a covered model reaches a Go limit, the **Use balance** setting in OpenCode Console controls whether requests stop or use credits. Ember never retries a failed Go generation against the credit endpoint.
 2. Enable Ember and press **Test connection** to request the model list and see latency. This checks access to the list without generating text. A listed model may still have separate generation requirements.
 3. Search the returned models or enter a model ID manually. **Advanced** controls output limits, streaming, timeout and supported model options. Click **Save profile**. The first saved profile becomes active. Choose **Active profile** to switch.
 
@@ -68,7 +74,10 @@ Each project has one conversation. Switching models keeps the transcript and dra
 - Select text to copy it or quote it in your draft. Code blocks have a separate copy button. Review the draft before sending it.
 - Use the archive icon in the header to archive the whole conversation. Hover over the icon to see **Archive conversation**. Finish or cancel the current task first. [Read about archives](#archives).
 - **Stop** interrupts a reply or stops the remaining steps of a task. **Retry** resubmits a failed message that has no editor steps. Scrolling up pauses automatic scrolling. Use the down arrow to return to the latest reply.
-- A live timer runs during generation. Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
+- The activity row above the composer shows the current operation and its elapsed time. Hover it to see the full label and total time for the turn or checklist. The toolbar mascot also shows the current activity on hover.
+- **Thinking** appears only when the provider signals reasoning. **Writing response** means visible text is arriving. **Preparing tool call** means the model is proposing an action. Ember checks the proposal and any required approvals before running it. With streaming disabled, expect **Waiting for response** until the response arrives.
+- **No update for 15s** means Ember has seen no new progress for 15 seconds. The counter keeps running until progress resumes. This notice does not cancel the request or change its timeout.
+- Hover the statistics beside Copy for the timestamp, model, effort, response time, time to first visible text and provider-reported token counts. Speed is output tokens divided by total response time.
 - Hover the usage indicator beside the composer for conversation totals. These include retries. Click it to see [what fills the context](#context-usage) and [what the chat cost](#cost). Missing measurements are omitted.
 
 ### Context usage
@@ -93,6 +102,14 @@ Ember estimates what each request to a cloud provider cost, in USD. The chat's t
 
 Prices come from the public [pi.dev](https://pi.dev) model catalog. Ember refreshes them at most once a day per provider, when you open the model menu, test a connection or send a request to a cloud provider. This asks pi.dev for a provider's price list and never sends keys, messages or your choice of model. The last download is kept for offline use. If a download fails, Ember keeps the previous prices and tries again after an hour.
 
+### Account usage
+
+Open **Configuration → Ember → Usage** to check the active profile. Ember reads supported account data on opening this page and refreshes it once a minute while the page is visible. This sends no prompt. **Manage** opens the provider's website in your browser.
+
+- **OpenCode Go** shows the percentage used and time until reset for the five-hour, weekly and monthly limits. The date at the top is the monthly reset in local time. Billing renewals can follow a different schedule. **Test connection** in General also shows the Go values at the time of the test.
+- **DeepSeek** shows the available balance in each currency and how much of it comes from grants.
+- **OpenAI, Anthropic and Ollama** link to the provider's dashboard. Ember's connections to these providers do not supply subscription meters.
+
 ### Project usage
 
 Open **Configuration → Ember → Usage** to see the tokens and estimated cost of every request in the open project. Retries, subagents and image generation count too.
@@ -103,15 +120,86 @@ Open **Configuration → Ember → Usage** to see the tokens and estimated cost 
 
 Totals are stored in `usage.json` in Ember's Vault. Archiving the conversation keeps these totals. Duplicating a project with its Vault copies them.
 
+## Self-optimization
+
+Ember can practise requests from your project and look for changes to its own instructions and settings that give better results with your model. The AI model itself never changes. Ember never practises on its own and never applies a change on its own.
+
+Open **Configuration → Ember → Optimization**:
+
+1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Any saved profile works for either one.
+2. Choose one or more requests. Tick messages from your chats in this project, type your own, or tick the bundled Lightsteam tasks with automatic checks. The bundled tasks are off at first.
+3. Set the **Tries per request**, the **Changes to try**, the token limit and, for paid providers, the cost limit. The page shows an estimate before you start.
+4. Press **Start practice**. You can keep working. **Stop** ends the practice and keeps the results so far.
+5. Review the results and choose **Apply** if you like the change. **Remove improvements** restores the original instructions and settings.
+
+Changes apply to one provider and model, in every project. Ember can change its guides, extra rules, advice for known errors, final review, preselected tool groups, project overview and the size of tool results. Your permissions, approvals and Ember's safety rules stay locked.
+
+### How practice works
+
+- A hidden editor runs each request in a disposable copy of the project's saved files. Your open project is only read. The copy leaves out Ember's Vault and the results of earlier practice, and is deleted afterwards. Large projects need time and disk space for the copies.
+- Actions inside the copy run without asking, with the window permissions you gave Ember. Actions you set to **Deny** stay denied. Importing outside files, exporting games and generating images are always refused.
+- A chat message starts from the scene at the time of the message, when Ember saved it. Other files are today's versions. Requests that no longer fit the project are skipped. Messages with images or attached files cannot be repeated.
+- Ember runs each request as often as you set in **Tries per request** with each harness. The default is 2. More tries even out lucky and unlucky runs.
+- It holds back a third of the requests, at least one, and never shows them to the model that suggests changes. With a single request there is nothing to hold back, so no test can confirm that a change helps elsewhere. You can still apply it.
+- A change wins when its average score is at least 5 points higher, or equal with 20% fewer tokens. **Apply** also requires that it is not worse on the held-back requests.
+
+### Inspect and play the results
+
+When the whole practice ends, Ember adds everything it made to `Assets/Ember Practice`. Only the [logs](#logs) appear earlier. No run can see the work of another one, and later practice leaves this folder out. Each practice gets a folder with its start time, then one folder per request and run:
+
+```
+Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Current run 1
+Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Suggestion 2 run 1
+```
+
+A run folder holds the final scene and every asset that Ember created or changed, such as scripts, materials, shaders and prefabs. Open its scene from the Library to inspect and play it.
+
+- The files are separate copies with their own IDs. Your own assets never change.
+- Scripts of a run are in their own namespace, such as `Practice20261224213005.Request5.Current.Run1`, because several runs often create the same class. Scripts that do not compile are saved as `.cs.txt`, so they cannot stop your project from compiling.
+- If Ember changed one of your scripts, the folder also holds copies of your other scripts. Scripts that refer to each other keep working together.
+- Runs that changed nothing, failed or were stopped before they finished have no folder. After **Stop**, or when you close the editor, the finished runs are still saved.
+- Delete `Ember Practice` or any folder in it when you no longer need it. Games you export include its scripts.
+
+### Logs
+
+Every run has a log in the same place, such as `Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Current run 1 log.md`. Open a request in the results and choose **Log** under a run to read it in the Code Editor's **Preview**.
+
+- Ember saves the log as soon as the run ends, also when the run failed or changed nothing. It adds the AI evaluator's score a moment later. If a failed run is repeated, the new log replaces the old one.
+- It holds the request, time, tokens, scores with their reasons, problems, changes, every action with its result, and the answer. Long texts are shortened. Texts that may contain a password or key are withheld.
+- Other runs never see the logs.
+
+### Scores
+
+Scores go from 0 to 100. Each run can have two, and both show their reason:
+
+- **Automatic checks**: the engine measures the result. The score is the share of checks that passed. Only the bundled tasks have automatic checks.
+- **AI evaluator**: the model you chose for scoring judges every run and must explain its score. It does not know which harness produced the result and does not see the automatic score. A run with a recorded problem, such as failed compilation, a failed Play check or an unfinished task, gets 40 at most.
+
+The ranking uses the average of both, or the AI's score when there are no automatic checks. When the AI gives no valid score and reason after three attempts, the run does not count until you enter a score. **Problems during the run** lists what the engine recorded as failed or unfinished at the end.
+
+Open a request in the results to see its runs. Change the score if you disagree. The log keeps the original scores. Your score always replaces both and the ranking updates immediately. If another change becomes the best one, use **Test on held-back requests** before applying it.
+
+Fewer than 12 requests, or fewer than 3 of your own, show **Low confidence**. The bundled tasks alone say little about your project.
+
+### Cost and privacy
+
+- Practice can use millions of tokens. It counts in [project usage](#project-usage). Ember keeps enough of the limit for the final test and stops when the rest is used. Two runs at once can go slightly over the limit.
+- The cost limit needs known prices. Without them only the token limit applies.
+- Chat messages, results and project files go to the chosen providers. Ember warns you when a chosen chat used a different one.
+- Closing the editor ends the practice. It cannot be resumed.
+- If the project has `AGENTS.md`, review it under Project Settings before you start.
+
+Applied changes are stored in `ember-harness.json` in Ember's preferences. Starting scenes are stored in the `Scenes` folder of Ember's Vault.
+
 ## Shaders, materials and lights
 
 Ask Ember to inspect a shader before editing its material. For example, "Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light."
 
 - `shaders` lists available shaders. Pass `shader` to read property names, types, defaults, ranges and compiler diagnostics. For custom HLSL, use `search_docs` for [Shaders](../Assets/Shaders.md) and `create_shader` for a new file under Assets.
-- `create_material` creates a writable asset. Use `bind_asset` with component `material` to assign it. Use `material` with an object or asset path to inspect or edit shared values. A property map such as `{"color":[0.1,0.3,1,0.4],"albedo":"white"}` works with Lightsteam/Lit. Set `blend` to `Alpha` and `depthWrite` to false for glass. Use `reset` for named properties or `resetState` for render state.
-- Create an object of kind `light` or add the light component. Use `light` for type, color, intensity, range and spot angles. Use `scene_lighting` for ambient RGB.
+- `create_material` creates a writable asset. Use `bind_asset` with component `material` to assign it. Use `material` with a node or asset path to inspect or edit shared values. A property map such as `{"color":[0.1,0.3,1,0.4],"albedo":"white"}` works with Lightsteam/Lit. Set `blend` to `Alpha` and `depthWrite` to false for glass. Use `reset` for named properties or `resetState` for render state.
+- Create a node of kind `light` or add the light component. Use `light` for type, color, intensity, range and spot angles. Use `scene_lighting` for ambient RGB.
 
-Package materials are read-only. Changes to a shared asset affect every renderer using it. For changes limited to one object during Play, ask for a script using [MeshRenderer.Material](../API/MeshRenderer.md#material).
+Package materials are read-only. Changes to a shared asset affect every renderer using it. For changes limited to one node during Play, ask for a script using [MeshRenderer.Material](../API/MeshRenderer.md#material).
 
 ## Repeated scene edits
 
@@ -136,7 +224,7 @@ For example, the following loop moves 100 existing cubes named `Cube_0` through 
     {"for":"i","count":100,"steps":[
       {"let":"angle","value":{"*":[{"Tau":[]},{"/":["$i",100]}]}},
       {"let":"point","value":[{"*":[32,{"Cos":["$angle"]}]},0,{"*":[32,{"Sin":["$angle"]}]}]},
-      {"action":"transform","args":{"object":{"concat":["Cube_","$i"]},"position":"$point"}}
+      {"action":"transform","args":{"node":{"concat":["Cube_","$i"]},"position":"$point"}}
     ]}
   ]
 }
@@ -153,7 +241,9 @@ Unknown functions, invalid dimensions, division by zero and nonfinite math resul
 
 ## Multi-step tasks
 
-Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Ember manages one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. Current work and approval requests appear above the composer.
+Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Ember manages one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker.
+
+Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions between Ember’s messages in the order they happened. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately between messages. **Conversation** keeps messages, milestones and unresolved problems visible. Current work and approval requests appear above the composer.
 
 Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows, including in **Text only** mode. See [Context usage](#context-usage). The full transcript remains in the project.
 
@@ -217,11 +307,11 @@ Ember works on the same authored scene you see. It can read tools and inspect pa
 
 You can switch scenes during work. Follow the normal Save, Discard or Cancel prompt. Discard cancels pending operations on the discarded scene. When you leave a saved scene, **Working in** identifies the scene Ember retained. Reopen it to see the same work in progress. Ember requests any required save approval before releasing the scene. If it cannot save, reopen that scene to review the changes.
 
-Ordinary follow-ups steer the current task. A clear request for your new scene waits until the previous work finishes. Use **Return queued message to draft** to change it. “This object” refers to the selection at send time. Shared edits wait during your Play session or prefab editing.
+Ordinary follow-ups steer the current task. A clear request for your new scene waits until the previous work finishes. Use **Return queued message to draft** to change it. “This node” refers to the selection at send time. Shared edits wait during your Play session or prefab editing.
 
 **Automatically compile Ember script changes** in **Configuration → Ember → General** is off by default. When enabled, saving a C# script through Ember checks the current buffers in an isolated process. To attach a new behaviour, use **Compile Scripts** or let Ember **Compile and load scripts into the editor**. Automatic checks never grant this approval. Implicit checks on save run only when isolated C# compilation is set to **Automatic**. Background builds package saved scenes and published scripts without launching the exported game.
 
-Background Play runs scripts against a private copy of the authored objects and current C# buffers. It advances a bounded number of frames with synthetic input. Pointer coordinates use the top left of the configured Game resolution. The simulation uses project layer names and physics settings. It moves [rigid bodies](../API/Rigidbody.md), joints and characters and supports [physics queries](../API/Physics.md) against every collider. Results describe script state and messages. Ember checks its own simulation even when Game is visible. Its preview combines simulated transforms, authored meshes and materials, and recorded Game drawings. Interactive handles are omitted. Ember can also inspect the live Game view without taking control. The worker does not load GPU resources or switch scenes. Raycasts against renderer meshes, [prefab](Prefabs.md) asset loading, primitive creation and runtime material changes require the full editor Play session or exported game. If isolation is unavailable, the check stops. Stop cancels the worker and keeps completed edits.
+Background Play runs scripts against a private copy of the authored nodes and current C# buffers. It advances a bounded number of frames with synthetic input. Pointer coordinates use the top left of the configured Game resolution. The simulation uses project layer names and physics settings. It moves [rigid bodies](../API/Rigidbody.md), joints and characters and supports [physics queries](../API/Physics.md) against every collider. Results describe script state and messages. Ember checks its own simulation even when Game is visible. Its preview combines simulated transforms, authored meshes and materials, and recorded Game drawings. Interactive handles are omitted. Ember can also inspect the live Game view without taking control. The worker does not load GPU resources or switch scenes. Raycasts against renderer meshes, [prefab](Prefabs.md) asset loading, primitive creation and runtime material changes require the full editor Play session or exported game. If isolation is unavailable, the check stops. Stop cancels the worker and keeps completed edits.
 
 ### Gameplay checks
 
@@ -233,7 +323,7 @@ With Auto-testing enabled, try “Hold D for 30 frames and check that Player mov
 
 - **Passed** means every requested measurement matched and the run reported no script errors.
 - **Failed** means a value missed its target or a script reported an error. Ember can use the result to fix the game and repeat the check within the existing request limit and permissions.
-- **Unverified** means the test could not establish the result. For example, an object may lack a transform, or the scene may have changed during Play. A skipped check supplies no evidence.
+- **Unverified** means the test could not establish the result. For example, a node may lack a transform, or the scene may have changed during Play. A skipped check supplies no evidence.
 
 Each Play, Tick or Resume command can check up to 12 conditions over 1–600 frames. Ember can test existence, activity including parents, and world position. Movement is the difference between the starting and ending positions for that command, in metres. A round trip can end with zero displacement. To check a jump, ask for a measurement in midair and another after landing.
 

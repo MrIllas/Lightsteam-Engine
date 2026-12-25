@@ -2,10 +2,13 @@
 #include "EmberUsagePanel.h"
 #include "EditorTheme.h"
 #include "EmberChat.h"
+#include "EmberProtocol.h"
 #include "ModuleAI.h"
 #include <ImGui/imgui_internal.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <format>
 
 using namespace Ember;
@@ -15,6 +18,140 @@ namespace
 	constexpr size_t namedModels = EditorTheme::SeriesColors - 1; // The rest share the "Other" color.
 	constexpr int maxBars = 60;
 	constexpr float segmentGap = 2;
+
+	const char* ManageUrl(Provider provider)
+	{
+		switch (provider)
+		{
+			case Provider::OpenCode: return "https://opencode.ai/console";
+			case Provider::OpenAI: return "https://platform.openai.com/usage";
+			case Provider::Anthropic: return "https://platform.claude.com/spending/billing";
+			case Provider::DeepSeek: return "https://platform.deepseek.com/usage";
+			case Provider::Ollama: return "https://ollama.com/settings";
+			default: return nullptr;
+		}
+	}
+
+	std::string ResetCountdown(std::chrono::sys_seconds reset, std::chrono::sys_seconds now)
+	{
+		using namespace std::chrono;
+		if (reset <= now)
+		{
+			return "Reset due";
+		}
+		const auto minutesLeft = duration_cast<minutes>(reset - now).count();
+		const auto hoursLeft = minutesLeft / 60;
+		if (hoursLeft >= 24)
+		{
+			return std::format("Resets in {}d {}h", hoursLeft / 24, hoursLeft % 24);
+		}
+		if (hoursLeft > 0)
+		{
+			return std::format("Resets in {}h {}m", hoursLeft, minutesLeft % 60);
+		}
+		if (minutesLeft > 0)
+		{
+			return std::format("Resets in {}m", minutesLeft);
+		}
+		return "Resets in <1m";
+	}
+
+	void DrawPlanHeader(const PlanUsage& plan)
+	{
+		const float left = ImGui::GetCursorPosX();
+		const float right = left + ImGui::GetContentRegionAvail().x;
+		const float buttonWidth = ImGui::CalcTextSize("Manage").x + 2 * ImGui::GetStyle().FramePadding.x;
+		const float gap = ImGui::GetStyle().ItemSpacing.x;
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted(plan.name.c_str());
+		std::string date;
+		if (plan.renewsAt || plan.resetsAt)
+		{
+			const auto time = plan.renewsAt ? *plan.renewsAt : *plan.resetsAt;
+			const auto stamp = std::chrono::system_clock::to_time_t(time);
+			std::tm local{};
+			char formatted[48]{};
+			if (localtime_s(&local, &stamp) == 0 && std::strftime(formatted, sizeof(formatted), "%b %d, %Y", &local))
+			{
+				date = plan.renewsAt ? "Renews " : "Resets ";
+				date += formatted;
+			}
+		}
+		const float nameEnd = left + ImGui::CalcTextSize(plan.name.c_str()).x;
+		const bool inlineDate = nameEnd + 2 * gap + ImGui::CalcTextSize(date.c_str()).x < right - buttonWidth;
+		if (!date.empty() && inlineDate)
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", date.c_str());
+		}
+		if (const auto url = ManageUrl(plan.provider))
+		{
+			if (nameEnd + gap < right - buttonWidth)
+			{
+				ImGui::SameLine(right - buttonWidth);
+			}
+			if (ImGui::Button("Manage"))
+			{
+				SDL_OpenURL(url);
+			}
+			ImGui::SetItemTooltip("Open %s in your browser", url);
+		}
+		if (!date.empty() && !inlineDate)
+		{
+			ImGui::TextDisabled("%s", date.c_str());
+		}
+	}
+
+	void DrawPlanMeter(const PlanMeter& meter, std::chrono::sys_seconds now)
+	{
+		const float font = ImGui::GetFontSize();
+		const float width = ImGui::GetContentRegionAvail().x;
+		const float left = ImGui::GetCursorPosX();
+		const float top = ImGui::GetCursorPosY();
+		const float labelWidth = ImMax(10 * font, ImGui::CalcTextSize(meter.label.c_str()).x + font);
+		std::string value = meter.value;
+		if (meter.percent)
+		{
+			value = std::format("{}% used", *meter.percent);
+		}
+		else if (value.empty())
+		{
+			value = meter.limited ? "Limit reached" : "Unavailable";
+		}
+		const float valueWidth = ImGui::CalcTextSize(value.c_str()).x;
+		const float barWidth = width - labelWidth - ImMax(7 * font, valueWidth + font);
+		const bool stacked = barWidth < 4 * font;
+		ImGui::BeginGroup();
+		ImGui::TextUnformatted(meter.label.c_str());
+		if (meter.resetsAt)
+		{
+			ImGui::TextDisabled("%s", ResetCountdown(*meter.resetsAt, now).c_str());
+		}
+		ImGui::EndGroup();
+		const float height = ImGui::GetItemRectSize().y;
+		const float bottom = ImGui::GetCursorPosY();
+		if (width >= ImGui::CalcTextSize(meter.label.c_str()).x + font + valueWidth)
+		{
+			ImGui::SetCursorPos({left + width - valueWidth, top + (stacked ? 0 : (height - font) * .5f)});
+		}
+		ImGui::TextUnformatted(value.c_str());
+		ImGui::SetCursorPosY(ImMax(bottom, ImGui::GetCursorPosY()));
+		if (meter.percent)
+		{
+			const float thickness = ImMax(4.f, font * .55f);
+			const float end = ImGui::GetCursorPosY();
+			if (!stacked)
+			{
+				ImGui::SetCursorPos({left + labelWidth, top + (height - thickness) * .5f});
+			}
+			const auto color = meter.limited ? EditorTheme::Warning : ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
+			ImGui::PushStyleColor(ImGuiCol_PlotHistogram, color);
+			ImGui::PushStyleColor(ImGuiCol_FrameBg, ImGui::GetColorU32(ImGuiCol_Text, .24f));
+			ImGui::ProgressBar(*meter.percent / 100.f, {stacked ? -1.f : barWidth, thickness}, "");
+			ImGui::PopStyleColor(2);
+			ImGui::SetCursorPosY(ImMax(end, ImGui::GetCursorPosY()));
+		}
+	}
 
 	struct Row
 	{
@@ -397,8 +534,115 @@ void EmberUsagePanel::DrawRange()
 	ImGui::RadioButton("Total", &range, 0);
 }
 
-void EmberUsagePanel::Draw(const ModuleAI& ai)
+EmberUsagePanel::~EmberUsagePanel()
 {
+	if (planRequest)
+	{
+		planRequest->Cancel();
+	}
+}
+
+void EmberUsagePanel::DrawPlanCard(const PlanUsage& plan)
+{
+	const float font = ImGui::GetFontSize();
+	const auto background = ImLerp(ImGui::GetStyleColorVec4(ImGuiCol_WindowBg), ImGui::GetStyleColorVec4(ImGuiCol_Text), .06f);
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, background);
+	ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, font * .65f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {font, font});
+	if (ImGui::BeginChild("##planUsage", {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+	{
+		DrawPlanHeader(plan);
+		const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+		for (const auto& meter : plan.meters)
+		{
+			ImGui::Dummy({0, font * .45f});
+			DrawPlanMeter(meter, now);
+		}
+		ImGui::Dummy({0, 0});
+	}
+	ImGui::EndChild();
+	ImGui::PopStyleVar(2);
+	ImGui::PopStyleColor();
+}
+
+void EmberUsagePanel::DrawPlanUsage(ModuleAI& ai)
+{
+	const auto* profile = ai.Active();
+	const int frame = ImGui::GetFrameCount();
+	const bool opened = frame > lastFrame + 1;
+	lastFrame = frame;
+	if (!profile || profile->id != planProfile || !ai.IsEnabled() || !profile->hasKey || opened)
+	{
+		if (planRequest)
+		{
+			planRequest->Cancel();
+			planRequest.reset();
+		}
+		snapshot.reset();
+		planProfile = profile ? profile->id : "";
+	}
+	if (!profile || (!ManageUrl(profile->provider) && !PlanUsagePath(profile->provider)))
+	{
+		return;
+	}
+	if (!PlanUsagePath(profile->provider))
+	{
+		DrawPlanCard({profile->provider, ProviderName(profile->provider)});
+		ImGui::TextWrapped("Open Manage to check plan usage. This connection does not report subscription limits.");
+		return;
+	}
+	if (!ai.IsEnabled() || !profile->hasKey)
+	{
+		ImGui::TextWrapped("Enable Ember and save a %s API key to see account usage.", ProviderName(profile->provider));
+		return;
+	}
+
+	const double now = ImGui::GetTime();
+	if (!planRequest || (planRequest->Done() && now >= nextRefresh))
+	{
+		if (planRequest)
+		{
+			snapshot = planRequest->GetResult().planUsage;
+		}
+		planRequest = ai.FetchPlanUsage(*profile);
+		nextRefresh = now + 60;
+	}
+	if (!planRequest->Done())
+	{
+		if (snapshot)
+		{
+			DrawPlanCard(*snapshot);
+		}
+		else
+		{
+			ImGui::TextDisabled("Checking %s usage...", ProviderName(profile->provider));
+		}
+		return;
+	}
+	const auto& result = planRequest->GetResult();
+	snapshot.reset();
+	if (result.planUsage)
+	{
+		DrawPlanCard(*result.planUsage);
+		ImGui::Spacing();
+		return;
+	}
+	DrawPlanCard({profile->provider, ProviderName(profile->provider)});
+	if (result.openCodeRoute == OpenCodeRoute::NoSubscription)
+	{
+		ImGui::TextWrapped("This API key has no Go subscription.");
+		return;
+	}
+	ImGui::TextWrapped("%s", result.error.c_str());
+	if (ImGui::SmallButton("Retry usage check"))
+	{
+		planRequest.reset();
+	}
+}
+
+void EmberUsagePanel::Draw(ModuleAI& ai)
+{
+	DrawPlanUsage(ai);
 	if (!ai.UsageError().empty())
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);

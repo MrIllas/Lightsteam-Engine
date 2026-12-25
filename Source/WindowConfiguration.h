@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include "WindowSettings.h"
+#include "EmberOptimizerPanel.h"
 #include "EmberSettings.h"
 #include "EmberSkillUI.h"
 #include "EmberUsagePanel.h"
@@ -19,6 +20,7 @@ class WindowConfiguration : public WindowSettings
 public:
 	explicit WindowConfiguration(ModuleAI& ai, bool enabled = false);
 	void OpenEmber() { OpenCategory("General"); }
+	EmberOptimizerPanel optimization;
 	static void DrawFrameLimit(Time& settings);
 
 private:

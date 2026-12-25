@@ -390,7 +390,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		const bool compile = op == "compile" && (!step.args.contains("path") || step.args.value("path", "").ends_with(".cs"));
 		const bool start = op == "play";
 		const bool build = op == "build";
-		if (op == "publish_scripts")
+		const bool containedPublish = op == "publish_scripts" && project.Contained();
+		if (op == "publish_scripts" && !containedPublish)
 		{
 			if (!step.started)
 			{
@@ -467,11 +468,11 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				return true;
 			}
 		}
-		else if (!build && !saving && !compile && !start && op != "pause" && op != "resume" && op != "tick" && op != "game_state") return true;
+		else if (!build && !saving && !compile && !start && !containedPublish && op != "pause" && op != "resume" && op != "tick" && op != "game_state") return true;
 		if (!step.started)
 		{
 			Json command = {{"action", saving ? "compile" : op}, {"args", step.args}};
-			if (start || compile || saving)
+			if (start || compile || saving || containedPublish)
 			{
 				workers->Cancel(id);
 				auto worker = std::make_unique<Worker>();
@@ -536,6 +537,12 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			throw Ember::EditorIssue("Isolated check failed without compiler diagnostics.");
 		}
 		if (saving) output["saved"] = true;
+		if (containedPublish)
+		{
+			const auto published = project.Publish(project.Version(), output);
+			if (!published.ok) throw std::runtime_error(published.Message());
+			output = "Published";
+		}
 		return true;
 	};
 }
@@ -572,9 +579,9 @@ int EmberWorkerMain()
 				if (!files.empty())
 				{
 					reply = Scripts::Invoke({{"tool", "compile"}, {"files", files}, {"output", "out"}});
-					reply.erase("classes");
+					if (action != "publish_scripts") reply.erase("classes");
 				}
-				else reply = {{"ok", true}, {"diagnostics", Data::array()}};
+				else reply = {{"ok", true}, {"diagnostics", Data::array()}, {"classes", Data::object()}};
 				if (action == "play" && reply.at("ok").get<bool>())
 				{
 					PlayerAPI::Configure(request.at("viewport").get<GameConfig>());
@@ -625,7 +632,7 @@ int EmberWorkerMain()
 				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", GameTime::GetGameTimeSinceStart()}, {"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
-					{"objects", Scripts::Snapshot(SceneProperties::Instance()->root)}};
+					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = Data::object();
 				const auto& drawings = Scripts::CaptureGameDrawings();

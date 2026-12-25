@@ -51,6 +51,7 @@ namespace Ember
 		std::vector<Step> operations;
 		bool checkFailed = false;
 		bool userWindow = false;
+		std::chrono::steady_clock::time_point activeSince;
 		bool ChecksGameplay() const;
 		const char* PlayVerdict() const;
 	};
@@ -78,6 +79,7 @@ namespace Ember
 		std::function<std::pair<uint64_t, std::string>()> scene;
 		std::function<void(const Conversation&, const Step&, bool)> record;
 		std::function<std::string()> selection;
+		std::function<std::string()> authoredScene; // The edited scene as JSON.
 		std::function<void(Conversation&, Step&, const Json*)> ownership;
 		std::function<std::optional<size_t>(const Step&)> revision;
 		std::function<ApiSnapshot()> codeApi;
@@ -114,5 +116,8 @@ namespace Ember
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);
 	std::string ApiSignature(const Json& type, const Json& member);
+	// Accept older plans before checking command permissions and arguments.
+	std::string NodeAction(std::string action);
+	void NormalizeNodeArgument(Json& args);
 	void AppendPlan(Plan& plan, const std::vector<ToolCall>& calls, const ToolGroups* selected = nullptr);
 }
