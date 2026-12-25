@@ -2,6 +2,7 @@
 #include "EmberComposer.h"
 #include "ModuleAI.h"
 #include "EmberProtocol.h"
+#include "EditorTheme.h"
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
@@ -68,13 +69,18 @@ float EmberComposer::Height(const std::string& draft, float width, float maxHeig
 
 namespace
 {
-	void Label(const std::string& text, ImVec2 pos, float width, ImGuiCol color)
+	void Label(const std::string& text, ImVec2 pos, float width, ImVec4 color)
 	{
 		if (width <= 0) return;
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(color));
+		ImGui::PushStyleColor(ImGuiCol_Text, color);
 		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, pos + ImVec2(width, ImGui::GetFontSize()),
 			pos.x + width, text.data(), text.data() + text.size(), nullptr);
 		ImGui::PopStyleColor();
+	}
+
+	void Label(const std::string& text, ImVec2 pos, float width, ImGuiCol color)
+	{
+		Label(text, pos, width, ImGui::GetStyleColorVec4(color));
 	}
 
 	bool ChoiceRow(const std::string& id, const std::string& text, bool selected, const std::string& badge = {},
@@ -136,22 +142,27 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 			if (!entireGroup && !matches(id) && !matches(info.name)) return;
 			if (!heading)
 			{
-				if (any) ImGui::Spacing();
+				if (any) ImGui::Separator();
 				heading = any = true;
 				const auto name = ImStricmp(provider.c_str(), profile.name.c_str()) == 0
 					? provider + (Local(profile.provider) ? "" : " Account")
 					: profile.name;
 				const auto refresh = discoveries.find(profile.id);
 				const bool pending = refresh != discoveries.end() && refresh->second.job;
+				const std::string shown = pending ? name + "   Refreshing..." : name;
 				const float room = ImGui::GetContentRegionAvail().x;
 				const auto pos = ImGui::GetCursorScreenPos();
 				ImGui::Dummy({ImMax(1.f, room), ImGui::GetTextLineHeight()});
-				Label(pending ? name + "   Refreshing..." : name, pos, room, ImGuiCol_TextDisabled);
-				ImGui::SetItemTooltip("%s / %s", provider.c_str(), profile.name.c_str());
-				if (refresh != discoveries.end() && !refresh->second.error.empty())
+				Label(shown, pos, room, ImGuiCol_TextDisabled);
+				if (!pending && refresh != discoveries.end() && !refresh->second.error.empty())
 				{
-					ImGui::TextWrapped("%s", refresh->second.error.c_str());
+					const float offset = ImGui::CalcTextSize(shown.c_str()).x;
+					if (offset < room)
+					{
+						Label(" (" + refresh->second.error + ")", pos + ImVec2(offset, 0), room - offset, EditorTheme::Error);
+					}
 				}
+				ImGui::SetItemTooltip("%s / %s", provider.c_str(), profile.name.c_str());
 			}
 			const auto& name = info.name.empty() ? id : info.name;
 			bool selected = choice.id == profile.id && choice.model == id;

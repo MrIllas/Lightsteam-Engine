@@ -76,7 +76,7 @@ namespace Ember
 			{
 				case ERROR_WINHTTP_TIMEOUT: throw std::runtime_error(requestTimeout);
 				case ERROR_WINHTTP_NAME_NOT_RESOLVED: throw std::runtime_error("Cannot resolve the server name. Check the URL and network.");
-				case ERROR_WINHTTP_CANNOT_CONNECT: throw std::runtime_error("Cannot connect. Check the server address, port and availability.");
+				case ERROR_WINHTTP_CANNOT_CONNECT: throw std::runtime_error("Cannot connect");
 				case ERROR_WINHTTP_SECURE_FAILURE: throw std::runtime_error("TLS failed. Check the server certificate and your system clock.");
 				default: throw std::runtime_error("Network request failed (WinHTTP " + std::to_string(error) + ").");
 			}
