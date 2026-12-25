@@ -40,7 +40,7 @@ The speed is in degrees per second and appears as a slider in the [Inspector](..
 
 A frame can have no physics step or up to eight, so never read `GetKeyDown` in `FixedUpdate`. Each callback runs on every object before the next one starts, from the top of the Hierarchy to the bottom.
 
-## Input and movement
+## Input and player movement
 
 Multiply by `Time.DeltaTime` so that the speed does not depend on the frame rate.
 
@@ -99,10 +99,10 @@ Writing the Transform of a body teleports it.
 
 [Debug.Log](../API/Debug.md) writes to the [Console](../Editor/Console.md). Avoid logging in every `Update`.
 
-## Timing and recovery
+## Time and errors
 
 - The engine counts at most 0.1 seconds per frame, so a long pause does not make objects jump.
-- [Time.Scale](../API/Time.md#scale) slows down or speeds up the game.
+- [Time.Scale](../API/Time.md#scale) slows down or speeds up the game, for example for slow motion.
 - **Tick** runs one physics step, one Update and one LateUpdate.
 - If a callback throws an exception, the Console shows it and only that behaviour stops. If an exception occurs while Play starts, Play is cancelled.
 - Call the engine only from callbacks, never from another thread.
@@ -113,6 +113,22 @@ Stop unloads your code. Unsubscribe from events and end your own threads and tas
 
 Scripts run inside the editor without a sandbox. An endless loop freezes the editor, and files that a script changes stay changed after Stop. Only run code you trust.
 
-There is no audio playback, animation or UI toolkit. The [API overview](API-Overview.md) lists everything that exists, so check it before you use a class you know from another engine.
+## Coming from another engine
+
+Many names are the same as in Unity, but not all of them. The [API overview](API-Overview.md) lists everything that exists.
+
+| You know | In Lightsteam |
+| --- | --- |
+| MonoBehaviour | [Behaviour](../API/Behaviour.md). Callbacks are overrides, such as `public override void Update()`. |
+| `Time.timeScale` | [Time.Scale](../API/Time.md#scale) |
+| `SceneManager.LoadScene` | [Scene.Load](../API/Scene.md#load) |
+| `OnGUI` | [OnDrawGameGizmos](Gizmos.md#game-gizmos) for text and simple buttons |
+| Coroutine, timer | Not available. Add up `Time.DeltaTime` in `Update`, or use `Destroy` with a delay. |
+| Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
+| Audio and sound | Not available |
+| Animation | Not available. Move objects from a script. |
+| UI toolkit | Not available |
+| Skybox and shadows | Not available |
+| Multiplayer networking | Not available |
 
 [Inspector fields](../Editor/Inspector.md#inspector-and-saved-data) · [Code Editor](../Editor/Code-Editor.md) · [Gizmos](Gizmos.md)

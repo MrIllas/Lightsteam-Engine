@@ -2,12 +2,14 @@
 
 **View > Scene & Game > Scene** is where you place and move objects. It has its own camera, separate from the game. Your toolbar and gizmo choices are saved for you in each project. In a narrow panel, tools move into **More Scene tools**.
 
-## Camera controls
+## Camera shortcuts
+
+These keyboard and mouse shortcuts move the Scene camera.
 
 | Input | Action |
 | --- | --- |
 | Hold right mouse button | Look around |
-| … with W, A, S, D | Fly |
+| … with W, A, S, D (WASD) | Fly |
 | … with E, Q | Rise, descend |
 | … with Left Shift | Fly faster |
 | Alt + right mouse button | Orbit the selection |
@@ -22,7 +24,7 @@ The cube in the top right shows the direction. Click an axis to look along it, d
 
 Click a mesh or icon to select it, **Ctrl+click** to add or remove one, and click an empty area to clear the selection. Drop a model or [prefab](Prefabs.md) from the Library to place it.
 
-| Shortcut | Action |
+| Keyboard shortcut | Action |
 | --- | --- |
 | W, E, R | Move, Rotate, Scale |
 | Z | Switch Center and Pivot |

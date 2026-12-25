@@ -7,7 +7,7 @@
 | Page | Settings |
 | --- | --- |
 | **Editor** | **Undo / Redo history length** (see [History](History.md)) and the theme: Lightsteam Ember, Light, Dark or Classic |
-| **Application** | Frame rate limit from 1 to 240, with graphs of frame rate and frame time |
+| **Application** | Frame rate limit (FPS) from 1 to 240, with graphs of frame rate and frame time |
 | **Native Window** | Brightness, fullscreen, borderless and resizable |
 | **Rendering** | VSync. While it is on, it wins over the frame rate limit. |
 

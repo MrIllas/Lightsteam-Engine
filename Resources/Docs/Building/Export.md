@@ -1,6 +1,6 @@
 # Building a Windows game
 
-An export is a folder with your game that runs on any Windows x64 computer with a Vulkan 1.3 graphics driver. Players need neither Lightsteam nor .NET.
+To publish or share your game, export it. An export is a folder with your game that runs on any Windows x64 computer with a Vulkan 1.3 graphics driver. Players need neither Lightsteam nor .NET.
 
 ## Export
 

@@ -57,6 +57,8 @@ The editor reads the manual, so its pages follow a few rules:
 - Links are relative and stay inside `Resources/Docs`. Check links to a heading when you rename it.
 - `Source/WindowDocs.cpp` links to some pages by path. Update it when you move a page.
 
+People find pages by searching. A result must contain every word they typed in one section, and the search knows no synonyms. Use the everyday word beside the technical one, for example “magenta or pink”, and make headings say what the reader wants to do.
+
 Use short sentences and address the reader as “you”. Compile the code samples.
 
 ## Reporting problems

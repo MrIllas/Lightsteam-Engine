@@ -7,6 +7,8 @@ Moves its object with physics. Every collider on the object, and on children wit
 
 Physics runs in fixed steps, 60 times per second. Apply forces in [FixedUpdate](Behaviour.md#fixedupdate). Writing the [Transform](Transform.md) of a body, or of one of its parents, teleports it. A teleported body does not push what is in between.
 
+A setting outside its limits throws `InvalidOperationException`. So do the methods and velocity changes while you edit, because bodies only move during Play. NaN or infinity throws `ArgumentException`.
+
 ## Example
 
 Inside a behaviour callback with `using Lightsteam;` in the file.
@@ -21,19 +23,19 @@ body.AddForce(Vector3.Up * 20, ForceMode.Impulse);
 
 `float Mass { get; set; }`
 
-Kilograms. Greater than zero. Defaults to 1. The size and shape of the colliders decide how hard the body is to turn.
+Kilograms, from 0.0001 to 1,000,000,000. Defaults to 1. The size and shape of the colliders decide how hard the body is to turn.
 
 ## LinearDamping
 
 `float LinearDamping { get; set; }`
 
-How quickly the body loses speed. Defaults to 0.
+How quickly the body loses speed, from 0 to 1,000. Defaults to 0.
 
 ## AngularDamping
 
 `float AngularDamping { get; set; }`
 
-How quickly the body stops turning. Defaults to 0.05.
+How quickly the body stops turning, from 0 to 1,000. Defaults to 0.05.
 
 ## UseGravity
 
@@ -63,19 +65,19 @@ Stops a fast body from passing through thin colliders. It costs more, so use it 
 
 `RigidbodyConstraints Constraints { get; set; }`
 
-World axes that the body cannot move along or turn around. See [RigidbodyConstraints](RigidbodyConstraints.md).
+World axes that the body cannot move along or turn around. See [RigidbodyConstraints](RigidbodyConstraints.md). Defaults to None.
 
 ## Velocity
 
 `Vector3 Velocity { get; set; }`
 
-Metres per second in world space. [Instantiate](Behaviour.md#instantiate) copies the current velocity. In Edit mode this is zero.
+Metres per second in world space. [Instantiate](Behaviour.md#instantiate) copies the current velocity. In Edit mode this is zero. Setting it has no effect on a kinematic body.
 
 ## AngularVelocity
 
 `Vector3 AngularVelocity { get; set; }`
 
-Degrees per second around the world axes.
+Degrees per second around the world axes. Setting it has no effect on a kinematic body.
 
 ## WorldCenterOfMass
 
@@ -111,13 +113,13 @@ Pushes the body at a world position, which can also turn it.
 
 `void MovePosition(Vector3 position)`
 
-Moves a kinematic body to a world position during the next physics step. It pushes the bodies on its way.
+Moves a kinematic body to a world position during the next physics step. It pushes the bodies on its way. A body that is not kinematic teleports there instead.
 
 ## MoveRotation
 
 `void MoveRotation(Quaternion rotation)`
 
-Turns a kinematic body to a world rotation during the next physics step.
+Turns a kinematic body to a world rotation during the next physics step. A body that is not kinematic turns there at once. An all-zero rotation throws `ArgumentException`.
 
 ## Sleep
 

@@ -26,7 +26,7 @@ Drop an object on another one to make it a child. Drop it between rows to change
 
 To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube icon marks prefab instances.
 
-## Shortcuts
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -37,7 +37,7 @@ To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube 
 | F2 | Rename |
 | Ctrl+D | Duplicate. The copy gets the next number. |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste below the selected object |
-| Ctrl+G, Ctrl+Shift+G | Group in a folder, dissolve a folder |
+| Ctrl+G, Ctrl+Shift+G | Group objects in a folder, dissolve a folder |
 | Delete | Delete the selection |
 
 Drag from an empty area to select rows with a box. The double arrows expand or collapse the whole tree. In a narrow panel they are in the filter menu.
@@ -49,7 +49,7 @@ A folder keeps the list tidy and has no effect on the game. It does not change p
 - Choose **Create Folder**, or select objects with the same parent and press **Ctrl+G**. Folders can be nested.
 - Selecting a folder selects its contents.
 - **Delete** on a folder removes only the folder. **Delete Folder and Contents** removes everything.
-- **Folder Color** changes the tint. **Save Color** adds the color to the palette of the project.
+- **Folder Color** changes the tint of the folder. **Save Color** adds the color to the palette of the project.
 
 Folders are saved with the scene or prefab and left out of exported games.
 

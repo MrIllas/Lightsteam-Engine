@@ -31,7 +31,7 @@ Limits the joint to ConeAngle. Defaults to false.
 
 `float ConeAngle { get; set; }`
 
-The largest angle between the axis and its starting direction, from 0 to 180 degrees.
+The largest angle between the axis and its starting direction, from 0 to 180 degrees. Defaults to 45.
 
 ## See also
 

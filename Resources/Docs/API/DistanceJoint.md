@@ -19,31 +19,31 @@ rope.MaxDistance = 3;
 
 `Vector3 ConnectedAnchor { get; set; }`
 
-A local position on the connected object, or a world position when nothing is connected.
+A local position on the connected object, or a world position when nothing is connected. Defaults to zero.
 
 ## MinDistance
 
 `float MinDistance { get; set; }`
 
-Metres. Cannot be larger than MaxDistance.
+The shortest allowed distance in metres. Zero or more, and not larger than MaxDistance. Defaults to 0.
 
 ## MaxDistance
 
 `float MaxDistance { get; set; }`
 
-Metres. Cannot be smaller than MinDistance.
+The longest allowed distance in metres. It cannot be smaller than MinDistance, so set MaxDistance first when you raise both. Defaults to 1.
 
 ## SpringFrequency
 
 `float SpringFrequency { get; set; }`
 
-How fast the joint swings back when it leaves the limits, in hertz. Zero keeps the limits rigid and is the default.
+How fast the joint swings back when it leaves the limits, from 0 to 1,000 hertz. Zero keeps the limits rigid and is the default.
 
 ## SpringDamping
 
 `float SpringDamping { get; set; }`
 
-Zero keeps swinging. One stops without swinging. Defaults to 0.5.
+From 0 to 1,000. Zero keeps swinging. One stops without swinging. Defaults to 0.5.
 
 ## See also
 

@@ -65,4 +65,16 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 | [Usage](../API/UsageAttribute.md) | Help text in the API tab |
 | [Debug](../API/Debug.md) | Console messages and debug lines |
 
+## Errors
+
+A call that cannot work throws an exception. The Console shows its message and [the behaviour stops](Behaviours.md#time-and-errors), unless your code catches it. A refused value leaves the old one unchanged.
+
+| Exception | Reason |
+| --- | --- |
+| `InvalidOperationException` | The engine refuses the call. For example, a value is outside its limits, a component is missing, or the call comes from another thread. |
+| `ArgumentException` | An argument is unusable, such as NaN or infinity. `ArgumentNullException` and `ArgumentOutOfRangeException` are more exact forms of it. |
+| `ObjectDisposedException` | The object or component no longer exists. Check `IsValid` before you use a stored reference. |
+
+A search that finds nothing does not throw. It returns null, false or an empty array.
+
 [C# behaviours](Behaviours.md) · [Your first project](../Getting-started/First-Project.md)

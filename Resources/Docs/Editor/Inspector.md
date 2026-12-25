@@ -35,7 +35,7 @@ A mesh collider follows the mesh of the object. Use the **Layer** of the object 
 
 The scene uses metres, kilograms and seconds. A new cube is one metre wide.
 
-- **Add Component > Physics > Rigidbody** lets physics move the object. Its children's colliders move with it, unless a child has its own Rigidbody. **Kinematic** is for objects that only scripts move, such as platforms. **Freeze position** and **Freeze rotation** lock world axes. **Continuous collision** is for fast, small objects. See [Rigidbody](../API/Rigidbody.md).
+- **Add Component > Physics > Rigidbody** lets physics move the object. Its children's colliders move with it, unless a child has its own Rigidbody. **Kinematic** is for objects that only scripts move, such as a moving platform. **Freeze position** and **Freeze rotation** lock world axes. **Continuous collision** is for fast, small objects. See [Rigidbody](../API/Rigidbody.md).
 - **Add Component > Physics > Character Controller** adds a capsule that a script moves. See [CharacterController](../API/CharacterController.md).
 - **Add Component > Joints** connects the object to another one, or to the world when **Connected to** is empty. Drop an object from the Hierarchy there. Choose a [fixed](../API/FixedJoint.md), [hinge](../API/HingeJoint.md), [slider](../API/SliderJoint.md), [distance](../API/DistanceJoint.md) or [ball](../API/BallJoint.md) joint. A joint adds a missing Rigidbody.
 

@@ -2,14 +2,16 @@
 
 Open the [Console](../Editor/Console.md) and turn on its **Engine** button, because engine messages start hidden. Look for the first error. Later ones are often a result of it.
 
-## Game view is empty
+## The Game view is empty or black
+
+A gray or black screen usually means that no camera sees anything.
 
 - **No Main Camera set!** Choose one under **Configuration > Diagnostics > Game**. The camera, its object and all parents must be active.
 - The object may be outside the picture. Select the camera, find a good view in Scene and press **G**.
 - Check that the object has a mesh and a material and is active.
 - Check the near and far clipping planes of the camera.
 
-## An object is magenta
+## An object is magenta or pink
 
 Its shader is missing or has never compiled. Open the shader and look for the error in the Console. If the shader was deleted, choose another one in the material.
 
@@ -29,6 +31,8 @@ Turn on **Linear data (normal maps, masks)** for normal maps and masks in the [L
 
 ## Objects fall through or do not collide
 
+If an object falls through the floor, check these points:
+
 - Both objects need a collider, and at least one needs a [Rigidbody](../API/Rigidbody.md) or a [CharacterController](../API/CharacterController.md).
 - Check **Is Trigger** and the [layer collisions](../Editor/Project-Settings.md#physics).
 - Turn on **Continuous collision** for fast, small objects.
@@ -38,7 +42,7 @@ Turn on **Linear data (normal maps, masks)** for normal maps and masks in the [L
 
 It needs an enabled collider that is not on layer 2. A ray that starts inside a box, sphere or capsule ignores that shape. See [Physics](../API/Physics.md#query-options).
 
-## A script is missing or old
+## A script is not working, missing or old
 
 - Save all files and check **Code Editor > Problems**. One error stops every new script from loading.
 - Code compiled during Play applies on the next Play.
@@ -59,7 +63,7 @@ If the game works in the editor but not after the export, an asset that a script
 
 ## The editor does not start
 
-Update the graphics driver. Lightsteam needs Vulkan 1.3 and a processor with SSE4.2.
+Check the [system requirements](../Getting-started/Overview.md#system-requirements) and update the graphics driver.
 
 ## Ember does not answer
 

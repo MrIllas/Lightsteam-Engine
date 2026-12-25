@@ -75,6 +75,8 @@ The manual is part of the editor under **Help > Docs**, or press **F1** in any w
 
 ### For working on the engine
 
+Start at the [engine documentation index](docs/README.md), or go straight to a page:
+
 - [Architecture](docs/Architecture.md): modules, data and the frame
 - [Building the engine](docs/Building.md)
 - [Rendering](docs/Vulkan.md), [scripting](docs/Scripting.md), [game export](docs/BuildingGames.md) and [Ember](docs/Ember.md) internals

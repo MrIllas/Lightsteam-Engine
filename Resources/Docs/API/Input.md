@@ -30,7 +30,7 @@ Pointer displacement for the frame. Use this for relative motion when [Cursor.Lo
 
 `static float Wheel { get; }`
 
-Signed mouse wheel movement for the frame.
+Mouse wheel movement for the frame. Positive when the wheel turns away from the user, zero when it does not move.
 
 ## GetKey
 

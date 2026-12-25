@@ -26,7 +26,7 @@ A material can override three settings of its shader:
 - **Cull** decides which side of the triangles is hidden. See [CullMode](../API/CullMode.md).
 - **Depth write** decides whether the surface hides what is drawn behind it later.
 
-For glass, use Alpha blending, turn off depth writes and lower the alpha of the color.
+For transparency, such as glass, use Alpha blending, turn off depth writes and lower the alpha of the color.
 
 ## Scripts
 

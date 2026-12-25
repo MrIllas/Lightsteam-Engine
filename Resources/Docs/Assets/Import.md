@@ -2,7 +2,7 @@
 
 Drop files from Windows Explorer onto the editor to copy them into the folder that is open in [Library](../Editor/Library.md). You can also place files in `Assets` yourself. The editor imports them and shows the result in the Library.
 
-## Supported files
+## Supported file formats
 
 | Type | Drop onto the editor | Also imported from `Assets` |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 | Scripts and shaders | `.cs`, `.shader`, `.lss` | |
 | Documents | `.md`, `.markdown`, `.txt`, `.json` | |
 
-- JPEG is not supported. Convert the image to PNG.
+- JPEG (`.jpg`) is not supported. Convert the image to PNG.
 - Animations in a model are not imported. Lightsteam has no animation player.
 - A document is not copied when a file with the same name already exists.
 
@@ -19,7 +19,7 @@ Each imported file gets a `.meta` file with its ID. Keep the two together.
 
 ## Model size
 
-One unit is one metre. The importer reads the unit stored in the file and converts the model. A cube modeled as 100 centimetres is one metre wide in the scene. If a model appears 100 times too large or too small, correct the unit or scale in the export settings of your modeling tool and import it again.
+One unit is one metre. The importer reads the unit stored in the file and converts the model. A cube modeled as 100 centimetres is one metre wide in the scene. If a model is too big or too small, often by 100 times, correct the unit or scale in the export settings of your modeling tool and import it again.
 
 ## Using models
 

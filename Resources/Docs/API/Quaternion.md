@@ -53,7 +53,7 @@ Leaves points and orientations unchanged.
 
 `static Quaternion AngleAxis(float degrees, Vector3 axis)`
 
-Returns a rotation by degrees around the normalized axis. Supply a nonzero axis.
+Returns a rotation by degrees around the normalized axis. A zero axis returns the identity rotation.
 
 ## Euler
 

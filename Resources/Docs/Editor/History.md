@@ -2,7 +2,7 @@
 
 **View > Development > History** undoes changes, shows what happened in the project and restores deleted assets.
 
-## Manual operations
+## Undo and redo
 
 **Ctrl+Z** undoes and **Ctrl+Y** redoes. The **Edit** menu names the next step, and **Undo / Redo** shows your place in the list. A drag counts as one step. A new edit after undo clears the steps you could redo.
 

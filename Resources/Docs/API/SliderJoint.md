@@ -35,13 +35,13 @@ Keeps the distance between MinDistance and MaxDistance. Defaults to false.
 
 `float MinDistance { get; set; }`
 
-Zero or less.
+The farthest position against the axis, in metres. Zero or less. Applies when `UseLimits` is true. Defaults to -1.
 
 ## MaxDistance
 
 `float MaxDistance { get; set; }`
 
-Zero or more.
+The farthest position along the axis, in metres. Zero or more. Applies when `UseLimits` is true. Defaults to 1.
 
 ## UseMotor
 
@@ -53,13 +53,13 @@ Moves the joint at MotorSpeed. Defaults to false.
 
 `float MotorSpeed { get; set; }`
 
-Metres per second. A negative speed moves the other way.
+Metres per second. A negative speed moves the other way. Defaults to 1.
 
 ## MotorForce
 
 `float MotorForce { get; set; }`
 
-The largest force of the motor, in newtons.
+The largest force of the motor, in newtons. Zero or more. Defaults to 100.
 
 ## See also
 

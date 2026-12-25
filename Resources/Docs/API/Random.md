@@ -37,7 +37,7 @@ Returns a position sampled uniformly by volume within a sphere of radius one cen
 
 `static float Range(float min, float max)`
 
-The integer overload includes `min` and excludes `max`. Equal bounds return `min`. Use `min <= max`. The float overload linearly interpolates from `min` to `max` using `Value`.
+The integer overload includes `min` and excludes `max`. Equal bounds return `min`. A `min` above `max` throws `ArgumentOutOfRangeException`. The float overload linearly interpolates from `min` to `max` using `Value`.
 
 ## See also
 

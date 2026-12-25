@@ -43,7 +43,7 @@ Number of enabled scenes in the current build list.
 
 `static void Load(int index)`
 
-Requests a switch by scene name or zero-based enabled build index. For example, Level selects Level.sc. The method returns before the scene is replaced.
+Changes to another scene or level, by scene name or by zero-based index in the build list. For example, Level selects Level.sc. The method returns before the scene is replaced. A scene that is not enabled in the build list throws `InvalidOperationException`.
 
 ## GetRootGameObjects
 
@@ -67,7 +67,7 @@ Returns true for the nearest hit in the committed scene within maxDistance metre
 
 `static void Reload()`
 
-Queues the current enabled scene again from disk. Throws if BuildIndex is -1. Reacquire object and component references after the switch.
+Queues the current enabled scene again from disk. Throws `InvalidOperationException` if BuildIndex is -1. Reacquire object and component references after the switch.
 
 ## See also
 

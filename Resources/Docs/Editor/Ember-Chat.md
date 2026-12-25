@@ -79,6 +79,6 @@ Ask for one, for example:
 
 These requests work without contacting the provider. The images are saved in the Vault. “The game scene” means Scene while you edit and Game during Play.
 
-During a task, Ember can take up to 12 screenshots for a model that can see images. It can capture hidden panels without opening them or moving your focus. See [what a screenshot can show](Ember-Permissions.md#screenshots).
+During a task, Ember can take screenshots for a model that can see images. It can capture hidden panels without opening them or moving your focus. See [what a screenshot can show](Ember-Permissions.md#screenshots).
 
 [Ember](Ember.md) · [Ember tasks](Ember-Tasks.md)

@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform.
+Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform. NaN or infinity throws `ArgumentException`.
 
 ## Example
 
@@ -30,7 +30,7 @@ Position relative to the parent in metres.
 
 `Vector3 Position { get; set; }`
 
-Position in world coordinates, in metres.
+Position in world coordinates, in metres. Setting it throws `InvalidOperationException` when a parent has zero scale on any axis.
 
 ## LocalScale
 
@@ -48,13 +48,13 @@ Local rotation expressed as XYZ angles in degrees.
 
 `Quaternion LocalRotation { get; set; }`
 
-Local orientation as an XYZW quaternion.
+Local orientation as an XYZW quaternion. An all-zero quaternion throws `InvalidOperationException`. Use [Quaternion.Identity](Quaternion.md#identity) for no rotation.
 
 ## Rotation
 
 `Quaternion Rotation { get; set; }`
 
-World orientation as an XYZW quaternion.
+World orientation as an XYZW quaternion. An all-zero quaternion throws `InvalidOperationException`. Use [Quaternion.Identity](Quaternion.md#identity) for no rotation.
 
 ## Forward
 

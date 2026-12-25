@@ -27,7 +27,7 @@ Stable identifier used for lookup and saved references.
 
 `string Name { get; }`
 
-Display name of the registered asset. Names can repeat. Use `Id` for persistent references.
+Display name of the registered asset. Names can repeat. Use `Id` for persistent references. Throws `InvalidOperationException` when the asset no longer exists.
 
 ## FindAll
 

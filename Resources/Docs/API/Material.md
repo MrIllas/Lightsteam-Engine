@@ -5,7 +5,7 @@
 
 A shader, its property values and its render state. Assign a material asset to a script field or get it through [MeshRenderer](MeshRenderer.md). Read `renderer.Material` for a private copy, or `renderer.SharedMaterial` to change every object that shares it. Stop discards the changes made during Play.
 
-The property methods take a name or an ID from [Shader.PropertyToID](Shader.md#propertytoid). They throw an exception when the shader has no such property or the type does not match.
+The property methods take a name or an ID from [Shader.PropertyToID](Shader.md#propertytoid). They throw `InvalidOperationException` when the shader has no such property or the type does not match. Check with [HasProperty](#hasproperty) first when the shader can vary.
 
 ## Example
 
@@ -25,7 +25,7 @@ if (paint.HasProperty(gloss))
 
 `Material(Material source)`
 
-Creates a runtime material with the defaults of a shader, or copies the shader, values and render state of another material. Assign the result to a renderer to display it.
+Creates a runtime material with the defaults of a shader, or copies the shader, values and render state of another material. Assign the result to a renderer to display it. A null argument throws `ArgumentNullException`.
 
 ## Name
 
@@ -37,19 +37,19 @@ Display name of the material.
 
 `Shader Shader { get; set; }`
 
-The [Shader](Shader.md) that draws the material. Changing it keeps stored values by name.
+The [Shader](Shader.md) that draws the material. Changing it keeps stored values by name. It cannot be null.
 
 ## Color
 
 `Color Color { get; set; }`
 
-The shader property named `color`.
+The shader property named `color`. Throws `InvalidOperationException` when the shader has no such color.
 
 ## MainTexture
 
 `Texture MainTexture { get; set; }`
 
-The shader property named `albedo`.
+The shader property named `albedo`. Throws `InvalidOperationException` when the shader has no such texture.
 
 ## Blend
 
@@ -95,7 +95,7 @@ Returns true when the shader uses the name.
 
 `void ResetProperty(int nameID)`
 
-Removes one value. A listed property returns to the default of the shader. Other uniforms can use a [global value](Shader.md#globals) again.
+Removes one value. A listed property returns to the default of the shader. Other uniforms can use a [global value](Shader.md#globals) again. A name without a stored value is ignored.
 
 ## SetFloat
 
@@ -197,7 +197,7 @@ Returns the current value. Null when the property uses a built-in texture.
 
 `void Destroy()`
 
-Releases a material created by a script. Remove it from its renderers first. Assets cannot be destroyed, and a renderer releases its own private copy.
+Releases a material created by a script. Remove it from its renderers first. Using it afterwards throws `InvalidOperationException`. Assets cannot be destroyed, and a renderer releases its own private copy.
 
 ## See also
 

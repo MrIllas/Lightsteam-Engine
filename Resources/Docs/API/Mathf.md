@@ -24,7 +24,7 @@ An unbounded distance for ray queries. Use finite values for scene positions and
 
 `static float Clamp(float x, float min, float max)`
 
-Returns x constrained to the inclusive interval from min to max. Keep min at or below max.
+Returns x constrained to the inclusive interval from min to max. A min above max throws `ArgumentException`.
 
 ## Lerp
 

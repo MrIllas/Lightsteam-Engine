@@ -2,6 +2,10 @@
 
 A project is a folder with your assets, scenes and settings. The Project Manager opens first and lists your projects. For a guided start, see [Your first project](First-Project.md).
 
+## System requirements
+
+Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a processor with SSE4.2.
+
 ## Projects
 
 | Button | What it does |
@@ -50,9 +54,11 @@ Opening another panel, closing the maximized one or dragging its tab also restor
 | `Ember's Vault` | Ember's conversation and files. Private. |
 | `.lightsteam` | History, undo data and deleted files. Private. |
 
+## Backup and version control
+
 Back up `project.lightsteam`, `BuildSettings.json`, `Project/Materials` and the whole `Assets` folder. Keep every `.meta` file with its asset: references use the ID inside it, so a new file with the same name is a different asset. To move or rename assets, use the [Library](../Editor/Library.md).
 
-The `.gitignore` of a new project leaves out the private folders.
+If you use Git, the `.gitignore` of a new project leaves out the private folders.
 
 ## Related
 

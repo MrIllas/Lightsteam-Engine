@@ -37,11 +37,11 @@ Returns the shader with this name, or null. `Lightsteam/Lit` and `Lightsteam/Unl
 
 `static int PropertyToID(string name)`
 
-Returns a number for a property name. Keep it in a field when you set the property often. It stays the same until the application closes, so do not save it. An ID that did not come from this method throws an exception.
+Returns a number for a property name. Keep it in a field when you set the property often. It stays the same until the application closes, so do not save it. A null or empty name, and an ID that did not come from this method, throw `ArgumentException`.
 
 ## Globals
 
-A global value reaches every shader that declares the uniform without listing it in `Properties`. For example, declare `float windStrength;` in HLSL and set it from C#. A value set on a material wins over the global value. Global values reset when Play ends.
+A global value reaches every shader that declares the uniform without listing it in `Properties`. For example, declare `float windStrength;` in HLSL and set it from C#. A value set on a material wins over the global value. Global values reset when Play ends. Reading a value as another type throws `InvalidOperationException`, but float and int convert to each other.
 
 ```csharp
 int wind = Shader.PropertyToID("windStrength");
@@ -135,7 +135,7 @@ Returns the global value, or the identity matrix when it is not set.
 
 `static void SetGlobalTexture(int nameID, Texture value)`
 
-Sets a texture.
+Sets a texture for every shader that uses this global. Null shows plain white.
 
 ## GetGlobalTexture
 

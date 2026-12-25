@@ -29,7 +29,7 @@ Returns the main camera or null when none is available.
 
 `float FieldOfView { get; set; }`
 
-Vertical field of view in degrees from 1 to 179.
+Vertical field of view in degrees. A value outside 1 to 179 is moved to the nearest limit.
 
 ## NearClipPlane
 
@@ -91,13 +91,13 @@ Returns a world-space [Ray](Ray.md) starting on the near plane at the supplied G
 
 `bool IsVisible(Bounds bounds)`
 
-Tests a world-space axis-aligned box against the six camera planes. Returns false when a plane excludes the whole box. Objects hidden behind other geometry can still pass this test.
+Tests a world-space axis-aligned box against the six camera planes. Returns false when a plane excludes the whole box. Objects hidden behind other geometry can still pass this test. A negative size throws `InvalidOperationException`.
 
 ## MakeMain
 
 `void MakeMain()`
 
-Selects this camera's owner as the game viewpoint.
+Makes this camera the [main camera](#main) that Game shows. An inactive camera throws `InvalidOperationException`.
 
 ## See also
 

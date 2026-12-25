@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Lights surfaces that use Lightsteam/Lit or the lighting functions of [Lightsteam.hlsl](../Assets/Shaders.md#lightsteamhlsl). Directional and spot lights shine along the forward axis of the transform. A view uses up to 32 lights: directional lights first, then the nearest. Lights do not cast shadows.
+Lights surfaces that use Lightsteam/Lit or the lighting functions of [Lightsteam.hlsl](../Assets/Shaders.md#lightsteamhlsl). Directional and spot lights shine along the forward axis of the transform. A view uses up to 32 lights: directional lights first, then the nearest. Lights do not cast shadows. A value outside the limits below throws `InvalidOperationException`.
 
 ## Example
 
@@ -29,7 +29,7 @@ Directional, Point or Spot. See [LightType](LightType.md). Defaults to Direction
 
 `Color Color { get; set; }`
 
-An sRGB color. Use channels from 0 to 1 for ordinary colors. Values up to 1,000 are accepted. Alpha is ignored. Defaults to white.
+An sRGB color. Use channels from 0 to 1 for ordinary colors. Values from 0 to 1,000 are accepted. Alpha is ignored. Defaults to white.
 
 ## Intensity
 
@@ -47,13 +47,13 @@ Distance in metres where a point or spot light ends, from 0.001 to 1,000,000. De
 
 `float SpotAngle { get; set; }`
 
-Full angle of the cone in degrees, from 1 to 179. Defaults to 45.
+Full angle of the cone in degrees, from 1 to 179. Defaults to 45. Setting it below `InnerSpotAngle` lowers that value too.
 
 ## InnerSpotAngle
 
 `float InnerSpotAngle { get; set; }`
 
-The part of the cone with full brightness, in degrees. It cannot exceed SpotAngle. Defaults to 30.
+The part of the cone with full brightness, in degrees. From 0 to 179. A value above SpotAngle is reduced to SpotAngle. Defaults to 30.
 
 ## See also
 

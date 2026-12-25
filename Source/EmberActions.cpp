@@ -951,11 +951,6 @@ namespace Ember
 			}
 		}
 		if (batch.empty()) throw InvalidReply("engine_plan.steps expected at least one command.");
-		auto captures = [](const Step& step) { return step.action == "screenshot"; };
-		if (std::ranges::count_if(plan.steps, captures) + std::ranges::count_if(batch, captures) > 12)
-		{
-			throw EditorIssue("Screenshot limit reached for this task.");
-		}
 		plan.required |= required;
 		plan.followUp = follow;
 		plan.windowRequests = std::move(requested);

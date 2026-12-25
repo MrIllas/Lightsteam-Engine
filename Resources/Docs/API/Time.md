@@ -18,7 +18,7 @@ transform.Translate(Vector3.Right * distance);
 
 `static float DeltaTime { get; }`
 
-Simulation interval for this frame in seconds.
+Simulation interval for this frame in seconds. Inside [FixedUpdate](Behaviour.md#fixedupdate) it equals `FixedDeltaTime`.
 
 ## Elapsed
 
@@ -30,7 +30,7 @@ Elapsed simulation time in seconds.
 
 `static float Scale { get; set; }`
 
-Simulation speed multiplier, constrained to 0 through 10. One is normal speed.
+Simulation speed multiplier, constrained to 0 through 10. One is normal speed. Use a value such as 0.3 for slow motion.
 
 ## FixedDeltaTime
 

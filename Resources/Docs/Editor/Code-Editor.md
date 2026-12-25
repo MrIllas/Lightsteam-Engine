@@ -10,7 +10,7 @@ To open a file, double-click it in the Library or use **File > Open**. Unsaved c
 
 If another program changes a file, the editor loads the new version. If you also have unsaved changes, it marks the tab **Disk changed** and does not save over the other version. Copy the text you want to keep, then reload.
 
-## Shortcuts
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -40,7 +40,7 @@ The panel at the bottom has three tabs. Drag its top edge to resize it, or drag 
 - **Locations** lists search results and references.
 - **API** searches the engine's C# types and members.
 
-When a compile fails, the last working version stays loaded. Play and export need saved scripts without errors. You can edit and compile while the game is paused, but the running game keeps its old code: **Changes apply on next Play**.
+When a compile fails, the last working version stays loaded. Play and export need saved scripts without errors. You can edit and compile while the game is paused, but there is no hot reload. The running game keeps its old code: **Changes apply on next Play**.
 
 ## Markdown and data files
 
