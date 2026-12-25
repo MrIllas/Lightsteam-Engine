@@ -535,6 +535,7 @@ struct EmberCapture
 			case Access::Chat:
 			{
 				EmberTranscript transcript;
+				transcript.copyOnHover = true;
 				return frame.Draw([&]
 				{
 					ImGui::Begin(WindowAIChat::Title);

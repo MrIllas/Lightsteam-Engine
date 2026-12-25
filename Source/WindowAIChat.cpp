@@ -655,6 +655,7 @@ WindowAIChat::WindowAIChat(ModuleAI& module, std::function<void()> openConfigura
 	: ai(module), chatSession(module), configure(std::move(openConfiguration))
 {
 	name = Title;
+	transcript.copyOnHover = true;
 	composer.context.configure = configure;
 	composer.attachButton = [this](float size) { browser.AttachButton(size); };
 }
