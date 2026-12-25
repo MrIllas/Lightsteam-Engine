@@ -16,12 +16,6 @@ body.Height = 1.8f;
 body.Center = Vector3.Up * 0.9f;
 ```
 
-## Constructor
-
-`CapsuleCollider()`
-
-Creates an unbound wrapper. Obtain an attached shape with `gameObject.AddComponent<CapsuleCollider>()` or `GetComponent<CapsuleCollider>()`.
-
 ## Center
 
 `Vector3 Center { get; set; }`

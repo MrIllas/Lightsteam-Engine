@@ -1,0 +1,68 @@
+# C# API overview
+
+Every type of the `Lightsteam` namespace, by subject. Start a script with `using Lightsteam;`. The **API** tab of the [Code Editor](../Editor/Code-Editor.md#results) lists the same types.
+
+## Objects and components
+
+| Type | Purpose |
+| --- | --- |
+| [Behaviour](../API/Behaviour.md) | Base class of your scripts, with all callbacks |
+| [GameObject](../API/GameObject.md) | Create, find, clone and destroy objects |
+| [Component](../API/Component.md) | Base class of everything attached to an object |
+| [Transform](../API/Transform.md) | Position, rotation, scale and parents |
+| [PrimitiveType](../API/PrimitiveType.md) | Built-in shapes for `CreatePrimitive` |
+
+## Game, scene and input
+
+| Type | Purpose |
+| --- | --- |
+| [Application](../API/Application.md) | Version, product name and quitting |
+| [Scene](../API/Scene.md) | Load scenes and get the current one |
+| [Time](../API/Time.md) | Frame time and game speed |
+| [Input](../API/Input.md), [Key](../API/Key.md), [MouseButton](../API/MouseButton.md) | Keyboard and mouse |
+| [Cursor](../API/Cursor.md), [CursorLockMode](../API/CursorLockMode.md) | Hide or lock the pointer |
+| [Screen](../API/Screen.md), [Graphics](../API/Graphics.md) | Resolution, fullscreen and VSync |
+
+## Physics
+
+| Type | Purpose |
+| --- | --- |
+| [Rigidbody](../API/Rigidbody.md), [ForceMode](../API/ForceMode.md), [RigidbodyConstraints](../API/RigidbodyConstraints.md) | Bodies that physics moves |
+| [CharacterController](../API/CharacterController.md) | A capsule for players |
+| [Collider](../API/Collider.md), [BoxCollider](../API/BoxCollider.md), [SphereCollider](../API/SphereCollider.md), [CapsuleCollider](../API/CapsuleCollider.md), [MeshCollider](../API/MeshCollider.md) | Shapes |
+| [Joint](../API/Joint.md), [FixedJoint](../API/FixedJoint.md), [HingeJoint](../API/HingeJoint.md), [SliderJoint](../API/SliderJoint.md), [DistanceJoint](../API/DistanceJoint.md), [BallJoint](../API/BallJoint.md) | Connections between bodies |
+| [Collision](../API/Collision.md), [ContactPoint](../API/ContactPoint.md) | Details of a contact |
+| [Physics](../API/Physics.md), [Ray](../API/Ray.md), [RaycastHit](../API/RaycastHit.md), [RaycastTarget](../API/RaycastTarget.md) | Raycasts, shape casts and overlap tests |
+| [LayerMask](../API/LayerMask.md), [QueryTriggerInteraction](../API/QueryTriggerInteraction.md) | Filters for queries |
+
+## Rendering
+
+| Type | Purpose |
+| --- | --- |
+| [Camera](../API/Camera.md) | Viewpoint, lens and screen positions |
+| [MeshRenderer](../API/MeshRenderer.md) | Mesh and material of an object |
+| [Light](../API/Light.md), [LightType](../API/LightType.md), [RenderSettings](../API/RenderSettings.md) | Lamps and ambient light |
+| [Material](../API/Material.md), [BlendMode](../API/BlendMode.md), [CullMode](../API/CullMode.md) | Surface values and render state |
+| [Shader](../API/Shader.md), [ShaderProperty](../API/ShaderProperty.md), [ShaderPropertyType](../API/ShaderPropertyType.md) | Shaders and global values |
+| [Gizmos](../API/Gizmos.md) | Lines, shapes, labels and handles |
+
+## Assets
+
+[Resource](../API/Resource.md) is the base class of [Mesh](../API/Mesh.md), [Texture](../API/Texture.md), [Material](../API/Material.md), [Shader](../API/Shader.md) and [Prefab](../API/Prefab.md).
+
+## Math
+
+[Vector2](../API/Vector2.md) · [Vector3](../API/Vector3.md) · [Vector4](../API/Vector4.md) · [Quaternion](../API/Quaternion.md) · [Matrix4x4](../API/Matrix4x4.md) · [Color](../API/Color.md) · [Bounds](../API/Bounds.md) · [Mathf](../API/Mathf.md) · [Random](../API/Random.md)
+
+## Attributes and debugging
+
+| Type | Purpose |
+| --- | --- |
+| [SerializeField](../API/SerializeFieldAttribute.md), [HideInInspector](../API/HideInInspectorAttribute.md) | Choose which fields are saved and shown |
+| [Header](../API/HeaderAttribute.md), [Tooltip](../API/TooltipAttribute.md), [Range](../API/RangeAttribute.md) | Arrange fields in the Inspector |
+| [RequireComponent](../API/RequireComponentAttribute.md), [DisallowMultipleComponent](../API/DisallowMultipleComponentAttribute.md) | Rules for attaching a behaviour |
+| [SceneIcon](../API/SceneIconAttribute.md) | Icon in the Scene view |
+| [Usage](../API/UsageAttribute.md) | Help text in the API tab |
+| [Debug](../API/Debug.md) | Console messages and debug lines |
+
+[C# behaviours](Behaviours.md) · [Your first project](../Getting-started/First-Project.md)

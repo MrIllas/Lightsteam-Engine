@@ -45,6 +45,44 @@ Returns the name for an index from 0 to 31. Unassigned and out-of-range indices 
 
 Combines the named layers into one integer. Unrecognized or empty names contribute no bits. An empty mask matches nothing.
 
+## Operators
+
+`static implicit operator int(LayerMask mask)`
+
+`static implicit operator LayerMask(int value)`
+
+`static bool operator !=(LayerMask left, LayerMask right)`
+
+`static bool operator ==(LayerMask left, LayerMask right)`
+
+LayerMask and int convert to each other without a cast. Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(LayerMask other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out int Value)`
+
+Copies the stored components into the corresponding output parameters.
+
 ## See also
 
 [GameObject](GameObject.md) · [Physics](Physics.md)

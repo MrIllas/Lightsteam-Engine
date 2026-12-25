@@ -41,6 +41,26 @@ Returns an array of registered runtime resources matching `T`, such as `Resource
 
 Returns the Resource registered under id, or null if no compatible resource is registered.
 
+## Operators
+
+`static bool operator ==(Resource a, Resource b)`
+
+`static bool operator !=(Resource a, Resource b)`
+
+Two references to the same asset are equal, even when they come from different calls.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash of the Id.
+
+## Equals
+
+`bool Equals(object other)`
+
+Returns true when the other object is a Resource with the same Id.
+
 ## See also
 
 [Mesh](Mesh.md) · [Texture](Texture.md) · [Material](Material.md) · [Shader](Shader.md) · [Prefab](Prefab.md)

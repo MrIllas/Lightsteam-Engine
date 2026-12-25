@@ -1,19 +1,30 @@
 # Docs
 
-**Help > Docs** opens the offline manual. F1 uses the focused window. In the Code Editor it looks for a C# type or member under the cursor. A focused running Game keeps F1 for gameplay.
+**Help > Docs** opens this manual. It works offline.
 
 ## Finding an article
 
-Search matches names, headings and article text. For example, `Input.GetKeyDown` takes you to the key press method. Select a result to reveal the passage and its matches. Escape clears a focused search. Drag the divider to adjust the topics list. **Hide topics** gives the article more space.
+- Press **F1** to open the page of the focused window. In the [Code Editor](Code-Editor.md), F1 looks up the C# type or member under the cursor. While a running [Game](Game.md) has focus, F1 goes to the game.
+- Search matches titles, headings and text. For example, `Input.GetKeyDown` finds the method. Choose a result to jump to the passage. **Escape** clears the search.
+- **Back** and **Forward** go through the pages you visited. **Previous** and **Next** follow the order of the topics list.
+- Drag the divider to resize the topics list, or choose **Hide topics**. In a narrow panel, **Search & topics** opens it.
 
-**Back** and **Forward** retrace visited pages. **Previous** and **Next** browse in sidebar order. Click the category above an article to jump to a sibling page. In a narrow dock, **Search & topics** opens the navigation panel. The editor remembers your article, scroll position and expanded categories with the project settings.
+The editor remembers your page, scroll position and open categories with the project.
 
 ## Asking Ember
 
-Select text and choose **Add to Chat** to quote it in the current draft. **Ask Ember** adds your selection to the same draft and opens Ember. Edit the draft before sending. Copy a code sample with the button on its code block.
+Select text and choose **Add to Chat** to quote it in your draft. **Ask Ember** also opens the chat. Nothing is sent until you press Send. Code samples have a copy button.
 
-[Ember](Ember.md) also searches the local manual while this window is closed. Clicking a source below a reply reopens the corresponding section. Search and reading are local. When you send a message, the selected provider may receive matching excerpts.
+[Ember](Ember.md) also searches this manual by itself and lists the pages it used below each reply. Searching is local. When you send a message, your provider may receive matching excerpts.
 
 ## Adding articles
 
-Place English Markdown under `Resources/Docs`. A folder creates a category. Use one level-one heading for the title and lower-level headings for searchable sections. Link to a relative Markdown path and an optional lowercase, hyphenated heading anchor. Keep images inside the manual folder. Rebuild to copy source resources beside the editor, then restart the editor to refresh the index.
+The manual is the `Resources/Docs` folder of the engine source. A folder becomes a category.
+
+- Write Markdown in English with one level-one heading as the title. Lower headings become searchable sections.
+- Link to other pages with a relative path and an optional heading anchor, for example `Scene.md#gizmos`. Keep images inside the manual folder.
+- F1 opens the `Editor` page whose title equals the window name, and the `API` page whose title equals the C# type. Members need their own heading.
+
+Build the engine to copy the pages beside the editor, then restart it.
+
+[Ember](Ember.md) · [About](About.md)

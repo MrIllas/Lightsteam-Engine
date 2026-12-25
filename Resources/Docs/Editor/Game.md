@@ -1,25 +1,32 @@
 # Game
 
-**View > Scene & Game > Game** previews the main game camera. An object visible in Scene can be outside the camera frustum. Check the camera selection under **Configuration > Game**, its orientation and clipping planes.
+**View > Scene & Game > Game** shows the scene through the main camera, as the player sees it. **No Main Camera set!** means that the scene has no active main camera. Choose one under **Configuration > Diagnostics > Game**.
 
 ## Playback controls
 
 | Control | Effect |
 | --- | --- |
-| Play | Validate the scripts and run a working copy of the scene. |
-| Pause | Suspend simulation while retaining runtime objects. |
-| Tick | Advance one fixed step and one Update and LateUpdate while paused. |
-| Resume | Continue with the same runtime assembly. |
-| Stop | Restore the authored scene and selection. |
+| **Play** | Checks the scripts and runs a copy of the scene |
+| **Pause**, **Resume** | Freezes and continues the game |
+| **Tick** | Advances one step of 1/60 second while paused |
+| **Stop** | Returns to the scene as it was before Play |
 
-Click inside Game to give [Input](../API/Input.md) keyboard and pointer focus. Holding a key in the Code Editor will not move a character. A focused game keeps F1. **Shift+Space** is reserved for maximizing panels in the editor, so test that combination in an exported game.
+Click inside Game to give it the keyboard and mouse. Keys pressed in another panel do not reach the game. Press **Escape** to release a [locked cursor](../API/Cursor.md). Pause and switching to another window also release it.
 
-`Input.MousePosition` starts at the top left of the camera image. [Screen](../API/Screen.md) reports the full image dimensions even when the panel clips the image. Press Escape to release a [locked or confined cursor](../API/Cursor.md). Pause and focus loss temporarily release it. Stop restores normal editor control.
+**Shift+Space** maximizes panels in the editor, so test that combination in an exported game.
 
-Override [OnDrawGameGizmos](../API/Behaviour.md#ondrawgamegizmos) to add [drawings and controls](../Scripting/Gizmos.md) to Game and exported builds. A handle consumes the left mouse button through release. Pause freezes the last drawing. A hidden Game tab skips the callback.
+## Changes during Play
 
-## Runtime edits
+Stop discards every change to the running scene, including moved objects, edited materials and physics settings. Files that your scripts write to disk stay.
 
-Stop removes changes made to runtime objects and restores any script change to VSync. [Application.Quit](../API/Application.md#quit) requests Stop in the editor. Fullscreen and resolution changes apply only to an exported game. Save source edits separately and restart Play after a recompile. Files written by scripts outside the scene remain on disk.
+You can edit and compile scripts while the game runs. The new code applies on the next Play.
 
-[Camera](../API/Camera.md) · [Time](../API/Time.md) · [Script execution](../Scripting/Behaviours.md)
+## Differences from an exported game
+
+- [Application.Quit](../API/Application.md#quit) presses Stop in the editor.
+- [Screen](../API/Screen.md) reports the size of the game image. Changes to resolution and fullscreen only apply in an exported game.
+- `Input.MousePosition` starts at the top left of the game image.
+
+Scripts can draw on the game image with [game gizmos](../Scripting/Gizmos.md#game-gizmos).
+
+[Camera](../API/Camera.md) · [Time](../API/Time.md) · [C# behaviours](../Scripting/Behaviours.md)

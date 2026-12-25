@@ -3,11 +3,13 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Resource](Resource.md)
 
-A shader, property values and render state for a surface. Assign a material asset to a script field or get it through [MeshRenderer](MeshRenderer.md). Read `renderer.Material` for a private copy or `renderer.SharedMaterial` to edit the current instance in place. Play changes are discarded on Stop.
+A shader, its property values and its render state. Assign a material asset to a script field or get it through [MeshRenderer](MeshRenderer.md). Read `renderer.Material` for a private copy, or `renderer.SharedMaterial` to change every object that shares it. Stop discards the changes made during Play.
+
+The property methods take a name or an ID from [Shader.PropertyToID](Shader.md#propertytoid). They throw an exception when the shader has no such property or the type does not match.
 
 ## Example
 
-Inside a behaviour callback on an object using Lightsteam/Lit.
+Inside a behaviour callback on an object that uses Lightsteam/Lit.
 
 ```csharp
 var paint = gameObject.GetComponent<MeshRenderer>().Material;
@@ -19,128 +21,184 @@ if (paint.HasProperty(gloss))
 
 ## Constructor
 
-`Material(Shader shader)` creates a runtime material with the shader's defaults.
+`Material(Shader shader)`
 
-`Material(Material source)` copies another material's shader, values and render state. Assign the result to a renderer to display it.
+`Material(Material source)`
 
-## Find
-
-`static Material Find(string id)` looks up a registered asset by UUID. Returns null when absent or of another type.
+Creates a runtime material with the defaults of a shader, or copies the shader, values and render state of another material. Assign the result to a renderer to display it.
 
 ## Name
 
-`string Name { get; }` is the material's display name.
+`string Name { get; }`
+
+Display name of the material.
 
 ## Shader
 
-`Shader Shader { get; set; }` selects the [Shader](Shader.md). Read `material.Shader.Properties` for its exposed inputs. Changing shaders retains stored values by name.
+`Shader Shader { get; set; }`
+
+The [Shader](Shader.md) that draws the material. Changing it keeps stored values by name.
 
 ## Color
 
-`Color Color { get; set; }` accesses the property named `color`.
+`Color Color { get; set; }`
+
+The shader property named `color`.
 
 ## MainTexture
 
-`Texture MainTexture { get; set; }` accesses the texture named `albedo`.
+`Texture MainTexture { get; set; }`
+
+The shader property named `albedo`.
 
 ## Blend
 
-`BlendMode Blend { get; set; }` accepts Opaque, Alpha, Premultiplied, Additive, AlphaAdditive or Multiply. Blended surfaces draw after opaque ones, back to front.
+`BlendMode Blend { get; set; }`
+
+Overrides how the surface mixes with what is behind it. See [BlendMode](BlendMode.md).
 
 ## Cull
 
-`CullMode Cull { get; set; }` accepts Back, Front or Off. Off draws both sides.
+`CullMode Cull { get; set; }`
+
+Overrides which side of the triangles is hidden. See [CullMode](CullMode.md).
 
 ## DepthWrite
 
-`bool DepthWrite { get; set; }` controls depth buffer writes. For transparent glass, try Alpha blending, a color with alpha below one and depth writes disabled.
+`bool DepthWrite { get; set; }`
+
+Overrides whether the surface writes to the depth buffer. Turn it off for transparent surfaces such as glass.
+
+## Find
+
+`static Material Find(string id)`
+
+Returns the material asset registered under the UUID, or null when there is none.
 
 ## ResetRenderState
 
-`void ResetRenderState()` removes all three overrides and restores the shader's settings.
+`void ResetRenderState()`
+
+Removes the Blend, Cull and DepthWrite overrides, so the values of the shader apply again.
 
 ## HasProperty
 
-`bool HasProperty(string name)` checks whether the shader uses this name. Property methods also accept an `int nameID` from [Shader.PropertyToID](Shader.md#propertytoid). Use the matching type for each input.
+`bool HasProperty(string name)`
+
+`bool HasProperty(int nameID)`
+
+Returns true when the shader uses the name.
 
 ## ResetProperty
 
-`void ResetProperty(string name)` removes one override. The shader default applies to exposed properties. Other uniforms can use a global again.
+`void ResetProperty(string name)`
+
+`void ResetProperty(int nameID)`
+
+Removes one value. A listed property returns to the default of the shader. Other uniforms can use a [global value](Shader.md#globals) again.
 
 ## SetFloat
 
 `void SetFloat(string name, float value)`
 
-Sets a scalar, including a Range value.
+`void SetFloat(int nameID, float value)`
+
+Sets a number, including a Range value.
 
 ## GetFloat
 
 `float GetFloat(string name)`
 
-Returns the material value as `float`.
+`float GetFloat(int nameID)`
+
+Returns the current value.
 
 ## SetInt
 
 `void SetInt(string name, int value)`
 
-Sets an integer or a numeric toggle.
+`void SetInt(int nameID, int value)`
+
+Sets a whole number or a toggle.
 
 ## GetInt
 
 `int GetInt(string name)`
 
-Returns the material value as `int`.
+`int GetInt(int nameID)`
+
+Returns the current value.
 
 ## SetVector
 
 `void SetVector(string name, Vector4 value)`
 
-Sets four raw components without color conversion.
+`void SetVector(int nameID, Vector4 value)`
+
+Sets four numbers without color conversion.
 
 ## GetVector
 
 `Vector4 GetVector(string name)`
 
-Returns the material value as `Vector4`.
+`Vector4 GetVector(int nameID)`
+
+Returns the current value.
 
 ## SetColor
 
 `void SetColor(string name, Color value)`
 
-Sets an sRGB color, converted to linear RGB for shading.
+`void SetColor(int nameID, Color value)`
+
+Sets an sRGB color. The shader receives linear RGB.
 
 ## GetColor
 
 `Color GetColor(string name)`
 
-Returns the material value as `Color`.
+`Color GetColor(int nameID)`
+
+Returns the current value.
 
 ## SetMatrix
 
 `void SetMatrix(string name, Matrix4x4 value)`
 
-Sets a runtime matrix for a float4x4 uniform.
+`void SetMatrix(int nameID, Matrix4x4 value)`
+
+Sets a `float4x4` uniform. Matrices are not saved with the material.
 
 ## GetMatrix
 
 `Matrix4x4 GetMatrix(string name)`
 
-Returns the material value as `Matrix4x4`.
+`Matrix4x4 GetMatrix(int nameID)`
+
+Returns the current value.
 
 ## SetTexture
 
 `void SetTexture(string name, Texture value)`
 
-Sets a texture reference.
+`void SetTexture(int nameID, Texture value)`
+
+Sets a texture. Null shows plain white.
 
 ## GetTexture
 
 `Texture GetTexture(string name)`
 
-Returns the material value as `Texture`. Built-in fallback textures have no registered asset and return null.
+`Texture GetTexture(int nameID)`
+
+Returns the current value. Null when the property uses a built-in texture.
 
 ## Destroy
 
-`void Destroy()` releases a script-created material. Remove its assignments first. Assets cannot be destroyed. Renderer-owned copies are managed by the renderer.
+`void Destroy()`
 
-[Editing materials](../Assets/Materials.md) · [Shader globals](Shader.md#globals)
+Releases a material created by a script. Remove it from its renderers first. Assets cannot be destroyed, and a renderer releases its own private copy.
+
+## See also
+
+[MeshRenderer](MeshRenderer.md) · [Shader](Shader.md) · [BlendMode](BlendMode.md) · [Materials](../Assets/Materials.md)

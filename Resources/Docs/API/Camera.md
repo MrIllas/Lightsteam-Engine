@@ -19,12 +19,6 @@ if (camera != null && mouse.X >= 0 && Input.GetMouseButtonDown(MouseButton.Left)
 }
 ```
 
-## Constructor
-
-`Camera()`
-
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<Camera>() to access an attached component.
-
 ## Main
 
 `static Camera Main { get; }`

@@ -14,6 +14,12 @@ float t = Mathf.Clamp(Time.Elapsed / 2f, 0, 1);
 float height = Mathf.Lerp(1, 5, t);
 ```
 
+## Infinity
+
+`const float Infinity = float.PositiveInfinity`
+
+An unbounded distance for ray queries. Use finite values for scene positions and transforms.
+
 ## Clamp
 
 `static float Clamp(float x, float min, float max)`
@@ -25,12 +31,6 @@ Returns x constrained to the inclusive interval from min to max. Keep min at or 
 `static float Lerp(float a, float b, float t)`
 
 Returns a + (b - a) * t. Values outside zero through one extrapolate.
-
-## Infinity
-
-`const float Infinity = float.PositiveInfinity`
-
-An unbounded distance for ray queries. Use finite values for scene positions and transforms.
 
 ## Clamp01
 

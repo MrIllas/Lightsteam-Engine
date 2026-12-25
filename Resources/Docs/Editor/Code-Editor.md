@@ -1,20 +1,53 @@
 # Code Editor
 
-**View > Development > Code Editor** opens scripts, shaders and project documents. F1 looks up the current C# identifier. For overloads use **Signature** on the call.
+**View > Development > Code Editor** edits C# scripts, shaders, Markdown, text and JSON. Every file has its own tab and undo history. Press **F1** on a C# name to open its page in this manual.
 
 ## Authoring
 
-Open **View > Development > Code Editor** and choose **File > New behaviour...**. You can also right-click a folder or empty space in the Library and choose **New > Behaviour...**. Both open a project-relative filename dialog. Use a valid C# identifier for the initial class and a path such as `Assets/Actors/Runner.cs`. Intermediate folders are created. Double-click a script to open it. Right-click for Open, Rename or Delete. To move files, drag the selection onto a folder in the Library tree or grid. Save the affected scripts before renaming, moving or deleting them. Deleted files and metadata go to `.lightsteam/Trash`. Moving a file preserves its asset ID and class name. Renaming a C# symbol is a separate operation. Check attached classes and field overrides after renaming them.
+To create a script, choose **File > New behaviour...** or right-click a folder in the [Library](Library.md) and choose **New > Behaviour...**. Enter a path such as `Assets/Actors/Runner.cs`. The file name becomes the class name, so use a valid C# name. Missing folders are created.
 
-The dockable Code Editor opens C# scripts and HLSL shaders in one tab bar. Each tab has independent undo history, line numbers, highlighting, automatic indentation, matching brackets and brace folding. Use Ctrl+S to save the focused tab or Ctrl+Shift+S to save all. Ctrl+Z and Ctrl+Y undo and redo. Use **Edit > Find / Replace** in the active file. The **Scripts** menu contains the C# commands below. **Scripts > Search project** lists matches in **Locations**. Drag the divider above **Problems**, **Locations** and **API** to resize the panel. Drag it to the bottom to hide the panel and back up to restore it. Closing a tab, closing Code Editor or exiting the engine prompts you to save or discard unsaved changes. External changes reload clean C# documents on the next scan. A conflict preserves the local buffer and blocks saving over the external edit. Copy any changes you want to keep before explicitly reloading.
+To open a file, double-click it in the Library or use **File > Open**. Unsaved changes are never lost silently: closing a tab, the window or the engine asks first.
 
-- Place the caret after a dot and use **Suggest** or Ctrl+Space. Select an entry to replace the typed prefix. **Signature** or Ctrl+Shift+Space shows the symbol or method overloads.
-- **Definition** or F12 navigates to source. External definitions show a signature. **References** or Shift+F12 lists source locations. Enter a new name in **Scripts > Rename** to update the project symbol in open and closed buffers. Review changed tabs and save all. **Format** uses Roslyn's formatter.
-- **Compile Scripts** emits one assembly from a snapshot of all project files, including unsaved edits. Debounced background analysis and compilation report warnings and errors in **Problems** with inline underlines. Check **View > Development > Console**, with **Engine** messages on, for build status, revision and diagnostic count. Use **API** to search reflected members, enum values and constraints. **Scripts > Compile on save** persists per project.
-- Click a diagnostic or an available gameplay frame to open its source. Correct the problem, save and compile again. A syntax or type error leaves the previous DLL intact. New Play and export require saved, current source. Play verifies or compiles before cloning the scene. The native exporter and explicit semantic commands can block briefly. Ctrl+B and Ctrl+Shift+B retain their game-build functions.
+If another program changes a file, the editor loads the new version. If you also have unsaved changes, it marks the tab **Disk changed** and does not save over the other version. Copy the text you want to keep, then reload.
+
+## Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+S, Ctrl+Shift+S | Save, save all |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+F | Find and replace |
+| Ctrl+Space | Suggest completions |
+| Ctrl+Shift+Space | Show the signature of a method |
+| F12 | Go to the definition |
+| Shift+F12 | List the references |
+
+## C# commands
+
+The **Scripts** menu holds the C# commands.
+
+- **Compile Scripts** compiles every script in the project, including unsaved changes. The engine uses the result for the Inspector and for the next Play.
+- **Compile on save** does this each time you save. The choice is stored with the project.
+- **Search project** lists matches in all scripts under **Locations**.
+- **Rename** changes a class, method or field in every script. Review the changed tabs and save all. Objects that use a renamed class or field need a check in the [Inspector](Inspector.md#inspector-and-saved-data).
+- **Format** tidies the layout of the code.
+
+## Results
+
+The panel at the bottom has three tabs. Drag its top edge to resize it, or drag it to the bottom to hide it.
+
+- **Problems** lists errors and warnings. Click one to go to its line.
+- **Locations** lists search results and references.
+- **API** searches the engine's C# types and members.
+
+When a compile fails, the last working version stays loaded. Play and export need saved scripts without errors. You can edit and compile while the game is paused, but the running game keeps its old code: **Changes apply on next Play**.
 
 ## Markdown and data files
 
-Markdown documents support source, split and preview modes. Relative images resolve inside Assets. Plain text stays literal. For JSON, check validation feedback in the editor before using the data.
+Markdown has **Source**, **Split** and **Preview** views. Images with a relative path are loaded from Assets. JSON files show errors as you type and can be formatted or minified.
 
-[Script execution](../Scripting/Behaviours.md) · [Shaders](../Assets/Shaders.md) · [Console](Console.md)
+## View options
+
+The **View** menu has a minimap, word wrap, visible whitespace and three color palettes: Dark, Light and Retro blue.
+
+[C# behaviours](../Scripting/Behaviours.md) · [Shaders](../Assets/Shaders.md) · [Console](Console.md)

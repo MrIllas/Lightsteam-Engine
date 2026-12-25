@@ -1,0 +1,72 @@
+# Ember permissions and privacy
+
+Two settings decide what [Ember](Ember.md) may do. **Window permissions** decide which parts of the editor it can use at all. **Approvals** decide which actions need your confirmation. Both apply to all your projects.
+
+## Action approvals
+
+Open **Configuration > Ember > Approvals**. **Global** applies to all 26 actions and starts at **Automatic**.
+
+| Policy | Effect |
+| --- | --- |
+| **Automatic** | Runs without asking. This includes deleting assets, replacing unsaved work, loading project code and paid image requests. |
+| **Ask once per task** | Asks the first time and offers **Allow for task** |
+| **Always ask** | Asks every time |
+| **Never allow** | Blocks the action |
+
+Tick an action to give it its own policy. Clear the box to use Global again. **Overridden only** shows the ones you changed and **Reset approvals** returns everything to Automatic. When several rules apply, the strictest one wins.
+
+When Ember asks, you can choose:
+
+- **Allow once** for this action.
+- **Allow for task** until the task ends, you change project or you close the editor.
+- **Reject**. Ember looks for another way.
+
+A careful setup: set Global to **Ask once per task**, and set deletion, **Replace or include other unsaved work** and **Compile and load scripts into the editor** to **Always ask**.
+
+Read the code before you approve **Compile and load scripts into the editor**. It can run code with the rights of your Windows account.
+
+## Window permissions
+
+Open **Configuration > Ember > Permission**. Ember can only read, change, open or capture windows that are ticked here, even while they are hidden. You can always use them all yourself.
+
+| Menu | Allowed by default | Off by default |
+| --- | --- | --- |
+| View > Scene & Game | Scene, Game, Hierarchy, Inspector | |
+| View > Development | Library, Code Editor, Console | |
+| View > Ember | | Ember Chat |
+| View > Settings | | Configuration, Project Settings |
+| Help | | About |
+
+- **Ember Chat** covers archives and screenshots of the chat. You can chat without it.
+- **Configuration** covers only some settings. Ember cannot change its own permissions or read your keys.
+- Only you can open Ember Optimization.
+
+If a request needs a blocked window, the chat names it before anything runs. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. When you take a permission away, Ember stops the remaining work and keeps finished changes.
+
+## Data sent to providers
+
+Your messages go to the provider of the active profile. A request can also contain:
+
+- earlier messages, including those written with another model or provider
+- excerpts of this manual
+- the skills and AGENTS.md that apply
+- files that you attach
+- scene data, code, Console messages and screenshots from windows that you allow
+
+With a local model, this data stays on your computer. If you switch from a local model to a cloud provider, the next message sends it the earlier conversation. [Archive](Ember-Chat.md#archives) the conversation first to avoid that.
+
+## Screenshots
+
+A window permission also allows Ember to send a picture of that window to the model. Other programs and your desktop are never captured. Ember hides key fields and blocks text that looks like a secret, but it cannot recognize a secret inside an image. Do not show passwords or keys in windows that Ember can use.
+
+## Where private data is stored
+
+| Data | Location |
+| --- | --- |
+| API keys | Windows Credential Manager |
+| Profiles, permissions, approvals and prices | Lightsteam's folder in your Windows user profile |
+| Conversation, files, archives and usage | `Ember's Vault` in the project |
+
+Exported games contain none of this. New projects keep the Vault out of Git. In an older project, add `/Ember's Vault/` to `.gitignore` before you commit.
+
+[Ember](Ember.md) · [Configuration](Configuration.md)

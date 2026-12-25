@@ -38,6 +38,34 @@ Unit direction for a valid ray.
 
 Returns the point at the specified distance in metres. Negative distances extend behind the origin.
 
+## Operators
+
+`static bool operator !=(Ray left, Ray right)`
+
+`static bool operator ==(Ray left, Ray right)`
+
+Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Ray other)`
+
+Tests value equality across the stored components.
+
 ## See also
 
 [Physics](Physics.md) · [RaycastHit](RaycastHit.md) · [Bounds](Bounds.md) · [Camera](Camera.md)

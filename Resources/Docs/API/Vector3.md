@@ -62,76 +62,6 @@ Unit vector (1, 0, 0).
 
 Vector (0, 0, 0).
 
-## Length
-
-`float Length()`
-
-Returns the Euclidean magnitude.
-
-## Normalized
-
-`Vector3 Normalized()`
-
-Returns a unit direction. Zero-length input returns Zero.
-
-## Dot
-
-`static float Dot(Vector3 a, Vector3 b)`
-
-Returns the scalar dot product. Perpendicular unit directions give zero.
-
-## Cross
-
-`static Vector3 Cross(Vector3 a, Vector3 b)`
-
-Returns the perpendicular vector using the ordered pair a and b. Reversing the inputs reverses the result.
-
-## ToString
-
-`string ToString()`
-
-Returns a readable representation of the current value.
-
-## GetHashCode
-
-`int GetHashCode()`
-
-Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
-
-## Equals
-
-`bool Equals(object obj)`
-
-`bool Equals(Vector3 other)`
-
-Tests value equality across the stored components.
-
-## Deconstruct
-
-`void Deconstruct(out float X, out float Y, out float Z)`
-
-Copies the stored components into the corresponding output parameters.
-
-## Operators
-
-`static Vector3 operator +(Vector3 a, Vector3 b)`
-
-`static Vector3 operator -(Vector3 a, Vector3 b)`
-
-`static Vector3 operator -(Vector3 a)`
-
-`static Vector3 operator *(Vector3 a, float b)`
-
-`static Vector3 operator *(float b, Vector3 a)`
-
-`static Vector3 operator /(Vector3 a, float b)`
-
-`static bool operator !=(Vector3 left, Vector3 right)`
-
-`static bool operator ==(Vector3 left, Vector3 right)`
-
-Add or subtract corresponding coordinates, negate a vector, or multiply or divide all coordinates by a scalar. Equality compares stored components.
-
 ## One
 
 `static Vector3 One { get; }`
@@ -155,6 +85,30 @@ Unit vector (-1, 0, 0).
 `static Vector3 Back { get; }`
 
 Unit vector (0, 0, -1).
+
+## Length
+
+`float Length()`
+
+Returns the Euclidean magnitude.
+
+## Normalized
+
+`Vector3 Normalized()`
+
+Returns a unit direction. Zero-length input returns Zero.
+
+## Dot
+
+`static float Dot(Vector3 a, Vector3 b)`
+
+Returns the scalar dot product. Perpendicular unit directions give zero.
+
+## Cross
+
+`static Vector3 Cross(Vector3 a, Vector3 b)`
+
+Returns the perpendicular vector using the ordered pair a and b. Reversing the inputs reverses the result.
 
 ## Distance
 
@@ -185,6 +139,52 @@ Reflects the input direction across a plane with the supplied normal, preserving
 `static float Angle(Vector3 from, Vector3 to)`
 
 Returns the smaller angle between the vectors in degrees, from zero to 180. Returns zero if either vector has zero length.
+
+## Operators
+
+`static Vector3 operator +(Vector3 a, Vector3 b)`
+
+`static Vector3 operator -(Vector3 a, Vector3 b)`
+
+`static Vector3 operator -(Vector3 a)`
+
+`static Vector3 operator *(Vector3 a, float b)`
+
+`static Vector3 operator *(float b, Vector3 a)`
+
+`static Vector3 operator /(Vector3 a, float b)`
+
+`static bool operator !=(Vector3 left, Vector3 right)`
+
+`static bool operator ==(Vector3 left, Vector3 right)`
+
+Add or subtract corresponding coordinates, negate a vector, or multiply or divide all coordinates by a scalar. Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Vector3 other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out float X, out float Y, out float Z)`
+
+Copies the stored components into the corresponding output parameters.
 
 ## See also
 

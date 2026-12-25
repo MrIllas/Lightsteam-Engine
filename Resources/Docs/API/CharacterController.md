@@ -7,16 +7,23 @@ An upright capsule that scripts move with [Move](#move). It slides along walls, 
 
 ## Example
 
-Inside a behaviour callback with `using Lightsteam;` in the file.
-
 ```csharp
-// float fall is a field of this behaviour.
-var controller = gameObject.GetComponent<CharacterController>();
-fall = controller.IsGrounded ? -1 : fall + Physics.Gravity.Y * Time.DeltaTime;
-if (controller.IsGrounded && Input.GetKeyDown(Key.Space))
-    fall = 5;
-var walk = transform.Forward * (Input.GetKey(Key.W) ? 4 : 0);
-controller.Move((walk + Vector3.Up * fall) * Time.DeltaTime);
+using Lightsteam;
+
+public sealed class Walker : Behaviour
+{
+    float fall;
+
+    public override void Update()
+    {
+        var controller = gameObject.GetComponent<CharacterController>();
+        fall = controller.IsGrounded ? -1 : fall + Physics.Gravity.Y * Time.DeltaTime;
+        if (controller.IsGrounded && Input.GetKeyDown(Key.Space))
+            fall = 5;
+        var walk = transform.Forward * (Input.GetKey(Key.W) ? 4 : 0);
+        controller.Move((walk + Vector3.Up * fall) * Time.DeltaTime);
+    }
+}
 ```
 
 ## Center

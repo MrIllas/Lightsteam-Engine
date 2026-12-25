@@ -17,7 +17,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 `UsageAttribute(string text)`
 
-Applies UsageAttribute to the declaration. Supplies API usage metadata.
+Apply it to any declaration. The text describes how to use it.
 
 ## Text
 

@@ -1,0 +1,66 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Entries before this file was created come from the earlier README and the commit history.
+
+## [Unreleased]
+
+Work since December 2026. The engine still reports version 0.3.
+
+### Added
+
+- Vulkan 1.3 renderer in place of OpenGL, with HLSL shaders and offline validation.
+- Shader and material properties, blend and depth states for each material, and directional, point and spot lights with linear lighting.
+- C# gameplay with its own API, script compiler and private .NET runtime.
+- Dockable Code Editor for C#, shaders and documents.
+- Jolt physics: rigid bodies, colliders, joints, character controllers, contacts and queries.
+- Project Manager, Project Settings and game export.
+- Prefabs, project history and restoring deleted assets.
+- Scene grid, snapping, draw modes and gizmo settings, and gizmos drawn by scripts.
+- Ember, the AI assistant, with approvals, window permissions, skills, background gameplay checks and usage tracking.
+- Ember Optimization window, where Ember practises to get better results from a model.
+- Built-in manual with search and F1 help.
+
+### Changed
+
+- The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
+- New theme, icons and logo.
+- New Library, Console, Configuration and Scene windows.
+- The documentation was rewritten.
+
+## [0.3] - 2023-01-15
+
+### Added
+
+- Material and shader assets that can be created and edited in the engine.
+- Shader text editor.
+- Play, Pause and Tick.
+
+### Fixed
+
+- Material import and export, the game camera and memory use.
+
+## [0.2] - 2022-12-04
+
+### Added
+
+- Saving and loading of scenes, and serialization of all resources to custom files.
+- Dragging meshes and textures onto the Inspector.
+- Frustum culling and selection with the mouse.
+- Game camera beside the editor camera, and a choice of the active camera.
+- List of active resources.
+- Transform gizmos.
+
+## [0.1] - 2022-11-01
+
+### Added
+
+- Import of FBX models and textures by drag and drop.
+- Shader with a simple light.
+- Move, rotate and scale.
+- Free camera.
+- Transform, Mesh Renderer and Texture components that can be turned off.
+
+[Unreleased]: https://github.com/MrIllas/Lightsteam-Engine/compare/v0.3...HEAD
+[0.3]: https://github.com/MrIllas/Lightsteam-Engine/compare/v0.2...v0.3
+[0.2]: https://github.com/MrIllas/Lightsteam-Engine/compare/v0.1...v0.2
+[0.1]: https://github.com/MrIllas/Lightsteam-Engine/releases/tag/v0.1

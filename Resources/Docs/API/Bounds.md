@@ -70,6 +70,40 @@ Returns true when the two boxes touch or overlap.
 
 Returns true when a nonzero ray intersects the box. The optional distance is in metres and is zero for a miss or an origin already inside.
 
+## Operators
+
+`static bool operator !=(Bounds left, Bounds right)`
+
+`static bool operator ==(Bounds left, Bounds right)`
+
+Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Bounds other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out Vector3 Center, out Vector3 Size)`
+
+Copies the stored components into the corresponding output parameters.
+
 ## See also
 
 [Ray](Ray.md) · [MeshRenderer](MeshRenderer.md) · [Collider](Collider.md) · [Camera](Camera.md)

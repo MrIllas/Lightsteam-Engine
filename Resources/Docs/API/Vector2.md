@@ -31,52 +31,6 @@ X component.
 
 Y component.
 
-## ToString
-
-`string ToString()`
-
-Returns a readable representation of the current value.
-
-## GetHashCode
-
-`int GetHashCode()`
-
-Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
-
-## Equals
-
-`bool Equals(object obj)`
-
-`bool Equals(Vector2 other)`
-
-Tests value equality across the stored components.
-
-## Deconstruct
-
-`void Deconstruct(out float X, out float Y)`
-
-Copies the stored components into the corresponding output parameters.
-
-## Operators
-
-`static Vector2 operator +(Vector2 a, Vector2 b)`
-
-`static Vector2 operator -(Vector2 a, Vector2 b)`
-
-`static Vector2 operator -(Vector2 a)`
-
-`static Vector2 operator *(Vector2 a, float b)`
-
-`static Vector2 operator *(float b, Vector2 a)`
-
-`static Vector2 operator /(Vector2 a, float b)`
-
-`static bool operator !=(Vector2 left, Vector2 right)`
-
-`static bool operator ==(Vector2 left, Vector2 right)`
-
-Add or subtract corresponding coordinates, negate a vector, or multiply or divide both coordinates by a scalar. Equality compares stored components.
-
 ## Zero
 
 `static Vector2 Zero { get; }`
@@ -118,6 +72,52 @@ Returns the dot product. Perpendicular unit directions give zero.
 `static Vector2 Lerp(Vector2 a, Vector2 b, float t)`
 
 Linearly blends from `a` to `b`. Values of `t` outside zero through one extrapolate.
+
+## Operators
+
+`static Vector2 operator +(Vector2 a, Vector2 b)`
+
+`static Vector2 operator -(Vector2 a, Vector2 b)`
+
+`static Vector2 operator -(Vector2 a)`
+
+`static Vector2 operator *(Vector2 a, float b)`
+
+`static Vector2 operator *(float b, Vector2 a)`
+
+`static Vector2 operator /(Vector2 a, float b)`
+
+`static bool operator !=(Vector2 left, Vector2 right)`
+
+`static bool operator ==(Vector2 left, Vector2 right)`
+
+Add or subtract corresponding coordinates, negate a vector, or multiply or divide both coordinates by a scalar. Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Vector2 other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out float X, out float Y)`
+
+Copies the stored components into the corresponding output parameters.
 
 ## See also
 

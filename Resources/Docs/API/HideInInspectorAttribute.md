@@ -17,7 +17,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 `HideInInspectorAttribute()`
 
-Applies HideInInspectorAttribute to the declaration. Hides an otherwise serialized field in the Inspector while retaining its saved value.
+Apply it to a field of a [Behaviour](Behaviour.md).
 
 ## See also
 

@@ -55,44 +55,6 @@ Leaves points and orientations unchanged.
 
 Returns a rotation by degrees around the normalized axis. Supply a nonzero axis.
 
-## ToString
-
-`string ToString()`
-
-Returns a readable representation of the current value.
-
-## GetHashCode
-
-`int GetHashCode()`
-
-Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
-
-## Equals
-
-`bool Equals(object obj)`
-
-`bool Equals(Quaternion other)`
-
-Tests value equality across the stored components.
-
-## Deconstruct
-
-`void Deconstruct(out float X, out float Y, out float Z, out float W)`
-
-Copies the stored components into the corresponding output parameters.
-
-## Operators
-
-`static Quaternion operator *(Quaternion a, Quaternion b)`
-
-`static Vector3 operator *(Quaternion q, Vector3 v)`
-
-`static bool operator !=(Quaternion left, Quaternion right)`
-
-`static bool operator ==(Quaternion left, Quaternion right)`
-
-Multiply two rotations to compose them, with the right-hand rotation applied first. Multiplying a rotation by a vector rotates that vector. Equality compares components.
-
 ## Euler
 
 `static Quaternion Euler(float x, float y, float z)`
@@ -126,6 +88,44 @@ Blends the orientations linearly and normalizes the result. Use `t` from zero th
 `static Quaternion Slerp(Quaternion a, Quaternion b, float t)`
 
 Interpolates orientations at constant angular speed for a linearly changing `t` from zero to one.
+
+## Operators
+
+`static Quaternion operator *(Quaternion a, Quaternion b)`
+
+`static Vector3 operator *(Quaternion q, Vector3 v)`
+
+`static bool operator !=(Quaternion left, Quaternion right)`
+
+`static bool operator ==(Quaternion left, Quaternion right)`
+
+Multiply two rotations to compose them, with the right-hand rotation applied first. Multiplying a rotation by a vector rotates that vector. Equality compares components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Quaternion other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out float X, out float Y, out float Z, out float W)`
+
+Copies the stored components into the corresponding output parameters.
 
 ## See also
 

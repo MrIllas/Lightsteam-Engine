@@ -17,7 +17,7 @@ Inside a class derived from `Behaviour` with `using Lightsteam;` in the file.
 
 `SerializeFieldAttribute()`
 
-Applies SerializeFieldAttribute to the declaration. Includes a private mutable instance field in saved data.
+Apply it to a private field of a [Behaviour](Behaviour.md).
 
 ## See also
 

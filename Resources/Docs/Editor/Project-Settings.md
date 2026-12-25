@@ -1,33 +1,46 @@
 # Project Settings
 
-**View > Settings > Project Settings** controls the exported game. Completed changes save to `BuildSettings.json`. The editor's own window uses [Configuration](Configuration.md).
-
-## Ember
-
-Open **Ember → AGENTS.md** to edit the Markdown file beside `project.lightsteam`. Choose **Source**, **Split** or **Preview**. Type **$** to insert a skill, even one in Manual mode. For example, write “Use $grilling before designing a new level.” Choose **Save** or press **Ctrl+S** in the source editor. Only saved instructions apply to Ember. Keep the file under 64 KiB and leave out secrets.
-
-Review imported or externally changed instructions before trusting them. If a change conflicts with your draft, compare the saved version, then reload it or keep your draft to merge the changes. Project duplication includes this file even when the Vault is omitted. Exported games exclude it.
+**View > Settings > Project Settings** holds the settings of your game. They save by themselves to `BuildSettings.json` when you finish editing a field. The settings of the editor are in [Configuration](Configuration.md).
 
 ## Player and display
 
-**Player** sets the product, company, version and optional Windows icon. Use a valid filename for the product. **Display** sets the initial resolution, window mode and VSync.
+**Player** sets the product name, company, version and an optional `.ico` icon. **Display** sets the resolution, window mode and VSync of the exported game. A new project starts at 1280 × 720 in a window with VSync on. See [Build options](../Building/Export.md#build-options).
 
 ## Layers
 
-Open **View > Settings > Project Settings > Layers** to name slots 3 and 6 through 31. Use unique names. Reserved slots are 0 Default, 1 TransparentFX, 2 Ignore Raycast, 4 Water and 5 UI. The default [Physics](../API/Physics.md) mask skips layer 2.
+A layer is a number from 0 to 31 on every object. Use layers to decide which objects collide and which ones a raycast finds.
 
-Choose the object's **Layer** in [Inspector](Inspector.md#colliders). New objects and older scenes default to layer 0. Objects store their layer index. If you rename a slot, update script calls that use its name, such as [LayerMask.GetMask](../API/LayerMask.md#getmask). Restart Play or rebuild the game to use the updated names.
+Name slots 3 and 6 to 31 with unique names. The others are reserved: 0 Default, 1 TransparentFX, 2 Ignore Raycast, 4 Water and 5 UI. Raycasts skip layer 2 unless you ask for it.
+
+Choose the **Layer** of an object in the [Inspector](Inspector.md). Objects store the number, so renaming a slot does not affect them. Update scripts that use the name, such as [LayerMask.GetMask](../API/LayerMask.md#getmask), and restart Play.
 
 ## Physics
 
-Open **View > Settings > Project Settings > Physics** to set the **Gravity** in metres per second squared. The default is -9.81 on Y.
+**Gravity** is in metres per second squared. The default is -9.81 on Y.
 
-**Layer collisions** lists every named layer in a grid. Clear a checkbox to let the objects of two layers pass through each other. All layers collide by default. Scripts can change both settings during Play with [Physics.Gravity](../API/Physics.md#gravity) and [Physics.IgnoreLayerCollision](../API/Physics.md#ignorelayercollision). Stop restores them.
+**Layer collisions** is a grid of the named layers. Clear a box to let the objects of two layers pass through each other. All layers collide at first.
+
+Scripts can change both during Play with [Physics.Gravity](../API/Physics.md#gravity) and [Physics.IgnoreLayerCollision](../API/Physics.md#ignorelayercollision). Stop restores them.
 
 ## Build Settings
 
-Ctrl+Shift+B opens this category. **Add Open Scene** uses the saved scene. **Add Scene** selects another file. Move rows with **Up** and **Down**. The first checked scene starts the game. Unchecked scenes do not consume indices, so reordering or disabling a row can change the target of `Scene.Load(1)`.
+**Ctrl+Shift+B** opens this category.
 
-Include dynamically selected resources explicitly. Set the output location before building. **Build and Run** also launches the result.
+- **Scenes in build** lists the scenes of the game. **Add Open Scene** adds the current one and **Add Scene...** another file. The first ticked scene starts the game.
+- Scenes are numbered from 0 in this order. Unticked scenes get no number, so moving or disabling a row changes what `Scene.Load(1)` opens.
+- **Additional resources** includes assets that only scripts find by ID or name.
+- **Output folder** must be outside `Assets`, `Packages`, `Project` and Ember's Vault.
 
-[Export options](../Building/Export.md) · [Scene loading](../API/Scene.md)
+See [Building a Windows game](../Building/Export.md) for every option.
+
+## Ember
+
+**Ember > AGENTS.md** holds your instructions for [Ember](Ember.md) in this project, such as naming rules. Edit it in **Source**, **Split** or **Preview** and press **Ctrl+S**. Only saved instructions apply.
+
+- Type **$** to mention a skill, for example “Use $grilling before designing a new level.” This works for Manual skills too.
+- Keep the file under 64 KiB and leave out passwords and keys, because it is sent to your provider.
+- When the file comes from outside or another program changed it, Ember asks you to review and trust it first. If you were editing, compare the two versions and keep one.
+
+Duplicated projects include this file. Exported games do not.
+
+[Building games](../Building/Export.md) · [Scene loading](../API/Scene.md)

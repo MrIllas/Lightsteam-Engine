@@ -1,0 +1,84 @@
+# Ember Chat
+
+**View > Ember > Ember Chat** is where you talk to [Ember](Ember.md). Each project has one conversation. It is saved in the project, with your draft.
+
+## Writing messages
+
+**Enter** sends and **Shift+Enter** starts a new line.
+
+| Type | To add |
+| --- | --- |
+| `$` | A [skill](Ember-Tasks.md#skills-and-references) |
+| `@` | A skill, file, scene object or page of this manual |
+| **+** | A file, a skill or an image request |
+
+Choose a suggestion with the arrow keys and **Tab** or **Enter**. Right-click a mention to remove it. Files and objects are followed by ID, so a mention survives a rename.
+
+You can send another message while Ember works. It reads the message before its next action.
+
+Select text in the chat to copy or quote it. Code blocks have a copy button and a **Save** button.
+
+## Following the work
+
+- The row above the composer shows the current activity and its time. **Thinking** means that the provider reports reasoning, **Writing response** that text arrives and **Preparing tool call** that the model proposes an action.
+- **No update for 15s** is only a notice. It does not cancel anything.
+- **Stop** ends a reply or pauses a task. **Retry** sends a failed message again.
+- **Docs (N)** below a reply lists the manual pages that Ember used.
+- Point at the numbers below a reply to see the time, model, effort and tokens.
+- The mascot in the toolbar shows what Ember does while the chat is closed. Click it to open the chat.
+
+**Conversation view** in the window menu sets how much you see. **Conversation** shows messages, milestones and problems. **Compact** groups the actions between messages. **Detailed** lists every action.
+
+## Changing the model
+
+Click the model beside Send. The list shows the models of your profiles, with prices for cloud models. The lightning button sets the [reasoning effort](Ember-Providers.md#reasoning-effort). Both apply from the next request on.
+
+The conversation stays the same when you switch. Your next message then sends the earlier text to the new provider.
+
+## Attachments
+
+Use **+**, drop files from Explorer or the [Library](Library.md), or paste an image with **Ctrl+V**. The chips show what will be sent.
+
+| File | What the model receives |
+| --- | --- |
+| Text and code | The text |
+| DOCX, PPTX, XLSX | The extracted text |
+| ZIP, 7z | The list of files |
+| FBX, DAE, OBJ | A picture of the model, or its triangle count if the AI model cannot see images |
+| Images, PDF | The file, if the AI model supports it |
+| Anything else | Only name and size |
+
+A file can have up to 23 MiB and a whole request up to 32 MiB. If the model can read a type that Ember does not recognize, change it under **Configuration > Ember > General > Advanced**.
+
+## Ember's Vault
+
+The Vault keeps the files of the conversation. Open it with **Vault** at the top of the chat to search, preview, rename, export, delete or attach files again with **Reuse**.
+
+- On disk it is the `Ember's Vault` folder of the project. `Attachments` holds files you added and `Generated` holds files Ember made. New projects keep the folder out of Git.
+- A new file with the same name becomes a new version. **Restore as new** brings back an old one.
+- **Import to Library** moves a file into `Assets` so that the engine can use it. The engine never uses files directly from the Vault.
+
+Ask for a file, such as “Write me a rotation script”, to get it in the Vault. Ask for a change, such as “Make this cube rotate”, to have Ember edit the project.
+
+## Archives
+
+**Archive conversation** at the top of the chat saves everything and starts a new conversation. Finish or cancel the current task first. Files, usage totals and undo steps stay.
+
+**Vault > Archives** lets you search and read old conversations or choose **Export Markdown**. You cannot continue them. Ember can look things up in them if you give it access to the Ember Chat window.
+
+**Duplicate project** copies the Vault too. Clear **Include Ember's Vault** before you share the copy.
+
+## Screenshots
+
+Ask for one, for example:
+
+- “Take a screenshot of the Scene window.”
+- “Take screenshots of Inspector and Hierarchy.”
+- “Take a clean screenshot of the Game viewport.” This leaves out the panel around the image.
+- “Show me the screenshot” or “Show me the last Scene screenshot” reuses a saved one.
+
+These requests work without contacting the provider. The images are saved in the Vault. “The game scene” means Scene while you edit and Game during Play.
+
+During a task, Ember can take up to 12 screenshots for a model that can see images. It can capture hidden panels without opening them or moving your focus. See [what a screenshot can show](Ember-Permissions.md#screenshots).
+
+[Ember](Ember.md) · [Ember tasks](Ember-Tasks.md)

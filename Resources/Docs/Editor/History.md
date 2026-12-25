@@ -1,39 +1,48 @@
 # History
 
-Open **View > Development > History** to inspect changes, undo your edits or review deleted Library assets. History belongs to the current project.
+**View > Development > History** undoes changes, shows what happened in the project and restores deleted assets.
 
 ## Manual operations
 
-Use **Ctrl+Z** to undo and **Ctrl+Y** to redo. The **Edit** menu names the next operation. **Undo / Redo** shows your position in the sequence. A continuous drag counts as one operation. Creating a new edit after undo clears the remaining manual redo steps.
+**Ctrl+Z** undoes and **Ctrl+Y** redoes. The **Edit** menu names the next step, and **Undo / Redo** shows your place in the list. A drag counts as one step. A new edit after undo clears the steps you could redo.
 
-Text fields and the [Code Editor](Code-Editor.md) handle their own typing shortcuts. Stop Play to resume project undo. When an operation affects a different scene, the editor asks before switching. Save the current scene first. Save again to keep a restored scene on disk.
+- Text fields and the [Code Editor](Code-Editor.md) have their own undo.
+- Stop Play before you undo changes to the project.
+- If a step belongs to another scene, the editor asks before it switches. Save the current scene first. Save again afterwards to keep the result on disk.
 
-**Configuration > Editor > Undo / Redo history length** defaults to 100 operations. Choose a value from 1 to 1,000. Reducing the limit leaves Activity and Pending Deletions intact.
+The list holds 100 steps. Change it from 1 to 1,000 under **Configuration > Editor > Undo / Redo history length**.
 
 ## Ember tasks
 
-Use **Undo** and **Redo** in the [Ember](Ember.md) conversation header. Hover over a button to see the task. Finish or cancel active work first. A task includes the edits that succeeded, even when it ended early. Redo applies recorded changes locally without another model request. It does not rerun builds or Play.
+Use **Undo** and **Redo** at the top of [Ember Chat](Ember-Chat.md) to reverse a whole task. Point at a button to see which one. Finish or cancel active work first. Redo repeats the recorded changes without asking the model again. It does not run builds or Play.
 
-Ember keeps task history across restarts and conversation archives. **Configuration > Ember > General > Task history per conversation** defaults to 20 tasks and accepts 1 to 100. Archiving the conversation leaves its changes, Activity entries and pending deletions in place.
+Ember remembers 20 tasks. Change it from 1 to 100 under **Configuration > Ember > General > Task history per conversation**. The history survives restarts and archived conversations.
 
 ## Activity and conflicts
 
-Search **Activity** by actor, operation, task or path. **User** identifies edits made through the editor. **Ember** identifies assistant actions. Expand an entry for its recorded chat, task and model information. **External** identifies detected changes on disk. A file change alone cannot identify the person or application that made it.
+**Activity** lists changes and who made them. Search it by actor, operation, task or path.
 
-The editor checks for file changes automatically. **Edit > Refresh Assets** requests a scan. If another edit conflicts with an undo, review the named object or file and resolve that edit first. A project history entry cannot reconstruct edits made before tracking began.
+| Actor | Meaning |
+| --- | --- |
+| **User** | You, in the editor |
+| **Ember** | The assistant. Expand the entry to see the task and model. |
+| **External** | Another program changed a file. The editor cannot tell which one. |
+
+The editor looks for changed files by itself. **Edit > Refresh Assets** looks at once. If an undo conflicts with a later change, it names the object or file. Resolve that change first.
 
 ## Pending deletions
 
-Choose **Delete** in the [Library](Library.md#deleting). Review affected objects and materials before confirming. The check covers serialized references. Paths or IDs calculated by running code can escape detection.
+Files you [delete in the Library](Library.md#deleting) move here and stay until you decide. There is no time limit.
 
-Deleted assets leave the active project immediately. Missing references can prevent Play or export. Use **Pending Deletions > Restore** to recover the original file and metadata. If another file occupies the path, move it first. You can also remove or reassign a missing script in the Inspector. Reassigning or clearing a reference changes what will reconnect on restore.
+- **Restore** brings back the file with its ID, so references work again. Missing folders are created. If another file took its place, move that one first.
+- **Delete permanently** removes the file and the undo steps that need it, including those of Ember tasks. This cannot be undone.
 
-A deleted folder is one entry with everything inside it. Items deleted together have separate entries. Restoring recreates missing parent folders.
-
-Pending files have no expiry. **Delete permanently** removes recoverable contents and related undo operations, including affected Ember tasks. Review the confirmation carefully.
+A deleted folder is one entry. Items deleted together have separate entries.
 
 ## Recovery and storage
 
-After an interruption, choose **Recover** to reopen unsaved scene or document drafts. Review changes before saving. Choose **Discard** to drop the offered drafts. Keep a separate backup for disk failures.
+After a crash, the editor offers unsaved scenes and documents. Choose **Recover** to open them and review the changes, or **Discard** to drop them. This does not replace a backup.
 
-The project stores local activity, undo data and pending files in `.lightsteam/History`, `.lightsteam/Undo` and `.lightsteam/Trash`. These folders can contain source files and private project information. They are excluded from project duplication and game builds. Keep them out of source control.
+History, undo data and deleted files are in `.lightsteam/History`, `.lightsteam/Undo` and `.lightsteam/Trash` in the project. They can contain private information. Duplicated projects and exported games leave them out. Keep them out of source control too.
+
+[Library](Library.md) · [Ember tasks](Ember-Tasks.md)

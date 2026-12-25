@@ -19,7 +19,7 @@ link.Anchor = Vector3.Up * 0.5f;
 
 `Vector3 Axis { get; set; }`
 
-The local direction that the limit keeps inside a cone. Defaults to X. Zero is not allowed.
+The local direction that the limit keeps inside a cone. Defaults to Y. Zero is not allowed.
 
 ## UseLimits
 

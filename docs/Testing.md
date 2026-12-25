@@ -1,0 +1,102 @@
+# Testing
+
+The editor has its own tests, which you start with a command-line option. Each one returns a nonzero exit code when it fails.
+
+> [!WARNING]
+> Never run a test with a real project as the working directory. Some tests write files there.
+
+## Editor tests
+
+Build the solution first. Then run a test from the repository root:
+
+```powershell
+$editor = "$env:USERPROFILE\Documents\_Lightsteam Engine\Debug\x64\Lightsteam Engine.exe"
+& $editor --api-test | Out-Host
+$LASTEXITCODE
+```
+
+These tests create their own temporary project:
+
+| Option | Checks |
+| --- | --- |
+| `--api-test` | The C# API, physics and compilation |
+| `--gizmos-test` | Scene and game gizmos, including an exported game |
+| `--history-test` | Undo, redo and restoring files |
+| `--primitives-test` | Built-in meshes and colliders |
+| `--ember-test` | Ember's editor commands, the manual and F1 help |
+| `--ember-trial-test` | A full Ember practice with a scripted model |
+
+These need no project:
+
+| Option | Checks |
+| --- | --- |
+| `--vulkan-test` | Renderer resources, images and error handling. Needs the [validation layer](#vulkan-validation). |
+| `--vulkan-window-test` | The same with window changes. Needs the validation layer and the desktop. |
+| `--library-test`, `--library-test --gpu` | Asset files, and with `--gpu` thumbnails |
+| `--panel-test` | Maximizing panels |
+
+The remaining options need a prepared folder and are started by `Tests/Rendering.py`: `--script-test`, `--script-ui-test`, `--vulkan-scene`, `--vulkan-smoke`, `--build-smoke`, `--vulkan-benchmark` and `--vulkan-benchmark-render`.
+
+Script tests cause errors on purpose. Judge a run by its exit code, not by the messages.
+
+## Vulkan validation
+
+Install the Khronos validation layer, for example with the Vulkan SDK. For an unpacked copy, set `VK_LAYER_PATH` to its folder.
+
+| Variable | Effect |
+| --- | --- |
+| `LIGHTSTEAM_VK_VALIDATION` | Turns the layer on in the editor and player |
+| `VK_VALIDATION_VALIDATE_SYNC` | Set to `1` to check synchronization too |
+| `LIGHTSTEAM_RENDER_TRACE` | Writes `RENDER1` lines with timings to the error output |
+
+The two `LIGHTSTEAM` variables count as on with any value, including 0. Remove them to turn them off, especially before you measure performance.
+
+## The Tests folder
+
+`Tests` is not in Git. `.gitignore` excludes it, so a fresh clone does not have it. If you have the folder, it contains two suites.
+
+### Rendering.py
+
+It needs Python 3.10 or later and the validation layer. It creates projects, exports games and compares images. Use a copy of the build and a **new** output folder with a short path:
+
+```powershell
+$run = Join-Path $env:TEMP ("LS-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+Copy-Item "$env:USERPROFILE\Documents\_Lightsteam Engine\Release\x64" "$run\bin" -Recurse
+python Tests/Rendering.py "$run\bin" "$run\checks" --suite --scripts --trace
+```
+
+| Option | Adds |
+| --- | --- |
+| `--suite` | The editor tests above |
+| `--scripts` | Script and Code Editor tests |
+| `--sweep` | Broken projects, culling and deep hierarchies |
+| `--windows` | Minimizing, restoring and separate windows on each display |
+| `--pressure` | Many texture uploads |
+| `--trace` | Renderer diagnostics |
+| `--bench N` | N timing runs |
+| `--reference PATH` | Reuses the project of an earlier run |
+| `--timing-only` | Skips the checks. Use it with `--bench` and `--reference`. |
+
+Tests that simulate the mouse and keyboard need the desktop. Run one at a time and leave the computer alone.
+
+### EmberTests
+
+These check Ember's protocols, settings and storage with a local test server. They need no account. Use a Developer PowerShell in the repository root:
+
+```powershell
+msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug
+& "$env:USERPROFILE\Documents\_Lightsteam Engine\Debug\x64\EmberTests.exe"
+```
+
+## Which tests to run
+
+| Change | Tests |
+| --- | --- |
+| Renderer, shaders, materials | `--vulkan-test`, `--vulkan-window-test`, `Rendering.py --suite --sweep` |
+| C# API, physics | `--api-test`, `Rendering.py --scripts` |
+| Scene, prefabs, history | `--history-test`, `--primitives-test` |
+| Assets, Library | `--library-test` |
+| Export | `Rendering.py` |
+| Ember, the manual | `EmberTests`, `--ember-test`, `--ember-trial-test` |
+
+[Building](Building.md) · [Rendering](Vulkan.md)

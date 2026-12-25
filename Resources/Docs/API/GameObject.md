@@ -50,6 +50,24 @@ Returns a snapshot of direct children. Re-read it after a hierarchy change.
 
 Returns the spatial component on the owner or null when absent.
 
+## IsValid
+
+`bool IsValid { get; }`
+
+True while the object belongs to the current session and still exists. Check cached references after destruction or a scene change.
+
+## ActiveInHierarchy
+
+`bool ActiveInHierarchy { get; }`
+
+True when the object's own Active flag and every ancestor's flag are set.
+
+## Layer
+
+`int Layer { get; set; }`
+
+Layer index from 0 to 31. Use [LayerMask](LayerMask.md) to look up names or filter raycasts. Layer 2 is excluded from default raycasts.
+
 ## Create
 
 `static GameObject Create(string name = "GameObject")`
@@ -87,24 +105,6 @@ Returns the first matching component of type T or null. T must derive from Compo
 `T[] GetComponents<T>()`
 
 Returns the matches for component type T as an array, empty when none exist.
-
-## IsValid
-
-`bool IsValid { get; }`
-
-True while the object belongs to the current session and still exists. Check cached references after destruction or a scene change.
-
-## ActiveInHierarchy
-
-`bool ActiveInHierarchy { get; }`
-
-True when the object's own Active flag and every ancestor's flag are set.
-
-## Layer
-
-`int Layer { get; set; }`
-
-Layer index from 0 to 31. Use [LayerMask](LayerMask.md) to look up names or filter raycasts. Layer 2 is excluded from default raycasts.
 
 ## FindAll
 

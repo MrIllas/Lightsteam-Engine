@@ -1,0 +1,118 @@
+# Ember tasks
+
+[Ember](Ember.md) edits the project through the same operations as you. It needs a model with tool calling and [access to the windows](Ember-Permissions.md#window-permissions) involved.
+
+## Multi-step tasks
+
+Ask for a result with several parts, such as a player controller with jumping, tested in Play. Ember writes a checklist, works through it and reports at the end. Click the header above the composer to fold the list. Point at an item to see its evidence or what blocks it.
+
+- **Stop** pauses and **Resume** continues. **Cancel task** ends the task and keeps the finished changes.
+- After you reopen the project, a task waits until you resume it or write a new instruction. Old approvals do not carry over.
+- **Requests per run** under **Configuration > Ember > General** limits a run to 100 requests at first. 0 means no limit. At the limit, **Resume** allows the same number again.
+- **Automatic corrections** lets Ember fix a rejected or failed plan by itself. The default is 3 and 0 turns it off. If the corrections run out, Ember asks for one new plan and then stops.
+
+Ember checks all steps of a plan before it runs the first one. An invalid plan changes nothing.
+
+## Working alongside Ember
+
+You can keep editing. Ember works on the same scene but has its own selection, camera and Console filters. It waits while you edit the same thing. When Ember saves a scene or script, your unsaved changes in it can be saved too.
+
+- “Check the Console” leaves your layout alone. “Open Console” and “Open Player.cs” change it.
+- When you switch scenes, **Working in** names the scene of the task. Choosing **Discard** cancels what was pending in that scene. A request for the new scene waits its turn. **Return queued message to draft** takes it back.
+- Ember does not edit the scene while you use Play or edit a prefab.
+
+## Scripts
+
+Ember can write scripts without running them in your editor. **Compile and load scripts into the editor** makes new classes available for objects. It compiles all scripts, including yours, and can run code from them.
+
+**Automatically compile Ember script changes** under **Configuration > Ember > General** checks every script that Ember saves, in a separate process. It is off at first and does not load anything into the editor.
+
+## Gameplay checks
+
+Turn on **Auto-testing** under **Configuration > Ember > General** to let Ember play your game in the background. It is off at first. Active tasks keep the setting they started with.
+
+Try “Hold D for 30 frames and check that Player moves at least one metre to the right.” Ember runs a copy of the scene in an isolated process, presses the keys and measures the result. Expand **Game checks** to compare the expected and actual values.
+
+| Result | Meaning |
+| --- | --- |
+| **Passed** | Every value matched and no script reported an error |
+| **Failed** | A value missed its target or a script failed. Ember can fix the problem and try again. |
+| **Unverified** | The check could not run, for example because the scene changed. This proves nothing. |
+
+A command can measure up to 12 conditions over 1 to 600 frames: whether an object exists or is active, its position and how far it moved. Movement compares the start and the end, so check a jump in midair.
+
+The background copy has physics, joints and characters. It has no graphics, so it cannot test raycasts against rendered meshes, primitives or prefabs created by scripts, material changes or scene switches. Use Play for these.
+
+## Shaders, materials and lights
+
+For example: “Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light.”
+
+Ember reads the properties of a shader before it edits a material, and it can write new shaders. It uses the [Shaders](../Assets/Shaders.md) page of this manual as its reference. Changes to a material affect every object that uses it, and materials in Packages are read-only. To change one object during Play, ask for a script that uses [MeshRenderer.Material](../API/MeshRenderer.md#material).
+
+## Repeated scene edits
+
+Describe a layout in one message, such as “Place 100 boxes in a 10 by 10 grid centered at the origin.” Ember sends one small program, called a procedure, and the editor runs it locally. This is faster and cheaper than one request per object.
+
+- A procedure can create, place, duplicate, move, rename and group objects, add components, assign meshes and materials, and set cameras and lights.
+- It cannot delete, write files, change shaders or scripts, or use Play.
+- The limits are 4,096 commands and 4,096 new objects. If a command fails, the scene returns to how it was before the procedure.
+
+## MathGeoLib in procedures
+
+This section describes the expressions inside a procedure. Ember writes them for you.
+
+Each function is one key with a list of operands. Names ignore case. Angles are in radians, while `transform.rotation` expects degrees. Constants are `{"Pi":[]}`, `{"Tau":[]}` and `{"E":[]}`.
+
+This procedure moves 100 existing cubes, `Cube_0` to `Cube_99`, into a ring with a radius of 32.
+
+```json
+{
+  "steps": [
+    {"for":"i","count":100,"steps":[
+      {"let":"angle","value":{"*":[{"Tau":[]},{"/":["$i",100]}]}},
+      {"let":"point","value":[{"*":[32,{"Cos":["$angle"]}]},0,{"*":[32,{"Sin":["$angle"]}]}]},
+      {"action":"transform","args":{"node":{"concat":["Cube_","$i"]},"position":"$point"}}
+    ]}
+  ]
+}
+```
+
+| Kind | Functions |
+| --- | --- |
+| Arithmetic | `+`, `-`, `*`, `/`, `%`, comparisons, `Mod`, `ModPos`, `Min`, `Max`, `Abs`, `Sign`, `SignOrZero`, `Floor`, `Ceil`, `Round`, `Frac` |
+| Powers | `Sqrt`, `Pow`, `Exp`, `Log(base,x)`, `Ln`, `Log2`, `Log10` |
+| Angles | `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2(y,x)`, `Sinh`, `Cosh`, `Tanh`, `SinCos(angle)`, `DegToRad`, `RadToDeg` |
+| Blending | `Lerp(a,b,t)`, `InvLerp(a,b,x)`, `Step(edge,x)`, `SmoothStep(low,high,x)`, `Clamp(x,low,high)`, `Clamp01(x)` |
+| Vectors `[x,y,z]` | `Length`, `LengthSq`, `Normalize`, `Dot`, `Cross`, `Distance`, `DistanceSq`, `AngleBetween`, `ProjectTo`, `Reflect`, `At(array,index)` |
+| Quaternions `[x,y,z,w]` | `FromEulerXYZ(vector)`, `RotateAxisAngle(axis,angle)`, `RotateFromTo(a,b)`, `Rotate(q,v)`, `QuatMul(a,b)`, `QuatInverse(q)`, `Slerp(a,b,t)`, `ToEulerXYZ(q)` |
+| Transforms, 12 numbers by rows | `FromTRS(position,quaternion,scale)`, `MatMul(a,b)`, `Inverse(m)`, `TransformPos(m,v)`, `TransformDir(m,v)` |
+
+An unknown function, a wrong size, a division by zero or a result that is not a finite number stops the procedure before it changes anything.
+
+## Skills and references
+
+A skill is a set of instructions for a kind of work. Type `$` in the chat to use one. Two are included: `$grilling` interviews you about a design, and `$karpathy-guidelines` asks for small, focused code changes.
+
+In **Manual** mode a skill only works when you mention it. In **Automatic** mode the model can choose it. Set the mode and import your own under [Configuration](Configuration.md#skills). If you disable or remove a skill while a task uses it, the task pauses.
+
+## Project conventions and scene folders
+
+Ember follows, in this order: your message, the [AGENTS.md](Project-Settings.md#ember) of the project, the patterns it finds in the project and the defaults of Lightsteam. Put rules that it cannot guess from examples into AGENTS.md.
+
+- New objects go into [folders](Hierarchy.md#folders-and-order) of the Hierarchy. Existing ones stay where they are unless you ask.
+- “Empty object” creates an **Empty Node** without a position. Ask for a position or a pivot to get a **Spatial Node**.
+- Ember cannot change locked objects. Unlock them first.
+
+## Tool discovery
+
+Ember has many commands. To keep requests small, the model first sees a short list of groups, such as **scene**, **code** and **play**, and then gets the commands of the groups it chooses. Each choice uses one request. **Compact** and **Detailed** show the chosen groups. A choice grants no permissions.
+
+Ember also adds matching pages of this manual and C# signatures to a request by itself. This lookup is local and needs no extra request.
+
+## Read-only subagents
+
+For research, Ember can start helpers that use the same model. They see only their assignment, your project rules and the references they were given, and they cannot edit. Expand an entry in the chat to read the findings.
+
+Each one counts as a request. Up to three run at once. Change this under **Configuration > Ember > Skills**.
+
+[Ember](Ember.md) · [Ember permissions and privacy](Ember-Permissions.md) · [History](History.md#ember-tasks)

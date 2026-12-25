@@ -1,5 +1,5 @@
 # About
 
-**Help > About** identifies the engine and its third-party software. Include engine version, operating system, graphics device and the first relevant [Console](Console.md) error when reporting a problem.
+**Help > About** shows the engine version and the third-party libraries with their versions.
 
-**Help > Visit Github** opens the engine repository in your browser. **Help > Docs** opens the bundled [documentation](Docs.md).
+When you report a problem, include the engine version, your Windows version, your graphics card and the first error in the [Console](Console.md). **Help > Visit Github** opens the engine repository. **Help > Docs** opens [this manual](Docs.md).

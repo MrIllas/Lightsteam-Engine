@@ -14,12 +14,6 @@ var renderer = gameObject.GetComponent<MeshRenderer>();
 if (renderer?.Mesh != null) Debug.Log(renderer.Bounds.Size);
 ```
 
-## Constructor
-
-`MeshRenderer()`
-
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<MeshRenderer>() to access an attached component.
-
 ## Mesh
 
 `Mesh Mesh { get; set; }`

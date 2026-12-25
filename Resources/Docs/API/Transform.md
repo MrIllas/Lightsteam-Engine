@@ -14,12 +14,6 @@ transform.Translate(Vector3.Right * Time.DeltaTime);
 transform.Rotate(Vector3.Up * 30f * Time.DeltaTime);
 ```
 
-## Constructor
-
-`Transform()`
-
-The default constructor creates an unbound wrapper. Use gameObject.GetComponent<Transform>() to access an attached component.
-
 ## LocalToWorldMatrix
 
 `Matrix4x4 LocalToWorldMatrix { get; }`
@@ -62,18 +56,6 @@ Local orientation as an XYZW quaternion.
 
 World orientation as an XYZW quaternion.
 
-## Translate
-
-`void Translate(Vector3 delta)`
-
-Adds delta in world space. Multiply velocity by Time.DeltaTime before calling.
-
-## Rotate
-
-`void Rotate(Vector3 degrees)`
-
-Adds local Euler angles in degrees.
-
 ## Forward
 
 `Vector3 Forward { get; }`
@@ -91,6 +73,18 @@ World direction of the local +X axis.
 `Vector3 Up { get; }`
 
 World direction of the local +Y axis.
+
+## Translate
+
+`void Translate(Vector3 delta)`
+
+Adds delta in world space. Multiply velocity by Time.DeltaTime before calling.
+
+## Rotate
+
+`void Rotate(Vector3 degrees)`
+
+Adds local Euler angles in degrees.
 
 ## TransformPoint
 

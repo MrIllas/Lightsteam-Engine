@@ -44,6 +44,14 @@ Z component.
 
 W component.
 
+## Operators
+
+`static bool operator !=(Vector4 left, Vector4 right)`
+
+`static bool operator ==(Vector4 left, Vector4 right)`
+
+Equality compares stored components.
+
 ## ToString
 
 `string ToString()`
@@ -69,14 +77,6 @@ Tests value equality across the stored components.
 `void Deconstruct(out float X, out float Y, out float Z, out float W)`
 
 Copies the stored components into the corresponding output parameters.
-
-## Operators
-
-`static bool operator !=(Vector4 left, Vector4 right)`
-
-`static bool operator ==(Vector4 left, Vector4 right)`
-
-Equality compares stored components.
 
 ## See also
 

@@ -1,6 +1,6 @@
 # Shaders
 
-A shader decides how a surface looks. **Library > New > Shader** creates a `.shader` file. Edit it in [Code Editor](../Editor/Code-Editor.md). Lightsteam compiles HLSL to SPIR-V for Vulkan.
+A shader decides how a surface looks. Choose **New > Shader** in the [Library](../Editor/Library.md) to create a `.shader` file and edit it in the [Code Editor](../Editor/Code-Editor.md). Saving compiles the HLSL code for Vulkan.
 
 Two shaders are built in. **Lightsteam/Lit** reacts to lights and is the default for new materials. Its properties are `color`, `albedo`, `specular`, `smoothness` and `emission`. **Lightsteam/Unlit** shows `color` and `albedo` without lighting.
 
@@ -51,31 +51,66 @@ Shader "Custom/Glow"
 }
 ```
 
-A shader has one pass. DXC compiles both entry points as HLSL 2021. The engine provides the built-in include shown above. Custom include files are unavailable. Put render states and `HLSLPROGRAM` directly inside `Shader`. Vertex inputs are `POSITION`, `NORMAL` and `TEXCOORD0`.
+- The name after `Shader` is what materials and [Shader.Find](../API/Shader.md#find) use.
+- Both `#pragma` lines are required. No other pragma is accepted.
+- `Lightsteam.hlsl` is the only file you can include.
+- Vertex inputs are `POSITION`, `NORMAL` and `TEXCOORD0`.
+- A shader has one pass. The language is HLSL 2021.
+
+The layout looks like a Unity shader, but `SubShader`, `Pass`, `Tags`, `LOD` and `CGPROGRAM` are errors. Put render states and `HLSLPROGRAM` directly inside `Shader`.
 
 ## Properties
 
-Each entry has a name, a label, a type and a default. The types are `Float`, `Range(min, max)`, `Int`, `Color`, `Vector` and `2D`. Write `[Toggle]` before a `Float` or `Int` for a checkbox. Texture defaults are `"white"`, `"black"`, `"gray"` and `"bump"`. Declare a variable with the same name in the HLSL code. A shader can use up to 16 textures. A texture named `albedo` uses a sampler named `sampler_albedo`.
+A property appears in the Inspector of every material that uses the shader. Declare a variable with the same name and a matching type in the HLSL code.
+
+| Property | HLSL type | Example |
+| --- | --- | --- |
+| `Float` | `float` | `width ("Width", Float) = 1` |
+| `Range(min, max)` | `float` | `strength ("Strength", Range(0, 4)) = 1` |
+| `Int` | `int` | `steps ("Steps", Int) = 3` |
+| `[Toggle]` before Float or Int | `float` or `int` | `[Toggle] rim ("Rim", Float) = 0` |
+| `Color` | `float4` | `color ("Color", Color) = (1, 1, 1, 1)` |
+| `Vector` | `float4` | `wind ("Wind", Vector) = (1, 0, 0, 0)` |
+| `2D` | `Texture2D` | `albedo ("Albedo", 2D) = "white"` |
+
+Texture defaults are `"white"`, `"black"`, `"gray"` and `"bump"`. A texture named `albedo` uses a sampler named `sampler_albedo`. A shader can use up to 16 textures.
 
 ## Global values
 
-A user uniform that is not listed in `Properties` takes its value from [Shader.SetGlobalFloat](../API/Shader.md#setglobalfloat), `SetGlobalColor` and the other `SetGlobal` methods in C#. A value set on a material wins over the global value. Global values reset when Play ends.
+A variable that is not listed in `Properties` can take its value from C#, through [Shader.SetGlobalFloat](../API/Shader.md#setglobalfloat) and the other `SetGlobal` methods. A value set on a material wins over the global value. Global values reset when Play ends.
 
 ## Render states
 
-- `Blend`: `Off`, `SrcAlpha OneMinusSrcAlpha`, `One OneMinusSrcAlpha`, `One One`, `SrcAlpha One` or `DstColor Zero`.
-- `Cull`: `Back`, `Front` or `Off`.
-- `ZWrite`: `On` or `Off`.
+| State | Values | Default |
+| --- | --- | --- |
+| `Blend` | `Off`, `SrcAlpha OneMinusSrcAlpha`, `One OneMinusSrcAlpha`, `One One`, `SrcAlpha One`, `DstColor Zero` | `Off` |
+| `Cull` | `Back`, `Front`, `Off` | `Back` |
+| `ZWrite` | `On`, `Off` | `On` |
 
-A [material](Materials.md) can override each state. Blended objects draw after opaque ones, farthest first.
+A [material](Materials.md#render-state) can override each state. Blended objects draw after opaque ones, farthest first.
 
 ## Lightsteam.hlsl
 
-- Positions and directions: `ObjectToClipPos`, `ObjectToWorldPos`, `WorldToClipPos`, `ObjectToWorldDir`, `ObjectToWorldNormal`, `WorldSpaceViewDir`.
-- Lighting: `ShadeDiffuse(position, normal)`, `ShadeSpecular(position, normal, smoothness)`, `GetAmbientLight()`, `GetLightCount()` and `GetLight(index, position)`.
-- Values: `_Time` (t / 20, t, t * 2, t * 3), `_WorldSpaceCameraPos` and `_ScreenParams`.
+| Function | Returns |
+| --- | --- |
+| `ObjectToClipPos(position)` | Screen position of a vertex. Use it for `SV_POSITION`. |
+| `ObjectToWorldPos(position)`, `WorldToClipPos(position)` | The two halves of the step above. |
+| `ObjectToWorldDir(direction)`, `ObjectToWorldNormal(normal)` | World directions. |
+| `WorldSpaceViewDir(position)` | Direction from a world position to the camera. |
+| `ShadeDiffuse(position, normal)` | Light from every lamp plus the ambient light. |
+| `ShadeSpecular(position, normal, smoothness)` | Highlights from every lamp. |
+| `GetAmbientLight()` | Ambient light of the scene. |
+| `GetLightCount()`, `GetLight(index, position)` | A lamp with its `direction` toward the light and its `color` at that position. |
 
-Time follows scaled game time in Play and freezes on pause. A view uses up to 32 lights, directional lights first and then the nearest.
+The lighting functions expect a world position and a world normal.
+
+| Value | Contents |
+| --- | --- |
+| `_Time` | Seconds as (t / 20, t, t * 2, t * 3) |
+| `_WorldSpaceCameraPos` | World position of the camera |
+| `_ScreenParams` | Width and height of the view in pixels, then 1 + 1/width and 1 + 1/height |
+
+Time follows scaled game time in Play and freezes on Pause. A view uses up to 32 lights: directional lights first, then the nearest.
 
 ## Color
 
@@ -83,6 +118,6 @@ Lighting uses linear color. Color properties and color textures are converted fr
 
 ## Errors
 
-The [Console](../Editor/Console.md) shows compile errors with the line in the `.shader` file. The last working version stays in use until you fix the error. An object whose shader is missing, or has never compiled, is magenta.
+The [Console](../Editor/Console.md) shows compile errors with the line in the `.shader` file. Turn on its **Engine** button to see them. The last working version stays in use until you fix the error. An object whose shader is missing, or has never compiled, is magenta.
 
-[Materials](Materials.md) · [Building games](../Building/Export.md)
+[Materials](Materials.md) · [Shader API](../API/Shader.md) · [Building games](../Building/Export.md)

@@ -3,11 +3,11 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Illuminates surfaces that use Lightsteam/Lit or custom lighting functions. A view uses up to 32 lights, directional lights first, followed by the nearest local lights. For ambient lighting use [RenderSettings](RenderSettings.md).
+Lights surfaces that use Lightsteam/Lit or the lighting functions of [Lightsteam.hlsl](../Assets/Shaders.md#lightsteamhlsl). Directional and spot lights shine along the forward axis of the transform. A view uses up to 32 lights: directional lights first, then the nearest. Lights do not cast shadows.
 
 ## Example
 
-Inside a behaviour callback on a spatial object without a light.
+Inside a behaviour callback on an object without a light.
 
 ```csharp
 var lamp = gameObject.AddComponent<Light>();
@@ -21,24 +21,40 @@ lamp.InnerSpotAngle = 25f;
 
 ## Type
 
-`LightType Type { get; set; }` selects Directional, Point or Spot. Directional and spot lights shine along the transform's forward axis. Point lights radiate from the object's position.
+`LightType Type { get; set; }`
+
+Directional, Point or Spot. See [LightType](LightType.md). Defaults to Directional.
 
 ## Color
 
-`Color Color { get; set; }` sets RGB. Use 0 to 1 for ordinary colors. The API accepts channel values up to 1,000. Lighting calculations use linear RGB. Alpha is ignored.
+`Color Color { get; set; }`
+
+An sRGB color. Use channels from 0 to 1 for ordinary colors. Values up to 1,000 are accepted. Alpha is ignored. Defaults to white.
 
 ## Intensity
 
-`float Intensity { get; set; }` controls brightness from 0 to 1,000,000. Point and spot lights use inverse-square falloff.
+`float Intensity { get; set; }`
+
+Brightness from 0 to 1,000,000. Point and spot lights reach this value at one metre and fall off with the square of the distance. Defaults to 1.
 
 ## Range
 
-`float Range { get; set; }` sets the cutoff distance for point and spot lights, from 0.001 to 1,000,000 metres.
+`float Range { get; set; }`
+
+Distance in metres where a point or spot light ends, from 0.001 to 1,000,000. Defaults to 10.
 
 ## SpotAngle
 
-`float SpotAngle { get; set; }` specifies the full outer cone angle in degrees, from 1 to 179.
+`float SpotAngle { get; set; }`
+
+Full angle of the cone in degrees, from 1 to 179. Defaults to 45.
 
 ## InnerSpotAngle
 
-`float InnerSpotAngle { get; set; }` specifies the full-brightness cone in degrees, from 0 to 179, capped at SpotAngle.
+`float InnerSpotAngle { get; set; }`
+
+The part of the cone with full brightness, in degrees. It cannot exceed SpotAngle. Defaults to 30.
+
+## See also
+
+[LightType](LightType.md) · [RenderSettings](RenderSettings.md) · [Shaders](../Assets/Shaders.md)

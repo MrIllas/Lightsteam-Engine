@@ -1,49 +1,75 @@
 # Building a Windows game
 
-**File > Build Game** exports the saved project. **Build and Run** (Ctrl+B) also launches the exported player. Choose scenes and the output folder in [Project Settings](../Editor/Project-Settings.md).
+An export is a folder with your game that runs on any Windows x64 computer with a Vulkan 1.3 graphics driver. Players need neither Lightsteam nor .NET.
 
-## Requirements
+## Export
 
-Every enabled scene needs a valid camera and resolvable dependencies. Save scenes and source documents before building. Finish any active material edit so it reaches disk. Include custom shaders found only by name under Additional resources. The player targets Windows x64 with Vulkan 1.3, dynamic rendering and presentation support.
+1. Save your scenes, scripts, shaders and materials. The export uses the saved files.
+2. Open **File > Build Settings** (**Ctrl+Shift+B**) and check **Scenes in build**. The first ticked scene starts the game.
+3. Set the name and icon under **Player** and the window under **Display**.
+4. Choose **Build**, or **Build and Run** (**Ctrl+B**) to start the game afterwards. **Show in Explorer** opens the result.
 
-The default output location is `Builds`. Numbered folders preserve earlier builds. Distribute the whole export directory. An executable on its own cannot load game data.
+The default output folder is `Builds` in the project. A new build never replaces an old one: it goes to `My Game-2`, `My Game-3` and so on.
+
+**Share the whole folder.** The executable alone cannot load the game data.
+
+## What the editor checks
+
+A build stops with a message in [Project Settings](../Editor/Project-Settings.md) and the [Console](../Editor/Console.md) when:
+
+- an enabled scene has no active main camera
+- a script does not compile or is missing
+- a scene, material, shader or prefab refers to an asset that no longer exists
+- two enabled scenes have the same file name
+
+A failed build leaves no files behind.
+
+## Which assets are included
+
+The export follows references from the enabled scenes: meshes, textures, materials, shaders, prefabs and the fields of your scripts. The built-in primitives and shaders are always included.
+
+If a script finds an asset by ID or name, nothing refers to it. Add it to **Additional resources**, or [Shader.Find](../API/Shader.md#find) and similar calls return null in the exported game.
 
 ## Build options
 
 | Setting | Effect |
 | --- | --- |
-| Product name | Names the output folder, executable and window. Use a valid Windows filename. |
-| Company and version | Recorded in the game manifest. The player supplies the version to SDL. |
-| Windowed | Resizable window at the chosen initial size. |
-| Borderless | Window without decorations at the chosen size. |
-| Fullscreen | Desktop fullscreen at display resolution. |
-| Development build | Adds the scene name and frame time to the title. The player binary matches the editor build configuration. |
-| Include debug symbols | Copies the matching player PDB. |
-| Compress game data | Stores a ZIP archive named `Resources.pak` using DEFLATE where it reduces size. PhysicsFS reads it in place. |
-| Additional resources | Includes explicitly selected UUIDs and their dependencies, even when no scene references them. |
+| Product name | Names the folder, the executable and the window. Use a valid Windows filename of up to 120 characters. |
+| Company, Version | Stored with the game. Scripts can read the version with [Application.Version](../API/Application.md#version). |
+| Application icon | An `.ico` file for the executable. |
+| Resolution | Initial size of the window. |
+| Window mode | **Windowed** can be resized. **Borderless** has no frame. **Fullscreen** uses the resolution of the desktop. |
+| VSync | Matches the frame rate to the display. |
+| Development build | Shows the scene name and frame time in the title and includes script debug symbols. |
+| Include debug symbols | Adds the debug symbols of the player and your scripts. |
+| Compress game data | Stores the data in one `Resources.pak` file. Turn it off if the data is larger than 4 GiB or has more than 65,534 files. |
+| Additional resources | Assets to include even when nothing refers to them. |
 
 ## Command line
 
-Run `"Lightsteam Engine.exe" --build-game` with the project directory as the working directory. Import assets in the editor first. The exporter reads saved settings and returns a nonzero exit code on failure.
+Run the editor with `--build-game` and the project folder as the working directory. It uses the saved settings and returns a nonzero exit code when the build fails. Import new assets in the editor first.
 
-## Runtime and package layout
+```powershell
+Set-Location "C:\Projects\My Game"
+& "C:\Lightsteam\Lightsteam Engine.exe" --build-game | Out-Host
+```
+
+Start an exported game with `--scene 1` to open the second included scene. [Scene.Load](../API/Scene.md#load) uses the same numbers.
+
+## Export folder
 
 ```text
 My Game/
   My Game.exe
   SDL3.dll  physfs.dll  DevIL.dll  ILU.dll  libpng16.dll  zlib.dll
   Licences/
+  DotNet/          C# runtime, only with scripts
+  Managed/         Your compiled scripts, only with scripts
   Game_Data/
     GameConfig.json
     Resources.pak
 ```
 
-With compression disabled, `Game_Data` contains the virtual files directly. The package includes `ResourceDatabase.json`, scenes, referenced meshes, materials, compiled shaders, textures and any explicitly included models. Mesh IDs point directly to mesh files. The exporter compiles saved HLSL into SPIR-V with DXC and packages the built-in shaders alongside it. It omits original shader text, source models, metadata, Assimp and the shader compiler. Compression uses classic ZIP with fewer than 65,535 entries and less than 4 GiB total. Use loose files for larger packages. Individual files must be smaller than 2 GiB.
+Without compression, `Game_Data` holds the separate files. The export contains compiled scripts and shaders, never their source code. Keep the `Licences` folder: it holds the notices of the libraries inside your game.
 
-A player launched with `--scene 1` opens the second included scene. [Scene.Load](../API/Scene.md#load) uses the same ordering.
-
-## Projects with C# gameplay
-
-Use **Ctrl+Shift+S** before exporting. All three export paths verify the saved source revision and check script bindings on enabled scenes. Invalid code, missing scripts, incompatible overrides or broken references block publication. Resource fields and collections contribute dependencies. Use Additional resources for UUIDs computed dynamically.
-
-Distribute the generated `Managed` and `DotNet` directories alongside the executable and Game_Data. They remain loose in both packaging modes. The runtime binding map, API configuration and gameplay DLL are required. Development or symbol-enabled builds include portable PDBs. The editor's compiler and C# sources are excluded. See [C# gameplay](../Scripting/Behaviours.md).
+[Project Settings](../Editor/Project-Settings.md) · [C# behaviours](../Scripting/Behaviours.md) · [Troubleshooting](../Troubleshooting/Diagnostics.md)

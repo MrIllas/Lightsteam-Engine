@@ -44,40 +44,6 @@ Blue channel.
 
 Alpha channel.
 
-## ToString
-
-`string ToString()`
-
-Returns a readable representation of the current value.
-
-## GetHashCode
-
-`int GetHashCode()`
-
-Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
-
-## Equals
-
-`bool Equals(object obj)`
-
-`bool Equals(Color other)`
-
-Tests value equality across the stored components.
-
-## Deconstruct
-
-`void Deconstruct(out float R, out float G, out float B, out float A)`
-
-Copies the stored components into the corresponding output parameters.
-
-## Operators
-
-`static bool operator !=(Color left, Color right)`
-
-`static bool operator ==(Color left, Color right)`
-
-Equality compares stored components.
-
 ## Red
 
 `static Color Red { get; }`
@@ -119,6 +85,40 @@ Transparent black with all four channels at zero.
 `static Color Lerp(Color a, Color b, float t)`
 
 Linearly blends each channel, including alpha, from `a` to `b`. Values of `t` outside zero through one extrapolate.
+
+## Operators
+
+`static bool operator !=(Color left, Color right)`
+
+`static bool operator ==(Color left, Color right)`
+
+Equality compares stored components.
+
+## ToString
+
+`string ToString()`
+
+Returns a readable representation of the current value.
+
+## GetHashCode
+
+`int GetHashCode()`
+
+Returns a hash for use in collections. It is unsuitable as a persistent asset ID.
+
+## Equals
+
+`bool Equals(object obj)`
+
+`bool Equals(Color other)`
+
+Tests value equality across the stored components.
+
+## Deconstruct
+
+`void Deconstruct(out float R, out float G, out float B, out float A)`
+
+Copies the stored components into the corresponding output parameters.
 
 ## See also
 

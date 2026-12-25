@@ -71,25 +71,37 @@ Tests the segment from start to end, including the endpoint. Returns true on a h
 
 `static bool SphereCast(Vector3 origin, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
+Moves a sphere through the scene and returns the first collider that it touches. Use it for thick rays, such as ground checks or a wide melee swing.
+
+## SphereCastAll
+
 `static RaycastHit[] SphereCastAll(Vector3 origin, float radius, Vector3 direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
-Moves a sphere through the scene and returns the first collider that it touches. Use it for thick rays, such as ground checks or a wide melee swing. SphereCastAll returns every collider on the way, nearest first.
+Moves a sphere like [SphereCast](#spherecast) and returns every collider on the way, nearest first. A miss returns an empty array.
 
 ## BoxCast
 
 `static bool BoxCast(Vector3 center, Vector3 halfExtents, Vector3 direction, out RaycastHit hitInfo, Quaternion? rotation = null, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
+Moves a box through the scene and returns the first collider that it touches. The half extents are half of its width, height and depth.
+
+## BoxCastAll
+
 `static RaycastHit[] BoxCastAll(Vector3 center, Vector3 halfExtents, Vector3 direction, Quaternion? rotation = null, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
-Moves a box through the scene. The half extents are half of its width, height and depth.
+Moves a box like [BoxCast](#boxcast) and returns every collider on the way, nearest first. A miss returns an empty array.
 
 ## CapsuleCast
 
 `static bool CapsuleCast(Vector3 point1, Vector3 point2, float radius, Vector3 direction, out RaycastHit hitInfo, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
+Moves a capsule through the scene and returns the first collider that it touches. The two points are the centers of its round ends.
+
+## CapsuleCastAll
+
 `static RaycastHit[] CapsuleCastAll(Vector3 point1, Vector3 point2, float radius, Vector3 direction, float maxDistance = float.PositiveInfinity, int layerMask = DefaultRaycastLayers, QueryTriggerInteraction queryTriggerInteraction = QueryTriggerInteraction.UseGlobal)`
 
-Moves a capsule through the scene. The two points are the centers of its round ends.
+Moves a capsule like [CapsuleCast](#capsulecast) and returns every collider on the way, nearest first. A miss returns an empty array.
 
 ## OverlapSphere
 
@@ -137,9 +149,13 @@ Acceleration of falling bodies in metres per second squared. Set the starting va
 
 `static void IgnoreLayerCollision(int layer1, int layer2, bool ignore = true)`
 
+Turns collisions between two layers off or on. Their objects also stop calling trigger callbacks for each other. Queries still find them. Set the starting values in [Project Settings](../Editor/Project-Settings.md#physics). A change lasts until Play stops.
+
+## GetIgnoreLayerCollision
+
 `static bool GetIgnoreLayerCollision(int layer1, int layer2)`
 
-Turns collisions between two layers off or on. Their objects also stop calling trigger callbacks for each other. Queries still find them. Set the starting values in [Project Settings](../Editor/Project-Settings.md#physics). A change lasts until Play stops.
+Returns true when collisions between the two layers are off.
 
 ## QueriesHitTriggers
 
