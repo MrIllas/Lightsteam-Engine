@@ -14,7 +14,12 @@
 #include "EmberTrialRunner.h"
 #include "GameConfig.h"
 #include "ModuleAI.h"
+#include "ModuleFileSystem.h"
+#include "ProjectFolder.h"
+#include "ProjectManager.h"
 #include "ProjectHistory.h"
+#include "LibraryFiles.h"
+#include "ModuleResources.h"
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <cmath>
@@ -455,7 +460,7 @@ namespace
 		Check(result.status == Ember::TrialResult::Finished && result.files.empty(), "A run without changes was saved.");
 		const auto steps = result.steps.dump();
 		Check(steps.contains("Paint.material"), ("The project's own assets are missing. " + result.answer + result.error + steps).substr(0, 2000).c_str());
-		Check(!steps.contains("Ember Practice"), "A practice run saw the results of an earlier one.");
+		Check(!steps.contains("Evolve Ember"), "A practice run saw the results of an earlier one.");
 	}
 
 	const std::string logPath = std::string(Ember::PracticeFiles::folder) + "/Test/Platform/Current run 1 log.md";
@@ -503,9 +508,218 @@ namespace
 		puts("PASS log: opened in the Code Editor in read mode");
 	}
 
+	void TestModuleRoot(Ember::Executor& commands)
+	{
+		namespace fs = std::filesystem;
+		auto* properties = FileSystemProperties::Instance();
+		const auto roots = properties->Roots();
+		Check(roots.size() >= 3 && roots[0]->path == "Assets" && roots[1]->path == "Packages" && roots[2]->path == "Evolve Ember",
+			"Evolve Ember is not a Library root after Assets and Packages.");
+		ProjectFolder* root = roots[2];
+		Check(root->name == "Evolve Ember" && root->access == FolderAccess::UserOnly && fs::is_directory("Evolve Ember"),
+			"The Evolve Ember root has the wrong folder flags or is missing on disk.");
+		Check(properties->CanUserRead("Evolve Ember/Probe.txt") && properties->CanUserWrite("Evolve Ember/Probe.txt") &&
+				!properties->CanAIRead("Evolve Ember/Probe.txt") && !properties->CanAIWrite("Evolve Ember/Probe.txt"),
+			"Evolve Ember must be user read/write and unavailable to AI.");
+
+		GameFiles::Write("Assets/ModuleRootProbe.txt", "probe");
+		ProjectManager::FolderSystemUpdate(properties->rootFolder);
+		const auto moved = LibraryFiles::Apply({{properties->rootFolder, "Assets/ModuleRootProbe.txt", root, "ModuleRootProbe.txt"}},
+			*ResourceProperties::Instance());
+		Check(moved.empty() && fs::exists("Evolve Ember/ModuleRootProbe.txt") && !fs::exists("Assets/ModuleRootProbe.txt"),
+			"User could not move a file into the Evolve Ember root.");
+		ProjectManager::FolderSystemUpdate(root);
+
+		auto rejects = [&](const std::string& action, const Json& args)
+		{
+			try
+			{
+				Run(commands, action, args);
+			}
+			catch (const std::exception& error)
+			{
+				return std::string_view(error.what()).contains("not available to Ember");
+			}
+			return false;
+		};
+		Check(rejects("read_code", {{"path", "Evolve Ember/ModuleRootProbe.txt"}}), "AI read a hidden module root file.");
+		Check(rejects("create_text", {{"path", "Evolve Ember/Denied.txt"}}), "AI created a hidden module root file.");
+		Check(rejects("create_folder", {{"path", "Evolve Ember/Denied"}}), "AI created a hidden module root folder.");
+		Check(rejects("delete_asset", {{"path", "Evolve Ember/ModuleRootProbe.txt"}}), "AI deleted a hidden module root file.");
+		Check(rejects("move_asset", {{"path", "Evolve Ember/ModuleRootProbe.txt"}, {"to", "Assets/Stolen.txt"}}), "AI moved a hidden module root file.");
+		Check(rejects("import_asset", {{"source", Projects::Utf8(fs::absolute("Evolve Ember/ModuleRootProbe.txt"))}, {"path", "Assets/Stolen.txt"}}),
+			"AI imported from a hidden module root file.");
+		auto list = Command("assets", Json::object());
+		list.actor = 92;
+		list.state = Ember::Step::Approved;
+		Check(!commands.execute(list).dump().contains("Evolve Ember"), "AI asset listing exposed the hidden module root.");
+		Check(fs::exists("Evolve Ember/ModuleRootProbe.txt") && !fs::exists("Evolve Ember/Denied.txt") &&
+				!fs::exists("Assets/Stolen.txt"),
+			"An AI action changed the hidden module root.");
+
+		const auto returned = LibraryFiles::Apply({{root, "Evolve Ember/ModuleRootProbe.txt", properties->rootFolder, "ModuleRootProbe.txt"}},
+			*ResourceProperties::Instance());
+		Check(returned.empty() && fs::exists("Assets/ModuleRootProbe.txt") && !fs::exists("Evolve Ember/ModuleRootProbe.txt"),
+			"User could not move a file out of the Evolve Ember root.");
+		ProjectManager::FolderSystemUpdate(properties->rootFolder);
+		ProjectManager::FolderSystemUpdate(root);
+		fs::remove("Assets/ModuleRootProbe.txt");
+		fs::remove("Assets/ModuleRootProbe.txt.meta");
+		puts("PASS Evolve Ember Library root, folder access flags and AI isolation");
+	}
+
+	std::string SystemInstructions(const Json& posted)
+	{
+		std::string text;
+		for (const auto& message : posted.at("messages"))
+		{
+			if (message.value("role", "") == "system" && message.at("content").is_string())
+			{
+				text += message.at("content").get<std::string>();
+			}
+		}
+		return text;
+	}
+
+	bool HasTool(const Json& posted, const std::string& name)
+	{
+		for (const auto& tool : posted.value("tools", Json::array()))
+		{
+			const auto& function = tool.contains("function") ? tool.at("function") : tool;
+			if (function.value("name", "") == name) return true;
+		}
+		return false;
+	}
+
+	// Manual skills activate from $ or @ mentions. Automatic skills are offered for the model to load when useful.
+	void TestSkillLoading(Application& app, const std::filesystem::path& project, const std::string& scene)
+	{
+		auto& ai = *app.editor->ai;
+		Check(ai.skills.entries.contains("grilling") && ai.skills.entries.contains("karpathy-guidelines"),
+			"Default skills are unavailable for the skill test.");
+		auto setAutomatic = [&](const char* name, bool automatic)
+		{
+			auto& item = ai.skills.entries.at(name);
+			Check(item.enabled && item.trusted, "A default skill is disabled or untrusted before the skill test.");
+			item.automatic = automatic;
+			ai.skills.Save();
+		};
+		auto saveProfile = [&](const std::string& name, const std::string& endpoint)
+		{
+			Ember::Profile profile;
+			profile.name = name;
+			profile.provider = Ember::Provider::LMStudio;
+			profile.endpoint = endpoint;
+			profile.model = "practice";
+			profile.stream = false;
+			Check(ai.Save(profile, {}, false, true).empty() && ai.Enable(true).empty(), "Cannot save a skill practice profile.");
+			return profile;
+		};
+
+		setAutomatic("grilling", false);
+		setAutomatic("karpathy-guidelines", false);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "karpathy-guidelines"}})}));
+				return Say("Manual skill done.");
+			});
+			const auto profile = saveProfile("Skill manual", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"manual-skill", "Manual skill", "Use @karpathy-guidelines and finish.", Ember::TrialSource::Typed};
+			request.harness.toolGroups = {"research"};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual skill done.",
+				("The @ mention practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(requests.size() == 2 && result.requests == 2, "The @ mention did not take one model request.");
+			const auto instructions = SystemInstructions(requests.front());
+			Check(instructions.contains("Skill $karpathy-guidelines (Manual)") && instructions.contains("Think Before Coding"),
+				"The @ mention did not load the Manual skill instructions.");
+			Check(HasTool(requests.front(), "engine_plan") && requests.front().at("tools").dump().contains("load_skill"),
+				"The research tool group was not supplied.");
+			Check(result.steps.size() == 1 && !result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>() == "Skill $karpathy-guidelines is already active.",
+				"A repeated load_skill for an active Manual skill failed.");
+			Check(requests.front().at("messages").back().at("content").get<std::string>().contains("@karpathy-guidelines"),
+				"The @ mention was not sent to the model.");
+		}
+
+		setAutomatic("grilling", true);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
+				if (requests.size() == 2) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				return Say("Automatic skill done.");
+			});
+			const auto profile = saveProfile("Skill automatic", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"automatic-skill", "Automatic skill", "Stress-test this design.", Ember::TrialSource::Typed};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Automatic skill done.",
+				("The Automatic skill practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(requests.size() == 3 && result.requests == 3, "Automatic skill discovery or loading took the wrong number of requests.");
+			Check(HasTool(requests.front(), "discover_tools") && !HasTool(requests.front(), "engine_plan"),
+				"The Automatic skill request offered undiscovered editor commands.");
+			const auto offered = SystemInstructions(requests.front());
+			Check(offered.contains("Automatic skill available when useful") && offered.contains("grilling - Grill the user relentlessly"),
+				"The Automatic skill was not offered to the model.");
+			Check(!offered.contains("Skill $grilling (Automatic)") && !offered.contains("Skill $karpathy-guidelines"),
+				"Inactive skill instructions were sent before loading.");
+			Check(HasTool(requests[1], "engine_plan") && requests[1].at("tools").dump().contains("load_skill"),
+				"Selecting the research group did not make load_skill available.");
+			const auto loaded = SystemInstructions(requests[2]);
+			Check(loaded.contains("Skill $grilling (Automatic)") && loaded.contains("Interview the user relentlessly"),
+				"Loading the Automatic skill did not add its instructions.");
+			Check(!loaded.contains("grilling - Grill the user relentlessly"), "The active Automatic skill was offered again.");
+			Check(result.steps.size() == 1 && !result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>() == "Loaded $grilling",
+				"Loading the Automatic skill did not complete.");
+		}
+
+		setAutomatic("grilling", false);
+		{
+			std::mutex mutex;
+			std::vector<Json> requests;
+			ScriptedModel model([&](const Json& posted)
+			{
+				std::lock_guard lock(mutex);
+				requests.push_back(posted);
+				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				return Say("Manual rejection done.");
+			});
+			const auto profile = saveProfile("Skill rejected", model.Endpoint());
+			Ember::TrialRequest request;
+			request.task = {"manual-rejection", "Manual rejection", "Inspect the scene.", Ember::TrialSource::Typed};
+			request.harness.toolGroups = {"research"};
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const auto result = runner.Run(request, {});
+			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual rejection done.",
+				("The Manual rejection practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+			Check(result.steps.size() == 1 && result.steps.front().value("failed", false) &&
+					result.steps.front().at("result").get<std::string>().contains("Skill unavailable for automatic use."),
+				"An unmentioned Manual skill was loaded automatically.");
+			Check(!SystemInstructions(requests.front()).contains("Skill $grilling"), "An unmentioned Manual skill was sent to the model.");
+		}
+		setAutomatic("grilling", false);
+		setAutomatic("karpathy-guidelines", false);
+		puts("PASS skill loading: @ mentions, Automatic loading and Manual rejection");
+	}
+
 	void TestPracticeRuns(Application& app, const TestEditor& editor)
 	{
 		const auto scene = editor.commands.authoredScene();
+		const auto initialScene = app.scene->CurrentPath();
 		auto& ai = *app.editor->ai;
 		const auto tasks = Ember::ReadBundledTasks(Json::parse(GameFiles::Read(GameFiles::Binaries() / "Resources/Defaults/ember-tasks.json")));
 		Observations seen;
@@ -581,6 +795,8 @@ namespace
 		OpenLog(editor, *std::ranges::find(tasks, "lift", &Ember::TrialTask::id), resultOf("lift"));
 		puts("PASS saved runs: same classes, broken scripts, changed assets, Play and hidden from the next practice");
 		puts("PASS practice runs: chat replay, tuning, isolation, provider failures and bundled tasks");
+		TestModuleRoot(editor.commands);
+		TestSkillLoading(app, project, initialScene);
 	}
 }
 

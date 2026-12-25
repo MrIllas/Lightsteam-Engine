@@ -7,7 +7,7 @@
 namespace Ember::PracticeFiles
 {
 	namespace fs = std::filesystem;
-	inline constexpr auto folder = "Assets/Ember Practice"; // Left out of every practice copy.
+	inline constexpr auto folder = "Evolve Ember"; // Project root folder. Left out of every practice copy.
 
 	struct Work
 	{
@@ -19,7 +19,7 @@ namespace Ember::PracticeFiles
 	// A run that is ready to move into the project.
 	struct Staged
 	{
-		fs::path files; // Outside Assets.
+		fs::path files; // Staging folder outside the Library.
 		fs::path target;
 		std::string notes; // What the user should know.
 	};

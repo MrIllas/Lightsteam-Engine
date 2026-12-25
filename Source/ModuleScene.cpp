@@ -5,6 +5,7 @@
 #include "ProjectManager.h"
 
 #include "ModuleCamera3D.h"
+#include "ModuleFileSystem.h"
 #include "ComponentCamera.h"
 
 #include "GameObject.h"
@@ -294,9 +295,9 @@ bool ModuleScene::SaveScene(const std::string& path)
 		lastError = "Save the prefab or return to the scene first.";
 		return false;
 	}
-	if (!SceneFormat::IsAssetPath(path) || Ember::VaultPath(path))
+	if (!SceneFormat::IsAssetPath(path) || !FileSystemProperties::Instance()->CanUserWrite(path) || Ember::VaultPath(path))
 	{
-		lastError = "Choose a .sc file inside Assets.";
+		lastError = "Choose a writable .sc file in a project asset folder.";
 		return false;
 	}
 	if (app->game || Playing()) return false;
@@ -330,7 +331,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 {
 	if (content.empty() && !app->game && !SceneFormat::IsAssetPath(path))
 	{
-		lastError = "Choose a .sc file inside Assets.";
+		lastError = "Choose a .sc file in a project asset folder.";
 		return false;
 	}
 	if (content.empty() && !app->game && !Playing() && Locked())

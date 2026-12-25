@@ -1,9 +1,10 @@
 #pragma once
 #include "Module.h"
+#include "ProjectFolder.h"
 #include <functional>
+#include <vector>
 
 class TextureImporter;
-class ProjectFolder;
 
 struct SceneProperties;
 struct ResourceProperties;
@@ -21,6 +22,18 @@ public:
 	ProjectFolder* rootFolder = nullptr;
 	ProjectFolder* packagesFolder = nullptr;
 	ProjectFolder* currentFolder = nullptr;
+	std::vector<ProjectFolder*> moduleRoots;
+
+	std::vector<ProjectFolder*> Roots() const;
+	std::vector<ProjectFolder*> AssetRoots() const; // Every root except the read-only engine Packages.
+	ProjectFolder* RootOf(const std::string& path) const;
+	unsigned AccessOf(const std::string& path) const; // Inherited folder flags, or None outside the Library.
+	bool IsProjectPath(const std::string& path) const;
+	bool IsAssetPath(const std::string& path) const;
+	bool CanUserRead(const std::string& path) const;
+	bool CanUserWrite(const std::string& path) const;
+	bool CanAIRead(const std::string& path) const;
+	bool CanAIWrite(const std::string& path) const;
 
 private:
 	static FileSystemProperties* instance;
@@ -45,6 +58,8 @@ public:
 
 	std::function<void()> onDrop;
 	void DragAndDrop(std::string path);
+	// Adds the Library root declared by a module. Called before the editor starts.
+	void RegisterLibraryRoot(const LibraryRoot& root);
 
 public:
 	FileSystemProperties* fsProps = nullptr;

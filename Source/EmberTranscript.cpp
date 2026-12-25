@@ -5,6 +5,7 @@
 #include "EmberChat.h"
 #include "EmberMedia.h"
 #include "Graphics.h"
+#include "ModuleFileSystem.h"
 #include <SDL3/SDL.h>
 #include <map>
 #include <ImGui/imgui_internal.h>
@@ -63,12 +64,29 @@ namespace
 		{
 			const auto relative = Ember::Native(std::string(target));
 			if (relative.is_absolute() || !Ember::ImageFile(std::string(target))) return nullptr;
-			const auto root = manual ? GameFiles::Binaries() / "Resources/Docs" : fs::path("Assets");
-			auto base = document.empty() ? root : Ember::Native(document).parent_path();
-			if (manual) base = root / base;
-			const auto path = fs::canonical(!manual && relative.begin()->wstring() == L"Assets" ? relative : base / relative);
-			const auto inside = path.lexically_relative(fs::canonical(root));
-			if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+			fs::path path;
+			if (manual)
+			{
+				const auto root = GameFiles::Binaries() / "Resources/Docs";
+				auto base = document.empty() ? root : root / Ember::Native(document).parent_path();
+				path = fs::canonical(base / relative);
+				const auto inside = path.lexically_relative(fs::canonical(root));
+				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+			}
+			else
+			{
+				const auto bytes = relative.generic_u8string();
+				const std::string value(bytes.begin(), bytes.end());
+				const auto base = document.empty() ? fs::path() : Ember::Native(document).parent_path();
+				path = fs::canonical(FileSystemProperties::Instance()->RootOf(value) ? relative : base / relative);
+				const auto project = fs::canonical(fs::current_path());
+				const auto inside = path.lexically_relative(project);
+				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+				const auto relativeBytes = inside.generic_u8string();
+				const std::string name(relativeBytes.begin(), relativeBytes.end());
+				if (!FileSystemProperties::Instance()->IsProjectPath(name) ||
+					!FileSystemProperties::Instance()->CanUserRead(name)) return nullptr;
+			}
 			const int frame = ImGui::GetFrameCount();
 			const auto modified = fs::last_write_time(path);
 			if (!pictures.contains(path) && pictures.size() >= 32)

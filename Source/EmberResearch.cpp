@@ -206,8 +206,7 @@ namespace Ember
 				}
 				else
 				{
-					auto [pin, added] = turn.skills.try_emplace(name, it->second.revision, "Manual");
-					pin->second.second = "Manual";
+					turn.skills.try_emplace(name, it->second.revision, "Manual");
 				}
 			}
 			std::erase_if(turn.skills, [&](auto& p) { return p.second.second == "AGENTS.md" && !project.contains(p.first); });
@@ -265,7 +264,8 @@ namespace Ember
 			{
 				if (item.Available() && item.automatic && !turn.skills.contains(name) && !turn.excluded.contains(name))
 				{
-					context += "\nLoad via the research group if applicable: " + name + " - " + item.description;
+					context += "\nAutomatic skill available when useful (select the research group with discover_tools if needed, then call load_skill): " +
+						name + " - " + item.description;
 				}
 			}
 		}
@@ -286,6 +286,11 @@ namespace Ember
 		auto name = step.args.at("name").get<std::string>();
 		if (step.action == "load_skill")
 		{
+			if (turn.skills.contains(name))
+			{
+				step.result = "Skill $" + name + " is already active.";
+				return;
+			}
 			auto it = ai.skills.entries.find(name);
 			if (it == ai.skills.entries.end() || !it->second.automatic || !it->second.Available() || turn.excluded.contains(name))
 			{

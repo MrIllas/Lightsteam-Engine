@@ -1,8 +1,10 @@
 #include "EmberMaterials.h"
 #include "EmberActions.h"
 #include "Material.h"
+#include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
+#include "ResourceShader.h"
 #include "ResourceTexture.h"
 #include "ShaderManager.h"
 #include "TextureLease.h"
@@ -11,13 +13,24 @@ namespace
 {
 	using Json = nlohmann::json;
 
+	bool AIAccessible(const std::string& path, unsigned required = FolderAccess::AIRead)
+	{
+		if (path.empty()) return true;
+		const auto& fs = *FileSystemProperties::Instance();
+		if (!fs.IsProjectPath(path)) return true;
+		return (fs.AccessOf(path) & required) == required;
+	}
+
 	template<class T> T* FindAsset(const std::string& name, RESOURCE_TYPE type)
 	{
 		auto* resources = ResourceProperties::Instance();
-		if (auto* resource = resources->Find<T>(name.c_str())) return resource;
+		if (auto* resource = resources->Find<T>(name.c_str()))
+		{
+			if (AIAccessible(resource->GetAssetsFile())) return resource;
+		}
 		for (auto* resource : resources->GetResourcePool<T>(type))
 		{
-			if (resource->GetAssetsFile() == name) return resource;
+			if (AIAccessible(resource->GetAssetsFile()) && resource->GetAssetsFile() == name) return resource;
 		}
 		return nullptr;
 	}
@@ -144,6 +157,8 @@ std::string EmberMaterials::FindShader(const std::string& name)
 {
 	for (auto& entry : ShaderManager::List())
 	{
+		auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+		if (asset && !AIAccessible(asset->GetAssetsFile())) continue;
 		if (entry.id == name || entry.name == name) return entry.id;
 	}
 	auto* asset = FindAsset<ResourceShader>(name, RESOURCE_TYPE::SHADER);
@@ -180,6 +195,7 @@ Json EmberMaterials::DescribeShader(const Json& args)
 	for (auto& entry : ShaderManager::List())
 	{
 		auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+		if (asset && !AIAccessible(asset->GetAssetsFile())) continue;
 		Json row = {{"name", entry.name}, {"id", entry.id}};
 		if (asset) row["path"] = asset->GetAssetsFile();
 		if (const auto problem = ShaderManager::Problem(entry.id); !problem.empty()) row["error"] = problem;
@@ -192,8 +208,13 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
 {
 	auto material = asset.Get();
 	if (!material) throw Ember::EditorIssue("The material cannot be read: " + asset.Problem());
-	if (!IsChange(args)) return Describe(asset, *material);
-	if (!asset.Editable()) throw Ember::EditorIssue("Materials in Packages are read-only. Create a material in Assets and bind it.");
+	const bool change = IsChange(args);
+	if (!AIAccessible(asset.GetAssetsFile(), change ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead))
+	{
+		throw Ember::EditorIssue("This material is not available to Ember.");
+	}
+	if (!change) return Describe(asset, *material);
+	if (!asset.Editable()) throw Ember::EditorIssue("Materials in Packages are read-only. Create a material in a project asset folder and bind it.");
 	Material next(*material);
 	Apply(next, args);
 	*material = std::move(next);

@@ -1,6 +1,6 @@
 # Library
 
-**View > Development > Library** shows the files in the `Assets` folder of the project. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
+**View > Development > Library** shows the Library roots of the project: `Assets`, `Packages` and roots added by modules such as `Evolve Ember`. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
 
 ## Browsing and selection
 
@@ -21,6 +21,12 @@ Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to
 Right-click a folder or an empty area and choose **New**: Folder, Behaviour, Material, Shader, Markdown, Text File or JSON File. To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
 
 **Packages** holds the built-in primitives and is read-only.
+
+## Module roots
+
+An editor module can add its own root folder to the Library. The [Evolve Ember](Evolve-Ember.md) module adds the `Evolve Ember` root. Module roots stay at the top of the tree and you cannot rename, move or delete them.
+
+You can read, create, move and delete items in a folder when its permissions allow it. AI access is separate: folders marked unavailable to AI are hidden from Ember's file listings and Ember cannot read or write them. The `Evolve Ember` root is readable and writable by you only.
 
 ## Using assets
 

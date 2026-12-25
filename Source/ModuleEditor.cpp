@@ -40,6 +40,7 @@
 #include "ProjectManager.h"
 #include "ProjectFolder.h"
 #include "PrefabEditor.h"
+#include <algorithm>
 
 
 #pragma region EditorProperties
@@ -237,8 +238,6 @@ bool ModuleEditor::Start()
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
-	auto* evolveWindow = new WindowEvolveEmber(*ai);
-	windows.emplace_back(evolveWindow);
 	docs = new WindowDocs();
 	windows.emplace_back(docs);
 	ember->chatSession.manual = &docs->manual;
@@ -262,9 +261,6 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
-	evolveEmber = std::make_unique<Ember::EvolveEmber>(*ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
-	evolveWindow->panel.Connect(*evolveEmber, ember->Vault(), [this] { return app->scene->Path(true); });
-	evolveWindow->panel.openLog = [this](const std::string& path) { eProps->codeEditor->OpenDocument(path, true); };
 	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
 
 	// START Standard windows
@@ -285,7 +281,6 @@ bool ModuleEditor::CleanUp()
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
-	if (evolveEmber) evolveEmber->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -327,10 +322,35 @@ UpdateStatus ModuleEditor::Update()
 {
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
-	evolveEmber->Update();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
+}
+
+void ModuleEditor::RegisterWindow(Window& window)
+{
+	windows.emplace_back(&window);
+}
+
+void ModuleEditor::UnregisterWindow(Window& window)
+{
+	maximizer.Forget(window);
+	std::erase(windows, &window);
+}
+
+ModuleAI& ModuleEditor::GetAI() const
+{
+	return *ai;
+}
+
+std::string ModuleEditor::ScenePath() const
+{
+	return app && app->scene ? app->scene->Path(true) : std::string();
+}
+
+void ModuleEditor::OpenDocument(const std::string& path)
+{
+	if (eProps && eProps->codeEditor) eProps->codeEditor->OpenDocument(path, true);
 }
 UpdateStatus ModuleEditor::PostUpdate()
 {

@@ -50,7 +50,7 @@ namespace
 
 	fs::path Local(const std::string& path)
 	{
-		Check(path.starts_with("Assets/") || path == "BuildSettings.json",
+		Check(FileSystemProperties::Instance()->IsAssetPath(path) || path == "BuildSettings.json",
 			"Invalid history path: " + path);
 		fs::path result;
 		for (auto& part : FromUtf8(path))
@@ -414,8 +414,33 @@ ProjectHistory::ProjectHistory(Application& application, WindowLibrary& lib, Win
 ProjectHistory::~ProjectHistory()
 {
 	ReleaseBackground();
-	if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
+	for (void* handle : watch)
+	{
+		if (handle && handle != INVALID_HANDLE_VALUE) FindCloseChangeNotification(handle);
+	}
+	watch.clear();
 	if (current == this) current = nullptr;
+}
+
+bool ProjectHistory::Watched(bool reset)
+{
+	bool changed = false;
+	for (void* handle : watch)
+	{
+		if (!handle || handle == INVALID_HANDLE_VALUE) continue;
+		const bool signaled = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+		changed |= signaled;
+		if (signaled && reset) FindNextChangeNotification(handle);
+	}
+	return changed;
+}
+
+void ProjectHistory::ResetWatches()
+{
+	for (void* handle : watch)
+	{
+		if (handle && handle != INVALID_HANDLE_VALUE) FindNextChangeNotification(handle);
+	}
 }
 
 std::string ProjectHistory::Key() const
@@ -460,7 +485,7 @@ void ProjectHistory::Load()
 			Linked(folder / "files") || !fs::is_regular_file(manifest) || Linked(manifest)) continue;
 		auto row = Json::parse(GameFiles::Read(manifest));
 		auto path = row.at("path").get<std::string>();
-		if (row.at("id") != id || !path.starts_with("Assets/")) continue;
+		if (row.at("id") != id || !FileSystemProperties::Instance()->IsAssetPath(path)) continue;
 		auto source = Local(path);
 		auto files = PendingFiles(row);
 		auto staged = Staged(row, path);
@@ -494,7 +519,15 @@ void ProjectHistory::Load()
 		}
 	}
 	if (fs::exists(recoveryFile)) recovery = Json::parse(GameFiles::Read(recoveryFile));
-	watch = FindFirstChangeNotificationW(L"Assets", TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
+	watch.clear();
+	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
+	{
+		const auto folder = FromUtf8(root->path);
+		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		void* handle = FindFirstChangeNotificationW(folder.c_str(), TRUE,
+			FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
+		if (handle && handle != INVALID_HANDLE_VALUE) watch.push_back(handle);
+	}
 	ResetScene();
 	drafts = Drafts();
 	if (!fs::exists(indexFile))
@@ -697,9 +730,11 @@ void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseli
 ProjectHistory::Values ProjectHistory::Files(bool baseline)
 {
 	Values result;
-	if (fs::is_directory("Assets") && !Linked("Assets"))
+	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
-		for (auto it = fs::recursive_directory_iterator("Assets"); it != fs::recursive_directory_iterator(); ++it)
+		const auto folder = FromUtf8(root->path);
+		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
 		{
 			if (Linked(it->path()))
 			{
@@ -884,8 +919,7 @@ void ProjectHistory::Capture(bool force)
 		Log(app.scene->CurrentPath().empty() ? "New scene" : "Open scene", scene);
 		StoreRecovery();
 	}
-	bool files = imported || force || !watch || watch == INVALID_HANDLE_VALUE ||
-		WaitForSingleObject(watch, 0) == WAIT_OBJECT_0;
+	bool files = imported || force || watch.empty() || Watched(false);
 	if (!files)
 	{
 		auto settingsValue = Get(disk, "BuildSettings.json");
@@ -894,11 +928,14 @@ void ProjectHistory::Capture(bool force)
 	}
 	if (files)
 	{
-		if (watch && watch != INVALID_HANDLE_VALUE) FindNextChangeNotification(watch);
+		ResetWatches();
 		auto& pool = *ResourceProperties::Instance();
 		if (pool.requestFullFolderFileCheck || pool.requestFolderFileCheck)
 		{
-			app.resources->FolderFileCheck(FileSystemProperties::Instance()->rootFolder, true);
+			for (ProjectFolder* root : FileSystemProperties::Instance()->Roots())
+			{
+				app.resources->FolderFileCheck(root, true);
+			}
 		}
 		auto now = Files();
 		Diff(changes, "file", disk, now);
@@ -993,8 +1030,7 @@ void ProjectHistory::CheckDisk()
 		Capture(true);
 		return;
 	}
-	if (gained || ImGui::GetTime() >= poll ||
-		(watch && watch != INVALID_HANDLE_VALUE && WaitForSingleObject(watch, 0) == WAIT_OBJECT_0))
+	if (gained || ImGui::GetTime() >= poll || Watched(false))
 	{
 		poll = ImGui::GetTime() + 2;
 		Refresh();
@@ -1004,7 +1040,7 @@ void ProjectHistory::CheckDisk()
 void ProjectHistory::Refresh()
 {
 	if (app.scene->Playing()) return;
-	if (watch && watch != INVALID_HANDLE_VALUE) FindNextChangeNotification(watch);
+	ResetWatches();
 	auto now = Files(true);
 	Json changes = Json::array();
 	Diff(changes, "file", disk, now);
@@ -1146,7 +1182,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			}
 			continue;
 		}
-		if (!path.starts_with("Assets/")) continue;
+		if (!FileSystemProperties::Instance()->IsAssetPath(path)) continue;
 		if (path.ends_with(".meta")) path.resize(path.size() - 5);
 		assets.insert(path);
 		auto ext = Utf8(Local(path).extension());
@@ -1360,7 +1396,7 @@ ProjectHistory::Values ProjectHistory::Contents(const std::vector<std::string>& 
 	};
 	for (const auto& path : paths)
 	{
-		Check(path.starts_with("Assets/") && !path.ends_with(".meta"), "Select a project asset.");
+		Check(FileSystemProperties::Instance()->IsAssetPath(path) && !path.ends_with(".meta"), "Select a project asset.");
 		const auto source = Local(path);
 		Check(fs::exists(source), "Missing asset: " + path);
 		add(source);
@@ -1379,7 +1415,7 @@ ProjectHistory::Values ProjectHistory::Contents(const std::vector<std::string>& 
 
 std::string ProjectHistory::Review(const std::string& path)
 {
-	Check(path.starts_with("Assets/") && !path.ends_with(".meta") && fs::is_regular_file(Local(path)), "Select a project asset.");
+	Check(FileSystemProperties::Instance()->IsAssetPath(path) && !path.ends_with(".meta") && fs::is_regular_file(Local(path)), "Select a project asset.");
 	Check(!Drafts().contains(path), "Save or discard edits before deleting " + path);
 	return Review(path, {{path, "file"}, {path + ".meta", "file"}});
 }
@@ -1465,10 +1501,11 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 		}
 	};
 	if (!files.contains(scene)) inspect(scene + " (open)", Scripts::Snapshot(app.scene->Authored()));
-	const auto root = "Assets";
-	if (fs::is_directory(root))
+	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
-		for (auto it = fs::recursive_directory_iterator(root); it != fs::recursive_directory_iterator(); ++it)
+		const auto folder = FromUtf8(root->path);
+		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
 		{
 			if (Linked(it->path()))
 			{

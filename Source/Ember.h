@@ -22,6 +22,16 @@ namespace Ember
 		OpenCode,
 		Unsloth
 	};
+	struct ProviderDetails
+	{
+		const char* name;
+		const char* endpoint;
+		const char* manageUrl;
+		const char* usagePath;
+		const char* planName;
+		bool local;
+	};
+	const ProviderDetails& GetProviderDetails(Provider provider);
 	const char* ProviderName(Provider provider);
 	bool Local(Provider provider);
 	std::string DefaultEndpoint(Provider provider);

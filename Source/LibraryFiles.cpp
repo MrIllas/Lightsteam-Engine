@@ -3,6 +3,7 @@
 #include "Authoring.h"
 #include "GameConfig.h"
 #include "LSUUID.h"
+#include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ProjectCatalog.h"
 #include "ProjectHistory.h"
@@ -60,9 +61,11 @@ namespace LibraryFiles
 
 		void CheckPath(const fs::path& path)
 		{
-			if (path.empty() || *path.begin() != "Assets" || path != path.lexically_normal())
+			const auto& fs = *FileSystemProperties::Instance();
+			const auto value = Utf8(path);
+			if (path.empty() || path.is_absolute() || !fs.IsProjectPath(value) || path != path.lexically_normal())
 			{
-				throw std::runtime_error("Choose a location inside Assets.");
+				throw std::runtime_error("Choose a location inside the Library.");
 			}
 
 			fs::path current;
@@ -74,6 +77,26 @@ namespace LibraryFiles
 				{
 					throw std::runtime_error("Missing or linked asset: " + Utf8(current));
 				}
+			}
+		}
+
+		bool IsRoot(const std::string& path)
+		{
+			const auto* root = FileSystemProperties::Instance()->RootOf(path);
+			return root && root->path == path;
+		}
+
+		bool Writable(const std::string& path, unsigned required = FolderAccess::UserWrite)
+		{
+			return (FileSystemProperties::Instance()->AccessOf(path) & required) == required;
+		}
+
+		void SetAccess(ProjectFolder& folder, unsigned access)
+		{
+			folder.access = access;
+			for (auto* child : folder.children)
+			{
+				SetAccess(*child, access);
 			}
 		}
 
@@ -170,9 +193,9 @@ namespace LibraryFiles
 				{
 					throw std::runtime_error("Choose a valid name without a path.");
 				}
-				if (from == "Assets" || Contains(move.source, move.destination->path))
+				if (IsRoot(move.source) || Contains(move.source, move.destination->path))
 				{
-					throw std::runtime_error("A folder cannot be moved into itself or a descendant.");
+					throw std::runtime_error("A Library root cannot be moved inside itself or a descendant.");
 				}
 
 				CheckPath(from);
@@ -324,6 +347,7 @@ namespace LibraryFiles
 				move.destination->children.push_back(folder);
 				folder->name = move.name;
 				SetFolderPath(*folder, *move.destination);
+				SetAccess(*folder, move.destination->access);
 			}
 
 			for (const auto& [id, resource] : resources.resources)
@@ -421,11 +445,15 @@ namespace LibraryFiles
 		void CheckCopy(const Move& copy)
 		{
 			const auto from = FromUtf8(copy.source);
+			if (!Writable(copy.source, FolderAccess::UserRead) || !Writable(copy.destination->path, FolderAccess::UserWrite))
+			{
+				throw std::runtime_error("Choose a readable source and a writable destination in the Library.");
+			}
 			CheckPath(from);
 			CheckPath(FromUtf8(copy.destination->path));
-			if (from == "Assets" || (fs::is_directory(from) && Contains(copy.source, copy.destination->path)))
+			if (IsRoot(copy.source) || (fs::is_directory(from) && Contains(copy.source, copy.destination->path)))
 			{
-				throw std::runtime_error("A folder cannot be copied into itself or a descendant.");
+				throw std::runtime_error("A Library root cannot be copied inside itself or a descendant.");
 			}
 			if (!ValidName(copy.name)) throw std::runtime_error("Choose a valid name without a path.");
 			if (fs::exists(FromUtf8(copy.Target())) || fs::exists(FromUtf8(copy.Target() + ".meta")))
@@ -492,6 +520,11 @@ namespace LibraryFiles
 						std::ranges::find(move.parent->children, move.source, &ProjectFolder::path) == move.parent->children.end()))
 				{
 					return "The selection has changed. Select the assets again.";
+				}
+				if (!Writable(move.source, FolderAccess::UserRead | FolderAccess::UserWrite) ||
+					!Writable(move.destination->path, FolderAccess::UserWrite))
+				{
+					return "Choose a writable Library location.";
 				}
 				if (move.source == move.Target()) return "The item is already in this location.";
 				batch.Prepare(move);

@@ -53,7 +53,7 @@ namespace
 		EditorProperties::Instance()->codeEditor = &code;
 		auto* files = FileSystemProperties::Instance();
 		files->rootFolder = &root;
-		ProjectFolder packages("Packages", "Packages", nullptr);
+		ProjectFolder packages("Packages", "Packages", nullptr, FolderAccess::ReadOnly);
 		GameFiles::Write("Packages/Primitives/sample.txt", "sample");
 		ProjectManager::FolderSystemUpdate(&packages, true);
 		files->packagesFolder = &packages;
@@ -687,7 +687,7 @@ int LibraryTest(bool gpu)
 	{
 		GameFiles::Write(file, file);
 	}
-	ProjectFolder root("Assets", "Assets", nullptr);
+	ProjectFolder root("Assets", "Assets", nullptr, FolderAccess::All);
 	ProjectManager::Init(root);
 	TestGrid(root);
 	TestMoves(root);
@@ -914,7 +914,7 @@ void TestPrimitives(Application& app)
 	frame();
 	frame();
 	auto* folders = child("Library##Hierarchy");
-	click({folders->DC.CursorStartPos.x + 70, folders->DC.CursorMaxPos.y - 6});
+	click({folders->DC.CursorStartPos.x + 70, folders->DC.CursorMaxPos.y - 6 - ImGui::GetFrameHeight()});
 	const auto grid = child("Library##BoxView")->DC.CursorStartPos;
 	io.AddMousePosEvent(grid.x + 25, grid.y + 25);
 	io.AddMouseButtonEvent(0, true);

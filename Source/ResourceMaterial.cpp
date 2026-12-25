@@ -1,6 +1,7 @@
 #include "ResourceMaterial.h"
 #include "GameConfig.h"
 #include "Material.h"
+#include "ModuleFileSystem.h"
 
 #include <stdexcept>
 
@@ -64,11 +65,17 @@ std::shared_ptr<Material> ResourceMaterial::Get()
 	}
 }
 
+bool ResourceMaterial::Editable()
+{
+	return FileSystemProperties::Instance()->IsAssetPath(assetsFile) &&
+		FileSystemProperties::Instance()->CanUserWrite(assetsFile);
+}
+
 void ResourceMaterial::Store()
 {
 	auto loaded = material.lock();
 	if (!loaded) return;
-	if (!Editable()) throw std::runtime_error("Materials in Packages are read-only. Create a material in Assets.");
+	if (!Editable()) throw std::runtime_error("Materials in Packages are read-only. Create a material in a project asset folder.");
 	const auto text = loaded->Save().dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);

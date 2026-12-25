@@ -239,8 +239,10 @@ UpdateStatus ModuleResources::PreUpdate()
 
 	if (resProps->requestFullFolderFileCheck)
 	{
-		FolderFileCheck(fsProps->rootFolder, true);
-		if (fsProps->packagesFolder) FolderFileCheck(fsProps->packagesFolder, true);
+		for (ProjectFolder* root : fsProps->Roots())
+		{
+			FolderFileCheck(root, true);
+		}
 		resProps->requestFullFolderFileCheck = false;
 	}
 

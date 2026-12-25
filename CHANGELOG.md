@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ## [Unreleased]
 
-Work since December 2026. The engine still reports version 0.3.
+Work since December 2026. The engine reports version 0.4.0.
 
 ### Added
 
@@ -17,7 +17,8 @@ Work since December 2026. The engine still reports version 0.3.
 - Prefabs, project history and restoring deleted assets.
 - Scene grid, snapping, draw modes and gizmo settings, and gizmos drawn by scripts.
 - Ember, the AI assistant, with approvals, window permissions, skills, background gameplay checks and usage tracking.
-- Evolve Ember window, where Ember practises to get better results from a model.
+- Evolve Ember window, where Ember practises to get better results from a model, as an editor module with its own `Evolve Ember` Library root.
+- Module-owned Library roots and per-folder access flags for the user and AI.
 - Built-in manual with search and F1 help.
 
 ### Changed
@@ -25,6 +26,7 @@ Work since December 2026. The engine still reports version 0.3.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
 - New theme, icons and logo.
 - New Library, Console, Configuration and Scene windows.
+- Evolve Ember practice results moved from `Assets/Ember Practice` to the `Evolve Ember` Library root. The root is visible to you and hidden from AI. Existing files are not moved.
 - The documentation was rewritten.
 
 ## [0.3] - 2023-01-15

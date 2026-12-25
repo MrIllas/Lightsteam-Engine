@@ -91,9 +91,9 @@ An unknown function, a wrong size, a division by zero or a result that is not a 
 
 ## Skills and references
 
-A skill is a set of instructions for a kind of work. Type `$` in the chat to use one. Two are included: `$grilling` interviews you about a design, and `$karpathy-guidelines` asks for small, focused code changes.
+A skill is a set of instructions for a kind of work. Type `$` or `@` before a skill name in the chat, or choose it from the suggestions. Two are included: `$grilling` interviews you about a design, and `$karpathy-guidelines` asks for small, focused code changes.
 
-In **Manual** mode a skill only works when you mention it. In **Automatic** mode the model can choose it. Set the mode and import your own under [Configuration](Configuration.md#skills). If you disable or remove a skill while a task uses it, the task pauses.
+In **Manual** mode a skill only works when you mention it with `$` or `@`. In **Automatic** mode the model can also load it when it judges it useful, even without a mention. Set the mode and import your own under [Configuration](Configuration.md#skills). If you disable or remove a skill while a task uses it, the task pauses.
 
 ## Project conventions and scene folders
 

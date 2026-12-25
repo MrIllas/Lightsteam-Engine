@@ -11,6 +11,7 @@
 #include "GameObject.h"
 #include "GameTime.h"
 #include "LSUUID.h"
+#include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "SceneFormat.h"
@@ -487,9 +488,10 @@ namespace Authoring
 	try
 	{
 		if (!Main() || scene.Playing()) return GetMode();
+		if (save && !FileSystemProperties::Instance()->CanUserWrite(path)) return Error("LS403", "Save the scene in a writable Library folder");
 		if (!SceneFormat::IsAssetPath(path))
 		{
-			return Error("LS400", "Choose a .sc file under Assets");
+			return Error("LS400", "Choose a .sc file in a project asset folder");
 		}
 		if (save ? scene.SaveScene(path) : scene.LoadScene(path)) return Done();
 		auto result = Error("LS500", scene.LastError());

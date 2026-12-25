@@ -140,6 +140,7 @@
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
     <ClCompile Include="WindowEvolveEmber.cpp" />
+    <ClCompile Include="ModuleEvolveEmber.cpp" />
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="EditorHierarchy.cpp" />
@@ -216,6 +217,7 @@
     <ClInclude Include="WindowDocs.h" />
     <ClInclude Include="WindowConfiguration.h" />
     <ClInclude Include="WindowEvolveEmber.h" />
+    <ClInclude Include="ModuleEvolveEmber.h" />
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="EditorHierarchy.h" />

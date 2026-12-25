@@ -19,6 +19,8 @@ WindowAbout::WindowAbout(bool enabled) : Window(enabled)
 	vEngine += std::to_string(ENGINE_VERSION_MAJOR);
 	vEngine += ".";
 	vEngine += std::to_string(ENGINE_VERSION_MINOR);
+	vEngine += ".";
+	vEngine += std::to_string(ENGINE_VERSION_PATCH);
 
 	// Versions
 	const int version = SDL_GetVersion();

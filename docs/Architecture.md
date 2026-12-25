@@ -38,10 +38,19 @@ The modules run in this order:
 | `ModuleResources` | Loaded assets, found by UUID |
 | `ModuleCamera3D` | Editor camera and list of game cameras |
 | `ModuleEditor` | Editor windows and Ember. Missing in the player. |
+| `ModuleEvolveEmber` | Evolve Ember window and its Library root. Added with the editor. |
 | `ModuleScene` | Object tree, Play and simulation |
 | `ModuleRenderer3D` | Drawing and presentation |
 
-The editor passes a factory for `ModuleEditor` to `Application`. The player passes none and gives a `GameConfig` instead, so `app->game` tells whether an exported game is running.
+The editor passes factories for `ModuleEditor` and its editor-only modules such as `ModuleEvolveEmber` to `Application`. The player passes none and gives a `GameConfig` instead, so `app->game` tells whether an exported game is running.
+
+## Library roots and access
+
+`Assets` and `Packages` are core Library roots. A module can add one fixed root by overriding `Module::GetLibraryRoot()`, and `ModuleFileSystem` registers it before the modules start. `ModuleEvolveEmber` adds `Evolve Ember`.
+
+Every `ProjectFolder` has `FolderAccess` flags for user read, user write, AI read and AI write. Children inherit the flags of their parent. `Assets` allows everything, `Packages` allows read only, and `Evolve Ember` allows user read and write only. Files in module roots work as project assets for resources, scripts, scenes, history and export.
+
+AI tools and prompts use the AI flags. Folders without AI read or write are hidden from AI listings and rejected by AI path checks.
 
 After the modules, the frame limiter waits for the next frame. Its default is 60 frames per second.
 
@@ -154,6 +163,6 @@ A project is a folder with a `project.lightsteam` file. The editor keeps the lis
 | Shaders and materials | `Shader*.cpp`, `Material.cpp`, `BaseShaders.h` |
 | The C# API | `Managed/Lightsteam`, `ScriptRuntime.cpp` |
 | Export | `GameBuilder.cpp`. See [Game export](BuildingGames.md). |
-| Ember | `Source/Ember*.cpp`, `ModuleAI.cpp` |
+| Ember | `Source/Ember*.cpp`, `ModuleAI.cpp`, `ModuleEvolveEmber.cpp`, `WindowEvolveEmber.cpp` |
 
 [Building](Building.md) · [Testing](Testing.md) · [Contributing](../CONTRIBUTING.md)

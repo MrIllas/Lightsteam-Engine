@@ -32,7 +32,7 @@ The model never touches the editor. It returns commands as data, and the editor 
 | `EmberBackground`, `EmberPlayChecks` | Isolated compilation and gameplay checks |
 | `EmberScreenshots`, `EmberCapture` | Pictures of windows |
 | `EmberPricing`, `EmberUsage` | Prices and usage |
-| `EmberHarness`, `EvolveEmber`, `EmberPractice*`, `EmberTrial*` | Evolve Ember |
+| `EmberHarness`, `ModuleEvolveEmber`, `WindowEvolveEmber`, `EvolveEmber`, `EmberPractice*`, `EmberTrial*` | Evolve Ember |
 
 ## Requests
 
@@ -87,12 +87,13 @@ The worker gets the current scripts and scene and returns messages, transforms a
 
 A *harness* is everything that shapes a request without being the model: guides, rules, advice for errors, the first command groups and the size of results. Permissions, approvals and safety rules are not part of `Ember::Harness`, so Evolve Ember cannot change them.
 
-1. `Ember::EvolveEmber` runs each request with the current harness.
-2. Each run starts a hidden editor (`--ember-trial`) on a temporary copy of the project. `trial.json` describes the run and `result.json` receives the outcome.
-3. `EmberPracticeFiles` adds the work of each run to `Assets/Ember Practice` when it ends. The copies are made before the first run, so no run sees it.
-4. The judge scores AI performance, engine support and result quality separately. Only quality enters the ranking. The suggestion model receives practice findings and proposes one change.
-5. The best change must hold up on requests that were kept back. Only the final reviewer sees comparisons across both groups.
-6. `EmberPracticeLog` renders patch notes for Evolve Ember and the Markdown files. The final review is advisory. Stops and failed reviews keep a local summary.
+1. `ModuleEvolveEmber` is an editor-only module. It adds the `Evolve Ember` Library root and owns the Evolve Ember window and [Evolve Ember](../Resources/Docs/Editor/Evolve-Ember.md) pipeline.
+2. `Ember::EvolveEmber` runs each request with the current harness.
+3. Each run starts a hidden editor (`--ember-trial`) on a temporary copy of the project. `trial.json` describes the run and `result.json` receives the outcome.
+4. `EmberPracticeFiles` adds the work of each run to the `Evolve Ember` root when it ends. Practice copies omit that root, so no run sees the work of another. The root allows user read and write, and no AI read or write. AI listings hide it and AI path checks reject it.
+5. The judge scores AI performance, engine support and result quality separately. Only quality enters the ranking. The suggestion model receives practice findings and proposes one change.
+6. The best change must hold up on requests that were kept back. Only the final reviewer sees comparisons across both groups.
+7. `EmberPracticeLog` renders patch notes for Evolve Ember and the Markdown files. The final review is advisory. Stops and failed reviews keep a local summary.
 
 The method follows [Meta-Harness](https://arxiv.org/abs/2603.28052). `--ember-trial-test` runs all of it without a provider.
 

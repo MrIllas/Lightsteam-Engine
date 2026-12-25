@@ -53,19 +53,20 @@ After practice, edit any of the three scores or choose **Reset** next to one. A 
 
 ## Inspect and play the results
 
-When a run ends, Ember adds what it made to `Assets/Ember Practice`. You do not have to wait for the rest of the practice. During Play, the files appear in the Library after you stop. There is one folder per practice, request and run:
+When a run ends, Ember adds what it made to the `Evolve Ember` root in the [Library](Library.md). You do not have to wait for the rest of the practice. During Play, the files appear in the Library after you stop. There is one folder per practice, request and run:
 
 ```text
-Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Current run 1
-Assets/Ember Practice/2026-12-24 21.30.05/Rising platform/Suggestion 2 run 1
+Evolve Ember/2026-12-24 21.30.05/Rising platform/Current run 1
+Evolve Ember/2026-12-24 21.30.05/Rising platform/Suggestion 2 run 1
 ```
 
 Open the scene of a run from the [Library](Library.md) to look at it and play it.
 
+- You can read and change the `Evolve Ember` root. Ember's chats and editor commands cannot read or write it.
 - The files are copies with their own IDs. Your assets do not change, and **Undo** does not remove the copies.
 - Scripts get their own namespace. Scripts that do not compile are saved as `.cs.txt`, so that your project still compiles.
 - Runs that changed nothing or did not finish have no folder.
-- Delete the folder when you no longer need it. **Exported games include its scripts.**
+- Delete folders inside it when you no longer need them. **Exported games include their scripts.**
 
 ## Logs
 

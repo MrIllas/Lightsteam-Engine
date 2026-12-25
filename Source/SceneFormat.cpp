@@ -1,4 +1,5 @@
 #include "SceneFormat.h"
+#include "ModuleFileSystem.h"
 #include "Component.h"
 #include "ComponentCharacterController.h"
 #include "ComponentColliders.h"
@@ -15,7 +16,7 @@
 
 bool SceneFormat::IsAssetPath(const std::string& path)
 {
-	if (!path.starts_with("Assets/") || !path.ends_with(".sc") || path.contains("//") ||
+	if (!FileSystemProperties::Instance()->IsAssetPath(path) || !path.ends_with(".sc") || path.contains("//") ||
 		path.find_first_of("\\:\0", 0, 3) != path.npos) return false;
 
 	std::filesystem::path current;

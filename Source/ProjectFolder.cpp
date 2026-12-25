@@ -21,11 +21,9 @@ std::string ProjectItem::GetMeta() const
 	return toReturn += ".meta";
 }
 
-ProjectFolder::ProjectFolder(std::string path, std::string name, ProjectFolder* parent)
+ProjectFolder::ProjectFolder(std::string path, std::string name, ProjectFolder* parent, unsigned access) :
+	path(std::move(path)), name(std::move(name)), parent(parent), access(access)
 {
-	this->path = path;
-	this->name = name;
-	this->parent = parent;
 }
 
 ProjectFolder::~ProjectFolder()

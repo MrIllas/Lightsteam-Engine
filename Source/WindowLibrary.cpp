@@ -405,9 +405,11 @@ bool WindowLibrary::IsCut(const std::string& path) const
 
 ProjectFolder* WindowLibrary::FindFolder(const std::string& path) const
 {
-	auto* folder = fsInstance->rootFolder;
+	auto* folder = fsInstance->RootOf(path);
+	if (!folder) return nullptr;
 	while (folder->path != path)
 	{
+		ProjectManager::FolderSystemUpdate(folder);
 		const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
 		{
 			return LibraryFiles::Contains(child->path, path);
@@ -759,9 +761,11 @@ void WindowLibrary::PopUpFileName()
 
 	const auto& name = newFileData.name;
 	const auto path = newFileData.folder->path + "/" + name + extension;
-	const bool valid = LibraryFiles::ValidName(name);
+	const bool writable = newFileData.folder && newFileData.folder->CanUserWrite();
+	const bool valid = writable && LibraryFiles::ValidName(name);
 	const bool exists = valid && (ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"));
-	if (!valid) ImGui::TextUnformatted("Enter a valid name without a path.");
+	if (!writable) ImGui::TextUnformatted("This folder is read-only.");
+	else if (!valid) ImGui::TextUnformatted("Enter a valid name without a path.");
 	if (exists) ImGui::TextUnformatted("That name is already in use.");
 	if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
 	ImGui::SameLine(0, 4);

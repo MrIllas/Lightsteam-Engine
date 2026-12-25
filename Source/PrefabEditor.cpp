@@ -57,8 +57,9 @@ namespace PrefabEditor
 
 		fs::path Writable(const std::string& path)
 		{
-			Check(path.starts_with("Assets/") && path.ends_with(".prefab") && !Ember::VaultPath(path),
-				"Choose a .prefab file inside Assets, outside Ember's Vault.");
+			const auto& fs = *FileSystemProperties::Instance();
+			Check(fs.IsAssetPath(path) && fs.CanUserWrite(path) && path.ends_with(".prefab") && !Ember::VaultPath(path),
+				"Choose a .prefab file in a writable project asset folder outside Ember's Vault.");
 			fs::path file;
 			for (auto& part : FromUtf8(path))
 			{
@@ -128,17 +129,23 @@ namespace PrefabEditor
 		void Create(ModuleScene& scene, const std::string& root, const std::string& folderPath, const std::string& name)
 		{
 			Check(LibraryFiles::ValidName(name), "Choose a valid prefab name.");
-			auto folder = FileSystemProperties::Instance()->rootFolder;
 			auto find = [&](auto& self, ProjectFolder* parent) -> ProjectFolder*
 			{
 				if (parent->path == folderPath) return parent;
+				if (!LibraryFiles::Contains(parent->path, folderPath)) return nullptr;
+				ProjectManager::FolderSystemUpdate(parent);
 				for (auto* child : parent->children)
 				{
 					if (auto match = self(self, child)) return match;
 				}
 				return nullptr;
 			};
-			folder = find(find, folder);
+			ProjectFolder* folder = nullptr;
+			for (ProjectFolder* candidate : FileSystemProperties::Instance()->AssetRoots())
+			{
+				if (!LibraryFiles::Contains(candidate->path, folderPath)) continue;
+				if ((folder = find(find, candidate))) break;
+			}
 			Check(folder && !folder->ReadOnly(), "Choose a writable Library folder.");
 			auto object = Scripts::Find(scene.Authored(), root);
 			Check(object && object->parent, "Select a non-root object.");

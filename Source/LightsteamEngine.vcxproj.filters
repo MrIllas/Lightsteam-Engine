@@ -294,6 +294,9 @@
     </ClCompile>
     <ClCompile Include="Docs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowDocs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
+    <ClCompile Include="ModuleEvolveEmber.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="WindowEvolveEmber.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -556,6 +559,9 @@
     </ClInclude>
     <ClInclude Include="Docs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowDocs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
+    <ClInclude Include="ModuleEvolveEmber.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
     <ClInclude Include="WindowEvolveEmber.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>

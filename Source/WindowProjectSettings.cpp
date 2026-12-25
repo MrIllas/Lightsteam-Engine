@@ -266,7 +266,7 @@ void WindowProjectSettings::HandleDialog()
 				const std::string path(relative.begin(), relative.end());
 				if (!SceneFormat::IsAssetPath(path))
 				{
-					throw std::runtime_error("Choose a .sc file inside Assets.");
+					throw std::runtime_error("Choose a .sc file in a project asset folder.");
 				}
 				if (dialog == "Add Scene") AddScene(path);
 				else if (dialog == "Open Scene") ProjectHistory::current->Switch(path);

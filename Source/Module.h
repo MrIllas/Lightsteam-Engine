@@ -2,8 +2,10 @@
 #define __MODULE_H__
 
 #include "Globals.h"
+#include "ProjectFolder.h"
 
 #include "External/PugiXml/src/pugixml.hpp"
+#include <optional>
 
 class PhysBody3D;
 class Application;
@@ -30,6 +32,9 @@ public:
 	virtual bool Init();
 
 	virtual bool Start();
+
+	// A module may add one fixed root folder to the editor's Library.
+	virtual std::optional<LibraryRoot> GetLibraryRoot() const { return std::nullopt; }
 
 	virtual UpdateStatus PreUpdate();
 

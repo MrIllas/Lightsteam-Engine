@@ -1,4 +1,5 @@
 #include "EmberChat.h"
+#include "ModuleFileSystem.h"
 #include <algorithm>
 #include <set>
 
@@ -367,6 +368,8 @@ namespace Ember
 			s.needs |= file.Needs();
 			if (s.action == "import_from_vault")
 			{
+				const auto path = s.args.at("path").get<std::string>();
+				if (!FileSystemProperties::Instance()->CanAIWrite(path)) throw EditorIssue("This folder is not available to Ember.");
 				if (SourceCode(file.name)) s.needs |= Access::Code;
 				s.approval = "Move " + file.name + " to the Library? Scripts and shaders may compile.";
 			}
@@ -436,7 +439,12 @@ namespace Ember
 		{
 			auto id = a.at("id").get<std::string>();
 			if (!chat.CanRead(id, ai.GetPermissions() | turn.plan.once)) throw std::runtime_error("Attach this file first.");
-			if (step.action == "import_from_vault") Transfer(id, a.at("path"));
+			if (step.action == "import_from_vault")
+			{
+				const auto path = a.at("path").get<std::string>();
+				if (!FileSystemProperties::Instance()->CanAIWrite(path)) throw EditorIssue("This folder is not available to Ember.");
+				Transfer(id, path);
+			}
 			else
 			{
 				turn.requested.push_back(id);

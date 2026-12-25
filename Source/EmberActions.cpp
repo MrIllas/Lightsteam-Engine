@@ -46,7 +46,7 @@ namespace Ember
 			{"view", "screenshot", "window (exact panel title), mode: window (default) or viewport (Scene or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
 			{"chat", "deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
-			{"research", "load_skill", "name: exact eligible automatic skill slug, before doing applicable work. Wait for instructions.", 0},
+			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
 			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. No edits or nested delegation.", 0},
 			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
