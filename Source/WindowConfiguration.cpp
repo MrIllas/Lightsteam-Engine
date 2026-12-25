@@ -74,7 +74,6 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 																"auto-testing auto testing gameplay background play",
 							true}},
 			assistant},
-		{"Optimization", {{"Self-optimization", [this, &ai] { optimization.Draw(ai); }, "practice improve harness tune score chats requests suggestions", true}}, assistant},
 		{"Usage", {{"Token usage", [this, &ai] { usage.Draw(ai); }, "provider subscription plan account OpenCode Go DeepSeek balance allowance limits weekly monthly reset total tokens spent models cost price chart history project", true}}, assistant},
 		{"Image Generation", {{"Image generation", [this, &ai] { ember.DrawImages(ai); }, "image model provider checkpoint ComfyUI quality aspect resolution transparent", true}}, assistant}, {"Skills", {{"Skills", [this, &ai] { skills.Draw(ai.skills); }, "import instructions manual automatic subagents text only", true}}, assistant}, {"Approvals", {{"Action approvals", [this, &ai] { ember.DrawApprovals(ai); }, "ask automatic custom scripts game play builds allow deny task actions", true}}, assistant}, {"Permission", {{"Window permissions", [this, &ai] { ember.DrawPermissions(ai); }, "access allow scene game hierarchy inspector library code editor console configuration project settings about", true}}, assistant}, {"Application", {{"Cap FPS", [this]
 																																																																																																																																																																																								   {

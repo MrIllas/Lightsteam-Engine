@@ -224,7 +224,8 @@ bool ModuleAI::Init()
 				loaded.permissions = 0;
 				for (auto panel : panels)
 				{
-					if (grants.value(panel.title, false)) loaded.permissions |= panel.bit;
+					const bool previous = panel.bit == Access::Chat && grants.value(previousChatTitle, false);
+					if (grants.value(panel.title, previous)) loaded.permissions |= panel.bit;
 				}
 			}
 			for (size_t i = 0; i < loaded.profiles.size(); ++i)

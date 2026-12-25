@@ -305,6 +305,7 @@ namespace Ember
 			if (words.starts_with("the ")) words.erase(0, 4);
 			if (words.ends_with(" window")) words.resize(words.size() - 7);
 			if (words.ends_with(" panel")) words.resize(words.size() - 6);
+			if (words == Lower(previousChatTitle)) words = "ember chat";
 			for (auto panel : panels)
 			{
 				if (words != Lower(panel.title)) continue;
@@ -366,6 +367,13 @@ namespace Ember
 		}
 		text = " " + text + " ";
 		const auto has = [&](std::string_view word) { return text.contains(word); };
+		const auto names = [&](const Panel& panel)
+		{
+			const auto title = Lower(panel.title);
+			if (has(" " + title + " ") || has(" " + title + ". ")) return true;
+			// "Ember" alone means the chat. Only the user can open Ember Optimization.
+			return panel.bit == Chat && (has(" ember ") || has(" ember. ")) && !has(" ember optimization");
+		};
 		if (has(" how ") || has(" explain ") || has(" example ") || has(" what is ") ||
 			has(" do not ") || has(" don t ")) return 0;
 		if ((has(" write me ") || has(" give me ") || has(" downloadable ") || has(" in chat ") ||
@@ -377,8 +385,7 @@ namespace Ember
 		{
 			for (auto panel : panels)
 			{
-				auto title = Lower(panel.title);
-				if (has(" " + title + " ") || has(" " + title + ". ")) needs |= panel.bit;
+				if (names(panel)) needs |= panel.bit;
 			}
 		}
 		const bool read = has(" read ") || has(" check ") || has(" inspect ") || has(" list ");
@@ -387,9 +394,8 @@ namespace Ember
 		{
 			for (auto panel : panels)
 			{
-				const auto title = Lower(panel.title);
 				if (panel.bit == Chat && text.starts_with(" ember ")) continue;
-				if (has(" " + title + " ") || has(" " + title + ". ")) needs |= panel.bit;
+				if (names(panel)) needs |= panel.bit;
 			}
 			if (has(" open help ") || has(" show help ") || has(" close help ")) needs |= About;
 		}

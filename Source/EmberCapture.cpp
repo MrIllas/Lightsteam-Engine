@@ -537,7 +537,7 @@ struct EmberCapture
 				EmberTranscript transcript;
 				return frame.Draw([&]
 				{
-					ImGui::Begin("Ember");
+					ImGui::Begin(WindowAIChat::Title);
 					ImGui::TextUnformatted(chat.Label());
 					ImGui::Separator();
 					transcript.Begin();

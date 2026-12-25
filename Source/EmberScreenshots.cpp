@@ -116,6 +116,11 @@ namespace Ember
 				word == "panels" || word == "can" || word == "you" || word == "last" || word == "latest" || word == "previous" ||
 				word == "retrieve" || word == "again" || word == "that" || word == "this" || word == "current" || word == "my" || word == "view") continue;
 			if ((word == "code" || word == "project") && i + 1 < tokens.size()) word += " " + tokens[++i];
+			if (word == "ember")
+			{
+				if (i + 1 < tokens.size() && tokens[i + 1] == "chat") ++i;
+				word = "ember chat";
+			}
 			auto panel = std::ranges::find_if(panels, [&](auto& p) { return LowerCase(p.title) == word; });
 			if (panel == std::end(panels)) return false;
 			if (!(selected & panel->bit)) steps.push_back({"screenshot", {{"window", panel->title}, {"save", true}}, panel->bit});

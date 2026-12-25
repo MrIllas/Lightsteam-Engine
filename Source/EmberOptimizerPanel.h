@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// The Optimization page in Configuration: chooses the practice requests, follows the run and applies its result.
+// The contents of the Ember Optimization window: chooses the practice requests, follows the run and applies its result.
 class EmberOptimizerPanel
 {
 public:

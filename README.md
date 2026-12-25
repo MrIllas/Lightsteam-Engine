@@ -72,7 +72,7 @@ Every chat uses the selected model, and switching keeps the open conversation. A
 
 ### Multi-step tasks
 
-Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
+Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Each chat has one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker. Open the Ember Chat window menu and choose **Conversation view**. **Compact** groups related actions and folds older activity. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately. **Conversation** keeps messages, milestones and unresolved problems visible. The view also applies to saved chats. Current work and approval requests appear above the composer.
 
 Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows. The full transcript remains in the project.
 
@@ -122,11 +122,12 @@ Open **View → Settings → Configuration → Ember → Permission** to change 
 | Menu | Allowed by default | Off by default |
 | --- | --- | --- |
 | View → Scene & Game | Scene, Game, Hierarchy, Inspector | |
-| View → Development | Library, Code Editor, Console | Ember |
+| View → Development | Library, Code Editor, Console | |
+| View → Ember | | Ember Chat |
 | View → Settings | | Configuration, Project Settings |
 | Help | | About |
 
-The Ember permission controls conversation management and window visibility. You can still chat when it is off. Configuration access covers a limited set of editor settings. Ember cannot grant itself access or read stored provider keys.
+The Ember Chat permission controls conversation management and window visibility. You can still chat when it is off. Configuration access covers a limited set of editor settings. Only you can open Ember Optimization. Ember cannot grant itself access or read stored provider keys.
 
 Use a model that supports function calls for editor tasks. Ember checks recognizable requests locally before contacting the provider. For example, asking it to import a model and rotate it with a script while Code Editor is disabled costs no tokens. Other requests may need a model call to plan. Ember checks the declared windows and every operation in the returned batch before starting it. A blocked request lists missing access in chat and the Console. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. Revoking access stops the remaining work and keeps completed changes.
 

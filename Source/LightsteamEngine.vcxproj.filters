@@ -285,6 +285,9 @@
     </ClCompile>
     <ClCompile Include="Docs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
     <ClCompile Include="WindowDocs.cpp"><Filter>Source\Core\Windows</Filter></ClCompile>
+    <ClCompile Include="WindowEmberOptimization.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -544,6 +547,9 @@
     </ClInclude>
     <ClInclude Include="Docs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
     <ClInclude Include="WindowDocs.h"><Filter>Header\Core\Windows</Filter></ClInclude>
+    <ClInclude Include="WindowEmberOptimization.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
     <ClInclude Include="WindowAIChat.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>

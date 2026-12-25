@@ -1160,18 +1160,20 @@ void WindowAIChat::Update()
 {
 	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
 	{
-		// Keep the previous tab's position when opening Ember for the first time.
-		if (auto* previous = ImGui::FindWindowSettingsByID(ImHashStr("AI Chat")))
+		// Keep the position saved under an earlier title.
+		bool moved = false;
+		for (const char* title : {Ember::previousChatTitle, "AI Chat"})
 		{
+			auto* previous = ImGui::FindWindowSettingsByID(ImHashStr(title));
+			if (!previous) continue;
 			auto layout = *previous;
 			layout.ID = ImHashStr(Title);
-			ImGui::ClearWindowSettings("AI Chat");
+			ImGui::ClearWindowSettings(title);
 			*ImGui::CreateNewWindowSettings(Title) = layout;
+			moved = true;
+			break;
 		}
-		else
-		{
-			SetInitialLayout();
-		}
+		if (!moved) SetInitialLayout();
 	}
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0}))
 	{

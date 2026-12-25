@@ -1,6 +1,6 @@
 #include "Application.h"
 #include "ModuleEditor.h"
-#include "WindowConfiguration.h"
+#include "WindowEmberOptimization.h"
 #include "ModuleScene.h"
 #include "WindowAIChat.h"
 #include "Authoring.h"
@@ -543,6 +543,6 @@ void EmberTrialTest(Application& app, int frame)
 		app.resources->PreUpdate();
 		Check(Authoring::GetProject().Refresh().ok, "The saved scripts were not found."); // History does this in the next frame.
 	};
-	const auto& openLog = dynamic_cast<WindowConfiguration&>(*app.editor->PanelByTitle("Configuration")).optimization.openLog;
+	const auto& openLog = dynamic_cast<WindowEmberOptimization&>(*app.editor->PanelByTitle(WindowEmberOptimization::Title)).panel.openLog;
 	TestPracticeRuns(app, {commands, showSaved, openLog});
 }

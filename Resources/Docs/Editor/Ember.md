@@ -2,7 +2,7 @@
 
 Use the conversation header's **Undo** and **Redo** buttons to reverse or restore a task. See [History](History.md#ember-tasks) for task limits, conflicts and recovery.
 
-Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Expand **Docs (N)** below a reply to inspect its references and open a page or section. Each reply starts with its references collapsed. A model can request more details through `search_docs`. Opening the manual costs no model requests.
+Ember helps explain Lightsteam, draft code and perform editor operations. Searchable documentation is shared with [Docs](Docs.md). Open the chat with **View → Ember → Ember Chat**. Expand **Docs (N)** below a reply to inspect its references and open a page or section. Each reply starts with its references collapsed. A model can request more details through `search_docs`. Opening the manual costs no model requests.
 
 Ember looks up relevant manual excerpts locally. With Code Editor access, it also supplies matching C# signatures from the loaded Lightsteam API. These references use your request, the goal chosen during tool discovery, or the current checklist objective. For example, choosing an orbit can bring in `Transform.RotateAround` and `Time.DeltaTime` before Ember writes a script. Ember can still request missing details through `code_api`.
 
@@ -124,11 +124,11 @@ Totals are stored in `usage.json` in Ember's Vault. Archiving the conversation k
 
 Ember can practise requests from your project and look for changes to its own instructions and settings that give better results with your model. The AI model itself never changes. Ember never practises on its own and never applies a change on its own.
 
-Open **Configuration → Ember → Optimization**:
+Open **View → Ember → Ember Optimization**. The window starts closed. Closing it does not stop a running practice:
 
 1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Any saved profile works for either one.
 2. Choose one or more requests. Tick messages from your chats in this project, type your own, or tick the bundled Lightsteam tasks with automatic checks. The bundled tasks are off at first.
-3. Set the **Tries per request**, the **Changes to try**, the token limit and, for paid providers, the cost limit. The page shows an estimate before you start.
+3. Set the **Tries per request**, the **Changes to try**, the token limit and, for paid providers, the cost limit. The window shows an estimate before you start.
 4. Press **Start practice**. You can keep working. **Stop** ends the practice and keeps the results so far.
 5. Review the results and choose **Apply** if you like the change. **Remove improvements** restores the original instructions and settings.
 
@@ -243,14 +243,14 @@ Unknown functions, invalid dimensions, division by zero and nonfinite math resul
 
 Ask Ember to do something with several objectives, such as building a player controller, adding jumping, and checking the result in Play. A model with function calling can start a checklist automatically for editor work, research or design. Ember manages one active checklist. Ember manages the objectives and can split or reopen them. Click the header above the composer to collapse it. Hover an objective to read its evidence or blocker.
 
-Open the Ember window menu and choose **Conversation view**. **Compact** groups related actions between Ember’s messages in the order they happened. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately between messages. **Conversation** keeps messages, milestones and unresolved problems visible. Current work and approval requests appear above the composer.
+Open the Ember Chat window menu and choose **Conversation view**. **Compact** groups related actions between Ember’s messages in the order they happened. Expand a group and then an action to inspect its inputs, result and approval. **Detailed** lists each action separately between messages. **Conversation** keeps messages, milestones and unresolved problems visible. Current work and approval requests appear above the composer.
 
 Ember can make several model requests on its own. Each request can incur provider charges. **Configuration → Ember → Requests per run** defaults to 100, including planning, follow-ups and verification. Set it to 0 for unlimited requests. The header shows completed objectives and requests used. At the limit, **Resume** starts a fresh allowance. Context is compacted locally as the conversation grows, including in **Text only** mode. See [Context usage](#context-usage). The full transcript remains in the project.
 
 Ember rejects an invalid plan before running any of its steps. If **Automatic corrections** runs out of attempts, Ember automatically requests one fresh plan from the last confirmed progress. This uses the current request allowance. If the replacement is also invalid, Ember stops and leaves any active checklist paused. Set **Automatic corrections** to 0 to disable both corrections and automatic resumption. Permission and approval requirements still apply.
 
 - Send instructions while work is in progress. Ember reads them at the next safe point before applying more operations.
-- Hide Ember to continue working in the background. The toolbar mascot shows progress. Click it to open Ember. Completion appears quietly while the panel is closed or unfocused.
+- Hide Ember Chat to continue working in the background. The toolbar mascot shows progress. Click it to open the chat. Completion appears quietly while the panel is closed or unfocused.
 - **Stop** pauses the checklist. **Resume** continues with the saved progress. **Cancel task** archives the unfinished list and keeps completed changes. Reopening the project requires an explicit resume or new instruction. One-time permissions and pending operations are never replayed on load.
 - Finished tasks leave a report and a collapsed checklist in chat, including requests, active time and reported token totals. A plus sign indicates incomplete usage data.
 
@@ -346,11 +346,12 @@ Open **View → Settings → Configuration → Ember → Permission** to change 
 | Menu | Allowed by default | Off by default |
 | --- | --- | --- |
 | View → Scene & Game | Scene, Game, Hierarchy, Inspector | |
-| View → Development | Library, Code Editor, Console | Ember |
+| View → Development | Library, Code Editor, Console | |
+| View → Ember | | Ember Chat |
 | View → Settings | | Configuration, Project Settings |
 | Help | | About |
 
-The Ember permission controls archive access, Ember screenshots and explicit Ember window commands. You can still chat when it is off. Configuration access covers a limited set of editor settings. Ember cannot grant itself access or read stored provider keys.
+The Ember Chat permission controls archive access, chat screenshots and explicit chat window commands. Only you can open Ember Optimization. You can still chat when it is off. Configuration access covers a limited set of editor settings. Ember cannot grant itself access or read stored provider keys.
 
 Use a model that supports function calls for editor tasks. Ember checks recognizable requests locally before contacting the provider. For example, asking it to import a model and rotate it with a script while Code Editor is disabled costs no tokens. Other requests may need a model call to plan. Ember checks the declared windows and every operation in the returned batch before starting it. A blocked request lists missing access in chat and the Console. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. Revoking access stops the remaining work and keeps completed changes.
 

@@ -136,6 +136,7 @@
     <ClCompile Include="WindowDocs.cpp" />
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
+    <ClCompile Include="WindowEmberOptimization.cpp" />
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="EditorHierarchy.cpp" />
@@ -211,6 +212,7 @@
     <ClInclude Include="Docs.h" />
     <ClInclude Include="WindowDocs.h" />
     <ClInclude Include="WindowConfiguration.h" />
+    <ClInclude Include="WindowEmberOptimization.h" />
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="EditorHierarchy.h" />

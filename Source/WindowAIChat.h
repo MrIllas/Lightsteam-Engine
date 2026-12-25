@@ -14,7 +14,7 @@ namespace Ember
 class WindowAIChat : public Window
 {
 public:
-	static constexpr const char* Title = "Ember";
+	static constexpr const char* Title = "Ember Chat";
 	WindowAIChat(ModuleAI& module, std::function<void()> openConfiguration);
 	void Start() override;
 	void Poll();
@@ -32,6 +32,7 @@ public:
 	void DrawOptions() override;
 
 	void Update() override;
+	const char* SettingsKey() const override { return "Ember"; }
 
 private:
 	friend void EmberEditorTest(Application&, int);

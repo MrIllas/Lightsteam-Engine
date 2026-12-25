@@ -221,6 +221,7 @@ namespace Ember
 			for (auto& shot : data.value("screenshots", Json::array()))
 			{
 				auto window = shot.at("window").get<std::string>();
+				if (window == previousChatTitle) window = "Ember Chat";
 				auto file = vault.files.find(shot.at("file").get<std::string>());
 				if (file != vault.files.end() && (file->second.sourceWindows & WindowBit(window)) && chat.References(file->first))
 				{
