@@ -395,7 +395,7 @@ std::vector<Projects::Entry> Projects::List()
 			const auto data = ReadManifest(root);
 			entry.name = data.at("name").get<std::string>();
 			entry.version = data.at("engineVersion").get<std::string>();
-			entry.versionMismatch = !SameVersion(entry.version, EngineVersion());
+			entry.versionMismatch = !MatchesEngineVersion(entry.version);
 			entry.modified = ModifiedTime(root);
 		}
 		catch (const std::exception& failure)
@@ -411,6 +411,11 @@ std::vector<Projects::Entry> Projects::List()
 std::string Projects::EngineVersion()
 {
 	return std::to_string(ENGINE_VERSION_MAJOR) + "." + std::to_string(ENGINE_VERSION_MINOR) + "." + std::to_string(ENGINE_VERSION_PATCH);
+}
+
+bool Projects::MatchesEngineVersion(const std::string& version)
+{
+	return SameVersion(version, EngineVersion());
 }
 
 std::string Projects::Utf8(const fs::path& path)
@@ -459,7 +464,7 @@ void Projects::UpdateEngineVersion(const fs::path& root)
 {
 	auto manifest = ReadManifest(root);
 	const auto version = EngineVersion();
-	if (SameVersion(manifest.at("engineVersion").get<std::string>(), version))
+	if (MatchesEngineVersion(manifest.at("engineVersion").get<std::string>()))
 	{
 		return;
 	}

@@ -1246,6 +1246,58 @@ void EmberEditorTest(Application& app, int frame)
 	check(Ember::InspectSkill(defaults / "grilling").title == "Grilling" &&
 			Ember::InspectSkill(defaults / "karpathy-guidelines").name == "karpathy-guidelines",
 		"Default skills or metadata missing");
+	const auto engineVersion = Projects::EngineVersion();
+	auto versionParts = [](const std::string& version)
+	{
+		std::vector<int> values;
+		size_t start = 0;
+		while (true)
+		{
+			const auto end = version.find('.', start);
+			values.push_back(std::stoi(version.substr(start, end == std::string::npos ? std::string::npos : end - start)));
+			if (end == std::string::npos) return values;
+			start = end + 1;
+		}
+	};
+	auto versionText = [](const std::vector<int>& values)
+	{
+		std::string text;
+		for (int value : values) text += (text.empty() ? "" : ".") + std::to_string(value);
+		return text;
+	};
+	const auto parts = versionParts(engineVersion);
+	check(parts.size() == 3, "Engine version is not major.minor.patch");
+	auto nextMajor = parts, nextMinor = parts, nextPatch = parts;
+	++nextMajor[0];
+	++nextMinor[1];
+	++nextPatch[2];
+	check(Projects::MatchesEngineVersion(engineVersion) && Projects::MatchesEngineVersion(engineVersion + ".0"),
+		"Equivalent engine versions were rejected");
+	if (engineVersion.ends_with(".0"))
+	{
+		check(Projects::MatchesEngineVersion(engineVersion.substr(0, engineVersion.rfind('.'))),
+			"A legacy major.minor engine version was rejected");
+	}
+	std::string paddedVersion;
+	for (int value : parts)
+	{
+		if (!paddedVersion.empty()) paddedVersion += ".";
+		paddedVersion += "0" + std::to_string(value);
+	}
+	check(Projects::MatchesEngineVersion(paddedVersion), "Leading zeros changed the engine version comparison");
+	check(!Projects::MatchesEngineVersion(versionText(nextMajor)) && !Projects::MatchesEngineVersion(versionText(nextMinor)) &&
+			!Projects::MatchesEngineVersion(versionText(nextPatch)) && !Projects::MatchesEngineVersion(engineVersion + "-dev"),
+		"A different engine version was accepted");
+	const auto versionProject = fs::absolute("Version Probe");
+	fs::create_directories(versionProject);
+	GameFiles::Write(versionProject / Projects::manifestFile,
+		J{{"format", 1}, {"name", "Version Probe"}, {"engineVersion", versionText(nextMinor)}, {"note", "keep"}}.dump(2));
+	Projects::UpdateEngineVersion(versionProject);
+	const auto updated = J::parse(GameFiles::Read(versionProject / Projects::manifestFile));
+	check(updated.at("engineVersion") == engineVersion && updated.value("note", "") == "keep",
+		"Opening an old project did not update its engine version");
+	fs::remove_all(versionProject);
+	puts("PASS project engine version comparisons and manifest updates");
 	auto original = fs::absolute("Original");
 	fs::create_directories(original / "Assets");
 	fs::create_directories(original / "Project");

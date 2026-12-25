@@ -2,7 +2,7 @@
 
 A 3D game engine and editor for Windows, written in C++23. Build scenes in the editor, write gameplay in C#, and export a game that runs without the engine.
 
-**Version** 0.3 · **Platform** Windows x64, Vulkan 1.3 · **Licence** [MIT](LICENSE.md)
+**Version** 0.4.0 · **Platform** Windows x64, Vulkan 1.3 · **Licence** [MIT](LICENSE.md)
 
 ## Features
 

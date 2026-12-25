@@ -32,6 +32,7 @@ namespace Projects
 		const std::string& name, bool includeVault = true);
 
 	std::string EngineVersion();
+	bool MatchesEngineVersion(const std::string& version);
 	std::string Utf8(const std::filesystem::path& path);
 	std::filesystem::path FromUtf8(const std::string& value);
 	std::filesystem::path DefaultDirectory();
