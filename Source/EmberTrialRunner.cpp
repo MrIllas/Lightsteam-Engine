@@ -105,6 +105,11 @@ namespace Ember
 		}
 	}
 
+	bool DeniedInPractice(const Approvals& approvals, std::string_view key)
+	{
+		return key == "import_asset" || key == "build" || key == "generate_image" || approvals.GetPolicy(key) == Policy::Deny;
+	}
+
 	Json TrialApprovals(const Approvals& approvals)
 	{
 		Json overrides = Json::object();
@@ -122,10 +127,7 @@ namespace Ember
 		fs::create_directory(directory);
 		try
 		{
-			const auto original = directory / "original";
-			Projects::Duplicate(setup.project, original, projectName, false);
-			// Ember must not copy the answers of an earlier practice.
-			fs::remove_all(original / Native(PracticeFiles::folder));
+			Projects::Duplicate(setup.project, directory / "original", projectName, Projects::CopyMode::Practice);
 		}
 		catch (...)
 		{
@@ -179,7 +181,7 @@ namespace Ember
 		}
 		else
 		{
-			Projects::Duplicate(directory / "original", target, projectName, false);
+			Projects::Duplicate(directory / "original", target, projectName, Projects::CopyMode::Practice);
 			auto path = task.scenePath.empty() ? setup.scenePath : task.scenePath;
 			if (!SceneFormat::IsAssetPath(path)) path = TrialFiles::defaultScene;
 			if (!task.scene.empty())

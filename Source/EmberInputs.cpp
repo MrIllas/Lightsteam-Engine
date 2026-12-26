@@ -1,6 +1,7 @@
 #include "EmberContext.h"
 #include "EmberMedia.h"
 #include "GameConfig.h"
+#include "ModuleFileSystem.h"
 #include <windows.h>
 
 namespace Ember
@@ -52,6 +53,10 @@ namespace Ember
 			auto& file = it->second;
 			auto p = Path(file);
 			if (!fs::is_regular_file(p)) throw std::runtime_error("Missing file. Locate or remove it before sending.");
+			if (!file.asset.empty() && !FileSystemProperties::Instance()->CanAIRead(Utf8(p)))
+			{
+				throw std::runtime_error("This attachment is now in a folder that is not available to Ember.");
+			}
 			auto size = fs::file_size(p);
 			auto label = GetKind(file, &profile);
 			auto ext = Extension(file.name);

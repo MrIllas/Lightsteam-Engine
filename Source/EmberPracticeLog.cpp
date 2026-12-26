@@ -1,9 +1,9 @@
 #include "EmberPracticeLog.h"
 #include "EmberChat.h"
-#include <algorithm>
-#include <set>
 #include "EmberVault.h"
+#include <algorithm>
 #include <format>
+#include <set>
 
 namespace Ember
 {
@@ -14,17 +14,6 @@ namespace Ember
 		std::string Clean(const std::string& text)
 		{
 			return SensitiveText(text) ? "[withheld because it may contain a secret]" : text;
-		}
-
-		std::string Shorten(const std::string& text)
-		{
-			if (text.size() <= partBytes) return text;
-			size_t end = partBytes;
-			while (end && (text[end] & 0xC0) == 0x80)
-			{
-				--end;
-			}
-			return text.substr(0, end) + "\n[shortened]";
 		}
 
 		// The preview ends a block at any line that starts with three backticks.
@@ -58,8 +47,14 @@ namespace Ember
 
 		const char* Label(Metric metric)
 		{
-			if (metric == Metric::AI) return "AI performance";
-			if (metric == Metric::Engine) return "Engine capabilities";
+			if (metric == Metric::AI)
+			{
+				return "AI performance";
+			}
+			if (metric == Metric::Engine)
+			{
+				return "Engine capabilities";
+			}
 			return "Result quality";
 		}
 
@@ -70,7 +65,10 @@ namespace Ember
 
 		std::string Delta(std::optional<double> value, std::optional<double> before)
 		{
-			if (!value || !before) return "-";
+			if (!value || !before)
+			{
+				return "-";
+			}
 			return std::format("{:+.1f}", *value - *before);
 		}
 
@@ -96,7 +94,10 @@ namespace Ember
 			for (const auto& item : run.evaluation.findings)
 			{
 				auto& group = issues[Key(item)];
-				if (group.runs.empty() || item.severity == "Critical" || group.example.severity == "Minor") group.example = item;
+				if (group.runs.empty() || item.severity == "Critical" || group.example.severity == "Minor")
+				{
+					group.example = item;
+				}
 				group.runs.insert(reference);
 			}
 		}
@@ -110,24 +111,72 @@ namespace Ember
 				for (const auto& [key, group] : issues)
 				{
 					const auto& item = group.example;
-					if (item.owner != owner) continue;
+					if (item.owner != owner)
+					{
+						continue;
+					}
 					std::string examples;
 					size_t shown = 0;
 					for (const auto& reference : group.runs)
 					{
-						if (reference.empty() || ++shown > 3) break;
-						if (!examples.empty()) examples += ", ";
+						if (reference.empty() || ++shown > 3)
+						{
+							break;
+						}
+						if (!examples.empty())
+						{
+							examples += ", ";
+						}
 						examples += reference;
 					}
 					const auto title = std::format("**[{}] {}**", item.severity, item.feature);
 					entries += std::format("- {} - {}. Evidence: {}", title, item.issue, item.evidence);
-					if (!examples.empty()) entries += std::format(" ({} runs, e.g. {})", group.runs.size(), examples);
+					if (!examples.empty())
+					{
+						entries += std::format(" ({} runs, e.g. {})", group.runs.size(), examples);
+					}
 					entries += "\n";
 					fixes += std::format("- [ ] **{}** - {} - {} Expected impact: {}\n", owner, title, item.fix, item.impact);
 				}
-				if (!entries.empty()) text += Section(std::string_view(owner) == "Restriction" ? "Practice restrictions" : std::string(owner) + " issues", entries);
+				if (!entries.empty())
+				{
+					text += Section(std::string_view(owner) == "Restriction" ? "Practice restrictions" : std::string(owner) + " issues", entries);
+				}
 			}
 			return text + Section("Recommended changes", fixes);
+		}
+
+		std::string ScoreTable(const PracticeReport& report, bool heldBack)
+		{
+			std::string rows;
+			for (size_t i = 0; i < report.candidates.size(); ++i)
+			{
+				const auto& candidate = report.candidates[i];
+				if (heldBack && !candidate.tested && std::ranges::none_of(candidate.runs, [&](const auto& entry)
+				{
+					return report.tasks[entry.first].heldBack;
+				}))
+				{
+					continue;
+				}
+				for (const auto metric : metrics)
+				{
+					const auto comparison = report.Compare(0, i, heldBack, metric);
+					std::optional<double> value;
+					if (comparison.requests)
+					{
+						value = comparison.after;
+					}
+					rows += std::format("| {} | {} | {} | {} | {} |\n", Name(i), Label(metric), Points(value),
+						i ? Delta(value, comparison.before) : "-", comparison.requests);
+				}
+			}
+			if (heldBack && rows.empty())
+			{
+				return "\nHeld-back tests did not run.\n";
+			}
+			return Section(heldBack ? "Held-back tests" : "Practice",
+				"| Configuration | Category | Score / 100 | Change | Requests |\n| --- | --- | --- | --- | --- |\n" + rows);
 		}
 
 		std::string DescribeProblems(const TrialResult& result)
@@ -149,9 +198,15 @@ namespace Ember
 				const char* state = step.at("skipped").get<bool>() ? " (skipped)" : step.at("failed").get<bool>() ? " (failed)" : "";
 				text += std::format("### {}. {}{}\n\n", ++number, step.at("action").get<std::string>(), state);
 				const auto& args = step.at("args");
-				if (!args.empty()) text += Block(Shorten(Clean(args.dump(2, ' ', false, Json::error_handler_t::replace))), "json");
+				if (!args.empty())
+				{
+					text += Block(PracticeExcerpt(args.dump(2, ' ', false, Json::error_handler_t::replace), partBytes), "json");
+				}
 				const auto result = step.at("result").get<std::string>();
-				if (!result.empty()) text += "\nResult\n" + Block(Shorten(Clean(result)));
+				if (!result.empty())
+				{
+					text += "\nResult\n" + Block(PracticeExcerpt(result, partBytes));
+				}
 				text += "\n";
 			}
 			return text;
@@ -160,10 +215,16 @@ namespace Ember
 
 	const PracticeRun* Baseline(const PracticeReport& report, size_t candidate, size_t task, size_t index)
 	{
-		if (!candidate) return nullptr;
+		if (!candidate)
+		{
+			return nullptr;
+		}
 		const auto& current = report.candidates.front().runs;
 		const auto it = current.find(task);
-		if (it == current.end() || index >= it->second.size()) return nullptr;
+		if (it == current.end() || index >= it->second.size())
+		{
+			return nullptr;
+		}
 		const auto& run = it->second[index];
 		return run.result.status == TrialResult::Finished ? &run : nullptr;
 	}
@@ -178,15 +239,27 @@ namespace Ember
 			text += std::format("| {}{} | {} | {} |\n", Label(metric), run.overrides.contains(metric) ? " (manual)" : "",
 				Points(score), Delta(score, baseline ? baseline->Score(metric) : std::nullopt));
 		}
-		if (baseline) text += "\nChanges compare the same request and try with Current.\n";
-		if (run.checkScore) text += "\n**Automatic checks** " + Points(run.checkScore) + " / 100. " + Clean(run.checkReason) + "\n";
+		if (baseline)
+		{
+			text += "\nChanges compare the same request and try with Current.\n";
+		}
+		if (run.checkScore)
+		{
+			text += "\n**Automatic checks** " + Points(run.checkScore) + " / 100. " + Clean(run.checkReason) + "\n";
+		}
 		if (evaluation.resultScore)
 		{
 			text += "\n**Evaluator quality** " + Points(evaluation.resultScore) + " / 100.";
-			if (!run.result.failures.empty()) text += " Recorded failures cap calculated quality at 40.";
+			if (!run.result.failures.empty())
+			{
+				text += " Recorded failures cap calculated quality at 40.";
+			}
 			text += "\n";
 		}
-		if (!evaluation.resultReason.empty()) text += Section("Changes and result", "- " + evaluation.resultReason);
+		if (!evaluation.resultReason.empty())
+		{
+			text += Section("Changes and result", "- " + evaluation.resultReason);
+		}
 		text += Section("AI performance", evaluation.aiReason);
 		text += Section("Engine capabilities", evaluation.engineReason);
 		Issues issues;
@@ -203,69 +276,90 @@ namespace Ember
 			}
 			for (const auto& [key, issue] : issues)
 			{
-				if (!previous.contains(key)) introduced += "- " + issue.example.issue + "\n";
+				if (!previous.contains(key))
+				{
+					introduced += "- " + issue.example.issue + "\n";
+				}
 			}
 			text += Section("Newly reported", introduced) + Section("Persistent issues", persistent) + Section("No longer reported", resolved);
 		}
 		text += DescribeIssues(issues);
-		if (evaluation.resultReason.empty()) text += "\n**Unscored** - No evaluation available.\n";
+		if (evaluation.resultReason.empty())
+		{
+			text += "\n**Unscored** - No evaluation available.\n";
+		}
 		return text;
 	}
 
 	std::string SessionPatch(const PracticeReport& report, const std::string& conclusion, const std::string& review)
 	{
 		std::string text = "# Final Evaluation\n\n**Evolve Ember decision** " + Clean(conclusion) + "\n";
-		if (review.starts_with("**Incomplete") || review.starts_with("**Outdated"))
+		const bool incomplete = review.starts_with("**Incomplete");
+		const bool outdated = review.starts_with("**Outdated");
+		if (incomplete || outdated)
 		{
 			text += "\n" + review.substr(0, review.find('\n')) + "\n";
 		}
-		if (report.LowConfidence()) text += "\n**Low confidence** - Few requests or too few of your own.\n";
-		if (!report.HoldsBack()) text += "\nNo held-back requests were available.\n";
+		if (report.LowConfidence())
+		{
+			text += "\n**Low confidence** - Few requests or too few of your own.\n";
+		}
+		text += ScoreTable(report, false);
+		if (report.HoldsBack())
+		{
+			text += ScoreTable(report, true);
+		}
+		else
+		{
+			text += "\nNo held-back requests were available.\n";
+		}
 		Issues issues;
 		size_t completed = 0, scored = 0, pending = 0;
-		for (const bool held : {false, true})
+		for (size_t i = 0; i < report.candidates.size(); ++i)
 		{
-			if (held && std::ranges::none_of(report.candidates.front().runs, [&](const auto& pair) { return report.tasks[pair.first].heldBack; }))
+			const auto& candidate = report.candidates[i];
+			for (const auto& [task, runs] : candidate.runs)
 			{
-				if (report.HoldsBack()) text += "\nHeld-back tests did not run.\n";
-				continue;
-			}
-			text += held ? "\n## Held-back tests\n" : "\n## Practice\n";
-			text += "\n| Configuration | Category | Score / 100 | Change | Requests |\n| --- | --- | --- | --- | --- |\n";
-			for (size_t i = 0; i < report.candidates.size(); ++i)
-			{
-				const auto& candidate = report.candidates[i];
-				if (held && !candidate.tested && std::ranges::none_of(candidate.runs, [&](const auto& pair) { return report.tasks[pair.first].heldBack; })) continue;
-				for (const auto metric : metrics)
+				if (!report.tasks[task].skipped.empty())
 				{
-					const auto comparison = report.Compare(0, i, held, metric);
-					const std::optional<double> value = comparison.requests ? std::optional(comparison.after) : std::nullopt;
-					text += std::format("| {} | {} | {} | {} | {} |\n", Name(i), Label(metric), Points(value),
-						i ? Delta(value, comparison.before) : "-", comparison.requests);
+					continue;
 				}
-				for (const auto& [task, runs] : candidate.runs)
+				for (size_t index = 0; index < runs.size(); ++index)
 				{
-					if (report.tasks[task].heldBack != held || !report.tasks[task].skipped.empty()) continue;
-					for (size_t index = 0; index < runs.size(); ++index)
+					const auto& run = runs[index];
+					if (run.result.status != TrialResult::Finished)
 					{
-						const auto& run = runs[index];
-						if (run.result.status != TrialResult::Finished)
-						{
-							++pending;
-							continue;
-						}
-						++completed;
-						if (run.Score()) ++scored;
-						Gather(issues, run, std::format("{} / request {} ({}) / try {}", Name(i), task + 1, Clean(report.tasks[task].task.title), index + 1));
+						++pending;
+						continue;
 					}
+					++completed;
+					if (run.Score())
+					{
+						++scored;
+					}
+					Gather(issues, run, std::format("{} / request {} ({}) / try {}", Name(i), task + 1, Clean(report.tasks[task].task.title), index + 1));
 				}
 			}
 		}
 		text += std::format("\n{} of {} completed runs scored. {} unfinished. Changes compare matching requests with Current.\n",
 			scored, completed, pending);
-		if (pending || scored < completed) text += "\n**Incomplete coverage** - Missing results are excluded from averages.\n";
+		if (pending || scored < completed)
+		{
+			text += "\n**Incomplete coverage** - Missing results are excluded from averages.\n";
+		}
 		text += DescribeIssues(issues);
-		if (!review.starts_with("**Incomplete")) text += Section("Final verdict", review);
+		if (outdated)
+		{
+			const auto body = review.find("\n\n");
+			if (body != review.npos)
+			{
+				text += Section("Previous verdict", review.substr(body + 2));
+			}
+		}
+		else if (!incomplete)
+		{
+			text += Section("Final verdict", review);
+		}
 		return text;
 	}
 

@@ -69,7 +69,10 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 	AddModule(resources);
 	AddModule(camera);
 	if (editor) AddModule(editor);
-	if (extra) AddModule(extra);
+	if (extra)
+	{
+		AddModule(extra);
+	}
 	AddModule(scene);
 
 	// Renderer last!
@@ -108,7 +111,10 @@ bool Application::Init()
 			for (int i = 0, count = listModules.Count(); i < count; i++)
 			{
 				const auto root = listModules[i]->GetLibraryRoot();
-				if (root) fileSystem->RegisterLibraryRoot(*root);
+				if (root)
+				{
+					fileSystem->RegisterLibraryRoot(*root);
+				}
 			}
 		}
 		catch (const std::exception& e)

@@ -98,10 +98,11 @@ namespace Ember
 		}
 		else if (picker == Picker::Destination)
 		{
-			auto relative = vault.ProjectRelative(fs::canonical(Native(paths.front())));
-			std::replace(relative.begin(), relative.end(), '\\', '/');
-			const auto& fs = *FileSystemProperties::Instance();
-			if (!fs.IsProjectPath(relative) || !fs.CanUserWrite(relative)) throw std::runtime_error("Choose a writable folder inside the Library.");
+			const auto relative = vault.ProjectRelative(fs::canonical(Native(paths.front())));
+			if (!FileSystemProperties::Instance()->CanUserWrite(relative))
+			{
+				throw std::runtime_error("Choose a writable folder inside the Library.");
+			}
 			folder = relative;
 		}
 		else

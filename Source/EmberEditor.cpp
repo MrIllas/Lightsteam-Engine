@@ -69,17 +69,17 @@ namespace
 		return value;
 	}
 
+	constexpr unsigned aiEdit = FolderAccess::AIRead | FolderAccess::AIWrite;
+
 	// Reject drive paths, alternate streams, traversal, junctions and links before any project I/O.
-	fs::path ProjectPath(const std::string& value, bool scene = false, bool readPackages = false,
-		unsigned required = FolderAccess::AIRead)
+	fs::path ProjectPath(const std::string& value, unsigned required = FolderAccess::AIRead, bool readPackages = false)
 	{
-		const auto& fs = *FileSystemProperties::Instance();
-		const ProjectFolder* root = fs.RootOf(value);
-		Require(root && value.size() > root->path.size() && value[root->path.size()] == '/', "Invalid project path.");
-		const bool package = root == fs.packagesFolder;
-		Require(!package || readPackages, "Packages contains read-only engine resources. Use a project asset folder.");
+		const auto& files = *FileSystemProperties::Instance();
+		const auto* root = files.RootOf(value);
+		Require(root && value != root->path, "Invalid project path.");
+		Require(root != files.packagesFolder || readPackages, "Packages contains read-only engine resources. Use a project asset folder.");
 		Require(value.find_first_of("\\:\0", 0, 3) == value.npos && !value.contains("//"), "Invalid project path.");
-		Require((fs.AccessOf(value) & required) == required, "This folder is not available to Ember.");
+		Require((files.AccessOf(value) & required) == required, "This folder is not available to Ember.");
 		auto path = Projects::FromUtf8(value);
 		fs::path current;
 		for (auto& part : path)
@@ -89,28 +89,37 @@ namespace
 			auto attr = GetFileAttributesW(current.c_str());
 			Require(attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_REPARSE_POINT), "Linked paths are not supported.");
 		}
-		if (scene) Require(path.extension() == ".sc", "Expected a .sc file in a project asset folder.");
-		else Require(_wcsicmp(path.extension().c_str(), L".meta") != 0, "Asset metadata is managed by the editor.");
+		Require(_wcsicmp(path.extension().c_str(), L".meta") != 0, "Asset metadata is managed by the editor.");
 		return path;
 	}
 
-	bool InsideProject(const fs::path& absolute, std::string& relative)
+	fs::path ScenePath(const std::string& value, unsigned required = FolderAccess::AIRead)
 	{
-		std::error_code ec;
-		const auto project = fs::weakly_canonical(fs::current_path(), ec);
-		const auto file = fs::weakly_canonical(absolute, ec);
-		if (ec) return false;
-		const auto result = file.lexically_relative(project);
-		if (result.empty() || *result.begin() == "..") return false;
-		const auto bytes = result.generic_u8string();
-		relative.assign(bytes.begin(), bytes.end());
-		return true;
+		const auto path = ProjectPath(value, required);
+		Require(path.extension() == ".sc", "Expected a .sc file in a project asset folder.");
+		return path;
 	}
 
-	bool Accessible(const std::string& path, unsigned access = FolderAccess::AIRead)
+	bool Accessible(const std::string& path)
 	{
-		const auto& fs = *FileSystemProperties::Instance();
-		return !fs.IsProjectPath(path) || (fs.AccessOf(path) & access) == access;
+		const auto& files = *FileSystemProperties::Instance();
+		return !files.IsProjectPath(path) || files.CanAIRead(path);
+	}
+
+	fs::path ImportSource(const Json& args, const fs::path& target)
+	{
+		const auto source = Projects::FromUtf8(GetField(args, "source"));
+		Require(!Ember::InVault(source), "Use import_from_vault to move a chat attachment.");
+		const auto path = Ember::Utf8(target);
+		const auto extension = target.extension();
+		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
+				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
+				(extension == ".fbx" || extension == ".png" || extension == ".dds" || Ember::DocumentFile(path)) &&
+				fs::is_regular_file(source),
+			"Select a local FBX, PNG, DDS, Markdown, TXT or JSON file.");
+		const auto relative = fs::canonical(source).lexically_relative(fs::canonical(fs::current_path()));
+		Require(Accessible(Ember::Utf8(relative)), "This source file is not available to Ember.");
+		return source;
 	}
 
 	float3 Vector3(const Json& args, const char* name, float3 fallback)
@@ -370,7 +379,7 @@ namespace
 		if (op == "save_scene" || op == "open_scene")
 		{
 			auto path = op == "save_scene" ? a.value("path", scene.CurrentPath()) : GetField(a, "path");
-			ProjectPath(path, true, false, op == "save_scene" ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead);
+			ScenePath(path, op == "save_scene" ? aiEdit : FolderAccess::AIRead);
 			return Checked(project.SceneFile(scene, path, op == "save_scene"));
 		}
 		if (op == "create_node" || op == "place_model")
@@ -380,7 +389,7 @@ namespace
 			if (op == "place_model")
 			{
 				const auto path = GetField(a, "path");
-				ProjectPath(path, false, false, FolderAccess::AIRead);
+				ProjectPath(path);
 				auto name = a.value("name", "");
 				for (auto& [id, resource] : ResourceProperties::Instance()->resources)
 				{
@@ -887,7 +896,7 @@ struct EmberEditor
 		{
 			auto path = a.value("path", scene.CurrentPath());
 			if (path != scene.CurrentPath() &&
-				fs::exists(ProjectPath(path, true, false, FolderAccess::AIRead | FolderAccess::AIWrite))) step.protection = "overwrite";
+				fs::exists(ScenePath(path, aiEdit))) step.protection = "overwrite";
 			else if (!task.ownsSceneChanges) step.protection = "changes";
 		}
 		if (op == "delete_node" || op == "remove_component")
@@ -974,7 +983,7 @@ struct EmberEditor
 		const auto& op = step.action;
 		if (op == "delete_asset")
 		{
-			ProjectPath(GetField(step.args, "path"), false, false, FolderAccess::AIRead | FolderAccess::AIWrite);
+			ProjectPath(GetField(step.args, "path"), aiEdit);
 			return editor.history->Review(GetField(step.args, "path"));
 		}
 		if (step.actor && op == "window")
@@ -988,8 +997,8 @@ struct EmberEditor
 			const auto path = GetField(step.args, "path");
 			if (Ember::Extension(path) == ".json")
 			{
-				const auto needed = op == "create_json" ? FolderAccess::AIWrite : FolderAccess::AIRead | FolderAccess::AIWrite;
-				ProjectPath(path, false, false, needed);
+				const auto needed = op == "create_json" ? FolderAccess::AIWrite : aiEdit;
+				ProjectPath(path, needed);
 				const auto text = op == "create_json" ? step.args.value("text", JsonDocument::EmptyObject)
 													  : GetDocument(path).Text();
 				const auto error = JsonDocument::Validate(text);
@@ -1020,7 +1029,7 @@ struct EmberEditor
 		{
 			const auto path = step.args.value("path", scene.CurrentPath());
 			if (path != scene.CurrentPath() &&
-				fs::exists(ProjectPath(path, true, false, FolderAccess::AIRead | FolderAccess::AIWrite)))
+				fs::exists(ScenePath(path, aiEdit)))
 			{
 				return "Overwrite this existing scene?";
 			}
@@ -1120,11 +1129,11 @@ struct EmberEditor
 			auto next = data.get<GameBuilder::Settings>();
 			for (auto& path : next.game.scenes)
 			{
-				ProjectPath(path, true, false, FolderAccess::AIRead);
+				ScenePath(path);
 			}
 			for (auto& path : next.disabledScenes)
 			{
-				ProjectPath(path, true, false, FolderAccess::AIRead);
+				ScenePath(path);
 			}
 			auto check = next.game;
 			if (check.scenes.empty()) check.scenes.push_back("");
@@ -1164,19 +1173,28 @@ struct EmberEditor
 				Json hits = Json::array();
 				for (auto& hit : project.Search(search))
 				{
-					if (fs.CanAIRead(hit.value("path", ""))) hits.push_back(std::move(hit));
+					if (fs.CanAIRead(hit.value("path", "")))
+					{
+						hits.push_back(std::move(hit));
+					}
 				}
 				return hits;
 			}
 			Json files = Json::array();
 			for (auto& [path, d] : project.Buffers())
 			{
-				if (fs.CanAIRead(path)) files.push_back({{"path", path}, {"revision", d.revision}, {"dirty", d.Dirty()}});
+				if (fs.CanAIRead(path))
+				{
+					files.push_back({{"path", path}, {"revision", d.revision}, {"dirty", d.Dirty()}});
+				}
 			}
 			for (auto* shader : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
 			{
 				const auto& path = shader->GetAssetsFile();
-				if (fs.IsAssetPath(path) && fs.CanAIRead(path)) files.push_back({{"path", path}});
+				if (fs.IsAssetPath(path) && fs.CanAIRead(path))
+				{
+					files.push_back({{"path", path}});
+				}
 			}
 			for (const auto& [id, resource] : library.resInstance->resources)
 			{
@@ -1196,8 +1214,7 @@ struct EmberEditor
 		if (op == "compile" && !a.contains("path")) throw std::runtime_error("Use the isolated compilation queue.");
 		const auto path = GetField(a, "path");
 		const bool writeCode = op == "create_script" || op == "edit_code" || op == "save_code";
-		const auto file = ProjectPath(path, false, op == "read_code",
-			writeCode ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead);
+		const auto file = ProjectPath(path, writeCode ? aiEdit : FolderAccess::AIRead, op == "read_code");
 		if (path.starts_with("Packages/")) return ReadPackage(path, file, a.value("offset", size_t{}));
 		if (op == "create_script")
 		{
@@ -1315,21 +1332,10 @@ struct EmberEditor
 
 	ProjectFolder* Folder(const std::string& path) const
 	{
-		auto* current = library.fsInstance->RootOf(path);
-		Require(current, "Folder unavailable.");
-		const auto parent = path.substr(0, path.find_last_of('/'));
-		while (current->path != parent)
-		{
-			ProjectManager::FolderSystemUpdate(current);
-			auto it = std::ranges::find_if(current->children, [&](auto* child)
-			{
-				return LibraryFiles::Contains(child->path, parent);
-			});
-			Require(it != current->children.end(), "Parent folder does not exist.");
-			current = *it;
-		}
-		ProjectManager::FolderSystemUpdate(current);
-		return current;
+		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
+		Require(parent, "Parent folder does not exist.");
+		ProjectManager::FolderSystemUpdate(parent);
+		return parent;
 	}
 
 	void Bind(Ember::Vault& vault) const
@@ -1382,7 +1388,7 @@ struct EmberEditor
 	std::string Transfer(const fs::path& source, const std::string& path) const
 	{
 		Require(!scene.Playing(), "Stop Play before importing.");
-		auto dest = ProjectPath(path, false, false, FolderAccess::UserRead | FolderAccess::UserWrite);
+		auto dest = ProjectPath(path, FolderAccess::UserRead | FolderAccess::UserWrite);
 		auto meta = Projects::FromUtf8(path + ".meta");
 		auto* parent = Folder(path);
 		Require(!parent->ReadOnly() && !parent->GetFile(path) && !fs::exists(dest) && !fs::exists(meta),
@@ -1456,28 +1462,34 @@ struct EmberEditor
 			for (auto& asset : project.Assets())
 			{
 				const auto path = asset.at("path").get<std::string>();
-				if (!fs.CanAIRead(path) || !path.contains(term)) continue;
+				if (!fs.CanAIRead(path) || !path.contains(term))
+				{
+					continue;
+				}
 				entries.push_back(asset);
 			}
 			auto folders = [&](auto& self, ProjectFolder* dir) -> void
 			{
-				if (!fs.CanAIRead(dir->path)) return;
+				if (!dir->CanAIRead())
+				{
+					return;
+				}
 				if (dir->path.contains(term)) entries.push_back({{"folder", dir->path}});
 				for (auto* child : dir->children)
 				{
 					self(self, child);
 				}
 			};
-			for (ProjectFolder* root : library.fsInstance->Roots())
+			for (ProjectFolder* root : library.fsInstance->AssetRoots())
 			{
-				if (root != library.fsInstance->packagesFolder) folders(folders, root);
+				folders(folders, root);
 			}
 			return entries;
 		}
 		Require(!scene.Playing(), "Stop Play before changing project assets.");
 		auto path = GetField(a, "path");
 		const bool modify = op == "move_asset" || op == "delete_asset" || op == "texture";
-		auto file = ProjectPath(path, false, false, modify ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIWrite);
+		auto file = ProjectPath(path, modify ? aiEdit : FolderAccess::AIWrite);
 		auto* parent = Folder(path);
 		if (op == "texture")
 		{
@@ -1493,7 +1505,7 @@ struct EmberEditor
 			if (op == "move_asset")
 			{
 				auto dest = GetField(a, "to");
-				auto target = ProjectPath(dest, false, false, FolderAccess::AIWrite);
+				auto target = ProjectPath(dest, FolderAccess::AIWrite);
 				auto error = library.ApplyMoves({{parent, path, Folder(dest), Projects::Utf8(target.filename())}}, true);
 				if (!error.empty()) throw std::runtime_error(error);
 				return dest;
@@ -1511,18 +1523,7 @@ struct EmberEditor
 		if (op == "create_folder") Require(fs::create_directory(file), "Could not create folder.");
 		else if (op == "import_asset")
 		{
-			auto source = Projects::FromUtf8(GetField(a, "source"));
-			Require(!Ember::InVault(source), "Use import_from_vault to move a chat attachment.");
-			std::string relative;
-			const auto& fs = *FileSystemProperties::Instance();
-			Require(!InsideProject(source, relative) || !fs.IsProjectPath(relative) || fs.CanAIRead(relative),
-				"This source file is not available to Ember.");
-			Require(source.is_absolute() && source.root_name().native().size() == 2 &&
-					Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-					(file.extension() == ".fbx" || file.extension() == ".png" || file.extension() == ".dds" ||
-						Ember::DocumentFile(path)) &&
-					fs::is_regular_file(source),
-				"Select a local FBX, PNG, DDS, Markdown, TXT or JSON file.");
+			const auto source = ImportSource(a, file);
 			if (step.importStage.empty()) Require(fs::copy_file(source, file), "Could not copy asset.");
 			else
 			{
@@ -1601,7 +1602,7 @@ struct EmberEditor
 			if (op == "compile" && step.args.contains("path"))
 			{
 				auto path = GetField(step.args, "path");
-				ProjectPath(path, false, false, FolderAccess::AIRead);
+				ProjectPath(path);
 				if (path.ends_with(".cs")) Require(project.Buffers().contains(path), "Unknown script.");
 			}
 			if (op == "play") revision ^= std::hash<std::string>{}(Scripts::Snapshot(scene.Authored()).dump());
@@ -1640,19 +1641,8 @@ struct EmberEditor
 		if (op == "import_asset")
 		{
 			auto path = GetField(step.args, "path");
-			const auto target = ProjectPath(path, false, false, FolderAccess::AIWrite);
-			auto source = Projects::FromUtf8(GetField(step.args, "source"));
-			Require(!Ember::InVault(source), "Use import_from_vault to move a chat attachment.");
-			std::string relative;
-			const auto& fs = *FileSystemProperties::Instance();
-			Require(!InsideProject(source, relative) || !fs.IsProjectPath(relative) || fs.CanAIRead(relative),
-				"This source file is not available to Ember.");
-			Require(source.is_absolute() && source.root_name().native().size() == 2 &&
-					Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-					(target.extension() == ".fbx" || target.extension() == ".png" || target.extension() == ".dds" ||
-						Ember::DocumentFile(path)) &&
-					fs::is_regular_file(source),
-				"Select a supported local asset outside the Vault.");
+			const auto target = ProjectPath(path, FolderAccess::AIWrite);
+			const auto source = ImportSource(step.args, target);
 			Require(!fs::exists(target), "Choose an unused path.");
 			stamp = size_t(fs::last_write_time(source).time_since_epoch().count()) ^ fs::file_size(source);
 			if (!step.observed) step.observed = stamp;
@@ -1661,7 +1651,7 @@ struct EmberEditor
 		else if (file)
 		{
 			const auto path = GetField(step.args, "path");
-			auto disk = ProjectPath(path, false, false, FolderAccess::AIRead | FolderAccess::AIWrite);
+			auto disk = ProjectPath(path, aiEdit);
 			if (project.Buffers().contains(path)) stamp = project.Buffers().at(path).revision;
 			else if (code.tabs.contains(path)) stamp = std::hash<std::string>{}(code.tabs.at(path).Text());
 			else if (fs::is_regular_file(disk)) stamp = fs::file_size(disk);
@@ -1722,7 +1712,7 @@ struct EmberEditor
 					const auto path = step.args.value("path", scene.Path(true));
 					if (!path.empty())
 					{
-						auto disk = ProjectPath(path, true, false, FolderAccess::AIRead | FolderAccess::AIWrite);
+						auto disk = ScenePath(path, aiEdit);
 						stamp ^= std::hash<std::string>{}(path);
 						if (fs::exists(disk)) stamp ^= size_t(fs::last_write_time(disk).time_since_epoch().count());
 					}

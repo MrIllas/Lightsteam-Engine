@@ -30,6 +30,25 @@ namespace LibraryFiles
 		return path.starts_with(root) && (path.size() == root.size() || path[root.size()] == '/');
 	}
 
+	ProjectFolder* FindFolder(const std::string& path)
+	{
+		auto* folder = FileSystemProperties::Instance()->RootOf(path);
+		while (folder && folder->path != path)
+		{
+			ProjectManager::FolderSystemUpdate(folder);
+			const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
+			{
+				return Contains(child->path, path);
+			});
+			if (next == folder->children.end())
+			{
+				return nullptr;
+			}
+			folder = *next;
+		}
+		return folder;
+	}
+
 	bool ValidName(const std::string& name)
 	{
 		if (name.empty() || name.back() == '.' || name.back() == ' ' ||
@@ -86,18 +105,9 @@ namespace LibraryFiles
 			return root && root->path == path;
 		}
 
-		bool Writable(const std::string& path, unsigned required = FolderAccess::UserWrite)
+		bool HasAccess(const std::string& path, unsigned required)
 		{
 			return (FileSystemProperties::Instance()->AccessOf(path) & required) == required;
-		}
-
-		void SetAccess(ProjectFolder& folder, unsigned access)
-		{
-			folder.access = access;
-			for (auto* child : folder.children)
-			{
-				SetAccess(*child, access);
-			}
 		}
 
 		void CheckScripts(const Move& move)
@@ -317,6 +327,7 @@ namespace LibraryFiles
 		void SetFolderPath(ProjectFolder& folder, ProjectFolder& parent)
 		{
 			folder.parent = &parent;
+			folder.access = parent.access;
 			folder.path = parent.path + "/" + folder.name;
 			for (auto* file : folder.projectItem)
 			{
@@ -347,7 +358,6 @@ namespace LibraryFiles
 				move.destination->children.push_back(folder);
 				folder->name = move.name;
 				SetFolderPath(*folder, *move.destination);
-				SetAccess(*folder, move.destination->access);
 			}
 
 			for (const auto& [id, resource] : resources.resources)
@@ -445,7 +455,7 @@ namespace LibraryFiles
 		void CheckCopy(const Move& copy)
 		{
 			const auto from = FromUtf8(copy.source);
-			if (!Writable(copy.source, FolderAccess::UserRead) || !Writable(copy.destination->path, FolderAccess::UserWrite))
+			if (!HasAccess(copy.source, FolderAccess::UserRead) || !HasAccess(copy.destination->path, FolderAccess::UserWrite))
 			{
 				throw std::runtime_error("Choose a readable source and a writable destination in the Library.");
 			}
@@ -521,8 +531,8 @@ namespace LibraryFiles
 				{
 					return "The selection has changed. Select the assets again.";
 				}
-				if (!Writable(move.source, FolderAccess::UserRead | FolderAccess::UserWrite) ||
-					!Writable(move.destination->path, FolderAccess::UserWrite))
+				if (!HasAccess(move.source, FolderAccess::UserRead | FolderAccess::UserWrite) ||
+					!HasAccess(move.destination->path, FolderAccess::UserWrite))
 				{
 					return "Choose a writable Library location.";
 				}

@@ -92,8 +92,9 @@ private:
 	bool needsSave = false, focused = true, closing = false;
 	bool sceneDeleted = false; // The open scene lost its file and must be saved again.
 	std::optional<std::string> declinedScene;
-	std::vector<void*> watch;
-	bool Watched(bool reset);
+	std::vector<void*> watches;
+	bool DiskChanged() const;
+	void CloseWatches();
 	void ResetWatches();
 	double poll = 0;
 	std::function<void()> pending;

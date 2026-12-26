@@ -513,7 +513,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			output = std::exchange(worker.reply, Json{});
 		}
 		step.waitingFor.clear();
-		bool stale = worker.revision != project.Version();
+		const auto revision = worker.revision;
+		bool stale = revision != project.Version();
 		if (worker.play && !stale)
 		{
 			stale = worker.settings != SimulationSettings(projectSettings->settings.game) ||
@@ -533,17 +534,20 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (output.contains("error")) throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
 		if (!output.value("ok", false))
 		{
-			if (project.Contained() && output.contains("diagnostics"))
+			if (output.contains("diagnostics"))
 			{
-				project.RecordCompilerFailure(worker.revision, output.at("diagnostics"));
+				if (project.Contained())
+				{
+					project.Publish(revision, {{"ok", false}, {"diagnostics", output.at("diagnostics")}});
+				}
+				ReportCompilerErrors(output.at("diagnostics"), saving);
 			}
-			if (output.contains("diagnostics")) ReportCompilerErrors(output.at("diagnostics"), saving);
 			throw Ember::EditorIssue("Isolated check failed without compiler diagnostics.");
 		}
 		if (saving) output["saved"] = true;
 		if (containedPublish)
 		{
-			const auto published = project.Publish(project.Version(), output);
+			const auto published = project.Publish(revision, output);
 			if (!published.ok) throw std::runtime_error(published.Message());
 			output = "Published";
 		}

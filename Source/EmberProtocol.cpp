@@ -550,28 +550,18 @@ namespace Ember
 		return plan;
 	}
 
-	struct UsageReader
-	{
-		Provider provider;
-		PlanUsage (*Read)(Provider provider, const Json& response);
-	};
-
-	static constexpr UsageReader usageReaders[] = {
-		{Provider::OpenCode, ReadOpenCodePlanUsage},
-		{Provider::DeepSeek, ReadDeepSeekPlanUsage},
-	};
-
 	PlanUsage ReadPlanUsage(Provider provider, const std::string& body)
 	try
 	{
-		for (const auto& reader : usageReaders)
+		switch (provider)
 		{
-			if (reader.provider == provider)
-			{
-				return reader.Read(provider, Json::parse(body));
-			}
+			case Provider::OpenCode:
+				return ReadOpenCodePlanUsage(provider, Json::parse(body));
+			case Provider::DeepSeek:
+				return ReadDeepSeekPlanUsage(provider, Json::parse(body));
+			default:
+				throw std::runtime_error("This provider has no supported usage endpoint.");
 		}
-		throw std::runtime_error("This provider has no supported usage endpoint.");
 	}
 	catch (const Json::exception&)
 	{

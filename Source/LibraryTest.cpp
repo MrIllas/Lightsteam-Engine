@@ -52,11 +52,8 @@ namespace
 		WindowCodeEditor code(app);
 		EditorProperties::Instance()->codeEditor = &code;
 		auto* files = FileSystemProperties::Instance();
-		files->rootFolder = &root;
-		ProjectFolder packages("Packages", "Packages", nullptr, FolderAccess::ReadOnly);
 		GameFiles::Write("Packages/Primitives/sample.txt", "sample");
-		ProjectManager::FolderSystemUpdate(&packages, true);
-		files->packagesFolder = &packages;
+		ProjectManager::FolderSystemUpdate(files->packagesFolder, true);
 		LibraryThumbnails thumbnails;
 		WindowLibrary library(thumbnails, true);
 		library.Start();
@@ -506,7 +503,6 @@ namespace
 		Require(std::abs(literal - normal) < 1.f && heading > literal, "Vault formatted TXT as Markdown");
 		puts("PASS Vault literal TXT and Markdown heading rendering");
 		files->currentFolder = &root;
-		files->packagesFolder = nullptr;
 		ImGui::DestroyContext();
 		EditorProperties::Instance()->codeEditor = nullptr;
 		puts("PASS Library range selection, Ctrl toggle, grid and tree drops, navigation and search");
@@ -687,13 +683,14 @@ int LibraryTest(bool gpu)
 	{
 		GameFiles::Write(file, file);
 	}
-	ProjectFolder root("Assets", "Assets", nullptr, FolderAccess::All);
+	auto& root = *FileSystemProperties::Instance()->rootFolder;
 	ProjectManager::Init(root);
 	TestGrid(root);
 	TestMoves(root);
 	TestSceneStartup(root);
 	if (gpu) TestLibraryThumbnails();
 	ProjectManager::CleanUp();
+	FileSystemProperties::Delete();
 	fs::current_path(previous);
 	fs::remove_all(fixture);
 	return 0;

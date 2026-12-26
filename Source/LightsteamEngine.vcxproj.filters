@@ -190,9 +190,6 @@
     <ClCompile Include="EmberScriptedModel.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
-    <ClCompile Include="EvolveEmberPanel.cpp">
-      <Filter>Source\Ember\Core</Filter>
-    </ClCompile>
     <ClCompile Include="EvolveEmber.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -462,9 +459,6 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberScriptedModel.h">
-      <Filter>Header\Ember\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="EvolveEmberPanel.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EvolveEmber.h">

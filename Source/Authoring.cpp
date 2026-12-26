@@ -488,7 +488,10 @@ namespace Authoring
 	try
 	{
 		if (!Main() || scene.Playing()) return GetMode();
-		if (save && !FileSystemProperties::Instance()->CanUserWrite(path)) return Error("LS403", "Save the scene in a writable Library folder");
+		if (save && !FileSystemProperties::Instance()->CanUserWrite(path))
+		{
+			return Error("LS403", "Save the scene in a writable Library folder");
+		}
 		if (!SceneFormat::IsAssetPath(path))
 		{
 			return Error("LS400", "Choose a .sc file in a project asset folder");

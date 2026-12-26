@@ -178,11 +178,16 @@ namespace Ember::PracticeFiles
 		Json ReadScripts(const fs::path& project)
 		{
 			Json scripts = Json::array();
-			for (const auto& file : ListFiles(project / "Assets"))
+			for (const auto* root : {"Assets", folder})
 			{
-				if (!IsScript(file)) continue;
-				const auto path = project / "Assets" / file;
-				scripts.push_back({{"path", "Assets/" + Name(file)}, {"id", ReadId(path)}, {"text", ReadText(path)}});
+				for (const auto& file : ListFiles(project / root))
+				{
+					if (IsScript(file))
+					{
+						const auto path = project / root / file;
+						scripts.push_back({{"path", Name(fs::path(root) / file)}, {"id", ReadId(path)}, {"text", ReadText(path)}});
+					}
+				}
 			}
 			return scripts;
 		}

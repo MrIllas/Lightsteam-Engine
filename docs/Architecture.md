@@ -48,6 +48,9 @@ The editor passes factories for `ModuleEditor` and its editor-only modules such 
 
 `Assets` and `Packages` are core Library roots. A module can add one fixed root by overriding `Module::GetLibraryRoot()`, and `ModuleFileSystem` registers it before the modules start. `ModuleEvolveEmber` adds `Evolve Ember`.
 
+`FileSystemProperties` owns the root folders. `Roots()` includes every root and `AssetRoots()` excludes `Packages`.
+Callers borrow folder pointers. Use `LibraryFiles::FindFolder()` to resolve a saved path again after a reload.
+
 Every `ProjectFolder` has `FolderAccess` flags for user read, user write, AI read and AI write. Children inherit the flags of their parent. `Assets` allows everything, `Packages` allows read only, and `Evolve Ember` allows user read and write only. Files in module roots work as project assets for resources, scripts, scenes, history and export.
 
 AI tools and prompts use the AI flags. Folders without AI read or write are hidden from AI listings and rejected by AI path checks.

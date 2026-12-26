@@ -85,6 +85,7 @@ namespace Ember
 
 	// Valid and short folder names for the requests, in the same order and all different.
 	std::vector<std::string> RequestFolders(const std::vector<PracticeTask>& tasks);
+	std::string PracticeExcerpt(const std::string& text, size_t limit);
 
 	// Facts the AI evaluator cannot argue with. Nothing for requests without automatic checks.
 	std::optional<double> MeasuredScore(const TrialTask& task, const TrialResult& result, std::string& reason);

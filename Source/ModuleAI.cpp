@@ -39,14 +39,17 @@ namespace Ember
 			{"OpenAI", "https://api.openai.com", "https://platform.openai.com/usage", nullptr, nullptr, false},
 			{"Anthropic", "https://api.anthropic.com", "https://platform.claude.com/spending/billing", nullptr, nullptr, false},
 			{"DeepSeek", "https://api.deepseek.com", "https://platform.deepseek.com/usage", "/user/balance", "DeepSeek balance", false},
-			{"Ollama", "http://localhost:11434", "https://ollama.com/settings", nullptr, nullptr, false},
+			{"Ollama", "http://localhost:11434", "https://ollama.com/settings", nullptr, nullptr, true},
 			{"LM Studio", "http://localhost:1234", nullptr, nullptr, nullptr, true},
 			{"llama.cpp", "http://localhost:8080", nullptr, nullptr, nullptr, true},
 			{"OpenCode", "https://opencode.ai", "https://opencode.ai/console", goUsagePath, "Go", false},
 			{"Unsloth Studio", "http://127.0.0.1:8888", nullptr, nullptr, nullptr, true},
 		}};
 		const auto index = static_cast<size_t>(provider);
-		if (index >= providers.size()) throw std::runtime_error("Unknown AI provider.");
+		if (index >= providers.size())
+		{
+			throw std::runtime_error("Unknown AI provider.");
+		}
 		return providers[index];
 	}
 

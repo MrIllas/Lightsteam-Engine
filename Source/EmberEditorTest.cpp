@@ -1246,52 +1246,30 @@ void EmberEditorTest(Application& app, int frame)
 	check(Ember::InspectSkill(defaults / "grilling").title == "Grilling" &&
 			Ember::InspectSkill(defaults / "karpathy-guidelines").name == "karpathy-guidelines",
 		"Default skills or metadata missing");
+	check(Ember::Local(Ember::Provider::Ollama) && !Ember::Local(Ember::Provider::OpenCode),
+		"Local and hosted provider settings disagree with the connection type");
 	const auto engineVersion = Projects::EngineVersion();
-	auto versionParts = [](const std::string& version)
-	{
-		std::vector<int> values;
-		size_t start = 0;
-		while (true)
-		{
-			const auto end = version.find('.', start);
-			values.push_back(std::stoi(version.substr(start, end == std::string::npos ? std::string::npos : end - start)));
-			if (end == std::string::npos) return values;
-			start = end + 1;
-		}
-	};
-	auto versionText = [](const std::vector<int>& values)
-	{
-		std::string text;
-		for (int value : values) text += (text.empty() ? "" : ".") + std::to_string(value);
-		return text;
-	};
-	const auto parts = versionParts(engineVersion);
-	check(parts.size() == 3, "Engine version is not major.minor.patch");
-	auto nextMajor = parts, nextMinor = parts, nextPatch = parts;
-	++nextMajor[0];
-	++nextMinor[1];
-	++nextPatch[2];
-	check(Projects::MatchesEngineVersion(engineVersion) && Projects::MatchesEngineVersion(engineVersion + ".0"),
-		"Equivalent engine versions were rejected");
-	if (engineVersion.ends_with(".0"))
-	{
-		check(Projects::MatchesEngineVersion(engineVersion.substr(0, engineVersion.rfind('.'))),
-			"A legacy major.minor engine version was rejected");
-	}
-	std::string paddedVersion;
-	for (int value : parts)
-	{
-		if (!paddedVersion.empty()) paddedVersion += ".";
-		paddedVersion += "0" + std::to_string(value);
-	}
-	check(Projects::MatchesEngineVersion(paddedVersion), "Leading zeros changed the engine version comparison");
-	check(!Projects::MatchesEngineVersion(versionText(nextMajor)) && !Projects::MatchesEngineVersion(versionText(nextMinor)) &&
-			!Projects::MatchesEngineVersion(versionText(nextPatch)) && !Projects::MatchesEngineVersion(engineVersion + "-dev"),
-		"A different engine version was accepted");
+	const auto major = std::to_string(ENGINE_VERSION_MAJOR);
+	const auto minor = std::to_string(ENGINE_VERSION_MINOR);
+	const auto patch = std::to_string(ENGINE_VERSION_PATCH);
+	const auto nextMinor = major + "." + std::to_string(ENGINE_VERSION_MINOR + 1) + "." + patch;
+	check(engineVersion == major + "." + minor + "." + patch, "Engine version is not major.minor.patch");
+	check(Projects::MatchesEngineVersion(engineVersion) && Projects::MatchesEngineVersion(engineVersion + ".0") &&
+		Projects::MatchesEngineVersion("0" + major + ".0" + minor + ".0" + patch), "Equivalent engine versions were rejected");
+	check(Projects::MatchesEngineVersion(major + "." + minor) == (ENGINE_VERSION_PATCH == 0),
+		"Incorrect legacy major.minor version comparison");
+	check(!Projects::MatchesEngineVersion(std::to_string(ENGINE_VERSION_MAJOR + 1) + "." + minor + "." + patch) &&
+		!Projects::MatchesEngineVersion(nextMinor) &&
+		!Projects::MatchesEngineVersion(major + "." + minor + "." + std::to_string(ENGINE_VERSION_PATCH + 1)) &&
+		!Projects::MatchesEngineVersion(engineVersion + "-dev"), "A different engine version was accepted");
+	check(Projects::CompareVersions("0.10", "0.2") > 0 && Projects::CompareVersions("01.2", "1.02.0") == 0 &&
+		Projects::CompareVersions("4294967296", "4294967295") > 0, "Incorrect numeric version ordering");
+	check(Projects::CompareVersions("2", "11-dev") < 0 && Projects::CompareVersions("11-dev", "10") > 0 &&
+		Projects::CompareVersions("1..0", "1.0") != 0, "Malformed versions must sort separately from numbers");
 	const auto versionProject = fs::absolute("Version Probe");
 	fs::create_directories(versionProject);
 	GameFiles::Write(versionProject / Projects::manifestFile,
-		J{{"format", 1}, {"name", "Version Probe"}, {"engineVersion", versionText(nextMinor)}, {"note", "keep"}}.dump(2));
+		J{{"format", 1}, {"name", "Version Probe"}, {"engineVersion", nextMinor}, {"note", "keep"}}.dump(2));
 	Projects::UpdateEngineVersion(versionProject);
 	const auto updated = J::parse(GameFiles::Read(versionProject / Projects::manifestFile));
 	check(updated.at("engineVersion") == engineVersion && updated.value("note", "") == "keep",
@@ -1305,8 +1283,12 @@ void EmberEditorTest(Application& app, int frame)
 	Projects::WriteManifest(original, "Original");
 	GameFiles::Write(original / "AGENTS.md", "Use $grilling");
 	GameFiles::Write(original / "Ember's Vault" / "marker.txt", "test");
+	GameFiles::Write(original / "Evolve Ember" / "result.md", "practice");
 	auto included = Projects::Duplicate(original, fs::absolute("Include"), "Include");
-	auto excluded = Projects::Duplicate(original, fs::absolute("Exclude"), "Exclude", false);
+	auto excluded = Projects::Duplicate(original, fs::absolute("Exclude"), "Exclude", Projects::CopyMode::WithoutVault);
+	auto practice = Projects::Duplicate(original, fs::absolute("Practice"), "Practice", Projects::CopyMode::Practice);
+	check(fs::exists(included / "Evolve Ember/result.md") && fs::exists(excluded / "Evolve Ember/result.md") &&
+		!fs::exists(practice / "Evolve Ember") && !fs::exists(practice / "Ember's Vault"), "Incorrect practice copy contents");
 	check(GameFiles::Read(included / "AGENTS.md") == "Use $grilling" && GameFiles::Read(excluded / "AGENTS.md") == "Use $grilling",
 		"Missing instructions in project copy");
 	check(GameFiles::Read(included / "Ember's Vault" / "marker.txt") == "test" &&
@@ -1314,6 +1296,19 @@ void EmberEditorTest(Application& app, int frame)
 		"Project Vault duplication option failed.");
 	auto& vault = chatSession.vault;
 	check(vault.Enabled(), "Vault failed to open.");
+	auto& hidden = vault.Store("Private.txt", "Private practice data");
+	chatSession.Transfer(hidden.id, "Evolve Ember/Private.txt");
+	Ember::Request hiddenRequest;
+	bool refusedAttachment = false;
+	try
+	{
+		vault.Append(hiddenRequest, {}, {hidden.id});
+	}
+	catch (const std::exception& error)
+	{
+		refusedAttachment = std::string_view(error.what()).contains("not available to Ember");
+	}
+	check(refusedAttachment && hiddenRequest.input.empty(), "A Vault link exposed a private Library file.");
 	auto& invalid = vault.Store("Bad.png", "invalid image");
 	try
 	{

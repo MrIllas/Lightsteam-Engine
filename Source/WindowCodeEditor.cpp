@@ -95,7 +95,10 @@ void WindowCodeEditor::Start()
 {
 	app.canQuit = [] { return CodeEditor().RequestExit(); };
 	auto& p = GetProject();
-	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication && !p.Contained()) Report(p.Compile());
+	if (Report(p.Refresh()) && !p.Buffers().empty() && !p.awaitingPublication && !p.Contained())
+	{
+		Report(p.Compile());
+	}
 }
 
 ModuleScene& WindowCodeEditor::Scene() const

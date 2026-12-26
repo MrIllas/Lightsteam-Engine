@@ -34,7 +34,7 @@ public:
 	virtual bool Start();
 
 	// A module may add one fixed root folder to the editor's Library.
-	virtual std::optional<LibraryRoot> GetLibraryRoot() const { return std::nullopt; }
+	virtual std::optional<LibraryRoot> GetLibraryRoot() const;
 
 	virtual UpdateStatus PreUpdate();
 

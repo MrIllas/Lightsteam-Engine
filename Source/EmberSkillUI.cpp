@@ -196,7 +196,10 @@ namespace Ember
 					{
 						auto path = asset.value("path", "");
 						const auto& fs = *FileSystemProperties::Instance();
-						if (!fs.IsAssetPath(path) || !fs.CanAIRead(path) || !matches(path)) continue;
+						if (!fs.IsAssetPath(path) || !fs.CanAIRead(path) || !matches(path))
+						{
+							continue;
+						}
 						auto id = asset.value("id", "");
 						if (id.empty() || paths.contains(path)) id = chatSession->vault.identify(path);
 						if (!id.empty()) paths[path] = id;

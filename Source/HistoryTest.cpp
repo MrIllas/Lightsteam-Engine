@@ -112,6 +112,22 @@ void HistoryTest(Application& app)
 		puts("PASS hierarchy folders, palette, multi-selection, locks, world pose, order, export and history");
 	}
 	auto* root = FileSystemProperties::Instance()->rootFolder;
+	{
+		const std::string path = "Evolve Ember/History Probe.txt";
+		auto* practice = FileSystemProperties::Instance()->RootOf(path);
+		check(practice != nullptr, "Missing practice root");
+		h.library.NavigateTo(*practice);
+		GameFiles::Write(path, "probe");
+		h.Refresh();
+		check(practice->GetFile(path) && !practice->GetFile(path)->resUuid.empty(), "Module asset did not load");
+		check(h.library.currentFolder == practice, "Refresh changed the active Library root");
+		fs::remove(path);
+		fs::remove(path + ".meta");
+		h.Refresh();
+		check(!practice->GetFile(path) && h.library.currentFolder == practice, "Removed module asset stayed in the Library");
+		h.library.NavigateTo(*root);
+		puts("PASS history refresh and selection in module roots");
+	}
 	auto folder = std::ranges::find(root->children, "Assets/Scenes", &ProjectFolder::path);
 	check(folder != root->children.end(), "Missing scene folder");
 	auto* item = (*folder)->GetFile(mainScene);
@@ -284,8 +300,6 @@ void HistoryTest(Application& app)
 	auto pending = h.state.at("pending").begin().key();
 	h.state["pending"].erase(pending);
 	h.Save();
-	if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
-	h.watch.clear();
 	h.activity.clear();
 	h.disk.clear();
 	h.state = nullptr;
@@ -430,8 +444,6 @@ void HistoryTest(Application& app)
 		const auto packId = pendingIds(pack).front(), looseId = pendingIds(loose).front();
 		h.state["pending"].erase(packId);
 		h.Save();
-		if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
-		h.watch.clear();
 		h.activity.clear();
 		h.disk.clear();
 		h.state = nullptr;
@@ -470,6 +482,8 @@ void HistoryTest(Application& app)
 		GameFiles::Write("Outside/Keep.txt", "keep");
 		fs::create_directories(pack);
 		check(!std::system("mklink /J Assets\\Pack\\Link Outside >nul"), "Create junction");
+		check(!project.Create("Assets/Pack/Link/Outside.cs").ok && !fs::exists("Outside/Outside.cs"),
+			"Created a script outside the Library through a junction");
 		h.Capture(true);
 		check(refuses({pack}) && fs::exists(pack) && fs::exists("Outside/Keep.txt"), "Deleted a linked folder");
 		RemoveDirectoryW(L"Assets\\Pack\\Link");
@@ -496,7 +510,7 @@ void HistoryTest(Application& app)
 		fs::copy_file(GameFiles::Binaries() / "Resources/Meshes/Primitives/cube.fbx", source + cube);
 		h.Refresh();
 		check(project.Create(source + script).ok, "Create script to copy");
-		h.library.NavigateTo(*h.library.FindFolder(source + "/Deep"));
+		h.library.NavigateTo(*LibraryFiles::FindFolder(source + "/Deep"));
 		h.library.NavigateTo(*root);
 		h.Capture(true);
 		h.library.resInstance->requestFullFolderFileCheck = true;
@@ -505,7 +519,7 @@ void HistoryTest(Application& app)
 		auto paste = [&](const std::string& path, bool cut, const std::string& folder)
 		{
 			h.library.StoreClipboard({path}, cut);
-			h.library.Paste(*h.library.FindFolder(folder));
+			h.library.Paste(*LibraryFiles::FindFolder(folder));
 			h.Capture(true);
 		};
 		const auto sourceCount = std::distance(fs::recursive_directory_iterator(source), fs::recursive_directory_iterator());
@@ -540,7 +554,7 @@ void HistoryTest(Application& app)
 
 		// The drag label explains why a folder cannot take the items.
 		h.library.dragged = {{root, source, nullptr, "Source"}};
-		check(h.library.DropProblem(*h.library.FindFolder(source + "/Deep")).contains("into itself") &&
+		check(h.library.DropProblem(*LibraryFiles::FindFolder(source + "/Deep")).contains("into itself") &&
 			h.library.DropProblem(*root).contains("Already in"), "Explain a refused drop");
 		h.library.dragged.clear();
 
@@ -587,8 +601,6 @@ void HistoryTest(Application& app)
 	check(h.activity.back().at("actor") == "External" && h.activity.back().at("target") == "Assets/Scenes/Offline.sc",
 		"Unopened scene event");
 	auto count = h.activity.size();
-	if (h.watch.size()) for (void* watch : h.watch) if (watch && watch != INVALID_HANDLE_VALUE) FindCloseChangeNotification(watch);
-	h.watch.clear();
 	h.activity.clear();
 	h.disk.clear();
 	h.state = nullptr;

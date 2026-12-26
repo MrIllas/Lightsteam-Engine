@@ -15,7 +15,6 @@ public:
 	explicit ModuleEvolveEmber(Application* app, bool startEnabled = true);
 	~ModuleEvolveEmber() override;
 
-	bool Init() override;
 	bool Start() override;
 	UpdateStatus Update() override;
 	bool CleanUp() override;
@@ -23,6 +22,6 @@ public:
 	static LibraryRoot DeclaredRoot();
 
 private:
-	std::unique_ptr<WindowEvolveEmber> window;
 	std::unique_ptr<Ember::EvolveEmber> evolve;
+	std::unique_ptr<WindowEvolveEmber> window;
 };

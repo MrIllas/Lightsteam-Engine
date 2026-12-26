@@ -27,11 +27,19 @@ namespace Projects
 	void Forget(const std::filesystem::path& directory);
 	void RemoveMissing();
 	void RenameProject(const std::filesystem::path& root, const std::string& name);
+	enum class CopyMode
+	{
+		Full,
+		WithoutVault,
+		Practice
+	};
+
 	std::filesystem::path Duplicate(const std::filesystem::path& source,
 		const std::filesystem::path& destination,
-		const std::string& name, bool includeVault = true);
+		const std::string& name, CopyMode mode = CopyMode::Full);
 
 	std::string EngineVersion();
+	int CompareVersions(const std::string& left, const std::string& right);
 	bool MatchesEngineVersion(const std::string& version);
 	std::string Utf8(const std::filesystem::path& path);
 	std::filesystem::path FromUtf8(const std::string& value);

@@ -403,23 +403,6 @@ bool WindowLibrary::IsCut(const std::string& path) const
 	});
 }
 
-ProjectFolder* WindowLibrary::FindFolder(const std::string& path) const
-{
-	auto* folder = fsInstance->RootOf(path);
-	if (!folder) return nullptr;
-	while (folder->path != path)
-	{
-		ProjectManager::FolderSystemUpdate(folder);
-		const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
-		{
-			return LibraryFiles::Contains(child->path, path);
-		});
-		if (next == folder->children.end()) return nullptr;
-		folder = *next;
-	}
-	return folder;
-}
-
 void WindowLibrary::Paste(ProjectFolder& folder)
 {
 	moveError.clear();
@@ -427,7 +410,7 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 	std::set<std::string> names;
 	for (const auto& path : clipboard.paths)
 	{
-		auto* parent = FindFolder(path.substr(0, path.find_last_of('/')));
+		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
 		const auto source = Projects::FromUtf8(path);
 		if (!parent || !fs::exists(source))
 		{
@@ -743,6 +726,13 @@ void WindowLibrary::PopUpFileName()
 	}
 	if (!ImGui::BeginPopup("PopUpFileName", ImGuiWindowFlags_AlwaysAutoResize)) return;
 
+	if (!newFileData.folder)
+	{
+		ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		return;
+	}
+
 	const bool folder = newFileData.type == FileType::Folder;
 	const bool shader = newFileData.type == FileType::Shader;
 	const char* extension = "";
@@ -761,11 +751,17 @@ void WindowLibrary::PopUpFileName()
 
 	const auto& name = newFileData.name;
 	const auto path = newFileData.folder->path + "/" + name + extension;
-	const bool writable = newFileData.folder && newFileData.folder->CanUserWrite();
+	const bool writable = newFileData.folder->CanUserWrite();
 	const bool valid = writable && LibraryFiles::ValidName(name);
 	const bool exists = valid && (ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"));
-	if (!writable) ImGui::TextUnformatted("This folder is read-only.");
-	else if (!valid) ImGui::TextUnformatted("Enter a valid name without a path.");
+	if (!writable)
+	{
+		ImGui::TextUnformatted("This folder is read-only.");
+	}
+	else if (!valid)
+	{
+		ImGui::TextUnformatted("Enter a valid name without a path.");
+	}
 	if (exists) ImGui::TextUnformatted("That name is already in use.");
 	if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
 	ImGui::SameLine(0, 4);

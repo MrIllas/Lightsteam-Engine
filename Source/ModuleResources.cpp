@@ -239,9 +239,9 @@ UpdateStatus ModuleResources::PreUpdate()
 
 	if (resProps->requestFullFolderFileCheck)
 	{
-		for (ProjectFolder* root : fsProps->Roots())
+		for (const auto& root : fsProps->Roots())
 		{
-			FolderFileCheck(root, true);
+			FolderFileCheck(root.get(), true);
 		}
 		resProps->requestFullFolderFileCheck = false;
 	}

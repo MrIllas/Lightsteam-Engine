@@ -91,6 +91,8 @@ namespace
 		Run(commands, "create_script", {{"path", path}});
 		SaveScript(commands, path, source);
 		const auto before = project.Status();
+		Check(!project.Publish(project.Version() + 1, {{"ok", false}, {"diagnostics", Json::array()}}).ok &&
+			project.Status() == before, "Stale compiler diagnostics changed the project status.");
 		Check(!project.Compile(false).ok && project.Types().empty(), "A contained project compiled scripts in the editor process.");
 		Check(project.Status() == before, "A rejected contained compile changed the project status.");
 
@@ -316,7 +318,7 @@ namespace
 	{
 		Ember::Executor& commands;
 		std::function<void()> showSaved; // What the editor does when a run was saved.
-		std::function<void(const std::string& path)> openLog;
+		WindowEvolveEmber& window;
 	};
 
 	std::string AssetId(const std::filesystem::path& asset)
@@ -432,8 +434,8 @@ namespace
 
 		const auto directory = project.parent_path() / (project.filename().string() + "-saved");
 		std::filesystem::create_directory(directory);
-		const auto original = Projects::Duplicate(project, directory / "original", "Original", false);
-		const auto practice = Projects::Duplicate(project, directory / "practice", "Practice", false);
+		const auto original = Projects::Duplicate(project, directory / "original", "Original", Projects::CopyMode::Practice);
+		const auto practice = Projects::Duplicate(project, directory / "practice", "Practice", Projects::CopyMode::Practice);
 		auto text = GameFiles::Read(practice / material);
 		GameFiles::Write(practice / material, text + "\n");
 		Ember::PracticeFiles::Keep(practice, original, scene, directory / "kept");
@@ -489,33 +491,34 @@ namespace
 		report.candidates.resize(1);
 		report.candidates.front().runs[0] = {run, run};
 		const auto summary = Ember::SessionPatch(report, "Keep Current.", "Review the restriction.");
+		Check(Ember::FinalRequest(report, 8).input.size() <= 8 && Ember::FinalRequest(report, 256).input.size() <= 256,
+			"The final review exceeded the input budget.");
+		Check(Ember::PracticeExcerpt("A\xC3\xA9" "B", 2) == "A", "A practice excerpt split a UTF-8 character.");
 		Check(summary.contains("2 runs") && summary.contains("## Final verdict") && summary.contains("Review the restriction."), "Missing session summary.");
+		const auto edited = Ember::SessionPatch(report, "Keep Current.", "**Outdated**\n\nEarlier advice.");
+		Check(edited.contains("## Previous verdict") && edited.contains("Earlier advice.") && !edited.contains("## Final verdict"),
+			"An old evaluation was presented as current.");
 		Check(text.contains("## What Ember did") && text.contains("### 1. ") && text.contains("- Status: Finished"), "The log is incomplete.");
 		GameFiles::Write(logPath, text);
-		editor.openLog(logPath);
+		editor.window.OpenLog(logPath);
 	}
 
-	void CheckOpenLog()
+	bool Drawn(const char* part)
 	{
-		const auto drawn = [](const char* part)
+		return std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [&](const ImGuiWindow* window)
 		{
-			return std::ranges::any_of(ImGui::GetCurrentContext()->Windows, [&](const ImGuiWindow* window)
-			{
-				return std::string_view(window->Name).contains(part) && window->LastFrameActive >= ImGui::GetFrameCount() - 1 && window->ContentSize.y > 0;
-			});
-		};
-		Check(drawn("##MarkdownPreview") && !drawn("##MarkdownSource"), "The log did not open in read mode.");
-		puts("PASS log: opened in the Code Editor in read mode");
+			return std::string_view(window->Name).contains(part) && window->LastFrameActive >= ImGui::GetFrameCount() - 1 && window->ContentSize.y > 0;
+		});
 	}
 
 	void TestModuleRoot(Ember::Executor& commands)
 	{
 		namespace fs = std::filesystem;
 		auto* properties = FileSystemProperties::Instance();
-		const auto roots = properties->Roots();
+		const auto& roots = properties->Roots();
 		Check(roots.size() >= 3 && roots[0]->path == "Assets" && roots[1]->path == "Packages" && roots[2]->path == "Evolve Ember",
 			"Evolve Ember is not a Library root after Assets and Packages.");
-		ProjectFolder* root = roots[2];
+		ProjectFolder* root = roots[2].get();
 		Check(root->name == "Evolve Ember" && root->access == FolderAccess::UserOnly && fs::is_directory("Evolve Ember"),
 			"The Evolve Ember root has the wrong folder flags or is missing on disk.");
 		Check(properties->CanUserRead("Evolve Ember/Probe.txt") && properties->CanUserWrite("Evolve Ember/Probe.txt") &&
@@ -586,7 +589,10 @@ namespace
 		for (const auto& tool : posted.value("tools", Json::array()))
 		{
 			const auto& function = tool.contains("function") ? tool.at("function") : tool;
-			if (function.value("name", "") == name) return true;
+			if (function.value("name", "") == name)
+			{
+				return true;
+			}
 		}
 		return false;
 	}
@@ -625,7 +631,10 @@ namespace
 			{
 				std::lock_guard lock(mutex);
 				requests.push_back(posted);
-				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "karpathy-guidelines"}})}));
+				if (requests.size() == 1)
+				{
+					return Act(Json::array({Do("load_skill", {{"name", "karpathy-guidelines"}})}));
+				}
 				return Say("Manual skill done.");
 			});
 			const auto profile = saveProfile("Skill manual", model.Endpoint());
@@ -657,8 +666,14 @@ namespace
 			{
 				std::lock_guard lock(mutex);
 				requests.push_back(posted);
-				if (requests.size() == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
-				if (requests.size() == 2) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				if (requests.size() == 1)
+				{
+					return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
+				}
+				if (requests.size() == 2)
+				{
+					return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				}
 				return Say("Automatic skill done.");
 			});
 			const auto profile = saveProfile("Skill automatic", model.Endpoint());
@@ -695,7 +710,10 @@ namespace
 			{
 				std::lock_guard lock(mutex);
 				requests.push_back(posted);
-				if (requests.size() == 1) return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				if (requests.size() == 1)
+				{
+					return Act(Json::array({Do("load_skill", {{"name", "grilling"}})}));
+				}
 				return Say("Manual rejection done.");
 			});
 			const auto profile = saveProfile("Skill rejected", model.Endpoint());
@@ -802,11 +820,21 @@ namespace
 
 void EmberTrialTest(Application& app, int frame)
 {
-	if (frame > 3)
+	if (frame == 18)
 	{
-		CheckOpenLog();
+		Check(Drawn("##MarkdownPreview") && !Drawn("##MarkdownSource"), "The log did not open in read mode.");
+		puts("PASS log: opened in the Code Editor in read mode");
 		return;
 	}
+	auto* window = dynamic_cast<WindowEvolveEmber*>(app.editor->PanelByTitle(WindowEvolveEmber::Title));
+	Check(window && std::string_view(window->SettingsKey()) == "EvolveEmber", "The Evolve Ember window lost its registration or settings key.");
+	if (frame == 3)
+	{
+		app.editor->OpenPanel(*window);
+		return;
+	}
+	Check(Drawn(WindowEvolveEmber::Title), "The Evolve Ember window did not draw its controls.");
+	puts("PASS Evolve Ember window registration, settings key and drawing");
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);
 	const auto showSaved = []
@@ -819,6 +847,5 @@ void EmberTrialTest(Application& app, int frame)
 		Check(index.at("files").dump().contains(Ember::PracticeFiles::folder), "The editor did not notice the saved run.");
 		Check(!index.at("stacks").dump().contains(Ember::PracticeFiles::folder), "A saved run became an action of the user.");
 	};
-	const auto& openLog = dynamic_cast<WindowEvolveEmber&>(*app.editor->PanelByTitle(WindowEvolveEmber::Title)).panel.openLog;
-	TestPracticeRuns(app, {commands, showSaved, openLog});
+	TestPracticeRuns(app, {commands, showSaved, *window});
 }

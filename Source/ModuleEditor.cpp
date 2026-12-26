@@ -338,20 +338,16 @@ void ModuleEditor::UnregisterWindow(Window& window)
 	std::erase(windows, &window);
 }
 
-ModuleAI& ModuleEditor::GetAI() const
+WindowAIChat& ModuleEditor::GetChat() const
 {
-	return *ai;
-}
-
-std::string ModuleEditor::ScenePath() const
-{
-	return app && app->scene ? app->scene->Path(true) : std::string();
+	return *ember;
 }
 
 void ModuleEditor::OpenDocument(const std::string& path)
 {
-	if (eProps && eProps->codeEditor) eProps->codeEditor->OpenDocument(path, true);
+	eProps->codeEditor->OpenDocument(path, true);
 }
+
 UpdateStatus ModuleEditor::PostUpdate()
 {
 	// DrawEditorGui();
@@ -457,7 +453,10 @@ void ModuleEditor::MainMenuBar()
 					if (group.members & panel.bit) item(panel.title);
 				}
 				if (group.members & Ember::Access::Library) item("History");
-				if (group.members & Ember::Access::Chat) item(WindowEvolveEmber::Title);
+				if (group.members & Ember::Access::Chat)
+				{
+					item(WindowEvolveEmber::Title);
+				}
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();

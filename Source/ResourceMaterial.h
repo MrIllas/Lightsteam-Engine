@@ -23,7 +23,7 @@ public:
 	// Return the loaded material to the saved values.
 	void Reload();
 	// Engine packages are shared by every scene and stay unchanged.
-	bool Editable();
+	bool Editable() const;
 
 private:
 	void Read(Material& target) const;

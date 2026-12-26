@@ -225,7 +225,10 @@ static int RunEngine(int argc, char** argv)
 					if (gizmos && frames == 3) GizmoTest(*app);
 					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
 						frames == 128 || frames == 136 || frames == 144 || frames == 164)) EmberEditorTest(*app, frames);
-					if (trialTest && (frames == 3 || frames == 18)) EmberTrialTest(*app, frames);
+					if (trialTest && (frames == 3 || frames == 8 || frames == 18))
+					{
+						EmberTrialTest(*app, frames);
+					}
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);

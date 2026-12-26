@@ -49,11 +49,11 @@ public:
 	std::string name;
 	ProjectFolder* parent; // Null for Library roots.
 	unsigned access = FolderAccess::All;
-	bool CanUserRead() const { return (access & FolderAccess::UserRead) != 0; }
-	bool CanUserWrite() const { return (access & FolderAccess::UserWrite) != 0; }
-	bool CanAIRead() const { return (access & FolderAccess::AIRead) != 0; }
-	bool CanAIWrite() const { return (access & FolderAccess::AIWrite) != 0; }
-	bool ReadOnly() const { return !CanUserWrite(); }
+	bool CanUserRead() const;
+	bool CanUserWrite() const;
+	bool CanAIRead() const;
+	bool CanAIWrite() const;
+	bool ReadOnly() const;
 	bool scanned = false;
 
 	std::vector<ProjectFolder*> children;

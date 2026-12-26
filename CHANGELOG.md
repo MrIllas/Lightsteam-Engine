@@ -29,6 +29,14 @@ Work since December 2026. The engine reports version 0.4.0.
 - Evolve Ember practice results moved from `Assets/Ember Practice` to the `Evolve Ember` Library root. The root is visible to you and hidden from AI. Existing files are not moved.
 - The documentation was rewritten.
 
+### Fixed
+
+- The Project Manager sorts engine versions numerically, uses the same comparison for version warnings and ignores generated `Project` files when checking modification times.
+- External edits under `Evolve Ember` refresh the Library without switching you back to `Assets`.
+- Local Ollama connections work without an API key.
+- Ember checks access to linked Library attachments again before sending them.
+- An older background compilation can no longer replace diagnostics for a newer script revision.
+
 ## [0.3] - 2023-01-15
 
 ### Added

@@ -31,6 +31,31 @@ ProjectFolder::~ProjectFolder()
 	CleanUp();
 }
 
+bool ProjectFolder::CanUserRead() const
+{
+	return (access & FolderAccess::UserRead) != 0;
+}
+
+bool ProjectFolder::CanUserWrite() const
+{
+	return (access & FolderAccess::UserWrite) != 0;
+}
+
+bool ProjectFolder::CanAIRead() const
+{
+	return (access & FolderAccess::AIRead) != 0;
+}
+
+bool ProjectFolder::CanAIWrite() const
+{
+	return (access & FolderAccess::AIWrite) != 0;
+}
+
+bool ProjectFolder::ReadOnly() const
+{
+	return !CanUserWrite();
+}
+
 void ProjectFolder::CleanUp()
 {
 	for (int i = 0; i < children.size(); ++i)

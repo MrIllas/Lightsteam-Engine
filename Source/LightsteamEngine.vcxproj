@@ -123,7 +123,6 @@
     <ClCompile Include="EmberPracticeLog.cpp" />
     <ClCompile Include="EmberPracticeFiles.cpp" />
     <ClCompile Include="EmberScriptedModel.cpp" />
-    <ClCompile Include="EvolveEmberPanel.cpp" />
     <ClCompile Include="EvolveEmber.cpp" />
     <ClCompile Include="EmberPracticeTasks.cpp" />
     <ClCompile Include="EmberPracticePrompts.cpp" />
@@ -190,7 +189,6 @@
     <ClInclude Include="EmberPracticeLog.h" />
     <ClInclude Include="EmberPracticeFiles.h" />
     <ClInclude Include="EmberScriptedModel.h" />
-    <ClInclude Include="EvolveEmberPanel.h" />
     <ClInclude Include="EvolveEmber.h" />
     <ClInclude Include="EmberPracticeTasks.h" />
     <ClInclude Include="EmberPracticePrompts.h" />

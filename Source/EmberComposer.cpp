@@ -142,7 +142,10 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 			if (!entireGroup && !matches(id) && !matches(info.name)) return;
 			if (!heading)
 			{
-				if (any) ImGui::Separator();
+				if (any)
+				{
+					ImGui::Separator();
+				}
 				heading = any = true;
 				const auto name = ImStricmp(provider.c_str(), profile.name.c_str()) == 0
 					? provider + (Local(profile.provider) ? "" : " Account")

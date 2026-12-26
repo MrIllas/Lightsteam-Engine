@@ -29,19 +29,33 @@ namespace Authoring
 	{
 		return Fail("LS409", "Document changed. Read the current revision and retry.", path);
 	}
-	static bool Valid(const fs::path& path)
-	{
-		const auto bytes = path.generic_u8string();
-		const std::string text(bytes.begin(), bytes.end());
-		return !path.is_absolute() && path.extension() == ".cs" &&
-			path.generic_u8string() == path.lexically_normal().generic_u8string() && FileSystemProperties::Instance()->IsAssetPath(text);
-	}
 	static bool Writable(const fs::path& path)
 	{
-		if (!Valid(path)) return false;
+		if (path.is_absolute() || path != path.lexically_normal() || _wcsicmp(path.extension().c_str(), L".cs"))
+		{
+			return false;
+		}
 		const auto bytes = path.generic_u8string();
-		return FileSystemProperties::Instance()->CanUserWrite(std::string(bytes.begin(), bytes.end()));
+		const std::string text(bytes.begin(), bytes.end());
+		const auto& files = *FileSystemProperties::Instance();
+		if (!files.IsAssetPath(text) || !files.CanUserWrite(text))
+		{
+			return false;
+		}
+
+		fs::path current;
+		for (const auto& part : path)
+		{
+			current /= part;
+			const auto attributes = GetFileAttributesW(current.c_str());
+			if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
+			{
+				return false;
+			}
+		}
+		return true;
 	}
+
 	static std::string Source(const std::string& path)
 	{
 		auto text = GameFiles::Read(FromUtf8(path));
@@ -119,7 +133,10 @@ EndGlobal
 		for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 		{
 			const auto folder = FromUtf8(root->path);
-			if (!fs::exists(folder)) continue;
+			if (!fs::exists(folder))
+			{
+				continue;
+			}
 			for (auto& f : fs::recursive_directory_iterator(folder))
 			{
 				if (!f.is_regular_file() || _wcsicmp(f.path().extension().c_str(), L".cs")) continue;
@@ -232,6 +249,10 @@ EndGlobal
 		const auto target = FromUtf8(dest);
 		const auto oldMeta = FromUtf8(path + ".meta");
 		const auto newMeta = FromUtf8(dest + ".meta");
+		if (!Writable(file))
+		{
+			return Fail("LS403", "Move the script from a writable Library folder", path);
+		}
 		if (!Writable(target) || fs::exists(target) || fs::exists(newMeta) || files.contains(dest))
 		{
 			return Fail("LS400", "Choose an unused .cs path in a project asset folder", dest);
@@ -264,7 +285,10 @@ EndGlobal
 	{
 		auto check = Refresh();
 		if (!check.ok) return check;
-		if (!Writable(FromUtf8(path))) return Fail("LS403", "Remove the script from a writable Library folder", path);
+		if (!Writable(FromUtf8(path)))
+		{
+			return Fail("LS403", "Remove the script from a writable Library folder", path);
+		}
 		if (!files.contains(path) || files.at(path).revision != expected || files.at(path).Dirty()) return Stale(path);
 		const auto file = FromUtf8(path);
 		const auto trash = fs::path(".lightsteam/Trash") / LS_UUID::Generate() / file.filename();
@@ -301,34 +325,30 @@ EndGlobal
 
 	Result Project::Publish(uint64_t compiledRevision, const Json& compiled)
 	{
-		if (!Main() || !contained || Busy()) return Fail("LS403", "Only a contained project accepts sandboxed scripts");
-		if (compiledRevision != revision) return Stale("");
-		const auto& types = compiled.at("classes");
-		for (auto& [name, type] : types.items())
+		if (!Main() || !contained || Busy())
 		{
-			// The description comes from project code. Only accept classes that belong to this project's files.
-			const auto file = files.find(type.at("path").get<std::string>());
-			if (file == files.end() || type.at("assetId") != file->second.id || !type.at("fields").is_object() || !type.at("bases").is_array())
+			return Fail("LS403", "Only a contained project accepts sandboxed scripts");
+		}
+		if (compiledRevision != revision)
+		{
+			return Stale("");
+		}
+		if (compiled.at("ok").get<bool>())
+		{
+			for (auto& [name, type] : compiled.at("classes").items())
 			{
-				return Fail("LS422", "Invalid description of " + name);
+				// The description comes from project code. Only accept classes that belong to this project's files.
+				const auto file = files.find(type.at("path").get<std::string>());
+				if (file == files.end() || type.at("assetId") != file->second.id || !type.at("fields").is_object() || !type.at("bases").is_array())
+				{
+					return Fail("LS422", "Invalid description of " + name);
+				}
 			}
 		}
 		requested = revision;
 		analyze = false;
 		output.clear();
 		return Finish(compiled);
-	}
-
-	Result Project::RecordCompilerFailure(uint64_t compiledRevision, const Json& errors)
-	{
-		if (!Main() || !contained || Busy()) return Fail("LS403", "Only a contained project accepts sandboxed compiler results");
-		if (compiledRevision != revision) return Stale("");
-		requested = revision;
-		analyze = false;
-		output.clear();
-		diagnostics = errors;
-		state = "Failed";
-		return Success();
 	}
 
 	std::unique_ptr<Project> Project::ExportSnapshot() const
@@ -351,12 +371,18 @@ EndGlobal
 	{
 		if (!Main() || !files.contains(path) || files.at(path).revision != expected) return Stale(path);
 		auto& d = files.at(path);
-		if (!FileSystemProperties::Instance()->CanUserWrite(path)) return Fail("LS403", "Save the script in a writable Library folder", path);
+		if (!Writable(FromUtf8(path)))
+		{
+			return Fail("LS403", "Save the script in a writable Library folder", path);
+		}
 		if (d.conflict || !fs::exists(FromUtf8(path)) || Source(path) != d.disk ||
 			Json::parse(GameFiles::Read(FromUtf8(path + ".meta"))).at("UUID") != d.id) return Stale(path);
 		GameFiles::Replace(FromUtf8(path), d.text);
 		d.disk = d.text;
-		if (allowCompile && autoCompile && !awaitingPublication) Compile();
+		if (allowCompile && autoCompile && !awaitingPublication && !contained)
+		{
+			Compile();
+		}
 		return Success();
 	}
 	catch (const std::exception& e)
@@ -481,6 +507,11 @@ EndGlobal
 	{
 		auto checked = Refresh();
 		if (!checked.ok) return checked;
+		// Reading the fields of a script runs its constructor, so compilation counts as running project code.
+		if (!files.empty() && contained && !analysis)
+		{
+			return Fail("LS403", "Scripts only compile in the sandbox");
+		}
 		if (Busy())
 		{
 			if (background)
@@ -492,8 +523,6 @@ EndGlobal
 			pending = false;
 			Poll();
 		}
-		// Reading the fields of a script runs its constructor, so compilation counts as running project code.
-		if (!files.empty() && contained && !analysis) return Fail("LS403", "Scripts only compile in the sandbox");
 		requested = revision;
 		analyze = analysis;
 		if (files.empty())

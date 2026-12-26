@@ -3,6 +3,7 @@
 #include "EmberPaths.h"
 #include "ModuleFileSystem.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -20,27 +21,33 @@
 
 
 #pragma region FileSystemProperties
+std::unique_ptr<FileSystemProperties> FileSystemProperties::instance;
+
 FileSystemProperties::FileSystemProperties()
 {
+	rootFolder = AddRoot({"Assets", "Assets", FolderAccess::All});
+	packagesFolder = AddRoot({"Packages", "Packages", FolderAccess::ReadOnly});
 }
 
 FileSystemProperties* FileSystemProperties::Instance()
 {
-	if (instance == nullptr) instance = new FileSystemProperties();
-
-	return instance;
+	if (!instance)
+	{
+		instance = std::make_unique<FileSystemProperties>();
+	}
+	return instance.get();
 }
 
 void FileSystemProperties::Delete()
 {
-	if (instance != nullptr)
-	{
-		RELEASE(instance);
-	}
+	instance.reset();
 }
 
-
-FileSystemProperties* FileSystemProperties::instance = nullptr;
+ProjectFolder* FileSystemProperties::AddRoot(const LibraryRoot& root)
+{
+	roots.push_back(std::make_unique<ProjectFolder>(root.path, root.name, nullptr, root.access));
+	return roots.back().get();
+}
 
 namespace
 {
@@ -50,54 +57,54 @@ namespace
 	}
 }
 
-std::vector<ProjectFolder*> FileSystemProperties::Roots() const
+const std::vector<std::unique_ptr<ProjectFolder>>& FileSystemProperties::Roots() const
 {
-	std::vector<ProjectFolder*> roots;
-	if (rootFolder) roots.push_back(rootFolder);
-	if (packagesFolder) roots.push_back(packagesFolder);
-	for (ProjectFolder* root : moduleRoots)
-	{
-		if (root) roots.push_back(root);
-	}
 	return roots;
 }
 
 std::vector<ProjectFolder*> FileSystemProperties::AssetRoots() const
 {
-	std::vector<ProjectFolder*> roots;
-	for (ProjectFolder* root : Roots())
+	std::vector<ProjectFolder*> assets;
+	for (const auto& root : roots)
 	{
-		if (root && root != packagesFolder) roots.push_back(root);
+		if (root.get() != packagesFolder)
+		{
+			assets.push_back(root.get());
+		}
 	}
-	return roots;
+	return assets;
 }
 
 ProjectFolder* FileSystemProperties::RootOf(const std::string& path) const
 {
-	ProjectFolder* best = nullptr;
-	for (ProjectFolder* root : Roots())
+	for (const auto& root : roots)
 	{
-		if (!ContainsFolder(root->path, path)) continue;
-		if (!best || root->path.size() > best->path.size()) best = root;
+		if (ContainsFolder(root->path, path))
+		{
+			return root.get();
+		}
 	}
-	return best;
+	return nullptr;
 }
 
 unsigned FileSystemProperties::AccessOf(const std::string& path) const
 {
 	ProjectFolder* folder = RootOf(path);
-	if (!folder) return FolderAccess::None;
-	bool deeper = true;
-	while (deeper)
+	if (!folder)
 	{
-		deeper = false;
-		for (ProjectFolder* child : folder->children)
+		return FolderAccess::None;
+	}
+	while (folder->path != path)
+	{
+		const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
 		{
-			if (!ContainsFolder(child->path, path)) continue;
-			folder = child;
-			deeper = true;
+			return ContainsFolder(child->path, path);
+		});
+		if (next == folder->children.end())
+		{
 			break;
 		}
+		folder = *next;
 	}
 	return folder->access;
 }
@@ -159,9 +166,7 @@ bool ModuleFileSystem::Init()
 	resProps = ResourceProperties::Instance();
 	sProps = SceneProperties::Instance();
 
-	fsProps->rootFolder = new ProjectFolder("Assets", "Assets", nullptr, FolderAccess::All);
 	ProjectManager::Init(*fsProps->rootFolder);
-	fsProps->packagesFolder = new ProjectFolder("Packages", "Packages", nullptr, FolderAccess::ReadOnly);
 	ProjectManager::FolderSystemUpdate(fsProps->packagesFolder, true);
 
 	return true;
@@ -169,48 +174,37 @@ bool ModuleFileSystem::Init()
 
 void ModuleFileSystem::RegisterLibraryRoot(const LibraryRoot& root)
 {
-	if (!fsProps) throw std::runtime_error("The project filesystem is not ready.");
-	if (root.name.empty() || root.path.empty() || root.path.find_first_of("/\\") != std::string::npos ||
+	if (!fsProps)
+	{
+		throw std::runtime_error("The project filesystem is not ready.");
+	}
+	if (root.name.empty() || root.path.empty() || root.path.find_first_of("/\\:") != std::string::npos ||
 		root.path == "." || root.path == ".." || root.path == "Assets" || root.path == "Packages" ||
 		root.path == ".lightsteam" || root.path == "Ember's Vault" || root.path == "Project")
 	{
 		throw std::runtime_error("Invalid module Library root.");
 	}
-	for (ProjectFolder* existing : fsProps->moduleRoots)
+	if (fsProps->RootOf(root.path))
 	{
-		if (existing->path == root.path) return;
+		return;
 	}
 	std::error_code error;
 	const std::u8string native(root.path.begin(), root.path.end());
 	std::filesystem::create_directories(std::filesystem::path(native), error);
-	if (error) throw std::runtime_error("Cannot create Library root " + root.path + ": " + error.message());
-	ProjectFolder* folder = new ProjectFolder(root.path, root.name, nullptr, root.access);
-	ProjectManager::FolderSystemUpdate(folder, true);
-	fsProps->moduleRoots.push_back(folder);
+	if (error)
+	{
+		throw std::runtime_error("Cannot create Library root " + root.path + ": " + error.message());
+	}
+	ProjectManager::FolderSystemUpdate(fsProps->AddRoot(root), true);
 }
 
 bool ModuleFileSystem::CleanUp()
 {
-	bool ret = true;
-
 	ProjectManager::CleanUp();
-
-
-	if (fsProps)
-	{
-		for (ProjectFolder* root : fsProps->moduleRoots)
-		{
-			RELEASE(root);
-		}
-		fsProps->moduleRoots.clear();
-	}
-	if (fsProps && fsProps->rootFolder != nullptr) RELEASE(fsProps->rootFolder);
-	if (fsProps && fsProps->packagesFolder != nullptr) RELEASE(fsProps->packagesFolder);
-	RELEASE(fsProps);
-
+	FileSystemProperties::Delete();
+	fsProps = nullptr;
 	RELEASE(textImp);
-
-	return ret;
+	return true;
 }
 
 UpdateStatus ModuleFileSystem::PreUpdate()

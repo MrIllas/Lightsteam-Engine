@@ -4,6 +4,7 @@
 #include "Authoring.h"
 #include "ModuleFileSystem.h"
 #include "ModuleEvolveEmber.h"
+#include "ProjectCatalog.h"
 #include "GameArchive.h"
 #include "SceneFormat.h"
 #include "Prefabs.h"
@@ -37,44 +38,34 @@ namespace
 		return {bytes.begin(), bytes.end()};
 	}
 
-	fs::path NativePath(const std::string& path)
-	{
-		return fs::path(std::u8string(path.begin(), path.end()));
-	}
-
 	fs::path ProjectFile(const fs::path& path, const fs::path& folder)
 	{
 		auto file = fs::weakly_canonical(path);
 		auto relative = file.lexically_relative(fs::canonical(folder));
 		if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(file))
 		{
-			throw std::runtime_error("Missing or invalid " + folder.string() + " file: " + path.string());
+			throw std::runtime_error("Missing or invalid " + PathText(folder) + " file: " + PathText(path));
 		}
 		return file;
 	}
 
 	fs::path AssetFile(const std::string& path)
 	{
-		ProjectFolder* root = FileSystemProperties::Instance()->RootOf(path);
-		if (!root) throw std::runtime_error("Missing or invalid project asset file: " + path);
-		auto file = fs::weakly_canonical(NativePath(path));
-		auto relative = file.lexically_relative(fs::canonical(NativePath(root->path)));
-		if (relative.empty() || *relative.begin() == ".." || !fs::is_regular_file(file))
+		const auto* root = FileSystemProperties::Instance()->RootOf(path);
+		if (!root)
 		{
-			throw std::runtime_error("Missing or invalid " + root->name + " file: " + path);
+			throw std::runtime_error("Missing or invalid project asset file: " + path);
 		}
-		return file;
+		return ProjectFile(Projects::FromUtf8(path), Projects::FromUtf8(root->path));
 	}
 
-	// Command-line builds run without an Application or its modules.
-	void EnsureProjectRoots()
+	void CheckOutput(const fs::path& output, const fs::path& folder)
 	{
-		FileSystemProperties* fs = FileSystemProperties::Instance();
-		if (fs->rootFolder) return;
-		fs->rootFolder = new ProjectFolder("Assets", "Assets", nullptr, FolderAccess::All);
-		fs->packagesFolder = new ProjectFolder("Packages", "Packages", nullptr, FolderAccess::ReadOnly);
-		const LibraryRoot root = ModuleEvolveEmber::DeclaredRoot();
-		fs->moduleRoots.push_back(new ProjectFolder(root.path, root.name, nullptr, root.access));
+		const auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute(folder)));
+		if (!relative.empty() && *relative.begin() != "..")
+		{
+			throw std::runtime_error("Choose an output folder outside the Library roots and Project.");
+		}
 	}
 
 	struct Asset
@@ -287,9 +278,9 @@ namespace
 		void Run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
 		{
 			scripting = &scripts;
-			for (ProjectFolder* root : FileSystemProperties::Instance()->Roots())
+			for (const auto& root : FileSystemProperties::Instance()->Roots())
 			{
-				IndexAssets(NativePath(root->path));
+				IndexAssets(Projects::FromUtf8(root->path));
 			}
 			GameConfig game = settings.game;
 			std::erase_if(game.scenes, [&](const std::string& path)
@@ -302,7 +293,10 @@ namespace
 			{
 				try
 				{
-					if (!SceneFormat::IsAssetPath(path)) throw std::runtime_error("Expected a .sc scene in a project asset folder.");
+					if (!SceneFormat::IsAssetPath(path))
+					{
+						throw std::runtime_error("Expected a .sc scene in a project asset folder.");
+					}
 					const auto file = AssetFile(path);
 					auto scene = Json::parse(GameFiles::Read(file));
 					Prefabs::Refresh(scene.at("GameObjects"), true, prefabSource);
@@ -418,7 +412,6 @@ void GameBuilder::SaveSettings(const Settings& settings)
 
 fs::path GameBuilder::Build(const Settings& settings)
 {
-	EnsureProjectRoots();
 	settings.game.Validate();
 	auto& scripts = Authoring::GetProject();
 	auto compiled = scripts.Verify();
@@ -428,25 +421,14 @@ fs::path GameBuilder::Build(const Settings& settings)
 
 fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project& scripts, std::stop_token stop)
 {
-	EnsureProjectRoots();
 	settings.game.Validate();
 	if (settings.output.empty()) throw std::runtime_error("Select an output folder.");
 	auto output = fs::weakly_canonical(fs::absolute(settings.output));
 	if (Ember::VaultPath(output)) throw std::runtime_error("Choose an output folder outside Ember's Vault.");
-	for (ProjectFolder* root : FileSystemProperties::Instance()->Roots())
+	CheckOutput(output, "Project");
+	for (const auto& root : FileSystemProperties::Instance()->Roots())
 	{
-		auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute(NativePath(root->path))));
-		if (!relative.empty() && *relative.begin() != "..")
-		{
-			throw std::runtime_error("Choose an output folder outside the Library roots and Project.");
-		}
-	}
-	{
-		auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute("Project")));
-		if (!relative.empty() && *relative.begin() != "..")
-		{
-			throw std::runtime_error("Choose an output folder outside the Library roots and Project.");
-		}
+		CheckOutput(output, Projects::FromUtf8(root->path));
 	}
 	fs::create_directories(output);
 	auto staging = output / (".lightsteam-" + LS_UUID::Generate());
@@ -550,6 +532,8 @@ void GameBuilder::Launch(const fs::path& exe)
 
 int GameBuilder::CommandLine()
 {
+	// Command-line builds run without the editor modules.
+	FileSystemProperties::Instance()->AddRoot(ModuleEvolveEmber::DeclaredRoot());
 	auto exe = Build(LoadSettings());
 	printf("Built %s\n", exe.string().c_str());
 	return EXIT_SUCCESS;

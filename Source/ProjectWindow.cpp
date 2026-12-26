@@ -147,48 +147,6 @@ namespace
 		return buffer;
 	}
 
-	std::vector<unsigned> VersionParts(const std::string& version)
-	{
-		std::vector<unsigned> parts;
-		size_t start = 0;
-		while (start <= version.size())
-		{
-			const auto end = version.find('.', start);
-			const auto part = version.substr(start, end == std::string::npos ? end : end - start);
-			if (part.empty() || part.find_first_not_of("0123456789") != std::string::npos)
-			{
-				return {};
-			}
-			unsigned value = 0;
-			for (const char digit : part)
-			{
-				value = value * 10 + unsigned(digit - '0');
-			}
-			parts.push_back(value);
-			if (end == std::string::npos) break;
-			start = end + 1;
-		}
-		return parts;
-	}
-
-	int CompareVersions(const std::string& left, const std::string& right)
-	{
-		const auto first = VersionParts(left);
-		const auto second = VersionParts(right);
-		if (first.empty() || second.empty())
-		{
-			const int result = _stricmp(left.c_str(), right.c_str());
-			return result < 0 ? -1 : result > 0 ? 1 : 0;
-		}
-		for (size_t i = 0; i < std::max(first.size(), second.size()); ++i)
-		{
-			const unsigned a = i < first.size() ? first[i] : 0;
-			const unsigned b = i < second.size() ? second[i] : 0;
-			if (a != b) return a < b ? -1 : 1;
-		}
-		return 0;
-	}
-
 	using Selection = std::promise<std::string>;
 
 	void SDLCALL BrowserResult(void* data, const char* const* files, int)
@@ -205,7 +163,7 @@ namespace
 	}
 }
 
-ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
+ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) : window(window)
 {
 	ConfigureStyle();
 	bold = LoadFonts();
@@ -222,6 +180,12 @@ ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
 		EditorLogo::Surface icon(SDL_LoadPNG(Projects::Utf8(file).c_str()), SDL_DestroySurface);
 		warningIcon = UploadLogo(icon.get(), true);
 	}
+	const int column = sorting.attribute("column").as_int(static_cast<int>(SortColumn::Date));
+	if (column == static_cast<int>(SortColumn::Name) || column == static_cast<int>(SortColumn::Version))
+	{
+		sortColumn = static_cast<SortColumn>(column);
+	}
+	sortAscending = sorting.attribute("ascending").as_bool(false);
 	try
 	{
 		Refresh();
@@ -232,22 +196,10 @@ ProjectWindow::ProjectWindow(SDL_Window* window) : window(window)
 	}
 }
 
-void ProjectWindow::LoadSorting(const pugi::xml_node& settings)
-{
-	if (!settings) return;
-	const int column = settings.attribute("column").as_int(static_cast<int>(SortColumn::Date));
-	sortColumn = column == static_cast<int>(SortColumn::Name) ? SortColumn::Name
-		: column == static_cast<int>(SortColumn::Version) ? SortColumn::Version
-		: SortColumn::Date;
-	sortAscending = settings.attribute("ascending").as_bool(false);
-}
-
 void ProjectWindow::SaveSorting(pugi::xml_node settings) const
 {
-	if (!settings.attribute("column")) settings.append_attribute("column");
-	if (!settings.attribute("ascending")) settings.append_attribute("ascending");
-	settings.attribute("column") = static_cast<int>(sortColumn);
-	settings.attribute("ascending") = sortAscending;
+	settings.append_attribute("column") = static_cast<int>(sortColumn);
+	settings.append_attribute("ascending") = sortAscending;
 }
 
 void ProjectWindow::Browse(bool importing)
@@ -372,6 +324,7 @@ void ProjectWindow::ProjectFields()
 void ProjectWindow::Refresh(fs::path selection)
 {
 	entries = Projects::List();
+	SortProjects();
 	scrollToSelection = !selection.empty();
 	selected = -1;
 	for (int i = 0; i < int(entries.size()); ++i)
@@ -381,6 +334,30 @@ void ProjectWindow::Refresh(fs::path selection)
 			selected = i;
 		}
 	}
+}
+
+void ProjectWindow::SortProjects()
+{
+	order.resize(entries.size());
+	std::iota(order.begin(), order.end(), 0);
+	std::stable_sort(order.begin(), order.end(), [this](int left, int right)
+	{
+		if (!sortAscending)
+		{
+			std::swap(left, right);
+		}
+		const auto& a = entries[left];
+		const auto& b = entries[right];
+		switch (sortColumn)
+		{
+			case SortColumn::Name:
+				return _stricmp(a.name.c_str(), b.name.c_str()) < 0;
+			case SortColumn::Version:
+				return Projects::CompareVersions(a.version, b.version) < 0;
+			default:
+				return a.modified < b.modified;
+		}
+	});
 }
 
 void ProjectWindow::SelectProject(const fs::path& directory)
@@ -461,7 +438,8 @@ void ProjectWindow::Confirm()
 		}
 		case Action::Duplicate:
 		{
-			const auto directory = Projects::Duplicate(entries[selected].root, Projects::FromUtf8(path), name, includeVault);
+			const auto mode = includeVault ? Projects::CopyMode::Full : Projects::CopyMode::WithoutVault;
+			const auto directory = Projects::Duplicate(entries[selected].root, Projects::FromUtf8(path), name, mode);
 			SelectProject(directory);
 			break;
 		}
@@ -746,15 +724,9 @@ void ProjectWindow::DrawHeader()
 		}
 		if (pressed)
 		{
-			if (sortColumn == column.column)
-			{
-				sortAscending = !sortAscending;
-			}
-			else
-			{
-				sortColumn = column.column;
-				sortAscending = true;
-			}
+			sortAscending = !active || !sortAscending;
+			sortColumn = column.column;
+			SortProjects();
 		}
 		ImGui::SetItemTooltip("Sort by %s", column.label);
 	}
@@ -779,30 +751,6 @@ void ProjectWindow::DrawProjects()
 	}
 
 	DrawHeader();
-	std::vector<int> order(entries.size());
-	std::iota(order.begin(), order.end(), 0);
-	const auto compare = [&](int left, int right)
-	{
-		switch (sortColumn)
-		{
-			case SortColumn::Name:
-			{
-				const int result = _stricmp(entries[left].name.c_str(), entries[right].name.c_str());
-				return result < 0 ? -1 : result > 0 ? 1 : 0;
-			}
-			case SortColumn::Version:
-				return CompareVersions(entries[left].version, entries[right].version);
-			case SortColumn::Date:
-				if (entries[left].modified == entries[right].modified) return 0;
-				return entries[left].modified < entries[right].modified ? -1 : 1;
-		}
-		return 0;
-	};
-	std::stable_sort(order.begin(), order.end(), [&](int left, int right)
-	{
-		const int result = compare(left, right);
-		return sortAscending ? result < 0 : result > 0;
-	});
 	for (const int index : order)
 	{
 		DrawRow(index);

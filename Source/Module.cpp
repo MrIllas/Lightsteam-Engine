@@ -24,6 +24,11 @@ bool Module::Start()
 	return true;
 }
 
+std::optional<LibraryRoot> Module::GetLibraryRoot() const
+{
+	return std::nullopt;
+}
+
 UpdateStatus Module::PreUpdate()
 {
 	return UPDATE_CONTINUE;

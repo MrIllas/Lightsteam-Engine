@@ -74,13 +74,13 @@ namespace Ember
 		std::string Status() const;
 		std::pair<int, int> Progress() const; // Finished and planned runs of the current phase.
 		const Usage& Spent() const { return spent; }
-		const EvolveEmberOptions& Options() const { return options; }
+		const EvolveEmberOptions& Options() const;
 		const Profile& Tuned() const { return tuned; }
 		const Profile& Coach() const { return judge; } // Suggests changes and scores results.
 		const PracticeReport& Report() const { return report; }
 		void SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric = Metric::Result);
-		const std::string& FinalPatch() const { return finalPatch; }
-		const std::string& FinalPath() const { return finalPath; }
+		const std::string& FinalPatch() const;
+		const std::string& FinalPath() const;
 		void Regenerate();
 		std::string Apply(size_t candidate);
 

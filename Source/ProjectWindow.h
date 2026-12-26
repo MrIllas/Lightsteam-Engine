@@ -15,11 +15,10 @@ namespace pugi
 class ProjectWindow
 {
 public:
-	explicit ProjectWindow(SDL_Window* window);
+	ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting);
 
 	void Draw();
 	const std::string& OpenedName() const { return opened; }
-	void LoadSorting(const pugi::xml_node& settings);
 	void SaveSorting(pugi::xml_node settings) const;
 
 private:
@@ -44,6 +43,7 @@ private:
 	void Browse(bool importing);
 	void HandleBrowser();
 	void Refresh(std::filesystem::path selection = {});
+	void SortProjects();
 	void SelectProject(const std::filesystem::path& directory);
 	void RequestEdit(int index);
 	void Edit(const std::filesystem::path& directory);
@@ -63,6 +63,7 @@ private:
 	Graphics::Handle warningIcon = 0;
 	ImFont* bold = nullptr;
 	std::vector<Projects::Entry> entries;
+	std::vector<int> order;
 	bool scrollToSelection = false;
 	bool focused = true;
 	int selected = -1;

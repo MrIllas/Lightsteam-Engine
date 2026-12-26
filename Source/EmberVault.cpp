@@ -304,8 +304,11 @@ namespace Ember
 		if (!file.asset.empty())
 		{
 			auto p = resolve ? resolve(file.asset) : "";
-			if (!FileSystemProperties::Instance()->IsProjectPath(p) || !FileSystemProperties::Instance()->CanUserRead(p) ||
-				p.contains('\\') || p.contains("/../") || Extension(file.name) != Extension(p)) return {};
+			if (!FileSystemProperties::Instance()->CanUserRead(p) || p.contains('\\') ||
+				p.contains("/../") || Extension(file.name) != Extension(p))
+			{
+				return {};
+			}
 			fs::path current;
 			for (auto& part : Native(p))
 			{
@@ -393,13 +396,15 @@ namespace Ember
 		}
 		File file;
 		file.name = Utf8(absolute.filename());
-		auto relative = ProjectRelative(absolute);
-		auto normalized = relative;
-		std::replace(normalized.begin(), normalized.end(), '\\', '/');
-		if (FileSystemProperties::Instance()->IsProjectPath(normalized) &&
-			FileSystemProperties::Instance()->CanUserRead(normalized))
+		const auto relative = ProjectRelative(absolute);
+		const auto& library = *FileSystemProperties::Instance();
+		if (library.IsProjectPath(relative))
 		{
-			file.asset = identify ? identify(normalized) : "";
+			if (!library.CanUserRead(relative) || !library.CanAIRead(relative))
+			{
+				throw std::runtime_error("This folder is not available to Ember.");
+			}
+			file.asset = identify ? identify(relative) : "";
 			if (file.asset.empty()) throw std::runtime_error("This Library item has no registered asset ID.");
 			for (auto& [id, item] : files)
 			{

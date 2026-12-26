@@ -55,7 +55,10 @@ namespace Ember
 		const auto practice = options.tasks.size() - heldBack;
 		estimate.runs = int(options.repeats * (practice * (1 + options.suggestions) + heldBack * 2));
 		estimate.tokens = estimate.runs * options.tokensPerRun + ReviewTokens(estimate.runs, options.tokenLimit);
-		if (options.costPerRun) estimate.cost = double(estimate.tokens) / std::max<uint64_t>(1, options.tokensPerRun) * *options.costPerRun;
+		if (options.costPerRun)
+		{
+			estimate.cost = double(estimate.tokens) / std::max<uint64_t>(1, options.tokensPerRun) * *options.costPerRun;
+		}
 		return estimate;
 	}
 
@@ -67,6 +70,21 @@ namespace Ember
 	EvolveEmber::~EvolveEmber()
 	{
 		Shutdown();
+	}
+
+	const EvolveEmberOptions& EvolveEmber::Options() const
+	{
+		return options;
+	}
+
+	const std::string& EvolveEmber::FinalPatch() const
+	{
+		return finalPatch;
+	}
+
+	const std::string& EvolveEmber::FinalPath() const
+	{
+		return finalPath;
 	}
 
 	std::string EvolveEmber::Start(EvolveEmberOptions next, const fs::path& project, const std::string& scenePath)
@@ -93,7 +111,10 @@ namespace Ember
 		if (options.judgeEffort) judge.SetEffort(*options.judgeEffort);
 		allowed = ai.GetPermissions();
 		reserve = ReviewTokens(EstimatePractice(options).runs, options.tokenLimit);
-		if (judge.ContextWindow()) reserve = std::min(reserve, judge.ContextWindow());
+		if (judge.ContextWindow())
+		{
+			reserve = std::min(reserve, judge.ContextWindow());
+		}
 		reserveCost = 0;
 		if (const auto prices = ai.Prices(judge.provider); !Local(judge.provider) && prices && prices->contains(judge.model))
 		{
@@ -157,7 +178,10 @@ namespace Ember
 			item.job->Cancel();
 		}
 		if (suggestion) suggestion->Cancel();
-		if (finalJob) finalJob->Cancel();
+		if (finalJob)
+		{
+			finalJob->Cancel();
+		}
 	}
 
 	void EvolveEmber::Shutdown()
@@ -177,7 +201,10 @@ namespace Ember
 		judging.clear();
 		suggestion.reset();
 		finalJob.reset();
-		if (stopping && !report.candidates.empty()) Finish("Stopped.");
+		if (stopping && !report.candidates.empty())
+		{
+			Finish("Stopped.");
+		}
 		phase = Phase::Idle;
 		preparation = {};
 		runner = {}; // Removes the project copies.
@@ -285,7 +312,10 @@ namespace Ember
 
 	bool EvolveEmber::Affordable(int runs) const
 	{
-		if (options.tokenLimit && spent.total + reserve + runs * TokensPerRun() > options.tokenLimit) return false;
+		if (options.tokenLimit && spent.total + reserve + runs * TokensPerRun() > options.tokenLimit)
+		{
+			return false;
+		}
 		if (options.costLimit <= 0) return true;
 		const double cost = measuredRuns && measured.cost ? *measured.cost / measuredRuns : options.costPerRun.value_or(0);
 		return spent.cost.value_or(0) + reserveCost + runs * cost <= options.costLimit;
@@ -299,7 +329,10 @@ namespace Ember
 	uint64_t EvolveEmber::RunLimit() const
 	{
 		double left = std::numeric_limits<double>::max();
-		if (options.tokenLimit) left = double(options.tokenLimit) - double(spent.total) - double(reserve);
+		if (options.tokenLimit)
+		{
+			left = double(options.tokenLimit) - double(spent.total) - double(reserve);
+		}
 		if (options.costLimit > 0 && spent.cost && *spent.cost > 0)
 		{
 			left = std::min(left, (options.costLimit - reserveCost - *spent.cost) / *spent.cost * double(spent.total));
@@ -474,7 +507,10 @@ namespace Ember
 				run.evaluation.resultReason = std::string("Not scored. ") + e.what() + " This run does not count until you enter a score.";
 			}
 			SaveLog(entry.item, run.result);
-			if (!entry.item.candidate) SaveComparisons(entry.item);
+			if (!entry.item.candidate)
+			{
+				SaveComparisons(entry.item);
+			}
 			++finishedRuns;
 		}
 	}
@@ -521,8 +557,14 @@ namespace Ember
 			return;
 		}
 		if (suggestionsUsed < options.suggestions) shortened = true;
-		if (const auto best = report.Best()) BeginFinalTest(best);
-		else Evaluate();
+		if (const auto best = report.Best())
+		{
+			BeginFinalTest(best);
+		}
+		else
+		{
+			Evaluate();
+		}
 	}
 
 	void EvolveEmber::Suggest()
@@ -645,9 +687,15 @@ namespace Ember
 		{
 			auto& runs = report.candidates[i].runs;
 			const auto found = runs.find(baseline.task);
-			if (found == runs.end() || baseline.run >= found->second.size()) continue;
+			if (found == runs.end() || baseline.run >= found->second.size())
+			{
+				continue;
+			}
 			const auto& run = found->second[baseline.run];
-			if (run.result.status == TrialResult::Finished) SaveLog({i, baseline.task, baseline.run}, run.result);
+			if (run.result.status == TrialResult::Finished)
+			{
+				SaveLog({i, baseline.task, baseline.run}, run.result);
+			}
 		}
 	}
 
@@ -665,7 +713,10 @@ namespace Ember
 
 	void EvolveEmber::Regenerate()
 	{
-		if (phase != Phase::Finished || !ai.IsEnabled() || !measuredRuns) return;
+		if (phase != Phase::Finished || !ai.IsEnabled() || !measuredRuns)
+		{
+			return;
+		}
 		Evaluate();
 	}
 
@@ -682,7 +733,10 @@ namespace Ember
 			return;
 		}
 		auto profile = judge;
-		if (!profile.maxTokens || profile.maxTokens > 2048) profile.maxTokens = 2048;
+		if (!profile.maxTokens || profile.maxTokens > 2048)
+		{
+			profile.maxTokens = 2048;
+		}
 		auto request = FinalRequest(report, std::min<size_t>(TraceBytes(profile), (reserve - 2700) * 2));
 		phase = Phase::Evaluating;
 		finalJob = ai.Generate(std::move(request), profile);
@@ -690,7 +744,10 @@ namespace Ember
 
 	void EvolveEmber::CollectFinal()
 	{
-		if (!finalJob->Done()) return;
+		if (!finalJob->Done())
+		{
+			return;
+		}
 		const auto job = std::exchange(finalJob, {});
 		spent.Add(JobUsage(job));
 		if (stopping)
@@ -701,7 +758,10 @@ namespace Ember
 		try
 		{
 			const auto& reply = job->GetResult();
-			if (!reply.error.empty()) throw std::runtime_error(reply.error);
+			if (!reply.error.empty())
+			{
+				throw std::runtime_error(reply.error);
+			}
 			review = ReadFinal(reply);
 		}
 		catch (const std::exception& e)
@@ -729,7 +789,10 @@ namespace Ember
 
 	void EvolveEmber::Finish(const std::string& text)
 	{
-		if (stopping || review.empty()) review = "**Incomplete** - Local summary only. No final AI evaluation.";
+		if (stopping || review.empty())
+		{
+			review = "**Incomplete** - Local summary only. No final AI evaluation.";
+		}
 		stopping = false;
 		message = text;
 		SaveFinal();
@@ -766,14 +829,32 @@ namespace Ember
 	void EvolveEmber::SetScore(size_t candidate, size_t task, size_t run, std::optional<double> score, Metric metric)
 	{
 		auto& target = report.candidates.at(candidate).runs.at(task).at(run);
-		if (phase != Phase::Finished || target.result.status != TrialResult::Finished) return;
-		if (score) target.overrides[metric] = std::clamp(*score, 0., 100.);
-		else target.overrides.erase(metric);
+		if (phase != Phase::Finished || target.result.status != TrialResult::Finished)
+		{
+			return;
+		}
+		if (score)
+		{
+			target.overrides[metric] = std::clamp(*score, 0., 100.);
+		}
+		else
+		{
+			target.overrides.erase(metric);
+		}
 		const Item item{candidate, task, run};
 		SaveLog(item, target.result);
-		if (!candidate) SaveComparisons(item);
-		if (report.candidates.front().practiced) message = Conclusion();
-		if (!review.starts_with("**Outdated")) review = "**Outdated after a manual score change.** Regenerate to update the AI verdict.\n\n" + review;
+		if (!candidate)
+		{
+			SaveComparisons(item);
+		}
+		if (report.candidates.front().practiced)
+		{
+			message = Conclusion();
+		}
+		if (!review.starts_with("**Outdated"))
+		{
+			review = "**Outdated after a manual score change.** Regenerate to update the AI verdict.\n\n" + review;
+		}
 		SaveFinal();
 	}
 

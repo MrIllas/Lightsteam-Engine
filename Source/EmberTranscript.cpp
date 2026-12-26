@@ -64,28 +64,21 @@ namespace
 		{
 			const auto relative = Ember::Native(std::string(target));
 			if (relative.is_absolute() || !Ember::ImageFile(std::string(target))) return nullptr;
-			fs::path path;
-			if (manual)
+			const auto root = manual ? GameFiles::Binaries() / "Resources/Docs" : fs::current_path();
+			auto base = root / Ember::Native(document).parent_path();
+			if (!manual && FileSystemProperties::Instance()->IsProjectPath(Ember::Utf8(relative)))
 			{
-				const auto root = GameFiles::Binaries() / "Resources/Docs";
-				auto base = document.empty() ? root : root / Ember::Native(document).parent_path();
-				path = fs::canonical(base / relative);
-				const auto inside = path.lexically_relative(fs::canonical(root));
-				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
+				base = root;
 			}
-			else
+			const auto path = fs::canonical(base / relative);
+			const auto inside = path.lexically_relative(fs::canonical(root));
+			if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path))
 			{
-				const auto bytes = relative.generic_u8string();
-				const std::string value(bytes.begin(), bytes.end());
-				const auto base = document.empty() ? fs::path() : Ember::Native(document).parent_path();
-				path = fs::canonical(FileSystemProperties::Instance()->RootOf(value) ? relative : base / relative);
-				const auto project = fs::canonical(fs::current_path());
-				const auto inside = path.lexically_relative(project);
-				if (inside.empty() || *inside.begin() == ".." || !fs::is_regular_file(path)) return nullptr;
-				const auto relativeBytes = inside.generic_u8string();
-				const std::string name(relativeBytes.begin(), relativeBytes.end());
-				if (!FileSystemProperties::Instance()->IsProjectPath(name) ||
-					!FileSystemProperties::Instance()->CanUserRead(name)) return nullptr;
+				return nullptr;
+			}
+			if (!manual && !FileSystemProperties::Instance()->CanUserRead(Ember::Utf8(inside)))
+			{
+				return nullptr;
 			}
 			const int frame = ImGui::GetFrameCount();
 			const auto modified = fs::last_write_time(path);

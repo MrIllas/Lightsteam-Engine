@@ -414,32 +414,35 @@ ProjectHistory::ProjectHistory(Application& application, WindowLibrary& lib, Win
 ProjectHistory::~ProjectHistory()
 {
 	ReleaseBackground();
-	for (void* handle : watch)
-	{
-		if (handle && handle != INVALID_HANDLE_VALUE) FindCloseChangeNotification(handle);
-	}
-	watch.clear();
+	CloseWatches();
 	if (current == this) current = nullptr;
 }
 
-bool ProjectHistory::Watched(bool reset)
+void ProjectHistory::CloseWatches()
 {
-	bool changed = false;
-	for (void* handle : watch)
+	for (void* handle : watches)
 	{
-		if (!handle || handle == INVALID_HANDLE_VALUE) continue;
-		const bool signaled = WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
-		changed |= signaled;
-		if (signaled && reset) FindNextChangeNotification(handle);
+		FindCloseChangeNotification(handle);
 	}
-	return changed;
+	watches.clear();
+}
+
+bool ProjectHistory::DiskChanged() const
+{
+	return std::ranges::any_of(watches, [](void* handle)
+	{
+		return WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+	});
 }
 
 void ProjectHistory::ResetWatches()
 {
-	for (void* handle : watch)
+	for (void* handle : watches)
 	{
-		if (handle && handle != INVALID_HANDLE_VALUE) FindNextChangeNotification(handle);
+		if (WaitForSingleObject(handle, 0) == WAIT_OBJECT_0)
+		{
+			FindNextChangeNotification(handle);
+		}
 	}
 }
 
@@ -485,7 +488,10 @@ void ProjectHistory::Load()
 			Linked(folder / "files") || !fs::is_regular_file(manifest) || Linked(manifest)) continue;
 		auto row = Json::parse(GameFiles::Read(manifest));
 		auto path = row.at("path").get<std::string>();
-		if (row.at("id") != id || !FileSystemProperties::Instance()->IsAssetPath(path)) continue;
+		if (row.at("id") != id || !FileSystemProperties::Instance()->IsAssetPath(path))
+		{
+			continue;
+		}
 		auto source = Local(path);
 		auto files = PendingFiles(row);
 		auto staged = Staged(row, path);
@@ -519,14 +525,20 @@ void ProjectHistory::Load()
 		}
 	}
 	if (fs::exists(recoveryFile)) recovery = Json::parse(GameFiles::Read(recoveryFile));
-	watch.clear();
+	CloseWatches();
 	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
 		const auto folder = FromUtf8(root->path);
-		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		if (!fs::is_directory(folder) || Linked(folder))
+		{
+			continue;
+		}
 		void* handle = FindFirstChangeNotificationW(folder.c_str(), TRUE,
 			FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
-		if (handle && handle != INVALID_HANDLE_VALUE) watch.push_back(handle);
+		if (handle && handle != INVALID_HANDLE_VALUE)
+		{
+			watches.push_back(handle);
+		}
 	}
 	ResetScene();
 	drafts = Drafts();
@@ -733,7 +745,10 @@ ProjectHistory::Values ProjectHistory::Files(bool baseline)
 	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
 		const auto folder = FromUtf8(root->path);
-		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		if (!fs::is_directory(folder) || Linked(folder))
+		{
+			continue;
+		}
 		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
 		{
 			if (Linked(it->path()))
@@ -919,7 +934,7 @@ void ProjectHistory::Capture(bool force)
 		Log(app.scene->CurrentPath().empty() ? "New scene" : "Open scene", scene);
 		StoreRecovery();
 	}
-	bool files = imported || force || watch.empty() || Watched(false);
+	bool files = imported || force || watches.empty() || DiskChanged();
 	if (!files)
 	{
 		auto settingsValue = Get(disk, "BuildSettings.json");
@@ -932,9 +947,9 @@ void ProjectHistory::Capture(bool force)
 		auto& pool = *ResourceProperties::Instance();
 		if (pool.requestFullFolderFileCheck || pool.requestFolderFileCheck)
 		{
-			for (ProjectFolder* root : FileSystemProperties::Instance()->Roots())
+			for (const auto& root : FileSystemProperties::Instance()->Roots())
 			{
-				app.resources->FolderFileCheck(root, true);
+				app.resources->FolderFileCheck(root.get(), true);
 			}
 		}
 		auto now = Files();
@@ -1030,7 +1045,7 @@ void ProjectHistory::CheckDisk()
 		Capture(true);
 		return;
 	}
-	if (gained || ImGui::GetTime() >= poll || Watched(false))
+	if (gained || ImGui::GetTime() >= poll || DiskChanged())
 	{
 		poll = ImGui::GetTime() + 2;
 		Refresh();
@@ -1161,7 +1176,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 {
 	if (paths.empty()) return;
 	auto& pool = *ResourceProperties::Instance();
-	auto& root = *FileSystemProperties::Instance()->rootFolder;
+	auto& files = *FileSystemProperties::Instance();
 	std::set<std::string> assets;
 	bool scripts = false, render = false;
 	for (auto path : paths)
@@ -1182,7 +1197,10 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			}
 			continue;
 		}
-		if (!FileSystemProperties::Instance()->IsAssetPath(path)) continue;
+		if (!files.IsAssetPath(path))
+		{
+			continue;
+		}
 		if (path.ends_with(".meta")) path.resize(path.size() - 5);
 		assets.insert(path);
 		auto ext = Utf8(Local(path).extension());
@@ -1289,10 +1307,19 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 				}
 			}
 		};
-		library.currentFolder = &root;
-		refresh(refresh, root);
+		auto* viewRoot = files.RootOf(view);
+		library.currentFolder = files.currentFolder = viewRoot;
+		std::set<ProjectFolder*> changedRoots;
+		for (const auto& path : assets)
+		{
+			changedRoots.insert(files.RootOf(path));
+		}
+		for (auto* root : changedRoots)
+		{
+			refresh(refresh, *root);
+		}
 		// Stay in the same folder, or in its closest remaining parent.
-		for (auto* folder = &root; folder;)
+		for (auto* folder = viewRoot; folder;)
 		{
 			library.currentFolder = folder;
 			auto next = std::ranges::find_if(folder->children, [&](auto* child) { return LibraryFiles::Contains(child->path, view); });
@@ -1303,8 +1330,11 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 			library.search.clear();
 			library.scrollToTop = library.revealCurrent = true;
 		}
-		library.fsInstance->currentFolder = library.currentFolder;
-		app.resources->FolderFileCheck(&root, true);
+		files.currentFolder = library.currentFolder;
+		for (auto* root : changedRoots)
+		{
+			app.resources->FolderFileCheck(root, true);
+		}
 		if (scripts)
 		{
 			auto result = Authoring::GetProject().Refresh();
@@ -1504,7 +1534,10 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
 	{
 		const auto folder = FromUtf8(root->path);
-		if (!fs::is_directory(folder) || Linked(folder)) continue;
+		if (!fs::is_directory(folder) || Linked(folder))
+		{
+			continue;
+		}
 		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
 		{
 			if (Linked(it->path()))

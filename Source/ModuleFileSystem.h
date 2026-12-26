@@ -2,6 +2,7 @@
 #include "Module.h"
 #include "ProjectFolder.h"
 #include <functional>
+#include <memory>
 #include <vector>
 
 class TextureImporter;
@@ -22,9 +23,9 @@ public:
 	ProjectFolder* rootFolder = nullptr;
 	ProjectFolder* packagesFolder = nullptr;
 	ProjectFolder* currentFolder = nullptr;
-	std::vector<ProjectFolder*> moduleRoots;
 
-	std::vector<ProjectFolder*> Roots() const;
+	ProjectFolder* AddRoot(const LibraryRoot& root);
+	const std::vector<std::unique_ptr<ProjectFolder>>& Roots() const;
 	std::vector<ProjectFolder*> AssetRoots() const; // Every root except the read-only engine Packages.
 	ProjectFolder* RootOf(const std::string& path) const;
 	unsigned AccessOf(const std::string& path) const; // Inherited folder flags, or None outside the Library.
@@ -36,7 +37,8 @@ public:
 	bool CanAIWrite(const std::string& path) const;
 
 private:
-	static FileSystemProperties* instance;
+	std::vector<std::unique_ptr<ProjectFolder>> roots;
+	static std::unique_ptr<FileSystemProperties> instance;
 };
 
 class ModuleFileSystem : public Module

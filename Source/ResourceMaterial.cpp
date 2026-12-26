@@ -65,7 +65,7 @@ std::shared_ptr<Material> ResourceMaterial::Get()
 	}
 }
 
-bool ResourceMaterial::Editable()
+bool ResourceMaterial::Editable() const
 {
 	return FileSystemProperties::Instance()->IsAssetPath(assetsFile) &&
 		FileSystemProperties::Instance()->CanUserWrite(assetsFile);
@@ -75,7 +75,10 @@ void ResourceMaterial::Store()
 {
 	auto loaded = material.lock();
 	if (!loaded) return;
-	if (!Editable()) throw std::runtime_error("Materials in Packages are read-only. Create a material in a project asset folder.");
+	if (!Editable())
+	{
+		throw std::runtime_error("Materials in Packages are read-only. Create a material in a project asset folder.");
+	}
 	const auto text = loaded->Save().dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);

@@ -369,7 +369,10 @@ namespace Ember
 			if (s.action == "import_from_vault")
 			{
 				const auto path = s.args.at("path").get<std::string>();
-				if (!FileSystemProperties::Instance()->CanAIWrite(path)) throw EditorIssue("This folder is not available to Ember.");
+				if (!FileSystemProperties::Instance()->CanAIWrite(path))
+				{
+					throw EditorIssue("This folder is not available to Ember.");
+				}
 				if (SourceCode(file.name)) s.needs |= Access::Code;
 				s.approval = "Move " + file.name + " to the Library? Scripts and shaders may compile.";
 			}
@@ -442,7 +445,10 @@ namespace Ember
 			if (step.action == "import_from_vault")
 			{
 				const auto path = a.at("path").get<std::string>();
-				if (!FileSystemProperties::Instance()->CanAIWrite(path)) throw EditorIssue("This folder is not available to Ember.");
+				if (!FileSystemProperties::Instance()->CanAIWrite(path))
+				{
+					throw EditorIssue("This folder is not available to Ember.");
+				}
 				Transfer(id, path);
 			}
 			else

@@ -141,29 +141,32 @@ namespace
 	fs::file_time_type ModifiedTime(const fs::path& root)
 	{
 		auto modified = fs::last_write_time(root / Projects::manifestFile);
+		const auto config = root / "Resources/config.xml";
 		std::error_code error;
 		fs::recursive_directory_iterator next(root, fs::directory_options::skip_permission_denied, error);
 		const fs::recursive_directory_iterator end;
 		while (!error && next != end)
 		{
 			const auto& entry = *next;
-			const auto relative = entry.path().lexically_relative(root);
-			if (!relative.empty() && *relative.begin() != "..")
+			const auto& path = entry.path();
+			if (next.depth() == 0)
 			{
-				const auto& top = *relative.begin();
-				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" || top == "Builds" || top == ".git")
+				const auto top = path.filename();
+				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" ||
+					top == "Builds" || top == ".git" || top == "Project" || top == "imgui.ini")
 				{
-					std::error_code status;
-					if (entry.is_directory(status)) next.disable_recursion_pending();
+					next.disable_recursion_pending();
 					next.increment(error);
 					continue;
 				}
-				std::error_code status;
-				if (entry.is_regular_file(status) && !status && relative != "imgui.ini" &&
-					relative != "Resources/config.xml" && entry.path().extension() != ".meta")
+			}
+			std::error_code status;
+			if (entry.is_regular_file(status) && path.extension() != ".meta" && path != config)
+			{
+				const auto stamp = entry.last_write_time(status);
+				if (!status)
 				{
-					const auto stamp = entry.last_write_time(status);
-					if (!status) modified = std::max(modified, stamp);
+					modified = std::max(modified, stamp);
 				}
 			}
 			next.increment(error);
@@ -219,7 +222,7 @@ namespace
 		}
 	}
 
-	void CopyProjectIcon(Json& settings, const fs::path& original, const fs::path& destination)
+	void CopyProjectIcon(Json& settings, const fs::path& original, const fs::path& destination, Projects::CopyMode mode)
 	{
 		const auto icon = Projects::FromUtf8(settings.value("icon", ""));
 		if (icon.empty() || !fs::is_regular_file(original / icon))
@@ -228,7 +231,8 @@ namespace
 		}
 
 		const auto resolved = fs::canonical(original / icon);
-		if (Inside(original / "Ember's Vault", resolved))
+		if (Inside(original / "Ember's Vault", resolved) ||
+			(mode == Projects::CopyMode::Practice && Inside(original / ModuleEvolveEmber::DeclaredRoot().path, resolved)))
 		{
 			settings["icon"] = "";
 			return;
@@ -253,49 +257,58 @@ namespace
 		settings["icon"] = Projects::Utf8(relative);
 	}
 
-	std::string NormalizeVersionPart(const std::string& part)
+	std::vector<std::string_view> VersionParts(std::string_view version)
 	{
-		if (part.empty() || !std::ranges::all_of(part, [](char value) { return value >= '0' && value <= '9'; }))
-		{
-			return part;
-		}
-
-		const auto first = part.find_first_not_of('0');
-		return first == std::string::npos ? "0" : part.substr(first);
-	}
-
-	std::vector<std::string> VersionParts(const std::string& version)
-	{
-		std::vector<std::string> parts;
-		size_t start = 0;
+		std::vector<std::string_view> parts;
 		while (true)
 		{
-			const auto end = version.find('.', start);
-			parts.push_back(NormalizeVersionPart(version.substr(start, end == std::string::npos ? std::string::npos : end - start)));
-			if (end == std::string::npos)
+			const auto end = version.find('.');
+			auto part = version.substr(0, end);
+			if (part.empty() || part.find_first_not_of("0123456789") != part.npos)
+			{
+				return {};
+			}
+			while (part.size() > 1 && part.front() == '0')
+			{
+				part.remove_prefix(1);
+			}
+			parts.push_back(part);
+			if (end == version.npos)
 			{
 				return parts;
 			}
-			start = end + 1;
+			version.remove_prefix(end + 1);
 		}
+	}
+}
+
+int Projects::CompareVersions(const std::string& left, const std::string& right)
+{
+	const auto first = VersionParts(left);
+	const auto second = VersionParts(right);
+	if (first.empty() && second.empty())
+	{
+		return _stricmp(left.c_str(), right.c_str());
+	}
+	if (first.empty() || second.empty())
+	{
+		return first.empty() ? 1 : -1;
 	}
 
-	bool SameVersion(const std::string& first, const std::string& second)
+	for (size_t i = 0; i < std::max(first.size(), second.size()); ++i)
 	{
-		const auto left = VersionParts(first);
-		const auto right = VersionParts(second);
-		constexpr std::string_view zero = "0";
-		for (size_t i = 0; i < std::max(left.size(), right.size()); ++i)
+		const std::string_view a = i < first.size() ? first[i] : "0";
+		const std::string_view b = i < second.size() ? second[i] : "0";
+		if (a.size() != b.size())
 		{
-			const std::string_view a = i < left.size() ? std::string_view(left[i]) : zero;
-			const std::string_view b = i < right.size() ? std::string_view(right[i]) : zero;
-			if (a != b)
-			{
-				return false;
-			}
+			return a.size() < b.size() ? -1 : 1;
 		}
-		return true;
+		if (a != b)
+		{
+			return a.compare(b);
+		}
 	}
+	return 0;
 }
 
 void Projects::RenameProject(const fs::path& root, const std::string& name)
@@ -309,7 +322,7 @@ void Projects::RenameProject(const fs::path& root, const std::string& name)
 	}
 }
 
-fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination, const std::string& name, bool includeVault)
+fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination, const std::string& name, CopyMode mode)
 {
 	ValidateName(name);
 	const auto original = ImportProject(source);
@@ -320,7 +333,11 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 
 	PopulateEmptyFolder(destination, [&](const fs::path& root)
 	{
-		std::vector<fs::path> roots = {"Assets", "Packages", "Project", ModuleEvolveEmber::DeclaredRoot().path};
+		Roots roots = {"Assets", "Packages", "Project"};
+		if (mode != CopyMode::Practice)
+		{
+			roots.push_back(ModuleEvolveEmber::DeclaredRoot().path);
+		}
 		for (const fs::path& folder : roots)
 		{
 			if (fs::exists(original / folder))
@@ -336,14 +353,17 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 		if (fs::exists(original / "AGENTS.md")) CopyContents(original / "AGENTS.md", root / "AGENTS.md");
 		else GameFiles::Write(root / "AGENTS.md", "");
 		const auto vault = original / "Ember's Vault";
-		if (includeVault && fs::is_directory(vault)) CopyContents(vault, root / "Ember's Vault");
+		if (mode == CopyMode::Full && fs::is_directory(vault))
+		{
+			CopyContents(vault, root / "Ember's Vault");
+		}
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
 		const auto buildFile = original / "BuildSettings.json";
 		if (fs::is_regular_file(buildFile))
 		{
 			auto settings = Json::parse(GameFiles::Read(buildFile));
 			settings["output"] = "Builds";
-			CopyProjectIcon(settings, original, root);
+			CopyProjectIcon(settings, original, root, mode);
 			GameFiles::Write(root / "BuildSettings.json", settings.dump(2));
 		}
 		WriteManifest(root, name);
@@ -425,7 +445,7 @@ std::string Projects::EngineVersion()
 
 bool Projects::MatchesEngineVersion(const std::string& version)
 {
-	return SameVersion(version, EngineVersion());
+	return CompareVersions(version, EngineVersion()) == 0;
 }
 
 std::string Projects::Utf8(const fs::path& path)
@@ -474,7 +494,7 @@ void Projects::UpdateEngineVersion(const fs::path& root)
 {
 	auto manifest = ReadManifest(root);
 	const auto version = EngineVersion();
-	if (MatchesEngineVersion(manifest.at("engineVersion").get<std::string>()))
+	if (CompareVersions(manifest.at("engineVersion").get<std::string>(), version) == 0)
 	{
 		return;
 	}

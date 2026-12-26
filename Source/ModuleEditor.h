@@ -87,9 +87,7 @@ public:
 	// Editor-hosted windows: other modules can add and remove their own windows.
 	void RegisterWindow(Window& window);
 	void UnregisterWindow(Window& window);
-	ModuleAI& GetAI() const;
-	WindowAIChat* GetChat() const { return ember; }
-	std::string ScenePath() const;
+	WindowAIChat& GetChat() const;
 	void OpenDocument(const std::string& path);
 
 private:

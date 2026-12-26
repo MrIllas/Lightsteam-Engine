@@ -121,7 +121,6 @@ private:
 	void Shortcuts(const std::vector<std::string>& targets);
 	void StoreClipboard(const std::vector<std::string>& paths, bool cut);
 	void Paste(ProjectFolder& folder);
-	ProjectFolder* FindFolder(const std::string& path) const;
 	bool IsCut(const std::string& path) const;
 
 #pragma endregion

@@ -12,6 +12,16 @@ namespace Ember
 		constexpr double scoreMargin = 5, tokenSaving = .8, failedLimit = 40;
 		constexpr size_t confidentRequests = 12, confidentOwnRequests = 3;
 
+		size_t PrefixLength(const std::string& text, size_t limit)
+		{
+			size_t end = std::min(limit, text.size());
+			while (end > 0 && end < text.size() && (text[end] & 0xC0) == 0x80)
+			{
+				--end;
+			}
+			return end;
+		}
+
 		std::string FolderName(const std::string& title)
 		{
 			constexpr size_t limit = 32; // Windows limits the length of the whole path.
@@ -21,20 +31,31 @@ namespace Ember
 				const bool invalid = static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"/\\|?*").contains(c);
 				name += invalid ? ' ' : c;
 			}
-			if (name.size() > limit)
-			{
-				size_t end = limit;
-				while (end && (name[end] & 0xC0) == 0x80)
-				{
-					--end;
-				}
-				name.resize(end);
-			}
+			name.resize(PrefixLength(name, limit));
 			const auto first = name.find_first_not_of(" ."), last = name.find_last_not_of(" .");
 			if (first == name.npos) return "Request";
 			name = name.substr(first, last - first + 1);
 			return ValidFileName(name) ? name : "Request " + name;
 		}
+	}
+
+	std::string PracticeExcerpt(const std::string& text, size_t limit)
+	{
+		constexpr std::string_view withheld = "[withheld]";
+		constexpr std::string_view suffix = " [shortened]";
+		if (SensitiveText(text))
+		{
+			return limit >= withheld.size() ? std::string(withheld) : std::string();
+		}
+		if (text.size() <= limit)
+		{
+			return text;
+		}
+		if (limit < suffix.size())
+		{
+			return text.substr(0, PrefixLength(text, limit));
+		}
+		return text.substr(0, PrefixLength(text, limit - suffix.size())) + std::string(suffix);
 	}
 
 	std::vector<std::string> RequestFolders(const std::vector<PracticeTask>& tasks)
@@ -57,12 +78,27 @@ namespace Ember
 	std::optional<double> PracticeRun::Score(Metric metric) const
 	{
 		const auto edited = overrides.find(metric);
-		if (edited != overrides.end()) return edited->second;
-		if (metric == Metric::AI) return evaluation.aiScore;
-		if (metric == Metric::Engine) return evaluation.engineScore;
-		if (!evaluation.resultScore) return {};
+		if (edited != overrides.end())
+		{
+			return edited->second;
+		}
+		if (metric == Metric::AI)
+		{
+			return evaluation.aiScore;
+		}
+		if (metric == Metric::Engine)
+		{
+			return evaluation.engineScore;
+		}
+		if (!evaluation.resultScore)
+		{
+			return {};
+		}
 		double quality = *evaluation.resultScore;
-		if (checkScore) quality = (quality + *checkScore) / 2;
+		if (checkScore)
+		{
+			quality = (quality + *checkScore) / 2;
+		}
 		return LimitScore(quality, result);
 	}
 

@@ -1,7 +1,6 @@
 #include "ModuleEvolveEmber.h"
 #include "Application.h"
 #include "ModuleEditor.h"
-#include "WindowAIChat.h"
 #include "WindowEvolveEmber.h"
 #include "EvolveEmber.h"
 #include "EmberPracticeFiles.h"
@@ -11,26 +10,14 @@ ModuleEvolveEmber::ModuleEvolveEmber(Application* app, bool startEnabled) : Modu
 	name = "Evolve Ember";
 }
 
-ModuleEvolveEmber::~ModuleEvolveEmber()
-{
-}
-
-bool ModuleEvolveEmber::Init()
-{
-	return true;
-}
+ModuleEvolveEmber::~ModuleEvolveEmber() = default;
 
 bool ModuleEvolveEmber::Start()
 {
-	ModuleEditor* editor = app ? app->editor : nullptr;
-	if (!editor) return true;
-	WindowAIChat* chat = editor->GetChat();
-	if (!chat) return true;
-	ModuleAI& ai = editor->GetAI();
+	auto* editor = app->editor;
+	ModuleAI& ai = *editor->ai;
 	evolve = std::make_unique<Ember::EvolveEmber>(ai, Ember::StartPracticeEditors, Ember::PracticeFiles::Stage);
-	window = std::make_unique<WindowEvolveEmber>(ai);
-	window->panel.Connect(*evolve, chat->Vault(), [editor] { return editor->ScenePath(); });
-	window->panel.openLog = [editor](const std::string& path) { editor->OpenDocument(path); };
+	window = std::make_unique<WindowEvolveEmber>(*app, *evolve);
 	editor->RegisterWindow(*window);
 	window->Start();
 	return true;
@@ -38,16 +25,15 @@ bool ModuleEvolveEmber::Start()
 
 UpdateStatus ModuleEvolveEmber::Update()
 {
-	if (evolve) evolve->Update();
+	evolve->Update();
 	return UPDATE_CONTINUE;
 }
 
 bool ModuleEvolveEmber::CleanUp()
 {
-	if (evolve) evolve->Shutdown();
 	if (window)
 	{
-		if (app && app->editor) app->editor->UnregisterWindow(*window);
+		app->editor->UnregisterWindow(*window);
 		window.reset();
 	}
 	evolve.reset();

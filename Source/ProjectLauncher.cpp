@@ -133,8 +133,7 @@ std::string Projects::LaunchEditor()
 {
 	Launcher launcher;
 	launcher.Initialize();
-	ProjectWindow projects(launcher.window);
-	projects.LoadSorting(launcher.config.child("Sorting"));
+	ProjectWindow projects(launcher.window, launcher.config.child("Sorting"));
 
 	while (launcher.PollEvents())
 	{

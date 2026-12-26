@@ -41,6 +41,7 @@ Open **Configuration > Ember > Permission**. Ember can only read, change, open o
 - **Configuration** covers only some settings. Ember cannot change its own permissions or read your keys.
 - Only you can open Evolve Ember.
 - Library folders can hide their contents from AI. Ember cannot read or write them. The [Evolve Ember](Evolve-Ember.md) root is one of them.
+- Ember checks linked Library files again when you send a message. If you move a file to a hidden folder, remove the attachment or move the file back before sending.
 
 If a request needs a blocked window, the chat names it before anything runs. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. When you take a permission away, Ember stops the remaining work and keeps finished changes.
 
