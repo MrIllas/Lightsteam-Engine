@@ -173,6 +173,7 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 			if (prices && prices->contains(id)) price = &prices->at(id);
 			std::string rates;
 			if (profile.provider == Provider::ChatGPT) rates = "ChatGPT plan";
+			else if (profile.provider == Provider::ClaudeCode) rates = "Claude Code";
 			else if (price) rates = FormatRate(price->base.input) + "/" + FormatRate(price->base.output);
 			else if (!id.empty() && !Local(profile.provider)) rates = "Unpriced";
 			if (ChoiceRow("##model/" + profile.id + "/" + id, id.empty() ? "No model selected" : name, selected, info.revision, rates))
@@ -222,7 +223,7 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		{
 			for (const auto& profile : ai.Profiles())
 			{
-				if (!Local(profile.provider) && profile.provider != Provider::ChatGPT && !profile.hasKey) continue;
+				if (!Local(profile.provider) && !UsesPlan(profile.provider) && !profile.hasKey) continue;
 				auto& refresh = discoveries[profile.id];
 				if (refresh.job && refresh.source.provider == profile.provider && refresh.source.endpoint == profile.endpoint &&
 					refresh.source.chatGPTAccount == profile.chatGPTAccount)

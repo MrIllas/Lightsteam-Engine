@@ -9,7 +9,8 @@ A profile stores a provider, its address, an authentication method and a model. 
 1. Turn on **Enable Ember**. This sends nothing.
 2. Choose **Add profile**, give it a name and pick a provider.
    - For **OpenAI**, choose **ChatGPT plan** or **API key** under **Authentication**.
-   - For **Anthropic**, **DeepSeek** or **OpenCode**, enter your API key.
+   - For **Anthropic**, choose **Claude Code** or **API key** under **Authentication**.
+   - For **DeepSeek** or **OpenCode**, enter your API key.
    - **On your computer**: Ollama, LM Studio, llama.cpp or Unsloth Studio. Start the server first and check the suggested address. Enter only the scheme, host and port, for example `http://127.0.0.1:8888`.
 3. Choose **Test connection** to load the list of models. This generates no text.
 4. Pick a model or type its ID.
@@ -28,6 +29,17 @@ Eligible requests share your ChatGPT allowance and any credits you allow. **Mana
 Windows protects the session for your Windows user. **Sign out** ends access for all profiles using that account on this computer. Removing a profile keeps the account available. Sign in again with the same account to reconnect, or add a new account for a different workspace.
 
 Plan requests always stream. They omit temperature and maximum output overrides. Ember records tokens without estimating an API charge. Image generation uses its own profile and may incur separate charges.
+
+### Use Claude Code with your Claude plan
+
+1. Choose **Anthropic > Authentication > Claude Code**. If needed, use **Install Claude Code** to open Anthropic's setup guide. Install the current native Windows client. Ember looks for Anthropic's signed `claude.exe` in your Windows profile's `.local\bin` folder and on PATH.
+2. Choose **Sign in with Claude Code** and finish in the official client and your browser. If you already use a Claude plan in your terminal, choose **Test connection** instead.
+3. Keep **default** to use your account's default model or choose an alias. The test checks the login without generating text. The list shows shortcuts, and your account determines which models you can use.
+4. Choose **Save profile** and select it under **Active profile**.
+
+All Claude Code profiles share your terminal login. To sign out, run `claude auth logout` in a terminal. Removing a profile keeps your login. Switching between **Claude Code** and **API key** on the same Anthropic profile preserves the saved key. Ember never switches to it automatically. If Claude Code reports API billing or you have an API key or gateway override in your environment, Ember stops. Check `claude auth status` and restart the editor after changing environment variables.
+
+Requests count toward your Claude plan and may use enabled usage credits. Check **Manage usage** for limits. Ember records tokens without estimating an API charge. Plain text can stream. Editor actions appear after validation. Claude Code receives the context and attachments Ember sends. It runs without MCP or its own file and shell tools. Ember handles editor permissions, approvals and undo.
 
 ### Notes for some providers
 

@@ -977,7 +977,7 @@ void WindowAIChat::DrawConversation()
 	const float height = composer.Height(chat.draft, room.x, room.y * .45f);
 	const bool showControls = chatSession.vault.Enabled() && browser.HasControls();
 	const float bar = showControls ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ScrollbarSize + gap : 0.f;
-	const bool usingPlan = ai.Active() && ai.Active()->provider == Ember::Provider::ChatGPT;
+	const bool usingPlan = ai.Active() && Ember::UsesPlan(ai.Active()->provider);
 	const float available = room.y - height - gap - bar - (usingPlan ? ImGui::GetTextLineHeightWithSpacing() : 0.f);
 	const bool needsApproval = !chat.turns.empty() && (chat.turns.back().plan.blocked || (chat.Busy() && chat.turns.back().plan.Pending() && chat.turns.back().plan.steps[chat.turns.back().plan.next].state == Step::Waiting));
 	const bool showActivity = chat.Busy() && !needsApproval;
@@ -1165,9 +1165,10 @@ void WindowAIChat::DrawConversation()
 		}
 		if (usingPlan)
 		{
-			ImGui::TextDisabled("Using ChatGPT plan");
+			const auto provider = ai.Active()->provider;
+			ImGui::TextDisabled("%s", provider == Ember::Provider::ClaudeCode ? "Using Claude Code" : "Using ChatGPT plan");
 			ImGui::SameLine();
-			if (ImGui::TextLink("Manage usage")) SDL_OpenURL(Ember::GetProviderDetails(Ember::Provider::ChatGPT).manageUrl);
+			if (ImGui::TextLink("Manage usage")) SDL_OpenURL(Ember::GetProviderDetails(provider).manageUrl);
 		}
 		const auto action = composer.Draw(ai, chat, height, !problem || chatSession.CanCaptureLocally(), std::exchange(focus, false), &chatSession);
 		if (action == EmberComposer::Action::Send && browser.Submit()) focus = scroll = true;

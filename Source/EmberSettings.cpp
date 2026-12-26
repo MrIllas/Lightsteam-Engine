@@ -64,6 +64,7 @@ void EmberSettings::ResetConnection()
 	if (test) test->Cancel();
 	if (login && !login->done && !signingOut) login->worker.request_stop();
 	test.reset();
+	claudeLogin = false;
 	planUsage.reset();
 	draft.models.reset();
 	connection.clear();
@@ -169,6 +170,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		{
 			ImGui::Text("Remove %s and any saved API key?", draft.name.c_str());
 			if (draft.provider == Provider::ChatGPT) ImGui::TextUnformatted("Shared ChatGPT accounts stay signed in.");
+			if (draft.provider == Provider::ClaudeCode) ImGui::TextUnformatted("This leaves the Claude Code login unchanged.");
 			if (ImGui::Button("Remove"))
 			{
 				error = ai.Remove(draft.id);
@@ -183,7 +185,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	Label("Profile name");
 	dirty |= ImGui::InputTextWithHint("##name", "Name this profile", &draft.name);
 	Label("Provider");
-	const auto current = draft.provider == Provider::ChatGPT ? Provider::OpenAI : draft.provider;
+	const auto current = KeyProvider(draft.provider);
 	if (ImGui::BeginCombo("##provider", ProviderName(current)))
 	{
 		for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
@@ -380,17 +382,19 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		if (ImGui::Button("Got it")) ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
-	if (UsesResponses(draft.provider))
+	const auto vendor = KeyProvider(draft.provider);
+	if (vendor == Provider::OpenAI || vendor == Provider::Anthropic)
 	{
 		Label("Authentication");
-		int method = draft.provider == Provider::ChatGPT ? 1 : 0;
+		int method = UsesPlan(draft.provider) ? 1 : 0;
+		const bool anthropic = vendor == Provider::Anthropic;
 		ImGui::BeginDisabled(bool(login));
-		if (ImGui::Combo("##authentication", &method, "API key\0ChatGPT plan\0"))
+		if (ImGui::Combo("##authentication", &method, anthropic ? "API key\0Claude Code\0" : "API key\0ChatGPT plan\0"))
 		{
 			ResetConnection();
 			ClearInput();
-			draft.provider = method ? Provider::ChatGPT : Provider::OpenAI;
-			draft.chatGPTAccount = method ? savedProfile.chatGPTAccount : "";
+			draft.provider = method ? (anthropic ? Provider::ClaudeCode : Provider::ChatGPT) : vendor;
+			draft.chatGPTAccount = draft.provider == Provider::ChatGPT ? savedProfile.chatGPTAccount : "";
 			draft.model.clear();
 			draft.reasoning.clear();
 			draft.modelEfforts.clear();
@@ -400,13 +404,17 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 			accountsLoaded = false;
 			if (method)
 			{
+				if (anthropic) draft.model = "default";
 				draft.stream = true;
 				draft.temperature = -1;
 				draft.maxTokens = 0;
 			}
-			else if (savedProfile.provider == Provider::OpenAI)
+			if (savedProfile.provider == draft.provider)
 			{
 				draft.model = savedProfile.model;
+				draft.modelEfforts = savedProfile.modelEfforts;
+				draft.rejectedEfforts = savedProfile.rejectedEfforts;
+				draft.reasoning = savedProfile.reasoning;
 				draft.stream = savedProfile.stream;
 				draft.maxTokens = savedProfile.maxTokens;
 				draft.temperature = savedProfile.temperature;
@@ -418,6 +426,25 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 	if (draft.provider == Provider::ChatGPT)
 	{
 		if (!DrawChatGPT(ai)) return;
+	}
+	else if (draft.provider == Provider::ClaudeCode)
+	{
+		ImGui::TextWrapped("Uses the account signed in to Claude Code on this PC. Plan limits and any enabled usage credits apply.");
+		ImGui::BeginDisabled(!ai.IsEnabled() || bool(test));
+		if (ImGui::Button("Sign in with Claude Code"))
+		{
+			ResetConnection();
+			claudeLogin = true;
+			test = ai.SignInClaude(draft);
+		}
+		ImGui::SetItemTooltip("Opens the official Claude Code login. This account is shared with your terminal.");
+		ImGui::EndDisabled();
+		Beside("Install Claude Code");
+		if (ImGui::TextLink("Install Claude Code")) SDL_OpenURL("https://code.claude.com/docs/en/setup");
+		Beside("Manage usage");
+		if (ImGui::TextLink("Manage usage")) SDL_OpenURL(GetProviderDetails(draft.provider).manageUrl);
+		ImGui::TextWrapped("Already signed in? Test connection to check the login. Model aliases depend on your plan.");
+		if (clearKey) Status("Saving will remove the previous key.", EditorTheme::Warning);
 	}
 	else DrawKey();
 
@@ -435,6 +462,7 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		draft.RefreshEfforts(catalog);
 		if (!key[0] && !clearKey) ai.RememberModels(draft, catalog);
 		connection = failed ? result.error : "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) + (result.models.size() == 1 ? " model." : " models.");
+		if (!failed && draft.provider == Provider::ClaudeCode) connection = "Claude Code is signed in. Model access is checked when you send a request.";
 		switch (failed ? OpenCodeRoute::Unchecked : result.openCodeRoute)
 		{
 			case OpenCodeRoute::Unchecked:
@@ -453,12 +481,14 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 				break;
 		}
 		test.reset();
+		claudeLogin = false;
 	}
 	if (test)
 	{
-		if (ImGui::Button("Cancel test")) ResetConnection();
-		Beside("Checking connection...");
-		ImGui::TextDisabled("Checking connection...");
+		const char* note = claudeLogin ? "Continue in the Claude Code window." : "Checking connection...";
+		if (ImGui::Button(claudeLogin ? "Cancel sign-in" : "Cancel test")) ResetConnection();
+		Beside(note);
+		ImGui::TextDisabled("%s", note);
 	}
 	else
 	{
@@ -471,6 +501,7 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		}
 		ImGui::EndDisabled();
 		const char* note = ai.IsEnabled() ? "Refreshes models only" : "Enable Ember to test";
+		if (ai.IsEnabled() && draft.provider == Provider::ClaudeCode) note = "Checks login without generating text";
 		if (ai.IsEnabled() && draft.provider == Provider::OpenCode)
 		{
 			note = "Checks Go coverage and refreshes models";
@@ -586,7 +617,7 @@ void EmberSettings::DrawAdvanced()
 		const auto reported = draft.GetModelInfo().contextWindow;
 		ImGui::SetItemTooltip("%s", reported ? ("Use 0 for the size reported by the provider (" + std::to_string(reported) + ").").c_str() : "The provider did not report a size. Enter the model's limit to see context percentages.");
 	}
-	if (draft.provider != Provider::ChatGPT)
+	if (!UsesPlan(draft.provider))
 	{
 		Label("Maximum output tokens");
 		dirty |= ImGui::InputInt("##tokens", &draft.maxTokens, 0);
@@ -628,6 +659,7 @@ void EmberSettings::DrawAdvanced()
 	}
 	else draft.temperature = -1;
 	if (draft.provider != Provider::ChatGPT) dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
+	if (draft.provider == Provider::ClaudeCode) ImGui::SetItemTooltip("Plain text can stream. Editor actions are shown after validation.");
 	Label("Timeout (seconds)");
 	dirty |= ImGui::InputInt("##timeout", &draft.timeout, 0);
 	ImGui::SetItemTooltip("0 disables the timeout. Enter 1 to 3600 seconds to limit each request. You can always use Stop.");
@@ -965,7 +997,7 @@ void EmberSettings::Draw(ModuleAI& ai)
 	DrawAdvanced();
 
 	ImGui::Spacing();
-	ImGui::BeginDisabled(!dirty || bool(login));
+	ImGui::BeginDisabled(!dirty || bool(login) || claudeLogin);
 	if (ImGui::Button("Save profile"))
 	{
 		// The chat's context panel can change thresholds while this page holds a draft.

@@ -127,6 +127,9 @@
     <ClCompile Include="EmberChatGPT.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
+    <ClCompile Include="EmberClaudeCode.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberHttp.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -441,6 +444,9 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberChatGPT.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberClaudeCode.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberHttp.h">

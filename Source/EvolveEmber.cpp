@@ -100,7 +100,7 @@ namespace Ember
 		for (const auto* profile : {&*target, &*coach})
 		{
 			if (profile->model.empty()) return "Choose a model for the profile " + profile->name + ".";
-			if (!Local(profile->provider) && profile->provider != Provider::ChatGPT && !profile->hasKey) return "Add an API key to the profile " + profile->name + ".";
+			if (!Local(profile->provider) && !UsesPlan(profile->provider) && !profile->hasKey) return "Add an API key to the profile " + profile->name + ".";
 		}
 		if (!ai.skills.agents.empty() && !ai.skills.projectTrusted) return "Review AGENTS.md under Project Settings first.";
 		if (ai.skills.textOnly) return "Turn off Text only under Skills. Practice needs editor tools.";

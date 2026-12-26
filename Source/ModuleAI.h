@@ -117,6 +117,7 @@ public:
 	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const { return catalog.Find(provider); }
 
 	void CancelChatGPT(const std::string& account);
+	Ember::Job SignInClaude(const Ember::Profile& draft);
 	Ember::Job Test(const Ember::Profile& draft, const std::string& newKey = {}, bool clearKey = false);
 	Ember::Job Discover(const Ember::Profile& profile);
 	Ember::Job FetchPlanUsage(const Ember::Profile& profile);
@@ -128,6 +129,7 @@ private:
 	{
 		Generation,
 		ConnectionTest,
+		ClaudeLogin,
 		PlanUsage,
 		Discovery
 	};

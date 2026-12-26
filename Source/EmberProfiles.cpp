@@ -22,7 +22,7 @@ namespace Ember
 	}
 	void from_json(const Json& json, Provider& provider)
 	{
-		for (auto item : {Provider::OpenAI, Provider::ChatGPT, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
+		for (auto item : {Provider::OpenAI, Provider::ChatGPT, Provider::Anthropic, Provider::ClaudeCode, Provider::DeepSeek, Provider::OpenCode,
 				 Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth})
 		{
 			if (json == ProviderName(item))
@@ -70,8 +70,7 @@ namespace
 	std::wstring Target(const Profile& profile)
 	{
 		// Binding to the destination prevents a modified preferences file from rerouting a key.
-		// Switching the OpenAI authentication method preserves the dormant API key.
-		auto provider = profile.provider == Provider::ChatGPT ? Provider::OpenAI : profile.provider;
+		auto provider = KeyProvider(profile.provider);
 		const auto id = "Lightsteam/Ember/" + profile.id + "/" + ProviderName(provider) + "/" + profile.endpoint;
 		return {id.begin(), id.end()};
 	}
@@ -544,7 +543,7 @@ void ModuleAI::RejectEffort(const Request& request)
 std::string ModuleAI::Save(Profile& draft, const std::string& newKey, bool clearKey, bool activate)
 {
 	if (auto error = Validate(draft); !error.empty()) return ConfigurationResult("Profile save", std::move(error));
-	if (draft.provider == Provider::ChatGPT && !newKey.empty()) return "Select API key authentication to save a key.";
+	if (UsesPlan(draft.provider) && !newKey.empty()) return "Select API key authentication to save a key.";
 	if (newKey.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE ||
 		std::ranges::any_of(newKey, [](unsigned char ch) { return ch < 33 || ch > 126; }))
 	{

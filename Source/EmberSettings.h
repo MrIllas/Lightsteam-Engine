@@ -31,7 +31,7 @@ private:
 	std::vector<Ember::ChatGPT::Account> accounts;
 	std::unique_ptr<Ember::ChatGPT::Login> login;
 	std::string accountMessage;
-	bool accountsLoaded = false, signingOut = false;
+	bool accountsLoaded = false, signingOut = false, claudeLogin = false;
 	void DrawModel();
 	void DrawAdvanced();
 

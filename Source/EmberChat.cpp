@@ -241,7 +241,7 @@ namespace Ember
 		if (!ai.IsEnabled()) return "Enable Ember in Configuration to start chatting.";
 		const auto* p = ai.Active();
 		if (!p) return "Choose an active profile in Configuration.";
-		if (!Local(p->provider) && p->provider != Provider::ChatGPT && !p->hasKey) return "Add an API key to the active profile.";
+		if (!Local(p->provider) && !UsesPlan(p->provider) && !p->hasKey) return "Add an API key to the active profile.";
 		if (p->model.empty()) return "Choose a model for the active profile.";
 		return nullptr;
 	}

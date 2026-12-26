@@ -1,5 +1,6 @@
 #include "ModuleAI.h"
 #include "EmberChatGPT.h"
+#include "EmberClaudeCode.h"
 #include "EmberVault.h"
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
@@ -36,7 +37,7 @@ namespace Ember
 	const ProviderDetails& GetProviderDetails(Provider provider)
 	{
 		// Same order as the Provider enum.
-		static constexpr std::array<ProviderDetails, 9> providers = {{
+		static constexpr std::array<ProviderDetails, 10> providers = {{
 			{"OpenAI", "https://api.openai.com", "https://platform.openai.com/usage", nullptr, nullptr, false},
 			{"Anthropic", "https://api.anthropic.com", "https://platform.claude.com/spending/billing", nullptr, nullptr, false},
 			{"DeepSeek", "https://api.deepseek.com", "https://platform.deepseek.com/usage", "/user/balance", "DeepSeek balance", false},
@@ -46,6 +47,7 @@ namespace Ember
 			{"OpenCode", "https://opencode.ai", "https://opencode.ai/console", goUsagePath, "Go", false},
 			{"Unsloth Studio", "http://127.0.0.1:8888", nullptr, nullptr, nullptr, true},
 			{"ChatGPT", "https://api.openai.com", "https://chatgpt.com/settings/usage", nullptr, nullptr, false},
+			{"Claude Code", "https://api.anthropic.com", "https://claude.ai/settings/usage", nullptr, nullptr, false},
 		}};
 		const auto index = static_cast<size_t>(provider);
 		if (index >= providers.size())
@@ -169,6 +171,11 @@ void ModuleAI::CancelChatGPT(const std::string& account)
 	}
 }
 
+Job ModuleAI::SignInClaude(const Profile& draft)
+{
+	return Start(Task::ClaudeLogin, &draft, {}, false, std::nullopt);
+}
+
 Job ModuleAI::Test(const Profile& draft, const std::string& newKey, bool clearKey)
 {
 	return Start(Task::ConnectionTest, &draft, newKey, clearKey, std::nullopt);
@@ -220,6 +227,9 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		case Task::PlanUsage:
 			action = "Plan usage";
 			break;
+		case Task::ClaudeLogin:
+			action = "Claude Code sign-in";
+			break;
 		case Task::ConnectionTest: break;
 	}
 	auto job = std::make_shared<Operation>();
@@ -243,16 +253,16 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
 	if (workers.size() >= 16) return fail("Too many active requests. Wait for one to finish.");
 	const auto* saved = Find(profile->id);
-	const bool plan = profile->provider == Provider::ChatGPT;
+	const bool plan = UsesPlan(profile->provider);
+	if (task == Task::ClaudeLogin && profile->provider != Provider::ClaudeCode) return fail("Select Claude Code first.");
 	if (plan)
 	{
-		if (!newKey.empty()) return fail("Use the OpenAI API key option to enter a key.");
-		if (profile->chatGPTAccount.empty()) return fail("Continue with ChatGPT in Ember settings.");
-		if (request && request->image) return fail("ChatGPT plan usage does not support image generation.");
+		if (!newKey.empty()) return fail("Select API key authentication to enter a key.");
+		if (profile->provider == Provider::ChatGPT && profile->chatGPTAccount.empty()) return fail("Continue with ChatGPT in Ember settings.");
+		if (request && request->image) return fail("This plan connection does not support image generation.");
 	}
 	const bool reuse = !plan && newKey.empty() && !clearKey && saved && saved->hasKey &&
-		(saved->provider == profile->provider || (saved->provider == Provider::ChatGPT && profile->provider == Provider::OpenAI)) &&
-		saved->endpoint == profile->endpoint;
+		KeyProvider(saved->provider) == profile->provider && saved->endpoint == profile->endpoint;
 	if (!plan && !reuse && newKey.empty() && !Local(profile->provider)) return fail("Enter an API key.");
 
 	try
@@ -311,7 +321,17 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					out.openCodeRoute = CheckOpenCodePlan(p.model, get, out.planUsage);
 					status = 0;
 				}
-				if (task == Task::ConnectionTest || task == Task::Discovery)
+				auto text = [&](const std::string& delta)
+				{
+					if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
+					std::lock_guard lock(job->mutex);
+					job->pending += delta;
+				};
+				if (p.provider == Provider::ClaudeCode)
+				{
+					ClaudeCode::Run(p, request ? &*request : nullptr, task == Task::ClaudeLogin, stop, out, progress, text);
+				}
+				else if (task == Task::ConnectionTest || task == Task::Discovery)
 				{
 					std::string cursor;
 					int pages = 0;
@@ -330,12 +350,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				else if (request)
 				{
 					progress(RequestPhase::Preparing);
-					Decoder decoder(p, out, [&](const std::string& text)
-					{
-						if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
-						std::lock_guard lock(job->mutex);
-						job->pending += text;
-					}, progress);
+					Decoder decoder(p, out, text, progress);
 					const auto body = Encode(p, *request);
 					progress(RequestPhase::Sending);
 					Http(p, key->value, GenerationPath(p.provider, out.openCodeRoute), body, stop, status,
@@ -346,11 +361,11 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 						}, "application/json", request->sessionId, [&] { progress(RequestPhase::Waiting); });
 					progress(RequestPhase::Processing);
 					decoder.Finish();
-					if (!request->schema.is_null() && out.calls.empty())
-					{
-						out.structured = nlohmann::json::parse(out.text, nullptr, false);
-						if (out.structured.is_discarded()) throw std::runtime_error("The model returned invalid JSON.");
-					}
+				}
+				if (request && !request->image && !request->schema.is_null() && out.calls.empty())
+				{
+					out.structured = nlohmann::json::parse(out.text, nullptr, false);
+					if (out.structured.is_discarded()) throw std::runtime_error("The model returned invalid JSON.");
 				}
 			}
 			catch (const GoEntitlementError&)

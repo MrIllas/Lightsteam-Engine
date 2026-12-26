@@ -78,6 +78,7 @@
     <ClCompile Include="PanelMaximizerTest.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberChatGPT.cpp" />
+    <ClCompile Include="EmberClaudeCode.cpp" />
     <ClCompile Include="EmberHttp.cpp" />
     <ClCompile Include="EmberProfiles.cpp" />
     <ClCompile Include="EmberProtocol.cpp" />
@@ -175,6 +176,7 @@
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberChatGPT.h" />
+    <ClInclude Include="EmberClaudeCode.h" />
     <ClInclude Include="EmberHttp.h" />
     <ClInclude Include="Ember.h" />
     <ClInclude Include="EmberCredentials.h" />

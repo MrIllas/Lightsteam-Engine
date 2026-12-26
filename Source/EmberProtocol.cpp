@@ -22,7 +22,7 @@ namespace Ember
 		if (!models) return result;
 		result.reserve(models->size());
 		for (const auto& entry : *models) result.push_back(&entry);
-		if (provider == Provider::ChatGPT)
+		if (UsesPlan(provider))
 		{
 			std::ranges::sort(result, {}, [](const auto* entry) { return entry->second.listOrder; });
 		}
@@ -33,7 +33,7 @@ namespace Ember
 	{
 		if (inputOverrides.contains(model)) return inputOverrides.at(model);
 		if (GetModelInfo().inputs) return GetModelInfo().inputs;
-		if (provider == Provider::Anthropic && model.starts_with("claude-")) return Vision | Pdf;
+		if (provider == Provider::ClaudeCode || (provider == Provider::Anthropic && model.starts_with("claude-"))) return Vision | Pdf;
 		if (UsesResponses(provider) && (model.starts_with("gpt-4o") || model.starts_with("gpt-4.1") || model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with("o3") || model.starts_with("o4"))) return Vision | Pdf;
 		return 0;
 	}
@@ -93,7 +93,9 @@ namespace Ember
 			if (id == "deepseek-v4.1-flash") return {"none", "low", "high", "max"};
 			if (id == "deepseek-v4-pro") return {"none", "high", "max"};
 		}
-		if (profile.provider == Provider::Anthropic)
+		if (profile.provider == Provider::ClaudeCode && (id == "sonnet" || id == "opus" || id == "fable"))
+			return {"low", "medium", "high", "xhigh", "max"};
+		if (KeyProvider(profile.provider) == Provider::Anthropic)
 		{
 			if (id.starts_with("claude-opus-4-5") || id.starts_with("claude-sonnet-4-6"))
 			{
@@ -192,6 +194,7 @@ namespace Ember
 		const auto& id = profile.model;
 		switch (profile.provider)
 		{
+			case Provider::ClaudeCode:
 			case Provider::ChatGPT: return false;
 			case Provider::OpenAI:
 				return id.starts_with("gpt-4") || id.starts_with("gpt-3.5") ||

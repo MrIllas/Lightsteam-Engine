@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "EmberClaudeCode.h"
 #include "EmberProtocol.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
@@ -23,6 +24,87 @@
 
 namespace
 {
+	void TestClaudeCode(Application& app)
+	{
+		using namespace Ember;
+		auto require = [](bool ok, const char* message)
+		{
+			if (!ok) throw std::runtime_error(message);
+		};
+		const auto directory = std::filesystem::current_path() / "TestClaudeProfiles";
+		Profile profile;
+		profile.name = "Claude test";
+		profile.provider = Provider::Anthropic;
+		profile.endpoint = DefaultEndpoint(profile.provider);
+		profile.model = "claude-test";
+		Request request;
+		request.input = "Inspect the scene\nwith the supplied tools.";
+		request.history.push_back({"Question", "Answer"});
+		request.tools.push_back({"inspect", "Read the scene", {{"type", "object"}}});
+		const auto api = Json::parse(Encode(profile, request));
+		require(GenerationPath(profile.provider) == "/v1/messages" && api.at("tools").at(0).contains("input_schema") &&
+			api.at("messages").size() == 3, "Anthropic Messages API changed");
+		{
+			ModuleAI ai(&app, directory);
+			ai.Init();
+			require(ai.Save(profile, {}, false).empty(), "Failed to save Anthropic profile");
+			profile.provider = Provider::ClaudeCode;
+			profile.model = "default";
+			require(KeyProvider(profile.provider) == Provider::Anthropic && UsesPlan(profile.provider) &&
+				!ai.Save(profile, "invalid", false).empty(), "Claude Code accepted an Ember API key");
+			require(ai.Save(profile, {}, false).empty(), "Failed to switch to Claude Code");
+		}
+		{
+			ModuleAI ai(&app, directory);
+			ai.Init();
+			require(ai.Active() && ai.Active()->provider == Provider::ClaudeCode && ai.Active()->model == "default" &&
+				!ai.Active()->hasKey, "Claude Code profile did not survive reload");
+			profile.provider = Provider::Anthropic;
+			profile.model = "claude-test";
+			require(ai.Save(profile, {}, false).empty() && ai.Active()->provider == Provider::Anthropic, "Cannot return to API key mode");
+		}
+
+		Json account{{"loggedIn", true}, {"apiProvider", "firstParty"}, {"authMethod", "claude.ai"}};
+		ClaudeCode::CheckAccount(account);
+		for (auto method : {"none", "api_key", "api_key_helper", "third_party", "oauth_token"})
+		{
+			account["authMethod"] = method;
+			account["loggedIn"] = std::string_view(method) != "none";
+			bool refused = false;
+			try { ClaudeCode::CheckAccount(account); }
+			catch (const std::runtime_error&) { refused = true; }
+			require(refused, "Unexpected Claude Code billing source accepted");
+		}
+		request.feedback = "Correction";
+		request.attachments.push_back({"test.png", "image/png", "abc"});
+		auto line = ClaudeCode::Input(request);
+		require(std::ranges::count(line, '\n') == 1, "Claude Code stdin requires one message");
+		const auto content = Json::parse(line).at("message").at("content");
+		auto context = Json::parse(content.at(0).at("text").get<std::string>());
+		require(context.at("history").size() == 1 && context.at("input") == request.input &&
+			context.at("correction") == request.feedback && context.at("editor_tools").at(0).at("name") == "inspect" &&
+			content.at(1).at("source").at("data") == "YWJj", "Claude Code lost request context");
+		auto reply = Json::parse(R"({"type":"result","subtype":"success","is_error":false,
+			"usage":{"input_tokens":10,"cache_read_input_tokens":4,"cache_creation_input_tokens":2,"output_tokens":5},
+			"structured_output":{"text":"Inspecting","calls":[{"name":"inspect","arguments_json":"{\"id\":2}"}]}})");
+		Result result;
+		ClaudeCode::ReadResult(reply, request, result);
+		require(result.calls.size() == 1 && result.calls.front().arguments.at("id") == 2 &&
+			result.usage.input == 16 && result.usage.output == 5 && !result.cost, "Invalid Claude Code action or usage");
+		auto& calls = reply.at("structured_output").at("calls");
+		for (const auto& invalid : {Json{{"name", "Bash"}, {"arguments_json", "{}"}}, Json{{"name", "inspect"}, {"arguments_json", "[]"}}})
+		{
+			calls.push_back(invalid);
+			Result rejected;
+			bool refused = false;
+			try { ClaudeCode::ReadResult(reply, request, rejected); }
+			catch (const InvalidReply&) { refused = true; }
+			require(refused && rejected.calls.empty(), "Claude Code accepted part of an invalid action list");
+			calls.erase(calls.end() - 1);
+		}
+		printf("Claude Code profiles, login checks, context, actions and usage passed\n");
+	}
+
 	void TestChatGPTProtocol()
 	{
 		using namespace Ember;
@@ -822,6 +904,7 @@ void EmberEditorTest(Application& app, int frame)
 		printf("Ember approval defaults, overrides, persistence and reset passed\n");
 	}
 	TestChatGPTProtocol();
+	TestClaudeCode(app);
 	TestEmberDiscovery();
 	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)
