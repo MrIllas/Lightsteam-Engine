@@ -22,7 +22,7 @@ namespace Ember
 	}
 	void from_json(const Json& json, Provider& provider)
 	{
-		for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
+		for (auto item : {Provider::OpenAI, Provider::ChatGPT, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
 				 Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth})
 		{
 			if (json == ProviderName(item))
@@ -70,7 +70,9 @@ namespace
 	std::wstring Target(const Profile& profile)
 	{
 		// Binding to the destination prevents a modified preferences file from rerouting a key.
-		const auto id = "Lightsteam/Ember/" + profile.id + "/" + ProviderName(profile.provider) + "/" + profile.endpoint;
+		// Switching the OpenAI authentication method preserves the dormant API key.
+		auto provider = profile.provider == Provider::ChatGPT ? Provider::OpenAI : profile.provider;
+		const auto id = "Lightsteam/Ember/" + profile.id + "/" + ProviderName(provider) + "/" + profile.endpoint;
 		return {id.begin(), id.end()};
 	}
 
@@ -126,6 +128,7 @@ namespace
 
 	std::string Validate(const Profile& p)
 	{
+		if (p.provider == Provider::ChatGPT && p.chatGPTAccount.empty()) return "Select a ChatGPT account first.";
 		if (p.name.find_first_not_of(" \t") == std::string::npos || p.name.size() > 128 ||
 			p.name.find_first_of("\r\n\0", 0, 3) != p.name.npos || p.name.contains("##"))
 		{
@@ -232,6 +235,11 @@ bool ModuleAI::Init()
 			{
 				auto& profile = loaded.profiles[i];
 				const auto& entry = json.at("profiles")[i];
+				if (profile.provider == Provider::ChatGPT)
+				{
+					profile.chatGPTAccount = entry.at("chatGPTAccount").get<std::string>();
+					profile.stream = true;
+				}
 				if (entry.contains("inputOverrides")) entry.at("inputOverrides").get_to(profile.inputOverrides);
 				if (entry.contains("windowOverrides")) entry.at("windowOverrides").get_to(profile.windowOverrides);
 				if (entry.contains("compactAt")) entry.at("compactAt").get_to(profile.compactAt);
@@ -341,6 +349,7 @@ try
 	for (size_t i = 0; i < next.profiles.size(); ++i)
 	{
 		const auto& p = next.profiles[i];
+		if (p.provider == Provider::ChatGPT) profiles[i]["chatGPTAccount"] = p.chatGPTAccount;
 		if (!p.inputOverrides.empty()) profiles[i]["inputOverrides"] = p.inputOverrides;
 		if (!p.windowOverrides.empty()) profiles[i]["windowOverrides"] = p.windowOverrides;
 		if (!p.compactAt.empty()) profiles[i]["compactAt"] = p.compactAt;
@@ -486,7 +495,8 @@ std::string ModuleAI::Select(const std::string& id)
 void ModuleAI::RememberModels(const Profile& source, std::shared_ptr<const Models> models)
 {
 	auto it = std::ranges::find(settings.profiles, source.id, &Profile::id);
-	if (it == settings.profiles.end() || it->provider != source.provider || it->endpoint != source.endpoint) return;
+	if (it == settings.profiles.end() || it->provider != source.provider || it->endpoint != source.endpoint ||
+		it->chatGPTAccount != source.chatGPTAccount) return;
 	const auto blocked = it->rejectedEfforts;
 	it->RefreshEfforts(std::move(models));
 	if (it->rejectedEfforts != blocked) ConfigurationResult("Restore effort levels", Commit(settings));
@@ -534,6 +544,7 @@ void ModuleAI::RejectEffort(const Request& request)
 std::string ModuleAI::Save(Profile& draft, const std::string& newKey, bool clearKey, bool activate)
 {
 	if (auto error = Validate(draft); !error.empty()) return ConfigurationResult("Profile save", std::move(error));
+	if (draft.provider == Provider::ChatGPT && !newKey.empty()) return "Select API key authentication to save a key.";
 	if (newKey.size() > CRED_MAX_CREDENTIAL_BLOB_SIZE ||
 		std::ranges::any_of(newKey, [](unsigned char ch) { return ch < 33 || ch > 126; }))
 	{
@@ -551,7 +562,9 @@ std::string ModuleAI::Save(Profile& draft, const std::string& newKey, bool clear
 		if (!updated.reasoning.empty() || !updated.modelEfforts.contains(updated.model)) updated.SetEffort(updated.reasoning);
 	}
 	clearKey = clearKey && newKey.empty();
-	updated.hasKey = !newKey.empty() || (old && !clearKey && old->hasKey && old->provider == draft.provider && old->endpoint == draft.endpoint);
+	if (updated.provider != Provider::ChatGPT) updated.chatGPTAccount.clear();
+	else updated.stream = true;
+	updated.hasKey = !newKey.empty() || (old && !clearKey && old->hasKey && Target(*old) == Target(updated));
 	if (draft.id.empty())
 	{
 		updated.id = LS_UUID::Generate();

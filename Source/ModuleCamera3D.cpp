@@ -106,7 +106,12 @@ bool ModuleCamera3D::CleanUp()
 }
 
 // -----------------------------------------------------------------
-void ModuleCamera3D::SceneCameraInput(bool locked)
+float ModuleCamera3D::ClampFlySpeed(float speed)
+{
+	return std::clamp(speed, .1f, 1000.f);
+}
+
+void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 {
 	auto& camera = cProps->editorCamera;
 	auto& f = camera.frustum;
@@ -114,10 +119,15 @@ void ModuleCamera3D::SceneCameraInput(bool locked)
 	auto* selectedGO = sProps->GetSelectedGO();
 	auto* selected = selectedGO ? selectedGO->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 	auto* input = app->input;
-	const float speed = app->fps * (io.KeyShift ? 12.f : 6.f);
+	const auto right = input->GetMouseButton(SDL_BUTTON_RIGHT);
+	const bool orbit = io.KeyAlt && selected && !locked;
 	float3 newPos = float3::zero;
 	const float wheel = input->GetMouseZ();
-	if (wheel && f.type == OrthographicFrustum)
+	if (wheel && (right == KEY_DOWN || right == KEY_REPEAT) && !orbit)
+	{
+		flySpeed = ClampFlySpeed(flySpeed * powf(1.25f, wheel));
+	}
+	else if (wheel && f.type == OrthographicFrustum)
 	{
 		const float ratio = f.orthographicWidth / f.orthographicHeight;
 		f.orthographicHeight = std::clamp(f.orthographicHeight * powf(.85f, wheel), .01f, 100000.f);
@@ -125,7 +135,7 @@ void ModuleCamera3D::SceneCameraInput(bool locked)
 	}
 	else if (wheel)
 	{
-		f.pos += f.front * (speed * 1.33333f * wheel);
+		f.pos += f.front * (app->fps * (io.KeyShift ? 16.f : 8.f) * wheel);
 	}
 	if (io.MouseDown[2] && camera.renderer && camera.renderer->size.y > 0)
 	{
@@ -134,8 +144,9 @@ void ModuleCamera3D::SceneCameraInput(bool locked)
 		float height = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
 		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (height / camera.renderer->size.y);
 	}
-	if (input->GetMouseButton(SDL_BUTTON_RIGHT) == KEY_REPEAT)
+	if (right == KEY_REPEAT)
 	{
+		const float speed = flySpeed * (io.KeyShift ? 2.f : 1.f) * (std::min)(io.DeltaTime, .1f);
 		if (input->GetKey(SDL_SCANCODE_W) == KEY_REPEAT) newPos += f.front * speed;
 		if (input->GetKey(SDL_SCANCODE_S) == KEY_REPEAT) newPos -= f.front * speed;
 		if (input->GetKey(SDL_SCANCODE_A) == KEY_REPEAT) newPos -= f.WorldRight() * speed;
@@ -144,7 +155,6 @@ void ModuleCamera3D::SceneCameraInput(bool locked)
 		if (input->GetKey(SDL_SCANCODE_Q) == KEY_REPEAT) newPos.y -= speed;
 		if (!locked && (input->GetMouseXMotion() || input->GetMouseYMotion()))
 		{
-			const bool orbit = io.KeyAlt && selected;
 			const float rate = math::DegToRad(orbit ? .25f : .1875f);
 			auto q = Quat::RotateY(-input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
 				Quat::RotateX(-input->GetMouseYMotion() * rate);

@@ -172,7 +172,8 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 			const ModelPrice* price = nullptr;
 			if (prices && prices->contains(id)) price = &prices->at(id);
 			std::string rates;
-			if (price) rates = FormatRate(price->base.input) + "/" + FormatRate(price->base.output);
+			if (profile.provider == Provider::ChatGPT) rates = "ChatGPT plan";
+			else if (price) rates = FormatRate(price->base.input) + "/" + FormatRate(price->base.output);
 			else if (!id.empty() && !Local(profile.provider)) rates = "Unpriced";
 			if (ChoiceRow("##model/" + profile.id + "/" + id, id.empty() ? "No model selected" : name, selected, info.revision, rates))
 			{
@@ -190,13 +191,7 @@ bool EmberComposer::ModelList(const ModuleAI& ai, Profile& choice)
 		{
 			row(profile.model, profile.GetModelInfo());
 		}
-		if (profile.models)
-		{
-			for (const auto& [id, info] : *profile.models)
-			{
-				row(id, info);
-			}
-		}
+		for (const auto* entry : profile.ListedModels()) row(entry->first, entry->second);
 	}
 	if (!any) ImGui::TextDisabled("No matching models");
 	return clicked;
@@ -227,9 +222,10 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 		{
 			for (const auto& profile : ai.Profiles())
 			{
-				if (!Local(profile.provider) && !profile.hasKey) continue;
+				if (!Local(profile.provider) && profile.provider != Provider::ChatGPT && !profile.hasKey) continue;
 				auto& refresh = discoveries[profile.id];
-				if (refresh.job && refresh.source.provider == profile.provider && refresh.source.endpoint == profile.endpoint)
+				if (refresh.job && refresh.source.provider == profile.provider && refresh.source.endpoint == profile.endpoint &&
+					refresh.source.chatGPTAccount == profile.chatGPTAccount)
 				{
 					continue; // Reopening while a refresh is pending reuses the same request.
 				}

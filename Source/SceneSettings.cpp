@@ -1,5 +1,6 @@
 #include "ProjectCatalog.h"
 #include "SceneSettings.h"
+#include "ModuleCamera3D.h"
 #include "Globals.h"
 #include <algorithm>
 #include "Authoring.h"
@@ -154,6 +155,7 @@ void SceneSettings::Load()
 		gridVisible = data.value("grid", gridVisible);
 		grid.drawOnTop = data.value("gridOnTop", grid.drawOnTop);
 		locked = data.value("locked", locked);
+		flySpeed = ModuleCamera3D::ClampFlySpeed(data.value("flySpeed", flySpeed));
 		grid.plane = ScenePlane(std::clamp(data.value("plane", int(grid.plane)), 0, 2));
 		grid.size = std::clamp(data.value("size", grid.size), .001f, 100000.f);
 		grid.opacity = std::clamp(data.value("opacity", grid.opacity), 0.f, 1.f);
@@ -209,6 +211,7 @@ void SceneSettings::Save()
 			{"grid", gridVisible}, {"gridOnTop", grid.drawOnTop}, {"plane", int(grid.plane)},
 			{"size", grid.size}, {"opacity", grid.opacity},
 			{"position", vector(grid.position)}, {"angles", vector(grid.angles)}, {"locked", locked},
+			{"flySpeed", flySpeed},
 			{"move", snaps.move}, {"rotate", snaps.rotate}, {"scale", snaps.scale}, {"absolute", snaps.absolute},
 			{"distance", snaps.distance}, {"angle", snaps.angle}, {"amount", snaps.amount},
 			{"gizmos", gizmos}, {"3D", icons3D}, {"fade", fade}, {"outline", outline}, {"wire", selectionWire},

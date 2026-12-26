@@ -116,6 +116,7 @@ public:
 	const std::string& UsageError() const { return usageError; }
 	std::shared_ptr<const Ember::PriceList> Prices(Ember::Provider provider) const { return catalog.Find(provider); }
 
+	void CancelChatGPT(const std::string& account);
 	Ember::Job Test(const Ember::Profile& draft, const std::string& newKey = {}, bool clearKey = false);
 	Ember::Job Discover(const Ember::Profile& profile);
 	Ember::Job FetchPlanUsage(const Ember::Profile& profile);
@@ -150,6 +151,7 @@ private:
 		std::string model;
 		Ember::Job job;
 		std::jthread thread;
+		std::string chatGPTAccount;
 	};
 	Ember::PriceCatalog catalog; // Outlives the workers that read it.
 	std::vector<Worker> workers;

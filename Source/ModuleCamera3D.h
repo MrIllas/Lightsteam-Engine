@@ -42,7 +42,8 @@ public:
 	bool Start();
 	bool CleanUp();
 
-	void SceneCameraInput(bool locked = false);
+	static float ClampFlySpeed(float speed);
+	void SceneCameraInput(bool locked, float& flySpeed);
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 

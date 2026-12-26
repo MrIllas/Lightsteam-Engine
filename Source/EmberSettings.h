@@ -1,5 +1,6 @@
 #pragma once
 #include "Ember.h"
+#include "EmberChatGPT.h"
 #include <memory>
 
 class ModuleAI;
@@ -24,6 +25,13 @@ private:
 	void ClearInput();
 	void DrawProfiles(ModuleAI& ai);
 	void DrawConnection(ModuleAI& ai);
+	void DrawKey();
+	bool DrawChatGPT(ModuleAI& ai);
+	void RefreshAccounts();
+	std::vector<Ember::ChatGPT::Account> accounts;
+	std::unique_ptr<Ember::ChatGPT::Login> login;
+	std::string accountMessage;
+	bool accountsLoaded = false, signingOut = false;
 	void DrawModel();
 	void DrawAdvanced();
 

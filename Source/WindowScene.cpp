@@ -112,7 +112,10 @@ void WindowScene::RenderSpace()
 	if (hovered && !transform.Dragging())
 	{
 		Controls();
-		app.camera->SceneCameraInput(settings.locked);
+		const float previousSpeed = settings.flySpeed;
+		app.camera->SceneCameraInput(settings.locked, settings.flySpeed);
+		if (settings.flySpeed != previousSpeed) showFlySpeedUntil = ImGui::GetTime() + 1.0;
+		if (ImGui::GetTime() < showFlySpeedUntil) ImGui::SetTooltip("Fly speed  %.2f units/s", settings.flySpeed);
 	}
 
 	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered);

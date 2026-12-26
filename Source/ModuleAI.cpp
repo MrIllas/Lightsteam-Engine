@@ -1,4 +1,5 @@
 #include "ModuleAI.h"
+#include "EmberChatGPT.h"
 #include "EmberVault.h"
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
@@ -35,7 +36,7 @@ namespace Ember
 	const ProviderDetails& GetProviderDetails(Provider provider)
 	{
 		// Same order as the Provider enum.
-		static constexpr std::array<ProviderDetails, 8> providers = {{
+		static constexpr std::array<ProviderDetails, 9> providers = {{
 			{"OpenAI", "https://api.openai.com", "https://platform.openai.com/usage", nullptr, nullptr, false},
 			{"Anthropic", "https://api.anthropic.com", "https://platform.claude.com/spending/billing", nullptr, nullptr, false},
 			{"DeepSeek", "https://api.deepseek.com", "https://platform.deepseek.com/usage", "/user/balance", "DeepSeek balance", false},
@@ -44,6 +45,7 @@ namespace Ember
 			{"llama.cpp", "http://localhost:8080", nullptr, nullptr, nullptr, true},
 			{"OpenCode", "https://opencode.ai", "https://opencode.ai/console", goUsagePath, "Go", false},
 			{"Unsloth Studio", "http://127.0.0.1:8888", nullptr, nullptr, nullptr, true},
+			{"ChatGPT", "https://api.openai.com", "https://chatgpt.com/settings/usage", nullptr, nullptr, false},
 		}};
 		const auto index = static_cast<size_t>(provider);
 		if (index >= providers.size())
@@ -159,6 +161,14 @@ ModuleAI::~ModuleAI()
 	CleanUp();
 }
 
+void ModuleAI::CancelChatGPT(const std::string& account)
+{
+	for (auto& worker : workers)
+	{
+		if (worker.provider == Provider::ChatGPT && worker.chatGPTAccount == account) worker.job->Cancel();
+	}
+}
+
 Job ModuleAI::Test(const Profile& draft, const std::string& newKey, bool clearKey)
 {
 	return Start(Task::ConnectionTest, &draft, newKey, clearKey, std::nullopt);
@@ -233,9 +243,17 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
 	if (workers.size() >= 16) return fail("Too many active requests. Wait for one to finish.");
 	const auto* saved = Find(profile->id);
-	const bool reuse = newKey.empty() && !clearKey && saved && saved->hasKey &&
-		saved->provider == profile->provider && saved->endpoint == profile->endpoint;
-	if (!reuse && newKey.empty() && !Local(profile->provider)) return fail("Enter an API key.");
+	const bool plan = profile->provider == Provider::ChatGPT;
+	if (plan)
+	{
+		if (!newKey.empty()) return fail("Use the OpenAI API key option to enter a key.");
+		if (profile->chatGPTAccount.empty()) return fail("Continue with ChatGPT in Ember settings.");
+		if (request && request->image) return fail("ChatGPT plan usage does not support image generation.");
+	}
+	const bool reuse = !plan && newKey.empty() && !clearKey && saved && saved->hasKey &&
+		(saved->provider == profile->provider || (saved->provider == Provider::ChatGPT && profile->provider == Provider::OpenAI)) &&
+		saved->endpoint == profile->endpoint;
+	if (!plan && !reuse && newKey.empty() && !Local(profile->provider)) return fail("Enter an API key.");
 
 	try
 	{
@@ -246,10 +264,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		{
 			request->sessionId = LS_UUID::Generate();
 		}
-		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}});
-		job->remote = request && !Local(profile->provider);
+		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount});
+		job->remote = request && !plan && !Local(profile->provider);
 		job->activity.retry = request && (request->corrections > 0 || request->omitEffort || request->resumingPlan);
-		if (task != Task::PlanUsage)
+		if (!plan && task != Task::PlanUsage)
 		{
 			catalog.Refresh(profile->provider);
 		}
@@ -267,6 +285,11 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			unsigned status = 0;
 			try
 			{
+				if (p.provider == Provider::ChatGPT)
+				{
+					p.stream = true;
+					key->value = ChatGPT::AccessToken(p.chatGPTAccount, stop);
+				}
 				auto progress = [&](RequestPhase phase)
 				{
 					job->SetPhase(phase);
@@ -298,7 +321,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 						const auto body = get(ModelsPath(p.provider, cursor));
 						cursor = ReadModels(p.provider, body, out.models);
 					} while (!cursor.empty());
-					if (task == Task::Discovery && out.models.empty()) out.error = "No models returned.";
+					if ((task == Task::Discovery || p.provider == Provider::ChatGPT) && out.models.empty()) out.error = "No models returned.";
 				}
 				else if (request && request->image)
 				{
@@ -352,6 +375,13 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			catch (...)
 			{
 				out.error = "Unable to process the provider response.";
+			}
+			if (p.provider == Provider::ChatGPT && !out.error.empty() && !out.error.contains("subscription_sharing_"))
+			{
+				if (status == 401) out.error = "Check your ChatGPT account and sign in again in Ember settings.";
+				if (status == 403) out.error = "ChatGPT plan access was denied. Check account, workspace and region eligibility.";
+				if (status == 429) out.error = "ChatGPT limit reached. Open Manage usage to check your plan and app limits.";
+				if (status == 503) out.error = "ChatGPT plan usage is temporarily unavailable. Try again later.";
 			}
 			if (job->remote && !request->image) out.cost = EstimateCost(prices, p, out.usage);
 			out.httpStatus = status;

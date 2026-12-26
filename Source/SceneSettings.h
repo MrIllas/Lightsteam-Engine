@@ -51,6 +51,7 @@ public:
 	bool center = true;
 	bool gridVisible = true;
 	bool locked = false;
+	float flySpeed = 6.f;
 	bool gizmos = true;
 	bool icons3D = true;
 	bool fade = true;

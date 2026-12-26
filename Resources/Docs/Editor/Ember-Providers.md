@@ -4,17 +4,30 @@
 
 ## Profiles and providers
 
-A profile stores a provider, its address, a key and a model. You can have several. Open **View > Settings > Configuration > Ember > General**.
+A profile stores a provider, its address, an authentication method and a model. You can have several. Open **View > Settings > Configuration > Ember > General**.
 
 1. Turn on **Enable Ember**. This sends nothing.
 2. Choose **Add profile**, give it a name and pick a provider.
-   - **Cloud**: OpenAI, Anthropic, DeepSeek or OpenCode. Enter your API key.
+   - For **OpenAI**, choose **ChatGPT plan** or **API key** under **Authentication**.
+   - For **Anthropic**, **DeepSeek** or **OpenCode**, enter your API key.
    - **On your computer**: Ollama, LM Studio, llama.cpp or Unsloth Studio. Start the server first and check the suggested address. Enter only the scheme, host and port, for example `http://127.0.0.1:8888`.
 3. Choose **Test connection** to load the list of models. This generates no text.
 4. Pick a model or type its ID.
 5. Choose **Save profile**. The first profile becomes active. **Active profile** switches between them.
 
-Keys are stored in Windows Credential Manager, not in the project. Changing the provider or the address of a profile deletes its key. Ember never switches to another provider by itself. Use HTTPS when private data leaves your computer.
+API keys are stored in Windows Credential Manager, not in the project. Changing the provider or the address of a profile deletes its key. Ember never switches to another provider by itself. Use HTTPS when private data leaves your computer.
+
+### Use a ChatGPT plan
+
+1. Choose **OpenAI > Authentication > ChatGPT plan**. Select a saved account or choose **Add a ChatGPT account**.
+2. Choose **Continue with ChatGPT**. In the browser, allow Lightsteam to use your plan. Return to the editor when prompted.
+3. Pick a model from the list and choose **Save profile**. Select the profile under **Active profile**.
+
+Eligible requests share your ChatGPT allowance and any credits you allow. **Manage usage** opens your ChatGPT limits. If you reach a limit, Ember stops. It never switches to a paid API key automatically. Switching authentication on an OpenAI profile keeps its saved key until you clear it or remove the profile.
+
+Windows protects the session for your Windows user. **Sign out** ends access for all profiles using that account on this computer. Removing a profile keeps the account available. Sign in again with the same account to reconnect, or add a new account for a different workspace.
+
+Plan requests always stream. They omit temperature and maximum output overrides. Ember records tokens without estimating an API charge. Image generation uses its own profile and may incur separate charges.
 
 ### Notes for some providers
 
@@ -73,7 +86,7 @@ The same page shows the tokens and estimated cost of the open project, including
 
 ## Image generation
 
-1. Under **Configuration > Ember > Image Generation**, choose an OpenAI profile or a compatible local server and enter the ID of an image model. For ComfyUI, turn on **ComfyUI checkpoint workflow** and enter the file name of the checkpoint.
+1. Under **Configuration > Ember > Image Generation**, choose an OpenAI API key profile or a compatible local server and enter the ID of an image model. For ComfyUI, turn on **ComfyUI checkpoint workflow** and enter the file name of the checkpoint.
 2. Set size, quality, count and transparency, and choose **Save image settings**.
 3. In the chat, use **+ > Generate images** or ask for an image. Attached images serve as references. ComfyUI accepts one.
 

@@ -33,6 +33,7 @@ private:
 	Application& app;
 	ImVec2 windowSize;
 	SceneSettings settings;
+	double showFlySpeedUntil = 0;
 	SceneToolbar toolbar;
 	SceneGizmos gizmos;
 	SceneDisplay display{settings};

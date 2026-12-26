@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "EmberProtocol.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
@@ -22,6 +23,45 @@
 
 namespace
 {
+	void TestChatGPTProtocol()
+	{
+		using namespace Ember;
+		Profile profile;
+		profile.model = "gpt-test";
+		profile.stream = false;
+		profile.maxTokens = 500;
+		Request request;
+		request.input = "Inspect the scene";
+		request.tools.push_back({"inspect", "Read the scene", {{"type", "object"}}});
+		const auto keyed = Json::parse(Encode(profile, request));
+		if (keyed.at("stream") != false || keyed.at("input") != request.input || keyed.at("max_output_tokens") != 500 ||
+			keyed.at("tools").at(0).at("type") != "function") throw std::runtime_error("OpenAI API key request changed.");
+
+		profile.provider = Provider::ChatGPT;
+		profile.temperature = 1;
+		const auto plan = Json::parse(Encode(profile, request));
+		const auto& group = plan.at("tools").at(0);
+		if (plan.at("stream") != true || plan.at("store") != false || plan.contains("temperature") ||
+			plan.contains("max_output_tokens") || plan.at("input").at(0).at("content") != request.input ||
+			group.at("type") != "namespace" || group.at("tools").at(0).at("name") != "inspect" ||
+			GenerationPath(profile.provider) != "/v1/responses") throw std::runtime_error("Invalid ChatGPT plan request.");
+
+		Models models;
+		ReadModels(profile.provider, R"({"models":[{"visibility":"hide","slug":"private"},
+			{"visibility":"list","slug":"gpt-test","display_name":"Example","context_window":64000,
+			"supported_reasoning_levels":[{"effort":"high"}]},{"visibility":"list","slug":"a-second-model"}]})", models);
+		profile.models = std::make_shared<Models>(models);
+		if (models.size() != 2 || profile.ListedModels().front()->first != profile.model || models.at(profile.model).name != "Example" ||
+			models.at(profile.model).efforts != std::vector<std::string>{"high"}) throw std::runtime_error("Invalid ChatGPT model list.");
+
+		Result result;
+		Decoder decoder(profile, result, [](const auto&) {});
+		decoder.Feed("data: {\"type\":\"response.completed\",\"response\":{\"output\":[");
+		decoder.Feed(R"({"type":"function_call","namespace":"ember","name":"inspect","call_id":"c","arguments":"{}"}]}})");
+		decoder.Finish();
+		if (result.calls.size() != 1 || result.calls.front().name != "inspect") throw std::runtime_error("Missing ChatGPT action.");
+	}
+
 	void TestEmberDiscovery()
 	{
 		using namespace Ember;
@@ -781,6 +821,7 @@ void EmberEditorTest(Application& app, int frame)
 			editor.ai->GetApprovals().global == Policy::Automatic, "Failed to reset approvals");
 		printf("Ember approval defaults, overrides, persistence and reset passed\n");
 	}
+	TestChatGPTProtocol();
 	TestEmberDiscovery();
 	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)

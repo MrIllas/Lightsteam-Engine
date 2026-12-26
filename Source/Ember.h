@@ -20,8 +20,14 @@ namespace Ember
 		LMStudio,
 		LlamaCpp,
 		OpenCode,
-		Unsloth
+		Unsloth,
+		ChatGPT
 	};
+
+	inline bool UsesResponses(Provider provider)
+	{
+		return provider == Provider::OpenAI || provider == Provider::ChatGPT;
+	}
 	struct ProviderDetails
 	{
 		const char* name;
@@ -77,6 +83,7 @@ namespace Ember
 		unsigned inputs = 0;
 		bool effortUnsupported = false;
 		bool thinkingToggle = false;
+		size_t listOrder = 0; // ChatGPT orders its catalog by preference.
 		std::string Description(const std::string& id) const;
 	};
 	using Models = std::map<std::string, ModelInfo>;
@@ -98,6 +105,7 @@ namespace Ember
 		void RefreshEfforts(std::shared_ptr<const Models> catalog);
 		bool stream = true;
 		int timeout = 0; // Seconds. Zero disables the request deadline.
+		std::string chatGPTAccount; // Opaque local registration ID. Never a token.
 		bool hasKey = false; // Status only. Secrets never belong in profiles.
 		std::shared_ptr<const Models> models; // Last discovery for this profile, shared with the editor.
 		std::map<std::string, unsigned> inputOverrides;
@@ -107,6 +115,7 @@ namespace Ember
 		uint64_t ContextWindow() const; // Zero when unknown.
 		const ModelInfo& GetModelInfo() const;
 		const std::string& ModelName() const;
+		std::vector<const Models::value_type*> ListedModels() const;
 	};
 
 	// Missing counts are distinct from a reported zero. Cached and reasoning

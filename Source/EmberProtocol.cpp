@@ -16,12 +16,25 @@ namespace Ember
 		return it == models->end() ? unknown : it->second;
 	}
 
+	std::vector<const Models::value_type*> Profile::ListedModels() const
+	{
+		std::vector<const Models::value_type*> result;
+		if (!models) return result;
+		result.reserve(models->size());
+		for (const auto& entry : *models) result.push_back(&entry);
+		if (provider == Provider::ChatGPT)
+		{
+			std::ranges::sort(result, {}, [](const auto* entry) { return entry->second.listOrder; });
+		}
+		return result;
+	}
+
 	unsigned Profile::Inputs() const
 	{
 		if (inputOverrides.contains(model)) return inputOverrides.at(model);
 		if (GetModelInfo().inputs) return GetModelInfo().inputs;
 		if (provider == Provider::Anthropic && model.starts_with("claude-")) return Vision | Pdf;
-		if (provider == Provider::OpenAI && (model.starts_with("gpt-4o") || model.starts_with("gpt-4.1") || model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with("o3") || model.starts_with("o4"))) return Vision | Pdf;
+		if (UsesResponses(provider) && (model.starts_with("gpt-4o") || model.starts_with("gpt-4.1") || model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with("o3") || model.starts_with("o4"))) return Vision | Pdf;
 		return 0;
 	}
 
@@ -97,7 +110,7 @@ namespace Ember
 				return {"low", "medium", "high", "xhigh", "max"};
 			}
 		}
-		if (profile.provider == Provider::OpenAI)
+		if (UsesResponses(profile.provider))
 		{
 			if (id.starts_with("gpt-6.3-astra")) return {"low", "medium", "high", "xhigh", "max"};
 			if (id.starts_with("gpt-6")) return {"low", "medium", "high", "xhigh"};
@@ -179,6 +192,7 @@ namespace Ember
 		const auto& id = profile.model;
 		switch (profile.provider)
 		{
+			case Provider::ChatGPT: return false;
 			case Provider::OpenAI:
 				return id.starts_with("gpt-4") || id.starts_with("gpt-3.5") ||
 					(profile.reasoning == "none" && (id.starts_with("gpt-5.1") || id.starts_with("gpt-5.2") || id.starts_with("gpt-5.3") || id.starts_with("gpt-5.4")));
@@ -257,6 +271,12 @@ namespace Ember
 			const char* code;
 			const char* reason;
 		} reasons[] = {
+			{"subscription_sharing_user_not_eligible", "ChatGPT plan usage is unavailable for this account or workspace."},
+			{"subscription_sharing_usage_limit_exceeded", "ChatGPT limit reached. Open Manage usage to check your plan and app limits."},
+			{"subscription_sharing_usage_unavailable", "ChatGPT usage could not be checked. Try again later."},
+			{"subscription_sharing_unsupported_capability", "ChatGPT plan usage does not support this request option."},
+			{"subscription_sharing_route_not_supported", "ChatGPT plan usage does not support this endpoint."},
+			{"subscription_sharing_invalid_user", "Check the selected ChatGPT account and sign in again."},
 			{"unsupported_parameter", "This model does not support this parameter."},
 			{"unsupported_value", "This model does not support the supplied parameter value."},
 			{"invalid_value", "The provider rejected the supplied parameter value."},
@@ -342,11 +362,13 @@ namespace Ember
 		{
 			throw std::runtime_error(ProviderError(page, "The provider could not list models."));
 		}
-		const auto& data = page.at("data");
+		const bool plan = provider == Provider::ChatGPT;
+		const auto& data = page.at(plan ? "models" : "data");
 		if (!data.is_array()) throw std::runtime_error("Expected a list of models.");
 		for (const auto& entry : data)
 		{
-			auto id = entry.at("id").get<std::string>();
+			if (plan && Label(entry, "visibility") != "list") continue;
+			auto id = entry.at(plan ? "slug" : "id").get<std::string>();
 			if (id.empty() || id.find_first_of("\r\n\0", 0, 3) != std::string::npos) continue;
 			if (provider == Provider::OpenCode)
 			{
@@ -362,6 +384,7 @@ namespace Ember
 					task == "automatic-speech-recognition" || task == "audio-to-audio") continue;
 			}
 			auto& info = models.insert_or_assign(id, ModelInfo{}).first->second;
+			if (plan) info.listOrder = models.size();
 			info.name = Label(entry, "display_name");
 			if (info.name.empty()) info.name = Label(entry, "name");
 			info.revision = Label(entry, "revision");
@@ -423,6 +446,11 @@ namespace Ember
 					info.defaultEffort = Label(support.at("default"), "value");
 				}
 			}
+			else if (plan && entry.contains("supported_reasoning_levels"))
+			{
+				levels = &entry.at("supported_reasoning_levels");
+				info.defaultEffort = Label(entry, "default_reasoning_level");
+			}
 			else if (auto effort = entry.find("effort"); effort != entry.end() && effort->is_object())
 			{
 				info.defaultEffort = Label(*effort, "default_level");
@@ -432,8 +460,8 @@ namespace Ember
 			info.effortUnsupported = levels->empty() && !info.thinkingToggle;
 			for (const auto& level : *levels)
 			{
-				if (!level.is_string()) continue;
-				const auto& value = level.get_ref<const std::string&>();
+				if (!level.is_string() && !(plan && level.is_object())) continue;
+				const auto value = level.is_string() ? level.get<std::string>() : Label(level, "effort");
 				if (!value.empty() && value.size() <= 32 && value != "default" && value != "auto" &&
 					value.find_first_not_of("abcdefghijklmnopqrstuvwxyz_") == value.npos && !std::ranges::contains(info.efforts, value))
 				{
@@ -599,7 +627,7 @@ namespace Ember
 
 	std::string GenerationPath(Provider provider, OpenCodeRoute route)
 	{
-		if (provider == Provider::OpenAI) return "/v1/responses";
+		if (UsesResponses(provider)) return "/v1/responses";
 		if (provider == Provider::Anthropic) return "/v1/messages";
 		if (provider == Provider::DeepSeek) return "/chat/completions";
 		if (provider == Provider::OpenCode)
@@ -625,7 +653,13 @@ namespace Ember
 		auto profile = source;
 		if (request.omitEffort || profile.reasoning == "default") profile.reasoning.clear();
 		else if (profile.reasoning.empty()) profile.reasoning = request.automaticEffort;
-		const bool openAI = profile.provider == Provider::OpenAI;
+		const bool openAI = UsesResponses(profile.provider);
+		const bool plan = profile.provider == Provider::ChatGPT;
+		if (plan)
+		{
+			profile.stream = true;
+			profile.maxTokens = 0;
+		}
 		const bool claude = profile.provider == Provider::Anthropic;
 		Json body = {{"model", profile.model}, {"stream", profile.stream}};
 		if (profile.maxTokens > 0) body[openAI ? "max_output_tokens" : "max_tokens"] = profile.maxTokens;
@@ -687,6 +721,12 @@ namespace Ember
 			body["tools"].push_back(std::move(def));
 		}
 
+		if (plan && body.contains("tools"))
+		{
+			auto tools = std::move(body.at("tools"));
+			body["tools"] = Json::array({{{"type", "namespace"}, {"name", "ember"},
+				{"description", "Lightsteam editor actions"}, {"tools", std::move(tools)}}});
+		}
 		if (openAI) body["store"] = false;
 		if (!instructions.empty())
 		{
@@ -694,7 +734,7 @@ namespace Ember
 			else if (claude) body["system"] = instructions;
 			else body["messages"].push_back({{"role", "system"}, {"content", instructions}});
 		}
-		if (openAI && request.history.empty() && request.attachments.empty()) body["input"] = request.input;
+		if (openAI && !plan && request.history.empty() && request.attachments.empty()) body["input"] = request.input;
 		else
 		{
 			auto& messages = body[openAI ? "input" : "messages"];
@@ -744,7 +784,7 @@ namespace Ember
 
 	Decoder::Decoder(const Profile& profile, Result& result, std::function<void(const std::string&)> onText,
 		std::function<void(RequestPhase)> onActivity)
-		: provider(profile.provider), result(result), onText(std::move(onText)), onActivity(std::move(onActivity)), stream(profile.stream)
+		: provider(profile.provider), result(result), onText(std::move(onText)), onActivity(std::move(onActivity)), stream(profile.stream || profile.provider == Provider::ChatGPT)
 	{
 	}
 
@@ -781,7 +821,7 @@ namespace Ember
 			return;
 		}
 
-		const bool responses = provider == Provider::OpenAI;
+		const bool responses = UsesResponses(provider);
 		if (auto n = Count(u, responses ? "input_tokens" : "prompt_tokens")) totals.input = n;
 		if (auto n = Count(u, responses ? "output_tokens" : "completion_tokens")) totals.output = n;
 		if (auto n = Count(u, "prompt_cache_hit_tokens")) totals.cached = n;
@@ -826,7 +866,7 @@ namespace Ember
 	void Decoder::Consume(const Json& data)
 	{
 		const auto type = data.value("type", "");
-		if (provider == Provider::OpenAI && data.contains("response")) ReadUsage(data.at("response"));
+		if (UsesResponses(provider) && data.contains("response")) ReadUsage(data.at("response"));
 		if (type == "error" || type == "response.failed" || (data.contains("error") && !data.at("error").is_null()))
 		{
 			auto reason = ProviderError(data, "The provider reported a generation error without a recognized code.");
@@ -834,7 +874,7 @@ namespace Ember
 			if (EffortRejected(data)) throw RejectedEffort(reason);
 			throw std::runtime_error(reason);
 		}
-		if (provider == Provider::OpenAI)
+		if (UsesResponses(provider))
 		{
 			if (type == "response.output_item.added" && data.contains("item") && data.at("item").is_object())
 			{
@@ -1013,7 +1053,7 @@ namespace Ember
 		}
 		else if (value.empty() && !event.empty())
 		{
-			if (event == "[DONE]" && provider != Provider::OpenAI && provider != Provider::Anthropic)
+			if (event == "[DONE]" && !UsesResponses(provider) && provider != Provider::Anthropic)
 			{
 				complete = true;
 			}

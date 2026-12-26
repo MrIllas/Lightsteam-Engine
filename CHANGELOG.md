@@ -8,6 +8,7 @@ Work since December 2026. The engine reports version 0.4.0.
 
 ### Added
 
+- Ember can use your ChatGPT plan for eligible OpenAI requests. You can still use an API key.
 - Vulkan 1.3 renderer in place of OpenGL, with HLSL shaders and offline validation.
 - Shader and material properties, blend and depth states for each material, and directional, point and spot lights with linear lighting.
 - C# gameplay with its own API, script compiler and private .NET runtime.
@@ -16,6 +17,7 @@ Work since December 2026. The engine reports version 0.4.0.
 - Project Manager, Project Settings and game export.
 - Prefabs, project history and restoring deleted assets.
 - Scene grid, snapping, draw modes and gizmo settings, and gizmos drawn by scripts.
+- Hold the right mouse button and scroll to adjust the Scene camera's fly speed. The editor remembers it for each project.
 - Ember, the AI assistant, with approvals, window permissions, skills, background gameplay checks and usage tracking.
 - Evolve Ember window, where Ember practises to get better results from a model, as an editor module with its own `Evolve Ember` Library root.
 - Module-owned Library roots and per-folder access flags for the user and AI.

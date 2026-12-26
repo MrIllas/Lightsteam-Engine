@@ -11,12 +11,15 @@ These keyboard and mouse shortcuts move the Scene camera.
 | Hold right mouse button | Look around |
 | … with W, A, S, D (WASD) | Fly |
 | … with E, Q | Rise, descend |
-| … with Left Shift | Fly faster |
+| … with the mouse wheel | Scroll up to fly faster or down to fly slower |
+| … with Shift | Double your speed while held |
 | Alt + right mouse button | Orbit the selection |
 | Middle mouse button | Pan |
 | Wheel | Zoom |
 | F | Frame the selection |
 | G | Move the selected object to the camera. This changes the scene. |
+
+The Scene camera starts at 6 units per second. When you adjust the fly speed, the viewport briefly shows the new speed. The editor remembers it separately for each project.
 
 The cube in the top right shows the direction. Click an axis to look along it, drag the cube to orbit, or right-click it for a list of views. Click the cube or its label to switch between perspective and orthographic. Shift+click restores a three-quarter view. The lock stops rotation and keeps pan, zoom and framing.
 

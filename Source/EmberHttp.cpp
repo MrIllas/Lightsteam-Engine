@@ -105,6 +105,11 @@ namespace Ember
 		// but WinHTTP can still access both buffers until its final closing callback.
 		struct Transfer
 		{
+			~Transfer()
+			{
+				SecureZeroMemory(payload.data(), payload.size());
+				SecureZeroMemory(buffer, sizeof(buffer));
+			}
 			std::string payload;
 			char buffer[16384];
 			std::mutex mutex;
@@ -217,6 +222,15 @@ namespace Ember
 		SendRequest(origin, proxy, profile.timeout, std::move(headers), path, body, stop, status, consume, onSent);
 	}
 
+	std::string OpenAIForm(const std::string& path, const std::string& body, std::stop_token stop, unsigned& status)
+	{
+		const Origin origin{L"auth.openai.com", INTERNET_DEFAULT_HTTPS_PORT, true};
+		std::string data;
+		SendRequest(origin, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, 15, L"Content-Type: application/x-www-form-urlencoded\r\n",
+			path, body, stop, status, [&](std::string_view bytes) { data.append(bytes); });
+		return data;
+	}
+
 	std::string HttpDownload(const std::string& host, const std::string& path, std::stop_token stop)
 	{
 		const Origin origin{{host.begin(), host.end()}, INTERNET_DEFAULT_HTTPS_PORT, true};
@@ -287,6 +301,7 @@ namespace Ember
 			};
 			if (status < 200 || status >= 300)
 			{
+				if (origin.host == L"auth.openai.com") throw std::runtime_error("OpenAI authorization failed.");
 				const auto fallback = StatusReason(status);
 				if (status < 400) throw std::runtime_error(fallback);
 				// A missing, oversized or stalled error body must not hide the HTTP failure.

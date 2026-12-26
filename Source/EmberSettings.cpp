@@ -1,4 +1,5 @@
 #include "EmberSettings.h"
+#include <SDL3/SDL.h>
 #include "ModuleAI.h"
 #include "EmberProtocol.h"
 #include "EmberUsagePanel.h"
@@ -61,6 +62,7 @@ void EmberSettings::ClearInput()
 void EmberSettings::ResetConnection()
 {
 	if (test) test->Cancel();
+	if (login && !login->done && !signingOut) login->worker.request_stop();
 	test.reset();
 	planUsage.reset();
 	draft.models.reset();
@@ -73,6 +75,8 @@ void EmberSettings::Load(const Profile* profile)
 	ResetConnection();
 	ClearInput();
 	draft = profile ? *profile : Profile{};
+	accountsLoaded = false;
+	accountMessage.clear();
 	savedProfile = draft;
 	dirty = clearKey = false;
 	loaded = true;
@@ -163,7 +167,8 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		ImGui::EndDisabled();
 		if (ImGui::BeginPopupModal("Remove profile?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
-			ImGui::Text("Remove %s and its saved API key?", draft.name.c_str());
+			ImGui::Text("Remove %s and any saved API key?", draft.name.c_str());
+			if (draft.provider == Provider::ChatGPT) ImGui::TextUnformatted("Shared ChatGPT accounts stay signed in.");
 			if (ImGui::Button("Remove"))
 			{
 				error = ai.Remove(draft.id);
@@ -178,14 +183,18 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	Label("Profile name");
 	dirty |= ImGui::InputTextWithHint("##name", "Name this profile", &draft.name);
 	Label("Provider");
-	if (ImGui::BeginCombo("##provider", ProviderName(draft.provider)))
+	const auto current = draft.provider == Provider::ChatGPT ? Provider::OpenAI : draft.provider;
+	if (ImGui::BeginCombo("##provider", ProviderName(current)))
 	{
 		for (auto item : {Provider::OpenAI, Provider::Anthropic, Provider::DeepSeek, Provider::OpenCode,
 				 Provider::Ollama, Provider::LMStudio, Provider::LlamaCpp, Provider::Unsloth})
 		{
-			if (ImGui::Selectable(ProviderName(item), item == draft.provider) && draft.provider != item)
+			if (ImGui::Selectable(ProviderName(item), item == current) && current != item)
 			{
 				draft.provider = item;
+				draft.chatGPTAccount.clear();
+				accountsLoaded = false;
+				accountMessage.clear();
 				draft.endpoint = DefaultEndpoint(item);
 				draft.model.clear();
 				draft.reasoning.clear();
@@ -203,7 +212,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 	}
 }
 
-void EmberSettings::DrawConnection(ModuleAI& ai)
+void EmberSettings::DrawKey()
 {
 	if (Local(draft.provider))
 	{
@@ -243,6 +252,174 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		ResetConnection();
 	}
 	if (clearKey && !key[0]) Status("Saving will remove the previous key.", EditorTheme::Warning);
+}
+
+void EmberSettings::RefreshAccounts()
+{
+	accountsLoaded = true;
+	accounts.clear();
+	try
+	{
+		accounts = ChatGPT::Accounts();
+	}
+	catch (...)
+	{
+		accountMessage = "Could not read ChatGPT accounts for this Windows user.";
+	}
+}
+
+bool EmberSettings::DrawChatGPT(ModuleAI& ai)
+{
+	if (!accountsLoaded) RefreshAccounts();
+	ImGui::TextWrapped("Eligible requests use your ChatGPT plan or allowed credits. Ember never switches to API billing automatically.");
+	if (ImGui::TextLink("Manage usage")) SDL_OpenURL(GetProviderDetails(Provider::ChatGPT).manageUrl);
+
+	auto selected = [&]() { return std::ranges::find(accounts, draft.chatGPTAccount, &ChatGPT::Account::id); };
+	auto choose = [&](const std::string& id)
+	{
+		if (id == draft.chatGPTAccount) return;
+		ResetConnection();
+		draft.chatGPTAccount = id;
+		draft.model.clear();
+		draft.reasoning.clear();
+		draft.modelEfforts.clear();
+		draft.rejectedEfforts.clear();
+		draft.discoveryFailed = false;
+		accountMessage.clear();
+		dirty = true;
+	};
+	constexpr auto add = "Add a ChatGPT account";
+	if (!accounts.empty())
+	{
+		auto it = selected();
+		Label("ChatGPT account");
+		ImGui::BeginDisabled(bool(login));
+		if (ImGui::BeginCombo("##chatgptAccount", it == accounts.end() ? add : it->label.c_str()))
+		{
+			for (const auto& account : accounts)
+			{
+				if (ImGui::Selectable(account.label.c_str(), draft.chatGPTAccount == account.id))
+				{
+					choose(account.id);
+					if (account.enabled && ai.IsEnabled() && !test) test = ai.Test(draft);
+				}
+			}
+			if (ImGui::Selectable(add, draft.chatGPTAccount.empty())) choose({});
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+	}
+	const auto account = selected();
+	const bool signedIn = account != accounts.end() && account->signedIn;
+	const bool ready = signedIn && account->enabled;
+	if (login)
+	{
+		ImGui::TextDisabled("%s", signingOut ? "Signing out..." : "Finish signing in in your browser.");
+		if (!signingOut && ImGui::Button("Cancel sign-in")) login->worker.request_stop();
+		return false;
+	}
+	auto start = [&](bool logout)
+	{
+		ResetConnection();
+		signingOut = logout;
+		accountMessage.clear();
+		if (logout) ai.CancelChatGPT(draft.chatGPTAccount);
+		try
+		{
+			login = std::make_unique<ChatGPT::Login>(draft.chatGPTAccount, logout);
+		}
+		catch (...) { accountMessage = "Could not start the ChatGPT sign-in worker."; }
+	};
+	if (ready) ImGui::TextDisabled("Signed in with ChatGPT");
+	else if (signedIn) Status("Allow ChatGPT plan usage to continue.", EditorTheme::Warning);
+	ImGui::BeginDisabled(!ai.IsEnabled());
+	if (ImGui::Button(ready ? "Sign in again" : "Continue with ChatGPT")) start(false);
+	if (account == accounts.end() && !draft.chatGPTAccount.empty() && !login)
+	{
+		Status("This account is unavailable on this computer.", EditorTheme::Warning);
+		if (ImGui::Button("Use another account")) choose({});
+	}
+	ImGui::EndDisabled();
+	if (signedIn)
+	{
+		Beside("Sign out");
+		if (ImGui::Button("Sign out")) start(true);
+		ImGui::SetItemTooltip("Signs out all Lightsteam profiles using this account on this computer.");
+	}
+	Status(accountMessage, EditorTheme::Warning);
+	if (clearKey) Status("Saving will remove the previous key.", EditorTheme::Warning);
+	return ready && !login;
+}
+
+void EmberSettings::DrawConnection(ModuleAI& ai)
+{
+	if (login && login->done)
+	{
+		if (draft.provider == Provider::ChatGPT && !login->worker.get_stop_token().stop_requested())
+		{
+			if (!login->account.empty())
+			{
+				ResetConnection();
+				if (!signingOut && draft.chatGPTAccount != login->account)
+				{
+					draft.chatGPTAccount = login->account;
+					dirty = true;
+				}
+				if (login->welcome) ImGui::OpenPopup("Using your ChatGPT plan");
+				if (!signingOut && login->message.empty() && ai.IsEnabled()) test = ai.Test(draft);
+			}
+			accountMessage = login->message;
+		}
+		login.reset();
+		RefreshAccounts();
+	}
+	if (ImGui::BeginPopupModal("Using your ChatGPT plan", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::TextUnformatted("Eligible requests use your ChatGPT plan or allowed credits.");
+		ImGui::TextUnformatted("Manage your usage and app limits in ChatGPT settings.");
+		if (ImGui::Button("Got it")) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+	}
+	if (UsesResponses(draft.provider))
+	{
+		Label("Authentication");
+		int method = draft.provider == Provider::ChatGPT ? 1 : 0;
+		ImGui::BeginDisabled(bool(login));
+		if (ImGui::Combo("##authentication", &method, "API key\0ChatGPT plan\0"))
+		{
+			ResetConnection();
+			ClearInput();
+			draft.provider = method ? Provider::ChatGPT : Provider::OpenAI;
+			draft.chatGPTAccount = method ? savedProfile.chatGPTAccount : "";
+			draft.model.clear();
+			draft.reasoning.clear();
+			draft.modelEfforts.clear();
+			draft.rejectedEfforts.clear();
+			draft.discoveryFailed = false;
+			accountMessage.clear();
+			accountsLoaded = false;
+			if (method)
+			{
+				draft.stream = true;
+				draft.temperature = -1;
+				draft.maxTokens = 0;
+			}
+			else if (savedProfile.provider == Provider::OpenAI)
+			{
+				draft.model = savedProfile.model;
+				draft.stream = savedProfile.stream;
+				draft.maxTokens = savedProfile.maxTokens;
+				draft.temperature = savedProfile.temperature;
+			}
+			dirty = true;
+		}
+		ImGui::EndDisabled();
+	}
+	if (draft.provider == Provider::ChatGPT)
+	{
+		if (!DrawChatGPT(ai)) return;
+	}
+	else DrawKey();
 
 	if (test && test->Done())
 	{
@@ -250,6 +427,11 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		planUsage = result.planUsage;
 		failed = !result.error.empty();
 		auto catalog = failed ? nullptr : std::make_shared<Models>(result.models);
+		if (draft.provider == Provider::ChatGPT && catalog && !catalog->empty() && draft.model.empty())
+		{
+			draft.model = std::ranges::min_element(*catalog, {}, [](const auto& entry) { return entry.second.listOrder; })->first;
+			dirty = true;
+		}
 		draft.RefreshEfforts(catalog);
 		if (!key[0] && !clearKey) ai.RememberModels(draft, catalog);
 		connection = failed ? result.error : "Connected in " + std::to_string(result.elapsedMs) + " ms. Found " + std::to_string(result.models.size()) + (result.models.size() == 1 ? " model." : " models.");
@@ -333,8 +515,9 @@ void EmberSettings::DrawModel()
 		ImGui::SetNextItemWidth(-1);
 		ImGui::InputTextWithHint("##filter", "Search models", &filter, ImGuiInputTextFlags_EscapeClearsAll);
 		bool any = false;
-		for (const auto& [model, info] : *draft.models)
+		for (const auto* entry : draft.ListedModels())
 		{
+			const auto& [model, info] = *entry;
 			const auto& name = info.name.empty() ? model : info.name;
 			if (!filter.empty() && !ImStristr(model.c_str(), nullptr, filter.c_str(), nullptr) &&
 				!ImStristr(name.c_str(), nullptr, filter.c_str(), nullptr)) continue;
@@ -403,9 +586,12 @@ void EmberSettings::DrawAdvanced()
 		const auto reported = draft.GetModelInfo().contextWindow;
 		ImGui::SetItemTooltip("%s", reported ? ("Use 0 for the size reported by the provider (" + std::to_string(reported) + ").").c_str() : "The provider did not report a size. Enter the model's limit to see context percentages.");
 	}
-	Label("Maximum output tokens");
-	dirty |= ImGui::InputInt("##tokens", &draft.maxTokens, 0);
-	ImGui::SetItemTooltip("%s", draft.provider == Provider::Anthropic ? "Use 0 for 4096 tokens. Anthropic requires an output limit." : "Use 0 for the default output limit.");
+	if (draft.provider != Provider::ChatGPT)
+	{
+		Label("Maximum output tokens");
+		dirty |= ImGui::InputInt("##tokens", &draft.maxTokens, 0);
+		ImGui::SetItemTooltip("%s", draft.provider == Provider::Anthropic ? "Use 0 for 4096 tokens. Anthropic requires an output limit." : "Use 0 for the default output limit.");
+	}
 	if (!options.empty())
 	{
 		Label("Reasoning effort");
@@ -441,7 +627,7 @@ void EmberSettings::DrawAdvanced()
 		}
 	}
 	else draft.temperature = -1;
-	dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
+	if (draft.provider != Provider::ChatGPT) dirty |= ImGui::Checkbox("Stream responses", &draft.stream);
 	Label("Timeout (seconds)");
 	dirty |= ImGui::InputInt("##timeout", &draft.timeout, 0);
 	ImGui::SetItemTooltip("0 disables the timeout. Enter 1 to 3600 seconds to limit each request. You can always use Stop.");
@@ -756,7 +942,7 @@ void EmberSettings::Draw(ModuleAI& ai)
 		const auto it = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
 		if (it != ai.Profiles().end())
 		{
-			if (draft.provider == it->provider && draft.endpoint == it->endpoint)
+			if (draft.provider == it->provider && draft.endpoint == it->endpoint && draft.chatGPTAccount == it->chatGPTAccount)
 			{
 				if (draft.model == savedProfile.model) draft.model = it->model;
 				if (draft.modelEfforts == savedProfile.modelEfforts) draft.modelEfforts = it->modelEfforts;
@@ -764,7 +950,7 @@ void EmberSettings::Draw(ModuleAI& ai)
 				draft.discoveryFailed = it->discoveryFailed;
 			}
 			if (draft.temperature == savedProfile.temperature) draft.temperature = it->temperature;
-			if (!key[0] && !clearKey && draft.provider == it->provider && draft.endpoint == it->endpoint && !test)
+			if (!key[0] && !clearKey && draft.provider == it->provider && draft.endpoint == it->endpoint && draft.chatGPTAccount == it->chatGPTAccount && !test)
 			{
 				draft.models = it->models;
 				draft.RestoreEffort();
@@ -779,7 +965,7 @@ void EmberSettings::Draw(ModuleAI& ai)
 	DrawAdvanced();
 
 	ImGui::Spacing();
-	ImGui::BeginDisabled(!dirty);
+	ImGui::BeginDisabled(!dirty || bool(login));
 	if (ImGui::Button("Save profile"))
 	{
 		// The chat's context panel can change thresholds while this page holds a draft.
