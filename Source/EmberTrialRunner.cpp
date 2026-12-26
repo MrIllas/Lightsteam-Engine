@@ -141,23 +141,36 @@ namespace Ember
 		Remove(directory);
 	}
 
-	void TrialRunner::StagePreferences(const fs::path& target) const
+	Json TrialPreferences(Json data, const TrialSetup& setup)
 	{
-		fs::create_directory(target);
-		auto data = Json::parse(GameFiles::Read(setup.preferences / "ember.json"));
-		Json profiles = Json::array();
-		for (const auto& profile : data.at("profiles"))
+		// Preferences can change between tries, even in another editor. A profile ID
+		// survives a switch to API billing, so verify the selection before using it.
+		const auto& selected = setup.profile;
+		auto& profiles = data.at("profiles");
+		auto found = std::ranges::find_if(profiles, [&](const Json& item) { return item.at("id") == selected.id; });
+		if (found == profiles.end() || found->at("provider") != ProviderName(selected.provider) ||
+			found->at("model") != selected.model || found->at("endpoint") != selected.endpoint ||
+			found->value("chatGPTAccount", "") != selected.chatGPTAccount)
 		{
-			if (profile.at("id") == setup.profile) profiles.push_back(profile);
+			throw std::runtime_error("The practice model or connection changed. Start a new practice.");
 		}
-		if (profiles.empty()) throw std::runtime_error("The tuned profile no longer exists.");
-		SetSavedEffort(profiles.front(), setup.effort);
-		// API keys stay in Windows Credential Manager. Only their profile is copied.
-		data["profiles"] = std::move(profiles);
-		data["active"] = setup.profile;
+		auto profile = *found;
+		SetSavedEffort(profile, selected.reasoning);
+		// The hidden editor uses the same Windows account. Never copy credentials
+		// or advertise a dormant API key to a subscription run.
+		if (UsesPlan(selected.provider)) profile["hasKey"] = false;
+		profiles = Json::array({std::move(profile)});
+		data["active"] = selected.id;
 		data["enabled"] = true;
 		data["approvals"] = TrialApprovals(setup.approvals);
 		data.erase("images");
+		return data;
+	}
+
+	void TrialRunner::StagePreferences(const fs::path& target) const
+	{
+		fs::create_directory(target);
+		auto data = TrialPreferences(Json::parse(GameFiles::Read(setup.preferences / "ember.json")), setup);
 		GameFiles::Write(target / "ember.json", data.dump(2));
 		for (const char* file : {"ember-prices.json", "skills.json"})
 		{

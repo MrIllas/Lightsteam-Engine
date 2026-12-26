@@ -81,6 +81,20 @@ namespace
 		return it == ai.Profiles().end() ? nullptr : &*it;
 	}
 
+	std::string PracticePlans(const Profile* target, const Profile* coach)
+	{
+		const auto uses = [&](Provider provider)
+		{
+			return (target && target->provider == provider) || (coach && coach->provider == provider);
+		};
+		const bool chatGPT = uses(Provider::ChatGPT);
+		const bool claude = uses(Provider::ClaudeCode);
+		if (chatGPT && claude) return "ChatGPT and Claude Code";
+		if (chatGPT) return "ChatGPT";
+		if (claude) return "Claude Code";
+		return {};
+	}
+
 	std::string CurrentEffort(const Profile& profile, const std::optional<std::string>& chosen, bool automatic)
 	{
 		auto effort = chosen.value_or(profile.reasoning);
@@ -323,7 +337,10 @@ bool WindowEvolveEmber::DrawProfile(const char* label, std::string& id, std::opt
 	const auto* current = FindProfile(ai, id);
 	const auto describe = [](const Profile& item)
 	{
-		return item.name + " - " + (item.model.empty() ? "no model" : item.ModelName());
+		auto text = item.name + " - " + (item.model.empty() ? "no model" : item.ModelName());
+		if (UsesPlan(item.provider)) text += std::format(" ({} plan)", ProviderName(item.provider));
+		else if (PracticeUsesApi(&item)) text += " (API key)";
+		return text;
 	};
 	const auto text = current ? describe(*current) : std::string("Choose a profile");
 	bool changed = false;
@@ -480,11 +497,12 @@ void WindowEvolveEmber::DrawLimits()
 	const auto estimate = EstimatePractice(BuildOptions());
 	const auto* target = FindProfile(ai, profile);
 	const auto* coach = FindProfile(ai, judge);
-	const bool paid = (target && !Local(target->provider)) || (coach && !Local(coach->provider));
-	if (paid)
+	const bool api = PracticeUsesApi(target) || PracticeUsesApi(coach);
+	const auto plans = PracticePlans(target, coach);
+	if (api)
 	{
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
-		ImGui::InputFloat("Cost limit (USD, 0 for none)", &costLimit, 0, 0, "%.2f");
+		ImGui::InputFloat("API cost limit (USD, 0 for none)", &costLimit, 0, 0, "%.2f");
 		costLimit = std::clamp(costLimit, 0.f, 10000.f);
 	}
 	if (!estimate.runs)
@@ -492,11 +510,15 @@ void WindowEvolveEmber::DrawLimits()
 		return;
 	}
 	auto text = std::format("About {} runs and {} tokens including final review", estimate.runs, TokenCount(estimate.tokens));
-	if (estimate.cost)
+	if (api && !plans.empty())
+	{
+		text += ". The dollar limit covers only API requests with known prices";
+	}
+	else if (estimate.cost)
 	{
 		text += ", around " + FormatCost(*estimate.cost);
 	}
-	else if (paid)
+	else if (api)
 	{
 		text += ". The price of this model is unknown, so only the token limit applies";
 	}
@@ -540,11 +562,11 @@ EvolveEmberOptions WindowEvolveEmber::BuildOptions() const
 	{
 		options.judgeEffort = CurrentEffort(*coach, judgeEffort, false);
 	}
-	if ((target && !Local(target->provider)) || (coach && !Local(coach->provider)))
+	if (PracticeUsesApi(target) || PracticeUsesApi(coach))
 	{
 		options.costLimit = costLimit;
 	}
-	if (!target || Local(target->provider))
+	if (!PracticeUsesApi(target))
 	{
 		return options;
 	}
@@ -642,6 +664,12 @@ void WindowEvolveEmber::StartPractice()
 void WindowEvolveEmber::DrawStart()
 {
 	Colored(PrivacyWarning(), EditorTheme::Warning);
+	const auto plans = PracticePlans(FindProfile(ai, profile), FindProfile(ai, judge));
+	if (!plans.empty())
+	{
+		Wrapped("Starting practice authorizes background requests through " + plans +
+			" until practice ends or you stop it. Plan limits and any enabled usage credits apply, even when this window is closed.");
+	}
 	ImGui::BeginDisabled(!Chosen() || !ai.IsEnabled() || !FindProfile(ai, profile) || !FindProfile(ai, judge));
 	if (ImGui::Button("Start practice"))
 	{
@@ -656,6 +684,8 @@ void WindowEvolveEmber::DrawProgress()
 {
 	ImGui::SeparatorText("Practice");
 	Wrapped(evolveEmber.Status());
+	const auto plans = PracticePlans(&evolveEmber.Tuned(), &evolveEmber.Coach());
+	if (!plans.empty()) Wrapped("Requests count toward " + plans + " limits and may use enabled credits.");
 	const auto [finished, planned] = evolveEmber.Progress();
 	const auto label = std::format("{} of {} runs", finished, planned);
 	if (planned)
@@ -712,7 +742,7 @@ void WindowEvolveEmber::DrawResults()
 		{
 			evolveEmber.Regenerate();
 		}
-		ImGui::SetItemTooltip("Uses the scoring model and remaining practice budget. This can cost tokens.");
+		ImGui::SetItemTooltip("Uses %s and the remaining practice budget.", evolveEmber.Coach().name.c_str());
 		if (ImGui::CollapsingHeader("Final Evaluation", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			if (ImGui::BeginChild("##evaluation", {0, ImGui::GetFontSize() * 18}, ImGuiChildFlags_Borders))

@@ -10,6 +10,8 @@
 #include "EmberPracticeFiles.h"
 #include "EmberPracticePrompts.h"
 #include "EmberPracticeLog.h"
+#include "EmberClaudeCode.h"
+#include "EmberProtocol.h"
 #include "EmberScriptedModel.h"
 #include "EmberTrialRunner.h"
 #include "GameConfig.h"
@@ -454,7 +456,7 @@ namespace
 
 		// The next practice must not see any of this.
 		const auto& ai = *app.editor->ai;
-		const Ember::TrialRunner next({project, scene, ai.Preferences(), ai.Active()->id, ai.GetApprovals()});
+		const Ember::TrialRunner next({project, scene, ai.Preferences(), *ai.Active(), ai.GetApprovals()});
 		Ember::TrialRequest request;
 		request.task = {"look", "Look", "Look at the files.", Ember::TrialSource::Typed};
 		request.harness.toolGroups = {"assets"};
@@ -641,7 +643,7 @@ namespace
 			Ember::TrialRequest request;
 			request.task = {"manual-skill", "Manual skill", "Use @karpathy-guidelines and finish.", Ember::TrialSource::Typed};
 			request.harness.toolGroups = {"research"};
-			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile, ai.GetApprovals()});
 			const auto result = runner.Run(request, {});
 			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual skill done.",
 				("The @ mention practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
@@ -679,7 +681,7 @@ namespace
 			const auto profile = saveProfile("Skill automatic", model.Endpoint());
 			Ember::TrialRequest request;
 			request.task = {"automatic-skill", "Automatic skill", "Stress-test this design.", Ember::TrialSource::Typed};
-			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile, ai.GetApprovals()});
 			const auto result = runner.Run(request, {});
 			Check(result.status == Ember::TrialResult::Finished && result.answer == "Automatic skill done.",
 				("The Automatic skill practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
@@ -720,7 +722,7 @@ namespace
 			Ember::TrialRequest request;
 			request.task = {"manual-rejection", "Manual rejection", "Inspect the scene.", Ember::TrialSource::Typed};
 			request.harness.toolGroups = {"research"};
-			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile.id, ai.GetApprovals()});
+			const Ember::TrialRunner runner({project, scene, ai.Preferences(), profile, ai.GetApprovals()});
 			const auto result = runner.Run(request, {});
 			Check(result.status == Ember::TrialResult::Finished && result.answer == "Manual rejection done.",
 				("The Manual rejection practice failed: " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
@@ -732,6 +734,103 @@ namespace
 		setAutomatic("grilling", false);
 		setAutomatic("karpathy-guidelines", false);
 		puts("PASS skill loading: @ mentions, Automatic loading and Manual rejection");
+	}
+
+	// Exercise the real request and reply formats without reading a login or spending tokens.
+	Ember::Result PracticeReply(const Ember::Profile& profile, const Ember::Request& request, const Json& arguments)
+	{
+		using namespace Ember;
+		const auto& tool = request.tools.at(0);
+		Json usage{{"input_tokens", 13}, {"output_tokens", 7}};
+		Result result;
+		if (profile.provider == Provider::ChatGPT)
+		{
+			const auto body = Json::parse(Encode(profile, request));
+			const auto& group = body.at("tools").at(0);
+			Check(group.at("name") == "ember" && group.at("tools").at(0).at("name") == tool.name &&
+				body.at("stream") == true && body.at("store") == false, "Lost a ChatGPT practice tool.");
+			const Json call{{"type", "function_call"}, {"namespace", "ember"}, {"name", tool.name},
+				{"call_id", "practice"}, {"arguments", arguments.dump()}};
+			const Json event{{"type", "response.completed"}, {"response", {{"usage", usage}, {"output", Json::array({call})}}}};
+			Decoder decoder(profile, result, [](const auto&) {});
+			decoder.Feed("data: " + event.dump() + "\n\n");
+			decoder.Finish();
+		}
+		else
+		{
+			const auto input = Json::parse(ClaudeCode::Input(request));
+			const auto context = Json::parse(input.at("message").at("content").at(0).at("text").get<std::string>());
+			Check(context.at("editor_tools").at(0).at("name") == tool.name &&
+				context.at("input") == request.input, "Lost a Claude Code practice tool.");
+			const Json call{{"name", tool.name}, {"arguments_json", arguments.dump()}};
+			ClaudeCode::ReadResult({{"type", "result"}, {"subtype", "success"}, {"is_error", false}, {"usage", usage},
+				{"structured_output", {{"text", ""}, {"calls", Json::array({call})}}}}, request, result);
+		}
+		const auto measured = MeasureRequest(result, PracticeUsesApi(&profile));
+		Check(measured.total == 20 && !measured.cost && !measured.unpriced, "Incorrect plan accounting in practice.");
+		return result;
+	}
+
+	void TestPracticePlans(Application& app)
+	{
+		using namespace Ember;
+		const auto folder = app.editor->ai->Preferences() / "PracticePlanTest";
+		std::filesystem::create_directories(folder);
+		ModuleAI ai(&app, folder);
+		ai.Init();
+		for (auto provider : {Provider::ChatGPT, Provider::ClaudeCode})
+		{
+			Profile profile;
+			profile.provider = provider;
+			profile.name = ProviderName(provider);
+			profile.endpoint = DefaultEndpoint(provider);
+			profile.model = provider == Provider::ChatGPT ? "gpt-5.1" : "sonnet";
+			if (provider == Provider::ChatGPT) profile.chatGPTAccount = "practice-test";
+			Check(ai.Save(profile, {}, false).empty(), "Could not save subscription practice profile.");
+			profile.SetEffort("high");
+			TrialSetup setup{{}, {}, folder, profile, ai.GetApprovals()};
+			auto saved = Json::parse(GameFiles::Read(folder / "ember.json"));
+			auto& last = saved.at("profiles").back();
+			last["hasKey"] = true; // Simulate a dormant key without writing one.
+			const auto staged = TrialPreferences(saved, setup);
+			const auto& profiles = staged.at("profiles");
+			Check(profiles.size() == 1 && staged.at("active") == profile.id && profiles.front().at("hasKey") == false &&
+				profiles.front().at("reasoning") == "high" && profiles.front().value("chatGPTAccount", "") == profile.chatGPTAccount,
+				"The practice editor lost its plan, account or effort.");
+			const auto copy = folder / profile.model;
+			std::filesystem::create_directories(copy);
+			GameFiles::Write(copy / "ember.json", staged.dump());
+			ModuleAI hidden(&app, copy);
+			hidden.Init();
+			const auto* tuned = hidden.Active();
+			Check(tuned && tuned->provider == provider && !tuned->hasKey && tuned->reasoning == "high" &&
+				tuned->chatGPTAccount == profile.chatGPTAccount, "Cannot reload a practice plan in a hidden editor.");
+			last["provider"] = ProviderName(KeyProvider(provider));
+			bool refused = false;
+			try { TrialPreferences(saved, setup); }
+			catch (const std::runtime_error&) { refused = true; }
+			Check(refused, "A later practice run switched to API billing.");
+
+			PracticeReport report;
+			TrialTask task{"test", "Question", "Explain the hierarchy."};
+			report.tasks.push_back({task});
+			report.candidates.resize(1);
+			auto& run = report.candidates.front().runs[0].emplace_back();
+			run.result.status = TrialResult::Finished;
+			run.result.answer = "It shows the scene tree.";
+			run.evaluation = ReadJudgement(PracticeReply(*tuned, JudgeRequest(task, run.result),
+				{{"resultScore", 95}, {"aiScore", 90}, {"engineScore", nullptr}, {"resultReason", "Answered."},
+					{"aiReason", "Correct."}, {"engineReason", "No editor work."}, {"findings", Json::array()}}));
+			Check(run.Score() == 95, "Plan scoring failed.");
+			const auto suggestion = ReadSuggestion(PracticeReply(*tuned, SuggestionRequest(report, 0, 12000, {}),
+				{{"idea", "Include an overview."}, {"changes", {{"overview", true}}}}), report, 0);
+			Check(suggestion.harness.overview, "Plan suggestions failed.");
+			const auto review = ReadFinal(PracticeReply(*tuned, FinalRequest(report, 12000),
+				{{"improvements", "None"}, {"regressions", "None"}, {"resolved", "None"}, {"persistent", "None"},
+					{"ai", "Keep"}, {"engine", "Keep"}, {"verdict", "Keep Current."}}));
+			Check(review.contains("Keep Current."), "Plan final evaluation failed.");
+		}
+		puts("PASS ChatGPT and Claude Code practice profiles, billing, scoring, suggestions and final evaluation");
 	}
 
 	void TestPracticeRuns(Application& app, const TestEditor& editor)
@@ -757,7 +856,7 @@ namespace
 		Check(ai.SetPermissions(everything).empty(), "Cannot grant the practice permissions.");
 
 		const auto project = std::filesystem::current_path();
-		const Ember::TrialRunner runner({project, app.scene->CurrentPath(), ai.Preferences(), profile.id, ai.GetApprovals()});
+		const Ember::TrialRunner runner({project, app.scene->CurrentPath(), ai.Preferences(), profile, ai.GetApprovals()});
 		std::vector<Ember::TrialRequest> requests{ChatRequest(scene), ChatRequest(scene), ChatRequest(scene)};
 		requests[1].task.request = "Fail please.";
 		requests[1].task.selectedObject.clear();
@@ -835,6 +934,7 @@ void EmberTrialTest(Application& app, int frame)
 	}
 	Check(Drawn(WindowEvolveEmber::Title), "The Evolve Ember window did not draw its controls.");
 	puts("PASS Evolve Ember window registration, settings key and drawing");
+	TestPracticePlans(app);
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);
 	const auto showSaved = []

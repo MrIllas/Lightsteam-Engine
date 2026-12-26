@@ -8,13 +8,21 @@
 
 1. Choose the **Model to improve** and the **Model that suggests changes and scores results**. Set the **Effort** of each. This does not affect the chat.
 2. Choose requests: messages from your chats, your own text or the bundled Lightsteam tasks.
-3. Set **Tries per request**, **Changes to try**, the token limit and, for paid providers, a cost limit. The window shows an estimate.
+3. Set **Tries per request**, **Changes to try**, the token limit and, for API keys, the **API cost limit**. The window shows an estimate.
 4. Choose **Start practice**. You can keep working and close the window. **Stop** keeps the results so far.
 5. Read **Final Evaluation**, then review the results and choose **Apply** if you like the change. **Remove improvements** goes back to the original.
 
 A change applies to one model, in every project. It can affect Ember's guides, rules, advice for errors, final review, first choice of tools, project overview and the size of results. Your permissions, approvals and the safety rules cannot be changed this way.
 
 If the project has an `AGENTS.md`, review it in [Project Settings](Project-Settings.md#ember) before you start. Closing the editor ends the practice for good.
+
+## Use ChatGPT or Claude Code
+
+Sign in and save a [ChatGPT plan](Ember-Providers.md#use-a-chatgpt-plan) or [Claude Code](Ember-Providers.md#use-claude-code-with-your-claude-plan) profile. You can use either one for both roles or choose a different profile for each. For example, Claude Code can practise while ChatGPT scores the runs, suggests changes and writes the final evaluation.
+
+**Start practice** authorizes background requests using the selected profiles. Ember checks subscription sign-in before sending practice requests. A change to a selected model or connection stops practice. Start a new practice to use the new settings. Claude Code uses the account signed in on this PC.
+
+The token limit covers both roles. Subscription requests count against your plan and can use enabled credits. Ember never switches to a saved API key when a plan runs out. If you also select an API key profile, the dollar limit applies only to API requests with known prices.
 
 ## How practice works
 
@@ -75,7 +83,6 @@ Each run has a log beside its folder, such as `Current run 1 log.md`. It is save
 ## Cost and privacy
 
 - Practice counts in [project usage](Ember-Providers.md#project-usage). Ember reserves part of the limit for the final test and review. If the review fails, the budget runs out or you choose **Stop**, Ember saves an incomplete local summary. Stop cancels pending requests. Two runs at once can go slightly over it.
-- The cost limit needs a model with known prices. Otherwise only the token limit applies.
 - Chat messages, results and project files go to the providers of both models. Ember warns you when a chat used a different one.
 
 [Ember](Ember.md) · [Ember permissions and privacy](Ember-Permissions.md)

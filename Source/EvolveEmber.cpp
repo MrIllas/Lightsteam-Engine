@@ -47,6 +47,11 @@ namespace Ember
 		}
 	}
 
+	bool PracticeUsesApi(const Profile* profile)
+	{
+		return profile && !Local(profile->provider) && !UsesPlan(profile->provider);
+	}
+
 	PracticeEstimate EstimatePractice(const EvolveEmberOptions& options)
 	{
 		PracticeEstimate estimate;
@@ -100,13 +105,15 @@ namespace Ember
 		for (const auto* profile : {&*target, &*coach})
 		{
 			if (profile->model.empty()) return "Choose a model for the profile " + profile->name + ".";
-			if (!Local(profile->provider) && !UsesPlan(profile->provider) && !profile->hasKey) return "Add an API key to the profile " + profile->name + ".";
+			if (PracticeUsesApi(profile) && !profile->hasKey) return "Add an API key to the profile " + profile->name + ".";
 		}
 		if (!ai.skills.agents.empty() && !ai.skills.projectTrusted) return "Review AGENTS.md under Project Settings first.";
 		if (ai.skills.textOnly) return "Turn off Text only under Skills. Practice needs editor tools.";
 		options = std::move(next);
 		tuned = *target;
 		judge = *coach;
+		if (!PracticeUsesApi(&tuned)) options.costPerRun.reset();
+		if (!PracticeUsesApi(&tuned) && !PracticeUsesApi(&judge)) options.costLimit = 0;
 		if (options.effort) tuned.SetEffort(*options.effort);
 		if (options.judgeEffort) judge.SetEffort(*options.judgeEffort);
 		allowed = ai.GetPermissions();
@@ -116,7 +123,7 @@ namespace Ember
 			reserve = std::min(reserve, judge.ContextWindow());
 		}
 		reserveCost = 0;
-		if (const auto prices = ai.Prices(judge.provider); !Local(judge.provider) && prices && prices->contains(judge.model))
+		if (const auto prices = ai.Prices(judge.provider); PracticeUsesApi(&judge) && prices && prices->contains(judge.model))
 		{
 			const auto& rates = prices->at(judge.model).base;
 			reserveCost = (rates.input * (reserve - std::min<uint64_t>(reserve, 2048)) + rates.output * 2048) / 1e6;
@@ -143,19 +150,38 @@ namespace Ember
 		savedNotes.clear();
 		const auto* current = ai.FindHarness(tuned);
 		report.candidates.push_back({"Current harness", current ? *current : Harness{}});
-		setup = {project, scenePath, ai.Preferences(), tuned.id, ai.GetApprovals(), ai.skills.projectTrusted, tuned.reasoning};
+		setup = {project, scenePath, ai.Preferences(), tuned, ai.GetApprovals(), ai.skills.projectTrusted};
 		spent = measured = {};
 		measuredRuns = finishedRuns = suggestionsUsed = 0;
 		message.clear();
 		stopping = limited = shortened = false;
 		phase = Phase::Preparing;
-		preparation = std::async(std::launch::async, starter, setup);
+		runner = {};
+		// Check both roles before spending any tokens. A shared profile only needs one check.
+		if (UsesPlan(tuned.provider)) planChecks.emplace_back(tuned.name, ai.Test(tuned));
+		if (UsesPlan(judge.provider) && judge.id != tuned.id) planChecks.emplace_back(judge.name, ai.Test(judge));
 		return {};
+	}
+
+	bool EvolveEmber::ProfilesChanged() const
+	{
+		const auto& profiles = ai.Profiles();
+		for (const auto* selected : {&tuned, &judge})
+		{
+			const auto saved = std::ranges::find(profiles, selected->id, &Profile::id);
+			if (saved == profiles.end() || saved->provider != selected->provider || saved->model != selected->model ||
+				saved->endpoint != selected->endpoint || saved->chatGPTAccount != selected->chatGPTAccount)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	std::string EvolveEmber::TestHeldBack(size_t candidate)
 	{
 		if (phase != Phase::Finished || !runner) return "Start a new run first.";
+		if (ProfilesChanged()) return "A practice model or connection changed. Start a new practice.";
 		if (candidate >= report.candidates.size() || !report.candidates[candidate].practiced) return "Its practice did not finish.";
 		stopping = limited = shortened = false;
 		message.clear();
@@ -167,6 +193,7 @@ namespace Ember
 	{
 		if (!Running() || stopping || phase == Phase::Saving) return;
 		stopping = true;
+		for (auto& check : planChecks) check.second->Cancel();
 		waiting.clear();
 		unjudged.clear();
 		for (auto& work : working)
@@ -187,6 +214,7 @@ namespace Ember
 	void EvolveEmber::Shutdown()
 	{
 		Stop();
+		planChecks.clear();
 		if (preparation.valid()) preparation.wait();
 		for (auto& work : working)
 		{
@@ -215,7 +243,7 @@ namespace Ember
 		if (stopping && Running()) return "Stopping...";
 		switch (phase)
 		{
-			case Phase::Preparing: return "Copying the project...";
+			case Phase::Preparing: return planChecks.empty() ? "Copying the project..." : "Checking subscription sign-in...";
 			case Phase::Practicing:
 				return practicing ? std::format("Practising with suggestion {} of {}", suggestionsUsed, options.suggestions) : "Practising with the current harness";
 			case Phase::Suggesting: return std::format("Looking for improvement {} of {}", suggestionsUsed + 1, options.suggestions);
@@ -246,6 +274,55 @@ namespace Ember
 		return report.candidates[item.candidate].runs.at(item.task).at(item.run);
 	}
 
+	void EvolveEmber::Prepare()
+	{
+		if (!preparation.valid())
+		{
+			bool pending = false;
+			for (const auto& [name, job] : planChecks)
+			{
+				if (stopping) break;
+				if (!job->Done())
+				{
+					pending = true;
+					continue;
+				}
+				const auto& error = job->GetResult().error;
+				if (!error.empty())
+				{
+					message = "Check the connection for " + name + ". " + error;
+					Stop();
+					break;
+				}
+			}
+			if (pending && !stopping) return;
+			planChecks.clear();
+			if (stopping)
+			{
+				// No request ran. Leave the project free of empty practice reports.
+				if (message.empty()) message = "Stopped.";
+				stopping = false;
+				phase = Phase::Finished;
+				return;
+			}
+			preparation = std::async(std::launch::async, starter, setup);
+		}
+		if (!Ready(preparation)) return;
+		try
+		{
+			runner = preparation.get();
+		}
+		catch (const std::exception& e)
+		{
+			Finish(std::string("The project could not be copied. ") + e.what());
+			return;
+		}
+		phase = Phase::Practicing;
+		practicing = 0;
+		finishedRuns = 0;
+		if (!stopping) Queue(0, false); // Stop may come while the project is copied.
+	}
+
 	void EvolveEmber::Update()
 	{
 		if (!Running()) return;
@@ -260,6 +337,11 @@ namespace Ember
 			Stop();
 			message = "Stopped because Ember was disabled.";
 		}
+		if (!stopping && ProfilesChanged())
+		{
+			Stop();
+			message = "Stopped because a practice model or connection changed. Start a new practice.";
+		}
 		if (phase == Phase::Evaluating)
 		{
 			CollectFinal();
@@ -267,20 +349,8 @@ namespace Ember
 		}
 		if (phase == Phase::Preparing)
 		{
-			if (!Ready(preparation)) return;
-			try
-			{
-				runner = preparation.get();
-			}
-			catch (const std::exception& e)
-			{
-				Finish(std::string("The project could not be copied. ") + e.what());
-				return;
-			}
-			phase = Phase::Practicing;
-			practicing = 0;
-			finishedRuns = 0;
-			if (!stopping) Queue(0, false); // Stop may come while the project is copied.
+			Prepare();
+			if (phase != Phase::Practicing) return;
 		}
 		CollectWork();
 		CollectJudgements();
@@ -717,23 +787,28 @@ namespace Ember
 		{
 			return;
 		}
+		if (ProfilesChanged())
+		{
+			message = "A practice model or connection changed. Start a new practice.";
+			return;
+		}
 		Evaluate();
 	}
 
 	void EvolveEmber::Evaluate()
 	{
 		review.clear();
-		message = Conclusion();
+		message.clear();
 		if (limited || !measuredRuns || reserve < 4096 ||
 			(options.tokenLimit && spent.total + reserve > options.tokenLimit) ||
 			(options.costLimit > 0 && spent.cost.value_or(0) + reserveCost >= options.costLimit))
 		{
 			review = "**Incomplete** - Insufficient results or remaining budget for the final AI review.";
-			Finish(message);
+			Finish(Conclusion());
 			return;
 		}
 		auto profile = judge;
-		if (!profile.maxTokens || profile.maxTokens > 2048)
+		if (!UsesPlan(profile.provider) && (!profile.maxTokens || profile.maxTokens > 2048))
 		{
 			profile.maxTokens = 2048;
 		}
@@ -752,7 +827,7 @@ namespace Ember
 		spent.Add(JobUsage(job));
 		if (stopping)
 		{
-			Finish("Stopped.");
+			Finish(message.empty() ? "Stopped." : message);
 			return;
 		}
 		try

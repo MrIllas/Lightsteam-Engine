@@ -34,6 +34,7 @@ namespace Ember
 		std::optional<double> cost;
 	};
 	PracticeEstimate EstimatePractice(const EvolveEmberOptions& options);
+	bool PracticeUsesApi(const Profile* profile);
 
 	using PracticeRunner = std::function<TrialResult(TrialRequest, std::stop_token)>;
 	using PracticeStarter = std::function<PracticeRunner(const TrialSetup&)>; // Called on a worker thread.
@@ -140,6 +141,8 @@ namespace Ember
 		void Finish(const std::string& text);
 		Usage JobUsage(const Job& job) const;
 		bool Idle() const;
+		bool ProfilesChanged() const;
+		void Prepare();
 		size_t Capacity() const;
 		PracticeRun& RunOf(const Item& item);
 		std::string Conclusion() const;
@@ -156,6 +159,7 @@ namespace Ember
 		bool stopping = false;
 		bool limited = false; // The current phase cannot finish within the limits.
 		bool shortened = false; // Something was left out because of the limits.
+		std::vector<std::pair<std::string, Job>> planChecks;
 		std::future<PracticeRunner> preparation;
 		PracticeRunner runner;
 		std::deque<Item> waiting, unjudged;

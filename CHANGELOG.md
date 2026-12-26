@@ -8,6 +8,7 @@ Work since December 2026. The engine reports version 0.4.0.
 
 ### Added
 
+- Evolve Ember can practise, suggest changes and score results with ChatGPT and Claude Code profiles. It checks sign-in before practice and shows which requests use API billing.
 - Ember supports your Claude plan through the installed Claude Code client. Anthropic API keys remain available.
 - Ember can use your ChatGPT plan for eligible OpenAI requests. You can still use an API key.
 - Vulkan 1.3 renderer in place of OpenGL, with HLSL shaders and offline validation.

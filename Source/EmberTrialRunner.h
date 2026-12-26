@@ -12,10 +12,9 @@ namespace Ember
 		fs::path project; // The user's open project. Only read.
 		std::string scenePath; // Scene open in the editor.
 		fs::path preferences;
-		std::string profile; // Profile being tuned.
+		Profile profile; // Model, account and practice effort selected at Start.
 		Approvals approvals;
 		bool trustInstructions = false;
-		std::string effort; // Reasoning effort of the tuned model. Empty selects Automatic.
 	};
 
 	class TrialRunner
@@ -44,4 +43,5 @@ namespace Ember
 	// Everything inside the copy is allowed, except what the user denied and what reaches outside the copy.
 	bool DeniedInPractice(const Approvals& approvals, std::string_view key);
 	Json TrialApprovals(const Approvals& approvals);
+	Json TrialPreferences(Json data, const TrialSetup& setup);
 }
