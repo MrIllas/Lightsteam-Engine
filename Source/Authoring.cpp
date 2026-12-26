@@ -1,5 +1,7 @@
 #include "Globals.h"
 #include "Authoring.h"
+#include "InspectorPlay.h"
+#include "ProjectHistory.h"
 #include "EditorHierarchy.h"
 #include "PlayerAPI.h"
 #include "ComponentColliders.h"
@@ -384,6 +386,10 @@ namespace Authoring
 		}
 		return Done();
 	}
+	void Project::CheckField(const Json& shape, const Json& value, const Json& objects, const Json& types)
+	{
+		CheckValue(shape, value, objects, types, {});
+	}
 	Result Project::SetField(ModuleScene& scene, std::string id, std::string key, Json value)
 	{
 		if (!Main() || scene.Playing()) return GetMode();
@@ -547,7 +553,9 @@ namespace Authoring
 				std::erase_if(paths, [&](auto& p) { return std::find(settings.disabledScenes.begin(), settings.disabledScenes.end(), p) != settings.disabledScenes.end(); });
 				if (auto valid = Validate(Scripts::Snapshot(scene.Authored())); !valid.ok) return valid;
 				PlayerAPI::Configure(settings.game);
+				if (ProjectHistory::current) ProjectHistory::current->PlayBoundary(scene);
 				scene.Play(paths, dll);
+				scene.inspection = std::make_shared<InspectorPlay>(scene, *this);
 				break;
 			}
 			case Control::Stop: scene.Stop(); break;

@@ -34,6 +34,12 @@ public:
 	// Give this renderer the same private values as another one.
 	void CopyMaterial(ComponentMeshRenderer& source);
 	Debug_Normals Normals() const { return normals; }
+	void SetNormals(Debug_Normals mode, float magnitude)
+	{
+		normals = mode;
+		normalsMagnitude = magnitude;
+		SetNormalsString();
+	}
 
 	ResourceMesh* Resource() const { return resource; }
 	void SetResourceMesh(ResourceMesh* mesh);

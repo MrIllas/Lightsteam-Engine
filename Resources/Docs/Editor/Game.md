@@ -9,7 +9,7 @@
 | **Play** | Checks the scripts and runs a copy of the scene |
 | **Pause**, **Resume** | Freezes and continues the game |
 | **Tick** | Advances one step of 1/60 second while paused |
-| **Stop** | Returns to the scene as it was before Play |
+| **Stop** | Restores the original scene and applies any checked Inspector values |
 
 To pause only the simulation, set **World speed** to zero in [Project Settings > Time](Project-Settings.md#time). Input, menus and camera scripts can keep running. Editor **Pause** freezes both clocks. **Tick** advances both clocks and physics once, even at zero world speed.
 
@@ -19,7 +19,7 @@ Click inside Game to give it the keyboard and mouse. Keys pressed in another pan
 
 ## Changes during Play
 
-Stop discards every change to the running scene, including moved objects, edited materials and physics settings. Files that your scripts write to disk stay.
+By default, Stop discards changes to the running scene. Use [Keep on Stop](Inspector.md#keep-on-stop) on a node or component to carry its final values into the editable scene. These choices reset after each run. Files that your scripts write to disk stay.
 
 You can edit and compile scripts while the game runs. The new code applies on the next Play.
 

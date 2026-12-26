@@ -52,6 +52,7 @@ public:
 
 	static constexpr const char* shapes[] = {"FixedJoint", "HingeJoint", "SliderJoint", "DistanceJoint", "BallJoint"};
 	static bool IsShape(const std::string& name);
+	static JointSettings Initial(const std::string& shape);
 	// Adds the Transform, the Rigidbody and the joint group when they are missing.
 	static JointSettings& Add(GameObject* object, const std::string& shape);
 

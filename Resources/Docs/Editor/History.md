@@ -7,7 +7,8 @@
 **Ctrl+Z** undoes and **Ctrl+Y** redoes. The **Edit** menu names the next step, and **Undo / Redo** shows your place in the list. A drag counts as one step. A new edit after undo clears the steps you could redo.
 
 - Text fields and the [Code Editor](Code-Editor.md) have their own undo.
-- Stop Play before you undo changes to the project.
+- Stop Play before you undo changes to the project. All values brought back with [Keep on Stop](Inspector.md#keep-on-stop) undo together.
+- While editing a prefab, Undo and Redo apply to that prefab session. Return to the scene to use project history.
 - If a step belongs to another scene, the editor asks before it switches. Save the current scene first. Save again afterwards to keep the result on disk.
 
 The list holds 100 steps. Change it from 1 to 1,000 under **Configuration > Editor > Undo / Redo history length**.

@@ -4,10 +4,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ent
 
 ## [Unreleased]
 
-Work since December 2026. The engine reports version 0.4.0.
+Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- The Inspector has a searchable property grid for objects and Library assets. During Play, select **Keep on Stop** on a node or component to retain its final values in the scene.
 - Evolve Ember can practise, suggest changes and score results with ChatGPT and Claude Code profiles. It checks sign-in before practice and shows which requests use API billing.
 - Ember supports your Claude plan through the installed Claude Code client. Anthropic API keys remain available.
 - Ember can use your ChatGPT plan for eligible OpenAI requests. You can still use an API key.

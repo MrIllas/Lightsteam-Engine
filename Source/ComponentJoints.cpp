@@ -223,6 +223,8 @@ bool ComponentJoints::IsShape(const std::string& name)
 	return std::ranges::find(shapes, name) != std::end(shapes);
 }
 
+JointSettings ComponentJoints::Initial(const std::string& shape) { return Defaults(shape); }
+
 JointSettings& ComponentJoints::Add(GameObject* object, const std::string& shape)
 {
 	auto joint = Defaults(shape);

@@ -30,7 +30,9 @@ You can read, create, move and delete items in a folder when its permissions all
 
 ## Using assets
 
-Drag an asset onto a matching field in the [Inspector](Inspector.md). Drag a model or prefab into [Scene](Scene.md) to place it.
+Select an asset to see its details in the [Inspector](Inspector.md). Drag a 3D preview to rotate it, scroll to zoom and use **Reset view** to start over. Select several textures or materials to edit common settings. Double-click a file to open its editor where available.
+
+Drag an asset onto a matching field in the Inspector. Drag a model or prefab into [Scene](Scene.md) to place it.
 
 For normal maps and masks, right-click the texture and turn on **Linear data (normal maps, masks)**.
 

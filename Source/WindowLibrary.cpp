@@ -267,6 +267,7 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 	search.clear();
 	gridDirty = true;
 	ClearSelection();
+	inspectedFolder = folder.path;
 	box = {};
 	scrollToTop = true;
 	revealCurrent = true;

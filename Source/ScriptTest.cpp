@@ -1,4 +1,10 @@
 #include "Application.h"
+#include "InspectorPlay.h"
+#include "InspectorComponents.h"
+#include "ComponentColliders.h"
+#include "Primitives.h"
+#include "ProjectHistory.h"
+#include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
 #include "WindowProjectSettings.h"
 #include "ModuleEditor.h"
@@ -941,6 +947,28 @@ void ScriptTest(Application& app, int frame)
 	Expect(p.SetControl(scene, Control::Tick));
 	Expect(p.SetControl(scene, Control::Stop));
 	Require(before == p.Inspect(scene), "Script-free Play regression");
+	if (apiTest)
+	{
+		Expect(p.SetControl(scene, Control::Play));
+		auto* live = Scripts::Find(SceneProperties::Instance()->root, id);
+		auto* keep = InspectorPlay::Current(scene);
+		Require(keep && !keep->Any(), "Play must start without retention");
+		keep->Set(*live, NONE, "", true);
+		keep->Set(*live, CAMERA, "", false);
+		live->GetComponent(CAMERA)->active = false;
+		live->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 23;
+		live->name = "Kept";
+		Expect(p.SetControl(scene, Control::Stop));
+		Require(!scene.inspection && camera->name == "Kept" && camera->GetComponent(CAMERA)->active &&
+			camera->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 23, "Node keep with component exclusion");
+		Expect(p.SetControl(scene, Control::Play));
+		Require(!InspectorPlay::Current(scene)->Any(), "Retention leaked into another Play");
+		Scripts::Find(SceneProperties::Instance()->root, id)->name = "Ignored";
+		Expect(p.SetControl(scene, Control::Stop));
+		Require(camera->name == "Kept", "Unmarked changes escaped Play");
+		camera->name = "Probe";
+		camera->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 0;
+	}
 	auto api = p.GetApi();
 	Require(api.at("types").contains("Lightsteam.GameTime") && api.at("types").contains("Lightsteam.WorldTime") &&
 			!api.at("types").contains("Lightsteam.Time"), "Clock API discovery");
@@ -1080,8 +1108,26 @@ public class Motion : Behaviour {
 	Require(Scripts::messages.empty(), "Unexpected messages " + Scripts::messages.dump());
 	puts("PASS math, transforms, Game camera projection and player settings");
 	puts("PASS editor Play native X=3, Stop restored X=0");
-	auto saveCode = [&](std::string text)
+	if (apiTest)
 	{
+		Expect(p.SetControl(scene, Control::Play));
+		Expect(p.SetControl(scene, Control::Pause));
+		auto* running = Scripts::Find(SceneProperties::Instance()->root, id);
+		auto* session = InspectorPlay::Current(scene);
+		session->Set(*running, SCRIPT, key, true);
+		Scripts::Invoke({{"op", "editInspector"}, {"id", key}, {"field", "speed"}, {"type", "System.Single"}, {"value", 7}});
+		Require(p.Inspect(scene).at("live").at(key).at("values").at("speed") == 7, "Inspector live write");
+		Expect(p.SetControl(scene, Control::Tick));
+		Expect(p.SetControl(scene, Control::Stop));
+		auto* stored = Scripts::Find(scene.Authored(), id);
+		auto& entry = stored->GetComponent<ComponentScript>(SCRIPT)->entries.front();
+		Require(entry.fields.at("speed").at("value") == 7 && stored->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 0,
+				"Keep script fields without keeping simulated Transform");
+		Expect(p.SetField(scene, key, "speed", 3));
+		Require(original == p.Inspect(scene), "Keep touched unrelated script fields");
+		puts("PASS Inspector live field edits and selective Keep on Stop");
+	}
+	auto saveCode = [&](std::string text) {
 		Expect(p.Edit(path, p.Buffers().at(path).revision, text));
 		Expect(p.SaveAll());
 	};
@@ -1552,6 +1598,151 @@ void ScriptUI::TestInput()
 	io.AddMouseButtonEvent(0, down);
 	if (!down) click.clear();
 	down = !down;
+}
+
+void InspectorTest(Application& app, int frame)
+{
+	static Json before, after;
+	static std::string cubeId;
+	auto& scene = *app.scene;
+	auto& history = *ProjectHistory::current;
+	auto& library = history.library;
+	auto& project = GetProject();
+	auto& io = ImGui::GetIO();
+	auto selectAsset = [&](std::string path) {
+		library.selected = {std::move(path)};
+		++library.inspectionRevision;
+	};
+	if (frame == 3)
+	{
+		capture = true;
+		auto panel = [](const char* title) {
+			auto* window = ImGui::FindWindowByName(title);
+			Require(window && window->Active && window->DockNode, std::string("Missing default panel: ") + title);
+			return window;
+		};
+		auto* hierarchy = panel("Hierarchy");
+		auto* inspector = panel("Inspector");
+		auto* viewport = panel("Scene");
+		auto* chat = panel("Ember Chat");
+		auto* libraryPanel = panel("Library");
+		auto* console = panel("Console");
+		Require(hierarchy->Pos.x < inspector->Pos.x && inspector->Pos.x < viewport->Pos.x && viewport->Pos.x < chat->Pos.x &&
+					viewport->DockNode == panel("Game")->DockNode && viewport->DockTabIsVisible && chat->DockTabIsVisible &&
+					libraryPanel->Pos.y > hierarchy->Pos.y && libraryPanel->Pos.y == console->Pos.y && libraryPanel->Pos.x < console->Pos.x,
+				"Unexpected new project docking layout");
+		puts("PASS new project panel positions and visible tabs");
+		auto* cube = Primitives::Place(Primitives::shapes[0], scene.Authored());
+		Require(cube, "Missing Inspector primitive");
+		cubeId = cube->uuid;
+		cube->CreateComponent(RIGIDBODY);
+		ComponentColliders::Add(cube, "BoxCollider");
+		{
+			GameObject other("Target");
+			ComponentColliders::Add(&other, "SphereCollider");
+			ComponentColliders::Add(&other, "BoxCollider");
+			auto destination = ComponentColliders::Add(&other, "BoxCollider").instanceId;
+			auto source = cube->GetComponent<ComponentColliders>(COLLIDERS)->entries.back().instanceId;
+			Inspector::Section part{SCRIPT, "Example", "Example", {Json{{"instanceId", "old"}}}};
+			Inspector::Clip clip(part, *cube, {});
+			Json values = Json::array({cube->uuid, "old", source, "external"});
+			clip.Remap(values, other, "new");
+			Require(values == Json::array({other.uuid, "new", destination, "external"}),
+					"Pasted self and repeated collider references");
+			puts("PASS Inspector clipboard preserves external references and remaps self and repeated colliders");
+		}
+		auto* child = new GameObject("Child");
+		cube->AddChildren(child);
+		child->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 2;
+		ImGui::SetWindowFocus("Inspector");
+	}
+	if (frame == 7)
+	{
+		before = Scripts::Snapshot(scene.Authored());
+		Expect(project.SetControl(scene, Control::Play));
+		Expect(project.SetControl(scene, Control::Pause));
+		ImGui::SetWindowFocus("Hierarchy");
+	}
+	if (frame == 9)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiKey_A, true);
+	}
+	if (frame == 11)
+	{
+		io.AddKeyEvent(ImGuiKey_A, false);
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		auto selected = EditorHierarchy::Selection();
+		Require(selected.size() == before.size() - 1, "Play Ctrl+A missed collapsed objects");
+		for (auto* object : selected)
+			object->GetComponent<ComponentTransform>(TRANSFORM)->position.y = 5;
+		Require(controls.contains("KeepNode"), "Missing Keep on Stop");
+		click = "KeepNode";
+		down = true;
+	}
+	if (frame == 16)
+	{
+		auto* play = InspectorPlay::Current(scene);
+		for (auto* object : EditorHierarchy::Selection())
+		{
+			Require(play->Get(*object, NONE) == InspectorPlay::State::On, "Keep on Stop did not include every component");
+			object->name += " saved";
+		}
+		Expect(project.SetControl(scene, Control::Stop));
+		after = Scripts::Snapshot(scene.Authored());
+		for (auto& row : after)
+			if (row.contains("Parent_UUID"))
+				Require(row.at("Name").get<std::string>().ends_with(" saved") && row.at("Components").front().at("Position")[1] == 5,
+						"Missed kept node or transform");
+	}
+	if (frame == 19)
+	{
+		history.Request(0, false);
+		auto restored = Scripts::Snapshot(scene.Authored());
+		Require(restored == before,
+				"Keep must undo in one step. " + history.error + Json::diff(before, restored).dump().substr(0, 800));
+		history.Request(0, true);
+		Require(Scripts::Snapshot(scene.Authored()) == after, "Keep redo failed. " + history.error);
+		puts("PASS Inspector Ctrl+A in paused Play, Keep on Stop, one undo and redo");
+	}
+	if (frame == 21) selectAsset("Packages/Primitives/cube.fbx");
+	if (frame == 25)
+	{
+		Require(controls.erase("Preview3D"), "Model preview did not draw");
+		selectAsset("Packages/Primitives/Default.material");
+	}
+	if (frame == 29)
+	{
+		Require(controls.erase("Preview3D"), "Material sphere did not draw");
+		selectAsset("Assets/Scenes/Main.sc");
+	}
+	if (frame == 33)
+	{
+		Require(controls.erase("PreviewHierarchy"), "Scene preview did not draw");
+		capture = false;
+		puts("PASS Inspector model, material and scene preview frames");
+		Expect(project.SetControl(scene, Control::Play));
+		auto* cube = Scripts::Find(SceneProperties::Instance()->root, cubeId);
+		auto* play = InspectorPlay::Current(scene);
+		Require(!play->Any(), "Inspector options survived Stop");
+		auto& colliders = cube->GetComponent<ComponentColliders>(COLLIDERS)->entries;
+		play->Set(*cube, COLLIDERS, colliders[1].instanceId, true);
+		colliders[0].trigger = colliders[1].trigger = true;
+		play->Set(*cube, MESH_RENDERER, "", true);
+		auto material = cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetMaterial();
+		auto state = material->Overrides();
+		state.depthWrite = false;
+		material->SetOverrides(state);
+		Expect(project.SetControl(scene, Control::Stop));
+		cube = Scripts::Find(scene.Authored(), cubeId);
+		auto& saved = cube->GetComponent<ComponentColliders>(COLLIDERS)->entries;
+		Require(!saved[0].trigger && saved[1].trigger, "Wrong repeated collider kept");
+		auto* renderer = cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		Require(renderer->MaterialId() != Primitives::DefaultMaterial() && renderer->GetSharedMaterial() &&
+					renderer->GetSharedMaterial()->Overrides().depthWrite == false,
+				"Renderer did not keep a private material");
+		puts("PASS Inspector repeated components and private material on Stop");
+	}
 }
 
 void ScriptUiTest(Application& app, int frame)

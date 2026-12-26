@@ -1,5 +1,7 @@
 #pragma once
 #include <string>
+#include "JsonUtils.h"
+#include <vector>
 class GameObject;
 class ProjectFolder;
 class ModuleScene;
@@ -10,6 +12,13 @@ namespace PrefabEditor
 	void SaveAs(GameObject& object, ProjectFolder& folder);
 	void Drop(const char* item, GameObject* parent, const std::string& folder = {});
 	void Inspector(GameObject& object);
+	struct Inheritance
+	{
+		std::string root, path;
+		nlohmann::ordered_json source, local;
+	};
+	std::vector<Inheritance> Sources(GameObject& object);
+	bool Property(const std::vector<Inheritance>& sources, const std::vector<std::string>& keys, bool menu);
 	void Toolbar();
 	bool Finish(ModuleScene& scene);
 	void ScheduleRefresh();

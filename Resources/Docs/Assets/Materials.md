@@ -4,7 +4,7 @@ A material stores a [shader](Shaders.md) and the values of its properties. Choos
 
 ## Editing
 
-Select an object to edit its material in the Inspector. Changes show at once, can be undone and are saved with the project. They affect every object that uses the material. Materials in Packages are read-only.
+Select a material in the Library or expand **Mesh Renderer** on an object. Changes show at once, can be undone and are saved with the project. They affect every object that uses the material. Use **Make Unique** to give each selected renderer its own copy. The copy appears beside the original, or in Assets for a read-only package material.
 
 | Lightsteam/Lit property | Meaning |
 | --- | --- |
@@ -30,7 +30,7 @@ For transparency, such as glass, use Alpha blending, turn off depth writes and l
 
 ## Scripts
 
-`MeshRenderer.SharedMaterial` returns the assigned material. Editing it affects every object that uses it. `MeshRenderer.Material` makes a private copy the first time you read it. From then on, both properties return that copy on this renderer. Stop discards the changes made during Play.
+`MeshRenderer.SharedMaterial` returns the assigned material. Editing it affects every object that uses it. `MeshRenderer.Material` makes a private copy the first time you read it. From then on, both properties return that copy on this renderer. Inspector edits during Play use private copies. If you [keep the renderer](../Editor/Inspector.md#keep-on-stop), the editor saves changed material properties in a new material when you stop.
 
 To tint one object that uses Lightsteam/Lit, edit its private copy.
 

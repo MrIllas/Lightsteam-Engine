@@ -37,6 +37,7 @@ void EmberEditorTest(Application& app, int frame);
 void EmberTrialTest(Application& app, int frame);
 void HistoryTest(Application&);
 void HistoryKeyboardTest(Application&, int);
+void InspectorTest(Application& app, int frame);
 void ScriptUiTest(Application& app, int frame);
 bool ValidateCameraImages();
 void TestBuildWorkflow(Application& app, int frame);
@@ -79,6 +80,7 @@ static int RunEngine(int argc, char** argv)
 	const bool scripting = apiTest || (argc == 2 && !strcmp(argv[1], "--script-test"));
 	const bool scriptUi = argc == 2 && !strcmp(argv[1], "--script-ui-test");
 	const bool gizmos = argc == 2 && !strcmp(argv[1], "--gizmos-test");
+	const bool inspectorTest = argc == 2 && !strcmp(argv[1], "--inspector-test");
 	const bool historyTest = argc == 2 && !strcmp(argv[1], "--history-test");
 	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
 	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
@@ -92,11 +94,11 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
-	if (apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
+	if (inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
-		const std::string name = apiTest ? "Scripting" : primitives ? "Primitives"
+		const std::string name = inspectorTest ? "Inspector" : apiTest ? "Scripting" : primitives ? "Primitives"
 			: emberTest || trialTest								? "Ember"
 																	: "Gizmos";
 		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()), name);
@@ -117,7 +119,7 @@ static int RunEngine(int argc, char** argv)
 		Projects::PrepareEditor(fixture);
 		std::filesystem::current_path(fixture);
 	}
-	const bool smoke = historyTest || primitives || emberTest || trialTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+	const bool smoke = inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
 		const auto project = Projects::LaunchEditor();
@@ -148,7 +150,7 @@ static int RunEngine(int argc, char** argv)
 				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); },
 					nullptr, [](Application* app) -> Module* { return new ModuleEvolveEmber(app); });
 				app = owner.get();
-				if (emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
+				if (inspectorTest || emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
 				if (trial) app->editor->ai = std::make_unique<ModuleAI>(app, trial->Preferences());
 				if (trial || trialTest) Authoring::GetProject().Contain();
 				state = MAIN_START;
@@ -219,6 +221,7 @@ static int RunEngine(int argc, char** argv)
 				if (smoke)
 				{
 					if (++frames == 5 && !scriptUi) SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 960, 640);
+					if (inspectorTest) InspectorTest(*app, frames);
 					if (historyTest && frames == 3) HistoryTest(*app);
 					if (historyTest && frames > 3) HistoryKeyboardTest(*app, frames);
 					if (scripting) ScriptTest(*app, frames);
@@ -233,7 +236,7 @@ static int RunEngine(int argc, char** argv)
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);
 					if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
-					if (frames == (scriptUi ? 1200 : emberTest ? 166
+					if (frames == (inspectorTest ? 34 : scriptUi ? 1200 : emberTest ? 166
 															   : historyTest ? 45 : 20))
 					{
 						app->canQuit = nullptr;

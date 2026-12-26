@@ -16,7 +16,7 @@
 		<Vsync value="false" />
 	</Renderer3D>
 	<Editor>
-		<Configuration value="true" />
+		<Configuration value="false" />
 		<ProjectSettings value="false" />
 		<About value="false" />
 		<Console value="true" />
@@ -27,7 +27,7 @@
 		<Library value="true" />
 		<ColorMode value="3" />
 		<CodeEditor value="false" showWhitespace="false" />
-		<Ember value="false" />
+		<Ember value="true" />
 		<EvolveEmber value="false" />
 	</Editor>
 </config>

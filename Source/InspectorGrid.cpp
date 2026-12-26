@@ -1,0 +1,156 @@
+#include "InspectorGrid.h"
+#include "imgui.h"
+#include "imgui_internal.h"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+
+namespace Inspector
+{
+	bool Match(const std::string& text, const std::string& filter)
+	{
+		return filter.empty() || ImStristr(text.c_str(), nullptr, filter.c_str(), nullptr);
+	}
+
+	std::string Label(const std::string& key)
+	{
+		std::string name;
+		for (unsigned char c : key)
+		{
+			if (c == '_') c = ' ';
+			if (std::isupper(c) && !name.empty() && std::islower((unsigned char)name.back())) name += ' ';
+			name += char(name.empty() ? std::toupper(c) : c);
+		}
+		return name;
+	}
+
+	bool Toggle(const char* label, bool& value, bool mixed)
+	{
+		ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
+		if (mixed) value = false;
+		bool changed = ImGui::Checkbox(label, &value);
+		ImGui::PopItemFlag();
+		return changed;
+	}
+
+	Row::Row(const std::string& name, float& column, bool overridden, bool numeric)
+	{
+		ImGui::PushID(name.c_str());
+		const float width = ImGui::GetContentRegionAvail().x;
+		float x = (std::max)(16.f, width * std::clamp(column, .22f, .68f));
+		const float height = ImGui::GetFrameHeight();
+		auto p = ImGui::GetCursorScreenPos();
+		auto* draw = ImGui::GetWindowDrawList();
+		ImGui::InvisibleButton("##Label", {(std::max)(1.f, x - 4), height});
+		auto hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+		context = hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+		if (numeric && (hovered || ImGui::IsItemActive())) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+		if (numeric && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) drag = ImGui::GetIO().MouseDelta.x;
+		if (overridden) draw->AddRectFilled(p, {p.x + 3, p.y + height}, ImGui::GetColorU32(ImGuiCol_PlotHistogram));
+		const auto size = ImGui::CalcTextSize(name.c_str());
+		if (hovered && size.x > x - 12) ImGui::SetTooltip("%s", name.c_str());
+		draw->PushClipRect(p, {p.x + x - 4, p.y + height}, true);
+		draw->AddText({p.x + 7, p.y + (height - size.y) * .5f}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+		draw->PopClipRect();
+		draw->AddLine({p.x, p.y + height}, {p.x + width, p.y + height}, ImGui::GetColorU32(ImGuiCol_Border, .55f));
+		ImGui::SameLine(0, 0);
+		ImGui::InvisibleButton("##Divider", {7, height});
+		const bool resize = ImGui::IsItemActive() || ImGui::IsItemHovered();
+		if (resize) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+		if (ImGui::IsItemActive() && width > 1) column = std::clamp((ImGui::GetIO().MousePos.x - p.x) / width, .22f, .68f);
+		draw->AddLine({p.x + x, p.y}, {p.x + x, p.y + height},
+					  ImGui::GetColorU32(resize ? ImGuiCol_SeparatorActive : ImGuiCol_Border));
+		ImGui::SameLine(0, 1);
+		ImGui::PushItemWidth(-FLT_MIN);
+	}
+	Row::~Row()
+	{
+		ImGui::PopItemWidth();
+		ImGui::PopID();
+	}
+
+	bool Number(const std::vector<Json*>& cells, float delta, double lo, double hi, double step, const std::string& unit, bool integer)
+	{
+		auto& first = *cells.front();
+		bool mixed = std::ranges::any_of(cells, [&](auto* other) { return *other != first; });
+		auto before = first.get<double>();
+		double next = before;
+		auto fmt = std::string(integer ? "%.0f" : "%.3f") + unit;
+		auto& io = ImGui::GetIO();
+		const bool click = io.ConfigDragClickToInputText;
+		io.ConfigDragClickToInputText = true;
+		ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
+		const bool typing = ImGui::TempInputIsActive(ImGui::GetID("##Value"));
+		bool changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &next, float(step), &lo, &hi, fmt.c_str(),
+										 ImGuiSliderFlags_AlwaysClamp);
+		ImGui::PopItemFlag();
+		io.ConfigDragClickToInputText = click;
+		if (!changed && delta == 0) return false;
+		if (delta) next = before + delta * step;
+		if (!std::isfinite(next)) return false;
+		for (auto* cell : cells)
+		{
+			double n = std::clamp(typing ? next : cell->get<double>() + (next - before), lo, hi);
+			*cell = integer ? Json(std::llround(n)) : Json(n);
+		}
+		return true;
+	}
+
+	bool Vector(const std::vector<Json*>& values, const std::vector<std::string>& axes, float delta, bool integer, double minimum)
+	{
+		bool changed = false;
+		const float width = (ImGui::GetContentRegionAvail().x + 2) / axes.size() - 2;
+		const ImVec4 colors[] = {{.92f, .37f, .33f, 1}, {.29f, .74f, .43f, 1}, {.32f, .59f, .94f, 1}, {.68f, .57f, .86f, 1}};
+		for (size_t i = 0; i < axes.size(); ++i)
+		{
+			if (i) ImGui::SameLine(0, 2);
+			ImGui::PushID(int(i));
+			float d = delta;
+			const float label = ImGui::GetFontSize() + 1;
+			if (width > label + 24)
+			{
+				auto p = ImGui::GetCursorScreenPos();
+				ImGui::InvisibleButton("##Axis", {label - 2, ImGui::GetFrameHeight()});
+				ImGui::GetWindowDrawList()->AddText({p.x + 1, p.y + ImGui::GetStyle().FramePadding.y},
+													ImGui::GetColorU32(colors[i % 4]), axes[i].c_str());
+				if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+				if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) d = ImGui::GetIO().MouseDelta.x;
+				ImGui::SameLine(0, 2);
+				ImGui::SetNextItemWidth((std::max)(1.f, width - label));
+			}
+			else
+				ImGui::SetNextItemWidth((std::max)(1.f, width));
+			std::vector<Json*> cells;
+			for (auto* item : values)
+				cells.push_back(item->is_array() ? &item->at(i) : &item->at(axes[i]));
+			changed |= Number(cells, d, minimum, integer ? 2147483647. : 1.e30, integer ? 1 : .02, {}, integer);
+			ImGui::PopID();
+		}
+		return changed;
+	}
+
+	void Merge(Json& target, const Json& before, const Json& after)
+	{
+		if (before == after) return;
+		if (before.is_object() && after.is_object() && target.is_object())
+		{
+			for (auto& [key, value] : after.items())
+			{
+				if (before.contains(key) && target.contains(key))
+					Merge(target[key], before.at(key), value);
+				else
+					target[key] = value;
+			}
+			for (auto& [key, value] : before.items())
+				if (!after.contains(key)) target.erase(key);
+		}
+		else if (before.is_array() && after.is_array() && target.is_array() && before.size() == after.size() &&
+				 before.size() == target.size())
+		{
+			for (size_t i = 0; i < after.size(); ++i)
+				Merge(target[i], before.at(i), after.at(i));
+		}
+		else
+			target = after;
+	}
+} // namespace Inspector

@@ -1,3 +1,11 @@
+#include "InspectorGrid.h"
+#include "LibraryFiles.h"
+#include "ProjectFolder.h"
+#include "ProjectHistory.h"
+#include "ProjectCatalog.h"
+#include "ModuleScene.h"
+#include "WindowCodeEditor.h"
+#include "LSUUID.h"
 #include "MaterialEditor.h"
 #include "ComponentMeshRenderer.h"
 #include "EditorTheme.h"
@@ -24,7 +32,7 @@ namespace
 	}
 
 	// Returns the dropped asset when it has the right type.
-	template<class T> T* AcceptAsset()
+	template <class T> T* AcceptAsset()
 	{
 		T* result = nullptr;
 		if (!ImGui::BeginDragDropTarget()) return result;
@@ -52,81 +60,224 @@ namespace
 	{
 		return ImGui::SliderFloat(label, &value, property.minimum, property.maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 	}
+} // namespace
+
+void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved)
+{
+	if (auto current = renderer.GetSharedMaterial())
+	{
+		saved["Name"] = current->name;
+		saved["UUID"] = current->uuid;
+		if (saved == current->Save()) return;
+	}
+	Material copy;
+	copy.Load(saved);
+	MakeUnique(renderer, copy);
 }
 
-void MaterialEditor::Draw(ComponentMeshRenderer& renderer)
+void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material& source)
 {
-	ImGui::PushID("Material");
-	ImGui::SeparatorText("Material");
-	DrawSelector(renderer);
-
-	auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(renderer.MaterialId().c_str());
-	auto material = renderer.GetSharedMaterial();
-	if (!material)
+	auto* pool = ResourceProperties::Instance();
+	auto* asset = pool->Find<ResourceMaterial>(renderer.MaterialId().c_str());
+	const auto path = asset && asset->Editable() ? asset->GetAssetsFile() : "Assets/Default.material";
+	auto folderPath = path.substr(0, path.find_last_of('/'));
+	auto* folder = LibraryFiles::FindFolder(folderPath);
+	if (!folder || !folder->CanUserWrite()) throw std::runtime_error("Choose a writable project folder.");
+	auto name = asset ? asset->GetName() : source.name;
+	if (!LibraryFiles::ValidName(name)) name = "Material";
+	auto file = LibraryFiles::UniqueName(folderPath, name + ".material", false, {});
+	auto target = folderPath + "/" + file;
+	auto id = LS_UUID::Generate();
+	auto data = source.Save();
+	data["UUID"] = id;
+	data["Name"] = ProjectManager::GetFilename(file);
+	GameFiles::Write(Projects::FromUtf8(target), data.dump(4));
+	try
 	{
-		if (asset) ShowProblem(asset->Problem());
-		else if (!renderer.MaterialId().empty()) ShowProblem("Missing material: " + renderer.MaterialId());
-		else ImGui::TextWrapped("Select or drop a material.");
-		ImGui::PopID();
+		std::unique_ptr<ResourceMaterial> copy(
+			static_cast<ResourceMaterial*>(pool->CreateResource(target, RESOURCE_TYPE::MATERIAL, id)));
+		copy->SetVersion("1");
+		copy->ImportToProject();
+		if (!copy->Problem().empty()) throw std::runtime_error(copy->Problem());
+		copy->Save();
+		if (!ProjectManager::Exists(target + ".meta")) throw std::runtime_error("Cannot save material metadata.");
+		ProjectManager::FolderSystemUpdate(folder);
+		auto* item = folder->GetFile(target);
+		if (!item) throw std::runtime_error("Cannot index " + target);
+		item->resUuid = id;
+		item->hasMeta = true;
+		pool->resources.emplace(id, copy.release());
+		Resource::NotifyChanged();
+		pool->requestFullFolderFileCheck = true;
+		renderer.AssignMaterial(id);
+		if (ProjectHistory::current) ProjectHistory::current->Imported();
+	}
+	catch (...)
+	{
+		ProjectManager::RemoveFile(target);
+		ProjectManager::RemoveFile(target + ".meta");
+		throw;
+	}
+}
+
+void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column)
+{
+	std::vector<ResourceMaterial*> assets;
+	std::vector<std::shared_ptr<Material>> local;
+	for (auto* renderer : renderers)
+	{
+		if (playing)
+		{
+			if (auto m = renderer->GetSharedMaterial()) local.push_back(std::make_shared<Material>(*m));
+		}
+		else if (auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(renderer->MaterialId().c_str()))
+		{
+			if (std::ranges::find(assets, asset) == assets.end()) assets.push_back(asset);
+		}
+		else
+			return;
+	}
+	if (!playing)
+	{
+		if (filter.empty())
+		{
+			ImGui::TextDisabled("Shared material");
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Make Unique"))
+			{
+				for (auto* r : renderers)
+					if (auto original = r->GetSharedMaterial()) MakeUnique(*r, *original);
+				return;
+			}
+		}
+		Assets(assets, filter, column);
 		return;
 	}
-
-	const bool locked = asset && !asset->Editable();
-	if (locked) ImGui::TextWrapped("Materials in Packages are read-only. Create a material in Assets to change it.");
-	ImGui::BeginDisabled(locked);
-	bool changed = DrawShader(*material);
-	if (const auto problem = material->Problem(); !problem.empty()) ShowProblem(problem);
-	if (auto* shader = material->GetShader())
+	if (local.size() != renderers.size()) return;
+	// Reading a value must not create an instance or write a shared asset.
+	Properties(local, filter, column, false);
+	for (size_t i = 0; i < local.size(); ++i)
 	{
-		for (const auto& property : shader->Properties())
-		{
-			changed |= DrawProperty(*material, property);
-		}
-		changed |= DrawRenderState(*material);
+		auto& editedCopy = local[i];
+		if (editedCopy->Save() == renderers[i]->GetSharedMaterial()->Save()) continue;
+		auto instance = renderers[i]->GetMaterial();
+		auto id = instance->uuid, name = instance->name;
+		*instance = *editedCopy;
+		instance->uuid = id;
+		instance->name = name;
 	}
+}
+
+void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column)
+{
+	std::vector<std::shared_ptr<Material>> targets;
+	bool locked = ScriptUI::Scene().Playing();
+	for (auto* asset : assets)
+	{
+		auto material = asset->Get();
+		if (!material)
+		{
+			ShowProblem(asset->Problem());
+			return;
+		}
+		locked |= !asset->Editable();
+		targets.push_back(material);
+	}
+	if (locked) ImGui::TextDisabled("Read-only material");
+	ImGui::BeginDisabled(locked);
+	Properties(targets, filter, column, true);
 	ImGui::EndDisabled();
-	if (changed && asset) edited = asset->GetUUID();
+}
+
+void MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column,
+								bool shared)
+{
+	if (targets.empty()) return;
+	ImGui::PushID("Material values");
+	auto& first = *targets.front();
+	auto initial = first.Save();
+	if (Inspector::Match("Shader", filter))
+	{
+		Inspector::Row row("Shader", column);
+		if (DrawShader(first))
+			for (auto& m : targets)
+				if (m.get() != &first) m->SetShader(first.ShaderId());
+	}
+	if (const auto problem = first.Problem(); !problem.empty()) ShowProblem(problem);
+	if (auto* shader = first.GetShader())
+	{
+		bool same = std::ranges::all_of(targets, [&](auto& m) { return m->ShaderId() == first.ShaderId(); });
+		if (same)
+			for (const auto& property : shader->Properties())
+			{
+				if (!Inspector::Match(property.label, filter) && !Inspector::Match(property.name, filter)) continue;
+				auto before = first.Get(property.name).value_or(property.initial);
+				auto value = ShaderValues::Write(before);
+				bool mixed = std::ranges::any_of(
+					targets, [&](auto& m) { return ShaderValues::Write(m->Get(property.name).value_or(property.initial)) != value; });
+				Inspector::Row row(property.label + (mixed ? " (-)" : ""), column);
+				if (!DrawProperty(first, property)) continue;
+				for (auto& m : targets)
+				{
+					if (m.get() == &first) continue;
+					if (!first.Values().contains(property.name))
+						m->Reset(property.name);
+					else
+					{
+						auto target = ShaderValues::Write(m->Get(property.name).value_or(property.initial));
+						Inspector::Merge(target, value, ShaderValues::Write(*first.Get(property.name)));
+						m->Set(property.name, ShaderValues::Read(target));
+					}
+				}
+			}
+		else
+			ImGui::TextDisabled("Mixed shaders");
+		if (Inspector::Match("Blend Cull Depth write Render state", filter))
+		{
+			auto old = first.Overrides();
+			if (DrawRenderState(first, column))
+				for (auto& m : targets)
+				{
+					auto state = m->Overrides();
+					auto next = first.Overrides();
+					if (old.blend != next.blend) state.blend = next.blend;
+					if (old.cull != next.cull) state.cull = next.cull;
+					if (old.depthWrite != next.depthWrite) state.depthWrite = next.depthWrite;
+					m->SetOverrides(state);
+				}
+		}
+	}
+	if (shared && first.Save() != initial)
+		for (auto& m : targets)
+			edited[m->uuid] = m;
 	ImGui::PopID();
 }
 
 void MaterialEditor::StoreFinishedEdit()
 {
 	if (edited.empty() || ImGui::IsAnyItemActive()) return;
-	auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(edited.c_str());
-	edited.clear();
-	if (!asset) return;
-	try
+	for (auto& [id, material] : edited)
 	{
-		asset->Store();
-	}
-	catch (const std::exception& e)
-	{
-		LOG(LOG_TYPE::ERRO, "Could not save material '%s': %s", asset->GetName().c_str(), e.what());
-	}
-}
-
-void MaterialEditor::DrawSelector(ComponentMeshRenderer& renderer)
-{
-	auto* resources = ResourceProperties::Instance();
-	auto* current = resources->Find<ResourceMaterial>(renderer.MaterialId().c_str());
-	const auto preview = current ? current->GetName() : renderer.MaterialId().empty() ? "None" : "Missing";
-	if (ImGui::BeginCombo("Material", preview.c_str()))
-	{
-		if (ImGui::Selectable("None", renderer.MaterialId().empty())) renderer.AssignMaterial("");
-		for (auto* asset : resources->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
+		auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+		if (!asset || asset->Loaded() != material) continue;
+		try
 		{
-			if (ImGui::Selectable(AssetLabel(*asset).c_str(), asset == current)) renderer.AssignMaterial(asset->GetUUID());
+			asset->Store();
+			if (ProjectHistory::current) ProjectHistory::current->Imported();
 		}
-		ImGui::EndCombo();
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ERRO, "Could not save material: %s", e.what());
+		}
 	}
-	if (auto* dropped = AcceptAsset<ResourceMaterial>()) renderer.AssignMaterial(dropped->GetUUID());
+	edited.clear();
 }
 
 bool MaterialEditor::DrawShader(Material& material)
 {
 	bool changed = false;
 	auto* shader = material.GetShader();
-	if (ImGui::BeginCombo("Shader", shader ? shader->Name().c_str() : "Unavailable"))
+	if (ImGui::BeginCombo("##Shader", shader ? shader->Name().c_str() : "Unavailable"))
 	{
 		for (const auto& entry : ShaderManager::List())
 		{
@@ -149,7 +300,7 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 {
 	ImGui::PushID(property.name.c_str());
 	const auto stored = material.Get(property.name).value_or(property.initial);
-	const char* label = property.label.c_str();
+	const char* label = "##Property";
 	bool changed = false;
 	switch (property.type)
 	{
@@ -157,11 +308,11 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 			changed = DrawTexture(material, property);
 			break;
 		case PropertyType::Int:
-		case PropertyType::Toggle:
-		{
+		case PropertyType::Toggle: {
 			int value = int(ReadNumber(stored));
 			bool enabled = value != 0;
-			if (property.type == PropertyType::Int) changed = ImGui::DragInt(label, &value);
+			if (property.type == PropertyType::Int)
+				changed = ImGui::DragInt(label, &value);
 			else if (ImGui::Checkbox(label, &enabled))
 			{
 				value = enabled;
@@ -171,21 +322,21 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 			break;
 		}
 		case PropertyType::Color:
-		case PropertyType::Vector:
-		{
+		case PropertyType::Vector: {
 			auto value = std::get<float4>(stored);
 			if (property.type == PropertyType::Color)
 			{
 				changed = ImGui::ColorEdit4(label, value.ptr(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaPreviewHalf);
 			}
-			else changed = ImGui::DragFloat4(label, value.ptr(), 0.01f);
+			else
+				changed = ImGui::DragFloat4(label, value.ptr(), 0.01f);
 			if (changed) material.Set(property.name, value);
 			break;
 		}
-		default:
-		{
+		default: {
 			float value = ReadNumber(stored);
-			changed = property.type == PropertyType::Range ? DrawRange(value, label, property) : ImGui::DragFloat(label, &value, 0.01f);
+			changed =
+				property.type == PropertyType::Range ? DrawRange(value, label, property) : ImGui::DragFloat(label, &value, 0.01f);
 			if (changed) material.Set(property.name, value);
 			break;
 		}
@@ -213,7 +364,7 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 	const auto preview = current ? current->GetName() : builtin ? id : "Missing: " + id;
 
 	std::string selected;
-	if (ImGui::BeginCombo(property.label.c_str(), preview.c_str()))
+	if (ImGui::BeginCombo("##Texture", preview.c_str()))
 	{
 		for (const char* name : builtinTextures)
 		{
@@ -232,13 +383,13 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 	return true;
 }
 
-bool MaterialEditor::DrawRenderState(Material& material)
+bool MaterialEditor::DrawRenderState(Material& material, float& column)
 {
 	ImGui::PushID("State");
 	const auto state = material.State();
 	auto overrides = material.Overrides();
 	bool changed = false;
-	if (ImGui::BeginCombo("Blend", MaterialFormat::BlendName(state.blend)))
+	if (Inspector::Row row("Blend", column); ImGui::BeginCombo("##Blend", MaterialFormat::BlendName(state.blend)))
 	{
 		for (int i = 0; i <= int(Graphics::BlendMode::Multiply); ++i)
 		{
@@ -249,7 +400,7 @@ bool MaterialEditor::DrawRenderState(Material& material)
 		}
 		ImGui::EndCombo();
 	}
-	if (ImGui::BeginCombo("Cull", MaterialFormat::CullName(state.cull)))
+	if (Inspector::Row row("Cull", column); ImGui::BeginCombo("##Cull", MaterialFormat::CullName(state.cull)))
 	{
 		for (int i = 0; i <= int(Graphics::CullMode::Back); ++i)
 		{
@@ -261,7 +412,7 @@ bool MaterialEditor::DrawRenderState(Material& material)
 		ImGui::EndCombo();
 	}
 	bool depthWrite = state.depthWrite;
-	if (ImGui::Checkbox("Depth write", &depthWrite))
+	if (Inspector::Row row("Depth write", column); ImGui::Checkbox("##Depth write", &depthWrite))
 	{
 		overrides.depthWrite = depthWrite;
 		changed = true;

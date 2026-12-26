@@ -15,16 +15,6 @@ namespace ScriptUI
 	using namespace Authoring;
 	namespace
 	{
-		std::string DroppedAsset()
-		{
-			std::string path;
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (auto payload = ImGui::AcceptDragDropPayload("ScriptPath")) path = static_cast<const char*>(payload->Data);
-				ImGui::EndDragDropTarget();
-			}
-			return path;
-		}
 		void Options(const Json& shape, const Json& objects, std::map<std::string, std::string>& items)
 		{
 			auto kind = shape.value("kind", "");
@@ -100,7 +90,7 @@ namespace ScriptUI
 			if (kind == "collection")
 			{
 				auto count = value.is_array() ? value.size() : 0;
-				bool expanded = ImGui::TreeNode((std::string(label) + " [" + std::to_string(count) + "]###list").c_str());
+				bool expanded = ImGui::TreeNode("##list","%s[%zu]",label[0]=='#' ? "" : label,count);
 				ImGui::SameLine();
 				if (ImGui::SmallButton("+"))
 				{
@@ -169,6 +159,7 @@ namespace ScriptUI
 			else if (kind == "string")
 			{
 				std::string v = value.is_string() ? value.get<std::string>() : "";
+				ImGui::SetNextItemWidth((std::max)(40.f,ImGui::GetContentRegionAvail().x-ImGui::CalcTextSize("Null").x-24));
 				if (ImGui::InputText(label, &v))
 				{
 					value = v;
@@ -301,194 +292,8 @@ namespace ScriptUI
 			return changed;
 		}
 	}
-	void SharedFields(ModuleScene& scene, const std::vector<GameObject*>& objects)
+	bool Property(const Json& shape, Json& value, const Json& objects)
 	{
-		auto& project = GetProject();
-		auto data = project.Inspect(scene).at("objects");
-		auto scripts = [](GameObject* node) -> auto& { return node->GetComponent<ComponentScript>(SCRIPT)->entries; };
-		for (size_t i = 0; i < scripts(objects.front()).size(); ++i)
-		{
-			const auto& first = scripts(objects.front())[i];
-			auto matches = [&](GameObject* object)
-			{
-				auto& entries = scripts(object);
-				return entries.size() > i && entries[i].className == first.className && entries[i].assetId == first.assetId;
-			};
-			if (!std::ranges::all_of(objects, matches) || !project.Types().contains(first.className)) continue;
-			ImGui::PushID(int(i));
-			ImGui::SeparatorText(first.className.c_str());
-			bool enabled = first.enabled;
-			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, std::ranges::any_of(objects, [&](auto* o) { return scripts(o)[i].enabled != enabled; }));
-			if (ImGui::Checkbox("Enabled", &enabled))
-			{
-				for (auto* object : objects)
-				{
-					Report(project.ChangeScript(scene, scripts(object)[i].instanceId, enabled ? Change::Enable : Change::Disable));
-				}
-			}
-			ImGui::PopItemFlag();
-			for (auto& [key, field] : project.Types().at(first.className).at("fields").items())
-			{
-				if (field.at("hidden")) continue;
-				auto read = [&](GameObject* object)
-				{
-					auto& fields = scripts(object)[i].fields;
-					if (fields.contains(key) && fields.at(key).at("type") == field.at("type")) return fields.at(key).at("value");
-					return field.at("default");
-				};
-				auto value = read(objects.front());
-				const bool mixed = std::ranges::any_of(objects, [&](auto* o) { return read(o) != value; });
-				ImGui::PushID(key.c_str());
-				if (mixed) ImGui::TextDisabled("%s  -", key.c_str());
-				if (FieldControl(key.c_str(), field, value, data))
-				{
-					for (auto* object : objects)
-					{
-						Report(project.SetField(scene, scripts(object)[i].instanceId, key, value));
-					}
-				}
-				ImGui::PopID();
-			}
-			ImGui::PopID();
-		}
-	}
-
-	void Inspector(ModuleScene& scene, GameObject& go)
-	{
-		auto& p = GetProject();
-		static std::string selectAsset;
-		ImGui::SeparatorText("C# behaviours");
-		if (scene.Playing())
-		{
-			auto script = go.GetComponent<ComponentScript>(SCRIPT);
-			if (!script) return;
-			auto ids = Scripts::Json::array();
-			for (auto& entry : script->entries)
-			{
-				ids.push_back(entry.instanceId);
-			}
-			auto live = Scripts::Invoke({{"op", "inspect"}, {"ids", std::move(ids)}});
-			for (auto& e : script->entries)
-			{
-				if (live.contains(e.instanceId))
-				{
-					auto& item = live.at(e.instanceId);
-					ImGui::TextWrapped("%s  %s", e.className.c_str(), item.value("failed", false) ? "Faulted" : item.value("active", false) ? "Active"
-																																			: "Inactive");
-					for (auto& [key, v] : item.at("values").items())
-					{
-						ImGui::TextWrapped("%s = %s", key.c_str(), v.dump().c_str());
-					}
-				}
-			}
-			return;
-		}
-		if (ImGui::Button("Attach script or drop .cs here"))
-		{
-			selectAsset.clear();
-			ImGui::OpenPopup("Attach");
-		}
-		Mark("Attach");
-		auto drop = DroppedAsset();
-		if (!drop.empty())
-		{
-			selectAsset = drop;
-			ImGui::OpenPopup("Attach");
-		}
-		if (ImGui::BeginPopup("Attach"))
-		{
-			bool any = false;
-			for (auto& [name, info] : p.Types().items())
-			{
-				if (selectAsset.empty() || info.at("path") == selectAsset)
-				{
-					any = true;
-					if (ImGui::Selectable(name.c_str())) Report(p.Attach(scene, go.uuid, name));
-					Mark(name.c_str());
-				}
-			}
-			if (!any) ImGui::TextDisabled("Compile a concrete Behaviour first.");
-			if (ImGui::SmallButton("Compile Scripts")) Report(p.Compile());
-			ImGui::EndPopup();
-		}
-		if (ImGui::SmallButton("Duplicate hierarchy")) Report(p.Duplicate(scene, go.uuid));
-		auto component = go.GetComponent<ComponentScript>(SCRIPT);
-		if (!component) return;
-		auto objects = p.Inspect(scene).at("objects");
-		auto validation = p.Validate(objects);
-		if (!validation.ok) ImGui::TextWrapped("%s", validation.Message().c_str());
-		for (auto entry : std::vector<ScriptEntry>(component->entries))
-		{
-			auto id = entry.instanceId;
-			auto& name = entry.className;
-			ImGui::PushID(id.c_str());
-			bool exists = std::ranges::any_of(p.Buffers(), [&](auto& d) { return d.second.id == entry.assetId; }) && p.Types().contains(name) && p.Types().at(name).at("assetId") == entry.assetId;
-			if (ImGui::Checkbox("##enabled", &entry.enabled)) Report(p.ChangeScript(scene, id, entry.enabled ? Change::Enable : Change::Disable));
-			ImGui::SameLine();
-			bool expanded = ImGui::CollapsingHeader((exists ? name : "Missing Script: " + name).c_str(), ImGuiTreeNodeFlags_DefaultOpen);
-			if (expanded)
-			{
-				if (ImGui::SmallButton("Up")) Report(p.ChangeScript(scene, id, Change::Up));
-				ImGui::SameLine();
-				if (ImGui::SmallButton("Down")) Report(p.ChangeScript(scene, id, Change::Down));
-				ImGui::SameLine();
-				if (ImGui::SmallButton("Remove")) Report(p.ChangeScript(scene, id, Change::Remove));
-				ImGui::SameLine();
-				if (ImGui::SmallButton("Open"))
-				{
-					for (auto& [path, d] : p.Buffers())
-					{
-						if (d.id == entry.assetId) Open(path);
-					}
-				}
-				if (ImGui::BeginCombo("Reassign", name.c_str()))
-				{
-					for (auto& [type, info] : p.Types().items())
-					{
-						if (ImGui::Selectable(type.c_str())) Report(p.ChangeScript(scene, id, Change::Reassign, type));
-					}
-					ImGui::EndCombo();
-				}
-				if (!entry.fields.empty() && ImGui::BeginMenu("Reset override..."))
-				{
-					for (auto& [key, _] : entry.fields.items())
-					{
-						if (ImGui::MenuItem(key.c_str()))
-						{
-							Report(p.ResetField(scene, id, key));
-						}
-					}
-					ImGui::EndMenu();
-				}
-				if (exists)
-				{
-					for (auto& [key, f] : p.Types().at(name).at("fields").items())
-					{
-						if (f.at("hidden")) continue;
-						ImGui::PushID(key.c_str());
-						if (f.at("header") != "") ImGui::SeparatorText(f.value("header", "").c_str());
-						auto v = f.at("default");
-						if (entry.fields.contains(key))
-						{
-							auto& saved = entry.fields.at(key);
-							if (saved.at("type") == f.at("type")) v = saved.at("value");
-							else ImGui::TextWrapped("Saved %s differs. Editing replaces this override.", key.c_str());
-						}
-						try
-						{
-							if (FieldControl(key.c_str(), f, v, objects)) Report(p.SetField(scene, id, key, v));
-							Mark(key.c_str());
-							if (ImGui::IsItemHovered() && f.at("tooltip") != "") ImGui::SetTooltip("%s", f.value("tooltip", "").c_str());
-						}
-						catch (const std::exception& e)
-						{
-							ImGui::TextWrapped("%s", e.what());
-						}
-						ImGui::PopID();
-					}
-				}
-			}
-			ImGui::PopID();
-		}
+		return FieldControl("##Value", shape, value, objects);
 	}
 }

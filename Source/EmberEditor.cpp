@@ -6,6 +6,7 @@
 #include "JsonDocument.h"
 #include "WindowConsole.h"
 #include "WindowLibrary.h"
+#include "WindowInspector.h"
 #include "WindowProjectSettings.h"
 #include "Loggs.h"
 #include "SceneSettings.h"
@@ -1667,7 +1668,8 @@ struct EmberEditor
 		{
 			auto* target = step.args.contains("node") ? Object(scene.Authored(), GetField(step.args, "node")) : nullptr;
 			auto* selected = SceneProperties::Instance()->GetSelectedGO();
-			editing = !editor.history->Detached() && (!target || target == selected || op == "delete_node") &&
+			auto* inspector = dynamic_cast<WindowInspector*>(editor.PanelByTitle("Inspector"));
+			editing = !editor.history->Detached() && (!target || target == selected || (inspector && inspector->Inspects(target->uuid)) || op == "delete_node") &&
 				(active("Inspector") || active("Hierarchy") || Gizmos::CapturesMouse());
 			if (target)
 			{

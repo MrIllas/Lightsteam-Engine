@@ -392,6 +392,20 @@ struct EmberCapture
 			auto& code = *editor.eProps->codeEditor;
 			if (auto it = code.tabs.find(code.activePath); it != code.tabs.end()) inspect(it->second.editor.GetText());
 		}
+		else if (sources == Access::Inspector && userView)
+		{
+			auto& inspector = *static_cast<WindowInspector*>(target);
+			if (inspector.showingAssets)
+			{
+				if (!inspector.CanCapture()) throw std::runtime_error("The inspected asset is in a folder unavailable to Ember.");
+				sources |= Access::Library;
+				for (const auto& path : inspector.assets)
+				{
+					if (path.ends_with(".cs") || path.ends_with(".shader") || path.ends_with(".json") ||
+						path.ends_with(".txt") || path.ends_with(".md")) sources |= Access::Code;
+				}
+			}
+		}
 		else if (sources == Access::Library)
 		{
 			auto& vault = editor.ember->Vault();

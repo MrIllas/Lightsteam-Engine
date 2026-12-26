@@ -351,6 +351,21 @@
     <ClCompile Include="MaterialEditor.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="InspectorAssets.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorComponents.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorFields.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorGrid.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorPlay.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="WindowInspector.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -602,6 +617,15 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="ShaderFormat.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="InspectorComponents.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="InspectorGrid.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="InspectorPlay.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowInspector.h">

@@ -653,6 +653,25 @@ internal static partial class Session
 				Random.Reset();
 				Load((string)r["path"]);
 				break;
+			case "editInspector":
+			{
+				if (!editor)
+					throw new InvalidOperationException("Inspector writes require editor Play.");
+				var target = Live.Single(b => b.InstanceId == (string)r["id"]);
+				if (r["enabled"] != null)
+					target.on = (bool)r["enabled"];
+				else
+				{
+					var field = Fields.Of(target.GetType()).Single(f => f.Name == (string)r["field"]);
+					if (field.IsDefined(typeof(HideInInspectorAttribute)) || Fields.Name(field.FieldType) != (string)r["type"])
+						throw new InvalidDataException("The running field is hidden or has a different type.");
+					var value = Fields.Decode(r["value"], field.FieldType);
+					if (value == null && r["value"] != null)
+						throw new InvalidDataException("Invalid reference.");
+					field.SetValue(target, value);
+				}
+				return JsonValue.Create(true);
+			}
 			case "inspect":
 				var state = new JsonObject();
 				var selected = (r["ids"] as JsonArray)?.Select(id => (string)id).ToHashSet();

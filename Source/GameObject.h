@@ -20,8 +20,6 @@ public:
 	void Init();
 	void Update();
 
-	void UpdateComponentMenuGUI();
-
 	Component* CreateComponent(CO_TYPE type);
 	void DeleteComponent(CO_TYPE type);
 

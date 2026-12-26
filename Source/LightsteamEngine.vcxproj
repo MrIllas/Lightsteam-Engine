@@ -147,6 +147,14 @@
     <ClCompile Include="EditorHierarchy.cpp" />
     <ClCompile Include="WindowHierarchy.cpp" />
     <ClCompile Include="WindowInspector.cpp" />
+    <ClCompile Include="InspectorPlay.cpp" />
+    <ClInclude Include="InspectorPlay.h" />
+    <ClInclude Include="InspectorGrid.h" />
+    <ClCompile Include="InspectorGrid.cpp" />
+    <ClInclude Include="InspectorComponents.h" />
+    <ClCompile Include="InspectorComponents.cpp" />
+    <ClCompile Include="InspectorFields.cpp" />
+    <ClCompile Include="InspectorAssets.cpp" />
     <ClCompile Include="MaterialEditor.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />

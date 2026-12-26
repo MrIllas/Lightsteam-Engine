@@ -52,6 +52,7 @@ namespace
 
 		int width = ilGetInteger(IL_IMAGE_WIDTH);
 		int height = ilGetInteger(IL_IMAGE_HEIGHT);
+		int originalWidth = width, originalHeight = height;
 		if (width <= 0 || height <= 0) return {};
 		const int longest = std::max(width, height);
 		if (longest > previewSize)
@@ -61,7 +62,7 @@ namespace
 			iluImageParameter(ILU_FILTER, ILU_BILINEAR);
 			if (!iluScale(width, height, 1)) return {};
 		}
-		return {Graphics::CreateTexture(width, height, ilGetData()), width, height};
+		return {Graphics::CreateTexture(width, height, ilGetData()), width, height, false, originalWidth, originalHeight};
 	}
 }
 

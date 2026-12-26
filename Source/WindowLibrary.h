@@ -21,7 +21,9 @@ struct ProjectItem;
 class WindowLibrary : public Window
 {
 	friend class ProjectHistory;
+	friend class WindowInspector;
 	friend void HistoryTest(Application&);
+	friend void InspectorTest(Application&, int);
 	friend void HistoryKeyboardTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
@@ -160,6 +162,8 @@ private:
 	uint64_t scriptVersion = 0;
 	std::vector<std::string> scannedScripts;
 	std::set<std::string> selected;
+	uint64_t inspectionRevision = 0;
+	std::string inspectedMesh, inspectedFolder;
 	std::string anchor;
 	bool scrollToTop = false;
 	bool revealCurrent = false;

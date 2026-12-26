@@ -1,6 +1,7 @@
 #include "PrefabEditor.h"
 #include "Prefabs.h"
 #include "GameObject.h"
+#include "ComponentTransform.h"
 #include "ModuleScene.h"
 #include "ModuleEditor.h"
 #include "ModuleResources.h"
@@ -32,6 +33,8 @@ namespace PrefabEditor
 		{
 			std::string asset, path, selection, original;
 			Json scene, saved;
+			std::vector<Json> undo;
+			size_t cursor = 0;
 		} edit;
 		struct SaveDialog
 		{
@@ -155,7 +158,20 @@ namespace PrefabEditor
 			object->prefab["Asset"] = file->resUuid;
 		}
 
-		void Apply(ModuleScene& scene, const std::string& root)
+		void Transfer(Json& from, Json& to, const std::vector<std::string>& keys)
+		{
+			auto* src = &from;
+			auto* dst = &to;
+			for (size_t i = 0; i + 1 < keys.size(); ++i)
+			{
+				src = &src->at(keys[i]);
+				dst = &dst->at(keys[i]);
+			}
+			if (src->contains(keys.back())) (*dst)[keys.back()] = src->at(keys.back());
+			else dst->erase(keys.back());
+		}
+
+		void Apply(ModuleScene& scene, const std::string& root, const std::vector<std::string>& keys = {})
 		{
 			auto object = Scripts::Find(scene.Authored(), root);
 			Check(object && !object->prefab.is_null(), "Missing instance.");
@@ -165,10 +181,24 @@ namespace PrefabEditor
 			auto previous = GameFiles::Read(Writable(path));
 			Check(Prefabs::Resolve(id) == object->prefab.at("Base"), "The prefab changed on disk. Refresh the instance before applying.");
 			auto local = Scripts::Snapshot(object);
+			if (!keys.empty())
+			{
+				auto base = Prefabs::Properties(Prefabs::Baseline(local.at(0)));
+				auto properties = Prefabs::Properties(local);
+				Transfer(properties,base,keys);
+				if (keys.back() == "Mesh Uuid")
+				{
+					auto model = keys;
+					model.back() = "Model Uuid";
+					Transfer(properties,base,model);
+				}
+				base.at(root)["Prefab"] = local.at(0).at("Prefab");
+				local = Prefabs::Hierarchy(std::move(base),root);
+			}
 			auto source = Prefabs::SourceFor(local);
 			Verify(id, source);
 			Write(path, source, previous);
-			object->prefab = local.at(0).at("Prefab");
+			if (keys.empty()) object->prefab = local.at(0).at("Prefab");
 			Refresh(scene);
 		}
 
@@ -247,16 +277,13 @@ namespace PrefabEditor
 			{
 				Json overrides = Prefabs::Properties(local);
 				Json base = Prefabs::Properties(source);
-				auto* current = &overrides;
-				auto* original = &base;
-				for (size_t i = 0; i + 1 < keys.size(); ++i)
+				Transfer(base,overrides,keys);
+				if (keys.back() == "Mesh Uuid")
 				{
-					current = &current->at(keys[i]);
-					original = &original->at(keys[i]);
+					auto model = keys;
+					model.back() = "Model Uuid";
+					Transfer(base,overrides,model);
 				}
-				auto& key = keys.back();
-				if (original->contains(key)) (*current)[key] = original->at(key);
-				else current->erase(key);
 				source = Prefabs::Hierarchy(std::move(overrides), root);
 			}
 			Prefabs::Replace(rows, root, source);
@@ -352,6 +379,7 @@ namespace PrefabEditor
 			Restore(scene, rows, source.at(0).at("UUID"));
 			scene.editingPrefab = true;
 			edit = std::move(previous);
+			edit.undo.push_back(Scripts::Snapshot(scene.Authored()));
 		};
 	}
 
@@ -390,6 +418,55 @@ namespace PrefabEditor
 			parent->AddChildren(object.release());
 			EditorHierarchy::Assign(parent->children.back(), folder);
 		};
+	}
+
+	std::vector<Inheritance> Sources(GameObject& object)
+	{
+		std::vector<Inheritance> result;
+		for (auto* p = &object; p; p = p->parent)
+		{
+			if (p->prefab.is_null() || p->prefab.contains("Missing")) continue;
+			try
+			{
+				auto base = Prefabs::Properties(Prefabs::Baseline(p->Save()));
+				if (!base.contains(object.uuid)) continue;
+				auto local = Prefabs::Properties(Json::array({object.Save()}));
+				result.push_back({p->uuid, SourcePath(p->prefab.at("Asset")), std::move(base), std::move(local)});
+			}
+			catch (const std::exception&) {} // The prefab section reports broken links.
+		}
+		return result;
+	}
+
+	bool Property(const std::vector<Inheritance>& sources, const std::vector<std::string>& keys, bool menu)
+	{
+		if (keys.empty()) return false;
+		bool changed = false;
+		for (auto& level : sources)
+		{
+			auto* base = &level.source;
+			auto* local = &level.local;
+			for (size_t i = 0; i + 1 < keys.size(); ++i)
+			{
+				if (!base->contains(keys[i]) || !local->contains(keys[i])) { base = nullptr; break; }
+				base = &base->at(keys[i]);
+				local = &local->at(keys[i]);
+			}
+			if (!base) continue;
+			auto& key = keys.back();
+			if (base->contains(key) == local->contains(key) && (!base->contains(key) || base->at(key) == local->at(key))) continue;
+			changed = true;
+			if (!menu) continue;
+			ImGui::PushID(level.root.c_str());
+			ImGui::SeparatorText(level.path.c_str());
+			auto inherited = base->contains(key) ? base->at(key).dump() : "Default";
+			if (base->contains(key) && base->at(key).contains("value")) inherited = base->at(key).at("value").dump();
+			ImGui::TextWrapped("Inherited: %.180s",inherited.c_str());
+			if (ImGui::MenuItem("Revert override")) pending = [root=level.root,keys](ModuleScene& scene) { Revert(scene,root,keys); };
+			if (ImGui::MenuItem("Apply property to source")) pending = [root=level.root,keys](ModuleScene& scene) { Apply(scene,root,keys); };
+			ImGui::PopID();
+		}
+		return changed;
 	}
 
 	void Inspector(GameObject& object)
@@ -463,6 +540,24 @@ namespace PrefabEditor
 		if (ImGui::Button("Back")) ImGui::OpenPopup("Return to scene");
 		ImGui::SameLine();
 		if (ImGui::Button("Save")) pending = Save;
+		auto& io = ImGui::GetIO();
+		const bool keyboard = io.KeyCtrl && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+		auto travel = [&](int direction, const char* label, ImGuiKey key, bool available)
+		{
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!available);
+			if (available && (ImGui::Button(label) || (keyboard && ImGui::IsKeyPressed(key,false))))
+				pending = [direction](ModuleScene& scene)
+				{
+					auto next = edit.cursor + direction;
+					Restore(scene, edit.undo.at(next), GetSelection());
+					edit.cursor = next;
+				};
+			else if (!available) ImGui::Button(label);
+			ImGui::EndDisabled();
+		};
+		travel(-1,"Undo",ImGuiKey_Z,edit.cursor > 0);
+		travel(1,"Redo",ImGuiKey_Y,edit.cursor + 1 < edit.undo.size());
 		ImGui::SameLine();
 		ImGui::Text("Scene > %s", edit.path.c_str());
 		if (ImGui::BeginPopup("Return to scene"))
@@ -514,6 +609,14 @@ namespace PrefabEditor
 		auto second = Scripts::Find(scene.Authored(), other);
 		Check(second && second->children.front()->name == "Edited", "Apply did not update second instance");
 		second->name = "Override";
+		second->GetComponent<ComponentTransform>(TRANSFORM)->position.x=3;
+		std::vector<std::string> path{other,"Components",std::to_string(TRANSFORM),"Position"};
+		Check(Property(Sources(*second),path,false), "Missing prefab property indicator");
+		Apply(scene,other,path);
+		second=Scripts::Find(scene.Authored(),other);
+		auto* updated=Scripts::Find(scene.Authored(),original);
+		Check(updated->name==label && updated->GetComponent<ComponentTransform>(TRANSFORM)->position.x==3 &&
+			second->name=="Override" && !Property(Sources(*second),path,false), "Property apply included another override");
 		Revert(scene, other, {other, "Name"});
 		Check(Scripts::Find(scene.Authored(), other)->name == label, "Individual override revert failed");
 		auto* moved = Scripts::Find(scene.Authored(), other)->children.front();
@@ -572,6 +675,17 @@ namespace PrefabEditor
 			{
 				refreshNeeded = false;
 				Refresh(scene);
+			}
+			if (scene.editingPrefab && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0))
+			{
+				auto current = Scripts::Snapshot(scene.Authored());
+				if (!edit.undo.empty() && current != edit.undo.at(edit.cursor))
+				{
+					edit.undo.resize(edit.cursor + 1);
+					if (edit.undo.size() >= 101) edit.undo.erase(edit.undo.begin());
+					edit.cursor = edit.undo.size();
+					edit.undo.push_back(std::move(current));
+				}
 			}
 		}
 		catch (const std::exception& e)

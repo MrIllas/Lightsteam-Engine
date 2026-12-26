@@ -92,6 +92,7 @@ namespace Authoring
 		Result Attach(ModuleScene&, std::string object, std::string type);
 		Result ChangeScript(ModuleScene&, std::string instance, Change change, std::string type = {});
 		Result SetField(ModuleScene&, std::string instance, std::string field, Json value);
+		static void CheckField(const Json& shape, const Json& value, const Json& objects, const Json& types);
 		Result Duplicate(ModuleScene&, std::string object);
 		Result ResetField(ModuleScene&, std::string instance, std::string field);
 		Result Build(const GameBuilder::Settings&);

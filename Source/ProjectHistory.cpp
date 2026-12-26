@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ProjectHistory.h"
+#include "InspectorPlay.h"
 #include "PrefabEditor.h"
 #include "Application.h"
 #include "GameObject.h"
@@ -1150,6 +1151,15 @@ void ProjectHistory::End()
 	if (PrefabEditor::Finish(*app.scene)) generation = app.scene->generation;
 	Perform([&] { Capture(false); });
 	Dialogs();
+}
+
+void ProjectHistory::PlayBoundary(ModuleScene& scene)
+{
+	// A scripted stop can happen without any mouse or keyboard event. The
+	// previous gesture and the batch brought back from Play must undo separately.
+	if (&scene != app.scene || !started || runningBackground) return;
+	Perform([&] { Capture(true); });
+	gesture.clear();
 }
 
 void ProjectHistory::ReplaceScene(const std::string& path, const Json& rows)
@@ -2348,7 +2358,8 @@ bool ProjectHistory::Quit()
 		return false;
 	}
 	if (started && !app.scene->Playing()) Perform([&] { Capture(true); });
-	if (Dirty() && app.scene->Playing())
+	auto* retention = InspectorPlay::Current(*app.scene);
+	if ((Dirty() || (retention && retention->Any())) && app.scene->Playing())
 	{
 		Fail("Stop Play before closing a modified scene.");
 		return false;

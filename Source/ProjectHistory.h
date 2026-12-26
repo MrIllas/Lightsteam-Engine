@@ -9,6 +9,7 @@
 #include <functional>
 
 class Application;
+class ModuleScene;
 class WindowLibrary;
 class WindowAIChat;
 class WindowCodeEditor;
@@ -23,6 +24,7 @@ class ProjectHistory final : public Window
 {
 public:
 	friend void HistoryTest(Application&);
+	friend void InspectorTest(Application&, int);
 	friend void HistoryKeyboardTest(Application&, int);
 	using Json = nlohmann::ordered_json;
 	using Values = std::map<std::string, Json>;
@@ -31,6 +33,7 @@ public:
 	static ProjectHistory* current;
 	void Begin();
 	void End();
+	void PlayBoundary(ModuleScene&);
 	void Menu();
 	void Update() override;
 	void Configure(bool ember);

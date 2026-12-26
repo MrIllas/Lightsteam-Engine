@@ -74,6 +74,7 @@ void SceneProperties::Select(GameObject* object, bool toggle)
 void SceneProperties::SetSelected(GameObject* object, bool selected)
 {
 	if (!object) return;
+	++selectionRevision;
 	object->selected = selected;
 	std::erase(selectionOrder, object->uuid);
 	if (selected) selectionOrder.push_back(object->uuid);
@@ -81,6 +82,7 @@ void SceneProperties::SetSelected(GameObject* object, bool selected)
 
 void SceneProperties::UnselectGO()
 {
+	++selectionRevision;
 	selectionOrder.clear();
 	auto clear = [&](auto& self, GameObject* node) -> void
 	{
@@ -348,6 +350,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 		SceneFormat::Validate(scene, app->game != nullptr);
 		auto root = SceneFormat::Instantiate(scene.at("GameObjects"), false);
 		InitGameObjects(root.get());
+		if (Playing() && inspection) inspection->Capture();
 		if (app->game || Playing()) Scripts::Leave();
 		Physics::Clear();
 		RELEASE(sProps->root);
@@ -443,6 +446,8 @@ void ModuleScene::Step(double delta, bool tick)
 
 void ModuleScene::Stop()
 {
+	auto keep = std::move(inspection);
+	if (keep && authored) keep->Capture();
 	Scripts::Stop();
 	GameTime::Stop();
 	if (!authored) return;
@@ -454,4 +459,5 @@ void ModuleScene::Stop()
 	sProps->loadSceneRequest = false;
 	sProps->scenePath.clear();
 	included.clear();
+	if (keep) keep->Apply();
 }

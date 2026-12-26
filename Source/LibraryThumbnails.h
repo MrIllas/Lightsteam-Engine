@@ -15,6 +15,7 @@ public:
 		Graphics::Handle handle = 0;
 		int width = 0, height = 0;
 		bool flipY = false;
+		int sourceWidth = 0, sourceHeight = 0;
 	};
 
 	void BeginFrame();

@@ -232,8 +232,9 @@ bool ModuleEditor::Start()
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
 	windows.emplace_back(hierarchy);
-	windows.emplace_back(new WindowInspector(projectSettings->settings.game));
-	windows.emplace_back(new WindowLibrary(thumbnails));
+	auto* library = new WindowLibrary(thumbnails);
+	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
+	windows.emplace_back(library);
 	eProps->codeEditor = new WindowCodeEditor(*app);
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
@@ -634,6 +635,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
 		{
 			inspector->showDebug = node.attribute("showDebug").as_bool(false);
+			inspector->column = node.attribute("labelWidth").as_float(.36f);
 		}
 	}
 
@@ -658,6 +660,8 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		{
 			if (!node.attribute("showDebug")) node.append_attribute("showDebug");
 			node.attribute("showDebug") = inspector->showDebug;
+			if (!node.attribute("labelWidth")) node.append_attribute("labelWidth");
+			node.attribute("labelWidth") = inspector->column;
 		}
 		if (windows[i] == eProps->codeEditor)
 		{

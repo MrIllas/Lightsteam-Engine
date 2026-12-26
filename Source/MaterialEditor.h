@@ -1,5 +1,9 @@
 #pragma once
+#include "JsonUtils.h"
 #include <string>
+#include <memory>
+#include <map>
+#include <vector>
 
 class ComponentMeshRenderer;
 class Material;
@@ -11,16 +15,19 @@ struct ShaderProperty;
 class MaterialEditor
 {
 public:
-	void Draw(ComponentMeshRenderer& renderer);
+	static void MakeUnique(ComponentMeshRenderer& renderer, const Material& source);
+	static void ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved);
+	void Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column);
+	void Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column);
 	// Call every frame, even when no material is visible.
 	void StoreFinishedEdit();
 
 private:
-	void DrawSelector(ComponentMeshRenderer& renderer);
+	void Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column, bool shared);
 	bool DrawShader(Material& material);
 	bool DrawProperty(Material& material, const ShaderProperty& property);
 	bool DrawTexture(Material& material, const ShaderProperty& property);
-	bool DrawRenderState(Material& material);
+	bool DrawRenderState(Material& material, float& column);
 
-	std::string edited;
+	std::map<std::string, std::shared_ptr<Material>> edited;
 };

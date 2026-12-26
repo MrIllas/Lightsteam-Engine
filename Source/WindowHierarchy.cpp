@@ -922,7 +922,7 @@ void WindowHierarchy::Update()
 		}
 	}
 	ImGui::EndChild();
-	if (editable && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
+	if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::GetIO().WantTextInput &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::IsMouseDown(1) && rename.empty())
 	{
 		if (ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A))
@@ -931,10 +931,10 @@ void WindowHierarchy::Update()
 			selectedFolder.clear();
 			for (auto& row : rows)
 			{
-				if (row.visible && row.depth && row.folder.empty()) row.object->selected = true;
+				if (row.depth && row.folder.empty() && (row.visible || (!editable && !filtering))) row.object->selected = true;
 			}
 		}
-		else if (rows[current].visible) Commands(rows[current], false);
+		else if (editable && rows[current].visible) Commands(rows[current], false);
 	}
 	if (pending) std::exchange(pending, {})();
 	if (save)

@@ -14,7 +14,7 @@ namespace Projects
 		std::string name;
 		std::string version;
 		std::filesystem::path icon;
-		std::filesystem::file_time_type modified = std::filesystem::file_time_type::min();
+		std::filesystem::file_time_type modified = (std::filesystem::file_time_type::min)();
 		bool missing = false;
 		bool versionMismatch = false;
 		std::string error;

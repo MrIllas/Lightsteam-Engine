@@ -384,6 +384,11 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	// A list row is wider than its content. The space after the name starts a box selection.
 	const bool blank = zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
 	if (hovered && blank && ImGui::IsMouseClicked(0)) box.pressed = true;
+	if (entry.mesh && clicked)
+	{
+		ClearSelection();
+		inspectedMesh = entry.mesh->GetUUID();
+	}
 	if (!entry.mesh)
 	{
 		if (clicked) Select(grid, index);
@@ -406,7 +411,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		}
 	}
 
-	const bool highlighted = !entry.mesh && selected.contains(path);
+	const bool highlighted = entry.mesh ? inspectedMesh == entry.mesh->GetUUID() : selected.contains(path);
 	if (highlighted || hovered)
 	{
 		const auto color = highlighted ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered;
@@ -538,6 +543,9 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 
 void WindowLibrary::ClearSelection()
 {
+	++inspectionRevision;
+	inspectedMesh.clear();
+	inspectedFolder.clear();
 	selected.clear();
 	anchor.clear();
 }
@@ -592,6 +600,9 @@ void WindowLibrary::UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, 
 	}
 	if (ImGui::GetActiveID() != id) ImGui::SetActiveID(id, window);
 	ImGui::KeepAliveID(id);
+	++inspectionRevision;
+	inspectedMesh.clear();
+	inspectedFolder.clear();
 
 	const ImVec2 end = io.MousePos - origin;
 	const ImRect area(ImMin(box.start, end), ImMax(box.start, end));
@@ -637,6 +648,9 @@ void WindowLibrary::ScrollAtEdges()
 
 void WindowLibrary::Select(const std::vector<Entry>& entries, int index)
 {
+	++inspectionRevision;
+	inspectedMesh.clear();
+	inspectedFolder.clear();
 	const auto& path = entries[index].Path();
 	const auto& io = ImGui::GetIO();
 	if (io.KeyShift && !anchor.empty())

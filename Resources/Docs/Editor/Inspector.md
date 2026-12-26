@@ -1,12 +1,26 @@
 # Inspector
 
-**View > Scene & Game > Inspector** edits the selected object: its name, active state, layer and components. The window menu has **Show Debug**, which adds IDs.
+Open **View > Scene & Game > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. The lock at the top holds the selection while you work elsewhere. **Show Debug** in the window menu adds IDs.
 
-Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Only components that all of them have are shown. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.
+The object name, active state, layer and search stay above the scrolling list. All components start expanded. Click a heading to collapse it. Filter by component or property name. Clearing the filter restores the sections you had open. Drag the divider to resize the label column. Click a numeric field to type a value or drag to adjust it.
+
+Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Drag a numeric field to adjust each value by the same amount, or type to give them all one value. Changing X preserves each object's Y and Z. The Inspector shows common components and matches repeated shapes and behaviours by type and order. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.
+
+## Keep on Stop
+
+1. Start [Play](Game.md). You can pause while you tune values.
+2. Check **Keep** beside a component to keep its final properties. Check **Keep on Stop** at the top to include the name, layer, active state and all components on each selected node. To include every object, clear the Hierarchy filter, focus the Hierarchy and press **Ctrl+A** first.
+3. Stop Play. The selected values return to the editable scene. Use **Ctrl+Z** to undo the batch or save the scene to write it to disk.
+
+You can change your choices until Stop. They reset for each run. The Inspector takes the final values, including changes made by scripts or physics before you checked the box. Unchecked properties revert. If gameplay loads another scene, the editor takes the values just before the original scene closes.
+
+Only existing, unlocked nodes and components in the original scene are eligible. Spawns, deletions, reparenting, simulation state such as velocity, and references to temporary objects stay in Play. If a node changed parent, its local Transform is skipped. A kept renderer with modified material properties gets a separate [material](../Assets/Materials.md).
 
 ## Components
 
-**Add Component** lists the built-in components and your compiled C# behaviours. The active state of an object also affects its children. The **Active** control of a component affects only that component.
+Search **Add Component** for a built-in component or compiled C# behaviour. Use the arrow keys and Enter to add it. You can also drag a C# file onto the button. The active state of an object affects its children. The checkbox beside a component title affects only that component.
+
+Right-click a heading or open its three-dot menu to reset, copy, paste, duplicate or remove a component. Right-click a property label to reset or copy just that value. You can copy values in Play and paste them after Stop. Stop Play before adding, removing or reordering components.
 
 | Component | Purpose |
 | --- | --- |
@@ -43,7 +57,7 @@ The scene uses metres, kilograms and seconds. A new cube is one metre wide.
 
 ## Inspector and saved data
 
-An object can have several behaviours, and several of the same class. **Up** and **Down** change their order, which is also the order in which they run. **Reassign** connects an entry to another class. **Open** shows its source.
+An object can have several behaviours, including several of the same class. Drag a behaviour heading or use **Move Up** and **Move Down** to change the order in which they run. **Reassign** connects an entry to another class. Double-click the heading to open its source.
 
 ### Which fields appear
 

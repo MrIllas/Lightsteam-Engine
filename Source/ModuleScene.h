@@ -4,6 +4,7 @@
 // #include "GameObject.h"
 #include <vector>
 #include <functional>
+#include <memory>
 #include "MathGeoLib/include/Geometry/LineSegment.h"
 
 class GameObject;
@@ -28,6 +29,7 @@ public:
 	GameObject* root = nullptr;
 	std::function<bool(GameObject*)> hidden, locked;
 	std::function<void()> focus;
+	uint64_t selectionRevision = 0;
 
 	SceneProperties();
 
@@ -48,6 +50,14 @@ public:
 private:
 	std::vector<std::string> selectionOrder;
 	static SceneProperties* instance;
+};
+
+// Only an editor Play session can opt in. The player has no dependency on editor code.
+struct PlayInspection
+{
+	virtual ~PlayInspection() = default;
+	virtual void Capture() = 0;
+	virtual void Apply() = 0;
 };
 
 class ModuleScene : public Module
@@ -87,6 +97,7 @@ public:
 	GameObject* Authored() const { return authored ? authored : sProps->root; }
 	const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
 	bool Playing() const { return authored != nullptr; }
+	std::shared_ptr<PlayInspection> inspection;
 	std::vector<std::string> included;
 
 private:

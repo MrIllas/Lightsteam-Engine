@@ -18,9 +18,11 @@ You can put a prefab inside another one. The inner instance still follows its ow
 
 Double-click the prefab in the Library, or choose **Open Prefab** in the [Inspector](Inspector.md). The editor sets your scene aside and shows only the prefab. Keep exactly one object under the temporary root.
 
-The toolbar shows the file. **Save** writes it. **Back** returns to the scene and asks about unsaved edits. Return to the scene before you use Play, open another scene or use the project history.
+The toolbar shows the file. **Undo** and **Redo** work within this editing session. **Save** writes the prefab. **Back** returns to the scene and asks about unsaved edits. Return to the scene before you use Play, open another scene or use the project history.
 
 ## Overrides
+
+An indicator beside a property marks a local override. Right-click its label to see the inherited value, **Revert override** or **Apply property to source**. For a nested prefab, check the source path before choosing which asset to change.
 
 Change an instance as you like: values, objects, components or parents. These changes are its overrides and they win over the prefab. The Inspector shows each containing prefab with its file.
 

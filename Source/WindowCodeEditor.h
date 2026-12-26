@@ -143,8 +143,7 @@ namespace ScriptUI
 {
 	void Open(const std::string& path, int line = 0, int column = 0);
 	void NewBehaviour(const std::string& folder);
-	void Inspector(ModuleScene&, GameObject&);
-	void SharedFields(ModuleScene& scene, const std::vector<GameObject*>& objects);
+	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects);
 	ModuleScene& Scene();
 	bool Report(const Authoring::Result& result);
 	bool SetControl(Authoring::Control);

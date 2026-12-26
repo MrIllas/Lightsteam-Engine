@@ -31,7 +31,7 @@ To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+click, Shift+click | Add one row, select a range |
-| Ctrl+A | Select all visible rows |
+| Ctrl+A | Select all visible rows. During Play, clear the filter to include collapsed descendants for [Keep on Stop](Inspector.md#keep-on-stop). |
 | Ctrl+F | Search. Combine it with the component filter. |
 | F | Frame the selection in [Scene](Scene.md) |
 | F2 | Rename |

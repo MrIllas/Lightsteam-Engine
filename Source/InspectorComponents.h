@@ -1,0 +1,98 @@
+#pragma once
+#include "InspectorGrid.h"
+#include "InspectorPlay.h"
+#include "PrefabEditor.h"
+#include "MaterialEditor.h"
+#include "Authoring.h"
+#include <functional>
+#include <filesystem>
+#include <map>
+#include <set>
+
+namespace Inspector
+{
+	struct Section;
+	struct Clip
+	{
+		CO_TYPE type = NONE;
+		std::string kind, owner, property, instance;
+		Json value, material;
+		std::map<std::string, std::string> references;
+		Clip() = default;
+		Clip(const Section&, GameObject&, Json value, std::string property = {}, size_t index = 0);
+		void Remap(Json&, GameObject&, const std::string& id) const;
+	};
+
+	struct Panel
+	{
+		// Cache only the current asset's preview. Refresh on reimport or a file write.
+		struct FilePreview
+		{
+			std::string path, text;
+			std::filesystem::file_time_type modified{};
+			uint64_t revision = 0;
+			std::vector<std::pair<int, std::string>> hierarchy;
+		} file;
+		std::map<std::string, std::string> folderSummaries;
+		double refreshFolders = 0;
+		bool followAssets = false;
+		std::string filter, findComponent, dropScript, message;
+		Clip component, property;
+		std::map<std::string, bool> expanded;
+		std::set<std::string> reveal;
+		bool scroll = false;
+		int cursor = 0;
+		MaterialEditor materials;
+	};
+
+	// One matching component or repeated entry per selected object, in selection order.
+	struct Section
+	{
+		CO_TYPE type;
+		std::string title, kind;
+		std::vector<Json> data;
+		bool Entry() const
+		{
+			return !kind.empty();
+		}
+		std::string Id(size_t i) const
+		{
+			return data[i].at(Entry() ? "instanceId" : "UUID");
+		}
+		std::string Container() const;
+		Json Defaults() const;
+	};
+	struct Objects
+	{
+		Panel& panel;
+		ModuleScene& scene;
+		float& column;
+		const std::vector<GameObject*>& nodes;
+		Authoring::Project& project = Authoring::GetProject();
+		InspectorPlay* play = InspectorPlay::Current(scene);
+		bool playing = scene.Playing(), locked = false;
+		bool drewSection = false;
+		std::vector<PrefabEditor::Inheritance> sources;
+		Json live, snapshot;
+		std::function<void()> pending;
+
+		void Header(const GameConfig& config);
+		void Body();
+		void Menu(Section&);
+		void Add(CO_TYPE type, std::string kind, const Clip* copy = nullptr);
+		void AddPopup();
+		void AttachDrop();
+		void Keep(const Section* part = nullptr);
+		void Draw(Section part, bool parentMatch = false);
+		void Fields(Section&, bool all);
+		void Assign(Section&, size_t index, Json value);
+		void WriteScript(Section&, size_t index, const std::string& field, const Json& value, bool reset);
+		bool Control(const std::string& key, const Json& shape, const std::vector<Json*>& cells, float delta);
+		void Action(Section, const std::string& action);
+		const Json& Types() const
+		{
+			return play ? play->Types() : project.Types();
+		}
+		void Error(const std::string& message);
+	};
+} // namespace Inspector
