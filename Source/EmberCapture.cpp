@@ -5,6 +5,8 @@
 #include "ModuleCamera3D.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleScene.h"
+#include "ModuleUI.h"
+#include "SceneFormat.h"
 #include "WindowAIChat.h"
 #include "WindowConsole.h"
 #include "WindowGame.h"
@@ -376,7 +378,13 @@ struct EmberCapture
 			};
 			visit(visit, authored);
 		}
-		if (stack.empty()) throw std::runtime_error("No matching Game camera.");
+		std::unique_ptr<GameObject> uiTree;
+		if (simulation && data.contains("ui"))
+			uiTree = SceneFormat::Instantiate(data.at("ui"), false);
+		auto* uiRoot = uiTree ? uiTree.get() : authored;
+		auto* ui = editor.app->ui;
+		if (stack.empty() && (!cameraId.empty() || !ui->HasOverlay(uiRoot)))
+			throw std::runtime_error("No matching Game camera.");
 		if (!cameraId.empty() && camera.options.mode == CameraOptions::Mode::Texture)
 		{
 			auto* asset = CameraAsset::Find(camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE);
@@ -394,6 +402,8 @@ struct EmberCapture
 		try
 		{
 			Renderer::DrawStack(stack, width, height, scene);
+			if (cameraId.empty())
+				ui->DrawPreview(uiRoot, width, height, camera, sources != Ember::Access::Game && !simulation);
 			if (simulation && cameraId.empty() && data.contains("drawings"))
 			{
 				auto bytes = Ember::Unbase64(data.at("drawings").get<std::string>());

@@ -106,6 +106,19 @@ public class ApiProbe : Behaviour
     }
     public override void Start()
     {
+        var hud = Lightsteam.UI.Interface.Create("Canvas");
+        var canvas = hud.GetComponent<Lightsteam.UI.Canvas>();
+        Check(canvas != null && canvas.Backend == "Project", "Canvas creation");
+        canvas.SetPointerRay(new Ray(new Vector3(0,0,4), new Vector3(0,0,-1)), 8);
+        canvas.ResetPointerRay();
+        canvas.Backend = "CPU";
+        var button = Lightsteam.UI.Interface.Create("Button", hud);
+        var rect = button.GetComponent<Lightsteam.UI.RectTransform>();
+        rect.Width = 271;
+        Check(rect.Width == 271 && button.GetComponent<Lightsteam.UI.Button>() != null, "UI component round trip");
+        canvas.Backend = "GPU";
+        Check(canvas.Backend == "GPU", "UI backend switching");
+        Destroy(hud);
         var lens=gameObject.GetComponent<Camera>();
         Check(feed!=null && sky!=null && lens!=Camera.Main,"Camera resources");
         lens.RenderMode=CameraRenderMode.RenderTexture;

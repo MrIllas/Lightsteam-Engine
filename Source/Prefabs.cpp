@@ -57,6 +57,23 @@ namespace Prefabs
 			};
 			for (auto& component : row.at("Components"))
 			{
+				if (component.contains("UI"))
+				{
+					auto& properties = component.at("UI");
+					auto reference = [&](auto& ref) { recurse(recurse, ref); };
+					for (auto key : {"camera", "canvas", "group", "up", "down", "left", "right"})
+					{
+						if (properties.contains(key))
+							reference(properties.at(key));
+					}
+					if (component.at("Type") == UI_WORLDANCHOR && properties.contains("target"))
+						reference(properties.at("target"));
+					if (properties.contains("events"))
+					{
+						for (auto& binding : properties.at("events"))
+							reference(binding.at("target"));
+					}
+				}
 				if (component.at("Type") == JOINTS)
 				{
 					for (auto& entry : component.at("Entries"))

@@ -9,6 +9,7 @@ class ModuleScene;
 namespace PrefabEditor
 {
 	void Open(const std::string& id);
+	void CreateAsset(ModuleScene& scene, const std::string& root, const std::string& folderPath, const std::string& name);
 	void SaveAs(GameObject& object, ProjectFolder& folder);
 	void Drop(const char* item, GameObject* parent, const std::string& folder = {});
 	void Inspector(GameObject& object);

@@ -1,6 +1,7 @@
 #include "EmberPlayChecks.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
+#include "ComponentUI.h"
 #include "GameTime.h"
 #include <cmath>
 
@@ -34,6 +35,30 @@ namespace Ember
 			if (property == "exists") return object != nullptr;
 			if (!object) return nullptr;
 			if (property == "active") return ActiveInHierarchy(object);
+			if (property == "visible")
+			{
+				if (!ActiveInHierarchy(object))
+					return false;
+				for (auto* node = object; node; node = node->parent)
+				{
+					auto* rect = UI::Part(node, UI_RECTTRANSFORM, true);
+					if (rect && (!rect->active || !rect->properties.value("visible", true)))
+						return false;
+					if (auto* group = UI::Part(node, UI_CANVASGROUP); group && group->properties.value("opacity", 1.f) <= 0)
+						return false;
+				}
+				return UI::CanvasOf(object) != nullptr;
+			}
+			if (property == "checked" || property == "index" || property == "value")
+			{
+				for (auto type : {UI_SLIDER, UI_PROGRESSBAR, UI_SCROLLBAR, UI_DROPDOWN, UI_TOGGLE})
+				{
+					auto* part = UI::Part(object, type, true);
+					if (part && part->properties.contains(property))
+						return part->properties.at(property);
+				}
+				return nullptr;
+			}
 
 			auto position = WorldPosition(object);
 			if (!position) return nullptr;

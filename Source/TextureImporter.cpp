@@ -69,6 +69,23 @@ void TextureImporter::CheckerImage()
 	checkers.h = checkersHeight;
 }
 
+bool TextureImporter::DecodeUI(const std::string& path, int& width, int& height, std::vector<uint8_t>& pixels)
+{
+	auto bytes = GameFiles::Load(path);
+	Decoder decoder;
+	ilEnable(IL_ORIGIN_SET);
+	ilOriginFunc(IL_ORIGIN_UPPER_LEFT);
+	if (!ilLoadL(IL_TYPE_UNKNOWN, bytes.data(), static_cast<ILuint>(bytes.size())) || !ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+		return false;
+	int w = ilGetInteger(IL_IMAGE_WIDTH), h = ilGetInteger(IL_IMAGE_HEIGHT);
+	if (w < 1 || h < 1 || size_t(w) * h > 33554432)
+		return false;
+	width = w;
+	height = h;
+	pixels.assign(ilGetData(), ilGetData() + size_t(w) * h * 4);
+	return true;
+}
+
 TextureData* TextureImporter::ImportTexture(std::string filePath)
 {
 

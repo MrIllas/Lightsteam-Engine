@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "Application.h"
 #include "ScriptRuntime.h"
 #include "RuntimeObjects.h"
@@ -404,6 +405,16 @@ namespace Scripts
 				collect(collect, Root());
 				return ids;
 			}
+			if (op == "uiEvents")
+				return std::exchange(app->ui->events, Json::array());
+			if (op == "uiCreate")
+			{
+				auto* node = UI::Create(id.empty() ? Root() : Resolve(id), key);
+				if (!node)
+					throw std::runtime_error("Invalid UI parent or preset");
+				RegisterUI(node);
+				return node->uuid;
+			}
 			if (op == "ambient")
 			{
 				auto& ambient = Root()->ambient;
@@ -432,7 +443,10 @@ namespace Scripts
 				else if (set) WorldTime::SetScale(value.get<float>());
 				return WorldTime::Get().scale;
 			}
-			if (op == "mouse" && value == SDL_BUTTON_LEFT && consumedLeft) return KEY_IDLE;
+			if (op == "key" && app->ui->consumeKeys)
+				return KEY_IDLE;
+			if (op == "mouse" && value == SDL_BUTTON_LEFT && (consumedLeft || app->ui->consumeMouse))
+				return KEY_IDLE;
 			if (syntheticInput)
 			{
 				const auto& data = *syntheticInput;
@@ -536,6 +550,8 @@ namespace Scripts
 			auto o = Resolve(id);
 			if (op == "exists") return o != nullptr;
 			if (!o) throw std::runtime_error("Stale object " + id);
+			if (op == "ui")
+				return app->ui->Command(o, key, value);
 			if (op == "subtree")
 			{
 				auto ids = Json::array();
@@ -868,6 +884,29 @@ namespace Scripts
 				}
 				f.wheel = app->input->GetMouseZ();
 			}
+			if (!gizmos)
+			{
+				float x = -1, y = -1;
+				if (syntheticInput)
+				{
+					auto p = syntheticInput->value("pointer", std::vector<float>{-1, -1});
+					x = p.at(0);
+					y = p.at(1);
+				}
+				else
+					PlayerAPI::UIPointer(*app, x, y);
+				int uiWidth = f.width, uiHeight = f.height;
+				app->ui->MatchTarget(uiWidth, uiHeight, x, y);
+				app->ui->Frame(Root(), uiWidth, uiHeight, CameraProperties::Instance()->gameView);
+				app->ui->Input(f.keys, f.mouse, f.wheel, x, y);
+				if (app->ui->consumeKeys)
+					std::fill(std::begin(f.keys), std::end(f.keys), 0);
+				if (app->ui->consumeMouse)
+				{
+					f.mouse[SDL_BUTTON_LEFT] = 0;
+					f.wheel = 0;
+				}
+			}
 			if (consumedLeft) f.mouse[SDL_BUTTON_LEFT] = 0;
 			return RunFrame(f);
 		}
@@ -978,6 +1017,14 @@ namespace Scripts
 		app = &instance;
 		thread = std::this_thread::get_id();
 		Invoke({{"op", "start"}, {"editor", instance.game == nullptr}, {"path", std::filesystem::absolute(assembly).generic_string()}});
+	}
+	void RegisterUI(GameObject* node)
+	{
+		if (!app || !node || handles.contains(node->uuid))
+			return;
+		while (node->parent && node->parent != Root() && !handles.contains(node->parent->uuid))
+			node = node->parent;
+		RegisterTree(node);
 	}
 	void Bind()
 	{

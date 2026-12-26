@@ -158,6 +158,10 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::JSON_DOCUMENT:
 			return FileType::Json;
 
+		case RESOURCE_TYPE::UI_STYLE:
+		case RESOURCE_TYPE::UI_THEME:
+		case RESOURCE_TYPE::UI_ANIMATION:
+		case RESOURCE_TYPE::UI_ATLAS:
 		case RESOURCE_TYPE::PLAIN_TEXT:
 			return FileType::PlainText;
 
@@ -361,8 +365,10 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 		return;
 	}
 
-	if ((resource->GetType() == RESOURCE_TYPE::SHADER || IsEditorDocument(resource->GetType())) &&
-		!EditorProperties::Instance()->codeEditor->PrepareDeleteDocument(item->path)) return;
+	if ((resource->GetType() >= RESOURCE_TYPE::UI_STYLE || resource->GetType() == RESOURCE_TYPE::SHADER ||
+		 IsEditorDocument(resource->GetType())) &&
+		!EditorProperties::Instance()->codeEditor->PrepareDeleteDocument(item->path))
+		return;
 
 	if (!ProjectManager::RemoveFile(item->path)) return;
 	const auto cache = resource->GetProjectFile();
@@ -722,6 +728,18 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	{
 		newFileData = {FileType::Json, &folder, "New JSON File", true};
 	}
+	if (ImGui::BeginMenu("UI"))
+	{
+		if (ImGui::MenuItem("Stylesheet"))
+			newFileData = {FileType::Style, &folder, "New Style", true};
+		if (ImGui::MenuItem("Theme"))
+			newFileData = {FileType::Theme, &folder, "New Theme", true};
+		if (ImGui::MenuItem("Animation"))
+			newFileData = {FileType::Animation, &folder, "New Animation", true};
+		if (ImGui::MenuItem("Sprite Atlas"))
+			newFileData = {FileType::Atlas, &folder, "New Atlas", true};
+		ImGui::EndMenu();
+	}
 
 	ImGui::EndMenu();
 }
@@ -747,6 +765,18 @@ void WindowLibrary::PopUpFileName()
 	const char* extension = "";
 	switch (newFileData.type)
 	{
+		case FileType::Style:
+			extension = ".lssui";
+			break;
+		case FileType::Theme:
+			extension = ".uitheme";
+			break;
+		case FileType::Animation:
+			extension = ".uianim";
+			break;
+		case FileType::Atlas:
+			extension = ".spriteatlas";
+			break;
 		case FileType::Json: extension = ".json"; break;
 		case FileType::PlainText: extension = ".txt"; break;
 		case FileType::Markdown: extension = ".md"; break;
@@ -779,7 +809,15 @@ void WindowLibrary::PopUpFileName()
 	ImGui::BeginDisabled(!valid || exists);
 	if (ImGui::Button("Create"))
 	{
-		if (newFileData.type == FileType::Json) ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
+		if (newFileData.type == FileType::Style || newFileData.type == FileType::Theme)
+			ProjectManager::SaveJSON(path, "Button\n{\n\tbackground-color: #314962;\n\tborder-radius: "
+										   "6px;\n}\n\nButton:hover\n{\n\tbackground-color: #4673ae;\n}\n");
+		else if (newFileData.type == FileType::Animation)
+			ProjectManager::SaveJSON(path, R"({"duration":0.3,"tracks":[]})");
+		else if (newFileData.type == FileType::Atlas)
+			ProjectManager::SaveJSON(path, R"({"texture":"","sprites":{}})");
+		else if (newFileData.type == FileType::Json)
+			ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
 		else if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
 		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
 		if (created)

@@ -27,6 +27,7 @@
 #include <memory>
 #include "NativeWindow/NativeWindowProperties.h"
 int EmberWorkerMain();
+void UIValidation(Application& app);
 int VulkanTest(bool windowChurn);
 int LibraryTest(bool gpu);
 int PanelMaximizerTest();
@@ -76,6 +77,7 @@ static int RunEngine(int argc, char** argv)
 	bool benchmarkOK = false;
 	const bool checkScene = argc == 2 && !strcmp(argv[1], "--vulkan-scene");
 	const bool buildSmoke = argc == 2 && !strcmp(argv[1], "--build-smoke");
+	const bool uiTest = argc == 2 && !strcmp(argv[1], "--ui-test");
 	const bool apiTest = argc == 2 && !strcmp(argv[1], "--api-test");
 	const bool scripting = apiTest || (argc == 2 && !strcmp(argv[1], "--script-test"));
 	const bool scriptUi = argc == 2 && !strcmp(argv[1], "--script-ui-test");
@@ -94,12 +96,15 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
-	if (inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
+	if (uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
 		std::string name = "Gizmos";
-		if (inspectorTest) name = "Inspector";
+		if (uiTest)
+			name = "GameUI";
+		else if (inspectorTest)
+			name = "Inspector";
 		else if (apiTest) name = "Scripting";
 		else if (primitives) name = "Primitives";
 		else if (emberTest || trialTest) name = "Ember";
@@ -107,6 +112,11 @@ static int RunEngine(int argc, char** argv)
 		if (gizmos) std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", fixture / "Assets/GameIcon.png");
 		const auto cube = previousPath / "Resources/Meshes/Primitives/cube.fbx";
 		if (emberTest && std::filesystem::is_regular_file(cube)) std::filesystem::copy_file(cube, fixture / "cube.fbx");
+		if (uiTest)
+		{
+			GameFiles::Write(fixture / "Assets/Controls.lssui", "Button { opacity: 1; }");
+			GameFiles::Write(fixture / "Assets/Screen.rendertexture", R"({"width":128,"height":64})");
+		}
 		if (apiTest)
 		{
 			auto shader = InEngineShaders::newShaderTextFile;
@@ -143,7 +153,8 @@ static int RunEngine(int argc, char** argv)
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
 
-	const bool smoke = inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
+	const bool smoke = uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
+					   scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
 		const auto project = Projects::LaunchEditor();
@@ -245,6 +256,8 @@ static int RunEngine(int argc, char** argv)
 				if (smoke)
 				{
 					if (++frames == 5 && !scriptUi) SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 960, 640);
+					if (uiTest && frames == 3)
+						UIValidation(*app);
 					if (inspectorTest) InspectorTest(*app, frames);
 					if (historyTest && frames == 3) HistoryTest(*app);
 					if (historyTest && frames > 3) HistoryKeyboardTest(*app, frames);

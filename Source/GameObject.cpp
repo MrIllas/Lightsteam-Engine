@@ -1,5 +1,6 @@
 #include "GameObject.h"
 #include "Prefabs.h"
+#include "ComponentUI.h"
 
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"
@@ -86,39 +87,42 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 
 	Component* toReturn = nullptr;
 
-	switch (type)
-	{
-		case TRANSFORM:
-			toReturn = new ComponentTransform(this, LS_UUID::Generate());
-			break;
-		case MESH_RENDERER:
-			toReturn = new ComponentMeshRenderer(this, LS_UUID::Generate());
-			break;
-		case CAMERA:
-			toReturn = new ComponentCamera(this, LS_UUID::Generate());
-			break;
-		case SCRIPT:
-			toReturn = new ComponentScript(this, LS_UUID::Generate());
-			break;
-		case COLLIDERS:
-			toReturn = new ComponentColliders(this, LS_UUID::Generate());
-			break;
-		case LIGHT:
-			toReturn = new ComponentLight(this, LS_UUID::Generate());
-			break;
-		case RIGIDBODY:
-			toReturn = new ComponentRigidbody(this, LS_UUID::Generate());
-			break;
-		case CHARACTER_CONTROLLER:
-			toReturn = new ComponentCharacterController(this, LS_UUID::Generate());
-			break;
-		case JOINTS:
-			toReturn = new ComponentJoints(this, LS_UUID::Generate());
-			break;
-		case TESTING:
-			toReturn = new ComponentTexture(this, LS_UUID::Generate());
-			break;
-	}
+	if (UI::IsType(type))
+		toReturn = new ComponentUI(this, type, LS_UUID::Generate());
+	else
+		switch (type)
+		{
+			case TRANSFORM:
+				toReturn = new ComponentTransform(this, LS_UUID::Generate());
+				break;
+			case MESH_RENDERER:
+				toReturn = new ComponentMeshRenderer(this, LS_UUID::Generate());
+				break;
+			case CAMERA:
+				toReturn = new ComponentCamera(this, LS_UUID::Generate());
+				break;
+			case SCRIPT:
+				toReturn = new ComponentScript(this, LS_UUID::Generate());
+				break;
+			case COLLIDERS:
+				toReturn = new ComponentColliders(this, LS_UUID::Generate());
+				break;
+			case LIGHT:
+				toReturn = new ComponentLight(this, LS_UUID::Generate());
+				break;
+			case RIGIDBODY:
+				toReturn = new ComponentRigidbody(this, LS_UUID::Generate());
+				break;
+			case CHARACTER_CONTROLLER:
+				toReturn = new ComponentCharacterController(this, LS_UUID::Generate());
+				break;
+			case JOINTS:
+				toReturn = new ComponentJoints(this, LS_UUID::Generate());
+				break;
+			case TESTING:
+				toReturn = new ComponentTexture(this, LS_UUID::Generate());
+				break;
+		}
 
 	if (toReturn != nullptr) components[type] = toReturn;
 

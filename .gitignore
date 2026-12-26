@@ -370,3 +370,8 @@ Output/dev/.lightsteam/
 
 # Local tests (root only)
 /Tests/
+
+!Source/External/SDL_ttf/lib/
+!Source/External/SDL_ttf/lib/x64/
+!Source/External/SDL_ttf/lib/x64/SDL3_ttf.lib
+!Source/External/SDL_ttf/lib/x64/SDL3_ttf.dll

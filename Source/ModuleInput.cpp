@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "Application.h"
 #include "ModuleInput.h"
 #include "ModuleRenderer3D.h"
@@ -121,6 +122,8 @@ UpdateStatus ModuleInput::PreUpdate()
 	while (SDL_PollEvent(&e))
 	{
 		if (ImGui::GetCurrentContext()) ImGui_ImplSDL3_ProcessEvent(&e);
+		if (app->ui)
+			app->ui->Handle(e);
 
 		switch (e.type)
 		{

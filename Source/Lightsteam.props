@@ -53,7 +53,7 @@
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)External\SDL\lib\x64;$(MSBuildThisFileDirectory)External\Assimp\libx64;$(MSBuildThisFileDirectory)External\PhysFS\libx64;$(MSBuildThisFileDirectory)External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>$(OutDir)LightsteamCore.lib;$(OutDir)LightsteamJolt.lib;$(MSBuildThisFileDirectory)External\Vulkan\libx64\vulkan-1.lib;$(EditorDependencies)SDL3.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(OutDir)LightsteamCore.lib;$(OutDir)LightsteamJolt.lib;$(MSBuildThisFileDirectory)External\Vulkan\libx64\vulkan-1.lib;$(EditorDependencies)SDL3.lib;$(MSBuildThisFileDirectory)External\SDL_ttf\lib\x64\SDL3_ttf.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -76,7 +76,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <AdditionalLibraryDirectories>$(MSBuildThisFileDirectory)External\SDL\lib\x64;$(MSBuildThisFileDirectory)External\Assimp\libx64;$(MSBuildThisFileDirectory)External\PhysFS\libx64;$(MSBuildThisFileDirectory)External\DevIL\libx64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>$(OutDir)LightsteamCore.lib;$(OutDir)LightsteamJolt.lib;$(MSBuildThisFileDirectory)External\Vulkan\libx64\vulkan-1.lib;$(EditorDependencies)SDL3.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(OutDir)LightsteamCore.lib;$(OutDir)LightsteamJolt.lib;$(MSBuildThisFileDirectory)External\Vulkan\libx64\vulkan-1.lib;$(EditorDependencies)SDL3.lib;$(MSBuildThisFileDirectory)External\SDL_ttf\lib\x64\SDL3_ttf.lib;physfs.lib;DevIL.lib;ILU.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
 </Project>

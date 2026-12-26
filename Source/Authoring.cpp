@@ -1,3 +1,4 @@
+#include "ComponentUI.h"
 #include "Globals.h"
 #include "Authoring.h"
 #include "InspectorPlay.h"
@@ -67,6 +68,8 @@ namespace Authoring
 			if (name == "Lightsteam.Transform") return TRANSFORM;
 			if (name == "Lightsteam.MeshRenderer") return MESH_RENDERER;
 			if (name == "Lightsteam.Light") return LIGHT;
+			if (name.starts_with("Lightsteam.UI."))
+				return UI::Type(name.substr(14));
 			if (name == "Lightsteam.Camera") return CAMERA;
 			if (name == "Lightsteam.Rigidbody") return RIGIDBODY;
 			if (name == "Lightsteam.CharacterController") return CHARACTER_CONTROLLER;

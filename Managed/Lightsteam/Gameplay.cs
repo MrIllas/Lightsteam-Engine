@@ -165,7 +165,42 @@ public sealed partial class GameObject
 		}
 		return Resolve(typeof(T)) is T c ? [c] : [];
 	}
-	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light), typeof(Rigidbody)];
+	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light), typeof(Rigidbody),
+		typeof(UI.Canvas),
+		typeof(UI.CanvasScaler),
+		typeof(UI.RectTransform),
+		typeof(UI.CanvasGroup),
+		typeof(UI.RectMask),
+		typeof(UI.Mask),
+		typeof(UI.Image),
+		typeof(UI.Text),
+		typeof(UI.Shape),
+		typeof(UI.Outline),
+		typeof(UI.Shadow),
+		typeof(UI.Gradient),
+		typeof(UI.Button),
+		typeof(UI.Toggle),
+		typeof(UI.ToggleGroup),
+		typeof(UI.Slider),
+		typeof(UI.ProgressBar),
+		typeof(UI.Scrollbar),
+		typeof(UI.ScrollView),
+		typeof(UI.InputField),
+		typeof(UI.Dropdown),
+		typeof(UI.Tooltip),
+		typeof(UI.Draggable),
+		typeof(UI.DropTarget),
+		typeof(UI.LayoutGroup),
+		typeof(UI.GridLayoutGroup),
+		typeof(UI.LayoutElement),
+		typeof(UI.ContentSizeFitter),
+		typeof(UI.AspectRatioFitter),
+		typeof(UI.SafeArea),
+		typeof(UI.Billboard),
+		typeof(UI.WorldAnchor),
+		typeof(UI.UISurface),
+		typeof(UI.DistanceScaler),
+		typeof(UI.ListView)];
 	internal Component Resolve(Type t)
 	{
 		if (Entries.Contains(t))

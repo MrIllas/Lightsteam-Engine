@@ -1,3 +1,5 @@
+#include "ModuleUI.h"
+#include "ModuleInput.h"
 #include "ModuleScene.h"
 
 #include "Application.h"
@@ -200,6 +202,25 @@ UpdateStatus ModuleScene::PreUpdate()
 
 	// Interactive game controls must see the press before FixedUpdate and Update.
 	Scripts::BeginGameFrame();
+	if (!GameTime::IsStopped() && !GameTime::IsPaused() && !Scripts::Running())
+	{
+		int w, h;
+		float x, y;
+		PlayerAPI::ScreenSize(*app, w, h);
+		PlayerAPI::UIPointer(*app, x, y);
+		app->ui->MatchTarget(w, h, x, y);
+		app->ui->Frame(sProps->root, w, h, cProps->gameView);
+		uint8_t keys[SDL_SCANCODE_COUNT]{}, buttons[6]{};
+		if (app->game || Scripts::gameFocused)
+		{
+			for (int i = 0; i < SDL_SCANCODE_COUNT; ++i)
+				keys[i] = uint8_t(app->input->GetGameKey(i));
+			buttons[1] = uint8_t(app->input->GetMouseButton(1));
+		}
+		float wheel = app->input->GetMouseZ();
+		app->ui->Input(keys, buttons, wheel, x, y);
+		app->ui->events.clear();
+	}
 	if (!Scripts::HasGameGizmos()) Scripts::Step();
 
 	return UPDATE_CONTINUE;
@@ -418,6 +439,7 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 	{
 		sProps->root = SceneFormat::Instantiate(data, false).release();
 		InitGameObjects(sProps->root);
+		app->ui->ResetScene();
 		GameTime::Play();
 		Scripts::Start(*app, assembly);
 		Scripts::Bind();
@@ -450,6 +472,7 @@ void ModuleScene::Stop()
 	if (keep && authored) keep->Capture();
 	Scripts::Stop();
 	GameTime::Stop();
+	app->ui->ResetScene();
 	if (!authored) return;
 	delete sProps->root;
 	sProps->root = std::exchange(authored, nullptr);

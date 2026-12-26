@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "Application.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleScene.h"
@@ -118,6 +119,8 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
 		}
 	}
 	frame = Graphics::BeginFrame();
+	if (frame.Recording())
+		app->ui->renderer.Begin();
 	if (app->game && cProps->boundToken && Scripts::HasGameGizmos() && (frame.Recording() || ImGui::GetCurrentContext()))
 	{
 		DrawPlayerGizmos(cProps->gameView);
@@ -145,7 +148,15 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 	scene.Clear();
 	auto* props = SceneProperties::Instance();
 	if (frame.Recording()) Renderer::Collect(props->root, scene, props->hidden);
-	if (app->editor) cProps->editorCamera.renderer->Render(false, true, scene);
+	if (frame.Recording())
+	{
+		auto* screenRenderer = cProps->gameView.renderer;
+		auto size = screenRenderer ? screenRenderer->size : float2(1920, 1080);
+		app->ui->Frame(props->root, int(size.x), int(size.y), cProps->gameView);
+		app->ui->DrawTextures(cProps->gameView);
+	}
+	if (app->editor)
+		cProps->editorCamera.renderer->Render(false, true, scene, app->ui);
 	if (frame.Recording() && props->hidden)
 	{
 		Renderer::Collect(props->root, scene);
@@ -177,6 +188,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 				renderer->numOfMeshes = main.stats.visible;
 			}
 			else Gizmos::Detail::ClearGeometry(true);
+			app->ui->Draw(width, height, cProps->gameView);
 			Graphics::EndTarget();
 		}
 		else Gizmos::Detail::ClearGeometry(true);

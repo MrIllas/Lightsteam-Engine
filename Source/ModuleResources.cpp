@@ -62,6 +62,11 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
 		case RESOURCE_TYPE::SCENE:
+		case RESOURCE_TYPE::UI_STYLE:
+		case RESOURCE_TYPE::UI_THEME:
+		case RESOURCE_TYPE::UI_ANIMATION:
+		case RESOURCE_TYPE::UI_FONT:
+		case RESOURCE_TYPE::UI_ATLAS:
 		case RESOURCE_TYPE::PREFAB:
 		case RESOURCE_TYPE::MARKDOWN:
 		case RESOURCE_TYPE::PLAIN_TEXT:
@@ -175,7 +180,10 @@ bool ModuleResources::Init()
 			}
 			if (resource->GetType() == RESOURCE_TYPE::TEXTURE)
 			{
-				static_cast<ResourceTexture*>(resource)->linear = item.value("linear", false);
+				auto* texture = static_cast<ResourceTexture*>(resource);
+				texture->linear = item.value("linear", false);
+				if (item.contains("sprites"))
+					texture->sprites = item.at("sprites");
 			}
 			resProps->resources.emplace(id, resource);
 		}
@@ -282,6 +290,11 @@ void ModuleResources::ImportFile(Resource* resource)
 	switch (resource->GetType())
 	{
 		case RESOURCE_TYPE::SCENE:
+		case RESOURCE_TYPE::UI_STYLE:
+		case RESOURCE_TYPE::UI_THEME:
+		case RESOURCE_TYPE::UI_ANIMATION:
+		case RESOURCE_TYPE::UI_FONT:
+		case RESOURCE_TYPE::UI_ATLAS:
 		case RESOURCE_TYPE::PREFAB:
 			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
 			resource->SetVersion("1");
@@ -357,6 +370,18 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
 	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
+	if (is("lssui"))
+		return RESOURCE_TYPE::UI_STYLE;
+	if (is("uitheme"))
+		return RESOURCE_TYPE::UI_THEME;
+	if (is("uianim"))
+		return RESOURCE_TYPE::UI_ANIMATION;
+	if (is("ttf"))
+		return RESOURCE_TYPE::UI_FONT;
+	if (is("otf"))
+		return RESOURCE_TYPE::UI_FONT;
+	if (is("spriteatlas"))
+		return RESOURCE_TYPE::UI_ATLAS;
 	if (is("json")) return RESOURCE_TYPE::JSON_DOCUMENT;
 	if (is("txt")) return RESOURCE_TYPE::PLAIN_TEXT;
 	if (is("md") || is("markdown")) return RESOURCE_TYPE::MARKDOWN;

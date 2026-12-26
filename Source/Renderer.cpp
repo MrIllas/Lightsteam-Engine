@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "ModuleUI.h"
 #include "RenderTrace.h"
 #include "Gizmos/Gizmos.h"
 
@@ -243,7 +244,7 @@ void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::v
 	}
 }
 
-void Renderer::Render(bool game, bool valid, const RenderScene& scene)
+void Renderer::Render(bool game, bool valid, const RenderScene& scene, ModuleUI* ui)
 {
 	const auto& items = scene.items;
 	RenderTrace::Scope timing{game ? "game" : "scene"};
@@ -271,9 +272,17 @@ void Renderer::Render(bool game, bool valid, const RenderScene& scene)
 	}
 	auto* pass = std::exchange(overlay, nullptr);
 	if (pass && valid) pass->Prepare(*owner, size, scene, meshes);
-	frameBuffer->Begin(!pass && meshes.empty() && !Gizmos::HasGeometry(game));
+	frameBuffer->Begin(!pass && (!ui || ui->canvases.empty()) && meshes.empty() && !Gizmos::HasGeometry(game));
 	Draw(*owner, size, scene, meshes);
 	if (pass && valid) pass->Draw(*owner, scene, meshes);
+	if (ui)
+	{
+		for (auto& canvas : ui->canvases)
+		{
+			if (canvas.settings.value("mode", "") == "World")
+				ui->renderer.Draw(canvas, int(size.x), int(size.y), *owner);
+		}
+	}
 	Gizmos::Render(game);
 	frameBuffer->End();
 }

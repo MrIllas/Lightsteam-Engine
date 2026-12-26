@@ -1,3 +1,6 @@
+#include "ComponentUI.h"
+#include "PrefabEditor.h"
+#include "ModuleUI.h"
 #include "ModuleEditor.h"
 #include "Application.h"
 #include "WindowAIChat.h"
@@ -179,6 +182,8 @@ namespace
 	CO_TYPE ParseComponent(const Json& args)
 	{
 		auto name = GetField(args, "component");
+		if (auto type = UI::Type(name); type != NONE)
+			return type;
 		if (name == "transform") return TRANSFORM;
 		if (name == "mesh") return MESH_RENDERER;
 		if (name == "light") return LIGHT;
@@ -434,7 +439,31 @@ namespace
 		if (op == "inspect")
 		{
 			auto* o = Object(root, GetField(a, "node"));
-			return o->Save();
+			auto result = o->Save();
+			if (UI::Part(o, UI_RECTTRANSFORM) && !scene.Playing())
+			{
+				auto& ui = *scene.app->ui;
+				if (auto* item = ui.Lookup(o->uuid))
+				{
+					auto box = item->box;
+					auto visible = box.Intersect(item->clip);
+					result["bounds"] = {box.x, box.y, box.w, box.h};
+					result["clipped"] = visible.w < box.w || visible.h < box.h;
+					result["overlaps"] = Json::array();
+					for (auto& canvas : ui.canvases)
+						for (auto& sibling : canvas.items)
+						{
+							if (sibling.id == o->uuid ||
+								(!Scripts::Find(root, sibling.id) || Scripts::Find(root, sibling.id)->parent != o->parent) ||
+								!sibling.input)
+								continue;
+							auto overlap = visible.Intersect(sibling.box).Intersect(sibling.clip);
+							if (overlap.w > 0 && overlap.h > 0 && result.at("overlaps").size() < 32)
+								result["overlaps"].push_back(sibling.id);
+						}
+				}
+			}
+			return result;
 		}
 		if (op == "select_node")
 		{
@@ -500,6 +529,17 @@ namespace
 			else
 			{
 				auto kind = a.value("kind", "spatial");
+				if (kind == "ui")
+				{
+					auto name = GetField(a, "name");
+					auto folder = ResolveFolder(parent, a);
+					auto* n = UI::Create(parent, a.value("preset", "UI Node"));
+					Require(n != nullptr, "Unknown UI preset.");
+					n->name = name;
+					if (n->parent == parent)
+						EditorHierarchy::Assign(n, folder);
+					return {{"id", n->uuid}, {"name", name}, {"hasTransform", n->GetComponent(TRANSFORM) != nullptr}};
+				}
 				Require(kind == "empty" || kind == "spatial" || kind == "camera" || kind == "mesh" || kind == "light", "Unknown node kind.");
 				child = std::make_unique<GameObject>(GetField(a, "name"), kind != "empty");
 				if (kind == "camera") child->CreateComponent(CAMERA);
@@ -546,6 +586,18 @@ namespace
 		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
 		{
 			Require(!tree.Protected(o), "This branch contains locked nodes.");
+		}
+		if (op == "ui")
+		{
+			auto type = UI::Type(GetField(a, "component"));
+			Require(UI::IsType(type), "Expected a Lightsteam UI component");
+			auto* existing = UI::Part(o, type, true);
+			auto fields = existing ? existing->properties : UI::Defaults(type);
+			UI::Assign(fields, a.value("properties", Json::object()));
+			if (fields.value("mode", "") == "World" && !o->GetComponent(TRANSFORM))
+				o->CreateComponent(TRANSFORM);
+			UI::Styles::Override(*UI::Attach(o, type), a.value("properties", Json::object()));
+			return fields;
 		}
 		if (op == "organize_node")
 		{
@@ -611,7 +663,13 @@ namespace
 		{
 			const auto type = ParseComponent(a);
 			if (EmberPhysics::FindType(GetField(a, "component"))) return EmberPhysics::Add(o, GetField(a, "component"));
-			Require(o->CreateComponent(type), "This component already exists.");
+			if (UI::IsType(type))
+			{
+				Require(!o->GetComponent(type), "This component already exists.");
+				UI::Attach(o, type);
+			}
+			else
+				Require(o->CreateComponent(type), "This component already exists.");
 			return "Added";
 		}
 		if (op == "remove_component")
@@ -743,6 +801,8 @@ namespace
 				if (op == "duplicate_node") parent = target->parent;
 				auto* owner = parent ? parent : root;
 				target = owner->children.empty() ? nullptr : owner->children.back();
+				if (args.value("kind", "") == "ui" && target && target->uuid != id)
+					target = Scripts::Find(target, id);
 				Require(target && target->uuid == id && !revisions.contains(id) && touched.insert(target).second,
 					"New node was not found or its ID was reused.");
 				references["$" + std::to_string(index)] = target;
@@ -755,6 +815,9 @@ namespace
 			}
 			if (created || op == "reparent_node")
 			{
+				if (created && args.value("kind", "") == "ui" && target->parent && UI::Part(target->parent, UI_CANVAS) &&
+					target->parent->parent == root && !parent)
+					parent = target->parent;
 				Require(target->parent == (parent ? parent : root), "Node parent verification failed.");
 				for (auto* p = target->parent; p; p = p->parent)
 				{
@@ -1413,6 +1476,12 @@ struct EmberEditor
 			Require(a.at("revision") == version, "Document changed. Read it again.");
 			tab.editor.ReplacePreservingView(a.at("text").get<std::string>());
 			tab.fileDirty = tab.Text() != tab.savedText;
+			if (document && !tab.shaderId.empty())
+			{
+				auto issue = editor.app->ui->styles.Edit(tab.shaderId, tab.Text());
+				tab.compilationError = !issue.empty();
+				return Json{{"edited", true}, {"valid", issue.empty()}, {"error", issue}};
+			}
 			if (tab.kind == WindowCodeEditor::Tab::Kind::Json)
 			{
 				tab.ValidateJson();
@@ -1673,6 +1742,19 @@ struct EmberEditor
 			return "Moved to Pending Deletions";
 		}
 		Require(!fs::exists(file) && !fs::exists(Projects::FromUtf8(path + ".meta")), "Choose an unused path.");
+		if (op == "create_ui_prefab")
+		{
+			Require(file.extension() == ".prefab", "Choose a .prefab filename.");
+			auto* node = Object(scene.Authored(), GetField(a, "node"));
+			auto& tree = EditorProperties::Instance()->hierarchy;
+			tree.Sync(scene.Authored());
+			Require(!tree.Protected(node) && !tree.Locked(node), "This branch contains locked nodes.");
+			Require(UI::Part(node, UI_RECTTRANSFORM, true) || UI::Part(node, UI_CANVAS, true), "Select a UI node or Canvas.");
+			PrefabEditor::CreateAsset(scene, node->uuid, parent->path, Projects::Utf8(file.stem()));
+			library.gridDirty = true;
+			Observe(step.actor);
+			return Json{{"path", path}, {"id", Identify(path)}};
+		}
 		if (op == "create_folder") Require(fs::create_directory(file), "Could not create folder.");
 		else if (op == "import_asset")
 		{
@@ -1695,7 +1777,12 @@ struct EmberEditor
 		else if (op == "create_markdown" || op == "create_text")
 		{
 			const auto ext = Ember::Extension(path);
-			if (op == "create_text") Require(ext == ".txt", "Use a .txt filename.");
+			if (op == "create_text")
+			{
+				Require(ext == ".txt" || ext == ".lssui" || ext == ".uitheme", "Use a .txt, .lssui or .uitheme filename.");
+				if (ext != ".txt")
+					UI::Parse(a.value("text", ""));
+			}
 			else Require(ext == ".md" || ext == ".markdown", "Use a .md or .markdown filename.");
 			GameFiles::Write(file, a.value("text", ""));
 		}
@@ -1992,7 +2079,7 @@ struct EmberEditor
 		if (op == "configuration" || op == "project_settings" || op == "build") return GetSettings(step);
 		if (op == "shaders") return EmberMaterials::DescribeShader(args);
 		if (step.needs == Ember::Access::Console) return ConsoleAction(step);
-		if (op == "assets" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
+		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
 			op == "create_render_texture" || op == "camera_asset" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);

@@ -3,6 +3,7 @@
 #include "EditorTheme.h"
 #include "ModuleScene.h"
 #include "GameTime.h"
+#include "PlayerAPI.h"
 #include "SceneFormat.h"
 #include "ModuleResources.h"
 #include "ImGuiUtilities.h"
@@ -20,6 +21,54 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 	auto changed = [this] { dirty = true; };
 	static constexpr char buildGroup[] = "Build Settings";
 	categories = {
+		{"Game UI",
+		 {{"Rendering backend",
+		   [this]
+		   {
+			   if (ImGui::BeginCombo("##backend", settings.game.uiBackend.c_str()))
+			   {
+				   for (auto label : {"GPU", "CPU"})
+					   if (ImGui::Selectable(label, settings.game.uiBackend == label))
+					   {
+						   settings.game.uiBackend = label;
+						   dirty = true;
+					   }
+				   ImGui::EndCombo();
+			   }
+			   ImGui::SetItemTooltip("CPU rasterizes UI. Live textures and final composition use Vulkan.");
+		   }},
+		  {"Theme",
+		   [this]
+		   {
+			   auto& id = settings.game.uiTheme;
+			   auto* pool = ResourceProperties::Instance();
+			   auto* theme = pool->Find<Resource>(id.c_str());
+			   if (!ImGui::BeginCombo("##theme", theme ? theme->GetName().c_str() : "Default"))
+				   return;
+			   if (ImGui::Selectable("Default", id.empty()))
+			   {
+				   id.clear();
+				   dirty = true;
+			   }
+			   for (auto& [key, asset] : pool->resources)
+			   {
+				   if (!asset || asset->GetType() != RESOURCE_TYPE::UI_THEME)
+					   continue;
+				   if (ImGui::Selectable((asset->GetName() + "##" + key).c_str(), key == id))
+				   {
+					   id = key;
+					   dirty = true;
+				   }
+			   }
+			   ImGui::EndCombo();
+		   }},
+		  {"UI scale",
+		   [this]
+		   {
+			   if (ImGui::SliderFloat("##scale", &settings.game.uiScale, .5f, 3.f))
+				   dirty = true;
+		   }},
+		  Toggle("Reduced motion", settings.game.reducedMotion, changed)}},
 		{"Player", {{"Product name", [this] { DrawText(settings.game.product); }}, {"Company", [this] { DrawText(settings.game.company); }}, {"Version", [this] { DrawText(settings.game.version); }}, {"Application icon", [this] { DrawText(settings.icon, "Application icon"); }, ".ico"}}},
 		{"Layers", {{"Layer names", [this]
 					 {
@@ -130,6 +179,8 @@ void WindowProjectSettings::Load()
 	try
 	{
 		settings = GameBuilder::LoadSettings();
+		if (GameTime::IsStopped())
+			PlayerAPI::Configure(settings.game);
 		loaded = true;
 		status.clear();
 	}
@@ -150,6 +201,8 @@ void WindowProjectSettings::SavePending()
 		settings.game.ValidateLayers();
 		settings.game.ValidatePhysics();
 		GameBuilder::SaveSettings(settings);
+		if (GameTime::IsStopped())
+			PlayerAPI::Configure(settings.game);
 		status.clear();
 	}
 	catch (const std::exception& e)

@@ -58,13 +58,19 @@ namespace Ember
 			{"scene", "open_scene", "path:Assets/*.sc", Scene | Hierarchy, "Replace the current scene and discard unsaved changes?"},
 			{"scene", "save_scene", "optional path:Assets/*.sc", Scene},
 			{"play", "game_state", "", simulation},
-			{"play", "play", "optional frames:1..600, input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number}. States 1 down,2 held,3 up. Headless logic test. "
-				"For play, tick or resume supply checks:[{node:UUID,property:exists/active,expected:bool} or "
-				"{node:UUID,property:x/y/z/dx/dy/dz/distance,min:number and/or max:number}]. "
-				"1..12 checks, hierarchy activity, final world coordinates or signed axis changes or net displacement in metres over this command. "
-				"Bounds inclusive. Script errors since Play began fail the run. Example: checks:[{\"node\":\"UUID\",\"property\":\"dy\",\"min\":0.2}].",
-				simulation, "Compile and run the current scene in isolated background Play?"},
-			{"play", "pause", "", simulation}, {"play", "stop", "", Game},
+			{"play", "play",
+			 "optional frames:1..600, "
+			 "input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number,ui:target "
+			 "UUID,text:string,pad:SDL button}. States 1 down,2 held,3 up. Headless logic test. "
+			 "For play, tick or resume supply checks:[{node:UUID,property:exists/active/visible/checked,expected:bool} or "
+			 "{node:UUID,property:x/y/z/dx/dy/dz/distance/value/index,min:number and/or max:number}]. "
+			 "1..12 checks, hierarchy activity, final world coordinates or signed axis changes or net displacement in metres over "
+			 "this command. "
+			 "Bounds inclusive. Script errors since Play began fail the run. Example: "
+			 "checks:[{\"node\":\"UUID\",\"property\":\"dy\",\"min\":0.2}].",
+			 simulation, "Compile and run the current scene in isolated background Play?"},
+			{"play", "pause", "", simulation},
+			{"play", "stop", "", Game},
 			{"play", "resume", "optional frames, input and checks as for play", simulation, "Resume isolated background Play?"},
 			{"play", "tick", "optional frames, input and checks as for play", simulation, "Advance isolated background Play?"},
 			{"scene", "hierarchy", "Optional parent:UUID for direct children, search:name substring, folder:[exact path segments] relative to the real parent, component:mesh/camera/light/transform/script or physics type, overview:bool, offset:0-based, limit:1..100. Use nextOffset for the next page with the same filters.", Hierarchy},
@@ -84,8 +90,17 @@ namespace Ember
 				"3x4 matrices via FromTRS(pos,q,scale). MatMul Inverse TransformPos(m,v) TransformDir(m,v). "
 				"Requires each command's windows. Returns checked counts and position bounds. Bind only meshes or materials. "
 				"Center a row with (index-(count-1)/2)*pitch. For rings use angle=Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)].", 0},
-			{"scene", "create_node", "name, optional kind:empty (no Transform)/spatial (default, with Transform)/mesh/camera/light,"
-				"parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders", Hierarchy},
+			{"scene", "create_ui_prefab", "node, path:Assets/*.prefab", Hierarchy | Library | Inspector,
+			 "Save this UI prefab and link the scene node?"},
+			{"scene", "ui",
+			 "node, component:RectTransform/Image/Text/Canvas/Button or other Lightsteam UI component, optional properties object. "
+			 "Attaches and configures the component.",
+			 Inspector},
+			{"scene", "create_node",
+			 "name, optional kind:ui with preset Canvas/Button/Text/Image/Panel/Slider/UI Node, empty (no Transform)/spatial "
+			 "(default, with Transform)/mesh/camera/light,"
+			 "parent,folder:[names] e.g. [\"Environment\",\"Trees\"] reuses or creates nested folders",
+			 Hierarchy},
 			{"scene", "select_node", "node", Hierarchy},
 			{"scene", "rename_node", "node,name", Hierarchy},
 			{"scene", "duplicate_node", "node", Hierarchy},
@@ -129,7 +144,8 @@ namespace Ember
 			{"code", "read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
 			{"code", "create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
 			{"code", "create_json", "path:Assets/*.json, optional text (defaults to an empty object)", Code | Library},
-			{"code", "create_text", "path:Assets/*.txt, optional text", Code | Library, "Create this text file?"},
+			{"code", "create_text", "path:Assets/*.txt, *.lssui or *.uitheme, optional text", Code | Library,
+			 "Create this text file?"},
 			{"code", "create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
 			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first). For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
 			{"code", "edit_code", "path,text:complete source,revision from read_code", Code},
@@ -642,6 +658,10 @@ namespace Ember
 	{
 		for (const auto& [key, value] : input.items())
 		{
+			if ((key == "ui" || key == "text") && value.is_string() && value.get_ref<const std::string&>().size() <= 1024)
+				continue;
+			if (key == "pad" && value.is_number_integer() && value >= 0 && value < 32)
+				continue;
 			if (key == "wheel" && value.is_number()) continue;
 			if (key == "pointer" || key == "motion")
 			{
@@ -650,7 +670,7 @@ namespace Ember
 			}
 			if ((key != "key" && key != "mouse") || !value.is_object())
 			{
-				throw InvalidReply(path + " expected key or mouse state maps, pointer, motion or wheel.");
+				throw InvalidReply(path + " expected key or mouse state maps, pointer, motion, wheel, ui, text or pad.");
 			}
 			const int last = key == "key" ? 511 : 5;
 			for (const auto& [code, state] : value.items())
@@ -688,16 +708,16 @@ namespace Ember
 				throw InvalidReply(where + ".node expected a UUID from hierarchy or game_state.");
 			}
 			const auto property = RequireField(check, "property", "string", where).get<std::string>();
-			if (property == "exists" || property == "active")
+			if (property == "exists" || property == "active" || property == "visible" || property == "checked")
 			{
 				RequireField(check, "expected", "boolean", where);
 				if (check.size() != 3) throw InvalidReply(where + " expected only node, property and expected.");
 				continue;
 			}
-			constexpr std::string_view measures[] = {"x", "y", "z", "dx", "dy", "dz", "distance"};
+			constexpr std::string_view measures[] = {"x", "y", "z", "dx", "dy", "dz", "distance", "value", "index"};
 			if (!std::ranges::contains(measures, property))
 			{
-				throw InvalidReply(where + ".property expected exists, active, x, y, z, dx, dy, dz or distance.");
+				throw InvalidReply(where + ".property expected exists, active, visible, checked, value, index, x, y, z, dx, dy, dz or distance.");
 			}
 			const size_t bounds = check.count("min") + check.count("max");
 			if (!bounds || check.size() != 2 + bounds) throw InvalidReply(where + " expected node, property and min or max or both.");
@@ -743,13 +763,20 @@ namespace Ember
 		{
 			if (args.contains(key)) need(key, type);
 		};
-		constexpr std::string_view paths[] = {"open_scene", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
+		constexpr std::string_view paths[] = {"open_scene", "create_ui_prefab", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
-		constexpr std::string_view nodes[] = {"inspect", "select_node", "rename_node", "duplicate_node", "reparent_node",
-			"delete_node", "transform", "set_active", "add_component", "remove_component", "physics", "camera", "light", "bind_asset", "attach_script"};
+		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect",		  "select_node", "rename_node", "duplicate_node", "reparent_node",
+											  "delete_node",	  "ui",			 "transform",	"set_active",	  "add_component",
+											  "remove_component", "physics",	 "camera",		"light",		  "bind_asset",
+											  "attach_script"};
 		if (std::ranges::contains(paths, action)) need("path");
 		if (std::ranges::contains(nodes, action)) need("node");
+		if (action == "ui")
+		{
+			need("component");
+			optional("properties", "object");
+		}
 		if (action == "save_scene" || action == "compile") optional("path");
 		if (action == "shaders" || action == "material" || action == "create_material") optional("shader");
 		if (action == "material")

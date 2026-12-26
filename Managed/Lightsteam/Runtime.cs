@@ -307,7 +307,8 @@ internal static partial class Session
 			if (request["entries"] is JsonArray entries)
 			{
 				Live.Clear();
-				Generation++;
+				UI.Events.Clear();
+		Generation++;
 				layers = null;
 				if (entries.Any(item =>
 				{
@@ -346,6 +347,7 @@ internal static partial class Session
 		if (previewPath == null)
 			return;
 		Live.Clear();
+		UI.Events.Clear();
 		Generation++;
 		layers = null;
 		previewPath = null;
@@ -555,6 +557,7 @@ internal static partial class Session
 			Invoke(b, b.OnApplicationQuit);
 		}
 		Remove(_ => true);
+		UI.Events.Clear();
 		Generation++;
 		layers = null;
 		game = null;
@@ -598,6 +601,7 @@ internal static partial class Session
 			}
 			return true;
 		}
+		UI.Events.Dispatch();
 		if (editor)
 			stepDrawings.Clear();
 		WorldTime.DeltaTime = WorldTime.FixedDeltaTime;
@@ -701,7 +705,8 @@ internal static partial class Session
 				stepDrawings.Clear();
 				deletions.Clear();
 				Remove(_ => true);
-				Generation++;
+				UI.Events.Clear();
+		Generation++;
 				layers = null;
 				leaving = false;
 				break;

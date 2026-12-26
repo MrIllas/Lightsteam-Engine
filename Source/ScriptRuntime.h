@@ -21,6 +21,7 @@ namespace Scripts
 	void DrawGameGizmos(Camera&, float x, float y, float width, float height, bool hovered);
 	void ClosePreview();
 	void Bind();
+	void RegisterUI(GameObject* root);
 	void Leave();
 	void Stop();
 	void Step();

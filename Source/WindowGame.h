@@ -25,4 +25,6 @@ private:
 	CameraProperties* camInstance = nullptr;
 
 	bool bound = false;
+	int preset = 1, custom[2] = {1920, 1080};
+	ImVec2 resolution{};
 };

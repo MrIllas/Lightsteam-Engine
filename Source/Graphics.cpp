@@ -1774,7 +1774,8 @@ namespace Graphics
 			{
 				const auto& state = options.state;
 				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
-					(options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) | (options.surfaceOverlay ? 1u << 11 : 0);
+									 (options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) |
+									 (options.surfaceOverlay ? 1u << 11 : 0) | (options.writeAlpha ? 1u << 12 : 0);
 				if (auto it = variants.find(key); it != variants.end()) return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
 				if (trace::enabled) ++trace::counts.variants;
@@ -1823,7 +1824,9 @@ namespace Graphics
 				}
 				VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
 				ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
-				const auto color = BlendState(state.blend);
+				auto color = BlendState(state.blend);
+				if (options.writeAlpha)
+					color.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
 				VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
 				blend.attachmentCount = 1;
 				blend.pAttachments = &color;

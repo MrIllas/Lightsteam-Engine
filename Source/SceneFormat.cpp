@@ -38,6 +38,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 	std::set<std::string> ids;
 	std::set<std::string> instances;
 	int cameras = 0;
+	bool overlay = false;
 	std::set<std::string> inactive;
 	for (const auto& object : objects)
 	{
@@ -126,6 +127,9 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 					}
 				}
 			}
+			if (type == UI_CANVAS && !inactive.contains(id) && component.value("Active", true) &&
+				component.at("UI").value("mode", "") == "Overlay")
+				overlay = true;
 			if (type == LIGHT) LightSettings().Load(component.at("Light"));
 			if (type == RIGIDBODY) RigidbodySettings().Load(component.at("Rigidbody"));
 			if (type == CHARACTER_CONTROLLER) CharacterSettings().Load(component.at("Character"));
@@ -174,7 +178,8 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 			if (types.contains(type) && !types.contains(TRANSFORM)) throw std::runtime_error(name + " needs a transform.");
 		}
 	}
-	if (requireCamera && cameras != 1) throw std::runtime_error("Select exactly one active main camera.");
+	if (requireCamera && cameras != 1 && !(overlay && cameras == 0))
+		throw std::runtime_error("Select exactly one active main camera.");
 }
 
 nlohmann::ordered_json SceneFormat::CreateDefault()
@@ -255,6 +260,27 @@ std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_jso
 			for (auto& c : data.data["Components"])
 			{
 				c["UUID"] = c.contains("UUID") ? fresh.at(c.at("UUID")) : LS_UUID::Generate();
+				if (c.contains("UI"))
+				{
+					auto& properties = c.at("UI");
+					auto reference = [&](auto& ref)
+					{
+						if (ref.is_string() && fresh.contains(ref))
+							ref = fresh.at(ref);
+					};
+					for (auto key : {"camera", "canvas", "group", "up", "down", "left", "right"})
+					{
+						if (properties.contains(key))
+							reference(properties.at(key));
+					}
+					if (c.at("Type") == UI_WORLDANCHOR && properties.contains("target"))
+						reference(properties.at("target"));
+					if (properties.contains("events"))
+					{
+						for (auto& binding : properties.at("events"))
+							reference(binding.at("target"));
+					}
+				}
 				if (!c.contains("Entries")) continue;
 				for (auto& e : c["Entries"])
 				{

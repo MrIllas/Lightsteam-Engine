@@ -2,6 +2,7 @@
 #include "InspectorComponents.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
+#include "ModuleEditor.h"
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
 #include "ProjectHistory.h"
@@ -489,6 +490,10 @@ void WindowInspector::DrawAssets()
 			ImGui::TextWrapped("%s", summary.c_str());
 		}
 	}
+	else if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
+	{
+		EditorProperties::Instance()->codeEditor->InspectStyle(path, fs->CanUserWrite(path));
+	}
 	else if (kind == Kind::Skybox || kind == Kind::RenderTexture)
 	{
 		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
@@ -518,14 +523,76 @@ void WindowInspector::DrawAssets()
 		}
 		if (textures.size() == 1)
 		{
+			auto& texture = *textures.front();
 			auto image = library->thumbnails.Get(*textures.front(), 256);
 			if (image.handle)
 			{
 				auto scale = (std::min)(ImGui::GetContentRegionAvail().x / image.width, 300.f / image.height);
 				ImGui::Image(Graphics::UiTexture(image.handle), {image.width * scale, image.height * scale},
 							 {0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f});
+				auto lo = ImGui::GetItemRectMin();
+				auto size = ImGui::GetItemRectSize();
+				for (auto& [key, sprite] : texture.sprites.items())
+				{
+					if (!sprite.is_object())
+						continue;
+					float x = lo.x + size.x * sprite.value("u", 0.f), y = lo.y + size.y * sprite.value("v", 0.f);
+					float w = size.x * sprite.value("width", 1.f), h = size.y * sprite.value("height", 1.f);
+					ImGui::GetWindowDrawList()->AddRect({x, y}, {x + w, y + h}, IM_COL32(92, 207, 255, 255));
+					ImGui::GetWindowDrawList()->AddCircleFilled(
+						{x + w * sprite.value("pivotX", .5f), y + h * (1 - sprite.value("pivotY", .5f))}, 3, IM_COL32_WHITE);
+				}
 				ImGui::Text("%d x %d", image.sourceWidth ? image.sourceWidth : image.width,
 							image.sourceHeight ? image.sourceHeight : image.height);
+			}
+			if (ImGui::CollapsingHeader("Sprite editor"))
+			{
+				ImGui::BeginDisabled(ScriptUI::Scene().Playing() || !entry.folder.CanUserWrite());
+				bool changed = false;
+				std::string remove;
+				if (ImGui::Button("Add region"))
+				{
+					int number = 1;
+					while (texture.sprites.contains("Sprite" + std::to_string(number)))
+						++number;
+					texture.sprites["Sprite" + std::to_string(number)] = {
+						{"u", 0.f}, {"v", 0.f}, {"width", 1.f}, {"height", 1.f}, {"pivotX", .5f}, {"pivotY", .5f}, {"slice", 8.f}};
+					changed = true;
+				}
+				for (auto& [key, sprite] : texture.sprites.items())
+				{
+					ImGui::PushID(key.c_str());
+					if (ImGui::TreeNode(key.c_str()))
+					{
+						for (auto field : {"u", "v", "width", "height", "pivotX", "pivotY", "slice"})
+						{
+							if (!sprite.contains(field) || !sprite.at(field).is_number())
+								continue;
+							float current = sprite.at(field).get<float>();
+							float high = std::string_view(field) == "slice" ? 4096.f : 1.f;
+							if (ImGui::DragFloat(field, &current, .005f, 0, high, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+								sprite[field] = current;
+							changed |= ImGui::IsItemDeactivatedAfterEdit();
+						}
+						if (ImGui::SmallButton("Remove region"))
+							remove = key;
+						ImGui::TreePop();
+					}
+					ImGui::PopID();
+				}
+				if (!remove.empty())
+				{
+					texture.sprites.erase(remove);
+					changed = true;
+				}
+				if (changed)
+				{
+					texture.Save();
+					Resource::NotifyChanged();
+					if (ProjectHistory::current)
+						ProjectHistory::current->Imported();
+				}
+				ImGui::EndDisabled();
 			}
 		}
 		bool linear = textures[0]->linear;

@@ -12,6 +12,10 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 | [Transform](../API/Transform.md) | Position, rotation, scale and parents |
 | [PrimitiveType](../API/PrimitiveType.md) | Built-in shapes for `CreatePrimitive` |
 
+## Game UI
+
+Use the [Canvas editor](../Editor/Game-UI.md) or create a node with [Interface.Create](../API/Interface.md). UI classes live in `Lightsteam.UI`.
+
 ## Game, scene and input
 
 | Type | Purpose |

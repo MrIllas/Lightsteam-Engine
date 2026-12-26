@@ -68,6 +68,8 @@ void WindowScene::Update()
 		ImGui::SetCursorPosX(ImGui::GetStyle().WindowPadding.x + ImGui::GetStyle().ItemInnerSpacing.x);
 		settings.RefreshScripts();
 		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, spacing);
+		uiTool.Toolbar();
+		ImGui::SameLine();
 		toolbar.Draw(settings, *sceneInstance);
 		ImGui::PopStyleVar();
 		ImGui::EndChild();
@@ -88,6 +90,8 @@ void WindowScene::RenderSpace()
 {
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 	if (size.x < 1 || size.y < 1) return;
+	if (uiTool.Draw(*app.ui, *sceneInstance, camInstance->editorCamera, size))
+		return;
 	if (size.x != windowSize.x || size.y != windowSize.y)
 	{
 		windowSize = size;

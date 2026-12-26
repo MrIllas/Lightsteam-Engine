@@ -12,6 +12,7 @@
 #include "ModuleEditor.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleScene.h"
+#include "ModuleUI.h"
 #include "GameTime.h"
 #include "GameConfig.h"
 #include <sstream>
@@ -77,6 +78,8 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 
 	// Renderer last!
 	AddModule(renderer3D);
+	ui = new ModuleUI(this);
+	AddModule(ui);
 }
 
 Application::~Application()

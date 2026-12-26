@@ -167,6 +167,9 @@
     <ClCompile Include="SceneTransform.cpp" />
     <ClCompile Include="SceneGizmos.cpp" />
     <ClCompile Include="SceneDisplay.cpp" />
+    <ClInclude Include="UIEditor.h" />
+    <ClCompile Include="UIValidation.cpp" />
+    <ClCompile Include="UIEditor.cpp" />
     <ClCompile Include="WindowScene.cpp" />
     <ClCompile Include="JsonDocument.cpp" />
     <ClCompile Include="WindowCodeEditor.cpp" />

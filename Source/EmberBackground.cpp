@@ -2,6 +2,7 @@
 #include "ModuleEditor.h"
 #include "Application.h"
 #include "ModuleScene.h"
+#include "ModuleUI.h"
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
@@ -737,6 +738,30 @@ int EmberWorkerMain()
 					auto frames = std::clamp(args.value("frames", 1), 1, 600);
 					for (int i = 0; i < frames; ++i)
 					{
+						if (!Scripts::Running())
+						{
+							int width, height;
+							PlayerAPI::ScreenSize(*app, width, height);
+							app->ui->Frame(SceneProperties::Instance()->root, width, height, CameraProperties::Instance()->gameView);
+							uint8_t keys[SDL_SCANCODE_COUNT] = {}, buttons[6] = {};
+							auto fill = [&](auto& states, const char* key)
+							{
+								if (!input.contains(key))
+									return;
+								for (auto& [code, state] : input.at(key).items())
+								{
+									auto index = std::strtoul(code.c_str(), nullptr, 10);
+									if (index < std::size(states))
+										states[index] = state.get<uint8_t>();
+								}
+							};
+							fill(keys, "key");
+							fill(buttons, "mouse");
+							float wheel = input.value("wheel", 0.f);
+							auto point = input.value("pointer", std::vector<float>{-1, -1});
+							app->ui->Input(keys, buttons, wheel, point.at(0), point.at(1));
+							app->ui->events.clear();
+						}
 						app->scene->Step(WorldTime::fixedDeltaTime, action == "tick");
 						RecordFeeds(previousFeeds, updates);
 						for (auto key : {"key", "mouse"})
@@ -750,6 +775,8 @@ int EmberWorkerMain()
 								}
 							}
 						}
+						input.erase("text");
+						input.erase("pad");
 						input.erase("motion");
 						input.erase("wheel");
 					}
@@ -765,6 +792,24 @@ int EmberWorkerMain()
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
 				auto& render = reply["render"] = SimulationView(false);
 				render["updates"] = std::move(updates);
+				auto rows = reply.at("nodes");
+				bool hasUI = false;
+				for (auto& row : rows)
+				{
+					auto& components = row.at("Components");
+					for (auto it = components.begin(); it != components.end();)
+					{
+						int type = it->at("Type");
+						if (type == UI_CANVAS)
+							hasUI = true;
+						if (type != TRANSFORM && !UI::IsType(type))
+							it = components.erase(it);
+						else
+							++it;
+					}
+				}
+				if (hasUI)
+					render["ui"] = std::move(rows);
 				const auto& drawings = Scripts::CaptureGameDrawings();
 				if (!drawings.empty())
 				{

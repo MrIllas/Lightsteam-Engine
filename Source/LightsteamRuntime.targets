@@ -6,6 +6,8 @@
       <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine' Or '$(MSBuildProjectName)'=='EmberTests'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\PhysFS\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\DevIL\libx64\*.dll" Exclude="$(MSBuildThisFileDirectory)External\DevIL\libx64\ILUT.dll" />
+      <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL_ttf\lib\x64\SDL3_ttf.dll" />
+      <X64Runtime Include="$(MSBuildThisFileDirectory)External\ImGui\misc\fonts\Roboto-Medium.ttf" />
       <PlayerNotice Include="$(MSBuildThisFileDirectory)..\Licences\**\*" />
     </ItemGroup>
     <Copy SourceFiles="@(X64Runtime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />

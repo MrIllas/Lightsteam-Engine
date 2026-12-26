@@ -50,7 +50,7 @@ namespace Ember
 	}
 	bool DocumentFile(const std::string& name)
 	{
-		return Matches(name, " .md .markdown .txt .json ");
+		return Matches(name, " .md .markdown .txt .json .lssui .uitheme .uianim .spriteatlas ");
 	}
 	bool SourceCode(const std::string& name)
 	{
@@ -58,7 +58,7 @@ namespace Ember
 	}
 	bool Importable(const std::string& name)
 	{
-		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .png .dds .tga .material .mat ");
+		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .png .dds .tga .material .mat .ttf .otf ");
 	}
 	bool ImageFile(const std::string& name)
 	{

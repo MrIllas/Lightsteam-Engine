@@ -347,6 +347,13 @@ namespace PlayerAPI
 		return config;
 	}
 
+	void UIPointer(const Application& app, float& x, float& y)
+	{
+		auto pos = Pointer(app, true, false);
+		x = pos.at("X");
+		y = pos.at("Y");
+	}
+
 	void SetGameViewport(float x, float y, float width, float height)
 	{
 		auto* platform = ImGui::GetWindowViewport();

@@ -32,11 +32,15 @@ void ResourceTexture::SetLinear(bool value)
 
 nlohmann::JsonData ResourceTexture::SaveUnique(nlohmann::JsonData data)
 {
+	if (!sprites.empty())
+		data.data["Sprites"] = sprites;
 	if (linear) data.SetBool("Linear", true);
 	return data;
 }
 
 void ResourceTexture::LoadUnique(nlohmann::JsonData data)
 {
+	if (data.data.contains("Sprites") && data.data.at("Sprites").is_object())
+		sprites = data.data.at("Sprites");
 	linear = data.data.value("Linear", false);
 }

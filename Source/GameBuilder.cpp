@@ -1,3 +1,4 @@
+#include "UIStyle.h"
 #include "GameBuilder.h"
 #include "Primitives.h"
 #include "EmberPaths.h"
@@ -74,6 +75,7 @@ namespace
 		Type type;
 		std::string source, project, name, version, model;
 		bool linear = false;
+		Json sprites = Json::object();
 	};
 
 	class Exporter
@@ -121,7 +123,9 @@ namespace
 					auto type = meta.at("Type").get<Type>();
 					if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT || IsEditorDocument(type)) continue;
 					auto id = meta.at("UUID").get<std::string>();
-					RegisterAsset(id, {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""), meta.value("Version", ""), "", meta.value("Linear", false)});
+					RegisterAsset(id,
+								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
+								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object())});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -144,6 +148,30 @@ namespace
 				if (node.contains("Prefab")) Include(node.at("Prefab").at("Asset"), Type::PREFAB);
 				for (auto& c : node.at("Components"))
 				{
+					if (c.contains("UI"))
+					{
+						const auto& fields = c.at("UI");
+						if (c.at("Type") == UI_TEXT && fields.value("richText", true))
+						{
+							auto content = fields.value("content", "");
+							for (size_t pos = 0; (pos = content.find("<sprite=", pos)) != content.npos;)
+							{
+								pos += 8;
+								auto end = content.find('>', pos);
+								if (end == content.npos)
+									break;
+								Include(content.substr(pos, end - pos), Type::TEXTURE);
+								pos = end + 1;
+							}
+						}
+						for (auto k : {"style", "font", "fallback", "texture", "atlas", "animation", "material", "prefab", "target"})
+						{
+							std::string id = fields.value(k, "");
+							if (id.empty() || (std::string_view(k) == "target" && c.at("Type") != UI_CANVAS))
+								continue;
+							Include(id, Type::UNKNOWN);
+						}
+					}
 					switch (c.at("Type").get<int>())
 					{
 						case MESH_RENDERER:
@@ -216,9 +244,42 @@ namespace
 			try
 			{
 				std::string bytes, path;
-				if (asset.type != Type::SHADER && asset.type != Type::PREFAB) bytes = GameFiles::Read(ProjectFile(asset.project, "Project"));
+				if (asset.type >= Type::UI_STYLE)
+					bytes = GameFiles::Read(AssetFile(asset.source));
+				else if (asset.type != Type::SHADER && asset.type != Type::PREFAB)
+					bytes = GameFiles::Read(ProjectFile(asset.project, "Project"));
 				switch (asset.type)
 				{
+					case Type::UI_THEME:
+					case Type::UI_STYLE:
+					{
+						auto sheet = UI::Parse(bytes);
+						for (auto& file : sheet.imports)
+						{
+							bool found = false;
+							for (auto& [other, info] : assets)
+								if (info.type == Type::UI_STYLE && (fs::path(info.source).filename() == file || other == file))
+									found = true;
+							if (!found)
+								throw std::runtime_error("Missing UI import " + file);
+						}
+						path = "UI/" + id + ".lssui";
+						break;
+					}
+					case Type::UI_ATLAS:
+					{
+						auto idTexture = Json::parse(bytes).value("texture", "");
+						if (!idTexture.empty())
+							Include(idTexture, Type::TEXTURE);
+						path = "UI/" + id + ".spriteatlas";
+						break;
+					}
+					case Type::UI_ANIMATION:
+						path = "UI/" + id + ".uianim";
+						break;
+					case Type::UI_FONT:
+						path = "UI/" + id + ".font";
+						break;
 					case Type::PREFAB:
 					{
 						if (!packingPrefabs.insert(id).second) return;
@@ -288,6 +349,8 @@ namespace
 				database[id] = {{"type", asset.type}, {"path", path}, {"name", asset.name},
 					{"version", asset.version}, {"model", asset.model}};
 				if (asset.linear) database[id]["linear"] = true;
+				if (!asset.sprites.empty())
+					database[id]["sprites"] = asset.sprites;
 			}
 			catch (const std::exception& e)
 			{
@@ -305,7 +368,12 @@ namespace
 			{
 				IndexAssets(Projects::FromUtf8(root->path));
 			}
+			for (auto& [id, info] : assets)
+				if (info.type == Type::UI_STYLE)
+					Include(id, Type::UI_STYLE);
 			GameConfig game = settings.game;
+			if (!game.uiTheme.empty())
+				Include(game.uiTheme, Type::UI_THEME);
 			std::erase_if(game.scenes, [&](const std::string& path)
 			{
 				return std::find(settings.disabledScenes.begin(), settings.disabledScenes.end(), path) != settings.disabledScenes.end();
@@ -463,8 +531,8 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		auto exe = staging / name;
 		fs::copy_file(bin / "LightsteamPlayer.exe", exe);
 		if (!settings.icon.empty()) SetIcon(exe, settings.icon);
-		for (auto dll : {"SDL3.dll", "physfs.dll", "DevIL.dll", "ILU.dll", "libpng16.dll",
-				 "zlib.dll"})
+		for (auto dll :
+			 {"SDL3.dll", "SDL3_ttf.dll", "Roboto-Medium.ttf", "physfs.dll", "DevIL.dll", "ILU.dll", "libpng16.dll", "zlib.dll"})
 		{
 			fs::copy_file(bin / dll, staging / dll);
 		}

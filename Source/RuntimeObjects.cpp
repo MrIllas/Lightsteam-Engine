@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "RuntimeObjects.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
@@ -73,6 +74,8 @@ namespace RuntimeObjects
 			if (name == "Camera") return CAMERA;
 			if (name == "Rigidbody") return RIGIDBODY;
 			if (name == "CharacterController") return CHARACTER_CONTROLLER;
+			if (auto kind = UI::Type(name); kind != NONE)
+				return kind;
 			throw std::runtime_error("Unknown component: " + name);
 		}
 	}
@@ -170,6 +173,8 @@ namespace RuntimeObjects
 			return true;
 		}
 		if (current) throw std::runtime_error("Duplicate component: " + key);
+		if (UI::IsType(type))
+			return UI::Attach(&o, type)->uuid;
 		if (type != TRANSFORM && !o.GetComponent(TRANSFORM)) o.CreateComponent(TRANSFORM);
 		auto added = o.CreateComponent(type);
 		if (!added) throw std::runtime_error("Cannot attach " + key);

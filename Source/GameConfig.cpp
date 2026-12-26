@@ -58,6 +58,8 @@ void GameConfig::Validate() const
 {
 	ValidateLayers();
 	ValidatePhysics();
+	if ((uiBackend != "CPU" && uiBackend != "GPU") || !std::isfinite(uiScale) || uiScale <= 0 || uiScale > 100)
+		throw std::runtime_error("Choose a valid UI backend and scale.");
 	if (!ValidProductName(product))
 	{
 		throw std::runtime_error("Choose a valid Windows filename for Product Name.");

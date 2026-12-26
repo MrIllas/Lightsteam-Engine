@@ -1709,6 +1709,29 @@ void EmberEditorTest(Application& app, int frame)
 	const std::string renamed = "Assets/Tests/Notes.TXT";
 	commands.execute(command("move_asset", {{"path", plain}, {"to", renamed}}));
 	check(vault.Path(txt) == renamed && GameFiles::Read(renamed) == literal + "!", "TXT save or move failed");
+	{
+		const std::string sheet = "Assets/Tests/Menu.lssui";
+		commands.execute(command("create_text", {{"path", sheet}, {"text", "Button { opacity: 0.8; }"}}));
+		auto source = run("read_code", {{"path", sheet}});
+		const std::string updated = "Button { opacity: 0.5; }";
+		auto edit = command("edit_code", {{"path", sheet}, {"revision", source.at("revision")}, {"text", updated}});
+		check(commands.execute(edit).at("valid") == true, "Stylesheet edit failed");
+		commands.execute(command("save_code", {{"path", sheet}}));
+		check(GameFiles::Read(sheet) == updated, "Ember failed to save UI stylesheet");
+		auto canvas = run("create_node", {{"kind", "ui"}, {"preset", "Canvas"}, {"name", "Menu"}}).at("id");
+		auto button = run("create_node", {{"kind", "ui"}, {"preset", "Button"}, {"parent", canvas}, {"name", "Start"}}).at("id");
+		auto fields = run("ui", {{"node", button}, {"component", "RectTransform"}, {"properties", {{"width", 275}}}});
+		check(fields.at("width") == 275, "Ember failed to configure UI node");
+		const std::string path = "Assets/Tests/Start.prefab";
+		auto create = command("create_ui_prefab", {{"node", button}, {"path", path}});
+		check(!create.approval.empty(), "Missing UI prefab approval");
+		auto asset = commands.execute(create);
+		check(!asset.at("id").get<std::string>().empty() && fs::exists(path) && fs::exists(path + ".meta"),
+			"Ember failed to create UI prefab");
+		check(refuses("create_ui_prefab", {{"node", button}, {"path", path}}), "UI prefab overwrote an asset");
+		commands.execute(command("delete_node", {{"node", canvas}}));
+		puts("Verified Ember UI presets, component editing, stylesheets and prefab creation");
+	}
 	auto newText = command("create_text", {{"path", "Assets/Tests/Blank.txt"}});
 	check(!newText.approval.empty(), "Missing text creation approval");
 	commands.execute(newText);

@@ -1,4 +1,7 @@
 #include "EditorHierarchy.h"
+#include "Application.h"
+#include "WindowCodeEditor.h"
+#include "UIEditor.h"
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "ModuleCamera3D.h"
@@ -381,7 +384,12 @@ bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* 
 	}
 	for (auto* object : objects)
 	{
-		if (object->parent != parent) object->SetParent(parent);
+		if (object->parent != parent)
+		{
+			if (UI::Part(object, UI_RECTTRANSFORM))
+				UIEditor::PreserveRect(*ScriptUI::Scene().app->ui, object, parent);
+			object->SetParent(parent);
+		}
 		Assign(object, folder);
 		parent->RemoveChildren(object);
 	}

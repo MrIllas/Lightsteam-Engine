@@ -1,3 +1,4 @@
+#include "UIEditor.h"
 #include "InspectorComponents.h"
 #include "WindowCodeEditor.h"
 #include "GameObject.h"
@@ -183,6 +184,8 @@ namespace Inspector
 	Json Section::Defaults() const
 	{
 		Json result = data.front();
+		if (UI::IsType(type))
+			result["UI"] = UI::Defaults(type);
 		if (type == CAMERA) result["Camera"] = Camera{}.Settings();
 		switch (type)
 		{
@@ -364,6 +367,8 @@ namespace Inspector
 				return;
 			if (Match(group + " " + name, panel.findComponent)) choices.push_back({type, group, name, detail});
 		};
+		for (int i = UI_CANVAS; i < LAST; ++i)
+			option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "Lightsteam UI");
 		option(TRANSFORM, "Spatial", "Transform", "Local position, rotation and scale");
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
@@ -460,8 +465,9 @@ namespace Inspector
 			else
 			{
 				if (o->GetComponent(type)) continue;
-				if (type != TRANSFORM && !o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
-				auto* component = o->CreateComponent(type);
+				if (!UI::IsType(type) && type != TRANSFORM && !o->GetComponent(TRANSFORM))
+					o->CreateComponent(TRANSFORM);
+				Component* component = UI::IsType(type) ? UI::Attach(o, type) : o->CreateComponent(type);
 				if (!component) continue;
 				id = component->uuid;
 			}
@@ -857,7 +863,10 @@ namespace Inspector
 		else if (expanded)
 		{
 			ImGui::BeginDisabled(locked);
-			Fields(part, all);
+			if (UI::IsType(type))
+				UIEditor::Fields(type, nodes);
+			else
+				Fields(part, all);
 			if (type == MESH_RENDERER)
 			{
 				std::vector<ComponentMeshRenderer*> meshes;

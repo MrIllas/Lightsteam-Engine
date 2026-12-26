@@ -9,6 +9,9 @@ struct GameConfig
 {
 	std::string product = "My Game", company, version = "1.0.0";
 	int width = 1280, height = 720;
+	std::string uiBackend = "GPU", uiTheme;
+	float uiScale = 1;
+	bool reducedMotion = false;
 	std::string mode = "Windowed";
 	bool vsync = true, development = false, compressed = true;
 	std::vector<std::string> scenes;
@@ -21,8 +24,9 @@ struct GameConfig
 	void ValidatePhysics() const;
 	static bool ValidProductName(const std::string& product);
 	void Validate() const;
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height,
-		mode, vsync, development, compressed, scenes, layers, gravity, ignoredCollisions)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, uiBackend, uiTheme, uiScale,
+												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
+												ignoredCollisions)
 };
 
 namespace GameFiles

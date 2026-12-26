@@ -1,5 +1,6 @@
 #pragma once
 #include "Window.h"
+#include "UIEditor.h"
 #include "RenderTarget.h"
 #include "SceneDisplay.h"
 #include "SceneGizmos.h"
@@ -44,6 +45,7 @@ private:
 	SceneDisplay display{settings};
 	SceneNavigation navigation;
 	SceneTransform transform;
+	UIEditor::SceneTool uiTool;
 
 	CameraProperties* camInstance = nullptr;
 	SceneProperties* sceneInstance = nullptr;

@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "SceneSettings.h"
 #include "WindowHierarchy.h"
 #include "PrefabEditor.h"
@@ -759,6 +760,18 @@ void WindowHierarchy::CreateMenu(GameObject* auxGO)
 	{
 		GameObject* newGO = nullptr;
 
+		if (ImGui::BeginMenu("UI"))
+		{
+			for (auto& preset : UI::Presets())
+			{
+				if (ImGui::MenuItem(preset.c_str()))
+				{
+					auto* node = UI::Create(auxGO, preset);
+					SceneProperties::Instance()->Select(node, false);
+				}
+			}
+			ImGui::EndMenu();
+		}
 		if (ImGui::MenuItem("Empty Node")) auxGO->AddChildren(new GameObject("Empty Node", false));
 		if (ImGui::MenuItem("Spatial Node")) auxGO->AddChildren(new GameObject("Spatial Node"));
 		if (ImGui::MenuItem("Mesh Node"))

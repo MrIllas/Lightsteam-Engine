@@ -57,7 +57,7 @@ public:
 	static void DrawStack(std::vector<Camera*> cameras, int width, int height, const RenderScene& scene, bool depth = true);
 	static void RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene, uint64_t frame = Graphics::FrameCount() + 1);
 	static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices);
-	void Render(bool game = true, bool valid = true, const RenderScene& scene = {});
+	void Render(bool game = true, bool valid = true, const RenderScene& scene = {}, class ModuleUI* ui = nullptr);
 	RenderOverlay* overlay = nullptr;
 	unsigned cleanTarget = 0;
 	Camera* cleanCamera = nullptr;

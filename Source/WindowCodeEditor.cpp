@@ -1,3 +1,4 @@
+#include "ModuleUI.h"
 #include "Application.h"
 #include "WindowCodeEditor.h"
 #include "JsonDocument.h"
@@ -11,6 +12,8 @@
 #include "GameTime.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
+#include <charconv>
+#include <format>
 #include <string_view>
 
 using namespace Authoring;
@@ -191,11 +194,161 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 	auto kind = Tab::Kind::Markdown;
 	if (!_wcsicmp(extension.c_str(), L".txt")) kind = Tab::Kind::PlainText;
 	if (!_wcsicmp(extension.c_str(), L".json")) kind = Tab::Kind::Json;
+	bool style = !_wcsicmp(extension.c_str(), L".lssui") || !_wcsicmp(extension.c_str(), L".uitheme");
+	if (style)
+		kind = Tab::Kind::PlainText;
+	if (!_wcsicmp(extension.c_str(), L".spriteatlas") || !_wcsicmp(extension.c_str(), L".uianim"))
+		kind = Tab::Kind::Json;
 	auto& tab = tabs.try_emplace(path, kind).first->second;
+	if (style)
+	{
+		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+			if (resource && resource->GetAssetsFile() == path)
+				tab.shaderId = id;
+		static const auto language = []()
+		{
+			TextEditor::Language css;
+			if (auto* base = TextEditor::LookupLanguage("HLSL"))
+				css = *base;
+			css.name = "Lightsteam UI";
+			css.preprocess = 0;
+			css.singleLineComment.clear();
+			css.keywords = {
+				"background", "background-color", "color",	 "border-radius", "border-width", "border-color", "gap",  "padding",
+				"width",	  "height",			  "opacity", "font-size",	  "rotation",	  "scale",		  "fill", "x",
+				"y",		  "transition",		  "var",	 "media",		  "import"};
+			css.declarations = {"hover", "pressed", "disabled", "selected", "focused", "min-width", "max-width"};
+			css.identifiers.clear();
+			for (int i = UI_CANVAS; i < LAST; ++i)
+				css.identifiers.insert(ComponentTypeToString(CO_TYPE(i)));
+			return css;
+		}();
+		static const auto complete = []()
+		{
+			TextEditor::AutoCompleteConfig config;
+			config.extraWordCodePoints = "-";
+			config.callback = [](TextEditor::AutoCompleteState& state)
+			{
+				state.suggestions.clear();
+				for (auto* list : {&language.keywords, &language.declarations, &language.identifiers})
+				{
+					for (auto& term : *list)
+						if (term.starts_with(state.searchTerm))
+							state.suggestions.push_back(term);
+				}
+				std::sort(state.suggestions.begin(), state.suggestions.end());
+			};
+			return config;
+		}();
+		tab.editor.SetLanguage(&language);
+		tab.editor.SetAutoCompleteConfig(&complete);
+		tab.editor.SetAutoIndentEnabled(true);
+		tab.editor.SetCompletePairedGlyphs(true);
+	}
 	tab.editor.SetText(text);
 	tab.savedText = tab.Text();
 	if (kind == Tab::Kind::Json) tab.ValidateJson();
 	return tab;
+}
+
+static bool StyleValue(const std::string& name, std::string& value)
+{
+	if ((value.size() == 7 || value.size() == 9) && value.front() == '#')
+	{
+		float rgba[4] = {1, 1, 1, 1};
+		for (size_t i = 0; i < value.size() / 2; ++i)
+		{
+			unsigned byte = 0;
+			auto begin = value.data() + 1 + i * 2;
+			if (std::from_chars(begin, begin + 2, byte, 16).ptr != begin + 2)
+				return false;
+			rgba[i] = byte / 255.f;
+		}
+		if (!ImGui::ColorEdit4(name.c_str(), rgba, ImGuiColorEditFlags_AlphaBar))
+			return false;
+		auto channel = [&](int i) { return int(std::clamp(rgba[i], 0.f, 1.f) * 255.f + .5f); };
+		value = std::format("#{:02x}{:02x}{:02x}{:02x}", channel(0), channel(1), channel(2), channel(3));
+		return true;
+	}
+	char* end = nullptr;
+	float number = strtof(value.c_str(), &end);
+	if (end == value.c_str() || !std::isfinite(number))
+		return ImGui::InputText(name.c_str(), &value, ImGuiInputTextFlags_EnterReturnsTrue);
+	std::string suffix = end;
+	if (!ImGui::DragFloat(name.c_str(), &number, .05f, -100000, 100000, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+		return false;
+	value = std::format("{:.6g}", number) + suffix;
+	return true;
+}
+
+void WindowCodeEditor::InspectStyle(const std::string& path, bool writable)
+{
+	if (!tabs.contains(path) || tabs.at(path).background)
+	{
+		if (ImGui::Button("Edit style properties"))
+			OpenDocument(path);
+		return;
+	}
+	auto& tab = tabs.at(path);
+	auto text = tab.Text();
+	std::vector<UI::Declaration> declarations;
+	try
+	{
+		UI::Parse(text, &declarations);
+	}
+	catch (const std::exception& e)
+	{
+		ImGui::TextWrapped("Correct the stylesheet in Code Editor. %s", e.what());
+		return;
+	}
+	ImGui::SeparatorText("Style properties");
+	ImGui::BeginDisabled(!writable);
+	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .52f);
+	std::string previous;
+	bool edited = false;
+	for (size_t i = 0; i < declarations.size(); ++i)
+	{
+		auto& field = declarations[i];
+		if (field.selector != previous)
+		{
+			ImGui::TextWrapped("%s", field.selector.c_str());
+			previous = field.selector;
+		}
+		ImGui::PushID(int(i));
+		auto value = text.substr(field.offset, field.length);
+		edited = StyleValue(field.property, value);
+		ImGui::PopID();
+		if (edited)
+		{
+			text.replace(field.offset, field.length, value);
+			break;
+		}
+	}
+	static const char* properties[] = {"background-color", "color", "border-color", "border-width", "border-radius",
+		"font-size", "padding", "gap", "x", "y", "width", "height", "rotation", "scale", "opacity", "fill", "transition"};
+	ImGui::InputText("Selector", &tab.selector);
+	ImGui::Combo("Property", &tab.styleProperty, properties, IM_ARRAYSIZE(properties));
+	if (ImGui::Button("Add rule") && !tab.selector.empty())
+	{
+		auto value = tab.styleProperty < 3 ? "#ffffff" : "1";
+		text += std::format("\n{} {{ {}: {}; }}\n", tab.selector, properties[tab.styleProperty], value);
+		edited = true;
+	}
+	if (edited)
+	{
+		notice = app.ui->styles.Edit(tab.shaderId, text);
+		if (notice.empty())
+		{
+			tab.editor.ReplacePreservingView(text);
+			tab.fileDirty = tab.Text() != tab.savedText;
+			tab.compilationError = false;
+		}
+	}
+	ImGui::SameLine();
+	if (ImGui::Button(tab.fileDirty ? "Save *" : "Save"))
+		Save(path);
+	ImGui::PopItemWidth();
+	ImGui::EndDisabled();
 }
 
 void WindowCodeEditor::OpenDocument(const std::string& path, bool reading)
@@ -378,7 +531,22 @@ bool WindowCodeEditor::Save(const std::string& path)
 				throw std::runtime_error("File changed on disk. Reopen it before saving.");
 			}
 			const auto text = tab.Text();
+			if (!tab.shaderId.empty())
+			{
+				auto error = app.ui->styles.Edit(tab.shaderId, text);
+				tab.compilationError = !error.empty();
+				if (tab.compilationError)
+					throw std::runtime_error(error);
+			}
 			GameFiles::Replace(file, text);
+			if (!_wcsicmp(file.extension().c_str(), L".uianim"))
+			{
+				for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+					if (resource && resource->GetAssetsFile() == path)
+						app.ui->styles.Invalidate(id);
+			}
+			if (!_wcsicmp(file.extension().c_str(), L".spriteatlas"))
+				Resource::NotifyChanged();
 			tab.savedText = text;
 			tab.fileDirty = tab.saveError = false;
 			notice.clear();
@@ -689,6 +857,11 @@ void WindowCodeEditor::DrawSource(Tab& tab, float height)
 		else
 		{
 			tab.fileDirty = text != tab.savedText;
+			if (tab.IsDocument() && !tab.shaderId.empty())
+			{
+				notice = app.ui->styles.Edit(tab.shaderId, text);
+				tab.compilationError = !notice.empty();
+			}
 			if (tab.kind == Tab::Kind::Json)
 			{
 				tab.validateAt = ImGui::GetTime() + .3;
@@ -760,7 +933,7 @@ void WindowCodeEditor::Update()
 		auto pos = editor.GetCurrentCursorPosition();
 		ImGui::Text("%6zu/%-6zu %6zu lines  | %s | %s | %s | %s%s", pos.line + 1, pos.index + 1, editor.GetLineCount(),
 			editor.IsOverwriteEnabled() ? "Ovr" : "Ins", editor.CanUndo() ? "Und" : " ",
-			tab->kind == Tab::Kind::PlainText ? "Plain Text" : editor.GetLanguageName().c_str(), activePath.c_str(),
+			tab->kind == Tab::Kind::PlainText && tab->shaderId.empty() ? "Plain Text" : editor.GetLanguageName().c_str(), activePath.c_str(),
 			script && !GameTime::IsStopped() ? "   Changes apply on next Play" : "");
 		if (tab->kind == Tab::Kind::Json) Mark("ActiveJson");
 		else if (tab->kind == Tab::Kind::PlainText) Mark("ActiveText");
@@ -775,7 +948,10 @@ void WindowCodeEditor::Update()
 		}
 		else if (tab->compilationError)
 		{
-			ImGui::TextColored({1, 0, 0, 1}, "Compilation error. Check Console.");
+			if (tab->IsDocument())
+				ImGui::TextColored({1, 0, 0, 1}, "Invalid stylesheet. Showing the last valid version.");
+			else
+				ImGui::TextColored({1, 0, 0, 1}, "Compilation error. Check Console.");
 		}
 	}
 
@@ -1209,7 +1385,13 @@ void WindowCodeEditor::CloseDialog()
 		{
 			close = DiscardScript(closing);
 		}
-		if (close) tabs.erase(closing);
+		if (close)
+		{
+			auto& closingTab = tabs.at(closing);
+			if (closingTab.IsDocument() && !closingTab.shaderId.empty())
+				app.ui->styles.Invalidate(closingTab.shaderId);
+			tabs.erase(closing);
+		}
 	}
 	else if (close)
 	{

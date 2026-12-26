@@ -84,6 +84,7 @@ namespace Graphics
 		bool depthTest = true;
 		bool lines = false;
 		bool surfaceOverlay = false;
+		bool writeAlpha = false;
 	};
 
 	// These match the constant buffers in Lightsteam.hlsl.

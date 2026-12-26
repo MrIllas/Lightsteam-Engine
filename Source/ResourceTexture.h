@@ -31,4 +31,5 @@ public:
 	TextureData* texture = nullptr;
 	// Data such as normal maps skips the sRGB conversion that colors need.
 	bool linear = false;
+	nlohmann::ordered_json sprites = nlohmann::ordered_json::object();
 };

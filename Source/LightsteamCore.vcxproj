@@ -36,6 +36,16 @@
     <ClCompile Include="Gizmos\GizmosInteraction.cpp" />
     <ClCompile Include="Gizmos\GizmosTransform.cpp" />
     <ClCompile Include="Gizmos\GizmosUtility.cpp" />
+    <ClInclude Include="ComponentUI.h" />
+    <ClCompile Include="ComponentUI.cpp" />
+    <ClInclude Include="ModuleUI.h" />
+    <ClCompile Include="ModuleUI.cpp" />
+    <ClInclude Include="Tools\ClayUtilities.h" />
+    <ClCompile Include="Tools\ClayUtilities.cpp" />
+    <ClInclude Include="UIStyle.h" />
+    <ClCompile Include="UIStyle.cpp" />
+    <ClInclude Include="UIRenderer.h" />
+    <ClCompile Include="UIRenderer.cpp" />
     <ClInclude Include="GameConfig.h" />
     <ClInclude Include="ComponentScript.h" />
     <ClInclude Include="ScriptRuntime.h" />

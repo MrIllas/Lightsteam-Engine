@@ -351,6 +351,11 @@ namespace PrefabEditor
 		}
 	}
 
+	void CreateAsset(ModuleScene& scene, const std::string& root, const std::string& folderPath, const std::string& name)
+	{
+		Create(scene, root, folderPath, name);
+	}
+
 	void SaveAs(GameObject& object, ProjectFolder& folder)
 	{
 		dialog = {object.uuid, folder.path, object.name, true};
