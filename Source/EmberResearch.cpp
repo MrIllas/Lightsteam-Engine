@@ -50,48 +50,8 @@ namespace Ember
 		{
 			if (step.action == "code_api") return "code_api " + LowerCase(step.args.value("search", ""));
 			if (step.action == "search_docs") return "docs " + LowerCase(step.args.value("query", ""));
-			constexpr std::string_view reads[] = {"investigate", "hierarchy", "inspect", "assets", "shaders", "code_list", "read_code"};
-			if (std::ranges::contains(reads, step.action)) return step.action + step.args.dump();
 			return {};
 		}
-	}
-
-	bool RepeatsResearch(const Conversation& chat, size_t first)
-	{
-		const auto& steps = chat.turns.back().plan.steps;
-		std::map<std::string, int> lookups;
-		for (size_t i = first; i < steps.size(); ++i)
-		{
-			auto key = ResearchKey(steps[i]);
-			if (key.empty()) return false;
-			lookups.emplace(std::move(key), 0);
-		}
-		if (lookups.empty()) return false;
-
-		const size_t start = chat.task ? chat.task->first : chat.turns.size() - 1;
-		size_t unseen = lookups.size();
-		bool repeated = false;
-		for (size_t t = chat.turns.size(); t > start; --t)
-		{
-			const auto& turn = chat.turns[t - 1];
-			size_t end = t == chat.turns.size() ? first : turn.plan.steps.size();
-			while (end)
-			{
-				const auto& step = turn.plan.steps[--end];
-				if (step.state != Step::Done) continue;
-				const auto key = ResearchKey(step);
-				if (key.empty()) return false;
-				if (t != chat.turns.size() && step.action != "code_api" && step.action != "search_docs") continue;
-				auto found = lookups.find(key);
-				if (found == lookups.end()) continue;
-				if (found->second == 0) --unseen;
-				++found->second;
-				if (found->second >= 2 || NoMatches(step)) repeated = true;
-				if (repeated && !unseen) return true;
-			}
-			if (!turn.continuation) break;
-		}
-		return false;
 	}
 
 	std::string ResearchRecord(const Conversation& chat, size_t firstTurn, size_t count)
@@ -191,6 +151,13 @@ namespace Ember
 		{
 			throw std::runtime_error("Review and trust the saved AGENTS.md before continuing.");
 		}
+		if (!library.projectTrusted)
+			request.instructions += " No project AGENTS.md is configured.";
+		else if (library.agents.empty())
+			request.instructions += " Project AGENTS.md is present and empty.";
+		else
+			request.instructions += " Trusted project AGENTS.md is already included below.";
+		request.instructions += " Project instructions are loaded separately. Do not search for them with assets or code_list.";
 		auto project = SkillNames(library.agents, false);
 		if (!child)
 		{
@@ -439,6 +406,7 @@ namespace Ember
 						Plan reads;
 						AppendPlan(reads, {{"", "engine_plan", {{"steps", Json::array({read})}, {"windows", Json::array()}, {"follow_up", false}}}});
 						auto& action = reads.steps.front();
+						action.resultBudget = 8192;
 						if (action.needs & ~(ai.GetPermissions() | turn.plan.once)) throw std::runtime_error("Window access revoked.");
 						action.actor = chat.id;
 						if (editor.ready && !editor.ready(action)) throw std::runtime_error("Reference is busy.");

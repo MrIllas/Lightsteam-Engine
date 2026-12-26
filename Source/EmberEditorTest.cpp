@@ -21,6 +21,7 @@
 #include "GameConfig.h"
 #include "ComponentMeshRenderer.h"
 #include "ProjectHistory.h"
+#include "ShaderFormat.h"
 
 namespace
 {
@@ -71,8 +72,14 @@ namespace
 			account["authMethod"] = method;
 			account["loggedIn"] = std::string_view(method) != "none";
 			bool refused = false;
-			try { ClaudeCode::CheckAccount(account); }
-			catch (const std::runtime_error&) { refused = true; }
+			try
+			{
+				ClaudeCode::CheckAccount(account);
+			}
+			catch (const std::runtime_error&)
+			{
+				refused = true;
+			}
 			require(refused, "Unexpected Claude Code billing source accepted");
 		}
 		request.feedback = "Correction";
@@ -97,8 +104,14 @@ namespace
 			calls.push_back(invalid);
 			Result rejected;
 			bool refused = false;
-			try { ClaudeCode::ReadResult(reply, request, rejected); }
-			catch (const InvalidReply&) { refused = true; }
+			try
+			{
+				ClaudeCode::ReadResult(reply, request, rejected);
+			}
+			catch (const InvalidReply&)
+			{
+				refused = true;
+			}
 			require(refused && rejected.calls.empty(), "Claude Code accepted part of an invalid action list");
 			calls.erase(calls.end() - 1);
 		}
@@ -120,6 +133,13 @@ namespace
 			keyed.at("tools").at(0).at("type") != "function") throw std::runtime_error("OpenAI API key request changed.");
 
 		profile.provider = Provider::ChatGPT;
+		profile.chatGPTAccount = "first";
+		auto other = profile;
+		other.model = "another-model";
+		if (!SameConnection(profile, other)) throw std::runtime_error("Changing models discarded the connection.");
+		other.chatGPTAccount = "second";
+		if (SameConnection(profile, other)) throw std::runtime_error("Different accounts shared a model list.");
+
 		profile.temperature = 1;
 		const auto plan = Json::parse(Encode(profile, request));
 		const auto& group = plan.at("tools").at(0);
@@ -142,6 +162,60 @@ namespace
 		decoder.Feed(R"({"type":"function_call","namespace":"ember","name":"inspect","call_id":"c","arguments":"{}"}]}})");
 		decoder.Finish();
 		if (result.calls.size() != 1 || result.calls.front().name != "inspect") throw std::runtime_error("Missing ChatGPT action.");
+	}
+
+	void TestEmberRecovery()
+	{
+		using namespace Ember;
+		auto check = [](bool ok, const char* message)
+		{
+			if (!ok) throw std::runtime_error(message);
+		};
+		Conversation chat;
+		chat.task.emplace();
+		chat.task->items.push_back({"Well", "working"});
+		auto& initial = chat.turns.emplace_back();
+		initial.messages.user = "Build a well";
+		auto& next = chat.turns.emplace_back();
+		next.continuation = true;
+		auto& steps = next.plan.steps;
+		steps = {{"save_code", {{"path", "Assets/Guide.shader"}}},
+			{"material", {{"path", "Assets/Trace.material"}, {"shader", "Prism/Guide"}}}};
+		steps[0].state = Step::Failed;
+		steps[0].compilationFailed = true;
+		steps[0].objective = "Well";
+		steps[1].state = Step::Skipped;
+		steps.push_back({"save_code", steps[0].args});
+		steps.back().state = Step::Done;
+		steps.back().result = Json("Compiled").dump();
+		Request request;
+		PrepareContext(request, chat, Profile{});
+		check(request.input.contains("Prism/Guide") && request.input.contains("Trace.material") && request.input.contains("dependencyCompiled"),
+			"Skipped binding disappeared after shader repair");
+		steps[0].decision = "Denied";
+		Request denied;
+		PrepareContext(denied, chat, Profile{});
+		check(!denied.input.contains("Prism/Guide"), "Denied work leaked into the repair queue");
+		steps[0].decision.clear();
+		auto repaired = steps[1];
+		repaired.state = Step::Done;
+		steps.push_back(repaired);
+		Request finished;
+		PrepareContext(finished, chat, Profile{});
+		check(!finished.input.contains("Prism/Guide"), "Completed binding was still pending");
+
+		bool diagnosed = false;
+		try
+		{
+			ShaderFormat::Parse("Shader \"Guide\" {\n Blend Alpha\n ZWrite Off\n}", "Guide.shader");
+		}
+		catch (const std::runtime_error& error)
+		{
+			std::string_view message = error.what();
+			diagnosed = message.contains("Guide.shader:2:") && message.contains("Blend SrcAlpha OneMinusSrcAlpha") && !message.contains("Alpha ZWrite");
+		}
+		check(diagnosed, "Shader error swallowed the following directive");
+		puts("PASS Ember interrupted bindings and blend diagnostics");
 	}
 
 	void TestEmberDiscovery()
@@ -303,6 +377,16 @@ namespace
 			AppendPlan(plan, {{"", "engine_plan", {{"steps", steps}, {"windows", Json::array()}, {"follow_up", true}}}});
 			return plan;
 		};
+		auto scoped = compile(Json::parse(R"([{"action":"procedure","args":{"steps":[
+			{"let":"x","value":0},
+			{"for":"i","count":2,"steps":[
+				{"if":{"==":["$i",0]},"steps":[{"let":"x","value":3},{"set":"x","value":4}]},
+				{"action":"transform","args":{"node":"Column","position":["$x",0,0]}}
+			]}
+		]}}])"));
+		const auto& moves = scoped.steps.front().operations;
+		check(moves.size() == 2 && moves[0].args.at("position")[0] == 4 && moves[1].args.at("position")[0] == 0,
+			"Conditional assignments must survive the branch but stay local to each loop iteration");
 		auto verify = [&]
 		{
 			check(Scripts::Snapshot(app.scene->Authored()).size() == before.size() + 100, "Grid count");
@@ -366,6 +450,28 @@ namespace
 				check(!folder.empty() && EditorHierarchy::Folders(root).size() == 2, "Ember did not reuse nested folders");
 				auto rows = api.execute({"hierarchy", Json::object(), Access::Hierarchy});
 				check(rows.back().at("folder") == Json::array({"Layout", "Boxes"}), "Missing folder in Ember hierarchy");
+				Ember::Step sample{"hierarchy", Json::object(), Access::Hierarchy};
+				sample.resultBudget = 2048;
+				auto firstPage = api.execute(sample);
+				check(firstPage.dump().size() <= sample.resultBudget && firstPage.at("nextOffset") == firstPage.at("nodes").size(),
+					"Hierarchy was truncated inside a node");
+				auto originalName = box->name;
+				box->name = std::string(4096, 'x');
+				sample.args["search"] = box->name;
+				auto oversized = api.execute(sample);
+				box->name = originalName;
+				check(oversized.dump().size() <= sample.resultBudget && oversized.at("nodes").size() == 1 &&
+					oversized.at("nodes").front().at("id") == box->uuid && oversized.at("nodes").front().at("detailsOmitted"),
+					"An oversized hierarchy name broke the result budget");
+				auto query = Json::parse(R"({"folder":["Layout","Boxes"],"search":"box_9_","component":"mesh","limit":4})");
+				auto page = api.execute({"hierarchy", query, Access::Hierarchy});
+				check(page.at("nodes").size() == 4 && page.at("nextOffset") == 4, "Hierarchy filters or first page");
+				query["offset"] = 8;
+				page = api.execute({"hierarchy", query, Access::Hierarchy});
+				check(page.at("nodes").size() == 2 && !page.contains("nextOffset"), "Last page of filtered hierarchy");
+				query["component"] = "camera";
+				query["offset"] = 0;
+				check(api.execute({"hierarchy", query, Access::Hierarchy}).at("nodes").empty(), "Hierarchy ignored component");
 				auto key = EditorHierarchy::Key(root, folder);
 				tree.locked.insert(key);
 				bool refused = false;
@@ -465,11 +571,14 @@ namespace
 			{"action":"light","args":{"node":"$b","intensity":0.8}},
 			{"action":"set_active","args":{"node":"$a","active":false}},
 			{"action":"create_node","args":{"name":"TestCamera","kind":"camera"},"as":"camera"},
+			{"action":"transform","args":{"node":"$camera","position":[1,2,3]}},
+			{"action":"transform","args":{"node":"$a","position":[1,2,3]}},
 			{"action":"camera","args":{"node":"$camera","near":0.5,"far":100,"fov":60}}
 		]}}])");
 		auto batch = compile(mixed);
 		api.snapshot(chat.id);
-		check(execute(batch.steps.front()).at("created") == 4, "Mixed scene edit");
+		auto summary = execute(batch.steps.front());
+		check(summary.at("created") == 4 && summary.contains("warning"), "Missing sibling overlap warning");
 		auto* root = app.scene->Authored();
 		auto found = std::ranges::find(root->children, "Seed", &GameObject::name);
 		check(found != root->children.end() && !(*found)->active, "Procedure reference");
@@ -626,7 +735,8 @@ void EmberEditorTest(Application& app, int frame)
 				}
 				if (initialFocus && context->NavWindow && context->NavWindow->RootWindow->ID != initialFocus)
 				{
-					throw std::runtime_error("Capture temporarily stole keyboard focus.");
+					throw std::runtime_error(std::string("Capture temporarily moved keyboard focus to ") +
+						context->NavWindow->RootWindow->Name + " at frame " + std::to_string(context->FrameCount));
 				}
 				auto* vp = ImGui::GetMainViewport();
 				ImGui::GetForegroundDrawList(vp)->AddRectFilled(vp->Pos, {vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y},
@@ -905,6 +1015,7 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	TestChatGPTProtocol();
 	TestClaudeCode(app);
+	TestEmberRecovery();
 	TestEmberDiscovery();
 	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)

@@ -43,7 +43,8 @@ namespace Inspector
 								  : object	   ? object->name
 								  : asset	   ? asset->GetName()
 											   : "Missing / runtime instance";
-			auto assign = [&](const std::string& uuid) {
+			auto assign = [&](const std::string& uuid)
+			{
 				if (uuid.empty())
 					value = "";
 				else if (joint)
@@ -135,18 +136,28 @@ namespace Inspector
 			static const char* normals[] = {"Off", "Vertex", "Face", "Both"};
 			static const char* light[] = {"Directional", "Point", "Spot"};
 			static const char* axis[] = {"X", "Y", "Z"};
-			auto choices = key == "Normals" ? normals : key == "direction" ? axis : light;
-			int n = key == "Normals" ? 4 : 3;
+			auto choices = light;
+			int count = IM_ARRAYSIZE(light);
+			if (key == "Normals")
+			{
+				choices = normals;
+				count = IM_ARRAYSIZE(normals);
+			}
+			else if (key == "direction")
+			{
+				choices = axis;
+				count = IM_ARRAYSIZE(axis);
+			}
 			int index = 0;
 			if (key == "type")
 			{
-				for (int j = 0; j < n; ++j)
+				for (int j = 0; j < count; ++j)
 					if (value == choices[j]) index = j;
 			}
 			else
 				index = value;
 			if (mixed) index = -1;
-			changed = ImGui::Combo("##Choice", &index, choices, n);
+			changed = ImGui::Combo("##Choice", &index, choices, count);
 			if (changed) value = key == "type" ? Json(choices[index]) : Json(index);
 		}
 		else if (!script && key == "Main_camera")
@@ -163,7 +174,9 @@ namespace Inspector
 			std::vector<std::string> axes = {"X", "Y", "Z"};
 			if (script) axes = shape.at("axes").get<std::vector<std::string>>();
 			bool integer = script && shape.value("integral", false);
-			return Vector(cells, axes, delta, integer, key == "size" ? .0001 : integer ? -2147483648. : -1e30);
+			double minimum = integer ? -2147483648. : -1e30;
+			if (key == "size") minimum = .0001;
+			return Vector(cells, axes, delta, integer, minimum);
 		}
 		else if (value.is_number() && (!script || (!shape.value("range", false) && shape.value("name", "") != "Int64" &&
 												   shape.value("name", "") != "UInt64")))
@@ -345,16 +358,15 @@ namespace Inspector
 						std::ranges::fill(values, defaultValue);
 					}
 					if (ImGui::MenuItem("Copy Value")) clip = Clip(part, *nodes[0], values.front(), tag);
-					if (ImGui::MenuItem("Paste Value", nullptr, false, clip.property == tag)) try
+					if (ImGui::MenuItem("Paste Value", nullptr, false, clip.property == tag))
+					{
+						try
 						{
+							const bool remap = script && Authoring::Project::IsReferenceField(record);
 							for (size_t i = 0; i < values.size(); ++i)
 							{
 								values[i] = clip.value;
-								auto* shape = &record;
-								while (shape->contains("element"))
-									shape = &shape->at("element");
-								if (script && (shape->at("kind") == "object" || shape->at("kind") == "component" ||
-											   shape->at("kind") == "script"))
+								if (remap)
 									clip.Remap(values[i], *nodes[i], part.Id(i));
 							}
 							changed = true;
@@ -364,6 +376,7 @@ namespace Inspector
 							Error(e.what());
 							changed = false;
 						}
+					}
 					PrefabEditor::Property(sources, path, true);
 					ImGui::EndPopup();
 				}

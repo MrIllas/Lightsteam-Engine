@@ -225,8 +225,7 @@ bool EmberComposer::Picker(ModuleAI& ai, float width)
 			{
 				if (!Local(profile.provider) && !UsesPlan(profile.provider) && !profile.hasKey) continue;
 				auto& refresh = discoveries[profile.id];
-				if (refresh.job && refresh.source.provider == profile.provider && refresh.source.endpoint == profile.endpoint &&
-					refresh.source.chatGPTAccount == profile.chatGPTAccount)
+				if (refresh.job && SameConnection(refresh.source, profile))
 				{
 					continue; // Reopening while a refresh is pending reuses the same request.
 				}

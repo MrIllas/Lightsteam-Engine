@@ -23,7 +23,7 @@ public:
 	void StoreFinishedEdit();
 
 private:
-	void Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column, bool shared);
+	bool Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column);
 	bool DrawShader(Material& material);
 	bool DrawProperty(Material& material, const ShaderProperty& property);
 	bool DrawTexture(Material& material, const ShaderProperty& property);

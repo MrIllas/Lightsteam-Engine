@@ -541,11 +541,16 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	else draw.AddRect(point(8, 4), point(52, 56), color, 3 * unit, stroke);
 }
 
-void WindowLibrary::ClearSelection()
+void WindowLibrary::SelectionChanged()
 {
 	++inspectionRevision;
 	inspectedMesh.clear();
 	inspectedFolder.clear();
+}
+
+void WindowLibrary::ClearSelection()
+{
+	SelectionChanged();
 	selected.clear();
 	anchor.clear();
 }
@@ -600,9 +605,7 @@ void WindowLibrary::UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, 
 	}
 	if (ImGui::GetActiveID() != id) ImGui::SetActiveID(id, window);
 	ImGui::KeepAliveID(id);
-	++inspectionRevision;
-	inspectedMesh.clear();
-	inspectedFolder.clear();
+	SelectionChanged();
 
 	const ImVec2 end = io.MousePos - origin;
 	const ImRect area(ImMin(box.start, end), ImMax(box.start, end));
@@ -648,9 +651,7 @@ void WindowLibrary::ScrollAtEdges()
 
 void WindowLibrary::Select(const std::vector<Entry>& entries, int index)
 {
-	++inspectionRevision;
-	inspectedMesh.clear();
-	inspectedFolder.clear();
+	SelectionChanged();
 	const auto& path = entries[index].Path();
 	const auto& io = ImGui::GetIO();
 	if (io.KeyShift && !anchor.empty())

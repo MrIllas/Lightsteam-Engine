@@ -89,6 +89,8 @@ A variable that is not listed in `Properties` can take its value from C#, throug
 
 A [material](Materials.md#render-state) can override each state. Blended objects draw after opaque ones, farthest first.
 
+For ordinary alpha transparency, write `Blend SrcAlpha OneMinusSrcAlpha` in the shader. The shorter name **Alpha** belongs to the material settings.
+
 ## Lightsteam.hlsl
 
 | Function | Returns |

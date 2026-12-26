@@ -155,7 +155,7 @@ void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, 
 	}
 	if (local.size() != renderers.size()) return;
 	// Reading a value must not create an instance or write a shared asset.
-	Properties(local, filter, column, false);
+	if (!Properties(local, filter, column)) return;
 	for (size_t i = 0; i < local.size(); ++i)
 	{
 		auto& editedCopy = local[i];
@@ -185,29 +185,40 @@ void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const 
 	}
 	if (locked) ImGui::TextDisabled("Read-only material");
 	ImGui::BeginDisabled(locked);
-	Properties(targets, filter, column, true);
+	if (Properties(targets, filter, column))
+	{
+		for (const auto& material : targets)
+		{
+			edited[material->uuid] = material;
+		}
+	}
 	ImGui::EndDisabled();
 }
 
-void MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column,
-								bool shared)
+bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column)
 {
-	if (targets.empty()) return;
+	if (targets.empty()) return false;
 	ImGui::PushID("Material values");
 	auto& first = *targets.front();
-	auto initial = first.Save();
+	bool changed = false;
 	if (Inspector::Match("Shader", filter))
 	{
 		Inspector::Row row("Shader", column);
 		if (DrawShader(first))
-			for (auto& m : targets)
-				if (m.get() != &first) m->SetShader(first.ShaderId());
+		{
+			changed = true;
+			for (auto& material : targets)
+			{
+				if (material.get() != &first) material->SetShader(first.ShaderId());
+			}
+		}
 	}
 	if (const auto problem = first.Problem(); !problem.empty()) ShowProblem(problem);
 	if (auto* shader = first.GetShader())
 	{
 		bool same = std::ranges::all_of(targets, [&](auto& m) { return m->ShaderId() == first.ShaderId(); });
 		if (same)
+		{
 			for (const auto& property : shader->Properties())
 			{
 				if (!Inspector::Match(property.label, filter) && !Inspector::Match(property.name, filter)) continue;
@@ -217,6 +228,7 @@ void MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 					targets, [&](auto& m) { return ShaderValues::Write(m->Get(property.name).value_or(property.initial)) != value; });
 				Inspector::Row row(property.label + (mixed ? " (-)" : ""), column);
 				if (!DrawProperty(first, property)) continue;
+				changed = true;
 				for (auto& m : targets)
 				{
 					if (m.get() == &first) continue;
@@ -230,27 +242,32 @@ void MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 					}
 				}
 			}
+		}
 		else
+		{
 			ImGui::TextDisabled("Mixed shaders");
+		}
 		if (Inspector::Match("Blend Cull Depth write Render state", filter))
 		{
 			auto old = first.Overrides();
 			if (DrawRenderState(first, column))
+			{
+				changed = true;
+				const auto next = first.Overrides();
 				for (auto& m : targets)
 				{
+					if (m.get() == &first) continue;
 					auto state = m->Overrides();
-					auto next = first.Overrides();
 					if (old.blend != next.blend) state.blend = next.blend;
 					if (old.cull != next.cull) state.cull = next.cull;
 					if (old.depthWrite != next.depthWrite) state.depthWrite = next.depthWrite;
 					m->SetOverrides(state);
 				}
+			}
 		}
 	}
-	if (shared && first.Save() != initial)
-		for (auto& m : targets)
-			edited[m->uuid] = m;
 	ImGui::PopID();
+	return changed;
 }
 
 void MaterialEditor::StoreFinishedEdit()
@@ -308,7 +325,8 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 			changed = DrawTexture(material, property);
 			break;
 		case PropertyType::Int:
-		case PropertyType::Toggle: {
+		case PropertyType::Toggle:
+		{
 			int value = int(ReadNumber(stored));
 			bool enabled = value != 0;
 			if (property.type == PropertyType::Int)
@@ -322,7 +340,8 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 			break;
 		}
 		case PropertyType::Color:
-		case PropertyType::Vector: {
+		case PropertyType::Vector:
+		{
 			auto value = std::get<float4>(stored);
 			if (property.type == PropertyType::Color)
 			{
@@ -333,7 +352,8 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 			if (changed) material.Set(property.name, value);
 			break;
 		}
-		default: {
+		default:
+		{
 			float value = ReadNumber(stored);
 			changed =
 				property.type == PropertyType::Range ? DrawRange(value, label, property) : ImGui::DragFloat(label, &value, 0.01f);

@@ -6,6 +6,7 @@
 
 namespace Ember
 {
+	bool SameConnection(const Profile& left, const Profile& right);
 	std::string EffortLabel(std::string value);
 	std::string EffortPreview(const Profile* profile);
 	std::string AutomaticEffort(const Profile& profile, std::string_view target);

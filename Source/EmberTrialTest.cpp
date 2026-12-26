@@ -254,6 +254,33 @@ namespace
 	{
 		const auto conversation = posted.at("messages").dump();
 		const auto last = posted.at("messages").back().at("content").get<std::string>();
+		if (last.contains("Well recovery probe"))
+		{
+			const std::lock_guard lock(seen.mutex);
+			const int attempt = ++seen.requests["recovery"];
+			Json task = {{"title", "Well probe"}, {"notes", ""}, {"message", ""}, {"next", "continue"},
+				{"items", {{{"label", "Inspect assets"}, {"status", "working"}, {"evidence", ""}}}}};
+			if (attempt == 1) return ScriptedModel::Call("task_checklist", task);
+			if (attempt == 2) return Say("Checking the guide.");
+			if (attempt == 3 && last.contains("already received a response") && conversation.contains("AGENTS.md is present and empty"))
+				return Act(Json::array({Do("assets", Json::object())}));
+			task["next"] = "finish";
+			task["message"] = "Inspection done.";
+			task["items"][0]["status"] = "done";
+			task["items"][0]["evidence"] = "Assets listed";
+			return ScriptedModel::Call("task_checklist", task);
+		}
+		if (last.contains("Long checklist probe"))
+		{
+			const std::lock_guard lock(seen.mutex);
+			const int attempt = ++seen.requests["long-checklist"];
+			if (attempt > 9) return Json{{"status", 503}};
+			if (attempt >= 6 && attempt <= 8) return Act(Json::array({Do("assets", Json::object())}));
+			const bool done = attempt == 9;
+			return ScriptedModel::Call("task_checklist", {{"title", "Inspection"}, {"notes", ""}, {"next", done ? "finish" : "continue"},
+				{"message", done ? "Inspection complete." : ""},
+				{"items", {{{"label", "Inspect assets"}, {"status", done ? "done" : "working"}, {"evidence", done ? "Assets listed" : ""}}}}});
+		}
 		if (last.starts_with("Fail")) return {{"status", 503}};
 		if (last.starts_with("Look at the files."))
 		{
@@ -807,8 +834,14 @@ namespace
 				tuned->chatGPTAccount == profile.chatGPTAccount, "Cannot reload a practice plan in a hidden editor.");
 			last["provider"] = ProviderName(KeyProvider(provider));
 			bool refused = false;
-			try { TrialPreferences(saved, setup); }
-			catch (const std::runtime_error&) { refused = true; }
+			try
+			{
+				TrialPreferences(saved, setup);
+			}
+			catch (const std::runtime_error&)
+			{
+				refused = true;
+			}
 			Check(refused, "A later practice run switched to API billing.");
 
 			PracticeReport report;
@@ -857,6 +890,18 @@ namespace
 
 		const auto project = std::filesystem::current_path();
 		const Ember::TrialRunner runner({project, app.scene->CurrentPath(), ai.Preferences(), profile, ai.GetApprovals()});
+		Ember::TrialRequest probe;
+		probe.task = {"recovery", "Recovery", "Well recovery probe", Ember::TrialSource::Typed};
+		probe.harness.toolGroups = {"assets"};
+		const auto recovery = runner.Run(probe, {});
+		Check(recovery.error.empty() && recovery.requests == 4 && recovery.steps.size() == 1 &&
+			recovery.answer == "Checking the guide.\n\nInspection done.",
+			("Checklist did not continue after a single status reply: " + recovery.error + " " + recovery.answer).c_str());
+		probe.task = {"long-checklist", "Inspection", "Long checklist probe", Ember::TrialSource::Typed};
+		const auto inspection = runner.Run(probe, {});
+		Check(inspection.error.empty() && inspection.requests == 9 && inspection.steps.size() == 3 && inspection.answer == "Inspection complete.",
+			("Checklist or repeated reads stopped early: " + inspection.error + " " + inspection.answer).c_str());
+		puts("PASS Ember checklist continuation, repeated inspections and project instructions");
 		std::vector<Ember::TrialRequest> requests{ChatRequest(scene), ChatRequest(scene), ChatRequest(scene)};
 		requests[1].task.request = "Fail please.";
 		requests[1].task.selectedObject.clear();

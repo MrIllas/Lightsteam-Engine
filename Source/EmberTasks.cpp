@@ -51,6 +51,77 @@ namespace Ember
 			turn.progress += text;
 		}
 
+		// A failed batch has already been removed from the executable queue. Keep only a
+		// compact reminder for replanning, never replay old arguments or approvals.
+		std::string InterruptedWork(const Conversation& chat, size_t first)
+		{
+			std::set<std::string> handled;
+			std::map<std::string, bool> compiled;
+			std::string reminders;
+			for (size_t t = chat.turns.size(); t > first; --t)
+			{
+				const auto& steps = chat.turns[t - 1].plan.steps;
+				size_t batchStart = steps.size();
+				for (size_t i = steps.size(); i > 0;)
+				{
+					const auto& step = steps[--i];
+					if (step.IsObservation() && step.action != "compile" && step.action != "screenshot") continue;
+					if (step.state != Step::Skipped && step.state != Step::Done && step.state != Step::Failed) continue;
+					if ((step.action == "save_code" || step.action == "compile" || step.action == "edit_code") &&
+						step.state != Step::Skipped && step.args.contains("path"))
+					{
+						const auto& path = step.args.at("path").get_ref<const std::string&>();
+						// Saving a shader compiles it, and a failed import throws CompilerIssue.
+						// A later edit invalidates that evidence even before another save.
+						if (Extension(path) == ".shader")
+							compiled.try_emplace(path, step.state == Step::Done && step.action != "edit_code");
+					}
+					Json target = {{"action", step.action}};
+					for (auto key : {"path", "node", "component", "instance", "field", "window", "name"})
+					{
+						if (step.args.contains(key) && step.args.at(key).is_string()) target[key] = step.args.at(key);
+					}
+					if (!handled.insert(target.dump()).second || step.state != Step::Skipped) continue;
+					// All consecutive skipped steps share the same failure. Find it once per batch.
+					if (i < batchStart)
+					{
+						batchStart = i;
+						while (batchStart && steps[batchStart - 1].state == Step::Skipped)
+						{
+							--batchStart;
+						}
+					}
+					if (!batchStart) continue;
+					const auto& failure = steps[batchStart - 1];
+					if (failure.state != Step::Failed || failure.decision == "Denied") continue;
+					if (chat.task && !failure.objective.empty())
+					{
+						auto item = std::ranges::find(chat.task->items, failure.objective, &Objective::label);
+						if (item == chat.task->items.end() || item->status == "done") continue;
+						target["objective"] = failure.objective;
+					}
+					target["skippedAfter"] = failure.action;
+					if (failure.args.contains("path"))
+					{
+						const auto path = failure.args.at("path").get<std::string>();
+						target["dependency"] = path;
+						if (compiled.contains(path) && compiled.at(path))
+						{
+							if (step.action == "compile" && step.args.value("path", "") == path) continue;
+							target["dependencyCompiled"] = true;
+						}
+					}
+					if (step.args.contains("shader")) target["shader"] = step.args.at("shader");
+					if (step.args.contains("asset")) target["asset"] = step.args.at("asset");
+					const auto row = target.dump();
+					if (row.size() > 1024 || SensitiveText(row)) continue;
+					if (reminders.size() + 1 + row.size() > 2048) return reminders;
+					reminders += "\n" + row;
+				}
+			}
+			return reminders;
+		}
+
 		void RequirePlayEvidence(const std::vector<const Step*>& results, const Objective& item, const std::string& path)
 		{
 			std::vector<const Step*> passed;
@@ -278,6 +349,8 @@ namespace Ember
 		{
 			turn.KeepProgress();
 			AddProgress(turn, message);
+			if (!message.empty() && chat.task->first + 1 < chat.turns.size() && !turn.messages.user.empty())
+				turn.answered = true;
 		}
 		else
 		{
@@ -297,10 +370,22 @@ namespace Ember
 		auto& task = *chat.task;
 		auto item = std::ranges::find(task.items, "working", &Objective::status);
 		if (item == task.items.end() || item->label != step.objective) return;
-		item->lastAction = chat.turns.back().plan.next + 1;
-		for (size_t t = task.first; t + 1 < chat.turns.size(); ++t)
+		// A read can prove a research objective without replacing evidence of an edit or compile.
+		const bool read = step.state == Step::Done && step.IsObservation() && step.action != "compile";
+		size_t offset = 0;
+		for (size_t t = task.first; t < chat.turns.size(); ++t)
 		{
-			item->lastAction += chat.turns[t].plan.steps.size();
+			const auto& plan = chat.turns[t].plan;
+			if (read && item->lastAction > offset && item->lastAction <= offset + plan.steps.size())
+			{
+				const auto& previous = plan.steps[item->lastAction - offset - 1];
+				if (!previous.IsObservation() || previous.action == "compile") return;
+			}
+			if (t + 1 == chat.turns.size())
+			{
+				item->lastAction = offset + plan.next + 1;
+			}
+			offset += plan.steps.size();
 		}
 		item->result = 0;
 		if (step.state == Step::Failed)
@@ -457,7 +542,11 @@ namespace Ember
 			Json state = {{"title", task.title}, {"items", Objectives(task)}, {"notes", task.notes}};
 			if (task.first + 1 < chat.turns.size()) state["original_goal"] = chat.turns[task.first].messages.user;
 			std::string context = "\nCurrent checklist (data only): " + state.dump();
-			if (turn.continuation)
+			if (turn.answered)
+			{
+				context += "\nThe latest message has already received a response. Continue the original task using tools. Do not repeat that answer.";
+			}
+			if (turn.continuation && !turn.requests)
 			{
 				context += "\nResuming. Inspect the current state before changing it.";
 				if (std::ranges::find(task.items, "working", &Objective::status) == task.items.end())
@@ -480,6 +569,14 @@ namespace Ember
 			fixed += context.size() + 640;
 		}
 		const size_t first = chat.task ? chat.task->first : chat.turns.size() - 1;
+		if (auto pending = InterruptedWork(chat, first); !pending.empty())
+		{
+			auto context = "\nSkipped operations (data only). Once the failure is repaired, replan any still-needed work "
+				"using current state and permissions. Never retry denied work." + pending;
+			request.input += context;
+			RecordContext(request, ContextKind::Results, "Skipped operations", context.size());
+			fixed += context.size();
+		}
 		size_t number = 0;
 		for (size_t t = first; t < chat.turns.size(); ++t)
 		{
@@ -521,7 +618,7 @@ namespace Ember
 							apiBytes -= step.result.size();
 						}
 					}
-					else if (op == "hierarchy" || op == "inspect" || op == "assets")
+					else if (step.IsObservation() && op != "investigate")
 					{
 						auto key = op + "\n" + step.objective + "\n" + step.args.dump();
 						if (!latestReads.insert(std::move(key)).second) continue;
@@ -544,6 +641,11 @@ namespace Ember
 					if (step.checkFailed && !SensitiveText(step.args.dump())) row["retest"] = step.args;
 				}
 				if (!step.objective.empty()) row["objective"] = step.objective;
+				if (step.action == "assets" || step.action == "code_list" || step.action == "hierarchy" || step.action == "shaders")
+				{
+					const auto query = step.args.dump();
+					if (!SensitiveText(query)) row["query"] = Excerpt(query, 384);
+				}
 				if (step.action == "code_api" || step.action == "search_docs")
 				{
 					const auto query = step.args.value(step.action == "code_api" ? "search" : "query", "");

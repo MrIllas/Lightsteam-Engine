@@ -21,6 +21,7 @@
 #include "ComponentCamera.h"
 #include "Gizmos/Gizmos.h"
 #include "EmberMedia.h"
+#include "EmberVault.h"
 #include "Renderer.h"
 #include "GameTime.h"
 #include "FrameBuffer.h"
@@ -401,8 +402,7 @@ struct EmberCapture
 				sources |= Access::Library;
 				for (const auto& path : inspector.assets)
 				{
-					if (path.ends_with(".cs") || path.ends_with(".shader") || path.ends_with(".json") ||
-						path.ends_with(".txt") || path.ends_with(".md")) sources |= Access::Code;
+					if (SourceCode(path) || DocumentFile(path)) sources |= Access::Code;
 				}
 			}
 		}

@@ -100,6 +100,7 @@ private:
 	void DrawTile(int index, ImVec2 size, float previewSize);
 	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize);
 	void Select(const std::vector<Entry>& entries, int index);
+	void SelectionChanged();
 	void ClearSelection();
 	void BeginBoxSelect(ImVec2 origin);
 	void UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns);

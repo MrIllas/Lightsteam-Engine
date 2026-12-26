@@ -688,6 +688,13 @@ int LibraryTest(bool gpu)
 	TestGrid(root);
 	TestMoves(root);
 	TestSceneStartup(root);
+
+	fs::create_directories("Assets/Added/Deep");
+	Require(LibraryFiles::FindFolder("Assets/Maps") && !LibraryFiles::FindFolder("Assets/Maps/Start.sc"),
+		"Inspector did not distinguish a known folder from its file");
+	Require(!root.ContainsPath("Assets/Added"), "Inspecting a known path rescanned the Library");
+	Require(LibraryFiles::FindFolder("Assets/Added/Deep"), "Folder lookup missed an externally added directory");
+	puts("PASS Library indexed lookups and discovery on a miss");
 	if (gpu) TestLibraryThumbnails();
 	ProjectManager::CleanUp();
 	FileSystemProperties::Delete();

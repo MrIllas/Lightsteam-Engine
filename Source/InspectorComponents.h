@@ -51,14 +51,8 @@ namespace Inspector
 		CO_TYPE type;
 		std::string title, kind;
 		std::vector<Json> data;
-		bool Entry() const
-		{
-			return !kind.empty();
-		}
-		std::string Id(size_t i) const
-		{
-			return data[i].at(Entry() ? "instanceId" : "UUID");
-		}
+		bool Entry() const;
+		std::string Id(size_t index) const;
 		std::string Container() const;
 		Json Defaults() const;
 	};
@@ -85,14 +79,12 @@ namespace Inspector
 		void Keep(const Section* part = nullptr);
 		void Draw(Section part, bool parentMatch = false);
 		void Fields(Section&, bool all);
+		void CheckScriptPaste(const std::string& kind, const Json& value, const Json& objects) const;
 		void Assign(Section&, size_t index, Json value);
 		void WriteScript(Section&, size_t index, const std::string& field, const Json& value, bool reset);
 		bool Control(const std::string& key, const Json& shape, const std::vector<Json*>& cells, float delta);
 		void Action(Section, const std::string& action);
-		const Json& Types() const
-		{
-			return play ? play->Types() : project.Types();
-		}
+		const Json& Types() const;
 		void Error(const std::string& message);
 	};
 } // namespace Inspector

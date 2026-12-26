@@ -386,10 +386,23 @@ namespace Authoring
 		}
 		return Done();
 	}
+
+	bool Project::IsReferenceField(const Json& shape)
+	{
+		auto* leaf = &shape;
+		while (leaf->contains("element"))
+		{
+			leaf = &leaf->at("element");
+		}
+		const auto& kind = leaf->at("kind");
+		return kind == "object" || kind == "component" || kind == "script";
+	}
+
 	void Project::CheckField(const Json& shape, const Json& value, const Json& objects, const Json& types)
 	{
 		CheckValue(shape, value, objects, types, {});
 	}
+
 	Result Project::SetField(ModuleScene& scene, std::string id, std::string key, Json value)
 	{
 		if (!Main() || scene.Playing()) return GetMode();
@@ -410,13 +423,7 @@ namespace Authoring
 			result.data["expected"] = field;
 			return result;
 		}
-		auto leaf = &field;
-		while (leaf->contains("element"))
-		{
-			leaf = &leaf->at("element");
-		}
-		auto kind = leaf->at("kind");
-		e.fields[key] = {{"type", field.at("type")}, {"value", value}, {"reference", kind == "object" || kind == "component" || kind == "script"}};
+		e.fields[key] = {{"type", field.at("type")}, {"value", std::move(value)}, {"reference", IsReferenceField(field)}};
 		return Done();
 	}
 	Result Project::Validate(const Json& objects, ResourceCheck resource) const
@@ -555,7 +562,7 @@ namespace Authoring
 				PlayerAPI::Configure(settings.game);
 				if (ProjectHistory::current) ProjectHistory::current->PlayBoundary(scene);
 				scene.Play(paths, dll);
-				scene.inspection = std::make_shared<InspectorPlay>(scene, *this);
+				scene.inspection = std::make_unique<InspectorPlay>(scene, *this);
 				break;
 			}
 			case Control::Stop: scene.Stop(); break;

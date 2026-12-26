@@ -18,14 +18,9 @@ class InspectorPlay final : public PlayInspection
 public:
 	InspectorPlay(ModuleScene&, Authoring::Project&);
 	static InspectorPlay* Current(ModuleScene& scene);
-	const Json& Types() const
-	{
-		return types;
-	}
-	bool Any() const
-	{
-		return !keep.empty() || !changes.empty();
-	}
+	const Json& Types() const;
+	bool Any() const;
+
 	enum class State
 	{
 		Unavailable,
@@ -40,6 +35,10 @@ public:
 
 private:
 	std::vector<std::string> Keys(GameObject&, CO_TYPE, const std::string&) const;
+	void CaptureScript(const std::string& object, Json& entry, const Json& values);
+	void CaptureEntries(GameObject& object, CO_TYPE type, Json& entries, const Json& live, const Json& values);
+	void CaptureComponent(GameObject& object, Component& source, Component& current, const Json& values);
+
 	ModuleScene& scene;
 	Authoring::Project& project;
 	Json types;

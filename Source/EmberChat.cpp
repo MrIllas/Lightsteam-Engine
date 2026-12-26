@@ -56,17 +56,9 @@ namespace Ember
 			return title;
 		}
 
-		bool IsInspection(std::string_view action)
-		{
-			constexpr std::string_view inspections[] = {"hierarchy", "inspect", "assets", "code_list", "code_api", "read_code",
-				"diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment", "skill_file",
-				"load_skill", "about", "search_archives", "read_archive", "compile"};
-			return std::ranges::contains(inspections, action);
-		}
-
 		bool RepeatsChange(const Conversation& chat, const Step& step, size_t index, const Executor& editor)
 		{
-			if (IsInspection(step.action) || step.action == "screenshot" || (step.action == "play" && editor.background)) return false;
+			if (step.IsObservation() || (step.action == "play" && editor.background)) return false;
 			const bool save = step.action == "save_code", publish = step.action == "publish_scripts";
 			const size_t first = chat.task ? chat.task->first : chat.turns.size() - 1;
 			// Look backwards so an edit only justifies saves after it, including in this proposed batch.
@@ -646,7 +638,8 @@ namespace Ember
 	bool ChatSession::PrepareRequest(Conversation& chat, Request& request)
 	{
 		auto& turn = chat.turns.back();
-		request.input = turn.messages.user;
+		request.input = turn.answered ? "Continue the saved task. Already addressed user direction (keep any constraints):\n" +
+			turn.messages.user : turn.messages.user;
 		if (!turn.selectedObject.empty())
 		{
 			turn.plan.required |= Access::Hierarchy | Access::Inspector;
@@ -801,10 +794,11 @@ namespace Ember
 		// Only the first request. Later ones carry the results of the model's own reads.
 		if (!ai.GetHarness().overview || turn.requests || !editor.execute || ai.skills.textOnly) return;
 		constexpr size_t limit = 4096;
-		const Step reads[] = {{"hierarchy", {{"overview", true}}, Access::Hierarchy}, {"assets", Json::object(), Access::Library}};
+		Step reads[] = {{"hierarchy", {{"overview", true}}, Access::Hierarchy}, {"assets", Json::object(), Access::Library}};
 		std::string text;
-		for (const auto& read : reads)
+		for (auto& read : reads)
 		{
+			read.resultBudget = limit;
 			if (read.needs & ~(ai.GetPermissions() | turn.plan.once)) continue;
 			try
 			{
@@ -964,6 +958,7 @@ namespace Ember
 				step.inputRevision = editor.revision(step);
 			}
 			if (step.decision.empty()) step.decision = "Automatically allowed";
+			step.resultBudget = ai.GetHarness().resultBytes;
 			if (step.action == "window" && !step.userWindow) throw EditorIssue("Window changes require a direct request.");
 			if (turn.image)
 			{
@@ -1298,13 +1293,15 @@ namespace Ember
 				if (Review(chat, source)) return;
 				if (chat.task)
 				{
-					if (turn.messages.assistant.ends_with('?'))
+					const auto last = turn.messages.assistant.find_last_not_of(" \t\r\n");
+					if (last != std::string::npos && turn.messages.assistant[last] == '?')
 					{
 						chat.task->SetState(Checklist::Waiting, "Waiting for your answer");
 					}
 					else
 					{
 						turn.KeepProgress();
+						turn.answered = true;
 						FollowUp(chat);
 					}
 				}
@@ -1344,13 +1341,6 @@ namespace Ember
 				{
 					stage = "engine_plan";
 					AppendPlan(plan, actions, &turn.toolGroups);
-					if (RepeatsResearch(chat, first))
-					{
-						stage = "Repeated research";
-						throw InvalidReply("These lookups already ran without further progress. Use the recorded results. "
-							"Proceed with the work, try a different specific member or source, or report the blocker. "
-							"Do not repeat or delegate the same searches.");
-					}
 					if (chat.task || update) plan.followUp = true;
 					bool reviewResults = false;
 					bool hasCapture = false;
@@ -1390,7 +1380,7 @@ namespace Ember
 						{
 							turn.repeatedCapturesOnly = false;
 							const auto& action = step.action;
-							reviewResults |= IsInspection(action) || action == "edit_code" || action == "create_script" ||
+							reviewResults |= step.IsObservation() || action == "edit_code" || action == "create_script" ||
 								action == "save_code" || action == "publish_scripts";
 							continue;
 						}
@@ -1471,7 +1461,7 @@ namespace Ember
 					std::string reason = std::string_view(stage) == "task_checklist" ? "Checklist update rejected. " : "";
 					if (problem) reason += problem->what();
 					else reason += "Invalid field structure. JSON error " + std::to_string(json->id) + ". Check the supplied schema.";
-					source.expectsTool = chat.task.has_value() || std::string_view(stage) != "Repeated research";
+					source.expectsTool = true;
 					chat.job = Correct(chat, source, reason, result.httpStatus);
 					if (chat.job) return;
 				}

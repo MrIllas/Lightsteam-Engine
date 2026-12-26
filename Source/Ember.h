@@ -25,23 +25,10 @@ namespace Ember
 		ClaudeCode
 	};
 
-	inline bool UsesResponses(Provider provider)
-	{
-		return provider == Provider::OpenAI || provider == Provider::ChatGPT;
-	}
+	bool UsesResponses(Provider provider);
+	bool UsesPlan(Provider provider);
+	Provider KeyProvider(Provider provider);
 
-	inline bool UsesPlan(Provider provider)
-	{
-		return provider == Provider::ChatGPT || provider == Provider::ClaudeCode;
-	}
-
-	// Plan profiles can keep a dormant API key for an explicit switch back.
-	inline Provider KeyProvider(Provider provider)
-	{
-		if (provider == Provider::ChatGPT) return Provider::OpenAI;
-		if (provider == Provider::ClaudeCode) return Provider::Anthropic;
-		return provider;
-	}
 	struct ProviderDetails
 	{
 		const char* name;

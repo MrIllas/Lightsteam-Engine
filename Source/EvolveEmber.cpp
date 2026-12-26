@@ -2,6 +2,7 @@
 #include "EmberPracticeLog.h"
 #include "EmberPracticePrompts.h"
 #include "EmberPricing.h"
+#include "EmberProtocol.h"
 #include "GameConfig.h"
 #include <algorithm>
 #include <ctime>
@@ -169,8 +170,7 @@ namespace Ember
 		for (const auto* selected : {&tuned, &judge})
 		{
 			const auto saved = std::ranges::find(profiles, selected->id, &Profile::id);
-			if (saved == profiles.end() || saved->provider != selected->provider || saved->model != selected->model ||
-				saved->endpoint != selected->endpoint || saved->chatGPTAccount != selected->chatGPTAccount)
+			if (saved == profiles.end() || !SameConnection(*saved, *selected) || saved->model != selected->model)
 			{
 				return true;
 			}

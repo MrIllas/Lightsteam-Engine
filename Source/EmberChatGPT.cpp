@@ -89,7 +89,10 @@ namespace Ember::ChatGPT
 					Require(result == WAIT_TIMEOUT && Clock::now() < deadline, "ChatGPT accounts are busy. Try again.");
 				}
 			}
-			~Lock() { ReleaseMutex(handle.get()); }
+			~Lock()
+			{
+				ReleaseMutex(handle.get());
+			}
 		};
 
 		// One atomic registry value keeps the host ID and all rotating tokens together.
@@ -289,12 +292,18 @@ namespace Ember::ChatGPT
 				WSADATA data{};
 				Require(WSAStartup(MAKEWORD(2, 2), &data) == 0, "Could not initialize the sign-in listener.");
 			}
-			~Winsock() { WSACleanup(); }
+			~Winsock()
+			{
+				WSACleanup();
+			}
 		};
 		struct Socket
 		{
 			SOCKET value;
-			~Socket() { if (value != INVALID_SOCKET) closesocket(value); }
+			~Socket()
+			{
+				if (value != INVALID_SOCKET) closesocket(value);
+			}
 			bool Ready(Clock::time_point deadline, std::stop_token stop) const
 			{
 				while (Clock::now() < deadline)
@@ -350,7 +359,10 @@ namespace Ember::ChatGPT
 				{
 					if (request.contains("\r\n\r\n")) fields = ParseCallback(request, params.at("state"), port);
 				}
-				catch (const std::runtime_error&) {} // Ignore unrelated or malformed browser requests.
+				catch (const std::runtime_error&)
+				{
+					// Ignore unrelated or malformed browser requests.
+				}
 				const std::string reply = std::string(fields.empty() ? "HTTP/1.1 400 Bad Request" : "HTTP/1.1 200 OK") +
 					"\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer"
 					"\r\nConnection: close\r\n\r\nReturn to Lightsteam Engine to check your ChatGPT sign-in. You can close this tab.";
@@ -530,8 +542,14 @@ namespace Ember::ChatGPT
 				if (signOut) Disconnect(*this, id, stop);
 				else Connect(*this, id, stop);
 			}
-			catch (const std::runtime_error& error) { message = error.what(); }
-			catch (...) { message = "Could not validate the ChatGPT account. Try signing in again."; }
+			catch (const std::runtime_error& error)
+			{
+				message = error.what();
+			}
+			catch (...)
+			{
+				message = "Could not validate the ChatGPT account. Try signing in again.";
+			}
 			done = true;
 		})
 	{

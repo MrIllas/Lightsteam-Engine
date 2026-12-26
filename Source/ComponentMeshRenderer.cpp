@@ -256,12 +256,17 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	}
 
 	AssignMaterial(data.data.value("Material Uuid", ""));
-	normals = (Debug_Normals)data.GetInt("Normals");
-	SetNormalsString();
-	normalsMagnitude = data.GetFloat("Normals_Magnitude");
+	SetNormals(static_cast<Debug_Normals>(data.GetInt("Normals")), data.GetFloat("Normals_Magnitude"));
 }
 
 #pragma endregion Save& Load
+
+void ComponentMeshRenderer::SetNormals(Debug_Normals mode, float magnitude)
+{
+	normals = mode;
+	normalsMagnitude = magnitude;
+	SetNormalsString();
+}
 
 void ComponentMeshRenderer::SetNormalsString()
 {

@@ -19,6 +19,8 @@
 #include "ComponentMeshRenderer.h"
 #include "ComponentLight.h"
 #include "ComponentScript.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
 #include "EmberMaterials.h"
 #include "EmberPhysics.h"
 #include "GameObject.h"
@@ -207,35 +209,109 @@ namespace
 		return parent;
 	}
 
-	Json Hierarchy(GameObject* root, const std::string& selected, const Json& args)
+	bool HasComponent(GameObject* object, CO_TYPE type, const std::string& name)
 	{
+		if (type == NONE) return true;
+		if (type == COLLIDERS)
+		{
+			auto* colliders = object->GetComponent<ComponentColliders>(type);
+			return colliders && std::ranges::contains(colliders->entries, name, &ColliderSettings::shape);
+		}
+		if (type == JOINTS)
+		{
+			auto* joints = object->GetComponent<ComponentJoints>(type);
+			return joints && std::ranges::contains(joints->entries, name, &JointSettings::shape);
+		}
+		return object->GetComponent(type) != nullptr;
+	}
+
+	Json Hierarchy(GameObject* root, const std::string& selected, const Ember::Step& step)
+	{
+		const auto& args = step.args;
 		auto& tree = EditorProperties::Instance()->hierarchy;
 		Json nodes = Json::array();
 		const bool overview = args.value("overview", false);
+		const bool paged = step.resultBudget || args.contains("limit") || args.contains("offset");
+		const auto limit = args.value("limit", overview ? size_t{12} : size_t{100});
+		const auto offset = args.value("offset", size_t{});
+		const auto search = Ember::LowerCase(args.value("search", ""));
+		const auto component = args.value("component", "");
+		CO_TYPE type = NONE;
+		if (!component.empty()) type = component == "script" ? SCRIPT : ParseComponent(args);
+
+		// Reserve space for the page object, next offset and array delimiters.
+		constexpr size_t pageOverhead = 64;
+		size_t matched = 0, bytes = pageOverhead;
+		bool more = false;
 		auto* parent = args.contains("parent") ? Object(root, GetField(args, "parent")) : nullptr;
-		auto visit = [&](auto& self, GameObject* o) -> void
+		auto append = [&](GameObject* o)
 		{
+			if (!search.empty() && !Ember::LowerCase(o->name).contains(search)) return;
+			if (!HasComponent(o, type, component)) return;
+			const auto folder = EditorHierarchy::Folder(o);
+			auto path = folder.empty() ? Json::array() : FolderPath(o->parent, folder);
+			if (args.contains("folder") && path != args.at("folder")) return;
+			if (matched++ < offset) return;
+			if ((paged || overview) && nodes.size() >= limit)
+			{
+				more = true;
+				return;
+			}
 			Json row = {{"id", o->uuid}, {"name", o->name}, {"parent", o->parent ? o->parent->uuid : ""},
 				{"active", o->active}, {"selected", o->uuid == selected}, {"hasTransform", o->GetComponent(TRANSFORM) != nullptr}};
 			if (tree.Locked(o)) row["locked"] = true;
-			auto folder = EditorHierarchy::Folder(o);
-			if (!folder.empty()) row["folder"] = FolderPath(o->parent, folder);
+			if (!path.empty()) row["folder"] = std::move(path);
 			for (auto& [id, data] : EditorHierarchy::Folders(o).items())
 			{
+				if ((overview || paged) && row["folders"].size() >= 12)
+				{
+					row["moreFolders"] = true;
+					break;
+				}
 				row["folders"].push_back({{"path", FolderPath(o, id)}, {"color", data.at("color").get<int>()},
 					{"locked", tree.Inherited(o, id, tree.locked)}});
-				if (overview && row["folders"].size() >= 12) break;
+			}
+			if (step.resultBudget)
+			{
+				auto size = row.dump().size() + 1;
+				if (size + pageOverhead > step.resultBudget)
+				{
+					row.erase("folders");
+					row.erase("folder");
+					row["detailsOmitted"] = true;
+					size = row.dump().size() + 1;
+					if (size + pageOverhead > step.resultBudget)
+					{
+						// Keep the UUID usable even if an imported name alone exceeds the page.
+						row["name"] = "";
+						size = row.dump().size() + 1;
+					}
+				}
+				if (!nodes.empty() && bytes + size > step.resultBudget)
+				{
+					more = true;
+					return;
+				}
+				bytes += size;
 			}
 			nodes.push_back(std::move(row));
+		};
+		auto visit = [&](auto& self, GameObject* o) -> void
+		{
+			append(o);
 			if (parent && o != parent) return;
 			for (auto* child : o->children)
 			{
-				if (overview && nodes.size() >= 12) break;
+				if (more) break;
 				self(self, child);
 			}
 		};
 		visit(visit, parent ? parent : root);
-		return nodes;
+		if (!paged) return nodes;
+		Json page = Json::object();
+		if (more) page["nextOffset"] = offset + nodes.size();
+		page["nodes"] = std::move(nodes);
+		return page;
 	}
 
 	// Accept a readable path so the model does not have to copy a random resource ID.
@@ -295,7 +371,8 @@ namespace
 		return "Assigned";
 	}
 
-	Json SceneAction(ModuleScene& scene, const Ember::Step& step, std::string& selected, std::shared_ptr<Camera>& view)
+	Json SceneAction(ModuleScene& scene, const Ember::Step& step, std::string& selected, std::shared_ptr<Camera>& view,
+		GameObject* resolvedNode = nullptr, GameObject* resolvedParent = nullptr)
 	{
 		using Authoring::Control;
 		auto& project = Authoring::GetProject();
@@ -314,7 +391,7 @@ namespace
 		if (op == "stop") return Checked(project.SetControl(scene, Control::Stop));
 		if (op == "resume") return Checked(project.SetControl(scene, Control::Resume));
 		if (op == "tick") return Checked(project.SetControl(scene, Control::Tick));
-		if (op == "hierarchy") return Hierarchy(root, selected, a);
+		if (op == "hierarchy") return Hierarchy(root, selected, step);
 		if (op == "scene_camera")
 		{
 			if (!view)
@@ -385,7 +462,8 @@ namespace
 		}
 		if (op == "create_node" || op == "place_model")
 		{
-			auto* parent = a.contains("parent") ? Object(root, GetField(a, "parent")) : root;
+			auto* parent = resolvedParent;
+			if (!parent) parent = a.contains("parent") ? Object(root, GetField(a, "parent")) : root;
 			std::unique_ptr<GameObject> child;
 			if (op == "place_model")
 			{
@@ -447,7 +525,7 @@ namespace
 			return {{"ambient", Xyz(ambient)}};
 		}
 		if (op == "material" && a.contains("path")) return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
-		auto* o = Object(root, GetField(a, "node"));
+		auto* o = resolvedNode ? resolvedNode : Object(root, GetField(a, "node"));
 		Require(o != root, "Choose a node other than the scene root.");
 		Require(!tree.Locked(o), "Node is locked. Ask the user to unlock it.");
 		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
@@ -477,7 +555,7 @@ namespace
 		}
 		if (op == "reparent_node")
 		{
-			auto* parent = Object(root, GetField(a, "parent"));
+			auto* parent = resolvedParent ? resolvedParent : Object(root, GetField(a, "parent"));
 			for (auto* p = parent; p; p = p->parent)
 			{
 				Require(p != o, "Cannot create a hierarchy cycle.");
@@ -574,22 +652,45 @@ namespace
 	{
 		GameObject* root;
 		const std::unordered_map<std::string, size_t>& revisions;
-		std::map<std::string, std::string> references;
+		// Procedures cannot delete nodes. Resolve local references directly, and index
+		// existing nodes on demand when a large layout is edited by name or UUID.
+		std::map<std::string, GameObject*> references;
+		std::unordered_map<std::string, GameObject*> ids, names;
 		std::set<GameObject*> touched;
 		std::map<GameObject*, float3> positions;
 		std::map<std::string, size_t> counts;
 		size_t added = 0;
 
+		void Index(GameObject* node)
+		{
+			Require(ids.emplace(node->uuid, node).second, "A node ID was reused.");
+			auto [it, unique] = names.emplace(node->name, node);
+			if (!unique) it->second = nullptr;
+			for (auto* child : node->children) Index(child);
+		}
+
 		GameObject* Resolve(Json& args, const char* field)
 		{
 			if (!args.contains(field)) return nullptr;
 			auto id = GetField(args, field);
+			GameObject* object = nullptr;
 			if (id.starts_with('$'))
 			{
 				Require(references.contains(id), "Invalid node reference.");
-				id = references.at(id);
+				object = references.at(id);
 			}
-			auto* object = Object(root, id);
+			else if (id == root->uuid) object = root;
+			else
+			{
+				if (ids.empty()) Index(root);
+				if (auto found = ids.find(id); found != ids.end()) object = found->second;
+				else
+				{
+					Require(names.contains(id), "Unknown node. Use hierarchy to look up its UUID.");
+					object = names.at(id);
+					Require(object, "Ambiguous node name. Use the UUID from hierarchy.");
+				}
+			}
 			args[field] = object->uuid;
 			if (touched.insert(object).second && revisions.contains(object->uuid))
 			{
@@ -622,10 +723,18 @@ namespace
 			if (created)
 			{
 				auto id = GetField(result, "id");
-				references["$" + std::to_string(index)] = id;
 				if (op == "duplicate_node") parent = target->parent;
-				target = Scripts::Find(root, id);
-				Require(target && touched.insert(target).second, "New node was not found or its ID was reused.");
+				auto* owner = parent ? parent : root;
+				target = owner->children.empty() ? nullptr : owner->children.back();
+				Require(target && target->uuid == id && !revisions.contains(id) && touched.insert(target).second,
+					"New node was not found or its ID was reused.");
+				references["$" + std::to_string(index)] = target;
+				if (!ids.empty()) Index(target);
+			}
+			if (op == "rename_node")
+			{
+				ids.clear();
+				names.clear();
 			}
 			if (created || op == "reparent_node")
 			{
@@ -700,11 +809,14 @@ namespace
 				auto low = positions.begin()->second;
 				auto high = low;
 				std::set<std::array<float, 3>> unique;
+				std::map<GameObject*, std::set<std::array<float, 3>>> siblings;
+				size_t overlaps = 0;
 				for (auto& [object, position] : positions)
 				{
 					auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
 					Require(transform && transform->position.Equals(position), "Final position verification failed.");
 					unique.insert({position.x, position.y, position.z});
+					if (!siblings[object->parent].insert({position.x, position.y, position.z}).second) ++overlaps;
 					for (int axis = 0; axis < 3; ++axis)
 					{
 						low[axis] = math::Min(low[axis], position[axis]);
@@ -712,6 +824,10 @@ namespace
 					}
 				}
 				summary["localPositions"] = {{"verified", positions.size()}, {"distinct", unique.size()}, {"min", Xyz(low)}, {"max", Xyz(high)}};
+				if (overlaps)
+				{
+					summary["warning"] = std::to_string(overlaps) + " nodes share a sibling's position. Check spacing and conditional assignments if unintended.";
+				}
 			}
 			return summary;
 		}
@@ -1769,7 +1885,7 @@ struct EmberEditor
 				}
 				auto* parent = run.Resolve(command.args, "parent");
 				if (command.args.value("connected", "world") != "world") run.Resolve(command.args, "connected");
-				auto result = SceneAction(scene, command, view.selected, view.camera);
+				auto result = SceneAction(scene, command, view.selected, view.camera, target, parent);
 				run.Verify(index, command, target, parent, result);
 				++index;
 			}

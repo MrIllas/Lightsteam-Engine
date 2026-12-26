@@ -22,6 +22,9 @@ public:
 private:
 	void Load(const Ember::Profile* profile);
 	void ResetConnection();
+	void ResetModelSelection();
+	void DrawAuthentication();
+	void FinishLogin(ModuleAI& ai);
 	void ClearInput();
 	void DrawProfiles(ModuleAI& ai);
 	void DrawConnection(ModuleAI& ai);

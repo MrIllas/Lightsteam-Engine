@@ -133,7 +133,11 @@ void WindowInspector::Update()
 			pinned.push_back(o->uuid);
 	}
 	if (!showingAssets) preview.reset();
-	std::string next = showingAssets ? (assets.empty() ? mesh : assets.front()) : objects.empty() ? "" : objects.front()->uuid;
+	std::string next;
+	if (showingAssets)
+		next = assets.empty() ? mesh : assets.front();
+	else if (!objects.empty())
+		next = objects.front()->uuid;
 	bool changed = target != next;
 	if (changed)
 	{
@@ -152,8 +156,8 @@ void WindowInspector::Update()
 		auto& tree = EditorProperties::Instance()->hierarchy;
 		Inspector::Objects view{*panel, scene, column, objects};
 		view.locked = std::ranges::any_of(objects, [&](auto* o) { return tree.Protected(o); });
-		if (auto* active = sceneInstance->GetSelectedGO(); active && std::ranges::find(objects, active) != objects.end())
-			std::rotate(objects.begin(), std::ranges::find(objects, active), objects.end());
+		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
+		if (active != objects.end()) std::rotate(objects.begin(), active, objects.end());
 		if (!previewObject)
 		{
 			LockButton(objects);
@@ -183,7 +187,9 @@ void WindowInspector::Update()
 			ImGui::PopStyleVar();
 		}
 		ImGui::EndChild();
-		if (view.pending) try
+		if (view.pending)
+		{
+			try
 			{
 				view.pending();
 			}
@@ -191,14 +197,16 @@ void WindowInspector::Update()
 			{
 				view.Error(e.what());
 			}
+		}
 	}
 	else if (showingAssets && (!assets.empty() || !mesh.empty()))
 	{
 		LockButton(objects);
 		ImGui::SameLine();
-		ImGui::TextWrapped("%s", assets.size() > 1 ? (std::to_string(assets.size()) + " items").c_str()
-								 : mesh.empty()	   ? assets.front().c_str()
-												   : "Mesh");
+		if (assets.size() > 1)
+			ImGui::TextWrapped("%zu items", assets.size());
+		else
+			ImGui::TextWrapped("%s", mesh.empty() ? assets.front().c_str() : "Mesh");
 		ImGui::Separator();
 		if (ImGui::BeginChild("##Assets"))
 		{

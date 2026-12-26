@@ -1170,7 +1170,10 @@ void WindowAIChat::DrawConversation()
 			ImGui::SameLine();
 			if (ImGui::TextLink("Manage usage")) SDL_OpenURL(Ember::GetProviderDetails(provider).manageUrl);
 		}
-		const auto action = composer.Draw(ai, chat, height, !problem || chatSession.CanCaptureLocally(), std::exchange(focus, false), &chatSession);
+		// A quote or send may request input focus one frame before the composer draws.
+		// Respect a newer choice of panel in the meantime.
+		const bool focusDraft = std::exchange(focus, false) && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+		const auto action = composer.Draw(ai, chat, height, !problem || chatSession.CanCaptureLocally(), focusDraft, &chatSession);
 		if (action == EmberComposer::Action::Send && browser.Submit()) focus = scroll = true;
 		if (action == EmberComposer::Action::Stop) chatSession.Stop();
 	}

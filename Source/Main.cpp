@@ -98,9 +98,11 @@ static int RunEngine(int argc, char** argv)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
-		const std::string name = inspectorTest ? "Inspector" : apiTest ? "Scripting" : primitives ? "Primitives"
-			: emberTest || trialTest								? "Ember"
-																	: "Gizmos";
+		std::string name = "Gizmos";
+		if (inspectorTest) name = "Inspector";
+		else if (apiTest) name = "Scripting";
+		else if (primitives) name = "Primitives";
+		else if (emberTest || trialTest) name = "Ember";
 		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()), name);
 		if (gizmos) std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", fixture / "Assets/GameIcon.png");
 		const auto cube = previousPath / "Resources/Meshes/Primitives/cube.fbx";
@@ -119,6 +121,12 @@ static int RunEngine(int argc, char** argv)
 		Projects::PrepareEditor(fixture);
 		std::filesystem::current_path(fixture);
 	}
+	int smokeFrames = 20;
+	if (inspectorTest) smokeFrames = 34;
+	else if (scriptUi) smokeFrames = 1200;
+	else if (emberTest) smokeFrames = 166;
+	else if (historyTest) smokeFrames = 45;
+
 	const bool smoke = inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi || scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
@@ -236,8 +244,7 @@ static int RunEngine(int argc, char** argv)
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);
 					if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
-					if (frames == (inspectorTest ? 34 : scriptUi ? 1200 : emberTest ? 166
-															   : historyTest ? 45 : 20))
+					if (frames == smokeFrames)
 					{
 						app->canQuit = nullptr;
 						app->StopEngine();

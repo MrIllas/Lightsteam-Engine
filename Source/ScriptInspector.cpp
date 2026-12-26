@@ -90,7 +90,7 @@ namespace ScriptUI
 			if (kind == "collection")
 			{
 				auto count = value.is_array() ? value.size() : 0;
-				bool expanded = ImGui::TreeNode("##list","%s[%zu]",label[0]=='#' ? "" : label,count);
+				bool expanded = ImGui::TreeNode("##list", "%s[%zu]", label[0] == '#' ? "" : label, count);
 				ImGui::SameLine();
 				if (ImGui::SmallButton("+"))
 				{

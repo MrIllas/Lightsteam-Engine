@@ -97,6 +97,7 @@ namespace Ember
 		uint64_t editorUs = 0;
 		size_t proceduralActions = 0;
 		bool partial = false, continuation = false;
+		bool answered = false;
 		bool queuedForEditor = false;
 		std::string progress;
 		std::vector<ActivityBreak> activityBreaks;
@@ -267,7 +268,6 @@ namespace Ember
 	};
 
 	Tool ChecklistTool();
-	bool RepeatsResearch(const Conversation& chat, size_t first);
 	std::string ResearchRecord(const Conversation& chat, size_t firstTurn, size_t count);
 	size_t RequestBytes(const Request& request);
 	void PrepareContext(Request& request, const Conversation& chat, const Profile& profile);

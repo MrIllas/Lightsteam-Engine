@@ -313,6 +313,11 @@ namespace
 				source.state.blend = BlendMode::Opaque;
 				return;
 			}
+			if (_stricmp(first.c_str(), "Alpha") == 0)
+				FailAt(start, "Blend Alpha is a material setting. In shader source use Blend SrcAlpha OneMinusSrcAlpha");
+			if (token.kind != Token::Kind::Word || IsNamed("ZWrite") || IsNamed("Cull") ||
+				IsNamed("HLSLPROGRAM") || IsNamed("Properties") || IsNamed("Blend"))
+				FailAt(start, "Blend " + first + " needs a second blend factor. For alpha use Blend SrcAlpha OneMinusSrcAlpha");
 			auto second = Take(Token::Kind::Word, "a second blend factor");
 			struct Choice
 			{

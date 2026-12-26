@@ -97,7 +97,7 @@ public:
 	GameObject* Authored() const { return authored ? authored : sProps->root; }
 	const std::string& Path(bool edit) const { return edit && authored ? authoredPath : currentPath; }
 	bool Playing() const { return authored != nullptr; }
-	std::shared_ptr<PlayInspection> inspection;
+	std::unique_ptr<PlayInspection> inspection;
 	std::vector<std::string> included;
 
 private:

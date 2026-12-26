@@ -158,7 +158,7 @@ namespace PrefabEditor
 			object->prefab["Asset"] = file->resUuid;
 		}
 
-		void Transfer(Json& from, Json& to, const std::vector<std::string>& keys)
+		void Transfer(const Json& from, Json& to, const std::vector<std::string>& keys)
 		{
 			auto* src = &from;
 			auto* dst = &to;
@@ -167,8 +167,16 @@ namespace PrefabEditor
 				src = &src->at(keys[i]);
 				dst = &dst->at(keys[i]);
 			}
-			if (src->contains(keys.back())) (*dst)[keys.back()] = src->at(keys.back());
-			else dst->erase(keys.back());
+			auto copy = [&](const std::string& key)
+			{
+				if (src->contains(key))
+					(*dst)[key] = src->at(key);
+				else
+					dst->erase(key);
+			};
+			copy(keys.back());
+			// Mesh and model IDs identify one asset together in both Apply and Revert.
+			if (keys.back() == "Mesh Uuid") copy("Model Uuid");
 		}
 
 		void Apply(ModuleScene& scene, const std::string& root, const std::vector<std::string>& keys = {})
@@ -185,15 +193,9 @@ namespace PrefabEditor
 			{
 				auto base = Prefabs::Properties(Prefabs::Baseline(local.at(0)));
 				auto properties = Prefabs::Properties(local);
-				Transfer(properties,base,keys);
-				if (keys.back() == "Mesh Uuid")
-				{
-					auto model = keys;
-					model.back() = "Model Uuid";
-					Transfer(properties,base,model);
-				}
+				Transfer(properties, base, keys);
 				base.at(root)["Prefab"] = local.at(0).at("Prefab");
-				local = Prefabs::Hierarchy(std::move(base),root);
+				local = Prefabs::Hierarchy(std::move(base), root);
 			}
 			auto source = Prefabs::SourceFor(local);
 			Verify(id, source);
@@ -277,13 +279,7 @@ namespace PrefabEditor
 			{
 				Json overrides = Prefabs::Properties(local);
 				Json base = Prefabs::Properties(source);
-				Transfer(base,overrides,keys);
-				if (keys.back() == "Mesh Uuid")
-				{
-					auto model = keys;
-					model.back() = "Model Uuid";
-					Transfer(base,overrides,model);
-				}
+				Transfer(base, overrides, keys);
 				source = Prefabs::Hierarchy(std::move(overrides), root);
 			}
 			Prefabs::Replace(rows, root, source);
@@ -433,7 +429,10 @@ namespace PrefabEditor
 				auto local = Prefabs::Properties(Json::array({object.Save()}));
 				result.push_back({p->uuid, SourcePath(p->prefab.at("Asset")), std::move(base), std::move(local)});
 			}
-			catch (const std::exception&) {} // The prefab section reports broken links.
+			catch (const std::exception&)
+			{
+				// The prefab section reports broken links.
+			}
 		}
 		return result;
 	}
@@ -448,7 +447,11 @@ namespace PrefabEditor
 			auto* local = &level.local;
 			for (size_t i = 0; i + 1 < keys.size(); ++i)
 			{
-				if (!base->contains(keys[i]) || !local->contains(keys[i])) { base = nullptr; break; }
+				if (!base->contains(keys[i]) || !local->contains(keys[i]))
+				{
+					base = nullptr;
+					break;
+				}
 				base = &base->at(keys[i]);
 				local = &local->at(keys[i]);
 			}
@@ -459,11 +462,21 @@ namespace PrefabEditor
 			if (!menu) continue;
 			ImGui::PushID(level.root.c_str());
 			ImGui::SeparatorText(level.path.c_str());
-			auto inherited = base->contains(key) ? base->at(key).dump() : "Default";
-			if (base->contains(key) && base->at(key).contains("value")) inherited = base->at(key).at("value").dump();
-			ImGui::TextWrapped("Inherited: %.180s",inherited.c_str());
-			if (ImGui::MenuItem("Revert override")) pending = [root=level.root,keys](ModuleScene& scene) { Revert(scene,root,keys); };
-			if (ImGui::MenuItem("Apply property to source")) pending = [root=level.root,keys](ModuleScene& scene) { Apply(scene,root,keys); };
+			std::string inherited = "Default";
+			if (base->contains(key))
+			{
+				const auto& field = base->at(key);
+				inherited = field.contains("value") ? field.at("value").dump() : field.dump();
+			}
+			ImGui::TextWrapped("Inherited: %.180s", inherited.c_str());
+			if (ImGui::MenuItem("Revert override"))
+			{
+				pending = [root = level.root, keys](ModuleScene& scene) { Revert(scene, root, keys); };
+			}
+			if (ImGui::MenuItem("Apply property to source"))
+			{
+				pending = [root = level.root, keys](ModuleScene& scene) { Apply(scene, root, keys); };
+			}
 			ImGui::PopID();
 		}
 		return changed;
@@ -546,18 +559,20 @@ namespace PrefabEditor
 		{
 			ImGui::SameLine();
 			ImGui::BeginDisabled(!available);
-			if (available && (ImGui::Button(label) || (keyboard && ImGui::IsKeyPressed(key,false))))
+			const bool clicked = ImGui::Button(label);
+			if (available && (clicked || (keyboard && ImGui::IsKeyPressed(key, false))))
+			{
 				pending = [direction](ModuleScene& scene)
 				{
 					auto next = edit.cursor + direction;
 					Restore(scene, edit.undo.at(next), GetSelection());
 					edit.cursor = next;
 				};
-			else if (!available) ImGui::Button(label);
+			}
 			ImGui::EndDisabled();
 		};
-		travel(-1,"Undo",ImGuiKey_Z,edit.cursor > 0);
-		travel(1,"Redo",ImGuiKey_Y,edit.cursor + 1 < edit.undo.size());
+		travel(-1, "Undo", ImGuiKey_Z, edit.cursor > 0);
+		travel(1, "Redo", ImGuiKey_Y, edit.cursor + 1 < edit.undo.size());
 		ImGui::SameLine();
 		ImGui::Text("Scene > %s", edit.path.c_str());
 		if (ImGui::BeginPopup("Return to scene"))
@@ -609,14 +624,14 @@ namespace PrefabEditor
 		auto second = Scripts::Find(scene.Authored(), other);
 		Check(second && second->children.front()->name == "Edited", "Apply did not update second instance");
 		second->name = "Override";
-		second->GetComponent<ComponentTransform>(TRANSFORM)->position.x=3;
-		std::vector<std::string> path{other,"Components",std::to_string(TRANSFORM),"Position"};
-		Check(Property(Sources(*second),path,false), "Missing prefab property indicator");
-		Apply(scene,other,path);
-		second=Scripts::Find(scene.Authored(),other);
-		auto* updated=Scripts::Find(scene.Authored(),original);
-		Check(updated->name==label && updated->GetComponent<ComponentTransform>(TRANSFORM)->position.x==3 &&
-			second->name=="Override" && !Property(Sources(*second),path,false), "Property apply included another override");
+		second->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 3;
+		std::vector<std::string> path{other, "Components", std::to_string(TRANSFORM), "Position"};
+		Check(Property(Sources(*second), path, false), "Missing prefab property indicator");
+		Apply(scene, other, path);
+		second = Scripts::Find(scene.Authored(), other);
+		auto* updated = Scripts::Find(scene.Authored(), original);
+		Check(updated->name == label && updated->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 3 &&
+			second->name == "Override" && !Property(Sources(*second), path, false), "Property apply included another override");
 		Revert(scene, other, {other, "Name"});
 		Check(Scripts::Find(scene.Authored(), other)->name == label, "Individual override revert failed");
 		auto* moved = Scripts::Find(scene.Authored(), other)->children.front();

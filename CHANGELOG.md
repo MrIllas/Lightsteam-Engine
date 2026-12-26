@@ -8,6 +8,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- Ember can filter the Hierarchy by name, folder and component and read large results in pages. Scene procedures warn about siblings placed at the same position.
 - The Inspector has a searchable property grid for objects and Library assets. During Play, select **Keep on Stop** on a node or component to retain its final values in the scene.
 - Evolve Ember can practise, suggest changes and score results with ChatGPT and Claude Code profiles. It checks sign-in before practice and shows which requests use API billing.
 - Ember supports your Claude plan through the installed Claude Code client. Anthropic API keys remain available.
@@ -36,6 +37,10 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- Ember keeps track of work skipped after an error and returns to the checklist after answering a status question.
+- Conditional assignments in Ember procedures now carry through to later steps in the same iteration. Use `set` to update an existing variable.
+- Shader errors for `Blend Alpha` now suggest the correct blend factors and leave the next directive out of the error.
+- Ember Chat respects your choice of panel if you switch away after quoting documentation.
 - The Project Manager sorts engine versions numerically, uses the same comparison for version warnings and ignores generated `Project` files when checking modification times.
 - External edits under `Evolve Ember` refresh the Library without switching you back to `Assets`.
 - Local Ollama connections work without an API key.

@@ -1127,7 +1127,8 @@ public class Motion : Behaviour {
 		Require(original == p.Inspect(scene), "Keep touched unrelated script fields");
 		puts("PASS Inspector live field edits and selective Keep on Stop");
 	}
-	auto saveCode = [&](std::string text) {
+	auto saveCode = [&](std::string text)
+	{
 		Expect(p.Edit(path, p.Buffers().at(path).revision, text));
 		Expect(p.SaveAll());
 	};
@@ -1609,14 +1610,16 @@ void InspectorTest(Application& app, int frame)
 	auto& library = history.library;
 	auto& project = GetProject();
 	auto& io = ImGui::GetIO();
-	auto selectAsset = [&](std::string path) {
+	auto selectAsset = [&](std::string path)
+	{
 		library.selected = {std::move(path)};
-		++library.inspectionRevision;
+		library.SelectionChanged();
 	};
 	if (frame == 3)
 	{
 		capture = true;
-		auto panel = [](const char* title) {
+		auto panel = [](const char* title)
+		{
 			auto* window = ImGui::FindWindowByName(title);
 			Require(window && window->Active && window->DockNode, std::string("Missing default panel: ") + title);
 			return window;

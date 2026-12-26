@@ -67,10 +67,11 @@ namespace Ember
 			{"play", "pause", "", simulation}, {"play", "stop", "", Game},
 			{"play", "resume", "optional frames, input and checks as for play", simulation, "Resume isolated background Play?"},
 			{"play", "tick", "optional frames, input and checks as for play", simulation, "Advance isolated background Play?"},
-			{"scene", "hierarchy", "optional parent:UUID to list direct children, overview:bool for a small sample. Folders are editor-only paths relative to the real parent.", Hierarchy},
+			{"scene", "hierarchy", "Optional parent:UUID for direct children, search:name substring, folder:[exact path segments] relative to the real parent, component:mesh/camera/light/transform/script or physics type, overview:bool, offset:0-based, limit:1..100. Use nextOffset for the next page with the same filters.", Hierarchy},
 			{"scene", "organize_node", "node,folder:array of folder names, [] for ungrouped. Only reorganize existing nodes on request.", Hierarchy},
 			{"procedure", "procedure", "steps: ordered local scene program, up to 4096 actions. Use for repeated edits. "
-				"Statements: {let:name,value:expr}, {for:name,count:N,steps:[...]} (0..N-1), {if:expr,steps:[...]}, "
+				"Statements: {let:name,value:expr} defines or updates, {set:name,value:expr} updates an existing variable, "
+				"{for:name,count:N,steps:[...]} (0..N-1, fresh scope each iteration), {if:expr,steps:[...]} (shares the current scope), "
 				"{action,args,as?:name}. Refer to variables or newly created nodes as $name. Expressions are literals, "
 				"arrays, or single-key objects with operand arrays: + - * / % == != < <= > >= concat. "
 				R"(MathGeoLib only, case insensitive, radians. E.g. {"Tau":[]}, {"Sin":["$angle"]}, {"Dot":[[1,0,0],"$v"]}. )"
@@ -126,13 +127,13 @@ namespace Ember
 			{"code", "create_json", "path:Assets/*.json, optional text (defaults to an empty object)", Code | Library},
 			{"code", "create_text", "path:Assets/*.txt, optional text", Code | Library, "Create this text file?"},
 			{"code", "create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
-			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first)", Code | Library, "Create and compile this shader?"},
+			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first). For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
 			{"code", "edit_code", "path,text:complete source,revision from read_code", Code},
 			{"code", "save_code", "path", Code},
 			{"code", "publish_scripts", "After saving new behaviours, publish once before attaching. Only for live editor use or export. Never for tests alone.", Code,
 				"Compile and load all current C# scripts into the editor? Project code can run with your Windows account permissions."},
 			{"code", "compile", "optional path for a shader, otherwise C#", Code, "Compile this shader or check C# in isolation? Code may run during compilation."},
-			{"code", "diagnostics", "", Code},
+			{"code", "diagnostics", "C# project status only. An empty list with current:false does not confirm compilation. For shader errors use shaders with the file path.", Code},
 			{"play", "logs", "optional search,limit", Console},
 			{"play", "log_filter", "optional error,warning,success,engine:bool", Console},
 			{"play", "clear_logs", "", Console, "Clear the Console?"},
@@ -706,6 +707,21 @@ namespace Ember
 		}
 	}
 
+	bool Step::IsObservation() const
+	{
+		constexpr std::string_view reads[] = {"hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
+			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
+			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
+		if (std::ranges::contains(reads, action)) return true;
+		if (action == "material" || action == "camera" || action == "light" || action == "texture" ||
+			action == "physics" || action == "transform")
+		{
+			return args.size() == args.count("path") + args.count("node") + args.count("component") + args.count("instance");
+		}
+		return args.empty() && (action == "configuration" || action == "project_settings" || action == "scene_lighting" ||
+			action == "scene_camera" || action == "log_filter");
+	}
+
 	static void ValidateArgs(const std::string& action, Json& args, const std::string& path)
 	{
 		NormalizeNodeArgument(args);
@@ -757,13 +773,24 @@ namespace Ember
 		}
 		if (action.starts_with("create_")) optional("text");
 		if (action == "create_node" || action == "place_model" || action == "hierarchy") optional("parent");
-		if (action == "hierarchy") optional("overview", "boolean");
+		if (action == "hierarchy")
+		{
+			optional("overview", "boolean");
+			optional("search");
+			optional("component");
+			optional("offset", "integer");
+			optional("limit", "integer");
+			if (args.contains("offset") && (args.at("offset") < 0 || args.at("offset") > INT_MAX))
+				throw InvalidReply("hierarchy.offset must be a nonnegative index.");
+			if (args.contains("limit") && (args.at("limit") < 1 || args.at("limit") > 100))
+				throw InvalidReply("hierarchy.limit must be between 1 and 100.");
+		}
 		if (action == "organize_node")
 		{
 			need("node");
 			need("folder", "array");
 		}
-		if ((action == "create_node" || action == "place_model" || action == "organize_node") && args.contains("folder"))
+		if ((action == "create_node" || action == "place_model" || action == "organize_node" || action == "hierarchy") && args.contains("folder"))
 		{
 			need("folder", "array");
 			const auto& folders = args.at("folder");

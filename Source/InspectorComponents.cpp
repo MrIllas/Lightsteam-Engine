@@ -145,6 +145,21 @@ namespace Inspector
 		}
 	}
 
+	bool Section::Entry() const
+	{
+		return !kind.empty();
+	}
+
+	std::string Section::Id(size_t index) const
+	{
+		return data[index].at(Entry() ? "instanceId" : "UUID");
+	}
+
+	const Json& Objects::Types() const
+	{
+		return play ? play->Types() : project.Types();
+	}
+
 	std::string Section::Container() const
 	{
 		switch (type)
@@ -336,7 +351,8 @@ namespace Inspector
 			std::string group, name, detail;
 		};
 		std::vector<Choice> choices;
-		auto option = [&](CO_TYPE type, std::string group, std::string name, std::string detail) {
+		auto option = [&](CO_TYPE type, std::string group, std::string name, std::string detail)
+		{
 			if (type != SCRIPT && !panel.dropScript.empty()) return;
 			if (type != SCRIPT && type != COLLIDERS && type != JOINTS &&
 				std::ranges::all_of(nodes, [&](auto* o) { return o->GetComponent(type); }))
@@ -373,7 +389,8 @@ namespace Inspector
 			ImGui::PushID(i);
 			if (ImGui::Selectable(choice.name.c_str(), i == cursor) || (i == cursor && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
 			{
-				pending = [this, choice] {
+				pending = [this, choice]
+				{
 					Add(choice.type, choice.type == SCRIPT || choice.type == COLLIDERS || choice.type == JOINTS ? choice.name : "");
 				};
 				ImGui::CloseCurrentPopup();
@@ -400,11 +417,25 @@ namespace Inspector
 		ImGui::EndPopup();
 	}
 
+	void Objects::CheckScriptPaste(const std::string& kind, const Json& value, const Json& objects) const
+	{
+		const auto& schema = Types().at(kind).at("fields");
+		for (const auto& [key, field] : value.at("fields").items())
+		{
+			if (!schema.contains(key) || schema.at(key).at("type") != field.at("type"))
+			{
+				throw std::runtime_error("Field no longer matches the compiled script: " + key);
+			}
+			Authoring::Project::CheckField(schema.at(key), field.at("value"), objects, Types());
+		}
+	}
+
 	void Objects::Add(CO_TYPE type, std::string kind, const Clip* copy)
 	{
 		if (playing || locked) return;
-		for (auto* o : nodes)
+		for (size_t index = 0; index < nodes.size(); ++index)
 		{
+			auto* o = nodes[index];
 			if (!o->parent) continue;
 			std::string id;
 			if (type == COLLIDERS)
@@ -437,11 +468,9 @@ namespace Inspector
 					auto value = Pasted(*copy, o, id);
 					if (type == SCRIPT)
 					{
-						for (auto& [key, field] : value.at("fields").items())
-							Authoring::Project::CheckField(Types().at(kind).at("fields").at(key), field.at("value"),
-														   Scripts::Snapshot(scene.Authored()), Types());
+						CheckScriptPaste(kind, value, Scripts::Snapshot(scene.Authored()));
 					}
-					Assign(added, size_t(std::ranges::find(nodes, o) - nodes.begin()), value);
+					Assign(added, index, std::move(value));
 					if (!copy->material.is_null())
 						MaterialEditor::ApplySnapshot(*o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER), copy->material);
 				}
@@ -517,13 +546,7 @@ namespace Inspector
 				auto value = Pasted(panel.component, nodes[i], part.Id(i));
 				if (type == SCRIPT)
 				{
-					auto& schema = Types().at(part.kind).at("fields");
-					for (auto& [key, field] : value.at("fields").items())
-					{
-						if (!schema.contains(key) || schema.at(key).at("type") != field.at("type"))
-							throw std::runtime_error("Field no longer matches the compiled script: " + key);
-						Authoring::Project::CheckField(schema.at(key), field.at("value"), snapshot, Types());
-					}
+					CheckScriptPaste(part.kind, value, snapshot);
 				}
 				if (type == JOINTS && value.value("connected", "") == nodes[i]->uuid)
 					throw std::runtime_error("A joint cannot connect an object to itself.");
@@ -543,7 +566,8 @@ namespace Inspector
 					Check(project.ChangeScript(scene, id, Authoring::Change::Remove));
 				else
 				{
-					auto erase = [&](auto& entries) {
+					auto erase = [&](auto& entries)
+					{
 						std::erase_if(entries, [&](auto& item) { return item.instanceId == id; });
 						return entries.empty();
 					};
@@ -571,7 +595,8 @@ namespace Inspector
 		auto type = part.type;
 		auto id = part.Id(0);
 		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS);
-		auto item = [](const char* label, bool enabled, const char* why) {
+		auto item = [](const char* label, bool enabled, const char* why)
+		{
 			bool selected = ImGui::MenuItem(label, nullptr, false, enabled);
 			if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why);
 			return selected;
@@ -591,7 +616,8 @@ namespace Inspector
 			{
 				for (auto action : {Authoring::Change::Up, Authoring::Change::Down})
 					if (ImGui::MenuItem(action == Authoring::Change::Up ? "Move Up" : "Move Down"))
-						pending = [this, part, action] {
+						pending = [this, part, action]
+						{
 							for (size_t i = 0; i < nodes.size(); ++i)
 								Check(project.ChangeScript(scene, part.Id(i), action));
 						};
@@ -610,7 +636,8 @@ namespace Inspector
 				 "This component cannot repeat or the clipboard is incompatible."))
 			pending = [this] { Add(panel.component.type, panel.component.kind, &panel.component); };
 		if (item("Duplicate", part.Entry() && editable, "Only scripts, colliders and joints can repeat."))
-			pending = [this, part] {
+			pending = [this, part]
+			{
 				for (size_t i = 0; i < nodes.size(); ++i)
 				{
 					Clip copy(part, *nodes[i], part.data[i], {}, i);
@@ -619,7 +646,8 @@ namespace Inspector
 					single.Add(part.type, part.kind, &copy);
 				}
 			};
-		bool required = std::ranges::any_of(nodes, [&](auto* o) {
+		bool required = std::ranges::any_of(nodes, [&](auto* o)
+		{
 			if (type == RIGIDBODY) return o->GetComponent(JOINTS) != nullptr;
 			return type == TRANSFORM &&
 				   std::ranges::any_of(o->components, [](auto& x) { return x.first != TRANSFORM && x.first != SCRIPT; });
@@ -637,7 +665,8 @@ namespace Inspector
 				for (auto& row : rows)
 				{
 					auto& list = row.at("Components").get_ref<Json::array_t&>();
-					std::erase_if(list, [&](Json& c) {
+					std::erase_if(list, [&](Json& c)
+					{
 						if (c.at("Type") != type) return false;
 						if (!part.Entry()) return removing.contains(c.at("UUID"));
 						auto& entries = c.at("Entries").get_ref<Json::array_t&>();
@@ -665,7 +694,8 @@ namespace Inspector
 		bool all = parentMatch || Match(part.title, panel.filter);
 		if (!all)
 		{
-			auto contains = [&](auto&& self, const Json& data) -> bool {
+			auto contains = [&](auto&& self, const Json& data) -> bool
+			{
 				for (auto& [k, v] : data.items())
 					if (Match(Label(k), panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
 						(k == "shape" && Match(v.get<std::string>(), panel.filter)))
@@ -725,7 +755,8 @@ namespace Inspector
 			if (ImGui::BeginDragDropTarget())
 			{
 				if (auto* payload = ImGui::AcceptDragDropPayload("InspectorScript"))
-					pending = [this, id, from = std::string(static_cast<const char*>(payload->Data))] {
+					pending = [this, id, from = std::string(static_cast<const char*>(payload->Data))]
+					{
 						auto& list = nodes.front()->GetComponent<ComponentScript>(SCRIPT)->entries;
 						auto src = std::ranges::find(list, from, &ScriptEntry::instanceId);
 						auto dst = std::ranges::find(list, id, &ScriptEntry::instanceId);
@@ -758,7 +789,10 @@ namespace Inspector
 		ImGui::SameLine(0, 4);
 		auto enabled = part.Entry() ? "enabled" : "Active";
 		bool value = first.at(enabled);
-		if (Toggle("##Enabled", value, std::ranges::any_of(part.data, [&](auto& v) { return v.at(enabled) != value; }))) try
+		const bool mixed = std::ranges::any_of(part.data, [&](const Json& data) { return data.at(enabled) != value; });
+		if (Toggle("##Enabled", value, mixed))
+		{
+			try
 			{
 				for (size_t i = 0; i < nodes.size(); ++i)
 				{
@@ -776,6 +810,7 @@ namespace Inspector
 			{
 				Error(e.what());
 			}
+		}
 		ImGui::SetItemTooltip("Enabled");
 		ImGui::SameLine(0, 4);
 		auto at = ImGui::GetCursorScreenPos();
@@ -905,13 +940,8 @@ namespace Inspector
 							for (auto& [key, f] : Types().at(e.className).at("fields").items())
 							{
 								if (!info.at("values").contains(key)) continue;
-								auto* leaf = &f;
-								while (leaf->contains("element"))
-									leaf = &leaf->at("element");
-								auto& kind = leaf->at("kind");
-								data["fields"][key] = {{"type", f.at("type")},
-													   {"value", info.at("values").at(key)},
-													   {"reference", kind == "object" || kind == "component" || kind == "script"}};
+								data["fields"][key] = {{"type", f.at("type")}, {"value", info.at("values").at(key)},
+									{"reference", Authoring::Project::IsReferenceField(f)}};
 							}
 					}
 					part.data.push_back(std::move(data));

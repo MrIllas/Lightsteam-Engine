@@ -163,18 +163,21 @@ namespace Ember
 						if (!condition.is_boolean()) throw InvalidReply("Expected a boolean condition.");
 						if (condition.get<bool>())
 						{
-							auto local = scope;
-							Block(statement, local, depth + 1);
+							// A conditional may change the values used by later statements in this iteration.
+							Block(statement, scope, depth + 1);
 						}
 					}
-					else if (statement.contains("let"))
+					else if (statement.contains("let") || statement.contains("set"))
 					{
+						const bool assigning = statement.contains("set");
+						const auto name = Name(statement, assigning ? "set" : "let");
+						if (assigning && !scope.contains(name)) throw InvalidReply("Procedure set requires an existing variable. Declare it with let first.");
 						auto value = Evaluate(statement.at("value"), scope);
 						if (!value.is_primitive() && !MathGeoLibUtilities::IsNumericArray(value))
 						{
 							throw InvalidReply("Use a scalar, a numeric pair, a vector, a quaternion or a 3x4 matrix.");
 						}
-						scope[Name(statement, "let")] = std::move(value);
+						scope[name] = std::move(value);
 					}
 					else Emit(statement, scope);
 					if (scope.size() > 64) throw InvalidReply("Too many procedure variables.");

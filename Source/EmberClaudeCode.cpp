@@ -31,11 +31,19 @@ namespace Ember::ClaudeCode
 		{
 			HANDLE value = nullptr;
 			Handle() = default;
-			explicit Handle(HANDLE h) : value(h) {}
+			explicit Handle(HANDLE h) : value(h)
+			{
+			}
 			Handle(const Handle&) = delete;
 			Handle& operator=(const Handle&) = delete;
-			~Handle() { Close(); }
-			explicit operator bool() const { return value && value != INVALID_HANDLE_VALUE; }
+			~Handle()
+			{
+				Close();
+			}
+			explicit operator bool() const
+			{
+				return value && value != INVALID_HANDLE_VALUE;
+			}
 			void Close()
 			{
 				if (*this) CloseHandle(value);
@@ -184,7 +192,10 @@ namespace Ember::ClaudeCode
 				list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
 				if (!InitializeProcThreadAttributeList(list, 2, 0, &bytes)) throw std::runtime_error(unavailable);
 			}
-			~Attributes() { DeleteProcThreadAttributeList(list); }
+			~Attributes()
+			{
+				DeleteProcThreadAttributeList(list);
+			}
 		};
 
 		// One print invocation per Ember request. Both pipes must make progress

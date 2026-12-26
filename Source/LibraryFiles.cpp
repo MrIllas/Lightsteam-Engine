@@ -35,14 +35,18 @@ namespace LibraryFiles
 		auto* folder = FileSystemProperties::Instance()->RootOf(path);
 		while (folder && folder->path != path)
 		{
-			ProjectManager::FolderSystemUpdate(folder);
-			const auto next = std::ranges::find_if(folder->children, [&](const ProjectFolder* child)
+			auto containsPath = [&](const ProjectFolder* child)
 			{
 				return Contains(child->path, path);
-			});
+			};
+			auto next = std::ranges::find_if(folder->children, containsPath);
 			if (next == folder->children.end())
 			{
-				return nullptr;
+				// Inspector probes files as well as folders every frame. Only scan an unknown path.
+				if (folder->GetFile(path)) return nullptr;
+				ProjectManager::FolderSystemUpdate(folder);
+				next = std::ranges::find_if(folder->children, containsPath);
+				if (next == folder->children.end()) return nullptr;
 			}
 			folder = *next;
 		}

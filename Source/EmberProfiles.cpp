@@ -494,8 +494,7 @@ std::string ModuleAI::Select(const std::string& id)
 void ModuleAI::RememberModels(const Profile& source, std::shared_ptr<const Models> models)
 {
 	auto it = std::ranges::find(settings.profiles, source.id, &Profile::id);
-	if (it == settings.profiles.end() || it->provider != source.provider || it->endpoint != source.endpoint ||
-		it->chatGPTAccount != source.chatGPTAccount) return;
+	if (it == settings.profiles.end() || !SameConnection(*it, source)) return;
 	const auto blocked = it->rejectedEfforts;
 	it->RefreshEfforts(std::move(models));
 	if (it->rejectedEfforts != blocked) ConfigurationResult("Restore effort levels", Commit(settings));

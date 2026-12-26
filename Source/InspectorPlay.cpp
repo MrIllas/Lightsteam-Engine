@@ -33,7 +33,8 @@ namespace
 	std::vector<std::string> Entries(Component& component)
 	{
 		std::vector<std::string> result;
-		auto collect = [&](const auto& entries) {
+		auto collect = [&](const auto& entries)
+		{
 			for (const auto& entry : entries)
 				result.push_back(entry.instanceId);
 		};
@@ -65,11 +66,22 @@ InspectorPlay* InspectorPlay::Current(ModuleScene& scene)
 	return dynamic_cast<InspectorPlay*>(scene.inspection.get());
 }
 
+const InspectorPlay::Json& InspectorPlay::Types() const
+{
+	return types;
+}
+
+bool InspectorPlay::Any() const
+{
+	return !keep.empty() || !changes.empty();
+}
+
 std::vector<std::string> InspectorPlay::Keys(GameObject& object, CO_TYPE type, const std::string& entry) const
 {
 	std::vector<std::string> keys;
-	if (captured || !original.contains(object.uuid)) return keys;
-	auto* source = original.at(object.uuid);
+	auto found = original.find(object.uuid);
+	if (captured || found == original.end()) return keys;
+	auto* source = found->second;
 	auto& locked = SceneProperties::Instance()->locked;
 	if (locked && locked(source)) return keys;
 	if (type == NONE) keys.push_back(object.uuid);
@@ -93,7 +105,8 @@ InspectorPlay::State InspectorPlay::Get(GameObject& object, CO_TYPE type, const 
 	auto keys = Keys(object, type, entry);
 	if (keys.empty()) return State::Unavailable;
 	auto count = std::ranges::count_if(keys, [&](auto& key) { return keep.contains(key); });
-	return !count ? State::Off : count == keys.size() ? State::On : State::Mixed;
+	if (count == 0) return State::Off;
+	return count == keys.size() ? State::On : State::Mixed;
 }
 
 void InspectorPlay::Set(GameObject& object, CO_TYPE type, const std::string& entry, bool enabled)
@@ -105,6 +118,97 @@ void InspectorPlay::Set(GameObject& object, CO_TYPE type, const std::string& ent
 		else
 			keep.erase(key);
 	}
+}
+
+void InspectorPlay::CaptureScript(const std::string& object, Json& entry, const Json& values)
+{
+	const std::string key = entry.at("instanceId");
+	if (!values.contains(key)) return;
+	const auto& state = values.at(key);
+	entry["enabled"] = state.at("enabled");
+
+	const std::string name = entry.at("className");
+	if (!types.contains(name)) return;
+	const auto& fields = state.at("values");
+	const auto& saved = entry.at("fields");
+	for (const auto& [field, shape] : types.at(name).at("fields").items())
+	{
+		if (shape.at("hidden") || !fields.contains(field)) continue;
+		const auto& value = fields.at(field);
+		const auto& initial = saved.contains(field) ? saved.at(field).at("value") : shape.at("default");
+		if (value != initial && !value.contains("error"))
+		{
+			changes[object]["scripts"][key][field] = {{"type", shape.at("type")}, {"value", value}};
+		}
+	}
+}
+
+void InspectorPlay::CaptureEntries(GameObject& object, CO_TYPE type, Json& entries, const Json& live, const Json& values)
+{
+	for (auto& entry : entries)
+	{
+		const std::string key = entry.at("instanceId");
+		if (!keep.contains(key)) continue;
+		auto match = std::ranges::find_if(live, [&](const Json& row) { return row.at("instanceId") == key; });
+		if (match == live.end()) continue;
+		if (type == SCRIPT)
+		{
+			CaptureScript(object.uuid, entry, values);
+			continue;
+		}
+		if (entry.at("shape") != match->at("shape")) continue;
+
+		auto target = match->value("connected", "");
+		auto updated = *match;
+		if (!target.empty() && !original.contains(target))
+		{
+			Warning("Skipped a runtime-only joint reference on " + object.name);
+			updated["connected"] = entry.at("connected");
+		}
+		entry = std::move(updated);
+	}
+}
+
+void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Component& current, const Json& values)
+{
+	const auto type = source.type;
+	const bool all = keep.contains(source.uuid);
+	if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS) return;
+
+	const auto previous = source.Save();
+	auto data = current.Save();
+	if (previous.contains("Entries"))
+	{
+		auto entries = std::move(data.at("Entries"));
+		data = previous;
+		if (all) data["Active"] = current.active;
+		CaptureEntries(object, type, data.at("Entries"), entries, values);
+	}
+	else if (type == CAMERA)
+	{
+		data = previous;
+		data["Active"] = current.active;
+	}
+	else if (type == MESH_RENDERER)
+	{
+		auto& renderer = static_cast<ComponentMeshRenderer&>(current);
+		auto* pool = ResourceProperties::Instance();
+		auto mesh = data.value("Mesh Uuid", "");
+		if (!mesh.empty() && !pool->Find<ResourceMesh>(mesh.c_str()))
+		{
+			data["Mesh Uuid"] = previous.value("Mesh Uuid", "");
+			data["Model Uuid"] = previous.value("Model Uuid", "");
+		}
+		auto material = renderer.GetSharedMaterial();
+		if (material)
+		{
+			changes[object.uuid]["material"] = material->Save();
+			if (!pool->Find<ResourceMaterial>(renderer.MaterialId().c_str()))
+				data["Material Uuid"] = static_cast<ComponentMeshRenderer&>(source).MaterialId();
+		}
+	}
+
+	if (data != previous) changes[object.uuid]["components"].push_back(std::move(data));
 }
 
 // Capture immediately before teardown (including the first scene switch).
@@ -141,8 +245,9 @@ void InspectorPlay::Capture() noexcept
 
 		for (auto& [id, old] : original)
 		{
-			if (!live.contains(id)) continue;
-			auto* node = live.at(id);
+			auto found = live.find(id);
+			if (found == live.end()) continue;
+			auto* node = found->second;
 			auto& locked = SceneProperties::Instance()->locked;
 			if (locked && locked(old)) continue;
 			if (keep.contains(id))
@@ -161,74 +266,7 @@ void InspectorPlay::Capture() noexcept
 					if (keep.contains(current->uuid)) Warning("Skipped a transform with a different parent: " + old->name);
 					continue;
 				}
-				const bool all = keep.contains(source->uuid);
-				if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS) continue;
-				auto data = source->Save();
-				auto liveData = current->Save();
-				if (data.contains("Entries"))
-				{
-					if (all) data["Active"] = current->active;
-					for (auto& entry : data["Entries"])
-					{
-						const std::string key = entry.at("instanceId");
-						if (!keep.contains(key)) continue;
-						auto& list = liveData.at("Entries");
-						auto match = std::ranges::find_if(list, [&](auto& row) { return row.at("instanceId") == key; });
-						if (match == list.end()) continue;
-						if (type == SCRIPT)
-						{
-							if (!values.contains(key)) continue;
-							auto& state = values.at(key);
-							entry["enabled"] = state.at("enabled");
-							const std::string name = entry.at("className");
-							if (!types.contains(name)) continue;
-							for (auto& [field, shape] : types.at(name).at("fields").items())
-							{
-								if (shape.at("hidden") || !state.at("values").contains(field)) continue;
-								auto& value = state.at("values").at(field);
-								auto& saved = entry.at("fields");
-								auto& initial = saved.contains(field) ? saved.at(field).at("value") : shape.at("default");
-								if (value != initial && !value.contains("error"))
-									changes[id]["scripts"][key][field] = {{"type", shape.at("type")}, {"value", value}};
-							}
-						}
-						else if (entry.at("shape") == match->at("shape"))
-						{
-							auto target = match->value("connected", "");
-							if (!target.empty() && !original.contains(target))
-							{
-								Warning("Skipped a runtime-only joint reference on " + old->name);
-								(*match)["connected"] = entry.at("connected");
-							}
-							entry = *match;
-						}
-					}
-				}
-				else if (type == CAMERA)
-					data["Active"] = current->active;
-				else
-					data = std::move(liveData);
-
-				if (type == MESH_RENDERER)
-				{
-					auto* renderer = static_cast<ComponentMeshRenderer*>(current);
-					auto* pool = ResourceProperties::Instance();
-					auto mesh = data.value("Mesh Uuid", "");
-					if (!mesh.empty() && !pool->Find<ResourceMesh>(mesh.c_str()))
-					{
-						auto previous = source->Save();
-						data["Mesh Uuid"] = previous.value("Mesh Uuid", "");
-						data["Model Uuid"] = previous.value("Model Uuid", "");
-					}
-					auto material = renderer->GetSharedMaterial();
-					if (material)
-					{
-						changes[id]["material"] = material->Save();
-						if (!pool->Find<ResourceMaterial>(renderer->MaterialId().c_str()))
-							data["Material Uuid"] = static_cast<ComponentMeshRenderer*>(source)->MaterialId();
-					}
-				}
-				if (data != source->Save()) changes[id]["components"].push_back(data);
+				CaptureComponent(*old, *source, *current, values);
 			}
 		}
 	}
@@ -245,6 +283,7 @@ void InspectorPlay::Apply() noexcept
 	// Mutate the restored objects in place. The normal history capture sees a
 	// single scene edit and existing selection, UUIDs and prefab links survive.
 	for (auto& [id, row] : changes)
+	{
 		try
 		{
 			auto* node = original.at(id);
@@ -283,10 +322,12 @@ void InspectorPlay::Apply() noexcept
 		{
 			Warning(e.what());
 		}
+	}
 
 	// SetField resolves references against the restored scene. Never leak
 	// transient objects or references to a discarded instance into an asset.
 	for (auto& [id, row] : changes)
+	{
 		try
 		{
 			if (!row.contains("scripts")) continue;
@@ -297,10 +338,15 @@ void InspectorPlay::Apply() noexcept
 			{
 				auto entry = std::ranges::find(scripts->entries, key, &ScriptEntry::instanceId);
 				if (entry == scripts->entries.end()) continue;
+				if (!current.contains(entry->className))
+				{
+					Warning("Skipped a script whose definition changed during Play: " + entry->className);
+					continue;
+				}
+				const auto& fields = current.at(entry->className).at("fields");
 				for (auto& [field, edit] : edits.items())
 				{
-					if (!current.contains(entry->className) || !current.at(entry->className).at("fields").contains(field) ||
-						current.at(entry->className).at("fields").at(field).at("type") != edit.at("type"))
+					if (!fields.contains(field) || fields.at(field).at("type") != edit.at("type"))
 					{
 						Warning("Skipped a field whose definition changed during Play: " + field);
 						continue;
@@ -314,5 +360,6 @@ void InspectorPlay::Apply() noexcept
 		{
 			Warning(e.what());
 		}
+	}
 	if (ProjectHistory::current) ProjectHistory::current->PlayBoundary(scene);
 }

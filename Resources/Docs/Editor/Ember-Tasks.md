@@ -10,6 +10,8 @@ Ask for a result with several parts, such as a player controller with jumping, t
 - After you reopen the project, a task waits until you resume it or write a new instruction. Old approvals do not carry over.
 - **Requests per run** under **Configuration > Ember > General** limits a run to 100 requests at first. 0 means no limit. At the limit, **Resume** allows the same number again.
 - **Automatic corrections** lets Ember fix a rejected or failed plan by itself. The default is 3 and 0 turns it off. If the corrections run out, Ember asks for one new plan and then stops.
+- When a step fails, Ember keeps a reminder of the work that was skipped. It checks the current state and permissions before submitting a replacement plan. It never automatically runs the old queue.
+- You can ask a status question during a task. After answering, Ember returns to the checklist. If it needs your input, it can pause to ask.
 
 Ember checks all steps of a plan before it runs the first one. An invalid plan changes nothing.
 
@@ -20,6 +22,8 @@ You can keep editing. Ember works on the same scene but has its own selection, c
 - “Check the Console” leaves your layout alone. “Open Console” and “Open Player.cs” change it.
 - When you switch scenes, **Working in** names the scene of the task. Choosing **Discard** cancels what was pending in that scene. A request for the new scene waits its turn. **Return queued message to draft** takes it back.
 - Ember does not edit the scene while you use Play or edit a prefab.
+- Ember can search the Hierarchy by part of a name, exact folder path or component type and page through large results. For example, ask it to find the mesh nodes in an **Opening** folder.
+- Ember loads trusted project instructions from the project root and tells the model when **AGENTS.md** is empty. The Library searches assets separately.
 
 ## Scripts
 
@@ -56,6 +60,8 @@ Describe a layout in one message, such as “Place 100 boxes in a 10 by 10 grid 
 - A procedure can create, place, duplicate, move, rename and group objects, add components, assign meshes and materials, and set cameras and lights.
 - It cannot delete, write files, change shaders or scripts, or use Play.
 - The limits are 4,096 commands and 4,096 new objects. If a command fails, the scene returns to how it was before the procedure.
+- Each loop iteration starts with its own copy of the outer variables. An `if` block shares the current scope. Use `let` to define or update a variable and `set` to update an existing variable. A misspelled name in `set` stops the procedure before it runs.
+- The result flags nodes placed at the same local position under the same parent. Intentional overlaps are allowed.
 
 ## MathGeoLib in procedures
 

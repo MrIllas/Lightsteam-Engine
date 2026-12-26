@@ -52,6 +52,8 @@ namespace Ember
 		bool checkFailed = false;
 		bool userWindow = false;
 		std::chrono::steady_clock::time_point activeSince;
+		size_t resultBudget = 0; // Model-facing reads only. Editor callers can request the complete hierarchy.
+		bool IsObservation() const;
 		bool ChecksGameplay() const;
 		const char* PlayVerdict() const;
 	};

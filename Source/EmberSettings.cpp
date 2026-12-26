@@ -71,6 +71,15 @@ void EmberSettings::ResetConnection()
 	filter.clear();
 }
 
+void EmberSettings::ResetModelSelection()
+{
+	draft.model.clear();
+	draft.reasoning.clear();
+	draft.modelEfforts.clear();
+	draft.rejectedEfforts.clear();
+	draft.discoveryFailed = false;
+}
+
 void EmberSettings::Load(const Profile* profile)
 {
 	ResetConnection();
@@ -198,11 +207,7 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 				accountsLoaded = false;
 				accountMessage.clear();
 				draft.endpoint = DefaultEndpoint(item);
-				draft.model.clear();
-				draft.reasoning.clear();
-				draft.modelEfforts.clear();
-				draft.rejectedEfforts.clear();
-				draft.discoveryFailed = false;
+				ResetModelSelection();
 				draft.temperature = -1;
 				ClearInput();
 				clearKey = draft.hasKey;
@@ -282,11 +287,7 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 		if (id == draft.chatGPTAccount) return;
 		ResetConnection();
 		draft.chatGPTAccount = id;
-		draft.model.clear();
-		draft.reasoning.clear();
-		draft.modelEfforts.clear();
-		draft.rejectedEfforts.clear();
-		draft.discoveryFailed = false;
+		ResetModelSelection();
 		accountMessage.clear();
 		dirty = true;
 	};
@@ -330,7 +331,10 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 		{
 			login = std::make_unique<ChatGPT::Login>(draft.chatGPTAccount, logout);
 		}
-		catch (...) { accountMessage = "Could not start the ChatGPT sign-in worker."; }
+		catch (...)
+		{
+			accountMessage = "Could not start the ChatGPT sign-in worker.";
+		}
 	};
 	if (ready) ImGui::TextDisabled("Signed in with ChatGPT");
 	else if (signedIn) Status("Allow ChatGPT plan usage to continue.", EditorTheme::Warning);
@@ -353,7 +357,7 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 	return ready && !login;
 }
 
-void EmberSettings::DrawConnection(ModuleAI& ai)
+void EmberSettings::FinishLogin(ModuleAI& ai)
 {
 	if (login && login->done)
 	{
@@ -382,47 +386,53 @@ void EmberSettings::DrawConnection(ModuleAI& ai)
 		if (ImGui::Button("Got it")) ImGui::CloseCurrentPopup();
 		ImGui::EndPopup();
 	}
+}
+
+void EmberSettings::DrawAuthentication()
+{
 	const auto vendor = KeyProvider(draft.provider);
-	if (vendor == Provider::OpenAI || vendor == Provider::Anthropic)
+	if (vendor != Provider::OpenAI && vendor != Provider::Anthropic) return;
+
+	Label("Authentication");
+	int method = UsesPlan(draft.provider) ? 1 : 0;
+	const bool anthropic = vendor == Provider::Anthropic;
+	ImGui::BeginDisabled(bool(login));
+	if (ImGui::Combo("##authentication", &method, anthropic ? "API key\0Claude Code\0" : "API key\0ChatGPT plan\0"))
 	{
-		Label("Authentication");
-		int method = UsesPlan(draft.provider) ? 1 : 0;
-		const bool anthropic = vendor == Provider::Anthropic;
-		ImGui::BeginDisabled(bool(login));
-		if (ImGui::Combo("##authentication", &method, anthropic ? "API key\0Claude Code\0" : "API key\0ChatGPT plan\0"))
+		ResetConnection();
+		ClearInput();
+		draft.provider = vendor;
+		if (method) draft.provider = anthropic ? Provider::ClaudeCode : Provider::ChatGPT;
+		draft.chatGPTAccount = draft.provider == Provider::ChatGPT ? savedProfile.chatGPTAccount : "";
+		ResetModelSelection();
+		accountMessage.clear();
+		accountsLoaded = false;
+		if (method)
 		{
-			ResetConnection();
-			ClearInput();
-			draft.provider = method ? (anthropic ? Provider::ClaudeCode : Provider::ChatGPT) : vendor;
-			draft.chatGPTAccount = draft.provider == Provider::ChatGPT ? savedProfile.chatGPTAccount : "";
-			draft.model.clear();
-			draft.reasoning.clear();
-			draft.modelEfforts.clear();
-			draft.rejectedEfforts.clear();
-			draft.discoveryFailed = false;
-			accountMessage.clear();
-			accountsLoaded = false;
-			if (method)
-			{
-				if (anthropic) draft.model = "default";
-				draft.stream = true;
-				draft.temperature = -1;
-				draft.maxTokens = 0;
-			}
-			if (savedProfile.provider == draft.provider)
-			{
-				draft.model = savedProfile.model;
-				draft.modelEfforts = savedProfile.modelEfforts;
-				draft.rejectedEfforts = savedProfile.rejectedEfforts;
-				draft.reasoning = savedProfile.reasoning;
-				draft.stream = savedProfile.stream;
-				draft.maxTokens = savedProfile.maxTokens;
-				draft.temperature = savedProfile.temperature;
-			}
-			dirty = true;
+			if (anthropic) draft.model = "default";
+			draft.stream = true;
+			draft.temperature = -1;
+			draft.maxTokens = 0;
 		}
-		ImGui::EndDisabled();
+		if (savedProfile.provider == draft.provider)
+		{
+			draft.model = savedProfile.model;
+			draft.modelEfforts = savedProfile.modelEfforts;
+			draft.rejectedEfforts = savedProfile.rejectedEfforts;
+			draft.reasoning = savedProfile.reasoning;
+			draft.stream = savedProfile.stream;
+			draft.maxTokens = savedProfile.maxTokens;
+			draft.temperature = savedProfile.temperature;
+		}
+		dirty = true;
 	}
+	ImGui::EndDisabled();
+}
+
+void EmberSettings::DrawConnection(ModuleAI& ai)
+{
+	FinishLogin(ai);
+	DrawAuthentication();
 	if (draft.provider == Provider::ChatGPT)
 	{
 		if (!DrawChatGPT(ai)) return;
@@ -974,19 +984,19 @@ void EmberSettings::Draw(ModuleAI& ai)
 		const auto it = std::ranges::find(ai.Profiles(), draft.id, &Profile::id);
 		if (it != ai.Profiles().end())
 		{
-			if (draft.provider == it->provider && draft.endpoint == it->endpoint && draft.chatGPTAccount == it->chatGPTAccount)
+			if (SameConnection(draft, *it))
 			{
 				if (draft.model == savedProfile.model) draft.model = it->model;
 				if (draft.modelEfforts == savedProfile.modelEfforts) draft.modelEfforts = it->modelEfforts;
 				draft.rejectedEfforts = it->rejectedEfforts;
 				draft.discoveryFailed = it->discoveryFailed;
+				if (!key[0] && !clearKey && !test)
+				{
+					draft.models = it->models;
+					draft.RestoreEffort();
+				}
 			}
 			if (draft.temperature == savedProfile.temperature) draft.temperature = it->temperature;
-			if (!key[0] && !clearKey && draft.provider == it->provider && draft.endpoint == it->endpoint && draft.chatGPTAccount == it->chatGPTAccount && !test)
-			{
-				draft.models = it->models;
-				draft.RestoreEffort();
-			}
 			savedProfile = *it;
 		}
 	}

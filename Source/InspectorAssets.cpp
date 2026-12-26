@@ -77,7 +77,8 @@ namespace Inspector
 				}
 			}
 			if (!root) throw std::runtime_error("No preview geometry");
-			auto collect = [&](auto&& self, GameObject* node) -> void {
+			auto collect = [&](auto&& self, GameObject* node) -> void
+			{
 				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 				if (renderer && renderer->Resource())
 				{
@@ -175,18 +176,125 @@ namespace Inspector
 	};
 } // namespace Inspector
 
+namespace
+{
+	using namespace Inspector;
+
+	std::string FolderSummary(const std::string& path)
+	{
+		uintmax_t bytes = 0;
+		size_t files = 0, folders = 0;
+		std::error_code ec;
+		for (auto& file : std::filesystem::directory_iterator(Projects::FromUtf8(path), ec))
+		{
+			if (file.is_symlink(ec)) continue;
+			if (file.is_directory(ec))
+				++folders;
+			else if (file.path().extension() != ".meta" && file.is_regular_file(ec))
+			{
+				auto size = file.file_size(ec);
+				if (ec) continue;
+				++files;
+				bytes += size;
+			}
+		}
+		return path + "  /  " + std::to_string(folders) + " folders, " + std::to_string(files) +
+				  " files, " + std::to_string(bytes) + " bytes";
+	}
+
+	void DrawHierarchyPreview(Panel::FilePreview& filePreview, const std::filesystem::path& disk, bool scene, const std::string& id)
+	{
+		if (filePreview.hierarchy.empty())
+		{
+			Json rows;
+			if (scene)
+				rows = Json::parse(GameFiles::Read(disk)).at("GameObjects");
+			else
+				rows = Prefabs::Resolve(id);
+			std::map<std::string, int> depth;
+			for (auto& node : rows)
+			{
+				int level = node.contains("Parent_UUID") ? depth[node.at("Parent_UUID")] + 1 : 0;
+				depth[node.at("UUID")] = level;
+				filePreview.hierarchy.emplace_back(level, node.value("Name", ""));
+			}
+		}
+		ImGui::Text("%zu objects", filePreview.hierarchy.size());
+		ScriptUI::Mark("PreviewHierarchy");
+		ImGuiListClipper clipper;
+		clipper.Begin(int(filePreview.hierarchy.size()));
+		while (clipper.Step())
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+			{
+				const auto& [level, name] = filePreview.hierarchy[i];
+				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::min)(level, 10) * 12.f);
+				ImGui::BulletText("%s", name.c_str());
+			}
+	}
+
+	void DrawDocumentPreview(Panel::FilePreview& filePreview, const std::filesystem::path& disk, bool script, ResourceShader* shader)
+	{
+		const auto& path = filePreview.path;
+		std::string_view source;
+		bool fromBuffer = false;
+		if (script)
+		{
+			auto& project = Authoring::GetProject();
+			for (auto& [name, type] : project.Types().items())
+			{
+				if (type.at("path") != path) continue;
+				ImGui::SeparatorText(name.c_str());
+				for (auto& [key, shape] : type.at("fields").items())
+					if (!shape.at("hidden").get<bool>()) ImGui::BulletText("%s  %s", key.c_str(), shape.value("type", "").c_str());
+			}
+			auto status = project.Status();
+			if (!status.value("current", false)) ImGui::TextDisabled("Analysis is not current.");
+			for (auto& d : status["diagnostics"])
+				if (d.value("path", "") == path) ImGui::TextWrapped("%s", d.value("message", "").c_str());
+			if (project.Buffers().contains(path))
+			{
+				source = project.Buffers().at(path).text;
+				fromBuffer = true;
+			}
+		}
+		if (shader)
+		{
+			if (!shader->Problem().empty()) ImGui::TextWrapped("%s", shader->Problem().c_str());
+			if (auto* compiled = shader->GetShader())
+				for (auto& prop : compiled->Properties())
+					ImGui::BulletText("%s", prop.label.c_str());
+		}
+		const size_t limit = 16384;
+		if (!fromBuffer && filePreview.text.empty())
+		{
+			std::ifstream stream(disk, std::ios::binary);
+			filePreview.text.resize(limit + 1);
+			stream.read(filePreview.text.data(), filePreview.text.size());
+			filePreview.text.resize(stream.gcount());
+		}
+		if (!fromBuffer) source = filePreview.text;
+		ImGui::SeparatorText("Preview");
+		ImGui::PushTextWrapPos(0);
+		ImGui::TextUnformatted(source.data(), source.data() + (std::min)(limit, source.size()));
+		ImGui::PopTextWrapPos();
+		if (source.size() > limit) ImGui::TextDisabled("Open the editor for the full file.");
+	}
+}
+
 void WindowInspector::DrawAssets()
 {
 	using Kind = WindowLibrary::FileType;
 	using namespace Inspector;
 	auto* pool = ResourceProperties::Instance();
 	auto* fs = FileSystemProperties::Instance();
-	auto missing = [&] {
+	auto missing = [&]
+	{
 		ImGui::TextDisabled("Selection is no longer available.");
 		frozen = false;
 		preview.reset();
 	};
-	auto draw3d = [&](Resource& asset) {
+	auto draw3d = [&](Resource& asset)
+	{
 		if (!preview || preview->id != asset.GetUUID() || preview->revision != Resource::Changes())
 		{
 			preview.reset();
@@ -256,8 +364,9 @@ void WindowInspector::DrawAssets()
 			if (kind == Kind::Prefab || kind == Kind::Model) preview.reset();
 		}
 	}
-	if (assets.size() > 1 || !asset || (kind != Kind::Model && kind != Kind::Prefab && kind != Kind::Material && kind != Kind::Mesh))
-		preview.reset();
+	const bool hasPreview = assets.size() == 1 && asset &&
+		(kind == Kind::Model || kind == Kind::Prefab || kind == Kind::Material || kind == Kind::Mesh);
+	if (!hasPreview) preview.reset();
 	if (std::ranges::any_of(entries, [&](auto& e) { return e.type != kind; }))
 	{
 		ImGui::TextDisabled("Mixed selection");
@@ -269,10 +378,10 @@ void WindowInspector::DrawAssets()
 	{
 		if (entry.options.canOpen && !entry.folder.ReadOnly() && !ScriptUI::Scene().Playing())
 		{
-			const char* button = kind == Kind::Prefab	? "Open Prefab"
-								 : kind == Kind::Scene	? "Open Scene"
-								 : kind == Kind::Folder ? "Open Folder"
-														: "Open Editor";
+			const char* button = "Open Editor";
+			if (kind == Kind::Prefab) button = "Open Prefab";
+			else if (kind == Kind::Scene) button = "Open Scene";
+			else if (kind == Kind::Folder) button = "Open Folder";
 			if (ImGui::Button(button)) library->OpenEntry(entry);
 		}
 		if (showDebug && asset) ImGui::TextWrapped("UUID: %s", asset->GetUUID().c_str());
@@ -282,7 +391,7 @@ void WindowInspector::DrawAssets()
 			auto size = std::filesystem::file_size(disk, ec);
 			if (!ec) ImGui::TextDisabled("%s   %llu bytes", entry.item->extension.c_str(), static_cast<unsigned long long>(size));
 		}
-		if (asset && (kind == Kind::Model || kind == Kind::Prefab || kind == Kind::Material || kind == Kind::Mesh))
+		if (hasPreview)
 		{
 			try
 			{
@@ -309,24 +418,7 @@ void WindowInspector::DrawAssets()
 				ImGui::TextWrapped("%s", summary.c_str());
 				continue;
 			}
-			uintmax_t bytes = 0;
-			size_t files = 0, folders = 0;
-			std::error_code ec;
-			for (auto& file : std::filesystem::directory_iterator(Projects::FromUtf8(e.Path()), ec))
-			{
-				if (file.is_symlink(ec)) continue;
-				if (file.is_directory(ec))
-					++folders;
-				else if (file.path().extension() != ".meta" && file.is_regular_file(ec))
-				{
-					auto size = file.file_size(ec);
-					if (ec) continue;
-					++files;
-					bytes += size;
-				}
-			}
-			summary = e.Path() + "  /  " + std::to_string(folders) + " folders, " + std::to_string(files) +
-					  " files, " + std::to_string(bytes) + " bytes";
+			summary = FolderSummary(e.Path());
 			ImGui::TextWrapped("%s", summary.c_str());
 		}
 	}
@@ -404,74 +496,10 @@ void WindowInspector::DrawAssets()
 	}
 	else if (kind == Kind::Scene || kind == Kind::Prefab)
 	{
-		if (filePreview.hierarchy.empty())
-		{
-			auto rows = kind == Kind::Scene ? Json::parse(GameFiles::Read(disk)).at("GameObjects").get<Json>()
-											: Prefabs::Resolve(entry.item->resUuid);
-			std::map<std::string, int> depth;
-			for (auto& node : rows)
-			{
-				int level = node.contains("Parent_UUID") ? depth[node.at("Parent_UUID")] + 1 : 0;
-				depth[node.at("UUID")] = level;
-				filePreview.hierarchy.emplace_back(level, node.value("Name", ""));
-			}
-		}
-		ImGui::Text("%zu objects", filePreview.hierarchy.size());
-		ScriptUI::Mark("PreviewHierarchy");
-		ImGuiListClipper clipper;
-		clipper.Begin(int(filePreview.hierarchy.size()));
-		while (clipper.Step())
-			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
-			{
-				const auto& [level, name] = filePreview.hierarchy[i];
-				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::min)(level, 10) * 12.f);
-				ImGui::BulletText("%s", name.c_str());
-			}
+		DrawHierarchyPreview(filePreview, disk, kind == Kind::Scene, entry.item->resUuid);
 	}
 	else if (kind == Kind::Shader || kind == Kind::Script || kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json)
 	{
-		std::string_view source;
-		bool fromBuffer = false;
-		if (kind == Kind::Script)
-		{
-			auto& project = Authoring::GetProject();
-			for (auto& [name, type] : project.Types().items())
-			{
-				if (type.at("path") != path) continue;
-				ImGui::SeparatorText(name.c_str());
-				for (auto& [key, shape] : type.at("fields").items())
-					if (!shape.at("hidden").get<bool>()) ImGui::BulletText("%s  %s", key.c_str(), shape.value("type", "").c_str());
-			}
-			auto status = project.Status();
-			if (!status.value("current", false)) ImGui::TextDisabled("Analysis is not current.");
-			for (auto& d : status["diagnostics"])
-				if (d.value("path", "") == path) ImGui::TextWrapped("%s", d.value("message", "").c_str());
-			if (project.Buffers().contains(path))
-			{
-				source = project.Buffers().at(path).text;
-				fromBuffer = true;
-			}
-		}
-		if (auto* shader = dynamic_cast<ResourceShader*>(asset))
-		{
-			if (!shader->Problem().empty()) ImGui::TextWrapped("%s", shader->Problem().c_str());
-			if (auto* compiled = shader->GetShader())
-				for (auto& prop : compiled->Properties())
-					ImGui::BulletText("%s", prop.label.c_str());
-		}
-		const size_t limit = 16384;
-		if (!fromBuffer && filePreview.text.empty())
-		{
-			std::ifstream stream(disk, std::ios::binary);
-			filePreview.text.resize(limit + 1);
-			stream.read(filePreview.text.data(), filePreview.text.size());
-			filePreview.text.resize(stream.gcount());
-		}
-		if (!fromBuffer) source = filePreview.text;
-		ImGui::SeparatorText("Preview");
-		ImGui::PushTextWrapPos(0);
-		ImGui::TextUnformatted(source.data(), source.data() + (std::min)(limit, source.size()));
-		ImGui::PopTextWrapPos();
-		if (source.size() > limit) ImGui::TextDisabled("Open the editor for the full file.");
+		DrawDocumentPreview(filePreview, disk, kind == Kind::Script, dynamic_cast<ResourceShader*>(asset));
 	}
 }

@@ -8,6 +8,29 @@ namespace Ember
 {
 	using Json = nlohmann::json;
 
+	bool SameConnection(const Profile& left, const Profile& right)
+	{
+		return left.provider == right.provider && left.endpoint == right.endpoint && left.chatGPTAccount == right.chatGPTAccount;
+	}
+
+	bool UsesResponses(Provider provider)
+	{
+		return provider == Provider::OpenAI || provider == Provider::ChatGPT;
+	}
+
+	bool UsesPlan(Provider provider)
+	{
+		return provider == Provider::ChatGPT || provider == Provider::ClaudeCode;
+	}
+
+	// Plan profiles can keep a dormant API key for an explicit switch back.
+	Provider KeyProvider(Provider provider)
+	{
+		if (provider == Provider::ChatGPT) return Provider::OpenAI;
+		if (provider == Provider::ClaudeCode) return Provider::Anthropic;
+		return provider;
+	}
+
 	const ModelInfo& Profile::GetModelInfo() const
 	{
 		static const ModelInfo unknown;
@@ -34,7 +57,13 @@ namespace Ember
 		if (inputOverrides.contains(model)) return inputOverrides.at(model);
 		if (GetModelInfo().inputs) return GetModelInfo().inputs;
 		if (provider == Provider::ClaudeCode || (provider == Provider::Anthropic && model.starts_with("claude-"))) return Vision | Pdf;
-		if (UsesResponses(provider) && (model.starts_with("gpt-4o") || model.starts_with("gpt-4.1") || model.starts_with("gpt-5") || model.starts_with("gpt-6") || model.starts_with("o3") || model.starts_with("o4"))) return Vision | Pdf;
+		if (UsesResponses(provider))
+		{
+			for (const char* family : {"gpt-4o", "gpt-4.1", "gpt-5", "gpt-6", "o3", "o4"})
+			{
+				if (model.starts_with(family)) return Vision | Pdf;
+			}
+		}
 		return 0;
 	}
 
