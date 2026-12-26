@@ -8,6 +8,7 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 | --- | --- | --- |
 | Models | `.fbx` | `.dae` |
 | Textures | `.png`, `.dds` | `.tga` |
+| Fonts | | `.ttf`, `.otf` |
 | Scripts and shaders | `.cs`, `.shader`, `.lss` | |
 | Documents | `.md`, `.markdown`, `.txt`, `.json` | |
 

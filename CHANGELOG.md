@@ -8,6 +8,11 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- Game UI: canvases for the screen and the 3D world, text, buttons and other controls, layouts, stylesheets, animations and a Canvas editor. Scripts use the `Lightsteam.UI` namespace.
+- Cameras can be orthographic, share the screen, draw selected layers and keep a fixed aspect ratio.
+- Skyboxes, and Render Textures for camera feeds.
+- Animation curves, bounds, planes, integer vectors and more functions in the C# math library.
+- The Project Manager sorts projects by name, version or date.
 - Ember can filter the Hierarchy by name, folder and component and read large results in pages. Scene procedures warn about siblings placed at the same position.
 - The Inspector has a searchable property grid for objects and Library assets. During Play, select **Keep on Stop** on a node or component to retain its final values in the scene.
 - Evolve Ember can practise, suggest changes and score results with ChatGPT and Claude Code profiles. It checks sign-in before practice and shows which requests use API billing.
@@ -29,6 +34,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
 - New theme, icons and logo.
 - New Library, Console, Configuration and Scene windows.

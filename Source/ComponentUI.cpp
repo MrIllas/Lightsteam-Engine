@@ -190,12 +190,54 @@ namespace UI
 				*it = v;
 		}
 	}
+	RESOURCE_TYPE AssetType(CO_TYPE type, const std::string& key)
+	{
+		using R = RESOURCE_TYPE;
+		static const std::map<std::string, R> types = {
+			{"style", R::UI_STYLE},			{"texture", R::TEXTURE},  {"atlas", R::UI_ATLAS},
+			{"font", R::UI_FONT},			{"fallback", R::UI_FONT}, {"target", R::RENDER_TEXTURE},
+			{"animation", R::UI_ANIMATION}, {"prefab", R::PREFAB},	  {"material", R::MATERIAL}};
+		// Only the target of a Canvas is an asset. Others are GameObjects.
+		if (key == "target" && type != UI_CANVAS)
+		{
+			return R::UNKNOWN;
+		}
+		auto found = types.find(key);
+		return found == types.end() ? R::UNKNOWN : found->second;
+	}
 	ComponentUI* Part(GameObject* node, CO_TYPE type, bool includeDisabled)
 	{
 		if (!node || !IsType(type))
 			return nullptr;
 		auto* c = node->GetComponent<ComponentUI>(type);
 		return c && (includeDisabled || c->active) ? c : nullptr;
+	}
+	void ForEachReference(Json& component, const std::function<void(Json&)>& visit)
+	{
+		if (!component.contains("UI"))
+		{
+			return;
+		}
+		auto& properties = component.at("UI");
+		for (auto key : {"camera", "canvas", "group", "up", "down", "left", "right"})
+		{
+			if (properties.contains(key))
+			{
+				visit(properties.at(key));
+			}
+		}
+		// The target of a Canvas is an asset.
+		if (component.at("Type") == UI_WORLDANCHOR && properties.contains("target"))
+		{
+			visit(properties.at("target"));
+		}
+		if (properties.contains("events"))
+		{
+			for (auto& binding : properties.at("events"))
+			{
+				visit(binding.at("target"));
+			}
+		}
 	}
 	GameObject* CanvasOf(GameObject* node)
 	{
@@ -237,7 +279,8 @@ namespace UI
 		if (!parent || std::find(Presets().begin(), Presets().end(), preset) == Presets().end())
 			return nullptr;
 		bool canvas = preset.ends_with("Canvas");
-		if (!canvas && !CanvasOf(parent))
+		// A prefab opened by itself has no canvas, but its nodes already belong to the UI.
+		if (!canvas && !CanvasOf(parent) && !Part(parent, UI_RECTTRANSFORM, true))
 		{
 			while (parent->parent)
 				parent = parent->parent;

@@ -7,6 +7,8 @@ The project links SDL3 from `SDL/lib/x64` and the other binary dependencies from
 | [nlohmann JSON](https://github.com/nlohmann/json/releases/tag/v3.12.0) | 3.12.0 | Header-only, vendored from `include/nlohmann` into `Nlohmann` |
 | [pugixml](https://github.com/zeux/pugixml/releases/tag/v1.16) | 1.16 | Compiled from `PugiXml/src/pugixml.cpp` |
 | [SDL3](https://github.com/libsdl-org/SDL/releases/tag/release-3.4.22) | 3.4.22 | Headers and x64 binaries from `SDL3-devel-3.4.22-VC.zip` |
+| [SDL3_ttf](https://github.com/libsdl-org/SDL_ttf/releases/tag/release-3.2.2) | 3.2.2 | Text of the game UI. Headers and x64 binaries in `SDL_ttf`. |
+| [Clay](https://github.com/nicbarker/clay/tree/v0.14) | 0.14 | Layout of the game UI. Single header. Engine code reaches it through `ClayUtilities.h`. |
 | [Dear ImGui](https://github.com/ocornut/imgui/tree/v1.93.1-docking) | 1.93.1 Docking | SDL3 and Vulkan backends from the same tag |
 | [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo/releases/tag/1.10) | 1.10 | Upstream release tag. The header comment uses a separate WIP version. |
 | [ImGuiFileDialog](https://github.com/aiekick/ImGuiFileDialog/releases/tag/v0.6.8) | 0.6.8 | Includes bundled dirent and stb headers |

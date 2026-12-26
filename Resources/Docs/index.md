@@ -15,6 +15,7 @@ Press **F1** in any window to open its page. In the Code Editor, F1 looks up the
 | Bring in models and textures | [Importing assets](Assets/Import.md) |
 | Place, move and snap objects | [Scene](Editor/Scene.md#transform-tools) |
 | Change a color or make glass | [Materials](Assets/Materials.md) |
+| Make a menu or a HUD | [Build a game interface](Editor/Game-UI.md) |
 | Set up split screen or a camera feed | [Game](Editor/Game.md#cameras) and [Camera](API/Camera.md) |
 | Add a light | [Hierarchy](Editor/Hierarchy.md#nodes-and-primitives) |
 | Move a player with the keyboard | [Input and player movement](Scripting/Behaviours.md#input-and-player-movement) |
@@ -34,7 +35,7 @@ If you know another engine, see [Coming from another engine](Scripting/Behaviour
 - **Getting started**: [Your first project](Getting-started/First-Project.md) · [Projects and scenes](Getting-started/Overview.md)
 - **Editor**: [Scene](Editor/Scene.md) · [Game](Editor/Game.md) · [Hierarchy](Editor/Hierarchy.md) · [Inspector](Editor/Inspector.md) · [Prefabs](Editor/Prefabs.md) · [Library](Editor/Library.md) · [Code Editor](Editor/Code-Editor.md) · [Console](Editor/Console.md) · [History](Editor/History.md) · [Project Settings](Editor/Project-Settings.md) · [Configuration](Editor/Configuration.md) · [Docs](Editor/Docs.md) · [About](Editor/About.md)
 - **Assets**: [Importing](Assets/Import.md) · [Materials](Assets/Materials.md) · [Shaders](Assets/Shaders.md)
-- **Game UI**  [Build a Canvas](Editor/Game-UI.md) and [use UI from C#](API/Interface.md)
+- **Game UI**: [Build a game interface](Editor/Game-UI.md) · [UI from C#](API/Interface.md)
 - **C#**: [Behaviours](Scripting/Behaviours.md) · [Gizmos](Scripting/Gizmos.md) · [API overview](Scripting/API-Overview.md)
 - **Ember**: [Overview](Editor/Ember.md) · [Chat](Editor/Ember-Chat.md) · [Tasks](Editor/Ember-Tasks.md) · [Providers and cost](Editor/Ember-Providers.md) · [Permissions and privacy](Editor/Ember-Permissions.md) · [Evolve Ember](Editor/Evolve-Ember.md)
 - **Finishing**: [Building a Windows game](Building/Export.md) · [Troubleshooting](Troubleshooting/Diagnostics.md)

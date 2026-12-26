@@ -31,6 +31,7 @@ Right-click a heading or open its three-dot menu to reset, copy, paste, duplicat
 | **Colliders** | Shapes for physics and raycasts. See [below](#colliders). |
 | **Rigidbody**, **Character Controller**, **Joints** | Movement by [physics](#physics). |
 | **Script** | Your [behaviours](../Scripting/Behaviours.md), each with its own fields. |
+| **Lightsteam UI** | Canvas, controls and layout of a [game interface](Game-UI.md). The [UI reference](../API/Interface.md) explains every property. |
 
 Select the root of the scene to change **Ambient light**.
 
@@ -77,8 +78,8 @@ Supported types:
 - [Vector2](../API/Vector2.md), Vector3, Vector4, Quaternion and Color
 - [Vector2Int](../API/Vector2Int.md), Vector3Int, [Rect](../API/Rect.md) and [Bounds](../API/Bounds.md)
 - [AnimationCurve](../API/AnimationCurve.md)
-- [GameObject](../API/GameObject.md), components, colliders, joints and your own behaviours
-- assets: Resource, Mesh, Texture, Material, Shader and Prefab
+- [GameObject](../API/GameObject.md), components, [UI components](../API/Interface.md), colliders, joints and your own behaviours
+- assets: Resource, Mesh, Texture, RenderTexture, Skybox, Material, Shader and Prefab
 - one-dimensional arrays and `List<T>` of these
 
 Drag an object or asset onto a reference field, or use its picker. If an object has several colliders or joints, the picker lets you choose one.

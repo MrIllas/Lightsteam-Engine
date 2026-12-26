@@ -94,7 +94,7 @@ namespace Ember
 			 "Save this UI prefab and link the scene node?"},
 			{"scene", "ui",
 			 "node, component:RectTransform/Image/Text/Canvas/Button or other Lightsteam UI component, optional properties object. "
-			 "Attaches and configures the component.",
+			 "Attaches and configures the component. Asset properties such as style, texture and font take an asset ID or Assets/ path.",
 			 Inspector},
 			{"scene", "create_node",
 			 "name, optional kind:ui with preset Canvas/Button/Text/Image/Panel/Slider/UI Node, empty (no Transform)/spatial "
@@ -766,10 +766,9 @@ namespace Ember
 		constexpr std::string_view paths[] = {"open_scene", "create_ui_prefab", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
-		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect",		  "select_node", "rename_node", "duplicate_node", "reparent_node",
-											  "delete_node",	  "ui",			 "transform",	"set_active",	  "add_component",
-											  "remove_component", "physics",	 "camera",		"light",		  "bind_asset",
-											  "attach_script"};
+		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node",
+			"reparent_node", "delete_node", "ui", "transform", "set_active", "add_component", "remove_component", "physics",
+			"camera", "light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action)) need("path");
 		if (std::ranges::contains(nodes, action)) need("node");
 		if (action == "ui")

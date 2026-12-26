@@ -18,6 +18,8 @@ Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a process
 | **Delete** | Removes the project from the list. The files stay unless you tick the box that moves the folder to the Recycle Bin. |
 | **Remove Missing** | Clears entries whose project file no longer exists. |
 
+Click **Name**, **Version** or **Date** above the list to sort it. A second click reverses the order. The manager remembers your choice.
+
 To work on two projects at once, start Lightsteam again.
 
 ## Scenes

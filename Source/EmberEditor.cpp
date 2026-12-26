@@ -56,18 +56,19 @@ namespace
 		if (!ok) throw Ember::EditorIssue(message);
 	}
 
-	std::string CameraReference(const Json& value, RESOURCE_TYPE kind)
+	// Accepts an ID or a readable path and returns the ID, which is what scenes and assets store.
+	std::string AssetReference(const Json& value, std::initializer_list<RESOURCE_TYPE> kinds)
 	{
 		auto name = value.get<std::string>();
 		if (name.empty()) return {};
 		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
 		{
-			if (!resource || resource->GetType() != kind) continue;
+			if (!resource || !std::ranges::contains(kinds, resource->GetType())) continue;
 			auto* files = FileSystemProperties::Instance();
 			if (files->IsProjectPath(resource->GetAssetsFile()) && !files->CanAIRead(resource->GetAssetsFile())) continue;
 			if (name == id || !_stricmp(name.c_str(), resource->GetAssetsFile().c_str())) return id;
 		}
-		throw Ember::EditorIssue("Unknown camera asset or texture " + name);
+		throw Ember::EditorIssue("Unknown asset, or the wrong type for this field: " + name);
 	}
 
 	const Json& CodeApiTypes()
@@ -453,10 +454,8 @@ namespace
 					for (auto& canvas : ui.canvases)
 						for (auto& sibling : canvas.items)
 						{
-							if (sibling.id == o->uuid ||
-								(!Scripts::Find(root, sibling.id) || Scripts::Find(root, sibling.id)->parent != o->parent) ||
-								!sibling.input)
-								continue;
+							auto* node = Scripts::Find(root, sibling.id);
+							if (!node || node == o || node->parent != o->parent || !sibling.input) continue;
 							auto overlap = visible.Intersect(sibling.box).Intersect(sibling.clip);
 							if (overlap.w > 0 && overlap.h > 0 && result.at("overlaps").size() < 32)
 								result["overlaps"].push_back(sibling.id);
@@ -593,10 +592,18 @@ namespace
 			Require(UI::IsType(type), "Expected a Lightsteam UI component");
 			auto* existing = UI::Part(o, type, true);
 			auto fields = existing ? existing->properties : UI::Defaults(type);
-			UI::Assign(fields, a.value("properties", Json::object()));
+			auto properties = a.value("properties", Json::object());
+			for (auto& [key, value] : properties.items())
+			{
+				const auto kind = UI::AssetType(type, key);
+				if (kind == RESOURCE_TYPE::UNKNOWN || !value.is_string()) continue;
+				if (kind == RESOURCE_TYPE::TEXTURE) value = AssetReference(value, {kind, RESOURCE_TYPE::RENDER_TEXTURE});
+				else value = AssetReference(value, {kind});
+			}
+			UI::Assign(fields, properties);
 			if (fields.value("mode", "") == "World" && !o->GetComponent(TRANSFORM))
 				o->CreateComponent(TRANSFORM);
-			UI::Styles::Override(*UI::Attach(o, type), a.value("properties", Json::object()));
+			UI::Styles::Override(*UI::Attach(o, type), properties);
 			return fields;
 		}
 		if (op == "organize_node")
@@ -697,8 +704,8 @@ namespace
 			patch.erase("node");
 			bool main = patch.value("main", false);
 			patch.erase("main");
-			if (patch.contains("skybox")) patch["skybox"] = CameraReference(patch.at("skybox"), RESOURCE_TYPE::SKYBOX);
-			if (patch.contains("targetTexture")) patch["targetTexture"] = CameraReference(patch.at("targetTexture"), RESOURCE_TYPE::RENDER_TEXTURE);
+			if (patch.contains("skybox")) patch["skybox"] = AssetReference(patch.at("skybox"), {RESOURCE_TYPE::SKYBOX});
+			if (patch.contains("targetTexture")) patch["targetTexture"] = AssetReference(patch.at("targetTexture"), {RESOURCE_TYPE::RENDER_TEXTURE});
 			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
 			if (!patch.empty()) c->ApplySettings(patch);
 			if (main) c->MakeMain();
@@ -801,8 +808,8 @@ namespace
 				if (op == "duplicate_node") parent = target->parent;
 				auto* owner = parent ? parent : root;
 				target = owner->children.empty() ? nullptr : owner->children.back();
-				if (args.value("kind", "") == "ui" && target && target->uuid != id)
-					target = Scripts::Find(target, id);
+				// A UI node can be in a Canvas that was added to the scene for it.
+				if (args.value("kind", "") == "ui") target = Scripts::Find(root, id);
 				Require(target && target->uuid == id && !revisions.contains(id) && touched.insert(target).second,
 					"New node was not found or its ID was reused.");
 				references["$" + std::to_string(index)] = target;
@@ -816,7 +823,7 @@ namespace
 			if (created || op == "reparent_node")
 			{
 				if (created && args.value("kind", "") == "ui" && target->parent && UI::Part(target->parent, UI_CANVAS) &&
-					target->parent->parent == root && !parent)
+					target->parent->parent == root && !UI::CanvasOf(parent))
 					parent = target->parent;
 				Require(target->parent == (parent ? parent : root), "Node parent verification failed.");
 				for (auto* p = target->parent; p; p = p->parent)
@@ -1698,7 +1705,7 @@ struct EmberEditor
 		{
 			auto properties = a.value("properties", Json::object());
 			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
-				if (properties.contains(key)) properties[key] = CameraReference(properties.at(key), RESOURCE_TYPE::TEXTURE);
+				if (properties.contains(key)) properties[key] = AssetReference(properties.at(key), {RESOURCE_TYPE::TEXTURE});
 			return properties;
 		};
 		if (op == "camera_asset")

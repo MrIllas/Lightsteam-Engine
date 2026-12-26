@@ -16,7 +16,9 @@
 #include "SceneFormat.h"
 #include "LSUUID.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
+#include "ImGui/imgui_internal.h"
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <stdexcept>
 #include <utility>
@@ -35,6 +37,8 @@ namespace PrefabEditor
 			Json scene, saved;
 			std::vector<Json> undo;
 			size_t cursor = 0;
+			int lastInput = 0; // The frame of the last possible edit.
+			double checked = 0;
 		} edit;
 		struct SaveDialog
 		{
@@ -87,6 +91,41 @@ namespace PrefabEditor
 			if (!scene.LoadSnapshot(scene.CurrentPath(), data)) throw std::runtime_error(scene.LastError());
 			sceneReplaced = true;
 			if (auto* object = Scripts::Find(scene.Authored(), selected)) object->selected = true;
+		}
+
+		// Comparing the whole prefab is slow, so an idle editor only does it twice a second.
+		bool ShouldRecord(bool changed)
+		{
+			auto isEdit = [](const ImGuiInputEvent& event)
+			{
+				return event.Type == ImGuiInputEventType_Key || event.Type == ImGuiInputEventType_Text ||
+					event.Type == ImGuiInputEventType_MouseButton || event.Type == ImGuiInputEventType_MouseWheel;
+			};
+			const auto& context = *ImGui::GetCurrentContext();
+			if (changed || context.ActiveIdPreviousFrame || std::ranges::any_of(context.InputEventsTrail, isEdit))
+			{
+				edit.lastInput = context.FrameCount;
+			}
+			if (ImGui::IsAnyItemActive() || ImGui::IsMouseDown(0))
+			{
+				return false;
+			}
+			// Some edits are applied in the frame after the input.
+			return context.FrameCount - edit.lastInput <= 2 || context.Time - edit.checked >= .5;
+		}
+
+		void RecordUndo(ModuleScene& scene)
+		{
+			edit.checked = ImGui::GetTime();
+			auto current = Scripts::Snapshot(scene.Authored());
+			if (edit.undo.empty() || current == edit.undo.at(edit.cursor))
+			{
+				return;
+			}
+			edit.undo.resize(edit.cursor + 1);
+			if (edit.undo.size() >= 101) edit.undo.erase(edit.undo.begin());
+			edit.cursor = edit.undo.size();
+			edit.undo.push_back(std::move(current));
 		}
 
 		void Refresh(ModuleScene& scene)
@@ -607,6 +646,58 @@ namespace PrefabEditor
 		refreshNeeded = true;
 	}
 
+	static void TestUndo(ModuleScene& scene)
+	{
+		auto* previous = ImGui::GetCurrentContext();
+		auto* context = ImGui::CreateContext();
+		ImGui::SetCurrentContext(context);
+		auto& io = ImGui::GetIO();
+		io.IniFilename = nullptr;
+		io.DisplaySize = {640, 480};
+		io.DeltaTime = 1.f / 60;
+		io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+		auto run = [&](int frames)
+		{
+			for (int i = 0; i < frames; ++i)
+			{
+				ImGui::NewFrame();
+				Finish(scene);
+				ImGui::EndFrame();
+			}
+		};
+		auto* object = scene.Authored()->children.front();
+		run(5);
+		const size_t start = edit.undo.size();
+		object->name = "Typed";
+		io.AddKeyEvent(ImGuiKey_A, true);
+		run(1);
+		Check(edit.undo.size() == start + 1, "Prefab undo missed an edit made with input");
+		io.AddKeyEvent(ImGuiKey_A, false);
+		run(5);
+		object->name = "Silent";
+		run(31);
+		Check(edit.undo.size() == start + 2, "Prefab undo missed an edit made without input");
+
+		for (int i = 0; i < 500; ++i)
+		{
+			object->AddChildren(new GameObject("Part"));
+		}
+		run(31);
+		using Clock = std::chrono::steady_clock;
+		using Milliseconds = std::chrono::duration<double, std::milli>;
+		auto begin = Clock::now();
+		RecordUndo(scene);
+		const double full = Milliseconds(Clock::now() - begin).count();
+		begin = Clock::now();
+		run(120);
+		const double idle = Milliseconds(Clock::now() - begin).count() / 120;
+		ImGui::SetCurrentContext(previous);
+		ImGui::DestroyContext(context);
+		printf("Prefab undo with 500 objects: %.3f ms per check, %.3f ms per idle frame\n", full, idle);
+		Check(idle < full / 4, "Prefab undo compares the whole prefab in idle frames");
+		puts("PASS prefab undo records edits without checking every idle frame");
+	}
+
 	void Test(ModuleScene& scene)
 	{
 		auto label = "LinkTest-" + LS_UUID::Generate();
@@ -650,6 +741,8 @@ namespace PrefabEditor
 		Open(id);
 		std::exchange(pending, {})(scene);
 		Check(scene.editingPrefab && scene.Authored()->children.size() == 1, "Prefab mode did not isolate the hierarchy");
+		TestUndo(scene);
+		Restore(scene, edit.undo.front(), {});
 		scene.Authored()->children.front()->name = "From asset";
 		Save(scene);
 		Back(scene);
@@ -686,8 +779,10 @@ namespace PrefabEditor
 		}
 		try
 		{
+			bool changed = refreshNeeded;
 			if (auto operation = std::exchange(pending, {}))
 			{
+				changed = true;
 				Check(!scene.Playing(), "Stop Play before editing prefabs.");
 				operation(scene);
 			}
@@ -696,17 +791,7 @@ namespace PrefabEditor
 				refreshNeeded = false;
 				Refresh(scene);
 			}
-			if (scene.editingPrefab && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0))
-			{
-				auto current = Scripts::Snapshot(scene.Authored());
-				if (!edit.undo.empty() && current != edit.undo.at(edit.cursor))
-				{
-					edit.undo.resize(edit.cursor + 1);
-					if (edit.undo.size() >= 101) edit.undo.erase(edit.undo.begin());
-					edit.cursor = edit.undo.size();
-					edit.undo.push_back(std::move(current));
-				}
-			}
+			if (scene.editingPrefab && ShouldRecord(changed)) RecordUndo(scene);
 		}
 		catch (const std::exception& e)
 		{

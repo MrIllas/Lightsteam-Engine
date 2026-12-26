@@ -31,6 +31,17 @@ Effective speed divides this frame's world delta by the game delta. At 30 FPS, a
 
 Scripts can change both during Play with [Physics.Gravity](../API/Physics.md#gravity) and [Physics.IgnoreLayerCollision](../API/Physics.md#ignorelayercollision). Stop restores them.
 
+## Game UI
+
+These settings apply to every [Canvas](Game-UI.md) of the game.
+
+| Setting | Effect |
+| --- | --- |
+| Rendering backend | **GPU** or **CPU** drawing for each Canvas with the backend **Project**. See [Choose a Canvas](Game-UI.md#choose-a-canvas). |
+| Theme | A stylesheet for the whole game, made with **New > UI > Theme** in the [Library](Library.md#creating-assets). |
+| UI scale | Makes every interface larger or smaller, from 0.5 to 3. |
+| Reduced motion | Turns off UI animations and color transitions. |
+
 ## Build Settings
 
 **Ctrl+Shift+B** opens this category.

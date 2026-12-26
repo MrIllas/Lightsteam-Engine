@@ -9,7 +9,8 @@ A 3D game engine and editor for Windows, written in C++23. Build scenes in the e
 - **Editor** with dockable panels for the scene, hierarchy, inspector, asset library and code. Changes can be undone, and deleted assets can be restored.
 - **C# gameplay** with a component API, a code editor with completion, and Play, Pause and Tick controls.
 - **Physics** with rigid bodies, colliders, joints, character controllers and raycasts, powered by Jolt.
-- **Vulkan renderer** with HLSL shaders, material assets, blending and up to 32 lights per scene.
+- **Game UI** with canvases, layouts, stylesheets and an editor for menus and HUDs.
+- **Vulkan renderer** with split screen, camera feeds, skyboxes, HLSL shaders, material assets, blending and up to 32 lights per scene.
 - **Asset pipeline** for models, textures, shaders, materials and prefabs.
 - **Game export** to a folder that needs neither the editor nor a .NET installation.
 - **Ember**, an optional AI assistant that works in the editor with the cloud or local model you choose.

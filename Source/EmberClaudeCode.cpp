@@ -5,6 +5,7 @@
 #include "EmberVault.h"
 #include <algorithm>
 #include <filesystem>
+#include <sstream>
 #include <thread>
 #include <windows.h>
 #include <wintrust.h>
@@ -279,24 +280,32 @@ namespace Ember::ClaudeCode
 			return code;
 		}
 
+		constexpr auto session = L" -p --input-format stream-json --output-format stream-json --verbose"
+			L" --tools \"\" --disallowedTools mcp__* --permission-mode dontAsk --permission-prompts none"
+			L" --no-session-persistence --disable-slash-commands";
+
+		// Model metadata is not a trusted source of command-line arguments.
+		constexpr std::string_view effortLevels[] = {"low", "medium", "high", "xhigh", "max"};
+
+		bool ValidModel(const std::string& model)
+		{
+			return !model.empty() && model.size() <= 160 && !model.starts_with('-') &&
+				model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.[]") == model.npos;
+		}
+
 		// Tool schemas, conversation history and all project data travel on stdin.
 		// Only the fixed envelope and validated model/effort IDs go on the command line.
 		std::wstring Options(const Profile& profile, const Request& request)
 		{
 			const auto& model = profile.model;
-			if (model.empty() || model.size() > 160 || model.starts_with('-') ||
-				model.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.[]") != model.npos)
-				throw std::runtime_error("Choose a Claude Code alias or enter a valid Claude model ID.");
-			std::wstring options = L" -p --input-format stream-json --output-format stream-json --verbose"
-				L" --tools \"\" --disallowedTools mcp__* --permission-mode dontAsk --permission-prompts none"
-				L" --no-session-persistence --disable-slash-commands --max-turns 2 --model ";
+			if (!ValidModel(model)) throw std::runtime_error("Choose a Claude Code alias or enter a valid Claude model ID.");
+			std::wstring options = session;
+			options += L" --max-turns 2 --model ";
 			options.append(model.begin(), model.end());
 			const auto& effort = profile.reasoning.empty() ? request.automaticEffort : profile.reasoning;
 			if (!request.omitEffort && !effort.empty() && effort != "default")
 			{
-				// Model metadata in saved preferences is not a trusted source of command-line arguments.
-				constexpr std::string_view levels[] = {"low", "medium", "high", "xhigh", "max"};
-				if (!std::ranges::contains(levels, effort) || !std::ranges::contains(ReasoningOptions(profile), effort))
+				if (!std::ranges::contains(effortLevels, effort) || !std::ranges::contains(ReasoningOptions(profile), effort))
 					throw std::runtime_error("Invalid Claude Code effort.");
 				options += L" --effort ";
 				options.append(effort.begin(), effort.end());
@@ -344,6 +353,50 @@ namespace Ember::ClaudeCode
 			return result;
 		}
 
+		// Turns claude-haiku-4-5-20251001 into Haiku 4.5. Returns nothing for other ID formats.
+		std::string VersionLabel(const std::string& id)
+		{
+			constexpr std::string_view prefix = "claude-";
+			if (!id.starts_with(prefix)) return {};
+			std::istringstream parts(id.substr(prefix.size()));
+			std::string label, part;
+			std::getline(parts, label, '-');
+			if (label.empty() || label[0] < 'a' || label[0] > 'z') return {};
+			label[0] -= 'a' - 'A';
+			char separator = ' ';
+			while (std::getline(parts, part, '-'))
+			{
+				const bool number = !part.empty() && part.find_first_not_of("0123456789") == part.npos;
+				if (!number || part.size() > 2) break;
+				label += separator + part;
+				separator = '.';
+			}
+			return separator == '.' ? label : std::string();
+		}
+
+		// The client knows which version each alias runs. Asking for it sends no prompt.
+		Models ListModels(const fs::path& exe, std::wstring& environment, std::stop_token stop, Clock::time_point deadline)
+		{
+			std::string output;
+			const std::string input = R"({"type":"control_request","request_id":"models","request":{"subtype":"initialize"}})" "\n";
+			try
+			{
+				Invoke(exe, environment, session, input, stop, deadline, [&](std::string_view bytes) { output.append(bytes); });
+			}
+			catch (const std::runtime_error&)
+			{
+				if (stop.stop_requested()) throw;
+			}
+			std::istringstream lines(output);
+			std::string line;
+			while (std::getline(lines, line))
+			{
+				auto models = ReadModels(Json::parse(line, nullptr, false));
+				if (!models.empty()) return models;
+			}
+			return Aliases(); // Older clients do not report their models.
+		}
+
 		// Do not echo raw CLI errors, stdout, prompts or account details into logs.
 		[[noreturn]] void Failure(const Json& message)
 		{
@@ -364,6 +417,39 @@ namespace Ember::ClaudeCode
 		if (status.at("loggedIn") != true) throw std::runtime_error(signIn);
 		if (status.value("authMethod", "") != "claude.ai" || status.value("apiProvider", "") != "firstParty")
 			throw std::runtime_error(wrongAccount);
+	}
+
+	Models ReadModels(const Json& message)
+	{
+		Models result;
+		const Json::json_pointer path("/response/response/models");
+		if (!message.is_object() || !message.contains(path) || !message.at(path).is_array()) return result;
+		auto text = [](const Json& item, const char* key)
+		{
+			return item.contains(key) && item.at(key).is_string() ? item.at(key).get<std::string>() : std::string();
+		};
+		for (const auto& item : message.at(path))
+		{
+			if (!item.is_object()) continue;
+			const auto id = text(item, "value");
+			if (!ValidModel(id) || result.contains(id)) continue;
+			ModelInfo info;
+			info.name = VersionLabel(text(item, "resolvedModel"));
+			if (info.name.empty()) info.name = text(item, "displayName");
+			else if (id == "default") info.name = "Default (" + info.name + ")";
+			info.inputs = Vision | Pdf;
+			info.listOrder = result.size() + 1;
+			if (item.contains("supportedEffortLevels") && item.at("supportedEffortLevels").is_array())
+			{
+				for (const auto level : effortLevels)
+				{
+					if (std::ranges::contains(item.at("supportedEffortLevels"), Json(level))) info.efforts.emplace_back(level);
+				}
+			}
+			info.effortUnsupported = info.efforts.empty();
+			result.emplace(id, std::move(info));
+		}
+		return result;
 	}
 
 	std::string Input(const Request& request)
@@ -455,7 +541,7 @@ namespace Ember::ClaudeCode
 		if (code) throw std::runtime_error(signIn);
 		if (!request)
 		{
-			result.models = Aliases();
+			result.models = ListModels(exe, env, stop, std::min(deadline, Clock::now() + 30s));
 			return;
 		}
 

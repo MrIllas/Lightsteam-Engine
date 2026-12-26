@@ -27,7 +27,7 @@ namespace UI
 	std::string AssetText(const std::string& id);
 	class Styles
 	{
-	  public:
+	public:
 		std::string Edit(const std::string& id, const std::string& text);
 		Json Resolve(GameObject* node, const std::vector<std::string>& sources, int width, std::string_view state);
 		std::map<std::string, Sheet> sheets;
@@ -36,7 +36,7 @@ namespace UI
 		void Invalidate(const std::string& id);
 		static void Override(ComponentUI& component, const Json& patch, bool reset = false);
 
-	  private:
+	private:
 		struct Playback
 		{
 			std::string id, state;
@@ -45,6 +45,9 @@ namespace UI
 		};
 		std::map<std::string, Playback> playing;
 		std::map<std::string, Json> animations;
+		std::map<std::string, std::string> imports; // UUIDs by the name in the import rule.
+		uint64_t revision = 0;
+		const std::string& FindImport(const std::string& name);
 		void Collect(const std::string& id, std::vector<const Sheet*>& list, std::vector<std::string>& visited);
 	};
 } // namespace UI

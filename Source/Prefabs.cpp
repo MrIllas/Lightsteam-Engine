@@ -4,7 +4,7 @@
 #include "ModuleResources.h"
 #include "GameConfig.h"
 #include "SceneFormat.h"
-#include "Component.h"
+#include "ComponentUI.h"
 #include "LSUUID.h"
 #include <algorithm>
 #include <set>
@@ -41,8 +41,8 @@ namespace Prefabs
 			}
 		}
 
-		template<class Row, class Visit>
-		void References(Row& row, Visit visit)
+		template<class Visit>
+		void References(Json& row, Visit visit)
 		{
 			auto recurse = [&](auto& self, auto& v) -> void
 			{
@@ -57,23 +57,7 @@ namespace Prefabs
 			};
 			for (auto& component : row.at("Components"))
 			{
-				if (component.contains("UI"))
-				{
-					auto& properties = component.at("UI");
-					auto reference = [&](auto& ref) { recurse(recurse, ref); };
-					for (auto key : {"camera", "canvas", "group", "up", "down", "left", "right"})
-					{
-						if (properties.contains(key))
-							reference(properties.at(key));
-					}
-					if (component.at("Type") == UI_WORLDANCHOR && properties.contains("target"))
-						reference(properties.at("target"));
-					if (properties.contains("events"))
-					{
-						for (auto& binding : properties.at("events"))
-							reference(binding.at("target"));
-					}
-				}
+				UI::ForEachReference(component, [&](auto& reference) { recurse(recurse, reference); });
 				if (component.at("Type") == JOINTS)
 				{
 					for (auto& entry : component.at("Entries"))
@@ -386,7 +370,7 @@ namespace Prefabs
 		{
 			Check(!key.empty() && owned.insert(key).second, "Duplicate prefab identifier: " + key);
 		});
-		for (auto& row : rows)
+		for (Json row : rows)
 		{
 			References(row, [&](const std::string& id)
 			{

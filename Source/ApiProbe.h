@@ -1,5 +1,25 @@
 #pragma once
 
+inline constexpr auto eventProbe = R"cs(using Lightsteam;
+using Lightsteam.UI;
+
+public class EventProbe : Behaviour
+{
+    int clicks;
+    public override void Start()
+    {
+        var toggle = Interface.Create("Toggle", Interface.Create("Canvas")).GetComponent<Toggle>();
+        toggle.OnEvent += e =>
+        {
+            if (e.Name != "OnClick") return;
+            Debug.Log("Click " + toggle.Checked);
+            e.Handled = ++clicks == 1;
+        };
+        toggle.OnValueChanged += value => Debug.Log("Changed " + value);
+        toggle.Focus();
+    }
+})cs";
+
 inline constexpr auto apiProbe = R"cs(using Lightsteam;
 
 [RequireComponent(typeof(MeshRenderer)), DisallowMultipleComponent]

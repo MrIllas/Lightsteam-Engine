@@ -1,10 +1,13 @@
 # GameTime
 
 **Namespace**  `Lightsteam`
+**Inherits**  System.Object
 
 Use this clock for menus, input and camera controls that stay responsive when the simulation is paused or accelerated. Game time starts with Play or the exported game and continues across scene changes. Stop resets the session.
 
 ## Example
+
+Inside a behaviour class with `using Lightsteam;` in the file.
 
 ```csharp
 public override void Update()
@@ -40,4 +43,4 @@ True during editor Pause, including Tick. Use [WorldTime.IsPaused](WorldTime.md#
 
 ## See also
 
-[WorldTime](WorldTime.md) and [Behaviour](Behaviour.md)
+[WorldTime](WorldTime.md) · [Behaviour](Behaviour.md)

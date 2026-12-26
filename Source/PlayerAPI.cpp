@@ -137,7 +137,8 @@ namespace PlayerAPI
 			bool locked = cursor.mode == Lock::Locked;
 			if (SDL_GetWindowRelativeMouseMode(window) != locked) SDL_SetWindowRelativeMouseMode(window, locked);
 			auto current = SDL_GetWindowMouseRect(window);
-			if (cursor.mode == Lock::Confined)
+			// A locked pointer still moves unseen, so keep its clicks inside the game view.
+			if (cursor.mode != Lock::None)
 			{
 				if (!current || !SDL_RectsEqual(current, &view.clip)) SDL_SetWindowMouseRect(window, &view.clip);
 			}

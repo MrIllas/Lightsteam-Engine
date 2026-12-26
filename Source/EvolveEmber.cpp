@@ -799,9 +799,7 @@ namespace Ember
 	{
 		review.clear();
 		message.clear();
-		if (limited || !measuredRuns || reserve < 4096 ||
-			(options.tokenLimit && spent.total + reserve > options.tokenLimit) ||
-			(options.costLimit > 0 && spent.cost.value_or(0) + reserveCost >= options.costLimit))
+		if (limited || !measuredRuns || reserve < 4096 || !Affordable(0))
 		{
 			review = "**Incomplete** - Insufficient results or remaining budget for the final AI review.";
 			Finish(Conclusion());

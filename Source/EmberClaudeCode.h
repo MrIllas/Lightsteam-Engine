@@ -10,6 +10,8 @@ namespace Ember::ClaudeCode
 		const std::function<void(RequestPhase)>& progress, const std::function<void(const std::string&)>& text);
 
 	void CheckAccount(const nlohmann::json& status);
+	// Reads the reply to an initialize request. Empty when the client reports no models.
+	Models ReadModels(const nlohmann::json& message);
 	std::string Input(const Request& request);
 	void ReadResult(const nlohmann::json& message, const Request& request, Result& result);
 }

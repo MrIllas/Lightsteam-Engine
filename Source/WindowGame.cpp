@@ -2,6 +2,7 @@
 #include "WindowGame.h"
 #include "ModuleScene.h"
 #include "Application.h"
+#include "GameTime.h"
 #include "ScriptRuntime.h"
 #include "PlayerAPI.h"
 #include <stdint.h>
@@ -34,13 +35,17 @@ void WindowGame::Update()
 
 	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
 	flags |= ImGuiWindowFlags_NoScrollWithMouse;
+	// Keys belong to the game during Play, not to the toolbar.
+	if (!GameTime::IsStopped()) flags |= ImGuiWindowFlags_NoNavInputs;
 
 	if (BeginWindow(flags))
 	{
-		static const char* modes[] = {"Free Aspect", "16:9",	   "16:10",		  "21:9",		 "32:9",		"4:3",
-									  "9:16",		 "1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Custom"};
-		static const float2 choices[] = {{0, 0},  {16, 9},	   {16, 10},	 {21, 9},	   {32, 9},		{4, 3},
-										 {9, 16}, {1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+		// Aspect ratios come first, then the resolutions and the custom one.
+		static const char* modes[] = {"Free Aspect", "16:9", "16:10", "21:9", "32:9", "4:3", "9:16",
+			"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Custom"};
+		static const float2 choices[] = {{0, 0}, {16, 9}, {16, 10}, {21, 9}, {32, 9}, {4, 3}, {9, 16},
+			{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+		constexpr int firstResolution = 7, customResolution = IM_ARRAYSIZE(modes) - 1;
 		ImGui::SetNextItemWidth(142);
 		ImGui::Combo("##Aspect", &preset, modes, IM_ARRAYSIZE(modes));
 		ImGui::SameLine();
@@ -49,7 +54,7 @@ void WindowGame::Update()
 		if (ImGui::IsItemHovered())
 			ImGui::SetTooltip("Layout %.2f ms  Draw %.2f ms  CPU layers %zu  GPU composites %zu  Cache %.1f MiB", stats.layoutMs, stats.drawMs,
 							  stats.cpuLayers, stats.gpuComposites, stats.cacheBytes / 1048576.);
-		if (preset == 11)
+		if (preset == customResolution)
 		{
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(162);
@@ -58,11 +63,11 @@ void WindowGame::Update()
 				dim = std::clamp(dim, 1, 8192);
 		}
 		auto room = ImGui::GetContentRegionAvail();
-		auto choice = preset == 11 ? float2(float(custom[0]), float(custom[1])) : choices[preset];
+		auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
 		float ratio = preset == 0 ? room.x / std::max(1.f, room.y) : choice.x / choice.y;
 		float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
 		windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
-		resolution = preset >= 7 ? ImVec2(choice.x, choice.y) : windowSize;
+		resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
 		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (room.x - windowSize.x) * .5f));
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, (room.y - windowSize.y) * .5f));
 		bound = camInstance->Bind(app.scene->generation, {resolution.x, resolution.y});

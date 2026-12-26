@@ -13,6 +13,7 @@
 | **Mesh Node** | Geometry that you assign yourself. |
 | **Camera Node** | A viewpoint for the game. |
 | **Light Node** | A directional, point or spot [light](../API/Light.md). |
+| **UI** | A Canvas, text, button or another part of a [game interface](Game-UI.md). |
 
 **Primitives** adds a Cube, Cylinder, Ico Sphere, Plane, Quad or UV Sphere with a mesh, a material and a fitting [collider](Inspector.md#colliders).
 

@@ -1,12 +1,22 @@
-# Interface
+# UI
 
 **Namespace**  `Lightsteam.UI`
 
-## Create
+Every type for menus and other game interfaces. Read [Build a game interface](../Editor/Game-UI.md) first for the editor steps, units, stylesheets and asset formats.
+
+## Interface
 
 `static GameObject Create(string preset, GameObject parent = null)`
 
-Creates a UI subtree and returns its root. If no ancestor Canvas exists for a control, the engine creates one at scene level. Use [Game UI](../Editor/Game-UI.md) for editor steps, units and asset formats.
+Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The presets are the entries of the **Create > UI** menu:
+
+| Group | Presets |
+| --- | --- |
+| Canvases | `Canvas`, `Camera Canvas`, `World Canvas`, `Texture Canvas` |
+| Graphics | `Panel`, `Text`, `Image`, `Shape`, `Separator`, `Progress Bar`, `Health Bar` |
+| Controls | `Button`, `Toggle`, `Checkbox`, `Radio Button`, `Slider`, `Scrollbar`, `Dropdown`, `Input Field` |
+| Layout | `UI Node`, `Horizontal Group`, `Vertical Group`, `Grid Group`, `Inventory Grid`, `Spacer` |
+| Containers | `Scroll View`, `List View`, `Tab Group`, `Window`, `Modal`, `Tooltip` |
 
 ```csharp
 using Lightsteam;
@@ -25,13 +35,132 @@ public class Menu : Behaviour
 }
 ```
 
+## Values
+
+Read this before you set a property from a script:
+
+- **Names** such as `"Overlay"` are strings. Write them exactly as in the tables. The engine does not report a misspelled name.
+- **Colors** are `#RRGGBB` or `#RRGGBBAA`. An empty color uses the default of the graphic.
+- **References** are IDs. Use [GameObject.Id](GameObject.md#id) for an object and [Resource.Id](Resource.md#id) for an asset. An empty string means none.
+- **Sizes** are reference pixels, which the [CanvasScaler](#canvasscaler) converts to the pixels of the screen.
+- A value that you set in a script raises no event and is not limited to the range of the control.
+
+Text properties do not accept null. Numbers must be between -10,000,000 and 10,000,000. Other values throw an exception.
+
 ## UIComponent
 
-All UI components inherit Component. Use GetComponent<T>() to access one by type. Asset and node references use UUID strings. Get<T>(property) reads a field by its lower camel case name. Set<T>(property, value) checks the property name and value type before writing. Bounds returns x, y, width and height in the current Canvas layout, or null before layout. Focus() sets keyboard focus. CapturePointer() routes a held press to this control until ReleasePointer() or pointer up. Subscribe to OnEvent to receive a UIEvent.
+**Inherits**  [Component](Component.md)
+
+Base class of every type below. `GetComponent` needs the exact type, such as `GetComponent<Button>()`. It returns null for `UIComponent` and `Selectable`.
+
+`T Get<T>(string property)`
+
+`void Set<T>(string property, T value)`
+
+Read or write a property by the name that the Inspector shows, such as `fontSize`. `Set` throws `InvalidOperationException` when the name does not exist or the type is wrong.
+
+`float[] Bounds { get; }`
+
+X, Y, width and height in pixels from the top left of the Canvas, before rotation. Null for a hidden object, for the Canvas itself and until the first layout after creation.
+
+`void Focus()`
+
+Gives this control the keyboard and gamepad.
+
+`void CapturePointer()`
+
+`void ReleasePointer()`
+
+Send a held press to this control until you release it or the player lets go of the button.
+
+`event Action<UIEvent> OnEvent`
+
+Reports every event of this control and of the controls inside it. See [UIEvent](#uievent).
+
+## Selectable
+
+**Inherits**  [UIComponent](#uicomponent)
+
+Base class of [Button](#button), [Toggle](#toggle), [Slider](#slider), [Scrollbar](#scrollbar), [ScrollView](#scrollview), [InputField](#inputfield), [Dropdown](#dropdown), [Draggable](#draggable) and [DropTarget](#droptarget). They all have these properties.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool Interactable` | `true` | `false` disables the control and shows the Disabled color |
+| `bool PassThrough` | `false` | `true` lets the game see mouse presses on this control too |
+| `string Normal` | none | Color without any other state. Empty: the color of the graphic. |
+| `string Hover` | `#4774ac` | Color under the pointer |
+| `string Pressed` | `#204370` | Color while pressed |
+| `string Disabled` | `#586174` | Color while Interactable is `false` |
+| `string Focused` | `#578fcf` | Color while it has the focus |
+| `string Selected` | `#258273` | Color of a checked [Toggle](#toggle) |
+| `float Fade` | `0.1` | Seconds to change between the colors |
+| `string Navigation` | `Automatic` | How the arrow keys and gamepad leave this control. `Automatic` finds the nearest one. `Horizontal` and `Vertical` allow one axis. `Explicit` uses the four properties below. `None` skips this control. |
+| `string Up` | none | Object to focus next with `Explicit` |
+| `string Down` | none | The same for down |
+| `string Left` | none | The same for left |
+| `string Right` | none | The same for right |
+
+The colors tint the Image or Shape of the control. If several states apply, the first of disabled, pressed, hovered, focused and selected wins. If you set the color of that Image or Shape yourself, it stays the same in every state. To change it for each state, use these properties or a [stylesheet](../Editor/Game-UI.md#style-controls).
+
+## UIEvent
+
+`string Name { get; }`
+
+`GameObject Source { get; }`
+
+`JsonNode Value { get; }`
+
+`bool Handled { get; set; }`
+
+Name identifies the event, Source is the original GameObject and Value is a JSON node. The control receives the event before its ancestors. Set Handled to stop delivery to the remaining ancestors and to stop the action of the control. Inspector bindings call a public parameterless void method. Use OnClick on Button or OnValueChanged on a value control for typed subscriptions.
+
+| Event | When | Value |
+| --- | --- | --- |
+| OnPointerEnter, OnPointerExit | The pointer moves onto or off the control | |
+| OnPointerDown, OnPointerUp | The left button is pressed on the control, then released | |
+| OnClick, OnDoubleClick | A press and release on the same control, and a second one within 0.35 seconds | |
+| OnBeginDrag, OnDrag, OnEndDrag | A [Draggable](#draggable) moves | |
+| OnDrop | A Draggable is released on a [DropTarget](#droptarget) | ID of the dragged object |
+| OnScroll | The wheel turns over a [ScrollView](#scrollview) | Wheel steps |
+| OnFocus and OnSelect, OnBlur and OnDeselect | The control gets or loses the focus | |
+| OnNavigate | A key or the gamepad moves the focus here | |
+| OnSubmit, OnCancel | Enter, Space or gamepad south, and Escape or gamepad east. Space types a space in an [InputField](#inputfield). | |
+| OnValueChanged | The player changes a value | The new value |
+| OnTextChanged, OnEndEdit | The player edits a text, and finishes with Enter or by leaving the field | The text |
+| OnLink | A link in a [Text](#text) is clicked | Name of the link |
+| OnBind | A [ListView](#listview) needs a row | `index` and `item` |
+
+The events below arrive before the control acts, so Handled can stop the action. At that moment, properties such as Checked still hold the old value.
+
+| Event | Action that Handled stops |
+|---|---|
+| OnPointerDown | Moving a Slider or Scrollbar and dragging a Draggable. The control still takes the focus and can be clicked. |
+| OnClick | Changing a Toggle, or opening a Dropdown and choosing an option. |
+| OnScroll | Moving a Scroll View or List View. |
+| OnSubmit | Clicking the focused control. |
+| OnCancel | Removing the focus. |
+
+All other events report something that already happened. Use OnValueChanged to read a new value.
+
+```csharp
+var toggle = Interface.Create("Toggle").GetComponent<Toggle>();
+var locked = true;
+toggle.OnEvent += e =>
+{
+    if (e.Name == "OnClick" && locked)
+        e.Handled = true;
+};
+```
+
+An exception in an event handler appears in the Console and does not stop the behaviour.
 
 ## Spatial pointers
 
-Call Canvas.SetPointerRay(Ray ray, float distance = 1000) to override the camera ray for a World or Texture Canvas. Origin and direction use world coordinates. The distance must be positive. The override uses the existing pointer buttons and persists until you call ResetPointerRay() or destroy the Canvas. For a Texture Canvas the nearest mesh hit must have a UISurface linked to that Canvas.
+`void SetPointerRay(Ray ray, float distance = 1000)`
+
+`void ResetPointerRay()`
+
+Methods of [Canvas](#canvas). SetPointerRay replaces the ray of the camera on a World or Texture Canvas, for example for a laser pointer in the scene. Origin and direction use world coordinates. A distance of zero or less throws `ArgumentOutOfRangeException`. The override uses the existing pointer buttons and persists until you call ResetPointerRay or destroy the Canvas. For a Texture Canvas the nearest mesh hit must have a [UISurface](#uisurface) linked to that Canvas.
 
 ```csharp
 var display = Interface.Create("World Canvas").GetComponent<Canvas>();
@@ -40,15 +169,9 @@ display.SetPointerRay(new Ray(new Vector3(0, 0, 4), new Vector3(0, 0, -1)), 8);
 display.ResetPointerRay();
 ```
 
-## UIEvent
-
-Name identifies the event, Source is the original GameObject and Value is a JSON node. Set Handled to stop delivery to parent controls. The control receives the event before its ancestors. Inspector bindings call a public parameterless void method. Use OnClick on Button or OnValueChanged on a value control for typed subscriptions.
-
-Pointer events include OnPointerEnter, OnPointerExit, OnPointerDown, OnPointerUp, OnClick, OnDoubleClick, OnBeginDrag, OnDrag, OnEndDrag, OnDrop and OnScroll. Focus and editing events include OnSelect, OnDeselect, OnFocus, OnBlur, OnNavigate, OnSubmit, OnCancel, OnTextChanged and OnEndEdit.
-
 ## List binding
 
-Subscribe in Start before scrolling. The OnBind payload contains item, the reusable node UUID, and index, the zero-based data index. Without a prefab each item is a Text node.
+Subscribe in Start before scrolling. The OnBind payload contains `item`, the ID of the reusable object, and `index`, the zero-based data index. Without a prefab each item is a Text node.
 
 ```csharp
 var list = Interface.Create("List View").GetComponent<ListView>();
@@ -62,226 +185,514 @@ list.OnBind += e =>
 
 ## Component reference
 
+The tables list each property with its default. The types follow in groups: canvas and position, graphics, controls, layout, and the 3D world.
+
 ## Canvas
 
-PassThrough allows gameplay to see mouse input on this Canvas. Root for one interface. Select Overlay, Camera, World or Texture and a Project, GPU or CPU backend.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Mode` | `string Backend` | `string Camera` | `string Target` | `string Style` | `int Layer` | `int Order` | `bool ReceiveInput` | `bool Modal` | `bool PixelPerfect` | `bool DepthTest` | `bool DoubleSided` | `float PixelsPerUnit` | `float Width` | `float Height`
+The root of one interface. See [Choose a Canvas](../Editor/Game-UI.md#choose-a-canvas) for the modes and [Spatial pointers](#spatial-pointers) for its methods.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Mode` | `Overlay` | `Overlay`, `Camera`, `World` or `Texture`. Changing to `World` adds a Transform. |
+| `string Backend` | `Project` | `GPU` or `CPU` drawing. `Project` follows [Project Settings](../Editor/Project-Settings.md#game-ui). |
+| `string Camera` | none | Object of the camera for `Camera`. Empty: the Game view. |
+| `string Target` | none | [RenderTexture](RenderTexture.md) for `Texture` |
+| `string Style` | none | Stylesheet for everything on the Canvas |
+| `int Layer` | `0` | Higher layers draw later. `Overlay` always draws after the other modes. |
+| `int Order` | `0` | Order within a layer |
+| `bool ReceiveInput` | `true` | `false` makes it display only |
+| `bool PassThrough` | `false` | `true` lets the game see mouse presses on this Canvas too |
+| `bool Modal` | `false` | `true` blocks the canvases below it and keeps keys and mouse buttons from the game |
+| `bool PixelPerfect` | `false` | Rounds positions and sizes to whole pixels |
+| `bool DepthTest` | `true` | `World`: objects in front hide the Canvas |
+| `bool DoubleSided` | `false` | `World`: also visible and usable from behind |
+| `float PixelsPerUnit` | `100` | `World`: pixels for each metre |
+| `float Width` | `1920` | `World`: width in pixels, from 1 to 16,384 |
+| `float Height` | `1080` | `World`: height in pixels, from 1 to 16,384 |
 
 ## CanvasScaler
 
-Converts reference pixels to Canvas pixels. Screen uses a logarithmic width and height blend.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Scaling` | `float ReferenceWidth` | `float ReferenceHeight` | `float Match` | `float Factor` | `float Dpi`
+Converts reference pixels to Canvas pixels. **UI scale** in Project Settings multiplies the result.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Scaling` | `Screen` | `Screen` compares the Canvas with the reference size. `Physical` follows the scale of the display. `Constant` and `Custom` use only Factor. |
+| `float ReferenceWidth` | `1920` | Width that you design for |
+| `float ReferenceHeight` | `1080` | Height that you design for |
+| `float Match` | `0.5` | `Screen`: 0 follows the width, 1 the height. Values between blend both. |
+| `float Factor` | `1` | Multiplies the scale in every method |
+| `float Dpi` | `96` | `Physical`: dots per inch at which the scale is 1 |
 
 ## RectTransform
 
-Positions a node using anchors, pivot, size, scale and rotation. Classes contains space-separated stylesheet names.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float X` | `float Y` | `float Width` | `float Height` | `float MinX` | `float MinY` | `float MaxX` | `float MaxY` | `float PivotX` | `float PivotY` | `float ScaleX` | `float ScaleY` | `float Rotation` | `string Id` | `string Classes` | `string Style` | `string Animation` | `bool Visible`
+Position and size of a UI object. [Position elements](../Editor/Game-UI.md#position-elements) explains anchors and pivots.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float X` | `0` | Distance to the right of the anchor |
+| `float Y` | `0` | Distance above the anchor |
+| `float Width` | `200` | Width, added to the distance between the anchors |
+| `float Height` | `52` | Height, added to the distance between the anchors |
+| `float MinX` | `0.5` | Left anchor, from 0 at the left edge of the parent to 1 at the right |
+| `float MinY` | `0.5` | Lower anchor, from 0 at the bottom edge to 1 at the top |
+| `float MaxX` | `0.5` | Right anchor |
+| `float MaxY` | `0.5` | Upper anchor |
+| `float PivotX` | `0.5` | Point of the object that sits at the position, from 0 at the left to 1 |
+| `float PivotY` | `0.5` | The same from the bottom |
+| `float ScaleX` | `1` | Multiplies the width |
+| `float ScaleY` | `1` | Multiplies the height |
+| `float Rotation` | `0` | Degrees counterclockwise around the centre. Children turn too, each around its own centre. |
+| `string Id` | none | Name for `#id` in a stylesheet |
+| `string Classes` | none | Names for `.class` in a stylesheet, separated by spaces |
+| `string Style` | none | Stylesheet for this object and its children |
+| `string Animation` | none | [Animation](../Editor/Game-UI.md#assets) that plays on this object |
+| `bool Visible` | `true` | `false` hides the object and its children |
 
 ## CanvasGroup
 
-Modal blocks earlier controls. Multiplies opacity for descendants and gates their input.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Opacity` | `bool Interactable` | `bool BlocksInput`
+Changes all children at once. The graphic of the object itself is not affected.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Opacity` | `1` | Multiplies the opacity of the children |
+| `bool Interactable` | `true` | `false` stops input for the children |
+| `bool BlocksInput` | `true` | `false` has the same effect, so presses reach what is behind the children |
+| `bool Modal` | `false` | `true` blocks everything that draws before this object |
 
 ## RectMask
 
-Clips descendants to a rectangle with an optional inset.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Padding`
+Hides the parts of the children outside this rectangle.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Padding` | `0` | Moves the edges inward |
 
 ## Mask
 
-Multiplies descendant alpha by the selected texture. Invert reverses the coverage.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Texture` | `bool Invert`
+Multiplies the opacity of the children by a texture.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Texture` | none | Texture with the shape |
+| `bool Invert` | `false` | Swaps the visible and hidden parts |
 
 ## Image
 
-Draws a tinted image, atlas sprite or live Render Texture. Fill ranges from zero to one.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Texture` | `string Atlas` | `string Sprite` | `string Material` | `string Color` | `string ImageType` | `bool Aspect` | `float U` | `float V` | `float Uw` | `float Vh` | `float Slice` | `float FillAmount` | `string Direction`
+Draws a texture, a sprite, a live [RenderTexture](RenderTexture.md) or a plain color.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Texture` | none | Texture or RenderTexture |
+| `string Atlas` | none | Sprite atlas. It replaces Texture. |
+| `string Sprite` | none | Name of a region in the atlas or texture |
+| `string Material` | none | Material with a custom shader |
+| `string Color` | none | Tint. Empty: white with a texture, dark blue without. |
+| `string ImageType` | `Simple` | `Simple`, `Sliced` with fixed borders, `Tiled` or `Filled` |
+| `bool Aspect` | `false` | Keeps the proportions of the picture |
+| `float U` | `0` | Left edge of the visible part, as a fraction of the texture |
+| `float V` | `0` | Top edge of the visible part |
+| `float Uw` | `1` | Width of the visible part |
+| `float Vh` | `1` | Height of the visible part |
+| `float Slice` | `8` | `Sliced`: border in pixels of the texture |
+| `float FillAmount` | `1` | `Filled`: visible share, from 0 to 1 |
+| `string Direction` | `Horizontal` | `Filled`: `Horizontal` from the left, `Vertical` from the bottom, or `Radial` |
 
 ## Text
 
-Draws a string with a font asset or the default font. MaxCharacters of -1 displays all characters.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Content` | `string Font` | `string Fallback` | `float FontSize` | `string Color` | `string Align` | `string Vertical` | `bool Wrap` | `bool AutoSize` | `float MinSize` | `bool RichText` | `string Overflow` | `int MaxCharacters` | `float Spacing` | `float WordSpacing` | `float LineSpacing` | `bool Sdf`
+Draws a text.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Content` | `Text` | The text. See [Assets](../Editor/Game-UI.md#assets) for the rich text tags. |
+| `string Font` | none | Font asset. Empty: Roboto Medium. |
+| `string Fallback` | none | Font for characters that Font does not have |
+| `float FontSize` | `24` | Size in reference pixels |
+| `string Color` | none | Empty: white. |
+| `string Align` | `Center` | `Left`, `Center` or `Right` |
+| `string Vertical` | `Center` | `Top`, `Center` or `Bottom` |
+| `bool Wrap` | `true` | Starts a new line at the edge |
+| `bool AutoSize` | `false` | Shrinks plain text until it fits |
+| `float MinSize` | `10` | Smallest size with AutoSize |
+| `bool RichText` | `true` | Reads tags such as `<b>` |
+| `string Overflow` | `Clip` | `Visible` draws outside the box, `Clip` cuts the text off and `Ellipsis` ends plain text with three dots |
+| `int MaxCharacters` | `-1` | Shows only the first characters, for a typewriter effect. -1 shows all. |
+| `float Spacing` | `0` | Extra space after each letter |
+| `float WordSpacing` | `0` | Extra space between words |
+| `float LineSpacing` | `0` | Extra space between lines |
+| `bool Sdf` | `false` | Draws the letters from a signed distance field |
 
 ## Shape
 
-Draws a rectangle with rounded corners or a circle in a square box.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string ShapeType` | `string Color` | `float Radius` | `float Border` | `string BorderColor`
+Draws a rectangle or circle.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string ShapeType` | `Rectangle` | `Rectangle` or `Circle`. A circle needs equal width and height. |
+| `string Color` | none | Fill. Empty: dark blue. |
+| `float Radius` | `0` | Radius of the corners |
+| `float Border` | `0` | Thickness of the border, which is drawn outside the box |
+| `string BorderColor` | `#ffffff` | Color of the border |
 
 ## Outline
 
-Adds an outer edge to the graphic.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Color` | `float Size`
+Draws an edge around a Shape, Image or Text. On a Shape, it replaces Border.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Color` | `#000000` | Color of the edge |
+| `float Size` | `1` | Thickness |
 
 ## Shadow
 
-Offsets a tinted copy behind the graphic.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Color` | `float OffsetX` | `float OffsetY` | `float Blur`
+Draws a tinted copy behind a Shape, Image or Text.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Color` | `#00000088` | Color of the shadow |
+| `float OffsetX` | `2` | Distance to the right |
+| `float OffsetY` | `3` | Distance down |
+| `float Blur` | `0` | Has no effect yet. Shadows have a sharp edge. |
 
 ## Gradient
 
-Blends the graphic tint toward EndColor.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string EndColor` | `string Direction`
+Blends a Shape, Image or Text from its own color to a second one.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string EndColor` | `#000000` | Color at the end |
+| `string Direction` | `Vertical` | `Vertical` from top to bottom or `Horizontal` from left to right |
 
 ## Button
 
-Invokes OnClick when a press and release hit the same button or the focused button is submitted.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action OnClick`.
+A control to click. Enter, Space or the south button of a gamepad also click it when it has the focus.
 
-`bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+`event Action OnClick`
+
+Runs when a press and release hit the same button.
 
 ## Toggle
 
-Changes Checked when activated and reports the new boolean value.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action<bool> OnValueChanged`.
+A check box or radio button. A child named `Checkmark` appears while it is checked.
 
-`bool Checked` | `string Group` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool Checked` | `false` | Whether it is on. Setting it in a script does not uncheck the others of the group. |
+| `string Group` | none | Object with a [ToggleGroup](#togglegroup) |
+
+`event Action<bool> OnValueChanged`
+
+Reports the new state when the player changes it.
 
 ## ToggleGroup
 
-Controls whether radio buttons referencing this group may all be unchecked.
+**Inherits**  [UIComponent](#uicomponent)
 
-`bool AllowNone`
+Makes toggles exclusive. Set their Group to this object.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool AllowNone` | `false` | `true` lets the player turn off the last one |
 
 ## Slider
 
-Maps a pointer or arrow key adjustment onto a numeric range. A positive Step quantizes changes.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action<float> OnValueChanged`.
+Lets the player choose a number by dragging or with the left and right keys. The children `Fill` and `Handle` show the value.
 
-`float Minimum` | `float Maximum` | `float Value` | `float Step` | `string Direction` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Minimum` | `0` | Lowest value |
+| `float Maximum` | `1` | Highest value |
+| `float Value` | `0.5` | Current value |
+| `float Step` | `0` | Distance between allowed values. 0 allows all. A key moves one step, or 10% of the range if that is more. |
+| `string Direction` | `Horizontal` | `Horizontal` from the left or `Vertical` from the bottom |
+
+`event Action<float> OnValueChanged`
+
+Reports the new value when the player changes it.
 
 ## ProgressBar
 
-Displays Value within the configured range. The Fill child shows the fraction.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Minimum` | `float Maximum` | `float Value` | `float Step` | `string Direction`
+Shows a number with a child named `Fill`. It takes no input.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Minimum` | `0` | Lowest value |
+| `float Maximum` | `1` | Highest value |
+| `float Value` | `0.5` | Current value |
+| `float Step` | `0` | Has no effect on a progress bar |
+| `string Direction` | `Horizontal` | `Horizontal` from the left or `Vertical` from the bottom |
 
 ## Scrollbar
 
-Provides a draggable range with a Handle child.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action<float> OnValueChanged`.
+A [Slider](#slider) under another name. It does not move a [ScrollView](#scrollview) by itself. Set its Offset in OnValueChanged.
 
-`float Minimum` | `float Maximum` | `float Value` | `float Step` | `string Direction` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Minimum` | `0` | Lowest value |
+| `float Maximum` | `1` | Highest value |
+| `float Value` | `0.5` | Current value |
+| `float Step` | `0` | As for Slider |
+| `string Direction` | `Horizontal` | `Horizontal` from the left or `Vertical` from the bottom |
+
+`event Action<float> OnValueChanged`
+
+Reports the new value when the player changes it.
 
 ## ScrollView
 
-Offsets children by Offset in the selected direction. Speed is measured per wheel step.
+**Inherits**  [Selectable](#selectable)
 
-`float Offset` | `float Speed` | `string Direction` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+Moves its children with the mouse wheel. Add a [RectMask](#rectmask) to hide what is outside, as the preset does.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Offset` | `0` | Scrolled distance in reference pixels |
+| `float Speed` | `38` | Distance for each wheel step |
+| `string Direction` | `Vertical` | `Vertical` or `Horizontal` |
 
 ## InputField
 
-Edits Content. Password hides characters and disables clipboard copy. Integer accepts decimal digits.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action<string> OnValueChanged`.
+A line of text that the player can edit. A child named `Label` shows it.
 
-`string Content` | `string Placeholder` | `int Limit` | `bool Password` | `string Validation` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Content` | none | The text |
+| `string Placeholder` | `Enter text` | Shown while Content is empty |
+| `int Limit` | `256` | Most characters that the player can type |
+| `bool Password` | `false` | Shows asterisks and turns off copying and cutting |
+| `string Validation` | `Text` | `Text`, or `Integer` for the digits 0 to 9. A minus sign is not accepted. |
+
+`event Action<string> OnValueChanged`
+
+Reports the text after each edit by the player.
 
 ## Dropdown
 
-Presents pipe-separated Options. Index is zero-based.
+**Inherits**  [Selectable](#selectable)
 
-Subscribe to `Action<int> OnValueChanged`.
+A list that opens on click and shows up to 10 rows at once. A child named `Label` shows the choice.
 
-`string Options` | `int Index` | `bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Options` | three samples | The choices in one string, separated by vertical bars |
+| `int Index` | `0` | Current choice, counted from 0 |
+
+`event Action<int> OnValueChanged`
+
+Reports the new index when the player changes it.
+
+```csharp
+var quality = Interface.Create("Dropdown").GetComponent<Dropdown>();
+quality.Options = "Low|Medium|High";
+quality.OnValueChanged += index => Debug.Log($"Quality {index}");
+```
 
 ## Tooltip
 
-Shows Content after the hover Delay in seconds.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Content` | `float Delay`
+Shows a text below the object after the pointer rests on it. You can add it to a control such as a Button.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Content` | `Tooltip` | The text |
+| `float Delay` | `0.4` | Seconds before it appears |
 
 ## Draggable
 
-Moves a free RectTransform while the primary pointer is held.
+**Inherits**  [Selectable](#selectable)
 
-`bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+Lets the player move the object with the left button. The drag starts after 3 pixels. A layout group keeps its children in place, unless a child ignores it with [LayoutElement](#layoutelement).
 
 ## DropTarget
 
-Receives OnDrop with the dragged node UUID.
+**Inherits**  [Selectable](#selectable)
 
-`bool Interactable` | `bool PassThrough` | `string Normal` | `string Hover` | `string Pressed` | `string Disabled` | `string Focused` | `string Selected` | `float Fade` | `string Navigation` | `string Up` | `string Down` | `string Left` | `string Right`
+Receives OnDrop when a [Draggable](#draggable) is released on it.
+
+```csharp
+var slot = Interface.Create("Panel").AddComponent<DropTarget>();
+slot.OnEvent += e =>
+{
+    if (e.Name == "OnDrop")
+        GameObject.FindById((string)e.Value).Parent = e.Source;
+};
+```
 
 ## LayoutGroup
 
-Uses Clay to position active children horizontally or vertically. Set child LayoutElement to ignore a layout.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Direction` | `float Padding` | `float Spacing` | `string Align` | `bool Expand`
+Places the children in a row or column. It sets their position, so X and Y have no effect.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Direction` | `Vertical` | `Vertical` or `Horizontal` |
+| `float Padding` | `8` | Space inside the edges |
+| `float Spacing` | `8` | Space between children |
+| `string Align` | `Center` | `Start`, `Center` or `End`, on both axes |
+| `bool Expand` | `true` | Stretches the children across the group: their width in a column, their height in a row |
 
 ## GridLayoutGroup
 
-Arranges fixed-size cells in rows with Columns entries each.
+**Inherits**  [UIComponent](#uicomponent)
 
-`int Columns` | `float CellWidth` | `float CellHeight` | `float Spacing` | `float Padding`
+Places the children in rows of equal cells.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `int Columns` | `4` | Cells in each row |
+| `float CellWidth` | `64` | Width of a cell |
+| `float CellHeight` | `64` | Height of a cell |
+| `float Spacing` | `4` | Space between cells |
+| `float Padding` | `4` | Space inside the edges |
 
 ## LayoutElement
 
-Provides constraints, growth and an opt-out for automatic positioning.
+**Inherits**  [UIComponent](#uicomponent)
 
-`bool Ignore` | `bool GrowWidth` | `bool GrowHeight` | `float MinWidth` | `float MinHeight` | `float MaxWidth` | `float MaxHeight`
+Changes how a [LayoutGroup](#layoutgroup) treats this child.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool Ignore` | `false` | Leaves this object where it is. Works in a grid too. |
+| `bool GrowWidth` | `false` | Takes the free width |
+| `bool GrowHeight` | `false` | Takes the free height |
+| `float MinWidth` | `0` | Smallest width while growing or expanded |
+| `float MinHeight` | `0` | Smallest height while growing or expanded |
+| `float MaxWidth` | `0` | Largest width while growing or expanded. 0 means no limit. |
+| `float MaxHeight` | `0` | Largest height while growing or expanded. 0 means no limit. |
 
 ## ContentSizeFitter
 
-Uses measured Text size on the chosen axes.
+**Inherits**  [UIComponent](#uicomponent)
 
-`bool Horizontal` | `bool Vertical`
+Fits an object to the size of its own [Text](#text).
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool Horizontal` | `true` | Fits the width |
+| `bool Vertical` | `true` | Fits the height |
 
 ## AspectRatioFitter
 
-Maintains a width-to-height ratio. FitWidth drives height from width.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Ratio` | `bool FitWidth`
+Keeps the proportions of an object.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Ratio` | `1` | Width divided by height |
+| `bool FitWidth` | `true` | Sets the height from the width. `false` sets the width from the height. |
 
 ## SafeArea
 
-Insets the child area from each edge.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Left` | `float Top` | `float Right` | `float Bottom`
+Moves the area for the children inward. Set the distances yourself. The engine does not read them from the display.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Left` | `0` | Distance from the left edge |
+| `float Top` | `0` | Distance from the top edge |
+| `float Right` | `0` | Distance from the right edge |
+| `float Bottom` | `0` | Distance from the bottom edge |
 
 ## Billboard
 
-Faces a world Canvas toward the viewer.
+**Inherits**  [UIComponent](#uicomponent)
 
-`bool VerticalOnly`
+Turns a World Canvas toward the camera. Put it on the Canvas.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `bool VerticalOnly` | `false` | `true` turns it only around the vertical axis |
 
 ## WorldAnchor
 
-Projects a Transform target onto a screen Canvas. Offset raises the world point.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Target` | `float Offset`
+Makes a UI object follow an object of the scene, for example for a health bar. X and Y of the RectTransform are added in reference pixels. It is hidden while the target is behind the camera.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Target` | none | Object to follow. It needs a Transform. |
+| `float Offset` | `0` | Metres above the target |
 
 ## UISurface
 
-Routes mesh triangle UV hits to a Texture Canvas.
+**Inherits**  [UIComponent](#uicomponent)
 
-`string Canvas`
+Sends the pointer from a mesh to a Texture Canvas. Put it on the object with the mesh, which needs texture coordinates.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Canvas` | none | Object of the Canvas |
 
 ## DistanceScaler
 
-Scales a world Canvas relative to camera distance.
+**Inherits**  [UIComponent](#uicomponent)
 
-`float Distance`
+Keeps a World Canvas the same size on the screen at any distance. Put it on the Canvas.
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `float Distance` | `10` | Distance to the camera in metres at which the Canvas has its normal size |
 
 ## ListView
 
-Virtualizes vertical or horizontal rows. Columns determines the number of cells per row or column.
+**Inherits**  [UIComponent](#uicomponent)
 
-Subscribe to `Action<UIEvent> OnBind`.
+Shows a long list with only as many objects as fit. It needs a [ScrollView](#scrollview) on the same object, which the preset includes. See [List binding](#list-binding).
 
-`string Prefab` | `int Count` | `float CellWidth` | `float CellHeight` | `int Columns` | `string Direction`
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `string Prefab` | none | Prefab for each cell, with only UI components and a RectTransform at the root. Empty: a Text. |
+| `int Count` | `0` | Number of entries, up to 10,000,000 |
+| `float CellWidth` | `120` | Width of a cell |
+| `float CellHeight` | `40` | Height of a cell |
+| `int Columns` | `1` | Cells in each row, or in each column of a horizontal list. Up to 256. |
+| `string Direction` | `Vertical` | `Vertical` or `Horizontal` |
+
+`event Action<UIEvent> OnBind`
+
+Runs when a cell must show another entry.
+
+## See also
+
+[Build a game interface](../Editor/Game-UI.md) · [GameObject](GameObject.md) · [C# behaviours](../Scripting/Behaviours.md)

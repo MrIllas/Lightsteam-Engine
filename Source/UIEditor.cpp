@@ -77,11 +77,8 @@ namespace UIEditor
 			((key == "up" || key == "down" || key == "left" || key == "right") && type != UI_SAFEAREA))
 			return NodeField(label, value);
 		using R = RESOURCE_TYPE;
-		static const std::map<std::string, R> resources = {
-			{"style", R::UI_STYLE},			{"texture", R::TEXTURE},  {"atlas", R::UI_ATLAS},
-			{"font", R::UI_FONT},			{"fallback", R::UI_FONT}, {"target", R::RENDER_TEXTURE},
-			{"animation", R::UI_ANIMATION}, {"prefab", R::PREFAB},	  {"material", R::MATERIAL}};
-		if (!resources.contains(key))
+		const auto kind = UI::AssetType(type, key);
+		if (kind == R::UNKNOWN)
 			return ImGui::InputText(label, &value);
 		auto* pool = ResourceProperties::Instance();
 		auto* selected = pool->Find<Resource>(value.c_str());
@@ -95,7 +92,7 @@ namespace UIEditor
 			}
 			for (auto& [id, r] : pool->resources)
 			{
-				if (!r || (r->GetType() != resources.at(key) && !(key == "texture" && r->GetType() == R::RENDER_TEXTURE)))
+				if (!r || (r->GetType() != kind && !(key == "texture" && r->GetType() == R::RENDER_TEXTURE)))
 					continue;
 				if (ImGui::Selectable((r->GetName() + "##" + id).c_str(), value == id))
 				{
@@ -195,19 +192,24 @@ namespace UIEditor
 						if (col)
 							ImGui::SameLine();
 						ImGui::PushID(row * 4 + col);
-						if (ImGui::Button(col == 3 ? "<>" : row == 3 ? "^v" : "+", {34, 30}))
+						const char* label = "+";
+						if (col == 3)
+							label = "<>";
+						else if (row == 3)
+							label = "^v";
+						if (ImGui::Button(label, {34, 30}))
 						{
 							for (auto n : selection)
 							{
-								auto& p = Part(n, type, true)->properties;
-								p["minX"] = col == 3 ? 0.f : col * .5f;
-								p["maxX"] = col == 3 ? 1.f : col * .5f;
-								p["minY"] = row == 3 ? 0.f : 1.f - row * .5f;
-								p["maxY"] = row == 3 ? 1.f : 1.f - row * .5f;
+								Json patch = {{"minX", col == 3 ? 0.f : col * .5f},
+											  {"maxX", col == 3 ? 1.f : col * .5f},
+											  {"minY", row == 3 ? 0.f : 1.f - row * .5f},
+											  {"maxY", row == 3 ? 1.f : 1.f - row * .5f}};
 								if (col == 3)
-									p["width"] = 0;
+									patch["width"] = 0.f;
 								if (row == 3)
-									p["height"] = 0;
+									patch["height"] = 0.f;
+								UI::Styles::Override(*Part(n, type, true), patch);
 							}
 							ImGui::CloseCurrentPopup();
 						}
@@ -290,45 +292,46 @@ namespace UIEditor
 			ImGui::Checkbox("Isolate", &isolate);
 		}
 	}
-	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size)
+	enum HANDLE
 	{
-		if (!active || !Graphics::Recording())
-			return false;
-		auto origin = ImGui::GetCursorScreenPos();
-		ImGui::InvisibleButton("##CanvasArea", size);
-		auto* selected = scene.GetSelectedGO();
-		auto* root = UI::CanvasOf(selected);
-		auto* list = ImGui::GetWindowDrawList();
-		auto& io = ImGui::GetIO();
-		if (!root)
-		{
-			auto find = [&](auto& self, GameObject* node) -> GameObject*
-			{
-				if (!node)
-					return nullptr;
-				if (Part(node, UI_CANVAS))
-					return node;
-				for (auto* c : node->children)
-					if (auto p = self(self, c))
-						return p;
-				return nullptr;
-			};
-			root = find(find, scene.root);
-		}
-		bool preview = !root && scene.root && scene.root->children.size() == 1 && Part(scene.root->children.front(), UI_RECTTRANSFORM);
-		if (preview)
-			root = scene.root;
-		if (!root)
-		{
-			list->AddText({origin.x + 16, origin.y + 16}, IM_COL32_WHITE, "Create a Canvas in the Hierarchy");
-			return true;
-		}
-		auto p = preview ? UI::Defaults(UI_CANVAS) : Part(root, UI_CANVAS, true)->properties;
-		int w = std::clamp(p.value("width", 1920), 1, 4096), h = std::clamp(p.value("height", 1080), 1, 4096);
-		if (preview)
-			ui.PreviewPrefab(root, w, h);
-		else
-			ui.Frame(scene.root, w, h, camera);
+		HANDLE_NONE = -1,
+		HANDLE_CORNERS = 4, // The first four handles are the corners.
+		HANDLE_PIVOT = HANDLE_CORNERS,
+		HANDLE_ANCHOR_MIN,
+		HANDLE_ANCHOR_MAX,
+		HANDLE_BODY
+	};
+	static std::pair<const char*, const char*> HandleFields(int handle)
+	{
+		if (handle == HANDLE_PIVOT)
+			return {"pivotX", "pivotY"};
+		if (handle == HANDLE_ANCHOR_MIN)
+			return {"minX", "minY"};
+		return {"maxX", "maxY"};
+	}
+	static GameObject* FindCanvas(GameObject* node)
+	{
+		if (!node || Part(node, UI_CANVAS))
+			return node;
+		for (auto* child : node->children)
+			if (auto* canvas = FindCanvas(child))
+				return canvas;
+		return nullptr;
+	}
+	static bool IsSnapping(bool snap)
+	{
+		return snap && !ImGui::GetIO().KeyShift;
+	}
+	ImVec2 SceneTool::View::ToScreen(float x, float y) const
+	{
+		return {origin.x + x * scale, origin.y + y * scale};
+	}
+	float2 SceneTool::View::ToCanvas(const ImVec2& point) const
+	{
+		return {(point.x - origin.x) / scale, (point.y - origin.y) / scale};
+	}
+	void SceneTool::DrawCanvases(ModuleUI& ui, GameObject* root, Camera& camera, int w, int h)
+	{
 		texture.Resize(w, h);
 		texture.Begin();
 		float clear[4] = {.012f, .018f, .03f, 1};
@@ -343,177 +346,228 @@ namespace UIEditor
 			canvas.settings["mode"] = mode;
 		}
 		texture.End();
-		bool hovered = ImGui::IsItemHovered();
-		float fit = .9f * std::min(size.x / w, size.y / h);
-		if (hovered)
+	}
+	void SceneTool::MoveView(const UI::Element* focused, const ImVec2& size, int w, int h, float fit)
+	{
+		auto& io = ImGui::GetIO();
+		zoom = std::clamp(zoom * powf(1.12f, io.MouseWheel), .05f, 40.f);
+		if (ImGui::IsMouseDown(ImGuiMouseButton_Middle))
 		{
-			zoom = std::clamp(zoom * powf(1.12f, io.MouseWheel), .05f, 40.f);
-			if (ImGui::IsMouseDown(2))
-			{
-				pan.x += io.MouseDelta.x;
-				pan.y += io.MouseDelta.y;
-			}
-			if (ImGui::IsKeyPressed(ImGuiKey_F))
-			{
-				zoom = 1;
-				pan = {};
-				if (selected)
-					if (auto item = ui.Lookup(selected->uuid))
-					{
-						auto b = item->box;
-						zoom = std::clamp(.65f * std::min(size.x / std::max(b.w, 1.f), size.y / std::max(b.h, 1.f)) / fit, .05f, 40.f);
-						pan = {(w * .5f - b.x - b.w * .5f) * fit * zoom, (h * .5f - b.y - b.h * .5f) * fit * zoom};
-					}
-			}
+			pan.x += io.MouseDelta.x;
+			pan.y += io.MouseDelta.y;
 		}
-		float z = fit * zoom;
-		ImVec2 a{origin.x + (size.x - w * z) * .5f + pan.x, origin.y + (size.y - h * z) * .5f + pan.y};
-		auto point = [&](float x, float y) { return ImVec2{a.x + x * z, a.y + y * z}; };
-		list->AddImage((ImTextureID)Graphics::UiTexture(texture.GetTexture()), a, point(float(w), float(h)), {0, 1}, {1, 0});
-		list->AddRect(a, point(float(w), float(h)), IM_COL32(144, 168, 200, 255));
-		bool click = hovered && ImGui::IsMouseClicked(0);
-		auto m = io.MousePos;
-		auto item = selected ? ui.Lookup(selected->uuid) : nullptr;
+		if (!ImGui::IsKeyPressed(ImGuiKey_F))
+			return;
+		zoom = 1;
+		pan = {};
+		if (!focused)
+			return;
+		const auto& box = focused->box;
+		const float fill = .65f * std::min(size.x / std::max(box.w, 1.f), size.y / std::max(box.h, 1.f));
+		zoom = std::clamp(fill / fit, .05f, 40.f);
+		pan = {(w * .5f - box.x - box.w * .5f) * fit * zoom, (h * .5f - box.y - box.h * .5f) * fit * zoom};
+	}
+	void SceneTool::BeginDrag(int handle, const UI::Element& item)
+	{
+		auto* transform = Part(item.node, UI_RECTTRANSFORM);
+		drag = handle;
+		target = item.id;
+		start = ImGui::GetMousePos();
+		original = transform->properties;
+		originalOverrides = transform->overrides;
+		originalBox = item.box;
+	}
+	// Draws the handles and returns the one under the mouse.
+	int SceneTool::DrawHandles(const UI::Element& item, const UI::Rect& area, const View& view) const
+	{
+		auto* list = ImGui::GetWindowDrawList();
+		const auto mouse = ImGui::GetMousePos();
+		const auto& properties = Part(item.node, UI_RECTTRANSFORM)->properties;
+		int hit = HANDLE_NONE;
+		for (int i = HANDLE_ANCHOR_MAX; i >= 0; --i)
+		{
+			const bool anchor = i > HANDLE_PIVOT;
+			const auto& box = anchor ? area : item.box;
+			float x = float(i % 2), y = float(i / 2);
+			if (i >= HANDLE_CORNERS)
+			{
+				const auto [fieldX, fieldY] = HandleFields(i);
+				x = properties.value(fieldX, anchor ? 0.f : .5f);
+				y = 1 - properties.value(fieldY, anchor ? 0.f : .5f);
+			}
+			const auto handle = view.ToScreen(box.x + box.w * x, box.y + box.h * y);
+			list->AddCircleFilled(handle, anchor ? 6.f : 4.f, anchor ? IM_COL32(255, 173, 68, 240) : IM_COL32_WHITE);
+			if (hypotf(handle.x - mouse.x, handle.y - mouse.y) <= 7)
+				hit = i;
+		}
+		return hit;
+	}
+	// The move that brings an edge or the center onto the nearest one of the parent or a sibling.
+	float SceneTool::Align(const ModuleUI& ui, const UI::Element& item, const UI::Rect& moved, const UI::Rect& area, const View& view,
+						   bool horizontal) const
+	{
+		float best = 5.f / view.scale, correction = 0, guide = 0;
+		bool matched = false;
+		auto compare = [&](const UI::Rect& other)
+		{
+			for (float t : {0.f, .5f, 1.f})
+				for (float u : {0.f, .5f, 1.f})
+				{
+					const float edge = horizontal ? moved.x + t * moved.w : moved.y + t * moved.h;
+					const float otherEdge = horizontal ? other.x + u * other.w : other.y + u * other.h;
+					if (fabsf(edge - otherEdge) >= best)
+						continue;
+					best = fabsf(edge - otherEdge);
+					correction = otherEdge - edge;
+					guide = otherEdge;
+					matched = true;
+				}
+		};
+		compare(area);
+		for (auto& canvas : ui.canvases)
+			for (auto& sibling : canvas.items)
+				if (sibling.node != item.node && sibling.node->parent == item.node->parent)
+					compare(sibling.box);
+		if (matched)
+		{
+			const auto from = horizontal ? view.ToScreen(guide, area.y) : view.ToScreen(area.x, guide);
+			const auto to = horizontal ? view.ToScreen(guide, area.y + area.h) : view.ToScreen(area.x + area.w, guide);
+			ImGui::GetWindowDrawList()->AddLine(from, to, IM_COL32(69, 229, 198, 250));
+		}
+		return correction / item.scale;
+	}
+	void SceneTool::Drag(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view)
+	{
+		const auto mouse = ImGui::GetMousePos();
+		auto* transform = Part(item.node, UI_RECTTRANSFORM);
+		auto& properties = transform->properties;
+		float dx = (mouse.x - start.x) / (view.scale * item.scale);
+		float dy = (start.y - mouse.y) / (view.scale * item.scale);
+		if (IsSnapping(snap))
+		{
+			dx = roundf(dx);
+			dy = roundf(dy);
+		}
+		auto move = [&](const char* key, float by)
+		{
+			properties[key] = original.value(key, 0.f) + by;
+			transform->overrides[key] = true;
+		};
+		if (drag == HANDLE_BODY)
+		{
+			if (IsSnapping(snap))
+			{
+				const UI::Rect moved{originalBox.x + dx * item.scale, originalBox.y - dy * item.scale, originalBox.w, originalBox.h};
+				dx += Align(ui, item, moved, area, view, true);
+				dy -= Align(ui, item, moved, area, view, false);
+			}
+			move("x", dx);
+			move("y", dy);
+		}
+		else if (drag < HANDLE_CORNERS)
+		{
+			const bool right = drag % 2, top = drag < 2;
+			const float pivotX = properties.value("pivotX", .5f), pivotY = properties.value("pivotY", .5f);
+			move("width", right ? dx : -dx);
+			move("height", top ? dy : -dy);
+			move("x", dx * (right ? pivotX : 1 - pivotX));
+			move("y", dy * (top ? pivotY : 1 - pivotY));
+		}
+		else
+		{
+			const auto& box = drag == HANDLE_PIVOT ? item.box : area;
+			const auto point = view.ToCanvas(mouse);
+			const auto [fieldX, fieldY] = HandleFields(drag);
+			properties[fieldX] = std::clamp((point.x - box.x) / std::max(1.f, box.w), 0.f, 1.f);
+			properties[fieldY] = std::clamp(1 - (point.y - box.y) / std::max(1.f, box.h), 0.f, 1.f);
+		}
+		if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+		{
+			properties = original;
+			transform->overrides = originalOverrides;
+			drag = HANDLE_NONE;
+		}
+	}
+	void SceneTool::EditSelected(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view, bool locked, bool click)
+	{
+		const auto low = view.ToScreen(item.box.x, item.box.y);
+		const auto high = view.ToScreen(item.box.x + item.box.w, item.box.y + item.box.h);
+		ImGui::GetWindowDrawList()->AddRect(low, high, IM_COL32(67, 192, 255, 255), 0.f, 2.f);
+		if (item.driven || locked)
+			return;
+		int handle = DrawHandles(item, area, view);
+		if (handle == HANDLE_NONE && ImGui::GetIO().KeyAlt && ImRect(low, high).Contains(ImGui::GetMousePos()))
+			handle = HANDLE_BODY;
+		if (click && handle != HANDLE_NONE)
+			BeginDrag(handle, item);
+		if (drag != HANDLE_NONE && target == item.id && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1))
+			Drag(ui, item, area, view);
+	}
+	void SceneTool::Pick(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view)
+	{
+		const auto point = view.ToCanvas(ImGui::GetMousePos());
+		GameObject* hit = root;
+		for (auto& canvas : ui.canvases)
+		{
+			if (canvas.root != root)
+				continue;
+			for (auto& item : canvas.items)
+				if (item.box.Contains(point.x, point.y) && item.clip.Contains(point.x, point.y) && !(scene.hidden && scene.hidden(item.node)))
+					hit = item.node;
+		}
+		scene.Select(hit, ImGui::GetIO().KeyCtrl);
+		auto* picked = ui.Lookup(hit->uuid);
+		if (picked && !picked->driven && !(scene.locked && scene.locked(hit)))
+			BeginDrag(HANDLE_BODY, *picked);
+	}
+	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size)
+	{
+		if (!active || !Graphics::Recording())
+			return false;
+		const auto origin = ImGui::GetCursorScreenPos();
+		ImGui::InvisibleButton("##CanvasArea", size);
+		const bool hovered = ImGui::IsItemHovered();
+		auto* selected = scene.GetSelectedGO();
+		auto* root = UI::CanvasOf(selected);
+		auto* list = ImGui::GetWindowDrawList();
+		if (!root)
+			root = FindCanvas(scene.root);
+		const bool preview =
+			!root && scene.root && scene.root->children.size() == 1 && Part(scene.root->children.front(), UI_RECTTRANSFORM);
+		if (preview)
+			root = scene.root;
+		if (!root)
+		{
+			list->AddText({origin.x + 16, origin.y + 16}, IM_COL32_WHITE, "Create a Canvas in the Hierarchy");
+			return true;
+		}
+		const auto settings = preview ? UI::Defaults(UI_CANVAS) : Part(root, UI_CANVAS, true)->properties;
+		const int w = std::clamp(settings.value("width", 1920), 1, 4096), h = std::clamp(settings.value("height", 1080), 1, 4096);
+		if (preview)
+			ui.PreviewPrefab(root, w, h);
+		else
+			ui.Frame(scene.root, w, h, camera);
+		DrawCanvases(ui, root, camera, w, h);
+		const auto* item = selected ? ui.Lookup(selected->uuid) : nullptr;
+		const float fit = .9f * std::min(size.x / w, size.y / h);
+		if (hovered)
+			MoveView(item, size, w, h, fit);
+		const float scale = fit * zoom;
+		const View view{{origin.x + (size.x - w * scale) * .5f + pan.x, origin.y + (size.y - h * scale) * .5f + pan.y}, scale};
+		const auto corner = view.ToScreen(float(w), float(h));
+		list->AddImage((ImTextureID)Graphics::UiTexture(texture.GetTexture()), view.origin, corner, {0, 1}, {1, 0});
+		list->AddRect(view.origin, corner, IM_COL32(144, 168, 200, 255));
+		const bool click = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 		if (item && Part(selected, UI_RECTTRANSFORM))
 		{
-			auto& props = Part(selected, UI_RECTTRANSFORM)->properties;
-			auto b = item->box;
-			auto lo = point(b.x, b.y), hi = point(b.x + b.w, b.y + b.h);
-			list->AddRect(lo, hi, IM_COL32(67, 192, 255, 255), 0.f, 2.f);
-			bool writable = !item->driven && !(scene.locked && scene.locked(selected));
-			auto parent = ui.Lookup(selected->parent->uuid);
-			auto pr = parent ? parent->box : UI::Rect{0, 0, float(w), float(h)};
-			for (int i = 6; i >= 0 && writable; --i)
-			{
-				auto handle = point(b.x + (i % 2) * b.w, b.y + ((i / 2) % 2) * b.h);
-				if (i == 4)
-					handle = point(b.x + b.w * props.value("pivotX", .5f), b.y + b.h * (1 - props.value("pivotY", .5f)));
-				if (i >= 5)
-					handle = point(pr.x + pr.w * props.value(i == 5 ? "minX" : "maxX", 0.f),
-								   pr.y + pr.h * (1 - props.value(i == 5 ? "minY" : "maxY", 0.f)));
-				list->AddCircleFilled(handle, i >= 5 ? 6.f : 4.f, i >= 5 ? IM_COL32(255, 173, 68, 240) : IM_COL32_WHITE);
-				if (click && hypotf(handle.x - m.x, handle.y - m.y) <= 7)
-					drag = i;
-			}
-			if (click && writable && drag == -1 && ImRect(lo, hi).Contains(m) && io.KeyAlt)
-				drag = 7;
-			if (click && drag != -1)
-			{
-				target = selected->uuid;
-				start = m;
-				original = props;
-				originalBox = b;
-				originalOverrides = Part(selected, UI_RECTTRANSFORM)->overrides;
-			}
-			if (drag != -1 && target == selected->uuid && writable && ImGui::IsMouseDragging(0, 1))
-			{
-				auto offset = [&](float delta)
-				{
-					float v = delta / (z * item->scale);
-					return snap && !io.KeyShift ? roundf(v) : v;
-				};
-				float dx = offset(m.x - start.x), dy = offset(start.y - m.y);
-				auto* transform = Part(selected, UI_RECTTRANSFORM);
-				auto move = [&](const char* k, float by)
-				{
-					props[k] = original.value(k, 0.f) + by;
-					transform->overrides[k] = true;
-				};
-				if (drag == 7)
-				{
-					if (snap && !io.KeyShift)
-					{
-						const UI::Rect moved{originalBox.x + dx * item->scale, originalBox.y - dy * item->scale, originalBox.w,
-											 originalBox.h};
-						auto align = [&](bool horizontal)
-						{
-							float best = 5.f / z, correction = 0, guide = 0;
-							bool matched = false;
-							auto compare = [&](UI::Rect other)
-							{
-								for (float t : {0.f, .5f, 1.f})
-									for (float u : {0.f, .5f, 1.f})
-									{
-										float edge = horizontal ? moved.x + t * moved.w : moved.y + t * moved.h;
-										float targetEdge = horizontal ? other.x + u * other.w : other.y + u * other.h;
-										if (fabsf(edge - targetEdge) >= best)
-											continue;
-										best = fabsf(edge - targetEdge);
-										correction = targetEdge - edge;
-										guide = targetEdge;
-										matched = true;
-									}
-							};
-							compare(pr);
-							for (auto& cv : ui.canvases)
-								for (auto& sibling : cv.items)
-									if (sibling.node != selected && sibling.node->parent == selected->parent)
-										compare(sibling.box);
-							if (matched)
-							{
-								auto from = horizontal ? point(guide, pr.y) : point(pr.x, guide);
-								auto to = horizontal ? point(guide, pr.y + pr.h) : point(pr.x + pr.w, guide);
-								list->AddLine(from, to, IM_COL32(69, 229, 198, 250));
-							}
-							return correction / item->scale;
-						};
-						dx += align(true);
-						dy -= align(false);
-					}
-					move("x", dx);
-					move("y", dy);
-				}
-				else if (drag < 4)
-				{
-					float px = props.value("pivotX", .5f), py = props.value("pivotY", .5f);
-					move("width", drag % 2 ? dx : -dx);
-					move("height", drag < 2 ? dy : -dy);
-					move("x", dx * (drag % 2 ? px : 1 - px));
-					move("y", dy * (drag < 2 ? py : 1 - py));
-				}
-				else
-				{
-					bool pivot = drag == 4;
-					auto ref = pivot ? b : pr;
-					props[pivot		  ? "pivotX"
-						  : drag == 5 ? "minX"
-									  : "maxX"] = std::clamp(((m.x - a.x) / z - ref.x) / std::max(1.f, ref.w), 0.f, 1.f);
-					props[pivot		  ? "pivotY"
-						  : drag == 5 ? "minY"
-									  : "maxY"] = std::clamp(1 - ((m.y - a.y) / z - ref.y) / std::max(1.f, ref.h), 0.f, 1.f);
-				}
-				if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-				{
-					props = original;
-					transform->overrides = originalOverrides;
-					drag = -1;
-				}
-			}
+			const auto* parent = ui.Lookup(selected->parent->uuid);
+			const auto area = parent ? parent->box : UI::Rect{0, 0, float(w), float(h)};
+			EditSelected(ui, *item, area, view, scene.locked && scene.locked(selected), click);
 		}
-		if (click && drag == -1)
-		{
-			GameObject* hit = root;
-			for (auto& canvas : ui.canvases)
-				if (canvas.root == root)
-					for (auto& it : canvas.items)
-					{
-						float x = (m.x - a.x) / z, y = (m.y - a.y) / z;
-						if (it.box.Contains(x, y) && it.clip.Contains(x, y) && !(scene.hidden && scene.hidden(it.node)))
-							hit = it.node;
-					}
-			scene.Select(hit, io.KeyCtrl);
-			if (auto picked = ui.Lookup(hit->uuid); picked && !picked->driven && !(scene.locked && scene.locked(hit)))
-			{
-				drag = 7;
-				target = hit->uuid;
-				start = m;
-				original = Part(hit, UI_RECTTRANSFORM)->properties;
-				originalBox = picked->box;
-				originalOverrides = Part(hit, UI_RECTTRANSFORM)->overrides;
-			}
-		}
-		if (!ImGui::IsMouseDown(0))
-			drag = -1;
+		if (click && drag == HANDLE_NONE)
+			Pick(ui, scene, root, view);
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+			drag = HANDLE_NONE;
 		return true;
 	}
 } // namespace UIEditor

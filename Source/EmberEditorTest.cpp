@@ -84,6 +84,17 @@ namespace
 			}
 			require(refused, "Unexpected Claude Code billing source accepted");
 		}
+		const auto models = ClaudeCode::ReadModels(Json::parse(R"json({"type":"control_response","response":{"subtype":"success","response":{"models":[
+			{"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default (recommended)","supportedEffortLevels":["low","high","unknown"]},
+			{"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus","supportedEffortLevels":["low","high"]},
+			{"value":"haiku","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku"},
+			{"value":"custom","displayName":"Custom model"},
+			{"value":"--settings","resolvedModel":"claude-opus-5-6"}]}}})json"));
+		require(models.size() == 4 && models.at("default").name == "Default (Opus 5.6)" && models.at("opus").name == "Opus 5.6" &&
+			models.at("haiku").name == "Haiku 4.5" && models.at("custom").name == "Custom model", "Claude Code models lost their versions");
+		require(models.at("default").efforts == std::vector<std::string>{"low", "high"} && models.at("haiku").effortUnsupported &&
+			models.at("default").listOrder < models.at("opus").listOrder, "Invalid Claude Code effort levels or order");
+		require(ClaudeCode::ReadModels(Json::parse(R"({"type":"system"})")).empty(), "Claude Code models read from another message");
 		request.feedback = "Correction";
 		request.attachments.push_back({"test.png", "image/png", "abc"});
 		auto line = ClaudeCode::Input(request);
@@ -1722,6 +1733,14 @@ void EmberEditorTest(Application& app, int frame)
 		auto button = run("create_node", {{"kind", "ui"}, {"preset", "Button"}, {"parent", canvas}, {"name", "Start"}}).at("id");
 		auto fields = run("ui", {{"node", button}, {"component", "RectTransform"}, {"properties", {{"width", 275}}}});
 		check(fields.at("width") == 275, "Ember failed to configure UI node");
+		auto style = [&](const std::string& value)
+		{
+			return J{{"node", canvas}, {"component", "Canvas"}, {"properties", {{"style", value}}}};
+		};
+		const auto sheetId = run("ui", style(sheet)).at("style").get<std::string>();
+		check(sheetId != sheet && ResourceProperties::Instance()->Find<Resource>(sheetId.c_str()), "Ember saved a stylesheet path instead of its ID");
+		check(run("ui", style(sheetId)).at("style") == sheetId, "Ember rejected a stylesheet ID");
+		check(refuses("ui", style("Assets/Tests/Missing.lssui")) && refuses("ui", style(plain)), "Ember accepted an invalid stylesheet");
 		const std::string path = "Assets/Tests/Start.prefab";
 		auto create = command("create_ui_prefab", {{"node", button}, {"path", path}});
 		check(!create.approval.empty(), "Missing UI prefab approval");

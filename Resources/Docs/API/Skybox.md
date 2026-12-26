@@ -26,8 +26,14 @@ public class Daylight : Behaviour
 }
 ```
 
-A missing sky or face falls back to [Camera.BackgroundColor](Camera.md#clearflags).
+A missing sky or face falls back to [Camera.BackgroundColor](Camera.md#backgroundcolor).
 
 ## Find
 
-`static Skybox Find(string id)` returns the registered Skybox with this UUID or null. Include dynamically chosen assets in the build.
+`static Skybox Find(string id)`
+
+Returns the registered Skybox with this [ID](Resource.md#id) or null. Include dynamically chosen assets in the build.
+
+## See also
+
+[Camera](Camera.md#skybox) · [CameraClearFlags](CameraClearFlags.md) · [Skyboxes in the editor](../Editor/Game.md#skyboxes)

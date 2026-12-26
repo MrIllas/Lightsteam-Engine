@@ -7,6 +7,7 @@
 #include "ComponentJoints.h"
 #include "ComponentLight.h"
 #include "ComponentRigidbody.h"
+#include "ComponentUI.h"
 #include "GameObject.h"
 #include "Prefabs.h"
 #include "LSUUID.h"
@@ -260,27 +261,10 @@ std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_jso
 			for (auto& c : data.data["Components"])
 			{
 				c["UUID"] = c.contains("UUID") ? fresh.at(c.at("UUID")) : LS_UUID::Generate();
-				if (c.contains("UI"))
+				UI::ForEachReference(c, [&](auto& reference)
 				{
-					auto& properties = c.at("UI");
-					auto reference = [&](auto& ref)
-					{
-						if (ref.is_string() && fresh.contains(ref))
-							ref = fresh.at(ref);
-					};
-					for (auto key : {"camera", "canvas", "group", "up", "down", "left", "right"})
-					{
-						if (properties.contains(key))
-							reference(properties.at(key));
-					}
-					if (c.at("Type") == UI_WORLDANCHOR && properties.contains("target"))
-						reference(properties.at("target"));
-					if (properties.contains("events"))
-					{
-						for (auto& binding : properties.at("events"))
-							reference(binding.at("target"));
-					}
-				}
+					if (reference.is_string() && fresh.contains(reference)) reference = fresh.at(reference);
+				});
 				if (!c.contains("Entries")) continue;
 				for (auto& e : c["Entries"])
 				{

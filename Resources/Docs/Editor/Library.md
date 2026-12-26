@@ -18,7 +18,9 @@ Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to
 
 ## Creating assets
 
-Right-click a folder or an empty area and choose **New**: Folder, Behaviour, Material, Shader, Markdown, Text File or JSON File. To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
+Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).
+
+To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
 
 **Packages** holds the built-in primitives and is read-only.
 

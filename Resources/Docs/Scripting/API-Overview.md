@@ -1,6 +1,6 @@
 # C# API overview
 
-Every type of the `Lightsteam` namespace, by subject. Start a script with `using Lightsteam;`. The **API** tab of the [Code Editor](../Editor/Code-Editor.md#results) lists the same types.
+Every type of the C# API, by subject. Start a script with `using Lightsteam;`, and add `using Lightsteam.UI;` for menus. The **API** tab of the [Code Editor](../Editor/Code-Editor.md#results) lists the same types.
 
 ## Objects and components
 
@@ -14,7 +14,18 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 
 ## Game UI
 
-Use the [Canvas editor](../Editor/Game-UI.md) or create a node with [Interface.Create](../API/Interface.md). UI classes live in `Lightsteam.UI`.
+These types are in the `Lightsteam.UI` namespace. [Build a game interface](../Editor/Game-UI.md) explains the editor side.
+
+| Type | Purpose |
+| --- | --- |
+| [Interface](../API/Interface.md#interface) | Create UI objects from a script |
+| [UIComponent](../API/Interface.md#uicomponent), [Selectable](../API/Interface.md#selectable), [UIEvent](../API/Interface.md#uievent) | Members and events that UI components share |
+| [Canvas](../API/Interface.md#canvas), [CanvasScaler](../API/Interface.md#canvasscaler), [RectTransform](../API/Interface.md#recttransform), [CanvasGroup](../API/Interface.md#canvasgroup), [SafeArea](../API/Interface.md#safearea) | The surface of an interface, and positions on it |
+| [Text](../API/Interface.md#text), [Image](../API/Interface.md#image), [Shape](../API/Interface.md#shape), [ProgressBar](../API/Interface.md#progressbar), [Tooltip](../API/Interface.md#tooltip) | What the player sees |
+| [Outline](../API/Interface.md#outline), [Shadow](../API/Interface.md#shadow), [Gradient](../API/Interface.md#gradient), [Mask](../API/Interface.md#mask), [RectMask](../API/Interface.md#rectmask) | Effects and clipping |
+| [Button](../API/Interface.md#button), [Toggle](../API/Interface.md#toggle), [ToggleGroup](../API/Interface.md#togglegroup), [Slider](../API/Interface.md#slider), [Scrollbar](../API/Interface.md#scrollbar), [Dropdown](../API/Interface.md#dropdown), [InputField](../API/Interface.md#inputfield), [Draggable](../API/Interface.md#draggable), [DropTarget](../API/Interface.md#droptarget) | What the player uses |
+| [LayoutGroup](../API/Interface.md#layoutgroup), [GridLayoutGroup](../API/Interface.md#gridlayoutgroup), [LayoutElement](../API/Interface.md#layoutelement), [ContentSizeFitter](../API/Interface.md#contentsizefitter), [AspectRatioFitter](../API/Interface.md#aspectratiofitter), [ScrollView](../API/Interface.md#scrollview), [ListView](../API/Interface.md#listview) | Automatic layout and lists |
+| [Billboard](../API/Interface.md#billboard), [DistanceScaler](../API/Interface.md#distancescaler), [WorldAnchor](../API/Interface.md#worldanchor), [UISurface](../API/Interface.md#uisurface) | Interfaces in the 3D world |
 
 ## Game, scene and input
 
@@ -45,6 +56,7 @@ Use the [Canvas editor](../Editor/Game-UI.md) or create a node with [Interface.C
 | Type | Purpose |
 | --- | --- |
 | [Camera](../API/Camera.md) | Projection, layers, viewports, stacking and screen coordinates |
+| [CameraProjection](../API/CameraProjection.md), [CameraAspect](../API/CameraAspect.md), [CameraClearFlags](../API/CameraClearFlags.md), [CameraRenderMode](../API/CameraRenderMode.md) | Camera options |
 | [RenderTexture](../API/RenderTexture.md), [Skybox](../API/Skybox.md) | Camera feeds and backgrounds |
 | [MeshRenderer](../API/MeshRenderer.md) | Mesh and material of an object |
 | [Light](../API/Light.md), [LightType](../API/LightType.md), [RenderSettings](../API/RenderSettings.md) | Lamps and ambient light |
@@ -54,7 +66,7 @@ Use the [Canvas editor](../Editor/Game-UI.md) or create a node with [Interface.C
 
 ## Assets
 
-[Resource](../API/Resource.md) is the base class of [Mesh](../API/Mesh.md), [Texture](../API/Texture.md), [Skybox](../API/Skybox.md), [Material](../API/Material.md), [Shader](../API/Shader.md) and [Prefab](../API/Prefab.md).
+[Resource](../API/Resource.md) is the base class of [Mesh](../API/Mesh.md), [Texture](../API/Texture.md), [Skybox](../API/Skybox.md), [Material](../API/Material.md), [Shader](../API/Shader.md) and [Prefab](../API/Prefab.md). A [RenderTexture](../API/RenderTexture.md) is a Texture.
 
 ## Math
 

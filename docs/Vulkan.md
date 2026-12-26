@@ -5,6 +5,8 @@ How the Vulkan renderer works. To write shaders, read [Shaders](../Resources/Doc
 | File | Role |
 | --- | --- |
 | `ModuleRenderer3D` | Collects meshes and lights, and draws each camera |
+| `CameraRendering.cpp` | Camera stacks, skyboxes and Render Textures |
+| `UIRenderer` | Draws the game UI |
 | `Graphics` | Vulkan device, resources, pipelines and frames |
 | `Presentation` | Swapchains of the main window and separate editor windows |
 | `ShaderCompiler`, `ShaderFormat` | HLSL to SPIR-V, and the `.lssbin` file |
@@ -16,13 +18,19 @@ Call the renderer on the engine thread only.
 
 The device needs Vulkan 1.3 with dynamic rendering, RGBA8 images in UNORM and sRGB with linear filtering and blending, and a D32 float depth buffer. One queue must support graphics and presentation. The window needs at least two images in RGBA8 or BGRA8. The player also needs blit support.
 
-## Drawing a view
+## Drawing a frame
+
+`ModuleRenderer3D::PostUpdate` draws in this order:
 
 1. Collect the active meshes and the lights, up to 32.
-2. Remove the meshes outside the camera frustum.
-3. Draw opaque meshes.
-4. Draw blended meshes from far to near, by the center of their bounds.
-5. Draw gizmos.
+2. Texture canvases of the game UI.
+3. The Scene view of the editor, with its gizmos.
+4. Render Textures that need an update. Cameras that see each other's images publish them together, so all of them sample the previous ones.
+5. The screen cameras, ordered by depth.
+6. Game gizmos, with the main camera.
+7. The other canvases, with Overlay last.
+
+Each camera clears its viewport, draws its skybox and removes the meshes outside its layers and frustum. It draws opaque meshes first, then blended meshes from far to near by the center of their bounds.
 
 Lighting and blending are linear. The camera image is RGBA8 and converts to sRGB on writing. Color textures are read as sRGB, data textures as they are. There are no shadows.
 
@@ -38,7 +46,7 @@ In the editor, ImGui shows the camera image in a panel. The player copies it str
 
 A `.lssbin` file has the marker `LSV1` followed by CBOR data with the SPIR-V code, properties and render state. When you change this layout, raise the `contract` number in `Shader.cpp` so that old files are compiled again.
 
-`Lit`, `Unlit`, `Error` and `Gizmos` are part of every exported game. `Grid`, `Selection`, `Outline` and `Debug` exist only in the editor.
+`Lit`, `Unlit`, `Error`, `Gizmos`, `Skybox` and `UI` are part of every exported game. `Grid`, `Selection`, `Outline` and `Debug` exist only in the editor.
 
 If a shader fails to compile, the last working version stays in use. Without one, objects use the magenta error shader.
 

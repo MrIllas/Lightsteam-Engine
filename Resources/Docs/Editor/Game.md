@@ -1,6 +1,6 @@
 # Game
 
-**View > Scene & Game > Game** shows the combined screen output. Select a camera and check **Main Camera** in its Inspector or use **Configuration > Diagnostics > Game**. A build scene requires one active main camera. Changing the main camera during Play lasts until Stop.
+**View > Scene & Game > Game** shows the combined screen output. Select a camera and check **Main Camera** in its Inspector or use **Configuration > Diagnostics > Game**. A build scene requires one active main camera, unless it only shows an **Overlay** [Canvas](Game-UI.md#choose-a-canvas). Changing the main camera during Play lasts until Stop.
 
 ## Cameras
 

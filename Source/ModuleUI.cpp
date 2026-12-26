@@ -7,20 +7,23 @@
 #include "Renderer.h"
 #include "SceneFormat.h"
 #include "ComponentCamera.h"
+#include "ComponentMeshRenderer.h"
 #include "ComponentTransform.h"
 #include "ModuleScene.h"
 #include "ModuleInput.h"
 #include "ModuleCamera3D.h"
 #include "ScriptRuntime.h"
 #include "GameTime.h"
+#include "Material.h"
+#include "MeshQueries.h"
 #include "PlayerAPI.h"
 #include "NativeWindow/NativeWindowProperties.h"
 #include <chrono>
 #include <sstream>
 
+using UI::Json;
 using UI::Part;
 
-using UI::Json;
 ModuleUI::ModuleUI(Application* application) : Module(application, true)
 {
 	name = "UI";
@@ -55,10 +58,6 @@ bool ModuleUI::HasOverlay(GameObject* n) const
 			return true;
 	return false;
 }
-static Json Properties(ComponentUI* c)
-{
-	return c->properties;
-}
 static UI::Rect Anchored(UI::Rect parent, const Json& p, float scale)
 {
 	float l = p.value("minX", .5f), b = p.value("minY", .5f), r = p.value("maxX", .5f), t = p.value("maxY", .5f);
@@ -88,241 +87,497 @@ static std::string Option(const Json& p)
 			return s;
 	return {};
 }
-void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::Rect clip, float scale, float alpha, bool input,
-					  std::vector<std::string>& sources, float angle)
+static bool Arranged(GameObject* node)
 {
-	if (auto group = Part(node, UI_CANVASGROUP))
+	auto* element = Part(node, UI_LAYOUTELEMENT);
+	return !element || !element->properties.value("ignore", false);
+}
+static bool Shown(GameObject* node)
+{
+	auto* rect = Part(node, UI_RECTTRANSFORM);
+	return node->active && rect && rect->properties.value("visible", true) && !Part(node, UI_CANVAS, true);
+}
+static ComponentUI* LayoutOf(GameObject* node)
+{
+	auto* group = Part(node, UI_LAYOUTGROUP);
+	return group ? group : Part(node, UI_GRIDLAYOUTGROUP);
+}
+std::vector<UI::Cell> ModuleUI::ArrangeChildren(UI::Canvas& canvas, GameObject* node, UI::Rect rect, float scale,
+	std::vector<std::string>& sources)
+{
+	std::vector<UI::Cell> cells;
+	auto* layout = LayoutOf(node);
+	if (!layout)
 	{
-		if (group->properties.value("modal", false))
+		return cells;
+	}
+	for (auto* child : node->children)
+	{
+		if (!Shown(child) || !Arranged(child))
+		{
+			continue;
+		}
+		auto settings = Part(child, UI_RECTTRANSFORM)->properties;
+		sources.push_back(settings.value("style", ""));
+		const auto styled = styles.Resolve(child, sources, int(canvas.area.w), "normal");
+		sources.pop_back();
+		for (auto key : {"width", "height"})
+		{
+			if (styled.contains(key))
+			{
+				settings[key] = styled[key];
+			}
+		}
+		UI::Cell cell{Anchored(rect, settings, scale)};
+		if (auto* element = Part(child, UI_LAYOUTELEMENT))
+		{
+			auto& p = element->properties;
+			cell.growX = p.value("growWidth", false);
+			cell.growY = p.value("growHeight", false);
+			cell.minW = p.value("minWidth", 0.f) * scale;
+			cell.minH = p.value("minHeight", 0.f) * scale;
+			cell.maxW = p.value("maxWidth", 0.f) * scale;
+			cell.maxH = p.value("maxHeight", 0.f) * scale;
+		}
+		cells.push_back(cell);
+	}
+	auto settings = layout->properties;
+	if (!canvas.items.empty() && canvas.items.back().node == node)
+	{
+		for (auto key : {"padding", "spacing"})
+		{
+			if (canvas.items.back().style.contains(key))
+			{
+				settings[key] = canvas.items.back().style[key];
+			}
+		}
+	}
+	clay.ArrangeGroup(node->uuid, rect, settings, scale, cells);
+	return cells;
+}
+const char* ModuleUI::ControlState(GameObject* node, const ComponentUI& control) const
+{
+	if (!control.properties.value("interactable", true))
+	{
+		return "disabled";
+	}
+	if (pressed == node->uuid)
+	{
+		return "pressed";
+	}
+	if (hover == node->uuid)
+	{
+		return "hover";
+	}
+	if (focus == node->uuid)
+	{
+		return "focused";
+	}
+	return control.properties.value("checked", false) ? "selected" : "normal";
+}
+Json ModuleUI::ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::string& state, const std::vector<std::string>& sources)
+{
+	auto style = styles.Resolve(node, sources, int(canvas.area.w), state);
+	auto* control = Control(node);
+	if (!control)
+	{
+		styles.Animate(node, style, state, 0);
+		return style;
+	}
+	const auto tint = control->properties.value(state, "");
+	if (!style.contains("background") && !tint.empty())
+	{
+		style["background"] = tint;
+	}
+	auto* base = Part(node, UI_IMAGE);
+	if (!base)
+	{
+		base = Part(node, UI_SHAPE);
+	}
+	// Fades between states need a color to start from.
+	if (!style.contains("background") && base)
+	{
+		const auto color = base->properties.value("color", "");
+		const char* fallback = base->properties.value("texture", "").empty() ? "#314962" : "#ffffff";
+		style["background"] = color.empty() ? fallback : color;
+	}
+	styles.Animate(node, style, state, control->properties.value("fade", 0.f));
+	return style;
+}
+void ModuleUI::FitContent(GameObject* node, const Json& style, float scale, UI::Rect& box)
+{
+	auto* fitter = Part(node, UI_CONTENTSIZEFITTER);
+	auto* text = Part(node, UI_TEXT);
+	if (fitter && text)
+	{
+		const bool horizontal = fitter->properties.value("horizontal", true);
+		auto settings = text->properties;
+		if (style.contains("fontSize"))
+		{
+			settings["fontSize"] = style["fontSize"];
+		}
+		const bool wraps = !horizontal && settings.value("wrap", true);
+		const auto size = renderer.Measure(settings, scale, wraps ? box.w : 0);
+		if (horizontal)
+		{
+			box.w = size.x;
+		}
+		if (fitter->properties.value("vertical", true))
+		{
+			box.h = size.y;
+		}
+	}
+	if (auto* aspect = Part(node, UI_ASPECTRATIOFITTER))
+	{
+		const float ratio = std::max(.001f, aspect->properties.value("ratio", 1.f));
+		if (aspect->properties.value("fitWidth", true))
+		{
+			box.h = box.w / ratio;
+		}
+		else
+		{
+			box.w = box.h * ratio;
+		}
+	}
+}
+// Shows the text of an Input Field with its caret or selection.
+void ModuleUI::DescribeField(GameObject* node, Json& style) const
+{
+	auto& field = Part(node, UI_INPUTFIELD)->properties;
+	const auto content = field.value("content", "");
+	const bool password = field.value("password", false);
+	auto value = content;
+	if (password)
+	{
+		value.assign(SDL_utf8strlen(content.c_str()), '*');
+	}
+	if (editing == node->uuid && focus == editing)
+	{
+		size_t start = std::min(caret, selection), end = std::max(caret, selection);
+		if (password)
+		{
+			start = SDL_utf8strnlen(content.c_str(), std::min(start, content.size()));
+			end = SDL_utf8strnlen(content.c_str(), std::min(end, content.size()));
+		}
+		if (start != end && end <= value.size())
+		{
+			value.insert(end, "]");
+			value.insert(start, "[");
+		}
+		else if (start <= value.size() && fmod(GameTime::GetElapsed(), 1.) < .6)
+		{
+			value.insert(start, "|");
+		}
+	}
+	style["content"] = value.empty() ? field.value("placeholder", "") : value;
+	style["literal"] = true;
+}
+// The Fill and Handle children of a bar follow its value.
+static void FollowValue(GameObject* bar, GameObject* part, float scale, UI::Rect& box)
+{
+	const bool handle = part->name == "Handle";
+	if (!handle && part->name != "Fill")
+	{
+		return;
+	}
+	for (auto type : {UI_SLIDER, UI_PROGRESSBAR, UI_SCROLLBAR})
+	{
+		auto* component = Part(bar, type);
+		if (!component)
+		{
+			continue;
+		}
+		auto& p = component->properties;
+		const float low = p.value("minimum", 0.f), high = p.value("maximum", 1.f);
+		const float fraction = std::clamp((p.value("value", 0.f) - low) / std::max(.00001f, high - low), 0.f, 1.f);
+		const float size = 12 * scale;
+		if (p.value("direction", "") == "Vertical")
+		{
+			box.y += box.h * (1 - fraction) - (handle ? size * .5f : 0);
+			box.h = handle ? size : box.h * fraction;
+		}
+		else if (handle)
+		{
+			box.x += box.w * fraction - size * .5f;
+			box.w = size;
+		}
+		else
+		{
+			box.w *= fraction;
+		}
+	}
+}
+// False when the target is behind the camera.
+static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, const Json& rect, float scale, UI::Rect& box)
+{
+	auto* target = Scripts::Find(SceneProperties::Instance()->root, anchor.properties.value("target", ""));
+	auto* transform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	if (!transform)
+	{
+		return true;
+	}
+	auto position = transform->GetWorldMatrix().Transposed().TranslatePart();
+	position.y += anchor.properties.value("offset", 0.f);
+	const auto projected = CameraProperties::Instance()->gameView.frustum.ViewProjMatrix().Mul(float4(position, 1));
+	if (projected.w <= .0001f)
+	{
+		return false;
+	}
+	const float x = .5f + .5f * projected.x / projected.w, y = .5f - .5f * projected.y / projected.w;
+	box.x = canvas.area.x + canvas.area.w * x - box.w * .5f + rect.value("x", 0.f) * scale;
+	box.y = canvas.area.y + canvas.area.h * y - box.h * .5f - rect.value("y", 0.f) * scale;
+	return true;
+}
+void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::Rect clip, float scale, float alpha, bool input,
+	std::vector<std::string>& sources, float angle)
+{
+	if (auto* group = Part(node, UI_CANVASGROUP))
+	{
+		auto& p = group->properties;
+		if (p.value("modal", false))
 		{
 			canvas.settings["modal"] = true;
 			for (auto& item : canvas.items)
+			{
 				if (item.node != node)
+				{
 					item.input = false;
+				}
+			}
 		}
-		auto& p = group->properties;
 		alpha *= p.value("opacity", 1.f);
 		input = input && p.value("interactable", true) && p.value("blocksInput", true);
 	}
-	if (auto mask = Part(node, UI_RECTMASK))
+	if (auto* mask = Part(node, UI_RECTMASK))
 	{
-		float pad = mask->properties.value("padding", 0.f) * scale;
-		clip = clip.Intersect({rect.x + pad, rect.y + pad, rect.w - 2 * pad, rect.h - 2 * pad});
+		const float padding = mask->properties.value("padding", 0.f) * scale;
+		clip = clip.Intersect({rect.x + padding, rect.y + padding, rect.w - 2 * padding, rect.h - 2 * padding});
 	}
-	if (auto safe = Part(node, UI_SAFEAREA))
+	if (auto* safe = Part(node, UI_SAFEAREA))
 	{
 		auto& p = safe->properties;
-		float x = p.value("left", 0.f) * scale, y = p.value("top", 0.f) * scale;
+		const float x = p.value("left", 0.f) * scale, y = p.value("top", 0.f) * scale;
 		rect = {rect.x + x, rect.y + y, rect.w - x - p.value("right", 0.f) * scale, rect.h - y - p.value("bottom", 0.f) * scale};
 	}
 	if (!previewOnly && Part(node, UI_LISTVIEW) && !GameTime::IsStopped())
-		BindList(node, rect, scale);
-	auto layout = Part(node, UI_LAYOUTGROUP);
-	if (!layout)
-		layout = Part(node, UI_GRIDLAYOUTGROUP);
-	std::vector<UI::Cell> cells;
-	if (layout)
 	{
-		for (auto* child : node->children)
-		{
-			auto t = Part(child, UI_RECTTRANSFORM);
-			auto le = Part(child, UI_LAYOUTELEMENT);
-			if (!child->active || !t || !t->properties.value("visible", true) || Part(child, UI_CANVAS, true) ||
-				(le && le->properties.value("ignore", false)))
-				continue;
-			auto settings = Properties(t);
-			sources.push_back(settings.value("style", ""));
-			auto styled = styles.Resolve(child, sources, int(canvas.area.w), "normal");
-			sources.pop_back();
-			for (auto key : {"width", "height"})
-				if (styled.contains(key))
-					settings[key] = styled[key];
-			auto b = Anchored(rect, settings, scale);
-			UI::Cell cell{b};
-			if (le)
-			{
-				auto& p = le->properties;
-				cell.growX = p.value("growWidth", false);
-				cell.growY = p.value("growHeight", false);
-				cell.minW = p.value("minWidth", 0.f) * scale;
-				cell.minH = p.value("minHeight", 0.f) * scale;
-				cell.maxW = p.value("maxWidth", 0.f) * scale;
-				cell.maxH = p.value("maxHeight", 0.f) * scale;
-			}
-			cells.push_back(cell);
-		}
-		auto p = Properties(layout);
-		if (!canvas.items.empty() && canvas.items.back().node == node)
-			for (auto k : {"padding", "spacing"})
-				if (canvas.items.back().style.contains(k))
-					p[k] = canvas.items.back().style[k];
-		clay.ArrangeGroup(node->uuid, rect, p, scale, cells);
+		BindList(node, rect, scale);
 	}
+	const auto cells = ArrangeChildren(canvas, node, rect, scale, sources);
 	size_t index = 0;
 	for (auto* child : node->children)
 	{
-		if (!child->active || Part(child, UI_CANVAS, true))
-			continue;
-		auto t = Part(child, UI_RECTTRANSFORM);
-		if (!t || !t->properties.value("visible", true))
-			continue;
-		auto p = Properties(t);
-		auto le = Part(child, UI_LAYOUTELEMENT);
-		bool driven = layout && (!le || !le->properties.value("ignore", false));
-		auto control = Control(child);
-		std::string state;
-		if (control)
+		if (!Shown(child))
 		{
-			state = !control->properties.value("interactable", true) ? "disabled"
-					: pressed == child->uuid						 ? "pressed"
-					: hover == child->uuid							 ? "hover"
-					: focus == child->uuid							 ? "focused"
-					: control->properties.value("checked", false)	 ? "selected"
-																	 : "normal";
+			continue;
 		}
+		auto p = Part(child, UI_RECTTRANSFORM)->properties;
+		const bool driven = LayoutOf(node) && Arranged(child);
+		auto* control = Control(child);
+		const std::string state = control ? ControlState(child, *control) : "";
 		sources.push_back(p.value("style", ""));
-		auto style = styles.Resolve(child, sources, int(canvas.area.w), state);
-		if (control && !style.contains("background"))
+		auto style = ResolveStyle(canvas, child, state, sources);
+		for (auto key : {"width", "height", "x", "y", "rotation"})
 		{
-			auto tint = control->properties.value(state, "");
-			if (!tint.empty())
-				style["background"] = tint;
+			if (style.contains(key))
+			{
+				p[key] = style[key];
+			}
 		}
-		if (control && !style.contains("background"))
-		{
-			auto* base = Part(child, UI_IMAGE);
-			if (!base)
-				base = Part(child, UI_SHAPE);
-			if (base)
-				style["background"] = base->properties.value("color", "").empty()
-										  ? (base->properties.value("texture", "").empty() ? "#314962" : "#ffffff")
-										  : base->properties.value("color", "");
-		}
-		styles.Animate(child, style, state, control ? control->properties.value("fade", 0.f) : 0.f);
-		for (auto k : {"width", "height", "x", "y", "rotation"})
-			if (style.contains(k))
-				p[k] = style[k];
 		if (style.contains("scale"))
+		{
 			p["scaleX"] = p["scaleY"] = style["scale"];
-		UI::Rect box = driven ? cells.at(index++).rect : Anchored(rect, p, scale);
-		if (auto fit = Part(child, UI_CONTENTSIZEFITTER); fit && Part(child, UI_TEXT))
-		{
-			auto size = renderer.Measure(Part(child, UI_TEXT)->properties, scale);
-			if (fit->properties.value("horizontal", true))
-				box.w = size.x;
-			if (fit->properties.value("vertical", true))
-				box.h = size.y;
 		}
-		if (auto aspect = Part(child, UI_ASPECTRATIOFITTER))
+		auto box = driven ? cells.at(index++).rect : Anchored(rect, p, scale);
+		FitContent(child, style, scale, box);
+		if (auto* scroll = Part(node, UI_SCROLLVIEW))
 		{
-			float ratio = std::max(.001f, aspect->properties.value("ratio", 1.f));
-			if (aspect->properties.value("fitWidth", true))
-				box.h = box.w / ratio;
-			else
-				box.w = box.h * ratio;
-		}
-		if (auto scroll = Part(node, UI_SCROLLVIEW))
-		{
-			float d = scale * scroll->properties.value("offset", 0.f);
-			if (scroll->properties.value("direction", "") == "Vertical")
-				box.y -= d;
-			else
-				box.x -= d;
-		}
-		if (child->name == "Label")
-		{
-			if (auto field = Part(node, UI_INPUTFIELD))
+			const float offset = scale * scroll->properties.value("offset", 0.f);
+			const bool vertical = scroll->properties.value("direction", "") == "Vertical";
+			if (vertical)
 			{
-				auto& f = field->properties;
-				std::string value = f.value("content", "");
-				if (f.value("password", false))
-					value.assign(SDL_utf8strlen(value.c_str()), '*');
-				if (editing == node->uuid && focus == editing)
-				{
-					size_t start = std::min(caret, selection), end = std::max(caret, selection);
-					if (f.value("password", false))
-					{
-						auto raw = f.value("content", "");
-						start = SDL_utf8strnlen(raw.c_str(), std::min(start, raw.size()));
-						end = SDL_utf8strnlen(raw.c_str(), std::min(end, raw.size()));
-					}
-					if (start != end && end <= value.size())
-					{
-						value.insert(end, "]");
-						value.insert(start, "[");
-					}
-					else if (start <= value.size() && fmod(GameTime::GetElapsed(), 1.) < .6)
-						value.insert(start, "|");
-				}
-				style["content"] = value.empty() ? f.value("placeholder", "") : value;
-				style["literal"] = true;
+				box.y -= offset;
 			}
-			if (auto dropdown = Part(node, UI_DROPDOWN))
-				style["content"] = Option(dropdown->properties);
-		}
-		if (child->name == "Fill" || child->name == "Handle")
-		{
-			for (auto type : {UI_SLIDER, UI_PROGRESSBAR, UI_SCROLLBAR})
-				if (auto bar = Part(node, type))
-				{
-					auto& v = bar->properties;
-					float low = v.value("minimum", 0.f), high = v.value("maximum", 1.f);
-					float frac = std::clamp((v.value("value", 0.f) - low) / std::max(.00001f, high - low), 0.f, 1.f);
-					bool handle = child->name == "Handle";
-					if (v.value("direction", "") == "Vertical")
-					{
-						box.y += box.h * (1 - frac) - (handle ? 6 * scale : 0);
-						box.h = handle ? 12 * scale : box.h * frac;
-					}
-					else if (handle)
-					{
-						box.x += box.w * frac - 6 * scale;
-						box.w = 12 * scale;
-					}
-					else
-						box.w *= frac;
-				}
-		}
-		if (auto* anchor = Part(child, UI_WORLDANCHOR))
-		{
-			auto* target = Scripts::Find(SceneProperties::Instance()->root, anchor->properties.value("target", ""));
-			auto* transform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-			if (transform)
+			else
 			{
-				auto pos = transform->GetWorldMatrix().Transposed().TranslatePart();
-				pos.y += anchor->properties.value("offset", 0.f);
-				auto projected = CameraProperties::Instance()->gameView.frustum.ViewProjMatrix().Mul(float4(pos, 1));
-				if (projected.w <= .0001f)
-				{
-					sources.pop_back();
-					continue;
-				}
-				box.x =
-					canvas.area.x + canvas.area.w * (.5f + .5f * projected.x / projected.w) - box.w * .5f + p.value("x", 0.f) * scale;
-				box.y =
-					canvas.area.y + canvas.area.h * (.5f - .5f * projected.y / projected.w) - box.h * .5f - p.value("y", 0.f) * scale;
+				box.x -= offset;
 			}
 		}
-		bool show = child->name != "Checkmark" || !Part(node, UI_TOGGLE) || Part(node, UI_TOGGLE)->properties.value("checked", false);
-		if (canvas.settings.value("pixelPerfect", false))
-			box = {roundf(box.x), roundf(box.y), roundf(box.w), roundf(box.h)};
-		float a = angle + p.value("rotation", 0.f);
-		float opacity = alpha * style.value("opacity", 1.f);
-		if (show)
+		if (child->name == "Label" && Part(node, UI_INPUTFIELD))
 		{
+			DescribeField(node, style);
+		}
+		if (auto* dropdown = Part(node, UI_DROPDOWN); dropdown && child->name == "Label")
+		{
+			style["content"] = Option(dropdown->properties);
+		}
+		FollowValue(node, child, scale, box);
+		auto* anchor = Part(child, UI_WORLDANCHOR);
+		auto* toggle = child->name == "Checkmark" ? Part(node, UI_TOGGLE) : nullptr;
+		const bool visible = !anchor || FollowTarget(canvas, *anchor, p, scale, box);
+		if (visible && (!toggle || toggle->properties.value("checked", false)))
+		{
+			if (canvas.settings.value("pixelPerfect", false))
+			{
+				box = {roundf(box.x), roundf(box.y), roundf(box.w), roundf(box.h)};
+			}
+			const float childAngle = angle + p.value("rotation", 0.f);
+			const float opacity = alpha * style.value("opacity", 1.f);
 			canvas.items.push_back(
-				{child, box, clip, scale, opacity, a, style, state, input && state != "disabled", driven, child->uuid});
-			Layout(canvas, child, box, clip, scale, opacity, input, sources, a);
+				{child, box, clip, scale, opacity, childAngle, style, state, input && state != "disabled", driven, child->uuid});
+			Layout(canvas, child, box, clip, scale, opacity, input, sources, childAngle);
 		}
 		sources.pop_back();
 	}
 }
+UI::Rect ModuleUI::CanvasArea(GameObject* root, const Json& settings, Camera& camera) const
+{
+	const auto mode = settings.value("mode", "Overlay");
+	if (mode == "Camera")
+	{
+		auto* target = Scripts::Find(root, settings.value("camera", ""));
+		auto* view = target ? target->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+		const auto area = (view ? view->camera : camera).options.Viewport(frameWidth, frameHeight);
+		return {float(area.x), float(area.y), float(area.width), float(area.height)};
+	}
+	if (mode == "Texture")
+	{
+		if (auto* asset = CameraAsset::Find(settings.value("target", ""), RESOURCE_TYPE::RENDER_TEXTURE))
+		{
+			auto& data = asset->Settings();
+			return {0, 0, data.value("width", 1024.f), data.value("height", 1024.f)};
+		}
+	}
+	if (mode == "World" || mode == "Texture")
+	{
+		return {0, 0, std::clamp(settings.value("width", 1920.f), 1.f, 16384.f),
+			std::clamp(settings.value("height", 1080.f), 1.f, 16384.f)};
+	}
+	return {0, 0, float(frameWidth), float(frameHeight)};
+}
+static float CanvasScale(GameObject* node, const UI::Rect& area)
+{
+	float scale = 1;
+	if (auto* scaler = Part(node, UI_CANVASSCALER))
+	{
+		auto& p = scaler->properties;
+		const auto method = p.value("scaling", "Screen");
+		if (method == "Screen")
+		{
+			const float x = area.w / std::max(1.f, p.value("referenceWidth", 1920.f));
+			const float y = area.h / std::max(1.f, p.value("referenceHeight", 1080.f));
+			scale = expf(std::lerp(logf(x), logf(y), std::clamp(p.value("match", .5f), 0.f, 1.f)));
+		}
+		if (method == "Physical")
+		{
+			const float dpi = SDL_GetWindowDisplayScale(NativeWindowProperties::Instance()->window) * 96;
+			scale = dpi / std::max(1.f, p.value("dpi", 96.f));
+		}
+		scale *= p.value("factor", 1.f);
+	}
+	return std::clamp(scale * PlayerAPI::GetSettings().uiScale, .001f, 100.f);
+}
+void ModuleUI::AddDropdown(UI::Canvas& canvas, UI::Element item) const
+{
+	auto* dropdown = Part(item.node, UI_DROPDOWN);
+	if (!dropdown)
+	{
+		return;
+	}
+	const auto& area = canvas.area;
+	const auto options = dropdown->properties.value("options", "");
+	const int total = 1 + int(std::count(options.begin(), options.end(), '|'));
+	const int rows = std::min({total, 10, std::max(1, int(area.h / std::max(1.f, item.box.h)) - 1)});
+	const int start = std::clamp(selectedOption - rows + 1, 0, total - rows);
+	float y = item.box.y + item.box.h;
+	if (y + rows * item.box.h > area.y + area.h)
+	{
+		y = std::max(area.y, item.box.y - rows * item.box.h);
+	}
+	item.clip = area;
+	std::istringstream labels(options);
+	std::string option;
+	for (int i = 0; i < start + rows && std::getline(labels, option, '|'); ++i)
+	{
+		if (i < start)
+		{
+			continue;
+		}
+		item.box.y = y;
+		y += item.box.h;
+		item.style = {{"option", i}, {"content", option}, {"background", i == selectedOption ? "#4673ae" : "#202837"}};
+		canvas.items.push_back(item);
+	}
+}
+void ModuleUI::AddTooltip(UI::Canvas& canvas, UI::Element item) const
+{
+	auto* tooltip = Part(item.node, UI_TOOLTIP);
+	if (!tooltip || GameTime::GetElapsed() - hoverTime < tooltip->properties.value("delay", .4f))
+	{
+		return;
+	}
+	item.box.y += item.box.h;
+	item.clip = canvas.area;
+	item.input = false;
+	item.style = {{"option", -1}, {"content", tooltip->properties.value("content", "")}, {"background", "#202837"}};
+	canvas.items.push_back(item);
+}
+void ModuleUI::CollectCanvases(GameObject* root, GameObject* node, Camera& camera)
+{
+	if (!node->active)
+	{
+		return;
+	}
+	if (auto* component = Part(node, UI_CANVAS, true))
+	{
+		if (!component->active)
+		{
+			return;
+		}
+		auto& config = PlayerAPI::GetSettings();
+		auto& settings = component->properties;
+		auto area = CanvasArea(root, settings, camera);
+		const float scale = CanvasScale(node, area);
+		if (auto* rect = Part(node, UI_RECTTRANSFORM); rect && UI::CanvasOf(node->parent))
+		{
+			auto* parent = Lookup(node->parent->uuid);
+			area = Anchored(parent ? parent->box : area, rect->properties, parent ? parent->scale : scale);
+		}
+		const auto backend = settings.value("backend", "Project");
+		auto& canvas = canvases.emplace_back(UI::Canvas{node, area, settings, (backend == "Project" ? config.uiBackend : backend) == "CPU"});
+		canvas.scale = scale;
+		if (settings.value("mode", "") == "World" && node->GetComponent(TRANSFORM))
+		{
+			canvas.distance = camera.frustum.pos.Distance(UI::WorldMatrix(canvas, camera).TranslatePart());
+		}
+		std::vector<std::string> sources{config.uiTheme, settings.value("style", "")};
+		Layout(canvas, node, area, area, scale, 1, settings.value("receiveInput", true), sources, 0);
+		const auto count = canvas.items.size();
+		for (size_t i = 0; i < count; ++i)
+		{
+			if (canvas.items[i].id == popup)
+			{
+				AddDropdown(canvas, canvas.items[i]);
+			}
+			else if (canvas.items[i].id == hover)
+			{
+				AddTooltip(canvas, canvas.items[i]);
+			}
+		}
+	}
+	for (auto* child : node->children)
+	{
+		CollectCanvases(root, child, camera);
+	}
+}
 void ModuleUI::Frame(GameObject* root, int w, int h, Camera& camera)
 {
-	auto start = std::chrono::steady_clock::now();
+	const auto start = std::chrono::steady_clock::now();
 	canvases.clear();
 	if (!root || w <= 0 || h <= 0)
+	{
 		return;
+	}
 	if (rootId != root->uuid || generation != app->scene->generation)
 	{
 		ResetScene();
@@ -332,126 +587,18 @@ void ModuleUI::Frame(GameObject* root, int w, int h, Camera& camera)
 	clay.Begin();
 	frameWidth = w;
 	frameHeight = h;
-	auto& config = PlayerAPI::GetSettings();
-	auto collect = [&](auto& self, GameObject* node) -> void
+	CollectCanvases(root, root, camera);
+	// Later canvases draw over earlier ones and take their input.
+	std::ranges::stable_sort(canvases, {}, [](const UI::Canvas& canvas)
 	{
-		if (!node->active)
-			return;
-		if (auto c = Part(node, UI_CANVAS, true))
-		{
-			if (!c->active)
-				return;
-			auto settings = Properties(c);
-			auto mode = settings.value("mode", "Overlay");
-			UI::Rect box{0, 0, float(w), float(h)};
-			if (mode == "Camera")
-			{
-				auto* target = Scripts::Find(root, settings.value("camera", ""));
-				auto* view = target ? target->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-				auto v = (view ? view->camera : camera).options.Viewport(w, h);
-				box = {float(v.x), float(v.y), float(v.width), float(v.height)};
-			}
-			if (mode == "World" || mode == "Texture")
-			{
-				box.w = std::clamp(settings.value("width", 1920.f), 1.f, 16384.f);
-				box.h = std::clamp(settings.value("height", 1080.f), 1.f, 16384.f);
-				if (mode == "Texture")
-					if (auto* asset = CameraAsset::Find(settings.value("target", ""), RESOURCE_TYPE::RENDER_TEXTURE))
-					{
-						auto& data = asset->Settings();
-						box.w = data.value("width", 1024.f);
-						box.h = data.value("height", 1024.f);
-					}
-			}
-			auto backend = settings.value("backend", "Project");
-			if (backend == "Project")
-				backend = config.uiBackend;
-			float scale = 1;
-			if (auto scaler = Part(node, UI_CANVASSCALER))
-			{
-				auto& p = scaler->properties;
-				auto method = p.value("scaling", "Screen");
-				if (method == "Screen")
-				{
-					float x = box.w / std::max(1.f, p.value("referenceWidth", 1920.f)),
-						  y = box.h / std::max(1.f, p.value("referenceHeight", 1080.f));
-					scale = expf(std::lerp(logf(x), logf(y), std::clamp(p.value("match", .5f), 0.f, 1.f)));
-				}
-				if (method == "Physical")
-					scale = SDL_GetWindowDisplayScale(NativeWindowProperties::Instance()->window) * 96 /
-							std::max(1.f, p.value("dpi", 96.f));
-				scale *= p.value("factor", 1.f);
-			}
-			scale = std::clamp(scale * config.uiScale, .001f, 100.f);
-			if (auto t = Part(node, UI_RECTTRANSFORM); t && UI::CanvasOf(node->parent))
-			{
-				auto* parent = Lookup(node->parent->uuid);
-				box = Anchored(parent ? parent->box : box, t->properties, parent ? parent->scale : scale);
-			}
-			auto& cv = canvases.emplace_back(UI::Canvas{node, box, settings, backend == "CPU"});
-			cv.scale = scale;
-			std::vector<std::string> sources{config.uiTheme, settings.value("style", "")};
-			Layout(cv, node, box, box, scale, 1, settings.value("receiveInput", true), sources, 0);
-			auto count = cv.items.size();
-			for (size_t i = 0; i < count; ++i)
-			{
-				if (cv.items[i].id == popup)
-				{
-					auto item = cv.items[i];
-					auto* dropdown = Part(item.node, UI_DROPDOWN);
-					if (!dropdown)
-						continue;
-					auto options = dropdown->properties.value("options", "");
-					int total = 1 + int(std::count(options.begin(), options.end(), '|'));
-					int rows = std::min({total, 10, std::max(1, int(box.h / std::max(1.f, item.box.h)) - 1)});
-					int start = std::clamp(selectedOption - rows + 1, 0, total - rows);
-					float y = item.box.y + item.box.h;
-					if (y + rows * item.box.h > box.y + box.h)
-						y = std::max(box.y, item.box.y - rows * item.box.h);
-					item.clip = box;
-					std::istringstream labels(options);
-					std::string option;
-					for (int j = 0; j < start + rows && std::getline(labels, option, '|'); ++j)
-					{
-						if (j < start)
-							continue;
-						item.box.y = y;
-						y += item.box.h;
-						item.style = {{"option", j}, {"content", option}, {"background", j == selectedOption ? "#4673ae" : "#202837"}};
-						cv.items.push_back(item);
-					}
-				}
-				else if (cv.items[i].id == hover)
-				{
-					auto item = cv.items[i];
-					auto* tooltip = Part(item.node, UI_TOOLTIP);
-					if (!tooltip || GameTime::GetElapsed() - hoverTime < tooltip->properties.value("delay", .4f))
-						continue;
-					item.box.y += item.box.h;
-					item.clip = box;
-					item.input = false;
-					item.style = {{"option", -1}, {"content", tooltip->properties.value("content", "")}, {"background", "#202837"}};
-					cv.items.push_back(item);
-				}
-			}
-		}
-		for (auto* child : node->children)
-			self(self, child);
-	};
-	collect(collect, root);
-	std::stable_sort(canvases.begin(), canvases.end(),
-					 [](auto& a, auto& b)
-					 {
-						 auto order = [](const UI::Canvas& c)
-						 {
-							 return std::tuple(c.settings.value("mode", "") == "Overlay", c.settings.value("layer", 0),
-											   c.settings.value("order", 0));
-						 };
-						 return order(a) < order(b);
-					 });
+		const auto& p = canvas.settings;
+		return std::tuple(p.value("mode", "") == "Overlay", p.value("layer", 0), p.value("order", 0), -canvas.distance);
+	});
 	renderer.stats.elements = 0;
-	for (auto& c : canvases)
-		renderer.stats.elements += c.items.size();
+	for (auto& canvas : canvases)
+	{
+		renderer.stats.elements += canvas.items.size();
+	}
 	renderer.stats.layoutMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 void ModuleUI::Draw(int w, int h, Camera& camera)
@@ -515,6 +662,11 @@ void ModuleUI::Handle(const SDL_Event& event)
 	if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN)
 		pad.insert(event.gbutton.button);
 }
+// What the control does after these events, unless a script handles them first.
+static bool HasAction(const std::string& event)
+{
+	return event == "OnPointerDown" || event == "OnClick" || event == "OnScroll" || event == "OnSubmit" || event == "OnCancel";
+}
 void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 {
 	if (!node || events.size() > 1024)
@@ -537,386 +689,744 @@ void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 		route.push_back({{"id", n->uuid}, {"token", c->uuid}, {"bindings", c->properties.value("events", Json::array())}});
 	}
 	if (!route.empty())
-		events.push_back({{"event", event}, {"value", value}, {"source", node->uuid}, {"route", route}});
+		events.push_back({{"event", event}, {"value", value}, {"source", node->uuid}, {"route", route}, {"action", HasAction(event)}});
 }
-void ModuleUI::Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, float y)
+// The center of an element on the screen, or nothing when it is behind the camera.
+std::optional<float2> ModuleUI::ScreenPosition(const std::string& id) const
 {
-	consumeMouse = consumeKeys = false;
-	if (Scripts::syntheticInput)
+	auto& camera = CameraProperties::Instance()->gameView;
+	for (auto& canvas : canvases)
 	{
-		auto& data = *Scripts::syntheticInput;
-		textInput += data.value("text", "");
-		if (data.contains("pad"))
-			pad.insert(data.at("pad").get<int>());
-		if (auto* item = Lookup(data.value("ui", "")))
+		const auto item = std::ranges::find(canvas.items, id, &UI::Element::id);
+		if (item == canvas.items.end())
 		{
-			x = item->box.x + item->box.w * .5f;
-			y = item->box.y + item->box.h * .5f;
+			continue;
 		}
+		const float x = item->box.x + item->box.w * .5f, y = item->box.y + item->box.h * .5f;
+		if (canvas.settings.value("mode", "") != "World" || !canvas.root->GetComponent(TRANSFORM))
+		{
+			return float2(x, y);
+		}
+		const auto world = UI::WorldMatrix(canvas, camera).TransformPos(x - canvas.area.w * .5f, canvas.area.h * .5f - y, 0);
+		const auto projected = camera.frustum.ViewProjMatrix().Mul(float4(world, 1));
+		if (projected.w <= .0001f)
+		{
+			return {};
+		}
+		return float2(frameWidth * (.5f + .5f * projected.x / projected.w), frameHeight * (.5f - .5f * projected.y / projected.w));
 	}
-	auto text = std::exchange(textInput, {});
-	auto gamepad = std::exchange(pad, {});
-	std::vector<UI::Element*> targets;
-	UI::Element* hit = nullptr;
-	GameObject* scroll = nullptr;
-	float hx = x, hy = y;
+	return {};
+}
+// The pointer in the space of a canvas, or nothing when it does not reach the canvas.
+std::optional<float2> ModuleUI::PointerOn(const UI::Canvas& canvas, float x, float y) const
+{
+	const auto mode = canvas.settings.value("mode", "");
+	if (mode != "Texture" && mode != "World")
+	{
+		return float2(x, y);
+	}
+	auto& camera = CameraProperties::Instance()->gameView;
+	LineSegment ray;
+	if (const auto& pointer = Part(canvas.root, UI_CANVAS)->pointerRay)
+	{
+		const auto& p = *pointer;
+		ray = LineSegment(float3(p[0], p[1], p[2]), float3(p[3], p[4], p[5]));
+	}
+	else
+	{
+		if (frameWidth < 1 || frameHeight < 1 || x < 0 || y < 0)
+		{
+			return {};
+		}
+		ray = camera.ScreenPointToRay({2 * x / frameWidth - 1, 1 - 2 * y / frameHeight});
+	}
+	return mode == "Texture" ? PointerOnSurface(canvas, ray) : PointerInWorld(canvas, ray, camera);
+}
+
+std::optional<float2> ModuleUI::PointerOnSurface(const UI::Canvas& canvas, const LineSegment& ray) const
+{
+	const auto direction = (ray.b - ray.a).Normalized();
+	const Scripts::RayQuery query{
+		{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, ray.Length(), -1, 0, 2, 1};
+	const Scripts::RayResult* hits = nullptr;
+	auto* root = SceneProperties::Instance()->root;
+	if (Physics::Cast(root, query, &hits) < 1)
+	{
+		return {};
+	}
+	auto* surface = Part(Scripts::Find(root, hits[0].owner), UI_UISURFACE);
+	if (!surface || surface->properties.value("canvas", "") != canvas.root->uuid)
+	{
+		return {};
+	}
+	return float2(hits[0].uv[0] * canvas.area.w, (1 - hits[0].uv[1]) * canvas.area.h);
+}
+
+// Matches the depth test of the renderer, which transparent materials do not take part in.
+static bool Covered(const float3& from, const float3& to)
+{
+	return MeshQueries::Occluded(SceneProperties::Instance()->root, from, to, [](GameObject* object)
+	{
+		auto material = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetSharedMaterial();
+		return !material || !material->Transparent();
+	});
+}
+
+std::optional<float2> ModuleUI::PointerInWorld(const UI::Canvas& canvas, const LineSegment& ray, Camera& camera) const
+{
+	if (!canvas.root->GetComponent(TRANSFORM))
+	{
+		return {};
+	}
+	const auto basis = UI::WorldMatrix(canvas, camera);
+	if (fabsf(basis.Determinant3()) < 1.e-16f)
+	{
+		return {};
+	}
+	const auto inverse = basis.Inverted();
+	const auto a = inverse.TransformPos(ray.a), b = inverse.TransformPos(ray.b);
+	if (fabsf(b.z - a.z) < .00001f)
+	{
+		return {};
+	}
+	const float t = -a.z / (b.z - a.z);
+	if (t < 0 || t > 1 || (!canvas.settings.value("doubleSided", false) && a.z < 0))
+	{
+		return {};
+	}
+	const auto local = a + (b - a) * t;
+	const float2 point(canvas.area.w * .5f + local.x, canvas.area.h * .5f - local.y);
+	const bool inside = canvas.area.Contains(point.x, point.y);
+	if (inside && canvas.settings.value("depthTest", true) && Covered(ray.a, ray.a + (ray.b - ray.a) * t))
+	{
+		return {};
+	}
+	return point;
+}
+
+// Elements rotate around their centre, so this turns the pointer back instead.
+static float2 Unrotate(const UI::Element& item, const float2& point)
+{
+	const float radians = item.angle * DEGTORAD;
+	const float2 center(item.box.x + item.box.w * .5f, item.box.y + item.box.h * .5f);
+	const float2 offset = point - center;
+	return {center.x + cosf(radians) * offset.x - sinf(radians) * offset.y,
+			center.y + sinf(radians) * offset.x + cosf(radians) * offset.y};
+}
+
+ModuleUI::Reach ModuleUI::FindReach(float x, float y)
+{
+	Reach reach;
 	for (auto& canvas : canvases)
 	{
 		if (!canvas.settings.value("receiveInput", true))
+		{
 			continue;
+		}
 		if (canvas.settings.value("modal", false))
 		{
-			targets.clear();
-			hit = nullptr;
-			scroll = nullptr;
-			consumeKeys = consumeMouse = true;
+			reach = {};
+			reach.modal = true;
 		}
-		float px = x, py = y;
-		auto mode = canvas.settings.value("mode", "");
-		auto& camera = CameraProperties::Instance()->gameView;
-		LineSegment ray;
-		if (mode == "Texture" || mode == "World")
-		{
-			auto& pointer = Part(canvas.root, UI_CANVAS)->pointerRay;
-			if (pointer)
-			{
-				auto& p = *pointer;
-				ray = LineSegment(float3(p[0], p[1], p[2]), float3(p[3], p[4], p[5]));
-			}
-			else
-			{
-				if (frameWidth < 1 || frameHeight < 1 || x < 0 || y < 0)
-					continue;
-				ray = camera.ScreenPointToRay({2 * x / frameWidth - 1, 1 - 2 * y / frameHeight});
-			}
-		}
-		if (mode == "Texture")
-		{
-			auto direction = (ray.b - ray.a).Normalized();
-			Scripts::RayQuery query{{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, ray.Length(), -1, 0, 2, 1};
-			const Scripts::RayResult* hits = nullptr;
-			auto* root = SceneProperties::Instance()->root;
-			if (Physics::Cast(root, query, &hits) < 1)
-				continue;
-			auto* surface = Part(Scripts::Find(root, hits[0].owner), UI_UISURFACE);
-			if (!surface || surface->properties.value("canvas", "") != canvas.root->uuid)
-				continue;
-			px = hits[0].uv[0] * canvas.area.w;
-			py = (1 - hits[0].uv[1]) * canvas.area.h;
-		}
-		if (mode == "World")
-		{
-			if (!canvas.root->GetComponent(TRANSFORM))
-				continue;
-			auto basis = UI::WorldMatrix(canvas, camera);
-			if (fabsf(basis.Determinant3()) < 1.e-16f)
-				continue;
-			auto inverse = basis.Inverted();
-			auto a = inverse.TransformPos(ray.a), b = inverse.TransformPos(ray.b);
-			if (fabsf(b.z - a.z) < .00001f)
-				continue;
-			float t = -a.z / (b.z - a.z);
-			if (t < 0 || t > 1 || (!canvas.settings.value("doubleSided", false) && a.z < 0))
-				continue;
-			auto local = a + (b - a) * t;
-			px = canvas.area.w * .5f + local.x;
-			py = canvas.area.h * .5f - local.y;
-		}
+		const auto point = PointerOn(canvas, x, y);
 		for (auto& item : canvas.items)
 		{
-			auto* c = Control(item.node);
-			if (!item.input || !c || (dragging && item.id == pressed))
+			// Dropping needs the target below a dragged element, which still follows the pointer.
+			if (point && item.id == pressed)
+			{
+				pointer = *point;
+				if (dragging)
+				{
+					continue;
+				}
+			}
+			auto* control = Control(item.node);
+			if (!item.input || !control)
+			{
 				continue;
-			if (!item.style.contains("option") && c->properties.value("navigation", "") != "None")
-				targets.push_back(&item);
-			float radians = item.angle * DEGTORAD;
-			float centerX = item.box.x + item.box.w * .5f, centerY = item.box.y + item.box.h * .5f;
-			float localX = centerX + cosf(radians) * (px - centerX) - sinf(radians) * (py - centerY);
-			float localY = centerY + sinf(radians) * (px - centerX) + cosf(radians) * (py - centerY);
-			if (!item.box.Contains(localX, localY) || !item.clip.Contains(px, py))
+			}
+			if (!item.style.contains("option") && control->properties.value("navigation", "") != "None")
+			{
+				reach.targets.push_back(&item);
+			}
+			// Navigation still reaches a canvas that the pointer is not on.
+			if (!point || !item.clip.Contains(point->x, point->y))
+			{
 				continue;
-			hit = &item;
-			hx = localX;
-			hy = localY;
-			if (c->type == UI_SCROLLVIEW)
-				scroll = item.node;
+			}
+			const auto local = Unrotate(item, *point);
+			if (!item.box.Contains(local.x, local.y))
+			{
+				continue;
+			}
+			reach.hit = &item;
+			reach.pointer = *point;
+			if (control->type == UI_SCROLLVIEW)
+			{
+				reach.scroll = item.node;
+			}
 		}
 	}
-	auto resolve = [&](const std::string& id) -> GameObject*
+	return reach;
+}
+// An element that takes input now, which excludes everything below a modal canvas.
+GameObject* ModuleUI::Reachable(const std::string& id)
+{
+	if (id.empty())
 	{
-		if (id.empty())
-			return nullptr;
-		for (auto c = canvases.rbegin(); c != canvases.rend(); ++c)
-		{
-			if (!c->settings.value("receiveInput", true))
-				continue;
-			for (auto& item : c->items)
-				if (item.input && item.id == id && Control(item.node))
-					return item.node;
-			if (c->settings.value("modal", false))
-				break;
-		}
 		return nullptr;
-	};
-	auto* hot = hit ? hit->node : nullptr;
-	auto* current = resolve(focus);
-	auto passesThrough = [](GameObject* node)
-	{
-		auto* canvas = Part(UI::CanvasOf(node), UI_CANVAS);
-		return Control(node)->properties.value("passThrough", false) || (canvas && canvas->properties.value("passThrough", false));
-	};
-	if (hit && hit->style.contains("option"))
-		selectedOption = hit->style.at("option");
-	auto setFocus = [&](GameObject* node)
-	{
-		if (current == node)
-			return;
-		if (auto* previous = Part(current, UI_INPUTFIELD))
-			Fire(current, "OnEndEdit", previous->properties.at("content"));
-		editing.clear();
-		popup.clear();
-		Fire(current, "OnBlur");
-		Fire(current, "OnDeselect");
-		current = node;
-		focus = node ? node->uuid : "";
-		Fire(node, "OnFocus");
-		Fire(node, "OnSelect");
-		auto* window = NativeWindowProperties::Instance()->window;
-		if (!window || Scripts::syntheticInput)
-			return;
-		if (Part(node, UI_INPUTFIELD))
-			SDL_StartTextInput(window);
-		else if (!app->editor)
-			SDL_StopTextInput(window);
-	};
-	std::string id = hot ? hot->uuid : "";
-	if (hover != id)
-	{
-		hoverTime = GameTime::GetElapsed();
-		Fire(resolve(hover), "OnPointerExit");
-		hover = id;
-		Fire(hot, "OnPointerEnter");
 	}
-	if (scroll && wheel != 0)
+	for (auto canvas = canvases.rbegin(); canvas != canvases.rend(); ++canvas)
 	{
-		auto& p = Part(scroll, UI_SCROLLVIEW)->properties;
-		p["offset"] = std::max(0.f, p.value("offset", 0.f) - wheel * p.value("speed", 38.f));
-		Fire(scroll, "OnScroll", wheel);
-		wheel = 0;
+		if (!canvas->settings.value("receiveInput", true))
+		{
+			continue;
+		}
+		for (auto& item : canvas->items)
+		{
+			if (item.input && item.id == id && Control(item.node))
+			{
+				return item.node;
+			}
+		}
+		if (canvas->settings.value("modal", false))
+		{
+			return nullptr;
+		}
 	}
-	if (buttons[1] == KEY_DOWN)
+	return nullptr;
+}
+static bool PassesThrough(GameObject* node)
+{
+	auto* canvas = Part(UI::CanvasOf(node), UI_CANVAS);
+	return Control(node)->properties.value("passThrough", false) || (canvas && canvas->properties.value("passThrough", false));
+}
+void ModuleUI::SetFocus(GameObject* node)
+{
+	const std::string id = node ? node->uuid : "";
+	if (focus == id)
 	{
-		setFocus(hot);
-		pressed = id;
-		pressX = lastX = hx;
-		pressY = lastY = hy;
-		dragging = false;
+		return;
+	}
+	auto* current = Reachable(focus);
+	if (auto* field = Part(current, UI_INPUTFIELD))
+	{
+		Fire(current, "OnEndEdit", field->properties.at("content"));
+	}
+	editing.clear();
+	popup.clear();
+	Fire(current, "OnBlur");
+	Fire(current, "OnDeselect");
+	focus = id;
+	Fire(node, "OnFocus");
+	Fire(node, "OnSelect");
+	auto* window = NativeWindowProperties::Instance()->window;
+	if (!window || Scripts::syntheticInput)
+	{
+		return;
+	}
+	if (Part(node, UI_INPUTFIELD))
+	{
+		SDL_StartTextInput(window);
+	}
+	else if (!app->editor)
+	{
+		SDL_StopTextInput(window);
+	}
+}
+void ModuleUI::SetHover(GameObject* node)
+{
+	const std::string id = node ? node->uuid : "";
+	if (hover == id)
+	{
+		return;
+	}
+	hoverTime = GameTime::GetElapsed();
+	Fire(Reachable(hover), "OnPointerExit");
+	hover = id;
+	Fire(node, "OnPointerEnter");
+}
+void ModuleUI::SetValue(ComponentUI& bar, float fraction)
+{
+	auto& p = bar.properties;
+	const float low = p.value("minimum", 0.f), high = p.value("maximum", 1.f);
+	const float step = p.value("step", 0.f);
+	float value = std::lerp(low, high, std::clamp(fraction, 0.f, 1.f));
+	if (step > 0)
+	{
+		value = low + roundf((value - low) / step) * step;
+	}
+	// The last step can pass the maximum.
+	value = std::clamp(value, std::min(low, high), std::max(low, high));
+	if (value != p.value("value", 0.f))
+	{
+		p["value"] = value;
+		Fire(bar.owner, "OnValueChanged", value);
+	}
+}
+void ModuleUI::Scroll(GameObject* node, float wheel)
+{
+	auto& p = Part(node, UI_SCROLLVIEW)->properties;
+	float offset = p.value("offset", 0.f) - wheel * p.value("speed", 38.f);
+	// A List View limits its own offset, because it only holds the rows in view.
+	if (!Part(node, UI_LISTVIEW))
+	{
+		offset = std::min(offset, ScrollLimit(node));
+	}
+	p["offset"] = std::max(0.f, offset);
+}
+// Nested views clip their own content, so it does not count for the outer one.
+static bool ScrollsWith(GameObject* node, GameObject* view)
+{
+	for (auto* parent = node->parent; parent; parent = parent->parent)
+	{
+		if (parent == view)
+		{
+			return true;
+		}
+		if (Part(parent, UI_RECTMASK) || Part(parent, UI_SCROLLVIEW))
+		{
+			return false;
+		}
+	}
+	return false;
+}
+// The offset that brings the end of the content into view.
+float ModuleUI::ScrollLimit(GameObject* node)
+{
+	auto& p = Part(node, UI_SCROLLVIEW)->properties;
+	const auto* view = Lookup(node->uuid);
+	const bool vertical = p.value("direction", "") == "Vertical";
+	float hidden = 0;
+	for (auto& canvas : canvases)
+	{
+		for (auto& item : canvas.items)
+		{
+			if (item.style.contains("option") || !ScrollsWith(item.node, node))
+			{
+				continue;
+			}
+			const float right = item.box.x + item.box.w - view->box.x - view->box.w;
+			const float bottom = item.box.y + item.box.h - view->box.y - view->box.h;
+			hidden = std::max(hidden, vertical ? bottom : right);
+		}
+	}
+	return p.value("offset", 0.f) + hidden / view->scale;
+}
+bool ModuleUI::ConsumesMouse(int button) const
+{
+	return button > 0 && button <= MAX_MOUSE_BUTTONS && (consumedButtons & (1 << button));
+}
+bool ModuleUI::ConsumesWheel() const
+{
+	return consumedButtons != 0;
+}
+// A press that starts on the UI belongs to it until the release. The game keeps all others.
+void ModuleUI::ConsumeButtons(const uint8_t* buttons, GameObject* hot, GameObject* held, bool modal)
+{
+	for (int button = 1; button <= MAX_MOUSE_BUTTONS; ++button)
+	{
+		const uint8_t bit = 1 << button;
+		if (modal || (buttons[button] == KEY_DOWN && hot && !PassesThrough(hot)))
+		{
+			consumedButtons |= bit;
+		}
+		else if (buttons[button] == KEY_DOWN || buttons[button] == KEY_IDLE)
+		{
+			consumedButtons &= ~bit;
+		}
+	}
+	if (held && !PassesThrough(held))
+	{
+		consumedButtons |= 1 << SDL_BUTTON_LEFT;
+	}
+}
+void ModuleUI::UsePointer(const Reach& reach, const uint8_t* buttons)
+{
+	auto* hot = reach.hit ? reach.hit->node : nullptr;
+	const auto left = buttons[SDL_BUTTON_LEFT];
+	if (left == KEY_DOWN)
+	{
+		SetFocus(hot);
+		pressed = hot ? hot->uuid : "";
+		pointer = reach.pointer;
+		grab.reset();
+		holding = dragging = false;
 		Fire(hot, "OnPointerDown");
 	}
-	auto* held = resolve(pressed);
-	if (held && !passesThrough(held))
-		consumeMouse = true;
-	if (hot && !passesThrough(hot) && buttons[1])
-		consumeMouse = true;
-	auto change = [&](ComponentUI* bar, float fraction)
+	auto* held = Reachable(pressed);
+	ConsumeButtons(buttons, hot, held, reach.modal);
+	if (held && holding && left != KEY_IDLE)
 	{
-		auto& p = bar->properties;
-		float low = p.value("minimum", 0.f), high = p.value("maximum", 1.f);
-		float value = std::lerp(low, high, std::clamp(fraction, 0.f, 1.f));
-		float step = p.value("step", 0.f);
-		if (step > 0)
-			value = low + roundf((value - low) / step) * step;
-		if (value != p.value("value", 0.f))
-		{
-			p["value"] = std::clamp(value, std::min(low, high), std::max(low, high));
-			Fire(bar->owner, "OnValueChanged", p["value"]);
-		}
-	};
-	if (held && buttons[1])
-	{
-		auto* c = Control(held);
-		auto* e = Lookup(pressed);
-		if (c->type == UI_SLIDER || c->type == UI_SCROLLBAR)
-		{
-			auto b = e->box;
-			change(c, c->properties.value("direction", "") == "Vertical" ? 1 - (hy - b.y) / std::max(1.f, b.h)
-																		 : (hx - b.x) / std::max(1.f, b.w));
-		}
-		if (Part(held, UI_DRAGGABLE) && (dragging || hypotf(hx - pressX, hy - pressY) > 3))
-		{
-			if (!dragging)
-				Fire(held, "OnBeginDrag");
-			dragging = true;
-			auto& r = Part(held, UI_RECTTRANSFORM)->properties;
-			r["x"] = r.value("x", 0.f) + (hx - lastX) / e->scale;
-			r["y"] = r.value("y", 0.f) - (hy - lastY) / e->scale;
-			Fire(held, "OnDrag");
-			lastX = hx;
-			lastY = hy;
-		}
+		HoldPointer(held);
 	}
-	auto activate = [&](GameObject* n)
+	if (left == KEY_UP)
 	{
-		if (!n)
-			return;
-		auto* c = Control(n);
-		auto& p = c->properties;
-		if (c->type == UI_TOGGLE)
+		ReleasePointer(held, reach);
+	}
+	if (left == KEY_UP || left == KEY_IDLE)
+	{
+		pressed.clear();
+		holding = dragging = false;
+	}
+}
+void ModuleUI::HoldPointer(GameObject* held)
+{
+	auto* control = Control(held);
+	const auto& element = *Lookup(pressed);
+	if (control->type == UI_SLIDER || control->type == UI_SCROLLBAR)
+	{
+		const auto& box = element.box;
+		const auto local = Unrotate(element, pointer);
+		const float x = (local.x - box.x) / std::max(1.f, box.w);
+		const float y = 1 - (local.y - box.y) / std::max(1.f, box.h);
+		SetValue(*control, control->properties.value("direction", "") == "Vertical" ? y : x);
+	}
+	if (!Part(held, UI_DRAGGABLE))
+	{
+		return;
+	}
+	if (!grab)
+	{
+		grab = lastDrag = pointer;
+	}
+	if (!dragging && grab->Distance(pointer) <= 3)
+	{
+		return;
+	}
+	if (!dragging)
+	{
+		Fire(held, "OnBeginDrag");
+	}
+	dragging = true;
+	auto& p = Part(held, UI_RECTTRANSFORM)->properties;
+	p["x"] = p.value("x", 0.f) + (pointer.x - lastDrag.x) / element.scale;
+	p["y"] = p.value("y", 0.f) - (pointer.y - lastDrag.y) / element.scale;
+	lastDrag = pointer;
+	Fire(held, "OnDrag");
+}
+void ModuleUI::ReleasePointer(GameObject* held, const Reach& reach)
+{
+	auto* hot = reach.hit ? reach.hit->node : nullptr;
+	Fire(held, "OnPointerUp");
+	if (dragging)
+	{
+		Fire(held, "OnEndDrag");
+		if (Part(hot, UI_DROPTARGET))
 		{
-			auto group = p.value("group", "");
-			bool next = !p.value("checked", false);
-			if (!group.empty())
-			{
-				auto* g = Part(Scripts::Find(SceneProperties::Instance()->root, group), UI_TOGGLEGROUP);
-				if (!g || !g->properties.value("allowNone", false))
-					next = true;
-				for (auto& canvas : canvases)
-					for (auto& item : canvas.items)
-					{
-						auto other = Part(item.node, UI_TOGGLE);
-						if (other && other != c && other->properties.value("group", "") == group &&
-							other->properties.value("checked", false))
-						{
-							other->properties["checked"] = false;
-							Fire(item.node, "OnValueChanged", false);
-						}
-					}
-			}
-			p["checked"] = next;
-			Fire(n, "OnValueChanged", next);
+			Fire(hot, "OnDrop", pressed);
 		}
-		if (c->type == UI_DROPDOWN)
+		return;
+	}
+	if (!hot || held != hot)
+	{
+		return;
+	}
+	FireLinks(hot, Unrotate(*reach.hit, reach.pointer));
+	Fire(hot, "OnClick");
+	if (lastTarget == hot->uuid && GameTime::GetElapsed() - lastClick < .35)
+	{
+		Fire(hot, "OnDoubleClick");
+	}
+	lastTarget = hot->uuid;
+	lastClick = GameTime::GetElapsed();
+}
+void ModuleUI::ActivateToggle(ComponentUI& toggle)
+{
+	const auto group = toggle.properties.value("group", "");
+	bool checked = !toggle.properties.value("checked", false);
+	if (!group.empty())
+	{
+		auto* owner = Part(Scripts::Find(SceneProperties::Instance()->root, group), UI_TOGGLEGROUP);
+		if (!owner || !owner->properties.value("allowNone", false))
 		{
-			if (popup == n->uuid)
+			checked = true;
+		}
+		for (auto& canvas : canvases)
+		{
+			for (auto& item : canvas.items)
 			{
-				if (selectedOption >= 0 && selectedOption != p.value("index", 0))
+				auto* other = Part(item.node, UI_TOGGLE);
+				if (other && other != &toggle && other->properties.value("group", "") == group && other->properties.value("checked", false))
 				{
-					p["index"] = selectedOption;
-					Fire(n, "OnValueChanged", selectedOption);
+					other->properties["checked"] = false;
+					Fire(item.node, "OnValueChanged", false);
 				}
-				popup.clear();
-			}
-			else
-			{
-				popup = n->uuid;
-				selectedOption = p.value("index", 0);
 			}
 		}
-		if (c->type == UI_TEXT)
-		{
-			for (auto& [rect, link] : c->links)
-			{
-				if (UI::Rect{rect[0], rect[1], rect[2], rect[3]}.Contains(hx, hy))
-					Fire(n, "OnLink", link);
-			}
-		}
-		Fire(n, "OnClick");
-	};
-	if (buttons[1] == KEY_UP)
-	{
-		Fire(held, "OnPointerUp");
-		if (dragging)
-		{
-			Fire(held, "OnEndDrag");
-			if (Part(hot, UI_DROPTARGET))
-				Fire(hot, "OnDrop", pressed);
-		}
-		else if (hot && held == hot)
-		{
-			activate(hot);
-			if (lastTarget == id && GameTime::GetElapsed() - lastClick < .35)
-				Fire(hot, "OnDoubleClick");
-			lastTarget = id;
-			lastClick = GameTime::GetElapsed();
-		}
-		pressed.clear();
-		dragging = false;
 	}
-	if (!buttons[1])
-		pressed.clear();
-	auto down = [&](int k, int code) { return keys[k] == KEY_DOWN || gamepad.contains(code); };
-	bool prev = down(SDL_SCANCODE_UP, SDL_GAMEPAD_BUTTON_DPAD_UP), next = down(SDL_SCANCODE_DOWN, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
-	bool left = down(SDL_SCANCODE_LEFT, SDL_GAMEPAD_BUTTON_DPAD_LEFT), right = down(SDL_SCANCODE_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-	if (auto* dropdown = Part(current, UI_DROPDOWN); dropdown && popup == focus && (next || prev))
+	toggle.properties["checked"] = checked;
+	Fire(toggle.owner, "OnValueChanged", checked);
+}
+// Opens the list, or takes the selected option when it is open.
+void ModuleUI::ActivateDropdown(ComponentUI& dropdown)
+{
+	auto& p = dropdown.properties;
+	if (popup != dropdown.owner->uuid)
 	{
-		auto options = dropdown->properties.value("options", "");
-		int count = 1 + int(std::count(options.begin(), options.end(), '|'));
-		selectedOption = (selectedOption + (prev ? -1 : 1) + count) % count;
-		next = prev = false;
+		popup = dropdown.owner->uuid;
+		selectedOption = p.value("index", 0);
+		return;
+	}
+	if (selectedOption >= 0 && selectedOption != p.value("index", 0))
+	{
+		p["index"] = selectedOption;
+		Fire(dropdown.owner, "OnValueChanged", selectedOption);
+	}
+	popup.clear();
+}
+void ModuleUI::FireLinks(GameObject* node, const float2& point)
+{
+	auto* control = Control(node);
+	if (control->type != UI_TEXT)
+	{
+		return;
+	}
+	for (auto& [rect, link] : control->links)
+	{
+		if (UI::Rect{rect[0], rect[1], rect[2], rect[3]}.Contains(point.x, point.y))
+		{
+			Fire(node, "OnLink", link);
+		}
+	}
+}
+void ModuleUI::Activate(GameObject* node)
+{
+	auto* control = Control(node);
+	if (control->type == UI_TOGGLE)
+	{
+		ActivateToggle(*control);
+	}
+	else if (control->type == UI_DROPDOWN)
+	{
+		ActivateDropdown(*control);
+	}
+}
+void ModuleUI::RunAction(const std::string& id, const std::string& event, const Json& value)
+{
+	auto* node = Reachable(id);
+	if (!node)
+	{
+		return;
+	}
+	if (event == "OnPointerDown")
+	{
+		// A script can release the pointer or give it to another control.
+		if (auto* held = Reachable(pressed))
+		{
+			holding = true;
+			HoldPointer(held);
+		}
+	}
+	else if (event == "OnClick")
+	{
+		Activate(node);
+	}
+	else if (event == "OnScroll")
+	{
+		Scroll(node, value.get<float>());
+	}
+	else if (event == "OnSubmit" && !Part(node, UI_INPUTFIELD))
+	{
+		Fire(node, "OnClick");
+	}
+	else if (event == "OnCancel" && focus == id)
+	{
+		SetFocus(nullptr);
+	}
+}
+// Runs every waiting action when there are no scripts to handle the events. Returns the events.
+Json ModuleUI::FinishEvents()
+{
+	Json finished = Json::array();
+	while (!events.empty())
+	{
+		for (auto& event : std::exchange(events, Json::array()))
+		{
+			if (event.at("action"))
+			{
+				RunAction(event.at("source"), event.at("event"), event.at("value"));
+			}
+			finished.push_back(std::move(event));
+		}
+	}
+	return finished;
+}
+GameObject* ModuleUI::NextTarget(const Targets& targets, GameObject* current, bool back) const
+{
+	const auto found = std::ranges::find(targets, current, &UI::Element::node);
+	if (found == targets.end())
+	{
+		return targets.front()->node;
+	}
+	const size_t step = back ? targets.size() - 1 : 1;
+	return targets[(found - targets.begin() + step) % targets.size()]->node;
+}
+GameObject* ModuleUI::TargetTowards(const Targets& targets, GameObject* current, const std::string& direction)
+{
+	if (current && Control(current)->properties.value("navigation", "") == "Explicit")
+	{
+		return Reachable(Control(current)->properties.value(direction, ""));
+	}
+	const auto found = std::ranges::find(targets, current, &UI::Element::node);
+	if (found == targets.end())
+	{
+		return targets.front()->node;
+	}
+	const bool back = direction == "up" || direction == "left";
+	const bool vertical = direction == "up" || direction == "down";
+	const auto& from = (*found)->box;
+	auto* best = NextTarget(targets, current, back);
+	float nearest = std::numeric_limits<float>::max();
+	for (const auto* target : targets)
+	{
+		const auto& box = target->box;
+		const float x = box.x - from.x + (box.w - from.w) * .5f;
+		const float y = box.y - from.y + (box.h - from.h) * .5f;
+		const float forward = (vertical ? y : x) * (back ? -1 : 1);
+		// Prefers targets that are close and straight ahead.
+		const float distance = (x * x + y * y) / forward;
+		if (forward > 0 && distance < nearest)
+		{
+			nearest = distance;
+			best = target->node;
+		}
+	}
+	return best;
+}
+static bool IsPressed(const uint8_t* keys, SDL_Scancode key, const std::set<int>& gamepad, SDL_GamepadButton button)
+{
+	return keys[key] == KEY_DOWN || gamepad.contains(button);
+}
+void ModuleUI::Navigate(const Targets& targets, const uint8_t* keys, const std::set<int>& gamepad)
+{
+	auto* current = Reachable(focus);
+	bool up = IsPressed(keys, SDL_SCANCODE_UP, gamepad, SDL_GAMEPAD_BUTTON_DPAD_UP);
+	bool down = IsPressed(keys, SDL_SCANCODE_DOWN, gamepad, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+	bool left = IsPressed(keys, SDL_SCANCODE_LEFT, gamepad, SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+	bool right = IsPressed(keys, SDL_SCANCODE_RIGHT, gamepad, SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
+	if (auto* dropdown = Part(current, UI_DROPDOWN); dropdown && popup == focus && (up || down))
+	{
+		const auto options = dropdown->properties.value("options", "");
+		const int count = 1 + int(std::count(options.begin(), options.end(), '|'));
+		selectedOption = (selectedOption + (up ? -1 : 1) + count) % count;
+		up = down = false;
 		consumeKeys = true;
 	}
-	if ((left || right) && current && (Part(current, UI_SLIDER) || Part(current, UI_SCROLLBAR)))
+	if ((left || right) && (Part(current, UI_SLIDER) || Part(current, UI_SCROLLBAR)))
 	{
-		auto* c = Control(current);
-		auto& v = c->properties;
-		float lo = v.value("minimum", 0.f);
-		change(c, (v.value("value", 0.f) - lo) / std::max(.0001f, v.value("maximum", 1.f) - lo) + (left ? -.1f : .1f));
+		auto& bar = *Control(current);
+		const float low = bar.properties.value("minimum", 0.f);
+		const float range = std::max(.0001f, bar.properties.value("maximum", 1.f) - low);
+		// A smaller move than one step would round back to the same value.
+		const float move = std::max(.1f, bar.properties.value("step", 0.f) / range);
+		SetValue(bar, (bar.properties.value("value", 0.f) - low) / range + (left ? -move : move));
 		left = right = false;
 		consumeKeys = true;
 	}
 	if (current)
 	{
-		auto nav = Control(current)->properties.value("navigation", "");
-		if (nav == "Vertical" || Part(current, UI_INPUTFIELD))
+		const auto navigation = Control(current)->properties.value("navigation", "");
+		if (navigation == "Vertical" || Part(current, UI_INPUTFIELD))
+		{
 			left = right = false;
-		if (nav == "Horizontal")
-			prev = next = false;
+		}
+		if (navigation == "Horizontal")
+		{
+			up = down = false;
+		}
 	}
-	if (!targets.empty() && (prev || next || left || right || keys[SDL_SCANCODE_TAB] == KEY_DOWN))
+	std::string direction;
+	if (up)
 	{
-		auto pos = std::find_if(targets.begin(), targets.end(), [&](auto* t) { return t->node == current; });
-		int size = int(targets.size());
-		bool back = prev || left || (keys[SDL_SCANCODE_TAB] && keys[SDL_SCANCODE_LSHIFT]);
-		int i = pos == targets.end() ? 0 : (int(pos - targets.begin()) + (back ? -1 : 1) + size) % size;
-		GameObject* dest = targets[i]->node;
-		if (pos != targets.end() && (prev || next || left || right))
-		{
-			auto b = (*pos)->box;
-			float best = std::numeric_limits<float>::max();
-			for (auto* candidate : targets)
-			{
-				auto box = candidate->box;
-				float dx = box.x - b.x + (box.w - b.w) * .5f;
-				float dy = box.y - b.y + (box.h - b.h) * .5f;
-				float forward = prev ? -dy : next ? dy : left ? -dx : dx;
-				if (forward <= 0)
-					continue;
-				float distance = (dx * dx + dy * dy) / forward;
-				if (distance < best)
-				{
-					best = distance;
-					dest = candidate->node;
-				}
-			}
-		}
-		if (current && (prev || next || left || right) && Control(current)->properties.value("navigation", "") == "Explicit")
-		{
-			auto target = Control(current)->properties.value(prev ? "up" : next ? "down" : left ? "left" : "right", "");
-			dest = resolve(target);
-		}
-		if (dest)
-		{
-			setFocus(dest);
-			Fire(dest, "OnNavigate");
-		}
-		consumeKeys = true;
+		direction = "up";
 	}
-	if (Part(current, UI_INPUTFIELD))
+	else if (down)
+	{
+		direction = "down";
+	}
+	else if (left)
+	{
+		direction = "left";
+	}
+	else if (right)
+	{
+		direction = "right";
+	}
+	if (targets.empty() || (direction.empty() && keys[SDL_SCANCODE_TAB] != KEY_DOWN))
+	{
+		return;
+	}
+	const bool shift = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+	auto* target = direction.empty() ? NextTarget(targets, current, shift) : TargetTowards(targets, current, direction);
+	if (target)
+	{
+		SetFocus(target);
+		Fire(target, "OnNavigate");
+	}
+	consumeKeys = true;
+}
+void ModuleUI::Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, float y)
+{
+	consumeKeys = false;
+	if (Scripts::syntheticInput)
+	{
+		auto& data = *Scripts::syntheticInput;
+		textInput += data.value("text", "");
+		if (data.contains("pad"))
+		{
+			pad.insert(data.at("pad").get<int>());
+		}
+		if (const auto center = ScreenPosition(data.value("ui", "")))
+		{
+			x = center->x;
+			y = center->y;
+		}
+	}
+	auto text = std::exchange(textInput, {});
+	const auto gamepad = std::exchange(pad, {});
+	const auto reach = FindReach(x, y);
+	consumeKeys = reach.modal;
+	if (reach.hit && reach.hit->style.contains("option"))
+	{
+		selectedOption = reach.hit->style.at("option");
+	}
+	SetHover(reach.hit ? reach.hit->node : nullptr);
+	if (reach.scroll && wheel != 0)
+	{
+		Fire(reach.scroll, "OnScroll", wheel);
+		wheel = 0;
+	}
+	UsePointer(reach, buttons);
+	Navigate(reach.targets, keys, gamepad);
+
+	auto* current = Reachable(focus);
+	if (!current)
+	{
+		return;
+	}
+	auto* field = Part(current, UI_INPUTFIELD);
+	if (field)
+	{
 		EditText(current, keys, std::move(text));
-	if (current && (down(SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_SOUTH) ||
-					(!Part(current, UI_INPUTFIELD) && keys[SDL_SCANCODE_SPACE] == KEY_DOWN)))
+	}
+	const bool space = !field && keys[SDL_SCANCODE_SPACE] == KEY_DOWN;
+	if (space || IsPressed(keys, SDL_SCANCODE_RETURN, gamepad, SDL_GAMEPAD_BUTTON_SOUTH))
 	{
 		Fire(current, "OnSubmit");
-		if (Part(current, UI_INPUTFIELD))
-			Fire(current, "OnEndEdit", Part(current, UI_INPUTFIELD)->properties["content"]);
+		if (field)
+		{
+			Fire(current, "OnEndEdit", field->properties["content"]);
+		}
 		else
-			activate(current);
+		{
+			FireLinks(current, reach.pointer);
+		}
 		consumeKeys = true;
 	}
-	if (current && down(SDL_SCANCODE_ESCAPE, SDL_GAMEPAD_BUTTON_EAST))
+	if (IsPressed(keys, SDL_SCANCODE_ESCAPE, gamepad, SDL_GAMEPAD_BUTTON_EAST))
 	{
 		Fire(current, "OnCancel");
-		setFocus(nullptr);
 		consumeKeys = true;
 	}
 }
@@ -945,14 +1455,29 @@ Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& dat
 	if (data.contains("$capture"))
 	{
 		if (data.at("$capture").get<bool>())
+		{
 			pressed = node->uuid;
+			grab.reset();
+			holding = true;
+			dragging = false;
+		}
 		else if (pressed == node->uuid)
 			pressed.clear();
 		return true;
 	}
 	if (data.contains("$focus"))
 	{
-		focus = node->uuid;
+		// A script can destroy the focused node before the next layout.
+		auto* root = node;
+		while (root->parent)
+		{
+			root = root->parent;
+		}
+		if (!Scripts::Find(root, focus))
+		{
+			focus.clear();
+		}
+		SetFocus(node);
 		return true;
 	}
 	if (data.contains("$rect"))
@@ -991,13 +1516,15 @@ void ModuleUI::ResetScene()
 	canvases.clear();
 	textInput.clear();
 	pad.clear();
-	dragging = false;
+	holding = dragging = false;
 	lastClick = -1;
 	popup.clear();
 	lastTarget.clear();
 	editing.clear();
 	caret = selection = 0;
-	consumeMouse = consumeKeys = false;
+	grab.reset();
+	consumedButtons = 0;
+	consumeKeys = false;
 }
 
 void ModuleUI::BindList(GameObject* node, UI::Rect rect, float scale)
@@ -1139,10 +1666,11 @@ void ModuleUI::EditText(GameObject* node, uint8_t* keys, std::string text)
 		caret = value.size();
 		selection = 0;
 	}
-	bool cut = ctrl && down(SDL_SCANCODE_X);
+	const bool password = p.value("password", false);
+	const bool cut = ctrl && down(SDL_SCANCODE_X) && !password;
 	if (ctrl && !Scripts::syntheticInput)
 	{
-		if ((cut || down(SDL_SCANCODE_C)) && !p.value("password", false))
+		if ((cut || down(SDL_SCANCODE_C)) && !password)
 		{
 			auto start = std::min(caret, selection);
 			SDL_SetClipboardText(value.substr(start, std::max(caret, selection) - start).c_str());

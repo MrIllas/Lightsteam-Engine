@@ -167,7 +167,12 @@ namespace UI
 				{
 					r.path.push_back(word);
 					for (auto c : word)
-						r.priority += c == '#' ? 100 : c == '.' || c == ':' ? 10 : 0;
+					{
+						if (c == '#')
+							r.priority += 100;
+						if (c == '.' || c == ':')
+							r.priority += 10;
+					}
 					if (isalpha((unsigned char)word[0]))
 						++r.priority;
 				}
@@ -248,6 +253,33 @@ namespace UI
 			return e.what();
 		}
 	}
+	const std::string& Styles::FindImport(const std::string& name)
+	{
+		if (revision != Resource::Changes())
+		{
+			revision = Resource::Changes();
+			imports.clear();
+		}
+		auto [entry, added] = imports.try_emplace(name);
+		if (!added)
+		{
+			return entry->second;
+		}
+		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		{
+			if (resource->GetType() != RESOURCE_TYPE::UI_STYLE)
+			{
+				continue;
+			}
+			const auto file = std::filesystem::path(resource->GetAssetsFile()).filename();
+			if (id == name || file == name || resource->GetName() == name || resource->GetName() + ".lssui" == name)
+			{
+				entry->second = id;
+				break;
+			}
+		}
+		return entry->second;
+	}
 	void Styles::Collect(const std::string& id, std::vector<const Sheet*>& list, std::vector<std::string>& visited)
 	{
 		if (id.empty() || visited.size() > 128 || std::find(visited.begin(), visited.end(), id) != visited.end())
@@ -267,19 +299,9 @@ namespace UI
 			}
 		}
 		auto& sheet = sheets.at(id);
-		for (auto& file : sheet.imports)
+		for (auto& name : sheet.imports)
 		{
-			for (auto& [key, res] : ResourceProperties::Instance()->resources)
-			{
-				if (res->GetType() != RESOURCE_TYPE::UI_STYLE)
-					continue;
-				if (key == file || std::filesystem::path(res->GetAssetsFile()).filename() == file || res->GetName() == file ||
-					res->GetName() + ".lssui" == file)
-				{
-					Collect(key, list, visited);
-					break;
-				}
-			}
+			Collect(FindImport(name), list, visited);
 		}
 		list.push_back(&sheet);
 	}

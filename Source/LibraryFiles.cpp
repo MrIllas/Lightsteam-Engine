@@ -376,6 +376,8 @@ namespace LibraryFiles
 				path.replace(0, move.source.size(), move.Target());
 				resource->SetAssetsFile(path);
 			}
+			// Stylesheets find their imports by name.
+			Resource::NotifyChanged();
 		}
 
 		// Copy a complete selection, or remove every file and folder created so far.

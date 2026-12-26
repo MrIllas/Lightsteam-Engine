@@ -132,6 +132,20 @@ namespace Authoring
 			}
 		}
 
+		RESOURCE_TYPE ResourceType(const std::string& name)
+		{
+			static const std::map<std::string, RESOURCE_TYPE> types = {
+				{"Lightsteam.RenderTexture", RESOURCE_TYPE::RENDER_TEXTURE},
+				{"Lightsteam.Skybox", RESOURCE_TYPE::SKYBOX},
+				{"Lightsteam.Texture", RESOURCE_TYPE::TEXTURE},
+				{"Lightsteam.Material", RESOURCE_TYPE::MATERIAL},
+				{"Lightsteam.Shader", RESOURCE_TYPE::SHADER},
+				{"Lightsteam.Prefab", RESOURCE_TYPE::PREFAB},
+				{"Lightsteam.Mesh", RESOURCE_TYPE::MESH}};
+			const auto found = types.find(name);
+			return found == types.end() ? RESOURCE_TYPE::UNKNOWN : found->second;
+		}
+
 		using ResourceCheck = std::function<void(std::string, RESOURCE_TYPE)>;
 		void CheckValue(const Json& field, const Json& value, const Json& objects, const Json& classes, const ResourceCheck& resource)
 		{
@@ -187,13 +201,7 @@ namespace Authoring
 			}
 			if (kind == "resource" && value.is_string() && value != "")
 			{
-				auto expected = type == "Lightsteam.RenderTexture" ? RESOURCE_TYPE::RENDER_TEXTURE
-					: type == "Lightsteam.Skybox" ? RESOURCE_TYPE::SKYBOX
-					: type == "Lightsteam.Texture" ? RESOURCE_TYPE::TEXTURE : type == "Lightsteam.Material" ? RESOURCE_TYPE::MATERIAL
-					: type == "Lightsteam.Shader"																		   ? RESOURCE_TYPE::SHADER
-					: type == "Lightsteam.Prefab"																		   ? RESOURCE_TYPE::PREFAB
-					: type == "Lightsteam.Mesh"																			   ? RESOURCE_TYPE::MESH
-																														   : RESOURCE_TYPE::UNKNOWN;
+				auto expected = ResourceType(type);
 				if (resource) resource(value, expected);
 				else
 				{

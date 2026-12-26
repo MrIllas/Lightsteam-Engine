@@ -308,7 +308,7 @@ internal static partial class Session
 			{
 				Live.Clear();
 				UI.Events.Clear();
-		Generation++;
+				Generation++;
 				layers = null;
 				if (entries.Any(item =>
 				{
@@ -706,7 +706,7 @@ internal static partial class Session
 				deletions.Clear();
 				Remove(_ => true);
 				UI.Events.Clear();
-		Generation++;
+				Generation++;
 				layers = null;
 				leaving = false;
 				break;

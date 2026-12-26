@@ -1,6 +1,7 @@
 # WorldTime
 
 **Namespace**  `Lightsteam`
+**Inherits**  System.Object
 
 Use this clock for movement, gameplay timers and physics. The world starts at 1x and keeps its time, speed and pause state across scene changes. Stop resets the session.
 
@@ -94,4 +95,4 @@ At 30 FPS and 10x, each frame requests about 333 ms. The world and physics advan
 
 ## See also
 
-[GameTime](GameTime.md) and [C# behaviours](../Scripting/Behaviours.md)
+[GameTime](GameTime.md) · [C# behaviours](../Scripting/Behaviours.md)

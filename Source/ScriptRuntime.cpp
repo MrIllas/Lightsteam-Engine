@@ -407,6 +407,11 @@ namespace Scripts
 			}
 			if (op == "uiEvents")
 				return std::exchange(app->ui->events, Json::array());
+			if (op == "uiAction")
+			{
+				app->ui->RunAction(id, key, value);
+				return true;
+			}
 			if (op == "uiCreate")
 			{
 				auto* node = UI::Create(id.empty() ? Root() : Resolve(id), key);
@@ -445,7 +450,7 @@ namespace Scripts
 			}
 			if (op == "key" && app->ui->consumeKeys)
 				return KEY_IDLE;
-			if (op == "mouse" && value == SDL_BUTTON_LEFT && (consumedLeft || app->ui->consumeMouse))
+			if (op == "mouse" && ((consumedLeft && value == SDL_BUTTON_LEFT) || app->ui->ConsumesMouse(value.get<int>())))
 				return KEY_IDLE;
 			if (syntheticInput)
 			{
@@ -901,11 +906,11 @@ namespace Scripts
 				app->ui->Input(f.keys, f.mouse, f.wheel, x, y);
 				if (app->ui->consumeKeys)
 					std::fill(std::begin(f.keys), std::end(f.keys), 0);
-				if (app->ui->consumeMouse)
+				for (int i = 1; i <= MAX_MOUSE_BUTTONS; ++i)
 				{
-					f.mouse[SDL_BUTTON_LEFT] = 0;
-					f.wheel = 0;
+					if (app->ui->ConsumesMouse(i)) f.mouse[i] = 0;
 				}
+				if (app->ui->ConsumesWheel()) f.wheel = 0;
 			}
 			if (consumedLeft) f.mouse[SDL_BUTTON_LEFT] = 0;
 			return RunFrame(f);

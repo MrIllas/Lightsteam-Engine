@@ -15,6 +15,7 @@
 #include <charconv>
 #include <chrono>
 #include <numbers>
+#include <sstream>
 #include <usp10.h>
 #pragma comment(lib, "Usp10.lib")
 
@@ -45,6 +46,13 @@ namespace UI
 		atlases.clear();
 		materials.clear();
 		custom.reset();
+		CloseFonts();
+		if (initialized)
+			TTF_Quit();
+		initialized = false;
+	}
+	void Renderer::CloseFonts()
+	{
 		for (auto& [key, font] : fonts)
 			if (font)
 				TTF_ClearFallbackFonts(font);
@@ -53,12 +61,34 @@ namespace UI
 				TTF_CloseFont(font);
 		fonts.clear();
 		files.clear();
-		if (initialized)
-			TTF_Quit();
-		initialized = false;
+	}
+	// A font can be imported again, or for the first time after a text asked for it.
+	void Renderer::RefreshFonts()
+	{
+		if (std::ranges::all_of(files, [](const auto& file) { return AssetText(file.first) == file.second; }))
+		{
+			return;
+		}
+		CloseFonts();
+		for (auto& [key, label] : labels)
+		{
+			Graphics::Destroy(label.texture);
+		}
+		labels.clear();
+		pageFull = true;
 	}
 	void Renderer::Begin()
 	{
+		if (revision != Resource::Changes())
+		{
+			revision = Resource::Changes();
+			for (auto& [id, image] : images)
+				Graphics::Destroy(image.texture);
+			images.clear();
+			atlases.clear();
+			materials.clear();
+			RefreshFonts();
+		}
 		if (pageFull)
 		{
 			for (auto& [key, entry] : labels)
@@ -72,15 +102,6 @@ namespace UI
 		stats = {};
 		stats.cacheBytes = page.bytes.size();
 		stream = 0;
-		if (revision != Resource::Changes())
-		{
-			revision = Resource::Changes();
-			for (auto& [id, image] : images)
-				Graphics::Destroy(image.texture);
-			images.clear();
-			atlases.clear();
-			materials.clear();
-		}
 		for (auto it = lastUse.begin(); it != lastUse.end();)
 		{
 			if (it->second + 120 < Graphics::FrameCount())
@@ -141,27 +162,60 @@ namespace UI
 		}
 		return f;
 	}
-	float2 Renderer::Measure(const Json& p, float scale)
+	static bool IsStyleTag(std::string_view tag)
 	{
-		auto* f = Font(p.value("font", ""), int(scale * p.value("fontSize", 24.f)));
-		int w = 0, h = 0;
-		if (f)
-			TTF_SetFontStyle(f, TTF_STYLE_NORMAL);
-		if (f)
-			TTF_GetStringSize(f, p.at("content").get_ref<const std::string&>().c_str(), 0, &w, &h);
-		return {float(w), float(h)};
+		return tag == "b" || tag == "i" || tag == "u" || tag.starts_with("run=") || tag.starts_with("color=") ||
+			   tag.starts_with("size=") || tag.starts_with("link=");
+	}
+	static std::string RemoveTags(const std::string& text)
+	{
+		std::string result;
+		for (size_t i = 0; i < text.size(); ++i)
+		{
+			const size_t end = text[i] == '<' ? text.find('>', i) : text.npos;
+			if (end != text.npos)
+			{
+				const auto tag = std::string_view(text).substr(i + 1, end - i - 1);
+				if (IsStyleTag(tag) || tag.starts_with("/") || tag.starts_with("sprite="))
+				{
+					i = end;
+					continue;
+				}
+			}
+			result += text[i];
+		}
+		return result;
+	}
+	float2 Renderer::Measure(const Json& p, float scale, float wrapWidth)
+	{
+		auto* font = Font(p.value("font", ""), int(scale * p.value("fontSize", 24.f)));
+		if (!font)
+		{
+			return float2::zero;
+		}
+		const float letterSpacing = p.value("spacing", 0.f) * scale, wordSpacing = p.value("wordSpacing", 0.f) * scale;
+		const float lineSpacing = p.value("lineSpacing", 0.f) * scale;
+		const auto content = p.value("content", "");
+		TTF_SetFontStyle(font, TTF_STYLE_NORMAL);
+		TTF_SetFontLineSkip(font, std::max(1, TTF_GetFontHeight(font) + int(lineSpacing)));
+		std::istringstream lines(p.value("richText", false) ? RemoveTags(content) : content);
+		std::string line;
+		float2 size = float2::zero;
+		while (std::getline(lines, line))
+		{
+			int w = 0, h = 0;
+			TTF_GetStringSizeWrapped(font, line.c_str(), line.size(), int(wrapWidth), &w, &h);
+			const float gaps = letterSpacing * SDL_utf8strlen(line.c_str()) + wordSpacing * std::count(line.begin(), line.end(), ' ');
+			size.x = std::max(size.x, w + gaps);
+			size.y += std::max(h, TTF_GetFontHeight(font)) + (size.y > 0 ? lineSpacing : 0);
+		}
+		return size;
 	}
 	Pixels* Renderer::Label(const Json& p, float scale, float width, float height)
 	{
 		auto text = p.value("content", "");
 		if (text.empty() || width < 1 || height < 1)
 			return nullptr;
-		if (p.value("richText", false))
-		{
-			for (auto tag : {"<b>", "</b>", "<i>", "</i>", "<u>", "</u>"})
-				for (auto i = text.find(tag); i != text.npos; i = text.find(tag))
-					text.erase(i, strlen(tag));
-		}
 		auto maxChars = p.value("maxCharacters", -1);
 		if (maxChars >= 0)
 		{
@@ -254,6 +308,14 @@ namespace UI
 		if (std::from_chars(s.data() + 1, end, n, 16).ptr != end)
 			return fallback;
 		return s.size() == 7 ? (n << 8) | 255 : n;
+	}
+	static std::optional<uint32_t> EndColor(ComponentUI* gradient)
+	{
+		if (!gradient)
+		{
+			return {};
+		}
+		return Color(gradient->properties.value("endColor", ""));
 	}
 	float4 Renderer::Project(float x, float y) const
 	{
@@ -398,7 +460,7 @@ namespace UI
 		uv = {float(label.atlasX) / pageSize, float(label.atlasY) / pageSize, float(label.w) / pageSize, float(label.h) / pageSize};
 		return true;
 	}
-	void Renderer::Quad(Rect r, uint32_t color, Pixels* pixels, Rect uv, uint32_t end, float radius)
+	void Renderer::Quad(Rect r, uint32_t color, Pixels* pixels, Rect uv, std::optional<uint32_t> end, float radius)
 	{
 		if (r.w <= 0 || r.h <= 0)
 			return;
@@ -412,15 +474,14 @@ namespace UI
 				pixels->texture = Graphics::CreateTexture(pixels->w, pixels->h, pixels->bytes.data());
 			image = {pixels->texture, false};
 		}
-		if (!end)
-			end = color;
+		const uint32_t endColor = end.value_or(color);
 		auto point = [&](float x, float y)
 		{
 			float u = (x - r.x) / r.w, v = (y - r.y) / r.h;
 			uint32_t col = 0;
 			for (int i = 0; i < 32; i += 8)
 			{
-				float f = std::lerp(float((color >> i) & 255), float((end >> i) & 255), std::clamp(horizontal ? u : v, 0.f, 1.f));
+				float f = std::lerp(float((color >> i) & 255), float((endColor >> i) & 255), std::clamp(horizontal ? u : v, 0.f, 1.f));
 				col |= uint32_t(f * (i ? 1.f : opacity)) << i;
 			}
 			float dx = x - cx, dy = y - cy;
@@ -471,6 +532,17 @@ namespace UI
 		}
 		image = {};
 	}
+	bool Renderer::BeginLayer()
+	{
+		surface.w = world ? int(area.w) : width;
+		surface.h = world ? int(area.h) : height;
+		if (surface.w < 1 || surface.h < 1 || size_t(surface.w) * surface.h > 33554432)
+		{
+			return false;
+		}
+		surface.bytes.assign(size_t(surface.w) * surface.h * 4, 0);
+		return true;
+	}
 	void Renderer::FlushCPU()
 	{
 		if (!cpu || surface.bytes.empty())
@@ -491,7 +563,7 @@ namespace UI
 	{
 		if (batches.empty())
 			return;
-		auto* shader = ShaderManager::Find("Lightsteam/UI");
+		auto* shader = ShaderManager::Find(Shader::ui);
 		if (!shader)
 		{
 			batches.clear();
@@ -565,7 +637,7 @@ namespace UI
 				auto& shadow = sh->properties;
 				Quad({b.x + e.style.value("shadowX", shadow.value("offsetX", 2.f)) * e.scale,
 					  b.y + e.style.value("shadowY", shadow.value("offsetY", 2.f)) * e.scale, b.w, b.h},
-					 Color(e.style.value("shadowColor", shadow.value("color", ""))), nullptr, {0, 0, 1, 1}, 0, radius);
+					 Color(e.style.value("shadowColor", shadow.value("color", ""))), nullptr, {0, 0, 1, 1}, {}, radius);
 			}
 			auto* edge = Part(node, UI_OUTLINE);
 			float border = (edge ? edge->properties.value("size", 1.f) : e.style.value("border", p.value("border", 0.f))) * e.scale;
@@ -573,10 +645,10 @@ namespace UI
 			{
 				Quad({b.x - border, b.y - border, b.w + border * 2, b.h + border * 2},
 					 Color(edge ? edge->properties.value("color", "") : e.style.value("borderColor", p.value("borderColor", ""))),
-					 nullptr, {0, 0, 1, 1}, 0, radius + border);
+					 nullptr, {0, 0, 1, 1}, {}, radius + border);
 			}
 			auto* grad = Part(node, UI_GRADIENT);
-			uint32_t end = grad ? Color(grad->properties.value("endColor", "")) : 0;
+			const auto end = EndColor(grad);
 			horizontal = grad && grad->properties.value("direction", "") == "Horizontal";
 			auto id = p.value("texture", "");
 			auto atlas = p.value("atlas", "");
@@ -786,13 +858,9 @@ namespace UI
 			projection = camera.frustum.ViewProjMatrix() * basis;
 		}
 		cpu = canvas.cpu;
-		if (cpu)
+		if (cpu && !BeginLayer())
 		{
-			surface.w = world ? int(area.w) : width;
-			surface.h = world ? int(area.h) : height;
-			if (surface.w < 1 || surface.h < 1 || size_t(surface.w) * surface.h > 33554432)
-				return;
-			surface.bytes.assign(size_t(surface.w) * surface.h * 4, 0);
+			return;
 		}
 		std::map<GameObject*, Mask> active;
 		for (auto& item : canvas.items)
@@ -806,20 +874,18 @@ namespace UI
 				if (auto* source = LoadPixels(mask->properties.value("texture", "")))
 					active[item.node] = {source, item.box, mask->properties.value("invert", false)};
 			}
-			if (!cpu && !masks.empty())
+			if (!canvas.cpu && cpu != !masks.empty())
 			{
-				surface.w = world ? int(area.w) : width;
-				surface.h = world ? int(area.h) : height;
-				if (surface.w < 1 || surface.h < 1 || size_t(surface.w) * surface.h > 33554432)
-					continue;
-				surface.bytes.assign(size_t(surface.w) * surface.h * 4, 0);
-				cpu = true;
-				Paint(item);
+				// Masks need the CPU. Consecutive masked elements share one layer.
 				FlushCPU();
-				cpu = false;
+				cpu = !cpu;
+				if (cpu && !BeginLayer())
+				{
+					cpu = false;
+					continue;
+				}
 			}
-			else
-				Paint(item);
+			Paint(item);
 		}
 		masks.clear();
 		FlushCPU();
@@ -978,8 +1044,7 @@ namespace UI
 							if (!sprite)
 								continue;
 						}
-						else if (tag.starts_with("run=") || tag == "b" || tag == "i" || tag == "u" || tag.starts_with("color=") ||
-								 tag.starts_with("size=") || tag.starts_with("link="))
+						else if (IsStyleTag(tag))
 						{
 							if (stack.size() >= 64)
 								break;
@@ -1080,7 +1145,7 @@ namespace UI
 				}
 			}
 			horizontal = gradient && gradient->properties.value("direction", "") == "Horizontal";
-			Quad(b, run.color, run.pixels, {0, 0, 1, 1}, gradient ? Color(gradient->properties.value("endColor", "")) : 0);
+			Quad(b, run.color, run.pixels, {0, 0, 1, 1}, EndColor(gradient));
 			horizontal = false;
 			if (text && !run.link.empty())
 				text->links.push_back({{b.x, b.y, b.w, b.h}, run.link});

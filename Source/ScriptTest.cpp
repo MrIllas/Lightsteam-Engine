@@ -21,6 +21,7 @@
 #include "CurveEditor.h"
 #include "PrefabEditor.h"
 #include "ModuleScene.h"
+#include "ModuleInput.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "ScriptRuntime.h"
@@ -766,7 +767,24 @@ public class GameProbe : Behaviour {
 	Require(app.Update() == UPDATE_CONTINUE && values().at("frames") == stats.at("frames") &&
 			values().at("updates") == stats.at("updates").get<int>() + 1,
 		"Hidden Game tab ran or stalled gameplay");
+	auto keyOpensMenu = [&]
+	{
+		show("Game");
+		auto* context = ImGui::GetCurrentContext();
+		context->NavId = ImGui::FindWindowByName("Game")->GetID("##Aspect");
+		ImGui::SetNavCursorVisible(true);
+		for (bool pressed : {true, false})
+		{
+			ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, pressed);
+			Require(app.Update() == UPDATE_CONTINUE, "Editor frame failed");
+		}
+		const bool opened = context->OpenPopupStack.Size > 0;
+		if (opened) ImGui::ClosePopupToLevel(0, true);
+		return opened;
+	};
+	Require(!keyOpensMenu(), "Game input opened the aspect menu during Play");
 	Expect(p.SetControl(scene, Control::Stop));
+	Require(keyOpensMenu(), "Keyboard navigation does not reach the aspect menu after Stop");
 	Require(pool->Find<ResourceTexture>(badge.get<std::string>().c_str())->GetRC() == 0,
 		"Game icon reference survived Stop");
 	puts("PASS editor Game tab visibility, simulation timing and paused frame");
@@ -1021,6 +1039,42 @@ static void TestCameraFeeds()
 	render(false);
 	Require(Graphics::ReadCenter(second->image) == 0xff0000ff, "Interval feed did not refresh");
 	puts("PASS Camera feeds, layer masks, circular sampling, manual updates, skybox and dependencies");
+}
+
+// The first click is handled by the script, so only the second one changes the toggle.
+static void HandledEventTest(ModuleScene& scene)
+{
+	auto& p = GetProject();
+	scene.NewScene();
+	auto* host = new GameObject("Events");
+	scene.Authored()->AddChildren(host);
+	const std::string path = "Assets/EventProbe.cs";
+	Expect(p.Create(path));
+	Expect(p.Edit(path, p.Buffers().at(path).revision, eventProbe));
+	Expect(p.SaveAll());
+	Expect(p.Compile(false));
+	Expect(p.Attach(scene, host->uuid, "EventProbe"));
+	Require(scene.SaveScene("Assets/Scenes/Events.sc"), scene.LastError());
+	Expect(p.SetControl(scene, Control::Play));
+	scene.Step(1.f / 60);
+	std::vector<std::string> seen;
+	for (int state : {int(KEY_DOWN), int(KEY_IDLE), int(KEY_DOWN), int(KEY_IDLE)})
+	{
+		Json input = {{"key", {{std::to_string(SDL_SCANCODE_SPACE), state}}}};
+		const size_t start = Scripts::messages.size();
+		Scripts::syntheticInput = &input;
+		scene.Step(1.f / 60);
+		Scripts::syntheticInput = nullptr;
+		std::string line;
+		for (size_t i = start; i < Scripts::messages.size(); ++i)
+		{
+			line += Scripts::messages.at(i).at("value").get<std::string>() + ";";
+		}
+		seen.push_back(line);
+	}
+	Expect(p.SetControl(scene, Control::Stop));
+	Require(seen == std::vector<std::string>{"Click False;", "", "Click False;Changed True;", ""}, Json(seen).dump());
+	puts("PASS a script stops the action of a control");
 }
 
 void ScriptTest(Application& app, int frame)
@@ -1618,6 +1672,7 @@ public class Stale : Behaviour {
 	if (!apiTest) return;
 	PhysicsScriptTest(app);
 	PhysicsApiTest(app);
+	HandledEventTest(scene);
 	scene.NewScene();
 	auto host = new GameObject("Host");
 	scene.Authored()->AddChildren(host);

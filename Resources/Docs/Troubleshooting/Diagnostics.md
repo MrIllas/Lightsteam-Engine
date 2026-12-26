@@ -56,7 +56,7 @@ The Console names the object and field. Usual causes are scripts that do not com
 ## A build fails
 
 - Save scenes, scripts, shaders and materials first.
-- Every enabled scene needs exactly one main camera, and it must be active.
+- Every enabled scene needs exactly one main camera, and it must be active. Only a scene with an active **Overlay** [Canvas](../Editor/Game-UI.md#choose-a-canvas) can do without one.
 - The message names the scene and the missing asset. Assign it again or remove the reference.
 
 If the game works in the editor but not after the export, an asset that a script finds by ID or name may be missing from [Additional resources](../Building/Export.md#which-assets-are-included). If it works only on your computer, make sure that you copied the whole export folder and that the other computer supports Vulkan 1.3.

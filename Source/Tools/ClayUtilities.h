@@ -20,13 +20,13 @@ namespace UI
 	};
 	class ClayUtilities
 	{
-	  public:
+	public:
 		void Begin();
 		bool ArrangeGroup(const std::string& id, Rect box, const Json& layout, float scale, std::vector<Cell>& cells);
 		void Arrange(Rect box, const Json& layout, float scale, std::vector<Cell>& cells);
 		void Reset();
 
-	  private:
+	private:
 		struct Group
 		{
 			Rect box;

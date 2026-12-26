@@ -34,8 +34,10 @@ Plan requests always stream. They omit temperature and maximum output overrides.
 
 1. Choose **Anthropic > Authentication > Claude Code**. If needed, use **Install Claude Code** to open Anthropic's setup guide. Install the current native Windows client. Ember looks for Anthropic's signed `claude.exe` in your Windows profile's `.local\bin` folder and on PATH.
 2. Choose **Sign in with Claude Code** and finish in the official client and your browser. If you already use a Claude plan in your terminal, choose **Test connection** instead.
-3. Keep **default** to use your account's default model or choose an alias. The test checks the login without generating text. The list shows shortcuts, and your account determines which models you can use.
+3. Keep **default** to use your account's default model or choose another one. The list shows the version that your Claude Code runs for each model. The test checks the login without generating text. Your account determines which models you can use.
 4. Choose **Save profile** and select it under **Active profile**.
+
+If the list shows an older version than you expect, update Claude Code with `claude update` in a terminal and reopen the model list. Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or later.
 
 All Claude Code profiles share your terminal login. To sign out, run `claude auth logout` in a terminal. Removing a profile keeps your login. Switching between **Claude Code** and **API key** on the same Anthropic profile preserves the saved key. Ember never switches to it automatically. If Claude Code reports API billing or you have an API key or gateway override in your environment, Ember stops. Check `claude auth status` and restart the editor after changing environment variables.
 

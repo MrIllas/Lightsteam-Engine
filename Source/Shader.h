@@ -24,6 +24,7 @@ public:
 	static constexpr const char* grid = "Lightsteam/Grid";
 	static constexpr const char* selection = "Lightsteam/Selection";
 	static constexpr const char* outline = "Lightsteam/Outline";
+	static constexpr const char* ui = "Lightsteam/UI";
 
 	// The ID is an asset UUID, or the name of a built-in shader.
 	Shader(CompiledShader compiled, std::string id);

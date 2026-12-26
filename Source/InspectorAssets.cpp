@@ -297,7 +297,8 @@ static void CameraAssetFields(CameraAsset& asset)
 			if ((data.at("type") == 0) != (key == "panorama")) continue;
 			auto* pool = ResourceProperties::Instance();
 			auto* current = pool->Find<ResourceTexture>(field.get_ref<const std::string&>().c_str());
-			auto preview = current ? current->GetName() : field == "" ? "None" : "Missing";
+			std::string preview = field == "" ? "None" : "Missing";
+			if (current) preview = current->GetName();
 			if (ImGui::BeginCombo(label.c_str(), preview.c_str()))
 			{
 				if (ImGui::Selectable("None")) field = "";

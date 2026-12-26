@@ -17,7 +17,7 @@ The default output folder is `Builds` in the project. A new build never replaces
 
 A build stops with a message in [Project Settings](../Editor/Project-Settings.md) and the [Console](../Editor/Console.md) when:
 
-- an enabled scene has no active main camera
+- an enabled scene has no active main camera. A scene without any main camera passes if it has an active **Overlay** [Canvas](../Editor/Game-UI.md#choose-a-canvas), such as a menu.
 - a script does not compile or is missing
 - a scene, material, shader or prefab refers to an asset that no longer exists
 - two enabled scenes have the same file name
@@ -26,7 +26,7 @@ A failed build leaves no files behind.
 
 ## Which assets are included
 
-The export follows references from the enabled scenes: meshes, textures, materials, shaders, prefabs and the fields of your scripts. The built-in primitives and shaders are always included.
+The export follows references from the enabled scenes: meshes, textures, materials, shaders, prefabs and the fields of your scripts. A Canvas brings its stylesheets, fonts and images. The built-in primitives and shaders are always included.
 
 If a script finds an asset by ID or name, nothing refers to it. Add it to **Additional resources**, or [Shader.Find](../API/Shader.md#find) and similar calls return null in the exported game.
 
@@ -61,7 +61,8 @@ Start an exported game with `--scene 1` to open the second included scene. [Scen
 ```text
 My Game/
   My Game.exe
-  SDL3.dll  physfs.dll  DevIL.dll  ILU.dll  libpng16.dll  zlib.dll
+  SDL3.dll  SDL3_ttf.dll  physfs.dll  DevIL.dll  ILU.dll  libpng16.dll  zlib.dll
+  Roboto-Medium.ttf
   Licences/
   DotNet/          C# runtime, only with scripts
   Managed/         Your compiled scripts, only with scripts

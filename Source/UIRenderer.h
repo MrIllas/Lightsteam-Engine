@@ -3,6 +3,7 @@
 #include "Graphics.h"
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 class Camera;
 class TextureLease;
@@ -28,6 +29,7 @@ namespace UI
 		bool cpu = false;
 		std::vector<Element> items;
 		float scale = 1;
+		float distance = 0; // From the camera to a World canvas.
 	};
 	float4x4 WorldMatrix(const Canvas& canvas, Camera& camera);
 	struct Pixels
@@ -46,16 +48,16 @@ namespace UI
 	};
 	class Renderer
 	{
-	  public:
+	public:
 		Renderer();
 		~Renderer();
 		void Begin();
 		void Draw(Canvas& canvas, int w, int h, Camera& camera);
 		void Shutdown();
 		Statistics stats, previous;
-		float2 Measure(const Json& p, float scale);
+		float2 Measure(const Json& p, float scale, float wrapWidth); // A width of 0 only wraps at line breaks.
 
-	  private:
+	private:
 		struct Vertex
 		{
 			float x, y, u, v;
@@ -74,9 +76,13 @@ namespace UI
 		bool PackLabel(Pixels& label, Rect& uv);
 		void Paint(const Element& e);
 		void DrawTextRuns(const Element& element, Json props);
-		void Quad(Rect r, uint32_t color, Pixels* pixels = nullptr, Rect uv = {0, 0, 1, 1}, uint32_t end = 0, float radius = 0);
+		void Quad(Rect r, uint32_t color, Pixels* pixels = nullptr, Rect uv = {0, 0, 1, 1}, std::optional<uint32_t> end = {},
+			float radius = 0);
 		void Triangle(Vertex a, Vertex b, Vertex c, Pixels* source);
+		bool BeginLayer();
 		void FlushCPU();
+		void CloseFonts();
+		void RefreshFonts();
 		void Submit();
 		float4 Project(float x, float y) const;
 		std::vector<Batch> batches;

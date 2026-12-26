@@ -24,6 +24,9 @@ public sealed class UIEvent
 
 internal static class Events
 {
+	// Submit causes a click, which causes a value change. Any longer chain continues in the next frame.
+	const int MaxRounds = 4;
+
 	static readonly Dictionary<(string, string), Delegate> handlers = [];
 
 	internal static void Clear() => handlers.Clear();
@@ -63,36 +66,44 @@ internal static class Events
 
 	internal static void Dispatch()
 	{
-		if (Call("uiEvents") is not JsonArray events)
-			return;
-		foreach (var item in events)
+		for (int round = 0; round < MaxRounds; round++)
 		{
-			var e = new UIEvent { Name = (string)item["event"], Source = GameObject.FindById((string)item["source"]), Value = item["value"] };
-			foreach (var entry in item["route"].AsArray())
-			{
-				var id = (string)entry["token"];
-				if (handlers.TryGetValue((id, e.Name), out var handler))
-					Invoke(handler, e);
-				if (handlers.TryGetValue((id, "*"), out var all))
-					Invoke(all, e);
-				foreach (var binding in entry["bindings"].AsArray())
-				{
-					if ((string)binding["event"] != e.Name)
-						continue;
-					var target = (string)binding["target"];
-					if (string.IsNullOrEmpty(target))
-						target = (string)entry["id"];
-					foreach (var b in Session.Live.Where(b => b.owner.Id == target && b.active && !b.failed).ToArray())
-					{
-						var method = b.GetType().GetMethod((string)binding["method"], BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
-						if (method != null && method.ReturnType == typeof(void) && !method.ContainsGenericParameters)
-							Invoke(method.CreateDelegate<Action>(b), e);
-					}
-				}
-				if (e.Handled)
-					break;
-			}
+			if (Call("uiEvents") is not JsonArray { Count: > 0 } events)
+				return;
+			foreach (var item in events)
+				Deliver(item);
 		}
+	}
+
+	static void Deliver(JsonNode item)
+	{
+		var e = new UIEvent { Name = (string)item["event"], Source = GameObject.FindById((string)item["source"]), Value = item["value"] };
+		foreach (var entry in item["route"].AsArray())
+		{
+			var id = (string)entry["token"];
+			if (handlers.TryGetValue((id, e.Name), out var handler))
+				Invoke(handler, e);
+			if (handlers.TryGetValue((id, "*"), out var all))
+				Invoke(all, e);
+			foreach (var binding in entry["bindings"].AsArray())
+			{
+				if ((string)binding["event"] != e.Name)
+					continue;
+				var target = (string)binding["target"];
+				if (string.IsNullOrEmpty(target))
+					target = (string)entry["id"];
+				foreach (var b in Session.Live.Where(b => b.owner.Id == target && b.active && !b.failed).ToArray())
+				{
+					var method = b.GetType().GetMethod((string)binding["method"], BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly, null, Type.EmptyTypes, null);
+					if (method != null && method.ReturnType == typeof(void) && !method.ContainsGenericParameters)
+						Invoke(method.CreateDelegate<Action>(b), e);
+				}
+			}
+			if (e.Handled)
+				break;
+		}
+		if (!e.Handled && (bool)item["action"])
+			Call("uiAction", (string)item["source"], e.Name, item["value"]?.DeepClone());
 	}
 }
 
@@ -109,6 +120,25 @@ public abstract class UIComponent : Component
 		add => Events.Change(token, "*", value, true);
 		remove => Events.Change(token, "*", value, false);
 	}
+}
+
+// A control with colors for each state and a place in keyboard and gamepad navigation.
+public abstract class Selectable : UIComponent
+{
+	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
+	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
+	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
+	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
+	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
+	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
+	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
+	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
+	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
+	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
+	public string Up { get => Get<string>("up"); set => Set("up", value); }
+	public string Down { get => Get<string>("down"); set => Set("down", value); }
+	public string Left { get => Get<string>("left"); set => Set("left", value); }
+	public string Right { get => Get<string>("right"); set => Set("right", value); }
 }
 
 public sealed class Canvas : UIComponent
@@ -258,22 +288,8 @@ public sealed class Gradient : UIComponent
 	public string Direction { get => Get<string>("direction"); set => Set("direction", value); }
 }
 
-public sealed class Button : UIComponent
+public sealed class Button : Selectable
 {
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action OnClick
 	{
 		add => Events.Change(token, "OnClick", value, true);
@@ -281,24 +297,10 @@ public sealed class Button : UIComponent
 	}
 }
 
-public sealed class Toggle : UIComponent
+public sealed class Toggle : Selectable
 {
 	public bool Checked { get => Get<bool>("checked"); set => Set("checked", value); }
 	public string Group { get => Get<string>("group"); set => Set("group", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action<bool> OnValueChanged
 	{
 		add => Events.Change(token, "OnValueChanged", value, true);
@@ -311,27 +313,13 @@ public sealed class ToggleGroup : UIComponent
 	public bool AllowNone { get => Get<bool>("allowNone"); set => Set("allowNone", value); }
 }
 
-public sealed class Slider : UIComponent
+public sealed class Slider : Selectable
 {
 	public float Minimum { get => Get<float>("minimum"); set => Set("minimum", value); }
 	public float Maximum { get => Get<float>("maximum"); set => Set("maximum", value); }
 	public float Value { get => Get<float>("value"); set => Set("value", value); }
 	public float Step { get => Get<float>("step"); set => Set("step", value); }
 	public string Direction { get => Get<string>("direction"); set => Set("direction", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action<float> OnValueChanged
 	{
 		add => Events.Change(token, "OnValueChanged", value, true);
@@ -348,27 +336,13 @@ public sealed class ProgressBar : UIComponent
 	public string Direction { get => Get<string>("direction"); set => Set("direction", value); }
 }
 
-public sealed class Scrollbar : UIComponent
+public sealed class Scrollbar : Selectable
 {
 	public float Minimum { get => Get<float>("minimum"); set => Set("minimum", value); }
 	public float Maximum { get => Get<float>("maximum"); set => Set("maximum", value); }
 	public float Value { get => Get<float>("value"); set => Set("value", value); }
 	public float Step { get => Get<float>("step"); set => Set("step", value); }
 	public string Direction { get => Get<string>("direction"); set => Set("direction", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action<float> OnValueChanged
 	{
 		add => Events.Change(token, "OnValueChanged", value, true);
@@ -376,48 +350,20 @@ public sealed class Scrollbar : UIComponent
 	}
 }
 
-public sealed class ScrollView : UIComponent
+public sealed class ScrollView : Selectable
 {
 	public float Offset { get => Get<float>("offset"); set => Set("offset", value); }
 	public float Speed { get => Get<float>("speed"); set => Set("speed", value); }
 	public string Direction { get => Get<string>("direction"); set => Set("direction", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 }
 
-public sealed class InputField : UIComponent
+public sealed class InputField : Selectable
 {
 	public string Content { get => Get<string>("content"); set => Set("content", value); }
 	public string Placeholder { get => Get<string>("placeholder"); set => Set("placeholder", value); }
 	public int Limit { get => Get<int>("limit"); set => Set("limit", value); }
 	public bool Password { get => Get<bool>("password"); set => Set("password", value); }
 	public string Validation { get => Get<string>("validation"); set => Set("validation", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action<string> OnValueChanged
 	{
 		add => Events.Change(token, "OnValueChanged", value, true);
@@ -425,24 +371,10 @@ public sealed class InputField : UIComponent
 	}
 }
 
-public sealed class Dropdown : UIComponent
+public sealed class Dropdown : Selectable
 {
 	public string Options { get => Get<string>("options"); set => Set("options", value); }
 	public int Index { get => Get<int>("index"); set => Set("index", value); }
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 	public event Action<int> OnValueChanged
 	{
 		add => Events.Change(token, "OnValueChanged", value, true);
@@ -456,40 +388,12 @@ public sealed class Tooltip : UIComponent
 	public float Delay { get => Get<float>("delay"); set => Set("delay", value); }
 }
 
-public sealed class Draggable : UIComponent
+public sealed class Draggable : Selectable
 {
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 }
 
-public sealed class DropTarget : UIComponent
+public sealed class DropTarget : Selectable
 {
-	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
-	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
-	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }
-	public string Hover { get => Get<string>("hover"); set => Set("hover", value); }
-	public string Pressed { get => Get<string>("pressed"); set => Set("pressed", value); }
-	public string Disabled { get => Get<string>("disabled"); set => Set("disabled", value); }
-	public string Focused { get => Get<string>("focused"); set => Set("focused", value); }
-	public string Selected { get => Get<string>("selected"); set => Set("selected", value); }
-	public float Fade { get => Get<float>("fade"); set => Set("fade", value); }
-	public string Navigation { get => Get<string>("navigation"); set => Set("navigation", value); }
-	public string Up { get => Get<string>("up"); set => Set("up", value); }
-	public string Down { get => Get<string>("down"); set => Set("down", value); }
-	public string Left { get => Get<string>("left"); set => Set("left", value); }
-	public string Right { get => Get<string>("right"); set => Set("right", value); }
 }
 
 public sealed class LayoutGroup : UIComponent

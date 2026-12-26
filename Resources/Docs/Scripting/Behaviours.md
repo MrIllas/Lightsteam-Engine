@@ -131,13 +131,15 @@ Many names are the same as in Unity, but not all of them. The [API overview](API
 | `magnitude`, `sqrMagnitude` | [Length()](../API/Vector3.md#length) and [LengthSquared()](../API/Vector3.md#lengthsquared) |
 | `Mathf.Lerp`, `Vector3.Lerp` | They do not limit `t`. Use [Mathf.Clamp01](../API/Mathf.md#clamp01) first. |
 | `Color.HSVToRGB`, `ColorUtility` | [Color.FromHsv](../API/Color.md#fromhsv) and [Color.FromHex](../API/Color.md#fromhex) |
-| `OnGUI` | [OnDrawGameGizmos](Gizmos.md#game-gizmos) for text and simple buttons |
+| `OnGUI` | A [game UI](../Editor/Game-UI.md) for menus, or [OnDrawGameGizmos](Gizmos.md#game-gizmos) for quick text and simple buttons |
 | Coroutine, timer | Not available. Add up `WorldTime.DeltaTime` in `WorldUpdate`, or use `Destroy` with a delay. |
 | Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
 | Audio and sound | Not available |
 | Animation | Not available. Move objects from a script, for example along an [AnimationCurve](../API/AnimationCurve.md). |
-| UI toolkit | Not available |
-| Skybox and shadows | Not available |
+| Canvas, `Button.onClick` | [Game UI](../Editor/Game-UI.md) and [Interface.Create](../API/Interface.md). Add `using Lightsteam.UI;`. |
+| `Camera.rect`, `Camera.cullingMask` | [ViewportRect](../API/Camera.md#viewportrect) starts at the top left. See also [CullingMask](../API/Camera.md#cullingmask). |
+| Skybox | A [Skybox](../API/Skybox.md) asset on the camera |
+| Shadows | Not available |
 | Multiplayer networking | Not available |
 
 [Inspector fields](../Editor/Inspector.md#inspector-and-saved-data) · [Code Editor](../Editor/Code-Editor.md) · [Gizmos](Gizmos.md)

@@ -8,24 +8,371 @@
 #include "Authoring.h"
 #include "GameTime.h"
 #include "GameBuilder.h"
+#include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ScriptRuntime.h"
 #include "ModuleUI.h"
 #include "ModuleInput.h"
 #include "ModuleCamera3D.h"
+#include "ComponentTransform.h"
 #include "GameObject.h"
+#include "MeshQueries.h"
+#include "RuntimeObjects.h"
 #include "RenderTarget.h"
 #include "SceneFormat.h"
 #include <chrono>
 #include <stdexcept>
 
-void UIValidation(Application& app)
+namespace
 {
-	auto check = [](bool ok, const char* message)
+	void check(bool ok, const char* message)
 	{
 		if (!ok)
 			throw std::runtime_error(message);
+	}
+
+	Scripts::Json fired = Scripts::Json::array(); // Every event since the last clear.
+
+	void Finish(ModuleUI& ui)
+	{
+		for (auto& event : ui.FinishEvents())
+		{
+			fired.push_back(event);
+		}
+	}
+
+	// Sends the input of a frame without scripts.
+	void Send(ModuleUI& ui, uint8_t* keys, uint8_t* mouse, float& wheel, float x, float y)
+	{
+		ui.Input(keys, mouse, wheel, x, y);
+		Finish(ui);
+	}
+
+	// Sends input to one canvas the way a frame of the game does.
+	struct Player
+	{
+		ModuleUI& ui;
+		Camera& camera;
+		GameObject root{"Root", false};
+		uint8_t keys[SDL_SCANCODE_COUNT] = {}, mouse[MAX_MOUSE_BUTTONS + 1] = {};
+
+		Player(ModuleUI& ui, Camera& camera) : ui(ui), camera(camera) {}
+		GameObject* AddCanvas(const char* preset)
+		{
+			auto* canvas = UI::Create(&root, preset);
+			UI::Part(canvas, UI_CANVASSCALER)->properties["scaling"] = "Constant";
+			return canvas;
+		}
+		void Point(int button, KEY_STATE state, float x, float y, float wheel = 0)
+		{
+			mouse[button] = state;
+			Send(ui, keys, mouse, wheel, x, y);
+			mouse[button] = KEY_IDLE;
+			ui.Frame(&root, 640, 480, camera);
+		}
+		void Press(SDL_Scancode key, SDL_Scancode held = SDL_SCANCODE_UNKNOWN)
+		{
+			keys[held] = KEY_REPEAT;
+			keys[key] = KEY_DOWN;
+			float wheel = 0;
+			Send(ui, keys, mouse, wheel, -1, -1);
+			keys[key] = keys[held] = KEY_IDLE;
+			ui.Frame(&root, 640, 480, camera);
+		}
+		size_t Count(GameObject* source, const char* event)
+		{
+			return std::ranges::count_if(fired, [&](auto& e) { return e["source"] == source->uuid && e["event"] == event; });
+		}
 	};
+
+	void ControlValidation(ModuleUI& ui, Camera& camera)
+	{
+		Player player(ui, camera);
+		auto* canvas = player.AddCanvas("Canvas");
+		auto* slider = UI::Create(canvas, "Slider");
+		auto* toggle = UI::Create(canvas, "Toggle");
+		UI::Part(toggle, UI_RECTTRANSFORM)->properties["y"] = 150.f;
+		auto& bar = UI::Part(slider, UI_SLIDER)->properties;
+		bar["step"] = .35f;
+		ui.Frame(&player.root, 640, 480, camera);
+		fired.clear();
+		const auto box = ui.Lookup(slider->uuid)->box;
+		const float end = box.x + box.w - 1, middle = box.y + box.h * .5f;
+		for (auto state : {KEY_DOWN, KEY_REPEAT, KEY_REPEAT, KEY_UP})
+			player.Point(SDL_BUTTON_LEFT, state, end, middle);
+		check(bar.at("value") == 1.f && player.Count(slider, "OnValueChanged") == 1, "Slider step passed the maximum or repeated its event");
+		bar["value"] = 0.f;
+		bar["step"] = .5f;
+		player.Press(SDL_SCANCODE_RIGHT);
+		check(bar.at("value") == .5f, "Arrow key did not move a slider with a large step");
+
+		fired.clear();
+		player.Press(SDL_SCANCODE_TAB, SDL_SCANCODE_RSHIFT);
+		check(ui.focus == toggle->uuid && player.Count(slider, "OnBlur") == 1, "Tab did not move the focus");
+		ui.Command(slider, "Slider", {{"$focus", true}});
+		Finish(ui);
+		check(player.Count(toggle, "OnDeselect") == 1 && player.Count(slider, "OnFocus") == 1, "Focus from a script fired no events");
+
+		player.Point(SDL_BUTTON_RIGHT, KEY_DOWN, end, middle);
+		check(ui.ConsumesMouse(SDL_BUTTON_RIGHT) && !ui.ConsumesMouse(SDL_BUTTON_MIDDLE), "Right click on the UI leaked to the game");
+		player.Point(SDL_BUTTON_RIGHT, KEY_DOWN, 5, 5);
+		check(!ui.ConsumesMouse(SDL_BUTTON_RIGHT), "The UI consumed a click next to it");
+
+		auto* field = UI::Create(canvas, "Input Field");
+		UI::Assign(UI::Part(field, UI_INPUTFIELD)->properties, {{"content", "secret"}, {"password", true}});
+		ui.Frame(&player.root, 640, 480, camera);
+		ui.Command(field, "InputField", {{"$focus", true}});
+		player.Press(SDL_SCANCODE_A, SDL_SCANCODE_LCTRL);
+		player.Press(SDL_SCANCODE_X, SDL_SCANCODE_LCTRL);
+		check(UI::Part(field, UI_INPUTFIELD)->properties.at("content") == "secret", "Cut erased a password it cannot copy");
+		puts("PASS slider steps, focus events, mouse buttons and password fields");
+	}
+
+	// Dropping the events is what happens when a script handles them.
+	void HandledValidation(ModuleUI& ui, Camera& camera)
+	{
+		Player player(ui, camera);
+		auto* canvas = player.AddCanvas("Canvas");
+		auto* slider = UI::Create(canvas, "Slider");
+		auto* toggle = UI::Create(canvas, "Toggle");
+		auto* view = UI::Create(canvas, "Scroll View");
+		UI::Part(toggle, UI_RECTTRANSFORM)->properties["y"] = 200.f;
+		UI::Part(view, UI_RECTTRANSFORM)->properties["y"] = -150.f;
+		UI::Part(view->children.front(), UI_RECTTRANSFORM)->properties["height"] = 900.f;
+		ui.Frame(&player.root, 640, 480, camera);
+		auto handle = [&](GameObject* node, KEY_STATE state, float wheel)
+		{
+			const auto box = ui.Lookup(node->uuid)->box;
+			player.mouse[SDL_BUTTON_LEFT] = state;
+			ui.Input(player.keys, player.mouse, wheel, box.x + box.w * .75f, box.y + box.h * .5f);
+			player.mouse[SDL_BUTTON_LEFT] = KEY_IDLE;
+			ui.events.clear();
+		};
+		const auto& bar = UI::Part(slider, UI_SLIDER)->properties;
+		const float value = bar.at("value");
+		for (auto state : {KEY_DOWN, KEY_REPEAT, KEY_UP})
+		{
+			handle(slider, state, 0);
+			handle(toggle, state, 0);
+		}
+		handle(view, KEY_IDLE, -1);
+		check(bar.at("value") == value, "A handled press moved the slider");
+		check(!UI::Part(toggle, UI_TOGGLE)->properties.value("checked", false), "A handled click changed the toggle");
+		check(UI::Part(view, UI_SCROLLVIEW)->properties.value("offset", 0.f) == 0, "A handled wheel moved the Scroll View");
+		puts("PASS handled events stop presses, clicks and scrolling");
+	}
+
+	void ScrollValidation(ModuleUI& ui, Camera& camera)
+	{
+		Player player(ui, camera);
+		auto* view = UI::Create(player.AddCanvas("Canvas"), "Scroll View");
+		auto* content = view->children.front();
+		UI::Assign(UI::Part(content, UI_RECTTRANSFORM)->properties, {{"minY", 1.f}, {"height", 500.f}, {"pivotY", 1.f}});
+		ui.Frame(&player.root, 640, 480, camera);
+		const float hidden = ui.Lookup(content->uuid)->box.h - ui.Lookup(view->uuid)->box.h;
+		for (int i = 0; i < 30; ++i)
+			player.Point(SDL_BUTTON_LEFT, KEY_IDLE, 320, 240, -1);
+		const float offset = UI::Part(view, UI_SCROLLVIEW)->properties.at("offset");
+		check(hidden > 0 && fabsf(offset - hidden) < .01f, "Scroll View moved past its content");
+		player.Point(SDL_BUTTON_LEFT, KEY_IDLE, 320, 240, 30);
+		check(UI::Part(view, UI_SCROLLVIEW)->properties.at("offset") == 0.f, "Scroll View did not return to the start");
+		puts("PASS scroll limits");
+	}
+
+	void WorldDragValidation(ModuleUI& ui, Camera& camera)
+	{
+		const auto saved = camera.frustum;
+		camera.Move(float3(0, 0, 4));
+		camera.LookAt(float3::zero);
+		camera.Fit(640, 480);
+		Player player(ui, camera);
+		auto* canvas = player.AddCanvas("World Canvas");
+		auto* slider = UI::Create(canvas, "Slider");
+		auto* window = UI::Create(canvas, "Window");
+		UI::Part(window, UI_RECTTRANSFORM)->properties["y"] = 300.f;
+		ui.Frame(&player.root, 640, 480, camera);
+		auto drag = [&](KEY_STATE state, const std::array<float, 2>& at)
+		{
+			ui.Command(canvas, "Canvas", {{"$ray", {at[0], at[1], 4.f, at[0], at[1], -4.f}}});
+			player.Point(SDL_BUTTON_LEFT, state, -1, -1);
+		};
+		// The canvas is one unit for each size in the settings, so rays hit it at the center of the elements.
+		const auto world = UI::WorldMatrix(ui.canvases.front(), camera);
+		auto place = [&](GameObject* node) -> std::array<float, 2>
+		{
+			const auto& box = ui.Lookup(node->uuid)->box;
+			const auto& area = ui.canvases.front().area;
+			const auto point = world.TransformPos(box.x + box.w * .5f - area.w * .5f, area.h * .5f - box.y - box.h * .5f, 0);
+			return {point.x, point.y};
+		};
+		auto& bar = UI::Part(slider, UI_SLIDER)->properties;
+		const auto grip = place(slider);
+		drag(KEY_DOWN, grip);
+		const float value = bar.at("value");
+		check(fabsf(value - .5f) < .02f, "World slider ignored the pointer");
+		ui.Command(canvas, "Canvas", {{"$ray", {0.f, 0.f, 4.f, 0.f, 0.f, 8.f}}});
+		player.Point(SDL_BUTTON_LEFT, KEY_REPEAT, 600, 20);
+		check(bar.at("value") == value, "World slider jumped when the pointer left the canvas");
+		drag(KEY_UP, grip);
+
+		const auto& moved = UI::Part(window, UI_RECTTRANSFORM)->properties;
+		const float x = moved.value("x", 0.f), y = moved.value("y", 0.f);
+		auto held = place(window);
+		drag(KEY_DOWN, held);
+		drag(KEY_REPEAT, held);
+		check(moved.value("x", 0.f) == x && moved.value("y", 0.f) == y, "World window jumped when it was grabbed");
+		held[0] += .1f;
+		drag(KEY_REPEAT, held);
+		const float scale = world.Col3(0).Length();
+		check(fabsf(moved.value("x", 0.f) - x - .1f / scale) < .5f && fabsf(moved.value("y", 0.f) - y) < .5f,
+			  "World window did not follow the pointer");
+		drag(KEY_UP, held);
+
+		// Ember names the element that it clicks.
+		ui.Command(canvas, "Canvas", {{"$ray", nullptr}});
+		Scripts::Json named = {{"ui", slider->uuid}};
+		Scripts::syntheticInput = &named;
+		player.Point(SDL_BUTTON_LEFT, KEY_IDLE, -1, -1);
+		Scripts::syntheticInput = nullptr;
+		check(ui.hover == slider->uuid, "Named world element was not under the pointer");
+		camera.frustum = saved;
+		puts("PASS world-space sliders and dragging");
+	}
+
+	void ImportValidation(ModuleUI& ui, Camera& camera)
+	{
+		Player player(ui, camera);
+		auto* canvas = player.AddCanvas("Canvas");
+		auto* button = UI::Create(canvas, "Button");
+		auto& resources = ResourceProperties::Instance()->resources;
+		auto* sheet = new Resource("imported", RESOURCE_TYPE::UI_STYLE);
+		sheet->SetName("Before");
+		resources["imported"] = sheet;
+		check(ui.styles.Edit("imported", "Button { opacity: 0.3; }").empty() &&
+				  ui.styles.Edit("importing", "@import \"After.lssui\";").empty(),
+			  "Import rule rejected");
+		auto opacity = [&] { return ui.styles.Resolve(button, {"importing"}, 640, "").value("opacity", 1.f); };
+		check(opacity() == 1, "Missing stylesheet import applied");
+		sheet->SetName("After");
+		Resource::NotifyChanged();
+		check(opacity() == .3f, "Renamed stylesheet was not imported");
+		for (auto id : {"imported", "importing"})
+			ui.styles.Invalidate(id);
+		resources.erase("imported");
+		delete sheet;
+		puts("PASS stylesheet imports");
+	}
+
+	void TextValidation(ModuleUI& ui)
+	{
+		auto text = UI::Defaults(UI_TEXT);
+		text["content"] = "Menu";
+		const auto line = ui.renderer.Measure(text, 1, 0);
+		text["content"] = "Menu\nMenu";
+		check(fabsf(ui.renderer.Measure(text, 1, 0).y - 2 * line.y) < 1, "Content size ignored a line break");
+		UI::Assign(text, {{"content", "<color=#ff0000>Menu</color>"}, {"richText", true}});
+		check(ui.renderer.Measure(text, 1, 0).x == line.x, "Content size included rich text tags");
+		UI::Assign(text, {{"content", "Menu Menu Menu"}, {"richText", false}});
+		check(ui.renderer.Measure(text, 1, line.x + 4).y >= 2.5f * line.y, "Content size ignored wrapping");
+
+		// The default font stands in for one that is not imported yet.
+		text = UI::Defaults(UI_TEXT);
+		UI::Assign(text, {{"content", "Menu"}, {"font", "late-font"}});
+		check(ui.renderer.Measure(text, 1, 0).x == line.x, "Missing font has no fallback");
+		auto* font = new Resource("late-font", RESOURCE_TYPE::UI_FONT);
+		font->SetAssetsFile("C:/Windows/Fonts/consola.ttf");
+		ResourceProperties::Instance()->resources["late-font"] = font;
+		ui.renderer.Begin();
+		check(ui.renderer.Measure(text, 1, 0).x != line.x, "Imported font did not replace the fallback");
+		ResourceProperties::Instance()->resources.erase("late-font");
+		delete font;
+		puts("PASS text measurement and font reload");
+	}
+
+	void PrefabValidation()
+	{
+		// A prefab opens as the only child of an empty root.
+		GameObject root("Root", false);
+		auto* panel = new GameObject("Panel", false);
+		root.AddChildren(panel);
+		UI::Attach(panel, UI_RECTTRANSFORM);
+		auto* button = UI::Create(panel, "Button");
+		check(button->parent == panel && root.children.size() == 1, "A UI prefab gained a Canvas");
+		puts("PASS nodes added to a UI prefab");
+	}
+
+	void MaskValidation(ModuleUI& ui, Camera& camera, RenderTarget& target)
+	{
+		Player player(ui, camera);
+		auto* canvas = player.AddCanvas("Canvas");
+		UI::Part(canvas, UI_CANVAS)->properties["backend"] = "GPU";
+		auto* mask = UI::Create(canvas, "Panel");
+		const auto image = UI::Json::parse(GameFiles::Read("Assets/White.tga.meta"));
+		UI::Attach(mask, UI_MASK)->properties["texture"] = image.at("UUID");
+		for (float x : {-60.f, 0.f, 60.f})
+		{
+			auto* shape = UI::Create(mask, "Shape");
+			UI::Assign(UI::Part(shape, UI_RECTTRANSFORM)->properties, {{"x", x}, {"width", 40.f}, {"height", 40.f}});
+			UI::Part(shape, UI_SHAPE)->properties["color"] = "#ff0000";
+		}
+		auto frame = Graphics::BeginFrame();
+		check(frame.Recording(), "Missing masked UI frame");
+		ui.renderer.Begin();
+		ui.Frame(&player.root, 320, 240, camera);
+		auto handle = target.GetTexture();
+		target.Begin();
+		float clear[4] = {};
+		Graphics::Viewport(0, 0, 320, 240, clear, true);
+		ui.Draw(320, 240, camera);
+		target.End();
+		Graphics::Present(frame, nullptr);
+		auto pixels = Graphics::Test::Rgba(handle);
+		for (int x : {100, 160, 220})
+			check((pixels.at(120 * 320 + x) & 0xff) > 245, "Masked shape is missing");
+		check(ui.renderer.stats.cpuLayers == 1, "Masked shapes did not share a layer");
+		puts("PASS masked elements share one CPU layer");
+	}
+
+	// The scene must be playing, because the clicks test the meshes of the current scene.
+	void OcclusionValidation(ModuleUI& ui, Camera& camera)
+	{
+		const auto saved = camera.frustum;
+		camera.Move(float3(0, 1000, 4));
+		camera.LookAt(float3(0, 1000, 0));
+		camera.Fit(640, 480);
+		auto* root = SceneProperties::Instance()->root;
+		auto* canvas = UI::Create(root, "World Canvas");
+		UI::Part(canvas, UI_CANVASSCALER)->properties["scaling"] = "Constant";
+		canvas->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 1000, 0);
+		auto* toggle = UI::Create(canvas, "Toggle");
+		auto* wall = RuntimeObjects::Primitive("Cube").release();
+		root->AddChildren(wall);
+		wall->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 1000, 2);
+		// A ray reaches this canvas only, because the scene also has an overlay.
+		ui.Command(canvas, "Canvas", {{"$ray", {0.f, 1000.f, 4.f, 0.f, 1000.f, -4.f}}});
+		uint8_t keys[SDL_SCANCODE_COUNT] = {}, mouse[MAX_MOUSE_BUTTONS + 1] = {};
+		float wheel = 0;
+		auto hovered = [&]
+		{
+			MeshQueries::Invalidate();
+			ui.Frame(root, 640, 480, camera);
+			Send(ui, keys, mouse, wheel, -1, -1);
+			return ui.hover == toggle->uuid;
+		};
+		check(!hovered(), "World UI took the pointer through a wall");
+		UI::Part(canvas, UI_CANVAS)->properties["depthTest"] = false;
+		check(hovered(), "World UI drawn over the wall ignored the pointer");
+		UI::Part(canvas, UI_CANVAS)->properties["depthTest"] = true;
+		wall->active = false;
+		check(hovered(), "World UI in sight ignored the pointer");
+		canvas->active = false;
+		camera.frustum = saved;
+		puts("PASS world UI behind geometry");
+	}
+}
+
+void UIValidation(Application& app)
+{
 	auto& ui = *app.ui;
 	auto& camera = CameraProperties::Instance()->gameView;
 	GameObject root("Root", false);
@@ -58,10 +405,10 @@ void UIValidation(Application& app)
 	for (auto state : {KEY_DOWN, KEY_UP})
 	{
 		mouse[1] = state;
-		ui.Input(keys, mouse, wheel, second->box.x + 5, second->box.y + 5);
-		check(ui.consumeMouse, "UI click leaked to game");
+		Send(ui, keys, mouse, wheel, second->box.x + 5, second->box.y + 5);
+		check(ui.ConsumesMouse(SDL_BUTTON_LEFT), "UI click leaked to game");
 	}
-	check(UI::Part(toggle, UI_TOGGLE)->properties.at("checked") == true && !ui.events.empty(), "Toggle click failed");
+	check(UI::Part(toggle, UI_TOGGLE)->properties.at("checked") == true && !fired.empty(), "Toggle click failed");
 	auto* parent = UI::Create(canvas, "Panel");
 	auto* moved = UI::Create(canvas, "UI Node");
 	auto& anchored = UI::Part(moved, UI_RECTTRANSFORM)->properties;
@@ -161,17 +508,17 @@ void UIValidation(Application& app)
 			auto pixels = Graphics::Test::Rgba(handle);
 			check((pixels.at(120 * 320 + 160) >> 24) > 0, "World canvas failed to render");
 			mouse[1] = KEY_IDLE;
-			ui.Input(keys, mouse, wheel, 160, 120);
+			Send(ui, keys, mouse, wheel, 160, 120);
 			check(ui.hover == toggle->uuid, "Screen ray missed world UI");
 			ui.Command(world, "Canvas", {{"$ray", {0.f, 0.f, -4.f, 0.f, 0.f, 4.f}}});
-			ui.Input(keys, mouse, wheel, 160, 120);
+			Send(ui, keys, mouse, wheel, 160, 120);
 			check(ui.hover.empty(), "Single-sided UI accepted a back-face hit");
 			ui.Command(world, "Canvas", {{"$ray", {0.f, 0.f, 4.f, 0.f, 0.f, -4.f}}});
 			bool previous = UI::Part(toggle, UI_TOGGLE)->properties.at("checked");
 			for (auto state : {KEY_DOWN, KEY_UP})
 			{
 				mouse[1] = state;
-				ui.Input(keys, mouse, wheel, -1, -1);
+				Send(ui, keys, mouse, wheel, -1, -1);
 			}
 			check(UI::Part(toggle, UI_TOGGLE)->properties.at("checked") != previous, "Script ray missed world UI");
 			ui.Command(world, "Canvas", {{"$ray", nullptr}});
@@ -258,14 +605,14 @@ void UIValidation(Application& app)
 		UI::Part(drop, UI_RECTTRANSFORM)->properties["x"] = 120.f;
 		UI::Part(drag, UI_RECTTRANSFORM)->properties["x"] = -120.f;
 		ui.Frame(&root, 640, 480, camera);
-		ui.events.clear();
+		fired.clear();
 		for (auto state : {KEY_DOWN, KEY_REPEAT, KEY_UP})
 		{
 			mouse[1] = state;
-			ui.Input(keys, mouse, wheel, state == KEY_DOWN ? 200.f : 440.f, 240);
+			Send(ui, keys, mouse, wheel, state == KEY_DOWN ? 200.f : 440.f, 240);
 			ui.Frame(&root, 640, 480, camera);
 		}
-		check(std::ranges::any_of(ui.events, [&](auto& e)
+		check(std::ranges::any_of(fired, [&](auto& e)
 								  { return e["source"] == drop->uuid && e["event"] == "OnDrop" && e["value"] == drag->uuid; }),
 			  "Dragged control obscured the drop target");
 		drag->active = drop->active = false;
@@ -279,25 +626,33 @@ void UIValidation(Application& app)
 		{
 			Scripts::Json command = {{"pad", int(pad)}};
 			Scripts::syntheticInput = &command;
-			ui.Input(keys, mouse, wheel, -1, -1);
+			Send(ui, keys, mouse, wheel, -1, -1);
 			Scripts::syntheticInput = nullptr;
 		}
-		check(ui.focus == action->uuid && ui.consumeKeys && ui.consumeMouse &&
+		check(ui.focus == action->uuid && ui.consumeKeys && ui.ConsumesMouse(SDL_BUTTON_LEFT) &&
 				  UI::Part(action, UI_TOGGLE)->properties.at("checked") == true,
 			  "Modal gamepad input failed");
 		modal->active = false;
 		puts("PASS drag, drop, modal input capture and simulated gamepad navigation");
 	}
+	ControlValidation(ui, camera);
+	HandledValidation(ui, camera);
+	ScrollValidation(ui, camera);
+	WorldDragValidation(ui, camera);
+	ImportValidation(ui, camera);
+	TextValidation(ui);
+	PrefabValidation();
+	MaskValidation(ui, camera, target);
 	auto* input = UI::Create(canvas, "Input Field");
 	ui.Frame(&root, 640, 480, camera);
 	ui.focus = input->uuid;
 	mouse[1] = 0;
 	Scripts::Json synthetic = {{"text", "A\xc3\xa9"}};
 	Scripts::syntheticInput = &synthetic;
-	ui.Input(keys, mouse, wheel, -1, -1);
+	Send(ui, keys, mouse, wheel, -1, -1);
 	synthetic.clear();
 	keys[SDL_SCANCODE_BACKSPACE] = KEY_DOWN;
-	ui.Input(keys, mouse, wheel, -1, -1);
+	Send(ui, keys, mouse, wheel, -1, -1);
 	keys[SDL_SCANCODE_BACKSPACE] = KEY_IDLE;
 	Scripts::syntheticInput = nullptr;
 	check(UI::Part(input, UI_INPUTFIELD)->properties.at("content") == "A", "UTF-8 editing failed");
@@ -307,7 +662,7 @@ void UIValidation(Application& app)
 	for (int code : {SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN})
 	{
 		keys[code] = KEY_DOWN;
-		ui.Input(keys, mouse, wheel, -1, -1);
+		Send(ui, keys, mouse, wheel, -1, -1);
 		keys[code] = KEY_IDLE;
 		ui.Frame(&root, 640, 480, camera);
 	}
@@ -339,7 +694,7 @@ void UIValidation(Application& app)
 	}
 	clay.Reset();
 	ui.canvases.clear();
-	ui.events.clear();
+	fired.clear();
 	auto snapshot = Scripts::Snapshot(&root);
 	SceneFormat::Validate({{"GameObjects", snapshot}}, true);
 	auto copy = SceneFormat::Instantiate(snapshot, true);
@@ -366,6 +721,7 @@ void UIValidation(Application& app)
 			  UI::Part(firstRow, UI_RECTTRANSFORM)->pooledIndex == 100,
 		  "ListView failed to recycle");
 	check(ui.styles.Edit("preview", ".primary { opacity: 0.6; }").empty(), "Play edit rejected");
+	OcclusionValidation(ui, camera);
 	auto* keep = InspectorPlay::Current(*app.scene);
 	keep->Set(*runtimeList, UI_LISTVIEW, {}, true);
 	UI::Part(runtimeList, UI_LISTVIEW)->properties["count"] = 240;

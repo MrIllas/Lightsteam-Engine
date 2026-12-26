@@ -32,4 +32,10 @@ With Manual updates, call [Camera.Render](Camera.md#render) again whenever the v
 
 ## Find
 
-`static RenderTexture Find(string id)` returns the registered Render Texture with this UUID or null. Include dynamically chosen assets in the build.
+`static RenderTexture Find(string id)`
+
+Returns the registered Render Texture with this [ID](Resource.md#id) or null. Include dynamically chosen assets in the build.
+
+## See also
+
+[Camera](Camera.md#targettexture) · [Texture](Texture.md) · [Camera feeds](../Editor/Game.md#camera-feeds)

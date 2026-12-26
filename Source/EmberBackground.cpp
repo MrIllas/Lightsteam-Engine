@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "ModuleEditor.h"
 #include "Application.h"
+#include "ModuleInput.h"
 #include "ModuleScene.h"
 #include "ModuleUI.h"
 #include "ModuleCamera3D.h"
@@ -29,6 +30,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -296,6 +298,31 @@ namespace
 		};
 		visit(visit, SceneProperties::Instance()->root);
 		return render;
+	}
+
+	void FillStates(std::span<uint8_t> states, const Scripts::Json& input, const char* key)
+	{
+		if (!input.contains(key)) return;
+		for (auto& [code, state] : input.at(key).items())
+		{
+			auto index = std::strtoul(code.c_str(), nullptr, 10);
+			if (index < states.size()) states[index] = state.get<uint8_t>();
+		}
+	}
+
+	// Scripts update the UI themselves. A scene without them needs its input here.
+	void UpdateInterface(Application& app, const Scripts::Json& input)
+	{
+		int width, height;
+		PlayerAPI::ScreenSize(app, width, height);
+		app.ui->Frame(SceneProperties::Instance()->root, width, height, CameraProperties::Instance()->gameView);
+		uint8_t keys[SDL_SCANCODE_COUNT] = {}, buttons[MAX_MOUSE_BUTTONS + 1] = {};
+		FillStates(keys, input, "key");
+		FillStates(buttons, input, "mouse");
+		float wheel = input.value("wheel", 0.f);
+		auto point = input.value("pointer", std::vector<float>{-1, -1});
+		app.ui->Input(keys, buttons, wheel, point.at(0), point.at(1));
+		app.ui->FinishEvents();
 	}
 
 	// A single Play or Tick can advance many frames before the editor asks for an image.
@@ -738,30 +765,7 @@ int EmberWorkerMain()
 					auto frames = std::clamp(args.value("frames", 1), 1, 600);
 					for (int i = 0; i < frames; ++i)
 					{
-						if (!Scripts::Running())
-						{
-							int width, height;
-							PlayerAPI::ScreenSize(*app, width, height);
-							app->ui->Frame(SceneProperties::Instance()->root, width, height, CameraProperties::Instance()->gameView);
-							uint8_t keys[SDL_SCANCODE_COUNT] = {}, buttons[6] = {};
-							auto fill = [&](auto& states, const char* key)
-							{
-								if (!input.contains(key))
-									return;
-								for (auto& [code, state] : input.at(key).items())
-								{
-									auto index = std::strtoul(code.c_str(), nullptr, 10);
-									if (index < std::size(states))
-										states[index] = state.get<uint8_t>();
-								}
-							};
-							fill(keys, "key");
-							fill(buttons, "mouse");
-							float wheel = input.value("wheel", 0.f);
-							auto point = input.value("pointer", std::vector<float>{-1, -1});
-							app->ui->Input(keys, buttons, wheel, point.at(0), point.at(1));
-							app->ui->events.clear();
-						}
+						if (!Scripts::Running()) UpdateInterface(*app, input);
 						app->scene->Step(WorldTime::fixedDeltaTime, action == "tick");
 						RecordFeeds(previousFeeds, updates);
 						for (auto key : {"key", "mouse"})
@@ -770,8 +774,8 @@ int EmberWorkerMain()
 							{
 								for (auto& state : input[key])
 								{
-									state = state == 1 ? 2 : state == 3 ? 0
-																		: state.get<int>();
+									if (state == KEY_DOWN) state = KEY_REPEAT;
+									else if (state == KEY_UP) state = KEY_IDLE;
 								}
 							}
 						}

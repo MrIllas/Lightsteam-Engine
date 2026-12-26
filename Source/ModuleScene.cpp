@@ -210,16 +210,17 @@ UpdateStatus ModuleScene::PreUpdate()
 		PlayerAPI::UIPointer(*app, x, y);
 		app->ui->MatchTarget(w, h, x, y);
 		app->ui->Frame(sProps->root, w, h, cProps->gameView);
-		uint8_t keys[SDL_SCANCODE_COUNT]{}, buttons[6]{};
+		uint8_t keys[SDL_SCANCODE_COUNT]{}, buttons[MAX_MOUSE_BUTTONS + 1]{};
 		if (app->game || Scripts::gameFocused)
 		{
 			for (int i = 0; i < SDL_SCANCODE_COUNT; ++i)
 				keys[i] = uint8_t(app->input->GetGameKey(i));
-			buttons[1] = uint8_t(app->input->GetMouseButton(1));
+			for (int i = 1; i <= MAX_MOUSE_BUTTONS; ++i)
+				buttons[i] = uint8_t(app->input->GetMouseButton(i));
 		}
 		float wheel = app->input->GetMouseZ();
 		app->ui->Input(keys, buttons, wheel, x, y);
-		app->ui->events.clear();
+		app->ui->FinishEvents();
 	}
 	if (!Scripts::HasGameGizmos()) Scripts::Step();
 

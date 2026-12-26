@@ -186,9 +186,11 @@ namespace Inspector
 		Json result = data.front();
 		if (UI::IsType(type))
 			result["UI"] = UI::Defaults(type);
-		if (type == CAMERA) result["Camera"] = Camera{}.Settings();
 		switch (type)
 		{
+			case CAMERA:
+				result["Camera"] = Camera{}.Settings();
+				break;
 			case LIGHT:
 				result["Light"] = LightSettings{}.Save();
 				break;
@@ -249,10 +251,10 @@ namespace Inspector
 			for (size_t i = 0; i < nodes.size(); ++i)
 				play->Set(*nodes[i], type, key(i), value);
 		if (!part) ScriptUI::Mark("KeepNode");
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", unavailable ? "Keep applies only to unlocked objects and components from the original scene."
-									: part		? "Bring the final values of this component back to the scene when Play stops."
-												: "Keep node properties and every component on each selected node. Resets on Stop.");
+		const char* hint = "Keep node properties and every component on each selected node. Resets on Stop.";
+		if (unavailable) hint = "Keep applies only to unlocked objects and components from the original scene.";
+		else if (part) hint = "Bring the final values of this component back to the scene when Play stops.";
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", hint);
 		ImGui::EndDisabled();
 	}
 

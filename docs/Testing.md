@@ -22,6 +22,8 @@ These tests create their own temporary project:
 | `--api-test` | The C# API, physics and compilation |
 | `--gizmos-test` | Scene and game gizmos, including an exported game |
 | `--history-test` | Undo, redo and restoring files |
+| `--inspector-test` | Editing in the Inspector and Keep on Stop |
+| `--ui-test` | Layout, input and drawing of the game UI |
 | `--primitives-test` | Built-in meshes and colliders |
 | `--ember-test` | Ember's editor commands, the manual and F1 help |
 | `--ember-trial-test` | A full Ember practice with a scripted model |
@@ -94,7 +96,8 @@ msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug
 | --- | --- |
 | Renderer, shaders, materials | `--vulkan-test`, `--vulkan-window-test`, `Rendering.py --suite --sweep` |
 | C# API, physics | `--api-test`, `Rendering.py --scripts` |
-| Scene, prefabs, history | `--history-test`, `--primitives-test` |
+| Scene, prefabs, history, Inspector | `--history-test`, `--primitives-test`, `--inspector-test` |
+| Game UI | `--ui-test` |
 | Assets, Library | `--library-test` |
 | Export | `Rendering.py` |
 | Ember, the manual | `EmberTests`, `--ember-test`, `--ember-trial-test` |

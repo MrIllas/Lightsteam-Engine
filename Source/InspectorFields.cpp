@@ -45,11 +45,11 @@ namespace Inspector
 			auto type = key == "Mesh Uuid" ? RESOURCE_TYPE::MESH : RESOURCE_TYPE::MATERIAL;
 			if (key == "skybox") type = RESOURCE_TYPE::SKYBOX;
 			if (key == "targetTexture") type = RESOURCE_TYPE::RENDER_TEXTURE;
-			std::string preview = mixed		   ? "-"
-								  : id.empty() ? "None"
-								  : object	   ? object->name
-								  : asset	   ? asset->GetName()
-											   : "Missing / runtime instance";
+			std::string preview = "Missing / runtime instance";
+			if (mixed) preview = "-";
+			else if (id.empty()) preview = "None";
+			else if (object) preview = object->name;
+			else if (asset) preview = asset->GetName();
 			auto assign = [&](const std::string& uuid)
 			{
 				if (uuid.empty())
@@ -84,10 +84,10 @@ namespace Inspector
 			}
 			if (ImGui::BeginDragDropTarget())
 			{
-				if (auto p = ImGui::AcceptDragDropPayload(joint							? "Nodes"
-														  : type == RESOURCE_TYPE::MESH ? "MeshCFF"
-																						: "ContentBrowserItem"))
-					assign(static_cast<const char*>(p->Data));
+				const char* payload = "ContentBrowserItem";
+				if (joint) payload = "Nodes";
+				else if (type == RESOURCE_TYPE::MESH) payload = "MeshCFF";
+				if (auto p = ImGui::AcceptDragDropPayload(payload)) assign(static_cast<const char*>(p->Data));
 				ImGui::EndDragDropTarget();
 			}
 			if (!joint && !id.empty() && (!asset || asset->GetType() != type))
@@ -126,11 +126,9 @@ namespace Inspector
 				ImGui::PushID(i);
 				int flag = 1 << i;
 				bool enabled = bits & flag;
-				if (Toggle(i % 3 == 0	? "X"
-						   : i % 3 == 1 ? "Y"
-										: "Z",
-						   enabled,
-						   std::ranges::any_of(cells, [&](auto* v) { return ((v->template get<int>() ^ bits) & flag) != 0; })))
+				const char* axes[] = {"X", "Y", "Z"};
+				const bool differs = std::ranges::any_of(cells, [&](auto* v) { return ((v->template get<int>() ^ bits) & flag) != 0; });
+				if (Toggle(axes[i % 3], enabled, differs))
 				{
 					for (auto* v : cells)
 						*v = (v->template get<int>() & ~flag) | (enabled ? flag : 0);
@@ -182,7 +180,11 @@ namespace Inspector
 		else if (!script && key == "cullingMask")
 		{
 			unsigned bits = value.get<int>();
-			if (ImGui::BeginCombo("##Mask", mixed ? "-" : !bits ? "Nothing" : bits == ~0u ? "Everything" : "Custom"))
+			const char* preview = "Custom";
+			if (mixed) preview = "-";
+			else if (bits == 0) preview = "Nothing";
+			else if (bits == ~0u) preview = "Everything";
+			if (ImGui::BeginCombo("##Mask", preview))
 			{
 				if (ImGui::Selectable("Everything"))
 				{

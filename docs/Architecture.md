@@ -41,8 +41,11 @@ The modules run in this order:
 | `ModuleEvolveEmber` | Evolve Ember window and its Library root. Added with the editor. |
 | `ModuleScene` | Object tree, Play and simulation |
 | `ModuleRenderer3D` | Drawing and presentation |
+| `ModuleUI` | Layout, input and drawing of the game UI. The scene and the renderer call it during their own update. |
 
 The editor passes factories for `ModuleEditor` and its editor-only modules such as `ModuleEvolveEmber` to `Application`. The player passes none and gives a `GameConfig` instead, so `app->game` tells whether an exported game is running.
+
+After the modules, the frame limiter waits for the next frame. Its default is 60 frames per second.
 
 ## Library roots and access
 
@@ -55,8 +58,6 @@ Every `ProjectFolder` has `FolderAccess` flags for user read, user write, AI rea
 
 AI tools and prompts use the AI flags. Folders without AI read or write are hidden from AI listings and rejected by AI path checks.
 
-After the modules, the frame limiter waits for the next frame. Its default is 60 frames per second.
-
 ## Scene, objects and components
 
 A scene is a tree of `GameObject`. Each object has a UUID, a layer and components. A `.sc` file stores the tree as JSON under `GameObjects`.
@@ -65,7 +66,7 @@ Component and resource types have fixed numbers, because project files store the
 
 | Components | Resources |
 | --- | --- |
-| 1 Transform, 2 Mesh Renderer, 4 Camera, 6 Script, 7 Colliders, 8 Light, 9 Rigidbody, 10 Character Controller, 11 Joints | 0 Texture, 1 Mesh, 2 Model, 3 Scene, 4 Shader, 5 Material, 7 Script, 8 Markdown, 9 Text, 10 JSON, 11 Prefab |
+| 1 Transform, 2 Mesh Renderer, 4 Camera, 6 Script, 7 Colliders, 8 Light, 9 Rigidbody, 10 Character Controller, 11 Joints, 12 to 46 game UI, from Canvas to List View (`ComponentUI.h`) | 0 Texture, 1 Mesh, 2 Model, 3 Scene, 4 Shader, 5 Material, 7 Script, 8 Markdown, 9 Text, 10 JSON, 11 Prefab, 12 Skybox, 13 Render Texture, 14 UI Style, 15 UI Theme, 16 UI Animation, 17 UI Font, 18 UI Atlas |
 
 Component numbers 3 and 5 belong to old material and texture components that can still appear in saved files. Do not reuse them.
 
@@ -84,10 +85,11 @@ Play works on a copy, which is why Stop can discard every change:
 `ModuleScene` runs the game before the renderer collects meshes:
 
 1. New behaviours get `Awake`, `OnEnable` and `Start`.
-2. For each physics step: `FixedUpdate`, simulation, contact callbacks.
-3. Body positions are interpolated for drawing.
-4. `Update`, then `LateUpdate`.
-5. Destroyed objects are removed and changes are sent to the scene.
+2. Events of the game UI reach their handlers.
+3. For each physics step: `FixedUpdate`, simulation, contact callbacks.
+4. Body positions are interpolated for drawing.
+5. `Update`. If world time advances, `WorldUpdate` and `WorldLateUpdate` follow. Then `LateUpdate`.
+6. Destroyed objects are removed and changes are sent to the scene.
 
 A physics step is 1/60 second. A frame counts at most 0.1 seconds and runs at most 8 steps. If a script draws game gizmos, the game runs after the input of the Game window is known, so that a handle can take the click.
 
@@ -163,6 +165,8 @@ A project is a folder with a `project.lightsteam` file. The editor keeps the lis
 | A component | `Source/Component*.cpp` |
 | Loading and saving scenes | `SceneFormat`, `ModuleScene` |
 | Drawing | `ModuleRenderer3D`, `Graphics`, `Presentation`. See [Rendering](Vulkan.md). |
+| Cameras, skyboxes, camera feeds | `Camera*.cpp`, `ComponentCamera` |
+| Game UI | `ModuleUI`, `UIRenderer`, `UIStyle`, `UIEditor`, `ComponentUI`, `Managed/Lightsteam/UI.cs` |
 | Shaders and materials | `Shader*.cpp`, `Material.cpp`, `BaseShaders.h` |
 | The C# API | `Managed/Lightsteam`, `ScriptRuntime.cpp` |
 | Export | `GameBuilder.cpp`. See [Game export](BuildingGames.md). |

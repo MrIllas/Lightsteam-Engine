@@ -186,6 +186,47 @@ std::string WindowCodeEditor::Tab::Text() const
 	return IsDocument() ? DocumentText(editor) : editor.GetText();
 }
 
+static void UseStylesheetLanguage(TextEditor& editor)
+{
+	static const auto language = []()
+	{
+		TextEditor::Language css;
+		if (auto* base = TextEditor::LookupLanguage("HLSL"))
+			css = *base;
+		css.name = "Lightsteam UI";
+		css.preprocess = 0;
+		css.singleLineComment.clear();
+		css.keywords = {"background", "background-color", "color", "border-radius", "border-width", "border-color", "gap", "padding",
+			"width", "height", "opacity", "font-size", "rotation", "scale", "fill", "x", "y", "transition", "var", "media", "import"};
+		css.declarations = {"hover", "pressed", "disabled", "selected", "focused", "min-width", "max-width"};
+		css.identifiers.clear();
+		for (int i = UI_CANVAS; i < LAST; ++i)
+			css.identifiers.insert(ComponentTypeToString(CO_TYPE(i)));
+		return css;
+	}();
+	static const auto complete = []()
+	{
+		TextEditor::AutoCompleteConfig config;
+		config.extraWordCodePoints = "-";
+		config.callback = [](TextEditor::AutoCompleteState& state)
+		{
+			state.suggestions.clear();
+			for (auto* list : {&language.keywords, &language.declarations, &language.identifiers})
+			{
+				for (auto& term : *list)
+					if (term.starts_with(state.searchTerm))
+						state.suggestions.push_back(term);
+			}
+			std::sort(state.suggestions.begin(), state.suggestions.end());
+		};
+		return config;
+	}();
+	editor.SetLanguage(&language);
+	editor.SetAutoCompleteConfig(&complete);
+	editor.SetAutoIndentEnabled(true);
+	editor.SetCompletePairedGlyphs(true);
+}
+
 WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 {
 	if (auto it = tabs.find(path); it != tabs.end()) return it->second;
@@ -205,45 +246,7 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
 			if (resource && resource->GetAssetsFile() == path)
 				tab.shaderId = id;
-		static const auto language = []()
-		{
-			TextEditor::Language css;
-			if (auto* base = TextEditor::LookupLanguage("HLSL"))
-				css = *base;
-			css.name = "Lightsteam UI";
-			css.preprocess = 0;
-			css.singleLineComment.clear();
-			css.keywords = {
-				"background", "background-color", "color",	 "border-radius", "border-width", "border-color", "gap",  "padding",
-				"width",	  "height",			  "opacity", "font-size",	  "rotation",	  "scale",		  "fill", "x",
-				"y",		  "transition",		  "var",	 "media",		  "import"};
-			css.declarations = {"hover", "pressed", "disabled", "selected", "focused", "min-width", "max-width"};
-			css.identifiers.clear();
-			for (int i = UI_CANVAS; i < LAST; ++i)
-				css.identifiers.insert(ComponentTypeToString(CO_TYPE(i)));
-			return css;
-		}();
-		static const auto complete = []()
-		{
-			TextEditor::AutoCompleteConfig config;
-			config.extraWordCodePoints = "-";
-			config.callback = [](TextEditor::AutoCompleteState& state)
-			{
-				state.suggestions.clear();
-				for (auto* list : {&language.keywords, &language.declarations, &language.identifiers})
-				{
-					for (auto& term : *list)
-						if (term.starts_with(state.searchTerm))
-							state.suggestions.push_back(term);
-				}
-				std::sort(state.suggestions.begin(), state.suggestions.end());
-			};
-			return config;
-		}();
-		tab.editor.SetLanguage(&language);
-		tab.editor.SetAutoCompleteConfig(&complete);
-		tab.editor.SetAutoIndentEnabled(true);
-		tab.editor.SetCompletePairedGlyphs(true);
+		UseStylesheetLanguage(tab.editor);
 	}
 	tab.editor.SetText(text);
 	tab.savedText = tab.Text();

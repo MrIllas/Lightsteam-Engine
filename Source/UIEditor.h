@@ -9,11 +9,29 @@ namespace UIEditor
 	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection);
 	class SceneTool
 	{
-	  public:
+	public:
 		void Toolbar();
 		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size);
 
-	  private:
+	private:
+		// Where the canvas is in the window.
+		struct View
+		{
+			ImVec2 origin;
+			float scale = 1;
+			ImVec2 ToScreen(float x, float y) const;
+			float2 ToCanvas(const ImVec2& point) const;
+		};
+		void DrawCanvases(ModuleUI& ui, GameObject* root, Camera& camera, int w, int h);
+		void MoveView(const UI::Element* focused, const ImVec2& size, int w, int h, float fit);
+		void BeginDrag(int handle, const UI::Element& item);
+		int DrawHandles(const UI::Element& item, const UI::Rect& area, const View& view) const;
+		float Align(const ModuleUI& ui, const UI::Element& item, const UI::Rect& moved, const UI::Rect& area, const View& view,
+					bool horizontal) const;
+		void Drag(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view);
+		void EditSelected(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view, bool locked, bool click);
+		void Pick(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view);
+
 		bool active = false, snap = true, isolate = false;
 		float zoom = 1;
 		ImVec2 pan{}, start{};

@@ -451,8 +451,8 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 }
 )";
 
-	// Lines arrive in clip space with their color in the normal. The first texture
-	// coordinate holds alpha and the second holds w. Gizmo colors are sRGB.
+	// Vertices arrive in clip space. The normal holds w, alpha and the packed sRGB color.
+	// A negative alpha marks distance field text.
 	inline const std::string ui = R"(Shader "Lightsteam/UI"
 {
 	Cull Off
@@ -497,6 +497,8 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	ENDHLSL
 })";
 
+	// Lines arrive in clip space with their color in the normal. The first texture
+	// coordinate holds alpha and the second holds w. Gizmo colors are sRGB.
 	inline const std::string gizmos = R"(Shader "Lightsteam/Gizmos"
 {
 	Cull Off

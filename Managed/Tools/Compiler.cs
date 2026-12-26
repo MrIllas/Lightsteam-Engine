@@ -135,7 +135,8 @@ public static class Compiler
 		var types = new JsonObject();
 		foreach (var type in typeof(Behaviour).Assembly.GetExportedTypes())
 		{
-			var members = type.GetMembers(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+			var members = type.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static)
+				.Where(m => m.DeclaringType == type || m.DeclaringType == typeof(UI.Selectable))
 				.Where(m => m is not MethodInfo method || !method.IsSpecialName)
 				.Select(m => new
 				{

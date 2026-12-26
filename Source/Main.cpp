@@ -116,6 +116,11 @@ static int RunEngine(int argc, char** argv)
 		{
 			GameFiles::Write(fixture / "Assets/Controls.lssui", "Button { opacity: 1; }");
 			GameFiles::Write(fixture / "Assets/Screen.rendertexture", R"({"width":128,"height":64})");
+			std::string white(18, 0);
+			white[2] = 2;
+			white[12] = white[14] = 1;
+			white[16] = 24;
+			GameFiles::Write(fixture / "Assets/White.tga", white + "\xff\xff\xff");
 		}
 		if (apiTest)
 		{
