@@ -38,13 +38,21 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
 	if (boundToken) return Bound(scene);
 	auto* c = Main();
+	if (!c)
+	{
+		for (auto* candidate : gameCameras)
+		{
+			if (!candidate->Eligible() || candidate->camera.options.mode != CameraOptions::Mode::Always) continue;
+			c = candidate;
+			break;
+		}
+	}
 	if (!c || size.x < 1 || size.y < 1) return false;
 	c->SyncTransform();
-	gameView.frustum = c->camera.frustum;
-	gameView.position = c->camera.position;
-	gameView.reference = c->camera.reference;
+	c->camera.Fit(int(size.x), int(size.y));
+	gameView.CopyView(c->camera);
 	gameView.ResizeTarget(size);
-	c->camera.SetAspectRatio(size.x / size.y);
+	gameView.Fit(int(size.x), int(size.y));
 	boundScene = scene;
 	boundToken = c->token;
 	return true;

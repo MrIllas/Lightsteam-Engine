@@ -163,7 +163,6 @@ void WindowConfiguration::DrawCamera()
 		return;
 	}
 	int& main = cProps->mainCameraId;
-	const bool valid = main >= 0 && main < int(cameras.size());
 	if (ImGui::BeginCombo("##camera", cProps->Main() ? cameras[main]->owner->GetUUName().c_str() : "Select camera"))
 	{
 		for (int i = 0; i < int(cameras.size()); ++i)
@@ -171,9 +170,7 @@ void WindowConfiguration::DrawCamera()
 			ImGui::PushID(i);
 			if (ImGui::Selectable(cameras[i]->owner->name.c_str(), main == i, cameras[i]->Eligible() ? 0 : ImGuiSelectableFlags_Disabled))
 			{
-				if (valid) cameras[main]->isMainCamera = false;
-				main = i;
-				cameras[i]->isMainCamera = true;
+				cameras[i]->MakeMain();
 			}
 			ImGui::PopID();
 		}

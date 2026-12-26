@@ -253,14 +253,14 @@ public partial class Resource
 	public static bool operator ==(Resource a, Resource b) => a is null ? b is null : a.Equals(b);
 	public static bool operator !=(Resource a, Resource b) => !(a == b);
 	public static Resource Find(string id) => FromType(id, (int)Call("resource", id));
-	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id), 11 => new Prefab(id), _ => new Resource(id) };
+	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id), 11 => new Prefab(id), 12 => new Skybox(id), 13 => new RenderTexture(id), _ => new Resource(id) };
 }
 public sealed class Mesh : Resource
 {
 	internal Mesh(string id) : base(id) { }
 	public static new Mesh Find(string id) => Resource.Find(id) as Mesh;
 }
-public sealed class Texture : Resource
+public class Texture : Resource
 {
 	internal Texture(string id) : base(id) { }
 	public static new Texture Find(string id) => Resource.Find(id) as Texture;

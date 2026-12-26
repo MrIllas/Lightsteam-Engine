@@ -18,10 +18,10 @@ ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Componen
 
 	camInstance = CameraProperties::Instance();
 
-	if (camInstance->gameCameras.size() == 0)
+	if (camInstance->mainCameraId < 0)
 	{
 		isMainCamera = true;
-		camInstance->mainCameraId = 0;
+		camInstance->mainCameraId = int(camInstance->gameCameras.size());
 	}
 	else isMainCamera = false;
 
@@ -43,13 +43,41 @@ ComponentCamera::~ComponentCamera()
 		if (cameras.empty()) active = -1;
 		else if (isMainCamera)
 		{
-			active = 0;
-			cameras.front()->isMainCamera = true;
+			active = -1;
+			for (auto* candidate : cameras)
+			{
+				if (!candidate->Eligible()) continue;
+				candidate->MakeMain();
+				break;
+			}
 		}
 	}
 }
 
+void ComponentCamera::MakeMain()
+{
+	if (!Eligible()) throw std::runtime_error("Choose an active screen camera");
+	for (size_t i = 0; i < camInstance->gameCameras.size(); ++i)
+	{
+		auto* c = camInstance->gameCameras[i];
+		c->isMainCamera = c == this;
+		if (c == this) camInstance->mainCameraId = int(i);
+	}
+}
+
+void ComponentCamera::ApplySettings(const nlohmann::ordered_json& data)
+{
+	if (isMainCamera && data.value("renderMode", int(camera.options.mode)) == int(CameraOptions::Mode::Texture))
+		throw std::runtime_error("Select another Main Camera before switching to Render Texture");
+	camera.Configure(data);
+}
+
 bool ComponentCamera::Eligible() const
+{
+	return camera.options.mode != CameraOptions::Mode::Texture && ActiveInScene();
+}
+
+bool ComponentCamera::ActiveInScene() const
 {
 	if (!active || !owner || !owner->GetComponent<ComponentTransform>(TRANSFORM)) return false;
 	for (auto* node = owner; node; node = node->parent)
@@ -103,13 +131,23 @@ void ComponentCamera::UpdateGUI()
 nlohmann::ordered_json ComponentCamera::SaveUnique(nlohmann::JsonData data)
 {
 	data.SetBool("Main_camera", isMainCamera);
+	data.data["Camera"] = camera.Settings();
 
 	return data.data;
 }
 
 void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 {
-	if (!data.GetBool("Main_camera")) return;
+	if (data.data.contains("Camera")) camera.Configure(data.data.at("Camera"));
+	if (!data.GetBool("Main_camera"))
+	{
+		if (isMainCamera && camera.options.mode == CameraOptions::Mode::Texture)
+		{
+			isMainCamera = false;
+			camInstance->mainCameraId = -1;
+		}
+		return;
+	}
 	auto& cameras = camInstance->gameCameras;
 	auto& active = camInstance->mainCameraId;
 	if (size_t(active) < cameras.size()) cameras[active]->isMainCamera = false;

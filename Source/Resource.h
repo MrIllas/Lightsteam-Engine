@@ -16,7 +16,9 @@ enum class RESOURCE_TYPE
 	MARKDOWN,
 	PLAIN_TEXT,
 	JSON_DOCUMENT,
-	PREFAB
+	PREFAB,
+	SKYBOX,
+	RENDER_TEXTURE
 };
 
 constexpr bool IsEditorDocument(RESOURCE_TYPE type)

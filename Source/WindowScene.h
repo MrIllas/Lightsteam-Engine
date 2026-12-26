@@ -1,5 +1,6 @@
 #pragma once
 #include "Window.h"
+#include "RenderTarget.h"
 #include "SceneDisplay.h"
 #include "SceneGizmos.h"
 #include "SceneToolbar.h"
@@ -25,6 +26,10 @@ public:
 
 private:
 	void RenderSpace();
+	bool PreviewCamera(ImVec2 origin, ImVec2 size);
+	RenderTarget preview;
+	float previewWidth = 280;
+	bool collapsed = false;
 
 	void DropTarget();
 	void Controls();

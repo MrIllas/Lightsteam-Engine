@@ -1,4 +1,5 @@
 #include "TextureLease.h"
+#include "CameraAsset.h"
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
@@ -48,6 +49,11 @@ Graphics::TextureBinding TextureLease::Binding()
 {
 	if (id.empty()) return {};
 	if (IsBuiltin(id)) return Builtin(id);
+	if (auto* feed = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE))
+	{
+		if (!feed->image) return Builtin("black");
+		return {feed->image, false};
+	}
 	if (revision != Resource::Changes() || (resource && !resource->texture))
 	{
 		Release();

@@ -43,7 +43,7 @@ namespace Ember::PracticeFiles
 		bool HasReferences(const fs::path& path)
 		{
 			const auto extension = Extension(Name(path));
-			return extension == ".sc" || extension == ".prefab" || extension == ".material" || extension == ".mat";
+			return extension == ".sc" || extension == ".prefab" || extension == ".skybox" || extension == ".rendertexture" || extension == ".material" || extension == ".mat";
 		}
 
 		std::string ReadText(const fs::path& path)

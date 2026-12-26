@@ -70,6 +70,7 @@ namespace Inspector
 		Json live, snapshot;
 		std::function<void()> pending;
 
+		const GameConfig* cameraLayers = nullptr;
 		void Header(const GameConfig& config);
 		void Body();
 		void Menu(Section&);

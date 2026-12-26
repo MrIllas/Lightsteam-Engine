@@ -6,6 +6,9 @@
 #include "GameObject.h"
 #include "ComponentTransform.h"
 #include "ComponentCamera.h"
+#include "EmberPreview.h"
+#include "ModuleResources.h"
+#include "ModuleFileSystem.h"
 #include "GameTime.h"
 #include "PlayerAPI.h"
 #include "SceneFormat.h"
@@ -22,6 +25,7 @@
 #include <aclapi.h>
 #include <userenv.h>
 #include <sddl.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -221,10 +225,102 @@ namespace
 		return Json::parse(data);
 	}
 
+	Json CameraAssets(const std::string& scene)
+	{
+		Json result = Json::object();
+		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		{
+			auto* asset = dynamic_cast<CameraAsset*>(resource);
+			if (!asset || asset->GetProjectFile().empty() || !scene.contains(id)) continue;
+			auto* files = FileSystemProperties::Instance();
+			if (files->IsProjectPath(asset->GetAssetsFile()) && !files->CanAIRead(asset->GetAssetsFile())) continue;
+			// Only the dimensions affect simulation. Keep sky textures in the editor process.
+			Json settings = Json::object();
+			if (asset->GetType() == RESOURCE_TYPE::RENDER_TEXTURE)
+			{
+				settings["width"] = asset->Settings().at("width");
+				settings["height"] = asset->Settings().at("height");
+			}
+			result[id] = {{"type", asset->GetType()}, {"settings", settings}};
+		}
+		return result;
+	}
+
 	Json SimulationSettings(const GameConfig& game)
 	{
 		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
 			{"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
+	}
+
+	Scripts::Json SimulationView(bool feedsOnly)
+	{
+		using Data = Scripts::Json;
+		auto* cameras = CameraProperties::Instance();
+		Data render = {{"time", WorldTime::Get().elapsed}, {"frame", GameTime::GetFrameCount()},
+			{"cameras", Data::array()}, {"poses", Data::object()}};
+		auto visit = [&](auto& self, GameObject* node) -> void
+		{
+			if (!node->active) return;
+			auto* t = node->GetComponent<ComponentTransform>(TRANSFORM);
+			if (auto* camera = node->GetComponent<ComponentCamera>(CAMERA); t && camera && camera->active &&
+				(!feedsOnly || camera->camera.options.mode == CameraOptions::Mode::Texture))
+			{
+				camera->SyncTransform();
+				auto& f = camera->camera.frustum;
+				auto vector = [](float3 v) { return Data::array({v.x, v.y, v.z}); };
+				Data lens = {{"pos", vector(f.pos)}, {"front", vector(f.front)}, {"up", vector(f.up)},
+					{"node", node->uuid}, {"settings", camera->camera.Settings()}, {"main", camera == cameras->Main()}, {"requested", camera->camera.requested}};
+				if (camera == cameras->Main()) render["camera"] = lens;
+				render["cameras"].push_back(lens);
+				if (feedsOnly) camera->camera.requested = false;
+			}
+			auto* mesh = node->GetComponent(MESH_RENDERER);
+			auto* light = node->GetComponent(LIGHT);
+			if (t && ((mesh && mesh->active) || (light && light->active)))
+			{
+				auto matrix = t->GetWorldMatrix();
+				auto& values = render["poses"][node->uuid];
+				for (auto& row : matrix.v)
+				{
+					for (float value : row)
+					{
+						values.push_back(value);
+					}
+				}
+			}
+			for (auto* child : node->children)
+			{
+				self(self, child);
+			}
+		};
+		visit(visit, SceneProperties::Instance()->root);
+		return render;
+	}
+
+	// A single Play or Tick can advance many frames before the editor asks for an image.
+	// Send only camera and pose changes, leaving texture pixels in the editor process.
+	void RecordFeeds(Scripts::Json& previous, Scripts::Json& updates)
+	{
+		auto& cameras = CameraProperties::Instance()->gameCameras;
+		if (std::ranges::none_of(cameras, [](ComponentCamera* camera)
+			{ return camera->camera.options.mode == CameraOptions::Mode::Texture && camera->ActiveInScene(); })) return;
+
+		auto state = SimulationView(true);
+		Scripts::Json change = {{"time", state.at("time")}, {"frame", state.at("frame")}};
+		if (!previous.contains("cameras") || previous.at("cameras") != state.at("cameras"))
+			change["cameras"] = state.at("cameras");
+		auto& poses = state.at("poses");
+		auto& old = previous["poses"];
+		for (const auto& [id, pose] : poses.items())
+		{
+			if (!old.contains(id) || old.at(id) != pose) change["poses"][id] = pose;
+		}
+		for (const auto& [id, pose] : old.items())
+		{
+			if (!poses.contains(id)) change["poses"][id] = nullptr;
+		}
+		updates.push_back(std::move(change));
+		previous = std::move(state);
 	}
 
 	struct Worker
@@ -233,10 +329,12 @@ namespace
 		std::string scene;
 		Json settings;
 		std::string meshes;
+		Json cameraAssets;
 		bool play = false;
 		std::atomic_bool finished = false;
 		std::mutex mutex;
-		Json request, reply, render;
+		Json request, reply;
+		std::unique_ptr<Ember::SimulationPreview> preview;
 		struct Stage
 		{
 			fs::path file;
@@ -350,6 +448,7 @@ namespace
 					++it;
 					continue;
 				}
+				it->second->preview.reset();
 				it->second->thread.request_stop();
 				retiring.push_back(std::move(it->second));
 				it = active.erase(it);
@@ -362,17 +461,17 @@ namespace
 void ModuleEditor::ConnectBackground(Ember::Executor& api)
 {
 	auto workers = std::make_shared<Workers>();
-	api.simulation = [this, workers](int id) -> Json
+	api.simulation = [this, workers](int id) -> Ember::SimulationPreview*
 	{
 		if (!workers->active.contains(id)) return {};
 		auto& worker = *workers->active.at(id);
 		if (!worker.play) return {};
 		if (worker.revision != Authoring::GetProject().Version() || worker.scene != Scripts::Snapshot(app->scene->Authored()).dump() ||
-			worker.settings != SimulationSettings(projectSettings->settings.game))
+			worker.settings != SimulationSettings(projectSettings->settings.game) || worker.cameraAssets != CameraAssets(worker.scene))
 		{
 			throw std::runtime_error("Simulation is stale. Repeat Play before capturing.");
 		}
-		return worker.render;
+		return worker.preview.get();
 	};
 	api.cancelWork = [this, workers](int id)
 	{
@@ -487,6 +586,17 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					command["viewport"] = worker->settings;
 					command["meshes"] = EmberPhysics::DescribeMeshes(scene.Authored());
 					worker->meshes = command.at("meshes").dump();
+					worker->cameraAssets = CameraAssets(worker->scene);
+					worker->preview = std::make_unique<Ember::SimulationPreview>();
+					for (const auto& [assetId, entry] : worker->cameraAssets.items())
+					{
+						if (entry.at("type") == RESOURCE_TYPE::RENDER_TEXTURE)
+						{
+							auto* asset = CameraAsset::Find(assetId, RESOURCE_TYPE::RENDER_TEXTURE);
+							worker->preview->Seed(*asset);
+						}
+					}
+					command["cameraAssets"] = worker->cameraAssets;
 					command["scene"] = data;
 					command["path"] = scene.Path(true);
 				}
@@ -518,7 +628,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (worker.play && !stale)
 		{
 			stale = worker.settings != SimulationSettings(projectSettings->settings.game) ||
-				worker.scene != Scripts::Snapshot(scene.Authored()).dump();
+				worker.scene != Scripts::Snapshot(scene.Authored()).dump() || worker.cameraAssets != CameraAssets(worker.scene);
 			if (!stale && step.ChecksGameplay())
 			{
 				stale = worker.meshes != EmberPhysics::DescribeMeshes(scene.Authored()).dump();
@@ -526,7 +636,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		}
 		if (worker.play && output.contains("render"))
 		{
-			worker.render = std::move(output["render"]);
+			worker.preview->Receive(std::move(output["render"]));
 			output.erase("render");
 		}
 		if (!worker.play || stale || !output.value("ok", false)) workers->Cancel(id);
@@ -567,6 +677,7 @@ int EmberWorkerMain()
 	using Data = Scripts::Json;
 	std::unique_ptr<Application> app;
 	Data input = Data::object();
+	Data previousFeeds;
 	Scripts::syntheticInput = &input;
 	for (int seq = 1;; ++seq)
 	{
@@ -597,6 +708,11 @@ int EmberWorkerMain()
 					app->camera->Init();
 					app->scene->Init();
 					EmberPhysics::LoadMeshes(request.at("meshes"));
+					for (auto& [id, entry] : request.at("cameraAssets").items())
+					{
+						auto type = entry.at("type").get<RESOURCE_TYPE>();
+						ResourceProperties::Instance()->resources[id] = new CameraAsset(id, type, entry.at("settings"));
+					}
 					auto& objects = request.at("scene");
 					auto root = SceneFormat::Instantiate(objects, false);
 					auto* scene = SceneProperties::Instance();
@@ -609,6 +725,7 @@ int EmberWorkerMain()
 			}
 			if (app)
 			{
+				Data updates = Data::array();
 				auto& args = request.at("args");
 				std::optional<Ember::PlayChecks> checks;
 				if (args.contains("checks")) checks.emplace(SceneProperties::Instance()->root, args.at("checks"));
@@ -621,6 +738,7 @@ int EmberWorkerMain()
 					for (int i = 0; i < frames; ++i)
 					{
 						app->scene->Step(WorldTime::fixedDeltaTime, action == "tick");
+						RecordFeeds(previousFeeds, updates);
 						for (auto key : {"key", "mouse"})
 						{
 							if (input.contains(key))
@@ -645,7 +763,8 @@ int EmberWorkerMain()
 					{"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
-				auto& render = reply["render"] = Data::object();
+				auto& render = reply["render"] = SimulationView(false);
+				render["updates"] = std::move(updates);
 				const auto& drawings = Scripts::CaptureGameDrawings();
 				if (!drawings.empty())
 				{
@@ -655,39 +774,6 @@ int EmberWorkerMain()
 					int width, height;
 					PlayerAPI::ScreenSize(*app, width, height);
 					render["size"] = {width, height};
-				}
-				auto* cameras = CameraProperties::Instance();
-				render["time"] = WorldTime::Get().elapsed;
-				if (auto* camera = cameras->Main())
-				{
-					camera->SyncTransform();
-					auto& f = camera->camera.frustum;
-					auto vector = [](float3 v) { return Data::array({v.x, v.y, v.z}); };
-					render["camera"] = {{"pos", vector(f.pos)}, {"front", vector(f.front)}, {"up", vector(f.up)}, {"fov", f.verticalFov}};
-					auto visit = [&](auto& self, GameObject* node) -> void
-					{
-						if (!node->active) return;
-						auto* t = node->GetComponent<ComponentTransform>(TRANSFORM);
-						auto* mesh = node->GetComponent(MESH_RENDERER);
-						auto* light = node->GetComponent(LIGHT);
-						if (t && ((mesh && mesh->active) || (light && light->active)))
-						{
-							auto matrix = t->GetWorldMatrix();
-							auto& values = render["poses"][node->uuid];
-							for (auto& row : matrix.v)
-							{
-								for (float value : row)
-								{
-									values.push_back(value);
-								}
-							}
-						}
-						for (auto* child : node->children)
-						{
-							self(self, child);
-						}
-					};
-					visit(visit, SceneProperties::Instance()->root);
 				}
 			}
 		}

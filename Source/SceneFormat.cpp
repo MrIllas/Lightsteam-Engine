@@ -1,4 +1,5 @@
 #include "SceneFormat.h"
+#include "Camera.h"
 #include "ModuleFileSystem.h"
 #include "Component.h"
 #include "ComponentCharacterController.h"
@@ -140,6 +141,13 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 						throw std::runtime_error("Invalid script entry on " + name);
 					}
 				}
+			}
+			if (type == CAMERA && component.contains("Camera"))
+			{
+				Camera lens;
+				lens.Configure(component.at("Camera"));
+				if (component.value("Main_camera", false) && lens.options.mode == CameraOptions::Mode::Texture)
+					throw std::runtime_error("The main camera must render to the screen.");
 			}
 			if (type == CAMERA && component.value("Main_camera", false))
 			{

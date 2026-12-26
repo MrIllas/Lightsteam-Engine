@@ -158,7 +158,8 @@ namespace Graphics
 	Handle CreateMesh(const VertexData*, size_t, const uint32_t*, size_t);
 	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices);
 	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false);
-	Handle CreateTarget(int width, int height);
+	Handle CreateTarget(int width, int height, bool nearest = false, bool clamp = false);
+	Handle CloneTarget(Handle source);
 	void Destroy(Handle);
 	uint64_t UiTexture(Handle);
 	uint32_t ReadCenter(Handle);
@@ -168,6 +169,12 @@ namespace Graphics
 	bool IsTexture(Handle);
 	void BeginTarget(Handle, bool empty = false);
 	void EndTarget();
+	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth);
+	struct DrawCounts
+	{
+		uint64_t calls = 0, triangles = 0;
+	};
+	DrawCounts Counts();
 	Handle CreateProgram(const Program&);
 	// Every draw in the current target uses the last view.
 	void SetView(const ViewData&);

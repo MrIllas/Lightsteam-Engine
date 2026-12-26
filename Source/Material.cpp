@@ -1,4 +1,5 @@
 #include "Material.h"
+#include "CameraAsset.h"
 #include "Resource.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
@@ -237,7 +238,7 @@ const MaterialDraw& Material::Prepare()
 	const bool usable = current != nullptr;
 	if (!usable) current = ShaderManager::Find(Shader::error);
 	const bool valid = Graphics::IsBound(draw.binding) && draw.program == current->Handle() && !changed &&
-		globalsRevision == ShaderGlobals::Revision() && shaderRevision == current->Revision();
+		cameraRevision == CameraAsset::revision && globalsRevision == ShaderGlobals::Revision() && shaderRevision == current->Revision();
 	if (valid) return draw;
 	std::vector<uint8_t> block(current->Program().blockSize);
 	WriteUniforms(*current, block);
@@ -250,6 +251,7 @@ const MaterialDraw& Material::Prepare()
 	draw.state = usable ? State() : current->State();
 	draw.binding = Graphics::BindMaterial(draw.program, block, bindings);
 	changed = false;
+	cameraRevision = CameraAsset::revision;
 	globalsRevision = ShaderGlobals::Revision();
 	shaderRevision = current->Revision();
 	return draw;

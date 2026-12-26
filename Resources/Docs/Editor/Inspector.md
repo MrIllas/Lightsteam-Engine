@@ -27,7 +27,7 @@ Right-click a heading or open its three-dot menu to reset, copy, paste, duplicat
 | **Transform** | Position, rotation and scale relative to the parent. See [Transform](../API/Transform.md). |
 | **Mesh renderer** | Draws a mesh with a [material](../Assets/Materials.md). Drop both from the [Library](Library.md). Edits to the material affect every object that uses it. **Normals** draws the normals of the mesh in Scene. |
 | **Light** | A directional, point or spot [light](../API/Light.md). |
-| **Camera** | A viewpoint. Choose the main camera under **Configuration > Diagnostics > Game**. See [Camera](../API/Camera.md). |
+| **Camera** | Choose the main camera, lens, background, output, layers and viewport. See [camera setup](Game.md#cameras) and the [Camera API](../API/Camera.md). |
 | **Colliders** | Shapes for physics and raycasts. See [below](#colliders). |
 | **Rigidbody**, **Character Controller**, **Joints** | Movement by [physics](#physics). |
 | **Script** | Your [behaviours](../Scripting/Behaviours.md), each with its own fields. |

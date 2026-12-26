@@ -13,6 +13,7 @@
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
+#include "CameraAsset.h"
 #include "ShaderManager.h"
 
 #include "ImGui/imgui.h"
@@ -379,7 +380,7 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 {
 	auto* resources = ResourceProperties::Instance();
 	const auto id = std::get<TextureReference>(material.Get(property.name).value_or(property.initial)).id;
-	auto* current = resources->Find<ResourceTexture>(id.c_str());
+	auto* current = resources->Find<Resource>(id.c_str());
 	const bool builtin = std::ranges::find(builtinTextures, id) != std::end(builtinTextures);
 	const auto preview = current ? current->GetName() : builtin ? id : "Missing: " + id;
 
@@ -391,13 +392,15 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 			if (ImGui::Selectable(name, id == name)) selected = name;
 		}
 		ImGui::Separator();
-		for (auto* texture : resources->GetResourcePool<ResourceTexture>(RESOURCE_TYPE::TEXTURE))
+		for (auto& [uuid, texture] : resources->resources)
 		{
+			if (!texture || (texture->GetType() != RESOURCE_TYPE::TEXTURE && texture->GetType() != RESOURCE_TYPE::RENDER_TEXTURE)) continue;
 			if (ImGui::Selectable(AssetLabel(*texture).c_str(), texture == current)) selected = texture->GetUUID();
 		}
 		ImGui::EndCombo();
 	}
-	if (auto* dropped = AcceptAsset<ResourceTexture>()) selected = dropped->GetUUID();
+	if (auto* dropped = AcceptAsset<Resource>(); dropped && (dropped->GetType() == RESOURCE_TYPE::TEXTURE || dropped->GetType() == RESOURCE_TYPE::RENDER_TEXTURE))
+		selected = dropped->GetUUID();
 	if (selected.empty() || selected == id) return false;
 	material.Set(property.name, TextureReference{selected});
 	return true;

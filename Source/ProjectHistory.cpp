@@ -142,7 +142,7 @@ namespace
 				{
 					if (components[i] != next[i])
 					{
-						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Rigidbody", "Character", "Entries", "Main_camera"})
+						for (auto key : {"Position", "Rotation", "Scale", "Mesh Uuid", "Material Uuid", "Light", "Rigidbody", "Character", "Entries", "Main_camera", "Camera"})
 						{
 							if (next[i].contains(key) && (!components[i].contains(key) || components[i].at(key) != next[i].at(key)))
 							{
@@ -1293,6 +1293,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 						!IsEditorDocument(res->GetType()) && cache.contains(res->GetUUID()))
 					{
 						if (res->GetType() == RESOURCE_TYPE::MATERIAL || res->GetType() == RESOURCE_TYPE::SHADER ||
+							res->GetType() == RESOURCE_TYPE::SKYBOX || res->GetType() == RESOURCE_TYPE::RENDER_TEXTURE ||
 							res->GetType() == RESOURCE_TYPE::TEXTURE) app.resources->ImportFile(res);
 					}
 					release(res);
@@ -1562,7 +1563,7 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 			{
 				inspect(file, Json::parse(GameFiles::Read(it->path())).at("GameObjects"));
 			}
-			else if (!_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
+			else if (!_wcsicmp(ext.c_str(), L".skybox") || !_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
 			{
 				if (refers(refers, Json::parse(GameFiles::Read(it->path())))) hits.insert(file);
 			}

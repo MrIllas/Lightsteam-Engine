@@ -24,6 +24,9 @@ public:
 	bool isMainCamera;
 	uint64_t token = 0;
 	bool Eligible() const;
+	bool ActiveInScene() const;
+	void MakeMain();
+	void ApplySettings(const nlohmann::ordered_json& data);
 
 private:
 	CameraProperties* camInstance = nullptr;

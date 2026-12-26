@@ -1,6 +1,25 @@
 # Game
 
-**View > Scene & Game > Game** shows the scene through the main camera, as the player sees it. **No Main Camera set!** means that the scene has no active main camera. Choose one under **Configuration > Diagnostics > Game**.
+**View > Scene & Game > Game** shows the combined screen output. Select a camera and check **Main Camera** in its Inspector or use **Configuration > Diagnostics > Game**. A build scene requires one active main camera. Changing the main camera during Play lasts until Stop.
+
+## Cameras
+
+Select a camera to preview its view in the lower right of Scene, even when disabled. Drag its upper-left corner to resize it. The preview shows that camera alone. Expand **Statistics** in the Inspector to inspect visibility and draw counts.
+
+For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and (0.5, 0, 0.5, 1) on a second **Always** camera. For a minimap, use **Orthographic**, a higher **Depth**, and (0.75, 0, 0.25, 0.25). **Culling Mask** uses Project Settings layer names. Screen HUD drawing runs once over the composition.
+
+## Skyboxes
+
+Create a **Skybox** in the Library. Choose a 2:1 panorama or assign all six faces. At zero rotation, an unrotated camera looks at Front (−Z). Right is +X and Top is +Y. Adjust rotation in degrees, tint and exposure. Set the camera's **Clear Flags** to **Skybox** and assign the asset. The sky is a visual background. Lights and ambient color remain independent.
+
+## Camera feeds
+
+1. Create a **Render Texture** in the Library. Set the pixel dimensions, filtering, wrap mode and depth buffer. The default is 1024 by 1024 RGBA8.
+2. On a second camera, select **Render Texture** as its render mode and assign the asset to **Target Texture**.
+3. Assign the same asset to the Albedo slot of an Unlit material on a monitor mesh.
+4. Choose **Every Frame**, **Every N Frames**, or **Manual**. With Manual, call [Camera.Render](../API/Camera.md#render) from a script.
+
+The last image stays visible between updates and when the camera is disabled. A camera that sees its own feed uses the previous image, initially black. Cameras that depend on each other use the same rule. A feed contains no screen HUD.
 
 ## Playback controls
 

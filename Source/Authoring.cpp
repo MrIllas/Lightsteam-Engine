@@ -184,7 +184,9 @@ namespace Authoring
 			}
 			if (kind == "resource" && value.is_string() && value != "")
 			{
-				auto expected = type == "Lightsteam.Texture" ? RESOURCE_TYPE::TEXTURE : type == "Lightsteam.Material" ? RESOURCE_TYPE::MATERIAL
+				auto expected = type == "Lightsteam.RenderTexture" ? RESOURCE_TYPE::RENDER_TEXTURE
+					: type == "Lightsteam.Skybox" ? RESOURCE_TYPE::SKYBOX
+					: type == "Lightsteam.Texture" ? RESOURCE_TYPE::TEXTURE : type == "Lightsteam.Material" ? RESOURCE_TYPE::MATERIAL
 					: type == "Lightsteam.Shader"																		   ? RESOURCE_TYPE::SHADER
 					: type == "Lightsteam.Prefab"																		   ? RESOURCE_TYPE::PREFAB
 					: type == "Lightsteam.Mesh"																			   ? RESOURCE_TYPE::MESH
@@ -194,7 +196,8 @@ namespace Authoring
 				{
 					auto& pool = ResourceProperties::Instance()->resources;
 					if (!pool.contains(value) || !pool.at(value) || IsEditorDocument(pool.at(value)->GetType()) ||
-						(expected != RESOURCE_TYPE::UNKNOWN && pool.at(value)->GetType() != expected))
+						(expected != RESOURCE_TYPE::UNKNOWN && pool.at(value)->GetType() != expected &&
+							!(expected == RESOURCE_TYPE::TEXTURE && pool.at(value)->GetType() == RESOURCE_TYPE::RENDER_TEXTURE)))
 					{
 						throw std::runtime_error("Select an existing " + type + " asset");
 					}

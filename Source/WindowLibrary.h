@@ -52,6 +52,8 @@ private:
 		Markdown,
 		PlainText,
 		Json,
+		Skybox,
+		RenderTexture,
 		Material,
 		Shader,
 		Model,

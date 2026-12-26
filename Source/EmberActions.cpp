@@ -43,7 +43,7 @@ namespace Ember
 		// The same list describes the model's commands and enforces their minimum access.
 		constexpr auto simulation = Game | Code | Hierarchy | Inspector | Console;
 		constexpr Command commands[] = {
-			{"view", "screenshot", "window (exact panel title), mode: window (default) or viewport (Scene or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
+			{"view", "screenshot", "window (exact panel title), optional camera:node UUID for a private Game camera only, mode: window (default) or viewport (Scene or Game). view: private (default for inspection, uses your own camera and isolated Play) or user (read the editor view without changing it). Optional crop:[x,y,width,height] in native pixels from top left, save:true only for a screenshot explicitly requested by the user. One step per panel. Internal images automatically follow up.", 0},
 			{"chat", "deliver_file", "name with extension, text or base64. Creates a downloadable chat file only.", 0},
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
 			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
@@ -100,7 +100,8 @@ namespace Ember
 				"Returns every setting. constraints sums 1,2,4 to lock position X,Y,Z and 8,16,32 for rotation. "
 				"connected takes a node ID or world.", Inspector},
 			{"scene", "remove_component", "node,component, optional instance", Inspector, "Remove this component?"},
-			{"scene", "camera", "node, optional fov,near,far", Inspector},
+			{"scene", "camera", "node. Optional main:true, projection:0 perspective/1 orthographic, fov, orthographicSize, near, far, aspectMode:0 auto/1 16:9/2 16:10/3 4:3/4 21:9/5 square/6 custom, customAspect, "
+				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left", Inspector},
 			{"appearance", "light", "node, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
@@ -113,6 +114,9 @@ namespace Ember
 			{"code", "remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
 			{"assets", "assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
 			{"assets", "create_folder", "path", Library},
+			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure}", Library},
+			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval}", Library},
+			{"appearance", "camera_asset", "path:*.skybox or *.rendertexture, read or update properties as for create_skybox/create_render_texture", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
 			{"appearance", "texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
 			{"assets", "import_asset", "source:absolute local .fbx/.png/.dds/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
@@ -713,7 +717,7 @@ namespace Ember
 			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
 		if (std::ranges::contains(reads, action)) return true;
-		if (action == "material" || action == "camera" || action == "light" || action == "texture" ||
+		if (action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
 			action == "physics" || action == "transform")
 		{
 			return args.size() == args.count("path") + args.count("node") + args.count("component") + args.count("instance");
@@ -739,7 +743,7 @@ namespace Ember
 		{
 			if (args.contains(key)) need(key, type);
 		};
-		constexpr std::string_view paths[] = {"open_scene", "create_folder", "create_material", "import_asset", "place_model",
+		constexpr std::string_view paths[] = {"open_scene", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view nodes[] = {"inspect", "select_node", "rename_node", "duplicate_node", "reparent_node",
@@ -756,7 +760,7 @@ namespace Ember
 				optional(key);
 			}
 		}
-		if (action == "material" || action == "create_material") optional("properties", "object");
+		if (action == "material" || action == "create_material" || action == "camera_asset" || action == "create_skybox" || action == "create_render_texture") optional("properties", "object");
 		if (action == "texture") optional("linear", "boolean");
 		if (action == "move_asset") need("to");
 		if (action == "import_asset") need("source");

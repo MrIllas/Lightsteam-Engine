@@ -11,6 +11,8 @@
 #include "FrameBuffer.h"
 
 #include "Camera.h"
+#include "CameraAsset.h"
+#include "Renderer.h"
 #include "GameObject.h"
 
 #include "MathGeoLib/include/Math/float2.h"
@@ -101,6 +103,10 @@ void WindowScene::RenderSpace()
 	camera.drawMode = settings.mode;
 	camera.renderer->overlay = &display;
 	bool hovered = ImGui::IsItemHovered();
+	auto imageItem = ImGui::GetCurrentContext()->LastItemData;
+	bool overPreview = PreviewCamera(origin, size);
+	ImGui::GetCurrentContext()->LastItemData = imageItem;
+	hovered = hovered && !overPreview;
 	auto* list = ImGui::GetWindowDrawList();
 	ImDrawListSplitter channels;
 	channels.Split(list, 2);
@@ -108,7 +114,7 @@ void WindowScene::RenderSpace()
 	const bool overWidget = navigation.Update(camera, origin, windowSize, hovered && !transform.Dragging(), settings.locked);
 	channels.SetCurrentChannel(list, 0);
 	hovered = hovered && !overWidget;
-	if (GameTime::IsStopped() && !overWidget) DropTarget();
+	if (GameTime::IsStopped() && !overWidget && !overPreview) DropTarget();
 	if (hovered && !transform.Dragging())
 	{
 		Controls();
@@ -140,6 +146,69 @@ void WindowScene::RenderSpace()
 			sceneInstance->UnselectGO();
 		}
 	}
+}
+
+bool WindowScene::PreviewCamera(ImVec2 origin, ImVec2 size)
+{
+	auto* selected = sceneInstance->GetSelectedGO();
+	auto* c = selected ? selected->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+	if (!c || size.x < 96 || size.y < 75 || !Graphics::Recording()) return false;
+	float2 output(960, 540);
+	if (auto* game = camInstance->gameView.renderer) output = game->size;
+	if (c->camera.options.mode == CameraOptions::Mode::Texture)
+	{
+		auto* feed = CameraAsset::Find(c->camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+		if (feed && !feed->GetProjectFile().empty())
+		{
+			auto& data = feed->Settings();
+			output = {float(data.at("width").get<int>()), float(data.at("height").get<int>())};
+		}
+	}
+	c->SyncTransform();
+	auto area = c->camera.Fit(int(output.x), int(output.y));
+	float aspect = float(area.width) / area.height;
+	float header = ImGui::GetFrameHeightWithSpacing();
+	float width = (std::min)(previewWidth, size.x * .75f);
+	float height = (std::min)(width / aspect, size.y * .55f);
+	float imageWidth = height * aspect;
+	ImVec2 box(width, header + (collapsed ? 0 : height));
+	ImVec2 start(origin.x + size.x - width - 12, origin.y + size.y - box.y - 12);
+	bool over = ImGui::IsMouseHoveringRect(start, {start.x + box.x, start.y + box.y});
+	ImGui::SetCursorScreenPos(start);
+	ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+	if (ImGui::BeginChild("CameraPreview", box, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
+	{
+		ImGui::SetCursorPos({14, 2});
+		if (ImGui::SmallButton(collapsed ? "+" : "-")) collapsed = !collapsed;
+		ImGui::SameLine();
+		ImGui::Text("%d x %d   %s", area.width, area.height, selected->name.c_str());
+		if (!collapsed)
+		{
+			int w = (std::max)(1, int(imageWidth)), h = (std::max)(1, int(height));
+			preview.Resize(w, h);
+			Camera view;
+			view.CopyView(c->camera);
+			view.options.rect = float4(0, 0, 1, 1);
+			view.options.aspect = 0;
+			RenderScene scene;
+			Renderer::Collect(sceneInstance->root, scene);
+			preview.Begin();
+			Renderer::DrawStack({&view}, w, h, scene);
+			preview.End();
+			ImGui::SetCursorPos({(width - imageWidth) * .5f, header});
+			ImGui::Image(Graphics::UiTexture(preview.GetTexture()), {imageWidth, height}, {0, 1}, {1, 0});
+			ImGui::SetCursorPos({0, 0});
+			ImGui::InvisibleButton("Resize", {12, 12});
+			auto color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+			ImGui::GetWindowDrawList()->AddTriangleFilled({start.x + 2, start.y + 2},
+				{start.x + 11, start.y + 2}, {start.x + 2, start.y + 11}, color);
+			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+			if (ImGui::IsItemActive()) previewWidth = std::clamp(width - ImGui::GetIO().MouseDelta.x, 96.f, (std::max)(96.f, size.x * .75f));
+		}
+	}
+	ImGui::EndChild();
+	ImGui::PopStyleColor();
+	return over;
 }
 
 void WindowScene::Controls()

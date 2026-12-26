@@ -1,6 +1,8 @@
 #include "Application.h"
 #include "EmberClaudeCode.h"
 #include "EmberProtocol.h"
+#include "EmberPreview.h"
+#include "Renderer.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
 #include "ProjectFolder.h"
@@ -922,7 +924,9 @@ void EmberEditorTest(Application& app, int frame)
 			{
 				SDL_Delay(5);
 			}
-			const auto preview = commands.simulation(chat.id);
+			auto* simulation = commands.simulation(chat.id);
+			check(simulation, "Missing isolated Play");
+			const auto& preview = simulation->view;
 			check(preview.contains("camera"), "Missing simulation camera");
 			check(preview.contains("drawings") && Ember::Unbase64(preview.at("drawings").get<std::string>()).contains("Private HUD"),
 				"Missing private Game drawings");
@@ -1035,7 +1039,7 @@ void EmberEditorTest(Application& app, int frame)
 	auto run = [&](std::string action, J args)
 	{
 		auto step = command(action, args);
-		check(step.approval.empty() && commands.review(step).empty(), "Unexpected approval requirement");
+		check(step.approval.empty() && commands.review(step).empty(), ("Unexpected approval requirement for " + action).c_str());
 		return commands.execute(step);
 	};
 	for (auto panel : Ember::panels)
@@ -1354,6 +1358,70 @@ void EmberEditorTest(Application& app, int frame)
 			refuses("material", {{"path", ownMaterial}, {"properties", {{"color", 1}, {"smoothness", 0.5}}}}) &&
 			J::parse(GameFiles::Read(ownMaterial)) == written,
 		"Ember saved an invalid material edit");
+	const std::string feedPath = "Assets/Monitor.rendertexture";
+	run("create_render_texture", {{"path", feedPath}, {"properties", {{"width", 512}, {"height", 256}}}});
+	run("create_skybox", {{"path", "Assets/Sunset.skybox"}});
+	auto feed = run("camera_asset", {{"path", feedPath}, {"properties", {{"interval", 4}, {"updateMode", 1}}}});
+	check(feed.at("width") == 512 && feed.at("interval") == 4, "Render texture import or update failed");
+	auto monitor = run("create_node", {{"name", "Security camera"}, {"kind", "camera"}}).at("id");
+	auto lens = run("camera", {{"node", monitor}, {"targetTexture", feedPath}, {"renderMode", 2},
+		{"projection", 1}, {"skybox", "Assets/Sunset.skybox"}, {"viewport", {0, 0, .5, 1}}});
+	check(lens.at("targetTexture") != "" && lens.at("projection") == 1 && lens.at("skybox") != "" &&
+		refuses("camera", {{"node", monitor}, {"main", true}}), "Camera settings or target validation failed");
+	run("material", {{"path", ownMaterial}, {"properties", {{"albedo", feedPath}}}});
+	check(J::parse(GameFiles::Read(ownMaterial)).at("Properties").at("albedo") == lens.at("targetTexture"), "Camera feed material");
+	{
+		auto* texture = CameraAsset::Find(lens.at("targetTexture"), RESOURCE_TYPE::RENDER_TEXTURE);
+		check(texture, "Missing Ember Render Texture");
+		Camera source;
+		source.Configure({{"targetTexture", texture->GetUUID()}, {"renderMode", 2}, {"background", {1, 0, 0, 1}}});
+		auto frame = Graphics::BeginFrame();
+		check(frame.Recording(), "Missing feed test frame");
+		Renderer::RenderFeeds({&source}, {});
+		Graphics::Present(frame, nullptr);
+		auto live = texture->image;
+		auto updated = texture->lastUpdate;
+		check(Graphics::ReadCenter(live) == 0xff0000ff, "Missing live camera image");
+
+		run("camera", {{"node", monitor}, {"cullingMask", 0}, {"viewport", {0, 0, 1, 1}}, {"background", {0, 1, 0, 1}}});
+		simulate("play", {{"frames", 3}});
+		auto* preview = commands.simulation(91);
+		check(preview, "Missing feedback preview");
+		auto capture = [&](int passes)
+		{
+			Ember::Step step{"screenshot", {{"window", "Game"}, {"view", "private"}, {"mode", "viewport"}}};
+			Ember::Picture picture;
+			for (int pass = 0; pass < passes; ++pass)
+			{
+				auto draw = Graphics::BeginFrame();
+				check(draw.Recording(), "Missing private camera frame");
+				commands.capture(91, step, Ember::Access::defaults, picture);
+				Graphics::Present(draw, nullptr);
+			}
+			commands.cancelCapture(91);
+			check(texture->image == live && texture->lastUpdate == updated && Graphics::ReadCenter(live) == 0xff0000ff,
+				"Private capture changed the live camera");
+		};
+		capture(1);
+		{
+			Ember::PreviewScope scope(*preview);
+			check(texture->image != live && texture->lastUpdate == updated && Graphics::ReadCenter(texture->image) == 0xff0000ff,
+				"Private capture failed to retain the interval feed");
+		}
+		simulate("tick", {{"frames", 11}});
+		for (int repeat = 0; repeat < 2; ++repeat)
+		{
+			capture(repeat == 0 ? 2 : 1);
+			Ember::PreviewScope scope(*preview);
+			check(texture->lastUpdate == updated + 12 && Graphics::ReadCenter(texture->image) == 0xff00ff00,
+				"Isolated feed advanced on editor time or skipped an intermediate update");
+		}
+		simulate("stop", J::object());
+		check(!commands.simulation(91), "Feedback outlived isolated Play");
+		puts("PASS Isolated feed cadence, repeated capture, live image isolation and Stop");
+	}
+	check(!refuses("delete_node", {{"node", monitor}}), "Could not remove the test camera");
+	puts("PASS Ember camera, projection, skybox and Render Texture material");
 	const auto group = run("create_node", {{"name", "Logic group"}, {"kind", "empty"}});
 	const auto pivot = run("create_node", {{"name", "Pivot"}, {"kind", "spatial"}, {"parent", group.at("id")}});
 	check(group.at("hasTransform") == false && pivot.at("hasTransform") == true, "Incorrect node presets");

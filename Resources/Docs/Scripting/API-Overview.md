@@ -40,7 +40,8 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 
 | Type | Purpose |
 | --- | --- |
-| [Camera](../API/Camera.md) | Viewpoint, lens and screen positions |
+| [Camera](../API/Camera.md) | Projection, layers, viewports, stacking and screen coordinates |
+| [RenderTexture](../API/RenderTexture.md), [Skybox](../API/Skybox.md) | Camera feeds and backgrounds |
 | [MeshRenderer](../API/MeshRenderer.md) | Mesh and material of an object |
 | [Light](../API/Light.md), [LightType](../API/LightType.md), [RenderSettings](../API/RenderSettings.md) | Lamps and ambient light |
 | [Material](../API/Material.md), [BlendMode](../API/BlendMode.md), [CullMode](../API/CullMode.md) | Surface values and render state |
@@ -49,7 +50,7 @@ Every type of the `Lightsteam` namespace, by subject. Start a script with `using
 
 ## Assets
 
-[Resource](../API/Resource.md) is the base class of [Mesh](../API/Mesh.md), [Texture](../API/Texture.md), [Material](../API/Material.md), [Shader](../API/Shader.md) and [Prefab](../API/Prefab.md).
+[Resource](../API/Resource.md) is the base class of [Mesh](../API/Mesh.md), [Texture](../API/Texture.md), [Skybox](../API/Skybox.md), [Material](../API/Material.md), [Shader](../API/Shader.md) and [Prefab](../API/Prefab.md).
 
 ## Math
 

@@ -176,6 +176,15 @@
     <ClCompile Include="Application.cpp">
       <Filter>Source\Globals</Filter>
     </ClCompile>
+    <ClCompile Include="CameraSettings.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="CameraAsset.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="CameraRendering.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
     <ClCompile Include="Camera.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -459,6 +468,9 @@
     </ClInclude>
     <ClInclude Include="BaseShaders.h">
       <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="CameraAsset.h">
+      <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClInclude Include="Camera.h">
       <Filter>Header\Core\GameObjects</Filter>

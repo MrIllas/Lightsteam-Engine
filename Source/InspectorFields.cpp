@@ -8,6 +8,7 @@
 #include "ModuleResources.h"
 #include "GameObject.h"
 #include "Physics.h"
+#include "GameConfig.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -26,7 +27,11 @@ namespace Inspector
 			if (key == "Material Uuid") return "Material";
 			if (key == "connected") return "Connected to";
 			if (key == "trigger") return "Is Trigger";
-			if (key == "Main_camera") return "Main Camera";
+			if (key == "fov") return "Field of View";
+			if (key == "aspectMode") return "Aspect Ratio";
+			if (key == "near") return "Near Clip";
+			if (key == "far") return "Far Clip";
+			if (key == "viewport") return "X / Y / W / H";
 			return Label(key);
 		}
 		bool Reference(const std::string& key, Json& value, bool mixed)
@@ -38,6 +43,8 @@ namespace Inspector
 			auto* object = joint && !id.empty() ? Scripts::Find(root, id) : nullptr;
 			auto* asset = resources->Find<Resource>(id.c_str());
 			auto type = key == "Mesh Uuid" ? RESOURCE_TYPE::MESH : RESOURCE_TYPE::MATERIAL;
+			if (key == "skybox") type = RESOURCE_TYPE::SKYBOX;
+			if (key == "targetTexture") type = RESOURCE_TYPE::RENDER_TEXTURE;
 			std::string preview = mixed		   ? "-"
 								  : id.empty() ? "None"
 								  : object	   ? object->name
@@ -83,6 +90,8 @@ namespace Inspector
 					assign(static_cast<const char*>(p->Data));
 				ImGui::EndDragDropTarget();
 			}
+			if (!joint && !id.empty() && (!asset || asset->GetType() != type))
+				ImGui::TextColored({1, .6f, .2f, 1}, "Missing asset");
 			return value != id;
 		}
 	} // namespace
@@ -100,7 +109,7 @@ namespace Inspector
 			changed = Toggle("##Value", on, mixed);
 			value = on;
 		}
-		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "connected"))
+		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "connected" || key == "skybox" || key == "targetTexture"))
 			changed = Reference(key, value, mixed);
 		else if (!script && key == "constraints")
 		{
@@ -160,8 +169,52 @@ namespace Inspector
 			changed = ImGui::Combo("##Choice", &index, choices, count);
 			if (changed) value = key == "type" ? Json(choices[index]) : Json(index);
 		}
-		else if (!script && key == "Main_camera")
-			ImGui::TextUnformatted(value == true ? "Yes" : "No");
+		else if (!script && (key == "projection" || key == "aspectMode" || key == "clearFlags" || key == "renderMode"))
+		{
+			const char* choices = "Perspective\0Orthographic\0";
+			if (key == "aspectMode") choices = "Automatic\0" "16:9\0" "16:10\0" "4:3\0" "21:9\0" "1:1\0Custom\0";
+			if (key == "clearFlags") choices = "Solid Color\0Skybox\0Depth Only\0Don't Clear\0";
+			if (key == "renderMode") choices = "Main Only\0Always\0Render Texture\0";
+			int index = mixed ? -1 : value.get<int>();
+			changed = ImGui::Combo("##Choice", &index, choices);
+			if (changed) value = index;
+		}
+		else if (!script && key == "cullingMask")
+		{
+			unsigned bits = value.get<int>();
+			if (ImGui::BeginCombo("##Mask", mixed ? "-" : !bits ? "Nothing" : bits == ~0u ? "Everything" : "Custom"))
+			{
+				if (ImGui::Selectable("Everything"))
+				{
+					bits = ~0u;
+					changed = true;
+				}
+				if (ImGui::Selectable("Nothing"))
+				{
+					bits = 0;
+					changed = true;
+				}
+				for (int i = 0; i < 32; ++i)
+				{
+					auto label = std::to_string(i);
+					if (cameraLayers) label += "  " + cameraLayers->layers[i];
+					if (ImGui::Selectable(label.c_str(), (bits & (1u << i)) != 0, ImGuiSelectableFlags_NoAutoClosePopups))
+					{
+						bits ^= 1u << i;
+						changed = true;
+					}
+				}
+				ImGui::EndCombo();
+			}
+			value = int(bits);
+		}
+		else if (!script && (key == "background" || key == "viewport"))
+		{
+			float v[4] = {value.at(0), value.at(1), value.at(2), value.at(3)};
+			if (key == "background") changed = ImGui::ColorEdit4("##Color", v);
+			else changed = ImGui::DragFloat4("##Rect", v, .005f, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			for (int i = 0; i < 4; ++i) value[i] = v[i];
+		}
 		else if (!script && key == "color")
 		{
 			float rgb[] = {value.at(0), value.at(1), value.at(2)};
@@ -192,6 +245,14 @@ namespace Inspector
 			{
 				lo = 0;
 				hi = 1e9;
+				if (key == "depth") lo = -1e9;
+				if (key == "customAspect" || key == "orthographicSize" || key == "near" || key == "far") lo = .0001;
+				if (key == "fov")
+				{
+					lo = 1;
+					hi = 179;
+					unit = " deg";
+				}
 				if (key == "mass")
 				{
 					lo = .0001;
@@ -289,6 +350,15 @@ namespace Inspector
 			ImGui::TextDisabled("No live instance");
 			return;
 		}
+		auto* camera = part.type == CAMERA && nodes.size() == 1 ? nodes.front()->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+		if (camera && (all || Match("Main Camera", panel.filter)))
+		{
+			bool main = camera->isMainCamera;
+			ImGui::BeginDisabled(main || !camera->Eligible());
+			if (ImGui::Checkbox("Main Camera", &main)) camera->MakeMain();
+			ImGui::EndDisabled();
+		}
+		bool expanded = true;
 		auto container = part.Container();
 		auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
 		auto initial = part.Defaults();
@@ -296,6 +366,25 @@ namespace Inspector
 		for (auto& [key, record] : schema.items())
 		{
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
+			if (part.type == CAMERA)
+			{
+				if (all)
+				{
+					const char* section = nullptr;
+					if (key == "projection") section = "Projection";
+					if (key == "clearFlags") section = "Environment";
+					if (key == "renderMode") section = "Rendering";
+					if (key == "viewport") section = "Viewport Rect";
+					if (section) expanded = ImGui::CollapsingHeader(section, ImGuiTreeNodeFlags_DefaultOpen);
+					if (!expanded) continue;
+				}
+				if (key == "fov" && schema.at("projection") != 0) continue;
+				if (key == "orthographicSize" && schema.at("projection") == 0) continue;
+				if (key == "customAspect" && schema.at("aspectMode") != 6) continue;
+				if (key == "skybox" && schema.at("clearFlags") != 1) continue;
+				if (key == "background" && schema.at("clearFlags") > 1) continue;
+				if (key == "targetTexture" && schema.at("renderMode") != 2) continue;
+			}
 			auto label = script ? Label(key) : Title(key);
 			auto header = script ? record.value("header", "") : "";
 			if (!all && !Match(label, panel.filter) && !Match(header, panel.filter) && !Match(key, panel.filter)) continue;
@@ -330,8 +419,6 @@ namespace Inspector
 						values.front().is_number() ||
 							(script ? record.value("kind", "") == "vector" : values.front().is_structured()));
 				bool changed = false, reset = false;
-				bool readonly = key == "Main_camera" && !script;
-				ImGui::BeginDisabled(readonly);
 				try
 				{
 					changed = Control(script ? "" : key, script ? record : Json{}, cells, row.drag);
@@ -380,8 +467,7 @@ namespace Inspector
 					PrefabEditor::Property(sources, path, true);
 					ImGui::EndPopup();
 				}
-				ImGui::EndDisabled();
-				if (changed && !readonly)
+				if (changed)
 				{
 					for (size_t i = 0; i < values.size(); ++i)
 						try
@@ -404,6 +490,20 @@ namespace Inspector
 				}
 			}
 			ImGui::PopID();
+		}
+		if (camera && all && ImGui::CollapsingHeader("Statistics"))
+		{
+			const auto& view = camera->camera;
+			const auto& stats = view.stats;
+			ImGui::TextDisabled("%s", stats.rendered ? "Rendering" : "Idle");
+			if (stats.height)
+			{
+				ImGui::Text("Output %d x %d   Aspect %.3f", stats.width, stats.height, float(stats.width) / stats.height);
+				if (view.frustum.type == PerspectiveFrustum)
+					ImGui::Text("FOV %.2f H / %.2f V", math::RadToDeg(view.frustum.horizontalFov), view.options.fov);
+				ImGui::Text("Meshes %d visible / %d culled", stats.visible, stats.culled);
+				ImGui::Text("%zu draw calls / %zu triangles", stats.calls, stats.triangles);
+			}
 		}
 		if (script && !playing)
 			for (auto& [key, saved] : first.at("fields").items())

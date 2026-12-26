@@ -19,6 +19,7 @@ namespace
 		{Shader::lit, InEngineShaders::lit, "Shaders/Lit.lssbin", true},
 		{Shader::unlit, InEngineShaders::unlit, "Shaders/Unlit.lssbin", true},
 		{Shader::error, InEngineShaders::error, "Shaders/Error.lssbin", false},
+		{Shader::skybox, InEngineShaders::skybox, "Shaders/Skybox.lssbin", false},
 		{Shader::gizmos, InEngineShaders::gizmos, "Shaders/Gizmos.lssbin", false},
 		{Shader::grid, InEngineShaders::grid, nullptr, false},
 		{Shader::selection, InEngineShaders::selection, nullptr, false},

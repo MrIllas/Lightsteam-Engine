@@ -63,4 +63,4 @@ Returns true when the other object is a Resource with the same Id.
 
 ## See also
 
-[Mesh](Mesh.md) · [Texture](Texture.md) · [Material](Material.md) · [Shader](Shader.md) · [Prefab](Prefab.md)
+[Mesh](Mesh.md) · [Texture](Texture.md) · [RenderTexture](RenderTexture.md) · [Skybox](Skybox.md) · [Material](Material.md) · [Shader](Shader.md) · [Prefab](Prefab.md)

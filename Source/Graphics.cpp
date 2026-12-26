@@ -81,7 +81,7 @@ namespace Graphics
 		VkQueue queue;
 		uint32_t family;
 		VmaAllocator allocator;
-		VkSampler nearestSampler, linearSampler;
+		VkSampler nearestSampler, linearSampler, nearestClamp, linearClamp;
 		uint64_t uiGeneration;
 		VkDescriptorPool uiPool{};
 		uint32_t uiTextureCount{}, uiTextureLimit{};
@@ -131,7 +131,7 @@ namespace Graphics
 
 		const char* InspectImages(VkPhysicalDevice candidate, const VkPhysicalDeviceLimits& limits, ImageLimits& out)
 		{
-			if (limits.maxSamplerAllocationCount < 2 + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE ||
+			if (limits.maxSamplerAllocationCount < 4 + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE ||
 				fault == Test::Fault::LowSamplers) return "insufficient engine and UI sampler capacity";
 			VkFormatProperties format{}, shaded{};
 			vkGetPhysicalDeviceFormatProperties(candidate, colorFormat, &format);
@@ -491,11 +491,17 @@ namespace Graphics
 		sampler.minFilter = sampler.magFilter = VK_FILTER_LINEAR;
 		Check(Consume(Test::Fault::LinearSampler) ? VK_ERROR_OUT_OF_HOST_MEMORY : vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(linear)");
 		linearSampler = createdSampler;
+		sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+		Check(vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(clamp)");
+		linearClamp = createdSampler;
+		sampler.minFilter = sampler.magFilter = VK_FILTER_NEAREST;
+		Check(vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(nearest clamp)");
+		nearestClamp = createdSampler;
 		if (validation || trace::enabled)
 		{
 			fprintf(stderr, "RENDER1 device session=%llu player=%d layer=%s debug_utils=%d gpu=\"%s\" api=%s "
 							"driver=%u family=%u dynamic_rendering=1 timestamp_bits=%u period_ns=%g "
-							"max_image=%u max_samplers=%u engine_samplers=2 max_ubo=%u alignment=%llu\n",
+							"max_image=%u max_samplers=%u engine_samplers=4 max_ubo=%u alignment=%llu\n",
 				trace::session, player,
 				validationActive ? layer : "off", messenger != nullptr, properties.deviceName, ApiVersion().c_str(),
 				properties.driverVersion, family, timestampBits,
@@ -1999,14 +2005,16 @@ namespace Graphics
 
 	namespace
 	{
+		DrawCounts counts;
 		Texture* activeTarget;
 		Handle activeHandle;
 		bool viewBound;
 	}
 
-	Handle CreateTarget(int width, int height)
+	Handle CreateTarget(int width, int height, bool nearest, bool clamp)
 	{
-		auto image = std::make_unique<Texture>(width, height, false, true);
+		auto image = std::make_unique<Texture>(width, height, nearest, true);
+		if (clamp) image->sampler = nearest ? nearestClamp : linearClamp;
 		// The initial clear also covers every subsequent frame of an empty camera.
 		image->blank = true;
 		Upload([&](VkCommandBuffer cmd)
@@ -2018,6 +2026,33 @@ namespace Graphics
 			image->color.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		});
 		return Store(std::move(image));
+	}
+
+	Handle CloneTarget(Handle source)
+	{
+		RequireOwner();
+		auto* original = Find<Texture>(source);
+		if (!original || !original->depth.view || activeTarget)
+			throw std::runtime_error("Cannot copy an unavailable or active camera target");
+
+		auto extent = original->extent;
+		auto copy = std::make_unique<Texture>(extent.width, extent.height, false, true);
+		copy->sampler = original->sampler;
+		copy->blank = original->blank;
+		auto record = [&](VkCommandBuffer cmd)
+		{
+			original->color.Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+			copy->color.Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+			VkImageCopy region{};
+			region.srcSubresource = region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+			region.extent = {extent.width, extent.height, 1};
+			vkCmdCopyImage(cmd, original->color.image, original->color.layout, copy->color.image, copy->color.layout, 1, &region);
+			original->color.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+			copy->color.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		};
+		if (Recording()) record(commands);
+		else Upload(record);
+		return Store(std::move(copy));
 	}
 
 	void BeginTarget(Handle h, bool empty)
@@ -2063,6 +2098,40 @@ namespace Graphics
 		VkViewport viewport{0, 0, float(target->extent.width), float(target->extent.height), 0, 1};
 		vkCmdSetViewport(commands, 0, 1, &viewport);
 		vkCmdSetScissor(commands, 0, 1, &info.renderArea);
+	}
+
+	DrawCounts Counts()
+	{
+		return counts;
+	}
+
+	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth)
+	{
+		RequireOwner();
+		if (!Recording() || !activeTarget) return;
+		// Camera output is sampled bottom-up, screen coordinates are top-down.
+		int bottom = int(activeTarget->extent.height) - y - height;
+		VkRect2D area{{x, bottom}, {uint32_t(width), uint32_t(height)}};
+		VkViewport viewport{float(x), float(bottom), float(width), float(height), 0, 1};
+		vkCmdSetViewport(commands, 0, 1, &viewport);
+		vkCmdSetScissor(commands, 0, 1, &area);
+		VkClearAttachment attachments[2]{};
+		uint32_t count = 0;
+		if (clearColor)
+		{
+			auto& color = attachments[count++];
+			color.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			std::copy_n(clearColor, 4, color.clearValue.color.float32);
+			activeTarget->blank = false;
+		}
+		if (clearDepth)
+		{
+			auto& depth = attachments[count++];
+			depth.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+			depth.clearValue.depthStencil = {1, 0};
+		}
+		VkClearRect rect{area, 0, 1};
+		if (count) vkCmdClearAttachments(commands, count, attachments, 1, &rect);
 	}
 
 	void EndTarget()
@@ -2123,6 +2192,8 @@ namespace Graphics
 		if (p->usesView && !viewBound) throw std::logic_error("Set the view before drawing");
 		if (p->usesObject && !object) throw std::logic_error("Program requires an object transform");
 		activeTarget->blank = false;
+		++counts.calls;
+		if (!options.lines) counts.triangles += (m->indices ? m->indices : m->vertices) / 3;
 		auto pipeline = p->Get(options);
 		if (trace::enabled)
 		{
@@ -2290,7 +2361,9 @@ namespace Graphics
 		sharedLayouts.reset();
 		if (nearestSampler) vkDestroySampler(device, nearestSampler, nullptr);
 		if (linearSampler) vkDestroySampler(device, linearSampler, nullptr);
-		nearestSampler = linearSampler = nullptr;
+		if (nearestClamp) vkDestroySampler(device, nearestClamp, nullptr);
+		if (linearClamp) vkDestroySampler(device, linearClamp, nullptr);
+		nearestSampler = linearSampler = nearestClamp = linearClamp = nullptr;
 		white = 0;
 		MemorySnapshot("released");
 		if (allocator) vmaDestroyAllocator(allocator);

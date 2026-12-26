@@ -8,6 +8,7 @@ namespace Ember
 {
 	using Json = nlohmann::json;
 	struct Picture;
+	struct SimulationPreview;
 	struct Conversation;
 
 	// Editor-authored diagnostics only. Never include argument values or exception text.
@@ -77,7 +78,7 @@ namespace Ember
 		std::function<bool(int, Step&)> prepare;
 		std::function<bool(int, Step&, Json&)> background;
 		std::function<void(int)> cancelWork;
-		std::function<Json(int)> simulation;
+		std::function<SimulationPreview*(int)> simulation;
 		std::function<std::pair<uint64_t, std::string>()> scene;
 		std::function<void(const Conversation&, const Step&, bool)> record;
 		std::function<std::string()> selection;

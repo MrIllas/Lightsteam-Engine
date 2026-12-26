@@ -1,6 +1,7 @@
 #include "PlayerAPI.h"
 #include "Application.h"
 #include "ComponentCamera.h"
+#include "CameraAsset.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Gizmos/Gizmos.h"
@@ -180,14 +181,31 @@ namespace PlayerAPI
 			return result;
 		}
 
-		bool WorldToScreen(const Frustum& f, const SDL_Rect& view, float3& point)
+		CameraRect PixelRect(Camera& camera, const SDL_Rect& view)
+		{
+			if (camera.options.mode == CameraOptions::Mode::Texture)
+			{
+				auto* target = CameraAsset::Find(camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+				if (target)
+				{
+					const auto& data = target->Settings();
+					return camera.Fit(data.at("width"), data.at("height"));
+				}
+			}
+			return camera.Fit(view.w, view.h);
+		}
+
+		bool WorldToScreen(const Frustum& f, const CameraRect& view, float3& point)
 		{
 			auto relative = point - f.pos;
 			float depth = f.front.Dot(relative);
-			if (fabsf(depth) < 1e-7f) return false;
-			float x = f.WorldRight().Dot(relative) / (depth * tanf(f.horizontalFov * .5f));
-			float y = f.up.Dot(relative) / (depth * tanf(f.verticalFov * .5f));
-			point = {(x + 1) * .5f * view.w, (1 - y) * .5f * view.h, depth};
+			bool ortho = f.type == OrthographicFrustum;
+			if (!ortho && fabsf(depth) < 1e-7f) return false;
+			float halfWidth = ortho ? f.orthographicWidth * .5f : depth * tanf(f.horizontalFov * .5f);
+			float halfHeight = ortho ? f.orthographicHeight * .5f : depth * tanf(f.verticalFov * .5f);
+			float x = f.WorldRight().Dot(relative) / halfWidth;
+			float y = f.up.Dot(relative) / halfHeight;
+			point = {view.x + (x + 1) * .5f * view.width, view.y + (1 - y) * .5f * view.height, depth};
 			return true;
 		}
 
@@ -200,8 +218,32 @@ namespace PlayerAPI
 			const bool frozen = c->token == views->boundToken && key != "near" && key != "far";
 			auto& camera = frozen ? views->gameView : c->camera;
 			auto& f = camera.frustum;
-			float aspect = float(view.w) / view.h;
-			if (!frozen) camera.SetAspectRatio(aspect);
+			if (key.starts_with("setting."))
+			{
+				auto name = key.substr(8);
+				if (!value.is_null())
+				{
+					if (GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
+					if ((name == "skybox" || name == "targetTexture") && value != "")
+					{
+						auto type = name == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
+						if (!CameraAsset::Find(value.get<std::string>(), type)) throw std::runtime_error("Wrong camera asset type");
+					}
+					c->ApplySettings({{name, value}});
+				}
+				return c->camera.Settings().at(name);
+			}
+			if (key == "render")
+			{
+				if (GameTime::IsStopped() || c->camera.options.mode != CameraOptions::Mode::Texture ||
+					!c->ActiveInScene() || !CameraAsset::Find(c->camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE))
+					throw std::runtime_error("Render requires an active Render Texture camera in Play");
+				c->camera.requested = true;
+				return true;
+			}
+			auto area = PixelRect(camera, view);
+			if (key == "pixelRect") return Json::array({float(area.x), float(area.y), float(area.width), float(area.height)});
+			float aspect = float(area.width) / area.height;
 			if (key == "near" || key == "far")
 			{
 				if (!value.is_null())
@@ -230,11 +272,18 @@ namespace PlayerAPI
 			if (key == "worldToScreen")
 			{
 				auto p = Vec(value);
-				if (!WorldToScreen(f, view, p)) throw std::runtime_error("Point lies on the camera plane");
+				if (!WorldToScreen(f, area, p)) throw std::runtime_error("Point lies on the camera plane");
 				return Xyz(p);
 			}
+			float2 ndc(2 * (value.at(0).get<float>() - area.x) / area.width - 1,
+				1 - 2 * (value.at(1).get<float>() - area.y) / area.height);
+			if (f.type == OrthographicFrustum)
+			{
+				auto origin = f.pos + f.WorldRight() * (ndc.x * f.orthographicWidth * .5f) + f.up * (ndc.y * f.orthographicHeight * .5f);
+				if (key == "ray") return Json::array({Xyz(origin + f.front * f.nearPlaneDistance), Xyz(f.front)});
+				if (key == "screenToWorld") return Xyz(origin + f.front * value.at(2).get<float>());
+			}
 			float halfWidth = tanf(f.horizontalFov * .5f), halfHeight = tanf(f.verticalFov * .5f);
-			float2 ndc(2 * value.at(0).get<float>() / view.w - 1, 1 - 2 * value.at(1).get<float>() / view.h);
 			auto offset = f.front + f.WorldRight() * (ndc.x * halfWidth) + f.up * (ndc.y * halfHeight);
 			if (key == "ray") return Json::array({Xyz(f.pos + offset * f.nearPlaneDistance), Xyz(offset.Normalized())});
 			if (key == "screenToWorld") return Xyz(f.pos + offset * value.at(2).get<float>());
@@ -270,11 +319,12 @@ namespace PlayerAPI
 		if (!camera || camera->uuid != std::string_view(token, length)) return 0;
 		camera->SyncTransform();
 		auto view = GetViewport(app).image;
-		camera->camera.SetAspectRatio(float(view.w) / view.h);
 		float3 p(point[0], point[1], point[2]);
 		auto* views = CameraProperties::Instance();
-		auto& f = camera->token == views->boundToken ? views->gameView.frustum : camera->camera.frustum;
-		if (!WorldToScreen(f, view, p)) return -1;
+		auto& lens = camera->token == views->boundToken ? views->gameView : camera->camera;
+		auto area = PixelRect(lens, view);
+		auto& f = lens.frustum;
+		if (!WorldToScreen(f, area, p)) return -1;
 		point[0] = p.x;
 		point[1] = p.y;
 		point[2] = p.z;

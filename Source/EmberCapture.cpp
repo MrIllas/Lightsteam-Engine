@@ -19,6 +19,7 @@
 #include "ProjectHistory.h"
 #include "ComponentTransform.h"
 #include "ComponentCamera.h"
+#include "EmberPreview.h"
 #include "Gizmos/Gizmos.h"
 #include "EmberMedia.h"
 #include "EmberVault.h"
@@ -141,6 +142,104 @@ namespace
 	};
 }
 
+namespace
+{
+	void SimulationCamera(Camera& camera, const Ember::Json& lens)
+	{
+		camera.Configure(lens.at("settings"));
+		camera.requested = lens.value("requested", false);
+		auto vector = [&](const char* key)
+		{
+			auto v = lens.at(key).get<std::array<float, 3>>();
+			float3 result(v[0], v[1], v[2]);
+			if (!result.IsFinite()) throw std::runtime_error("Invalid simulation camera.");
+			return result;
+		};
+		camera.frustum.pos = vector("pos");
+		camera.frustum.front = vector("front");
+		camera.frustum.up = vector("up");
+	}
+
+	void CollectSimulation(GameObject* root, const Ember::Json& poses, RenderScene& scene)
+	{
+		scene.ambient = root->ambient;
+		auto visit = [&](auto& self, GameObject* node) -> void
+		{
+			if (poses.contains(node->uuid))
+			{
+				auto values = poses.at(node->uuid).get<std::array<float, 16>>();
+				float4x4 pose;
+				std::ranges::copy(values, pose.ptr());
+				if (!pose.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
+				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh, &pose);
+				if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light, &pose);
+			}
+			for (auto* child : node->children) self(self, child);
+		};
+		visit(visit, root);
+	}
+}
+
+void Ember::SimulationPreview::Seed(CameraAsset& asset)
+{
+	auto copy = std::make_unique<CameraAsset>(asset.GetUUID(), asset.GetType(), asset.Settings());
+	if (asset.image)
+	{
+		copy->image = Graphics::CloneTarget(asset.image);
+		copy->lastUpdate = asset.lastUpdate;
+	}
+	feeds.emplace(asset.GetUUID(), std::move(copy));
+}
+
+void Ember::SimulationPreview::Receive(Json snapshot)
+{
+	for (auto& update : snapshot.at("updates")) pending.push_back(std::move(update));
+	snapshot.erase("updates");
+	view = std::move(snapshot);
+}
+
+Ember::PreviewScope::PreviewScope(SimulationPreview& preview) : preview(preview)
+{
+	for (auto& [id, copy] : preview.feeds)
+	{
+		auto* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
+		if (!asset || asset->GetProjectFile().empty() || asset->Settings() != copy->Settings())
+			throw std::runtime_error("Render Texture changed. Repeat isolated Play before capturing.");
+		saved.emplace(asset, copy.get());
+	}
+	for (auto& [asset, copy] : saved) asset->SwapOutput(*copy);
+}
+
+Ember::PreviewScope::~PreviewScope()
+{
+	for (auto& [asset, copy] : saved) asset->SwapOutput(*copy);
+}
+
+bool Ember::PreviewScope::Replay(GameObject* root)
+{
+	// Limit work per editor frame. A second screenshot consumes no new simulation frames.
+	constexpr int framesPerPass = 8;
+	for (int i = 0; i < framesPerPass && !preview.pending.empty(); ++i)
+	{
+		auto& state = preview.state;
+		state.merge_patch(preview.pending.front());
+		std::vector<std::unique_ptr<Camera>> copies;
+		std::vector<Camera*> cameras;
+		for (const auto& lens : state.at("cameras"))
+		{
+			auto& camera = *copies.emplace_back(std::make_unique<Camera>());
+			SimulationCamera(camera, lens);
+			if (preview.feeds.contains(camera.options.target)) cameras.push_back(&camera);
+		}
+		RenderScene scene;
+		CollectSimulation(root, state["poses"], scene);
+		GameTime::PreviewTime time(state.at("time").get<float>());
+		Renderer::RenderFeeds(cameras, scene, preview.startFrame + state.at("frame").get<uint64_t>());
+		preview.pending.pop_front();
+	}
+	return preview.pending.empty();
+}
+
 struct EmberCapture
 {
 	ModuleEditor& editor;
@@ -157,7 +256,7 @@ struct EmberCapture
 		Simulation
 	};
 	Preview preview = Preview::None;
-	std::string gameSource;
+	std::string gameSource, cameraId;
 	std::shared_ptr<Camera> perspective;
 	uint64_t frame = 0;
 	Graphics::Handle clean = 0;
@@ -187,52 +286,59 @@ struct EmberCapture
 		preview = Preview::None;
 		overlay.reset();
 		gameSource.clear();
+		cameraId.clear();
 		target = nullptr;
 		owner = 0;
 		result = {};
 		error.clear();
 	}
 
-	void SimulationCamera(Camera& camera, const Ember::Json& data)
+	void DrawPreview(Ember::SimulationPreview* simulation)
 	{
-		if (!data.contains("camera")) throw std::runtime_error("No active camera in background Play.");
-		auto& lens = data.at("camera");
-		auto vector = [&](const char* key)
+		std::optional<Ember::PreviewScope> outputs;
+		if (simulation)
 		{
-			auto v = lens.at(key).get<std::array<float, 3>>();
-			float3 result(v[0], v[1], v[2]);
-			if (!result.IsFinite()) throw std::runtime_error("Invalid simulation camera.");
-			return result;
-		};
-		camera.frustum.pos = vector("pos");
-		camera.frustum.front = vector("front");
-		camera.frustum.up = vector("up");
-		camera.frustum.verticalFov = lens.at("fov").get<float>();
-	}
-
-	void DrawPreview(Ember::Json& data)
-	{
-		const bool simulation = !data.is_null();
+			outputs.emplace(*simulation);
+			if (!outputs->Replay(editor.app->scene->Authored()))
+			{
+				attempts = 0;
+				return;
+			}
+		}
+		Ember::Json empty;
+		const auto& data = simulation ? simulation->view : empty;
 		auto* cameras = CameraProperties::Instance();
 		Camera camera;
-		if (simulation) SimulationCamera(camera, data);
-		else if (sources == Ember::Access::Game)
-		{
-			auto* main = cameras->Main();
-			if (!main) throw std::runtime_error("Game has no active camera.");
-			main->SyncTransform();
-			camera.frustum = main->camera.frustum;
-		}
-		else
+		std::vector<std::unique_ptr<Camera>> copies;
+		std::vector<Camera*> stack;
+		if (sources != Ember::Access::Game && !simulation)
 		{
 			const auto& own = editor.perspectives[owner].camera;
-			const auto& source = own ? *own : cameras->editorCamera;
-			camera.frustum = source.frustum;
-			camera.drawMode = source.drawMode;
+			camera.CopyView(own ? *own : cameras->editorCamera);
+			stack.push_back(&camera);
+		}
+		auto add = [&](const std::string& id, bool main, Camera& view)
+		{
+			if (cameraId.empty())
+			{
+				if (!main && view.options.mode != CameraOptions::Mode::Always) return;
+			}
+			else if (id != cameraId) return;
+			if (main || stack.empty()) camera.CopyView(view);
+			stack.push_back(&view);
+		};
+		if (simulation)
+		{
+			for (auto& lens : data.at("cameras"))
+			{
+				auto& view = *copies.emplace_back(std::make_unique<Camera>());
+				SimulationCamera(view, lens);
+				add(lens.at("node"), lens.at("main"), view);
+			}
 		}
 		width = 960;
 		height = 540;
-		if (simulation && data.contains("drawings"))
+		if (simulation && cameraId.empty() && data.contains("drawings"))
 		{
 			auto size = data.at("size").get<std::array<int, 2>>();
 			overlaySize = {float(std::clamp(size[0], 320, 16384)), float(std::clamp(size[1], 180, 16384))};
@@ -241,11 +347,23 @@ struct EmberCapture
 		camera.SetAspectRatio(float(width) / height);
 		auto* authored = editor.app->scene->Authored();
 		RenderScene scene;
-		scene.ambient = authored->ambient;
-		auto visit = [&](auto& self, GameObject* node) -> void
+		if (simulation) CollectSimulation(authored, data.at("poses"), scene);
+		else
 		{
-			if (!simulation)
+			scene.ambient = authored->ambient;
+			auto visit = [&](auto& self, GameObject* node) -> void
 			{
+				if (sources == Ember::Access::Game)
+				{
+					auto* c = node->GetComponent<ComponentCamera>(CAMERA);
+					if (c && (c->ActiveInScene() || node->uuid == cameraId))
+					{
+						c->SyncTransform();
+						auto& view = *copies.emplace_back(std::make_unique<Camera>());
+						view.CopyView(c->camera);
+						add(node->uuid, c->isMainCamera, view);
+					}
+				}
 				if (!node->active) return;
 				auto* transform = node->GetComponent<ComponentTransform>(TRANSFORM);
 				if (transform)
@@ -254,34 +372,29 @@ struct EmberCapture
 					if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER); mesh && mesh->active) scene.AddMesh(mesh, &pose);
 					if (auto* light = node->GetComponent<ComponentLight>(LIGHT); light && light->active) scene.AddLight(*light, &pose);
 				}
-			}
-			else if (data["poses"].contains(node->uuid))
-			{
-				auto values = data["poses"].at(node->uuid).get<std::array<float, 16>>();
-				float4x4 pose;
-				std::ranges::copy(values, pose.ptr());
-				if (!pose.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
-				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh, &pose);
-				if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light, &pose);
-			}
-			for (auto* child : node->children)
-			{
-				self(self, child);
-			}
-		};
-		visit(visit, authored);
-		std::vector<size_t> visible;
-		for (size_t i = 0; i < scene.items.size(); ++i)
-		{
-			if (camera.ContainsBBox(scene.items[i].bounds)) visible.push_back(i);
+				for (auto* child : node->children) self(self, child);
+			};
+			visit(visit, authored);
 		}
+		if (stack.empty()) throw std::runtime_error("No matching Game camera.");
+		if (!cameraId.empty() && camera.options.mode == CameraOptions::Mode::Texture)
+		{
+			auto* asset = CameraAsset::Find(camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+			if (asset && !asset->GetProjectFile().empty())
+			{
+				auto& dimensions = asset->Settings();
+				float ratio = float(dimensions.at("height").get<int>()) / dimensions.at("width").get<int>();
+				height = int(std::clamp(width * ratio, 1.f, 2160.f));
+			}
+		}
+		camera.Fit(width, height);
 		GameTime::PreviewTime previewTime(simulation ? data.at("time").get<float>() : float(WorldTime::Get().elapsed));
 		clean = Graphics::CreateTarget(width, height);
 		Graphics::BeginTarget(clean);
 		try
 		{
-			Renderer::Draw(camera, {float(width), float(height)}, scene, visible);
-			if (simulation && data.contains("drawings"))
+			Renderer::DrawStack(stack, width, height, scene);
+			if (simulation && cameraId.empty() && data.contains("drawings"))
 			{
 				auto bytes = Ember::Unbase64(data.at("drawings").get<std::string>());
 				if (bytes.size() > 1024 * 1024) throw std::runtime_error("Game drawings exceed the preview limit.");
@@ -317,9 +430,12 @@ struct EmberCapture
 			owner = id;
 			sources = bit;
 			viewport = step.args.value("mode", "window") == "viewport";
+			cameraId = step.args.value("camera", "");
+			if (!cameraId.empty() && (bit != Ember::Access::Game || step.args.value("view", "private") != "private"))
+				throw std::runtime_error("Select a private Game screenshot to capture an individual camera.");
 			detached = editor.history->Detached();
 			liveOnly = step.args.value("view", "") == "user";
-			userView = liveOnly || (!detached && !step.args.contains("view") && step.args.value("save", false));
+			userView = cameraId.empty() && (liveOnly || (!detached && !step.args.contains("view") && step.args.value("save", false)));
 			if (!userView && (bit == Ember::Access::Game || bit == Ember::Access::Scene)) preview = Preview::Requested;
 			attempts = 0;
 			frame = Graphics::FrameCount();
@@ -329,9 +445,13 @@ struct EmberCapture
 		{
 			try
 			{
-				Ember::Json view;
-				if (sources == Ember::Access::Game && !liveOnly) view = editor.ember->chatSession.editor.simulation(id);
-				if (!view.is_null())
+				Ember::SimulationPreview* view = nullptr;
+				if ((sources & Ember::Access::Game) && !liveOnly)
+				{
+					view = editor.ember->chatSession.editor.simulation(id);
+					if (!view && (sources & Ember::Access::Code)) throw std::runtime_error("Isolated Play stopped during capture.");
+				}
+				if (view)
 				{
 					sources |= Ember::Access::Code | Ember::Access::Hierarchy | Ember::Access::Inspector | Ember::Access::Console;
 					if (sources & ~allowed) throw std::runtime_error("Background Play access was revoked.");

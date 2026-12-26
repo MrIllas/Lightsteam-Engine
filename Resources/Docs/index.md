@@ -15,6 +15,7 @@ Press **F1** in any window to open its page. In the Code Editor, F1 looks up the
 | Bring in models and textures | [Importing assets](Assets/Import.md) |
 | Place, move and snap objects | [Scene](Editor/Scene.md#transform-tools) |
 | Change a color or make glass | [Materials](Assets/Materials.md) |
+| Set up split screen or a camera feed | [Game](Editor/Game.md#cameras) and [Camera](API/Camera.md) |
 | Add a light | [Hierarchy](Editor/Hierarchy.md#nodes-and-primitives) |
 | Move a player with the keyboard | [Input and player movement](Scripting/Behaviours.md#input-and-player-movement) |
 | Shape a movement with a curve | [Curves](Editor/Inspector.md#curves) |

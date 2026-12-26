@@ -144,7 +144,7 @@ Graphics::ObjectData Renderer::DescribeObject(const RenderItem& item)
 	return object;
 }
 
-void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
+void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool depth)
 {
 	Graphics::SetView(DescribeView(camera, size, scene));
 	if (visible.empty()) return;
@@ -162,6 +162,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		const auto& prepared = material.Prepare();
 		Graphics::DrawOptions options;
 		options.state = prepared.state;
+		options.depthTest = depth;
 		const auto object = DescribeObject(item);
 		Graphics::Draw(item.component->Resource()->meshRenderer->Geometry(), prepared.program, options, prepared.binding, &object);
 	};
@@ -207,13 +208,20 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 	}
 }
 
-static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices)
+void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices)
 {
 	Plane planes[6];
 	camera.CullingPlanes(planes);
 	indices.clear();
 	for (size_t i = 0; i < items.size(); ++i)
 	{
+		auto* object = items[i].component->owner;
+		if (object && !(uint32_t(camera.options.mask) & (1u << object->layer))) continue;
+		if (!camera.options.culling)
+		{
+			indices.push_back(i);
+			continue;
+		}
 		auto& b = items[i].bounds;
 		bool visible = true;
 		for (const auto& plane : planes)

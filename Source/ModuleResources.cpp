@@ -11,6 +11,7 @@
 #include "ResourceMesh.h"
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
+#include "CameraAsset.h"
 #include "ProjectManager.h"
 #include "ProjectFolder.h"
 
@@ -57,6 +58,8 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::MODEL: toReturn = new ResourceModel(uuid); break;
 		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
+		case RESOURCE_TYPE::SKYBOX:
+		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::PREFAB:
@@ -196,6 +199,8 @@ bool ModuleResources::CleanUp()
 	// Parent metadata refers to mesh resources. Serialize before releasing any child.
 	bool saved = true;
 	ShaderGlobals::Clear();
+	for (auto& [id, resource] : resProps->resources)
+		if (auto* camera = dynamic_cast<CameraAsset*>(resource)) camera->CleanInstance();
 	if (app->SaveOnExit())
 	{
 		for (auto& [id, resource] : resProps->resources)
@@ -281,6 +286,8 @@ void ModuleResources::ImportFile(Resource* resource)
 			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
 			resource->SetVersion("1");
 			break;
+		case RESOURCE_TYPE::SKYBOX:
+		case RESOURCE_TYPE::RENDER_TEXTURE: static_cast<CameraAsset*>(resource)->Import(); break;
 		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToProject((ResourceTexture*)resource); break;
 		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
 		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToProject((ResourceShader*)resource); break;
@@ -355,6 +362,8 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 	if (is("md") || is("markdown")) return RESOURCE_TYPE::MARKDOWN;
 	if (is("cs")) return RESOURCE_TYPE::SCRIPT;
 	if (is("prefab")) return RESOURCE_TYPE::PREFAB;
+	if (is("skybox")) return RESOURCE_TYPE::SKYBOX;
+	if (is("rendertexture")) return RESOURCE_TYPE::RENDER_TEXTURE;
 	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;
 	if (is("shader") || is("lss")) return RESOURCE_TYPE::SHADER;
 	if (is("fbx") || is("dae")) return RESOURCE_TYPE::MODEL;

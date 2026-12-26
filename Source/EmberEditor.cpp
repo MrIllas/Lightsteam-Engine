@@ -31,6 +31,7 @@
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
+#include "CameraAsset.h"
 #include "Primitives.h"
 #include "ShaderManager.h"
 #include "BaseShaders.h"
@@ -50,6 +51,20 @@ namespace
 	void Require(bool ok, const char* message)
 	{
 		if (!ok) throw Ember::EditorIssue(message);
+	}
+
+	std::string CameraReference(const Json& value, RESOURCE_TYPE kind)
+	{
+		auto name = value.get<std::string>();
+		if (name.empty()) return {};
+		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		{
+			if (!resource || resource->GetType() != kind) continue;
+			auto* files = FileSystemProperties::Instance();
+			if (files->IsProjectPath(resource->GetAssetsFile()) && !files->CanAIRead(resource->GetAssetsFile())) continue;
+			if (name == id || !_stricmp(name.c_str(), resource->GetAssetsFile().c_str())) return id;
+		}
+		throw Ember::EditorIssue("Unknown camera asset or texture " + name);
 	}
 
 	const Json& CodeApiTypes()
@@ -620,16 +635,18 @@ namespace
 		{
 			auto* c = o->GetComponent<ComponentCamera>(CAMERA);
 			Require(c, "Missing camera.");
-			auto& f = c->camera.frustum;
-			auto angle = a.value("fov", math::RadToDeg(f.verticalFov));
-			auto zNear = a.value("near", f.nearPlaneDistance), zFar = a.value("far", f.farPlaneDistance);
-			Require(angle > 0 && angle < 180 && zNear > 0 && zFar > zNear && math::IsFinite(zFar), "Invalid camera parameters.");
-			const auto ratio = f.AspectRatio();
-			f.nearPlaneDistance = zNear;
-			f.farPlaneDistance = zFar;
-			f.verticalFov = math::DegToRad(angle);
-			c->camera.SetAspectRatio(ratio);
-			return {{"fov", angle}, {"near", zNear}, {"far", zFar}};
+			auto patch = a;
+			patch.erase("node");
+			bool main = patch.value("main", false);
+			patch.erase("main");
+			if (patch.contains("skybox")) patch["skybox"] = CameraReference(patch.at("skybox"), RESOURCE_TYPE::SKYBOX);
+			if (patch.contains("targetTexture")) patch["targetTexture"] = CameraReference(patch.at("targetTexture"), RESOURCE_TYPE::RENDER_TEXTURE);
+			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
+			if (!patch.empty()) c->ApplySettings(patch);
+			if (main) c->MakeMain();
+			Json result = c->camera.Settings();
+			result["main"] = c->isMainCamera;
+			return result;
 		}
 		if (op == "light")
 		{
@@ -793,10 +810,10 @@ namespace
 			}
 			if (op == "camera")
 			{
-				const auto& frustum = target->GetComponent<ComponentCamera>(CAMERA)->camera.frustum;
-				Require(math::Abs(math::RadToDeg(frustum.verticalFov) - result.at("fov").get<float>()) < 0.001f &&
-					frustum.nearPlaneDistance == result.at("near").get<float>() &&
-					frustum.farPlaneDistance == result.at("far").get<float>(), "Camera verification failed.");
+				auto* camera = target->GetComponent<ComponentCamera>(CAMERA);
+				Json actual = camera->camera.Settings();
+				actual["main"] = camera->isMainCamera;
+				Require(actual == result, "Camera verification failed.");
 			}
 			++counts[op];
 		}
@@ -1605,9 +1622,28 @@ struct EmberEditor
 		}
 		Require(!scene.Playing(), "Stop Play before changing project assets.");
 		auto path = GetField(a, "path");
-		const bool modify = op == "move_asset" || op == "delete_asset" || op == "texture";
+		const bool modify = op == "move_asset" || op == "delete_asset" || op == "texture" || op == "camera_asset";
 		auto file = ProjectPath(path, modify ? aiEdit : FolderAccess::AIWrite);
 		auto* parent = Folder(path);
+		auto cameraProperties = [&]()
+		{
+			auto properties = a.value("properties", Json::object());
+			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
+				if (properties.contains(key)) properties[key] = CameraReference(properties.at(key), RESOURCE_TYPE::TEXTURE);
+			return properties;
+		};
+		if (op == "camera_asset")
+		{
+			auto* asset = library.resInstance->Find<CameraAsset>(Identify(path).c_str());
+			Require(asset, "Select a Skybox or Render Texture.");
+			if (a.contains("properties"))
+			{
+				auto data = asset->Settings();
+				data.update(CameraAsset::Json(cameraProperties()));
+				asset->Store(data);
+			}
+			return asset->Settings();
+		}
 		if (op == "texture")
 		{
 			auto* texture = library.resInstance->Find<ResourceTexture>(Identify(path).c_str());
@@ -1663,6 +1699,13 @@ struct EmberEditor
 			else Require(ext == ".md" || ext == ".markdown", "Use a .md or .markdown filename.");
 			GameFiles::Write(file, a.value("text", ""));
 		}
+		else if (op == "create_skybox" || op == "create_render_texture")
+		{
+			bool sky = op == "create_skybox";
+			Require(file.extension() == (sky ? ".skybox" : ".rendertexture"), "Use the matching camera asset extension.");
+			auto data = CameraAsset::Validate(sky ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE, cameraProperties());
+			GameFiles::Write(file, data.dump(4));
+		}
 		else if (op == "create_shader")
 		{
 			Require(file.extension() == ".shader", "Use a .shader filename.");
@@ -1675,7 +1718,7 @@ struct EmberEditor
 		}
 		ProjectManager::FolderSystemUpdate(parent);
 		// Import now, so that the next step can use the new asset.
-		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material") resources.FolderFileCheck(parent);
+		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" || op == "create_render_texture") resources.FolderFileCheck(parent);
 		else library.resInstance->requestFullFolderFileCheck = true;
 		library.gridDirty = true;
 		return path;
@@ -1950,7 +1993,8 @@ struct EmberEditor
 		if (op == "shaders") return EmberMaterials::DescribeShader(args);
 		if (step.needs == Ember::Access::Console) return ConsoleAction(step);
 		if (op == "assets" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
-			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "texture") return Assets(step);
+			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
+			op == "create_render_texture" || op == "camera_asset" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")

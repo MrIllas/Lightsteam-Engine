@@ -186,8 +186,12 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 	}
 	else if (type == CAMERA)
 	{
-		data = previous;
-		data["Active"] = current.active;
+		data["Main_camera"] = previous.at("Main_camera");
+		if (data.at("Main_camera") && data.at("Camera").at("renderMode") == 2)
+		{
+			data["Camera"]["renderMode"] = previous.at("Camera").at("renderMode");
+			Warning("Kept the original main camera on screen.");
+		}
 	}
 	else if (type == MESH_RENDERER)
 	{
@@ -303,14 +307,9 @@ void InspectorPlay::Apply() noexcept
 			{
 				auto type = data.at("Type").get<CO_TYPE>();
 				auto* component = node->GetComponent(type);
-				if (type == CAMERA)
-					component->active = data.at("Active");
-				else
-				{
-					if (type == MESH_RENDERER && data.value("Mesh Uuid", "").empty())
-						static_cast<ComponentMeshRenderer*>(component)->AssignMesh("");
-					component->Load({data});
-				}
+				if (type == MESH_RENDERER && data.value("Mesh Uuid", "").empty())
+					static_cast<ComponentMeshRenderer*>(component)->AssignMesh("");
+				component->Load({data});
 			}
 			if (row.contains("material"))
 			{

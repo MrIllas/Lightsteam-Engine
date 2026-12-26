@@ -7,6 +7,7 @@
 #include "ComponentMeshRenderer.h"
 #include "ComponentRigidbody.h"
 #include "ComponentLight.h"
+#include "ComponentCamera.h"
 #include "ComponentCharacterController.h"
 #include "ResourceMaterial.h"
 #include "Material.h"
@@ -164,6 +165,8 @@ namespace Inspector
 	{
 		switch (type)
 		{
+			case CAMERA:
+				return "Camera";
 			case LIGHT:
 				return "Light";
 			case RIGIDBODY:
@@ -180,6 +183,7 @@ namespace Inspector
 	Json Section::Defaults() const
 	{
 		Json result = data.front();
+		if (type == CAMERA) result["Camera"] = Camera{}.Settings();
 		switch (type)
 		{
 			case LIGHT:
@@ -251,6 +255,7 @@ namespace Inspector
 
 	void Objects::Header(const GameConfig& config)
 	{
+		cameraLayers = &config;
 		auto* first = nodes.front();
 		const bool root = !first->parent;
 		const bool anyRoot = std::ranges::any_of(nodes, [](auto* o) { return !o->parent; });
@@ -514,7 +519,10 @@ namespace Inspector
 			Replace(static_cast<ComponentJoints*>(c)->entries, value);
 		}
 		else if (part.type == CAMERA)
+		{
+			static_cast<ComponentCamera*>(c)->ApplySettings(value.at("Camera"));
 			c->active = value.at("Active");
+		}
 		else if (part.type == MESH_RENDERER)
 		{
 			auto* m = static_cast<ComponentMeshRenderer*>(c);

@@ -24,7 +24,7 @@ To work on two projects at once, start Lightsteam again.
 
 A scene is a tree of [game objects](../Editor/Hierarchy.md). Components give an object a position, a mesh, a camera, physics or a script. Scenes are `.sc` files and can live in any folder inside `Assets`.
 
-A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera and a Directional Light. A scene can have several cameras. Choose the one that the game uses under **Configuration > Diagnostics > Game**.
+A new project opens `Assets/Scenes/Main.sc`, already saved with a Main Camera and a Directional Light. Select a camera and check **Main Camera** in the Inspector to switch views. See [Game](../Editor/Game.md#cameras) for split screen and texture outputs.
 
 ## Saving scenes
 

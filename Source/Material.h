@@ -75,7 +75,7 @@ private:
 
 	MaterialDraw draw;
 	bool changed = true;
-	uint64_t globalsRevision = 0, shaderRevision = 0;
+	uint64_t globalsRevision = 0, shaderRevision = 0, cameraRevision = 0;
 };
 
 namespace MaterialFormat

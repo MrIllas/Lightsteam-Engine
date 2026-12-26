@@ -24,7 +24,7 @@ namespace
 		auto* resources = ResourceProperties::Instance();
 		if (auto* resource = resources->Find<T>(name.c_str()))
 		{
-			if (AIAccessible(resource->GetAssetsFile()))
+			if (resource->GetType() == type && AIAccessible(resource->GetAssetsFile()))
 			{
 				return resource;
 			}
@@ -67,7 +67,8 @@ namespace
 			if (!value.is_string()) throw Ember::EditorIssue("Property '" + property.name + "' needs a texture path, or white, black, gray or bump.");
 			const auto name = value.get<std::string>();
 			if (TextureLease::IsBuiltin(name)) return TextureReference{name};
-			auto* texture = FindAsset<ResourceTexture>(name, RESOURCE_TYPE::TEXTURE);
+			Resource* texture = FindAsset<ResourceTexture>(name, RESOURCE_TYPE::TEXTURE);
+			if (!texture) texture = FindAsset<Resource>(name, RESOURCE_TYPE::RENDER_TEXTURE);
 			if (!texture) throw Ember::EditorIssue("Unknown texture for property '" + property.name + "'. Look it up with assets.");
 			return TextureReference{texture->GetUUID()};
 		}

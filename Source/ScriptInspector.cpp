@@ -24,7 +24,9 @@ namespace ScriptUI
 				for (auto& a : GetProject().Assets())
 				{
 					if (a.at("type") == RESOURCE_TYPE::SCRIPT || IsEditorDocument(a.at("type").get<RESOURCE_TYPE>()) ||
-						(type == "Lightsteam.Texture" && a.at("type") != RESOURCE_TYPE::TEXTURE) ||
+						(type == "Lightsteam.Texture" && a.at("type") != RESOURCE_TYPE::TEXTURE && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
+						(type == "Lightsteam.RenderTexture" && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
+						(type == "Lightsteam.Skybox" && a.at("type") != RESOURCE_TYPE::SKYBOX) ||
 						(type == "Lightsteam.Shader" && a.at("type") != RESOURCE_TYPE::SHADER) ||
 						(type == "Lightsteam.Material" && a.at("type") != RESOURCE_TYPE::MATERIAL) ||
 						(type == "Lightsteam.Prefab" && a.at("type") != RESOURCE_TYPE::PREFAB) ||

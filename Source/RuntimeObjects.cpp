@@ -26,7 +26,7 @@ namespace RuntimeObjects
 			if (from) node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->CopyMaterial(*from);
 			if (auto c = node->GetComponent<ComponentCamera>(CAMERA); c && source)
 			{
-				c->camera.frustum = source->GetComponent<ComponentCamera>(CAMERA)->camera.frustum;
+				c->camera.CopyView(source->GetComponent<ComponentCamera>(CAMERA)->camera);
 			}
 			if (auto body = node->GetComponent<ComponentRigidbody>(RIGIDBODY); body && source)
 			{

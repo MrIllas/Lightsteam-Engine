@@ -521,6 +521,9 @@
     <ClInclude Include="EmberMaterials.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
+    <ClInclude Include="EmberPreview.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
     <ClInclude Include="EmberPhysics.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>

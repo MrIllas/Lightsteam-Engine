@@ -16,6 +16,7 @@
 #include "MeshRenderer.h"
 #include "MeshImporter.h"
 #include "Material.h"
+#include "CameraAsset.h"
 #include "ShaderManager.h"
 #include "TextureLease.h"
 #include <algorithm>
@@ -164,6 +165,14 @@ namespace
 							Include(c.value("Material Uuid", ""), Type::MATERIAL);
 							break;
 						}
+						case CAMERA:
+							if (c.contains("Camera"))
+							{
+								const auto& view = c.at("Camera");
+								Include(view.value("skybox", ""), Type::SKYBOX);
+								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
+							}
+							break;
 						case TESTING: Include(c.value("Texture Uuid", ""), Type::TEXTURE); break;
 					}
 				}
@@ -199,7 +208,7 @@ namespace
 			auto found = assets.find(id);
 			if (found == assets.end()) throw std::runtime_error("Missing resource " + id);
 			auto& asset = found->second;
-			if (required != Type::UNKNOWN && asset.type != required)
+			if (required != Type::UNKNOWN && asset.type != required && !(required == Type::TEXTURE && asset.type == Type::RENDER_TEXTURE))
 			{
 				throw std::runtime_error("Incorrect resource type for " + id);
 			}
@@ -238,6 +247,20 @@ namespace
 					{
 						path = "Meshes/" + id + ".mh";
 						MeshImporter::DecodeMesh(bytes);
+						break;
+					}
+					case Type::SKYBOX:
+					case Type::RENDER_TEXTURE:
+					{
+						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
+						path = "Materials/" + id + (asset.type == Type::SKYBOX ? ".skybox" : ".rendertexture");
+						for (const auto& field : data)
+						{
+							if (!field.is_string() || field == "") continue;
+							if (assets.at(field.get<std::string>()).type != Type::TEXTURE)
+								throw std::runtime_error("Skyboxes require imported textures");
+							Include(field, Type::TEXTURE);
+						}
 						break;
 					}
 					case Type::MATERIAL:

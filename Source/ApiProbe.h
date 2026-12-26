@@ -28,6 +28,8 @@ public class ApiProbe : Behaviour
 {
     public Prefab template;
     public Material surface;
+    public RenderTexture feed;
+    public Skybox sky;
     GameObject cube, copy, spawned;
     Counter counter;
     MeshRenderer removed;
@@ -46,6 +48,8 @@ public class ApiProbe : Behaviour
         Check(own.GetFloat("strength")==.5f && surface.GetFloat("strength")==0,"private value");
         Check(Fails(()=>own.SetFloat("nothing",1)) && Fails(()=>own.SetFloat("tint",1)),"property checks");
         own.SetColor("tint",Color.Red);
+        own.SetTexture("albedo",feed);
+        Check(own.GetTexture("albedo")==feed,"Render texture material binding");
         own.SetTexture("albedo",null);
         Check(own.GetColor("tint")==Color.Red && own.HasProperty("albedo") && !own.HasProperty("nothing"),"property access");
         own.ResetProperty("tint");
@@ -102,6 +106,14 @@ public class ApiProbe : Behaviour
     }
     public override void Start()
     {
+        var lens=gameObject.GetComponent<Camera>();
+        Check(feed!=null && sky!=null && lens!=Camera.Main,"Camera resources");
+        lens.RenderMode=CameraRenderMode.RenderTexture;
+        lens.TargetTexture=feed;
+        lens.Skybox=sky;
+        lens.ClearFlags=CameraClearFlags.Skybox;
+        Check(lens.TargetTexture==feed && lens.Skybox==sky && lens.PixelRect.Width==128,"Render texture resolution");
+        lens.Render();
         Check(Scene.BuildIndex==0 && Scene.SceneCount==1 && Scene.Root!=null,"scene metadata");
         foreach (PrimitiveType shape in System.Enum.GetValues<PrimitiveType>()) {
             var obj=GameObject.CreatePrimitive(shape);

@@ -17,6 +17,8 @@
 #include "ComponentCamera.h"
 #include "ShaderManager.h"
 #include "Renderer.h"
+#include "GameObject.h"
+#include "RenderTrace.h"
 
 #pragma region RenderProperties
 
@@ -123,27 +125,61 @@ UpdateStatus ModuleRenderer3D::PreUpdate()
 	return UPDATE_CONTINUE;
 }
 
+static void CollectCameras(GameObject* node, CameraProperties& views, bool valid,
+	std::vector<Camera*>& screen, std::vector<Camera*>& feeds)
+{
+	if (!node || !node->active) return;
+	auto* c = node->GetComponent<ComponentCamera>(CAMERA);
+	if (c && c->ActiveInScene())
+	{
+		c->SyncTransform();
+		if (c->token == views.boundToken && valid) screen.push_back(&views.gameView);
+		else if (c->camera.options.mode == CameraOptions::Mode::Always) screen.push_back(&c->camera);
+		else if (c->camera.options.mode == CameraOptions::Mode::Texture) feeds.push_back(&c->camera);
+	}
+	for (auto* child : node->children) CollectCameras(child, views, valid, screen, feeds);
+}
+
 UpdateStatus ModuleRenderer3D::PostUpdate()
 {
 	scene.Clear();
 	auto* props = SceneProperties::Instance();
 	if (frame.Recording()) Renderer::Collect(props->root, scene, props->hidden);
 	if (app->editor) cProps->editorCamera.renderer->Render(false, true, scene);
-	if (frame.Recording() && props->hidden && cProps->gameView.renderer)
+	if (frame.Recording() && props->hidden)
 	{
 		Renderer::Collect(props->root, scene);
 	}
 	Graphics::Handle target = 0;
-	if (auto* renderer = cProps->gameView.renderer)
+	if (frame.Recording())
 	{
+		RenderTrace::Scope timing{"game"};
+		std::vector<Camera*> screen, feeds;
 		const bool valid = cProps->Bound(app->scene->generation);
-		if (!valid)
+		for (auto* c : cProps->gameCameras) c->camera.stats.rendered = false;
+		CollectCameras(props->root, *cProps, valid, screen, feeds);
+		Renderer::RenderFeeds(feeds, scene);
+		if (auto* renderer = cProps->gameView.renderer)
 		{
-			if (cProps->boundToken) LOG(LOG_TYPE::ATTENTION, "Game camera unavailable after view binding");
-			Gizmos::Detail::ClearGeometry(true);
+			target = renderer->GetFrameBufffer()->GetTexture();
+			const int width = int(renderer->size.x), height = int(renderer->size.y);
+			Graphics::BeginTarget(target);
+			Renderer::DrawStack(screen, width, height, scene);
+			if (valid)
+			{
+				auto& main = cProps->gameView;
+				auto area = main.options.Viewport(width, height);
+				Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
+				Graphics::SetView(Renderer::DescribeView(main, {float(area.width), float(area.height)}, scene));
+				Gizmos::Render(true);
+				for (auto* c : cProps->gameCameras)
+					if (c->token == cProps->boundToken) c->camera.stats = main.stats;
+				renderer->numOfMeshes = main.stats.visible;
+			}
+			else Gizmos::Detail::ClearGeometry(true);
+			Graphics::EndTarget();
 		}
-		renderer->Render(true, valid, scene);
-		target = renderer->GetFrameBufffer()->GetTexture();
+		else Gizmos::Detail::ClearGeometry(true);
 	}
 	if (!frame.Recording())
 	{

@@ -1,5 +1,7 @@
 #include "Application.h"
 #include "InspectorPlay.h"
+#include "CameraAsset.h"
+#include "EmberPreview.h"
 #include "InspectorComponents.h"
 #include "ComponentColliders.h"
 #include "Primitives.h"
@@ -45,6 +47,7 @@
 #include "ResourceTexture.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include <stdexcept>
+#include "NativeWindow/NativeWindowProperties.h"
 
 using namespace Authoring;
 namespace
@@ -917,6 +920,109 @@ void PhysicsQueryTest();
 void PhysicsTest();
 void PhysicsScriptTest(Application&);
 void PhysicsApiTest(Application&);
+static void TestCameraFeeds()
+{
+	auto id = [](std::string file)
+	{
+		return Json::parse(GameFiles::Read("Assets/" + file + ".meta")).at("UUID").get<std::string>();
+	};
+	auto* first = CameraAsset::Find(id("Feed.rendertexture"), RESOURCE_TYPE::RENDER_TEXTURE);
+	auto* second = CameraAsset::Find(id("Other.rendertexture"), RESOURCE_TYPE::RENDER_TEXTURE);
+	auto* sky = CameraAsset::Find(id("Backdrop.skybox"), RESOURCE_TYPE::SKYBOX);
+	Require(first && second && sky, "Camera asset import");
+	auto panorama = id("Panorama.tga");
+	sky->Store({{"panorama", panorama}});
+	Camera a, b;
+	a.Configure({{"renderMode", 2}, {"targetTexture", first->GetUUID()}, {"background", {1, 0, 0, 1}}, {"cullingMask", 0}});
+	b.Configure({{"renderMode", 2}, {"targetTexture", second->GetUUID()}, {"background", {0, 1, 0, 1}}, {"cullingMask", 0}});
+	GameObject root("Monitor test");
+	auto monitor = [&](int layer, CameraAsset* feed)
+	{
+		auto* cube = Primitives::Place(Primitives::shapes[0], &root);
+		Require(cube != nullptr, "Monitor cube");
+		cube->layer = layer;
+		cube->GetComponent<ComponentTransform>(TRANSFORM)->position.z = 3;
+		auto surface = std::make_shared<Material>("Display", Shader::unlit);
+		surface->Set("albedo", TextureReference{feed->GetUUID()});
+		cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMaterial(surface);
+	};
+	monitor(1, second);
+	monitor(2, first);
+	RenderScene scene;
+	Renderer::Collect(&root, scene);
+	auto render = [&](bool refresh)
+	{
+		a.requested = b.requested = refresh;
+		auto frame = Graphics::BeginFrame();
+		Require(frame.Recording(), "Camera feed frame");
+		Renderer::RenderFeeds({&a, &b}, scene);
+		Graphics::Present(frame, nullptr);
+	};
+	render(true);
+	Require(Graphics::ReadCenter(first->image) == 0xff0000ff && Graphics::ReadCenter(second->image) == 0xff00ff00, "Feed clear colors");
+	auto held = first->image;
+	auto heldSecond = second->image;
+	auto updated = first->lastUpdate;
+	{
+		Ember::SimulationPreview preview;
+		preview.Seed(*first);
+		preview.Seed(*second);
+		{
+			Ember::PreviewScope scope(preview);
+			Require(first->image && first->image != held && second->image && second->image != heldSecond,
+				"Isolated Play lost or borrowed live camera outputs");
+			Require(Graphics::ReadCenter(first->image) == 0xff0000ff && Graphics::ReadCenter(second->image) == 0xff00ff00,
+				"Isolated Play did not inherit the published images");
+			a.options.mask = 2;
+			b.options.mask = 4;
+			render(true);
+		}
+		Require(first->image == held && second->image == heldSecond && first->lastUpdate == updated,
+			"Isolated Play replaced the live camera history");
+		{
+			Ember::PreviewScope scope(preview);
+			render(false);
+			Require(Graphics::ReadCenter(first->image) == 0xff00ff00 && Graphics::ReadCenter(second->image) == 0xff0000ff,
+				"Isolated feedback did not persist across previews");
+			render(true);
+		}
+		Require(Graphics::ReadCenter(held) == 0xff0000ff && Graphics::ReadCenter(heldSecond) == 0xff00ff00,
+			"Private feedback overwrote live pixels");
+		puts("PASS Isolated camera feedback inherits live pixels and persists independently");
+	}
+	a.options.mask = 2;
+	b.options.mask = 4;
+	render(false);
+	Require(first->image == held, "Manual feed redrew without request");
+	render(true);
+	Require(a.stats.visible == 1 && b.stats.visible == 1 && a.stats.calls == 1, "Camera layer masks and statistics");
+	Require(Graphics::ReadCenter(first->image) == 0xff00ff00 && Graphics::ReadCenter(second->image) == 0xff0000ff, "Circular feeds did not exchange previous images");
+	a.options.mask = 0;
+	a.options.clear = CameraOptions::Clear::Skybox;
+	a.options.skybox = sky->GetUUID();
+	render(true);
+	Require(Graphics::ReadCenter(first->image) == 0xffff0000 && Graphics::ReadCenter(second->image) == 0xffff0000,
+		"Sky panorama or same-frame camera dependency");
+	sky->Store({{"type", 1}, {"front", id("Front.tga")}, {"back", panorama}, {"left", panorama}, {"right", panorama},
+		{"top", panorama}, {"bottom", panorama}});
+	render(true);
+	Require(Graphics::ReadCenter(first->image) == 0xffff0000, "Six-face skybox back");
+	a.frustum.front = -float3::unitZ;
+	render(true);
+	Require(Graphics::ReadCenter(first->image) == 0xff0000ff, "Six-face skybox front at identity");
+
+	second->Store({{"width", 64}, {"height", 64}, {"updateMode", 1}, {"interval", 2}, {"depthBuffer", false}});
+	b.options.mask = 0;
+	render(false);
+	Require(Graphics::ReadCenter(second->image) == 0xff00ff00, "Initial interval update");
+	b.options.background = float4(1, 0, 0, 1);
+	render(false);
+	Require(Graphics::ReadCenter(second->image) == 0xff00ff00, "Interval feed refreshed too early");
+	render(false);
+	Require(Graphics::ReadCenter(second->image) == 0xff0000ff, "Interval feed did not refresh");
+	puts("PASS Camera feeds, layer masks, circular sampling, manual updates, skybox and dependencies");
+}
+
 void ScriptTest(Application& app, int frame)
 {
 	if (frame != 3) return;
@@ -924,7 +1030,11 @@ void ScriptTest(Application& app, int frame)
 	auto& p = GetProject();
 	auto& scene = *app.scene;
 	const bool apiTest = GameFiles::Read("ScriptingTest.fixture") == "api";
-	if (apiTest) scene.NewScene();
+	if (apiTest)
+	{
+		scene.NewScene();
+		TestCameraFeeds();
+	}
 	PhysicsQueryTest();
 	PhysicsTest();
 	PrefabTest();
@@ -963,9 +1073,18 @@ void ScriptTest(Application& app, int frame)
 			camera->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 23, "Node keep with component exclusion");
 		Expect(p.SetControl(scene, Control::Play));
 		Require(!InspectorPlay::Current(scene)->Any(), "Retention leaked into another Play");
-		Scripts::Find(SceneProperties::Instance()->root, id)->name = "Ignored";
+		live = Scripts::Find(SceneProperties::Instance()->root, id);
+		live->name = "Ignored";
+		auto* lens = live->GetComponent<ComponentCamera>(CAMERA);
+		lens->ApplySettings({{"fov", 70}, {"projection", 1}, {"orthographicSize", 7}});
+		lens->MakeMain();
+		InspectorPlay::Current(scene)->Set(*live, CAMERA, "", true);
 		Expect(p.SetControl(scene, Control::Stop));
 		Require(camera->name == "Kept", "Unmarked changes escaped Play");
+		auto* keptLens = camera->GetComponent<ComponentCamera>(CAMERA);
+		Require(!keptLens->isMainCamera && keptLens->camera.frustum.orthographicHeight == 14 &&
+			keptLens->camera.options.fov == 70, "Camera retention or main designation");
+		keptLens->ApplySettings(Camera{}.Settings());
 		camera->name = "Probe";
 		camera->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 0;
 	}
@@ -1055,6 +1174,22 @@ public class Motion : Behaviour {
         camera.NearClipPlane=.25f;
         Check(camera.NearClipPlane==.25f && camera.FarClipPlane>oldNear,"Clip planes");
         camera.NearClipPlane=oldNear;
+        camera.Orthographic=true;
+        camera.OrthographicSize=6;
+        camera.ViewportRect=new Rect(.5f,0,.5f,1);
+        camera.CullingMask=5;
+        camera.BackgroundColor=new Color(.2f,.4f,.8f,1);
+        Check(camera.Orthographic && camera.OrthographicSize==6 && camera.CullingMask==5,"Camera settings");
+        Check(camera.BackgroundColor.B==.8f && !camera.ContainsScreenPoint(Vector2.Zero),"Camera color and viewport");
+        var orthoCenter=camera.ViewportToScreenPoint(new Vector2(.5f,.5f));
+        Check(camera.ContainsScreenPoint(orthoCenter),"Viewport hit test");
+        Near(camera.ScreenPointToRay(orthoCenter).Direction,camera.ScreenPointToRay(orthoCenter+Vector2.One).Direction);
+        var corner=new Vector3(.25f,.75f,4);
+        Near(camera.WorldToViewportPoint(camera.ViewportToWorldPoint(corner)),corner);
+        camera.Orthographic=false;
+        camera.ViewportRect=new Rect(0,0,1,1);
+        camera.CullingMask=-1;
+        camera.BackgroundColor=new Color(.5f,.5f,.5f,1);
         t.LocalPosition=originalPosition;
         t.EulerAngles=originalEuler;
         t.LocalScale=originalScale;
@@ -1535,6 +1670,8 @@ public class Stale : Behaviour {
 	auto prefab = Json::parse(GameFiles::Read("Assets/Example.prefab.meta")).at("UUID");
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
+	Expect(p.SetField(scene, instance, "feed", Json::parse(GameFiles::Read("Assets/Feed.rendertexture.meta")).at("UUID")));
+	Expect(p.SetField(scene, instance, "sky", Json::parse(GameFiles::Read("Assets/Backdrop.skybox.meta")).at("UUID")));
 	Expect(p.Attach(scene, host->uuid, "PhysicsState"));
 	settings.game.scenes = {"Assets/Scenes/Api.sc"};
 	GameBuilder::SaveSettings(settings);
@@ -1745,6 +1882,21 @@ void InspectorTest(Application& app, int frame)
 					renderer->GetSharedMaterial()->Overrides().depthWrite == false,
 				"Renderer did not keep a private material");
 		puts("PASS Inspector repeated components and private material on Stop");
+		auto* main = CameraProperties::Instance()->Main();
+		Require(main != nullptr, "Inspector lost main camera");
+		SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 1600, 900);
+		ImGui::SetWindowFocus("Scene");
+		SceneProperties::Instance()->Select(main->owner, false);
+		main->ApplySettings({{"projection", 1}, {"orthographicSize", 3}});
+		main->active = false;
+	}
+	if (frame == 36)
+	{
+		bool preview = false;
+		for (auto* window : ImGui::GetCurrentContext()->Windows)
+			if (window->Active && std::string_view(window->Name).contains("CameraPreview")) preview = true;
+		Require(preview, "No selected camera preview");
+		puts("PASS Disabled orthographic camera preview");
 	}
 }
 

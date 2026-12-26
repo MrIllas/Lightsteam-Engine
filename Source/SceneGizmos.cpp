@@ -154,9 +154,20 @@ void SceneGizmos::DrawObject(GameObject* object, const SceneSettings& settings, 
 		{
 			camera->SyncTransform();
 			auto& lens = camera->camera.frustum;
-			auto rotation = Quat(lens.WorldMatrix()) * Quat::RotateY(math::pi);
-			Gizmos::DrawFrustum(position, rotation, math::RadToDeg(lens.verticalFov), lens.nearPlaneDistance,
-				lens.farPlaneDistance, tanf(lens.horizontalFov * .5f) / tanf(lens.verticalFov * .5f));
+			if (lens.type == OrthographicFrustum)
+			{
+				Gizmos::matrix = float4x4(lens.WorldMatrix());
+				float center = (lens.nearPlaneDistance + lens.farPlaneDistance) * .5f;
+				Gizmos::DrawWireCube(float3(0, 0, -center),
+					float3(lens.orthographicWidth, lens.orthographicHeight, lens.farPlaneDistance - lens.nearPlaneDistance));
+				Gizmos::matrix = float4x4::identity;
+			}
+			else
+			{
+				auto rotation = Quat(lens.WorldMatrix()) * Quat::RotateY(math::pi);
+				Gizmos::DrawFrustum(position, rotation, math::RadToDeg(lens.verticalFov), lens.nearPlaneDistance,
+					lens.farPlaneDistance, tanf(lens.horizontalFov * .5f) / tanf(lens.verticalFov * .5f));
+			}
 		}
 	}
 	if (auto* light = object->GetComponent<ComponentLight>(LIGHT))

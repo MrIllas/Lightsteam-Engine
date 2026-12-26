@@ -611,21 +611,11 @@ namespace Scripts
 				if (!c) throw std::runtime_error("Camera required");
 				if (op == "camera")
 				{
-					if (!c->Eligible()) throw std::runtime_error("Inactive camera");
-					for (size_t i = 0; i < cams->gameCameras.size(); ++i)
-					{
-						if ((cams->gameCameras[i]->isMainCamera = (cams->gameCameras[i] == c))) cams->mainCameraId = int(i);
-					}
+					c->MakeMain();
 					return id;
 				}
-				auto& f = c->camera.frustum;
-				if (set)
-				{
-					float aspect = tanf(f.horizontalFov / 2) / tanf(f.verticalFov / 2);
-					f.verticalFov = std::clamp(value.get<float>(), 1.f, 179.f) * DEGTORAD;
-					c->camera.SetAspectRatio(aspect);
-				}
-				return f.verticalFov * RADTODEG;
+				if (set) c->ApplySettings({{"fov", std::clamp(value.get<float>(), 1.f, 179.f)}});
+				return c->camera.options.fov;
 			}
 			if (op == "material")
 			{

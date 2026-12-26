@@ -164,6 +164,8 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::MARKDOWN:
 			return FileType::Markdown;
 
+		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
+		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
 		case RESOURCE_TYPE::MATERIAL:
 			return FileType::Material;
 
@@ -229,6 +231,8 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 				.canExpand = true,
 				.canDrag = true};
 
+		case FileType::Skybox:
+		case FileType::RenderTexture:
 		case FileType::Material:
 			return {
 				.icon = "Library.Material",
@@ -694,6 +698,10 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	{
 		ScriptUI::NewBehaviour(folder.path);
 	}
+	if (ImGui::MenuItem("Skybox"))
+		newFileData = {FileType::Skybox, &folder, "New Skybox", true};
+	if (ImGui::MenuItem("Render Texture"))
+		newFileData = {FileType::RenderTexture, &folder, "New Render Texture", true};
 	if (ImGui::MenuItem("Material"))
 	{
 		newFileData = {FileType::Material, &folder, "NewMaterialFile", true};
@@ -743,6 +751,8 @@ void WindowLibrary::PopUpFileName()
 		case FileType::PlainText: extension = ".txt"; break;
 		case FileType::Markdown: extension = ".md"; break;
 		case FileType::Shader: extension = ".shader"; break;
+		case FileType::Skybox: extension = ".skybox"; break;
+		case FileType::RenderTexture: extension = ".rendertexture"; break;
 		case FileType::Material: extension = ".material"; break;
 		default: break;
 	}

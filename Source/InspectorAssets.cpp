@@ -11,6 +11,7 @@
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
+#include "CameraAsset.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "GameObject.h"
@@ -281,6 +282,72 @@ namespace
 	}
 }
 
+static void CameraAssetFields(CameraAsset& asset)
+{
+	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
+	auto data = asset.Settings();
+	bool changed = false;
+	if (asset.GetType() == RESOURCE_TYPE::RENDER_TEXTURE) ImGui::TextDisabled("Color Format   RGBA8");
+	for (auto& [key, field] : data.items())
+	{
+		auto label = Inspector::Label(key);
+		if (field.is_string())
+		{
+			if ((data.at("type") == 0) != (key == "panorama")) continue;
+			auto* pool = ResourceProperties::Instance();
+			auto* current = pool->Find<ResourceTexture>(field.get_ref<const std::string&>().c_str());
+			auto preview = current ? current->GetName() : field == "" ? "None" : "Missing";
+			if (ImGui::BeginCombo(label.c_str(), preview.c_str()))
+			{
+				if (ImGui::Selectable("None")) field = "";
+				for (auto* item : pool->GetResourcePool<ResourceTexture>(RESOURCE_TYPE::TEXTURE))
+					if (ImGui::Selectable((item->GetName() + "##" + item->GetUUID()).c_str(), current == item)) field = item->GetUUID();
+				ImGui::EndCombo();
+			}
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+					if (auto* item = pool->Find<ResourceTexture>(static_cast<const char*>(payload->Data))) field = item->GetUUID();
+				ImGui::EndDragDropTarget();
+			}
+			if (field != asset.Settings().at(key)) changed = true;
+		}
+		else if (key == "tint")
+		{
+			float v[3] = {field[0], field[1], field[2]};
+			if (ImGui::ColorEdit3("Tint", v))
+			{
+				field = {v[0], v[1], v[2]};
+				changed = true;
+			}
+		}
+		else if (key == "rotation" || key == "exposure")
+		{
+			float v = field;
+			changed |= ImGui::DragFloat(label.c_str(), &v, key == "rotation" ? .2f : .01f, key == "rotation" ? -360.f : 0.f, 360.f);
+			field = v;
+		}
+		else if (field.is_boolean())
+		{
+			bool v = field;
+			changed |= ImGui::Checkbox(label.c_str(), &v);
+			field = v;
+		}
+		else
+		{
+			if (key == "interval" && data.at("updateMode") != 1) continue;
+			int v = field;
+			if (key == "type") changed |= ImGui::Combo("Type", &v, "Panoramic\0Six Sided\0");
+			else if (key == "filter") changed |= ImGui::Combo("Filter", &v, "Point\0Bilinear\0");
+			else if (key == "wrap") changed |= ImGui::Combo("Wrap", &v, "Clamp\0Repeat\0");
+			else if (key == "updateMode") changed |= ImGui::Combo("Update Mode", &v, "Every Frame\0Every N Frames\0Manual\0");
+			else changed |= ImGui::InputInt(label.c_str(), &v, 1, 16, ImGuiInputTextFlags_EnterReturnsTrue);
+			field = v;
+		}
+	}
+	if (changed) asset.Store(data);
+}
+
 void WindowInspector::DrawAssets()
 {
 	using Kind = WindowLibrary::FileType;
@@ -421,6 +488,20 @@ void WindowInspector::DrawAssets()
 			summary = FolderSummary(e.Path());
 			ImGui::TextWrapped("%s", summary.c_str());
 		}
+	}
+	else if (kind == Kind::Skybox || kind == Kind::RenderTexture)
+	{
+		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
+		ImGui::BeginDisabled(entry.folder.ReadOnly() || ScriptUI::Scene().Playing());
+		try
+		{
+			CameraAssetFields(*static_cast<CameraAsset*>(asset));
+		}
+		catch (const std::exception& e)
+		{
+			ImGui::TextWrapped("%s", e.what());
+		}
+		ImGui::EndDisabled();
 	}
 	else if (kind == Kind::Texture)
 	{

@@ -811,6 +811,53 @@ static void TestShaders(const CompiledShader& direct)
 }
 
 // Exercise the same Shader, Material and Renderer paths as an editor camera.
+static void TestCameraStack(Graphics::Handle target)
+{
+	Camera base, inset, overlay;
+	base.Configure({{"background", {1, 0, 0, 1}}, {"depth", -1}});
+	inset.Configure({{"background", {0, 1, 0, 1}}, {"viewport", {.5, 0, .5, .5}}, {"projection", 1}});
+	overlay.Configure({{"depth", 1}, {"clearFlags", 2}});
+	auto token = RequireFrame();
+	Graphics::BeginTarget(target);
+	Renderer::DrawStack({&overlay, &inset, &base}, 96, 96, {});
+	Graphics::EndTarget();
+	Graphics::Present(token, nullptr);
+	int w = 0, h = 0;
+	auto pixels = Graphics::CaptureCamera(target, w, h);
+	auto check = [&](int x, int y, bool green)
+	{
+		auto i = (y * w + x) * 4;
+		if (pixels.at(i) != (green ? 0 : 255) || pixels.at(i + 1) != (green ? 255 : 0))
+			throw std::runtime_error("Camera order, scissor or depth-only clear failed");
+	};
+	check(24, 24, false);
+	check(72, 24, true);
+	check(72, 72, false);
+
+	token = RequireFrame();
+	auto snapshot = Graphics::CloneTarget(target);
+	Graphics::BeginTarget(target);
+	Renderer::DrawStack({&base}, 96, 96, {});
+	Graphics::EndTarget();
+	Graphics::Present(token, nullptr);
+	if (Graphics::CaptureCamera(snapshot, w, h) != pixels || Graphics::CaptureCamera(target, w, h) == pixels)
+		throw std::runtime_error("Camera snapshot changed when the live target was reused");
+	Graphics::Destroy(snapshot);
+	puts("PASS Camera feedback snapshot during an active Vulkan frame");
+
+	auto settings = inset.Settings();
+	Camera copy;
+	copy.Configure(nlohmann::ordered_json::parse(settings.dump()));
+	if (copy.Settings() != settings || copy.frustum.orthographicHeight != 10)
+		throw std::runtime_error("Camera settings round trip");
+	copy.Configure({{"aspectMode", 5}});
+	auto area = copy.Fit(200, 100);
+	if (area.x != 125 || area.width != 50 || area.height != 50) throw std::runtime_error("Camera letterboxing");
+	Reject("Viewport", [&] { copy.Configure({{"viewport", {.8, 0, .5, 1}}}); });
+	Reject("Camera", [&] { copy.Configure({{"near", 1000}}); });
+	puts("PASS Camera stacking, viewport, projection, clear flags and serialization");
+}
+
 static void TestMaterials(Graphics::Handle target)
 {
 	ShaderManager::Init(false);
@@ -1230,6 +1277,7 @@ int VulkanTest(bool windowChurn)
 		Graphics::ShutdownUI();
 		ImGui::DestroyContext();
 		puts("SDL3, Vulkan ImGui, Scene image and shader editor OK");
+		TestCameraStack(target);
 		TestMaterials(target);
 		Graphics::Shutdown();
 		if (Graphics::ValidationErrors()) throw std::runtime_error("Vulkan validation errors");

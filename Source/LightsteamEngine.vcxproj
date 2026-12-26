@@ -217,6 +217,7 @@
     <ClInclude Include="EmberApprovals.h" />
     <ClInclude Include="EmberMaterials.h" />
     <ClInclude Include="EmberPhysics.h" />
+    <ClInclude Include="EmberPreview.h" />
     <ClInclude Include="EmberWindows.h" />
     <ClInclude Include="EmberComposer.h" />
     <ClInclude Include="EmberTranscript.h" />

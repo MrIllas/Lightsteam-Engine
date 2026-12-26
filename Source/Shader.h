@@ -19,6 +19,7 @@ public:
 	static constexpr const char* unlit = "Lightsteam/Unlit";
 	static constexpr const char* error = "Lightsteam/Error";
 	static constexpr const char* gizmos = "Lightsteam/Gizmos";
+	static constexpr const char* skybox = "Lightsteam/Skybox";
 	static constexpr const char* debug = "Lightsteam/Debug";
 	static constexpr const char* grid = "Lightsteam/Grid";
 	static constexpr const char* selection = "Lightsteam/Selection";

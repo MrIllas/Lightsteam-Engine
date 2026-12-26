@@ -115,6 +115,22 @@ static int RunEngine(int argc, char** argv)
 			shader.insert(shader.find("return surface;"), "surface.rgb += strength * globalTint.rgb;\n\t\t");
 			GameFiles::Write(fixture / "Assets/Probe.shader", shader);
 			GameFiles::Write(fixture / "Assets/Probe.material", "");
+			GameFiles::Write(fixture / "Assets/Feed.rendertexture", R"({"width":128,"height":64,"updateMode":2})");
+			GameFiles::Write(fixture / "Assets/Backdrop.skybox", "{}");
+			GameFiles::Write(fixture / "Assets/Other.rendertexture", R"({"width":64,"height":64,"updateMode":2})");
+			std::string panorama(18 + 8 * 4 * 3, 0);
+			panorama[2] = 2;
+			panorama[12] = 8;
+			panorama[14] = 4;
+			panorama[16] = 24;
+			for (size_t i = 18; i < panorama.size(); i += 3) panorama[i] = char(255);
+			GameFiles::Write(fixture / "Assets/Panorama.tga", panorama);
+			for (size_t i = 18; i < panorama.size(); i += 3)
+			{
+				panorama[i] = 0;
+				panorama[i + 2] = char(255);
+			}
+			GameFiles::Write(fixture / "Assets/Front.tga", panorama);
 			GameFiles::Write(fixture / "ScriptingTest.fixture", "api");
 			GameFiles::Write(fixture / "Assets/Example.prefab", R"({"GameObjects":[{"UUID":"root","Name":"Spawned","Components":[{"Type":1,"Active":true,"UUID":"t","Position":[0,0,0],"Rotation":[0,0,0],"Scale":[1,1,1]}]}]})");
 		}
@@ -122,7 +138,7 @@ static int RunEngine(int argc, char** argv)
 		std::filesystem::current_path(fixture);
 	}
 	int smokeFrames = 20;
-	if (inspectorTest) smokeFrames = 34;
+	if (inspectorTest) smokeFrames = 37;
 	else if (scriptUi) smokeFrames = 1200;
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
