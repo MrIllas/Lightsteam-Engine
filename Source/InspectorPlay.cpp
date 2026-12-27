@@ -1,3 +1,4 @@
+#include "AudioTypes.h"
 #include "InspectorPlay.h"
 #include "Authoring.h"
 #include "ProjectHistory.h"
@@ -42,6 +43,9 @@ namespace
 		{
 			case SCRIPT:
 				collect(static_cast<ComponentScript&>(component).entries);
+				break;
+			case AUDIO_SOURCE:
+				for (auto& item : static_cast<ComponentAudio&>(component).settings) result.push_back(item.at("instanceId"));
 				break;
 			case COLLIDERS:
 				collect(static_cast<ComponentColliders&>(component).entries);
@@ -173,7 +177,7 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 {
 	const auto type = source.type;
 	const bool all = keep.contains(source.uuid);
-	if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS) return;
+	if (!all && type != SCRIPT && type != JOINTS && type != COLLIDERS && type != AUDIO_SOURCE) return;
 
 	const auto previous = source.Save();
 	auto data = current.Save();

@@ -1,3 +1,4 @@
+#include "ModuleAudio.h"
 #include "Application.h"
 #include "CameraAsset.h"
 #include "UIEditor.h"
@@ -725,10 +726,27 @@ void UIValidation(Application& app)
 	auto* keep = InspectorPlay::Current(*app.scene);
 	keep->Set(*runtimeList, UI_LISTVIEW, {}, true);
 	UI::Part(runtimeList, UI_LISTVIEW)->properties["count"] = 240;
-	const std::string draft = "Button { opacity: 0.4; }";
+	auto cueId = UI::Json::parse(GameFiles::Read("Assets/Signal.wav.meta")).at("UUID").get<std::string>();
+	const std::string draft = "Button { opacity: 0.4; --cue: " + cueId + "; sound-click: var(--cue); }";
 	tab.editor.ReplacePreservingView(draft);
 	tab.fileDirty = tab.Text() != tab.savedText;
 	check(tab.fileDirty && ui.styles.Edit(tab.shaderId, tab.Text()).empty(), "Stylesheet edit in Play failed");
+	{
+		auto* menu = UI::Create(playing, "Canvas");
+		UI::Part(menu, UI_CANVAS)->properties["style"] = tab.shaderId;
+		auto* action = UI::Create(menu, "Button");
+		ui.Frame(playing, 1280, 720, camera);
+		auto* control = UI::Part(action, UI_BUTTON);
+		check(control->sounds.at("soundClick") == cueId, "Stylesheet cue failed to resolve");
+		ui.RunAction(action->uuid, "OnSubmit", nullptr);
+		ui.FinishEvents();
+		check(app.audio->Stats().at("counts").at(cueId) == 1, "Submit should play one click");
+		UI::Styles::Override(*control, {{"soundClick", ""}});
+		ui.Frame(playing, 1280, 720, camera);
+		ui.RunAction(action->uuid, "OnClick", nullptr);
+		check(app.audio->Stats().at("counts").at(cueId) == 1, "Disabled click sound played");
+		puts("PASS menu sound inheritance, single submit cue and silent override");
+	}
 	GameTime::Pause();
 	app.scene->Stop();
 	check(UI::Part(list, UI_LISTVIEW)->properties.at("count") == 240, "Keep on Stop lost a UI component change");

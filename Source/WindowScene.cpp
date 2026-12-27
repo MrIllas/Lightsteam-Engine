@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "WindowScene.h"
 #include "PrefabEditor.h"
 #include "Application.h"
@@ -69,6 +70,8 @@ void WindowScene::Update()
 		settings.RefreshScripts();
 		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, spacing);
 		uiTool.Toolbar();
+		ImGui::SameLine();
+		AudioEditor::Toolbar();
 		ImGui::SameLine();
 		toolbar.Draw(settings, *sceneInstance);
 		ImGui::PopStyleVar();
@@ -236,6 +239,12 @@ void WindowScene::DropTarget()
 	{
 		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
+			auto origin = ImGui::GetItemRectMin();
+			auto mouse = ImGui::GetMousePos();
+			auto ray = camInstance->editorCamera.ScreenPointToRay({2.f * (mouse.x - origin.x) / windowSize.x - 1.f,
+				1.f - 2.f * (mouse.y - origin.y) / windowSize.y});
+			auto point = ray.a + (ray.b - ray.a).Normalized() * 5.f;
+			AudioEditor::Drop(sceneInstance->root, static_cast<const char*>(payload->Data), &point.x);
 			PrefabEditor::Drop(static_cast<const char*>(payload->Data), sceneInstance->root);
 			if (auto* model = resourceInstance->Find<ResourceModel>(static_cast<const char*>(payload->Data)))
 			{

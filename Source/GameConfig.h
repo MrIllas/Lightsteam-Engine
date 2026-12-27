@@ -9,6 +9,8 @@ struct GameConfig
 {
 	std::string product = "My Game", company, version = "1.0.0";
 	int width = 1280, height = 720;
+	nlohmann::ordered_json audio = nlohmann::ordered_json::object();
+	std::string gameId;
 	std::string uiBackend = "GPU", uiTheme;
 	float uiScale = 1;
 	bool reducedMotion = false;
@@ -26,7 +28,7 @@ struct GameConfig
 	void Validate() const;
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, uiBackend, uiTheme, uiScale,
 												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
-												ignoredCollisions)
+												ignoredCollisions, audio, gameId)
 };
 
 namespace GameFiles

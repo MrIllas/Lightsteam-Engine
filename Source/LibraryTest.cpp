@@ -141,7 +141,7 @@ namespace
 		auto* menu = popup();
 		click({menu->Pos.x + 30, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 6 - ImGui::GetTextLineHeightWithSpacing()});
 		checkFocus("Sample");
-		for (int row : {0, 2, 5, 6}) // Folder, Material, Text File and JSON File
+		for (int row : {0, 2, 4, 7, 8, 9}) // Folder, Skybox, Material, Text File, JSON File and Audio
 		{
 			click({grid.x + 320, grid.y + 120}, ImGuiKey_None, ImGuiMouseButton_Right);
 			menu = popup();
@@ -149,6 +149,12 @@ namespace
 			auto* submenu = popup();
 			Require(submenu->Pos.x > menu->Pos.x + menu->Size.x, "New submenu overlaps its parent");
 			click({submenu->DC.CursorStartPos.x + 10, submenu->DC.CursorStartPos.y + 6 + row * ImGui::GetTextLineHeightWithSpacing()});
+			if (row == 9)
+			{
+				auto* audio = popup();
+				Require(audio != submenu, "Audio submenu did not open");
+				click({audio->DC.CursorStartPos.x + 10, audio->DC.CursorStartPos.y + 6});
+			}
 			checkFocus("Sample");
 		}
 
@@ -483,7 +489,7 @@ namespace
 		frame();
 		frame();
 		checkFocus("Assets/Group/Sample.cs");
-		puts("PASS Library submenu spacing and initial focus for rename, folder, material, text file and behaviour");
+		puts("PASS Library submenu spacing and focus for rename, folder, skybox, material, text, JSON and playlist");
 
 		// The Vault must leave heading markers literal in TXT, even for uppercase extensions.
 		ImGui::NewFrame();

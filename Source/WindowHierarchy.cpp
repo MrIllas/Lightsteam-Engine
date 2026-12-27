@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "ModuleUI.h"
 #include "SceneSettings.h"
 #include "WindowHierarchy.h"
@@ -423,6 +424,7 @@ void WindowHierarchy::Drag(int index)
 	{
 		if (ImGui::AcceptDragDropPayload("ContentBrowserItem"))
 		{
+			AudioEditor::Drop(object, static_cast<const char*>(payload->Data));
 			PrefabEditor::Drop(static_cast<const char*>(payload->Data), object, row.folder);
 		}
 	}
@@ -773,7 +775,21 @@ void WindowHierarchy::CreateMenu(GameObject* auxGO)
 		{
 			newGO = new GameObject("Camera Node");
 			newGO->CreateComponent(CAMERA);
+			newGO->CreateComponent(AUDIO_LISTENER);
 			auxGO->AddChildren(newGO);
+		}
+
+		if (ImGui::BeginMenu("Audio"))
+		{
+			for (auto type : {AUDIO_SOURCE, AUDIO_LISTENER, MUSIC_PLAYER})
+			{
+				auto label = type == AUDIO_SOURCE ? "Audio Source" : type == AUDIO_LISTENER ? "Audio Listener" : "Music Player";
+				if (!ImGui::MenuItem(label)) continue;
+				newGO = new GameObject(label);
+				newGO->CreateComponent(type);
+				auxGO->AddChildren(newGO);
+			}
+			ImGui::EndMenu();
 		}
 
 		if (ImGui::BeginMenu("Light Node"))

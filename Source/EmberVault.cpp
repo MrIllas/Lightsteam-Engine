@@ -58,7 +58,7 @@ namespace Ember
 	}
 	bool Importable(const std::string& name)
 	{
-		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .png .dds .tga .material .mat .ttf .otf ");
+		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .png .dds .tga .material .mat .ttf .otf .wav .mp3 .ogg .flac .playlist ");
 	}
 	bool ImageFile(const std::string& name)
 	{

@@ -363,6 +363,7 @@ fs::path Projects::Duplicate(const fs::path& source, const fs::path& destination
 		{
 			auto settings = Json::parse(GameFiles::Read(buildFile));
 			settings["output"] = "Builds";
+			settings["game"]["gameId"] = LS_UUID::Generate();
 			CopyProjectIcon(settings, original, root, mode);
 			GameFiles::Write(root / "BuildSettings.json", settings.dump(2));
 		}

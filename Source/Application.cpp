@@ -12,6 +12,7 @@
 #include "ModuleEditor.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleScene.h"
+#include "ModuleAudio.h"
 #include "ModuleUI.h"
 #include "GameTime.h"
 #include "GameConfig.h"
@@ -54,6 +55,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 	fileSystem = new ModuleFileSystem(this, true);
 	resources = new ModuleResources(this, true);
 	camera = new ModuleCamera3D(this, true);
+	audio = new ModuleAudio(this);
 	scene = new ModuleScene(this, true);
 	if (makeEditor) editor = makeEditor(this);
 	Module* extra = editor && editorModule ? editorModule(this) : nullptr;
@@ -69,6 +71,7 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 	AddModule(fileSystem);
 	AddModule(resources);
 	AddModule(camera);
+	AddModule(audio);
 	if (editor) AddModule(editor);
 	if (extra)
 	{

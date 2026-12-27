@@ -30,7 +30,7 @@ namespace
 	{
 		auto ext = Extension(name);
 		return ext == ".material" || ext == ".mat" || ext == ".prefab" || ext == ".sc" ||
-			ext == ".skybox" || ext == ".spriteatlas" || ext == ".uitheme" || ext == ".uianim";
+			ext == ".playlist" || ext == ".skybox" || ext == ".spriteatlas" || ext == ".uitheme" || ext == ".uianim";
 	}
 
 	Paths Ids(const std::string& path)

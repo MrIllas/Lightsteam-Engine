@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "UIEditor.h"
 #include "GameObject.h"
 #include "ScriptRuntime.h"
@@ -240,6 +241,8 @@ namespace UIEditor
 				edit = ImGui::DragInt(label, &number, 1, -1000000, 1000000, "%d", ImGuiSliderFlags_AlwaysClamp);
 				v = number;
 			}
+			else if (k.starts_with("sound"))
+				edit = AudioEditor::Pick(label, v);
 			else if (v.is_string())
 				edit = EditText(type, k, v.get_ref<std::string&>());
 			else if (k == "events")

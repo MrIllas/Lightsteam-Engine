@@ -1563,7 +1563,7 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 			{
 				inspect(file, Json::parse(GameFiles::Read(it->path())).at("GameObjects"));
 			}
-			else if (!_wcsicmp(ext.c_str(), L".skybox") || !_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
+			else if (!_wcsicmp(ext.c_str(), L".playlist") || !_wcsicmp(ext.c_str(), L".skybox") || !_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
 			{
 				if (refers(refers, Json::parse(GameFiles::Read(it->path())))) hits.insert(file);
 			}

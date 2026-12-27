@@ -282,4 +282,18 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
   <Import Project="LightsteamRuntime.targets" />
+  <ItemGroup>
+    <ClInclude Include="AudioEditor.h" />
+    <ClCompile Include="AudioEditor.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="AudioAssets.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="WindowAudioMixer.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="AudioTest.h" />
+    <ClCompile Include="AudioTest.cpp" />
+  </ItemGroup>
 </Project>

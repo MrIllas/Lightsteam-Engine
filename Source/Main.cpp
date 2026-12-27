@@ -1,3 +1,4 @@
+#include "AudioTest.h"
 #include <stdlib.h>
 #include "Globals.h"
 #include "Application.h"
@@ -60,6 +61,8 @@ static int RunEngine(int argc, char** argv)
 		return EmberWorkerMain();
 	}
 	Shader::SetCompiler(ShaderCompiler::Compile);
+	if (argc == 2 && !strcmp(argv[1], "--audio-test")) return AudioTest(false);
+	if (argc == 2 && !strcmp(argv[1], "--audio-benchmark")) return AudioTest(true);
 	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::CommandLine();
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-test")) return VulkanTest(false);
 	if (argc == 2 && !strcmp(argv[1], "--vulkan-window-test")) return VulkanTest(true);
@@ -115,13 +118,14 @@ static int RunEngine(int argc, char** argv)
 		if (vaultTest)
 		{
 			auto root = fixture / ".lightsteam/TestVault";
-			GameFiles::Write(root / "Sounds/Bird.wav", "unsupported");
+			GameFiles::Write(root / "Sounds/Bird.wav", AudioTestSignal());
 			GameFiles::Write(root / "Notes.txt", "isolated test content");
 			std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", root / "Sprite.png");
 			std::filesystem::copy_file(previousPath / "Resources/Meshes/Primitives/cube.fbx", root / "Cube.fbx");
 		}
 		if (gizmos) std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", fixture / "Assets/GameIcon.png");
 		const auto cube = previousPath / "Resources/Meshes/Primitives/cube.fbx";
+		if (emberTest || inspectorTest || uiTest) GameFiles::Write(fixture / "Assets/Signal.wav", AudioTestSignal());
 		if (emberTest && std::filesystem::is_regular_file(cube)) std::filesystem::copy_file(cube, fixture / "cube.fbx");
 		if (uiTest)
 		{
@@ -139,6 +143,9 @@ static int RunEngine(int argc, char** argv)
 			shader.insert(shader.find("albedo (\"Albedo\""), "strength (\"Strength\", Range(0, 2)) = 0\n\t\t");
 			shader.insert(shader.find("float4 tint;"), "float strength;\n\tfloat4 globalTint;\n\t");
 			shader.insert(shader.find("return surface;"), "surface.rgb += strength * globalTint.rgb;\n\t\t");
+			GameFiles::Write(fixture / "Assets/Signal.wav", AudioTestSignal());
+			GameFiles::Write(fixture / "Assets/Track.wav", AudioTestSignal());
+			GameFiles::Write(fixture / "Assets/Score.playlist", R"({"tracks":[],"repeat":"Playlist","shuffle":false})");
 			GameFiles::Write(fixture / "Assets/Probe.shader", shader);
 			GameFiles::Write(fixture / "Assets/Probe.material", "");
 			GameFiles::Write(fixture / "Assets/Feed.rendertexture", R"({"width":128,"height":64,"updateMode":2})");
@@ -164,7 +171,7 @@ static int RunEngine(int argc, char** argv)
 		std::filesystem::current_path(fixture);
 	}
 	int smokeFrames = vaultTest ? 40 : 20;
-	if (inspectorTest) smokeFrames = 37;
+	if (inspectorTest) smokeFrames = 47;
 	else if (scriptUi) smokeFrames = 1200;
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;

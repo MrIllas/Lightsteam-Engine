@@ -1,3 +1,4 @@
+#include "AudioTypes.h"
 #include "SceneGizmos.h"
 #include "Application.h"
 #include "Authoring.h"
@@ -130,6 +131,36 @@ void SceneGizmos::DrawObject(GameObject* object, const SceneSettings& settings, 
 		Gizmos::color = tint;
 		return entry.Visible(object->selected);
 	};
+
+	if (auto* sources = object->GetComponent<ComponentAudio>(AUDIO_SOURCE); sources && object->selected && sources->active)
+	{
+		for (auto& entry : sources->settings)
+		{
+			if (!entry.value("enabled", true) || entry.value("spatialBlend", 0.f) <= 0) continue;
+			auto id = entry.value("instanceId", "");
+			float inner = entry.value("minDistance", 1.f);
+			float outer = entry.value("maxDistance", 100.f);
+			Gizmos::color = {.23f, .8f, .95f, .9f};
+			float a = Gizmos::RadiusHandle(position, inner, (id + "min").c_str());
+			if (a != inner && !EditorProperties::Instance()->hierarchy.Locked(object)) entry["minDistance"] = std::clamp(a, .01f, std::max(.01f, outer));
+			Gizmos::color = {.23f, .8f, .95f, .55f};
+			float b = Gizmos::RadiusHandle(position, outer, (id + "max").c_str());
+			if (b != outer && !EditorProperties::Instance()->hierarchy.Locked(object)) entry["maxDistance"] = std::max(inner, b);
+			auto rotation = transform->GetWorldRotation();
+			for (auto key : {"innerAngle", "outerAngle"})
+			{
+				float angle = entry.value(key, 360.f) * DEGTORAD * .5f;
+				if (angle >= 3.14159f) continue;
+				auto axis = rotation.Transform(float3(0, 0, 1));
+				auto side = rotation.Transform(float3(1, 0, 0));
+				auto center = position + axis * (outer * cosf(angle));
+				float radius = outer * sinf(angle);
+				Gizmos::DrawArc(center, axis, side, 360, radius);
+				Gizmos::DrawLine(position, center + side * radius);
+				Gizmos::DrawLine(position, center - side * radius);
+			}
+		}
+	}
 
 	const float4 white(1, 1, 1, 1);
 	if (auto* mesh = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))

@@ -1,3 +1,5 @@
+#include "Tools/MiniaudioUtilities.h"
+#include "AudioTypes.h"
 #include "ModuleResources.h"
 #include "Application.h"
 #include "GameConfig.h"
@@ -61,6 +63,8 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::SKYBOX:
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
+		case RESOURCE_TYPE::AUDIO_CLIP: toReturn = new ResourceAudioClip(uuid); break;
+		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
 		case RESOURCE_TYPE::UI_THEME:
@@ -170,6 +174,8 @@ bool ModuleResources::Init()
 			if (item.contains("primitive")) resource->SetAssetsFile("Packages/Primitives/" + item.at("primitive").get<std::string>());
 			resource->SetName(item.at("name"));
 			resource->SetVersion(item.at("version"));
+			if (resource->GetType() == RESOURCE_TYPE::AUDIO_CLIP && item.contains("audio"))
+				static_cast<ResourceAudioClip*>(resource)->settings.update(item.at("audio"));
 			if (resource->GetType() == RESOURCE_TYPE::MESH)
 			{
 				static_cast<ResourceMesh*>(resource)->modelUuid = item.at("model");
@@ -289,6 +295,19 @@ void ModuleResources::ImportFile(Resource* resource)
 {
 	switch (resource->GetType())
 	{
+		case RESOURCE_TYPE::AUDIO_CLIP:
+		{
+			auto* clip = static_cast<ResourceAudioClip*>(resource);
+			auto info = Audio::Inspect(clip->GetAssetsFile());
+			clip->settings["seconds"] = info.seconds;
+			clip->settings["channels"] = info.channels;
+			clip->settings["rate"] = info.rate;
+			std::error_code error;
+			auto size = std::filesystem::file_size(std::filesystem::path(reinterpret_cast<const char8_t*>(clip->GetAssetsFile().c_str())), error);
+			if (!error) clip->settings["bytes"] = size;
+		}
+		[[fallthrough]];
+		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
 		case RESOURCE_TYPE::UI_THEME:
@@ -370,6 +389,8 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
 	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
+	if (is("ogg") || is("wav") || is("mp3") || is("flac")) return RESOURCE_TYPE::AUDIO_CLIP;
+	if (is("playlist")) return RESOURCE_TYPE::AUDIO_PLAYLIST;
 	if (is("lssui"))
 		return RESOURCE_TYPE::UI_STYLE;
 	if (is("uitheme"))

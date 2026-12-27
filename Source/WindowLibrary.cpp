@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "WindowCodeEditor.h"
 #include "WindowLibrary.h"
 #include "PrefabEditor.h"
@@ -167,6 +168,8 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::MARKDOWN:
 			return FileType::Markdown;
 
+		case RESOURCE_TYPE::AUDIO_CLIP: return FileType::AudioClip;
+		case RESOURCE_TYPE::AUDIO_PLAYLIST: return FileType::Playlist;
 		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
 		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
 		case RESOURCE_TYPE::MATERIAL:
@@ -233,6 +236,10 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 				.canDelete = true,
 				.canExpand = true,
 				.canDrag = true};
+
+		case FileType::AudioClip:
+		case FileType::Playlist:
+			return {.icon = "Vault.Music", .canRename = true, .canDelete = true, .canDrag = true};
 
 		case FileType::Skybox:
 		case FileType::RenderTexture:
@@ -727,6 +734,11 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	{
 		newFileData = {FileType::Json, &folder, "New JSON File", true};
 	}
+	if (ImGui::BeginMenu("Audio"))
+	{
+		if (ImGui::MenuItem("Playlist")) newFileData = {FileType::Playlist, &folder, "New Playlist", true};
+		ImGui::EndMenu();
+	}
 	if (ImGui::BeginMenu("UI"))
 	{
 		if (ImGui::MenuItem("Stylesheet"))
@@ -780,6 +792,7 @@ void WindowLibrary::PopUpFileName()
 		case FileType::PlainText: extension = ".txt"; break;
 		case FileType::Markdown: extension = ".md"; break;
 		case FileType::Shader: extension = ".shader"; break;
+		case FileType::Playlist: extension = ".playlist"; break;
 		case FileType::Skybox: extension = ".skybox"; break;
 		case FileType::RenderTexture: extension = ".rendertexture"; break;
 		case FileType::Material: extension = ".material"; break;
@@ -808,7 +821,9 @@ void WindowLibrary::PopUpFileName()
 	ImGui::BeginDisabled(!valid || exists);
 	if (ImGui::Button("Create"))
 	{
-		if (newFileData.type == FileType::Style || newFileData.type == FileType::Theme)
+		if (newFileData.type == FileType::Playlist)
+			ProjectManager::SaveJSON(path, Audio::Playlist().dump(2));
+		else if (newFileData.type == FileType::Style || newFileData.type == FileType::Theme)
 			ProjectManager::SaveJSON(path, "Button\n{\n\tbackground-color: #314962;\n\tborder-radius: "
 										   "6px;\n}\n\nButton:hover\n{\n\tbackground-color: #4673ae;\n}\n");
 		else if (newFileData.type == FileType::Animation)

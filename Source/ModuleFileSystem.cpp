@@ -246,7 +246,8 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 		extension = path.substr(pos + 1);
 	}
 
-	if (IsEditorDocument(ModuleResources::GetResourceType(extension)))
+	auto type = ModuleResources::GetResourceType(extension);
+	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST)
 	{
 		const auto nativePath = [](const std::string& value)
 		{
@@ -258,7 +259,7 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 		if (std::filesystem::exists(target.wstring() + L".meta", error) || error ||
 			!std::filesystem::copy_file(source, target, error))
 		{
-			LOG(LOG_TYPE::ERRO, "Cannot import document. Check the file and destination name.");
+			LOG(LOG_TYPE::ERRO, "Cannot import asset. Check the file and destination name.");
 			return;
 		}
 	}

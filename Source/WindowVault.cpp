@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowVault.h"
+#include "AudioEditor.h"
 #include "EditorTheme.h"
 #include "ProjectCatalog.h"
 #include "ProjectRecycle.h"
@@ -19,7 +20,8 @@
 using namespace Ember;
 using namespace AssetVault;
 
-WindowVault::WindowVault(ModuleAI& module, Ember::Vault* bridge) : Window(true), ai(module), library(bridge)
+WindowVault::WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge)
+	: Window(true), ai(module), audio(audio), library(bridge)
 {
 	name = "Vault";
 	keepFocus = true;
@@ -123,6 +125,7 @@ void WindowVault::ClearSelectionPreview()
 {
 	media.Stop();
 	mesh.reset();
+	audioPreview.reset();
 	fonts.ClearDetails();
 	if (preview.handle) retired.push_back(preview.handle);
 	preview = {};
@@ -788,7 +791,21 @@ void WindowVault::ShowPreview(const Asset& item)
 				ImGui::TextUnformatted(previewText.c_str());
 			ImGui::EndChild();
 		}
-		if (item.category == "Audio" || item.category == "Videos")
+		if (ext == ".wav" || ext == ".ogg" || ext == ".mp3" || ext == ".flac")
+		{
+			if (!audioPreview)
+			{
+				auto path = Projects::Utf8(catalog.Path(item.path));
+				audioPreview = std::make_unique<ResourceAudioClip>("vault:" + path);
+				audioPreview->SetAssetsFile(path);
+			}
+			AudioEditor::Asset(audio, *audioPreview, false, true);
+		}
+		else if (ext == ".playlist")
+		{
+			ImGui::TextDisabled("Import the playlist and its clips to preview the sequence.");
+		}
+		else if (item.category == "Audio" || item.category == "Videos")
 		{
 			if (ImGui::Button("Play")) media.Play(catalog.Path(item.path));
 			ImGui::SameLine();

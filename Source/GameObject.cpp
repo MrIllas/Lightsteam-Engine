@@ -1,5 +1,6 @@
 #include "GameObject.h"
 #include "Prefabs.h"
+#include "AudioTypes.h"
 #include "ComponentUI.h"
 
 #include "ComponentTransform.h"
@@ -115,6 +116,11 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			break;
 		case JOINTS:
 			toReturn = new ComponentJoints(this, LS_UUID::Generate());
+			break;
+		case AUDIO_SOURCE:
+		case AUDIO_LISTENER:
+		case MUSIC_PLAYER:
+			toReturn = new ComponentAudio(this, type, LS_UUID::Generate());
 			break;
 		case TESTING:
 			toReturn = new ComponentTexture(this, LS_UUID::Generate());

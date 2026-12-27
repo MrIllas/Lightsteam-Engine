@@ -1,3 +1,4 @@
+#include "AudioTypes.h"
 #include "ComponentUI.h"
 #include "PrefabEditor.h"
 #include "ModuleUI.h"
@@ -138,9 +139,10 @@ namespace
 		const auto extension = target.extension();
 		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
 				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-				(extension == ".fbx" || extension == ".png" || extension == ".dds" || Ember::DocumentFile(path)) &&
+				(extension == ".fbx" || extension == ".png" || extension == ".dds" || extension == ".wav" ||
+				extension == ".mp3" || extension == ".flac" || extension == ".ogg" || Ember::DocumentFile(path)) &&
 				fs::is_regular_file(source),
-			"Select a local FBX, PNG, DDS, Markdown, TXT or JSON file.");
+			"Select a local FBX, PNG, DDS, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
 		const auto relative = fs::canonical(source).lexically_relative(fs::canonical(fs::current_path()));
 		Require(Accessible(Ember::Utf8(relative)), "This source file is not available to Ember.");
 		return source;
@@ -191,8 +193,11 @@ namespace
 		if (name == "mesh") return MESH_RENDERER;
 		if (name == "light") return LIGHT;
 		if (name == "camera") return CAMERA;
+		if (name == "AudioSource") return AUDIO_SOURCE;
+		if (name == "AudioListener") return AUDIO_LISTENER;
+		if (name == "MusicPlayer") return MUSIC_PLAYER;
 		if (const auto physics = EmberPhysics::FindType(name)) return physics;
-		throw std::runtime_error("Expected transform, mesh, light, camera, rigidbody, character, or a collider or joint type. Assign materials to a mesh with bind_asset.");
+		throw std::runtime_error("Expected transform, mesh, light, camera, AudioSource, AudioListener, MusicPlayer, rigidbody, character, or a collider or joint type. Assign materials to a mesh with bind_asset.");
 	}
 
 	Json FolderPath(GameObject* owner, std::string folder)
@@ -543,7 +548,11 @@ namespace
 				}
 				Require(kind == "empty" || kind == "spatial" || kind == "camera" || kind == "mesh" || kind == "light", "Unknown node kind.");
 				child = std::make_unique<GameObject>(GetField(a, "name"), kind != "empty");
-				if (kind == "camera") child->CreateComponent(CAMERA);
+				if (kind == "camera")
+				{
+					child->CreateComponent(CAMERA);
+					child->CreateComponent(AUDIO_LISTENER);
+				}
 				if (kind == "light") child->CreateComponent(LIGHT);
 				if (kind == "mesh")
 				{
@@ -587,6 +596,25 @@ namespace
 		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
 		{
 			Require(!tree.Protected(o), "This branch contains locked nodes.");
+		}
+		if (op == "audio")
+		{
+			auto type = ParseComponent(a);
+			Require(Audio::IsAudio(type), "Choose an audio component.");
+			auto* part = o->GetComponent<ComponentAudio>(type);
+			Require(part, "Use add_component to attach the audio component first.");
+			auto instance = a.value("instance", "");
+			Require(type != AUDIO_SOURCE || part->settings.size() == 1 || !instance.empty(), "Specify the source instance ID.");
+			auto* entry = part->Find(instance);
+			Require(entry, "Unknown audio instance.");
+			if (a.contains("properties"))
+			{
+				auto patch = a.at("properties");
+				if (patch.contains("clip")) patch["clip"] = AssetReference(patch.at("clip"), {RESOURCE_TYPE::AUDIO_CLIP});
+				if (patch.contains("playlist")) patch["playlist"] = AssetReference(patch.at("playlist"), {RESOURCE_TYPE::AUDIO_PLAYLIST});
+				Audio::Patch(*entry, patch);
+			}
+			return *entry;
 		}
 		if (op == "ui")
 		{
@@ -671,6 +699,16 @@ namespace
 		if (op == "add_component")
 		{
 			const auto type = ParseComponent(a);
+			if (Audio::IsAudio(type))
+			{
+				auto* part = o->GetComponent<ComponentAudio>(type);
+				Require(!part || type == AUDIO_SOURCE, "This component already exists.");
+				if (type != MUSIC_PLAYER && !o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
+				if (!part) part = static_cast<ComponentAudio*>(o->CreateComponent(type));
+				else part->settings.push_back(Audio::Source());
+				if (type == AUDIO_SOURCE) return part->settings.back();
+				return part->settings;
+			}
 			if (EmberPhysics::FindType(GetField(a, "component"))) return EmberPhysics::Add(o, GetField(a, "component"));
 			if (UI::IsType(type))
 			{
@@ -690,6 +728,18 @@ namespace
 				return "Removed";
 			}
 			Require(o->GetComponent(type), "Missing component.");
+			if (type == AUDIO_SOURCE)
+			{
+				auto* part = o->GetComponent<ComponentAudio>(type);
+				auto id = a.value("instance", "");
+				Require((part->settings.size() == 1 || !id.empty()) && part->Find(id), "Choose a valid source instance.");
+				if (part->settings.size() > 1)
+				{
+					auto& rows = part->settings.get_ref<Audio::Json::array_t&>();
+					std::erase_if(rows, [&](auto& item) { return item.at("instanceId") == id; });
+					return "Removed";
+				}
+			}
 			for (auto physics : {RIGIDBODY, CHARACTER_CONTROLLER, COLLIDERS, JOINTS})
 			{
 				Require(type != TRANSFORM || !o->GetComponent(physics), "Remove the physics components first. They need this transform.");
@@ -1126,7 +1176,7 @@ struct EmberEditor
 				std::vector<std::string> ids = {item->uuid};
 				if (item->type == RIGIDBODY) ids.push_back(target->uuid);
 				if (a.contains("instance")) ids.push_back(GetField(a, "instance"));
-				else if (item->type == COLLIDERS || item->type == JOINTS) return;
+				else if (item->type == COLLIDERS || item->type == JOINTS || item->type == AUDIO_SOURCE) return;
 				for (auto& row : snapshot)
 				{
 					if (row.at("UUID") == target->uuid) continue;
@@ -1323,6 +1373,9 @@ struct EmberEditor
 		}
 		if (step.action == "build") throw std::runtime_error("Use the background build queue.");
 		Json data = page.settings;
+		auto mixer = Audio::DefaultMixer();
+		mixer.update(page.settings.game.audio);
+		data["game"]["audio"] = mixer;
 		if (!a.empty())
 		{
 			for (auto& [k, v] : a.items())
@@ -1333,9 +1386,9 @@ struct EmberEditor
 					Require(v.is_object(), "Expected game settings.");
 					for (auto& [name, value] : v.items())
 					{
-						Require(data.at("game").contains(name), "Unknown game setting.");
+						Require(name != "gameId" && data.at("game").contains(name), "Unknown game setting.");
 					}
-					data["game"].update(v);
+					data["game"].update(v, true);
 				}
 				else data[k] = v;
 			}
@@ -1636,7 +1689,7 @@ struct EmberEditor
 			auto id = Identify(path);
 			Require(!id.empty() && Json::parse(GameFiles::Read(meta)).at("UUID") == id, "Missing Library metadata.");
 			if (ext != ".cs" && !Ember::DocumentFile(path) && ext != ".sc" && ext != ".prefab" &&
-				ext != ".ttf" && ext != ".otf")
+				ext != ".ttf" && ext != ".otf" && ext != ".wav" && ext != ".ogg" && ext != ".mp3" && ext != ".flac" && ext != ".playlist")
 			{
 				auto* item = library.resInstance->resources.at(id);
 				auto cache = Projects::FromUtf8(item->GetProjectFile());
@@ -1803,6 +1856,16 @@ struct EmberEditor
 			else Require(ext == ".md" || ext == ".markdown", "Use a .md or .markdown filename.");
 			GameFiles::Write(file, a.value("text", ""));
 		}
+		else if (op == "create_playlist")
+		{
+			Require(file.extension() == ".playlist", "Use a .playlist filename.");
+			auto data = Audio::Playlist();
+			data.update(Audio::Json(a.value("properties", Json::object())));
+			for (auto& track : data.at("tracks"))
+				track["clip"] = AssetReference(track.at("clip"), {RESOURCE_TYPE::AUDIO_CLIP});
+			Audio::ValidatePlaylist(data);
+			GameFiles::Write(file, data.dump(4));
+		}
 		else if (op == "create_skybox" || op == "create_render_texture")
 		{
 			bool sky = op == "create_skybox";
@@ -1822,7 +1885,7 @@ struct EmberEditor
 		}
 		ProjectManager::FolderSystemUpdate(parent);
 		// Import now, so that the next step can use the new asset.
-		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" || op == "create_render_texture") resources.FolderFileCheck(parent);
+		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" || op == "create_render_texture" || op == "create_playlist") resources.FolderFileCheck(parent);
 		else library.resInstance->requestFullFolderFileCheck = true;
 		library.gridDirty = true;
 		return path;
@@ -2115,7 +2178,7 @@ struct EmberEditor
 		}
 		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
-			op == "create_render_texture" || op == "camera_asset" || op == "texture") return Assets(step);
+			op == "create_render_texture" || op == "camera_asset" || op == "create_playlist" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")

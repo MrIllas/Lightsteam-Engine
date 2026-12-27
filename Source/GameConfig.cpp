@@ -1,3 +1,4 @@
+#include "AudioTypes.h"
 #include "GameConfig.h"
 #include "ProjectManager.h"
 #include "LSUUID.h"
@@ -56,6 +57,9 @@ void GameConfig::ValidatePhysics() const
 
 void GameConfig::Validate() const
 {
+	auto mixer = Audio::DefaultMixer();
+	mixer.update(audio);
+	Audio::ValidateMixer(mixer);
 	ValidateLayers();
 	ValidatePhysics();
 	if ((uiBackend != "CPU" && uiBackend != "GPU") || !std::isfinite(uiScale) || uiScale <= 0 || uiScale > 100)

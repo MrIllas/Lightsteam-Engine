@@ -1,3 +1,4 @@
+#include "ModuleAudio.h"
 #include "ModuleUI.h"
 #include "ModuleInput.h"
 #include "ModuleScene.h"
@@ -169,6 +170,7 @@ bool ModuleScene::Start()
 	if (app->game)
 	{
 		PlayerAPI::Configure(*app->game);
+		app->audio->Begin(*app->game);
 		Physics::Configure(*app->game);
 		included = app->game->scenes;
 		auto assembly = GameFiles::Binaries() / "Managed/GameScripts.dll";
@@ -243,6 +245,7 @@ UpdateStatus ModuleScene::Update()
 
 	// Update Game Objects
 	UpdateGameObjects(sProps->root);
+	app->audio->Frame(Time::Instance()->GetActiveDeltaTime());
 
 
 	return UPDATE_CONTINUE;
@@ -374,6 +377,7 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 		InitGameObjects(root.get());
 		if (Playing() && inspection) inspection->Capture();
 		if (app->game || Playing()) Scripts::Leave();
+		if (app->game || Playing()) app->audio->Leave();
 		Physics::Clear();
 		RELEASE(sProps->root);
 		sProps->root = root.release();
@@ -442,6 +446,7 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 		InitGameObjects(sProps->root);
 		app->ui->ResetScene();
 		GameTime::Play();
+		app->audio->Begin(PlayerAPI::GetSettings(), !app->editor);
 		Scripts::Start(*app, assembly);
 		Scripts::Bind();
 	}
@@ -465,6 +470,7 @@ void ModuleScene::Step(double delta, bool tick)
 		GameTime::Update(delta);
 	}
 	Scripts::Step();
+	app->audio->Frame(GameTime::GetDeltaTime(), tick);
 }
 
 void ModuleScene::Stop()
@@ -472,6 +478,7 @@ void ModuleScene::Stop()
 	auto keep = std::move(inspection);
 	if (keep && authored) keep->Capture();
 	Scripts::Stop();
+	app->audio->Stop();
 	GameTime::Stop();
 	app->ui->ResetScene();
 	if (!authored) return;

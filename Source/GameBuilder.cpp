@@ -1,4 +1,5 @@
 #include "UIStyle.h"
+#include "AudioTypes.h"
 #include "GameBuilder.h"
 #include "Primitives.h"
 #include "EmberPaths.h"
@@ -76,6 +77,7 @@ namespace
 		std::string source, project, name, version, model;
 		bool linear = false;
 		Json sprites = Json::object();
+		Json audio = Json::object();
 	};
 
 	class Exporter
@@ -86,6 +88,8 @@ namespace
 		Json database = Json::object();
 		const Authoring::Project* scripting = nullptr;
 		std::set<std::string> packingPrefabs;
+		std::set<std::string> soundVariables;
+		std::map<std::string, std::set<std::string>> styleVariables;
 
 		Prefabs::Reader prefabSource = [this](const std::string& id) -> Json
 		{
@@ -125,7 +129,7 @@ namespace
 					auto id = meta.at("UUID").get<std::string>();
 					RegisterAsset(id,
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
-								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object())});
+								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object())});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -151,6 +155,8 @@ namespace
 					if (c.contains("UI"))
 					{
 						const auto& fields = c.at("UI");
+						for (auto key : {"soundClick", "soundHover", "soundSelect", "soundChange", "soundSubmit"})
+							Include(fields.value(key, ""), Type::AUDIO_CLIP);
 						if (c.at("Type") == UI_TEXT && fields.value("richText", true))
 						{
 							auto content = fields.value("content", "");
@@ -193,6 +199,13 @@ namespace
 							Include(c.value("Material Uuid", ""), Type::MATERIAL);
 							break;
 						}
+						case AUDIO_SOURCE:
+							for (const auto& entry : c.at("Entries")) Include(entry.value("clip", ""), Type::AUDIO_CLIP);
+							break;
+						case MUSIC_PLAYER:
+							Include(c.at("Audio").value("clip", ""), Type::AUDIO_CLIP);
+							Include(c.at("Audio").value("playlist", ""), Type::AUDIO_PLAYLIST);
+							break;
 						case CAMERA:
 							if (c.contains("Camera"))
 							{
@@ -250,10 +263,32 @@ namespace
 					bytes = GameFiles::Read(ProjectFile(asset.project, "Project"));
 				switch (asset.type)
 				{
+					case Type::AUDIO_CLIP:
+						path = "Audio/" + id + fs::path(asset.source).extension().string();
+						break;
+					case Type::AUDIO_PLAYLIST:
+					{
+						auto playlist = Json::parse(bytes);
+						Audio::ValidatePlaylist(playlist);
+						for (const auto& track : playlist.at("tracks")) Include(track.at("clip"), Type::AUDIO_CLIP);
+						path = "Audio/" + id + ".playlist";
+						break;
+					}
 					case Type::UI_THEME:
 					case Type::UI_STYLE:
 					{
 						auto sheet = UI::Parse(bytes);
+						for (const auto& [key, value] : sheet.variables) styleVariables[key].insert(value);
+						for (const auto& rule : sheet.rules)
+						{
+							for (const auto& [key, value] : rule.fields.items())
+							{
+								if (!key.starts_with("sound")) continue;
+								auto clip = value.get<std::string>();
+								if (clip.starts_with("var(")) soundVariables.insert(clip.substr(4, clip.size() - 5));
+								else Include(clip, Type::AUDIO_CLIP);
+							}
+						}
 						for (auto& file : sheet.imports)
 						{
 							bool found = false;
@@ -348,6 +383,7 @@ namespace
 				archive.Add(path, bytes);
 				database[id] = {{"type", asset.type}, {"path", path}, {"name", asset.name},
 					{"version", asset.version}, {"model", asset.model}};
+				if (asset.type == Type::AUDIO_CLIP) database[id]["audio"] = asset.audio;
 				if (asset.linear) database[id]["linear"] = true;
 				if (!asset.sprites.empty())
 					database[id]["sprites"] = asset.sprites;
@@ -421,6 +457,12 @@ namespace
 			{
 				Include(id, Type::UNKNOWN);
 			}
+			// A cue variable can be supplied by a theme or an imported sheet.
+			for (const auto& key : soundVariables)
+			{
+				if (!styleVariables.contains(key)) throw std::runtime_error("Missing UI sound variable " + key);
+				for (const auto& clip : styleVariables.at(key)) Include(clip, Type::AUDIO_CLIP);
+			}
 			Json requirements = {{"vulkan", "1.3"}};
 			auto describe = [&](const std::string& path, const CompiledShader& shader)
 			{
@@ -493,7 +535,14 @@ namespace
 GameBuilder::Settings GameBuilder::LoadSettings()
 {
 	if (!fs::exists(settingsFile)) return {};
-	return Json::parse(GameFiles::Read(settingsFile)).get<Settings>();
+	auto settings = Json::parse(GameFiles::Read(settingsFile)).get<Settings>();
+	if (settings.game.gameId.empty())
+	{
+		// Legacy projects keep the same ID across launches until their next settings save.
+		auto key = fs::weakly_canonical(fs::current_path()).generic_string();
+		settings.game.gameId = std::to_string(std::hash<std::string>{}(key));
+	}
+	return settings;
 }
 
 void GameBuilder::SaveSettings(const Settings& settings)

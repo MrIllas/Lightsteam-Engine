@@ -33,11 +33,11 @@ namespace UI
 {
 	bool IsType(int type)
 	{
-		return type >= UI_CANVAS && type < LAST;
+		return type >= UI_CANVAS && type <= UI_LISTVIEW;
 	}
 	CO_TYPE Type(std::string_view name)
 	{
-		for (int i = UI_CANVAS; i < LAST; ++i)
+		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
 			if (name == ComponentTypeToString(CO_TYPE(i)))
 				return CO_TYPE(i);
 		return NONE;
@@ -162,6 +162,7 @@ namespace UI
 					  {"down", ""},
 					  {"left", ""},
 					  {"right", ""},
+					  {"soundClick", ""}, {"soundHover", ""}, {"soundSelect", ""}, {"soundChange", ""}, {"soundSubmit", ""},
 					  {"events", Json::array()}});
 		return p;
 	}
@@ -194,6 +195,8 @@ namespace UI
 	{
 		using R = RESOURCE_TYPE;
 		static const std::map<std::string, R> types = {
+			{"soundClick", R::AUDIO_CLIP}, {"soundHover", R::AUDIO_CLIP}, {"soundSelect", R::AUDIO_CLIP},
+			{"soundChange", R::AUDIO_CLIP}, {"soundSubmit", R::AUDIO_CLIP},
 			{"style", R::UI_STYLE},			{"texture", R::TEXTURE},  {"atlas", R::UI_ATLAS},
 			{"font", R::UI_FONT},			{"fallback", R::UI_FONT}, {"target", R::RENDER_TEXTURE},
 			{"animation", R::UI_ANIMATION}, {"prefab", R::PREFAB},	  {"material", R::MATERIAL}};

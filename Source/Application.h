@@ -16,6 +16,7 @@ class ModuleResources;
 class ModuleCamera3D;
 class ModuleEditor;
 class ModuleUI;
+class ModuleAudio;
 class ModuleScene;
 
 class ModuleRenderer3D;
@@ -49,6 +50,7 @@ public:
 	ModuleResources* resources = nullptr;
 	ModuleCamera3D* camera = nullptr;
 	ModuleUI* ui = nullptr;
+	ModuleAudio* audio = nullptr;
 	ModuleScene* scene = nullptr;
 	ModuleEditor* editor = nullptr;
 	ModuleRenderer3D* renderer3D = nullptr;

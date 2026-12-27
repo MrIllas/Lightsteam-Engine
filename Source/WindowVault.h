@@ -1,5 +1,6 @@
 #pragma once
 #include "AssetVault.h"
+#include "AudioTypes.h"
 #include "Window.h"
 #include "AssetGrid.h"
 #include "EmberMedia.h"
@@ -12,9 +13,12 @@ namespace pugi
 	class xml_node;
 }
 
+class ModuleAudio;
+
 class WindowVault final : public Window
 {
 	friend struct EmberEditor;
+	friend void AssetVault::Test(const std::filesystem::path&);
 	friend void VaultEditorTest(Application&, int);
 	using Paths = AssetVault::Paths;
 	using Asset = AssetVault::Asset;
@@ -22,7 +26,7 @@ class WindowVault final : public Window
 	using Path = std::filesystem::path;
 
 public:
-	explicit WindowVault(ModuleAI& module, Ember::Vault* bridge = nullptr);
+	WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge = nullptr);
 	static void LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load);
 	void DrawContents();
 	std::function<void()> revealVault;
@@ -80,6 +84,7 @@ private:
 	void SetScope();
 
 	ModuleAI& ai;
+	ModuleAudio& audio;
 	Ember::Vault* library;
 	AssetVault::Catalog catalog;
 	AssetVault::Query filter;
@@ -106,6 +111,7 @@ private:
 	std::string thumbnailKey, thumbnailModel;
 	ThumbnailImage preview;
 	Ember::MediaPlayer media;
+	std::unique_ptr<ResourceAudioClip> audioPreview;
 	std::unique_ptr<Ember::MeshPreview> mesh;
 	std::string previewKey, previewText, previewError;
 	float yaw = .55f, pitch = .34f, scale = 1;

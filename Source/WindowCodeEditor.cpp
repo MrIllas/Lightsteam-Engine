@@ -197,10 +197,11 @@ static void UseStylesheetLanguage(TextEditor& editor)
 		css.preprocess = 0;
 		css.singleLineComment.clear();
 		css.keywords = {"background", "background-color", "color", "border-radius", "border-width", "border-color", "gap", "padding",
+			"sound-hover", "sound-click", "sound-change", "sound-select", "sound-submit",
 			"width", "height", "opacity", "font-size", "rotation", "scale", "fill", "x", "y", "transition", "var", "media", "import"};
 		css.declarations = {"hover", "pressed", "disabled", "selected", "focused", "min-width", "max-width"};
 		css.identifiers.clear();
-		for (int i = UI_CANVAS; i < LAST; ++i)
+		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
 			css.identifiers.insert(ComponentTypeToString(CO_TYPE(i)));
 		return css;
 	}();

@@ -1,3 +1,5 @@
+#include "AudioEditor.h"
+#include "ModuleAudio.h"
 #include "Application.h"
 #include "InspectorPlay.h"
 #include "CameraAsset.h"
@@ -1726,6 +1728,11 @@ public class Stale : Behaviour {
 	Expect(p.SetField(scene, instance, "template", prefab));
 	Expect(p.SetField(scene, instance, "surface", material->GetUUID()));
 	Expect(p.SetField(scene, instance, "feed", Json::parse(GameFiles::Read("Assets/Feed.rendertexture.meta")).at("UUID")));
+	Expect(p.SetField(scene, instance, "signal", Json::parse(GameFiles::Read("Assets/Signal.wav.meta")).at("UUID")));
+	auto trackId = Json::parse(GameFiles::Read("Assets/Track.wav.meta")).at("UUID");
+	auto tracks = Json::array({{{"clip", trackId}, {"volume", .7}, {"fade", 0}}, {{"clip", trackId}, {"fade", .25}}});
+	GameFiles::Replace("Assets/Score.playlist", Json{{"tracks", tracks}, {"repeat", "Playlist"}, {"shuffle", false}}.dump());
+	Expect(p.SetField(scene, instance, "score", Json::parse(GameFiles::Read("Assets/Score.playlist.meta")).at("UUID")));
 	Expect(p.SetField(scene, instance, "sky", Json::parse(GameFiles::Read("Assets/Backdrop.skybox.meta")).at("UUID")));
 	Expect(p.Attach(scene, host->uuid, "PhysicsState"));
 	settings.game.scenes = {"Assets/Scenes/Api.sc"};
@@ -1751,12 +1758,16 @@ public class Stale : Behaviour {
 	Expect(p.SetControl(scene, Control::Stop));
 	puts("PASS component lifecycle, primitives, asset binding, prefab spawn, clone and discovery");
 	fflush(stdout);
-	auto exe = GameBuilder::Build(settings);
-	SDL_setenv_unsafe("LIGHTSTEAM_VERIFY_BUILD", "1", 1);
-	GameBuilder::Launch(exe);
-	Require(GameFiles::Read(exe.parent_path() / "api-pass.txt") == "passed", "Exported script probe did not finish");
-	Require(!physicsState.empty() && GameFiles::Read(exe.parent_path() / "physics-state.txt") == physicsState, "The exported game simulated a different result");
-	puts("PASS exported API probe with identical physics");
+	for (bool packed : {true, false})
+	{
+		settings.game.compressed = packed;
+		auto exe = GameBuilder::Build(settings);
+		SDL_setenv_unsafe("LIGHTSTEAM_VERIFY_BUILD", "1", 1);
+		GameBuilder::Launch(exe);
+		Require(GameFiles::Read(exe.parent_path() / "api-pass.txt") == "passed", "Exported script probe did not finish");
+		Require(!physicsState.empty() && GameFiles::Read(exe.parent_path() / "physics-state.txt") == physicsState, "The exported game simulated a different result");
+		puts("PASS exported API probe with identical physics");
+	}
 }
 
 namespace
@@ -1831,6 +1842,14 @@ void InspectorTest(Application& app, int frame)
 		Require(cube, "Missing Inspector primitive");
 		cubeId = cube->uuid;
 		cube->CreateComponent(RIGIDBODY);
+		auto clip = Json::parse(GameFiles::Read("Assets/Signal.wav.meta")).at("UUID").get<std::string>();
+		AudioEditor::Drop(cube, clip.c_str());
+		AudioEditor::Drop(cube, clip.c_str());
+		auto& sounds = cube->GetComponent<ComponentAudio>(AUDIO_SOURCE)->settings;
+		Require(sounds.size() == 2 && sounds[0].at("instanceId") != sounds[1].at("instanceId"), "Repeated dropped clip");
+		sounds[1]["playOnAwake"] = true;
+		sounds[1]["volume"] = 0;
+		sounds[1]["loop"] = true;
 		ComponentColliders::Add(cube, "BoxCollider");
 		{
 			GameObject other("Target");
@@ -1920,8 +1939,18 @@ void InspectorTest(Application& app, int frame)
 		auto* cube = Scripts::Find(SceneProperties::Instance()->root, cubeId);
 		auto* play = InspectorPlay::Current(scene);
 		Require(!play->Any(), "Inspector options survived Stop");
+		Expect(project.SetControl(scene, Control::Pause));
+		Expect(project.SetControl(scene, Control::Tick));
+		auto soundState = app.audio->Stats();
+		Require(soundState.at("playing").size() == 1 && soundState.at("device") == "Silent" &&
+			std::abs(soundState.at("playing").front().value("time", 0.) - 1. / 60) < .00001, "Paused audio tick");
+		app.audio->Frame(GameTime::GetDeltaTime());
+		Require(app.audio->Stats().at("playing") == soundState.at("playing"), "Audio advanced during editor Pause");
 		auto& colliders = cube->GetComponent<ComponentColliders>(COLLIDERS)->entries;
 		play->Set(*cube, COLLIDERS, colliders[1].instanceId, true);
+		auto& sounds = cube->GetComponent<ComponentAudio>(AUDIO_SOURCE)->settings;
+		play->Set(*cube, AUDIO_SOURCE, sounds[1].at("instanceId"), true);
+		sounds[0]["pitch"] = sounds[1]["pitch"] = .5f;
 		colliders[0].trigger = colliders[1].trigger = true;
 		play->Set(*cube, MESH_RENDERER, "", true);
 		auto material = cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetMaterial();
@@ -1932,6 +1961,8 @@ void InspectorTest(Application& app, int frame)
 		cube = Scripts::Find(scene.Authored(), cubeId);
 		auto& saved = cube->GetComponent<ComponentColliders>(COLLIDERS)->entries;
 		Require(!saved[0].trigger && saved[1].trigger, "Wrong repeated collider kept");
+		auto& keptSounds = cube->GetComponent<ComponentAudio>(AUDIO_SOURCE)->settings;
+		Require(keptSounds[0].at("pitch") == 1 && keptSounds[1].at("pitch") == .5f, "Wrong repeated audio source kept");
 		auto* renderer = cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 		Require(renderer->MaterialId() != Primitives::DefaultMaterial() && renderer->GetSharedMaterial() &&
 					renderer->GetSharedMaterial()->Overrides().depthWrite == false,
@@ -1952,6 +1983,17 @@ void InspectorTest(Application& app, int frame)
 			if (window->Active && std::string_view(window->Name).contains("CameraPreview")) preview = true;
 		Require(preview, "No selected camera preview");
 		puts("PASS Disabled orthographic camera preview");
+		capture = true;
+		selectAsset("Assets/Signal.wav");
+		app.editor->OpenPanel(*app.editor->audioMixer);
+	}
+	if (frame == 43)
+	{
+		auto* mixer = ImGui::FindWindowByName("Audio Mixer");
+		Require(mixer && mixer->Active && mixer->DockNode, "Audio Mixer did not dock");
+		Require(controls.erase("AudioWaveform"), "Audio waveform did not draw");
+		capture = false;
+		puts("PASS Audio Mixer docking, waveform preview, repeated clip drops and Keep on Stop");
 	}
 }
 

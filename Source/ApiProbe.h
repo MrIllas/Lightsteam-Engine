@@ -50,6 +50,49 @@ public class ApiProbe : Behaviour
     public Material surface;
     public RenderTexture feed;
     public Skybox sky;
+    public AudioClip signal;
+    public AudioPlaylist score;
+    int plays;
+    void CheckAudio()
+    {
+        Check(signal != null, "typed audio field");
+        var listener = gameObject.AddComponent<AudioListener>();
+        listener.OverrideCamera = true;
+        Check(listener.OverrideCamera, "listener override");
+        var first = gameObject.AddComponent<AudioSource>();
+        var second = gameObject.AddComponent<AudioSource>();
+        Check(first != second && gameObject.GetComponents<AudioSource>().Length == 2, "audio entries");
+        first.Clip = signal;
+        first.TimeMode = AudioTimeMode.World;
+        first.Volume = 0;
+        first.OnPlay += () => plays++;
+        first.Play();
+        first.Time = .25;
+        first.Pause();
+        Check(first.IsPaused && first.Time == .25 && first.Clip.Id == signal.Id, "audio pause and seek");
+        first.Resume();
+        Check(first.IsPlaying, "audio resume");
+        second.PlayOneShot(signal, 0);
+        Audio.PlayAtPoint(signal, new Vector3(1,2,3), 0);
+        AudioMixer.Group("Music").Mute = true;
+        Music.Play(signal);
+        Music.Time = .125;
+        Music.Play(signal);
+        Check(Music.Time == .125 && Music.Current.Id == signal.Id && Music.IsPlaying, "persistent music");
+        Music.Stop();
+        Check(!Music.IsPlaying && AudioMixer.Group("Music").Mute, "mixer and stop");
+        var player = gameObject.AddComponent<MusicPlayer>();
+        player.PlayOnAwake = false;
+        player.Playlist = score;
+        Check(score != null && player.Playlist.Id == score.Id, "typed playlist");
+        player.Play();
+        Check(Music.IsPlaying && Music.Track == 0 && Music.Current != null && Music.Current.Id != signal.Id, "playlist dependency");
+        Music.Next(0);
+        Check(Music.Track == 1, "next track");
+        Music.Previous(0);
+        Check(Music.Track == 0, "previous track");
+        Destroy(second);
+    }
     GameObject cube, copy, spawned;
     Counter counter;
     MeshRenderer removed;
@@ -126,6 +169,7 @@ public class ApiProbe : Behaviour
     }
     public override void Start()
     {
+        CheckAudio();
         var hud = Lightsteam.UI.Interface.Create("Canvas");
         var canvas = hud.GetComponent<Lightsteam.UI.Canvas>();
         Check(canvas != null && canvas.Backend == "Project", "Canvas creation");
@@ -133,6 +177,9 @@ public class ApiProbe : Behaviour
         canvas.ResetPointerRay();
         canvas.Backend = "CPU";
         var button = Lightsteam.UI.Interface.Create("Button", hud);
+        var control = button.GetComponent<Lightsteam.UI.Button>();
+        control.ClickSound = signal;
+        Check(control.ClickSound.Id == signal.Id, "UI sound override");
         var rect = button.GetComponent<Lightsteam.UI.RectTransform>();
         rect.Width = 271;
         Check(rect.Width == 271 && button.GetComponent<Lightsteam.UI.Button>() != null, "UI component round trip");
@@ -196,6 +243,9 @@ public class ApiProbe : Behaviour
         if (frame==4) {
             var replacement=copy.AddComponent<MeshRenderer>();
             Check(replacement.IsValid && !removed.IsValid,"stale component");
+            Check(Music.IsPlaying && Music.Length > .9, "playlist stream");
+            Music.Stop();
+            Check(plays == 1 && gameObject.GetComponents<AudioSource>().Length == 1, "audio events and removal");
             Debug.Success("API verified");
             if (!Application.IsEditor) System.IO.File.WriteAllText("api-pass.txt","passed");
         }

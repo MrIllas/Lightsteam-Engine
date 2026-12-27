@@ -1,4 +1,5 @@
 #include "SceneFormat.h"
+#include "AudioTypes.h"
 #include "Camera.h"
 #include "ModuleFileSystem.h"
 #include "Component.h"
@@ -134,6 +135,26 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 			if (type == LIGHT) LightSettings().Load(component.at("Light"));
 			if (type == RIGIDBODY) RigidbodySettings().Load(component.at("Rigidbody"));
 			if (type == CHARACTER_CONTROLLER) CharacterSettings().Load(component.at("Character"));
+			if (type == MUSIC_PLAYER || type == AUDIO_LISTENER)
+			{
+				auto defaults = type == MUSIC_PLAYER ? Audio::Player() : Audio::Json{{"overrideCamera", false}};
+				if (component.contains("Audio")) Audio::Patch(defaults, component.at("Audio"));
+			}
+			if (type == AUDIO_SOURCE)
+			{
+				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid audio sources on " + name);
+				for (const auto& entry : component.at("Entries"))
+				{
+					auto key = entry.at("instanceId").get<std::string>();
+					if (key.empty() || !instances.insert(key).second) throw std::runtime_error("Duplicate audio source ID on " + name);
+					auto source = Audio::Source();
+					auto patch = Audio::Json(entry);
+					if (patch.value("shape", "") != "AudioSource") throw std::runtime_error("Invalid AudioSource on " + name);
+					patch.erase("shape");
+					patch.erase("instanceId");
+					Audio::Patch(source, patch);
+				}
+			}
 			if (type == SCRIPT)
 			{
 				if (!component.at("Entries").is_array()) throw std::runtime_error("Invalid scripts on " + name);
@@ -207,7 +228,7 @@ nlohmann::ordered_json SceneFormat::CreateDefault()
 		{"Name", "Main Camera"},
 		{"UUID", LS_UUID::Generate()},
 		{"Parent_UUID", rootId},
-		{"Components", Json::array({transform, camera})}};
+		{"Components", Json::array({transform, camera, Json{{"Type", AUDIO_LISTENER}, {"UUID", LS_UUID::Generate()}, {"Active", true}}})}};
 	Json sunTransform = transform;
 	sunTransform["UUID"] = LS_UUID::Generate();
 	sunTransform["Position"] = {0.0, 3.0, 0.0};

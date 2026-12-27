@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "WindowInspector.h"
 #include "InspectorComponents.h"
 #include "WindowLibrary.h"
@@ -496,6 +497,17 @@ void WindowInspector::DrawAssets()
 	else if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
 	{
 		EditorProperties::Instance()->codeEditor->InspectStyle(path, fs->CanUserWrite(path));
+	}
+	else if (assets.size() == 1 && asset && (kind == Kind::AudioClip || kind == Kind::Playlist))
+	{
+		try
+		{
+			AudioEditor::Asset(AudioEditor::Engine(), *asset, entry.folder.CanUserWrite() && !ScriptUI::Scene().Playing());
+		}
+		catch (const std::exception& e)
+		{
+			ImGui::TextWrapped("Audio unavailable. %s", e.what());
+		}
 	}
 	else if (kind == Kind::Skybox || kind == Kind::RenderTexture)
 	{

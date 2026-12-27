@@ -75,9 +75,10 @@ internal static class Events
 		}
 	}
 
-	static void Deliver(JsonNode item)
+	internal static void Deliver(JsonNode item)
 	{
 		var e = new UIEvent { Name = (string)item["event"], Source = GameObject.FindById((string)item["source"]), Value = item["value"] };
+		if (e.Name == "OnClick" && e.Value is JsonObject { } data && data.ContainsKey("submit")) e.Value = null;
 		foreach (var entry in item["route"].AsArray())
 		{
 			var id = (string)entry["token"];
@@ -125,6 +126,11 @@ public abstract class UIComponent : Component
 // A control with colors for each state and a place in keyboard and gamepad navigation.
 public abstract class Selectable : UIComponent
 {
+	public AudioClip ClickSound { get => AudioClip.Find(Get<string>("soundClick")); set => Set("soundClick", value?.Id ?? ""); }
+	public AudioClip SubmitSound { get => AudioClip.Find(Get<string>("soundSubmit")); set => Set("soundSubmit", value?.Id ?? ""); }
+	public AudioClip HoverSound { get => AudioClip.Find(Get<string>("soundHover")); set => Set("soundHover", value?.Id ?? ""); }
+	public AudioClip SelectSound { get => AudioClip.Find(Get<string>("soundSelect")); set => Set("soundSelect", value?.Id ?? ""); }
+	public AudioClip ChangeSound { get => AudioClip.Find(Get<string>("soundChange")); set => Set("soundChange", value?.Id ?? ""); }
 	public bool Interactable { get => Get<bool>("interactable"); set => Set("interactable", value); }
 	public bool PassThrough { get => Get<bool>("passThrough"); set => Set("passThrough", value); }
 	public string Normal { get => Get<string>("normal"); set => Set("normal", value); }

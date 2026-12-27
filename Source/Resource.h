@@ -23,7 +23,9 @@ enum class RESOURCE_TYPE
 	UI_THEME,
 	UI_ANIMATION,
 	UI_FONT,
-	UI_ATLAS
+	UI_ATLAS,
+	AUDIO_CLIP,
+	AUDIO_PLAYLIST
 };
 
 constexpr bool IsEditorDocument(RESOURCE_TYPE type)

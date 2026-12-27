@@ -6,6 +6,8 @@
 #include "ProjectCreation.h"
 #include "ProjectRecycle.h"
 #include "TextureImporter.h"
+#include "ModuleAudio.h"
+#include "AudioEditor.h"
 #include "WindowVault.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -179,7 +181,8 @@ struct ProjectWindow::VaultView
 {
 	TextureImporter textures;
 	ModuleAI ai{nullptr};
-	WindowVault panel{ai};
+	ModuleAudio audio{nullptr};
+	WindowVault panel{ai, audio};
 
 	VaultView()
 	{
@@ -929,6 +932,8 @@ void ProjectWindow::Draw()
 		if (icon) draw->AddImage(icon, pos, pos + ImVec2(18, 18), {0, 0}, {1, 1}, normal);
 		draw->AddText(bold, 16, pos + ImVec2(24, 1), normal, "Vault");
 		DrawVault();
+		AudioEditor::FinishPreview(vault->audio);
+		vault->audio.Frame(ImGui::GetIO().DeltaTime);
 		ImGui::End();
 		return;
 	}

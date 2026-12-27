@@ -141,7 +141,7 @@ internal static class Fields
 			Enum v => v.ToString(),
 			GameObject go => go.Id,
 			Behaviour b => b.InstanceId,
-			Collider or Joint => ((Component)value).token,
+			Collider or Joint or AudioSource => ((Component)value).token,
 			Component c => c.owner?.Id,
 			Resource r => r.Id,
 			_ => Kind(t) == "unsupported" ? null : JsonSerializer.SerializeToNode(value, t)
@@ -602,6 +602,7 @@ internal static partial class Session
 			return true;
 		}
 		UI.Events.Dispatch();
+		Audio.Dispatch();
 		if (editor)
 			stepDrawings.Clear();
 		WorldTime.DeltaTime = WorldTime.FixedDeltaTime;

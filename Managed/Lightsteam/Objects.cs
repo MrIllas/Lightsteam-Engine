@@ -20,7 +20,7 @@ public abstract partial class Component
 	public bool IsValid => owner is { IsValid: true } && (this switch
 	{
 		Behaviour b => !b.removed,
-		Collider or Joint => Entries.IsAlive(this),
+		Collider or Joint or AudioSource => Entries.IsAlive(this),
 		Transform => token != null,
 		_ => token != null && token == (string)Call("componentId", owner.Id, Kind)
 	});

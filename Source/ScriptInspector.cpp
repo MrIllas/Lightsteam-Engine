@@ -25,6 +25,8 @@ namespace ScriptUI
 				{
 					if (a.at("type") == RESOURCE_TYPE::SCRIPT || IsEditorDocument(a.at("type").get<RESOURCE_TYPE>()) ||
 						(type == "Lightsteam.Texture" && a.at("type") != RESOURCE_TYPE::TEXTURE && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
+						(type == "Lightsteam.AudioClip" && a.at("type") != RESOURCE_TYPE::AUDIO_CLIP) ||
+						(type == "Lightsteam.AudioPlaylist" && a.at("type") != RESOURCE_TYPE::AUDIO_PLAYLIST) ||
 						(type == "Lightsteam.RenderTexture" && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
 						(type == "Lightsteam.Skybox" && a.at("type") != RESOURCE_TYPE::SKYBOX) ||
 						(type == "Lightsteam.Shader" && a.at("type") != RESOURCE_TYPE::SHADER) ||

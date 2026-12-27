@@ -79,6 +79,8 @@ Reports every event of this control and of the controls inside it. See [UIEvent]
 
 ## Selectable
 
+Assign AudioClip properties ClickSound, SubmitSound, HoverSound, SelectSound or ChangeSound to override the corresponding [menu sounds](../Editor/Audio-Mixer.md#menu-sounds).
+
 **Inherits**  [UIComponent](#uicomponent)
 
 Base class of [Button](#button), [Toggle](#toggle), [Slider](#slider), [Scrollbar](#scrollbar), [ScrollView](#scrollview), [InputField](#inputfield), [Dropdown](#dropdown), [Draggable](#draggable) and [DropTarget](#droptarget). They all have these properties.

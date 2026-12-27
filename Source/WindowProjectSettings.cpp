@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "WindowProjectSettings.h"
 #include "Authoring.h"
 #include "EditorTheme.h"
@@ -91,6 +92,10 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},
 			{"World time", [this] { DrawWorldTime(); }, "elapsed delta frame count fixed steps effective speed dropped pause", true}
 		}},
+		{"Audio", {{"Playback", [this]
+		{
+			if (AudioEditor::Settings(settings.game)) dirty = true;
+		}, "sample rate buffer active virtual voices doppler music crossfade", true}}},
 		{"Physics", {{"Gravity", [this]
 					  {
 						  if (ImGui::DragFloat3("##gravity", settings.game.gravity.data(), 0.05f, -1e6f, 1e6f, "%.2f m/s2", ImGuiSliderFlags_AlwaysClamp))

@@ -30,11 +30,30 @@ namespace Ember
 			return true;
 		}
 
-		Json Measure(GameObject* object, const std::string& property, const std::optional<float3>& start)
+		Json Measure(GameObject* object, const std::string& property, const std::optional<float3>& start, const Json& audio)
 		{
 			if (property == "exists") return object != nullptr;
 			if (!object) return nullptr;
 			if (property == "active") return ActiveInHierarchy(object);
+			if (property.starts_with("audio") || property == "musicPlaying")
+			{
+				if (!audio.contains("playing")) return nullptr;
+				if (property == "audioPlayCount") return audio.at("ownerCounts").value(object->uuid, 0);
+				for (const auto& voice : audio.at("playing"))
+				{
+					if (property == "musicPlaying")
+					{
+						if (voice.at("id") == "Music" && !voice.at("paused").get<bool>()) return true;
+						continue;
+					}
+					if (voice.at("owner") != object->uuid) continue;
+					if (property == "audioTime") return voice.at("time");
+					if (property == "audioVolume") return voice.at("volume");
+					if (!voice.at("paused").get<bool>()) return true;
+				}
+				if (property == "audioPlaying" || property == "musicPlaying") return false;
+				return nullptr;
+			}
 			if (property == "visible")
 			{
 				if (!ActiveInHierarchy(object))
@@ -94,7 +113,7 @@ namespace Ember
 		}
 	}
 
-	Scripts::Json PlayChecks::Evaluate(GameObject* root) const
+	Scripts::Json PlayChecks::Evaluate(GameObject* root, const Scripts::Json& audio) const
 	{
 		const auto errors = Scripts::ErrorCount();
 		bool failed = errors != 0;
@@ -105,7 +124,7 @@ namespace Ember
 			auto& check = results[i];
 			auto* object = Scripts::Find(root, check.at("node").get<std::string>());
 			if (object && !object->name.empty() && object->name.size() <= 128) check["name"] = object->name;
-			const auto actual = Measure(object, check.at("property").get<std::string>(), positions[i]);
+			const auto actual = Measure(object, check.at("property").get<std::string>(), positions[i], audio);
 			check["actual"] = actual;
 			if (actual.is_null())
 			{

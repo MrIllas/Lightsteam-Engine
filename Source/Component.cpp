@@ -86,6 +86,9 @@ const char* ComponentTypeToString(CO_TYPE type)
 		case RIGIDBODY: return "Rigidbody";
 		case CHARACTER_CONTROLLER: return "Character Controller";
 		case JOINTS: return "Joints";
+		case AUDIO_SOURCE: return "AudioSource";
+		case AUDIO_LISTENER: return "AudioListener";
+		case MUSIC_PLAYER: return "MusicPlayer";
 		case UI_CANVAS:
 			return "Canvas";
 		case UI_CANVASSCALER:

@@ -1,4 +1,5 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
+#include "AudioEditor.h"
 #include "ModuleEditor.h"
 #include "ModuleAI.h"
 
@@ -227,9 +228,11 @@ bool ModuleEditor::Start()
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
-	vaultWindow = new WindowVault(*ai, &ember->Vault());
+	vaultWindow = new WindowVault(*ai, *app->audio, &ember->Vault());
 	vaultWindow->directory = vaultDirectory;
 	windows.emplace_back(vaultWindow);
+	audioMixer = new WindowAudioMixer(*projectSettings);
+	windows.emplace_back(audioMixer);
 	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
 	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
 	library->importVault = [this](const std::string& path)
@@ -380,6 +383,7 @@ void ModuleEditor::DrawEditorGui()
 	UpdateWindows();
 	vaultWindow->EndFrame();
 	eProps->codeEditor->Dialogs();
+	if (audioMixer) audioMixer->Sync();
 	projectSettings->Dialogs();
 	history->End();
 
@@ -458,6 +462,7 @@ void ModuleEditor::MainMenuBar()
 				{
 					item("Vault");
 					item("History");
+					item("Audio Mixer");
 				}
 				if (group.members & Ember::Access::Chat)
 				{
@@ -622,6 +627,7 @@ void ModuleEditor::UpdateWindows()
 		}
 	}
 
+	AudioEditor::FinishPreview(*app->audio);
 	maximizer.EndPanels();
 }
 #pragma endregion Gui Elements of the editor

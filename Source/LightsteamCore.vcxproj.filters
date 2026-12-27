@@ -1176,4 +1176,45 @@
       <UniqueIdentifier>{1d9f4c77-52b8-4b36-8e0d-94c6a1f7b2d3}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="AudioBackend.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioCommands.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioEffects.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioMixer.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioMusic.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioTypes.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioVoices.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="ModuleAudio.cpp">
+      <Filter>Source\Core\Modules\Engine</Filter>
+    </ClCompile>
+    <ClCompile Include="Tools\MiniaudioUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
+    <ClInclude Include="AudioSession.h">
+      <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="AudioTypes.h">
+      <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="ModuleAudio.h">
+      <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Tools\MiniaudioUtilities.h">
+      <Filter>Header\Tools</Filter>
+    </ClInclude>
+  </ItemGroup>
 </Project>

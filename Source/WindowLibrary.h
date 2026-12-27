@@ -58,6 +58,8 @@ private:
 		Theme,
 		Animation,
 		Atlas,
+		AudioClip,
+		Playlist,
 		PlainText,
 		Json,
 		Skybox,

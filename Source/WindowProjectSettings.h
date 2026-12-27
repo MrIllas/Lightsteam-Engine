@@ -9,6 +9,7 @@ class WindowProjectSettings : public WindowSettings
 	friend class ProjectHistory;
 	friend struct EmberEditor;
 	friend struct EmberCapture;
+	friend class WindowAudioMixer;
 	friend class ModuleEditor;
 
 public:

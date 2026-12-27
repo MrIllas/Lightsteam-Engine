@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "UIEditor.h"
 #include "InspectorComponents.h"
 #include "WindowCodeEditor.h"
@@ -44,6 +45,10 @@ namespace Inspector
 					return "Hierarchy.camera";
 				case SCRIPT:
 					return "Hierarchy.file-code";
+				case AUDIO_SOURCE:
+				case MUSIC_PLAYER:
+				case AUDIO_LISTENER:
+					return "Vault.Music";
 				case COLLIDERS:
 					return "Hierarchy.box";
 				case JOINTS:
@@ -81,7 +86,7 @@ namespace Inspector
 		{
 			std::map<std::string, std::string> result;
 			if (auto* controller = object.GetComponent(CHARACTER_CONTROLLER)) result["controller"] = controller->uuid;
-			for (auto type : {SCRIPT, JOINTS, COLLIDERS})
+			for (auto type : {SCRIPT, JOINTS, COLLIDERS, AUDIO_SOURCE})
 			{
 				auto* group = object.GetComponent(type);
 				if (!group) continue;
@@ -212,6 +217,11 @@ namespace Inspector
 			case SCRIPT:
 				result["fields"] = Json::object();
 				break;
+			case AUDIO_SOURCE:
+				if (Entry()) result = Audio::Source();
+				break;
+			case MUSIC_PLAYER: result["Audio"] = Audio::Player(); break;
+			case AUDIO_LISTENER: result["Audio"] = {{"overrideCamera", false}}; break;
 			case COLLIDERS:
 				if (Entry()) result = ColliderSettings{Id(0), kind}.Describe();
 				break;
@@ -364,13 +374,16 @@ namespace Inspector
 		auto option = [&](CO_TYPE type, std::string group, std::string name, std::string detail)
 		{
 			if (type != SCRIPT && !panel.dropScript.empty()) return;
-			if (type != SCRIPT && type != COLLIDERS && type != JOINTS &&
+			if (type != SCRIPT && type != COLLIDERS && type != JOINTS && type != AUDIO_SOURCE &&
 				std::ranges::all_of(nodes, [&](auto* o) { return o->GetComponent(type); }))
 				return;
 			if (Match(group + " " + name, panel.findComponent)) choices.push_back({type, group, name, detail});
 		};
-		for (int i = UI_CANVAS; i < LAST; ++i)
+		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
 			option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "Lightsteam UI");
+		option(AUDIO_SOURCE, "Audio", "AudioSource", "Play a clip from this object");
+		option(AUDIO_LISTENER, "Audio", "Audio Listener", "Listen from this object");
+		option(MUSIC_PLAYER, "Audio", "Music Player", "Play a track or playlist");
 		option(TRANSFORM, "Spatial", "Transform", "Local position, rotation and scale");
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
@@ -403,7 +416,7 @@ namespace Inspector
 			{
 				pending = [this, choice]
 				{
-					Add(choice.type, choice.type == SCRIPT || choice.type == COLLIDERS || choice.type == JOINTS ? choice.name : "");
+					Add(choice.type, choice.type == SCRIPT || choice.type == COLLIDERS || choice.type == JOINTS || choice.type == AUDIO_SOURCE ? choice.name : "");
 				};
 				ImGui::CloseCurrentPopup();
 			}
@@ -450,7 +463,15 @@ namespace Inspector
 			auto* o = nodes[index];
 			if (!o->parent) continue;
 			std::string id;
-			if (type == COLLIDERS)
+			if (type == AUDIO_SOURCE)
+			{
+				if (!o->GetComponent(TRANSFORM)) o->CreateComponent(TRANSFORM);
+				auto* sources = o->GetComponent<ComponentAudio>(type);
+				if (!sources) sources = static_cast<ComponentAudio*>(o->CreateComponent(type));
+				else sources->settings.push_back(Audio::Source());
+				id = sources->settings.back().at("instanceId");
+			}
+			else if (type == COLLIDERS)
 				id = ComponentColliders::Add(o, kind).instanceId;
 			else if (type == JOINTS)
 				id = ComponentJoints::Add(o, kind).instanceId;
@@ -491,6 +512,12 @@ namespace Inspector
 				{
 					if (type == SCRIPT)
 						project.ChangeScript(scene, id, Authoring::Change::Remove);
+					else if (type == AUDIO_SOURCE)
+					{
+						auto& entries = o->GetComponent<ComponentAudio>(type)->settings;
+						entries.erase(entries.size() - 1);
+						if (entries.empty()) o->DeleteComponent(type);
+					}
 					else if (type == COLLIDERS)
 						o->GetComponent<ComponentColliders>(type)->entries.pop_back();
 					else if (type == JOINTS)
@@ -515,6 +542,12 @@ namespace Inspector
 		{
 			if (playing) throw std::runtime_error("Use live field editing during Play.");
 			Replace(static_cast<ComponentScript*>(c)->entries, value);
+		}
+		else if (part.type == AUDIO_SOURCE && part.Entry())
+		{
+			auto* entry = static_cast<ComponentAudio*>(c)->Find(value.at("instanceId"));
+			if (!entry) throw std::runtime_error("Missing AudioSource");
+			*entry = value;
 		}
 		else if (part.type == COLLIDERS && part.Entry())
 			Replace(static_cast<ComponentColliders*>(c)->entries, value);
@@ -578,6 +611,12 @@ namespace Inspector
 			{
 				if (!part.Entry())
 					node->DeleteComponent(type);
+				else if (type == AUDIO_SOURCE)
+				{
+					auto& entries = static_cast<ComponentAudio*>(c)->settings.get_ref<Json::array_t&>();
+					std::erase_if(entries, [&](auto& e) { return e.at("instanceId") == id; });
+					if (entries.empty()) node->DeleteComponent(type);
+				}
 				else if (type == SCRIPT)
 					Check(project.ChangeScript(scene, id, Authoring::Change::Remove));
 				else
@@ -610,7 +649,7 @@ namespace Inspector
 	{
 		auto type = part.type;
 		auto id = part.Id(0);
-		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS);
+		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS || type == AUDIO_SOURCE);
 		auto item = [](const char* label, bool enabled, const char* why)
 		{
 			bool selected = ImGui::MenuItem(label, nullptr, false, enabled);
@@ -705,7 +744,7 @@ namespace Inspector
 	{
 		auto type = part.type;
 		auto id = part.Id(0);
-		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS);
+		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS || type == AUDIO_SOURCE);
 		auto& first = part.data.front();
 		bool all = parentMatch || Match(part.title, panel.filter);
 		if (!all)
@@ -865,7 +904,23 @@ namespace Inspector
 		else if (expanded)
 		{
 			ImGui::BeginDisabled(locked);
-			if (UI::IsType(type))
+			if (Audio::IsAudio(type))
+			{
+				auto data = part.Entry() ? first : first.at("Audio");
+				auto old = data;
+				AudioEditor::Fields(type, data, nodes.front());
+				if (data != old)
+				{
+					for (size_t i = 0; i < nodes.size(); ++i)
+					{
+						auto& dest = part.Entry() ? part.data[i] : part.data[i].at("Audio");
+						for (auto& [k, v] : data.items())
+							if (!old.contains(k) || v != old.at(k)) dest[k] = v;
+						Assign(part, i, part.data[i]);
+					}
+				}
+			}
+			else if (UI::IsType(type))
 				UIEditor::Fields(type, nodes);
 			else
 				Fields(part, all);

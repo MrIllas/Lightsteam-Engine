@@ -19,7 +19,6 @@ namespace Ember
 			"Use FixedJoint, HingeJoint, SliderJoint, DistanceJoint (with SpringFrequency for a spring) or BallJoint.";
 		constexpr std::string_view noCoroutines =
 			"There are no coroutines. Accumulate WorldTime.DeltaTime in WorldUpdate.";
-		constexpr std::string_view noAudio = "There is no audio API.";
 		constexpr std::string_view noAnimation = "There is no animation API. Animate the transform in Update.";
 		constexpr std::string_view noAxes =
 			"There are no input axes. Use Input.GetKey with keys such as Key.W.";
@@ -42,8 +41,6 @@ namespace Ember
 				{"CharacterJoint", otherJoints},
 				{"StartCoroutine", noCoroutines},
 				{"WaitForSeconds", noCoroutines},
-				{"AudioSource", noAudio},
-				{"AudioClip", noAudio},
 				{"Animator", noAnimation},
 				{"Animation", noAnimation},
 				{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
@@ -104,7 +101,8 @@ namespace Ember
 		"- Units are metres, kilograms, seconds and degrees. Y is up.\n"
 		"- For physics use a collider with a Rigidbody, driven in FixedUpdate. Writing its transform teleports it. "
 		"Override OnCollisionEnter(Collision) or OnTriggerEnter(Collider). Move players with CharacterController.Move.\n"
-		"- There is no coroutine, audio or animation API.\n"
+		"- Use AudioSource, AudioListener, MusicPlayer, AudioClip, AudioPlaylist and static Audio, Music and AudioMixer. "
+		"Use add_component then audio to assign clip or playlist by asset path. Verify audioPlaying, audioPlayCount and musicPlaying with silent Play. There is no coroutine or animation API.\n"
 		"- Use native Lightsteam.UI Canvas, RectTransform and UI components for game interfaces. Use Gizmos for debugging. "
 		"Use create_node kind ui with a preset, ui with node/component/properties, then inspect for bounds and clipping. "
 		"Use create_ui_prefab with node and an unused Assets/*.prefab path to save a reusable control. "

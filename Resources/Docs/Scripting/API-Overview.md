@@ -12,6 +12,15 @@ Every type of the C# API, by subject. Start a script with `using Lightsteam;`, a
 | [Transform](../API/Transform.md) | Position, rotation, scale and parents |
 | [PrimitiveType](../API/PrimitiveType.md) | Built-in shapes for `CreatePrimitive` |
 
+## Sound and music
+
+| Type | Purpose |
+| --- | --- |
+| [Audio](../API/Audio.md), [AudioClip](../API/Audio.md#audioclip), [AudioPlaylist](../API/Audio.md#audioplaylist) | Play effects and save level preferences |
+| [AudioSource](../API/AudioSource.md), [AudioListener](../API/AudioSource.md#audiolistener) | Attach emitters and position the listener |
+| [Music](../API/Music.md), [MusicPlayer](../API/Music.md#musicplayer) | Play tracks and playlists across scenes |
+| [AudioMixer](../API/AudioMixer.md), [AudioMixerGroup](../API/AudioMixer.md#audiomixergroup), [AudioEffect](../API/AudioMixer.md#audioeffect) | Control groups, processing and snapshots |
+
 ## Game UI
 
 These types are in the `Lightsteam.UI` namespace. [Build a game interface](../Editor/Game-UI.md) explains the editor side.

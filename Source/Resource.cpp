@@ -94,7 +94,7 @@ bool Resource::Load()
 	name = data.GetString("Name");
 	version = data.GetString("Version");
 	// Older projects stored documents as UNKNOWN. Keep the original UUID.
-	if (!IsEditorDocument(type)) type = (RESOURCE_TYPE)data.GetInt("Type");
+	if (!IsEditorDocument(type) && type != RESOURCE_TYPE::AUDIO_CLIP && type != RESOURCE_TYPE::AUDIO_PLAYLIST) type = (RESOURCE_TYPE)data.GetInt("Type");
 
 	LoadUnique(data);
 

@@ -1,4 +1,5 @@
 #define NOMINMAX
+#include "ModuleAudio.h"
 #include "ModuleEditor.h"
 #include "Application.h"
 #include "ModuleInput.h"
@@ -249,10 +250,38 @@ namespace
 		return result;
 	}
 
+	Json AudioAssets(const std::string& scene)
+	{
+		Json result = Json::object();
+		auto* files = FileSystemProperties::Instance();
+		auto& resources = ResourceProperties::Instance()->resources;
+		auto referenced = scene;
+		for (auto& [id, resource] : resources)
+		{
+			if (!resource || resource->GetType() != RESOURCE_TYPE::AUDIO_PLAYLIST || !scene.contains(id)) continue;
+			auto path = resource->GetAssetsFile();
+			if (path.empty() || !files->CanAIRead(path)) continue;
+			auto list = Audio::Json::parse(GameFiles::Read(Projects::FromUtf8(path)));
+			Audio::ValidatePlaylist(list);
+			referenced += list.dump();
+			result[id] = list;
+		}
+		for (auto& [id, resource] : resources)
+		{
+			auto* clip = dynamic_cast<ResourceAudioClip*>(resource);
+			if (!clip || !referenced.contains(id) || !files->CanAIRead(clip->GetAssetsFile())) continue;
+			auto info = Audio::ClipSettings();
+			for (auto key : {"seconds", "channels", "loopStart", "loopEnd"})
+				if (clip->settings.contains(key)) info[key] = clip->settings.at(key);
+			result[id] = info;
+		}
+		return result;
+	}
+
 	Json SimulationSettings(const GameConfig& game)
 	{
 		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
-			{"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
+			{"audio", game.audio}, {"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
 	}
 
 	Scripts::Json SimulationView(bool feedsOnly)
@@ -357,7 +386,7 @@ namespace
 		std::string scene;
 		Json settings;
 		std::string meshes;
-		Json cameraAssets;
+		Json cameraAssets, audioAssets;
 		bool play = false;
 		std::atomic_bool finished = false;
 		std::mutex mutex;
@@ -615,6 +644,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 					command["meshes"] = EmberPhysics::DescribeMeshes(scene.Authored());
 					worker->meshes = command.at("meshes").dump();
 					worker->cameraAssets = CameraAssets(worker->scene);
+					worker->audioAssets = AudioAssets(worker->scene);
 					worker->preview = std::make_unique<Ember::SimulationPreview>();
 					for (const auto& [assetId, entry] : worker->cameraAssets.items())
 					{
@@ -625,6 +655,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 						}
 					}
 					command["cameraAssets"] = worker->cameraAssets;
+					command["audioAssets"] = worker->audioAssets;
 					command["scene"] = data;
 					command["path"] = scene.Path(true);
 				}
@@ -656,7 +687,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		if (worker.play && !stale)
 		{
 			stale = worker.settings != SimulationSettings(projectSettings->settings.game) ||
-				worker.scene != Scripts::Snapshot(scene.Authored()).dump() || worker.cameraAssets != CameraAssets(worker.scene);
+				worker.scene != Scripts::Snapshot(scene.Authored()).dump() || worker.cameraAssets != CameraAssets(worker.scene) ||
+				worker.audioAssets != AudioAssets(worker.scene);
 			if (!stale && step.ChecksGameplay())
 			{
 				stale = worker.meshes != EmberPhysics::DescribeMeshes(scene.Authored()).dump();
@@ -735,11 +767,23 @@ int EmberWorkerMain()
 					app = std::make_unique<Application>(nullptr);
 					app->camera->Init();
 					app->scene->Init();
+					app->audio->Begin(PlayerAPI::GetSettings(), true);
 					EmberPhysics::LoadMeshes(request.at("meshes"));
 					for (auto& [id, entry] : request.at("cameraAssets").items())
 					{
 						auto type = entry.at("type").get<RESOURCE_TYPE>();
 						ResourceProperties::Instance()->resources[id] = new CameraAsset(id, type, entry.at("settings"));
+					}
+					for (auto& [id, entry] : request.at("audioAssets").items())
+					{
+						auto& resources = ResourceProperties::Instance()->resources;
+						if (entry.contains("tracks")) resources[id] = new ResourceAudioPlaylist(id, entry);
+						else
+						{
+							auto* clip = new ResourceAudioClip(id);
+							clip->settings = entry;
+							resources[id] = clip;
+						}
 					}
 					auto& objects = request.at("scene");
 					auto root = SceneFormat::Instantiate(objects, false);
@@ -793,7 +837,11 @@ int EmberWorkerMain()
 					{"worldPaused", WorldTime::Get().scale == 0}, {"droppedTime", WorldTime::Get().droppedTime},
 					{"messages", Scripts::messages}, {"scriptErrors", Scripts::ErrorCount()},
 					{"nodes", Scripts::Snapshot(SceneProperties::Instance()->root)}};
-				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root);
+				auto& audio = reply["audio"] = app->audio->Stats();
+				auto mixer = app->audio->Mixer();
+				for (auto& group : mixer.at("groups"))
+					audio["groups"][group.at("id").get<std::string>()] = group.at("volume");
+				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root, audio);
 				auto& render = reply["render"] = SimulationView(false);
 				render["updates"] = std::move(updates);
 				auto rows = reply.at("nodes");

@@ -14,7 +14,7 @@ Open the window options and drag **Zoom** all the way left for a list. Drag righ
 
 Use **Ctrl+click** or **Shift+click** for multiple items. Search ranks matches in paths, categories and tags. Use **Filter** to choose a format, change the sort order or show supported assets only. A warning triangle means the Library cannot import that format. You may still be able to preview it.
 
-Drag to orbit a model or pan an image. Scroll over the preview to zoom and double-click to reset. Audio and video playback depends on installed Windows codecs.
+Drag to orbit a model or pan an image. Scroll over the preview to zoom and double-click to reset. WAV, MP3, FLAC and Ogg Vorbis files have a read-only waveform with playback, seeking, looping and preview volume. Import them into the Library to edit [clip settings](Audio-Mixer.md#clips-and-loops). Other audio and video previews depend on installed Windows codecs.
 
 Vault loads thumbnails as you scroll and keeps recently viewed ones in memory. Switching away from the Vault tab, closing it or choosing **Back** stops playback and releases previews. Ember can still search the catalog. When you return, Vault reloads the preview for your selection and reuses thumbnails saved on disk.
 

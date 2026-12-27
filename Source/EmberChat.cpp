@@ -583,19 +583,31 @@ namespace Ember
 		else detail += std::format("\nCorrections used: {}/{}", request.corrections, limit);
 		Report(request.subagent ? "Subagent reply validation" : "Reply validation", detail,
 			(retry || resume) ? LOG_TYPE::ATTENTION : LOG_TYPE::ERRO);
+		if (!retry && !resume) return {};
+
+		// A correction can expose a second error in the same batch. Keep the last
+		// diagnostic without replaying the rejected calls or their arguments.
+		std::string guidance = reason;
+		if (request.expectsTool && !request.subagent)
+		{
+			if (!request.previousPlanError.empty() && request.previousPlanError != reason)
+			{
+				guidance += "\nKeep the earlier correction too. " + request.previousPlanError;
+			}
+			if (reason.size() <= 1024) request.previousPlanError = reason;
+		}
 		if (resume)
 		{
 			// Keep the verified results, attachments and request count. Manual Resume starts a new allowance.
 			request.resumingPlan = true;
-			request.feedback = "Resume from confirmed progress. The previous plan was rejected before execution. " + reason +
+			request.feedback = "Resume from confirmed progress. The previous plan was rejected before execution. " + guidance +
 				"\nMake a fresh plan for the remaining work. Use a smaller valid batch or inspect missing state first. "
 				"Preserve completed work and checklist evidence. Never repeat completed changes or denied operations. "
 				"If blocked, ask for the missing information or mark the objective blocked. Use the supplied tools.";
 			return Dispatch(chat, std::move(request));
 		}
-		if (!retry) return {};
 		++request.corrections;
-		request.feedback = "The previous reply was rejected before execution. " + reason +
+		request.feedback = "The previous reply was rejected before execution. " + guidance +
 			(request.subagent || request.tools.empty() ? "\nReturn a corrected plain text answer without tool calls." : "\nCorrect only the rejected reply. Use the supplied tool schemas. No actions in that reply ran. "
 																														"Preserve completed work and never retry denied actions. After editing a file save its new revision, "
 																														"then compile again. Read the current revision before editing. Keep verified checklist progress.");
@@ -834,6 +846,7 @@ namespace Ember
 		if (!ai.RequestsLeft(turn.requests)) return false;
 		turn.reviewed = true;
 		request.corrections = 0;
+		request.previousPlanError.clear();
 		request.feedback = "Before finishing, check your work once. " + review +
 			"\nFix problems with the supplied tools, or reply with the final answer. Your draft answer was:\n" + turn.messages.assistant;
 		turn.messages.assistant.clear();
@@ -893,6 +906,10 @@ namespace Ember
 					"Never repeat completed changes or denied operations.";
 			}
 			else request.feedback.clear();
+			if (!request.previousPlanError.empty())
+			{
+				request.feedback += "\nThe earlier plan did not run. Apply this correction with the selected tools. " + request.previousPlanError;
+			}
 			request.corrections = 0;
 			request.expectsTool = request.resumingPlan;
 			std::erase_if(request.context, [](const ContextItem& item)

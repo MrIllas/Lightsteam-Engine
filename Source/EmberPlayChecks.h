@@ -9,7 +9,7 @@ namespace Ember
 	{
 	public:
 		PlayChecks(GameObject* root, const Scripts::Json& checks);
-		Scripts::Json Evaluate(GameObject* root) const;
+		Scripts::Json Evaluate(GameObject* root, const Scripts::Json& audio = {}) const;
 
 	private:
 		const Scripts::Json& checks;

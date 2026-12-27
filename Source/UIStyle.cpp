@@ -111,7 +111,9 @@ namespace UI
 					result.variables[k] = v;
 					continue;
 				}
-				static const std::map<std::string, std::string> names = {{"background", "background"},
+				static const std::map<std::string, std::string> names = {{"sound-click", "soundClick"}, {"sound-hover", "soundHover"},
+					{"sound-select", "soundSelect"}, {"sound-change", "soundChange"}, {"sound-submit", "soundSubmit"},
+					{"background", "background"},
 																		 {"background-color", "background"},
 																		 {"color", "color"},
 																		 {"font-size", "fontSize"},
@@ -131,7 +133,7 @@ namespace UI
 																		 {"y", "y"}};
 				require(names.contains(k), "Unknown property " + k);
 				bool variable = v.starts_with("var(--") && v.ends_with(")");
-				if (!variable)
+				if (!variable && !k.starts_with("sound-"))
 				{
 					if (k == "color" || k == "background-color" || k == "background" || k == "border-color")
 					{
@@ -333,7 +335,7 @@ namespace UI
 						v = vars[v.substr(4, v.size() - 5)];
 					if (v.empty())
 						continue;
-					if (k == "color" || k == "background" || k == "borderColor")
+					if (k.starts_with("sound") || k == "color" || k == "background" || k == "borderColor")
 						result[k] = v;
 					else
 					{
@@ -375,7 +377,7 @@ namespace UI
 												   "radius", "border", "borderColor", "padding", "spacing",	 "fill"};
 		for (auto& [key, v] : patch.items())
 		{
-			if (!keys.contains(key))
+			if (!keys.contains(key) && !key.starts_with("sound"))
 				continue;
 			if (reset)
 				c.overrides.erase(key);

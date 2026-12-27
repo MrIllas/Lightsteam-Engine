@@ -1,3 +1,4 @@
+#include "ModuleAudio.h"
 #include "ComponentUI.h"
 #include "Globals.h"
 #include "Authoring.h"
@@ -70,6 +71,9 @@ namespace Authoring
 			if (name == "Lightsteam.Light") return LIGHT;
 			if (name.starts_with("Lightsteam.UI."))
 				return UI::Type(name.substr(14));
+			if (name == "Lightsteam.AudioSource") return AUDIO_SOURCE;
+			if (name == "Lightsteam.AudioListener") return AUDIO_LISTENER;
+			if (name == "Lightsteam.MusicPlayer") return MUSIC_PLAYER;
 			if (name == "Lightsteam.Camera") return CAMERA;
 			if (name == "Lightsteam.Rigidbody") return RIGIDBODY;
 			if (name == "Lightsteam.CharacterController") return CHARACTER_CONTROLLER;
@@ -83,6 +87,7 @@ namespace Authoring
 		// Colliders and joints are entries of one component that can repeat.
 		bool MatchesEntry(int component, const Json& entry, const std::string& type)
 		{
+			if (component == AUDIO_SOURCE) return type == "Lightsteam.AudioSource";
 			if (component != COLLIDERS && component != JOINTS) return false;
 			const char* base = component == COLLIDERS ? "Lightsteam.Collider" : "Lightsteam.Joint";
 			return type == base || type == "Lightsteam." + entry.value("shape", "");
@@ -96,7 +101,7 @@ namespace Authoring
 				const int kind = c.at("Type");
 				if (kind == type && kind != COLLIDERS && kind != JOINTS) return true;
 				if (kind == CHARACTER_CONTROLLER && name == "Lightsteam.Collider") return true;
-				if (kind == COLLIDERS || kind == JOINTS)
+				if (kind == COLLIDERS || kind == JOINTS || kind == AUDIO_SOURCE)
 				{
 					for (auto& entry : c.at("Entries"))
 					{
@@ -135,6 +140,8 @@ namespace Authoring
 		RESOURCE_TYPE ResourceType(const std::string& name)
 		{
 			static const std::map<std::string, RESOURCE_TYPE> types = {
+				{"Lightsteam.AudioClip", RESOURCE_TYPE::AUDIO_CLIP},
+				{"Lightsteam.AudioPlaylist", RESOURCE_TYPE::AUDIO_PLAYLIST},
 				{"Lightsteam.RenderTexture", RESOURCE_TYPE::RENDER_TEXTURE},
 				{"Lightsteam.Skybox", RESOURCE_TYPE::SKYBOX},
 				{"Lightsteam.Texture", RESOURCE_TYPE::TEXTURE},
@@ -244,7 +251,7 @@ namespace Authoring
 		for (auto& component : object.at("Components"))
 		{
 			const int kind = component.at("Type");
-			if (kind == COLLIDERS || kind == JOINTS)
+			if (kind == COLLIDERS || kind == JOINTS || kind == AUDIO_SOURCE)
 			{
 				for (auto& entry : component.at("Entries"))
 				{
@@ -580,8 +587,14 @@ namespace Authoring
 				break;
 			}
 			case Control::Stop: scene.Stop(); break;
-			case Control::Pause: GameTime::Pause(); break;
-			case Control::Resume: GameTime::Unpause(); break;
+			case Control::Pause:
+				GameTime::Pause();
+				scene.app->audio->Pause(true);
+				break;
+			case Control::Resume:
+				GameTime::Unpause();
+				scene.app->audio->Pause(false);
+				break;
 			case Control::Tick:
 				if (!GameTime::IsPaused()) return Error("LS403", "Pause before Tick");
 				scene.Step(1.f / 60, true);

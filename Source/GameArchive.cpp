@@ -78,14 +78,15 @@ void GameArchive::Add(const std::string& path, const std::string& bytes)
 	}
 	static const Zlib lib;
 	auto size = uint32_t(bytes.size());
-	auto length = lib.bound(size);
+	bool stream = path.starts_with("Audio/");
+	auto length = stream ? 0u : lib.bound(size);
 	std::string compressed(length, '\0');
-	if (lib.zip(compressed.data(), &length, bytes.data(), size, 6) != 0 || length < 6)
+	if (!stream && (lib.zip(compressed.data(), &length, bytes.data(), size, 6) != 0 || length < 6))
 	{
 		throw std::runtime_error("Compression failed for " + path);
 	}
 	// ZIP uses raw DEFLATE without zlib's two-byte header and four-byte Adler checksum.
-	bool deflate = length - 6 < size;
+	bool deflate = !stream && length - 6 < size;
 	Entry entry{path, Position(), lib.crc(0, bytes.data(), size), deflate ? uint32_t(length - 6) : size,
 		size, uint16_t(deflate ? 8 : 0)};
 	directory.push_back(entry);

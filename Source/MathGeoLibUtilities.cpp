@@ -5,6 +5,8 @@
 #include "MathGeoLib/include/Math/Quat.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <format>
 #include <stdexcept>
 
 namespace MathGeoLibUtilities
@@ -168,6 +170,42 @@ namespace MathGeoLibUtilities
 			return nullptr;
 		}
 
+		bool SupportedLength(size_t length)
+		{
+			return length == 2 || length == 3 || length == 4 || length == 12;
+		}
+
+		Json At(const Json& args)
+		{
+			if (args.size() != 2)
+			{
+				throw std::invalid_argument("At expects exactly two operands, e.g. {\"At\":[[10,20,30],0]}.");
+			}
+			const auto& values = args[0];
+			if (!values.is_array() || !SupportedLength(values.size()))
+			{
+				const auto received = values.is_array() ? std::format("array of length {}", values.size()) : values.type_name();
+				throw std::invalid_argument("At received " + received +
+					". Use a flat numeric array of 2, 3, 4 or 12 finite numbers. For other lists use if/set or separate commands.");
+			}
+			if (!IsNumericArray(values))
+			{
+				throw std::invalid_argument("At requires a flat numeric array with finite values. For strings or nested arrays use if/set or separate commands.");
+			}
+			const auto& index = args[1];
+			if (!index.is_number())
+			{
+				throw std::invalid_argument(std::format("At received a {} index. Use an integer in 0..{}.", index.type_name(), values.size() - 1));
+			}
+			const double number = index;
+			if (!(number >= 0 && number < values.size()) || std::trunc(number) != number)
+			{
+				throw std::invalid_argument(std::format("At index {} is invalid for length {}. Use a zero-based integer in 0..{} or adjust the loop count.",
+					number, values.size(), values.size() - 1));
+			}
+			return values[size_t(number)];
+		}
+
 		Json Spatial(std::string_view op, const Json& args)
 		{
 			const auto& first = args[0];
@@ -197,16 +235,6 @@ namespace MathGeoLibUtilities
 				if (op == "slerp") return Pack(Rotation(first).Slerp(Rotation(second), Fraction(args[2])));
 				if (op == "lerp") return Pack(Vector(first).Lerp(Vector(second), Fraction(args[2])));
 				return nullptr;
-			}
-			if (op == "at")
-			{
-				if (!second.is_number()) throw std::invalid_argument("Expected a numeric component index.");
-				const double index = second;
-				if (!IsNumericArray(first) || !(index >= 0 && index < first.size()) || index != size_t(index))
-				{
-					throw std::invalid_argument("Expected an in-range zero-based component index.");
-				}
-				return first[size_t(index)];
 			}
 			if (op == "rotateaxisangle") return Pack(math::Quat::RotateAxisAngle(Direction(Vector(first)), Number(second)));
 			if (op == "quatmul") return Pack(Rotation(first) * Rotation(second));
@@ -250,7 +278,7 @@ namespace MathGeoLibUtilities
 
 	bool IsNumericArray(const Json& value)
 	{
-		if (!value.is_array() || (value.size() != 2 && value.size() != 3 && value.size() != 4 && value.size() != 12)) return false;
+		if (!value.is_array() || !SupportedLength(value.size())) return false;
 		return std::ranges::all_of(value, [](const Json& item)
 		{
 			return item.is_number() && math::IsFinite(item.get<float>());
@@ -259,7 +287,7 @@ namespace MathGeoLibUtilities
 
 	Json Evaluate(std::string_view operation, const Json& operands)
 	{
-		if (!operands.is_array() || operands.size() > 3 || operation.size() > 32)
+		if (!operands.is_array() || operation.size() > 32)
 		{
 			throw std::invalid_argument("Expected a MathGeoLib operation and up to three operands.");
 		}
@@ -268,6 +296,8 @@ namespace MathGeoLibUtilities
 		{
 			ch = char(std::tolower(static_cast<unsigned char>(ch)));
 		}
+		if (op == "at") return At(operands);
+		if (operands.size() > 3) throw std::invalid_argument("Expected up to three MathGeoLib operands.");
 		const bool spatial = std::ranges::any_of(operands, [](const Json& item) { return item.is_array(); });
 		Json result = spatial ? Spatial(op, operands) : Scalar(op, operands);
 		if (result.is_null()) throw std::invalid_argument("Unknown MathGeoLib operation or invalid arguments for " + op + ".");

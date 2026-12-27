@@ -71,6 +71,8 @@ namespace RuntimeObjects
 			if (name == "Transform") return TRANSFORM;
 			if (name == "MeshRenderer") return MESH_RENDERER;
 			if (name == "Light") return LIGHT;
+			if (name == "AudioListener") return AUDIO_LISTENER;
+			if (name == "MusicPlayer") return MUSIC_PLAYER;
 			if (name == "Camera") return CAMERA;
 			if (name == "Rigidbody") return RIGIDBODY;
 			if (name == "CharacterController") return CHARACTER_CONTROLLER;

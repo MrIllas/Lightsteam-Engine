@@ -155,6 +155,7 @@ public sealed partial class GameObject
 			components.AddRange(GetComponents<Behaviour>());
 			components.AddRange(Entries.All(this, typeof(Collider)));
 			components.AddRange(Entries.All(this, typeof(Joint)));
+			components.AddRange(Entries.All(this, typeof(AudioSource)));
 			return components.Cast<T>().ToArray();
 		}
 		if (Entries.Contains(typeof(T)))
@@ -166,6 +167,7 @@ public sealed partial class GameObject
 		return Resolve(typeof(T)) is T c ? [c] : [];
 	}
 	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light), typeof(Rigidbody),
+		typeof(AudioListener), typeof(MusicPlayer),
 		typeof(UI.Canvas),
 		typeof(UI.CanvasScaler),
 		typeof(UI.RectTransform),
@@ -288,7 +290,7 @@ public partial class Resource
 	public static bool operator ==(Resource a, Resource b) => a is null ? b is null : a.Equals(b);
 	public static bool operator !=(Resource a, Resource b) => !(a == b);
 	public static Resource Find(string id) => FromType(id, (int)Call("resource", id));
-	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id), 11 => new Prefab(id), 12 => new Skybox(id), 13 => new RenderTexture(id), _ => new Resource(id) };
+	internal static Resource FromType(string id, int type) => type switch { -1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id), 11 => new Prefab(id), 12 => new Skybox(id), 13 => new RenderTexture(id), 19 => new AudioClip(id), 20 => new AudioPlaylist(id), _ => new Resource(id) };
 }
 public sealed class Mesh : Resource
 {

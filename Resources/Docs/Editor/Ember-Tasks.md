@@ -13,7 +13,9 @@ Ask for a result with several parts, such as a player controller with jumping, t
 - When a step fails, Ember keeps a reminder of the work that was skipped. It checks the current state and permissions before submitting a replacement plan. It never automatically runs the old queue.
 - You can ask a status question during a task. After answering, Ember returns to the checklist. If it needs your input, it can pause to ask.
 
-Ember checks all steps of a plan before it runs the first one. An invalid plan changes nothing.
+Ember checks the plan before it runs the first step. If validation fails, none of that reply's
+actions run. Earlier completed work stays in place. During automatic correction, Ember can
+keep the previous error in view when fixing one mistake reveals another.
 
 ## Working alongside Ember
 
@@ -89,11 +91,18 @@ This procedure moves 100 existing cubes, `Cube_0` to `Cube_99`, into a ring with
 | Powers | `Sqrt`, `Pow`, `Exp`, `Log(base,x)`, `Ln`, `Log2`, `Log10` |
 | Angles | `Sin`, `Cos`, `Tan`, `Asin`, `Acos`, `Atan`, `Atan2(y,x)`, `Sinh`, `Cosh`, `Tanh`, `SinCos(angle)`, `DegToRad`, `RadToDeg` |
 | Blending | `Lerp(a,b,t)`, `InvLerp(a,b,x)`, `Step(edge,x)`, `SmoothStep(low,high,x)`, `Clamp(x,low,high)`, `Clamp01(x)` |
-| Vectors `[x,y,z]` | `Length`, `LengthSq`, `Normalize`, `Dot`, `Cross`, `Distance`, `DistanceSq`, `AngleBetween`, `ProjectTo`, `Reflect`, `At(array,index)` |
+| Numeric arrays | `At(array,index)` |
+| Vectors `[x,y,z]` | `Length`, `LengthSq`, `Normalize`, `Dot`, `Cross`, `Distance`, `DistanceSq`, `AngleBetween`, `ProjectTo`, `Reflect` |
 | Quaternions `[x,y,z,w]` | `FromEulerXYZ(vector)`, `RotateAxisAngle(axis,angle)`, `RotateFromTo(a,b)`, `Rotate(q,v)`, `QuatMul(a,b)`, `QuatInverse(q)`, `Slerp(a,b,t)`, `ToEulerXYZ(q)` |
 | Transforms, 12 numbers by rows | `FromTRS(position,quaternion,scale)`, `MatMul(a,b)`, `Inverse(m)`, `TransformPos(m,v)`, `TransformDir(m,v)` |
 
-An unknown function, a wrong size, a division by zero or a result that is not a finite number stops the procedure before it changes anything.
+`At` and array variables accept flat arrays of 2, 3, 4 or 12 finite numbers. The index must be
+an integer from 0 to the array length minus one. For three lanes, `{"At":[[-4,0,4],"$i"]}`
+works for `i` from 0 to 2. To repeat the lanes, use `{"At":[[-4,0,4],{"%":["$i",3]}]}`.
+For strings, nested lists or other lengths, use `if` and `set` or separate commands.
+
+An invalid expression stops the plan before it changes anything. For an out-of-range index,
+Ember gets the failing step, loop iteration, index and allowed range.
 
 ## Skills and references
 
@@ -122,3 +131,12 @@ For research, Ember can start helpers that use the same model. They see only the
 Each one counts as a request. Up to three run at once. Change this under **Configuration > Ember > Skills**.
 
 [Ember](Ember.md) · [Ember permissions and privacy](Ember-Permissions.md) · [History](History.md#ember-tasks)
+
+## Checking sound and music
+
+The `audio` command reads settings when you omit `properties`. Use the returned names when
+editing. For example, `{"playOnAwake":false}` in `properties` disables automatic playback on
+an AudioSource or MusicPlayer. If a node has several sources, pass the desired `instanceId`
+as `instance`. Both `instanceId` and `shape` are read-only.
+
+Ember can assign imported clips to components, create playlists and edit project mixer settings with the corresponding permissions. Background Play uses a silent simulation of referenced clip metadata. Use `audioPlaying`, `audioPlayCount`, `audioTime` or `audioVolume` with a node ID. `musicPlaying` checks the session player. A passing check confirms playback logic. Listen in editor Play to judge the mix, clipping and spatial placement.

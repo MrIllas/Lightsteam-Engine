@@ -112,10 +112,10 @@ public sealed partial class MeshRenderer
 internal static class Entries
 {
 	static readonly Type[] types = [typeof(BoxCollider), typeof(SphereCollider), typeof(CapsuleCollider), typeof(MeshCollider), typeof(CharacterController),
-		typeof(FixedJoint), typeof(HingeJoint), typeof(SliderJoint), typeof(DistanceJoint), typeof(BallJoint)];
+		typeof(FixedJoint), typeof(HingeJoint), typeof(SliderJoint), typeof(DistanceJoint), typeof(BallJoint), typeof(AudioSource)];
 
-	static string Operation(Type type) => typeof(Joint).IsAssignableFrom(type) ? "joint" : "collider";
-	internal static bool Contains(Type type) => typeof(Collider).IsAssignableFrom(type) || typeof(Joint).IsAssignableFrom(type);
+	static string Operation(Type type) => type == typeof(AudioSource) ? "audioSource" : typeof(Joint).IsAssignableFrom(type) ? "joint" : "collider";
+	internal static bool Contains(Type type) => type == typeof(AudioSource) || typeof(Collider).IsAssignableFrom(type) || typeof(Joint).IsAssignableFrom(type);
 
 	internal static Component Create(string owner, string shape, string id)
 	{
@@ -131,7 +131,7 @@ internal static class Entries
 	internal static Component[] All(GameObject owner, Type type) =>
 		Call(Operation(type) + "s", owner.Id).AsArray().Select(Bind).Where(type.IsInstanceOfType).ToArray();
 	internal static Component Find(Type type, string id) =>
-		string.IsNullOrEmpty(id) ? null : Bind(Call(typeof(Joint).IsAssignableFrom(type) ? "findJoint" : "findCollider", "", id));
+		string.IsNullOrEmpty(id) ? null : Bind(Call(type == typeof(AudioSource) ? "findAudioSource" : typeof(Joint).IsAssignableFrom(type) ? "findJoint" : "findCollider", "", id));
 	internal static void Remove(Component c) => Call(Operation(c.GetType()), c.owner.Id, c.token, "remove");
 	internal static bool IsAlive(Component c) => c.token != null && Call(Operation(c.GetType()) + "Enabled", c.owner.Id, c.token) != null;
 

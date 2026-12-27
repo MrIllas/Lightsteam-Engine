@@ -274,7 +274,7 @@ namespace AssetVault
 		if (is(" .mat .material .mtl .skybox .uitheme .lssui ")) return "Materials";
 		if (is(" .rendertexture ")) return "Textures";
 		if (is(" .lss .shader .hlsl .glsl .vert .frag .spv .compute ")) return "Shaders";
-		if (is(" .mp3 .wav .ogg .m4a .flac .aac .aiff .opus .mid .wma ")) return "Audio";
+		if (is(" .playlist .mp3 .wav .ogg .m4a .flac .aac .aiff .opus .mid .wma ")) return "Audio";
 		if (is(" .mp4 .webm .mov .avi .mkv .wmv .mpeg ")) return "Videos";
 		if (is(" .ttf .otf .woff .woff2 ")) return "Fonts";
 		if (is(" .cs .cpp .py .js .lua .ts .h .c .hpp .ps1 ")) return "Scripts";

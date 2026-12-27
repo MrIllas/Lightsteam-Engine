@@ -1,3 +1,4 @@
+#include "AudioEditor.h"
 #include "WindowConfiguration.h"
 
 #include "Application.h"
@@ -110,6 +111,7 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 																																																																																																																																																																																													   },
 																																																																																																																																																																																														  "keyboard"}},
 																																																																																																																																														  diagnostics},
+		{"Audio", {{"Playback", [] { AudioEditor::Diagnostics(); }, "audio streaming voices mixer underruns", true}}, diagnostics},
 		{"Hardware", {{"CPU cores", [this] { ImGui::Text("%llu", cpuCount); }}, {"System RAM", [this] { ImGui::Text("%.1f GB", ram / 1000.0); }}, {"Cache", [this] { ImGui::Text("%llu bytes", cache); }}, {"CPU capabilities", [this] { ImGui::TextWrapped("%s", strCaps.c_str()); }}, {"Vulkan", [] { ImGui::TextUnformatted(Graphics::ApiVersion().c_str()); }}, {"GPU", [] { ImGui::TextWrapped("%s", Graphics::DeviceName().c_str()); }}, {"VRAM budget", [this] { ImGui::Text("%llu MB", vRamBudget >> 20); }}, {"VRAM usage", [this] { ImGui::Text("%llu MB", vRamCurrentUsage >> 20); }}, {"VRAM available", [this] { ImGui::Text("%llu MB", vRamAvailable >> 20); }}, {"VRAM reserved", [this] { ImGui::Text("%llu MB", vRamReserve >> 20); }}}, diagnostics}, {"Active Resources", {{"Resources", [this] { DrawResources(); }, "references ID project file total", true}}, diagnostics}};
 }
 

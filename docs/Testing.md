@@ -103,3 +103,11 @@ msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug
 | Ember, the manual | `EmberTests`, `--ember-test`, `--ember-trial-test` |
 
 [Building](Building.md) · [Rendering](Vulkan.md)
+
+## Audio
+
+Run the built editor with `--audio-test`. It generates a temporary signal, measures actual stereo samples and exercises effects, attenuation, voice limits, time scaling, snapshots and streaming from both archive layouts without opening a device. Optionally point `LIGHTSTEAM_AUDIO_FIXTURES` at a folder with non-silent one-second `signal.wav`, `signal.mp3`, `signal.ogg` (Vorbis) and `signal.flac` files. Set `LIGHTSTEAM_AUDIO_DEVICE_TEST=1` to check async decoding, the muted device callback and a reconnect with a real output device.
+
+Run `--audio-benchmark` in Release for warm offline callback timings at 32, 64, 128 and 256 voices. Each row samples 300 stereo buffers of 512 frames at 48 kHz. Compare the 99th percentile with 10.67 ms. The timing excludes source updates, device latency, asset loading and rendering.
+
+`--api-test` exercises the managed bindings in Play and both exported layouts. `--ember-test` covers editor actions and silent playback checks. `--vault-test` verifies WAV import.

@@ -26,6 +26,7 @@ class Window;
 class WindowAIChat;
 class WindowDocs;
 class WindowVault;
+class WindowAudioMixer;
 class ProjectHistory;
 class WindowCodeEditor;
 class WindowProjectSettings;
@@ -67,6 +68,7 @@ class ModuleEditor : public Module
 	std::unordered_map<int, Perspective> perspectives;
 	friend void EmberEditorTest(Application&, int);
 	friend void VaultEditorTest(Application&, int);
+	friend void InspectorTest(Application&, int);
 	friend void EmberTrialTest(Application&, int);
 	friend class Ember::TrialHost;
 	void ConnectEmber();
@@ -108,6 +110,7 @@ private:
 	WindowAIChat* ember = nullptr;
 	WindowDocs* docs = nullptr;
 	WindowVault* vaultWindow = nullptr;
+	WindowAudioMixer* audioMixer = nullptr;
 	ProjectHistory* history = nullptr;
 
 	void MainMenuBar();

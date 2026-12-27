@@ -11,6 +11,7 @@ class ComponentUI final : public Component
 public:
 	ComponentUI(GameObject* node, CO_TYPE kind, std::string id);
 	nlohmann::ordered_json properties;
+	nlohmann::ordered_json sounds = nlohmann::ordered_json::object();
 	nlohmann::ordered_json overrides = nlohmann::ordered_json::object();
 	std::optional<std::array<float, 6>> pointerRay;
 	int pooledIndex = -1;

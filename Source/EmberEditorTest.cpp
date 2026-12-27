@@ -340,6 +340,74 @@ namespace
 			seen.size(), all.size(), bytes(catalogue), bytes(PlanTool({"scene"})), bytes(full));
 	}
 
+	void TestEmberPlanCorrections()
+	{
+		using namespace Ember;
+		const ToolGroups groups = {"scene", "procedure"};
+		const auto description = PlanTool(groups).description;
+		if (!description.contains("2, 3, 4 or 12") || !description.contains("playOnAwake"))
+		{
+			throw std::runtime_error("Missing At or audio restrictions in the model's tools");
+		}
+
+		Plan plan;
+		auto submit = [&](const Json& step)
+		{
+			const Json create = {{"action", "create_node"}, {"args", {{"name", "Car"}}}};
+			const Json batch = {{"steps", Json::array({create, step})}, {"windows", Json::array()}, {"follow_up", true}};
+			AppendPlan(plan, {{"", "engine_plan", batch}}, &groups);
+		};
+		auto reject = [&](const Json& step, std::initializer_list<std::string_view> expected)
+		{
+			try
+			{
+				submit(step);
+				throw std::runtime_error("Accepted an invalid editor plan");
+			}
+			catch (const InvalidReply& issue)
+			{
+				const std::string_view message = issue.what();
+				if (!plan.steps.empty() || plan.required || plan.followUp || !message.contains("steps[1]")) throw;
+				for (auto part : expected)
+				{
+					if (!message.contains(part)) throw;
+				}
+			}
+		};
+
+		auto procedure = Json::parse(R"({"action":"procedure","args":{"steps":[
+			{"for":"i","count":4,"steps":[
+				{"action":"transform","args":{"node":"Car","position":[{"At":[[-4,0,4],"$i"]},0,0]}}
+			]}
+		]}})");
+		reject(procedure, {"steps[0]", "i=3", "position", "At", "index 3", "0..2"});
+		auto& lookup = procedure["args"]["steps"][0]["steps"][0]["args"]["position"][0]["At"];
+		lookup = Json::array({{1, 2, 3, 4, 5}, 0});
+		reject(procedure, {"At", "length 5", "2, 3, 4 or 12", "if"});
+		lookup = Json::array({{"red", "blue"}, 0});
+		reject(procedure, {"At", "numeric", "if"});
+		lookup = Json::array({{1, 2}, 0.5});
+		reject(procedure, {"At", "integer", "0.5", "0..1"});
+		lookup = Json::array({{1, 2}, -1});
+		reject(procedure, {"At", "index -1", "0..1"});
+
+		auto audio = Json::parse(R"({"action":"audio","args":{"node":"Car","component":"AudioSource","properties":{"playOnStart":false}}})");
+		reject(audio, {"playOnStart", "playOnAwake"});
+		audio["args"]["properties"] = {{"playOnAwake", 1}};
+		reject(audio, {"playOnAwake", "boolean"});
+		audio["args"]["properties"] = {{"playlist", "Assets/Score.playlist"}};
+		reject(audio, {"playlist", "AudioSource", "clip"});
+
+		lookup = Json::array({{-4, 0, 4}, {{"%", {"$i", 3}}}});
+		submit(procedure);
+		const auto& moves = plan.steps.back().operations;
+		if (moves.size() != 4 || moves[2].args.at("position")[0] != 4 || moves[3].args.at("position")[0] != -4)
+		{
+			throw std::runtime_error("Corrected At lookup did not compile as expected");
+		}
+		puts("PASS Ember procedure and audio correction guidance and atomic rejection");
+	}
+
 	void TestEmberProcedure(Application& app, Ember::Executor& api)
 	{
 		using namespace Ember;
@@ -1034,6 +1102,7 @@ void EmberEditorTest(Application& app, int frame)
 	TestClaudeCode(app);
 	TestEmberRecovery();
 	TestEmberDiscovery();
+	TestEmberPlanCorrections();
 	TestEmberProcedure(app, commands);
 	auto command = [&](std::string action, J args)
 	{
@@ -1101,7 +1170,7 @@ void EmberEditorTest(Application& app, int frame)
 	check(userSelection == SceneProperties::Instance()->GetSelectedGO() &&
 			CameraProperties::Instance()->editorCamera.frustum.pos.Equals(position),
 		"Ember changed selection or camera");
-	for (const std::string type : {"Input", "Physics", "MeshRenderer", "Light", "Gizmos"})
+	for (const std::string type : {"Input", "Physics", "MeshRenderer", "Light", "Gizmos", "AudioSource", "Music", "AudioMixer"})
 	{
 		const auto result = run("code_api", {{"search", type}});
 		check(result.size() == 1 && result.front().at("type") == "Lightsteam." + type &&
@@ -1377,6 +1446,17 @@ void EmberEditorTest(Application& app, int frame)
 	auto feed = run("camera_asset", {{"path", feedPath}, {"properties", {{"interval", 4}, {"updateMode", 1}}}});
 	check(feed.at("width") == 512 && feed.at("interval") == 4, "Render texture import or update failed");
 	auto monitor = run("create_node", {{"name", "Security camera"}, {"kind", "camera"}}).at("id");
+	check(!run("audio", {{"node", monitor}, {"component", "AudioListener"}}).at("overrideCamera").get<bool>(), "Default listener");
+	auto sourceId = run("add_component", {{"node", monitor}, {"component", "AudioSource"}}).at("instanceId");
+	run("add_component", {{"node", monitor}, {"component", "AudioSource"}});
+	check(refuses("audio", {{"node", monitor}, {"component", "AudioSource"}}), "Ambiguous source edit");
+	run("audio", {{"node", monitor}, {"component", "AudioSource"}, {"instance", sourceId},
+		{"properties", {{"clip", "Assets/Signal.wav"}, {"playOnAwake", true}, {"loop", true}, {"timeMode", "Game"}}}});
+	run("create_playlist", {{"path", "Assets/Score.playlist"}, {"properties",
+		{{"tracks", J::array({{{"clip", "Assets/Signal.wav"}, {"fade", 0}, {"volume", .5}}})}}}});
+	run("add_component", {{"node", monitor}, {"component", "MusicPlayer"}});
+	run("audio", {{"node", monitor}, {"component", "MusicPlayer"}, {"properties", {{"playlist", "Assets/Score.playlist"}}}});
+
 	auto lens = run("camera", {{"node", monitor}, {"targetTexture", feedPath}, {"renderMode", 2},
 		{"projection", 1}, {"skybox", "Assets/Sunset.skybox"}, {"viewport", {0, 0, .5, 1}}});
 	check(lens.at("targetTexture") != "" && lens.at("projection") == 1 && lens.at("skybox") != "" &&
@@ -1397,7 +1477,14 @@ void EmberEditorTest(Application& app, int frame)
 		check(Graphics::ReadCenter(live) == 0xff0000ff, "Missing live camera image");
 
 		run("camera", {{"node", monitor}, {"cullingMask", 0}, {"viewport", {0, 0, 1, 1}}, {"background", {0, 1, 0, 1}}});
-		simulate("play", {{"frames", 3}});
+		auto audioChecks = J::array({
+			{{"node", monitor}, {"property", "audioPlaying"}, {"expected", true}},
+			{{"node", monitor}, {"property", "audioPlayCount"}, {"min", 2}},
+			{{"node", monitor}, {"property", "audioTime"}, {"min", .01}},
+			{{"node", monitor}, {"property", "musicPlaying"}, {"expected", true}}});
+		auto audioResult = simulate("play", {{"frames", 3}, {"checks", audioChecks}});
+		check(audioResult.at("verification").at("status") == "passed" && audioResult.at("audio").at("device") == "Silent",
+			"Silent audio playback and music check failed");
 		auto* preview = commands.simulation(91);
 		check(preview, "Missing feedback preview");
 		auto capture = [&](int passes)
@@ -1434,7 +1521,7 @@ void EmberEditorTest(Application& app, int frame)
 		puts("PASS Isolated feed cadence, repeated capture, live image isolation and Stop");
 	}
 	check(!refuses("delete_node", {{"node", monitor}}), "Could not remove the test camera");
-	puts("PASS Ember camera, projection, skybox and Render Texture material");
+	puts("PASS Ember camera, projection, skybox, Render Texture, audio components and silent playlist checks");
 	const auto group = run("create_node", {{"name", "Logic group"}, {"kind", "empty"}});
 	const auto pivot = run("create_node", {{"name", "Pivot"}, {"kind", "spatial"}, {"parent", group.at("id")}});
 	check(group.at("hasTransform") == false && pivot.at("hasTransform") == true, "Incorrect node presets");
@@ -1859,6 +1946,9 @@ void EmberEditorTest(Application& app, int frame)
 	check(manual.Resolve("Editor/Game.md", "../API/Input.md#getkeydown") == hits.front().target,
 		"Broken Docs link");
 	check(manual.Help("Code Editor", "GetKeyDown") == hits.front().target &&
+			manual.Help("Audio Mixer") == "Editor/Audio-Mixer.md" &&
+			manual.Help("Code Editor", "Music.Play") == "API/Music.md#play" &&
+			manual.Help("Code Editor", "AudioSource.PlayOneShot") == "API/AudioSource.md#playoneshot" &&
 			manual.Help("Inspector") == "Editor/Inspector.md",
 		"Context help failed");
 	std::vector<std::string> sources;

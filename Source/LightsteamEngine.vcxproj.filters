@@ -880,4 +880,30 @@
       <UniqueIdentifier>{d49afbcc-96b7-4006-9f89-11425c520f0c}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
+  <ItemGroup>
+    <Filter Include="Header\Audio">
+      <UniqueIdentifier>{bcb68777-8bc4-4099-94b7-f4a43a7f55e4}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Audio">
+      <UniqueIdentifier>{e31984e7-04a4-4f36-bcc3-c5e85fd1248a}</UniqueIdentifier>
+    </Filter>
+    <ClCompile Include="AudioAssets.cpp">
+      <Filter>Source\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioEditor.cpp">
+      <Filter>Source\Audio</Filter>
+    </ClCompile>
+    <ClCompile Include="AudioTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowAudioMixer.cpp">
+      <Filter>Source\Audio</Filter>
+    </ClCompile>
+    <ClInclude Include="AudioEditor.h">
+      <Filter>Header\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="AudioTest.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
+  </ItemGroup>
 </Project>

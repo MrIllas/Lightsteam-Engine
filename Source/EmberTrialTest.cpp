@@ -254,6 +254,35 @@ namespace
 	{
 		const auto conversation = posted.at("messages").dump();
 		const auto last = posted.at("messages").back().at("content").get<std::string>();
+		if (last.contains("Plan correction probe"))
+		{
+			const std::lock_guard lock(seen.mutex);
+			const int attempt = ++seen.requests["plan-correction"];
+			if (attempt == 4) return Say("Corrected.");
+			if (attempt > 4) return Json{{"status", 503}};
+			auto reply = Json::parse(R"([
+				{"action":"create_node","args":{"name":"Correction car","kind":"spatial"}},
+				{"action":"add_component","args":{"node":"Correction car","component":"AudioSource"}},
+				{"action":"audio","args":{"node":"Correction car","component":"AudioSource","properties":{"playOnAwake":false}}},
+				{"action":"procedure","args":{"steps":[
+					{"for":"i","count":3,"steps":[
+						{"action":"transform","args":{"node":"Correction car","position":[{"At":[[-4,0,4],"$i"]},0,0]}}
+					]}
+				]}}
+			])");
+			if (attempt == 1) reply[2]["args"]["properties"] = {{"playOnStart", false}};
+			if (attempt == 2)
+			{
+				if (!conversation.contains("playOnStart") || !conversation.contains("playOnAwake")) return Say("Missing audio correction.");
+				reply[3]["args"]["steps"][0]["count"] = 4;
+			}
+			if (attempt == 3 && (!conversation.contains("At index 3") || !conversation.contains("0..2") ||
+				!conversation.contains("i=3") || !conversation.contains("playOnStart")))
+			{
+				return Say("Missing plan correction.");
+			}
+			return Act(reply);
+		}
 		if (last.contains("Well recovery probe"))
 		{
 			const std::lock_guard lock(seen.mutex);
@@ -902,6 +931,13 @@ namespace
 		Check(inspection.error.empty() && inspection.requests == 9 && inspection.steps.size() == 3 && inspection.answer == "Inspection complete.",
 			("Checklist or repeated reads stopped early: " + inspection.error + " " + inspection.answer).c_str());
 		puts("PASS Ember checklist continuation, repeated inspections and project instructions");
+		probe.task = {"plan-correction", "Plan correction", "Plan correction probe", Ember::TrialSource::Typed};
+		probe.harness.toolGroups = {"scene", "procedure"};
+		const auto corrected = runner.Run(probe, {});
+		Check(corrected.error.empty() && corrected.requests == 4 && corrected.answer == "Corrected." &&
+			corrected.steps.size() == 4 && corrected.failures.empty() && corrected.sceneChanges.contains("Created Correction car"),
+			("Failed to correct audio and At in one batch: " + corrected.error + " " + corrected.steps.dump()).substr(0, 1800).c_str());
+		puts("PASS Ember retries invalid audio and At with the failed loop iteration and previous correction");
 		std::vector<Ember::TrialRequest> requests{ChatRequest(scene), ChatRequest(scene), ChatRequest(scene)};
 		requests[1].task.request = "Fail please.";
 		requests[1].task.selectedObject.clear();

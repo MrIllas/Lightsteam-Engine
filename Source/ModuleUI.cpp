@@ -1,3 +1,4 @@
+#include "ModuleAudio.h"
 #include "ModuleUI.h"
 #include "Application.h"
 #include "GameObject.h"
@@ -183,6 +184,12 @@ Json ModuleUI::ResolveStyle(UI::Canvas& canvas, GameObject* node, const std::str
 	{
 		styles.Animate(node, style, state, 0);
 		return style;
+	}
+	for (auto key : {"soundClick", "soundHover", "soundSelect", "soundChange", "soundSubmit"})
+	{
+		auto cue = control->properties.value(key, "");
+		if (cue.empty() && !control->overrides.contains(key)) cue = style.value(key, "");
+		control->sounds[key] = cue;
 	}
 	const auto tint = control->properties.value(state, "");
 	if (!style.contains("background") && !tint.empty())
@@ -671,6 +678,12 @@ void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 {
 	if (!node || events.size() > 1024)
 		return;
+	if (auto* control = Control(node); control && !GameTime::IsStopped())
+	{
+		if (event == "OnSelect") app->audio->Cue(control->sounds.value("soundSelect", ""), "UI");
+		if (event == "OnPointerEnter") app->audio->Cue(control->sounds.value("soundHover", ""), "UI");
+		if (event == "OnValueChanged") app->audio->Cue(control->sounds.value("soundChange", ""), "UI");
+	}
 	Json route = Json::array();
 	for (auto* n = node; n; n = n->parent)
 	{
@@ -1220,6 +1233,14 @@ void ModuleUI::RunAction(const std::string& id, const std::string& event, const 
 	}
 	else if (event == "OnClick")
 	{
+		auto* control = Control(node);
+		if (control)
+		{
+			auto clip = control->sounds.value("soundClick", "");
+			if (value.is_object() && value.value("submit", false) && !control->sounds.value("soundSubmit", "").empty())
+				clip = control->sounds.at("soundSubmit");
+			app->audio->Cue(clip, "UI");
+		}
 		Activate(node);
 	}
 	else if (event == "OnScroll")
@@ -1228,7 +1249,7 @@ void ModuleUI::RunAction(const std::string& id, const std::string& event, const 
 	}
 	else if (event == "OnSubmit" && !Part(node, UI_INPUTFIELD))
 	{
-		Fire(node, "OnClick");
+		Fire(node, "OnClick", {{"submit", true}});
 	}
 	else if (event == "OnCancel" && focus == id)
 	{

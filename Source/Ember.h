@@ -169,6 +169,7 @@ namespace Ember
 		std::optional<ImageOptions> image;
 		int number = 0, limit = 0, corrections = 0;
 		std::string feedback;
+		std::string previousPlanError;
 		std::string automaticEffort;
 		std::string effortProfile, effortEndpoint, effortModel, sentEffort;
 		bool omitEffort = false;

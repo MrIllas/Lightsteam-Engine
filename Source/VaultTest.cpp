@@ -1,3 +1,5 @@
+#include "ModuleAudio.h"
+#include "AudioEditor.h"
 #include "Application.h"
 #include "ModuleEditor.h"
 #include "WindowVault.h"
@@ -59,6 +61,7 @@ void AssetVault::Test(const fs::path& temporary)
 	fs::create_directories(temporary / "Medieval Pack");
 	GameFiles::Write(temporary / "Medieval/Wooden_Barrel_01.fbx", "data");
 	GameFiles::Write(temporary / "Noise.wav", "data");
+	GameFiles::Write(temporary / "Unsupported.wma", "data");
 	GameFiles::Write(temporary / "Sprite.png", "data");
 	GameFiles::Write(temporary / "Brick_Normal.png", "data");
 	Catalog first, second;
@@ -67,14 +70,14 @@ void AssetVault::Test(const fs::path& temporary)
 	WaitForVault(first);
 	WaitForVault(second);
 	const auto& data = first.Data();
-	check(data.files.size() == 4 && data.folders.at("") == Paths{"Medieval", "Medieval Pack"} &&
+	check(data.files.size() == 5 && data.folders.at("") == Paths{"Medieval", "Medieval Pack"} &&
 		data.folders.at("Medieval") == Paths{"Medieval/Castle"} &&
 		data.folders.at("Medieval/Castle") == Paths{"Medieval/Castle/Tower"} &&
 		data.folders.at("Medieval/Castle/Tower").empty(), "Vault folder hierarchy is incorrect");
 	check(data.files.at("Sprite.png").category == "Sprites" && data.files.at("Brick_Normal.png").category == "Textures",
 		"Vault categories must distinguish content types within the same format");
-	check(data.files.at("Noise.wav").category == "Audio" && !data.files.at("Noise.wav").supported, "Unsupported audio");
-	check(Search(data, {"", "", "", "", true}).size() == 3, "Supported filter");
+	check(data.files.at("Noise.wav").category == "Audio" && data.files.at("Noise.wav").supported, "Audio import type");
+	check(!data.files.at("Unsupported.wma").supported && Search(data, {"", "", "", "", true}).size() == 4, "Supported filter");
 	auto results = Search(data, {"wooden medieval barrel"});
 	check(results.size() == 1 && data.files.at(results.front()).automatic.size() == 3, "Automatic tags");
 	first.Edit({"Noise.wav"}, [](auto&, auto& value) { value["category"] = "Images"; });
@@ -122,7 +125,7 @@ void AssetVault::Test(const fs::path& temporary)
 		"Folder move did not update only its subtree");
 	fs::rename(temporary / "Moved", temporary.parent_path() / "Outside");
 	waitForChange([](auto& index) { return !index.folders.contains("Moved"); });
-	check(first.Data().files.size() == 4 && !first.Data().vocabulary.contains("unique") &&
+	check(first.Data().files.size() == 5 && !first.Data().vocabulary.contains("unique") &&
 		first.Data().formats.at(".wav") == 1, "Removed asset retained in search data");
 	WaitForVault(second);
 	puts("PASS targeted Vault notifications, external metadata edits, moves and deletes");
@@ -195,6 +198,59 @@ void AssetVault::Test(const fs::path& temporary)
 		links.Data().files.at("B.png").licenses == Paths{"Added/LICENSE.md"}, "Failed to repair a missing link");
 	puts("PASS Vault license detection, sharing, deduplication, renames and missing links");
 	puts("PASS shared Vault categories, tags, search, concurrent edits, external rename and containment");
+
+	// The Project Manager opens the Vault before an Application or Code Editor exists.
+	check(!EditorProperties::Instance()->codeEditor, "Launcher preview test requires no Code Editor");
+	ModuleAI ai(nullptr);
+	ModuleAudio audio(nullptr);
+	WindowVault panel(ai, audio);
+	panel.directory = temporary.parent_path() / "LauncherVault";
+	GameFiles::Write(panel.directory / "Preview.wav", SilentWave());
+	panel.Start();
+	WaitForVault(panel.catalog);
+	const auto& clip = panel.catalog.Data().files.at("Preview.wav");
+	ImGui::CreateContext();
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = {640, 480};
+	io.Fonts->Build();
+	auto frame = [&](const char* activate = nullptr)
+	{
+		ImGui::NewFrame();
+		ImGui::SetNextWindowSize({480, 360});
+		ImGui::Begin("Launcher Vault");
+		panel.ShowPreview(clip);
+		if (activate) ImGui::ActivateItemByID(ImGui::GetID(activate));
+		ImGui::End();
+		AudioEditor::FinishPreview(audio);
+		audio.Frame(io.DeltaTime);
+		ImGui::Render();
+		check(panel.previewError.empty(), "Project Manager Vault preview failed");
+	};
+	auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+	do
+	{
+		frame();
+		check(std::chrono::steady_clock::now() < deadline, "Missing Project Manager Vault waveform");
+		std::this_thread::yield();
+	} while (!panel.audioPreview || panel.audioPreview->settings.value("seconds", 0.) != 1.);
+	frame("Play");
+	frame();
+	check(audio.preview && audio.Stats().at("streams") == 1, "Project Manager did not stream the Vault clip");
+	frame("Pause");
+	frame();
+	check(audio.Stats().at("playing").front().at("paused"), "Project Manager did not pause the Vault clip");
+	frame("Play");
+	frame();
+	check(audio.Stats().at("streams") == 1, "Project Manager did not resume the Vault clip");
+	ImGui::NewFrame();
+	panel.Hide();
+	AudioEditor::FinishPreview(audio);
+	ImGui::EndFrame();
+	check(!audio.preview && !panel.audioPreview, "Vault audio survived returning to the project list");
+	panel.Shutdown();
+	ImGui::DestroyContext();
+	puts("PASS Project Manager Vault waveform, play, pause, resume and Back without an open project");
 }
 
 void VaultEditorTest(Application& app, int frame)
@@ -242,7 +298,7 @@ void VaultEditorTest(Application& app, int frame)
 		check(panel.preview.handle != 0, "Vault missing image preview");
 		panel.selected = {"Cube.fbx"};
 		auto results = panel.Execute({"vault_search", {{"category", "Audio"}}});
-		check(results.at("total") == 1 && !results.at("items").front().at("supported").get<bool>(), "Ember unsupported format");
+		check(results.at("total") == 1 && results.at("items").front().at("supported").get<bool>(), "Ember WAV support");
 		auto version = panel.Execute({"vault_inspect", {{"source", "Notes.txt"}}});
 		Request request;
 		panel.Inspect(request, {}, "Notes.txt", version.at("version"));
@@ -258,12 +314,13 @@ void VaultEditorTest(Application& app, int frame)
 	{
 		check(panel.mesh && !panel.mesh->triangles.empty(), "Vault missing mesh preview");
 		panel.StartImport({"Sprite.png", "Sounds/Bird.wav"}, "Assets");
-		check(panel.transfer.unsupported == 1, "Unsupported file not skipped");
+		check(panel.transfer.unsupported == 0, "Audio file not accepted");
 		panel.ImportFiles();
 		check(panel.message.empty(), "Import left a success banner");
 		panel.transfer = {};
 		panel.dialog.clear();
 		check(std::filesystem::exists("Assets/Sprite.png.meta"), "Texture not registered");
+		check(std::filesystem::exists("Assets/Bird.wav.meta"), "Audio clip not registered");
 		std::atomic<int> requests = 0;
 		ScriptedModel model([&](const Json& posted)
 		{
@@ -310,6 +367,11 @@ void VaultEditorTest(Application& app, int frame)
 	{
 		check(panel.view.columns == 1 && panel.view.preview == 20 && panel.selected.contains("Sounds/Bird.wav"),
 			"Vault list mode lost the active asset");
+		check(panel.audioPreview && panel.audioPreview->settings.value("seconds", 0.) == 1., "Missing Vault waveform");
+		app.audio->Audition(*panel.audioPreview, 0, true, .4f);
+		check(app.audio->preview && app.audio->Stats().at("music") == panel.audioPreview->GetUUID(), "Vault audition failed");
+		app.audio->Stop();
+		puts("PASS read-only Vault waveform and miniaudio audition");
 		WaitForVault(panel.catalog);
 		auto results = panel.Execute({"vault_search", {{"search", "reviewed"}}});
 		check(results.at("total") == 1 && results.at("items").front().at("source") == "Notes.txt", "Approved tag is not searchable");

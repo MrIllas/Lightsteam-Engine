@@ -1,3 +1,4 @@
+#include "ModuleAudio.h"
 #include "ModuleUI.h"
 #include "Application.h"
 #include "ScriptRuntime.h"
@@ -405,6 +406,9 @@ namespace Scripts
 				collect(collect, Root());
 				return ids;
 			}
+			if (op == "audioSources" || op == "audioSource" || op == "audioSourceEnabled" || op == "findAudioSource")
+				return app->audio->Command(id.empty() ? nullptr : Resolve(id), op, {{"id", key}, {"value", value}});
+			if (op == "audio") return app->audio->Command(id.empty() ? nullptr : Resolve(id), key, value);
 			if (op == "uiEvents")
 				return std::exchange(app->ui->events, Json::array());
 			if (op == "uiAction")

@@ -10,6 +10,12 @@ namespace Ember
 	{
 		using Variables = std::map<std::string, Json>;
 
+		bool ValidName(std::string_view name)
+		{
+			return !name.empty() && name.size() <= 48 &&
+				name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == name.npos;
+		}
+
 		struct Compiler
 		{
 			Json commands = Json::array();
@@ -24,6 +30,23 @@ namespace Ember
 				{
 					throw InvalidReply("procedure exceeds its evaluation or memory budget. Split it into smaller groups.");
 				}
+			}
+
+			Json EvaluateItems(const Json& items, const Variables& scope, int depth)
+			{
+				Json result = Json::array();
+				for (size_t i = 0; i < items.size(); ++i)
+				{
+					try
+					{
+						result.push_back(Evaluate(items[i], scope, depth + 1));
+					}
+					catch (const InvalidReply& issue)
+					{
+						throw InvalidReply(std::format("[{}] {}", i, issue.what()));
+					}
+				}
+				return result;
 			}
 
 			Json Evaluate(const Json& value, const Variables& scope, int depth = 0)
@@ -44,23 +67,11 @@ namespace Ember
 					if (found->second.is_string()) Charge(found->second.get_ref<const std::string&>().size());
 					return found->second;
 				}
-				if (value.is_array())
-				{
-					Json result = Json::array();
-					for (const auto& item : value)
-					{
-						result.push_back(Evaluate(item, scope, depth + 1));
-					}
-					return result;
-				}
+				if (value.is_array()) return EvaluateItems(value, scope, depth);
 				if (!value.is_object()) return value;
 				if (value.size() != 1 || !value.begin()->is_array()) throw InvalidReply("Expected {operator:[operands]}.");
 				const auto& op = value.begin().key();
-				Json args = Json::array();
-				for (const auto& operand : *value.begin())
-				{
-					args.push_back(Evaluate(operand, scope, depth + 1));
-				}
+				Json args = EvaluateItems(*value.begin(), scope, depth);
 				if (op == "concat")
 				{
 					std::string text;
@@ -93,7 +104,7 @@ namespace Ember
 			std::string Name(const Json& statement, const char* key)
 			{
 				auto name = RequireField(statement, key, "string", "procedure").get<std::string>();
-				if (name.empty() || name.size() > 48 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != name.npos)
+				if (!ValidName(name))
 				{
 					throw InvalidReply("Use a short variable name without a $ prefix.");
 				}
@@ -109,7 +120,15 @@ namespace Ember
 				for (const auto& [key, value] : RequireField(statement, "args", "object", "procedure").items())
 				{
 					Charge(key.size());
-					args[key] = Evaluate(value, scope);
+					try
+					{
+						args[key] = Evaluate(value, scope);
+					}
+					catch (const InvalidReply& issue)
+					{
+						const auto field = ValidName(key) ? "args." + key : "args";
+						throw InvalidReply(action + " " + field + " " + issue.what());
+					}
 				}
 				if (action == "bind_asset" && args["component"] != "mesh" && args["component"] != "material")
 				{
@@ -132,56 +151,73 @@ namespace Ember
 				commands.push_back({{"action", action}, {"args", std::move(args)}});
 			}
 
-			void Block(const Json& block, Variables& scope, int depth)
+			void Block(const Json& block, Variables& scope, int depth, std::string_view loop = {}, int iteration = 0)
 			{
 				if (depth > 8) throw InvalidReply("Procedure blocks may nest up to eight levels.");
-				for (const auto& statement : RequireField(block, "steps", "array", "procedure"))
+				const auto& steps = RequireField(block, "steps", "array", "procedure");
+				size_t index = 0;
+				try
 				{
-					Charge();
-					if (statement.contains("for"))
+					for (; index < steps.size(); ++index)
 					{
-						auto name = Name(statement, "for");
-						auto count = Evaluate(statement.at("count"), scope);
-						if (!count.is_number()) throw InvalidReply("Expected a numeric loop count.");
-						const double n = count;
-						if (!(n >= 0 && n <= 4096) || n != int(n)) throw InvalidReply("Expected an integer count from 0 to 4096.");
-						for (int i = 0; i < n; ++i)
-						{
-							Charge();
-							for (const auto& [key, value] : scope)
-							{
-								if (value.is_string()) Charge(value.get_ref<const std::string&>().size());
-							}
-							auto local = scope;
-							local[name] = i;
-							Block(statement, local, depth + 1);
-						}
+						Statement(steps[index], scope, depth);
 					}
-					else if (statement.contains("if"))
-					{
-						auto condition = Evaluate(statement.at("if"), scope);
-						if (!condition.is_boolean()) throw InvalidReply("Expected a boolean condition.");
-						if (condition.get<bool>())
-						{
-							// A conditional may change the values used by later statements in this iteration.
-							Block(statement, scope, depth + 1);
-						}
-					}
-					else if (statement.contains("let") || statement.contains("set"))
-					{
-						const bool assigning = statement.contains("set");
-						const auto name = Name(statement, assigning ? "set" : "let");
-						if (assigning && !scope.contains(name)) throw InvalidReply("Procedure set requires an existing variable. Declare it with let first.");
-						auto value = Evaluate(statement.at("value"), scope);
-						if (!value.is_primitive() && !MathGeoLibUtilities::IsNumericArray(value))
-						{
-							throw InvalidReply("Use a scalar, a numeric pair, a vector, a quaternion or a 3x4 matrix.");
-						}
-						scope[name] = std::move(value);
-					}
-					else Emit(statement, scope);
-					if (scope.size() > 64) throw InvalidReply("Too many procedure variables.");
 				}
+				catch (const InvalidReply& issue)
+				{
+					std::string context;
+					if (!loop.empty()) context = std::format("({}={}) ", loop, iteration);
+					throw InvalidReply(std::format("{}steps[{}] {}", context, index, issue.what()));
+				}
+			}
+
+			void Statement(const Json& statement, Variables& scope, int depth)
+			{
+				Charge();
+				if (statement.contains("for"))
+				{
+					auto name = Name(statement, "for");
+					auto count = Evaluate(statement.at("count"), scope);
+					if (!count.is_number()) throw InvalidReply("Expected a numeric loop count.");
+					const double n = count;
+					if (!(n >= 0 && n <= 4096) || n != int(n)) throw InvalidReply("Expected an integer count from 0 to 4096.");
+					for (int i = 0; i < n; ++i)
+					{
+						Charge();
+						for (const auto& [key, value] : scope)
+						{
+							if (value.is_string()) Charge(value.get_ref<const std::string&>().size());
+						}
+						auto local = scope;
+						local[name] = i;
+						Block(statement, local, depth + 1, name, i);
+					}
+				}
+				else if (statement.contains("if"))
+				{
+					auto condition = Evaluate(statement.at("if"), scope);
+					if (!condition.is_boolean()) throw InvalidReply("Expected a boolean condition.");
+					if (condition.get<bool>())
+					{
+						// A conditional may change the values used by later statements in this iteration.
+						Block(statement, scope, depth + 1);
+					}
+				}
+				else if (statement.contains("let") || statement.contains("set"))
+				{
+					const bool assigning = statement.contains("set");
+					const auto name = Name(statement, assigning ? "set" : "let");
+					if (assigning && !scope.contains(name)) throw InvalidReply("Procedure set requires an existing variable. Declare it with let first.");
+					auto value = Evaluate(statement.at("value"), scope);
+					if (!value.is_primitive() && !MathGeoLibUtilities::IsNumericArray(value))
+					{
+						throw InvalidReply("Variable " + name + " requires a scalar or a flat numeric array of 2, 3, 4 or 12 finite numbers. "
+							"For other lists use if/set or separate commands.");
+					}
+					scope[name] = std::move(value);
+				}
+				else Emit(statement, scope);
+				if (scope.size() > 64) throw InvalidReply("Too many procedure variables.");
 			}
 		};
 	}

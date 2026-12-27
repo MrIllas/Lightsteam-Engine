@@ -186,6 +186,7 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name)
 {
 	ValidateName(name);
 	GameBuilder::Settings settings;
+	settings.game.gameId = LS_UUID::Generate();
 	settings.game.product = name;
 	settings.game.scenes = {mainScenePath};
 	settings.game.Validate();
