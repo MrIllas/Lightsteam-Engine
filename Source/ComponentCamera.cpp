@@ -69,7 +69,10 @@ void ComponentCamera::ApplySettings(const nlohmann::ordered_json& data)
 {
 	if (isMainCamera && data.value("renderMode", int(camera.options.mode)) == int(CameraOptions::Mode::Texture))
 		throw std::runtime_error("Select another Main Camera before switching to Render Texture");
+	auto oldMode = camera.options.mode;
+	auto oldTarget = camera.options.target;
 	camera.Configure(data);
+	if (camera.options.mode != oldMode || camera.options.target != oldTarget) camera.picking.reset();
 }
 
 bool ComponentCamera::Eligible() const
@@ -110,6 +113,22 @@ void ComponentCamera::SyncTransform()
 	}
 }
 
+void ComponentCamera::ApplyIsometricPreset()
+{
+	auto* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
+	if (!transform) return;
+	ApplySettings({{"projection", 1}, {"profile", RenderProfile::Polyx}, {"pixelFit", 0}, {"pixelRows", 270}, {"pixelZoom", 1.f},
+		{"smoothPan", true}, {"snapDuringTurns", false}});
+	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(-35.26439f));
+	if (owner->parent)
+	{
+		auto* parent = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
+		if (parent) rotation = parent->GetWorldRotation().Conjugated() * rotation;
+	}
+	transform->rotation = rotation.ToEulerXYZ() * RADTODEG;
+	SyncTransform();
+}
+
 void ComponentCamera::Update()
 {
 	SyncTransform();
@@ -138,7 +157,8 @@ nlohmann::ordered_json ComponentCamera::SaveUnique(nlohmann::JsonData data)
 
 void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 {
-	if (data.data.contains("Camera")) camera.Configure(data.data.at("Camera"));
+	const auto settings = data.data.find("Camera");
+	if (settings != data.data.end()) camera.Configure(*settings);
 	if (!data.GetBool("Main_camera"))
 	{
 		if (isMainCamera && camera.options.mode == CameraOptions::Mode::Texture)
@@ -148,6 +168,18 @@ void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 		}
 		return;
 	}
+
+	// Starter scenes leave the lens unset. Resolve the profile first so saved
+	// perspective cameras and explicit grid settings keep their authored values.
+	if ((settings == data.data.end() || !settings->contains("projection")) &&
+		!camera.options.texelSplatting && camera.Profile() == RenderProfile::Polyx)
+	{
+		nlohmann::ordered_json defaults = {{"projection", 1}};
+		if (settings == data.data.end() || !settings->contains("pixelRows")) defaults["pixelRows"] = 180;
+		if (settings == data.data.end() || !settings->contains("orthographicSize")) defaults["orthographicSize"] = 2.5f;
+		camera.Configure(defaults);
+	}
+
 	auto& cameras = camInstance->gameCameras;
 	auto& active = camInstance->mainCameraId;
 	if (size_t(active) < cameras.size()) cameras[active]->isMainCamera = false;

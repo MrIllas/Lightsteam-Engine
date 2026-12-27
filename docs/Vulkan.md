@@ -14,6 +14,16 @@ How the Vulkan renderer works. To write shaders, read [Shaders](../Resources/Doc
 
 Call the renderer on the engine thread only.
 
+`Renderer::Collect` reserves skinned draws in scene order. It resolves animators and releases expired GPU objects on the engine thread. For at least 64 skinned meshes, workers read the resolved poses and update each mesh's own joint data and local bounds. The engine thread joins the workers before consulting cached world transforms, culling or issuing GPU commands. Individual draws for isolated captures still use the pose supplied by the caller.
+
+## Shared profiles and full-screen passes
+
+`CameraAsset` imports version 1 `.renderprofile` assets. Their list of up to eight materials and shared post settings are resolved per camera. Camera settings stay intact when a profile is edited or removed. The project default applies to inheriting cameras. A local camera material runs after the shared list. See [Project Settings](../Resources/Docs/Editor/Project-Settings.md#share-a-look-between-cameras).
+
+The renderer includes each effect's texture inputs when scheduling camera feeds. Effects alternate between two per-flight color images. The original depth image stays readable through the chain. The final resolve handles ink, optional color reduction and presentation. Both modes support a palette or a per-channel level count. Dithering uses a 4 × 4 Bayer pattern indexed by the logical raster. A snapped camera adds a grid offset so the pattern follows the world. A second full-screen effect allocates a second target. A camera with no shared or local effects skips both.
+
+The texture importer can bake BC1 RGB or BC3 RGBA chains. `BlockCompression` validates the DDS layout and provides the CPU decode path. Graphics checks BC support, the UNORM and sRGB views, format limits, filtering and mip count. The upload uses tightly packed blocks, including the final partial blocks at small mips. Unsupported hardware uses the same quantized data expanded on the CPU. The player ships with both paths.
+
 ## Requirements
 
 The device needs Vulkan 1.3 with dynamic rendering, RGBA8 images in UNORM and sRGB with linear filtering and blending, and a D32 float depth buffer. One queue must support graphics and presentation. The window needs at least two images in RGBA8 or BGRA8. The player also needs blit support.
@@ -22,17 +32,31 @@ The device needs Vulkan 1.3 with dynamic rendering, RGBA8 images in UNORM and sR
 
 `ModuleRenderer3D::PostUpdate` draws in this order:
 
-1. Collect the active meshes and the lights, up to 32.
-2. Texture canvases of the game UI.
+1. Collect active meshes, lights and shadow requests.
+2. Lay out canvases for the game UI.
 3. The Scene view of the editor, with its gizmos.
-4. Render Textures that need an update. Cameras that see each other's images publish them together, so all of them sample the previous ones.
+4. Update due Render Textures, including texture canvases and overlays. Cameras that see each other's images publish them together, so all of them sample the previous ones.
 5. The screen cameras, ordered by depth.
 6. Game gizmos, with the main camera.
 7. The other canvases, with Overlay last.
 
-Each camera clears its viewport, draws its skybox and removes the meshes outside its layers and frustum. It draws opaque meshes first, then blended meshes from far to near by the center of their bounds.
+Each camera clears its viewport, draws its skybox and removes the meshes outside its layers and frustum. Opaque meshes and solid bursts precede the blended queue. Transparent meshes and billboard emitters sort by layer, order, then back to front. Orthographic cameras compare forward depth. Perspective cameras compare squared distance. Billboard bursts share a quad across batches of up to 64 per draw. Each camera builds its own facing transforms from the simulation positions.
 
-Lighting and blending are linear. The camera image is RGBA8 and converts to sRGB on writing. Color textures are read as sRGB, data textures as they are. There are no shadows.
+Lighting and blending are linear. The camera image is RGBA8 and converts to sRGB on writing. Color textures are read as sRGB and data textures as linear values. A camera with effects uses an intermediate RGBA16F image when supported. The resolve crops the logical image, applies the grade and copies depth for world-space UI on devices with sampleable D32 depth. Screen UI follows the camera effects.
+
+`LightClusters.cpp` projects conservative light bounds. The compute shader fills 16 depth slices per 16 × 16 screen tile. Perspective slices use logarithmic depth and orthographic slices use linear depth. Opaque and transparent surfaces use the same lists. A full cluster switches to the complete set of lights in view. Devices without compute use a shared direct list. The legacy HLSL API retains its 32-light uniform array.
+
+`ShadowAtlas.cpp` allocates up to 16 tiles per view for directional cascades, spot projections and point-light faces. Cameras reuse the storage after a pass finishes. Each in-flight slot has separate images. Screen and texture cameras derive independent poses, light grids and projections.
+
+MSAA uses a multisampled color image and a D32 depth image for the camera group. Each layer resolves color by averaging samples and takes sample zero for depth. It preserves both attachments when a shadow pass interrupts the layer. The effective count can be lower than the request when the device, format or available memory limits it.
+
+Shadow passes have zero color attachments. Their fragment functions can discard fragments or export `SV_Depth`. Texel splatting renders a separate single-sample eye image with sampleable color and depth. Its forward draw includes participating meshes and uses the full scene for shadow casters. Each patch reads the current color at its projected center. Failed center or pixel depth checks leave the sample for conventional geometry. The selection pass uses a translated viewport, a 1 × 1 target and a dense 24-bit index. A readback is available after its submission fence completes. A later selection or scene change cancels stale editor picks.
+
+When outlines need per-object styles, creases or fading walls, an independent layer can draw intact opaque coverage before shading. The optional RGBA16F image carries an octahedral world normal and two 11-bit chunks for the object index and ink mode. The resolve compares neighboring normals, IDs and intact depths, then checks the final depth before applying ink. Clear samples and holes in a fading wall cannot own a stroke. Cameras sharing a depth layer retain depth outlines and suppress them during wall reveal.
+
+Radiance RGBE panoramas import into linear floating-point mip chains. The exported manifest records the required filterable RGBA16F dimensions and the RGBA8 storage extent of each generated Render Texture. The player checks those dimensions and workgroup limits against the device. OpenEXR import and HDR monitor output remain unsupported.
+
+Optional automatic exposure measures the HDR layer before custom post effects. A single compute group bins 4,096 samples, trims the darkest and brightest 5% and adapts toward a middle gray of 0.18. Each camera keeps its previous exposure in one R32 float texel. The first frame after a reset uses the new measurement immediately.
 
 In the editor, ImGui shows the camera image in a panel. The player copies it straight to the window.
 
@@ -40,15 +64,29 @@ In the editor, ImGui shows the camera image in a panel. The player copies it str
 
 | Descriptor set | Contents |
 | --- | --- |
-| 0 | View: camera, time and lights |
+| 0 | View constants, cluster storage, shadow atlas, environment panorama, two local reflection maps and samplers |
 | 1 | Material: values and textures. Shader globals are at binding 32. |
-| 2 | Object: transforms |
+| 2 | Object transforms and settings or a batch of up to 64 instance records |
+
+The reflection maps share the panorama sampler. Texture leases belong to the Skybox. An empty slot has zero intensity and a valid fallback binding. The renderer projects each reflection onto the inside of a world-space box and blends the primary volume over the secondary, then the global environment. This uses imported panoramas and does not schedule capture passes.
 
 A `.lssbin` file has the marker `LSV1` followed by CBOR data with the SPIR-V code, properties and render state. When you change this layout, raise the `contract` number in `Shader.cpp` so that old files are compiled again.
 
-`Lit`, `Unlit`, `Error`, `Gizmos`, `Skybox` and `UI` are part of every exported game. `Grid`, `Selection`, `Outline` and `Debug` exist only in the editor.
+The package paths in `ShaderManager.cpp` select runtime shaders. The exporter includes the generated surface passes and generator kernels with the corresponding assets. The player checks material and instance buffer limits, the sampled image budget and generator support. `Grid`, `Outline` and `Debug` exist only in the editor. `Selection` ships in the player for meshes without a selection shader.
+
+## Visual picking
+
+The Scene viewport and scripted camera requests use [VisualPick](../Source/VisualPick.cpp). The camera maps the output pixel center through its final crop and draws a 1 × 1 target with a translated viewport. The draw uses the visible geometry, including pose and LOD, and writes a dense 24-bit index. Zero means no mesh. A four-byte transfer follows the draw. Polling only reads it once the corresponding submission has completed. A request stores object UUIDs so scene edits cannot leave dangling pointers.
+
+The result describes mesh coverage for the requested camera. Separate screen UI, post-processing distortion and overlays from other cameras do not participate. Transparent meshes with no coverage test can still be selected. A shader with a custom selection pass should use `SelectionMask` to preserve ID encoding.
 
 If a shader fails to compile, the last working version stays in use. Without one, objects use the magenta error shader.
+
+## GPU kernels and pipeline data
+
+Run the utility in [CompileSkinning.cpp](../Source/Tools/CompileSkinning.cpp) from the repository root with the bundled DXC DLL beside the executable. It regenerates the embedded skinning, cluster and exposure SPIR-V headers from their HLSL sources. Keep each source and generated header together when updating a kernel.
+
+`PipelineCache.cpp` uses the Lightsteam Engine preference folder for driver data. It separates GPUs and driver versions, checks the header, UUID and checksum, and starts with an empty cache on a mismatch. A cache write failure leaves the renderer usable. A driver may return only a header and cache pipelines internally.
 
 ## Frames and presentation
 
@@ -70,6 +108,8 @@ If the image format of the window changes while the editor runs, a restart is ne
 `ImGuiVulkanUtilities.cpp` compiles the unchanged Vulkan backend and replaces its window functions with those of `Presentation.cpp`. It uses a private type of the backend, because ImGui has no public way to create it. Check this file with every update, then run `--vulkan-window-test`.
 
 ## Measuring performance
+
+For the [two-camera comparison](RenderingValidation.md), run `Lightsteam Engine.exe --rendering-showcase-benchmark` from a disposable working directory. This uses the packed player and requires no separate Python test harness. The historical comparison command below requires a separate copy of the test scripts.
 
 ```powershell
 python Tests/Rendering.py "$run\bin" "$run\timings" --reference "$run\checks" --timing-only --bench 3

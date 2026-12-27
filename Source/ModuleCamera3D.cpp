@@ -15,6 +15,7 @@
 #pragma region CameraProperties
 CameraProperties::CameraProperties()
 {
+	editorCamera.options.profile = RenderProfile::Standard;
 }
 
 ComponentCamera* CameraProperties::Main() const
@@ -34,6 +35,13 @@ ComponentCamera* CameraProperties::Visible() const
 	return nullptr;
 }
 
+// Scripts can query the last completed draw before Bind latches this frame.
+bool CameraProperties::OwnsGameView(const ComponentCamera& camera) const
+{
+	if (boundToken) return boundToken == camera.token;
+	return lastMainToken == camera.token && Visible() == &camera;
+}
+
 bool CameraProperties::Bound(uint64_t scene) const
 {
 	if (!boundToken || scene != boundScene) return false;
@@ -48,10 +56,29 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
 	if (boundToken) return Bound(scene);
 	auto* c = Visible();
-	if (!c || size.x < 1 || size.y < 1) return false;
+	if (!c || size.x < 1 || size.y < 1)
+	{
+		if (lastMainToken) gameView.ResetExposure();
+		gameView.picking.reset();
+		gameView.probe.reset();
+		gameView.splatting = false;
+		lastMainToken = 0;
+		return false;
+	}
+	if (lastMainToken != c->token || boundScene != scene)
+	{
+		gameView.ResetExposure();
+		gameView.probe.reset();
+		gameView.splatting = false;
+		c->camera.ResetExposure();
+		lastMainToken = c->token;
+	}
 	c->SyncTransform();
 	c->camera.Fit(int(size.x), int(size.y));
+	c->camera.TrackTurn(Graphics::FrameCount() + 1);
 	gameView.CopyView(c->camera);
+	// Only the live Game view consumes this camera's requests. Preview copies stay independent.
+	gameView.picking = c->camera.picking;
 	gameView.ResizeTarget(size);
 	gameView.Fit(int(size.x), int(size.y));
 	boundScene = scene;

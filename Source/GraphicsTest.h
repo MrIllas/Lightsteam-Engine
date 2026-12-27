@@ -15,6 +15,10 @@ namespace Graphics::Test
 		Readback,
 		Invalidate,
 		SmallUiPool,
+		SmallLightList,
+		NoClusterCompute,
+		NoMultisampling,
+		NoBlockCompression,
 		NoDepth,
 		SmallViewport,
 		LowSamplers,
@@ -58,5 +62,7 @@ namespace Graphics::Test
 	};
 	bool Take(Fault fault);
 	void Inject(Fault fault);
-	std::vector<uint32_t> Rgba(Handle texture);
+	std::vector<uint32_t> Rgba(Handle texture, uint32_t mip = 0);
+	std::vector<float> Radiance(Handle texture, uint32_t mip = 0);
+	bool IsCompressed(Handle texture);
 }

@@ -504,7 +504,14 @@ void HistoryTest(Application& app)
 	{
 		const std::string source = "Assets/Source", copy = "Assets/Source 1", view = "Assets/View";
 		const std::string look = "/Look.material", cube = "/Deep/Cube.fbx", script = "/CopyCode.cs", text = "/Note 1.txt";
+		const std::string panorama = "/Room.tga", sky = "/Room.skybox";
 		fs::create_directories(source + "/Deep");
+		std::string pixels(18, '\0');
+		pixels[2] = 2;
+		pixels[12] = 2;
+		pixels[14] = 1;
+		pixels[16] = 24;
+		GameFiles::Write(source + panorama, pixels + std::string(6, 'x'));
 		GameFiles::Write(source + look, "");
 		GameFiles::Write(source + text, "note");
 		fs::copy_file(GameFiles::Binaries() / "Resources/Meshes/Primitives/cube.fbx", source + cube);
@@ -516,6 +523,14 @@ void HistoryTest(Application& app)
 		h.library.resInstance->requestFullFolderFileCheck = true;
 		h.Capture(true);
 		auto meta = [](const std::string& path) { return ProjectHistory::Json::parse(GameFiles::Read(path + ".meta")); };
+		const std::string profile = "/Grade.renderprofile";
+		const auto effect = meta(source + look).at("UUID");
+		const auto room = meta(source + panorama).at("UUID");
+		GameFiles::Write(source + sky, ProjectHistory::Json{{"panorama", room}, {"primaryProbe", room}}.dump());
+		GameFiles::Write(source + profile, ProjectHistory::Json{{"effects", ProjectHistory::Json::array({effect})}}.dump());
+		h.Refresh();
+		h.library.resInstance->requestFullFolderFileCheck = true;
+		h.Capture(true);
 		auto paste = [&](const std::string& path, bool cut, const std::string& folder)
 		{
 			h.library.StoreClipboard({path}, cut);
@@ -537,12 +552,34 @@ void HistoryTest(Application& app)
 		check(GameFiles::Read(source + script) == GameFiles::Read(copy + script) && project.Buffers().contains(copy + script), "Copied script");
 		auto meshes = meta(copy + cube).at("Model Meshes");
 		check(!meshes.empty() && meshes.at(0).at("Uuid") != meta(source + cube).at("Model Meshes").at(0).at("Uuid"), "Copied mesh IDs");
+		const std::string surface = "/Deep/Cube_Material_0.material";
+		const auto sourceMaterial = meta(source + surface).at("UUID");
+		const auto copyMaterial = meta(copy + surface).at("UUID");
+		auto checkSurfaces = [&]()
+		{
+			for (const auto& folder : {source, copy})
+			{
+				const auto grade = ProjectHistory::Json::parse(GameFiles::Read(folder + profile));
+				check(grade.at("effects").at(0) == meta(folder + look).at("UUID"), "Copied profile effect: " + folder);
+				const auto backdrop = ProjectHistory::Json::parse(GameFiles::Read(folder + sky));
+				check(backdrop.at("primaryProbe") == meta(folder + panorama).at("UUID") &&
+					backdrop.at("panorama") == backdrop.at("primaryProbe"), "Copied reflection volume: " + folder);
+				auto model = meta(folder + cube);
+				const auto& imported = model.at("Imported Materials").at("assimp:0");
+				auto material = ProjectHistory::Json::parse(GameFiles::Read(folder + surface));
+				check(imported.at("SourceModel") == model.at("UUID") && imported.at("UUID") == material.at("UUID") &&
+					material.at("UUID") == (folder == source ? sourceMaterial : copyMaterial), "Model material owner: " + folder);
+			}
+		};
+		check(sourceMaterial != copyMaterial, "Copied model shares a generated material");
+		checkSurfaces();
 		check(meta(copy + look).at("Project Filepath") != meta(source + look).at("Project Filepath"), "Copied material shares its cache");
 		check(h.library.selected == std::set<std::string>{copy}, "Copy was not selected");
 		h.Request(0, false);
 		check(!fs::exists(copy) && fs::exists(source + cube) && !project.Buffers().contains(copy + script), "Undo folder copy");
 		h.Request(0, true);
 		check(fs::exists(copy + cube) && project.Buffers().contains(copy + script), "Redo folder copy");
+		checkSurfaces();
 		h.Request(0, false);
 
 		paste(source + text, false, source);

@@ -13,6 +13,7 @@ public:
 	void Init() override;
 	void Update() override;
 	void SyncTransform();
+	void ApplyIsometricPreset();
 
 	void UpdateGUI() override;
 

@@ -185,6 +185,36 @@
     <ClCompile Include="CameraRendering.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="CameraMapping.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="VisualPick.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="LightClusters.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="PipelineCache.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="ShadowAtlas.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="TexelSplatting.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <None Include="LightClusters.hlsl">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </None>
+    <None Include="AutoExposure.hlsl">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </None>
+    <ClInclude Include="AutoExposureSpirv.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ExposureHistory.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
     <ClCompile Include="Camera.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -416,6 +446,9 @@
     <ClCompile Include="ResourceShader.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
+    <ClCompile Include="BlockCompression.cpp">
+      <Filter>Source\Data\Resources</Filter>
+    </ClCompile>
     <ClCompile Include="ResourceTexture.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
@@ -439,6 +472,9 @@
     <ClInclude Include="GameConfig.h">
       <Filter>Header\Data\Projects</Filter>
     </ClInclude>
+    <ClInclude Include="RenderProfile.h">
+      <Filter>Header\Data\Projects</Filter>
+    </ClInclude>
     <ClInclude Include="SceneFormat.h">
       <Filter>Header\Data\Projects</Filter>
     </ClInclude>
@@ -447,6 +483,54 @@
     </ClInclude>
     <ClInclude Include="Graphics.h">
       <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsPick.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="VisualPick.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsDepth.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsTexture.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Radiance.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsLimits.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PipelineCache.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PostSettings.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="LightClusters.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShadowAtlas.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="TexelSplatting.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderLighting.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderProblem.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderSurfaces.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="LightClustersSpirv.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="TexelSplattingShader.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="RenderTrace.h">
       <Filter>Header\Core\Render\Graphics</Filter>
@@ -985,6 +1069,9 @@
     <ClInclude Include="ResourceShader.h">
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
+    <ClInclude Include="BlockCompression.h">
+      <Filter>Header\Data\Resources</Filter>
+    </ClInclude>
     <ClInclude Include="ResourceTexture.h">
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
@@ -1201,6 +1288,9 @@
     <ClCompile Include="ModuleAudio.cpp">
       <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Tools\MathGeoLibUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Tools\MiniaudioUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
@@ -1212,6 +1302,9 @@
     </ClInclude>
     <ClInclude Include="ModuleAudio.h">
       <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Tools\MathGeoLibUtilities.h">
+      <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="Tools\MiniaudioUtilities.h">
       <Filter>Header\Tools</Filter>

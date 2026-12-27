@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <cstring>
+#include <cmath>
 
 namespace Animation
 {
@@ -276,6 +277,8 @@ namespace Animation
 					auto ids = Access(attributes.at("JOINTS_" + suffix));
 					auto weights = Access(attributes.at("WEIGHTS_" + suffix));
 					Require(ids.type == 5121 || ids.type == 5123);
+					Require(ids.width == 4 && weights.width == 4 && ids.count == skin.influences.size() &&
+						weights.count == skin.influences.size());
 					for (size_t i = 0; i < skin.influences.size(); ++i)
 					{
 						for (int j = 0; j < 4; ++j)
@@ -296,6 +299,116 @@ namespace Animation
 				return "Shape" + std::to_string(index);
 			}
 
+			void ReadMap(Model& model, Surface& surface, const Json& info, const std::string& slot)
+			{
+				auto& map = surface.maps[slot];
+				const auto& texture = data.at("textures").at(info.at("index").get<size_t>());
+				map.image = texture.at("source");
+				if (!model.images.contains(map.image))
+				{
+					const auto& image = data.at("images").at(map.image);
+					auto bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView"))) :
+						ReadData(directory, image.at("uri"));
+					Require(bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
+					model.images.emplace(map.image, std::move(bytes));
+				}
+				map.uv = info.value("texCoord", 0);
+				if (info.contains("extensions") && info.at("extensions").contains("KHR_texture_transform"))
+				{
+					const auto& transform = info.at("extensions").at("KHR_texture_transform");
+					map.uv = transform.value("texCoord", map.uv);
+					auto offset = transform.value("offset", std::array<float, 2>{0, 0});
+					auto scale = transform.value("scale", std::array<float, 2>{1, 1});
+					const float angle = transform.value("rotation", 0.f);
+					// Convert the whole transform from glTF's top-left UV convention.
+					map.rotation = -angle;
+					map.transform = float4(scale[0], scale[1], offset[0] - sinf(angle) * scale[1],
+						1 - offset[1] - cosf(angle) * scale[1]);
+					Require(map.transform.IsFinite());
+					surface.pbr = true;
+				}
+				if (map.uv > 1 || map.uv < 0) throw std::runtime_error(slot + " requires an unsupported UV set");
+				if (map.uv == 1) surface.pbr = true;
+				if (texture.contains("sampler"))
+				{
+					const auto& sampler = data.at("samplers").at(texture.at("sampler").get<size_t>());
+					int filter = sampler.value("minFilter", 9987);
+					map.mipmaps = filter != 9728 && filter != 9729;
+					map.nearest = sampler.value("magFilter", 9729) == 9728;
+					if (sampler.value("wrapS", 10497) != 10497 || sampler.value("wrapT", 10497) != 10497)
+						LOG(LOG_TYPE::ATTENTION, "%s requires a non-repeat sampler. Using repeat.", slot.c_str());
+				}
+			}
+
+			void ReadSurface(Model& model, int index)
+			{
+				if (model.materials.contains(index)) return;
+				auto& surface = model.materials[index];
+				const auto& source = data.at("materials").at(index);
+				surface.name = source.value("name", "");
+				surface.doubleSided = source.value("doubleSided", false);
+				auto alpha = source.value("alphaMode", "OPAQUE");
+				Require(alpha == "OPAQUE" || alpha == "MASK" || alpha == "BLEND");
+				surface.blend = alpha == "BLEND";
+				if (alpha == "MASK")
+				{
+					surface.cutoff = source.value("alphaCutoff", .5f);
+					surface.pbr = true;
+				}
+				if (source.contains("pbrMetallicRoughness"))
+				{
+					const auto& pbr = source.at("pbrMetallicRoughness");
+					auto color = pbr.value("baseColorFactor", std::array<float, 4>{1, 1, 1, 1});
+					surface.color = float4(color[0], color[1], color[2], color[3]);
+					surface.metallic = pbr.value("metallicFactor", 1.f);
+					surface.roughness = pbr.value("roughnessFactor", 1.f);
+					if (pbr.contains("metallicFactor") || pbr.contains("roughnessFactor")) surface.pbr = true;
+					if (pbr.contains("baseColorTexture")) ReadMap(model, surface, pbr.at("baseColorTexture"), "albedo");
+					if (pbr.contains("metallicRoughnessTexture"))
+					{
+						ReadMap(model, surface, pbr.at("metallicRoughnessTexture"), "metallicRoughness");
+						surface.pbr = true;
+					}
+				}
+				if (source.contains("normalTexture"))
+				{
+					const auto& normal = source.at("normalTexture");
+					ReadMap(model, surface, normal, "normalMap");
+					surface.normalScale = normal.value("scale", 1.f);
+					surface.pbr = true;
+				}
+				if (source.contains("occlusionTexture"))
+				{
+					const auto& occlusion = source.at("occlusionTexture");
+					ReadMap(model, surface, occlusion, "occlusionMap");
+					surface.occlusionStrength = occlusion.value("strength", 1.f);
+					surface.pbr = true;
+				}
+				if (source.contains("emissiveFactor") || source.contains("emissiveTexture"))
+				{
+					auto emission = source.value("emissiveFactor", std::array<float, 3>{0, 0, 0});
+					surface.emission = float4(emission[0], emission[1], emission[2], 1);
+					if (source.contains("emissiveTexture")) ReadMap(model, surface, source.at("emissiveTexture"), "emissionMap");
+					surface.pbr = true;
+				}
+				if (source.contains("extensions"))
+				{
+					for (const auto& [name, value] : source.at("extensions").items())
+					{
+						if (name == "KHR_materials_unlit") surface.unlit = true;
+						else if (name == "KHR_materials_emissive_strength")
+						{
+							surface.emission *= value.value("emissiveStrength", 1.f);
+							surface.emission.w = 1.f;
+						}
+						else LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
+					}
+				}
+				Require(surface.color.IsFinite() && surface.emission.IsFinite() && surface.cutoff >= 0 &&
+					surface.metallic >= 0 && surface.metallic <= 1 && surface.roughness >= 0 && surface.roughness <= 1 &&
+					std::isfinite(surface.normalScale) && surface.occlusionStrength >= 0 && surface.occlusionStrength <= 1);
+			}
+
 			void Mesh(Model& result, int index)
 			{
 				auto& node = data.at("nodes").at(index);
@@ -305,43 +418,61 @@ namespace Animation
 					Require(primitive.value("mode", 4) == 4);
 					auto& part = result.parts.emplace_back();
 					part.name = src.value("name", result.rig.bones[nodes.at(index)].name);
+					bool tangentUV1 = false;
 					if (primitive.contains("material"))
 					{
-						const auto& material = data.at("materials").at(primitive.at("material").get<size_t>());
-						if (material.contains("pbrMetallicRoughness") && material.at("pbrMetallicRoughness").contains("baseColorTexture"))
-						{
-							size_t slot = material.at("pbrMetallicRoughness").at("baseColorTexture").at("index");
-							const auto& texture = data.at("textures").at(slot);
-							if (texture.contains("source"))
-							{
-								part.image = texture.at("source");
-								if (!result.images.contains(part.image))
-								{
-									const auto& image = data.at("images").at(part.image);
-									auto bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView"))) :
-										ReadData(directory, image.at("uri"));
-									Require(bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
-									result.images.emplace(part.image, std::move(bytes));
-								}
-							}
-						}
+						part.sourceMaterial = primitive.at("material");
+						ReadSurface(result, part.sourceMaterial);
+						const auto& maps = result.materials.at(part.sourceMaterial).maps;
+						tangentUV1 = maps.contains("normalMap") && maps.at("normalMap").uv == 1;
 					}
 					auto& mesh = part.mesh;
 					auto& attrs = primitive.at("attributes");
 					auto points = Access(attrs.at("POSITION"));
+					Require(points.width == 3 && points.count <= UINT32_MAX);
+					auto attribute = [&](const std::string& name, size_t width)
+					{
+						auto values = Access(attrs.at(name));
+						if (values.count != points.count || values.width != width)
+							throw std::runtime_error(part.name + " has mismatched " + name + " data");
+						return values;
+					};
 					mesh.vertices.resize(points.count);
 					for (size_t i = 0; i < points.count; ++i)
 						mesh.vertices[i] = Vertex(points.Vector(i), float3::zero, float2(0, 0));
 					if (attrs.contains("NORMAL"))
 					{
-						auto normals = Access(attrs.at("NORMAL"));
+						auto normals = attribute("NORMAL", 3);
 						for (size_t i = 0; i < points.count; ++i) mesh.vertices[i].normal = normals.Vector(i);
 					}
 					if (attrs.contains("TEXCOORD_0"))
 					{
-						auto tex = Access(attrs.at("TEXCOORD_0"));
+						auto tex = attribute("TEXCOORD_0", 2);
 						for (size_t i = 0; i < points.count; ++i)
 							mesh.vertices[i].texCoords = float2(tex.Get(i), 1 - tex.Get(i, 1));
+					}
+					if (attrs.contains("TEXCOORD_1"))
+					{
+						auto tex = attribute("TEXCOORD_1", 2);
+						for (size_t i = 0; i < points.count; ++i)
+							mesh.vertices[i].uv1 = float2(tex.Get(i), 1 - tex.Get(i, 1));
+					}
+					if (attrs.contains("COLOR_0"))
+					{
+						auto colors = Access(attrs.at("COLOR_0"));
+						Require(colors.count == points.count && (colors.width == 3 || colors.width == 4));
+						for (size_t i = 0; i < points.count; ++i)
+							mesh.vertices[i].color = float4(colors.Vector(i), colors.width == 4 ? colors.Get(i, 3) : 1.f);
+					}
+					if (attrs.contains("TANGENT"))
+					{
+						auto tangents = attribute("TANGENT", 4);
+						for (size_t i = 0; i < points.count; ++i)
+						{
+							float sign = tangents.Get(i, 3);
+							Require(sign == 1 || sign == -1);
+							mesh.vertices[i].tangent = float4(tangents.Vector(i), sign);
+						}
 					}
 					if (primitive.contains("indices"))
 					{
@@ -386,22 +517,26 @@ namespace Animation
 						for (auto& target : primitive.at("targets"))
 						{
 							auto& deltas = skin.shapes[Target(src, shape++)];
-							for (std::string key : {"POSITION", "NORMAL"})
+							for (std::string key : {"POSITION", "NORMAL", "TANGENT"})
 							{
 								if (!target.contains(key)) continue;
 								auto delta = Access(target.at(key));
+								Require(delta.count == points.count && delta.width == 3);
 								for (size_t i = 0; i < points.count; ++i)
 								{
 									float3 v = delta.Vector(i);
 									if (v.LengthSq() == 0) continue;
 									Delta d{uint32_t(i), float3::zero, float3::zero};
 									if (key == "POSITION") d.position = v;
-									else d.normal = v;
+									else if (key == "NORMAL") d.normal = v;
+									else d.tangent = v;
 									deltas.push_back(d);
 								}
 							}
 						}
 					}
+					if (!attrs.contains("TANGENT") && attrs.contains(tangentUV1 ? "TEXCOORD_1" : "TEXCOORD_0"))
+						GenerateTangents(mesh, &skin, true, tangentUV1);
 				}
 			}
 

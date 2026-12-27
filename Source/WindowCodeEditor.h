@@ -51,6 +51,7 @@ private:
 		{
 			Script,
 			Shader,
+			ShaderInclude,
 			Markdown,
 			PlainText,
 			Json
@@ -78,7 +79,8 @@ private:
 		std::string shaderId, savedText;
 		bool fileDirty = false, saveError = false, compilationError = false;
 		std::string Text() const;
-		bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json; }
+		bool IsDocument() const { return kind == Kind::Markdown || kind == Kind::PlainText || kind == Kind::Json || kind == Kind::ShaderInclude; }
+		bool IsHlsl() const { return kind == Kind::Shader || kind == Kind::ShaderInclude; }
 		bool IsScript() const { return kind == Kind::Script; }
 		bool Dirty(const std::string& path) const;
 	};
@@ -138,6 +140,7 @@ private:
 	Authoring::Json status, results = Authoring::Json::array(), choices = Authoring::Json::array();
 	Authoring::Json api;
 	std::string apiFilter, lastBuild;
+	std::string shaderFilter;
 	std::optional<Authoring::Language> command;
 	bool showLocations = false;
 };

@@ -35,8 +35,7 @@ MeshRenderer::MeshRenderer(Meshe meshData) : mesh(std::move(meshData))
 	vertices.reserve(mesh.vertices.size());
 	for (auto& v : mesh.vertices)
 	{
-		vertices.push_back({{v.position.x, v.position.y, v.position.z},
-			{v.normal.x, v.normal.y, v.normal.z}, {v.texCoords.x, v.texCoords.y}});
+		vertices.push_back(v.Data());
 	}
 	geometry = Graphics::CreateMesh(vertices.data(), vertices.size(), mesh.indices.data(), mesh.indices.size());
 }
@@ -173,4 +172,10 @@ Vertex::Vertex(float3 position, float3 normal, float2 texCoord)
 	this->position = position;
 	this->normal = normal;
 	this->texCoords = texCoord;
+}
+
+Graphics::VertexData Vertex::Data() const
+{
+	return {{position.x, position.y, position.z}, {normal.x, normal.y, normal.z}, {texCoords.x, texCoords.y},
+		{tangent.x, tangent.y, tangent.z, tangent.w}, {color.x, color.y, color.z, color.w}, {uv1.x, uv1.y}};
 }

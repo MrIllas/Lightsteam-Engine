@@ -2,17 +2,43 @@
 
 #include "MathGeoLib/include/MathGeoLib.h"
 #include "Nlohmann/json_fwd.hpp"
+#include "PostSettings.h"
+#include "ExposureHistory.h"
+#include "RenderProfile.h"
 #include <string>
+#include <memory>
+#include <vector>
+#include <unordered_map>
 #include "MathGeoLib/include/Math/float2.h"
 #include "MathGeoLib/include/Geometry/AABB.h"
 
 class Renderer;
+struct TexelProbe;
+struct VisualPick;
+struct RenderStyle;
+
+RenderProfile ProjectRenderProfile();
 
 enum class DrawMode { Shaded, Unlit, ShadedWireframe, Wireframe };
 
 struct CameraRect
 {
 	int x, y, width, height;
+};
+
+// The raster lens includes guard pixels. The displayed lens is its final crop.
+struct CameraMapping
+{
+	CameraRect output{}, content{};
+	int width = 0, height = 0, columns = 0, rows = 0;
+	float4 crop = float4(0, 0, 1, 1);
+	Frustum draw, lens;
+	float pixelSize = 0;
+	bool pixelated = false, snap = false, reduced = false;
+
+	float3 SnapOffset(float3 position) const;
+	std::array<float, 2> DitherOffset() const;
+	bool RasterPixel(float2 point, int& x, int& y) const;
 };
 
 struct CameraOptions
@@ -23,7 +49,7 @@ struct CameraOptions
 	Mode mode = Mode::MainOnly;
 	Clear clear = Clear::SolidColor;
 	float4 background = float4(.5f, .5f, .5f, 1);
-	std::string skybox, target;
+	std::string skybox, target, postMaterial, profileAsset;
 	float depth = 0;
 	int mask = -1;
 	bool culling = true;
@@ -31,6 +57,25 @@ struct CameraOptions
 	float ratio = 16.f / 9;
 	float4 rect = float4(0, 0, 1, 1);
 	float fov = 60, orthoSize = 5;
+	RenderProfile profile = RenderProfile::Inherit;
+	bool overridePost = false;
+	float exposure = 0;
+	bool autoExposure = false;
+	float adaptationRate = 3;
+	bool toneMap = false, fxaa = false;
+	int samples = 1;
+	PostSettings post;
+	int pixelRows = 270, pixelColumns = 480;
+	enum class Fit { Adaptive, Locked, Fill };
+	Fit pixelFit = Fit::Adaptive;
+	float pixelZoom = 1;
+	bool smoothPan = true, snapDuringTurns = false;
+	int poseRate = 0;
+	float wallFade = 0;
+	int revealMask = -1, wallMask = -1;
+	bool texelSplatting = false;
+	int probeResolution = 128;
+	float probeSpacing = 1;
 
 	CameraRect Viewport(int width, int height) const;
 };
@@ -40,6 +85,8 @@ struct CameraStats
 	int width = 0, height = 0, visible = 0, culled = 0;
 	size_t calls = 0, triangles = 0;
 	bool rendered = false;
+	int effectiveSamples = 1;
+	bool autoExposureActive = false;
 };
 
 class Camera
@@ -50,11 +97,27 @@ public:
 	Camera& operator=(const Camera&) = delete;
 	CameraOptions options;
 	CameraStats stats;
+	ExposureHistory metering;
+	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;
+	std::shared_ptr<TexelProbe> probe;
+	std::shared_ptr<VisualPick> picking;
+	std::vector<std::shared_ptr<class Material>> postEffects;
+	const RenderStyle* Style() const;
+	const PostSettings& EffectivePost() const;
+	bool splatting = false;
 	nlohmann::ordered_json Settings() const;
 	void Configure(const nlohmann::ordered_json& data);
 	void CopyView(const Camera& source);
 	CameraRect Fit(int width, int height);
+	RenderProfile Profile() const;
+	CameraMapping Mapping(int width, int height) const;
+	CameraRect Presented(Camera& result, int width, int height) const;
+	void TrackTurn(uint64_t frame);
+	void ResetExposure();
+	void PrepareExposure(const CameraMapping& mapping, int width, int height);
+	bool Turning() const;
+	bool standardStack = false;
 	~Camera();
 
 	void Look(const float3& position, const float3& reference, bool rotateAroundReference);
@@ -89,4 +152,19 @@ public:
 	DrawMode drawMode = DrawMode::Shaded;
 
 	Renderer* renderer = nullptr;
+
+private:
+	struct MeteredView
+	{
+		uint64_t frame = 0;
+		int width = 0, height = 0, rasterWidth = 0, rasterHeight = 0;
+		RenderProfile profile = RenderProfile::Inherit;
+		bool stopped = true, orthographic = false;
+		float aperture = 0, time = 0;
+		float3 eye = float3::zero, front = float3::zero, up = float3::zero;
+	};
+	MeteredView metered;
+	float3 lastFront = float3::zero, lastUp = float3::zero;
+	uint64_t lastViewFrame = 0;
+	int settleFrames = 0;
 };

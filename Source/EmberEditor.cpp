@@ -141,10 +141,10 @@ namespace
 		const auto extension = target.extension();
 		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
 				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".wav" ||
+				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".hdr" || extension == ".wav" ||
 				extension == ".mp3" || extension == ".flac" || extension == ".ogg" || Ember::DocumentFile(path)) &&
 				fs::is_regular_file(source),
-			"Select a local FBX, PNG, DDS, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
+			"Select a local FBX, PNG, DDS, HDR, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
 		const auto relative = fs::canonical(source).lexically_relative(fs::canonical(fs::current_path()));
 		Require(Accessible(Ember::Utf8(relative)), "This source file is not available to Ember.");
 		return source;
@@ -847,7 +847,9 @@ namespace
 			bool main = patch.value("main", false);
 			patch.erase("main");
 			if (patch.contains("skybox")) patch["skybox"] = AssetReference(patch.at("skybox"), {RESOURCE_TYPE::SKYBOX});
+			if (patch.contains("profileAsset")) patch["profileAsset"] = AssetReference(patch.at("profileAsset"), {RESOURCE_TYPE::RENDER_PROFILE});
 			if (patch.contains("targetTexture")) patch["targetTexture"] = AssetReference(patch.at("targetTexture"), {RESOURCE_TYPE::RENDER_TEXTURE});
+			if (patch.contains("postMaterial")) patch["postMaterial"] = AssetReference(patch.at("postMaterial"), {RESOURCE_TYPE::MATERIAL});
 			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
 			if (!patch.empty()) c->ApplySettings(patch);
 			if (main) c->MakeMain();
@@ -1857,14 +1859,25 @@ struct EmberEditor
 		auto cameraProperties = [&]()
 		{
 			auto properties = a.value("properties", Json::object());
-			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
+			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe"})
 				if (properties.contains(key)) properties[key] = AssetReference(properties.at(key), {RESOURCE_TYPE::TEXTURE});
+			if (properties.contains("generator"))
+			{
+				auto id = AssetReference(properties.at("generator"), {RESOURCE_TYPE::SHADER});
+				CameraAsset::ValidateGenerator(id);
+				properties["generator"] = id;
+			}
+			if (properties.contains("effects") && properties.at("effects").is_array())
+			{
+				for (auto& entry : properties.at("effects"))
+					entry = AssetReference(entry, {RESOURCE_TYPE::MATERIAL});
+			}
 			return properties;
 		};
 		if (op == "camera_asset")
 		{
 			auto* asset = library.resInstance->Find<CameraAsset>(Identify(path).c_str());
-			Require(asset, "Select a Skybox or Render Texture.");
+			Require(asset, "Select a Skybox, Render Texture or Rendering Profile.");
 			if (a.contains("properties"))
 			{
 				auto data = asset->Settings();
@@ -1877,8 +1890,16 @@ struct EmberEditor
 		{
 			auto* texture = library.resInstance->Find<ResourceTexture>(Identify(path).c_str());
 			Require(texture, "Select an imported texture.");
+			if (a.contains("environment")) texture->SetEnvironment(a.at("environment").get<bool>());
+			if (a.contains("normalMap") || a.contains("alphaCutoff"))
+				texture->SetMipFilter(a.value("normalMap", texture->normalMap), a.value("alphaCutoff", texture->alphaCutoff));
 			if (a.contains("linear")) texture->SetLinear(a.at("linear").get<bool>());
-			return {{"path", path}, {"linear", texture->linear}};
+			if (a.contains("nearest") || a.contains("mipmaps"))
+				texture->SetSampling(a.value("nearest", texture->nearest), a.value("mipmaps", texture->mipmaps));
+			if (a.contains("compressed")) texture->SetCompressed(a.at("compressed").get<bool>());
+			return {{"path", path}, {"linear", texture->linear}, {"nearest", texture->nearest}, {"compressed", texture->compressed},
+				{"normalMap", texture->normalMap}, {"alphaCutoff", texture->alphaCutoff},
+				{"mipmaps", texture->mipmaps}, {"environment", texture->environment}};
 		}
 		if (op == "move_asset" || op == "delete_asset")
 		{
@@ -1956,6 +1977,12 @@ struct EmberEditor
 			Audio::ValidatePlaylist(data);
 			GameFiles::Write(file, data.dump(4));
 		}
+		else if (op == "create_render_profile")
+		{
+			Require(file.extension() == ".renderprofile", "Use a .renderprofile filename.");
+			auto data = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, cameraProperties());
+			GameFiles::Write(file, data.dump(4));
+		}
 		else if (op == "create_skybox" || op == "create_render_texture")
 		{
 			bool sky = op == "create_skybox";
@@ -1975,7 +2002,8 @@ struct EmberEditor
 		}
 		ProjectManager::FolderSystemUpdate(parent);
 		// Import now, so that the next step can use the new asset.
-		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" || op == "create_render_texture" || op == "create_playlist") resources.FolderFileCheck(parent);
+		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
+			op == "create_render_texture" || op == "create_render_profile" || op == "create_playlist") resources.FolderFileCheck(parent);
 		else library.resInstance->requestFullFolderFileCheck = true;
 		library.gridDirty = true;
 		return path;
@@ -2268,7 +2296,7 @@ struct EmberEditor
 		}
 		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
-			op == "create_render_texture" || op == "camera_asset" || op == "create_playlist" || op == "texture") return Assets(step);
+			op == "create_render_texture" || op == "create_render_profile" || op == "camera_asset" || op == "create_playlist" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")

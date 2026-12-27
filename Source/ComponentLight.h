@@ -1,6 +1,7 @@
 #pragma once
 #include "Component.h"
 #include "Graphics.h"
+#include "ShadowAtlas.h"
 
 enum class LightType
 {
@@ -19,6 +20,8 @@ struct LightSettings
 	// Full cone angles in degrees.
 	float spotAngle = 45;
 	float innerSpotAngle = 30;
+	bool shadows = false;
+	ShadowSettings shadow;
 
 	nlohmann::ordered_json Save() const;
 	// Rejects unknown names and invalid values without changing anything.

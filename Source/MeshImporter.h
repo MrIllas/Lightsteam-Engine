@@ -18,7 +18,7 @@ class ResourceMesh;
 
 
 struct Meshe;
-namespace Animation { struct Model; }
+namespace Animation { struct Model; struct Skin; }
 
 class MeshImporter
 {
@@ -29,11 +29,13 @@ public:
 public:
 	static void ImportMeshFromProject(ResourceMesh* resource);
 	static void ImportToProject(ResourceModel* resource);
+	static size_t ReimportMaterials(ResourceModel& resource);
 	static GameObject* ImportFromProject(ResourceModel* resource);
 
 	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
 
 	static Meshe DecodeMesh(std::string_view bytes);
+	static std::string EncodeMesh(const Meshe& mesh);
 	static void Validate(const Meshe& mesh);
 	static Meshe LoadMesh(std::string filePath);
 
@@ -41,12 +43,12 @@ public:
 
 private:
 	friend void TestModelInputs(const std::string&);
-	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count);
+	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr);
 
-	static Meshe GenerateMesh(aiMesh* mesh);
+	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr);
 	static void SaveAnimated(Animation::Model& model, ResourceModel* resource);
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent = nullptr, ResourceModel* resource = nullptr);
-	static void SaveMesh(Meshe mesh, std::string filePath);
+	static void SaveMesh(const Meshe& mesh, const std::string& filePath);
 
 	static void IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders);
 };

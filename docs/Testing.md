@@ -36,8 +36,21 @@ These need no project:
 | `--vulkan-window-test` | The same with window changes. Needs the validation layer and the desktop. |
 | `--library-test`, `--library-test --gpu` | Asset files, and with `--gpu` thumbnails |
 | `--panel-test` | Maximizing panels |
+| `--rendering-showcase-test` | Build and open a disposable rendering showcase and check camera output, LODs and reimport behavior. |
+| `--polyx-pan-test` | Open a fresh Polyx showcase, enter Play, compare Game pixels during smooth and stepped camera movement and check camera settings after Stop. |
+| `--rendering-showcase-export-test` | Run the showcase checks and verify loose and packed players. |
+| `--rendering-showcase-benchmark` | Run the packed player offscreen at 1920 × 1080 with a live Standard portrait. |
+| `--animation-render-benchmark` | Compare CPU and GPU skinning, time animated crowds at 720p and check parallel pose preparation against serial pixels, draw order and bounds after timing. |
 
-The remaining options need a prepared folder and are started by `Tests/Rendering.py`: `--script-test`, `--script-ui-test`, `--vulkan-scene`, `--vulkan-smoke`, `--build-smoke`, `--vulkan-benchmark` and `--vulkan-benchmark-render`.
+For throughput runs use Release x64. The showcase player turns off VSync and validation for the benchmark process only. It fixes the orthographic lens and measures Standard and Polyx separately after 120 warm-up frames. FPS includes the final queue drain. Per-frame percentiles measure the interval between consecutive application updates. They exclude desktop presentation. Compare the same build configuration, scene and device across runs. See [renderer verification and remaining limitations](RenderingValidation.md).
+
+Set `LIGHTSTEAM_SHOWCASE_CAPTURE` to an absolute file path to save the editor Game view as raw RGBA8 for inspection. The console reports the dimensions. This capture precedes the timed player run. The player also writes 1920 × 1080 images with the extensions `.standard.rgba` and `.polyx.rgba` after measuring each profile. Each image starts with the top row.
+
+The player repeats each warmed scene for 600 frames with GPU timestamps. `graphics` covers the draw command buffer. `transferAndCompute` covers the separate upload and compute command buffer when present. Pass times within each buffer overlap these totals. `peakAllocatedBytes` counts VMA allocations across heaps. `peakUploadBytes` counts instrumented writes including uniforms, mesh and texture uploads and light records.
+
+The historical `Tests/Rendering.py` harness is separate from the current checkout. It prepares the input folders for `--script-test`, `--script-ui-test`, `--vulkan-scene`, `--vulkan-smoke`, `--build-smoke`, `--vulkan-benchmark` and `--vulkan-benchmark-render`.
+
+Run the scripted UI checks on a fresh copy of the saved script test fixture. Include `Assets`, `Resources`, `Packages`, `Project`, `BuildSettings.json`, `ScriptingTest.fixture`, `.lightsteam/compile-on-save` and `.lightsteam/Undo/last-scene.txt`. Give the copy an empty `imgui.ini` and the script UI layout. Keep the original Undo directory in the first fixture. Its recovery dialog would consume the Code Editor's keyboard shortcuts.
 
 Script tests cause errors on purpose. Judge a run by its exit code, not by the messages.
 

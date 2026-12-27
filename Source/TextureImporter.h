@@ -36,11 +36,13 @@ public:
 	~TextureImporter();
 
 	static bool DecodeUI(const std::string& path, int& width, int& height, std::vector<uint8_t>& pixels);
-	static TextureData* ImportTexture(std::string filePath);
+	static TextureData* ImportTexture(std::string filePath, bool nearest = false, bool mipmaps = false, bool linear = false);
 	static int ImportResourceIcon(std::string filePath, bool monochrome = true);
 
 	static Texture ImportFromProject(ResourceTexture* resource);
 	static void ImportToProject(ResourceTexture* resource);
+	static std::string EncodeColorDDS(const uint8_t* pixels, int width, int height, bool environment,
+		bool normalMap = false, float alphaCutoff = 0.f);
 
 	static void CheckerImage();
 

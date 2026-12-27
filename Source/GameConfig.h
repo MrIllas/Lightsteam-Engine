@@ -4,11 +4,14 @@
 #include <vector>
 #include <filesystem>
 #include "Nlohmann/json.hpp"
+#include "RenderProfile.h"
 
 struct GameConfig
 {
 	std::string product = "My Game", company, version = "1.0.0";
 	int width = 1280, height = 720;
+	RenderProfile renderProfile = RenderProfile::Standard;
+	std::string renderProfileAsset;
 	nlohmann::ordered_json audio = nlohmann::ordered_json::object();
 	std::string gameId;
 	std::string uiBackend = "GPU", uiTheme;
@@ -26,7 +29,7 @@ struct GameConfig
 	void ValidatePhysics() const;
 	static bool ValidProductName(const std::string& product);
 	void Validate() const;
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, uiBackend, uiTheme, uiScale,
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, renderProfile, renderProfileAsset, uiBackend, uiTheme, uiScale,
 												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
 												ignoredCollisions, audio, gameId)
 };

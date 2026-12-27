@@ -83,7 +83,7 @@ namespace Gizmos
 		}
 	}
 
-	void Detail::RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings)
+	void Detail::RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings, float2 origin)
 	{
 		if (!drawings.is_array() || drawings.size() > 8192) throw std::runtime_error("Invalid Game drawings.");
 		const auto savedView = view;
@@ -96,9 +96,11 @@ namespace Gizmos
 		view.camera = &camera;
 		view.overlay = &overlay;
 		view.game = view.frozen = true;
-		view.origin = {0, 0};
+		view.origin = origin;
 		view.size = size;
 		view.projection = camera.frustum.ViewProjMatrix();
+		if (camera.frustum.type == OrthographicFrustum)
+			view.projection.SetRow(2, view.projection.Row(2) * 2 - view.projection.Row(3));
 		Reset();
 		auto restore = [&]
 		{

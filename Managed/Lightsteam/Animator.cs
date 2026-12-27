@@ -69,7 +69,24 @@ public sealed class Director : Component
 	public void Stop() { Pause(); Time = 0; }
 }
 
+public enum ParticleRenderMode { Solid, AlphaBillboard, AdditiveBillboard }
+
 public sealed class ParticleEmitter : Component
 {
+	public ParticleRenderMode RenderMode
+	{
+		get => (ParticleRenderMode)gameObject.Read<int>("particle", "renderMode");
+		set => gameObject.Write("particle", (int)value, "renderMode");
+	}
+	public int SortingLayer
+	{
+		get => gameObject.Read<int>("particle", "sortingLayer");
+		set => gameObject.Write("particle", value, "sortingLayer");
+	}
+	public int SortingOrder
+	{
+		get => gameObject.Read<int>("particle", "sortingOrder");
+		set => gameObject.Write("particle", value, "sortingOrder");
+	}
 	public void Emit(int count = 0) => gameObject.Write("emit", count);
 }

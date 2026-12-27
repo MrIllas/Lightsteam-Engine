@@ -1,0 +1,109 @@
+#include "VisualPick.h"
+
+#include "Camera.h"
+#include "ComponentMeshRenderer.h"
+#include "GameObject.h"
+#include "GraphicsPick.h"
+#include "Material.h"
+#include "Renderer.h"
+
+#include <stdexcept>
+
+VisualPick::~VisualPick()
+{
+	Cancel();
+}
+
+void VisualPick::Cancel()
+{
+	if (pending) Graphics::Destroy(pending);
+	pending = 0;
+	requested = false;
+	mapScreen = false;
+	miss = false;
+	objects.clear();
+}
+
+void VisualPick::Request(int x, int y)
+{
+	Cancel();
+	this->x = x;
+	this->y = y;
+	requested = true;
+}
+
+bool VisualPick::RequestScreen(const CameraMapping& mapping, float2 point, float2 scale)
+{
+	Cancel();
+	if (!(scale.x > 0 && scale.y > 0)) return false;
+	screen = float2(point.x / scale.x, point.y / scale.y);
+	mapScreen = mapping.RasterPixel(screen, x, y);
+	return mapScreen;
+}
+
+void VisualPick::MapScreen(const CameraMapping& mapping)
+{
+	// Wait for camera stacking, turn detection and final crop to settle.
+	if (!mapScreen) return;
+	mapScreen = false;
+	requested = mapping.RasterPixel(screen, x, y);
+	miss = !requested;
+}
+
+void VisualPick::Render(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
+{
+	if (!requested || !Graphics::Recording()) return;
+	requested = false;
+	if (x < 0 || y < 0 || x >= int(size.x) || y >= int(size.y) || visible.empty())
+	{
+		miss = true;
+		return;
+	}
+	if (visible.size() > 0xffffff) throw std::runtime_error("Visual picking supports up to 16,777,215 objects per view");
+	objects.reserve(visible.size());
+	Graphics::BeginPick(x, y, int(size.x), int(size.y));
+	try
+	{
+		Graphics::SetView(Renderer::DescribeView(camera, size, scene));
+		static Material fallback("Pick", Shader::selection);
+		for (auto index : visible)
+		{
+			const auto& item = scene.items[index];
+			auto* owner = item.component->owner;
+			if (!owner) continue;
+			auto material = item.component->GetSharedMaterial();
+			auto* shader = material ? material->GetShader() : nullptr;
+			MaterialDraw pass;
+			if (shader && shader->HasPass(ShaderPass::Selection))
+				pass = material->PreparePass(ShaderPass::Selection, item.component->properties);
+			else pass = fallback.Prepare();
+
+			// A dense index avoids collisions between hashed object IDs. Zero is empty.
+			objects.push_back(owner->uuid);
+			auto object = Renderer::DescribeObject(item);
+			object.settings[3] = -float(objects.size());
+			Graphics::DrawOptions options;
+			options.state.cull = material ? material->State().cull : pass.state.cull;
+			options.mirrored = item.pose.Determinant3() < 0;
+			options.writeAlpha = true;
+			Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
+		}
+	}
+	catch (...)
+	{
+		Graphics::Destroy(Graphics::EndPick());
+		throw;
+	}
+	pending = Graphics::EndPick();
+}
+
+bool VisualPick::Poll(std::string& uuid)
+{
+	uint32_t pixel = 0;
+	if (!miss && (!pending || !Graphics::PickResult(pending, pixel))) return false;
+	const uint32_t index = pixel & 0xffffff;
+	if (index && index <= objects.size()) uuid = objects[index - 1];
+	else uuid.clear();
+	Cancel();
+	return true;
+}

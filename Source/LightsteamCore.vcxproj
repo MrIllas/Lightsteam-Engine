@@ -47,6 +47,7 @@
     <ClInclude Include="UIRenderer.h" />
     <ClCompile Include="UIRenderer.cpp" />
     <ClInclude Include="GameConfig.h" />
+    <ClInclude Include="RenderProfile.h" />
     <ClInclude Include="ComponentScript.h" />
     <ClInclude Include="ScriptRuntime.h" />
     <ClCompile Include="ManagedHost.cpp" />
@@ -115,6 +116,32 @@
     <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="CameraMapping.cpp" />
+    <ClCompile Include="LightClusters.cpp" />
+    <ClCompile Include="PipelineCache.cpp" />
+    <ClInclude Include="PipelineCache.h" />
+    <ClCompile Include="ShadowAtlas.cpp" />
+    <ClInclude Include="ShadowAtlas.h" />
+    <ClInclude Include="PostSettings.h" />
+    <ClInclude Include="GraphicsLimits.h" />
+    <ClInclude Include="GraphicsDepth.h" />
+    <ClInclude Include="GraphicsTexture.h" />
+    <ClInclude Include="Radiance.h" />
+    <ClInclude Include="GraphicsPick.h" />
+    <ClInclude Include="VisualPick.h" />
+    <ClCompile Include="VisualPick.cpp" />
+    <ClCompile Include="TexelSplatting.cpp" />
+    <ClInclude Include="LightClusters.h" />
+    <ClInclude Include="LightClustersSpirv.h" />
+    <ClInclude Include="ShaderLighting.h" />
+    <ClInclude Include="ShaderSurfaces.h" />
+    <ClInclude Include="TexelSplatting.h" />
+    <ClInclude Include="TexelSplattingShader.h" />
+    <ClInclude Include="ShaderProblem.h" />
+    <None Include="LightClusters.hlsl" />
+    <None Include="AutoExposure.hlsl" />
+    <ClInclude Include="AutoExposureSpirv.h" />
+    <ClInclude Include="ExposureHistory.h" />
     <ClCompile Include="CameraSettings.cpp" />
     <ClInclude Include="CameraAsset.h" />
     <ClCompile Include="CameraAsset.cpp" />
@@ -211,6 +238,7 @@
     <ClCompile Include="ResourceModel.cpp" />
     <ClCompile Include="ResourceShader.cpp" />
     <ClCompile Include="ResourceTexture.cpp" />
+    <ClCompile Include="BlockCompression.cpp" />
     <ClCompile Include="Shader.cpp" />
     <ClCompile Include="ShaderManager.cpp" />
     <ClCompile Include="TextureImporter.cpp" />
@@ -389,6 +417,7 @@
     <ClInclude Include="ResourceModel.h" />
     <ClInclude Include="ResourceShader.h" />
     <ClInclude Include="ResourceTexture.h" />
+    <ClInclude Include="BlockCompression.h" />
     <ClInclude Include="Loggs.h" />
     <ClInclude Include="Shader.h" />
     <ClInclude Include="ShaderManager.h" />
@@ -407,11 +436,13 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
   <ItemGroup>
+    <ClCompile Include="Tools\MathGeoLibUtilities.cpp" />
     <ClCompile Include="Tools\MiniaudioUtilities.cpp" />
     <ClInclude Include="AudioTypes.h" />
     <ClCompile Include="AudioTypes.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Tools\MathGeoLibUtilities.h" />
     <ClInclude Include="Tools\MiniaudioUtilities.h" />
     <ClCompile Include="AudioBackend.cpp" />
     <ClCompile Include="AudioEffects.cpp" />

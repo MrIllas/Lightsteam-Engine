@@ -75,9 +75,12 @@ namespace
 			{
 				if (child->DrawList != list || child->RootWindow != root || !child->Active || child->Hidden) continue;
 				if (child->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_DockNodeHost)) continue;
+				const auto& platform = ImGui::GetPlatformIO();
 				for (auto& command : list->CmdBuffer)
 				{
-					if (command.UserCallback) throw std::runtime_error("Cannot isolate a panel with custom drawing callbacks.");
+					auto callback = command.UserCallback;
+					if (callback && callback != platform.DrawCallback_SetSamplerNearest && callback != platform.DrawCallback_SetSamplerLinear)
+						throw std::runtime_error("Cannot isolate a panel with custom drawing callbacks.");
 				}
 				data.AddDrawList(list);
 				break;
@@ -255,8 +258,15 @@ Ember::PreviewScope::~PreviewScope()
 	for (auto& [asset, copy] : saved) asset->SwapOutput(*copy);
 }
 
-bool Ember::PreviewScope::Replay(GameObject* root)
+bool Ember::PreviewScope::Replay(GameObject* root, ModuleUI* ui)
 {
+	std::unique_ptr<GameObject> uiTree;
+	std::set<std::string> allowed;
+	if (ui && !preview.pending.empty() && !saved.empty() && preview.view.contains("ui"))
+	{
+		uiTree = SceneFormat::Instantiate(preview.view.at("ui"), false);
+		for (auto& [id, asset] : preview.feeds) allowed.insert(id);
+	}
 	// Limit work per editor frame. A second screenshot consumes no new simulation frames.
 	constexpr int framesPerPass = 8;
 	for (int i = 0; i < framesPerPass && !preview.pending.empty(); ++i)
@@ -274,7 +284,9 @@ bool Ember::PreviewScope::Replay(GameObject* root)
 		RenderScene scene;
 		CollectSimulation(root, state["poses"], scene);
 		GameTime::PreviewTime time(state.at("time").get<float>());
-		Renderer::RenderFeeds(cameras, scene, preview.startFrame + state.at("frame").get<uint64_t>());
+		auto frame = preview.startFrame + state.at("frame").get<uint64_t>();
+		if (uiTree) ui->PreviewFeeds(uiTree.get(), cameras, scene, frame, allowed);
+		else Renderer::RenderFeeds(cameras, scene, frame);
 		preview.pending.pop_front();
 	}
 	return preview.pending.empty();
@@ -339,7 +351,7 @@ struct EmberCapture
 		if (simulation)
 		{
 			outputs.emplace(*simulation);
-			if (!outputs->Replay(editor.app->scene->Authored()))
+			if (!outputs->Replay(editor.app->scene->Authored(), editor.app->ui))
 			{
 				attempts = 0;
 				return;
@@ -351,6 +363,7 @@ struct EmberCapture
 		Camera camera;
 		std::vector<std::unique_ptr<Camera>> copies;
 		std::vector<Camera*> stack;
+		Camera* primary = &camera;
 		if (sources != Ember::Access::Game && !simulation)
 		{
 			const auto& own = editor.perspectives[owner].camera;
@@ -364,7 +377,11 @@ struct EmberCapture
 				if (!main && view.options.mode != CameraOptions::Mode::Always) return;
 			}
 			else if (id != cameraId) return;
-			if (main || stack.empty()) camera.CopyView(view);
+			if (main || stack.empty())
+			{
+				camera.CopyView(view);
+				primary = &view;
+			}
 			stack.push_back(&view);
 		};
 		if (simulation)
@@ -441,7 +458,7 @@ struct EmberCapture
 		{
 			Renderer::DrawStack(stack, width, height, scene);
 			if (cameraId.empty())
-				ui->DrawPreview(uiRoot, width, height, camera, sources != Ember::Access::Game && !simulation);
+				ui->DrawPreview(uiRoot, width, height, *primary, sources != Ember::Access::Game && !simulation);
 			if (simulation && cameraId.empty() && data.contains("drawings"))
 			{
 				auto bytes = Ember::Unbase64(data.at("drawings").get<std::string>());
@@ -450,8 +467,14 @@ struct EmberCapture
 				overlay = std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData());
 				overlay->_ResetForNewFrame();
 				overlay->PushTexture(ImGui::GetIO().Fonts->TexRef);
-				overlay->PushClipRect({0, 0}, overlaySize);
-				Gizmos::Detail::RenderPreview(camera, {overlaySize.x, overlaySize.y}, *overlay, drawings);
+				Camera presented;
+				auto area = primary->Presented(presented, width, height);
+				float2 origin(overlaySize.x * area.x / width, overlaySize.y * area.y / height);
+				float2 extent(overlaySize.x * area.width / width, overlaySize.y * area.height / height);
+				Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
+				Graphics::SetView(Renderer::DescribeView(presented, {float(area.width), float(area.height)}, scene));
+				overlay->PushClipRect({origin.x, origin.y}, {origin.x + extent.x, origin.y + extent.y});
+				Gizmos::Detail::RenderPreview(presented, extent, *overlay, drawings, origin);
 				overlay->PopClipRect();
 				overlay->PopTexture();
 			}

@@ -29,6 +29,7 @@ namespace ScriptUI
 						(type == "Lightsteam.AudioPlaylist" && a.at("type") != RESOURCE_TYPE::AUDIO_PLAYLIST) ||
 						(type == "Lightsteam.RenderTexture" && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
 						(type == "Lightsteam.Skybox" && a.at("type") != RESOURCE_TYPE::SKYBOX) ||
+						(type == "Lightsteam.RenderingProfile" && a.at("type") != RESOURCE_TYPE::RENDER_PROFILE) ||
 						(type == "Lightsteam.Shader" && a.at("type") != RESOURCE_TYPE::SHADER) ||
 						(type == "Lightsteam.Material" && a.at("type") != RESOURCE_TYPE::MATERIAL) ||
 						(type == "Lightsteam.Prefab" && a.at("type") != RESOURCE_TYPE::PREFAB) ||

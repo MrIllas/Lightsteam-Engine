@@ -21,7 +21,7 @@ internal static class ShaderData
 	internal static Color Color(JsonNode v) => new((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
 }
 
-[Usage("A .shader asset or a built-in shader: Lightsteam/Lit or Lightsteam/Unlit. SetGlobal values reach every shader that uses the name without listing it in Properties. They reset when Play ends.")]
+[Usage("A project shader or a built-in Lightsteam shader such as Lit, Unlit, PBR, Toon, Flat, MatCap, VertexLit or Polyx. Use the full name, for example Lightsteam/PBR. SetGlobal values reach shaders that use the name without listing it in Properties. They reset when Play ends.")]
 public sealed class Shader : Resource
 {
 	internal Shader(string id) : base(id) { }
@@ -166,9 +166,93 @@ public sealed class Material : Resource
 	public void Destroy() => Call("materialDestroy", Id, "", true);
 }
 
+[Usage("Static mesh to use below a projected height in pixels. Polyx uses the logical pixel grid.")]
+public readonly record struct MeshLod(Mesh Mesh, float Pixels);
+
+public enum InkMode { Camera, Off, Black, White }
+
 [Usage("Draws one mesh with one material.")]
 public sealed partial class MeshRenderer : Component
 {
+	[Usage("Override a shader value for just this renderer without creating a material copy. ClearOverride restores the material value.")]
+	public void SetFloat(string name, float value) => gameObject.Write("material", value, "override:float:" + name);
+	public void SetInt(string name, int value) => gameObject.Write("material", value, "override:int:" + name);
+	public void SetColor(string name, Color value) => gameObject.Write("material", ShaderData.Array(value.R, value.G, value.B, value.A), "override:color:" + name);
+	public void SetVector(string name, Vector4 value) => gameObject.Write("material", ShaderData.Array(value.X, value.Y, value.Z, value.W), "override:vector:" + name);
+	public void SetTexture(string name, Texture value) => gameObject.Write("material", value?.Id ?? "", "override:texture:" + name);
+	public float GetFloat(string name) => gameObject.Read<float>("material", "override:float:" + name);
+	public int GetInt(string name) => gameObject.Read<int>("material", "override:int:" + name);
+	public Color GetColor(string name) => ShaderData.Color(gameObject.Read<JsonNode>("material", "override:color:" + name));
+	public Vector4 GetVector(string name) => ShaderData.Vector(gameObject.Read<JsonNode>("material", "override:vector:" + name));
+	public Texture GetTexture(string name) => Texture.Find(gameObject.Read<string>("material", "override:texture:" + name));
+	public void ClearOverride(string name) => gameObject.Write("material", name, "clearOverrides");
+	public void ClearOverrides() => gameObject.Write("material", "", "clearOverrides");
+
+	public RenderProfile Profile
+	{
+		get => (RenderProfile)gameObject.Read<int>("material", "profile");
+		set => gameObject.Write("material", RenderingProfile.CheckedValue(value), "profile");
+	}
+	[Usage("Transparent sorting layer from -32768 to 32767. Higher layers draw later.")]
+	public int SortingLayer
+	{
+		get => gameObject.Read<int>("material", "sortingLayer");
+		set => gameObject.Write("material", value, "sortingLayer");
+	}
+	[Usage("Transparent order within the layer. Ties use back-to-front distance.")]
+	public int SortingOrder
+	{
+		get => gameObject.Read<int>("material", "sortingOrder");
+		set => gameObject.Write("material", value, "sortingOrder");
+	}
+	[Usage("With Camera.Outline enabled, inherit the camera ink, omit this mesh or force black or white lines.")]
+	public InkMode Ink
+	{
+		get => (InkMode)gameObject.Read<int>("material", "ink");
+		set => gameObject.Write("material", (int)value, "ink");
+	}
+	public bool CastShadows { get => gameObject.Read<bool>("material", "castShadows"); set => gameObject.Write("material", value, "castShadows"); }
+	public bool ReceiveShadows { get => gameObject.Read<bool>("material", "receiveShadows"); set => gameObject.Write("material", value, "receiveShadows"); }
+	public bool PolyxStatic
+	{
+		get => gameObject.Read<bool>("material", "polyxStatic");
+		set => gameObject.Write("material", value, "polyxStatic");
+	}
+	public PolyxReveal Reveal
+	{
+		get => (PolyxReveal)gameObject.Read<int>("material", "polyxReveal");
+		set => gameObject.Write("material", (int)value, "polyxReveal");
+	}
+	public PolyxSnap PolyxSnap
+	{
+		get => (PolyxSnap)gameObject.Read<int>("material", "polyxSnap");
+		set => gameObject.Write("material", (int)value, "polyxSnap");
+	}
+	public float PolyxYaw
+	{
+		get => gameObject.Read<float>("material", "polyxYaw");
+		set => gameObject.Write("material", value, "polyxYaw");
+	}
+	[Usage("Set static mesh alternatives in descending pixel heights. Pass no levels to clear. The main mesh and collisions stay unchanged.")]
+	public void SetLods(params MeshLod[] levels)
+	{
+		var data = new JsonArray();
+		foreach (var level in levels)
+		{
+			data.Add(new JsonObject { ["mesh"] = level.Mesh?.Id ?? "", ["pixels"] = level.Pixels });
+		}
+		gameObject.Write("material", data, "lods");
+	}
+	public MeshLod[] GetLods()
+	{
+		var data = gameObject.Read<JsonArray>("material", "lods");
+		var levels = new MeshLod[data.Count];
+		for (int i = 0; i < levels.Length; ++i)
+		{
+			levels[i] = new(Lightsteam.Mesh.Find((string)data[i]["mesh"]), (float)data[i]["pixels"]);
+		}
+		return levels;
+	}
 	public Mesh Mesh
 	{
 		get => Lightsteam.Mesh.Find(gameObject.Read<string>("mesh"));
@@ -190,6 +274,14 @@ public sealed partial class MeshRenderer : Component
 [Usage("Lights every object that uses a lit shader. Shines along the transform's forward axis. A view uses at most 32 lights: directional lights first, then the nearest.")]
 public sealed class Light : Component
 {
+	public bool Shadows { get => gameObject.Read<bool>("light", "shadows"); set => gameObject.Write("light", value, "shadows"); }
+	public float ShadowBias { get => gameObject.Read<float>("light", "shadowBias"); set => gameObject.Write("light", value, "shadowBias"); }
+	public float ShadowStrength { get => gameObject.Read<float>("light", "shadowStrength"); set => gameObject.Write("light", value, "shadowStrength"); }
+	public float ShadowNormalBias { get => gameObject.Read<float>("light", "shadowNormalBias"); set => gameObject.Write("light", value, "shadowNormalBias"); }
+	public float ShadowDistance { get => gameObject.Read<float>("light", "shadowDistance"); set => gameObject.Write("light", value, "shadowDistance"); }
+	public int ShadowResolution { get => gameObject.Read<int>("light", "shadowResolution"); set => gameObject.Write("light", value, "shadowResolution"); }
+	public int ShadowMask { get => gameObject.Read<int>("light", "shadowMask"); set => gameObject.Write("light", value, "shadowMask"); }
+	public bool ShadowFilter { get => gameObject.Read<bool>("light", "shadowFilter"); set => gameObject.Write("light", value, "shadowFilter"); }
 	public LightType Type
 	{
 		get => Enum.Parse<LightType>(gameObject.Read<string>("light", "type"));

@@ -49,7 +49,10 @@ const char* LightSettings::TypeName(LightType type)
 nlohmann::ordered_json LightSettings::Save() const
 {
 	return {{"type", TypeName(type)}, {"color", {color.x, color.y, color.z}}, {"intensity", intensity},
-		{"range", range}, {"spotAngle", spotAngle}, {"innerSpotAngle", innerSpotAngle}};
+		{"range", range}, {"spotAngle", spotAngle}, {"innerSpotAngle", innerSpotAngle},
+		{"shadows", shadows}, {"shadowBias", shadow.bias}, {"shadowStrength", shadow.strength},
+		{"shadowNormalBias", shadow.normalBias}, {"shadowDistance", shadow.distance},
+		{"shadowResolution", shadow.resolution}, {"shadowMask", shadow.mask}, {"shadowFilter", shadow.filtered}};
 }
 
 void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& value)
@@ -57,6 +60,23 @@ void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& v
 	if (name == "type") type = ReadType(value);
 	else if (name == "color") color = ReadColor(value);
 	else if (name == "intensity") intensity = ReadNumber(name, value, 0, 1e6f);
+	else if (name == "shadows") shadows = value.get<bool>();
+	else if (name == "shadowBias") shadow.bias = ReadNumber(name, value, 0, .1f);
+	else if (name == "shadowStrength") shadow.strength = ReadNumber(name, value, 0, 1);
+	else if (name == "shadowNormalBias") shadow.normalBias = ReadNumber(name, value, 0, 1);
+	else if (name == "shadowDistance") shadow.distance = ReadNumber(name, value, .1f, 1e6f);
+	else if (name == "shadowFilter") shadow.filtered = value.get<bool>();
+	else if (name == "shadowMask")
+	{
+		if (!value.is_number_integer() || value < INT_MIN || value > INT_MAX) throw std::runtime_error("Expected a 32-bit shadow mask.");
+		shadow.mask = value.get<int>();
+	}
+	else if (name == "shadowResolution")
+	{
+		if (value != 128 && value != 256 && value != 512 && value != 1024)
+			throw std::runtime_error("Shadow resolution must be 128, 256, 512 or 1024.");
+		shadow.resolution = value.get<int>();
+	}
 	else if (name == "range") range = ReadNumber(name, value, 0.001f, 1e6f);
 	else if (name == "spotAngle")
 	{
@@ -64,7 +84,7 @@ void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& v
 		innerSpotAngle = std::min(innerSpotAngle, spotAngle);
 	}
 	else if (name == "innerSpotAngle") innerSpotAngle = std::min(ReadNumber(name, value, 0, 179), spotAngle);
-	else throw std::runtime_error("Unknown light setting '" + name + "'. Use type, color, intensity, range, spotAngle or innerSpotAngle.");
+	else throw std::runtime_error("Unknown light setting '" + name + "'.");
 }
 
 void LightSettings::Load(const nlohmann::ordered_json& data)
@@ -111,6 +131,20 @@ void ComponentLight::UpdateGUI()
 	if (ImGui::Combo("Type", &selected, typeNames, IM_ARRAYSIZE(typeNames))) settings.type = LightType(selected);
 	ImGui::ColorEdit3("Color", settings.color.ptr());
 	ImGui::DragFloat("Intensity", &settings.intensity, 0.02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::Checkbox("Cast shadows", &settings.shadows);
+	if (settings.shadows)
+	{
+		auto& shadow = settings.shadow;
+		ImGui::SliderFloat("Shadow strength", &shadow.strength, 0, 1);
+		ImGui::DragFloat("Shadow bias", &shadow.bias, .00001f, 0, .1f, "%.5f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragFloat("Normal bias", &shadow.normalBias, .001f, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragFloat("Shadow distance", &shadow.distance, .1f, .1f, 1e6f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
+		int resolution = int(std::log2(shadow.resolution)) - 7;
+		const char* sizes[] = {"128", "256", "512", "1024"};
+		if (ImGui::Combo("Tile size", &resolution, sizes, IM_ARRAYSIZE(sizes))) shadow.resolution = 128 << resolution;
+		ImGui::Checkbox("Filter shadows", &shadow.filtered);
+		ImGui::InputInt("Caster mask", &shadow.mask);
+	}
 	if (settings.type == LightType::Directional)
 	{
 		ImGui::TextWrapped("Shines along the object's forward (Z) axis. Its position has no effect.");

@@ -4,6 +4,8 @@
 #include "ProjectCatalog.h"
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
+#include "Radiance.h"
+#include <fstream>
 #include "DevIL/include/il.h"
 #include "DevIL/include/ilu.h"
 #include "ImGui/imgui.h"
@@ -43,6 +45,34 @@ namespace
 		}
 	};
 
+	// Sample the base level directly. Import mips contain prefiltered lighting,
+	// and loading a full floating-point panorama here can exceed the preview budget.
+	LibraryThumbnails::Preview LoadRadiancePreview(const std::string& path, int resolution)
+	{
+		std::ifstream file(path, std::ios::binary | std::ios::ate);
+		const auto size = file.tellg();
+		if (size < 128) return {};
+		file.seekg(0);
+		std::string header(128, 0);
+		if (!file.read(header.data(), header.size())) return {};
+		const auto [width, height] = Radiance::Dimensions(header, size_t(size));
+		const int w = std::min(resolution, width), h = w / 2;
+		std::vector<float> row(width * 4);
+		std::vector<uint8_t> pixels(w * h * 4);
+		for (int y = 0; y < h; ++y)
+		{
+			int sy = (2 * y + 1) * height / (2 * h);
+			file.seekg(128 + std::streamoff(sy) * width * 16);
+			if (!file.read(reinterpret_cast<char*>(row.data()), std::streamsize(width) * 16)) return {};
+			for (int x = 0; x < w; ++x)
+			{
+				int sx = (2 * x + 1) * width / (2 * w);
+				Radiance::PreviewPixel(row.data() + 4 * sx, pixels.data() + 4 * (y * w + x));
+			}
+		}
+		return {Graphics::CreateTexture(w, h, pixels.data()), w, h, false, width, height};
+	}
+
 	LibraryThumbnails::Preview LoadPreview(const std::filesystem::path& path, int previewSize)
 	{
 		const auto bytes = GameFiles::Read(path);
@@ -74,7 +104,8 @@ void LibraryThumbnails::BeginFrame()
 
 LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, float displaySize)
 {
-	if (resource.texture)
+	const bool radiance = Radiance::IsSource(resource.GetAssetsFile());
+	if (resource.texture && !radiance)
 	{
 		const auto& texture = resource.texture->texture;
 		if (texture.w && texture.h && Graphics::IsTexture(texture.id))
@@ -127,7 +158,8 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 	entry.checkAfter = now + 1;
 	try
 	{
-		if (!error) entry.preview = LoadPreview(path, resolution);
+		if (!error && radiance) entry.preview = LoadRadiancePreview(resource.GetProjectFile(), resolution);
+		else if (!error) entry.preview = LoadPreview(path, resolution);
 	}
 	catch (const std::exception& exception)
 	{

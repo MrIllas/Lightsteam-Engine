@@ -29,6 +29,7 @@ SceneDisplay::~SceneDisplay()
 
 void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
 {
+	picking.Render(camera, size, scene, visible);
 	hasMask = false;
 	if (!quad && (settings.gridVisible || (settings.gizmos && settings.outline)))
 	{
@@ -39,6 +40,7 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 	if (!settings.gizmos || !settings.outline) return;
 	Graphics::DrawOptions options;
 	options.state.cull = Graphics::CullMode::Off;
+	options.writeAlpha = true;
 	static Material selection("Selection", Shader::selection);
 	for (auto index : visible)
 	{
@@ -52,10 +54,24 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 			Graphics::SetView(Renderer::DescribeView(camera, size, scene));
 			hasMask = true;
 		}
-		selection.Set("primary", owner->selected ? 1.f : 0.f);
-		const auto& pass = selection.Prepare();
 		auto object = Renderer::DescribeObject(item);
-		Graphics::Draw(item.component->Geometry(), pass.program, options, pass.binding, &object);
+		object.settings[3] = owner->selected ? 1.f : 0.f;
+		auto material = item.component->GetSharedMaterial();
+		auto* shader = material ? material->GetShader() : nullptr;
+		MaterialDraw pass;
+		if (shader && shader->HasPass(ShaderPass::Selection))
+		{
+			pass = material->PreparePass(ShaderPass::Selection, item.component->properties);
+			options.state.cull = pass.state.cull;
+		}
+		else
+		{
+			selection.Set("primary", object.settings[3]);
+			pass = selection.Prepare();
+			options.state.cull = Graphics::CullMode::Off;
+		}
+		options.mirrored = item.pose.Determinant3() < 0;
+		Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
 	}
 	if (hasMask) mask.End();
 }
@@ -125,12 +141,12 @@ void SceneDisplay::DrawLines(const RenderItem& item)
 	options.lines = true;
 	options.surfaceOverlay = true;
 	options.state = {Graphics::BlendMode::Opaque, Graphics::CullMode::Off, false};
-	auto* mesh = component->Resource()->meshRenderer;
+	auto* mesh = item.lod ? item.lod : component->Resource()->meshRenderer;
 	if (wire)
 	{
 		lines.Set("lineColor", float4(1, .32f, .025f, 1));
 		const auto& pass = lines.Prepare();
-		Graphics::Draw(component->Edges(), pass.program, options, pass.binding, &object);
+		Graphics::Draw(item.Edges(), pass.program, options, pass.binding, &object);
 	}
 	if (!vertex && !face && !bounds) return;
 	Debug_Normals normals = OFF;

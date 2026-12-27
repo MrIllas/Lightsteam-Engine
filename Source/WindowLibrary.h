@@ -63,9 +63,11 @@ private:
 		PlainText,
 		Json,
 		Skybox,
+		RenderProfile,
 		RenderTexture,
 		Material,
 		Shader,
+		ShaderInclude,
 		Model,
 		Mesh,
 		Texture,
@@ -155,6 +157,7 @@ private:
 		ProjectFolder* folder = nullptr;
 		std::string name;
 		bool openPopup = false;
+		int shaderTemplate = 0;
 	};
 
 	void DrawNewMenu(ProjectFolder& folder);

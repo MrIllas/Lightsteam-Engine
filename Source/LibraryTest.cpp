@@ -125,14 +125,14 @@ namespace
 			Require(!context.OpenPopupStack.empty() && context.OpenPopupStack.back().Window, "Expected an open menu");
 			return context.OpenPopupStack.back().Window;
 		};
-		auto checkFocus = [&](const char* expected)
+		auto checkFocus = [&](const char* expected, const char* action = "Rename")
 		{
 			frame();
 			io.AddInputCharactersUTF8("Sample");
 			frame();
 			const auto& input = context.InputTextState;
 			Require(context.ActiveId == input.ID && input.TextA.Data && !strcmp(input.TextA.Data, expected),
-				std::string("Expected immediate keyboard input: ") + expected);
+				std::string("Expected immediate keyboard input after ") + action + ": " + expected);
 			ImGui::ClosePopupToLevel(0, true);
 			frame();
 		};
@@ -141,21 +141,40 @@ namespace
 		auto* menu = popup();
 		click({menu->Pos.x + 30, menu->Pos.y + menu->Size.y - menu->WindowPadding.y - 6 - ImGui::GetTextLineHeightWithSpacing()});
 		checkFocus("Sample");
-		for (int row : {0, 2, 4, 7, 8, 9}) // Folder, Skybox, Material, Text File, JSON File and Audio
+		// Follow the hovered menu ID so adding a template cannot silently
+		// change which create dialog this test exercises.
+		auto choose = [&](ImGuiWindow* window, const char* label)
+		{
+			const auto id = window->GetID(label);
+			const float bottom = window->Pos.y + window->Size.y;
+			ImVec2 cursor{window->DC.CursorStartPos.x + 10, window->DC.CursorStartPos.y + 6};
+			for (; cursor.y < bottom; cursor.y += ImGui::GetTextLineHeightWithSpacing())
+			{
+				io.AddMousePosEvent(cursor.x, cursor.y);
+				frame();
+				if (context.HoveredId != id) continue;
+				if (popup() == window) click(cursor);
+				return;
+			}
+			throw std::runtime_error(std::string("Missing Library menu item: ") + label);
+		};
+		for (const char* label : {"Folder", "Skybox", "Material", "Shader", "Shader Include", "Text File", "JSON File", "Audio"})
 		{
 			click({grid.x + 320, grid.y + 120}, ImGuiKey_None, ImGuiMouseButton_Right);
 			menu = popup();
 			click({menu->DC.CursorStartPos.x + 10, menu->DC.CursorStartPos.y + 6});
 			auto* submenu = popup();
 			Require(submenu->Pos.x > menu->Pos.x + menu->Size.x, "New submenu overlaps its parent");
-			click({submenu->DC.CursorStartPos.x + 10, submenu->DC.CursorStartPos.y + 6 + row * ImGui::GetTextLineHeightWithSpacing()});
-			if (row == 9)
+			choose(submenu, label);
+			if (!strcmp(label, "Audio"))
 			{
+				frame();
+				frame();
 				auto* audio = popup();
 				Require(audio != submenu, "Audio submenu did not open");
-				click({audio->DC.CursorStartPos.x + 10, audio->DC.CursorStartPos.y + 6});
+				choose(audio, "Playlist");
 			}
-			checkFocus("Sample");
+			checkFocus("Sample", label);
 		}
 
 		// At maximum zoom C moves to the second row, below the fold.
@@ -962,9 +981,22 @@ void TestPrimitives(Application& app)
 	Require(!context->OpenPopupStack.empty() && parent->selected && dropped->selected, "Scene toolbar changed selection");
 	const auto* view = child("Scene##Viewport");
 	const ImVec2 emptySpace(view->InnerRect.Min.x + 30, view->InnerRect.Min.y + 30);
-	click(emptySpace);
+	// Synthetic ImGui frames alone do not submit the Scene's one-pixel selection pass.
+	auto clickScene = [&]
+	{
+		const auto token = Graphics::BeginFrame();
+		Require(token.Recording(), "Cannot record Scene selection");
+		click(emptySpace);
+		RenderScene snapshot;
+		Renderer::Collect(scene->root, snapshot);
+		CameraProperties::Instance()->editorCamera.renderer->Render(false, true, snapshot, nullptr);
+		Graphics::Present(token, nullptr);
+		Graphics::FinishFrames();
+		frame();
+	};
+	clickScene();
 	Require(parent->selected && dropped->selected, "Closing a Scene popup cleared selection");
-	click(emptySpace);
+	clickScene();
 	Require(!scene->GetSelectedGO(), "Empty Scene click kept a selection");
 	puts("PASS Scene toolbar, popup dismissal and empty-space deselection");
 	temporary.reset();
@@ -1025,6 +1057,8 @@ void TestPrimitives(Application& app)
 	views->boundToken = 0;
 	auto epoch = app.scene->generation;
 	Require(views->Bind(epoch, {160, 90}), "Cannot latch camera");
+	Require(views->OwnsGameView(*original) && !views->OwnsGameView(*alternative),
+		"Camera history was assigned to the wrong initial view");
 	auto bound = views->boundToken;
 	auto* target = views->gameView.renderer;
 	original->isMainCamera = false;
@@ -1033,10 +1067,16 @@ void TestPrimitives(Application& app)
 	Require(views->Main() == alternative && views->Bound(epoch) && bound == original->token &&
 			!views->Bound(epoch + 1),
 		"Incorrect camera switch or stale scene");
+	Require(views->OwnsGameView(*original) && !views->OwnsGameView(*alternative),
+		"A late camera switch transferred the current frame's history");
 	original->active = false;
 	Require(!views->Bound(epoch), "Disabled camera stayed bound");
 	views->boundToken = 0;
+	Require(!views->OwnsGameView(*original) && !views->OwnsGameView(*alternative),
+		"A newly selected camera inherited a different camera's pre-bind history");
 	Require(views->Bind(epoch, {160, 90}) && views->boundToken == alternative->token, "Late switch lost");
+	Require(!views->OwnsGameView(*original) && views->OwnsGameView(*alternative),
+		"The new camera did not own the bound view");
 	const auto frozen = views->gameView.frustum.pos;
 	move(a, 8);
 	alternative->SyncTransform();
@@ -1044,6 +1084,8 @@ void TestPrimitives(Application& app)
 			views->gameView.frustum.pos.Equals(frozen),
 		"Input changed a bound camera pose");
 	views->boundToken = 0;
+	Require(!views->OwnsGameView(*original) && views->OwnsGameView(*alternative),
+		"The previous frame's camera lost history before Bind");
 	Require(views->Bind(epoch, {160, 90}) && views->gameView.frustum.pos.Equals(alternative->camera.frustum.pos),
 		"Camera motion was not applied on the following frame");
 	app.scene->NewScene();

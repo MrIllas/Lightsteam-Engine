@@ -121,6 +121,44 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	}
 }
 
+void MaterialEditor::DrawOverrides(ComponentMeshRenderer& renderer, float& column)
+{
+	auto shared = renderer.GetSharedMaterial();
+	auto* shader = shared ? shared->GetShader() : nullptr;
+	if (!shader || !ImGui::CollapsingHeader("Renderer overrides")) return;
+
+	auto& overrides = renderer.properties;
+	ImGui::PushID("Renderer overrides");
+	ImGui::TextWrapped("Enable a value to change only this renderer. Uncheck it to follow the material again.");
+	if (!overrides.values.empty() && ImGui::SmallButton("Clear all overrides")) overrides = {};
+	Material preview(*shared);
+	for (const auto& property : shader->Properties())
+	{
+		const auto& name = property.name;
+		auto it = overrides.values.find(name);
+		bool enabled = it != overrides.values.end();
+		Inspector::Row row(property.label, column, enabled);
+		if (ImGui::Checkbox("##Override", &enabled))
+		{
+			if (enabled) overrides.Set(name, shared->Get(name).value_or(property.initial));
+			else overrides.Clear(name);
+		}
+		if (!enabled) continue;
+		ImGui::SameLine();
+		const auto& value = overrides.values.at(name);
+		if (!ShaderValues::Accepts(property.type, value))
+		{
+			ShowProblem("Incompatible type. Uncheck to clear.");
+			continue;
+		}
+		preview.Set(name, value);
+		ImGui::SetNextItemWidth(-1);
+		if (DrawProperty(preview, property))
+			overrides.Set(name, preview.Get(name).value_or(property.initial));
+	}
+	ImGui::PopID();
+}
+
 void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column)
 {
 	std::vector<ResourceMaterial*> assets;
@@ -138,6 +176,7 @@ void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, 
 		else
 			return;
 	}
+	if (renderers.size() == 1 && filter.empty()) DrawOverrides(*renderers.front(), column);
 	if (!playing)
 	{
 		if (filter.empty())
@@ -299,6 +338,8 @@ bool MaterialEditor::DrawShader(Material& material)
 	{
 		for (const auto& entry : ShaderManager::List())
 		{
+			auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+			if (asset && ShaderManager::IsGenerator(*asset)) continue;
 			const auto label = entry.name + "##" + entry.id;
 			if (!ImGui::Selectable(label.c_str(), entry.id == material.ShaderId())) continue;
 			material.SetShader(entry.id);
@@ -308,6 +349,7 @@ bool MaterialEditor::DrawShader(Material& material)
 	}
 	if (auto* dropped = AcceptAsset<ResourceShader>())
 	{
+		if (ShaderManager::IsGenerator(*dropped)) return changed;
 		material.SetShader(dropped->GetUUID());
 		changed = true;
 	}

@@ -27,6 +27,330 @@ if (camera != null && camera.ContainsScreenPoint(mouse) && Input.GetMouseButtonD
 
 Returns the main camera or null when none is available.
 
+## Profile
+
+`RenderProfile Profile { get; set; }`
+
+`RenderProfile EffectiveProfile { get; }`
+
+`bool StandardStackFallback { get; }`
+
+`Inherit` uses the project's profile, which starts at `Standard`. Override it with
+`Standard` or `Polyx`. `EffectiveProfile` includes inheritance and the current camera stack's
+fallback. Choose a [material shader](../Assets/Materials.md) for each surface. Only the
+camera controls the grid and the perspective probe. Switching modes preserves material shading
+and full color by default. Choose a ramp shader or enable color reduction separately.
+
+Adjacent `DontClear` cameras can share a layer when their profiles, effects, output rectangles,
+raster sizes and crops agree. Incompatible depth-sharing layers and overlays that require
+destination multiplication can switch to Standard for the stack. `StandardStackFallback`
+reports this. Match their layouts or use `DepthOnly` when you need only the earlier color.
+
+## ProfileAsset
+
+`RenderingProfile ProfileAsset { get; set; }`
+
+Assign a `.renderprofile` asset to share the rendering mode, grading, ink, palette and
+up to eight full-screen materials across cameras. Drag it into **Profile Asset** in
+the Inspector or assign a `RenderingProfile` reference during Play.
+
+| Render Profile | Profile Asset | Shading and effects |
+| --- | --- | --- |
+| `Inherit` | None | Uses the project profile asset if present, otherwise the project preset |
+| `Inherit` | Assigned | Uses the assigned asset and falls back to the project preset if the asset also inherits |
+| A specific preset | None | Uses this preset and the camera's own effects |
+| A specific preset | Assigned | Uses this preset for rendering and the asset for effects |
+
+Assign null to remove the local asset. `ProfileAsset` reports the local assignment. Check
+[EffectiveProfile](#profile) for the rendering mode in use.
+
+## OverridePost
+
+`bool OverridePost { get; set; }`
+
+Enable **Override Post Effects** to keep the shared shading choice and use the camera's
+own grading, ink, palette and dither settings. This skips the asset's full-screen materials.
+The camera's [PostMaterial](#camera-effects) always runs last in the material sequence,
+before grading. The override starts off.
+
+When a profile asset controls these effects, script properties such as `Outline` and
+`Palette` still read and write this camera's local values. Enable the override to see them.
+
+## Samples
+
+`int Samples { get; set; }`
+
+`int EffectiveSamples { get; }`
+
+`bool Fxaa { get; set; }`
+
+Set `Samples` to 1 (off), 2 or 4 to request multisample anti-aliasing (MSAA). The default
+is 1. MSAA smooths geometry edges on Standard cameras.
+Polyx always uses one sample. Check `EffectiveSamples` after a draw or open
+**Statistics** on the camera to see the actual sample count. Unsupported devices and
+incompatible depth-sharing stacks can fall back to one sample.
+
+`Fxaa` smooths image edges after rendering. It defaults to false. Enabling it resets
+`Samples` to 1. Requesting 2 or 4 samples turns FXAA off. Leave both off for crisp pixel
+edges. Match sample requests when using `DontClear` to share depth between cameras.
+
+## AutoExposure
+
+`bool AutoExposure { get; set; }`
+
+`float AdaptationRate { get; set; }`
+
+`bool AutoExposureActive { get; }`
+
+`void ResetExposure()`
+
+Enable automatic exposure to adapt to changes in scene brightness. It starts off. The
+`Exposure` setting adds compensation in stops to the automatic value. Set `AdaptationRate`
+between 0.1 and 20 (default 3). Higher values respond faster.
+
+Check `AutoExposureActive` after a draw. A device without the required high dynamic range
+target or compute support uses manual exposure. Cameras sharing a depth layer also share
+the final adjustment. Match their exposure settings and adaptation rates.
+
+Automatic exposure holds its value while paused. A new main camera, a change in projection,
+profile or resolution, switching between Play and edit mode, and large camera jumps restart
+metering. Call `ResetExposure()` during Play for a deliberate cut within the same camera.
+For a shared layer, call it on the last camera in the layer.
+
+## Camera effects
+
+The camera applies effects before the screen HUD. Set `PostMaterial` to a full-screen
+[material](Material.md) to process linear scene color before the grade. Set it to null to
+remove the effect. All values below are writable during Play.
+
+| Property | Default | Range and behavior |
+| --- | --- | --- |
+| `float Exposure` | 0 | -16 to 16 stops |
+| `bool ToneMap` | false | Maps bright highlights into display range |
+| `float Bloom` | 0 | 0 to 5 |
+| `float BloomThreshold` | 1 | 0 to 100 |
+| `float Saturation` and `float Contrast` | 1 | 0 to 2 |
+| `float Vignette` | 0 | 0 to 1 |
+
+## Outline
+
+`float Outline { get; set; }`
+
+Set the line strength from 0 (off, the default) to 1. Start with a depth outline at 0.8.
+Override the line color or exclude a mesh with [MeshRenderer.Ink](MeshRenderer.md#ink).
+A Polyx camera draws the lines on its pixel grid before enlargement.
+
+## OutlineWidth
+
+`int OutlineWidth { get; set; }`
+
+Choose 1 to 4 pixels, with 1 as the default. Set [Outline](#outline) above zero to see
+the lines. Width uses the camera grid. At 4x enlargement, a two-pixel line spans eight
+output pixels. Perspective texel splatting draws outlines on its full-resolution output.
+
+## InkColor
+
+`Color InkColor { get; set; }`
+
+Choose the sRGB line color for renderers using `InkMode.Camera`. The default is black.
+`Outline` controls opacity. The camera ignores the color's alpha. A custom [Palette](#palette)
+also applies to ink, so include the intended line color in your palette.
+
+## Crease
+
+`float Crease { get; set; }`
+
+With [Outline](#outline) enabled, set a threshold from 1 to 180 degrees for lines where
+surface normals change. Try 45 degrees for sharp corners. Lower angles pick out shallower
+bends. Set 0 (the default) to skip the normal comparison. Boundaries between meshes can
+still carry ink when the camera draws per-mesh lines or uses Polyx wall fade.
+
+Per-mesh ink and crease lines require a camera layer with readable depth and high dynamic
+range support. Cameras sharing a `DontClear` layer use a depth outline. The depth-only
+fallback skips outlines when Polyx wall fade is active to avoid tracing the cutouts.
+
+## ColorLevels
+
+`int ColorLevels { get; set; }`
+
+Both rendering modes keep full color at 0, the default. Choose 2 through 256 levels per
+channel to reduce colors after grading. For the previous Polyx color reduction set
+`camera.ColorLevels = 16`. To add bands to lighting, choose a [Toon or Polyx material](../Assets/Shaders.md).
+A nonempty palette takes precedence over Color Levels.
+
+## Palette
+
+`Color[] Palette { get; set; }`
+
+In either mode, choose up to 16 sRGB colors for the world. The camera maps the graded
+image and outlines to these colors before the screen HUD. Texture and screen overlays
+can add other colors through blending. Palette entries use RGB channels from 0 to 1.
+The image keeps its own alpha.
+
+In the Inspector, open **Palette**, click **Start with black and white**, edit the two
+swatches and add colors as needed. Click **Clear palette** to use **Color Levels** again.
+From a script, assign an empty array or null. Reading `Palette`
+returns a copy. Assign the array back after editing it.
+
+```csharp
+var camera = Camera.Main;
+if (camera != null)
+{
+    camera.Profile = RenderProfile.Polyx;
+    camera.OverridePost = true;
+    camera.Outline = 1;
+    camera.OutlineWidth = 2;
+    camera.InkColor = new Color(.09f, .08f, .17f);
+    camera.Palette = new[]
+    {
+        camera.InkColor,
+        new Color(.26f, .34f, .47f),
+        new Color(.72f, .56f, .45f),
+        new Color(1f, .91f, .72f)
+    };
+    camera.Dither = .5f;
+}
+```
+
+## Dither
+
+`float Dither { get; set; }`
+
+Choose a strength from 0 (the default) to 1. Dithering requires a palette or at least two color levels. With a custom palette,
+0 selects the closest color. Higher values mix in the second closest color using a
+4 by 4 pattern on the camera grid. With orthographic grid snapping enabled, the pattern
+stays aligned to the world as you pan. With Color Levels enabled, the same control softens
+gradients between adjacent levels.
+
+## PixelFit
+
+`PixelFit PixelFit { get; set; }`
+
+`int PixelRows { get; set; }`
+
+`int PixelColumns { get; set; }`
+
+`float PixelZoom { get; set; }`
+
+Polyx renders the world to a smaller grid unless perspective texel splatting is enabled. The defaults are 270 rows,
+480 locked columns and 1x zoom. The [Polyx starter camera](#projection) uses 180 rows.
+Set 1 to 4,320 rows, 1 to 8,192 columns and 1 to 16x zoom.
+Zoom crops the displayed area and leaves the size of one world texel unchanged.
+
+| Mode | Framing |
+| --- | --- |
+| `Adaptive` | Derives columns from the output and favors an integer scale. This is the default |
+| `Locked` | Uses the requested rows and columns. Centers the image with bars as needed |
+| `Fill` | Covers the output. Fractional scale can make adjacent pixels different widths |
+
+## SmoothPan
+
+`bool SmoothPan { get; set; }`
+
+`bool SnapDuringTurns { get; set; }`
+
+Orthographic Polyx draws through a grid-aligned lens. `SmoothPan` defaults to true and moves
+the final crop in output-pixel steps at integer scale. False advances the view by whole
+logical pixels. At 1x both modes look the same. Enlarge Game or reduce `PixelRows`
+to reach 2x. Camera and object snapping pause during continuous turns unless you set
+`SnapDuringTurns`. Use [MeshRenderer](MeshRenderer.md) for individual snap groups.
+
+## Grid diagnostics
+
+These properties are read-only. For example, a 1920 by 1080 camera at 270 rows, adaptive fit,
+1x zoom, smooth pan and no effects shows 480 by 270 logical pixels at 4x. Its 482 by 272
+raster reserves one spare texel on each side. Enabling a two-pixel outline increases the
+raster to 486 by 276 and keeps the same framing.
+
+| Property | Meaning |
+| --- | --- |
+| `int LogicalWidth` and `int LogicalHeight` | Grid dimensions before crop and padding |
+| `int RasterWidth` and `int RasterHeight` | Actual dimensions including any extra filter and pan pixels |
+| `Rect RasterCropUV` | Visible normalized rectangle in the raster, measured from the bottom left |
+| `float WorldUnitsPerPixel` | Orthographic grid spacing. Zero outside orthographic grid modes |
+| `float PixelScale` | Vertical output pixels per displayed logical pixel |
+| `bool GridSnapped` | The grid currently snaps camera and group pivots |
+| `bool ReducedResolution` | The output is smaller than the visible grid |
+
+## PoseRate
+
+`int PoseRate { get; set; }`
+
+Zero uses the live pose. A Polyx camera can hold a character's evaluated bones, morphs and
+attached props at 1 to 120 samples per second during Play. Each rate keeps its first pose per
+world-time interval. A Standard portrait still sees the live pose. Seeking resets the held
+pose. The setting leaves animation event timing, root motion and physics unchanged.
+
+```csharp
+var camera = Camera.Main;
+if (camera != null)
+{
+    camera.Profile = RenderProfile.Polyx;
+    camera.OverridePost = true;
+    camera.Orthographic = true;
+    camera.OrthographicSize = 6.75f;
+    camera.PixelRows = 270;
+    camera.PixelFit = PixelFit.Adaptive;
+    camera.PoseRate = 12;
+}
+```
+
+## WallFade
+
+`float WallFade { get; set; }`
+
+`int RevealMask { get; set; }`
+
+`int WallMask { get; set; }`
+
+On a Polyx camera, set `WallFade` from 0 (off) to 1 (fully open). Set `Reveal` on each mesh renderer
+to `PolyxReveal.Target` for characters and `PolyxReveal.Blocker` for walls. Filter each
+role by its layer mask. Both masks default to -1, all layers, and respect `CullingMask`.
+
+Generated surface shaders use the same ordered cutout across walls closer than a target's
+front bounds. The camera protects a circle around each of the first eight eligible projected
+mesh bounds. Keep the protected bounds compact. A target crossing the near plane can lose
+its reveal. Physics queries and sun shadows continue to use solid walls. Use an independent
+camera layer for [ink](#outline) on a fading wall.
+
+## TexelSplatting
+
+`bool TexelSplatting { get; set; }`
+
+`int ProbeResolution { get; set; }`
+
+`float ProbeSpacing { get; set; }`
+
+Perspective Polyx uses the [pixel grid](#pixelfit) by default. Its lens stays centered and
+ignores object snapping and smooth pan. Set `TexelSplatting` to true to
+try an experimental six-face capture of static surfaces. Each captured texel
+projects into the view as a small depth-tested patch. Set `ProbeResolution` to 16 through
+512 texels per face edge (default 128). `ProbeSpacing` sets the world grid between capture
+centers, 0.01 to 100 units (default 1). The probe stays put until the eye passes 55% of
+one cell on an axis. A smaller cell reduces parallax and causes more frequent recaptures.
+
+Static, opaque meshes that write depth can use any material shader, including custom
+surface and vertex/fragment programs. No separate depth pass is required. Animated meshes,
+snapped objects, physics actors, participating wall blockers and transparent surfaces
+continue through the camera's regular draw with their own materials.
+
+The probe captures the closest surface. The camera renders participating meshes with their
+forward shaders each frame. A patch takes its color from the projected center in this view,
+so camera-dependent highlights and time-based effects use current inputs. The camera checks
+depth at the center and each covered pixel. Ordinary geometry fills gaps and rejected samples.
+Thin rails and nearly coincident surfaces warrant a moving-camera check. Set `TexelSplatting`
+to false to return to the perspective grid without changing shaders.
+
+`TexelProbeStatus ProbeStatus { get; }`
+
+`Vector3 ProbeOrigin { get; }`
+
+Read after rendering to diagnose this camera. `Captured` and `Reused` indicate a valid
+`ProbeOrigin`. `Disabled`, `NoDepth`, `Unsupported` and `NoStaticMeshes` indicate conventional
+geometry. For a texture camera, enable the target's depth buffer. A custom shader on a
+participating mesh triggers a fresh probe capture each frame because it can animate
+vertices or visibility. Shadows, a skybox or changing textures can also prevent reuse.
+
 ## FieldOfView
 
 `float FieldOfView { get; set; }`
@@ -105,7 +429,10 @@ Makes this camera the [main camera](#main) that Game shows. An inactive or textu
 
 `CameraProjection Projection { get; set; }`
 
-[Perspective or orthographic](CameraProjection.md). Defaults to `Perspective`. Switching keeps `FieldOfView` and `OrthographicSize`.
+[Perspective or orthographic](CameraProjection.md). New camera components default to
+`Perspective`. When a scene leaves the main camera's projection unset, Polyx uses
+`Orthographic` with 180 rows and size 2.5 unless texel splatting is enabled. Saved
+values take precedence. Switching projection keeps `FieldOfView` and `OrthographicSize`.
 
 ## Orthographic
 
@@ -117,7 +444,7 @@ Shortcut for `Projection`. True selects `Orthographic`, false `Perspective`.
 
 `float OrthographicSize { get; set; }`
 
-Half the visible height in metres for an orthographic camera. The default 5 shows ten metres vertically. Must be positive.
+Half the orthographic height in metres before pixel zoom. The default 5 shows ten metres vertically at 1x zoom. Must be positive.
 
 ## AspectMode
 
@@ -149,13 +476,59 @@ other.ViewportRect = new Rect(.5f, 0, .5f, 1);
 
 `Rect PixelRect { get; }`
 
-The fitted area in pixels, without the bars that `AspectMode` leaves. Use it for HUD layout and input.
+The area after aspect fitting. It can still contain bars from the pixel grid.
+
+## ContentRect
+
+`Rect ContentRect { get; }`
+
+The displayed image in screen or texture pixels, excluding aspect and grid bars.
+Use this rectangle for HUD alignment. Screen conversions and rays account for the final
+pan and zoom crop. Raycasts still query the simulation, including walls with a visual cutout.
 
 ## ContainsScreenPoint
 
 `bool ContainsScreenPoint(Vector2 point)`
 
 Tells whether a pixel position lies in this camera's image. Points on the bars around the image do not count.
+
+## RequestVisualPick
+
+`bool RequestVisualPick(Vector2 screenPoint)`
+
+During Play, request the mesh under one pixel of this camera's next draw. Use the same
+top-left pixel coordinates as `WorldToScreenPoint`. The request returns false for a bar,
+an inactive view or an unavailable texture target. Each request replaces any earlier request
+on the camera. A manual texture camera still needs a call to [Render](#render).
+
+The selection pass uses this camera's culling mask, pose, level of detail and final pixel
+crop. Generated surface shaders also apply their cutouts and Polyx wall fade. A shader
+without a selection pass uses the mesh silhouette. The result identifies the nearest
+selectable surface at the pixel center, before post processing, UI or other cameras.
+Blending and multisample edge coverage can show more than one surface in the final image.
+
+## TryGetVisualPick
+
+`bool TryGetVisualPick(out GameObject hit)`
+
+Call this in later frames. It returns false while waiting or when there is no request.
+A completed result returns true once. A miss or a destroyed object gives a null `hit`.
+Switching scenes clears pending picks.
+
+Inside `Update`, poll before submitting another request.
+
+```csharp
+var camera = Camera.Main;
+if (camera == null) return;
+if (camera.TryGetVisualPick(out var hit) && hit != null)
+{
+    Debug.Log(hit.Name);
+}
+if (Input.GetMouseButtonDown(MouseButton.Left))
+{
+    camera.RequestVisualPick(Input.MousePosition);
+}
+```
 
 ## ScreenToViewportPoint
 

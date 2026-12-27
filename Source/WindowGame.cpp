@@ -85,9 +85,16 @@ void WindowGame::RenderSpace()
 {
 	if (bound && camInstance->gameView.renderer && windowSize.y >= 1)
 	{
-
-		ImTextureID texID = (ImTextureID)(intptr_t)camInstance->gameView.renderer->GetFrameBufffer()->GetTextureBuffer();
+		// A fixed resolution can be rescaled again to fit the Game panel.
+		auto& view = camInstance->gameView;
+		auto& platform = ImGui::GetPlatformIO();
+		const bool nearest = camInstance->boundToken && view.frustum.type == OrthographicFrustum &&
+			view.Profile() == RenderProfile::Polyx && platform.DrawCallback_SetSamplerNearest && platform.DrawCallback_SetSamplerLinear;
+		auto* list = ImGui::GetWindowDrawList();
+		if (nearest) list->AddCallback(platform.DrawCallback_SetSamplerNearest, nullptr);
+		ImTextureID texID = (ImTextureID)(intptr_t)view.renderer->GetFrameBufffer()->GetTextureBuffer();
 		ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
+		if (nearest) list->AddCallback(platform.DrawCallback_SetSamplerLinear, nullptr);
 		if (ImGui::IsItemVisible())
 		{
 			auto origin = ImGui::GetItemRectMin();

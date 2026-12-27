@@ -147,9 +147,7 @@ A project is a folder with a `project.lightsteam` file. The editor keeps the lis
 
 ### Forward rendering
 
-- **Decision**: a forward renderer with a fixed list of 32 lights and no shadows.
-- **Why**: it is simple, and custom shaders and blending work without special cases.
-- **Cost**: many lights are expensive, because every pixel considers all of them.
+Surface shaders use a clustered forward renderer. Opaque and transparent surfaces share the same conservative light lists. Custom vertex and fragment shaders can keep the earlier 32-light interface. Dense clusters can fall back to evaluating the full visible list. Shadow maps and style-specific camera layers add passes when requested. See [Rendering internals](Vulkan.md).
 
 ### Ember uses editor commands
 

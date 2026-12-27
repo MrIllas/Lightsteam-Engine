@@ -14,6 +14,7 @@
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
 #include "LSUUID.h"
+#include "Tools/MathGeoLibUtilities.h"
 
 ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
@@ -27,6 +28,7 @@ ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid
 
 ComponentMeshRenderer::~ComponentMeshRenderer()
 {
+	ReleaseLods();
 	if (resource != nullptr)
 	{
 		/*if (!mesh->uuid.empty() && !mesh->modelUuid.empty())
@@ -60,16 +62,7 @@ bool ComponentMeshRenderer::Bounds(float4x4& pose, AABB& box, const float4x4* su
 	if (!pose.IsFinite()) return false;
 	auto local = skin ? posedBounds : resource->meshRenderer->mesh.localAABB;
 	if (!local.IsFinite()) return false;
-	float3 corners[8];
-	local.GetCornerPoints(corners);
-	const auto world = pose.Transposed();
-	box.SetNegativeInfinity();
-	for (auto corner : corners)
-	{
-		auto point = world.TransformPos(corner);
-		if (!point.IsFinite()) return false;
-		box.Enclose(point);
-	}
+	box = MathGeoLibUtilities::AffineBounds(local, pose.Transposed());
 	return box.IsFinite();
 }
 
@@ -212,6 +205,7 @@ void ComponentMeshRenderer::AssignMesh(const std::string& id)
 	if (resource) resource->DecreaseRC();
 	resource = next;
 	skin.reset();
+	heldSkins.clear();
 }
 
 void ComponentMeshRenderer::SetResourceMesh(ResourceMesh* resource)
@@ -235,6 +229,21 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 
 	if (!materialId.empty()) data.SetString("Material Uuid", materialId);
 	if (skinIndex >= 0) data.SetInt("Skin", skinIndex);
+	if (!lods.empty()) data.data["lods"] = Lods();
+	data.SetInt("profile", int(profile));
+	data.SetInt("sortingLayer", sortingLayer);
+	data.SetInt("sortingOrder", sortingOrder);
+	data.SetInt("ink", ink);
+	data.SetInt("polyxSnap", polyxSnap);
+	data.SetInt("polyxReveal", polyxReveal);
+	data.SetFloat("polyxYaw", polyxYaw);
+	data.SetBool("polyxStatic", polyxStatic);
+	data.SetBool("castShadows", castShadows);
+	data.SetBool("receiveShadows", receiveShadows);
+	for (const auto& [key, value] : properties.values)
+	{
+		data.data["MaterialOverrides"][key] = ShaderValues::Write(value);
+	}
 	data.SetInt("Normals", (int)normals);
 	data.SetFloat("Normals_Magnitude", normalsMagnitude);
 
@@ -243,6 +252,8 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 
 void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 {
+	SetRenderOptions(data.data);
+	properties.Load(data.data.value("MaterialOverrides", nlohmann::ordered_json::object()));
 	skinIndex = data.data.value("Skin", -1);
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));
@@ -258,11 +269,133 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 		missingModel = modelToLoad;
 	}
 
+	SetLods(data.data.value("lods", nlohmann::ordered_json::array()));
 	AssignMaterial(data.data.value("Material Uuid", ""));
 	SetNormals(static_cast<Debug_Normals>(data.GetInt("Normals")), data.GetFloat("Normals_Magnitude"));
 }
 
 #pragma endregion Save& Load
+
+void ComponentMeshRenderer::SetRenderOptions(const nlohmann::ordered_json& data)
+{
+	const auto style = data.value("profile", RenderProfile::Inherit);
+	for (const char* key : {"sortingLayer", "sortingOrder"})
+	{
+		if (!data.contains(key)) continue;
+		const auto& value = data.at(key);
+		if (!value.is_number_integer() || value < -32768 || value > 32767)
+			throw std::runtime_error("Renderer sorting values must be integers between -32768 and 32767");
+	}
+	if (data.contains("ink") && (!data.at("ink").is_number_integer() || data.at("ink") < 0 || data.at("ink") > 3))
+		throw std::runtime_error("Renderer ink must be Camera, Off, Black or White");
+	auto snap = data.value("polyxSnap", 0);
+	auto reveal = data.value("polyxReveal", 0);
+	if (reveal < 0 || reveal > 2) throw std::runtime_error("Invalid Polyx reveal role");
+	auto yaw = data.value("polyxYaw", 0.f);
+	bool fixed = data.value("polyxStatic", true);
+	if (snap < 0 || snap > 3 || !std::isfinite(yaw) || yaw < 0 || yaw > 360)
+		throw std::runtime_error("Invalid Polyx snap settings");
+	profile = style;
+	sortingLayer = data.value("sortingLayer", 0);
+	sortingOrder = data.value("sortingOrder", 0);
+	ink = data.value("ink", 0);
+	polyxSnap = snap;
+	polyxReveal = reveal;
+	polyxYaw = yaw;
+	polyxStatic = fixed;
+	castShadows = data.value("castShadows", true);
+	receiveShadows = data.value("receiveShadows", true);
+}
+
+nlohmann::ordered_json ComponentMeshRenderer::Lods() const
+{
+	auto result = nlohmann::ordered_json::array();
+	for (const auto& level : lods)
+		result.push_back({{"pixels", level.pixels}, {"mesh", level.mesh}});
+	return result;
+}
+
+void ComponentMeshRenderer::ReleaseLods()
+{
+	for (const auto& level : lods)
+	{
+		if (!level.serial) continue;
+		auto* mesh = ResourceProperties::Instance()->Find<ResourceMesh>(level.mesh.c_str());
+		if (mesh && mesh->serial == level.serial && mesh->GetRC()) mesh->DecreaseRC();
+	}
+	lods.clear();
+}
+
+void ComponentMeshRenderer::SetLods(const nlohmann::ordered_json& levels)
+{
+	if (!levels.is_array() || (!levels.empty() && skinIndex >= 0))
+		throw std::runtime_error("Mesh LODs require an array on a static mesh.");
+	if (levels == Lods()) return;
+	std::vector<Lod> next;
+	for (const auto& entry : levels)
+	{
+		float pixels = entry.at("pixels").get<float>();
+		auto mesh = entry.at("mesh").get<std::string>();
+		if (mesh.empty() || !std::isfinite(pixels) || pixels <= 0 || (!next.empty() && pixels >= next.back().pixels))
+			throw std::runtime_error("Assign meshes with positive LOD pixel heights in decreasing order.");
+		next.push_back({pixels, std::move(mesh)});
+	}
+	// Retain the alternatives once at assignment. Camera selection never performs I/O or uploads.
+	auto* pool = ResourceProperties::Instance();
+	for (auto& level : next)
+	{
+		auto* mesh = pool->Find<ResourceMesh>(level.mesh.c_str());
+		if (!mesh) continue;
+		try
+		{
+			if (!mesh->meshRenderer)
+			{
+				auto data = MeshImporter::LoadMesh(mesh->GetProjectFile());
+				uint64_t bytes = data.vertices.size() * sizeof(Graphics::VertexData) + data.indices.size() * sizeof(uint32_t);
+				if (bytes > Graphics::AvailableDeviceBytes())
+				{
+					LOG(LOG_TYPE::ATTENTION, "Insufficient device memory for LOD mesh %s", level.mesh.c_str());
+					continue;
+				}
+				mesh->meshRenderer = new MeshRenderer(std::move(data));
+				mesh->meshRenderer->uuid = level.mesh;
+				mesh->meshRenderer->modelUuid = mesh->modelUuid;
+			}
+			mesh->IncreaseRC();
+			level.serial = mesh->serial;
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ATTENTION, "Cannot load LOD mesh %s: %s", level.mesh.c_str(), e.what());
+		}
+	}
+	ReleaseLods();
+	lods = std::move(next);
+}
+
+MeshRenderer* ComponentMeshRenderer::SelectLod(float pixels, size_t& level) const
+{
+	if (!HasLods()) return nullptr;
+	const auto previous = level;
+	level = 0;
+	for (const auto& entry : lods)
+	{
+		float threshold = entry.pixels;
+		if (previous != SIZE_MAX) threshold *= previous > level ? 1.1f : .9f;
+		if (pixels > threshold) break;
+		++level;
+	}
+	// A missing or retired coarse mesh falls back to the next finer one.
+	for (size_t i = level; i > 0; --i)
+	{
+		const auto& entry = lods[i - 1];
+		if (!entry.serial) continue;
+		auto* mesh = ResourceProperties::Instance()->Find<ResourceMesh>(entry.mesh.c_str());
+		if (mesh && mesh->serial == entry.serial && mesh->meshRenderer && !mesh->meshRenderer->planDelete)
+			return mesh->meshRenderer;
+	}
+	return nullptr;
+}
 
 void ComponentMeshRenderer::SetNormals(Debug_Normals mode, float magnitude)
 {

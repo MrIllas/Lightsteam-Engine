@@ -51,6 +51,7 @@ Graphics::TextureBinding TextureLease::Binding()
 	if (IsBuiltin(id)) return Builtin(id);
 	if (auto* feed = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE))
 	{
+		feed->Generate(Graphics::FrameCount() + 1);
 		if (!feed->image) return Builtin("black");
 		return {feed->image, false};
 	}

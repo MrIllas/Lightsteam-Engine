@@ -7,6 +7,7 @@
 
 #include "MathGeoLib/include/Math/float2.h"
 #include "MathGeoLib/include/Math/float3.h"
+#include "MathGeoLib/include/Math/float4.h"
 #include "MathGeoLib/include/Math/float4x4.h"
 #include "MathGeoLib/include/Geometry/AABB.h"
 
@@ -26,10 +27,14 @@ struct Vertex
 {
 	Vertex();
 	Vertex(float3 position, float3 normal, float2 texCoord);
+	Graphics::VertexData Data() const;
 
 	float3 position;
 	float3 normal;
 	float2 texCoords;
+	float4 tangent = float4(1, 0, 0, 1);
+	float4 color = float4(1, 1, 1, 1);
+	float2 uv1 = float2(0, 0);
 };
 
 struct Meshe

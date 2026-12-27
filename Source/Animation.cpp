@@ -187,7 +187,12 @@ namespace Animation
 			}
 			for (auto& [name, deltas] : skin.shapes)
 			{
-				for (auto& d : deltas) shapes[name].push_back({d.vertex, Pack(d.position), Pack(d.normal)});
+				for (auto& d : deltas)
+				{
+					Json delta = {d.vertex, Pack(d.position), Pack(d.normal)};
+					if (d.tangent.LengthSq() > 0) delta.push_back(Pack(d.tangent));
+					shapes[name].push_back(std::move(delta));
+				}
 			}
 			result["skins"].push_back({skin.node, std::move(joints), std::move(weights), std::move(shapes)});
 		}
@@ -286,7 +291,8 @@ namespace Animation
 				{
 					uint32_t v = d.at(0);
 					if (v >= skin.influences.size()) throw std::runtime_error("Invalid morph vertex");
-					skin.shapes[name].push_back({v, Vector(d.at(1)), Vector(d.at(2))});
+					auto tangent = d.size() > 3 ? Vector(d.at(3)) : float3::zero;
+					skin.shapes[name].push_back({v, Vector(d.at(1)), Vector(d.at(2)), tangent});
 				}
 			}
 		}

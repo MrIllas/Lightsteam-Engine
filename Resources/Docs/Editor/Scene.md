@@ -27,6 +27,8 @@ The cube in the top right shows the direction. Click an axis to look along it, d
 
 Click a mesh or icon to select it, **Ctrl+click** to add or remove one, and click an empty area to clear the selection. Drop a model or [prefab](Prefabs.md) from the Library to place it.
 
+Mesh selection tests the clicked pixel against the visible geometry. Surface shaders reuse their vertex movement and cutouts. A custom shader without a selection pass uses the original mesh. The result arrives after the GPU finishes that frame. A newer click or a scene change cancels a pending selection.
+
 | Keyboard shortcut | Action |
 | --- | --- |
 | W, E, R | Move, Rotate, Scale |

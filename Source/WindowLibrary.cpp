@@ -172,6 +172,7 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::AUDIO_CLIP: return FileType::AudioClip;
 		case RESOURCE_TYPE::AUDIO_PLAYLIST: return FileType::Playlist;
 		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
+		case RESOURCE_TYPE::RENDER_PROFILE: return FileType::RenderProfile;
 		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
 		case RESOURCE_TYPE::MATERIAL:
 			return FileType::Material;
@@ -243,6 +244,7 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 			return {.icon = "Vault.Music", .canRename = true, .canDelete = true, .canDrag = true};
 
 		case FileType::Skybox:
+		case FileType::RenderProfile:
 		case FileType::RenderTexture:
 		case FileType::Material:
 			return {
@@ -713,6 +715,8 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	}
 	if (ImGui::MenuItem("Skybox"))
 		newFileData = {FileType::Skybox, &folder, "New Skybox", true};
+	if (ImGui::MenuItem("Rendering Profile"))
+		newFileData = {FileType::RenderProfile, &folder, "New Rendering Profile", true};
 	if (ImGui::MenuItem("Render Texture"))
 		newFileData = {FileType::RenderTexture, &folder, "New Render Texture", true};
 	if (ImGui::MenuItem("Material"))
@@ -722,6 +726,10 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	if (ImGui::MenuItem("Shader"))
 	{
 		newFileData = {FileType::Shader, &folder, "NewShaderFile", true};
+	}
+	if (ImGui::MenuItem("Shader Include"))
+	{
+		newFileData = {FileType::ShaderInclude, &folder, "Shared", true};
 	}
 	if (ImGui::MenuItem("Markdown"))
 	{
@@ -758,6 +766,26 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 
 void WindowLibrary::PopUpFileName()
 {
+	struct ShaderTemplate
+	{
+		const char* label;
+		const std::string& source;
+	};
+	static const ShaderTemplate templates[] = {
+		{"Surface (two-band lighting)", InEngineShaders::surfaceTemplate},
+		{"Water surface", InEngineShaders::waterTemplate},
+		{"Vertex and fragment", InEngineShaders::newShaderTextFile},
+		{"Fullscreen post effect", InEngineShaders::fullscreenTemplate},
+		{"Render texture generator", InEngineShaders::generatorTemplate},
+		{"Unlit surface", InEngineShaders::unlit},
+		{"Lit", InEngineShaders::lit},
+		{"PBR", InEngineShaders::pbr},
+		{"Toon", InEngineShaders::toon},
+		{"Flat", InEngineShaders::flat},
+		{"Vertex Lit", InEngineShaders::vertexLit},
+		{"MatCap", InEngineShaders::matCap},
+		{"Polyx", InEngineShaders::polyx}
+	};
 	if (newFileData.openPopup)
 	{
 		ImGui::OpenPopup("PopUpFileName");
@@ -793,8 +821,10 @@ void WindowLibrary::PopUpFileName()
 		case FileType::PlainText: extension = ".txt"; break;
 		case FileType::Markdown: extension = ".md"; break;
 		case FileType::Shader: extension = ".shader"; break;
+		case FileType::ShaderInclude: extension = ".hlsli"; break;
 		case FileType::Playlist: extension = ".playlist"; break;
 		case FileType::Skybox: extension = ".skybox"; break;
+		case FileType::RenderProfile: extension = ".renderprofile"; break;
 		case FileType::RenderTexture: extension = ".rendertexture"; break;
 		case FileType::Material: extension = ".material"; break;
 		default: break;
@@ -802,6 +832,16 @@ void WindowLibrary::PopUpFileName()
 	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	ImGui::InputText("##Name", &newFileData.name, ImGuiInputTextFlags_AutoSelectAll);
+	if (shader && ImGui::BeginCombo("Template", templates[newFileData.shaderTemplate].label))
+	{
+		for (int i = 0; i < IM_ARRAYSIZE(templates); ++i)
+		{
+			const bool selected = i == newFileData.shaderTemplate;
+			if (ImGui::Selectable(templates[i].label, selected)) newFileData.shaderTemplate = i;
+			if (selected) ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
 
 	const auto& name = newFileData.name;
 	const auto path = newFileData.folder->path + "/" + name + extension;
@@ -833,7 +873,16 @@ void WindowLibrary::PopUpFileName()
 			ProjectManager::SaveJSON(path, R"({"texture":"","sprites":{}})");
 		else if (newFileData.type == FileType::Json)
 			ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
-		else if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
+		else if (newFileData.type == FileType::ShaderInclude)
+			ProjectManager::SaveJSON(path, "// Include this file after Lightsteam.hlsl to share HLSL functions.\n");
+		else if (shader)
+		{
+			auto source = templates[newFileData.shaderTemplate].source;
+			const auto first = source.find('"') + 1;
+			source.replace(first, source.find('"', first) - first, "Custom/" + name);
+			ProjectManager::SaveJSON(path, source);
+		}
+		else if (!folder) ProjectManager::SaveJSON(path, "");
 		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
 		if (created)
 		{

@@ -32,6 +32,7 @@
 #include "ComponentMeshRenderer.h"
 #include "ModuleResources.h"
 #include "ModuleCamera3D.h"
+#include "VisualPick.h"
 #include "ResourceMaterial.h"
 #include "ResourceShader.h"
 #include "Material.h"
@@ -940,12 +941,166 @@ void PhysicsQueryTest();
 void PhysicsTest();
 void PhysicsScriptTest(Application&);
 void PhysicsApiTest(Application&);
+static void TestRenderProfiles()
+{
+	GameObject object("Profile test");
+	auto* mesh = static_cast<ComponentMeshRenderer*>(object.CreateComponent(MESH_RENDERER));
+	Camera camera;
+	for (int id = 0; id <= 5; ++id)
+	{
+		const auto expected = id == 5 ? RenderProfile::Polyx : RenderProfile::Standard;
+		const Json project = {{"renderProfile", id}};
+		auto game = project.get<GameConfig>();
+		Require(game.renderProfile == expected && Json(game).at("renderProfile") == int(expected),
+			"Legacy project style did not migrate to a supported profile");
+		Require(nlohmann::json(project).get<GameConfig>().renderProfile == expected, "Player profile differs from editor");
+		const Json fields = {{"profile", id}};
+		mesh->SetRenderOptions(fields);
+		Require(mesh->profile == expected && mesh->Save().at("profile") == int(expected), "Mesh kept a retired profile");
+		camera.Configure(fields);
+		Require(camera.Profile() == expected && camera.Settings().at("profile") == int(expected) &&
+			camera.Mapping(960, 540).pixelated == (expected == RenderProfile::Polyx), "Unexpected camera sampling mode");
+		const auto asset = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, {{"profile", id}, {"contrast", .75f}});
+		Require(asset.at("profile") == int(expected) && asset.at("contrast") == .75f, "Shared profile lost its settings");
+	}
+	Require(Json::object().get<GameConfig>().renderProfile == RenderProfile::Standard, "New projects must use Standard 3D");
+	puts("PASS two rendering modes, old preset migration, project, player, mesh, camera and shared effects");
+}
+
+static void TestInkSettings()
+{
+	GameObject object("Ink test");
+	auto* mesh = static_cast<ComponentMeshRenderer*>(object.CreateComponent(MESH_RENDERER));
+	mesh->SetRenderOptions({{"ink", 3}, {"polyxReveal", 1}});
+	auto saved = mesh->Save();
+	mesh->SetRenderOptions(Json::object());
+	Require(mesh->ink == 0, "A legacy mesh did not inherit camera ink");
+	mesh->SetRenderOptions(saved);
+	Require(mesh->ink == 3 && mesh->polyxReveal == 1, "Mesh lost ink or reveal settings");
+	Camera source, restored;
+	source.Configure({{"profile", 5}, {"projection", 1}, {"crease", 45}});
+	Require(!source.options.post.Enabled(), "An inactive crease requested a camera layer");
+	const auto base = source.Mapping(1920, 1080);
+	Require(base.width == 482 && base.height == 272 && source.options.post.outlineWidth == 1 &&
+		source.options.post.colorLevels == 0 && source.options.post.paletteSize == 0 && source.options.post.dither == 0,
+		"Polyx defaults changed");
+	source.Configure({{"outline", .75f}, {"outlineWidth", 2}, {"inkColor", {.25f, .5f, 1.f}},
+		{"colorLevels", 16}, {"palette", Json::array({{.1f, 0.f, 0.f}, {1.f, .75f, .5f}})}, {"dither", .5f}});
+	restored.Configure(source.Settings());
+	Require(source.options.post == restored.options.post && restored.options.post.Enabled(), "Camera lost its outline");
+	const auto padded = restored.Mapping(1920, 1080);
+	Require(padded.width == 486 && padded.height == 276 && padded.content.width == 1920 &&
+		padded.content.height == 1080 && padded.lens.pos.Equals(base.lens.pos) &&
+		padded.lens.orthographicHeight == base.lens.orthographicHeight, "Ink padding changed the displayed camera");
+
+	bool invalidInk = false;
+	try
+	{
+		mesh->SetRenderOptions({{"ink", 4}});
+	}
+	catch (const std::runtime_error&)
+	{
+		invalidInk = true;
+	}
+	Require(invalidInk && mesh->ink == 3, "Invalid mesh ink changed the previous value");
+	auto reject = [&](const Json& invalid)
+	{
+		try
+		{
+			restored.Configure(invalid);
+		}
+		catch (const std::runtime_error&)
+		{
+			Require(restored.options.post == source.options.post, "Invalid ink or palette settings changed the previous value");
+			return;
+		}
+		throw std::runtime_error("Accepted invalid camera settings " + invalid.dump());
+	};
+	reject({{"crease", .5f}});
+	reject({{"profile", -2}});
+	reject({{"profile", 6}});
+	reject({{"profile", 1.5}});
+	reject({{"outlineWidth", 0}});
+	reject({{"outlineWidth", 5}});
+	reject({{"inkColor", {-1, 0, 0}}});
+	reject({{"colorLevels", -1}});
+	reject({{"colorLevels", 1}});
+	reject({{"colorLevels", 257}});
+	reject({{"colorLevels", 2.5}});
+	reject({{"dither", 1.01f}});
+	reject({{"palette", Json::array({{1, 0}})}});
+	auto full = Json::array();
+	for (int i = 0; i < 17; ++i) full.push_back(Json::array({0, 0, 0}));
+	reject({{"palette", full}});
+	full.erase(16);
+	restored.Configure({{"palette", full}});
+	Require(restored.options.post.paletteSize == 16, "Could not assign a full palette");
+	restored.Configure({{"palette", Json::array()}});
+	Require(restored.options.post.paletteSize == 0 && restored.options.post.colorLevels == 16,
+		"Clearing a palette lost the selected color levels");
+	const auto style = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, {{"profile", 0}, {"colorLevels", 256}});
+	Require(style.at("colorLevels") == 256, "The Standard rendering profile lost its color levels");
+	puts("PASS mesh ink, camera crease, two-pixel guards, custom palette, legacy defaults and invalid values");
+}
+
+static void TestCameraProfile(const std::string& id)
+{
+	auto* profile = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
+	Require(profile && profile->problem.empty() && !profile->GetProjectFile().empty(), "Rendering profile import");
+	const auto settings = profile->Settings();
+	Require(CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, settings) == settings,
+		"Rendering profile did not roundtrip through validation");
+
+	Camera camera;
+	camera.Configure({{"profileAsset", id}, {"outlineWidth", 3}});
+	const auto& post = camera.EffectivePost();
+	Require(camera.Profile() == RenderProfile::Polyx && post.outlineWidth == 2 && post.inkColor[1] == .25f &&
+		post.paletteSize == 2 && post.palette[1][2] == 1 && post.dither == .5f, "Inherited rendering profile");
+	Require(camera.Mapping(1920, 1080).columns == 480, "Perspective Polyx should use its default grid");
+	camera.Configure({{"projection", 1}});
+	Require(camera.Mapping(1920, 1080).width == 486, "Inherited ink width did not reach camera padding");
+	camera.Configure({{"profile", 0}});
+	Require(camera.Profile() == RenderProfile::Standard && camera.EffectivePost().outlineWidth == 2, "Preset override dropped the asset's effects");
+
+	Camera restored;
+	camera.Configure({{"overridePost", true}});
+	restored.Configure(camera.Settings());
+	Require(restored.options.profileAsset == id && restored.options.overridePost &&
+		restored.EffectivePost().outlineWidth == 3 && restored.EffectivePost().paletteSize == 0,
+		"Local effect override or profile binding was lost");
+	auto changed = settings;
+	changed["outlineWidth"] = 4;
+	profile->Store(changed);
+	Require(camera.EffectivePost().outlineWidth == 3, "Updating the profile changed local effects");
+	camera.Configure({{"overridePost", false}});
+	Require(camera.EffectivePost().outlineWidth == 4, "A shared profile edit did not reach the camera");
+	profile->Store(settings);
+	Require(camera.EffectivePost().outlineWidth == 2, "The camera retained stale profile settings");
+
+	auto invalid = settings;
+	invalid["dither"] = 2;
+	bool rejected = false;
+	try
+	{
+		CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, invalid);
+	}
+	catch (const std::runtime_error&)
+	{
+		rejected = true;
+	}
+	Require(rejected, "Rendering profile bypassed camera validation");
+	puts("PASS rendering profile import, shared palette, preset and post overrides, reload and persistence");
+}
+
 static void TestCameraFeeds()
 {
+	TestInkSettings();
 	auto id = [](std::string file)
 	{
 		return Json::parse(GameFiles::Read("Assets/" + file + ".meta")).at("UUID").get<std::string>();
 	};
+	TestRenderProfiles();
+	TestCameraProfile(id("Ink.renderprofile"));
 	auto* first = CameraAsset::Find(id("Feed.rendertexture"), RESOURCE_TYPE::RENDER_TEXTURE);
 	auto* second = CameraAsset::Find(id("Other.rendertexture"), RESOURCE_TYPE::RENDER_TEXTURE);
 	auto* sky = CameraAsset::Find(id("Backdrop.skybox"), RESOURCE_TYPE::SKYBOX);
@@ -965,8 +1120,9 @@ static void TestCameraFeeds()
 		auto surface = std::make_shared<Material>("Display", Shader::unlit);
 		surface->Set("albedo", TextureReference{feed->GetUUID()});
 		cube->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMaterial(surface);
+		return cube->uuid;
 	};
-	monitor(1, second);
+	auto firstMonitor = monitor(1, second);
 	monitor(2, first);
 	RenderScene scene;
 	Renderer::Collect(&root, scene);
@@ -1012,9 +1168,19 @@ static void TestCameraFeeds()
 	}
 	a.options.mask = 2;
 	b.options.mask = 4;
+	a.picking = std::make_shared<VisualPick>();
+	auto mapping = a.Mapping(first->Settings().at("width"), first->Settings().at("height"));
+	auto area = mapping.content;
+	Require(a.picking->RequestScreen(mapping, float2(area.x + area.width * .5f, area.y + area.height * .5f)),
+		"Feed rejected its center");
+	std::string picked;
 	render(false);
-	Require(first->image == held, "Manual feed redrew without request");
+	Require(first->image == held && !a.picking->Poll(picked), "A visual pick refreshed a manual texture");
 	render(true);
+	Graphics::FinishFrames();
+	Require(a.picking->Poll(picked) && picked == firstMonitor, "Visual pick read a different texture camera");
+	a.picking.reset();
+	puts("PASS manual texture visual pick scheduling, target pixels and camera isolation");
 	Require(a.stats.visible == 1 && b.stats.visible == 1 && a.stats.calls == 1, "Camera layer masks and statistics");
 	Require(Graphics::ReadCenter(first->image) == 0xff00ff00 && Graphics::ReadCenter(second->image) == 0xff0000ff, "Circular feeds did not exchange previous images");
 	a.options.mask = 0;
@@ -1132,14 +1298,16 @@ void ScriptTest(Application& app, int frame)
 		live = Scripts::Find(SceneProperties::Instance()->root, id);
 		live->name = "Ignored";
 		auto* lens = live->GetComponent<ComponentCamera>(CAMERA);
-		lens->ApplySettings({{"fov", 70}, {"projection", 1}, {"orthographicSize", 7}});
+		lens->ApplySettings({{"fov", 70}, {"projection", 1}, {"orthographicSize", 7}, {"samples", 4},
+			{"autoExposure", true}, {"adaptationRate", 6.f}});
 		lens->MakeMain();
 		InspectorPlay::Current(scene)->Set(*live, CAMERA, "", true);
 		Expect(p.SetControl(scene, Control::Stop));
 		Require(camera->name == "Kept", "Unmarked changes escaped Play");
 		auto* keptLens = camera->GetComponent<ComponentCamera>(CAMERA);
 		Require(!keptLens->isMainCamera && keptLens->camera.frustum.orthographicHeight == 14 &&
-			keptLens->camera.options.fov == 70, "Camera retention or main designation");
+			keptLens->camera.options.fov == 70 && keptLens->camera.options.samples == 4 &&
+			keptLens->camera.options.autoExposure && keptLens->camera.options.adaptationRate == 6.f, "Camera retention or main designation");
 		keptLens->ApplySettings(Camera{}.Settings());
 		camera->name = "Probe";
 		camera->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 0;
@@ -1166,6 +1334,24 @@ public class Motion : Behaviour {
         if (shaders[0]==null) throw new System.Exception("Missing script dependency");
         var renderer=gameObject.GetComponent<MeshRenderer>();
         if (renderer==null) return;
+        var oldInk=renderer.Ink;
+        var oldProfile=renderer.Profile;
+        var oldLayer=renderer.SortingLayer;
+        var oldOrder=renderer.SortingOrder;
+        renderer.SortingLayer=-7;
+        renderer.SortingOrder=8;
+        renderer.Ink=InkMode.White;
+        renderer.Profile=RenderProfile.Polyx;
+        Check(renderer.Profile==RenderProfile.Polyx,"Polyx surface override");
+        bool rejected=false;
+        try { renderer.Profile=(RenderProfile)2; } catch (System.ArgumentOutOfRangeException) { rejected=true; }
+        Check(rejected && renderer.Profile==RenderProfile.Polyx,"Retired profile changed a renderer");
+        Check(renderer.SortingLayer==-7 && renderer.SortingOrder==8,"Transparent sorting settings");
+        renderer.SortingLayer=oldLayer;
+        renderer.SortingOrder=oldOrder;
+        Check(renderer.Ink==InkMode.White,"Renderer settings preserve ink");
+        renderer.Profile=oldProfile;
+        renderer.Ink=oldInk;
         // The asset changes for everyone until Stop. The copy changes only this object.
         renderer.SharedMaterial.SetFloat("strength",0.5f);
         renderer.Material.SetFloat("strength",0.75f);
@@ -1230,6 +1416,62 @@ public class Motion : Behaviour {
         camera.NearClipPlane=.25f;
         Check(camera.NearClipPlane==.25f && camera.FarClipPlane>oldNear,"Clip planes");
         camera.NearClipPlane=oldNear;
+        var profile=camera.Profile;
+        camera.Profile=RenderProfile.Polyx;
+        camera.PixelRows=48;
+        Check(!camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==48,"Perspective grid");
+        Near(camera.WorldToViewportPoint(camera.ViewportToWorldPoint(new Vector3(.3f,.6f,4))),new Vector3(.3f,.6f,4));
+        camera.PixelRows=270;
+        camera.Profile=profile;
+        camera.Samples=4;
+        camera.Fxaa=true;
+        Check(camera.Fxaa && camera.Samples==1,"FXAA clears MSAA");
+        camera.Samples=2;
+        Check(camera.Samples==2 && !camera.Fxaa && camera.EffectiveSamples>=1,"MSAA clears FXAA");
+        camera.Samples=1;
+        camera.AutoExposure=true;
+        camera.AdaptationRate=4.5f;
+        camera.Exposure=.25f;
+        camera.ResetExposure();
+        Check(camera.AutoExposure && !camera.AutoExposureActive && camera.AdaptationRate==4.5f &&
+            camera.Exposure==.25f,"Automatic exposure controls");
+        camera.AutoExposure=false;
+        camera.AdaptationRate=3;
+        camera.Exposure=0;
+        if (shaders.Length>1) {
+            var style=shaders[1] as RenderingProfile;
+            Check(style!=null,"Rendering profile reference");
+            camera.Profile=RenderProfile.Inherit;
+            camera.ProfileAsset=style;
+            Check(camera.ProfileAsset==style && camera.EffectiveProfile==RenderProfile.Polyx,"Shared camera profile");
+            camera.Profile=RenderProfile.Standard;
+            camera.OverridePost=true;
+            Check(camera.EffectiveProfile==RenderProfile.Standard && camera.OverridePost,"Local camera overrides");
+            camera.OverridePost=false;
+            camera.ProfileAsset=null;
+            camera.Profile=profile;
+        }
+        camera.Outline=.75f;
+        camera.Crease=45;
+        camera.OutlineWidth=2;
+        camera.InkColor=new Color(.25f,.5f,.75f);
+        camera.Palette=new[] { camera.InkColor, Color.White };
+        camera.Dither=.5f;
+        var colors=camera.Palette;
+        Check(camera.Outline==.75f && camera.Crease==45 && camera.OutlineWidth==2 &&
+            camera.InkColor==new Color(.25f,.5f,.75f),"Camera ink controls");
+        Check(colors.Length==2 && colors[0]==camera.InkColor && colors[1]==Color.White &&
+            camera.Dither==.5f,"Camera palette controls");
+        camera.Palette=System.Array.Empty<Color>();
+        Check(camera.Palette.Length==0 && camera.ColorLevels==0,"Full color default");
+        camera.ColorLevels=16;
+        Check(camera.ColorLevels==16,"Camera color levels");
+        camera.ColorLevels=0;
+        camera.Dither=0;
+        camera.InkColor=Color.Black;
+        camera.OutlineWidth=1;
+        camera.Outline=0;
+        camera.Crease=0;
         camera.Orthographic=true;
         camera.OrthographicSize=6;
         camera.ViewportRect=new Rect(.5f,0,.5f,1);
@@ -1239,6 +1481,11 @@ public class Motion : Behaviour {
         Check(camera.BackgroundColor.B==.8f && !camera.ContainsScreenPoint(Vector2.Zero),"Camera color and viewport");
         var orthoCenter=camera.ViewportToScreenPoint(new Vector2(.5f,.5f));
         Check(camera.ContainsScreenPoint(orthoCenter),"Viewport hit test");
+        var oldMode=camera.RenderMode;
+        camera.RenderMode=CameraRenderMode.Always;
+        Check(camera.RequestVisualPick(orthoCenter) && !camera.TryGetVisualPick(out _),"Visual pick waits for rendering");
+        Check(!camera.RequestVisualPick(Vector2.Zero) && !camera.TryGetVisualPick(out _),"Cancel visual pick outside the camera");
+        camera.RenderMode=oldMode;
         Near(camera.ScreenPointToRay(orthoCenter).Direction,camera.ScreenPointToRay(orthoCenter+Vector2.One).Direction);
         var corner=new Vector3(.25f,.75f,4);
         Near(camera.WorldToViewportPoint(camera.ViewportToWorldPoint(corner)),corner);
@@ -1280,7 +1527,9 @@ public class Motion : Behaviour {
 	auto invalid = p.SetField(scene, key, "speed", 25);
 	Require(!invalid.ok && invalid.data.at("expected").at("max") == 20, "Bad range accepted");
 	Expect(p.SetField(scene, key, "speed", 3));
-	Expect(p.SetField(scene, key, "shaders", Json::array({shader->GetUUID()})));
+	auto dependencies = Json::array({shader->GetUUID()});
+	if (apiTest) dependencies.push_back(Json::parse(GameFiles::Read("Assets/Ink.renderprofile.meta")).at("UUID"));
+	Expect(p.SetField(scene, key, "shaders", dependencies));
 	Expect(p.SceneFile(scene, "Assets/Scenes/Second.sc", true));
 	Require(scene.SaveScene("Assets/Scenes/Test.sc"), scene.LastError());
 	GameBuilder::Settings settings;
@@ -2039,9 +2288,17 @@ void ScriptUiTest(Application& app, int frame)
 		io.AddKeyEvent(ImGuiMod_Ctrl, pressed);
 		io.AddKeyEvent(key, pressed);
 	};
+	if (stage == -13)
+	{
+		const auto* focus = ImGui::GetCurrentContext()->NavWindow;
+		Require(focus && focus->RootWindow == ImGui::FindWindowByName("Code Editor"),
+			std::string("Expected Code Editor focus, found ") + (focus ? focus->Name : "none"));
+	}
 	if (stage == -13 || stage == -12) ctrl(ImGuiKey_Space, stage == -13);
 	if (stage == -9)
 	{
+		Require(controls.contains("ActiveScript"), "Motion.cs did not open in the Code Editor");
+		Require(controls.contains("Line/" + std::to_string(translateLine)), "Caret did not reach transform.Translate");
 		Require(controls.contains("Choice/Translate"), "No Translate in completion popup");
 		io.AddKeyEvent(ImGuiKey_Escape, true);
 	}
@@ -2092,17 +2349,21 @@ void ScriptUiTest(Application& app, int frame)
 		Require(p.Types().contains("NewBehaviour"), "Compile menu failed " + p.Status().dump());
 		press("Attach");
 	}
-	if (stage == 30) press("Motion");
+	// The full component list extends past the popup. Search before clicking.
+	if (stage == 30) io.AddInputCharactersUTF8("Motion");
+	if (stage == 32) press("Motion");
 	auto probe = ScriptedObject()->GetComponent<ComponentScript>(SCRIPT);
 	if (stage == 34)
 	{
 		Require(probe && probe->entries.size() == 2, "Inspector attachment failed");
 		ImGui::SetWindowFocus("Inspector");
-		press("visibleSpeed");
+		press("FilterProperties");
 	}
+	if (stage == 36) io.AddInputCharactersUTF8("speed");
+	if (stage == 38) press("visibleSpeed");
 	static std::string source;
 	const std::string path = "Assets/NewBehaviour.cs";
-	if (stage == 39)
+	if (stage == 41)
 	{
 		Require((probe->entries[1].fields.contains("speed") || probe->entries[0].fields.at("speed").at("value") != 3),
 			"Slider did not apply reflected value " + Json(probe->entries).dump());
@@ -2147,6 +2408,8 @@ void ScriptUiTest(Application& app, int frame)
 	if (stage == 66)
 	{
 		Require(controls.contains("ActiveShader"), "Shader did not activate");
+		Require(controls.contains("ShaderSnippets") && controls.contains("ShaderPasses"),
+			"Shader editor did not expose snippets and compiled passes");
 		io.AddInputCharactersUTF8("// test shader edit\n");
 	}
 	if (stage == 69)

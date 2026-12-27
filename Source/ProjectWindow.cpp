@@ -9,7 +9,7 @@
 #include "ModuleAudio.h"
 #include "AudioEditor.h"
 #include "WindowVault.h"
-#include "imgui.h"
+#include "ImGuiUtilities.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "External/PugiXml/src/pugixml.hpp"
@@ -446,6 +446,8 @@ void ProjectWindow::Show(Action action)
 	if (action == Action::Create)
 	{
 		name = "New Game Project";
+		renderProfile = RenderProfile::Standard;
+		renderingShowcase = false;
 	}
 	else if (action == Action::Duplicate)
 	{
@@ -481,7 +483,7 @@ void ProjectWindow::Confirm()
 	{
 		case Action::Create:
 		{
-			const auto directory = Projects::Create(Projects::FromUtf8(path), name);
+			const auto directory = Projects::Create(Projects::FromUtf8(path), name, renderProfile, renderingShowcase);
 			SelectProject(directory);
 			Edit(directory);
 			break;
@@ -575,6 +577,19 @@ void ProjectWindow::DrawDialog()
 		else
 		{
 			ProjectFields();
+			if (pending == Action::Create)
+			{
+				ImGui::Spacing();
+				ImGui::TextUnformatted("Rendering profile");
+				ImGui::SetNextItemWidth(-1);
+				ImGui::RenderProfileCombo("##RenderProfile", renderProfile);
+				ImGui::SetItemTooltip("Standard 3D uses full resolution. Polyx adds a pixel grid, snapping and smooth pan. Both modes support custom material shaders.");
+				ImGui::Checkbox("Include editable rendering showcase", &renderingShowcase);
+				if (renderingShowcase)
+				{
+					ImGui::TextWrapped("Start with Ember, sample materials, lights and comparison cameras in the Main scene.");
+				}
+			}
 			if (pending == Action::Rename)
 			{
 				button = "Rename";

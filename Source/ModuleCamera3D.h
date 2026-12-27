@@ -17,6 +17,7 @@ public:
 	// The main camera, or the first one set to always render.
 	ComponentCamera* Visible() const;
 	bool Bound(uint64_t scene) const;
+	bool OwnsGameView(const ComponentCamera& camera) const;
 	bool Bind(uint64_t scene, float2 size);
 
 	std::vector<ComponentCamera*> gameCameras;
@@ -29,6 +30,7 @@ public:
 	static void Delete();
 
 private:
+	uint64_t lastMainToken = 0;
 	static CameraProperties* cProps;
 };
 

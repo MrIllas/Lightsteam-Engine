@@ -5,6 +5,7 @@
 #include <deque>
 
 class GameObject;
+class ModuleUI;
 
 namespace Ember
 {
@@ -27,7 +28,7 @@ namespace Ember
 	public:
 		explicit PreviewScope(SimulationPreview& preview);
 		~PreviewScope();
-		bool Replay(GameObject* root);
+		bool Replay(GameObject* root, ModuleUI* ui = nullptr);
 		PreviewScope(const PreviewScope&) = delete;
 		PreviewScope& operator=(const PreviewScope&) = delete;
 

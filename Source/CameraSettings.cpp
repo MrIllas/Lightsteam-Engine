@@ -1,4 +1,6 @@
 #include "Camera.h"
+#include "Graphics.h"
+#include "GameTime.h"
 #include "Nlohmann/json.hpp"
 #include <algorithm>
 #include <cmath>
@@ -39,6 +41,43 @@ void Camera::CopyView(const Camera& source)
 	position = source.position;
 	reference = source.reference;
 	drawMode = source.drawMode;
+	lastFront = source.lastFront;
+	lastUp = source.lastUp;
+	lastViewFrame = source.lastViewFrame;
+	settleFrames = source.settleFrames;
+	standardStack = source.standardStack;
+}
+
+void Camera::ResetExposure()
+{
+	metering.Reset();
+	metered = {};
+	stats.autoExposureActive = false;
+}
+
+void Camera::PrepareExposure(const CameraMapping& mapping, int width, int height)
+{
+	const auto& lens = mapping.lens;
+	const auto& last = metered;
+	const bool stopped = GameTime::IsStopped();
+	const bool orthographic = lens.type == OrthographicFrustum;
+	const float aperture = orthographic ? lens.orthographicHeight : tanf(lens.verticalFov * .5f);
+	const float reach = orthographic ? aperture : 5.f;
+	const auto profile = Profile();
+	const uint64_t frame = Graphics::FrameCount() + 1;
+	const float time = GameTime::RenderTime();
+	const bool resize = last.width != width || last.height != height ||
+		last.rasterWidth != mapping.width || last.rasterHeight != mapping.height;
+	const bool cut = orthographic != last.orthographic || aperture > 2 * last.aperture || last.aperture > 2 * aperture ||
+		lens.front.Dot(last.front) < .7071f || lens.up.Dot(last.up) < .7071f || lens.pos.DistanceSq(last.eye) > reach * reach;
+	// A temporary raster camera never owns exposure. Rebinding the same game
+	// camera each frame must leave this history and the current value intact.
+	if (last.profile != profile || resize || cut || stopped != last.stopped) metering.Reset();
+	float delta = stopped ? time - last.time : GameTime::GetDeltaTime();
+	metering.rate = options.adaptationRate;
+	metering.delta = last.frame && last.frame != frame ? (std::max)(0.f, delta) : 0.f;
+	metered = {frame, width, height, mapping.width, mapping.height, profile, stopped, orthographic,
+		aperture, time, lens.pos, lens.front, lens.up};
 }
 
 nlohmann::ordered_json Camera::Settings() const
@@ -46,13 +85,38 @@ nlohmann::ordered_json Camera::Settings() const
 	const auto& o = options;
 	const auto& c = o.background;
 	const auto& r = o.rect;
+	auto palette = nlohmann::ordered_json::array();
+	for (int i = 0; i < o.post.paletteSize; ++i) palette.push_back(o.post.palette[i]);
 	return {
 		{"projection", int(frustum.type == OrthographicFrustum)}, {"fov", o.fov}, {"orthographicSize", o.orthoSize},
 		{"near", frustum.nearPlaneDistance}, {"far", frustum.farPlaneDistance},
 		{"aspectMode", o.aspect}, {"customAspect", o.ratio},
 		{"clearFlags", int(o.clear)}, {"background", {c.x, c.y, c.z, c.w}}, {"skybox", o.skybox},
 		{"renderMode", int(o.mode)}, {"depth", o.depth}, {"cullingMask", o.mask}, {"frustumCulling", o.culling},
-		{"targetTexture", o.target}, {"viewport", {r.x, r.y, r.z, r.w}}};
+		{"targetTexture", o.target}, {"postMaterial", o.postMaterial},
+		{"profile", o.profile}, {"profileAsset", o.profileAsset}, {"exposure", o.exposure}, {"autoExposure", o.autoExposure}, {"adaptationRate", o.adaptationRate},
+		{"overridePost", o.overridePost},
+		{"toneMap", o.toneMap}, {"fxaa", o.fxaa}, {"samples", o.samples},
+		{"bloom", o.post.bloom}, {"bloomThreshold", o.post.bloomThreshold}, {"saturation", o.post.saturation},
+		{"contrast", o.post.contrast}, {"vignette", o.post.vignette}, {"outline", o.post.outline}, {"crease", o.post.crease},
+		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
+		{"palette", palette}, {"dither", o.post.dither},
+		{"pixelRows", o.pixelRows}, {"pixelFit", int(o.pixelFit)}, {"pixelColumns", o.pixelColumns},
+		{"pixelZoom", o.pixelZoom}, {"smoothPan", o.smoothPan}, {"snapDuringTurns", o.snapDuringTurns},
+		{"wallFade", o.wallFade}, {"revealMask", o.revealMask}, {"wallMask", o.wallMask},
+		{"poseRate", o.poseRate}, {"texelSplatting", o.texelSplatting}, {"probeResolution", o.probeResolution},
+		{"probeSpacing", o.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
+}
+
+static std::array<float, 3> CameraColor(const nlohmann::ordered_json& value)
+{
+	if (!value.is_array() || value.size() != 3) throw std::runtime_error("Expected an RGB camera color");
+	for (const auto& channel : value)
+	{
+		if (!channel.is_number() || !(channel >= 0 && channel <= 1))
+			throw std::runtime_error("Camera color channels must be between 0 and 1");
+	}
+	return value.get<std::array<float, 3>>();
 }
 
 void Camera::Configure(const nlohmann::ordered_json& data)
@@ -100,8 +164,79 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	next.mask = fields.at("cullingMask");
 	next.skybox = fields.at("skybox").get<std::string>();
 	next.target = fields.at("targetTexture").get<std::string>();
+	next.postMaterial = fields.at("postMaterial").get<std::string>();
+	next.profile = fields.at("profile").get<RenderProfile>();
+	next.profileAsset = fields.at("profileAsset").get<std::string>();
+	next.overridePost = fields.at("overridePost");
+	next.exposure = fields.at("exposure");
+	next.autoExposure = fields.at("autoExposure");
+	next.adaptationRate = fields.at("adaptationRate");
+	if (next.adaptationRate < .1f || next.adaptationRate > 20.f)
+		throw std::runtime_error("Camera adaptation rate must be between 0.1 and 20");
+	next.toneMap = fields.at("toneMap");
+	next.fxaa = fields.at("fxaa");
+	next.samples = fields.at("samples");
+	if (next.samples != 1 && next.samples != 2 && next.samples != 4)
+		throw std::runtime_error("Camera samples must be 1, 2 or 4");
+	if (next.fxaa && next.samples > 1)
+	{
+		if (data.contains("fxaa") && !data.contains("samples")) next.samples = 1;
+		else next.fxaa = false;
+	}
+	auto post = [&](const char* key, float maximum)
+	{
+		float value = fields.at(key);
+		if (value < 0 || value > maximum)
+			throw std::runtime_error(std::string("Camera ") + key + " must be between 0 and " + std::to_string(int(maximum)));
+		return value;
+	};
+	next.post.bloom = post("bloom", 5);
+	next.post.bloomThreshold = post("bloomThreshold", 100);
+	next.post.saturation = post("saturation", 2);
+	next.post.contrast = post("contrast", 2);
+	next.post.vignette = post("vignette", 1);
+	next.post.outline = post("outline", 1);
+	next.post.crease = post("crease", 180);
+	if (next.post.crease > 0 && next.post.crease < 1)
+		throw std::runtime_error("Crease must be off (0) or an angle from 1 to 180 degrees");
+	next.post.outlineWidth = fields.at("outlineWidth");
+	if (next.post.outlineWidth < 1 || next.post.outlineWidth > 4)
+		throw std::runtime_error("Outline width must be 1 to 4 pixels");
+	next.post.inkColor = CameraColor(fields.at("inkColor"));
+	next.post.colorLevels = fields.at("colorLevels");
+	if (next.post.colorLevels < 0 || next.post.colorLevels == 1 || next.post.colorLevels > 256)
+		throw std::runtime_error("Camera color levels must be off (0) or 2 to 256 per channel");
+	const auto& palette = fields.at("palette");
+	if (!palette.is_array() || palette.size() > next.post.palette.size())
+		throw std::runtime_error("Expected a palette of up to 16 RGB colors");
+	for (const auto& entry : palette) next.post.palette[next.post.paletteSize++] = CameraColor(entry);
+	next.post.dither = post("dither", 1);
+	next.pixelRows = fields.at("pixelRows");
+	next.pixelColumns = fields.at("pixelColumns");
+	int fit = fields.at("pixelFit");
+	next.pixelZoom = fields.at("pixelZoom");
+	next.smoothPan = fields.at("smoothPan");
+	next.snapDuringTurns = fields.at("snapDuringTurns");
+	next.wallFade = post("wallFade", 1);
+	next.revealMask = fields.at("revealMask");
+	next.wallMask = fields.at("wallMask");
+	next.poseRate = fields.at("poseRate");
+	next.texelSplatting = fields.at("texelSplatting");
+	next.probeResolution = fields.at("probeResolution");
+	next.probeSpacing = fields.at("probeSpacing");
+	if (next.probeResolution < 16 || next.probeResolution > 512 || next.probeSpacing < .01f || next.probeSpacing > 100)
+		throw std::runtime_error("Texel splatting requires 16-512 texels per face and 0.01-100 world units per grid cell");
+	if (next.exposure < -16 || next.exposure > 16)
+		throw std::runtime_error("Camera requires exposure -16 to 16 stops");
+	if (fit < 0 || fit > 2 || next.pixelRows < 1 || next.pixelRows > 4320 || next.pixelColumns < 1 || next.pixelColumns > 8192)
+		throw std::runtime_error("Invalid pixel grid. Use 1-4320 rows, 1-8192 columns and fit mode 0-2");
+	if (next.pixelZoom < 1 || next.pixelZoom > 16 || next.poseRate < 0 || next.poseRate > 120)
+		throw std::runtime_error("Invalid pixel zoom (1-16) or pose rate (0-120 Hz)");
+	next.pixelFit = CameraOptions::Fit(fit);
 	float aspect = frustum.type == OrthographicFrustum ? frustum.orthographicWidth / frustum.orthographicHeight :
 		tanf(frustum.horizontalFov * .5f) / tanf(frustum.verticalFov * .5f);
+	if (options.autoExposure && (!next.autoExposure || options.profile != next.profile || options.profileAsset != next.profileAsset ||
+		options.mode != next.mode || options.target != next.target)) ResetExposure();
 	options = std::move(next);
 	frustum.type = projection ? OrthographicFrustum : PerspectiveFrustum;
 	frustum.nearPlaneDistance = zNear;

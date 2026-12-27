@@ -10,6 +10,15 @@
 
 class TextureLease;
 
+struct MaterialProperties
+{
+	std::map<std::string, ShaderValue> values;
+	std::map<std::string, std::shared_ptr<TextureLease>> textures;
+	void Set(const std::string& name, const ShaderValue& value);
+	void Clear(const std::string& name);
+	void Load(const nlohmann::ordered_json& data);
+};
+
 // Render state that a material changes on top of its shader.
 struct MaterialState
 {
@@ -57,12 +66,16 @@ public:
 
 	// Uploads the values once per frame, or again after a change.
 	const MaterialDraw& Prepare();
+	MaterialDraw PreparePass(ShaderPass pass, const MaterialProperties& properties);
+	MaterialDraw PrepareEffect(Graphics::Handle source, Graphics::Handle depth);
+	void ValidateValue(const std::string& name, const ShaderValue& value) const;
 
 	std::string uuid;
 	std::string name;
 
 private:
-	void WriteUniforms(const Shader& shader, std::vector<uint8_t>& block) const;
+	void WriteUniforms(const Shader& shader, const Graphics::Program& program, std::vector<uint8_t>& block,
+		const MaterialProperties* properties = nullptr) const;
 	Graphics::TextureBinding FindTexture(const Shader& shader, const std::string& name);
 
 	std::string shaderId;

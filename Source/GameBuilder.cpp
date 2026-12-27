@@ -19,6 +19,8 @@
 #include "MeshImporter.h"
 #include "Material.h"
 #include "CameraAsset.h"
+#include "Radiance.h"
+#include "BlockCompression.h"
 #include "ShaderManager.h"
 #include "TextureLease.h"
 #include <algorithm>
@@ -78,6 +80,7 @@ namespace
 		bool linear = false;
 		Json sprites = Json::object();
 		Json audio = Json::object();
+		bool nearest = false, mipmaps = false, compressed = false;
 	};
 
 	class Exporter
@@ -85,7 +88,9 @@ namespace
 		GameArchive archive;
 		std::map<std::string, Asset> assets;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
+		std::set<std::string> fullScreenMaterials;
 		Json database = Json::object();
+		Json imageRequirements = Json::object();
 		const Authoring::Project* scripting = nullptr;
 		std::set<std::string> packingPrefabs;
 		std::set<std::string> soundVariables;
@@ -129,7 +134,8 @@ namespace
 					auto id = meta.at("UUID").get<std::string>();
 					RegisterAsset(id,
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
-								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object())});
+								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object()),
+								   meta.value("Nearest", false), meta.value("Mipmaps", false), meta.value("Compressed", false)});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -218,7 +224,25 @@ namespace
 									throw std::runtime_error("Invalid model for mesh " + id);
 								}
 							}
+							if (c.contains("lods"))
+							{
+								for (const auto& level : c.at("lods"))
+								{
+									const auto mesh = level.at("mesh").get<std::string>();
+									if (mesh.empty()) throw std::runtime_error("Missing LOD mesh on " + node.at("Name").get<std::string>());
+									Include(mesh, Type::MESH);
+								}
+							}
 							Include(c.value("Material Uuid", ""), Type::MATERIAL);
+							if (c.contains("MaterialOverrides"))
+							{
+								for (const auto& saved : c.at("MaterialOverrides"))
+								{
+									auto value = ShaderValues::Read(saved);
+									auto* texture = std::get_if<TextureReference>(&value);
+									if (texture && !TextureLease::IsBuiltin(texture->id)) Include(texture->id, Type::TEXTURE);
+								}
+							}
 							break;
 						}
 						case AUDIO_SOURCE:
@@ -233,7 +257,9 @@ namespace
 							{
 								const auto& view = c.at("Camera");
 								Include(view.value("skybox", ""), Type::SKYBOX);
+								Include(view.value("profileAsset", ""), Type::RENDER_PROFILE);
 								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
+								IncludeEffect(view.value("postMaterial", ""));
 							}
 							break;
 						case TESTING: Include(c.value("Texture Uuid", ""), Type::TEXTURE); break;
@@ -243,7 +269,7 @@ namespace
 		}
 
 		// Includes what the material uses and rejects values that its shader cannot accept.
-		std::string PackMaterial(const std::string& source)
+		std::string PackMaterial(const std::string& source, const std::string& id)
 		{
 			Material material;
 			material.Load(Json::parse(source));
@@ -251,18 +277,44 @@ namespace
 			const auto builtins = ShaderManager::Builtins();
 			auto builtin = std::ranges::find_if(builtins, [&](auto& entry) { return shaderId == entry.name; });
 			if (builtin == builtins.end()) Include(shaderId, Type::SHADER);
-			else builtinShaders.try_emplace(shaderId, Shader::Compile(builtin->source, builtin->name));
+			else if (!builtinShaders.contains(shaderId))
+				builtinShaders.emplace(shaderId, Shader::Compile(builtin->source, builtin->name));
 			const auto& shader = builtin == builtins.end() ? shaders.at(shaderId) : builtinShaders.at(shaderId);
+			if (!shader.program.generator.empty())
+			{
+				throw std::runtime_error("Material cannot use render texture generator " + shader.name);
+			}
+			const auto& textures = shader.program.textures;
+			const auto sourceInput = std::ranges::find(textures, "source", &Graphics::TextureField::name);
+			if (!shader.program.usesObject && sourceInput != textures.end())
+				fullScreenMaterials.insert(id);
 			for (auto& [name, value] : material.Values())
 			{
 				auto property = std::ranges::find(shader.properties, name, &ShaderProperty::name);
-				// Values for another shader stay in the asset but have no use in the game.
-				if (property == shader.properties.end()) continue;
-				if (!ShaderValues::Accepts(property->type, value)) throw std::runtime_error("Material property type mismatch for " + name);
+				if (property == shader.properties.end())
+				{
+					auto usesTexture = [&](const Graphics::Program& program)
+					{
+						return std::ranges::find(program.textures, name, &Graphics::TextureField::name) != program.textures.end();
+					};
+					if (!usesTexture(shader.program) && !std::ranges::any_of(shader.passes,
+						[&](const auto& pass) { return usesTexture(pass.second); })) continue;
+					if (!std::holds_alternative<TextureReference>(value))
+						throw std::runtime_error("Material texture type mismatch for " + name);
+				}
+				else if (!ShaderValues::Accepts(property->type, value)) throw std::runtime_error("Material property type mismatch for " + name);
 				auto* texture = std::get_if<TextureReference>(&value);
 				if (texture && !TextureLease::IsBuiltin(texture->id)) Include(texture->id, Type::TEXTURE);
 			}
 			return material.Save().dump();
+		}
+
+		void IncludeEffect(const std::string& id)
+		{
+			if (id.empty()) return;
+			Include(id, Type::MATERIAL);
+			if (!fullScreenMaterials.contains(id))
+				throw std::runtime_error(assets.at(id).source + " requires a full-screen shader with a source texture and no object inputs");
 		}
 
 		void Include(const std::string& id, Type required)
@@ -378,11 +430,31 @@ namespace
 						MeshImporter::DecodeMesh(bytes);
 						break;
 					}
+					case Type::RENDER_PROFILE:
+					{
+						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
+						path = "Materials/" + id + ".renderprofile";
+						for (const auto& effect : data.at("effects")) IncludeEffect(effect.get<std::string>());
+						bytes = data.dump();
+						break;
+					}
 					case Type::SKYBOX:
 					case Type::RENDER_TEXTURE:
 					{
 						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
 						path = "Materials/" + id + (asset.type == Type::SKYBOX ? ".skybox" : ".rendertexture");
+						if (asset.type == Type::RENDER_TEXTURE)
+						{
+							const auto generator = data.at("generator").get<std::string>();
+							if (!generator.empty())
+							{
+								Include(generator, Type::SHADER);
+								if (shaders.at(generator).program.generator.empty())
+									throw std::runtime_error("Render Texture generator requires a #pragma generate shader");
+								imageRequirements[path] = {{"format", "RGBA8 storage"}, {"width", data.at("width")}, {"height", data.at("height")}};
+							}
+							break;
+						}
 						for (const auto& field : data)
 						{
 							if (!field.is_string() || field == "") continue;
@@ -395,7 +467,7 @@ namespace
 					case Type::MATERIAL:
 					{
 						path = "Materials/" + id + ".material";
-						bytes = PackMaterial(bytes);
+						bytes = PackMaterial(bytes, id);
 						break;
 					}
 					case Type::SHADER:
@@ -410,6 +482,13 @@ namespace
 					case Type::TEXTURE:
 						path = "Textures/" + id + ".dds";
 						if (bytes.size() < 128 || !bytes.starts_with("DDS ")) throw std::runtime_error("Invalid DDS.");
+						if (asset.compressed && BlockCompression::Validate(bytes).linear != asset.linear)
+							throw std::runtime_error("Compressed texture color space changed. Reimport the texture.");
+						if (Radiance::IsSource(asset.source))
+						{
+							const auto [width, height] = Radiance::Dimensions(bytes, bytes.size());
+							imageRequirements[path] = {{"format", "RGBA16F sampled"}, {"width", width}, {"height", height}};
+						}
 						break;
 					default: throw std::runtime_error("Unsupported resource type.");
 				}
@@ -418,6 +497,9 @@ namespace
 					{"version", asset.version}, {"model", asset.model}};
 				if (asset.type == Type::AUDIO_CLIP) database[id]["audio"] = asset.audio;
 				if (asset.linear) database[id]["linear"] = true;
+				if (asset.nearest) database[id]["nearest"] = true;
+				if (asset.mipmaps) database[id]["mipmaps"] = true;
+				if (asset.compressed) database[id]["compressed"] = true;
 				if (!asset.sprites.empty())
 					database[id]["sprites"] = asset.sprites;
 			}
@@ -441,6 +523,7 @@ namespace
 				if (info.type == Type::UI_STYLE)
 					Include(id, Type::UI_STYLE);
 			GameConfig game = settings.game;
+			if (!game.renderProfileAsset.empty()) Include(game.renderProfileAsset, Type::RENDER_PROFILE);
 			if (!game.uiTheme.empty())
 				Include(game.uiTheme, Type::UI_THEME);
 			std::erase_if(game.scenes, [&](const std::string& path)
@@ -496,11 +579,21 @@ namespace
 				if (!styleVariables.contains(key)) throw std::runtime_error("Missing UI sound variable " + key);
 				for (const auto& clip : styleVariables.at(key)) Include(clip, Type::AUDIO_CLIP);
 			}
-			Json requirements = {{"vulkan", "1.3"}};
+			Json requirements = {{"vulkan", "1.3"}, {"viewBlockBytes", sizeof(Graphics::ViewData)},
+				{"objectBlockBytes", sizeof(Graphics::ObjectData)}, {"depth", "D32_SFLOAT"},
+				{"optionalHDR", "R16G16B16A16_SFLOAT"}, {"optionalCompute", "clustered lights and skinning"}};
 			auto describe = [&](const std::string& path, const CompiledShader& shader)
 			{
-				requirements["programs"][path] = {{"uniformBlockBytes", shader.program.blockSize},
-					{"sampledImages", shader.program.textures.size()}};
+				uint32_t bytes = shader.program.blockSize;
+				size_t images = shader.program.textures.size();
+				for (const auto& [role, pass] : shader.passes)
+				{
+					bytes = (std::max)(bytes, pass.blockSize);
+					images = (std::max)(images, pass.textures.size());
+				}
+				requirements["programs"][path] = {{"uniformBlockBytes", bytes}, {"sampledImages", images},
+					{"generator", !shader.program.generator.empty()},
+					{"passes", 1 + shader.passes.size()}, {"instancing", shader.passes.contains(ShaderPass::Instanced)}};
 			};
 			for (auto& [id, shader] : shaders)
 			{
@@ -509,7 +602,9 @@ namespace
 			for (auto& builtin : ShaderManager::Builtins())
 			{
 				if (!builtin.package) continue;
-				const auto shader = Shader::Compile(builtin.source, builtin.name);
+				if (!builtinShaders.contains(builtin.name))
+					builtinShaders.emplace(builtin.name, Shader::Compile(builtin.source, builtin.name));
+				const auto& shader = builtinShaders.at(builtin.name);
 				describe(builtin.package, shader);
 				archive.Add(builtin.package, Shader::Encode(shader));
 			}
@@ -517,6 +612,7 @@ namespace
 			archive.Finish();
 			Json manifest = game;
 			manifest["format"] = 1;
+			requirements["images"] = std::move(imageRequirements);
 			manifest["shaderRequirements"] = std::move(requirements);
 			GameFiles::Write(data / "GameConfig.json", manifest.dump(2));
 		}

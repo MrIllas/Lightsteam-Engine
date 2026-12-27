@@ -211,6 +211,17 @@ namespace Inspector
 				break;
 			case MESH_RENDERER:
 				result["Mesh Uuid"] = result["Model Uuid"] = result["Material Uuid"] = "";
+				result["profile"] = -1;
+				result["sortingLayer"] = 0;
+				result["sortingOrder"] = 0;
+				result["ink"] = 0;
+				result["lods"] = Json::array();
+				result["MaterialOverrides"] = Json::object();
+				result["polyxSnap"] = 0;
+				result["polyxReveal"] = 0;
+				result["polyxYaw"] = 0.f;
+				result["polyxStatic"] = true;
+				result["castShadows"] = result["receiveShadows"] = true;
 				result["Normals"] = 0;
 				result["Normals_Magnitude"] = .25f;
 				break;
@@ -322,6 +333,7 @@ namespace Inspector
 														 ImGui::GetStyle().ItemSpacing.x;
 		ImGui::SetNextItemWidth((std::max)(36.f, width - reserve));
 		ImGui::InputTextWithHint("##Find", "Filter properties...", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
+		ScriptUI::Mark("FilterProperties");
 		if (!playing && !anyRoot)
 		{
 			ImGui::SameLine();
@@ -576,6 +588,10 @@ namespace Inspector
 			if (!mesh.empty() && !target) throw std::runtime_error("Missing mesh");
 			if (!material.empty() && material != m->MaterialId() && !pool->Find<ResourceMaterial>(material.c_str()))
 				throw std::runtime_error("Missing material");
+			m->SetLods(value.value("lods", Json::array()));
+			if (!m->properties.values.empty() || value.contains("MaterialOverrides"))
+				m->properties.Load(value.value("MaterialOverrides", Json::object()));
+			m->SetRenderOptions(value);
 			m->active = value.at("Active");
 			if (m->Resource() != target || mesh.empty()) m->AssignMesh(mesh);
 			if (m->MaterialId() != material) m->AssignMaterial(material);

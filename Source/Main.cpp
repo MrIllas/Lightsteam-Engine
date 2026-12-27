@@ -30,6 +30,8 @@
 int EmberWorkerMain();
 int AnimationTest(bool benchmark);
 void TestAnimatedBuild();
+void TestShowcase(bool exportPlayer, bool benchmark);
+void TestPolyxPan(Application& app, int frame);
 void BenchmarkAnimatedScene(Application& app);
 void UIValidation(Application& app);
 int VulkanTest(bool windowChurn);
@@ -64,7 +66,7 @@ static int RunEngine(int argc, char** argv)
 	{
 		return EmberWorkerMain();
 	}
-	Shader::SetCompiler(ShaderCompiler::Compile);
+	Shader::SetCompiler(ShaderCompiler::CompileEditor);
 	if (argc == 2 && !strcmp(argv[1], "--animation-test")) return AnimationTest(false);
 	if (argc == 2 && !strcmp(argv[1], "--animation-benchmark")) return AnimationTest(true);
 	if (argc == 2 && !strcmp(argv[1], "--audio-test")) return AudioTest(false);
@@ -98,9 +100,13 @@ static int RunEngine(int argc, char** argv)
 	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
 	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
 	const bool exportAnimation = argc == 2 && !strcmp(argv[1], "--animation-export-test");
+	const bool exportShowcase = argc == 2 && !strcmp(argv[1], "--rendering-showcase-export-test");
+	const bool benchmarkShowcase = argc == 2 && !strcmp(argv[1], "--rendering-showcase-benchmark");
+	const bool polyxPan = argc == 2 && !strcmp(argv[1], "--polyx-pan-test");
+	const bool showcase = exportShowcase || benchmarkShowcase || polyxPan || (argc == 2 && !strcmp(argv[1], "--rendering-showcase-test"));
 	const bool animationBenchmark = argc == 2 && !strcmp(argv[1], "--animation-render-benchmark");
 	const bool animation = exportAnimation || animationBenchmark || (argc == 2 && !strcmp(argv[1], "--animation-scene-test"));
-	if (animation)
+	if (animation || showcase)
 	{
 		setvbuf(stdout, nullptr, _IONBF, 0);
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
@@ -120,12 +126,13 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
-	if (animation || vaultTest || uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
+	if (animation || showcase || vaultTest || uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
 		std::string name = "Gizmos";
 		if (animation) name = "Animation";
+		else if (showcase) name = "Rendering";
 		else if (vaultTest) name = "Vault";
 		else if (uiTest)
 			name = "GameUI";
@@ -134,7 +141,19 @@ static int RunEngine(int argc, char** argv)
 		else if (apiTest) name = "Scripting";
 		else if (primitives) name = "Primitives";
 		else if (emberTest || trialTest) name = "Ember";
-		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()), name);
+		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()),
+			name, polyxPan ? RenderProfile::Polyx : RenderProfile::Standard, showcase);
+		if (showcase && !benchmarkShowcase)
+		{
+			// A temporary 64 x 32 RGBE panorama. The two hemispheres have red radiance 8 and 4.
+			std::string sky = "#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 32 +X 64\n";
+			for (int y = 0; y < 32; ++y)
+			{
+				const uint8_t row[] = {2, 2, 0, 64, 192, uint8_t(y < 16 ? 128 : 64), 192, 32, 192, 8, 192, 132};
+				sky.append(reinterpret_cast<const char*>(row), sizeof(row));
+			}
+			GameFiles::Write(fixture / "Assets/Rendering/LinearSky.hdr", sky);
+		}
 		if (vaultTest)
 		{
 			auto root = fixture / ".lightsteam/TestVault";
@@ -170,6 +189,8 @@ static int RunEngine(int argc, char** argv)
 			GameFiles::Write(fixture / "Assets/Probe.material", "");
 			GameFiles::Write(fixture / "Assets/Feed.rendertexture", R"({"width":128,"height":64,"updateMode":2})");
 			GameFiles::Write(fixture / "Assets/Backdrop.skybox", "{}");
+			GameFiles::Write(fixture / "Assets/Ink.renderprofile",
+				R"({"profile":5,"outline":0.75,"outlineWidth":2,"inkColor":[0.125,0.25,0.5],"palette":[[0,0,0],[1,1,1]],"dither":0.5})");
 			GameFiles::Write(fixture / "Assets/Other.rendertexture", R"({"width":64,"height":64,"updateMode":2})");
 			std::string panorama(18 + 8 * 4 * 3, 0);
 			panorama[2] = 2;
@@ -196,7 +217,7 @@ static int RunEngine(int argc, char** argv)
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
 
-	const bool smoke = animation || vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
+	const bool smoke = animation || showcase || vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
 					   scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
@@ -209,7 +230,7 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->title = project + " - Lightsteam Engine";
 	}
 
-	bool imagesValid = !checkScene;
+	bool imagesValid = !checkScene && !showcase;
 	int frames = 0;
 	srand((unsigned)time(0));
 
@@ -285,6 +306,7 @@ static int RunEngine(int argc, char** argv)
 								elapsed += ms;
 							}
 							std::sort(samples.begin(), samples.end());
+							printf("Frame time p95 %.4f ms\n", samples[sampleCount * 95 / 100]);
 							auto time = Time::Instance();
 							int width = 0, height = 0;
 							SDL_GetWindowSizeInPixels(NativeWindowProperties::Instance()->window, &width, &height);
@@ -300,7 +322,12 @@ static int RunEngine(int argc, char** argv)
 				}
 				if (smoke)
 				{
-					if (++frames == 5 && !scriptUi) SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 960, 640);
+					if (++frames == 5 && !scriptUi)
+					{
+						auto* window = NativeWindowProperties::Instance()->window;
+						if (polyxPan) SDL_SetWindowSize(window, 1920, 1080);
+						else SDL_SetWindowSize(window, 960, 640);
+					}
 					if (uiTest && frames == 3)
 						UIValidation(*app);
 					if (vaultTest)
@@ -325,7 +352,9 @@ static int RunEngine(int argc, char** argv)
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);
-					if (checkScene && frames == 18) imagesValid = ValidateCameraImages();
+					if ((checkScene || showcase) && frames == 18) imagesValid = ValidateCameraImages();
+					if (polyxPan) TestPolyxPan(*app, frames);
+					else if (showcase && frames == 18) TestShowcase(exportShowcase, benchmarkShowcase);
 					if (frames == smokeFrames)
 					{
 						app->canQuit = nullptr;

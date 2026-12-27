@@ -14,12 +14,14 @@ ComponentParticleEmitter::ComponentParticleEmitter(GameObject* owner, std::strin
 
 ComponentParticleEmitter::~ComponentParticleEmitter()
 {
+	Graphics::Destroy(quad);
 	for (auto handle : geometry) Graphics::Destroy(handle);
 }
 
 Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 {
 	data.data["Burst"] = {{"count", count}, {"lifetime", lifetime}, {"size", size}, {"spread", spread},
+		{"renderMode", int(mode)}, {"sortingLayer", sortingLayer}, {"sortingOrder", sortingOrder},
 		{"gravity", gravity}, {"velocity", {velocity.x, velocity.y, velocity.z}}, {"color", {color.x, color.y, color.z, color.w}}};
 	return data.data;
 }
@@ -27,6 +29,8 @@ Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 void ComponentParticleEmitter::LoadUnique(nlohmann::JsonData data)
 {
 	auto& burst = data.data.at("Burst");
+	for (auto key : {"renderMode", "sortingLayer", "sortingOrder"})
+		RenderSetting(key, burst.value(key, Animation::Json(0)));
 	count = std::clamp(burst.value("count", 12), 1, 4096);
 	lifetime = std::clamp(burst.value("lifetime", .7f), .01f, 600.f);
 	size = std::clamp(burst.value("size", .05f), .001f, 100.f);
@@ -38,6 +42,14 @@ void ComponentParticleEmitter::LoadUnique(nlohmann::JsonData data)
 
 void ComponentParticleEmitter::UpdateGUI()
 {
+	int index = int(mode);
+	const char* modes[] = {"Solid", "Alpha billboard", "Additive billboard"};
+	if (ImGui::Combo("Rendering", &index, modes, IM_ARRAYSIZE(modes))) mode = Mode(index);
+	if (mode != Mode::Solid)
+	{
+		ImGui::DragInt("Sorting Layer", &sortingLayer, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragInt("Sorting Order", &sortingOrder, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
+	}
 	ImGui::DragInt("Burst", &count, 1, 1, 4096);
 	ImGui::DragFloat("Lifetime", &lifetime, .01f, .01f, 600);
 	ImGui::DragFloat("Size", &size, .001f, .001f, 10);
@@ -78,9 +90,87 @@ void ComponentParticleEmitter::Simulate(float delta)
 	++revision;
 }
 
+Animation::Json ComponentParticleEmitter::RenderSetting(const std::string& key, const Animation::Json& value)
+{
+	if (key == "renderMode")
+	{
+		if (value.is_null()) return int(mode);
+		if (!value.is_number_integer() || value < 0 || value > 2)
+			throw std::runtime_error("Choose solid, alpha billboard or additive billboard");
+		mode = Mode(value.get<int>());
+		return int(mode);
+	}
+	if (key != "sortingLayer" && key != "sortingOrder") throw std::runtime_error("Unknown particle setting");
+	auto& field = key == "sortingLayer" ? sortingLayer : sortingOrder;
+	if (value.is_null()) return field;
+	if (!value.is_number_integer() || value < -32768 || value > 32767)
+		throw std::runtime_error("Particle sorting values must be integers between -32768 and 32767");
+	field = value.get<int>();
+	return field;
+}
+
+bool ComponentParticleEmitter::TransparentCenter(float3& center) const
+{
+	if (particles.empty() || mode == Mode::Solid) return false;
+	center = float3::zero;
+	for (const auto& particle : particles) center += particle.position;
+	center /= float(particles.size());
+	return true;
+}
+
+void ComponentParticleEmitter::DrawBillboards(const Camera& camera, bool depth)
+{
+	if (!quad)
+	{
+		const Graphics::VertexData corners[] = {
+			{{-.5f, -.5f, 0}, {0, 0, 1}, {0, 0}}, {{.5f, -.5f, 0}, {0, 0, 1}, {1, 0}},
+			{{.5f, .5f, 0}, {0, 0, 1}, {1, 1}}, {{-.5f, .5f, 0}, {0, 0, 1}, {0, 1}}};
+		const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
+		quad = Graphics::CreateMesh(corners, 4, indices, 6);
+	}
+	static Material effect("Billboard", Shader::unlit);
+	effect.Set("color", color);
+	const auto prepared = effect.PreparePass(ShaderPass::Instanced, {});
+	Graphics::DrawOptions options;
+	options.state = prepared.state;
+	options.state.cull = Graphics::CullMode::Off;
+	options.state.depthWrite = false;
+	options.state.blend = mode == Mode::AlphaBillboard ? Graphics::BlendMode::Alpha : Graphics::BlendMode::AlphaAdditive;
+	options.depthTest = depth;
+	const auto right = camera.frustum.WorldRight();
+	const auto up = camera.frustum.up;
+	const auto normal = -camera.frustum.front;
+	Graphics::InstanceData batch[Graphics::maxInstances]{};
+	for (size_t first = 0; first < particles.size(); first += Graphics::maxInstances)
+	{
+		options.instances = uint32_t(std::min<size_t>(Graphics::maxInstances, particles.size() - first));
+		for (size_t i = 0; i < options.instances; ++i)
+		{
+			const auto& particle = particles[first + i];
+			const float width = size * std::min(1.f, 4.f * particle.remaining / lifetime);
+			// The engine's Unlit pass reads only the forward transform for positions.
+			auto& transform = batch[i].object.objectToWorld;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				transform[axis] = right[axis] * width;
+				transform[4 + axis] = up[axis] * width;
+				transform[8 + axis] = normal[axis];
+				transform[12 + axis] = particle.position[axis];
+			}
+			transform[15] = 1;
+		}
+		Graphics::Draw(quad, prepared.program, options, prepared.binding, nullptr, batch);
+	}
+}
+
 void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
 {
 	if (particles.empty() || !(uint32_t(camera.options.mask) & (1u << owner->layer))) return;
+	if (mode != Mode::Solid)
+	{
+		DrawBillboards(camera, depth);
+		return;
+	}
 	auto slot = Graphics::FrameSlot();
 	if (uploaded[slot] != revision)
 	{

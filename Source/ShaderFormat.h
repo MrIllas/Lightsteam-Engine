@@ -9,7 +9,12 @@ struct ShaderSource
 	Graphics::RenderState state;
 	std::string code;
 	std::string vertexEntry, fragmentEntry;
+	std::string surfaceEntry, deformEntry;
+	std::string generatorEntry;
+	std::map<ShaderPass, std::string> passEntries;
+	bool extended = false;
 	int codeLine = 1;
+	int surfaceLine = 0, deformLine = 0, generatorLine = 0;
 };
 
 namespace ShaderFormat

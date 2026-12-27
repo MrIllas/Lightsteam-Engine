@@ -43,6 +43,8 @@ private:
 	SceneToolbar toolbar;
 	SceneGizmos gizmos;
 	SceneDisplay display{settings};
+	uint64_t pickScene = 0, pickRevision = 0;
+	bool pickToggle = false;
 	SceneNavigation navigation;
 	SceneTransform transform;
 	UIEditor::SceneTool uiTool;

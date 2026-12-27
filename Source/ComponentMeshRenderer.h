@@ -2,11 +2,16 @@
 #include "Component.h"
 
 #include "MeshRenderer.h"
+#include "Material.h"
 #include "MathGeoLib/include/Geometry/OBB.h"
 
 #include <memory>
+#include "RenderProfile.h"
+#include <map>
+#include <span>
 
 struct SkinInstance;
+class ComponentAnimator;
 class Material;
 class ResourceMesh;
 
@@ -18,10 +23,23 @@ public:
 
 	void Update() override;
 	int skinIndex = -1;
+	RenderProfile profile = RenderProfile::Inherit;
+	int sortingLayer = 0;
+	int sortingOrder = 0;
+	int ink = 0;
+	int polyxSnap = 0;
+	int polyxReveal = 0;
+	float polyxYaw = 0;
+	bool polyxStatic = true;
+	bool castShadows = true;
+	bool receiveShadows = true;
+	MaterialProperties properties;
+	void SetRenderOptions(const nlohmann::ordered_json& data);
 	void PreparePose();
 	const Meshe* VisualMesh();
-	Graphics::Handle Geometry();
-	Graphics::Handle Edges();
+	SkinInstance* HeldPose(int rate, AABB& bounds);
+	Graphics::Handle Geometry(SkinInstance* visualPose = nullptr);
+	Graphics::Handle Edges(SkinInstance* visualPose = nullptr);
 	bool Bounds(float4x4& pose, AABB& box, const float4x4* supplied = nullptr) const;
 
 	void UpdateGUI() override;
@@ -45,13 +63,30 @@ public:
 	ResourceMesh* Resource() const { return resource; }
 	void SetResourceMesh(ResourceMesh* mesh);
 	void AssignMesh(const std::string& id);
+	bool HasLods() const { return skinIndex < 0 && !lods.empty(); }
+	nlohmann::ordered_json Lods() const;
+	void SetLods(const nlohmann::ordered_json& levels);
+	MeshRenderer* SelectLod(float pixels, size_t& level) const;
 
 private:
+	friend class Renderer;
+	static void PreparePoses(std::span<ComponentMeshRenderer* const> meshes);
+	struct Lod
+	{
+		float pixels;
+		std::string mesh;
+		uint64_t serial = 0;
+	};
+	std::vector<Lod> lods;
+	void ReleaseLods();
+	ComponentAnimator* ResolveSkin(ComponentAnimator* previous);
+	void UpdateSkin(const ComponentAnimator& animator);
 	void SetNormalsString();
 	void MeshDrop();
 
 private:
 	std::shared_ptr<SkinInstance> skin;
+	std::map<int, std::shared_ptr<SkinInstance>> heldSkins;
 	AABB posedBounds;
 	ResourceMesh* resource = nullptr;
 	std::string missingMesh, missingModel;

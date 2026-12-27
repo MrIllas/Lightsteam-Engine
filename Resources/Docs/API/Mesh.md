@@ -25,4 +25,4 @@ Returns the Mesh registered under id, or null if no compatible resource is regis
 
 ## See also
 
-[MeshRenderer.Mesh](MeshRenderer.md#mesh) · [Resource.FindAll](Resource.md#findall) · [C# behaviours](../Scripting/Behaviours.md)
+[MeshRenderer.Mesh](MeshRenderer.md#mesh) · [Static levels of detail](MeshRenderer.md#setlods) · [Resource.FindAll](Resource.md#findall) · [C# behaviours](../Scripting/Behaviours.md)

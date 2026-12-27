@@ -99,6 +99,7 @@ namespace Ember
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.", Library | Scene | Hierarchy | Code,
 			 "Install the built-in Ember character package and attach its movement script?"},
 			{"scene", "animation", "node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
+				"ParticleEmitter renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. sortingLayer and sortingOrder are signed integers in -32768..32767. "
 			 "Use clip by name, events:[{clip,name,time,data}], states:[{clip}], transitions:[{from,to,parameter,op,value,fade}], "
 			 "parameters:{Speed:0}, layers, constraints, or Director tracks:[{kind,target,start,end,clip}]. Model and audio references use asset paths or IDs.",
 			 Inspector | Library},
@@ -131,7 +132,10 @@ namespace Ember
 				"connected takes a node ID or world.", Inspector},
 			{"scene", "remove_component", "node,component, optional instance", Inspector, "Remove this component?"},
 			{"scene", "camera", "node. Optional main:true, projection:0 perspective/1 orthographic, fov, orthographicSize, near, far, aspectMode:0 auto/1 16:9/2 16:10/3 4:3/4 21:9/5 square/6 custom, customAspect, "
-				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left", Inspector},
+				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left, "
+				"profile:-1 inherit/0 Standard 3D/5 Polyx, exposure:-16..16, autoExposure:bool, adaptationRate:0.1..20, toneMap:bool, fxaa:bool or samples:1/2/4 (MSAA), postMaterial:path or UUID, bloom:0..5, bloomThreshold:0..100, saturation/contrast:0..2, vignette/outline:0..1, crease:0 off or 1..180 degrees with outline, outlineWidth:1..4 pixels, inkColor:[r,g,b] sRGB 0..1. "
+				"Polyx without splatting supports pixelRows, pixelFit:0 adaptive/1 locked/2 fill, pixelColumns for locked fit, pixelZoom:1..16. "
+				"Both modes support colorLevels:0 off or 2..256 per channel, palette:up to 16 sRGB [r,g,b] colors in 0..1 ([] clears, overrides colorLevels), dither:0..1. Polyx supports smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Perspective supports experimental texelSplatting:bool (default false), probeResolution:16..512, probeSpacing:0.01..100.", Inspector},
 			{"appearance", "light", "node, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
@@ -150,12 +154,13 @@ namespace Ember
 				"Copy this Vault asset into the Library? Scripts and shaders may compile."},
 			{"assets", "assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
 			{"assets", "create_folder", "path", Library},
-			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure}", Library},
-			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval}", Library},
-			{"appearance", "camera_asset", "path:*.skybox or *.rendertexture, read or update properties as for create_skybox/create_render_texture", Library},
+			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure,irradianceIntensity,specularIntensity,primaryProbe panorama path,primaryCenter:[x,y,z],primaryExtents:[x,y,z] half sizes,primaryFade,primaryIntensity,secondaryProbe,secondaryCenter,secondaryExtents,secondaryFade,secondaryIntensity}", Library},
+			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval,generator:project shader path with #pragma generate or empty for camera/UI output,parameter:float}", Library},
+			{"appearance", "create_render_profile", "path:*.renderprofile, optional properties:{profile:-1 inherit/0 Standard 3D/5 Polyx, effects:[up to 8 full-screen material paths], bloom,bloomThreshold,saturation,contrast,vignette,outline,outlineWidth,crease,inkColor,colorLevels,palette,dither as for camera}. Use camera profileAsset to reference this asset and overridePost to use local effects.", Library},
+			{"appearance", "camera_asset", "path:*.skybox, *.renderprofile or *.rendertexture, read or update properties as for create_skybox/create_render_profile/create_render_texture", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
-			{"appearance", "texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
-			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
+			{"appearance", "texture", "path, optional linear,nearest,mipmaps,environment,normalMap,compressed booleans and alphaCutoff (0-1). Use normalMap for normalized mips and linear for masks. Environment bakes a panorama for image-based lighting. Compression uses BC1 or BC3 for ordinary textures.", Library},
+			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.hdr/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
 			{"assets", "place_model", "path:Assets model (.fbx/.glb/.gltf/.dae), optional name,parent,folder:[names]", Library | Scene | Hierarchy},
 			{"assets", "move_asset", "path,to (same file extension)", Library},
@@ -837,7 +842,7 @@ namespace Ember
 		{
 			if (args.contains(key)) need(key, type);
 		};
-		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_playlist", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
+		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_playlist", "create_folder", "create_skybox", "create_render_texture", "create_render_profile", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node",
@@ -865,7 +870,8 @@ namespace Ember
 				optional(key);
 			}
 		}
-		if (action == "material" || action == "create_material" || action == "create_playlist" || action == "camera_asset" || action == "create_skybox" || action == "create_render_texture") optional("properties", "object");
+		if (action == "material" || action == "create_material" || action == "create_playlist" || action == "camera_asset" ||
+			action == "create_skybox" || action == "create_render_texture" || action == "create_render_profile") optional("properties", "object");
 		if (action == "texture") optional("linear", "boolean");
 		if (action == "move_asset") need("to");
 		if (action == "vault_search")

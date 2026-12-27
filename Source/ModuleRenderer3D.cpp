@@ -8,6 +8,7 @@
 #include "Graphics.h"
 #include "FrameBuffer.h"
 #include "GameConfig.h"
+#include "PlayerAPI.h"
 #include "imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
 #include "ImGui/imgui_impl_vulkan.h"
@@ -22,6 +23,11 @@
 #include "RenderTrace.h"
 
 #pragma region RenderProperties
+
+RenderProfile ProjectRenderProfile()
+{
+	return PlayerAPI::GetSettings().renderProfile;
+}
 
 RenderProperties* RenderProperties::Instance()
 {
@@ -153,7 +159,6 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 		auto* screenRenderer = cProps->gameView.renderer;
 		auto size = screenRenderer ? screenRenderer->size : float2(1920, 1080);
 		app->ui->Frame(props->root, int(size.x), int(size.y), cProps->gameView);
-		app->ui->DrawTextures(cProps->gameView);
 	}
 	if (app->editor)
 		cProps->editorCamera.renderer->Render(false, true, scene, app->ui);
@@ -169,7 +174,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 		const bool valid = cProps->Bound(app->scene->generation);
 		for (auto* c : cProps->gameCameras) c->camera.stats.rendered = false;
 		CollectCameras(props->root, *cProps, valid, screen, feeds);
-		Renderer::RenderFeeds(feeds, scene);
+		Renderer::RenderFeeds(feeds, scene, Graphics::FrameCount() + 1, app->ui);
 		if (auto* renderer = cProps->gameView.renderer)
 		{
 			target = renderer->GetFrameBufffer()->GetTexture();
@@ -179,9 +184,10 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 			if (valid)
 			{
 				auto& main = cProps->gameView;
-				auto area = main.options.Viewport(width, height);
+				Camera presented;
+				auto area = main.Presented(presented, width, height);
 				Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
-				Graphics::SetView(Renderer::DescribeView(main, {float(area.width), float(area.height)}, scene));
+				Graphics::SetView(Renderer::DescribeView(presented, {float(area.width), float(area.height)}, scene));
 				Gizmos::Render(true);
 				for (auto* c : cProps->gameCameras)
 					if (c->token == cProps->boundToken) c->camera.stats = main.stats;

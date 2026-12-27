@@ -1,6 +1,11 @@
 #define NOMINMAX
 #include "Animation.h"
 #include "GameBuilder.h"
+#include "GraphicsTest.h"
+#include "BlockCompression.h"
+#include "ShaderManager.h"
+#include <array>
+#include <cstring>
 #include "ComponentDirector.h"
 #include <algorithm>
 #include <execution>
@@ -22,10 +27,17 @@
 #include "ModuleResources.h"
 #include "ModuleFileSystem.h"
 #include "ResourceModel.h"
+#include "ResourceTexture.h"
+#include "TextureImporter.h"
+#include "Radiance.h"
+#include "ResourceMaterial.h"
+#include "CameraAsset.h"
+#include "RuntimeMaterials.h"
 #include "MeshImporter.h"
 #include "ModuleEditor.h"
 #include "ModuleCamera3D.h"
 #include "Window.h"
+#include "WindowGame.h"
 #include "ScriptRuntime.h"
 #include "GameTime.h"
 #include "Renderer.h"
@@ -187,6 +199,36 @@ namespace
 		animator->current = animator->rig->clips.empty() ? "" : animator->rig->clips.front().name;
 		animator->playing = true;
 		return animator;
+	}
+
+	void TestVisualPose()
+	{
+		GameObject node("Visual pose");
+		auto rig = LineRig(1);
+		auto& clip = rig->clips.front();
+		auto& rotations = clip.tracks.front().rotations;
+		rotations = {{0, Quat::identity}, {.5f, Quat::RotateY(90 * DEGTORAD)}};
+		rotations.front().mode = Animation::Key<Quat>::Mode::Step;
+		clip.shapes["Smile"] = {{0, 0}, {1, 1}};
+		auto* animator = TestAnimator(node, rig);
+		animator->Seek(.49f);
+		const auto heldGeneration = animator->HeldPose(12).generation;
+		animator->Advance(.02f);
+		animator->Evaluate(.5f);
+		const auto generation = animator->generation;
+		const auto& held = animator->HeldPose(12);
+		const auto& live = animator->matrices.front();
+		CheckAnimation(held.generation == heldGeneration && heldGeneration != generation &&
+			held.matrices.front().TransformDir(float3::unitZ).Distance(float3::unitZ) < .001f &&
+			fabsf(held.morphs.at("Smile") - .49f) < .001f, "Held camera pose or morph changed within the same interval");
+		CheckAnimation(live.TransformDir(float3::unitZ).Distance(float3::unitX) < .001f &&
+			fabsf(live.TranslatePart().x - .5f) < .001f, "STEP channel was interpolated or stopped a continuous channel");
+		CheckAnimation(animator->HeldPose(24).generation == generation && animator->generation == generation &&
+			fabsf(animator->morphs.at("Smile") - .51f) < .001f && fabsf(animator->time - .51f) < .001f,
+			"Visual pose changed simulation time, morphs or another camera's pose");
+		animator->Seek(.75f);
+		CheckAnimation(animator->HeldPose(12).generation == animator->generation, "Seeking retained a stale camera pose");
+		std::puts("Animation held poses, independent camera rates, morphs and STEP channels passed");
 	}
 
 	void TestTurningMotion()
@@ -400,9 +442,121 @@ namespace
 		std::puts("Animation multi-file glTF morphs and animation-only import passed");
 	}
 
+	void TestSurfaceMips()
+	{
+		const uint8_t normals[] = {255, 128, 128, 255, 128, 255, 128, 255};
+		auto bytes = TextureImporter::EncodeColorDDS(normals, 2, 1, false, true);
+		CheckAnimation(bytes.size() == 140 && uint8_t(bytes[136]) >= 217 && uint8_t(bytes[137]) >= 217 &&
+			uint8_t(bytes[138]) <= 130, "Normal map mip was not normalized");
+		std::vector<uint8_t> leaves(4 * 2 * 4, 0);
+		leaves[3] = leaves[19] = 180;
+		leaves[11] = leaves[27] = 140;
+		bytes = TextureImporter::EncodeColorDDS(leaves.data(), 4, 2, false, false, .5f);
+		CheckAnimation(bytes.size() == 172 && uint8_t(bytes[163]) >= 128 && uint8_t(bytes[167]) < 128,
+			"Alpha mip lost cutout coverage");
+		ResourceTexture source(LS_UUID::Generate()), restored(LS_UUID::Generate());
+		source.normalMap = source.linear = true;
+		source.alphaCutoff = .5f;
+		restored.LoadUnique(source.SaveUnique({}));
+		CheckAnimation(restored.normalMap && restored.linear && restored.mipmaps && restored.alphaCutoff == .5f,
+			"Texture mip settings did not round-trip");
+		std::puts("Normalized normal mips, alpha coverage and texture settings passed");
+	}
+
+	void TestEnvironmentBake()
+	{
+		std::vector<uint8_t> pixels(128 * 64 * 4, 255);
+		for (size_t i = 0; i < pixels.size(); i += 4)
+		{
+			pixels[i + 1] = 127;
+			pixels[i + 2] = 16;
+		}
+		auto bytes = TextureImporter::EncodeColorDDS(pixels.data(), 128, 64, true);
+		CheckAnimation(bytes.size() == 128 + (8192 + 2048 + 512 + 128 + 32 + 8 + 2 + 1) * 4 &&
+			bytes[28] == 8 && bytes.substr(32, 4) == "LSIB", "Environment DDS mip chain is incomplete");
+		for (size_t i = 128; i < bytes.size(); ++i)
+			CheckAnimation(uint8_t(bytes[i]) == pixels[i % 4], "Environment convolution changed a constant panorama");
+		std::fill(pixels.begin() + pixels.size() / 2, pixels.end(), uint8_t(0));
+		bytes = TextureImporter::EncodeColorDDS(pixels.data(), 128, 64, true);
+		auto diffuse = 128 + (8192 + 2048 + 512) * 4;
+		CheckAnimation(uint8_t(bytes[diffuse]) > 220 && uint8_t(bytes[diffuse + 7 * 16 * 4]) < 90,
+			"Diffuse environment mip lost its pole orientation");
+		std::puts("Environment mip chain, energy and pole orientation passed");
+	}
+
+	void TestRenderingStreams()
+	{
+		Meshe mesh;
+		mesh.vertices = {
+			Vertex(float3(0, 0, 0), float3::unitZ, float2(0, 0)),
+			Vertex(float3(1, 0, 0), float3::unitZ, float2(1, 0)),
+			Vertex(float3(0, 1, 0), float3::unitZ, float2(0, 1)),
+			Vertex(float3(1, 1, 0), float3::unitZ, float2(0, 0))};
+		mesh.indices = {0, 1, 2, 1, 3, 2};
+		mesh.numFaces = 2;
+		mesh.localAABB.SetNegativeInfinity();
+		for (const auto& vertex : mesh.vertices) mesh.localAABB.Enclose(vertex.position);
+		mesh.vertices[1].color = float4(.25f, .5f, .75f, 1);
+		mesh.vertices[1].uv1 = float2(.625f, .75f);
+		Animation::Skin skin;
+		skin.influences.resize(4);
+		skin.influences[1].Add(2, 1.f);
+		skin.shapes["Smile"].push_back({1, float3::unitY, float3::zero, float3::unitX});
+		Animation::GenerateTangents(mesh, &skin, true, false);
+		auto copy = mesh.indices[3];
+		CheckAnimation(mesh.vertices.size() == 6 && copy != 1 && skin.influences.size() == 6 &&
+			skin.influences.at(copy).joints[0] == 2 && skin.shapes.at("Smile").size() == 2 &&
+			skin.shapes.at("Smile")[1].vertex == copy && skin.shapes.at("Smile")[1].tangent.x == 1,
+			"Mirrored UV seam lost an influence or morph");
+		auto bytes = MeshImporter::EncodeMesh(mesh);
+		const auto decoded = MeshImporter::DecodeMesh(bytes);
+		const auto& vertex = decoded.vertices.at(copy);
+		CheckAnimation(vertex.tangent.w == -decoded.vertices.at(1).tangent.w &&
+			vertex.color.y == .5f && vertex.uv1.x == .625f, "Extended mesh stream round-trip failed");
+		auto legacy = bytes.substr(12, 8 + mesh.indices.size() * sizeof(uint32_t));
+		for (const auto& v : mesh.vertices)
+		{
+			auto data = v.Data();
+			legacy.append(reinterpret_cast<const char*>(&data), 8 * sizeof(float));
+		}
+		legacy += bytes.substr(bytes.size() - sizeof(uint32_t) - 2 * sizeof(float3));
+		auto old = MeshImporter::DecodeMesh(legacy);
+		CheckAnimation(old.vertices[1].color.y == 1 && old.vertices[1].uv1.x == 0 &&
+			old.vertices[1].tangent.w == 1, "Legacy mesh defaults changed");
+		bytes[4] = 127;
+		bool rejected = false;
+		try
+		{
+			MeshImporter::DecodeMesh(bytes);
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		CheckAnimation(rejected, "Unknown mesh version accepted");
+		std::puts("Rendering mirrored seams, skin weights, sparse morphs and mesh versions passed");
+	}
+
 	void TestGltfExports()
 	{
 		auto data = Animation::Json::parse(GameFiles::Read("Channel.gltf"));
+		auto surfaces = data;
+		surfaces["materials"] = Animation::Json::parse(R"([
+			{"name":"Polished","pbrMetallicRoughness":{"metallicFactor":0.8,"roughnessFactor":0.2,
+				"baseColorFactor":[0.25,0.5,0.75,0.8]},"doubleSided":true,"alphaMode":"BLEND"},
+			{"name":"Rough","pbrMetallicRoughness":{"roughnessFactor":0.7},"alphaMode":"MASK","alphaCutoff":0.45}
+		])");
+		auto& primitives = surfaces["meshes"][0]["primitives"];
+		primitives[0]["material"] = 0;
+		auto other = primitives[0];
+		other["material"] = 1;
+		primitives.push_back(other);
+		GameFiles::Write("Surfaces.gltf", surfaces.dump());
+		auto model = Animation::ReadGltf("Surfaces.gltf");
+		const auto& polished = model.materials.at(0);
+		CheckAnimation(model.parts.at(1).sourceMaterial == 1 && polished.pbr && polished.blend && polished.doubleSided &&
+			polished.color.z == .75f && polished.metallic == .8f && model.materials.at(1).cutoff == .45f &&
+			model.materials.at(1).roughness == .7f, "glTF material slots or factors changed");
 		std::filesystem::copy_file("Channel.bin", "My Channel.bin");
 		data["buffers"][0]["uri"] = "My%20Channel.bin";
 		// Exporters give the face, teeth and brows a channel each for the same expression.
@@ -506,6 +660,9 @@ int AnimationTest(bool benchmark)
 		copy = Rig::Read(rig.Write());
 		copy.Sample(copy.clips.front(), .25f, sampled);
 		require(fabsf(sampled[0].position.x - .15625f) < .00001f);
+		TestRenderingStreams();
+		TestSurfaceMips();
+		TestEnvironmentBake();
 		auto source = GameFiles::Binaries() / "Resources/Ember";
 		auto gltf = ReadGltf((source / "Ember.glb").string());
 		require(gltf.parts.size() == 6 && gltf.rig.clips.size() == 12 && gltf.images.size() == 1);
@@ -545,6 +702,7 @@ void TestAnimatedCharacter(Application& app, int frame)
 		TestAnimationFiles();
 		TestGltfChannels();
 		TestGltfExports();
+		TestVisualPose();
 		TestTurningMotion();
 		TestClocks();
 		TestLiftedFoot();
@@ -931,26 +1089,656 @@ public sealed class AnimationProbe : Behaviour
 	}
 }
 
-void TestAnimatedBuild()
+static void VerifyPlayer(const GameBuilder::Settings& settings, bool benchmark = false)
 {
-	GameBuilder::Settings settings;
-	settings.game.product = "Animated";
-	settings.game.scenes.push_back("Assets/Scenes/Animated.sc");
 	auto player = GameBuilder::Build(settings);
-	std::wstring command = L"\"" + player.wstring() + L"\" --verify-scene";
+	std::wstring command = L"\"" + player.wstring() + L"\" ";
+	command += benchmark ? L"--rendering-showcase-benchmark" : L"--verify-scene";
 	STARTUPINFOW startup{};
 	startup.cb = sizeof(startup);
 	startup.dwFlags = STARTF_USESHOWWINDOW;
 	startup.wShowWindow = SW_HIDE;
 	PROCESS_INFORMATION process{};
 	if (!CreateProcessW(player.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
-		player.parent_path().c_str(), &startup, &process)) throw std::runtime_error("Cannot start animated player");
+		player.parent_path().c_str(), &startup, &process)) throw std::runtime_error("Cannot start test player");
 	CloseHandle(process.hThread);
 	DWORD result = 1;
 	if (WaitForSingleObject(process.hProcess, 90000) == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &result);
 	CloseHandle(process.hProcess);
-	if (result) throw std::runtime_error("Animated player verification failed " + std::to_string(result));
+	if (result) throw std::runtime_error("Player verification failed " + std::to_string(result));
+	if (benchmark) std::puts(GameFiles::Read(player.parent_path() / "RenderingBenchmark.json").c_str());
+}
+
+void TestAnimatedBuild()
+{
+	GameBuilder::Settings settings;
+	settings.game.product = "Animated";
+	settings.game.scenes.push_back("Assets/Scenes/Animated.sc");
+	VerifyPlayer(settings);
 	std::puts("Animated player export and image detail passed");
+}
+
+static void TestShowcaseReimport()
+{
+	using Json = Animation::Json;
+	auto* pool = ResourceProperties::Instance();
+	const auto meta = Json::parse(GameFiles::Read("Assets/Rendering/Ember.glb.meta"));
+	auto* model = pool->Find<ResourceModel>(meta.at("UUID").get<std::string>().c_str());
+	CheckAnimation(model && model->importedMaterials.size() == 1, "Missing generated material provenance");
+	auto& baseline = model->importedMaterials.begin().value();
+	auto* material = pool->Find<ResourceMaterial>(baseline.at("UUID").get<std::string>().c_str());
+	CheckAnimation(material != nullptr, "Missing generated material");
+	const auto path = material->GetAssetsFile();
+	const auto original = GameFiles::Read(path);
+	auto edited = Json::parse(original);
+	CheckAnimation(edited.at("Shader") == Shader::pbr, "Authored metallic factor did not choose PBR");
+
+	// Simulate a previous roughness default, then change two values and remove a third in the editor.
+	baseline["Properties"]["roughness"] = .32f;
+	edited["Properties"]["roughness"] = .32f;
+	edited["Properties"]["metallic"] = .35f;
+	edited["State"]["ZWrite"] = false;
+	edited["Properties"].erase("normalScale");
+	model->Save();
+	GameFiles::Replace(path, edited.dump(4));
+	CheckAnimation(MeshImporter::ReimportMaterials(*model) == 1, "Source roughness was not refreshed");
+	auto result = Json::parse(GameFiles::Read(path));
+	CheckAnimation(result.at("Properties").at("roughness") == 1 &&
+		result.at("Properties").at("metallic") == edited.at("Properties").at("metallic") &&
+		result.at("Properties").at("albedo") == edited.at("Properties").at("albedo") &&
+		!result.at("Properties").contains("normalScale") && result.at("State").at("ZWrite") == false,
+		"Reimport overwrote a local material edit");
+
+	edited["Shader"] = "Custom/HandPainted";
+	GameFiles::Replace(path, edited.dump(4));
+	CheckAnimation(!MeshImporter::ReimportMaterials(*model) && GameFiles::Read(path) == edited.dump(4),
+		"Reimport changed a custom shader");
+	edited["Shader"] = Shader::pbr;
+	GameFiles::Replace(path, edited.dump(4));
+	baseline.erase("SourceModel");
+	model->Save();
+	CheckAnimation(!MeshImporter::ReimportMaterials(*model) && GameFiles::Read(path) == edited.dump(4),
+		"Reimport guessed material provenance");
+	GameFiles::Replace(path, original);
+	model->importedMaterials = meta.at("Imported Materials");
+	model->Save();
+	material->ImportToProject();
+	material->Reload();
+	std::puts("Linked material updates, explicit edits, custom shaders and legacy provenance passed");
+}
+
+static void TestShowcaseLods()
+{
+	auto* root = SceneProperties::Instance()->root;
+	auto meshes = root->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER);
+	auto it = std::ranges::find_if(meshes, [](auto* renderer) { return renderer->HasLods(); });
+	CheckAnimation(it != meshes.end(), "Missing showcase LODs");
+	auto* component = *it;
+	auto* original = component->Resource();
+	const auto settings = component->Lods();
+	auto select = [&](Camera& camera, int height)
+	{
+		RenderScene scene;
+		scene.AddMesh(component);
+		scene.SelectLods(camera, camera.Mapping(1920, height));
+		CheckAnimation(scene.items.size() == 1 && scene.items.front().Geometry() != 0, "LOD selection lost a draw");
+		return scene.items.front().lod;
+	};
+	Camera standard, polyx;
+	standard.Configure({{"profile", 0}, {"projection", 1}, {"orthographicSize", 5.5f}});
+	polyx.Configure({{"profile", 5}, {"projection", 1}, {"orthographicSize", 5.5f}, {"pixelRows", 270}});
+	CheckAnimation(!select(standard, 1200) && select(polyx, 1200) && !select(standard, 950) &&
+		select(standard, 850) && select(standard, 1050) && !select(standard, 1200),
+		"Per-camera LOD selection or hysteresis failed");
+	bool invalid = false;
+	try
+	{
+		component->SetLods(Animation::Json::array({settings.at(0), settings.at(0)}));
+	}
+	catch (const std::runtime_error&)
+	{
+		invalid = true;
+	}
+	CheckAnimation(invalid && component->Resource() == original && component->Lods() == settings,
+		"LOD selection mutated the authored mesh");
+	std::puts("Static mesh LODs, camera separation and hysteresis passed");
+}
+
+static void TestTextureLoader()
+{
+	const auto path = std::string(PROJECT_TEXTURE) + LS_UUID::Generate() + ".dds";
+	const std::vector<uint8_t> source = {
+		255, 0, 0, 255, 255, 0, 0, 255,
+		0, 0, 255, 255, 0, 0, 255, 255};
+	auto base = TextureImporter::EncodeColorDDS(source.data(), 2, 2, false);
+	GameFiles::Write(path, base);
+	std::vector<uint8_t> decoded;
+	int width = 0, height = 0;
+	CheckAnimation(TextureImporter::DecodeUI(path, width, height, decoded) && width == 2 && height == 2 &&
+		decoded == source, "Direct DDS decoding changed UI orientation or channels");
+	std::unique_ptr<TextureData> loaded(TextureImporter::ImportTexture(path, false, true, true));
+	CheckAnimation(loaded && loaded->texture.id, "Direct DDS upload failed");
+	auto pixels = Graphics::Test::Rgba(loaded->texture.id);
+	auto mip = Graphics::Test::Rgba(loaded->texture.id, 1);
+	Graphics::Destroy(loaded->texture.id);
+	CheckAnimation(pixels.size() == 4 && pixels.front() == 0xffff0000 && pixels.back() == 0xff0000ff &&
+		mip.size() == 1 && mip.front() == 0xff800080, "Direct DDS upload changed GPU row order, channels or linear mips");
+
+	auto reject = [&](std::string bytes)
+	{
+		GameFiles::Write(path, bytes);
+		try
+		{
+			TextureImporter::DecodeUI(path, width, height, decoded);
+		}
+		catch (const std::runtime_error&)
+		{
+			return;
+		}
+		throw std::runtime_error("Malformed DDS was not rejected");
+	};
+	reject(base.substr(0, 63));
+	reject(base.substr(0, base.size() - 1));
+	auto wrongPitch = base;
+	wrongPitch[20] = 4;
+	reject(wrongPitch);
+	auto baked = TextureImporter::EncodeColorDDS(source.data(), 2, 2, false, true);
+	reject(baked.substr(0, baked.size() - 1));
+	baked[28] = 30;
+	reject(baked);
+
+	// A single opaque-red DXT1 block. Allow one quantization step per RGB565 channel.
+	const uint32_t header[32] = {
+		0x20534444, 124, 0x81007, 4, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		32, 4, 0x31545844, 0, 0, 0, 0, 0, 0x1000, 0, 0, 0, 0};
+	std::string legacy(reinterpret_cast<const char*>(header), sizeof(header));
+	legacy.append("\x00\xf8\x00\x00\x00\x00\x00\x00", 8);
+	GameFiles::Write(path, legacy);
+	CheckAnimation(TextureImporter::DecodeUI(path, width, height, decoded) && width == 4 && height == 4 &&
+		decoded.size() == 64 && decoded[0] >= 248 && decoded[1] < 4 && decoded[2] < 8 && decoded[3] == 255,
+		"Legacy compressed DDS fallback changed pixel values");
+	std::filesystem::remove(path);
+	std::puts("Direct DDS orientation, mip generation, malformed inputs and DXT1 fallback passed");
+}
+
+static std::array<Graphics::Handle, 4> TestCompressedImports()
+{
+	// An odd extent tests partial blocks and flipping across block boundaries.
+	// Use a mid-gray that maps exactly to RGB565, with an opaque red top.
+	std::array<Graphics::Handle, 4> inputs{};
+	for (bool alpha : {false, true})
+	{
+		std::string source(18, 0);
+		source[2] = 2;
+		source[12] = 7;
+		source[14] = 5;
+		source[16] = 32;
+		source[17] = 0x28;
+		for (int i = 0; i < 35; ++i)
+		{
+			if (i < 21) source.append("\x00\x00\xff\xff", 4);
+			else source.append(alpha ? "\x84\x82\x84\x2b" : "\x84\x82\x84\xff", 4);
+		}
+		auto id = LS_UUID::Generate();
+		auto path = std::string(PROJECT_TEXTURE) + id + ".tga";
+		GameFiles::Write(path, source);
+		ResourceTexture texture(id);
+		texture.SetAssetsFile(path);
+		texture.nearest = true;
+		texture.alphaCutoff = alpha ? .5f : 0;
+		texture.SetCompressed(true);
+		auto dds = GameFiles::Read(texture.GetProjectFile());
+		auto image = BlockCompression::Validate(dds);
+		CheckAnimation(image.width == 7 && image.height == 5 && image.bc3 == alpha &&
+			image.blocks.size() == (alpha ? 96 : 48), "Incorrect BC format or mip chain size");
+		ResourceTexture restored(id);
+		restored.LoadUnique(texture.SaveUnique({}));
+		CheckAnimation(restored.compressed && restored.nearest && restored.mipmaps, "Compression metadata did not round-trip");
+		bool rejected = false;
+		try
+		{
+			BlockCompression::Validate(std::string_view(dds).substr(0, dds.size() - 1));
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		CheckAnimation(rejected, "Truncated BC mip chain was accepted");
+		int width, height;
+		std::vector<uint8_t> ui;
+		CheckAnimation(TextureImporter::DecodeUI(texture.GetProjectFile(), width, height, ui) &&
+			width == 7 && height == 5 && ui[0] == 255 && ui[2] == 0 && ui[136] == 132 &&
+			ui[139] == (alpha ? 43 : 255), "BC CPU decode lost orientation, color or alpha");
+		for (int mode = 0; mode < 2; ++mode)
+		{
+			if (mode) Graphics::Test::Inject(Graphics::Test::Fault::NoBlockCompression);
+			std::unique_ptr<TextureData> data(TextureImporter::ImportTexture(texture.GetProjectFile(), true, true, false));
+			Graphics::Test::Inject(Graphics::Test::Fault::None);
+			CheckAnimation(data && data->texture.id, "BC texture upload failed");
+			auto handle = data->texture.id;
+			inputs[2 * int(alpha) + mode] = handle;
+			if (mode)
+			{
+				CheckAnimation(!Graphics::Test::IsCompressed(handle), "BC fallback did not use an RGBA texture");
+				auto decoded = BlockCompression::Decode(image, true, false);
+				auto mip = Graphics::Test::Rgba(handle, 1);
+				CheckAnimation(mip.size() == 6 && !std::memcmp(mip.data(), decoded.data() + 140, 24),
+					"BC fallback did not preserve the baked mip chain");
+			}
+		}
+		if (!alpha)
+		{
+			texture.SetLinear(true);
+			auto linear = GameFiles::Read(texture.GetProjectFile());
+			auto linearImage = BlockCompression::Validate(linear);
+			CheckAnimation(linearImage.linear && linearImage.blocks != image.blocks, "BC color space change did not rebake");
+			std::unique_ptr<TextureData> base(TextureImporter::ImportTexture(texture.GetProjectFile(), false, false, true));
+			CheckAnimation(base && base->texture.id, "Linear BC upload without mips failed");
+			Graphics::Destroy(base->texture.id);
+			texture.SetMipFilter(true, 0);
+			CheckAnimation(!texture.compressed && !BlockCompression::IsCompressed(GameFiles::Read(texture.GetProjectFile())),
+				"Normal map retained lossy BC color compression");
+		}
+		std::filesystem::remove(texture.GetProjectFile());
+		std::filesystem::remove(path + ".meta");
+		std::filesystem::remove(path);
+	}
+
+	return inputs;
+}
+
+static void TestCompressedTextures()
+{
+	auto inputs = TestCompressedImports();
+	std::array<Graphics::Handle, 4> targets{};
+	auto* shader = ShaderManager::Find(Shader::unlit);
+	const auto& program = shader->Program();
+	std::vector<uint8_t> block(program.blockSize);
+	const float white[4] = {1, 1, 1, 1};
+	memcpy(block.data() + program.uniforms.at(0).offset, white, sizeof(white));
+	const Graphics::VertexData vertices[] = {
+		{{-1, -1, .5f}, {0, 0, 1}, {.5f, .125f}},
+		{{3, -1, .5f}, {0, 0, 1}, {.5f, .125f}},
+		{{-1, 3, .5f}, {0, 0, 1}, {.5f, .125f}}};
+	auto mesh = Graphics::CreateMesh(vertices, 3, nullptr, 0);
+	Graphics::ViewData view{};
+	Graphics::ObjectData object{};
+	for (int i = 0; i < 16; i += 5)
+	{
+		view.viewProjection[i] = 1;
+		object.objectToWorld[i] = 1;
+		object.worldToObject[i] = 1;
+	}
+	Graphics::DrawOptions options;
+	options.writeAlpha = true;
+	options.state.cull = Graphics::CullMode::Off;
+	for (auto& target : targets) target = Graphics::CreateTarget(4, 4);
+	auto frame = Graphics::BeginFrame();
+	CheckAnimation(frame.Recording(), "Missing BC sampling test frame");
+	for (size_t i = 0; i < inputs.size(); ++i)
+	{
+		Graphics::BeginTarget(targets[i]);
+		Graphics::SetView(view);
+		auto binding = Graphics::BindMaterial(shader->Handle(), block, {{inputs[i]}});
+		Graphics::Draw(mesh, shader->Handle(), options, binding, &object);
+		Graphics::EndTarget();
+	}
+	Graphics::Present(frame, nullptr);
+	Graphics::Destroy(mesh);
+	for (size_t i = 0; i < inputs.size(); ++i)
+	{
+		const auto pixel = Graphics::ReadCenter(targets[i]);
+		bool native = Graphics::Test::IsCompressed(inputs[i]);
+		Graphics::Destroy(targets[i]);
+		Graphics::Destroy(inputs[i]);
+		std::printf("BC%d %s sample %08x\n", i < 2 ? 1 : 3, native ? "native" : "RGBA fallback", pixel);
+		CheckAnimation(std::abs(int(pixel & 255) - 132) <= 2 && std::abs(int((pixel >> 8) & 255) - 130) <= 2 &&
+			std::abs(int((pixel >> 16) & 255) - 132) <= 2 && int(pixel >> 24) == (i < 2 ? 255 : 43),
+			"BC texture sample changed color, alpha or orientation");
+	}
+
+	// Keep the generated project unmodified until the original studio is captured.
+	auto meta = Animation::Json::parse(GameFiles::Read("Assets/Rendering/Ember_Albedo_0.png.meta"));
+	auto* albedo = ResourceProperties::Instance()->Find<ResourceTexture>(meta.at("UUID").get<std::string>().c_str());
+	CheckAnimation(albedo != nullptr, "Missing imported albedo for BC export");
+	albedo->SetCompressed(true);
+	std::puts("BC1, BC3, compressed mips, alpha and forced RGBA fallback passed");
+}
+
+static void TestShowcaseNormalMap()
+{
+	const auto path = "Assets/Rendering/BrushedNormal.tga.meta";
+	auto metadata = Animation::Json::parse(GameFiles::Read(path));
+	auto id = metadata.at("UUID").get<std::string>();
+	auto* resource = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
+	CheckAnimation(resource && resource->normalMap && resource->linear && resource->mipmaps && resource->texture,
+		"Showcase brushed normal map was not bound with linear mip filtering");
+	auto bytes = GameFiles::Read(resource->GetProjectFile());
+	const size_t offset = 128 + 256 * 256 * 4;
+	CheckAnimation(bytes.size() >= offset + 128 * 128 * 4 && bytes.substr(32, 4) == "LSMP",
+		"Missing baked normal map mip level");
+	auto pixels = Graphics::Test::Rgba(resource->texture->texture.id, 1);
+	CheckAnimation(pixels.size() == 128 * 128, "Unexpected normal map GPU mip size");
+	for (int y = 0; y < 128; ++y)
+	{
+		auto* expected = bytes.data() + offset + (127 - y) * 128 * 4;
+		CheckAnimation(!std::memcmp(pixels.data() + y * 128, expected, 128 * 4), "GPU mip differs from the baked DDS");
+	}
+	std::puts("Brushed copper normal map GPU mip and baked DDS match");
+}
+
+static void TestShowcaseRadiance(const std::string& skyId)
+{
+	const auto metadata = Animation::Json::parse(GameFiles::Read("Assets/Rendering/LinearSky.hdr.meta"));
+	const auto id = metadata.at("UUID").get<std::string>();
+	auto* resource = ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str());
+	CheckAnimation(resource && resource->environment && resource->linear && resource->mipmaps,
+		"Radiance panorama did not retain linear lighting metadata");
+	auto bytes = GameFiles::Read(resource->GetProjectFile());
+	Radiance::Validate(bytes);
+	bool rejected = false;
+	try
+	{
+		Radiance::Validate(std::string_view(bytes).substr(0, bytes.size() - 1));
+	}
+	catch (const std::runtime_error&)
+	{
+		rejected = true;
+	}
+	CheckAnimation(rejected, "Truncated floating-point panorama was accepted");
+	int w, h;
+	std::vector<uint8_t> ui;
+	CheckAnimation(TextureImporter::DecodeUI(resource->GetProjectFile(), w, h, ui) && w == 64 && h == 32 &&
+		ui[0] > ui[1] && ui[1] > ui[2] && ui[0] < 255, "HDR texture preview clipped bright values");
+
+	// Only the temporary test project switches skies, after capturing the original studio.
+	auto* sky = CameraAsset::Find(skyId, RESOURCE_TYPE::SKYBOX);
+	CheckAnimation(sky != nullptr, "Showcase Skybox is missing");
+	auto values = sky->Settings();
+	values["primaryProbe"] = values.at("panorama");
+	values["secondaryProbe"] = id;
+	values["primaryCenter"] = {-3, 0, 1};
+	values["secondaryFade"] = .5f;
+	values["panorama"] = id;
+	sky->Store(values);
+	Graphics::ViewData view{};
+	auto binding = sky->Environment(view);
+	CheckAnimation(binding.linear && binding.texture, "Skybox failed to bind linear radiance");
+	auto maps = sky->Reflections(view);
+	CheckAnimation(maps[0].texture && maps[0].texture != binding.texture && maps[1].texture == binding.texture &&
+		view.probeCenter[0][0] == -3 && view.probeExtents[1][3] == .5f, "Local reflection textures or volumes changed");
+	values["secondaryExtents"] = {1, 0, 1};
+	bool invalid = false;
+	try
+	{
+		CameraAsset::Validate(RESOURCE_TYPE::SKYBOX, values);
+	}
+	catch (const std::runtime_error&)
+	{
+		invalid = true;
+	}
+	CheckAnimation(invalid, "A zero-width reflection volume was accepted");
+	auto base = Graphics::Test::Radiance(binding.texture);
+	auto glossy = Graphics::Test::Radiance(binding.texture, 1);
+	auto diffuse = Graphics::Test::Radiance(binding.texture, 2);
+	CheckAnimation(base.size() == 64 * 32 * 4 && base[0] == 4 && base[1] == 2 && base[2] == .5f &&
+		base[31 * 64 * 4] == 8, "GPU radiance lost RGBE range or panorama orientation");
+	CheckAnimation(glossy.size() == 32 * 16 * 4 && diffuse.size() == 16 * 8 * 4 &&
+		glossy[0] > 3.9f && fabsf(glossy[1] - 2) < .01f && diffuse[0] > 3.9f &&
+		diffuse[7 * 16 * 4] > 7.5f && fabsf(diffuse[1] - 2) < .01f,
+		"GPU radiance lost energy in specular or diffuse mips");
+	std::puts("Linear HDR panorama, RGBE orientation, GGX and diffuse GPU mips passed");
+}
+
+static void CheckPolyxPanelScale(ImDrawData& panel, const std::vector<uint8_t>& pixels, int w, int h)
+{
+	// Replay the same Game image at twice its size. Even pixels next to a
+	// contrasting edge must retain the original color during panel scaling.
+	panel.FramebufferScale = {2, 2};
+	const auto enlarged = Graphics::CapturePanel(panel, w * 2, h * 2);
+	int edges = 0;
+	for (int y = h / 4; y < 3 * h / 4; ++y)
+	{
+		for (int x = w / 8; x < 3 * w / 8; ++x)
+		{
+			const int i = (y * w + x) * 4;
+			if (!std::memcmp(&pixels[i], &pixels[i + 4], 3)) continue;
+			const int j = (2 * y * (2 * w) + 2 * x + 1) * 4;
+			CheckAnimation(!std::memcmp(&pixels[i], &enlarged[j], 3), "Resizing the Game panel blurred a Polyx edge");
+			++edges;
+		}
+	}
+	CheckAnimation(edges > 100, "Missing Polyx panel edges");
+	std::printf("PASS nearest Game panel sampling on %d Polyx edges\n", edges);
+}
+
+void TestPolyxPan(Application& app, int frame)
+{
+	if (frame == 7) ImGui::SetWindowFocus("Game");
+	if (frame < 10 || frame > 18) return;
+	auto* cameras = CameraProperties::Instance();
+	auto* main = cameras->Main();
+	auto& view = cameras->gameView;
+	CheckAnimation(main && view.Profile() == RenderProfile::Polyx && view.stats.rendered, "Missing Polyx game camera");
+	if (frame == 10)
+	{
+		// The benchmark overrides the projection. Exercise the actual project defaults here.
+		CheckAnimation(view.frustum.type == OrthographicFrustum && view.options.smoothPan,
+			"New Polyx project's Main Camera does not enable orthographic snapping and smooth pan");
+		app.scene->Play({"Assets/Scenes/Main.sc"}, {});
+		return;
+	}
+	if (frame == 11) return;
+	if (frame == 18)
+	{
+		app.scene->Stop();
+		auto* restored = cameras->Main();
+		CheckAnimation(restored && restored->camera.options.smoothPan, "Play pan settings leaked into the authored camera");
+		app.scene->NewScene();
+		auto* starter = cameras->Main();
+		CheckAnimation(starter && starter->camera.frustum.type == OrthographicFrustum &&
+			starter->camera.options.pixelRows == 180 && starter->camera.options.smoothPan, "Missing Polyx defaults in a blank scene");
+		auto scene = SceneFormat::CreateDefault();
+		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234}, {"smoothPan", false}};
+		CheckAnimation(app.scene->LoadSnapshot({}, scene.dump()), "Cannot load a perspective Polyx main camera");
+		auto* authored = cameras->Main();
+		CheckAnimation(authored && authored->camera.frustum.type == PerspectiveFrustum &&
+			authored->camera.options.pixelRows == 234 && !authored->camera.options.smoothPan, "Polyx replaced saved camera settings");
+		std::puts("PASS Polyx project defaults, smooth and stepped Game camera motion in Play, perspective overrides and Stop");
+		return;
+	}
+
+	auto* transform = main->owner->GetComponent<ComponentTransform>(TRANSFORM);
+	auto* window = ImGui::FindWindowByName("Game");
+	auto* game = static_cast<WindowGame*>(app.editor->PanelByTitle("Game"));
+	CheckAnimation(game && window && window->Active && !window->Hidden, "Game panel is hidden");
+	const auto area = game->VisibleViewport();
+	const int w = int(area.GetWidth()), h = int(area.GetHeight());
+	CheckAnimation(w == view.stats.width && h == view.stats.height, "Unexpected Game viewport size");
+	ImDrawData panel;
+	panel.Valid = true;
+	panel.OwnerViewport = ImGui::GetMainViewport();
+	panel.DisplayPos = area.Min;
+	panel.DisplaySize = area.GetSize();
+	panel.FramebufferScale = {1, 1};
+	panel.AddDrawList(window->DrawList);
+	const auto pixels = Graphics::CapturePanel(panel, w, h);
+	if (frame == 12) CheckPolyxPanelScale(panel, pixels, w, h);
+	const auto mapping = view.Mapping(w, h);
+	const int scale = mapping.content.height / mapping.rows;
+	CheckAnimation(mapping.snap && scale >= 2 && !pixels.empty(), "Polyx Game view has no room for a smooth camera step");
+	static std::vector<uint8_t> reference;
+	// Each mode gets a stationary reference. Smooth Pan adds a one-texel guard
+	// on every side, which changes raster dimensions and shadow filtering.
+	if (frame == 12 || frame == 15)
+	{
+		std::printf("Polyx Game view %dx%d, %d rows at %dx, smooth %d\n", w, h, mapping.rows, scale, view.options.smoothPan);
+		reference = pixels;
+	}
+	else
+	{
+		// The left half of the studio is static. Exclude the moving actor and portrait.
+		int shift = 0;
+		if (frame == 13) shift = 1;
+		if (frame == 14) shift = -1;
+		if (frame == 17) shift = scale;
+		CheckAnimation(reference.size() == pixels.size(), "Game panel resized during the camera pan");
+		int wrong = 0, edges = 0;
+		for (int y = h / 4; y < 3 * h / 4; ++y)
+		{
+			for (int x = w / 8; x < 3 * w / 8; ++x)
+			{
+				const auto i = (y * w + x) * 4;
+				if (!std::memcmp(&reference[i], &reference[i + (shift < 0 ? -4 : 4)], 3)) continue;
+				++edges;
+				if (std::memcmp(&pixels[i], &reference[i + shift * 4], 3)) ++wrong;
+			}
+		}
+		std::printf("Polyx pan %d px, %d mismatches on %d edges\n", shift, wrong, edges);
+		CheckAnimation(edges > 100 && wrong * 20 < edges, "Game view failed to pan by the requested output pixels");
+	}
+	const float step = mapping.pixelSize * .8f / scale;
+	if (frame == 12) transform->position.x = step;
+	if (frame == 13) transform->position.x = -step;
+	if (frame == 14)
+	{
+		transform->position.x = 0;
+		main->ApplySettings({{"smoothPan", false}});
+	}
+	if (frame == 15) transform->position.x = -step;
+	if (frame == 16) transform->position.x = mapping.pixelSize;
+}
+
+void TestShowcase(bool exportPlayer, bool benchmark)
+{
+	auto settings = GameBuilder::LoadSettings();
+	CheckAnimation(settings.game.renderProfile == RenderProfile::Standard, "Rendering profile lost on project creation");
+	auto scene = Animation::Json::parse(GameFiles::Read("Assets/Scenes/Main.sc"));
+	CheckAnimation(scene.at("GameObjects").size() >= 20, "Rendering showcase was not populated");
+	auto* cameras = CameraProperties::Instance();
+	CheckAnimation(cameras->Main() && cameras->gameView.Profile() == RenderProfile::Standard && cameras->gameView.stats.rendered &&
+		cameras->gameView.stats.visible >= 10, "Rendering showcase main camera did not render the studio");
+	const auto* style = cameras->gameView.Style();
+	CheckAnimation(style && style->effects.size() == 1 && cameras->gameView.postEffects.size() == 1,
+		"Showcase rendering profile did not resolve its shared effect");
+	const auto& gradeId = style->effects.front();
+	auto* grade = ResourceProperties::Instance()->Find<ResourceMaterial>(gradeId.c_str());
+	CheckAnimation(grade && grade->Get() && grade->Get() == cameras->gameView.postEffects.front() &&
+		grade->Get()->GetShader() && grade->Get()->Has("brightness"),
+		"Showcase full-screen grade is not linked to its editable shader");
+	auto waterMeta = Animation::Json::parse(GameFiles::Read("Assets/Rendering/Water.material.meta"));
+	auto* water = ResourceProperties::Instance()->Find<ResourceMaterial>(waterMeta.at("UUID").get<std::string>().c_str());
+	CheckAnimation(water && water->Get() && water->Get()->GetShader() && water->Get()->Has("waveHeight"),
+		"Showcase water material is not linked to its editable shader");
+	if (!benchmark)
+	{
+		auto* profile = CameraAsset::Find(cameras->gameView.options.profileAsset, RESOURCE_TYPE::RENDER_PROFILE);
+		auto invalid = profile->Settings();
+		invalid["effects"] = Animation::Json::array({water->GetUUID()});
+		bool rejected = false;
+		try
+		{
+			profile->Store(invalid);
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		CheckAnimation(rejected && profile->Style().effects.front() == gradeId,
+			"Invalid full-screen effect replaced the last working profile");
+	}
+	bool portrait = false, perspective = false, splats = false;
+	for (auto* camera : cameras->gameCameras)
+	{
+		auto& lens = camera->camera;
+		if (lens.Profile() != RenderProfile::Polyx) continue;
+		if (lens.options.mode == CameraOptions::Mode::Always && lens.stats.rendered && lens.stats.visible > 0) portrait = true;
+		if (lens.options.mode != CameraOptions::Mode::MainOnly || lens.options.pixelRows != 270) continue;
+		if (lens.options.texelSplatting) splats = true;
+		else perspective = true;
+	}
+	CheckAnimation(splats && perspective, "Showcase perspective comparison cameras are missing");
+	CheckAnimation(portrait, "Rendering showcase Polyx portrait did not render");
+	TestShowcaseNormalMap();
+	if (!benchmark) TestTextureLoader();
+	auto waveMeta = Animation::Json::parse(GameFiles::Read("Assets/Rendering/StudioWave.rendertexture.meta"));
+	auto* wave = CameraAsset::Find(waveMeta.at("UUID"), RESOURCE_TYPE::RENDER_TEXTURE);
+	CheckAnimation(wave && wave->lastUpdate && wave->image && Graphics::HasImageDetail(wave->image),
+		"Generated Render Texture was not published with visible detail");
+	if (!benchmark)
+	{
+		auto source = wave->Settings();
+		bool rejected = false;
+		try
+		{
+			wave->RuntimeSetting("generator", grade->Get()->ShaderId());
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		CheckAnimation(rejected && wave->Settings() == source, "Render Texture accepted an ordinary shader");
+		wave->RuntimeSetting("parameter", -1.5f);
+		CheckAnimation(wave->Settings().at("parameter") == -1.5f && !wave->lastUpdate, "Generator parameter did not invalidate the output");
+		wave->ResetOverrides();
+		CheckAnimation(wave->Settings() == source, "Render Texture runtime changes survived reset");
+
+		const auto& skyId = cameras->gameView.options.skybox;
+		auto* sky = CameraAsset::Find(skyId, RESOURCE_TYPE::SKYBOX);
+		CheckAnimation(sky != nullptr, "Showcase panorama is missing");
+		auto original = sky->Settings();
+		Animation::Json result;
+		for (const char* key : {"irradianceIntensity", "specularIntensity", "primaryIntensity", "secondaryIntensity"})
+		{
+			RuntimeMaterials::Process("skybox", skyId, key, .5f, result);
+			RuntimeMaterials::Process("skybox", skyId, key, nullptr, result);
+			CheckAnimation(result == .5f, "Skybox intensity did not reach the runtime asset");
+			rejected = false;
+			try
+			{
+				RuntimeMaterials::Process("skybox", skyId, key, -1, result);
+			}
+			catch (const std::runtime_error&)
+			{
+				rejected = true;
+			}
+			CheckAnimation(rejected && sky->Settings().at(key) == .5f, "Skybox accepted negative intensity");
+		}
+		sky->ResetOverrides();
+		CheckAnimation(sky->Settings() == original, "Skybox runtime changes survived reset");
+	}
+	std::puts("Generated Render Texture publication and GPU image detail passed");
+	TestShowcaseLods();
+	if (!benchmark) TestShowcaseReimport();
+	wchar_t capture[1024]{};
+	const auto n = GetEnvironmentVariableW(L"LIGHTSTEAM_SHOWCASE_CAPTURE", capture, 1024);
+	if (n > 0 && n < 1024)
+	{
+		auto* renderer = cameras->gameView.renderer;
+		int width, height;
+		auto pixels = Graphics::CaptureCamera(renderer->GetFrameBufffer()->GetTexture(), width, height);
+		std::printf("Showcase RGBA capture %d %d\n", width, height);
+		GameFiles::Write(capture, std::string(reinterpret_cast<const char*>(pixels.data()), pixels.size()));
+	}
+	if (!benchmark)
+	{
+		TestCompressedTextures();
+		TestShowcaseRadiance(cameras->gameView.options.skybox);
+	}
+	if (!exportPlayer && !benchmark) return;
+	if (benchmark)
+	{
+		settings.game.compressed = true;
+		VerifyPlayer(settings, true);
+		return;
+	}
+	for (bool packed : {false, true})
+	{
+		settings.game.compressed = packed;
+		settings.output = packed ? "Builds/Packed" : "Builds/Loose";
+		VerifyPlayer(settings);
+	}
+	std::puts("Rendering showcase loose and packed player export and image detail passed");
 }
 
 void BenchmarkAnimatedScene(Application& app)
@@ -976,12 +1764,20 @@ void BenchmarkAnimatedScene(Application& app)
 	view.options.culling = false;
 	RenderTarget target;
 	RenderScene scene;
-	auto draw = [&]
+	auto draw = [&](bool serial = false)
 	{
 		auto frame = Graphics::BeginFrame();
 		if (!frame.Recording()) throw std::runtime_error("Missing animation frame");
 		target.Resize(1280, 720);
-		Renderer::Collect(root.get(), scene);
+		if (serial)
+		{
+			scene.Clear();
+			scene.ambient = root->ambient;
+			for (auto* animator : animators)
+				for (auto* mesh : animator->owner->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER))
+					scene.AddMesh(mesh);
+		}
+		else Renderer::Collect(root.get(), scene);
 		target.Begin();
 		Renderer::DrawStack({&view}, 1280, 720, scene);
 		target.End();
@@ -1053,4 +1849,22 @@ void BenchmarkAnimatedScene(Application& app)
 			count, scene.items.size(), elapsed[10], elapsed[18], static_cast<unsigned long long>(calls));
 		if (scene.items.size() != size_t(6 * count)) throw std::runtime_error("Character mesh count mismatch");
 	}
+
+	// Force fresh palettes at the same instant, outside all timed intervals.
+	int width, height;
+	for (auto* animator : animators) animator->Evaluate();
+	const auto parallel = Graphics::CaptureCamera(draw(), width, height);
+	const auto items = scene.items;
+	for (auto* animator : animators) animator->Evaluate();
+	const auto serial = Graphics::CaptureCamera(draw(true), width, height);
+	if (parallel.empty() || parallel != serial || items.size() != scene.items.size())
+		throw std::runtime_error("Parallel pose preparation changed the crowd image or mesh count");
+	for (size_t i = 0; i < items.size(); ++i)
+	{
+		const auto& other = scene.items[i];
+		if (items[i].component != other.component || !items[i].bounds.minPoint.Equals(other.bounds.minPoint) ||
+			!items[i].bounds.maxPoint.Equals(other.bounds.maxPoint))
+			throw std::runtime_error("Parallel pose preparation changed mesh order or bounds");
+	}
+	std::puts("PASS parallel crowd poses match serial bounds, draw order and pixels");
 }

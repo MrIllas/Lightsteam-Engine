@@ -201,6 +201,7 @@ The root of one interface. See [Choose a Canvas](../Editor/Game-UI.md#choose-a-c
 | `string Backend` | `Project` | `GPU` or `CPU` drawing. `Project` follows [Project Settings](../Editor/Project-Settings.md#game-ui). |
 | `string Camera` | none | Object of the camera for `Camera`. Empty: the Game view. |
 | `string Target` | none | [RenderTexture](RenderTexture.md) for `Texture` |
+| `bool OverlayCamera` | false | Draw the Texture Canvas over an active [camera feed](../Editor/Game.md#camera-feeds) when it refreshes |
 | `string Style` | none | Stylesheet for everything on the Canvas |
 | `int Layer` | `0` | Higher layers draw later. `Overlay` always draws after the other modes. |
 | `int Order` | `0` | Order within a layer |

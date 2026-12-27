@@ -11,6 +11,31 @@
 
 namespace fs = std::filesystem;
 
+namespace
+{
+	template<class Json>
+	RenderProfile ReadProfile(const Json& value)
+	{
+		if (!value.is_number_integer() || value < -1 || value > 5)
+			throw std::runtime_error("Expected a Standard 3D or Polyx rendering profile");
+		const int id = value.template get<int>();
+		if (id == int(RenderProfile::Inherit)) return RenderProfile::Inherit;
+		if (id == int(RenderProfile::Polyx)) return RenderProfile::Polyx;
+		// Old art presets (1-4) used the standard renderer. Keep authored materials.
+		return RenderProfile::Standard;
+	}
+}
+
+void from_json(const nlohmann::json& value, RenderProfile& profile)
+{
+	profile = ReadProfile(value);
+}
+
+void from_json(const nlohmann::ordered_json& value, RenderProfile& profile)
+{
+	profile = ReadProfile(value);
+}
+
 bool GameConfig::ValidProductName(const std::string& product)
 {
 	auto device = product.substr(0, product.find('.'));
@@ -57,6 +82,8 @@ void GameConfig::ValidatePhysics() const
 
 void GameConfig::Validate() const
 {
+	if (renderProfile != RenderProfile::Standard && renderProfile != RenderProfile::Polyx)
+		throw std::runtime_error("Choose Standard 3D or Polyx for the project.");
 	auto mixer = Audio::DefaultMixer();
 	mixer.update(audio);
 	Audio::ValidateMixer(mixer);

@@ -1,41 +1,114 @@
 #define NOMINMAX
 #include "ShaderCompiler.h"
 #include "BaseShaders.h"
+#include "GameConfig.h"
+#include "GraphicsDepth.h"
 #include "ShaderFormat.h"
+#include "ShaderManager.h"
+#include "ShaderProblem.h"
+#include "ProjectCatalog.h"
 #include <windows.h>
 #include <wrl/client.h>
 #include <dxcapi.h>
 #include <spirv_reflect.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <string_view>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
 
 namespace
 {
 	using Microsoft::WRL::ComPtr;
 
+	constexpr size_t maxBuiltinBytes = 8 * 1024 * 1024;
+
+	// Detect accidental corruption before passing the local cache to SPIR-V reflection.
+	uint32_t Checksum(std::string_view bytes)
+	{
+		uint32_t hash = 2166136261u;
+		for (unsigned char byte : bytes)
+		{
+			hash = (hash ^ byte) * 16777619u;
+		}
+		return hash;
+	}
+
+	std::optional<CompiledShader> ReadBuiltin(const std::filesystem::path& file, const std::string& source,
+		const std::string& name)
+	{
+		std::ifstream input(file, std::ios::binary | std::ios::ate);
+		if (!input) return {};
+		const std::streamoff size = input.tellg();
+		if (size <= std::streamoff(sizeof(uint32_t)) || size > std::streamoff(maxBuiltinBytes)) return {};
+		input.seekg(0);
+		uint32_t checksum = 0;
+		std::string bytes(size_t(size) - sizeof(checksum), '\0');
+		if (!input.read(bytes.data(), std::streamsize(bytes.size())) ||
+			!input.read(reinterpret_cast<char*>(&checksum), sizeof(checksum)) || checksum != Checksum(bytes))
+		{
+			return {};
+		}
+		auto cached = Shader::DecodeCache(bytes, source, name);
+		if (!cached || cached->name != name || !cached->includes.empty() || !cached->program.generator.empty()) return {};
+		return cached;
+	}
+
 	void Check(HRESULT result, const char* operation)
 	{
 		if (FAILED(result)) throw std::runtime_error(std::string("Shader compiler: ") + operation + " failed (" + std::to_string(result) + ")");
 	}
 
-	// Lightsteam.hlsl is part of the editor. DXC reports every other name as a missing file.
+	// DXC handles conditional includes and resolves nested names. Only the engine library
+	// and readable shader includes in the project are available to the compiler.
 	class Includes : public IDxcIncludeHandler
 	{
 	public:
-		explicit Includes(IDxcUtils* utils) : utils(utils) {}
+		Includes(IDxcUtils* utils, const std::string& path, CompiledShader& shader) :
+			utils(utils), directory(Projects::FromUtf8(path).parent_path()), shader(shader)
+		{
+		}
 		HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR name, IDxcBlob** result) override
 		{
 			*result = nullptr;
-			if (std::filesystem::path(name).filename() != L"Lightsteam.hlsl") return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
-			ComPtr<IDxcBlobEncoding> blob;
-			const auto& text = InEngineShaders::library;
-			const auto status = utils->CreateBlob(text.data(), UINT32(text.size()), DXC_CP_UTF8, &blob);
-			if (SUCCEEDED(status)) *result = blob.Detach();
-			return status;
+			try
+			{
+				const std::filesystem::path file(name);
+				const auto* text = &InEngineShaders::library;
+				if (_wcsicmp(file.filename().c_str(), L"Lightsteam.hlsl"))
+				{
+					if (file.has_root_path()) throw std::runtime_error("Shader includes must use relative paths");
+					if (++count > 128) throw std::runtime_error("Too many shader includes. Check for an include cycle");
+					auto key = Projects::Utf8((directory / file).lexically_normal());
+					// Dependency keys use the same separator as the Library access checks.
+					std::ranges::replace(key, '\\', '/');
+					auto it = shader.includes.find(key);
+					if (it == shader.includes.end())
+					{
+						unresolved = key;
+						it = shader.includes.emplace(key, Shader::ReadInclude(key)).first;
+						unresolved.clear();
+					}
+					text = &it->second;
+				}
+				ComPtr<IDxcBlobEncoding> blob;
+				const auto status = utils->CreateBlob(text->data(), UINT32(text->size()), DXC_CP_UTF8, &blob);
+				if (SUCCEEDED(status)) *result = blob.Detach();
+				return status;
+			}
+			catch (const std::exception& e)
+			{
+				problem = e.what();
+				return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+			}
 		}
+		std::string problem;
+		std::string unresolved;
 		// The handler lives on the stack for one compilation.
 		HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override
 		{
@@ -52,9 +125,44 @@ namespace
 
 	private:
 		IDxcUtils* utils;
+		std::filesystem::path directory;
+		CompiledShader& shader;
+		unsigned count = 0;
 	};
 
-	std::vector<uint32_t> CompileStage(const std::string& code, const std::string& entry, bool vertex)
+	// A bad entry name or signature is diagnosed at the generated call site.
+	// Point that call back to the pragma the author can edit.
+	void AppendStages(std::string& code, const ShaderSource& source, const std::string& label)
+	{
+		constexpr auto generated = "#line 1 \"Lightsteam.generated\"\n";
+		code += generated;
+		if (!source.generatorEntry.empty()) code += "#define LS_GENERATOR " + source.generatorEntry + "\n";
+		if (!source.surfaceEntry.empty()) code += "#define LS_SURFACE " + source.surfaceEntry + "\n";
+		if (!source.deformEntry.empty()) code += "#define LS_DEFORM " + source.deformEntry + "\n";
+		std::istringstream stages(source.generatorEntry.empty() ? InEngineShaders::surfaceStages : InEngineShaders::generatorStage);
+		std::string line;
+		while (std::getline(stages, line))
+		{
+			int pragma = 0;
+			if (line.contains("LS_SURFACE(")) pragma = source.surfaceLine;
+			else if (line.contains("LS_DEFORM(")) pragma = source.deformLine;
+			else if (line.contains("LS_GENERATOR(")) pragma = source.generatorLine;
+			if (pragma) code += "#line " + std::to_string(pragma) + " \"" + label + "\"\n";
+			code += line + '\n';
+			if (pragma) code += generated;
+		}
+	}
+
+	ShaderProblem CompilationProblem(const CompiledShader& shader, const std::string& message)
+	{
+		// A valid include can also introduce a resource layout rejected during reflection.
+		ShaderProblem problem(message);
+		for (const auto& [file, contents] : shader.includes) problem.includes.push_back(file);
+		return problem;
+	}
+
+	std::vector<uint32_t> CompileStage(const std::string& code, const std::string& entry, const wchar_t* profile,
+		const std::string& path, CompiledShader& shader)
 	{
 		ComPtr<IDxcUtils> utils;
 		ComPtr<IDxcCompiler3> compiler;
@@ -64,9 +172,9 @@ namespace
 		const std::wstring block = std::to_wstring(Graphics::materialBlockBinding);
 		const wchar_t* arguments[] = {L"-spirv", L"-fspv-target-env=vulkan1.3", L"-HV", L"2021",
 			L"-fvk-bind-globals", block.c_str(), L"1", L"-auto-binding-space", L"1", L"-Wno-unknown-pragmas",
-			L"-T", vertex ? L"vs_6_0" : L"ps_6_0", L"-E", function.c_str()};
+			L"-T", profile, L"-E", function.c_str()};
 		const DxcBuffer source{code.data(), code.size(), DXC_CP_UTF8};
-		Includes includes(utils.Get());
+		Includes includes(utils.Get(), path, shader);
 		ComPtr<IDxcResult> result;
 		Check(compiler->Compile(&source, arguments, UINT32(std::size(arguments)), &includes, IID_PPV_ARGS(&result)), "compilation");
 		HRESULT status = E_FAIL;
@@ -80,7 +188,10 @@ namespace
 			{
 				text.pop_back();
 			}
-			throw std::runtime_error(text.empty() ? "Shader compilation failed without a message" : text);
+			if (!includes.problem.empty()) text += "\n" + includes.problem;
+			auto problem = CompilationProblem(shader, text.empty() ? "Shader compilation failed without a message" : text);
+			if (!includes.unresolved.empty()) problem.includes.push_back(includes.unresolved);
+			throw problem;
 		}
 		ComPtr<IDxcBlob> object;
 		Check(result->GetOutput(DXC_OUT_OBJECT, IID_PPV_ARGS(&object), nullptr), "output");
@@ -155,14 +266,14 @@ namespace
 		copy(stages[1], fragment);
 	}
 
-	void CheckProperties(const CompiledShader& shader)
+	void CheckProperties(const std::vector<ShaderProperty>& properties, const Graphics::Program& program)
 	{
 		using Graphics::FieldType;
-		for (auto& property : shader.properties)
+		for (auto& property : properties)
 		{
-			auto uniform = std::ranges::find(shader.program.uniforms, property.name, &Graphics::Uniform::name);
-			const bool isUniform = uniform != shader.program.uniforms.end();
-			const bool isTexture = std::ranges::contains(shader.program.textures, property.name, &Graphics::TextureField::name);
+			auto uniform = std::ranges::find(program.uniforms, property.name, &Graphics::Uniform::name);
+			const bool isUniform = uniform != program.uniforms.end();
+			const bool isTexture = std::ranges::contains(program.textures, property.name, &Graphics::TextureField::name);
 			const char* expected = nullptr;
 			switch (property.type)
 			{
@@ -186,26 +297,113 @@ namespace
 	}
 }
 
+CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const std::string& path)
+{
+	// Only registered built-ins can select a file in the shared editor cache.
+	for (const auto& builtin : ShaderManager::Builtins())
+	{
+		if (path != builtin.name || source != builtin.source) continue;
+		std::unique_ptr<char, decltype(&SDL_free)> root(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
+		if (!root) break;
+		auto name = path;
+		std::ranges::replace(name, '/', '-');
+		const auto file = Projects::FromUtf8(root.get()) / "Shaders" / (name + ".lssbin");
+		return CompileBuiltin(source, path, file);
+	}
+	return Compile(source, path);
+}
+
+CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const std::string& name, const std::filesystem::path& file)
+{
+	if (auto cached = ReadBuiltin(file, source, name)) return std::move(*cached);
+
+	auto shader = Compile(source, name);
+	if (shader.name != name || !shader.includes.empty() || !shader.program.generator.empty())
+	{
+		throw std::runtime_error("Invalid built-in shader " + name);
+	}
+	try
+	{
+		auto bytes = Shader::Encode(shader, source, name);
+		const auto checksum = Checksum(bytes);
+		bytes.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
+		if (bytes.size() <= maxBuiltinBytes) GameFiles::Replace(file, bytes);
+	}
+	catch (const std::exception& e)
+	{
+		std::fprintf(stderr, "Saving shader cache for %s failed. %s\n", name.c_str(), e.what());
+	}
+	return shader;
+}
+
 CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path)
 {
 	auto source = ShaderFormat::Parse(text, path);
 	std::string label = path;
 	std::ranges::replace(label, '\\', '/');
-	const auto code = "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";
-	Graphics::ProgramCode program;
-	program.vertexEntry = source.vertexEntry;
-	program.fragmentEntry = source.fragmentEntry;
-	program.vertex = CompileStage(code, source.vertexEntry, true);
-	program.fragment = CompileStage(code, source.fragmentEntry, false);
-	try
+	CompiledShader shader;
+	shader.name = std::move(source.name);
+	if (shader.name == Shader::shadow && path != Shader::shadow)
+		throw std::runtime_error(path + ":1: error: Lightsteam/Shadow is reserved for the built-in depth pass");
+	shader.properties = std::move(source.properties);
+	shader.state = source.state;
+	std::string code;
+	if (source.extended) code = "#define LIGHTSTEAM_EXTENDED\n";
+	code += "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";
+	const bool surface = !source.surfaceEntry.empty();
+	if (surface || !source.generatorEntry.empty()) AppendStages(code, source, label);
+	if (!source.generatorEntry.empty())
 	{
-		AssignBindings(program.vertex, program.fragment);
-		CompiledShader shader{std::move(source.name), std::move(source.properties), source.state, Graphics::Reflect(std::move(program))};
-		CheckProperties(shader);
+		auto spirv = CompileStage(code, "LS_Generate", L"cs_6_0", path, shader);
+		try
+		{
+			shader.program = Graphics::ReflectGenerator(std::move(spirv));
+		}
+		catch (const std::exception& e)
+		{
+			throw CompilationProblem(shader, path + ":" + std::to_string(source.codeLine) + ": error: " + e.what());
+		}
 		return shader;
 	}
-	catch (const std::exception& e)
+	auto stage = [&](int pass)
 	{
-		throw std::runtime_error(path + ":" + std::to_string(source.codeLine) + ": error: " + e.what());
-	}
+		if (!source.extended) return code;
+		return "#define LS_PASS " + std::to_string(pass) + "\n" + code;
+	};
+	const auto vertex = CompileStage(stage(0), source.vertexEntry, L"vs_6_0", path, shader);
+	auto compile = [&](int pass, const std::string& entry)
+	{
+		Graphics::ProgramCode program;
+		program.vertexEntry = source.vertexEntry;
+		program.fragmentEntry = entry;
+		program.vertex = pass == 5 ? CompileStage(stage(pass), source.vertexEntry, L"vs_6_0", path, shader) : vertex;
+		program.fragment = CompileStage(stage(pass), entry, L"ps_6_0", path, shader);
+		try
+		{
+			AssignBindings(program.vertex, program.fragment);
+			const bool depthOnly = pass == 1 || shader.name == Shader::shadow;
+			auto reflected = depthOnly ? Graphics::ReflectDepth(std::move(program)) : Graphics::Reflect(std::move(program));
+			if (reflected.instanced != (pass == 5)) throw std::runtime_error("Unexpected instance layout");
+			CheckProperties(shader.properties, reflected);
+			return reflected;
+		}
+		catch (const std::exception& e)
+		{
+			throw CompilationProblem(shader, path + ":" + std::to_string(source.codeLine) + ": error: " + e.what());
+		}
+	};
+	shader.program = compile(0, source.fragmentEntry);
+	auto addPass = [&](ShaderPass pass, int mode)
+	{
+		auto it = source.passEntries.find(pass);
+		if (it != source.passEntries.end()) shader.passes.emplace(pass, compile(mode, it->second));
+		else if (surface && pass != ShaderPass::Shadow) shader.passes.emplace(pass, compile(mode, source.fragmentEntry));
+	};
+	addPass(ShaderPass::Depth, 1);
+	addPass(ShaderPass::Shadow, 1);
+	addPass(ShaderPass::Motion, 2);
+	addPass(ShaderPass::Selection, 3);
+	addPass(ShaderPass::Capture, 4);
+	if (surface) shader.passes.emplace(ShaderPass::Instanced, compile(5, source.fragmentEntry));
+	return shader;
 }

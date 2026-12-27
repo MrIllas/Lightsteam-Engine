@@ -147,6 +147,7 @@ namespace Authoring
 				{"Lightsteam.AudioPlaylist", RESOURCE_TYPE::AUDIO_PLAYLIST},
 				{"Lightsteam.RenderTexture", RESOURCE_TYPE::RENDER_TEXTURE},
 				{"Lightsteam.Skybox", RESOURCE_TYPE::SKYBOX},
+				{"Lightsteam.RenderingProfile", RESOURCE_TYPE::RENDER_PROFILE},
 				{"Lightsteam.Texture", RESOURCE_TYPE::TEXTURE},
 				{"Lightsteam.Material", RESOURCE_TYPE::MATERIAL},
 				{"Lightsteam.Shader", RESOURCE_TYPE::SHADER},

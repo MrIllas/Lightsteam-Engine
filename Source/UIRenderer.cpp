@@ -856,6 +856,10 @@ namespace UI
 				basis.TransformDir(float3::unitZ).Dot(camera.frustum.pos - basis.TranslatePart()) <= 0)
 				return;
 			projection = camera.frustum.ViewProjMatrix() * basis;
+			// Triangle() maps [-w,w] to the Vulkan depth interval for all UI vertices.
+			// MathGeoLib's orthographic projection already uses [0,w].
+			if (camera.frustum.type == OrthographicFrustum)
+				projection.SetRow(2, projection.Row(2) * 2 - projection.Row(3));
 		}
 		cpu = canvas.cpu;
 		if (cpu && !BeginLayer())

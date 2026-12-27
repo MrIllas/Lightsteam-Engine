@@ -2,7 +2,9 @@
 #include "Application.h"
 #include "WindowConfiguration.h"
 #include "Shader.h"
+#include "ShaderTest.h"
 #include "Material.h"
+#include "TexelSplattingTest.h"
 #include "Camera.h"
 #include "MeshRenderer.h"
 #include "ModuleRenderer3D.h"
@@ -10,6 +12,7 @@
 #include "ProjectManager.h"
 #include "GameObject.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentTransform.h"
 #include "ResourceMesh.h"
 #include "ResourceShader.h"
@@ -31,6 +34,10 @@
 #include <SDL3/SDL.h>
 #include "Graphics.h"
 #include "GraphicsTest.h"
+#include "PipelineCache.h"
+#include "Tools/MathGeoLibUtilities.h"
+#include "ExposureHistory.h"
+#include "VisualPick.h"
 #include "ShaderCompiler.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
@@ -773,6 +780,7 @@ static std::string Replaced(std::string text, const std::string& from, const std
 
 static void TestShaders(const CompiledShader& direct)
 {
+	TestShaderLibrary();
 	if (direct.name != "Test/Direct" || direct.program.blockSize != 16 || direct.program.uniforms.size() != 1 ||
 		direct.program.textures.size() != 1 || direct.properties.size() != 2)
 	{
@@ -858,6 +866,155 @@ static void TestCameraStack(Graphics::Handle target)
 	puts("PASS Camera stacking, viewport, projection, clear flags and serialization");
 }
 
+static void TestCacheHeader()
+{
+	VkPhysicalDeviceProperties fake{};
+	fake.vendorID = 33;
+	fake.deviceID = 42;
+	VkPipelineCacheHeaderVersionOne header{};
+	header.headerSize = sizeof(header);
+	header.headerVersion = VK_PIPELINE_CACHE_HEADER_VERSION_ONE;
+	header.vendorID = fake.vendorID;
+	header.deviceID = fake.deviceID;
+	std::string_view blob(reinterpret_cast<const char*>(&header), sizeof(header));
+	if (!Graphics::PipelineCache::Compatible(blob, fake) ||
+		Graphics::PipelineCache::Compatible(blob.substr(1), fake)) throw std::runtime_error("Cache length check failed");
+	++header.deviceID;
+	if (Graphics::PipelineCache::Compatible(blob, fake)) throw std::runtime_error("Accepted cache from another GPU");
+	--header.deviceID;
+	++header.pipelineCacheUUID[0];
+	if (Graphics::PipelineCache::Compatible(blob, fake)) throw std::runtime_error("Accepted incompatible driver cache");
+	puts("PASS Vulkan pipeline cache rejects truncated and incompatible headers");
+}
+
+static void TestExposure(Graphics::Handle target)
+{
+	ExposureHistory eye, portrait;
+	auto draw = [&](ExposureHistory& history, float value, float compensation)
+	{
+		auto frame = RequireFrame();
+		Graphics::BeginTarget(target);
+		Graphics::BeginLayer(96, 96);
+		const float color[] = {value, value, value, 1};
+		const float crop[] = {0, 0, 1, 1};
+		Graphics::Viewport(0, 0, 96, 96, color, true);
+		Graphics::EndLayer(0, 0, 96, 96, crop, true, compensation, false, false, {}, {}, nullptr, &history);
+		Graphics::EndTarget();
+		Graphics::Present(frame, nullptr);
+		return Graphics::ReadCenter(target) & 255;
+	};
+	auto grey = [](uint32_t color) { return color >= 110 && color <= 125; };
+	const auto dim = draw(eye, .01f, 0);
+	if (!eye.active)
+	{
+		if (dim > 31) throw std::runtime_error("Expected manual exposure on device without metering");
+		puts("PASS auto exposure unavailable, manual fallback");
+		return;
+	}
+	if (!grey(dim) || !grey(draw(portrait, 4.f, 0)) || draw(eye, 4.f, 0) < 250)
+		throw std::runtime_error("Exposure history was shared across cameras or advanced during pause");
+	eye.delta = .5f;
+	const auto adapting = draw(eye, 4.f, 0);
+	if (adapting <= 125 || adapting >= 250) throw std::runtime_error("Exposure did not adapt over time");
+	eye.Reset();
+	if (!grey(draw(eye, 4.f, 0)) || draw(eye, 4.f, 1) < 150)
+		throw std::runtime_error("Exposure reset or compensation failed");
+	puts("PASS GPU histogram metering, independent views, pause, adaptation, cuts and exposure compensation");
+}
+
+static void TestMultisampling(Graphics::Handle target)
+{
+	Graphics::VertexData corners[3] = {{{-1, -1, .5f}}, {{1, -1, .5f}}, {{0, 1, .5f}}};
+	const auto mesh = Graphics::CreateMesh(corners, 3, nullptr, 0);
+	const auto program = Graphics::CreateProgram(ShaderCompiler::Compile(directShader, "MSAA.shader").program);
+	const float black[] = {0, 0, 0, 1};
+	const float crop[] = {0, 0, 1, 1};
+	for (int request : {4, 2, 1})
+	{
+		const auto frame = RequireFrame();
+		Graphics::BeginTarget(target);
+		if (request == 2) Graphics::Test::Inject(Graphics::Test::Fault::NoMultisampling);
+		const int actual = Graphics::BeginLayer(96, 96, request);
+		Graphics::Viewport(0, 0, 96, 96, black, true);
+		DrawDirect(mesh, program, {});
+		if (Graphics::BeginShadow(64)) Graphics::EndShadow();
+		Graphics::EndLayer(0, 0, 96, 96, crop);
+		Graphics::EndTarget();
+		Graphics::Present(frame, nullptr);
+		auto pixels = Graphics::Test::Rgba(target);
+		const auto mixed = std::ranges::count_if(pixels, [](uint32_t color)
+		{
+			auto red = color & 255;
+			return red > 8 && red < 247;
+		});
+		if (actual > request || (request == 2 && actual != 1) || (actual > 1) != (mixed > 0) ||
+			(pixels.at(48 * 96 + 48) & 255) != 255 || (pixels.back() & 255) != 0)
+			throw std::runtime_error("MSAA coverage, shadow suspension or fallback mismatch");
+		printf("PASS MSAA %dx requested, %dx effective, %zu resolved edge pixels\n", request, actual, size_t(mixed));
+	}
+	Graphics::Destroy(program);
+	Graphics::Destroy(mesh);
+}
+
+static void TestVisualPicks(Graphics::Handle target, ResourceMesh* mesh)
+{
+	Camera camera;
+	camera.frustum.pos = float3::zero;
+	camera.frustum.front = -float3::unitZ;
+	camera.frustum.type = OrthographicFrustum;
+	camera.frustum.orthographicWidth = camera.frustum.orthographicHeight = 10;
+	auto add = [&](RenderScene& scene, GameObject& object, float z)
+	{
+		auto* component = static_cast<ComponentMeshRenderer*>(object.CreateComponent(MESH_RENDERER));
+		object.GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, z);
+		mesh->IncreaseRC();
+		component->SetResourceMesh(mesh);
+		component->SetMaterial(std::make_shared<Material>("Masked", Shader::pbr));
+		scene.AddMesh(component);
+		return component;
+	};
+	RenderScene scene;
+	GameObject nearObject("Front"), farObject("Back");
+	auto* front = add(scene, nearObject, -4.f);
+	add(scene, farObject, -6.f);
+	const std::vector<size_t> visible{1, 0};
+	std::string id;
+	VisualPick pick;
+	auto check = [&](int x, int y, const std::string& expected, bool nested)
+	{
+		pick.Request(x, y);
+		auto frame = RequireFrame();
+		if (nested) Graphics::BeginTarget(target);
+		pick.Render(camera, float2(96, 96), scene, visible);
+		if (pick.Poll(id)) throw std::runtime_error("Visual pick returned before submission");
+		if (nested) Graphics::EndTarget();
+		Graphics::Present(frame, nullptr);
+		Graphics::FinishFrames();
+		if (!pick.Poll(id) || id != expected || pick.Poll(id))
+			throw std::runtime_error("Visual pick returned the wrong surface or consumed a result twice");
+	};
+	check(48, 48, nearObject.uuid, false);
+	front->properties.Set("color", float4(1, 1, 1, 0));
+	front->properties.Set("cutoff", .5f);
+	check(48, 48, farObject.uuid, true);
+	check(18, 79, "", false);
+	check(18, 16, farObject.uuid, true);
+	puts("PASS asynchronous single-pixel selection, order, coverage, cutouts, off-center misses and camera resume");
+}
+
+static void TestAffineBounds()
+{
+	const AABB local(float3(-3, -1, 0), float3(1, 2, 4));
+	const float4x4 world(-2, .5f, 0, 3, 0, 1, 2, -4, 1, 0, .25f, 1, 0, 0, 0, 1);
+	AABB expected;
+	expected.SetNegativeInfinity();
+	for (int i = 0; i < 8; ++i) expected.Enclose(world.TransformPos(local.CornerPoint(i)));
+	const auto bounds = MathGeoLibUtilities::AffineBounds(local, world);
+	if (!bounds.minPoint.Equals(expected.minPoint) || !bounds.maxPoint.Equals(expected.maxPoint))
+		throw std::runtime_error("Affine bounds changed the projected limits of a sheared mesh");
+	puts("PASS mirrored, nonuniform and sheared mesh bounds against all eight corners");
+}
+
 static void TestMaterials(Graphics::Handle target)
 {
 	ShaderManager::Init(false);
@@ -877,14 +1034,33 @@ static void TestMaterials(Graphics::Handle target)
 	auto* mesh = new ResourceMesh("test-mesh");
 	mesh->meshRenderer = new MeshRenderer(shape);
 	mesh->IncreaseRC();
+	TestTexelSplatting(target, mesh);
+	TestVisualPicks(target, mesh);
+	bool mirrored = false, overrideColor = false, ortho = false;
+	auto cameraProfile = RenderProfile::Standard;
+	auto meshProfile = RenderProfile::Inherit;
+	int nearLayer = 0, nearOrder = 0;
+	ComponentParticleEmitter* burst = nullptr;
+	bool blocker = false, receives = true;
+	uint32_t shadowLight = 0;
+	float3 ambient = float3::zero;
 	auto draw = [&](const std::vector<const Material*>& materials, const std::vector<Graphics::LightData>& lights = {})
 	{
 		// Look at the front of the triangle, whose winding gives a +Z normal.
 		Camera camera;
+		camera.options.profile = cameraProfile;
 		camera.frustum.pos = float3::zero;
 		camera.frustum.front = -float3::unitZ;
+		if (ortho)
+		{
+			camera.frustum.type = OrthographicFrustum;
+			camera.frustum.orthographicWidth = camera.frustum.orthographicHeight = 8;
+		}
 		RenderScene scene;
 		scene.lights = lights;
+		if (burst) scene.emitters.push_back(burst);
+		scene.ambient = ambient;
+		if (shadowLight) scene.shadows.push_back({shadowLight, {}});
 		std::vector<std::unique_ptr<GameObject>> objects;
 		std::vector<size_t> visible;
 		for (auto* material : materials)
@@ -893,6 +1069,15 @@ static void TestMaterials(Graphics::Handle target)
 			auto* component = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 			const float distance = 5.f + float(visible.size());
 			object->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -distance);
+			if (mirrored) object->GetComponent<ComponentTransform>(TRANSFORM)->localScale.x = -1;
+			if (overrideColor) component->properties.Set("color", float4(1, 0, 0, 1));
+			component->receiveShadows = receives;
+			component->profile = meshProfile;
+			if (visible.empty())
+			{
+				component->sortingLayer = nearLayer;
+				component->sortingOrder = nearOrder;
+			}
 			mesh->IncreaseRC();
 			component->SetResourceMesh(mesh);
 			component->SetMaterial(std::make_shared<Material>(*material));
@@ -900,6 +1085,8 @@ static void TestMaterials(Graphics::Handle target)
 			scene.AddMesh(component);
 		}
 		if (scene.items.size() != materials.size()) throw std::runtime_error("Test mesh has no bounds");
+		// Hide the nearer triangle from the eye while leaving it in the light's view.
+		if (blocker) visible.erase(visible.begin());
 		auto token = RequireFrame();
 		Graphics::BeginTarget(target);
 		Renderer::Draw(camera, float2(96, 96), scene, visible);
@@ -921,6 +1108,13 @@ static void TestMaterials(Graphics::Handle target)
 	Material flat("Flat", Shader::unlit);
 	flat.Set("color", float4(0.25f, 0.5f, 0.75f, 1));
 	expect(draw({&flat}), 0xffbf8040, "Colors must survive the linear round trip");
+	mirrored = true;
+	expect(draw({&flat}), 0xffbf8040, "Mirrored mesh lost its front face");
+	mirrored = false;
+	overrideColor = true;
+	expect(draw({&flat}), 0xff0000ff, "Renderer color override");
+	overrideColor = false;
+	expect(draw({&flat}), 0xffbf8040, "Renderer override leaked into a different object");
 	Material copy(flat);
 	copy.Set("color", float4(1, 0, 0, 1));
 	expect(draw({&flat}), 0xffbf8040, "A copy changed its source");
@@ -942,6 +1136,36 @@ static void TestMaterials(Graphics::Handle target)
 	expect(draw({&missing}), 0xffffffff, "Repaired shader");
 	puts("PASS material color space, copies, saving, missing shader and repair");
 
+	{
+		Material pbr("Paint", Shader::pbr);
+		pbr.Set("color", float4(1, 0, 0, 1));
+		pbr.Set("emission", float4(0, .5f, 0, 1));
+		expect(draw({&pbr}), 0xff008000, "PBR emission without lights");
+		ambient = float3(1, 1, 1);
+		expect(draw({&pbr}), 0xff0080ff, "PBR diffuse and emission");
+		pbr.Set("occlusionMap", TextureReference{"black"});
+		expect(draw({&pbr}), 0xff008000, "PBR occlusion must preserve emission");
+		pbr.Set("occlusionStrength", 0.f);
+		expect(draw({&pbr}), 0xff0080ff, "PBR occlusion strength");
+		pbr.Set("metallic", 1.f);
+		expect(draw({&pbr}), 0xff008000, "Metal has no indirect diffuse");
+		// The linear bump swatch doubles as packed data with G = 128/255 and B = 1.
+		pbr.Set("metallicRoughness", TextureReference{"bump"});
+		expect(draw({&pbr}), 0xff008000, "Metallic uses the blue channel");
+		pbr.Set("metallicRoughness", TextureReference{"black"});
+		expect(draw({&pbr}), 0xff0080ff, "Packed metallic factor");
+		pbr.Set("color", float4(1, 0, 0, .25f));
+		pbr.Set("cutoff", .5f);
+		expect(draw({&pbr, &flat}), 0xffbf8040, "Cutout must reveal the opaque surface behind it");
+		ambient = float3::zero;
+
+		Material capture("Clay", Shader::matCap);
+		capture.Set("color", float4(0, 0, 1, 1));
+		capture.Set("matcap", TextureReference{"gray"});
+		expect(draw({&capture}), 0xff800000, "MatCap lighting without scene lights");
+		puts("PASS PBR metal, ambient occlusion, emission, alpha cutoff and MatCap lighting");
+	}
+
 	auto glass = [](float4 color, Graphics::BlendMode blend)
 	{
 		Material material("Glass", Shader::unlit);
@@ -962,6 +1186,30 @@ static void TestMaterials(Graphics::Handle target)
 	auto red = glass(float4(1, 0, 0, 0.5f), Graphics::BlendMode::Alpha);
 	auto blue = glass(float4(0, 0, 1, 0.5f), Graphics::BlendMode::Alpha);
 	expect(draw({&red, &blue, &black}), 0xff8900bc, "Back-to-front transparent surfaces");
+	nearOrder = -1;
+	expect(draw({&red, &blue, &black}), 0xffbc0089, "Sorting order precedes distance");
+	nearLayer = 1;
+	expect(draw({&red, &blue, &black}), 0xff8900bc, "Sorting layer precedes order");
+	nearLayer = nearOrder = 0;
+	{
+		GameObject sparks("Billboard");
+		sparks.GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -4);
+		burst = static_cast<ComponentParticleEmitter*>(sparks.CreateComponent(PARTICLE_EMITTER));
+		burst->size = 1;
+		burst->color = float4(0, 0, 1, .5f);
+		burst->mode = ComponentParticleEmitter::Mode::AlphaBillboard;
+		burst->Burst(1);
+		expect(draw({&red, &black}), 0xffbc0089, "Alpha billboard in front of red glass");
+		burst->sortingOrder = -1;
+		expect(draw({&red, &black}), 0xff8900bc, "Billboard behind glass by sorting order");
+		burst->mode = ComponentParticleEmitter::Mode::AdditiveBillboard;
+		burst->sortingLayer = 1;
+		expect(draw({&red, &black}), 0xffbc00bc, "Additive billboard over glass");
+		burst->Burst(64);
+		expect(draw({&black}), 0xffff0000, "Billboard batches cross the per-draw instance limit");
+		burst = nullptr;
+	}
+	puts("PASS transparent layers, order, instanced alpha and additive billboards");
 	auto hidden = flat;
 	MaterialState cull;
 	cull.cull = Graphics::CullMode::Front;
@@ -980,6 +1228,56 @@ static void TestMaterials(Graphics::Handle target)
 	sun.direction[2] = -1;
 	sun.color[0] = sun.color[1] = sun.color[2] = 1;
 	expect(draw({&lit}, {sun}), 0xffffffff, "Directional light");
+	{
+		// A black dielectric has only the GGX highlight, 0.04 / (4 pi roughness^4) on axis.
+		Material pbr("Highlight", Shader::pbr);
+		pbr.Set("color", float4(0, 0, 0, 1));
+		pbr.Set("roughness", 1.f);
+		pbr.Set("normalScale", 0.f);
+		expect(draw({&pbr}, {sun}), 0xff0a0a0a, "Rough dielectric highlight");
+		pbr.Set("metallicRoughness", TextureReference{"bump"});
+		expect(draw({&pbr}, {sun}), 0xff3f3f3f, "Roughness uses the green channel");
+
+		auto angled = sun;
+		angled.direction[0] = -.8f;
+		angled.direction[2] = -.6f;
+		Material face("Face", Shader::flat);
+		Material vertex("Vertex", Shader::vertexLit);
+		expect(draw({&face}, {angled}), 0xffcbcbcb, "Flat face lighting");
+		expect(draw({&vertex}, {angled}), 0xffcbcbcb, "Interpolated vertex lighting");
+		Material toon("Bands", Shader::toon);
+		toon.Set("bands", 3.f);
+		toon.Set("highlight", 0.f);
+		toon.Set("rim", 0.f);
+		expect(draw({&toon}, {angled}), 0xffbcbcbc, "Toon middle band");
+		Material pixel("Pixels", Shader::polyx);
+		expect(draw({&pixel}, {angled}), 0xffbcbcbc, "Polyx middle band");
+		pixel.Set("ramp", TextureReference{"black"});
+		pixel.Set("useRamp", 1.f);
+		expect(draw({&pixel}, {angled}), 0xff000000, "Polyx custom ramp");
+		puts("PASS GGX roughness, flat and vertex lighting, Toon bands and Polyx custom ramps");
+
+		// Compare material responses before any optional post effects.
+		const auto litResponse = draw({&lit}, {angled});
+		pbr.Set("color", float4(1, 1, 1, 1));
+		pbr.Set("metallicRoughness", TextureReference{"white"});
+		toon.Set("bands", 2.f);
+		const auto portrait = draw({&pbr}, {angled});
+		expect(portrait, 0xff777777, "Standard rough white dielectric");
+		cameraProfile = RenderProfile::Polyx;
+		expect(draw({&lit}, {angled}), litResponse, "Polyx preserves Lit");
+		expect(draw({&pbr}, {angled}), portrait, "Polyx preserves PBR");
+		expect(draw({&toon}, {angled}), 0xffffffff, "Toon keeps its authored band count");
+		expect(draw({&face}, {angled}), 0xffcbcbcb, "Flat keeps face lighting in Polyx");
+		meshProfile = RenderProfile::Standard;
+		expect(draw({&pbr}, {angled}), portrait, "Standard mesh override preserves PBR");
+		cameraProfile = RenderProfile::Standard;
+		meshProfile = RenderProfile::Polyx;
+		expect(draw({&pbr}, {angled}), portrait, "Polyx mesh override preserves PBR");
+		meshProfile = RenderProfile::Inherit;
+		expect(draw({&pbr}, {angled}), portrait, "Returning to Standard preserves PBR");
+		puts("PASS Standard and Polyx camera inheritance, mesh overrides and independent shader families");
+	}
 	sun.direction[2] = 1;
 	expect(draw({&lit}, {sun}), 0xff000000, "Light from behind");
 	Graphics::LightData lamp{};
@@ -1003,6 +1301,146 @@ static void TestMaterials(Graphics::Handle target)
 	lights.push_back(sun);
 	expect(draw({&lit}, lights), 0xffffffff, "Directional light priority");
 	puts("PASS directional, point and spot lights and view limit");
+	std::vector<Graphics::LightData> dense(32, sun);
+	for (auto& inactive : dense) inactive.color[0] = inactive.color[1] = inactive.color[2] = 0;
+	sun.spot[3] = 57;
+	dense.push_back(sun);
+	expect(draw({&lit}, dense), 0xffffffff, "Cluster dropped the 33rd directional light");
+	Graphics::Test::Inject(Graphics::Test::Fault::SmallLightList);
+	expect(draw({&lit}, dense), 0xffffffff, "Cluster overflow lost a contribution");
+	Graphics::Test::Inject(Graphics::Test::Fault::NoClusterCompute);
+	expect(draw({&lit}, dense), 0xffffffff, "All-light fallback lost a contribution");
+	ortho = true;
+	shadowLight = 57;
+	expect(draw({&lit}, dense), 0xffffffff, "Orthographic cluster or directional self-shadow");
+	blocker = true;
+	expect(draw({&flat, &lit}, dense), 0xff000000, "Off-camera blocker missing in directional shadow");
+	receives = false;
+	expect(draw({&flat, &lit}, dense), 0xffffffff, "Shadow receiver override");
+	receives = true;
+	lamp.direction[2] = -1;
+	lamp.spot[3] = 57;
+	lamp.color[1] = 10;
+	for (int type : {1, 2})
+	{
+		lamp.spot[2] = float(type);
+		shadowLight = 0;
+		expect(draw({&flat, &lit}, {lamp}), 0xff00ff00, "Local light without shadow");
+		shadowLight = 57;
+		expect(draw({&flat, &lit}, {lamp}), 0xff000000, "Missing local light shadow");
+	}
+	blocker = false;
+	shadowLight = 0;
+	ortho = false;
+	puts("PASS clustered lights in both projections, directional, spot and point occlusion and receiver override");
+	{
+		auto shared = std::make_shared<Material>(flat);
+		std::vector<std::unique_ptr<GameObject>> props;
+		RenderScene repeated;
+		std::vector<size_t> visible;
+		Camera eye;
+		eye.frustum.front = -float3::unitZ;
+		eye.frustum.pos = float3::zero;
+		constexpr int instanceCount = 10000;
+		for (int i = 0; i < instanceCount; ++i)
+		{
+			auto& object = props.emplace_back(std::make_unique<GameObject>("Instance"));
+			auto* component = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
+			object->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -5 - float(i));
+			mesh->IncreaseRC();
+			component->SetResourceMesh(mesh);
+			component->SetMaterial(shared);
+			component->properties.Set("color", float4(i == 0 ? 1.f : 0.f, 0, 0, 1));
+			visible.push_back(visible.size());
+			repeated.AddMesh(component);
+		}
+		auto token = RequireFrame();
+		Graphics::BeginTarget(target);
+		const auto before = Graphics::Counts();
+		Renderer::Draw(eye, float2(96, 96), repeated, visible);
+		const auto after = Graphics::Counts();
+		Graphics::EndTarget();
+		Graphics::Present(token, nullptr);
+		expect(Graphics::ReadCenter(target), 0xff0000ff, "First instance tint");
+		if (after.calls - before.calls != 157 || after.triangles - before.triangles != instanceCount)
+			throw std::runtime_error("Expected 157 draws for 10,000 repeated objects");
+		puts("PASS 10,000 repeated objects in 157 draws with independent renderer colors");
+		auto* first = props.front()->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		first->properties.Set("transform", float4x4::identity);
+		MaterialProperties copy;
+		copy.Load(first->Save().at("MaterialOverrides"));
+		if (copy.values.size() != 2 || !ShaderValues::Equal(copy.values.at("transform"), float4x4::identity) ||
+			!ShaderValues::Equal(copy.values.at("color"), float4(1, 0, 0, 1)))
+			throw std::runtime_error("Renderer property type or value was lost");
+		puts("PASS renderer overrides preserve typed colors and matrices");
+	}
+
+	{
+		auto token = RequireFrame();
+		Graphics::BeginTarget(target);
+		const float redClear[] = {1, 0, 0, 1};
+		const float greenClear[] = {0, 1, 0, 1};
+		const float crop[] = {0, 0, 1, 1};
+		Graphics::Viewport(0, 0, 96, 96, redClear, true);
+		Graphics::BeginLayer(16, 16);
+		Graphics::Viewport(0, 0, 16, 16, greenClear, true);
+		Graphics::EndLayer(24, 24, 48, 48, crop);
+		Graphics::EndTarget();
+		Graphics::Present(token, nullptr);
+		auto pixels = Graphics::Test::Rgba(target);
+		expect(pixels.at(48 * 96 + 48), 0xff00ff00, "Layer center");
+		expect(pixels.at(23 * 96 + 48), 0xff0000ff, "Layer border");
+		puts("PASS camera composition preserves color outside the destination");
+	}
+	{
+		auto token = RequireFrame();
+		Graphics::BeginTarget(target);
+		const float redClear[] = {1, 0, 0, 1};
+		const float crop[] = {0, 0, 1, 1};
+		Graphics::BeginLayer(16, 16);
+		Graphics::Viewport(0, 0, 16, 16, redClear, true);
+		PostSettings post;
+		post.saturation = 0;
+		post.outline = 1;
+		Graphics::EndLayer(0, 0, 96, 96, crop, true, 0, false, false, post);
+		Graphics::EndTarget();
+		Graphics::Present(token, nullptr);
+		expect(Graphics::ReadCenter(target), 0xff7f7f7f, "Linear luminance grading and uniform depth");
+		puts("PASS camera post grading and depth texture binding");
+	}
+	{
+		auto token = RequireFrame();
+		Graphics::BeginTarget(target);
+		const float middle[] = {.5f, .5f, .5f, 1};
+		const float crop[] = {0, 0, 1, 1};
+		Graphics::BeginLayer(16, 16);
+		Graphics::Viewport(0, 0, 16, 16, middle, true);
+		PostSettings post;
+		post.paletteSize = 2;
+		post.palette[0] = {1, 0, 0};
+		post.palette[1] = {0, 0, 1};
+		post.dither = 1;
+		Graphics::EndLayer(0, 0, 96, 96, crop, true, 0, false, false, post);
+		Graphics::EndTarget();
+		Graphics::Present(token, nullptr);
+		auto pixels = Graphics::Test::Rgba(target);
+		int red = 0;
+		for (int y = 0; y < 96; ++y)
+		{
+			for (int x = 0; x < 96; ++x)
+			{
+				auto color = pixels.at(y * 96 + x);
+				if (color == 0xff0000ff) ++red;
+				else if (color != 0xffff0000) throw std::runtime_error("Color outside the active Polyx palette");
+				if (color != pixels.at((y / 6) * 576 + (x / 6) * 6)) throw std::runtime_error("Dither split a logical pixel");
+			}
+		}
+		if (red != 96 * 48) throw std::runtime_error("Invalid Polyx palette distribution");
+		puts("PASS two-color ordered dither with uniform 6x6 logical pixels");
+	}
+	TestFullscreenEffect(target);
+	TestMultisampling(target);
+	TestExposure(target);
 
 	const std::string source = Replaced(Replaced(directShader, "float4 offset;", "float4 offset;\n	float4 globalTint;"),
 		"return albedo.Sample(sampler_albedo, input.uv);", "return float4(globalTint.rgb, 1);");
@@ -1076,6 +1514,7 @@ int VulkanTest(bool windowChurn)
 	try
 	{
 		TestFrameLimit();
+		TestCacheHeader();
 		uint32_t version = 0;
 		if (vkEnumerateInstanceVersion(&version) != VK_SUCCESS || version < VK_API_VERSION_1_3)
 		{
@@ -1127,6 +1566,7 @@ int VulkanTest(bool windowChurn)
 		puts("RGBA upload/readback OK");
 		const auto direct = ShaderCompiler::Compile(directShader, "Direct.shader");
 		TestShaders(direct);
+		TestAffineBounds();
 		TestResourceFailures(direct.program);
 		auto program = Graphics::CreateProgram(direct.program);
 		auto lines = Graphics::CreateProgram(ShaderCompiler::Compile(InEngineShaders::debug, Shader::debug).program);

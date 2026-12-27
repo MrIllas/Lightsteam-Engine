@@ -53,6 +53,7 @@ namespace UI
 						{"backend", "Project"},
 						{"camera", ""},
 						{"target", ""},
+						{"overlayCamera", false},
 						{"style", ""},
 						{"layer", 0},
 						{"order", 0},

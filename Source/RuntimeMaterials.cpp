@@ -1,9 +1,11 @@
 #include "RuntimeMaterials.h"
+#include "CameraAsset.h"
 #include "ComponentMeshRenderer.h"
 #include "LSUUID.h"
 #include "Material.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
+#include "ResourceMesh.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
 
@@ -166,7 +168,14 @@ namespace
 
 bool RuntimeMaterials::Process(const std::string& op, const std::string& id, const std::string& key, const Json& value, Json& result)
 {
-	if (op == "shaderFind") result = ShaderManager::FindId(key);
+	if (op == "renderTexture" || op == "skybox")
+	{
+		auto kind = op == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
+		auto* target = CameraAsset::Find(id, kind);
+		if (!target) throw std::runtime_error("Invalid camera asset");
+		result = target->RuntimeSetting(key, value);
+	}
+	else if (op == "shaderFind") result = ShaderManager::FindId(key);
 	else if (op == "shaderInfo") result = Describe(id);
 	else if (op == "globalSet")
 	{
@@ -200,6 +209,72 @@ bool RuntimeMaterials::Process(const std::string& op, const std::string& id, con
 
 Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer, const std::string& key, const Json& value)
 {
+	if (key == "castShadows" || key == "receiveShadows")
+	{
+		bool& enabled = key == "castShadows" ? renderer.castShadows : renderer.receiveShadows;
+		if (!value.is_null()) enabled = value.get<bool>();
+		return enabled;
+	}
+	if (key == "lods")
+	{
+		if (value.is_null()) return renderer.Lods();
+		for (const auto& level : value)
+		{
+			auto id = level.at("mesh").get<std::string>();
+			if (!ResourceProperties::Instance()->Find<ResourceMesh>(id.c_str()))
+				throw std::runtime_error("Missing LOD mesh " + id);
+		}
+		renderer.SetLods(value);
+		return true;
+	}
+	if (key == "polyxStatic")
+	{
+		if (!value.is_null()) renderer.polyxStatic = value.get<bool>();
+		return renderer.polyxStatic;
+	}
+	if (key == "clearOverrides")
+	{
+		if (value.is_null()) throw std::runtime_error("Specify an override name or an empty string.");
+		const auto name = value.get<std::string>();
+		if (name.empty()) renderer.properties = {};
+		else renderer.properties.Clear(name);
+		return true;
+	}
+	if (key.starts_with("override:"))
+	{
+		const auto delimiter = key.find(':', 9);
+		if (delimiter == std::string::npos) throw std::runtime_error("Invalid renderer property.");
+		const auto kind = key.substr(9, delimiter - 9);
+		const auto name = key.substr(delimiter + 1);
+		auto material = renderer.GetSharedMaterial();
+		if (!material) throw std::runtime_error("Assign a material before using renderer overrides.");
+		RequireProperty(*material, name);
+		bool linear = kind == "color" && IsLinearColor(*material, name);
+		if (!value.is_null())
+		{
+			auto next = linear ? ReadColor(value) : ReadValue(kind, value);
+			material->ValidateValue(name, next);
+			renderer.properties.Set(name, next);
+			return true;
+		}
+		auto found = renderer.properties.values.find(name);
+		if (found != renderer.properties.values.end()) return WriteValue(name, kind, found->second, linear);
+		auto fallback = material->Get(name);
+		if (!fallback) fallback = ShaderGlobals::Get(name);
+		return WriteValue(name, kind, fallback, linear);
+	}
+	if (key == "profile" || key == "ink" || key == "polyxSnap" || key == "polyxYaw" || key == "polyxReveal" ||
+		key == "sortingLayer" || key == "sortingOrder")
+	{
+		Json settings = {{"profile", renderer.profile}, {"ink", renderer.ink},
+			{"sortingLayer", renderer.sortingLayer}, {"sortingOrder", renderer.sortingOrder},
+			{"polyxSnap", renderer.polyxSnap}, {"polyxYaw", renderer.polyxYaw},
+			{"polyxReveal", renderer.polyxReveal}, {"polyxStatic", renderer.polyxStatic}, {"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows}};
+		if (value.is_null()) return settings.at(key);
+		settings[key] = value;
+		renderer.SetRenderOptions(settings);
+		return true;
+	}
 	if (!value.is_null())
 	{
 		const auto id = value.get<std::string>();
@@ -217,6 +292,10 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 
 void RuntimeMaterials::Reset()
 {
+	for (auto* target : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::RENDER_TEXTURE))
+		target->ResetOverrides();
+	for (auto* sky : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::SKYBOX))
+		sky->ResetOverrides();
 	for (auto* asset : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
 	{
 		asset->Reload();

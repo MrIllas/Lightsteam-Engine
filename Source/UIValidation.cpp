@@ -20,6 +20,9 @@
 #include "MeshQueries.h"
 #include "RuntimeObjects.h"
 #include "RenderTarget.h"
+#include "Renderer.h"
+#include "ComponentMeshRenderer.h"
+#include "ResourceMesh.h"
 #include "SceneFormat.h"
 #include <chrono>
 #include <stdexcept>
@@ -178,6 +181,62 @@ namespace
 		player.Point(SDL_BUTTON_LEFT, KEY_IDLE, 320, 240, 30);
 		check(UI::Part(view, UI_SCROLLVIEW)->properties.at("offset") == 0.f, "Scroll View did not return to the start");
 		puts("PASS scroll limits");
+	}
+
+	void CameraDepthValidation(ModuleUI& ui, GameObject& root, GameObject* world, RenderTarget& target)
+	{
+		auto* panel = UI::Create(world, "Shape");
+		UI::Part(panel, UI_SHAPE)->properties["color"] = "#00ff00";
+		auto& settings = UI::Part(world, UI_CANVAS)->properties;
+		settings["depthTest"] = true;
+
+		Meshe surface;
+		surface.vertices = {{float3(-1, -1, 0), float3::unitZ, float2(0, 0)},
+			{float3(1, -1, 0), float3::unitZ, float2(1, 0)},
+			{float3(0, 1, 0), float3::unitZ, float2(0, 1)}};
+		surface.indices = {0, 1, 2};
+		ResourceMesh mesh("test-post-depth");
+		mesh.meshRenderer = new MeshRenderer(std::move(surface));
+		mesh.IncreaseRC();
+		GameObject blocker("Opaque occluder");
+		auto* renderer = static_cast<ComponentMeshRenderer*>(blocker.CreateComponent(MESH_RENDERER));
+		renderer->SetResourceMesh(&mesh);
+		auto material = std::make_shared<Material>("Depth reference", Shader::unlit);
+		material->Set("color", float4(1, 0, 0, 1));
+		renderer->SetMaterial(material);
+
+		for (bool orthographic : {false, true})
+		{
+			Camera view;
+			view.Configure({{"profile", orthographic ? 5 : 0}, {"projection", int(orthographic)},
+				{"pixelRows", 60}, {"orthographicSize", 1.5f}, {"fxaa", !orthographic}});
+			view.Move(float3(0, 0, 4));
+			view.LookAt(float3::zero);
+			view.Fit(320, 240);
+			for (auto backend : {"GPU", "CPU"})
+			{
+				settings["backend"] = backend;
+				for (float z : {-1.f, 1.f})
+				{
+					blocker.GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, z);
+					RenderScene scene;
+					scene.AddMesh(renderer);
+					auto frame = Graphics::BeginFrame();
+					check(frame.Recording(), "Missing world UI depth frame");
+					ui.renderer.Begin();
+					ui.Frame(&root, 320, 240, view);
+					target.Begin();
+					Renderer::DrawStack({&view}, 320, 240, scene);
+					ui.Draw(320, 240, view);
+					target.End();
+					Graphics::Present(frame, nullptr);
+					uint32_t pixel = Graphics::ReadCenter(target.GetTexture()) & 0x00ffffff;
+					if (z > 0) check(pixel == 0xff, "World UI drew through resolved opaque depth");
+					else check(pixel == 0xff00, "Resolved depth hid world UI in front of geometry");
+				}
+			}
+		}
+		puts("PASS world-space CPU/GPU canvas depth after FXAA and orthographic Polyx");
 	}
 
 	void WorldDragValidation(ModuleUI& ui, Camera& camera)
@@ -524,6 +583,8 @@ void UIValidation(Application& app)
 			check(UI::Part(toggle, UI_TOGGLE)->properties.at("checked") != previous, "Script ray missed world UI");
 			ui.Command(world, "Canvas", {{"$ray", nullptr}});
 		}
+		toggle->active = false;
+		CameraDepthValidation(ui, root, world, target);
 		world->active = false;
 		canvas->active = true;
 		camera.frustum = saved;
@@ -561,6 +622,49 @@ void UIValidation(Application& app)
 			check(feed->image && (center & 0x00ff0000) > 0x00e00000 && (center & 0xff) < 20, "Live UI render texture failed");
 			check(ui.renderer.stats.gpuComposites == size_t(cpu), "CPU live texture composition was not reported");
 		}
+		// The camera owns the update clock. A Texture Canvas can opt into its
+		// publication, but an independent writer must not overwrite the image.
+		auto original = feed->Settings();
+		auto settings = original;
+		settings["interval"] = 3;
+		settings["updateMode"] = 1;
+		feed->Store(settings);
+		UI::Assign(UI::Part(tile, UI_RECTTRANSFORM)->properties, {{"width", 32}, {"height", 16}});
+		auto& panel = UI::Part(screen, UI_CANVAS)->properties;
+		panel["backend"] = "GPU";
+		Camera source;
+		source.Configure({{"targetTexture", id}, {"renderMode", 2}, {"background", {1, 0, 0, 1}}});
+		auto publish = [&](uint64_t time, bool due)
+		{
+			auto frame = Graphics::BeginFrame();
+			check(frame.Recording(), "Missing texture camera frame");
+			ui.renderer.Begin();
+			ui.Frame(&root, 320, 240, camera);
+			auto revision = CameraAsset::revision;
+			Renderer::RenderFeeds({&source}, {}, time, &ui);
+			Graphics::Present(frame, nullptr);
+			check(CameraAsset::revision == revision + (due ? 1 : 0), "Unexpected number of texture publishers");
+		};
+		publish(100, true);
+		check(ui.textureConflicts.contains(id) && Graphics::ReadCenter(feed->image) == 0xff0000ff,
+			"Independent canvas replaced camera output");
+		panel["overlayCamera"] = true;
+		publish(101, false);
+		check(ui.textureConflicts.empty() && Graphics::ReadCenter(feed->image) == 0xff0000ff,
+			"Overlay bypassed the camera update interval");
+		publish(103, true);
+		auto pixels = Graphics::Test::Rgba(feed->image);
+		check((pixels.at(32 * 128 + 64) & 0x00ffffff) == 0x00ff0000 && (pixels.at(4 * 128 + 4) & 0x00ffffff) == 0xff,
+			"Texture overlay lost either the canvas or the camera image");
+		settings["updateMode"] = 2;
+		feed->Store(settings);
+		publish(104, false);
+		source.requested = true;
+		publish(105, true);
+		check(!source.requested && feed->image && feed->lastUpdate == 105, "Manual texture overlay was not consumed once");
+		publish(106, false);
+		feed->Store(original);
+		puts("PASS texture camera ownership, canvas overlay, interval and manual publication");
 		screen->active = monitor->active = false;
 		puts("PASS mixed CPU and GPU canvases, live render textures and compositor statistics");
 	}

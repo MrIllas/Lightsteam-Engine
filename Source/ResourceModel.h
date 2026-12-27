@@ -23,6 +23,7 @@ protected:
 public:
 	// For some reason this two maps require to be pointers or otherwise they leave memory leaks.
 	std::vector<ResourceMesh*> meshes;
+	nlohmann::ordered_json importedMaterials = nlohmann::ordered_json::object();
 	std::shared_ptr<const Animation::Rig> AnimationRig();
 	void ReleaseRig();
 

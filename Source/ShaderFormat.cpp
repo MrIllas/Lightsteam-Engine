@@ -48,11 +48,16 @@ namespace
 			Expect("{");
 			while (!IsSymbol("}"))
 			{
+				if (!IsNamed("HLSLPROGRAM")) hasMaterialSettings = true;
 				ParseStatement();
 			}
 			Advance();
 			if (token.kind != Token::Kind::End) Fail("unexpected '" + token.text + "' after the shader");
 			if (!hasCode) Fail("missing HLSLPROGRAM block");
+			if (!source.generatorEntry.empty() && hasMaterialSettings)
+			{
+				FailAt(source.codeLine, "a texture generator cannot declare Properties or render states");
+			}
 			return std::move(source);
 		}
 
@@ -378,14 +383,64 @@ namespace
 				words >> directive >> kind;
 				if (directive == "#" && kind == "pragma") words >> kind;
 				else if (directive != "#pragma") continue;
-				if (kind != "vertex" && kind != "fragment")
+				if (kind == "lighting")
 				{
-					FailAt(number, "unsupported #pragma '" + kind + "'. Use #pragma vertex and #pragma fragment");
+					source.extended = true;
+					continue;
 				}
+				std::string* entry = nullptr;
+				if (kind == "surface")
+				{
+					entry = &source.surfaceEntry;
+					source.surfaceLine = number;
+				}
+				else if (kind == "generate")
+				{
+					entry = &source.generatorEntry;
+					source.generatorLine = number;
+				}
+				else if (kind == "deform")
+				{
+					entry = &source.deformEntry;
+					source.deformLine = number;
+				}
+				else if (kind == "vertex") entry = &source.vertexEntry;
+				else if (kind == "fragment") entry = &source.fragmentEntry;
+				else if (kind == "depth") entry = &source.passEntries[ShaderPass::Depth];
+				else if (kind == "shadow") entry = &source.passEntries[ShaderPass::Shadow];
+				else if (kind == "motion") entry = &source.passEntries[ShaderPass::Motion];
+				else if (kind == "selection") entry = &source.passEntries[ShaderPass::Selection];
+				else if (kind == "capture") entry = &source.passEntries[ShaderPass::Capture];
+				else FailAt(number, "unsupported #pragma '" + kind + "'. Use surface, deform, vertex, fragment, lighting, generate or a named pass");
 				words >> name;
-				if (name.empty() || !std::ranges::all_of(name, IsWord)) FailAt(number, "#pragma " + kind + " needs a function name");
-				(kind == "vertex" ? source.vertexEntry : source.fragmentEntry) = name;
+				if (name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) || !std::ranges::all_of(name, IsWord))
+				{
+					FailAt(number, "#pragma " + kind + " needs a function name");
+				}
+				if (!entry->empty()) FailAt(number, "duplicate #pragma " + kind);
+				*entry = name;
 			}
+			if (!source.generatorEntry.empty())
+			{
+				if (!source.surfaceEntry.empty() || !source.vertexEntry.empty() || !source.fragmentEntry.empty() ||
+					!source.deformEntry.empty() || !source.passEntries.empty() || source.extended)
+				{
+					FailAt(source.codeLine, "#pragma generate cannot be combined with graphics stages or lighting");
+				}
+				return;
+			}
+			if (!source.surfaceEntry.empty())
+			{
+				if (!source.vertexEntry.empty() || !source.fragmentEntry.empty())
+				{
+					FailAt(source.codeLine, "#pragma surface generates both stages. Remove the vertex and fragment pragmas");
+				}
+				source.extended = true;
+				source.vertexEntry = "LS_Vertex";
+				source.fragmentEntry = "LS_Fragment";
+				return;
+			}
+			if (!source.deformEntry.empty()) FailAt(source.codeLine, "#pragma deform requires #pragma surface");
 			if (source.vertexEntry.empty()) FailAt(source.codeLine, "missing '#pragma vertex' with the vertex function name");
 			if (source.fragmentEntry.empty()) FailAt(source.codeLine, "missing '#pragma fragment' with the fragment function name");
 		}
@@ -397,6 +452,7 @@ namespace
 		Token token;
 		ShaderSource source;
 		bool hasCode = false;
+		bool hasMaterialSettings = false;
 	};
 }
 

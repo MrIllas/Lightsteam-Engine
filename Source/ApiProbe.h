@@ -149,6 +149,14 @@ public class ApiProbe : Behaviour
     {
         var node=GameObject.Create("Lamp");
         var light=node.AddComponent<Light>();
+        var particles=node.AddComponent<ParticleEmitter>();
+        Check(particles.RenderMode==ParticleRenderMode.Solid,"solid burst default");
+        particles.RenderMode=ParticleRenderMode.AlphaBillboard;
+        particles.SortingLayer=-4;
+        particles.SortingOrder=19;
+        Check(particles.RenderMode==ParticleRenderMode.AlphaBillboard && particles.SortingLayer==-4 &&
+            particles.SortingOrder==19,"billboard settings");
+        Check(Fails(()=>particles.SortingOrder=32768) && particles.SortingOrder==19,"billboard sorting range");
         light.Type=LightType.Spot;
         light.Color=Color.Red;
         light.Intensity=2;
@@ -191,6 +199,9 @@ public class ApiProbe : Behaviour
         lens.RenderMode=CameraRenderMode.RenderTexture;
         lens.TargetTexture=feed;
         lens.Skybox=sky;
+        sky.PrimaryProbeIntensity=.6f;
+        sky.SecondaryProbeIntensity=.25f;
+        Check(sky.PrimaryProbeIntensity==.6f && sky.SecondaryProbeIntensity==.25f,"Local reflection intensities");
         lens.ClearFlags=CameraClearFlags.Skybox;
         Check(lens.TargetTexture==feed && lens.Skybox==sky && lens.PixelRect.Width==128,"Render texture resolution");
         lens.Render();

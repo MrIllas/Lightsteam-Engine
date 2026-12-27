@@ -8,9 +8,54 @@ Select a camera to preview its view in the lower right of Scene, even when disab
 
 For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and (0.5, 0, 0.5, 1) on a second **Always** camera. For a minimap, use **Orthographic**, a higher **Depth**, and (0.75, 0, 0.25, 0.25). **Culling Mask** uses Project Settings layer names. Screen HUD drawing runs once over the composition.
 
+## Polyx
+
+When you create a Polyx project, the Main Camera starts in **Orthographic** with
+**Smooth Pan** on, **Pixel Rows** at 180 and **Orthographic Size** at 2.5. The same
+defaults apply to the editable showcase. Saved camera settings take precedence.
+
+To check panning in Play, move the camera sideways without rotating it. The scene
+stays aligned to the grid while the image moves in display pixels. At 2x, turning
+off **Smooth Pan** makes the image advance two display pixels at a time. At 1x the
+two settings look identical. Check the scale in the camera Inspector and enlarge
+Game or lower **Pixel Rows** to reach 2x. At 1x zoom with **Adaptive columns**,
+180 rows need at least 360 pixels of output height for 2x.
+
+For an isometric game, select a camera and click **Apply isometric Polyx preset**.
+This sets orthographic projection, a 45-degree yaw, a downward tilt of about 35 degrees and
+a smooth 270-row grid. It keeps the camera's position. Reframe the view with the Transform
+and **Orthographic Size**. For a front-facing view, choose **Polyx** and **Orthographic**
+manually so the camera keeps its rotation.
+
+1. Choose **Adaptive columns** for integer scaling at the current aspect. Use **Locked
+   framing** to hold a fixed grid across displays or **Fill** to cover the screen. Check
+   the actual grid, raster and scale in the camera Inspector.
+2. On the actor's Mesh Renderer, set **Polyx Snap** to **Parent group** to move the rig
+   and its accessories together. **Polyx Yaw** steps the heading in degrees. Leave it at
+   zero for free rotation. To hold animation on this camera, try **Polyx Pose Rate** at 12.
+3. For a clear view through obstacles, give the actor the **Target** reveal role and
+   each wall the **Blocker** role. Set **Wall Fade** to 0.5 on this camera. A rear wall
+   remains solid.
+4. Raise **Outline** to 0.8 and set **Crease** to 45 degrees for sharp corners. Choose
+   **White** ink for a character against a dark wall, or **Off** to omit a mesh. Use an
+   [independent camera layer](../API/Camera.md#crease) for ink on fading walls.
+5. Keep a second camera on **Standard** for a smooth portrait. Send it to a
+   [camera feed](#camera-feeds) and display it in a screen HUD. The cameras share the scene
+   and the simulation.
+
+For click selection through a wall cutout, request a
+[visual pick](../API/Camera.md#requestvisualpick) on the camera that draws the actor.
+Use a physics raycast when you need to test the wall's collider.
+
+Perspective Polyx uses the same grid settings without snapping by default. Enable **Texel Splatting (Experimental)**
+to try a six-face capture of eligible static meshes. Each patch samples the material's shading
+in the camera view. Depth checks protect silhouettes and ordinary geometry fills gaps. Check the probe status in
+the Inspector and watch for shading changes around moving doorways and thin railings.
+Disable **Texel Splatting** to return to the perspective grid. See [Camera](../API/Camera.md#texelsplatting) for limits and controls.
+
 ## Skyboxes
 
-Create a **Skybox** in the Library. Choose a 2:1 panorama or assign all six faces. At zero rotation, an unrotated camera looks at Front (−Z). Right is +X and Top is +Y. Adjust rotation in degrees, tint and exposure. Set the camera's **Clear Flags** to **Skybox** and assign the asset. The sky is a visual background. Lights and ambient color remain independent.
+Create a **Skybox** in the Library. Choose a 2:1 panorama or assign all six faces. At zero rotation, an unrotated camera looks at Front (−Z). Right is +X and Top is +Y. Adjust rotation in degrees, tint and exposure. Set the camera's **Clear Flags** to **Skybox** and assign the asset. By default the sky affects only the background. For panorama lighting on PBR materials, enable **Environment** on an sRGB texture or import a [Radiance HDR panorama](../Assets/Import.md#hdr-panoramas). Raise the Skybox's [irradiance and specular intensities](../API/Skybox.md#irradianceintensity) to control diffuse light and reflections independently.
 
 ## Camera feeds
 
@@ -19,7 +64,12 @@ Create a **Skybox** in the Library. Choose a 2:1 panorama or assign all six face
 3. Assign the same asset to the Albedo slot of an Unlit material on a monitor mesh.
 4. Choose **Every Frame**, **Every N Frames**, or **Manual**. With Manual, call [Camera.Render](../API/Camera.md#render) from a script.
 
-The last image stays visible between updates and when the camera is disabled. A camera that sees its own feed uses the previous image, initially black. Cameras that depend on each other use the same rule. A feed contains no screen HUD.
+The last image stays visible between updates and when the camera is disabled. A camera that sees its own feed uses the previous image, initially black. Cameras that depend on each other use the same rule. A feed excludes the screen HUD.
+
+For labels on a monitor, use a **Texture Canvas** with the same target and enable **Overlay
+Camera**. It draws over the finished camera image at the texture's resolution on each refresh.
+With no active camera writing the texture, use one Texture Canvas with **Overlay Camera** off.
+A [texture generator](../API/RenderTexture.md#generator) takes exclusive ownership until you clear it.
 
 ## Playback controls
 

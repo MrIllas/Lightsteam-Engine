@@ -6,6 +6,36 @@
 
 **Player** sets the product name, company, version and an optional `.ico` icon. **Display** sets the resolution, window mode and VSync of the exported game. A new project starts at 1280 × 720 in a window with VSync on. See [Build options](../Building/Export.md#build-options).
 
+## Rendering
+
+Choose **Rendering > Default profile**. New projects start in **Standard 3D**. A camera set to **Inherit** follows the project or its assigned profile asset.
+
+| Profile | Camera behavior |
+| --- | --- |
+| Standard 3D | Uses the camera resolution and the shaders assigned to materials. Supports MSAA. |
+| Polyx | Uses a pixel grid, with grid snapping and Smooth Pan in orthographic views. Perspective cameras can opt into experimental texel splatting. |
+
+Choose the [material shader](../Assets/Materials.md) for each surface. Either camera mode can show a PBR metal shield, a toon character and scenery with custom shading together. Switching to Polyx keeps their lighting. **Color Levels** and **Palette** are optional in both modes.
+
+Older Realistic, Anime, Painted and Retro settings load as Standard 3D. Existing material assignments stay intact. For a look previously supplied by the preset, choose **Lightsteam/PBR**, **Lightsteam/Toon**, **Lightsteam/Flat** or **Lightsteam/VertexLit** on the material. Enable **Tone Map** on the camera if needed. Choose Polyx for a pixel grid. Replace references to retired C# enum members in game scripts.
+
+To try the same assets under different styles, choose **Include editable rendering showcase** in the Project Manager when you create a project. Switch the [camera profile](../API/Camera.md) to compare the main view and the portrait. The sample assets belong to your new project.
+
+### Share a look between cameras
+
+1. In the Library, create a **Rendering Profile**. The resulting `.renderprofile` file holds a profile selection, grading, ink, color levels, an optional palette and an ordered list of full-screen materials.
+2. Select it in **Project Settings > Rendering > Profile asset** for cameras set to **Inherit**, or assign it directly to **Profile Asset** on a camera. An explicit camera preset skips the project asset. With a directly assigned asset, that preset selects Standard 3D or Polyx while keeping the asset's effects.
+3. Use **Add effect** for a material made from the [Full Screen shader template](../Assets/Shaders.md). Use **Up** to reorder the list. Each of the eight available slots reads the previous pass's linear color through `source` and the original camera depth through `sceneDepth` when available. The camera's own **Post Material** runs last, before grading and palette mapping.
+4. To change one camera independently, enable **Override Post Effects**. This skips the shared materials and uses that camera's own grading, ink and palette. Resolution, exposure, anti-aliasing and pose rate always belong to the camera.
+
+In the showcase, open `Assets/Rendering/Studio.renderprofile` and inspect its `StudioGrade` material. Stop Play and change the tint or brightness. Try another camera with that asset and toggle **Override Post Effects** to compare the two looks.
+
+Compare the polished and brushed copper spheres under the same panorama lighting. In `Assets/Rendering`, select `BrushedNormal.tga` to inspect [normal map filtering](../Assets/Import.md#textures). Open `Brushed copper.material` and reduce `normalScale` to 0 to see how the grooves change the highlights. The `StudioWave` [generated texture](../API/RenderTexture.md#generator) drives the band around the center platform.
+
+To compare perspective modes, select **Polyx perspective** in the Hierarchy and enable **Main Camera** in the Inspector. Then do the same for **Polyx perspective low resolution**. The cameras share the same position, field of view and 270-row setting. The first uses texel splatting, the second uses a low-resolution perspective image.
+
+To try the editable water shader, assign `Water.material` to a subdivided mesh lying in the XZ plane with +Y up. Adjust `waveHeight`, `wavelength` and `waveSpeed`. The sample leaves this material unassigned so you can choose where the water belongs.
+
 ## Layers
 
 A layer is a number from 0 to 31 on every object. Use layers to decide which objects collide and which ones a raycast finds.

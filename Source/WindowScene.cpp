@@ -7,6 +7,7 @@
 
 #include "ModuleCamera3D.h"
 #include "ModuleScene.h"
+#include "ScriptRuntime.h"
 #include "ModuleEditor.h"
 #include "ModuleResources.h"
 #include "FrameBuffer.h"
@@ -59,6 +60,17 @@ void WindowScene::Start()
 
 void WindowScene::Update()
 {
+	std::string picked;
+	if (pickScene != app.scene->generation || pickRevision != sceneInstance->selectionRevision)
+	{
+		display.picking.Cancel();
+	}
+	else if (display.picking.Poll(picked))
+	{
+		if (picked.empty()) sceneInstance->UnselectGO();
+		else if (auto* object = Scripts::Find(sceneInstance->root, picked))
+			sceneInstance->Select(object, pickToggle);
+	}
 	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 	if (BeginWindow(flags, {0.0f, 0.0f}))
 	{
@@ -146,11 +158,15 @@ void WindowScene::RenderSpace()
 			return;
 		}
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const auto ray = camera.ScreenPointToRay({2.0f * (mouse.x - origin.x) / windowSize.x - 1.0f,
-			1.0f - 2.0f * (mouse.y - origin.y) / windowSize.y});
-		if (!sceneInstance->Intersect(sceneInstance->root, ray))
+		if (Graphics::Recording())
 		{
-			sceneInstance->UnselectGO();
+			pickScene = app.scene->generation;
+			pickRevision = sceneInstance->selectionRevision;
+			pickToggle = ImGui::GetIO().KeyCtrl;
+			const int width = int(windowSize.x), height = int(windowSize.y);
+			const int x = int((mouse.x - origin.x) * width / windowSize.x);
+			const int y = int((mouse.y - origin.y) * height / windowSize.y);
+			display.picking.Request(x, height - 1 - y);
 		}
 	}
 }

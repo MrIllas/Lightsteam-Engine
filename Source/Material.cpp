@@ -98,12 +98,14 @@ Shader* Material::GetShader() const
 		// Loading can change the resources, so read the number afterwards.
 		shaderLookup = Resource::Changes();
 	}
-	return shader;
+	return shader && !shader->IsGenerator() ? shader : nullptr;
 }
 
 std::string Material::Problem() const
 {
-	return GetShader() ? "" : ShaderManager::Problem(shaderId);
+	if (GetShader()) return {};
+	if (shader && shader->IsGenerator()) return "A render texture generator cannot shade a material.";
+	return ShaderManager::Problem(shaderId);
 }
 
 bool Material::Has(const std::string& name) const
@@ -122,7 +124,32 @@ std::optional<ShaderValue> Material::Get(const std::string& name) const
 	return std::nullopt;
 }
 
-void Material::Set(const std::string& name, const ShaderValue& value)
+void MaterialProperties::Set(const std::string& name, const ShaderValue& value)
+{
+	if (name.empty()) throw std::runtime_error("An override needs a property name.");
+	if (auto* texture = std::get_if<TextureReference>(&value)) textures[name] = std::make_shared<TextureLease>(texture->id);
+	else textures.erase(name);
+	values[name] = value;
+}
+
+void MaterialProperties::Clear(const std::string& name)
+{
+	values.erase(name);
+	textures.erase(name);
+}
+
+void MaterialProperties::Load(const nlohmann::ordered_json& data)
+{
+	if (!data.is_object()) throw std::runtime_error("Expected a map of renderer material overrides.");
+	MaterialProperties next;
+	for (const auto& [key, value] : data.items())
+	{
+		next.Set(key, ShaderValues::Read(value));
+	}
+	*this = std::move(next);
+}
+
+void Material::ValidateValue(const std::string& name, const ShaderValue& value) const
 {
 	if (name.empty()) throw std::runtime_error("A material property needs a name.");
 	auto* current = GetShader();
@@ -131,6 +158,29 @@ void Material::Set(const std::string& name, const ShaderValue& value)
 	{
 		throw std::runtime_error("Material property '" + name + "' has type " + ShaderValues::TypeName(property->type) + ".");
 	}
+	if (!current || property) return;
+	auto check = [&](const Graphics::Program& program)
+	{
+		auto field = std::ranges::find(program.uniforms, name, &Graphics::Uniform::name);
+		if (field != program.uniforms.end())
+		{
+			uint8_t test[64];
+			if (!WriteField(test, field->type, value))
+				throw std::runtime_error("Value does not match the reflected uniform '" + name + "'.");
+		}
+		if (!std::holds_alternative<TextureReference>(value) &&
+			std::ranges::find(program.textures, name, &Graphics::TextureField::name) != program.textures.end())
+			throw std::runtime_error("Shader property '" + name + "' expects a texture.");
+	};
+	check(current->Program());
+	for (auto pass : {ShaderPass::Depth, ShaderPass::Shadow, ShaderPass::Motion, ShaderPass::Selection,
+		ShaderPass::Capture, ShaderPass::Instanced})
+		if (current->HasPass(pass)) check(current->PassProgram(pass));
+}
+
+void Material::Set(const std::string& name, const ShaderValue& value)
+{
+	ValidateValue(name, value);
 	auto it = values.find(name);
 	if (it != values.end() && ShaderValues::Equal(it->second, value)) return;
 	auto* texture = std::get_if<TextureReference>(&value);
@@ -202,9 +252,10 @@ void Material::Load(const nlohmann::ordered_json& data)
 	*this = std::move(next);
 }
 
-void Material::WriteUniforms(const Shader& current, std::vector<uint8_t>& block) const
+void Material::WriteUniforms(const Shader& current, const Graphics::Program& program, std::vector<uint8_t>& block,
+	const MaterialProperties* properties) const
 {
-	for (auto& field : current.Program().uniforms)
+	for (auto& field : program.uniforms)
 	{
 		auto* target = block.data() + field.offset;
 		auto* property = current.FindProperty(field.name);
@@ -214,6 +265,11 @@ void Material::WriteUniforms(const Shader& current, std::vector<uint8_t>& block)
 			auto* vector = std::get_if<float4>(&value);
 			return WriteField(target, field.type, color && vector ? ShaderValue(ShaderValues::ToLinear(*vector)) : value);
 		};
+		if (properties)
+		{
+			auto entry = properties->values.find(field.name);
+			if (entry != properties->values.end() && write(entry->second)) continue;
+		}
 		auto own = values.find(field.name);
 		if (own != values.end() && write(own->second)) continue;
 		if (property) write(property->initial);
@@ -232,6 +288,48 @@ Graphics::TextureBinding Material::FindTexture(const Shader& current, const std:
 	return result.texture ? result : TextureLease::Builtin("white");
 }
 
+MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& properties)
+{
+	auto* current = GetShader();
+	if (!current || (pass == ShaderPass::Forward && properties.values.empty())) return Prepare();
+	const auto& program = current->PassProgram(pass);
+	std::vector<uint8_t> block(program.blockSize);
+	WriteUniforms(*current, program, block, &properties);
+	std::vector<Graphics::TextureBinding> bindings;
+	for (auto& field : program.textures)
+	{
+		auto override = properties.textures.find(field.name);
+		if (override == properties.textures.end()) bindings.push_back(FindTexture(*current, field.name));
+		else bindings.push_back(override->second->Binding());
+	}
+	auto handle = current->PassHandle(pass);
+	return {handle, State(), Graphics::BindMaterial(handle, block, bindings)};
+}
+
+MaterialDraw Material::PrepareEffect(Graphics::Handle source, Graphics::Handle depth)
+{
+	auto* current = GetShader();
+	if (!current || current->Program().usesObject) return {};
+	const auto& program = current->Program();
+	std::vector<Graphics::TextureBinding> textures;
+	bool found = false;
+	for (const auto& field : program.textures)
+	{
+		if (field.name == "source")
+		{
+			textures.push_back({source});
+			found = true;
+		}
+		else if (field.name == "sceneDepth") textures.push_back({depth, true, depth != 0});
+		else textures.push_back(FindTexture(*current, field.name));
+	}
+	if (!found) return {};
+	std::vector<uint8_t> block(program.blockSize);
+	WriteUniforms(*current, program, block);
+	const auto handle = current->Handle();
+	return {handle, State(), Graphics::BindMaterial(handle, block, textures)};
+}
+
 const MaterialDraw& Material::Prepare()
 {
 	auto* current = GetShader();
@@ -241,7 +339,7 @@ const MaterialDraw& Material::Prepare()
 		cameraRevision == CameraAsset::revision && globalsRevision == ShaderGlobals::Revision() && shaderRevision == current->Revision();
 	if (valid) return draw;
 	std::vector<uint8_t> block(current->Program().blockSize);
-	WriteUniforms(*current, block);
+	WriteUniforms(*current, current->Program(), block);
 	std::vector<Graphics::TextureBinding> bindings;
 	for (auto& field : current->Program().textures)
 	{

@@ -23,9 +23,16 @@ namespace ShaderManager
 		std::string id, name;
 	};
 
-	inline constexpr uint32_t VulkanFormat = 0x4c535633;
+	inline constexpr uint32_t VulkanFormat = 0x4c535636;
+	inline constexpr uint32_t GeneratorFormat = 0x4c534736;
+	bool CurrentFormat(uint32_t format);
+	// The importer records the stage so asset pickers do not compile unloaded shaders.
+	bool IsGenerator(const ResourceShader& resource);
 	void Init(bool player);
 	void Shutdown();
+	void RefreshIncludes();
+	// The last failed compile may depend on files absent from the working shader.
+	bool FailedInclude(const ResourceShader& resource, const std::string& path);
 	bool SaveSource(ResourceShader* resource, const std::string& text);
 
 	// Compiles the source and updates the materials that use it. Returns true on failure.
@@ -37,6 +44,6 @@ namespace ShaderManager
 	std::string Problem(const std::string& id);
 	// The ID of the shader that declares this name, or an empty string.
 	std::string FindId(const std::string& name);
-	// Every shader a material can use.
+	// Project shaders, including generators, and user-selectable builtins.
 	std::vector<Entry> List();
 };

@@ -28,6 +28,11 @@
     <ResourceCompile Include="Lightsteam.rc" />
     <Image Include="..\Resources\icons\Logo\logo.ico" />
     <ClCompile Include="VulkanTest.cpp" />
+    <ClCompile Include="ShaderTest.cpp" />
+    <ClCompile Include="ShaderAuthoring.cpp" />
+    <ClInclude Include="ShaderAuthoring.h" />
+    <ClInclude Include="ShaderTest.h" />
+    <ClInclude Include="TexelSplattingTest.h" />
     <ClInclude Include="Authoring.h" />
     <ClCompile Include="Documents.cpp" />
     <ClCompile Include="Authoring.cpp" />

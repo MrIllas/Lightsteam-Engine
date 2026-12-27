@@ -80,7 +80,7 @@ namespace Gizmos
 		void Triangle(float3 a, float3 b, float3 c);
 		void Mesh(uint32_t geometry, const float4x4& model);
 		void ClearGeometry(bool game);
-		void RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings);
+		void RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings, float2 origin = {0, 0});
 		void ReleaseAssets(bool game, bool all = true);
 		nlohmann::ordered_json Command(const nlohmann::ordered_json& command);
 	}

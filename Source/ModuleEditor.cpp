@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "AudioEditor.h"
 #include "ModuleEditor.h"
+#include "ShaderManager.h"
 #include "ModuleAI.h"
 
 #include "Application.h"
@@ -206,6 +207,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(projectSettings);
 	auto* scene = SceneProperties::Instance();
 	scene->scenePath = Projects::StartupScene(projectSettings->settings, projectSettings->loaded);
+	if (scene->scenePath == "Assets/Scenes/Main.sc") Projects::PrepareRenderingShowcase(*app->resources);
 	scene->loadSceneRequest = true;
 	if (scene->scenePath == "Assets/Scenes/Main.sc")
 	{
@@ -327,6 +329,7 @@ bool ModuleEditor::CleanUp()
 
 UpdateStatus ModuleEditor::Update()
 {
+	ShaderManager::RefreshIncludes();
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
 	vaultWindow->Poll();

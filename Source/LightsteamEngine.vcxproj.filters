@@ -64,6 +64,21 @@
     <ClCompile Include="VulkanTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
+    <ClCompile Include="ShaderAuthoring.cpp">
+      <Filter>Source</Filter>
+    </ClCompile>
+    <ClInclude Include="ShaderAuthoring.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClCompile Include="ShaderTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClInclude Include="ShaderTest.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
+    <ClInclude Include="TexelSplattingTest.h">
+      <Filter>Header\Tests</Filter>
+    </ClInclude>
     <ClCompile Include="External\GPUDetect\DeviceId.cpp">
       <Filter>External\GPUDetect</Filter>
     </ClCompile>

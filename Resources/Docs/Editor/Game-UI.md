@@ -16,7 +16,7 @@
 | Overlay | Draw above the scene. The default scaler uses 1920 by 1080 and blends width and height ratios equally. |
 | Camera | Set camera to a camera node UUID to use its viewport. An empty reference uses the Game view. |
 | World | Position the Canvas Transform in the scene. Its local positive Z side faces the player. Set pixelsPerUnit to control physical size. Depth testing starts enabled. |
-| Texture | Assign a Render Texture as target. Display that texture on a mesh and attach UISurface with the Canvas node UUID for pointer interaction. The mesh needs UVs. |
+| Texture | Assign a Render Texture as target. Display that texture on a mesh and attach UISurface with the Canvas node UUID for pointer interaction. The mesh needs UVs. Enable **Overlay Camera** to add UI to an active [camera feed](Game.md#camera-feeds). |
 
 Project Settings > Game UI sets GPU or CPU rendering, a theme, scale and reduced motion. Leave backend on Project to inherit it or override it on one Canvas. Both paths use CPU layout. CPU draws to a software buffer and uploads the result for Vulkan presentation. Live Render Textures and custom shader materials require GPU drawing. A CPU Canvas still needs Vulkan.
 

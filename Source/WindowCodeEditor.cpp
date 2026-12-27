@@ -9,6 +9,7 @@
 #include "ModuleFileSystem.h"
 #include "ModuleScene.h"
 #include "ShaderManager.h"
+#include "ShaderAuthoring.h"
 #include "GameTime.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
@@ -33,6 +34,41 @@ namespace
 		auto it = resources.find(id);
 		if (it == resources.end() || !it->second || it->second->GetType() != RESOURCE_TYPE::SHADER) return nullptr;
 		return static_cast<ResourceShader*>(it->second);
+	}
+
+	Json ShaderDiagnostics(const std::string& path, const std::string& shaderId)
+	{
+		auto result = Json::array();
+		auto append = [&](const ResourceShader& shader)
+		{
+			const auto& message = shader.Problem();
+			const auto source = shader.GetAssetsFile();
+			auto* files = FileSystemProperties::Instance();
+			if (message.empty() || !files->CanUserRead(source)) return;
+			if (path != source && !ShaderManager::FailedInclude(shader, path)) return;
+			const auto first = result.size();
+			for (const auto& issue : ShaderAuthoring::Diagnostics(source, message))
+			{
+				// A user-supplied #line label cannot grant access to another file.
+				if (issue.path != source && !ShaderManager::FailedInclude(shader, issue.path)) continue;
+				if (!files->CanUserRead(issue.path)) continue;
+				result.push_back({{"shader", shader.GetUUID()}, {"path", issue.path}, {"message", issue.message},
+					{"line", issue.line}, {"column", issue.column}, {"severity", issue.severity}});
+			}
+			result.push_back({{"compiler", message}, {"source", source}, {"linked", result.size() != first}});
+		};
+		if (!shaderId.empty())
+		{
+			if (auto* shader = ShaderResource(shaderId)) append(*shader);
+		}
+		else
+		{
+			for (const auto* shader : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
+			{
+				append(*shader);
+			}
+		}
+		return result;
 	}
 
 	bool DirtyScripts()
@@ -77,11 +113,11 @@ WindowCodeEditor::WindowCodeEditor(Application& application) : app(application)
 WindowCodeEditor::Tab::Tab(Kind kind) : kind(kind)
 {
 	const bool plain = kind == Kind::PlainText;
-	if (kind == Kind::Json) editor.SetLanguage(TextEditor::LookupLanguage("JSON"));
+	if (IsHlsl()) ShaderAuthoring::Configure(editor);
+	else if (kind == Kind::Json) editor.SetLanguage(TextEditor::LookupLanguage("JSON"));
 	else if (!plain)
 	{
-		editor.SetLanguage(TextEditor::LookupLanguage(kind == Kind::Markdown ? "Markdown" : kind == Kind::Script ? "C#"
-																												 : "HLSL"));
+		editor.SetLanguage(TextEditor::LookupLanguage(kind == Kind::Markdown ? "Markdown" : "C#"));
 	}
 	editor.SetInsertSpacesOnTabs(false);
 	editor.SetAutoIndentEnabled(!plain);
@@ -235,6 +271,7 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 	const auto extension = Projects::FromUtf8(path).extension();
 	auto kind = Tab::Kind::Markdown;
 	if (!_wcsicmp(extension.c_str(), L".txt")) kind = Tab::Kind::PlainText;
+	if (!_wcsicmp(extension.c_str(), L".hlsl") || !_wcsicmp(extension.c_str(), L".hlsli")) kind = Tab::Kind::ShaderInclude;
 	if (!_wcsicmp(extension.c_str(), L".json") ||
 		(!extension.empty() && ModuleResources::GetResourceType(Projects::Utf8(extension).substr(1)) == RESOURCE_TYPE::ANIMATION_DATA))
 		kind = Tab::Kind::Json;
@@ -822,21 +859,24 @@ void WindowCodeEditor::DrawSource(Tab& tab, float height)
 	editor.SetShowMiniMapEnabled(minimap);
 	editor.SetWordWrapEnabled(wordWrap);
 	editor.SetShowWhitespacesEnabled(showWhitespace);
-	if (tab.IsScript())
+	if (tab.IsScript() || tab.IsHlsl())
 	{
-		static const Json empty = Json::array();
-		const auto& marks = status.at("requested") == GetProject().Version() ? status.at("diagnostics") : empty;
+		const auto shaderProblems = tab.IsHlsl() ? ShaderDiagnostics(activePath, tab.shaderId) : Json::array();
+		const auto& marks = tab.IsScript() && status.at("requested") == GetProject().Version() ?
+			status.at("diagnostics") : shaderProblems;
 		if (tab.markers != marks)
 		{
 			tab.markers = marks;
 			editor.ClearSquiggles();
 			for (const auto& item : marks)
 			{
-				if (item.value("path", "") != activePath) continue;
+				if (tab.fileDirty || item.value("path", "") != activePath) continue;
 				size_t l = item.value("line", 1) - 1, c = item.value("column", 1) - 1;
+				if (l >= editor.GetLineCount()) continue;
+				const bool error = item.at("severity") == "Error" || item.at("severity") == "error" ||
+					item.at("severity") == "fatal error";
 				editor.AddSquiggle({l, c}, {l, std::max(c + 1, size_t(item.value("endColumn", 1) - 1))}, 1,
-					item.at("severity") == "Error" ? IM_COL32(255, 87, 67, 255)
-												   : IM_COL32(255, 192, 60, 255),
+					error ? IM_COL32(255, 87, 67, 255) : IM_COL32(255, 192, 60, 255),
 					item.value("message", ""));
 			}
 		}
@@ -863,6 +903,11 @@ void WindowCodeEditor::DrawSource(Tab& tab, float height)
 		else
 		{
 			tab.fileDirty = text != tab.savedText;
+			if (tab.IsHlsl())
+			{
+				tab.markers.clear();
+				editor.ClearSquiggles();
+			}
 			if (tab.IsDocument() && !tab.shaderId.empty())
 			{
 				notice = app.ui->styles.Edit(tab.shaderId, text);
@@ -936,6 +981,17 @@ void WindowCodeEditor::Update()
 	if (tab)
 	{
 		auto& editor = tab->editor;
+		if (tab->kind == Tab::Kind::Shader)
+		{
+			const auto* shader = ShaderResource(tab->shaderId);
+			tab->compilationError = shader && !shader->Problem().empty();
+		}
+		if (tab->IsHlsl())
+		{
+			ShaderAuthoring::DrawSnippets(editor);
+			Mark("ShaderSnippets");
+			ImGui::SameLine();
+		}
 		auto pos = editor.GetCurrentCursorPosition();
 		ImGui::Text("%6zu/%-6zu %6zu lines  | %s | %s | %s | %s%s", pos.line + 1, pos.index + 1, editor.GetLineCount(),
 			editor.IsOverwriteEnabled() ? "Ovr" : "Ins", editor.CanUndo() ? "Und" : " ",
@@ -957,7 +1013,7 @@ void WindowCodeEditor::Update()
 			if (tab->IsDocument())
 				ImGui::TextColored({1, 0, 0, 1}, "Invalid stylesheet. Showing the last valid version.");
 			else
-				ImGui::TextColored({1, 0, 0, 1}, "Compilation error. Check Console.");
+				ImGui::TextColored({1, 0, 0, 1}, "Compilation error. See Problems for details.");
 		}
 	}
 
@@ -1052,6 +1108,21 @@ void WindowCodeEditor::DrawPanes(Tab* tab)
 void WindowCodeEditor::Navigate(const Json& item)
 {
 	if (!item.contains("path")) return;
+	if (item.contains("shader"))
+	{
+		const auto* resource = ShaderResource(item.at("shader"));
+		const auto path = item.value("path", "");
+		if (!resource || !FileSystemProperties::Instance()->CanUserRead(path)) return;
+		if (path == resource->GetAssetsFile()) OpenShader(resource->GetUUID());
+		else if (ShaderManager::FailedInclude(*resource, path)) OpenDocument(path);
+		else return;
+		auto tab = tabs.find(path);
+		if (tab != tabs.end())
+		{
+			tab->second.editor.SetCursor({size_t(item.value("line", 1) - 1), size_t(item.value("column", 1) - 1)});
+		}
+		return;
+	}
 	OpenScript(item.at("path"), item.value("line", 1), item.value("column", 1));
 }
 
@@ -1066,6 +1137,7 @@ void WindowCodeEditor::DrawRow(const Json& item)
 	auto text = path + " (" + std::to_string(item.value("line", 1)) + ", " + std::to_string(item.value("column", 1)) +
 		")  " + item.value("severity", "") + " " + item.value("code", "") + " " + item.value("message", "");
 	if (ImGui::Selectable(text.c_str())) Navigate(item);
+	if (item.contains("shader")) Mark("ShaderDiagnostic");
 	if (item.contains("code")) Mark(item.value("code", "").c_str());
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
 }
@@ -1078,9 +1150,28 @@ void WindowCodeEditor::DrawResults()
 		if (!description.empty()) ImGui::TextWrapped("%s", description.c_str());
 		if (ImGui::BeginTabBar("Diagnostics"))
 		{
+			auto active = tabs.find(activePath);
 			if (ImGui::BeginTabItem("Problems"))
 			{
 				int i = 0;
+				if (active != tabs.end() && active->second.IsHlsl())
+				{
+					if (active->second.fileDirty) ImGui::TextDisabled("Showing diagnostics from the last save.");
+					for (const auto& issue : active->second.markers)
+					{
+						ImGui::PushID(++i);
+						if (issue.contains("compiler"))
+						{
+							const auto title = "Compiler output for " + issue.value("source", "");
+							if (!issue.value("linked", false) || ImGui::CollapsingHeader(title.c_str()))
+							{
+								ImGui::TextWrapped("%s", issue.value("compiler", "").c_str());
+							}
+						}
+						else DrawRow(issue);
+						ImGui::PopID();
+					}
+				}
 				for (auto& d : status.at("diagnostics"))
 				{
 					ImGui::PushID(++i);
@@ -1122,6 +1213,18 @@ void WindowCodeEditor::DrawResults()
 				DrawApi();
 				ImGui::EndTabItem();
 			}
+			if (active != tabs.end() && active->second.kind == Tab::Kind::Shader)
+			{
+				if (ImGui::BeginTabItem("Passes"))
+				{
+					if (auto* shader = ShaderResource(active->second.shaderId))
+					{
+						ShaderAuthoring::DrawPasses(*shader, active->second.fileDirty);
+					}
+					ImGui::EndTabItem();
+				}
+				Mark("ShaderPasses");
+			}
 			ImGui::EndTabBar();
 		}
 	}
@@ -1146,6 +1249,12 @@ std::string WindowCodeEditor::HelpSymbol() const
 
 void WindowCodeEditor::DrawApi()
 {
+	auto tab = tabs.find(activePath);
+	if (tab != tabs.end() && tab->second.IsHlsl())
+	{
+		ShaderAuthoring::DrawApi(shaderFilter);
+		return;
+	}
 	if (api.empty())
 	{
 		try

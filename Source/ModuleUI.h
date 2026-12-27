@@ -13,6 +13,9 @@ public:
 	void Frame(GameObject* root, int w, int h, Camera& camera);
 	void Draw(int w, int h, Camera& camera);
 	void DrawTextures(Camera& camera);
+	void PreviewFeeds(GameObject* root, const std::vector<Camera*>& cameras, const struct RenderScene& scene,
+		uint64_t frame, const std::set<std::string>& allowed);
+	std::set<std::string> textureConflicts;
 	bool HasOverlay(GameObject* node) const;
 	void Input(uint8_t* keys, uint8_t* buttons, float& wheel, float x, float y);
 	void RunAction(const std::string& id, const std::string& event, const UI::Json& value);

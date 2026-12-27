@@ -20,6 +20,12 @@ if (renderer?.Mesh != null) Debug.Log(renderer.Bounds.Size);
 
 The mesh used by this renderer. Assign another mesh to change the geometry or null to clear it. A model's UUID differs from its mesh asset UUID.
 
+## Transparent ordering
+
+`SortingLayer` and `SortingOrder` are integers from −32768 to 32767. Both default to zero. Transparent meshes and [billboard emitters](ParticleEmitter.md#rendering) with a higher layer draw later. Within a layer a higher order draws later. For example, give a glass pane order 1 and a mist effect order 0 to draw the glass over the mist.
+
+Ties draw back to front by distance from a perspective camera or depth along an orthographic camera's forward axis. Sorting applies to the whole renderer. It cannot order individual fragments of intersecting meshes. The object's visibility layer and opaque depth testing remain independent of these settings.
+
 ## Material
 
 `Material Material { get; set; }`
@@ -38,6 +44,98 @@ if (paint != null && paint.HasProperty("color"))
 `Material SharedMaterial { get; set; }`
 
 Returns the current material without copying it. Changes affect all renderers using that instance during Play. After reading `Material`, this renderer's current material is its private copy. Assigning either property replaces the current binding. Assign null to clear it.
+
+## Property overrides
+
+Change one renderer without copying its material. Use `SetFloat`, `SetInt`, `SetColor`, `SetVector` or `SetTexture` with a property name and a matching value. The corresponding `GetFloat`, `GetInt`, `GetColor`, `GetVector` and `GetTexture` read the override or fall back to the material value. Use `ClearOverride(string name)` for one property or `ClearOverrides()` for all of them.
+
+```csharp
+var renderer = gameObject.GetComponent<MeshRenderer>();
+if (renderer?.SharedMaterial?.HasProperty("color") == true)
+    renderer.SetColor("color", Color.Red);
+```
+
+## Profile
+
+`RenderProfile Profile { get; set; }`
+
+Defaults to `RenderProfile.Inherit`. A shader that calls `GetSurfaceStyle()` reads the [camera profile](Camera.md#profile) unless you override it here. The built-in Lit and PBR shaders keep their lighting in both modes. Choose Toon, Flat or a custom shader on the [material](../Assets/Materials.md) to change the look. This override leaves the camera’s grid, post-processing and texel splatting unchanged.
+
+## CastShadows
+
+`bool CastShadows { get; set; }`
+
+Enabled by default. Allow this mesh to cast a shadow when a [Light](Light.md) renders shadow maps.
+
+## ReceiveShadows
+
+`bool ReceiveShadows { get; set; }`
+
+Enabled by default. Allow compatible lit shaders to darken this surface where it is in shadow.
+
+## PolyxSnap
+
+`PolyxSnap PolyxSnap { get; set; }`
+
+Select the pivot that snaps to the [Polyx pixel grid](../Editor/Game.md#polyx). `Off` disables snapping. `Self` uses this object, `Parent` uses its parent and `Root` moves its top-level group together. Skinned meshes use the parent when available to keep the rig together. Only the rendered pose changes.
+
+## PolyxYaw
+
+`float PolyxYaw { get; set; }`
+
+Yaw step in degrees for the selected snap group. Use 0 to keep free rotation or 45 for eight directions. Accepts finite values from 0 to 360.
+
+## Ink
+
+`InkMode Ink { get; set; }`
+
+Enable [Camera.Outline](Camera.md#outline) to draw lines. Choose `InkMode.Camera` (0,
+the default) for the camera's usual ink, `Off` (1) to omit this mesh, `Black` (2) for dark
+lines, or `White` (3) for contrast against a dark background. The setting belongs to
+each mesh renderer, so two objects sharing a material can use different ink.
+
+The ink pass skips transparent materials. Use an opaque material with a cutout for
+a shaped edge. Per-mesh control requires an independent camera layer with readable depth
+and high dynamic range support. See [Camera.Crease](Camera.md#crease) for normal edges and layer restrictions.
+
+## PolyxStatic
+
+`bool PolyxStatic { get; set; }`
+
+Defaults to true. Eligible opaque geometry can contribute to the perspective Polyx texel cache. Set this to false on moving props and characters.
+
+## Reveal
+
+`PolyxReveal Reveal { get; set; }`
+
+Set `PolyxReveal.Target` (1) on an object that should stay visible and `PolyxReveal.Blocker` (2) on walls that may hide it. Enable [Camera.WallFade](Camera.md#wallfade) on the Polyx camera. The default, `PolyxReveal.Off` (0), leaves the mesh out of the effect.
+
+## SetLods
+
+`void SetLods(params MeshLod[] levels)`
+
+Assign lower-detail meshes for a static renderer. Supply a mesh and a positive, finite pixel height for each level in decreasing order. Skinned renderers and invalid heights are rejected. Call `SetLods()` with no arguments to remove the alternatives.
+
+Each camera measures the projected height of the original bounds. Polyx uses the logical pixel grid. The first selection uses the supplied heights. Later switches allow a 10% margin on either side to avoid flicker. A missing or unavailable mesh falls back to the next finer one. Rendering keeps the same material, original `Mesh` and collision geometry.
+
+Assign the two optional meshes in the Inspector on this behaviour.
+
+```csharp
+public Mesh medium, far;
+
+public override void Start()
+{
+    var renderer = gameObject.GetComponent<MeshRenderer>();
+    if (renderer == null || medium == null || far == null) return;
+    renderer.SetLods(new MeshLod(medium, 180f), new MeshLod(far, 60f));
+}
+```
+
+## GetLods
+
+`MeshLod[] GetLods()`
+
+Returns the assigned `Mesh` and `Pixels` for each alternative. The array is empty when there are no alternatives. Each camera keeps its current choice separately.
 
 ## Bounds
 

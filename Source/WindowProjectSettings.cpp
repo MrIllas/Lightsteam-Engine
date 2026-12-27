@@ -87,6 +87,34 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 						 }
 					 },
 					   "physics raycast mask", true}}},
+		{"Rendering", {{"Default profile", [this]
+		{
+			if (ImGui::RenderProfileCombo("##renderProfile", settings.game.renderProfile))
+				dirty = true;
+		}, "rendering lighting style shader camera polyx"},
+		{"Profile asset", [this]
+		{
+			auto& id = settings.game.renderProfileAsset;
+			auto* pool = ResourceProperties::Instance();
+			auto* profile = pool->Find<Resource>(id.c_str());
+			const auto name = profile ? profile->GetName() : (id.empty() ? "None" : "Missing profile");
+			if (!ImGui::BeginCombo("##renderProfileAsset", name.c_str())) return;
+			if (ImGui::Selectable("None", id.empty()))
+			{
+				id.clear();
+				dirty = true;
+			}
+			for (const auto& [key, asset] : pool->resources)
+			{
+				if (!asset || asset->GetType() != RESOURCE_TYPE::RENDER_PROFILE) continue;
+				if (ImGui::Selectable((asset->GetName() + "##" + key).c_str(), key == id))
+				{
+					id = key;
+					dirty = true;
+				}
+			}
+			ImGui::EndCombo();
+		}, "rendering materials full screen effects profile palette"}}},
 		{"Time", {
 			{"Game time", [this] { DrawGameTime(); }, "elapsed delta frame count pause", true},
 			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},
@@ -456,7 +484,8 @@ void WindowProjectSettings::DrawResources()
 		for (auto& [id, resource] : resources)
 		{
 			if (!resource || resource->GetAssetsFile().empty() || resource->GetType() == RESOURCE_TYPE::UNKNOWN ||
-				resource->GetType() == RESOURCE_TYPE::SCENE) continue;
+				resource->GetType() == RESOURCE_TYPE::SCENE || resource->GetType() == RESOURCE_TYPE::SCRIPT ||
+				IsEditorDocument(resource->GetType())) continue;
 			auto match = std::find(ids.begin(), ids.end(), id);
 			bool enabled = match != ids.end();
 			if (ImGui::Checkbox((resource->GetAssetsFile() + "##" + id).c_str(), &enabled))

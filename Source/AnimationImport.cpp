@@ -13,6 +13,91 @@
 
 namespace Animation
 {
+	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1)
+	{
+		const size_t count = mesh.vertices.size();
+		if (skin && skin->influences.size() != count) throw std::runtime_error("Mismatched skin weights");
+		std::vector<int> orientation(count);
+		std::vector<uint32_t> opposite(count, UINT32_MAX);
+		std::vector<float3> tangents(count, float3::zero);
+		unsigned degenerate = 0;
+		auto uv = [&](uint32_t index)
+		{
+			const auto& vertex = mesh.vertices.at(index);
+			return useUV1 ? vertex.uv1 : vertex.texCoords;
+		};
+		for (size_t face = 0; face + 2 < mesh.indices.size(); face += 3)
+		{
+			const auto a = mesh.indices[face];
+			const auto b = mesh.indices[face + 1];
+			const auto c = mesh.indices[face + 2];
+			const auto u = uv(b) - uv(a);
+			const auto v = uv(c) - uv(a);
+			const float determinant = u.x * v.y - u.y * v.x;
+			if (fabsf(determinant) < 1e-12f)
+			{
+				++degenerate;
+				continue;
+			}
+			const auto edgeU = mesh.vertices[b].position - mesh.vertices[a].position;
+			const auto edgeV = mesh.vertices[c].position - mesh.vertices[a].position;
+			const auto tangent = (edgeU * v.y - edgeV * u.y) / determinant;
+			const auto bitangent = (edgeV * u.x - edgeU * v.x) / determinant;
+			for (size_t corner = face; corner < face + 3; ++corner)
+			{
+				auto& index = mesh.indices[corner];
+				const auto& normal = mesh.vertices[index].normal;
+				int sign = normal.Cross(tangent).Dot(bitangent) < 0 ? -1 : 1;
+				if (flippedV) sign = -sign;
+				// Split a shared vertex where the texture basis changes handedness.
+				if (orientation[index] && orientation[index] != sign)
+				{
+					auto& copy = opposite[index];
+					if (copy == UINT32_MAX)
+					{
+						if (mesh.vertices.size() >= UINT32_MAX) throw std::runtime_error("Too many tangent seams");
+						copy = uint32_t(mesh.vertices.size());
+						mesh.vertices.push_back(mesh.vertices[index]);
+						if (skin) skin->influences.push_back(skin->influences[index]);
+						tangents.push_back(float3::zero);
+						orientation.push_back(sign);
+					}
+					index = copy;
+				}
+				orientation[index] = sign;
+				tangents[index] += tangent;
+			}
+		}
+		if (skin && mesh.vertices.size() > count)
+		{
+			for (auto& [name, deltas] : skin->shapes)
+			{
+				const auto original = deltas.size();
+				for (size_t i = 0; i < original; ++i)
+				{
+					auto delta = deltas[i];
+					delta.vertex = opposite.at(delta.vertex);
+					if (delta.vertex != UINT32_MAX) deltas.push_back(delta);
+				}
+			}
+		}
+		if (degenerate) LOG(LOG_TYPE::ATTENTION, "Degenerate UVs on %u triangles. Using fallback tangents.", degenerate);
+		for (size_t i = 0; i < mesh.vertices.size(); ++i)
+		{
+			auto& vertex = mesh.vertices[i];
+			auto normal = vertex.normal;
+			if (normal.LengthSq() > 1e-12f) normal.Normalize();
+			auto tangent = tangents[i] - normal * normal.Dot(tangents[i]);
+			if (tangent.LengthSq() < 1e-12f)
+			{
+				tangent = fabsf(normal.x) < .9f ? float3::unitX : float3::unitY;
+				tangent -= normal * tangent.Dot(normal);
+			}
+			tangent.Normalize();
+			vertex.tangent = float4(tangent, orientation[i] < 0 ? -1.f : 1.f);
+		}
+	}
+
 	static float3 Convert(aiVector3D v)
 	{
 		return {v.x, v.y, v.z};
@@ -74,7 +159,8 @@ namespace Animation
 			{
 				auto p = shape.mVertices ? Convert(shape.mVertices[v] - mesh.mVertices[v]) : float3::zero;
 				auto n = shape.mNormals && mesh.mNormals ? Convert(shape.mNormals[v] - mesh.mNormals[v]) : float3::zero;
-				if (p.LengthSq() || n.LengthSq()) deltas.push_back({v, p, n});
+				auto t = shape.mTangents && mesh.mTangents ? Convert(shape.mTangents[v] - mesh.mTangents[v]) : float3::zero;
+				if (p.LengthSq() || n.LengthSq() || t.LengthSq()) deltas.push_back({v, p, n, t});
 			}
 		}
 	}

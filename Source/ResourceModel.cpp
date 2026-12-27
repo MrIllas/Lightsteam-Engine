@@ -112,12 +112,15 @@ nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 	}
 
 	data.data.emplace("Model Meshes", aux);
+	if (!importedMaterials.empty()) data.data["Imported Materials"] = importedMaterials;
 
 	return data;
 }
 
 void ResourceModel::LoadUnique(nlohmann::JsonData data)
 {
+	if (data.data.contains("Imported Materials") && data.data.at("Imported Materials").is_object())
+		importedMaterials = data.data.at("Imported Materials");
 	std::vector<nlohmann::ordered_json> aux;
 
 	aux = data.data["Model Meshes"].get<nlohmann::ordered_json>();

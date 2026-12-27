@@ -9,6 +9,7 @@
 #include "Physics.h"
 #include "PhysicsCommands.h"
 #include "PlayerAPI.h"
+#include "Renderer.h"
 #include "Gizmos/Gizmos.h"
 #include "ModuleScene.h"
 #include "ModuleInput.h"
@@ -585,10 +586,11 @@ namespace Scripts
 				if (!director) throw std::runtime_error("Director required");
 				return director->Command(key, value);
 			}
-			if (op == "emit")
+			if (op == "emit" || op == "particle")
 			{
 				auto* emitter = o->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
 				if (!emitter) throw std::runtime_error("Particle Emitter required");
+				if (op == "particle") return emitter->RenderSetting(key, value);
 				emitter->Burst(value);
 				return true;
 			}
@@ -1137,7 +1139,14 @@ namespace Scripts
 	{
 		if (!gameGizmos) return;
 		bool paused = GameTime::IsPaused();
-		Gizmos::Begin(camera, {x, y}, {width, height}, hovered, true, paused);
+		auto target = camera.renderer ? camera.renderer->size : float2(width, height);
+		if (target.x <= 0 || target.y <= 0 || width <= 0 || height <= 0) return;
+		Camera presented;
+		auto area = camera.Presented(presented, int(target.x), int(target.y));
+		float2 origin(x + width * area.x / target.x, y + height * area.y / target.y);
+		float2 size(width * area.width / target.x, height * area.height / target.y);
+		hovered = hovered && ImGui::IsMouseHoveringRect({origin.x, origin.y}, {origin.x + size.x, origin.y + size.y}, false);
+		Gizmos::Begin(presented, origin, size, hovered, true, paused);
 		if (paused)
 		{
 			for (auto& command : pausedDrawings)
