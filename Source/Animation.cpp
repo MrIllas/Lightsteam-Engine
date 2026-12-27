@@ -292,10 +292,7 @@ namespace Animation
 		}
 		return rig;
 	}
-}
 
-namespace Animation
-{
 	namespace
 	{
 		template<class T>
@@ -346,4 +343,3 @@ namespace Animation
 		return removed;
 	}
 }
-

@@ -4,6 +4,7 @@
 #include "ComponentUI.h"
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
+#include "ComponentParticleEmitter.h"
 
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"

@@ -61,6 +61,11 @@
     <ClCompile Include="Main.cpp" />
     <ClCompile Include="AnimationTest.cpp" />
     <ClCompile Include="WindowAnimation.cpp" />
+    <ClCompile Include="WindowAnimationClips.cpp" />
+    <ClCompile Include="WindowAnimator.cpp" />
+    <ClCompile Include="WindowTimeline.cpp" />
+    <ClInclude Include="AnimationWidgets.h" />
+    <ClCompile Include="AnimationWidgets.cpp" />
     <ClInclude Include="AnimationImport.h" />
     <ClCompile Include="AnimationImport.cpp" />
     <ClCompile Include="GltfImport.cpp" />

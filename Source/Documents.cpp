@@ -100,8 +100,10 @@ namespace Authoring
 		{
 			csproj += "    <Compile Include=\"" + root->path + "/**/*.cs\" />\n";
 		}
-		if (files.contains("Packages/Ember/EmberController.cs"))
-			csproj += "    <Compile Include=\"Packages/Ember/EmberController.cs\" />\n";
+		if (files.contains(emberController))
+		{
+			csproj += std::string("    <Compile Include=\"") + emberController + "\" />\n";
+		}
 		csproj += R"(    <Reference Include="Lightsteam"><HintPath>.lightsteam/Lightsteam.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
@@ -165,7 +167,7 @@ EndGlobal
 				d = {path, id, disk, disk, ++revision};
 			}
 		}
-		const std::string builtin = "Packages/Ember/EmberController.cs";
+		const std::string builtin = emberController;
 		bool added = false;
 		if (fs::exists(builtin))
 		{
@@ -245,7 +247,7 @@ EndGlobal
 
 	Result Project::Edit(std::string path, uint64_t expected, std::string text)
 	{
-		if (path == "Packages/Ember/EmberController.cs") return Fail("LS403", "Engine scripts are read-only", path);
+		if (path == emberController) return Fail("LS403", "Engine scripts are read-only", path);
 		if (!Main() || !files.contains(path) || files.at(path).revision != expected) return Stale(path);
 		auto& d = files.at(path);
 		if (d.text != text)

@@ -9,62 +9,70 @@ public:
 	using Json = Animation::Json;
 	ComponentAnimator(GameObject* owner, std::string id);
 	void Init() override;
+	void UpdateGUI() override;
 	Json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
-	void UpdateGUI() override;
-	void Play(const std::string& clip, float fade, bool loop, float start = 0);
-	void Advance(float delta, bool deferPose = false);
-	void Evaluate(float interpolation = 1);
-	void Seek(float seconds);
-	void SampleTrack(const Animation::Clip& clip, float seconds, float elapsed, float fade, bool repeat, float before);
+	static void Step(GameObject* root);
+
+	void Resolve();
 	void Reset();
-	void ApplyMotion(GameObject* root, float delta);
-	void ApplyAttachments();
-	void RebuildClips();
+	void Rebuild();
 	Json ExportAsset(const std::string& extension, size_t slot = 0) const;
 	void ApplyAsset(const std::string& extension, const Json& asset, size_t slot = 0);
+
+	void Play(const std::string& clip, float fade, bool loop, float start = 0);
+	void Seek(float seconds);
+	void Advance(float delta, bool deferPose = false);
+	void Evaluate(float interpolation = 1);
+	void SampleTrack(const Animation::Clip& clip, float seconds, float elapsed, float fade, bool repeat, float before);
+	Json Command(const std::string& key, const Json& value);
+	void SetParameter(const std::string& name, float value);
 	std::string EntryClip(std::string destination) const;
 	std::string StateGroup(const std::string& clip) const;
-	void SetParameter(const std::string& name, float value);
+	void MatchMotion();
 	void UpdateDetail(bool reduced);
-	void TrackTargets(GameObject* root);
+
+	Animation::Pose LocalPose(int index) const;
+	std::vector<Animation::Pose> PoseAt(float seconds) const;
 	void KeyPose(const std::string& bone, const Animation::Pose& pose);
 	void Preview(const std::string& bone, const Animation::Pose& pose);
-	Animation::Pose LocalPose(int index) const;
+
+	void ApplyMotion(GameObject* root, float delta);
+	void ApplyAttachments();
+	void TrackTargets(GameObject* root);
 	void Ground(GameObject* root);
 	void PhysicalPose(float dt);
 	void ApplyImpact(const std::string& bone, float3 impulse, float seconds);
 	void ConfigureBodies(bool addJoints);
-	void MatchMotion();
-	std::vector<Animation::Pose> PoseAt(float seconds) const;
-	bool drawBones = false, onion = false;
-	std::string selectedBone;
-	std::map<std::string, float> bodyWeights;
-	float physicsWeight = 0, recovery = 0;
-	float updateInterval = 0, accumulated = 0;
-	bool visible = true, editBone = false;
-	float evaluationMs = 0;
-	size_t sampledBones = 0;
-	std::vector<uint8_t> boneMask;
-	std::map<std::string, float3> targets;
-	float distance = 0;
-	void Resolve();
-	void Transition();
-	void Layers(std::vector<Animation::Pose>& pose, float seconds);
-	Json Command(const std::string& key, const Json& value);
-	static void Step(GameObject* root);
 
 	Json settings;
 	std::shared_ptr<const Animation::Rig> rig;
-	std::vector<float4x4> matrices;
-	std::map<std::string, float> parameters;
-	std::map<std::string, float> morphs, overrides;
-	std::vector<Json> events;
 	std::string current;
-	float time = 0;
-	float speed = 1;
+	float time = 0, speed = 1;
 	bool loop = true, playing = false;
+	std::map<std::string, float> parameters;
+	std::vector<Json> events;
+
+	std::vector<float4x4> matrices;
+	std::map<std::string, float> morphs, overrides;
 	uint64_t generation = 0;
+	std::map<std::string, float3> targets;
+
+	std::map<std::string, float> bodyWeights;
+	float physicsWeight = 0, recovery = 0;
+
+	// Level of detail
+	bool visible = true;
+	float distance = 0;
+	float updateInterval = 0, accumulated = 0;
+	size_t sampledBones = 0;
+	std::vector<uint8_t> boneMask;
+	float evaluationMs = 0;
+
+	// Editor preview
+	bool drawBones = false, onion = false, editBone = false;
+	std::string selectedBone;
+
 private:
 	std::string loaded;
 	std::vector<Animation::Pose> local, previous, fadePose, scratch;
@@ -77,7 +85,21 @@ private:
 	bool boundaryPending = true;
 	float warpRemaining = 0;
 	float3 warpTarget = float3::zero;
+	// Project file whose animation data could not be used.
+	std::string rejected;
+	// Layers keep their own clock while the base clip loops or changes.
+	double layerTime = 0;
+	void Load();
+	void RebuildClips();
+	void SetTime(float seconds);
 	void Sample();
+	void Transition();
+	void Layers(std::vector<Animation::Pose>& pose, float seconds);
+	void ExtractMotion(const Animation::Clip& clip, int root, float from, float to);
+	bool CanThrottle() const;
+	void Update(float unscaled);
 	void Constraints(const Json& tasks);
+	void AimBone(int bone, float3 from, float3 to, float weight);
+	void SolveChain(const Json& task, int end, float3 target, float weight);
 	void Notify(float start, float end, bool reverse);
 };

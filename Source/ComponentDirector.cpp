@@ -4,6 +4,7 @@
 #include "ComponentAnimator.h"
 #include "ComponentCamera.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentTransform.h"
 #include "ComponentUI.h"
 #include "ModuleAudio.h"
@@ -11,6 +12,7 @@
 #include "ScriptRuntime.h"
 #include "GameObject.h"
 #include "GameTime.h"
+#include "Globals.h"
 #include "Material.h"
 #include "imgui.h"
 #include <algorithm>
@@ -115,6 +117,7 @@ Json ComponentDirector::Command(const std::string& key, const Json& value)
 void ComponentDirector::Sample(GameObject* root, float previous, float now, ModuleAudio* audio, int depth)
 {
 	if (depth >= 12) return;
+	Subtitles(root, now);
 	for (auto& track : settings.at("tracks"))
 	{
 		if (track.value("mute", false)) continue;
@@ -132,11 +135,7 @@ void ComponentDirector::Sample(GameObject* root, float previous, float now, Modu
 				events.push_back({{"name", track.value("name", "")}, {"time", start}, {"clip", "Timeline"},
 					{"data", track.value("data", "")}, {"phase", "time"}, {"prefab", track.value("prefab", "")}, {"target", node->uuid}});
 		}
-		if (kind == "Subtitle" && previous <= end && now > end)
-		{
-			if (auto* ui = UI::Part(node, UI_TEXT)) ui->properties["content"] = "";
-		}
-		if (now < start || (now > end && (previous >= end || kind == "Subtitle"))) continue;
+		if (now < start || (now > end && previous >= end)) continue;
 		float elapsed = std::min(now, end) - start;
 		float rate = track.value("speed", 1.f);
 		float offset = track.value("offset", 0.f);
@@ -152,10 +151,6 @@ void ComponentDirector::Sample(GameObject* root, float previous, float now, Modu
 			auto* clip = animator->rig->Find(track.value("clip", ""));
 			if (!clip) continue;
 			animator->SampleTrack(*clip, t, elapsed, track.value("fade", 0.f), track.value("loop", false), audio ? before : t);
-		}
-		else if (kind == "Subtitle")
-		{
-			if (auto* ui = UI::Part(node, UI_TEXT)) ui->properties["content"] = track.value("text", "");
 		}
 		else if (kind == "Sequence")
 		{
@@ -218,6 +213,26 @@ void ComponentDirector::Sample(GameObject* root, float previous, float now, Modu
 			else if (transform && kind == "Scale") transform->localScale = Vector(value);
 		}
 	}
+}
+
+void ComponentDirector::Subtitles(GameObject* root, float now)
+{
+	auto visit = [&](bool visible, const auto& apply)
+	{
+		for (auto& track : settings.at("tracks"))
+		{
+			if (track.value("kind", "") != "Subtitle" || track.value("mute", false)) continue;
+			const bool inside = now >= track.value("start", 0.f) && now < track.value("end", settings.value("length", 5.f));
+			if (inside != visible) continue;
+			auto id = track.value("target", "");
+			auto* node = id.empty() ? owner : Scripts::Find(root, id);
+			auto* label = node ? UI::Part(node, UI_TEXT) : nullptr;
+			if (label) apply(label->properties["content"], track.value("text", ""));
+		}
+	};
+	// Clear finished lines first. The next one may use the same label.
+	visit(false, [](Json& content, const std::string& text) { if (content == text) content = ""; });
+	visit(true, [](Json& content, const std::string& text) { content = text; });
 }
 
 void ComponentDirector::Advance(GameObject* root, ModuleAudio& audio)
@@ -287,5 +302,15 @@ void ComponentDirector::Step(GameObject* root, ModuleAudio& audio)
 		for (auto* child : node->children) recurse(recurse, child);
 	};
 	visit(visit, root);
-	for (auto& [id, world] : spawns) Scripts::SpawnEffect(id, world);
+	for (auto& [id, world] : spawns)
+	{
+		try
+		{
+			Scripts::SpawnEffect(id, world);
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ERRO, "Cannot spawn the prefab of an animation event: %s", e.what());
+		}
+	}
 }

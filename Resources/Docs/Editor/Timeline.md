@@ -13,7 +13,7 @@ drop a Hierarchy node on its row to bind it. An empty binding uses the Director'
 | Camera | Bind a screen camera for a cut. Assign two other camera nodes to blend between their transforms. |
 | Material | Key a numeric property or RGBA color on the target's material instance. |
 | Morph | Enter the target name and key weights. |
-| Subtitle | Bind a UI Text node and set the text and display range. |
+| Subtitle | Bind a UI Text node and set the text and display range. The text clears at **End**. |
 | Audio | Drop a clip to play when the cursor crosses the start. |
 | Event | Set a name, optional payload, prefab and burst count. |
 | Sequence | Bind a different Director. Disable Play on start on the nested sequence. |

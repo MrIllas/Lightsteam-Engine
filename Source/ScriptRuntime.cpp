@@ -4,6 +4,7 @@
 #include "ScriptRuntime.h"
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
+#include "ComponentParticleEmitter.h"
 #include "RuntimeObjects.h"
 #include "Physics.h"
 #include "PhysicsCommands.h"

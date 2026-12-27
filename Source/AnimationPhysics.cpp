@@ -3,6 +3,7 @@
 #include "ComponentTransform.h"
 #include "ComponentRigidbody.h"
 #include "ComponentColliders.h"
+#include "ComponentCharacterController.h"
 #include "ComponentJoints.h"
 #include "GameObject.h"
 #include "Physics.h"
@@ -61,12 +62,16 @@ void ComponentAnimator::ApplyImpact(const std::string& bone, float3 impulse, flo
 			if (!bindings.contains(object->name) || bindings.at(object->name) != bone) continue;
 			auto* body = object->GetComponent<ComponentRigidbody>(RIGIDBODY);
 			if (!body) break;
-			bodyWeights[bone] = 1;
+			// A full ragdoll stays limp. Only an animated body returns to its pose.
+			if (physicsWeight <= 0)
+			{
+				bodyWeights[bone] = 1;
+				recovery = std::max(.001f, seconds);
+			}
 			body->settings.isKinematic = false;
 			body->motion.impulse += impulse;
 			body->motion.sleeping = false;
 			body->motion.sleepChanged = true;
-			recovery = std::max(.001f, seconds);
 			Physics::Invalidate();
 			return;
 		}
@@ -167,6 +172,8 @@ void ComponentAnimator::Ground(GameObject* root)
 	if (!rig || !settings.contains("feet") || settings.at("feet").empty()) return;
 	auto* t = owner->GetComponent<ComponentTransform>(TRANSFORM);
 	if (!t) return;
+	auto* controller = owner->GetComponent<ComponentCharacterController>(CHARACTER_CONTROLLER);
+	if (controller && controller->active && !controller->grounded) return;
 	auto world = t->GetWorldMatrix().Transposed();
 	auto inverse = world;
 	if (!inverse.Inverse()) return;
@@ -195,7 +202,9 @@ void ComponentAnimator::Ground(GameObject* root)
 			auto* hit = Scripts::Find(root, hits[i].owner);
 			while (hit && hit != owner) hit = hit->parent;
 			if (hit == owner) continue;
-			auto contact = float3(hits[i].point) + float3::unitY * leg.value("offset", .04f);
+			// A lifted foot keeps its height above the ground. A planted one rests on its sole.
+			const float raised = p.y - world.TranslatePart().y;
+			auto contact = float3(hits[i].point) + float3::unitY * std::max(leg.value("offset", .04f), raised);
 			auto goal = inverse.TransformPos(contact);
 			correction = std::min(correction, weight * (contact.y - p.y));
 			auto task = leg;

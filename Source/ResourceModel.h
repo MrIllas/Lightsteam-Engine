@@ -24,5 +24,9 @@ public:
 	// For some reason this two maps require to be pointers or otherwise they leave memory leaks.
 	std::vector<ResourceMesh*> meshes;
 	std::shared_ptr<const Animation::Rig> AnimationRig();
-	std::weak_ptr<const Animation::Rig> cachedRig;
+	void ReleaseRig();
+
+private:
+	std::shared_ptr<const Animation::Rig> rig;
+	bool rigLoaded = false;
 };

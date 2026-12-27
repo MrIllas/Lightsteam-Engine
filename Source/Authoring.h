@@ -16,6 +16,9 @@ namespace Authoring
 	// Colliders and joints also name their shape, because an object can have several.
 	std::map<std::string, std::string> FindReferences(const Json& object, const std::string& type);
 
+	// Installed with the built-in character. Its source always matches the engine's copy.
+	inline constexpr char emberController[] = "Packages/Ember/EmberController.cs";
+
 	struct Document
 	{
 		std::string path, id, text, disk;

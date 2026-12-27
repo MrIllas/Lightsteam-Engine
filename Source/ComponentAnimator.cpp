@@ -6,6 +6,7 @@
 #include "ResourceModel.h"
 #include "ComponentCharacterController.h"
 #include "ComponentTransform.h"
+#include "Globals.h"
 #include "Physics.h"
 #include <algorithm>
 #include <execution>
@@ -38,11 +39,13 @@ void ComponentAnimator::Reset()
 {
 	rig.reset();
 	loaded.clear();
+	rejected.clear();
 	started = playing = false;
 	boundaryPending = true;
 	warpRemaining = accumulated = physicsWeight = recovery = 0;
 	bodyWeights.clear();
 	time = fadeTime = duration = 0;
+	layerTime = 0;
 	current.clear();
 	matrices.clear();
 	local.clear();
@@ -71,7 +74,27 @@ void ComponentAnimator::Init()
 void ComponentAnimator::Resolve()
 {
 	std::string model = settings.value("model", "");
-	if (started && loaded == model && (rig || model.empty())) return;
+	if (started && loaded == model)
+	{
+		if (rig || model.empty()) return;
+		// Try a missing or unusable model again once it has a new import.
+		auto* resource = ResourceProperties::Instance()->Find<ResourceModel>(model.c_str());
+		if (!resource || resource->GetProjectFile() == rejected) return;
+	}
+	try
+	{
+		Load();
+	}
+	catch (const std::exception& e)
+	{
+		rig.reset();
+		LOG(LOG_TYPE::ERRO, "Cannot load the animation of %s: %s", owner->name.c_str(), e.what());
+	}
+}
+
+void ComponentAnimator::Load()
+{
+	std::string model = settings.value("model", "");
 	Reset();
 	loaded = model;
 	started = true;
@@ -84,6 +107,7 @@ void ComponentAnimator::Resolve()
 	{
 		auto* resource = ResourceProperties::Instance()->Find<ResourceModel>(model.c_str());
 		if (!resource) return;
+		rejected = resource->GetProjectFile();
 		rig = resource->AnimationRig();
 	}
 	if (!rig) return;
@@ -119,12 +143,19 @@ void ComponentAnimator::Play(const std::string& clip, float fade, bool repeat, f
 	current = next->name;
 	loop = repeat;
 	playing = true;
-	Seek(start);
+	SetTime(start);
 }
 
 void ComponentAnimator::Seek(float seconds)
 {
 	if (!rig || !std::isfinite(seconds)) return;
+	layerTime = seconds;
+	SetTime(seconds);
+}
+
+void ComponentAnimator::SetTime(float seconds)
+{
+	if (!std::isfinite(seconds)) return;
 	auto* clip = rig->Find(current);
 	time = clip ? std::clamp(seconds, 0.f, clip->length) : 0;
 	boundaryPending = true;
@@ -140,7 +171,8 @@ void ComponentAnimator::SampleTrack(const Animation::Clip& clip, float seconds, 
 	playing = false;
 	loop = repeat;
 	fadeTime = std::max(elapsed, 0.f);
-	Seek(repeat ? Animation::Wrap(seconds, clip.length) : seconds);
+	layerTime = seconds;
+	SetTime(repeat ? Animation::Wrap(seconds, clip.length) : seconds);
 	ApplyAttachments();
 	if (before >= seconds || clip.length <= 0 || settings.at("events").empty()) return;
 	if (!repeat)
@@ -239,27 +271,13 @@ void ComponentAnimator::Advance(float delta, bool deferPose)
 	if (!playing || !clip || clip->length <= 0 || !std::isfinite(speed)) return;
 	if (!deferPose) previous = local;
 	float remaining = delta * std::clamp(speed, -100.f, 100.f);
+	layerTime += remaining;
 	bool reverse = remaining < 0;
 	int root = settings.at("rootMotion") == "InPlace" ? -1 : rig->Index(settings.at("root"));
 	for (int pass = 0; remaining != 0 && pass < 128; ++pass)
 	{
 		float target = std::clamp(time + remaining, 0.f, clip->length);
-		if (root >= 0)
-		{
-			rig->Sample(*clip, time, scratch);
-			auto before = scratch[root];
-			rig->Sample(*clip, target, scratch);
-			float3 step = scratch[root].position - before.position;
-			auto rotation = scratch[root].rotation * before.rotation.Conjugated();
-			for (int parent = rig->bones[root].parent; parent >= 0; parent = rig->bones[parent].parent)
-			{
-				auto& rest = rig->bones[parent].rest;
-				step = rest.Matrix().TransformDir(step);
-				rotation = rest.rotation * rotation * rest.rotation.Conjugated();
-			}
-			displacement += turn * step;
-			turn = (turn * rotation).Normalized();
-		}
+		if (root >= 0) ExtractMotion(*clip, root, time, target);
 		float from = time;
 		if (boundaryPending && !reverse && time == 0) from = -1e-6f;
 		if (boundaryPending && reverse && time == clip->length) from = std::nextafter(time, INFINITY);
@@ -287,6 +305,37 @@ void ComponentAnimator::Advance(float delta, bool deferPose)
 	if (!deferPose) Sample();
 }
 
+void ComponentAnimator::ExtractMotion(const Animation::Clip& clip, int root, float from, float to)
+{
+	std::array<Animation::Pose, 3> motion;
+	const float times[] = {0, from, to};
+	for (size_t i = 0; i < motion.size(); ++i)
+	{
+		rig->Sample(clip, times[i], scratch);
+		motion[i] = scratch[root];
+	}
+	const auto& [first, before, after] = motion;
+	float3 step = after.position - before.position;
+	Quat heading = before.rotation * first.rotation.Conjugated();
+	Quat rotation = after.rotation * before.rotation.Conjugated();
+	for (int parent = rig->bones[root].parent; parent >= 0; parent = rig->bones[parent].parent)
+	{
+		auto& rest = rig->bones[parent].rest;
+		step = rest.Matrix().TransformDir(step);
+		heading = rest.rotation * heading * rest.rotation.Conjugated();
+		rotation = rest.rotation * rotation * rest.rotation.Conjugated();
+	}
+	if (settings.at("rootMotion") == "Hybrid" && !settings.value("applyTurn", false))
+	{
+		displacement += step;
+		return;
+	}
+	// The owner already turned with the clip. Express the next step relative to that heading.
+	const Quat local = heading.Conjugated();
+	displacement += turn * (local * step);
+	turn = (turn * local * rotation * heading).Normalized();
+}
+
 void ComponentAnimator::ApplyMotion(GameObject* root, float delta)
 {
 	if (settings.at("rootMotion") == "InPlace" || delta <= 0) return;
@@ -297,7 +346,6 @@ void ComponentAnimator::ApplyMotion(GameObject* root, float delta)
 		if (!settings.value("applyX", true)) displacement.x = 0;
 		if (!settings.value("applyY", false)) displacement.y = 0;
 		if (!settings.value("applyZ", true)) displacement.z = 0;
-		if (!settings.value("applyTurn", false)) turn = Quat::identity;
 	}
 	auto world = transform->GetWorldMatrix().Transposed();
 	float3 movement = world.TransformDir(displacement);
@@ -320,8 +368,10 @@ void ComponentAnimator::ApplyMotion(GameObject* root, float delta)
 		}
 		else transform->position += movement;
 	}
-	transform->rotation = (transform->GetRotationAsQuat() * turn).ToEulerXYZ() * RADTODEG;
 	displacement = float3::zero;
+	// Keep the authored Euler angles until the clip turns.
+	if (turn.Equals(Quat::identity, 1e-5f)) return;
+	transform->rotation = (transform->GetRotationAsQuat() * turn).ToEulerXYZ() * RADTODEG;
 	turn = Quat::identity;
 }
 
@@ -353,6 +403,55 @@ void ComponentAnimator::ApplyAttachments()
 	}
 }
 
+bool ComponentAnimator::CanThrottle() const
+{
+	if (settings.at("rootMotion") != "InPlace" || !settings.at("transitions").empty() || !targets.empty()) return false;
+	for (auto field : {"bodies", "feet", "attachments", "motion"})
+	{
+		if (settings.contains(field)) return false;
+	}
+	return true;
+}
+
+void ComponentAnimator::Update(float unscaled)
+{
+	using Clock = std::chrono::steady_clock;
+	const auto begin = Clock::now();
+	const auto& world = WorldTime::Get();
+	const bool unscaledTime = settings.at("unscaled");
+	const float delta = unscaledTime ? unscaled : float(world.steps * WorldTime::fixedDeltaTime);
+	const float limit = settings.value("lodDistance", 35.f);
+	const bool reduced = limit > 0 && (!visible || distance > limit) && CanThrottle();
+	const bool changed = reduced != reducedDetail;
+	updateInterval = reduced ? 1.f / std::clamp(settings.value("lodRate", 15.f), 1.f, 60.f) : 0;
+	visible = false;
+	UpdateDetail(reduced);
+	if (reduced || changed)
+	{
+		accumulated += delta;
+		// Event times follow simulation ticks even on frames without a new visual pose.
+		Advance(delta, true);
+		if (changed || accumulated + 1e-6f >= updateInterval)
+		{
+			accumulated = 0;
+			Sample();
+			previous.clear();
+			Evaluate();
+		}
+	}
+	else if (unscaledTime)
+	{
+		Advance(unscaled);
+		Evaluate();
+	}
+	else
+	{
+		for (int i = 0; i < world.steps; ++i) Advance(float(WorldTime::fixedDeltaTime));
+		Evaluate(float(world.interpolation));
+	}
+	evaluationMs = std::chrono::duration<float, std::milli>(Clock::now() - begin).count();
+}
+
 void ComponentAnimator::Step(GameObject* root)
 {
 	std::vector<ComponentAnimator*> animators;
@@ -372,54 +471,13 @@ void ComponentAnimator::Step(GameObject* root)
 		for (auto* child : node->children) recurse(recurse, child);
 	};
 	collect(collect, root);
-	auto& world = WorldTime::Get();
 	const float unscaled = GameTime::GetDeltaTime();
 	std::vector<std::exception_ptr> errors(animators.size());
 	auto animate = [&](ComponentAnimator*& animator)
 	{
 		try
 		{
-			using Clock = std::chrono::steady_clock;
-			const auto begin = Clock::now();
-			bool unscaledTime = animator->settings.at("unscaled");
-			float delta = unscaledTime ? unscaled : float(world.steps * WorldTime::fixedDeltaTime);
-			float limit = animator->settings.value("lodDistance", 35.f);
-			bool throttle = limit > 0 && animator->settings.at("rootMotion") == "InPlace" &&
-				animator->settings.at("transitions").empty() && animator->targets.empty() &&
-				!animator->settings.contains("bodies") && !animator->settings.contains("feet") &&
-				!animator->settings.contains("attachments") && !animator->settings.contains("motion");
-			float rate = animator->settings.value("lodRate", 15.f);
-			animator->updateInterval = throttle && (!animator->visible || animator->distance > limit) ?
-				1.f / std::clamp(rate, 1.f, 60.f) : 0;
-			animator->visible = false;
-			bool reduced = animator->updateInterval > 0;
-			bool changed = reduced != animator->reducedDetail;
-			animator->UpdateDetail(reduced);
-			if (reduced || changed)
-			{
-				animator->accumulated += delta;
-				bool skip = !changed && animator->accumulated + 1e-6f < animator->updateInterval;
-				// Event times follow simulation ticks even on frames without a new visual pose.
-				animator->Advance(delta, true);
-				if (!skip)
-				{
-					animator->accumulated = 0;
-					animator->Sample();
-					animator->previous.clear();
-					animator->Evaluate();
-				}
-			}
-			else if (unscaledTime)
-			{
-				animator->Advance(unscaled);
-				animator->Evaluate();
-			}
-			else
-			{
-				for (int i = 0; i < world.steps; ++i) animator->Advance(float(WorldTime::fixedDeltaTime));
-				animator->Evaluate(float(world.interpolation));
-			}
-			animator->evaluationMs = std::chrono::duration<float, std::milli>(Clock::now() - begin).count();
+			animator->Update(unscaled);
 		}
 		catch (...)
 		{
@@ -428,10 +486,13 @@ void ComponentAnimator::Step(GameObject* root)
 	};
 	if (animators.size() >= 16) std::for_each(std::execution::par, animators.begin(), animators.end(), animate);
 	else std::for_each(animators.begin(), animators.end(), animate);
-	for (auto& error : errors) if (error) std::rethrow_exception(error);
+	for (auto& error : errors)
+	{
+		if (error) std::rethrow_exception(error);
+	}
+	const float simulated = float(WorldTime::Get().steps * WorldTime::fixedDeltaTime);
 	for (auto* animator : animators)
 	{
-		float simulated = float(world.steps * WorldTime::fixedDeltaTime);
 		animator->ApplyMotion(root, animator->settings.at("unscaled") ? unscaled : simulated);
 		animator->Ground(root);
 		animator->PhysicalPose(simulated);

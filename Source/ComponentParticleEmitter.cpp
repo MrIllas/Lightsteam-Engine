@@ -1,4 +1,4 @@
-#include "ComponentDirector.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
 #include "Camera.h"

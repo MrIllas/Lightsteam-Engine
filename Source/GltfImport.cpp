@@ -2,6 +2,7 @@
 #include "GameConfig.h"
 #include "ProjectCatalog.h"
 #include <algorithm>
+#include <charconv>
 #include <set>
 #include <filesystem>
 #include <stdexcept>
@@ -26,11 +27,30 @@ namespace Animation
 			return value;
 		}
 
+		std::string UnescapeUri(const std::string& uri)
+		{
+			std::string result;
+			for (size_t i = 0; i < uri.size(); ++i)
+			{
+				if (uri[i] != '%')
+				{
+					result.push_back(uri[i]);
+					continue;
+				}
+				unsigned value = 0;
+				const char* digits = uri.data() + i + 1;
+				Require(i + 2 < uri.size() && std::from_chars(digits, digits + 2, value, 16).ptr == digits + 2);
+				result.push_back(char(value));
+				i += 2;
+			}
+			return result;
+		}
+
 		std::string ReadData(const fs::path& directory, const std::string& uri)
 		{
 			if (!uri.starts_with("data:"))
 			{
-				auto file = fs::weakly_canonical(directory / Projects::FromUtf8(uri));
+				auto file = fs::weakly_canonical(directory / Projects::FromUtf8(UnescapeUri(uri)));
 				auto relative = file.lexically_relative(fs::weakly_canonical(directory));
 				Require(!relative.empty() && *relative.begin() != "..");
 				return GameFiles::Read(file);
@@ -168,6 +188,16 @@ namespace Animation
 				return {bytes, count, stride, width, size, type, a.value("normalized", false)};
 			}
 
+			// Compressed or quantized geometry would load as an empty mesh. Material extensions only change its look.
+			void CheckExtensions() const
+			{
+				for (const std::string name : data.value("extensionsRequired", std::vector<std::string>{}))
+				{
+					if (name.starts_with("KHR_materials_") || name == "KHR_texture_transform" || name == "KHR_lights_punctual") continue;
+					throw std::runtime_error("Export the glTF file without " + name);
+				}
+			}
+
 			void Load(const std::string& path)
 			{
 				directory = fs::absolute(Projects::FromUtf8(path)).parent_path();
@@ -189,6 +219,7 @@ namespace Animation
 				}
 				else data = Json::parse(bytes);
 				Require(data.at("asset").at("version") == "2.0");
+				CheckExtensions();
 				for (auto& b : data.at("buffers"))
 				{
 					buffers.push_back(b.contains("uri") ? ReadData(directory, b.at("uri")) : std::move(bin));
@@ -387,7 +418,10 @@ namespace Animation
 				for (auto& channel : animation.at("channels"))
 				{
 					auto& target = channel.at("target");
+					// Extensions animate other properties and leave out the node.
+					if (!target.contains("node")) continue;
 					int node = target.at("node");
+					std::map<std::string, std::vector<Key<float>>> shapes;
 					auto& sampler = animation.at("samplers").at(channel.at("sampler").get<size_t>());
 					auto times = Access(sampler.at("input")), output = Access(sampler.at("output"));
 					auto interpolation = sampler.value("interpolation", "LINEAR");
@@ -442,9 +476,11 @@ namespace Animation
 							auto& mesh = data.at("meshes").at(data.at("nodes").at(node).at("mesh").get<size_t>());
 							size_t count = output.count / (times.count * factor);
 							for (size_t j = 0; j < count; ++j)
-								add(clip.shapes[Target(mesh, j)], output.Get(v * count + j), count, j);
+								add(shapes[Target(mesh, j)], output.Get(v * count + j), count, j);
 						}
 					}
+					// Separate face meshes share expressions by name. Keep the first curve.
+					clip.shapes.merge(shapes);
 				}
 			}
 		};

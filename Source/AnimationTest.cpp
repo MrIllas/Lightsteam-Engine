@@ -14,6 +14,7 @@
 #include "Application.h"
 #include "ComponentColliders.h"
 #include "ComponentRigidbody.h"
+#include "ComponentUI.h"
 #include "Physics.h"
 #include "AnimationValidation.h"
 #include "EmberPlayChecks.h"
@@ -169,6 +170,170 @@ namespace
 		std::puts("Animation ground contact, sole alignment, pelvis adjustment and weighted aim passed");
 	}
 
+	std::shared_ptr<Animation::Rig> LineRig(float seconds)
+	{
+		auto rig = std::make_shared<Animation::Rig>();
+		rig->bones = {{"Root", -1}, {"Hand", 0}};
+		Animation::Track track;
+		track.positions = {{0, float3::zero}, {seconds, float3::unitX * seconds}};
+		rig->clips.push_back({"Line", seconds, {track}});
+		return rig;
+	}
+
+	ComponentAnimator* TestAnimator(GameObject& node, std::shared_ptr<Animation::Rig> rig)
+	{
+		auto* animator = static_cast<ComponentAnimator*>(node.CreateComponent(ANIMATOR));
+		animator->rig = std::move(rig);
+		animator->current = animator->rig->clips.empty() ? "" : animator->rig->clips.front().name;
+		animator->playing = true;
+		return animator;
+	}
+
+	void TestTurningMotion()
+	{
+		GameObject node("Turning character");
+		auto rig = std::make_shared<Animation::Rig>();
+		rig->bones = {{"Root", -1}};
+		Animation::Track track;
+		for (int i = 0; i <= 64; ++i)
+		{
+			float time = i / 64.f, angle = time * 90 * DEGTORAD;
+			track.positions.push_back({time, float3(1 - cosf(angle), 0, sinf(angle))});
+			track.rotations.push_back({time, Quat::RotateY(angle)});
+		}
+		rig->clips.push_back({"Arc", 1, {track}});
+		auto* animator = TestAnimator(node, rig);
+		animator->settings["rootMotion"] = "Apply";
+		animator->loop = false;
+		animator->Seek(0);
+		for (int i = 0; i < 64; ++i)
+		{
+			animator->Advance(1 / 64.f);
+			animator->ApplyMotion(&node, 1 / 64.f);
+		}
+		auto* transform = node.GetComponent<ComponentTransform>(TRANSFORM);
+		CheckAnimation(transform->position.Distance(float3(1, 0, 1)) < .01f, "Turning root motion left the authored path");
+		CheckAnimation((transform->GetRotationAsQuat() * float3::unitZ).Distance(float3::unitX) < .01f, "Turning root motion lost its heading");
+		std::puts("Animation root motion follows a curved path");
+	}
+
+	void TestClocks()
+	{
+		GameObject node("Clocks");
+		auto rig = LineRig(1);
+		Animation::Track wave;
+		wave.bone = 1;
+		wave.positions = {{0, float3::zero}, {2, float3::unitY * 2}};
+		rig->clips.push_back({"Wave", 2, {wave}});
+		auto* animator = TestAnimator(node, rig);
+		animator->settings["layers"] = {{{"clip", "Wave"}, {"mask", {{"Hand", 1.f}}}}};
+		animator->Seek(0);
+		for (int i = 0; i < 6; ++i) animator->Advance(.25f);
+		CheckAnimation(fabsf(animator->LocalPose(1).position.y - 1.5f) < .001f, "Layer restarted with the base clip");
+		animator->settings["layers"] = Animation::Json::array();
+		animator->settings["states"] = {{{"clip", "Line"}, {"points", {{{"clip", "Line"}}}}}};
+		animator->loop = false;
+		animator->Seek(1);
+		CheckAnimation(fabsf(animator->LocalPose(0).position.x - 1) < .001f, "Blend tree jumped to its first frame at the end");
+		std::puts("Animation layer clock and final blend tree frame passed");
+	}
+
+	void TestLiftedFoot()
+	{
+		GameObject scene("Flat floor");
+		auto* floor = new GameObject("Floor");
+		scene.AddChildren(floor);
+		floor->GetComponent<ComponentTransform>(TRANSFORM)->position.y = -.5f;
+		ComponentColliders::Add(floor, "BoxCollider").size = {8, 1, 8};
+		auto* actor = new GameObject("Walker");
+		scene.AddChildren(actor);
+		auto rig = std::make_shared<Animation::Rig>();
+		rig->bones = {{"Hips", -1}, {"Knee", 0}, {"Sole", 1}};
+		rig->bones[0].rest.position = float3::unitY;
+		rig->bones[1].rest.position = float3(0, -.4f, .05f);
+		rig->bones[2].rest.position = float3(0, -.4f, -.05f);
+		auto* animator = TestAnimator(*actor, rig);
+		animator->settings["feet"] = {{{"bone", "Sole"}, {"pole", {0, 0, 1}}}};
+		animator->Seek(0);
+		animator->Ground(&scene);
+		CheckAnimation(fabsf(animator->matrices[2].TranslatePart().y - .2f) < .002f &&
+			fabsf(animator->matrices[0].TranslatePart().y - 1) < .002f, "A lifted foot was pulled to the floor");
+		actor->CreateComponent(CHARACTER_CONTROLLER);
+		actor->GetComponent<ComponentTransform>(TRANSFORM)->position.y = .1f;
+		animator->Seek(0);
+		animator->Ground(&scene);
+		CheckAnimation(fabsf(animator->matrices[0].TranslatePart().y - 1) < .002f, "A jumping character was pulled to the floor");
+		Physics::Clear();
+		std::puts("Animation lifted and airborne feet passed");
+	}
+
+	void TestRagdollImpact()
+	{
+		GameObject node("Ragdoll");
+		auto* animator = TestAnimator(node, LineRig(1));
+		auto* body = new GameObject("Bone Hand");
+		node.AddChildren(body);
+		body->CreateComponent(RIGIDBODY);
+		animator->settings["bodies"] = {{"Bone Hand", "Hand"}};
+		animator->Seek(0);
+		animator->physicsWeight = 1;
+		animator->ApplyImpact("Hand", float3::unitY, .1f);
+		animator->PhysicalPose(.2f);
+		CheckAnimation(animator->physicsWeight == 1, "An impact made a full ragdoll stand up");
+		Physics::Clear();
+		std::puts("Animation impact on a full ragdoll passed");
+	}
+
+	void TestSubtitles()
+	{
+		GameObject scene("Subtitles");
+		auto* label = new GameObject("Label");
+		scene.AddChildren(label);
+		auto& content = static_cast<ComponentUI*>(label->CreateComponent(UI_TEXT))->properties["content"];
+		content = "Authored";
+		ComponentDirector director(&scene, "test");
+		// The later line comes first in the list.
+		director.settings["tracks"] = {
+			{{"kind", "Subtitle"}, {"target", label->uuid}, {"text", "Second"}, {"start", 2}, {"end", 5}},
+			{{"kind", "Subtitle"}, {"target", label->uuid}, {"text", "First"}, {"start", 1}, {"end", 2}}};
+		director.Sample(&scene, 0, .5f, nullptr);
+		CheckAnimation(content == "Authored", "Subtitle changed the text before its start");
+		director.Sample(&scene, .9f, 1.1f, nullptr);
+		CheckAnimation(content == "First", "First subtitle missing");
+		director.Sample(&scene, 1.9f, 2.1f, nullptr);
+		CheckAnimation(content == "Second", "Second subtitle missing");
+		director.Sample(&scene, 4.9f, 5, nullptr);
+		CheckAnimation(content == "", "Subtitle stayed after the sequence ended");
+		director.Sample(&scene, 1.5f, 1.5f, nullptr);
+		director.Sample(&scene, .5f, .5f, nullptr);
+		CheckAnimation(content == "", "Subtitle stayed after a seek");
+		std::puts("Timeline subtitle ranges passed");
+	}
+
+	void TestMissingData(ModuleAudio& audio)
+	{
+		GameObject scene("Missing data");
+		auto* node = new GameObject("Animator");
+		scene.AddChildren(node);
+		auto* animator = static_cast<ComponentAnimator*>(node->CreateComponent(ANIMATOR));
+		auto take = LineRig(1);
+		take->bones.front().name = "Unknown";
+		Animation::Rig skeleton;
+		skeleton.bones = {{"Spine", -1}};
+		animator->settings["skeleton"] = skeleton.Write();
+		animator->settings["takes"] = {{"Line", take->Write()}};
+		animator->Resolve();
+		CheckAnimation(!animator->rig, "Mismatched take produced a rig");
+		auto generation = animator->generation;
+		animator->Resolve();
+		CheckAnimation(animator->generation == generation, "A broken rig loads again every frame");
+		auto* director = static_cast<ComponentDirector*>(node->CreateComponent(DIRECTOR));
+		director->events.push_back({{"phase", "time"}, {"prefab", "deleted"}});
+		ComponentDirector::Step(&scene, audio);
+		CheckAnimation(director->events.empty(), "Event with a deleted prefab stayed queued");
+		std::puts("Animation missing bones and deleted event prefab passed");
+	}
+
 	void TestAnimationFiles()
 	{
 		GameFiles::Write("Motion.dae", R"(<?xml version="1.0" encoding="utf-8"?>
@@ -233,6 +398,34 @@ namespace
 		auto motion = Animation::ReadGltf("Motion.gltf");
 		if (!motion.parts.empty() || !motion.rig.Find("Greeting")) throw std::runtime_error("Missing animation-only take");
 		std::puts("Animation multi-file glTF morphs and animation-only import passed");
+	}
+
+	void TestGltfExports()
+	{
+		auto data = Animation::Json::parse(GameFiles::Read("Channel.gltf"));
+		std::filesystem::copy_file("Channel.bin", "My Channel.bin");
+		data["buffers"][0]["uri"] = "My%20Channel.bin";
+		// Exporters give the face, teeth and brows a channel each for the same expression.
+		data["nodes"].push_back({{"mesh", 0}, {"name", "Teeth"}});
+		auto& channels = data["animations"][0]["channels"];
+		channels.push_back({{"sampler", 1}, {"target", {{"node", 1}, {"path", "weights"}}}});
+		channels.push_back({{"sampler", 0}, {"target", {{"path", "pointer"}}}});
+		GameFiles::Write("Shared.gltf", data.dump());
+		auto rig = Animation::Rig::Read(Animation::ReadGltf("Shared.gltf").rig.Write());
+		CheckAnimation(rig.skins.size() == 2 && rig.clips.at(0).shapes.at("Smile").size() == 2, "Shared expression was imported twice");
+		data["extensionsRequired"] = {"KHR_draco_mesh_compression"};
+		GameFiles::Write("Compressed.gltf", data.dump());
+		bool rejected = false;
+		try
+		{
+			Animation::ReadGltf("Compressed.gltf");
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		CheckAnimation(rejected, "Compressed glTF imported as an empty mesh");
+		std::puts("Animation glTF shared expressions, escaped paths and compression check passed");
 	}
 
 	void Benchmark(const Animation::Rig& rig)
@@ -351,6 +544,13 @@ void TestAnimatedCharacter(Application& app, int frame)
 		TestGrounding();
 		TestAnimationFiles();
 		TestGltfChannels();
+		TestGltfExports();
+		TestTurningMotion();
+		TestClocks();
+		TestLiftedFoot();
+		TestRagdollImpact();
+		TestSubtitles();
+		TestMissingData(*app.audio);
 		GameFiles::Write("Assets/AnimationProbe.cs", R"(using Lightsteam;
 public sealed class AnimationProbe : Behaviour
 {

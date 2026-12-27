@@ -155,16 +155,19 @@ namespace Animation
 				{
 					auto& mesh = *scene.mMeshes[m];
 					if (channel.mName != mesh.mName && rig.bones[rig.skins[m].node].name != channel.mName.C_Str()) continue;
+					std::map<std::string, std::vector<Key<float>>> shapes;
 					for (unsigned k = 0; k < channel.mNumKeys; ++k)
 					{
 						auto& key = channel.mKeys[k];
 						for (unsigned v = 0; v < key.mNumValuesAndWeights; ++v)
 						{
 							if (key.mValues[v] >= mesh.mNumAnimMeshes) throw std::runtime_error("Invalid morph key");
-							auto& keys = clip.shapes[ShapeName(mesh, key.mValues[v])];
+							auto& keys = shapes[ShapeName(mesh, key.mValues[v])];
 							keys.push_back({float(key.mTime * seconds), float(key.mWeights[v])});
 						}
 					}
+					// Meshes split by material share their shapes. Keep the first curve.
+					clip.shapes.merge(shapes);
 				}
 			}
 			rig.clips.push_back(std::move(clip));
@@ -212,7 +215,7 @@ void Animation::ReimportClips(ResourceModel& model)
 	Rig::Read(result);
 	data["Animation"] = std::move(result);
 	GameFiles::Replace(cache, data.dump());
-	model.cachedRig.reset();
+	model.ReleaseRig();
 	auto id = model.GetUUID();
 	auto refresh = [&](auto& recurse, GameObject* node) -> void
 	{

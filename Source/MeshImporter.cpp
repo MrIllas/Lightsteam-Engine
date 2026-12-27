@@ -171,6 +171,7 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 
 		ProjectManager::SaveJSON(savePath, data.data.dump(4));
 		resource->SetProjectFile(savePath);
+		resource->ReleaseRig();
 	}
 
 
@@ -218,7 +219,7 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	auto path = std::string(PROJECT_MODELS) + "/" + LS_UUID::Generate() + ".mdl";
 	ProjectManager::SaveJSON(path, data.dump());
 	resource->SetProjectFile(path);
-	resource->cachedRig.reset();
+	resource->ReleaseRig();
 	root.reset();
 	resource->CleanMeshRendererMap();
 }

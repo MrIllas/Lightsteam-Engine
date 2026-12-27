@@ -6,12 +6,17 @@
 
 std::shared_ptr<const Animation::Rig> ResourceModel::AnimationRig()
 {
-	if (auto rig = cachedRig.lock()) return rig;
+	if (rigLoaded) return rig;
 	auto model = nlohmann::ordered_json::parse(GameFiles::Load(GetProjectFile()));
-	if (!model.contains("Animation")) return {};
-	auto rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
-	cachedRig = rig;
+	if (model.contains("Animation")) rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
+	rigLoaded = true;
 	return rig;
+}
+
+void ResourceModel::ReleaseRig()
+{
+	rig.reset();
+	rigLoaded = false;
 }
 
 ResourceModel::ResourceModel(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MODEL)

@@ -32,6 +32,9 @@ whole number. Float keeps fractional values.
    with a stop condition. The child's default exit passes control to its parent,
    which returns to Idle.
 
+An entry must lead to a clip. The window restores the previous machines if a change
+leaves an entry that is missing or points back to itself.
+
 ## Blend trees and layers
 
 For a 1D tree, use an X parameter such as Speed. Add samples for Idle at 0 and
@@ -40,7 +43,9 @@ coordinates. Synchronize cyclic motions to share a normalized phase.
 
 Layers blend in list order. Use a bone mask to limit a layer to part of the body.
 An additive layer applies its difference from the rest pose. A weight parameter
-lets scripts control the amount.
+lets scripts control the amount. A layer keeps its own clock when the state below it
+loops or changes. A layer with blend samples follows that state's phase while
+**Synchronize** is on.
 
 ## Retargeting
 
@@ -75,8 +80,9 @@ physics require full updates.
 
 For each grounded foot, set **Sole height** to the offset from the contact point
 to its bone in metres. **Weight** blends the foot correction. Pick **Pelvis** to
-let the body lower when a leg would otherwise fall short. **Ground probe** controls
-the distance checked above and below each foot.
+let the body lower when a leg would otherwise fall short. A foot the clip lifts
+keeps its height above the ground. Placement pauses while a CharacterController is
+in the air. **Ground probe** controls the distance checked above and below each foot.
 
 For a travelling clip in InPlace mode, enable **Remove horizontal travel and turn**.
 For a moving hand, head or eye target, drag a Hierarchy node onto **Track scene node**

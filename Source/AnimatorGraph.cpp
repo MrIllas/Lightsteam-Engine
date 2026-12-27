@@ -33,9 +33,17 @@ namespace
 		return std::clamp(layer.value("weight", 1.f), 0.f, 1.f);
 	}
 
-	void BlendTree(const Animation::Rig& rig, const Json& tree, const std::map<std::string, float>& values,
-		float seconds, std::vector<Animation::Pose>& output, const std::vector<uint8_t>& mask)
+	// Phase is the normalized time of the base clip. Synchronized samples share it.
+	struct TreeClock
 	{
+		float phase, seconds;
+		bool repeat;
+	};
+
+	void BlendTree(const Animation::Rig& rig, const Json& tree, const std::map<std::string, float>& values,
+		const TreeClock& clock, std::vector<Animation::Pose>& output, const std::vector<uint8_t>& mask)
+	{
+		const bool sync = tree.value("sync", true);
 		float x = Parameter(values, tree.value("x", ""));
 		float y = Parameter(values, tree.value("y", ""));
 		auto& points = tree.at("points");
@@ -56,8 +64,10 @@ namespace
 				weight = std::min(weight, influence);
 			}
 			if (weight <= 0) continue;
-			float phase = tree.value("sync", true) ? seconds * clip->length : seconds;
-			rig.Sample(*clip, Animation::Wrap(phase, clip->length), sample, mask);
+			float time = clock.seconds;
+			if (sync) time = clock.phase * clip->length;
+			else if (clock.repeat) time = Animation::Wrap(time, clip->length);
+			rig.Sample(*clip, time, sample, mask);
 			total += weight;
 			for (size_t i = 0; i < output.size(); ++i) output[i].Blend(sample[i], weight / total);
 		}
@@ -151,16 +161,18 @@ void ComponentAnimator::Layers(std::vector<Animation::Pose>& pose, float seconds
 	for (auto& state : settings.at("states"))
 	{
 		if (state.value("clip", "") == current && state.contains("points"))
-			BlendTree(*rig, state, parameters, state.value("sync", true) ? phase : seconds, pose, boneMask);
+			BlendTree(*rig, state, parameters, {phase, seconds, loop}, pose, boneMask);
 	}
 	for (auto& layer : settings.at("layers"))
 	{
 		float weight = Weight(layer, parameters);
 		auto* clip = rig->Find(layer.value("clip", ""));
 		if (!clip || weight == 0) continue;
-		float localTime = layer.value("sync", false) ? phase * clip->length : Animation::Wrap(seconds, clip->length);
+		float localTime = phase * clip->length;
+		if (!layer.value("sync", false)) localTime = float(std::fmod(layerTime, double(std::max(clip->length, .001f))));
+		if (localTime < 0) localTime += clip->length;
 		rig->Sample(*clip, localTime, scratch, boneMask);
-		if (layer.contains("points")) BlendTree(*rig, layer, parameters, layer.value("sync", true) ? phase : seconds, scratch, boneMask);
+		if (layer.contains("points")) BlendTree(*rig, layer, parameters, {phase, float(layerTime), true}, scratch, boneMask);
 		bool additive = layer.value("additive", false);
 		for (size_t i = 0; i < pose.size(); ++i)
 		{
@@ -176,6 +188,46 @@ void ComponentAnimator::Layers(std::vector<Animation::Pose>& pose, float seconds
 				target.scale += pose[i].scale - b.rest.scale;
 			}
 			pose[i].Blend(target, std::min(1.f, amount));
+		}
+	}
+}
+
+namespace
+{
+	void SolveTwoBone(std::vector<float3>& positions, const std::vector<float>& lengths, float3 target, float3 pole)
+	{
+		const float3 anchor = positions[0];
+		const float a = lengths[0], b = lengths[1];
+		float3 axis = target - anchor;
+		float distance = axis.Length();
+		axis = distance > 1e-6f ? axis / distance : float3::unitY;
+		distance = std::clamp(distance, std::max(1e-6f, fabsf(a - b)), a + b);
+		float3 bend = pole - anchor;
+		bend -= axis * axis.Dot(bend);
+		if (bend.LengthSq() < 1e-10f)
+			bend = axis.Cross(fabsf(axis.x) < .85f ? float3::unitX : float3::unitZ);
+		float along = (a * a + distance * distance - b * b) / (2 * distance);
+		float height = sqrtf(std::max(0.f, a * a - along * along));
+		positions[1] = anchor + axis * along + bend.Normalized() * height;
+		positions[2] = anchor + axis * distance;
+	}
+
+	void SolveFabrik(std::vector<float3>& positions, const std::vector<float>& lengths, float3 target)
+	{
+		auto reach = [](float3 from, float3 to, float distance)
+		{
+			float3 direction = to - from;
+			if (direction.LengthSq() < 1e-10f) direction = float3::unitY;
+			return from + direction.Normalized() * distance;
+		};
+		const float3 anchor = positions.front();
+		for (int iteration = 0; iteration < 16; ++iteration)
+		{
+			positions.back() = target;
+			for (size_t i = lengths.size(); i > 0; --i) positions[i - 1] = reach(positions[i], positions[i - 1], lengths[i - 1]);
+			positions.front() = anchor;
+			for (size_t i = 0; i < lengths.size(); ++i) positions[i + 1] = reach(positions[i], positions[i + 1], lengths[i]);
+			if (positions.back().DistanceSq(target) < 1e-8f) break;
 		}
 	}
 }
@@ -196,80 +248,55 @@ void ComponentAnimator::Constraints(const Json& tasks)
 			target = it->second;
 		}
 		auto kind = task.value("kind", "IK");
-		auto aim = [&](int bone, float3 from, float3 to)
-		{
-			if (from.LengthSq() < 1e-10f || to.LengthSq() < 1e-10f) return;
-			Quat delta = Quat::RotateFromTo(from.Normalized(), to.Normalized());
-			int parent = rig->bones[bone].parent;
-			Quat basis = Quat::identity;
-			for (int i = parent; i >= 0; i = rig->bones[i].parent) basis = scratch[i].rotation * basis;
-			auto& q = scratch[bone].rotation;
-			q = q.Slerp(basis.Conjugated() * delta * basis * q, weight).Normalized();
-			rig->Matrices(scratch, matrices);
-		};
 		if (kind == "Aim" || kind == "LookAt")
+			AimBone(end, matrices[end].TransformDir(float3::unitZ), target - matrices[end].TranslatePart(), weight);
+		else SolveChain(task, end, target, weight);
+	}
+}
+
+void ComponentAnimator::AimBone(int bone, float3 from, float3 to, float weight)
+{
+	if (from.LengthSq() < 1e-10f || to.LengthSq() < 1e-10f) return;
+	Quat delta = Quat::RotateFromTo(from.Normalized(), to.Normalized());
+	Quat basis = Quat::identity;
+	for (int i = rig->bones[bone].parent; i >= 0; i = rig->bones[i].parent) basis = scratch[i].rotation * basis;
+	auto& rotation = scratch[bone].rotation;
+	rotation = rotation.Slerp(basis.Conjugated() * delta * basis * rotation, weight).Normalized();
+	rig->Matrices(scratch, matrices);
+}
+
+void ComponentAnimator::SolveChain(const Json& task, int end, float3 target, float weight)
+{
+	const bool twoBone = task.value("kind", "IK") == "TwoBone";
+	const int count = twoBone ? 2 : std::clamp(task.value("length", 2), 1, 64);
+	std::vector<int> chain;
+	for (int i = end; i >= 0 && int(chain.size()) <= count; i = rig->bones[i].parent) chain.push_back(i);
+	if (chain.size() < 2) return;
+	std::ranges::reverse(chain);
+	std::vector<float3> positions;
+	std::vector<float> lengths;
+	for (int bone : chain)
+	{
+		auto position = matrices[bone].TranslatePart();
+		if (!positions.empty()) lengths.push_back(position.Distance(positions.back()));
+		positions.push_back(position);
+	}
+	if (positions.size() == 3 && (twoBone || task.contains("pole")))
+	{
+		if (lengths[0] < 1e-6f || lengths[1] < 1e-6f) return;
+		float3 pole = positions[1];
+		if (task.contains("pole"))
 		{
-			aim(end, matrices[end].TransformDir(float3::unitZ), target - matrices[end].TranslatePart());
-			continue;
+			auto& point = task.at("pole");
+			pole = float3(point.at(0), point.at(1), point.at(2));
 		}
-		std::vector<int> chain;
-		int count = kind == "TwoBone" ? 2 : std::clamp(task.value("length", 2), 1, 64);
-		for (int i = end; i >= 0 && int(chain.size()) <= count; i = rig->bones[i].parent) chain.push_back(i);
-		if (chain.size() < 2) continue;
-		std::ranges::reverse(chain);
-		std::vector<float3> positions;
-		std::vector<float> lengths;
-		for (int bone : chain)
-		{
-			auto v = matrices[bone].TranslatePart();
-			if (!positions.empty()) lengths.push_back(v.Distance(positions.back()));
-			positions.push_back(v);
-		}
-		auto anchor = positions.front();
-		auto reach = [](float3 a, float3 b, float distance)
-		{
-			float3 direction = b - a;
-			if (direction.LengthSq() < 1e-10f) direction = float3::unitY;
-			return a + direction.Normalized() * distance;
-		};
-		bool analytic = positions.size() == 3 && (kind == "TwoBone" || task.contains("pole"));
-		if (analytic)
-		{
-			float3 axis = target - anchor;
-			float distance = axis.Length();
-			float a = lengths[0], b = lengths[1];
-			if (a < 1e-6f || b < 1e-6f) continue;
-			axis = distance > 1e-6f ? axis / distance : float3::unitY;
-			distance = std::clamp(distance, std::max(1e-6f, fabsf(a - b)), a + b);
-			float3 pole = positions[1];
-			if (task.contains("pole"))
-			{
-				auto& point = task.at("pole");
-				pole = float3(point.at(0), point.at(1), point.at(2));
-			}
-			auto bend = pole - anchor;
-			bend -= axis * axis.Dot(bend);
-			if (bend.LengthSq() < 1e-10f)
-				bend = axis.Cross(fabsf(axis.x) < .85f ? float3::unitX : float3::unitZ);
-			float along = (a * a + distance * distance - b * b) / (2 * distance);
-			float height = sqrtf(std::max(0.f, a * a - along * along));
-			positions[1] = anchor + axis * along + bend.Normalized() * height;
-			positions[2] = anchor + axis * distance;
-		}
-		for (int iteration = 0; !analytic && iteration < 16; ++iteration)
-		{
-			positions.back() = target;
-			for (size_t i = lengths.size(); i > 0; --i) positions[i - 1] = reach(positions[i], positions[i - 1], lengths[i - 1]);
-			positions.front() = anchor;
-			for (size_t i = 0; i < lengths.size(); ++i) positions[i + 1] = reach(positions[i], positions[i + 1], lengths[i]);
-			if (positions.back().DistanceSq(target) < 1e-8f) break;
-		}
-		for (size_t i = 0; i < lengths.size(); ++i)
-		{
-			int bone = chain[i];
-			auto start = matrices[bone].TranslatePart();
-			aim(bone, matrices[chain[i + 1]].TranslatePart() - start, positions[i + 1] - start);
-		}
+		SolveTwoBone(positions, lengths, target, pole);
+	}
+	else SolveFabrik(positions, lengths, target);
+	for (size_t i = 0; i < lengths.size(); ++i)
+	{
+		auto start = matrices[chain[i]].TranslatePart();
+		AimBone(chain[i], matrices[chain[i + 1]].TranslatePart() - start, positions[i + 1] - start, weight);
 	}
 }
 

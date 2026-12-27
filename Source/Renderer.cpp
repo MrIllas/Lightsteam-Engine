@@ -7,7 +7,7 @@
 #include "ComponentMeshRenderer.h"
 #include "ComponentAnimator.h"
 #include "ComponentLight.h"
-#include "ComponentDirector.h"
+#include "ComponentParticleEmitter.h"
 #include "GameTime.h"
 #include "Material.h"
 #include "ResourceMesh.h"

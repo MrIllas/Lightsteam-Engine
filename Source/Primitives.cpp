@@ -28,72 +28,97 @@ std::string Primitives::DefaultMaterial()
 	return nlohmann::json::parse(GameFiles::Read(meta)).at("UUID");
 }
 
-GameObject* Primitives::PlaceEmber(ModuleResources& resources, GameObject* parent)
-try
+namespace
 {
-	if (!parent || !GameTime::IsStopped()) return nullptr;
-	namespace fs = std::filesystem;
-	const fs::path package = "Packages/Ember";
-	auto source = GameFiles::Binaries() / "Resources/Ember";
-	fs::create_directories(package);
-	for (auto file : {"Ember.fbx", "Ember_Diffuse.png", "EmberController.cs", "Ember.animator"})
+	const std::filesystem::path emberPackage = "Packages/Ember";
+
+	std::string EmberAsset(ProjectFolder& folder, const char* name)
 	{
-		if (!fs::exists(package / file)) fs::copy_file(source / file, package / file);
-	}
-	auto* packages = FileSystemProperties::Instance()->packagesFolder;
-	ProjectManager::FolderSystemUpdate(packages, true);
-	ProjectFolder* folder = nullptr;
-	for (auto* child : packages->children)
-	{
-		if (child->path == package.generic_string()) folder = child;
-	}
-	if (!folder) throw std::runtime_error("Missing Ember package");
-	resources.RefreshPackage(folder);
-	auto id = [&](const char* name)
-	{
-		auto* file = folder->GetFile((package / name).generic_string());
+		auto* file = folder.GetFile((emberPackage / name).generic_string());
 		if (!file || file->resUuid.empty()) throw std::runtime_error(std::string("Missing Ember asset ") + name);
 		return file->resUuid;
-	};
-	if (!fs::exists(package / "Ember.material"))
-	{
-		// The Ember atlas already includes the painted lighting and occlusion.
-		Material material("Ember", Shader::unlit);
-		material.Set("albedo", TextureReference{id("Ember_Diffuse.png")});
-		GameFiles::Write(package / "Ember.material", material.Save().dump(2));
-		resources.RefreshPackage(folder);
 	}
-	auto* model = ResourceProperties::Instance()->Find<ResourceModel>(id("Ember.fbx").c_str());
-	if (!model) throw std::runtime_error("Missing Ember model");
-	auto object = std::unique_ptr<GameObject>(MeshImporter::ImportFromProject(model));
-	if (!object) throw std::runtime_error("Cannot instantiate Ember");
-	auto* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
-	if (!animator) throw std::runtime_error("Ember has no animation rig");
-	animator->settings.update(Animation::Json::parse(GameFiles::Read(package / "Ember.animator")));
-	animator->settings["controller"] = id("Ember.animator");
-	animator->Reset();
-	for (auto* renderer : object->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER))
-		renderer->AssignMaterial(id("Ember.material"));
-	auto* controller = static_cast<ComponentCharacterController*>(object->CreateComponent(CHARACTER_CONTROLLER));
-	controller->settings.height = 1.f;
-	controller->settings.radius = .32f;
-	controller->settings.center = {0, .5f, 0};
-	controller->settings.stepOffset = .14f;
-	auto& project = Authoring::GetProject();
-	auto refreshed = project.Refresh();
-	if (!refreshed.ok) throw std::runtime_error(refreshed.Message());
-	auto& document = project.Buffers().at("Packages/Ember/EmberController.cs");
-	auto* scripts = static_cast<ComponentScript*>(object->CreateComponent(SCRIPT));
-	scripts->entries.push_back({LS_UUID::Generate(), document.id, "Lightsteam.Characters.EmberController"});
-	if (!project.Types().contains(scripts->entries.back().className)) project.Compile();
-	parent->AddChildren(object.get());
-	SceneProperties::Instance()->Select(object.get(), false);
-	return object.release();
+
+	ProjectFolder& InstallEmber(ModuleResources& resources)
+	{
+		namespace fs = std::filesystem;
+		const auto source = GameFiles::Binaries() / "Resources/Ember";
+		fs::create_directories(emberPackage);
+		for (auto file : {"Ember.fbx", "Ember_Diffuse.png", "EmberController.cs", "Ember.animator"})
+		{
+			if (!fs::exists(emberPackage / file)) fs::copy_file(source / file, emberPackage / file);
+		}
+		auto* packages = FileSystemProperties::Instance()->packagesFolder;
+		ProjectManager::FolderSystemUpdate(packages, true);
+		ProjectFolder* folder = nullptr;
+		for (auto* child : packages->children)
+		{
+			if (child->path == emberPackage.generic_string()) folder = child;
+		}
+		if (!folder) throw std::runtime_error("Missing Ember package");
+		resources.RefreshPackage(folder);
+		if (!fs::exists(emberPackage / "Ember.material"))
+		{
+			// The Ember atlas already includes the painted lighting and occlusion.
+			Material material("Ember", Shader::unlit);
+			material.Set("albedo", TextureReference{EmberAsset(*folder, "Ember_Diffuse.png")});
+			GameFiles::Write(emberPackage / "Ember.material", material.Save().dump(2));
+			resources.RefreshPackage(folder);
+		}
+		return *folder;
+	}
+
+	std::unique_ptr<GameObject> CreateEmber(ProjectFolder& folder)
+	{
+		auto* model = ResourceProperties::Instance()->Find<ResourceModel>(EmberAsset(folder, "Ember.fbx").c_str());
+		if (!model) throw std::runtime_error("Missing Ember model");
+		auto object = std::unique_ptr<GameObject>(MeshImporter::ImportFromProject(model));
+		if (!object) throw std::runtime_error("Cannot instantiate Ember");
+		auto* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
+		if (!animator) throw std::runtime_error("Ember has no animation rig");
+		animator->settings.update(Animation::Json::parse(GameFiles::Read(emberPackage / "Ember.animator")));
+		animator->settings["controller"] = EmberAsset(folder, "Ember.animator");
+		animator->Reset();
+		for (auto* renderer : object->GetComponentsInChildrens<ComponentMeshRenderer>(MESH_RENDERER))
+		{
+			renderer->AssignMaterial(EmberAsset(folder, "Ember.material"));
+		}
+		auto* controller = static_cast<ComponentCharacterController*>(object->CreateComponent(CHARACTER_CONTROLLER));
+		controller->settings.height = 1.f;
+		controller->settings.radius = .32f;
+		controller->settings.center = {0, .5f, 0};
+		controller->settings.stepOffset = .14f;
+		return object;
+	}
+
+	void AttachEmberController(GameObject& object)
+	{
+		auto& project = Authoring::GetProject();
+		auto refreshed = project.Refresh();
+		if (!refreshed.ok) throw std::runtime_error(refreshed.Message());
+		auto& document = project.Buffers().at(Authoring::emberController);
+		auto* scripts = static_cast<ComponentScript*>(object.CreateComponent(SCRIPT));
+		scripts->entries.push_back({LS_UUID::Generate(), document.id, "Lightsteam.Characters.EmberController"});
+		if (!project.Types().contains(scripts->entries.back().className)) project.Compile();
+	}
 }
-catch (const std::exception& error)
+
+GameObject* Primitives::PlaceEmber(ModuleResources& resources, GameObject* parent)
 {
-	LOG(LOG_TYPE::ERRO, "Cannot create Ember: %s", error.what());
-	return nullptr;
+	if (!parent || !GameTime::IsStopped()) return nullptr;
+	try
+	{
+		auto object = CreateEmber(InstallEmber(resources));
+		AttachEmberController(*object);
+		parent->AddChildren(object.get());
+		SceneProperties::Instance()->Select(object.get(), false);
+		return object.release();
+	}
+	catch (const std::exception& error)
+	{
+		LOG(LOG_TYPE::ERRO, "Cannot create Ember: %s", error.what());
+		return nullptr;
+	}
 }
 
 GameObject* Primitives::Place(const Shape& shape, GameObject* parent)

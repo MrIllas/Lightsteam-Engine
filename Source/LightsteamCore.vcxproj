@@ -136,8 +136,10 @@
     <ClCompile Include="Animation.cpp" />
     <ClCompile Include="AnimatorGraph.cpp" />
     <ClCompile Include="AnimationAssets.cpp" />
+    <ClCompile Include="AnimationValidation.cpp" />
     <ClCompile Include="AnimationPhysics.cpp" />
     <ClInclude Include="ComponentDirector.h" />
+    <ClInclude Include="ComponentParticleEmitter.h" />
     <ClCompile Include="ComponentDirector.cpp" />
     <ClCompile Include="ComponentParticleEmitter.cpp" />
     <ClCompile Include="ComponentAnimator.cpp" />

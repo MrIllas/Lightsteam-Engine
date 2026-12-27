@@ -1,5 +1,6 @@
 #pragma once
 #include "GameConfig.h"
+#include "MathGeoLib/include/Math/float4x4.h"
 #include <functional>
 
 class Application;
@@ -26,6 +27,7 @@ namespace Scripts
 	void Leave();
 	void Stop();
 	void Step(ModuleAudio& audio);
+	void SpawnEffect(const std::string& prefab, const float4x4& world);
 	bool Running();
 	size_t ErrorCount();
 	extern const Json* syntheticInput;
