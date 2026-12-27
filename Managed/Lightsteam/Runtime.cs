@@ -603,6 +603,7 @@ internal static partial class Session
 		}
 		UI.Events.Dispatch();
 		Audio.Dispatch();
+		DispatchAnimationEvents();
 		if (editor)
 			stepDrawings.Clear();
 		WorldTime.DeltaTime = WorldTime.FixedDeltaTime;
@@ -626,6 +627,22 @@ internal static partial class Session
 		Sync();
 		FlushDestruction();
 		return Live.Exists(static b => b.hasGameGizmos);
+	}
+
+	static void DispatchAnimationEvents()
+	{
+		var notifications = NativeBridge.Call("animationEvents").AsArray();
+		if (notifications.Count == 0) return;
+		var scripts = Live.ToArray();
+		foreach (var row in notifications)
+		{
+			var value = row[1].Deserialize<AnimationEvent>();
+			foreach (var script in scripts)
+			{
+				if (script.active && !script.removed && script.owner.Id == (string)row[0])
+					Invoke(script, () => script.OnAnimationEvent(value), nameof(Behaviour.OnAnimationEvent));
+			}
+		}
 	}
 
 	static void ResetTime()

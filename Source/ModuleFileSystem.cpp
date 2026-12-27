@@ -247,7 +247,8 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 	}
 
 	auto type = ModuleResources::GetResourceType(extension);
-	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST)
+	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
+		type == RESOURCE_TYPE::ANIMATION_DATA || type == RESOURCE_TYPE::MODEL)
 	{
 		const auto nativePath = [](const std::string& value)
 		{
@@ -268,7 +269,6 @@ void ModuleFileSystem::DragAndDrop(std::string path)
 		switch (Str2int(extension.c_str()))
 		{
 			case Str2int("cs"):
-			case Str2int("fbx"):
 			case Str2int("dds"):
 			case Str2int("png"):
 			case Str2int("shader"):

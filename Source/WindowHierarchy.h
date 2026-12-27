@@ -13,6 +13,7 @@ public:
 	void Start() override;
 	void Update() override;
 	std::function<bool()> sceneDirty;
+	std::function<void(GameObject*)> createEmber;
 
 private:
 	struct Row

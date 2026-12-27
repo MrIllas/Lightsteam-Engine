@@ -66,6 +66,7 @@ class ModuleEditor : public Module
 		std::unordered_map<std::string, size_t> objects;
 	};
 	std::unordered_map<int, Perspective> perspectives;
+	friend void TestAnimatedCharacter(Application&, int);
 	friend void EmberEditorTest(Application&, int);
 	friend void VaultEditorTest(Application&, int);
 	friend void InspectorTest(Application&, int);

@@ -38,6 +38,8 @@
 #include "ResourceTexture.h"
 #include "CameraAsset.h"
 #include "Primitives.h"
+#include "ComponentAnimator.h"
+#include "ComponentDirector.h"
 #include "ShaderManager.h"
 #include "BaseShaders.h"
 #include "ProjectFolder.h"
@@ -139,7 +141,7 @@ namespace
 		const auto extension = target.extension();
 		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
 				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-				(extension == ".fbx" || extension == ".png" || extension == ".dds" || extension == ".wav" ||
+				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".wav" ||
 				extension == ".mp3" || extension == ".flac" || extension == ".ogg" || Ember::DocumentFile(path)) &&
 				fs::is_regular_file(source),
 			"Select a local FBX, PNG, DDS, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
@@ -190,6 +192,9 @@ namespace
 		if (auto type = UI::Type(name); type != NONE)
 			return type;
 		if (name == "transform") return TRANSFORM;
+		if (name == "Animator") return ANIMATOR;
+		if (name == "Director") return DIRECTOR;
+		if (name == "ParticleEmitter") return PARTICLE_EMITTER;
 		if (name == "mesh") return MESH_RENDERER;
 		if (name == "light") return LIGHT;
 		if (name == "camera") return CAMERA;
@@ -510,11 +515,22 @@ namespace
 			ScenePath(path, op == "save_scene" ? aiEdit : FolderAccess::AIRead);
 			return Checked(project.SceneFile(scene, path, op == "save_scene"));
 		}
-		if (op == "create_node" || op == "place_model")
+		if (op == "create_node" || op == "place_ember" || op == "place_model")
 		{
 			auto* parent = resolvedParent;
 			if (!parent) parent = a.contains("parent") ? Object(root, GetField(a, "parent")) : root;
 			std::unique_ptr<GameObject> child;
+			if (op == "place_ember")
+			{
+				Require(!tree.Locked(parent), "The parent is locked.");
+				auto* props = SceneProperties::Instance();
+				auto* previous = props->GetSelectedGO();
+				auto* node = Primitives::PlaceEmber(*scene.app->resources, parent);
+				if (previous) props->Select(previous, false);
+				else props->UnselectGO();
+				Require(node, "Failed to install the built-in character package.");
+				return {{"id", node->uuid}, {"name", node->name}, {"hasTransform", true}};
+			}
 			if (op == "place_model")
 			{
 				const auto path = GetField(a, "path");
@@ -596,6 +612,80 @@ namespace
 		if (op == "delete_node" || op == "reparent_node" || op == "transform" || op == "set_active" || op == "remove_component")
 		{
 			Require(!tree.Protected(o), "This branch contains locked nodes.");
+		}
+		if (op == "animation")
+		{
+			auto type = ParseComponent(a);
+			Require(type == ANIMATOR || type == DIRECTOR || type == PARTICLE_EMITTER, "Choose Animator, Director or ParticleEmitter.");
+			auto* part = o->GetComponent(type);
+			Require(part, "Use add_component first.");
+			auto original = part->Save();
+			auto field = type == ANIMATOR ? "Animator" : type == DIRECTOR ? "Timeline" : "Burst";
+			auto* animator = o->GetComponent<ComponentAnimator>(ANIMATOR);
+			if (a.contains("properties"))
+			{
+				auto next = original;
+				auto patch = a.at("properties");
+				if (patch.contains("model")) patch["model"] = AssetReference(patch.at("model"), {RESOURCE_TYPE::MODEL});
+				for (auto key : {"tracks", "events", "states", "transitions", "layers", "constraints", "sources", "motion", "feet"})
+				{
+					if (!patch.contains(key)) continue;
+					Require(patch.at(key).is_array(), "Expected an array.");
+					for (auto& row : patch.at(key))
+					{
+						Require(row.is_object(), "Expected an animation entry.");
+						if (row.contains("audio")) row["audio"] = AssetReference(row.at("audio"), {RESOURCE_TYPE::AUDIO_CLIP});
+						if (row.contains("prefab")) row["prefab"] = AssetReference(row.at("prefab"), {RESOURCE_TYPE::PREFAB});
+						if (row.contains("model")) row["model"] = AssetReference(row.at("model"), {RESOURCE_TYPE::MODEL});
+						if (std::string_view(key) == "constraints" && row.contains("targetNode"))
+						{
+							auto* target = Object(root, GetField(row, "targetNode"));
+							Require(target && !tree.Locked(target), "Choose an unlocked IK target.");
+							row["targetNode"] = target->uuid;
+						}
+						if (std::string_view(key) == "tracks")
+						{
+							for (auto binding : {"target", "source", "destination"})
+							{
+								if (!row.contains(binding)) continue;
+								auto* target = Object(root, GetField(row, binding));
+								Require(target && !tree.Locked(target), "Choose an unlocked timeline target.");
+								row[binding] = target->uuid;
+							}
+						}
+					}
+				}
+				next.at(field).update(patch);
+				try
+				{
+					part->Load({next});
+					if (type == ANIMATOR)
+					{
+						animator->Resolve();
+						Require(animator->rig && (animator->current.empty() || animator->rig->Find(animator->current)), "Unknown model or motion.");
+					}
+				}
+				catch (...)
+				{
+					part->Load({original});
+					throw;
+				}
+			}
+			Json result = {{"properties", part->Save().at(field)}};
+			if (type == ANIMATOR)
+			{
+				animator->Resolve();
+				if (animator->rig)
+				{
+					result["current"] = animator->current;
+					result["time"] = animator->time;
+					result["parameters"] = animator->parameters;
+					result["sampledBones"] = animator->sampledBones;
+					for (auto& bone : animator->rig->bones) result["bones"].push_back({{"name", bone.name}, {"parent", bone.parent}});
+					for (auto& clip : animator->rig->clips) result["clips"].push_back({{"name", clip.name}, {"length", clip.length}});
+				}
+			}
+			return result;
 		}
 		if (op == "audio")
 		{
@@ -853,7 +943,7 @@ namespace
 			const auto& op = step.action;
 			const auto& args = step.args;
 			int depth = 0;
-			const bool created = op == "create_node" || op == "place_model" || op == "duplicate_node";
+			const bool created = op == "create_node" || op == "place_ember" || op == "place_model" || op == "duplicate_node";
 			if (created)
 			{
 				auto id = GetField(result, "id");
@@ -1128,7 +1218,7 @@ struct EmberEditor
 		{
 			if (op == "save_scene") task.ownsSceneChanges = true;
 			if (op == "new_scene" || op == "open_scene") task.scene.clear();
-			if (op == "create_node" || op == "place_model" || op == "duplicate_node")
+			if (op == "create_node" || op == "place_ember" || op == "place_model" || op == "duplicate_node")
 			{
 				auto* created = Object(scene.Authored(), result->at("id").get<std::string>());
 				for (auto& row : Scripts::Snapshot(created))

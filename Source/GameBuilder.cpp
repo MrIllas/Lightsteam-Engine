@@ -180,6 +180,28 @@ namespace
 					}
 					switch (c.at("Type").get<int>())
 					{
+						case ANIMATOR:
+							Include(c.at("Animator").value("model", ""), Type::MODEL);
+							Include(c.at("Animator").value("controller", ""), Type::ANIMATION_DATA);
+							if (c.at("Animator").contains("sources"))
+							{
+								for (const auto& source : c.at("Animator").at("sources"))
+									Include(source.value("model", ""), Type::MODEL);
+							}
+							for (const auto& event : c.at("Animator").at("events"))
+							{
+								Include(event.value("audio", ""), Type::AUDIO_CLIP);
+								Include(event.value("prefab", ""), Type::PREFAB);
+							}
+							break;
+						case DIRECTOR:
+							Include(c.at("Timeline").value("sequence", ""), Type::ANIMATION_DATA);
+							for (const auto& track : c.at("Timeline").at("tracks"))
+							{
+								Include(track.value("audio", ""), Type::AUDIO_CLIP);
+								Include(track.value("prefab", ""), Type::PREFAB);
+							}
+							break;
 						case MESH_RENDERER:
 						{
 							auto id = c.value("Mesh Uuid", "");
@@ -263,6 +285,10 @@ namespace
 					bytes = GameFiles::Read(ProjectFile(asset.project, "Project"));
 				switch (asset.type)
 				{
+					case Type::ANIMATION_DATA:
+						path = "Animations/" + id + fs::path(asset.source).extension().string();
+						if (!Json::accept(bytes)) throw std::runtime_error("Invalid animation asset.");
+						break;
 					case Type::AUDIO_CLIP:
 						path = "Audio/" + id + fs::path(asset.source).extension().string();
 						break;
@@ -336,6 +362,13 @@ namespace
 						path = "Models/" + id + ".mdl";
 						auto model = Json::parse(bytes);
 						SceneFormat::Validate({{"GameObjects", model.at("Model")}}, false);
+						for (auto& node : model.at("Model"))
+						{
+							for (auto& component : node.at("Components"))
+							{
+								if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
+							}
+						}
 						Collect(model.at("Model"));
 						break;
 					}

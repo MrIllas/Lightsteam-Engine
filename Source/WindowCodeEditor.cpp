@@ -235,7 +235,9 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 	const auto extension = Projects::FromUtf8(path).extension();
 	auto kind = Tab::Kind::Markdown;
 	if (!_wcsicmp(extension.c_str(), L".txt")) kind = Tab::Kind::PlainText;
-	if (!_wcsicmp(extension.c_str(), L".json")) kind = Tab::Kind::Json;
+	if (!_wcsicmp(extension.c_str(), L".json") ||
+		(!extension.empty() && ModuleResources::GetResourceType(Projects::Utf8(extension).substr(1)) == RESOURCE_TYPE::ANIMATION_DATA))
+		kind = Tab::Kind::Json;
 	bool style = !_wcsicmp(extension.c_str(), L".lssui") || !_wcsicmp(extension.c_str(), L".uitheme");
 	if (style)
 		kind = Tab::Kind::PlainText;
@@ -728,7 +730,7 @@ void WindowCodeEditor::MenuBar(Tab* tab)
 			for (const auto& [id, resource] : ResourceProperties::Instance()->resources)
 			{
 				const auto& path = resource ? resource->GetAssetsFile() : std::string();
-				if (resource && IsEditorDocument(resource->GetType()) && FileSystemProperties::Instance()->IsAssetPath(path) &&
+				if (resource && (IsEditorDocument(resource->GetType()) || resource->GetType() == RESOURCE_TYPE::ANIMATION_DATA) && FileSystemProperties::Instance()->IsAssetPath(path) &&
 					FileSystemProperties::Instance()->CanUserRead(path) && ImGui::MenuItem(path.c_str()))
 				{
 					OpenDocument(path);

@@ -2,6 +2,8 @@
 #include "ModuleUI.h"
 #include "Application.h"
 #include "ScriptRuntime.h"
+#include "ComponentAnimator.h"
+#include "ComponentDirector.h"
 #include "RuntimeObjects.h"
 #include "Physics.h"
 #include "PhysicsCommands.h"
@@ -489,6 +491,23 @@ namespace Scripts
 													   : in->GetMouseButton(code);
 			}
 			if (op == "wheel") return input ? in->GetMouseZ() : 0.f;
+			if (op == "animationEvents")
+			{
+				auto result = Json::array();
+				Visit(Root(), [&](GameObject* node)
+				{
+					if (auto* director = node->GetComponent<ComponentDirector>(DIRECTOR))
+					{
+						for (auto& event : director->events) result.push_back({node->uuid, event});
+						director->events.clear();
+					}
+					auto* animator = node->GetComponent<ComponentAnimator>(ANIMATOR);
+					if (!animator) return;
+					for (auto& event : animator->events) result.push_back({node->uuid, event});
+					animator->events.clear();
+				});
+				return result;
+			}
 			if (op == "primitive")
 			{
 				return Stage(RuntimeObjects::Primitive(key))->uuid;
@@ -559,6 +578,25 @@ namespace Scripts
 			auto o = Resolve(id);
 			if (op == "exists") return o != nullptr;
 			if (!o) throw std::runtime_error("Stale object " + id);
+			if (op == "timeline")
+			{
+				auto* director = o->GetComponent<ComponentDirector>(DIRECTOR);
+				if (!director) throw std::runtime_error("Director required");
+				return director->Command(key, value);
+			}
+			if (op == "emit")
+			{
+				auto* emitter = o->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+				if (!emitter) throw std::runtime_error("Particle Emitter required");
+				emitter->Burst(value);
+				return true;
+			}
+			if (op == "animation")
+			{
+				auto animator = o->GetComponent<ComponentAnimator>(ANIMATOR);
+				if (!animator) throw std::runtime_error("Animator required");
+				return animator->Command(key, value);
+			}
 			if (op == "ui")
 				return app->ui->Command(o, key, value);
 			if (op == "subtree")
@@ -1148,9 +1186,24 @@ namespace Scripts
 		app = nullptr;
 		ending = false;
 	}
-	void Step()
+	void SpawnEffect(const std::string& prefab, const float4x4& world)
+	{
+		if (prefab.empty()) return;
+		auto entries = Json::array();
+		auto object = RuntimeObjects::Spawn(nullptr, prefab, Json::object(), entries);
+		if (auto* t = object->GetComponent<ComponentTransform>(TRANSFORM)) t->SetWorldMatrix(world);
+		if (app)
+		{
+			Stage(std::move(object));
+			if (!entries.empty()) Invoke({{"op", "bind"}, {"entries", entries}});
+		}
+		else Root()->AddChildren(object.release());
+	}
+
+	void Step(ModuleAudio& audio)
 	{
 		if (!GameTime::ConsumeFrame()) return;
+		ComponentDirector::Step(Root(), audio);
 		if (!app)
 		{
 			// Scenes without scripts still simulate.

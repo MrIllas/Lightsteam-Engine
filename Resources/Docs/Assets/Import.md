@@ -6,7 +6,8 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 
 | Type | Drop onto the editor | Also imported from `Assets` |
 | --- | --- | --- |
-| Models | `.fbx` | `.dae` |
+| Models | `.fbx`, `.dae`, `.glb`, `.gltf` | |
+| Animation data | `.animation`, `.animator`, `.skeleton`, `.bonemask`, `.retarget`, `.motion`, `.timeline` | |
 | Textures | `.png`, `.dds` | `.tga` |
 | [Audio](../Editor/Audio-Mixer.md) | .wav, .mp3, .flac, .ogg (Vorbis), .playlist | |
 | Fonts | | `.ttf`, `.otf` |
@@ -14,7 +15,8 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 | Documents | `.md`, `.markdown`, `.txt`, `.json` | |
 
 - JPEG (`.jpg`) is not supported. Convert the image to PNG.
-- Animations in a model are not imported. Lightsteam has no animation player.
+- For a multi-file glTF, copy the folder into `Assets` with its relative buffers intact. Dropping a single file copies only that file.
+- Models with a rig or animation clips create an [Animator](../Editor/Animator.md) on the root. Mesh children use the shared skeleton. Choose [Animation](../Editor/Animation.md) to inspect the clips.
 - A document is not copied when a file with the same name already exists.
 
 Each imported file gets a `.meta` file with its ID. Keep the two together.
@@ -25,7 +27,7 @@ One unit is one metre. The importer reads the unit stored in the file and conver
 
 ## Using models
 
-Double-click a model in the Library to show its meshes. Drag the model into [Scene](../Editor/Scene.md) to place all of it. The nodes of the file become game objects. A node with several meshes gets one child per mesh.
+Double-click a model in the Library to show its meshes. Drag the model into [Scene](../Editor/Scene.md) to place all of it. For static FBX and DAE files the nodes become game objects. A node with several meshes gets one child per mesh.
 
 The importer also looks for a material for each mesh. It uses the file name of the diffuse texture in the model:
 

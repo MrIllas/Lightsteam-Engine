@@ -73,6 +73,9 @@ namespace Authoring
 				return UI::Type(name.substr(14));
 			if (name == "Lightsteam.AudioSource") return AUDIO_SOURCE;
 			if (name == "Lightsteam.AudioListener") return AUDIO_LISTENER;
+			if (name == "Lightsteam.Animator") return ANIMATOR;
+			if (name == "Lightsteam.Director") return DIRECTOR;
+			if (name == "Lightsteam.ParticleEmitter") return PARTICLE_EMITTER;
 			if (name == "Lightsteam.MusicPlayer") return MUSIC_PLAYER;
 			if (name == "Lightsteam.Camera") return CAMERA;
 			if (name == "Lightsteam.Rigidbody") return RIGIDBODY;

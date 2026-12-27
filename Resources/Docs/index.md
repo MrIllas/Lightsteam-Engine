@@ -12,6 +12,7 @@ Press **F1** in any window to open its page. In the Code Editor, F1 looks up the
 
 | I want to | Read |
 | --- | --- |
+| Place Ember or animate a rig | [Animation](Editor/Animation.md), [Animator](Editor/Animator.md) and [Timeline](Editor/Timeline.md) |
 | Bring in models and textures | [Importing assets](Assets/Import.md) |
 | Place, move and snap objects | [Scene](Editor/Scene.md#transform-tools) |
 | Change a color or make glass | [Materials](Assets/Materials.md) |

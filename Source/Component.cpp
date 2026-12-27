@@ -89,6 +89,9 @@ const char* ComponentTypeToString(CO_TYPE type)
 		case AUDIO_SOURCE: return "AudioSource";
 		case AUDIO_LISTENER: return "AudioListener";
 		case MUSIC_PLAYER: return "MusicPlayer";
+		case ANIMATOR: return "Animator";
+		case DIRECTOR: return "Director";
+		case PARTICLE_EMITTER: return "Particle Emitter";
 		case UI_CANVAS:
 			return "Canvas";
 		case UI_CANVASSCALER:

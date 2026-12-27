@@ -1,0 +1,496 @@
+#include "AnimationImport.h"
+#include "GameConfig.h"
+#include "ProjectCatalog.h"
+#include <algorithm>
+#include <set>
+#include <filesystem>
+#include <stdexcept>
+#include <cstring>
+
+namespace Animation
+{
+	namespace
+	{
+		namespace fs = std::filesystem;
+		void Require(bool valid)
+		{
+			if (!valid) throw std::runtime_error("Invalid or unsupported glTF 2.0 data");
+		}
+
+		template<class T>
+		T Number(std::string_view bytes, size_t offset)
+		{
+			Require(offset <= bytes.size() && sizeof(T) <= bytes.size() - offset);
+			T value;
+			std::memcpy(&value, bytes.data() + offset, sizeof value);
+			return value;
+		}
+
+		std::string ReadData(const fs::path& directory, const std::string& uri)
+		{
+			if (!uri.starts_with("data:"))
+			{
+				auto file = fs::weakly_canonical(directory / Projects::FromUtf8(uri));
+				auto relative = file.lexically_relative(fs::weakly_canonical(directory));
+				Require(!relative.empty() && *relative.begin() != "..");
+				return GameFiles::Read(file);
+			}
+			auto begin = uri.find(";base64,");
+			Require(begin != std::string::npos);
+			constexpr std::string_view alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+			std::string result;
+			uint32_t buffer = 0;
+			int bits = 0;
+			for (size_t i = begin + 8; i < uri.size() && uri[i] != '='; ++i)
+			{
+				auto digit = alphabet.find(uri[i]);
+				Require(digit < 64);
+				buffer = (buffer << 6) | uint32_t(digit);
+				bits += 6;
+				if (bits >= 8)
+				{
+					bits -= 8;
+					result.push_back(char((buffer >> bits) & 255));
+				}
+			}
+			return result;
+		}
+
+		struct Values
+		{
+			std::string_view bytes;
+			size_t count, stride, width, size;
+			int type;
+			bool normalized;
+
+			float Get(size_t index, size_t component = 0) const
+			{
+				Require(index < count && component < width);
+				size_t at = index * stride + component * size;
+				switch (type)
+				{
+					case 5120: return std::max(-1.f, Number<int8_t>(bytes, at) / 127.f);
+					case 5121: return Number<uint8_t>(bytes, at) / (normalized ? 255.f : 1.f);
+					case 5122: return std::max(-1.f, Number<int16_t>(bytes, at) / 32767.f);
+					case 5123: return Number<uint16_t>(bytes, at) / (normalized ? 65535.f : 1.f);
+					case 5125: return float(Number<uint32_t>(bytes, at));
+					default:
+					{
+						float value = Number<float>(bytes, at);
+						Require(std::isfinite(value));
+						return value;
+					}
+				}
+			}
+
+			float3 Vector(size_t i) const
+			{
+				return {Get(i), Get(i, 1), Get(i, 2)};
+			}
+		};
+
+		struct Document
+		{
+			Json data;
+			std::vector<std::string> buffers;
+			mutable std::map<int, std::string> sparseBuffers;
+			std::vector<int> nodes;
+			fs::path directory;
+
+			std::string_view View(int index) const
+			{
+				auto& view = data.at("bufferViews").at(index);
+				std::string_view bytes = buffers.at(view.at("buffer").get<size_t>());
+				auto start = view.value("byteOffset", size_t(0));
+				auto length = view.at("byteLength").get<size_t>();
+				Require(start <= bytes.size() && length <= bytes.size() - start);
+				return bytes.substr(start, length);
+			}
+
+			Values Access(int index) const
+			{
+				auto& a = data.at("accessors").at(index);
+				int view = a.value("bufferView", -1), type = a.at("componentType");
+				Require((type >= 5120 && type <= 5123) || type == 5125 || type == 5126);
+				size_t size = type < 5122 ? 1 : type < 5125 ? 2 : 4;
+				static const std::map<std::string, size_t> widths = {{"SCALAR", 1}, {"VEC2", 2}, {"VEC3", 3}, {"VEC4", 4}, {"MAT4", 16}};
+				auto width = widths.at(a.at("type").get<std::string>());
+				size_t count = a.at("count");
+				size_t element = size * width;
+				std::string_view bytes;
+				size_t stride = element;
+				Require(count > 0);
+				if (view >= 0)
+				{
+					bytes = View(view).substr(a.value("byteOffset", size_t(0)));
+					stride = data.at("bufferViews").at(view).value("byteStride", element);
+					Require(stride >= element && bytes.size() >= element && count - 1 <= (bytes.size() - element) / stride);
+				}
+				if (a.contains("sparse") || view < 0)
+				{
+					Require(count <= (256u << 20) / element);
+					auto& dense = sparseBuffers[index];
+					if (dense.empty())
+					{
+						dense.resize(count * element);
+						if (view >= 0)
+						{
+							for (size_t i = 0; i < count; ++i)
+								std::memcpy(dense.data() + i * element, bytes.data() + i * stride, element);
+						}
+						if (a.contains("sparse"))
+						{
+							auto& sparse = a.at("sparse");
+							auto& indices = sparse.at("indices");
+							auto& values = sparse.at("values");
+							auto ids = View(indices.at("bufferView")).substr(indices.value("byteOffset", size_t(0)));
+							auto changes = View(values.at("bufferView")).substr(values.value("byteOffset", size_t(0)));
+							int format = indices.at("componentType");
+							Require(format == 5121 || format == 5123 || format == 5125);
+							size_t n = sparse.at("count");
+							Require(n <= count && changes.size() >= n * element);
+							size_t next = 0;
+							for (size_t i = 0; i < n; ++i)
+							{
+								size_t id = format == 5121 ? Number<uint8_t>(ids, i) :
+									format == 5123 ? Number<uint16_t>(ids, i * 2) : Number<uint32_t>(ids, i * 4);
+								Require(id >= next && id < count);
+								std::memcpy(dense.data() + id * element, changes.data() + i * element, element);
+								next = id + 1;
+							}
+						}
+					}
+					stride = element;
+					bytes = dense;
+				}
+				Require(stride >= size * width && count && size * width <= bytes.size());
+				Require(count - 1 <= (bytes.size() - size * width) / stride);
+				return {bytes, count, stride, width, size, type, a.value("normalized", false)};
+			}
+
+			void Load(const std::string& path)
+			{
+				directory = fs::absolute(Projects::FromUtf8(path)).parent_path();
+				std::string bytes = GameFiles::Read(Projects::FromUtf8(path));
+				std::string bin;
+				if (bytes.starts_with("glTF"))
+				{
+					Require(Number<unsigned>(bytes, 4) == 2 && Number<unsigned>(bytes, 8) == bytes.size());
+					for (size_t pos = 12; pos < bytes.size();)
+					{
+						unsigned size = Number<unsigned>(bytes, pos), tag = Number<unsigned>(bytes, pos + 4);
+						pos += 8;
+						Require(size <= bytes.size() - pos);
+						auto chunk = std::string_view(bytes).substr(pos, size);
+						if (tag == 0x4e4f534a) data = Json::parse(chunk);
+						if (tag == 0x004e4942) bin = chunk;
+						pos += size;
+					}
+				}
+				else data = Json::parse(bytes);
+				Require(data.at("asset").at("version") == "2.0");
+				for (auto& b : data.at("buffers"))
+				{
+					buffers.push_back(b.contains("uri") ? ReadData(directory, b.at("uri")) : std::move(bin));
+					Require(buffers.back().size() >= b.at("byteLength").get<size_t>());
+				}
+			}
+
+			void AddNode(Rig& rig, int index, int parent, int depth)
+			{
+				Require(depth < 512 && nodes.at(index) < 0);
+				auto& source = data.at("nodes").at(index);
+				Pose p;
+				auto vector = [](const Json& v) { return float3(v.at(0), v.at(1), v.at(2)); };
+				if (source.contains("matrix"))
+				{
+					float4x4 matrix;
+					for (int i = 0; i < 16; ++i) matrix[i % 4][i / 4] = source.at("matrix").at(i);
+					matrix.Decompose(p.position, p.rotation, p.scale);
+				}
+				else
+				{
+					if (source.contains("translation")) p.position = vector(source.at("translation"));
+					if (source.contains("scale")) p.scale = vector(source.at("scale"));
+					if (source.contains("rotation"))
+					{
+						auto& q = source.at("rotation");
+						p.rotation = Quat(q.at(0), q.at(1), q.at(2), q.at(3));
+						Require(p.rotation.IsFinite() && p.rotation.LengthSq() > 1e-10f);
+						p.rotation = p.rotation.Normalized();
+					}
+				}
+				int bone = int(rig.bones.size());
+				nodes[index] = bone;
+				rig.bones.push_back({source.value("name", "Node" + std::to_string(index)), parent, p});
+				for (int child : source.value("children", std::vector<int>{})) AddNode(rig, child, bone, depth + 1);
+			}
+
+			void Bind(Skin& skin, const Json& source, const Json& attributes)
+			{
+				auto& joints = source.at("joints");
+				for (int index : joints) skin.joints.push_back({nodes.at(index)});
+				if (source.contains("inverseBindMatrices"))
+				{
+					auto matrices = Access(source.at("inverseBindMatrices"));
+					for (size_t i = 0; i < joints.size(); ++i)
+					{
+						for (int j = 0; j < 16; ++j) skin.joints[i].inverseBind[j % 4][j / 4] = matrices.Get(i, j);
+					}
+				}
+				for (int group = 0; group < 2; ++group)
+				{
+					auto suffix = std::to_string(group);
+					if (!attributes.contains("JOINTS_" + suffix)) break;
+					auto ids = Access(attributes.at("JOINTS_" + suffix));
+					auto weights = Access(attributes.at("WEIGHTS_" + suffix));
+					Require(ids.type == 5121 || ids.type == 5123);
+					for (size_t i = 0; i < skin.influences.size(); ++i)
+					{
+						for (int j = 0; j < 4; ++j)
+						{
+							uint32_t joint = uint32_t(ids.Get(i, j));
+							Require(joint < skin.joints.size());
+							skin.influences[i].Add(joint, weights.Get(i, j));
+						}
+					}
+				}
+				for (auto& influence : skin.influences) influence.Normalize();
+			}
+
+			static std::string Target(const Json& mesh, size_t index)
+			{
+				if (mesh.contains("extras") && mesh.at("extras").contains("targetNames"))
+					return mesh.at("extras").at("targetNames").at(index);
+				return "Shape" + std::to_string(index);
+			}
+
+			void Mesh(Model& result, int index)
+			{
+				auto& node = data.at("nodes").at(index);
+				auto& src = data.at("meshes").at(node.at("mesh").get<size_t>());
+				for (auto& primitive : src.at("primitives"))
+				{
+					Require(primitive.value("mode", 4) == 4);
+					auto& part = result.parts.emplace_back();
+					part.name = src.value("name", result.rig.bones[nodes.at(index)].name);
+					if (primitive.contains("material"))
+					{
+						const auto& material = data.at("materials").at(primitive.at("material").get<size_t>());
+						if (material.contains("pbrMetallicRoughness") && material.at("pbrMetallicRoughness").contains("baseColorTexture"))
+						{
+							size_t slot = material.at("pbrMetallicRoughness").at("baseColorTexture").at("index");
+							const auto& texture = data.at("textures").at(slot);
+							if (texture.contains("source"))
+							{
+								part.image = texture.at("source");
+								if (!result.images.contains(part.image))
+								{
+									const auto& image = data.at("images").at(part.image);
+									auto bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView"))) :
+										ReadData(directory, image.at("uri"));
+									Require(bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
+									result.images.emplace(part.image, std::move(bytes));
+								}
+							}
+						}
+					}
+					auto& mesh = part.mesh;
+					auto& attrs = primitive.at("attributes");
+					auto points = Access(attrs.at("POSITION"));
+					mesh.vertices.resize(points.count);
+					for (size_t i = 0; i < points.count; ++i)
+						mesh.vertices[i] = Vertex(points.Vector(i), float3::zero, float2(0, 0));
+					if (attrs.contains("NORMAL"))
+					{
+						auto normals = Access(attrs.at("NORMAL"));
+						for (size_t i = 0; i < points.count; ++i) mesh.vertices[i].normal = normals.Vector(i);
+					}
+					if (attrs.contains("TEXCOORD_0"))
+					{
+						auto tex = Access(attrs.at("TEXCOORD_0"));
+						for (size_t i = 0; i < points.count; ++i)
+							mesh.vertices[i].texCoords = float2(tex.Get(i), 1 - tex.Get(i, 1));
+					}
+					if (primitive.contains("indices"))
+					{
+						auto indices = Access(primitive.at("indices"));
+						Require(indices.type == 5121 || indices.type == 5123 || indices.type == 5125);
+						for (size_t i = 0; i < indices.count; ++i)
+						{
+							uint32_t v = indices.type == 5125 ? Number<uint32_t>(indices.bytes, i * indices.stride) : uint32_t(indices.Get(i));
+							Require(v < points.count);
+							mesh.indices.push_back(v);
+						}
+					}
+					else for (size_t i = 0; i < points.count; ++i) mesh.indices.push_back(uint32_t(i));
+					Require(!mesh.indices.empty() && mesh.indices.size() % 3 == 0);
+					if (!attrs.contains("NORMAL"))
+					{
+						for (size_t i = 0; i < mesh.indices.size(); i += 3)
+						{
+							auto& a = mesh.vertices[mesh.indices[i]];
+							auto& b = mesh.vertices[mesh.indices[i + 1]];
+							auto& c = mesh.vertices[mesh.indices[i + 2]];
+							auto normal = (b.position - a.position).Cross(c.position - a.position);
+							a.normal += normal;
+							b.normal += normal;
+							c.normal += normal;
+						}
+						for (auto& vertex : mesh.vertices)
+						{
+							if (vertex.normal.LengthSq() > 1e-12f) vertex.normal.Normalize();
+						}
+					}
+					mesh.numFaces = unsigned(mesh.indices.size() / 3);
+					mesh.localAABB.SetNegativeInfinity();
+					for (auto& v : mesh.vertices) mesh.localAABB.Enclose(v.position);
+					auto& skin = result.rig.skins.emplace_back();
+					skin.node = nodes.at(index);
+					skin.influences.resize(points.count);
+					if (node.contains("skin")) Bind(skin, data.at("skins").at(node.at("skin").get<size_t>()), attrs);
+					if (primitive.contains("targets"))
+					{
+						size_t shape = 0;
+						for (auto& target : primitive.at("targets"))
+						{
+							auto& deltas = skin.shapes[Target(src, shape++)];
+							for (std::string key : {"POSITION", "NORMAL"})
+							{
+								if (!target.contains(key)) continue;
+								auto delta = Access(target.at(key));
+								for (size_t i = 0; i < points.count; ++i)
+								{
+									float3 v = delta.Vector(i);
+									if (v.LengthSq() == 0) continue;
+									Delta d{uint32_t(i), float3::zero, float3::zero};
+									if (key == "POSITION") d.position = v;
+									else d.normal = v;
+									deltas.push_back(d);
+								}
+							}
+						}
+					}
+				}
+			}
+
+			void Animate(Rig& rig, const Json& animation)
+			{
+				auto base = animation.value("name", "");
+				if (base.empty()) base = "Clip" + std::to_string(rig.clips.size() + 1);
+				auto name = base;
+				for (int i = 2; rig.Find(name); ++i) name = base + "." + std::to_string(i);
+				auto& clip = rig.clips.emplace_back();
+				clip.name = name;
+				std::map<int, size_t> tracks;
+				std::set<std::pair<int, std::string>> channels;
+				for (auto& channel : animation.at("channels"))
+				{
+					auto& target = channel.at("target");
+					int node = target.at("node");
+					auto& sampler = animation.at("samplers").at(channel.at("sampler").get<size_t>());
+					auto times = Access(sampler.at("input")), output = Access(sampler.at("output"));
+					auto interpolation = sampler.value("interpolation", "LINEAR");
+					bool cubic = interpolation == "CUBICSPLINE";
+					Require(cubic || interpolation == "LINEAR" || interpolation == "STEP");
+					size_t factor = cubic ? 3 : 1;
+					auto field = target.at("path").get<std::string>();
+					Require(channels.emplace(node, field).second);
+					Require(times.width == 1 && times.type == 5126);
+					Require(output.count % (times.count * factor) == 0);
+					if (field == "weights") Require(output.width == 1);
+					else
+					{
+						Require(field == "rotation" || field == "translation" || field == "scale");
+						Require(output.count == times.count * factor && output.width == (field == "rotation" ? 4 : 3));
+					}
+					if (!tracks.contains(node))
+					{
+						tracks[node] = clip.tracks.size();
+						clip.tracks.emplace_back().bone = nodes.at(node);
+					}
+					auto& t = clip.tracks.at(tracks.at(node));
+					for (size_t i = 0; i < times.count; ++i)
+					{
+						float time = times.Get(i);
+						Require(time >= 0 && (!i || time > times.Get(i - 1)));
+						clip.length = std::max(clip.length, time);
+						size_t v = i * factor + (cubic ? 1 : 0);
+						auto add = [&]<class T>(std::vector<Key<T>>& keys, T value, size_t count = 1, size_t shape = 0)
+						{
+							auto& key = keys.emplace_back(Key<T>{time, value});
+							if (interpolation == "STEP") key.mode = Key<T>::Mode::Step;
+							if (!cubic) return;
+							key.mode = Key<T>::Mode::Curve;
+							Require(output.width <= 4);
+							for (size_t axis = 0; axis < output.width; ++axis)
+							{
+								key.in[axis] = output.Get((v - 1) * count + shape, axis);
+								key.out[axis] = output.Get((v + 1) * count + shape, axis);
+							}
+						};
+						if (field == "translation") add(t.positions, output.Vector(v));
+						else if (field == "scale") add(t.scales, output.Vector(v));
+						else if (field == "rotation")
+						{
+							auto q = Quat(output.Get(v), output.Get(v, 1), output.Get(v, 2), output.Get(v, 3));
+							Require(q.LengthSq() > 1e-10f);
+							add(t.rotations, q.Normalized());
+						}
+						else if (field == "weights")
+						{
+							auto& mesh = data.at("meshes").at(data.at("nodes").at(node).at("mesh").get<size_t>());
+							size_t count = output.count / (times.count * factor);
+							for (size_t j = 0; j < count; ++j)
+								add(clip.shapes[Target(mesh, j)], output.Get(v * count + j), count, j);
+						}
+					}
+				}
+			}
+		};
+	}
+
+	Model ReadGltf(const std::string& path)
+	{
+		Document document;
+		document.Load(path);
+		Model model;
+		auto& nodes = document.data.at("nodes");
+		document.nodes.assign(nodes.size(), -1);
+		std::vector<bool> child(nodes.size());
+		for (auto& node : nodes)
+		{
+			for (int i : node.value("children", std::vector<int>{})) child.at(i) = true;
+		}
+		for (int i = 0; i < int(nodes.size()); ++i)
+		{
+			if (!child[i]) document.AddNode(model.rig, i, -1, 0);
+		}
+		Require(model.rig.bones.size() == nodes.size());
+		for (int i = 0; i < int(nodes.size()); ++i)
+		{
+			if (nodes.at(i).contains("mesh")) document.Mesh(model, i);
+		}
+		if (document.data.contains("animations"))
+		{
+			for (auto& animation : document.data.at("animations")) document.Animate(model.rig, animation);
+		}
+		std::set<int> joints;
+		for (auto& skin : model.rig.skins)
+		{
+			for (auto& joint : skin.joints) joints.insert(joint.bone);
+		}
+		std::set<std::string> unique;
+		for (bool joint : {true, false})
+		{
+			for (int i = 0; i < int(model.rig.bones.size()); ++i)
+			{
+				if (joints.contains(i) != joint) continue;
+				auto& name = model.rig.bones[i].name;
+				auto base = name;
+				for (int j = 2; !unique.insert(name).second; ++j) name = base + "." + std::to_string(j);
+			}
+		}
+		return model;
+	}
+}

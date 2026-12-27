@@ -167,7 +167,7 @@ public sealed partial class GameObject
 		return Resolve(typeof(T)) is T c ? [c] : [];
 	}
 	internal static readonly Type[] NativeTypes = [typeof(Transform), typeof(MeshRenderer), typeof(Camera), typeof(Light), typeof(Rigidbody),
-		typeof(AudioListener), typeof(MusicPlayer),
+		typeof(AudioListener), typeof(MusicPlayer), typeof(Animator), typeof(Director), typeof(ParticleEmitter),
 		typeof(UI.Canvas),
 		typeof(UI.CanvasScaler),
 		typeof(UI.RectTransform),

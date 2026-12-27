@@ -57,6 +57,22 @@ namespace Prefabs
 			};
 			for (auto& component : row.at("Components"))
 			{
+				if (component.at("Type") == ANIMATOR)
+				{
+					for (auto& task : component.at("Animator").at("constraints"))
+					{
+						if (task.contains("targetNode")) recurse(recurse, task.at("targetNode"));
+					}
+				}
+				if (component.at("Type") == DIRECTOR)
+				{
+					for (auto& track : component.at("Timeline").at("tracks"))
+					{
+						if (track.contains("target")) recurse(recurse, track.at("target"));
+						if (track.contains("source")) recurse(recurse, track.at("source"));
+						if (track.contains("destination")) recurse(recurse, track.at("destination"));
+					}
+				}
 				UI::ForEachReference(component, [&](auto& reference) { recurse(recurse, reference); });
 				if (component.at("Type") == JOINTS)
 				{

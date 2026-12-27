@@ -28,11 +28,15 @@
 #include <memory>
 #include "NativeWindow/NativeWindowProperties.h"
 int EmberWorkerMain();
+int AnimationTest(bool benchmark);
+void TestAnimatedBuild();
+void BenchmarkAnimatedScene(Application& app);
 void UIValidation(Application& app);
 int VulkanTest(bool windowChurn);
 int LibraryTest(bool gpu);
 int PanelMaximizerTest();
 void TestPrimitives(Application& app);
+void TestAnimatedCharacter(Application& app, int frame);
 void ScriptTest(Application& app, int frame);
 void GizmoTest(Application& app);
 void EmberEditorTest(Application& app, int frame);
@@ -61,6 +65,8 @@ static int RunEngine(int argc, char** argv)
 		return EmberWorkerMain();
 	}
 	Shader::SetCompiler(ShaderCompiler::Compile);
+	if (argc == 2 && !strcmp(argv[1], "--animation-test")) return AnimationTest(false);
+	if (argc == 2 && !strcmp(argv[1], "--animation-benchmark")) return AnimationTest(true);
 	if (argc == 2 && !strcmp(argv[1], "--audio-test")) return AudioTest(false);
 	if (argc == 2 && !strcmp(argv[1], "--audio-benchmark")) return AudioTest(true);
 	if (argc == 2 && !strcmp(argv[1], "--build-game")) return GameBuilder::CommandLine();
@@ -91,6 +97,19 @@ static int RunEngine(int argc, char** argv)
 	const bool vaultTest = argc == 2 && !strcmp(argv[1], "--vault-test");
 	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
 	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
+	const bool exportAnimation = argc == 2 && !strcmp(argv[1], "--animation-export-test");
+	const bool animationBenchmark = argc == 2 && !strcmp(argv[1], "--animation-render-benchmark");
+	const bool animation = exportAnimation || animationBenchmark || (argc == 2 && !strcmp(argv[1], "--animation-scene-test"));
+	if (animation)
+	{
+		setvbuf(stdout, nullptr, _IONBF, 0);
+		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+		_set_error_mode(_OUT_TO_STDERR);
+#ifdef _DEBUG
+		_CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE);
+		_CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+#endif
+	}
 	const bool primitives = argc == 2 && !strcmp(argv[1], "--primitives-test");
 	std::filesystem::path fixture, previousPath;
 	std::unique_ptr<Ember::TrialHost> trial; // Practice run in a hidden editor.
@@ -101,12 +120,13 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
-	if (vaultTest || uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
+	if (animation || vaultTest || uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
 		std::string name = "Gizmos";
-		if (vaultTest) name = "Vault";
+		if (animation) name = "Animation";
+		else if (vaultTest) name = "Vault";
 		else if (uiTest)
 			name = "GameUI";
 		else if (inspectorTest)
@@ -176,7 +196,7 @@ static int RunEngine(int argc, char** argv)
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
 
-	const bool smoke = vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
+	const bool smoke = animation || vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
 					   scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
@@ -299,6 +319,9 @@ static int RunEngine(int argc, char** argv)
 					{
 						EmberTrialTest(*app, frames);
 					}
+					if (animationBenchmark && frames == 3) BenchmarkAnimatedScene(*app);
+					if (animation && !animationBenchmark) TestAnimatedCharacter(*app, frames);
+					if (exportAnimation && frames == 18) TestAnimatedBuild();
 					if (primitives && frames == 3) TestPrimitives(*app);
 					if (scriptUi) ScriptUiTest(*app, frames);
 					if (buildSmoke) TestBuildWorkflow(*app, frames);

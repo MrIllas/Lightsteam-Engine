@@ -1,4 +1,7 @@
 #include "MeshImporter.h"
+#include "AnimationImport.h"
+#include "Tools/AssimpUtilities.h"
+#include "ComponentAnimator.h"
 #include <memory>
 #include <filesystem>
 #include <map>
@@ -21,6 +24,7 @@
 
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
+#include "Tools/DevILUtilities.h"
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "Material.h"
@@ -44,13 +48,100 @@ void MeshImporter::CleanUp()
 	aiDetachAllLogStreams();
 }
 
+namespace
+{
+	std::string ImportBaseColor(ResourceModel& model, int index, const std::string& bytes)
+	{
+		auto source = std::filesystem::path(model.GetAssetsFile());
+		auto base = source.parent_path() / (source.stem().string() + "_Albedo_" + std::to_string(index));
+		auto textureFile = base.generic_string() + ".png";
+		auto materialFile = base.generic_string() + ".material";
+		auto* pool = ResourceProperties::Instance();
+		if (!FileSystemProperties::Instance()->IsAssetPath(textureFile)) return {};
+		if (std::filesystem::exists(materialFile))
+		{
+			if (!std::filesystem::exists(materialFile + ".meta")) return {};
+			return Animation::Json::parse(GameFiles::Read(materialFile + ".meta")).at("UUID");
+		}
+		if (std::filesystem::exists(materialFile + ".meta")) return {};
+		auto png = DevILUtilities::BaseColorPNG(bytes);
+		if (std::filesystem::exists(textureFile))
+		{
+			if (GameFiles::Read(textureFile) != png) throw std::runtime_error("Different image at " + textureFile);
+		}
+		else
+		{
+			if (std::filesystem::exists(textureFile + ".meta")) return {};
+			GameFiles::Write(textureFile, png);
+		}
+		std::string textureId;
+		if (std::filesystem::exists(textureFile + ".meta"))
+			textureId = Animation::Json::parse(GameFiles::Read(textureFile + ".meta")).at("UUID");
+		else
+		{
+			textureId = LS_UUID::Generate();
+			auto texture = std::make_unique<ResourceTexture>(textureId);
+			texture->SetAssetsFile(textureFile);
+			TextureImporter::ImportToProject(texture.get());
+			texture->Save();
+			pool->resources.emplace(textureId, texture.get());
+			texture.release();
+		}
+		auto id = LS_UUID::Generate();
+		Material material(base.filename().string());
+		material.uuid = id;
+		material.Set("albedo", TextureReference{textureId});
+		auto resource = std::make_unique<ResourceMaterial>(id);
+		resource->SetAssetsFile(materialFile);
+		GameFiles::Write(materialFile, material.Save().dump(2));
+		resource->ImportToProject();
+		resource->Save();
+		pool->resources.emplace(id, resource.get());
+		resource.release();
+		return id;
+	}
+}
+
 void MeshImporter::ImportToProject(ResourceModel* resource)
 {
+	auto extension = std::filesystem::path(resource->GetAssetsFile()).extension().string();
+	std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+	if (extension == ".gltf" || extension == ".glb")
+	{
+		auto model = Animation::ReadGltf(resource->GetAssetsFile());
+		for (auto& [index, bytes] : model.images)
+		{
+			auto material = ImportBaseColor(*resource, index, bytes);
+			for (auto& part : model.parts) if (part.image == index) part.material = material;
+		}
+		SaveAnimated(model, resource);
+		return;
+	}
 	std::unique_ptr<GameObject> parent;
 	// GlobalScale converts the unit that the file declares to metres.
-	const aiScene* scene = aiImportFile(resource->GetAssetsFile().c_str(), aiProcess_Triangulate | aiProcess_OptimizeMeshes | aiProcess_ValidateDataStructure | aiProcess_FindInstances | aiProcess_GlobalScale);
-	std::unique_ptr<const aiScene, decltype(&aiReleaseImport)> imported(scene, aiReleaseImport);
+	auto imported = AssimpUtilities::Import(resource->GetAssetsFile());
+	const aiScene* scene = imported.get();
 	aiNode* node = nullptr;
+	if (!scene || !scene->mRootNode) throw std::runtime_error(aiGetErrorString());
+	bool animated = scene->HasAnimations();
+	for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+	{
+		auto mesh = scene->mMeshes[i];
+		if (mesh->HasBones() || mesh->mNumAnimMeshes) animated = true;
+	}
+	if (animated)
+	{
+		Animation::Model model;
+		model.rig = Animation::ImportRig(*scene);
+		auto materials = GetMaterials(scene->mMaterials, scene->mNumMaterials);
+		for (unsigned i = 0; i < scene->mNumMeshes; ++i)
+		{
+			auto mesh = scene->mMeshes[i];
+			model.parts.push_back({mesh->mName.C_Str(), GenerateMesh(mesh), materials.at(mesh->mMaterialIndex)});
+		}
+		SaveAnimated(model, resource);
+		return;
+	}
 
 	// Load model from assets
 	if (scene != nullptr && scene->HasMeshes())
@@ -86,6 +177,49 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 	parent.reset();
 
 	// Unloads anything that has been loaded for Project import reasons.
+	resource->CleanMeshRendererMap();
+}
+
+void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource)
+{
+	auto* pool = ResourceProperties::Instance();
+	auto root = std::make_unique<GameObject>(std::filesystem::path(resource->GetAssetsFile()).stem().string());
+	auto* animator = static_cast<ComponentAnimator*>(root->CreateComponent(ANIMATOR));
+	animator->settings["model"] = resource->GetUUID();
+	auto& rig = model.rig;
+	rig.Compress();
+	if (!rig.clips.empty()) animator->settings["clip"] = rig.Find("Idle") ? "Idle" : rig.clips.front().name;
+	for (size_t i = 0; i < model.parts.size(); ++i)
+	{
+		auto& part = model.parts[i];
+		auto id = LS_UUID::Generate();
+		auto path = std::string(PROJECT_MESHES) + "/" + id + ".mh";
+		SaveMesh(part.mesh, path);
+		auto mesh = std::make_unique<ResourceMesh>(id);
+		mesh->modelUuid = resource->GetUUID();
+		mesh->SetAssetsFile(resource->GetAssetsFile());
+		mesh->SetProjectFile(path);
+		mesh->meshRenderer = new MeshRenderer(std::move(part.mesh));
+		mesh->meshRenderer->uuid = id;
+		mesh->meshRenderer->modelUuid = resource->GetUUID();
+		auto child = std::make_unique<GameObject>(part.name.empty() ? "Mesh" : part.name);
+		auto* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
+		renderer->AssignMaterial(part.material.empty() ? Primitives::DefaultMaterial() : part.material);
+		renderer->skinIndex = int(i);
+		mesh->IncreaseRC();
+		renderer->SetResourceMesh(mesh.get());
+		pool->resources[id] = mesh.get();
+		resource->meshes.push_back(mesh.release());
+		root->AddChildren(child.release());
+	}
+	std::vector<Animation::Json> rows;
+	SaveGameObjects(root.get(), rows);
+	Animation::Json data = {{"Model", std::move(rows)}, {"Animation", rig.Write()}};
+	auto path = std::string(PROJECT_MODELS) + "/" + LS_UUID::Generate() + ".mdl";
+	ProjectManager::SaveJSON(path, data.dump());
+	resource->SetProjectFile(path);
+	resource->cachedRig.reset();
+	root.reset();
 	resource->CleanMeshRendererMap();
 }
 

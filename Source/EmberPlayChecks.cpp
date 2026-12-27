@@ -1,5 +1,7 @@
 #include "EmberPlayChecks.h"
 #include "ComponentTransform.h"
+#include "ComponentAnimator.h"
+#include "ComponentDirector.h"
 #include "GameObject.h"
 #include "ComponentUI.h"
 #include "GameTime.h"
@@ -35,6 +37,23 @@ namespace Ember
 			if (property == "exists") return object != nullptr;
 			if (!object) return nullptr;
 			if (property == "active") return ActiveInHierarchy(object);
+			if (property.starts_with("animation"))
+			{
+				auto* animator = object->GetComponent<ComponentAnimator>(ANIMATOR);
+				if (!animator || !animator->rig) return nullptr;
+				if (property == "animationClip") return animator->current;
+				if (property == "animationPlaying") return animator->playing && animator->active && ActiveInHierarchy(object);
+				if (property == "animationTime") return animator->time;
+				return nullptr;
+			}
+			if (property.starts_with("timeline"))
+			{
+				auto* director = object->GetComponent<ComponentDirector>(DIRECTOR);
+				if (!director) return nullptr;
+				if (property == "timelinePlaying") return director->playing && director->active && ActiveInHierarchy(object);
+				if (property == "timelineTime") return director->time;
+				return nullptr;
+			}
 			if (property.starts_with("audio") || property == "musicPlaying")
 			{
 				if (!audio.contains("playing")) return nullptr;
@@ -130,7 +149,7 @@ namespace Ember
 			{
 				incomplete = true;
 				check["status"] = "unverified";
-				check["reason"] = object ? "Missing transform or starting position" : "Node UUID not found";
+				check["reason"] = object ? "Missing component, rig or starting position" : "Node UUID not found";
 			}
 			else if (Matches(check, actual)) check["status"] = "passed";
 			else

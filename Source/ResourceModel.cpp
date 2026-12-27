@@ -1,7 +1,18 @@
 #include "ResourceModel.h"
-
+#include "Animation.h"
+#include "GameConfig.h"
 #include "ModuleResources.h"
 #include "ResourceMesh.h"
+
+std::shared_ptr<const Animation::Rig> ResourceModel::AnimationRig()
+{
+	if (auto rig = cachedRig.lock()) return rig;
+	auto model = nlohmann::ordered_json::parse(GameFiles::Load(GetProjectFile()));
+	if (!model.contains("Animation")) return {};
+	auto rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
+	cachedRig = rig;
+	return rig;
+}
 
 ResourceModel::ResourceModel(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MODEL)
 {

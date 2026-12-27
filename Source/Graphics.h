@@ -157,7 +157,7 @@ namespace Graphics
 	void InitUI();
 	void ShutdownUI();
 	Handle CreateMesh(const VertexData*, size_t, const uint32_t*, size_t);
-	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices);
+	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices = {});
 	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false);
 	Handle CreateTarget(int width, int height, bool nearest = false, bool clamp = false);
 	Handle CloneTarget(Handle source);

@@ -106,7 +106,7 @@ namespace
 			if (!object->active) return;
 			auto* renderer = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 			auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
-			auto* mesh = renderer && renderer->active && transform ? ComponentColliders::MeshOf(object) : nullptr;
+			auto* mesh = renderer && renderer->active && transform ? renderer->VisualMesh() : nullptr;
 			if (mesh)
 			{
 				const auto world = transform->GetWorldMatrix().Transposed();

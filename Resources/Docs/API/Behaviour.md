@@ -5,6 +5,10 @@
 
 Base class for C# gameplay scripts. Attach a concrete subclass to a game object. Use callbacks for engine access because the editor may construct instances during inspection. Overrides run in hierarchy and attachment order.
 
+## OnAnimationEvent
+
+Override `void OnAnimationEvent(AnimationEvent marker)` to receive [clip and sequence markers](AnimationEvent.md) on the same node.
+
 ## Example
 
 ```csharp

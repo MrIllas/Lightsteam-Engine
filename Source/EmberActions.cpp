@@ -63,8 +63,8 @@ namespace Ember
 			 "optional frames:1..600, "
 			 "input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number,ui:target "
 			 "UUID,text:string,pad:SDL button}. States 1 down,2 held,3 up. Headless logic test. "
-			 "For play, tick or resume supply checks:[{node:UUID,property:exists/active/visible/checked/audioPlaying/musicPlaying,expected:bool} or "
-			 "{node:UUID,property:x/y/z/dx/dy/dz/distance/value/index/audioPlayCount/audioTime/audioVolume,min:number and/or max:number}]. "
+			 "For play, tick or resume supply checks:[{node:UUID,property:exists/active/visible/checked/audioPlaying/musicPlaying/animationPlaying/timelinePlaying,expected:bool}, {node:UUID,property:animationClip,expected:clipName} or "
+			 "{node:UUID,property:x/y/z/dx/dy/dz/distance/value/index/audioPlayCount/audioTime/audioVolume/animationTime/timelineTime,min:number and/or max:number}]. "
 			 "1..12 checks, hierarchy activity, final world coordinates or signed axis changes or net displacement in metres over "
 			 "this command. "
 			 "Bounds inclusive. Script errors since Play began fail the run. Example: "
@@ -96,6 +96,12 @@ namespace Ember
 				"Center a row with (index-(count-1)/2)*pitch. For rings use angle=Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)].", 0},
 			{"scene", "create_ui_prefab", "node, path:Assets/*.prefab", Hierarchy | Library | Inspector,
 			 "Save this UI prefab and link the scene node?"},
+			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.", Library | Scene | Hierarchy | Code,
+			 "Install the built-in Ember character package and attach its movement script?"},
+			{"scene", "animation", "node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
+			 "Use clip by name, events:[{clip,name,time,data}], states:[{clip}], transitions:[{from,to,parameter,op,value,fade}], "
+			 "parameters:{Speed:0}, layers, constraints, or Director tracks:[{kind,target,start,end,clip}]. Model and audio references use asset paths or IDs.",
+			 Inspector | Library},
 			{"scene", "audio", "node, component:AudioSource/AudioListener/MusicPlayer. Use add_component first. For multiple sources pass instance:instanceId. "
 				"Omit properties to read settings. Patch only returned keys except instanceId and shape. AudioSource and MusicPlayer use "
 				"properties:{clip:path or UUID,playOnAwake:bool,loop:bool,volume:number}. MusicPlayer accepts playlist instead of clip. "
@@ -118,7 +124,7 @@ namespace Ember
 			{"scene", "transform", "node with a Transform, optional position/rotation/scale:[x,y,z] local metres and degrees", Scene | Inspector},
 			{"scene", "inspect", "node", Inspector},
 			{"scene", "set_active", "node, optional component, active:bool", Inspector},
-			{"scene", "add_component", "node,component:transform/camera/mesh/light/AudioSource/AudioListener/MusicPlayer/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"
+			{"scene", "add_component", "node,component:transform/camera/mesh/light/Animator/Director/ParticleEmitter/AudioSource/AudioListener/MusicPlayer/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"
 				"FixedJoint/HingeJoint/SliderJoint/DistanceJoint/BallJoint. Colliders without a rigidbody are static.", Inspector},
 			{"physics", "physics", "node,component:existing physics component, instance if it has several, plus settings to change as fields. "
 				"Returns every setting. constraints sums 1,2,4 to lock position X,Y,Z and 8,16,32 for rotation. "
@@ -149,9 +155,9 @@ namespace Ember
 			{"appearance", "camera_asset", "path:*.skybox or *.rendertexture, read or update properties as for create_skybox/create_render_texture", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
 			{"appearance", "texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
-			{"assets", "import_asset", "source:absolute local .fbx/.png/.dds/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
+			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
-			{"assets", "place_model", "path:Assets/*.fbx, optional name,parent,folder:[names]", Library | Scene | Hierarchy},
+			{"assets", "place_model", "path:Assets model (.fbx/.glb/.gltf/.dae), optional name,parent,folder:[names]", Library | Scene | Hierarchy},
 			{"assets", "move_asset", "path,to (same file extension)", Library},
 			{"assets", "delete_asset", "path, include a short reason for the project activity log", Library, "Move this asset to Pending Deletions? References will appear as missing."},
 			{"code", "code_list", "optional search", Code},
@@ -729,16 +735,17 @@ namespace Ember
 				throw InvalidReply(where + ".node expected a UUID from hierarchy or game_state.");
 			}
 			const auto property = RequireField(check, "property", "string", where).get<std::string>();
-			if (property == "exists" || property == "active" || property == "visible" || property == "checked" || property == "audioPlaying" || property == "musicPlaying")
+			if (property == "exists" || property == "active" || property == "visible" || property == "checked" || property == "audioPlaying" ||
+				property == "musicPlaying" || property == "animationPlaying" || property == "timelinePlaying" || property == "animationClip")
 			{
-				RequireField(check, "expected", "boolean", where);
+				RequireField(check, "expected", property == "animationClip" ? "string" : "boolean", where);
 				if (check.size() != 3) throw InvalidReply(where + " expected only node, property and expected.");
 				continue;
 			}
-			constexpr std::string_view measures[] = {"x", "y", "z", "dx", "dy", "dz", "distance", "value", "index", "audioPlayCount", "audioTime", "audioVolume"};
+			constexpr std::string_view measures[] = {"x", "y", "z", "dx", "dy", "dz", "distance", "value", "index", "audioPlayCount", "audioTime", "audioVolume", "animationTime", "timelineTime"};
 			if (!std::ranges::contains(measures, property))
 			{
-				throw InvalidReply(where + ".property expected exists, active, visible, checked, value, index, x, y, z, dx, dy, dz, distance, audioPlaying, musicPlaying, audioPlayCount, audioTime or audioVolume.");
+				throw InvalidReply(where + ".property expected exists, active, visible, checked, value, index, x, y, z, dx, dy, dz, distance, audioPlaying, musicPlaying, audioPlayCount, audioTime, audioVolume, animationClip, animationPlaying, animationTime, timelinePlaying or timelineTime.");
 			}
 			const size_t bounds = check.count("min") + check.count("max");
 			if (!bounds || check.size() != 2 + bounds) throw InvalidReply(where + " expected node, property and min or max or both.");
@@ -758,7 +765,7 @@ namespace Ember
 			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
 		if (std::ranges::contains(reads, action)) return true;
-		if (action == "audio" || action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
+		if (action == "animation" || action == "audio" || action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
 			action == "physics" || action == "transform")
 		{
 			return args.size() == args.count("path") + args.count("node") + args.count("component") + args.count("instance");
@@ -834,11 +841,11 @@ namespace Ember
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node",
-			"reparent_node", "delete_node", "audio", "ui", "transform", "set_active", "add_component", "remove_component", "physics",
+			"reparent_node", "delete_node", "animation", "audio", "ui", "transform", "set_active", "add_component", "remove_component", "physics",
 			"camera", "light", "bind_asset", "attach_script"};
 		if (std::ranges::contains(paths, action)) need("path");
 		if (std::ranges::contains(nodes, action)) need("node");
-		if (action == "ui" || action == "audio")
+		if (action == "ui" || action == "animation" || action == "audio")
 		{
 			need("component");
 			optional("properties", "object");
@@ -883,7 +890,7 @@ namespace Ember
 			need("revision", ext.ends_with(".cs") ? "integer" : "string");
 		}
 		if (action.starts_with("create_")) optional("text");
-		if (action == "create_node" || action == "place_model" || action == "hierarchy") optional("parent");
+		if (action == "place_ember" || action == "create_node" || action == "place_model" || action == "hierarchy") optional("parent");
 		if (action == "hierarchy")
 		{
 			optional("overview", "boolean");

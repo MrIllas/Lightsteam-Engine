@@ -22,6 +22,7 @@
       <EditorIcon Include="$(MSBuildThisFileDirectory)..\Resources\icons\**\*.png" />
       <EditorSkill Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\skills\**\*" />
       <EditorDocs Include="$(MSBuildThisFileDirectory)..\Resources\Docs\**\*" />
+      <EditorEmber Include="$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.glb;$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.fbx;$(MSBuildThisFileDirectory)..\Resources\Ember\EmberController.cs;$(MSBuildThisFileDirectory)..\Resources\Ember\Textures\Ember_Diffuse.png;$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.animator" />
       <EditorPrimitive Include="$(MSBuildThisFileDirectory)..\Resources\Meshes\Primitives\*.fbx" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\config.xml" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\imgui.ini" />
@@ -30,6 +31,7 @@
     <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorSkill)" DestinationFolder="$(OutDir)Resources\Defaults\skills\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDocs)" DestinationFolder="$(OutDir)Resources\Docs\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(EditorEmber)" DestinationFolder="$(OutDir)Resources\Ember" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorPrimitive)" DestinationFolder="$(OutDir)Resources\Meshes\Primitives" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />
   </Target>

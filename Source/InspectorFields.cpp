@@ -342,6 +342,12 @@ namespace Inspector
 			ImGui::TextWrapped("Missing script %s. Reassign or compile it to edit its fields.", part.kind.c_str());
 			return;
 		}
+		if (part.type == ANIMATOR || part.type == DIRECTOR || part.type == PARTICLE_EMITTER)
+		{
+			if (nodes.size() == 1) nodes.front()->GetComponent(part.type)->UpdateGUI();
+			else ImGui::TextDisabled("Select one object to edit its animation");
+			return;
+		}
 		if (part.type == TESTING)
 		{
 			if (nodes.size() == 1 && !playing) nodes.front()->GetComponent(TESTING)->UpdateGUI();
@@ -367,6 +373,7 @@ namespace Inspector
 		const auto& schema = script ? Types().at(part.kind).at("fields") : fields(first);
 		for (auto& [key, record] : schema.items())
 		{
+			if (part.type == MESH_RENDERER && key == "Skin") continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
 			if (part.type == CAMERA)
 			{

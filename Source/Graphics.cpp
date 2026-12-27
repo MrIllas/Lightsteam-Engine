@@ -1,4 +1,7 @@
 #include "Graphics.h"
+#include "Animation.h"
+#include "SkinningGPU.h"
+#include "SkinningSpirv.h"
 #include "GraphicsTest.h"
 #include "Presentation.h"
 #include "RenderTrace.h"
@@ -80,6 +83,9 @@ namespace Graphics
 		VkDevice device;
 		VkQueue queue;
 		uint32_t family;
+		bool computeQueue = false;
+		uint64_t skinDispatches = 0;
+		void DispatchSkins(VkCommandBuffer cmd);
 		VmaAllocator allocator;
 		VkSampler nearestSampler, linearSampler, nearestClamp, linearClamp;
 		uint64_t uiGeneration;
@@ -330,6 +336,7 @@ namespace Graphics
 				properties = info;
 				imageLimits = std::make_unique<const ImageLimits>(images);
 				family = i;
+				computeQueue = (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) != 0;
 				timestampBits = families[i].timestampValidBits;
 			}
 			if (best < 0) throw std::runtime_error("No compatible Vulkan graphics device" + rejected);
@@ -883,6 +890,7 @@ namespace Graphics
 		VkCommandBuffer buffers[]{uploads, commands};
 		if (uploads)
 		{
+			DispatchSkins(uploads);
 			transferTimes.Mark(uploads, "uploads");
 			Check(vkEndCommandBuffer(uploads), "vkEndCommandBuffer");
 		}
@@ -1054,6 +1062,7 @@ namespace Graphics
 		void FlushTransfers(const char* operation)
 		{
 			trace::Scope timing{operation};
+			DispatchSkins(uploads);
 			transferTimes.Mark(uploads, operation);
 			transferTimes.attempt = trace::attempt;
 			const Frame previous = current;
@@ -1125,10 +1134,193 @@ namespace Graphics
 		struct Mesh : Resource
 		{
 			Buffer data;
+			VkDescriptorPool skinPool{};
+			VkDescriptorSet skinSet{};
+			~Mesh() override
+			{
+				if (skinPool) vkDestroyDescriptorPool(device, skinPool, nullptr);
+			}
 			uint32_t streamSlot = framesInFlight;
+			VkDeviceSize capacity{};
 			VkDeviceSize indexOffset{};
 			uint32_t vertices{}, indices{};
 		};
+
+		struct SkinPipeline
+		{
+			VkDescriptorSetLayout set{};
+			VkPipelineLayout layout{};
+			VkPipeline pipeline{};
+
+			~SkinPipeline()
+			{
+				if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
+				if (layout) vkDestroyPipelineLayout(device, layout, nullptr);
+				if (set) vkDestroyDescriptorSetLayout(device, set, nullptr);
+			}
+
+			void Create()
+			{
+				VkDescriptorSetLayoutBinding binding{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT};
+				VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+				info.bindingCount = 1;
+				info.pBindings = &binding;
+				Check(vkCreateDescriptorSetLayout(device, &info, nullptr, &set), "Skin descriptor layout");
+				VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
+				VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+				pl.setLayoutCount = 1;
+				pl.pSetLayouts = &set;
+				pl.pushConstantRangeCount = 1;
+				pl.pPushConstantRanges = &range;
+				Check(vkCreatePipelineLayout(device, &pl, nullptr, &layout), "Skin pipeline layout");
+				VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+				module.codeSize = sizeof(skinningSpirv);
+				module.pCode = skinningSpirv;
+				VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+				ci.layout = layout;
+				ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+				ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+				ci.stage.pName = "Skin";
+				Check(vkCreateShaderModule(device, &module, nullptr, &ci.stage.module), "Skin shader");
+				auto status = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &ci, nullptr, &pipeline);
+				vkDestroyShaderModule(device, ci.stage.module, nullptr);
+				Check(status, "Skin pipeline");
+			}
+
+			void Bind(Mesh& mesh, size_t bytes)
+			{
+				VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+				VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+				pool.maxSets = 1;
+				pool.poolSizeCount = 1;
+				pool.pPoolSizes = &size;
+				Check(vkCreateDescriptorPool(device, &pool, nullptr, &mesh.skinPool), "Skin pool");
+				VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+				alloc.descriptorPool = mesh.skinPool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &set;
+				Check(vkAllocateDescriptorSets(device, &alloc, &mesh.skinSet), "Skin descriptors");
+				VkDescriptorBufferInfo buffer{mesh.data.buffer, 0, bytes};
+				VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+				write.dstSet = mesh.skinSet;
+				write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+				write.descriptorCount = 1;
+				write.pBufferInfo = &buffer;
+				vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+			}
+		};
+		std::unique_ptr<SkinPipeline> skinPipeline;
+		struct SkinJob
+		{
+			VkDescriptorSet set;
+			uint32_t groups;
+			uint32_t constants[4];
+		};
+		std::vector<SkinJob> skinJobs;
+
+		void DispatchSkins(VkCommandBuffer cmd)
+		{
+			if (skinJobs.empty()) return;
+			// Each job writes a separate stream. Synchronize once for the whole list.
+			VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+			ready.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+			ready.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_INDEX_READ_BIT;
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT,
+				VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+				0, 1, &ready, 0, nullptr, 0, nullptr);
+			auto layout = skinPipeline->layout;
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skinPipeline->pipeline);
+			for (auto& job : skinJobs)
+			{
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &job.set, 0, nullptr);
+				vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof job.constants, job.constants);
+				vkCmdDispatch(cmd, job.groups, 1, 1);
+			}
+			VkMemoryBarrier done{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+			done.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
+			done.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+				0, 1, &done, 0, nullptr, 0, nullptr);
+			skinJobs.clear();
+		}
+	}
+
+	uint64_t SkinDispatches()
+	{
+		return skinDispatches;
+	}
+
+	bool ComputeSkin(Handle& handle, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices,
+		const std::vector<Animation::Influence>& influences, const std::vector<JointData>& joints, bool updateSource)
+	{
+		static_assert(sizeof(VertexData) == 32 && sizeof(Animation::Influence) == 64 && sizeof(JointData) == 96);
+		RequireOwner();
+		if (!computeQueue || !Recording() || vertices.empty() || joints.empty() || vertices.size() != influences.size()) return false;
+		size_t vertexBytes = vertices.size() * sizeof(VertexData);
+		size_t weights = vertexBytes + indices.size() * sizeof(uint32_t);
+		size_t palette = weights + influences.size() * sizeof(Animation::Influence);
+		size_t source = palette + joints.size() * sizeof(JointData);
+		size_t bytes = source + vertexBytes;
+		size_t groups = (vertices.size() + 63) / 64;
+		if (bytes > properties.limits.maxStorageBufferRange || groups > properties.limits.maxComputeWorkGroupCount[0]) return false;
+		if (!skinPipeline)
+		{
+			auto pipeline = std::make_unique<SkinPipeline>();
+			pipeline->Create();
+			skinPipeline = std::move(pipeline);
+		}
+		auto* mesh = Find<Mesh>(handle);
+		if (!mesh || !mesh->skinSet || mesh->capacity != bytes)
+		{
+			auto fresh = std::make_unique<Mesh>();
+			fresh->capacity = bytes;
+			fresh->streamSlot = current.slot;
+			fresh->data.Create(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+				VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+			skinPipeline->Bind(*fresh, bytes);
+			updateSource = true;
+			Destroy(handle);
+			mesh = fresh.get();
+			handle = Store(std::move(fresh));
+		}
+		if (mesh->streamSlot != current.slot) throw std::logic_error("Wrong flight for skinning");
+		mesh->vertices = uint32_t(vertices.size());
+		mesh->indices = uint32_t(indices.size());
+		mesh->indexOffset = vertexBytes;
+		// Keep the bind pose and output on the device. Only the palette normally changes.
+		size_t jointBytes = source - palette;
+		std::unique_ptr<Buffer> staging;
+		if (updateSource)
+		{
+			staging = std::make_unique<Buffer>();
+			staging->Create(bytes - vertexBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
+			if (!indices.empty()) staging->Write(indices.data(), weights - vertexBytes);
+			staging->Write(influences.data(), palette - weights, weights - vertexBytes);
+			staging->Write(joints.data(), jointBytes, palette - vertexBytes);
+			staging->Write(vertices.data(), vertexBytes, source - vertexBytes);
+		}
+		// The upload list is submitted before all camera passes on this flight.
+		Upload([&](VkCommandBuffer cmd)
+		{
+			if (staging)
+			{
+				VkBufferCopy copy{0, vertexBytes, bytes - vertexBytes};
+				vkCmdCopyBuffer(cmd, staging->buffer, mesh->data.buffer, 1, &copy);
+				retiring.push_back(std::move(staging));
+			}
+			else
+			{
+				for (size_t offset = 0; offset < jointBytes; offset += 65536)
+				{
+					auto* data = reinterpret_cast<const uint8_t*>(joints.data()) + offset;
+					vkCmdUpdateBuffer(cmd, mesh->data.buffer, palette + offset, std::min<size_t>(jointBytes - offset, 65536), data);
+				}
+			}
+			skinJobs.push_back({mesh->skinSet, uint32_t(groups),
+				{mesh->vertices, uint32_t(weights), uint32_t(palette), uint32_t(joints.size() - 1)}});
+		});
+		++skinDispatches;
+		return true;
 	}
 
 	Handle CreateMesh(const VertexData* vertices, size_t count, const uint32_t* indices, size_t indexCount)
@@ -1169,11 +1361,12 @@ namespace Graphics
 	}
 
 	// Use a separate mapped mesh per frame slot. beginFrame waits for its previous use.
-	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices)
+	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices)
 	{
 		RequireOwner();
 		if (!Recording() || vertices.empty()) return;
-		size_t bytes = vertices.size() * sizeof(VertexData);
+		size_t vertexBytes = vertices.size() * sizeof(VertexData);
+		size_t bytes = vertexBytes + indices.size() * sizeof(uint32_t);
 		if (trace::enabled)
 		{
 			++trace::counts.streamWrites;
@@ -1184,18 +1377,21 @@ namespace Graphics
 		{
 			throw std::logic_error("Streaming mesh belongs to a different flight");
 		}
-		if (!mesh || !mesh->data.mapped || mesh->indexOffset < bytes)
+		if (!mesh || !mesh->data.mapped || mesh->capacity < bytes)
 		{
 			Destroy(slotMesh);
 			auto fresh = std::make_unique<Mesh>();
 			fresh->streamSlot = current.slot;
-			fresh->indexOffset = std::max<size_t>(4096, bytes + bytes / 2);
-			fresh->data.Create(fresh->indexOffset, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, Buffer::Access::Write);
+			fresh->capacity = std::max<size_t>(4096, bytes + bytes / 2);
+			fresh->data.Create(fresh->capacity, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, Buffer::Access::Write);
 			mesh = fresh.get();
 			slotMesh = Store(std::move(fresh));
 		}
 		mesh->vertices = uint32_t(vertices.size());
-		mesh->data.Write(vertices.data(), bytes);
+		mesh->indices = uint32_t(indices.size());
+		mesh->indexOffset = vertexBytes;
+		mesh->data.Write(vertices.data(), vertexBytes);
+		if (!indices.empty()) mesh->data.Write(indices.data(), bytes - vertexBytes, vertexBytes);
 	}
 
 	void Destroy(Handle h)
@@ -2355,6 +2551,9 @@ namespace Graphics
 		dirty = true;
 		resources.clear();
 		retiring.clear();
+		skinJobs.clear();
+		skinPipeline.reset();
+		skinDispatches = 0;
 		if (uploadPool) vkDestroyCommandPool(device, uploadPool, nullptr);
 		uploadPool = nullptr;
 		for (auto& list : frameBatches)

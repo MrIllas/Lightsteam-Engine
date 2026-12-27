@@ -2,6 +2,8 @@
 #include "Prefabs.h"
 #include "AudioTypes.h"
 #include "ComponentUI.h"
+#include "ComponentAnimator.h"
+#include "ComponentDirector.h"
 
 #include "ComponentTransform.h"
 #include "ComponentMeshRenderer.h"
@@ -95,6 +97,15 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			break;
 		case MESH_RENDERER:
 			toReturn = new ComponentMeshRenderer(this, LS_UUID::Generate());
+			break;
+		case DIRECTOR:
+			toReturn = new ComponentDirector(this, LS_UUID::Generate());
+			break;
+		case PARTICLE_EMITTER:
+			toReturn = new ComponentParticleEmitter(this, LS_UUID::Generate());
+			break;
+		case ANIMATOR:
+			toReturn = new ComponentAnimator(this, LS_UUID::Generate());
 			break;
 		case CAMERA:
 			toReturn = new ComponentCamera(this, LS_UUID::Generate());

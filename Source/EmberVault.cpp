@@ -58,7 +58,7 @@ namespace Ember
 	}
 	bool Importable(const std::string& name)
 	{
-		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .png .dds .tga .material .mat .ttf .otf .wav .mp3 .ogg .flac .playlist ");
+		return DocumentFile(name) || SourceCode(name) || Matches(name, " .fbx .dae .glb .gltf .png .dds .tga .material .mat .ttf .otf .wav .mp3 .ogg .flac .playlist ");
 	}
 	bool ImageFile(const std::string& name)
 	{
@@ -66,7 +66,7 @@ namespace Ember
 	}
 	bool ModelFile(const std::string& name)
 	{
-		return Matches(name, " .obj .fbx .dae ");
+		return Matches(name, " .obj .fbx .dae .glb .gltf ");
 	}
 	bool ArchiveFile(const std::string& name)
 	{

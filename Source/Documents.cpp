@@ -100,6 +100,8 @@ namespace Authoring
 		{
 			csproj += "    <Compile Include=\"" + root->path + "/**/*.cs\" />\n";
 		}
+		if (files.contains("Packages/Ember/EmberController.cs"))
+			csproj += "    <Compile Include=\"Packages/Ember/EmberController.cs\" />\n";
 		csproj += R"(    <Reference Include="Lightsteam"><HintPath>.lightsteam/Lightsteam.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
@@ -163,6 +165,19 @@ EndGlobal
 				d = {path, id, disk, disk, ++revision};
 			}
 		}
+		const std::string builtin = "Packages/Ember/EmberController.cs";
+		bool added = false;
+		if (fs::exists(builtin))
+		{
+			const auto text = GameFiles::Read(GameFiles::Binaries() / "Resources/Ember/EmberController.cs");
+			if (GameFiles::Read(builtin) != text) GameFiles::Replace(builtin, text);
+			const std::string id = "c57a5a17-13b0-4bfc-9119-356dbf497c28";
+			if (!ids.insert(id).second) return Fail("LS400", "Reserved Ember script UUID", builtin);
+			if (!fs::exists(builtin + ".meta")) WriteMetadata(builtin, id);
+			seen.insert(builtin);
+			added = !files.contains(builtin);
+			if (added || files.at(builtin).disk != text) files[builtin] = {builtin, id, text, text, ++revision};
+		}
 		for (auto it = files.begin(); it != files.end();)
 		{
 			auto& d = it->second;
@@ -186,7 +201,7 @@ EndGlobal
 				++revision;
 			}
 		}
-		if (!files.empty() && (!initialized || !fs::exists(".lightsteam/Lightsteam.dll") || !fs::exists("Lightsteam.Game.csproj") || !fs::exists("Lightsteam.Game.sln")))
+		if (!files.empty() && (added || !initialized || !fs::exists(".lightsteam/Lightsteam.dll") || !fs::exists("Lightsteam.Game.csproj") || !fs::exists("Lightsteam.Game.sln")))
 		{
 			GenerateProject();
 		}
@@ -230,6 +245,7 @@ EndGlobal
 
 	Result Project::Edit(std::string path, uint64_t expected, std::string text)
 	{
+		if (path == "Packages/Ember/EmberController.cs") return Fail("LS403", "Engine scripts are read-only", path);
 		if (!Main() || !files.contains(path) || files.at(path).revision != expected) return Stale(path);
 		auto& d = files.at(path);
 		if (d.text != text)

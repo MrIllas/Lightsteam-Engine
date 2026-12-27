@@ -1,4 +1,5 @@
 #include "SceneFormat.h"
+#include "AnimationValidation.h"
 #include "AudioTypes.h"
 #include "Camera.h"
 #include "ModuleFileSystem.h"
@@ -135,6 +136,8 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 			if (type == LIGHT) LightSettings().Load(component.at("Light"));
 			if (type == RIGIDBODY) RigidbodySettings().Load(component.at("Rigidbody"));
 			if (type == CHARACTER_CONTROLLER) CharacterSettings().Load(component.at("Character"));
+			if (type == ANIMATOR) Animation::ValidateSettings(component.at("Animator"), false);
+			if (type == DIRECTOR) Animation::ValidateSettings(component.at("Timeline"), true);
 			if (type == MUSIC_PLAYER || type == AUDIO_LISTENER)
 			{
 				auto defaults = type == MUSIC_PLAYER ? Audio::Player() : Audio::Json{{"overrideCamera", false}};
@@ -195,7 +198,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 				}
 			}
 		}
-		for (int type : {CAMERA, MESH_RENDERER, COLLIDERS, LIGHT, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS})
+		for (int type : {CAMERA, MESH_RENDERER, COLLIDERS, LIGHT, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS, ANIMATOR, PARTICLE_EMITTER})
 		{
 			if (types.contains(type) && !types.contains(TRANSFORM)) throw std::runtime_error(name + " needs a transform.");
 		}
@@ -286,6 +289,24 @@ std::unique_ptr<GameObject> SceneFormat::Instantiate(const nlohmann::ordered_jso
 				{
 					if (reference.is_string() && fresh.contains(reference)) reference = fresh.at(reference);
 				});
+				if (c.at("Type") == ANIMATOR)
+				{
+					for (auto& task : c.at("Animator").at("constraints"))
+					{
+						if (task.contains("targetNode") && fresh.contains(task.at("targetNode")))
+							task["targetNode"] = fresh.at(task.at("targetNode"));
+					}
+				}
+				if (c.at("Type") == DIRECTOR)
+				{
+					for (auto& track : c.at("Timeline").at("tracks"))
+					{
+						for (auto field : {"target", "source", "destination"})
+						{
+							if (track.contains(field) && fresh.contains(track.at(field))) track[field] = fresh.at(track.at(field));
+						}
+					}
+				}
 				if (!c.contains("Entries")) continue;
 				for (auto& e : c["Entries"])
 				{

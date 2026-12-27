@@ -58,7 +58,7 @@ namespace Inspector
 				for (auto& row : rows)
 				{
 					auto& list = row.at("Components").get_ref<Json::array_t&>();
-					std::erase_if(list, [](const Json& c) { return c.at("Type") != TRANSFORM && c.at("Type") != MESH_RENDERER; });
+					std::erase_if(list, [](const Json& c) { return c.at("Type") != TRANSFORM && c.at("Type") != MESH_RENDERER && c.at("Type") != ANIMATOR; });
 				}
 				root = SceneFormat::Instantiate(rows, false);
 			}

@@ -748,6 +748,7 @@ void WindowHierarchy::CreateMenu(GameObject* auxGO)
 	if (ImGui::BeginMenu("Create"))
 	{
 		GameObject* newGO = nullptr;
+		if (createEmber && ImGui::MenuItem("Ember")) createEmber(auxGO);
 
 		if (ImGui::BeginMenu("UI"))
 		{

@@ -64,6 +64,7 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
 		case RESOURCE_TYPE::AUDIO_CLIP: toReturn = new ResourceAudioClip(uuid); break;
+		case RESOURCE_TYPE::ANIMATION_DATA:
 		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
@@ -307,6 +308,7 @@ void ModuleResources::ImportFile(Resource* resource)
 			if (!error) clip->settings["bytes"] = size;
 		}
 			[[fallthrough]];
+		case RESOURCE_TYPE::ANIMATION_DATA:
 		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
@@ -338,6 +340,12 @@ void ModuleResources::UnloadResource(Resource* resource)
 
 	RELEASE(resource);
 	resProps->resources.erase(uuid);
+}
+
+void ModuleResources::RefreshPackage(ProjectFolder* package)
+{
+	ProjectManager::FolderSystemUpdate(package, true);
+	FolderFileCheck(package, true);
 }
 
 void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
@@ -390,6 +398,8 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
 	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
 	if (is("ogg") || is("wav") || is("mp3") || is("flac")) return RESOURCE_TYPE::AUDIO_CLIP;
+	if (is("animator") || is("animation") || is("motion") || is("bonemask") || is("retarget") || is("timeline") || is("skeleton"))
+		return RESOURCE_TYPE::ANIMATION_DATA;
 	if (is("playlist")) return RESOURCE_TYPE::AUDIO_PLAYLIST;
 	if (is("lssui"))
 		return RESOURCE_TYPE::UI_STYLE;
@@ -412,7 +422,7 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 	if (is("rendertexture")) return RESOURCE_TYPE::RENDER_TEXTURE;
 	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;
 	if (is("shader") || is("lss")) return RESOURCE_TYPE::SHADER;
-	if (is("fbx") || is("dae")) return RESOURCE_TYPE::MODEL;
+	if (is("fbx") || is("dae") || is("glb") || is("gltf")) return RESOURCE_TYPE::MODEL;
 	if (is("dds") || is("png") || is("tga")) return RESOURCE_TYPE::TEXTURE;
 	if (is("mh")) return RESOURCE_TYPE::MESH;
 	if (is("sc")) return RESOURCE_TYPE::SCENE;

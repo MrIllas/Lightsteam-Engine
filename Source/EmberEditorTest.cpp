@@ -1157,6 +1157,16 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	else probe = run("create_node", {{"name", "Ember probe"}});
 	auto id = probe.at("id");
+	auto character = command("place_ember", J::object());
+	check(!character.approval.empty(), "Installing a built-in controller needs approval");
+	run("add_component", {{"node", id}, {"component", "Director"}});
+	auto timeline = run("animation", {{"node", id}, {"component", "Director"}, {"properties", {{"length", 7}}}});
+	check(timeline.at("properties").at("length") == 7, "Timeline authoring failed");
+	check(run("animation", {{"node", id}, {"component", "Director"}}) == timeline, "Timeline inspection failed");
+	auto removeDirector = command("remove_component", {{"node", id}, {"component", "Director"}});
+	removeDirector.state = Ember::Step::Approved;
+	commands.execute(removeDirector);
+	puts("Animation authoring, inspection and Ember placement approval passed");
 	run("transform", {{"node", id}, {"rotation", {0, 45, 0}}});
 	check(run("inspect", {{"node", id}}).at("Name") == "Ember probe", "Missing scene edit");
 	auto* userSelection = SceneProperties::Instance()->GetSelectedGO();
@@ -1947,6 +1957,10 @@ void EmberEditorTest(Application& app, int frame)
 		"Broken Docs link");
 	check(manual.Help("Code Editor", "GetKeyDown") == hits.front().target &&
 			manual.Help("Audio Mixer") == "Editor/Audio-Mixer.md" &&
+			manual.Help("Animation") == "Editor/Animation.md" &&
+			manual.Help("Animator") == "Editor/Animator.md" &&
+			manual.Help("Timeline") == "Editor/Timeline.md" &&
+			manual.Help("Code Editor", "Animator.CrossFade") == "API/Animator.md#crossfade" &&
 			manual.Help("Code Editor", "Music.Play") == "API/Music.md#play" &&
 			manual.Help("Code Editor", "AudioSource.PlayOneShot") == "API/AudioSource.md#playoneshot" &&
 			manual.Help("Inspector") == "Editor/Inspector.md",

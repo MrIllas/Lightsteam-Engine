@@ -8,6 +8,7 @@
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "ComponentAnimator.h"
 #include "ComponentCamera.h"
 #include "EmberPreview.h"
 #include "ModuleResources.h"
@@ -305,6 +306,13 @@ namespace
 				if (camera == cameras->Main()) render["camera"] = lens;
 				render["cameras"].push_back(lens);
 				if (feedsOnly) camera->camera.requested = false;
+			}
+			if (auto* animator = node->GetComponent<ComponentAnimator>(ANIMATOR); animator && animator->active && animator->rig)
+			{
+				auto& rig = render["poses"]["rig:" + node->uuid];
+				rig["morphs"] = animator->morphs;
+				for (auto& m : animator->matrices)
+					rig["bones"].push_back(std::vector<float>(m.ptr(), m.ptr() + 16));
 			}
 			auto* mesh = node->GetComponent(MESH_RENDERER);
 			auto* light = node->GetComponent(LIGHT);
@@ -830,7 +838,7 @@ int EmberWorkerMain()
 					}
 					input = Data::object();
 				}
-				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
+				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms and skeletal poses, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()},
 					{"worldTime", WorldTime::Get().elapsed}, {"worldScale", WorldTime::Get().scale},

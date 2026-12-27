@@ -58,7 +58,7 @@ bool ComponentMeshRenderer::Bounds(float4x4& pose, AABB& box, const float4x4* su
 	if (!transform) return false;
 	pose = supplied ? *supplied : transform->GetWorldMatrix();
 	if (!pose.IsFinite()) return false;
-	auto local = resource->meshRenderer->mesh.localAABB;
+	auto local = skin ? posedBounds : resource->meshRenderer->mesh.localAABB;
 	if (!local.IsFinite()) return false;
 	float3 corners[8];
 	local.GetCornerPoints(corners);
@@ -211,6 +211,7 @@ void ComponentMeshRenderer::AssignMesh(const std::string& id)
 	missingMesh.clear();
 	if (resource) resource->DecreaseRC();
 	resource = next;
+	skin.reset();
 }
 
 void ComponentMeshRenderer::SetResourceMesh(ResourceMesh* resource)
@@ -233,6 +234,7 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	}
 
 	if (!materialId.empty()) data.SetString("Material Uuid", materialId);
+	if (skinIndex >= 0) data.SetInt("Skin", skinIndex);
 	data.SetInt("Normals", (int)normals);
 	data.SetFloat("Normals_Magnitude", normalsMagnitude);
 
@@ -241,6 +243,7 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 
 void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 {
+	skinIndex = data.data.value("Skin", -1);
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));
 

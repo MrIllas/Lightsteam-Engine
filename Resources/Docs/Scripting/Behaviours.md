@@ -135,7 +135,7 @@ Many names are the same as in Unity, but not all of them. The [API overview](API
 | Coroutine, timer | Not available. Add up `WorldTime.DeltaTime` in `WorldUpdate`, or use `Destroy` with a delay. |
 | Saving the game, PlayerPrefs | No built-in class. Write your own file with `System.IO`. |
 | Audio and sound | [AudioSource](../API/AudioSource.md), [Music](../API/Music.md) and [AudioMixer](../API/AudioMixer.md) |
-| Animation | Not available. Move objects from a script, for example along an [AnimationCurve](../API/AnimationCurve.md). |
+| Animation | Use [Animator](../API/Animator.md) for a rig, [Director](../API/Director.md) for a sequence or [AnimationCurve](../API/AnimationCurve.md) for a scripted value. |
 | Canvas, `Button.onClick` | [Game UI](../Editor/Game-UI.md) and [Interface.Create](../API/Interface.md). Add `using Lightsteam.UI;`. |
 | `Camera.rect`, `Camera.cullingMask` | [ViewportRect](../API/Camera.md#viewportrect) starts at the top left. See also [CullingMask](../API/Camera.md#cullingmask). |
 | Skybox | A [Skybox](../API/Skybox.md) asset on the camera |

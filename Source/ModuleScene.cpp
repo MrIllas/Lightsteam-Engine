@@ -224,7 +224,7 @@ UpdateStatus ModuleScene::PreUpdate()
 		app->ui->Input(keys, buttons, wheel, x, y);
 		app->ui->FinishEvents();
 	}
-	if (!Scripts::HasGameGizmos()) Scripts::Step();
+	if (!Scripts::HasGameGizmos()) Scripts::Step(*app->audio);
 
 	return UPDATE_CONTINUE;
 }
@@ -235,7 +235,7 @@ UpdateStatus ModuleScene::Update()
 
 	if (Scripts::HasGameGizmos())
 	{
-		Scripts::Step();
+		Scripts::Step(*app->audio);
 	}
 	GameTime::SampleRenderTime();
 	if (!cProps->boundToken && cProps->gameView.renderer)
@@ -469,7 +469,7 @@ void ModuleScene::Step(double delta, bool tick)
 		if (GameTime::IsPaused()) return;
 		GameTime::Update(delta);
 	}
-	Scripts::Step();
+	Scripts::Step(*app->audio);
 	app->audio->Frame(GameTime::GetDeltaTime(), tick);
 }
 

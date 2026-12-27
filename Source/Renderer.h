@@ -27,6 +27,7 @@ struct RenderScene
 {
 	std::vector<RenderItem> items;
 	std::vector<Graphics::LightData> lights;
+	std::vector<class ComponentParticleEmitter*> emitters;
 	float3 ambient = float3::zero;
 
 	void Clear();

@@ -12,6 +12,15 @@ Every type of the C# API, by subject. Start a script with `using Lightsteam;`, a
 | [Transform](../API/Transform.md) | Position, rotation, scale and parents |
 | [PrimitiveType](../API/PrimitiveType.md) | Built-in shapes for `CreatePrimitive` |
 
+## Animation
+
+| Type | Purpose |
+| --- | --- |
+| [Animator](../API/Animator.md) | Play and blend clips, set parameters, control bones and morphs |
+| [AnimationEvent](../API/AnimationEvent.md) | Receive a timed marker or range boundary |
+| [Director](../API/Director.md) | Play and scrub a sequence |
+| [ParticleEmitter](../API/ParticleEmitter.md) | Trigger a burst of particles |
+
 ## Sound and music
 
 | Type | Purpose |

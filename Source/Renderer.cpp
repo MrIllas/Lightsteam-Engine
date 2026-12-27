@@ -5,7 +5,9 @@
 
 #include "GameObject.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentAnimator.h"
 #include "ComponentLight.h"
+#include "ComponentDirector.h"
 #include "GameTime.h"
 #include "Material.h"
 #include "ResourceMesh.h"
@@ -50,6 +52,7 @@ void Renderer::Resize(float2 size)
 void RenderScene::Clear()
 {
 	items.clear();
+	emitters.clear();
 	lights.clear();
 }
 
@@ -57,6 +60,7 @@ void RenderScene::AddMesh(ComponentMeshRenderer* mesh, const float4x4* pose)
 {
 	RenderItem item;
 	item.component = mesh;
+	if (mesh->skinIndex >= 0) mesh->PreparePose();
 	if (mesh->Bounds(item.pose, item.bounds, pose)) items.push_back(item);
 }
 
@@ -70,6 +74,8 @@ static void CollectNode(GameObject* node, RenderScene& scene, const std::functio
 {
 	if (!node->active || (exclude && exclude(node))) return;
 	if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh);
+	if (auto* emitter = node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER); emitter && emitter->active)
+		scene.emitters.push_back(emitter);
 	if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light);
 	for (auto* child : node->children)
 	{
@@ -148,7 +154,7 @@ Graphics::ObjectData Renderer::DescribeObject(const RenderItem& item)
 void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool depth)
 {
 	Graphics::SetView(DescribeView(camera, size, scene));
-	if (visible.empty()) return;
+	if (visible.empty() && scene.emitters.empty()) return;
 	// Shown when an object has no usable material.
 	static Material missing("Missing", Shader::error);
 
@@ -165,7 +171,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		options.state = prepared.state;
 		options.depthTest = depth;
 		const auto object = DescribeObject(item);
-		Graphics::Draw(item.component->Resource()->meshRenderer->Geometry(), prepared.program, options, prepared.binding, &object);
+		Graphics::Draw(item.component->Geometry(), prepared.program, options, prepared.binding, &object);
 	};
 
 	if (camera.drawMode != DrawMode::Wireframe)
@@ -183,6 +189,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		}
 		// Blending needs the farthest object first.
 		std::ranges::stable_sort(transparent, std::greater{}, &Call::distance);
+		for (auto* emitter : scene.emitters) emitter->Draw(camera, depth);
 		for (auto& call : transparent)
 		{
 			draw(*call.item, *call.material);
@@ -203,7 +210,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		{
 			const auto& item = scene.items[index];
 			const auto object = DescribeObject(item);
-			auto edges = item.component->Resource()->meshRenderer->Edges();
+			auto edges = item.component->Edges();
 			Graphics::Draw(edges, prepared.program, options, prepared.binding, &object);
 		}
 	}
@@ -218,9 +225,20 @@ void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::v
 	{
 		auto* object = items[i].component->owner;
 		if (object && !(uint32_t(camera.options.mask) & (1u << object->layer))) continue;
-		if (!camera.options.culling)
+		auto include = [&]
 		{
 			indices.push_back(i);
+			if (!object || !object->parent || items[i].component->skinIndex < 0) return;
+			if (auto* animator = object->parent->GetComponent<ComponentAnimator>(ANIMATOR))
+			{
+				float distance = items[i].bounds.CenterPoint().Distance(camera.frustum.pos);
+				if (!animator->visible || distance < animator->distance) animator->distance = distance;
+				animator->visible = true;
+			}
+		};
+		if (!camera.options.culling)
+		{
+			include();
 			continue;
 		}
 		auto& b = items[i].bounds;
@@ -240,7 +258,7 @@ void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::v
 			auto reference = b;
 			if (visible != camera.ContainsBBox(reference)) throw std::runtime_error("View culling mismatch");
 		}
-		if (visible) indices.push_back(i);
+		if (visible) include();
 	}
 }
 

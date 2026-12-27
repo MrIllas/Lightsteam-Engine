@@ -4,6 +4,7 @@
 
 class Application;
 class Camera;
+class ModuleAudio;
 class GameObject;
 namespace Scripts
 {
@@ -24,7 +25,7 @@ namespace Scripts
 	void RegisterUI(GameObject* root);
 	void Leave();
 	void Stop();
-	void Step();
+	void Step(ModuleAudio& audio);
 	bool Running();
 	size_t ErrorCount();
 	extern const Json* syntheticInput;

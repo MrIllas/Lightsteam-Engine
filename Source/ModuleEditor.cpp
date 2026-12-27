@@ -11,6 +11,7 @@
 #include "ModuleFileSystem.h"
 #include "ModuleScene.h"
 #include "MeshImporter.h"
+#include "Primitives.h"
 #include "TextureImporter.h"
 
 #include "Window.h"
@@ -24,6 +25,7 @@
 #include "WindowScene.h"
 #include "WindowGame.h"
 #include "WindowHierarchy.h"
+#include "WindowAnimation.h"
 #include "WindowInspector.h"
 #include "WindowLibrary.h"
 #include "WindowVault.h"
@@ -220,6 +222,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowGame(*app));
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
+	hierarchy->createEmber = [this](GameObject* parent) { Primitives::PlaceEmber(*app->resources, parent); };
 	windows.emplace_back(hierarchy);
 	auto* library = new WindowLibrary(thumbnails);
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
@@ -233,6 +236,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(vaultWindow);
 	audioMixer = new WindowAudioMixer(*projectSettings);
 	windows.emplace_back(audioMixer);
+	for (auto title : {"Animation", "Animator", "Timeline"}) windows.emplace_back(new WindowAnimation(title));
 	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
 	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
 	library->importVault = [this](const std::string& path)
@@ -440,6 +444,12 @@ void ModuleEditor::MainMenuBar()
 			ImGui::EndMenu();
 		}
 
+		if (ImGui::BeginMenu("Nodes"))
+		{
+			if (ImGui::MenuItem("Ember", nullptr, false, GameTime::IsStopped()))
+				Primitives::PlaceEmber(*app->resources, SceneProperties::Instance()->root);
+			ImGui::EndMenu();
+		}
 		history->Menu();
 		auto item = [this](const char* title)
 		{
@@ -463,6 +473,9 @@ void ModuleEditor::MainMenuBar()
 					item("Vault");
 					item("History");
 					item("Audio Mixer");
+					item("Animation");
+					item("Animator");
+					item("Timeline");
 				}
 				if (group.members & Ember::Access::Chat)
 				{

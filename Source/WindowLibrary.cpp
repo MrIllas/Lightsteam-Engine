@@ -155,6 +155,7 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::SCRIPT:
 			return FileType::Script;
 
+		case RESOURCE_TYPE::ANIMATION_DATA:
 		case RESOURCE_TYPE::JSON_DOCUMENT:
 			return FileType::Json;
 

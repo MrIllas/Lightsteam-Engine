@@ -1,6 +1,8 @@
 #pragma once
 #include "Resource.h"
 
+#include <memory>
+namespace Animation { struct Rig; }
 class ResourceMesh;
 
 class ResourceModel : public Resource
@@ -21,4 +23,6 @@ protected:
 public:
 	// For some reason this two maps require to be pointers or otherwise they leave memory leaks.
 	std::vector<ResourceMesh*> meshes;
+	std::shared_ptr<const Animation::Rig> AnimationRig();
+	std::weak_ptr<const Animation::Rig> cachedRig;
 };

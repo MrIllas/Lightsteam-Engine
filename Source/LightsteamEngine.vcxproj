@@ -20,6 +20,10 @@
     <LightsteamTarget>Application</LightsteamTarget>
   </PropertyGroup>
   <Import Project="Lightsteam.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64' and '$(LinkToolPath)'==''">
+    <!-- Whole-program code generation exceeds the 32-bit linker's address space. -->
+    <LinkToolPath Condition="Exists('$(VCToolsInstallDir)bin\Hostx64\x64\link.exe')">$(VCToolsInstallDir)bin\Hostx64\x64</LinkToolPath>
+  </PropertyGroup>
   <ItemGroup>
     <ResourceCompile Include="Lightsteam.rc" />
     <Image Include="..\Resources\icons\Logo\logo.ico" />
@@ -55,6 +59,15 @@
     <ClCompile Include="ShaderCompiler.cpp" />
     <ClCompile Include="ShaderFormat.cpp" />
     <ClCompile Include="Main.cpp" />
+    <ClCompile Include="AnimationTest.cpp" />
+    <ClCompile Include="WindowAnimation.cpp" />
+    <ClInclude Include="AnimationImport.h" />
+    <ClCompile Include="AnimationImport.cpp" />
+    <ClCompile Include="GltfImport.cpp" />
+    <ClInclude Include="Tools\AssimpUtilities.h" />
+    <ClCompile Include="Tools\AssimpUtilities.cpp" />
+    <ClInclude Include="Tools\DevILUtilities.h" />
+    <ClCompile Include="Tools\DevILUtilities.cpp" />
     <ClInclude Include="ProjectCatalog.h" />
     <ClCompile Include="ProjectCatalog.cpp" />
     <ClInclude Include="ProjectCreation.h" />

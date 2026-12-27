@@ -6,6 +6,7 @@
 
 #include <memory>
 
+struct SkinInstance;
 class Material;
 class ResourceMesh;
 
@@ -16,6 +17,11 @@ public:
 	~ComponentMeshRenderer() override;
 
 	void Update() override;
+	int skinIndex = -1;
+	void PreparePose();
+	const Meshe* VisualMesh();
+	Graphics::Handle Geometry();
+	Graphics::Handle Edges();
 	bool Bounds(float4x4& pose, AABB& box, const float4x4* supplied = nullptr) const;
 
 	void UpdateGUI() override;
@@ -45,6 +51,8 @@ private:
 	void MeshDrop();
 
 private:
+	std::shared_ptr<SkinInstance> skin;
+	AABB posedBounds;
 	ResourceMesh* resource = nullptr;
 	std::string missingMesh, missingModel;
 	std::string materialId;

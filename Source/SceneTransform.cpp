@@ -2,6 +2,7 @@
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "ComponentTransform.h"
+#include "ComponentAnimator.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
 #include "ImGuizmo/ImGuizmo.h"
@@ -129,6 +130,42 @@ void SceneTransform::Draw(const SceneSettings& settings, uint64_t generation)
 	}
 	if (objects.empty()) return;
 	Gizmos::Reset();
+	if (objects.size() == 1)
+	{
+		auto* animator = objects[0]->GetComponent<ComponentAnimator>(ANIMATOR);
+		if (animator && animator->editBone && animator->rig && !animator->selectedBone.empty())
+		{
+			int bone = animator->rig->Index(animator->selectedBone);
+			if (bone < 0 || !animator->rig->Find(animator->current)) return;
+			const char* id = "##AnimationBone";
+			auto* tr = objects[0]->GetComponent<ComponentTransform>(TRANSFORM);
+			auto parent = tr->GetWorldMatrix().Transposed();
+			int parentBone = animator->rig->bones[bone].parent;
+			if (parentBone >= 0) parent = parent * animator->matrices[parentBone];
+			auto inverse = parent;
+			if (!inverse.Inverse()) return;
+			auto local = animator->LocalPose(bone);
+			float3 position = parent.TransformPos(local.position);
+			Animation::Pose basis;
+			parent.Decompose(basis.position, basis.rotation, basis.scale);
+			Quat rotation = (basis.rotation * local.rotation).Normalized();
+			Quat axes = settings.space == SceneSpace::Local ? rotation : Quat::identity;
+			if (settings.operation == ImGuizmo::TRANSLATE)
+				local.position = inverse.TransformPos(Gizmos::PositionHandle(position, axes, id));
+			else if (settings.operation == ImGuizmo::ROTATE)
+				local.rotation = (basis.rotation.Conjugated() * Gizmos::RotationHandle(rotation, position, id)).Normalized();
+			else if (settings.operation == ImGuizmo::SCALE)
+				local.scale = Gizmos::ScaleHandle(local.scale, position, rotation, id);
+			if (Gizmos::Detail::view.active == Gizmos::Detail::ControlID(id))
+			{
+				dragging = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+				scene = generation;
+				if (local.position.IsFinite() && local.rotation.IsFinite() && local.scale.IsFinite())
+					animator->KeyPose(animator->selectedBone, local);
+			}
+			return;
+		}
+	}
 	const char* id = "##SceneSelection";
 	auto& view = Gizmos::Detail::view;
 	const auto handle = Gizmos::Detail::ControlID(id);

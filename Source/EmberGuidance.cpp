@@ -19,7 +19,6 @@ namespace Ember
 			"Use FixedJoint, HingeJoint, SliderJoint, DistanceJoint (with SpringFrequency for a spring) or BallJoint.";
 		constexpr std::string_view noCoroutines =
 			"There are no coroutines. Accumulate WorldTime.DeltaTime in WorldUpdate.";
-		constexpr std::string_view noAnimation = "There is no animation API. Animate the transform in Update.";
 		constexpr std::string_view noAxes =
 			"There are no input axes. Use Input.GetKey with keys such as Key.W.";
 
@@ -41,8 +40,7 @@ namespace Ember
 				{"CharacterJoint", otherJoints},
 				{"StartCoroutine", noCoroutines},
 				{"WaitForSeconds", noCoroutines},
-				{"Animator", noAnimation},
-				{"Animation", noAnimation},
+				{"Animation", "Use Animator with Play, CrossFade, SetFloat and SetTrigger. Read Animator.Clips for exact names."},
 				{"SceneManager", "Use Scene.Load instead of SceneManager.LoadScene."},
 				{"SetActive", "Assign gameObject.Active instead of calling SetActive."},
 				{"LogWarning", "Use Debug.Warning instead of Debug.LogWarning."},
@@ -102,7 +100,7 @@ namespace Ember
 		"- For physics use a collider with a Rigidbody, driven in FixedUpdate. Writing its transform teleports it. "
 		"Override OnCollisionEnter(Collision) or OnTriggerEnter(Collider). Move players with CharacterController.Move.\n"
 		"- Use AudioSource, AudioListener, MusicPlayer, AudioClip, AudioPlaylist and static Audio, Music and AudioMixer. "
-		"Use add_component then audio to assign clip or playlist by asset path. Verify audioPlaying, audioPlayCount and musicPlaying with silent Play. There is no coroutine or animation API.\n"
+		"Use add_component then audio to assign clip or playlist by asset path. Verify audioPlaying, audioPlayCount and musicPlaying with silent Play. Use animation to inspect clips, bones and settings. Use Animator.CrossFade in WorldUpdate, Behaviour.OnAnimationEvent for markers and Director for sequences. Use Play checks animationClip, animationPlaying, animationTime, timelinePlaying and timelineTime. Capture Game to check the pose.\n"
 		"- Use native Lightsteam.UI Canvas, RectTransform and UI components for game interfaces. Use Gizmos for debugging. "
 		"Use create_node kind ui with a preset, ui with node/component/properties, then inspect for bounds and clipping. "
 		"Use create_ui_prefab with node and an unused Assets/*.prefab path to save a reusable control. "

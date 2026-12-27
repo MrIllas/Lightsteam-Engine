@@ -179,7 +179,8 @@ for ob in parts:
                 g.add([v.index],w,'REPLACE')
 ad=rig.animation_data_create()
 clips={'Idle':90,'Walk':30,'Jump_Start':10,'Jump_Air':30,'Jump_Land':15,'Jump_Full':55}
-loops={'Idle','Walk','Jump_Air'}
+clips.update(Run=20, Fall=24, Turn_Left=16, Turn_Right=16, Hard_Landing=21, Idle_Look=104)
+loops={'Idle','Walk','Jump_Air','Run','Fall'}
 def pose(clip,t):
     # All offsets in design pixels, rotations in degrees, values in rig space.
     def key(name,x=0,y=0,z=0,pitch=0,roll=0,yaw=0,stretch=1,width=1,depth=None):
@@ -207,6 +208,95 @@ def pose(clip,t):
         drift=1.16*sin(2*a-2.2)
         bob=1.48*sin(3*a-.45)
         blink=np.interp(t,[0,51,53,54,57,90],[0,0,1,1,0,0])
+    elif clip=='Run':
+        a = 2*pi*t/20
+        # Six frames of support at 1.55 design pixels per frame, then flight.
+        phase = pi*((t%10)-3)/5
+        stretch = 1-.054*cos(phase)
+        bounce = .48-1.16*cos(phase)
+        sx = 1.16*sin(a+.45)
+        lean = -5*sin(a)
+        yaw = -9*cos(a)
+        pitch = 11+3.4*cos(phase-.65)
+        curl = -6*sin(a-1)
+        wave = 8*sin(a-1.4)
+        flick = 10*sin(a-2)
+        drift = 2*sin(a-1.5)
+        bob = 1.65*cos(phase-1.4)
+        for side,shift,s in [('L',0,1),('R',10,-1)]:
+            u = (t+shift)%20
+            if u<=6:
+                feet[side] = (0,(u-3)*1.55,0,0,0)
+            else:
+                h = (u-6)/14
+                lift = sin(pi*h)**1.25
+                feet[side] = (s*.86*lift,4.65*cos(pi*h)+1.05*sin(2*pi*h),
+                              3.9*lift,13*sin(2*pi*h)*lift,s*4*lift)
+    elif clip in ('Turn_Left','Turn_Right'):
+        if t in (0,15): return pose('Idle',0)
+        s = 1 if clip=='Turn_Left' else -1
+        u = t/15
+        weight = sin(pi*u)**2
+        stretch = 1-.04*sin(4*pi*u)
+        bounce = .58*sin(2*pi*u)**2
+        sx = -s*1.35*sin(2*pi*u)
+        lean = s*5*sin(2*pi*u)
+        yaw = s*19*weight
+        pitch = 4*weight
+        curl = -s*8*weight
+        wave = -s*10*sin(pi*u-.6)*weight
+        flick = -s*12*sin(pi*u-1)*weight
+        drift = -s*2*weight
+        bob = sin(4*pi*u)
+        for side,direction in [('L',1),('R',-1)]:
+            step = max(0,min(1,2*u-(s!=direction)))
+            lift = sin(pi*step)**2
+            feet[side] = (s*1.6*lift,s*direction*2.7*lift,3.8*lift,0,-s*5*lift)
+    elif clip=='Idle_Look':
+        if t in (0,103): return pose('Idle',0)
+        a = 2*pi*t/104
+        def look(start,end):
+            return sin(pi*min(1,max(0,(t-start)/(end-start))))**2
+        side = look(6,47)-.85*look(47,98)
+        stretch = 1+.029*sin(2*a)
+        bounce = .52*sin(2*a)
+        sx = .85*side
+        lean = 6*side
+        yaw = 24*side
+        pitch = -9*look(12,48)+5*look(50,97)
+        curl = 4*sin(2*a-1)-3*side
+        wave = 5*sin(2*a-2)-6*side
+        flick = 7*sin(2*a-3)-7*side
+        drift = 1.8*sin(2*a)-2*side
+        bob = 1.6*sin(3*a-1)
+        blink = look(43,50)+look(90,96)
+    elif clip=='Fall':
+        a = 2*pi*t/24
+        stretch = 1.072+.019*sin(a)
+        bounce = .36+.4*sin(a)
+        lean = 3*sin(a)
+        pitch = 8+3*sin(a)
+        curl = 6*sin(a)
+        wave = 6*sin(a-1)
+        flick = 11*sin(a-2)
+        drift = 1.45*sin(a)
+        bob = 2+1.4*sin(a-1)
+        for side,s in [('L',1),('R',-1)]:
+            feet[side] = (s*1.4,s*2.1,2.1+s*.75*sin(a),-7+s*4*sin(a),s*8)
+    elif clip=='Hard_Landing':
+        if t==0: return pose('Fall',0)
+        if t==20: return pose('Idle',0)
+        def impact(values):
+            return np.interp(t,[0,2,4,6,9,12,16,20],values)
+        stretch = impact([1.072,.91,.717,.725,.89,1.08,.975,1])
+        bounce = impact([.36,-1,-2.72,-2.68,-1,.28,-.38,0])
+        pitch = impact([8,12,17,17,6,-6,2,0])
+        curl = impact([0,5,11,15,12,-6,-3,-3])
+        wave = impact([-5,1,14,20,16,0,-10,-4])
+        flick = impact([-10,-8,6,19,23,4,-13,0])
+        drift = impact([0,1,3,3,1,-1,0,0])
+        bob = impact([1,1,4,5,2,-2,1,0])
+        blink = impact([0,.6,1,1,.25,0,0,0])
     elif clip=='Walk':
         a=2*pi*t/30
         stretch=1-.048*sin(2*a+.25)

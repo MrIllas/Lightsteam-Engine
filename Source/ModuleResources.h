@@ -81,6 +81,7 @@ public:
 	UpdateStatus PostUpdate();
 
 	void UnloadResource(Resource* resource);
+	void RefreshPackage(ProjectFolder* package);
 	void (*importModel)(ResourceModel*) = nullptr;
 	static RESOURCE_TYPE GetResourceType(const std::string& extension);
 

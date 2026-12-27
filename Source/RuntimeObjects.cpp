@@ -73,6 +73,9 @@ namespace RuntimeObjects
 			if (name == "Light") return LIGHT;
 			if (name == "AudioListener") return AUDIO_LISTENER;
 			if (name == "MusicPlayer") return MUSIC_PLAYER;
+			if (name == "Animator") return ANIMATOR;
+			if (name == "Director") return DIRECTOR;
+			if (name == "ParticleEmitter") return PARTICLE_EMITTER;
 			if (name == "Camera") return CAMERA;
 			if (name == "Rigidbody") return RIGIDBODY;
 			if (name == "CharacterController") return CHARACTER_CONTROLLER;

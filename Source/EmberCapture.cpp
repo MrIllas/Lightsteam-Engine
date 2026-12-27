@@ -20,6 +20,7 @@
 #include "ScriptRuntime.h"
 #include "ProjectHistory.h"
 #include "ComponentTransform.h"
+#include "ComponentAnimator.h"
 #include "ComponentCamera.h"
 #include "EmberPreview.h"
 #include "Gizmos/Gizmos.h"
@@ -173,7 +174,44 @@ namespace
 				float4x4 pose;
 				std::ranges::copy(values, pose.ptr());
 				if (!pose.IsFinite()) throw std::runtime_error("Invalid simulation transform.");
-				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)) scene.AddMesh(mesh, &pose);
+				if (auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER))
+				{
+					auto* animator = node->parent ? node->parent->GetComponent<ComponentAnimator>(ANIMATOR) : nullptr;
+					auto key = animator ? "rig:" + node->parent->uuid : "";
+					if (animator && mesh->skinIndex >= 0 && poses.contains(key))
+					{
+						animator->Resolve();
+						const auto& frame = poses.at(key);
+						std::vector<float4x4> matrices;
+						for (const auto& bone : frame.at("bones"))
+						{
+							auto values = bone.get<std::array<float, 16>>();
+							auto& matrix = matrices.emplace_back();
+							std::ranges::copy(values, matrix.ptr());
+							if (!matrix.IsFinite()) throw std::runtime_error("Invalid bone transform.");
+						}
+						if (matrices.size() != animator->matrices.size()) throw std::runtime_error("Animation rig changed during Play.");
+						auto morphs = frame.at("morphs").get<std::map<std::string, float>>();
+						auto swap = [&]
+						{
+							animator->matrices.swap(matrices);
+							animator->morphs.swap(morphs);
+							++animator->generation;
+						};
+						swap();
+						try
+						{
+							scene.AddMesh(mesh, &pose);
+						}
+						catch (...)
+						{
+							swap();
+							throw;
+						}
+						swap();
+					}
+					else scene.AddMesh(mesh, &pose);
+				}
 				if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light, &pose);
 			}
 			for (auto* child : node->children) self(self, child);

@@ -1,0 +1,20 @@
+{
+	"clip": "Idle",
+	"playOnStart": true,
+	"loop": true,
+	"rootMotion": "InPlace",
+	"states": [
+		{"clip": "Idle"}, {"clip": "Idle_Look"}, {"clip": "Walk"}, {"clip": "Run"},
+		{"clip": "Turn_Left"}, {"clip": "Turn_Right"}, {"clip": "Jump_Start"},
+		{"clip": "Jump_Air"}, {"clip": "Fall"}, {"clip": "Jump_Land"},
+		{"clip": "Hard_Landing"}, {"clip": "Jump_Full"}
+	],
+	"events": [
+		{"clip": "Walk", "time": 0.0, "name": "Footstep", "data": "Left"},
+		{"clip": "Walk", "time": 0.5, "name": "Footstep", "data": "Right"},
+		{"clip": "Run", "time": 0.0, "name": "Footstep", "data": "Left"},
+		{"clip": "Run", "time": 0.33333333, "name": "Footstep", "data": "Right"},
+		{"clip": "Jump_Land", "time": 0.05, "name": "Land"},
+		{"clip": "Hard_Landing", "time": 0.05, "name": "Impact"}
+	]
+}

@@ -381,6 +381,9 @@ namespace Inspector
 		};
 		for (int i = UI_CANVAS; i <= UI_LISTVIEW; ++i)
 			option(CO_TYPE(i), "UI", ComponentTypeToString(CO_TYPE(i)), "Lightsteam UI");
+		option(DIRECTOR, "Animation", "Director", "Play a cinematic sequence");
+		option(PARTICLE_EMITTER, "Effects", "Particle Emitter", "Emit particles from an animation or script");
+		option(ANIMATOR, "Animation", "Animator", "Play and blend animation clips");
 		option(AUDIO_SOURCE, "Audio", "AudioSource", "Play a clip from this object");
 		option(AUDIO_LISTENER, "Audio", "Audio Listener", "Listen from this object");
 		option(MUSIC_PLAYER, "Audio", "Music Player", "Play a track or playlist");

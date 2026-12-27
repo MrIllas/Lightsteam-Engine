@@ -55,7 +55,7 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 		selection.Set("primary", owner->selected ? 1.f : 0.f);
 		const auto& pass = selection.Prepare();
 		auto object = Renderer::DescribeObject(item);
-		Graphics::Draw(item.component->Resource()->meshRenderer->Geometry(), pass.program, options, pass.binding, &object);
+		Graphics::Draw(item.component->Geometry(), pass.program, options, pass.binding, &object);
 	}
 	if (hasMask) mask.End();
 }
@@ -130,7 +130,7 @@ void SceneDisplay::DrawLines(const RenderItem& item)
 	{
 		lines.Set("lineColor", float4(1, .32f, .025f, 1));
 		const auto& pass = lines.Prepare();
-		Graphics::Draw(mesh->Edges(), pass.program, options, pass.binding, &object);
+		Graphics::Draw(component->Edges(), pass.program, options, pass.binding, &object);
 	}
 	if (!vertex && !face && !bounds) return;
 	Debug_Normals normals = OFF;

@@ -86,8 +86,9 @@ def validate():
                 if name.startswith('Foot'):
                     bottom=min(v.z for v in verts)
                     low=min(low,bottom)
-                    if act.name=='Walk' and (frame-1+(15 if name=='Foot.R' else 0))%30<=15:
-                        contact=np.array(verts[:17])+[0,-(frame-1)*.64/46,0]
+                    cycle,support,speed = (20,6,1.55) if act.name=='Run' else (30,15,.64)
+                    if act.name in ('Walk','Run') and (frame-1+(cycle//2 if name=='Foot.R' else 0))%cycle<=support:
+                        contact=np.array(verts[:17])+[0,-(frame-1)*speed/46,0]
                         if name in planted:
                             last,p=planted[name]
                             if last+1==frame: slip=max(slip,abs(contact-p).max())
@@ -99,9 +100,10 @@ def validate():
                 if overlap!=('Flame' in (a,b) and 'Cinder' not in (a,b)): errors[a+'/'+b]+=1
             clearance=min(clearance,min(trees['Flame'].find_nearest(v)[3] for v in spark))
             poses.append(np.array(pose))
-        assert not errors and low>=-1e-6 and slip<1e-6
-        if act.name=='Walk': print('walk slip',slip)
         print(act.name,'floor',round(low,6),'spark',round(clearance,4),'errors',errors,'end delta',round(abs(poses[-1]-poses[0]).max(),7))
+        if act.name in ('Walk','Run'): print('foot slip',slip)
+        if act.use_cyclic: assert abs(poses[-1]-poses[0]).max()<1e-5
+        assert not errors and low>=-1e-6 and slip<1e-6
 validate()
 
 
@@ -139,7 +141,8 @@ def reimport():
             for track in model.animation_data.nla_tracks: track.mute=True
         expected=set(original) if path.stem=='Ember' else {path.stem}
         for act in bpy.data.actions:
-            name=next((key for key in original if key in act.name),path.stem)
+            name=act.name.rsplit('|',1)[-1]
+            if path.stem!='Ember' and name not in original: name=path.stem
             expected.remove(name)
             model.animation_data.action=act
             model.animation_data.action_slot=act.slots[0]

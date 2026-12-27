@@ -2,6 +2,7 @@
 #include <string>
 
 class GameObject;
+class ModuleResources;
 
 namespace Primitives
 {
@@ -24,4 +25,5 @@ namespace Primitives
 	// The material asset for new meshes, or an empty string before packages exist.
 	std::string DefaultMaterial();
 	GameObject* Place(const Shape& shape, GameObject* parent);
+	GameObject* PlaceEmber(ModuleResources& resources, GameObject* parent);
 }

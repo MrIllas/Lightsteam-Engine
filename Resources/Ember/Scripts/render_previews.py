@@ -77,12 +77,12 @@ def proof(clay=False):
 def review():
     setup()
     ad=bpy.data.objects['Ember'].animation_data
-    for name in ['Idle','Walk','Jump_Start','Jump_Air','Jump_Land','Jump_Full']:
+    for name in bpy.data.actions.keys():
         ad.action=bpy.data.actions[name]
         n=int(ad.action.frame_range[1])-1
         for i in range(7):
             S.frame_set(54 if name=='Idle' and i==4 else round(1+n*i/6))
-            render(temp/f'{name}{i}.png',-47 if name=='Walk' else -18,5,205,1.51,.59)
+            render(temp/f'{name}{i}.png',-47 if name in ('Walk','Run') else -18,5,205,1.51,.59)
 if __name__=='__main__' and 'review' in sys.argv: review()
 
 import json
