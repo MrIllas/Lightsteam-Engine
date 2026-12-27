@@ -147,6 +147,7 @@ void LibraryThumbnails::Remove(const std::string& id)
 
 void LibraryThumbnails::Clear()
 {
+	fonts.Clear();
 	for (const auto& [id, entry] : cache)
 	{
 		Graphics::Destroy(entry.preview.handle);

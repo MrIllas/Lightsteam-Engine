@@ -217,12 +217,12 @@ namespace Ember
 		if (!ok) throw std::runtime_error("Cannot copy image.");
 	}
 
-	void MediaPlayer::Play(const fs::path& source)
+	void MediaPlayer::Play(const fs::path& source, bool showWindow)
 	{
 		Stop();
 		Factory();
 		Check(MFStartup(MF_VERSION));
-		auto hwnd = CreateWindowExW(0, L"STATIC", L"Ember media", WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+		auto hwnd = CreateWindowExW(0, L"STATIC", L"Ember media", WS_OVERLAPPEDWINDOW | (showWindow ? WS_VISIBLE : 0),
 			CW_USEDEFAULT, CW_USEDEFAULT, 760, 460, GetActiveWindow(), nullptr, GetModuleHandleW(nullptr), nullptr);
 		if (!hwnd)
 		{

@@ -786,7 +786,7 @@ namespace
 		ImGui::SetItemTooltip("Override Global for %s", rule.label);
 		if (changed)
 		{
-			auto it = settings.overrides.try_emplace(rule.key, ApprovalOverride{settings.global, enabled}).first;
+			auto it = settings.overrides.try_emplace(rule.key, ApprovalOverride{settings.GetPolicy(rule.key), enabled}).first;
 			it->second.enabled = enabled;
 		}
 		ImGui::TableNextColumn();

@@ -156,6 +156,15 @@
     <ClCompile Include="InspectorFields.cpp" />
     <ClCompile Include="InspectorAssets.cpp" />
     <ClCompile Include="MaterialEditor.cpp" />
+    <ClCompile Include="AssetGrid.cpp" />
+    <ClCompile Include="FontPreview.cpp" />
+    <ClCompile Include="VaultLicenses.cpp" />
+    <ClCompile Include="AssetVault.cpp" />
+    <ClCompile Include="VaultWatcher.cpp" />
+    <ClCompile Include="VaultTransfer.cpp" />
+    <ClCompile Include="WindowVault.cpp" />
+    <ClCompile Include="VaultTagging.cpp" />
+    <ClCompile Include="VaultTest.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />
     <ClCompile Include="LibraryFiles.cpp" />
@@ -240,6 +249,11 @@
     <ClInclude Include="ShaderFormat.h" />
     <ClInclude Include="ShaderCompiler.h" />
     <ClInclude Include="MaterialEditor.h" />
+    <ClInclude Include="AssetGrid.h" />
+    <ClInclude Include="ThumbnailCache.h" />
+    <ClInclude Include="FontPreview.h" />
+    <ClInclude Include="AssetVault.h" />
+    <ClInclude Include="WindowVault.h" />
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
     <ClInclude Include="LibraryThumbnails.h" />

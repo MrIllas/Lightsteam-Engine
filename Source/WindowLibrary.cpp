@@ -44,14 +44,13 @@ void WindowLibrary::Start()
 
 void WindowLibrary::LoadZoom(const pugi::xml_node& settings)
 {
-	const float value = settings.attribute("zoom").as_float(0.25f);
-	zoom = std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.25f;
+	view.SetZoom(settings.attribute("zoom").as_float(.25f));
 }
 
 void WindowLibrary::SaveZoom(pugi::xml_node settings) const
 {
 	if (!settings.attribute("zoom")) settings.append_attribute("zoom");
-	settings.attribute("zoom") = zoom;
+	settings.attribute("zoom") = view.zoom;
 }
 
 void WindowLibrary::Update()

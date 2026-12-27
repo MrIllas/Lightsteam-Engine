@@ -35,6 +35,9 @@ namespace Ember
 		Permissions Needs() const;
 	};
 
+	std::string ContentKind(const File& file, const Profile* profile);
+	void AppendContent(Request& request, const Profile& profile, const File& file, const fs::path& path, size_t& total);
+
 	struct Vault
 	{
 		fs::path root;

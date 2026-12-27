@@ -72,6 +72,37 @@ namespace ImGui
 		return pressed;
 	}
 
+	bool IconButton(const char* label, const char* tooltip)
+	{
+		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
+		auto tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", tooltip);
+		return clicked;
+	}
+
+	float HierarchyIndent()
+	{
+		return GetFrameHeight() * .74f;
+	}
+
+	void DrawHierarchyGuides(ImVec2 pos, int depth)
+	{
+		const float height = GetFrameHeight();
+		const float indent = HierarchyIndent();
+		auto* draw = GetWindowDrawList();
+		for (int level = 1; level < depth; ++level)
+		{
+			float guide = pos.x + (level + .5f) * indent;
+			draw->AddLine({guide, pos.y}, {guide, pos.y + height}, GetColorU32(ImGuiCol_TextDisabled, .22f));
+		}
+	}
+
+	void DrawHierarchyArrow(ImVec2 pos, ImU32 tint, bool open)
+	{
+		RenderArrow(GetWindowDrawList(), {pos.x + 3, pos.y + 4}, tint, open ? ImGuiDir_Down : ImGuiDir_Right, .8f);
+	}
+
 	void EmptyWindowOptions()
 	{
 		MenuItem("No options available", nullptr, false, false);

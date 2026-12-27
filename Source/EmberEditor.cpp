@@ -9,6 +9,7 @@
 #include "JsonDocument.h"
 #include "WindowConsole.h"
 #include "WindowLibrary.h"
+#include "WindowVault.h"
 #include "WindowInspector.h"
 #include "WindowProjectSettings.h"
 #include "Loggs.h"
@@ -131,6 +132,7 @@ namespace
 	fs::path ImportSource(const Json& args, const fs::path& target)
 	{
 		const auto source = Projects::FromUtf8(GetField(args, "source"));
+		Require(!Projects::InAssetVault(source), "Use vault_import for shared Vault assets.");
 		Require(!Ember::InVault(source), "Use import_from_vault to move a chat attachment.");
 		const auto path = Ember::Utf8(target);
 		const auto extension = target.extension();
@@ -1006,6 +1008,13 @@ struct EmberEditor
 					"\n";
 			}
 		}
+		if (op == "vault_inspect" && !result)
+		{
+			const auto* profile = editor.ai->Active();
+			Require(profile, "Select an Ember model to inspect Vault content.");
+			step.destination = profile->id + " / " + profile->endpoint + " / " + profile->model;
+			step.reviewDetails = GetField(a, "source") + "\n" + profile->name + " / " + profile->model;
+		}
 		if (op == "build" && !result)
 		{
 			auto& settings = editor.projectSettings->settings;
@@ -1626,7 +1635,8 @@ struct EmberEditor
 			else resources.FolderFileCheck(parent);
 			auto id = Identify(path);
 			Require(!id.empty() && Json::parse(GameFiles::Read(meta)).at("UUID") == id, "Missing Library metadata.");
-			if (ext != ".cs" && !Ember::DocumentFile(path))
+			if (ext != ".cs" && !Ember::DocumentFile(path) && ext != ".sc" && ext != ".prefab" &&
+				ext != ".ttf" && ext != ".otf")
 			{
 				auto* item = library.resInstance->resources.at(id);
 				auto cache = Projects::FromUtf8(item->GetProjectFile());
@@ -1876,7 +1886,7 @@ struct EmberEditor
 			return false;
 		};
 		step.waitingFor.clear();
-		if (scene.Playing() && (change || op == "publish_scripts" || op == "build" || op == "move_asset" || op == "delete_asset" || op.starts_with("create_") || op == "import_asset" || op == "import_from_vault"))
+		if (scene.Playing() && (change || op == "publish_scripts" || op == "build" || op == "move_asset" || op == "delete_asset" || op.starts_with("create_") || op == "import_asset" || op == "import_from_vault" || op == "vault_import"))
 		{
 			return wait("Waiting for you to finish Play.");
 		}
@@ -1892,7 +1902,19 @@ struct EmberEditor
 		};
 		bool editing = false;
 		size_t stamp = 0;
-		if (op == "import_asset")
+		if (op == "vault_inspect" || op == "vault_import")
+		{
+			auto source = GetField(step.args, "source");
+			auto& panel = *editor.vaultWindow;
+			if (panel.catalog.Busy() && panel.catalog.Data().files.empty()) return wait("Indexing the shared Vault.");
+			const auto& index = panel.catalog.Data();
+			Require(index.files.contains(source) || (op == "vault_inspect" && index.CanInspect(source)), "Select an asset from vault_search.");
+			auto version = AssetVault::Version(panel.catalog.Path(source));
+			stamp = std::hash<std::string>{}(version);
+			if (!step.observed) step.observed = stamp;
+			Require(*step.observed == stamp, "Vault file changed. Search again.");
+		}
+		else if (op == "import_asset")
 		{
 			auto path = GetField(step.args, "path");
 			const auto target = ProjectPath(path, FolderAccess::AIWrite);
@@ -2086,6 +2108,11 @@ struct EmberEditor
 		if (op == "configuration" || op == "project_settings" || op == "build") return GetSettings(step);
 		if (op == "shaders") return EmberMaterials::DescribeShader(args);
 		if (step.needs == Ember::Access::Console) return ConsoleAction(step);
+		if (op.starts_with("vault_"))
+		{
+			if (op == "vault_import") ProjectPath(GetField(args, "path"), FolderAccess::AIWrite);
+			return editor.vaultWindow->Execute(step);
+		}
 		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
 			op == "create_render_texture" || op == "camera_asset" || op == "texture") return Assets(step);
@@ -2124,6 +2151,10 @@ void ModuleEditor::ConnectEmber()
 			return !bridge.project.Busy() || (step.action != "attach_script" && step.action != "diagnostics");
 		}});
 	auto& api = ember->chatSession.editor;
+	api.inspectVault = [this](auto& request, auto& profile, auto& file, auto& version)
+	{
+		vaultWindow->Inspect(request, profile, file, version);
+	};
 	api.codeApi = [bridge] { return Ember::ApiSnapshot{CodeApiTypes(), bridge.project.Version()}; };
 	api.revision = [bridge](const Ember::Step& step) { return bridge.Revision(step); };
 	api.ownership = [bridge](auto& chat, auto& step, const Json* result) { bridge.Ownership(chat, step, result); };

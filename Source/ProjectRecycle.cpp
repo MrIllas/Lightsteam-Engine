@@ -18,7 +18,7 @@ namespace
 	{
 		if (FAILED(result))
 		{
-			throw std::system_error(result, std::system_category(), "Cannot move this project to the Recycle Bin");
+			throw std::system_error(result, std::system_category(), "Cannot move this item to the Recycle Bin");
 		}
 	}
 
@@ -81,7 +81,8 @@ namespace
 
 		RejectLink(directory / Projects::manifestFile);
 		const auto root = Projects::ImportProject(directory);
-		if (root != directory || Contains(root, GameFiles::Binaries()) || Contains(root, Projects::DefaultDirectory()) ||
+		if (root != directory || Projects::InAssetVault(root) || Contains(root, Projects::VaultDirectory()) ||
+			Contains(root, GameFiles::Binaries()) || Contains(root, Projects::VaultDirectory().parent_path() / "Projects") ||
 			_wcsicmp(root.parent_path().c_str(), KnownFolder(FOLDERID_UserProfiles).c_str()) == 0 ||
 			(GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_SYSTEM))
 		{
@@ -151,10 +152,8 @@ namespace
 	};
 }
 
-void Projects::Recycle(const fs::path& directory)
+static void MoveToRecycleBin(const fs::path& root)
 {
-	ComApartment apartment;
-	const auto root = CheckedProject(directory);
 	auto guard = Make<RecycleOnly>();
 	if (!guard)
 	{
@@ -174,6 +173,26 @@ void Projects::Recycle(const fs::path& directory)
 	Check(operation->GetAnyOperationsAborted(&aborted));
 	if (aborted || !guard.Get()->recycled || fs::exists(root))
 	{
-		throw std::runtime_error("Windows could not confirm moving this project to the Recycle Bin.");
+		throw std::runtime_error("Windows could not confirm moving this item to the Recycle Bin.");
 	}
+}
+
+void Projects::Recycle(const fs::path& directory)
+{
+	ComApartment apartment;
+	MoveToRecycleBin(CheckedProject(directory));
+}
+
+void Projects::RecycleVaultEntry(const fs::path& path)
+{
+	ComApartment apartment;
+	RejectLink(path);
+	auto root = fs::canonical(path);
+	if (!InAssetVault(root) || fs::equivalent(root, VaultDirectory()) || GetDriveTypeW(root.root_path().c_str()) != DRIVE_FIXED)
+		throw std::runtime_error("Only local entries inside Vault can be recycled.");
+	if (fs::is_directory(root))
+	{
+		for (const auto& entry : fs::recursive_directory_iterator(root)) RejectLink(entry.path());
+	}
+	MoveToRecycleBin(root);
 }

@@ -4,6 +4,9 @@
 #include "Graphics.h"
 
 #include <future>
+#include <memory>
+#include <string_view>
+#include <unordered_map>
 
 struct SDL_Window;
 struct ImFont;
@@ -16,6 +19,8 @@ class ProjectWindow
 {
 public:
 	ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting);
+	~ProjectWindow();
+	void DropFile(const char* path);
 
 	void Draw();
 	const std::string& OpenedName() const { return opened; }
@@ -48,6 +53,7 @@ private:
 	void RequestEdit(int index);
 	void Edit(const std::filesystem::path& directory);
 	void DrawProjects();
+	void DrawVault();
 	void DrawHeader();
 	void DrawRow(int index);
 	void Actions();
@@ -57,6 +63,9 @@ private:
 	void ProjectFields();
 	void Confirm();
 
+	struct VaultView;
+	std::unique_ptr<VaultView> vault;
+	std::unordered_map<std::string_view, Graphics::Handle> icons;
 	SDL_Window* window;
 	Graphics::Handle projectLogo = 0;
 	Graphics::Handle wordmark = 0;

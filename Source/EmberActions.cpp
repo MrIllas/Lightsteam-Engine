@@ -23,7 +23,7 @@ namespace Ember
 			{"procedure", "Loops and math for repeated edits. Also select the commands used inside"},
 			{"physics", "Configure bodies, colliders and joints. Add components via scene"},
 			{"appearance", "Lights, materials, textures and shaders"},
-			{"assets", "Library, import, placement, mesh and material binding, move or delete"},
+			{"assets", "Library, shared Vault search and import, placement, mesh and material binding, move or delete"},
 			{"code", "C# API, scripts, documents, shader source, compilation and diagnostics"},
 			{"play", "Isolated Play, input, gameplay checks and console logs"},
 			{"view", "Screenshots and window visibility"},
@@ -127,6 +127,12 @@ namespace Ember
 			{"code", "script_field", "instance,field,value (omit value to reset)", Inspector | Code},
 			{"code", "script_enabled", "instance,enabled:bool", Inspector | Code},
 			{"code", "remove_script", "instance", Inspector | Code, "Remove this script attachment?"},
+			{"assets", "vault_search", "Search shared local assets by search (words, tags, resolution), category, folder, format, supported (bool), offset. Use returned relative source for vault_inspect or vault_import. Linked licenses can be inspected with vault_inspect and stay in Vault. Set follow_up true.", Library,
+				"Search shared Vault names, tags and metadata?"},
+			{"assets", "vault_inspect", "source:relative asset or license path from vault_search. Send content to the selected model. Set follow_up true.", Library,
+				"Send this shared Vault asset to the active model for inspection?"},
+			{"assets", "vault_import", "source:relative asset path from vault_search, path:unused Assets path with same extension. Import dependencies first.", Library,
+				"Copy this Vault asset into the Library? Scripts and shaders may compile."},
 			{"assets", "assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
 			{"assets", "create_folder", "path", Library},
 			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure}", Library},
@@ -733,7 +739,7 @@ namespace Ember
 
 	bool Step::IsObservation() const
 	{
-		constexpr std::string_view reads[] = {"hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
+		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
 			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
 		if (std::ranges::contains(reads, action)) return true;
@@ -763,7 +769,7 @@ namespace Ember
 		{
 			if (args.contains(key)) need(key, type);
 		};
-		constexpr std::string_view paths[] = {"open_scene", "create_ui_prefab", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
+		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node",
@@ -789,7 +795,16 @@ namespace Ember
 		if (action == "material" || action == "create_material" || action == "camera_asset" || action == "create_skybox" || action == "create_render_texture") optional("properties", "object");
 		if (action == "texture") optional("linear", "boolean");
 		if (action == "move_asset") need("to");
-		if (action == "import_asset") need("source");
+		if (action == "vault_search")
+		{
+			optional("search");
+			optional("folder");
+			optional("format");
+			optional("category");
+			optional("supported", "boolean");
+			optional("offset", "integer");
+		}
+		if (action == "import_asset" || action == "vault_import" || action == "vault_inspect") need("source");
 		if (action == "search_docs") need("query");
 		if (action == "read_attachment" || action == "import_from_vault") need("id");
 		if (action == "load_skill" || action == "skill_file" || action == "create_node" || action == "rename_node" ||
@@ -940,6 +955,7 @@ namespace Ember
 					if (localActions > 4096) throw InvalidReply("Limit procedures to 4096 actions per plan.");
 					follow = true;
 				}
+				if (step.action == "vault_search" || step.action == "vault_inspect") follow = true;
 				if (step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
 				if (step.action == "investigate")
 				{
@@ -1009,6 +1025,7 @@ namespace Ember
 				{
 					if (CodeFile(step.args.at("path")) || CodeFile(step.args.value("to", ""))) step.needs |= Access::Code;
 				}
+				if ((step.action == "vault_inspect" || step.action == "vault_import") && CodeFile(step.args.at("source"))) step.needs |= Access::Code;
 				if ((step.action == "import_from_vault" || step.action == "import_asset") && CodeFile(step.args.at("path"))) step.needs |= Access::Code;
 				if (step.action == "bind_asset" && step.args.value("component", "") == "shader") step.needs |= Access::Code;
 				if (step.action == "material" && step.args.contains("shader")) step.needs |= Access::Code;

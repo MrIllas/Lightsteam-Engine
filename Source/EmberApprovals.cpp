@@ -9,6 +9,7 @@ namespace Ember
 		{
 			return entry->second.policy;
 		}
+		if (key == "vault_inspect" && global == Policy::Automatic) return Policy::Ask;
 		return global;
 	}
 }

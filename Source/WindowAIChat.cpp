@@ -739,7 +739,7 @@ void WindowAIChat::DrawHeader()
 	if (chatSession.vault.Enabled())
 	{
 		ImGui::SetCursorScreenPos(start + ImVec2(offset, y - start.y));
-		if (ImGui::Button(browser.visible ? "< Chat" : "Vault")) browser.visible = !browser.visible;
+		if (ImGui::Button(browser.visible ? "< Chat" : "Ember's Vault")) browser.visible = !browser.visible;
 		ImGui::SetItemTooltip("Ember's Vault");
 		offset += ImGui::GetItemRectSize().x + em * .6f;
 	}

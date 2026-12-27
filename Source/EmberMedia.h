@@ -23,6 +23,7 @@ namespace Ember
 			float x, y, z;
 		};
 		std::vector<std::array<Point, 3>> triangles;
+		FileIds textures;
 		explicit MeshPreview(const fs::path& path);
 		Picture Render(int size, float yaw = .55f, float pitch = .34f) const;
 	};
@@ -30,7 +31,7 @@ namespace Ember
 	{
 		void* window = nullptr;
 		void* player = nullptr;
-		void Play(const fs::path& source);
+		void Play(const fs::path& source, bool showWindow = true);
 		void Stop();
 		~MediaPlayer() { Stop(); }
 	};

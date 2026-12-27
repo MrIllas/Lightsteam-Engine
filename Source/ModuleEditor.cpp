@@ -25,6 +25,7 @@
 #include "WindowHierarchy.h"
 #include "WindowInspector.h"
 #include "WindowLibrary.h"
+#include "WindowVault.h"
 #include "WindowCodeEditor.h"
 
 #include "GameTime.h"
@@ -126,8 +127,8 @@ void ModuleEditor::LoadIcons()
 			icons.emplace(label, handle);
 		}
 	};
+	WindowVault::LoadIcons(load);
 	load("Windows/window_about.png", {"About"});
-	load("Windows/window_documentation.png", {"Docs"});
 	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
 	load("Ember/information.png", {"Ember.Information"});
@@ -138,7 +139,6 @@ void ModuleEditor::LoadIcons()
 	load("Windows/window_inspector.png", {"Inspector"});
 	load("Windows/window_library.png", {"Library"});
 	load("Windows/window_settings.png", {"Configuration", "Project Settings"});
-	load("Windows/winwow_scene.png", {"Scene"});
 	load("player-play.png", {"Play##Toolbar1", "Unpause##Toolbar1", "Build and Run"});
 	load("player-stop.png", {"Stop##Toolbar1"});
 	load("player-pause.png", {"Pause##Toolbar1"});
@@ -146,21 +146,12 @@ void ModuleEditor::LoadIcons()
 	load("hammer.png", {"Build", "Build Game", "Build Settings", "Build Settings...", "Compile Scripts"});
 	load("bug.png", {"Icon.Bug"});
 	load("engine.png", {"Icon.Engine"});
-	load("dots-vertical.png", {"Icon.More"});
-	load("plus.png", {"+"});
 	load("caret-down.png", {"Back"});
 	load("Library/icon_csharp.png", {"Library.CSharp"});
-	load("Library/icon_material.png", {"Library.Material"});
-	load("Library/icon_default.png", {"Library.Default"});
-	load("Hierarchy/folder.png", {"Hierarchy.folder"});
-	load("Hierarchy/folder-open.png", {"Hierarchy.folder-open"});
-	load("Hierarchy/cube.png", {"Hierarchy.cube"});
-	load("Hierarchy/box.png", {"Hierarchy.box"});
 	load("Hierarchy/axis-x.png", {"Hierarchy.axis-x"});
 	load("Hierarchy/camera.png", {"Hierarchy.camera"});
 	load("Hierarchy/bulb.png", {"Hierarchy.bulb"});
 	load("Hierarchy/sun.png", {"Hierarchy.sun"});
-	load("Hierarchy/packages.png", {"Hierarchy.packages"});
 	load("Hierarchy/hierarchy.png", {"Hierarchy.hierarchy"});
 	load("Hierarchy/eye.png", {"Hierarchy.eye"});
 	load("Hierarchy/eye-off.png", {"Hierarchy.eye-off"});
@@ -170,7 +161,6 @@ void ModuleEditor::LoadIcons()
 	load("Hierarchy/search.png", {"Hierarchy.search"});
 	load("Hierarchy/chevrons-down.png", {"Hierarchy.chevrons-down"});
 	load("Hierarchy/chevrons-up.png", {"Hierarchy.chevrons-up"});
-	load("Hierarchy/file-code.png", {"Hierarchy.file-code"});
 	load("Hierarchy/square-dashed.png", {"Hierarchy.square-dashed"});
 	load("Hierarchy/point.png", {"Hierarchy.point"});
 	load("Scene/arrows-move.png", {"Scene.arrows-move"});
@@ -179,13 +169,11 @@ void ModuleEditor::LoadIcons()
 	load("Scene/focus-centered.png", {"Scene.focus-centered"});
 	load("Scene/transform-point.png", {"Scene.transform-point"});
 	load("Scene/world.png", {"Scene.world"});
-	load("Scene/grid-4x4.png", {"Scene.grid-4x4"});
 	load("Scene/ruler-measure.png", {"Scene.ruler-measure"});
 	load("Scene/angle.png", {"Scene.angle"});
 	load("Scene/arrows-diagonal-2.png", {"Scene.arrows-diagonal-2"});
 	load("Scene/view-360.png", {"Scene.view-360"});
 	load("Scene/sphere.png", {"Scene.sphere"});
-	load("Scene/circle-half.png", {"Scene.circle-half"});
 	load("Scene/circle-filled.png", {"Scene.circle-filled"});
 	load("Scene/3d-cube-sphere.png", {"Scene.3d-cube-sphere"});
 	load("Scene/vector-triangle.png", {"Scene.vector-triangle"});
@@ -239,6 +227,16 @@ bool ModuleEditor::Start()
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
+	vaultWindow = new WindowVault(*ai, &ember->Vault());
+	vaultWindow->directory = vaultDirectory;
+	windows.emplace_back(vaultWindow);
+	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
+	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
+	library->importVault = [this](const std::string& path)
+	{
+		OpenPanel(*vaultWindow);
+		vaultWindow->ImportInto(path);
+	};
 	docs = new WindowDocs();
 	windows.emplace_back(docs);
 	ember->chatSession.manual = &docs->manual;
@@ -262,7 +260,7 @@ bool ModuleEditor::Start()
 	app->fileSystem->onDrop = [this] { history->Imported(); };
 	ConnectEmber();
 	history->ConnectEmber(*ember);
-	app->input->chatDrop = [this](const char* path, float x, float y) { return ember->Drop(path, x, y); };
+	app->input->chatDrop = [this](const char* path, float x, float y) { return vaultWindow->Drop(path, x, y) || ember->Drop(path, x, y); };
 
 	// START Standard windows
 	for (int i = 0; i < windows.size(); ++i)
@@ -282,6 +280,7 @@ bool ModuleEditor::CleanUp()
 	app->input->chatDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
+	if (vaultWindow) vaultWindow->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
 	ai->CleanUp();
@@ -323,6 +322,7 @@ UpdateStatus ModuleEditor::Update()
 {
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
+	vaultWindow->Poll();
 	DrawEditorGui();
 
 	return UPDATE_CONTINUE;
@@ -378,6 +378,7 @@ void ModuleEditor::DrawEditorGui()
 	Scripts::gameFocused = false;
 	projectSettings->Shortcuts();
 	UpdateWindows();
+	vaultWindow->EndFrame();
 	eProps->codeEditor->Dialogs();
 	projectSettings->Dialogs();
 	history->End();
@@ -453,7 +454,11 @@ void ModuleEditor::MainMenuBar()
 				{
 					if (group.members & panel.bit) item(panel.title);
 				}
-				if (group.members & Ember::Access::Library) item("History");
+				if (group.members & Ember::Access::Library)
+				{
+					item("Vault");
+					item("History");
+				}
 				if (group.members & Ember::Access::Chat)
 				{
 					item(WindowEvolveEmber::Title);
@@ -628,7 +633,8 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		const auto node = load.child(windows[i]->SettingsKey());
-		windows[i]->enabled = node.attribute("value").as_bool();
+		windows[i]->enabled = node.attribute("value").as_bool(windows[i] == vaultWindow);
+		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
 		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
@@ -653,6 +659,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		if (!node) node = save.append_child(windows[i]->SettingsKey());
 		if (!node.attribute("value")) node.append_attribute("value");
 		node.attribute("value") = windows[i]->enabled || windows[i]->hidden;
+		if (windows[i] == vaultWindow) vaultWindow->Save(node);
 		if (windows[i] == docs) docs->Save(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
 		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);

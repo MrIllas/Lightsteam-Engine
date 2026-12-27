@@ -5,6 +5,8 @@
 #include "EditorLogo.h"
 #include "ProjectCreation.h"
 #include "ProjectRecycle.h"
+#include "TextureImporter.h"
+#include "WindowVault.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
@@ -117,13 +119,23 @@ namespace
 		}
 	}
 
-	bool ActionButton(const char* label, const char* symbol, float width)
+	constexpr float actionWidth = 94;
+
+	bool ActionButton(const char* label, const char* symbol, float width = actionWidth, ImTextureID icon = 0)
 	{
 		const auto pos = ImGui::GetCursorScreenPos();
 		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.64f, 0.5f));
 		const bool pressed = ImGui::Button(label, {width, 34});
 		ImGui::PopStyleVar();
-		ImGui::GetWindowDrawList()->AddText(pos + ImVec2(9, 9), ImGui::GetColorU32(ImGuiCol_Text), symbol);
+		const auto start = pos + ImVec2(9, 9);
+		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
+		auto* draw = ImGui::GetWindowDrawList();
+		if (icon)
+		{
+			const float size = ImGui::GetFontSize();
+			draw->AddImage(icon, start, start + ImVec2(size, size), {0, 0}, {1, 1}, tint);
+		}
+		else if (symbol) draw->AddText(start, tint, symbol);
 		return pressed;
 	}
 
@@ -163,6 +175,24 @@ namespace
 	}
 }
 
+struct ProjectWindow::VaultView
+{
+	TextureImporter textures;
+	ModuleAI ai{nullptr};
+	WindowVault panel{ai};
+
+	VaultView()
+	{
+		ai.Init();
+		panel.Start();
+	}
+
+	~VaultView()
+	{
+		panel.Shutdown();
+	}
+};
+
 ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) : window(window)
 {
 	ConfigureStyle();
@@ -173,13 +203,24 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 		projectLogo = UploadLogo(icon.get());
 	}
 	wordmark = UploadLogo(EditorLogo::Load("logotext.png").get());
-	const char* base = SDL_GetBasePath();
-	if (base)
+	if (const char* base = SDL_GetBasePath())
 	{
-		const auto file = Projects::FromUtf8(base) / "Resources/icons/ProjectManager/alert-triangle.png";
-		EditorLogo::Surface icon(SDL_LoadPNG(Projects::Utf8(file).c_str()), SDL_DestroySurface);
-		warningIcon = UploadLogo(icon.get(), true);
+		const auto directory = Projects::FromUtf8(base) / "Resources/icons";
+		WindowVault::LoadIcons([&](const char* file, std::initializer_list<std::string_view> labels)
+		{
+			EditorLogo::Surface icon(SDL_LoadPNG(Projects::Utf8(directory / file).c_str()), SDL_DestroySurface);
+			auto texture = UploadLogo(icon.get(), true);
+			for (auto label : labels) icons.emplace(label, texture);
+		});
+		warningIcon = icons.at("Icon.Warning");
 	}
+	ImGui::SetLabelIconProvider(this, [](void* data, const char* label) -> ImTextureID
+	{
+		const auto& icons = static_cast<ProjectWindow*>(data)->icons;
+		auto found = icons.find(label);
+		if (found == icons.end() || !found->second) return 0;
+		return Graphics::UiTexture(found->second);
+	});
 	const int column = sorting.attribute("column").as_int(static_cast<int>(SortColumn::Date));
 	if (column == static_cast<int>(SortColumn::Name) || column == static_cast<int>(SortColumn::Version))
 	{
@@ -194,6 +235,19 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 	{
 		error = failure.what();
 	}
+}
+
+ProjectWindow::~ProjectWindow()
+{
+	ImGui::SetLabelIconProvider(nullptr, nullptr);
+}
+
+void ProjectWindow::DropFile(const char* path)
+{
+	if (!vault || !vault->panel.enabled || !path) return;
+	float x = 0, y = 0;
+	SDL_GetGlobalMouseState(&x, &y);
+	vault->panel.Drop(path, x, y);
 }
 
 void ProjectWindow::SaveSorting(pugi::xml_node settings) const
@@ -406,11 +460,11 @@ void ProjectWindow::Show(Action action)
 			parentFolder = Projects::DefaultDirectory();
 			path = Projects::Utf8(parentFolder / Projects::FromUtf8(name));
 		}
-		catch (const std::exception&)
+		catch (const std::exception& e)
 		{
 			automaticPath = false;
 			path.clear();
-			error = "Documents is unavailable. Choose a project folder with Browse.";
+			error = std::string(e.what()) + " Choose a project folder with Browse.";
 		}
 	}
 
@@ -794,8 +848,39 @@ void ProjectWindow::Actions()
 	}
 }
 
+void ProjectWindow::DrawVault()
+{
+	ImGui::PushID("Vault");
+	const auto right = ImGui::GetWindowWidth() - 10;
+	ImGui::SetCursorPos({right - 150, 9});
+	if (ImGui::IconButton("Icon.More", "Vault options")) ImGui::OpenPopup("Options");
+	if (ImGui::BeginPopup("Options"))
+	{
+		vault->panel.DrawOptions();
+		ImGui::EndPopup();
+	}
+	ImGui::SetCursorPos({right - 110, 7});
+	if (ActionButton("Back", "\uE72B", 110))
+	{
+		vault->panel.Hide();
+		ImGui::PopID();
+		return;
+	}
+	ImGui::SetCursorPos({10, 56});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {8, 8});
+	vault->panel.DrawContents();
+	ImGui::PopStyleVar();
+	ImGui::PopID();
+}
+
 void ProjectWindow::Draw()
 {
+	if (vault)
+	{
+		vault->ai.Update();
+		vault->panel.Poll();
+	}
+
 	const bool hasFocus = SDL_GetKeyboardFocus() == window;
 	if (hasFocus && !focused && pending == Action::None && !browser.valid())
 	{
@@ -837,16 +922,33 @@ void ProjectWindow::Draw()
 	const auto versionPos = ImVec2(top.x + 164, viewport->Pos.y + (48 - ImGui::GetTextLineHeight()) * .5f + 5.f);
 	draw->AddText(versionPos, muted, version.c_str());
 
+	if (vault && vault->panel.enabled)
+	{
+		const auto icon = ImGui::GetLabelIcon("Vault");
+		const auto pos = ImVec2(top.x + 222, viewport->Pos.y + 15);
+		if (icon) draw->AddImage(icon, pos, pos + ImVec2(18, 18), {0, 0}, {1, 1}, normal);
+		draw->AddText(bold, 16, pos + ImVec2(24, 1), normal, "Vault");
+		DrawVault();
+		ImGui::End();
+		return;
+	}
+
 	ImGui::SetCursorPosY(56);
 	ImGui::BeginDisabled(browser.valid());
-	if (ActionButton("Create", "\uE109", 94))
+	if (ActionButton("Create", "\uE109"))
 	{
 		Show(Action::Create);
 	}
 	ImGui::SameLine();
-	if (ActionButton("Import", "\uE188", 94))
+	if (ActionButton("Import", "\uE188"))
 	{
 		Browse(true);
+	}
+	ImGui::SameLine(viewport->Size.x - 10 - actionWidth);
+	if (ActionButton("Vault##projects", nullptr, actionWidth, ImGui::GetLabelIcon("Vault")))
+	{
+		if (!vault) vault = std::make_unique<VaultView>();
+		vault->panel.enabled = true;
 	}
 
 	const float height = ImGui::GetContentRegionAvail().y - 28;

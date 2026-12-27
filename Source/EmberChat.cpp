@@ -352,7 +352,7 @@ namespace Ember
 		std::string GrantKey(const Step& step)
 		{
 			std::string key = step.rule;
-			if (step.action == "build")
+			if (step.action == "build" || step.action == "vault_inspect")
 			{
 				key += "\n" + step.destination;
 			}
@@ -383,7 +383,7 @@ namespace Ember
 			if (step.action == "window" && step.args.contains("open")) key += "\n" + step.args.at("open").dump();
 			const auto field = step.action == "remove_script" ? "instance" : step.action == "import_from_vault" ? "id"
 				: step.action == "window"																										? "window"
-				: step.action == "import_asset"																									? "source"
+				: step.action == "vault_inspect" || step.action == "vault_import" || step.action == "import_asset"																									? "source"
 				: step.action == "bind_asset" || (step.action == "material" && step.args.contains("node"))										? "node"
 																																				: "path";
 			return step.args.contains(field) ? key + "\n" + step.args.at(field).dump() : key;
@@ -746,6 +746,15 @@ namespace Ember
 		}
 		if (!CheckAccess(chat)) return false;
 		if (!ids.empty()) vault.Append(request, *ai.Active(), ids);
+		for (const auto& [source, version] : turn.pendingVault)
+		{
+			if (!editor.inspectVault || ai.GetApprovals().GetPolicy("vault_inspect") == Policy::Deny)
+				throw std::runtime_error("Vault inspection unavailable.");
+			auto* profile = ai.Active();
+			auto destination = profile->id + " / " + profile->endpoint + " / " + profile->model + "\n";
+			if (!version.starts_with(destination)) throw std::runtime_error("Model changed. Review Vault access again.");
+			editor.inspectVault(request, *profile, source, version.substr(destination.size()));
+		}
 		if (!turn.screenshots.empty())
 		{
 			if (!(ai.Active()->Inputs() & Vision))
@@ -775,6 +784,7 @@ namespace Ember
 			turn.screenshots.clear();
 		}
 		turn.requested.clear();
+		turn.pendingVault.clear();
 		if (!turn.image)
 		{
 			ai.skills.ReadProject();

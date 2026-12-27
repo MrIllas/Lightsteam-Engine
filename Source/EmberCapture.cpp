@@ -651,7 +651,7 @@ struct EmberCapture
 				library->resInstance = source.resInstance;
 				library->currentFolder = source.currentFolder;
 				library->search = source.search;
-				library->zoom = source.zoom;
+				library->view.SetZoom(source.view.zoom);
 				copy = std::move(library);
 				break;
 			}

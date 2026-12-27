@@ -459,6 +459,8 @@ void WindowInspector::DrawAssets()
 			std::error_code ec;
 			auto size = std::filesystem::file_size(disk, ec);
 			if (!ec) ImGui::TextDisabled("%s   %llu bytes", entry.item->extension.c_str(), static_cast<unsigned long long>(size));
+			if (library->showLicense) library->showLicense(path, entry.item->resUuid);
+			if (!ec && FontPreview::Supports(path)) library->thumbnails.fonts.Details(disk);
 		}
 		if (hasPreview)
 		{

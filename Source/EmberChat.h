@@ -88,6 +88,7 @@ namespace Ember
 		bool unpriced = false; // At least one paid request could not be priced.
 		Plan plan;
 		FileIds attached, generated, requested;
+		std::map<std::string, std::string> pendingVault;
 		std::optional<ImageOptions> image;
 		bool interrupted = false;
 		std::vector<Screenshot> screenshots;

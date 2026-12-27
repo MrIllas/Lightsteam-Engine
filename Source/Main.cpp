@@ -35,6 +35,7 @@ void TestPrimitives(Application& app);
 void ScriptTest(Application& app, int frame);
 void GizmoTest(Application& app);
 void EmberEditorTest(Application& app, int frame);
+void VaultEditorTest(Application& app, int frame);
 void EmberTrialTest(Application& app, int frame);
 void HistoryTest(Application&);
 void HistoryKeyboardTest(Application&, int);
@@ -84,6 +85,7 @@ static int RunEngine(int argc, char** argv)
 	const bool gizmos = argc == 2 && !strcmp(argv[1], "--gizmos-test");
 	const bool inspectorTest = argc == 2 && !strcmp(argv[1], "--inspector-test");
 	const bool historyTest = argc == 2 && !strcmp(argv[1], "--history-test");
+	const bool vaultTest = argc == 2 && !strcmp(argv[1], "--vault-test");
 	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
 	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
 	const bool primitives = argc == 2 && !strcmp(argv[1], "--primitives-test");
@@ -96,12 +98,13 @@ static int RunEngine(int argc, char** argv)
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
-	if (uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
+	if (vaultTest || uiTest || inspectorTest || apiTest || gizmos || emberTest || trialTest || primitives || historyTest)
 	{
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		previousPath = std::filesystem::current_path();
 		std::string name = "Gizmos";
-		if (uiTest)
+		if (vaultTest) name = "Vault";
+		else if (uiTest)
 			name = "GameUI";
 		else if (inspectorTest)
 			name = "Inspector";
@@ -109,6 +112,14 @@ static int RunEngine(int argc, char** argv)
 		else if (primitives) name = "Primitives";
 		else if (emberTest || trialTest) name = "Ember";
 		fixture = Projects::Create(std::filesystem::temp_directory_path() / ("Lightsteam-" + name + "-" + LS_UUID::Generate()), name);
+		if (vaultTest)
+		{
+			auto root = fixture / ".lightsteam/TestVault";
+			GameFiles::Write(root / "Sounds/Bird.wav", "unsupported");
+			GameFiles::Write(root / "Notes.txt", "isolated test content");
+			std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", root / "Sprite.png");
+			std::filesystem::copy_file(previousPath / "Resources/Meshes/Primitives/cube.fbx", root / "Cube.fbx");
+		}
 		if (gizmos) std::filesystem::copy_file(previousPath / "Resources/icons/Windows/window_game.png", fixture / "Assets/GameIcon.png");
 		const auto cube = previousPath / "Resources/Meshes/Primitives/cube.fbx";
 		if (emberTest && std::filesystem::is_regular_file(cube)) std::filesystem::copy_file(cube, fixture / "cube.fbx");
@@ -152,13 +163,13 @@ static int RunEngine(int argc, char** argv)
 		Projects::PrepareEditor(fixture);
 		std::filesystem::current_path(fixture);
 	}
-	int smokeFrames = 20;
+	int smokeFrames = vaultTest ? 40 : 20;
 	if (inspectorTest) smokeFrames = 37;
 	else if (scriptUi) smokeFrames = 1200;
 	else if (emberTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
 
-	const bool smoke = uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
+	const bool smoke = vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
 					   scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));
 	if (!benchmark && !smoke && !trial)
 	{
@@ -190,7 +201,9 @@ static int RunEngine(int argc, char** argv)
 				owner = std::make_unique<Application>([](Application* app) { return new ModuleEditor(app); },
 					nullptr, [](Application* app) -> Module* { return new ModuleEvolveEmber(app); });
 				app = owner.get();
-				if (inspectorTest || emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
+				if (!fixture.empty()) app->editor->vaultDirectory = fixture / ".lightsteam" / "TestVault";
+				else if (trial || smoke || benchmark) app->editor->vaultDirectory = ".";
+				if (vaultTest || inspectorTest || emberTest || trialTest || historyTest) app->editor->ai = std::make_unique<ModuleAI>(app, fixture / "TestPreferences");
 				if (trial) app->editor->ai = std::make_unique<ModuleAI>(app, trial->Preferences());
 				if (trial || trialTest) Authoring::GetProject().Contain();
 				state = MAIN_START;
@@ -263,6 +276,11 @@ static int RunEngine(int argc, char** argv)
 					if (++frames == 5 && !scriptUi) SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 960, 640);
 					if (uiTest && frames == 3)
 						UIValidation(*app);
+					if (vaultTest)
+					{
+						if (frames == 8) SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 1920, 1080);
+						VaultEditorTest(*app, frames);
+					}
 					if (inspectorTest) InspectorTest(*app, frames);
 					if (historyTest && frames == 3) HistoryTest(*app);
 					if (historyTest && frames > 3) HistoryKeyboardTest(*app, frames);

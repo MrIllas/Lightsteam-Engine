@@ -16,6 +16,16 @@ namespace Ember
 		std::unique_ptr<const aiScene, decltype(&aiReleaseImport)> scene(
 			aiImportFileFromMemory(bytes.data(), unsigned(bytes.size()), aiProcess_Triangulate | aiProcess_PreTransformVertices | aiProcess_ValidateDataStructure, ext.c_str() + 1), aiReleaseImport);
 		if (!scene) throw std::runtime_error("Cannot preview this model.");
+		for (unsigned i = 0; i < scene->mNumMaterials; ++i)
+		{
+			aiString texture;
+			auto* material = scene->mMaterials[i];
+			for (int type = aiTextureType_DIFFUSE; type <= aiTextureType_UNKNOWN; ++type)
+			{
+				if (material->GetTexture(aiTextureType(type), 0, &texture) != AI_SUCCESS) continue;
+				if (texture.length && texture.C_Str()[0] != '*') textures.emplace_back(texture.C_Str());
+			}
+		}
 		Point lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
 		for (unsigned m = 0; m < scene->mNumMeshes; ++m)
 		{

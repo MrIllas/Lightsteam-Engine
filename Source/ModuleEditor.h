@@ -7,6 +7,7 @@
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
 
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <vector>
@@ -24,6 +25,7 @@ namespace Ember
 class Window;
 class WindowAIChat;
 class WindowDocs;
+class WindowVault;
 class ProjectHistory;
 class WindowCodeEditor;
 class WindowProjectSettings;
@@ -64,6 +66,7 @@ class ModuleEditor : public Module
 	};
 	std::unordered_map<int, Perspective> perspectives;
 	friend void EmberEditorTest(Application&, int);
+	friend void VaultEditorTest(Application&, int);
 	friend void EmberTrialTest(Application&, int);
 	friend class Ember::TrialHost;
 	void ConnectEmber();
@@ -84,6 +87,7 @@ public:
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;
+	std::filesystem::path vaultDirectory;
 	// Editor-hosted windows: other modules can add and remove their own windows.
 	void RegisterWindow(Window& window);
 	void UnregisterWindow(Window& window);
@@ -103,6 +107,7 @@ private:
 	void OpenPanel(Window& window);
 	WindowAIChat* ember = nullptr;
 	WindowDocs* docs = nullptr;
+	WindowVault* vaultWindow = nullptr;
 	ProjectHistory* history = nullptr;
 
 	void MainMenuBar();

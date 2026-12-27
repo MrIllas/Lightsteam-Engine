@@ -1,0 +1,1018 @@
+#define NOMINMAX
+#include "AssetVault.h"
+#include "GameConfig.h"
+#include "FontPreview.h"
+#include "ProjectRecycle.h"
+#include "ModuleResources.h"
+#include "ProjectCatalog.h"
+#include <windows.h>
+#include <algorithm>
+#include <fstream>
+#include <format>
+#include <sstream>
+
+namespace AssetVault
+{
+	using namespace Ember;
+
+	bool SameFileContents(const fs::path& left, const fs::path& right)
+	{
+		if (!fs::is_regular_file(right) || fs::file_size(left) != fs::file_size(right)) return false;
+		std::ifstream a(left, std::ios::binary), b(right, std::ios::binary);
+		char x[8192], y[8192];
+		while (a && b)
+		{
+			a.read(x, sizeof x);
+			b.read(y, sizeof y);
+			if (a.gcount() != b.gcount() || std::memcmp(x, y, a.gcount())) return false;
+		}
+		return a.eof() && b.eof();
+	}
+
+	bool LicenseDocument(const std::string& path)
+	{
+		auto ext = Extension(path);
+		return ext == ".txt" || ext == ".md" || ext == ".markdown";
+	}
+
+	bool LicenseName(const std::string& path)
+	{
+		if (!LicenseDocument(path)) return false;
+		const auto stem = LowerCase(Utf8(Native(path).stem()));
+		for (auto word : {"license", "licence", "ofl", "copying"})
+		{
+			if (stem == word || stem.ends_with(std::string(" - ") + word)) return true;
+		}
+		return false;
+	}
+
+	bool MatchesLicense(const fs::path& asset, const fs::path& license, bool unique)
+	{
+		if (!FontPreview::Supports(Utf8(asset))) return unique;
+		auto info = FontPreview::Describe(asset);
+		if (info.copyright.empty()) return unique;
+		std::ifstream stream(license, std::ios::binary);
+		std::string header(8192, 0);
+		stream.read(header.data(), header.size());
+		header.resize(stream.gcount());
+		auto text = LowerCase(header);
+		if (text.contains(LowerCase(info.copyright))) return true;
+		return unique && !text.contains("copyright");
+	}
+
+	bool Under(const std::string& path, const std::string& directory)
+	{
+		return directory.empty() || path == directory || path.starts_with(directory + "/");
+	}
+
+	static void CheckEntry(const fs::path& path)
+	{
+		auto flags = GetFileAttributesW(path.c_str());
+		if (flags == INVALID_FILE_ATTRIBUTES)
+		{
+			if (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND) return;
+			throw std::runtime_error("Cannot access Vault entry.");
+		}
+		if (flags & FILE_ATTRIBUTE_REPARSE_POINT) throw std::runtime_error("Links are not followed in Vault.");
+	}
+
+	fs::path CheckedPath(const fs::path& root, const std::string& relative)
+	{
+		if (root.empty()) throw std::runtime_error("Vault unavailable.");
+		CheckEntry(root);
+		auto path = root;
+		auto suffix = Native(relative);
+		if (suffix.has_root_path()) throw std::runtime_error("Choose a relative path.");
+		for (const auto& part : suffix)
+		{
+			const auto name = Utf8(part);
+			if (!ValidFileName(name) || LowerCase(name) == ".lightsteam")
+				throw std::runtime_error("Invalid or reserved folder or file name.");
+			path /= part;
+			CheckEntry(path);
+		}
+		return path;
+	}
+
+	static fs::path Storage(const fs::path& root)
+	{
+		CheckEntry(root);
+		if (fs::exists(root / Projects::manifestFile)) throw std::runtime_error("Vault is occupied by a project.");
+		auto folder = root / ".lightsteam";
+		CheckEntry(folder);
+		if (fs::create_directories(folder)) SetFileAttributesW(folder.c_str(), FILE_ATTRIBUTE_HIDDEN);
+		CheckEntry(folder / "Catalog.json");
+		return folder / "Catalog.json";
+	}
+
+	fs::path Thumbnail(const fs::path& root, const std::string& path, const std::string& version)
+	{
+		auto storage = Storage(root).parent_path() / "Thumbnails";
+		CheckEntry(storage);
+		auto name = std::format("{:016x}-{}.png", std::hash<std::string>{}(path), version);
+		auto result = storage / name;
+		CheckEntry(result);
+		return result;
+	}
+
+	static std::string Details(const fs::path& root, const Asset& item)
+	{
+		if (ModelFile(item.name))
+		{
+			auto file = Thumbnail(root, item.path, item.version);
+			file.replace_extension(".txt");
+			CheckEntry(file);
+			if (!fs::is_regular_file(file)) return {};
+			size_t count = 0;
+			std::ifstream stream(file);
+			if (stream >> count) return std::to_string(count) + " triangles";
+		}
+		auto ext = Extension(item.name);
+		if (ext != ".png" && ext != ".dds" && ext != ".tga") return {};
+		std::ifstream stream(root / Native(item.path), std::ios::binary);
+		unsigned char bytes[24]{};
+		stream.read(reinterpret_cast<char*>(bytes), sizeof bytes);
+		if (stream.gcount() < 18) return {};
+		auto word = [&](int pos) { return unsigned(bytes[pos]) + (unsigned(bytes[pos + 1]) << 8); };
+		auto big = [&](int pos)
+		{
+			unsigned value = 0;
+			for (int i = 0; i < 4; ++i) value = value * 256 + bytes[pos + i];
+			return value;
+		};
+		unsigned width = 0, height = 0;
+		if (ext == ".png" && bytes[0] == 137)
+		{
+			width = big(16);
+			height = big(20);
+		}
+		else if (ext == ".dds" && bytes[0] == 'D')
+		{
+			width = word(16);
+			height = word(12);
+		}
+		else if (ext == ".tga")
+		{
+			width = word(12);
+			height = word(14);
+		}
+		if (!width || !height) return {};
+		return std::format("{}x{}", width, height);
+	}
+
+	static Json ReadCatalog(const fs::path& file)
+	{
+		if (!fs::exists(file)) return Json::object();
+		std::ifstream stream(file, std::ios::binary);
+		auto data = Json::parse(stream);
+		if (!data.is_object()) throw std::runtime_error("Invalid Vault catalog.");
+		for (auto& item : data)
+		{
+			if (!item.is_object() || (item.contains("imports") && !item["imports"].is_object()))
+				throw std::runtime_error("Invalid Vault record.");
+			if (item.contains("licenses"))
+			{
+				if (!item["licenses"].is_array()) throw std::runtime_error("Invalid Vault license links.");
+				for (auto& link : item["licenses"])
+				{
+					if (!link.is_string() || !LicenseDocument(link.get<std::string>()))
+						throw std::runtime_error("Invalid Vault license link.");
+				}
+			}
+			if (item.contains("imports"))
+			{
+				for (auto& version : item["imports"])
+				{
+					if (!version.is_string()) throw std::runtime_error("Invalid Vault import version.");
+				}
+			}
+		}
+		return data;
+	}
+
+	static std::string Identity(const fs::path& file)
+	{
+		HANDLE handle = CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+			nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+		if (handle == INVALID_HANDLE_VALUE) return {};
+		BY_HANDLE_FILE_INFORMATION info{};
+		bool found = GetFileInformationByHandle(handle, &info) && info.nNumberOfLinks == 1;
+		CloseHandle(handle);
+		if (!found) return {};
+		return std::format("{}-{}-{}-{}-{}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow,
+			info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime);
+	}
+
+	std::string Version(const fs::path& file)
+	{
+		return std::format("{}-{}", fs::last_write_time(file).time_since_epoch().count(), fs::file_size(file));
+	}
+
+	Paths Tags(const std::string& text)
+	{
+		Paths result;
+		std::istringstream input(text);
+		std::string tag;
+		while (std::getline(input, tag, ','))
+		{
+			auto first = tag.find_first_not_of(" \t\r\n");
+			if (first == tag.npos) continue;
+			tag = LowerCase(tag.substr(first, tag.find_last_not_of(" \t\r\n") - first + 1));
+			if (!std::ranges::contains(result, tag)) result.push_back(tag);
+		}
+		return result;
+	}
+
+	static Paths AutomaticTags(const std::string& path)
+	{
+		std::string words;
+		unsigned char last = 0;
+		for (unsigned char c : path.substr(0, path.find_last_of('.')))
+		{
+			if (std::islower(last) && std::isupper(c)) words += ',';
+			words += std::isalnum(c) || c >= 128 ? char(c) : ',';
+			last = c;
+		}
+		auto result = Tags(words);
+		std::erase_if(result, [](const auto& word) { return word.find_first_not_of("0123456789") == word.npos; });
+		return result;
+	}
+
+	void ChangeTags(Json& data, const Paths& add, const Paths& remove)
+	{
+		auto tags = data.value("tags", Paths{});
+		auto hidden = data.value("hidden", Paths{});
+		for (auto& tag : remove)
+		{
+			std::erase(tags, tag);
+			if (!std::ranges::contains(hidden, tag)) hidden.push_back(tag);
+		}
+		for (auto& tag : add)
+		{
+			std::erase(hidden, tag);
+			if (!std::ranges::contains(tags, tag)) tags.push_back(tag);
+		}
+		data["tags"] = tags;
+		data["hidden"] = hidden;
+	}
+
+	static std::string Category(const std::string& path)
+	{
+		auto ext = Extension(path);
+		auto is = [&](std::string_view list) { return !ext.empty() && list.contains(" " + ext + " "); };
+		if (is(" .spriteatlas .ase .aseprite ")) return "Sprites";
+		if (ImageFile(path) || is(" .exr .hdr .psd .svg .avif .ktx .ktx2 "))
+		{
+			auto lower = LowerCase(path);
+			if (lower.contains("sprite")) return "Sprites";
+			if (lower.contains("texture") || lower.contains("albedo") || lower.contains("normal") ||
+				lower.contains("roughness") || is(" .dds .tga .ktx .ktx2 .hdr .exr ")) return "Textures";
+			return "Images";
+		}
+		if (ModelFile(path) || is(" .glb .gltf .blend .stl .3ds .mh .ply .usd .usdz ")) return "Models";
+		if (is(" .anim .uianim .bvh .animator ")) return "Animations";
+		if (is(" .mat .material .mtl .skybox .uitheme .lssui ")) return "Materials";
+		if (is(" .rendertexture ")) return "Textures";
+		if (is(" .lss .shader .hlsl .glsl .vert .frag .spv .compute ")) return "Shaders";
+		if (is(" .mp3 .wav .ogg .m4a .flac .aac .aiff .opus .mid .wma ")) return "Audio";
+		if (is(" .mp4 .webm .mov .avi .mkv .wmv .mpeg ")) return "Videos";
+		if (is(" .ttf .otf .woff .woff2 ")) return "Fonts";
+		if (is(" .cs .cpp .py .js .lua .ts .h .c .hpp .ps1 ")) return "Scripts";
+		if (is(" .prefab ")) return "Prefabs";
+		if (is(" .sc .scene ")) return "Scenes";
+		if (is(" .zip .rar .tar .gz .7z .bz2 ")) return "Archives";
+		return "Other";
+	}
+
+	class CatalogLock
+	{
+	public:
+		CatalogLock()
+		{
+			auto status = WaitForSingleObject(lock.get(), 1500);
+			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED) throw std::runtime_error("Vault is busy. Try again.");
+		}
+		~CatalogLock() { ReleaseMutex(lock.get()); }
+
+	private:
+		std::unique_ptr<void, decltype(&CloseHandle)> lock{CreateMutexW(nullptr, FALSE, L"Local\\LightsteamAssetVault"), CloseHandle};
+	};
+
+	// Persist Explorer renames by relative path as well, so they survive copying the collection to another drive.
+	static void Reconcile(const fs::path& root, Index& index, Json& data, const std::map<std::string, std::string>& moved)
+	{
+		if (moved.empty()) return;
+		CatalogLock lock;
+		auto file = Storage(root);
+		auto latest = ReadCatalog(file);
+		auto updated = latest;
+		bool changed = false;
+		for (auto& [from, to] : moved)
+		{
+			if (!latest.contains(from) || latest.at(from).value("identity", "") != index.files.at(to).identity) continue;
+			if (Identity(CheckedPath(root, to)) != index.files.at(to).identity) continue;
+			if (!index.files.contains(from)) updated.erase(from);
+			updated[to] = latest.at(from);
+			changed = true;
+		}
+		if (!changed) return;
+		for (auto& [path, record] : updated.items())
+		{
+			for (auto key : {"dependencies", "licenses"})
+			{
+				if (!record.contains(key)) continue;
+				for (auto& value : record.at(key))
+				{
+					auto old = value.get<std::string>();
+					if (moved.contains(old)) value = moved.at(old);
+				}
+				if (index.files.contains(path)) index.files.at(path).metadata[key] = record.at(key);
+			}
+		}
+		GameFiles::Replace(file, updated.dump());
+		data = std::move(updated);
+	}
+
+	static void IndexLicenses(Index& index, const Json& records, const Index& previous, const IndexUpdate& update)
+	{
+		std::set<std::string> missing;
+		for (auto& [path, record] : records.items())
+		{
+			const bool present = index.files.contains(path) ||
+				(!update.full && previous.files.contains(path) && !update.removed.contains(path));
+			auto links = record.value("licenses", Paths{});
+			if (links.empty()) continue;
+			for (auto& license : links)
+			{
+				if (!present) missing.insert(license);
+				else index.references[license].push_back(path);
+			}
+			if (!record.contains("imports")) continue;
+			for (auto& [id, version] : record.at("imports").items())
+			{
+				auto& result = index.projectLicenses[id];
+				if (!present) continue;
+				for (auto& link : links)
+				{
+					if (!std::ranges::contains(result, link)) result.push_back(link);
+				}
+			}
+		}
+		for (auto it = index.files.begin(); it != index.files.end();)
+		{
+			auto& item = it->second;
+			if (LicenseDocument(item.path) && (LicenseName(item.path) || item.metadata.value("license", false) ||
+				index.references.contains(item.path)))
+			{
+				index.licenses.insert(index.files.extract(it++));
+				continue;
+			}
+			item.licenses = item.metadata.value("licenses", Paths{});
+			++it;
+		}
+		for (auto& path : missing)
+		{
+			if (!index.references.contains(path) && index.licenses.contains(path)) index.orphans.push_back(path);
+		}
+		index.initialized = true;
+	}
+
+	// The initial index is a baseline. Never infer links for an existing collection.
+	static void DetectAdditions(const fs::path& root, Index& index, const Index& previous, const Json& records)
+	{
+		if (!previous.initialized || index.licenses.empty()) return;
+		std::map<fs::path, Paths> candidates;
+		for (auto& [path, asset] : index.licenses)
+		{
+			if (LicenseName(path)) candidates[Native(path).parent_path()].push_back(path);
+		}
+		std::map<std::string, Paths> matches;
+		for (auto& [owner, asset] : index.files)
+		{
+			if (previous.files.contains(owner) || records.contains(owner) || previous.licenses.contains(owner)) continue;
+			auto folder = Native(owner).parent_path();
+			while (!folder.empty() && !candidates.contains(folder)) folder = folder.parent_path();
+			if (!candidates.contains(folder)) continue;
+			auto& choices = candidates.at(folder);
+			for (auto& link : choices)
+			{
+				bool sameBatch = !previous.licenses.contains(link);
+				if (folder.empty() && !sameBatch && !FontPreview::Supports(owner)) continue;
+				bool unique = choices.size() == 1 && (!folder.empty() || sameBatch);
+				if (MatchesLicense(CheckedPath(root, owner), CheckedPath(root, link), unique))
+					matches[owner].push_back(link);
+				else index.suggestions[link].push_back(owner);
+			}
+		}
+		if (matches.empty()) return;
+		CatalogLock lock;
+		auto file = Storage(root);
+		auto latest = ReadCatalog(file);
+		for (auto& [owner, links] : matches)
+		{
+			auto& asset = index.files.at(owner);
+			if (latest.contains(owner) || asset.identity != Identity(CheckedPath(root, owner))) continue;
+			for (auto& link : links)
+			{
+				auto& license = index.licenses.at(link);
+				if (license.identity != Identity(CheckedPath(root, link))) continue;
+				latest[link]["license"] = true;
+				latest[link]["identity"] = license.identity;
+				license.metadata = latest.at(link);
+				asset.licenses.push_back(link);
+				index.references[link].push_back(owner);
+			}
+			latest[owner]["identity"] = asset.identity;
+			latest[owner]["licenses"] = asset.licenses;
+			asset.metadata = latest.at(owner);
+		}
+		GameFiles::Replace(file, latest.dump());
+	}
+
+	static void Describe(Asset& item)
+	{
+		item.tags = item.metadata.value("tags", Paths{});
+		item.automatic = AutomaticTags(item.path);
+		auto hidden = item.metadata.value("hidden", Paths{});
+		std::erase_if(item.automatic, [&](const auto& tag)
+		{
+			return std::ranges::contains(hidden, tag) || std::ranges::contains(item.tags, tag);
+		});
+		item.key = LowerCase(item.path + " " + item.category + " " + item.details);
+		for (auto list : {&item.tags, &item.automatic})
+		{
+			for (auto& tag : *list) item.key += " " + tag;
+		}
+	}
+
+	static void CountTerms(Index& index, const Asset& item, bool add)
+	{
+		auto count = [&](auto& counts, const std::string& value)
+		{
+			if (add) ++counts[value];
+			else if (--counts.at(value) == 0) counts.erase(value);
+		};
+		count(index.formats, Extension(item.name));
+		for (auto& tag : item.tags) count(index.vocabulary, tag);
+		for (auto& tag : item.automatic) count(index.vocabulary, tag);
+	}
+
+	// Only Poll publishes changes. The worker reads the current index without copying its files.
+	bool IndexUpdate::Apply(Index& current)
+	{
+		if (full)
+		{
+			current = std::move(entries);
+			return true;
+		}
+		current.suggestions = std::move(entries.suggestions);
+		if (contentOnly)
+		{
+			for (auto& [path, asset] : entries.files) current.files.at(path) = std::move(asset);
+			return !entries.files.empty();
+		}
+		for (auto& path : removed)
+		{
+			auto it = current.files.find(path);
+			if (it == current.files.end()) continue;
+			CountTerms(current, it->second, false);
+			current.files.erase(it);
+		}
+		for (auto& [path, asset] : entries.files) CountTerms(current, asset, true);
+		bool changed = !entries.files.empty() || !removed.empty();
+		current.files.merge(entries.files);
+		current.licenses = std::move(entries.licenses);
+		current.references = std::move(entries.references);
+		current.projectLicenses = std::move(entries.projectLicenses);
+		current.orphans = std::move(entries.orphans);
+		if (!entries.folders.empty())
+		{
+			changed |= current.folders != entries.folders;
+			current.folders = std::move(entries.folders);
+		}
+		return changed;
+	}
+
+	static void ReadAsset(const fs::path& root, const fs::directory_entry& file, Asset& item)
+	{
+		item.path = Utf8(file.path().lexically_relative(root));
+		item.name = Utf8(file.path().filename());
+		item.bytes = file.file_size();
+		item.version = std::format("{}-{}", file.last_write_time().time_since_epoch().count(), item.bytes);
+		item.identity = Identity(file.path());
+		auto ext = Extension(item.name);
+		item.supported = !ext.empty() && ext != ".mh" && ModuleResources::GetResourceType(ext.substr(1)) != RESOURCE_TYPE::UNKNOWN;
+		item.category = Category(item.path);
+		item.details = Details(root, item);
+	}
+
+	static void AddFolder(Index& index, const std::string& path)
+	{
+		if (!index.folders.try_emplace(path).second) return;
+		auto parent = Utf8(Native(path).parent_path());
+		AddFolder(index, parent);
+		auto& children = index.folders.at(parent);
+		children.push_back(path);
+	}
+
+	static void ReadTree(const fs::path& root, const fs::path& directory, Index& index)
+	{
+		std::error_code ec;
+		for (fs::recursive_directory_iterator it(directory, fs::directory_options::skip_permission_denied), end; it != end; it.increment(ec))
+		{
+			auto& file = it->path();
+			if (LowerCase(Utf8(file.filename())) == ".lightsteam" || (GetFileAttributesW(file.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
+			{
+				it.disable_recursion_pending();
+				continue;
+			}
+			auto path = Utf8(file.lexically_relative(root));
+			if (it->is_directory(ec)) AddFolder(index, path);
+			else if (it->is_regular_file(ec))
+			{
+				Asset item;
+				try { ReadAsset(root, *it, item); }
+				catch (const fs::filesystem_error&) { continue; }
+				index.files.insert_or_assign(path, std::move(item));
+			}
+		}
+	}
+
+	static void RemoveTree(IndexUpdate& update, const Index& previous, const std::string& path)
+	{
+		auto& index = update.entries;
+		auto prefix = path + "/";
+		auto& children = index.folders.at(Utf8(Native(path).parent_path()));
+		std::erase(children, path);
+		index.folders.erase(path);
+		auto child = index.folders.lower_bound(prefix);
+		while (child != index.folders.end() && child->first.starts_with(prefix)) child = index.folders.erase(child);
+		auto asset = previous.files.lower_bound(prefix);
+		while (asset != previous.files.end() && asset->first.starts_with(prefix))
+		{
+			update.removed.insert(asset->first);
+			++asset;
+		}
+		auto license = previous.licenses.lower_bound(prefix);
+		while (license != previous.licenses.end() && license->first.starts_with(prefix))
+		{
+			update.removed.insert(license->first);
+			++license;
+		}
+	}
+
+	// Never traverse a junction or an internal cache directory from a notification.
+	static fs::directory_entry ChangedEntry(const fs::path& root, const std::string& path)
+	{
+		auto file = root;
+		auto relative = Native(path);
+		if (relative.has_root_path()) return {};
+		for (auto& part : relative)
+		{
+			if (part == "." || part == ".." || LowerCase(Utf8(part)) == ".lightsteam") return {};
+			file /= part;
+			auto flags = GetFileAttributesW(file.c_str());
+			if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
+		}
+		// After a case-only rename Windows still opens the old spelling. Only index the actual name.
+		WIN32_FIND_DATAW found{};
+		auto match = FindFirstFileW(file.c_str(), &found);
+		if (match == INVALID_HANDLE_VALUE) return {};
+		FindClose(match);
+		if (file.filename() != found.cFileName) return {};
+		std::error_code ec;
+		return fs::directory_entry(file, ec);
+	}
+
+	static bool ReadChanges(const fs::path& root, const Index& previous, IndexUpdate& update, const std::set<std::string>& paths)
+	{
+		auto& index = update.entries;
+		bool contentOnly = true;
+		// A file-only update needs neither a folder snapshot nor the license tables.
+		index.folders.clear();
+		auto editFolders = [&]
+		{
+			if (index.folders.empty()) index.folders = previous.folders;
+		};
+		std::set<std::string> trees;
+		std::error_code ec;
+		for (auto& path : paths)
+		{
+			if (path.empty() || Native(path).has_root_path()) continue;
+			auto parent = Native(path).parent_path();
+			bool covered = false;
+			for (auto folder = parent; !folder.empty(); folder = folder.parent_path())
+			{
+				if (trees.contains(Utf8(folder)))
+				{
+					covered = true;
+					break;
+				}
+			}
+			if (covered) continue;
+			auto file = ChangedEntry(root, path);
+			if (previous.folders.contains(path))
+			{
+				editFolders();
+				RemoveTree(update, previous, path);
+				trees.insert(path);
+				contentOnly = false;
+			}
+			if (file.is_regular_file(ec))
+			{
+				Asset item;
+				ReadAsset(root, file, item);
+				auto old = previous.files.find(path);
+				if (old == previous.files.end() || old->second.identity != item.identity) contentOnly = false;
+				else if (old->second.version == item.version && old->second.details == item.details) continue;
+				if (!previous.folders.contains(Utf8(parent)))
+				{
+					editFolders();
+					AddFolder(index, Utf8(parent));
+				}
+				index.files.insert_or_assign(path, std::move(item));
+			}
+			else
+			{
+				if (previous.files.contains(path) || previous.licenses.contains(path)) update.removed.insert(path);
+				contentOnly = false;
+				if (file.is_directory(ec))
+				{
+					editFolders();
+					AddFolder(index, path);
+					ReadTree(root, file.path(), index);
+					trees.insert(path);
+				}
+			}
+		}
+		return contentOnly;
+	}
+
+	static void UpdateMetadata(IndexUpdate& update, const Index& previous, const Json& records)
+	{
+		auto& files = update.entries.files;
+		for (auto& [path, old] : previous.files)
+		{
+			if (files.contains(path) || update.removed.contains(path)) continue;
+			auto found = records.find(path);
+			if (found == records.end() ? old.metadata.empty() : *found == old.metadata) continue;
+			auto& item = files.emplace(path, old).first->second;
+			item.metadata = records.value(path, Json::object());
+			Describe(item);
+			update.removed.insert(path);
+		}
+	}
+
+	static IndexUpdate BuildIndex(const fs::path& root, const Index& previous, bool full,
+		const std::set<std::string>& paths, bool metadataChanged)
+	{
+		IndexUpdate update;
+		update.full = full;
+		auto& result = update.entries;
+		const auto catalog = Storage(root);
+		if (full) ReadTree(root, root, result);
+		else
+		{
+			if (ReadChanges(root, previous, update, paths) && !metadataChanged)
+			{
+				update.contentOnly = true;
+				for (auto& [path, asset] : result.files)
+				{
+					auto& old = previous.files.at(path);
+					asset.metadata = old.metadata;
+					asset.licenses = old.licenses;
+					Describe(asset);
+				}
+				return update;
+			}
+			for (auto& [path, license] : previous.licenses)
+			{
+				if (!update.removed.contains(path)) result.files.try_emplace(path, license);
+			}
+		}
+
+		auto records = ReadCatalog(catalog);
+		std::unordered_map<std::string, std::string> identities;
+		for (auto& [path, record] : records.items())
+		{
+			auto id = record.value("identity", "");
+			if (!id.empty()) identities[id] = path;
+		}
+		std::map<std::string, std::string> moved;
+		for (auto& [path, item] : result.files)
+		{
+			auto key = identities.contains(item.identity) ? identities.at(item.identity) : path;
+			if (key != path) moved[key] = path;
+			item.metadata = records.value(key, Json::object());
+			Describe(item);
+			if (!full && previous.files.contains(path)) update.removed.insert(path);
+		}
+		Reconcile(root, result, records, moved);
+		if (!full && (metadataChanged || !moved.empty())) UpdateMetadata(update, previous, records);
+		IndexLicenses(result, records, previous, update);
+		DetectAdditions(root, result, previous, records);
+		if (full)
+		{
+			for (auto& [path, asset] : result.files) CountTerms(result, asset, true);
+		}
+		for (auto& [parent, children] : result.folders) std::ranges::sort(children);
+		return update;
+	}
+
+	Index Scan(const fs::path& root, const Index& previous)
+	{
+		return BuildIndex(root, previous, true, {}, true).entries;
+	}
+
+	bool Index::CanInspect(const std::string& path) const
+	{
+		return files.contains(path) || (licenses.contains(path) && references.contains(path));
+	}
+
+	Paths Search(const Index& index, const Query& query)
+	{
+		std::istringstream input(LowerCase(query.search));
+		Paths terms, result;
+		std::string word;
+		while (input >> word) terms.push_back(word);
+		std::vector<std::pair<int, std::string>> ranked;
+		for (const auto& [path, item] : index.files)
+		{
+			if ((query.supported && !item.supported) || !Under(path, query.folder)) continue;
+			if (!query.category.empty() && (query.category == "Documents" ? "Other" : query.category) != item.category) continue;
+			if (!query.format.empty() && Extension(path) != query.format) continue;
+			if (terms.empty())
+			{
+				result.push_back(path);
+				continue;
+			}
+			int score = 0;
+			for (const auto& term : terms)
+			{
+				if (!item.key.contains(term)) continue;
+				score += 10;
+				if (std::ranges::contains(item.tags, term) || std::ranges::contains(item.automatic, term)) score += 2;
+				if (LowerCase(item.name).contains(term)) ++score;
+			}
+			if (score) ranked.emplace_back(-score, path);
+		}
+		std::ranges::sort(ranked);
+		for (auto& entry : ranked) result.push_back(std::move(entry.second));
+		return result;
+	}
+
+	void Catalog::Open(const fs::path& directory)
+	{
+		root = directory;
+		Storage(root);
+		Poll();
+	}
+
+	fs::path Catalog::Path(const std::string& relative) const
+	{
+		return CheckedPath(root, relative);
+	}
+
+	void Catalog::Refresh()
+	{
+		rescan = true;
+	}
+
+	void Catalog::Refresh(const Paths& paths)
+	{
+		queued.insert(paths.begin(), paths.end());
+	}
+
+	bool Catalog::Poll()
+	{
+		if (root.empty()) return false;
+		Watch();
+		bool changed = false;
+		if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		{
+			try
+			{
+				changed = pending.get().Apply(*index);
+				error.clear();
+			}
+			catch (const std::exception& e)
+			{
+				error = e.what();
+			}
+		}
+		if (!pending.valid() && Busy())
+		{
+			const bool full = std::exchange(rescan, false) || !index->initialized || !error.empty();
+			const bool metadata = std::exchange(metadataChanged, false);
+			pending = std::async(std::launch::async, [directory = root, previous = index, full, metadata,
+				paths = std::exchange(queued, {})]
+			{
+				return BuildIndex(directory, *previous, full, paths, metadata);
+			});
+		}
+		return changed;
+	}
+
+	static void RecordLicense(Json& data, const fs::path& root, const std::string& path)
+	{
+		auto& record = data[path];
+		record["identity"] = Identity(CheckedPath(root, path));
+		record["license"] = true;
+	}
+
+	static bool Referenced(const Json& records, const std::string& path, const fs::path& existingRoot = {})
+	{
+		for (auto& [owner, record] : records.items())
+		{
+			if (!std::ranges::contains(record.value("licenses", Paths{}), path)) continue;
+			if (existingRoot.empty() || fs::exists(CheckedPath(existingRoot, owner))) return true;
+		}
+		return false;
+	}
+
+	static bool VerifiedLicense(const Json& data, const fs::path& root, const std::string& name)
+	{
+		if (!LicenseDocument(name) || !data.contains(name) || !data.at(name).value("license", false)) return false;
+		auto file = CheckedPath(root, name);
+		auto id = data.at(name).value("identity", "");
+		return !id.empty() && fs::is_regular_file(file) && Identity(file) == id;
+	}
+
+	static std::string StoreLicense(const fs::path& root, const fs::path& source, const std::string& preferred,
+		const std::string& owner, const Index& index, Json& data)
+	{
+		if (!LicenseDocument(Utf8(source)) || !fs::is_regular_file(source))
+			throw std::runtime_error("Choose a TXT or Markdown license.");
+		CheckEntry(source);
+		auto local = fs::absolute(source).lexically_normal().lexically_relative(fs::absolute(root).lexically_normal());
+		if (!local.empty() && *local.begin() != "..")
+		{
+			auto name = Utf8(local);
+			CheckedPath(root, name);
+			return name;
+		}
+		auto destination = preferred.empty() ? Native(owner).parent_path() / source.filename() : Native(preferred);
+		auto target = CheckedPath(root, Utf8(destination));
+		if (!LicenseDocument(Utf8(destination))) throw std::runtime_error("Invalid license destination.");
+		if (LicenseName(Utf8(destination)) && SameFileContents(source, target)) return Utf8(destination);
+		for (auto& [path, record] : data.items())
+		{
+			if (record.value("license", false) && LicenseDocument(path) && SameFileContents(source, CheckedPath(root, path))) return path;
+		}
+		for (auto& [path, item] : index.licenses)
+		{
+			if (item.bytes == fs::file_size(source) && SameFileContents(source, CheckedPath(root, path))) return path;
+		}
+		if (fs::exists(target) || Referenced(data, Utf8(destination)))
+		{
+			std::string prefix;
+			if (FontPreview::Supports(owner)) prefix = FontPreview::Describe(CheckedPath(root, owner)).family;
+			if (!ValidFileName(prefix)) prefix = Utf8(Native(owner).stem());
+			const auto stem = prefix + " - " + Utf8(destination.stem());
+			auto ext = Utf8(destination.extension());
+			for (int i = 1; ; ++i)
+			{
+				auto suffix = i == 1 ? "" : " (" + std::to_string(i) + ")";
+				destination = destination.parent_path() / Native(stem + suffix + ext);
+				target = CheckedPath(root, Utf8(destination));
+				if (!fs::exists(target) && !Referenced(data, Utf8(destination))) break;
+			}
+		}
+		fs::create_directories(target.parent_path());
+		fs::copy_file(source, target);
+		return Utf8(destination);
+	}
+
+	void Catalog::ChangeLicense(const Paths& assets, const fs::path& source, const std::string& remove, const std::string& preferred)
+	{
+		if (assets.empty() || (source.empty() && remove.empty())) return;
+		CatalogLock lock;
+		auto file = Storage(root);
+		auto data = ReadCatalog(file);
+		for (auto& owner : assets)
+		{
+			auto path = Path(owner);
+			if (!fs::is_regular_file(path) || LicenseName(owner) || (data.contains(owner) && data.at(owner).value("license", false)))
+				throw std::runtime_error("Choose an available Vault asset.");
+			if (!source.empty() && fs::equivalent(source, path)) throw std::runtime_error("An asset cannot license itself.");
+		}
+		std::string added;
+		if (!source.empty())
+		{
+			added = StoreLicense(root, source, preferred, assets.front(), *index, data);
+			if (data.contains(added) && !data.at(added).value("licenses", Paths{}).empty())
+				throw std::runtime_error("This document already has its own license.");
+			RecordLicense(data, root, added);
+		}
+		bool removed = false;
+		for (auto& owner : assets)
+		{
+			auto& record = data[owner];
+			if (record.is_null()) record = Json::object();
+			auto links = record.value("licenses", Paths{});
+			if (!remove.empty() && !std::ranges::contains(links, remove)) continue;
+			if (!remove.empty()) removed |= std::erase(links, remove) != 0;
+			if (!added.empty() && !std::ranges::contains(links, added)) links.push_back(added);
+			record["identity"] = Identity(Path(owner));
+			record["licenses"] = links;
+		}
+		GameFiles::Replace(file, data.dump());
+		metadataChanged = true;
+		Refresh(assets);
+		if (!added.empty()) Refresh({added});
+		if (removed && VerifiedLicense(data, root, remove) && !Referenced(data, remove, root))
+		{
+			Projects::RecycleVaultEntry(Path(remove));
+			Refresh({remove});
+		}
+	}
+
+	void Catalog::RecycleOrphan(const std::string& path)
+	{
+		CatalogLock lock;
+		auto file = Storage(root);
+		auto data = ReadCatalog(file);
+		if (!std::ranges::contains(index->orphans, path) || !VerifiedLicense(data, root, path))
+			throw std::runtime_error("License changed. Refresh Vault first.");
+		if (Referenced(data, path, root)) throw std::runtime_error("The license is still in use.");
+		Projects::RecycleVaultEntry(Path(path));
+		Refresh({path});
+	}
+
+	void Catalog::Recycle(const std::string& entry)
+	{
+		CatalogLock lock;
+		auto file = Storage(root);
+		auto data = ReadCatalog(file);
+		std::set<std::string> candidates, keep;
+		for (auto& [owner, record] : data.items())
+		{
+			for (auto& link : record.value("licenses", Paths{}))
+			{
+				if (!fs::exists(Path(owner))) continue;
+				if (Under(owner, entry)) candidates.insert(link);
+				else keep.insert(link);
+			}
+		}
+		// Move shared companions out of a folder before recycling that folder.
+		for (auto& link : keep)
+		{
+			if (!Under(link, entry) || !fs::exists(Path(link))) continue;
+			if (!VerifiedLicense(data, root, link)) throw std::runtime_error("Shared license changed. Relink it first.");
+			auto name = Native(link).filename();
+			auto target = Utf8(name);
+			for (int i = 2; fs::exists(Path(target)) || data.contains(target); ++i)
+				target = Utf8(name.stem()) + " (" + std::to_string(i) + ")" + Utf8(name.extension());
+			fs::rename(Path(link), Path(target));
+			Refresh({link, target});
+			metadataChanged = true;
+			data[target] = data.at(link);
+			data.erase(link);
+			for (auto& record : data)
+			{
+				if (!record.contains("licenses")) continue;
+				for (auto& value : record["licenses"])
+				{
+					if (value == link) value = target;
+				}
+			}
+			GameFiles::Replace(file, data.dump());
+		}
+		Projects::RecycleVaultEntry(Path(entry));
+		Refresh({entry});
+		for (auto& link : candidates)
+		{
+			if (keep.contains(link) || Under(link, entry) || !VerifiedLicense(data, root, link)) continue;
+			Projects::RecycleVaultEntry(Path(link));
+			Refresh({link});
+		}
+	}
+
+	void Catalog::Edit(const Paths& paths, const std::function<void(const std::string&, Json&)>& modify)
+	{
+		// Read the latest revision inside the lock. Other projects may have edited different tags.
+		auto file = Storage(root);
+		CatalogLock lock;
+		auto data = ReadCatalog(file);
+		std::unordered_map<std::string, std::string> identities;
+		for (auto& [path, record] : data.items()) identities[record.value("identity", "")] = path;
+		for (auto& path : paths)
+		{
+			auto source = Path(path);
+			if (!fs::is_regular_file(source)) throw std::runtime_error("Asset no longer exists.");
+			auto id = Identity(source);
+			if (!id.empty() && identities.contains(id) && identities.at(id) != path)
+			{
+				auto old = identities.at(id);
+				data[path] = data.at(old);
+				data.erase(old);
+			}
+			auto& record = data[path];
+			record["identity"] = id;
+			modify(path, record);
+		}
+		GameFiles::Replace(file, data.dump());
+		metadataChanged = true;
+		Refresh(paths);
+	}
+}

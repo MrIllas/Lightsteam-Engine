@@ -1,5 +1,6 @@
 #pragma once
 #include "Graphics.h"
+#include "FontPreview.h"
 #include <filesystem>
 #include <unordered_map>
 
@@ -18,6 +19,7 @@ public:
 		int sourceWidth = 0, sourceHeight = 0;
 	};
 
+	FontPreview fonts;
 	void BeginFrame();
 	Preview Get(ResourceTexture& resource, float displaySize = 128);
 	void Remove(const std::string& id);

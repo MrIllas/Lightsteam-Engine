@@ -25,15 +25,6 @@ namespace
 		return {float(rgb >> 16) / 255, float((rgb >> 8) & 255) / 255, float(rgb & 255) / 255, alpha};
 	}
 
-	bool IconButton(const char* label, const char* tooltip)
-	{
-		float size = ImGui::GetFrameHeight() - 2 * ImGui::GetStyle().FramePadding.y;
-		auto tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-		bool clicked = ImGui::ImageButton(label, ImGui::GetLabelIcon(label), {size, size}, {0, 0}, {1, 1}, {}, tint);
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip);
-		return clicked;
-	}
-
 	Tree::Json CopyRows(const std::vector<GameObject*>& objects)
 	{
 		if (objects.empty()) return {};
@@ -182,9 +173,9 @@ void WindowHierarchy::Toolbar()
 	if (!narrow)
 	{
 		ImGui::SameLine();
-		expand = IconButton("Hierarchy.chevrons-down", "Expand all");
+		expand = ImGui::IconButton("Hierarchy.chevrons-down", "Expand all");
 		ImGui::SameLine();
-		collapse = IconButton("Hierarchy.chevrons-up", "Collapse all");
+		collapse = ImGui::IconButton("Hierarchy.chevrons-up", "Collapse all");
 	}
 	if (expand)
 	{
@@ -259,7 +250,7 @@ void WindowHierarchy::DrawRow(int index)
 	auto pos = ImGui::GetCursorScreenPos();
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float height = ImGui::GetFrameHeight();
-	const float indent = height * .74f;
+	const float indent = ImGui::HierarchyIndent();
 	const float x = pos.x + row.depth * indent;
 	const float y = pos.y + height * .5f;
 	const bool group = !row.folder.empty();
@@ -279,11 +270,7 @@ void WindowHierarchy::DrawRow(int index)
 		ImGui::PopID();
 		return;
 	}
-	for (int level = 1; level < row.depth; ++level)
-	{
-		float guide = pos.x + (level + .5f) * indent;
-		draw->AddLine({guide, pos.y}, {guide, pos.y + height}, ImGui::GetColorU32(ImGuiCol_TextDisabled, .22f));
-	}
+	ImGui::DrawHierarchyGuides(pos, row.depth);
 	if (group && row.color >= 0)
 	{
 		float right = pos.x + width;
@@ -316,7 +303,7 @@ void WindowHierarchy::DrawRow(int index)
 	}
 	auto tint = ImGui::GetColorU32(!object->active || hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
 	if (object->prefab.contains("Missing") && !group) tint = ImGui::GetColorU32(ImGuiCol_PlotHistogram);
-	if (row.branch) ImGui::RenderArrow(draw, {x + 3, pos.y + 4}, tint, open ? ImGuiDir_Down : ImGuiDir_Right, .8f);
+	if (row.branch) ImGui::DrawHierarchyArrow({x, pos.y}, tint, open);
 	auto icon = group ? (open ? "Hierarchy.folder-open" : "Hierarchy.folder") : SceneSettings::ObjectIcon(object);
 	float start = x + indent;
 	if (auto image = ImGui::GetLabelIcon(icon))

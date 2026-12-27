@@ -25,6 +25,7 @@
 		<Hierarchy value="true" />
 		<Inspector value="true" />
 		<Library value="true" />
+		<Vault value="true" />
 		<ColorMode value="3" />
 		<CodeEditor value="false" showWhitespace="false" />
 		<Ember value="true" />

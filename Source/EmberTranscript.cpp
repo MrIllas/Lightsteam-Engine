@@ -245,7 +245,7 @@ namespace
 						continue;
 					}
 				}
-				if (!literal && !code && trimmed.starts_with("![") && trimmed.ends_with(')'))
+				if (view.allowExternalContent && !literal && !code && trimmed.starts_with("![") && trimmed.ends_with(')'))
 				{
 					auto at = trimmed.find("](");
 					if (at != View::npos)
@@ -677,7 +677,7 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 			if (run.style == Link)
 			{
 				draw->AddLine({p.x, q.y}, q, ink);
-				if (ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(p, q))
+				if (allowExternalContent && ImGui::IsItemHovered() && ImGui::IsMouseHoveringRect(p, q))
 				{
 					ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 					const std::string url(run.target);

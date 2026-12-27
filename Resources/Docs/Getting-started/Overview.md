@@ -10,7 +10,7 @@ Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a process
 
 | Button | What it does |
 | --- | --- |
-| **Create** | Makes a new project. The folder must be new or empty. The default location is `Documents\Lightsteam`. |
+| **Create** | Makes a new project. The folder must be new or empty. The default location is `Documents\Lightsteam\Projects`. |
 | **Import** | Adds an existing `project.lightsteam` file to the list. |
 | **Edit** | Opens the selected project. The manager closes. |
 | **Rename** | Changes the project name. |
@@ -19,6 +19,8 @@ Lightsteam needs 64-bit Windows, a graphics driver with Vulkan 1.3 and a process
 | **Remove Missing** | Clears entries whose project file no longer exists. |
 
 Click **Name**, **Version** or **Date** above the list to sort it. A second click reverses the order. The manager remembers your choice.
+
+Create and Duplicate use the new default for future projects. Existing projects stay where you saved them. [Vault](../Editor/Vault.md) stores your shared local assets separately.
 
 To work on two projects at once, start Lightsteam again.
 

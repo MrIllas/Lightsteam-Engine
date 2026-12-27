@@ -52,7 +52,7 @@ A file can have up to 23 MiB and a whole request up to 32 MiB. If the model can 
 
 ## Ember's Vault
 
-The Vault keeps the files of the conversation. Open it with **Vault** at the top of the chat to search, preview, rename, export, delete or attach files again with **Reuse**.
+The [shared Vault](Vault.md) holds reusable local assets. For conversation files, open **Ember's Vault** at the top of the chat to search, preview, rename, export, delete or attach files again with **Reuse**.
 
 - On disk it is the `Ember's Vault` folder of the project. `Attachments` holds files you added and `Generated` holds files Ember made. New projects keep the folder out of Git.
 - A new file with the same name becomes a new version. **Restore as new** brings back an old one.
@@ -64,7 +64,7 @@ Ask for a file, such as “Write me a rotation script”, to get it in the Vault
 
 **Archive conversation** at the top of the chat saves everything and starts a new conversation. Finish or cancel the current task first. Files, usage totals and undo steps stay.
 
-**Vault > Archives** lets you search and read old conversations or choose **Export Markdown**. You cannot continue them. Ember can look things up in them if you give it access to the Ember Chat window.
+**Ember's Vault > Archives** lets you search and read old conversations or choose **Export Markdown**. You cannot continue them. Ember can look things up in them if you give it access to the Ember Chat window.
 
 **Duplicate project** copies the Vault too. Clear **Include Ember's Vault** before you share the copy.
 

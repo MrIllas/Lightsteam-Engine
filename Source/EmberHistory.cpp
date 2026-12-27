@@ -458,6 +458,13 @@ namespace Ember
 			}
 			return vault.ById(id).name;
 		}
+		if (step.action == "vault_inspect")
+		{
+			auto result = editor.execute(step);
+			turn.pendingVault[a.at("source").get<std::string>()] = step.destination + "\n" + result.at("version").get<std::string>();
+			turn.plan.followUp = true;
+			return result;
+		}
 		return editor.execute(step);
 	}
 }

@@ -44,6 +44,8 @@ namespace Projects
 	std::string Utf8(const std::filesystem::path& path);
 	std::filesystem::path FromUtf8(const std::string& value);
 	std::filesystem::path DefaultDirectory();
+	std::filesystem::path VaultDirectory();
+	bool InAssetVault(const std::filesystem::path& path);
 
 	void ValidateName(const std::string& name);
 	void WriteManifest(const std::filesystem::path& root, const std::string& name);

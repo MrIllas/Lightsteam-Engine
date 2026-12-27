@@ -1003,15 +1003,17 @@ void EmberEditorTest(Application& app, int frame)
 		Ember::Approvals approvals;
 		for (const auto& rule : Ember::approvalRules)
 		{
-			check(approvals.GetPolicy(rule.key) == Policy::Automatic, "Approval default is not Automatic");
+			const bool content = std::string_view(rule.key) == "vault_inspect";
+			check(approvals.GetPolicy(rule.key) == (content ? Policy::Ask : Policy::Automatic), "Unexpected default policy");
 			for (Policy policy : {Policy::Automatic, Policy::Task, Policy::Ask, Policy::Deny})
 			{
 				approvals.global = policy;
-				check(approvals.GetPolicy(rule.key) == policy, "Global approval was ignored");
+				const auto inherited = content && policy == Policy::Automatic ? Policy::Ask : policy;
+				check(approvals.GetPolicy(rule.key) == inherited, "Global approval was ignored");
 				approvals.overrides[rule.key] = {Policy::Automatic, true};
 				check(approvals.GetPolicy(rule.key) == Policy::Automatic, "Automatic override was ignored");
 				approvals.overrides.at(rule.key).enabled = false;
-				check(approvals.GetPolicy(rule.key) == policy, "Disabled override did not inherit Global");
+				check(approvals.GetPolicy(rule.key) == inherited, "Disabled override did not inherit Global");
 			}
 			approvals.global = Policy::Automatic;
 		}

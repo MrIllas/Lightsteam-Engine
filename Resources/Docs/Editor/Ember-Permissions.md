@@ -4,7 +4,7 @@ Two settings decide what [Ember](Ember.md) may do. **Window permissions** decide
 
 ## Action approvals
 
-Open **Configuration > Ember > Approvals**. **Global** applies to all 26 actions and starts at **Automatic**.
+Open **Configuration > Ember > Approvals**. **Global** starts at **Automatic**. Sending shared [Vault](Vault.md) content to a model defaults to **Always ask** when Global is Automatic. You can override that rule separately.
 
 | Policy | Effect |
 | --- | --- |
@@ -13,7 +13,7 @@ Open **Configuration > Ember > Approvals**. **Global** applies to all 26 actions
 | **Always ask** | Asks every time |
 | **Never allow** | Blocks the action |
 
-Tick an action to give it its own policy. Clear the box to use Global again. **Overridden only** shows the ones you changed and **Reset approvals** returns everything to Automatic. When several rules apply, the strictest one wins.
+Tick an action to give it its own policy. Clear the box to use Global again. **Overridden only** shows the ones you changed and **Reset approvals** restores the defaults. When several rules apply, the strictest one wins.
 
 When Ember asks, you can choose:
 
@@ -44,6 +44,12 @@ Open **Configuration > Ember > Permission**. Ember can only read, change, open o
 - Ember checks linked Library files again when you send a message. If you move a file to a hidden folder, remove the attachment or move the file back before sending.
 
 If a request needs a blocked window, the chat names it before anything runs. Choose **Allow once & retry**, **Always allow & retry** or **Dismiss**. When you take a permission away, Ember stops the remaining work and keeps finished changes.
+
+## Shared Vault
+
+Library access lets Ember search the shared [Vault](Vault.md) and copy supported assets to unused project paths. Search results can include relative filenames, categories, tags and paths to linked licenses. Ember can inspect a linked license with the appropriate permissions. Licenses stay in Vault when Ember imports assets. Inspecting file contents has its own approval. Code and document actions can also require Code Editor access.
+
+Use **Suggest Tags with Ember** in the Vault window options to start a separate batch. Check the model, destination and file list before sending. You decide which suggested tags to keep. Ember has no commands to rename, replace or delete originals.
 
 ## Data sent to providers
 

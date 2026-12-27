@@ -33,7 +33,7 @@ If you know another engine, see [Coming from another engine](Scripting/Behaviour
 ## Browse by topic
 
 - **Getting started**: [Your first project](Getting-started/First-Project.md) · [Projects and scenes](Getting-started/Overview.md)
-- **Editor**: [Scene](Editor/Scene.md) · [Game](Editor/Game.md) · [Hierarchy](Editor/Hierarchy.md) · [Inspector](Editor/Inspector.md) · [Prefabs](Editor/Prefabs.md) · [Library](Editor/Library.md) · [Code Editor](Editor/Code-Editor.md) · [Console](Editor/Console.md) · [History](Editor/History.md) · [Project Settings](Editor/Project-Settings.md) · [Configuration](Editor/Configuration.md) · [Docs](Editor/Docs.md) · [About](Editor/About.md)
+- **Editor**: [Scene](Editor/Scene.md) · [Game](Editor/Game.md) · [Hierarchy](Editor/Hierarchy.md) · [Inspector](Editor/Inspector.md) · [Prefabs](Editor/Prefabs.md) · [Library](Editor/Library.md) · [Vault](Editor/Vault.md) · [Code Editor](Editor/Code-Editor.md) · [Console](Editor/Console.md) · [History](Editor/History.md) · [Project Settings](Editor/Project-Settings.md) · [Configuration](Editor/Configuration.md) · [Docs](Editor/Docs.md) · [About](Editor/About.md)
 - **Assets**: [Importing](Assets/Import.md) · [Materials](Assets/Materials.md) · [Shaders](Assets/Shaders.md)
 - **Game UI**: [Build a game interface](Editor/Game-UI.md) · [UI from C#](API/Interface.md)
 - **C#**: [Behaviours](Scripting/Behaviours.md) · [Gizmos](Scripting/Gizmos.md) · [API overview](Scripting/API-Overview.md)

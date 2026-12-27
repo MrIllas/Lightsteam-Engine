@@ -88,6 +88,10 @@ void Projects::PopulateEmptyFolder(
 	}
 
 	const auto root = fs::weakly_canonical(directory);
+	if (InAssetVault(root))
+	{
+		throw std::runtime_error("The shared Vault is reserved for assets. Choose a different project folder.");
+	}
 	if (!root.has_relative_path() || (fs::exists(root) && (!fs::is_directory(root) || !fs::is_empty(root))))
 	{
 		throw std::runtime_error("Choose a new or empty project folder.");

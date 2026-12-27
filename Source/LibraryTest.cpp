@@ -1,3 +1,4 @@
+#include "AssetVault.h"
 #include "Application.h"
 #include "WindowCodeEditor.h"
 #include "EmberTranscript.h"
@@ -622,6 +623,20 @@ static void TestLibraryThumbnails()
 	Graphics::InitUI();
 	TextureImporter importer;
 	LibraryThumbnails cache;
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = {320, 240};
+	io.Fonts->Build();
+	ImGui::NewFrame();
+	ImGui::Begin("Font samples");
+	auto font = GameFiles::Binaries() / "Roboto-Medium.ttf";
+	auto at = ImGui::GetCursorScreenPos();
+	Require(cache.fonts.Tile(font, at, 120, false), "Failed to render Lightsteam font tile");
+	Require(cache.fonts.Tile(font, {at.x, at.y + 128}, 20, true), "Failed to render Ls font row");
+	Require(!cache.fonts.Tile(font.parent_path() / "Missing.ttf", at, 20, true), "Missing font did not fall back");
+	ImGui::End();
+	ImGui::EndFrame();
+	puts("PASS Library font tile, list sample and missing font fallback");
 	ResourceTexture texture("preview");
 	const auto file = fs::temp_directory_path() / (LS_UUID::Generate() + ".tga");
 	texture.SetAssetsFile(Projects::Utf8(file));
@@ -678,6 +693,7 @@ int LibraryTest(bool gpu)
 	const auto fixture = fs::temp_directory_path() / ("Lightsteam-Library-" + LS_UUID::Generate());
 	Require(fs::create_directory(fixture), "Cannot create isolated test project");
 	fs::current_path(fixture);
+	AssetVault::Test(fixture / "Vault");
 	fs::create_directories("Assets/Group");
 	for (const auto* file : {"Assets/A.txt", "Assets/B.txt", "Assets/C.txt"})
 	{

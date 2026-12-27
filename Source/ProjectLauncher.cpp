@@ -92,7 +92,7 @@ namespace
 			Graphics::InitUI();
 		}
 
-		bool PollEvents()
+		bool PollEvents(ProjectWindow& projects)
 		{
 			SDL_Event event;
 			while (SDL_PollEvent(&event))
@@ -103,6 +103,9 @@ namespace
 					case SDL_EVENT_QUIT:
 					case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
 						return false;
+					case SDL_EVENT_DROP_FILE:
+						projects.DropFile(event.drop.data);
+						break;
 					case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
 					case SDL_EVENT_WINDOW_RESTORED:
 						Graphics::Resize();
@@ -135,7 +138,7 @@ std::string Projects::LaunchEditor()
 	launcher.Initialize();
 	ProjectWindow projects(launcher.window, launcher.config.child("Sorting"));
 
-	while (launcher.PollEvents())
+	while (launcher.PollEvents(projects))
 	{
 		if (SDL_GetWindowFlags(launcher.window) & SDL_WINDOW_MINIMIZED)
 		{

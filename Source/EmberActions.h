@@ -86,6 +86,7 @@ namespace Ember
 		std::function<void(Conversation&, Step&, const Json*)> ownership;
 		std::function<std::optional<size_t>(const Step&)> revision;
 		std::function<ApiSnapshot()> codeApi;
+		std::function<void(Request&, const Profile&, const std::string&, const std::string&)> inspectVault;
 	};
 
 	struct Plan

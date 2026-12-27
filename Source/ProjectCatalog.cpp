@@ -459,7 +459,7 @@ fs::path Projects::FromUtf8(const std::string& value)
 	return fs::path(std::u8string(value.begin(), value.end()));
 }
 
-fs::path Projects::DefaultDirectory()
+static fs::path LightsteamDirectory()
 {
 	const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
 	if (!documents)
@@ -467,7 +467,33 @@ fs::path Projects::DefaultDirectory()
 		throw std::runtime_error(SDL_GetError());
 	}
 
-	return FromUtf8(documents) / "Lightsteam";
+	return Projects::FromUtf8(documents) / "Lightsteam";
+}
+
+fs::path Projects::DefaultDirectory()
+{
+	auto projects = LightsteamDirectory() / "Projects";
+	if (fs::exists(projects / manifestFile)) throw std::runtime_error("Projects is an existing project. Choose a different parent.");
+	return projects;
+}
+
+fs::path Projects::VaultDirectory()
+{
+	return LightsteamDirectory() / "Vault";
+}
+
+bool Projects::InAssetVault(const fs::path& path)
+{
+	if (!SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS)) return false;
+	const auto root = fs::weakly_canonical(VaultDirectory());
+	const auto file = fs::weakly_canonical(path);
+	auto part = file.begin();
+	for (const auto& folder : root)
+	{
+		if (part == file.end() || _wcsicmp(part->c_str(), folder.c_str()) != 0) return false;
+		++part;
+	}
+	return true;
 }
 
 void Projects::ValidateName(const std::string& name)
@@ -526,6 +552,7 @@ fs::path Projects::ImportProject(const fs::path& selection)
 
 std::string Projects::PrepareEditor(const fs::path& root)
 {
+	if (InAssetVault(root)) throw std::runtime_error("Move the project outside the shared Vault before opening it.");
 	const auto data = ReadManifest(root);
 	fs::create_directories(root / "Assets");
 	fs::create_directories(root / "Resources");

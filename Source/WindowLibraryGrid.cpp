@@ -9,6 +9,7 @@
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ProjectFolder.h"
+#include "ProjectCatalog.h"
 #include "ProjectManager.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
@@ -18,83 +19,9 @@
 #include <algorithm>
 #include <cmath>
 
-namespace
-{
-	// Interpolate between the slider's quarter marks, reserving zero for the list.
-	float GridPreviewSize(float zoom)
-	{
-		constexpr float sizes[] = {32, 60, 96, 160, 256};
-		const float step = zoom < .25f ? std::max(0.f, (zoom - .01f) / .24f) : zoom * 4;
-		const int i = std::min(static_cast<int>(step), 3);
-		return std::round(std::lerp(sizes[i], sizes[i + 1], step - i));
-	}
-
-	void DrawName(const std::string& name, ImVec2 position, float width, int lines)
-	{
-		const float lineHeight = ImGui::GetFontSize();
-		auto* draw = ImGui::GetWindowDrawList();
-		auto* font = ImGui::GetFont();
-		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-		const char* start = name.c_str();
-		const char* end = start + name.size();
-		for (int line = 0; line < lines && start < end; ++line)
-		{
-			const char* next = nullptr;
-			font->CalcTextSizeA(lineHeight, width, 0, start, end, &next);
-			const bool truncate = line + 1 == lines && next < end;
-			if (truncate)
-			{
-				font->CalcTextSizeA(lineHeight, width - ImGui::CalcTextSize("...").x, 0, start, end, &next);
-			}
-			draw->AddText(position, color, start, next);
-			if (truncate)
-			{
-				draw->AddText({position.x + ImGui::CalcTextSize(start, next).x, position.y}, color, "...");
-			}
-			start = next;
-			position.y += lineHeight;
-		}
-	}
-
-	void DrawZoomIcon(bool list)
-	{
-		const float size = ImGui::GetFrameHeight();
-		const float unit = size / 10;
-		const auto pos = ImGui::GetCursorScreenPos();
-		auto* draw = ImGui::GetWindowDrawList();
-		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-		if (list)
-		{
-			for (int y : {2, 5, 8})
-			{
-				draw->AddLine(pos + ImVec2(unit, y * unit), pos + ImVec2(9 * unit, y * unit), color, unit);
-			}
-		}
-		else
-		{
-			for (int y : {1, 6})
-			{
-				for (int x : {1, 6})
-				{
-					const auto start = pos + ImVec2(x * unit, y * unit);
-					draw->AddRectFilled(start, start + ImVec2(3 * unit, 3 * unit), color);
-				}
-			}
-		}
-		ImGui::Dummy({size, size});
-	}
-}
-
 void WindowLibrary::DrawOptions()
 {
-	ImGui::TextUnformatted("Zoom");
-	DrawZoomIcon(true);
-	ImGui::SameLine();
-	ImGui::SetNextItemWidth(180);
-	ImGui::SliderFloat("##zoom", &zoom, 0.f, 1.f, "",
-		ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat);
-	ImGui::SameLine();
-	DrawZoomIcon(false);
+	view.DrawZoom();
 }
 
 void WindowLibrary::DrawTreeView(float width)
@@ -188,6 +115,7 @@ void WindowLibrary::DrawBoxGrid()
 			DrawAssetGrid();
 			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
 			{
+				if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(currentFolder->path);
 				if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 				{
 					if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))
@@ -292,7 +220,7 @@ void WindowLibrary::DrawAssetGrid()
 	if (gridDirty || folderSize != size)
 	{
 		grid = VisibleEntries();
-		previousColumns = 0;
+		view.columns = 0;
 		gridDirty = false;
 		folderSize = size;
 	}
@@ -303,50 +231,23 @@ void WindowLibrary::DrawAssetGrid()
 		return;
 	}
 
-	const bool list = zoom == 0;
-	const float width = std::max(1.f, ImGui::GetContentRegionAvail().x);
-	const float preview = list ? 20.f : std::min(GridPreviewSize(zoom), std::max(1.f, width - 4));
-	const float columnSpacing = 4;
-	const float rowSpacing = list ? 2.f : 6.f;
-	const ImVec2 tile = list
-		? ImVec2(width, std::max(preview, ImGui::GetFontSize()) + 4)
-		: ImVec2(preview + 4, preview + 8 + 2 * ImGui::GetFontSize());
-	const int columns = std::max(1, static_cast<int>((width + columnSpacing) / (tile.x + columnSpacing)));
-	const int count = static_cast<int>(grid.size());
-	const float rowHeight = tile.y + rowSpacing;
-
-	// Track an asset across reflows. Reusing the pixel offset would jump to
-	// different files as the column count changes during a drag.
-	if (previousColumns && (columns != previousColumns || rowHeight != previousRowHeight))
+	view.Layout([&]()
 	{
-		float scroll = (firstVisible / columns) * rowHeight;
-		if (!selected.empty())
+		if (selected.empty()) return -1;
+		const auto focus = std::ranges::find_if(grid, [&](const Entry& entry)
 		{
-			const auto focus = std::ranges::find_if(grid, [&](const Entry& entry)
-			{
-				return !entry.mesh && selected.contains(entry.Path());
-			});
-			if (focus != grid.end())
-			{
-				const float top = (static_cast<int>(focus - grid.begin()) / columns) * rowHeight;
-				const float room = std::max(0.f, ImGui::GetWindowHeight() - tile.y);
-				scroll = std::clamp(scroll, top - room, top);
-			}
-		}
-		ImGui::SetScrollY(scroll);
-	}
-	else
-	{
-		firstVisible = static_cast<int>(ImGui::GetScrollY() / rowHeight) * columns;
-	}
-	previousColumns = columns;
-	previousRowHeight = rowHeight;
+			return !entry.mesh && selected.contains(entry.Path());
+		});
+		return focus == grid.end() ? -1 : static_cast<int>(focus - grid.begin());
+	});
+	const int columns = view.columns;
+	const int count = static_cast<int>(grid.size());
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
 
 	// Expanded meshes occupy ordinary cells. Clip complete, fixed-height rows.
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {columnSpacing, rowSpacing});
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, view.spacing);
 	ImGuiListClipper clipper;
-	clipper.Begin((count + columns - 1) / columns, rowHeight);
+	clipper.Begin((count + columns - 1) / columns, view.rowHeight);
 	if (!dragged.empty())
 	{
 		// Keep drawing the dragged tile after it scrolls away, because it also draws the drag label.
@@ -360,12 +261,12 @@ void WindowLibrary::DrawAssetGrid()
 			for (int col = 0; col < columns && row * columns + col < count; ++col)
 			{
 				if (col) ImGui::SameLine();
-				DrawTile(row * columns + col, tile, preview);
+				DrawTile(row * columns + col, view.tile, view.preview);
 			}
 		}
 	}
 	ImGui::PopStyleVar();
-	UpdateBoxSelect(origin, tile, {columnSpacing, rowSpacing}, columns);
+	UpdateBoxSelect(origin, view.tile, view.spacing, columns);
 	if (!dragged.empty()) ScrollAtEdges();
 }
 
@@ -382,7 +283,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	const bool hovered = ImGui::IsItemHovered();
 	const bool toggle = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
 	// A list row is wider than its content. The space after the name starts a box selection.
-	const bool blank = zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
+	const bool blank = view.zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
 	if (hovered && blank && ImGui::IsMouseClicked(0)) box.pressed = true;
 	if (entry.mesh && clicked)
 	{
@@ -419,18 +320,7 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	}
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (IsCut(path) ? 0.4f : 1.f));
 	DrawPreview(entry, pos + ImVec2(2, 2), previewSize);
-	if (zoom == 0)
-	{
-		const float indent = previewSize + 8;
-		if (size.x > indent)
-		{
-			DrawName(label, pos + ImVec2(indent, (size.y - ImGui::GetFontSize()) / 2), size.x - indent, 1);
-		}
-	}
-	else
-	{
-		DrawName(label, pos + ImVec2(2, previewSize + 6), previewSize, 2);
-	}
+	view.DrawLabel(label, pos);
 	ImGui::PopStyleVar();
 	ImGui::SetItemTooltip("%s", label.c_str());
 	if (entry.options.canDrag && !box.pressed) DragSource(entry);
@@ -518,6 +408,9 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 		draw.AddTriangleFilled(point(25, 46), point(40, 32), point(52, 46), color);
 		return;
 	}
+
+	if (entry.item && FontPreview::Supports(entry.Path()) &&
+		thumbnails.fonts.Tile(Projects::FromUtf8(entry.Path()), pos, previewSize, view.zoom == 0)) return;
 
 	if (entry.type == FileType::Texture)
 	{
@@ -748,6 +641,7 @@ void WindowLibrary::DropTarget(ProjectFolder& folder)
 	const bool editable = !folder.ReadOnly() && !ScriptUI::Scene().Playing();
 	if (editable)
 	{
+		if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(folder.path);
 		if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
 		{
 			if (auto object = Scripts::Find(ScriptUI::Scene().Authored(), static_cast<const char*>(payload->Data)))

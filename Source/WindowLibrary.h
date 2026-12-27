@@ -1,6 +1,8 @@
 #pragma once
 #include "Window.h"
+#include "AssetGrid.h"
 #include "LibraryFiles.h"
+#include <functional>
 #include <set>
 #include <vector>
 
@@ -36,6 +38,8 @@ public:
 	void Start() override;
 	void Update() override;
 	void DrawOptions() override;
+	std::function<void(const std::string&)> importVault;
+	std::function<void(const std::string&, const std::string&)> showLicense;
 	void LoadZoom(const pugi::xml_node& settings);
 	void SaveZoom(pugi::xml_node settings) const;
 
@@ -157,10 +161,7 @@ private:
 #pragma endregion
 
 	LibraryThumbnails& thumbnails;
-	float zoom = 0.25f;
-	int firstVisible = 0;
-	int previousColumns = 0;
-	float previousRowHeight = 0;
+	AssetGrid view;
 	std::string search;
 	// Rebuild the sorted view only when the folder, filter or expansion changes.
 	std::vector<Entry> grid;
