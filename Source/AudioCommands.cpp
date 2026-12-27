@@ -73,8 +73,7 @@ Json Session::Process(GameObject* node, const std::string& action, const Json& a
 		if (auto* v = Find("Music"))
 		{
 			v->source["volume"] = args.at("volume");
-			v->source["loop"] = args.at("loop");
-			playlist["repeat"] = args.value("loop", false) ? "Track" : "None";
+			LoopMusic(*v, args.at("loop"));
 		}
 		return true;
 	}
@@ -176,6 +175,7 @@ Json Session::Process(GameObject* node, const std::string& action, const Json& a
 		StopMusic(fade);
 		return true;
 	}
+	bool reported = false;
 	for (auto& v : voices)
 	{
 		if (v.id != id || v.stopped) continue;
@@ -183,7 +183,12 @@ Json Session::Process(GameObject* node, const std::string& action, const Json& a
 		else if (action == "pause" || action == "resume")
 		{
 			bool paused = action == "pause";
-			if (v.paused != paused) Emit(v, paused ? "OnPause" : "OnResume");
+			// One-shots and a fading track share the ID. Report the change once.
+			if (v.paused != paused && !v.retiring && !reported)
+			{
+				Emit(v, paused ? "OnPause" : "OnResume");
+				reported = true;
+			}
 			v.paused = paused;
 		}
 		else if (action == "seek" && !v.shot && !v.retiring)

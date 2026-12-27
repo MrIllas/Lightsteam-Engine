@@ -184,8 +184,6 @@ void Audio::ValidatePlaylist(const Json& playlist)
 	{
 		if (track.value("clip", "").empty()) throw std::runtime_error("Missing playlist track");
 		ValidateFields(track, {{"clip", ""}, {"fade", -1.f}, {"volume", 1.f}});
-		if (!std::isfinite(track.value("volume", 1.f)) || !std::isfinite(track.value("fade", -1.f)))
-			throw std::runtime_error("Invalid playlist track");
 	}
 }
 

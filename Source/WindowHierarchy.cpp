@@ -783,7 +783,9 @@ void WindowHierarchy::CreateMenu(GameObject* auxGO)
 		{
 			for (auto type : {AUDIO_SOURCE, AUDIO_LISTENER, MUSIC_PLAYER})
 			{
-				auto label = type == AUDIO_SOURCE ? "Audio Source" : type == AUDIO_LISTENER ? "Audio Listener" : "Music Player";
+				const char* label = "Audio Source";
+				if (type == AUDIO_LISTENER) label = "Audio Listener";
+				if (type == MUSIC_PLAYER) label = "Music Player";
 				if (!ImGui::MenuItem(label)) continue;
 				newGO = new GameObject(label);
 				newGO->CreateComponent(type);

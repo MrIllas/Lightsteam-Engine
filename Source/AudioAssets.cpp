@@ -2,6 +2,7 @@
 #include "WindowCodeEditor.h"
 #include "Tools/MiniaudioUtilities.h"
 #include "ModuleAudio.h"
+#include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ProjectHistory.h"
 #include "ProjectCatalog.h"
@@ -28,16 +29,38 @@ namespace
 		float volume = .7f, time = 0;
 	};
 
-	void Save()
+	// Dragging changes a value every frame. Write the file once the edit finishes.
+	std::string editedAsset;
+	Json editedTracks;
+
+	void StoreEdit()
 	{
-		Resource::NotifyChanged();
-		if (ProjectHistory::current) ProjectHistory::current->Imported();
+		const auto id = std::exchange(editedAsset, {});
+		auto* asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+		if (!asset) return;
+		try
+		{
+			if (asset->GetType() == RESOURCE_TYPE::AUDIO_CLIP) asset->Save();
+			else GameFiles::Replace(Projects::FromUtf8(asset->GetAssetsFile()), editedTracks.dump(2));
+			Resource::NotifyChanged();
+			if (ProjectHistory::current) ProjectHistory::current->Imported();
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ERRO, "Could not save audio asset: %s", e.what());
+		}
+	}
+
+	void MarkEdited(const Resource& asset)
+	{
+		if (!editedAsset.empty() && editedAsset != asset.GetUUID()) StoreEdit();
+		editedAsset = asset.GetUUID();
 	}
 
 	void Tracks(ModuleAudio& audio, Resource& asset, bool writable)
 	{
 		auto path = Projects::FromUtf8(asset.GetAssetsFile());
-		auto data = Json::parse(GameFiles::Read(path));
+		auto data = editedAsset == asset.GetUUID() ? editedTracks : Json::parse(GameFiles::Read(path));
 		auto old = data;
 		auto& tracks = data.at("tracks");
 		if (!tracks.is_array()) throw std::runtime_error("Expected a playlist tracks array");
@@ -76,8 +99,8 @@ namespace
 		ImGui::EndDisabled();
 		if (writable && data != old)
 		{
-			GameFiles::Replace(path, data.dump(2));
-			Save();
+			MarkEdited(asset);
+			editedTracks = std::move(data);
 		}
 	}
 
@@ -147,6 +170,11 @@ void AudioEditor::FinishPreview(ModuleAudio& audio)
 	if (audio.preview && !audio.scenePreview && previewFrame != ImGui::GetFrameCount()) audio.Stop();
 }
 
+void AudioEditor::StoreFinishedEdit()
+{
+	if (!editedAsset.empty() && !ImGui::IsAnyItemActive()) StoreEdit();
+}
+
 void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool vault)
 {
 	if (previewAsset == asset.GetUUID()) previewFrame = ImGui::GetFrameCount();
@@ -208,9 +236,5 @@ void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool
 		data["loopEnd"] = 0;
 	}
 	ImGui::EndDisabled();
-	if (data != original && writable)
-	{
-		clip.Save();
-		Save();
-	}
+	if (data != original && writable) MarkEdited(asset);
 }

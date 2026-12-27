@@ -28,6 +28,8 @@ void Session::Configure(const Json& config)
 		if (existing != buses.end() && existing->second->Update(group.at("effects"), backend.rate)) continue;
 		auto rack = std::make_unique<Rack>();
 		if (!rack->Open(backend.engine, group.at("effects"), false)) throw std::runtime_error("Cannot create mixer group");
+		// The next Mix sets the level. Keep the current one until then.
+		if (existing != buses.end()) rack->gain.store(existing->second->gain.load());
 		replacements.emplace(id, std::move(rack));
 	}
 	bool reroute = !replacements.empty() || buses.size() != next.at("groups").size();

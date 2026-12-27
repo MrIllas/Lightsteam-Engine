@@ -14,6 +14,7 @@ namespace AudioEditor
 	void Fields(CO_TYPE type, Json& item, GameObject* owner);
 	void Asset(ModuleAudio& audio, Resource& asset, bool writable, bool vault = false);
 	void FinishPreview(ModuleAudio& audio);
+	void StoreFinishedEdit();
 	void Toolbar();
 	void Drop(GameObject* target, const char* id, const float* position = nullptr);
 	bool Settings(GameConfig& game);
@@ -40,4 +41,8 @@ private:
 	float duration = .5f;
 	int easing = 1;
 	void Draw(Audio::Json& data, bool playing);
+	void AddGroup(Audio::Json& groups);
+	void Strip(Audio::Json& groups, Audio::Json& group, const Audio::Json& meters, float height);
+	void Inspector(Audio::Json& groups);
+	void Snapshots(Audio::Json& snapshots, Audio::Json& groups, bool playing);
 };

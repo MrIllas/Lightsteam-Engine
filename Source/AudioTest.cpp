@@ -4,6 +4,8 @@
 #include "GameArchive.h"
 #include "GameConfig.h"
 #include "ModuleResources.h"
+#include "Camera.h"
+#include "GameObject.h"
 #include "PhysFS/include/physfs.h"
 #include "LSUUID.h"
 #include <algorithm>
@@ -87,7 +89,7 @@ namespace
 		}
 		auto* voice = s.Play(source, "");
 		Check(voice != nullptr, "Clip not found");
-		voice->pose.position = {2, 0, 0};
+		voice->pose.position = {-2, 0, 0};
 		s.UpdateVoices(.016f, 1, false);
 		Check(voice->player && voice->pan > .99f && voice->gain < .6f, "Spatial sound");
 		Check(Render(s) > .00001f, "Effects produced silence");
@@ -189,6 +191,61 @@ namespace
 			rejected = true;
 		}
 		Check(rejected && s.Group("Music").at("parent") == "Master", "Mixer accepted a cycle");
+	}
+
+	void VerifyScene()
+	{
+		GameObject root("Scene");
+		auto* ear = new GameObject("Listener");
+		root.AddChildren(ear);
+		ear->CreateComponent(AUDIO_LISTENER);
+		auto* player = new GameObject("Player");
+		root.AddChildren(player);
+		player->CreateComponent(MUSIC_PLAYER);
+		auto& settings = player->GetComponent<ComponentAudio>(MUSIC_PLAYER)->settings;
+		settings["clip"] = "simulated";
+		settings["loop"] = true;
+
+		Session s;
+		Prepare(s, false);
+		s.Scan(&root, false);
+		Camera view;
+		view.frustum.front = s.listener.forward;
+		view.frustum.up = float3::unitY;
+		Check(s.hasListener && s.listener.right.Equals(view.frustum.WorldRight()), "Listener and camera sides differ");
+
+		s.UpdateVoices(1.2f, 1, false);
+		Check(s.Find("Music") && s.Find("Music")->cursor < .5, "Looping music stopped");
+		settings["loop"] = false;
+		s.Scan(&root, false);
+		s.UpdateVoices(.9f, 1, false);
+		Check(!s.Find("Music"), "Music repeated after disabling Loop");
+	}
+
+	void VerifyEvents()
+	{
+		Session s;
+		Prepare(s, false);
+		auto source = Source();
+		source["clip"] = "simulated";
+		source["instanceId"] = "source";
+		s.Play(source, "");
+		s.Play(source, "", true);
+		s.Play(source, "", true);
+		s.events.clear();
+		s.Process(nullptr, "pause", {{"id", "source"}});
+		s.Process(nullptr, "resume", {{"id", "source"}});
+		Check(s.events.size() == 2 && s.events[0].at("event") == "OnPause" && s.events[1].at("event") == "OnResume",
+			"Repeated pause events");
+
+		auto mixer = s.mixer;
+		mixer["groups"][2]["volume"] = .5f;
+		s.Configure(mixer);
+		s.Mix(0);
+		const auto id = mixer["groups"][2].at("id").get<std::string>();
+		mixer["groups"][2]["effects"].push_back(Effect("Echo"));
+		s.Configure(mixer);
+		Check(s.buses.at(id)->gain == .5f, "Changing effects reset the group level");
 	}
 
 	void VerifyDevice(ResourceAudioClip& asset)
@@ -307,7 +364,15 @@ int AudioTest(bool benchmark)
 		else
 		{
 			Verify(*clip, false);
+			// "senal.wav" with an accent, in UTF-8. The package tests below reuse the plain name.
+			const std::string accented = "Audio/se\xC3\xB1" "al.wav";
+			GameFiles::Write(fs::path(reinterpret_cast<const char8_t*>(accented.c_str())), signal);
+			Check(Audio::Inspect(accented).seconds == 1, "Accented file name");
+			clip->SetAssetsFile(accented);
+			Verify(*clip, false);
 			VerifyPlaylist();
+			VerifyScene();
+			VerifyEvents();
 			if (SDL_getenv_unsafe("LIGHTSTEAM_AUDIO_DEVICE_TEST")) VerifyDevice(*clip);
 			Check(PHYSFS_init(nullptr) != 0, "PhysFS startup");
 			for (bool packed : {false, true})
@@ -323,7 +388,7 @@ int AudioTest(bool benchmark)
 				Check(PHYSFS_unmount(path) != 0, "Leaked audio stream");
 			}
 			if (auto* directory = SDL_getenv_unsafe("LIGHTSTEAM_AUDIO_FIXTURES")) VerifyCodecs(*clip, directory);
-			puts("PASS audio waveform, DSP, spatial sound, world time, snapshots, voice limits, streaming and both package modes");
+			puts("PASS audio waveform, accented paths, DSP, listener sides, world time, events, snapshots, voice limits, streaming and both package modes");
 		}
 		result = EXIT_SUCCESS;
 	}

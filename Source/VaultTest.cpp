@@ -208,6 +208,14 @@ void AssetVault::Test(const fs::path& temporary)
 	GameFiles::Write(panel.directory / "Preview.wav", SilentWave());
 	panel.Start();
 	WaitForVault(panel.catalog);
+	for (auto name : {"PREVIEW.wav", "Preview.wav"})
+	{
+		panel.entry = panel.catalog.Data().files.begin()->first;
+		panel.MoveEntry(name);
+		WaitForVault(panel.catalog);
+		check(panel.catalog.Data().files.size() == 1 && panel.catalog.Data().files.contains(name), "Case-only Vault rename");
+	}
+	panel.entry.clear();
 	const auto& clip = panel.catalog.Data().files.at("Preview.wav");
 	ImGui::CreateContext();
 	auto& io = ImGui::GetIO();

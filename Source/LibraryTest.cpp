@@ -863,8 +863,8 @@ void TestPrimitives(Application& app)
 		else
 		{
 			library.Update();
-			ImGui::SetNextWindowPos({420, 0});
-			ImGui::SetNextWindowSize({540, 500});
+			ImGui::SetNextWindowPos({400, 0});
+			ImGui::SetNextWindowSize({600, 500});
 			viewport.Update();
 		}
 		ImGui::Render();

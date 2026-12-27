@@ -628,6 +628,7 @@ void ModuleEditor::UpdateWindows()
 	}
 
 	AudioEditor::FinishPreview(*app->audio);
+	AudioEditor::StoreFinishedEdit();
 	maximizer.EndPanels();
 }
 #pragma endregion Gui Elements of the editor

@@ -79,18 +79,23 @@ void WindowVault::AcceptResult(const Result& result)
 	++tagging.tagged;
 }
 
+void WindowVault::StopTagging(const char* status)
+{
+	if (tagging.job) tagging.job->Cancel();
+	tagging.job.reset();
+	tagging.skipped += tagging.items.size() - tagging.next;
+	tagging.status = status;
+	tagging.running = false;
+	tagging.review = true;
+}
+
 void WindowVault::TickTags()
 {
 	auto& task = tagging;
 	if (!task.running) return;
 	if (!CanTag(ai))
 	{
-		if (task.job) task.job->Cancel();
-		task.job.reset();
-		task.skipped += task.items.size() - task.next;
-		task.status = "Vault access disabled.";
-		task.running = false;
-		task.review = true;
+		StopTagging("Vault access disabled.");
 		return;
 	}
 	auto& item = task.items.at(task.next);
@@ -228,14 +233,7 @@ void WindowVault::TagDialog()
 		if (task.running)
 		{
 			if (ImGui::Button("Cancel processing"))
-			{
-				if (task.job) task.job->Cancel();
-				task.job.reset();
-				task.running = false;
-				task.review = true;
-				task.skipped += task.items.size() - task.next;
-				task.status = "Cancelled. Completed suggestions are available for review.";
-			}
+				StopTagging("Cancelled. Completed suggestions are available for review.");
 		}
 		else
 		{

@@ -21,6 +21,12 @@ void Session::StopMusic(float fade)
 	track = -1;
 }
 
+void Session::LoopMusic(Voice& voice, bool loop)
+{
+	voice.source["loop"] = loop;
+	playlist["repeat"] = loop ? "Track" : "None";
+}
+
 void Session::PlayMusic(const Json& data, bool restart)
 {
 	auto clip = data.value("clip", "");
@@ -36,8 +42,7 @@ void Session::PlayMusic(const Json& data, bool restart)
 		current->source["volume"] = music.value("volume", 1.f) * playlist.at("tracks").at(order.at(track)).value("volume", 1.f);
 		if (list.empty())
 		{
-			current->source["loop"] = music.at("loop");
-			playlist["repeat"] = music.value("loop", true) ? "Track" : "None";
+			LoopMusic(*current, music.at("loop"));
 		}
 		return;
 	}

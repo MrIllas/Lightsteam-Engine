@@ -24,6 +24,16 @@ ComponentCamera* CameraProperties::Main() const
 	return c && c->Eligible() ? c : nullptr;
 }
 
+ComponentCamera* CameraProperties::Visible() const
+{
+	if (auto* camera = Main()) return camera;
+	for (auto* camera : gameCameras)
+	{
+		if (camera->Eligible() && camera->camera.options.mode == CameraOptions::Mode::Always) return camera;
+	}
+	return nullptr;
+}
+
 bool CameraProperties::Bound(uint64_t scene) const
 {
 	if (!boundToken || scene != boundScene) return false;
@@ -37,16 +47,7 @@ bool CameraProperties::Bound(uint64_t scene) const
 bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
 	if (boundToken) return Bound(scene);
-	auto* c = Main();
-	if (!c)
-	{
-		for (auto* candidate : gameCameras)
-		{
-			if (!candidate->Eligible() || candidate->camera.options.mode != CameraOptions::Mode::Always) continue;
-			c = candidate;
-			break;
-		}
-	}
+	auto* c = Visible();
 	if (!c || size.x < 1 || size.y < 1) return false;
 	c->SyncTransform();
 	c->camera.Fit(int(size.x), int(size.y));

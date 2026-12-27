@@ -8,7 +8,6 @@
 #include "PlayerAPI.h"
 #include "GameTime.h"
 #include <SDL3/SDL.h>
-#include <unordered_map>
 #include <algorithm>
 
 using namespace Audio;
@@ -20,8 +19,19 @@ namespace
 		auto* transform = node->GetComponent<ComponentTransform>(TRANSFORM);
 		if (!transform) return {};
 		auto rotation = transform->GetWorldRotation();
-		return {transform->GetWorldMatrix().Transposed().TranslatePart(), rotation.Transform(float3(0, 0, 1)),
-			rotation.Transform(float3(1, 0, 0))};
+		// Cameras look along +Z with +Y up, which puts -X on the right of the screen.
+		return {transform->GetWorldMatrix().Transposed().TranslatePart(), rotation.Transform(float3::unitZ),
+			rotation.Transform(-float3::unitX)};
+	}
+
+	// An explicit override wins, then a listener away from any camera, then the visible camera.
+	int ListenerPriority(GameObject* node, const ComponentCamera* camera)
+	{
+		auto* listener = node->GetComponent<ComponentAudio>(AUDIO_LISTENER);
+		if (!listener || !listener->active) return 0;
+		if (listener->settings.value("overrideCamera", false)) return 3;
+		if (!node->GetComponent(CAMERA)) return 2;
+		return camera && camera->owner == node ? 1 : 0;
 	}
 }
 
@@ -32,103 +42,90 @@ Session::~Session()
 		ma_resource_manager_unregister_file(ma_engine_get_resource_manager(&backend.engine), clip.file.c_str());
 }
 
+void Session::ScanSources(GameObject* node, const ComponentAudio& sources, VoiceIndices& attached, std::set<std::string>& current)
+{
+	const auto pose = GetPose(node);
+	for (auto& entry : sources.settings)
+	{
+		if (!entry.value("enabled", true)) continue;
+		std::string id = entry.at("instanceId");
+		if (!active.contains(id) && entry.value("playOnAwake", false) && !Find(id))
+		{
+			if (Play(entry, node->uuid)) attached.emplace(id, voices.size() - 1);
+		}
+		current.insert(id);
+		auto [first, end] = attached.equal_range(id);
+		for (auto it = first; it != end; ++it)
+		{
+			auto& voice = voices.at(it->second);
+			voice.pose = pose;
+			if (!voice.shot && voice.clip != entry.value("clip", "")) EndVoice(voice, false);
+			else if (!voice.shot && voice.source != entry) voice.source = entry;
+		}
+	}
+}
+
+void Session::ScanPlayer(GameObject* node, const ComponentAudio& player)
+{
+	const auto& settings = player.settings;
+	if (!active.contains(player.uuid) && settings.value("playOnAwake", true))
+	{
+		auto config = settings;
+		config["owner"] = node->uuid;
+		config["token"] = player.uuid;
+		try
+		{
+			PlayMusic(config, false);
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ATTENTION, "Cannot start music on %s (%s)", node->name.c_str(), e.what());
+		}
+		return;
+	}
+	auto* voice = Find("Music");
+	if (!voice || track < 0 || music.value("token", "") != player.uuid) return;
+	float volume = settings.value("volume", 1.f);
+	if (volume != music.value("volume", 1.f))
+	{
+		music["volume"] = volume;
+		voice->source["volume"] = volume * playlist.at("tracks").at(order.at(track)).value("volume", 1.f);
+	}
+	music["persistent"] = settings.at("persistent");
+	if (music.value("playlist", "").empty()) LoopMusic(*voice, settings.at("loop"));
+}
+
 void Session::Scan(GameObject* root, bool useEditor)
 {
 	std::set<std::string> current;
-	std::unordered_multimap<std::string, size_t> attached;
+	VoiceIndices attached;
 	for (size_t i = 0; i < voices.size(); ++i)
 	{
 		const auto& voice = voices[i];
 		if (!voice.stopped && !voice.music && !voice.owner.empty()) attached.emplace(voice.id, i);
 	}
-	auto cameras = CameraProperties::Instance();
-	auto main = cameras->Main();
-	if (!main)
-	{
-		for (auto* camera : cameras->gameCameras)
-		{
-			if (camera->Eligible() && camera->camera.options.mode == CameraOptions::Mode::Always)
-			{
-				main = camera;
-				break;
-			}
-		}
-	}
+	auto* cameras = CameraProperties::Instance();
+	auto* camera = cameras->Visible();
 	GameObject* chosen = nullptr;
 	int best = 0, competitors = 0;
 	auto visit = [&](auto& self, GameObject* node) -> void
 	{
 		if (!node || !node->active) return;
-		auto* ear = node->GetComponent<ComponentAudio>(AUDIO_LISTENER);
-		if (ear && ear->active)
+		const int priority = ListenerPriority(node, camera);
+		if (priority > best)
 		{
-			int weight = 0;
-			if (ear->settings.value("overrideCamera", false)) weight = 3;
-			else if (!node->GetComponent(CAMERA)) weight = 2;
-			else if (main && main->owner == node) weight = 1;
-			if (weight > best)
-			{
-				chosen = node;
-				best = weight;
-				competitors = 1;
-			}
-			else if (weight == best && weight > 0) ++competitors;
+			chosen = node;
+			best = priority;
+			competitors = 1;
 		}
+		else if (priority == best && priority > 0) ++competitors;
 		auto* sources = node->GetComponent<ComponentAudio>(AUDIO_SOURCE);
-		if (sources && sources->active)
-		{
-			auto pose = GetPose(node);
-			for (auto& entry : sources->settings)
-			{
-				if (!entry.value("enabled", true)) continue;
-				std::string id = entry.at("instanceId");
-				if (!active.contains(id) && entry.value("playOnAwake", false) && !Find(id))
-				{
-					if (Play(entry, node->uuid)) attached.emplace(id, voices.size() - 1);
-				}
-				current.insert(id);
-				auto [first, end] = attached.equal_range(id);
-				for (auto it = first; it != end; ++it)
-				{
-					auto& voice = voices.at(it->second);
-					voice.pose = pose;
-					if (!voice.shot && voice.clip != entry.value("clip", "")) EndVoice(voice, false);
-					else if (!voice.shot && voice.source != entry) voice.source = entry;
-				}
-			}
-		}
+		if (sources && sources->active) ScanSources(node, *sources, attached, current);
 		auto* player = node->GetComponent<ComponentAudio>(MUSIC_PLAYER);
 		if (player && player->active)
 		{
 			current.insert(player->uuid);
-			if (!active.contains(player->uuid) && player->settings.value("playOnAwake", true))
-			{
-				auto config = player->settings;
-				config["owner"] = node->uuid;
-				config["token"] = player->uuid;
-				try
-				{
-					PlayMusic(config, false);
-				}
-				catch (const std::exception& e)
-				{
-					LOG(LOG_TYPE::ATTENTION, "Cannot start music on %s (%s)", node->name.c_str(), e.what());
-				}
-			}
-			else if (music.value("token", "") == player->uuid && track >= 0)
-			{
-				if (auto* voice = Find("Music"))
-				{
-					float volume = player->settings.value("volume", 1.f);
-					if (volume != music.value("volume", 1.f))
-					{
-						music["volume"] = volume;
-						voice->source["volume"] = volume * playlist.at("tracks").at(order.at(track)).value("volume", 1.f);
-					}
-					music["persistent"] = player->settings.at("persistent");
-					if (music.value("playlist", "").empty()) voice->source["loop"] = player->settings.at("loop");
-				}
-			}
+			ScanPlayer(node, *player);
 		}
 		for (auto* child : node->children) self(self, child);
 	};
@@ -145,7 +142,7 @@ void Session::Scan(GameObject* root, bool useEditor)
 		LOG(LOG_TYPE::ATTENTION, "Multiple AudioListeners have equal priority. Using %s.", chosen->name.c_str());
 	}
 	warnListeners = competitors > 1;
-	if (!chosen && main && !main->owner->GetComponent(AUDIO_LISTENER)) chosen = main->owner;
+	if (!chosen && camera && !camera->owner->GetComponent(AUDIO_LISTENER)) chosen = camera->owner;
 	hasListener = chosen != nullptr || useEditor;
 	if (useEditor)
 	{

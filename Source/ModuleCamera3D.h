@@ -14,6 +14,8 @@ public:
 	Camera gameView;
 	uint64_t boundToken = 0, boundScene = 0;
 	ComponentCamera* Main() const;
+	// The main camera, or the first one set to always render.
+	ComponentCamera* Visible() const;
 	bool Bound(uint64_t scene) const;
 	bool Bind(uint64_t scene, float2 size);
 

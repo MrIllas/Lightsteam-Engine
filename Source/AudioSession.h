@@ -4,12 +4,13 @@
 #include <map>
 #include <set>
 #include <random>
+#include <unordered_map>
 
 namespace Audio
 {
 	struct Pose
 	{
-		float3 position = {0, 0, 0}, forward = {0, 0, 1}, right = {1, 0, 0};
+		float3 position = {0, 0, 0}, forward = {0, 0, 1}, right = {-1, 0, 0};
 	};
 
 	struct Voice
@@ -58,7 +59,11 @@ namespace Audio
 		void Snapshot(const std::string& name, float seconds, const std::string& curve);
 		Json& Group(const std::string& id);
 		void Preference(const std::string& action);
+		// Voices playing each AudioSource entry, as positions in the voice list.
+		using VoiceIndices = std::unordered_multimap<std::string, size_t>;
 		void Scan(GameObject* root, bool useEditor);
+		void ScanSources(GameObject* node, const ComponentAudio& sources, VoiceIndices& attached, std::set<std::string>& current);
+		void ScanPlayer(GameObject* node, const ComponentAudio& player);
 		void UpdateVoices(float dt, float scale, bool tick);
 		void Spatialize(Voice& voice, float dt, float scale);
 		void StartVoice(Voice& voice);
@@ -67,6 +72,7 @@ namespace Audio
 		void Emit(const Voice& voice, const char* event);
 		Voice* Find(const std::string& id);
 		Voice* Play(const Json& data, const std::string& owner, bool shot = false, bool isMusic = false, const ResourceAudioClip* audition = nullptr);
+		void LoopMusic(Voice& voice, bool loop);
 		void PlayMusic(const Json& data, bool restart);
 		void Next(int step, float fade, bool manual);
 		void StopMusic(float fade);

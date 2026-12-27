@@ -81,7 +81,9 @@ namespace
 		float y = std::clamp((db + 60.f) / 60.f, 0.f, 1.f);
 		auto* list = ImGui::GetWindowDrawList();
 		list->AddRectFilled(p, {p.x + 7, p.y + height}, IM_COL32(23, 26, 31, 255));
-		auto tint = gain >= 1 ? IM_COL32(255, 75, 58, 255) : gain > .7f ? IM_COL32(255, 197, 78, 255) : IM_COL32(71, 204, 148, 255);
+		auto tint = IM_COL32(71, 204, 148, 255);
+		if (gain >= 1) tint = IM_COL32(255, 75, 58, 255);
+		else if (gain > .7f) tint = IM_COL32(255, 197, 78, 255);
 		list->AddRectFilled({p.x, p.y + height * (1 - y)}, {p.x + 7, p.y + height}, tint);
 		ImGui::Dummy({7, height});
 	}
@@ -103,76 +105,75 @@ namespace
 			ImGui::EndCombo();
 		}
 	}
+
+	void ApplySnapshot(Json& groups, const Json& snapshot)
+	{
+		for (auto& group : groups)
+		{
+			for (const auto& saved : snapshot.at("groups"))
+			{
+				if (group.at("id") != saved.at("id")) continue;
+				for (auto key : {"volume", "mute", "solo", "effects"}) group[key] = saved.at(key);
+			}
+		}
+	}
 }
 
-void WindowAudioMixer::Draw(Json& data, bool playing)
+void WindowAudioMixer::AddGroup(Json& groups)
 {
-	auto& groups = data.at("groups");
-	const auto meters = Engine().Stats().at("meters");
-	auto& snapshots = data.at("snapshots");
-	if (ImGui::Button("+ Group"))
+	auto id = LS_UUID::Generate();
+	std::string title = "Group " + std::to_string(groups.size() - 5);
+	while (std::ranges::any_of(groups, [&](auto& g) { return g.at("name") == title; })) title += " Copy";
+	auto group = Audio::DefaultMixer().at("groups").at(1);
+	group["id"] = id;
+	group["name"] = title;
+	group["parent"] = selected;
+	groups.push_back(group);
+	selected = id;
+}
+
+void WindowAudioMixer::Strip(Json& groups, Json& group, const Json& meters, float height)
+{
+	std::string id = group.at("id");
+	ImGui::PushID(id.c_str());
+	ImGui::BeginGroup();
+	if (ImGui::Selectable(group.value("name", "").c_str(), id == selected, 0, {92, ImGui::GetFrameHeight()})) selected = id;
+	if (id != "Master" && ImGui::BeginDragDropSource())
 	{
-		auto id = LS_UUID::Generate();
-		std::string title = "Group " + std::to_string(groups.size() - 5);
-		while (std::ranges::any_of(groups, [&](auto& g) { return g.at("name") == title; })) title += " Copy";
-		auto group = Audio::DefaultMixer().at("groups").at(1);
-		group["id"] = id;
-		group["name"] = title;
-		group["parent"] = selected;
-		groups.push_back(group);
-		selected = id;
+		ImGui::SetDragDropPayload("MixerGroup", id.c_str(), id.size() + 1);
+		ImGui::TextUnformatted(group.value("name", "").c_str());
+		ImGui::EndDragDropSource();
 	}
-	if (playing)
+	if (ImGui::BeginDragDropTarget())
 	{
-		ImGui::SameLine();
-		ImGui::Checkbox("Keep on Stop", &keep);
+		if (auto p = ImGui::AcceptDragDropPayload("MixerGroup"))
+		{
+			for (auto& other : groups)
+				if (other.at("id") == static_cast<const char*>(p->Data)) other["parent"] = id;
+		}
+		ImGui::EndDragDropTarget();
 	}
+	Toggle(group, "mute", "M");
+	ImGui::SetItemTooltip("Mute");
 	ImGui::SameLine();
-	ImGui::TextDisabled("Drag a strip name onto its output group");
-	float height = std::clamp(ImGui::GetContentRegionAvail().y * .36f, 90.f, 280.f);
-	ImGui::BeginChild("Channels", {0, height + 140}, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
-	for (auto& group : groups)
-	{
-		std::string id = group.at("id");
-		if (&group != &groups.front()) ImGui::SameLine(0, 10);
-		ImGui::PushID(id.c_str());
-		ImGui::BeginGroup();
-		if (ImGui::Selectable(group.value("name", "").c_str(), id == selected, 0, {92, ImGui::GetFrameHeight()})) selected = id;
-		if (id != "Master" && ImGui::BeginDragDropSource())
-		{
-			ImGui::SetDragDropPayload("MixerGroup", id.c_str(), id.size() + 1);
-			ImGui::TextUnformatted(group.value("name", "").c_str());
-			ImGui::EndDragDropSource();
-		}
-		if (ImGui::BeginDragDropTarget())
-		{
-			if (auto p = ImGui::AcceptDragDropPayload("MixerGroup"))
-			{
-				for (auto& other : groups)
-					if (other.at("id") == static_cast<const char*>(p->Data)) other["parent"] = id;
-			}
-			ImGui::EndDragDropTarget();
-		}
-		Toggle(group, "mute", "M");
-		ImGui::SetItemTooltip("Mute");
-		ImGui::SameLine();
-		Toggle(group, "solo", "S");
-		ImGui::SetItemTooltip("Solo");
-		float db = 20.f * std::log10(std::max(.0001f, group.value("volume", 1.f)));
-		if (ImGui::VSliderFloat("##fader", {44, height}, &db, -80.f, 12.f, "%.1f"))
-			group["volume"] = db <= -80 ? 0.f : std::pow(10.f, db / 20.f);
-		auto level = meters.value(id, Json::array({0.f, 0.f}));
-		ImGui::SameLine(0, 5);
-		Level(level[0], height);
-		ImGui::SameLine(0, 2);
-		Level(level[1], height);
-		ImGui::Text("%.1f dB", db);
-		if (level[0] >= 1 || level[1] >= 1) ImGui::TextColored({1, .34f, .22f, 1}, "CLIP");
-		ImGui::EndGroup();
-		ImGui::PopID();
-	}
-	ImGui::EndChild();
-	ImGui::BeginChild("Inspector", {std::max(160.f, ImGui::GetContentRegionAvail().x * .5f), 0}, ImGuiChildFlags_Borders);
+	Toggle(group, "solo", "S");
+	ImGui::SetItemTooltip("Solo");
+	float db = 20.f * std::log10(std::max(.0001f, group.value("volume", 1.f)));
+	if (ImGui::VSliderFloat("##fader", {44, height}, &db, -80.f, 12.f, "%.1f"))
+		group["volume"] = db <= -80 ? 0.f : std::pow(10.f, db / 20.f);
+	auto level = meters.value(id, Json::array({0.f, 0.f}));
+	ImGui::SameLine(0, 5);
+	Level(level[0], height);
+	ImGui::SameLine(0, 2);
+	Level(level[1], height);
+	ImGui::Text("%.1f dB", db);
+	if (level[0] >= 1 || level[1] >= 1) ImGui::TextColored({1, .34f, .22f, 1}, "CLIP");
+	ImGui::EndGroup();
+	ImGui::PopID();
+}
+
+void WindowAudioMixer::Inspector(Json& groups)
+{
 	for (size_t i = 0; i < groups.size(); ++i)
 	{
 		auto& group = groups.at(i);
@@ -198,9 +199,10 @@ void WindowAudioMixer::Draw(Json& data, bool playing)
 		}
 		break;
 	}
-	ImGui::EndChild();
-	ImGui::SameLine();
-	ImGui::BeginChild("Snapshots", {0, 0}, ImGuiChildFlags_Borders);
+}
+
+void WindowAudioMixer::Snapshots(Json& snapshots, Json& groups, bool playing)
+{
 	ImGui::SeparatorText("Snapshots");
 	ImGui::InputText("Name", &snapshot);
 	ImGui::BeginDisabled(snapshot.empty());
@@ -221,11 +223,7 @@ void WindowAudioMixer::Draw(Json& data, bool playing)
 		if (ImGui::Button(playing ? "Transition" : "Apply"))
 		{
 			if (playing) Engine().Command(nullptr, "snapshot", {{"name", item.at("name")}, {"seconds", duration}, {"curve", curves[easing]}});
-			else
-				for (auto& current : groups)
-					for (auto& saved : item.at("groups"))
-						if (current.at("id") == saved.at("id"))
-							for (auto key : {"volume", "mute", "solo", "effects"}) current[key] = saved.at(key);
+			else ApplySnapshot(groups, item);
 		}
 		ImGui::SameLine();
 		ImGui::TextUnformatted(item.value("name", "").c_str());
@@ -233,25 +231,40 @@ void WindowAudioMixer::Draw(Json& data, bool playing)
 		if (ImGui::SmallButton("Delete")) snapshots.erase(i);
 		ImGui::PopID();
 	}
+}
+
+void WindowAudioMixer::Draw(Json& data, bool playing)
+{
+	auto& groups = data.at("groups");
+	const auto meters = Engine().Stats().at("meters");
+	if (ImGui::Button("+ Group")) AddGroup(groups);
+	if (playing)
+	{
+		ImGui::SameLine();
+		ImGui::Checkbox("Keep on Stop", &keep);
+	}
+	ImGui::SameLine();
+	ImGui::TextDisabled("Drag a strip name onto its output group");
+	float height = std::clamp(ImGui::GetContentRegionAvail().y * .36f, 90.f, 280.f);
+	ImGui::BeginChild("Channels", {0, height + 140}, ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar);
+	for (auto& group : groups)
+	{
+		if (&group != &groups.front()) ImGui::SameLine(0, 10);
+		Strip(groups, group, meters, height);
+	}
+	ImGui::EndChild();
+	ImGui::BeginChild("Inspector", {std::max(160.f, ImGui::GetContentRegionAvail().x * .5f), 0}, ImGuiChildFlags_Borders);
+	Inspector(groups);
+	ImGui::EndChild();
+	ImGui::SameLine();
+	ImGui::BeginChild("Snapshots", {0, 0}, ImGuiChildFlags_Borders);
+	Snapshots(data.at("snapshots"), groups, playing);
 	ImGui::EndChild();
 }
 
 void WindowAudioMixer::Update()
 {
-	if (!ImGui::FindWindowByName(name.c_str()) && !ImGui::FindWindowSettingsByID(ImHashStr(name.c_str())))
-	{
-		for (auto title : {"Scene", "Game"})
-		{
-			auto* panel = ImGui::FindWindowByName(title);
-			auto* saved = ImGui::FindWindowSettingsByID(ImHashStr(title));
-			auto dock = panel ? panel->DockId : saved ? saved->DockId : 0;
-			if (dock)
-			{
-				ImGui::SetNextWindowDockID(dock);
-				break;
-			}
-		}
-	}
+	ImGui::DockBesideScene(name.c_str());
 	if (BeginWindow() && project.loaded)
 	{
 		if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());

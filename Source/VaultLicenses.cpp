@@ -171,12 +171,15 @@ void WindowVault::LicenseDialogs()
 			if (catalog.Data().licenses.contains(licenseAction)) ImGui::OpenPopup("Review license");
 			else suggestions.erase(licenseAction);
 		}
-		else for (auto& path : catalog.Data().orphans)
+		else
 		{
-			if (declined.contains(path)) continue;
-			licenseAction = path;
-			ImGui::OpenPopup("Unused license");
-			break;
+			for (auto& path : catalog.Data().orphans)
+			{
+				if (declined.contains(path)) continue;
+				licenseAction = path;
+				ImGui::OpenPopup("Unused license");
+				break;
+			}
 		}
 	}
 	ImGui::SetNextWindowSize({480, 340}, ImGuiCond_Appearing);

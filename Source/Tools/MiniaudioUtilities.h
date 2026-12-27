@@ -15,7 +15,6 @@ namespace Audio
 	};
 
 	ClipInfo Inspect(const std::string& path, size_t buckets = 0);
-	ma_vfs* ArchiveFiles();
 
 	struct Processor
 	{

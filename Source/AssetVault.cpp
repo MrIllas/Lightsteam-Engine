@@ -536,6 +536,8 @@ namespace AssetVault
 				index.files.insert_or_assign(path, std::move(item));
 			}
 		}
+		// The iterator stops at an error. A partial index would report the remaining assets as missing.
+		if (ec) throw fs::filesystem_error("Cannot read Vault", directory, ec);
 	}
 
 	static void RemoveTree(IndexUpdate& update, const Index& previous, const std::string& path)

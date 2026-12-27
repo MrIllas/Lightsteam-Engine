@@ -925,77 +925,15 @@ void WindowVault::Dialogs()
 	LicenseDialogs();
 	TagDialog();
 	ImportDialog();
-	for (auto action : {"Rename", "New folder", "Recycle", "Move", "Rename tag"})
+	for (auto mode : {"Rename", "New folder", "Recycle", "Move", "Rename tag"})
 	{
-		if (!ImGui::BeginPopupModal(action, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
-		std::string_view mode = action;
-		if (mode == "Rename tag")
-		{
-			ImGui::InputText("Current tag", &oldTag);
-			ImGui::InputText("New tag", &newTag);
-		}
-		else
-		{
-			ImGui::TextUnformatted(entry.c_str());
-			if (mode == "Move")
-			{
-				if (ImGui::BeginCombo("Destination", editName.empty() ? "Vault" : editName.c_str()))
-				{
-					if (ImGui::Selectable("Vault")) editName.clear();
-					for (auto& [path, children] : catalog.Data().folders)
-					{
-						if (!path.empty() && !Under(path, entry) && ImGui::Selectable(path.c_str())) editName = path;
-					}
-					ImGui::EndCombo();
-				}
-			}
-			else if (mode == "Recycle")
-			{
-				ImGui::TextUnformatted("Move this entry and all its contents to the Recycle Bin?");
-				for (auto& [link, owners] : catalog.Data().references)
-				{
-					if (std::ranges::all_of(owners, [&](auto& owner) { return Under(owner, entry); }))
-						ImGui::Text("Also recycle %s (%zu references)", link.c_str(), owners.size());
-				}
-			}
-			else ImGui::InputText("Name", &editName);
-		}
+		if (!ImGui::BeginPopupModal(mode, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
+		DialogFields(mode);
 		if (ImGui::Button("Confirm"))
 		{
 			try
 			{
-				if (mode == "Rename tag")
-				{
-					auto before = Tags(oldTag), after = Tags(newTag);
-					if (before.size() != 1 || after.size() != 1) throw std::runtime_error("Specify one old and one new tag.");
-					Paths matches;
-					for (auto& [path, asset] : catalog.Data().files)
-					{
-						if (std::ranges::contains(asset.tags, before.front()) || std::ranges::contains(asset.automatic, before.front()))
-							matches.push_back(path);
-					}
-					catalog.Edit(matches, [&](auto&, Json& data) { ChangeTags(data, after, before); });
-				}
-				else if (mode == "Recycle") catalog.Recycle(entry);
-				else
-				{
-					if (mode != "Move" && !ValidFileName(editName)) throw std::runtime_error("Invalid name.");
-					auto relative = Native(entry).parent_path() / Native(editName);
-					if (mode == "Move") relative = Native(editName) / Native(entry).filename();
-					if (mode == "New folder") relative = Native(entry) / Native(editName);
-					auto target = catalog.Path(Utf8(relative));
-					if (fs::exists(target)) throw std::runtime_error("Name already in use.");
-					if (mode == "New folder")
-					{
-						fs::create_directory(target);
-						catalog.Refresh({Utf8(relative)});
-					}
-					else
-					{
-						if (!MoveFileW(catalog.Path(entry).c_str(), target.c_str())) throw std::runtime_error("Could not move file or folder.");
-						catalog.Refresh({entry, Utf8(relative)});
-					}
-				}
+				ApplyDialog(mode);
 				message.clear();
 				ImGui::CloseCurrentPopup();
 			}
@@ -1006,6 +944,80 @@ void WindowVault::Dialogs()
 		if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());
 		ImGui::EndPopup();
 	}
+}
+
+void WindowVault::DialogFields(std::string_view mode)
+{
+	if (mode == "Rename tag")
+	{
+		ImGui::InputText("Current tag", &oldTag);
+		ImGui::InputText("New tag", &newTag);
+		return;
+	}
+	ImGui::TextUnformatted(entry.c_str());
+	if (mode == "Move")
+	{
+		if (!ImGui::BeginCombo("Destination", editName.empty() ? "Vault" : editName.c_str())) return;
+		if (ImGui::Selectable("Vault")) editName.clear();
+		for (auto& [path, children] : catalog.Data().folders)
+		{
+			if (!path.empty() && !Under(path, entry) && ImGui::Selectable(path.c_str())) editName = path;
+		}
+		ImGui::EndCombo();
+	}
+	else if (mode == "Recycle")
+	{
+		ImGui::TextUnformatted("Move this entry and all its contents to the Recycle Bin?");
+		for (auto& [link, owners] : catalog.Data().references)
+		{
+			if (std::ranges::all_of(owners, [&](auto& owner) { return Under(owner, entry); }))
+				ImGui::Text("Also recycle %s (%zu references)", link.c_str(), owners.size());
+		}
+	}
+	else ImGui::InputText("Name", &editName);
+}
+
+void WindowVault::ApplyDialog(std::string_view mode)
+{
+	if (mode == "Rename tag") RenameTag();
+	else if (mode == "Recycle") catalog.Recycle(entry);
+	else if (mode == "Move") MoveEntry(Utf8(Native(editName) / Native(entry).filename()));
+	else
+	{
+		if (!ValidFileName(editName)) throw std::runtime_error("Invalid name.");
+		if (mode == "Rename") MoveEntry(Utf8(Native(entry).parent_path() / Native(editName)));
+		else CreateFolder(Utf8(Native(entry) / Native(editName)));
+	}
+}
+
+void WindowVault::RenameTag()
+{
+	auto before = Tags(oldTag), after = Tags(newTag);
+	if (before.size() != 1 || after.size() != 1) throw std::runtime_error("Specify one old and one new tag.");
+	Paths matches;
+	for (auto& [path, asset] : catalog.Data().files)
+	{
+		if (std::ranges::contains(asset.tags, before.front()) || std::ranges::contains(asset.automatic, before.front()))
+			matches.push_back(path);
+	}
+	catalog.Edit(matches, [&](auto&, Json& data) { ChangeTags(data, after, before); });
+}
+
+void WindowVault::CreateFolder(const std::string& target)
+{
+	auto path = catalog.Path(target);
+	if (fs::exists(path)) throw std::runtime_error("Name already in use.");
+	fs::create_directory(path);
+	catalog.Refresh({target});
+}
+
+void WindowVault::MoveEntry(const std::string& target)
+{
+	const auto from = catalog.Path(entry), to = catalog.Path(target);
+	// Windows finds the same entry when a rename only changes upper and lower case.
+	if (fs::exists(to) && !fs::equivalent(from, to)) throw std::runtime_error("Name already in use.");
+	if (!MoveFileW(from.c_str(), to.c_str())) throw std::runtime_error("Could not move file or folder.");
+	catalog.Refresh({entry, target});
 }
 
 void WindowVault::LibraryDrop()
@@ -1021,20 +1033,7 @@ void WindowVault::LibraryDrop()
 
 void WindowVault::Update()
 {
-	if (!ImGui::FindWindowByName("Vault") && !ImGui::FindWindowSettingsByID(ImHashStr("Vault")))
-	{
-		for (auto title : {"Scene", "Game"})
-		{
-			auto* panel = ImGui::FindWindowByName(title);
-			auto* saved = ImGui::FindWindowSettingsByID(ImHashStr(title));
-			auto dock = panel ? panel->DockId : saved ? saved->DockId : 0;
-			if (dock)
-			{
-				ImGui::SetNextWindowDockID(dock);
-				break;
-			}
-		}
-	}
+	ImGui::DockBesideScene("Vault");
 	if (BeginWindow(ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar) && enabled)
 	{
 		DrawContents();

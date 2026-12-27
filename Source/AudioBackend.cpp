@@ -3,6 +3,7 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 
 using namespace Audio;
 
@@ -52,6 +53,31 @@ namespace
 		return MA_SUCCESS;
 	}
 
+	ma_vfs* ArchiveFiles()
+	{
+		static ma_vfs_callbacks callbacks{OpenFile, nullptr, CloseFile, ReadFileData, nullptr, SeekFile, TellFile, FileInfo};
+		return &callbacks;
+	}
+
+	// miniaudio reads narrow paths in the ANSI code page. Engine paths are UTF-8.
+	ma_result OpenNativeFile(ma_vfs* files, const char* path, ma_uint32 mode, ma_vfs_file* handle)
+	{
+		const std::filesystem::path native(reinterpret_cast<const char8_t*>(path));
+		return ma_vfs_open_w(files, native.c_str(), mode, handle);
+	}
+
+	ma_vfs* NativeFiles()
+	{
+		static ma_default_vfs files = []
+		{
+			ma_default_vfs native{};
+			ma_default_vfs_init(&native, nullptr);
+			native.cb.onOpen = OpenNativeFile;
+			return native;
+		}();
+		return &files;
+	}
+
 	void DeviceRead(ma_device* device, void* output, const void*, ma_uint32 frames)
 	{
 		auto& backend = *static_cast<Backend*>(device->pUserData);
@@ -72,18 +98,12 @@ namespace
 	}
 }
 
-ma_vfs* Audio::ArchiveFiles()
-{
-	static ma_vfs_callbacks callbacks{OpenFile, nullptr, CloseFile, ReadFileData, nullptr, SeekFile, TellFile, FileInfo};
-	return &callbacks;
-}
-
 ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 {
 	ClipInfo info;
 	ma_decoder decoder{};
 	auto config = ma_decoder_config_init(ma_format_f32, 0, 0);
-	if (ma_decoder_init_file(path.c_str(), &config, &decoder) != MA_SUCCESS) return info;
+	if (ma_decoder_init_vfs(NativeFiles(), path.c_str(), &config, &decoder) != MA_SUCCESS) return info;
 	ma_uint64 length = 0;
 	ma_decoder_get_length_in_pcm_frames(&decoder, &length);
 	info.rate = decoder.outputSampleRate;
@@ -156,7 +176,7 @@ bool Backend::Open(const Json& config, bool packed)
 	cfg.sampleRate = rate;
 	cfg.channels = 2;
 	cfg.preMixStackSizeInBytes = 1024 * 1024;
-	if (packed) cfg.pResourceManagerVFS = ArchiveFiles();
+	cfg.pResourceManagerVFS = packed ? ArchiveFiles() : NativeFiles();
 	initialized = ma_engine_init(&cfg, &engine) == MA_SUCCESS;
 	return initialized;
 }

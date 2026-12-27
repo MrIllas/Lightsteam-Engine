@@ -56,6 +56,30 @@ namespace
 		}
 	}
 
+	std::map<std::string, Paths> ProjectNames()
+	{
+		std::map<std::string, Paths> names;
+		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		{
+			if (!resource || !resource->GetAssetsFile().starts_with("Assets/")) continue;
+			auto path = resource->GetAssetsFile();
+			names[LowerCase(Utf8(Native(path).filename()))].push_back(path);
+		}
+		return names;
+	}
+
+	// Prefer the folder recorded in the model. Fall back to the file beside it.
+	fs::path TextureFile(const fs::path& folder, const fs::path& texture)
+	{
+		const auto relative = texture.lexically_normal();
+		if (!texture.has_root_path() && !relative.empty() && *relative.begin() != "..")
+		{
+			auto file = CheckedPath(folder, Utf8(relative));
+			if (fs::is_regular_file(file)) return file;
+		}
+		return folder / texture.filename();
+	}
+
 	struct Temporary
 	{
 		fs::path file;
@@ -126,49 +150,42 @@ std::string WindowVault::ImportForEmber(const Asset& item, const std::string& ta
 
 void WindowVault::ImportInto(const std::string& target)
 {
-	try
-	{
-		if (ImGui::GetDragDropPayload() && ImGui::GetDragDropPayload()->IsDataType("VaultAssets"))
-			StartImport(dragged, target);
-		else StartImport(Paths(selected.begin(), selected.end()), target);
-	}
-	catch (const std::exception& e)
-	{
-		message = e.what();
-		transfer = {};
-	}
+	const auto* payload = ImGui::GetDragDropPayload();
+	if (payload && payload->IsDataType("VaultAssets")) StartImport(dragged, target);
+	else StartImport(Paths(selected.begin(), selected.end()), target);
 }
 
 void WindowVault::StartImport(const Paths& files, const std::string& target, const std::string& base, const std::string& filename)
-try
 {
-	transfer = {};
-	if (!library) throw std::runtime_error("Open a project before importing into Library.");
-	transfer.target = target.starts_with("Assets") ? target : "Assets";
-	for (auto& path : files)
+	try
 	{
-		auto& item = catalog.Data().files.at(path);
-		for (auto& license : item.licenses)
+		transfer = {};
+		if (!library) throw std::runtime_error("Open a project before importing into Library.");
+		transfer.target = target.starts_with("Assets") ? target : "Assets";
+		for (auto& path : files)
 		{
-			if (!catalog.Data().licenses.contains(license)) transfer.warning += "Missing license for " + path + ": " + license + "\n";
+			auto& item = catalog.Data().files.at(path);
+			for (auto& license : item.licenses)
+			{
+				if (!catalog.Data().licenses.contains(license)) transfer.warning += "Missing license for " + path + ": " + license + "\n";
+			}
+			if (!item.supported) ++transfer.unsupported;
+			else
+			{
+				auto relative = filename.empty() ? item.name : filename;
+				if (!base.empty()) relative = Utf8(Native(path).lexically_relative(Native(base).parent_path()));
+				transfer.files.push_back({path, relative});
+			}
 		}
-		if (!item.supported) ++transfer.unsupported;
-		else
-		{
-			auto relative = filename.empty() ? item.name : filename;
-			if (!base.empty()) relative = Utf8(Native(path).lexically_relative(Native(base).parent_path()));
-			transfer.files.push_back({path, relative});
-		}
+		Dependencies();
+		PlanImport();
+		dialog = "Import assets";
 	}
-	Dependencies();
-	PlanImport();
-	dialog = "Import assets";
-}
-
-catch (const std::exception& e)
-{
-	transfer = {};
-	message = e.what();
+	catch (const std::exception& e)
+	{
+		transfer = {};
+		message = e.what();
+	}
 }
 
 void WindowVault::AddFiles(const Paths& files)
@@ -220,7 +237,7 @@ void WindowVault::Dependencies()
 {
 	auto& copies = transfer.files;
 	std::map<std::string, size_t> known;
-	std::map<std::string, Paths> names;
+	NameIndex names;
 	for (size_t i = 0; i < copies.size(); ++i) known[copies[i].source] = i;
 	if (!transfer.toVault)
 	{
@@ -230,8 +247,6 @@ void WindowVault::Dependencies()
 	for (size_t i = 0; i < copies.size(); ++i)
 	{
 		const auto source = copies[i].source;
-		auto disk = transfer.toVault ? Native(source) : catalog.Path(source);
-		bool project = transfer.toVault && !disk.is_absolute();
 		std::set<std::string> dependencies;
 		if (!transfer.toVault)
 		{
@@ -239,88 +254,15 @@ void WindowVault::Dependencies()
 			copies[i].ids = meta.value("ids", Paths{});
 			for (auto& path : meta.value("dependencies", Paths{})) dependencies.insert(path);
 		}
-		if (project)
+		else if (!Native(source).is_absolute())
 		{
 			copies[i].ids = Ids(source);
-			if (Serialized(source))
-			{
-				auto data = Json::parse(GameFiles::Read(disk), nullptr, false);
-				References(data, [&](auto& value)
-				{
-					auto path = library->resolve(value);
-					auto& resources = ResourceProperties::Instance()->resources;
-					auto found = resources.find(value);
-					if (found != resources.end())
-					{
-						if (auto mesh = dynamic_cast<ResourceMesh*>(found->second)) path = library->resolve(mesh->modelUuid);
-					}
-					if (path.starts_with("Assets/") && path != source) dependencies.insert(path);
-				});
-			}
+			ProjectReferences(source, dependencies);
 		}
-		if (ModelFile(source))
-		{
-			try
-			{
-				auto textures = MeshPreview(disk).textures;
-				if (project && !textures.empty() && names.empty())
-				{
-					for (auto& [id, res] : ResourceProperties::Instance()->resources)
-					{
-						if (!res || !res->GetAssetsFile().starts_with("Assets/")) continue;
-						auto path = res->GetAssetsFile();
-						names[LowerCase(Utf8(Native(path).filename()))].push_back(path);
-					}
-				}
-				for (auto& texture : textures)
-				{
-					auto textureName = Native(texture).filename();
-					for (auto filename : {textureName, textureName.stem() += ".material"})
-					{
-						auto filenameKey = LowerCase(Utf8(filename));
-						auto& matches = names[filenameKey];
-						auto local = disk.parent_path() / filename;
-						if (!ValidFileName(Utf8(filename))) continue;
-						if (filename == textureName && !Native(texture).has_root_path())
-						{
-							auto relative = Native(texture).lexically_normal();
-							if (!relative.empty() && *relative.begin() != "..")
-							{
-								auto referenced = CheckedPath(disk.parent_path(), Utf8(relative));
-								if (fs::is_regular_file(referenced)) local = referenced;
-							}
-						}
-						if (fs::is_regular_file(local))
-							dependencies.insert(transfer.toVault ? Utf8(local) : Utf8(local.lexically_relative(catalog.root)));
-						else if (matches.size() == 1) dependencies.insert(matches.front());
-						else if (filename == textureName || !matches.empty()) transfer.warning += "Missing or ambiguous: " + filenameKey + "\n";
-					}
-				}
-			}
-			catch (const std::exception& e) { transfer.warning += std::string(e.what()) + "\n"; }
-		}
+		if (ModelFile(source)) ModelTextures(source, names, dependencies);
 		for (auto& path : dependencies)
 		{
-			if (path == source) continue;
-			if (!transfer.toVault)
-			{
-				auto it = catalog.Data().files.find(path);
-				if (it == catalog.Data().files.end() || !it->second.supported)
-				{
-					transfer.warning += "Unavailable dependency: " + path + "\n";
-					continue;
-				}
-			}
-			if (project)
-			{
-				if (!path.starts_with("Assets/") || !FileSystemProperties::Instance()->CanUserRead(path)) continue;
-				CheckedPath("Assets", path.substr(7));
-			}
-			if (transfer.toVault && !project)
-			{
-				if (!ValidFileName(Utf8(Native(path).filename()))) continue;
-				CheckedPath(disk.parent_path(), Utf8(Native(path).lexically_relative(disk.parent_path())));
-			}
+			if (path == source || !CanCopyDependency(path, source)) continue;
 			copies[i].dependencies.push_back(path);
 			if (known.contains(path)) continue;
 			known[path] = copies.size();
@@ -331,7 +273,82 @@ void WindowVault::Dependencies()
 			copies.push_back(std::move(copy));
 		}
 	}
-	// Copy dependencies first. Cycles are reported rather than recursively expanding forever.
+	SortDependencies(known);
+}
+
+void WindowVault::ProjectReferences(const std::string& source, std::set<std::string>& dependencies) const
+{
+	if (!Serialized(source)) return;
+	auto data = Json::parse(GameFiles::Read(Native(source)), nullptr, false);
+	References(data, [&](auto& value)
+	{
+		auto path = library->resolve(value);
+		auto& resources = ResourceProperties::Instance()->resources;
+		auto found = resources.find(value);
+		if (found != resources.end())
+		{
+			if (auto mesh = dynamic_cast<ResourceMesh*>(found->second)) path = library->resolve(mesh->modelUuid);
+		}
+		if (path.starts_with("Assets/") && path != source) dependencies.insert(path);
+	});
+}
+
+// Find each texture of a model and a material with the same name, beside the model or by a unique file name.
+void WindowVault::ModelTextures(const std::string& source, NameIndex& names, std::set<std::string>& dependencies)
+{
+	const auto model = transfer.toVault ? Native(source) : catalog.Path(source);
+	const auto folder = model.parent_path();
+	try
+	{
+		const auto textures = MeshPreview(model).textures;
+		if (transfer.toVault && !model.is_absolute() && !textures.empty() && names.empty()) names = ProjectNames();
+		for (auto& texture : textures)
+		{
+			const auto image = Native(texture).filename();
+			auto material = image.stem();
+			material += ".material";
+			for (const auto& filename : {image, material})
+			{
+				if (!ValidFileName(Utf8(filename))) continue;
+				const bool isImage = filename == image;
+				const auto key = LowerCase(Utf8(filename));
+				const auto& matches = names[key];
+				const auto local = isImage ? TextureFile(folder, Native(texture)) : folder / filename;
+				if (fs::is_regular_file(local))
+					dependencies.insert(transfer.toVault ? Utf8(local) : Utf8(local.lexically_relative(catalog.root)));
+				else if (matches.size() == 1) dependencies.insert(matches.front());
+				else if (isImage || !matches.empty()) transfer.warning += "Missing or ambiguous: " + key + "\n";
+			}
+		}
+	}
+	catch (const std::exception& e) { transfer.warning += std::string(e.what()) + "\n"; }
+}
+
+bool WindowVault::CanCopyDependency(const std::string& path, const std::string& source)
+{
+	if (!transfer.toVault)
+	{
+		auto found = catalog.Data().files.find(path);
+		if (found != catalog.Data().files.end() && found->second.supported) return true;
+		transfer.warning += "Unavailable dependency: " + path + "\n";
+		return false;
+	}
+	if (!Native(source).is_absolute())
+	{
+		if (!path.starts_with("Assets/") || !FileSystemProperties::Instance()->CanUserRead(path)) return false;
+		CheckedPath("Assets", path.substr(7));
+		return true;
+	}
+	if (!ValidFileName(Utf8(Native(path).filename()))) return false;
+	const auto folder = Native(source).parent_path();
+	CheckedPath(folder, Utf8(Native(path).lexically_relative(folder)));
+	return true;
+}
+
+// Copy dependencies first. Cycles are reported rather than recursively expanding forever.
+void WindowVault::SortDependencies(const std::map<std::string, size_t>& known)
+{
+	auto& copies = transfer.files;
 	std::vector<Copy> ordered;
 	std::set<std::string> visiting, done;
 	auto visit = [&](auto& self, const Copy& copy) -> void

@@ -306,7 +306,7 @@ void ModuleResources::ImportFile(Resource* resource)
 			auto size = std::filesystem::file_size(std::filesystem::path(reinterpret_cast<const char8_t*>(clip->GetAssetsFile().c_str())), error);
 			if (!error) clip->settings["bytes"] = size;
 		}
-		[[fallthrough]];
+			[[fallthrough]];
 		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
