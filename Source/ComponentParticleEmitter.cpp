@@ -22,7 +22,7 @@ ComponentParticleEmitter::~ComponentParticleEmitter()
 Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 {
 	data.data["Burst"] = {{"count", count}, {"lifetime", lifetime}, {"size", size}, {"spread", spread},
-		{"renderMode", int(mode)}, {"sortingLayer", sortingLayer}, {"sortingOrder", sortingOrder},
+		{"renderMode", int(mode)}, {"softDistance", softDistance}, {"sortingLayer", sortingLayer}, {"sortingOrder", sortingOrder},
 		{"gravity", gravity}, {"velocity", {velocity.x, velocity.y, velocity.z}}, {"color", {color.x, color.y, color.z, color.w}}};
 	return data.data;
 }
@@ -30,7 +30,7 @@ Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 void ComponentParticleEmitter::LoadUnique(nlohmann::JsonData data)
 {
 	auto& burst = data.data.at("Burst");
-	for (auto key : {"renderMode", "sortingLayer", "sortingOrder"})
+	for (auto key : {"renderMode", "sortingLayer", "sortingOrder", "softDistance"})
 		RenderSetting(key, burst.value(key, Animation::Json(0)));
 	count = std::clamp(burst.value("count", 12), 1, 4096);
 	lifetime = std::clamp(burst.value("lifetime", .7f), .01f, 600.f);
@@ -48,6 +48,8 @@ void ComponentParticleEmitter::UpdateGUI()
 	if (ImGui::Combo("Rendering", &index, modes, IM_ARRAYSIZE(modes))) mode = Mode(index);
 	if (mode != Mode::Solid)
 	{
+		ImGui::DragFloat("Soft distance", &softDistance, .01f, 0, 10, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SetItemTooltip("Fade at opaque surfaces in Standard 3D. Zero disables the depth copy.");
 		ImGui::DragInt("Sorting Layer", &sortingLayer, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::DragInt("Sorting Order", &sortingOrder, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 	}
@@ -91,6 +93,14 @@ void ComponentParticleEmitter::Simulate(float delta)
 
 Animation::Json ComponentParticleEmitter::RenderSetting(const std::string& key, const Animation::Json& value)
 {
+	if (key == "softDistance")
+	{
+		if (value.is_null()) return softDistance;
+		if (!value.is_number() || !(value >= 0 && value <= 10))
+			throw std::runtime_error("Particle soft distance must be between 0 and 10");
+		softDistance = value.get<float>();
+		return softDistance;
+	}
 	if (key == "renderMode")
 	{
 		if (value.is_null()) return int(mode);
@@ -108,13 +118,14 @@ Animation::Json ComponentParticleEmitter::RenderSetting(const std::string& key, 
 	return field;
 }
 
-bool ComponentParticleEmitter::TransparentCenter(float3& center) const
+size_t ComponentParticleEmitter::ParticleCount() const
 {
-	if (particles.empty() || mode == Mode::Solid) return false;
-	center = float3::zero;
-	for (const auto& particle : particles) center += particle.position;
-	center /= float(particles.size());
-	return true;
+	return particles.size();
+}
+
+const float3& ComponentParticleEmitter::ParticlePosition(size_t index) const
+{
+	return particles.at(index).position;
 }
 
 Graphics::Handle ComponentParticleEmitter::Geometry()
@@ -143,7 +154,7 @@ Graphics::Handle ComponentParticleEmitter::Geometry()
 	return quad;
 }
 
-void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
+void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<const size_t> indices)
 {
 	if (particles.empty() || !(uint32_t(camera.options.mask) & (1u << owner->layer))) return;
 	// Each camera records its own instances. A later view must never overwrite
@@ -167,16 +178,19 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
 	const auto normal = billboard ? -camera.frustum.front : float3::unitZ;
 	const auto& pipeline = RenderPipeline::For(camera.Profile());
 	Graphics::InstanceData batch[Graphics::maxInstances]{};
-	for (size_t first = 0; first < particles.size(); first += Graphics::maxInstances)
+	const size_t total = indices.empty() ? particles.size() : indices.size();
+	for (size_t first = 0; first < total; first += Graphics::maxInstances)
 	{
-		options.instances = uint32_t(std::min<size_t>(Graphics::maxInstances, particles.size() - first));
+		options.instances = uint32_t(std::min<size_t>(Graphics::maxInstances, total - first));
 		for (size_t i = 0; i < options.instances; ++i)
 		{
-			const auto& particle = particles[first + i];
+			const size_t index = indices.empty() ? first + i : indices[first + i];
+			const auto& particle = particles.at(index);
 			const float width = size * std::min(1.f, 4.f * particle.remaining / lifetime);
 			auto center = particle.position;
 			if (camera.rasterMapping) center = pipeline.VisualPoint(*camera.rasterMapping, center);
 			// The engine's Unlit pass reads only the forward transform for positions.
+			if (billboard) batch[i].object.settings[2] = softDistance;
 			auto& transform = batch[i].object.objectToWorld;
 			for (int axis = 0; axis < 3; ++axis)
 			{

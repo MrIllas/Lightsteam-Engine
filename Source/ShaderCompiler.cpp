@@ -347,6 +347,7 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 		throw std::runtime_error(path + ":1: error: Lightsteam/Shadow is reserved for the built-in depth pass");
 	shader.properties = std::move(source.properties);
 	shader.state = source.state;
+	shader.boundsPadding = source.boundsPadding.value_or(source.deformEntry.empty() ? 0.f : -1.f);
 	std::string code;
 	if (source.extended) code = "#define LIGHTSTEAM_EXTENDED\n";
 	code += "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";

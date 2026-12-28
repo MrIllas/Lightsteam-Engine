@@ -65,13 +65,25 @@ The device needs Vulkan 1.3 with dynamic rendering, RGBA8 images in UNORM and sR
 6. Game gizmos, with the main camera.
 7. The other canvases, with Overlay last.
 
-Each camera clears its viewport, draws its skybox and removes the meshes outside its layers and frustum. Opaque meshes and solid bursts precede the blended queue. Transparent meshes and billboard emitters sort by layer, order, then back to front. Orthographic cameras compare forward depth. Perspective cameras compare squared distance. Billboard bursts share a quad across batches of up to 64 per draw. Each camera builds its own facing transforms from the simulation positions.
+Each camera resolves the scene’s [Lighting asset](../Resources/Docs/Editor/Lighting.md) on a temporary view. The camera may override the environment. The editor borrows the main camera’s presentation while retaining its own lens, transform and picking. Scene captures exclude editor overlays. A camera clears its viewport, draws its skybox when requested and culls geometry by layer and frustum.
+
+Opaque surfaces use the same Forward+ light lists as transparent ones. Projected decals shade receiver geometry with its lighting and baked data. For custom vertex displacement the fallback reconstructs the surface from readable depth. The transparent queue orders mesh centers and individual billboards by layer, order and camera-space depth. Consecutive compatible particles can share a batch.
 
 Lighting and blending are linear. The camera image is RGBA8 and converts to sRGB on writing. Color textures are read as sRGB and data textures as linear values. A camera with effects uses an intermediate RGBA16F image when supported. The resolve crops the logical image, applies the grade and copies depth for world-space UI on devices with sampleable D32 depth. Screen UI follows the camera effects.
 
+Standard views follow [project quality](../Resources/Docs/Editor/Project-Settings.md#standard-3d-quality) unless the camera supplies its own settings. The scaled raster and output viewport are distinct. Standard scaling filters premultiplied RGBA. Polyx samples the logical grid. An empty Preserve overlay can leave the preceding layer intact. A depth clear still participates in composition. Grading operates on straight color and restores coverage before blending.
+
+The built-in daylight panorama supplies the background, diffuse irradiance and rough reflections from the same linear samples. It is generated once on demand and released with the built-in textures. An assigned skybox wins. On hardware without a filterable half-float mip chain, the built-in sky falls back to clamped linear RGBA8.
+
+With ambient occlusion enabled, opaque geometry draws a depth prepass with its coverage shader. Four to eight samples use half resolution on each axis when supported. Nine to sixteen samples evaluate at full resolution. The half-resolution pass reconstructs surface direction from depth and uses depth-aware filtering at edges. PBR takes the lower of material and screen-space visibility for indirect light. Direct light and emission stay independent.
+
+Transparent materials request [opaque inputs](../Resources/Docs/Assets/Shaders.md#transparent-scene-inputs) through their reflected descriptor bindings. Soft billboards request depth when their fade distance is positive. After opaque draws the backend suspends rendering, copies the requested attachments for the viewport and resumes with load operations. Color and depth are resolved first for MSAA. The transparent queue reuses the opaque light grid. Copies and the prepass use per-frame-slot storage. Idle targets retire after their slot passes the fence without another use.
+
 `LightClusters.cpp` projects conservative light bounds. The compute shader fills 16 depth slices per 16 × 16 screen tile. Perspective slices use logarithmic depth and orthographic slices use linear depth. Opaque and transparent surfaces use the same lists. A full cluster switches to the complete set of lights in view. Devices without compute use a shared direct list. The legacy HLSL API retains its 32-light uniform array.
 
-`ShadowAtlas.cpp` allocates up to 16 tiles per view for directional cascades, spot projections and point-light faces. Cameras reuse the storage after a pass finishes. Each in-flight slot has separate images. Screen and texture cameras derive independent poses, light grids and projections.
+`ShadowAtlas.cpp` packs up to 16 variable-resolution tiles per view for sun cascades, spot projections and six-face point shadows. Each camera keeps its own allocation history to reduce changes near the cutoff. The atlas image is reused after each view and is distinct per in-flight slot.
+
+The renderer chooses at most two box-projected reflection maps per receiver. Changing pairs rebinds the view without rebuilding the light grid. A captured map excludes other local reflections. Equal-priority volumes blend in their overlap. Lightmaps use dedicated coordinates when necessary, including corner splits for baked seams. Skinned surfaces and uncovered mesh levels interpolate the diffuse probe grid per fragment.
 
 MSAA uses a multisampled color image and a D32 depth image for the camera group. Each layer resolves color by averaging samples and takes sample zero for depth. It preserves both attachments when a shadow pass interrupts the layer. The effective count can be lower than the request when the device, format or available memory limits it.
 
@@ -89,11 +101,11 @@ In the editor, ImGui shows the camera image in a panel. The player copies it str
 
 | Descriptor set | Contents |
 | --- | --- |
-| 0 | View constants, cluster storage, shadow atlas, environment panorama, two local reflection maps and samplers |
+| 0 | View constants, cluster storage, shadow atlas, environment panorama, two local reflection maps, optional opaque color, scene depth and occlusion depth, and samplers |
 | 1 | Material: values and textures. Shader globals are at binding 32. |
-| 2 | Object transforms and settings or a batch of up to 64 instance records |
+| 2 | Object transforms and settings or a batch of up to 64 instance records, plus the optional diffuse atlas and dedicated chart coordinates |
 
-The reflection maps share the panorama sampler. Texture leases belong to the Skybox. An empty slot has zero intensity and a valid fallback binding. The renderer projects each reflection onto the inside of a world-space box and blends the primary volume over the secondary, then the global environment. This uses imported panoramas and does not schedule capture passes.
+The reflection maps share the panorama sampler. Texture leases belong to the Skybox. An empty slot has zero intensity and a valid fallback binding. The renderer projects each reflection onto the inside of a world-space box and blends the primary volume over the secondary, then the global environment. The editor can [capture and filter](../Resources/Docs/API/Skybox.md#local-reflections) these panoramas. Runtime sampling uses the saved maps. [Diffuse bakes](../Resources/Docs/Assets/BakedLighting.md) supply irradiance divided by π per renderer or from the trilinear probe grid, with sky or ambient fallback.
 
 A `.lssbin` file has the marker `LSV1` followed by CBOR data with the SPIR-V code, properties and render state. When you change this layout, raise the `contract` number in `Shader.cpp` so that old files are compiled again.
 

@@ -1338,7 +1338,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 					{
 						if (res->GetType() == RESOURCE_TYPE::MATERIAL || res->GetType() == RESOURCE_TYPE::SHADER ||
 							res->GetType() == RESOURCE_TYPE::SKYBOX || res->GetType() == RESOURCE_TYPE::RENDER_TEXTURE ||
-							res->GetType() == RESOURCE_TYPE::RENDER_PROFILE ||
+							res->GetType() == RESOURCE_TYPE::RENDER_PROFILE || res->GetType() == RESOURCE_TYPE::LIGHTING ||
 							res->GetType() == RESOURCE_TYPE::TEXTURE) app.resources->ImportFile(res);
 					}
 					release(res);
@@ -1654,7 +1654,7 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 				read(it->path(), file, true);
 			}
 			else if (type == RESOURCE_TYPE::MATERIAL || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
-				type == RESOURCE_TYPE::SKYBOX || type == RESOURCE_TYPE::RENDER_PROFILE)
+				type == RESOURCE_TYPE::SKYBOX || type == RESOURCE_TYPE::RENDER_PROFILE || type == RESOURCE_TYPE::LIGHTING)
 			{
 				read(it->path(), file, false);
 			}

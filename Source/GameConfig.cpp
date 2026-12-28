@@ -82,6 +82,7 @@ void GameConfig::ValidatePhysics() const
 
 void GameConfig::Validate() const
 {
+	standardQuality.Validate();
 	if (renderProfile != RenderProfile::Standard && renderProfile != RenderProfile::Polyx)
 		throw std::runtime_error("Choose Standard 3D or Polyx for the project.");
 	auto mixer = Audio::DefaultMixer();

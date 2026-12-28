@@ -310,6 +310,7 @@ namespace Animation
 					return;
 				}
 				auto& map = surface.maps[slot];
+				if (slot != "albedo") surface.pbr = true;
 				map.image = texture.at("source");
 				if (!model.images.contains(map.image))
 				{
@@ -339,11 +340,25 @@ namespace Animation
 				if (texture.contains("sampler"))
 				{
 					const auto& sampler = data.at("samplers").at(texture.at("sampler").get<size_t>());
-					int filter = sampler.value("minFilter", 9987);
+					const int filter = sampler.value("minFilter", 9987);
 					map.mipmaps = filter != 9728 && filter != 9729;
 					map.nearest = sampler.value("magFilter", 9729) == 9728;
-					if (sampler.value("wrapS", 10497) != 10497 || sampler.value("wrapT", 10497) != 10497)
-						LOG(LOG_TYPE::ATTENTION, "%s requires a non-repeat sampler. Using repeat.", slot.c_str());
+					auto wrap = [](int mode)
+					{
+						if (mode == 33071) return TextureWrap::Clamp;
+						if (mode == 33648) return TextureWrap::Mirror;
+						return TextureWrap::Repeat;
+					};
+					map.sampling.wrapU = wrap(sampler.value("wrapS", 10497));
+					map.sampling.wrapV = wrap(sampler.value("wrapT", 10497));
+					switch (filter)
+					{
+					case 9728:
+					case 9984: map.sampling.minFilter = MinFilter::PointMipPoint; break;
+					case 9985: map.sampling.minFilter = MinFilter::LinearMipPoint; break;
+					case 9986: map.sampling.minFilter = MinFilter::PointMipLinear; break;
+					default: map.sampling.minFilter = MinFilter::LinearMipLinear; break;
+					}
 				}
 			}
 
@@ -374,7 +389,6 @@ namespace Animation
 					if (pbr.contains("metallicRoughnessTexture"))
 					{
 						ReadMap(model, surface, pbr.at("metallicRoughnessTexture"), "metallicRoughness");
-						surface.pbr = true;
 					}
 				}
 				if (source.contains("normalTexture"))
@@ -382,21 +396,19 @@ namespace Animation
 					const auto& normal = source.at("normalTexture");
 					ReadMap(model, surface, normal, "normalMap");
 					surface.normalScale = normal.value("scale", 1.f);
-					surface.pbr = true;
 				}
 				if (source.contains("occlusionTexture"))
 				{
 					const auto& occlusion = source.at("occlusionTexture");
 					ReadMap(model, surface, occlusion, "occlusionMap");
 					surface.occlusionStrength = occlusion.value("strength", 1.f);
-					surface.pbr = true;
 				}
 				if (source.contains("emissiveFactor") || source.contains("emissiveTexture"))
 				{
 					auto emission = source.value("emissiveFactor", std::array<float, 3>{0, 0, 0});
 					surface.emission = float4(emission[0], emission[1], emission[2], 1);
-					if (source.contains("emissiveTexture")) ReadMap(model, surface, source.at("emissiveTexture"), "emissionMap");
 					surface.pbr = true;
+					if (source.contains("emissiveTexture")) ReadMap(model, surface, source.at("emissiveTexture"), "emissionMap");
 				}
 				if (source.contains("extensions"))
 				{
@@ -411,6 +423,7 @@ namespace Animation
 						else LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
 					}
 				}
+				if (surface.unlit) surface.pbr = false;
 				Require(surface.color.IsFinite() && surface.emission.IsFinite() && surface.cutoff >= 0 &&
 					surface.metallic >= 0 && surface.metallic <= 1 && surface.roughness >= 0 && surface.roughness <= 1 &&
 					std::isfinite(surface.normalScale) && surface.occlusionStrength >= 0 && surface.occlusionStrength <= 1);

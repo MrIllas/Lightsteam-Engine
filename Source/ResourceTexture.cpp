@@ -100,6 +100,33 @@ void ResourceTexture::SetSampling(bool point, bool generateMips)
 	UpdateSampling(linear, point, generateMips);
 }
 
+void ResourceTexture::SetSampler(TextureSampling value)
+{
+	if (environment || sampling == value) return;
+	sampling = value;
+	Save();
+	NotifyChanged();
+}
+
+TextureSampling ResourceTexture::ReadSampler(const nlohmann::ordered_json& metadata)
+{
+	TextureSampling sampler;
+	if (!metadata.contains("Sampling")) return sampler;
+	const auto& settings = metadata.at("Sampling");
+	auto wrap = [](int mode)
+	{
+		if (mode < 0 || mode > int(TextureWrap::Mirror)) return TextureWrap::Repeat;
+		return TextureWrap(mode);
+	};
+	sampler.wrapU = wrap(settings.value("wrapU", 0));
+	sampler.wrapV = wrap(settings.value("wrapV", 0));
+	const int filter = settings.value("minFilter", 0);
+	if (filter >= 0 && filter <= int(MinFilter::LinearMipLinear))
+		sampler.minFilter = MinFilter(filter);
+	sampler.anisotropic = settings.value("anisotropic", false);
+	return sampler;
+}
+
 void ResourceTexture::UpdateSampling(bool dataTexture, bool point, bool generateMips)
 {
 	if (environment || (linear == dataTexture && nearest == point && mipmaps == generateMips)) return;
@@ -112,11 +139,14 @@ void ResourceTexture::UpdateSampling(bool dataTexture, bool point, bool generate
 		texture->texture = std::move(next->texture);
 		Graphics::Destroy(previous);
 	}
+	const bool colorSpaceChanged = linear != dataTexture;
 	linear = dataTexture;
+	if (nearest != point) sampling.minFilter = MinFilter::MatchPointFilter;
 	nearest = point;
 	mipmaps = generateMips;
 	Save();
 	NotifyChanged();
+	if (colorSpaceChanged) pixelRevision = Changes();
 }
 
 nlohmann::JsonData ResourceTexture::SaveUnique(nlohmann::JsonData data)
@@ -130,6 +160,8 @@ nlohmann::JsonData ResourceTexture::SaveUnique(nlohmann::JsonData data)
 	if (environment) data.SetBool("PrefilterEnvironment", true);
 	data.SetBool("Nearest", nearest);
 	data.SetBool("Mipmaps", mipmaps);
+	data.data["Sampling"] = {{"wrapU", int(sampling.wrapU)}, {"wrapV", int(sampling.wrapV)},
+		{"minFilter", int(sampling.minFilter)}, {"anisotropic", sampling.anisotropic}};
 	return data;
 }
 
@@ -144,4 +176,5 @@ void ResourceTexture::LoadUnique(nlohmann::JsonData data)
 	alphaCutoff = data.data.value("AlphaCutoff", 0.f);
 	nearest = data.data.value("Nearest", false);
 	mipmaps = data.data.value("Mipmaps", false);
+	sampling = ReadSampler(data.data);
 }

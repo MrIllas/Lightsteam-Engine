@@ -6,6 +6,7 @@
 
 #include <vector>
 #include <map>
+#include <memory>
 
 #include <typeinfo>
 
@@ -71,6 +72,8 @@ public:
 	int layer = 0;
 	// The scene's ambient light in sRGB. Only the root object uses it.
 	float3 ambient = {0.35f, 0.37f, 0.42f};
+	std::unique_ptr<class LightProbeGrid> lightProbes;
+	std::string lighting;
 
 	std::map<CO_TYPE, Component*> components;
 

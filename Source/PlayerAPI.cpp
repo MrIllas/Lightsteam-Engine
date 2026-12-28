@@ -323,6 +323,8 @@ namespace PlayerAPI
 			if (key == "rasterHeight") return mapping.height;
 			if (key == "effectiveProfile") return int(camera.Profile());
 			if (key == "effectiveSamples") return camera.stats.effectiveSamples;
+			if (key == "effectiveFxaa") return camera.stats.effectiveFxaa;
+			if (key == "occlusionActive") return camera.stats.occlusionActive;
 			if (key == "autoExposureActive") return camera.stats.autoExposureActive;
 			if (key == "resetExposure")
 			{

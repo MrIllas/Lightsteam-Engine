@@ -24,6 +24,8 @@ struct CompiledShader
 	Graphics::Program program;
 	std::map<ShaderPass, Graphics::Program> passes;
 	std::map<std::string, std::string> includes;
+	// A negative value means vertex deformation without a declared bound.
+	float boundsPadding = 0;
 };
 
 class Shader
@@ -33,10 +35,13 @@ public:
 	static constexpr const char* unlit = "Lightsteam/Unlit";
 	static constexpr const char* pbr = "Lightsteam/PBR";
 	static constexpr const char* cel = "Lightsteam/Cel";
+	static constexpr const char* decal = "Lightsteam/Decal";
 	static constexpr const char* flat = "Lightsteam/Flat";
 	static constexpr const char* vertexLit = "Lightsteam/VertexLit";
 	static constexpr const char* matCap = "Lightsteam/MatCap";
 	static constexpr const char* resolve = "Lightsteam/Resolve";
+	static constexpr const char* bloom = "Lightsteam/Bloom";
+	static constexpr const char* occlusion = "Lightsteam/Occlusion";
 	static constexpr const char* shadow = "Lightsteam/Shadow";
 	static constexpr const char* splat = "Lightsteam/TexelSplat";
 	static constexpr const char* error = "Lightsteam/Error";
@@ -63,6 +68,7 @@ public:
 	const ShaderProperty* FindProperty(const std::string& name) const;
 	bool Uses(const std::string& name) const;
 	const Graphics::RenderState& State() const { return compiled.state; }
+	float BoundsPadding() const { return compiled.boundsPadding; }
 	const Graphics::Program& Program() const { return compiled.program; }
 	bool IsGenerator() const { return !compiled.program.generator.empty(); }
 	Graphics::Handle Handle() const { return handle; }

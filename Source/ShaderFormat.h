@@ -10,6 +10,7 @@ struct ShaderSource
 	std::string code;
 	std::string vertexEntry, fragmentEntry;
 	std::string surfaceEntry, deformEntry;
+	std::optional<float> boundsPadding;
 	std::string generatorEntry;
 	std::map<ShaderPass, std::string> passEntries;
 	bool extended = false;

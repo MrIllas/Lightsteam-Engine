@@ -235,10 +235,10 @@ static void CameraAssetFields(CameraAsset& asset)
 		if (key == "primaryProbe")
 		{
 			ImGui::SeparatorText("Local reflections");
-			ImGui::TextWrapped("Choose panoramas captured at each center. Extents are half sizes. The primary box fades into the secondary box, then the sky.");
+			ImGui::TextWrapped("Set each center, then capture the scene or choose a panorama. Extents are half sizes. The primary box fades into the secondary box, then the sky.");
 		}
-		if (key.starts_with("primary") && key != "primaryProbe" && data.at("primaryProbe") == "") continue;
-		if (key.starts_with("secondary") && key != "secondaryProbe" && data.at("secondaryProbe") == "") continue;
+		if (key.ends_with("Probe"))
+			EditorProperties::Instance()->reflectionCapture.Draw(asset, key == "primaryProbe" ? 0 : 1);
 		if (key == "generator")
 		{
 			auto* pool = ResourceProperties::Instance();
@@ -468,6 +468,18 @@ void WindowInspector::DrawAssets()
 			ImGui::TextWrapped("Audio unavailable. %s", e.what());
 		}
 	}
+	else if (kind == Kind::Lighting && asset && assets.size() == 1)
+	{
+		auto* root = SceneProperties::Instance()->root;
+		ImGui::BeginDisabled(!root || ScriptUI::Scene().Playing() || ScriptUI::Scene().Locked());
+		const bool assigned = root && root->lighting == asset->GetUUID();
+		if (ImGui::Button(assigned ? "Open Lighting" : "Use for scene and open Lighting"))
+		{
+			root->lighting = asset->GetUUID();
+			EditorProperties::Instance()->openLighting();
+		}
+		ImGui::EndDisabled();
+	}
 	else if (kind == Kind::Skybox || kind == Kind::RenderTexture || kind == Kind::RenderProfile)
 	{
 		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
@@ -640,6 +652,47 @@ void WindowInspector::DrawAssets()
 				update([&](ResourceTexture& t) { t.SetSampling(nearest, t.mipmaps); });
 			}
 			ImGui::SetItemTooltip("Use nearest sampling to keep pixel art crisp.");
+		}
+		auto address = [&](const char* label, TextureWrap TextureSampling::*axis)
+		{
+			Row row(label, column);
+			const char* modes[] = {"Repeat", "Clamp", "Mirror"};
+			auto mode = textures.front()->sampling.*axis;
+			const bool mixed = std::ranges::any_of(textures, [&](auto* t) { return t->sampling.*axis != mode; });
+			ImGui::PushID(label);
+			if (ImGui::BeginCombo("##Wrap", mixed ? "Mixed" : modes[int(mode)]))
+			{
+				for (int i = 0; i < IM_ARRAYSIZE(modes); ++i)
+				{
+					if (ImGui::Selectable(modes[i], !mixed && int(mode) == i))
+					{
+						update([&](ResourceTexture& t)
+						{
+							auto settings = t.sampling;
+							settings.*axis = TextureWrap(i);
+							t.SetSampler(settings);
+						});
+					}
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::PopID();
+		};
+		address("Wrap U", &TextureSampling::wrapU);
+		address("Wrap V", &TextureSampling::wrapV);
+		{
+			Row row("Anisotropic", column);
+			bool enabled = textures.front()->sampling.anisotropic;
+			if (Toggle("##Anisotropic", enabled, std::ranges::any_of(textures, [&](auto* t) { return t->sampling.anisotropic != enabled; })))
+			{
+				update([&](ResourceTexture& t)
+				{
+					auto settings = t.sampling;
+					settings.anisotropic = enabled;
+					t.SetSampler(settings);
+				});
+			}
+			ImGui::SetItemTooltip("Improve detail at grazing angles. Uses up to 8x on trilinear textures with mipmaps when supported.");
 		}
 		{
 			Row row("Mipmaps", column);

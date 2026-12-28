@@ -39,7 +39,7 @@ Right-click a heading or open its three-dot menu to reset, copy, paste, duplicat
 | **Script** | Your [behaviours](../Scripting/Behaviours.md), each with its own fields. |
 | **Lightsteam UI** | Canvas, controls and layout of a [game interface](Game-UI.md). The [UI reference](../API/Interface.md) explains every property. |
 
-Select the root of the scene to change **Ambient light**.
+Select the root and click **Open Lighting** to change [ambient light, sky and fog](Lighting.md).
 
 ## Colliders
 

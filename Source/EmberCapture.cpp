@@ -176,6 +176,7 @@ namespace
 	void CollectSimulation(GameObject* root, const Ember::Json& poses, RenderScene& scene)
 	{
 		scene.ambient = root->ambient;
+		scene.lightProbes = root->lightProbes.get();
 		auto visit = [&](auto& self, GameObject* node) -> void
 		{
 			if (poses.contains(node->uuid))
@@ -415,6 +416,7 @@ struct EmberCapture
 		else
 		{
 			scene.ambient = authored->ambient;
+			scene.lightProbes = authored->lightProbes.get();
 			auto visit = [&](auto& self, GameObject* node) -> void
 			{
 				if (sources == Ember::Access::Game)

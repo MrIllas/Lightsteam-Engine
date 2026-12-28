@@ -15,11 +15,10 @@ graph and native Polyx sampling. A game can use physically based materials, hand
 cel shading and pixel art in the same scene. Cameras decide how to sample and present that scene.
 Materials decide how surfaces respond to light. The graph schedules only the work each view needs.
 
-Keep the current forward path for existing games and as a compatibility option. Forward+ lets
-opaque and transparent materials share local light lists while retaining different lighting
-models. A deferred renderer would require a common stored surface representation and an additional
-path for blended objects. Revisit that investment if measurements in scenes with many lights justify it.
-Polyx can store surface data in selected passes without requiring every game to write a G-buffer.
+Use Vulkan Forward+ throughout. Opaque and transparent materials share light lists and
+can use different lighting models. Small light sets and devices without cluster support
+use the same shaders with a bounded list. Polyx can store data in its own capture passes.
+Deferred rendering is permanently out of scope.
 
 **Shader authoring.** Game authors write HLSL using templates, a shared function library and
 material properties exposed in the Inspector. Shader Graph is permanently out of scope.
@@ -889,8 +888,7 @@ capture needs a measured benefit. Disable the experiment independently per view.
 
 A probe stores just the nearest layer along a direction. Large grid cells reveal more missing
 surfaces. Small cells cross boundaries more often. Expose both problems in a repeatable camera path
-before choosing presets. Keep this data local to Polyx. A full-screen deferred renderer for every
-game is unnecessary.
+before choosing presets. Keep this data local to Polyx.
 
 **Dynamic geometry experiment.** Reuse the view's visual pose and skinned vertices for a separate,
 refreshed dynamic capture. Composite dynamic and cached static samples by face depth before shading.
@@ -1044,5 +1042,4 @@ feature.
 
 Ship a conventional 3D profile and stable orthographic Polyx independently of the perspective
 experiment. Promote perspective Polyx only after it passes the quality and cost checks on target
-hardware. Fully dynamic indirect lighting and any future deferred path remain separate decisions
-that require their own evidence.
+hardware. Evaluate dynamic indirect lighting separately within Forward+.

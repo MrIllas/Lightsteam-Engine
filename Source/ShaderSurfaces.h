@@ -7,9 +7,9 @@ namespace InEngineShaders
 	// unused work when only coverage, normals or motion survive the fragment stage.
 	inline const std::string surfaceStages = R"(
 #if LS_PASS == 5
-SurfaceInput LS_Vertex(SurfaceVertex vertex, uint instanceID : SV_InstanceID)
+SurfaceInput LS_Vertex(SurfaceVertex vertex, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
 #else
-SurfaceInput LS_Vertex(SurfaceVertex vertex)
+SurfaceInput LS_Vertex(SurfaceVertex vertex, uint vertexID : SV_VertexID)
 #endif
 {
 	SurfaceInput result = (SurfaceInput)0;
@@ -18,6 +18,7 @@ SurfaceInput LS_Vertex(SurfaceVertex vertex)
 	result.instanceID = instanceID;
 #endif
 	SurfaceVertex previous = vertex;
+	result.lightmapUV = GetLightmapUV(vertex.uv, vertex.uv1, vertexID);
 #ifdef LS_DEFORM
 	LS_DEFORM(vertex, _Time.y);
 	LS_DEFORM(previous, LS_ObjectSettings.z);
@@ -68,6 +69,7 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		input.normalWS = -input.normalWS;
 	}
 	LightingContext context = GetLightingContext(input.positionWS, input.normalWS, input.position.xy);
+	context.lightmapUV = input.lightmapUV;
 	float4 surface = LS_SURFACE(input, context);
 	LS_RevealWall(input.position);
 #if LS_PASS == 1
@@ -85,6 +87,15 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 #elif LS_PASS == 4
 	return CaptureMask(context.normalWS, surface.a);
 #else
+#if LS_PASS == 5
+	// Billboards use zero identity and carry their soft edge distance in z.
+	if (LS_ObjectSettings.y == 0 && LS_ObjectSettings.z > 0)
+		surface.a *= SoftIntersection(input.position, LS_ObjectSettings.z);
+#endif
+	if (LS_Occlusion.w > 0) surface.rgb = LS_DebugSurface(context, input.position.z);
+#ifndef LS_CUSTOM_FOG
+	else surface.rgb = ApplyHeightFog(surface.rgb, context.positionWS, surface.a);
+#endif
 	return surface;
 #endif
 }
@@ -105,6 +116,14 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		occlusionStrength ("Occlusion strength", Range(0, 1)) = 1
 		emission ("Emission", Color) = (0, 0, 0, 1)
 		emissionMap ("Emission map", 2D) = "white"
+		[Toggle] useDetailMask ("Mask detail with detail color alpha", Float) = 0
+		[Toggle] useDetailColor ("Enable detail color", Float) = 0
+		detailColor ("Detail color", 2D) = "gray"
+		detailColorTransform ("Detail color scale and offset", Vector) = (4, 4, 0, 0)
+		[Toggle] useDetailNormal ("Enable detail normal", Float) = 0
+		detailNormal ("Detail normal", 2D) = "bump"
+		detailNormalTransform ("Detail normal scale and offset", Vector) = (4, 4, 0, 0)
+		detailNormalScale ("Detail normal strength", Float) = 1
 		cutoff ("Alpha cutoff", Range(0, 1)) = 0
 		uvTransform ("Albedo UV scale and offset", Vector) = (1, 1, 0, 0)
 		uvRotation ("Albedo rotation (radians)", Float) = 0
@@ -132,6 +151,10 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 	float normalMapRotation, metallicRoughnessRotation, occlusionMapRotation, emissionMapRotation;
 	float metallic, roughness, normalScale, occlusionStrength, cutoff, uvRotation;
 	float albedoUV, metallicRoughnessUV, normalMapUV, occlusionMapUV, emissionMapUV;
+	float4 detailColorTransform, detailNormalTransform;
+	float useDetailColor, useDetailNormal, useDetailMask, detailNormalScale;
+	Texture2D detailColor, detailNormal;
+	SamplerState sampler_detailColor, sampler_detailNormal;
 	Texture2D albedo, metallicRoughness, normalMap, occlusionMap, emissionMap;
 	SamplerState sampler_albedo, sampler_metallicRoughness, sampler_normalMap, sampler_occlusionMap, sampler_emissionMap;
 
@@ -151,12 +174,30 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		float2 emissionCoord = Coordinates(input, emissionMapUV, emissionMapTransform, emissionMapRotation);
 		float2 factors = metallicRoughness.Sample(sampler_metallicRoughness, materialCoord).bg;
 		float3 normalTS = UnpackNormal(normalMap.Sample(sampler_normalMap, normalCoord), normalScale);
+		[branch] if (useDetailColor > 0.5 || useDetailNormal > 0.5)
+		{
+			float mask = 1;
+			[branch] if (useDetailColor > 0.5 || useDetailMask > 0.5)
+			{
+				float2 uv = TransformUV(input.uv, detailColorTransform);
+				float4 detail = detailColor.Sample(sampler_detailColor, uv);
+				if (useDetailMask > 0.5) mask = detail.a;
+				// Mid-grey in the sRGB source leaves the base unchanged.
+				if (useDetailColor > 0.5) base.rgb *= lerp(1.0.xxx, detail.rgb / 0.21586, mask);
+			}
+			[branch] if (useDetailNormal > 0.5)
+			{
+				float2 uv = TransformUV(input.uv, detailNormalTransform);
+				float3 detail = UnpackNormal(detailNormal.Sample(sampler_detailNormal, uv), detailNormalScale * mask);
+				normalTS = BlendDetailNormal(normalTS, detail);
+			}
+		}
 		context.normalWS = TangentToWorld(normalTS, context.normalWS, input.tangentWS);
 		float occlusion = occlusionMap.Sample(sampler_occlusionMap, aoCoord).r;
 		PBRSurface surface;
 		surface.albedo = base.rgb;
 		surface.metallic = metallic * factors.x;
-		surface.roughness = roughness * factors.y;
+		surface.roughness = FilterRoughness(roughness * factors.y, context.normalWS);
 		surface.occlusion = lerp(1, occlusion, occlusionStrength);
 		surface.emission = emission.rgb * emissionMap.Sample(sampler_emissionMap, emissionCoord).rgb;
 		return float4(ShadePBR(context, surface), base.a);
@@ -264,6 +305,71 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 }
 )";
 
+	// Project the texture along the local Y axis of a unit cube. The back faces
+	// cover the receiver even when the camera is inside the projection volume.
+	inline const std::string decal = R"(Shader "Lightsteam/Decal"
+{
+	Properties
+	{
+		color ("Tint", Color) = (1, 1, 1, 1)
+		albedo ("Decal", 2D) = "white"
+		angleFade ("Reject grazing surfaces", Range(0, 0.95)) = 0.2
+		normalMap ("Normal map", 2D) = "bump"
+		normalScale ("Normal strength", Float) = 1
+		metallic ("Metallic", Range(0, 1)) = 0
+		roughness ("Roughness", Range(0, 1)) = 0.5
+		metallicRoughness ("Metallic B, roughness G", 2D) = "white"
+	}
+	Blend SrcAlpha OneMinusSrcAlpha
+	ZWrite Off
+	HLSLPROGRAM
+	#pragma surface Shade
+	#include "Lightsteam.hlsl"
+	float4x4 projector;
+	float4 color;
+	float angleFade, normalScale, metallic, roughness, projectFromDepth;
+	Texture2D albedo, normalMap, metallicRoughness;
+	SamplerState sampler_albedo, sampler_normalMap, sampler_metallicRoughness;
+	float4 Shade(SurfaceInput input, inout LightingContext context)
+	{
+		[branch] if (projectFromDepth > .5)
+		{
+			float2 screen = GetScreenUV(input.position.xy);
+			float depth = SampleSceneDepth(screen);
+			float3 position = ReconstructWorldPosition(screen, depth);
+			float3 face = LS_Unit(cross(ddx(position), ddy(position)));
+			if (depth >= 1) discard;
+			if (dot(face, context.viewWS) < 0) face = -face;
+			context = GetLightingContext(position, face, input.position.xy);
+		}
+		float3 local = mul(projector, float4(context.positionWS, 1)).xyz;
+		float3 normal = context.normalWS;
+		float alignment = abs(dot(normal, LS_Unit(projector[1].xyz)));
+		if (any(abs(local) > .5) || alignment <= angleFade) discard;
+		float2 uv = local.xz + .5;
+		float4 mark = albedo.Sample(sampler_albedo, uv) * color;
+		mark.a *= smoothstep(angleFade, angleFade + .05, alignment);
+
+		// The rows of the projector give the world-space gradients of U and V.
+		// Orient the tangent along increasing U, including mirrored projections.
+		float3 tangent = LS_Unit(cross(normal, projector[2].xyz));
+		if (dot(tangent, projector[0].xyz) < 0) tangent = -tangent;
+		float signV = dot(cross(normal, tangent), projector[2].xyz) < 0 ? -1 : 1;
+		float3 normalTS = UnpackNormal(normalMap.Sample(sampler_normalMap, uv), normalScale);
+		context.normalWS = TangentToWorld(normalTS, normal, float4(tangent, signV));
+		float2 factors = metallicRoughness.Sample(sampler_metallicRoughness, uv).bg;
+		PBRSurface surface;
+		surface.albedo = mark.rgb;
+		surface.metallic = metallic * factors.x;
+		surface.roughness = FilterRoughness(roughness * factors.y, context.normalWS);
+		surface.occlusion = 1;
+		surface.emission = 0;
+		return float4(ShadePBR(context, surface), mark.a);
+	}
+	ENDHLSL
+}
+)";
+
 	inline const std::string waterTemplate = R"(Shader "Custom/NewShader"
 {
 	Properties
@@ -274,6 +380,8 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		wavelength ("Wavelength", Range(0.1, 20)) = 3
 		waveSpeed ("Wave speed", Float) = 0.7
 		roughness ("Ripple roughness", Range(0, 1)) = 0.22
+		distortion ("Refraction", Range(0, 0.1)) = 0.015
+		shoreFade ("Shore fade", Range(0, 2)) = 0.12
 	}
 
 	Blend SrcAlpha OneMinusSrcAlpha
@@ -282,10 +390,12 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 	HLSLPROGRAM
 	#pragma surface Shade
 	#pragma deform Waves
+	#define LS_CUSTOM_FOG
+	#pragma bounds 1.35
 	#include "Lightsteam.hlsl"
 
 	float4 color, reflectionTint;
-	float waveHeight, wavelength, waveSpeed, roughness;
+	float waveHeight, wavelength, waveSpeed, roughness, distortion, shoreFade;
 
 	// Use a subdivided XZ plane. Differentiate the two waves for a matching normal.
 	void Waves(inout SurfaceVertex vertex, float time)
@@ -318,7 +428,18 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		}
 		float3 sky = reflectionTint.rgb * (0.25 + SampleReflection(context, roughness));
 		float3 water = lerp(color.rgb * diffuse, sky, fresnel) + glints;
-		return float4(water, lerp(color.a, 1, fresnel));
+		// The copied background already includes its own fog.
+		water = ApplyHeightFog(water, input.positionWS);
+		float opacity = lerp(color.a, 1, fresnel);
+		if (HasSceneColor() && distortion > 0)
+		{
+			float2 uv = GetScreenUV(input.position.xy);
+			float2 warped = uv + mul((float3x3)LS_MATRIX_V, context.normalWS).xy * distortion;
+			if (SampleSceneDepth(warped) <= input.position.z) warped = uv;
+			water = lerp(SampleSceneColor(warped).rgb, water, opacity);
+			opacity = 1;
+		}
+		return float4(water, opacity * SoftIntersection(input.position, shoreFade));
 	}
 	ENDHLSL
 }

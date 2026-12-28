@@ -271,7 +271,7 @@ namespace AssetVault
 		}
 		if (ModelFile(path) || is(" .glb .gltf .blend .stl .3ds .mh .ply .usd .usdz ")) return "Models";
 		if (is(" .anim .uianim .bvh .animator ")) return "Animations";
-		if (is(" .mat .material .mtl .skybox .uitheme .lssui ")) return "Materials";
+		if (is(" .mat .material .mtl .skybox .lighting .renderprofile .uitheme .lssui ")) return "Materials";
 		if (is(" .rendertexture ")) return "Textures";
 		if (is(" .lss .shader .hlsl .glsl .vert .frag .spv .compute ")) return "Shaders";
 		if (is(" .playlist .mp3 .wav .ogg .m4a .flac .aac .aiff .opus .mid .wma ")) return "Audio";

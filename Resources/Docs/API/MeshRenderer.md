@@ -24,7 +24,7 @@ The mesh used by this renderer. Assign another mesh to change the geometry or nu
 
 `SortingLayer` and `SortingOrder` are integers from −32768 to 32767. Both default to zero. Transparent meshes and [billboard emitters](ParticleEmitter.md#rendering) with a higher layer draw later. Within a layer a higher order draws later. For example, give a glass pane order 1 and a mist effect order 0 to draw the glass over the mist.
 
-Ties draw back to front by distance from a perspective camera or depth along an orthographic camera's forward axis. Sorting applies to the whole renderer. It cannot order individual fragments of intersecting meshes. The object's visibility layer and opaque depth testing remain independent of these settings.
+Ties draw back to front using depth along the camera's forward axis in both perspective and orthographic views. Each mesh sorts by the center of its bounds. Each billboard particle sorts by its own position. Intersecting meshes can still need explicit ordering or separate mesh sections. The object's visibility layer and opaque depth testing remain independent of these settings.
 
 ## Material
 

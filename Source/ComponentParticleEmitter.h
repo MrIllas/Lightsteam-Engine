@@ -3,6 +3,7 @@
 #include "Component.h"
 #include "Graphics.h"
 #include <random>
+#include <span>
 
 class Camera;
 
@@ -16,14 +17,16 @@ public:
 	void LoadUnique(nlohmann::JsonData data) override;
 	void Burst(int amount = 0);
 	void Simulate(float delta);
-	void Draw(const Camera& camera, bool depth);
+	void Draw(const Camera& camera, bool depth, std::span<const size_t> indices = {});
 	enum class Mode { Solid, AlphaBillboard, AdditiveBillboard };
 	Mode mode = Mode::Solid;
 	int sortingLayer = 0;
 	int sortingOrder = 0;
-	bool TransparentCenter(float3& center) const;
+	size_t ParticleCount() const;
+	const float3& ParticlePosition(size_t index) const;
 	Animation::Json RenderSetting(const std::string& key, const Animation::Json& value);
 	int count = 12;
+	float softDistance = 0;
 	float lifetime = .7f, size = .05f, spread = 1.f, gravity = 2.f;
 	float3 velocity = {0, 1, 0};
 	float4 color = {1, .6f, .2f, 1};

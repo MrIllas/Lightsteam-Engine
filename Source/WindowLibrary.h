@@ -65,6 +65,7 @@ private:
 		Json,
 		Skybox,
 		RenderProfile,
+		Lighting,
 		RenderTexture,
 		Material,
 		Shader,

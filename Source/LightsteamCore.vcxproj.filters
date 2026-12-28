@@ -182,6 +182,15 @@
     <ClCompile Include="CameraAsset.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="ComponentReflectionProbe.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneLighting.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="SkyFaces.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
     <ClCompile Include="CameraRendering.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -234,6 +243,9 @@
       <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="ComponentCamera.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="BakedLighting.cpp">
       <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="ComponentMeshRenderer.cpp">
@@ -574,6 +586,15 @@
     <ClInclude Include="CameraAsset.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
+    <ClInclude Include="ComponentReflectionProbe.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneLighting.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="SkyFaces.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
     <ClInclude Include="Camera.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
@@ -582,6 +603,9 @@
     </ClInclude>
     <ClInclude Include="ComponentCamera.h">
       <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="BakedLighting.h">
+      <Filter>Source\Components</Filter>
     </ClInclude>
     <ClInclude Include="ComponentMeshRenderer.h">
       <Filter>Header\Components</Filter>
@@ -803,6 +827,9 @@
       <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
     <ClInclude Include="TextureLease.h">
+      <Filter>Header\Core\Render\Materials</Filter>
+    </ClInclude>
+    <ClInclude Include="TextureSampling.h">
       <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
     <ClInclude Include="Material.h">

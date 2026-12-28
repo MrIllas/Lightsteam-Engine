@@ -21,12 +21,24 @@ Older Realistic, Anime, Painted and Retro settings load as Standard 3D. Existing
 
 To try the same assets under different styles, choose **Include editable rendering showcase** in the Project Manager when you create a project. Switch the [camera profile](../API/Camera.md) to compare the main view and the portrait. The sample assets belong to your new project.
 
+### Standard 3D quality
+
+Under **Rendering > Standard 3D quality**, start at render scale 1, leave shadow
+limits per light and choose **Camera** to keep each camera’s anti-aliasing. Compare
+FXAA and 2× or 4× MSAA at full resolution before lowering the scale. Set ambient
+occlusion above zero for extra contact shading. Start with a radius of 0.4 m and
+eight samples. Lower the radius for small props or if you see halos along edges.
+
+Enable [Override Quality](../API/Camera.md#standard-3d-quality) for a specific
+camera, such as a portrait. Check its rendered size, effective anti-aliasing and
+occlusion state in the Inspector after it draws. Polyx keeps its own sampling grid.
+
 ### Share a look between cameras
 
 1. In the Library, create a **Rendering Profile**. The resulting `.renderprofile` file holds a profile selection, grading, ink, color levels, an optional palette and an ordered list of full-screen materials.
 2. Select it in **Project Settings > Rendering > Profile asset** for cameras set to **Inherit**, or assign it directly to **Profile Asset** on a camera. An explicit camera preset skips the project asset. With a directly assigned asset, that preset selects Standard 3D or Polyx while keeping the asset's effects.
 3. Use **Add effect** for a material made from the [Full Screen shader template](../Assets/Shaders.md). Use **Up** to reorder the list. Each of the eight available slots reads the previous pass's linear color through `source` and the original camera depth through `sceneDepth` when available. The camera's own **Post Material** runs last, before grading and palette mapping.
-4. To change one camera independently, enable **Override Post Effects**. This skips the shared materials and uses that camera's own grading, ink and palette. Resolution, exposure, anti-aliasing and pose rate always belong to the camera.
+4. To change one camera independently, enable **Override Post Effects**. This skips the shared materials and uses that camera's own grading, ink and palette. The camera controls exposure and pose rate. Standard 3D cameras can inherit render scale and anti-aliasing from the project.
 
 In the showcase, open `Assets/Rendering/Studio.renderprofile` and inspect its `StudioGrade` material. Stop Play and change the tint or brightness. Try another camera with that asset and toggle **Override Post Effects** to compare the two looks.
 

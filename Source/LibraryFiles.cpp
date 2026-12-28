@@ -471,6 +471,10 @@ namespace LibraryFiles
 					if (!data.contains("effects") || !data.at("effects").is_array()) return;
 					for (auto& id : data.at("effects")) remap(id, RESOURCE_TYPE::MATERIAL);
 				}
+				else if (asset.type == RESOURCE_TYPE::LIGHTING)
+				{
+					if (data.contains("skybox")) remap(data.at("skybox"), RESOURCE_TYPE::SKYBOX);
+				}
 				else if (asset.type == RESOURCE_TYPE::SKYBOX)
 				{
 					for (auto& field : data) remap(field, RESOURCE_TYPE::TEXTURE);
@@ -486,7 +490,7 @@ namespace LibraryFiles
 			{
 				for (const auto& [original, asset] : assets)
 				{
-					if (asset.type == RESOURCE_TYPE::RENDER_PROFILE || asset.type == RESOURCE_TYPE::SKYBOX ||
+					if (asset.type == RESOURCE_TYPE::LIGHTING || asset.type == RESOURCE_TYPE::RENDER_PROFILE || asset.type == RESOURCE_TYPE::SKYBOX ||
 						asset.type == RESOURCE_TYPE::RENDER_TEXTURE)
 					{
 						RemapCameraAsset(asset);

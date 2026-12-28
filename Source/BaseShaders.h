@@ -27,7 +27,7 @@ struct LightsteamLightData
 	float4 LS_CameraPosition;
 	float4 _ScreenParams; // width, height, 1 + 1 / width, 1 + 1 / height
 	float4 LS_Ambient;
-	uint4 LS_LightCount;
+	uint4 LS_LightCount; // Light count, sun ID, equal-priority probe blending, reserved
 	LightsteamLightData LS_Lights[32];
 	float4 LS_Style;
 	float4 LS_Grid;
@@ -42,6 +42,11 @@ struct LightsteamLightData
 	float4 LS_Reveal[8];
 	float4 LS_ProbeCenter[2]; // World position and intensity
 	float4 LS_ProbeExtents[2]; // Half size and inward blend distance
+	float4 LS_Fog; // Density, base height, height falloff
+	float4 LS_FogColor;
+	float4 LS_Occlusion; // Strength, world radius, samples, debug mode
+	float4 LS_SceneInputs; // Opaque color and depth availability
+	float4 LS_EnvironmentTint;
 };
 
 #if defined(LIGHTSTEAM_EXTENDED) && LS_PASS == 5
@@ -51,6 +56,8 @@ struct LightsteamInstance
 	float4x4 worldToObject;
 	float4x4 previousMVP;
 	float4 settings;
+	float4 lightmapST;
+	float4 indirect;
 	float4 tint;
 };
 
@@ -64,6 +71,8 @@ static uint LS_Instance;
 #define LS_WorldToObject (LS_Instances[LS_Instance].worldToObject)
 #define LS_PreviousMVP (LS_Instances[LS_Instance].previousMVP)
 #define LS_ObjectSettings (LS_Instances[LS_Instance].settings)
+#define LS_LightmapST (LS_Instances[LS_Instance].lightmapST)
+#define LS_Indirect (LS_Instances[LS_Instance].indirect)
 #else
 [[vk::binding(0, 2)]] cbuffer LightsteamObject
 {
@@ -71,6 +80,8 @@ static uint LS_Instance;
 	float4x4 LS_WorldToObject;
 	float4x4 LS_PreviousMVP;
 	float4 LS_ObjectSettings;
+	float4 LS_LightmapST;
+	float4 LS_Indirect;
 };
 #endif
 
@@ -200,7 +211,8 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		float4 base = albedo.Sample(sampler_albedo, input.uv) * LS_InstanceColor(color);
 		float power = exp2(1 + 10 * smoothness);
 		// Keep the Standard Lit response of existing projects.
-		float3 diffuse = GetAmbientLight();
+		float3 diffuse = HasBakedDiffuse(context) ? GetIndirectDiffuse(context) :
+			GetAmbientLight() * GetAmbientOcclusion(context);
 		float3 highlights = 0;
 		for (int i = 0; i < GetLightCount(context); i++)
 		{
@@ -223,19 +235,29 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	{
 		color ("Color", Color) = (1, 1, 1, 1)
 		albedo ("Albedo", 2D) = "white"
+		cutoff ("Alpha cutoff", Range(0, 1)) = 0
+		uvTransform ("Albedo UV scale and offset", Vector) = (1, 1, 0, 0)
+		uvRotation ("Albedo rotation in radians", Float) = 0
+		[Toggle] albedoUV ("Albedo uses UV1", Float) = 0
+		[Toggle] vertexColor ("Multiply vertex color", Float) = 0
 	}
 
 	HLSLPROGRAM
 	#pragma surface Shade
 	#include "Lightsteam.hlsl"
 
-	float4 color;
+	float4 color, uvTransform;
+	float cutoff, uvRotation, albedoUV, vertexColor;
 	Texture2D albedo;
 	SamplerState sampler_albedo;
 
 	float4 Shade(SurfaceInput input, LightingContext context)
 	{
-		return albedo.Sample(sampler_albedo, input.uv) * LS_InstanceColor(color);
+		float2 uv = TransformUV(albedoUV > 0.5 ? input.uv1 : input.uv, uvTransform, uvRotation);
+		float4 base = albedo.Sample(sampler_albedo, uv) * LS_InstanceColor(color);
+		if (vertexColor > 0.5) base *= input.color;
+		clip(base.a - cutoff);
+		return base;
 	}
 	ENDHLSL
 }
@@ -260,6 +282,107 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 }
 )";
 
+	inline const std::string occlusion = R"(Shader "Lightsteam/Occlusion"
+{
+	Cull Off
+	ZWrite Off
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+	#pragma lighting
+	#include "Lightsteam.hlsl"
+
+	float4 vert(float3 position : POSITION) : SV_Position
+	{
+		return float4(position.xy, 0, 1);
+	}
+
+	float3 Slope(int2 pixel, int2 stepXY, int2 size, float depth, float3 center)
+	{
+		// Choose the side nearest in depth to avoid normals spanning a silhouette.
+		int2 a = max(pixel - stepXY, 0);
+		int2 b = min(pixel + stepXY, size - 1);
+		float za = LS_OcclusionDepth.Load(int3(a, 0)).x;
+		float zb = LS_OcclusionDepth.Load(int3(b, 0)).x;
+		bool left = any(a != pixel) && (all(b == pixel) || abs(za - depth) < abs(zb - depth));
+		float z = left ? za : zb;
+		float2 uv = ((left ? a : b) + .5) / size;
+		float3 delta = ReconstructWorldPosition(uv, z < 1 ? z : depth) - center;
+		return left ? -delta : delta;
+	}
+
+	float4 frag(float4 position : SV_Position) : SV_Target
+	{
+		uint w, h;
+		LS_OcclusionDepth.GetDimensions(w, h);
+		int2 size = int2(w, h);
+		int2 pixel = min(int2(position.xy / LS_Raster.zw * size), size - 1);
+		float depth = LS_OcclusionDepth.Load(int3(pixel, 0)).x;
+		if (depth >= 1) return float4(1, 0, 0, 0);
+		float2 uv = (pixel + .5) / size;
+		float3 center = ReconstructWorldPosition(uv, depth);
+		float3 dx = Slope(pixel, int2(1, 0), size, depth, center);
+		float3 dy = Slope(pixel, int2(0, 1), size, depth, center);
+		float3 normalWS = LS_Unit(cross(dx, dy));
+		if (dot(normalWS, GetViewDirectionWS(center)) < 0) normalWS = -normalWS;
+		float eye = LinearEyeDepth(depth);
+		float visibility = LS_ComputeOcclusion(uv, center, normalWS, eye, size);
+		return float4(visibility, min(eye, 65504), 0, 0);
+	}
+	ENDHLSL
+}
+)";
+
+	inline const std::string bloom = R"(Shader "Lightsteam/Bloom"
+{
+	Cull Off
+	ZWrite Off
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+
+	Texture2D source;
+	SamplerState sampler_source;
+	float4 filterParams; // Source texel size, bright threshold (-1 after prefilter), scatter
+
+	struct Varyings
+	{
+		float4 position : SV_Position;
+		float2 uv : TEXCOORD0;
+	};
+
+	Varyings vert(float3 position : POSITION)
+	{
+		Varyings output;
+		output.position = float4(position.xy, 0, 1);
+		output.uv = position.xy * .5 + .5;
+		return output;
+	}
+
+	float3 ReadBloom(float2 uv)
+	{
+		float3 color = max(0, source.SampleLevel(sampler_source, uv, 0).rgb);
+		float threshold = filterParams.z;
+		if (threshold < 0) return color;
+		float intensity = dot(color, float3(.2126, .7152, .0722));
+		float knee = max(.0001, threshold * .35);
+		float soft = clamp(intensity - threshold + knee, 0, 2 * knee);
+		float bright = max(soft * soft / (4 * knee), intensity - threshold);
+		return color * (bright / max(.0001, intensity));
+	}
+
+	float4 frag(Varyings input) : SV_Target
+	{
+		float2 stepUV = .5 * filterParams.xy;
+		float3 sum = ReadBloom(input.uv - stepUV) + ReadBloom(input.uv + stepUV);
+		sum += ReadBloom(input.uv + float2(stepUV.x, -stepUV.y));
+		sum += ReadBloom(input.uv + float2(-stepUV.x, stepUV.y));
+		return float4(.25 * sum, filterParams.w);
+	}
+	ENDHLSL
+}
+)";
+
 	inline const std::string resolve = R"(Shader "Lightsteam/Resolve"
 {
 	Cull Off
@@ -277,10 +400,13 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	float4 finish;
 	float4 ink;
 	float4 paletteInfo;
+	float4 balance; // Temperature, tint, premultiplied input, filtered upscale
 	float4 swatch0, swatch1, swatch2, swatch3;
 	float4 swatch4, swatch5, swatch6, swatch7;
 	float4 swatch8, swatch9, swatch10, swatch11;
 	float4 swatch12, swatch13, swatch14, swatch15;
+	Texture2D bloomImage;
+	SamplerState sampler_bloomImage;
 	Texture2D<float> metering;
 	Texture2D<float4> inkMask;
 	Texture2D<float> inkDepth;
@@ -303,29 +429,12 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 
 	float4 ReadColor(float2 uv)
 	{
-		return source.SampleLevel(sampler_source, clamp(uv, 0.5 * texel.xy, 1 - 0.5 * texel.xy), 0);
+		return source.SampleLevel(sampler_source, uv, 0);
 	}
 
 	float Luminance(float3 color)
 	{
 		return dot(color, float3(0.2126, 0.7152, 0.0722));
-	}
-
-	float3 Bloom(float2 uv)
-	{
-		float3 sum = 0;
-		[unroll]
-		for (int y = -2; y <= 2; y++)
-		{
-			[unroll]
-			for (int x = -2; x <= 2; x++)
-			{
-				float3 color = ReadColor(uv + float2(x, y) * texel.xy * 2).rgb;
-				float bright = max(0, 1 - grade.y / max(0.0001, Luminance(color)));
-				sum += color * bright * (3 - abs(x)) * (3 - abs(y));
-			}
-		}
-		return sum * (grade.x / 81);
 	}
 
 	float Outline(float2 uv)
@@ -427,15 +536,15 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		return fraction * dither > threshold ? second : nearest;
 	}
 
-	float3 FilterEdge(float2 uv, float3 center)
+	float4 FilterEdge(float2 uv, float4 center)
 	{
 		float2 stepUV = texel.xy;
 		float nw = Luminance(ReadColor(uv - stepUV).rgb);
 		float ne = Luminance(ReadColor(uv + stepUV * float2(1, -1)).rgb);
 		float sw = Luminance(ReadColor(uv + stepUV * float2(-1, 1)).rgb);
 		float se = Luminance(ReadColor(uv + stepUV).rgb);
-		float lo = min(Luminance(center), min(min(nw, ne), min(sw, se)));
-		float hi = max(Luminance(center), max(max(nw, ne), max(sw, se)));
+		float lo = min(Luminance(center.rgb), min(min(nw, ne), min(sw, se)));
+		float hi = max(Luminance(center.rgb), max(max(nw, ne), max(sw, se)));
 		if (hi - lo < max(0.03125, hi * 0.125))
 		{
 			return center;
@@ -444,9 +553,9 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		float reduce = max((nw + ne + sw + se) / 32, 0.0078125);
 		float scale = min(abs(direction.x), abs(direction.y)) + reduce;
 		direction = clamp(direction / scale, -8, 8) * stepUV;
-		float3 nearColor = 0.5 * (ReadColor(uv - direction / 6).rgb + ReadColor(uv + direction / 6).rgb);
-		float3 farColor = 0.5 * nearColor + 0.25 * (ReadColor(uv - direction / 2).rgb + ReadColor(uv + direction / 2).rgb);
-		float luma = Luminance(farColor);
+		float4 nearColor = 0.5 * (ReadColor(uv - direction / 6) + ReadColor(uv + direction / 6));
+		float4 farColor = 0.5 * nearColor + 0.25 * (ReadColor(uv - direction / 2) + ReadColor(uv + direction / 2));
+		float luma = Luminance(farColor.rgb);
 		return luma < lo || luma > hi ? nearColor : farColor;
 	}
 
@@ -454,15 +563,23 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	{
 		// Copy the same source texel as the color resolve for full-resolution world UI.
 		depth = sceneDepth.SampleLevel(sampler_sceneDepth, input.uv, 0);
-		float4 pixel = ReadColor(input.uv);
-		if (effects.w > 0.5)
-		{
-			pixel.rgb = FilterEdge(input.uv, pixel.rgb);
-		}
-		if (grade.x > 0) pixel.rgb += Bloom(input.uv);
+		// FXAA taps need bilinear filtering. During point presentation all output
+		// pixels belonging to a logical cell must still evaluate the same filter.
+		float2 uv = input.uv;
+		if (balance.w == 0 && (effects.w > .5 || grade.x > 0))
+			uv = (floor(uv * texel.zw) + .5) * texel.xy;
+		float4 pixel = ReadColor(uv);
+		if (effects.w > .5) pixel = FilterEdge(uv, pixel);
+		if (grade.x > 0) pixel.rgb += grade.x * bloomImage.SampleLevel(sampler_bloomImage, uv, 0).rgb;
 		float stops = effects.x;
 		if (finish.z > 0) stops += metering.Load(int3(0, 0, 0));
-		float3 c = max(pixel.rgb * exp2(stops), 0);
+		// Grade straight color. Applying a tone curve or contrast offset directly
+		// to premultiplied values contaminates edges and even empty overlays.
+		float coverage = balance.z > .5 ? saturate(pixel.a) : 1;
+		float3 straight = coverage > 1e-5 ? pixel.rgb / coverage : 0;
+		float3 gain = exp2(float3(balance.x + balance.y * .25, -balance.y * .5, -balance.x + balance.y * .25));
+		gain /= max(.001, Luminance(gain));
+		float3 c = max(straight * gain * exp2(stops), 0);
 		if (effects.y > 0.5)
 		{
 			c = saturate((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14));
@@ -480,6 +597,9 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		{
 			c = Quantize(c, input.uv);
 		}
+		// Additive particles may contribute radiance at zero coverage.
+		if (coverage <= 1e-5) c = pixel.rgb * exp2(stops);
+		else c *= coverage;
 		return float4(c, pixel.a);
 	}
 	ENDHLSL
@@ -626,7 +746,7 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	#pragma vertex vert
 	#pragma fragment frag
 
-	float4 across, vertical, forwardRay, skyTint, skyParams;
+	float4 across, vertical, forwardRay, skyTint, skyParams, sunRay, sunColor;
 	Texture2D panorama, frontFace, backFace, leftFace, rightFace, topFace, bottomFace;
 	SamplerState sampler_panorama, sampler_frontFace, sampler_backFace, sampler_leftFace;
 	SamplerState sampler_rightFace, sampler_topFace, sampler_bottomFace;
@@ -671,6 +791,13 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		{
 			float2 uv = float2(d.x, -d.z * sign(d.y)) * (.5 / a.y) + .5;
 			rgb = d.y >= 0 ? topFace.SampleLevel(sampler_topFace, uv, 0).rgb : bottomFace.SampleLevel(sampler_bottomFace, uv, 0).rgb;
+		}
+		if (sunRay.w > 0)
+		{
+			float cosine = saturate(dot(normalize(input.ray), sunRay.xyz));
+			float width = max(fwidth(cosine), 1e-6);
+			float disk = smoothstep(.99995 - width, .99995 + width, cosine);
+			rgb += sunColor.rgb * (disk * 7 + .45 * pow(cosine, 450) + .08 * pow(cosine, 22));
 		}
 		return float4(rgb * skyTint.rgb, 1);
 	}
@@ -817,6 +944,7 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	HLSLPROGRAM
 	#pragma vertex vert
 	#pragma fragment frag
+	#pragma lighting
 	#include "Lightsteam.hlsl"
 
 	float4 tint;
@@ -828,6 +956,7 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		float3 position : POSITION;
 		float3 normal : NORMAL;
 		float2 uv : TEXCOORD0;
+		float2 uv1 : TEXCOORD1;
 	};
 
 	struct Varyings
@@ -836,22 +965,27 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		float2 uv : TEXCOORD0;
 		float3 normal : TEXCOORD1;
 		float3 world : TEXCOORD2;
+		float2 lightmapUV : TEXCOORD3;
 	};
 
-	Varyings vert(Attributes input)
+	Varyings vert(Attributes input, uint vertexID : SV_VertexID)
 	{
 		Varyings output;
 		output.world = ObjectToWorldPos(input.position);
 		output.position = WorldToClipPos(output.world);
 		output.normal = ObjectToWorldNormal(input.normal);
 		output.uv = input.uv;
+		output.lightmapUV = GetLightmapUV(input.uv, input.uv1, vertexID);
 		return output;
 	}
 
 	float4 frag(Varyings input) : SV_Target
 	{
 		float4 surface = albedo.Sample(sampler_albedo, input.uv) * tint;
-		surface.rgb *= ShadeDiffuse(input.world, normalize(input.normal));
+		LightingContext context = GetLightingContext(input.world, input.normal, input.position.xy);
+		context.lightmapUV = input.lightmapUV;
+		surface.rgb *= ShadeLambert(context);
+		surface.rgb = ApplyHeightFog(surface.rgb, input.world, surface.a);
 		return surface;
 	}
 	ENDHLSL

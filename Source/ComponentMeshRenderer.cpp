@@ -1,4 +1,5 @@
 #include "ComponentMeshRenderer.h"
+#include "BakedLighting.h"
 
 #include "GameObject.h"
 #include "ComponentTransform.h"
@@ -152,6 +153,7 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	data.SetBool("polyxStatic", polyx.isStatic);
 	data.SetBool("castShadows", castShadows);
 	data.SetBool("receiveShadows", receiveShadows);
+	if (lightmap) data.data["Lightmap"] = lightmap->Save();
 	for (const auto& [key, value] : properties.values)
 	{
 		data.data["MaterialOverrides"][key] = ShaderValues::Write(value);
@@ -165,6 +167,9 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 {
 	SetRenderOptions(data.data);
+	lightmap.reset();
+	if (data.data.contains("Lightmap"))
+		lightmap = std::make_unique<BakedSurface>(data.data.at("Lightmap"));
 	properties.Load(data.data.value("MaterialOverrides", nlohmann::ordered_json::object()));
 	skinIndex = data.data.value("Skin", -1);
 	std::string meshToLoad(data.GetString("Mesh Uuid"));

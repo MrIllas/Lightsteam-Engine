@@ -455,7 +455,7 @@ namespace Ember
 		}
 		auto original = vault.Path(file);
 		if (!SaveVault()) throw std::runtime_error("Cannot save the Vault before import. File kept.");
-		auto asset = vault.transfer(original, target);
+		auto asset = vault.transfer(original, target, {});
 		if (asset.empty()) throw std::runtime_error("Import could not be verified. Vault file kept.");
 		file.asset = asset;
 		if (!SaveVault())

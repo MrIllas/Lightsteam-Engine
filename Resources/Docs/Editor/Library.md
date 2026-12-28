@@ -6,6 +6,10 @@ Drag files or folders from Assets to [Vault](Vault.md) to keep a shared copy acr
 
 Font thumbnails show **Lightsteam** in the grid and **Ls** in the list when the font supports the sample. Select a font to preview custom text and inspect its embedded metadata.
 
+Saved scenes show their active main camera in the grid. Save the scene to update
+the picture. Previews render while Play is stopped. See [Vault](Vault.md#scene-thumbnails)
+for how screenshots follow shared scene copies.
+
 ## Browsing and selection
 
 The folder tree is on the left and the current folder on the right. The arrow goes up one level.
@@ -45,7 +49,7 @@ other files refer to it. You can follow a texture to a material and then to a sc
 
 ## Creating assets
 
-Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).
+Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Lighting](Lighting.md), [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).
 
 To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
 

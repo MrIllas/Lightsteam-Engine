@@ -1,6 +1,9 @@
 # Materials
 
-A material stores a [shader](Shaders.md) and the values of its properties. Choose **New > Material** in the [Library](../Editor/Library.md) to create one with the Lightsteam/Lit shader. Assign it to the **Mesh renderer** of an object in the [Inspector](../Editor/Inspector.md).
+A material stores a [shader](Shaders.md) and its property values. Choose **New > Material**
+in the [Library](../Editor/Library.md). Standard 3D projects start with **Lightsteam/PBR**
+and Polyx projects start with **Lightsteam/Lit**. Assign the material to a **Mesh renderer**
+in the [Inspector](../Editor/Inspector.md). You can use either shader in either camera mode.
 
 ## Editing
 
@@ -14,7 +17,9 @@ Select a material in the Library or expand **Mesh Renderer** on an object. Chang
 | `smoothness` | Size of the highlights. Higher values make them smaller and sharper. |
 | `emission` | Color added without any light. |
 
-Lightsteam/Unlit has only `color` and `albedo` and ignores lights.
+**Lightsteam/Unlit** combines `color` and `albedo` without lighting. Use `cutoff` to clip
+transparent texels, **Multiply vertex color** to include the mesh tint and **Albedo uses UV1**
+for the second UV set. The albedo scale, offset and rotation work as they do in PBR.
 
 Choose **Lightsteam/Cel** for discrete light bands, highlights and rim lighting, **Lightsteam/Flat** for face lighting, or **Lightsteam/VertexLit** for lighting at vertices. These shaders can share a scene and work with both [rendering modes](../Editor/Project-Settings.md#rendering). Polyx cameras support [texel splatting](../API/Camera.md#texelsplatting) in both projections and keep the orthographic pixel grid. Both modes can apply a palette to the whole image.
 
@@ -36,6 +41,18 @@ Choose **Lightsteam/PBR** for surfaces such as brushed steel, stone or painted m
 Each map can use UV0 or UV1. Its transform has scale in XY and offset in ZW. Rotation uses radians. The albedo fields are `albedoUV`, `uvTransform` and `uvRotation`. Other maps use their property name followed by `UV`, `Transform` or `Rotation`, for example `normalMapUV`.
 
 See [model import](Import.md#model-materials) for texture settings and how to keep edits when reimporting a material.
+
+### Detail layers
+
+For stone or cloth, assign a tiling sRGB texture to **Detail color** and turn on
+**Enable detail color**. Mid-grey (128) preserves the base tint. Use lighter or darker
+texels to add variation. For fine relief, assign a texture imported as a **Normal map**
+to **Detail normal**, enable it and adjust **Detail normal strength**.
+
+Both layers use UV0 with independent XY tiling and ZW offsets. The default transform repeats
+each layer four times per axis. Enable **Mask detail with detail color alpha** to use the
+alpha channel of **Detail color** for both layers, even if only normal detail is active.
+Zero hides the detail and one reveals it. Disable both layers to skip all detail texture reads.
 
 ## Renderer overrides
 

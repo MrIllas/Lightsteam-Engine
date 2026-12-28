@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "PostSettings.h"
+#include "TextureSampling.h"
 
 struct SDL_Window;
 struct ImDrawData;
@@ -57,6 +58,7 @@ namespace Graphics
 		// POSITION, NORMAL, TEXCOORD0, TANGENT, COLOR0 and TEXCOORD1.
 		std::array<uint32_t, 6> inputs{unused, unused, unused, unused, unused, unused};
 		bool usesView = false, usesObject = false;
+		bool readsOpaqueColor = false, readsOpaqueDepth = false;
 		bool instanced = false;
 	};
 	// Check the code against the engine contract and read its layout.
@@ -87,6 +89,12 @@ namespace Graphics
 		bool depthWrite = true;
 		bool operator==(const RenderState&) const = default;
 	};
+	struct LightmapBinding
+	{
+		Handle atlas = 0;
+		Handle coordinates = 0;
+		bool operator==(const LightmapBinding&) const = default;
+	};
 	struct DrawOptions
 	{
 		RenderState state;
@@ -96,6 +104,8 @@ namespace Graphics
 		bool writeAlpha = false;
 		bool mirrored = false;
 		uint32_t instances = 1;
+		LightmapBinding lightmap;
+		bool depthEqual = false;
 	};
 
 	// These match the constant buffers in Lightsteam.hlsl.
@@ -123,11 +133,15 @@ namespace Graphics
 		float environment[4];
 		float revealControl[4], reveal[8][4];
 		float probeCenter[2][4], probeExtents[2][4];
+		float fog[4], fogColor[4], occlusion[4], sceneInputs[4];
+		float environmentTint[4] = {1, 1, 1, 1};
 	};
 	struct ObjectData
 	{
 		float objectToWorld[16], worldToObject[16];
 		float previousMVP[16]{}, settings[4]{};
+		float lightmapST[4]{};
+		float indirect[4]{}; // RGB probe or lightmap gain. w = 0 sky, 1 probe, -1 UV0, -2 UV1, -3 dedicated UVs.
 	};
 	inline constexpr uint32_t maxInstances = 64;
 	struct InstanceData
@@ -135,12 +149,14 @@ namespace Graphics
 		ObjectData object;
 		float tint[4]{0, 0, 0, -1};
 	};
-	static_assert(sizeof(InstanceData) == 224);
+	static_assert(sizeof(InstanceData) == 256);
 	struct TextureBinding
 	{
 		Handle texture = 0;
 		bool linear = false; // Read the stored values without sRGB conversion.
 		bool depth = false;
+		TextureSampling sampling;
+		bool filteredClamp = false;
 	};
 	using ReflectionMaps = std::array<TextureBinding, 2>;
 	// Uniform memory and descriptors that stay valid for the frame that created them.
@@ -190,11 +206,14 @@ namespace Graphics
 	void InitUI();
 	void ShutdownUI();
 	Handle CreateMesh(const VertexData*, size_t, const uint32_t*, size_t);
+	Handle CreateLightmapCoordinates(std::span<const float> coordinates);
 	void StreamMesh(Handle& slotMesh, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices = {});
 	void ReduceMip(const uint8_t* src, uint8_t* dst, int width, int height, bool linear);
 	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false, bool mipmaps = false,
 		bool linear = false, bool suppliedMipChain = false);
 	Handle CreateTarget(int width, int height, bool nearest = false, bool clamp = false);
+	Handle CreateRadianceTarget(int width, int height);
+	std::vector<float> CaptureRadiance(Handle target);
 	Handle CreateGeneratedTarget(int width, int height, bool nearest = false, bool clamp = false);
 	bool GenerateTexture(Handle program, Handle target, float time, float parameter);
 	Handle CloneTarget(Handle source);
@@ -205,6 +224,7 @@ namespace Graphics
 	bool IsTexture(Handle);
 	void BeginTarget(Handle, bool empty = false);
 	void EndTarget();
+	Handle ScreenTriangle();
 	int BeginLayer(int width, int height, int requested = 1);
 	void AbortLayer();
 	bool BeginShadow(int size);
@@ -223,9 +243,14 @@ namespace Graphics
 	};
 	DrawCounts Counts();
 	Handle CreateProgram(const Program&);
-	// Every draw in the current target uses the last view.
+	struct SceneInputs
+	{
+		Handle color = 0, depth = 0, occlusion = 0;
+	};
+	// Every draw in the current target uses the last view. Reuse clusters only
+	// when rebinding probes within the same camera draw and viewport.
 	void SetView(const ViewData&, const std::vector<uint32_t>& clusters = {}, TextureBinding environment = {},
-		const ReflectionMaps& reflections = {});
+		const ReflectionMaps& reflections = {}, SceneInputs inputs = {}, bool reuseClusters = false);
 	MaterialBinding BindMaterial(Handle program, const std::vector<uint8_t>& data, const std::vector<TextureBinding>& textures);
 	bool IsBound(const MaterialBinding&);
 	void Draw(Handle mesh, Handle program, const DrawOptions&, const MaterialBinding&,

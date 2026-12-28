@@ -9,7 +9,6 @@
 
 const RenderStyle* Camera::Style() const
 {
-	if (standardStack) return nullptr;
 	const auto& id = options.profileAsset.empty() && options.profile == RenderProfile::Inherit ?
 		PlayerAPI::GetSettings().renderProfileAsset : options.profileAsset;
 	if (id.empty()) return nullptr;
@@ -24,6 +23,20 @@ const RenderStyle* Camera::Style() const
 		asset->problem = error.what();
 		return nullptr;
 	}
+}
+
+StandardQuality Camera::Quality() const
+{
+	if (Profile() != RenderProfile::Standard) return {};
+	auto quality = options.overrideQuality ? options.standardQuality : PlayerAPI::GetSettings().standardQuality;
+	// Shared output depth requires native resolution, but shadow limits and
+	// ambient occlusion still apply independently to the surfaces of each view.
+	if (standardStack)
+	{
+		quality.renderScale = 1;
+		quality.antiAliasing = 0;
+	}
+	return quality;
 }
 
 const PostSettings& Camera::EffectivePost() const
@@ -91,6 +104,12 @@ CameraMapping Camera::Mapping(int width, int height) const
 	CameraMapping::FitLens(view.draw, float(view.width) / view.height);
 	view.lens = view.draw;
 	RenderPipeline::For(Profile()).MapView(*this, view);
+	if (!view.pixelated && !standardStack && Profile() == RenderProfile::Standard)
+	{
+		const float scale = Quality().renderScale;
+		view.width = view.columns = (std::max)(1, int(std::round(view.width * scale)));
+		view.height = view.rows = (std::max)(1, int(std::round(view.height * scale)));
+	}
 	return view;
 }
 

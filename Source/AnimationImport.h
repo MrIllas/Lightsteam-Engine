@@ -2,6 +2,7 @@
 
 #include "Animation.h"
 #include "MeshRenderer.h"
+#include "TextureSampling.h"
 struct aiScene;
 class ResourceModel;
 
@@ -23,6 +24,7 @@ namespace Animation
 		float rotation = 0;
 		bool nearest = false;
 		bool mipmaps = true;
+		TextureSampling sampling{.anisotropic = true};
 	};
 
 	struct Surface

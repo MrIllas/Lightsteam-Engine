@@ -285,6 +285,8 @@ void RuntimeMaterials::Reset()
 {
 	for (auto* target : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::RENDER_TEXTURE))
 		target->ResetOverrides();
+	for (auto* light : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::LIGHTING))
+		light->ResetOverrides();
 	for (auto* sky : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::SKYBOX))
 		sky->ResetOverrides();
 	for (auto* asset : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))

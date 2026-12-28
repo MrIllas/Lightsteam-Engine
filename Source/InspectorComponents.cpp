@@ -1,6 +1,9 @@
 #include "AudioEditor.h"
+#include "BakedLightingEditor.h"
+#include "BakedLighting.h"
 #include "UIEditor.h"
 #include "InspectorComponents.h"
+#include "ModuleEditor.h"
 #include "WindowCodeEditor.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
@@ -39,6 +42,7 @@ namespace Inspector
 					return "Scene.weight";
 				case CHARACTER_CONTROLLER:
 					return "Scene.capsule";
+				case REFLECTION_PROBE:
 				case LIGHT:
 					return "Hierarchy.sun";
 				case CAMERA:
@@ -196,6 +200,9 @@ namespace Inspector
 			case CAMERA:
 				result["Camera"] = Camera{}.Settings();
 				break;
+			case REFLECTION_PROBE:
+				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f}, {"priority", 0}};
+				break;
 			case LIGHT:
 				result["Light"] = LightSettings{}.Save();
 				break;
@@ -217,6 +224,7 @@ namespace Inspector
 				result["ink"] = 0;
 				result["lods"] = Json::array();
 				result["MaterialOverrides"] = Json::object();
+				result.erase("Lightmap");
 				result["polyxSnap"] = 0;
 				result["polyxReveal"] = 0;
 				result["polyxYaw"] = 0.f;
@@ -399,6 +407,7 @@ namespace Inspector
 		option(TRANSFORM, "Spatial", "Transform", "Local position, rotation and scale");
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
+		option(REFLECTION_PROBE, "Lighting", "Reflection Probe", "Capture local reflections inside a box");
 		option(LIGHT, "Lighting", "Light", "Directional, point or spot lighting");
 		option(RIGIDBODY, "Physics", "Rigidbody", "Simulate motion and contacts");
 		option(CHARACTER_CONTROLLER, "Physics", "Character Controller", "Move a capsule against the world");
@@ -585,6 +594,9 @@ namespace Inspector
 			if (!material.empty() && material != m->MaterialId() && !pool->Find<ResourceMaterial>(material.c_str()))
 				throw std::runtime_error("Missing material");
 			m->SetLods(value.value("lods", Json::array()));
+			if (!value.contains("Lightmap")) m->lightmap.reset();
+			else if (!m->lightmap || m->lightmap->Save() != value.at("Lightmap"))
+				m->lightmap = std::make_unique<BakedSurface>(value.at("Lightmap"));
 			if (!m->properties.values.empty() || value.contains("MaterialOverrides"))
 				m->properties.Load(value.value("MaterialOverrides", Json::object()));
 			m->SetRenderOptions(value);
@@ -946,6 +958,8 @@ namespace Inspector
 					meshes.push_back(o->GetComponent<ComponentMeshRenderer>(type));
 				try
 				{
+					if (!playing && meshes.size() == 1 && (all || Match("Baked indirect lightmap", panel.filter)))
+						BakedLightingEditor::Surface(*meshes.front());
 					panel.materials.Draw(meshes, playing, all ? "" : panel.filter, column);
 				}
 				catch (const std::exception& e)
@@ -963,13 +977,7 @@ namespace Inspector
 		auto* first = nodes.front();
 		if (nodes.size() == 1 && !first->parent)
 		{
-			ImGui::BeginDisabled(locked);
-			if (Match("Ambient light", panel.filter))
-			{
-				Row row("Ambient light", column);
-				ImGui::ColorEdit3("##Ambient", first->ambient.ptr());
-			}
-			ImGui::EndDisabled();
+			if (ImGui::Button("Open Lighting")) EditorProperties::Instance()->openLighting();
 			return;
 		}
 		if (!playing && nodes.size() == 1)

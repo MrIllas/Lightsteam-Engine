@@ -88,5 +88,10 @@ public sealed class ParticleEmitter : Component
 		get => gameObject.Read<int>("particle", "sortingOrder");
 		set => gameObject.Write("particle", value, "sortingOrder");
 	}
+	public float SoftDistance
+	{
+		get => gameObject.Read<float>("particle", "softDistance");
+		set => gameObject.Write("particle", value, "softDistance");
+	}
 	public void Emit(int count = 0) => gameObject.Write("emit", count);
 }

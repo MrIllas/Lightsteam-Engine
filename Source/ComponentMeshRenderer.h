@@ -31,6 +31,7 @@ public:
 	PolyxMeshSettings polyx;
 	bool castShadows = true;
 	bool receiveShadows = true;
+	std::unique_ptr<class BakedSurface> lightmap;
 	MaterialProperties properties;
 	void SetRenderOptions(const nlohmann::ordered_json& data);
 	void PreparePose();

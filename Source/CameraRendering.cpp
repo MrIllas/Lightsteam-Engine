@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "SceneLighting.h"
 #include "RenderPipeline.h"
 #include "VisualPick.h"
 #include "GraphicsDepth.h"
@@ -9,6 +10,7 @@
 #include "ResourceTexture.h"
 #include "ResourceMaterial.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentAnimator.h"
 #include "GameObject.h"
 #include "ModuleCamera3D.h"
@@ -20,41 +22,67 @@
 
 namespace
 {
-	void DrawSky(const Camera& camera)
+	void DrawSkyMaterial(const Camera& camera)
 	{
 		auto* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
-		if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty()) return;
-		const auto& settings = asset->Settings();
-		const bool cube = settings.at("type") == 1;
-		if (!asset->sky) asset->sky = std::make_unique<Material>("Skybox", Shader::skybox);
-		auto& material = *asset->sky;
+		const bool daylight = camera.options.skybox.empty() && camera.options.daylight > 0 &&
+			(camera.environment || camera.Profile() == RenderProfile::Standard);
+		if (!daylight && (!asset || !asset->problem.empty() || asset->GetProjectFile().empty())) return;
+		static Material neutral("Daylight", Shader::skybox);
+		if (asset && !asset->sky) asset->sky = std::make_unique<Material>("Skybox", Shader::skybox);
+		auto& material = daylight ? neutral : *asset->sky;
+		const auto* settings = daylight ? nullptr : &asset->Settings();
+		const bool cube = settings && settings->at("type") == 1;
+		const bool tracked = daylight && camera.environment && camera.environment->followSun;
 		for (std::string key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
 		{
 			if ((key == "panorama") == cube) continue;
-			auto id = settings.at(key).get<std::string>();
+			if (daylight)
+			{
+				material.Set("panorama", TextureReference{tracked ? "LS_Clouds" : "LS_Daylight"});
+				break;
+			}
+			auto id = settings->at(key).get<std::string>();
 			if (!ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str())) return;
 			material.Set(cube ? key + "Face" : key, TextureReference{id});
 		}
-		if (!asset->triangle)
+		if (asset && !asset->triangle)
 		{
 			const Graphics::VertexData corners[] = {{{-1, -1, 0}}, {{3, -1, 0}}, {{-1, 3, 0}}};
 			asset->triangle = Graphics::CreateMesh(corners, 3, nullptr, 0);
 		}
 		const auto& f = camera.frustum;
-		float scale = f.type == OrthographicFrustum ? 0 : tanf(f.verticalFov * .5f);
-		material.Set("across", float4(f.WorldRight() * (f.type == OrthographicFrustum ? 0 : tanf(f.horizontalFov * .5f)), 0));
+		const bool ortho = f.type == OrthographicFrustum;
+		const float scale = ortho ? (camera.environment ? .57735027f : 0) : tanf(f.verticalFov * .5f);
+		const float horizontal = ortho ? scale * f.orthographicWidth / f.orthographicHeight : tanf(f.horizontalFov * .5f);
+		material.Set("across", float4(f.WorldRight() * horizontal, 0));
 		material.Set("vertical", float4(f.up * scale, 0));
 		material.Set("forwardRay", float4(f.front, 0));
-		auto tint = settings.at("tint").get<std::array<float, 3>>();
-		float4 color(tint[0], tint[1], tint[2], 1);
-		material.Set("skyTint", ShaderValues::ToLinear(color) * settings.at("exposure").get<float>());
-		float angle = math::DegToRad(settings.at("rotation").get<float>());
+		float angle = 0;
+		float4 color(1, 1, 1, 1);
+		float intensity = camera.options.daylight;
+		if (settings)
+		{
+			auto tint = settings->at("tint").get<std::array<float, 3>>();
+			color = ShaderValues::ToLinear(float4(tint[0], tint[1], tint[2], 1));
+			intensity = settings->at("exposure").get<float>();
+			angle = math::DegToRad(settings->at("rotation").get<float>());
+		}
+		if (camera.environment)
+		{
+			angle += math::DegToRad(camera.environment->rotation);
+			intensity *= camera.environment->exposure;
+			color = color.Mul(ShaderValues::ToLinear(float4(camera.environment->tint, 1)));
+		}
+		material.Set("sunRay", float4(camera.sunDirection, tracked ? 1.f : 0.f));
+		material.Set("sunColor", float4(camera.sunColor, 0));
+		material.Set("skyTint", color * intensity);
 		material.Set("skyParams", float4(cosf(angle), sinf(angle), float(cube), 0));
 		const auto& prepared = material.Prepare();
 		Graphics::DrawOptions options;
 		options.depthTest = false;
 		options.state.cull = Graphics::CullMode::Off;
-		Graphics::Draw(asset->triangle, prepared.program, options, prepared.binding);
+		Graphics::Draw(daylight ? Graphics::ScreenTriangle() : asset->triangle, prepared.program, options, prepared.binding);
 	}
 
 	using Clear = CameraOptions::Clear;
@@ -89,6 +117,8 @@ namespace
 		CameraMapping mapping;
 		bool layer = false;
 		bool share = false;
+		bool opaqueBase = false;
+		bool fxaa = false;
 		int samples = 1;
 		PostSettings post;
 	};
@@ -105,31 +135,71 @@ namespace
 			outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
 	}
 
-	bool Compatible(const View& a, const View& b)
+	bool ShareLayer(const View& a, View& b)
 	{
-		auto& x = a.mapping;
+		const auto& x = a.mapping;
 		auto& y = b.mapping;
+		if (!a.layer || a.pipeline != b.pipeline || !Contains(x.output, y.output) ||
+			!Contains(y.output, x.output) || !Contains(x.content, y.content) || !Contains(y.content, x.content))
+			return false;
+
+		if (a.pipeline == &RenderPipeline::For(RenderProfile::Standard))
+		{
+			// A Preserve overlay draws into the base image. Keep the overlay's
+			// transform and lens, but use one sample grid and one final display transform.
+			y.width = y.columns = x.width;
+			y.height = y.rows = x.height;
+			b.layer = true;
+			b.samples = a.samples;
+			b.fxaa = a.fxaa;
+			return true;
+		}
+		// Different Polyx crops can address different locations in the shared depth image.
 		auto& first = a.camera->options;
 		auto& second = b.camera->options;
-		return a.layer && b.layer && a.samples == b.samples && a.pipeline == b.pipeline &&
+		return b.layer && a.samples == b.samples &&
 			a.camera->postEffects == b.camera->postEffects && first.autoExposure == second.autoExposure &&
 			(!first.autoExposure || first.adaptationRate == second.adaptationRate) &&
-			first.exposure == second.exposure && first.toneMap == second.toneMap && first.fxaa == second.fxaa && a.post == b.post &&
-			x.width == y.width && x.height == y.height && x.crop.Equals(y.crop, 1e-6f) &&
-			Contains(x.output, y.output) && Contains(y.output, x.output) &&
-			Contains(x.content, y.content) && Contains(y.content, x.content);
+			first.exposure == second.exposure && first.toneMap == second.toneMap && a.fxaa == b.fxaa && a.post == b.post &&
+			x.width == y.width && x.height == y.height && x.crop.Equals(y.crop, 1e-6f);
 	}
 
-	bool NeedsDestination(const Camera& camera, const RenderScene& scene)
+	const RenderScene& VisualScene(const View& view, const RenderScene& scene, RenderScene& adjusted)
 	{
-		for (const auto& item : scene.items)
+		const bool prepared = view.pipeline->PrepareScene(*view.camera, view.mapping, scene, adjusted);
+		const bool lods = scene.HasLods();
+		if (!prepared && !lods) return scene;
+		if (!prepared) adjusted = scene;
+		if (lods) adjusted.SelectLods(*view.camera, view.mapping);
+		return adjusted;
+	}
+
+	enum class OverlayContent { Empty, Independent, Multiply };
+
+	OverlayContent InspectOverlay(const View& view, const RenderScene& scene)
+	{
+		Camera raster;
+		raster.CopyView(*view.camera);
+		raster.rasterMapping = view.mapping;
+		raster.frustum = view.mapping.draw;
+		std::vector<size_t> visible;
+		RenderScene adjusted;
+		const auto& visual = VisualScene(view, scene, adjusted);
+		Renderer::Cull(raster, visual.items, visible);
+		for (auto index : visible)
 		{
-			auto* object = item.component->owner;
-			if (object && !(uint32_t(camera.options.mask) & (1u << object->layer))) continue;
-			auto material = item.component->GetSharedMaterial();
-			if (material && material->State().blend == Graphics::BlendMode::Multiply) return true;
+			auto material = visual.items[index].component->GetSharedMaterial();
+			if (material && material->State().blend == Graphics::BlendMode::Multiply)
+				return OverlayContent::Multiply;
 		}
-		return false;
+		if (!visible.empty() || !view.camera->postEffects.empty() || view.camera->picking)
+			return OverlayContent::Independent;
+		for (auto* emitter : scene.emitters)
+		{
+			if (uint32_t(raster.options.mask) & (1u << emitter->owner->layer))
+				return OverlayContent::Independent;
+		}
+		return OverlayContent::Empty;
 	}
 
 	std::vector<View> PlanStack(std::vector<Camera*>& cameras, int width, int height, const RenderScene& scene)
@@ -143,17 +213,35 @@ namespace
 			camera->standardStack = false;
 			camera->Fit(width, height);
 			camera->TrackTurn(Graphics::FrameCount() + 1);
-			auto& view = views.emplace_back(camera, &RenderPipeline::For(camera->Profile()), camera->Mapping(width, height));
+			views.push_back({camera, &RenderPipeline::For(camera->Profile()), camera->Mapping(width, height)});
+			auto& view = views.back();
 			const auto& options = camera->options;
 			view.post = camera->EffectivePost();
 			ResolveEffects(*camera);
-			view.samples = view.pipeline->Samples(options);
-			view.layer = view.samples > 1 || view.mapping.pixelated ||
-				options.exposure != 0 || options.autoExposure || options.toneMap || options.fxaa || view.post.Enabled() || !camera->postEffects.empty();
+			const auto quality = camera->Quality();
+			view.fxaa = quality.antiAliasing < 0 ? options.fxaa : quality.antiAliasing == 1;
+			view.samples = quality.antiAliasing < 0 ? view.pipeline->Samples(options) : (std::max)(1, quality.antiAliasing);
+			view.layer = view.samples > 1 || view.mapping.pixelated || quality.renderScale != 1 ||
+				options.exposure != 0 || options.autoExposure || options.toneMap || view.fxaa || view.post.Enabled() || !camera->postEffects.empty();
 			// A multiply blend requires the existing destination, not a transparent
 			// scratch layer. Keep its ordered camera stack on the output image.
-			bool overlay = options.clear == Clear::DepthOnly || options.clear == Clear::Preserve;
-			if (view.layer && overlay && NeedsDestination(*camera, scene)) camera->standardStack = true;
+			view.opaqueBase = options.clear == Clear::SolidColor || options.clear == Clear::Skybox;
+			bool multiply = false;
+			if (!view.opaqueBase)
+			{
+				auto content = InspectOverlay(view, scene);
+				if (content == OverlayContent::Empty && options.clear == Clear::Preserve)
+				{
+					// No color or depth writes. This camera cannot force an earlier
+					// camera out of its HDR layer, regardless of its settings.
+					camera->stats = {};
+					camera->ResetExposure();
+					views.pop_back();
+					continue;
+				}
+				multiply = content == OverlayContent::Multiply;
+				if (view.layer && multiply) camera->standardStack = true;
+			}
 			if (options.clear != Clear::Preserve) continue;
 
 			// A full-coverage depth producer hides older producers. Partial viewports may
@@ -164,7 +252,13 @@ namespace
 				auto& prior = views[--j];
 				if (!Overlaps(view.mapping.output, prior.mapping.output)) continue;
 				links.emplace_back(i, j);
-				if (j + 1 == i && Compatible(prior, view)) view.share = true;
+				if (j + 1 == i && (!multiply || prior.opaqueBase) && ShareLayer(prior, view))
+				{
+					view.share = true;
+					view.opaqueBase = prior.opaqueBase;
+					// A multiply blend now has the actual destination in this layer.
+					camera->standardStack = false;
+				}
 				else if (view.layer || prior.layer) camera->standardStack = true;
 				if (Contains(prior.mapping.output, view.mapping.output)) break;
 			}
@@ -201,16 +295,6 @@ namespace
 			}
 		}
 		return views;
-	}
-
-	const RenderScene& VisualScene(const View& view, const RenderScene& scene, RenderScene& adjusted)
-	{
-		const bool prepared = view.pipeline->PrepareScene(*view.camera, view.mapping, scene, adjusted);
-		const bool lods = scene.HasLods();
-		if (!prepared && !lods) return scene;
-		if (!prepared) adjusted = scene;
-		if (lods) adjusted.SelectLods(*view.camera, view.mapping);
-		return adjusted;
 	}
 
 	bool DrawInk(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
@@ -272,6 +356,7 @@ namespace
 	{
 		raster.CopyView(*view.camera);
 		raster.rasterMapping = view.mapping;
+		raster.shadowHistory = view.camera->shadowHistory;
 		raster.frustum = view.mapping.draw;
 		raster.position = raster.frustum.pos;
 	}
@@ -381,6 +466,11 @@ namespace
 	}
 }
 
+void Renderer::DrawSky(const Camera& camera)
+{
+	DrawSkyMaterial(camera);
+}
+
 void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene, uint64_t frame, ModuleUI* ui)
 {
 	std::map<std::string, Feed> feeds;
@@ -451,6 +541,7 @@ void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScen
 			RasterCamera(raster, view);
 			RenderScene adjusted;
 			const auto& visual = VisualScene(view, scene, adjusted);
+			SceneLighting::Resolve(raster, visual);
 			Cull(raster, visual.items, visible);
 			view.pipeline->AddSources(raster, visual, visible);
 			for (auto index : visible)
@@ -490,6 +581,8 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 	bool active = false;
 	bool suppressOutline = false;
 	int effectiveSamples = 1;
+	size_t layerBase = 0;
+	Graphics::ViewData inputs{};
 	Graphics::SetWriteCoverage(texture);
 	try
 	{
@@ -512,6 +605,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			RasterCamera(raster, view);
 			RenderScene adjusted;
 			const auto& visual = VisualScene(view, scene, adjusted);
+			SceneLighting::Resolve(raster, visual);
 			Cull(raster, visual.items, visible);
 			float2 size(float(mapping.width), float(mapping.height));
 			if (auto& pick = view.camera->picking)
@@ -530,6 +624,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				Graphics::Viewport(area.x, area.y, area.width, area.height, color ? background.ptr() : nullptr, clear != Clear::Preserve);
 			else if (!view.share)
 			{
+				layerBase = i;
 				opaque = color;
 				if (color && !Contains(mapping.content, area))
 					Graphics::Viewport(area.x, area.y, area.width, area.height, black, true);
@@ -553,32 +648,38 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			if (clear == Clear::Skybox) DrawSky(raster);
 			const auto count = visible.size();
 			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth);
-			auto& history = view.camera->metering;
-			if ((!resolve || !options.autoExposure) && (history.texture || history.active))
+			view.camera->shadowHistory = std::move(raster.shadowHistory);
+			if (view.layer && !view.share && !view.camera->postEffects.empty())
+				inputs = DescribeView(raster, size, visual);
+			const auto& history = view.camera->metering;
+			if ((!view.layer || view.share || !options.autoExposure) && (history.texture || history.active))
 				view.camera->ResetExposure();
 			bool metered = false;
 			if (resolve)
 			{
-				const auto& rect = mapping.content;
-				auto post = view.post;
-				view.pipeline->PreparePost(mapping, post);
+				const auto& base = views[layerBase];
+				auto& owner = *base.camera;
+				const auto& display = owner.options;
+				const auto& grid = base.mapping;
+				const auto& rect = grid.content;
+				auto post = base.post;
+				base.pipeline->PreparePost(grid, post);
+				post.smoothScale = !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
 				if (suppressOutline) post.outline = 0;
-				const auto& effects = view.camera->postEffects;
-				Graphics::ViewData inputs{};
-				if (!effects.empty()) inputs = DescribeView(raster, size, visual);
-				if (options.autoExposure) view.camera->PrepareExposure(mapping, width, height);
-				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, mapping.crop.ptr(), opaque,
-					options.exposure, options.toneMap, options.fxaa, post, effects, &inputs,
-					options.autoExposure ? &history : nullptr);
-				metered = options.autoExposure && history.active;
-				for (size_t j = i; views[j].share && j > 0; --j)
-					views[j - 1].camera->stats.autoExposureActive = metered;
+				if (display.autoExposure) owner.PrepareExposure(grid, width, height);
+				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, grid.crop.ptr(), opaque,
+					display.exposure, display.toneMap, base.fxaa, post, owner.postEffects, &inputs,
+					display.autoExposure ? &owner.metering : nullptr);
+				metered = display.autoExposure && owner.metering.active;
+				for (size_t j = layerBase; j < i; ++j)
+					views[j].camera->stats.autoExposureActive = metered;
 				active = false;
 			}
 			auto after = Graphics::Counts();
 			view.camera->stats = {area.width, area.height, int(count), int(visual.items.size() - count),
-				after.calls - before.calls, after.triangles - before.triangles, true, view.layer ? effectiveSamples : 1, metered};
+				after.calls - before.calls, after.triangles - before.triangles, true, view.layer ? effectiveSamples : 1, metered,
+				view.layer && view.fxaa, mapping.width, mapping.height, raster.stats.occlusionActive};
 		}
 	}
 	catch (...)

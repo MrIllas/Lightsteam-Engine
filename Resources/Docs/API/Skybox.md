@@ -20,6 +20,7 @@ public class Daylight : Behaviour
 	{
 		var camera = Camera.Main;
 		if (camera == null) return;
+		camera.OverrideEnvironment = true;
 		camera.Skybox = day;
 		camera.ClearFlags = CameraClearFlags.Skybox;
 	}
@@ -32,7 +33,7 @@ A missing sky or face falls back to [Camera.BackgroundColor](Camera.md#backgroun
 
 `float IrradianceIntensity { get; set; }`
 
-Controls diffuse lighting from a panorama on [PBR materials](../Assets/Materials.md#metallic-and-roughness). Enable [Environment](../Assets/Import.md#textures) on an sRGB panorama to bake the lighting. [Radiance HDR panoramas](../Assets/Import.md#hdr-panoramas) bake automatically and preserve linear brightness above 1. Six-face skies provide backgrounds only.
+Controls diffuse lighting from a panorama on [PBR materials](../Assets/Materials.md#metallic-and-roughness). Enable [Environment](../Assets/Import.md#textures) on an sRGB panorama to bake the lighting. [Radiance HDR panoramas](../Assets/Import.md#hdr-panoramas) bake automatically and preserve linear brightness above 1. The renderer also filters six-face skies for diffuse and glossy lighting.
 
 ## SpecularIntensity
 
@@ -40,7 +41,7 @@ Controls diffuse lighting from a panorama on [PBR materials](../Assets/Materials
 
 Controls the strength of panorama reflections. The material's roughness determines how sharp they appear.
 
-Both intensities default to 0 and accept finite, nonnegative values. The settings affect every camera using this Skybox. Changes from scripts reset when Play stops.
+Both intensities default to 0 and accept finite, nonnegative values. Cameras using [scene lighting](../Editor/Lighting.md) take both intensities from the scene. The Skybox values apply to cameras with their own environment. Changes from scripts reset when Play stops.
 
 ```csharp
 var sky = Camera.Main?.Skybox;
@@ -53,15 +54,21 @@ if (sky != null)
 
 ## Local reflections
 
+Use [Reflection Probe components](../Editor/Lighting.md#local-reflections) for new scenes. If the scene has no active local probes, the Skybox can supply the two maps below.
+
 `float PrimaryProbeIntensity { get; set; }`
 
 `float SecondaryProbeIntensity { get; set; }`
 
-In the Skybox Inspector, assign a panorama to **Primary Probe**. Set **Primary Center** to the world position where you captured the panorama and **Primary Extents** to the distance from that center to each wall. A room 10 units wide, 6 high and 8 deep has extents of 5, 3 and 4. Use a world-aligned panorama with the same orientation as an unrotated sky. The room remains fixed when the global sky rotates.
+In the Skybox Inspector, set **Primary Center** to the desired world position and **Primary Extents** to the distance from that center to each wall. A room 10 units wide, 6 high and 8 deep has extents of 5, 3 and 4.
+
+Open the scene in Edit mode. Choose **Capture primary reflection** to render six views at the center, filter the result by roughness and assign a new 1024 × 512 HDR panorama beside the Skybox asset. The capture uses visible scene geometry, direct lights and the sky. It excludes particle emitters, existing local reflections and screen effects. Hide objects you want to exclude before capture. The preview shows the assigned panorama. Repeat the process for the secondary box.
+
+You can also assign an imported panorama to **Primary Probe**. Use a world-aligned panorama with the same orientation as an unrotated sky. The room remains fixed when the global sky rotates.
 
 **Primary Fade** controls how far inside the box the reflection starts to fade. Zero gives a hard boundary. The primary box takes precedence over the secondary box. Place the second box around the neighboring space and overlap the two at a doorway. Any remaining weight goes to the global panorama. A missing map or a probe intensity of zero skips that box.
 
-Both probe intensities default to 1. Script overrides accept finite, nonnegative values and reset on Stop. The volumes affect PBR and shaders that call [SampleReflection](../Assets/Shaders.md). They use imported images, so moving objects and lighting changes require updated panoramas. Diffuse lighting still comes from the global environment or scene ambient.
+Both probe intensities default to 1. Script overrides accept finite, nonnegative values and reset on Stop. The volumes affect PBR and shaders that call [SampleReflection](../Assets/Shaders.md). Recapture after moving objects or changing lights. Use [baked lighting](../Assets/BakedLighting.md) for diffuse bounce on surfaces and moving characters.
 
 ## Find
 

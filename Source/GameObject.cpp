@@ -1,4 +1,5 @@
 #include "GameObject.h"
+#include "BakedLighting.h"
 #include "Prefabs.h"
 #include "AudioTypes.h"
 #include "ComponentUI.h"
@@ -16,6 +17,7 @@
 #include "ComponentJoints.h"
 #include "ComponentRigidbody.h"
 #include "ComponentLight.h"
+#include "ComponentReflectionProbe.h"
 
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_impl_sdl3.h"
@@ -116,6 +118,9 @@ Component* GameObject::CreateComponent(CO_TYPE type)
 			break;
 		case COLLIDERS:
 			toReturn = new ComponentColliders(this, LS_UUID::Generate());
+			break;
+		case REFLECTION_PROBE:
+			toReturn = new ComponentReflectionProbe(this, LS_UUID::Generate());
 			break;
 		case LIGHT:
 			toReturn = new ComponentLight(this, LS_UUID::Generate());
@@ -265,7 +270,12 @@ nlohmann::ordered_json GameObject::Save()
 	if (layer != 0) data.SetInt("Layer", layer);
 	data.SetString("UUID", this->uuid);
 	if (this->parent != nullptr) data.SetString("Parent_UUID", this->parent->uuid);
-	else data.data["Ambient"] = {ambient.x, ambient.y, ambient.z};
+	else
+	{
+		data.data["Ambient"] = {ambient.x, ambient.y, ambient.z};
+		if (!lighting.empty()) data.data["Lighting"] = lighting;
+		if (lightProbes) data.data["LightProbes"] = lightProbes->Save();
+	}
 
 	std::vector<nlohmann::ordered_json> aux;
 	for (auto const& component : components)
@@ -281,6 +291,10 @@ void GameObject::Load(nlohmann::JsonData data)
 {
 	active = data.data.value("Active", true);
 	layer = data.data.value("Layer", 0);
+	lightProbes.reset();
+	lighting = data.data.value("Lighting", "");
+	if (data.data.contains("LightProbes"))
+		lightProbes = std::make_unique<LightProbeGrid>(data.data.at("LightProbes"));
 	if (data.data.contains("Ambient"))
 	{
 		auto& color = data.data.at("Ambient");

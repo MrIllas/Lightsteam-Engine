@@ -45,7 +45,7 @@ namespace Ember
 		std::string error;
 		std::function<std::string(const std::string&)> resolve, identify;
 		std::function<void(const std::string&)> reveal;
-		std::function<std::string(const fs::path&, const std::string&)> transfer;
+		std::function<std::string(const fs::path&, const std::string&, const Json&)> transfer;
 		std::function<std::string()> destination;
 		std::function<FileIds()> drag;
 		std::string ProjectRelative(const fs::path& absolute) const;

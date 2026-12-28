@@ -46,6 +46,21 @@
     <ClCompile Include="ShaderAuthoring.cpp">
       <Filter>Source</Filter>
     </ClCompile>
+    <ClInclude Include="BakedLightingEditor.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="ScenePreviews.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="LightingBaker.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="IndirectBake.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowLighting.h">
+      <Filter>Header</Filter>
+    </ClInclude>
     <ClInclude Include="ShaderAuthoring.h">
       <Filter>Header</Filter>
     </ClInclude>
@@ -354,6 +369,21 @@
     <ClCompile Include="AssetPreview.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="BakedLightingEditor.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ScenePreviews.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LightingBaker.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="IndirectBake.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowLighting.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="InspectorAssets.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -388,6 +418,9 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="AssetVault.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="VaultMetadata.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="VaultTransfer.cpp">
@@ -698,6 +731,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="FontPreview.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="VaultMetadata.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="AssetVault.h">

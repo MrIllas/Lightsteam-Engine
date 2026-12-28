@@ -388,6 +388,18 @@ namespace
 					source.extended = true;
 					continue;
 				}
+				if (kind == "bounds")
+				{
+					if (source.boundsPadding) FailAt(number, "duplicate #pragma bounds");
+					words >> name;
+					float padding = 0;
+					const auto* end = name.data() + name.size();
+					auto parsed = std::from_chars(name.data(), end, padding);
+					if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(padding) || padding < 0)
+						FailAt(number, "#pragma bounds needs a nonnegative maximum displacement in local units");
+					source.boundsPadding = padding;
+					continue;
+				}
 				std::string* entry = nullptr;
 				if (kind == "surface")
 				{
@@ -411,7 +423,7 @@ namespace
 				else if (kind == "motion") entry = &source.passEntries[ShaderPass::Motion];
 				else if (kind == "selection") entry = &source.passEntries[ShaderPass::Selection];
 				else if (kind == "capture") entry = &source.passEntries[ShaderPass::Capture];
-				else FailAt(number, "unsupported #pragma '" + kind + "'. Use surface, deform, vertex, fragment, lighting, generate or a named pass");
+				else FailAt(number, "unsupported #pragma '" + kind + "'. Use surface, deform, bounds, vertex, fragment, lighting, generate or a named pass");
 				words >> name;
 				if (name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) || !std::ranges::all_of(name, IsWord))
 				{
@@ -423,7 +435,7 @@ namespace
 			if (!source.generatorEntry.empty())
 			{
 				if (!source.surfaceEntry.empty() || !source.vertexEntry.empty() || !source.fragmentEntry.empty() ||
-					!source.deformEntry.empty() || !source.passEntries.empty() || source.extended)
+					!source.deformEntry.empty() || !source.passEntries.empty() || source.extended || source.boundsPadding)
 				{
 					FailAt(source.codeLine, "#pragma generate cannot be combined with graphics stages or lighting");
 				}

@@ -152,10 +152,17 @@
     <ClInclude Include="ExposureHistory.h" />
     <ClCompile Include="CameraSettings.cpp" />
     <ClInclude Include="CameraAsset.h" />
+    <ClInclude Include="ComponentReflectionProbe.h" />
+    <ClInclude Include="SceneLighting.h" />
+    <ClInclude Include="SkyFaces.h" />
     <ClCompile Include="CameraAsset.cpp" />
+    <ClCompile Include="ComponentReflectionProbe.cpp" />
+    <ClCompile Include="SceneLighting.cpp" />
+    <ClCompile Include="SkyFaces.cpp" />
     <ClCompile Include="ComponentCamera.cpp" />
     <ClCompile Include="ComponentLight.cpp" />
     <ClCompile Include="ComponentMeshRenderer.cpp" />
+    <ClCompile Include="BakedLighting.cpp" />
     <ClCompile Include="Component.cpp" />
     <ClCompile Include="ComponentTexture.cpp" />
     <ClCompile Include="ComponentTransform.cpp" />
@@ -256,6 +263,7 @@
     <ClInclude Include="ComponentCamera.h" />
     <ClInclude Include="ComponentLight.h" />
     <ClInclude Include="ComponentMeshRenderer.h" />
+    <ClInclude Include="BakedLighting.h" />
     <ClInclude Include="Component.h" />
     <ClInclude Include="ComponentTexture.h" />
     <ClInclude Include="ComponentTransform.h" />
@@ -327,6 +335,7 @@
     <ClInclude Include="LSUUID.h" />
     <ClInclude Include="Material.h" />
     <ClInclude Include="TextureLease.h" />
+    <ClInclude Include="TextureSampling.h" />
     <ClInclude Include="ShaderValue.h" />
     <ClInclude Include="ShaderGlobals.h" />
     <ClInclude Include="MeshImporter.h" />

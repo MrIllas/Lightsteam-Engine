@@ -44,13 +44,21 @@ To use a simpler version of a static mesh at a distance, expand **Level of detai
 
 ## Model materials
 
-A new glTF or GLB import creates editable [materials](Materials.md) and extracts texture images. A simple base color uses Lightsteam/Lit. An authored metallic or roughness value, a packed metallic and roughness map, normal map, occlusion, emission, alpha mask, UV1 or texture transform selects [Lightsteam/PBR](Materials.md#metallic-and-roughness). A material explicitly marked unlit uses Lightsteam/Unlit.
+A new glTF or GLB import creates editable [materials](Materials.md) and extracts texture images.
+Simple base colors use the project's initial shader. Standard 3D uses the glTF defaults of 1 for both metallic and roughness when those factors are omitted. Authored metallic or roughness values,
+packed metallic and roughness textures, normal maps, occlusion, emission, alpha masks, UV1
+or texture transforms select [Lightsteam/PBR](Materials.md#metallic-and-roughness).
+Explicitly unlit materials use Lightsteam/Unlit, including their base-color UVs, vertex colors
+and alpha cutoff.
 
 - PBR supports two UV sets, vertex color, tangent-space normal maps and per-map scale, offset and rotation. Export tangents with the model or let the importer generate them from the normal map's UV set.
 - Alpha masks use `cutoff`. Blended materials use alpha blending with depth writes off. Double-sided surfaces disable back-face culling.
-- Use repeat wrapping. The importer warns and uses repeat if a map requests another wrap mode. Keep advanced maps and transforms on PBR surfaces.
+- The importer preserves each sampler's U and V wrap modes and its magnification, minification
+  and mip filters. Changing **Point filter** resets both filter directions to your choice.
 
-For FBX and DAE, place referenced images in `Assets` before importing the model. The importer resolves external images by file name. Keep names unique across folders. Check the Console for unresolved textures and enable **Normal map** on existing normal textures and **Linear data** on existing occlusion maps.
+For FBX and DAE, the importer extracts embedded images. Place external images in `Assets` before importing the model. The importer resolves external images by file name. Keep names unique across folders. Check the Console for unresolved textures and enable **Normal map** on existing normal textures and **Linear data** on existing occlusion maps.
+
+For separate metallic and roughness images, the importer packs their red channels into blue and green respectively. Use matching UV sets and wrap modes on both images. A single image assigned to both slots is treated as an existing packed map. The material still multiplies each channel by its scalar factor.
 
 ### Reimport materials
 
@@ -68,6 +76,8 @@ Select a texture in the Library and change its import settings in the Inspector.
 | **Alpha cutoff** | Enter a value from 0 to 1 that matches the cutout material. The importer adjusts mip alpha to keep nearby and distant foliage coverage as similar as the lower resolution allows. Use 0 to disable. |
 | **Linear data** | Enable for metallic and roughness maps, occlusion and masks. Leave off for sRGB color, albedo and emission. |
 | **Point filter** | Enable to keep individual texels sharp for pixel art. |
+| **Wrap U**, **Wrap V** | Choose **Repeat** for tiled surfaces, **Clamp** to extend the edge texels or **Mirror** to alternate tile direction along each axis. |
+| **Anisotropic** | Keep detail on angled floors and roads. New textures request up to 8× filtering when the device supports it and the texture uses linear filtering within and between mip levels. Existing textures retain their original filtering. |
 | **Mipmaps** | Smaller copies of the texture reduce shimmer at a distance. Disable for unpadded atlases that bleed at their edges. New ordinary textures enable mipmaps by default. Existing assets without this setting keep them off. |
 | **Compression** | Opt in to BC1 for opaque color or BC3 for textures with alpha. Keep it off for exact colors, pixel art and precision masks. Normal maps and lighting panoramas stay uncompressed. Devices without compatible BC sampling expand the baked mip levels to RGBA8. |
 | **Environment** | Use a 2:1 sRGB panorama for [Skybox lighting](../API/Skybox.md#irradianceintensity). The importer filters reflections by roughness and bakes diffuse lighting into the smaller mip levels. This mode controls color space, filtering and mipmaps together. |
@@ -82,7 +92,9 @@ For a bright sky or studio light source, use a 2:1 equirectangular Radiance `.hd
 
 The importer keeps linear floating-point values above 1 and automatically bakes glossy reflections and diffuse lighting. Assign the texture to a [Skybox](../API/Skybox.md#irradianceintensity) panorama. Raise the irradiance and specular intensities independently. Enable tone mapping on the camera to see detail in highlights.
 
-The project and player store a complete RGBA32F mip chain. The GPU needs filterable RGBA16F support and sufficient memory. A 4096 by 2048 panorama needs about 171 MiB on disk and 85 MiB on the GPU before allocator overhead. Lower the source exposure for values above 65,504, or resize the source if its derived texture would reach 2 GiB.
+The project and player store a complete RGBA32F mip chain. The GPU needs filterable RGBA16F support and sufficient memory. A 4096 by 2048 panorama needs about 171 MiB on disk and 85 MiB on the GPU before allocator overhead. Resize the source if its derived texture would reach 2 GiB.
+
+Lightsteam limits individual channels above 65,504 to the GPU maximum and reports how many pixels were affected. The original file stays unchanged. Lower the source exposure and reimport to preserve detail in those highlights. The importer averages the light over each filter sample's area before computing rough reflections and diffuse lighting, so a small bright sun illuminates its surroundings without isolated bright spots.
 
 ## References
 

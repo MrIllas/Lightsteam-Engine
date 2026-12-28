@@ -1,4 +1,7 @@
 #include "CameraAsset.h"
+#include "SceneLighting.h"
+#include "SkyFaces.h"
+#include "TextureImporter.h"
 #include "Camera.h"
 #include "TextureLease.h"
 #include "GameConfig.h"
@@ -53,7 +56,8 @@ namespace
 		const auto defaults = camera.Settings();
 		Json result = {{"version", 1}, {"effects", Json::array()}};
 		for (auto key : {"profile", "bloom", "bloomThreshold", "saturation", "contrast", "vignette", "outline",
-			"crease", "outlineWidth", "inkColor", "colorLevels", "palette", "dither"})
+			"crease", "outlineWidth", "inkColor", "colorLevels", "palette", "dither",
+			"temperature", "tint", "fogDensity", "fogHeight", "fogFalloff", "fogColor"})
 			result[key] = defaults.at(key);
 		if (!values.is_object()) throw std::runtime_error("Expected a rendering profile");
 		Json fields = Json::object();
@@ -94,8 +98,16 @@ const RenderStyle& CameraAsset::Style()
 	return *style;
 }
 
+std::shared_ptr<const SceneLighting> CameraAsset::Lighting()
+{
+	if (type != RESOURCE_TYPE::LIGHTING) throw std::logic_error("Expected a Lighting asset");
+	if (!lighting) lighting = std::make_shared<SceneLighting>(Settings());
+	return lighting;
+}
+
 CameraAsset::Json CameraAsset::Validate(RESOURCE_TYPE kind, const Json& values)
 {
+	if (kind == RESOURCE_TYPE::LIGHTING) return SceneLighting::Validate(values);
 	if (kind == RESOURCE_TYPE::RENDER_PROFILE) return ValidateStyle(values);
 	Json result;
 	if (kind == RESOURCE_TYPE::SKYBOX)
@@ -163,9 +175,12 @@ void CameraAsset::ValidateGenerator(const std::string& id)
 CameraAsset::Json CameraAsset::RuntimeSetting(const std::string& key, const Json& value)
 {
 	const bool generator = type == RESOURCE_TYPE::RENDER_TEXTURE && (key == "generator" || key == "parameter");
-	const bool lighting = type == RESOURCE_TYPE::SKYBOX && (key == "irradianceIntensity" || key == "specularIntensity" ||
+	const bool skySetting = type == RESOURCE_TYPE::SKYBOX && (key == "irradianceIntensity" || key == "specularIntensity" ||
 		key == "primaryIntensity" || key == "secondaryIntensity");
-	if (!generator && !lighting) throw std::runtime_error("Unknown camera asset setting");
+	const bool sceneSetting = type == RESOURCE_TYPE::LIGHTING && key != "version" && key != "sun";
+	if (!generator && !skySetting && !sceneSetting) throw std::runtime_error("Unknown camera asset setting");
+	if (sceneSetting && key == "skybox" && !value.is_null() && value != "" &&
+		!Find(value.get<std::string>(), RESOURCE_TYPE::SKYBOX)) throw std::runtime_error("Invalid skybox reference");
 	const auto& current = Settings().at(key);
 	if (value.is_null() || value == current) return current;
 	auto next = settings;
@@ -179,6 +194,11 @@ CameraAsset::Json CameraAsset::RuntimeSetting(const std::string& key, const Json
 		Graphics::Destroy(image);
 		Graphics::Destroy(pending);
 		image = pending = 0;
+		++revision;
+	}
+	if (sceneSetting)
+	{
+		lighting.reset();
 		++revision;
 	}
 	settings = std::move(next);
@@ -206,6 +226,7 @@ void CameraAsset::Import()
 		auto next = Validate(type, text.empty() ? Json::object() : Json::parse(text));
 		const char* extension = type == RESOURCE_TYPE::SKYBOX ? ".skybox" : ".rendertexture";
 		if (type == RESOURCE_TYPE::RENDER_PROFILE) extension = ".renderprofile";
+		if (type == RESOURCE_TYPE::LIGHTING) extension = ".lighting";
 		auto path = std::string(PROJECT_MATERIALS) + "/" + uuid + extension;
 		GameFiles::Write(path, next.dump(4));
 		if (text.empty()) GameFiles::Replace(assetsFile, next.dump(4));
@@ -245,7 +266,12 @@ void CameraAsset::Store(const Json& values)
 	auto text = next.dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);
+	// Rotation, tint and exposure do not change the filtered radiance.
+	const bool keepFaces = cubemap && next.at("type") == 1 && SkyFaces::Revisions(next) == faceSources;
+	const auto filtered = keepFaces ? cubemap : 0;
+	if (keepFaces) cubemap = 0;
 	CleanInstance();
+	cubemap = filtered;
 	settings = std::move(next);
 	NotifyChanged();
 }
@@ -256,20 +282,49 @@ const CameraAsset::Json& CameraAsset::Settings()
 	return settings;
 }
 
-Graphics::TextureBinding CameraAsset::Environment(Graphics::ViewData& view)
+Graphics::TextureBinding CameraAsset::Environment(Graphics::ViewData& view, const SceneLighting* scene)
 {
 	const auto& values = Settings();
-	if (values.at("type") != 0 || values.at("panorama") == "") return {};
-	const float diffuse = values.at("irradianceIntensity");
-	const float specular = values.at("specularIntensity");
-	if (diffuse <= 0 && specular <= 0) return {};
-	if (!panorama) panorama = std::make_unique<TextureLease>(values.at("panorama").get<std::string>());
-	const float angle = values.at("rotation").get<float>() * .01745329252f;
-	view.environment[0] = cosf(angle);
-	view.environment[1] = sinf(angle);
-	view.environment[2] = diffuse;
-	view.environment[3] = specular;
-	return panorama->Binding();
+	if (scene) scene->Apply(view, &values);
+	else
+	{
+		const float angle = values.at("rotation").get<float>() * .01745329252f;
+		view.environment[0] = cosf(angle);
+		view.environment[1] = sinf(angle);
+		view.environment[2] = values.at("irradianceIntensity");
+		view.environment[3] = values.at("specularIntensity");
+	}
+	if (view.environment[2] <= 0 && view.environment[3] <= 0) return {};
+	if (values.at("type") == 0)
+	{
+		if (values.at("panorama") == "") return {};
+		if (!panorama) panorama = std::make_unique<TextureLease>(values.at("panorama").get<std::string>());
+		return panorama->Binding();
+	}
+
+	if (faceRevision != Changes() || !faceRevision)
+	{
+		faceRevision = Changes();
+		const auto revisions = SkyFaces::Revisions(values);
+		if (cubemap && revisions == faceSources)
+			return {cubemap, true, false, {TextureWrap::Repeat, TextureWrap::Clamp}};
+		faceSources = revisions;
+		Graphics::Destroy(cubemap);
+		cubemap = 0;
+		try
+		{
+			SkyFaces faces;
+			if (faces.Load(values))
+			{
+				cubemap = TextureImporter::CreateEnvironment([&](const float3& d) { return faces.Sample(d); });
+			}
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ATTENTION, "Cannot filter skybox. %s", e.what());
+		}
+	}
+	return {cubemap, true, false, {TextureWrap::Repeat, TextureWrap::Clamp}};
 }
 
 Graphics::ReflectionMaps CameraAsset::Reflections(Graphics::ViewData& view)
@@ -307,6 +362,10 @@ void CameraAsset::CleanInstance()
 	panorama.reset();
 	for (auto& probe : probes) probe.reset();
 	style.reset();
+	lighting.reset();
+	Graphics::Destroy(cubemap);
+	cubemap = 0;
+	faceRevision = 0;
 	Graphics::Destroy(triangle);
 	Graphics::Destroy(image);
 	Graphics::Destroy(pending);

@@ -4,23 +4,135 @@
 #include "ComponentLight.h"
 #include "ComponentMeshRenderer.h"
 #include "Material.h"
+#include "GameTime.h"
+#include "MathGeoLib/include/Geometry/Plane.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+
+struct ShadowHistory
+{
+	struct Resident
+	{
+		uint32_t id;
+		float fade;
+	};
+
+	std::vector<Resident> active;
+	uint64_t frame = 0;
+	float time = 0;
+	float3 position = float3::zero;
+	float3 front = float3::zero;
+};
 
 namespace
 {
 	struct Allocation
 	{
 		const Graphics::LightData* light;
-		const ShadowSettings* settings;
+		ShadowSettings settings;
 		float priority;
 		int tiles;
+		bool visibleReceiver = true;
+		bool selected = false;
+		int previous = -1;
+		float fade = 1;
 	};
 
-	std::vector<Allocation> Allocate(const Frustum& eye, const RenderScene& scene, int& count, int& size)
+	struct Tile
 	{
+		int x, y, size;
+	};
+
+	using Layout = std::array<Tile, Graphics::shadowTiles>;
+
+	// Place the largest squares first. The shader still sees a contiguous range
+	// per light, even when a small face fills a gap between cascade tiles.
+	int Pack(std::span<const Allocation> requests, Layout& layout)
+	{
+		std::array<int, Graphics::shadowTiles> indices{};
+		int count = 0;
+		int area = 0;
+		for (const auto& request : requests)
+		{
+			for (int face = 0; face < request.tiles; ++face)
+			{
+				const int size = request.settings.resolution;
+				area += size * size;
+				layout[count].size = size;
+				indices[count] = count;
+				++count;
+			}
+		}
+		std::stable_sort(indices.begin(), indices.begin() + count, [&](int a, int b)
+		{
+			return layout[a].size > layout[b].size;
+		});
+		const int largest = layout[indices[0]].size;
+		const int smallest = layout[indices[count - 1]].size;
+		for (int extent = largest; ; extent += smallest)
+		{
+			if (extent * extent < area) continue;
+			int placed = 0;
+			while (placed < count)
+			{
+				auto& tile = layout[indices[placed]];
+				bool free = false;
+				for (int y = 0; y + tile.size <= extent && !free; y += tile.size)
+				{
+					for (int x = 0; x + tile.size <= extent; x += tile.size)
+					{
+						free = std::none_of(indices.begin(), indices.begin() + placed, [&](int index)
+						{
+							const auto& other = layout[index];
+							return x < other.x + other.size && x + tile.size > other.x &&
+								y < other.y + other.size && y + tile.size > other.y;
+						});
+						if (!free) continue;
+						tile.x = x;
+						tile.y = y;
+						break;
+					}
+				}
+				if (!free) break;
+				++placed;
+			}
+			if (placed == count) return extent;
+		}
+	}
+
+	// Conservative support of a finite cone or sphere along the inward plane normal.
+	// A light behind the camera can still reach receivers inside the frustum.
+	bool ReachesView(const Graphics::LightData& light, const float3& origin, const Plane (&planes)[6])
+	{
+		const float range = light.color[3];
+		const float3 direction(light.direction[0], light.direction[1], light.direction[2]);
+		const bool spot = int(light.spot[2]) == int(LightType::Spot) && light.spot[0] > 0;
+		const float cosine = spot ? std::clamp(-light.spot[1] / light.spot[0], 0.f, 1.f) : 0;
+		for (const auto& plane : planes)
+		{
+			const float distance = plane.SignedDistance(origin);
+			if (distance <= 0) continue;
+			if (distance > range) return false;
+			if (!spot) continue;
+			const float facing = -plane.normal.Dot(direction);
+			if (facing >= cosine) continue;
+			const float sineProduct = std::sqrt(std::max(0.f, (1 - facing * facing) * (1 - cosine * cosine)));
+			if (distance > range * (facing * cosine + sineProduct)) return false;
+		}
+		return true;
+	}
+
+	std::vector<Allocation> Allocate(Camera& camera, const RenderScene& scene,
+		std::span<const size_t> visible, uint32_t sun)
+	{
+		const auto& eye = camera.frustum;
+		const auto quality = camera.Quality();
+		Plane planes[6];
+		camera.CullingPlanes(planes);
 		std::vector<Allocation> requests;
+		int demand = 0;
 		for (const auto& request : scene.shadows)
 		{
 			auto source = std::ranges::find_if(scene.lights, [&](const auto& light)
@@ -28,34 +140,129 @@ namespace
 				return light.spot[3] == request.id;
 			});
 			if (source == scene.lights.end()) continue;
+			auto settings = request.settings;
+			if (quality.shadowResolution > 0)
+				settings.resolution = std::min(settings.resolution, quality.shadowResolution);
+			if (quality.shadowDistance > 0)
+				settings.distance = std::min(settings.distance, quality.shadowDistance);
+			if (settings.distance <= eye.nearPlaneDistance || settings.resolution <= 4) continue;
 			auto type = LightType(int(source->spot[2]));
-			float weight = source->color[0] + source->color[1] + source->color[2];
+			float weight = (source->color[0] + source->color[1] + source->color[2]) * settings.strength;
+			if (weight <= 0) continue;
 			int tiles = 3;
 			if (type != LightType::Directional)
 			{
 				float3 origin(source->position[0], source->position[1], source->position[2]);
-				float distance = eye.pos.Distance(origin);
-				float range = source->color[3];
-				if (distance > request.settings.distance + range) continue;
-				weight /= std::max(1.f, distance * distance);
+				if ((origin - eye.pos).Dot(eye.front) > settings.distance + source->color[3]) continue;
+				if (!ReachesView(*source, origin, planes)) continue;
+				weight /= std::max(1.f, eye.pos.DistanceSq(origin));
 				tiles = type == LightType::Point ? 6 : 1;
 			}
-			else if (request.settings.distance <= eye.nearPlaneDistance) continue;
-			requests.push_back({&*source, &request.settings, weight, tiles});
+			demand += tiles;
+			requests.push_back({&*source, settings, weight, tiles});
 		}
-		std::ranges::sort(requests, [](const auto& a, const auto& b)
+		// Avoid scanning the visible set in the common case when every light fits.
+		// Rank receivers only. The caster draw must still include offscreen geometry.
+		if (demand > Graphics::shadowTiles)
 		{
+			for (auto& request : requests)
+			{
+				const auto& light = *request.light;
+				const float3 origin(light.position[0], light.position[1], light.position[2]);
+				const float3 axis(light.direction[0], light.direction[1], light.direction[2]);
+				const float range = light.color[3];
+				const bool spot = request.tiles == 1 && light.spot[0] > 0;
+				const float cosine = spot ? std::clamp(-light.spot[1] / light.spot[0], 0.f, 1.f) : 0;
+				const float sine = std::sqrt(1 - cosine * cosine);
+				request.visibleReceiver = std::ranges::any_of(visible, [&](size_t index)
+				{
+					const auto& item = scene.items[index];
+					if (!item.component->receiveShadows) return false;
+					if (item.boundsPadding < 0) return true;
+					const float3 center = item.bounds.CenterPoint();
+					const float radius = item.bounds.HalfSize().Length();
+					if ((center - eye.pos).Dot(eye.front) > request.settings.distance + radius) return false;
+					if (light.position[3] == 0) return true;
+					if (item.bounds.ClosestPoint(origin).DistanceSq(origin) > range * range) return false;
+					if (!spot) return true;
+					// A bright spot pointing away must not displace a light aimed at the receiver.
+					const float3 delta = center - origin;
+					const float axial = delta.Dot(axis);
+					if (axial < -radius) return false;
+					const float radial = std::sqrt(std::max(0.f, delta.LengthSq() - axial * axial));
+					return radial * cosine - axial * sine <= radius;
+				});
+			}
+		}
+		if (requests.empty())
+		{
+			camera.shadowHistory.reset();
+			return {};
+		}
+		if (!camera.shadowHistory) camera.shadowHistory = std::make_shared<ShadowHistory>();
+		auto& history = *camera.shadowHistory;
+		const auto frame = Graphics::FrameCount();
+		const float time = GameTime::RenderTime();
+		const bool cut = frame > history.frame + 1 || frame < history.frame ||
+			eye.front.Dot(history.front) < .7071f || eye.pos.DistanceSq(history.position) > 25.f;
+		if (cut) history.active.clear();
+		for (auto& request : requests)
+		{
+			for (int i = 0; i < int(history.active.size()); ++i)
+			{
+				const auto& resident = history.active[i];
+				if (resident.id != request.light->spot[3]) continue;
+				request.previous = i;
+				request.fade = resident.fade;
+				// Keep near-tied lights resident as the camera moves across their midpoint.
+				request.priority *= 1.15f;
+				break;
+			}
+		}
+		std::ranges::sort(requests, [sun](const auto& a, const auto& b)
+		{
+			if (a.visibleReceiver != b.visibleReceiver) return a.visibleReceiver;
+			if (sun && (a.light->spot[3] == sun) != (b.light->spot[3] == sun)) return a.light->spot[3] == sun;
+			if ((a.tiles == 3) != (b.tiles == 3)) return a.tiles == 3;
 			if (a.priority != b.priority) return a.priority > b.priority;
 			return a.light->spot[3] < b.light->spot[3];
 		});
-		// A point light is either allocated all six faces or left unshadowed.
-		std::erase_if(requests, [&](const auto& request)
+		// Select whole point lights and cascade sets. Retire a visible loser over
+		// 100 ms before handing its space to a newcomer. Never exceed the budget.
+		int wanted = 0;
+		for (auto& request : requests)
 		{
-			if (count + request.tiles > Graphics::shadowTiles) return true;
-			count += request.tiles;
-			size = std::max(size, request.settings->resolution);
-			return false;
+			if (wanted + request.tiles > Graphics::shadowTiles) continue;
+			request.selected = true;
+			wanted += request.tiles;
+		}
+		const float step = frame == history.frame ? 0.f : std::clamp((time - history.time) * 10.f, .04f, 1.f);
+		std::ranges::stable_sort(requests, [](const auto& a, const auto& b)
+		{
+			if (a.previous < 0 || b.previous < 0) return a.previous > b.previous;
+			return a.previous < b.previous;
 		});
+		const bool first = history.active.empty();
+		history.active.clear();
+		int count = 0;
+		size_t kept = 0;
+		for (auto& request : requests)
+		{
+			if (count + request.tiles > Graphics::shadowTiles) continue;
+			if (!request.selected && (request.previous < 0 || !request.visibleReceiver)) continue;
+			if (request.previous < 0 && !first) request.fade = 0;
+			request.fade = std::clamp(request.fade + (request.selected ? step : -step), 0.f, 1.f);
+			if (!request.selected && request.fade <= 0) continue;
+			count += request.tiles;
+			request.settings.strength *= request.fade;
+			history.active.push_back({uint32_t(request.light->spot[3]), request.fade});
+			requests[kept++] = request;
+		}
+		requests.resize(kept);
+		history.frame = frame;
+		history.time = time;
+		history.position = eye.pos;
+		history.front = eye.front;
 		return requests;
 	}
 
@@ -141,15 +348,26 @@ namespace
 	}
 }
 
-void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, Graphics::ViewData& view)
+void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const size_t> visible, Graphics::ViewData& view)
 {
-	if (scene.shadows.empty() || scene.items.empty()) return;
-	int count = 0, stride = 0;
-	auto requests = Allocate(eye.frustum, scene, count, stride);
+	if (scene.shadows.empty() || scene.items.empty())
+	{
+		eye.shadowHistory.reset();
+		return;
+	}
+	auto requests = Allocate(eye, scene, visible, view.lightCount[1]);
 	if (requests.empty()) return;
-	int columns = int(std::ceil(std::sqrt(float(count))));
-	int extent = columns * stride;
-	if (!Graphics::BeginShadow(extent)) return;
+	Layout layout{};
+	int extent = Pack(requests, layout);
+	while (!Graphics::BeginShadow(extent))
+	{
+		int largest = 0;
+		for (const auto& request : requests) largest = std::max(largest, request.settings.resolution);
+		if (largest <= 128) return;
+		for (auto& request : requests)
+			if (request.settings.resolution == largest) request.settings.resolution /= 2;
+		extent = Pack(requests, layout);
+	}
 	try
 	{
 		AABB bounds = scene.items.front().bounds;
@@ -157,7 +375,7 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, Graphics::ViewDa
 		int tile = 0;
 		for (const auto& request : requests)
 		{
-			const auto& settings = *request.settings;
+			const auto& settings = request.settings;
 			const auto& source = *request.light;
 			int size = settings.resolution;
 			Camera camera;
@@ -171,8 +389,8 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, Graphics::ViewDa
 			float nearZ = start;
 			for (int face = 0; face < request.tiles; ++face, ++tile)
 			{
-				int x = (tile % columns) * stride;
-				int y = (tile / columns) * stride;
+				const int x = layout[tile].x;
+				const int y = layout[tile].y;
 				float split = 0;
 				if (source.position[3] == 0)
 				{
@@ -199,7 +417,7 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, Graphics::ViewDa
 				control[1] = settings.distance;
 			}
 		}
-		view.shadow[0] = float(count);
+		view.shadow[0] = float(tile);
 		view.shadow[1] = 1.f / extent;
 		view.shadow[2] = float(scene.shadows.size() - requests.size());
 	}

@@ -19,6 +19,29 @@ AssimpUtilities::Scene AssimpUtilities::Import(const std::string& path)
 	return scene;
 }
 
+namespace
+{
+	bool ReadCoordinates(const aiMaterial& source, aiTextureType type, Animation::Surface& surface, const char* slot)
+	{
+		aiString path;
+		unsigned uv = 0;
+		aiTextureMapMode modes[3]{};
+		if (source.GetTexture(type, 0, &path, nullptr, &uv, nullptr, nullptr, modes) != AI_SUCCESS) return false;
+		if (uv > 1) throw std::runtime_error(std::string(slot) + " requires an unsupported UV set");
+		auto wrap = [](aiTextureMapMode mode)
+		{
+			if (mode == aiTextureMapMode_Clamp) return TextureWrap::Clamp;
+			if (mode == aiTextureMapMode_Mirror) return TextureWrap::Mirror;
+			return TextureWrap::Repeat;
+		};
+		auto& map = surface.maps[slot];
+		map.uv = int(uv);
+		map.sampling.wrapU = wrap(modes[0]);
+		map.sampling.wrapV = wrap(modes[1]);
+		return true;
+	}
+}
+
 bool AssimpUtilities::ReadSurface(const aiMaterial& material, Animation::Surface& target)
 {
 	aiString name;
@@ -35,7 +58,17 @@ bool AssimpUtilities::ReadSurface(const aiMaterial& material, Animation::Surface
 	target.metallic = 0;
 	bool hasMetal = material.Get(AI_MATKEY_METALLIC_FACTOR, target.metallic) == AI_SUCCESS;
 	bool hasRoughness = material.Get(AI_MATKEY_ROUGHNESS_FACTOR, target.roughness) == AI_SUCCESS;
-	target.pbr = hasMetal || hasRoughness;
+	if (!ReadCoordinates(material, aiTextureType_BASE_COLOR, target, "albedo"))
+		ReadCoordinates(material, aiTextureType_DIFFUSE, target, "albedo");
+	const bool normals = ReadCoordinates(material, aiTextureType_NORMALS, target, "normalMap");
+	const bool occlusion = ReadCoordinates(material, aiTextureType_AMBIENT_OCCLUSION, target, "occlusionMap");
+	const bool emissive = ReadCoordinates(material, aiTextureType_EMISSIVE, target, "emissionMap");
+	const bool metal = ReadCoordinates(material, aiTextureType_METALNESS, target, "metallicRoughness");
+	const bool rough = ReadCoordinates(material, aiTextureType_DIFFUSE_ROUGHNESS, target, "metallicRoughness");
+	if (metal && !hasMetal) target.metallic = 1;
+	if (emissive) target.emission = float4(1, 1, 1, 1);
+	target.pbr = hasMetal || hasRoughness || metal || rough || normals || occlusion || emissive;
+	if (target.maps.contains("albedo") && target.maps.at("albedo").uv == 1) target.pbr = true;
 	aiColor3D emission;
 	if (material.Get(AI_MATKEY_COLOR_EMISSIVE, emission) == AI_SUCCESS &&
 		(emission.r > 0 || emission.g > 0 || emission.b > 0))
@@ -43,7 +76,5 @@ bool AssimpUtilities::ReadSurface(const aiMaterial& material, Animation::Surface
 		target.emission = float4(emission.r, emission.g, emission.b, 1);
 		target.pbr = true;
 	}
-	if (material.GetTextureCount(aiTextureType_METALNESS) || material.GetTextureCount(aiTextureType_DIFFUSE_ROUGHNESS))
-		LOG(LOG_TYPE::ATTENTION, "%s has unpacked metallic or roughness maps. Assign a packed map in the material.", name.C_Str());
 	return hasColor || target.pbr || target.doubleSided || target.blend;
 }

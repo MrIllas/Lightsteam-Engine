@@ -1,5 +1,6 @@
 #include "Material.h"
 #include "CameraAsset.h"
+#include "Camera.h"
 #include "Resource.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
@@ -80,6 +81,11 @@ Graphics::CullMode MaterialFormat::ParseCull(const std::string& name)
 
 Material::Material(std::string name, std::string shader) : name(std::move(name)), shaderId(std::move(shader))
 {
+}
+
+const char* Material::InitialShader()
+{
+	return ProjectRenderProfile() == RenderProfile::Standard ? Shader::pbr : Shader::lit;
 }
 
 void Material::SetShader(const std::string& id)
@@ -291,6 +297,7 @@ void Material::WriteUniforms(const Shader& current, const Graphics::Program& pro
 
 Graphics::TextureBinding Material::FindTexture(const Shader& current, const std::string& name)
 {
+	if (name == "LS_BRDF") return TextureLease::Builtin("LS_BRDF");
 	auto* property = current.FindProperty(name);
 	auto own = textures.find(name);
 	Graphics::TextureBinding result;

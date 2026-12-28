@@ -76,7 +76,7 @@ void WindowScene::Update()
 		ImGui::SameLine();
 		AudioEditor::Toolbar();
 		ImGui::SameLine();
-		toolbar.Draw(settings, *sceneInstance);
+		toolbar.Draw(settings, *sceneInstance, *camInstance->editorCamera.renderer);
 		ImGui::PopStyleVar();
 		ImGui::EndChild();
 		ImGui::Separator();

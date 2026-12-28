@@ -81,7 +81,7 @@ geometry fills gaps. Check doorways and thin railings during a pan. See
 
 ## Skyboxes
 
-Create a **Skybox** in the Library. Choose a 2:1 panorama or assign all six faces. At zero rotation, an unrotated camera looks at Front (−Z). Right is +X and Top is +Y. Adjust rotation in degrees, tint and exposure. Set the camera's **Clear Flags** to **Skybox** and assign the asset. By default the sky affects only the background. For panorama lighting on PBR materials, enable **Environment** on an sRGB texture or import a [Radiance HDR panorama](../Assets/Import.md#hdr-panoramas). Raise the Skybox's [irradiance and specular intensities](../API/Skybox.md#irradianceintensity) to control diffuse light and reflections independently.
+Open [View > Rendering > Lighting](Lighting.md) to choose the scene sky. Create a **Skybox** in the Library to use a panorama or six faces. With zero rotation the front face points toward −Z, right toward +X and top toward +Y. Use **Clear Flags > Skybox** on cameras that should draw it. For independent skies on a portrait or camera feed, enable **Override Scene Lighting**.
 
 ## Camera feeds
 

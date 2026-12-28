@@ -109,7 +109,7 @@ namespace Ember
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.", Library | Scene | Hierarchy | Code,
 			 "Install the built-in Ember character package and attach its movement script?"},
 			{"scene", "animation", "node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
-				"ParticleEmitter renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. sortingLayer and sortingOrder are signed integers in -32768..32767. "
+				"ParticleEmitter renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. softDistance 0..10 metres fades Standard billboards near opaque surfaces. sortingLayer and sortingOrder are signed integers in -32768..32767. "
 			 "Use clip by name, events:[{clip,name,time,data}], states:[{clip}], transitions:[{from,to,parameter,op,value,fade}], "
 			 "parameters:{Speed:0}, layers, constraints, or Director tracks:[{kind,target,start,end,clip}]. Model and audio references use asset paths or IDs.",
 			 Inspector | Library},
@@ -144,6 +144,8 @@ namespace Ember
 			{"scene", "camera", "node. Optional main:true, projection:0 perspective/1 orthographic, fov, orthographicSize, near, far, aspectMode:0 auto/1 16:9/2 16:10/3 4:3/4 21:9/5 square/6 custom, customAspect, "
 				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left, "
 				"profile:-1 inherit/0 Standard 3D/5 Polyx, exposure:-16..16, autoExposure:bool, adaptationRate:0.1..20, toneMap:bool, fxaa:bool or samples:1/2/4 (MSAA), postMaterial:path or UUID, bloom:0..5, bloomThreshold:0..100, saturation/contrast:0..2, vignette/outline:0..1, crease:0 off or 1..180 degrees with outline, outlineWidth:1..4 pixels, inkColor:[r,g,b] sRGB 0..1. "
+				"Standard 3D supports daylight 0..8 when no skybox asset is assigned. Set overrideQuality true for camera renderScale 0.5..1, shadowLimit 0/128/256/512/1024, shadowRange in metres (0 inherits the light), ambientOcclusion 0..2, occlusionRadius 0.01..10 and occlusionSamples 4..16. "
+				"debugView 0 shaded, 1 depth, 2 normals, 3 clusters, 4 shadow tiles, 5 occlusion, 6 indirect. temperature and tint -1..1, fogDensity 0..2, fogHeight metres, fogFalloff 0..10, fogColor sRGB. "
 				"Polyx without splatting supports pixelRows, pixelFit:0 adaptive/1 locked/2 fill, pixelColumns for locked fit, pixelZoom:1..16. "
 				"Both modes support colorLevels:0 off or 2..256 per channel, palette:up to 16 sRGB [r,g,b] colors in 0..1 ([] clears, overrides colorLevels), dither:0..1. Polyx supports pixelSnapping:bool (default true, motion and orthographic camera), smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Both Polyx projections support experimental texelSplatting:bool (default true, keeps the orthographic grid and Smooth Pan), probeResolution:16..512, probeSpacing:0.01..100.", Inspector},
 			{"appearance", "light", "node, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
@@ -169,7 +171,7 @@ namespace Ember
 			{"appearance", "create_render_profile", "path:*.renderprofile, optional properties:{profile:-1 inherit/0 Standard 3D/5 Polyx, effects:[up to 8 full-screen material paths], bloom,bloomThreshold,saturation,contrast,vignette,outline,outlineWidth,crease,inkColor,colorLevels,palette,dither as for camera}. Use camera profileAsset to reference this asset and overridePost to use local effects.", Library},
 			{"appearance", "camera_asset", "path:*.skybox, *.renderprofile or *.rendertexture, read or update properties as for create_skybox/create_render_profile/create_render_texture", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
-			{"appearance", "texture", "path, optional linear,nearest,mipmaps,environment,normalMap,compressed booleans and alphaCutoff (0-1). Use normalMap for normalized mips and linear for masks. Environment bakes a panorama for image-based lighting. Compression uses BC1 or BC3 for ordinary textures.", Library},
+			{"appearance", "texture", "path, optional wrapU,wrapV (Repeat/Clamp/Mirror), linear,nearest,mipmaps,anisotropic,environment,normalMap,compressed booleans and alphaCutoff (0-1). Use normalMap for normalized mips and linear for masks. Environment bakes a panorama for image-based lighting. Compression uses BC1 or BC3 for ordinary textures.", Library},
 			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.hdr/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
 			{"assets", "place_model", "path:Assets model (.fbx/.glb/.gltf/.dae), optional name,parent,folder:[names]", Library | Scene | Hierarchy},
@@ -973,7 +975,13 @@ namespace Ember
 		}
 		if (action == "material" || action == "create_material" || action == "create_playlist" || action == "camera_asset" ||
 			action == "create_skybox" || action == "create_render_texture" || action == "create_render_profile") optional("properties", "object");
-		if (action == "texture") optional("linear", "boolean");
+		if (action == "texture")
+		{
+			optional("linear", "boolean");
+			optional("anisotropic", "boolean");
+			optional("wrapU");
+			optional("wrapV");
+		}
 		if (action == "move_asset") need("to");
 		if (action == "vault_search")
 		{

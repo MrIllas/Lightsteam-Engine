@@ -45,6 +45,7 @@ namespace
 		{"Skyboxes", RESOURCE_TYPE::SKYBOX},
 		{"Render Textures", RESOURCE_TYPE::RENDER_TEXTURE},
 		{"Render Profiles", RESOURCE_TYPE::RENDER_PROFILE},
+		{"Lighting", RESOURCE_TYPE::LIGHTING},
 		{"Fonts", RESOURCE_TYPE::UI_FONT},
 		{"UI Styles", RESOURCE_TYPE::UI_STYLE},
 		{"UI Themes", RESOURCE_TYPE::UI_THEME},
@@ -580,6 +581,16 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	}
 	if (entry.type == FileType::Scene)
 	{
+		const auto preview = thumbnails.scenes.Project(entry.Path());
+		if (preview.handle)
+		{
+			const float scale = previewSize / (std::max)(preview.width, preview.height);
+			const ImVec2 size{preview.width * scale, preview.height * scale};
+			const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
+			draw.AddImageRounded(Graphics::UiTexture(preview.handle), start, start + size,
+				{0, 1}, {1, 0}, IM_COL32_WHITE, 3 * unit);
+			return;
+		}
 		draw.AddRect(point(4, 9), point(56, 51), color, 5 * unit, stroke);
 		draw.AddCircleFilled(point(41, 22), 6 * unit, color);
 		draw.AddTriangleFilled(point(8, 46), point(23, 24), point(38, 46), color);

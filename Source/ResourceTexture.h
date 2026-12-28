@@ -1,5 +1,6 @@
 #pragma once
 #include "Resource.h"
+#include "TextureSampling.h"
 
 struct TextureData;
 
@@ -19,12 +20,17 @@ public:
 	void SetCompressed(bool value);
 	void SetMipFilter(bool normal, float cutoff);
 	void SetSampling(bool point, bool generateMips);
+	void SetSampler(TextureSampling value);
+	static TextureSampling ReadSampler(const nlohmann::ordered_json& metadata);
 
 public:
 	TextureData* texture = nullptr;
+	// Changes only when the decoded colors can change, including in-place reimports.
+	uint64_t pixelRevision = serial;
 	// Data such as normal maps skips the sRGB conversion that colors need.
 	bool linear = false;
 	bool nearest = false;
+	TextureSampling sampling{.anisotropic = true};
 	bool environment = false;
 	bool mipmaps = true;
 	bool normalMap = false;

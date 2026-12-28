@@ -45,7 +45,11 @@ namespace Graphics
 			{
 				m.Fail("missing entry point " + Quote(entry));
 			}
-			if (d.spec_constant_count || (d.push_constant_block_count && stage != SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT))
+			const bool fogBlend = d.spec_constant_count == 1 && stage == SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT &&
+				d.spec_constants[0].constant_id == 0x4c53 && d.spec_constants[0].default_value_size == 4 &&
+				d.spec_constants[0].name && std::strcmp(d.spec_constants[0].name, "LS_FogBlend") == 0;
+			if ((d.spec_constant_count && !fogBlend) ||
+				(d.push_constant_block_count && stage != SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT))
 			{
 				m.Fail("custom push constants and specialization constants are not supported");
 			}
@@ -130,7 +134,7 @@ namespace Graphics
 			if (!inserted && it->second != d.binding) m.Fail(it->first + " has a different binding in each stage");
 		}
 
-		void ReadDescriptors(const Module& m, Program& program, Slots& textures, Slots& samplers)
+		void ReadDescriptors(const Module& m, Program& program, Slots& textures, Slots& samplers, bool& objectResource)
 		{
 			for (uint32_t i = 0; i < m.data.descriptor_binding_count; ++i)
 			{
@@ -144,19 +148,36 @@ namespace Graphics
 					const bool viewImage = ((d.binding == 2 && name == "LS_ShadowAtlas") ||
 						(d.binding == 4 && name == "LS_Environment") ||
 						(d.binding == 6 && name == "LS_PrimaryProbe") ||
-						(d.binding == 7 && name == "LS_SecondaryProbe")) &&
+						(d.binding == 7 && name == "LS_SecondaryProbe") ||
+						(d.binding == 8 && name == "LS_OpaqueColor") ||
+						(d.binding == 9 && name == "LS_OpaqueDepth") ||
+						(d.binding == 10 && name == "LS_OcclusionDepth")) &&
 						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
 						d.image.dim == SpvDim2D && !d.image.arrayed && !d.image.ms && d.type_description &&
 						(d.type_description->type_flags & SPV_REFLECT_TYPE_FLAG_FLOAT);
 					const bool viewSampler = ((d.binding == 3 && name == "LS_ShadowSampler") ||
 						(d.binding == 5 && name == "LS_EnvironmentSampler")) &&
 						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER;
+					if (d.binding == 8) program.readsOpaqueColor = true;
+					if (d.binding == 9) program.readsOpaqueDepth = true;
 					if (!clusters && !viewImage && !viewSampler) m.Fail("unknown engine resource " + Quote(name));
 					program.usesView = true;
 				}
+				else if (d.set == 2 && d.binding != 0)
+				{
+					const bool atlas = d.binding == 1 && name == "LS_Lightmap" &&
+						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
+						d.image.dim == SpvDim2D && !d.image.arrayed && !d.image.ms && d.type_description &&
+						(d.type_description->type_flags & SPV_REFLECT_TYPE_FLAG_FLOAT);
+					const bool coordinates = d.binding == 2 && name == "LS_BakeCoordinates" &&
+						m.data.shader_stage == SPV_REFLECT_SHADER_STAGE_VERTEX_BIT &&
+						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+					if (!atlas && !coordinates) m.Fail("unknown object resource " + Quote(name));
+					objectResource = true;
+				}
 				else if (d.set == 0 || d.set == 2)
 				{
-					static_assert(maxInstances == 64 && sizeof(InstanceData) == 224);
+					static_assert(maxInstances == 64 && sizeof(InstanceData) == 256);
 					const bool instanced = d.set == 2 && name == "LightsteamInstances";
 					const auto objectSize = instanced ? maxInstances * sizeof(InstanceData) : sizeof(ObjectData);
 					const auto expected = d.set ? objectSize : sizeof(ViewData);
@@ -308,8 +329,11 @@ namespace Graphics
 		CheckModule(vertex, program.vertexEntry, SPV_REFLECT_SHADER_STAGE_VERTEX_BIT);
 		CheckModule(fragment, program.fragmentEntry, SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT);
 		Slots textures, samplers;
-		ReadDescriptors(vertex, program, textures, samplers);
-		ReadDescriptors(fragment, program, textures, samplers);
+		bool objectResource = false;
+		ReadDescriptors(vertex, program, textures, samplers, objectResource);
+		ReadDescriptors(fragment, program, textures, samplers, objectResource);
+		if (objectResource && !program.usesObject)
+			vertex.Fail("baked lighting resources require engine object data. Use the lighting helpers");
 		ReadTextures(program, textures, samplers);
 		ReadInputs(vertex, program);
 		CheckStages(vertex, fragment, depthOnly);

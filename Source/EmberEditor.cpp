@@ -1719,7 +1719,7 @@ struct EmberEditor
 			}
 			return paths;
 		};
-		vault.transfer = [*this](auto& src, auto& target) { return Transfer(src, target); };
+		vault.transfer = [*this](auto& src, auto& target, const Json& meta) { return Transfer(src, target, meta); };
 		vault.reveal = [*this](const std::string& path)
 		{
 			library.NavigateTo(*Folder(path));
@@ -1754,7 +1754,7 @@ struct EmberEditor
 		return it != pool.end() && it->second ? it->second->GetAssetsFile() : "";
 	}
 
-	std::string Transfer(const fs::path& source, const std::string& path) const
+	std::string Transfer(const fs::path& source, const std::string& path, const Json& metadata) const
 	{
 		Require(!scene.Playing(), "Stop Play before importing.");
 		auto dest = ProjectPath(path, FolderAccess::UserRead | FolderAccess::UserWrite);
@@ -1764,7 +1764,8 @@ struct EmberEditor
 			"Choose an unused filename in a writable Library folder.");
 		auto ext = Ember::Extension(path);
 		if (Ember::ImageFile(path)) Ember::LoadPicture(source, 128);
-		if (Ember::ModelFile(path))
+		// Native glTF import validates the model and its buffers. The preview library only reads FBX and Collada here.
+		if (Ember::ModelFile(path) && ext != ".glb" && ext != ".gltf")
 		{
 			Ember::MeshPreview preview(source);
 		}
@@ -1776,6 +1777,7 @@ struct EmberEditor
 		library.gridDirty = true;
 		try
 		{
+			if (!metadata.empty()) GameFiles::Write(meta, metadata.dump(4));
 			ProjectManager::FolderSystemUpdate(parent);
 			if (ext == ".cs")
 			{
@@ -1785,8 +1787,10 @@ struct EmberEditor
 			else resources.FolderFileCheck(parent);
 			auto id = Identify(path);
 			Require(!id.empty() && Json::parse(GameFiles::Read(meta)).at("UUID") == id, "Missing Library metadata.");
-			if (ext != ".cs" && !Ember::DocumentFile(path) && ext != ".sc" && ext != ".prefab" &&
-				ext != ".ttf" && ext != ".otf" && ext != ".wav" && ext != ".ogg" && ext != ".mp3" && ext != ".flac" && ext != ".playlist")
+			const auto type = ModuleResources::GetResourceType(ext.substr(1));
+			if (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MATERIAL ||
+				type == RESOURCE_TYPE::SHADER || type == RESOURCE_TYPE::LIGHTING || type == RESOURCE_TYPE::SKYBOX ||
+				type == RESOURCE_TYPE::RENDER_TEXTURE || type == RESOURCE_TYPE::RENDER_PROFILE)
 			{
 				auto* item = library.resInstance->resources.at(id);
 				auto cache = Projects::FromUtf8(item->GetProjectFile());
@@ -1895,6 +1899,18 @@ struct EmberEditor
 		{
 			auto* texture = library.resInstance->Find<ResourceTexture>(Identify(path).c_str());
 			Require(texture, "Select an imported texture.");
+			constexpr const char* modes[] = {"Repeat", "Clamp", "Mirror"};
+			auto wrap = [&](const char* field, TextureWrap current)
+			{
+				if (!a.contains(field)) return current;
+				const auto value = a.at(field).get<std::string>();
+				const auto mode = std::ranges::find(modes, value);
+				Require(mode != std::end(modes), "Choose Repeat, Clamp or Mirror for texture wrapping.");
+				return TextureWrap(mode - std::begin(modes));
+			};
+			const auto wrapU = wrap("wrapU", texture->sampling.wrapU);
+			const auto wrapV = wrap("wrapV", texture->sampling.wrapV);
+			const bool anisotropic = a.value("anisotropic", texture->sampling.anisotropic);
 			if (a.contains("environment")) texture->SetEnvironment(a.at("environment").get<bool>());
 			if (a.contains("normalMap") || a.contains("alphaCutoff"))
 				texture->SetMipFilter(a.value("normalMap", texture->normalMap), a.value("alphaCutoff", texture->alphaCutoff));
@@ -1902,7 +1918,14 @@ struct EmberEditor
 			if (a.contains("nearest") || a.contains("mipmaps"))
 				texture->SetSampling(a.value("nearest", texture->nearest), a.value("mipmaps", texture->mipmaps));
 			if (a.contains("compressed")) texture->SetCompressed(a.at("compressed").get<bool>());
+			auto sampling = texture->sampling;
+			sampling.wrapU = wrapU;
+			sampling.wrapV = wrapV;
+			sampling.anisotropic = anisotropic;
+			texture->SetSampler(sampling);
 			return {{"path", path}, {"linear", texture->linear}, {"nearest", texture->nearest}, {"compressed", texture->compressed},
+				{"wrapU", modes[int(texture->sampling.wrapU)]}, {"wrapV", modes[int(texture->sampling.wrapV)]},
+				{"anisotropic", texture->sampling.anisotropic},
 				{"normalMap", texture->normalMap}, {"alphaCutoff", texture->alphaCutoff},
 				{"mipmaps", texture->mipmaps}, {"environment", texture->environment}};
 		}

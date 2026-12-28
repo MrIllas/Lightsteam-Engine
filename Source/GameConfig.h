@@ -5,6 +5,10 @@
 #include <filesystem>
 #include "Nlohmann/json.hpp"
 #include "RenderProfile.h"
+#include "PostSettings.h"
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, shadowResolution, shadowDistance,
+	antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples)
 
 struct GameConfig
 {
@@ -12,6 +16,7 @@ struct GameConfig
 	int width = 1280, height = 720;
 	RenderProfile renderProfile = RenderProfile::Standard;
 	std::string renderProfileAsset;
+	StandardQuality standardQuality;
 	nlohmann::ordered_json audio = nlohmann::ordered_json::object();
 	std::string gameId;
 	std::string uiBackend = "GPU", uiTheme;
@@ -31,7 +36,7 @@ struct GameConfig
 	void Validate() const;
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, renderProfile, renderProfileAsset, uiBackend, uiTheme, uiScale,
 												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
-												ignoredCollisions, audio, gameId)
+												ignoredCollisions, audio, gameId, standardQuality)
 };
 
 namespace GameFiles

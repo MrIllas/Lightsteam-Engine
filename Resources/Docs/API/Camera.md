@@ -46,6 +46,42 @@ raster sizes and crops agree. Incompatible depth-sharing layers and overlays tha
 destination multiplication can switch to Standard for the stack. `StandardStackFallback`
 reports this. Match their layouts or use `DepthOnly` when you need only the earlier color.
 
+An empty `DontClear` overlay with no post material or pending pick can be skipped. It
+leaves the earlier cameras' sampling, exposure and depth intact.
+
+## Standard 3D quality
+
+New Standard scenes enable **Skybox**, `Daylight = 1`, tone mapping, FXAA and a
+shadowed directional light. The engine treats one world unit as one metre. A scene
+saved without `Daylight` retains its original lighting. Use `Daylight` from 0 to 8
+to light surfaces with the built-in HDR panorama. Choose `CameraClearFlags.Skybox`
+to see the sky. Assigning a [Skybox](Skybox.md) takes precedence.
+
+Set `OverrideQuality = true` to replace the [project settings](../Editor/Project-Settings.md#standard-3d-quality)
+for this camera. Changing quality preserves the camera profile and materials.
+
+| Property | Effect |
+| --- | --- |
+| `RenderScale` | Internal width and height from 0.5 to 1 times output size. The screen UI keeps its original resolution. |
+| `ShadowLimit`, `ShadowRange` | Cap each light's resolution at 128, 256, 512 or 1024 and its distance in metres. Zero keeps each light's setting. |
+| `Fxaa`, `Samples` | Select FXAA or request 1, 2 or 4 samples. Read `EffectiveFxaa` and `EffectiveSamples` after rendering to check the result. |
+| `AmbientOcclusion` | Screen-space occlusion strength from 0 to 2. Zero skips the depth prepass. Read `OcclusionActive` after rendering. |
+| `OcclusionRadius`, `OcclusionSamples` | Radius from 0.01 to 10 metres and 4 to 16 depth samples per shaded pixel. |
+
+For a diagnostic view, set `DebugView` to a `CameraDebugView` value. Generated surface
+shaders can show `Depth`, `Normals`, `LightClusters`, `ShadowTiles`, `Occlusion` or
+`IndirectDiffuse`. Restore `Shaded` to see the material again. A custom fragment pass
+controls its own output. Turn off grading for raw comparisons.
+
+## White balance and height fog
+
+`Temperature` and `Tint` accept −1 to 1. Zero is neutral. Positive values shift
+towards warm and magenta respectively. In Standard 3D set `FogDensity` from 0 to 2
+at the world elevation `FogHeight` in metres. Density falls exponentially above that
+height. Set `FogFalloff` to 0 for uniform fog or up to 10 for a shallow layer.
+`FogColor` takes sRGB. Set `FogDensity` to 0 to turn fog off. A profile asset
+supplies camera fog until you enable **Override Post Effects**. A linked scene supplies fog ahead of either setting unless **Override Scene Lighting** is enabled.
+
 ## ProfileAsset
 
 `RenderingProfile ProfileAsset { get; set; }`
@@ -602,7 +638,7 @@ Order of the cameras that share a destination. Lower values render first and hie
 
 `CameraClearFlags ClearFlags { get; set; }`
 
-What the camera [clears before it draws](CameraClearFlags.md), inside its fitted rectangle. Defaults to `SolidColor`. Untouched output starts black each frame.
+What the camera [clears before it draws](CameraClearFlags.md), inside its fitted rectangle. New Standard scenes select `Skybox`. A standalone camera defaults to `SolidColor`. Untouched output starts black each frame.
 
 ## BackgroundColor
 
@@ -610,11 +646,17 @@ What the camera [clears before it draws](CameraClearFlags.md), inside its fitted
 
 Color behind the scene with `SolidColor`, and with `Skybox` when the sky is missing. Defaults to a gray of 0.5. Each channel must be between 0 and 1.
 
+## OverrideEnvironment
+
+`bool OverrideEnvironment { get; set; }`
+
+Defaults to false. A linked [Lighting asset](../Editor/Lighting.md) supplies the sky, diffuse and specular intensity and fog. Set this property to true to use the camera sky, daylight and fog instead. The camera keeps its own clear mode, viewpoint, post effects and exposure. Scene lights and baked surfaces remain shared.
+
 ## Skybox
 
 `Skybox Skybox { get; set; }`
 
-The [Skybox](Skybox.md) asset for `CameraClearFlags.Skybox`, or null.
+The camera’s [Skybox](Skybox.md) asset for `CameraClearFlags.Skybox`, or null. Use [RenderSettings.Skybox](RenderSettings.md#scene-environment) for a linked scene.
 
 ## CullingMask
 

@@ -305,6 +305,32 @@ public sealed class Light : Component
 [Usage("Lighting that belongs to the current scene.")]
 public static class RenderSettings
 {
+	static JsonNode Environment(string key, JsonNode value = null) => Call("sceneLighting", "", key, value);
+	static Color ReadColor(string key)
+	{
+		var v = Environment(key);
+		return new((float)v[0], (float)v[1], (float)v[2]);
+	}
+	static void WriteColor(string key, Color value) => Environment(key, new JsonArray(value.R, value.G, value.B));
+
+	public static bool HasLighting => (bool)Environment("linked");
+	public static Skybox Skybox
+	{
+		get => (string)Environment("skybox") is { Length: > 0 } id ? Lightsteam.Skybox.Find(id) : null;
+		set => Environment("skybox", value?.Id ?? "");
+	}
+	public static float Daylight { get => (float)Environment("daylight"); set => Environment("daylight", value); }
+	public static bool FollowSun { get => (bool)Environment("followSun"); set => Environment("followSun", value); }
+	public static float SkyRotation { get => (float)Environment("rotation"); set => Environment("rotation", value); }
+	public static float SkyExposure { get => (float)Environment("exposure"); set => Environment("exposure", value); }
+	public static Color SkyTint { get => ReadColor("tint"); set => WriteColor("tint", value); }
+	public static float IrradianceIntensity { get => (float)Environment("irradianceIntensity"); set => Environment("irradianceIntensity", value); }
+	public static float SpecularIntensity { get => (float)Environment("specularIntensity"); set => Environment("specularIntensity", value); }
+	public static Color FogColor { get => ReadColor("fogColor"); set => WriteColor("fogColor", value); }
+	public static float FogDensity { get => (float)Environment("fogDensity"); set => Environment("fogDensity", value); }
+	public static float FogHeight { get => (float)Environment("fogHeight"); set => Environment("fogHeight", value); }
+	public static float FogFalloff { get => (float)Environment("fogFalloff"); set => Environment("fogFalloff", value); }
+
 	[Usage("Scene ambient color. Lit uses it directly. PBR uses it when the sky provides no diffuse lighting.")]
 	public static Color AmbientLight
 	{

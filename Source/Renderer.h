@@ -23,6 +23,9 @@ struct RenderItem
 	SkinInstance* visualPose = nullptr;
 	MeshRenderer* lod = nullptr;
 	bool revealBlocker = false;
+	float boundsPadding = 0;
+	void IncludeDisplacement();
+	AABB PaddedBounds(AABB local) const;
 	Graphics::Handle Geometry() const;
 	Graphics::Handle Edges() const;
 };
@@ -34,7 +37,13 @@ struct RenderScene
 	std::vector<Graphics::LightData> lights;
 	std::vector<class GameObject*> lightOwners;
 	std::vector<class ComponentParticleEmitter*> emitters;
+	std::vector<class ComponentReflectionProbe*> reflections;
 	float3 ambient = float3::zero;
+	const class LightProbeGrid* lightProbes = nullptr;
+	std::shared_ptr<const class SceneLighting> lighting;
+	uint32_t sunId = 0;
+	float3 sunDirection = float3::zero;
+	float3 sunColor = float3::zero;
 	std::vector<ShadowRequest> shadows;
 
 	void Clear();
@@ -60,11 +69,16 @@ public:
 	~Renderer();
 
 	static void DrawStack(std::vector<Camera*> cameras, int width, int height, const RenderScene& scene, bool depth = true);
+	static void DrawSky(const Camera& camera);
 	static void RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene,
 		uint64_t frame = Graphics::FrameCount() + 1, class ModuleUI* ui = nullptr);
 	static void Cull(Camera& camera, const std::vector<RenderItem>& items, std::vector<size_t>& indices);
 	void Render(bool game = true, bool valid = true, const RenderScene& scene = {}, class ModuleUI* ui = nullptr);
 	RenderOverlay* overlay = nullptr;
+	bool sceneSky = true;
+	bool sceneFog = true;
+	bool scenePost = true;
+	bool sceneLighting = true;
 	unsigned cleanTarget = 0;
 	Camera* cleanCamera = nullptr;
 	float2 cleanSize = {0, 0};
@@ -84,6 +98,8 @@ public:
 
 private:
 	std::vector<size_t> meshes;
+	std::unique_ptr<Camera> preview;
+	void DrawEditor(Camera& lens, float2 dimensions, const RenderScene& scene, const std::vector<size_t>& indices, bool clean);
 
 private:
 	Camera* owner;

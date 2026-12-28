@@ -161,6 +161,7 @@ namespace
 			world = delta * world;
 			item.pose = world.Transposed();
 			if (rate) item.visualPose = item.component->HeldPose(rate, item.bounds);
+			if (item.visualPose) item.bounds = item.PaddedBounds(item.bounds);
 			item.bounds = MathGeoLibUtilities::AffineBounds(item.bounds, item.visualPose ? world : delta);
 		}
 		for (size_t i = 0; i < scene.lights.size(); ++i)

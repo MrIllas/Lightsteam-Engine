@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "AudioEditor.h"
 #include "ModuleEditor.h"
+#include "WindowLighting.h"
 #include "ShaderManager.h"
 #include "ModuleAI.h"
 
@@ -259,9 +260,13 @@ bool ModuleEditor::Start()
 	windows.emplace_back(ember);
 	vaultWindow = new WindowVault(*ai, *app->audio, &ember->Vault());
 	vaultWindow->directory = vaultDirectory;
+	vaultWindow->scenePreviews = &thumbnails.scenes;
 	windows.emplace_back(vaultWindow);
 	audioMixer = new WindowAudioMixer(*projectSettings);
 	windows.emplace_back(audioMixer);
+	auto* lighting = new WindowLighting(*app->scene);
+	windows.emplace_back(lighting);
+	eProps->openLighting = [this, lighting] { OpenPanel(*lighting); };
 	for (auto title : {"Animation", "Animator", "Timeline"}) windows.emplace_back(new WindowAnimation(title));
 	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
 	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
@@ -289,7 +294,11 @@ bool ModuleEditor::Start()
 	hierarchy->sceneDirty = ember->sceneDirty;
 	ember->saveScene = [this] { history->SaveCurrent(); };
 	app->scene->beforeSave = [this](const std::string& path) { history->CheckSave(path); };
-	app->scene->afterSave = [this](const std::string& path) { history->Saved(path); };
+	app->scene->afterSave = [this](const std::string& path)
+	{
+		history->Saved(path);
+		thumbnails.scenes.Project(path, true);
+	};
 	app->fileSystem->onDrop = [this](const std::string& path, const std::string& folder)
 	{
 		imports.Drop(path, folder);
@@ -321,6 +330,7 @@ bool ModuleEditor::CleanUp()
 	if (vaultWindow) vaultWindow->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
+	eProps->reflectionCapture.Reset();
 	ai->CleanUp();
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
@@ -356,6 +366,13 @@ bool ModuleEditor::CleanUp()
 	return true;
 }
 
+UpdateStatus ModuleEditor::PreUpdate()
+{
+	eProps->reflectionCapture.Finish();
+	thumbnails.scenes.Finish();
+	return UPDATE_CONTINUE;
+}
+
 UpdateStatus ModuleEditor::Update()
 {
 	ShaderManager::RefreshIncludes();
@@ -363,6 +380,7 @@ UpdateStatus ModuleEditor::Update()
 	ai->Update();
 	vaultWindow->Poll();
 	DrawEditorGui();
+	thumbnails.scenes.Record();
 
 	return UPDATE_CONTINUE;
 }
@@ -494,6 +512,7 @@ const std::vector<ModuleEditor::ViewGroup>& ModuleEditor::ViewGroups()
 			}
 			if (group.members & Ember::Access::Chat) menus.push_back(WindowEvolveEmber::Title);
 		}
+		result.emplace_back(ViewGroup{"Rendering", {"Lighting"}});
 		return result;
 	}();
 	return groups;

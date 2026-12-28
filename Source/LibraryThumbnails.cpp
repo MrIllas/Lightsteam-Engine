@@ -249,6 +249,7 @@ void LibraryThumbnails::Remove(const std::string& id)
 
 void LibraryThumbnails::Clear()
 {
+	scenes.Clear();
 	materialPreview.reset();
 	fonts.Clear();
 	for (const auto& [id, entry] : cache)

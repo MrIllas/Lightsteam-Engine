@@ -64,6 +64,11 @@ struct CameraOptions
 	float fov = 60, orthoSize = 5;
 	RenderProfile profile = RenderProfile::Inherit;
 	bool overridePost = false;
+	bool overrideEnvironment = false;
+	bool overrideQuality = false;
+	StandardQuality standardQuality;
+	int debugView = 0;
+	float daylight = 0;
 	float exposure = 0;
 	bool autoExposure = false;
 	float adaptationRate = 3;
@@ -82,6 +87,9 @@ struct CameraStats
 	bool rendered = false;
 	int effectiveSamples = 1;
 	bool autoExposureActive = false;
+	bool effectiveFxaa = false;
+	int rasterWidth = 0, rasterHeight = 0;
+	bool occlusionActive = false;
 };
 
 class Camera
@@ -91,18 +99,25 @@ public:
 	Camera(const Camera&) = delete;
 	Camera& operator=(const Camera&) = delete;
 	CameraOptions options;
+	std::shared_ptr<const class SceneLighting> environment;
+	float3 sunDirection = float3::zero;
+	float3 sunColor = float3::zero;
+	bool showFog = true;
 	CameraStats stats;
 	// Only temporary raster and presentation cameras carry a fitted grid.
 	std::optional<CameraMapping> rasterMapping;
 	ExposureHistory metering;
+	std::shared_ptr<struct ShadowHistory> shadowHistory;
 	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;
+	bool captureReflection = false;
 	// Reused by the Polyx pipeline between frames.
 	std::shared_ptr<TexelProbe> probe;
 	std::shared_ptr<VisualPick> picking;
 	std::vector<std::shared_ptr<class Material>> postEffects;
 	const RenderStyle* Style() const;
 	const PostSettings& EffectivePost() const;
+	StandardQuality Quality() const;
 	nlohmann::ordered_json Settings() const;
 	void Configure(const nlohmann::ordered_json& data);
 	void CopyView(const Camera& source);

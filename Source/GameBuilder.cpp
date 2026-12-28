@@ -81,6 +81,7 @@ namespace
 		Json sprites = Json::object();
 		Json audio = Json::object();
 		bool nearest = false, mipmaps = false, compressed = false;
+		Json sampling;
 	};
 
 	class Exporter
@@ -135,7 +136,8 @@ namespace
 					RegisterAsset(id,
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
 								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object()),
-								   meta.value("Nearest", false), meta.value("Mipmaps", false), meta.value("Compressed", false)});
+								   meta.value("Nearest", false), meta.value("Mipmaps", false), meta.value("Compressed", false),
+								   meta.value("Sampling", Json())});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -155,6 +157,7 @@ namespace
 		{
 			for (auto& node : objects)
 			{
+				if (node.contains("Lighting")) Include(node.at("Lighting"), Type::LIGHTING);
 				if (node.contains("Prefab")) Include(node.at("Prefab").at("Asset"), Type::PREFAB);
 				for (auto& c : node.at("Components"))
 				{
@@ -234,6 +237,7 @@ namespace
 								}
 							}
 							Include(c.value("Material Uuid", ""), Type::MATERIAL);
+							if (c.contains("Lightmap")) Include(c.at("Lightmap").at("atlas"), Type::TEXTURE);
 							if (c.contains("MaterialOverrides"))
 							{
 								for (const auto& saved : c.at("MaterialOverrides"))
@@ -262,6 +266,7 @@ namespace
 								IncludeEffect(view.value("postMaterial", ""));
 							}
 							break;
+						case REFLECTION_PROBE: Include(c.at("ReflectionProbe").value("texture", ""), Type::TEXTURE); break;
 						case TESTING: Include(c.value("Texture Uuid", ""), Type::TEXTURE); break;
 					}
 				}
@@ -430,6 +435,14 @@ namespace
 						MeshImporter::DecodeMesh(bytes);
 						break;
 					}
+					case Type::LIGHTING:
+					{
+						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
+						path = "Materials/" + id + ".lighting";
+						Include(data.value("skybox", ""), Type::SKYBOX);
+						bytes = data.dump();
+						break;
+					}
 					case Type::RENDER_PROFILE:
 					{
 						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
@@ -498,6 +511,7 @@ namespace
 				if (asset.type == Type::AUDIO_CLIP) database[id]["audio"] = asset.audio;
 				if (asset.linear) database[id]["linear"] = true;
 				if (asset.nearest) database[id]["nearest"] = true;
+				if (asset.sampling.is_object()) database[id]["Sampling"] = asset.sampling;
 				if (asset.mipmaps) database[id]["mipmaps"] = true;
 				if (asset.compressed) database[id]["compressed"] = true;
 				if (!asset.sprites.empty())
@@ -665,6 +679,7 @@ GameBuilder::Settings GameBuilder::LoadSettings()
 {
 	if (!fs::exists(settingsFile)) return {};
 	auto settings = Json::parse(GameFiles::Read(settingsFile)).get<Settings>();
+	settings.game.standardQuality.Validate();
 	if (settings.game.gameId.empty())
 	{
 		// Legacy projects keep the same ID across launches until their next settings save.

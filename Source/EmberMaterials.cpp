@@ -265,7 +265,7 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMe
 
 std::string EmberMaterials::Create(const std::string& name, const Json& args)
 {
-	Material material(name);
+	Material material(name, Material::InitialShader());
 	Apply(material, args);
 	return material.Save().dump(4);
 }

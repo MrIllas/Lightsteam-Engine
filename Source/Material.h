@@ -40,6 +40,7 @@ class Material
 {
 public:
 	Material(std::string name = "Material", std::string shader = Shader::lit);
+	static const char* InitialShader();
 
 	const std::string& ShaderId() const { return shaderId; }
 	// Values stay stored by name, so switching back restores them.

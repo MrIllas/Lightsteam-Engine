@@ -34,6 +34,53 @@ namespace
 	constexpr uint32_t filteredTag = 0x504d534c; // LSMP, prefiltered normal or cutout DDS.
 	constexpr float pi = 3.14159265358979323846f;
 
+	// Evaluate once when the built-in daylight panorama is first requested.
+	// Project onto a high cloud layer, so the poles and panorama seam stay continuous.
+	float CloudNoise(float x, float y)
+	{
+		auto lattice = [](int x, int y)
+		{
+			uint32_t n = uint32_t(x) * 0x9e3779b9u + uint32_t(y) * 0x85ebca6bu;
+			n = (n ^ (n >> 16)) * 0x7feb352du;
+			n = (n ^ (n >> 15)) * 0x846ca68bu;
+			return float(n >> 8) / 16777216.f;
+		};
+		const int i = int(floorf(x)), j = int(floorf(y));
+		float u = x - i, v = y - j;
+		u *= u * (3 - 2 * u);
+		v *= v * (3 - 2 * v);
+		return std::lerp(std::lerp(lattice(i, j), lattice(i + 1, j), u),
+			std::lerp(lattice(i, j + 1), lattice(i + 1, j + 1), u), v);
+	}
+
+	float3 DaylightRadiance(const float3& d, bool disk = true)
+	{
+		const float3 horizon(.83f, .94f, 1.08f);
+		if (d.y < 0)
+		{
+			return horizon + (float3(.135f, .12f, .105f) - horizon) * sqrtf(-d.y);
+		}
+		const float3 zenith(.065f, .26f, .74f);
+		float3 sky = horizon + (zenith - horizon) * sqrtf(d.y);
+		const float sun = (std::max)(0.f, d.Dot(float3(.5f, .663414f, .55667f)));
+		const float scale = 2.4f / (d.y + .14f);
+		float x = d.x * scale, y = d.z * scale;
+		float density = 0, weight = .48f;
+		for (int octave = 0; octave < 6; ++octave)
+		{
+			density += weight * CloudNoise(x, y);
+			const float next = 1.6f * x - 1.2f * y;
+			y = 1.2f * x + 1.6f * y;
+			x = next;
+			weight *= .55f;
+		}
+		float coverage = std::clamp((density - .565f) * 5.2f, 0.f, 1.f);
+		coverage *= coverage * (3 - 2 * coverage) * (std::min)(1.f, d.y * 5);
+		const float3 cloud = float3(1.05f, 1.08f, 1.14f) * (1.55f - .68f * coverage + .45f * sun);
+		sky += (cloud - sky) * coverage;
+		return sky + float3(1.f, .92f, .8f) * (1.9f * powf(sun, 20.f) + (disk ? 4.f * powf(sun, 160.f) : 0.f));
+	}
+
 	int MipCount(int width, int height)
 	{
 		int count = 1;
@@ -136,15 +183,64 @@ namespace
 		return a * (1 - v) + b * v;
 	}
 
-	void FilterPanorama(int width, int height, int levels, const auto& read, const auto& store)
+	// Average the solid angle covered by a convolution sample first. Otherwise a
+	// single very bright sun pixel can turn into isolated fireflies in rough mips.
+	std::vector<float3> ReducePanorama(int width, int height, int targetWidth, const auto& read)
+	{
+		const int targetHeight = targetWidth / 2;
+		std::vector<float3> values(size_t(targetWidth) * targetHeight, float3::zero);
+		for (int y = 0; y < targetHeight; ++y)
+		{
+			auto* row = values.data() + size_t(y) * targetWidth;
+			float total = 0;
+			for (int v = y * height / targetHeight; v < (y + 1) * height / targetHeight; ++v)
+			{
+				const float weight = sinf(pi * (v + .5f) / height);
+				total += weight;
+				for (int x = 0; x < targetWidth; ++x)
+				{
+					const int begin = x * width / targetWidth;
+					const int end = (x + 1) * width / targetWidth;
+					auto sum = float3::zero;
+					for (int u = begin; u < end; ++u) sum += read(u, v);
+					row[x] += sum * (weight / (end - begin));
+				}
+			}
+			for (int x = 0; x < targetWidth; ++x) row[x] /= total;
+		}
+		return values;
+	}
+
+	void FilterPanorama(int width, int height, int levels, const auto& read, const auto& store, bool hdr = false)
 	{
 		// The shader reads roughness from the upper levels and diffuse irradiance at 16 x 8.
 		const int specularLevels = (std::max)(levels - 6, 1);
+		std::vector<float3> reduced;
+		int sourceWidth = width;
+		auto sampleRGB = [&](int x, int y)
+		{
+			if (reduced.empty()) return read(x, y);
+			return reduced[size_t(y) * sourceWidth + x];
+		};
 		for (int level = 1; level < levels; ++level)
 		{
 			const int w = (std::max)(1, width >> level), h = (std::max)(1, height >> level);
 			const int samples = std::clamp(3000000 / (w * h), 8, 256);
-			const auto kernel = EnvironmentKernel(samples, float(level) / specularLevels, level > specularLevels);
+			const float roughness = (std::min)(1.f, float(level) / specularLevels);
+			const auto kernel = EnvironmentKernel(samples, roughness, level > specularLevels);
+			if (hdr)
+			{
+				// GGX peak PDF at V = N is 1 / (4 pi alpha²). Match the sample's
+				// footprint at the equator and keep a small grid for diffuse lighting.
+				const float target = sqrtf(pi * samples) / (roughness * roughness);
+				int size = 32;
+				while (size < target) size *= 2;
+				if (size < sourceWidth)
+				{
+					reduced = ReducePanorama(sourceWidth, sourceWidth / 2, size, sampleRGB);
+					sourceWidth = size;
+				}
+			}
 			auto output = store(w, h);
 			std::vector<int> rows(h);
 			std::iota(rows.begin(), rows.end(), 0);
@@ -161,7 +257,7 @@ namespace
 					for (const auto& sample : kernel)
 					{
 						const auto direction = right * sample.x + up * sample.y + normal * sample.z;
-						sum += ReadPanorama(width, height, direction, read) * sample.w;
+						sum += ReadPanorama(sourceWidth, reduced.empty() ? height : sourceWidth / 2, direction, sampleRGB) * sample.w;
 					}
 					output(size_t(y) * w + x, sum);
 				}
@@ -292,8 +388,9 @@ namespace
 		}
 	}
 
-	std::string BakeRadiance(std::string_view source)
+	std::string BakeRadiance(std::string_view source, size_t& clipped)
 	{
+		clipped = 0;
 		auto line = [&]()
 		{
 			auto end = source.find('\n');
@@ -322,7 +419,9 @@ namespace
 		auto* pixels = bytes.data() + sizeof(header);
 		auto write = [pixels](size_t index, const float3& color)
 		{
-			const float rgba[4]{color.x, color.y, color.z, 1};
+			// Limit derived mips too, since floating-point accumulation can overshoot.
+			const float rgba[4]{(std::min)(color.x, 65504.f), (std::min)(color.y, 65504.f),
+				(std::min)(color.z, 65504.f), 1};
 			memcpy(pixels + index * 16, rgba, sizeof(rgba));
 		};
 		std::vector<Rgbe> row(width);
@@ -335,8 +434,7 @@ namespace
 				const auto& pixel = row[columns == "+X" ? x : width - 1 - x];
 				const float scale = pixel[3] ? std::ldexp(1.f, int(pixel[3]) - 136) : 0;
 				float3 color(pixel[0] * scale, pixel[1] * scale, pixel[2] * scale);
-				if (color.x > 65504 || color.y > 65504 || color.z > 65504)
-					throw std::runtime_error("Reduce panorama exposure before importing. Radiance exceeds RGBA16F range.");
+				if (color.x > 65504 || color.y > 65504 || color.z > 65504) ++clipped;
 				write(start + x, color);
 			}
 		}
@@ -352,7 +450,7 @@ namespace
 			size_t start = offset;
 			offset += size_t(w) * h;
 			return [write, start](size_t index, const float3& color) { write(start + index, color); };
-		});
+		}, true);
 		return bytes;
 	}
 
@@ -448,6 +546,11 @@ bool Radiance::IsSource(std::string_view path)
 		std::tolower(uint8_t(ext[2])) == 'd' && std::tolower(uint8_t(ext[3])) == 'r';
 }
 
+std::string Radiance::Encode(std::string_view source, size_t& clipped)
+{
+	return BakeRadiance(source, clipped);
+}
+
 void Radiance::Validate(std::string_view bytes)
 {
 	ReadRadianceHeader(bytes, bytes.size());
@@ -473,6 +576,71 @@ void Radiance::PreviewPixel(const float* color, uint8_t* output)
 }
 
 Texture TextureImporter::checkers;
+
+// The same linear panorama drives the visible sky, diffuse irradiance and rough
+// reflections. Its broad highlights avoid baking a second sharp sun into the scene.
+uint TextureImporter::CreateDaylight(bool sun)
+{
+	return CreateEnvironment([sun](const float3& d) { return DaylightRadiance(d, sun); });
+}
+
+uint TextureImporter::CreateEnvironment(const std::function<float3(const float3&)>& sample)
+{
+	constexpr int width = 1024, height = 512;
+	const auto levels = MipCount(width, height);
+	bool hdr = true;
+	size_t count = 0;
+	try
+	{
+		count = Graphics::ValidateRadiance(width, height);
+	}
+	catch (const std::runtime_error& error)
+	{
+		LOG(LOG_TYPE::ATTENTION, "Using linear RGBA8 daylight. %s", error.what());
+		hdr = false;
+		for (int level = 0; level < levels; ++level)
+		{
+			count += size_t((std::max)(width >> level, 1)) * (std::max)(height >> level, 1) * 4;
+		}
+	}
+	std::vector<float> pixels(count, 1.f);
+	auto write = [&](size_t pixel, const float3& value)
+	{
+		memcpy(pixels.data() + 4 * pixel, value.ptr(), 3 * sizeof(float));
+	};
+	std::vector<int> rows(height);
+	std::iota(rows.begin(), rows.end(), 0);
+	std::for_each(std::execution::par, rows.begin(), rows.end(), [&](int y)
+	{
+		const float latitude = pi * ((y + .5f) / height - .5f);
+		const float up = sinf(latitude);
+		const float radius = cosf(latitude);
+		for (int x = 0; x < width; ++x)
+		{
+			const float angle = 2 * pi * ((x + .5f) / width - .5f);
+			write(y * width + x, sample(float3(radius * sinf(angle), up, radius * cosf(angle))));
+		}
+	});
+	auto read = [&](int x, int y)
+	{
+		auto* rgb = pixels.data() + 4 * (y * width + x);
+		return float3(rgb[0], rgb[1], rgb[2]);
+	};
+	size_t offset = width * height;
+	FilterPanorama(width, height, levels, read, [&](int w, int h)
+	{
+		const size_t start = offset;
+		offset += size_t(w) * h;
+		return [write, start](size_t index, const float3& value) { write(start + index, value); };
+	});
+	if (hdr) return Graphics::CreateRadiance(width, height, pixels.data(), pixels.size());
+	std::vector<uint8_t> bytes(count);
+	std::transform(pixels.begin(), pixels.end(), bytes.begin(), [](float value)
+	{
+		return uint8_t(std::clamp(value, 0.f, 1.f) * 255 + .5f);
+	});
+	return Graphics::CreateTexture(width, height, bytes.data(), false, true, true, true);
+}
 
 TextureImporter::TextureImporter()
 {
@@ -509,9 +677,8 @@ void TextureImporter::CheckerImage()
 	checkers.h = checkersHeight;
 }
 
-bool TextureImporter::DecodeUI(const std::string& path, int& width, int& height, std::vector<uint8_t>& pixels)
+static bool DecodePreview(const std::string& bytes, int& width, int& height, std::vector<uint8_t>& pixels)
 {
-	auto bytes = GameFiles::Load(path);
 	if (BlockCompression::IsCompressed(bytes))
 	{
 		auto image = BlockCompression::Validate(bytes);
@@ -560,6 +727,56 @@ bool TextureImporter::DecodeUI(const std::string& path, int& width, int& height,
 	width = w;
 	height = h;
 	pixels.assign(ilGetData(), ilGetData() + size_t(w) * h * 4);
+	return true;
+}
+
+bool TextureImporter::DecodeUI(const std::string& path, int& width, int& height, std::vector<uint8_t>& pixels)
+{
+	return DecodePreview(GameFiles::Load(path), width, height, pixels);
+}
+
+float3 TextureImporter::SampleDaylight(const float3& direction, bool sun)
+{
+	return DaylightRadiance(direction, sun);
+}
+
+bool TextureImporter::DecodeLighting(const std::string& path, bool linear, int& width, int& height,
+	std::vector<float4>& pixels)
+{
+	auto bytes = GameFiles::Load(path);
+	std::vector<uint8_t> rgba;
+	const bool hdr = IsRadiance(bytes);
+	int w = 0, h = 0;
+	if (hdr)
+	{
+		auto header = ReadRadianceHeader(bytes, bytes.size());
+		w = int(header[4]);
+		h = int(header[3]);
+	}
+	else if (!DecodePreview(bytes, w, h, rgba)) return false;
+	// Match the runtime's bottom-up UVs. Limit storage for large source textures.
+	width = (std::min)(1024, w);
+	height = (std::min)(1024, h);
+	pixels.resize(size_t(width) * height);
+	for (int y = 0; y < height; ++y)
+	{
+		const int row = h - 1 - int((y + .5f) * h / height);
+		for (int x = 0; x < width; ++x)
+		{
+			size_t i = size_t(row) * w + int((x + .5f) * w / width);
+			auto& color = pixels[y * width + x];
+			if (hdr)
+			{
+				memcpy(color.ptr(), bytes.data() + sizeof(DdsHeader) + i * 16, 16);
+			}
+			else
+			{
+				const auto* p = rgba.data() + 4 * i;
+				color = float4(p[0], p[1], p[2], p[3]) * (1.f / 255.f);
+				if (!linear) color = ShaderValues::ToLinear(color);
+			}
+		}
+	}
 	return true;
 }
 
@@ -761,7 +978,13 @@ void TextureImporter::ImportToProject(ResourceTexture* resource)
 	{
 		try
 		{
-			bytes = BakeRadiance(GameFiles::Read(resource->GetAssetsFile()));
+			size_t clipped = 0;
+			bytes = Radiance::Encode(GameFiles::Read(resource->GetAssetsFile()), clipped);
+			if (clipped)
+			{
+				LOG(LOG_TYPE::ATTENTION, "%s: limited %zu panorama pixels to the RGBA16F maximum (65504). Lower the source exposure to preserve those highlights.",
+					resource->GetAssetsFile().c_str(), clipped);
+			}
 		}
 		catch (const std::runtime_error& error)
 		{
@@ -825,6 +1048,8 @@ void TextureImporter::ImportToProject(ResourceTexture* resource)
 	if (resource->environment || resource->normalMap) resource->compressed = false;
 	resource->SetProjectFile(path);
 	resource->SetVersion("2");
+	Resource::NotifyChanged();
+	resource->pixelRevision = Resource::Changes();
 }
 
 std::string TextureImporter::EncodeColorDDS(const uint8_t* pixels, int width, int height, bool environment,

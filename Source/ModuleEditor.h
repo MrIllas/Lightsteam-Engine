@@ -9,6 +9,7 @@
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
 #include "CommandPalette.h"
+#include "BakedLightingEditor.h"
 
 #include <filesystem>
 #include <iostream>
@@ -42,6 +43,8 @@ struct EditorProperties
 public:
 	COLORMODE colorMode = EditorTheme::Default;
 	EditorHierarchy hierarchy;
+	BakedLightingEditor::ProbeCapture reflectionCapture;
+	std::function<void()> openLighting;
 
 	static EditorProperties* Instance();
 
@@ -82,6 +85,7 @@ public:
 	bool Start();
 	bool CleanUp();
 
+	UpdateStatus PreUpdate() override;
 	UpdateStatus Update();
 	UpdateStatus PostUpdate();
 

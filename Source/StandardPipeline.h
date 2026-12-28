@@ -2,7 +2,7 @@
 
 #include "RenderPipeline.h"
 
-// Full-resolution 3D with optional multisampling.
+// Forward+ at the selected render scale with optional multisampling.
 class StandardPipeline : public RenderPipeline
 {
 public:

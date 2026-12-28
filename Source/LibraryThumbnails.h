@@ -1,6 +1,7 @@
 #pragma once
 #include "Graphics.h"
 #include "FontPreview.h"
+#include "ScenePreviews.h"
 #include <filesystem>
 #include <memory>
 #include <unordered_map>
@@ -26,6 +27,7 @@ public:
 	};
 
 	FontPreview fonts;
+	ScenePreviews scenes;
 	void BeginFrame();
 	Preview Get(ResourceTexture& resource, float displaySize = 128);
 	Preview Get(ResourceMaterial& resource, float displaySize = 128);

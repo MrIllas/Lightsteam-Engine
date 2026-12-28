@@ -8,6 +8,153 @@ For a 12 Hz world with a continuously animated portrait, change the main camera 
 
 See the [shader manual](../Resources/Docs/Assets/Shaders.md), [camera API](../Resources/Docs/API/Camera.md), [renderer internals](Vulkan.md) and [test setup](Testing.md). The [roadmap](RenderingAndShadingPlan.md) includes future work. This page distinguishes the tested implementation from those proposals.
 
+## Standard 3D
+
+Use the [reference scenes](../tools/Standard3DBenchmark/README.md) to compare the
+Standard path. Keep controlled comparisons separate from the local Vault showcase.
+A new mesh, a different light or a changed camera path invalidates a before/after
+frame comparison. Source asset packs stay in the local Vault.
+
+- Check **Standard 3D quality** in [Project Settings](../Resources/Docs/Editor/Project-Settings.md#standard-3d-quality).
+  At native resolution use render scale 1. Compare FXAA and MSAA separately.
+- New Standard scenes use a metre per unit, a neutral sky at 1, diffuse sky scale 0.65,
+  a directional light at 2.7, exposure 0 EV, tone mapping and FXAA. For a grey card set
+  linear albedo to 0.18 (about 0.461 sRGB), metallic to 0 and roughness to 1.
+  Disable automatic exposure and post effects when comparing linear readbacks.
+- Compare [debug views](../Resources/Docs/API/Camera.md#standard-3d-quality) for depth,
+  normals, light count, shadow atlas, occlusion and indirect light. Inspect sky fallback,
+  [prepared atlas and probe grid](../Resources/Docs/Assets/BakedLighting.md) with direct
+  lighting off. Re-enable direct lighting and inspect specular separately.
+- Check transparent inputs with MSAA on and off. Remove the last depth and color
+  consumers, set occlusion strength to zero and let every in-flight slot retire.
+  Check the trace for unused copies and prepasses. Hardware timings below from earlier
+  revisions remain historical measurements.
+
+### Reference scenes with linked lighting
+
+All nine Vault scenes passed reimport and export checks. Vulkan validation reported zero
+errors in 180 player frames across the three projects. A separate offscreen Release run
+used the saved quality settings, 4× MSAA and native 1920 × 1080 on the RTX 3060.
+The driver warmed up for 120 frames, measured 600 updates and replayed the same
+poses for GPU timestamps. Five full-resolution images per scene passed the camera
+movement, uniform frame and missing-shader checks.
+
+| View | Average FPS | Frame p95 ms | GPU p95 ms | Frames above 16.67 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Courtyard | 106.1 | 11.49 | 10.54 | 0 |
+| Floodwater and mist | 103.5 | 11.56 | 11.34 | 3 |
+| Cel, PBR and custom wind | 118.0 | 10.44 | 9.73 | 0 |
+| Metal finishes | 154.5 | 7.85 | 7.31 | 0 |
+| Camera cut | 128.8 | 9.86 | 9.24 | 0 |
+| 96 extra local lights | 81.1 | 14.48 | 13.39 | 11 |
+| Apothecary with prepared lighting | 166.5 | 8.60 | 6.93 | 0 |
+| Apothecary without prepared lighting | 160.7 | 8.43 | 7.15 | 1 |
+| Fox crossing the gate | 274.4 | 4.73 | 4.41 | 0 |
+
+All nine cases met 16.67 ms p95 on this run. The two apothecary measurements are
+too close to establish a performance difference. These projects use panoramic skies.
+The separate six-face skybox test covers filtering and reuse after lighting edits.
+
+### Forward+ stress tests with scene lighting
+
+The updated Vault projects use one [Lighting asset](../Resources/Docs/Editor/Lighting.md)
+per scene. The following runs used an offscreen x64 Release player on an RTX 3060
+with driver 616.92. Each case warmed up for 120 frames and then measured 600 frames
+at 1920 × 1080 with 4× MSAA, eight-sample half-resolution SSAO, fog and bloom.
+Presentation, validation and the editor were off. The CPU column excludes fence waits.
+CPU and GPU times overlap. Frame time includes waits.
+
+| Case | Average FPS | Frame p95 ms | CPU p95 ms | GPU p95 ms | Frames above 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Courtyard | 141.6 | 9.03 | 2.66 | 8.09 | 0 |
+| Moving camera | 170.7 | 8.66 | 3.00 | 7.63 | 0 |
+| 32 moving local lights | 100.4 | 13.62 | 4.54 | 12.59 | 1 |
+| 512 added meshes | 111.2 | 12.01 | 11.96 | 8.84 | 1 |
+
+All four cases met the p95 target in a single run each. Textures peaked at 213.4 MiB
+and attachments at 364.2 MiB. These are tracked allocations. The dense scene spent
+more time on CPU work. The shadow test filled 16 tiles with up to 24 requests left
+without a shadow map. It recorded 107 changes in residency over 600 frames.
+
+The separate quality sweep used **12 samples at full resolution** for the baseline.
+Frame p95 was 11.45 ms, with 11.58 ms on repeat. Eight samples at half resolution
+measured 8.97 ms and disabling SSAO measured 7.39 ms. At 75% render scale with the
+baseline settings, p95 was 7.88 ms. See the [benchmark procedure](../tools/Standard3DBenchmark/README.md#stress-the-forward-player).
+These single-run results do not establish parity with URP or a speedup over earlier
+captures with different settings.
+
+### Earlier Vault player results
+
+The seven reference views met the 16.67 ms p95 target on the test machine.
+**Stage 1 visual acceptance remains open.** The earlier controlled URP run used
+different assets. There is no matched URP run of these Vault scenes.
+
+These are uncapped, offscreen Windows x64 Release runs on an RTX 3060 with driver
+616.92. Each run used 120 warm-up frames, 600 timed frames at native 1920 × 1080 with
+4× MSAA and a separate replay for GPU timestamps. The table gives medians across
+runs. The slow-frame count totals all runs. Peak memory covers allocations tracked
+by the renderer. Presentation, editor UI and validation were disabled.
+
+| Vault view | Runs | FPS | Frame p95 | GPU median | Peak MB | Frames above 16.67 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Courtyard with foliage | 3 | 81.7 | 14.30 ms | 12.00 ms | 590 | 4 / 1,800 |
+| Apothecary with prepared lighting | 3 | 147.5 | 8.76 ms | 6.75 ms | 1,026 | 4 / 1,800 |
+| Fox walking through the gate | 3 | 228.0 | 5.34 ms | 3.87 ms | 564 | 0 / 1,800 |
+| Floodwater and mist | 2 | 82.8 | 14.10 ms | 12.03 ms | 645 | 4 / 1,200 |
+| Polished and rough lanterns | 2 | 122.2 | 9.72 ms | 8.00 ms | 590 | 5 / 1,200 |
+| Cel, PBR and custom wind | 2 | 99.0 | 12.08 ms | 9.82 ms | 567 | 2 / 1,200 |
+| Pan with camera cut | 2 | 102.6 | 11.47 ms | 9.51 ms | 567 | 9 / 1,200 |
+
+The separate stress view added 96 local lights. The final two runs reached 60.5 FPS,
+18.89 ms p95, 16.19 ms median GPU time and 657 MB peak tracked allocations.
+542 of 1,200 frames exceeded 16.67 ms. The shader skips shadow searches for lights
+without shadows and skips the PBR highlight outside a light’s range or cone.
+This did not produce a repeatable frame-time improvement in the stress view.
+
+The packed player repeated all 25 captured poses byte for byte with a fixed 60 Hz
+simulation step and uncapped frame timing. The apothecary’s first and last
+runs differed by at most one 8-bit channel value at up to 23 pixels per frame.
+The room uses a prepared atlas on two floor panels and 180 authored probes.
+Open the indirect view to inspect how the blue window and orange shelf lighting
+reach the floor. The fox uses 20 authored probes at the gate. These historical fixtures use prepared data.
+The [editor baker](../Resources/Docs/Assets/BakedLighting.md) now supports automatic charts and indirect lighting.
+
+Run Vulkan correctness tests separately. The Release suites covered transparent
+camera coverage, a forced 2× MSAA fallback to 1×, opaque snapshots, local reflection
+capture, UV chart validation, baked lighting, Polyx, the managed API and exports.
+The Vulkan test measured a cold PBR compile at 1,244 ms and a warm cache load at
+14 ms. Use the [render trace](Vulkan.md) to investigate CPU waits and uploads.
+
+The [same-settings courtyard comparison](../tools/Standard3DBenchmark/README.md)
+measured 9.54 ms p95 on the original renderer and 9.67 ms on the updated build.
+Enabling 12-sample ambient occlusion and height fog increased p95 to 14.30 ms.
+The comparison and individual quality measurements preceded the final light-loop
+optimization. Keep reports with the executable hashes when comparing revisions.
+
+### Earlier quality costs
+
+Each row changes one option or preset from the enhanced courtyard. These single
+runs show approximate costs. Native p95 moved from 14.11 to 14.85 ms over the
+sweep. Differences within that drift need more samples.
+
+| Setting | Raster | Frame p95 | GPU median | Peak MB |
+| --- | --- | ---: | ---: | ---: |
+| Native, 4× MSAA, 12 AO samples | 1920 × 1080 | 14.11 ms | 11.96 ms | 590 |
+| AA off | 1920 × 1080 | 12.36 ms | 10.81 ms | 516 |
+| FXAA only | 1920 × 1080 | 13.72 ms | 10.67 ms | 516 |
+| 2× MSAA | 1920 × 1080 | 15.20 ms | 11.68 ms | 622 |
+| 75% render scale | 1440 × 810 | 10.71 ms | 8.92 ms | 610 |
+| Shadow limit 512, distance 26 m | 1920 × 1080 | 13.91 ms | 12.41 ms | 581 |
+| 4 AO samples | 1920 × 1080 | 12.55 ms | 10.46 ms | 590 |
+| 8 AO samples | 1920 × 1080 | 13.57 ms | 11.61 ms | 590 |
+| AO off | 1920 × 1080 | 10.14 ms | 8.27 ms | 572 |
+| Height fog off | 1920 × 1080 | 14.52 ms | 12.49 ms | 590 |
+| Native repeat | 1920 × 1080 | 14.85 ms | 12.50 ms | 590 |
+
+The player reported each requested raster and AA mode. Disabling AO removed its
+depth pass. None of these courtyard runs recorded an opaque snapshot copy.
+Scaled runs retain full-resolution output. Cached targets can affect the peak.
+
 ## How to reproduce
 
 Build the [local test runner](Testing.md) in Release x64. Launch `LightsteamTests.exe` from an empty working directory with the option below. Each showcase run creates a fresh project. For the editor integration tests that import icons or meshes, use a disposable working directory containing copies of those files from the build's Resources folder.
@@ -44,13 +191,13 @@ These are the engine's built-in checks. They use isolated projects and include d
 | --- | --- | --- |
 | Camera composition | Versioned profile assets, per-view presets, viewport and crop mapping, ordered feed updates, compatible shared layers, up to eight shared full-screen effects and a camera material, UI after world composition | The custom effects run before grading. Other insertion points and a general pass graph debugger remain open. |
 | Materials | PBR imports, UV sets, tangent frame, vertex colors, skinning, generated materials, renderer overrides, HLSL surface helpers, automatic companion passes, reload and export | A motion pass alone does not provide motion history. Handwritten shaders need matching custom coverage where a solid fallback would be wrong. Clear coat, anisotropy, subsurface scattering and parallax materials remain open. |
-| Lighting | Forward+ local light lists for surfaces, overflow and device fallback, direct lighting, directional cascades, point and spot shadows, panorama lighting and two box-projected local reflections per Skybox | Legacy light arrays retain their 32-light limit. Reflection volumes use imported maps. Live refresh and baked indirect lighting remain open. |
-| Camera effects | HDR intermediate, tone mapping, exposure compensation and histogram adaptation, bloom, grading, optional per-channel color levels or palette in either mode, vignette, depth edges, FXAA, MSAA and a custom full-screen material | Temporal reconstruction, motion blur, SSAO, SSR, depth of field, LUT grading and volumetrics remain open. The display is SDR. |
+| Lighting | Forward+ local light lists for surfaces, overflow and device fallback, direct lighting, directional cascades, point and spot shadows, panorama lighting and scene-linked lighting, receiver-local reflections and native CPU baking | Legacy light arrays retain their 32-light limit. The renderer uses at most two local probes per receiver. Captures are static. The baker evaluates standard material inputs, sky visibility, emission and one diffuse bounce. |
+| Camera effects | HDR intermediate, tone mapping, exposure compensation and histogram adaptation, bloom, grading, optional per-channel color levels or palette in either mode, vignette, depth edges, FXAA, MSAA and a custom full-screen material | Standard adds SSAO, white balance and height fog. Temporal reconstruction, motion blur, SSR, depth of field, LUT grading and volumetrics remain open. The display is SDR. |
 | Orthographic Polyx | Three-axis snapping for camera and object pivots, animated roots, attached spotlights, world canvases, particles, held poses, point presentation, pan crop, adjustable ink width and color, palettes, grid-aligned dithering, wall reveal, coverage-aware selection and independent portrait | Full reference artwork and long camera-path replay still need visual sign-off. Intact ink requires a separate compatible HDR layer with readable depth. |
-| Scale | Repeated opaque meshes, static LOD with hysteresis, ordered transparency, instanced particle billboards, BC1 and BC3 textures with RGBA fallback, shader and driver caches | The 10,000-object case measures submission with repeated triangles. Outdoor occlusion, animated LOD, soft particles, intersecting transparency and budgeted mip streaming need independent tests and implementation. |
+| Scale | Repeated opaque meshes, static LOD with hysteresis, ordered transparency, instanced particle billboards, BC1 and BC3 textures with RGBA fallback, shader and driver caches | The 10,000-object case measures submission with repeated triangles. Standard billboards support soft intersections. Outdoor occlusion culling, animated LOD, intersecting transparency and budgeted mip streaming remain open. |
 | Polyx texel splatting | On by default for both projections. Static probe, forward eye color and depth, geometry repair, custom surface and vertex/fragment shader checks | Experimental. Physics actors, animated characters and transparent surfaces render directly. Custom shaders refresh the probe every frame. |
 
-The showcase is one editable studio with comparison cameras. The synthetic doorway, wall, lighting and crowd cases run inside the test executable. The full outdoor benchmark, long camera paths and comparison against the original reference artwork remain separate release checks.
+The showcase is one editable studio with comparison cameras. The [Vault benchmark](../tools/Standard3DBenchmark/README.md) exercises textured outdoor and indoor scenes, camera motion, distinct geometry and shadow turnover separately. Artist reference comparisons remain a release check.
 
 ## Interpreting GPU timing
 

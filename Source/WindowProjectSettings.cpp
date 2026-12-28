@@ -116,7 +116,39 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 				}
 			}
 			ImGui::EndCombo();
-		}, "rendering materials full screen effects profile palette"}}},
+		}, "rendering materials full screen effects profile palette"},
+		{"Standard 3D quality", [this]
+		{
+			auto& quality = settings.game.standardQuality;
+			dirty |= ImGui::SliderFloat("Render scale", &quality.renderScale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			const char* aa[] = {"Camera", "Off", "FXAA", "MSAA 2x", "MSAA 4x"};
+			int index = quality.antiAliasing == 4 ? 4 : quality.antiAliasing + 1;
+			if (ImGui::Combo("Anti-aliasing", &index, aa, IM_ARRAYSIZE(aa)))
+			{
+				quality.antiAliasing = index == 4 ? 4 : index - 1;
+				dirty = true;
+			}
+			const char* caps[] = {"Per light", "128", "256", "512", "1024"};
+			int limit = 0;
+			while (limit < 4 && quality.shadowResolution > (64 << limit)) ++limit;
+			if (ImGui::Combo("Shadow limit", &limit, caps, IM_ARRAYSIZE(caps)))
+			{
+				quality.shadowResolution = limit ? 64 << limit : 0;
+				dirty = true;
+			}
+			if (ImGui::DragFloat("Shadow range", &quality.shadowDistance, .5f, 0, 1e6f, "%.1f m", ImGuiSliderFlags_AlwaysClamp))
+			{
+				if (quality.shadowDistance < .1f) quality.shadowDistance = 0;
+				dirty = true;
+			}
+			ImGui::SetItemTooltip("Zero keeps each light's shadow distance.");
+			dirty |= ImGui::SliderFloat("Ambient occlusion", &quality.ambientOcclusion, 0, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			if (quality.ambientOcclusion > 0)
+			{
+				dirty |= ImGui::DragFloat("Occlusion radius", &quality.occlusionRadius, .01f, .01f, 10.f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+				dirty |= ImGui::SliderInt("Occlusion samples", &quality.occlusionSamples, 4, 16, "%d", ImGuiSliderFlags_AlwaysClamp);
+			}
+		}, "resolution shadows MSAA FXAA SSAO", true}}},
 		{"Time", {
 			{"Game time", [this] { DrawGameTime(); }, "elapsed delta frame count pause", true},
 			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},

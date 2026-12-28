@@ -1,4 +1,5 @@
 #include "SceneToolbar.h"
+#include "Renderer.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
@@ -213,7 +214,7 @@ void SceneToolbar::Layers(SceneSettings& settings)
 	ImGui::EndTable();
 }
 
-void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneProperties& scene)
+void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneProperties& scene, Renderer& renderer)
 {
 	ImGui::PushID(index);
 	auto& op = settings.operation;
@@ -299,6 +300,11 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 				ImGui::SameLine();
 				if (ImGui::MenuItem(SceneSettings::ModeName(mode), nullptr, settings.mode == mode)) settings.mode = mode;
 			}
+			ImGui::SeparatorText("Effects");
+			ImGui::Checkbox("Scene lighting", &renderer.sceneLighting);
+			ImGui::Checkbox("Skybox", &renderer.sceneSky);
+			ImGui::Checkbox("Fog", &renderer.sceneFog);
+			ImGui::Checkbox("Post-processing", &renderer.scenePost);
 			ImGui::EndPopup();
 		}
 		break;
@@ -306,7 +312,7 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 	ImGui::PopID();
 }
 
-void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene)
+void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer)
 {
 	// Palette access must also work when the snap controls are in the overflow menu.
 	if (openSnaps)
@@ -351,12 +357,12 @@ void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene)
 			if (Tool("##More", "Icon.More", "More Scene tools")) ImGui::OpenPopup("More Scene tools");
 			if (Dropdown("More Scene tools"))
 			{
-				for (; i < 6; ++i) Group(i, true, settings, scene);
+				for (; i < 6; ++i) Group(i, true, settings, scene, renderer);
 				ImGui::EndPopup();
 			}
 			break;
 		}
-		Group(i, labels, settings, scene);
+		Group(i, labels, settings, scene, renderer);
 		used += sizes[i];
 	}
 }

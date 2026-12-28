@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 namespace Lightsteam;
 
 public enum RenderProfile { Inherit = -1, Standard = 0, Polyx = 5 }
+public enum CameraDebugView { Shaded, Depth, Normals, LightClusters, ShadowTiles, Occlusion, IndirectDiffuse }
 public enum PixelFit { Adaptive, Locked, Fill }
 public enum TexelProbeStatus { Disabled, NoDepth, Unsupported, NoStaticMeshes, Captured, Reused }
 public enum PolyxReveal { Off, Target, Blocker }
@@ -63,10 +64,29 @@ public sealed partial class Camera
 		set => Setting("profileAsset", value?.Id ?? "");
 	}
 	[Usage("Replace shared grading, ink, palette and effects with this camera's settings.")]
+	public bool OverrideEnvironment { get => (bool)Setting("overrideEnvironment"); set => Setting("overrideEnvironment", value); }
 	public bool OverridePost { get => (bool)Setting("overridePost"); set => Setting("overridePost", value); }
 	public bool AutoExposure { get => (bool)Setting("autoExposure"); set => Setting("autoExposure", value); }
 	public float AdaptationRate { get => (float)Setting("adaptationRate"); set => Setting("adaptationRate", value); }
 	public bool AutoExposureActive => (bool)Query("autoExposureActive");
+	[Usage("Use this Standard 3D camera's resolution, anti-aliasing, shadows and ambient occlusion instead of project quality settings.")]
+	public bool OverrideQuality { get => (bool)Setting("overrideQuality"); set => Setting("overrideQuality", value); }
+	public float Daylight { get => (float)Setting("daylight"); set => Setting("daylight", value); }
+	public float RenderScale { get => (float)Setting("renderScale"); set => Setting("renderScale", value); }
+	public int ShadowLimit { get => (int)Setting("shadowLimit"); set => Setting("shadowLimit", value); }
+	public float ShadowRange { get => (float)Setting("shadowRange"); set => Setting("shadowRange", value); }
+	public float AmbientOcclusion { get => (float)Setting("ambientOcclusion"); set => Setting("ambientOcclusion", value); }
+	public int OcclusionSamples { get => (int)Setting("occlusionSamples"); set => Setting("occlusionSamples", value); }
+	public float OcclusionRadius { get => (float)Setting("occlusionRadius"); set => Setting("occlusionRadius", value); }
+	public bool OcclusionActive => (bool)Query("occlusionActive");
+	public bool EffectiveFxaa => (bool)Query("effectiveFxaa");
+	public CameraDebugView DebugView { get => (CameraDebugView)(int)Setting("debugView"); set => Setting("debugView", (int)value); }
+	public float Temperature { get => (float)Setting("temperature"); set => Setting("temperature", value); }
+	public float Tint { get => (float)Setting("tint"); set => Setting("tint", value); }
+	public float FogDensity { get => (float)Setting("fogDensity"); set => Setting("fogDensity", value); }
+	public float FogHeight { get => (float)Setting("fogHeight"); set => Setting("fogHeight", value); }
+	public float FogFalloff { get => (float)Setting("fogFalloff"); set => Setting("fogFalloff", value); }
+	public Color FogColor { get => ReadRgb(Setting("fogColor")); set => Setting("fogColor", WriteRgb(value)); }
 	public void ResetExposure() => Query("resetExposure");
 	public float Exposure { get => (float)Setting("exposure"); set => Setting("exposure", value); }
 	public bool ToneMap { get => (bool)Setting("toneMap"); set => Setting("toneMap", value); }

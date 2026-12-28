@@ -5,6 +5,7 @@
 #include "GameBuilder.h"
 #include "LSUUID.h"
 #include "SceneFormat.h"
+#include "SceneLighting.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "Material.h"
@@ -30,6 +31,17 @@ namespace
 
 	constexpr char mainScenePath[] = "Assets/Scenes/Main.sc";
 	constexpr char sampleRequest[] = ".lightsteam/RenderingShowcase.pending";
+
+	std::string InitialScene(const fs::path& project, RenderProfile profile)
+	{
+		auto data = SceneFormat::CreateDefault(profile);
+		if (profile == RenderProfile::Standard)
+		{
+			auto& objects = data.at("GameObjects");
+			objects[0]["Lighting"] = SceneLighting::CreateAsset(project, mainScenePath, {{"sun", objects.at(2).at("UUID")}});
+		}
+		return data.dump(4);
+	}
 
 	std::string StudioImage(int width, int height)
 	{
@@ -278,7 +290,7 @@ std::string Projects::StartupScene(GameBuilder::Settings& settings, bool setting
 	const auto temporary = fs::path("Assets/Scenes") / (LS_UUID::Generate() + ".tmp");
 	try
 	{
-		GameFiles::Write(temporary, SceneFormat::CreateDefault(settings.game.renderProfile).dump(4));
+		GameFiles::Write(temporary, InitialScene({}, settings.game.renderProfile));
 		if (!MoveFileW(temporary.c_str(), fs::path(mainScenePath).c_str()))
 		{
 			throw std::runtime_error("Cannot create Assets/Scenes/Main.sc.");
@@ -315,7 +327,7 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name, Re
 		fs::create_directories(root / "Ember's Vault/Generated");
 		fs::create_directories(root / "Ember's Vault/Attachments");
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
-		const auto scene = SceneFormat::CreateDefault(renderProfile).dump(4);
+		const auto scene = InitialScene(root, renderProfile);
 		GameFiles::Write(root / settings.game.scenes.front(), scene);
 		if (showcase) CreateSampleFiles(root, scene);
 		GameFiles::Write(root / "BuildSettings.json", Json(settings).dump(2));
@@ -358,6 +370,12 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 	texture->SetEnvironment(true);
 	const auto skybox = find("Assets/Rendering/Studio.skybox", RESOURCE_TYPE::SKYBOX);
 	auto* sky = CameraAsset::Find(skybox, RESOURCE_TYPE::SKYBOX);
+	if (auto* lighting = CameraAsset::Find(objects.at(0).value("Lighting", ""), RESOURCE_TYPE::LIGHTING))
+	{
+		auto environment = lighting->Settings();
+		environment["skybox"] = skybox;
+		lighting->Store(environment);
+	}
 	sky->Store({{"panorama", panorama}, {"irradianceIntensity", .65f}, {"specularIntensity", 1.4f}});
 
 	const auto normal = find("Assets/Rendering/BrushedNormal.tga", RESOURCE_TYPE::TEXTURE);

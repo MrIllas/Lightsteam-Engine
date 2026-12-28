@@ -240,6 +240,7 @@ void ModuleFileSystem::DragAndDrop(const std::string& path)
 	const bool texture = type == RESOURCE_TYPE::TEXTURE && _stricmp(extension.c_str(), "tga") != 0;
 	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
 		type == RESOURCE_TYPE::ANIMATION_DATA || type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::RENDER_PROFILE ||
+		type == RESOURCE_TYPE::LIGHTING ||
 		type == RESOURCE_TYPE::SCRIPT || type == RESOURCE_TYPE::SHADER || texture)
 	{
 		onDrop(path, fsProps->currentFolder->path);

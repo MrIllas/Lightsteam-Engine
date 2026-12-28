@@ -4,6 +4,7 @@
 #include "GraphicsDepth.h"
 #include "ModuleFileSystem.h"
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <stdexcept>
 
@@ -11,7 +12,7 @@ namespace
 {
 	using Json = nlohmann::ordered_json;
 	constexpr const char magic[] = "LSV1";
-	constexpr int contract = 7;
+	constexpr int contract = 9;
 	Shader::Compiler compiler = nullptr;
 
 	uint64_t CacheVersion()
@@ -67,6 +68,9 @@ namespace
 	{
 		CompiledShader shader;
 		shader.name = data.at("name");
+		shader.boundsPadding = data.value("boundsPadding", 0.f);
+		if (!std::isfinite(shader.boundsPadding) || (shader.boundsPadding < 0 && shader.boundsPadding != -1))
+			throw std::runtime_error("Invalid shader bounds padding");
 		for (auto& item : data.at("properties"))
 		{
 			ShaderProperty property;
@@ -205,6 +209,7 @@ std::string Shader::Encode(const CompiledShader& shader, const std::string& sour
 		{"vertexEntry", program.vertexEntry}, {"fragmentEntry", program.fragmentEntry},
 		{"vertex", program.vertex}, {"fragment", program.fragment}};
 	data["passes"] = Json::array();
+	data["boundsPadding"] = shader.boundsPadding;
 	if (!program.generator.empty()) data["generator"] = program.generator;
 	for (const auto& [role, pass] : shader.passes)
 	{

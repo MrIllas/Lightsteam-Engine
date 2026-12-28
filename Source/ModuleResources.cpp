@@ -60,6 +60,7 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::MODEL: toReturn = new ResourceModel(uuid); break;
 		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
+		case RESOURCE_TYPE::LIGHTING:
 		case RESOURCE_TYPE::RENDER_PROFILE:
 		case RESOURCE_TYPE::SKYBOX:
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
@@ -191,6 +192,7 @@ bool ModuleResources::Init()
 				auto* texture = static_cast<ResourceTexture*>(resource);
 				texture->linear = item.value("linear", false);
 				texture->nearest = item.value("nearest", false);
+				texture->sampling = ResourceTexture::ReadSampler(item);
 				texture->mipmaps = item.value("mipmaps", false);
 				texture->compressed = item.value("compressed", false);
 				if (item.contains("sprites"))
@@ -324,6 +326,7 @@ void ModuleResources::ImportFile(Resource* resource)
 			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
 			resource->SetVersion("1");
 			break;
+		case RESOURCE_TYPE::LIGHTING:
 		case RESOURCE_TYPE::RENDER_PROFILE:
 		case RESOURCE_TYPE::SKYBOX:
 		case RESOURCE_TYPE::RENDER_TEXTURE: static_cast<CameraAsset*>(resource)->Import(); break;
@@ -389,7 +392,19 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 			// Import the file if the meta doesn't have a direction to the project file or the project file can't be found.
 			const bool oldShader = res->GetType() == RESOURCE_TYPE::SHADER &&
 				!ShaderManager::CurrentFormat(static_cast<ResourceShader*>(res)->binaryFormat);
-			if (oldShader || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
+			bool missingMesh = false;
+			if (auto* model = dynamic_cast<ResourceModel*>(res))
+			{
+				for (auto* mesh : model->meshes)
+				{
+					if (mesh->GetProjectFile().empty() || !ProjectManager::Exists(mesh->GetProjectFile()))
+					{
+						missingMesh = true;
+						break;
+					}
+				}
+			}
+			if (oldShader || missingMesh || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
 			{
 				res->CleanInstance();
 				ImportFile(res); // Imports to project
@@ -436,6 +451,7 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 	if (is("cs")) return RESOURCE_TYPE::SCRIPT;
 	if (is("prefab")) return RESOURCE_TYPE::PREFAB;
 	if (is("skybox")) return RESOURCE_TYPE::SKYBOX;
+	if (is("lighting")) return RESOURCE_TYPE::LIGHTING;
 	if (is("renderprofile")) return RESOURCE_TYPE::RENDER_PROFILE;
 	if (is("rendertexture")) return RESOURCE_TYPE::RENDER_TEXTURE;
 	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;

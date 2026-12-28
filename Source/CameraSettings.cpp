@@ -5,6 +5,22 @@
 #include <algorithm>
 #include <cmath>
 
+void StandardQuality::Validate() const
+{
+	if (!(renderScale >= .5f && renderScale <= 1.f))
+		throw std::runtime_error("Render scale must be between 0.5 and 1");
+	if (shadowResolution && shadowResolution != 128 && shadowResolution != 256 &&
+		shadowResolution != 512 && shadowResolution != 1024)
+		throw std::runtime_error("Shadow limit must be 0, 128, 256, 512 or 1024");
+	if (!(shadowDistance == 0 || (shadowDistance >= .1f && shadowDistance <= 1e6f)))
+		throw std::runtime_error("Shadow distance must be zero or between 0.1 and 1000000");
+	if (antiAliasing < -1 || antiAliasing > 4 || antiAliasing == 3)
+		throw std::runtime_error("Unknown anti-aliasing setting");
+	if (!(ambientOcclusion >= 0 && ambientOcclusion <= 2 && occlusionRadius >= .01f &&
+		occlusionRadius <= 10 && occlusionSamples >= 4 && occlusionSamples <= 16))
+		throw std::runtime_error("SSAO requires strength 0–2, radius 0.01–10 and 4–16 samples");
+}
+
 CameraRect CameraOptions::Viewport(int width, int height) const
 {
 	width = (std::max)(1, width);
@@ -37,6 +53,10 @@ CameraRect Camera::Fit(int width, int height)
 void Camera::CopyView(const Camera& source)
 {
 	rasterMapping.reset();
+	environment = source.environment;
+	sunDirection = source.sunDirection;
+	sunColor = source.sunColor;
+	showFog = source.showFog;
 	options = source.options;
 	frustum = source.frustum;
 	position = source.position;
@@ -97,8 +117,15 @@ nlohmann::ordered_json Camera::Settings() const
 		{"renderMode", int(o.mode)}, {"depth", o.depth}, {"cullingMask", o.mask}, {"frustumCulling", o.culling},
 		{"targetTexture", o.target}, {"postMaterial", o.postMaterial},
 		{"profile", o.profile}, {"profileAsset", o.profileAsset}, {"exposure", o.exposure}, {"autoExposure", o.autoExposure}, {"adaptationRate", o.adaptationRate},
-		{"overridePost", o.overridePost},
+		{"overridePost", o.overridePost}, {"daylight", o.daylight}, {"overrideEnvironment", o.overrideEnvironment},
 		{"toneMap", o.toneMap}, {"fxaa", o.fxaa}, {"samples", o.samples},
+		{"overrideQuality", o.overrideQuality}, {"renderScale", o.standardQuality.renderScale},
+		{"shadowLimit", o.standardQuality.shadowResolution}, {"shadowRange", o.standardQuality.shadowDistance},
+		{"ambientOcclusion", o.standardQuality.ambientOcclusion}, {"occlusionRadius", o.standardQuality.occlusionRadius},
+		{"occlusionSamples", o.standardQuality.occlusionSamples}, {"debugView", o.debugView},
+		{"temperature", o.post.temperature}, {"tint", o.post.tint},
+		{"fogDensity", o.post.fogDensity}, {"fogHeight", o.post.fogHeight},
+		{"fogFalloff", o.post.fogFalloff}, {"fogColor", o.post.fogColor},
 		{"bloom", o.post.bloom}, {"bloomThreshold", o.post.bloomThreshold}, {"saturation", o.post.saturation},
 		{"contrast", o.post.contrast}, {"vignette", o.post.vignette}, {"outline", o.post.outline}, {"crease", o.post.crease},
 		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
@@ -171,6 +198,7 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	next.profile = fields.at("profile").get<RenderProfile>();
 	next.profileAsset = fields.at("profileAsset").get<std::string>();
 	next.overridePost = fields.at("overridePost");
+	next.overrideEnvironment = fields.at("overrideEnvironment");
 	next.exposure = fields.at("exposure");
 	next.autoExposure = fields.at("autoExposure");
 	next.adaptationRate = fields.at("adaptationRate");
@@ -193,6 +221,26 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 			throw std::runtime_error(std::string("Camera ") + key + " must be between 0 and " + std::to_string(int(maximum)));
 		return value;
 	};
+	next.overrideQuality = fields.at("overrideQuality");
+	next.standardQuality.renderScale = fields.at("renderScale");
+	next.standardQuality.shadowResolution = fields.at("shadowLimit");
+	next.standardQuality.shadowDistance = fields.at("shadowRange");
+	next.standardQuality.ambientOcclusion = fields.at("ambientOcclusion");
+	next.standardQuality.occlusionRadius = fields.at("occlusionRadius");
+	next.standardQuality.occlusionSamples = fields.at("occlusionSamples");
+	next.standardQuality.Validate();
+	next.debugView = fields.at("debugView");
+	if (next.debugView < 0 || next.debugView > 6) throw std::runtime_error("Unknown camera debug view");
+	next.post.temperature = fields.at("temperature");
+	next.post.tint = fields.at("tint");
+	if (std::abs(next.post.temperature) > 1 || std::abs(next.post.tint) > 1)
+		throw std::runtime_error("White balance controls must be between -1 and 1");
+	next.post.fogDensity = post("fogDensity", 2);
+	next.post.fogHeight = fields.at("fogHeight");
+	if (std::abs(next.post.fogHeight) > 1e6f) throw std::runtime_error("Invalid fog height");
+	next.post.fogFalloff = post("fogFalloff", 10);
+	next.post.fogColor = CameraColor(fields.at("fogColor"));
+	next.daylight = post("daylight", 8);
 	next.post.bloom = post("bloom", 5);
 	next.post.bloomThreshold = post("bloomThreshold", 100);
 	next.post.saturation = post("saturation", 2);

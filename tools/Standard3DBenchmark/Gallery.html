@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lightsteam · Standard 3D</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--sand:#f4c38b;--muted:#b3b7b6;--line:#393d3c}
+body{margin:0 auto;padding:0 4vw 32px;max-width:1700px;background:#131514;color:#f8f6f1;font:16px/1.5 "Segoe UI",sans-serif}
+header,footer,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header,footer{padding:18px 0;color:var(--muted);font-size:14px}
+header{border-bottom:1px solid var(--line);margin-bottom:20px}
+b,small,strong{color:var(--sand)}
+b,small{font-size:12px;text-transform:uppercase;letter-spacing:.14em;font-weight:650}
+h1,h2{font:normal clamp(32px,3vw,54px)/1.06 Georgia,serif;letter-spacing:-.03em;margin:12px 0}
+h2{font-size:32px}
+p{margin:12px 0 20px;color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(0,1fr) clamp(270px,22vw,350px);gap:30px}
+#hero{display:block;width:100%;aspect-ratio:16/9;background:#080909;object-fit:contain}
+a{color:var(--sand);text-decoration-thickness:1px;text-underline-offset:4px}
+a:hover{color:white}
+button{color:inherit;background:transparent;border:1px solid var(--line);border-radius:3px;padding:7px 10px;cursor:pointer;font:inherit;font-size:14px}
+button[aria-pressed=true]{border-color:var(--sand);color:var(--sand);background:#292520}
+button:hover{border-color:white}
+#scenes{display:grid;grid-template-columns:repeat(8,1fr);gap:10px;margin:18px 0 28px}
+#scenes button{padding:4px 4px 7px;text-align:left;overflow:hidden}
+#scenes img{width:100%;display:block;aspect-ratio:16/9;object-fit:cover;margin-bottom:6px}
+#scenes span{margin-left:5px}
+#frames{display:flex;gap:5px;flex-wrap:wrap;align-items:center;padding:12px 0}
+#frames button{font-variant-numeric:tabular-nums}
+dl{margin:0 0 14px;display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}
+dt{font-size:13px;color:var(--muted)}
+dd{margin:0;font:500 24px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+dl div{padding:10px 0;border-bottom:1px solid var(--line)}
+nav,.row{font-size:14px}
+section{padding:22px 0;border-block:1px solid var(--line)}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;white-space:nowrap;font-size:14px}
+th,td{text-align:right;font-weight:normal;padding:7px;border-bottom:1px solid #292e2c}
+th{color:var(--muted)}
+td:first-child,th:first-child{text-align:left}
+tr:hover td{background:#242724}
+@media(max-width:980px){main{grid-template-columns:1fr;gap:12px}#scenes{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:530px){#scenes{grid-template-columns:repeat(2,1fr)}button{padding:5px 7px}}
+</style>
+<header><b>Lightsteam &nbsp; / &nbsp; Standard 3D</b><span>Release player · Vulkan Forward+ · 1920 × 1080 · 4× MSAA</span><!--VaultProjects.zip--></header>
+<main>
+<div>
+<a id="full"><img id="hero" alt=""></a>
+<div class="row"><div id="frames" role="group" aria-label="Captured frame"></div><a id="open">Full resolution ↗</a></div>
+<div id="views" role="group" aria-label="Room lighting at frame zero"></div>
+</div>
+<aside aria-live="polite">
+<small id="id"></small>
+<h1 id="title"></h1>
+<p id="caption"></p>
+<dl>
+<div><dt>Average FPS</dt><dd id="fps"></dd></div>
+<div><dt>Frame p95</dt><dd id="time"></dd></div>
+<div><dt>GPU median</dt><dd id="gpu"></dd></div>
+<div><dt>Peak allocated</dt><dd id="memory"></dd></div>
+</dl>
+<span id="over"></span>
+<p id="note"></p>
+<nav><a id="report">Raw timings</a><!--Fox/Walk.mp4--></nav>
+</aside>
+</main>
+<nav id="scenes" aria-label="Scene"></nav>
+<section>
+<div class="row"><h2>Courtyard quality settings</h2><!--CourtyardResults/Index.html--></div>
+<p>Each row links to the same camera pose. The player changes one quality option or preset per run. Output stays at 1080p. The two native runs show how much the timings varied.</p>
+<div style="overflow:auto">
+<table><thead><tr><th>Requested setting</th><th>Actual raster</th><th>Actual AA</th><th>Average FPS</th><th>p95</th><th>GPU median</th><th>Peak allocated</th></tr></thead><tbody id="results"></tbody></table>
+</div>
+</section>
+<footer>Quality runs · <!--WARMUP--> warm-up frames · <!--SAMPLES--> measured frames per run · GPU timestamps from a separate replay · <!--DEVICE--><a href="Quality/Report.json">Quality data</a></footer>
+<script>
+const data=/*DATA*/, quality=/*QUALITY*/;
+const byId=id=>document.getElementById(id);
+let selected=0, frame=0;
+const src=(scene,index)=>scene.path+index+'.png';
+function mark(group,n){
+	Array.from(byId(group).children).forEach((el,i)=>el.setAttribute('aria-pressed',String(i===n)));
+}
+function show(index){
+	const scene=data[selected];
+	frame=(index+scene.frames.length)%scene.frames.length;
+	const url=src(scene,scene.frames[frame]);
+	byId('hero').src=byId('open').href=byId('full').href=url;
+	byId('hero').alt=scene.title+' at frame '+scene.frames[frame];
+	mark('frames',frame);
+	mark('views',frame===0?0:-1);
+}
+function choose(index){
+	selected=index;
+	const scene=data[index];
+	for(const name of ['title','caption','fps']) byId(name).textContent=scene[name];
+	byId('id').textContent=index===7?'Stress test · 96 extra lights':'Reference 0'+(index+1)+' / 07';
+	byId('time').textContent=scene.time.toFixed(2)+' ms';
+	byId('gpu').textContent=scene.gpu.toFixed(2)+' ms';
+	byId('memory').textContent=scene.memory+' MB';
+	byId('over').textContent=scene.over+' of '+scene.count+' frames exceeded 16.67 ms.';
+	byId('note').textContent='Medians across '+scene.runs+' runs. Use ← and → to step through captures.';
+	byId('report').href=scene.report;
+	byId('frames').replaceChildren();
+	scene.frames.forEach((value,i)=>{
+		const button=document.createElement('button');
+		button.textContent=String(value).padStart(3,'0');
+		button.setAttribute('aria-label','Frame '+value);
+		button.onclick=()=>show(i);
+		byId('frames').append(button);
+	});
+	byId('views').replaceChildren();
+	Object.entries(scene.views||{}).forEach(([name,path],i)=>{
+		const button=document.createElement('button');
+		button.textContent=name;
+		button.onclick=()=>{
+			show(0);
+			byId('hero').src=byId('open').href=byId('full').href=path;
+			byId('hero').alt=scene.title+' · '+name;
+			mark('views',i);
+		};
+		byId('views').append(button);
+	});
+	mark('scenes',index);
+	show(scene.frames.indexOf(scene.focus));
+}
+data.forEach((scene,i)=>{
+	const button=document.createElement('button');
+	const thumb=document.createElement('img');
+	thumb.alt='';
+	thumb.src=src(scene,scene.focus);
+	const label=document.createElement('span');
+	label.textContent=scene.name==='Bounce'?'Interior':scene.name;
+	button.append(thumb,label);
+	button.onclick=()=>choose(i);
+	byId('scenes').append(button);
+});
+document.addEventListener('keydown',e=>{
+	if(e.altKey||e.ctrlKey||e.metaKey)return;
+	if(e.key==='ArrowRight')show(frame+1);
+	if(e.key==='ArrowLeft')show(frame-1);
+});
+choose(0);
+const names={Native:'Native',NoAA:'AA off',FXAA:'FXAA',MSAA2:'2× MSAA',Scale75:'75% scale',Shadow512:'512 px shadows · 26 m',AO4:'4 AO samples',AO8:'8 AO samples',NoAO:'AO off',NoBloom:'Bloom off',NoFog:'Fog off',Repeat:'Native repeat'};
+for(const entry of quality){
+	const row=byId('results').insertRow();
+	const link=document.createElement('a');
+	link.href='Quality/'+entry.scene+'-0.png';
+	link.textContent=names[entry.scene]||entry.scene;
+	row.insertCell().append(link);
+	const aa=entry.fxaa?'FXAA':entry.samplesAA>1?entry.samplesAA+'× MSAA':'Off';
+	for(const value of [entry.raster.join(' × '),aa,entry.fps.toFixed(1),entry.frame.p95Ms.toFixed(2)+' ms',
+			entry.gpu.graphics.medianMs.toFixed(2)+' ms',Math.round(entry.peakAllocatedBytes/1e6)+' MB'])
+		row.insertCell().textContent=value;
+}
+</script>
+</html>

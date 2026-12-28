@@ -1,4 +1,6 @@
 #include "SceneFormat.h"
+#include "BakedLighting.h"
+#include "ComponentReflectionProbe.h"
 #include "AnimationValidation.h"
 #include "AudioTypes.h"
 #include "Camera.h"
@@ -78,6 +80,13 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		{
 			throw std::runtime_error(name + " has an invalid layer.");
 		}
+		if (object.contains("Lighting") && (!ids.empty() || !object.at("Lighting").is_string()))
+			throw std::runtime_error("Lighting must reference an asset on the scene root.");
+		if (object.contains("LightProbes"))
+		{
+			if (!ids.empty()) throw std::runtime_error("Light probes belong on the scene root.");
+			LightProbeGrid probes(object.at("LightProbes"));
+		}
 		if (object.contains("Ambient"))
 		{
 			auto& color = object.at("Ambient");
@@ -98,6 +107,10 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		for (auto& component : components)
 		{
 			int type = component.at("Type");
+			if (type == MESH_RENDERER && component.contains("Lightmap"))
+			{
+				BakedSurface surface(component.at("Lightmap"));
+			}
 			if (type == RETIRED_MATERIAL)
 			{
 				throw std::runtime_error(name + " uses the old Material component. Materials now belong to the Mesh Renderer, so this scene needs to be rebuilt.");
@@ -133,6 +146,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 			if (type == UI_CANVAS && !inactive.contains(id) && component.value("Active", true) &&
 				component.at("UI").value("mode", "") == "Overlay")
 				overlay = true;
+			if (type == REFLECTION_PROBE) ComponentReflectionProbe::Validate(component.at("ReflectionProbe"));
 			if (type == LIGHT) LightSettings().Load(component.at("Light"));
 			if (type == RIGIDBODY) RigidbodySettings().Load(component.at("Rigidbody"));
 			if (type == CHARACTER_CONTROLLER) CharacterSettings().Load(component.at("Character"));
@@ -198,7 +212,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 				}
 			}
 		}
-		for (int type : {CAMERA, MESH_RENDERER, COLLIDERS, LIGHT, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS, ANIMATOR, PARTICLE_EMITTER})
+		for (int type : {CAMERA, MESH_RENDERER, COLLIDERS, LIGHT, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS, ANIMATOR, PARTICLE_EMITTER, REFLECTION_PROBE})
 		{
 			if (types.contains(type) && !types.contains(TRANSFORM)) throw std::runtime_error(name + " needs a transform.");
 		}
@@ -228,6 +242,16 @@ nlohmann::ordered_json SceneFormat::CreateDefault(RenderProfile profile)
 		{"Active", true},
 		{"Main_camera", true}};
 	if (profile == RenderProfile::Polyx) camera["Camera"] = {{"projection", 1}, {"pixelRows", 180}, {"orthographicSize", 2.5f}};
+	LightSettings daylight;
+	if (profile == RenderProfile::Standard)
+	{
+		camera["Camera"] = {{"daylight", 1.f}, {"clearFlags", int(CameraOptions::Clear::Skybox)},
+			{"toneMap", true}, {"fxaa", true}};
+		daylight.intensity = 2.7f;
+		daylight.shadows = true;
+		daylight.shadow.resolution = 1024;
+		daylight.shadow.distance = 48;
+	}
 	const Json node = {
 		{"Name", "Main Camera"},
 		{"UUID", LS_UUID::Generate()},
@@ -241,7 +265,7 @@ nlohmann::ordered_json SceneFormat::CreateDefault(RenderProfile profile)
 		{"Type", LIGHT},
 		{"UUID", LS_UUID::Generate()},
 		{"Active", true},
-		{"Light", LightSettings().Save()}};
+		{"Light", daylight.Save()}};
 	const Json sun = {
 		{"Name", "Directional Light"},
 		{"UUID", LS_UUID::Generate()},

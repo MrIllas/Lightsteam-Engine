@@ -23,6 +23,7 @@
 #include "GameTime.h"
 #include "MeshImporter.h"
 #include "RuntimeMaterials.h"
+#include "CameraAsset.h"
 #include "Graphics.h"
 #include "imgui.h"
 #include <set>
@@ -428,8 +429,12 @@ namespace Scripts
 				RegisterUI(node);
 				return node->uuid;
 			}
-			if (op == "ambient")
+			if (op == "ambient" || op == "sceneLighting")
 			{
+				auto* lighting = CameraAsset::Find(Root()->lighting, RESOURCE_TYPE::LIGHTING);
+				if (op == "sceneLighting" && key == "linked") return lighting != nullptr;
+				if (lighting) return lighting->RuntimeSetting(op == "ambient" ? "ambient" : key, value);
+				if (op != "ambient") throw std::runtime_error("Link a Lighting asset to this scene first.");
 				auto& ambient = Root()->ambient;
 				if (set) ambient = {value.at(0), value.at(1), value.at(2)};
 				return Json::array({ambient.x, ambient.y, ambient.z});

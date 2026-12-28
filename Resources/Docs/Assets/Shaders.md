@@ -50,11 +50,18 @@ To animate the mesh, add a deformation function inside `HLSLPROGRAM` after the i
 
 ```hlsl
 #pragma deform Wind
+#pragma bounds 0.1
 void Wind(inout SurfaceVertex vertex, float time)
 {
-	vertex.position.x += 0.1 * vertex.uv.y * sin(time + vertex.position.z);
+	vertex.position.x += 0.1 * saturate(vertex.uv.y) * sin(time + vertex.position.z);
 }
 ```
+
+Use `#pragma bounds` to declare the maximum displacement along any axis in local mesh units.
+Include the full range of script and material overrides. The renderer expands the visible
+bounds before camera and shadow culling. A surface with `#pragma deform` and no declared
+bound skips frustum rejection. Explicit vertex shaders that move vertices should declare
+their own bounds. Physics keeps the original mesh.
 
 The compiler generates depth, motion, selection and normal capture programs alongside the color program. Shadows use the depth program by default. Each shares the vertex function and the surface's `clip` tests. Compiling a program does not enable a camera effect.
 
@@ -82,7 +89,35 @@ For screen-space cutouts such as ordered dithering, use `GetLogicalPixel(input.p
 
 Choose **Water surface** in the shader template list and assign its material to a subdivided plane lying in local XZ with Y pointing up. Start with about eight edges per wavelength. Set **Wave height** to zero to check the silhouette, then raise it and adjust **Wave speed**. The `Waves` function displaces vertices and calculates normals from the slopes of two crossing waves. The same deformation runs in each generated pass.
 
-The shader reads lights through `GetLight`, samples the camera environment with `SampleReflection` and increases reflection toward grazing angles with a Fresnel term. A directional light makes the glints visible. **Water tint and opacity** controls transparency. The shader blends over objects behind it with depth writes disabled. It does not sample the scene behind the water for refraction.
+The shader reads lights through `GetLight`, samples the camera environment with `SampleReflection` and increases reflection toward grazing angles with a Fresnel term. A directional light makes the glints visible. **Water tint and opacity** controls transparency. In Standard 3D, **Refraction** warps a snapshot of the opaque background. **Shore fade** softens contact with the shore in metres. Without a color snapshot, the water uses alpha blending. Depth writes stay off.
+
+### Transparent scene inputs
+
+Use these helpers in a Standard 3D transparent fragment or surface. The renderer looks at the compiled shader and copies only the inputs used by visible transparent draws. A uniform set to zero can leave a read in the compiled program. Remove the read for a variant that avoids the copy.
+
+```hlsl
+float4 Shade(SurfaceInput input, LightingContext context)
+{
+    float2 uv = GetScreenUV(input.position.xy);
+    float3 glass = float3(0.6, 0.9, 1);
+    if (HasSceneColor()) glass *= SampleSceneColor(uv).rgb;
+    return float4(glass, 0.6 * SoftIntersection(input.position, 0.15));
+}
+```
+
+- `SampleSceneColor(uv)` reads linear RGBA after the sky, opaque surfaces and projected markings. It excludes other transparent draws. The fallback is zero.
+- `SampleSceneDepth(uv)` returns device depth. Use `LinearEyeDepth` for metres or `ReconstructWorldPosition(uv, depth)` for a world point. The fallback is 1. Check `HasSceneDepth()` to distinguish missing depth from the far plane.
+- `SoftIntersection(input.position, metres)` returns a fade from 0 to 1. Missing depth or a nonpositive distance returns 1.
+- `GetAmbientOcclusion(context)` gives visibility for indirect light. The shared indirect helpers already account for it. Avoid multiplying the final color by occlusion.
+- Surface passes apply height fog automatically. For a refracted background that already includes fog, define `LS_CUSTOM_FOG` before including the library and call `ApplyHeightFog(rgb, positionWS)` only on the new contribution. Explicit fragment shaders can call it directly.
+
+### Project a marking
+
+Assign **Lightsteam/Decal** to a centered unit cube and use an RGBA **Decal** texture. Position the cube so it intersects the opaque surface. Scale X and Z for the footprint, keep Y shallow and rotate the local Y axis toward the surface normal. Keep alpha blending enabled. Use **Reject grazing surfaces** to avoid stretching up nearby walls. Adjust [sorting layer and order](../API/MeshRenderer.md#transparent-ordering) to layer several markings. Equal values preserve scene order.
+
+The mark uses the receiver's mesh normals, shadow settings, indirect lighting and local reflections. Add a tangent-space **Normal map** for surface relief. Use **Metallic** and **Roughness** to set the finish. An optional linear texture multiplies metallic by its blue channel and roughness by its green channel.
+
+Standard 3D draws the marking only where the opaque receiver wrote matching depth. Skinned receivers follow their pose. If the projector overlaps a surface with custom vertex displacement, the engine uses a depth copy to reconstruct the visible surface and its normal. This path uses probes or sky for indirect light because the depth copy has no lightmap coordinates. Without readable depth, the engine keeps the mesh projection and displaced surfaces can have gaps.
 
 ## File layout
 
@@ -203,10 +238,11 @@ Select one of these shaders directly on a material, or choose its template in **
 
 | Shader | Use it for |
 | --- | --- |
-| `Lightsteam/Lit` | The default material. Adjust `color`, `albedo`, `specular`, `smoothness` and `emission`. |
-| `Lightsteam/Unlit` | Show `color` and `albedo` without light response. |
-| `Lightsteam/PBR` | Metal and rough surfaces with normal, occlusion and emission maps. |
+| `Lightsteam/Lit` | The initial shader for new Polyx materials. Adjust `color`, `albedo`, `specular`, `smoothness` and `emission`. |
+| `Lightsteam/Unlit` | Show `color` and `albedo` without light response. Supports UV transforms, UV1, vertex tint and alpha cutoff. |
+| `Lightsteam/PBR` | The initial shader for new Standard 3D materials. Supports metallic, roughness, normal, occlusion, emission and [detail layers](Materials.md#detail-layers). |
 | `Lightsteam/Cel` | Adjust `bands` from 2 to 12, `highlight` and `rim` for cel shading. Use `cutoff` for alpha clipping. |
+| `Lightsteam/Decal` | Project a lit texture onto opaque surfaces in Standard 3D. |
 | `Lightsteam/Flat` | A constant normal per triangle. |
 | `Lightsteam/VertexLit` | Diffuse lighting computed at mesh vertices and interpolated across triangles. This uses the compatibility light list. |
 | `Lightsteam/MatCap` | Sample a material capture texture according to the view-space normal. |
@@ -243,13 +279,17 @@ Surface shaders get the extended library automatically. For a manually written f
 
 | Function | Result |
 | --- | --- |
-| `ShadeDiffuse(context)` | Total diffuse light including ambient. Multiply by albedo once. |
+| `ShadeLambert(context)` | Lambert diffuse lighting for the vertex and fragment template. Direct light includes the cosine and 1/π factors. Indirect lighting includes its own normalization. Multiply by albedo once. |
+| `ShadeDiffuse(context)` | Diffuse lighting with the original Lit direct-light scale. Multiply by albedo once. |
 | `ShadePBR(context, surface)` | Final linear RGB. Fill `PBRSurface` with `albedo`, `metallic`, `roughness`, `occlusion` and `emission`. |
 | `ShadeBands(context, baseColor, bands, rim, highlights)` | Banded diffuse, rim lighting and highlights. |
 | `TryGetMainLight(context, light)` | Writes the main directional light to a `LightSample`. Returns false and clears the sample when absent. |
 | `GetLightCount(context)` | Number of candidate lights for this pixel. May be zero. |
 | `GetLight(i, context)` | A `LightSample`. Use indices from zero up to the count, exclusive. |
-| `GetIndirectDiffuse(context)` | Diffuse light from the camera panorama when enabled, otherwise scene ambient. |
+| `GetIndirectDiffuse(context)` | Diffuse light including ambient occlusion. Uses a valid [lightmap or interpolated probe](BakedLighting.md), then falls back to the camera panorama or scene ambient. |
+| `GetUnoccludedIndirectDiffuse(context)` | The same light before screen-space ambient occlusion. |
+| `HasBakedDiffuse(context)` | True when a valid lightmap or probe supplies the indirect light. |
+| `GetLightmapUV(uv, uv1, vertexID)` | In an explicit vertex shader, pass both UV channels and the `uint` from `SV_VertexID`. Interpolate the returned `float2` and assign it to `context.lightmapUV` in the fragment. Surface shaders do this automatically. |
 | `SampleReflection(context, roughness)` | Box-projected [local reflections](../API/Skybox.md#local-reflections) blended with the global panorama. Roughness from zero to one selects progressively wider filters. Returns black where no reflection is available. |
 
 `light.direction` points toward the source. `light.color` includes tint, intensity, distance falloff, cone falloff and shadow visibility. Multiply it by your normal response. When handling the main light separately, skip its `id` in the loop to avoid lighting the pixel twice.
@@ -271,9 +311,11 @@ For custom falloff, compute the direct term from `sourceColor * distanceAttenuat
 | `ApplyFog(color, fogColor, eyeDepth, density)` | Mix two linear `float3` colors with exponential falloff. Density is measured per world unit. |
 | `TransformUV(uv, scaleOffset, rotation)` | Scale by XY, rotate in radians and add ZW. Rotation defaults to zero. |
 | `UnpackNormal(sampleValue, scale)`, `TangentToWorld(normalTS, normalWS, tangentWS)` | Decode a normal map and transform the result to world space. Scale defaults to one. |
+| `BlendDetailNormal(base, detail)` | Reorient a detail normal around the base normal. Both inputs are decoded tangent-space normals. |
+| `FilterRoughness(roughness, normalWS)` | Reduce shimmering highlights based on how the world normal varies across a pixel. Use in a fragment or surface function. |
 | `FlatNormal(positionWS, reference)` | Face normal oriented toward a reference normal. Use in a fragment function. |
 | `RimFactor(context, power)` | Higher values near the silhouette. |
-| `SampleLightRamp(amount, bands)`, `SampleLightRamp(ramp, sampler_ramp, amount)` | Quantize a scalar or read a horizontal color ramp. |
+| `SampleLightRamp(amount, bands)`, `SampleLightRamp(ramp, sampler_ramp, amount)` | Quantize a scalar or read a horizontal color ramp. Values 0 and 1 address the centers of the first and last texels. |
 | `OrderedDither(pixel)`, `SamplePalette(palette, sampler_palette, index, size)` | A repeating 4×4 threshold or a color from a horizontal palette. |
 
 ### Shared transforms and compatibility lighting

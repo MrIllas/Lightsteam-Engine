@@ -2,6 +2,7 @@
 #include "GraphicsDepth.h"
 
 #include "ComponentMeshRenderer.h"
+#include "BakedLighting.h"
 #include "GameObject.h"
 #include "ShaderManager.h"
 #include "ShaderGlobals.h"
@@ -110,6 +111,7 @@ namespace TexelSplatting
 		{
 			Write(ShaderGlobals::Revision());
 			Write(Resource::Changes());
+			Write(scene.lightProbes ? scene.lightProbes->Revision() : 0ull);
 			Write(face.options.polyx.probeResolution);
 			Write(face.frustum.nearPlaneDistance);
 			Write(face.frustum.farPlaneDistance);
@@ -135,6 +137,7 @@ namespace TexelSplatting
 				Write(mesh->profile);
 				Write(mesh->castShadows);
 				Write(mesh->receiveShadows);
+				Write(mesh->lightmap ? mesh->lightmap->Revision() : 0ull);
 				Write(shader->Handle());
 				Write(shader->Revision());
 				Write(material->State().cull);
@@ -218,7 +221,8 @@ namespace TexelSplatting
 		auto& previous = probe.signatures[slot];
 		Signature signature;
 		signature.bytes.reserve(previous.size());
-		bool reusable = scene.shadows.empty() && face.options.skybox.empty() && signature.Record(face, scene);
+		bool reusable = scene.shadows.empty() && scene.reflections.empty() && !face.environment &&
+			face.options.skybox.empty() && signature.Record(face, scene);
 		if (reusable && image && writers[slot].lock() == owner.probe && image == Graphics::PreviousProbe() && previous == signature.bytes)
 		{
 			probe.status = Status::Reused;
@@ -266,6 +270,7 @@ namespace TexelSplatting
 		captured.lights = world.lights;
 		captured.shadows = world.shadows;
 		captured.ambient = world.ambient;
+		captured.lightProbes = world.lightProbes;
 		for (size_t i = 0; i < scene.items.size(); ++i)
 		{
 			const auto& item = scene.items[i];
@@ -276,7 +281,7 @@ namespace TexelSplatting
 			if (!orthographic && item.lod)
 			{
 				surface.lod = item.lod;
-				surface.bounds.Enclose(MathGeoLibUtilities::AffineBounds(surface.lod->mesh.localAABB, surface.pose.Transposed()));
+				surface.bounds.Enclose(MathGeoLibUtilities::AffineBounds(surface.PaddedBounds(surface.lod->mesh.localAABB), surface.pose.Transposed()));
 			}
 		}
 		if (captured.items.empty())

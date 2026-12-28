@@ -23,6 +23,8 @@
 #include "PlayerAPI.h"
 #include "ScriptRuntime.h"
 #include "SceneFormat.h"
+#include "SceneLighting.h"
+#include "ModuleResources.h"
 #include "Prefabs.h"
 #include <algorithm>
 #include <memory>
@@ -313,6 +315,34 @@ bool ModuleScene::RequestBuildScene(size_t index)
 	return true;
 }
 
+void ModuleScene::CreateLighting(const std::string& path)
+{
+	if (Playing() || Locked() || app->game) return;
+	auto* files = FileSystemProperties::Instance();
+	const auto dest = path.empty() ? std::string("Assets/Scenes/Untitled.sc") : path;
+	if (!SceneFormat::IsAssetPath(dest) || !files->CanUserWrite(dest) || Ember::VaultPath(dest))
+		throw std::runtime_error("Choose a writable scene location for lighting.");
+	auto& root = *sProps->root;
+	const auto& color = root.ambient;
+	nlohmann::ordered_json data = {{"ambient", {color.x, color.y, color.z}}};
+	if (auto* main = CameraProperties::Instance()->Main())
+	{
+		const auto& camera = main->camera;
+		const auto& fog = camera.EffectivePost();
+		data["skybox"] = camera.options.skybox;
+		data["daylight"] = camera.options.daylight;
+		data["fogDensity"] = fog.fogDensity;
+		data["fogHeight"] = fog.fogHeight;
+		data["fogFalloff"] = fog.fogFalloff;
+		data["fogColor"] = fog.fogColor;
+	}
+	auto* package = files->RootOf(dest);
+	if (!package) throw std::runtime_error("The scene must belong to a project folder.");
+	auto id = SceneLighting::CreateAsset({}, dest, data);
+	app->resources->RefreshPackage(package);
+	root.lighting = id;
+}
+
 bool ModuleScene::SaveScene(const std::string& path)
 {
 	if (editingPrefab)
@@ -328,6 +358,8 @@ bool ModuleScene::SaveScene(const std::string& path)
 	if (app->game || Playing()) return false;
 	try
 	{
+		if (currentPath.empty() && sProps->root->lighting.empty() && ProjectRenderProfile() == RenderProfile::Standard)
+			CreateLighting(path);
 		std::vector<nlohmann::ordered_json> objects;
 		MeshImporter::SaveGameObjects(sProps->root, objects);
 		nlohmann::ordered_json scene = {{"GameObjects", objects}};

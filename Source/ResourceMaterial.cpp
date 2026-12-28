@@ -21,7 +21,7 @@ void ResourceMaterial::ImportToProject()
 	{
 		const auto path = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
 		const auto source = GameFiles::Read(assetsFile);
-		Material staged(name);
+		Material staged(name, Material::InitialShader());
 		// An empty file becomes a default material.
 		if (!source.empty()) staged.Load(nlohmann::ordered_json::parse(source));
 		staged.uuid = uuid;

@@ -12,9 +12,12 @@ The default `ParticleRenderMode.Solid` draws a small solid mesh per particle. Ch
 ```csharp
 var sparks = gameObject.GetComponent<ParticleEmitter>();
 sparks.RenderMode = ParticleRenderMode.AdditiveBillboard;
+sparks.SoftDistance = 0.12f;
 sparks.SortingLayer = 1;
 sparks.SortingOrder = 5;
 sparks.Emit(32);
 ```
 
-Each billboard emitter sorts as one group by the average position of its active particles. See [transparent ordering](MeshRenderer.md#transparent-ordering). A cloud spanning a glass pane may need separate emitters on each side.
+For Standard 3D billboards, `SoftDistance` controls how far from opaque surfaces the particles start to fade. It accepts 0 to 10 metres. Zero disables fading. Without scene depth, particles retain their normal opacity.
+
+Billboards sort individually alongside transparent meshes. For a cloud spanning a glass pane, give the cloud and glass the same [sorting layer and order](MeshRenderer.md#transparent-ordering). The camera draws particles behind the pane first, then the glass, then the nearer particles.

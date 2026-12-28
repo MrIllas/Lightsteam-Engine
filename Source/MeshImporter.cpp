@@ -60,6 +60,16 @@ namespace
 		return (source.parent_path() / source.stem()).generic_string();
 	}
 
+	bool MatchesSampler(const Json& meta, const Animation::SurfaceMap& map)
+	{
+		if (meta.contains("Sampling")) return ResourceTexture::ReadSampler(meta) == map.sampling;
+		// Old imports used repeat and a single point/linear switch. Do not fork the
+		// texture merely to apply the new anisotropy default on a model reimport.
+		if (map.sampling.wrapU != TextureWrap::Repeat || map.sampling.wrapV != TextureWrap::Repeat) return false;
+		const auto previous = map.nearest ? MinFilter::PointMipPoint : MinFilter::LinearMipLinear;
+		return map.sampling.minFilter == MinFilter::MatchPointFilter || map.sampling.minFilter == previous;
+	}
+
 	std::string ImportMap(ResourceModel& model, const std::string& slot, const Animation::SurfaceMap& map,
 		const std::string& bytes, float cutoff)
 	{
@@ -80,7 +90,7 @@ namespace
 			auto meta = Json::parse(GameFiles::Read(path + ".meta"));
 			if (meta.value("NormalMap", false) == normal && meta.value("AlphaCutoff", 0.f) == cutoff &&
 				meta.value("Linear", false) == linear && meta.value("Nearest", false) == map.nearest &&
-				meta.value("Mipmaps", false) == map.mipmaps) return meta.at("UUID");
+				meta.value("Mipmaps", false) == map.mipmaps && MatchesSampler(meta, map)) return meta.at("UUID");
 		}
 		if (!files->CanUserWrite(path)) return {};
 		GameFiles::Write(path, png);
@@ -91,6 +101,7 @@ namespace
 		texture->normalMap = normal;
 		texture->alphaCutoff = cutoff;
 		texture->nearest = map.nearest;
+		texture->sampling = map.sampling;
 		texture->mipmaps = map.mipmaps;
 		TextureImporter::ImportToProject(texture.get());
 		if (texture->GetProjectFile().empty()) throw std::runtime_error("Cannot import " + path);
@@ -101,7 +112,15 @@ namespace
 		return id;
 	}
 
-	void ApplySurface(Material& material, const Animation::Surface& surface)
+	std::string EmbeddedImage(const aiTexture& texture)
+	{
+		if (!texture.pcData || !texture.mWidth) throw std::runtime_error("Invalid embedded material texture");
+		if (texture.mHeight) return DevILUtilities::BgraPNG(texture.mWidth, texture.mHeight, texture.pcData);
+		if (texture.mWidth > 128u * 1024 * 1024) throw std::runtime_error("Embedded texture is too large");
+		return std::string(reinterpret_cast<const char*>(texture.pcData), texture.mWidth);
+	}
+
+	void ApplySurface(Material& material, const Animation::Surface& surface, bool usePBR)
 	{
 		material.Set("color", ShaderValues::ToGamma(surface.color));
 		MaterialState state;
@@ -112,16 +131,24 @@ namespace
 			state.depthWrite = false;
 		}
 		material.SetOverrides(state);
-		if (!surface.pbr || surface.unlit) return;
-		material.SetShader(Shader::pbr);
-		material.Set("metallic", surface.metallic);
-		material.Set("roughness", surface.roughness);
-		material.Set("normalScale", surface.normalScale);
-		material.Set("occlusionStrength", surface.occlusionStrength);
-		material.Set("emission", ShaderValues::ToGamma(surface.emission));
+		if (surface.unlit)
+		{
+			material.Set("vertexColor", 1.f);
+		}
+		else if (usePBR)
+		{
+			material.SetShader(Shader::pbr);
+			material.Set("metallic", surface.metallic);
+			material.Set("roughness", surface.roughness);
+			material.Set("normalScale", surface.normalScale);
+			material.Set("occlusionStrength", surface.occlusionStrength);
+			material.Set("emission", ShaderValues::ToGamma(surface.emission));
+		}
+		else return;
 		material.Set("cutoff", surface.cutoff);
 		for (const auto& [slot, map] : surface.maps)
 		{
+			if (surface.unlit && slot != "albedo") continue;
 			material.Set(slot + "UV", float(map.uv));
 			const std::string prefix = slot == "albedo" ? "uv" : slot;
 			material.Set(prefix + "Transform", map.transform);
@@ -201,7 +228,8 @@ namespace
 		{
 			const auto& previous = imports.at(key);
 			const auto id = previous.at("UUID").get<std::string>();
-			RefreshSurface(model, key, material, false);
+			// A copied model starts with its own mapped materials. Only a later reimport updates those defaults.
+			if (!model.GetProjectFile().empty()) RefreshSurface(model, key, material, false);
 			return id;
 		}
 
@@ -252,10 +280,17 @@ namespace
 				}
 			}
 			const auto name = surface.name.empty() ? "Material " + std::to_string(index) : surface.name;
-			Material material(name, surface.unlit ? Shader::unlit : Shader::lit);
-			ApplySurface(material, surface);
+			// A change of project defaults must not change a previously imported material.
+			const bool existing = resource.importedMaterials.contains(key);
+			const auto initial = existing ?
+				resource.importedMaterials.at(key).value("Shader", Shader::lit) : Material::InitialShader();
+			Material material(name, surface.unlit ? Shader::unlit : initial);
+			// An existing PBR material must receive glTF's default factors (1, 1)
+			// even when the file only specifies a base color.
+			ApplySurface(material, surface, initial == Shader::pbr || (!existing && surface.pbr));
 			for (const auto& [slot, map] : surface.maps)
 			{
+				if (surface.unlit && slot != "albedo") continue;
 				auto id = ImportMap(resource, slot, map, model.images.at(map.image),
 					slot == "albedo" ? surface.cutoff : 0.f);
 				if (!id.empty()) material.Set(slot, TextureReference{id});
@@ -289,8 +324,8 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 		if ((shader == Shader::unlit) != surface.unlit) return;
 		const auto name = surface.name.empty() ? "Material " + std::to_string(index) : surface.name;
 		Material material(name, shader);
-		surface.pbr = shader == Shader::pbr;
-		ApplySurface(material, surface);
+		const bool gltf = extension == ".gltf" || extension == ".glb";
+		ApplySurface(material, surface, shader == Shader::pbr && (gltf || surface.pbr));
 		if (RefreshSurface(resource, key, material, true)) ++updated;
 	};
 	const auto baseline = resource.importedMaterials;
@@ -316,7 +351,43 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 	return updated;
 }
 
+namespace
+{
+	void TrimMeshes(ResourceModel& model, size_t count)
+	{
+		auto& pool = ResourceProperties::Instance()->resources;
+		while (model.meshes.size() > count)
+		{
+			auto* mesh = model.meshes.back();
+			model.meshes.pop_back();
+			// A live renderer retains its old data until the resource pool is released.
+			if (mesh->GetRC()) continue;
+			auto entry = pool.find(mesh->GetUUID());
+			if (entry != pool.end() && entry->second == mesh)
+			{
+				pool.erase(entry);
+				mesh->CleanInstance();
+				delete mesh;
+			}
+		}
+	}
+}
+
 void MeshImporter::ImportToProject(ResourceModel* resource)
+{
+	const size_t previous = resource->meshes.size();
+	try
+	{
+		ImportModel(resource);
+	}
+	catch (...)
+	{
+		TrimMeshes(*resource, previous);
+		throw;
+	}
+}
+
+void MeshImporter::ImportModel(ResourceModel* resource)
 {
 	auto extension = std::filesystem::path(resource->GetAssetsFile()).extension().string();
 	std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
@@ -328,6 +399,7 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 		return;
 	}
 	std::unique_ptr<GameObject> parent;
+	size_t nextMesh = 0;
 	// GlobalScale converts the unit that the file declares to metres.
 	auto imported = AssimpUtilities::Import(resource->GetAssetsFile());
 	const aiScene* scene = imported.get();
@@ -343,11 +415,12 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 	{
 		Animation::Model model;
 		model.rig = Animation::ImportRig(*scene);
-		auto materials = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource);
+		auto materials = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
 		for (unsigned i = 0; i < scene->mNumMeshes; ++i)
 		{
 			auto mesh = scene->mMeshes[i];
-			model.parts.push_back({mesh->mName.C_Str(), GenerateMesh(mesh, &model.rig.skins.at(i)), materials.at(mesh->mMaterialIndex)});
+			model.parts.push_back({mesh->mName.C_Str(), GenerateMesh(mesh, &model.rig.skins.at(i), scene),
+				materials.at(mesh->mMaterialIndex)});
 		}
 		SaveAnimated(model, resource);
 		return;
@@ -360,8 +433,8 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 
 		node = scene->mRootNode;
 
-		std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource);
-		parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, resource));
+		std::vector<std::string> matUuid = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
+		parent.reset(GenerateGameObjects(node, scene, matUuid, nullptr, *resource, nextMesh));
 	}
 
 
@@ -379,21 +452,15 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 		savePath += LS_UUID::Generate();
 		savePath += ".mdl";
 
-		ProjectManager::SaveJSON(savePath, data.data.dump(4));
+		GameFiles::Replace(savePath, data.data.dump(4));
 		resource->SetProjectFile(savePath);
 		resource->ReleaseRig();
+		TrimMeshes(*resource, nextMesh);
 	}
-
-
-	parent.reset();
-
-	// Unloads anything that has been loaded for Project import reasons.
-	resource->CleanMeshInstances();
 }
 
 void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource)
 {
-	auto* pool = ResourceProperties::Instance();
 	auto root = std::make_unique<GameObject>(std::filesystem::path(resource->GetAssetsFile()).stem().string());
 	auto* animator = static_cast<ComponentAnimator*>(root->CreateComponent(ANIMATOR));
 	animator->settings["model"] = resource->GetUUID();
@@ -403,38 +470,64 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	for (size_t i = 0; i < model.parts.size(); ++i)
 	{
 		auto& part = model.parts[i];
-		auto id = LS_UUID::Generate();
-		auto path = std::string(PROJECT_MESHES) + "/" + id + ".mh";
-		SaveMesh(part.mesh, path);
-		auto mesh = std::make_unique<ResourceMesh>(id);
-		mesh->modelUuid = resource->GetUUID();
-		mesh->SetAssetsFile(resource->GetAssetsFile());
-		mesh->SetProjectFile(path);
-		mesh->meshRenderer = new MeshRenderer(std::move(part.mesh));
-		mesh->meshRenderer->uuid = id;
-		mesh->meshRenderer->modelUuid = resource->GetUUID();
 		auto child = std::make_unique<GameObject>(part.name.empty() ? "Mesh" : part.name);
 		auto* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
 		renderer->AssignMaterial(part.material.empty() ? Primitives::DefaultMaterial() : part.material);
 		renderer->skinIndex = int(i);
-		mesh->IncreaseRC();
-		renderer->SetResourceMesh(mesh.get());
-		pool->resources[id] = mesh.get();
-		resource->meshes.push_back(mesh.release());
+		BindMesh(*resource, i, std::move(part.mesh), *renderer);
 		root->AddChildren(child.release());
 	}
 	std::vector<Animation::Json> rows;
 	SaveGameObjects(root.get(), rows);
 	Animation::Json data = {{"Model", std::move(rows)}, {"Animation", rig.Write()}};
 	auto path = std::string(PROJECT_MODELS) + "/" + LS_UUID::Generate() + ".mdl";
-	ProjectManager::SaveJSON(path, data.dump());
+	GameFiles::Replace(path, data.dump());
 	resource->SetProjectFile(path);
 	resource->ReleaseRig();
-	root.reset();
-	resource->CleanMeshInstances();
+	TrimMeshes(*resource, model.parts.size());
 }
 
-GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent, ResourceModel* resource)
+void MeshImporter::BindMesh(ResourceModel& resource, size_t index, Meshe mesh, ComponentMeshRenderer& renderer)
+{
+	// Scenes store the mesh UUID independently of the model. Rebuilding the cache must
+	// reuse each original import slot, including repeated references to one Assimp mesh.
+	auto* pool = ResourceProperties::Instance();
+	const bool existing = index < resource.meshes.size();
+	auto id = existing ? resource.meshes[index]->GetUUID() : LS_UUID::Generate();
+	if (id.empty() || id.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos)
+		throw std::runtime_error("Invalid model mesh ID");
+	const auto path = std::string(PROJECT_MESHES) + "/" + id + ".mh";
+	if (existing && (pool->Find<ResourceMesh>(id.c_str()) != resource.meshes[index] ||
+		resource.meshes[index]->modelUuid != resource.GetUUID()))
+		throw std::runtime_error("Conflicting model mesh ID " + id);
+	SaveMesh(mesh, path);
+	if (!existing)
+	{
+		auto added = std::make_unique<ResourceMesh>(id);
+		added->modelUuid = resource.GetUUID();
+		if (resource.meshes.size() == resource.meshes.capacity())
+			resource.meshes.reserve(resource.meshes.size() * 2 + 1);
+		if (!pool->resources.emplace(id, added.get()).second)
+			throw std::runtime_error("Conflicting model mesh ID " + id);
+		resource.meshes.push_back(added.release());
+	}
+	auto* slot = resource.meshes[index];
+	slot->SetAssetsFile(resource.GetAssetsFile());
+	slot->SetProjectFile(path);
+	// A scene or LOD can still hold this resource. The temporary import hierarchy
+	// releases only its own reference when it is destroyed.
+	if (!slot->meshRenderer)
+	{
+		slot->meshRenderer = new MeshRenderer(std::move(mesh));
+		slot->meshRenderer->uuid = id;
+		slot->meshRenderer->modelUuid = resource.GetUUID();
+	}
+	slot->IncreaseRC();
+	renderer.SetResourceMesh(slot);
+}
+
+GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid,
+	GameObject* parent, ResourceModel& resource, size_t& nextMesh)
 {
 	auto owned = std::make_unique<GameObject>(node->mName.C_Str());
 	auto* go = owned.get();
@@ -480,43 +573,8 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			const auto& slot = matUuid[aimesh->mMaterialIndex];
 			renderer->AssignMaterial(slot.empty() ? Primitives::DefaultMaterial() : slot);
 
-			Meshe mesh;
-
-			// Checks if the mesh already exists in the engine's CFF
-			std::string uuid = LS_UUID::Generate();
-			std::string aux = PROJECT_MESHES;
-			aux += "/";
-			aux += uuid;
-			aux += ".mh";
-
-			mesh = GenerateMesh(aimesh);
-
-			SaveMesh(mesh, aux);
-
-			MeshRenderer* meshRenderer = new MeshRenderer(mesh);
-			meshRenderer->uuid = uuid;
-
-			// Store mesh in ModelResource
-			if (resource != nullptr)
-			{
-				meshRenderer->modelUuid = resource->GetUUID();
-
-				ResourceMesh* resMesh = (ResourceMesh*)ResourceProperties::Instance()->CreateResource(resource->GetAssetsFile(), RESOURCE_TYPE::MESH, uuid);
-				resMesh->modelUuid = resource->GetUUID();
-				resMesh->SetProjectFile(aux);
-				resMesh->IncreaseRC();
-				resMesh->meshRenderer = meshRenderer;
-				resource->meshes.push_back(resMesh);
-
-				renderer->SetResourceMesh(resMesh);
-
-				// Add Mesh to resources
-				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
-			}
-			else
-			{
-				RELEASE(meshRenderer);
-			}
+			BindMesh(resource, nextMesh, GenerateMesh(aimesh, nullptr, scene), *renderer);
+			++nextMesh;
 		}
 	}
 
@@ -525,7 +583,7 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	{
 		for (uint k = 0; k < node->mNumChildren; ++k)
 		{
-			GenerateGameObjects(node->mChildren[k], scene, matUuid, go, resource);
+			GenerateGameObjects(node->mChildren[k], scene, matUuid, go, resource, nextMesh);
 		}
 	}
 
@@ -540,7 +598,8 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	return parent;
 }
 
-std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model)
+std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model,
+	const aiScene* scene)
 {
 	std::vector<std::string> slots(count);
 	if (!materials) return slots;
@@ -574,11 +633,28 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			Animation::Surface surface;
 			auto& source = *materials[i];
 			const bool hasSurface = AssimpUtilities::ReadSurface(source, surface);
-			Material material(surface.name.empty() ? "Material " + std::to_string(i) : surface.name);
+			const auto key = "assimp:" + std::to_string(i);
+			const bool existing = model->importedMaterials.contains(key);
+			const auto initial = existing ?
+				model->importedMaterials.at(key).value("Shader", Shader::lit) : Material::InitialShader();
+			Material material(surface.name.empty() ? "Material " + std::to_string(i) : surface.name, initial);
 			auto bind = [&](aiTextureType type, const std::string& slot)
 			{
 				aiString path;
 				if (source.GetTexture(type, 0, &path) != AI_SUCCESS) return false;
+				auto& map = surface.maps[slot];
+				if (scene)
+				{
+					const auto [image, index] = scene->GetEmbeddedTextureAndIndex(path.C_Str());
+					if (image)
+					{
+						map.image = index;
+						auto id = ImportMap(*model, slot, map, EmbeddedImage(*image), 0.f);
+						if (id.empty()) return false;
+						material.Set(slot, TextureReference{id});
+						return true;
+					}
+				}
 				auto filename = std::filesystem::path(path.C_Str()).filename().string();
 				if (filename.empty()) return false;
 				auto* item = lookup(filename);
@@ -599,6 +675,8 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 						texture->SetAssetsFile(item->path);
 						texture->normalMap = slot == "normalMap";
 						texture->linear = texture->normalMap || slot == "occlusionMap";
+						texture->sampling = map.sampling;
+						texture->mipmaps = map.mipmaps;
 						TextureImporter::ImportToProject(texture.get());
 						if (texture->GetProjectFile().empty()) return false;
 						texture->Save();
@@ -609,16 +687,49 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 					}
 				}
 				material.Set(slot, TextureReference{textureId});
-				if (slot != "albedo") surface.pbr = true;
 				return true;
 			};
 			bool textured = bind(aiTextureType_BASE_COLOR, "albedo") || bind(aiTextureType_DIFFUSE, "albedo");
 			bind(aiTextureType_NORMALS, "normalMap");
 			bind(aiTextureType_AMBIENT_OCCLUSION, "occlusionMap");
 			bind(aiTextureType_EMISSIVE, "emissionMap");
+			if (surface.maps.contains("metallicRoughness"))
+			{
+				auto read = [&](const aiString& path) -> std::string
+				{
+					if (!path.length) return {};
+					if (scene)
+					{
+						auto* image = scene->GetEmbeddedTexture(path.C_Str());
+						if (image) return EmbeddedImage(*image);
+					}
+					const auto filename = fs::path(path.C_Str()).filename().string();
+					if (auto* item = lookup(filename)) return GameFiles::Read(item->path);
+					LOG(LOG_TYPE::ATTENTION, "Cannot resolve material map '%s' in project assets.", filename.c_str());
+					return {};
+				};
+				aiString metalPath, roughPath;
+				source.GetTexture(aiTextureType_METALNESS, 0, &metalPath);
+				source.GetTexture(aiTextureType_DIFFUSE_ROUGHNESS, 0, &roughPath);
+				auto metal = read(metalPath);
+				std::string packed;
+				if (metalPath == roughPath) packed = std::move(metal);
+				else
+				{
+					auto rough = read(roughPath);
+					if (!metal.empty() || !rough.empty()) packed = DevILUtilities::PackMetallicRoughness(metal, rough);
+				}
+				if (!packed.empty())
+				{
+					auto& map = surface.maps.at("metallicRoughness");
+					map.image = int(i);
+					auto id = ImportMap(*model, "metallicRoughness", map, packed, 0.f);
+					if (!id.empty()) material.Set("metallicRoughness", TextureReference{id});
+				}
+			}
 			if (!textured && !hasSurface && !surface.pbr) continue;
-			ApplySurface(material, surface);
-			slots[i] = SaveSurface(*model, "assimp:" + std::to_string(i), i, material);
+			ApplySurface(material, surface, surface.pbr && (!existing || initial == Shader::pbr));
+			slots[i] = SaveSurface(*model, key, i, material);
 		}
 		return slots;
 	}
@@ -671,7 +782,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			texture = owned.release();
 		}
 		auto name = ProjectManager::GetFilename(item->name);
-		Material material(name);
+		Material material(name, Material::InitialShader());
 		material.Set("albedo", TextureReference{texture->GetUUID()});
 		auto res = std::make_unique<ResourceMaterial>(LS_UUID::Generate());
 		material.uuid = res->GetUUID();
@@ -695,7 +806,7 @@ void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFold
 	}
 }
 
-Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin)
+Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin, const aiScene* scene)
 {
 	Meshe newMesh = Meshe();
 
@@ -759,13 +870,22 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin)
 		newMesh.localAABB.Enclose(vertex.position);
 	}
 	Validate(newMesh);
-	if (hasTex && !mesh->HasTangentsAndBitangents()) Animation::GenerateTangents(newMesh, skin, false, false);
+	if (!mesh->HasTangentsAndBitangents())
+	{
+		unsigned channel = 0;
+		if (scene && mesh->mMaterialIndex < scene->mNumMaterials && mesh->HasTextureCoords(1))
+		{
+			aiString path;
+			const auto* material = scene->mMaterials[mesh->mMaterialIndex];
+			if (material) material->GetTexture(aiTextureType_NORMALS, 0, &path, nullptr, &channel);
+		}
+		if (hasTex || channel == 1) Animation::GenerateTangents(newMesh, skin, false, channel == 1);
+	}
 
 	return newMesh;
 }
 
 void MeshImporter::SaveMesh(const Meshe& mesh, const std::string& filePath)
 {
-	auto bytes = EncodeMesh(mesh);
-	ProjectManager::Save(filePath, bytes.data(), uint(bytes.size()));
+	GameFiles::Replace(filePath, EncodeMesh(mesh));
 }

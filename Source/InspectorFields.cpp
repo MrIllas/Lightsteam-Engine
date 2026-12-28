@@ -1,4 +1,7 @@
 #include "InspectorComponents.h"
+#include "ModuleScene.h"
+#include "ModuleEditor.h"
+#include "ComponentReflectionProbe.h"
 #include "WindowCodeEditor.h"
 #include "ComponentScript.h"
 #include "ComponentCamera.h"
@@ -23,12 +26,14 @@ namespace Inspector
 			const auto& view = cameras->OwnsGameView(component) ? cameras->gameView : component.camera;
 			if (view.options.autoExposure && view.stats.rendered && !view.stats.autoExposureActive)
 				ImGui::TextWrapped("Using manual exposure. Auto exposure needs HDR, compute support and a compatible stack.");
-			if (view.options.samples > 1)
+			const auto aa = view.Quality().antiAliasing;
+			const int requested = aa < 0 ? view.options.samples : (std::max)(aa, 1);
+			if (requested > 1)
 			{
 				if (view.Profile() == RenderProfile::Polyx)
 					ImGui::TextWrapped("Polyx uses one sample per pixel. The MSAA setting applies to Standard 3D.");
-				else if (view.stats.rendered && view.stats.effectiveSamples != view.options.samples)
-					ImGui::TextWrapped("MSAA requests %dx. This device or camera stack uses %dx.", view.options.samples, view.stats.effectiveSamples);
+				else if (view.stats.rendered && view.stats.effectiveSamples != requested)
+					ImGui::TextWrapped("MSAA requests %dx. This device or camera stack uses %dx.", requested, view.stats.effectiveSamples);
 			}
 			if (view.standardStack)
 			{
@@ -84,6 +89,7 @@ namespace Inspector
 			if (key == "fov") return "Field of View";
 			if (key == "profile") return "Render Profile";
 			if (key == "profileAsset") return "Profile Asset";
+			if (key == "overrideEnvironment") return "Override Scene Lighting";
 			if (key == "overridePost") return "Override Post Effects";
 			if (key == "fxaa") return "FXAA";
 			if (key == "samples") return "MSAA";
@@ -101,7 +107,8 @@ namespace Inspector
 		}
 		bool IsPostField(const std::string& key)
 		{
-			return key == "bloom" || key == "bloomThreshold" || key == "saturation" || key == "contrast" ||
+			return key == "temperature" || key == "tint" || key.starts_with("fog") ||
+				key == "bloom" || key == "bloomThreshold" || key == "saturation" || key == "contrast" ||
 				key == "vignette" || key == "outline" || key == "crease" || key == "outlineWidth" ||
 				key == "inkColor" || key == "colorLevels" || key == "palette" || key == "dither";
 		}
@@ -293,6 +300,21 @@ namespace Inspector
 			changed = ImGui::Combo("##Samples", &index, choices, IM_ARRAYSIZE(choices));
 			if (changed) value = 1 << index;
 		}
+		else if (!script && key == "debugView")
+		{
+			const char* choices[] = {"Shaded", "Depth", "Normals", "Light clusters", "Shadow tiles", "Occlusion", "Indirect diffuse"};
+			int index = mixed ? -1 : value.get<int>();
+			changed = ImGui::Combo("##DebugView", &index, choices, IM_ARRAYSIZE(choices));
+			if (changed) value = index;
+		}
+		else if (!script && key == "shadowLimit")
+		{
+			int index = mixed ? -1 : 0;
+			while (!mixed && index < 4 && value.get<int>() > (64 << index)) ++index;
+			const char* choices[] = {"Per light", "128", "256", "512", "1024"};
+			changed = ImGui::Combo("##ShadowLimit", &index, choices, IM_ARRAYSIZE(choices));
+			if (changed) value = index ? 64 << index : 0;
+		}
 		else if (!script && key == "shadowResolution")
 		{
 			int index = mixed ? -1 : int(std::log2(value.get<int>())) - 7;
@@ -346,7 +368,7 @@ namespace Inspector
 			for (auto* target : cells) *target = value;
 			return true;
 		}
-		else if (!script && (key == "color" || key == "inkColor"))
+		else if (!script && (key == "color" || key == "inkColor" || key == "fogColor"))
 		{
 			float rgb[] = {value.at(0), value.at(1), value.at(2)};
 			changed = ImGui::ColorEdit3("##Value", rgb, ImGuiColorEditFlags_Float);
@@ -386,6 +408,15 @@ namespace Inspector
 				if (key == "shadowBias") return Number(cells, delta, 0, .1, .00001, "", false);
 				if (key == "shadowNormalBias") return Number(cells, delta, 0, 1, .001, " m", false);
 				if (key == "shadowDistance") return Number(cells, delta, .1, 1e6, .1, " m", false);
+				if (key == "daylight") return Number(cells, delta, 0, 8, .01, "", false);
+				if (key == "renderScale") return Number(cells, delta, .5, 1, .01, "x", false);
+				if (key == "shadowRange") return Number(cells, delta, 0, 1e6, .1, " m", false);
+				if (key == "ambientOcclusion" || key == "fogDensity") return Number(cells, delta, 0, 2, .005, "", false);
+				if (key == "occlusionRadius") return Number(cells, delta, .01, 10, .01, " m", false);
+				if (key == "occlusionSamples") return Number(cells, delta, 4, 16, 1, "", true);
+				if (key == "temperature" || key == "tint") return Number(cells, delta, -1, 1, .01, "", false);
+				if (key == "fogHeight") return Number(cells, delta, -1e6, 1e6, .1, " m", false);
+				if (key == "fogFalloff") return Number(cells, delta, 0, 10, .01, "", false);
 				if (key == "probeSpacing") return Number(cells, delta, .01, 100, .01, "", false);
 				if (key == "pixelZoom") return Number(cells, delta, 1, 16, .01, "x", false);
 				if (key == "poseRate") return Number(cells, delta, 0, 120, 1, " Hz", true);
@@ -502,6 +533,13 @@ namespace Inspector
 			ImGui::TextWrapped("Missing script %s. Reassign or compile it to edit its fields.", part.kind.c_str());
 			return;
 		}
+		if (part.type == REFLECTION_PROBE)
+		{
+			if (nodes.size() == 1 && !playing)
+				EditorProperties::Instance()->reflectionCapture.Draw(*nodes.front()->GetComponent<ComponentReflectionProbe>(REFLECTION_PROBE));
+			else ImGui::TextDisabled("Select a single probe in Edit mode.");
+			return;
+		}
 		if (part.type == ANIMATOR || part.type == DIRECTOR || part.type == PARTICLE_EMITTER)
 		{
 			if (nodes.size() == 1) nodes.front()->GetComponent(part.type)->UpdateGUI();
@@ -538,7 +576,7 @@ namespace Inspector
 		const auto& schema = script ? Types().at(part.kind).at("fields") : fields(first);
 		for (auto& [key, record] : schema.items())
 		{
-			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides")) continue;
+			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "Lightmap")) continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
 			if (part.type == CAMERA)
 			{
@@ -565,6 +603,18 @@ namespace Inspector
 				if (key == "bloomThreshold" && schema.at("bloom") == 0) continue;
 				if (camera && all)
 				{
+					const auto* root = SceneProperties::Instance()->root;
+					const bool linked = root && !root->lighting.empty();
+					if (key == "overrideEnvironment" && !linked) continue;
+					if (linked && !schema.value("overrideEnvironment", false) &&
+						(key == "skybox" || key == "daylight" || key.starts_with("fog"))) continue;
+					if (key == "daylight" && (polyx || schema.value("skybox", "") != "")) continue;
+					if (polyx && (key == "overrideQuality" || key == "debugView" || key.starts_with("fog"))) continue;
+					if (polyx || !schema.value("overrideQuality", false))
+					{
+						if (key == "renderScale" || key == "shadowLimit" || key == "shadowRange" ||
+							key == "ambientOcclusion" || key == "occlusionRadius" || key == "occlusionSamples") continue;
+					}
 					if (!schema.value("overridePost", false))
 					{
 						if (hasStyle && IsPostField(key)) continue;
@@ -737,7 +787,9 @@ namespace Inspector
 					ImGui::Text("FOV %.2f H / %.2f V", math::RadToDeg(view.frustum.horizontalFov), view.options.fov);
 				ImGui::Text("Meshes %d visible / %d culled", stats.visible, stats.culled);
 				ImGui::Text("%zu draw calls / %zu triangles", stats.calls, stats.triangles);
-				ImGui::Text("Samples per pixel %d", stats.effectiveSamples);
+				ImGui::Text("Raster %d x %d   Samples %d%s", stats.rasterWidth, stats.rasterHeight,
+					stats.effectiveSamples, stats.effectiveFxaa ? " + FXAA" : "");
+				ImGui::Text("Ambient occlusion %s", stats.occlusionActive ? "active" : "off");
 				ImGui::Text("Exposure %s", stats.autoExposureActive ? "automatic" : "manual");
 			}
 		}

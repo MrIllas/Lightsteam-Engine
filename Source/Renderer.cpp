@@ -1,17 +1,27 @@
 #include "Renderer.h"
+#include "SceneLighting.h"
+#include "ModuleCamera3D.h"
+#include "ComponentCamera.h"
+#include "ModuleResources.h"
+#include "ResourceTexture.h"
+#include "BakedLighting.h"
 #include "RenderPipeline.h"
 #include "LightClusters.h"
+#include "GraphicsDepth.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include "CameraAsset.h"
+#include "TextureLease.h"
 #include "ModuleUI.h"
 #include "RenderTrace.h"
 #include "Gizmos/Gizmos.h"
 
 #include "GameObject.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentTransform.h"
 #include "ComponentAnimator.h"
 #include "ComponentLight.h"
 #include "ComponentParticleEmitter.h"
+#include "ComponentReflectionProbe.h"
 #include "GameTime.h"
 #include "Material.h"
 #include "ResourceMesh.h"
@@ -47,6 +57,32 @@ Graphics::Handle RenderItem::Geometry() const
 Graphics::Handle RenderItem::Edges() const
 {
 	return lod ? lod->Edges() : component->Edges(visualPose);
+}
+
+AABB RenderItem::PaddedBounds(AABB local) const
+{
+	if (boundsPadding > 0)
+	{
+		const float3 padding(boundsPadding, boundsPadding, boundsPadding);
+		local.minPoint -= padding;
+		local.maxPoint += padding;
+	}
+	return local;
+}
+
+void RenderItem::IncludeDisplacement()
+{
+	auto material = component->GetSharedMaterial();
+	if (!material || material->ShaderId().starts_with("Lightsteam/")) return;
+	auto* shader = material->GetShader();
+	if (!shader) return;
+	boundsPadding = shader->BoundsPadding();
+	if (boundsPadding <= 0) return;
+	// The initial (possibly skinned) bounds are already in world space.
+	const AABB extent = PaddedBounds(AABB(float3::zero, float3::zero));
+	const auto padding = MathGeoLibUtilities::AffineBounds(extent, pose.Transposed()).HalfSize();
+	bounds.minPoint -= padding;
+	bounds.maxPoint += padding;
 }
 
 bool RenderScene::HasLods() const
@@ -94,15 +130,20 @@ void RenderScene::SelectLods(Camera& camera, const CameraMapping& mapping)
 		item.lod = item.component->SelectLod(ProjectedHeight(item.bounds, mapping), level);
 		next.emplace(id, level);
 		if (!item.lod) continue;
-		item.bounds.Enclose(MathGeoLibUtilities::AffineBounds(item.lod->mesh.localAABB, item.pose.Transposed()));
+		item.bounds.Enclose(MathGeoLibUtilities::AffineBounds(item.PaddedBounds(item.lod->mesh.localAABB), item.pose.Transposed()));
 	}
 	camera.lodSelections.swap(next);
 }
 
 void RenderScene::Clear()
 {
+	lighting = nullptr;
+	sunId = 0;
+	sunDirection = sunColor = float3::zero;
+	lightProbes = nullptr;
 	items.clear();
 	emitters.clear();
+	reflections.clear();
 	lights.clear();
 	lightOwners.clear();
 	shadows.clear();
@@ -113,7 +154,9 @@ void RenderScene::AddMesh(ComponentMeshRenderer* mesh, const float4x4* pose)
 	RenderItem item;
 	item.component = mesh;
 	if (mesh->skinIndex >= 0) mesh->PreparePose();
-	if (mesh->Bounds(item.pose, item.bounds, pose)) items.push_back(item);
+	if (!mesh->Bounds(item.pose, item.bounds, pose)) return;
+	item.IncludeDisplacement();
+	items.push_back(item);
 }
 
 void RenderScene::AddLight(const ComponentLight& light, const float4x4* pose)
@@ -125,6 +168,11 @@ void RenderScene::AddLight(const ComponentLight& light, const float4x4* pose)
 	if (light.settings.shadows && light.settings.shadow.strength > 0)
 	{
 		shadows.push_back({uint32_t(data.spot[3]), light.settings.shadow});
+	}
+	else
+	{
+		// Skip the per-fragment tile search. Zero keeps manually supplied lights compatible.
+		data.direction[3] = -1.f;
 	}
 	lightOwners.resize(lights.size(), nullptr);
 	lightOwners.push_back(light.owner);
@@ -147,6 +195,13 @@ static void CollectNode(GameObject* node, RenderScene& scene, const std::functio
 	}
 	if (auto* emitter = node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER); emitter && emitter->active)
 		scene.emitters.push_back(emitter);
+	if (auto* probe = node->GetComponent<ComponentReflectionProbe>(REFLECTION_PROBE);
+		probe && probe->active && probe->intensity > 0 && node->GetComponent(TRANSFORM) &&
+		ResourceProperties::Instance()->Find<ResourceTexture>(probe->texture.c_str()))
+	{
+		probe->Prepare();
+		scene.reflections.push_back(probe);
+	}
 	if (auto* light = node->GetComponent<ComponentLight>(LIGHT)) scene.AddLight(*light);
 	for (auto* child : node->children)
 	{
@@ -159,15 +214,21 @@ void Renderer::Collect(GameObject* root, RenderScene& scene, const std::function
 	scene.Clear();
 	if (!root) return;
 	scene.ambient = root->ambient;
+	scene.lightProbes = root->lightProbes.get();
 	std::vector<ComponentMeshRenderer*> skins;
 	CollectNode(root, scene, exclude, skins);
+	SceneLighting::Collect(*root, scene);
 	if (skins.empty()) return;
 	ComponentMeshRenderer::PreparePoses(skins);
 	// World matrices cache parent state, so evaluate them only after the workers finish.
 	size_t count = 0;
 	for (auto& item : scene.items)
 	{
-		if (item.component->skinIndex >= 0 && !item.component->Bounds(item.pose, item.bounds)) continue;
+		if (item.component->skinIndex >= 0)
+		{
+			if (!item.component->Bounds(item.pose, item.bounds)) continue;
+			item.IncludeDisplacement();
+		}
 		if (&item != &scene.items[count]) scene.items[count] = item;
 		++count;
 	}
@@ -217,6 +278,11 @@ Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const Ren
 	{
 		std::ranges::stable_sort(lights, [&](auto& a, auto& b)
 		{
+			if (scene.sunId && a.spot[3] != b.spot[3])
+			{
+				if (uint32_t(a.spot[3]) == scene.sunId) return true;
+				if (uint32_t(b.spot[3]) == scene.sunId) return false;
+			}
 			const bool directionalA = a.position[3] == 0, directionalB = b.position[3] == 0;
 			if (directionalA || directionalB) return directionalA && !directionalB;
 			return DistanceSquared(a, position) < DistanceSquared(b, position);
@@ -225,6 +291,11 @@ Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const Ren
 	}
 	std::ranges::copy(lights, view.lights);
 	view.lightCount[0] = uint32_t(lights.size());
+	if (scene.sunId)
+	{
+		view.lightCount[1] = scene.sunId;
+		return view;
+	}
 	for (const auto& light : scene.lights)
 	{
 		if (light.position[3] != 0) continue;
@@ -252,6 +323,12 @@ Graphics::ObjectData Renderer::DescribeObject(const RenderItem& item)
 }
 
 
+static Graphics::LightmapBinding ApplyIndirect(const RenderScene& scene, const RenderItem& item,
+	Graphics::ObjectData& object, Graphics::Handle* geometry = nullptr)
+{
+	return BakedSurface::Bind(scene.lightProbes, item, object, geometry);
+}
+
 static bool InstanceProperties(const RenderItem& item, const Material& material, Graphics::InstanceData& data)
 {
 	const auto& values = item.component->properties.values;
@@ -270,7 +347,8 @@ static bool InstanceProperties(const RenderItem& item, const Material& material,
 // Keep scene order for equal-depth fragments. Only adjacent draws with the same
 // asset, geometry, winding and shader can share the instance buffer.
 static size_t DrawInstances(const RenderScene& scene, const std::vector<size_t>& visible, size_t first,
-	Material& material, bool depth, std::vector<Graphics::InstanceData>& instances)
+	Material& material, bool depth, bool lighting, std::vector<Graphics::InstanceData>& instances,
+	std::span<const ReflectionSet::Pair> probes)
 {
 	const auto& item = scene.items[visible[first]];
 	if (item.component->skinIndex >= 0 || item.visualPose || first + 1 == visible.size()) return 0;
@@ -279,15 +357,24 @@ static size_t DrawInstances(const RenderScene& scene, const std::vector<size_t>&
 	if (!shader || !shader->HasPass(ShaderPass::Instanced)) return 0;
 	const bool mirrored = item.pose.Determinant3() < 0;
 	const auto geometry = item.Geometry();
+	Graphics::LightmapBinding lightmap;
 	instances.clear();
 	for (size_t i = first; i < visible.size() && instances.size() < Graphics::maxInstances; ++i)
 	{
+		if (!probes.empty() && probes[i] != probes[first]) break;
 		const auto& next = scene.items[visible[i]];
 		if (next.component->skinIndex >= 0 || next.visualPose || next.component->GetSharedMaterial().get() != &material ||
 			next.Geometry() != geometry || (next.pose.Determinant3() < 0) != mirrored) break;
 		Graphics::InstanceData data;
 		if (!InstanceProperties(next, material, data)) break;
 		data.object = Renderer::DescribeObject(next);
+		if (lighting)
+		{
+			if (next.component->lightmap && next.component->lightmap->SplitVertices()) break;
+			auto binding = ApplyIndirect(scene, next, data.object);
+			if (!instances.empty() && binding != lightmap) break;
+			lightmap = binding;
+		}
 		instances.push_back(data);
 	}
 	if (instances.size() < 2) return 0;
@@ -297,15 +384,53 @@ static size_t DrawInstances(const RenderScene& scene, const std::vector<size_t>&
 	options.depthTest = depth;
 	options.mirrored = mirrored;
 	options.instances = uint32_t(instances.size());
+	options.lightmap = lightmap;
 	Graphics::Draw(geometry, prepared.program, options, prepared.binding, nullptr, instances.data());
 	return instances.size();
+}
+
+static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
+	const Graphics::ViewData& view)
+{
+	Graphics::Handle target = 0;
+	try
+	{
+		for (auto index : visible)
+		{
+			const auto& item = scene.items[index];
+			auto material = item.component->GetSharedMaterial();
+			if (!material || material->Transparent() || !material->State().depthWrite) continue;
+			auto* shader = material->GetShader();
+			// Handwritten shaders without matching coverage must not create phantom occluders.
+			if (!shader || !shader->HasPass(ShaderPass::Depth)) continue;
+			if (!target)
+			{
+				target = Graphics::BeginOcclusionDepth(int(size.x), int(size.y));
+				if (!target) return 0;
+				Graphics::SetView(view);
+			}
+			auto pass = material->PreparePass(ShaderPass::Depth, item.component->properties);
+			Graphics::DrawOptions options;
+			options.state.cull = material->State().cull;
+			options.mirrored = item.pose.Determinant3() < 0;
+			auto object = Renderer::DescribeObject(item);
+			Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
+		}
+	}
+	catch (...)
+	{
+		if (target) Graphics::EndOcclusionDepth();
+		throw;
+	}
+	if (target) Graphics::EndOcclusionDepth();
+	return target;
 }
 
 void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
 	bool depth, bool includeEmitters)
 {
 	auto view = DescribeView(camera, size, scene);
-	if (!visible.empty() && camera.drawMode == DrawMode::Shaded) ShadowAtlas::Render(camera, scene, view);
+	if (!visible.empty() && camera.drawMode == DrawMode::Shaded) ShadowAtlas::Render(camera, scene, visible, view);
 	const auto clusters = LightClusters::Build(camera, view, scene.lights);
 	Graphics::TextureBinding environment;
 	Graphics::ReflectionMaps reflections{};
@@ -314,11 +439,78 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		auto* sky = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
 		if (sky && sky->problem.empty() && !sky->GetProjectFile().empty())
 		{
-			environment = sky->Environment(view);
-			reflections = sky->Reflections(view);
+			environment = sky->Environment(view, camera.environment.get());
+			if (!camera.captureReflection && scene.reflections.empty()) reflections = sky->Reflections(view);
 		}
 	}
-	Graphics::SetView(view, clusters, environment, reflections);
+	if (camera.options.skybox.empty() && camera.options.daylight > 0 &&
+		(camera.environment || camera.Profile() == RenderProfile::Standard) && camera.drawMode != DrawMode::Unlit)
+	{
+		environment = TextureLease::Builtin(camera.environment && camera.environment->followSun ? "LS_Clouds" : "LS_Daylight");
+		view.environment[0] = 1;
+		view.environment[2] = .65f * camera.options.daylight;
+		view.environment[3] = camera.options.daylight;
+		if (camera.environment) camera.environment->Apply(view);
+	}
+	if (!environment.texture)
+	{
+		view.environment[2] = 0;
+		view.environment[3] = 0;
+	}
+	Graphics::SceneInputs inputs;
+	const bool standard = camera.Profile() == RenderProfile::Standard;
+	if (standard && camera.drawMode == DrawMode::Shaded)
+	{
+		const auto quality = camera.Quality();
+		const auto& post = camera.environment ? camera.environment->fog : camera.EffectivePost();
+		view.fog[0] = camera.showFog ? post.fogDensity : 0;
+		view.fog[1] = post.fogHeight;
+		view.fog[2] = post.fogFalloff;
+		const auto& rgb = post.fogColor;
+		const auto fog = ShaderValues::ToLinear(float4(rgb[0], rgb[1], rgb[2], 1));
+		memcpy(view.fogColor, fog.ptr(), sizeof view.fogColor);
+		view.occlusion[3] = float(camera.options.debugView);
+		if (depth && quality.ambientOcclusion > 0 && !visible.empty())
+		{
+			inputs.occlusion = OcclusionDepth(size, scene, visible, view);
+			view.occlusion[0] = quality.ambientOcclusion;
+			view.occlusion[1] = quality.occlusionRadius;
+			view.occlusion[2] = float(quality.occlusionSamples);
+			inputs.occlusion = Graphics::FilterOcclusion(inputs.occlusion, view);
+		}
+	}
+	camera.stats.occlusionActive = inputs.occlusion != 0;
+	// Select once per visible receiver. All passes for that receiver, including
+	// decals, use the same pair. Captures sample the sky without recursion.
+	std::vector<ReflectionSet::Pair> probes;
+	ReflectionSet::Pair activeProbes{};
+	auto selectProbes = [&](const ReflectionSet::Pair& selected)
+	{
+		activeProbes = selected;
+		view.lightCount[2] = selected[0] && selected[1] && selected[0]->priority == selected[1]->priority;
+		reflections = ReflectionSet::Bind(selected, view);
+	};
+	if (!camera.captureReflection && !scene.reflections.empty() && camera.drawMode != DrawMode::Unlit && !visible.empty())
+	{
+		probes.reserve(visible.size());
+		for (auto index : visible)
+		{
+			auto pair = ReflectionSet::Select(scene, scene.items[index].bounds.CenterPoint());
+			// A nearest-center swap within one pair should not split an instance batch.
+			if (pair[1] && (pair[1]->priority > pair[0]->priority ||
+				(pair[1]->priority == pair[0]->priority && pair[1]->uuid < pair[0]->uuid)))
+				std::swap(pair[0], pair[1]);
+			probes.push_back(pair);
+		}
+		selectProbes(probes.front());
+	}
+	Graphics::SetView(view, clusters, environment, reflections, inputs);
+	auto bindProbes = [&](size_t index)
+	{
+		if (probes.empty() || probes[index] == activeProbes) return;
+		selectProbes(probes[index]);
+		Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+	};
 	if (visible.empty() && (!includeEmitters || scene.emitters.empty())) return;
 	// Shown when an object has no usable material.
 	static Material missing("Missing", Shader::error);
@@ -330,42 +522,69 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		ComponentParticleEmitter* emitter;
 		int layer, order;
 		float distance;
+		size_t index; // Visible item or particle in this emitter.
 	};
-	auto draw = [&](const RenderItem& item, Material& material)
+	enum class SurfaceDraw { Material, Receiver, Projector };
+	auto draw = [&](const RenderItem& item, const MaterialDraw& prepared, SurfaceDraw mode = SurfaceDraw::Material)
 	{
-		const auto prepared = material.PreparePass(ShaderPass::Forward, item.component->properties);
 		Graphics::DrawOptions options;
 		options.state = prepared.state;
 		options.depthTest = depth;
-		const auto object = DescribeObject(item);
+		auto object = DescribeObject(item);
+		auto geometry = item.Geometry();
+		if (mode == SurfaceDraw::Projector)
+		{
+			options.state.cull = Graphics::CullMode::Front;
+			options.state.depthWrite = false;
+			options.depthTest = false;
+			if (scene.lightProbes && camera.drawMode != DrawMode::Unlit) options.lightmap = scene.lightProbes->Bind(object);
+		}
+		else
+		{
+			if (mode == SurfaceDraw::Receiver)
+			{
+				auto receiver = item.component->GetSharedMaterial();
+				options.state.cull = receiver ? receiver->State().cull : Graphics::CullMode::Back;
+				options.state.depthWrite = false;
+				options.depthEqual = true;
+			}
+			if (camera.drawMode != DrawMode::Unlit) options.lightmap = ApplyIndirect(scene, item, object, &geometry);
+		}
 		options.mirrored = item.pose.Determinant3() < 0;
-		Graphics::Draw(item.Geometry(), prepared.program, options, prepared.binding, &object);
+		Graphics::Draw(geometry, prepared.program, options, prepared.binding, &object);
 	};
 
 	if (camera.drawMode != DrawMode::Wireframe)
 	{
-		std::vector<Call> transparent;
+		std::vector<Call> decals, transparent;
 		auto distance = [&](const float3& center)
 		{
-			const auto offset = center - camera.frustum.pos;
-			if (camera.frustum.type == OrthographicFrustum) return offset.Dot(camera.frustum.front);
-			return offset.LengthSq();
+			// Sort along the sight line. Lateral movement alone must not reorder overlapping panes.
+			return (center - camera.frustum.pos).Dot(camera.frustum.front);
 		};
 		std::vector<Graphics::InstanceData> instances;
 		for (size_t i = 0; i < visible.size(); ++i)
 		{
 			const auto& item = scene.items[visible[i]];
 			auto material = item.component->GetSharedMaterial();
-			if (material && material->GetShader() && material->Transparent())
+			const bool projector = material && material->ShaderId() == Shader::decal;
+			if (material && material->GetShader() && (projector || material->Transparent()))
 			{
-				transparent.push_back({&item, material, nullptr, item.component->sortingLayer,
-					item.component->sortingOrder, distance(item.bounds.CenterPoint())});
+				auto& queue = projector ? decals : transparent;
+				queue.push_back({&item, material, nullptr, item.component->sortingLayer,
+					item.component->sortingOrder, projector ? 0.f : distance(item.bounds.CenterPoint()), i});
 			}
 			else
 			{
-				const auto count = material ? DrawInstances(scene, visible, i, *material, depth, instances) : 0;
+				bindProbes(i);
+				const auto count = material ? DrawInstances(scene, visible, i, *material, depth,
+					camera.drawMode != DrawMode::Unlit, instances, probes) : 0;
 				if (count) i += count - 1;
-				else draw(item, material ? *material : missing);
+				else
+				{
+					auto& surface = material ? *material : missing;
+					draw(item, surface.PreparePass(ShaderPass::Forward, item.component->properties));
+				}
 			}
 		}
 		if (includeEmitters)
@@ -378,21 +597,112 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 					emitter->Draw(camera, depth);
 					continue;
 				}
-				float3 center;
-				if (emitter->TransparentCenter(center))
-					transparent.push_back({nullptr, {}, emitter, emitter->sortingLayer, emitter->sortingOrder, distance(center)});
+				for (size_t i = 0; i < emitter->ParticleCount(); ++i)
+				{
+					transparent.push_back({nullptr, {}, emitter, emitter->sortingLayer, emitter->sortingOrder,
+						distance(emitter->ParticlePosition(i)), i});
+				}
 			}
 		}
-		std::ranges::stable_sort(transparent, [](const Call& a, const Call& b)
+		auto order = [](const Call& a, const Call& b)
 		{
 			if (a.layer != b.layer) return a.layer < b.layer;
 			if (a.order != b.order) return a.order < b.order;
 			return a.distance > b.distance;
-		});
-		for (auto& call : transparent)
+		};
+		std::ranges::stable_sort(transparent, order);
+		bool readColor = false, readDepth = false;
+		for (const auto& call : transparent)
 		{
-			if (call.emitter) call.emitter->Draw(camera, depth);
-			else draw(*call.item, *call.material);
+			if (call.emitter)
+			{
+				readDepth |= call.emitter->softDistance > 0;
+				continue;
+			}
+			const auto& program = call.material->GetShader()->Program();
+			readColor |= program.readsOpaqueColor;
+			readDepth |= program.readsOpaqueDepth;
+		}
+		// Project markings onto opaque receivers first. A refracting surface should
+		// see them in the background, regardless of its position in the blend queue.
+		if (standard && depth && !decals.empty())
+		{
+			// Replay only intersecting opaque receivers, using their depth, normals,
+			// baked UVs and shadow flags. A projector never writes depth.
+			std::vector<size_t> receivers;
+			std::ranges::stable_sort(decals, order);
+			for (const auto& decal : decals)
+			{
+				const auto pose = decal.item->pose.Transposed();
+				auto projector = pose;
+				if (!projector.Inverse()) continue;
+				const float3 half(.5f, .5f, .5f);
+				const auto bounds = MathGeoLibUtilities::AffineBounds(AABB(-half, half), pose);
+				receivers.clear();
+				bool displaced = false;
+				for (size_t i = 0; i < visible.size(); ++i)
+				{
+					const auto& receiver = scene.items[visible[i]];
+					if (receiver.boundsPadding >= 0 && !bounds.Intersects(receiver.bounds)) continue;
+					auto surface = receiver.component->GetSharedMaterial();
+					if (surface && (surface->ShaderId() == Shader::decal || surface->Transparent() ||
+						!surface->State().depthWrite)) continue;
+					displaced |= receiver.boundsPadding != 0;
+					receivers.push_back(i);
+				}
+				if (receivers.empty()) continue;
+				// Material vertex displacement changes the depth written by the mesh.
+				// Reconstruct that surface from the completed depth once for the volume.
+				if (displaced && !inputs.depth)
+				{
+					inputs.depth = Graphics::CopyOpaque(false, true).depth;
+					if (inputs.depth) Graphics::SetView(view, clusters, environment, reflections, inputs);
+					readDepth = false;
+				}
+				auto properties = decal.item->component->properties;
+				properties.Set("projector", projector);
+				properties.Set("projectFromDepth", displaced && inputs.depth ? 1.f : 0.f);
+				const auto mark = decal.material->PreparePass(ShaderPass::Forward, properties);
+				if (displaced && inputs.depth)
+				{
+					bindProbes(decal.index);
+					draw(*decal.item, mark, SurfaceDraw::Projector);
+					continue;
+				}
+				for (size_t i : receivers)
+				{
+					bindProbes(i);
+					draw(scene.items[visible[i]], mark, SurfaceDraw::Receiver);
+				}
+			}
+		}
+		if (standard && (readColor || (depth && readDepth)))
+		{
+			auto completed = Graphics::CopyOpaque(readColor, depth && readDepth);
+			if (completed.color || completed.depth)
+			{
+				inputs.color = completed.color;
+				if (completed.depth) inputs.depth = completed.depth;
+				Graphics::SetView(view, clusters, environment, reflections, inputs);
+			}
+		}
+		// Keep instances together until a different emitter or a transparent
+		// surface intervenes. Particles on either side of glass must draw separately.
+		std::vector<size_t> particles;
+		for (size_t i = 0; i < transparent.size();)
+		{
+			const auto& call = transparent[i++];
+			if (!call.emitter)
+			{
+				bindProbes(call.index);
+				draw(*call.item, call.material->PreparePass(ShaderPass::Forward, call.item->component->properties));
+				continue;
+			}
+			particles.clear();
+			particles.push_back(call.index);
+			while (i < transparent.size() && transparent[i].emitter == call.emitter)
+				particles.push_back(transparent[i++].index);
+			call.emitter->Draw(camera, depth, particles);
 		}
 	}
 	if (camera.drawMode == DrawMode::Wireframe || camera.drawMode == DrawMode::ShadedWireframe)
@@ -425,7 +735,7 @@ void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::v
 	{
 		auto* object = items[i].component->owner;
 		if (object && !(uint32_t(camera.options.mask) & (1u << object->layer))) continue;
-		if (!camera.options.culling)
+		if (!camera.options.culling || items[i].boundsPadding < 0)
 		{
 			indices.push_back(i);
 			continue;
@@ -448,6 +758,63 @@ void Renderer::Cull(Camera& camera, const std::vector<RenderItem>& items, std::v
 			if (visible != camera.ContainsBBox(reference)) throw std::runtime_error("View culling mismatch");
 		}
 		if (visible) indices.push_back(i);
+	}
+}
+
+void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& scene,
+	const std::vector<size_t>& indices, bool clean)
+{
+	// Scene navigation and picking always use the editor lens. Borrow only the
+	// presentation from the main camera, never its transform, viewport or mask.
+	auto* main = CameraProperties::Instance()->Main();
+	if (!scene.lighting && !main && sceneLighting)
+	{
+		Draw(lens, dimensions, scene, indices);
+		return;
+	}
+	if (!preview) preview = std::make_unique<Camera>();
+	Camera capture;
+	auto& view = clean ? capture : *preview;
+	view.CopyView(lens);
+	auto& settings = view.options;
+	settings.profile = RenderProfile::Standard;
+	settings.overrideEnvironment = false;
+	settings.clear = sceneSky ? CameraOptions::Clear::Skybox : CameraOptions::Clear::SolidColor;
+	view.showFog = sceneFog;
+	if (!sceneLighting && view.drawMode == DrawMode::Shaded) view.drawMode = DrawMode::Unlit;
+	if (main)
+	{
+		const auto& options = main->camera.options;
+		settings.skybox = options.skybox;
+		settings.daylight = options.daylight;
+		settings.background = options.background;
+		settings.overrideQuality = true;
+		settings.standardQuality = main->camera.Quality();
+		const auto& post = main->camera.EffectivePost();
+		settings.post.fogColor = post.fogColor;
+		settings.post.fogDensity = post.fogDensity;
+		settings.post.fogHeight = post.fogHeight;
+		settings.post.fogFalloff = post.fogFalloff;
+		if (scenePost && view.drawMode == DrawMode::Shaded)
+		{
+			settings.post = post;
+			settings.profileAsset = options.profileAsset;
+			settings.overridePost = options.overridePost;
+			settings.postMaterial = options.postMaterial;
+			settings.exposure = options.exposure;
+			settings.toneMap = options.toneMap;
+			settings.autoExposure = options.autoExposure;
+			settings.adaptationRate = options.adaptationRate;
+			settings.fxaa = options.fxaa;
+			settings.samples = options.samples;
+		}
+	}
+	const int width = int(dimensions.x), height = int(dimensions.y);
+	DrawStack({&view}, width, height, scene);
+	if (!clean)
+	{
+		Graphics::Viewport(0, 0, width, height, nullptr, false);
+		Graphics::SetView(DescribeView(lens, dimensions, scene));
 	}
 }
 
@@ -491,13 +858,14 @@ void Renderer::Render(bool game, bool valid, const RenderScene& source, ModuleUI
 		const auto& clean = hasLods ? selected : source;
 		if (cleanCamera || valid) Cull(lens, clean.items, cleanMeshes);
 		Graphics::BeginTarget(cleanTarget);
-		Draw(lens, cleanSize, clean, cleanMeshes);
+		DrawEditor(lens, cleanSize, clean, cleanMeshes, true);
 		Graphics::EndTarget();
 	}
 	auto* pass = std::exchange(overlay, nullptr);
 	if (pass && valid) pass->Prepare(*owner, size, scene, meshes);
-	frameBuffer->Begin(!pass && (!ui || ui->canvases.empty()) && meshes.empty() && !Gizmos::HasGeometry(game));
-	Draw(*owner, size, scene, meshes);
+	frameBuffer->Begin(game && !pass && (!ui || ui->canvases.empty()) && meshes.empty() && !Gizmos::HasGeometry(game));
+	if (!game && valid) DrawEditor(*owner, size, source, meshes, false);
+	else Draw(*owner, size, scene, meshes);
 	if (pass && valid) pass->Draw(*owner, scene, meshes);
 	if (ui)
 	{

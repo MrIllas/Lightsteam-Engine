@@ -40,6 +40,7 @@ return float4(ShadePBR(context, surface), base.a);)"},
 		{"lsBands", "Surface Shade after clip, replaces lighting and return",
 			"return float4(ShadeBands(context, base.rgb, 3, 0.15, 0.4), base.a);"},
 		{"lsWind", "Surface before Shade, one deformation per shader", R"(#pragma deform Wind
+#pragma bounds 0.05
 void Wind(inout SurfaceVertex vertex, float time)
 {
 	vertex.position.x += 0.05 * sin(time * 2 + vertex.position.z) * saturate(vertex.uv.y);
@@ -274,6 +275,9 @@ void ShaderAuthoring::DrawApi(std::string& filter)
 	};
 	show("float4 Shade(SurfaceInput input, LightingContext context)");
 	show("void Wind(inout SurfaceVertex vertex, float time)  // #pragma deform Wind");
+	show("#pragma bounds 0.05  // maximum displacement per axis in local units");
+	show("float3 BlendDetailNormal(float3 base, float3 detail)");
+	show("float FilterRoughness(float roughness, float3 normalWS)  // pixel stage");
 	show("float4 Generate(float2 uv, float time, float parameter)  // #pragma generate Generate");
 	show("Fullscreen     Texture2D source, Texture2D<float> sceneDepth, sampler_source, sampler_sceneDepth");
 	for (const auto& [name, fields] : Api().fields)

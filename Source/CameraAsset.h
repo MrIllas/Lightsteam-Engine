@@ -2,6 +2,7 @@
 #include "Resource.h"
 #include "Graphics.h"
 #include "RenderProfile.h"
+#include <array>
 #include <memory>
 
 class Material;
@@ -31,6 +32,7 @@ public:
 	void Store(const Json& values);
 	const Json& Settings();
 	const RenderStyle& Style();
+	std::shared_ptr<const class SceneLighting> Lighting();
 	void CleanInstance() override;
 
 	Graphics::Handle NextImage();
@@ -40,14 +42,18 @@ public:
 	Graphics::Handle image = 0;
 	uint64_t lastUpdate = 0;
 	std::unique_ptr<Material> sky;
-	Graphics::TextureBinding Environment(Graphics::ViewData& view);
+	Graphics::TextureBinding Environment(Graphics::ViewData& view, const SceneLighting* scene = nullptr);
 	Graphics::ReflectionMaps Reflections(Graphics::ViewData& view);
 	Graphics::Handle triangle = 0;
 
 private:
+	Graphics::Handle cubemap = 0;
+	uint64_t faceRevision = 0;
+	std::array<uint64_t, 6> faceSources{};
 	std::unique_ptr<class TextureLease> panorama;
 	std::unique_ptr<class TextureLease> probes[2];
 	std::unique_ptr<RenderStyle> style;
+	std::shared_ptr<const class SceneLighting> lighting;
 	Json settings, authored;
 	Graphics::Handle pending = 0;
 	Graphics::Handle lastGenerator = 0;

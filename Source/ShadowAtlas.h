@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 class Camera;
 struct RenderScene;
@@ -28,5 +29,5 @@ struct ShadowRequest
 
 namespace ShadowAtlas
 {
-	void Render(Camera& eye, const RenderScene& scene, Graphics::ViewData& view);
+	void Render(Camera& eye, const RenderScene& scene, std::span<const size_t> visible, Graphics::ViewData& view);
 }
