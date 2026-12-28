@@ -450,6 +450,20 @@ namespace
 		}
 	};
 
+	void DrawSummary(const Ember::Turn& reply, ImVec2 at, float width)
+	{
+		const auto label = reply.Summary();
+		const ImVec2 room(width, ImGui::GetFrameHeight());
+		ImGui::SetCursorScreenPos(at);
+		ImGui::Dummy(room);
+		ImGui::PushFont(nullptr, ImGui::GetFontSize() * .9f);
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		const ImVec2 start = at + ImVec2(0, (room.y - ImGui::GetFontSize()) / 2);
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, at + room, at.x + width, label.c_str(), nullptr, nullptr);
+		ImGui::PopStyleColor();
+		ImGui::PopFont();
+	}
+
 	void CopyButton(int id, ImVec2 pos, View value)
 	{
 		const float s = ImGui::GetFrameHeight();
@@ -500,17 +514,14 @@ void EmberTranscript::Begin()
 
 void EmberTranscript::Message(int index, bool user, const std::string& text, const Ember::Turn* reply, const std::string& document)
 {
+	const bool showSummary = reply && reply->elapsedMs >= 0;
+	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	if (text.empty())
 	{
-		if (reply && reply->elapsedMs >= 0)
-		{
-			ImGui::TextDisabled("%s", reply->Summary().c_str());
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reply->Details().c_str());
-		}
+		if (showSummary) DrawSummary(*reply, ImGui::GetCursorScreenPos(), width);
 		return;
 	}
 	const float em = ImGui::GetFontSize(), button = ImGui::GetFrameHeight();
-	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	const float pad = user ? em * .86f : copyOnHover ? em * .25f : 0;
 	const float copySpace = copyOnHover ? button + em * .25f : 0;
 	const float contentWidth = ImMax(1.f, (user ? width * .86f : width) - 2 * pad - copySpace);
@@ -521,7 +532,6 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const ImVec2 area(user ? ImMin(width, layout.widest + 2 * pad + copySpace) : width, height);
 	const auto origin = start + ImVec2(width - area.x, 0);
 	const auto base = origin + ImVec2(pad, pad);
-	const bool showSummary = reply && reply->elapsedMs >= 0;
 	const float footer = copyOnHover ? (showSummary ? button : 0.f) : button + .4f * em;
 	const ImVec2 bounds(width, area.y + footer);
 	if (!ImGui::IsRectVisible(bounds) && selected != index)
@@ -590,18 +600,7 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const float summaryOffset = copyOnHover ? 0.f : button + em * .35f;
 	if (showSummary && width > summaryOffset + em)
 	{
-		const auto label = reply->Summary();
-		const auto at = start + ImVec2(summaryOffset, area.y);
-		const auto room = ImVec2(width - summaryOffset, button);
-		ImGui::SetCursorScreenPos(at);
-		ImGui::Dummy(room);
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reply->Details().c_str());
-		ImGui::PushFont(nullptr, em * .9f);
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::RenderTextEllipsis(draw, at + ImVec2(0, (button - ImGui::GetFontSize()) / 2),
-			at + room, at.x + room.x, label.c_str(), nullptr, nullptr);
-		ImGui::PopStyleColor();
-		ImGui::PopFont();
+		DrawSummary(*reply, start + ImVec2(summaryOffset, area.y), width - summaryOffset);
 	}
 	ImGui::SetCursorScreenPos(origin);
 	ImGui::InvisibleButton("##message", area);

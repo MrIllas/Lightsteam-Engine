@@ -243,13 +243,28 @@ Zoom crops the displayed area and leaves the size of one world texel unchanged.
 | `Locked` | Uses the requested rows and columns. Centers the image with bars as needed |
 | `Fill` | Covers the output. Fractional scale can make adjacent pixels different widths |
 
+## PixelSnapping
+
+`bool PixelSnapping { get; set; }`
+
+Defaults to true on each Polyx camera. Set `camera.PixelSnapping = false;` to use
+continuous positions for this view, including the orthographic lens, object pivots,
+particles, local lights and world UI. This also bypasses mesh snap groups and yaw steps.
+The grid resolution, texel splatting, animation pose rate and other cameras stay unchanged.
+A low-resolution grid can still show discrete pixel steps.
+
+Use `PixelSnapping` to read the saved preference. `GridSnapped` tells you whether the
+orthographic lens is currently snapped. Perspective lenses stay centered even when the
+camera snaps object motion at each pivot's depth.
+
 ## SmoothPan
 
 `bool SmoothPan { get; set; }`
 
 `bool SnapDuringTurns { get; set; }`
 
-Orthographic Polyx draws through a grid-aligned lens. `SmoothPan` defaults to true and moves
+These settings apply when [PixelSnapping](#pixelsnapping) is on in orthographic Polyx.
+Turning snapping off preserves both preferences. `SmoothPan` defaults to true and moves
 the final crop in output-pixel steps at integer scale. False advances the view by whole
 logical pixels. At 1x both modes look the same. Enlarge Game or reduce `PixelRows`
 to reach 2x. The orthographic grid rounds positions along the camera's right, up and
@@ -328,11 +343,11 @@ camera layer for [ink](#outline) on a fading wall.
 Texel splatting is on by default for both Polyx projections. The camera saves the toggle.
 If an older scene saved it as off, turn on **Texel Splatting (Experimental)** in the Inspector.
 
-- **Orthographic** keeps the [pixel grid](#pixelfit), snapping and Smooth Pan. The probe
-  captures snapped static meshes at the same depth the camera sees. Switching splatting off
+- **Orthographic** keeps the [pixel grid](#pixelfit) and the camera's snapping and pan settings.
+  The probe sees static meshes at the same depth as the camera. Switching splatting off
   leaves the grid and camera movement unchanged.
-- **Perspective** keeps the lens centered and snaps motion horizontally and vertically at
-  each pivot's depth. Splatting uses output pixels. Switch it off for the low-resolution grid.
+- **Perspective** keeps the lens centered. Motion snapping uses each pivot's depth when enabled.
+  Splatting uses output pixels. Switch it off for the low-resolution grid.
 
 A probe captures six views of static surfaces. Each captured texel projects into the camera
 as a small depth-tested patch. Set `ProbeResolution` to 16 through

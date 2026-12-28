@@ -37,7 +37,7 @@ public:
 	void Menu();
 	void Update() override;
 	void Configure(bool ember);
-	void ChatButtons(const Ember::Conversation&);
+	void DrawChatHistoryMenu(const Ember::Conversation& chat);
 	void Task(const Ember::Conversation&, const Ember::Step&, bool begin);
 	void RollbackProcedure();
 	void Forget(int chat);

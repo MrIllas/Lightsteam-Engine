@@ -104,7 +104,8 @@ nlohmann::ordered_json Camera::Settings() const
 		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
 		{"palette", palette}, {"dither", o.post.dither},
 		{"pixelRows", grid.pixelRows}, {"pixelFit", int(grid.pixelFit)}, {"pixelColumns", grid.pixelColumns},
-		{"pixelZoom", grid.pixelZoom}, {"smoothPan", grid.smoothPan}, {"snapDuringTurns", grid.snapDuringTurns},
+		{"pixelZoom", grid.pixelZoom}, {"pixelSnapping", grid.pixelSnapping},
+		{"smoothPan", grid.smoothPan}, {"snapDuringTurns", grid.snapDuringTurns},
 		{"wallFade", grid.wallFade}, {"revealMask", grid.revealMask}, {"wallMask", grid.wallMask},
 		{"poseRate", grid.poseRate}, {"texelSplatting", grid.texelSplatting}, {"probeResolution", grid.probeResolution},
 		{"probeSpacing", grid.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
@@ -218,6 +219,7 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	grid.pixelColumns = fields.at("pixelColumns");
 	int fit = fields.at("pixelFit");
 	grid.pixelZoom = fields.at("pixelZoom");
+	grid.pixelSnapping = fields.at("pixelSnapping");
 	grid.smoothPan = fields.at("smoothPan");
 	grid.snapDuringTurns = fields.at("snapDuringTurns");
 	grid.wallFade = post("wallFade", 1);

@@ -122,6 +122,7 @@ namespace
 		const float4x4& world, int rate)
 	{
 		auto delta = rate ? AttachmentDelta(object, rate) : float4x4::identity;
+		if (!view.snapMotion) return delta;
 		if (!object) return float4x4::Translate(PolyxGrid::MotionOffset(view, world.TranslatePart()));
 		auto* renderer = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
 		if (renderer && renderer->polyx.snap == Snap::Off) return delta;
@@ -186,6 +187,7 @@ float4x4 PolyxPipeline::VisualWorld(const CameraMapping& view, GameObject* objec
 {
 	if (!object || (view.pixelSize == 0 && view.pixelSlope == 0)) return world;
 	const int rate = GameTime::IsStopped() ? 0 : poseRate;
+	if (!view.snapMotion) return rate ? AttachmentDelta(object, rate) * world : world;
 	Groups groups;
 	// World canvases and screen anchors are drawn outside the mesh list.
 	for (auto* node = object; node; node = node->parent)
@@ -217,9 +219,13 @@ bool PolyxPipeline::PrepareScene(const Camera& camera, const CameraMapping& view
 	const int rate = GameTime::IsStopped() ? 0 : settings.poseRate;
 	const bool reveal = CutsHoles(camera.options);
 	if (scene.items.empty() && scene.lights.empty()) return false;
-	const auto groups = SnapGroups(scene, view, rate);
+	if (!view.snapMotion && !rate && !reveal) return false;
 	adjusted = scene;
-	Pose(adjusted, view, groups, rate);
+	if (view.snapMotion || rate)
+	{
+		const auto groups = view.snapMotion ? SnapGroups(scene, view, rate) : Groups{};
+		Pose(adjusted, view, groups, rate);
+	}
 	if (reveal) MarkBlockers(adjusted, settings.wallMask);
 	return true;
 }

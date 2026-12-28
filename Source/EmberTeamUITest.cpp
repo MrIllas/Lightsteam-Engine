@@ -364,6 +364,36 @@ void EmberTeamUITest(ModuleAI& ai)
 	const auto length = GetEnvironmentVariableW(L"LIGHTSTEAM_TEAM_UI_REPORT", directory, 1024);
 	if (length && length < 1024)
 	{
+		WindowAIChat preview(simulated, [] {});
+		preview.drawHistory = original.drawHistory;
+		preview.chatSession.OpenVault(std::filesystem::current_path() / "TeamUI");
+		auto& conversation = preview.chatSession.Current();
+		conversation.title = "Conversation title";
+		for (bool completed : {true, false})
+		{
+			auto& response = conversation.turns.emplace_back();
+			response.messages.user = completed ? "Check the scene." : "Check the scripts.";
+			if (completed) response.messages.assistant = "The scene is ready.";
+			response.elapsedMs = 14000;
+			response.usage.input = 23937;
+			response.usage.output = 294;
+			response.effort = "Automatic (Low)";
+		}
+		const auto chatLayout = InspectPanel(840, 420, [&]
+		{
+			ImGui::SetNextWindowSize({540, 420});
+			ImGui::Begin("Ember Chat");
+			if (panel.chatFont) ImGui::PushFont(panel.chatFont, 16.f);
+			preview.DrawChat();
+			if (panel.chatFont) ImGui::PopFont();
+			ImGui::End();
+			ImGui::SetNextWindowPos({550, 0});
+			ImGui::SetNextWindowSize({290, 240});
+			ImGui::Begin("Window options");
+			preview.DrawOptions();
+			ImGui::End();
+		});
+		GameFiles::Write(std::filesystem::path(directory) / "EmberChat.png", chatLayout.Png());
 		Mascot researcher;
 		researcher.Update(team.Find("Pyre")->chat);
 		const auto web = InspectPanel(960, 134, [&]

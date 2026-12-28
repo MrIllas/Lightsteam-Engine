@@ -1421,9 +1421,15 @@ public class Motion : Behaviour {
         var profile=camera.Profile;
         camera.Profile=RenderProfile.Polyx;
         camera.PixelRows=48;
-        Check(camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==Screen.Height,"Perspective splatting default");
+        Check(camera.PixelSnapping && camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==Screen.Height,"Perspective splatting default");
         camera.Orthographic=true;
         Check(camera.TexelSplatting && camera.GridSnapped && camera.LogicalHeight==48,"Orthographic splatting and snapping");
+        float pitch=camera.WorldUnitsPerPixel;
+        camera.PixelSnapping=false;
+        Check(!camera.GridSnapped && camera.SmoothPan && camera.TexelSplatting && camera.WorldUnitsPerPixel==pitch,
+            "Disabling snapping changed the orthographic grid, smoothing preference or splatting");
+        camera.PixelSnapping=true;
+        Check(camera.GridSnapped,"Re-enabling snapping did not restore the grid");
         camera.Orthographic=false;
         camera.TexelSplatting=false;
         Check(!camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==48,"Perspective grid");

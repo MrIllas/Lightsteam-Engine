@@ -38,7 +38,9 @@ struct CameraMapping
 	float pixelSize = 0;
 	// World units per unit of eye depth for a perspective motion step.
 	float pixelSlope = 0;
-	bool pixelated = false, snap = false, reduced = false;
+	bool pixelated = false, reduced = false;
+	// Motion snapping can remain active while the orthographic lens turns.
+	bool snapMotion = false, snap = false;
 
 	static void FitLens(Frustum& lens, float aspect);
 	bool RasterPixel(float2 point, int& x, int& y) const;

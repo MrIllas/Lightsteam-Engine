@@ -224,32 +224,6 @@ namespace Ember
 		return sum;
 	}
 
-	std::string Turn::Details() const
-	{
-		std::string text = modelName;
-		if (!effort.empty()) text += " | " + effort;
-		std::tm localTime{};
-		char stamp[32]{};
-		if (sent && !localtime_s(&localTime, &sent) && std::strftime(stamp, sizeof(stamp), "%Y-%m-%d %H:%M:%S", &localTime))
-		{
-			text += std::string("\nSent  ") + stamp;
-		}
-		text += std::format("\nResponse time  {:.3f}s", elapsedMs / 1000.);
-		if (requests) text += std::format("\nModel requests  {}", requests);
-		if (editorUs) text += std::format("\nLocal editor work  {:.2f} ms", editorUs / 1000.);
-		if (proceduralActions) text += std::format("\nLocal procedure actions  {}", proceduralActions);
-		if (firstTextMs) text += std::format("\nFirst visible token  {:.3f}s", *firstTextMs / 1000.);
-		if (usage.input) text += "\nInput tokens  " + TokenCount(*usage.input);
-		if (usage.cached) text += "\n  Cached  " + TokenCount(*usage.cached);
-		if (usage.output) text += "\nOutput tokens  " + TokenCount(*usage.output);
-		if (usage.reasoning) text += "\n  Reasoning  " + TokenCount(*usage.reasoning);
-		if (usage.output && elapsedMs > 0)
-		{
-			text += std::format("\nAverage output  {:.1f} tok/s", *usage.output * 1000. / elapsedMs);
-		}
-		return text;
-	}
-
 	const char* ChatSession::Unavailable() const
 	{
 		if (!ai.IsEnabled()) return "Enable Ember in Configuration to start chatting.";

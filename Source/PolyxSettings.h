@@ -8,7 +8,7 @@ struct PolyxViewSettings
 	int pixelRows = 270, pixelColumns = 480;
 	Fit pixelFit = Fit::Adaptive;
 	float pixelZoom = 1;
-	bool smoothPan = true, snapDuringTurns = false;
+	bool pixelSnapping = true, smoothPan = true, snapDuringTurns = false;
 	int poseRate = 0;
 	float wallFade = 0;
 	int revealMask = -1, wallMask = -1;

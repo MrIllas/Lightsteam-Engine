@@ -11,46 +11,18 @@
 
 namespace
 {
-	enum class Icon
-	{
-		Archive,
-		Bottom
-	};
-
-	bool IconButton(const char* id, Icon kind, const char* tooltip, const bool* selected = nullptr)
+	bool JumpToLatestButton()
 	{
 		const float side = ImGui::GetFrameHeight();
 		const auto p = ImGui::GetCursorScreenPos();
 		const auto center = p + ImVec2(side, side) * .5f;
-		const float r = side * .28f;
-		const bool clicked = ImGui::InvisibleButton(id, {side, side}, ImGuiButtonFlags_EnableNav);
+		const bool clicked = ImGui::InvisibleButton("##latest", {side, side}, ImGuiButtonFlags_EnableNav);
 		const bool hover = ImGui::IsItemHovered();
 		auto* draw = ImGui::GetWindowDrawList();
-		auto color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-		if (selected)
-		{
-			color = ImGui::DrawToggleFrame({p, p + ImVec2(side, side)}, *selected, hover, ImGui::IsItemActive());
-		}
-		else if (hover || kind == Icon::Bottom)
-		{
-			draw->AddRectFilled(p, p + ImVec2(side, side), ImGui::GetColorU32(hover ? ImGuiCol_ButtonHovered : ImGuiCol_Button), kind == Icon::Bottom ? side : 5.f);
-		}
-		const auto a = center - ImVec2(r, r), b = center + ImVec2(r, r);
-		if (kind == Icon::Archive)
-		{
-			draw->AddRect({a.x, center.y}, b, color, 2.f, 0, 1.6f);
-			draw->AddLine({center.x, a.y - 2}, {center.x, center.y + r * .34f}, color, 1.7f);
-			for (float sign : {-1.f, 1.f})
-			{
-				draw->AddLine({center.x + sign * r * .5f, center.y - r * .2f},
-					{center.x, center.y + r * .35f}, color, 1.7f);
-			}
-		}
-		else if (kind == Icon::Bottom)
-		{
-			ImGui::RenderArrow(draw, center - ImVec2(1, 1) * (ImGui::GetFontSize() * .5f), color, ImGuiDir_Down);
-		}
-		ImGui::SetItemTooltip("%s", tooltip);
+		const auto color = ImGui::GetColorU32(hover ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+		draw->AddRectFilled(p, p + ImVec2(side, side), ImGui::GetColorU32(hover ? ImGuiCol_ButtonHovered : ImGuiCol_Button), side);
+		ImGui::RenderArrow(draw, center - ImVec2(1, 1) * (ImGui::GetFontSize() * .5f), color, ImGuiDir_Down);
+		ImGui::SetItemTooltip("Jump to latest");
 		return clicked;
 	}
 
@@ -312,11 +284,6 @@ namespace
 				ImGui::GetColorU32(ImGuiCol_TextDisabled), timers.c_str());
 		}
 		ImGui::Dummy({width, em});
-		if (ImGui::IsItemHovered())
-		{
-			ImGui::SetTooltip("%s\nCurrent activity   %s\n%s   %s", status.label.c_str(), status.elapsed.c_str(),
-				chat.task ? "Task total" : "Turn total", status.total.c_str());
-		}
 	}
 
 	std::string_view GetCategory(const Step& step)
@@ -664,6 +631,22 @@ void WindowAIChat::Start()
 
 void WindowAIChat::DrawOptions()
 {
+	const auto& chat = chatSession.Current();
+	if (!browser.visible)
+	{
+		const bool canArchive = chatSession.vault.Enabled() && !Working() && !chat.task &&
+			chatSession.workingScene.empty() && chat.queuedMessage.empty();
+		if (ImGui::MenuItem("Archive conversation...", nullptr, false, canArchive))
+		{
+			archiveRequested = true;
+		}
+		if (drawHistory) drawHistory(chat);
+	}
+	if (chatSession.vault.Enabled() && ImGui::MenuItem(browser.visible ? "Back to chat" : "Ember's Vault"))
+	{
+		browser.visible = !browser.visible;
+	}
+	ImGui::Separator();
 	if (ImGui::BeginMenu("Conversation view"))
 	{
 		constexpr const char* names[] = {"Conversation", "Compact", "Detailed"};
@@ -676,30 +659,15 @@ void WindowAIChat::DrawOptions()
 		}
 		ImGui::EndMenu();
 	}
-	if (chatSession.vault.Enabled() && ImGui::MenuItem("Ember's Vault")) browser.visible = true;
 	if (ImGui::MenuItem("Configure Ember")) configure();
 }
 
-void WindowAIChat::DrawHeader()
+void WindowAIChat::DrawArchiveConfirmation()
 {
-	const float em = ImGui::GetFontSize();
-	const float side = ImGui::GetFrameHeight();
-	const auto start = ImGui::GetCursorScreenPos();
-	const float width = ImGui::GetContentRegionAvail().x;
-	const float height = ImMax(side, 1.95f * em);
-	const float y = start.y + (height - side) / 2;
-	ImGui::SetCursorScreenPos({start.x, y});
-	const auto& chat = chatSession.Current();
-	const bool locked = Working() || chat.task || !chatSession.workingScene.empty() || !chat.queuedMessage.empty() || !chatSession.vault.Enabled() || browser.visible;
-	ImGui::BeginDisabled(locked);
-	if (IconButton("##archiveConversation", Icon::Archive, "Archive conversation"))
+	if (archiveRequested)
 	{
+		archiveRequested = false;
 		ImGui::OpenPopup("Archive conversation?");
-	}
-	ImGui::EndDisabled();
-	if (locked && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-	{
-		ImGui::SetTooltip("Archive conversation");
 	}
 	if (ImGui::BeginPopupModal("Archive conversation?", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{
@@ -719,28 +687,6 @@ void WindowAIChat::DrawHeader()
 		if (!chatSession.vault.error.empty()) ImGui::TextWrapped("%s", chatSession.vault.error.c_str());
 		ImGui::EndPopup();
 	}
-
-	auto offset = side + em * .5f;
-	if (chatSession.vault.Enabled())
-	{
-		ImGui::SetCursorScreenPos(start + ImVec2(offset, y - start.y));
-		if (ImGui::Button(browser.visible ? "< Chat" : "Ember's Vault")) browser.visible = !browser.visible;
-		ImGui::SetItemTooltip("Ember's Vault");
-		offset += ImGui::GetItemRectSize().x + em * .6f;
-	}
-	if (!browser.visible && drawHistory)
-	{
-		ImGui::SetCursorScreenPos({start.x + offset, y});
-		drawHistory(chatSession.Current());
-		offset = ImGui::GetItemRectMax().x - start.x + em * .5f;
-	}
-	ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.6f);
-	const auto title = start + ImVec2(offset, (height - ImGui::GetFontSize()) / 2);
-	if (width > offset + em) Ellipsis(browser.visible ? "Ember's Vault" : chatSession.Current().Label(), title, width - offset - em * .5f, ImGuiCol_Text);
-	ImGui::PopFont();
-	ImGui::SetCursorScreenPos(start);
-	ImGui::Dummy({width, height});
-	ImGui::Separator();
 }
 
 bool WindowAIChat::NeedsApproval(const Ember::Conversation& requester)
@@ -1287,7 +1233,7 @@ void WindowAIChat::DrawConversation()
 		{
 			const float size = ImGui::GetFrameHeight();
 			ImGui::SetCursorScreenPos(top + ImVec2((room.x - size) / 2, ImGui::GetScrollY() + pageHeight - size - gap));
-			if (IconButton("##latest", Icon::Bottom, "Jump to latest")) scroll = true;
+			if (JumpToLatestButton()) scroll = true;
 		}
 	}
 	if (!member) ImGui::EndChild();
@@ -1345,7 +1291,7 @@ void WindowAIChat::DrawChat()
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		ImGui::PopStyleVar();
-		DrawHeader();
+		DrawArchiveConfirmation();
 		if (!chatSession.workingScene.empty())
 		{
 			if (Working() || chatSession.Current().task) ImGui::TextDisabled("Working in %s", chatSession.workingScene.c_str());

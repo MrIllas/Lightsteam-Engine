@@ -53,6 +53,25 @@ static void TestMotionGrid()
 	auto visual = PolyxPipeline::VisualWorld(view, child, world, 0).TranslatePart();
 	if (visual.Distance(expected + transform->position) > .0001f)
 		throw std::runtime_error("A Polyx group lost its child offset");
+
+	Camera unsnapped;
+	unsnapped.CopyView(camera);
+	unsnapped.Configure({{"pixelSnapping", false}, {"snapDuringTurns", true}});
+	unsnapped.frustum.pos = point;
+	const auto sample = point + right * .13f + lens.front * 2.f;
+	for (int projection : {0, 1})
+	{
+		for (bool splat : {false, true})
+		{
+			unsnapped.Configure({{"projection", projection}, {"texelSplatting", splat}});
+			const auto continuous = unsnapped.Mapping(96, 96);
+			if (continuous.snap || continuous.snapMotion || !continuous.draw.pos.Equals(point) ||
+				!continuous.lens.pos.Equals(point) || !PolyxGrid::MotionOffset(continuous, sample).Equals(float3::zero) ||
+				!PolyxPipeline::VisualWorld(continuous, child, world, 0).Equals(world) ||
+				continuous.pixelated != (projection == 1 || !splat) || TexelSplatting::Enabled(unsnapped) != splat)
+				throw std::runtime_error("Disabling pixel snapping left a correction or changed Polyx sampling");
+		}
+	}
 	renderer->polyx.snap = PolyxMeshSettings::Snap::Off;
 	if (!PolyxPipeline::VisualWorld(view, child, world, 0).Equals(world))
 		throw std::runtime_error("Explicit Polyx snap opt-out moved the mesh");
@@ -250,6 +269,21 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 	component->polyx.snap = PolyxMeshSettings::Snap::Self;
 	if (render({&base}) != initial || !TexelSplatting::Active(base))
 		throw std::runtime_error("A snapped model moved within its grid cell or lost its probe");
+
+	// Both cameras see the same explicitly snapped mesh. Only one rounds its pivot.
+	Camera continuous;
+	continuous.CopyView(base);
+	continuous.Configure({{"pixelSnapping", false}});
+	auto fractional = render({&continuous});
+	if (fractional == initial || !TexelSplatting::Active(continuous) || render({&base}) != initial)
+		throw std::runtime_error("Camera snapping override changed another view or disabled splatting");
+	continuous.Configure({{"texelSplatting", false}});
+	if (render({&continuous}) != fractional || TexelSplatting::Active(continuous))
+		throw std::runtime_error("Disabling splatting changed unsnapped geometry");
+	continuous.Configure({{"pixelSnapping", true}});
+	if (render({&continuous}) != initial || !continuous.options.polyx.smoothPan)
+		throw std::runtime_error("Enabling pixel snapping did not restore the original grid");
+	puts("PASS independent camera snapping, explicit groups and texel splatting toggles");
 
 	Camera overlay;
 	overlay.CopyView(base);

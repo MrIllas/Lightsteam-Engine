@@ -2473,16 +2473,17 @@ void ProjectHistory::Menu()
 	ImGui::EndMenu();
 }
 
-void ProjectHistory::ChatButtons(const Ember::Conversation& chat)
+void ProjectHistory::DrawChatHistoryMenu(const Ember::Conversation& chat)
 {
 	for (bool redo : {false, true})
 	{
-		if (redo) ImGui::SameLine();
 		auto group = Next(chat.id, redo);
-		ImGui::BeginDisabled(!group || chat.Busy() || chat.task || app.scene->Playing() || app.scene->Locked());
-		if (ImGui::Button(redo ? "Redo" : "Undo")) Request(chat.id, redo);
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		const bool available = group && !chat.Busy() && !chat.task && !app.scene->Playing() && !app.scene->Locked();
+		if (ImGui::MenuItem(redo ? "Redo" : "Undo", nullptr, false, available))
+		{
+			Request(chat.id, redo);
+		}
+		else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		{
 			ImGui::SetTooltip("%s Task: %s", redo ? "Redo" : "Undo", group ? group->value("label", "").c_str() : "None");
 		}

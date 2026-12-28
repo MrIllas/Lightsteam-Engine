@@ -77,7 +77,7 @@ Enabled by default. Allow compatible lit shaders to darken this surface where it
 
 `PolyxSnap PolyxSnap { get; set; }`
 
-Polyx snaps movement automatically. Scripts, physics and animation keep their precise world transforms. Each camera snaps the rendered pose to its own [pixel grid](../Editor/Game.md#polyx). A Standard camera still sees the continuous motion.
+Each Polyx camera with [Pixel Snapping](Camera.md#pixelsnapping) enabled snaps the rendered pose to its own [pixel grid](../Editor/Game.md#polyx). Turning snapping off on the camera bypasses these settings and yaw steps for that view. Scripts, physics and animation keep their precise world transforms.
 
 | Setting | Pivot |
 | --- | --- |

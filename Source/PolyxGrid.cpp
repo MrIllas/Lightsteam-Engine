@@ -74,6 +74,7 @@ float3 PolyxGrid::SnapOffset(const CameraMapping& view, float3 position)
 
 float3 PolyxGrid::MotionOffset(const CameraMapping& view, float3 position)
 {
+	if (!view.snapMotion) return float3::zero;
 	float pitch = view.pixelSize;
 	if (view.pixelSlope > 0)
 	{
@@ -110,6 +111,7 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 {
 	const auto& frustum = camera.frustum;
 	const auto& settings = camera.options.polyx;
+	view.snapMotion = settings.pixelSnapping;
 	const bool orthographic = frustum.type == OrthographicFrustum;
 	if (!orthographic)
 	{
@@ -121,8 +123,9 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 	view.pixelated = true;
 	view.rows = settings.pixelRows;
 	view.columns = Columns(view.output, settings);
-	view.snap = orthographic && (settings.snapDuringTurns || !camera.Turning());
-	bool smooth = orthographic && settings.smoothPan;
+	const bool snapCamera = orthographic && view.snapMotion;
+	view.snap = snapCamera && (settings.snapDuringTurns || !camera.Turning());
+	const bool smooth = snapCamera && settings.smoothPan;
 	int guard = smooth ? 1 : 0;
 	// Reserve the combined filter footprint without changing the displayed lens.
 	if (camera.options.fxaa) guard += 4;

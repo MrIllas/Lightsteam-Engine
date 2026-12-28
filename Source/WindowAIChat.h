@@ -53,6 +53,7 @@ private:
 	ImFont* chatFont = nullptr;
 	EmberComposer composer;
 	bool focus = false, scroll = false;
+	bool archiveRequested = false;
 	Ember::Mascot leadMascot;
 	std::map<int, Ember::Mascot> workerMascots;
 	int firstWorker = 0;
@@ -62,7 +63,7 @@ private:
 	double celebrationUntil = 0;
 
 	void DrawChat();
-	void DrawHeader();
+	void DrawArchiveConfirmation();
 	void DrawConversation();
 	void DrawReply(const Ember::Conversation& chat, size_t turnIndex, int& messageIndex, bool& toggled, const Ember::Team* team = nullptr);
 	void DrawDocs(const Ember::Turn& turn, bool& toggled);

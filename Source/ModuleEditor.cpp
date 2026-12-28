@@ -261,7 +261,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowAbout());
 	history = new ProjectHistory(*app, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
 	windows.emplace_back(history);
-	ember->drawHistory = [this](const Ember::Conversation& chat) { history->ChatButtons(chat); };
+	ember->drawHistory = [this](const Ember::Conversation& chat) { history->DrawChatHistoryMenu(chat); };
 	ember->sceneDirty = [this] { return history->Dirty(); };
 	hierarchy->sceneDirty = ember->sceneDirty;
 	ember->saveScene = [this] { history->SaveCurrent(); };

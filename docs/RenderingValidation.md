@@ -92,6 +92,8 @@ A separate GPU submission test draws 10,000 identical triangles in 157 calls wit
 
 ### Polyx motion and texel splatting
 
+The camera tests exercise all four combinations of Pixel Snapping and Texel Splatting in both projections. During Play, disabling Pixel Snapping keeps the orthographic camera at a fractional position with the probe active. Stop restores the saved camera settings.
+
 The Play check moves a script-driven cube and a rigid body by 0.4 grid cells per tick. Both keep the same panel edges at 32 and 32.4 cells. At 32.8 cells each advances one cell, matching the simultaneous camera step. The animation scene checks a clip moving the root inside a skeleton. The skin, scripted rigid accessory and attached spotlight must stay together. The Vulkan particle check uses adjacent Polyx and Standard cameras in one submission.
 
 The Vulkan material test checks the same Lit and PBR responses under both modes. It checks full color, opt-in reduction, palette precedence and clearing a palette. A custom surface shader, an explicit vertex/fragment shader with no separate depth pass and Flat all participate in splatting. A green mesh at the same depth exposes unexpected raster repair. The orthographic test places a static mesh between depth steps, selects Self snapping, checks a one-output-pixel pan and verifies the image stays still with Smooth Pan off. The test also checks camera-dependent tint, animation, cutouts, screen-space gradients, offset viewports and HDR exposure.

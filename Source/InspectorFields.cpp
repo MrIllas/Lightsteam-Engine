@@ -52,7 +52,7 @@ namespace Inspector
 					ImGui::Text("Probe %s at (%.2f, %.2f, %.2f)", state == Status::Captured ? "captured" : "reused", center.x, center.y, center.z);
 				}
 			}
-			if (view.Profile() == RenderProfile::Polyx && view.frustum.type == PerspectiveFrustum)
+			if (view.Profile() == RenderProfile::Polyx && view.options.polyx.pixelSnapping && view.frustum.type == PerspectiveFrustum)
 				ImGui::TextWrapped("Perspective Polyx snaps motion at each pivot's depth. Select Orthographic for a uniform world grid and Smooth Pan.");
 			if (!view.stats.height || view.Profile() != RenderProfile::Polyx) return;
 			// Statistics already contain the fitted output dimensions.
@@ -67,7 +67,7 @@ namespace Inspector
 			if (mapping.reduced) ImGui::TextWrapped("The output is smaller than the grid. Reduce pixel rows to retain detail.");
 			else if (view.options.polyx.pixelFit == PolyxViewSettings::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
 				ImGui::TextWrapped("Fill distributes fractional pixels unevenly. Adaptive or locked framing keeps integer scale.");
-			if (view.frustum.type == OrthographicFrustum && !mapping.snap)
+			if (view.frustum.type == OrthographicFrustum && mapping.snapMotion && !mapping.snap)
 				ImGui::TextWrapped("Camera snapping pauses while turning. Objects still snap to the grid.");
 			else if (mapping.snap && view.options.polyx.smoothPan && fabsf(scale - 1.f) < .0001f)
 				ImGui::TextWrapped("At 1x, Smooth Pan moves in whole grid steps. Enlarge the view or lower Pixel Rows to reach 2x.");
@@ -639,10 +639,11 @@ namespace Inspector
 					bool orthographic = polyx && !perspective;
 					bool splatting = polyx && schema.at("texelSplatting").get<bool>();
 					bool grid = orthographic || (perspective && !splatting);
-					if (!polyx && key == "texelSplatting") continue;
+					if (!polyx && (key == "texelSplatting" || key == "pixelSnapping")) continue;
 					if (!splatting && key.starts_with("probe")) continue;
-					if (!grid && key.starts_with("pixel")) continue;
-					if (!orthographic && (key == "smoothPan" || key == "snapDuringTurns")) continue;
+					if (!grid && key.starts_with("pixel") && key != "pixelSnapping") continue;
+					bool snapCamera = orthographic && schema.at("pixelSnapping").get<bool>();
+					if (!snapCamera && (key == "smoothPan" || key == "snapDuringTurns")) continue;
 					if (!polyx && (key == "wallFade" || key == "wallMask" || key == "revealMask")) continue;
 					if (!polyx && key == "poseRate") continue;
 					if (schema.value("outline", 0.f) <= 0 && (key == "crease" || key == "outlineWidth" || key == "inkColor")) continue;
@@ -701,6 +702,7 @@ namespace Inspector
 					if (!script && key == "autoExposure") ImGui::SetItemTooltip("Adjust exposure to scene brightness. Exposure adds compensation in stops.");
 					if (!script && key == "samples") ImGui::SetItemTooltip("Multisample anti-aliasing for Standard 3D. Selecting 2x or 4x turns off FXAA.");
 					if (!script && key == "fxaa") ImGui::SetItemTooltip("Smooth pixel edges after rendering. Enabling FXAA turns off MSAA.");
+					if (!script && key == "pixelSnapping") ImGui::SetItemTooltip("Snap object motion and the orthographic camera to the pixel grid in this view. Turning this off keeps texel splatting and the grid resolution unchanged.");
 					if (!script && key == "smoothPan") ImGui::SetItemTooltip("Keep the scene snapped to the grid and pan one display pixel at a time. At 2x or larger, turn this off for whole grid steps.");
 					if (!script && key == "texelSplatting") ImGui::SetItemTooltip("On by default. Orthographic views keep their pixel grid and Smooth Pan. Perspective views use full resolution. Adds a camera color and depth pass.");
 					if (!script && key == "ink") ImGui::SetItemTooltip("Set Outline on the camera. Choose Camera to inherit its ink, Off to skip this mesh, or a color override.");

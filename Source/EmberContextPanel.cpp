@@ -386,30 +386,6 @@ bool EmberContextPanel::DrawUsage(const Conversation& chat, uint64_t window, ImV
 		ImGui::PopStyleColor();
 	}
 
-	if (!ImGui::IsPopupOpen(popupName) && ImGui::BeginItemTooltip())
-	{
-		ImGui::TextUnformatted("Conversation");
-		ImGui::Separator();
-		if (!cost.empty())
-		{
-			ImGui::Text("Estimated cost  %s", cost.c_str());
-		}
-		ImGui::Text("Generation time  %s", time.c_str());
-		if (chat.tokens)
-		{
-			ImGui::Text("Reported tokens  %s", TokenCount(*chat.tokens).c_str());
-		}
-		if (!percent.empty())
-		{
-			ImGui::Text("Last context  %s / %s (%s)", TokenCount(*used).c_str(), TokenCount(window).c_str(), percent.c_str());
-		}
-		if (chat.partialUsage)
-		{
-			ImGui::TextDisabled("Some requests did not report complete usage.");
-		}
-		ImGui::TextDisabled("Click for context, token price and time.");
-		ImGui::EndTooltip();
-	}
 	return pressed;
 }
 

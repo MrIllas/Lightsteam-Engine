@@ -705,6 +705,9 @@ view, including isolated previews.
 - **Orthographic** exposes visible rows, adaptive columns or locked framing, integer fit or fill,
   stepped or smooth pan, pixel zoom and a snap policy during rotation. Start with 270 rows,
   adaptive columns and smooth pan. Keep ordinary orthographic size available for optical zoom.
+- **Pixel Snapping** defaults to on per camera. Disabling it bypasses object and group
+  snapping in both projections and lens snapping in orthographic views. Preserve Smooth Pan,
+  Snap During Turns, animation pose rate, grid resolution and the texel splatting setting.
 - **Texel Splatting** defaults to on for both projections. Keep the saved per-camera toggle,
   face resolution and grid spacing in world units. Show probe status alongside grid diagnostics.
   Keep the experimental label until the moving-camera tests pass.

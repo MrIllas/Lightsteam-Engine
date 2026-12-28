@@ -1701,21 +1701,28 @@ void TestPolyxPan(Application& app, int frame)
 	if (frame == 11) return;
 	if (frame == 19)
 	{
+		const auto unsnapped = view.Mapping(view.stats.width, view.stats.height);
+		CheckAnimation(unsnapped.pixelated && !unsnapped.snap && !unsnapped.snapMotion && TexelSplatting::Active(view) &&
+			unsnapped.draw.pos.Equals(view.frustum.pos) && fabsf(unsnapped.draw.pos.x / unsnapped.pixelSize - .4f) < .001f,
+			"Disabling snapping in Play lost the grid, splats or fractional camera position");
 		app.scene->Stop();
 		auto* restored = cameras->Main();
-		CheckAnimation(restored && restored->camera.options.polyx.smoothPan, "Play pan settings leaked into the authored camera");
+		CheckAnimation(restored && restored->camera.options.polyx.smoothPan && restored->camera.options.polyx.pixelSnapping,
+			"Play snapping settings leaked into the authored camera");
 		app.scene->NewScene();
 		auto* starter = cameras->Main();
 		CheckAnimation(starter && starter->camera.frustum.type == OrthographicFrustum &&
-			starter->camera.options.polyx.pixelRows == 180 && starter->camera.options.polyx.smoothPan, "Missing Polyx defaults in a blank scene");
+			starter->camera.options.polyx.pixelRows == 180 && starter->camera.options.polyx.smoothPan &&
+			starter->camera.options.polyx.pixelSnapping, "Missing Polyx defaults in a blank scene");
 		auto scene = SceneFormat::CreateDefault();
-		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234}, {"smoothPan", false}, {"texelSplatting", false}};
+		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234},
+			{"pixelSnapping", false}, {"smoothPan", false}, {"texelSplatting", false}};
 		CheckAnimation(app.scene->LoadSnapshot({}, scene.dump()), "Cannot load a perspective Polyx main camera");
 		auto* authored = cameras->Main();
 		CheckAnimation(authored && authored->camera.frustum.type == PerspectiveFrustum &&
 			!authored->camera.options.polyx.texelSplatting && authored->camera.options.polyx.pixelRows == 234 &&
-			!authored->camera.options.polyx.smoothPan, "Polyx replaced saved camera settings");
-		std::puts("PASS Polyx project defaults, smooth and stepped Game camera motion in Play, perspective overrides and Stop");
+			!authored->camera.options.polyx.pixelSnapping && !authored->camera.options.polyx.smoothPan, "Polyx replaced saved camera settings");
+		std::puts("PASS Polyx project defaults, smooth and stepped motion, snapping toggle in Play, perspective overrides and Stop");
 		return;
 	}
 
@@ -1739,6 +1746,8 @@ void TestPolyxPan(Application& app, int frame)
 	{
 		CheckAnimation(view.frustum.type == PerspectiveFrustum && !TexelSplatting::Active(view) && view.Mapping(w, h).pixelated,
 			"Disabling splatting did not restore the perspective grid");
+		transform->position.x = .4f * (2 * view.options.orthoSize / view.options.polyx.pixelRows);
+		main->ApplySettings({{"projection", 1}, {"pixelSnapping", false}, {"smoothPan", true}, {"texelSplatting", true}});
 		return;
 	}
 	CheckAnimation(TexelSplatting::Active(view), "Orthographic Game view lost its texel probe in Play");

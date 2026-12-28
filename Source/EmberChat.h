@@ -135,7 +135,6 @@ namespace Ember
 		void KeepProgress();
 
 		std::string Summary() const;
-		std::string Details() const;
 	};
 
 	std::string TokenCount(uint64_t value);

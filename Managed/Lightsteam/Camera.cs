@@ -124,6 +124,8 @@ public sealed partial class Camera
 	public int PixelColumns { get => (int)Setting("pixelColumns"); set => Setting("pixelColumns", value); }
 	public PixelFit PixelFit { get => (PixelFit)(int)Setting("pixelFit"); set => Setting("pixelFit", (int)value); }
 	public float PixelZoom { get => (float)Setting("pixelZoom"); set => Setting("pixelZoom", value); }
+	[Usage("Snap motion and the orthographic lens to the pixel grid for this Polyx camera. On by default and independent of texel splatting.")]
+	public bool PixelSnapping { get => (bool)Setting("pixelSnapping"); set => Setting("pixelSnapping", value); }
 	public bool SmoothPan { get => (bool)Setting("smoothPan"); set => Setting("smoothPan", value); }
 	public bool SnapDuringTurns { get => (bool)Setting("snapDuringTurns"); set => Setting("snapDuringTurns", value); }
 	public float WallFade { get => (float)Setting("wallFade"); set => Setting("wallFade", value); }

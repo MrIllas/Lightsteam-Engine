@@ -11,8 +11,14 @@ For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and
 ## Polyx
 
 When you create a Polyx project, the Main Camera starts in **Orthographic** with
-**Smooth Pan** on, **Pixel Rows** at 180 and **Orthographic Size** at 2.5. The same
-defaults apply to the editable showcase. Saved camera settings take precedence.
+**Pixel Snapping** and **Smooth Pan** on, **Pixel Rows** at 180 and **Orthographic
+Size** at 2.5. The same defaults apply to the editable showcase. Saved camera settings
+take precedence.
+
+Turn off **Pixel Snapping** on a Polyx camera to stop rounding movement for that view.
+This affects objects in both projections and the lens in orthographic views. It keeps
+**Texel Splatting** and grid resolution independent. Turn snapping back on to restore
+the camera's **Smooth Pan** and **Snap During Turns** preferences.
 
 To check panning in Play, move the camera sideways without rotating it. The scene
 stays aligned to the grid while the image moves in display pixels. At 2x, turning
@@ -50,8 +56,8 @@ Use a physics raycast when you need to test the wall's collider.
 
 **Texel Splatting (Experimental)** is on by default for both Polyx projections. In an
 older scene, check the saved toggle on the camera. Orthographic cameras keep the pixel
-grid, snapping and Smooth Pan with splatting on or off. Perspective cameras snap motion
-at each pivot's depth and use full resolution with splatting on. Turn it off to use a
+grid, snapping and Smooth Pan with splatting on or off. Perspective cameras use each pivot's depth
+for snapping and use full resolution with splatting on. Turn it off to use a
 low-resolution perspective grid.
 
 Look for **Probe captured** or **Probe reused** in the Inspector. Each patch samples the
