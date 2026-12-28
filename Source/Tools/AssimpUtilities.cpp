@@ -1,5 +1,6 @@
 #include "AssimpUtilities.h"
 #include "../AnimationImport.h"
+#include "../Globals.h"
 #include <assimp/material.h>
 #include <assimp/config.h>
 #include <assimp/postprocess.h>

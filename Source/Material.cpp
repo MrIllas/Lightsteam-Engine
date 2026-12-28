@@ -245,6 +245,18 @@ void Material::Load(const nlohmann::ordered_json& data)
 		if (auto* texture = std::get_if<TextureReference>(&value)) next.textures[key] = std::make_shared<TextureLease>(texture->id);
 		next.values.emplace(key, value);
 	}
+	if (next.shaderId == "Lightsteam/Polyx")
+	{
+		// Old materials saved only overrides. Keep their original band and lighting defaults.
+		next.values.try_emplace("bands", 3.f);
+		next.values.try_emplace("rim", .12f);
+		next.values.try_emplace("highlight", 0.f);
+		next.shaderId = Shader::cel;
+	}
+	else if (next.shaderId == "Lightsteam/Toon")
+	{
+		next.shaderId = Shader::cel;
+	}
 	auto& state = data.at("State");
 	if (state.contains("Blend")) next.overrides.blend = MaterialFormat::ParseBlend(state.at("Blend"));
 	if (state.contains("Cull")) next.overrides.cull = MaterialFormat::ParseCull(state.at("Cull"));

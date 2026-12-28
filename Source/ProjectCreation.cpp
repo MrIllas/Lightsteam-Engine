@@ -130,7 +130,7 @@ namespace
 		material("Porcelain", Shader::pbr, {.94f, .88f, .75f, 1.f}, 0, .24f);
 		material("Copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, 1, .2f);
 		material("Brushed copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, 1, .65f);
-		material("Lagoon", Shader::toon, {.12f, .72f, .72f, 1.f}, 0, 0);
+		material("Lagoon", Shader::cel, {.12f, .72f, .72f, 1.f}, 0, 0);
 		material("Coral", Shader::flat, {.92f, .30f, .22f, 1.f}, 0, 0);
 		material("Signal", Shader::unlit, {.65f, .86f, 1.f, 1.f}, 0, 0);
 		GameFiles::Write(root / sampleRequest, scene);

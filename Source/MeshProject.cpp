@@ -43,11 +43,9 @@ GameObject* MeshImporter::ImportFromProject(ResourceModel* resource)
 	}
 }
 
-Meshe MeshImporter::LoadMesh(std::string filePath)
+Meshe MeshImporter::LoadMesh(const std::string& filePath)
 {
-	auto mesh = DecodeMesh(GameFiles::Load(filePath));
-	mesh.path = std::move(filePath);
-	return mesh;
+	return DecodeMesh(GameFiles::Load(filePath));
 }
 
 void MeshImporter::Validate(const Meshe& mesh)

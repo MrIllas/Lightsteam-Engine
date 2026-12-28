@@ -15,9 +15,9 @@ Choose **Rendering > Default profile**. New projects start in **Standard 3D**. A
 | Standard 3D | Uses the camera resolution and the shaders assigned to materials. Supports MSAA. |
 | Polyx | Enables [texel splatting](../API/Camera.md#texelsplatting) by default in both projections. Orthographic cameras keep grid snapping and Smooth Pan. Each camera has its own toggle. |
 
-Choose the [material shader](../Assets/Materials.md) for each surface. Either camera mode can show a PBR metal shield, a toon character and scenery with custom shading together. Switching to Polyx keeps their lighting. **Color Levels** and **Palette** are optional in both modes.
+Choose the [material shader](../Assets/Materials.md) for each surface. Either camera mode can show a PBR metal shield, a cel-shaded character and scenery with custom shading together. Switching to Polyx keeps their lighting. **Color Levels** and **Palette** are optional in both modes.
 
-Older Realistic, Anime, Painted and Retro settings load as Standard 3D. Existing material assignments stay intact. For a look previously supplied by the preset, choose **Lightsteam/PBR**, **Lightsteam/Toon**, **Lightsteam/Flat** or **Lightsteam/VertexLit** on the material. Enable **Tone Map** on the camera if needed. Choose Polyx for a pixel grid. Replace references to retired C# enum members in game scripts.
+Older Realistic, Anime, Painted and Retro settings load as Standard 3D. Existing material assignments stay intact. For a look previously supplied by the preset, choose **Lightsteam/PBR**, **Lightsteam/Cel**, **Lightsteam/Flat** or **Lightsteam/VertexLit** on the material. Enable **Tone Map** on the camera if needed. Choose Polyx for a pixel grid. Replace references to retired C# enum members in game scripts.
 
 To try the same assets under different styles, choose **Include editable rendering showcase** in the Project Manager when you create a project. Switch the [camera profile](../API/Camera.md) to compare the main view and the portrait. The sample assets belong to your new project.
 

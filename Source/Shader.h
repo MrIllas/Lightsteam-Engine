@@ -32,11 +32,10 @@ public:
 	static constexpr const char* lit = "Lightsteam/Lit";
 	static constexpr const char* unlit = "Lightsteam/Unlit";
 	static constexpr const char* pbr = "Lightsteam/PBR";
-	static constexpr const char* toon = "Lightsteam/Toon";
+	static constexpr const char* cel = "Lightsteam/Cel";
 	static constexpr const char* flat = "Lightsteam/Flat";
 	static constexpr const char* vertexLit = "Lightsteam/VertexLit";
 	static constexpr const char* matCap = "Lightsteam/MatCap";
-	static constexpr const char* polyx = "Lightsteam/Polyx";
 	static constexpr const char* resolve = "Lightsteam/Resolve";
 	static constexpr const char* shadow = "Lightsteam/Shadow";
 	static constexpr const char* splat = "Lightsteam/TexelSplat";

@@ -15,8 +15,6 @@ struct SkinInstance;
 class ComponentMeshRenderer;
 class MeshRenderer;
 
-class Camera;
-
 struct RenderItem
 {
 	ComponentMeshRenderer* component;
@@ -58,13 +56,8 @@ public:
 class Renderer
 {
 public:
-	Renderer() {};
 	Renderer(float2 size, Camera* camera);
 	~Renderer();
-
-	void Init();
-	void Start();
-	void CleanUp();
 
 	static void DrawStack(std::vector<Camera*> cameras, int width, int height, const RenderScene& scene, bool depth = true);
 	static void RenderFeeds(const std::vector<Camera*>& cameras, const RenderScene& scene,
@@ -88,7 +81,6 @@ public:
 
 public:
 	float2 size = {0, 0};
-	int numOfMeshes = 0;
 
 private:
 	std::vector<size_t> meshes;

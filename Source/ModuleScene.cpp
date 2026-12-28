@@ -13,8 +13,6 @@
 
 #include "GameObject.h"
 #include "MeshImporter.h"
-#include "TextureImporter.h"
-#include "ComponentTexture.h"
 #include "ComponentMeshRenderer.h"
 #include "ComponentTransform.h"
 

@@ -4,13 +4,9 @@
 #include "ComponentTransform.h"
 #include "Material.h"
 
-#include "ImGui/imgui.h"
-#include "ImGui/imgui_impl_sdl3.h"
-
 #include "MeshImporter.h"
 
 #include "ModuleResources.h"
-#include "ResourceModel.h"
 #include "ResourceMesh.h"
 #include "ResourceMaterial.h"
 #include "LSUUID.h"
@@ -19,10 +15,7 @@
 ComponentMeshRenderer::ComponentMeshRenderer(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CO_TYPE::MESH_RENDERER;
-
-
 	normals = Debug_Normals::OFF;
-	SetNormalsString();
 	normalsMagnitude = 0.25f;
 }
 
@@ -31,16 +24,6 @@ ComponentMeshRenderer::~ComponentMeshRenderer()
 	ReleaseLods();
 	if (resource != nullptr)
 	{
-		/*if (!mesh->uuid.empty() && !mesh->modelUuid.empty())
-		{*/
-		// ResourceModel* resource = nullptr;
-
-		// Needs to check if contains the resource since Resources are created after imporing the Model to the project.
-		/*if(ResourceProperties::Instance()->resources.count(mesh->modelUuid))
-			resource = (ResourceModel*) ResourceProperties::Instance()->resources[mesh->modelUuid];*/
-
-		// if(resource != nullptr) resource->meshRendererMap->at(mesh->uuid)->DecreaseRC();
-		//}
 		resource->DecreaseRC();
 	}
 }
@@ -64,77 +47,6 @@ bool ComponentMeshRenderer::Bounds(float4x4& pose, AABB& box, const float4x4* su
 	if (!local.IsFinite()) return false;
 	box = MathGeoLibUtilities::AffineBounds(local, pose.Transposed());
 	return box.IsFinite();
-}
-
-void ComponentMeshRenderer::UpdateGUI()
-{
-	ImGui::NewLine();
-
-	if (ImGui::BeginCombo("Normals", normalsString.c_str()))
-	{
-		if (ImGui::Selectable("NONE")) normals = Debug_Normals::OFF;
-		if (ImGui::Selectable("VERTEX")) normals = Debug_Normals::VERTEX;
-		if (ImGui::Selectable("FACE")) normals = Debug_Normals::FACE;
-		if (ImGui::Selectable("BOTH")) normals = Debug_Normals::BOTH;
-		SetNormalsString();
-
-		ImGui::EndCombo();
-	}
-
-	ImGui::NewLine();
-
-	MeshDrop();
-
-	if (resource == nullptr)
-	{
-		if (missingMesh.empty()) ImGui::Text("No mesh loaded!");
-		else
-		{
-			ImGui::TextWrapped("Missing Mesh: %s", missingMesh.c_str());
-			if (ImGui::SmallButton("Clear missing mesh"))
-			{
-				missingMesh.clear();
-				missingModel.clear();
-			}
-		}
-	}
-	else
-	{
-		// Vertex
-		std::string txt = "Vertices: ";
-		txt += std::to_string(resource->meshRenderer->mesh.vertices.size());
-		ImGui::Text(txt.c_str());
-
-		// Indices
-		txt = "Indices: ";
-		txt += std::to_string(resource->meshRenderer->mesh.indices.size());
-		ImGui::Text(txt.c_str());
-
-		// Faces
-		txt = "Faces: ";
-		txt += std::to_string(resource->meshRenderer->mesh.numFaces);
-		ImGui::Text(txt.c_str());
-	}
-}
-
-void ComponentMeshRenderer::MeshDrop()
-{
-	std::string buttonValue = "Drop mesh";
-	ImGui::Button(buttonValue.c_str(), {100, 100});
-
-	if (ImGui::BeginDragDropTarget())
-	{
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("MeshCFF"))
-		{
-			const auto* id = static_cast<const char*>(payload->Data);
-			auto* resources = ResourceProperties::Instance();
-			if (resources->Find<ResourceMesh>(id))
-			{
-				AssignMesh(id);
-			}
-		}
-		ImGui::EndDragDropTarget();
-	}
 }
 
 std::shared_ptr<Material> ComponentMeshRenderer::GetSharedMaterial()
@@ -398,16 +310,4 @@ void ComponentMeshRenderer::SetNormals(Debug_Normals mode, float magnitude)
 {
 	normals = mode;
 	normalsMagnitude = magnitude;
-	SetNormalsString();
-}
-
-void ComponentMeshRenderer::SetNormalsString()
-{
-	switch (normals)
-	{
-		case Debug_Normals::OFF: normalsString = "NONE"; break;
-		case Debug_Normals::VERTEX: normalsString = "VERTEX"; break;
-		case Debug_Normals::FACE: normalsString = "FACE"; break;
-		case Debug_Normals::BOTH: normalsString = "BOTH"; break;
-	}
 }

@@ -1,5 +1,5 @@
 #include "MeshRenderer.h"
-#include "TextureImporter.h"
+#include <stdexcept>
 
 #include "MeshImporter.h"
 
@@ -143,12 +143,6 @@ void MeshRenderer::CreateBoundingBox()
 	// Buffer
 	Graphics::Destroy(bounds);
 	bounds = UploadLines(bBox);
-}
-
-void MeshRenderer::CreateRay(float3 a, float3 b)
-{
-	Graphics::Destroy(bounds);
-	bounds = UploadLines({a, b});
 }
 
 void MeshRenderer::CleanNormals()

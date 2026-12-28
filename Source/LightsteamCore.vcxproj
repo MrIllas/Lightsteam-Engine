@@ -185,7 +185,6 @@
     <ClCompile Include="TextureLease.cpp" />
     <ClCompile Include="ShaderValue.cpp" />
     <ClCompile Include="ShaderGlobals.cpp" />
-    <ClCompile Include="Color.cpp" />
     <ClCompile Include="External\ImGui\imgui.cpp" />
     <ClCompile Include="External\ImGui\imgui_draw.cpp" />
     <ClCompile Include="External\ImGui\imgui_impl_sdl3.cpp" />
@@ -237,7 +236,6 @@
     <ClCompile Include="ModuleScene.cpp" />
     <ClCompile Include="NativeWindow\ModuleNativeWindow.cpp" />
     <ClCompile Include="NativeWindow\NativeWindowProperties.cpp" />
-    <ClCompile Include="Mesh.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="CameraRendering.cpp" />
     <ClCompile Include="Resource.cpp" />
@@ -332,7 +330,6 @@
     <ClInclude Include="ShaderValue.h" />
     <ClInclude Include="ShaderGlobals.h" />
     <ClInclude Include="MeshImporter.h" />
-    <ClInclude Include="Color.h" />
     <ClInclude Include="External\ImGui\imconfig.h" />
     <ClInclude Include="External\ImGui\imgui.h" />
     <ClInclude Include="External\ImGui\imgui_impl_sdl3.h" />
@@ -417,7 +414,6 @@
     <ClInclude Include="NativeWindow\ModuleNativeWindow.h" />
     <ClInclude Include="NativeWindow\NativeWindowProperties.h" />
     <ClInclude Include="Point.h" />
-    <ClInclude Include="Mesh.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ResourceMaterial.h" />

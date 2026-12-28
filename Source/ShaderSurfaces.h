@@ -165,7 +165,7 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 }
 )hlsl";
 
-	inline const std::string toon = R"(Shader "Lightsteam/Toon"
+	inline const std::string cel = R"(Shader "Lightsteam/Cel"
 {
 	Properties
 	{
@@ -189,46 +189,6 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		float4 base = albedo.Sample(sampler_albedo, input.uv) * LS_InstanceColor(color) * input.color;
 		clip(base.a - cutoff);
 		return float4(ShadeBands(context, base.rgb, bands, rim, highlight), base.a);
-	}
-	ENDHLSL
-}
-)";
-
-	inline const std::string polyx = R"(Shader "Lightsteam/Polyx"
-{
-	Properties
-	{
-		color ("Color", Color) = (1, 1, 1, 1)
-		albedo ("Albedo", 2D) = "white"
-		bands ("Light bands", Range(2, 12)) = 3
-		ramp ("Light ramp", 2D) = "white"
-		[Toggle] useRamp ("Use light ramp", Float) = 0
-		rim ("Rim", Range(0, 1)) = 0.12
-		emission ("Emission", Color) = (0, 0, 0, 1)
-		cutoff ("Alpha cutoff", Range(0, 1)) = 0
-	}
-
-	HLSLPROGRAM
-	#pragma surface Shade
-	#include "Lightsteam.hlsl"
-	float4 color, emission;
-	float bands, useRamp, rim, cutoff;
-	Texture2D albedo, ramp;
-	SamplerState sampler_albedo, sampler_ramp;
-	float4 Shade(SurfaceInput input, LightingContext context)
-	{
-		float4 base = albedo.Sample(sampler_albedo, input.uv) * LS_InstanceColor(color) * input.color;
-		clip(base.a - cutoff);
-		float3 lighting = GetIndirectDiffuse(context);
-		for (int i = 0; i < GetLightCount(context); i++)
-		{
-			LightSample light = GetLight(i, context);
-			float nl = saturate(dot(context.normalWS, light.direction));
-			float3 shade = useRamp > 0.5 ? SampleLightRamp(ramp, sampler_ramp, nl) : SampleLightRamp(nl, bands).xxx;
-			lighting += shade * light.color;
-		}
-		lighting += rim * step(0.5, RimFactor(context, 3));
-		return float4(base.rgb * lighting + emission.rgb, base.a);
 	}
 	ENDHLSL
 }

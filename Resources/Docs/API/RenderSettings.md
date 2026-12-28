@@ -17,7 +17,7 @@ RenderSettings.AmbientLight = new Color(0.15f, 0.18f, 0.25f);
 
 `static Color AmbientLight { get; set; }`
 
-Light that reaches every surface from all directions. Use channels from 0 to 1. Alpha is ignored. Lightsteam/Unlit ignores it. Custom shaders read the linear value with `GetAmbientLight()`. Stop restores the saved value. New scenes use (0.35, 0.37, 0.42).
+The scene's ambient color. Lit uses it directly. PBR uses it when the sky provides no diffuse lighting. Unlit ignores it. Custom shaders can read the linear value with `GetAmbientLight()`. Use channels from 0 to 1. Alpha is ignored. Stop restores the saved value. New scenes use (0.35, 0.37, 0.42).
 
 ## See also
 

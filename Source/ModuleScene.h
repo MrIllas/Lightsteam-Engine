@@ -9,7 +9,6 @@
 
 class GameObject;
 class ComponentCamera;
-class MeshRenderer;
 struct CameraProperties;
 
 struct SceneDocument

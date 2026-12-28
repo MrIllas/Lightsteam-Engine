@@ -3,17 +3,6 @@
 
 struct TextureData;
 
-enum class TEXTURE_FORMAT
-{
-	COLOR_INDEX,
-	RGB,
-	RGBA,
-	BGR,
-	BGRA,
-	LUMINANCE,
-	UNKNOWN
-};
-
 class ResourceTexture : public Resource
 {
 public:

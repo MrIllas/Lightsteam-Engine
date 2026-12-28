@@ -59,7 +59,7 @@ if (renderer?.SharedMaterial?.HasProperty("color") == true)
 
 `RenderProfile Profile { get; set; }`
 
-Defaults to `RenderProfile.Inherit`. A shader that calls `GetSurfaceStyle()` reads the [camera profile](Camera.md#profile) unless you override it here. The built-in Lit and PBR shaders keep their lighting in both modes. Choose Toon, Flat or a custom shader on the [material](../Assets/Materials.md) to change the look. This override leaves the camera’s grid, post-processing and texel splatting unchanged.
+Defaults to `RenderProfile.Inherit`. A shader that calls `GetSurfaceStyle()` reads the [camera profile](Camera.md#profile) unless you override it here. The built-in Lit and PBR shaders keep their lighting in both modes. Choose Cel, Flat or a custom shader on the [material](../Assets/Materials.md) to change the look. This override leaves the camera’s grid, post-processing and texel splatting unchanged.
 
 ## CastShadows
 

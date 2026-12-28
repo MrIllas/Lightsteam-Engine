@@ -17,8 +17,6 @@
 #include "ResourceMesh.h"
 
 #include "FrameBuffer.h"
-#include "ModuleCamera3D.h"
-#include "ModuleRenderer3D.h"
 
 #include <algorithm>
 #include <functional>
@@ -33,18 +31,6 @@ Renderer::Renderer(float2 size, Camera* camera)
 Renderer::~Renderer()
 {
 	if (frameBuffer != nullptr) RELEASE(frameBuffer);
-}
-
-void Renderer::Init()
-{
-}
-
-void Renderer::Start()
-{
-}
-
-void Renderer::CleanUp()
-{
 }
 
 void Renderer::Resize(float2 size)
@@ -274,8 +260,8 @@ static bool InstanceProperties(const RenderItem& item, const Material& material,
 	auto color = std::get_if<float4>(&values.begin()->second);
 	if (!color || color->w < 0) return false;
 	const auto& id = material.ShaderId();
-	if (id != Shader::lit && id != Shader::unlit && id != Shader::pbr && id != Shader::toon &&
-		id != Shader::polyx && id != Shader::flat && id != Shader::vertexLit && id != Shader::matCap) return false;
+	if (id != Shader::lit && id != Shader::unlit && id != Shader::pbr && id != Shader::cel &&
+		id != Shader::flat && id != Shader::vertexLit && id != Shader::matCap) return false;
 	auto linear = ShaderValues::ToLinear(*color);
 	memcpy(data.tint, linear.ptr(), sizeof data.tint);
 	return true;
@@ -470,7 +456,6 @@ void Renderer::Render(bool game, bool valid, const RenderScene& source, ModuleUI
 	RenderTrace::Scope timing{game ? "game" : "scene"};
 	meshes.clear();
 	cleanMeshes.clear();
-	numOfMeshes = 0;
 	if (!Graphics::Recording())
 	{
 		Gizmos::Detail::ClearGeometry(game);
@@ -486,7 +471,6 @@ void Renderer::Render(bool game, bool valid, const RenderScene& source, ModuleUI
 	const auto& scene = hasLods ? adjusted : source;
 	const auto& items = scene.items;
 	if (valid) Cull(*owner, items, meshes);
-	numOfMeshes = int(meshes.size());
 	if (RenderTrace::enabled && valid)
 	{
 		RenderTrace::counts.candidates += unsigned(items.size());

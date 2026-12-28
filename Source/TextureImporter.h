@@ -15,16 +15,11 @@ struct Texture
 	std::string resUuid;
 	std::string path;
 	uint w = 0, h = 0;
-	int count = -1;
 };
 
 struct TextureData
 {
-	TextureData()
-	{
-	}
 	Texture texture;
-	BYTE* data = nullptr;
 };
 
 class ResourceTexture;

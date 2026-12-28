@@ -10,12 +10,9 @@ public:
 	ComponentCamera(GameObject* owner, std::string uuid);
 	~ComponentCamera() override;
 
-	void Init() override;
 	void Update() override;
 	void SyncTransform();
 	void ApplyIsometricPreset();
-
-	void UpdateGUI() override;
 
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
@@ -31,5 +28,4 @@ public:
 
 private:
 	CameraProperties* camInstance = nullptr;
-	int numOfMeshes;
 };

@@ -7,6 +7,7 @@
 #include "ShaderGlobals.h"
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
+#include "TextureImporter.h"
 #include "TextureLease.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include <type_traits>

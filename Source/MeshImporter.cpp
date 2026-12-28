@@ -24,6 +24,7 @@
 
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
+#include "TextureImporter.h"
 #include "Tools/DevILUtilities.h"
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
@@ -387,7 +388,7 @@ void MeshImporter::ImportToProject(ResourceModel* resource)
 	parent.reset();
 
 	// Unloads anything that has been loaded for Project import reasons.
-	resource->CleanMeshRendererMap();
+	resource->CleanMeshInstances();
 }
 
 void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource)
@@ -430,7 +431,7 @@ void MeshImporter::SaveAnimated(Animation::Model& model, ResourceModel* resource
 	resource->SetProjectFile(path);
 	resource->ReleaseRig();
 	root.reset();
-	resource->CleanMeshRendererMap();
+	resource->CleanMeshInstances();
 }
 
 GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent, ResourceModel* resource)
@@ -491,13 +492,9 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 			mesh = GenerateMesh(aimesh);
 
 			SaveMesh(mesh, aux);
-			mesh.path = aux;
 
 			MeshRenderer* meshRenderer = new MeshRenderer(mesh);
-			// meshGo->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMesh(meshRenderer);
-
 			meshRenderer->uuid = uuid;
-
 
 			// Store mesh in ModelResource
 			if (resource != nullptr)
@@ -515,11 +512,6 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 
 				// Add Mesh to resources
 				ResourceProperties::Instance()->resources[resMesh->GetUUID()] = resMesh;
-				/*SubMeshResource* subRes = new SubMeshResource();
-				subRes->projectPath = aux;
-				subRes->referenceCount++;
-				subRes->meshRenderer = meshRenderer;
-				resource->meshRendererMap->emplace(uuid, subRes);*/
 			}
 			else
 			{
@@ -706,7 +698,6 @@ void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFold
 Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin)
 {
 	Meshe newMesh = Meshe();
-	// newMesh.InitMesh();
 
 	bool hasTex = mesh->HasTextureCoords(0);
 

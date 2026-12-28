@@ -2,6 +2,8 @@
 
 **Implementation in progress** · [Tested features, benchmarks and remaining work](RenderingValidation.md)
 
+For the next Standard 3D milestones, see the [graphics quality roadmap](Standard3DGraphicsRoadmap.md).
+
 This roadmap starts from `Lightsteam-Polyx` at `5187fa4` and supersedes the standalone Polyx
 proposal. Use [Rendering internals](Vulkan.md) and the [shader manual](../Resources/Docs/Assets/Shaders.md)
 for the available interfaces. The milestones below include planned features and release criteria.
@@ -49,7 +51,7 @@ regression checks together. Verify the same scene in the editor and a player at 
 | 3 | Native orthographic Polyx alongside Standard | 1 for the first demonstration, 2 for extended surfaces | Pass the two-view rig test, pan, zoom, picking and HUD checks. Add depth, normals and IDs as needed to demonstrate cel bands, selective ink and two fading walls. |
 | 4 | Forward+, PBR, HDR and environment lighting | 1 and relevant parts of 2 | Compare 33+ lights with an all-light reference, including transparent objects and overflow. Show mapped PBR, HDR with manual exposure and tone mapping, image-based lighting and local reflections. |
 | 5 | Dynamic shadows and core post-processing | 1–2 for first shadow, 4 for lighting integration and HDR post | Prove a directional shadow first. Test cascades, spots, points and cutouts with clustered and fallback light lists. Verify bloom, grading, automatic exposure, FXAA and MSAA with sharp UI. |
-| 6 | Stylized families, custom passes and material authoring | 2 for surfaces, 4–5 for integrated examples | Add Toon, Flat, VertexLit and MatCap independently. Author water, outlines, a compute texture and a full-screen effect using only project files and the library. |
+| 6 | Stylized families, custom passes and material authoring | 2 for surfaces, 4–5 for integrated examples | Add Cel, Flat, VertexLit and MatCap independently. Author water, outlines, a compute texture and a full-screen effect using only project files and the library. |
 | 7 | Scene scale and streaming | 1–2 | Measure instancing with unique overrides, mesh LOD, occlusion, mip residency and pipeline warm-up independently. |
 | 8 | Polyx texel splatting in both projections | 1, capture data from 2 and instanced draws from 7 | Compare a single static probe with low-resolution rasterization first. Justify each additional capture, verify motion and disocclusion, then repeat with 4–5 enabled. |
 | 9 | Baked GI, advanced surfaces and effects | Per feature below | Verify baked bounce and moving receivers for GI. Assess each material or effect independently with its fallback and cost. |
@@ -106,7 +108,7 @@ and probe updates. Keep palette choices, ink rules and logical pixel size under 
 | Standard 3D | Full-resolution output by default, with optional MSAA, tone mapping and post effects |
 | Polyx | Texel splatting defaults to on in both projections. Orthographic views keep their grid, smooth or stepped pan and point sampling. Perspective views use a low-resolution grid when splatting is off. |
 
-Use material shaders for art direction. A single view can mix Lit, PBR, Toon, Flat, VertexLit,
+Use material shaders for art direction. A single view can mix Lit, PBR, Cel, Flat, VertexLit,
 MatCap, Unlit and custom shaders. Inherit uses the project, profile asset or camera choice.
 Switching sampling modes preserves material lighting. The renderer override is available
 to shaders that explicitly read `GetSurfaceStyle()`. Keep color reduction off by default.
@@ -359,7 +361,7 @@ these models without switching the entire camera's lighting equation.
 | --- | --- |
 | `Lightsteam/Lit`, `Lightsteam/Unlit` | Preserve existing defaults, property names, specular and smoothness interpretation and unlit colors. Offer explicit conversion with a preview. |
 | `Lightsteam/PBR` | Metallic/roughness with base color, tangent normal, occlusion, emission and alpha. Use a GGX specular distribution, visibility term and Fresnel with energy-conserving diffuse. Apply occlusion to indirect light. |
-| `Lightsteam/Toon` and `Lightsteam/Polyx` material shaders | Shared bands, ramps, controlled highlights, rim, shadow thresholds and ink settings. Support constant and mapped inputs. |
+| `Lightsteam/Cel` material shader | Discrete light bands, highlights, rim lighting and alpha cutoff in either camera mode. |
 | `Lightsteam/Flat`, `Lightsteam/VertexLit`, `Lightsteam/MatCap` | Face normals, per-vertex lighting or a view-oriented material capture texture. Let artists choose the cost and look per surface. |
 | Custom HLSL | Author a surface that reuses lighting, or supply explicit vertex, fragment, full-screen and compute passes. Keep unlit and hand-painted work free of forced lighting. |
 
@@ -438,7 +440,7 @@ no lights, scene copies or Polyx targets. Validate required inputs per pass and 
 stage or resource use at the calling file and line.
 
 Ship searchable signatures, coordinate spaces, defaults and small editable examples in the shader
-manual and Code Editor. Start with Unlit and custom lighting, then add PBR, Toon, Polyx, full-screen
+manual and Code Editor. Start with Unlit and custom lighting, then add PBR, Cel, full-screen
 and compute templates. Compile these examples with the built-ins. Test zero lights, a point light
 with no sun, a masked sun, spot falloff, shadow toggles, 33+ lights, transparent draws, split views
 and both projections. Compare a custom diffuse loop with the convenience result and verify that
@@ -559,7 +561,7 @@ layer masks, range, cone and shadow references. Filter by camera and light layer
    A depth prepass can prune opaque work. Keep conservative lists for transparent objects, empty
    depth tiles and geometry outside the opaque range.
 3. Evaluate each relevant light once per shaded sample and share its attenuation and visibility
-   between diffuse and specular terms. Let PBR, Toon and Polyx choose their own response.
+   between diffuse and specular terms. Let PBR and Cel choose their own response.
    Implement a compatible list lookup for vertex-lit draws or a conservative per-object list.
 4. Count overflow explicitly. Grow capacity within a budget and evaluate a complete conservative
    list for overflowing clusters where possible. If a hardware limit forces light selection, make
@@ -711,8 +713,8 @@ view, including isolated previews.
 - **Texel Splatting** defaults to on for both projections. Keep the saved per-camera toggle,
   face resolution and grid spacing in world units. Show probe status alongside grid diagnostics.
   Keep the experimental label until the moving-camera tests pass.
-- **Mesh Renderer** chooses the inherited surface, a Polyx material override or conventional
-  drawing. A render-only snap group can designate a shared pivot for a moving hierarchy. Optional
+- **Mesh Renderer** chooses a material independently of the camera mode and controls
+  snapping. A render-only snap group can designate a shared pivot for a moving hierarchy. Optional
   yaw steps can use 45 degrees. Offer an isometric camera preset. Gameplay camera components
   or scripts own focus, follow, orbit and free pan. The renderer consumes the resulting pose.
 

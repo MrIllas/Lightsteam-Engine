@@ -9,8 +9,6 @@
 
 #include <typeinfo>
 
-class ComponentMeshRenderer;
-
 class GameObject
 {
 public:

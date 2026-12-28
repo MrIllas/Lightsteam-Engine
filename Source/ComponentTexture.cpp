@@ -39,11 +39,6 @@ void ComponentTexture::Init()
 	checkersTexture = TextureImporter::checkers;
 }
 
-void ComponentTexture::Update()
-{
-	if (!active) return;
-}
-
 void ComponentTexture::UpdateGUI()
 {
 	ImGui::NewLine();
@@ -103,34 +98,6 @@ void ComponentTexture::TextureDrop()
 		}
 		ImGui::EndDragDropTarget();
 	}
-}
-
-void ComponentTexture::SetTexture(Texture texture)
-{
-	this->texture = texture;
-}
-
-void ComponentTexture::SetTexture(unsigned int id, std::string path)
-{
-	this->texture.id = id;
-	this->texture.path = path;
-}
-
-void ComponentTexture::SetTextureUuid(std::string uuid)
-{
-	this->texture.resUuid = uuid;
-}
-
-Texture ComponentTexture::GetTexture()
-{
-	if (!Graphics::IsTexture(this->texture.id))
-	{
-		return checkersTexture;
-	}
-
-	if (isCheckers) return this->checkersTexture;
-	else if (this->texture.w == 0 && this->texture.h == 0) return this->checkersTexture;
-	else return this->texture;
 }
 
 #pragma region Save/Load

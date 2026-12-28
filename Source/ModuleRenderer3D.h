@@ -8,8 +8,6 @@
 
 #include <SDL3/SDL.h>
 
-class Renderer;
-
 struct RenderProperties
 {
 public:
@@ -27,7 +25,6 @@ private:
 
 struct NativeWindowProperties;
 struct CameraProperties;
-struct SceneProperties;
 
 class ModuleRenderer3D : public Module
 {
@@ -47,18 +44,12 @@ public:
 	void OnResize(int width, int height);
 	std::function<void()> afterPresent;
 
-public:
-	float3x3 normalMatrix;
-	float4x4 modelMatrix, viewMatrix;
-	// ProjectionMatrix;
-
 private:
 	RenderScene scene;
 	Graphics::Frame frame;
 	RenderProperties* rProps = nullptr;
 	NativeWindowProperties* nativeWindowProps = nullptr;
 	CameraProperties* cProps = nullptr;
-	SceneProperties* sProps = nullptr;
 };
 
 #endif // !__MODULERENDERER3D_H__

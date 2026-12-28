@@ -284,9 +284,6 @@
     <ClCompile Include="Material.cpp">
       <Filter>Source\Core\Render\Materials</Filter>
     </ClCompile>
-    <ClCompile Include="Color.cpp">
-      <Filter>Source\Tools</Filter>
-    </ClCompile>
     <ClCompile Include="External\ImGui\imgui.cpp">
       <Filter>External\ImGui</Filter>
     </ClCompile>
@@ -436,9 +433,6 @@
     </ClCompile>
     <ClCompile Include="NativeWindow\NativeWindowProperties.cpp">
       <Filter>Source\Core\Modules\NativeWindow</Filter>
-    </ClCompile>
-    <ClCompile Include="Mesh.cpp">
-      <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="Renderer.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
@@ -817,9 +811,6 @@
     <ClInclude Include="MeshImporter.h">
       <Filter>Header\Data\Importers</Filter>
     </ClInclude>
-    <ClInclude Include="Color.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
     <ClInclude Include="External\ImGui\imconfig.h">
       <Filter>External\ImGui</Filter>
     </ClInclude>
@@ -1070,9 +1061,6 @@
       <Filter>Header\Core\Modules\NativeWindow</Filter>
     </ClInclude>
     <ClInclude Include="Point.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
-    <ClInclude Include="Mesh.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="Renderer.h">

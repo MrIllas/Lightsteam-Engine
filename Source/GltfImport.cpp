@@ -1,5 +1,6 @@
 #include "AnimationImport.h"
 #include "GameConfig.h"
+#include "Globals.h"
 #include "ProjectCatalog.h"
 #include <algorithm>
 #include <charconv>

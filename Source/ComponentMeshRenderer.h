@@ -40,8 +40,6 @@ public:
 	Graphics::Handle Edges(SkinInstance* visualPose = nullptr);
 	bool Bounds(float4x4& pose, AABB& box, const float4x4* supplied = nullptr) const;
 
-	void UpdateGUI() override;
-
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 
@@ -79,8 +77,6 @@ private:
 	void ReleaseLods();
 	ComponentAnimator* ResolveSkin(ComponentAnimator* previous);
 	void UpdateSkin(const ComponentAnimator& animator);
-	void SetNormalsString();
-	void MeshDrop();
 
 private:
 	std::shared_ptr<SkinInstance> skin;
@@ -94,7 +90,6 @@ private:
 	// The material did not come from an asset, or it is a private copy.
 	bool runtimeMaterial = false, ownsMaterial = false;
 	Debug_Normals normals;
-	std::string normalsString;
 
 	float normalsMagnitude;
 };

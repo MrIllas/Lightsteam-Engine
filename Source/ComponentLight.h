@@ -35,8 +35,6 @@ class ComponentLight : public Component
 public:
 	ComponentLight(GameObject* owner, std::string uuid);
 
-	void UpdateGUI() override;
-
 	nlohmann::ordered_json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 

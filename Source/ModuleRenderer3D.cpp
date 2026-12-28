@@ -191,7 +191,6 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 				Gizmos::Render(true);
 				for (auto* c : cProps->gameCameras)
 					if (c->token == cProps->boundToken) c->camera.stats = main.stats;
-				renderer->numOfMeshes = main.stats.visible;
 			}
 			else Gizmos::Detail::ClearGeometry(true);
 			app->ui->Draw(width, height, cProps->gameView);

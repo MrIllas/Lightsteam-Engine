@@ -630,7 +630,7 @@ namespace Inspector
 						if (part.type == MESH_RENDERER)
 							ImGui::SetItemTooltip("Override the value read by shaders that use GetSurfaceStyle(). The camera controls the grid and splatting.");
 						else
-							ImGui::SetItemTooltip("Polyx controls snapping and texel splatting. Choose Toon, Flat, PBR or custom shaders on materials in either mode.");
+							ImGui::SetItemTooltip("Polyx controls snapping and texel splatting. Choose Cel, Flat, PBR or custom shaders on materials in either mode.");
 					}
 					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this asset for the inherited profile and post effects. A specific Render Profile overrides its Standard 3D or Polyx setting.");
 					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");

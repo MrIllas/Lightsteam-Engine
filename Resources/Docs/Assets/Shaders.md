@@ -206,11 +206,12 @@ Select one of these shaders directly on a material, or choose its template in **
 | `Lightsteam/Lit` | The default material. Adjust `color`, `albedo`, `specular`, `smoothness` and `emission`. |
 | `Lightsteam/Unlit` | Show `color` and `albedo` without light response. |
 | `Lightsteam/PBR` | Metal and rough surfaces with normal, occlusion and emission maps. |
-| `Lightsteam/Toon` | Discrete light bands, highlights and rim light. |
+| `Lightsteam/Cel` | Adjust `bands` from 2 to 12, `highlight` and `rim` for cel shading. Use `cutoff` for alpha clipping. |
 | `Lightsteam/Flat` | A constant normal per triangle. |
 | `Lightsteam/VertexLit` | Diffuse lighting computed at mesh vertices and interpolated across triangles. This uses the compatibility light list. |
 | `Lightsteam/MatCap` | Sample a material capture texture according to the view-space normal. |
-| `Lightsteam/Polyx` | Banded lighting or a custom horizontal light ramp. Configure the pixel grid on the camera separately. |
+
+Older Toon and Polyx materials load as Cel. Cel ignores the former Polyx shader’s custom ramp and emission settings. Use `Shader.Find("Lightsteam/Cel")` in scripts.
 
 Lit and PBR keep the same lighting in both camera modes. PBR multiplies the blue channel of `metallicRoughness` by `metallic` and the green channel by `roughness`. It uses `occlusionMap` red for ambient occlusion, `normalMap` for tangent-space normals and `emissionMap` times `emission` for self-illumination. Use linear data for the first three maps. Each map can select UV1, scale its UVs, rotate them in radians and add an offset, in that order. `cutoff` rejects fragments with lower alpha.
 

@@ -952,11 +952,10 @@ void WindowLibrary::PopUpFileName()
 		{"Unlit surface", InEngineShaders::unlit},
 		{"Lit", InEngineShaders::lit},
 		{"PBR", InEngineShaders::pbr},
-		{"Toon", InEngineShaders::toon},
+		{"Cel", InEngineShaders::cel},
 		{"Flat", InEngineShaders::flat},
 		{"Vertex Lit", InEngineShaders::vertexLit},
-		{"MatCap", InEngineShaders::matCap},
-		{"Polyx", InEngineShaders::polyx}
+		{"MatCap", InEngineShaders::matCap}
 	};
 	if (newFileData.openPopup)
 	{

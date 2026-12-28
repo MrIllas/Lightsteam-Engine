@@ -1,8 +1,5 @@
 #pragma once
 
-#include "TextureImporter.h"
-
-// #include "Mesh.h"
 #include "Graphics.h"
 
 #include "MathGeoLib/include/Math/float2.h"
@@ -11,6 +8,7 @@
 #include "MathGeoLib/include/Math/float4x4.h"
 #include "MathGeoLib/include/Geometry/AABB.h"
 
+#include <string>
 #include <vector>
 
 typedef unsigned int uint;
@@ -41,13 +39,9 @@ struct Meshe
 {
 	std::vector<Vertex> vertices;
 	std::vector<unsigned int> indices;
-	std::vector<Texture> textures;
 	uint numFaces = 0;
 	AABB localAABB;
-	std::string path;
 };
-
-struct TextureData;
 
 class MeshRenderer
 {
@@ -63,7 +57,6 @@ public:
 
 	void CreateNormals(float magnitude = 0.25f);
 	void CreateBoundingBox();
-	void CreateRay(float3 a, float3 b);
 	void CleanNormals();
 
 public:

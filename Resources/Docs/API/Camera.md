@@ -175,7 +175,7 @@ fallback skips outlines when Polyx wall fade is active to avoid tracing the cuto
 
 Both rendering modes keep full color at 0, the default. Choose 2 through 256 levels per
 channel to reduce colors after grading. For the previous Polyx color reduction set
-`camera.ColorLevels = 16`. To add bands to lighting, choose a [Toon or Polyx material](../Assets/Shaders.md).
+`camera.ColorLevels = 16`. To add bands to lighting, choose a [Cel material](../Assets/Shaders.md).
 A nonempty palette takes precedence over Color Levels.
 
 ## Palette

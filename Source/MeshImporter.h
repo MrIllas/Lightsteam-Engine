@@ -9,10 +9,8 @@ struct aiMesh;
 struct aiMaterial;
 struct aiNode;
 struct aiScene;
-class Mesh;
 class GameObject;
 class ResourceModel;
-class MeshRenderer;
 class ProjectFolder;
 class ResourceMesh;
 
@@ -32,12 +30,10 @@ public:
 	static size_t ReimportMaterials(ResourceModel& resource);
 	static GameObject* ImportFromProject(ResourceModel* resource);
 
-	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
-
 	static Meshe DecodeMesh(std::string_view bytes);
 	static std::string EncodeMesh(const Meshe& mesh);
 	static void Validate(const Meshe& mesh);
-	static Meshe LoadMesh(std::string filePath);
+	static Meshe LoadMesh(const std::string& filePath);
 
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 

@@ -21,7 +21,7 @@ internal static class ShaderData
 	internal static Color Color(JsonNode v) => new((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
 }
 
-[Usage("A project shader or a built-in Lightsteam shader such as Lit, Unlit, PBR, Toon, Flat, MatCap, VertexLit or Polyx. Use the full name, for example Lightsteam/PBR. SetGlobal values reach shaders that use the name without listing it in Properties. They reset when Play ends.")]
+[Usage("A project shader or a built-in Lightsteam shader such as Lit, Unlit, PBR, Cel, Flat, MatCap or VertexLit. Use the full name, for example Lightsteam/PBR. SetGlobal values reach shaders that use the name without listing it in Properties. They reset when Play ends.")]
 public sealed class Shader : Resource
 {
 	internal Shader(string id) : base(id) { }
@@ -271,7 +271,7 @@ public sealed partial class MeshRenderer : Component
 	void Assign(Material material) => gameObject.Write("material", material?.Id ?? "", "shared");
 }
 
-[Usage("Lights every object that uses a lit shader. Shines along the transform's forward axis. A view uses at most 32 lights: directional lights first, then the nearest.")]
+[Usage("Directional and spot lights shine along the transform's forward axis. Surface shaders can use clustered lighting. VertexLit and lighting helpers without a context use up to 32 lights per view, prioritizing directional lights and then nearby lights.")]
 public sealed class Light : Component
 {
 	public bool Shadows { get => gameObject.Read<bool>("light", "shadows"); set => gameObject.Write("light", value, "shadows"); }
@@ -305,7 +305,7 @@ public sealed class Light : Component
 [Usage("Lighting that belongs to the current scene.")]
 public static class RenderSettings
 {
-	[Usage("Light that reaches every surface from all directions.")]
+	[Usage("Scene ambient color. Lit uses it directly. PBR uses it when the sky provides no diffuse lighting.")]
 	public static Color AmbientLight
 	{
 		get { var v = Call("ambient"); return new((float)v[0], (float)v[1], (float)v[2]); }

@@ -16,8 +16,6 @@
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
-#include "ComponentMeshRenderer.h"
-#include "ComponentTexture.h"
 
 
 #pragma region FileSystemProperties

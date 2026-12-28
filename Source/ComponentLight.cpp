@@ -4,8 +4,6 @@
 #include "ShaderValue.h"
 #include "MathGeoLib/include/Math/MathFunc.h"
 
-#include "ImGui/imgui.h"
-
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -123,40 +121,6 @@ bool ComponentLight::Describe(Graphics::LightData& light, const float4x4* pose) 
 		light.spot[1] = -outer * light.spot[0];
 	}
 	return true;
-}
-
-void ComponentLight::UpdateGUI()
-{
-	int selected = int(settings.type);
-	if (ImGui::Combo("Type", &selected, typeNames, IM_ARRAYSIZE(typeNames))) settings.type = LightType(selected);
-	ImGui::ColorEdit3("Color", settings.color.ptr());
-	ImGui::DragFloat("Intensity", &settings.intensity, 0.02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::Checkbox("Cast shadows", &settings.shadows);
-	if (settings.shadows)
-	{
-		auto& shadow = settings.shadow;
-		ImGui::SliderFloat("Shadow strength", &shadow.strength, 0, 1);
-		ImGui::DragFloat("Shadow bias", &shadow.bias, .00001f, 0, .1f, "%.5f", ImGuiSliderFlags_AlwaysClamp);
-		ImGui::DragFloat("Normal bias", &shadow.normalBias, .001f, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-		ImGui::DragFloat("Shadow distance", &shadow.distance, .1f, .1f, 1e6f, "%.1f", ImGuiSliderFlags_AlwaysClamp);
-		int resolution = int(std::log2(shadow.resolution)) - 7;
-		const char* sizes[] = {"128", "256", "512", "1024"};
-		if (ImGui::Combo("Tile size", &resolution, sizes, IM_ARRAYSIZE(sizes))) shadow.resolution = 128 << resolution;
-		ImGui::Checkbox("Filter shadows", &shadow.filtered);
-		ImGui::InputInt("Caster mask", &shadow.mask);
-	}
-	if (settings.type == LightType::Directional)
-	{
-		ImGui::TextWrapped("Shines along the object's forward (Z) axis. Its position has no effect.");
-		return;
-	}
-	ImGui::DragFloat("Range", &settings.range, 0.1f, 0.001f, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-	if (settings.type != LightType::Spot) return;
-	if (ImGui::SliderFloat("Spot angle", &settings.spotAngle, 1, 179, "%.0f deg", ImGuiSliderFlags_AlwaysClamp))
-	{
-		settings.innerSpotAngle = std::min(settings.innerSpotAngle, settings.spotAngle);
-	}
-	ImGui::SliderFloat("Inner angle", &settings.innerSpotAngle, 0, settings.spotAngle, "%.0f deg", ImGuiSliderFlags_AlwaysClamp);
 }
 
 #pragma region Save/Load
