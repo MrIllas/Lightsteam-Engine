@@ -74,6 +74,7 @@ private:
 	int repeats = 2;
 	float millionTokens = 4;
 	float costLimit = 5;
+	bool delegation = true;
 	bool loaded = false;
 	size_t selected = 0; // Harness shown in the results.
 	std::string error, notice;

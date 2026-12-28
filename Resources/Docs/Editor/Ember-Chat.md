@@ -9,7 +9,7 @@
 | Type | To add |
 | --- | --- |
 | `$` | A [skill](Ember-Tasks.md#skills-and-references) |
-| `@` | A skill, file, scene object or page of this manual |
+| `@` | A worker at the start of a message, or a skill, file, scene object or manual page |
 | **+** | A file, a skill or an image request |
 
 Choose a suggestion with the arrow keys and **Tab** or **Enter**. Right-click a mention to remove it. Files and objects are followed by ID, so a mention survives a rename.
@@ -26,6 +26,9 @@ Select text in the chat to copy or quote it. Code blocks have a copy button and 
 - **Docs (N)** below a reply lists the manual pages that Ember used.
 - Point at the numbers below a reply to see the time, model, effort and tokens.
 - The mascot in the toolbar shows what Ember does while the chat is closed. Click it to open the chat.
+- Click a mini Ember or a worker in **Team** to see its assignment and activity. To send
+  instructions, choose **Message** or begin with the worker's name, such as `@Spark`.
+  See [Follow and direct the team](Ember-Team.md#follow-and-direct-the-team).
 
 **Conversation view** in the window menu sets how much you see. **Conversation** shows messages, milestones and problems. **Compact** groups the actions between messages. **Detailed** lists every action.
 
@@ -65,6 +68,9 @@ Ask for a file, such as “Write me a rotation script”, to get it in the Vault
 **Archive conversation** at the top of the chat saves everything and starts a new conversation. Finish or cancel the current task first. Files, usage totals and undo steps stay.
 
 **Ember's Vault > Archives** lets you search and read old conversations or choose **Export Markdown**. You cannot continue them. Ember can look things up in them if you give it access to the Ember Chat window.
+
+Archives and exports include worker assignments, team updates, reports and action results.
+Check the contents before sharing an export.
 
 **Duplicate project** copies the Vault too. Clear **Include Ember's Vault** before you share the copy.
 

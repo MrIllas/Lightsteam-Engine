@@ -74,6 +74,9 @@ namespace Ember
 		size_t progressEnd;
 	};
 
+	struct Team;
+	struct Worker;
+
 	struct Turn
 	{
 		Exchange messages;
@@ -109,6 +112,7 @@ namespace Ember
 		ToolGroups toolGroups;
 		std::set<std::string> excluded;
 		std::vector<Research> research;
+		std::shared_ptr<Team> team; // Owned by the first turn of a delegated task.
 		std::string skillWarning;
 		std::string selectedObject, scenePath;
 		std::string startScene; // Vault copy of the scene before this message.
@@ -145,6 +149,7 @@ namespace Ember
 	struct Conversation
 	{
 		int id = 1;
+		Worker* worker = nullptr; // Non-owning, only for a private worker transcript.
 		std::string title, draft;
 		Mentions mentions;
 		bool addSkill = false;
@@ -171,6 +176,49 @@ namespace Ember
 
 		bool Busy() const { return job || (!turns.empty() && turns.back().plan.Pending() && turns.back().error.empty()); }
 		const char* Label() const { return title.empty() ? "Ember" : title.c_str(); }
+	};
+
+	struct TeamEvent
+	{
+		std::string name, text;
+		size_t turn = 0, step = 0, progressEnd = 0;
+		std::time_t time = 0;
+		bool change = false;
+	};
+
+	struct Worker
+	{
+		static constexpr auto reserved = "Remaining request reserved for Ember.";
+		Conversation chat;
+		std::string name, role, specialty, assignment, criteria;
+		std::string status = "Queued", report, model, waitingFor;
+		std::vector<std::string> changes, depends, messages;
+		int requests = 0;
+		std::chrono::steady_clock::time_point finished;
+		std::shared_ptr<void> slot;
+		std::optional<Profile> profile;
+		std::string connection, pending;
+		FileIds files;
+		Json reads;
+		bool image = false;
+		size_t seen = 0;
+		bool pausedByTeam = false, userStopped = false;
+		std::optional<bool> approval;
+		bool forTask = false, persist = false;
+		bool Active() const;
+	};
+
+	struct Team
+	{
+		std::vector<std::unique_ptr<Worker>> workers;
+		std::vector<TeamEvent> events;
+		std::map<std::string, std::string> owners;
+		std::string board;
+		bool closed = false, implicit = false;
+		Permissions required = 0;
+		size_t cursor = 0, reviewed = 0;
+		Worker* Find(std::string_view name) const;
+		bool Pending() const;
 	};
 
 	class ReferenceCache
@@ -200,6 +248,9 @@ namespace Ember
 		Conversation& Current() { return session; }
 		const Conversation& Current() const { return session; }
 		void Sync();
+		Team* ActiveTeam() const;
+		bool ControlWorker(const std::string& name, const std::string& action, const std::string& message = {});
+		void WorkerApproval(const std::string& name, bool allow, bool forTask = false, bool persist = false);
 		bool ArchiveConversation();
 		std::string workingScene;
 		void RunQueued();
@@ -240,11 +291,32 @@ namespace Ember
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
 		void Recovered(const Request& request);
 		void Advance(Conversation& chat);
+		bool AwaitingApproval(const Step& step) const;
 		bool Authorize(Conversation& chat, Step& step);
 		void Reject(Conversation& chat, Step& step);
 		void InstructionsFor(Request& request, Turn& turn, bool child);
-		void SkillAction(Turn& turn, Step& step);
-		bool Investigate(Conversation& chat, Step& step);
+		void SkillAction(Conversation& chat, Step& step);
+		const Profile* ProfileFor(const Conversation& chat) const;
+		int UsedRequests() const;
+		bool DelegationEnabled() const;
+		void ApproveAction(Conversation& chat, bool allow, bool forTask);
+		void GrantAccess(Conversation& chat, bool persist);
+		void TeamContext(Conversation& chat, Request& request);
+		bool TeamAction(Conversation& chat, Step& step);
+		void ValidateTeamPlan(const Conversation& chat, size_t first) const;
+		void TeamEventFor(const std::string& name, const std::string& text);
+		void StartWorker(Worker& worker);
+		void PollWorkers();
+		void PauseTeam(bool close);
+		void FinishWorker(Worker& worker, const std::string& status, const std::string& report);
+		bool WaitForTeam(Conversation& chat);
+		bool TeamReady(Conversation& chat, Step& step);
+		void ClaimResources(Conversation& chat, const Step& step);
+		void TrackChange(Conversation& chat, const Step& step);
+		void AccountWorker(Conversation& chat, const Operation& job);
+		bool editorUsed = false;
+		int nextWorkerId = 100;
+		int backgroundActor = 0;
 		void AddReferences(Request& request, Conversation& chat);
 		void TaskTurn(Conversation& chat, bool resume);
 		bool CheckTaskScene(Checklist& task);

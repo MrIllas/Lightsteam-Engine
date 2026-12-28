@@ -135,6 +135,7 @@ void ModuleEditor::LoadIcons()
 	load("Windows/window_about.png", {"About"});
 	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
+	load("Ember/tasks.png", {"Ember.Tasks"}, false);
 	load("Ember/information.png", {"Ember.Information"});
 	load("Windows/window_code.png", {"Code Editor"});
 	load("Windows/window_console.png", {"Console"});
@@ -523,7 +524,8 @@ void ModuleEditor::SubMenuBar()
 		if (app->scene->editingPrefab)
 		{
 			ImGui::SetCursorPosY((ImGui::GetWindowHeight() - ImGui::GetFrameHeight()) * .5f);
-			PrefabEditor::Toolbar();
+			PrefabEditor::Toolbar(ember->ToolbarReserve(side));
+			ember->Toolbar(side);
 			ImGui::End();
 			return;
 		}
@@ -601,8 +603,7 @@ void ModuleEditor::SubMenuBar()
 		ImGui::PopStyleVar();
 		ImGui::SameLine();
 		auto status = Authoring::GetProject().Status();
-		ImGui::TextDisabled("C#  %s", status.value("state", "").c_str());
-		ember->Toolbar(side);
+		ember->Toolbar(side, "C#  " + status.value("state", ""));
 
 		ImGui::End();
 	}

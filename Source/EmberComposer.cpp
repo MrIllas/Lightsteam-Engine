@@ -370,6 +370,30 @@ bool EmberComposer::EffortPicker(ModuleAI& ai, float width)
 	return changed;
 }
 
+const Worker* EmberComposer::Recipient(const std::string& draft, const Team* team)
+{
+	if (!team) return nullptr;
+	const auto first = draft.find_first_not_of(" \t\r\n");
+	if (first == draft.npos || draft[first] != '@') return nullptr;
+	const auto end = draft.find_first_of(" \t\r\n,:", first);
+	const auto name = LowerCase(draft.substr(first + 1, end - first - 1));
+	for (const auto& member : team->workers)
+	{
+		if (LowerCase(member->name) == name) return member.get();
+	}
+	return nullptr;
+}
+
+std::string EmberComposer::MessageBody(const std::string& draft)
+{
+	const auto first = draft.find_first_not_of(" \t\r\n");
+	if (first == draft.npos || draft[first] != '@') return draft;
+	const auto end = draft.find_first_of(" \t\r\n,:", first);
+	if (end == draft.npos) return {};
+	const auto body = draft.find_first_not_of(" \t\r\n,:", end);
+	return body == draft.npos ? std::string{} : draft.substr(body);
+}
+
 EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, float height, bool canSend, bool focus, ChatSession* chatSession)
 {
 	auto& draft = chat.draft;
@@ -403,7 +427,9 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	}
 	const bool enter = mentions.Draw("##draft", draft,
 		{ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chatSession);
-	const bool ready = canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
+	const auto* recipient = Recipient(draft, chatSession ? chatSession->ActiveTeam() : nullptr);
+	const bool ready = recipient ? !MessageBody(draft).empty() :
+		canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
 	if (enter && (busy || !ready)) ImGui::SetKeyboardFocusHere(-1);
 	if (draft.empty())
 	{
@@ -422,10 +448,10 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	ImGui::PopStyleColor();
 	const auto button = end - ImVec2(ui.footer + ui.button, ui.footer + ui.button);
 	const float y = button.y + (ui.button - ImGui::GetFrameHeight()) * .5f;
-	const bool steering = busy && (chat.task || (chatSession && !chatSession->workingScene.empty())) && !chat.image;
+	const bool steering = busy && (recipient || ((chat.task || (chatSession && !chatSession->workingScene.empty())) && !chat.image));
 	const float sendWidth = steering && ready ? ui.button + ui.footer : 0;
 	float left = top.x;
-	if (attachButton && chatSession && chatSession->vault.Enabled())
+	if (!recipient && attachButton && chatSession && chatSession->vault.Enabled())
 	{
 		ImGui::SetCursorScreenPos({pos.x + ui.footer, button.y});
 		attachButton(ui.button);
@@ -440,9 +466,18 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	const float fullWidth = ImGui::CalcTextSize(level.c_str()).x + 2.8f * ui.font;
 	const float effortWidth = space >= fullWidth + 5 * ui.font ? fullWidth : ImMin(space * .4f, 1.65f * ui.font);
 	const float pickerWidth = ImMin(space - effortWidth, ImMin(ui.font * 26, ImGui::CalcTextSize(model).x + 1.8f * ui.font));
-	context.Draw(ai, chat, {left, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - effortWidth - ui.footer);
 	bool applying = false;
-	if (pickerWidth > 0)
+	if (recipient)
+	{
+		auto target = "To " + recipient->name;
+		if (!recipient->model.empty()) target += "   " + recipient->model;
+		Label(target, {left, button.y + (ui.button - ui.font) * .5f}, room, ImGuiCol_TextLink);
+	}
+	else
+	{
+		context.Draw(ai, chat, {left, button.y + (ui.button - ui.font * .88f) / 2}, room - pickerWidth - effortWidth - ui.footer);
+	}
+	if (!recipient && pickerWidth > 0)
 	{
 		const float right = button.x - sendWidth - ui.footer;
 		ImGui::PushOverrideID(ImGui::GetCurrentWindow()->ID);

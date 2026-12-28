@@ -1153,6 +1153,11 @@ struct EmberEditor
 		if (op == "vault_inspect" && !result)
 		{
 			const auto* profile = editor.ai->Active();
+			if (!step.workerName.empty())
+			{
+				auto* worker = chat.worker;
+				profile = worker && worker->profile ? &*worker->profile : nullptr;
+			}
 			Require(profile, "Select an Ember model to inspect Vault content.");
 			step.destination = profile->id + " / " + profile->endpoint + " / " + profile->model;
 			step.reviewDetails = GetField(a, "source") + "\n" + profile->name + " / " + profile->model;
@@ -2009,6 +2014,63 @@ struct EmberEditor
 		return path;
 	}
 
+	std::vector<std::string> WorkerResources(const Ember::Step& step) const
+	{
+		std::vector<std::string> keys;
+		const auto& op = step.action;
+		const auto& args = step.args;
+		if (op == "configuration" || op == "project_settings" || op == "scene_lighting") keys.push_back(op);
+		if (op == "place_ember") keys.push_back("Assets/Ember");
+		if (op == "material" && args.contains("path"))
+			keys.push_back(EmberMaterials::FindMaterial(GetField(args, "path")).GetAssetsFile());
+		if (op == "delete_node" || op == "reparent_node" || op == "new_scene" || op == "open_scene")
+		{
+			auto* root = args.contains("node") ? Object(scene.Authored(), GetField(args, "node")) : scene.Authored();
+			auto visit = [&](auto& self, GameObject* node) -> void
+			{
+				if (!node) return;
+				keys.push_back(node->uuid);
+				for (auto* child : node->children) self(self, child);
+			};
+			visit(visit, root);
+			return keys;
+		}
+		if (args.contains("node"))
+		{
+			auto target = GetField(args, "node");
+			if (target.starts_with('$')) return keys; // Created locally by this procedure.
+			auto* node = Object(scene.Authored(), target);
+			auto component = args.value("component", op);
+			if (op == "attach_script") component = "scripts";
+			if (op == "material" || (op == "bind_asset" && component == "shader"))
+			{
+				auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				if (mesh && !mesh->MaterialId().empty())
+					keys.push_back(EmberMaterials::FindMaterial(mesh->MaterialId()).GetAssetsFile());
+			}
+			if (component == "shader") component = "material";
+			if (op == "organize_node" || op == "rename_node" || (op == "set_active" && !args.contains("component"))) component = "hierarchy";
+			keys.push_back(node->uuid + "/" + component);
+		}
+		else if (args.contains("instance"))
+		{
+			auto instance = GetField(args, "instance");
+			for (const auto& row : Scripts::Snapshot(scene.Authored()))
+			{
+				for (const auto& component : row.at("Components"))
+				{
+					if (!component.contains("Entries")) continue;
+					for (const auto& entry : component.at("Entries"))
+					{
+						if (entry.at("instanceId") == instance)
+							keys.push_back(row.at("UUID").get<std::string>() + "/scripts/" + instance);
+					}
+				}
+			}
+		}
+		return keys;
+	}
+
 	void Observe(int actor) const
 	{
 		auto& revisions = editor.perspectives[actor].objects;
@@ -2345,6 +2407,7 @@ void ModuleEditor::ConnectEmber()
 		auto* selected = SceneProperties::Instance()->GetSelectedGO();
 		return selected ? selected->uuid : "";
 	};
+	api.resources = [bridge](const Ember::Step& step) { return bridge.WorkerResources(step); };
 	api.snapshot = [bridge](int actor) { bridge.Observe(actor); };
 	api.prepare = [bridge](int, Ember::Step& step) { return bridge.Prepare(step); };
 	api.scene = [this] { return std::pair{app->scene->generation, app->scene->Path(true)}; };

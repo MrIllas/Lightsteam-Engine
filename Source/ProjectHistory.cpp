@@ -1023,6 +1023,15 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	if (reason.empty()) reason = taskLabel;
 	if (Ember::SensitiveText(reason)) reason = action;
 	details = {{"chat", Ember::SensitiveText(chat.Label()) ? "Private" : chat.Label()}, {"model", chat.turns.back().modelName}, {"reason", reason}, {"taskId", taskId}};
+	if (!step.workerName.empty() && chat.task)
+	{
+		details["worker"] = step.workerName;
+		const auto& team = chat.turns[chat.task->first].team;
+		if (team)
+		{
+			if (auto* worker = team->Find(step.workerName)) details["model"] = worker->model;
+		}
+	}
 }
 
 void ProjectHistory::RollbackProcedure()

@@ -59,6 +59,19 @@ Requests count toward your Claude plan and may use enabled usage credits. Check 
 | Stream responses | Shows text while it arrives |
 | Timeout (seconds) | Longest time for a request, up to 3600. 0 waits until it finishes. |
 
+## Worker profiles
+
+Under **Configuration > Ember > Sub-agents**, choose a saved profile and reasoning effort
+for developers, researchers and reviewers. **Inherit Ember** uses the active profile.
+Each role starts with **Automatic** effort. Check the provider, model and billing method
+before choosing another profile. A cloud worker can receive [project data](Ember-Permissions.md#data-sent-to-providers)
+even when the lead uses a local model.
+
+If you remove a selected profile or change its model or connection, select the profile
+again to confirm the new destination. A worker cannot silently switch to another
+profile. Image requests use [Image Generation](#image-generation). Practice workers use
+the [model being tested](Evolve-Ember.md#delegation-in-practice).
+
 ## Reasoning effort
 
 The lightning button in the chat sets how much the model thinks before it answers. More effort costs more tokens and time.

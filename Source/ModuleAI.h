@@ -2,6 +2,7 @@
 #include "Module.h"
 #include "Ember.h"
 #include "EmberSkills.h"
+#include "EmberCapacity.h"
 #include "EmberWindows.h"
 #include "EmberApprovals.h"
 #include "EmberPricing.h"
@@ -76,6 +77,9 @@ public:
 	bool CleanUp() override;
 
 	Ember::Skills skills;
+	Ember::WorkerCapacity workerCapacity;
+	std::shared_ptr<void> TryWorkerSlot();
+	Ember::Profile WorkerProfile(std::string_view role) const;
 	bool IsEnabled() const { return settings.enabled; }
 	Ember::Permissions GetPermissions() const { return settings.permissions; }
 	std::string SetPermissions(Ember::Permissions value);
@@ -146,6 +150,12 @@ private:
 		Ember::Approvals approvals;
 		Ember::Verbosity verbosity = Ember::Verbosity::Compact;
 	} settings;
+	enum class Pool
+	{
+		Leader,
+		Subagents,
+		Services
+	};
 	struct Worker
 	{
 		const char* action;
@@ -154,6 +164,7 @@ private:
 		Ember::Job job;
 		std::jthread thread;
 		std::string chatGPTAccount;
+		Pool pool;
 	};
 	Ember::PriceCatalog catalog; // Outlives the workers that read it.
 	std::vector<Worker> workers;
@@ -168,6 +179,7 @@ private:
 		const std::string& newKey = {}, bool clearKey = false);
 	void RecordUsage(const Worker& worker);
 	void Finish(const Worker& worker);
+	bool Available(Pool pool) const;
 	Ember::Job Start(Task task, const Ember::Profile* profile, const std::string& newKey,
 		bool clearKey, std::optional<Ember::Request> request);
 };

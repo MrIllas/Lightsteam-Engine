@@ -27,7 +27,9 @@ namespace Ember
 			{
 				if (text.size() > limit) return text + "[more steps]\n";
 				const char* state = step.at("skipped").get<bool>() ? " skipped" : step.at("failed").get<bool>() ? " FAILED" : "";
-				text += "- " + step.at("action").get<std::string>() + state + " " + PracticeExcerpt(Dump(step.at("args")), argumentBytes) +
+				text += "- ";
+				if (step.contains("worker")) text += "[" + step.at("worker").get<std::string>() + "] ";
+				text += step.at("action").get<std::string>() + state + " " + PracticeExcerpt(Dump(step.at("args")), argumentBytes) +
 					"\n  -> " + PracticeExcerpt(step.at("result").get<std::string>(), resultBytes) + "\n";
 			}
 			return text.empty() ? "No editor actions\n" : text;

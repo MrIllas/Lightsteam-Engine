@@ -23,6 +23,7 @@
 #include "LibraryFiles.h"
 #include "ModuleResources.h"
 #include <SDL3/SDL.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <filesystem>
@@ -361,7 +362,13 @@ namespace
 			throw std::runtime_error(std::format("The replay sent {} requests ({} seen).\n", result.requests, seen.chat.size()) + Ember::SaveTrialResult(result).dump(1).substr(0, 4000));
 		}
 		const auto first = seen.chat.front().at("messages").dump();
-		Check(first.contains("heron") && first.contains("Old Statue") && first.contains("11111111-2222"), "The replay lost its history, scene or selection.");
+		if (!first.contains("heron"))
+		{
+			throw std::runtime_error(std::format("The replay lost its history. Messages {} bytes, tools {} bytes.",
+				first.size(), seen.chat.front().at("tools").dump().size()));
+		}
+		Check(first.contains("Old Statue"), "The replay omitted the original scene from the overview.");
+		Check(first.contains("11111111-2222"), "The replay lost the selected node.");
 		Check(first.contains("Empty Node") && first.contains("Spatial Node"), "The tuned harness lost the node rules.");
 		Check(first.contains("Prefer short names.") && first.contains("These rules always apply") && first.contains("Current project overview"), "The tuned harness was not used.");
 		Check(!seen.chat.at(1).at("messages").dump().contains("Current project overview"), "The overview was repeated.");
@@ -827,6 +834,132 @@ namespace
 		return result;
 	}
 
+	void TestWorkerTransport(ModuleAI& ai)
+	{
+		using namespace Ember;
+		std::atomic_bool release = false;
+		ScriptedModel model([&](const Json&)
+		{
+			// Keep every slot occupied until the leader's request has also been submitted.
+			const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+			while (!release && std::chrono::steady_clock::now() < timeout) SDL_Delay(1);
+			return Say("Ready.");
+		});
+		auto profile = *ai.Active();
+		profile.endpoint = model.Endpoint();
+		profile.stream = false;
+		std::vector<Job> jobs;
+		for (int i = 0; i < 17; ++i)
+		{
+			Request request;
+			request.subagent = i < 16;
+			request.number = i + 1;
+			request.input = "Confirm readiness.";
+			jobs.push_back(ai.Generate(std::move(request), profile));
+		}
+		const bool queued = !ai.TryWorkerSlot();
+		release = true;
+		Check(queued, "A new worker was dispatched before a transport slot became available.");
+		const auto timeout = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+		for (auto& job : jobs)
+		{
+			while (!job->Done() && std::chrono::steady_clock::now() < timeout) SDL_Delay(1);
+			Check(job->Done() && job->GetResult().text == "Ready.", "The lead and 16 workers could not run together.");
+		}
+		ai.Update();
+		Check(ai.TryWorkerSlot() != nullptr, "The transport did not release its worker slots.");
+		puts("PASS 16 simultaneous worker requests with a reserved lead request");
+	}
+
+	void TestWorkerSettings(Application& app)
+	{
+		using namespace Ember;
+		Profile unknown;
+		unknown.provider = Provider::LMStudio;
+		unknown.model = "undiscovered";
+		Request full;
+		full.input.assign(3 * CompactionThreshold(unknown), 'x');
+		full.history.push_back({"Keep the coin counter.", "I will."});
+		CompactHistory(full, Conversation{}, unknown);
+		Check(full.history.size() == 1, "The tool descriptions displaced the most recent exchange.");
+		unknown.windowOverrides[unknown.model] = FallbackWindow;
+		CompactHistory(full, Conversation{}, unknown);
+		Check(full.history.empty(), "Compaction ignored the configured model window.");
+
+		const auto folder = app.editor->ai->Preferences() / "WorkerSettingsTest";
+		std::filesystem::create_directories(folder);
+		GameFiles::Write(folder / "skills.json", R"({"concurrency":7,"textOnly":false})");
+		ModuleAI ai(&app, folder);
+		ai.Init();
+		auto& skills = ai.skills;
+		Check(skills.concurrency == 7 && skills.automaticDelegation && skills.showMiniEmbers && skills.taskAnimations &&
+			skills.RoleEnabled("developer") && skills.RoleEnabled("reviewer") && skills.RoleEnabled("researcher"),
+			"Sub-agent defaults or the previous concurrency setting were lost.");
+		skills.concurrency = 0;
+		skills.Save();
+		Skills disabled;
+		disabled.Open(folder, folder / "empty");
+		Check(!disabled.RoleEnabled("developer") && disabled.concurrency == 0, "Zero did not disable delegation.");
+
+		Profile lead;
+		lead.name = "Lead";
+		lead.provider = Provider::LMStudio;
+		lead.endpoint = DefaultEndpoint(lead.provider);
+		lead.model = "lead";
+		Check(ai.Save(lead, {}, false, true).empty() && ai.Enable(true).empty(), "Cannot save test lead.");
+		auto reviewer = lead;
+		reviewer.id.clear();
+		reviewer.name = "Reviewer";
+		reviewer.model = "review";
+		Check(ai.Save(reviewer, {}, false).empty(), "Cannot save test reviewer.");
+		skills.concurrency = 16;
+		skills.reviewer.Select(&reviewer);
+		skills.reviewer.effort = "default";
+		skills.researcher.enabled = false;
+		skills.automaticDelegation = false;
+		skills.showMiniEmbers = false;
+		skills.taskAnimations = false;
+		skills.Save();
+		ModuleAI loaded(&app, folder);
+		loaded.Init();
+		Check(loaded.skills.concurrency == 16 && !loaded.skills.RoleEnabled("researcher") &&
+			!loaded.skills.automaticDelegation && !loaded.skills.showMiniEmbers && !loaded.skills.taskAnimations &&
+			loaded.WorkerProfile("developer").id == lead.id && loaded.WorkerProfile("reviewer").id == reviewer.id &&
+			loaded.WorkerProfile("reviewer").reasoning == "default", "Sub-agent settings did not survive a restart.");
+		Check(!skills.WorkerSettings(true).dump().contains(reviewer.id), "Practice copied a profile override.");
+		loaded.workerCapacity.JoinPractice(ai.workerCapacity.Session());
+		Check(loaded.WorkerProfile("reviewer").id == lead.id, "A practice worker did not use the target model.");
+		reviewer.model = "unexpected";
+		Check(ai.Save(reviewer, {}, false).empty(), "Cannot change the test profile.");
+		bool blocked = false;
+		try
+		{
+			ai.WorkerProfile("reviewer");
+		}
+		catch (const std::runtime_error&)
+		{
+			blocked = true;
+		}
+		Check(blocked, "A changed profile was accepted or silently replaced.");
+
+		std::vector<std::shared_ptr<void>> slots;
+		for (int i = 0; i < 16; ++i)
+		{
+			slots.push_back(i % 2 ? loaded.TryWorkerSlot() : ai.TryWorkerSlot());
+			Check(slots.back() != nullptr, "Could not occupy all 16 worker slots.");
+		}
+		Check(!ai.TryWorkerSlot(), "Practice and live chat exceeded their shared worker limit.");
+		slots.pop_back();
+		Check(!loaded.TryWorkerSlot(), "Practice claimed the next slot before a waiting live worker.");
+		ai.Update();
+		Check(ai.TryWorkerSlot() != nullptr, "The released slot did not return to live chat.");
+		loaded.Update();
+		Check(loaded.TryWorkerSlot() != nullptr, "Foreground priority starved a practice worker.");
+		puts("PASS sub-agent configuration, profile pinning and shared foreground-priority worker limit");
+		slots.clear();
+		TestWorkerTransport(ai);
+	}
+
 	void TestPracticePlans(Application& app)
 	{
 		using namespace Ember;
@@ -895,6 +1028,65 @@ namespace
 		puts("PASS ChatGPT and Claude Code practice profiles, billing, scoring, suggestions and final evaluation");
 	}
 
+	void TestPracticeTeam(ModuleAI& ai, const std::string& scene)
+	{
+		using namespace Ember;
+		std::atomic_int parentRequests = 0, childRequests = 0;
+		std::atomic_bool inspecting = false;
+		ScriptedModel model([&](const Json& posted)
+		{
+			if (posted.value("model", "") != "team-target") return Json{{"status", 503}};
+			if (SystemInstructions(posted).contains("working for Ember"))
+			{
+				if (++childRequests == 1)
+				{
+					return Act(Json::array({Do("create_node", {{"kind", "spatial"}, {"name", "PracticeMarker"}})}));
+				}
+				return Say("PracticeMarker created.");
+			}
+			const int attempt = ++parentRequests;
+			if (attempt == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team", "scene"}}});
+			if (attempt == 2)
+			{
+				return Act(Json::array({Do("spawn_agent", {{"role", "developer"}, {"task", "Create PracticeMarker."}}),
+					Do("wait_team", Json::object())}));
+			}
+			if (attempt > 8) return Json{{"status", 503}};
+			if (childRequests >= 2 && !inspecting.exchange(true))
+			{
+				return Act(Json::array({Do("inspect", {{"node", "PracticeMarker"}})}));
+			}
+			return Say("Team check complete.");
+		});
+		Profile profile;
+		profile.name = "Practice team";
+		profile.provider = Provider::LMStudio;
+		profile.endpoint = model.Endpoint();
+		profile.model = "team-target";
+		profile.stream = false;
+		Check(ai.Save(profile, {}, false).empty(), "Could not save practice team profile.");
+		const auto setup = TrialSetup{std::filesystem::current_path(), scene, ai.Preferences(), profile, ai.GetApprovals(),
+			ai.skills.projectTrusted, ai.workerCapacity.Session(), 1, ai.skills.WorkerSettings(true)};
+		TrialRequest request;
+		request.task = {"delegation", "Team", "/delegate Team practice probe", TrialSource::Typed};
+		request.harness.toolGroups = {"assets"};
+		request.minutes = 1;
+		const auto result = TrialRunner(setup).Run(request, {});
+		bool childEdit = false, verified = false;
+		for (const auto& step : result.steps)
+		{
+			if (step.at("failed").get<bool>() || step.at("skipped").get<bool>()) continue;
+			if (step.contains("worker") && step.at("action") == "create_node") childEdit = true;
+			if (!step.contains("worker") && step.at("action") == "inspect") verified = childEdit;
+		}
+		Check(result.status == TrialResult::Finished && result.error.empty() && verified && childRequests >= 2 &&
+			result.sceneChanges.contains("PracticeMarker") && result.answer.contains("Team check complete."),
+			("Practice worker did not edit the isolated scene. " + result.error + " " + result.steps.dump()).substr(0, 2000).c_str());
+		Check(result.requests == parentRequests + childRequests && result.Total().total == uint64_t(result.requests) * 1100,
+			"Practice did not count each lead and worker request exactly once.");
+		puts("PASS isolated developer practice, worker attribution and aggregate request/token accounting");
+	}
+
 	void TestPracticeRuns(Application& app, const TestEditor& editor)
 	{
 		const auto scene = editor.commands.authoredScene();
@@ -916,6 +1108,7 @@ namespace
 			everything |= panel.bit;
 		}
 		Check(ai.SetPermissions(everything).empty(), "Cannot grant the practice permissions.");
+		TestPracticeTeam(ai, initialScene);
 
 		const auto project = std::filesystem::current_path();
 		const Ember::TrialRunner runner({project, app.scene->CurrentPath(), ai.Preferences(), profile, ai.GetApprovals()});
@@ -1015,6 +1208,7 @@ void EmberTrialTest(Application& app, int frame)
 	}
 	Check(Drawn(WindowEvolveEmber::Title), "The Evolve Ember window did not draw its controls.");
 	puts("PASS Evolve Ember window registration, settings key and drawing");
+	TestWorkerSettings(app);
 	TestPracticePlans(app);
 	auto& commands = app.editor->ember->chatSession.editor;
 	TestSandboxedScripts(app, commands);

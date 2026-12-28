@@ -31,6 +31,7 @@ namespace Ember
 		std::optional<Skill> pending;
 		std::future<std::string> chosen;
 		void Draw(Skills& skills);
+		void DrawSubagents(ModuleAI& ai);
 	};
 
 	struct ProjectInstructions

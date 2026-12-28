@@ -119,6 +119,7 @@ namespace Ember
 			if (app.scene->CurrentPath() != expected) throw std::runtime_error("The starting scene could not be opened. " + app.scene->LastError());
 		}
 		auto& ai = *app.editor->ai;
+		ai.workerCapacity.JoinPractice(request.workerSession);
 		if (!ai.Active()) throw std::runtime_error("The practice profile could not be loaded.");
 		if (!chat->vault.Enabled()) throw std::runtime_error("The practice conversation could not be loaded.");
 		if (request.trustInstructions) ai.skills.TrustProject(ai.skills.agents);
@@ -222,14 +223,30 @@ namespace Ember
 		auto& conversation = chat->Current();
 		if (interruption.empty()) interruption = CheckLimits();
 		if (!interruption.empty()) chat->Stop();
-		else if (conversation.Busy())
+		else
 		{
 			// Nobody can answer here. Everything allowed was approved in advance.
+			auto* team = chat->ActiveTeam();
+			if (team && !team->closed)
+			{
+				for (const auto& worker : team->workers)
+				{
+					if (!worker->Active()) continue;
+					if (worker->chat.task && worker->chat.task->state == Checklist::Waiting)
+					{
+						chat->ControlWorker(worker->name, "cancel");
+					}
+					else if (worker->chat.Waiting()) chat->WorkerApproval(worker->name, false);
+				}
+			}
 			auto& plan = conversation.turns.back().plan;
 			if (!conversation.job && plan.Pending() && plan.steps[plan.next].state == Step::Waiting) chat->Approve(false);
-			return;
+			if (conversation.Busy() || chat->dispatchRequested || chat->resumeRequested) return;
+			if (team && !team->closed && team->Pending() && conversation.task && conversation.task->state == Checklist::Running)
+			{
+				return;
+			}
 		}
-		else if (chat->dispatchRequested || chat->resumeRequested) return;
 		CollectConversation();
 		if (cancelled)
 		{
@@ -249,15 +266,30 @@ namespace Ember
 	{
 		const auto& conversation = chat->Current();
 		std::vector<Step> steps;
+		bool shared = false;
+		auto collect = [&](const Turn& turn, const std::string& worker)
+		{
+			auto time = turn.started;
+			for (const auto& step : turn.plan.steps)
+			{
+				if (step.activeSince > time) time = step.activeSince;
+				steps.push_back(step);
+				steps.back().activeSince = time;
+				steps.back().workerName = worker;
+			}
+		};
 		for (size_t i = firstTurn; i < conversation.turns.size(); ++i)
 		{
 			const auto& turn = conversation.turns[i];
 			result.requests += turn.requests;
-			for (const auto& step : turn.plan.steps)
+			collect(turn, {});
+			if (turn.team)
 			{
-				result.steps.push_back({{"action", step.action}, {"args", step.args}, {"result", step.result},
-					{"failed", step.state == Step::Failed}, {"skipped", step.state == Step::Skipped}});
-				steps.push_back(step);
+				shared = true;
+				for (const auto& worker : turn.team->workers)
+				{
+					for (const auto& child : worker->chat.turns) collect(child, worker->name);
+				}
 			}
 			for (const auto* text : {&turn.progress, &turn.messages.assistant})
 			{
@@ -265,6 +297,15 @@ namespace Ember
 				if (!result.answer.empty()) result.answer += "\n\n";
 				result.answer += *text;
 			}
+		}
+		// A later successful check can resolve an earlier failure by a different worker.
+		if (shared) std::ranges::stable_sort(steps, {}, &Step::activeSince);
+		for (const auto& step : steps)
+		{
+			Json entry = {{"action", step.action}, {"args", step.args}, {"result", step.result},
+				{"failed", step.state == Step::Failed}, {"skipped", step.state == Step::Skipped}};
+			if (!step.workerName.empty()) entry["worker"] = step.workerName;
+			result.steps.push_back(std::move(entry));
 		}
 		result.failures = TrialChecks::RemainingFailures(steps);
 		result.error = interruption.empty() ? conversation.turns.back().error : interruption;

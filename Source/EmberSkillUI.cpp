@@ -1,5 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberSkillUI.h"
+#include "EmberProtocol.h"
+#include "ModuleAI.h"
 #include "Docs.h"
 #include "ModuleFileSystem.h"
 #include <ImGui/imgui_internal.h>
@@ -48,6 +50,120 @@ namespace Ember
 		}
 	}
 
+	namespace
+	{
+		std::string ProfileLabel(const Profile& profile)
+		{
+			std::string billing = "API key";
+			if (UsesPlan(profile.provider)) billing = "Subscription";
+			else if (Local(profile.provider)) billing = "Local";
+			else if (profile.provider == Provider::OpenCode) billing = "Go or credits";
+			return profile.name + "  /  " + ProviderName(profile.provider) + "  /  " + profile.model + "  /  " + billing;
+		}
+
+		bool DrawWorkerRole(const ModuleAI& ai, const char* name, WorkerRoleSettings& role)
+		{
+			ImGui::PushID(name);
+			ImGui::Spacing();
+			bool changed = ImGui::Checkbox(name, &role.enabled);
+			const Profile* chosen = ai.Active();
+			std::string label = "Inherit Ember";
+			if (!role.profile.empty())
+			{
+				const auto& profiles = ai.Profiles();
+				const auto saved = std::ranges::find(profiles, role.profile, &Profile::id);
+				chosen = saved == profiles.end() ? nullptr : &*saved;
+				if (chosen && role.Matches(*chosen)) label = ProfileLabel(*chosen);
+				else
+				{
+					label = "Unavailable or changed. Select a profile.";
+					chosen = nullptr;
+				}
+			}
+			ImGui::BeginDisabled(!role.enabled);
+			ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
+			if (ImGui::BeginCombo("Profile", label.c_str()))
+			{
+				if (ImGui::Selectable("Inherit Ember", role.profile.empty()))
+				{
+					role.Select(nullptr);
+					chosen = ai.Active();
+					changed = true;
+				}
+				for (const auto& profile : ai.Profiles())
+				{
+					ImGui::PushID(profile.id.c_str());
+					if (ImGui::Selectable(ProfileLabel(profile).c_str(), !role.profile.empty() && chosen == &profile))
+					{
+						role.Select(&profile);
+						chosen = &profile;
+						changed = true;
+					}
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			if (chosen) ImGui::SetItemTooltip("%s", ProfileLabel(*chosen).c_str());
+			if (role.profile.empty() && chosen) ImGui::TextDisabled("%s", ProfileLabel(*chosen).c_str());
+			const auto levels = chosen ? ReasoningOptions(*chosen) : std::vector<std::string>{};
+			ImGui::BeginDisabled(levels.empty() && role.effort.empty());
+			ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 5);
+			if (ImGui::BeginCombo("Effort", EffortLabel(role.effort).c_str()))
+			{
+				auto option = [&](const std::string& value)
+				{
+					if (ImGui::Selectable(EffortLabel(value).c_str(), role.effort == value))
+					{
+						role.effort = value;
+						changed = true;
+					}
+				};
+				option("");
+				option("default");
+				for (const auto& level : levels) option(level);
+				ImGui::EndCombo();
+			}
+			ImGui::EndDisabled();
+			ImGui::EndDisabled();
+			ImGui::PopID();
+			return changed;
+		}
+	}
+
+	void SkillSettings::DrawSubagents(ModuleAI& ai)
+	{
+		auto& skills = ai.skills;
+		ImGui::TextWrapped("Ember can work alongside the team. Workers share the task's permissions and request limit. Evolve shares the worker limit and uses its practice model.");
+		ImGui::SetNextItemWidth(180);
+		bool changed = ImGui::SliderInt("Maximum simultaneous sub-agents", &skills.concurrency, 0, 16, "%d", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SetItemTooltip("0 disables delegation. The limit excludes Ember.");
+		if (skills.textOnly) ImGui::TextWrapped("Turn off Text only under Skills to use sub-agents.");
+		if (ImGui::Checkbox("Allow automatic delegation", &skills.automaticDelegation)) changed = true;
+		ImGui::SetItemTooltip("When off, only delegate when you explicitly ask.");
+		ImGui::SeparatorText("Profiles");
+		ImGui::TextWrapped("Selected profiles can send project content to another provider and use its subscription or API credits. An unavailable profile blocks that worker.");
+		if (DrawWorkerRole(ai, "Allow developer agents", skills.developer)) changed = true;
+		if (DrawWorkerRole(ai, "Allow research agents", skills.researcher)) changed = true;
+		if (DrawWorkerRole(ai, "Allow reviewer agents", skills.reviewer)) changed = true;
+		ImGui::SeparatorText("Appearance");
+		if (ImGui::Checkbox("Show mini Embers", &skills.showMiniEmbers)) changed = true;
+		if (ImGui::Checkbox("Task-specific animations", &skills.taskAnimations)) changed = true;
+		if (changed)
+		{
+			try
+			{
+				skills.Save();
+				notice.clear();
+			}
+			catch (const std::exception& e)
+			{
+				notice = e.what();
+			}
+		}
+		if (!notice.empty()) ImGui::TextWrapped("%s", notice.c_str());
+		if (!skills.error.empty()) ImGui::TextWrapped("%s", skills.error.c_str());
+	}
+
 	void SkillSettings::Draw(Skills& skills)
 	{
 		auto attempt = [&](auto fn)
@@ -71,12 +187,6 @@ namespace Ember
 		ImGui::SameLine();
 		if (ImGui::Button("Refresh")) skills.Refresh(true);
 		ImGui::TextWrapped("Skills are shared across your projects. In Manual mode a skill runs only when you mention it with $ or @. In Automatic mode the model can also load it when useful.");
-		ImGui::SetNextItemWidth(180);
-		if (ImGui::SliderInt("Parallel subagents", &skills.concurrency, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp))
-		{
-			attempt([&] { skills.Save(); });
-		}
-		ImGui::SetItemTooltip("Read-only assignments share the parent's request limit.");
 		if (ImGui::Checkbox("Text only (no tool calling)", &skills.textOnly)) attempt([&] { skills.Save(); });
 		if (skills.textOnly) ImGui::TextWrapped("Manual skills and AGENTS.md remain available. Automatic selection, subagents and editor actions require tools.");
 		if (chosen.valid() && chosen.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -177,6 +287,19 @@ namespace Ember
 		candidates.clear();
 		auto term = LowerCase(query.substr(1));
 		auto matches = [&](const std::string& value) { return LowerCase(value).contains(term); };
+		if (chatSession && query.front() == '@' && chatSession->Current().draft.find_first_not_of(" \t\r\n") == start)
+		{
+			auto* team = chatSession->ActiveTeam();
+			if (team && !team->closed)
+			{
+				for (const auto& member : team->workers)
+				{
+					if (member->image || member->status == "Closed" || member->status == "Cancelled") continue;
+					if (!matches(member->name + " " + member->specialty + " " + member->role)) continue;
+					candidates.push_back({"Team", member->name, member->name, member->specialty + "\n" + member->assignment});
+				}
+			}
+		}
 		for (auto& [name, item] : skills.entries)
 		{
 			if (item.Available() && matches(name + " " + item.title + " " + item.description))
@@ -248,7 +371,7 @@ namespace Ember
 		{
 			auto& item = candidates[selected];
 			std::string token = query.front() + item.label;
-			if (item.group != "Skills" && chat)
+			if (item.group != "Skills" && item.group != "Team" && chat)
 			{
 				auto ref = std::pair{item.group, item.id};
 				std::string prefix = "@[" + item.group + ": " + item.label;
@@ -351,7 +474,19 @@ namespace Ember
 						{
 							++q;
 						}
-						if (!skills.entries.contains(std::string(p + 1, q))) continue;
+						const auto word = std::string(p + 1, q);
+						bool known = skills.entries.contains(word);
+						if (!known && chatSession && *p == '@' && size_t(p - text) == value.find_first_not_of(" \t\r\n"))
+						{
+							if (auto* team = chatSession->ActiveTeam())
+							{
+								known = std::ranges::any_of(team->workers, [&](const auto& worker)
+								{
+									return LowerCase(worker->name) == LowerCase(word);
+								});
+							}
+						}
+						if (!known) continue;
 					}
 					auto x = at + ImVec2(ImGui::CalcTextSize(line, p).x, 0);
 					auto y = x + ImVec2(ImGui::CalcTextSize(p, (std::min)(q, stop)).x, font);

@@ -20,7 +20,7 @@ namespace PrefabEditor
 	};
 	std::vector<Inheritance> Sources(GameObject& object);
 	bool Property(const std::vector<Inheritance>& sources, const std::vector<std::string>& keys, bool menu);
-	void Toolbar();
+	void Toolbar(float reserve = 0);
 	bool Finish(ModuleScene& scene);
 	void ScheduleRefresh();
 	void Test(ModuleScene& scene);

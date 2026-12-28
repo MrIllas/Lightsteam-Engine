@@ -13,6 +13,8 @@ public:
 		Stop
 	};
 	float Height(const std::string& draft, float width, float maxHeight) const;
+	static const Ember::Worker* Recipient(const std::string& draft, const Ember::Team* team);
+	static std::string MessageBody(const std::string& draft);
 	Action Draw(ModuleAI& ai, Ember::Conversation& chat, float height, bool canSend, bool focus, Ember::ChatSession* chatSession = nullptr);
 	std::string error;
 	EmberContextPanel context;

@@ -706,6 +706,9 @@ namespace
 }
 
 // --ember-test runs in a newly created disposable project with no provider requests.
+void EmberTeamUITest(ModuleAI& ai);
+void EmberTeamTest(Application& app, const Ember::Executor& editor);
+
 void EmberEditorTest(Application& app, int frame)
 {
 	using J = Ember::Json;
@@ -715,6 +718,12 @@ void EmberEditorTest(Application& app, int frame)
 	{
 		if (!valid) throw std::runtime_error(message);
 	};
+	if (frame == 0)
+	{
+		EmberTeamUITest(*editor.ai);
+		EmberTeamTest(app, commands);
+		return;
+	}
 	if (frame != 3)
 	{
 		auto& chatSession = editor.ember->chatSession;
@@ -1044,6 +1053,7 @@ void EmberEditorTest(Application& app, int frame)
 		}
 		return;
 	}
+	EmberTeamUITest(*editor.ai);
 	check(ImGui::GetLabelIcon("Hierarchy.folder") != ImTextureID_Invalid &&
 		ImGui::GetLabelIcon("Hierarchy.lock") != ImTextureID_Invalid, "Missing Hierarchy icons");
 	check(ImGui::GetLabelIcon("Ember.Activity") != ImTextureID_Invalid,

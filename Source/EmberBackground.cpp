@@ -218,10 +218,23 @@ namespace
 
 	Json Response(const fs::path& path)
 	{
-		Handle handle{CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
-			FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
+		// The response name can be visible while Windows still holds the rename handle.
+		Handle handle;
+		for (int attempt = 0; ; ++attempt)
+		{
+			handle.value = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+				FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+			if (handle.value != INVALID_HANDLE_VALUE) break;
+			const DWORD error = GetLastError();
+			if (attempt >= 10 || (error != ERROR_SHARING_VIOLATION && error != ERROR_LOCK_VIOLATION))
+			{
+				throw std::runtime_error("Cannot open worker response (" + std::to_string(error) + ").");
+			}
+			Sleep(15);
+		}
 		BY_HANDLE_FILE_INFORMATION info{};
-		if (!GetFileInformationByHandle(handle.value, &info) || info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ||
+		Check(GetFileInformationByHandle(handle.value, &info), "Inspecting worker response");
+		if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ||
 			info.nFileSizeHigh || info.nFileSizeLow > 4 * 1024 * 1024) throw std::runtime_error("Invalid worker response.");
 		std::string data(info.nFileSizeLow, '\0');
 		DWORD bytes = 0;

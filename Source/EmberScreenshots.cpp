@@ -187,7 +187,7 @@ namespace Ember
 			return true;
 		}
 		if (!editor.capture) throw std::runtime_error("Window capture is unavailable.");
-		if (plan.followUp && !(ai.Active()->Inputs() & Vision))
+		if (plan.followUp && !(ProfileFor(chat)->Inputs() & Vision))
 		{
 			throw std::runtime_error("Visual inspection requires a model with image input. Choose a vision model.");
 		}

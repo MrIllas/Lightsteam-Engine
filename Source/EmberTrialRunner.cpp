@@ -172,10 +172,14 @@ namespace Ember
 		fs::create_directory(target);
 		auto data = TrialPreferences(Json::parse(GameFiles::Read(setup.preferences / "ember.json")), setup);
 		GameFiles::Write(target / "ember.json", data.dump(2));
-		for (const char* file : {"ember-prices.json", "skills.json"})
-		{
-			if (fs::exists(setup.preferences / file)) fs::copy_file(setup.preferences / file, target / file);
-		}
+		const auto prices = setup.preferences / "ember-prices.json";
+		if (fs::exists(prices)) fs::copy_file(prices, target / "ember-prices.json");
+		const auto skillPath = setup.preferences / "skills.json";
+		auto skills = fs::exists(skillPath) ? Json::parse(GameFiles::Read(skillPath)) : Json::object();
+		// Freeze delegation across the baseline and all candidates. Role profiles stay in the visible editor.
+		skills["concurrency"] = setup.workerLimit;
+		skills["subagents"] = setup.workerSettings;
+		GameFiles::Write(target / "skills.json", skills.dump(2));
 		CopyFolder(setup.preferences / "skills", target / "skills");
 	}
 
@@ -245,6 +249,7 @@ namespace Ember
 			StagePreferences(folder / TrialFiles::preferences);
 			StageProject(request.task, folder / TrialFiles::project);
 			request.trustInstructions = setup.trustInstructions && request.task.source != TrialSource::Bundled;
+			request.workerSession = setup.workerSession;
 			GameFiles::Write(folder / TrialFiles::request, SaveTrialRequest(request).dump(-1, ' ', false, Json::error_handler_t::replace));
 
 			const Process editor(folder);

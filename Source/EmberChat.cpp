@@ -254,6 +254,8 @@ namespace Ember
 
 	void ChatSession::Cancel(Conversation& chat, const std::string& reason)
 	{
+		if (!chat.worker) PauseTeam(false);
+		if (backgroundActor == chat.id) backgroundActor = 0;
 		if (chat.task)
 		{
 			chat.task->SetState(Checklist::Paused, reason == cancelled ? "Paused" : reason);
@@ -266,6 +268,11 @@ namespace Ember
 		if (chat.job)
 		{
 			turn.AddCost(*chat.job);
+			if (chat.worker)
+			{
+				session.turns.back().AddCost(*chat.job);
+				session.partialUsage = session.task->partial = session.turns.back().partial = true;
+			}
 			chat.job->Cancel();
 		}
 		chat.job.reset();
@@ -306,7 +313,11 @@ namespace Ember
 
 	void ChatSession::Grant(bool persist)
 	{
-		auto& chat = Current();
+		GrantAccess(Current(), persist);
+	}
+
+	void ChatSession::GrantAccess(Conversation& chat, bool persist)
+	{
 		if (chat.turns.empty() || chat.Busy() || !ai.IsEnabled() ||
 			(Unavailable() && !chat.turns.back().localCapture)) return;
 		auto& turn = chat.turns.back();
@@ -328,7 +339,7 @@ namespace Ember
 		if (chat.task) chat.task->SetState(Checklist::Running);
 		if (!plan.Pending())
 		{
-			if (workingScene.empty()) SendRequest(chat);
+			if (chat.worker || workingScene.empty()) SendRequest(chat);
 			else dispatchRequested = true;
 		}
 	}
@@ -417,20 +428,31 @@ namespace Ember
 
 	void ChatSession::Approve(bool allow, bool forTask)
 	{
-		auto& chat = Current();
+		ApproveAction(Current(), allow, forTask);
+	}
+
+	void ChatSession::ApproveAction(Conversation& chat, bool allow, bool forTask)
+	{
 		if (!chat.Busy() || chat.job || !CheckAccess(chat)) return;
 		auto& plan = chat.turns.back().plan;
 		auto& step = plan.steps[plan.next];
 		if (step.state != Step::Waiting) return;
 		if (!allow)
 		{
-			chat.access.denied.insert(RefusalKey(step));
+			session.access.denied.insert(RefusalKey(step));
 			Reject(chat, step);
 			return;
 		}
 		step.remember = forTask && step.allowTask && ActionPolicy(ai, step) == Policy::Task;
 		step.decision = "Approved once";
 		step.state = Step::Approved;
+	}
+
+	bool ChatSession::AwaitingApproval(const Step& step) const
+	{
+		if (step.state != Step::Waiting || session.access.denied.contains(RefusalKey(step))) return false;
+		const auto policy = ActionPolicy(ai, step);
+		return policy == Policy::Ask || (policy == Policy::Task && !session.access.grants.contains(GrantKey(step)));
 	}
 
 	bool ChatSession::Authorize(Conversation& chat, Step& step)
@@ -448,12 +470,12 @@ namespace Ember
 			step.rule = "document";
 		}
 		if (step.action == "create_shader" || step.action == "bind_asset" || step.action == "material") step.rule = "shader";
-		if (step.action == "import_from_vault" && chat.access.generated.contains(step.args.at("id").get<std::string>()))
+		if (step.action == "import_from_vault" && session.access.generated.contains(step.args.at("id").get<std::string>()))
 		{
 			step.rule = "generated";
 		}
-		if (editor.ownership) editor.ownership(chat, step, nullptr);
-		const bool refused = !chat.access.denied.empty() && chat.access.denied.contains(RefusalKey(step));
+		if (editor.ownership) editor.ownership(step.action == "vault_inspect" ? chat : session, step, nullptr);
+		const bool refused = !session.access.denied.empty() && session.access.denied.contains(RefusalKey(step));
 		if (step.approval.empty() && !refused && step.protection.empty() && !step.invalidJson) return true;
 		if (step.approval.empty() && !refused) step.approval = "Review this operation before changing the project.";
 
@@ -469,7 +491,7 @@ namespace Ember
 		{
 			if (step.remember && step.allowTask)
 			{
-				chat.access.grants.insert(GrantKey(step));
+				session.access.grants.insert(GrantKey(step));
 				step.decision = "Approved for this task";
 			}
 			step.remember = false;
@@ -477,7 +499,7 @@ namespace Ember
 		}
 		step.remember = false;
 		if (policy == Policy::Automatic) step.decision = "Automatically allowed";
-		else if (step.allowTask && chat.access.grants.contains(GrantKey(step))) step.decision = "Allowed by task approval";
+		else if (step.allowTask && session.access.grants.contains(GrantKey(step))) step.decision = "Allowed by task approval";
 		else
 		{
 			step.state = Step::Waiting;
@@ -494,10 +516,10 @@ namespace Ember
 		if (source.omitEffort || source.sentEffort.empty()) return {};
 		ai.RejectEffort(source);
 		auto& turn = chat.turns.back();
-		const auto* profile = ai.Active();
-		const int used = chat.task ? chat.task->runRequests : turn.requests;
+		const auto* profile = ProfileFor(chat);
+		const int used = UsedRequests();
 		const bool retry = profile && profile->id == source.effortProfile && profile->model == source.effortModel &&
-			profile->endpoint == source.effortEndpoint && ai.IsEnabled() && ai.RequestsLeft(used + (source.subagent ? 1 : 0)) &&
+			profile->endpoint == source.effortEndpoint && ai.IsEnabled() && ai.RequestsLeft(used + (chat.worker ? 1 : 0)) &&
 			!(source.granted & ~(ai.GetPermissions() | turn.plan.once)) && (source.tools.empty() || !ai.skills.textOnly);
 		turn.effortWarning = "The API rejected " + EffortLabel(source.sentEffort) + " effort. ";
 		turn.effortWarning += retry ? "Retrying once with the provider default." : "Automatic retry unavailable.";
@@ -510,12 +532,13 @@ namespace Ember
 	{
 		auto& turn = chat.turns.back();
 		++turn.requests;
+		request.subagent = chat.worker != nullptr;
 		request.automaticEffort.clear();
 		request.sentEffort.clear();
 		request.omitEffort = omitEffort;
 		if (!request.image)
 		{
-			const auto& profile = *ai.Active();
+			const auto& profile = *ProfileFor(chat);
 			if (profile.provider == Provider::OpenCode)
 			{
 				if (chat.sessionId.empty())
@@ -532,17 +555,17 @@ namespace Ember
 				if (profile.reasoning.empty())
 				{
 					std::string_view prompt = turn.messages.user;
-					if (request.subagent) prompt = std::string_view(request.input).substr(0, request.input.find("\nReference "));
-					auto target = EffortTarget(prompt, chat.task && !request.subagent, request.corrections || turn.plan.failures,
-						request.subagent, !turn.attached.empty() || !turn.skills.empty());
+					const bool research = chat.worker && chat.worker->role == "researcher";
+					auto target = EffortTarget(prompt, chat.task.has_value(), request.corrections || turn.plan.failures,
+						research, !turn.attached.empty() || !turn.skills.empty());
 					request.automaticEffort = AutomaticEffort(profile, target);
 					request.sentEffort = request.automaticEffort;
 				}
 				else request.sentEffort = profile.reasoning;
 			}
-			if (!request.subagent)
 			{
-				LabelModel(turn);
+				turn.modelName = profile.ModelName();
+				turn.effort = ReasoningOptions(profile).empty() ? "" : EffortLabel(profile.reasoning);
 				if (omitEffort) turn.effort = "Provider default";
 				else if (!request.automaticEffort.empty()) turn.effort = "Automatic (" + EffortLabel(request.automaticEffort) + ")";
 				else if (turn.effort == "Automatic") turn.effort = "Automatic (Provider default)";
@@ -553,9 +576,17 @@ namespace Ember
 			++chat.task->runRequests;
 			++chat.task->requests;
 		}
-		request.number = chat.task ? chat.task->runRequests : turn.requests;
+		if (chat.worker)
+		{
+			++chat.worker->requests;
+			++session.turns.back().requests;
+			++session.task->runRequests;
+			++session.task->requests;
+		}
+		request.number = UsedRequests();
 		request.limit = ai.RequestLimit();
 		request.granted = ai.GetPermissions() | turn.plan.once;
+		if (chat.worker && !request.image) return ai.Generate(std::move(request), *ProfileFor(chat));
 		return ai.Generate(std::move(request));
 	}
 
@@ -563,14 +594,14 @@ namespace Ember
 	{
 		auto& turn = chat.turns.back();
 		const int limit = ai.CorrectionLimit();
-		const int used = chat.task ? chat.task->runRequests : turn.requests;
-		const bool budget = ai.RequestsLeft(used + (request.subagent ? 1 : 0));
-		const bool permitted = ai.IsEnabled() && ai.Active() && !request.image &&
+		const int used = UsedRequests();
+		const bool budget = ai.RequestsLeft(used + (chat.worker ? 1 : 0));
+		const bool permitted = ai.IsEnabled() && ProfileFor(chat) && !request.image &&
 			!((request.granted | turn.plan.required) & ~(ai.GetPermissions() | turn.plan.once)) &&
 			(request.tools.empty() || !ai.skills.textOnly);
 		const bool available = limit > 0 && budget && permitted && !request.resumingPlan;
 		const bool retry = available && request.corrections < limit;
-		const bool resume = available && !retry && request.expectsTool && !request.subagent && !request.tools.empty();
+		const bool resume = available && !retry && request.expectsTool && !request.tools.empty();
 		auto detail = reason + std::format("\nRequest: {}", RequestCount(request.number, request.limit));
 		if (status) detail += "\nHTTP status: " + std::to_string(status);
 		detail += "\nNo operations from the rejected reply ran.";
@@ -588,7 +619,7 @@ namespace Ember
 		// A correction can expose a second error in the same batch. Keep the last
 		// diagnostic without replaying the rejected calls or their arguments.
 		std::string guidance = reason;
-		if (request.expectsTool && !request.subagent)
+		if (request.expectsTool)
 		{
 			if (!request.previousPlanError.empty() && request.previousPlanError != reason)
 			{
@@ -608,7 +639,7 @@ namespace Ember
 		}
 		++request.corrections;
 		request.feedback = "The previous reply was rejected before execution. " + guidance +
-			(request.subagent || request.tools.empty() ? "\nReturn a corrected plain text answer without tool calls." : "\nCorrect only the rejected reply. Use the supplied tool schemas. No actions in that reply ran. "
+			(request.tools.empty() ? "\nReturn a corrected plain text answer without tool calls." : "\nCorrect only the rejected reply. Use the supplied tool schemas. No actions in that reply ran. "
 																														"Preserve completed work and never retry denied actions. After editing a file save its new revision, "
 																														"then compile again. Read the current revision before editing. Keep verified checklist progress.");
 		if (request.expectsTool) request.feedback += " Return the corrected tool calls.";
@@ -674,7 +705,7 @@ namespace Ember
 			else request.instructions += " This looks like a direct scene edit. Keep reasoning brief and use the smallest plan that achieves it. ";
 			request.instructions += ProjectGuide(harness);
 			request.instructions += WorkGuide(harness, turn.plan.autoTesting);
-			if (!(ai.Active()->Inputs() & Vision)) request.instructions += " This model cannot inspect images. Do not request visual analysis.";
+			if (!(ProfileFor(chat)->Inputs() & Vision)) request.instructions += " This model cannot inspect images. Do not request visual analysis.";
 			SetEditorTools(request, turn);
 			if (vault.Enabled())
 			{
@@ -757,19 +788,19 @@ namespace Ember
 			}
 		}
 		if (!CheckAccess(chat)) return false;
-		if (!ids.empty()) vault.Append(request, *ai.Active(), ids);
+		if (!ids.empty()) vault.Append(request, *ProfileFor(chat), ids);
 		for (const auto& [source, version] : turn.pendingVault)
 		{
 			if (!editor.inspectVault || ai.GetApprovals().GetPolicy("vault_inspect") == Policy::Deny)
 				throw std::runtime_error("Vault inspection unavailable.");
-			auto* profile = ai.Active();
+			auto* profile = ProfileFor(chat);
 			auto destination = profile->id + " / " + profile->endpoint + " / " + profile->model + "\n";
 			if (!version.starts_with(destination)) throw std::runtime_error("Model changed. Review Vault access again.");
 			editor.inspectVault(request, *profile, source, version.substr(destination.size()));
 		}
 		if (!turn.screenshots.empty())
 		{
-			if (!(ai.Active()->Inputs() & Vision))
+			if (!(ProfileFor(chat)->Inputs() & Vision))
 			{
 				request.input += "\nScreenshots were not sent. The selected model does not accept images. "
 								 "Tell the user what could not be checked visually.";
@@ -801,13 +832,14 @@ namespace Ember
 		{
 			ai.skills.ReadProject();
 			if (chat.task && ai.skills.textOnly) throw std::runtime_error("Turn off Text only to resume checklist work.");
-			InstructionsFor(request, turn, false);
+			InstructionsFor(request, turn, chat.worker != nullptr);
 			AddReferences(request, chat);
+			TeamContext(chat, request);
 			if (turn.plan.blocked || !CheckAccess(chat)) return false;
 			AddOverview(turn, request);
 			if (!routine) AddKnowledge(chat, request);
 		}
-		PrepareContext(request, chat, *ai.Active());
+		PrepareContext(request, chat, *ProfileFor(chat));
 		return true;
 	}
 
@@ -843,7 +875,7 @@ namespace Ember
 		auto& turn = chat.turns.back();
 		const auto& review = ai.GetHarness().review;
 		if (review.empty() || turn.reviewed || chat.task || turn.plan.steps.empty() || request.tools.empty()) return false;
-		if (!ai.RequestsLeft(turn.requests)) return false;
+		if (!ai.RequestsLeft(UsedRequests() + (chat.worker ? 1 : 0))) return false;
 		turn.reviewed = true;
 		request.corrections = 0;
 		request.previousPlanError.clear();
@@ -872,8 +904,14 @@ namespace Ember
 	try
 	{
 		auto& turn = chat.turns.back();
-		if (!ai.RequestsLeft(chat.task ? chat.task->runRequests : turn.requests))
+		if (chat.worker && !ai.RequestsLeft(UsedRequests() + 1))
 		{
+			Cancel(chat, Worker::reserved);
+			return;
+		}
+		if (!ai.RequestsLeft(UsedRequests()))
+		{
+			PauseTeam(false);
 			if (chat.task)
 			{
 				chat.task->SetState(Checklist::Paused, "Request limit reached");
@@ -894,7 +932,7 @@ namespace Ember
 			}
 			for (const auto& file : discovery->attachments)
 			{
-				if (!AcceptsAttachment(*ai.Active(), file))
+				if (!AcceptsAttachment(*ProfileFor(chat), file))
 				{
 					throw EditorIssue("The selected model cannot receive the earlier attachments. Retry with a compatible model.");
 				}
@@ -921,7 +959,7 @@ namespace Ember
 			{
 				AddKnowledge(chat, request);
 			}
-			CompactHistory(request, chat, *ai.Active());
+			CompactHistory(request, chat, *ProfileFor(chat));
 		}
 		else if (!PrepareRequest(chat, request)) return;
 		MeasureContext(request);
@@ -949,6 +987,12 @@ namespace Ember
 		auto& plan = turn.plan;
 		auto& step = plan.steps[plan.next];
 		step.actor = chat.id;
+		if (chat.worker) step.workerName = chat.worker->name;
+		if (TeamCommand(step.action) && ActiveTeam())
+		{
+			plan.required |= ActiveTeam()->required;
+			if (!CheckAccess(chat)) return;
+		}
 		if (chat.task && step.objective.empty())
 		{
 			auto item = std::ranges::find(chat.task->items, "working", &Objective::status);
@@ -956,26 +1000,24 @@ namespace Ember
 		}
 		if (step.state == Step::Waiting)
 		{
-			const auto policy = ActionPolicy(ai, step);
-			step.allowTask = policy == Policy::Task;
-			if (policy == Policy::Ask || (step.allowTask && !chat.access.grants.contains(GrantKey(step))))
-			{
-				return;
-			}
+			step.allowTask = ActionPolicy(ai, step) == Policy::Task;
+			if (AwaitingApproval(step)) return;
 			step.state = Step::Pending;
 		}
-		const bool internal = step.action == "investigate" || step.action == "skill_file" || step.action == "load_skill";
+		const bool internal = TeamCommand(step.action) || step.action == "skill_file" || step.action == "load_skill";
 		const bool wasQueued = std::exchange(turn.queuedForEditor, false);
 		try
 		{
-			if (!internal && ((editor.ready && !editor.ready(step)) || (editor.prepare && !editor.prepare(chat.id, step))))
+			if (!internal && (!TeamReady(chat, step) || (editor.ready && !editor.ready(step)) || (editor.prepare && !editor.prepare(chat.id, step))))
 			{
 				turn.queuedForEditor = true;
 				if (!wasQueued) step.activeSince = std::chrono::steady_clock::now();
 				return;
 			}
+			if (!internal) editorUsed = true;
 			if (!internal && step.approval.empty() && editor.review) step.approval = editor.review(step);
 			if (!internal && !Authorize(chat, step)) return;
+			if (!internal && !step.started) ClaimResources(chat, step);
 			if (wasQueued || step.activeSince == std::chrono::steady_clock::time_point{})
 			{
 				step.activeSince = std::chrono::steady_clock::now();
@@ -992,11 +1034,11 @@ namespace Ember
 				SendRequest(chat);
 				return;
 			}
-			if (step.action == "investigate")
+			if (TeamCommand(step.action))
 			{
-				if (!Investigate(chat, step)) return;
+				if (!TeamAction(chat, step)) return;
 			}
-			else if (internal) SkillAction(turn, step);
+			else if (internal) SkillAction(chat, step);
 			else if (step.action == "search_docs" && manual)
 			{
 				auto previous = std::ranges::find_if(plan.steps, [&](const Step& item)
@@ -1025,15 +1067,17 @@ namespace Ember
 				const auto started = std::chrono::steady_clock::now();
 				auto finish = [&]
 				{
-					if (editor.record) editor.record(chat, step, false);
+					if (editor.record) editor.record(session, step, false);
 					auto elapsed = std::chrono::steady_clock::now() - started;
 					turn.editorUs += std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count();
 				};
-				if (editor.record) editor.record(chat, step, true);
+				if (editor.record) editor.record(session, step, true);
 				bool waiting = false;
 				try
 				{
 					waiting = editor.background && !editor.background(chat.id, step, result);
+					if (waiting && step.started) backgroundActor = chat.id;
+					else if (backgroundActor == chat.id) backgroundActor = 0;
 					if (!waiting && result.is_null() && step.ChecksGameplay()) throw EditorIssue("Isolated Play is unavailable.");
 					if (!waiting && result.is_null()) result = FileAction(chat, step);
 				}
@@ -1047,7 +1091,7 @@ namespace Ember
 				{
 					return;
 				}
-				if (editor.ownership) editor.ownership(chat, step, &result);
+				if (editor.ownership) editor.ownership(session, step, &result);
 				if (step.action == "procedure")
 				{
 					turn.proceduralActions += step.operations.size();
@@ -1068,6 +1112,7 @@ namespace Ember
 			}
 			if (plan.next + 1 == plan.steps.size() && !turn.screenshots.empty()) FinishCaptures(chat);
 			step.state = Step::Done;
+			TrackChange(chat, step);
 			RecordAction(chat, step);
 			if (step.action == plan.lastFailure) plan.failures = 0;
 			++plan.next;
@@ -1075,6 +1120,7 @@ namespace Ember
 		}
 		catch (const std::exception& e)
 		{
+			if (backgroundActor == chat.id) backgroundActor = 0;
 			step.state = Step::Failed;
 			std::vector<Step>().swap(step.operations);
 			step.compilationFailed = dynamic_cast<const CompilerIssue*>(&e) != nullptr;
@@ -1123,7 +1169,7 @@ namespace Ember
 			Cancel(chat, step.result);
 			return;
 		}
-		if (plan.followUp || chat.task) FollowUp(chat);
+		if (plan.followUp || chat.task || chat.worker) FollowUp(chat);
 		else if (turn.localCapture)
 		{
 			if (step.action == "window") turn.messages.assistant = "Window command completed.";
@@ -1145,14 +1191,19 @@ namespace Ember
 		{
 			TaskTurn(session, true);
 		}
+		editorUsed = false;
+		auto* team = ActiveTeam();
+		const bool workersFirst = team && !team->closed && (team->cursor % 2);
+		if (workersFirst) PollWorkers();
 		PollResponse(session);
+		if (!workersFirst) PollWorkers();
 		if (vault.Enabled() && std::chrono::steady_clock::now() >= nextSave) SaveVault();
 	}
 
 	void ChatSession::PollResponse(Conversation& chat)
 	{
 		const bool offline = !chat.turns.empty() && chat.turns.back().localCapture;
-		const bool stopped = !ai.IsEnabled() || (!ai.Active() && !offline); // Local screenshots need no provider.
+		const bool stopped = !ai.IsEnabled() || (!ProfileFor(chat) && !offline); // Local screenshots need no provider.
 		if (stopped && (chat.Busy() || chat.task || (!chat.turns.empty() && chat.turns.back().plan.blocked))) chat.access = {};
 		if (editor.scene && chat.task && chat.task->sceneBound)
 		{
@@ -1219,6 +1270,7 @@ namespace Ember
 			add(turn.usage.reasoning, result.usage.reasoning);
 			add(turn.usage.reportedTotal, result.usage.reportedTotal);
 			turn.AddCost(*job);
+			AccountWorker(chat, *job);
 			chat.elapsedMs += result.elapsedMs;
 			const auto total = result.usage.Total();
 			if (!total) turn.partial = true;
@@ -1317,7 +1369,27 @@ namespace Ember
 			if (result.calls.empty())
 			{
 				Recovered(source);
+				if (WaitForTeam(chat)) return;
 				if (Review(chat, source)) return;
+				if (!chat.worker && chat.task && ActiveTeam() && ActiveTeam()->implicit && !turn.messages.assistant.ends_with('?'))
+				{
+					auto failed = std::ranges::find_if(ActiveTeam()->workers, [](const auto& member)
+					{
+						return member->status == "Failed";
+					});
+					if (failed != ActiveTeam()->workers.end())
+					{
+						chat.task->items.front().status = "blocked";
+						chat.task->items.front().evidence = (*failed)->name + " failed. " + (*failed)->report;
+						chat.task->SetState(Checklist::Paused, "Review the failed assignment and resume or cancel.");
+						if (vault.Enabled()) SaveVault();
+						return;
+					}
+					chat.task->items.front().status = "done";
+					chat.task->items.front().evidence = "Team reports reviewed";
+					Archive(chat, Checklist::Complete);
+					return;
+				}
 				if (chat.task)
 				{
 					const auto last = turn.messages.assistant.find_last_not_of(" \t\r\n");
@@ -1368,7 +1440,8 @@ namespace Ember
 				{
 					stage = "engine_plan";
 					AppendPlan(plan, actions, &turn.toolGroups);
-					if (chat.task || update) plan.followUp = true;
+					ValidateTeamPlan(chat, first);
+					if (chat.task || chat.worker || update) plan.followUp = true;
 					bool reviewResults = false;
 					bool hasCapture = false;
 					turn.repeatedCapturesOnly = first != 0;
@@ -1417,20 +1490,20 @@ namespace Ember
 								return prior.action == "screenshot" && prior.state == Step::Done &&
 									prior.args.at("window") == step.args.at("window");
 							})) turn.repeatedCapturesOnly = false;
-						if (plan.followUp && !(ai.Active()->Inputs() & Vision))
+						if (plan.followUp && !(ProfileFor(chat)->Inputs() & Vision))
 						{
 							throw InvalidReply("engine_plan step " + std::to_string(i - first + 1) +
 								" (screenshot): the selected model does not accept images, so you cannot see captures. "
 								"Omit screenshot steps, check the result with text-based actions, "
 								"and tell the user what could not be checked visually.");
 						}
-						if (RequestsScreenshot(turn.messages.user)) step.args["save"] = true;
+						if (!chat.worker && RequestsScreenshot(turn.messages.user)) step.args["save"] = true;
 						else if (step.args.value("save", false))
 						{
 							throw EditorIssue("Saving screenshots requires an explicit user request.");
 						}
 					}
-					if (reviewResults && ai.RequestsLeft(turn.requests) && (!hasCapture || (ai.Active()->Inputs() & Vision)))
+					if (reviewResults && ai.RequestsLeft(turn.requests) && (!hasCapture || (ProfileFor(chat)->Inputs() & Vision)))
 					{
 						plan.followUp = true;
 					}
@@ -1472,7 +1545,9 @@ namespace Ember
 				if (update)
 				{
 					stage = "task_checklist";
+					if (actions.empty() && update->value("next", "") == "finish" && WaitForTeam(chat)) return;
 					UpdateTask(chat, *update, !actions.empty());
+					if (!chat.worker && ActiveTeam()) ActiveTeam()->implicit = false;
 				}
 			}
 			catch (const std::exception& e)

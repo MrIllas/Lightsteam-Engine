@@ -19,6 +19,14 @@ namespace Ember
 	std::set<std::string> SkillNames(std::string_view text, bool allowAt);
 	Skill InspectSkill(const fs::path& folder);
 
+	struct WorkerRoleSettings
+	{
+		bool enabled = true;
+		std::string profile, selection, effort;
+		void Select(const Profile* value);
+		bool Matches(const Profile& value) const;
+	};
+
 	class Skills
 	{
 	public:
@@ -27,6 +35,11 @@ namespace Ember
 		std::string error, projectError, agents;
 		bool projectTrusted = false, textOnly = false;
 		int concurrency = 3;
+		bool automaticDelegation = true, showMiniEmbers = true, taskAnimations = true;
+		WorkerRoleSettings developer, researcher, reviewer;
+		const WorkerRoleSettings* Role(std::string_view role) const;
+		bool RoleEnabled(std::string_view role) const;
+		Json WorkerSettings(bool practice) const;
 		void Open(const fs::path& prefs, const fs::path& bundled);
 		void SetProject(const fs::path& root);
 		void Refresh(bool force = false);
@@ -48,5 +61,6 @@ namespace Ember
 		std::string revision;
 		std::shared_ptr<void> bundledWatch, userWatch;
 		void Scan();
+		void ReadWorkerSettings();
 	};
 }

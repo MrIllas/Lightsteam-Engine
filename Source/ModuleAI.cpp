@@ -163,6 +163,49 @@ ModuleAI::~ModuleAI()
 	CleanUp();
 }
 
+bool ModuleAI::Available(Pool pool) const
+{
+	const auto active = std::ranges::count_if(workers, [pool](const Worker& worker)
+	{
+		return worker.pool == pool && !worker.job->Done() && !worker.job->stop.stop_requested();
+	});
+	return active < (pool == Pool::Leader ? 1 : 16);
+}
+
+std::shared_ptr<void> ModuleAI::TryWorkerSlot()
+{
+	if (!IsEnabled() || skills.textOnly || !Available(Pool::Subagents)) return {};
+	return workerCapacity.TryAcquire(skills.concurrency);
+}
+
+Profile ModuleAI::WorkerProfile(std::string_view role) const
+{
+	const auto* options = skills.Role(role);
+	if (!options || !skills.RoleEnabled(role)) throw std::runtime_error("This sub-agent role is disabled.");
+	const auto* selected = Active();
+	// Practice always measures the selected target, including its effort.
+	if (!workerCapacity.Practicing())
+	{
+		if (!options->profile.empty()) selected = Find(options->profile);
+		if (!selected || !options->Matches(*selected))
+		{
+			throw std::runtime_error("The sub-agent profile, model or connection changed. Choose it again under Configuration > Ember > Sub-agents.");
+		}
+	}
+	if (!selected || selected->model.empty()) throw std::runtime_error("Choose a model for the sub-agent profile.");
+	if (!UsesPlan(selected->provider) && !Local(selected->provider) && !selected->hasKey)
+	{
+		throw std::runtime_error("The sub-agent profile needs an API key.");
+	}
+	if (selected->provider == Provider::ChatGPT && selected->chatGPTAccount.empty())
+	{
+		throw std::runtime_error("Sign in to the selected ChatGPT account for this sub-agent.");
+	}
+	auto profile = *selected;
+	if (!workerCapacity.Practicing()) profile.SetEffort(options->effort);
+	return profile;
+}
+
 void ModuleAI::CancelChatGPT(const std::string& account)
 {
 	for (auto& worker : workers)
@@ -251,7 +294,11 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	if (request && request->input.empty()) return fail("Enter a request.");
 	if (profile->timeout < 0 || profile->timeout > 3600) return fail("Enter 0 for no timeout or 1 to 3600 seconds.");
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
-	if (workers.size() >= 16) return fail("Too many active requests. Wait for one to finish.");
+	// ChatSession queues assignments before dispatch. Discovery, sign-in and practice
+	// evaluation cannot take the leader's reserved request or any worker slot.
+	Pool pool = Pool::Services;
+	if (request && request->number > 0) pool = request->subagent ? Pool::Subagents : Pool::Leader;
+	if (!Available(pool)) return fail("Too many active requests. Wait for one to finish.");
 	const auto* saved = Find(profile->id);
 	const bool plan = UsesPlan(profile->provider);
 	if (task == Task::ClaudeLogin && profile->provider != Provider::ClaudeCode) return fail("Select Claude Code first.");
@@ -274,7 +321,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		{
 			request->sessionId = LS_UUID::Generate();
 		}
-		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount});
+		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount, pool});
 		job->remote = request && !plan && !Local(profile->provider);
 		job->activity.retry = request && (request->corrections > 0 || request->omitEffort || request->resumingPlan);
 		if (!plan && task != Task::PlanUsage)
@@ -444,6 +491,7 @@ void ModuleAI::Finish(const Worker& worker)
 
 UpdateStatus ModuleAI::Update()
 {
+	workerCapacity.Update();
 	std::erase_if(workers, [this](const Worker& worker)
 	{
 		if (!worker.job->Done()) return false;

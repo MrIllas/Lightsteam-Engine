@@ -152,6 +152,9 @@ namespace Ember
 		const auto* current = ai.FindHarness(tuned);
 		report.candidates.push_back({"Current harness", current ? *current : Harness{}});
 		setup = {project, scenePath, ai.Preferences(), tuned, ai.GetApprovals(), ai.skills.projectTrusted};
+		setup.workerSession = ai.workerCapacity.Session();
+		setup.workerLimit = options.delegation ? ai.skills.concurrency : 0;
+		setup.workerSettings = ai.skills.WorkerSettings(true);
 		spent = measured = {};
 		measuredRuns = finishedRuns = suggestionsUsed = 0;
 		message.clear();
@@ -178,10 +181,27 @@ namespace Ember
 		return false;
 	}
 
+	bool EvolveEmber::AccessChanged() const
+	{
+		if (ai.skills.textOnly || (allowed & ~ai.GetPermissions())) return true;
+		if (setup.trustInstructions && !ai.skills.projectTrusted) return true;
+		if (options.delegation)
+		{
+			if (setup.workerLimit != ai.skills.concurrency) return true;
+			if (setup.workerSettings != ai.skills.WorkerSettings(true)) return true;
+		}
+		for (const auto& rule : approvalRules)
+		{
+			if (DeniedInPractice(ai.GetApprovals(), rule.key) && !DeniedInPractice(setup.approvals, rule.key)) return true;
+		}
+		return false;
+	}
+
 	std::string EvolveEmber::TestHeldBack(size_t candidate)
 	{
 		if (phase != Phase::Finished || !runner) return "Start a new run first.";
 		if (ProfilesChanged()) return "A practice model or connection changed. Start a new practice.";
+		if (AccessChanged()) return "Permissions or delegation changed. Start a new practice.";
 		if (candidate >= report.candidates.size() || !report.candidates[candidate].practiced) return "Its practice did not finish.";
 		stopping = limited = shortened = false;
 		message.clear();
@@ -341,6 +361,11 @@ namespace Ember
 		{
 			Stop();
 			message = "Stopped because a practice model or connection changed. Start a new practice.";
+		}
+		if (!stopping && AccessChanged())
+		{
+			Stop();
+			message = "Stopped because permissions or delegation changed. Start a new practice.";
 		}
 		if (phase == Phase::Evaluating)
 		{

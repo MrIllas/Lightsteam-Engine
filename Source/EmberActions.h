@@ -42,6 +42,7 @@ namespace Ember
 		std::string waitingFor;
 		bool started = false;
 		int actor = 0;
+		std::string workerName;
 		std::string importStage;
 		std::string rule, protection, destination, reviewDetails, decision;
 		bool allowTask = false, remember = false, invalidJson = false;
@@ -75,6 +76,7 @@ namespace Ember
 		std::function<void(int)> cancelCapture;
 		std::function<bool()> playing;
 		std::function<void(int)> snapshot;
+		std::function<std::vector<std::string>(const Step&)> resources;
 		std::function<bool(int, Step&)> prepare;
 		std::function<bool(int, Step&, Json&)> background;
 		std::function<void(int)> cancelWork;
@@ -103,6 +105,7 @@ namespace Ember
 		bool Pending() const { return next < steps.size(); }
 	};
 
+	bool TeamCommand(std::string_view action);
 	bool RoutineSceneEdit(std::string_view prompt);
 	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references);
 	Permissions Preflight(std::string_view prompt, bool autoTesting = false);

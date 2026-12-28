@@ -25,6 +25,11 @@ A careful setup: set Global to **Ask once per task**, and set deletion, **Replac
 
 Read the code before you approve **Compile and load scripts into the editor**. It can run code with the rights of your Windows account.
 
+[Sub-agents](Ember-Team.md#shared-edits-and-approvals) use the same policies. Choose
+the requesting worker from the approvals list when several actions need a decision.
+A task approval covers matching actions across the team. An approval for one action
+expires after that action. Task grants do not survive a restart.
+
 ## Window permissions
 
 Open **Configuration > Ember > Permission**. Ember can only read, change, open or capture windows that are ticked here, even while they are hidden. You can always use them all yourself.
@@ -61,7 +66,12 @@ Your messages go to the provider of the active profile. A request can also conta
 - files that you attach
 - scene data, code, Console messages and screenshots from windows that you allow
 
-With a local model, this data stays on your computer. If you switch from a local model to a cloud provider, the next message sends it the earlier conversation. [Archive](Ember-Chat.md#archives) the conversation first to avoid that.
+Check [worker profiles](Ember-Providers.md#worker-profiles) as well as the active profile.
+Each worker receives a focused assignment, the project goal, applicable rules and skills,
+selected references and relevant team updates. Its provider can receive authorized tool
+results. Reports and shared notes can reach other team members using different providers.
+
+If you switch from a local model to a cloud provider, the next message sends it the earlier conversation. [Archive](Ember-Chat.md#archives) the conversation first to avoid that.
 
 ## Screenshots
 

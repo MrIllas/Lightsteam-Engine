@@ -13,6 +13,7 @@ namespace Ember
 	};
 	Picture Decode(const std::string& data, int limit = 4096);
 	Picture LoadPicture(const fs::path& path, int limit = 4096);
+	Picture InspectPanel(int width, int height, const std::function<void()>& paint);
 	Picture Clipboard();
 	Picture FileIcon(const std::string& filename);
 	Picture PdfPage(const fs::path& path, int page, int& pages);

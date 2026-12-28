@@ -196,6 +196,85 @@ namespace Ember
 		return item;
 	}
 
+	namespace
+	{
+		// Editing a saved connection can change its account or billing mode without changing the ID.
+		std::string WorkerSelection(const Profile& value)
+		{
+			return Digest(Json::array({value.id, ProviderName(value.provider), value.model, value.endpoint, value.chatGPTAccount}).dump());
+		}
+	}
+
+	void WorkerRoleSettings::Select(const Profile* value)
+	{
+		profile = value ? value->id : "";
+		selection = value ? WorkerSelection(*value) : "";
+		effort.clear();
+	}
+
+	bool WorkerRoleSettings::Matches(const Profile& value) const
+	{
+		if (profile.empty()) return selection.empty();
+		return profile == value.id && selection == WorkerSelection(value);
+	}
+
+	const WorkerRoleSettings* Skills::Role(std::string_view role) const
+	{
+		if (role == "developer" || role == "development") return &developer;
+		if (role == "researcher" || role == "research") return &researcher;
+		if (role == "reviewer" || role == "review") return &reviewer;
+		return nullptr;
+	}
+
+	bool Skills::RoleEnabled(std::string_view role) const
+	{
+		const auto* options = Role(role);
+		return options && options->enabled && concurrency > 0 && !textOnly;
+	}
+
+	Json Skills::WorkerSettings(bool practice) const
+	{
+		auto save = [practice](const WorkerRoleSettings& role)
+		{
+			Json item = {{"enabled", role.enabled}};
+			if (!practice)
+			{
+				item["profile"] = role.profile;
+				item["selection"] = role.selection;
+				item["effort"] = role.effort;
+			}
+			return item;
+		};
+		Json data = {{"automatic", automaticDelegation}, {"developer", save(developer)},
+			{"researcher", save(researcher)}, {"reviewer", save(reviewer)}};
+		if (!practice)
+		{
+			data["miniEmbers"] = showMiniEmbers;
+			data["animations"] = taskAnimations;
+		}
+		return data;
+	}
+
+	void Skills::ReadWorkerSettings()
+	{
+		const auto data = settings.value("subagents", Json::object());
+		automaticDelegation = data.value("automatic", true);
+		showMiniEmbers = data.value("miniEmbers", true);
+		taskAnimations = data.value("animations", true);
+		auto load = [&data](const char* key, WorkerRoleSettings& role)
+		{
+			const auto item = data.value(key, Json::object());
+			role.enabled = item.value("enabled", true);
+			role.profile = item.value("profile", "");
+			role.selection = item.value("selection", "");
+			role.effort = item.value("effort", "");
+		};
+		load("developer", developer);
+		load("researcher", researcher);
+		load("reviewer", reviewer);
+		concurrency = std::clamp(settings.value("concurrency", 3), 0, 16);
+	}
+
 	void Skills::Open(const fs::path& prefs, const fs::path& source)
 	try
 	{
@@ -207,7 +286,7 @@ namespace Ember
 		revision.clear();
 		bundledWatch.reset();
 		userWatch.reset();
-		concurrency = 3;
+		ReadWorkerSettings();
 		textOnly = false;
 		fs::create_directories(directory / "skills");
 		Refresh(true);
@@ -277,7 +356,7 @@ namespace Ember
 				if (latest != revision)
 				{
 					settings = latest.empty() ? Json::object() : Json::parse(latest);
-					concurrency = std::clamp(settings.value("concurrency", 3), 1, 8);
+					ReadWorkerSettings();
 					textOnly = settings.value("textOnly", false);
 					revision = std::move(latest);
 					force = true;
@@ -288,6 +367,8 @@ namespace Ember
 			}
 			catch (...)
 			{
+				concurrency = 0;
+				revision.clear();
 				error = "Cannot refresh skill folders or skills.json.";
 			}
 		}
@@ -298,6 +379,7 @@ namespace Ember
 	{
 		if (directory.empty()) throw std::runtime_error("Preferences unavailable.");
 		settings["concurrency"] = concurrency;
+		settings["subagents"] = WorkerSettings(false);
 		settings["textOnly"] = textOnly;
 		for (auto& [name, item] : entries)
 		{

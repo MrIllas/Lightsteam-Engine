@@ -253,6 +253,24 @@ namespace Ember
 			const auto prompt = turn.at("user").get<std::string>();
 			if (!prompt.empty()) text += "\n## You\n\n" + prompt + "\n";
 			text += "\n## Ember\n\n" + turn.at("assistant").get<std::string>() + "\n";
+			if (turn.contains("team"))
+			{
+				const auto& team = turn.at("team");
+				text += "\n### Team\n\n" + team.at("board").get<std::string>() + "\n";
+				for (const auto& event : team.at("events"))
+					text += "\n- " + event.at("name").get<std::string>() + "  " + event.at("text").get<std::string>();
+				for (const auto& w : team.at("workers"))
+				{
+					text += "\n\n#### " + w.at("name").get<std::string>() + " - " + w.at("specialty").get<std::string>() +
+						"\n\n" + w.at("assignment").get<std::string>() + "\n\n" + w.at("report").get<std::string>() + "\n";
+					for (const auto& run : w.at("conversation").at("turns"))
+					{
+						text += "\n" + run.value("progress", "") + "\n";
+						for (const auto& step : run.at("steps"))
+							text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+					}
+				}
+			}
 			if (!detailed)
 			{
 				auto error = turn.value("error", "");

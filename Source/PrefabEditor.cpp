@@ -591,7 +591,7 @@ namespace PrefabEditor
 		}
 	}
 
-	void Toolbar()
+	void Toolbar(float reserve)
 	{
 		if (!ScriptUI::Scene().editingPrefab) return;
 		if (ImGui::Button("Back")) ImGui::OpenPopup("Return to scene");
@@ -618,7 +618,18 @@ namespace PrefabEditor
 		travel(-1, "Undo", ImGuiKey_Z, edit.cursor > 0);
 		travel(1, "Redo", ImGuiKey_Y, edit.cursor + 1 < edit.undo.size());
 		ImGui::SameLine();
-		ImGui::Text("Scene > %s", edit.path.c_str());
+		const auto title = "Scene > " + edit.path;
+		const auto pos = ImGui::GetCursorScreenPos();
+		const auto width = ImMax(1.f, ImGui::GetContentRegionAvail().x - reserve);
+		const auto text = ImGui::CalcTextSize(title.c_str());
+		if (text.x <= width) ImGui::TextUnformatted(title.c_str());
+		else
+		{
+			ImGui::Dummy({width, text.y});
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, ImGui::GetItemRectMax(), pos.x + width,
+				title.data(), title.data() + title.size(), &text);
+			ImGui::SetItemTooltip("%s", title.c_str());
+		}
 		if (ImGui::BeginPopup("Return to scene"))
 		{
 			ImGui::TextUnformatted("Return to the scene?");

@@ -148,6 +148,13 @@ namespace
 	};
 }
 
+Ember::Picture Ember::InspectPanel(int width, int height, const std::function<void()>& paint)
+{
+	InspectionFrame frame;
+	ImGui::GetIO().DisplaySize = {float(width), float(height)};
+	return frame.Draw(paint);
+}
+
 namespace
 {
 	void SimulationCamera(Camera& camera, const Ember::Json& lens)

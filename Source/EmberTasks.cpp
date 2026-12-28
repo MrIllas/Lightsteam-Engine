@@ -403,6 +403,7 @@ namespace Ember
 	void ChatSession::Archive(Conversation& chat, Checklist::State state)
 	{
 		auto& turn = chat.turns.back();
+		if (!chat.worker) PauseTeam(true);
 		chat.task->SetState(state);
 		turn.archived = std::move(chat.task);
 		chat.task.reset();
@@ -466,6 +467,7 @@ namespace Ember
 		if (!CheckTaskScene(task)) return;
 		auto& prior = chat.turns.back();
 		prior.StopResearch();
+		if (backgroundActor == chat.id) backgroundActor = 0;
 		auto& plan = prior.plan;
 		if (editor.cancelCapture) editor.cancelCapture(chat.id);
 		if (editor.cancelWork) editor.cancelWork(chat.id);
@@ -500,7 +502,7 @@ namespace Ember
 		LabelModel(turn);
 		WindowPrompt(turn.messages.user, turn.plan, false);
 		turn.plan.required = task.required | Preflight(turn.messages.user, turn.plan.autoTesting);
-		if (RequiresVision(turn.messages.user) && !(ai.Active()->Inputs() & Vision))
+		if (RequiresVision(turn.messages.user) && !(ProfileFor(chat)->Inputs() & Vision))
 		{
 			Cancel(chat, "Choose a model with vision to inspect images.");
 			return;
@@ -684,7 +686,15 @@ namespace Ember
 			bytes += exchange.user.size() + exchange.assistant.size() + 32;
 		}
 		if (fixed + bytes <= budget && (!chat.lastContext || *chat.lastContext < threshold)) return;
-		const size_t room = budget > fixed ? budget - fixed : 0;
+		size_t room = budget > fixed ? budget - fixed : 0;
+		// Tool descriptions can fill the estimate for an undiscovered local model.
+		// Keep a short recent exchange while leaving at least 1,024 tokens for a reply.
+		constexpr size_t brief = 256;
+		if (!profile.ContextWindow() && !profile.maxTokens && !profile.compactAt.contains(profile.model) &&
+			fixed + brief <= 3 * (FallbackWindow - 1024))
+		{
+			room = std::max(room, brief);
+		}
 		size_t keep = history.size();
 		size_t recent = 0;
 		while (keep)

@@ -124,6 +124,9 @@
     <ClCompile Include="EmberResearch.cpp" />
     <ClCompile Include="EmberKnowledge.cpp" />
     <ClCompile Include="EmberSkillUI.cpp" />
+    <ClCompile Include="EmberTeam.cpp" />
+    <ClCompile Include="EmberAnimation.cpp" />
+    <ClCompile Include="EmberCapacity.cpp" />
     <ClCompile Include="EmberChat.cpp" />
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
@@ -142,6 +145,8 @@
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberMaterials.cpp" />
     <ClCompile Include="EmberPhysics.cpp" />
+    <ClCompile Include="EmberTeamUITest.cpp" />
+    <ClCompile Include="EmberTeamTest.cpp" />
     <ClCompile Include="EmberEditorTest.cpp" />
     <ClCompile Include="EmberTrialTest.cpp" />
     <ClCompile Include="EmberHarness.cpp" />
@@ -158,6 +163,7 @@
     <ClCompile Include="EmberTrial.cpp" />
     <ClCompile Include="EmberComposer.cpp" />
     <ClCompile Include="EmberTranscript.cpp" />
+    <ClCompile Include="WindowAIChatTeam.cpp" />
     <ClCompile Include="WindowAIChat.cpp" />
     <ClCompile Include="Docs.cpp" />
     <ClCompile Include="WindowDocs.cpp" />
@@ -227,6 +233,8 @@
     <ClInclude Include="EmberSettings.h" />
     <ClInclude Include="EmberSkills.h" />
     <ClInclude Include="EmberSkillUI.h" />
+    <ClInclude Include="EmberAnimation.h" />
+    <ClInclude Include="EmberCapacity.h" />
     <ClInclude Include="EmberChat.h" />
     <ClInclude Include="EmberActions.h" />
     <ClInclude Include="EmberPlayChecks.h" />

@@ -238,6 +238,12 @@
     <ClCompile Include="EmberTrialTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
+    <ClCompile Include="EmberTeamUITest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberTeamTest.cpp">
+      <Filter>Source\Tests</Filter>
+    </ClCompile>
     <ClCompile Include="EmberEditorTest.cpp">
       <Filter>Source\Tests</Filter>
     </ClCompile>
@@ -295,6 +301,15 @@
     <ClCompile Include="EmberSkillUI.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
+    <ClCompile Include="EmberTeam.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberAnimation.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberCapacity.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="EmberChat.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -316,6 +331,9 @@
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="WindowEvolveEmber.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowAIChatTeam.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
@@ -597,6 +615,12 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberSkillUI.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberAnimation.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberCapacity.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberChat.h">

@@ -97,7 +97,8 @@ static int RunEngine(int argc, char** argv)
 	const bool inspectorTest = argc == 2 && !strcmp(argv[1], "--inspector-test");
 	const bool historyTest = argc == 2 && !strcmp(argv[1], "--history-test");
 	const bool vaultTest = argc == 2 && !strcmp(argv[1], "--vault-test");
-	const bool emberTest = argc == 2 && !strcmp(argv[1], "--ember-test");
+	const bool teamTest = argc == 2 && !strcmp(argv[1], "--ember-team-test");
+	const bool emberTest = teamTest || (argc == 2 && !strcmp(argv[1], "--ember-test"));
 	const bool trialTest = argc == 2 && !strcmp(argv[1], "--ember-trial-test");
 	const bool exportAnimation = argc == 2 && !strcmp(argv[1], "--animation-export-test");
 	const bool exportShowcase = argc == 2 && !strcmp(argv[1], "--rendering-showcase-export-test");
@@ -214,7 +215,7 @@ static int RunEngine(int argc, char** argv)
 	int smokeFrames = vaultTest ? 40 : 20;
 	if (inspectorTest) smokeFrames = 47;
 	else if (scriptUi) smokeFrames = 1200;
-	else if (emberTest) smokeFrames = 166;
+	else if (emberTest && !teamTest) smokeFrames = 166;
 	else if (historyTest) smokeFrames = 45;
 
 	const bool smoke = animation || showcase || vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
@@ -340,7 +341,8 @@ static int RunEngine(int argc, char** argv)
 					if (historyTest && frames > 3) HistoryKeyboardTest(*app, frames);
 					if (scripting) ScriptTest(*app, frames);
 					if (gizmos && frames == 3) GizmoTest(*app);
-					if (emberTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
+					if (teamTest && frames == 3) EmberEditorTest(*app, 0);
+					if (emberTest && !teamTest && (frames == 3 || frames == 6 || frames == 68 || frames == 86 || frames == 94 || frames == 102 || frames == 110 || frames == 124 ||
 						frames == 128 || frames == 136 || frames == 144 || frames == 164)) EmberEditorTest(*app, frames);
 					if (trialTest && (frames == 3 || frames == 8 || frames == 18))
 					{

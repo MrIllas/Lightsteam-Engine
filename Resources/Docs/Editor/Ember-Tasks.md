@@ -124,11 +124,16 @@ Ember has many commands. To keep requests small, the model first sees a short li
 
 Ember also adds matching pages of this manual and C# signatures to a request by itself. This lookup is local and needs no extra request.
 
-## Read-only subagents
+## Delegating work
 
-For research, Ember can start helpers that use the same model. They see only their assignment, your project rules and the references they were given, and they cannot edit. Expand an entry in the chat to read the findings.
+Ember can start [sub-agents](Ember-Team.md) while continuing its own work. Developers
+make project edits, researchers inspect information and reviewers can run authorized checks.
+Workers can publish milestones, coordinate directly and ask Ember to transfer a shared file
+or component. Ember collects their results before it finishes.
 
-Each one counts as a request. Up to three run at once. Change this under **Configuration > Ember > Skills**.
+Start your request with `/delegate` to ask for a team or `/solo` to keep it with Ember.
+The default is three simultaneous workers. Change the limit under
+**Configuration > Ember > Sub-agents**. See [Team commands](Ember-Team.md#team-commands).
 
 [Ember](Ember.md) · [Ember permissions and privacy](Ember-Permissions.md) · [History](History.md#ember-tasks)
 

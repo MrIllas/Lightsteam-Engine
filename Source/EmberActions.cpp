@@ -30,6 +30,7 @@ namespace Ember
 			{"view", "Screenshots and window visibility"},
 			{"project", "Settings, engine details and game export"},
 			{"chat", "Attachments, file delivery and read-only archives"},
+			{"team", "Delegate game development, research and review while you continue, coordinate workers and collect reports"},
 			{"research", "Manual, skills and read-only delegation. Also select groups for delegated reads"}};
 
 		struct Command
@@ -49,7 +50,14 @@ namespace Ember
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
 			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
-			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. No edits or nested delegation.", 0},
+			{"team", "spawn_agent", "Lead only. role:developer|researcher|reviewer, task:string, optional specialty, criteria, depends:[earlier worker names], resources:[Assets/paths or node UUIDs with optional /component], files:[attached IDs], image:bool for a developer image job. Returns assigned name immediately.", 0},
+			{"team", "team", "List workers, reports, owned resources and shared knowledge. Optional name for details.", 0},
+			{"team", "message_agent", "name:worker name or Ember, message:string. Send instructions, a question or answer. Lead messages can reactivate a worker.", 0},
+			{"team", "share", "message:string. Publish an interface, milestone, dependency or decision. Optional ready:true unblocks workers depending on you.", 0},
+			{"team", "wait_team", "Lead only. Optional name. Yield until a result or message arrives. Continue independent work first.", 0},
+			{"team", "control_agent", "Lead only. name, action:pause|resume|retry|cancel|close. Review a worker report before closing.", 0},
+			{"team", "handoff", "Lead only. resource:exact ownership key, name:new owner or Ember. Transfer exclusive editing responsibility.", 0},
+			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Launch read-only researchers without blocking. Collect findings with team or wait_team. Supply all needed references in task or reads. No edits or nested delegation.", 0},
 			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
 			{"assets", "import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
 				"Move this file out of the Vault into the Library? Scripts and shaders may compile."},
@@ -764,12 +772,18 @@ namespace Ember
 		}
 	}
 
+	bool TeamCommand(std::string_view action)
+	{
+		constexpr std::string_view actions[] = {"spawn_agent", "team", "message_agent", "share", "wait_team", "control_agent", "handoff", "investigate"};
+		return std::ranges::contains(actions, action);
+	}
+
 	bool Step::IsObservation() const
 	{
 		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
 			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
-		if (std::ranges::contains(reads, action)) return true;
+		if (TeamCommand(action) || std::ranges::contains(reads, action)) return true;
 		if (action == "animation" || action == "audio" || action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
 			action == "physics" || action == "transform")
 		{
@@ -972,6 +986,36 @@ namespace Ember
 			throw InvalidReply(path + " expected only the optional search argument.");
 		}
 		if (action == "investigate") need("assignments", "array");
+		if (!TeamCommand(action)) return;
+		if (action == "spawn_agent")
+		{
+			need("role");
+			need("task");
+			optional("specialty");
+			optional("criteria");
+			optional("image", "boolean");
+			for (auto* field : {"depends", "resources", "files"})
+			{
+				if (!args.contains(field)) continue;
+				auto& list = RequireField(args, field, "array", path);
+				if (list.size() > 64) throw InvalidReply(path + " too many entries.");
+				for (auto& item : list)
+				{
+					if (!item.is_string() || item.get_ref<const std::string&>().empty())
+						throw InvalidReply(path + " expected nonempty string entries.");
+				}
+			}
+			if (args.at("task") == "" || args.at("task").get_ref<const std::string&>().size() > 8192)
+				throw InvalidReply(path + " expected a task of 1 to 8192 bytes.");
+		}
+		if (action == "message_agent" || action == "control_agent" || action == "handoff") need("name");
+		if (action == "team" || action == "wait_team") optional("name");
+		if (action == "control_agent") need("action");
+		if (action == "handoff") need("resource");
+		if (action == "share") optional("ready", "boolean");
+		if (action == "message_agent" || action == "share") need("message");
+		if (action != "investigate" && (args.dump().size() > 16384 || SensitiveText(args.dump())))
+			throw InvalidReply(path + " keep team instructions short and free of credentials.");
 	}
 
 	static const Command& RequireCommand(const std::string& action, const ToolGroups* selected, const std::string& path)
@@ -1041,7 +1085,7 @@ namespace Ember
 					if (localActions > 4096) throw InvalidReply("Limit procedures to 4096 actions per plan.");
 					follow = true;
 				}
-				if (step.action == "vault_search" || step.action == "vault_inspect") follow = true;
+				if (TeamCommand(action) || step.action == "vault_search" || step.action == "vault_inspect") follow = true;
 				if (step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
 				if (step.action == "investigate")
 				{
