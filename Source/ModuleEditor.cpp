@@ -29,6 +29,7 @@
 #include "WindowAnimation.h"
 #include "WindowInspector.h"
 #include "WindowLibrary.h"
+#include "WindowUsages.h"
 #include "WindowVault.h"
 #include "WindowCodeEditor.h"
 
@@ -236,6 +237,22 @@ bool ModuleEditor::Start()
 	auto* library = new WindowLibrary(thumbnails);
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
 	windows.emplace_back(library);
+	auto* usages = new WindowUsages();
+	windows.emplace_back(usages);
+	library->revealLibrary = [this, library] { OpenPanel(*library); };
+	library->findUsages = [this, usages](const std::string& path)
+	{
+		usages->Find(path);
+		OpenPanel(*usages);
+	};
+	usages->revealObject = game->revealCamera;
+	usages->revealAsset = [this, library](const std::string& path)
+	{
+		if (!library->RevealFile(path, true)) return false;
+		OpenPanel(*PanelByTitle("Inspector"));
+		return true;
+	};
+	usages->revealSettings = [this] { OpenPanel(*projectSettings); };
 	eProps->codeEditor = new WindowCodeEditor(*app);
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
@@ -288,6 +305,7 @@ bool ModuleEditor::Start()
 	}
 
 	app->canQuit = [] { return ProjectHistory::current->Quit(); };
+	layouts.Load();
 	Graphics::InitUI();
 
 	return true;
@@ -386,7 +404,14 @@ void ModuleEditor::DrawEditorGui()
 	history->Begin();
 	eProps->codeEditor->PollProject();
 	history->PollEmber();
-	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && (GameTime::IsStopped() || !Scripts::gameFocused))
+	const bool editorInput = GameTime::IsStopped() || !Scripts::gameFocused;
+	if (editorInput && ImGui::IsKeyChordPressed(ImGuiKey_F3) &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::GetDragDropPayload() &&
+		!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+	{
+		palette.Open();
+	}
+	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && editorInput)
 	{
 		auto* focused = ImGui::GetCurrentContext()->NavWindow;
 		std::string_view panel = focused ? focused->RootWindow->Name : "";
@@ -396,6 +421,8 @@ void ModuleEditor::DrawEditorGui()
 	// Menus
 	MainMenuBar();
 	SubMenuBar();
+	palette.Draw(*this);
+	layouts.Dialogs(windows, maximizer);
 	Scripts::gameFocused = false;
 	projectSettings->Shortcuts();
 	UpdateWindows();
@@ -420,9 +447,13 @@ void ModuleEditor::DrawEditorGui()
 #pragma region EditorRender
 void ModuleEditor::BeginRender()
 {
+	if (layouts.Pending())
+	{
+		auto* code = eProps->codeEditor;
+		layouts.Apply(windows, maximizer, code->Dirty() ? code : nullptr);
+	}
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
-	ScriptUI::TestInput();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
@@ -444,6 +475,30 @@ void ModuleEditor::EndRender()
 #pragma endregion Imgui Render methods
 
 #pragma region GUI
+const std::vector<ModuleEditor::ViewGroup>& ModuleEditor::ViewGroups()
+{
+	static const auto groups = []
+	{
+		std::vector<ViewGroup> result;
+		for (auto group : Ember::windowGroups)
+		{
+			if (group.members == Ember::Access::About) continue;
+			auto& menus = result.emplace_back(ViewGroup{group.title, {}}).panels;
+			for (auto panel : Ember::panels)
+			{
+				if (group.members & panel.bit) menus.push_back(panel.title);
+			}
+			if (group.members & Ember::Access::Library)
+			{
+				menus.insert(menus.end(), {"Vault", "History", "Find Usages", "Audio Mixer", "Animation", "Animator", "Timeline"});
+			}
+			if (group.members & Ember::Access::Chat) menus.push_back(WindowEvolveEmber::Title);
+		}
+		return result;
+	}();
+	return groups;
+}
+
 void ModuleEditor::MainMenuBar()
 {
 	if (ImGui::BeginMainMenuBar())
@@ -476,26 +531,13 @@ void ModuleEditor::MainMenuBar()
 		};
 		if (ImGui::BeginMenu("View"))
 		{
-			for (auto group : Ember::windowGroups)
+			if (ImGui::MenuItem("Command Palette", "F3")) palette.Open();
+			layouts.Menu();
+			ImGui::Separator();
+			for (const auto& group : ViewGroups())
 			{
-				if (group.members == Ember::Access::About || !ImGui::BeginMenu(group.title)) continue;
-				for (auto panel : Ember::panels)
-				{
-					if (group.members & panel.bit) item(panel.title);
-				}
-				if (group.members & Ember::Access::Library)
-				{
-					item("Vault");
-					item("History");
-					item("Audio Mixer");
-					item("Animation");
-					item("Animator");
-					item("Timeline");
-				}
-				if (group.members & Ember::Access::Chat)
-				{
-					item(WindowEvolveEmber::Title);
-				}
+				if (!ImGui::BeginMenu(group.title)) continue;
+				for (auto title : group.panels) item(title);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();
@@ -640,6 +682,7 @@ Window* ModuleEditor::PanelByTitle(std::string_view title) const
 
 void ModuleEditor::OpenPanel(Window& window)
 {
+	if (maximizer.Maximized() && maximizer.Maximized() != &window) maximizer.Restore();
 	if (!window.enabled)
 	{
 		window.enabled = true;

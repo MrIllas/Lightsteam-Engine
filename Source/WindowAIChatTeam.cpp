@@ -567,7 +567,7 @@ void WindowAIChat::DrawWorker(const Ember::Team& team, const Ember::Worker& work
 					ImGui::SeparatorText("Report");
 					ImGui::TextWrapped("%s", worker.report.c_str());
 				}
-				if (scroll || (atBottom && !toggled))
+				if (scroll || (atBottom && !toggled && transcript.find.term.empty()))
 				{
 					ImGui::SetScrollHereY(1.f);
 					scroll = false;

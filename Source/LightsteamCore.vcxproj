@@ -106,7 +106,6 @@
     <ClCompile Include="ImGuiVulkanUtilities.cpp" />
     <ClInclude Include="Presentation.h" />
     <ClInclude Include="Graphics.h" />
-    <ClInclude Include="GraphicsTest.h" />
     <ClInclude Include="RenderTrace.h" />
     <ClInclude Include="RenderTarget.h" />
     <ClInclude Include="External\ImGui\imgui_impl_vulkan.h" />

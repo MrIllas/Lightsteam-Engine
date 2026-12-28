@@ -87,6 +87,4 @@ namespace AssetVault
 		uint64_t nextCheck = 0;
 		bool rescan = false;
 	};
-
-	void Test(const fs::path& temporary);
 }

@@ -28,6 +28,17 @@ Drop an object on another one to make it a child. Drop it between rows to change
 
 To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube icon marks prefab instances.
 
+## Find objects by component or script
+
+Open **Filter** next to the search box. Type `AudioSource` to find objects with an audio
+source, or choose an attached C# class such as `PlayerMove` under **Script classes**.
+The class filter includes disabled instances. Choose **Script** to see all scripted objects.
+You can also choose a specific collider or joint type, such as **BoxCollider** or **HingeJoint**.
+
+Leave the main search box empty to match any object name. Type there to narrow the results
+by name. Press **Ctrl+A** with the Hierarchy focused to select just the matches. **Clear**
+removes the type filter and keeps the name search.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

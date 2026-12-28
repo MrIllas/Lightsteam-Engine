@@ -15,7 +15,10 @@ editing the scene.
 Stop Play and return from prefab editing to use these controls. A working overlay-only
 menu or an **Always** camera keeps rendering normally.
 
-Select a camera to preview its view in the lower right of Scene, even when disabled. Drag its upper-left corner to resize it. The preview shows that camera alone. Expand **Statistics** in the Inspector to inspect visibility and draw counts.
+Select a camera to preview its view in the lower right of Scene, even when disabled. Click
+**Pin** to keep that camera in view while you select and move a light or prop. Click **Unpin**
+to follow the selection again. Drag the upper-left corner to resize the preview. It shows
+that camera alone. Expand **Statistics** in the Inspector to inspect visibility and draw counts.
 
 For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and (0.5, 0, 0.5, 1) on a second **Always** camera. For a minimap, use **Orthographic**, a higher **Depth**, and (0.75, 0, 0.25, 0.25). **Culling Mask** uses Project Settings layer names. Screen HUD drawing runs once over the composition.
 

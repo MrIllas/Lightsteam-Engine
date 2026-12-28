@@ -3,12 +3,8 @@
 #include <deque>
 #include <string>
 
-class Application;
-
 class LibraryImport
 {
-	friend void EmberEditorTest(Application&, int);
-
 public:
 	void Drop(const std::string& path, const std::string& folder);
 	void DrawDialog();

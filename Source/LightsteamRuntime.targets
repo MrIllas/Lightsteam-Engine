@@ -3,7 +3,7 @@
     <ItemGroup>
       <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\DXC\libx64\dxcompiler.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL\lib\x64\*.dll" />
-      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine' Or '$(MSBuildProjectName)'=='EmberTests'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
+      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\PhysFS\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\DevIL\libx64\*.dll" Exclude="$(MSBuildThisFileDirectory)External\DevIL\libx64\ILUT.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL_ttf\lib\x64\SDL3_ttf.dll" />

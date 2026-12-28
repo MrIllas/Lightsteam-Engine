@@ -18,8 +18,8 @@ class GameObject;
 class WindowCodeEditor : public Window
 {
 	friend class ProjectHistory;
+	friend class CommandPalette;
 	friend struct EmberEditor;
-	friend void UIValidation(Application& app);
 	friend struct EmberCapture;
 
 public:
@@ -31,6 +31,7 @@ public:
 
 	// These run even when the window is hidden.
 	void PollProject();
+	bool Dirty() const;
 	void Dialogs();
 	std::string HelpSymbol() const;
 
@@ -97,7 +98,6 @@ private:
 		Exit
 	};
 
-	bool Dirty() const;
 	bool RequestExit();
 	std::string SaveWarning(const std::string& path);
 	void RequestSave(const std::string& path);
@@ -145,15 +145,18 @@ private:
 	bool showLocations = false;
 };
 
-// Entry points shared with the Inspector, Project and editor input tests.
+namespace Inspector
+{
+	class ReferencePicker;
+}
+
+// Entry points shared with the Inspector and Project.
 namespace ScriptUI
 {
 	void Open(const std::string& path, int line = 0, int column = 0);
 	void NewBehaviour(const std::string& folder);
-	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects);
+	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects, Inspector::ReferencePicker& picker);
 	ModuleScene& Scene();
 	bool Report(const Authoring::Result& result);
 	bool SetControl(Authoring::Control);
-	void Mark(const char* item);
-	void TestInput();
 } // namespace ScriptUI

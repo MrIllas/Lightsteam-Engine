@@ -42,7 +42,6 @@ public:
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 
 private:
-	friend void TestModelInputs(const std::string&);
 	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr);
 
 	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr);

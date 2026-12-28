@@ -1027,8 +1027,7 @@ last valid state where recovery is possible.
    packed games without editor assets or a shader compiler. Extend the export
    manifest and player checks beyond uniform sizes and image counts to cover selected formats,
    stage capabilities, storage limits and all required runtime variants.
-5. Extend [Vulkan tests](../Source/VulkanTest.cpp), [script tests](../Source/ScriptTest.cpp) and the
-   existing [editor test suites](Testing.md). Exercise 1×, 3×, 4× and 6× scales, negative
+5. Extend the [local Vulkan, script and editor tests](Testing.md). Exercise 1×, 3×, 4× and 6× scales, negative
    half-steps, odd sizes, 125% and 150% DPI, partial viewports and texture feedback. Run
    synchronization validation separately from timing. Record warmed frame time distributions and
    memory by technique on the same hardware.

@@ -95,7 +95,7 @@ A *harness* is everything that shapes a request without being the model: guides,
 6. The best change must hold up on requests that were kept back. Only the final reviewer sees comparisons across both groups.
 7. `EmberPracticeLog` renders patch notes for Evolve Ember and the Markdown files. The final review is advisory. Stops and failed reviews keep a local summary.
 
-The method follows [Meta-Harness](https://arxiv.org/abs/2603.28052). `--ember-trial-test` runs all of it without a provider.
+The method follows [Meta-Harness](https://arxiv.org/abs/2603.28052). The [local test runner](Testing.md) exercises the workflow without a provider using `--ember-trial-test`.
 
 ## Adding a command
 
@@ -103,7 +103,7 @@ The method follows [Meta-Harness](https://arxiv.org/abs/2603.28052). `--ember-tr
 2. Implement it in `EmberEditor.cpp` or a file for its area. Use the [authoring services](Scripting.md#authoring-services) or scene functions that the windows use.
 3. Return a short result that lets the model check what happened. Never include keys or private paths.
 4. Make it reversible through the project history, or give it an approval rule.
-5. Extend `EmberEditorTest.cpp` and run `--ember-test`.
+5. If available, extend `Tests/Source/EmberEditorTest.cpp` and run `--ember-test` with the local runner.
 
 ## Why a custom agent
 

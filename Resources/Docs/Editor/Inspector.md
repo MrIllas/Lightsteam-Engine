@@ -10,7 +10,13 @@ Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A
 
 1. Start [Play](Game.md). You can pause while you tune values.
 2. Check **Keep** beside a component to keep its final properties. Check **Keep on Stop** at the top to include the name, layer, active state and all components on each selected node. To include every object, clear the Hierarchy filter, focus the Hierarchy and press **Ctrl+A** first.
-3. Stop Play. The selected values return to the editable scene. Use **Ctrl+Z** to undo the batch or save the scene to write it to disk.
+3. Click **Review Keep on Stop** at the top of Inspector to see all pending choices by object.
+   **Remove** drops one choice. **Remove object** drops all choices for that object. Both
+   leave the running scene alone.
+4. Stop Play and open **Keep on Stop results**. The report lists what changed, what stayed
+   the same and why a value was skipped. For example, a Transform can be skipped if the
+   object changed parent. Choose **Dismiss results** when you finish reviewing.
+5. Press **Ctrl+Z** once to undo the whole batch, or save the scene to keep it on disk.
 
 You can change your choices until Stop. They reset for each run. The Inspector takes the final values, including changes made by scripts or physics before you checked the box. Unchecked properties revert. If gameplay loads another scene, the editor takes the values just before the original scene closes.
 
@@ -82,7 +88,13 @@ Supported types:
 - assets: Resource, Mesh, Texture, RenderTexture, Skybox, Material, Shader and Prefab
 - one-dimensional arrays and `List<T>` of these
 
-Drag an object or asset onto a reference field, or use its picker. If an object has several colliders or joints, the picker lets you choose one.
+Drag an object or asset onto a reference field, or open the picker and search by name or path.
+Compare the paths to distinguish two materials named `Wood`. Use **Show in Library** beside an
+asset or a result to reveal it while keeping the same object in the Inspector.
+
+If you drop a node with two matching colliders onto a collider field, **Choose an instance**
+lists those two colliders in Inspector order. Choose one to assign it or press **Escape** to
+leave the reference unchanged.
 
 ### Curves
 

@@ -4,7 +4,9 @@
 #include "Loggs.h"
 #include "ModuleEditor.h"
 #include "ImGuiUtilities.h"
+#include "ImGui/misc/cpp/imgui_stdlib.h"
 #include "External/PugiXml/src/pugixml.hpp"
+#include <algorithm>
 #include <format>
 #include <vector>
 
@@ -22,12 +24,6 @@ WindowConsole::~WindowConsole()
 
 void WindowConsole::Update()
 {
-	if (loggs->Size() > lastSize)
-	{
-		lastSize = loggs->Size();
-		scrollDown = true;
-	}
-
 	const auto view = [&]()
 	{
 		return showTime | (collapse << 1) | (logError << 2) | (logAttention << 3) | (logEngine << 4) | (logSuccess << 5) | (showEmber << 6) | (showEngine << 7);
@@ -42,16 +38,42 @@ void WindowConsole::Update()
 		SourceGUI("Ember", "Ember.Information", showEmber);
 		ImGui::SameLine();
 		SourceGUI("Engine", "Icon.Engine", showEngine);
-		if (previousView != view()) anchor = caret = 0;
+		if (previousView != view()) anchor = caret = {};
+		const bool searchChanged = SearchGUI();
 
 		DrawPlayIssue();
 		if (ImGui::BeginChild("TextArea", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
 		{
-			DrawLogText();
+			DrawLogText(searchChanged);
 		}
 		ImGui::EndChild();
 	}
 	ImGui::End();
+}
+
+bool WindowConsole::SearchGUI()
+{
+	const auto& style = ImGui::GetStyle();
+	const float jumpWidth = ImGui::CalcTextSize("Jump to Latest").x + 2 * style.FramePadding.x;
+	const float gap = style.ItemSpacing.x;
+	const float minimum = ImGui::CalcTextSize("Search Console...").x + 2 * style.FramePadding.x;
+	ImGui::SameLine();
+	if (ImGui::GetContentRegionAvail().x < minimum + jumpWidth + gap) ImGui::NewLine();
+	const float width = ImGui::GetContentRegionAvail().x;
+	const bool inlineJump = width > jumpWidth + gap + ImGui::CalcTextSize("Search").x + 2 * style.FramePadding.x;
+	if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_F)) ImGui::SetKeyboardFocusHere();
+	ImGui::SetNextItemWidth(inlineJump ? width - jumpWidth - gap : -1.f);
+	const bool changed = ImGui::InputTextWithHint("##Find", "Search Console...", &search, ImGuiInputTextFlags_EscapeClearsAll);
+	ImGui::SetItemTooltip("Search messages (Ctrl+F). Escape clears the search.");
+	if (inlineJump) ImGui::SameLine();
+	ImGui::BeginDisabled(follow);
+	if (ImGui::Button("Jump to Latest"))
+	{
+		follow = true;
+		previousScroll = 0;
+	}
+	ImGui::EndDisabled();
+	return changed;
 }
 
 bool WindowConsole::ReportPlay(Authoring::Result result)
@@ -109,15 +131,23 @@ void WindowConsole::DrawPlayIssue()
 	ImGui::Separator();
 }
 
-void WindowConsole::DrawLogText()
+void WindowConsole::DrawLogText(bool searchChanged)
 {
 	struct Line
 	{
-		size_t start, end;
+		size_t start, end, messageEnd;
+		unsigned message;
 		ImU32 color;
 	};
 	std::vector<Line> lines;
 	std::string text;
+	const float step = ImGui::GetTextLineHeightWithSpacing();
+	const float scroll = ImGui::GetScrollY();
+	if (scroll < previousScroll && scroll < ImGui::GetScrollMaxY()) follow = false;
+	previousScroll = scroll;
+	size_t selectionStart = std::string::npos;
+	size_t selectionEnd = std::string::npos;
+	size_t caretRow = std::string::npos;
 	const bool ember = EditorProperties::Instance()->colorMode == COLORMODE::LightsteamEmber;
 	float width = ImGui::GetWindowWidth() - 2 * ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ScrollbarSize;
 	for (unsigned i = 0; i < loggs->Size(collapse); ++i)
@@ -148,46 +178,60 @@ void WindowConsole::DrawLogText()
 				color = ember ? ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled) : ImVec4(.75f, .75f, .75f, 1);
 		}
 
+		const char* message = loggs->GetString(i, collapse);
+		if (!search.empty() && !ImStristr(message, nullptr, search.c_str(), nullptr)) continue;
 		if (!lines.empty()) text += '\n';
 		size_t start = text.size();
 		if (showTime) text.append(loggs->GetTime(i, collapse)).append(" ");
 		if (collapse) text += "[" + std::to_string(loggs->GetCollapseCount(i)) + "] ";
-		text += loggs->GetString(i, collapse);
+		text += message;
+		if (anchor.message == i) selectionStart = text.size() - (std::min)(anchor.fromEnd, text.size() - start);
+		if (caret.message == i) selectionEnd = text.size() - (std::min)(caret.fromEnd, text.size() - start);
 		for (;;)
 		{
 			const size_t newline = text.find('\n', start);
 			const size_t end = newline == std::string::npos ? text.size() : newline;
-			lines.push_back({start, end, ImGui::GetColorU32(color)});
+			if (caret.message == i && selectionEnd >= start && selectionEnd <= end) caretRow = lines.size();
+			lines.push_back({start, end, text.size(), i, ImGui::GetColorU32(color)});
 			const float length = ImGui::CalcTextSize(text.data() + start, text.data() + end).x;
 			if (length > width) width = length;
 			if (newline == std::string::npos) break;
 			start = end + 1;
 		}
 	}
-	if (lines.empty()) return;
+	if (lines.empty())
+	{
+		if (!search.empty()) ImGui::TextDisabled("No matching messages");
+		return;
+	}
 
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
-	const float step = ImGui::GetTextLineHeightWithSpacing();
 	ImGui::InvisibleButton("##log", ImVec2(width > 0 ? width : 1, step * lines.size()));
 	if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
 	const bool dragging = ImGui::IsItemActive();
 	if (dragging)
 	{
 		const ImVec2 mouse = ImGui::GetMousePos();
-		const int row = static_cast<int>((mouse.y - origin.y) / step);
-		caret = mouse.y < origin.y ? 0 : text.size();
-		if (mouse.y >= origin.y && row < static_cast<int>(lines.size()))
+		const float row = (mouse.y - origin.y) / step;
+		caretRow = static_cast<size_t>(std::clamp(row, 0.f, static_cast<float>(lines.size() - 1)));
+		const Line& line = lines[caretRow];
+		selectionEnd = mouse.y < origin.y ? 0 : text.size();
+		if (row >= 0 && row < lines.size())
 		{
-			const Line& line = lines[row];
 			const char* remaining = text.data() + line.start;
 			if (mouse.x > origin.x)
 			{
 				ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), mouse.x - origin.x, 0,
 					text.data() + line.start, text.data() + line.end, &remaining);
 			}
-			caret = remaining - text.data();
+			selectionEnd = remaining - text.data();
 		}
-		if (ImGui::IsItemActivated()) anchor = caret;
+		caret = {line.message, line.messageEnd - selectionEnd};
+		if (ImGui::IsItemActivated())
+		{
+			anchor = caret;
+			selectionStart = selectionEnd;
+		}
 		else
 		{
 			const ImVec2 top = ImGui::GetWindowDrawList()->GetClipRectMin();
@@ -201,10 +245,11 @@ void WindowConsole::DrawLogText()
 				ImGui::SetScrollX(ImGui::GetScrollX() + (mouse.x < top.x ? -step : step));
 			}
 		}
-		scrollDown = false;
+		follow = false;
 	}
-	const size_t first = anchor < caret ? anchor : caret;
-	const size_t last = anchor < caret ? caret : anchor;
+	if (selectionStart == std::string::npos || selectionEnd == std::string::npos) selectionStart = selectionEnd = 0;
+	const size_t first = (std::min)(selectionStart, selectionEnd);
+	const size_t last = (std::max)(selectionStart, selectionEnd);
 	if (first < last && ImGui::IsWindowFocused() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_C))
 	{
 		ImGui::SetClipboardText(text.substr(first, last - first).c_str());
@@ -231,11 +276,37 @@ void WindowConsole::DrawLogText()
 		}
 		pos.y += step;
 	}
-	if (scrollDown)
+	if (follow)
 	{
 		ImGui::SetScrollHereY(1);
-		scrollDown = false;
 	}
+	else if (searchChanged)
+	{
+		const auto row = std::lower_bound(lines.begin(), lines.end(), readingMessage,
+			[](const Line& line, size_t index) { return line.message < index; });
+		ImGui::SetScrollY((row - lines.begin()) * step - readingOffset);
+	}
+	else
+	{
+		// Prefer a visible selection, otherwise keep the first visible message in place as the search changes.
+		size_t row = (std::min)(static_cast<size_t>(scroll / step), lines.size() - 1);
+		if (caretRow != std::string::npos && caretRow >= row && origin.y + caretRow * step < draw->GetClipRectMax().y)
+		{
+			row = caretRow;
+		}
+		readingMessage = lines[row].message;
+		while (row && lines[row - 1].message == readingMessage) --row;
+		readingOffset = row * step - scroll;
+	}
+}
+
+void WindowConsole::ClearLogs()
+{
+	anchor = caret = {};
+	follow = true;
+	previousScroll = 0;
+	loggs->Delete();
+	loggs = Loggs::Instance();
 }
 
 void WindowConsole::ClearGUI()
@@ -243,10 +314,7 @@ void WindowConsole::ClearGUI()
 	if (ImGui::Button("Clear"))
 	{
 		playIssue = {};
-		anchor = caret = 0;
-		lastSize = 0;
-		loggs->Delete();
-		loggs = loggs->Instance();
+		ClearLogs();
 	}
 }
 

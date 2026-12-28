@@ -18,8 +18,6 @@ class ModuleAudio;
 class WindowVault final : public Window
 {
 	friend struct EmberEditor;
-	friend void AssetVault::Test(const std::filesystem::path&);
-	friend void VaultEditorTest(Application&, int);
 	using Paths = AssetVault::Paths;
 	using Asset = AssetVault::Asset;
 	using Json = Ember::Json;

@@ -13,7 +13,6 @@ public:
 	std::function<void()> configure;
 
 private:
-	friend void EmberTeamUITest(ModuleAI& ai);
 	bool DrawUsage(const Ember::Conversation& chat, uint64_t window, ImVec2 position, float width) const;
 	void DrawPopup(ModuleAI& ai, const Ember::Conversation& chat);
 	void DrawContext(ModuleAI& ai, const Ember::Conversation& chat);

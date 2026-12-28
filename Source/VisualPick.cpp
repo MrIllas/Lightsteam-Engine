@@ -21,14 +21,17 @@ void VisualPick::Cancel()
 	requested = false;
 	mapScreen = false;
 	miss = false;
+	columns = rows = 1;
 	objects.clear();
 }
 
-void VisualPick::Request(int x, int y)
+void VisualPick::Request(int x, int y, int columns, int rows)
 {
 	Cancel();
 	this->x = x;
 	this->y = y;
+	this->columns = columns;
+	this->rows = rows;
 	requested = true;
 }
 
@@ -54,14 +57,15 @@ void VisualPick::Render(Camera& camera, float2 size, const RenderScene& scene, c
 {
 	if (!requested || !Graphics::Recording()) return;
 	requested = false;
-	if (x < 0 || y < 0 || x >= int(size.x) || y >= int(size.y) || visible.empty())
+	if (x < 0 || y < 0 || x >= int(size.x) || y >= int(size.y) || columns <= 0 || rows <= 0 ||
+		columns > int(size.x) - x || rows > int(size.y) - y || visible.empty())
 	{
 		miss = true;
 		return;
 	}
 	if (visible.size() > 0xffffff) throw std::runtime_error("Visual picking supports up to 16,777,215 objects per view");
 	objects.reserve(visible.size());
-	Graphics::BeginPick(x, y, int(size.x), int(size.y));
+	Graphics::BeginPick(x, y, int(size.x), int(size.y), columns, rows);
 	try
 	{
 		Graphics::SetView(Renderer::DescribeView(camera, size, scene));
@@ -99,11 +103,30 @@ void VisualPick::Render(Camera& camera, float2 size, const RenderScene& scene, c
 
 bool VisualPick::Poll(std::string& uuid)
 {
-	uint32_t pixel = 0;
-	if (!miss && (!pending || !Graphics::PickResult(pending, pixel))) return false;
-	const uint32_t index = pixel & 0xffffff;
+	std::span<const uint32_t> pixels;
+	if (!miss && (!pending || !Graphics::PickResult(pending, pixels))) return false;
+	const uint32_t index = pixels.empty() ? 0 : pixels.front() & 0xffffff;
 	if (index && index <= objects.size()) uuid = objects[index - 1];
 	else uuid.clear();
+	Cancel();
+	return true;
+}
+
+bool VisualPick::Poll(std::vector<std::string>& hits)
+{
+	std::span<const uint32_t> pixels;
+	if (!miss && (!pending || !Graphics::PickResult(pending, pixels))) return false;
+	hits.clear();
+	std::vector<bool> seen(objects.size());
+	for (uint32_t pixel : pixels)
+	{
+		const uint32_t index = pixel & 0xffffff;
+		if (index && index <= objects.size()) seen[index - 1] = true;
+	}
+	for (size_t i = 0; i < objects.size(); ++i)
+	{
+		if (seen[i]) hits.push_back(objects[i]);
+	}
 	Cancel();
 	return true;
 }

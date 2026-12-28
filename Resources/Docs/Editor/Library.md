@@ -8,7 +8,15 @@ Font thumbnails show **Lightsteam** in the grid and **Ls** in the list when the 
 
 ## Browsing and selection
 
-The folder tree is on the left and the current folder on the right. The arrow goes up one level. Search filters the current folder.
+The folder tree is on the left and the current folder on the right. The arrow goes up one level.
+Choose **This Folder** to search its immediate contents. Choose **All Assets** to search names
+and paths across readable project, package and module folders. You can also press **F3** and
+choose **Search All Assets**.
+
+Try searching for `Stone` and changing **All Types** to **Materials**. Compare the paths in the
+results list to tell files with the same name apart. Click **Folder** or right-click a result
+and choose **Open Containing Folder**. **Back** or **Alt+Left** returns to the same query,
+type filter, selection and scroll position.
 
 | Double-click | Result |
 | --- | --- |
@@ -22,13 +30,18 @@ Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+F | Focus the search box for the current folder. |
+| Ctrl+F | Focus the search box in the current search scope. |
 | Ctrl+A | Select the files and folders shown by the current search. Expanded meshes belong to their model. |
 | F2 | Rename a single file or folder. Files keep their extension. |
 | Ctrl+D | Duplicate the selection in place with numbered names. Your clipboard stays unchanged. |
 
 With the folder tree focused, **F2** and **Ctrl+D** act on the current folder.
 Stop Play to rename or duplicate items. Library roots and read-only items are protected.
+
+## Find Usages
+
+Right-click a single asset and choose [Find Usages](Find-Usages.md) to see which objects and
+other files refer to it. You can follow a texture to a material and then to a scene object.
 
 ## Creating assets
 

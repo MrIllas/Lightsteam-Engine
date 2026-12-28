@@ -27,25 +27,15 @@
   <ItemGroup>
     <ResourceCompile Include="Lightsteam.rc" />
     <Image Include="..\Resources\icons\Logo\logo.ico" />
-    <ClCompile Include="VulkanTest.cpp" />
-    <ClCompile Include="ShaderTest.cpp" />
     <ClCompile Include="ShaderAuthoring.cpp" />
     <ClInclude Include="ShaderAuthoring.h" />
-    <ClInclude Include="ShaderTest.h" />
-    <ClInclude Include="TexelSplattingTest.h" />
     <ClInclude Include="Authoring.h" />
     <ClCompile Include="Documents.cpp" />
     <ClCompile Include="Authoring.cpp" />
-    <ClCompile Include="ScriptTest.cpp" />
-    <ClCompile Include="PhysicsQueryTest.cpp" />
-    <ClCompile Include="PhysicsTest.cpp" />
     <ClCompile Include="PhysicsGizmos.cpp" />
     <ClInclude Include="PhysicsGizmos.h" />
     <ClCompile Include="PrefabEditor.cpp" />
     <ClInclude Include="PrefabEditor.h" />
-    <ClInclude Include="PrefabTests.h" />
-    <ClInclude Include="ApiProbe.h" />
-    <ClInclude Include="MathProbe.h" />
     <ClInclude Include="CurveEditor.h" />
     <ClCompile Include="CurveEditor.cpp" />
     <ClCompile Include="ScriptInspector.cpp" />
@@ -64,7 +54,6 @@
     <ClCompile Include="ShaderCompiler.cpp" />
     <ClCompile Include="ShaderFormat.cpp" />
     <ClCompile Include="Main.cpp" />
-    <ClCompile Include="AnimationTest.cpp" />
     <ClCompile Include="WindowAnimation.cpp" />
     <ClCompile Include="WindowAnimationClips.cpp" />
     <ClCompile Include="WindowAnimator.cpp" />
@@ -94,11 +83,10 @@
     <None Include="..\Resources\EditorDefaults\imgui.ini" />
     <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="ProjectHistory.cpp" />
-    <ClCompile Include="HistoryTest.cpp" />
     <ClInclude Include="ProjectHistory.h" />
     <ClCompile Include="ModuleEditor.cpp" />
+    <ClCompile Include="EditorLayouts.cpp" />
     <ClCompile Include="PanelMaximizer.cpp" />
-    <ClCompile Include="PanelMaximizerTest.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberChatGPT.cpp" />
     <ClCompile Include="EmberClaudeCode.cpp" />
@@ -137,7 +125,6 @@
     <ClCompile Include="EmberContext.cpp" />
     <ClCompile Include="EmberApprovals.cpp" />
     <ClCompile Include="EmberWindows.cpp" />
-    <ClCompile Include="PrefabTests.cpp" />
     <ClCompile Include="EmberContextPanel.cpp" />
     <ClCompile Include="EmberPricing.cpp" />
     <ClCompile Include="EmberUsage.cpp" />
@@ -147,14 +134,9 @@
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberMaterials.cpp" />
     <ClCompile Include="EmberPhysics.cpp" />
-    <ClCompile Include="EmberTeamUITest.cpp" />
-    <ClCompile Include="EmberTeamTest.cpp" />
-    <ClCompile Include="EmberEditorTest.cpp" />
-    <ClCompile Include="EmberTrialTest.cpp" />
     <ClCompile Include="EmberHarness.cpp" />
     <ClCompile Include="EmberPracticeLog.cpp" />
     <ClCompile Include="EmberPracticeFiles.cpp" />
-    <ClCompile Include="EmberScriptedModel.cpp" />
     <ClCompile Include="EvolveEmber.cpp" />
     <ClCompile Include="EmberPracticeTasks.cpp" />
     <ClCompile Include="EmberPracticePrompts.cpp" />
@@ -177,6 +159,9 @@
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="EditorHierarchy.cpp" />
+    <ClCompile Include="CommandPalette.cpp" />
+    <ClCompile Include="InspectorReference.cpp" />
+    <ClCompile Include="WindowUsages.cpp" />
     <ClCompile Include="WindowHierarchy.cpp" />
     <ClCompile Include="WindowInspector.cpp" />
     <ClCompile Include="InspectorPlay.cpp" />
@@ -197,21 +182,20 @@
     <ClCompile Include="VaultTransfer.cpp" />
     <ClCompile Include="WindowVault.cpp" />
     <ClCompile Include="VaultTagging.cpp" />
-    <ClCompile Include="VaultTest.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />
     <ClCompile Include="LibraryFiles.cpp" />
     <ClCompile Include="LibraryImport.cpp" />
-    <ClCompile Include="LibraryTest.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="SceneSettings.cpp" />
     <ClCompile Include="SceneToolbar.cpp" />
     <ClCompile Include="SceneNavigation.cpp" />
+    <ClCompile Include="ScenePlacement.cpp" />
+    <ClCompile Include="SceneSelection.cpp" />
     <ClCompile Include="SceneTransform.cpp" />
     <ClCompile Include="SceneGizmos.cpp" />
     <ClCompile Include="SceneDisplay.cpp" />
     <ClInclude Include="UIEditor.h" />
-    <ClCompile Include="UIValidation.cpp" />
     <ClCompile Include="UIEditor.cpp" />
     <ClCompile Include="WindowScene.cpp" />
     <ClCompile Include="JsonDocument.cpp" />
@@ -227,6 +211,7 @@
     <ClInclude Include="External\ImGui\misc\cpp\imgui_stdlib.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="ModuleEditor.h" />
+    <ClInclude Include="EditorLayouts.h" />
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberChatGPT.h" />
@@ -250,7 +235,6 @@
     <ClInclude Include="EmberHarness.h" />
     <ClInclude Include="EmberPracticeLog.h" />
     <ClInclude Include="EmberPracticeFiles.h" />
-    <ClInclude Include="EmberScriptedModel.h" />
     <ClInclude Include="EvolveEmber.h" />
     <ClInclude Include="EmberPracticeTasks.h" />
     <ClInclude Include="EmberPracticePrompts.h" />
@@ -282,6 +266,9 @@
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="EditorHierarchy.h" />
+    <ClInclude Include="CommandPalette.h" />
+    <ClInclude Include="InspectorReference.h" />
+    <ClInclude Include="WindowUsages.h" />
     <ClInclude Include="WindowHierarchy.h" />
     <ClInclude Include="WindowInspector.h" />
     <ClInclude Include="ShaderFormat.h" />
@@ -300,6 +287,8 @@
     <ClInclude Include="SceneSettings.h" />
     <ClInclude Include="SceneToolbar.h" />
     <ClInclude Include="SceneNavigation.h" />
+    <ClInclude Include="ScenePlacement.h" />
+    <ClInclude Include="SceneSelection.h" />
     <ClInclude Include="SceneTransform.h" />
     <ClInclude Include="SceneGizmos.h" />
     <ClInclude Include="SceneDisplay.h" />
@@ -331,9 +320,5 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WindowAudioMixer.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="AudioTest.h" />
-    <ClCompile Include="AudioTest.cpp" />
   </ItemGroup>
 </Project>

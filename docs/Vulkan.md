@@ -130,17 +130,13 @@ If the image format of the window changes while the editor runs, a restart is ne
 
 ## Updating ImGui
 
-`ImGuiVulkanUtilities.cpp` compiles the unchanged Vulkan backend and replaces its window functions with those of `Presentation.cpp`. It uses a private type of the backend, because ImGui has no public way to create it. Check this file with every update, then run `--vulkan-window-test`.
+`ImGuiVulkanUtilities.cpp` compiles the unchanged Vulkan backend and replaces its window functions with those of `Presentation.cpp`. It uses a private type of the backend, because ImGui has no public way to create it. Check this file with every update, then run `--vulkan-window-test` with the [local test runner](Testing.md).
 
 ## Measuring performance
 
-For the [two-camera comparison](RenderingValidation.md), run `Lightsteam Engine.exe --rendering-showcase-benchmark` from a disposable working directory. This uses the packed player and requires no separate Python test harness. The historical comparison command below requires a separate copy of the test scripts.
+For the [two-camera comparison](RenderingValidation.md), run the [local test runner](Testing.md) in Release with `--rendering-showcase-benchmark` from a disposable working directory. This uses the packed test player.
 
-```powershell
-python Tests/Rendering.py "$run\bin" "$run\timings" --reference "$run\checks" --timing-only --bench 3
-```
-
-[Testing](Testing.md#renderingpy) explains `$run`. A run warms up for 90 frames, then measures 240 frames on screen or 720 without presentation.
+The separate `--vulkan-benchmark` and `--vulkan-benchmark-render` modes need a prepared project. They warm up for 90 frames, then measure 240 frames on screen or 720 without presentation.
 
 - Remove `LIGHTSTEAM_VK_VALIDATION` and `LIGHTSTEAM_RENDER_TRACE` before you measure.
 - Repeat the runs and look at how much they vary before you call a difference an improvement.

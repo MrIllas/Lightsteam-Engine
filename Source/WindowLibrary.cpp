@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
+#include <map>
 #include <shlobj.h>
 #include <utility>
 #include "ProjectHistory.h"
@@ -121,6 +123,10 @@ void WindowLibrary::Update()
 		{
 			NavigateTo(*nextFolder);
 			nextFolder = nullptr;
+		}
+		if (!pendingReveal.empty())
+		{
+			RevealFile(std::exchange(pendingReveal, {}), true);
 		}
 
 		if (ImGui::BeginPopupModal("Cannot move or copy assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -276,15 +282,80 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 
 #pragma region File operations
 
-void WindowLibrary::NavigateTo(ProjectFolder& folder)
+void WindowLibrary::FocusLibrary()
 {
+	if (revealLibrary)
+	{
+		revealLibrary();
+		return;
+	}
+	enabled = true;
+	ImGui::SetWindowCollapsed(name.c_str(), false);
+	ImGui::SetWindowFocus(name.c_str());
+}
+
+void WindowLibrary::SearchAllAssets()
+{
+	allAssets = true;
+	typeFilter = 0;
+	search.clear();
+	previousSearch = {};
+	ResetResults();
+	focusSearch = true;
+	FocusLibrary();
+}
+
+bool WindowLibrary::RevealFile(const std::string& path, bool inspect)
+{
+	const auto slash = path.find_last_of('/');
+	if (slash == path.npos || !fsInstance->CanUserRead(path)) return false;
+	auto* folder = LibraryFiles::FindFolder(path.substr(0, slash));
+	if (!folder || !folder->CanUserRead()) return false;
+	if (!folder->GetFile(path)) ProjectManager::FolderSystemUpdate(folder);
+	if (!folder->GetFile(path)) return false;
+
+	const auto target = path;
+	NavigateTo(*folder, inspect);
+	selected.insert(target);
+	anchor = revealTile = target;
+	FocusLibrary();
+	return true;
+}
+
+void WindowLibrary::RestoreSearch()
+{
+	auto* folder = LibraryFiles::FindFolder(previousSearch.folder);
+	if (!folder || !folder->CanUserRead()) folder = fsInstance->rootFolder;
+	NavigateTo(*folder);
+	allAssets = true;
+	search = std::move(previousSearch.query);
+	typeFilter = previousSearch.type;
+	selected = std::move(previousSearch.selected);
+	anchor = std::move(previousSearch.anchor);
+	inspectedMesh = std::move(previousSearch.mesh);
+	restoreScroll = previousSearch.scroll;
+	previousSearch = {};
+}
+
+void WindowLibrary::NavigateTo(ProjectFolder& folder, bool inspect)
+{
+	if (allAssets)
+	{
+		// Back must survive deletes and reloads, so remember paths, not grid pointers.
+		previousSearch = {currentFolder->path, search, anchor, inspectedMesh, typeFilter, gridScroll, std::move(selected)};
+	}
 	currentFolder = &folder;
 	fsInstance->currentFolder = currentFolder;
 	ProjectManager::FolderSystemUpdate(currentFolder);
 	resInstance->requestFolderFileCheck = true;
+	allAssets = false;
+	typeFilter = 0;
+	focusSearch = false;
 	search.clear();
+	revealTile.clear();
+	restoreScroll = -1;
 	gridDirty = true;
-	ClearSelection();
+	ClearSelection(inspect);
 	box = {};
 	scrollToTop = true;
 	revealCurrent = true;
@@ -292,25 +363,27 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 
 void WindowLibrary::SynchronizeScripts()
 {
-	if (currentFolder->ReadOnly()) return;
+	if (currentFolder->ReadOnly() && !allAssets) return;
 	const auto& project = Authoring::GetProject();
 	if (!gridDirty && scriptVersion == project.Version())
 	{
 		return;
 	}
 
+	const bool initialized = scriptVersion != 0;
 	scriptVersion = project.Version();
 	const auto& scripts = project.Buffers();
 
 	// Keep script files in sync without invalidating the resource manager's cached non-script items.
-	std::erase_if(currentFolder->projectItem, [&](ProjectItem* item)
+	auto removed = [&](ProjectItem* item)
 	{
 		if (GetFileType(*item) != FileType::Script || scripts.contains(item->path)) return false;
 		selected.erase(item->path);
 		gridDirty = true;
 		delete item;
 		return true;
-	});
+	};
+	if (!currentFolder->ReadOnly()) std::erase_if(currentFolder->projectItem, removed);
 
 	std::vector<std::string> paths;
 
@@ -321,6 +394,25 @@ void WindowLibrary::SynchronizeScripts()
 
 	if (scannedScripts != paths)
 	{
+		// Code Editor can create or relocate a script in a different, already scanned folder.
+		if (initialized)
+		{
+			std::vector<std::string> changed;
+			std::ranges::set_symmetric_difference(paths, scannedScripts, std::back_inserter(changed));
+			std::set<ProjectFolder*> refresh;
+			for (const auto& path : changed)
+			{
+				if (!fsInstance->CanUserRead(path) || !fsInstance->CanUserWrite(path)) continue;
+				auto* folder = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
+				if (folder && folder != currentFolder && folder->scanned) refresh.insert(folder);
+			}
+			for (auto* folder : refresh)
+			{
+				std::erase_if(folder->projectItem, removed);
+				ProjectManager::FolderSystemUpdate(folder);
+			}
+		}
+		if (allAssets) gridDirty = true;
 		ProjectManager::FolderSystemUpdate(currentFolder);
 		scannedScripts = std::move(paths);
 		resInstance->requestFolderFileCheck = true;
@@ -405,13 +497,14 @@ bool WindowLibrary::CanUseShortcuts() const
 
 void WindowLibrary::Shortcuts(bool tree)
 {
-	if (!CanUseShortcuts() || currentFolder->ReadOnly() || ScriptUI::Scene().Playing()) return;
+	if (!CanUseShortcuts() || ScriptUI::Scene().Playing()) return;
+	if ((tree || !allAssets) && currentFolder->ReadOnly()) return;
 
 	if (clipboard.cut && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) clipboard = {};
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) pasteFolder = currentFolder;
+	if (!currentFolder->ReadOnly() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) pasteFolder = currentFolder;
 
 	auto* parent = tree ? currentFolder->parent : currentFolder;
-	if (!parent || parent->ReadOnly() || (!tree && selected.empty())) return;
+	if (!parent || (tree && parent->ReadOnly()) || (!tree && selected.empty())) return;
 	if (ImGui::IsKeyChordPressed(ImGuiKey_F2))
 	{
 		if (tree)
@@ -438,6 +531,7 @@ void WindowLibrary::Shortcuts(bool tree)
 	std::vector<std::string> targets;
 	if (tree) targets.push_back(currentFolder->path);
 	else targets.assign(selected.begin(), selected.end());
+	if (allAssets && std::ranges::any_of(targets, [&](const auto& path) { return !fsInstance->CanUserWrite(path); })) return;
 	if (remove) pendingDelete = std::move(targets);
 	else if (duplicate)
 	{
@@ -467,7 +561,7 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 	const bool cut = !duplicate && clipboard.cut;
 	const auto& paths = duplicate ? pendingDuplicate : clipboard.paths;
 	std::vector<LibraryFiles::Move> items;
-	std::set<std::string> names;
+	std::map<ProjectFolder*, std::set<std::string>> names;
 	for (const auto& path : paths)
 	{
 		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
@@ -478,9 +572,11 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 			return;
 		}
 		if (cut && parent == &folder) continue;
-		const auto name = LibraryFiles::UniqueName(folder.path, ProjectManager::GetFilename(path, true), fs::is_directory(source), names);
-		names.insert(name);
-		items.push_back({parent, path, &folder, name});
+		auto* destination = duplicate ? parent : &folder;
+		auto& reserved = names[destination];
+		const auto name = LibraryFiles::UniqueName(destination->path, ProjectManager::GetFilename(path, true), fs::is_directory(source), reserved);
+		reserved.insert(name);
+		items.push_back({parent, path, destination, name});
 	}
 
 	if (cut)
@@ -499,15 +595,17 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 		nextFolder = LibraryFiles::FindFolder(items.front().Target());
 		return;
 	}
-	if (&folder != currentFolder) return;
+	if (!allAssets && &folder != currentFolder) return;
 	ClearSelection();
 	for (const auto& item : items)
 	{
-		if (duplicate && !search.empty() && !ImStristr(item.name.c_str(), nullptr, search.c_str(), nullptr))
+		const auto target = item.Target();
+		const auto& label = allAssets ? target : item.name;
+		if (duplicate && !search.empty() && !ImStristr(label.c_str(), nullptr, search.c_str(), nullptr))
 		{
 			search.clear();
 		}
-		selected.insert(item.Target());
+		selected.insert(target);
 	}
 }
 
@@ -629,7 +727,7 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 		{
 			if (LibraryFiles::Contains(move.source, path)) path.replace(0, move.source.size(), move.Target());
 		}
-		if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
+		if ((!background || selected.erase(move.source)) && (allAssets || move.destination == currentFolder)) selected.insert(move.Target());
 	}
 	if (!background) revealCurrent = true;
 	return {};
@@ -638,6 +736,17 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 #pragma endregion
 
 #pragma region Right-click menu
+
+std::string WindowLibrary::UsageTarget() const
+{
+	if (selected.size() != 1 || !inspectedMesh.empty()) return {};
+	const auto& path = *selected.begin();
+	auto* folder = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
+	if (!folder || !folder->CanUserRead()) return {};
+	auto* file = folder->GetFile(path);
+	if (!file || (file->resUuid.empty() && !file->hasMeta && GetFileType(*file) != FileType::Scene)) return {};
+	return path;
+}
 
 void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 {
@@ -670,6 +779,10 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	}
 
 	if (options.canOpen || options.canCreate || options.canExpand) ImGui::Separator();
+	if (entry.item && !entry.mesh && findUsages && UsageTarget() == entry.Path() && ImGui::MenuItem("Find Usages"))
+	{
+		findUsages(entry.Path());
+	}
 	DrawPathActions(entry);
 
 	const bool root = !entry.item && !entry.folder.parent;
@@ -679,14 +792,18 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	// Opening the menu on a tile also selects it. The tree has no selection of its own.
 	std::vector<std::string> targets(selected.begin(), selected.end());
 	if (tree) targets = {entry.Path()};
+	const bool writable = editable && (!allAssets || std::ranges::all_of(targets, [&](const auto& path)
+	{
+		return fsInstance->CanUserWrite(path);
+	}));
 	if (deletable || options.canCreate) ImGui::Separator();
-	if (deletable && ImGui::MenuItem("Cut", "Ctrl+X", false, editable)) StoreClipboard(targets, true);
-	if (deletable && ImGui::MenuItem("Copy", "Ctrl+C", false, editable)) StoreClipboard(targets, false);
+	if (deletable && ImGui::MenuItem("Cut", "Ctrl+X", false, writable)) StoreClipboard(targets, true);
+	if (deletable && ImGui::MenuItem("Copy", "Ctrl+C", false, writable)) StoreClipboard(targets, false);
 	if (options.canCreate && ImGui::MenuItem("Paste", "Ctrl+V", false, editable && !clipboard.paths.empty()))
 	{
 		pasteFolder = &entry.folder;
 	}
-	if (deletable && ImGui::MenuItem("Duplicate", "Ctrl+D", false, editable))
+	if (deletable && ImGui::MenuItem("Duplicate", "Ctrl+D", false, writable))
 	{
 		pasteFolder = tree ? entry.folder.parent : currentFolder;
 		pendingDuplicate = std::move(targets);
@@ -697,7 +814,7 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 		BeginRename(entry);
 	}
 
-	if (deletable && ImGui::MenuItem("Delete", "Del", false, editable)) pendingDelete = targets;
+	if (deletable && ImGui::MenuItem("Delete", "Del", false, writable)) pendingDelete = targets;
 	ImGui::EndPopup();
 }
 
@@ -726,6 +843,7 @@ static bool ShowInExplorer(const std::filesystem::path& path, bool selectItem)
 
 void WindowLibrary::DrawPathActions(const Entry& entry)
 {
+	if (allAssets && entry.item && ImGui::MenuItem("Open Containing Folder")) pendingReveal = entry.Path();
 	const bool show = ImGui::MenuItem("Show in Explorer");
 	const bool copy = ImGui::MenuItem("Copy Path");
 	if (!show && !copy) return;

@@ -271,7 +271,6 @@ namespace Inspector
 		if (Toggle(part ? "Keep##part" : "Keep on Stop##node", value, on && off))
 			for (size_t i = 0; i < nodes.size(); ++i)
 				play->Set(*nodes[i], type, key(i), value);
-		if (!part) ScriptUI::Mark("KeepNode");
 		const char* hint = "Keep node properties and every component on each selected node. Resets on Stop.";
 		if (unavailable) hint = "Keep applies only to unlocked objects and components from the original scene.";
 		else if (part) hint = "Bring the final values of this component back to the scene when Play stops.";
@@ -333,7 +332,6 @@ namespace Inspector
 														 ImGui::GetStyle().ItemSpacing.x;
 		ImGui::SetNextItemWidth((std::max)(36.f, width - reserve));
 		ImGui::InputTextWithHint("##Find", "Filter properties...", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
-		ScriptUI::Mark("FilterProperties");
 		if (!playing && !anyRoot)
 		{
 			ImGui::SameLine();
@@ -344,7 +342,6 @@ namespace Inspector
 				panel.findComponent.clear();
 				ImGui::OpenPopup("Components");
 			}
-			ScriptUI::Mark("Attach");
 			AttachDrop();
 			AddPopup();
 			ImGui::EndDisabled();
@@ -438,7 +435,6 @@ namespace Inspector
 			if (i == cursor && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
 			ImGui::SetItemTooltip("%s", choice.detail.c_str());
-			if (choice.type == SCRIPT) ScriptUI::Mark(choice.name.c_str());
 			ImGui::PopID();
 		}
 		if (choices.empty()) ImGui::TextDisabled("No matching components");

@@ -45,11 +45,7 @@ The editor saves the settings to `BuildSettings.json` in the project. Missing va
 
 `LightsteamPlayer.exe` is copied and renamed. It finds `Game_Data` next to itself, opens the data as read-only and loads the first scene. It copies the camera image straight to the window, and uses ImGui only for game gizmos.
 
-| Option | Effect |
-| --- | --- |
-| `--scene N` | Starts with scene number N |
-| `--smoke` | Opens every scene for a short time and exits |
-| `--verify-scene` | Like `--smoke`, and fails if an image has only one color |
-| `--script-test` | Used by the script test |
+Use `--scene N` to start at scene number N. Automated export checks use the
+[separate test build](Testing.md).
 
 [Rendering](Vulkan.md) · [Testing](Testing.md)

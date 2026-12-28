@@ -37,9 +37,6 @@ public:
 	const char* SettingsKey() const override { return "Ember"; }
 
 private:
-	friend void EmberEditorTest(Application&, int);
-	friend void EmberTeamUITest(ModuleAI&);
-	friend void EmberTrialTest(Application&, int);
 	friend class Ember::TrialHost;
 	friend struct EmberCapture;
 	friend class ModuleEditor;
@@ -50,6 +47,9 @@ private:
 	Ember::Browser browser{chatSession, ai};
 	std::function<void()> configure;
 	EmberTranscript transcript;
+	std::string findQuery;
+	int findOwner = 0;
+	bool findOpen = false, focusFind = false;
 	ImFont* chatFont = nullptr;
 	EmberComposer composer;
 	bool focus = false, scroll = false;
@@ -64,6 +64,7 @@ private:
 
 	void DrawChat();
 	void DrawArchiveConfirmation();
+	void DrawFind(int owner);
 	void DrawConversation();
 	void DrawReply(const Ember::Conversation& chat, size_t turnIndex, int& messageIndex, bool& toggled, const Ember::Team* team = nullptr);
 	void DrawDocs(const Ember::Turn& turn, bool& toggled);

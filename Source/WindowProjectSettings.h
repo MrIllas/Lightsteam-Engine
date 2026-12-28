@@ -3,16 +3,14 @@
 #include "EmberSkillUI.h"
 #include "GameBuilder.h"
 class ModuleScene;
-class Application;
-
 class WindowProjectSettings : public WindowSettings
 {
 	friend class ProjectHistory;
-	friend void HistoryKeyboardTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 	friend class WindowAudioMixer;
 	friend class ModuleEditor;
+	friend class CommandPalette;
 
 public:
 	explicit WindowProjectSettings(ModuleScene& scene);

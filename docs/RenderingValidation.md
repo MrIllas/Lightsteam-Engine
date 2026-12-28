@@ -10,7 +10,7 @@ See the [shader manual](../Resources/Docs/Assets/Shaders.md), [camera API](../Re
 
 ## How to reproduce
 
-Build Release x64. Launch the editor executable from an empty working directory with the option below. Each showcase run creates a fresh project. For the editor integration tests that import icons or meshes, use a disposable working directory containing copies of those files from the build's Resources folder.
+Build the [local test runner](Testing.md) in Release x64. Launch `LightsteamTests.exe` from an empty working directory with the option below. Each showcase run creates a fresh project. For the editor integration tests that import icons or meshes, use a disposable working directory containing copies of those files from the build's Resources folder.
 
 | Option | Evidence |
 | --- | --- |

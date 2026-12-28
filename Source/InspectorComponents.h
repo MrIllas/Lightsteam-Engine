@@ -1,5 +1,6 @@
 #pragma once
 #include "InspectorGrid.h"
+#include "InspectorReference.h"
 #include "InspectorPlay.h"
 #include "PrefabEditor.h"
 #include "MaterialEditor.h"
@@ -41,6 +42,7 @@ namespace Inspector
 		bool scroll = false;
 		int cursor = 0;
 		MaterialEditor materials;
+		ReferencePicker references;
 	};
 
 	// One matching component or repeated entry per selected object, in selection order.

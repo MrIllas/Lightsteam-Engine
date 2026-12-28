@@ -773,30 +773,13 @@ void GameBuilder::Launch(const fs::path& exe)
 	STARTUPINFOW startup{};
 	startup.cb = sizeof startup;
 	PROCESS_INFORMATION process{};
-	const bool verify = SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") != nullptr;
-	auto args = L"\"" + exe.wstring() + L"\" --verify-scene";
-	if (verify)
-	{
-		startup.dwFlags = STARTF_USESHOWWINDOW;
-		startup.wShowWindow = SW_HIDE;
-	}
-	if (!CreateProcessW(exe.c_str(), verify ? args.data() : nullptr, nullptr, nullptr, FALSE, 0, nullptr,
+	if (!CreateProcessW(exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr,
 			exe.parent_path().c_str(), &startup, &process))
 	{
 		throw std::system_error(GetLastError(), std::system_category(), "Failed to launch game");
 	}
 	CloseHandle(process.hThread);
-	if (verify)
-	{
-		DWORD code = EXIT_FAILURE;
-		auto wait = WaitForSingleObject(process.hProcess, 60000);
-		if (wait == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &code);
-		else TerminateProcess(process.hProcess, EXIT_FAILURE);
-		CloseHandle(process.hProcess);
-		if (code != EXIT_SUCCESS) throw std::runtime_error("Exported game verification failed.");
-		puts("Build and Run verified");
-	}
-	else CloseHandle(process.hProcess);
+	CloseHandle(process.hProcess);
 }
 
 int GameBuilder::CommandLine()

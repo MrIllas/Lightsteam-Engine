@@ -1,5 +1,6 @@
 #include "WindowInspector.h"
 #include "InspectorComponents.h"
+#include "InspectorPlay.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
 #include "GameObject.h"
@@ -10,10 +11,101 @@
 #include "imgui_internal.h"
 #include <algorithm>
 
+namespace
+{
+	void KeepReview(ModuleScene& scene)
+	{
+		auto* play = InspectorPlay::Current(scene);
+		auto& report = Authoring::GetProject().lastKeep;
+		if (!report.items.empty() && report.generation != scene.generation) report = {};
+		const auto& items = play ? play->Items() : report.items;
+		if (items.empty()) return;
+
+		if (ImGui::SmallButton(play ? "Review Keep on Stop" : "Keep on Stop results"))
+			ImGui::OpenPopup("##KeepReview");
+		ImGui::SameLine();
+		if (play)
+		{
+			ImGui::TextDisabled("%zu pending", items.size());
+		}
+		else
+		{
+			unsigned kept = 0, skipped = 0;
+			for (const auto& [key, item] : items)
+			{
+				if (!item.changed.empty()) ++kept;
+				if (!item.skipped.empty()) ++skipped;
+			}
+			ImGui::TextWrapped("%u kept, %u skipped", kept, skipped);
+		}
+		ImGui::Separator();
+
+		const auto limit = ImGui::GetMainViewport()->Size;
+		ImGui::SetNextWindowSizeConstraints({0, 0}, {limit.x * .8f, limit.y * .7f});
+		if (!ImGui::BeginPopup("##KeepReview")) return;
+		ImGui::PushTextWrapPos(ImMin(ImGui::GetFontSize() * 30, limit.x * .75f));
+		if (!play) ImGui::TextUnformatted("Keep on Stop results");
+		else if (play->Captured()) ImGui::TextUnformatted("Values captured before the game changed scenes. Remove any you no longer want.");
+		else ImGui::TextUnformatted("These choices bring their final values back when you stop Play.");
+
+		using Item = std::map<std::string, Authoring::KeepItem>::value_type;
+		std::map<std::string, std::vector<const Item*>> groups;
+		for (const auto& item : items)
+		{
+			groups[item.second.object].push_back(&item);
+		}
+		std::string remove, removeObject;
+		for (const auto& [object, entries] : groups)
+		{
+			ImGui::PushID(object.c_str());
+			ImGui::Separator();
+			if (play)
+			{
+				if (ImGui::SmallButton("Unmark object")) removeObject = object;
+				ImGui::SetItemTooltip("Remove all Keep choices for this object");
+				ImGui::SameLine();
+			}
+			ImGui::TextUnformatted(entries.front()->second.name.c_str());
+			ImGui::Indent();
+			for (const auto* pair : entries)
+			{
+				const auto& [key, item] = *pair;
+				ImGui::PushID(key.c_str());
+				if (play)
+				{
+					if (ImGui::SmallButton("Remove")) remove = key;
+					ImGui::SameLine();
+				}
+				ImGui::TextUnformatted(item.label.c_str());
+				if (!item.changed.empty()) ImGui::Text("Kept %s", item.changed.c_str());
+				if (!item.skipped.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Skipped (%s)", item.skipped.c_str());
+				else if (!play && item.changed.empty()) ImGui::TextDisabled("Unchanged");
+				ImGui::PopID();
+			}
+			ImGui::Unindent();
+			ImGui::PopID();
+		}
+		ImGui::PopTextWrapPos();
+		if (play)
+		{
+			if (!remove.empty()) play->Remove(remove);
+			if (!removeObject.empty()) play->RemoveObject(removeObject);
+			if (!play->Any()) ImGui::CloseCurrentPopup();
+		}
+		else if (ImGui::Button("Dismiss results"))
+		{
+			report = {};
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
 WindowInspector::WindowInspector(const GameConfig& config, WindowLibrary* library)
 	: config(config), library(library), panel(std::make_unique<Inspector::Panel>())
 {
 	name = "Inspector";
+	panel->references.library = library;
 }
 WindowInspector::~WindowInspector() = default;
 
@@ -161,6 +253,7 @@ void WindowInspector::Update()
 	{
 		PinSelection(objects);
 	}
+	if (!previewObject) KeepReview(scene);
 	if (!panel->message.empty())
 	{
 		if (ImGui::SmallButton("Dismiss")) panel->message.clear();

@@ -8,6 +8,17 @@ Lightsteam is a 3D game engine for Windows. You build scenes in the editor, writ
 
 Press **F1** in any window to open its page. In the Code Editor, F1 looks up the C# name under the cursor. See [Docs](Editor/Docs.md) for more ways to use this manual.
 
+## Find an editor command
+
+Press **F3** or choose **View > Command Palette**. Type `compile`, `snap` or `audio mixer`.
+Each result shows its location and any shortcut. Unavailable commands explain what you need
+to do first. Click a result or use **Up** and **Down** followed by **Enter**. Press **Escape**
+to close the palette without running anything.
+
+Choosing a setting opens its page. Choosing a toggle changes it immediately. New nodes go
+under the selected object, or at the scene root when nothing is selected. While a running
+Game has focus, F3 goes to the game.
+
 ## Common tasks
 
 | I want to | Read |

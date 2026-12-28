@@ -11,11 +11,15 @@
 #include "GameObject.h"
 #include "Primitives.h"
 #include "ComponentLight.h"
+#include "ComponentScript.h"
+#include "ComponentColliders.h"
+#include "ComponentJoints.h"
 #include "ComponentMeshRenderer.h"
 #include "SceneFormat.h"
 #include "LSUUID.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include <algorithm>
+#include <set>
 
 namespace
 {
@@ -89,6 +93,7 @@ void WindowHierarchy::Reveal(GameObject* object)
 	if (!object) return;
 	search.clear();
 	filter = 0;
+	filterKind.clear();
 	selectedFolder.clear();
 	scene->Select(object, false);
 	anchor = reveal = object->uuid;
@@ -136,6 +141,104 @@ void WindowHierarchy::Toggle(Tree::Keys& keys, const std::string& key)
 	save = true;
 }
 
+bool WindowHierarchy::MatchesComponent(const Row& row) const
+{
+	if (!filter) return true;
+	if (!row.folder.empty()) return false;
+	auto* component = row.object->GetComponent(static_cast<CO_TYPE>(filter));
+	if (!component) return false;
+	if (filterKind.empty()) return true;
+	if (filter == SCRIPT)
+	{
+		const auto& entries = static_cast<ComponentScript*>(component)->entries;
+		return std::ranges::contains(entries, filterKind, &ScriptEntry::className);
+	}
+	if (filter == COLLIDERS)
+	{
+		const auto& entries = static_cast<ComponentColliders*>(component)->entries;
+		return std::ranges::contains(entries, filterKind, &ColliderSettings::shape);
+	}
+	if (filter == JOINTS)
+	{
+		const auto& entries = static_cast<ComponentJoints*>(component)->entries;
+		return std::ranges::contains(entries, filterKind, &JointSettings::shape);
+	}
+	return true;
+}
+
+void WindowHierarchy::ComponentFilter()
+{
+	if (ImGui::IsWindowAppearing())
+	{
+		filterQuery.clear();
+		ImGui::SetScrollY(0);
+		ImGui::SetKeyboardFocusHere();
+	}
+	ImGui::SetNextItemWidth(-1);
+	const bool enter = ImGui::InputTextWithHint("##Type", "Component or script class...", &filterQuery,
+		ImGuiInputTextFlags_EnterReturnsTrue);
+	if (ImGui::MenuItem("All", nullptr, !filter))
+	{
+		filter = NONE;
+		filterKind.clear();
+	}
+	auto compact = [](std::string value)
+	{
+		std::erase(value, ' ');
+		return value;
+	};
+	const auto query = compact(filterQuery);
+	auto matches = [&](const std::string& label)
+	{
+		return query.empty() || ImStristr(compact(label).c_str(), nullptr, query.c_str(), nullptr) != nullptr;
+	};
+	bool found = false;
+	auto option = [&](CO_TYPE type, const std::string& label, const std::string& kind = "")
+	{
+		if (!matches(label)) return;
+		if (ImGui::MenuItem(label.c_str(), nullptr, filter == type && filterKind == kind) ||
+			(enter && !found && !query.empty()))
+		{
+			filter = type;
+			filterKind = kind;
+			ImGui::CloseCurrentPopup();
+		}
+		found = true;
+	};
+	for (int i = TRANSFORM; i < LAST; ++i)
+	{
+		auto type = static_cast<CO_TYPE>(i);
+		if (type == RETIRED_MATERIAL || type == TESTING) continue;
+		std::string label = ComponentTypeToString(type);
+		if (type >= UI_CANVAS && type <= UI_LISTVIEW) label = "UI / " + label;
+		option(type, label);
+		if (type == COLLIDERS)
+		{
+			for (auto shape : ComponentColliders::shapes) option(type, shape, shape);
+		}
+		if (type == JOINTS)
+		{
+			for (auto shape : ComponentJoints::shapes) option(type, shape, shape);
+		}
+	}
+	std::set<std::string> classes;
+	for (const auto& row : rows)
+	{
+		if (!row.folder.empty()) continue;
+		auto* scripts = row.object->GetComponent<ComponentScript>(SCRIPT);
+		if (!scripts) continue;
+		for (const auto& entry : scripts->entries)
+		{
+			if (!entry.className.empty() && matches(entry.className)) classes.insert(entry.className);
+		}
+	}
+	if (!classes.empty()) ImGui::SeparatorText("Script classes");
+	ImGui::PushID("Classes");
+	for (const auto& name : classes) option(SCRIPT, name, name);
+	ImGui::PopID();
+	if (!found) ImGui::TextDisabled("No matching types");
+}
+
 void WindowHierarchy::Toolbar()
 {
 	auto& io = ImGui::GetIO();
@@ -163,20 +266,18 @@ void WindowHierarchy::Toolbar()
 	{
 		ImGui::OpenPopup("Component filter");
 	}
-	ImGui::SetItemTooltip("Filter by component");
+	ImGui::SetItemTooltip("Filter by component or script class");
+	const float font = ImGui::GetFontSize();
+	ImGui::SetNextWindowSizeConstraints({18 * font, 0}, {32 * font, 22 * font});
 	if (ImGui::BeginPopup("Component filter"))
 	{
-		if (ImGui::MenuItem("All", nullptr, !filter)) filter = 0;
-		for (auto type : {TRANSFORM, MESH_RENDERER, CAMERA, LIGHT, SCRIPT, COLLIDERS, RIGIDBODY, CHARACTER_CONTROLLER, JOINTS})
-		{
-			if (ImGui::MenuItem(ComponentTypeToString(type), nullptr, filter == type)) filter = type;
-		}
 		if (narrow)
 		{
 			ImGui::Separator();
 			expand = ImGui::MenuItem("Expand All");
 			collapse = ImGui::MenuItem("Collapse All");
 		}
+		ComponentFilter();
 		ImGui::EndPopup();
 	}
 	if (!narrow)
@@ -185,6 +286,19 @@ void WindowHierarchy::Toolbar()
 		expand = ImGui::IconButton("Hierarchy.chevrons-down", "Expand all");
 		ImGui::SameLine();
 		collapse = ImGui::IconButton("Hierarchy.chevrons-up", "Collapse all");
+	}
+	if (filter)
+	{
+		ImGui::BeginGroup();
+		const auto label = filterKind.empty() ? ComponentTypeToString(static_cast<CO_TYPE>(filter)) : filterKind;
+		if (ImGui::SmallButton("Clear##ComponentFilter"))
+		{
+			filter = NONE;
+			filterKind.clear();
+		}
+		ImGui::SameLine();
+		ImGui::TextWrapped("%s", label.c_str());
+		ImGui::EndGroup();
 	}
 	if (expand)
 	{
@@ -548,6 +662,7 @@ void WindowHierarchy::Group(const Row& row, bool selection)
 	tree->collapsed.erase(Tree::Key(owner, folder));
 	search.clear();
 	filter = 0;
+	filterKind.clear();
 	auto* selected = scene->GetSelectedGO();
 	previous = selected ? selected->uuid : "";
 	selectedFolder = rename = reveal = Tree::Key(owner, id);
@@ -755,81 +870,83 @@ void WindowHierarchy::Menu(const Row& row)
 	Commands(row, true);
 }
 
-void WindowHierarchy::CreateMenu(GameObject* parent)
+const std::vector<WindowHierarchy::Creation>& WindowHierarchy::Creations()
 {
-	if (!ImGui::BeginMenu("New")) return;
-
-	if (ImGui::MenuItem("Empty Node")) parent->AddChildren(new GameObject("Empty Node", false));
-	if (ImGui::MenuItem("Spatial Node")) parent->AddChildren(new GameObject("Spatial Node"));
-	ImGui::Separator();
-
-	if (ImGui::BeginMenu("Audio"))
+	if (!creations.empty()) return creations;
+	creations.push_back({"", "Empty Node", [](GameObject* parent) { parent->AddChildren(new GameObject("Empty Node", false)); }});
+	creations.push_back({"", "Spatial Node", [](GameObject* parent) { parent->AddChildren(new GameObject("Spatial Node")); }});
+	auto addAudio = [this](const char* label, CO_TYPE type)
 	{
-		auto addAudio = [&](const char* label, CO_TYPE type)
+		creations.push_back({"Audio", label, [label, type](GameObject* parent)
 		{
-			if (!ImGui::MenuItem(label)) return;
 			auto* node = new GameObject(label);
 			node->CreateComponent(type);
 			parent->AddChildren(node);
-		};
-		addAudio("Audio Listener", AUDIO_LISTENER);
-		addAudio("Audio Source", AUDIO_SOURCE);
-		addAudio("Music Player", MUSIC_PLAYER);
-		ImGui::EndMenu();
-	}
-	if (ImGui::BeginMenu("Light Node"))
+		}});
+	};
+	addAudio("Audio Listener", AUDIO_LISTENER);
+	addAudio("Audio Source", AUDIO_SOURCE);
+	addAudio("Music Player", MUSIC_PLAYER);
+	for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
 	{
-		for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
+		const char* label = LightSettings::TypeName(type);
+		creations.push_back({"Light Node", label, [label, type](GameObject* parent)
 		{
-			const char* label = LightSettings::TypeName(type);
-			if (!ImGui::MenuItem(label)) continue;
 			auto* node = new GameObject(std::string(label) + " Light");
 			auto* light = static_cast<ComponentLight*>(node->CreateComponent(LIGHT));
 			light->settings.type = type;
 			parent->AddChildren(node);
-		}
-		ImGui::EndMenu();
+		}});
 	}
-	if (ImGui::BeginMenu("Primitives"))
+	for (auto shape : Primitives::shapes)
 	{
-		for (const auto& shape : Primitives::shapes)
-		{
-			if (ImGui::MenuItem(shape.name)) Primitives::Place(shape, parent);
-		}
-		ImGui::EndMenu();
+		creations.push_back({"Primitives", shape.name, [shape](GameObject* parent) { Primitives::Place(shape, parent); }});
 	}
-	if (ImGui::BeginMenu("UI"))
+	auto presets = UI::Presets();
+	std::ranges::sort(presets);
+	for (const auto& preset : presets)
 	{
-		static const auto presets = []
+		creations.push_back({"UI", preset, [preset](GameObject* parent)
 		{
-			auto names = UI::Presets();
-			std::ranges::sort(names);
-			return names;
-		}();
-		for (const auto& preset : presets)
-		{
-			if (!ImGui::MenuItem(preset.c_str())) continue;
 			auto* node = UI::Create(parent, preset);
 			SceneProperties::Instance()->Select(node, false);
-		}
-		ImGui::EndMenu();
+		}});
 	}
-
-	ImGui::Separator();
-	if (ImGui::MenuItem("Camera Node"))
+	creations.push_back({"", "Camera Node", [](GameObject* parent)
 	{
 		auto* node = new GameObject("Camera Node");
 		node->CreateComponent(CAMERA);
 		node->CreateComponent(AUDIO_LISTENER);
 		parent->AddChildren(node);
-	}
-	if (createEmber && ImGui::MenuItem("Ember")) createEmber(parent);
-	if (ImGui::MenuItem("Mesh Node"))
+	}});
+	if (createEmber) creations.push_back({"", "Ember", createEmber});
+	creations.push_back({"", "Mesh Node", [](GameObject* parent)
 	{
 		auto* node = new GameObject("Mesh Node");
 		auto* renderer = static_cast<ComponentMeshRenderer*>(node->CreateComponent(MESH_RENDERER));
 		renderer->AssignMaterial(Primitives::DefaultMaterial());
 		parent->AddChildren(node);
+	}});
+	return creations;
+}
+
+void WindowHierarchy::CreateMenu(GameObject* parent)
+{
+	if (!ImGui::BeginMenu("New")) return;
+	const auto& items = Creations();
+	for (size_t i = 0; i < items.size();)
+	{
+		const char* group = items[i].group;
+		const bool nested = *group != 0;
+		if (i && nested != (*items[i - 1].group != 0)) ImGui::Separator();
+		const bool open = !nested || ImGui::BeginMenu(group);
+		do
+		{
+			const auto& item = items[i++];
+			if (open && ImGui::MenuItem(item.name.c_str())) item.create(parent);
+		}
+		while (i < items.size() && strcmp(items[i].group, group) == 0);
+		if (open && nested) ImGui::EndMenu();
 	}
 	ImGui::EndMenu();
 }
@@ -909,8 +1026,7 @@ void WindowHierarchy::Update()
 		auto& row = rows[i];
 		if (filtering)
 		{
-			const bool hasComponent = !filter || (row.folder.empty() && row.object->GetComponent(static_cast<CO_TYPE>(filter)));
-			row.match = hasComponent && (search.empty() || ImStristr(row.label.c_str(), nullptr, search.c_str(), nullptr));
+			row.match = MatchesComponent(row) && (search.empty() || ImStristr(row.label.c_str(), nullptr, search.c_str(), nullptr));
 			if (row.match) row.visible = true;
 			if (row.visible && row.parent >= 0) rows[row.parent].visible = true;
 		}

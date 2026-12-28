@@ -562,9 +562,6 @@
     <ClInclude Include="RenderTrace.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="GraphicsTest.h">
-      <Filter>Header\Tests</Filter>
-    </ClInclude>
     <ClInclude Include="RenderTarget.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
@@ -1264,9 +1261,6 @@
     </Filter>
     <Filter Include="Header\Data\Projects">
       <UniqueIdentifier>{ab28de55-652e-4bd0-b413-c7b3ac5f4592}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Header\Tests">
-      <UniqueIdentifier>{c95d0d20-9098-4be2-a04d-4eac77239c16}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source\Core\Modules\Engine">
       <UniqueIdentifier>{5eb7f81a-12d3-4035-9262-25f5ef77c2d0}</UniqueIdentifier>

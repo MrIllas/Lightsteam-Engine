@@ -5,6 +5,7 @@
 
 class WindowSettings : public Window
 {
+	friend class CommandPalette;
 public:
 	using Window::Window;
 	void Update() final;
@@ -36,4 +37,5 @@ private:
 	int selected = 0;
 	int filtered = -1;
 	bool focus = false;
+	std::string revealSetting;
 };

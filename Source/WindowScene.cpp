@@ -1,5 +1,6 @@
 #include "AudioEditor.h"
 #include "WindowScene.h"
+#include "ScenePlacement.h"
 #include "PrefabEditor.h"
 #include "Application.h"
 #include "GameTime.h"
@@ -60,17 +61,7 @@ void WindowScene::Start()
 
 void WindowScene::Update()
 {
-	std::string picked;
-	if (pickScene != app.scene->generation || pickRevision != sceneInstance->selectionRevision)
-	{
-		display.picking.Cancel();
-	}
-	else if (display.picking.Poll(picked))
-	{
-		if (picked.empty()) sceneInstance->UnselectGO();
-		else if (auto* object = Scripts::Find(sceneInstance->root, picked))
-			sceneInstance->Select(object, pickToggle);
-	}
+	selection.Poll(display.picking, app.scene->generation);
 	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 	if (BeginWindow(flags, {0.0f, 0.0f}))
 	{
@@ -130,11 +121,11 @@ void WindowScene::RenderSpace()
 	ImDrawListSplitter channels;
 	channels.Split(list, 2);
 	channels.SetCurrentChannel(list, 1);
-	const bool overWidget = navigation.Update(camera, origin, windowSize, hovered && !transform.Dragging(), settings.locked);
+	const bool overWidget = navigation.Update(camera, origin, windowSize, hovered && !transform.Dragging() && !selection.Pressed(), settings.locked);
 	channels.SetCurrentChannel(list, 0);
 	hovered = hovered && !overWidget;
 	if (GameTime::IsStopped() && !overWidget && !overPreview) DropTarget();
-	if (hovered && !transform.Dragging())
+	if (hovered && !transform.Dragging() && !selection.Pressed())
 	{
 		Controls();
 		const float previousSpeed = settings.flySpeed;
@@ -143,38 +134,38 @@ void WindowScene::RenderSpace()
 		if (ImGui::GetTime() < showFlySpeedUntil) ImGui::SetTooltip("Fly speed  %.2f units/s", settings.flySpeed);
 	}
 
-	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered);
+	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed());
 	Gizmos::Detail::view.snaps = settings.Snapping();
 	auto* icon = gizmos.Draw(app, settings);
 	if (GameTime::IsStopped()) transform.Draw(settings, app.scene->generation);
 	Gizmos::End();
 	channels.Merge(list);
 
-	if (hovered && !Gizmos::CapturesMouse() && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	selection.Draw(display.picking, gizmos, icon, origin, windowSize,
+		hovered && !Gizmos::CapturesMouse() && !transform.Dragging());
+}
+
+ComponentCamera* WindowScene::PreviewTarget()
+{
+	if (pinnedCamera)
 	{
-		if (icon)
+		// Play and scene reloads can create new camera instances with the same saved IDs.
+		if (previewScene == app.scene->generation)
 		{
-			sceneInstance->Select(icon, ImGui::GetIO().KeyCtrl);
-			return;
+			for (auto* camera : camInstance->gameCameras)
+			{
+				if (camera->token == pinnedCamera) return camera;
+			}
 		}
-		const ImVec2 mouse = ImGui::GetMousePos();
-		if (Graphics::Recording())
-		{
-			pickScene = app.scene->generation;
-			pickRevision = sceneInstance->selectionRevision;
-			pickToggle = ImGui::GetIO().KeyCtrl;
-			const int width = int(windowSize.x), height = int(windowSize.y);
-			const int x = int((mouse.x - origin.x) * width / windowSize.x);
-			const int y = int((mouse.y - origin.y) * height / windowSize.y);
-			display.picking.Request(x, height - 1 - y);
-		}
+		pinnedCamera = 0;
 	}
+	auto* selected = sceneInstance->GetSelectedGO();
+	return selected ? selected->GetComponent<ComponentCamera>(CAMERA) : nullptr;
 }
 
 bool WindowScene::PreviewCamera(ImVec2 origin, ImVec2 size)
 {
-	auto* selected = sceneInstance->GetSelectedGO();
-	auto* c = selected ? selected->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+	auto* c = PreviewTarget();
 	if (!c || size.x < 96 || size.y < 75 || !Graphics::Recording()) return false;
 	float2 output(960, 540);
 	if (auto* game = camInstance->gameView.renderer) output = game->size;
@@ -202,9 +193,20 @@ bool WindowScene::PreviewCamera(ImVec2 origin, ImVec2 size)
 	if (ImGui::BeginChild("CameraPreview", box, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{
 		ImGui::SetCursorPos({14, 2});
+		ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, 2.f);
 		if (ImGui::SmallButton(collapsed ? "+" : "-")) collapsed = !collapsed;
+		ImGui::SameLine(0, 3);
+		const bool pinned = pinnedCamera != 0;
+		if (ImGui::SmallButton(pinned ? "Unpin" : "Pin"))
+		{
+			pinnedCamera = pinned ? 0 : c->token;
+			previewScene = app.scene->generation;
+		}
+		ImGui::SetItemTooltip(pinned ? "Follow the selected camera" : "Keep this camera in view while editing other objects");
+		ImGui::PopStyleVar();
 		ImGui::SameLine();
-		ImGui::Text("%d x %d   %s", area.width, area.height, selected->name.c_str());
+		ImGui::Text("%s   %d x %d", c->owner->name.c_str(), area.width, area.height);
+		ImGui::SetItemTooltip("%s   %d x %d", c->owner->name.c_str(), area.width, area.height);
 		if (!collapsed)
 		{
 			int w = (std::max)(1, int(imageWidth)), h = (std::max)(1, int(height));
@@ -226,7 +228,11 @@ bool WindowScene::PreviewCamera(ImVec2 origin, ImVec2 size)
 			ImGui::GetWindowDrawList()->AddTriangleFilled({start.x + 2, start.y + 2},
 				{start.x + 11, start.y + 2}, {start.x + 2, start.y + 11}, color);
 			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
-			if (ImGui::IsItemActive()) previewWidth = std::clamp(width - ImGui::GetIO().MouseDelta.x, 96.f, (std::max)(96.f, size.x * .75f));
+			if (ImGui::IsItemActive())
+			{
+				over = true;
+				previewWidth = std::clamp(width - ImGui::GetIO().MouseDelta.x, 96.f, (std::max)(96.f, size.x * .75f));
+			}
 		}
 	}
 	ImGui::EndChild();
@@ -250,19 +256,36 @@ void WindowScene::Controls()
 
 void WindowScene::DropTarget()
 {
-	if (editorInstance->hierarchy.Locked(sceneInstance->root)) return;
-	if (ImGui::BeginDragDropTarget())
+	auto* source = ImGui::GetDragDropPayload();
+	if (!source || !source->IsDataType("ContentBrowserItem") || app.scene->Playing()) return;
+	auto* parent = sceneInstance->root;
+	if (app.scene->editingPrefab && parent->children.size() == 1) parent = parent->children.front();
+	if (editorInstance->hierarchy.Locked(parent) || editorInstance->hierarchy.Hidden(parent)) return;
+	const auto* id = static_cast<const char*>(source->Data);
+	auto* asset = resourceInstance->Find<Resource>(id);
+	if (!asset) return;
+	auto* model = dynamic_cast<ResourceModel*>(asset);
+	const bool prefab = asset->GetType() == RESOURCE_TYPE::PREFAB;
+	if (!model && !prefab && asset->GetType() != RESOURCE_TYPE::AUDIO_CLIP) return;
+	if (!ImGui::BeginDragDropTarget()) return;
+	const auto flags = ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
+	if (const auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem", flags))
 	{
-		if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+		const auto origin = ImGui::GetItemRectMin();
+		const auto mouse = ImGui::GetMousePos();
+		const float border = ImGui::GetStyle().ImageBorderSize;
+		auto& camera = camInstance->editorCamera;
+		const auto ray = camera.ScreenPointToRay({2.f * (mouse.x - origin.x - border) / windowSize.x - 1.f,
+			1.f - 2.f * (mouse.y - origin.y - border) / windowSize.y});
+		if (model || prefab)
 		{
-			auto origin = ImGui::GetItemRectMin();
-			auto mouse = ImGui::GetMousePos();
-			auto ray = camInstance->editorCamera.ScreenPointToRay({2.f * (mouse.x - origin.x) / windowSize.x - 1.f,
-				1.f - 2.f * (mouse.y - origin.y) / windowSize.y});
-			auto point = ray.a + (ray.b - ray.a).Normalized() * 5.f;
-			AudioEditor::Drop(sceneInstance->root, static_cast<const char*>(payload->Data), &point.x);
-			PrefabEditor::Drop(static_cast<const char*>(payload->Data), sceneInstance->root);
-			if (auto* model = resourceInstance->Find<ResourceModel>(static_cast<const char*>(payload->Data)))
+			const auto placement = ScenePlacement::Trace(*sceneInstance->root, camera, settings.grid, ray);
+			if (!payload->IsDelivery()) placement.Preview(camera);
+			else if (prefab)
+			{
+				PrefabEditor::Drop(id, parent, {}, [placement](GameObject& object) { placement.Apply(object); });
+			}
+			else
 			{
 				const auto path = model->GetAssetsFile();
 				const auto* primitive = std::ranges::find_if(Primitives::shapes, [&](const auto& shape)
@@ -271,15 +294,21 @@ void WindowScene::DropTarget()
 				});
 				if (primitive != std::end(Primitives::shapes))
 				{
-					Primitives::Place(*primitive, sceneInstance->root);
+					if (auto* object = Primitives::Place(*primitive, parent)) placement.Apply(*object);
 				}
 				else if (auto* go = MeshImporter::ImportFromProject(model))
 				{
-					sceneInstance->root->AddChildren(go);
+					parent->AddChildren(go);
+					placement.Apply(*go);
+					sceneInstance->Select(go, false);
 				}
 			}
 		}
-
-		ImGui::EndDragDropTarget();
+		else if (payload->IsDelivery())
+		{
+			const auto point = ray.a + (ray.b - ray.a).Normalized() * 5.f;
+			AudioEditor::Drop(parent, id, &point.x);
+		}
 	}
+	ImGui::EndDragDropTarget();
 }

@@ -18,7 +18,6 @@
 #include <string_view>
 
 using namespace Authoring;
-using ScriptUI::Mark;
 
 namespace
 {
@@ -713,7 +712,6 @@ void WindowCodeEditor::ScriptsMenu(bool script)
 {
 	auto& p = GetProject();
 	if (ImGui::MenuItem("Compile Scripts")) Report(p.Compile());
-	Mark("Compile");
 	if (ImGui::MenuItem("Compile on save", nullptr, p.autoCompile)) p.SetAutoCompile(!p.autoCompile);
 	if (ImGui::BeginMenu("Search project"))
 	{
@@ -753,11 +751,9 @@ void WindowCodeEditor::MenuBar(Tab* tab)
 {
 	if (!ImGui::BeginMenuBar()) return;
 	bool file = ImGui::BeginMenu("File");
-	Mark("FileMenu");
 	if (file)
 	{
 		if (ImGui::MenuItem("New behaviour...")) NewBehaviour("Assets");
-		Mark("New");
 		if (ImGui::BeginMenu("Open"))
 		{
 			for (const auto& [path, doc] : GetProject().Buffers())
@@ -795,7 +791,6 @@ void WindowCodeEditor::MenuBar(Tab* tab)
 		ImGui::EndMenu();
 	}
 	bool scripts = ImGui::BeginMenu("Scripts");
-	Mark("ScriptsMenu");
 	if (scripts)
 	{
 		ScriptsMenu(tab && tab->IsScript());
@@ -884,8 +879,6 @@ void WindowCodeEditor::DrawSource(Tab& tab, float height)
 
 	ImGui::PushID(activePath.c_str());
 	editor.Render("TextEditor", {0, height});
-	Mark("Source");
-	Mark(("Line/" + std::to_string(editor.GetMainCursorPosition().line + 1)).c_str());
 	ImGui::PopID();
 	if (tab.IsScript() && ImGui::IsItemVisible()) DrawSuggestions(editor);
 	if (tab.modified)
@@ -989,7 +982,6 @@ void WindowCodeEditor::Update()
 		if (tab->IsHlsl())
 		{
 			ShaderAuthoring::DrawSnippets(editor);
-			Mark("ShaderSnippets");
 			ImGui::SameLine();
 		}
 		auto pos = editor.GetCurrentCursorPosition();
@@ -997,13 +989,6 @@ void WindowCodeEditor::Update()
 			editor.IsOverwriteEnabled() ? "Ovr" : "Ins", editor.CanUndo() ? "Und" : " ",
 			tab->kind == Tab::Kind::PlainText && tab->shaderId.empty() ? "Plain Text" : editor.GetLanguageName().c_str(), activePath.c_str(),
 			script && !GameTime::IsStopped() ? "   Changes apply on next Play" : "");
-		if (tab->kind == Tab::Kind::Json) Mark("ActiveJson");
-		else if (tab->kind == Tab::Kind::PlainText) Mark("ActiveText");
-		else
-		{
-			Mark(tab->kind == Tab::Kind::Markdown ? "ActiveMarkdown" : script ? "ActiveScript"
-																			  : "ActiveShader");
-		}
 		if (tab->saveError)
 		{
 			ImGui::TextColored({1, 0, 0, 1}, "Save failed. Check Console.");
@@ -1087,7 +1072,6 @@ void WindowCodeEditor::DrawPanes(Tab* tab)
 		ImGui::Dummy({0, source});
 	}
 	ImGui::InvisibleButton("##ResizeResults", {std::max(1.0f, ImGui::GetContentRegionAvail().x), grip});
-	Mark("ResultsGrip");
 	bool active = ImGui::IsItemActive(), hover = ImGui::IsItemHovered();
 	if (active || hover) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
 	if (ImGui::IsItemActivated()) dragStartHeight = bottom;
@@ -1137,8 +1121,6 @@ void WindowCodeEditor::DrawRow(const Json& item)
 	auto text = path + " (" + std::to_string(item.value("line", 1)) + ", " + std::to_string(item.value("column", 1)) +
 		")  " + item.value("severity", "") + " " + item.value("code", "") + " " + item.value("message", "");
 	if (ImGui::Selectable(text.c_str())) Navigate(item);
-	if (item.contains("shader")) Mark("ShaderDiagnostic");
-	if (item.contains("code")) Mark(item.value("code", "").c_str());
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
 }
 
@@ -1223,13 +1205,11 @@ void WindowCodeEditor::DrawResults()
 					}
 					ImGui::EndTabItem();
 				}
-				Mark("ShaderPasses");
 			}
 			ImGui::EndTabBar();
 		}
 	}
 	ImGui::EndChild();
-	Mark("Results");
 }
 
 std::string WindowCodeEditor::HelpSymbol() const
@@ -1387,7 +1367,6 @@ void WindowCodeEditor::DrawSuggestions(TextEditor& e)
 				ImGui::CloseCurrentPopup();
 				e.SetFocus();
 			}
-			Mark(("Choice/" + choice.value("name", "")).c_str());
 			ImGui::PopID();
 		}
 		ImGui::EndChild();
@@ -1437,7 +1416,6 @@ void WindowCodeEditor::AssetDialog()
 				close = true;
 			}
 		}
-		Mark("ConfirmAsset");
 		if (close)
 		{
 			request.clear();
@@ -1469,10 +1447,8 @@ void WindowCodeEditor::CloseDialog()
 	}
 	if (!notice.empty()) ImGui::TextWrapped("%s", notice.c_str());
 	const bool cancel = ImGui::Button("Cancel");
-	Mark("CancelClose");
 	ImGui::SameLine();
 	const bool save = ImGui::Button(warning.empty() ? "Save" : "Save Anyway");
-	Mark("SaveClose");
 	if (saveOnly)
 	{
 		if (cancel || (save && (single ? Save(closing) : SaveAll())))
@@ -1486,7 +1462,6 @@ void WindowCodeEditor::CloseDialog()
 	}
 	ImGui::SameLine();
 	const bool discard = ImGui::Button("Discard");
-	Mark("DiscardClose");
 
 	bool close = save || discard;
 	if (close && single)

@@ -15,7 +15,13 @@ Two buttons beside it filter by source:
 
 **Both start off**, so a new project shows only the messages of its scripts. A button is dimmed while its messages are hidden. Hidden messages are still recorded and appear when you turn the button on. Each project remembers its choice.
 
-Drag over messages to select them and press **Ctrl+C** to copy.
+Focus Console and press **Ctrl+F**, or click **Search Console**. Type part of a message,
+such as `PlayerMove`. The search ignores case and works with the source and severity
+filters. Press **Escape** in the field to clear the search.
+
+Scroll up or select text to pause automatic scrolling while new messages arrive. Drag
+over text and press **Ctrl+C** to copy. **Jump to Latest** resumes following the newest
+message that matches your current filters.
 
 ## When Play cannot start
 

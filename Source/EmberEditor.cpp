@@ -1405,9 +1405,7 @@ struct EmberEditor
 		auto& a = step.args;
 		if (step.action == "clear_logs")
 		{
-			console.anchor = console.caret = console.lastSize = 0;
-			console.loggs->Delete();
-			console.loggs = Loggs::Instance();
+			console.ClearLogs();
 			return "Cleared";
 		}
 		if (step.action == "log_filter")

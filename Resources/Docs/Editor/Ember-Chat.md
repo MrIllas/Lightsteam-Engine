@@ -18,6 +18,16 @@ You can send another message while Ember works. It reads the message before its 
 
 Select text in the chat to copy or quote it. Code blocks have a copy button and a **Save** button.
 
+## Searching the current conversation
+
+Focus Ember Chat and press **Ctrl+F** or choose **Find in conversation** from the panel
+options. Type a phrase to find it in messages, progress updates and code. The counter
+shows your position in the results. **Enter** moves to the next match and **Shift+Enter**
+goes back. The arrows do the same, even while a reply is arriving.
+
+Press **Escape** in the search field to return to your draft. Searching is local and
+sends nothing to the provider.
+
 ## Following the work
 
 - The row above the composer shows the current activity and its time. **Thinking** means that the provider reports reasoning, **Writing response** that text arrives and **Preparing tool call** that the model proposes an action.

@@ -58,7 +58,6 @@ namespace Inspector
 			ImGui::InvisibleButton("##Orbit", {size.x, size.y});
 			ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(target.GetTexture()), ImGui::GetItemRectMin(),
 												ImGui::GetItemRectMax(), {0, 1}, {1, 0});
-			ScriptUI::Mark("Preview3D");
 			if (ImGui::IsItemHovered() || ImGui::IsItemActive())
 			{
 				ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
@@ -104,7 +103,6 @@ namespace
 			}
 		}
 		ImGui::Text("%zu objects", filePreview.hierarchy.size());
-		ScriptUI::Mark("PreviewHierarchy");
 		ImGuiListClipper clipper;
 		clipper.Begin(int(filePreview.hierarchy.size()));
 		while (clipper.Step())

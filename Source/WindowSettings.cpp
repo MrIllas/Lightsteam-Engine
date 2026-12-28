@@ -11,6 +11,7 @@ WindowSettings::Setting WindowSettings::Toggle(const char* label, bool& value, s
 
 void WindowSettings::OpenCategory(const char* label)
 {
+	revealSetting.clear();
 	for (int i = 0; i < int(categories.size()); ++i)
 	{
 		if (strcmp(categories[i].label, label) == 0) selected = i;
@@ -145,6 +146,11 @@ void WindowSettings::DrawSettings()
 		for (const auto& row : page.settings)
 		{
 			if (!matchesCategory(page) && !matchesSetting(row)) continue;
+			if (revealSetting == row.label)
+			{
+				ImGui::SetScrollHereY(0.1f);
+				revealSetting.clear();
+			}
 			ImGui::PushID(row.label);
 			if (!row.fullWidth)
 			{

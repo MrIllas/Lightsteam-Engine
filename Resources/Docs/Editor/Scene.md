@@ -31,9 +31,28 @@ The cube in the top right shows the direction. Click an axis to look along it, d
 
 ## Transform tools
 
-Click a mesh or icon to select it, **Ctrl+click** to add or remove one, and click an empty area to clear the selection. Drop a model or [prefab](Prefabs.md) from the Library to place it.
+Click a mesh or icon to select it. **Ctrl+click** adds or removes one object. Click an empty
+area to clear the selection.
 
-Mesh selection tests the clicked pixel against the visible geometry. Surface shaders reuse their vertex movement and cutouts. A custom shader without a selection pass uses the original mesh. The result arrives after the GPU finishes that frame. A newer click or a scene change cancels a pending selection.
+Drag with the left mouse button to draw a selection box. Release to select visible parts of
+meshes and icons inside the box. **Shift+drag** adds to the selection and **Ctrl+drag** toggles
+each object once. **Escape** cancels the drag. The box skips hidden and locked objects.
+Start away from transform handles, the navigation cube and the camera preview.
+
+Mesh selection tests the clicked pixel or the pixels in the box against visible geometry.
+Surface shaders reuse their vertex movement and cutouts. A custom shader without a selection
+pass uses the original mesh. Results arrive after the GPU finishes the frame. A newer click
+or a scene change cancels a pending selection.
+
+Drag a model, primitive or [prefab](Prefabs.md) from the Library into Scene. The marker shows
+the contact point and its world coordinates. **Surface** places the object against a mesh.
+On empty space, **Grid** uses the current grid plane. **Free** places it along the viewing
+ray when the ray misses the grid. Press **Escape** before releasing to cancel, or **Ctrl+Z**
+after placing to undo the drop.
+
+Select a camera and click **Pin** above its preview to keep the shot visible as you move
+other objects. **Unpin** follows the selection again. Removing that camera or changing scenes
+clears the pin. See [Game cameras](Game.md#cameras) for more about the preview.
 
 | Keyboard shortcut | Action |
 | --- | --- |

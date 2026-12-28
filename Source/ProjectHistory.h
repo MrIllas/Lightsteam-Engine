@@ -23,9 +23,8 @@ namespace Ember
 class ProjectHistory final : public Window
 {
 public:
-	friend void HistoryTest(Application&);
-	friend void InspectorTest(Application&, int);
-	friend void HistoryKeyboardTest(Application&, int);
+	friend class CommandPalette;
+	bool CanEdit() const;
 	using Json = nlohmann::ordered_json;
 	using Values = std::map<std::string, Json>;
 	ProjectHistory(Application&, WindowLibrary&, WindowCodeEditor&, WindowProjectSettings&);
@@ -42,6 +41,19 @@ public:
 	void RollbackProcedure();
 	void Forget(int chat);
 	void RequestDelete(const std::vector<std::string>& paths);
+	struct Usage
+	{
+		std::string path;
+		std::string object;
+		std::string label;
+		bool current = false;
+	};
+	struct UsageResults
+	{
+		std::vector<Usage> matches;
+		std::vector<std::string> unreadable;
+	};
+	UsageResults FindUsages(const std::string& path) const;
 	// A single path rejects unsaved edits. A Library selection may include them, and folders.
 	std::string Review(const std::string& path);
 	std::string Review(const std::vector<std::string>& paths);
@@ -49,7 +61,7 @@ public:
 	void Delete(const std::vector<std::string>& paths);
 	void SaveCurrent();
 	bool ReadyToBuild(bool run);
-	void Switch(std::string path);
+	void Switch(std::string path, std::function<void()> opened = {});
 	void ConnectEmber(WindowAIChat& window);
 	void PollEmber();
 	void WithEmberScene(const std::function<void()>& operation);
@@ -102,6 +114,7 @@ private:
 		BuildAndRun
 	};
 	SceneRequest sceneRequest = SceneRequest::None;
+	std::function<void()> onSceneOpened;
 	bool started = false, imported = false, failed = false;
 	bool needsSave = false, focused = true, closing = false;
 	bool sceneDeleted = false; // The open scene lost its file and must be saved again.
@@ -118,6 +131,7 @@ private:
 	Values Files(bool baseline = false);
 	Values Drafts() const;
 	Values Contents(const std::vector<std::string>& paths) const;
+	UsageResults References(const Values& files, bool deleting) const;
 	std::string Review(const std::string& title, const Values& files);
 	void Load();
 	void Save();

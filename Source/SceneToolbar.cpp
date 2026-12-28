@@ -308,6 +308,19 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 
 void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene)
 {
+	// Palette access must also work when the snap controls are in the overflow menu.
+	if (openSnaps)
+	{
+		openSnaps = false;
+		ImGui::OpenPopup("Snap Settings##Palette");
+		ImGui::SetNextWindowPos(ImGui::GetCursorScreenPos(), ImGuiCond_Appearing);
+	}
+	if (ImGui::BeginPopup("Snap Settings##Palette"))
+	{
+		ImGui::SeparatorText("Snap Settings");
+		Snaps(settings.snaps);
+		ImGui::EndPopup();
+	}
 	const float height = ImGui::GetFrameHeight();
 	const float width = ImGui::GetContentRegionAvail().x;
 	const float button = Width();

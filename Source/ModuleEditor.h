@@ -7,6 +7,8 @@
 #include "LibraryImport.h"
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
+#include "EditorLayouts.h"
+#include "CommandPalette.h"
 
 #include <filesystem>
 #include <iostream>
@@ -67,12 +69,7 @@ class ModuleEditor : public Module
 		std::unordered_map<std::string, size_t> objects;
 	};
 	std::unordered_map<int, Perspective> perspectives;
-	friend void TestAnimatedCharacter(Application&, int);
-	friend void TestPolyxPan(Application&, int);
-	friend void EmberEditorTest(Application&, int);
-	friend void VaultEditorTest(Application&, int);
-	friend void InspectorTest(Application&, int);
-	friend void EmberTrialTest(Application&, int);
+	friend class CommandPalette;
 	friend class Ember::TrialHost;
 	void ConnectEmber();
 
@@ -107,6 +104,12 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
+	struct ViewGroup
+	{
+		const char* title;
+		std::vector<const char*> panels;
+	};
+	static const std::vector<ViewGroup>& ViewGroups();
 	Window* PanelByTitle(std::string_view title) const;
 	// Opens the window or brings it to the front. Never closes it.
 	void OpenPanel(Window& window);
@@ -130,6 +133,8 @@ private:
 private:
 	std::vector<Window*> windows;
 	PanelMaximizer maximizer{windows};
+	EditorLayouts layouts;
+	CommandPalette palette;
 	int windowGameCount;
 
 	EditorProperties* eProps = nullptr;

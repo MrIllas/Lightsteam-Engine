@@ -1,7 +1,6 @@
 #pragma once
 #include "Window.h"
 
-class Application;
 class Loggs;
 namespace Authoring
 {
@@ -14,7 +13,6 @@ namespace pugi
 
 class WindowConsole : public Window
 {
-	friend void EmberEditorTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 
@@ -38,11 +36,24 @@ private:
 	};
 	PlayIssue playIssue;
 	void DrawPlayIssue();
-	void DrawLogText();
-	size_t anchor = 0;
-	size_t caret = 0;
 
+	// A count or timestamp in front of a collapsed message can change while it is selected.
+	struct TextPoint
+	{
+		size_t message = std::string::npos;
+		size_t fromEnd = 0;
+	};
+	TextPoint anchor;
+	TextPoint caret;
+	std::string search;
+	bool follow = true;
+	float previousScroll = 0;
+	size_t readingMessage = 0;
+	float readingOffset = 0;
 
+	bool SearchGUI();
+	void DrawLogText(bool searchChanged);
+	void ClearLogs();
 	void ClearGUI();
 	void LogGUI();
 	void SourceGUI(const char* source, const char* iconLabel, bool& visible);
@@ -53,8 +64,6 @@ private:
 	bool ownsLogs = true;
 
 	// TODO - Save/Load
-	int lastSize = 0;
-	bool scrollDown = false;
 	bool showTime = true;
 	bool collapse = false;
 

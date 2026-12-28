@@ -634,6 +634,7 @@ void WindowAIChat::DrawOptions()
 	const auto& chat = chatSession.Current();
 	if (!browser.visible)
 	{
+		if (ImGui::MenuItem("Find in conversation", "Ctrl+F")) focusFind = true;
 		const bool canArchive = chatSession.vault.Enabled() && !Working() && !chat.task &&
 			chatSession.workingScene.empty() && chat.queuedMessage.empty();
 		if (ImGui::MenuItem("Archive conversation...", nullptr, false, canArchive))
@@ -1024,18 +1025,82 @@ void WindowAIChat::DrawReply(const Ember::Conversation& chat, size_t turnIndex, 
 	}
 }
 
+void WindowAIChat::DrawFind(int owner)
+{
+	auto& find = transcript.find;
+	if (findOwner != owner || (findOpen && showChanges))
+	{
+		findOwner = owner;
+		findOpen = false;
+		findQuery.clear();
+		find = {};
+	}
+	const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::GetDragDropPayload();
+	if (focused && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)) focusFind = true;
+	if (focusFind)
+	{
+		findOpen = true;
+		showChanges = false;
+		focus = false;
+		ImGui::SetKeyboardFocusHere();
+		focusFind = false;
+	}
+	if (!findOpen) return;
+
+	const auto& io = ImGui::GetIO();
+	const bool editing = ImGui::GetActiveID() == ImGui::GetID("##FindMessages");
+	const bool escape = focused && (editing || !io.WantTextInput) && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+	const float side = ImGui::GetFrameHeight();
+	const float gap = ImGui::GetStyle().ItemSpacing.x;
+	std::string count;
+	if (find.count) count = std::format("{} / {}", find.current + 1, find.count);
+	else if (!find.term.empty()) count = "No matches";
+	const float width = ImMax(ImGui::CalcTextSize("No matches").x, ImGui::CalcTextSize(count.c_str()).x);
+	ImGui::SetNextItemWidth(ImMax(1.f, ImGui::GetContentRegionAvail().x - width - 3 * side - 4 * gap));
+	const bool enter = ImGui::InputTextWithHint("##FindMessages", "Find in chat", &findQuery,
+		ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+	if (ImGui::IsItemEdited())
+	{
+		find = {.term = Docs::Fold(findQuery), .reveal = true};
+		scroll = false;
+	}
+	if (enter) ImGui::SetKeyboardFocusHere(-1);
+	ImGui::SetItemTooltip("Search messages in this conversation locally. Nothing is sent to Ember.");
+	ImGui::SameLine();
+	const float x = ImGui::GetCursorPosX();
+	ImGui::AlignTextToFramePadding();
+	ImGui::TextDisabled("%s", count.c_str());
+	ImGui::SameLine(x + width + gap);
+	ImGui::BeginDisabled(!find.count);
+	const bool previous = ImGui::ArrowButton("##PreviousMatch", ImGuiDir_Up);
+	ImGui::SetItemTooltip("Previous match (Shift+Enter)");
+	ImGui::SameLine();
+	const bool next = ImGui::ArrowButton("##NextMatch", ImGuiDir_Down);
+	ImGui::SetItemTooltip("Next match (Enter)");
+	ImGui::EndDisabled();
+	if (find.count && (enter || previous || next))
+	{
+		const bool back = previous || (enter && io.KeyShift);
+		find.current = (find.current + (back ? find.count - 1 : 1)) % find.count;
+		find.reveal = true;
+		scroll = false;
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("x##CloseFind", {side, side}) || escape)
+	{
+		findOpen = false;
+		findQuery.clear();
+		find = {};
+		focus = true;
+	}
+	ImGui::SetItemTooltip("Close search (Esc)");
+}
+
 void WindowAIChat::DrawConversation()
 {
 	auto& chat = chatSession.Current();
 	const auto* problem = chatSession.Unavailable();
-	const float em = ImGui::GetFontSize();
-	const float gap = ImGui::GetStyle().ItemSpacing.y;
-	const auto room = ImGui::GetContentRegionAvail();
-	const float height = composer.Height(chat.draft, room.x, room.y * .45f);
-	const bool showControls = chatSession.vault.Enabled() && browser.HasControls();
-	const float bar = showControls ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ScrollbarSize + gap : 0.f;
-	const bool usingPlan = ai.Active() && Ember::UsesPlan(ai.Active()->provider);
-	const float available = room.y - height - gap - bar - (usingPlan ? ImGui::GetTextLineHeightWithSpacing() : 0.f);
 	auto* team = chatSession.ActiveTeam();
 	const auto* viewed = inspectedTurn < chat.turns.size() ? chat.turns[inspectedTurn].team.get() : nullptr;
 	const auto* member = viewed ? viewed->Find(inspectedWorker) : nullptr;
@@ -1044,6 +1109,15 @@ void WindowAIChat::DrawConversation()
 		ShowLead();
 		member = nullptr;
 	}
+	DrawFind(member ? member->chat.id : chat.id);
+	const float em = ImGui::GetFontSize();
+	const float gap = ImGui::GetStyle().ItemSpacing.y;
+	const auto room = ImGui::GetContentRegionAvail();
+	const float height = composer.Height(chat.draft, room.x, room.y * .45f);
+	const bool showControls = chatSession.vault.Enabled() && browser.HasControls();
+	const float bar = showControls ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ScrollbarSize + gap : 0.f;
+	const bool usingPlan = ai.Active() && Ember::UsesPlan(ai.Active()->provider);
+	const float available = room.y - height - gap - bar - (usingPlan ? ImGui::GetTextLineHeightWithSpacing() : 0.f);
 	std::vector<const Ember::Worker*> members, approvals;
 	if (NeedsApproval(chat)) approvals.push_back(nullptr);
 	if (team && !team->closed)
@@ -1224,12 +1298,12 @@ void WindowAIChat::DrawConversation()
 			ImGui::PopStyleColor();
 		}
 		ImGui::Dummy({1, em * .3f});
-		if (scroll || (atBottom && !toggled))
+		if (scroll || (atBottom && !toggled && transcript.find.term.empty()))
 		{
 			ImGui::SetScrollHereY(1.f);
 			scroll = false;
 		}
-		else
+		else if (!atBottom)
 		{
 			const float size = ImGui::GetFrameHeight();
 			ImGui::SetCursorScreenPos(top + ImVec2((room.x - size) / 2, ImGui::GetScrollY() + pageHeight - size - gap));

@@ -509,6 +509,7 @@ void EmberTranscript::Reset()
 
 void EmberTranscript::Begin()
 {
+	matches = 0;
 	if (!ImGui::IsPopupOpen("##quote") && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Reset();
 }
 
@@ -534,7 +535,30 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const auto base = origin + ImVec2(pad, pad);
 	const float footer = copyOnHover ? (showSummary ? button : 0.f) : button + .4f * em;
 	const ImVec2 bounds(width, area.y + footer);
-	if (!ImGui::IsRectVisible(bounds) && selected != index)
+	const bool visible = ImGui::IsRectVisible(bounds) || selected == index;
+	// Match the visible text before clipping. Inline styles and wraps can split one occurrence across runs.
+	std::vector<size_t> offsets;
+	const auto firstMatch = matches;
+	if (!find.term.empty())
+	{
+		const auto folded = Docs::Fold(layout.plain);
+		for (auto at = folded.find(find.term); at != View::npos; at = folded.find(find.term, at + find.term.size()))
+		{
+			if (matches == find.current && find.reveal)
+			{
+				const auto line = std::ranges::find_if(layout.runs, [&](const Run& run) { return run.last > at; });
+				if (line != layout.runs.end())
+				{
+					const float y = base.y + line->pos.y + line->size * .5f;
+					ImGui::SetScrollFromPosY(y - ImGui::GetWindowPos().y, .5f);
+					find.reveal = false;
+				}
+			}
+			if (visible) offsets.push_back(at);
+			++matches;
+		}
+	}
+	if (!visible)
 	{
 		ImGui::Dummy(bounds);
 		return;
@@ -633,13 +657,24 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 		const auto q = p + ImVec2(run.width, run.size);
 		if (!ImGui::IsRectVisible(p, q)) continue;
 		if (run.style == InlineCode) draw->AddRectFilled(p - ImVec2(2, 1), q + ImVec2(2, 1), surface, 3);
-		if (!highlight.empty() || (selected == index && first < last && first < run.last && last > run.first))
+		if (!offsets.empty() || !highlight.empty() || (selected == index && first < last && first < run.last && last > run.first))
 		{
 			auto x = [&](size_t i)
 			{
 				const auto to = std::clamp(i, run.first, run.last);
 				return p.x + run.font->CalcTextSizeA(run.size, FLT_MAX, 0, data + run.first, data + to).x;
 			};
+			if (!offsets.empty())
+			{
+				const auto from = run.first < find.term.size() ? 0 : run.first - find.term.size() + 1;
+				for (auto it = std::ranges::lower_bound(offsets, from); it != offsets.end() && *it < run.last; ++it)
+				{
+					const bool active = firstMatch + size_t(it - offsets.begin()) == find.current;
+					const ImVec2 a(x(*it), p.y), b(x(*it + find.term.size()), q.y);
+					draw->AddRectFilled(a, b, IM_COL32(232, 166, 45, active ? 145 : 65));
+					if (active) draw->AddLine({a.x, b.y}, b, ImGui::GetColorU32(ImGuiCol_Text), 2.f);
+				}
+			}
 			for (auto& term : highlight)
 			{
 				if (term.empty()) continue;
@@ -711,6 +746,12 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 
 EmberTranscript::Selection EmberTranscript::End(bool chatActions)
 {
+	find.count = matches;
+	if (find.current >= matches)
+	{
+		find.current = 0;
+		find.reveal = !find.term.empty();
+	}
 	Selection result;
 	if (showActions)
 	{

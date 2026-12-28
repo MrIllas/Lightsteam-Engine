@@ -140,23 +140,6 @@ namespace Authoring
 			}
 		}
 
-		RESOURCE_TYPE ResourceType(const std::string& name)
-		{
-			static const std::map<std::string, RESOURCE_TYPE> types = {
-				{"Lightsteam.AudioClip", RESOURCE_TYPE::AUDIO_CLIP},
-				{"Lightsteam.AudioPlaylist", RESOURCE_TYPE::AUDIO_PLAYLIST},
-				{"Lightsteam.RenderTexture", RESOURCE_TYPE::RENDER_TEXTURE},
-				{"Lightsteam.Skybox", RESOURCE_TYPE::SKYBOX},
-				{"Lightsteam.RenderingProfile", RESOURCE_TYPE::RENDER_PROFILE},
-				{"Lightsteam.Texture", RESOURCE_TYPE::TEXTURE},
-				{"Lightsteam.Material", RESOURCE_TYPE::MATERIAL},
-				{"Lightsteam.Shader", RESOURCE_TYPE::SHADER},
-				{"Lightsteam.Prefab", RESOURCE_TYPE::PREFAB},
-				{"Lightsteam.Mesh", RESOURCE_TYPE::MESH}};
-			const auto found = types.find(name);
-			return found == types.end() ? RESOURCE_TYPE::UNKNOWN : found->second;
-		}
-
 		using ResourceCheck = std::function<void(std::string, RESOURCE_TYPE)>;
 		void CheckValue(const Json& field, const Json& value, const Json& objects, const Json& classes, const ResourceCheck& resource)
 		{
@@ -247,6 +230,23 @@ namespace Authoring
 			}
 			throw std::runtime_error("Expected " + type + " or a compatible selection");
 		}
+	}
+
+	RESOURCE_TYPE ResourceType(const std::string& name)
+	{
+		static const std::map<std::string, RESOURCE_TYPE> types = {
+			{"Lightsteam.AudioClip", RESOURCE_TYPE::AUDIO_CLIP},
+			{"Lightsteam.AudioPlaylist", RESOURCE_TYPE::AUDIO_PLAYLIST},
+			{"Lightsteam.RenderTexture", RESOURCE_TYPE::RENDER_TEXTURE},
+			{"Lightsteam.Skybox", RESOURCE_TYPE::SKYBOX},
+			{"Lightsteam.RenderingProfile", RESOURCE_TYPE::RENDER_PROFILE},
+			{"Lightsteam.Texture", RESOURCE_TYPE::TEXTURE},
+			{"Lightsteam.Material", RESOURCE_TYPE::MATERIAL},
+			{"Lightsteam.Shader", RESOURCE_TYPE::SHADER},
+			{"Lightsteam.Prefab", RESOURCE_TYPE::PREFAB},
+			{"Lightsteam.Mesh", RESOURCE_TYPE::MESH}};
+		const auto found = types.find(name);
+		return found == types.end() ? RESOURCE_TYPE::UNKNOWN : found->second;
 	}
 
 	std::map<std::string, std::string> FindReferences(const Json& object, const std::string& type)

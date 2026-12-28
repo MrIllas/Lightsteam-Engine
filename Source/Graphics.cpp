@@ -12,7 +12,6 @@
 #include "SkinningGPU.h"
 #include "SkinningSpirv.h"
 #include "LightClustersSpirv.h"
-#include "GraphicsTest.h"
 #include "Presentation.h"
 #include "RenderTrace.h"
 #include <vulkan/vulkan.h>
@@ -59,24 +58,12 @@ namespace Graphics
 	namespace
 	{
 		namespace trace = RenderTrace;
-		Test::Fault fault{};
-		bool Consume(Test::Fault point)
-		{
-			if (fault != point) return false;
-			fault = Test::Fault::None;
-			return true;
-		}
 		void Check(VkResult result, const char* operation)
 		{
 			if (result != VK_SUCCESS)
 			{
 				throw std::runtime_error(std::string(operation) + " failed with VkResult " + std::to_string(result) + " (session " + std::to_string(trace::session) + ", attempt " + std::to_string(trace::attempt) + ")");
 			}
-		}
-
-		void FailCreation(Test::Fault point, const char* operation)
-		{
-			if (Consume(point)) Check(VK_ERROR_OUT_OF_HOST_MEMORY, operation);
 		}
 
 		std::atomic<int> errors{};
@@ -117,7 +104,6 @@ namespace Graphics
 		VkQueue queue;
 		uint32_t family;
 		bool computeQueue = false;
-		uint64_t skinDispatches = 0;
 		void DispatchSkins(VkCommandBuffer cmd);
 		VmaAllocator allocator;
 		VkSampler nearestSampler, linearSampler, nearestClamp, linearClamp, panoramaSampler;
@@ -174,18 +160,16 @@ namespace Graphics
 
 		const char* InspectImages(VkPhysicalDevice candidate, const VkPhysicalDeviceLimits& limits, ImageLimits& out)
 		{
-			if (limits.maxSamplerAllocationCount < 5 + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE ||
-				fault == Test::Fault::LowSamplers) return "insufficient engine and UI sampler capacity";
+			if (limits.maxSamplerAllocationCount < 5 + IMGUI_IMPL_VULKAN_MINIMUM_SAMPLER_POOL_SIZE) return "insufficient engine and UI sampler capacity";
 			VkFormatProperties format{}, shaded{};
 			vkGetPhysicalDeviceFormatProperties(candidate, colorFormat, &format);
 			vkGetPhysicalDeviceFormatProperties(candidate, shadedFormat, &shaded);
 			const VkFormatFeatureFlags flags = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
 				VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | (playerOutput ? VK_FORMAT_FEATURE_BLIT_SRC_BIT : 0);
-			if (fault == Test::Fault::NoFilter || (format.optimalTilingFeatures & shaded.optimalTilingFeatures & flags) != flags ||
+			if ((format.optimalTilingFeatures & shaded.optimalTilingFeatures & flags) != flags ||
 				!ImageSupport(candidate, colorFormat, sampledUsage, out.sampled, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ||
 				!ImageSupport(candidate, colorFormat, targetUsage, out.target, VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) return "RGBA8 sampling, target or blit support";
-			if (fault == Test::Fault::NoDepth ||
-				!ImageSupport(candidate, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, out.depth))
+			if (!ImageSupport(candidate, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, out.depth))
 			{
 				return "D32_SFLOAT depth attachment unsupported";
 			}
@@ -193,7 +177,6 @@ namespace Graphics
 			out.framebuffer = {
 				std::min({limits.maxFramebufferWidth, limits.maxViewportDimensions[0], limits.maxImageDimension2D, bound}),
 				std::min({limits.maxFramebufferHeight, limits.maxViewportDimensions[1], limits.maxImageDimension2D, bound})};
-			if (fault == Test::Fault::SmallViewport) out.framebuffer = {1, 1};
 			return nullptr;
 		}
 
@@ -233,9 +216,6 @@ namespace Graphics
 			auto& caps = choice.caps;
 			Check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(candidate, surface, &caps),
 				"vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
-			if (fault == Test::Fault::NoUsage) caps.supportedUsageFlags = 0;
-			if (fault == Test::Fault::NoAlpha) caps.supportedCompositeAlpha = 0;
-			if (fault == Test::Fault::OneImage) caps.maxImageCount = 1;
 			VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 			if (playerOutput) usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 			if ((caps.supportedUsageFlags & usage) != usage) return "surface image usage unsupported";
@@ -275,7 +255,7 @@ namespace Graphics
 
 			auto formats = Enumerate<VkSurfaceFormatKHR>("vkGetPhysicalDeviceSurfaceFormatsKHR",
 				[&](auto count, auto data) { return vkGetPhysicalDeviceSurfaceFormatsKHR(candidate, surface, count, data); });
-			if (formats.empty() || fault == Test::Fault::NoFormats) return "empty surface format list";
+			if (formats.empty()) return "empty surface format list";
 			for (auto wanted : {VK_FORMAT_B8G8R8A8_UNORM, colorFormat, VK_FORMAT_B8G8R8A8_SRGB, VK_FORMAT_R8G8B8A8_SRGB})
 			{
 				for (auto pair : formats)
@@ -284,7 +264,7 @@ namespace Graphics
 					VkFormatProperties info{};
 					vkGetPhysicalDeviceFormatProperties(candidate, wanted, &info);
 					if (!(info.optimalTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT)) continue;
-					if (playerOutput && (!(info.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) || fault == Test::Fault::NoBlit)) continue;
+					if (playerOutput && !(info.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT)) continue;
 					VkImageFormatProperties image{};
 					if (!ImageSupport(candidate, wanted, usage, image) || (visible && !Fits(choice.extent, image))) continue;
 					choice.format = pair;
@@ -314,7 +294,7 @@ namespace Graphics
 						fprintf(stderr, "RENDER1 reject gpu=\"%s\" player=%d reason=\"%s\"\n", info.deviceName, playerOutput, reason);
 					}
 				};
-				if (fault == Test::Fault::OldApi || info.apiVersion < VK_API_VERSION_1_3)
+				if (info.apiVersion < VK_API_VERSION_1_3)
 				{
 					reject("Vulkan 1.3 required");
 					continue;
@@ -322,7 +302,7 @@ namespace Graphics
 				VkPhysicalDeviceVulkan13Features features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
 				VkPhysicalDeviceFeatures2 caps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &features};
 				vkGetPhysicalDeviceFeatures2(candidate, &caps);
-				if (!features.dynamicRendering || fault == Test::Fault::NoDynamic)
+				if (!features.dynamicRendering)
 				{
 					reject("dynamic rendering unavailable");
 					continue;
@@ -347,7 +327,7 @@ namespace Graphics
 					if (!(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) || !families[i].queueCount) continue;
 					VkBool32 present = false;
 					Check(vkGetPhysicalDeviceSurfaceSupportKHR(candidate, i, swap.Surface, &present), "vkGetPhysicalDeviceSurfaceSupportKHR");
-					if (present && fault != Test::Fault::NoPresent) break;
+					if (present) break;
 				}
 				if (i == n)
 				{
@@ -384,14 +364,6 @@ namespace Graphics
 	{
 		return errors.load();
 	}
-	bool Test::Take(Fault point)
-	{
-		return Consume(point);
-	}
-	void Test::Inject(Test::Fault point)
-	{
-		fault = point;
-	}
 	bool ValidationEnabled()
 	{
 		return validationActive;
@@ -426,7 +398,7 @@ namespace Graphics
 		auto available = Enumerate<VkExtensionProperties>("vkEnumerateInstanceExtensionProperties",
 			[](auto count, auto data) { return vkEnumerateInstanceExtensionProperties(nullptr, count, data); });
 		maintenance = HasExtension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) &&
-			HasExtension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME) && fault != Test::Fault::Baseline;
+			HasExtension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
 		if (maintenance)
 		{
 			extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
@@ -453,7 +425,6 @@ namespace Graphics
 		}
 		ci.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		ci.ppEnabledExtensionNames = extensions.data();
-		FailCreation(Test::Fault::Instance, "vkCreateInstance");
 		VkInstance createdInstance{};
 		auto result = vkCreateInstance(&ci, nullptr, &createdInstance);
 		if (result == VK_ERROR_LAYER_NOT_PRESENT && validation)
@@ -467,13 +438,11 @@ namespace Graphics
 			debug.messageSeverity &= ~VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT;
 			auto create = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
 			if (!create) throw std::runtime_error("Missing debug utils extension");
-			FailCreation(Test::Fault::Messenger, "vkCreateDebugUtilsMessengerEXT");
 			VkDebugUtilsMessengerEXT createdMessenger{};
 			Check(create(instance, &debug, nullptr, &createdMessenger), "vkCreateDebugUtilsMessengerEXT");
 			messenger = createdMessenger;
 			validationActive = true;
 		}
-		FailCreation(Test::Fault::Surface, "SDL_Vulkan_CreateSurface");
 		VkSurfaceKHR createdSurface{};
 		if (!SDL_Vulkan_CreateSurface(window, instance, nullptr, &createdSurface))
 		{
@@ -515,7 +484,6 @@ namespace Graphics
 		dc.ppEnabledExtensionNames = deviceExtensions;
 		dc.queueCreateInfoCount = 1;
 		dc.pQueueCreateInfos = &q;
-		FailCreation(Test::Fault::Device, "vkCreateDevice");
 		VkDevice createdDevice{};
 		Check(vkCreateDevice(gpu, &dc, nullptr, &createdDevice), "vkCreateDevice");
 		device = createdDevice;
@@ -526,7 +494,6 @@ namespace Graphics
 		ac.instance = instance;
 		ac.physicalDevice = gpu;
 		ac.device = device;
-		FailCreation(Test::Fault::Allocator, "vmaCreateAllocator");
 		VmaAllocator createdAllocator{};
 		Check(vmaCreateAllocator(&ac, &createdAllocator), "vmaCreateAllocator");
 		allocator = createdAllocator;
@@ -534,13 +501,12 @@ namespace Graphics
 		VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
 		sampler.maxLod = VK_LOD_CLAMP_NONE;
 		sampler.minFilter = sampler.magFilter = VK_FILTER_NEAREST;
-		FailCreation(Test::Fault::NearestSampler, "vkCreateSampler(nearest)");
 		VkSampler createdSampler{};
 		Check(vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(nearest)");
 		nearestSampler = createdSampler;
 		sampler.minFilter = sampler.magFilter = VK_FILTER_LINEAR;
 		sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-		Check(Consume(Test::Fault::LinearSampler) ? VK_ERROR_OUT_OF_HOST_MEMORY : vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(linear)");
+		Check(vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(linear)");
 		linearSampler = createdSampler;
 		sampler.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 		Check(vkCreateSampler(device, &sampler, nullptr, &createdSampler), "vkCreateSampler(panorama)");
@@ -571,13 +537,6 @@ namespace Graphics
 	{
 		bool dirty = true, vsync = true;
 		bool uiReady;
-		bool renderOnly;
-		bool measuring = false;
-		GraphicsMeasurements measurements;
-		uint64_t uploadBytes = 0;
-		VkFramebuffer BenchmarkFramebuffer(uint32_t index);
-		void ReleaseBenchmarkImages();
-
 		struct Resource
 		{
 			virtual ~Resource() = default;
@@ -587,7 +546,6 @@ namespace Graphics
 		struct Timestamps
 		{
 			static constexpr uint32_t capacity = 128;
-			bool drawCommands = false;
 			VkQueryPool pool{};
 			uint32_t used{};
 			unsigned long long attempt{};
@@ -597,10 +555,9 @@ namespace Graphics
 				Handle target;
 			} marks[capacity]{};
 
-			void Begin(VkCommandBuffer cmd, bool graphics = false)
+			void Begin(VkCommandBuffer cmd)
 			{
-				if (!(trace::enabled || measuring) || !timestampBits) return;
-				drawCommands = graphics;
+				if (!trace::enabled || !timestampBits) return;
 				if (!pool)
 				{
 					VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -614,7 +571,7 @@ namespace Graphics
 
 			void Mark(VkCommandBuffer cmd, const char* name, Handle target = 0)
 			{
-				if ((!measuring && !trace::enabled) || !pool || used == capacity) return;
+				if (!trace::enabled || !pool || used == capacity) return;
 				marks[used] = {name, target};
 				vkCmdWriteTimestamp(cmd, used ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 					pool, used);
@@ -629,17 +586,6 @@ namespace Graphics
 				if (result == VK_SUCCESS)
 				{
 					const uint64_t mask = UINT64_MAX >> (64 - timestampBits);
-					if (measuring)
-					{
-						std::map<std::string, double> frame;
-						for (uint32_t i = 1; i < used; ++i)
-						{
-							double duration = double((ticks[i] - ticks[i - 1]) & mask) * properties.limits.timestampPeriod / 1e6;
-							frame[marks[i].name] += duration;
-							frame[drawCommands ? "graphics" : "transferAndCompute"] += duration;
-						}
-						for (const auto& [key, time] : frame) measurements.milliseconds[key].push_back(time);
-					}
 					for (uint32_t i = 1; trace::enabled && i < used; ++i)
 					{
 						fprintf(stderr, "RENDER1 gpu session=%llu attempt=%llu op=%s target=%u elapsed_ns=%.0f\n",
@@ -768,11 +714,6 @@ namespace Graphics
 			{
 				if (!f.frame.CommandPool) Presentation::CreateSlot(f.frame, f.acquire);
 			}
-			if (renderOnly)
-			{
-				ReleaseBenchmarkImages();
-				swap.AttachmentDesc.finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-			}
 			BuildSurface(swap, choice, false);
 			++trace::generation;
 			if (trace::enabled)
@@ -785,26 +726,6 @@ namespace Graphics
 		}
 	}
 
-	void SetRenderBenchmark()
-	{
-		renderOnly = true;
-	}
-	void BeginMeasurements()
-	{
-		RequireOwner();
-		FinishFrames();
-		measurements = {};
-		uploadBytes = 0;
-		measuring = true;
-	}
-
-	GraphicsMeasurements EndMeasurements()
-	{
-		RequireOwner();
-		FinishFrames();
-		measuring = false;
-		return std::move(measurements);
-	}
 	void FinishFrames()
 	{
 		for (auto& flight : flights)
@@ -859,26 +780,17 @@ namespace Graphics
 			return current;
 		};
 		int w, h;
-		if (Consume(Test::Fault::NoDrawable) || !Drawable(w, h) || (dirty && !Rebuild()))
+		if (!Drawable(w, h) || (dirty && !Rebuild()))
 		{
 			return skip("drawable");
 		}
 		// Command pools and acquire semaphores rotate by CPU slot. Only the
 		// framebuffer and the presentation semaphore follow the acquired image.
 		WaitFor(flights[nextSlot]);
-		if (renderOnly)
-		{
-			swap.FrameIndex = nextSlot;
-		}
-		else
 		{
 			auto acquire = flights[nextSlot].acquire;
 			trace::Timer timer{trace::counts.acquireNs};
-			auto result = Consume(Test::Fault::AcquireOutOfDate) ? VK_ERROR_OUT_OF_DATE_KHR : Consume(Test::Fault::AcquireLost) ? VK_ERROR_SURFACE_LOST_KHR
-				: Consume(Test::Fault::AcquireTimeout)																			? VK_TIMEOUT
-																																: Presentation::Acquire(swap, acquire);
-			// A suboptimal acquisition still supplies a real image and signaled semaphore.
-			if (result == VK_SUCCESS && Consume(Test::Fault::AcquireSuboptimal)) result = VK_SUBOPTIMAL_KHR;
+			auto result = Presentation::Acquire(swap, acquire);
 			if (result == VK_TIMEOUT || result == VK_NOT_READY) return skip("timeout");
 			if (result == VK_ERROR_OUT_OF_DATE_KHR)
 			{
@@ -900,9 +812,9 @@ namespace Graphics
 		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		Check(vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
 		auto& times = flights[slot].graphicsTimes;
-		times.Begin(commands, true);
+		times.Begin(commands);
 		times.Mark(commands, "start");
-		current = {renderOnly ? FrameStatus::Offscreen : FrameStatus::Ready, slot, serial};
+		current = {FrameStatus::Ready, slot, serial};
 		return current;
 	}
 
@@ -935,7 +847,7 @@ namespace Graphics
 
 		auto& flight = flights[slot];
 		auto& frame = flights[slot].frame;
-		const bool blit = playerOutput && !data && !renderOnly;
+		const bool blit = playerOutput && !data;
 		if (blit)
 		{
 			BlitGame(gameTarget);
@@ -944,7 +856,7 @@ namespace Graphics
 		{
 			VkRenderPassBeginInfo pass{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
 			pass.renderPass = swap.RenderPass;
-			pass.framebuffer = renderOnly ? BenchmarkFramebuffer(slot) : swap.Frames[swap.FrameIndex].Framebuffer;
+			pass.framebuffer = swap.Frames[swap.FrameIndex].Framebuffer;
 			pass.renderArea.extent = {uint32_t(swap.Width), uint32_t(swap.Height)};
 			pass.clearValueCount = 1;
 			pass.pClearValues = &swap.ClearValue;
@@ -953,31 +865,17 @@ namespace Graphics
 			vkCmdEndRenderPass(commands);
 		}
 		flight.graphicsTimes.Mark(commands, blit ? "blit" : "ui");
-		if (measuring)
-		{
-			VmaBudget budgets[VK_MAX_MEMORY_HEAPS]{};
-			vmaGetHeapBudgets(allocator, budgets);
-			uint64_t total = 0;
-			for (auto& budget : budgets) total += budget.statistics.allocationBytes;
-			measurements.peakAllocatedBytes = std::max(measurements.peakAllocatedBytes, total);
-			measurements.peakUploadBytes = std::max(measurements.peakUploadBytes, uploadBytes);
-			uploadBytes = 0;
-		}
 		Check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 		FlushDraws();
 
 		if (platforms) ImGui::UpdatePlatformWindows();
 		const bool detached = platforms && ImGui::GetPlatformIO().Viewports.Size > 1;
-		const bool tailFence = detached || fault == Test::Fault::Tail;
 		VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
 		VkPipelineStageFlags stage = blit ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-		if (!renderOnly)
-		{
-			submit.pWaitDstStageMask = &stage;
-			submit.waitSemaphoreCount = submit.signalSemaphoreCount = 1;
-			submit.pWaitSemaphores = &flights[slot].acquire;
-			submit.pSignalSemaphores = &swap.FrameSemaphores[swap.FrameIndex].RenderCompleteSemaphore;
-		}
+		submit.pWaitDstStageMask = &stage;
+		submit.waitSemaphoreCount = submit.signalSemaphoreCount = 1;
+		submit.pWaitSemaphores = &flights[slot].acquire;
+		submit.pSignalSemaphores = &swap.FrameSemaphores[swap.FrameIndex].RenderCompleteSemaphore;
 		// Upload barriers in the first command buffer make new assets visible to
 		// this frame. Keep the staging allocations alive until the same fence.
 		VkCommandBuffer buffers[]{uploads, commands};
@@ -992,15 +890,13 @@ namespace Graphics
 		Check(vkResetFences(device, 1, &frame.Fence), "vkResetFences");
 		{
 			trace::Timer timer{trace::counts.submitNs};
-			Check(Consume(Test::Fault::DeviceLost) ? VK_ERROR_DEVICE_LOST : Consume(Test::Fault::Submit) ? VK_ERROR_OUT_OF_HOST_MEMORY
-																										 : vkQueueSubmit(queue, 1, &submit, tailFence ? VK_NULL_HANDLE : frame.Fence),
-				"vkQueueSubmit");
+			Check(vkQueueSubmit(queue, 1, &submit, detached ? VK_NULL_HANDLE : frame.Fence), "vkQueueSubmit");
 		}
-		flight.awaitingTail = tailFence;
+		flight.awaitingTail = detached;
 		flight.submitted = current.serial;
-		if (!tailFence) flight.pending = frame.Fence;
+		if (!detached) flight.pending = frame.Fence;
 		flight.retired.swap(retiring);
-		if (trace::enabled || measuring)
+		if (trace::enabled)
 		{
 			if (uploads) std::swap(transferTimes, flight.uploadTimes);
 			flight.graphicsTimes.attempt = flight.uploadTimes.attempt = trace::attempt;
@@ -1009,11 +905,6 @@ namespace Graphics
 		uploads = commands = nullptr;
 
 		VkResult presentResult = VK_SUCCESS;
-		if (renderOnly)
-		{
-			++presented;
-		}
-		else
 		{
 			VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
 			info.waitSemaphoreCount = info.swapchainCount = 1;
@@ -1021,24 +912,16 @@ namespace Graphics
 			info.pSwapchains = &swap.Swapchain;
 			info.pImageIndices = &swap.FrameIndex;
 			trace::Timer timer{trace::counts.presentNs};
-			auto result = Presentation::Present(swap, queue, info);
-			// Keep the real semaphore wait and presentation lifetime for simulated results.
-			if (result == VK_SUCCESS)
-			{
-				if (Consume(Test::Fault::PresentOutOfDate)) result = VK_ERROR_OUT_OF_DATE_KHR;
-				else if (Consume(Test::Fault::PresentSuboptimal)) result = VK_SUBOPTIMAL_KHR;
-				else if (Consume(Test::Fault::PresentLost)) result = VK_ERROR_SURFACE_LOST_KHR;
-			}
-			presentResult = result;
-			if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) Resize();
-			else Check(result, "vkQueuePresentKHR");
-			if (result != VK_ERROR_OUT_OF_DATE_KHR) ++presented;
+			presentResult = Presentation::Present(swap, queue, info);
+			if (presentResult == VK_ERROR_OUT_OF_DATE_KHR || presentResult == VK_SUBOPTIMAL_KHR) Resize();
+			else Check(presentResult, "vkQueuePresentKHR");
+			if (presentResult != VK_ERROR_OUT_OF_DATE_KHR) ++presented;
 		}
-		if (tailFence)
+		if (detached)
 		{
-			if (detached) ImGui::RenderPlatformWindowsDefault();
+			ImGui::RenderPlatformWindowsDefault();
 			// Fence the tail of the same queue, including the detached windows.
-			Check(Consume(Test::Fault::Tail) ? VK_ERROR_OUT_OF_HOST_MEMORY : vkQueueSubmit(queue, 0, nullptr, frame.Fence), "vkQueueSubmit(tail)");
+			Check(vkQueueSubmit(queue, 0, nullptr, frame.Fence), "vkQueueSubmit(tail)");
 			flight.pending = frame.Fence;
 			flight.awaitingTail = false;
 		}
@@ -1048,11 +931,11 @@ namespace Graphics
 		{
 			auto& c = trace::counts;
 			fprintf(stderr, "RENDER1 submitted session=%llu attempt=%llu generation=%llu slot=%u image=%u "
-							"offscreen=%d detached=%d present_result=%d counted=%llu retained=%zu targets=%u draws=%u triangles=%u "
+							"offscreen=0 detached=%d present_result=%d counted=%llu retained=%zu targets=%u draws=%u triangles=%u "
 							"mesh_binds=%u pipeline_binds=%u variants=%u probes=%u hits=%u sets=%u uniform_bytes=%llu "
 							"uploads=%u upload_bytes=%llu streams=%u stream_bytes=%llu candidates=%u visible=%u "
 							"wait_ns=%llu acquire_ns=%llu submit_ns=%llu present_ns=%llu descriptors_ns=%llu pipeline_ns=%llu\n",
-				trace::session, trace::attempt, trace::generation, slot, swap.FrameIndex, renderOnly, detached,
+				trace::session, trace::attempt, trace::generation, slot, swap.FrameIndex, detached,
 				presentResult, (unsigned long long)presented, flight.retired.size(), c.targets, c.draws, c.triangles,
 				c.meshBinds, c.pipelineBinds, c.variants, c.probes, c.hits, c.sets, c.uniformBytes,
 				c.uploads, c.uploadBytes, c.streamWrites, c.streamBytes, c.candidates, c.visible,
@@ -1168,7 +1051,7 @@ namespace Graphics
 			VkFenceCreateInfo ci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 			VkFence done;
 			Check(vkCreateFence(device, &ci, nullptr, &done), "vkCreateFence");
-			auto result = Consume(Test::Fault::Readback) ? VK_ERROR_OUT_OF_HOST_MEMORY : vkQueueSubmit(queue, 1, &submit, done);
+			auto result = vkQueueSubmit(queue, 1, &submit, done);
 			if (result != VK_SUCCESS)
 			{
 				vkDestroyFence(device, done, nullptr);
@@ -1213,7 +1096,7 @@ namespace Graphics
 			barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
 			barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
 			barrier.buffer = result.buffer;
-			// Each readback owns its buffer, including all eight bytes of an RGBA16F texel.
+			// Each readback owns its entire buffer.
 			barrier.size = VK_WHOLE_SIZE;
 			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
 				0, 0, nullptr, 1, &barrier, 0, nullptr);
@@ -1222,7 +1105,7 @@ namespace Graphics
 		void FinishReadback(Buffer& result, void* destination, size_t bytes)
 		{
 			FlushTransfers("readback_and_pending_uploads");
-			Check(Consume(Test::Fault::Invalidate) ? VK_ERROR_MEMORY_MAP_FAILED : vmaInvalidateAllocation(allocator, result.memory, 0, bytes), "vmaInvalidateAllocation");
+			Check(vmaInvalidateAllocation(allocator, result.memory, 0, bytes), "vmaInvalidateAllocation");
 			memcpy(destination, result.mapped, bytes);
 		}
 
@@ -1343,11 +1226,6 @@ namespace Graphics
 		}
 	}
 
-	uint64_t SkinDispatches()
-	{
-		return skinDispatches;
-	}
-
 	bool ComputeSkin(Handle& handle, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices,
 		const std::vector<Animation::Influence>& influences, const std::vector<JointData>& joints, bool updateSource, bool updateVertices)
 	{
@@ -1390,7 +1268,6 @@ namespace Graphics
 		std::unique_ptr<Buffer> staging;
 		const size_t start = updateSource ? vertexBytes : palette;
 		const size_t transferred = updateSource || updateVertices ? bytes - start : jointBytes;
-		if (measuring) uploadBytes += transferred;
 		if (trace::enabled)
 		{
 			++trace::counts.uploads;
@@ -1428,7 +1305,6 @@ namespace Graphics
 			skinJobs.push_back({mesh->skinSet, uint32_t(groups),
 				{mesh->vertices, uint32_t(weights), uint32_t(palette), uint32_t(joints.size() - 1)}});
 		});
-		++skinDispatches;
 		return true;
 	}
 
@@ -1490,14 +1366,12 @@ namespace Graphics
 		mesh->indices = uint32_t(indexCount);
 		mesh->indexOffset = count * sizeof(VertexData);
 		size_t bytes = mesh->indexOffset + indexCount * sizeof(uint32_t);
-		if (measuring) uploadBytes += bytes;
 		if (trace::enabled)
 		{
 			++trace::counts.uploads;
 			trace::counts.uploadBytes += bytes;
 		}
 		auto staging = std::make_unique<Buffer>();
-		FailCreation(Test::Fault::UploadBuffer, "vmaCreateBuffer(upload)");
 		staging->Create(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
 		staging->Write(vertices, mesh->indexOffset);
 		if (indexCount) staging->Write(indices, bytes - mesh->indexOffset, mesh->indexOffset);
@@ -1523,7 +1397,6 @@ namespace Graphics
 		if (!Recording() || vertices.empty()) return;
 		size_t vertexBytes = vertices.size() * sizeof(VertexData);
 		size_t bytes = vertexBytes + indices.size() * sizeof(uint32_t);
-		if (measuring) uploadBytes += bytes;
 		if (trace::enabled)
 		{
 			++trace::counts.streamWrites;
@@ -1608,7 +1481,6 @@ namespace Graphics
 				vi.format = shadedView ? views[0] : format;
 				vi.viewType = VK_IMAGE_VIEW_TYPE_2D;
 				vi.subresourceRange = {aspect, 0, levels, 0, 1};
-				if (aspect == VK_IMAGE_ASPECT_DEPTH_BIT) FailCreation(Test::Fault::DepthView, "vkCreateImageView(depth)");
 				VkImageView createdView{};
 				Check(vkCreateImageView(device, &vi, nullptr, &createdView), "vkCreateImageView");
 				view = createdView;
@@ -1668,42 +1540,15 @@ namespace Graphics
 			}
 		};
 
-		struct BenchmarkImage
+		struct PanelImage
 		{
 			Image color;
 			VkFramebuffer framebuffer{};
-			~BenchmarkImage()
+			~PanelImage()
 			{
 				if (framebuffer) vkDestroyFramebuffer(device, framebuffer, nullptr);
 			}
 		};
-		std::vector<std::unique_ptr<BenchmarkImage>> benchmarkImages;
-
-		VkFramebuffer BenchmarkFramebuffer(uint32_t index)
-		{
-			benchmarkImages.resize(framesInFlight);
-			auto& target = benchmarkImages.at(index);
-			if (!target)
-			{
-				target = std::make_unique<BenchmarkImage>();
-				VkExtent2D extent{uint32_t(swap.Width), uint32_t(swap.Height)};
-				target->color.Create(extent, swap.SurfaceFormat.format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-				VkFramebufferCreateInfo info{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
-				info.renderPass = swap.RenderPass;
-				info.attachmentCount = 1;
-				info.pAttachments = &target->color.view;
-				info.width = extent.width;
-				info.height = extent.height;
-				info.layers = 1;
-				Check(vkCreateFramebuffer(device, &info, nullptr, &target->framebuffer), "vkCreateFramebuffer");
-			}
-			return target->framebuffer;
-		}
-
-		void ReleaseBenchmarkImages()
-		{
-			benchmarkImages.clear();
-		}
 
 		struct MultisampleAttachments
 		{
@@ -1719,7 +1564,7 @@ namespace Graphics
 			void SetSamples(int requested)
 			{
 				requestedSamples = requested;
-				if (requested <= 1 || Consume(Test::Fault::NoMultisampling)) return;
+				if (requested <= 1) return;
 				VkPhysicalDeviceDepthStencilResolveProperties modes{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_STENCIL_RESOLVE_PROPERTIES};
 				VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &modes};
 				vkGetPhysicalDeviceProperties2(gpu, &details);
@@ -1939,10 +1784,8 @@ namespace Graphics
 			++trace::counts.uploads;
 			trace::counts.uploadBytes += bytes;
 		}
-		FailCreation(Test::Fault::UploadBuffer, "vmaCreateBuffer(upload)");
 		staging->Create(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
 		std::vector<uint8_t> chain;
-		if (measuring) uploadBytes += bytes;
 		if (!suppliedMipChain && regions.size() > 1)
 		{
 			chain.resize(bytes);
@@ -1978,7 +1821,7 @@ namespace Graphics
 	{
 		RequireOwner();
 		if (!blocks || width <= 0 || height <= 0) throw std::invalid_argument("Invalid compressed texture");
-		if (!blockCompression || Consume(Test::Fault::NoBlockCompression)) return 0;
+		if (!blockCompression) return 0;
 		const auto& views = bc3 ? alphaViews : opaqueViews;
 		VkExtent2D extent{uint32_t(width), uint32_t(height)};
 		const auto levels = mipmaps ? uint32_t(std::bit_width(std::max(extent.width, extent.height))) : 1u;
@@ -1998,12 +1841,6 @@ namespace Graphics
 		texture->color.Create(extent, views[0], sampledUsage, true, VK_SAMPLE_COUNT_1_BIT, views);
 		texture->sampler = nearest ? nearestSampler : linearSampler;
 		return UploadTexture(std::move(texture), blocks, linear, true, byteCount);
-	}
-
-	bool Test::IsCompressed(Handle handle)
-	{
-		auto* texture = Find<Texture>(handle);
-		return texture && texture->blockBytes != 0;
 	}
 
 	size_t ValidateRadiance(uint32_t width, uint32_t height)
@@ -2047,62 +1884,28 @@ namespace Graphics
 		return UploadTexture(std::move(texture), packed.data(), true, true);
 	}
 
-	template<typename T>
-	static std::vector<T> ReadComponents(Handle handle, bool centerOnly, uint32_t mip, size_t components)
+	static std::vector<uint32_t> ReadPixels(Texture& image)
 	{
 		RequireReadback();
-		auto& t = *resources.at(handle);
-		auto& image = dynamic_cast<Texture&>(t);
-		if (image.blockBytes) throw std::invalid_argument("Sample a compressed texture into an RGBA target before readback");
-		if (mip >= image.color.levels) throw std::out_of_range("Texture mip is not resident");
-		const uint32_t width = std::max(1u, image.extent.width >> mip);
-		const uint32_t height = std::max(1u, image.extent.height >> mip);
+		if (image.blockBytes || image.hdr || !image.color.levels)
+		{
+			throw std::invalid_argument("Camera readback requires an uncompressed RGBA8 image");
+		}
+		std::vector<uint32_t> pixels(size_t(image.extent.width) * image.extent.height);
+		const auto bytes = pixels.size() * sizeof(uint32_t);
 		Buffer result;
-		const size_t count = centerOnly ? 1 : size_t(width) * height;
-		if (components * sizeof(T) != (image.hdr ? 8 : 4))
-			throw std::invalid_argument("Texture readback does not match the image format");
-		const auto bytes = count * components * sizeof(T);
-		std::vector<T> pixels(count * components);
 		result.Create(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Read);
 		Upload([&](VkCommandBuffer cmd)
 		{
 			image.color.Transition(cmd, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 			VkBufferImageCopy copy{};
-			if (centerOnly)
-			{
-				copy.imageOffset = {int(width / 2), int(height / 2), 0};
-				copy.imageExtent = {1, 1, 1};
-			}
-			else copy.imageExtent = {width, height, 1};
-			copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 0, 1};
+			copy.imageExtent = {image.extent.width, image.extent.height, 1};
+			copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 			CopyToHost(cmd, image.color.image, copy, result);
 			image.color.Transition(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		});
 		FinishReadback(result, pixels.data(), bytes);
 		return pixels;
-	}
-
-	static std::vector<uint32_t> ReadPixels(Handle handle, bool centerOnly, uint32_t mip = 0)
-	{
-		return ReadComponents<uint32_t>(handle, centerOnly, mip, 1);
-	}
-
-	std::vector<float> Test::Radiance(Handle handle, uint32_t mip)
-	{
-		using namespace DirectX::PackedVector;
-		auto raw = ReadComponents<HALF>(handle, false, mip, 4);
-		std::vector<float> pixels(raw.size());
-		XMConvertHalfToFloatStream(pixels.data(), sizeof(float), raw.data(), sizeof(HALF), raw.size());
-		return pixels;
-	}
-
-	uint32_t ReadCenter(Handle h)
-	{
-		return ReadPixels(h, true).front();
-	}
-	std::vector<uint32_t> Test::Rgba(Handle h, uint32_t mip)
-	{
-		return ReadPixels(h, false, mip);
 	}
 
 	std::vector<uint8_t> CaptureCamera(Handle handle, int& width, int& height)
@@ -2114,7 +1917,7 @@ namespace Graphics
 		}
 		width = int(texture->extent.width);
 		height = int(texture->extent.height);
-		auto pixels = ReadPixels(handle, false);
+		auto pixels = ReadPixels(*texture);
 		std::vector<uint8_t> rgba(pixels.size() * 4);
 		for (int y = 0; y < height; ++y)
 		{
@@ -2174,7 +1977,7 @@ namespace Graphics
 		info.pSubpasses = &subpass;
 		info.pDependencies = &dependency;
 		Check(vkCreateRenderPass(device, &info, nullptr, &pass.handle), "vkCreateRenderPass");
-		BenchmarkImage target;
+		PanelImage target;
 		target.color.Create(extent, format, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
 		VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
 		fb.renderPass = pass.handle;
@@ -2215,13 +2018,6 @@ namespace Graphics
 			rgba[i + 3] = 255;
 		}
 		return rgba;
-	}
-
-	bool HasImageDetail(Handle h)
-	{
-		if (!IsTexture(h)) return false;
-		auto pixels = ReadPixels(h, false);
-		return std::any_of(pixels.begin(), pixels.end(), [&](uint32_t p) { return p != pixels.front(); });
 	}
 
 	namespace
@@ -2377,7 +2173,6 @@ namespace Graphics
 					VkShaderModuleCreateInfo module{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
 					module.codeSize = code.size() * sizeof(uint32_t);
 					module.pCode = code.data();
-					if (i == 1) FailCreation(Test::Fault::FragmentModule, "vkCreateShaderModule(fragment)");
 					Check(vkCreateShaderModule(device, &module, nullptr, &stages[i]), "vkCreateShaderModule");
 				}
 			}
@@ -2477,7 +2272,6 @@ namespace Graphics
 				ci.pColorBlendState = &blend;
 				ci.pDynamicState = &dyn;
 				ci.layout = layout;
-				FailCreation(Test::Fault::Pipeline, "vkCreateGraphicsPipelines");
 				VkPipeline pipeline{};
 				Check(vkCreateGraphicsPipelines(device, pipelineCache.Handle(), 1, &ci, nullptr, &pipeline), "vkCreateGraphicsPipelines");
 				variants.emplace(key, pipeline);
@@ -2616,7 +2410,6 @@ namespace Graphics
 		Slice Write(const void* data, uint32_t bytes, uint32_t minimumRange = 0)
 		{
 			if (trace::enabled) trace::counts.uniformBytes += bytes;
-			if (measuring) uploadBytes += bytes;
 			auto& batches = frameBatches[slot];
 			Batch* batch = nullptr;
 			for (auto& b : batches)
@@ -2975,7 +2768,7 @@ namespace Graphics
 				Fits({uint32_t(width), uint32_t(height)}, supported));
 			std::unique_ptr<Texture> next;
 			if (&pass == &pickPass)
-				next = std::make_unique<Texture>(1, 1, true, true);
+				next = std::make_unique<Texture>(width, height, true, true);
 			else if (&pass == &shadowPass)
 			{
 				next = std::make_unique<Texture>();
@@ -3023,20 +2816,22 @@ namespace Graphics
 		struct PixelReadback : Resource
 		{
 			Buffer pixel;
+			size_t count = 0;
 			uint64_t submitted = 0;
 		};
 	}
 
-	void BeginPick(int x, int y, int width, int height)
+	void BeginPick(int x, int y, int width, int height, int columns, int rows)
 	{
-		if (x < 0 || y < 0 || x >= width || y >= height ||
+		if (x < 0 || y < 0 || x >= width || y >= height || columns <= 0 || rows <= 0 ||
+			columns > width - x || rows > height - y ||
 			!Fits({uint32_t(width), uint32_t(height)}, imageLimits->framebuffer))
 			throw std::invalid_argument("Visual pick falls outside the camera raster");
-		BeginPrivate(pickPass, 1, 1, true);
+		BeginPrivate(pickPass, columns, rows, true);
 		const float empty[4]{};
-		Viewport(0, 0, 1, 1, empty, true);
-		// The scissor stays at 1x1. Translate the projection so derivatives and clipping
-		// match the clicked fragment. LS_Raster maps SV_Position back to the full view.
+		Viewport(0, 0, columns, rows, empty, true);
+		// Keep the scissor inside the region. Translate the full projection to preserve
+		// derivatives, cutouts and the original camera coordinates in LS_Raster.
 		VkViewport viewport{-float(x), -float(y), float(width), float(height), 0, 1};
 		vkCmdSetViewport(commands, 0, 1, &viewport);
 		activeArea = {{-x, -y}, {uint32_t(width), uint32_t(height)}};
@@ -3048,32 +2843,34 @@ namespace Graphics
 		if (!activeTarget || pickPass.targets[slot] != activeHandle)
 			throw std::logic_error("No active visual pick");
 		auto& image = activeTarget->color;
+		const auto extent = activeTarget->extent;
 		EndTarget();
 		auto readback = std::make_unique<PixelReadback>();
 		readback->submitted = current.serial;
-		readback->pixel.Create(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Read);
+		readback->count = size_t(extent.width) * extent.height;
+		readback->pixel.Create(readback->count * sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Read);
 		image.Transition(commands, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
 		VkBufferImageCopy copy{};
-		copy.imageExtent = {1, 1, 1};
+		copy.imageExtent = {extent.width, extent.height, 1};
 		copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
 		CopyToHost(commands, image.image, copy, readback->pixel);
 		if (pickPass.parent) ClosePrivate(pickPass);
 		return Store(std::move(readback));
 	}
 
-	bool PickResult(Handle pending, uint32_t& rgba)
+	bool PickResult(Handle pending, std::span<const uint32_t>& pixels)
 	{
 		RequireOwner();
 		auto* readback = Find<PixelReadback>(pending);
 		if (!readback)
 		{
-			rgba = 0;
+			pixels = {};
 			return true;
 		}
 		if (completedSerial < readback->submitted) return false;
 		auto& buffer = readback->pixel;
-		Check(vmaInvalidateAllocation(allocator, buffer.memory, 0, sizeof(rgba)), "vmaInvalidateAllocation(pick)");
-		memcpy(&rgba, buffer.mapped, sizeof(rgba));
+		Check(vmaInvalidateAllocation(allocator, buffer.memory, 0, readback->count * sizeof(uint32_t)), "vmaInvalidateAllocation(pick)");
+		pixels = {static_cast<const uint32_t*>(buffer.mapped), readback->count};
 		return true;
 	}
 
@@ -3322,10 +3119,8 @@ namespace Graphics
 		const VkDeviceSize budget = std::min<VkDeviceSize>(limits.maxStorageBufferRange, 32 * 1024 * 1024);
 		if (prefix > budget) throw std::runtime_error("Light grid exceeds storage budget for this view");
 		uint32_t capacity = uint32_t(std::min<VkDeviceSize>(lightCount, (budget - prefix) / (4 * cells)));
-		if (Consume(Test::Fault::SmallLightList)) capacity = std::min(capacity, 1u);
 		if (direct) capacity = 0;
 		const VkDeviceSize bytes = prefix + capacity * 4 * cells;
-		if (measuring) uploadBytes += data.size() * sizeof(uint32_t);
 		if (trace::enabled)
 			fprintf(stderr, "RENDER1 lights=%u cells=%llu capacity=%u direct=%d bytes=%llu\n",
 				lightCount, (unsigned long long)cells, capacity, direct, (unsigned long long)bytes);
@@ -3423,7 +3218,7 @@ namespace Graphics
 		if (clusters.empty()) view.grid[0] = 0;
 		const auto cellBytes = uint64_t(view.grid[0]) * uint64_t(view.grid[1]) * 16 * 8;
 		const auto gridBudget = std::min<uint64_t>(properties.limits.maxStorageBufferRange, 32 * 1024 * 1024);
-		const bool direct = view.grid[0] && (!computeQueue || Consume(Test::Fault::NoClusterCompute) ||
+		const bool direct = view.grid[0] && (!computeQueue ||
 			cellBytes + clusters.size() / 20 * 84 > gridBudget);
 		if (direct) view.grid[0] = view.grid[1] = 1;
 		auto sampleView = [](TextureBinding binding) -> VkImageView
@@ -3543,7 +3338,7 @@ namespace Graphics
 
 	static void CreateUiPool()
 	{
-		uiTextureLimit = Consume(Test::Fault::SmallUiPool) ? IMGUI_IMPL_VULKAN_MINIMUM_SAMPLED_IMAGE_POOL_SIZE : 4096;
+		uiTextureLimit = 4096;
 		uiTextureCount = 0;
 		// Leave room for backend-managed font textures even at the engine registration limit.
 		VkDescriptorPoolSize sizes[] = {
@@ -3555,7 +3350,6 @@ namespace Graphics
 		ci.poolSizeCount = 2;
 		ci.pPoolSizes = sizes;
 		VkDescriptorPool pool{};
-		FailCreation(Test::Fault::UiPool, "vkCreateDescriptorPool(UI)");
 		Check(vkCreateDescriptorPool(device, &ci, nullptr, &pool), "vkCreateDescriptorPool(UI)");
 		uiPool = pool;
 	}
@@ -3593,7 +3387,6 @@ namespace Graphics
 			info.DescriptorPool = uiPool;
 			if (!ImGui_ImplVulkan_Init(&info)) throw std::runtime_error("Vulkan UI initialization failed");
 			Presentation::InstallViewportCallbacks();
-			FailCreation(Test::Fault::UiBackend, "Vulkan UI backend");
 		}
 		catch (...)
 		{
@@ -3634,7 +3427,6 @@ namespace Graphics
 			f.graphicsTimes.Release();
 			f.uploadTimes.Release();
 		}
-		ReleaseBenchmarkImages();
 		Presentation::Destroy(swap);
 		for (auto& f : flights)
 		{
@@ -3651,11 +3443,7 @@ namespace Graphics
 		boundMesh = nullptr;
 		boundMaterial = {};
 		viewBound = false;
-		renderOnly = false;
-		measuring = false;
-		measurements = {};
 		current = {};
-		fault = Test::Fault::None;
 		swap.AttachmentDesc.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 		dirty = true;
 		resources.clear();
@@ -3676,7 +3464,6 @@ namespace Graphics
 		clusterPipeline.reset();
 		meteringPipeline.reset();
 		for (auto& buffers : clusterBuffers) buffers.clear();
-		skinDispatches = 0;
 		if (uploadPool) vkDestroyCommandPool(device, uploadPool, nullptr);
 		uploadPool = nullptr;
 		for (auto& list : frameBatches)

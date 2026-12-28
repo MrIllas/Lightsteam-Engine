@@ -139,6 +139,14 @@ void PanelMaximizer::MaximizeFloating(ImGuiDockNode& root, const ImGuiWindow& wi
 	root.AuthorityForPos = root.AuthorityForSize = ImGuiDataAuthority_DockNode;
 }
 
+void PanelMaximizer::Reset()
+{
+	Restore();
+	requested = nullptr;
+	afterPlay = nullptr;
+	tabOrder.clear();
+}
+
 void PanelMaximizer::Restore()
 {
 	if (!panel) return;

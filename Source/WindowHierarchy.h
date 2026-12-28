@@ -3,13 +3,12 @@
 #include "EditorHierarchy.h"
 #include <functional>
 
-class Application;
 struct SceneProperties;
 
 class WindowHierarchy : public Window
 {
 	friend struct EmberCapture;
-	friend void InspectorTest(Application&, int);
+	friend class CommandPalette;
 public:
 	WindowHierarchy(bool enabled = false);
 	void Start() override;
@@ -29,12 +28,22 @@ private:
 
 	void Build(GameObject* object, int parent, int depth, int color);
 	void Toolbar();
+	void ComponentFilter();
+	bool MatchesComponent(const Row& row) const;
 	void DrawRow(int index);
 	void Select(int index, bool toggle, bool range);
 	void Drag(int index);
 	void OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved);
 	void Menu(const Row& row);
 	void CreateMenu(GameObject* parent);
+	struct Creation
+	{
+		const char* group;
+		std::string name;
+		std::function<void(GameObject*)> create;
+	};
+	const std::vector<Creation>& Creations();
+	std::vector<Creation> creations;
 	void Commands(const Row& row, bool menu);
 	void FolderColor(const Row& row);
 	void Rename(const Row& row);
@@ -54,6 +63,7 @@ private:
 	std::vector<std::string> cutIds;
 	std::function<void()> pending;
 	int filter = 0;
+	std::string filterQuery, filterKind;
 	bool startRename = false, marquee = false, save = false;
 	ImVec2 origin = {};
 	EditorHierarchy::Keys initial;

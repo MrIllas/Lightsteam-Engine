@@ -7,9 +7,6 @@
 #include "TexelSplatting.h"
 #include "ComponentMeshRenderer.h"
 #include "ResourceMesh.h"
-#include "ResourceModel.h"
-#include "ResourceMaterial.h"
-#include "ModuleResources.h"
 #include "GameObject.h"
 #include "Physics.h"
 #include "GameConfig.h"
@@ -163,79 +160,19 @@ namespace Inspector
 			return changed;
 		}
 
-		bool Reference(const std::string& key, Json& value, bool mixed)
+		bool Reference(ReferencePicker& picker, const std::string& key, Json& value, bool mixed)
 		{
 			auto id = value.get<std::string>();
-			bool joint = key == "connected";
-			auto* resources = ResourceProperties::Instance();
-			auto* root = SceneProperties::Instance()->root;
-			auto* object = joint && !id.empty() ? Scripts::Find(root, id) : nullptr;
-			auto* asset = resources->Find<Resource>(id.c_str());
 			auto type = key == "Mesh Uuid" ? RESOURCE_TYPE::MESH : RESOURCE_TYPE::MATERIAL;
 			if (key == "skybox") type = RESOURCE_TYPE::SKYBOX;
 			if (key == "profileAsset") type = RESOURCE_TYPE::RENDER_PROFILE;
 			if (key == "targetTexture") type = RESOURCE_TYPE::RENDER_TEXTURE;
-			auto displayName = [&](Resource* resource)
-			{
-				auto name = resource->GetName();
-				auto* mesh = dynamic_cast<ResourceMesh*>(resource);
-				if (!mesh || !name.empty()) return name;
-				auto* model = resources->Find<ResourceModel>(mesh->modelUuid.c_str());
-				if (!model) return mesh->GetUUID();
-				name = model->GetName();
-				if (name.empty()) name = model->GetAssetsFile();
-				if (model->meshes.size() > 1)
-				{
-					auto index = std::ranges::find(model->meshes, mesh) - model->meshes.begin();
-					name += " / Mesh " + std::to_string(index + 1);
-				}
-				return name;
-			};
-			std::string preview = "Missing / runtime instance";
-			if (mixed) preview = "-";
-			else if (id.empty()) preview = "None";
-			else if (object) preview = object->name;
-			else if (asset) preview = displayName(asset);
-			auto assign = [&](const std::string& uuid)
-			{
-				if (uuid.empty())
-					value = "";
-				else if (joint)
-				{
-					if (Scripts::Find(root, uuid)) value = uuid;
-				}
-				else if (auto* a = resources->Find<Resource>(uuid.c_str()); a && a->GetType() == type)
-					value = uuid;
-			};
-			if (ImGui::BeginCombo("##Reference", preview.c_str()))
-			{
-				if (ImGui::Selectable("None", id.empty())) assign("");
-				if (joint)
-				{
-					for (auto& row : Scripts::Snapshot(root))
-					{
-						std::string uuid = row.at("UUID");
-						if (ImGui::Selectable((row.value("Name", "") + "##" + uuid).c_str(), id == uuid)) assign(uuid);
-					}
-				}
-				else
-					for (auto& [uuid, a] : resources->resources)
-					{
-						if (!a || a->GetType() != type) continue;
-						auto name = displayName(a);
-						if (name.empty()) name = uuid;
-						if (ImGui::Selectable((name + "##" + uuid).c_str(), id == uuid)) assign(uuid);
-					}
-				ImGui::EndCombo();
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				const char* payload = "ContentBrowserItem";
-				if (joint) payload = "Nodes";
-				else if (type == RESOURCE_TYPE::MESH) payload = "MeshCFF";
-				if (auto p = ImGui::AcceptDragDropPayload(payload)) assign(static_cast<const char*>(p->Data));
-				ImGui::EndDragDropTarget();
-			}
+			bool changed = false;
+			if (key == "connected")
+				changed = picker.Scene("##Reference", id, {}, "object", "", mixed);
+			else
+				changed = picker.Asset("##Reference", id, type, mixed);
+			if (changed) value = id;
 			if (key == "profileAsset")
 			{
 				auto* profile = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
@@ -247,9 +184,7 @@ namespace Inspector
 				if (target && target->problem.empty() && !target->GetProjectFile().empty() && target->Settings().at("generator") != "")
 					ImGui::TextWrapped("A generator owns this Render Texture. Choose another target for the camera.");
 			}
-			if (!joint && !id.empty() && (!asset || asset->GetType() != type))
-				ImGui::TextColored({1, .6f, .2f, 1}, "Missing asset");
-			return value != id;
+			return changed;
 		}
 	} // namespace
 
@@ -268,7 +203,7 @@ namespace Inspector
 		}
 		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "connected" ||
 			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset"))
-			changed = Reference(key, value, mixed);
+			changed = Reference(panel.references, key, value, mixed);
 		else if (!script && key == "constraints")
 		{
 			int bits = value;
@@ -518,7 +453,7 @@ namespace Inspector
 			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
 			try
 			{
-				changed = ScriptUI::Property(shape, value, snapshot);
+				changed = ScriptUI::Property(shape, value, snapshot, panel.references);
 			}
 			catch (...)
 			{
@@ -720,7 +655,6 @@ namespace Inspector
 					if (!script && key == "polyxYaw") ImGui::SetItemTooltip("Degrees between facing directions for the snapped group. Zero keeps smooth rotation.");
 					if (script)
 					{
-						ScriptUI::Mark(key.c_str());
 						auto tip = record.value("tooltip", "");
 						if (!tip.empty()) ImGui::SetItemTooltip("%s", tip.c_str());
 					}
@@ -844,7 +778,7 @@ namespace Inspector
 					}
 					{
 						Row row("Mesh", column);
-						changed |= Reference("Mesh Uuid", level.at("mesh"), false);
+						changed |= Reference(panel.references, "Mesh Uuid", level.at("mesh"), false);
 					}
 					ImGui::PopID();
 					if (remove || level.at("mesh") == "")
@@ -857,7 +791,7 @@ namespace Inspector
 				Json mesh = "";
 				{
 					Row row("Add LOD", column);
-					if (Reference("Mesh Uuid", mesh, false) && mesh != "")
+					if (Reference(panel.references, "Mesh Uuid", mesh, false) && mesh != "")
 					{
 						float height = levels.empty() ? 128.f : levels.back().at("pixels").get<float>() * .5f;
 						levels.push_back({{"mesh", mesh}, {"pixels", height}});

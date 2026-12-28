@@ -169,13 +169,11 @@ namespace Graphics
 	uint64_t FrameCount();
 	inline constexpr uint32_t framesInFlight = 2;
 	uint32_t FrameSlot();
-	void SetRenderBenchmark();
 	void FinishFrames();
 	enum class FrameStatus
 	{
 		Idle,
 		Ready,
-		Offscreen,
 		Skipped,
 		Fatal
 	};
@@ -184,7 +182,7 @@ namespace Graphics
 		FrameStatus status = FrameStatus::Idle;
 		uint32_t slot = framesInFlight;
 		uint64_t serial = 0;
-		bool Recording() const { return status == FrameStatus::Ready || status == FrameStatus::Offscreen; }
+		bool Recording() const { return status == FrameStatus::Ready; }
 	};
 	[[nodiscard]] Frame BeginFrame();
 	bool Recording();
@@ -202,8 +200,6 @@ namespace Graphics
 	Handle CloneTarget(Handle source);
 	void Destroy(Handle);
 	uint64_t UiTexture(Handle);
-	uint32_t ReadCenter(Handle);
-	bool HasImageDetail(Handle);
 	std::vector<uint8_t> CaptureCamera(Handle, int& width, int& height);
 	std::vector<uint8_t> CapturePanel(ImDrawData&, int width, int height);
 	bool IsTexture(Handle);
