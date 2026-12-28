@@ -1,3 +1,4 @@
+#include "Loggs.h"
 #include "Application.h"
 #include "EmberClaudeCode.h"
 #include "EmberProtocol.h"
@@ -1075,6 +1076,16 @@ void EmberEditorTest(Application& app, int frame)
 		console->SaveFilters(settings);
 		check(!settings.attribute("showEmber").as_bool(true) && settings.attribute("showEngine").as_bool(false),
 			"Console sources were not kept with the project");
+		Loggs messages;
+		messages.AddLog("Door missing", LOG_TYPE::ATTENTION, "1", LOG_SOURCE::GAME);
+		messages.AddLog("Door missing", LOG_TYPE::ERRO, "2", LOG_SOURCE::GAME);
+		messages.AddLog("Door missing", LOG_TYPE::ERRO, "3", LOG_SOURCE::GAME);
+		messages.AddLog("Door missing", LOG_TYPE::ERRO, "4", LOG_SOURCE::ENGINE);
+		check(messages.Size() == 4 && messages.Size(true) == 3 &&
+			messages.GetType(0, true) == LOG_TYPE::ATTENTION && messages.GetCollapseCount(0) == 1 &&
+			messages.GetType(1, true) == LOG_TYPE::ERRO && messages.GetCollapseCount(1) == 2 &&
+			std::string_view(messages.GetTime(1, true)) == "3" && messages.GetSource(2, true) == LOG_SOURCE::ENGINE,
+			"Collapsed Console messages lost severity, source, count or latest time");
 	}
 	{
 		using Ember::Policy;
@@ -1224,6 +1235,37 @@ void EmberEditorTest(Application& app, int frame)
 	run("create_folder", {{"path", "Assets/Tests"}});
 	auto file = "Assets/Tests/Probe.cs";
 	run("create_script", {{"path", file}});
+	{
+		auto& scripts = Authoring::GetProject();
+		auto* console = static_cast<WindowConsole*>(editor.PanelByTitle("Console"));
+		const auto& buffer = scripts.Buffers().at(file);
+		const auto original = buffer.text;
+		const bool enabled = console->enabled;
+		const bool engine = console->showEngine;
+		console->enabled = false;
+		console->showEngine = false;
+		console->logError = false;
+		check(scripts.Edit(file, buffer.revision, "#warning test\nclass Broken { int count = false; }").ok, "Cannot prepare blocked Play");
+		editor.StartPlay();
+		check(!app.scene->Playing() && console->enabled && !console->showEngine && !console->logError &&
+			console->playIssue.path == file && console->playIssue.message.contains(file) &&
+			console->playIssue.message.contains("Save") && buffer.Dirty() && GameFiles::Read(file) == original,
+			"Blocked Play failed to show the unsaved script in Console or changed the project");
+		check(scripts.Save(file, buffer.revision, false).ok, "Cannot prepare a compiler error");
+		editor.StartPlay();
+		check(!app.scene->Playing() && console->playIssue.path == file && console->playIssue.line == 2 &&
+			console->playIssue.column > 0 && console->playIssue.message.contains(file) && console->playIssue.message.contains("CS0029"),
+			"Blocked Play missed the C# error after a warning");
+		check(scripts.Edit(file, buffer.revision, original).ok && scripts.Save(file, buffer.revision, false).ok,
+			"Cannot restore the test script");
+		editor.StartPlay();
+		check(app.scene->Playing() && console->playIssue.message.empty(), "Successful Play left the previous error in Console");
+		check(ScriptUI::SetControl(Authoring::Control::Stop), "Cannot stop the Play test");
+		console->enabled = enabled;
+		console->showEngine = engine;
+		console->logError = true;
+		puts("PASS Console shows blocked Play, reports compiler locations and preserves filters and unsaved scripts");
+	}
 	auto doc = run("read_code", {{"path", file}});
 	run("edit_code", {{"path", file}, {"revision", doc.at("revision")}, {"text", "using Lightsteam; public class Probe : Behaviour { "
 																				 "public override void OnDrawGameGizmos() { Gizmos.DrawText(new Vector2(8,8), \"Private HUD\"); } "
@@ -1469,6 +1511,12 @@ void EmberEditorTest(Application& app, int frame)
 	auto smoothness = std::ranges::find_if(lit, [](auto& entry) { return entry.at("name") == "smoothness"; });
 	check(smoothness != lit.end() && smoothness->at("type") == "Range" && smoothness->at("range").size() == 2, "Missing shader property details");
 	check(refuses("material", {{"node", pathProbe}, {"properties", {{"smoothness", 0.25}}}}), "Ember changed a package material");
+	const auto packagedSurface = run("material", {{"node", pathProbe}});
+	const auto privateSurface = run("material", {{"node", pathProbe}, {"makeUnique", true}});
+	check(privateSurface.at("editable") && privateSurface.at("id") != packagedSurface.at("id") &&
+		privateSurface.at("properties") == packagedSurface.at("properties") &&
+		run("material", {{"node", pathProbe}}).at("id") == privateSurface.at("id"),
+		"Ember did not copy and assign a package material");
 	const std::string ownMaterial = "Assets/EmberSurface.material";
 	run("create_material", {{"path", ownMaterial}, {"properties", {{"color", {1, 0.5, 0, 1}}}}});
 	run("bind_asset", bind("material", ownMaterial));
@@ -1482,6 +1530,30 @@ void EmberEditorTest(Application& app, int frame)
 			refuses("material", {{"path", ownMaterial}, {"properties", {{"color", 1}, {"smoothness", 0.5}}}}) &&
 			J::parse(GameFiles::Read(ownMaterial)) == written,
 		"Ember saved an invalid material edit");
+	{
+		const auto other = run("create_node", {{"name", "Other surface"}, {"kind", "mesh"}}).at("id");
+		run("bind_asset", {{"node", other}, {"component", "material"}, {"asset", ownMaterial}});
+		const auto shared = run("material", {{"node", other}});
+		auto& access = FileSystemProperties::Instance()->rootFolder->access;
+		const auto previousAccess = access;
+		access &= ~FolderAccess::AIWrite;
+		const bool denied = refuses("material", {{"node", other}, {"makeUnique", true}});
+		access = previousAccess;
+		check(denied, "Make Unique bypassed Ember folder permissions");
+		check(refuses("material", {{"node", other}, {"makeUnique", true}, {"properties", {{"smoothness", 5}}}}) &&
+			run("material", {{"node", other}}).at("id") == shared.at("id") && !std::filesystem::exists("Assets/EmberSurface 1.material"),
+			"An invalid unique material edit created or assigned an asset");
+		const auto copy = run("material", {{"node", other}, {"makeUnique", true}, {"properties", {{"smoothness", 0.75}}}});
+		const auto copyPath = copy.at("material").get<std::string>();
+		const auto saved = J::parse(GameFiles::Read(copyPath));
+		check(copy.at("id") != shared.at("id") && copy.at("id") == run("material", {{"node", other}}).at("id") &&
+			copy.at("id") == J::parse(GameFiles::Read(copyPath + ".meta")).at("UUID") &&
+			saved.at("Properties").at("smoothness") == 0.75 && saved.at("Properties").at("albedo") == "gray" &&
+			saved.at("State") == written.at("State") && run("material", {{"node", pathProbe}}) == shared &&
+			J::parse(GameFiles::Read(ownMaterial)) == written, "Ember changed the shared material while making a unique copy");
+		check(!refuses("delete_node", {{"node", other}}), "Could not remove material test object");
+		puts("PASS Ember Make Unique, package copy, independent properties, bindings and invalid edits");
+	}
 	const std::string feedPath = "Assets/Monitor.rendertexture";
 	run("create_render_texture", {{"path", feedPath}, {"properties", {{"width", 512}, {"height", 256}}}});
 	run("create_skybox", {{"path", "Assets/Sunset.skybox"}});
@@ -1834,6 +1906,65 @@ void EmberEditorTest(Application& app, int frame)
 	GameFiles::Write("Dropped.MD", "replacement");
 	app.fileSystem->DragAndDrop(Projects::Utf8(fs::absolute("Dropped.MD")));
 	check(fs::file_size(dropped) == 0, "Markdown drop failed or overwrote an existing document");
+	auto& imports = editor.imports;
+	check(imports.pending.size() == 1, "Missing document import conflict");
+	imports.Resolve(LibraryImport::Choice::Skip);
+	check(fs::file_size(dropped) == 0 && imports.pending.empty(), "Skip replaced a document");
+	{
+		const auto folder = destination->path;
+		const auto target = folder + "/DropTest.cs";
+		const auto source = Projects::Utf8(fs::absolute("DropTest.cs"));
+		GameFiles::Write("DropTest.cs", "// original");
+		app.fileSystem->DragAndDrop(source);
+		check(project.Refresh().ok && fs::exists(target + ".meta"), "Script drop failed");
+		const auto metadata = GameFiles::Read(target + ".meta");
+		GameFiles::Write("DropTest.cs", "// updated");
+		app.fileSystem->DragAndDrop(source);
+		app.fileSystem->DragAndDrop(source);
+		check(imports.pending.size() == 2 && GameFiles::Read(target) == "// original", "Drop overwrote a script before confirmation");
+		imports.Resolve(LibraryImport::Choice::KeepBoth);
+		check(GameFiles::Read(folder + "/DropTest 1.cs") == "// updated" && GameFiles::Read(target) == "// original" &&
+			GameFiles::Read(target + ".meta") == metadata, "Keep Both changed the original script");
+		imports.Resolve(LibraryImport::Choice::Replace);
+		check(imports.pending.empty() && GameFiles::Read(target) == "// updated" &&
+			GameFiles::Read(target + ".meta") == metadata, "Replace lost the script ID or contents");
+		const auto copy = folder + "/DropTest 1.cs";
+		const auto copyId = project.Buffers().at(copy).id;
+		check(!copyId.empty() && copyId != project.Buffers().at(target).id, "Keep Both reused a script ID");
+		editor.history->Request(0, false);
+		check(GameFiles::Read(target) == "// original" && project.Buffers().at(copy).id == copyId,
+			"Undo did not restore just the replaced script");
+		editor.history->Request(0, true);
+		check(GameFiles::Read(target) == "// updated" && project.Buffers().at(copy).id == copyId,
+			"Redo did not restore just the imported script");
+		app.fileSystem->DragAndDrop(source);
+		GameFiles::Write("DropTest.cs", "// changed after review");
+		imports.Resolve(LibraryImport::Choice::Replace);
+		check(!imports.error.empty() && GameFiles::Read(target) == "// updated", "A changed source bypassed import review");
+		imports.error.clear();
+		check(project.Edit(target, project.Buffers().at(target).revision, "// draft").ok, "Could not edit dropped script");
+		app.fileSystem->DragAndDrop(source);
+		imports.Resolve(LibraryImport::Choice::Replace);
+		check(!imports.error.empty() && project.Buffers().at(target).text == "// draft" && GameFiles::Read(target) == "// updated",
+			"Drop replaced unsaved changes");
+		imports.error.clear();
+		check(project.Edit(target, project.Buffers().at(target).revision, "// updated").ok, "Could not restore script buffer");
+		const auto texture = folder + "/Stone.png";
+		const auto original = image.Png();
+		GameFiles::Write("Stone.png", original);
+		app.fileSystem->DragAndDrop(Projects::Utf8(fs::absolute("Stone.png")));
+		editor.history->Begin();
+		const auto textureId = J::parse(GameFiles::Read(texture + ".meta")).at("UUID");
+		auto replacement = image;
+		replacement.rgba.front() = 0;
+		GameFiles::Write("Stone.png", replacement.Png());
+		app.fileSystem->DragAndDrop(Projects::Utf8(fs::absolute("Stone.png")));
+		check(!imports.pending.empty() && GameFiles::Read(texture) == original, "PNG drop bypassed review");
+		imports.Resolve(LibraryImport::Choice::Replace);
+		check(GameFiles::Read(texture) == GameFiles::Read("Stone.png") &&
+			J::parse(GameFiles::Read(texture + ".meta")).at("UUID") == textureId, "PNG replacement lost the asset ID");
+		puts("Verified Explorer drop conflicts, queue, Skip, Keep Both, Replace and stale source protection");
+	}
 	printf("Markdown import, approval, editing, saving and rename passed\n");
 	const std::string plain = "Assets/Tests/Draft.TXT";
 	const std::string literal = "# Heading\n**literal** [link](https://example.org)\n- [ ] task";

@@ -2,6 +2,12 @@
 
 **View > Scene & Game > Scene** is where you place and move objects. It has its own camera, separate from the game. Your toolbar and gizmo choices are saved for you in each project. In a narrow panel, tools move into **More Scene tools**.
 
+## Saving
+
+Press **Ctrl+S** in Scene, Hierarchy or Inspector to save the scene. The first save of an
+untitled scene asks for a filename. While [editing a prefab](Prefabs.md#edit-the-source),
+the same shortcut saves the prefab. In [Code Editor](Code-Editor.md) it saves the active tab.
+
 ## Camera shortcuts
 
 These keyboard and mouse shortcuts move the Scene camera.
@@ -17,7 +23,7 @@ These keyboard and mouse shortcuts move the Scene camera.
 | Middle mouse button | Pan |
 | Wheel | Zoom |
 | F | Frame the selection |
-| G | Move the selected object to the camera. This changes the scene. |
+| G | Match the selected object's world position and rotation to the Scene camera, even under a transformed parent. The object's local scale stays the same. |
 
 The Scene camera starts at 6 units per second. When you adjust the fly speed, the viewport briefly shows the new speed. The editor remembers it separately for each project.
 

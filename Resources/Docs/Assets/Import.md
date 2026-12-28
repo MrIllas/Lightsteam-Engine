@@ -2,6 +2,16 @@
 
 Drop files from Windows Explorer onto the editor to copy them into the folder that is open in [Library](../Editor/Library.md). You can also place files in `Assets` yourself. The editor imports them and shows the result in the Library.
 
+If a name is taken, the editor asks before changing anything. Choose for each conflict.
+
+- **Skip** or **Escape** leaves the existing file alone.
+- **Keep Both** imports a numbered copy with a new ID, such as `Stone 1.png`.
+- **Replace** updates the existing file and keeps its ID. Objects using that asset see
+  the change. Save or discard unsaved edits to the file first.
+
+Stop Play and finish prefab editing to replace a file. For models, a folder with the same
+name or a name reserved by a leftover `.meta` file, choose **Keep Both** or **Skip**.
+
 ## Supported file formats
 
 | Type | Drop onto the editor | Also imported from `Assets` |
@@ -19,7 +29,6 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 - Export glTF without Draco, Meshopt or quantized geometry. The importer names the extension when a file needs one it cannot read.
 - Use PNG or JPEG textures in glTF. A file that requires WebP or KTX2 does not import. When the extension is optional and has no PNG or JPEG fallback, the model imports without that texture and the Console names the map.
 - Models with a rig or animation clips create an [Animator](../Editor/Animator.md) on the root. Mesh children use the shared skeleton. Choose [Animation](../Editor/Animation.md) to inspect the clips.
-- A document is not copied when a file with the same name already exists.
 
 Each imported file gets a `.meta` file with its ID. Keep the two together.
 

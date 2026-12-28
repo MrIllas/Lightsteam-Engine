@@ -5,6 +5,7 @@
 #include "ModuleScene.h"
 #include "GameTime.h"
 #include "PlayerAPI.h"
+#include "PrefabEditor.h"
 #include "SceneFormat.h"
 #include "ModuleResources.h"
 #include "ImGuiUtilities.h"
@@ -12,6 +13,7 @@
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>
 #include <shellapi.h>
+#include <string_view>
 #include "ProjectHistory.h"
 
 namespace fs = std::filesystem;
@@ -281,6 +283,7 @@ void WindowProjectSettings::Report(std::string message, bool error)
 
 void WindowProjectSettings::Build(bool run)
 {
+	if (loaded && ProjectHistory::current && !ProjectHistory::current->ReadyToBuild(run)) return;
 	OpenCategory("General");
 	if (!loaded) return;
 	try
@@ -372,6 +375,22 @@ void WindowProjectSettings::HandleDialog()
 	dialog.clear();
 }
 
+void WindowProjectSettings::SaveCurrent()
+{
+	if (scene.editingPrefab)
+	{
+		PrefabEditor::RequestSave();
+		return;
+	}
+	if (scene.CurrentPath().empty())
+	{
+		Choose("Save Scene As");
+		return;
+	}
+	auto result = Authoring::GetProject().SceneFile(scene, scene.CurrentPath(), true);
+	if (!result.ok) sceneError = result.Message();
+}
+
 void WindowProjectSettings::FileMenu()
 {
 	ImGui::BeginDisabled(scene.Playing());
@@ -389,12 +408,8 @@ void WindowProjectSettings::FileMenu()
 		}
 	}
 	ImGui::EndDisabled();
-	if (ImGui::MenuItem("Save Scene"))
-	{
-		if (scene.CurrentPath().empty()) Choose("Save Scene As");
-		else if (auto result = Authoring::GetProject().SceneFile(scene, scene.CurrentPath(), true); !result.ok) sceneError = result.Message();
-	}
-	if (ImGui::MenuItem("Save Scene As...")) Choose("Save Scene As");
+	if (ImGui::MenuItem(scene.editingPrefab ? "Save Prefab" : "Save Scene", "Ctrl+S")) SaveCurrent();
+	if (ImGui::MenuItem("Save Scene As...", nullptr, false, !scene.Locked())) Choose("Save Scene As");
 	ImGui::EndDisabled();
 	ImGui::Separator();
 	if (ImGui::MenuItem("Build Settings...", "Ctrl+Shift+B")) OpenCategory("General");
@@ -569,9 +584,17 @@ void WindowProjectSettings::DrawBuild()
 
 void WindowProjectSettings::Shortcuts()
 {
-	if (!dialog.empty()) return;
+	if (!dialog.empty() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B)) OpenCategory("General");
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B)) Build(true);
+	if (!ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) || scene.Playing()) return;
+	if (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive()) return;
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::GetDragDropPayload()) return;
+
+	auto* focused = ImGui::GetCurrentContext()->NavWindow;
+	if (!focused) return;
+	const std::string_view panel = focused->RootWindow->Name;
+	if (panel == "Scene" || panel == "Hierarchy" || panel == "Inspector") SaveCurrent();
 }
 
 void WindowProjectSettings::Dialogs()

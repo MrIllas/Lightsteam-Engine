@@ -1,8 +1,8 @@
 #include "InspectorGrid.h"
+#include "AssetVault.h"
 #include "LibraryFiles.h"
 #include "ProjectFolder.h"
 #include "ProjectHistory.h"
-#include "ProjectCatalog.h"
 #include "ModuleScene.h"
 #include "WindowCodeEditor.h"
 #include "LSUUID.h"
@@ -76,7 +76,7 @@ void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::or
 	MakeUnique(renderer, copy);
 }
 
-void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material& source)
+ResourceMaterial& MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material& source, unsigned requiredAccess)
 {
 	auto* pool = ResourceProperties::Instance();
 	auto* asset = pool->Find<ResourceMaterial>(renderer.MaterialId().c_str());
@@ -84,6 +84,7 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	auto folderPath = path.substr(0, path.find_last_of('/'));
 	auto* folder = LibraryFiles::FindFolder(folderPath);
 	if (!folder || !folder->CanUserWrite()) throw std::runtime_error("Choose a writable project folder.");
+	if ((folder->access & requiredAccess) != requiredAccess) throw std::runtime_error("No permission to copy a material into this folder.");
 	auto name = asset ? asset->GetName() : source.name;
 	if (!LibraryFiles::ValidName(name)) name = "Material";
 	auto file = LibraryFiles::UniqueName(folderPath, name + ".material", false, {});
@@ -92,7 +93,9 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	auto data = source.Save();
 	data["UUID"] = id;
 	data["Name"] = ProjectManager::GetFilename(file);
-	GameFiles::Write(Projects::FromUtf8(target), data.dump(4));
+	const auto destination = AssetVault::CheckedPath(".", target);
+	AssetVault::CheckedPath(".", target + ".meta");
+	GameFiles::Write(destination, data.dump(4));
 	try
 	{
 		std::unique_ptr<ResourceMaterial> copy(
@@ -107,11 +110,13 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 		if (!item) throw std::runtime_error("Cannot index " + target);
 		item->resUuid = id;
 		item->hasMeta = true;
-		pool->resources.emplace(id, copy.release());
+		if (!pool->resources.emplace(id, copy.get()).second) throw std::runtime_error("Material ID already in use.");
+		auto* created = copy.release();
 		Resource::NotifyChanged();
 		pool->requestFullFolderFileCheck = true;
 		renderer.AssignMaterial(id);
 		if (ProjectHistory::current) ProjectHistory::current->Imported();
+		return *created;
 	}
 	catch (...)
 	{

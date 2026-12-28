@@ -5,7 +5,7 @@ Open **View > Development > Audio Mixer** to balance sound effects, music, menus
 ## Play your first sound
 
 1. Drop a WAV, MP3, FLAC or Ogg Vorbis file into the Library. Select it to see the waveform. Click the waveform to seek, then use **Play** to audition the clip.
-2. Drag the clip onto a Hierarchy node to add an AudioSource. A drop in the Scene creates a spatial source. You can also use **Create > Audio** or **Add Component > Audio**.
+2. Drag the clip onto a Hierarchy node to add an AudioSource. A drop in the Scene creates a spatial source. You can also use **New > Audio > Audio Source** in the Hierarchy or **Add Component > Audio** in the Inspector.
 3. Enable **Play On Awake**. Turn on **Loop** for a continuous sound. Choose **SFX** for an effect or **Ambience** for a background loop.
 4. Enter Play. Move the object or listener and watch the stereo meters. While editing, enable **Audio** in the Scene toolbar to listen from the Scene camera instead. This preview starts off and ends when you enter Play.
 

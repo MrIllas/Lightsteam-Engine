@@ -1,6 +1,7 @@
 #include "EmberMaterials.h"
 #include "EmberActions.h"
 #include "Material.h"
+#include "MaterialEditor.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
@@ -224,10 +225,12 @@ Json EmberMaterials::DescribeShader(const Json& args)
 	return shaders;
 }
 
-Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
+Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMeshRenderer* renderer)
 {
+	const bool unique = args.value("makeUnique", false);
+	if (unique && !renderer) throw Ember::EditorIssue("Choose a mesh node to make its material unique.");
 	const bool change = IsChange(args);
-	const unsigned required = change ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead;
+	const unsigned required = change && !unique ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead;
 	if (!AIAccessible(asset.GetAssetsFile(), required))
 	{
 		throw Ember::EditorIssue("This material is not available to Ember.");
@@ -237,13 +240,21 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
 	{
 		throw Ember::EditorIssue("The material cannot be read: " + asset.Problem());
 	}
+	if (unique)
+	{
+		// Validate the full edit before creating a file or changing the renderer binding.
+		Material next(*material);
+		Apply(next, args);
+		auto& copy = MaterialEditor::MakeUnique(*renderer, next, FolderAccess::AIRead | FolderAccess::AIWrite);
+		return Describe(copy, next);
+	}
 	if (!change)
 	{
 		return Describe(asset, *material);
 	}
 	if (!asset.Editable())
 	{
-		throw Ember::EditorIssue("Materials in Packages are read-only. Create a material in a project asset folder and bind it.");
+		throw Ember::EditorIssue("Materials in Packages are read-only. Use material with node and makeUnique:true to edit a copy.");
 	}
 	Material next(*material);
 	Apply(next, args);

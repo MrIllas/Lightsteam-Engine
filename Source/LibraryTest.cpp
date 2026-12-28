@@ -6,6 +6,9 @@
 #include "WindowLibrary.h"
 #include "WindowHierarchy.h"
 #include "WindowScene.h"
+#include "WindowGame.h"
+#include "ComponentUI.h"
+#include "GameTime.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
@@ -85,6 +88,15 @@ namespace
 			io.AddMouseButtonEvent(button, false);
 			frame();
 			if (modifier) io.AddKeyEvent(modifier, false);
+			frame();
+		};
+		const auto shortcut = [&](ImGuiKey key, bool ctrl = true)
+		{
+			if (ctrl) io.AddKeyEvent(ImGuiMod_Ctrl, true);
+			io.AddKeyEvent(key, true);
+			frame();
+			io.AddKeyEvent(key, false);
+			if (ctrl) io.AddKeyEvent(ImGuiMod_Ctrl, false);
 			frame();
 		};
 		auto drag = [&](ImVec2 from, ImVec2 to)
@@ -240,6 +252,11 @@ namespace
 		click({tree.x + 75, folders->DC.CursorMaxPos.y - 6});
 		Require(files->currentFolder->path == "Packages/Primitives" && files->currentFolder->ReadOnly(),
 			"Cannot browse read-only package, opened " + files->currentFolder->path);
+		click(tile(0));
+		shortcut(ImGuiKey_F2, false);
+		shortcut(ImGuiKey_D);
+		Require(context.OpenPopupStack.empty() && !fs::exists("Packages/Primitives/sample 1.txt"),
+			"Library shortcuts allowed a read-only package edit");
 		drag(tile(0), group);
 		Require(fs::exists("Packages/Primitives/sample.txt") && !fs::exists("Assets/Group/sample.txt"),
 			"Moved a package file");
@@ -325,15 +342,6 @@ namespace
 		open(group);
 		puts("PASS Library box selection, modifiers, Escape and list rows");
 
-		const auto shortcut = [&](ImGuiKey key)
-		{
-			io.AddKeyEvent(ImGuiMod_Ctrl, true);
-			io.AddKeyEvent(key, true);
-			frame();
-			io.AddKeyEvent(key, false);
-			io.AddKeyEvent(ImGuiMod_Ctrl, false);
-			frame();
-		};
 		click(tile(0));
 		shortcut(ImGuiKey_C);
 		shortcut(ImGuiKey_V);
@@ -451,6 +459,47 @@ namespace
 		loadZoom(.25f);
 		drag(tile(0), {tree.x + 48, tree.y + 6});
 		Require(fs::exists("Assets/C.txt") && !fs::exists("Assets/Group/C.txt"), "Filtered root drop failed");
+
+		// Copy B, then use the folder tree's search shortcut to filter Group to A.
+		open(group);
+		click(tile(1));
+		shortcut(ImGuiKey_C);
+		open(group);
+		shortcut(ImGuiKey_F);
+		frame();
+		io.AddInputCharactersUTF8("B");
+		frame();
+		shortcut(ImGuiKey_A);
+		io.AddInputCharactersUTF8("A");
+		frame();
+		Require(context.ActiveId == childWindow("Library##Browser")->GetID("##search") &&
+				context.InputTextState.TextA.Data && !strcmp(context.InputTextState.TextA.Data, "A"),
+			"Ctrl+F or text selection in Library search failed");
+		click({grid.x + 600, grid.y + 300});
+		shortcut(ImGuiKey_A);
+		shortcut(ImGuiKey_D);
+		Require(fs::exists("Assets/Group/A 1.txt") && !fs::exists("Assets/Group/B 1.txt"),
+			"Duplicate did not use only the filtered selection");
+		shortcut(ImGuiKey_F2, false);
+		frame();
+		io.AddInputCharactersUTF8("Renamed");
+		frame();
+		shortcut(ImGuiKey_Enter, false);
+		Require(fs::exists("Assets/Group/Renamed.txt") && !fs::exists("Assets/Group/A 1.txt") &&
+				fs::exists("Assets/Group/A.txt"), "F2 did not rename the new copy and keep its extension");
+		open(group);
+		click({grid.x + 600, grid.y + 300});
+		shortcut(ImGuiKey_V);
+		Require(fs::exists("Assets/Group/B 1.txt"), "Duplicate replaced the Library clipboard");
+		shortcut(ImGuiKey_A);
+		shortcut(ImGuiKey_F2, false);
+		Require(context.OpenPopupStack.empty(), "F2 renamed a multiple selection");
+		shortcut(ImGuiKey_D);
+		Require(fs::exists("Assets/Group/A 1.txt") && fs::exists("Assets/Group/B 2.txt") &&
+				fs::exists("Assets/Group/B 3.txt") && fs::exists("Assets/Group/Renamed 1.txt"),
+			"Ctrl+D did not duplicate the whole selection");
+		puts("PASS Library search focus, filtered select all, F2, duplicate and clipboard preservation");
+
 		// Exercise the real editor save shortcut and warning, including cancellation.
 		const std::string draft = "Assets/Invalid.JSON";
 		GameFiles::Write(draft, "[1,]");
@@ -877,14 +926,23 @@ void TestPrimitives(Application& app)
 	WindowLibrary library(thumbnails, true);
 	library.Start();
 	WindowScene viewport(app, true);
+	WindowGame game(app, true);
+	game.Start();
+	game.revealCamera = [&](GameObject* object) { hierarchy.Reveal(object); };
 	bool dragTest = false;
+	bool gameTest = false;
 	auto frame = [&]
 	{
 		ImGui::NewFrame();
 		ImGuizmo::BeginFrame();
 		ImGui::SetNextWindowPos({0, 0});
 		ImGui::SetNextWindowSize({400, 500});
-		if (!dragTest) hierarchy.Update();
+		if (gameTest)
+		{
+			CameraProperties::Instance()->boundToken = 0;
+			game.Update();
+		}
+		else if (!dragTest) hierarchy.Update();
 		else
 		{
 			library.Update();
@@ -904,15 +962,21 @@ void TestPrimitives(Application& app)
 		frame();
 		frame();
 	};
+	auto clickMenuRow = [&](int row, float offset = 0.f)
+	{
+		Require(!context->OpenPopupStack.empty(), "Missing Hierarchy popup");
+		const auto start = context->OpenPopupStack.back().Window->DC.CursorStartPos;
+		const float y = start.y + offset + row * ImGui::GetTextLineHeightWithSpacing();
+		click({start.x + 15, y + ImGui::GetTextLineHeight() * .5f});
+	};
 	auto choose = [&](ImVec2 pos, int index)
 	{
 		click(pos, ImGuiMouseButton_Right);
-		for (int row : {1, index})
-		{
-			Require(!context->OpenPopupStack.empty(), "Missing Hierarchy popup");
-			auto start = context->OpenPopupStack.back().Window->DC.CursorStartPos;
-			click({start.x + 15, start.y + 6 + row * ImGui::GetTextLineHeightWithSpacing()});
-		}
+		clickMenuRow(0);
+		const auto& style = ImGui::GetStyle();
+		clickMenuRow(4, style.ItemSpacing.y + ImMax(1.f, style.SeparatorSize));
+		Require(context->OpenPopupStack.Size == 3, "Missing Hierarchy > New > Primitives submenu");
+		clickMenuRow(index);
 	};
 	frame();
 	frame();
@@ -1005,6 +1069,65 @@ void TestPrimitives(Application& app)
 	clickScene();
 	Require(!scene->GetSelectedGO(), "Empty Scene click kept a selection");
 	puts("PASS Scene toolbar, popup dismissal and empty-space deselection");
+	{
+		gameTest = true;
+		auto* cameras = CameraProperties::Instance();
+		auto* initial = cameras->Main();
+		Require(initial && cameras->gameCameras.size() == 1, "Expected one initial Game camera");
+		initial->active = false;
+		auto* other = static_cast<ComponentCamera*>(dropped->CreateComponent(CAMERA));
+		other->camera.options.mode = CameraOptions::Mode::Always;
+		frame();
+		frame();
+		Require(game.VisibleViewport().GetWidth() > 0 && cameras->boundToken == other->token && !other->isMainCamera,
+			"Game lost its Always camera fallback");
+		other->camera.options.mode = CameraOptions::Mode::Texture;
+		auto* canvas = UI::Create(scene->root, "Canvas");
+		frame();
+		Require(game.VisibleViewport().GetWidth() > 0 && !cameras->boundToken, "Game lost its camera-free UI overlay");
+		scene->root->RemoveChildren(canvas);
+		delete canvas;
+		frame();
+		frame();
+		Require(game.VisibleViewport().GetWidth() == 0 && initial->isMainCamera && !initial->active && !cameras->Visible(),
+			"Game changed the scene without an explicit camera choice");
+		auto* setup = child("##CameraSetup");
+		auto activate = [&](ComponentCamera* camera, const char* action)
+		{
+			ImGui::ActivateItemByID(ImHashStr(action, 0, setup->GetID(camera->owner->uuid.c_str())));
+			frame();
+		};
+		activate(initial, "Show in Hierarchy");
+		Require(scene->GetSelectedGO() == initial->owner && !initial->active, "Reveal changed the inactive camera");
+		activate(other, "Make Main");
+		Require(!other->isMainCamera, "A texture camera became Main");
+		other->camera.options.mode = CameraOptions::Mode::MainOnly;
+		GameTime::Play();
+		activate(other, "Make Main");
+		ImGui::ActivateItemByID(setup->GetID("Create Main Camera"));
+		frame();
+		GameTime::Stop();
+		Require(initial->isMainCamera && cameras->gameCameras.size() == 2, "Game edited cameras during Play");
+		activate(other, "Make Main");
+		frame();
+		Require(cameras->Main() == other && game.VisibleViewport().GetWidth() > 0, "Make Main did not restore the Game view");
+		dropped->DeleteComponent(CAMERA);
+		frame();
+		ImGui::ActivateItemByID(setup->GetID("Create Main Camera"));
+		frame();
+		frame();
+		auto* added = cameras->Main();
+		Require(added && added != initial && added->owner->parent == scene->root && added->owner->name != initial->owner->name &&
+				added->owner->GetComponent(AUDIO_LISTENER) && game.VisibleViewport().GetWidth() > 0,
+			"Create Main Camera did not restore Game with a unique scene camera");
+		scene->UnselectGO();
+		scene->root->RemoveChildren(added->owner);
+		delete added->owner;
+		initial->active = true;
+		initial->MakeMain();
+		cameras->boundToken = 0;
+		puts("PASS Game camera recovery, inactive reveal, Play guard, Always fallback and UI overlay");
+	}
 	temporary.reset();
 	auto settings = GameBuilder::LoadSettings();
 	const auto& path = settings.game.scenes.at(0);

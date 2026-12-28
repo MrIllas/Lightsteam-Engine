@@ -40,12 +40,7 @@ void WindowLibrary::DrawTreeView(float width)
 		}
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
-		if (ImGui::IsWindowFocused())
-		{
-			std::vector<std::string> targets;
-			if (currentFolder->parent) targets.push_back(currentFolder->path);
-			Shortcuts(targets);
-		}
+		if (ImGui::IsWindowFocused()) Shortcuts(true);
 		if (!dragged.empty()) ScrollAtEdges();
 	}
 	ImGui::EndChild();
@@ -114,6 +109,18 @@ void WindowLibrary::DrawBoxGrid()
 		{
 			scrollToTop = false;
 			DrawAssetGrid();
+			if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+				CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
+			{
+				ImGui::FocusWindow(ImGui::GetCurrentWindow());
+				ClearSelection();
+				for (const auto& entry : grid)
+				{
+					if (entry.mesh) continue;
+					if (anchor.empty()) anchor = entry.Path();
+					selected.insert(entry.Path());
+				}
+			}
 			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
 			{
 				if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(currentFolder->path);
@@ -131,7 +138,7 @@ void WindowLibrary::DrawBoxGrid()
 		ImGui::EndChild();
 		if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
 		{
-			Shortcuts({selected.begin(), selected.end()});
+			Shortcuts(false);
 		}
 	}
 	ImGui::EndChild();
@@ -155,6 +162,11 @@ void WindowLibrary::DrawToolbar()
 	const auto pos = ImGui::GetCursorScreenPos();
 	draw->PushClipRect({pos.x + size, draw->GetClipRectMin().y}, draw->GetClipRectMax(), true);
 	ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, size + 2);
+	if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+		CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
+	{
+		ImGui::SetKeyboardFocusHere();
+	}
 	if (ImGui::InputTextWithHint("##search", hint.c_str(), &search))
 	{
 		ClearSelection();
@@ -447,7 +459,6 @@ void WindowLibrary::SelectionChanged()
 {
 	++inspectionRevision;
 	inspectedMesh.clear();
-	inspectedFolder.clear();
 }
 
 void WindowLibrary::ClearSelection()

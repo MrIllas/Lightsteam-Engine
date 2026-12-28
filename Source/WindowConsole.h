@@ -1,10 +1,12 @@
 #pragma once
 #include "Window.h"
 
-// #include "Globals.h"
-
-
+class Application;
 class Loggs;
+namespace Authoring
+{
+	struct Result;
+}
 namespace pugi
 {
 	class xml_node;
@@ -12,6 +14,7 @@ namespace pugi
 
 class WindowConsole : public Window
 {
+	friend void EmberEditorTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 
@@ -20,11 +23,21 @@ public:
 	~WindowConsole();
 
 	void Update() override;
+	bool ReportPlay(Authoring::Result result);
 
 	void LoadFilters(const pugi::xml_node& settings);
 	void SaveFilters(pugi::xml_node settings) const;
 
 private:
+	struct PlayIssue
+	{
+		std::string message;
+		std::string path;
+		int line = 0;
+		int column = 0;
+	};
+	PlayIssue playIssue;
+	void DrawPlayIssue();
 	void DrawLogText();
 	size_t anchor = 0;
 	size_t caret = 0;

@@ -3,10 +3,12 @@
 #include "EmberSkillUI.h"
 #include "GameBuilder.h"
 class ModuleScene;
+class Application;
 
 class WindowProjectSettings : public WindowSettings
 {
 	friend class ProjectHistory;
+	friend void HistoryKeyboardTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 	friend class WindowAudioMixer;
@@ -43,6 +45,7 @@ private:
 	void Build(bool run);
 	void Report(std::string message, bool error);
 	void AddScene(const std::string& path);
+	void SaveCurrent();
 	void Choose(const std::string& action);
 	void HandleDialog();
 };

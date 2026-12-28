@@ -8,7 +8,7 @@ Every type for menus and other game interfaces. Read [Build a game interface](..
 
 `static GameObject Create(string preset, GameObject parent = null)`
 
-Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The presets are the entries of the **Create > UI** menu:
+Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The Hierarchy lists these presets under **New > UI**.
 
 | Group | Presets |
 | --- | --- |

@@ -86,28 +86,6 @@ namespace
 {
 	using namespace Inspector;
 
-	std::string FolderSummary(const std::string& path)
-	{
-		uintmax_t bytes = 0;
-		size_t files = 0, folders = 0;
-		std::error_code ec;
-		for (auto& file : std::filesystem::directory_iterator(Projects::FromUtf8(path), ec))
-		{
-			if (file.is_symlink(ec)) continue;
-			if (file.is_directory(ec))
-				++folders;
-			else if (file.path().extension() != ".meta" && file.is_regular_file(ec))
-			{
-				auto size = file.file_size(ec);
-				if (ec) continue;
-				++files;
-				bytes += size;
-			}
-		}
-		return path + "  /  " + std::to_string(folders) + " folders, " + std::to_string(files) +
-				  " files, " + std::to_string(bytes) + " bytes";
-	}
-
 	void DrawHierarchyPreview(Panel::FilePreview& filePreview, const std::filesystem::path& disk, bool scene, const std::string& id)
 	{
 		if (filePreview.hierarchy.empty())
@@ -416,12 +394,6 @@ void WindowInspector::DrawAssets()
 			missing();
 			return;
 		}
-		if (auto* folder = LibraryFiles::FindFolder(path))
-		{
-			entries.push_back({Kind::Folder, *folder});
-			resources.push_back(nullptr);
-			continue;
-		}
 		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
 		auto* file = parent ? parent->GetFile(path) : nullptr;
 		if (!file)
@@ -439,7 +411,7 @@ void WindowInspector::DrawAssets()
 	auto& path = assets.front();
 	auto disk = Projects::FromUtf8(path);
 	auto& filePreview = panel->file;
-	if (entries.size() == 1 && kind != Kind::Folder)
+	if (entries.size() == 1)
 	{
 		std::error_code ec;
 		auto stamp = std::filesystem::last_write_time(disk, ec);
@@ -466,18 +438,11 @@ void WindowInspector::DrawAssets()
 			const char* button = "Open Editor";
 			if (kind == Kind::Prefab) button = "Open Prefab";
 			else if (kind == Kind::Scene) button = "Open Scene";
-			else if (kind == Kind::Folder) button = "Open Folder";
 			if (ImGui::Button(button)) library->OpenEntry(entry);
 		}
 		if (showDebug && asset) ImGui::TextWrapped("UUID: %s", asset->GetUUID().c_str());
-		if (kind != Kind::Folder)
-		{
-			std::error_code ec;
-			auto size = std::filesystem::file_size(disk, ec);
-			if (!ec) ImGui::TextDisabled("%s   %llu bytes", entry.item->extension.c_str(), static_cast<unsigned long long>(size));
-			if (library->showLicense) library->showLicense(path, entry.item->resUuid);
-			if (!ec && FontPreview::Supports(path)) library->thumbnails.fonts.Details(disk);
-		}
+		if (library->showLicense) library->showLicense(path, entry.item->resUuid);
+		if (FontPreview::Supports(path)) library->thumbnails.fonts.Details(disk);
 		if (hasPreview)
 		{
 			try
@@ -490,26 +455,7 @@ void WindowInspector::DrawAssets()
 			}
 		}
 	}
-	if (kind == Kind::Folder)
-	{
-		if (ImGui::GetTime() >= panel->refreshFolders)
-		{
-			panel->folderSummaries.clear();
-			panel->refreshFolders = ImGui::GetTime() + 2;
-		}
-		for (auto& e : entries)
-		{
-			auto& summary = panel->folderSummaries[e.Path()];
-			if (!summary.empty())
-			{
-				ImGui::TextWrapped("%s", summary.c_str());
-				continue;
-			}
-			summary = FolderSummary(e.Path());
-			ImGui::TextWrapped("%s", summary.c_str());
-		}
-	}
-	else if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
+	if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
 	{
 		EditorProperties::Instance()->codeEditor->InspectStyle(path, fs->CanUserWrite(path));
 	}

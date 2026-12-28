@@ -4,6 +4,7 @@
 #include "Module.h"
 #include "EditorTheme.h"
 #include "EditorHierarchy.h"
+#include "LibraryImport.h"
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
 
@@ -117,8 +118,10 @@ private:
 
 	void MainMenuBar();
 	void SubMenuBar();
+	void StartPlay();
 	WindowProjectSettings* projectSettings = nullptr;
 	LibraryThumbnails thumbnails;
+	LibraryImport imports;
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 

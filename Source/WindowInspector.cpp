@@ -44,36 +44,35 @@ bool WindowInspector::CanCapture() const
 	return std::ranges::all_of(assets, [&](auto& path) { return fs->CanAIRead(path); });
 }
 
-void WindowInspector::LockButton(const std::vector<GameObject*>& objects)
+void WindowInspector::PinSelection(const std::vector<GameObject*>& objects)
 {
-	auto icon = ImGui::GetLabelIcon(frozen ? "Hierarchy.lock" : "Hierarchy.lock-open");
-	float size = ImGui::GetFontSize();
-	if (icon ? ImGui::ImageButton("##Lock", icon, {size, size}) : ImGui::Button(frozen ? "Unlock" : "Lock"))
+	pinnedAssets.clear();
+	if (!frozen)
 	{
-		frozen = !frozen;
-		pinnedAssets.clear();
-		if (frozen && showingAssets)
+		return;
+	}
+	if (!showingAssets)
+	{
+		pinned.clear();
+		for (auto* object : objects)
 		{
-			for (auto& path : assets)
+			pinned.push_back(object->uuid);
+		}
+		return;
+	}
+	for (const auto& path : assets)
+	{
+		std::string id;
+		for (const auto& [uuid, resource] : ResourceProperties::Instance()->resources)
+		{
+			if (resource && resource->GetAssetsFile() == path && resource->GetType() != RESOURCE_TYPE::MESH)
 			{
-				std::string id;
-				for (auto& [uuid, resource] : ResourceProperties::Instance()->resources)
-					if (resource && resource->GetAssetsFile() == path && resource->GetType() != RESOURCE_TYPE::MESH)
-					{
-						id = uuid;
-						break;
-					}
-				pinnedAssets.push_back(id);
+				id = uuid;
+				break;
 			}
 		}
-		if (frozen && !showingAssets)
-		{
-			pinned.clear();
-			for (auto* object : objects)
-				pinned.push_back(object->uuid);
-		}
+		pinnedAssets.push_back(id);
 	}
-	ImGui::SetItemTooltip("%s", frozen ? "Unlock Inspector" : "Lock Inspector to this selection");
 }
 
 void WindowInspector::Update()
@@ -108,8 +107,13 @@ void WindowInspector::Update()
 			showingAssets = panel->followAssets;
 			if (showingAssets)
 			{
-				assets.assign(library->selected.begin(), library->selected.end());
-				if (assets.empty() && !library->inspectedFolder.empty()) assets.push_back(library->inspectedFolder);
+				assets.clear();
+				auto* fs = FileSystemProperties::Instance();
+				for (const auto& path : library->selected)
+				{
+					if (!fs->CanUserRead(path) || LibraryFiles::FindFolder(path)) continue;
+					assets.push_back(path);
+				}
 				mesh = library->inspectedMesh;
 			}
 		}
@@ -145,6 +149,18 @@ void WindowInspector::Update()
 		panel->filter.clear();
 		panel->message.clear();
 	}
+	if (!objects.empty())
+	{
+		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
+		if (active != objects.end())
+		{
+			std::rotate(objects.begin(), active, objects.end());
+		}
+	}
+	if (!previewObject && DrawLock(frozen, !target.empty()))
+	{
+		PinSelection(objects);
+	}
 	if (!panel->message.empty())
 	{
 		if (ImGui::SmallButton("Dismiss")) panel->message.clear();
@@ -156,13 +172,6 @@ void WindowInspector::Update()
 		auto& tree = EditorProperties::Instance()->hierarchy;
 		Inspector::Objects view{*panel, scene, column, objects};
 		view.locked = std::ranges::any_of(objects, [&](auto* o) { return tree.Protected(o); });
-		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
-		if (active != objects.end()) std::rotate(objects.begin(), active, objects.end());
-		if (!previewObject)
-		{
-			LockButton(objects);
-			ImGui::SameLine();
-		}
 		ImGui::BeginGroup();
 		view.Header(config);
 		ImGui::EndGroup();
@@ -201,8 +210,6 @@ void WindowInspector::Update()
 	}
 	else if (showingAssets && (!assets.empty() || !mesh.empty()))
 	{
-		LockButton(objects);
-		ImGui::SameLine();
 		if (assets.size() > 1)
 			ImGui::TextWrapped("%zu items", assets.size());
 		else

@@ -1,9 +1,11 @@
 #include "WindowConsole.h"
+#include "WindowCodeEditor.h"
 
 #include "Loggs.h"
 #include "ModuleEditor.h"
 #include "ImGuiUtilities.h"
 #include "External/PugiXml/src/pugixml.hpp"
+#include <format>
 #include <vector>
 
 WindowConsole::WindowConsole(bool enabled) : Window(enabled)
@@ -42,6 +44,7 @@ void WindowConsole::Update()
 		SourceGUI("Engine", "Icon.Engine", showEngine);
 		if (previousView != view()) anchor = caret = 0;
 
+		DrawPlayIssue();
 		if (ImGui::BeginChild("TextArea", ImVec2(0, 0), false, ImGuiWindowFlags_HorizontalScrollbar))
 		{
 			DrawLogText();
@@ -49,6 +52,61 @@ void WindowConsole::Update()
 		ImGui::EndChild();
 	}
 	ImGui::End();
+}
+
+bool WindowConsole::ReportPlay(Authoring::Result result)
+{
+	playIssue = {};
+	if (result.ok) return ScriptUI::Report(result);
+
+	if (result.data.value("code", "") == "LS422")
+	{
+		const auto status = Authoring::GetProject().Status();
+		if (status.at("state") == "Failed")
+		{
+			for (const auto& issue : status.at("diagnostics"))
+			{
+				if (issue.value("severity", "") != "Error") continue;
+				result.data = issue;
+				break;
+			}
+		}
+	}
+
+	playIssue.path = result.data.value("path", "");
+	playIssue.line = result.data.value("line", 0);
+	playIssue.column = result.data.value("column", 0);
+	playIssue.message = "Play blocked. ";
+	if (playIssue.line > 0 && !playIssue.path.empty())
+	{
+		playIssue.message += std::format("{}({},{}) {} ", playIssue.path, playIssue.line, playIssue.column, result.data.value("code", ""));
+	}
+	else if (!playIssue.path.empty() && !result.Message().contains(playIssue.path))
+	{
+		playIssue.message += playIssue.path + "  ";
+	}
+	playIssue.message += result.Message();
+	result.data["message"] = playIssue.message;
+	return ScriptUI::Report(result);
+}
+
+void WindowConsole::DrawPlayIssue()
+{
+	if (playIssue.message.empty()) return;
+
+	ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
+	ImGui::TextWrapped("%s", playIssue.message.c_str());
+	ImGui::PopStyleColor();
+	if (Authoring::GetProject().Buffers().contains(playIssue.path))
+	{
+		if (ImGui::SmallButton("Open Script"))
+		{
+			ScriptUI::Open(playIssue.path, playIssue.line, playIssue.column);
+		}
+		ImGui::SameLine();
+	}
+	if (ImGui::SmallButton("Dismiss")) playIssue = {};
+	ImGui::Separator();
 }
 
 void WindowConsole::DrawLogText()
@@ -184,6 +242,7 @@ void WindowConsole::ClearGUI()
 {
 	if (ImGui::Button("Clear"))
 	{
+		playIssue = {};
 		anchor = caret = 0;
 		lastSize = 0;
 		loggs->Delete();

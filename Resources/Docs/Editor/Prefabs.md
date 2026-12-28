@@ -18,7 +18,10 @@ You can put a prefab inside another one. The inner instance still follows its ow
 
 Double-click the prefab in the Library, or choose **Open Prefab** in the [Inspector](Inspector.md). The editor sets your scene aside and shows only the prefab. Keep exactly one object under the temporary root.
 
-The toolbar shows the file. **Undo** and **Redo** work within this editing session. **Save** writes the prefab. **Back** returns to the scene and asks about unsaved edits. Return to the scene before you use Play, open another scene or use the project history.
+The toolbar shows the file. **Undo** and **Redo** work within this editing session.
+Use **Save**, **File > Save Prefab** or **Ctrl+S** in Scene, Hierarchy or Inspector to write
+the prefab. **Back** returns to the scene and asks about unsaved edits. Return to the scene
+before you use Play, open another scene or use the project history.
 
 ## Overrides
 

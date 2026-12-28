@@ -591,12 +591,18 @@ namespace PrefabEditor
 		}
 	}
 
+	void RequestSave()
+	{
+		if (!pending) pending = Save;
+	}
+
 	void Toolbar(float reserve)
 	{
 		if (!ScriptUI::Scene().editingPrefab) return;
 		if (ImGui::Button("Back")) ImGui::OpenPopup("Return to scene");
 		ImGui::SameLine();
-		if (ImGui::Button("Save")) pending = Save;
+		if (ImGui::Button("Save")) RequestSave();
+		ImGui::SetItemTooltip("Save prefab (Ctrl+S)");
 		auto& io = ImGui::GetIO();
 		const bool keyboard = io.KeyCtrl && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 		auto travel = [&](int direction, const char* label, ImGuiKey key, bool available)

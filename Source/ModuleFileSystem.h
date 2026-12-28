@@ -58,8 +58,8 @@ public:
 	void SaveSettingsData(pugi::xml_node& save) override;
 	void LoadSettingsData(pugi::xml_node& load) override;
 
-	std::function<void()> onDrop;
-	void DragAndDrop(std::string path);
+	std::function<void(const std::string&, const std::string&)> onDrop;
+	void DragAndDrop(const std::string& path);
 	// Adds the Library root declared by a module. Called before the editor starts.
 	void RegisterLibraryRoot(const LibraryRoot& root);
 

@@ -46,5 +46,5 @@ private:
 	bool frozen = false, showingAssets = false, wasPlaying = false;
 	uint64_t sceneRevision = 0, assetRevision = 0;
 	void DrawAssets();
-	void LockButton(const std::vector<GameObject*>& objects);
+	void PinSelection(const std::vector<GameObject*>& objects);
 };

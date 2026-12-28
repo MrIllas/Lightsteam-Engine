@@ -84,6 +84,16 @@ void WindowHierarchy::Start()
 	tree = &EditorProperties::Instance()->hierarchy;
 }
 
+void WindowHierarchy::Reveal(GameObject* object)
+{
+	if (!object) return;
+	search.clear();
+	filter = 0;
+	selectedFolder.clear();
+	scene->Select(object, false);
+	anchor = reveal = object->uuid;
+}
+
 void WindowHierarchy::Build(GameObject* object, int parent, int depth, int color)
 {
 	const auto& folders = Tree::Folders(object);
@@ -102,11 +112,9 @@ void WindowHierarchy::Build(GameObject* object, int parent, int depth, int color
 	{
 		const bool group = !folder.empty();
 		auto label = group ? folders.at(folder).at("name").get<std::string>() : object->name;
-		const bool type = !filter || (!group && object->GetComponent(static_cast<CO_TYPE>(filter)));
-		const bool match = type && (search.empty() || ImStristr(label.c_str(), nullptr, search.c_str(), nullptr));
 		int index = int(rows.size());
 		if (group) band = folders.at(folder).at("color");
-		rows.push_back({object, folder, Tree::Key(object, folder), label, owner, level, band, children.contains(folder), match});
+		rows.push_back({object, folder, Tree::Key(object, folder), label, owner, level, band, children.contains(folder)});
 		if (!children.contains(folder)) return;
 		auto& entries = children.at(folder);
 		if (!folders.empty())
@@ -204,9 +212,13 @@ void WindowHierarchy::Select(int index, bool toggle, bool range)
 		int start = int(first - rows.begin());
 		for (int i = (std::min)(start, index); i <= (std::max)(start, index); ++i)
 		{
-			if (rows[i].visible && rows[i].folder.empty() && rows[i].depth) rows[i].object->selected = true;
+			const auto& candidate = rows[i];
+			if (candidate.visible && candidate.match && candidate.folder.empty() && candidate.depth)
+			{
+				candidate.object->selected = true;
+			}
 		}
-		if (row.folder.empty() && row.depth) scene->SetSelected(row.object, true);
+		if (row.match && row.folder.empty() && row.depth) scene->SetSelected(row.object, true);
 	}
 	else if (!row.folder.empty())
 	{
@@ -743,82 +755,83 @@ void WindowHierarchy::Menu(const Row& row)
 	Commands(row, true);
 }
 
-void WindowHierarchy::CreateMenu(GameObject* auxGO)
+void WindowHierarchy::CreateMenu(GameObject* parent)
 {
-	if (ImGui::BeginMenu("Create"))
+	if (!ImGui::BeginMenu("New")) return;
+
+	if (ImGui::MenuItem("Empty Node")) parent->AddChildren(new GameObject("Empty Node", false));
+	if (ImGui::MenuItem("Spatial Node")) parent->AddChildren(new GameObject("Spatial Node"));
+	ImGui::Separator();
+
+	if (ImGui::BeginMenu("Audio"))
 	{
-		GameObject* newGO = nullptr;
-		if (createEmber && ImGui::MenuItem("Ember")) createEmber(auxGO);
-
-		if (ImGui::BeginMenu("UI"))
+		auto addAudio = [&](const char* label, CO_TYPE type)
 		{
-			for (auto& preset : UI::Presets())
-			{
-				if (ImGui::MenuItem(preset.c_str()))
-				{
-					auto* node = UI::Create(auxGO, preset);
-					SceneProperties::Instance()->Select(node, false);
-				}
-			}
-			ImGui::EndMenu();
-		}
-		if (ImGui::MenuItem("Empty Node")) auxGO->AddChildren(new GameObject("Empty Node", false));
-		if (ImGui::MenuItem("Spatial Node")) auxGO->AddChildren(new GameObject("Spatial Node"));
-		if (ImGui::MenuItem("Mesh Node"))
-		{
-			newGO = new GameObject("Mesh Node");
-			auto* renderer = static_cast<ComponentMeshRenderer*>(newGO->CreateComponent(MESH_RENDERER));
-			renderer->AssignMaterial(Primitives::DefaultMaterial());
-			auxGO->AddChildren(newGO);
-		}
-
-		if (ImGui::MenuItem("Camera Node"))
-		{
-			newGO = new GameObject("Camera Node");
-			newGO->CreateComponent(CAMERA);
-			newGO->CreateComponent(AUDIO_LISTENER);
-			auxGO->AddChildren(newGO);
-		}
-
-		if (ImGui::BeginMenu("Audio"))
-		{
-			for (auto type : {AUDIO_SOURCE, AUDIO_LISTENER, MUSIC_PLAYER})
-			{
-				const char* label = "Audio Source";
-				if (type == AUDIO_LISTENER) label = "Audio Listener";
-				if (type == MUSIC_PLAYER) label = "Music Player";
-				if (!ImGui::MenuItem(label)) continue;
-				newGO = new GameObject(label);
-				newGO->CreateComponent(type);
-				auxGO->AddChildren(newGO);
-			}
-			ImGui::EndMenu();
-		}
-
-		if (ImGui::BeginMenu("Light Node"))
-		{
-			for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
-			{
-				const char* label = LightSettings::TypeName(type);
-				if (!ImGui::MenuItem(label)) continue;
-				newGO = new GameObject(std::string(label) + " Light");
-				static_cast<ComponentLight*>(newGO->CreateComponent(LIGHT))->settings.type = type;
-				auxGO->AddChildren(newGO);
-			}
-			ImGui::EndMenu();
-		}
-
+			if (!ImGui::MenuItem(label)) return;
+			auto* node = new GameObject(label);
+			node->CreateComponent(type);
+			parent->AddChildren(node);
+		};
+		addAudio("Audio Listener", AUDIO_LISTENER);
+		addAudio("Audio Source", AUDIO_SOURCE);
+		addAudio("Music Player", MUSIC_PLAYER);
 		ImGui::EndMenu();
 	}
-
+	if (ImGui::BeginMenu("Light Node"))
+	{
+		for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
+		{
+			const char* label = LightSettings::TypeName(type);
+			if (!ImGui::MenuItem(label)) continue;
+			auto* node = new GameObject(std::string(label) + " Light");
+			auto* light = static_cast<ComponentLight*>(node->CreateComponent(LIGHT));
+			light->settings.type = type;
+			parent->AddChildren(node);
+		}
+		ImGui::EndMenu();
+	}
 	if (ImGui::BeginMenu("Primitives"))
 	{
 		for (const auto& shape : Primitives::shapes)
 		{
-			if (ImGui::MenuItem(shape.name)) Primitives::Place(shape, auxGO);
+			if (ImGui::MenuItem(shape.name)) Primitives::Place(shape, parent);
 		}
 		ImGui::EndMenu();
 	}
+	if (ImGui::BeginMenu("UI"))
+	{
+		static const auto presets = []
+		{
+			auto names = UI::Presets();
+			std::ranges::sort(names);
+			return names;
+		}();
+		for (const auto& preset : presets)
+		{
+			if (!ImGui::MenuItem(preset.c_str())) continue;
+			auto* node = UI::Create(parent, preset);
+			SceneProperties::Instance()->Select(node, false);
+		}
+		ImGui::EndMenu();
+	}
+
+	ImGui::Separator();
+	if (ImGui::MenuItem("Camera Node"))
+	{
+		auto* node = new GameObject("Camera Node");
+		node->CreateComponent(CAMERA);
+		node->CreateComponent(AUDIO_LISTENER);
+		parent->AddChildren(node);
+	}
+	if (createEmber && ImGui::MenuItem("Ember")) createEmber(parent);
+	if (ImGui::MenuItem("Mesh Node"))
+	{
+		auto* node = new GameObject("Mesh Node");
+		auto* renderer = static_cast<ComponentMeshRenderer*>(node->CreateComponent(MESH_RENDERER));
+		renderer->AssignMaterial(Primitives::DefaultMaterial());
+		parent->AddChildren(node);
+	}
+	ImGui::EndMenu();
 }
 
 void WindowHierarchy::Marquee()
@@ -865,7 +878,7 @@ void WindowHierarchy::Marquee()
 		float next = y + ImGui::GetFrameHeight();
 		if (row.depth && row.folder.empty())
 		{
-			row.object->selected = initial.contains(row.key) || (next >= rect.Min.y && y <= rect.Max.y);
+			row.object->selected = initial.contains(row.key) || (row.match && next >= rect.Min.y && y <= rect.Max.y);
 		}
 		y = next;
 	}
@@ -890,10 +903,17 @@ void WindowHierarchy::Update()
 		selectedFolder.clear();
 		reveal = selection;
 	}
-	for (int i = int(rows.size()) - 1; i > 0; --i)
+	const bool filtering = !search.empty() || filter;
+	for (int i = int(rows.size()) - 1; i >= 0; --i)
 	{
 		auto& row = rows[i];
-		if (row.match) rows[row.parent].match = true;
+		if (filtering)
+		{
+			const bool hasComponent = !filter || (row.folder.empty() && row.object->GetComponent(static_cast<CO_TYPE>(filter)));
+			row.match = hasComponent && (search.empty() || ImStristr(row.label.c_str(), nullptr, search.c_str(), nullptr));
+			if (row.match) row.visible = true;
+			if (row.visible && row.parent >= 0) rows[row.parent].visible = true;
+		}
 		if (row.key == reveal)
 		{
 			for (int j = row.parent; j >= 0; j = rows[j].parent)
@@ -902,12 +922,14 @@ void WindowHierarchy::Update()
 			}
 		}
 	}
-	const bool filtering = !search.empty() || filter;
 	int current = 0;
 	for (int i = 0; i < int(rows.size()); ++i)
 	{
 		auto& row = rows[i];
-		row.visible = row.match && (filtering || !i || (rows[row.parent].visible && !tree->collapsed.contains(rows[row.parent].key)));
+		if (!filtering)
+		{
+			row.visible = i == 0 || (rows[row.parent].visible && !tree->collapsed.contains(rows[row.parent].key));
+		}
 		if (row.key == (selectedFolder.empty() ? selection : selectedFolder)) current = i;
 	}
 	if (!rows[current].visible && !selectedFolder.empty()) selectedFolder.clear();
@@ -950,7 +972,9 @@ void WindowHierarchy::Update()
 			selectedFolder.clear();
 			for (auto& row : rows)
 			{
-				if (row.depth && row.folder.empty() && (row.visible || (!editable && !filtering))) row.object->selected = true;
+				if (!row.depth || !row.folder.empty()) continue;
+				const bool select = filtering ? row.match : (row.visible || !editable);
+				if (select) row.object->selected = true;
 			}
 		}
 		else if (editable && rows[current].visible) Commands(rows[current], false);

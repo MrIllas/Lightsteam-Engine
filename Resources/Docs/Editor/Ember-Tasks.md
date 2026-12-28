@@ -53,7 +53,13 @@ The background copy has physics, joints and characters. It has no graphics, so i
 
 For example: “Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light.”
 
-Ember reads the properties of a shader before it edits a material, and it can write new shaders. It uses the [Shaders](../Assets/Shaders.md) page of this manual as its reference. Changes to a material affect every object that uses it, and materials in Packages are read-only. To change one object during Play, ask for a script that uses [MeshRenderer.Material](../API/MeshRenderer.md#material).
+Ember reads shader properties before editing a material and uses the [Shaders](../Assets/Shaders.md) page as a reference when writing shaders. Editing a shared material affects every object that uses it.
+
+To change one object, ask Ember to “Make the door's material unique and paint it blue.”
+Ember can copy the material, apply the edit to the copy and assign it to that door.
+The [copy](../Assets/Materials.md) appears beside the original, or in Assets for a
+read-only package material. To change one object during Play, ask for a script that
+uses [MeshRenderer.Material](../API/MeshRenderer.md#material).
 
 ## Repeated scene edits
 

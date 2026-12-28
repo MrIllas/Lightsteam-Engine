@@ -222,9 +222,15 @@ bool ModuleEditor::Start()
 	projectSettings->instructions.skills = &ai->skills;
 	windows.emplace_back(new WindowConsole());
 	windows.emplace_back(new WindowScene(*app));
-	windows.emplace_back(new WindowGame(*app));
+	auto* game = new WindowGame(*app);
+	windows.emplace_back(game);
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
+	game->revealCamera = [this, hierarchy](GameObject* object)
+	{
+		hierarchy->Reveal(object);
+		OpenPanel(*hierarchy);
+	};
 	hierarchy->createEmber = [this](GameObject* parent) { Primitives::PlaceEmber(*app->resources, parent); };
 	windows.emplace_back(hierarchy);
 	auto* library = new WindowLibrary(thumbnails);
@@ -267,7 +273,10 @@ bool ModuleEditor::Start()
 	ember->saveScene = [this] { history->SaveCurrent(); };
 	app->scene->beforeSave = [this](const std::string& path) { history->CheckSave(path); };
 	app->scene->afterSave = [this](const std::string& path) { history->Saved(path); };
-	app->fileSystem->onDrop = [this] { history->Imported(); };
+	app->fileSystem->onDrop = [this](const std::string& path, const std::string& folder)
+	{
+		imports.Drop(path, folder);
+	};
 	ConnectEmber();
 	history->ConnectEmber(*ember);
 	app->input->chatDrop = [this](const char* path, float x, float y) { return vaultWindow->Drop(path, x, y) || ember->Drop(path, x, y); };
@@ -288,6 +297,7 @@ bool ModuleEditor::CleanUp()
 {
 	if (app->SaveOnExit() && projectSettings) projectSettings->SavePending();
 	app->input->chatDrop = {};
+	app->fileSystem->onDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
 	if (vaultWindow) vaultWindow->Shutdown();
@@ -394,6 +404,7 @@ void ModuleEditor::DrawEditorGui()
 	if (audioMixer) audioMixer->Sync();
 	projectSettings->Dialogs();
 	history->End();
+	imports.DrawDialog();
 
 	// Demo
 	// ImGui::ShowDemoWindow();
@@ -511,6 +522,20 @@ void ModuleEditor::MainMenuBar()
 	}
 }
 
+void ModuleEditor::StartPlay()
+{
+	auto* console = static_cast<WindowConsole*>(PanelByTitle("Console"));
+	if (!console->ReportPlay(Authoring::GetProject().SetControl(*app->scene, Authoring::Control::Play)))
+	{
+		OpenPanel(*console);
+		return;
+	}
+	auto& game = *windows[windowGameCount];
+	game.enabled = true;
+	ImGui::SetWindowFocus(game.name.c_str());
+	maximizer.PlayStarted(game);
+}
+
 void ModuleEditor::SubMenuBar()
 {
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -557,12 +582,7 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (playbackButton("Play##Toolbar1", "Play", EditorTheme::Success))
 			{
-				if (ScriptUI::SetControl(Authoring::Control::Play))
-				{
-					windows[windowGameCount]->enabled = true;
-					ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
-					maximizer.PlayStarted(*windows[windowGameCount]);
-				}
+				StartPlay();
 			}
 		}
 		else

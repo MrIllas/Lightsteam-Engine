@@ -711,6 +711,36 @@ void ProjectHistory::Protect(const std::string& path)
 	}
 }
 
+void ProjectHistory::ReplaceAsset(const std::string& path, const std::string& data)
+{
+	Check(started && !failed && recovery.is_null() && confirm.empty() && !actor, "Project history is unavailable.");
+	Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before replacing assets.");
+	Check(FileSystemProperties::Instance()->CanUserWrite(path), "Choose a writable Library folder.");
+	Check(!Drafts().contains(path), "Save or discard edits before replacing " + path);
+	const auto file = Local(path);
+	// Finish any preceding import, including script metadata, in its own history entry.
+	if (imported) CheckDisk();
+	else Capture(true);
+	Protect(path);
+	const auto original = GameFiles::Read(file);
+	Check(disk.contains(path) && original == GameFiles::Read(Blob(disk.at(path))), "The asset changed. Refresh before replacing it.");
+	if (data == original) return;
+
+	// Reload only this asset. A full external refresh would discard its undo history.
+	GameFiles::Replace(file, data);
+	try
+	{
+		Reload({path});
+	}
+	catch (...)
+	{
+		GameFiles::Replace(file, original);
+		Reload({path});
+		throw;
+	}
+	Capture(true);
+}
+
 void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseline)
 {
 	auto key = Normalized(path);
@@ -2198,7 +2228,7 @@ bool ProjectHistory::Detached() const
 
 bool ProjectHistory::Switching() const
 {
-	return switching;
+	return sceneRequest != SceneRequest::None;
 }
 
 void ProjectHistory::ExchangeScene()
@@ -2234,7 +2264,7 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 		operation();
 		return;
 	}
-	if (app.scene->Playing() || app.scene->editingPrefab || switching) return;
+	if (app.scene->Playing() || app.scene->editingPrefab || Switching()) return;
 	runningBackground = true;
 	ExchangeScene();
 	try
@@ -2253,7 +2283,7 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 
 void ProjectHistory::PollEmber()
 {
-	if (!ember || switching || app.scene->editingPrefab) return;
+	if (!ember || Switching() || app.scene->editingPrefab) return;
 	auto& session = ember->chatSession;
 	auto& chat = session.Current();
 	if (!background)
@@ -2333,25 +2363,71 @@ void ProjectHistory::OpenTarget(const std::string& path)
 	ResetScene();
 }
 
+bool ProjectHistory::ReadyToBuild(bool run)
+{
+	if (Switching() || !confirm.empty() || !recovery.is_null() || !error.empty()) return false;
+	const auto& path = app.scene->Path(true);
+	const auto& build = settings.settings;
+	if (!std::ranges::contains(build.game.scenes, path) || std::ranges::contains(build.disabledScenes, path)) return true;
+
+	// A shortcut can arrive before the current edit has reached the end-of-frame snapshot.
+	Perform([this] { Capture(true); });
+	if (!error.empty()) return false;
+	if (!Dirty()) return true;
+	if (app.scene->Playing() || app.scene->Locked())
+	{
+		Fail("Stop Play and finish prefab editing to save the scene before building.");
+		return false;
+	}
+	sceneRequest = run ? SceneRequest::BuildAndRun : SceneRequest::Build;
+	return false;
+}
+
 void ProjectHistory::Switch(std::string path)
 {
-	if (app.scene->Playing() || app.scene->Locked()) return;
+	if (Switching() || app.scene->Playing() || app.scene->Locked()) return;
 	Perform([this] { Capture(true); });
 	if (!error.empty()) return;
 	target = std::move(path);
-	switching = true;
+	sceneRequest = SceneRequest::Open;
 	if (!Dirty()) Perform([this] { ResumeSwitch(); });
+}
+
+void ProjectHistory::SaveForRequest()
+{
+	if (app.scene->CurrentPath().empty())
+	{
+		needsSave = true;
+		settings.Choose("Save Scene As");
+		return;
+	}
+	if (!app.scene->SaveScene(scene))
+	{
+		if (sceneRequest == SceneRequest::Build || sceneRequest == SceneRequest::BuildAndRun)
+			sceneRequest = SceneRequest::None;
+		Fail(app.scene->LastError());
+		return;
+	}
+	ResumeSwitch();
 }
 
 void ProjectHistory::ResumeSwitch()
 {
-	switching = false;
-	if (quitting)
+	const auto request = std::exchange(sceneRequest, SceneRequest::None);
+	if (request == SceneRequest::Build || request == SceneRequest::BuildAndRun)
 	{
-		quitting = false;
+		settings.Build(request == SceneRequest::BuildAndRun);
+		// This popup runs after the frame's regular capture. Record the settings write now
+		// so it isn't mistaken for an external change that clears the build result.
+		Capture(true);
+		return;
+	}
+	if (request == SceneRequest::Quit)
+	{
 		app.StopEngine();
 		return;
 	}
+	if (request != SceneRequest::Open) return;
 	OpenTarget(target);
 	Log(target.empty() ? "New scene" : "Open scene", scene);
 	StoreRecovery();
@@ -2378,7 +2454,7 @@ bool ProjectHistory::Quit()
 	}
 	if (Dirty())
 	{
-		quitting = switching = true;
+		sceneRequest = SceneRequest::Quit;
 		return false;
 	}
 	if (!code.RequestExit()) return false;
@@ -2451,7 +2527,7 @@ void ProjectHistory::Menu()
 	auto* ctx = ImGui::GetCurrentContext();
 	auto* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
 	bool available = started && !app.scene->Playing() && !app.scene->Locked() && confirm.empty() &&
-		!switching && recovery.is_null();
+		!Switching() && recovery.is_null();
 	bool keyboard = available && !ctx->IO.WantTextInput && !ctx->ActiveId &&
 		(!nav || nav != ImGui::FindWindowByName("Code Editor")) &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
@@ -2589,7 +2665,7 @@ void ProjectHistory::Dialogs()
 		if (!Dirty()) Perform([this] { ResumeSwitch(); });
 	}
 	auto title = !error.empty() ? "History conflict" : !recovery.is_null() ? "Recover unsaved work"
-		: switching && !needsSave										   ? "Unsaved scene"
+		: Switching() && !needsSave										   ? "Unsaved scene"
 																		   : confirm.c_str();
 	if (!*title) return;
 	ImGui::OpenPopup(title);
@@ -2623,35 +2699,32 @@ void ProjectHistory::Dialogs()
 			});
 		}
 	}
-	else if (switching && !needsSave)
+	else if (Switching() && !needsSave)
 	{
+		const bool building = sceneRequest == SceneRequest::Build || sceneRequest == SceneRequest::BuildAndRun;
 		// An unsaved scene is keyed by an internal id that means nothing to the user.
 		const auto name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
 		ImGui::TextWrapped("Save changes to %s?", name.c_str());
-		if (button("Save"))
+		if (button("Save")) Perform([this] { SaveForRequest(); });
+		if (building) ImGui::SetItemDefaultFocus();
+		else
 		{
-			Perform([this]
+			ImGui::SameLine();
+			if (button("Discard"))
 			{
-				if (app.scene->CurrentPath().empty())
+				Perform([this]
 				{
-					needsSave = true;
-					settings.Choose("Save Scene As");
-				}
-				else if (app.scene->SaveScene(scene)) ResumeSwitch();
-				else Fail(app.scene->LastError());
-			});
+					Discard();
+					ResumeSwitch();
+				});
+			}
 		}
 		ImGui::SameLine();
-		if (button("Discard"))
+		if (ImGui::Button("Cancel") || (building && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		{
-			Perform([this]
-			{
-				Discard();
-				ResumeSwitch();
-			});
+			sceneRequest = SceneRequest::None;
+			ImGui::CloseCurrentPopup();
 		}
-		ImGui::SameLine();
-		if (button("Cancel")) switching = quitting = false;
 	}
 	else
 	{

@@ -34,6 +34,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
 - New theme, icons and logo.

@@ -151,7 +151,7 @@ namespace Ember
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
 			{"appearance", "shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
 			{"appearance", "material", "node or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
-				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Saves the shared asset and returns its values. Without changes it only reads.", Inspector | Library},
+				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Edits affect the shared asset. With node, use makeUnique:true to copy its material (including Packages), apply any changes to the copy and assign only to that node. Returns material path, id and values. Without changes it only reads.", Inspector | Library},
 			{"code", "attach_script", "node,type:compiled class", Inspector | Code},
 			{"code", "script_field", "instance,field,value (omit value to reset)", Inspector | Code},
 			{"code", "script_enabled", "instance,enabled:bool", Inspector | Code},
@@ -963,6 +963,9 @@ namespace Ember
 		if (action == "material")
 		{
 			need(args.contains("path") ? "path" : "node");
+			optional("makeUnique", "boolean");
+			if (args.value("makeUnique", false) && args.contains("path"))
+				throw InvalidReply(path + ".makeUnique requires a node instead of a material path.");
 			for (auto key : {"blend", "cull"})
 			{
 				optional(key);

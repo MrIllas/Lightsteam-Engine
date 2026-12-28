@@ -3,15 +3,18 @@
 #include "EditorHierarchy.h"
 #include <functional>
 
+class Application;
 struct SceneProperties;
 
 class WindowHierarchy : public Window
 {
 	friend struct EmberCapture;
+	friend void InspectorTest(Application&, int);
 public:
 	WindowHierarchy(bool enabled = false);
 	void Start() override;
 	void Update() override;
+	void Reveal(GameObject* object);
 	std::function<bool()> sceneDirty;
 	std::function<void(GameObject*)> createEmber;
 
@@ -21,7 +24,7 @@ private:
 		GameObject* object;
 		std::string folder, key, label;
 		int parent, depth, color;
-		bool branch, match, visible = false;
+		bool branch, match = true, visible = false;
 	};
 
 	void Build(GameObject* object, int parent, int depth, int color);

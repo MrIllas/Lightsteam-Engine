@@ -145,6 +145,28 @@ float ModuleCamera3D::ClampFlySpeed(float speed)
 	return std::clamp(speed, .1f, 1000.f);
 }
 
+bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& view)
+{
+	auto* owner = transform.owner;
+	auto* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	float3 position = view.pos;
+	Quat rotation(view.WorldMatrix());
+	if (parent)
+	{
+		// Camera orientation inherits rotation only. Position also inherits the parent's scale.
+		const auto world = parent->GetWorldMatrix().Transposed();
+		auto inverseBasis = world.Float3x3Part();
+		if (!world.IsFinite() || !inverseBasis.Inverse(1e-8f)) return false;
+		position = inverseBasis.Transform(view.pos - world.TranslatePart());
+		rotation = parent->GetWorldRotation().Inverted() * rotation;
+	}
+	const float3 angles = rotation.Normalized().ToEulerXYZ() * RADTODEG;
+	if (!position.IsFinite() || !angles.IsFinite()) return false;
+	transform.position = position;
+	transform.rotation = angles;
+	return true;
+}
+
 void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 {
 	auto& camera = cProps->editorCamera;
@@ -217,13 +239,13 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 	cProps->editorCamera.frustum.pos += newPos;
 
 
-	// Set GO float4x4 as scene camera
-	if (app->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !ImGui::GetIO().KeyCtrl &&
-		!ImGui::GetIO().WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
+	if (input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !io.KeyCtrl &&
+		!io.WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
 	{
-		selected->position = cProps->editorCamera.frustum.pos;
-		float3 rot = cProps->editorCamera.frustum.WorldMatrix().ToEulerXYZ();
-		selected->rotation = float3(math::RadToDeg(rot.x), math::RadToDeg(rot.y), math::RadToDeg(rot.z));
+		if (!AlignToView(*selected, f))
+		{
+			LOG(LOG_TYPE::ATTENTION, "Cannot align %s to the Scene view. Check the parent scale.", selectedGO->name.c_str());
+		}
 	}
 }
 

@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "ModuleCamera3D.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
@@ -14,11 +15,13 @@
 #include "ModuleFileSystem.h"
 #include "LibraryFiles.h"
 #include "WindowLibrary.h"
+#include "WindowProjectSettings.h"
 #include "GameBuilder.h"
 #include "ModuleEditor.h"
 #include "ComponentTransform.h"
 #include "SceneFormat.h"
 #include "Prefabs.h"
+#include "PrefabEditor.h"
 #include "ProjectManager.h"
 #include "ImGui/imgui_internal.h"
 #include <fstream>
@@ -111,6 +114,43 @@ void HistoryTest(Application& app)
 		check(Scripts::Snapshot(app.scene->Authored()) == original && !h.Dirty(), "Hierarchy cleanup");
 		puts("PASS hierarchy folders, palette, multi-selection, locks, world pose, order, export and history");
 	}
+	{
+		Camera view;
+		view.Move(float3(-4, 3, 10));
+		view.LookAt(float3(7, 1, -3));
+		auto* rig = new GameObject("Camera rig", false);
+		auto* node = new GameObject("Child camera");
+		app.scene->Authored()->AddChildren(rig);
+		rig->AddChildren(node);
+		auto* transform = node->GetComponent<ComponentTransform>(TRANSFORM);
+		auto* camera = static_cast<ComponentCamera*>(node->CreateComponent(CAMERA));
+		const float3 scale(2, 1, 3);
+		transform->localScale = scale;
+		auto matchesView = [&]
+		{
+			camera->SyncTransform();
+			const auto& actual = camera->camera.frustum;
+			return actual.pos.Equals(view.frustum.pos) && actual.front.Equals(view.frustum.front) &&
+				actual.up.Equals(view.frustum.up) && transform->localScale.Equals(scale);
+		};
+		check(ModuleCamera3D::AlignToView(*transform, view.frustum) && matchesView(), "G failed without a parent transform");
+		auto* parent = static_cast<ComponentTransform*>(rig->CreateComponent(TRANSFORM));
+		parent->position = float3(10, -5, 6);
+		parent->rotation = float3(15, 60, -20);
+		parent->localScale = float3(2, 0, 3);
+		auto previous = transform->Save();
+		check(!ModuleCamera3D::AlignToView(*transform, view.frustum) && transform->Save() == previous, "G changed a child under zero scale");
+		parent->localScale.y = -.5f;
+		h.Capture(true);
+		auto before = Scripts::Snapshot(app.scene->Authored());
+		check(ModuleCamera3D::AlignToView(*transform, view.frustum) && matchesView(), "G missed the Scene view under a transformed parent");
+		h.Capture(true);
+		h.Request(0, false);
+		check(Scripts::Snapshot(app.scene->Authored()) == before, "G did not undo as one edit");
+		h.Request(0, false);
+		check(!h.Dirty(), "Camera alignment cleanup");
+		puts("PASS Scene camera alignment, scaled parent, preserved local scale and undo");
+	}
 	auto* root = FileSystemProperties::Instance()->rootFolder;
 	{
 		const std::string path = "Evolve Ember/History Probe.txt";
@@ -140,8 +180,8 @@ void HistoryTest(Application& app)
 	auto markerId = marker->uuid;
 	h.Capture(true);
 	h.library.OpenEntry(entry);
-	check(h.switching && h.Dirty() && Scripts::Find(app.scene->Authored(), markerId), "Library bypassed the unsaved scene prompt");
-	h.switching = false;
+	check(h.Switching() && h.Dirty() && Scripts::Find(app.scene->Authored(), markerId), "Library bypassed the unsaved scene prompt");
+	h.sceneRequest = ProjectHistory::SceneRequest::None;
 	auto error = h.library.ApplyMoves({{*folder, mainScene, root, "Level.sc"}});
 	check(error.empty() && app.scene->CurrentPath() == movedScene && h.scene == movedScene && h.Dirty(), "Move open scene " + error);
 	check(root->GetFile(movedScene)->resUuid == sceneId && GameBuilder::LoadSettings().game.scenes.at(0) == movedScene &&
@@ -425,7 +465,7 @@ void HistoryTest(Application& app)
 		h.Request(0, true);
 		check(deleted(), "Redo folder deletion");
 		h.Switch(original);
-		check(h.switching, "Deleted scene closed without a prompt");
+		check(h.Switching(), "Deleted scene closed without a prompt");
 		h.Discard();
 		h.ResumeSwitch();
 		check(h.scene == original, "Leave deleted scene");
@@ -799,5 +839,125 @@ void HistoryKeyboardTest(Application& app, int frame)
 		require(!std::filesystem::exists(folder) && std::filesystem::exists(file) && h.library.currentFolder->path == "Assets",
 			"Del did not delete the current tree folder");
 		puts("PASS Library Del, Enter and Escape in the grid and folder tree");
+		GameFiles::Write("KeyFile.txt", "incoming");
+		app.fileSystem->DragAndDrop("KeyFile.txt");
+	}
+	if (frame == 47 || frame == 50)
+	{
+		auto* dialog = ImGui::FindWindowByName("Asset already exists###LibraryImport");
+		require(dialog && dialog->Active == (frame == 47) && GameFiles::Read(file) == "file",
+			"Explorer conflict did not protect the existing file or close on Escape");
+		if (frame == 47) press(nullptr, ImGuiKey_Escape);
+		else puts("PASS Explorer conflict dialog and Escape to skip");
+	}
+
+	auto save = [&](const char* panel, bool shift = false)
+	{
+		ImGui::SetWindowFocus(panel);
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		if (shift) io.AddKeyEvent(ImGuiMod_Shift, true);
+		press(nullptr, ImGuiKey_S);
+		if (shift) io.AddKeyEvent(ImGuiMod_Shift, false);
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+	};
+	if (frame == 50)
+	{
+		require(h.Dirty(), "Expected an unsaved change after duplication");
+		save("Library");
+	}
+	if (frame == 53)
+	{
+		require(h.Dirty(), "Ctrl+S in Library saved the scene");
+		save("Scene", true);
+	}
+	if (frame == 56)
+	{
+		require(h.Dirty(), "Ctrl+Shift+S saved the scene");
+		save("Scene");
+	}
+	if (frame == 59)
+	{
+		require(!h.Dirty() && GameFiles::Read(h.scene).contains("UI_04"), "Ctrl+S in Scene did not save");
+		app.scene->Authored()->AddChildren(new GameObject("HierarchySave"));
+		save("Hierarchy");
+	}
+	if (frame == 62)
+	{
+		require(!h.Dirty() && GameFiles::Read(h.scene).contains("HierarchySave"), "Ctrl+S in Hierarchy did not save");
+		auto* object = new GameObject("InspectorSave");
+		app.scene->Authored()->AddChildren(object);
+		SceneProperties::Instance()->Select(object, false);
+		save("Inspector");
+	}
+	if (frame == 65)
+	{
+		require(!h.Dirty() && GameFiles::Read(h.scene).contains("InspectorSave"), "Ctrl+S in Inspector did not save");
+		// The history fixture deliberately contains broken references. Export the project's working scene.
+		h.Switch("Assets/Scenes/Main.sc");
+		// Even a regression in the shortcut must not launch a player from this test.
+		h.settings.settings.output.clear();
+		require(h.ReadyToBuild(false), "A saved scene blocked Build");
+		auto* object = new GameObject("BuildChange");
+		app.scene->Authored()->AddChildren(object);
+		SceneProperties::Instance()->Select(object, false);
+		h.settings.settings.disabledScenes.push_back(h.scene);
+		require(h.ReadyToBuild(false), "An excluded scene blocked Build");
+		h.settings.settings.disabledScenes.pop_back();
+		ImGui::SetWindowFocus("Scene");
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		press(nullptr, ImGuiKey_B);
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+	}
+	if (frame == 68)
+	{
+		auto* dialog = ImGui::FindWindowByName("Unsaved scene");
+		require(dialog && dialog->Active && h.sceneRequest == ProjectHistory::SceneRequest::BuildAndRun &&
+			!GameFiles::Read(h.scene).contains("BuildChange"), "Ctrl+B skipped the save scene popup");
+		press(nullptr, ImGuiKey_Escape);
+	}
+	if (frame == 71)
+	{
+		require(!h.Switching() && h.Dirty() && !GameFiles::Read(h.scene).contains("BuildChange") &&
+			h.settings.lastBuild.empty(), "Cancelling a build saved or discarded edits or launched the game");
+		h.settings.settings.output = "BuildProof";
+		// Simulate a disk change between opening the popup and accepting Save.
+		h.settings.Build(false);
+		auto baseline = std::exchange(h.externalScene, "different contents");
+		h.SaveForRequest();
+		h.externalScene = std::move(baseline);
+		if (!h.error.contains("changed outside") || h.Switching() || !h.Dirty() ||
+			GameFiles::Read(h.scene).contains("BuildChange") || GameBuilder::LoadSettings().output == "BuildProof")
+			throw std::runtime_error("A failed scene save did not stop the build");
+		h.error.clear();
+		h.settings.Build(false);
+	}
+	if (frame == 74)
+	{
+		require(h.sceneRequest == ProjectHistory::SceneRequest::Build, "Build did not wait for Save");
+		press(nullptr, ImGuiKey_Enter);
+	}
+	if (frame == 77)
+	{
+		require(!h.Switching() && !h.Dirty() && GameFiles::Read(h.scene).contains("BuildChange") &&
+			GameBuilder::LoadSettings().output == "BuildProof" && std::filesystem::is_regular_file(h.settings.lastBuild) &&
+			h.settings.status.starts_with("Built "),
+			"Save did not resume Build: " + h.settings.status);
+		puts("PASS Build save popup, Ctrl+B, cancel, failed save, successful export, clean and excluded scenes");
+		auto* object = SceneProperties::Instance()->GetSelectedGO();
+		require(object && object->name == "BuildChange", "Lost the selected object");
+		PrefabEditor::CreateAsset(*app.scene, object->uuid, "Assets", "Shortcut");
+		PrefabEditor::Open(object->prefab.at("Asset").get<std::string>());
+	}
+	if (frame == 80)
+	{
+		require(app.scene->editingPrefab, "Expected prefab editing mode");
+		app.scene->Authored()->children.front()->name = "PrefabSave";
+		save("Hierarchy");
+	}
+	if (frame == 83)
+	{
+		require(app.scene->editingPrefab && GameFiles::Read("Assets/Shortcut.prefab").contains("PrefabSave") &&
+			!GameFiles::Read(h.scene).contains("PrefabSave"), "Ctrl+S did not save just the prefab");
+		puts("PASS Ctrl+S in Scene, Hierarchy, Inspector and prefab editing");
 	}
 }

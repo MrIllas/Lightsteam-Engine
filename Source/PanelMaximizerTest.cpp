@@ -30,6 +30,10 @@ namespace
 		{
 			if (BeginWindow())
 			{
+				if (showLock)
+				{
+					DrawLock(locked, canLock);
+				}
 				if (input) ImGui::InputText("##Input", text, sizeof(text));
 				if (ImGui::Button("Activate")) ++activations;
 				for (int i = 0; i < 200; ++i)
@@ -40,6 +44,9 @@ namespace
 			ImGui::End();
 		}
 
+		bool showLock = false;
+		bool canLock = false;
+		bool locked = false;
 		bool input = false;
 		char text[32] = "";
 		int activations = 0;
@@ -338,6 +345,47 @@ namespace
 		puts("PASS only the tab itself reacts to double-clicks");
 	}
 
+	void TestWindowLock()
+	{
+		Fixture f;
+		ImGui::SetLabelIconProvider(nullptr, [](void*, const char*) -> ImTextureID { return 1; });
+		f.inspector.showLock = true;
+		f.loose.showLock = true;
+		f.Settle();
+		auto click = [&](TestPanel& panel, bool menu)
+		{
+			auto* node = f.Get(panel)->DockNode;
+			auto* bar = node->TabBar;
+			auto* lock = ImGui::TabBarFindTabByID(bar, ImHashStr("##WindowLock", 0, node->ID));
+			auto* options = ImGui::TabBarFindTabByID(bar, ImHashStr("##WindowOptions", 0, node->ID));
+			Require(lock && options && lock->Width == options->Width, "Missing or mismatched window buttons");
+			Require(lock->Offset + lock->Width + ImGui::GetStyle().ItemInnerSpacing.x == options->Offset &&
+					options->Offset + options->Width == bar->BarRect.GetWidth(), "Window buttons moved apart");
+			auto* button = menu ? options : lock;
+			f.MoveTo({bar->BarRect.Min.x + button->Offset + button->Width * .5f, bar->BarRect.GetCenter().y});
+			f.Button(true);
+			f.Button(false);
+		};
+		click(f.inspector, false);
+		Require(!f.inspector.locked, "Disabled lock accepted a click");
+		f.inspector.canLock = true;
+		click(f.inspector, false);
+		Require(f.inspector.locked && !f.maximizer.Maximized(), "Lock click did not just lock the panel");
+		click(f.inspector, true);
+		Require(f.inspector.locked && !ImGui::GetCurrentContext()->OpenPopupStack.empty(), "Lock blocked the options menu");
+		ImGui::ClosePopupToLevel(0, true);
+		f.Settle();
+		f.DoubleClick(f.Tab(f.inspector));
+		f.Settle();
+		f.inspector.canLock = false;
+		click(f.inspector, false);
+		Require(!f.inspector.locked && f.maximizer.Maximized() == &f.inspector, "Could not unlock a maximized panel");
+		f.loose.canLock = true;
+		click(f.loose, false);
+		Require(f.loose.locked && !f.inspector.locked, "Floating lock affected another panel");
+		puts("PASS window lock, disabled state and adjacent options menu");
+	}
+
 	void TestShortcut()
 	{
 		Fixture f;
@@ -551,6 +599,7 @@ int PanelMaximizerTest()
 	TestDocked(true);
 	TestInstantRestore();
 	TestTargets();
+	TestWindowLock();
 	TestShortcut();
 	TestOpenAndClose();
 	TestDragging();

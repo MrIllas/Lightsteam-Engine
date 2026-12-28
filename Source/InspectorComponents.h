@@ -33,8 +33,6 @@ namespace Inspector
 			uint64_t revision = 0;
 			std::vector<std::pair<int, std::string>> hierarchy;
 		} file;
-		std::map<std::string, std::string> folderSummaries;
-		double refreshFolders = 0;
 		bool followAssets = false;
 		std::string filter, findComponent, dropScript, message;
 		Clip component, property;

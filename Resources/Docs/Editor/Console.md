@@ -17,9 +17,21 @@ Two buttons beside it filter by source:
 
 Drag over messages to select them and press **Ctrl+C** to copy.
 
+## When Play cannot start
+
+If you press **Play** and the game cannot start, Console opens with the reason above
+the log. This message stays visible even when **Engine** or **ERROR** is hidden. Your
+filters stay as you set them.
+
+For an unsaved script, choose **Open Script**, save the changes and try again. For a
+compiler error, **Open Script** takes you to the reported line when available. Choose
+**Dismiss** to hide the message. **Clear** and a successful Play also remove it.
+
 ## Diagnosing repeated messages
 
-The window menu has two options. **Time** shows when each message arrived. **Collapse** groups messages with the same text and counts them. Turn it off to tell apart messages with the same text but a different severity. **Clear** empties the list.
+**Time** shows when each message arrived. **Collapse** groups messages with the same text,
+source and severity. Each group shows the count and, with Time enabled, the latest timestamp.
+Warnings and errors stay separate even when their text matches. **Clear** empties the list.
 
 ## Script messages
 

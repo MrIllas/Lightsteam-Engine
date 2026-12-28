@@ -48,6 +48,7 @@ public:
 	void Delete(const std::string& path);
 	void Delete(const std::vector<std::string>& paths);
 	void SaveCurrent();
+	bool ReadyToBuild(bool run);
 	void Switch(std::string path);
 	void ConnectEmber(WindowAIChat& window);
 	void PollEmber();
@@ -58,6 +59,7 @@ public:
 	void ScenesMoved(const std::map<std::string, std::string>& paths);
 	void Saved(const std::string& path);
 	void Protect(const std::string& path);
+	void ReplaceAsset(const std::string& path, const std::string& data);
 	void Imported() { imported = true; }
 	void CheckSettings(bool movingScenes = false) const;
 	void CheckSave(const std::string& path);
@@ -91,7 +93,16 @@ private:
 	std::string scene, gesture, action, confirm, message, target, externalScene;
 	int actor = 0, depth = 100, taskDepth = 20;
 	uint64_t generation = 0;
-	bool started = false, imported = false, switching = false, quitting = false, failed = false;
+	enum class SceneRequest
+	{
+		None,
+		Open,
+		Quit,
+		Build,
+		BuildAndRun
+	};
+	SceneRequest sceneRequest = SceneRequest::None;
+	bool started = false, imported = false, failed = false;
 	bool needsSave = false, focused = true, closing = false;
 	bool sceneDeleted = false; // The open scene lost its file and must be saved again.
 	std::optional<std::string> declinedScene;
@@ -131,6 +142,7 @@ private:
 	void Dialogs();
 	void Fail(const std::string& reason);
 	void CheckDisk();
+	void SaveForRequest();
 	void ResumeSwitch();
 	void Perform(std::function<void()> operation);
 	void StoreRecovery();

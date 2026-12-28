@@ -21,12 +21,10 @@ public:
 
 	virtual void DrawOptions() { ImGui::EmptyWindowOptions(); }
 
-	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding)
-	{
-		if (keepFocus) flags |= ImGuiWindowFlags_NoFocusOnAppearing;
-		keepFocus = false;
-		return ImGui::BeginEditorWindow(name.c_str(), &enabled, flags, [this] { DrawOptions(); }, padding);
-	}
+	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding);
+
+	// Opt in after resolving this frame's selection. Returns true when the lock changes.
+	bool DrawLock(bool& locked, bool canLock);
 
 	// XML element names cannot contain the spaces used in window titles.
 	virtual const char* SettingsKey() const { return name.c_str(); }

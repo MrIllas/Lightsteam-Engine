@@ -20,6 +20,16 @@ The folder tree is on the left and the current folder on the right. The arrow go
 
 Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to select a range. Drag from an empty area to select with a box. Hold Shift to add to the selection or Ctrl to toggle it. **Escape** cancels the box.
 
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+F | Focus the search box for the current folder. |
+| Ctrl+A | Select the files and folders shown by the current search. Expanded meshes belong to their model. |
+| F2 | Rename a single file or folder. Files keep their extension. |
+| Ctrl+D | Duplicate the selection in place with numbered names. Your clipboard stays unchanged. |
+
+With the folder tree focused, **F2** and **Ctrl+D** act on the current folder.
+Stop Play to rename or duplicate items. Library roots and read-only items are protected.
+
 ## Creating assets
 
 Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).

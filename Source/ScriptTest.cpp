@@ -8,9 +8,11 @@
 #include "ComponentColliders.h"
 #include "Primitives.h"
 #include "ProjectHistory.h"
+#include "WindowHierarchy.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
 #include "WindowProjectSettings.h"
+#include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include "ModuleEditor.h"
 #include "Loggs.h"
 #include "imgui.h"
@@ -2154,25 +2156,56 @@ void InspectorTest(Application& app, int frame)
 		}
 		auto* child = new GameObject("Child");
 		cube->AddChildren(child);
+		child->CreateComponent(LIGHT);
 		child->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 2;
 		ImGui::SetWindowFocus("Inspector");
+	}
+	auto* hierarchy = static_cast<WindowHierarchy*>(app.editor->PanelByTitle("Hierarchy"));
+	auto selectAll = [&](bool pressed)
+	{
+		io.AddKeyEvent(ImGuiMod_Ctrl, pressed);
+		io.AddKeyEvent(ImGuiKey_A, pressed);
+	};
+	if (frame == 4)
+	{
+		hierarchy->search = "child";
+		ImGui::SetWindowFocus("Hierarchy");
+		selectAll(true);
+	}
+	if (frame == 6)
+	{
+		selectAll(false);
+		auto selected = EditorHierarchy::Selection();
+		Require(selected.size() == 1 && selected.front()->name == "Child", "Hierarchy search selected a context parent");
+		auto parent = std::ranges::find(hierarchy->rows, cubeId, &WindowHierarchy::Row::key);
+		Require(parent != hierarchy->rows.end() && parent->visible, "Hierarchy search hid the matching child's parent");
+		hierarchy->search.clear();
 	}
 	if (frame == 7)
 	{
 		before = Scripts::Snapshot(scene.Authored());
 		Expect(project.SetControl(scene, Control::Play));
 		Expect(project.SetControl(scene, Control::Pause));
+		hierarchy->filter = LIGHT;
 		ImGui::SetWindowFocus("Hierarchy");
+		selectAll(true);
 	}
-	if (frame == 9)
+	if (frame == 8)
 	{
-		io.AddKeyEvent(ImGuiMod_Ctrl, true);
-		io.AddKeyEvent(ImGuiKey_A, true);
+		selectAll(false);
+		auto selected = EditorHierarchy::Selection();
+		Require(selected.size() == 2, "Hierarchy component filter should select the default light and the child light");
+		for (auto* object : selected)
+		{
+			Require(object->GetComponent(LIGHT), "Paused Ctrl+A included a non-light parent");
+		}
+		hierarchy->filter = NONE;
+		puts("PASS Hierarchy Ctrl+A selects direct name and component matches while keeping parents visible");
 	}
+	if (frame == 9) selectAll(true);
 	if (frame == 11)
 	{
-		io.AddKeyEvent(ImGuiKey_A, false);
-		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+		selectAll(false);
 		auto selected = EditorHierarchy::Selection();
 		Require(selected.size() == before.size() - 1, "Play Ctrl+A missed collapsed objects");
 		for (auto* object : selected)
@@ -2275,11 +2308,12 @@ void InspectorTest(Application& app, int frame)
 		CheckMaterialTile(previewImage, true);
 		Require(controls.erase("Preview3D"), "Material inspection mesh did not draw");
 		puts("PASS Material thumbnail reuse, color edits, Library grid preview and list icon");
-		selectAsset("Assets/Scenes/Main.sc");
+		library.selected = {"Assets/Scenes", "Assets/Scenes/Main.sc"};
+		library.SelectionChanged();
 	}
 	if (frame == 33)
 	{
-		Require(controls.erase("PreviewHierarchy"), "Scene preview did not draw");
+		Require(controls.erase("PreviewHierarchy"), "A selected folder hid the scene preview");
 		capture = false;
 		puts("PASS Inspector model, material and scene preview frames");
 		Expect(project.SetControl(scene, Control::Play));
@@ -2341,6 +2375,41 @@ void InspectorTest(Application& app, int frame)
 		Require(controls.erase("AudioWaveform"), "Audio waveform did not draw");
 		capture = false;
 		puts("PASS Audio Mixer docking, waveform preview, repeated clip drops and Keep on Stop");
+		selectAsset("Assets/Scenes");
+	}
+	if (frame == 45 || frame == 47)
+	{
+		auto* inspector = ImGui::FindWindowByName("Inspector");
+		Require(inspector && inspector->Active && inspector->DC.ChildWindows.empty(),
+			"Selecting or opening a Library folder populated the Inspector");
+		if (frame == 45)
+		{
+			Require(library.selected.contains("Assets/Scenes"), "Inspector changed the Library selection");
+			auto* folder = LibraryFiles::FindFolder("Assets/Scenes");
+			Require(folder, "Missing Scenes folder");
+			library.NavigateTo(*folder);
+		}
+		else
+		{
+			puts("PASS Inspector ignores selected and opened folders and previews files in mixed selections");
+			scene.NewScene();
+		}
+	}
+	if (frame == 47 || frame == 50)
+	{
+		Require(scene.CurrentPath().empty() && !ImGuiFileDialog::Instance()->IsOpened(),
+			"An untitled scene opened a file dialog before saving from the Inspector");
+		ImGui::SetWindowFocus(frame == 47 ? "Game" : "Inspector");
+		io.AddKeyEvent(ImGuiMod_Ctrl, true);
+		io.AddKeyEvent(ImGuiKey_S, true);
+		io.AddKeyEvent(ImGuiKey_S, false);
+		io.AddKeyEvent(ImGuiMod_Ctrl, false);
+	}
+	if (frame == 53)
+	{
+		Require(scene.CurrentPath().empty() && ImGuiFileDialog::Instance()->IsOpened("Save Scene As"),
+			"Ctrl+S did not request a filename for the untitled scene");
+		puts("PASS Ctrl+S leaves Game input alone and asks for a filename from Inspector");
 	}
 }
 

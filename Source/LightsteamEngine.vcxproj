@@ -169,6 +169,7 @@
     <ClCompile Include="WindowAIChat.cpp" />
     <ClCompile Include="Docs.cpp" />
     <ClCompile Include="WindowDocs.cpp" />
+    <ClCompile Include="Window.cpp" />
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
     <ClCompile Include="WindowEvolveEmber.cpp" />
@@ -200,6 +201,7 @@
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />
     <ClCompile Include="LibraryFiles.cpp" />
+    <ClCompile Include="LibraryImport.cpp" />
     <ClCompile Include="LibraryTest.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="SceneSettings.cpp" />
@@ -292,6 +294,7 @@
     <ClInclude Include="WindowVault.h" />
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
+    <ClInclude Include="LibraryImport.h" />
     <ClInclude Include="AssetPreview.h" />
     <ClInclude Include="LibraryThumbnails.h" />
     <ClInclude Include="SceneSettings.h" />

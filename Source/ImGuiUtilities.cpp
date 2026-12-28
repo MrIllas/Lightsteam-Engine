@@ -138,6 +138,39 @@ namespace ImGui
 		MenuItem("No options available", nullptr, false, false);
 	}
 
+	bool WindowTabButton(const char* id, const char* icon, const char* fallback, float right)
+	{
+		// ImGui places trailing tabs after the last label. Anchor them to the window edge instead.
+		auto* bar = GetCurrentContext()->CurrentTabBar;
+		if (auto* tab = TabBarFindTabByID(bar, GetID(id)))
+		{
+			tab->Offset = ImMax(0.f, right - tab->Width);
+		}
+		PushStyleColor(ImGuiCol_Tab, 0);
+		PushStyleColor(ImGuiCol_TabDimmed, 0);
+		const ImTextureID texture = GetLabelIcon(icon);
+		const float width = texture ? GetFrameHeight() : CalcTextSize(fallback).x + GetStyle().FramePadding.x * 2.f;
+		SetNextItemWidth(width);
+		const bool clicked = TabItemButton(id, ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip);
+		PopStyleColor(2);
+		if (IsItemVisible())
+		{
+			const ImVec2 center = GetCurrentContext()->LastItemData.Rect.GetCenter();
+			const float size = ImMin(GetFontSize(), GetItemRectSize().x);
+			const auto tint = GetColorU32(ImGuiCol_Text);
+			if (texture)
+			{
+				const ImVec2 pos(center.x - size * .5f, center.y - size * .5f);
+				GetWindowDrawList()->AddImage(texture, pos, {pos.x + size, pos.y + size}, {0, 0}, {1, 1}, tint);
+			}
+			else
+			{
+				RenderTextClipped(GetItemRectMin(), GetItemRectMax(), fallback, nullptr, nullptr, {.5f, .5f});
+			}
+		}
+		return clicked;
+	}
+
 	void AddUnderLine(ImColor col)
 	{
 		ImVec2 min = ImGui::GetItemRectMin();

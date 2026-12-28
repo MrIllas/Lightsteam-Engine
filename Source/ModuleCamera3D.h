@@ -35,6 +35,7 @@ private:
 };
 
 struct SceneProperties;
+class ComponentTransform;
 
 class ModuleCamera3D : public Module
 {
@@ -47,6 +48,7 @@ public:
 	bool CleanUp();
 
 	static float ClampFlySpeed(float speed);
+	static bool AlignToView(ComponentTransform& transform, const Frustum& view);
 	void SceneCameraInput(bool locked, float& flySpeed);
 
 	void SaveSettingsData(pugi::xml_node& save) override;

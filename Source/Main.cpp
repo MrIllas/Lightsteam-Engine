@@ -213,10 +213,10 @@ static int RunEngine(int argc, char** argv)
 		std::filesystem::current_path(fixture);
 	}
 	int smokeFrames = vaultTest ? 40 : 20;
-	if (inspectorTest) smokeFrames = 47;
+	if (inspectorTest) smokeFrames = 53;
 	else if (scriptUi) smokeFrames = 1200;
 	else if (emberTest && !teamTest) smokeFrames = 166;
-	else if (historyTest) smokeFrames = 45;
+	else if (historyTest) smokeFrames = 84;
 
 	const bool smoke = animation || showcase || vaultTest || uiTest || inspectorTest || historyTest || primitives || emberTest || trialTest || gizmos || scriptUi ||
 					   scripting || checkScene || buildSmoke || (argc == 2 && !strcmp(argv[1], "--vulkan-smoke"));

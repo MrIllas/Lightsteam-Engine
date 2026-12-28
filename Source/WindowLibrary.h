@@ -135,7 +135,8 @@ private:
 	void OpenEntry(const Entry& entry);
 	Resource* FindResource(const ProjectItem& item) const;
 	void DeleteResource(ProjectItem* item, ProjectFolder* folder = nullptr);
-	void Shortcuts(const std::vector<std::string>& targets);
+	bool CanUseShortcuts() const;
+	void Shortcuts(bool tree);
 	void StoreClipboard(const std::vector<std::string>& paths, bool cut);
 	void Paste(ProjectFolder& folder);
 	bool IsCut(const std::string& path) const;
@@ -176,7 +177,7 @@ private:
 	std::vector<std::string> scannedScripts;
 	std::set<std::string> selected;
 	uint64_t inspectionRevision = 0;
-	std::string inspectedMesh, inspectedFolder;
+	std::string inspectedMesh;
 	std::string anchor;
 	bool scrollToTop = false;
 	bool revealCurrent = false;
@@ -220,6 +221,7 @@ private:
 	// Apply changes after both views finish iterating the current folder.
 	ProjectFolder* nextFolder = nullptr;
 	ProjectFolder* pasteFolder = nullptr;
+	std::vector<std::string> pendingDuplicate;
 	std::vector<std::string> pendingDelete;
 
 	NewFileData newFileData;

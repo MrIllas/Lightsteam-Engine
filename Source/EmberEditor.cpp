@@ -378,7 +378,7 @@ namespace
 		if (step.action == "material")
 		{
 			Require(!renderer->MaterialId().empty(), "No material is assigned. Use bind_asset.");
-			return EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), args);
+			return EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), args, renderer);
 		}
 		const auto kind = GetField(args, "component");
 		const auto id = ResolveAsset(GetField(args, "asset"), kind);
@@ -1383,6 +1383,8 @@ struct EmberEditor
 			(op == "material" && step.args.contains("shader"));
 		if (assignsShader)
 		{
+			if (op == "material" && step.args.value("makeUnique", false))
+				return "Load and compile this shader for the new material copy?";
 			return "Load and compile this shader for the shared material?";
 		}
 		if (op == "save_scene")

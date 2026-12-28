@@ -15,7 +15,7 @@ struct ShaderProperty;
 class MaterialEditor
 {
 public:
-	static void MakeUnique(ComponentMeshRenderer& renderer, const Material& source);
+	static ResourceMaterial& MakeUnique(ComponentMeshRenderer& renderer, const Material& source, unsigned requiredAccess = 0);
 	static void ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved);
 	void Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column);
 	void Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column);
