@@ -67,6 +67,25 @@ namespace Ember
 		return 0;
 	}
 
+	static ImageRoute DefaultGenerationRoute(Provider provider)
+	{
+		if (UsesResponses(provider)) return ImageRoute::Responses;
+		if (provider == Provider::Anthropic) return ImageRoute::Messages;
+		return ImageRoute::Chat;
+	}
+
+	ImageRoute Profile::ImageGeneration() const
+	{
+		if (UsesPlan(provider)) return ImageRoute::Unsupported;
+		auto reported = GetModelInfo().imageRoute;
+		if (reported != ImageRoute::Unknown) return reported;
+
+		// Sparse catalogs can omit capabilities. Only try protocols with an explicit image request.
+		auto protocol = DefaultGenerationRoute(provider);
+		if (protocol == ImageRoute::Messages) return ImageRoute::Unsupported;
+		return protocol;
+	}
+
 	uint64_t Profile::ContextWindow() const
 	{
 		const auto custom = windowOverrides.find(model);
@@ -386,6 +405,66 @@ namespace Ember
 		return inputs;
 	}
 
+	static bool Advertises(const Json& list, const char* name)
+	{
+		if (list.is_array())
+		{
+			for (const auto& item : list)
+			{
+				if (item == name) return true;
+				if (Label(item, "type") == name && (!item.contains("supported") || item.at("supported") == true)) return true;
+			}
+		}
+		if (!list.is_object()) return false;
+		auto entry = list.find(name);
+		if (entry == list.end()) return false;
+		if (entry->is_object()) return !entry->contains("supported") || entry->at("supported") == true;
+		return *entry == true;
+	}
+
+	static ImageRoute ReadImageRoute(Provider provider, const Json& entry, unsigned inputs)
+	{
+		const auto caps = entry.find("capabilities");
+		if (entry.contains("supports_image_generation") && entry.at("supports_image_generation") == false)
+		{
+			return ImageRoute::Unsupported;
+		}
+		if (caps != entry.end() && caps->contains("image_generation") && !Advertises(*caps, "image_generation"))
+		{
+			return ImageRoute::Unsupported;
+		}
+		for (auto key : {"supported_tools", "tools"})
+		{
+			if (entry.contains(key) && Advertises(entry.at(key), "image_generation")) return ImageRoute::Responses;
+		}
+		if (Label(entry, "task") == "text-to-image") return ImageRoute::Images;
+		for (auto key : {"supported_endpoints", "endpoints"})
+		{
+			auto paths = entry.find(key);
+			if (paths != entry.end() && (Advertises(*paths, "/v1/images/generations") || Advertises(*paths, "/images/generations")))
+			{
+				return ImageRoute::Images;
+			}
+		}
+		if ((caps != entry.end() && Advertises(*caps, "image_generation")) ||
+			(entry.contains("supports_image_generation") && entry.at("supports_image_generation") == true))
+		{
+			return DefaultGenerationRoute(provider);
+		}
+		for (auto key : {"/output_modalities", "/modalities/output", "/architecture/output_modalities"})
+		{
+			const Json::json_pointer path(key);
+			if (!entry.contains(path)) continue;
+			const auto& outputs = entry.at(path);
+			if (!outputs.is_array() && !outputs.is_object()) continue;
+			if (Advertises(outputs, "image") || Advertises(outputs, "image/png") ||
+				Advertises(outputs, "image/jpeg") || Advertises(outputs, "image/webp")) return DefaultGenerationRoute(provider);
+			return ImageRoute::Unsupported;
+		}
+		if (entry.contains("supported_tools") || (inputs & Vision)) return ImageRoute::Unsupported;
+		return ImageRoute::Unknown;
+	}
+
 	std::string ReadModels(Provider provider, const std::string& body, Models& models)
 	try
 	{
@@ -412,7 +491,7 @@ namespace Ember
 			if (provider == Provider::Unsloth)
 			{
 				const auto task = Label(entry, "task");
-				if (task == "text-to-image" || task == "text-to-video" || task == "text-to-speech" ||
+				if (task == "text-to-video" || task == "text-to-speech" ||
 					task == "automatic-speech-recognition" || task == "audio-to-audio") continue;
 			}
 			auto& info = models.insert_or_assign(id, ModelInfo{}).first->second;
@@ -448,6 +527,7 @@ namespace Ember
 			{
 				info.inputs |= ReadInputs(modalities->at("input"));
 			}
+			info.imageRoute = ReadImageRoute(provider, entry, info.inputs);
 			const Json* levels = nullptr;
 			if (provider == Provider::OpenCode)
 			{
@@ -657,26 +737,31 @@ namespace Ember
 		throw std::runtime_error("Cannot verify OpenCode Go coverage. No generation sent.");
 	}
 
-	std::string GenerationPath(Provider provider, OpenCodeRoute route)
+	std::string GenerationPath(Provider provider, OpenCodeRoute route, ImageRoute image, bool edit)
 	{
-		if (UsesResponses(provider)) return "/v1/responses";
-		if (provider == Provider::Anthropic) return "/v1/messages";
-		if (provider == Provider::DeepSeek) return "/chat/completions";
+		std::string base = "/v1";
 		if (provider == Provider::OpenCode)
 		{
 			switch (route)
 			{
 				case OpenCodeRoute::Go:
 				case OpenCodeRoute::GoLimited:
-					return "/inference/go/openai/v1/chat/completions";
+					base = "/inference/go/openai/v1";
+					break;
 				case OpenCodeRoute::NoSubscription:
 				case OpenCodeRoute::ModelNotIncluded:
-					return "/inference/openai/v1/chat/completions";
+					base = "/inference/openai/v1";
+					break;
 				default:
 					throw std::runtime_error("Check OpenCode Go coverage before generation.");
 			}
 		}
-		return "/v1/chat/completions";
+		if (image == ImageRoute::Unknown) image = DefaultGenerationRoute(provider);
+		if (image == ImageRoute::Images) return base + (edit ? "/images/edits" : "/images/generations");
+		if (image == ImageRoute::Responses) return base + "/responses";
+		if (image == ImageRoute::Messages) return base + "/messages";
+		if (provider == Provider::DeepSeek) return "/chat/completions";
+		return base + "/chat/completions";
 	}
 
 	std::string Encode(const Profile& source, const Request& request)

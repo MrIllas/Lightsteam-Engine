@@ -29,7 +29,8 @@ namespace Ember
 	};
 	OpenCodeRoute CheckOpenCodePlan(const std::string& model, const std::function<std::string(const std::string&)>& get,
 		std::optional<PlanUsage>& plan);
-	std::string GenerationPath(Provider provider, OpenCodeRoute route = OpenCodeRoute::Unchecked);
+	std::string GenerationPath(Provider provider, OpenCodeRoute route = OpenCodeRoute::Unchecked,
+		ImageRoute image = ImageRoute::Unknown, bool edit = false);
 	std::string Encode(const Profile& profile, const Request& request);
 
 	// One decoder per request. HTTP reads can end in the middle of any SSE line or UTF-8 character.

@@ -1,5 +1,5 @@
 #pragma once
-#include <chrono>
+#include "EmberActivity.h"
 #include <string>
 #include <string_view>
 
@@ -14,17 +14,11 @@ namespace Ember
 	{
 	public:
 		void Update(const Conversation& chat, std::string_view status = {}, std::string_view assignment = {});
+		static void DrawActivity(Activity activity, ImVec2 pos, float size);
 		void Draw(ImVec2 pos, float size, bool variants, unsigned identity = 0) const;
 
 	private:
-		enum class Pose : unsigned
-		{
-			Think, Plan, Write, Program, ReadCode, Debug, Compile, Research, Search, Construct, Place,
-			Physics, Animate, Materials, Shaders, Lighting, Camera, Audio, Interface, Paint, Assets, Import,
-			Save, Play, Review, Configure, Build, Delegate, Communicate, Wait, Approval, Error, Success, Count
-		};
-
-		static Pose Action(std::string_view action);
+		using Pose = Activity;
 		static Pose Assignment(std::string_view assignment);
 		Pose Current(const Conversation& chat, std::string_view status) const;
 		Pose pose = Pose::Think;

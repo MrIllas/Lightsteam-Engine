@@ -7,6 +7,7 @@
 #include "ModuleScene.h"
 #include "PrefabEditor.h"
 #include "WindowCodeEditor.h"
+#include <ImGui/imgui_internal.h>
 #include <algorithm>
 #include <stdexcept>
 #include <utility>
@@ -186,11 +187,70 @@ void EmberTeamUITest(ModuleAI& ai)
 	Require(panel.SendDraft() && lead.draft.empty() && spark.messages.size() == 1 &&
 		spark.messages.back().contains("Check jumping") && spark.chat.mentions == lead.mentions, "The composer did not route the worker instruction");
 	Require(!image.rgba.empty(), "Team preview was empty");
+	ActivityTimes times{};
+	times[size_t(Activity::Program)] = 3600000000ULL;
+	times[size_t(Activity::Think)] = 125000000;
+	times[size_t(Activity::Compile)] = 27000000;
+	times[size_t(Activity::Wait)] = 14500000;
+	times[size_t(Activity::Search)] = 700000;
+	lead.timer.Add(times);
+	times = {};
+	times[size_t(Activity::Program)] = 61000000;
+	times[size_t(Activity::ReadCode)] = 66000000;
+	times[size_t(Activity::Save)] = 2100000;
+	spark.chat.timer.Add(times);
+	const auto combined = lead.TeamTimes();
+	Require(combined[size_t(Activity::Program)] == 3661000000ULL &&
+		combined[size_t(Activity::ReadCode)] == 66000000, "Team time did not combine matching activities exactly once");
+	turn.cost = 0.125;
+	turn.modelName = "team-test";
+	turn.usage.input = 12000;
+	turn.usage.cached = 7500;
+	auto& usage = lead.context.emplace();
+	usage.measured = std::time(nullptr);
+	usage.exact = true;
+	usage.items = {{ContextKind::Messages, "Chat", 1300}, {ContextKind::Results, "Actions", 2800},
+		{ContextKind::Tools, "Scene", 1700}, {ContextKind::System, "Instructions", 2100}};
+	const auto tabs = InspectPanel(1152, 460, [&]
+	{
+		const char* labels[] = {"Context", "Token price", "Time"};
+		for (int i = 0; i < 3; ++i)
+		{
+			ImGui::SetNextWindowPos({float(i * 384 + 4), 4});
+			ImGui::SetNextWindowSize({376, 452});
+			ImGui::Begin(labels[i], nullptr, ImGuiWindowFlags_NoDecoration);
+			auto& bars = ImGui::GetCurrentContext()->TabBars;
+			const auto id = ImGui::GetID("##conversationUsage");
+			auto* bar = bars.GetByKey(id);
+			const bool ready = bar != nullptr;
+			if (ready) bar->NextSelectedTabId = bar->Tabs[i].ID;
+			panel.composer.context.DrawPopup(simulated, lead);
+			bar = bars.GetByKey(id);
+			Require(bar && bar->Tabs.Size == 3 && std::string_view(ImGui::TabBarGetTabName(bar, &bar->Tabs[i])) == labels[i],
+				"Conversation usage tabs missing or out of order");
+			if (ready)
+			{
+				Require(bar->VisibleTabContentsId == bar->Tabs[i].ID, "Usage tab did not switch");
+				int icons = 0;
+				for (const auto* child : ImGui::GetCurrentWindow()->DC.ChildWindows)
+				{
+					for (const auto& command : child->DrawList->CmdBuffer)
+					{
+						if (command.TexRef.GetTexID() == atlas) icons += int(command.ElemCount / 6);
+					}
+				}
+				Require(icons == (i == 2 ? 7 : 0), "Expected one Ember icon per shared activity on Time only");
+			}
+			ImGui::End();
+		}
+	});
 	wchar_t directory[1024]{};
 	const auto length = GetEnvironmentVariableW(L"LIGHTSTEAM_TEAM_UI_REPORT", directory, 1024);
 	if (length && length < 1024)
 	{
 		GameFiles::Write(std::filesystem::path(directory) / "EmberTeam.png", image.Png());
+		GameFiles::Write(std::filesystem::path(directory) / "EmberUsage.png", tabs.Png());
 	}
+	puts("PASS Context, Token price and Time tabs with shared activity totals");
 	puts("PASS Ember toolbar, prefab, 16 workers, approvals, messages, activity and changes");
 }

@@ -464,6 +464,7 @@ namespace Ember
 	void ChatSession::TaskTurn(Conversation& chat, bool resume)
 	{
 		auto& task = *chat.task;
+		chat.timer.Stop();
 		if (!CheckTaskScene(task)) return;
 		auto& prior = chat.turns.back();
 		prior.StopResearch();

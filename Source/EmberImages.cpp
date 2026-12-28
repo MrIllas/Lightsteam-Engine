@@ -1,5 +1,6 @@
 #include "EmberMedia.h"
 #include "EmberHttp.h"
+#include "EmberProtocol.h"
 #include "LSUUID.h"
 #include <algorithm>
 #include <thread>
@@ -68,6 +69,149 @@ namespace Ember
 			if (ext != ".webp") Decode(bytes, 32);
 			result.files.push_back({"Image " + std::to_string(result.files.size() + 1) + ext, {}, std::move(bytes)});
 		}
+
+		void ReadImageUsage(const Json& data, Result& result)
+		{
+			auto usage = data.find("usage");
+			if (usage == data.end() || !usage->is_object()) return;
+			if (usage->contains("input_tokens")) result.usage.input = usage->at("input_tokens").get<uint64_t>();
+			else if (usage->contains("prompt_tokens")) result.usage.input = usage->at("prompt_tokens").get<uint64_t>();
+			if (usage->contains("output_tokens")) result.usage.output = usage->at("output_tokens").get<uint64_t>();
+			else if (usage->contains("completion_tokens")) result.usage.output = usage->at("completion_tokens").get<uint64_t>();
+			if (usage->contains("total_tokens")) result.usage.reportedTotal = usage->at("total_tokens").get<uint64_t>();
+		}
+
+		void ReadImageParts(const Json& parts, Result& result)
+		{
+			if (!parts.is_array()) return;
+			for (const auto& part : parts)
+			{
+				if (!part.is_object()) continue;
+				if (part.contains("source") && part.value("type", "") == "image")
+				{
+					const auto& source = part.at("source");
+					if (source.value("type", "") == "base64")
+					{
+						SaveImage(result, Unbase64(source.at("data").get_ref<const std::string&>()));
+					}
+					continue;
+				}
+				auto image = part.find("image_url");
+				if (image == part.end()) continue;
+				const Json* value = &*image;
+				if (value->is_object() && value->contains("url")) value = &value->at("url");
+				if (!value->is_string()) continue;
+				std::string_view url = value->get_ref<const std::string&>();
+				const auto separator = url.find(";base64,");
+				if (url.starts_with("data:image/") && separator != url.npos)
+				{
+					SaveImage(result, Unbase64(url.substr(separator + 8)));
+				}
+			}
+		}
+	}
+
+	bool ImageOptions::Automatic() const
+	{
+		return native != ImageRoute::Unknown || (profile.empty() && model.empty() && !comfy);
+	}
+
+	std::string ResolveImageOptions(ImageOptions& options, const Profile* active)
+	{
+		if (!options.Automatic()) return {};
+		if (!active || active->model.empty()) return "Select an active Ember model first.";
+		if (UsesPlan(active->provider)) return "This plan connection does not support image generation in Ember.";
+		if (!Local(active->provider) && !active->hasKey) return "Ember's active profile needs an API key.";
+		const auto route = active->ImageGeneration();
+		if (route == ImageRoute::Unsupported) return "Ember cannot generate images with the active model and connection.";
+		options.profile = active->id;
+		options.model = active->model;
+		options.native = route;
+		return {};
+	}
+
+	const char* ImageWorkflow(const ImageOptions& options)
+	{
+		switch (options.native)
+		{
+			case ImageRoute::Responses: return "Ember (Responses API)";
+			case ImageRoute::Images: return "Ember (Images API)";
+			case ImageRoute::Chat: return "Ember (Chat Completions)";
+			case ImageRoute::Messages: return "Ember (Messages API)";
+			default: return options.comfy ? "ComfyUI" : "Images API";
+		}
+	}
+
+	Json NativeImageRequest(const Request& request)
+	{
+		const auto& opt = request.image.value();
+		if (opt.native == ImageRoute::Chat || opt.native == ImageRoute::Messages)
+		{
+			const bool messages = opt.native == ImageRoute::Messages;
+			std::string prompt = "Generate one image";
+			if (opt.count > 1) prompt = "Generate " + std::to_string(opt.count) + " separate images";
+			prompt += " at " + opt.size;
+			if (opt.quality != "auto") prompt += " with " + opt.quality + " quality";
+			if (opt.transparent) prompt += " with a transparent background";
+			prompt += ".\n" + request.input;
+			Json content = Json::array({{{"type", "text"}, {"text", prompt}}});
+			for (const auto& reference : request.attachments)
+			{
+				auto data = Base64(reference.bytes);
+				if (messages)
+				{
+					content.push_back({{"type", "image"}, {"source", {{"type", "base64"}, {"media_type", "image/png"}, {"data", data}}}});
+				}
+				else content.push_back({{"type", "image_url"}, {"image_url", {{"url", "data:image/png;base64," + data}}}});
+			}
+			Json body = {{"model", opt.model}, {"stream", false},
+				{"messages", Json::array({{{"role", "user"}, {"content", std::move(content)}}})}};
+			if (messages) body["max_tokens"] = 4096;
+			else body["modalities"] = {"image"};
+			return body;
+		}
+
+		Json tool = {{"type", "image_generation"}, {"size", opt.size}, {"quality", opt.quality}, {"output_format", "png"}};
+		if (opt.transparent) tool["background"] = "transparent";
+		Json content = Json::array({{{"type", "input_text"}, {"text", request.input}}});
+		for (const auto& reference : request.attachments)
+		{
+			content.push_back({{"type", "input_image"}, {"image_url", "data:image/png;base64," + Base64(reference.bytes)}});
+		}
+		std::string instructions = "Return one image using the image generation tool.";
+		if (opt.count > 1)
+		{
+			instructions = "Return exactly " + std::to_string(opt.count) + " separate images. Call the image generation tool once per image.";
+		}
+		return {{"model", opt.model}, {"store", false}, {"stream", false}, {"instructions", instructions},
+			{"input", Json::array({{{"role", "user"}, {"content", std::move(content)}}})},
+			{"tools", Json::array({tool})}, {"tool_choice", {{"type", "image_generation"}}}, {"max_tool_calls", opt.count}};
+	}
+
+	void ReadNativeImages(const Json& response, Result& result)
+	{
+		ReadImageUsage(response, result);
+		if (response.contains("choices"))
+		{
+			for (const auto& choice : response.at("choices"))
+			{
+				const auto& message = choice.at("message");
+				if (message.contains("images")) ReadImageParts(message.at("images"), result);
+				if (message.contains("content")) ReadImageParts(message.at("content"), result);
+			}
+		}
+		else if (response.contains("content")) ReadImageParts(response.at("content"), result);
+		else if (response.contains("output"))
+		{
+			for (const auto& item : response.at("output"))
+			{
+				if (item.value("type", "") != "image_generation_call" || item.value("status", "") != "completed") continue;
+				auto data = item.find("result");
+				if (data == item.end() || !data->is_string()) continue;
+				SaveImage(result, Unbase64(data->get_ref<const std::string&>()));
+			}
+		}
+		if (result.files.empty()) throw std::runtime_error("Ember's image tool returned no completed images.");
 	}
 
 	void GenerateImages(const Profile& profile, const std::string& key, const Request& request,
@@ -75,7 +219,7 @@ namespace Ember
 	{
 		using namespace std::chrono_literals;
 		const auto& opt = *request.image;
-		if (opt.count < 1 || opt.count > 4 || opt.model.empty() || (profile.provider != Provider::OpenAI && !Local(profile.provider)))
+		if (opt.count < 1 || opt.count > 4 || opt.model.empty() || UsesPlan(profile.provider))
 		{
 			throw std::runtime_error("Choose an image provider and between one and four images.");
 		}
@@ -89,21 +233,32 @@ namespace Ember
 			{
 				if (image) progress(RequestPhase::ReceivingImage);
 				data.append(bytes);
-			}, type, {}, [&]
+			}, type, request.sessionId, [&]
 			{
 				if (!polling) progress(image ? RequestPhase::WaitingForImage : RequestPhase::Waiting);
 			});
 			if (!polling) progress(RequestPhase::Processing);
 			return data;
 		};
-		if (!opt.comfy)
+		if (opt.Automatic() && (opt.native != profile.ImageGeneration() || opt.native == ImageRoute::Unsupported))
+		{
+			throw std::runtime_error("Ember's image capabilities changed. Review the image request again.");
+		}
+		if (opt.Automatic() && opt.native != ImageRoute::Images)
+		{
+			const auto path = GenerationPath(profile.provider, result.openCodeRoute, opt.native);
+			auto response = Json::parse(call(path, NativeImageRequest(request).dump()));
+			ReadNativeImages(response, result);
+		}
+		else if (!opt.comfy)
 		{
 			Json fields = {{"prompt", request.input}, {"model", opt.model}, {"n", opt.count}, {"size", opt.size}};
 			if (opt.quality != "auto") fields["quality"] = opt.quality;
 			if (opt.transparent) fields["background"] = "transparent";
-			if (!opt.model.starts_with("gpt-image") && opt.model != "chatgpt-image-latest") fields["response_format"] = "b64_json";
+			if (!UsesResponses(profile.provider)) fields["response_format"] = "b64_json";
+			const auto path = GenerationPath(profile.provider, result.openCodeRoute, ImageRoute::Images, !request.attachments.empty());
 			std::string response;
-			if (request.attachments.empty()) response = call("/v1/images/generations", fields.dump());
+			if (request.attachments.empty()) response = call(path, fields.dump());
 			else
 			{
 				Form form;
@@ -115,7 +270,7 @@ namespace Ember
 				{
 					form.Part("image[]", a.bytes, a.mime);
 				}
-				response = call("/v1/images/edits", form.Finish(), form.GetType());
+				response = call(path, form.Finish(), form.GetType());
 			}
 			auto data = Json::parse(response);
 			for (auto& item : data.at("data"))
@@ -123,12 +278,7 @@ namespace Ember
 				if (!item.contains("b64_json")) throw std::runtime_error("Image generation requires a provider that returns image bytes.");
 				SaveImage(result, Unbase64(item.at("b64_json").get<std::string>()));
 			}
-			if (data.contains("usage"))
-			{
-				auto& usage = data.at("usage");
-				if (usage.contains("input_tokens")) result.usage.input = usage.at("input_tokens").get<uint64_t>();
-				if (usage.contains("output_tokens")) result.usage.output = usage.at("output_tokens").get<uint64_t>();
-			}
+			ReadImageUsage(data, result);
 		}
 		else
 		{
@@ -196,5 +346,9 @@ namespace Ember
 		}
 		if (result.files.empty()) throw std::runtime_error("No images were returned.");
 		result.text = result.files.size() == 1 ? "Generated an image." : "Generated " + std::to_string(result.files.size()) + " images.";
+		if (opt.Automatic() && result.files.size() < size_t(opt.count))
+		{
+			result.text = "Generated " + std::to_string(result.files.size()) + " of " + std::to_string(opt.count) + " requested images.";
+		}
 	}
 }

@@ -9,50 +9,6 @@
 
 namespace Ember
 {
-	Mascot::Pose Mascot::Action(std::string_view action)
-	{
-		static constexpr std::pair<std::string_view, Pose> actions[] = {
-			{"screenshot", Pose::Camera}, {"show_screenshot", Pose::Camera}, {"window", Pose::Interface},
-			{"deliver_file", Pose::Save}, {"read_attachment", Pose::Research}, {"load_skill", Pose::Research},
-			{"skill_file", Pose::Research}, {"investigate", Pose::Research}, {"search_docs", Pose::Research},
-			{"spawn_agent", Pose::Delegate}, {"team", Pose::Delegate}, {"control_agent", Pose::Delegate},
-			{"handoff", Pose::Delegate}, {"message_agent", Pose::Communicate}, {"share", Pose::Communicate},
-			{"wait_team", Pose::Wait}, {"task_checklist", Pose::Plan}, {"generate_image", Pose::Paint},
-			{"scene_camera", Pose::Camera}, {"new_scene", Pose::Construct}, {"open_scene", Pose::Assets},
-			{"save_scene", Pose::Save}, {"game_state", Pose::Play}, {"play", Pose::Play}, {"pause", Pose::Play},
-			{"stop", Pose::Play}, {"resume", Pose::Play}, {"tick", Pose::Play}, {"hierarchy", Pose::Search},
-			{"organize_node", Pose::Place}, {"procedure", Pose::Construct}, {"create_ui_prefab", Pose::Interface},
-			{"place_ember", Pose::Place}, {"animation", Pose::Animate}, {"audio", Pose::Audio},
-			{"create_playlist", Pose::Audio}, {"ui", Pose::Interface}, {"create_node", Pose::Construct},
-			{"select_node", Pose::Place}, {"rename_node", Pose::Place}, {"duplicate_node", Pose::Place},
-			{"reparent_node", Pose::Place}, {"delete_node", Pose::Construct}, {"transform", Pose::Place},
-			{"inspect", Pose::Search}, {"set_active", Pose::Configure}, {"add_component", Pose::Construct},
-			{"physics", Pose::Physics}, {"remove_component", Pose::Construct}, {"camera", Pose::Camera},
-			{"light", Pose::Lighting}, {"scene_lighting", Pose::Lighting}, {"bind_asset", Pose::Assets},
-			{"shaders", Pose::Shaders}, {"material", Pose::Materials}, {"attach_script", Pose::Program},
-			{"script_field", Pose::Program}, {"script_enabled", Pose::Program}, {"remove_script", Pose::Program},
-			{"vault_search", Pose::Search}, {"vault_inspect", Pose::Search}, {"vault_import", Pose::Import},
-			{"import_from_vault", Pose::Import}, {"assets", Pose::Assets}, {"create_folder", Pose::Assets},
-			{"create_skybox", Pose::Lighting}, {"create_render_texture", Pose::Materials},
-			{"create_render_profile", Pose::Configure}, {"camera_asset", Pose::Camera},
-			{"create_material", Pose::Materials}, {"texture", Pose::Materials}, {"import_asset", Pose::Import},
-			{"place_model", Pose::Place}, {"move_asset", Pose::Assets}, {"delete_asset", Pose::Assets},
-			{"code_list", Pose::ReadCode}, {"code_api", Pose::Research}, {"read_code", Pose::ReadCode},
-			{"create_script", Pose::Program}, {"create_json", Pose::Program}, {"create_text", Pose::Write},
-			{"create_markdown", Pose::Write}, {"create_shader", Pose::Shaders}, {"edit_code", Pose::Program},
-			{"save_code", Pose::Save}, {"publish_scripts", Pose::Compile}, {"compile", Pose::Compile},
-			{"diagnostics", Pose::Debug}, {"logs", Pose::Debug}, {"log_filter", Pose::Debug},
-			{"clear_logs", Pose::Debug}, {"search_archives", Pose::Search}, {"read_archive", Pose::Research},
-			{"configuration", Pose::Configure}, {"project_settings", Pose::Configure},
-			{"build", Pose::Build}, {"about", Pose::Research}
-		};
-		for (auto& [name, animation] : actions)
-		{
-			if (action == name) return animation;
-		}
-		return Pose::Think;
-	}
-
 	Mascot::Pose Mascot::Assignment(std::string_view assignment)
 	{
 		static constexpr std::pair<std::string_view, Pose> subjects[] = {
@@ -90,22 +46,13 @@ namespace Ember
 		if (turn.image) return Pose::Paint;
 		if (chat.job)
 		{
-			switch (chat.job->GetActivity().phase)
-			{
-				case RequestPhase::CheckingPlan:
-				case RequestPhase::PreparingAction: return Pose::Plan;
-				case RequestPhase::Writing: return Pose::Write;
-				case RequestPhase::Thinking: return Pose::Think;
-				case RequestPhase::WaitingForImage:
-				case RequestPhase::ReceivingImage: return Pose::Paint;
-				default: return specialty;
-			}
+			return PhaseActivity(chat.job->GetActivity().phase, specialty);
 		}
 		if (turn.plan.Pending())
 		{
 			const auto& step = turn.plan.steps[turn.plan.next];
 			if (turn.queuedForEditor || !step.waitingFor.empty()) return Pose::Wait;
-			return Action(step.action);
+			return ActionActivity(step.action);
 		}
 		if (chat.task || status == "Running") return specialty;
 		return Pose::Success;
@@ -156,7 +103,7 @@ namespace Ember
 				if (step.state == Step::Failed) next = Pose::Error;
 				if (step.state == Step::Done)
 				{
-					pending = Action(step.action);
+					pending = ActionActivity(step.action);
 					hasPending = pending != pose;
 				}
 			}
@@ -174,6 +121,13 @@ namespace Ember
 			pose = next;
 			changed = now;
 		}
+	}
+
+	void Mascot::DrawActivity(Activity activity, ImVec2 pos, float size)
+	{
+		Mascot icon;
+		icon.pose = activity;
+		icon.Draw(pos, size, true);
 	}
 
 	void Mascot::Draw(ImVec2 pos, float size, bool variants, unsigned identity) const

@@ -65,11 +65,23 @@ namespace Ember
 		Audio = 4,
 		Video = 8
 	};
+	enum class ImageRoute
+	{
+		Unknown,
+		Unsupported,
+		Responses,
+		Images,
+		Chat,
+		Messages
+	};
+
 	struct ImageOptions
 	{
 		std::string profile, model, size = "1024x1024", quality = "auto";
 		int count = 1;
 		bool transparent = false, comfy = false;
+		ImageRoute native = ImageRoute::Unknown; // Resolved per request, never saved in preferences.
+		bool Automatic() const;
 	};
 	struct Attachment
 	{
@@ -85,6 +97,7 @@ namespace Ember
 		bool effortUnsupported = false;
 		bool thinkingToggle = false;
 		size_t listOrder = 0; // Preferred order for subscription model pickers.
+		ImageRoute imageRoute = ImageRoute::Unknown;
 		std::string Description(const std::string& id) const;
 	};
 	using Models = std::map<std::string, ModelInfo>;
@@ -113,6 +126,7 @@ namespace Ember
 		// Tokens per model ID. A missing entry uses the reported window or the automatic threshold.
 		std::map<std::string, uint64_t> windowOverrides, compactAt;
 		unsigned Inputs() const;
+		ImageRoute ImageGeneration() const;
 		uint64_t ContextWindow() const; // Zero when unknown.
 		const ModelInfo& GetModelInfo() const;
 		const std::string& ModelName() const;

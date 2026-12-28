@@ -154,6 +154,8 @@ namespace Ember
 			}
 			Json data = {{"title", chat.title}, {"draft", chat.draft}, {"archiveNumber", chat.archiveNumber},
 				{"attached", chat.attached}, {"turns", turns}, {"elapsed", chat.elapsedMs}, {"partial", chat.partialUsage}};
+			const auto times = chat.OwnTimes();
+			if (std::ranges::any_of(times, [](uint64_t time) { return time != 0; })) data["activityUs"] = times;
 			if (!chat.queuedMessage.empty())
 			{
 				data["queue"] = {{"scene", chat.queuedScene}, {"message", chat.queuedMessage},
@@ -192,6 +194,16 @@ namespace Ember
 				for (const auto& id : pending.at("attachments")) c.attached.push_back(id.get<std::string>());
 			}
 			c.elapsedMs = data.at("elapsed");
+			if (data.contains("activityUs"))
+			{
+				ActivityTimes times{};
+				const auto& saved = data.at("activityUs");
+				for (size_t i = 0; i < std::min(saved.size(), times.size()); ++i)
+				{
+					if (saved.at(i).is_number_unsigned()) times[i] = saved.at(i).get<uint64_t>();
+				}
+				c.timer.Add(times);
+			}
 			c.partialUsage = data.at("partial");
 			Load(data, "tokens", c.tokens);
 			Load(data, "context", c.lastContext);

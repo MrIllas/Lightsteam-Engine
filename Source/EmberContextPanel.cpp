@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberContextPanel.h"
+#include "EmberAnimation.h"
 #include "EditorTheme.h"
 #include "ModuleAI.h"
 #include <ImGui/imgui_internal.h>
@@ -46,24 +47,6 @@ namespace
 	std::string CostText(const std::optional<double>& cost, bool unpriced)
 	{
 		return cost ? FormatCost(*cost) + (unpriced ? "+" : "") : "";
-	}
-
-	std::string Age(std::time_t measured)
-	{
-		const auto minutes = std::max<long long>(0, std::time(nullptr) - measured) / 60;
-		if (minutes < 1)
-		{
-			return "just now";
-		}
-		if (minutes < 60)
-		{
-			return std::format("{}m ago", minutes);
-		}
-		if (minutes < 24 * 60)
-		{
-			return std::format("{}h ago", minutes / 60);
-		}
-		return std::format("{}d ago", minutes / (24 * 60));
 	}
 
 	void TextRight(const std::string& text, float right, ImGuiCol color = ImGuiCol_Text)
@@ -229,6 +212,7 @@ namespace
 		const ChatCost cost = chat.Cost();
 		if (!cost.total && !cost.unpriced)
 		{
+			DrawNote("No token pricing is available for this conversation.");
 			return;
 		}
 		uint64_t input = 0;
@@ -239,9 +223,6 @@ namespace
 			cached += turn.usage.input ? turn.usage.cached.value_or(0) : 0;
 		}
 
-		ImGui::Separator();
-		ImGui::TextUnformatted("Cost");
-		ImGui::Spacing();
 		DrawValue("Total cost", cost.total ? CostText(cost.total, cost.unpriced) : "Unpriced");
 		if (cached)
 		{
@@ -252,7 +233,39 @@ namespace
 			DrawValue("Unpriced turns", std::to_string(cost.unpriced));
 		}
 		DrawTurnCosts(chat);
-		DrawNote("Estimated in USD from pi.dev prices when each request finished. Your provider's bill may differ.");
+	}
+
+	void DrawTimes(const Conversation& chat)
+	{
+		const auto times = chat.TeamTimes();
+		std::vector<size_t> rows;
+		for (size_t i = 0; i < times.size(); ++i)
+		{
+			if (times[i]) rows.push_back(i);
+		}
+		if (rows.empty())
+		{
+			DrawNote("No activity recorded yet.");
+			return;
+		}
+		std::stable_sort(rows.begin(), rows.end(), [&](size_t a, size_t b) { return times[a] > times[b]; });
+		const float font = ImGui::GetFontSize();
+		const float side = ImTrunc(font * 1.5f);
+		for (const auto i : rows)
+		{
+			const auto activity = static_cast<Activity>(i);
+			const auto seconds = times[i] / 1000000;
+			const auto time = std::format("{}h {}m {}s", seconds / 3600, seconds / 60 % 60, seconds % 60);
+			const auto pos = ImGui::GetCursorScreenPos();
+			const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+			ImGui::Dummy({side, side});
+			if (!ImGui::IsItemVisible()) continue;
+			Mascot::DrawActivity(activity, pos, side);
+			ImGui::SameLine(0, font * .55f);
+			ImGui::SetCursorScreenPos({ImGui::GetCursorScreenPos().x, pos.y + ImTrunc((side - font) * .5f)});
+			TextEllipsis(ActivityName(activity), right - ImGui::GetCursorPosX() - font * .5f - ImGui::CalcTextSize(time.c_str()).x);
+			TextRight(time, right);
+		}
 	}
 }
 
@@ -284,7 +297,7 @@ void EmberContextPanel::Draw(ModuleAI& ai, const Conversation& chat, ImVec2 posi
 	const float bottom = position.y - font * .7f;
 	const float available = ImMax(font * 4, bottom - viewport->WorkPos.y - font * .5f);
 	ImGui::SetNextWindowPos({left, bottom}, ImGuiCond_Always, {0, 1});
-	ImGui::SetNextWindowSizeConstraints({popupWidth, 0}, {popupWidth, available});
+	ImGui::SetNextWindowSize({popupWidth, ImMin(available, font * 28.f)});
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, font * .65f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImTrunc(font * .75f), ImTrunc(font * .65f)));
 	if (ImGui::BeginPopup(popupName, ImGuiWindowFlags_NoMove))
@@ -394,13 +407,32 @@ bool EmberContextPanel::DrawUsage(const Conversation& chat, uint64_t window, ImV
 		{
 			ImGui::TextDisabled("Some requests did not report complete usage.");
 		}
-		ImGui::TextDisabled("Click for the context breakdown.");
+		ImGui::TextDisabled("Click for context, token price and time.");
 		ImGui::EndTooltip();
 	}
 	return pressed;
 }
 
 void EmberContextPanel::DrawPopup(ModuleAI& ai, const Conversation& chat)
+{
+	if (!ImGui::BeginTabBar("##conversationUsage")) return;
+	for (const char* tab : {"Context", "Token price", "Time"})
+	{
+		if (!ImGui::BeginTabItem(tab)) continue;
+		ImGui::Spacing();
+		if (ImGui::BeginChild("##details"))
+		{
+			if (std::string_view(tab) == "Context") DrawContext(ai, chat);
+			else if (std::string_view(tab) == "Token price") DrawCost(chat);
+			else DrawTimes(chat);
+		}
+		ImGui::EndChild();
+		ImGui::EndTabItem();
+	}
+	ImGui::EndTabBar();
+}
+
+void EmberContextPanel::DrawContext(ModuleAI& ai, const Conversation& chat)
 {
 	const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
 	const Profile* active = ai.Active();
@@ -409,8 +441,6 @@ void EmberContextPanel::DrawPopup(ModuleAI& ai, const Conversation& chat)
 	const bool estimated = chat.context && !chat.context->exact;
 	const std::string prefix = estimated ? "~" : "";
 
-	ImGui::TextUnformatted("Context");
-	ImGui::Spacing();
 	if (window)
 	{
 		ImGui::Text("%s%.0f%% used", prefix.c_str(), 100. * used / window);
@@ -449,13 +479,6 @@ void EmberContextPanel::DrawPopup(ModuleAI& ai, const Conversation& chat)
 		DrawThreshold(ai);
 		ImGui::Spacing();
 		DrawBreakdown(*chat.context, window, reserve, remaining - reserve, reserveColor);
-		ImGui::Separator();
-		std::string note = "Category sizes are estimates. ";
-		if (estimated)
-		{
-			note += "The provider did not report usage, so the total is an estimate too. ";
-		}
-		DrawNote(note + "Updated " + Age(chat.context->measured) + ". Refreshes after each model request.");
 	}
 	else
 	{
@@ -463,7 +486,6 @@ void EmberContextPanel::DrawPopup(ModuleAI& ai, const Conversation& chat)
 		ImGui::Separator();
 		DrawNote(chat.lastContext ? "Send a message to see the breakdown." : "Send a message to see context usage.");
 	}
-	DrawCost(chat);
 }
 
 void EmberContextPanel::DrawThreshold(ModuleAI& ai)

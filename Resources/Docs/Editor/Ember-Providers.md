@@ -113,7 +113,11 @@ The same page shows the tokens and estimated cost of the open project, including
 
 ## Image generation
 
-1. Under **Configuration > Ember > Image Generation**, choose an OpenAI API key profile or a compatible local server and enter the ID of an image model. For ComfyUI, turn on **ComfyUI checkpoint workflow** and enter the file name of the checkpoint.
+With **Automatic (Ember)**, Ember and image workers use the active profile and model. Ember checks the model catalog for image output, an image generation tool or a dedicated Images API. A model that can read images may still be unable to create them.
+
+If the catalog omits capabilities, Ember marks support as unconfirmed. On a connection that can explicitly request an image, Ember tries once when you ask. Charges may apply even if the provider returns no image. Ember never switches profiles or retries with a different service. ChatGPT and Claude Code sign-in connections cannot generate images in Ember.
+
+1. Under **Configuration > Ember > Image Generation**, leave **Automatic (Ember)** selected or choose a separate profile. A separate profile takes priority. For a compatible Images API, enter the image model ID. For ComfyUI, turn on **ComfyUI checkpoint workflow** and enter the checkpoint file name.
 2. Set size, quality, count and transparency, and choose **Save image settings**.
 3. In the chat, use **+ > Generate images** or ask for an image. Attached images serve as references. ComfyUI accepts one.
 

@@ -1,5 +1,7 @@
 #include "Application.h"
 #include "EmberChat.h"
+#include "EmberMedia.h"
+#include "EmberProtocol.h"
 #include "EmberScriptedModel.h"
 #include "GameConfig.h"
 #include "imgui.h"
@@ -13,6 +15,116 @@ namespace
 	void Require(bool value, const char* message)
 	{
 		if (!value) throw std::runtime_error(message);
+	}
+
+	void CheckImageGeneration()
+	{
+		Profile active;
+		active.id = "lead";
+		active.model = "new-model-without-catalog-details";
+		ImageOptions defaults;
+		Require(!ResolveImageOptions(defaults, &active).empty(), "Automatic generation enabled without an API key");
+		active.hasKey = true;
+		defaults.count = 2;
+		defaults.quality = "high";
+		defaults.transparent = true;
+		auto selected = defaults;
+		Require(ResolveImageOptions(selected, &active).empty() && selected.native == ImageRoute::Responses && selected.profile == active.id &&
+			selected.model == active.model && defaults.profile.empty(), "Automatic images did not use Ember's active API model");
+		ImageOptions custom;
+		custom.profile = "local";
+		custom.model = "art.safetensors";
+		custom.comfy = true;
+		Require(ResolveImageOptions(custom, &active).empty() && !custom.Automatic() && custom.profile == "local" &&
+			custom.comfy && custom.model == "art.safetensors", "Automatic images replaced an explicit provider");
+		custom.model.clear();
+		Require(ResolveImageOptions(custom, &active).empty() && !custom.Automatic() && custom.model.empty(),
+			"Incomplete image setup silently changed providers");
+		active.provider = Provider::ChatGPT;
+		Require(!ResolveImageOptions(defaults, &active).empty() && defaults.profile.empty(),
+			"ChatGPT sign-in enabled a paid image tool");
+		active.provider = Provider::LMStudio;
+		active.hasKey = false;
+		auto catalog = std::make_shared<Models>();
+		ReadModels(active.provider, R"json({"data":[
+			{"id":"studio-vision","input_modalities":["image"],"output_modalities":["text"]},
+			{"id":"studio-input","modalities":{"input":["text","image"]}},
+			{"id":"studio-unknown"},
+			{"id":"studio-disabled-tool","supported_tools":[{"type":"image_generation","supported":false}]},
+			{"id":"studio-tools","supported_tools":[{"type":"image_generation"}]},
+			{"id":"studio-images","supported_endpoints":["/v1/images/generations"]},
+			{"id":"studio-art","modalities":{"output":["image","text"]}},
+			{"id":"studio-denied","capabilities":{"image_generation":{"supported":false}}}
+		]})json", *catalog);
+		active.models = catalog;
+		active.model = "studio-vision";
+		Require(!ResolveImageOptions(defaults, &active).empty(), "Image input enabled generation on a text-only model");
+		active.model = "studio-denied";
+		Require(!ResolveImageOptions(defaults, &active).empty(), "Disabled image generation was ignored");
+		active.model = "studio-input";
+		Require(active.ImageGeneration() == ImageRoute::Unsupported, "Image input alone enabled generation");
+		active.model = "studio-disabled-tool";
+		Require(active.ImageGeneration() == ImageRoute::Unsupported, "An explicitly disabled image tool was used");
+		active.model = "studio-unknown";
+		Require(active.GetModelInfo().imageRoute == ImageRoute::Unknown && active.ImageGeneration() == ImageRoute::Chat,
+			"A sparse catalog claimed verified support or blocked an image-specific request");
+		active.model = "studio-tools";
+		Require(active.ImageGeneration() == ImageRoute::Responses, "A hosted image tool required a specific provider");
+		active.model = "studio-images";
+		Require(active.ImageGeneration() == ImageRoute::Images, "The model's dedicated image endpoint was ignored");
+		active.model = "studio-art";
+		auto chatOptions = defaults;
+		Require(ResolveImageOptions(chatOptions, &active).empty() && chatOptions.native == ImageRoute::Chat &&
+			chatOptions.model == active.model, "An unfamiliar local image model did not resolve");
+
+		Request request;
+		request.input = "Make two icons";
+		request.instructions = "Private chat instructions";
+		request.image = selected;
+		const auto png = Picture{1, 1, {255, 0, 0, 255}}.Png();
+		request.attachments.push_back({"icon.png", "image/png", png});
+		const auto body = NativeImageRequest(request);
+		const auto& tool = body.at("tools").at(0);
+		const auto& content = body.at("input").at(0).at("content");
+		Require(body.at("model") == selected.model && body.at("store") == false && body.at("max_tool_calls") == 2 &&
+			body.at("tool_choice").at("type") == "image_generation" && tool.at("type") == "image_generation" &&
+			tool.at("quality") == "high" && tool.at("background") == "transparent" && tool.at("size") == defaults.size &&
+			content.at(0).at("text") == request.input && content.at(1).at("image_url") == "data:image/png;base64," + Base64(png) &&
+			!body.dump().contains(request.instructions), "Unexpected native image request");
+
+		const Json completed = {{"type", "image_generation_call"}, {"status", "completed"}, {"result", Base64(png)}};
+		const Json failed = {{"type", "image_generation_call"}, {"status", "failed"}, {"result", nullptr}};
+		Result result;
+		ReadNativeImages({{"output", Json::array({failed, completed, completed})},
+			{"usage", {{"input_tokens", 4}, {"output_tokens", 12}, {"total_tokens", 16}}}}, result);
+		Require(result.usage.input == 4 && result.usage.output == 12 && result.usage.reportedTotal == 16,
+			"Native image token usage was lost");
+		Require(result.files.size() == 2 && result.files.front().bytes == png && result.files.back().name == "Image 2.png",
+			"Native image results did not produce the expected Vault files");
+		request.image = chatOptions;
+		const auto chatBody = NativeImageRequest(request);
+		const auto& parts = chatBody.at("messages").at(0).at("content");
+		Require(chatBody.at("modalities") == Json::array({"image"}) && parts.at(1).at("image_url").at("url") ==
+			"data:image/png;base64," + Base64(png) && !chatBody.dump().contains(request.instructions),
+			"Multimodal request lost its reference or sent unrelated history");
+		Result messages;
+		const Json block = {{"type", "image"}, {"source", {{"type", "base64"}, {"data", Base64(png)}}}};
+		ReadNativeImages({{"content", Json::array({block})}}, messages);
+		Require(messages.files.size() == 1 && messages.files.front().bytes == png, "Image content block was lost");
+		Require(GenerationPath(Provider::OpenCode, OpenCodeRoute::Go, ImageRoute::Chat) == "/inference/go/openai/v1/chat/completions" &&
+			GenerationPath(Provider::OpenCode, OpenCodeRoute::Go, ImageRoute::Images, true) == "/inference/go/openai/v1/images/edits",
+			"Image generation bypassed the selected billing route");
+		Result empty;
+		bool rejected = false;
+		try
+		{
+			ReadNativeImages({{"output", Json::array({failed})}}, empty);
+		}
+		catch (const std::runtime_error&)
+		{
+			rejected = true;
+		}
+		Require(rejected && empty.files.empty(), "Failed image response appeared successful");
 	}
 
 	Json Command(const std::string& action, const Json& args)
@@ -72,6 +184,7 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		~FrameRate() { ImGui::GetIO().Framerate = previous; }
 	} rate;
 	ImGui::GetIO().Framerate = 60;
+	CheckImageGeneration();
 	const auto project = fs::current_path() / "TeamSession";
 	fs::create_directories(project);
 	const std::string file = "Assets/TeamFixture.cs";
@@ -98,9 +211,25 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		}
 		return ScriptedModel::Say("Implemented the script.");
 	});
+	const auto icon = Picture{1, 1, {0, 0, 255, 255}}.Png();
+	std::atomic<int> imageRequests = 0;
+	int artistCalls = 0;
 	ScriptedModel lead([&](const Json& posted)
 	{
 		const auto text = posted.at("messages").dump();
+		if (posted.contains("modalities") && posted.at("modalities") == Json::array({"image"}) && posted.at("model") == "lead")
+		{
+			++imageRequests;
+			const Json image = {{"type", "image_url"}, {"image_url", {{"url", "data:image/png;base64," + Base64(icon)}}}};
+			return Json{{"role", "assistant"}, {"images", Json::array({image})}};
+		}
+		if (text.contains("Assign artwork"))
+		{
+			if (++artistCalls == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team"}}});
+			if (artistCalls == 2) return Batch({Command("spawn_agent", {{"role", "developer"}, {"task", "Draw one icon"}, {"image", true}}),
+				Command("wait_team", Json::object())});
+			return ScriptedModel::Say("Reviewed the artwork.");
+		}
 		if (text.contains("Check shared allowance"))
 		{
 			if (text.contains("You are Spark")) return ScriptedModel::Say("Resumed within the new allowance.");
@@ -178,10 +307,17 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	auto& other = *team->Find("Cinder");
 	if (other.status != "Done") fprintf(stderr, "Cinder %s: %s\n", other.status.c_str(), other.report.c_str());
 	Require(other.changes.empty() && other.report.contains("Respected"), "Conflicting developer changed the script");
+	const auto beforeSave = chat.Current().TeamTimes();
+	Require(beforeSave[size_t(Activity::Program)] && beforeSave[size_t(Activity::Construct)] &&
+		beforeSave[size_t(Activity::Approval)], "Missing developer, lead or approval time");
 	Require(chat.SaveVault(), "Could not persist workers");
 	{
 		ChatSession restored(ai);
 		restored.OpenVault(project);
+		const auto saved = restored.Current().TeamTimes();
+		Require(saved[size_t(Activity::Program)] == beforeSave[size_t(Activity::Program)] &&
+			saved[size_t(Activity::Approval)] >= beforeSave[size_t(Activity::Approval)] &&
+			saved == restored.Current().TeamTimes(), "Restored activity timers changed or lost values");
 		auto* snapshot = restored.ActiveTeam();
 		Require(snapshot && snapshot->workers.size() == 3 && snapshot->Find("Spark")->status == "Paused" &&
 			!snapshot->Find("Spark")->chat.Busy() && restored.Current().task && restored.Current().task->state == Checklist::Paused &&
@@ -195,7 +331,12 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	Require(turn.archived && turn.archived->requests == turn.requests && turn.requests > 6 &&
 		turn.usage.Total() == 1100ULL * turn.requests, "Worker requests or tokens counted incorrectly");
 	Require(editor.authoredScene().contains("TeamTestUI") && editor.authoredScene().contains("TeamTestRoot"), "Lead scene or UI edit missing");
+	const auto completed = chat.Current().TeamTimes();
+	Require(completed[size_t(Activity::Save)] && completed[size_t(Activity::ReadCode)] &&
+		completed[size_t(Activity::Wait)], "Completed team lost saved code, review or waiting time");
 	Require(chat.ArchiveConversation(), "Could not archive team");
+	Require(chat.Current().TeamTimes() == ActivityTimes{}, "New conversation inherited old activity time");
+	puts("PASS shared activity time, persisted timers and fresh conversation reset");
 	const auto archive = chat.vault.ReadArchive(chat.vault.Archives().front());
 	Require(Vault::Transcript(archive, false).contains("Verified the fixture") &&
 		Vault::Transcript(archive, true).contains("Ready for review"), "Team archive omitted messages");
@@ -212,7 +353,9 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	chat.Stop();
 	Require(chat.Current().task && chat.Current().task->state == Checklist::Paused &&
 		team->Find("Spark")->status == "Paused", "Stop did not pause the team");
+	const auto paused = chat.Current().TeamTimes();
 	Require(chat.ControlWorker("Spark", "cancel"), "Could not cancel paused worker");
+	Require(paused == chat.Current().TeamTimes(), "Paused task kept counting time");
 	const auto calls = researcherCalls.load();
 	chat.Resume();
 	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
@@ -236,4 +379,63 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	Require(team->closed && team->Find("Spark")->requests == 1 && team->Find("Spark")->status == "Done" &&
 		team->Find("Spark")->report.contains("Resumed"), "Budget pause did not preserve the assignment");
 	puts("PASS shared budget, reserved lead request and resuming queued work");
+
+	Require(chat.ArchiveConversation(), "Could not archive the limited task");
+	auto catalog = std::make_shared<Models>();
+	ReadModels(ai.Active()->provider, R"({"data":[{"id":"lead","output_modalities":["image","text"]}]})", *catalog);
+	ai.RememberModels(*ai.Active(), catalog);
+	{
+		ModuleAI loaded(&app, project / "TestPreferences");
+		loaded.Init();
+		Require(loaded.Active() && loaded.Active()->GetModelInfo().imageRoute == ImageRoute::Chat,
+			"Discovered image capability did not survive reloading the active model");
+	}
+	policy.overrides["generate_image"] = {Policy::Automatic, true};
+	Require(ai.SetApprovals(policy).empty(), "Could not enable fixture image generation");
+	chat.Current().draft = "/image Draw a blue icon";
+	Require(chat.Send(), "Could not start automatic image generation");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	Require(imageRequests == 1 && chat.Current().turns.back().generated.size() == 1 &&
+		chat.Current().turns.back().usage.Total() == 1100, "Automatic chat image was not delivered and accounted for");
+	Require(chat.ArchiveConversation(), "Could not archive image request");
+	chat.Current().draft = "/delegate Assign artwork";
+	Require(chat.Send(), "Could not start delegated image generation");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	team = chat.ActiveTeam();
+	Require(team && team->closed && imageRequests == 2 && team->workers.size() == 1 && team->workers.front()->status == "Done" &&
+		!team->workers.front()->chat.turns.back().generated.empty(), "Worker did not use Ember's active image model");
+	Require(chat.ArchiveConversation(), "Could not archive the artist");
+	puts("PASS automatic local model discovery, persistence and image generation for Ember and workers");
+
+	policy.overrides["generate_image"] = {Policy::Ask, true};
+	Require(ai.SetApprovals(policy).empty(), "Could not set image approval");
+	chat.Current().draft = "/image Draw a yellow icon";
+	Require(chat.Send(), "Could not start image approval");
+	Pump(ai, chat, [&] { return chat.Current().Waiting() || !chat.Current().Busy(); });
+	Require(chat.Current().Waiting() && imageRequests == 2, "Native images bypassed approval");
+	catalog = std::make_shared<Models>();
+	ReadModels(ai.Active()->provider, R"({"data":[{"id":"lead","output_modalities":["text"]}]})", *catalog);
+	ai.RememberModels(*ai.Active(), catalog);
+	chat.Approve(true);
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	Require(imageRequests == 2 && chat.Current().turns.back().requests == 0 &&
+		chat.Current().turns.back().error.contains("connection changed"), "A changed image route reused stale approval");
+	Require(chat.ArchiveConversation(), "Could not archive the changed connection");
+	chat.Current().draft = "/image Draw a red icon";
+	Require(chat.Send() && chat.Current().turns.back().error.contains("Image Generation") &&
+		chat.Current().turns.back().requests == 0 && !chat.Current().job,
+		"Unsupported automatic image request reached a provider");
+	ImageOptions custom;
+	custom.profile = coder.id;
+	custom.model = "icon-model";
+	Require(ai.SetImages(custom).empty() && chat.Send(true),
+		"Could not retry with an explicit image profile");
+	Pump(ai, chat, [&] { return chat.Current().Waiting() || !chat.Current().Busy(); });
+	const auto& imageTurn = chat.Current().turns.back();
+	Require(chat.Current().Waiting() && imageTurn.requests == 0 && imageTurn.plan.steps.size() == 1 &&
+		imageTurn.plan.steps.front().args.at("server") == coder.endpoint &&
+		imageTurn.plan.steps.front().args.at("workflow") == "Images API" && imageTurn.modelName == custom.model,
+		"Image retry skipped approval or changed providers");
+	chat.Approve(false);
+	puts("PASS automatic image routing, native image requests and results, explicit provider retry and approval");
 }

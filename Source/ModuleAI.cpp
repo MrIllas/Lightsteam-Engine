@@ -117,6 +117,7 @@ namespace Ember
 		activity.lastUpdate = RequestActivity::Clock::now();
 		if (phase != activity.phase)
 		{
+			timer.Start(PhaseActivity(phase, Activity::Wait));
 			activity.phase = phase;
 			activity.started = activity.lastUpdate;
 		}
@@ -126,6 +127,12 @@ namespace Ember
 	{
 		std::lock_guard lock(mutex);
 		return activity;
+	}
+
+	ActivityTimes Operation::Times() const
+	{
+		std::lock_guard lock(mutex);
+		return timer.Read();
 	}
 
 	std::string Operation::TakeText()
@@ -331,6 +338,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key, &prices = catalog]() mutable
 		{
 			auto start = std::chrono::steady_clock::now();
+			{
+				std::lock_guard lock(job->mutex);
+				job->timer.Start(Activity::Wait);
+			}
 			auto elapsed = [start]
 			{
 				return int(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -362,7 +373,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				{
 					out.planUsage = ReadPlanUsage(p.provider, get(PlanUsagePath(p.provider)));
 				}
-				else if (p.provider == Provider::OpenCode && task != Task::Discovery && (!request || !request->image))
+				else if (p.provider == Provider::OpenCode && task != Task::Discovery)
 				{
 					progress(RequestPhase::CheckingPlan);
 					out.openCodeRoute = CheckOpenCodePlan(p.model, get, out.planUsage);
@@ -461,6 +472,8 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				out.structured = nullptr;
 			}
 			out.elapsedMs = elapsed();
+			std::lock_guard lock(job->mutex);
+			job->timer.Stop();
 			job->complete = true;
 		});
 	}

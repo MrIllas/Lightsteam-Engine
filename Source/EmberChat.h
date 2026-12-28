@@ -169,6 +169,9 @@ namespace Ember
 		std::vector<Screenshot> recentCaptures;
 		std::optional<Checklist> task;
 		TaskAccess access;
+		ActivityClock timer;
+		ActivityTimes OwnTimes() const;
+		ActivityTimes TeamTimes() const;
 		ChatCost Cost() const;
 		bool Waiting() const;
 		bool References(const std::string& id) const;
@@ -281,6 +284,7 @@ namespace Ember
 		void LabelModel(Turn& turn) const;
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
+		std::string PlanImage(Turn& turn);
 		bool PrepareRequest(Conversation& chat, Request& request);
 		void AddKnowledge(Conversation& chat, Request& request);
 		void AddOverview(const Turn& turn, Request& request);

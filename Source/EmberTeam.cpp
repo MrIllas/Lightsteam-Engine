@@ -575,15 +575,9 @@ namespace Ember
 		if (worker.image)
 		{
 			turn.image = ai.GetImages();
-			const auto& opt = *turn.image;
-			auto p = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
-			if (p == ai.Profiles().end() || opt.model.empty()) throw EditorIssue("Configure an image provider first.");
-			worker.model = turn.modelName = opt.model;
-			Step step{"generate_image", {{"server", p->endpoint}, {"model", opt.model}, {"size", opt.size}, {"count", opt.count},
-				{"quality", opt.quality}, {"transparent", opt.transparent}, {"reference_images", turn.attached.size()},
-				{"workflow", opt.comfy ? "ComfyUI" : "Images API"}}};
-			step.approval = "Send these references and prompt to the image provider? Charges may apply.";
-			turn.plan.steps.push_back(std::move(step));
+			auto issue = PlanImage(turn);
+			if (!issue.empty()) throw EditorIssue(issue);
+			worker.model = turn.modelName;
 		}
 		else if (fresh && !worker.reads.empty())
 		{

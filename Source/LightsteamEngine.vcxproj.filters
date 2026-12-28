@@ -304,6 +304,9 @@
     <ClCompile Include="EmberTeam.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
+    <ClCompile Include="EmberActivity.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberAnimation.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -616,6 +619,9 @@
     </ClInclude>
     <ClInclude Include="EmberSkillUI.h">
       <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberActivity.h">
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberAnimation.h">
       <Filter>Header\Ember\UI</Filter>

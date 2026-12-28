@@ -36,7 +36,12 @@ namespace Ember
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Profile, id, name, provider, endpoint, model, maxTokens,
 		temperature, reasoning, stream, timeout, hasKey)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageOptions, profile, model, size, quality, count, transparent, comfy)
-	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs, effortUnsupported, thinkingToggle)
+	NLOHMANN_JSON_SERIALIZE_ENUM(ImageRoute, {
+		{ImageRoute::Unknown, "unknown"}, {ImageRoute::Unsupported, "unsupported"},
+		{ImageRoute::Responses, "responses"}, {ImageRoute::Images, "images"},
+		{ImageRoute::Chat, "chat"}, {ImageRoute::Messages, "messages"}
+	})
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs, effortUnsupported, thinkingToggle, imageRoute)
 }
 
 namespace
@@ -496,8 +501,12 @@ void ModuleAI::RememberModels(const Profile& source, std::shared_ptr<const Model
 	auto it = std::ranges::find(settings.profiles, source.id, &Profile::id);
 	if (it == settings.profiles.end() || !SameConnection(*it, source)) return;
 	const auto blocked = it->rejectedEfforts;
+	const auto images = it->GetModelInfo().imageRoute;
 	it->RefreshEfforts(std::move(models));
-	if (it->rejectedEfforts != blocked) ConfigurationResult("Restore effort levels", Commit(settings));
+	if (it->rejectedEfforts != blocked || images != it->GetModelInfo().imageRoute)
+	{
+		ConfigurationResult("Save model capabilities", Commit(settings));
+	}
 }
 
 void Profile::SetEffort(const std::string& value)

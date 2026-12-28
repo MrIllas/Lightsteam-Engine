@@ -171,6 +171,27 @@ namespace Ember
 		return std::format("{}s", seconds);
 	}
 
+	ActivityTimes Conversation::OwnTimes() const
+	{
+		auto totals = timer.Read();
+		if (job) AddTimes(totals, job->Times());
+		return totals;
+	}
+
+	ActivityTimes Conversation::TeamTimes() const
+	{
+		auto totals = OwnTimes();
+		for (const auto& turn : turns)
+		{
+			if (!turn.team) continue;
+			for (const auto& member : turn.team->workers)
+			{
+				AddTimes(totals, member->chat.OwnTimes());
+			}
+		}
+		return totals;
+	}
+
 	std::string Turn::Summary() const
 	{
 		if (elapsedMs < 0) return {};
@@ -254,6 +275,7 @@ namespace Ember
 
 	void ChatSession::Cancel(Conversation& chat, const std::string& reason)
 	{
+		chat.timer.Stop();
 		if (!chat.worker) PauseTeam(false);
 		if (backgroundActor == chat.id) backgroundActor = 0;
 		if (chat.task)
@@ -273,6 +295,7 @@ namespace Ember
 				session.turns.back().AddCost(*chat.job);
 				session.partialUsage = session.task->partial = session.turns.back().partial = true;
 			}
+			chat.timer.Add(chat.job->Times());
 			chat.job->Cancel();
 		}
 		chat.job.reset();
@@ -413,6 +436,7 @@ namespace Ember
 	{
 		auto& plan = chat.turns.back().plan;
 		step.state = Step::Failed;
+		chat.timer.Stop();
 		step.decision = "Denied";
 		step.result = "Permission denied. Do not retry this operation. Continue independent work and report limitations.";
 		RecordAction(chat, step);
@@ -443,6 +467,7 @@ namespace Ember
 			Reject(chat, step);
 			return;
 		}
+		chat.timer.Stop();
 		step.remember = forTask && step.allowTask && ActionPolicy(ai, step) == Policy::Task;
 		step.decision = "Approved once";
 		step.state = Step::Approved;
@@ -502,6 +527,7 @@ namespace Ember
 		else if (step.allowTask && session.access.grants.contains(GrantKey(step))) step.decision = "Allowed by task approval";
 		else
 		{
+			chat.timer.Start(Activity::Approval);
 			step.state = Step::Waiting;
 			step.activeSince = {};
 			step.decision.clear();
@@ -678,6 +704,31 @@ namespace Ember
 		return false;
 	}
 
+	std::string ChatSession::PlanImage(Turn& turn)
+	{
+		auto& opt = *turn.image;
+		auto issue = ResolveImageOptions(opt, ai.Active());
+		if (!issue.empty()) return issue + " Choose a provider under Configuration > Ember > Image Generation.";
+
+		auto source = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
+		if (source == ai.Profiles().end() || opt.model.empty())
+		{
+			return "Choose a provider and model under Configuration > Ember > Image Generation.";
+		}
+		turn.modelName = opt.model;
+		turn.effort.clear();
+		Step step{"generate_image", {{"server", source->endpoint}, {"model", opt.model}, {"size", opt.size},
+			{"provider", ProviderName(source->provider)}, {"transparent", opt.transparent}, {"workflow", ImageWorkflow(opt)}, {"quality", opt.quality},
+			{"count", opt.count}, {"reference_images", turn.attached.size()}}};
+		step.approval = "Send the prompt and reference images to this image provider? Charges may apply.";
+		if (opt.Automatic() && source->GetModelInfo().imageRoute == ImageRoute::Unknown)
+		{
+			step.approval = "Image support is unconfirmed. Try one image request with Ember's active model? Charges may apply.";
+		}
+		turn.plan.steps.push_back(std::move(step));
+		return {};
+	}
+
 	bool ChatSession::PrepareRequest(Conversation& chat, Request& request)
 	{
 		auto& turn = chat.turns.back();
@@ -756,9 +807,16 @@ namespace Ember
 		if (turn.image)
 		{
 			auto source = std::ranges::find(ai.Profiles(), turn.image->profile, &Profile::id);
-			if (source == ai.Profiles().end() || source->endpoint != turn.plan.steps.front().args.at("server").get<std::string>())
+			const auto& destination = turn.plan.steps.front().args;
+			if (source == ai.Profiles().end() || destination.at("server").get_ref<const std::string&>() != source->endpoint ||
+				destination.at("provider").get_ref<const std::string&>() != ProviderName(source->provider))
 			{
 				throw std::runtime_error("The image server changed. Review the new destination before retrying.");
+			}
+			if (turn.image->Automatic() && (&*source != ai.Active() || source->model != turn.image->model ||
+				source->ImageGeneration() != turn.image->native))
+			{
+				throw std::runtime_error("Ember's image connection changed. Retry to review the new destination.");
 			}
 		}
 		auto ids = turn.requests == 0 || turn.image ? turn.attached : turn.requested;
@@ -1004,12 +1062,14 @@ namespace Ember
 			if (AwaitingApproval(step)) return;
 			step.state = Step::Pending;
 		}
+		chat.timer.Start(ActionActivity(step.action));
 		const bool internal = TeamCommand(step.action) || step.action == "skill_file" || step.action == "load_skill";
 		const bool wasQueued = std::exchange(turn.queuedForEditor, false);
 		try
 		{
 			if (!internal && (!TeamReady(chat, step) || (editor.ready && !editor.ready(step)) || (editor.prepare && !editor.prepare(chat.id, step))))
 			{
+				chat.timer.Start(Activity::Wait);
 				turn.queuedForEditor = true;
 				if (!wasQueued) step.activeSince = std::chrono::steady_clock::now();
 				return;
@@ -1031,6 +1091,7 @@ namespace Ember
 			if (step.action == "window" && !step.userWindow) throw EditorIssue("Window changes require a direct request.");
 			if (turn.image)
 			{
+				chat.timer.Stop();
 				SendRequest(chat);
 				return;
 			}
@@ -1111,6 +1172,7 @@ namespace Ember
 				else step.result = EditorOutput(result.dump(-1, ' ', false, Json::error_handler_t::replace), ai.GetHarness().resultBytes);
 			}
 			if (plan.next + 1 == plan.steps.size() && !turn.screenshots.empty()) FinishCaptures(chat);
+			chat.timer.Stop();
 			step.state = Step::Done;
 			TrackChange(chat, step);
 			RecordAction(chat, step);
@@ -1120,6 +1182,7 @@ namespace Ember
 		}
 		catch (const std::exception& e)
 		{
+			chat.timer.Stop();
 			if (backgroundActor == chat.id) backgroundActor = 0;
 			step.state = Step::Failed;
 			std::vector<Step>().swap(step.operations);
@@ -1254,6 +1317,7 @@ namespace Ember
 		if (chat.job->Done())
 		{
 			const auto job = std::move(chat.job);
+			chat.timer.Add(job->Times());
 			const auto& result = job->GetResult();
 			auto source = job->TakeRequest();
 			turn.messages.assistant = result.text;
@@ -1324,6 +1388,10 @@ namespace Ember
 			{
 				if (result.httpStatus < 200 || result.httpStatus >= 300 || turn.error.starts_with(requestTimeout)) turn.providerError = turn.error;
 				if (turn.error.starts_with(requestTimeout)) turn.error = requestTimeout;
+				else if (turn.error != cancelled && source.image && source.image->Automatic())
+				{
+					turn.error = "Ember could not generate an image with this model. See Console for details or choose a provider under Configuration > Ember > Image Generation.";
+				}
 				else if (turn.error != cancelled) turn.error = generationFailed;
 				if (chat.task) chat.task->SetState(Checklist::Paused, turn.error);
 				if (vault.Enabled()) SaveVault();
@@ -1742,7 +1810,8 @@ namespace Ember
 			auto selectedObject = turn.selectedObject;
 			auto attached = std::move(turn.attached);
 			auto image = turn.image;
-			if (image && (image->profile.empty() || image->model.empty())) image = ai.GetImages();
+			if (image && image->Automatic() && !ai.GetImages().Automatic()) image = ai.GetImages();
+			else if (image && !image->Automatic() && (image->profile.empty() || image->model.empty())) image = ai.GetImages();
 			auto generated = std::move(turn.generated);
 			auto toolGroups = std::move(turn.toolGroups);
 			const bool autoTesting = turn.plan.autoTesting;
@@ -1810,19 +1879,12 @@ namespace Ember
 		}
 		if (currentTurn.image)
 		{
-			const auto& opt = *currentTurn.image;
-			auto p = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
-			if (p == ai.Profiles().end() || opt.model.empty())
+			currentTurn.error = PlanImage(currentTurn);
+			if (!currentTurn.error.empty())
 			{
-				currentTurn.error = "Choose a provider and model under Configuration > Ember > Image Generation.";
 				if (vault.Enabled()) SaveVault();
 				return true;
 			}
-			currentTurn.modelName = opt.model;
-			currentTurn.effort.clear();
-			Step step{"generate_image", {{"server", p->endpoint}, {"model", opt.model}, {"size", opt.size}, {"transparent", opt.transparent}, {"workflow", opt.comfy ? "ComfyUI" : "Images API"}, {"quality", opt.quality}, {"count", opt.count}, {"reference_images", currentTurn.attached.size()}}};
-			step.approval = "Send the prompt and reference images to this image provider? Charges may apply.";
-			currentTurn.plan.steps.push_back(std::move(step));
 		}
 		if (!currentTurn.image)
 		{

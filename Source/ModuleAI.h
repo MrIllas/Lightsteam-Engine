@@ -1,6 +1,7 @@
 #pragma once
 #include "Module.h"
 #include "Ember.h"
+#include "EmberActivity.h"
 #include "EmberSkills.h"
 #include "EmberCapacity.h"
 #include "EmberWindows.h"
@@ -47,6 +48,7 @@ namespace Ember
 		bool Done() const { return complete.load(); }
 		std::string TakeText();
 		RequestActivity GetActivity() const;
+		ActivityTimes Times() const;
 		const Result& GetResult() const; // Read after done().
 		bool Charged() const { return remote; } // Sent to a paid provider, so it can cost money.
 
@@ -58,6 +60,7 @@ namespace Ember
 		void SetPhase(RequestPhase phase);
 		mutable std::mutex mutex;
 		RequestActivity activity;
+		ActivityClock timer;
 		std::string pending;
 		Result response;
 		Request original;
