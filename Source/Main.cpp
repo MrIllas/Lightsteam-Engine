@@ -155,7 +155,7 @@ static int RunEngine(int argc, char** argv)
 			}
 			GameFiles::Write(fixture / "Assets/Rendering/LinearSky.hdr", sky);
 		}
-		if (vaultTest)
+		if (vaultTest || teamTest)
 		{
 			auto root = fixture / ".lightsteam/TestVault";
 			GameFiles::Write(root / "Sounds/Bird.wav", AudioTestSignal());

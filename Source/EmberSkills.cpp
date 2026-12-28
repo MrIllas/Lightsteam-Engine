@@ -196,26 +196,23 @@ namespace Ember
 		return item;
 	}
 
-	namespace
+	// Editing a saved connection can change its account or billing mode without changing the ID.
+	std::string ModelSelection(const Profile& value)
 	{
-		// Editing a saved connection can change its account or billing mode without changing the ID.
-		std::string WorkerSelection(const Profile& value)
-		{
-			return Digest(Json::array({value.id, ProviderName(value.provider), value.model, value.endpoint, value.chatGPTAccount}).dump());
-		}
+		return Digest(Json::array({value.id, ProviderName(value.provider), value.model, value.endpoint, value.chatGPTAccount}).dump());
 	}
 
 	void WorkerRoleSettings::Select(const Profile* value)
 	{
 		profile = value ? value->id : "";
-		selection = value ? WorkerSelection(*value) : "";
+		selection = value ? ModelSelection(*value) : "";
 		effort.clear();
 	}
 
 	bool WorkerRoleSettings::Matches(const Profile& value) const
 	{
 		if (profile.empty()) return selection.empty();
-		return profile == value.id && selection == WorkerSelection(value);
+		return profile == value.id && selection == ModelSelection(value);
 	}
 
 	const WorkerRoleSettings* Skills::Role(std::string_view role) const

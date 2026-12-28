@@ -151,6 +151,7 @@ namespace Ember
 	struct TaskAccess
 	{
 		std::set<std::string> grants, denied, generated;
+		std::set<std::string> vaultRecipients;
 		std::map<std::string, std::string> drafts;
 		std::set<std::string> objects, components, scripts;
 		std::string scene;
@@ -316,6 +317,8 @@ namespace Ember
 		void FollowScene();
 		void Advance(Conversation& chat);
 		bool AwaitingApproval(const Step& step) const;
+		void UpdateVaultAccess(std::string_view prompt);
+		Policy ActionPolicy(const Step& step) const;
 		bool Authorize(Conversation& chat, Step& step);
 		void Reject(Conversation& chat, Step& step);
 		void InstructionsFor(Request& request, Turn& turn, bool child);

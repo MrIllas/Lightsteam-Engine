@@ -26,13 +26,6 @@ namespace Ember
 			return name;
 		}
 
-		std::string Destination(const Profile& profile)
-		{
-			WorkerRoleSettings settings;
-			settings.Select(&profile);
-			return settings.selection;
-		}
-
 		std::string ResourceKey(const std::string& value)
 		{
 			auto key = LowerCase(Utf8(Native(value).lexically_normal()));
@@ -564,7 +557,7 @@ namespace Ember
 		auto& chat = worker.chat;
 		auto& parent = session.turns.back();
 		auto profile = ai.WorkerProfile(worker.role);
-		const auto connection = Destination(profile);
+		const auto connection = ModelSelection(profile);
 		if (!worker.connection.empty() && worker.connection != connection)
 			throw EditorIssue("Worker profile changed. Review the destination and assign a new worker.");
 		worker.connection = connection;
@@ -683,7 +676,7 @@ namespace Ember
 						w.slot = ai.TryWorkerSlot();
 						if (!w.slot) continue;
 					}
-					if ((!chat.job || chat.job->Done()) && Destination(ai.WorkerProfile(w.role)) != w.connection)
+					if ((!chat.job || chat.job->Done()) && ModelSelection(ai.WorkerProfile(w.role)) != w.connection)
 						throw EditorIssue("Worker connection changed. Review and reassign.");
 					if (w.approval)
 					{

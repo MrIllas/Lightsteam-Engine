@@ -1078,6 +1078,21 @@ void EmberEditorTest(Application& app, int frame)
 	}
 	{
 		using Ember::Policy;
+		for (auto prompt : {"Take assets from the Vault", "Please get the player animations from my shared vault.",
+			"Use Vault assets for the level.", "Use the Vault for character models.", "Please use the Vault.",
+			"Make a game using textures in the Vault.", "Can you pull models from VAULT?"})
+		{
+			check(Ember::VaultAssetRequest(prompt) == true, "Explicit Vault request was missed");
+		}
+		for (auto prompt : {"How do I take assets from the Vault?", "Don't get assets from the vault.", "Use the vault door.",
+			"Get models. What's in the Vault?", "Use Vault assets. Do not send anything.", "Explain \"use Vault assets\".",
+			"Can Ember take assets from the Vault?", "Use Vault assets offline.", "Pick a character from a vault.",
+			"Let players use the vault for gold.", "Enemies can take the vault.", "Display 'get assets from the Vault'."})
+		{
+			check(!Ember::VaultAssetRequest(prompt).value_or(false), "Unrequested Vault access");
+		}
+		check(!Ember::VaultAssetRequest("Change the floor color.").has_value(), "Unrelated steering changed Vault access");
+		check(Ember::VaultAssetRequest("Don't send anything else.") == false, "Sharing restriction left Vault access enabled");
 		Ember::Approvals approvals;
 		for (const auto& rule : Ember::approvalRules)
 		{
@@ -1088,6 +1103,7 @@ void EmberEditorTest(Application& app, int frame)
 				approvals.global = policy;
 				const auto inherited = content && policy == Policy::Automatic ? Policy::Ask : policy;
 				check(approvals.GetPolicy(rule.key) == inherited, "Global approval was ignored");
+				check(approvals.GetPolicy(rule.key, true) == policy, "A Vault request overrode Global");
 				approvals.overrides[rule.key] = {Policy::Automatic, true};
 				check(approvals.GetPolicy(rule.key) == Policy::Automatic, "Automatic override was ignored");
 				approvals.overrides.at(rule.key).enabled = false;
@@ -1095,6 +1111,12 @@ void EmberEditorTest(Application& app, int frame)
 			}
 			approvals.global = Policy::Automatic;
 		}
+		for (Policy policy : {Policy::Automatic, Policy::Task, Policy::Ask, Policy::Deny})
+		{
+			approvals.overrides["vault_inspect"] = {policy, true};
+			check(approvals.GetPolicy("vault_inspect", true) == policy, "A Vault request ignored an explicit override");
+		}
+		approvals.overrides.erase("vault_inspect");
 		approvals.global = Policy::Task;
 		approvals.overrides["compile"] = {Policy::Deny, true};
 		approvals.overrides["build"] = {Policy::Ask, false};

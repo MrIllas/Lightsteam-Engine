@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "ModuleEditor.h"
 #include "EmberChat.h"
 #include "EmberMedia.h"
 #include "EmberProtocol.h"
@@ -278,6 +279,69 @@ namespace
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(2));
 		}
+	}
+
+	void CheckVaultAccess(ModuleAI& ai, const Executor& editor, Permissions permissions)
+	{
+		int calls = 0, workerCalls = 0, inspections = 0;
+		ScriptedModel model([&](const Json& posted)
+		{
+			const auto text = posted.at("messages").dump();
+			const bool worker = text.contains("You are Spark");
+			auto& count = worker ? workerCalls : calls;
+			if (++count == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"assets", "team"}}});
+			if (count == 2)
+			{
+				if (!worker && text.contains("Delegate this"))
+				{
+					return Batch({Command("spawn_agent", {{"role", "developer"}, {"task", "Take assets from the Vault."}}),
+						Command("wait_team", Json::object())});
+				}
+				return Batch({Command("vault_inspect", {{"source", text.contains("Read notes") ? "Notes.txt" : "Cube.fbx"}})});
+			}
+			return ScriptedModel::Say("Done.");
+		});
+		LocalProfile(ai, model, "vault-lead", true);
+		const auto developer = LocalProfile(ai, model, "vault-worker", false);
+		ai.skills.developer.Select(&developer);
+		Require(ai.SetPermissions(permissions).empty() && ai.SetApprovals({}).empty() && ai.Enable(true).empty(), "Vault setup failed");
+
+		auto check = [&](ChatSession& chat, const char* prompt, bool expectPrompt)
+		{
+			calls = workerCalls = inspections = 0;
+			chat.editor = editor;
+			chat.editor.inspectVault = [&](Request& request, const Profile& profile, const std::string& path, const std::string& version)
+			{
+				editor.inspectVault(request, profile, path, version);
+				++inspections;
+			};
+			chat.Current().draft = prompt;
+			Require(chat.Send(), "Could not start the Vault task");
+			auto waiting = [&]
+			{
+				auto* team = chat.ActiveTeam();
+				return chat.Current().Waiting() || (team && team->Find("Spark") && team->Find("Spark")->chat.Waiting());
+			};
+			Pump(ai, chat, [&] { return waiting() || !chat.Current().Busy(); });
+			Require(waiting() == expectPrompt && inspections == (expectPrompt ? 0 : 1), prompt);
+			if (waiting()) chat.Stop();
+		};
+		ChatSession lead(ai);
+		check(lead, "Take assets from the Vault.", false);
+		check(lead, "Set up a new level.", true);
+		ChatSession worker(ai);
+		check(worker, "Delegate this. Use models from the shared Vault.", false);
+		Require(workerCalls >= 3, "The delegated Vault inspection did not reach the worker");
+		ChatSession unrequested(ai);
+		check(unrequested, "Delegate this.", true);
+		ChatSession document(ai);
+		check(document, "Get assets from the Vault. Read notes.", true);
+		Approvals policy;
+		policy.overrides["vault_inspect"] = {Policy::Ask, true};
+		Require(ai.SetApprovals(policy).empty(), "Could not set the Vault override");
+		ChatSession forced(ai);
+		check(forced, "Take assets from the Vault.", true);
+		puts("PASS task-scoped Vault asset requests, delegated inspections, documents and explicit overrides");
 	}
 }
 
@@ -832,4 +896,5 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	Require(sceneSaved && team && team->closed && team->Find("Spark")->report == "Survived the save.",
 		"Saving the scene under another path stopped a worker");
 	puts("PASS workers continue after Ember saves the scene under another path");
+	CheckVaultAccess(*app.editor->ai, editor, permissions);
 }

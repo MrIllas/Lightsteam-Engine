@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace Ember
@@ -209,6 +210,47 @@ namespace Ember
 			return text;
 		}
 
+		bool RequestsVaultSource(const std::vector<std::string>& words, size_t vault)
+		{
+			constexpr std::string_view actions[] = {"get", "take", "use", "using", "grab", "pull", "pick", "choose",
+				"select", "fetch", "source", "import", "load", "bring", "add", "find"};
+			constexpr std::string_view assets[] = {"asset", "assets", "model", "models", "mesh", "meshes", "animation", "animations",
+				"character", "characters", "texture", "textures", "sprite", "sprites", "image", "images", "sound", "sounds", "music",
+				"audio", "material", "materials", "font", "fonts", "prefab", "prefabs", "clip", "clips", "props"};
+			constexpr std::string_view qualifiers[] = {"the", "my", "our", "shared", "asset"};
+			size_t start = vault;
+			while (start && std::ranges::contains(qualifiers, words[start - 1])) --start;
+			if (!start) return false;
+
+			// "Use the Vault for textures" or "Use Vault assets".
+			const auto& before = words[start - 1];
+			if (std::ranges::contains(actions, before))
+			{
+				if (vault + 1 == words.size())
+				{
+					return before == "use" && (start == 1 || words[start - 2] == "please" || words[start - 2] == "you");
+				}
+				if (words[vault + 1] != "for") return std::ranges::contains(assets, words[vault + 1]);
+				for (size_t i = vault + 2; i < words.size(); ++i)
+				{
+					if (std::ranges::contains(assets, words[i])) return true;
+				}
+				return false;
+			}
+
+			// "Take the player animations from the shared Vault".
+			if (before != "from" && before != "in" && before != "inside" &&
+				!(before == "of" && start >= 2 && words[start - 2] == "out")) return false;
+			bool asset = false;
+			for (size_t i = start - 1; i > 0 && vault - i <= 16; --i)
+			{
+				const auto& word = words[i - 1];
+				if (asset && std::ranges::contains(actions, word)) return true;
+				if (std::ranges::contains(assets, word)) asset = true;
+			}
+			return false;
+		}
+
 		enum class ApiMatch
 		{
 			Type,
@@ -297,6 +339,46 @@ namespace Ember
 			if (!hits.empty() || query.empty()) break;
 		}
 		return hits;
+	}
+
+	std::optional<bool> VaultAssetRequest(std::string_view prompt)
+	{
+		auto text = Lower(prompt);
+		if (text.contains("ask first") || text.contains("ask before") || text.contains("local only")) return false;
+		if (!text.contains("vault") && !text.contains("send") && !text.contains("upload") && !text.contains("share")) return std::nullopt;
+		if (text.contains(" '") || text.starts_with('\'') || text.contains("\xE2\x80\x9C") || text.contains("\xE2\x80\x98")) return false;
+		// Only match a sourcing instruction within one sentence of the user's message.
+		for (char& c : text)
+		{
+			if (c == '.' || c == '!' || c == '?' || c == ';') c = '\n';
+			else if (c != '\n' && c != '"' && c != '\x60' && !std::isalnum(static_cast<unsigned char>(c))) c = ' ';
+		}
+		constexpr std::string_view exclusions[] = {"not", "don", "dont", "never", "without", "avoid", "how", "why",
+			"explain", "example", "quote", "prompt", "said", "locally", "offline", "metadata", "ask", "no"};
+		std::istringstream lines(text);
+		std::string line;
+		std::optional<bool> requested;
+		while (std::getline(lines, line))
+		{
+			if (line.contains("vault") && (line.contains('"') || line.contains('\x60'))) return false;
+			std::istringstream input(line);
+			std::vector<std::string> words;
+			for (std::string word; input >> word;) words.push_back(word);
+			const bool vault = std::ranges::contains(words, "vault");
+			if (!vault && !line.contains("send") && !line.contains("upload") && !line.contains("share")) continue;
+			for (const auto& word : words)
+			{
+				if (std::ranges::contains(exclusions, word)) return false;
+			}
+			if (!vault) continue;
+			if (line.contains("can ember") || line.contains("can i ") || line.contains("should i ")) return false;
+			if (!requested.has_value()) requested = false;
+			for (size_t i = 0; i < words.size(); ++i)
+			{
+				if (words[i] == "vault" && RequestsVaultSource(words, i)) requested = true;
+			}
+		}
+		return requested;
 	}
 
 	bool RoutineSceneEdit(std::string_view prompt)

@@ -185,6 +185,7 @@
     <ClInclude Include="InspectorComponents.h" />
     <ClCompile Include="InspectorComponents.cpp" />
     <ClCompile Include="InspectorFields.cpp" />
+    <ClCompile Include="AssetPreview.cpp" />
     <ClCompile Include="InspectorAssets.cpp" />
     <ClCompile Include="MaterialEditor.cpp" />
     <ClCompile Include="AssetGrid.cpp" />
@@ -291,6 +292,7 @@
     <ClInclude Include="WindowVault.h" />
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
+    <ClInclude Include="AssetPreview.h" />
     <ClInclude Include="LibraryThumbnails.h" />
     <ClInclude Include="SceneSettings.h" />
     <ClInclude Include="SceneToolbar.h" />

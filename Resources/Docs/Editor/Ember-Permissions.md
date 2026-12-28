@@ -4,7 +4,7 @@ Two settings decide what [Ember](Ember.md) may do. **Window permissions** decide
 
 ## Action approvals
 
-Open **Configuration > Ember > Approvals**. **Global** starts at **Automatic**. Sending shared [Vault](Vault.md) content to a model defaults to **Always ask** when Global is Automatic. You can override that rule separately.
+Open **Configuration > Ember > Approvals**. **Global** starts at **Automatic**. With **Automatic**, Ember asks before sending shared [Vault](Vault.md) content to a model unless you ask to use Vault assets for the task. Set **Send Vault content to a model** to **Always ask** to review every inspection.
 
 | Policy | Effect |
 | --- | --- |
@@ -66,7 +66,9 @@ If a request needs a blocked window, the chat names it before anything runs. Cho
 
 ## Shared Vault
 
-Library access lets Ember search the shared [Vault](Vault.md) and copy supported assets to unused project paths. Search results can include relative filenames, categories, tags and paths to linked licenses. Ember can inspect a linked license with the appropriate permissions. Licenses stay in Vault when Ember imports assets. Inspecting file contents has its own approval. Code and document actions can also require Code Editor access.
+Library access lets Ember search the shared [Vault](Vault.md) and copy supported assets to unused project paths. Search results can include relative filenames, categories, tags and paths to linked licenses. Ember can inspect a linked license with the appropriate permissions. Licenses stay in Vault when Ember imports assets. Code and document actions can also require Code Editor access.
+
+For example, "Take assets from the Vault" lets Ember and its configured workers inspect game assets such as models, animations and textures for that task. Their models can receive previews and other asset content. This permission ends with the task. Simply mentioning the Vault or asking how it works leaves the inspection prompt in place. Scripts, documents and licenses still require review under the default settings.
 
 Use **Suggest Tags with Ember** in the Vault window options to start a separate batch. Check the model, destination and file list before sending. You decide which suggested tags to keep. Ember has no commands to rename, replace or delete originals.
 

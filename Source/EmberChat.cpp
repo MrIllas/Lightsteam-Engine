@@ -399,14 +399,34 @@ namespace Ember
 																																				: "path";
 			return step.args.contains(field) ? key + "\n" + step.args.at(field).dump() : key;
 		}
+	}
 
-		Policy ActionPolicy(const ModuleAI& ai, const Step& step)
+	void ChatSession::UpdateVaultAccess(std::string_view prompt)
+	{
+		// Only the user's draft can grant access. Worker assignments and model output never pass through Send.
+		const auto request = VaultAssetRequest(prompt);
+		if (!request.has_value()) return;
+		auto& recipients = session.access.vaultRecipients;
+		recipients.clear();
+		if (!*request || !ai.Active()) return;
+
+		recipients.insert(ModelSelection(*ai.Active()));
+		for (auto role : {"developer", "researcher", "reviewer"})
 		{
-			auto policy = ai.GetApprovals().GetPolicy(step.rule);
-			if (step.invalidJson) policy = std::max(policy, ai.GetApprovals().GetPolicy("invalid_json"));
-			if (!step.protection.empty()) policy = std::max(policy, ai.GetApprovals().GetPolicy(step.protection));
-			return policy;
+			if (!ai.skills.RoleEnabled(role)) continue;
+			const auto& selection = ai.skills.Role(role)->selection;
+			if (!selection.empty()) recipients.insert(selection);
 		}
+	}
+
+	Policy ChatSession::ActionPolicy(const Step& step) const
+	{
+		const auto& approvals = ai.GetApprovals();
+		const bool requestedAsset = step.vaultAsset && session.access.vaultRecipients.contains(step.destination);
+		auto policy = approvals.GetPolicy(step.rule, requestedAsset);
+		if (step.invalidJson) policy = std::max(policy, approvals.GetPolicy("invalid_json"));
+		if (!step.protection.empty()) policy = std::max(policy, approvals.GetPolicy(step.protection));
+		return policy;
 	}
 
 	void ChatSession::Reject(Conversation& chat, Step& step)
@@ -445,7 +465,7 @@ namespace Ember
 			return;
 		}
 		chat.timer.Stop();
-		step.remember = forTask && step.allowTask && ActionPolicy(ai, step) == Policy::Task;
+		step.remember = forTask && step.allowTask && ActionPolicy(step) == Policy::Task;
 		step.decision = "Approved once";
 		step.state = Step::Approved;
 	}
@@ -453,7 +473,7 @@ namespace Ember
 	bool ChatSession::AwaitingApproval(const Step& step) const
 	{
 		if (step.state != Step::Waiting || session.access.denied.contains(RefusalKey(step))) return false;
-		const auto policy = ActionPolicy(ai, step);
+		const auto policy = ActionPolicy(step);
 		return policy == Policy::Ask || (policy == Policy::Task && !session.access.grants.contains(GrantKey(step)));
 	}
 
@@ -487,7 +507,7 @@ namespace Ember
 		if (step.approval.empty() && !refused && step.protection.empty() && !step.invalidJson) return true;
 		if (step.approval.empty() && !refused) step.approval = "Review this operation before changing the project.";
 
-		const auto policy = ActionPolicy(ai, step);
+		const auto policy = ActionPolicy(step);
 		step.allowTask = policy == Policy::Task;
 		if (policy == Policy::Deny || refused)
 		{
@@ -855,7 +875,7 @@ namespace Ember
 			if (!editor.inspectVault || ai.GetApprovals().GetPolicy("vault_inspect") == Policy::Deny)
 				throw std::runtime_error("Vault inspection unavailable.");
 			auto* profile = ProfileFor(chat);
-			auto destination = profile->id + " / " + profile->endpoint + " / " + profile->model + "\n";
+			auto destination = ModelSelection(*profile) + "\n";
 			if (!version.starts_with(destination)) throw std::runtime_error("Model changed. Review Vault access again.");
 			editor.inspectVault(request, *profile, source, version.substr(destination.size()));
 		}
@@ -1061,7 +1081,7 @@ namespace Ember
 		}
 		if (step.state == Step::Waiting)
 		{
-			step.allowTask = ActionPolicy(ai, step) == Policy::Task;
+			step.allowTask = ActionPolicy(step) == Policy::Task;
 			if (AwaitingApproval(step)) return;
 			step.state = Step::Pending;
 		}
@@ -1825,6 +1845,7 @@ namespace Ember
 			auto& task = *chat.task;
 			if (!selected.empty()) task.queuedSelection = selected;
 			if (!task.queued.empty()) task.queued += "\n";
+			UpdateVaultAccess(chat.draft);
 			task.queued += std::exchange(chat.draft, {});
 			for (auto& id : chat.attached)
 			{
@@ -1905,6 +1926,7 @@ namespace Ember
 		LabelModel(chat);
 		if (editor.execute && !ai.skills.textOnly && !currentTurn.image)
 		{
+			UpdateVaultAccess(currentTurn.messages.user);
 			currentTurn.plan.required = Preflight(currentTurn.messages.user, currentTurn.plan.autoTesting);
 			if (RequiresVision(currentTurn.messages.user) && !(profile.Inputs() & Vision))
 			{

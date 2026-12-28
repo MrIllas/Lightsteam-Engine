@@ -21,6 +21,7 @@ namespace Primitives
 		{"UV Sphere", "uvSphere.fbx"}};
 	inline constexpr char folder[] = "Packages/Primitives";
 	inline constexpr char material[] = "Default.material";
+	inline constexpr char materialPreview[] = "Packages/MaterialPreview.fbx";
 
 	// The material asset for new meshes, or an empty string before packages exist.
 	std::string DefaultMaterial();

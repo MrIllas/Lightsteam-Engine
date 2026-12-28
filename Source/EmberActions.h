@@ -53,6 +53,7 @@ namespace Ember
 		std::vector<Step> operations;
 		bool checkFailed = false;
 		bool userWindow = false;
+		bool vaultAsset = false;
 		std::chrono::steady_clock::time_point activeSince;
 		size_t resultBudget = 0; // Model-facing reads only. Editor callers can request the complete hierarchy.
 		bool IsObservation() const;
@@ -106,6 +107,7 @@ namespace Ember
 	};
 
 	bool TeamCommand(std::string_view action);
+	std::optional<bool> VaultAssetRequest(std::string_view prompt);
 	bool RoutineSceneEdit(std::string_view prompt);
 	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references);
 	Permissions Preflight(std::string_view prompt, bool autoTesting = false);

@@ -11,6 +11,7 @@
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
 #include "ProjectManager.h"
+#include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "ResourceTexture.h"
@@ -412,21 +413,29 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	if (entry.item && FontPreview::Supports(entry.Path()) &&
 		thumbnails.fonts.Tile(Projects::FromUtf8(entry.Path()), pos, previewSize, view.zoom == 0)) return;
 
-	if (entry.type == FileType::Texture)
+	LibraryThumbnails::Preview image;
+	if (entry.type == FileType::Material && view.zoom > 0)
+	{
+		if (auto* material = dynamic_cast<ResourceMaterial*>(FindResource(*entry.item)))
+		{
+			image = thumbnails.Get(*material, previewSize);
+		}
+	}
+	else if (entry.type == FileType::Texture)
 	{
 		if (auto* texture = dynamic_cast<ResourceTexture*>(FindResource(*entry.item)))
 		{
-			auto image = thumbnails.Get(*texture, previewSize);
-			if (image.handle)
-			{
-				const float scale = previewSize / std::max(image.width, image.height);
-				const ImVec2 size{image.width * scale, image.height * scale};
-				const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
-				draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
-					{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, ImGui::GetColorU32(IM_COL32_WHITE), 3);
-				return;
-			}
+			image = thumbnails.Get(*texture, previewSize);
 		}
+	}
+	if (image.handle)
+	{
+		const float scale = previewSize / std::max(image.width, image.height);
+		const ImVec2 size{image.width * scale, image.height * scale};
+		const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
+		draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
+			{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, ImGui::GetColorU32(IM_COL32_WHITE), 3);
+		return;
 	}
 
 	const auto icon = ImGui::GetLabelIcon(entry.options.icon);

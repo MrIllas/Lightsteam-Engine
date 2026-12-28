@@ -1159,7 +1159,7 @@ struct EmberEditor
 				profile = worker && worker->profile ? &*worker->profile : nullptr;
 			}
 			Require(profile, "Select an Ember model to inspect Vault content.");
-			step.destination = profile->id + " / " + profile->endpoint + " / " + profile->model;
+			step.destination = ModelSelection(*profile);
 			step.reviewDetails = GetField(a, "source") + "\n" + profile->name + " / " + profile->model;
 		}
 		if (op == "build" && !result)
@@ -2152,6 +2152,13 @@ struct EmberEditor
 			if (panel.catalog.Busy() && panel.catalog.Data().files.empty()) return wait("Indexing the shared Vault.");
 			const auto& index = panel.catalog.Data();
 			Require(index.files.contains(source) || (op == "vault_inspect" && index.CanInspect(source)), "Select an asset from vault_search.");
+			if (op == "vault_inspect")
+			{
+				constexpr std::string_view categories[] = {"Models", "Animations", "Images", "Textures", "Sprites",
+					"Materials", "Audio", "Videos", "Fonts", "Prefabs"};
+				auto file = index.files.find(source);
+				step.vaultAsset = file != index.files.end() && std::ranges::contains(categories, file->second.category);
+			}
 			auto version = AssetVault::Version(panel.catalog.Path(source));
 			stamp = std::hash<std::string>{}(version);
 			if (!step.observed) step.observed = stamp;

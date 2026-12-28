@@ -847,6 +847,12 @@ void TestModelInputs(const std::string& materialId)
 
 void TestPrimitives(Application& app)
 {
+	auto* packages = FileSystemProperties::Instance()->packagesFolder;
+	auto* preview = packages->GetFile("Packages/MaterialPreview.fbx");
+	Require(packages->ReadOnly() && preview, "Missing material preview in the Packages root");
+	auto* previewModel = ResourceProperties::Instance()->Find<ResourceModel>(preview->resUuid.c_str());
+	Require(previewModel && previewModel->meshes.size() == 1, "Material preview must import as one mesh");
+
 	auto* scene = SceneProperties::Instance();
 	auto* editor = ImGui::GetCurrentContext();
 	auto* context = ImGui::CreateContext();
@@ -1012,7 +1018,12 @@ void TestPrimitives(Application& app)
 	}
 	const auto copy = Projects::Duplicate(fs::current_path(), fs::temp_directory_path() / ("Lightsteam-Copy-" + LS_UUID::Generate()), "Copy");
 	GameFiles::Write(copy / Primitives::folder / Primitives::shapes[0].file, "older copy");
+	GameFiles::Write(copy / Primitives::materialPreview, "older preview");
 	Projects::PrepareEditor(copy);
+	const auto previewMeta = std::string(Primitives::materialPreview) + ".meta";
+	Require(GameFiles::Read(copy / Primitives::materialPreview) == GameFiles::Read(Primitives::materialPreview) &&
+			GameFiles::Read(copy / previewMeta) == GameFiles::Read(previewMeta),
+		"Material preview refresh did not preserve the packaged mesh and its IDs");
 	for (const auto& file : fs::directory_iterator(Primitives::folder))
 	{
 		Require(GameFiles::Read(copy / file.path()) == GameFiles::Read(file.path()), "Package changed on duplication");

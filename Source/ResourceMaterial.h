@@ -17,6 +17,8 @@ public:
 	std::shared_ptr<Material> Get();
 	std::shared_ptr<Material> Loaded() const { return material.lock(); }
 	const std::string& Problem() const { return problem; }
+	uint64_t Revision() const { return revision; }
+	void NotifyEdited() { ++revision; }
 
 	// Write the loaded values to the asset.
 	void Store();
@@ -29,5 +31,6 @@ private:
 	void Read(Material& target) const;
 
 	std::weak_ptr<Material> material;
+	uint64_t revision = 0;
 	std::string problem;
 };

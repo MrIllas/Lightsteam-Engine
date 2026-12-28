@@ -824,11 +824,20 @@ namespace
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextWrapped("%s", rule.label);
+		const bool vaultDefault = !enabled && settings.global == Policy::Automatic && std::string_view(rule.key) == "vault_inspect";
+		if (vaultDefault)
+		{
+			ImGui::SetItemTooltip("Ember and its workers can inspect game assets when you ask to use the Vault for this task. Other content requires approval.");
+		}
 		ImGui::TableNextColumn();
 		ImGui::BeginDisabled(!enabled);
 		ImGui::SetNextItemWidth(-1);
 		Policy policy = settings.GetPolicy(rule.key);
-		if (PolicyPicker("##policy", policy))
+		if (vaultDefault)
+		{
+			if (ImGui::BeginCombo("##policy", "Ask unless requested")) ImGui::EndCombo();
+		}
+		else if (PolicyPicker("##policy", policy))
 		{
 			settings.overrides.at(rule.key).policy = policy;
 			changed = true;

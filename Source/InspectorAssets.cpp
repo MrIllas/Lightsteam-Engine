@@ -20,112 +20,32 @@
 #include "ResourceModel.h"
 #include "MeshImporter.h"
 #include "GameObject.h"
-#include "ComponentMeshRenderer.h"
-#include "SceneFormat.h"
 #include "Prefabs.h"
-#include "Primitives.h"
-#include "Renderer.h"
+#include "AssetPreview.h"
 #include "RenderTarget.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
-#include <numeric>
 #include <fstream>
 
 namespace Inspector
 {
-	// A preview never enters the game scene, camera registry, script host or
-	// physics world. Keep its GPU target separate from Scene and Game.
 	class Preview
 	{
-		std::unique_ptr<GameObject> root;
-		std::map<ComponentMeshRenderer*, std::pair<std::string, uint64_t>> meshes;
-		Camera camera;
 		RenderTarget target;
-		RenderScene scene;
-		float3 center;
-		float radius = 1, yaw = .45f, pitch = .3f, zoom = 1;
-		size_t vertices = 0, faces = 0;
+		AssetPreview::Orbit orbit;
 
 	public:
+		AssetPreview asset;
 		std::string id;
-		uint64_t revision = 0;
-		explicit Preview(Resource& source) : id(source.GetUUID())
+
+		explicit Preview(Resource& source) : asset(source), id(source.GetUUID())
 		{
-			auto* pool = ResourceProperties::Instance();
-			if (source.GetType() == RESOURCE_TYPE::MODEL || source.GetType() == RESOURCE_TYPE::PREFAB)
-			{
-				auto rows = source.GetType() == RESOURCE_TYPE::PREFAB
-								? Prefabs::Resolve(id)
-								: Json::parse(GameFiles::Load(source.GetProjectFile())).at("Model").get<Json>();
-				for (auto& row : rows)
-				{
-					auto& list = row.at("Components").get_ref<Json::array_t&>();
-					std::erase_if(list, [](const Json& c) { return c.at("Type") != TRANSFORM && c.at("Type") != MESH_RENDERER && c.at("Type") != ANIMATOR; });
-				}
-				root = SceneFormat::Instantiate(rows, false);
-			}
-			else
-			{
-				root = std::make_unique<GameObject>("Preview");
-				auto* renderer = static_cast<ComponentMeshRenderer*>(root->CreateComponent(MESH_RENDERER));
-				if (source.GetType() == RESOURCE_TYPE::MATERIAL)
-				{
-					for (auto* model : pool->GetResourcePool<ResourceModel>(RESOURCE_TYPE::MODEL))
-						if (model->GetAssetsFile() == std::string(Primitives::folder) + "/uvSphere.fbx" && !model->meshes.empty())
-							renderer->AssignMesh(model->meshes.front()->GetUUID());
-					renderer->AssignMaterial(id);
-				}
-				else
-				{
-					renderer->AssignMesh(id);
-					renderer->AssignMaterial(Primitives::DefaultMaterial());
-				}
-			}
-			if (!root) throw std::runtime_error("No preview geometry");
-			auto collect = [&](auto&& self, GameObject* node) -> void
-			{
-				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-				if (renderer && renderer->Resource())
-				{
-					auto* r = renderer->Resource();
-					meshes.emplace(renderer, std::pair{r->GetUUID(), r->serial});
-					if (r->meshRenderer)
-					{
-						vertices += r->meshRenderer->mesh.vertices.size();
-						faces += r->meshRenderer->mesh.numFaces;
-					}
-				}
-				for (auto* child : node->children)
-					self(self, child);
-			};
-			collect(collect, root.get());
-			Renderer::Collect(root.get(), scene);
-			if (!scene.items.empty())
-			{
-				auto bounds = scene.items.front().bounds;
-				for (auto& item : scene.items)
-					bounds.Enclose(item.bounds);
-				center = bounds.CenterPoint();
-				radius = (std::max)(.001f, bounds.HalfSize().Length());
-			}
-			scene.ambient = {.32f, .32f, .34f};
-			scene.lights.push_back({{0, 0, 0, 0}, {.4f, -.8f, -.45f, 0}, {.95f, .91f, .86f, 0}, {}});
-			scene.lights.push_back({{0, 0, 0, 0}, {-.7f, -.1f, .7f, 0}, {.47f, .54f, .65f, 0}, {}});
-			revision = Resource::Changes();
 		}
-		~Preview()
-		{
-			// A delete or reimport can retire a cached submesh before the next UI frame.
-			for (auto& [renderer, ref] : meshes)
-			{
-				auto* current = ResourceProperties::Instance()->Find<ResourceMesh>(ref.first.c_str());
-				if (!current || current->serial != ref.second) renderer->SetResourceMesh(nullptr);
-			}
-		}
+
 		void Draw()
 		{
-			if (scene.items.empty())
+			if (asset.Empty())
 			{
 				ImGui::TextDisabled("No visible mesh");
 				return;
@@ -145,39 +65,19 @@ namespace Inspector
 				auto& io = ImGui::GetIO();
 				if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0))
 				{
-					yaw -= io.MouseDelta.x * .012f;
-					pitch = std::clamp(pitch + io.MouseDelta.y * .012f, -1.54f, 1.54f);
+					orbit.yaw -= io.MouseDelta.x * .012f;
+					orbit.pitch = std::clamp(orbit.pitch + io.MouseDelta.y * .012f, -1.54f, 1.54f);
 				}
-				zoom = std::clamp(zoom * std::pow(1.13f, io.MouseWheel), .25f, 8.f);
+				orbit.zoom = std::clamp(orbit.zoom * std::pow(1.13f, io.MouseWheel), .25f, 8.f);
 				ImGui::SetTooltip("Drag to rotate. Scroll to zoom.");
 			}
 			if (ImGui::SmallButton("Reset view"))
 			{
-				yaw = .45f;
-				pitch = .3f;
-				zoom = 1;
+				orbit = {};
 			}
 			ImGui::SameLine();
-			ImGui::TextWrapped("%zu vertices, %zu triangles", vertices, faces);
-			camera.SetAspectRatio(size.x / size.y);
-			camera.frustum.nearPlaneDistance = radius * .005f;
-			camera.frustum.farPlaneDistance = radius * 20;
-			auto offset = float3(sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch));
-			camera.Move(center + offset * (radius * 1.95f / zoom));
-			camera.LookAt(center);
-			std::vector<size_t> visible(scene.items.size());
-			std::iota(visible.begin(), visible.end(), 0);
-			target.Begin();
-			try
-			{
-				Renderer::Draw(camera, size, scene, visible);
-			}
-			catch (...)
-			{
-				target.End();
-				throw;
-			}
-			target.End();
+			ImGui::TextWrapped("%zu vertices, %zu triangles", asset.Vertices(), asset.Faces());
+			asset.Render(target.GetTexture(), size, orbit);
 		}
 	};
 } // namespace Inspector
@@ -480,7 +380,7 @@ void WindowInspector::DrawAssets()
 	};
 	auto draw3d = [&](Resource& asset)
 	{
-		if (!preview || preview->id != asset.GetUUID() || preview->revision != Resource::Changes())
+		if (!preview || preview->id != asset.GetUUID() || preview->asset.Revision() != Resource::Changes())
 		{
 			preview.reset();
 			preview = std::make_shared<Preview>(asset);

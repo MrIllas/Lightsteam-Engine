@@ -82,6 +82,6 @@ namespace Ember
 		Policy global = Policy::Automatic;
 		std::map<std::string, ApprovalOverride, std::less<>> overrides;
 
-		Policy GetPolicy(std::string_view key) const;
+		Policy GetPolicy(std::string_view key, bool requestedVaultAsset = false) const;
 	};
 }

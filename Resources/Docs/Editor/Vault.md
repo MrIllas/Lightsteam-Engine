@@ -48,4 +48,4 @@ Select assets and click the **Import to Library** icon, drag to a writable Libra
 
 Each imported file belongs to the project. Changing or removing the original leaves the copy intact. A check mark identifies an imported asset. Choose **Show in Library** to locate it. Use **Reimport** to review changes when the source has changed.
 
-Ember can search names and tags, inspect content and copy assets to unused project paths. Configure these actions under [Ember permissions](Ember-Permissions.md). Content inspection asks by default. Ember cannot edit or delete the originals.
+Ember can search names and tags, inspect content and copy assets to unused project paths. Configure these actions under [Ember permissions](Ember-Permissions.md). With the default approvals, asking Ember to use Vault assets lets Ember and its workers inspect game assets for that task. Otherwise, Ember asks before sharing content with a model. Ember cannot edit or delete the originals.

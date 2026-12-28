@@ -19,6 +19,8 @@ namespace Ember
 	std::set<std::string> SkillNames(std::string_view text, bool allowAt);
 	Skill InspectSkill(const fs::path& folder);
 
+	std::string ModelSelection(const Profile& value);
+
 	struct WorkerRoleSettings
 	{
 		bool enabled = true;

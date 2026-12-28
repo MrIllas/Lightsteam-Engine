@@ -227,6 +227,7 @@ void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const 
 	ImGui::BeginDisabled(locked);
 	if (Properties(targets, filter, column))
 	{
+		for (auto* asset : assets) asset->NotifyEdited();
 		for (const auto& material : targets)
 		{
 			edited[material->uuid] = material;

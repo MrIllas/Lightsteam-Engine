@@ -15,6 +15,7 @@ ResourceMaterial::~ResourceMaterial()
 
 void ResourceMaterial::ImportToProject()
 {
+	NotifyEdited();
 	SetName(ProjectManager::GetFilename(assetsFile));
 	try
 	{
@@ -82,10 +83,12 @@ void ResourceMaterial::Store()
 	const auto text = loaded->Save().dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);
+	NotifyEdited();
 }
 
 void ResourceMaterial::Reload()
 {
+	NotifyEdited();
 	auto loaded = material.lock();
 	if (!loaded) return;
 	try

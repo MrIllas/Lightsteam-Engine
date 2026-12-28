@@ -390,6 +390,9 @@
     <ClCompile Include="MaterialEditor.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="AssetPreview.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="InspectorAssets.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -731,6 +734,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryFiles.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="AssetPreview.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryThumbnails.h">

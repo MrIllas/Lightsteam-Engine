@@ -32,6 +32,7 @@
     <Copy SourceFiles="@(EditorSkill)" DestinationFolder="$(OutDir)Resources\Defaults\skills\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDocs)" DestinationFolder="$(OutDir)Resources\Docs\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorEmber)" DestinationFolder="$(OutDir)Resources\Ember" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\Resources\Meshes\MaterialPreview.fbx" DestinationFolder="$(OutDir)Resources\Meshes" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorPrimitive)" DestinationFolder="$(OutDir)Resources\Meshes\Primitives" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />
   </Target>

@@ -2067,10 +2067,34 @@ void ScriptUI::TestInput()
 	down = !down;
 }
 
+namespace
+{
+	void CheckMaterialTile(Graphics::Handle image, bool list)
+	{
+		const auto icon = ImGui::GetLabelIcon("Library.Material");
+		Require(icon, "Missing material icon");
+		const auto thumbnail = Graphics::UiTexture(image);
+		bool usedIcon = false;
+		bool usedThumbnail = false;
+		for (auto* window : ImGui::GetCurrentContext()->Windows)
+		{
+			if (!window->Active || !std::string_view(window->Name).contains("Library##BoxView")) continue;
+			for (const auto& command : window->DrawList->CmdBuffer)
+			{
+				usedIcon |= command.GetTexID() == icon;
+				usedThumbnail |= command.GetTexID() == thumbnail;
+			}
+		}
+		Require(usedIcon == list && usedThumbnail == !list, "Unexpected material preview for Library zoom");
+	}
+}
+
 void InspectorTest(Application& app, int frame)
 {
 	static Json before, after;
 	static std::string cubeId;
+	static Graphics::Handle previewImage, unchangedImage;
+	static uint32_t originalColor;
 	auto& scene = *app.scene;
 	auto& history = *ProjectHistory::current;
 	auto& library = history.library;
@@ -2182,15 +2206,75 @@ void InspectorTest(Application& app, int frame)
 		Require(Scripts::Snapshot(scene.Authored()) == after, "Keep redo failed. " + history.error);
 		puts("PASS Inspector Ctrl+A in paused Play, Keep on Stop, one undo and redo");
 	}
-	if (frame == 21) selectAsset("Packages/Primitives/cube.fbx");
-	if (frame == 25)
+	if (frame == 21)
 	{
-		Require(controls.erase("Preview3D"), "Model preview did not draw");
-		selectAsset("Packages/Primitives/Default.material");
+		SDL_SetWindowSize(NativeWindowProperties::Instance()->window, 1600, 900);
+		auto* folder = LibraryFiles::FindFolder("Assets");
+		Require(folder, "Missing Assets folder");
+		// More tiles than a single frame's upload budget.
+		GameFiles::Write("Assets/Amber.material", "");
+		Material jade("Jade");
+		jade.Set("color", float4(.16f, .72f, .62f, 1));
+		jade.Set("smoothness", .86f);
+		jade.Set("specular", .7f);
+		GameFiles::Write("Assets/Jade.material", jade.Save().dump());
+		GameFiles::Write("Assets/Pearl.material", "");
+		library.NavigateTo(*folder);
+		library.search = ".material";
+		library.view.SetZoom(.6f);
+		selectAsset("Packages/Primitives/cube.fbx");
+	}
+	if (frame == 25 || frame == 27 || frame == 28)
+	{
+		Require(library.grid.size() == 3, "Expected three material tiles");
+		auto getMaterial = [&](size_t index) -> ResourceMaterial&
+		{
+			auto* item = library.grid[index].item;
+			auto* asset = item ? dynamic_cast<ResourceMaterial*>(library.FindResource(*item)) : nullptr;
+			Require(asset && asset->Editable(), "Missing editable material");
+			return *asset;
+		};
+		auto& asset = getMaterial(0);
+		const auto image = library.thumbnails.Get(asset, library.view.preview).handle;
+		const auto other = library.thumbnails.Get(getMaterial(1), library.view.preview).handle;
+		Require(image && other && library.thumbnails.Get(getMaterial(2), library.view.preview).handle,
+			"Missing rendered material thumbnails");
+		if (frame == 25)
+		{
+			Require(controls.erase("Preview3D"), "Model preview did not draw");
+			selectAsset("Assets/Amber.material");
+			previewImage = image;
+			unchangedImage = other;
+			originalColor = Graphics::ReadCenter(image);
+			Require(originalColor != Graphics::ReadCenter(other), "Different materials share the same color");
+		}
+		if (frame == 27)
+		{
+			Require(image == previewImage, "Unchanged material thumbnail was rebuilt");
+			auto surface = asset.Get();
+			Require(surface != nullptr, "Cannot load material");
+			surface->Set("color", float4(.94f, .52f, .19f, 1));
+			asset.Store();
+		}
+		if (frame == 28)
+		{
+			const auto meta = Json::parse(GameFiles::Read(std::string(Primitives::materialPreview) + ".meta"));
+			const auto meshId = meta.at("Model Meshes").at(0).at("Uuid").get<std::string>();
+			auto* mesh = ResourceProperties::Instance()->Find<ResourceMesh>(meshId.c_str());
+			Require(mesh && mesh->GetRC() == 2, "Inspector and Library must each hold one preview mesh reference");
+			Require(other == unchangedImage, "Material edit invalidated another tile");
+			Require(Graphics::HasImageDetail(image) && Graphics::ReadCenter(image) != originalColor,
+				"Material thumbnail did not reflect the new color");
+			previewImage = image;
+			CheckMaterialTile(previewImage, false);
+			library.view.SetZoom(0);
+		}
 	}
 	if (frame == 29)
 	{
-		Require(controls.erase("Preview3D"), "Material sphere did not draw");
+		CheckMaterialTile(previewImage, true);
+		Require(controls.erase("Preview3D"), "Material inspection mesh did not draw");
+		puts("PASS Material thumbnail reuse, color edits, Library grid preview and list icon");
 		selectAsset("Assets/Scenes/Main.sc");
 	}
 	if (frame == 33)
