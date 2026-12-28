@@ -2,6 +2,8 @@
 
 #include "Renderer.h"
 #include "TexelSplatting.h"
+#include "PolyxGrid.h"
+#include "PolyxPipeline.h"
 #include "VisualPick.h"
 #include "ShaderManager.h"
 #include "ShaderCompiler.h"
@@ -17,6 +19,61 @@
 #include <algorithm>
 
 static Graphics::Frame RequireFrame();
+
+static void TestMotionGrid()
+{
+	Camera camera;
+	camera.Configure({{"profile", 5}, {"projection", 1}, {"pixelRows", 24}, {"orthographicSize", 6}});
+	auto& lens = camera.frustum;
+	lens.pos = float3(.25f, -.75f, 1.25f);
+	auto view = camera.Mapping(96, 96);
+	if (view.draw.pos.Distance(float3(0, -1, 1)) > .0001f)
+		throw std::runtime_error("Orthographic camera did not snap half steps on all axes");
+
+	lens.pos = float3::zero;
+	lens.front = float3(-1, -1, -1).Normalized();
+	lens.up = float3(-1, 2, -1).Normalized();
+	const auto right = lens.WorldRight();
+	const auto point = right * -.31f + lens.up * .74f + lens.front * 2.71f;
+	const auto expected = right * -.5f + lens.up * .5f + lens.front * 2.5f;
+	view = camera.Mapping(96, 96);
+	view.snap = false;
+	if ((point + PolyxGrid::MotionOffset(view, point)).Distance(expected) > .0001f)
+		throw std::runtime_error("Object motion slipped off the rotated grid during a camera turn");
+
+	GameObject parent("Group");
+	auto* child = new GameObject("Member");
+	parent.AddChildren(child);
+	parent.GetComponent<ComponentTransform>(TRANSFORM)->position = point;
+	auto* transform = child->GetComponent<ComponentTransform>(TRANSFORM);
+	transform->position = float3(.09f, .08f, -.03f);
+	auto* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
+	renderer->polyx.snap = PolyxMeshSettings::Snap::Parent;
+	auto world = transform->GetWorldMatrix().Transposed();
+	auto visual = PolyxPipeline::VisualWorld(view, child, world, 0).TranslatePart();
+	if (visual.Distance(expected + transform->position) > .0001f)
+		throw std::runtime_error("A Polyx group lost its child offset");
+	renderer->polyx.snap = PolyxMeshSettings::Snap::Off;
+	if (!PolyxPipeline::VisualWorld(view, child, world, 0).Equals(world))
+		throw std::runtime_error("Explicit Polyx snap opt-out moved the mesh");
+
+	lens.front = -float3::unitZ;
+	lens.up = float3::unitY;
+	for (bool splat : {false, true})
+	{
+		camera.Configure({{"projection", 0}, {"texelSplatting", splat}});
+		view = camera.Mapping(96, 96);
+		for (float depth : {2.f, 8.f})
+		{
+			float step = 2 * tanf(lens.verticalFov * .5f) * depth / (splat ? 96 : 24);
+			float3 position(.4f * step, -.6f * step, -depth);
+			auto snapped = position + PolyxGrid::MotionOffset(view, position);
+			if (snapped.Distance(float3(0, -step, -depth)) > .0001f)
+				throw std::runtime_error("Polyx perspective motion failed at a different eye depth");
+		}
+	}
+	puts("PASS Polyx three-axis ties, isometric motion during turns, hierarchy, opt-out and perspective depth");
+}
 
 static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 {
@@ -70,6 +127,8 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 	puts("PASS Standard cameras ignore Polyx camera and mesh settings");
 
 	auto initial = render({&base});
+	if (!TexelSplatting::Active(base) || !base.Mapping(96, 96).snap)
+		throw std::runtime_error("Orthographic Polyx did not enable snapping and splatting by default");
 	auto checkInk = [&](int width)
 	{
 		Camera outlined;
@@ -186,8 +245,11 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 	base.frustum.pos.x = 0;
 	base.options.polyx.smoothPan = true;
 	transform->position.x = .2f;
+	if (component->polyx.snap != PolyxMeshSettings::Snap::Automatic || render({&base}) != initial)
+		throw std::runtime_error("An unconfigured renderer moved within its grid cell");
 	component->polyx.snap = PolyxMeshSettings::Snap::Self;
-	if (render({&base}) != initial) throw std::runtime_error("A snapped model moved within its grid cell");
+	if (render({&base}) != initial || !TexelSplatting::Active(base))
+		throw std::runtime_error("A snapped model moved within its grid cell or lost its probe");
 
 	Camera overlay;
 	overlay.CopyView(base);
@@ -395,7 +457,7 @@ static void DrawRawDoorway(Camera& camera, const RenderScene& scene)
 	Graphics::Viewport(0, 0, 96, 96, black, true);
 	std::vector<size_t> visible;
 	Renderer::Cull(camera, scene.items, visible);
-	auto projection = TexelSplatting::Prepare(camera, camera, scene, true);
+	auto projection = TexelSplatting::Prepare(camera, camera, scene, scene, true);
 	auto* shader = ShaderManager::Find(Shader::splat);
 	if (!projection.atlas || !shader) throw std::runtime_error("Doorway probe unavailable");
 	TexelSplatting::Reproject(projection, *shader, Renderer::DescribeView(camera, size, scene));
@@ -444,10 +506,9 @@ static void TestSplatDoorway(Graphics::Handle target)
 	surface({2, 0, -2.2f}, {1.4f, 2, 1}, float3::unitX);
 
 	Camera grid, direct;
-	direct.Configure({{"profile", 5}, {"projection", 0}});
-	if (TexelSplatting::Enabled(direct) || direct.Settings().at("texelSplatting") != false)
-		throw std::runtime_error("Perspective Polyx enabled experimental texel splatting without opting in");
-	grid.Configure({{"profile", 5}, {"background", {0, 0, 0, 1}}, {"texelSplatting", true}, {"probeResolution", 128}, {"probeSpacing", 1.f}});
+	grid.Configure({{"profile", 5}, {"projection", 0}, {"background", {0, 0, 0, 1}}});
+	if (!TexelSplatting::Enabled(grid) || grid.Settings().at("texelSplatting") != true)
+		throw std::runtime_error("Perspective Polyx did not default to texel splatting");
 	struct Counts
 	{
 		int holes = 0, excess = 0, blocked = 0, leaked = 0, fallback = 0;
@@ -561,6 +622,7 @@ static void TestSplatDoorway(Graphics::Handle target)
 	report("Probe plus depth-biased eye", biased);
 	checked.fallback = measured.fallback;
 	report("Production probe with eye depth and raster repair", checked);
+	if (checked.captures > raw.captures) throw std::runtime_error("Camera motion invalidated a static probe");
 	if (checked.holes || checked.excess || checked.blocked || checked.leaked ||
 		measured.holes || measured.excess || measured.blocked || measured.leaked)
 		throw std::runtime_error("Production eye depth left a doorway coverage error");
@@ -696,9 +758,34 @@ static void TestPolyxMaterials(Graphics::Handle target, ResourceMesh* mesh)
 			}
 			else if (time > .5f) expect(60, 203, 133, 67);
 			else expect(60, 67, 133, 203);
+			return pixels;
 		};
 		render(false, 0);
 		render(true, 0);
+
+		// 0.125 world units per grid cell. The depth correction exceeds the
+		// splat tolerance, so capturing the unsnapped mesh would show green.
+		camera.Configure({{"projection", 1}, {"orthographicSize", 3}});
+		for (auto* object : {&original, &marker})
+			object->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(.04f, 0, -5.02f);
+		authored->polyx.snap = PolyxMeshSettings::Snap::Self;
+		const auto snapped = render(true, 0);
+		camera.frustum.pos.x += .0625f;
+		const auto smooth = render(true, 0);
+		for (int x = 1; x < 95; ++x)
+		{
+			const int i = (48 * 96 + x) * 4;
+			if (!std::equal(smooth.begin() + i, smooth.begin() + i + 4, snapped.begin() + i + 4))
+				throw std::runtime_error(name + " failed a one-pixel pan with orthographic splats");
+		}
+		camera.options.polyx.smoothPan = false;
+		if (render(true, 0) != snapped) throw std::runtime_error(name + " moved within a snapped camera cell");
+		render(false, 0);
+		camera.Configure({{"projection", 0}, {"smoothPan", true}});
+		camera.frustum.pos.x = .25f;
+		authored->polyx.snap = PolyxMeshSettings::Snap::Automatic;
+		for (auto* object : {&original, &marker})
+			object->GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -5);
 		if (id == animated.GetUUID())
 		{
 			// Touch every atlas slot before changing only the shader's time.
@@ -715,12 +802,13 @@ static void TestPolyxMaterials(Graphics::Handle target, ResourceMesh* mesh)
 	check(surface.GetUUID());
 	check(animated.GetUUID());
 	check(Shader::flat);
-	puts("PASS Polyx eye-space tint, grid and splat colors, surface and explicit cutouts, time, HDR patches, viewport and Flat material");
+	puts("PASS snapped orthographic and perspective splats, smooth and stepped pan, eye-space tint, surface and explicit cutouts, time, HDR patches, viewport and Flat material");
 }
 
 // Compare against the same opaque triangle drawn at the same output resolution.
 static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 {
+	TestMotionGrid();
 	TestPolyxStack(target, mesh);
 	TestPolyxMaterials(target, mesh);
 	GameObject object("Probe coverage");
@@ -742,8 +830,11 @@ static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 	item.revealBlocker = true;
 	excluded("A reveal blocker entered the static probe");
 	item.revealBlocker = false;
-	component->polyx.snap = PolyxMeshSettings::Snap::Self;
-	excluded("A snapped model entered the static probe");
+	for (auto mode : {PolyxMeshSettings::Snap::Self, PolyxMeshSettings::Snap::Parent, PolyxMeshSettings::Snap::Root})
+	{
+		component->polyx.snap = mode;
+		if (!TexelSplatting::Eligible(item)) throw std::runtime_error("A snap group excluded a static surface");
+	}
 	component->polyx.snap = PolyxMeshSettings::Snap::Off;
 	component->profile = RenderProfile::Standard;
 	if (!TexelSplatting::Eligible(item)) throw std::runtime_error("A shader profile override excluded an opaque model");

@@ -959,7 +959,7 @@ static void TestRenderProfiles()
 		Require(mesh->profile == expected && mesh->Save().at("profile") == int(expected), "Mesh kept a retired profile");
 		camera.Configure(fields);
 		Require(camera.Profile() == expected && camera.Settings().at("profile") == int(expected) &&
-			camera.Mapping(960, 540).pixelated == (expected == RenderProfile::Polyx), "Unexpected camera sampling mode");
+			(camera.Mapping(960, 540).pixelSlope > 0) == (expected == RenderProfile::Polyx), "Unexpected camera sampling mode");
 		const auto asset = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, {{"profile", id}, {"contrast", .75f}});
 		Require(asset.at("profile") == int(expected) && asset.at("contrast") == .75f, "Shared profile lost its settings");
 	}
@@ -1056,7 +1056,9 @@ static void TestCameraProfile(const std::string& id)
 	const auto& post = camera.EffectivePost();
 	Require(camera.Profile() == RenderProfile::Polyx && post.outlineWidth == 2 && post.inkColor[1] == .25f &&
 		post.paletteSize == 2 && post.palette[1][2] == 1 && post.dither == .5f, "Inherited rendering profile");
-	Require(camera.Mapping(1920, 1080).columns == 480, "Perspective Polyx should use its default grid");
+	Require(camera.options.polyx.texelSplatting && !camera.Mapping(1920, 1080).pixelated, "Missing default perspective splatting");
+	camera.Configure({{"texelSplatting", false}});
+	Require(camera.Mapping(1920, 1080).columns == 480, "Disabling perspective splatting should restore the grid");
 	camera.Configure({{"projection", 1}});
 	Require(camera.Mapping(1920, 1080).width == 486, "Inherited ink width did not reach camera padding");
 	camera.Configure({{"profile", 0}});
@@ -1065,7 +1067,7 @@ static void TestCameraProfile(const std::string& id)
 	Camera restored;
 	camera.Configure({{"overridePost", true}});
 	restored.Configure(camera.Settings());
-	Require(restored.options.profileAsset == id && restored.options.overridePost &&
+	Require(!restored.options.polyx.texelSplatting && restored.options.profileAsset == id && restored.options.overridePost &&
 		restored.EffectivePost().outlineWidth == 3 && restored.EffectivePost().paletteSize == 0,
 		"Local effect override or profile binding was lost");
 	auto changed = settings;
@@ -1419,9 +1421,15 @@ public class Motion : Behaviour {
         var profile=camera.Profile;
         camera.Profile=RenderProfile.Polyx;
         camera.PixelRows=48;
+        Check(camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==Screen.Height,"Perspective splatting default");
+        camera.Orthographic=true;
+        Check(camera.TexelSplatting && camera.GridSnapped && camera.LogicalHeight==48,"Orthographic splatting and snapping");
+        camera.Orthographic=false;
+        camera.TexelSplatting=false;
         Check(!camera.TexelSplatting && !camera.GridSnapped && camera.LogicalHeight==48,"Perspective grid");
         Near(camera.WorldToViewportPoint(camera.ViewportToWorldPoint(new Vector3(.3f,.6f,4))),new Vector3(.3f,.6f,4));
         camera.PixelRows=270;
+        camera.TexelSplatting=true;
         camera.Profile=profile;
         camera.Samples=4;
         camera.Fxaa=true;

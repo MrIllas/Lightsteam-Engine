@@ -14,7 +14,8 @@ public:
 
 	// Samples per pixel for the camera's request.
 	virtual int Samples(const CameraOptions& options) const = 0;
-	virtual void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& scene,
+	// The probe sees world geometry. Screen passes use the same items with per-view poses and LODs.
+	virtual void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 		const std::vector<size_t>& visible, bool depth) const = 0;
 
 	// The steps below keep the full-resolution view and the shared scene unless a pipeline overrides them.

@@ -77,7 +77,17 @@ Enabled by default. Allow compatible lit shaders to darken this surface where it
 
 `PolyxSnap PolyxSnap { get; set; }`
 
-Select the pivot that snaps to the [Polyx pixel grid](../Editor/Game.md#polyx). `Off` disables snapping. `Self` uses this object, `Parent` uses its parent and `Root` moves its top-level group together. Skinned meshes use the parent when available to keep the rig together. Only the rendered pose changes.
+Polyx snaps movement automatically. Scripts, physics and animation keep their precise world transforms. Each camera snaps the rendered pose to its own [pixel grid](../Editor/Game.md#polyx). A Standard camera still sees the continuous motion.
+
+| Setting | Pivot |
+| --- | --- |
+| `Automatic` | This object or its driving rig, rigid body or character controller. A rig and its attachments share one correction, including motion from an animated root. |
+| `Self` | This object and its children. A skinned mesh uses its rig. |
+| `Parent` | The parent and its descendants. |
+| `Root` | The top-level group. |
+| `Off` | Leave this renderer at its continuous position. |
+
+Existing scenes used the value 0 for the previous default, Off. That value now selects Automatic. Choose Off again to keep a particular mesh unsnapped.
 
 ## PolyxYaw
 
@@ -102,7 +112,7 @@ and high dynamic range support. See [Camera.Crease](Camera.md#crease) for normal
 
 `bool PolyxStatic { get; set; }`
 
-Defaults to true. Eligible opaque geometry can contribute to the perspective Polyx texel cache. Set this to false on moving props and characters.
+Defaults to true. Eligible opaque geometry can contribute to the Polyx texel probe in both projections, including meshes in snap groups. Set this to false on moving props and characters.
 
 ## Reveal
 

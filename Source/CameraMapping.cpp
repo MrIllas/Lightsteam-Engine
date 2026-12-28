@@ -98,6 +98,7 @@ CameraRect Camera::Presented(Camera& result, int width, int height) const
 {
 	auto mapping = Mapping(width, height);
 	result.CopyView(*this);
+	result.rasterMapping = mapping;
 	result.frustum = mapping.lens;
 	result.position = mapping.lens.pos;
 	return mapping.content;

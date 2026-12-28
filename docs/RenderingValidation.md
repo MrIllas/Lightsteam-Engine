@@ -16,7 +16,7 @@ Build Release x64. Launch the editor executable from an empty working directory 
 | --- | --- |
 | `--vulkan-test` | Read back GPU images and check coverage, lighting, camera composition, sampling, cache recovery, device limits and failed allocations. |
 | `--vulkan-window-test` | Repeat with window resizing, minimize and restore. |
-| `--polyx-pan-test` | Compare the Game panel's pixels during Play using a new Polyx project's default camera. Check smooth and stepped motion separately. |
+| `--polyx-pan-test` | Compare the Game panel's pixels during Play using a new Polyx project's default camera. Check smooth pan, stepped pan and fractional C# and Jolt motion against visible mesh edges. |
 | `--rendering-showcase-export-test` | Import and reimport assets and run both loose and packed players. |
 | `--api-test` | Exercise managed settings, renderer properties, camera feeds, picking, runtime overrides and game export. |
 | `--rendering-showcase-benchmark` | Run an uncapped packed player with a fixed orthographic view and a live Standard portrait. |
@@ -46,9 +46,9 @@ These are the engine's built-in checks. They use isolated projects and include d
 | Materials | PBR imports, UV sets, tangent frame, vertex colors, skinning, generated materials, renderer overrides, HLSL surface helpers, automatic companion passes, reload and export | A motion pass alone does not provide motion history. Handwritten shaders need matching custom coverage where a solid fallback would be wrong. Clear coat, anisotropy, subsurface scattering and parallax materials remain open. |
 | Lighting | Forward+ local light lists for surfaces, overflow and device fallback, direct lighting, directional cascades, point and spot shadows, panorama lighting and two box-projected local reflections per Skybox | Legacy light arrays retain their 32-light limit. Reflection volumes use imported maps. Live refresh and baked indirect lighting remain open. |
 | Camera effects | HDR intermediate, tone mapping, exposure compensation and histogram adaptation, bloom, grading, optional per-channel color levels or palette in either mode, vignette, depth edges, FXAA, MSAA and a custom full-screen material | Temporal reconstruction, motion blur, SSAO, SSR, depth of field, LUT grading and volumetrics remain open. The display is SDR. |
-| Orthographic Polyx | Render-only snapping, held poses, point presentation, pan crop, adjustable ink width and color, palettes, grid-aligned dithering, wall reveal, coverage-aware selection and independent portrait | Full reference artwork and long camera-path replay still need visual sign-off. Intact ink requires a separate compatible HDR layer with readable depth. |
+| Orthographic Polyx | Three-axis snapping for camera and object pivots, animated roots, attached spotlights, world canvases, particles, held poses, point presentation, pan crop, adjustable ink width and color, palettes, grid-aligned dithering, wall reveal, coverage-aware selection and independent portrait | Full reference artwork and long camera-path replay still need visual sign-off. Intact ink requires a separate compatible HDR layer with readable depth. |
 | Scale | Repeated opaque meshes, static LOD with hysteresis, ordered transparency, instanced particle billboards, BC1 and BC3 textures with RGBA fallback, shader and driver caches | The 10,000-object case measures submission with repeated triangles. Outdoor occlusion, animated LOD, soft particles, intersecting transparency and budgeted mip streaming need independent tests and implementation. |
-| Perspective Polyx | Static probe, forward eye color and depth, geometry repair, custom surface and vertex/fragment shader checks | Experimental. Moving and transparent surfaces render directly. Custom shaders refresh the probe every frame. Keep low-resolution raster as the default. |
+| Polyx texel splatting | On by default for both projections. Static probe, forward eye color and depth, geometry repair, custom surface and vertex/fragment shader checks | Experimental. Physics actors, animated characters and transparent surfaces render directly. Custom shaders refresh the probe every frame. |
 
 The showcase is one editable studio with comparison cameras. The synthetic doorway, wall, lighting and crowd cases run inside the test executable. The full outdoor benchmark, long camera paths and comparison against the original reference artwork remain separate release checks.
 
@@ -90,17 +90,19 @@ At 1,000 actors the median of the three p95 results fell by 25.5%. Individual up
 
 A separate GPU submission test draws 10,000 identical triangles in 157 calls with independent renderer colors. It does not measure a full outdoor scene.
 
-### Perspective experiment
+### Polyx motion and texel splatting
 
-The Vulkan material test checks the same Lit and PBR responses under both modes. It checks full color, opt-in reduction, palette precedence and clearing a palette. A custom surface shader, an explicit vertex/fragment shader with no separate depth pass and Flat all participate in splatting. A second mesh at the same depth exposes unexpected raster repair. The test also checks camera-dependent tint, animation, cutouts, screen-space gradients, offset viewports and HDR exposure.
+The Play check moves a script-driven cube and a rigid body by 0.4 grid cells per tick. Both keep the same panel edges at 32 and 32.4 cells. At 32.8 cells each advances one cell, matching the simultaneous camera step. The animation scene checks a clip moving the root inside a skeleton. The skin, scripted rigid accessory and attached spotlight must stay together. The Vulkan particle check uses adjacent Polyx and Standard cameras in one submission.
 
-The Vulkan doorway test compares the same 12 views against 101,670 covered reference pixels. It includes a foreground occluder. The reported GPU times below come from a single validation run on this small fixture. They are useful for comparing paths within the test. The test also performs synchronous readback outside those GPU intervals.
+The Vulkan material test checks the same Lit and PBR responses under both modes. It checks full color, opt-in reduction, palette precedence and clearing a palette. A custom surface shader, an explicit vertex/fragment shader with no separate depth pass and Flat all participate in splatting. A green mesh at the same depth exposes unexpected raster repair. The orthographic test places a static mesh between depth steps, selects Self snapping, checks a one-output-pixel pan and verifies the image stays still with Smooth Pan off. The test also checks camera-dependent tint, animation, cutouts, screen-space gradients, offset viewports and HDR exposure.
+
+The perspective Vulkan doorway test compares the same 12 views against 101,742 covered reference pixels. It includes a foreground occluder. The reported GPU times below come from a single validation run on this small fixture. They are useful for comparing paths within the test. The test also performs synchronous readback outside those GPU intervals.
 
 | Technique | Missing | Excess | False blockers | Leaks | Repair samples | GPU ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Direct reference | 0 | 0 | 0 | 0 | 0 | 0.018 |
-| 48-row raster | 512 | 570 | 568 | 796 | 0 | 0.017 |
-| Raw splats | 6,100 | 190 | 642 | 420 | 0 | 0.081 |
-| Camera-shaded splats with raster repair | 0 | 0 | 0 | 0 | 12,272 | 0.090 |
+| Direct reference | 0 | 0 | 0 | 0 | 0 | 0.059 |
+| 48-row raster | 714 | 556 | 1,078 | 1,024 | 0 | 0.056 |
+| Raw splats | 6,214 | 232 | 702 | 502 | 0 | 0.242 |
+| Camera-shaded splats with raster repair | 0 | 0 | 0 | 0 | 26,386 | 0.278 |
 
-Repair supplied 12.07% of the reference samples. A patch needs valid depth at its projected center as well as each covered pixel. The test used three probe captures and a forward eye draw each frame. This cost more than direct rendering on the RTX 3060 at 96 × 96. Keep splatting opt-in until longer paths, thin geometry, moving subjects, rapidly changing views, temporal stability and peak memory meet their own budgets.
+Repair supplied 25.93% of the reference samples. The probe uses world geometry while the camera uses snapped object pivots. A patch needs valid depth at its projected center as well as each covered pixel. The test used three probe captures and a forward eye draw each frame. This cost more than direct rendering on the RTX 3060 at 96 × 96. Splatting remains experimental. Check longer paths, thin geometry, moving subjects, rapid camera changes, temporal stability and peak memory before shipping. Disable it per camera to compare the cost.

@@ -271,6 +271,7 @@ namespace
 	void RasterCamera(Camera& raster, const View& view)
 	{
 		raster.CopyView(*view.camera);
+		raster.rasterMapping = view.mapping;
 		raster.frustum = view.mapping.draw;
 		raster.position = raster.frustum.pos;
 	}
@@ -551,7 +552,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			}
 			if (clear == Clear::Skybox) DrawSky(raster);
 			const auto count = visible.size();
-			view.pipeline->Draw(*view.camera, raster, size, visual, visible, depth);
+			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth);
 			auto& history = view.camera->metering;
 			if ((!resolve || !options.autoExposure) && (history.texture || history.active))
 				view.camera->ResetExposure();

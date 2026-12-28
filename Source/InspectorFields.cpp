@@ -51,10 +51,9 @@ namespace Inspector
 					auto center = TexelSplatting::Origin(view);
 					ImGui::Text("Probe %s at (%.2f, %.2f, %.2f)", state == Status::Captured ? "captured" : "reused", center.x, center.y, center.z);
 				}
-				return;
 			}
 			if (view.Profile() == RenderProfile::Polyx && view.frustum.type == PerspectiveFrustum)
-				ImGui::TextWrapped("Perspective Polyx pixelates the image. Select Orthographic for world-grid snapping and Smooth Pan.");
+				ImGui::TextWrapped("Perspective Polyx snaps motion at each pivot's depth. Select Orthographic for a uniform world grid and Smooth Pan.");
 			if (!view.stats.height || view.Profile() != RenderProfile::Polyx) return;
 			// Statistics already contain the fitted output dimensions.
 			Camera fitted;
@@ -69,7 +68,7 @@ namespace Inspector
 			else if (view.options.polyx.pixelFit == PolyxViewSettings::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
 				ImGui::TextWrapped("Fill distributes fractional pixels unevenly. Adaptive or locked framing keeps integer scale.");
 			if (view.frustum.type == OrthographicFrustum && !mapping.snap)
-				ImGui::TextWrapped("Grid snapping pauses while turning. Fine details may shimmer until the camera settles.");
+				ImGui::TextWrapped("Camera snapping pauses while turning. Objects still snap to the grid.");
 			else if (mapping.snap && view.options.polyx.smoothPan && fabsf(scale - 1.f) < .0001f)
 				ImGui::TextWrapped("At 1x, Smooth Pan moves in whole grid steps. Enlarge the view or lower Pixel Rows to reach 2x.");
 		}
@@ -334,7 +333,7 @@ namespace Inspector
 		}
 		else if (!script && (key == "polyxSnap" || key == "pixelFit" || key == "polyxReveal" || key == "ink"))
 		{
-			const char* choices = "Off\0Self and children\0Parent group\0Root group\0";
+			const char* choices = "Automatic\0Self and children\0Parent group\0Root group\0Off\0";
 			if (key == "ink") choices = "Camera\0Off\0Black\0White\0";
 			if (key == "polyxReveal") choices = "Off\0Target\0Blocker\0";
 			if (key == "pixelFit") choices = "Adaptive columns\0Locked framing\0Fill\0";
@@ -638,9 +637,10 @@ namespace Inspector
 					}
 					bool perspective = polyx && schema.at("projection") == 0;
 					bool orthographic = polyx && !perspective;
-					bool grid = orthographic || (perspective && !schema.value("texelSplatting", false));
-					if (!perspective && (key == "texelSplatting" || key.starts_with("probe"))) continue;
-					if (key.starts_with("probe") && !schema.value("texelSplatting", false)) continue;
+					bool splatting = polyx && schema.at("texelSplatting").get<bool>();
+					bool grid = orthographic || (perspective && !splatting);
+					if (!polyx && key == "texelSplatting") continue;
+					if (!splatting && key.starts_with("probe")) continue;
 					if (!grid && key.starts_with("pixel")) continue;
 					if (!orthographic && (key == "smoothPan" || key == "snapDuringTurns")) continue;
 					if (!polyx && (key == "wallFade" || key == "wallMask" || key == "revealMask")) continue;
@@ -694,7 +694,7 @@ namespace Inspector
 						if (part.type == MESH_RENDERER)
 							ImGui::SetItemTooltip("Override the value read by shaders that use GetSurfaceStyle(). The camera controls the grid and splatting.");
 						else
-							ImGui::SetItemTooltip("Polyx enables the pixel grid or texel splatting. Choose Toon, Flat, PBR or custom shaders on materials in either mode.");
+							ImGui::SetItemTooltip("Polyx controls snapping and texel splatting. Choose Toon, Flat, PBR or custom shaders on materials in either mode.");
 					}
 					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this asset for the inherited profile and post effects. A specific Render Profile overrides its Standard 3D or Polyx setting.");
 					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");
@@ -702,7 +702,7 @@ namespace Inspector
 					if (!script && key == "samples") ImGui::SetItemTooltip("Multisample anti-aliasing for Standard 3D. Selecting 2x or 4x turns off FXAA.");
 					if (!script && key == "fxaa") ImGui::SetItemTooltip("Smooth pixel edges after rendering. Enabling FXAA turns off MSAA.");
 					if (!script && key == "smoothPan") ImGui::SetItemTooltip("Keep the scene snapped to the grid and pan one display pixel at a time. At 2x or larger, turn this off for whole grid steps.");
-					if (!script && key == "texelSplatting") ImGui::SetItemTooltip("Off by default. Uses an extra camera depth pass and raster repair for surfaces hidden from the probe.");
+					if (!script && key == "texelSplatting") ImGui::SetItemTooltip("On by default. Orthographic views keep their pixel grid and Smooth Pan. Perspective views use full resolution. Adds a camera color and depth pass.");
 					if (!script && key == "ink") ImGui::SetItemTooltip("Set Outline on the camera. Choose Camera to inherit its ink, Off to skip this mesh, or a color override.");
 					if (!script && key == "outlineWidth") ImGui::SetItemTooltip("Line width on the camera grid before enlargement.");
 					if (!script && key == "inkColor") ImGui::SetItemTooltip("Used by meshes set to Camera ink. An enabled palette also maps this color.");
@@ -714,6 +714,7 @@ namespace Inspector
 					if (!script && key == "wallFade") ImGui::SetItemTooltip("Reveal up to eight target meshes through flagged blockers. Set both roles on Mesh Renderers.");
 					if (!script && key == "polyxStatic") ImGui::SetItemTooltip("Disable on moving props. Skinned, animated and physics objects use the original geometry.");
 					if (!script && key == "poseRate") ImGui::SetItemTooltip("Zero uses the current pose. A positive rate holds bones and attachments in this view only.");
+					if (!script && key == "polyxSnap") ImGui::SetItemTooltip("Automatic snaps motion on every Polyx camera and keeps a character and its accessories together. Select a group to share one pivot.");
 					if (!script && key == "polyxYaw") ImGui::SetItemTooltip("Degrees between facing directions for the snapped group. Zero keeps smooth rotation.");
 					if (script)
 					{

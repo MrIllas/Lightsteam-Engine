@@ -225,6 +225,15 @@ namespace
 					check(frame.Recording(), "Missing world UI depth frame");
 					ui.renderer.Begin();
 					ui.Frame(&root, 320, 240, view);
+					Camera presented;
+					view.Presented(presented, 320, 240);
+					auto* transform = world->GetComponent<ComponentTransform>(TRANSFORM);
+					const auto original = transform->position;
+					transform->position.x = .02f;
+					const auto pivot = UI::WorldMatrix(ui.canvases.front(), presented).TranslatePart();
+					check(fabsf(pivot.x - (orthographic ? 0.f : .02f)) < .0001f && transform->position.x == .02f,
+						"World canvas did not preserve independent Polyx and Standard positions");
+					transform->position = original;
 					target.Begin();
 					Renderer::DrawStack({&view}, 320, 240, scene);
 					ui.Draw(320, 240, view);

@@ -7,7 +7,7 @@ public enum RenderProfile { Inherit = -1, Standard = 0, Polyx = 5 }
 public enum PixelFit { Adaptive, Locked, Fill }
 public enum TexelProbeStatus { Disabled, NoDepth, Unsupported, NoStaticMeshes, Captured, Reused }
 public enum PolyxReveal { Off, Target, Blocker }
-public enum PolyxSnap { Off, Self, Parent, Root }
+public enum PolyxSnap { Automatic, Self, Parent, Root, Off }
 public enum CameraProjection { Perspective, Orthographic }
 public enum CameraAspect { Automatic, Widescreen16x9, Widescreen16x10, Standard4x3, Ultrawide21x9, Square, Custom }
 public enum CameraClearFlags { SolidColor, Skybox, DepthOnly, DontClear }
@@ -130,7 +130,7 @@ public sealed partial class Camera
 	public int RevealMask { get => (int)Setting("revealMask"); set => Setting("revealMask", value); }
 	public int WallMask { get => (int)Setting("wallMask"); set => Setting("wallMask", value); }
 	public int PoseRate { get => (int)Setting("poseRate"); set => Setting("poseRate", value); }
-	[Usage("Experimental perspective Polyx capture for static surfaces with eye-depth validation and raster repair. Off by default.")]
+	[Usage("On by default for both Polyx projections. Orthographic views keep snapping and Smooth Pan. Perspective views use full resolution.")]
 	public bool TexelSplatting { get => (bool)Setting("texelSplatting"); set => Setting("texelSplatting", value); }
 	public int ProbeResolution { get => (int)Setting("probeResolution"); set => Setting("probeResolution", value); }
 	public float ProbeSpacing { get => (float)Setting("probeSpacing"); set => Setting("probeSpacing", value); }

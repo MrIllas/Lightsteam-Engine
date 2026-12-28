@@ -10,6 +10,7 @@
 #include "GameConfig.h"
 #include "ComponentTransform.h"
 #include "Camera.h"
+#include "PolyxPipeline.h"
 #include "GameObject.h"
 #include "SDL_ttf/include/SDL3_ttf/SDL_ttf.h"
 #include <charconv>
@@ -821,6 +822,8 @@ namespace UI
 		auto* t = canvas.root->GetComponent<ComponentTransform>(TRANSFORM);
 		auto& p = canvas.settings;
 		auto basis = t->GetWorldMatrix().Transposed();
+		if (camera.rasterMapping)
+			basis = PolyxPipeline::VisualWorld(*camera.rasterMapping, canvas.root, basis, camera.options.polyx.poseRate);
 		float unit = 1 / std::max(.01f, p.value("pixelsPerUnit", 100.f));
 		if (auto scale = Part(canvas.root, UI_DISTANCESCALER))
 			unit *= camera.frustum.pos.Distance(basis.TranslatePart()) / std::max(.01f, scale->properties.value("distance", 10.f));

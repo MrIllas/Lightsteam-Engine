@@ -3,6 +3,7 @@
 #include "GameObject.h"
 #include "Camera.h"
 #include "Material.h"
+#include "PolyxGrid.h"
 #include "ImGui/imgui.h"
 #include <algorithm>
 
@@ -15,7 +16,7 @@ ComponentParticleEmitter::ComponentParticleEmitter(GameObject* owner, std::strin
 ComponentParticleEmitter::~ComponentParticleEmitter()
 {
 	Graphics::Destroy(quad);
-	for (auto handle : geometry) Graphics::Destroy(handle);
+	Graphics::Destroy(octahedron);
 }
 
 Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
@@ -73,7 +74,6 @@ void ComponentParticleEmitter::Burst(int amount)
 		float3 jitter(unit(random), unit(random), unit(random));
 		particles.push_back({origin, orientation * (velocity + jitter * spread), lifetime});
 	}
-	++revision;
 }
 
 void ComponentParticleEmitter::Simulate(float delta)
@@ -87,7 +87,6 @@ void ComponentParticleEmitter::Simulate(float delta)
 		p.velocity.y -= gravity * delta;
 	}
 	std::erase_if(particles, [](auto& p) { return p.remaining <= 0; });
-	++revision;
 }
 
 Animation::Json ComponentParticleEmitter::RenderSetting(const std::string& key, const Animation::Json& value)
@@ -118,8 +117,21 @@ bool ComponentParticleEmitter::TransparentCenter(float3& center) const
 	return true;
 }
 
-void ComponentParticleEmitter::DrawBillboards(const Camera& camera, bool depth)
+Graphics::Handle ComponentParticleEmitter::Geometry()
 {
+	if (mode == Mode::Solid)
+	{
+		if (!octahedron)
+		{
+			const Graphics::VertexData corners[] = {
+				{{.5f, 0, 0}, {0, 1, 0}}, {{0, .5f, 0}, {0, 1, 0}},
+				{{-.5f, 0, 0}, {0, 1, 0}}, {{0, -.5f, 0}, {0, 1, 0}},
+				{{0, 0, .5f}, {0, 1, 0}}, {{0, 0, -.5f}, {0, 1, 0}}};
+			const uint32_t indices[] = {0, 1, 4, 0, 1, 5, 1, 2, 4, 1, 2, 5, 2, 3, 4, 2, 3, 5, 3, 0, 4, 3, 0, 5};
+			octahedron = Graphics::CreateMesh(corners, 6, indices, 24);
+		}
+		return octahedron;
+	}
 	if (!quad)
 	{
 		const Graphics::VertexData corners[] = {
@@ -128,18 +140,31 @@ void ComponentParticleEmitter::DrawBillboards(const Camera& camera, bool depth)
 		const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
 		quad = Graphics::CreateMesh(corners, 4, indices, 6);
 	}
-	static Material effect("Billboard", Shader::unlit);
+	return quad;
+}
+
+void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
+{
+	if (particles.empty() || !(uint32_t(camera.options.mask) & (1u << owner->layer))) return;
+	// Each camera records its own instances. A later view must never overwrite
+	// a previous view's particle positions in a shared streaming vertex buffer.
+	const auto geometry = Geometry();
+	static Material effect("Particles", Shader::unlit);
 	effect.Set("color", color);
 	const auto prepared = effect.PreparePass(ShaderPass::Instanced, {});
 	Graphics::DrawOptions options;
 	options.state = prepared.state;
 	options.state.cull = Graphics::CullMode::Off;
-	options.state.depthWrite = false;
-	options.state.blend = mode == Mode::AlphaBillboard ? Graphics::BlendMode::Alpha : Graphics::BlendMode::AlphaAdditive;
 	options.depthTest = depth;
-	const auto right = camera.frustum.WorldRight();
-	const auto up = camera.frustum.up;
-	const auto normal = -camera.frustum.front;
+	const bool billboard = mode != Mode::Solid;
+	if (billboard)
+	{
+		options.state.depthWrite = false;
+		options.state.blend = mode == Mode::AlphaBillboard ? Graphics::BlendMode::Alpha : Graphics::BlendMode::AlphaAdditive;
+	}
+	const auto right = billboard ? camera.frustum.WorldRight() : float3::unitX;
+	const auto up = billboard ? camera.frustum.up : float3::unitY;
+	const auto normal = billboard ? -camera.frustum.front : float3::unitZ;
 	Graphics::InstanceData batch[Graphics::maxInstances]{};
 	for (size_t first = 0; first < particles.size(); first += Graphics::maxInstances)
 	{
@@ -148,64 +173,19 @@ void ComponentParticleEmitter::DrawBillboards(const Camera& camera, bool depth)
 		{
 			const auto& particle = particles[first + i];
 			const float width = size * std::min(1.f, 4.f * particle.remaining / lifetime);
+			auto center = particle.position;
+			if (camera.rasterMapping) center += PolyxGrid::MotionOffset(*camera.rasterMapping, center);
 			// The engine's Unlit pass reads only the forward transform for positions.
 			auto& transform = batch[i].object.objectToWorld;
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				transform[axis] = right[axis] * width;
 				transform[4 + axis] = up[axis] * width;
-				transform[8 + axis] = normal[axis];
-				transform[12 + axis] = particle.position[axis];
+				transform[8 + axis] = normal[axis] * width;
+				transform[12 + axis] = center[axis];
 			}
 			transform[15] = 1;
 		}
-		Graphics::Draw(quad, prepared.program, options, prepared.binding, nullptr, batch);
+		Graphics::Draw(geometry, prepared.program, options, prepared.binding, nullptr, batch);
 	}
-}
-
-void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
-{
-	if (particles.empty() || !(uint32_t(camera.options.mask) & (1u << owner->layer))) return;
-	if (mode != Mode::Solid)
-	{
-		DrawBillboards(camera, depth);
-		return;
-	}
-	auto slot = Graphics::FrameSlot();
-	if (uploaded[slot] != revision)
-	{
-		vertices.clear();
-		for (auto& p : particles)
-		{
-			float radius = size * .5f * std::min(1.f, 4.f * p.remaining / lifetime);
-			float3 axes[] = {float3::unitX * radius, float3::unitY * radius, -float3::unitX * radius, -float3::unitY * radius};
-			auto point = [&](float3 delta)
-			{
-				auto v = p.position + delta;
-				vertices.push_back({{v.x, v.y, v.z}, {0, 1, 0}, {0, 0}});
-			};
-			for (int i = 0; i < 4; ++i)
-			{
-				for (float side : {1.f, -1.f})
-				{
-					point(axes[i]);
-					point(axes[(i + 1) % 4]);
-					point(float3::unitZ * (side * radius));
-				}
-			}
-		}
-		Graphics::StreamMesh(geometry[slot], vertices);
-		uploaded[slot] = revision;
-	}
-	static Material effect("Burst", Shader::unlit);
-	effect.Set("color", color);
-	auto& prepared = effect.Prepare();
-	Graphics::ObjectData object{};
-	std::copy_n(float4x4::identity.ptr(), 16, object.objectToWorld);
-	std::copy_n(float4x4::identity.ptr(), 16, object.worldToObject);
-	Graphics::DrawOptions options;
-	options.state = prepared.state;
-	options.state.cull = Graphics::CullMode::Off;
-	options.depthTest = depth;
-	Graphics::Draw(geometry[slot], prepared.program, options, prepared.binding, &object);
 }

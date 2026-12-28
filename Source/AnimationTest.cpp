@@ -41,6 +41,10 @@
 #include "ScriptRuntime.h"
 #include "GameTime.h"
 #include "Renderer.h"
+#include "PolyxPipeline.h"
+#include "PolyxGrid.h"
+#include "TexelSplatting.h"
+#include "ComponentLight.h"
 #include "RenderTarget.h"
 #include "SceneFormat.h"
 #include "FrameBuffer.h"
@@ -199,6 +203,60 @@ namespace
 		animator->current = animator->rig->clips.empty() ? "" : animator->rig->clips.front().name;
 		animator->playing = true;
 		return animator;
+	}
+
+	void TestPolyxAnimation()
+	{
+		Camera camera;
+		camera.Configure({{"profile", 5}, {"projection", 1}, {"pixelRows", 24}, {"orthographicSize", 6}});
+		camera.frustum.front = -float3::unitZ;
+		camera.frustum.pos = float3::zero;
+		const auto grid = camera.Mapping(96, 96);
+		GameObject actor("Walking");
+		auto* skin = new GameObject("Skin");
+		auto* hand = new GameObject("Tool");
+		actor.AddChildren(skin);
+		actor.AddChildren(hand);
+		auto* root = actor.GetComponent<ComponentTransform>(TRANSFORM);
+		root->position = float3(0, -.26f, -3.2f);
+		auto rig = LineRig(1);
+		rig->bones[1].rest.position = float3(.17f, .12f, .08f);
+		auto* animator = TestAnimator(actor, rig);
+		animator->settings["attachments"] = {{"Tool", "Hand"}};
+		auto* body = static_cast<ComponentMeshRenderer*>(skin->CreateComponent(MESH_RENDERER));
+		body->skinIndex = 0;
+		auto* tool = static_cast<ComponentMeshRenderer*>(hand->CreateComponent(MESH_RENDERER));
+		hand->CreateComponent(SCRIPT);
+		auto* light = static_cast<ComponentLight*>(hand->CreateComponent(LIGHT));
+		light->settings.type = LightType::Spot;
+		const auto& pipeline = RenderPipeline::For(RenderProfile::Polyx);
+		for (float t : {.2f, .3f, .7f, .8f})
+		{
+			animator->SampleTrack(rig->clips.front(), t, t, 0, false, 0);
+			auto* attachment = hand->GetComponent<ComponentTransform>(TRANSFORM);
+			auto actual = attachment->GetWorldMatrix();
+			const auto bone = animator->matrices[0];
+			const auto handBone = animator->matrices[1];
+			RenderScene scene, visual;
+			auto bounds = AABB(float3(-1, -1, -4), float3(1, 1, -2));
+			scene.items.push_back({body, root->GetWorldMatrix(), bounds});
+			scene.items.push_back({tool, actual, bounds});
+			scene.AddLight(*light);
+			CheckAnimation(pipeline.PrepareScene(camera, grid, scene, visual), "Missing automatic rig snapping");
+			auto pose = visual.items[0].pose.Transposed();
+			auto expected = float3(floorf(t * 2 + .5f) * .5f, -.5f, -3);
+			auto heldTool = visual.items[1].pose.Transposed().TranslatePart();
+			const auto& lamp = visual.lights.at(0);
+			CheckAnimation(pose.TransformPos(bone.TranslatePart()).Distance(expected) < .001f &&
+				pose.TransformPos(handBone.TranslatePart()).Distance(heldTool) < .001f &&
+				float3(lamp.position[0], lamp.position[1], lamp.position[2]).Distance(heldTool) < .001f,
+				"Polyx rig, bone attachment and spot light lost their shared pivot");
+			CheckAnimation(attachment->GetWorldMatrix().Equals(actual) && animator->matrices[0].Equals(bone) &&
+				scene.items[0].pose.Equals(root->GetWorldMatrix()), "Polyx changed an animated simulation pose");
+			CheckAnimation(!RenderPipeline::For(RenderProfile::Standard).PrepareScene(camera, grid, scene, visual),
+				"Polyx animation leaked into a Standard portrait");
+		}
+		std::puts("PASS Polyx animated root, skin, scripted attachment and spot light share one render-only correction");
 	}
 
 	void TestVisualPose()
@@ -711,6 +769,7 @@ void TestAnimatedCharacter(Application& app, int frame)
 		TestGltfChannels();
 		TestGltfExports();
 		TestVisualPose();
+		TestPolyxAnimation();
 		TestTurningMotion();
 		TestClocks();
 		TestLiftedFoot();
@@ -1520,8 +1579,111 @@ static void CheckPolyxPanelScale(ImDrawData& panel, const std::vector<uint8_t>& 
 	std::printf("PASS nearest Game panel sampling on %d Polyx edges\n", edges);
 }
 
+namespace
+{
+	struct PolyxMotionProbe
+	{
+		std::string id;
+		int first = 0, last = 0;
+	};
+
+	void StartPolyxMotion(Application& app, const Camera& view, std::array<PolyxMotionProbe, 2>& probes)
+	{
+		GameFiles::Write("Assets/PolyxMotion.cs", R"(using Lightsteam;
+public sealed class PolyxMotion : Behaviour
+{
+	public override void FixedUpdate()
+	{
+		var camera = Camera.Main;
+		if (camera.SmoothPan) return;
+		float pixel = 2 * camera.OrthographicSize / camera.PixelRows;
+		transform.Position += Vector3.Right * (.4f * pixel);
+	}
+})");
+		app.resources->RefreshPackage(FileSystemProperties::Instance()->rootFolder);
+		auto& scripts = Authoring::GetProject();
+		CheckAnimation(scripts.Verify().ok && scripts.Types().contains("PolyxMotion"), "Cannot compile Polyx movement probe");
+
+		const auto& lens = view.frustum;
+		const float pixel = lens.orthographicHeight / view.options.polyx.pixelRows;
+		for (int i = 0; i < 2; ++i)
+		{
+			auto* marker = Primitives::Place(Primitives::shapes[0], SceneProperties::Instance()->root);
+			CheckAnimation(marker != nullptr, "Missing Polyx movement marker");
+			probes[i].id = marker->uuid;
+			marker->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->castShadows = false;
+			auto* pose = marker->GetComponent<ComponentTransform>(TRANSFORM);
+			pose->position = lens.pos + lens.front * 2 + lens.up * ((i ? -20 : 20) * pixel);
+			pose->position.x = 32 * pixel;
+			// A fractional width exposes a changing edge even before the center crosses a cell.
+			pose->localScale = float3::one * (8.5f * pixel);
+			if (i == 0)
+			{
+				auto* script = static_cast<ComponentScript*>(marker->CreateComponent(SCRIPT));
+				script->entries.push_back({LS_UUID::Generate(), scripts.Buffers().at("Assets/PolyxMotion.cs").id, "PolyxMotion"});
+			}
+			else
+			{
+				auto* body = static_cast<ComponentRigidbody*>(marker->CreateComponent(RIGIDBODY));
+				body->settings.useGravity = false;
+			}
+		}
+		app.scene->Play({"Assets/Scenes/Main.sc"}, scripts.Assembly());
+		auto color = std::make_shared<Material>("Movement marker", Shader::unlit);
+		color->Set("color", float4(1, 0, 1, 1));
+		for (const auto& probe : probes)
+		{
+			auto* marker = Scripts::Find(SceneProperties::Instance()->root, probe.id);
+			CheckAnimation(marker != nullptr, "Play lost a movement marker");
+			marker->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->SetMaterial(color);
+		}
+	}
+
+	void CheckPolyxMotion(std::array<PolyxMotionProbe, 2>& probes, const std::vector<uint8_t>& pixels,
+		int width, int height, int scale, float pixel, int ticks)
+	{
+		for (int i = 0; i < 2; ++i)
+		{
+			auto& probe = probes[i];
+			auto* marker = Scripts::Find(SceneProperties::Instance()->root, probe.id);
+			CheckAnimation(marker != nullptr, "Movement marker disappeared during Play");
+			const float x = marker->GetComponent<ComponentTransform>(TRANSFORM)->position.x;
+			CheckAnimation(std::abs(x / pixel - (32 + ticks * .4f)) < .001f,
+				i ? "Jolt movement lost subpixel precision" : "Script movement lost subpixel precision");
+			if (i && ticks == 0)
+			{
+				auto& motion = marker->GetComponent<ComponentRigidbody>(RIGIDBODY)->motion;
+				motion.velocity = float3::unitX * (.4f * pixel / float(WorldTime::fixedDeltaTime));
+				motion.velocityChanged = true;
+			}
+			// At 0.4 pixels the marker stays put. At 0.8 the camera also steps
+			// one cell to the right, so both visible edges must still coincide.
+			const int row = height / 2 + (i ? 20 : -20) * scale;
+			int first = width, last = 0;
+			for (int column = width / 2; column < std::min(width, width / 2 + 48 * scale); ++column)
+			{
+				const auto* color = &pixels[(row * width + column) * 4];
+				if (color[0] < 210 || color[1] > 45 || color[2] < 210) continue;
+				first = std::min(first, column);
+				last = column;
+			}
+			std::printf("Polyx %s tick %d, world %.3f cells, Game edges %d to %d\n",
+				i ? "Jolt" : "C#", ticks, x / pixel, first, last);
+			CheckAnimation(last - first >= 6 * scale, "Game panel lost a Polyx movement marker");
+			if (ticks == 0)
+			{
+				probe.first = first;
+				probe.last = last;
+			}
+			CheckAnimation(first == probe.first && last == probe.last,
+				i ? "Jolt motion crossed a Game pixel too early or too late" : "Script motion crossed a Game pixel too early or too late");
+		}
+	}
+}
+
 void TestPolyxPan(Application& app, int frame)
 {
+	static std::array<PolyxMotionProbe, 2> probes;
 	if (frame == 7) ImGui::SetWindowFocus("Game");
 	if (frame < 10 || frame > 19) return;
 	auto* cameras = CameraProperties::Instance();
@@ -1531,9 +1693,9 @@ void TestPolyxPan(Application& app, int frame)
 	if (frame == 10)
 	{
 		// The benchmark overrides the projection. Exercise the actual project defaults here.
-		CheckAnimation(view.frustum.type == OrthographicFrustum && view.options.polyx.smoothPan,
-			"New Polyx project's Main Camera does not enable orthographic snapping and smooth pan");
-		app.scene->Play({"Assets/Scenes/Main.sc"}, {});
+		CheckAnimation(view.frustum.type == OrthographicFrustum && view.options.polyx.smoothPan && TexelSplatting::Active(view),
+			"New Polyx project did not combine orthographic snapping, smooth pan and texel splatting");
+		StartPolyxMotion(app, view, probes);
 		return;
 	}
 	if (frame == 11) return;
@@ -1547,11 +1709,12 @@ void TestPolyxPan(Application& app, int frame)
 		CheckAnimation(starter && starter->camera.frustum.type == OrthographicFrustum &&
 			starter->camera.options.polyx.pixelRows == 180 && starter->camera.options.polyx.smoothPan, "Missing Polyx defaults in a blank scene");
 		auto scene = SceneFormat::CreateDefault();
-		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234}, {"smoothPan", false}};
+		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234}, {"smoothPan", false}, {"texelSplatting", false}};
 		CheckAnimation(app.scene->LoadSnapshot({}, scene.dump()), "Cannot load a perspective Polyx main camera");
 		auto* authored = cameras->Main();
 		CheckAnimation(authored && authored->camera.frustum.type == PerspectiveFrustum &&
-			authored->camera.options.polyx.pixelRows == 234 && !authored->camera.options.polyx.smoothPan, "Polyx replaced saved camera settings");
+			!authored->camera.options.polyx.texelSplatting && authored->camera.options.polyx.pixelRows == 234 &&
+			!authored->camera.options.polyx.smoothPan, "Polyx replaced saved camera settings");
 		std::puts("PASS Polyx project defaults, smooth and stepped Game camera motion in Play, perspective overrides and Stop");
 		return;
 	}
@@ -1572,7 +1735,13 @@ void TestPolyxPan(Application& app, int frame)
 	panel.AddDrawList(window->DrawList);
 	const auto pixels = Graphics::CapturePanel(panel, w, h);
 	if (frame == 12 || frame == 18) CheckPolyxPanelScale(panel, pixels, w, h);
-	if (frame == 18) return;
+	if (frame == 18)
+	{
+		CheckAnimation(view.frustum.type == PerspectiveFrustum && !TexelSplatting::Active(view) && view.Mapping(w, h).pixelated,
+			"Disabling splatting did not restore the perspective grid");
+		return;
+	}
+	CheckAnimation(TexelSplatting::Active(view), "Orthographic Game view lost its texel probe in Play");
 	const auto mapping = view.Mapping(w, h);
 	const int scale = mapping.content.height / mapping.rows;
 	CheckAnimation(mapping.snap && scale >= 2 && !pixels.empty(), "Polyx Game view has no room for a smooth camera step");
@@ -1613,11 +1782,22 @@ void TestPolyxPan(Application& app, int frame)
 	{
 		transform->position.x = 0;
 		main->ApplySettings({{"smoothPan", false}});
+		GameTime::Pause();
 	}
 	if (frame == 15) transform->position.x = -step;
 	if (frame == 16) transform->position.x = mapping.pixelSize;
-	// A perspective camera draws to the same low-resolution grid.
-	if (frame == 17) main->ApplySettings({{"projection", 0}});
+	if (frame >= 15)
+	{
+		CheckPolyxMotion(probes, pixels, w, h, scale, mapping.pixelSize, frame - 15);
+		if (frame < 17) app.scene->Step(WorldTime::fixedDeltaTime, true);
+		else
+		{
+			GameTime::Unpause();
+			std::puts("PASS C# and Jolt motion in Play preserve fractional world positions and snap at the Game pixel boundary");
+		}
+	}
+	// Check nearest panel sampling on the opt-out perspective grid too.
+	if (frame == 17) main->ApplySettings({{"projection", 0}, {"texelSplatting", false}});
 }
 
 void TestShowcase(bool exportPlayer, bool benchmark)

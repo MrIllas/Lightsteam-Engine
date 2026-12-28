@@ -118,6 +118,7 @@ void RenderScene::Clear()
 	items.clear();
 	emitters.clear();
 	lights.clear();
+	lightOwners.clear();
 	shadows.clear();
 }
 
@@ -139,6 +140,8 @@ void RenderScene::AddLight(const ComponentLight& light, const float4x4* pose)
 	{
 		shadows.push_back({uint32_t(data.spot[3]), light.settings.shadow});
 	}
+	lightOwners.resize(lights.size(), nullptr);
+	lightOwners.push_back(light.owner);
 	lights.push_back(data);
 }
 

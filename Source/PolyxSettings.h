@@ -12,7 +12,7 @@ struct PolyxViewSettings
 	int poseRate = 0;
 	float wallFade = 0;
 	int revealMask = -1, wallMask = -1;
-	bool texelSplatting = false;
+	bool texelSplatting = true;
 	int probeResolution = 128;
 	float probeSpacing = 1;
 };
@@ -20,10 +20,11 @@ struct PolyxViewSettings
 // Mesh Renderer options that only the Polyx pipeline reads.
 struct PolyxMeshSettings
 {
-	enum class Snap { Off, Self, Parent, Root };
+	// Zero was the serialized default before automatic motion snapping.
+	enum class Snap { Automatic, Self, Parent, Root, Off };
 	enum class Reveal { Off, Target, Blocker };
 
-	Snap snap = Snap::Off;
+	Snap snap = Snap::Automatic;
 	Reveal reveal = Reveal::Off;
 	// Degrees between facing directions. Zero keeps smooth rotation.
 	float yaw = 0;

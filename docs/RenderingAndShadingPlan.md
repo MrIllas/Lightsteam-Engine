@@ -33,7 +33,7 @@ Prove this with Lit and Unlit before expanding the lighting and post stack.
 [Lighting](#lighting-and-shadows) ·
 [Post-processing](#image-quality-and-post-processing) · [Scale](#scene-scalability) ·
 [Native Polyx](#native-polyx) · [Orthographic](#orthographic-polyx) ·
-[Texel splatting](#perspective-polyx-with-texel-splatting) · [Verification](#release-checks)
+[Texel splatting](#polyx-with-texel-splatting) · [Verification](#release-checks)
 
 ## Delivery roadmap
 
@@ -51,7 +51,7 @@ regression checks together. Verify the same scene in the editor and a player at 
 | 5 | Dynamic shadows and core post-processing | 1–2 for first shadow, 4 for lighting integration and HDR post | Prove a directional shadow first. Test cascades, spots, points and cutouts with clustered and fallback light lists. Verify bloom, grading, automatic exposure, FXAA and MSAA with sharp UI. |
 | 6 | Stylized families, custom passes and material authoring | 2 for surfaces, 4–5 for integrated examples | Add Toon, Flat, VertexLit and MatCap independently. Author water, outlines, a compute texture and a full-screen effect using only project files and the library. |
 | 7 | Scene scale and streaming | 1–2 | Measure instancing with unique overrides, mesh LOD, occlusion, mip residency and pipeline warm-up independently. |
-| 8 | Perspective Polyx experiment | 1, capture data from 2 and instanced draws from 7 | Compare a single static probe with low-resolution rasterization first. Justify each additional capture, verify motion and disocclusion, then repeat with 4–5 enabled. |
+| 8 | Polyx texel splatting in both projections | 1, capture data from 2 and instanced draws from 7 | Compare a single static probe with low-resolution rasterization first. Justify each additional capture, verify motion and disocclusion, then repeat with 4–5 enabled. |
 | 9 | Baked GI, advanced surfaces and effects | Per feature below | Verify baked bounce and moving receivers for GI. Assess each material or effect independently with its fallback and cost. |
 | 10 | Extended text authoring tools and release verification | Each feature selected for release | Verify shader discovery and diagnostics, migration, mixed views, supported limits, packed and loose players and performance against agreed budgets. |
 
@@ -104,7 +104,7 @@ and probe updates. Keep palette choices, ink rules and logical pixel size under 
 | Rendering mode | Camera behavior |
 | --- | --- |
 | Standard 3D | Full-resolution output by default, with optional MSAA, tone mapping and post effects |
-| Polyx | Orthographic grid snapping, smooth or stepped pan, point sampling and held poses. Perspective views can use a low-resolution grid or experimental texel splatting. |
+| Polyx | Texel splatting defaults to on in both projections. Orthographic views keep their grid, smooth or stepped pan and point sampling. Perspective views use a low-resolution grid when splatting is off. |
 
 Use material shaders for art direction. A single view can mix Lit, PBR, Toon, Flat, VertexLit,
 MatCap, Unlit and custom shaders. Inherit uses the project, profile asset or camera choice.
@@ -114,7 +114,7 @@ to shaders that explicitly read `GetSurfaceStyle()`. Keep color reduction off by
 Keep **projection**, **render destination**, **sampling** and **material shading** independent.
 `Camera.RenderMode` already selects main, always-on or texture output. Preserve that meaning.
 A profile can request Standard or Polyx sampling. Polyx selects the grid for orthographic views
-and offers optional texel splatting for perspective views. A standard camera can also be orthographic. Missing
+and supports per-camera texel splatting in both projections. A standard camera can also be orthographic. Missing
 settings in old projects resolve to Standard. Show the requested profile, effective settings,
 estimated resources and any fallback in the Inspector.
 
@@ -268,8 +268,8 @@ the acquired swapchain image and presentation completion. Skip zero-sized views.
 **Fallback order.** Respect the original minimum device requirements. Probe compute, format,
 filtering, sample-count, storage and descriptor limits for the chosen passes. Offer a supported
 reduced quality configuration when possible. Without compute, use conventional forward lights,
-CPU skinning as needed and orthographic rasterization where appropriate. For unavailable perspective
-splatting, preserve perspective and offer ordinary rasterization with an explicit warning. Never
+CPU skinning as needed and orthographic rasterization where appropriate. If splatting is unavailable,
+keep the selected projection and grid and report the fallback to ordinary rasterization. Never
 change the game's projection to hide a fallback. Fail export preflight for a required feature
 without an allowed fallback.
 
@@ -646,7 +646,7 @@ by default.
 
 For a stylized camera, let artists lock exposure and apply color correction before final palette
 selection. A strict palette mode prevents later operations from introducing new world colors.
-On perspective Polyx, keep the patch grid stable in probe space and shade from the display
+With Polyx splatting, keep the patch grid stable in probe space and shade from the display
 camera. Screen effects can move relative to those texels. Show this behavior in preview.
 
 ### Anti-aliasing and temporal history
@@ -691,23 +691,23 @@ justify them. Keep editor operations off rendering workers.
 
 ## Native Polyx
 
-Enable Polyx on the existing Camera component. A view controls grid or probe sampling. Use the
+Enable Polyx on the existing Camera component. A view controls grid and probe sampling. Use the
 common geometry, light and surface inputs for the appearance. The Scene camera stays independent,
 with an explicit preview of the selected camera. All persistent state belongs to the individual
 view, including isolated previews.
 
 ### Camera and object controls
 
-- **Polyx mode** controls grid sampling and optional perspective splatting. Materials own
+- **Polyx mode** controls grid sampling and texel splatting. Materials own
   light ramps. Both modes can share grading, ink, palettes and dithering. Allow camera-local
   overrides for framing and resolution. A profile change should be undoable and show which
   cameras share the asset.
 - **Orthographic** exposes visible rows, adaptive columns or locked framing, integer fit or fill,
   stepped or smooth pan, pixel zoom and a snap policy during rotation. Start with 270 rows,
   adaptive columns and smooth pan. Keep ordinary orthographic size available for optical zoom.
-- **Perspective** exposes face resolution, grid spacing in world units, transition distance and a
-  diagnostic view of uncovered pixels. Show estimated memory before allocating. Label this path
-  experimental until the moving-camera tests pass.
+- **Texel Splatting** defaults to on for both projections. Keep the saved per-camera toggle,
+  face resolution and grid spacing in world units. Show probe status alongside grid diagnostics.
+  Keep the experimental label until the moving-camera tests pass.
 - **Mesh Renderer** chooses the inherited surface, a Polyx material override or conventional
   drawing. A render-only snap group can designate a shared pivot for a moving hierarchy. Optional
   yaw steps can use 45 degrees. Offer an isometric camera preset. Gameplay camera components
@@ -717,8 +717,8 @@ view, including isolated previews.
 smooth pan. Mark the player's root as the snap pivot for its body and equipment. Give the player an
 ink outline and let the floor inherit the scene palette. Open a second, standard perspective view of
 the same player in an inventory Render Texture. The portrait uses the original material and
-continuous pose. Its camera never inherits the gameplay camera's rounding. Once the perspective
-experiment is available, changing projection can select texel splatting without rebuilding the scene.
+continuous pose. Its camera never inherits the gameplay camera's rounding. Changing projection
+preserves the camera's splatting toggle.
 
 ### What becomes native
 
@@ -759,16 +759,16 @@ crop for input. Verify 1919 × 1080 ↔ 1920 × 1080 at 270 rows. Adaptive mode 
 output rows, at odd sizes and with pixel zoom.
 
 Use `p = 2 × orthographicSize / H` world units per texel, a fixed world anchor `A` and camera
-right and up vectors `R` and `U`. For position `C`, compute in double precision where practical.
+right, up and forward vectors `R`, `U` and `F`. For position `C`, compute in double precision where practical.
 
 ```text
-q = (dot(C - A, R), dot(C - A, U)) / p
-n = floor(q + 0.5)
+q = (dot(C - A, R), dot(C - A, U), dot(C - A, F)) / p
+n = roundNearestEven(q)
 r = q - n
-drawCamera = C - p × (r.x × R + r.y × U)
+drawCamera = C - p × (r.x × R + r.y × U + r.z × F)
 ```
 
-Snap only the two projected axes. Preserve forward depth, clip planes and the simulation pose.
+Round all three orthographic axes and use only the two projected residuals for smooth pan. Preserve the simulation pose.
 Anchor each calculation to the world so reversing direction or replaying a frame cannot accumulate
 drift.
 
@@ -784,7 +784,7 @@ For pixel zoom, use an integer crop in strict mode and recompute display scale f
 extent. Align the centered crop to a texel boundary, assigning any extra texel consistently to
 one edge. Sample at output pixel centers with nearest filtering and clamp.
 
-At positive integer scale `k`, replace `r` in the smooth crop with `(floor(k × q + 0.5) - k × n) / k`.
+At positive integer scale `k`, replace `r` in the smooth crop with `(roundNearestEven(k × q) - k × n) / k`.
 Rounding the combined displacement first keeps the step consistent across zero and grid boundaries.
 At 1×, the smallest crisp step is one logical pixel.
 
@@ -798,7 +798,7 @@ at every viewport edge without an empty border.
 
 Compute a group's delta from its world pivot using the same basis and grid. Apply that delta once to
 the group's draw matrices, including attachments and all parts of a skinned character. Preserve
-relative bone transforms. Leave static scenery in its authored arrangement. Recompute inverse
+relative bone transforms. Group connected scenery by its common pivot to preserve relative offsets. Recompute inverse
 matrices and transform or conservatively expand bounds for culling. Use the same visual pose in
 depth, outline, picking and color passes.
 
@@ -810,8 +810,8 @@ the visual bones at a selected rate while root movement follows the current simu
 the [visual pose rules](#visual-pose-ownership) before group snapping.
 
 **Turn policy.** Fixed-angle turns snap at each selected angle. During continuous rotation the
-default suspends positional snapping for the view and its groups together. Offer an explicit
-keep-snapping setting. Detect motion from the final camera orientation, including Timeline and
+camera pauses its own snapping by default. Keep object groups snapped to the rotating axes.
+Use `SnapDuringTurns` to keep the camera snapped too. Detect motion from the final camera orientation, including Timeline and
 scripted animation. Use separate start and stop thresholds and a short settling interval to
 avoid repeated toggles. Recompute from the world anchor on settling or a cut. Expose the active
 state and residual shimmer in preview.
@@ -822,14 +822,19 @@ Repeat with STEP keys, an event crossing and a scripted orbit. Open and close th
 Timeline and portrait in different orders. Compare event counts, root motion, collisions, sample
 times and final grid alignment against the same replay without previews.
 
-### Perspective Polyx with texel splatting
+### Polyx with texel splatting
 
-Perspective projects nearby and distant surfaces at different scales. A single camera offset cannot
-stabilize both. Use [Dylan Ebert's texel splatting method](https://dylanebert.com/texel-splatting/)
-for this branch. A probe is a point in the world that captures six square views around it. Each
+Both projections use [Dylan Ebert's texel splatting method](https://dylanebert.com/texel-splatting/).
+A probe captures six square perspective views around a point in the world. Each
 captured surface sample, or texel, becomes a small patch in 3D. Turning the camera changes how we
 see those patches while the sampling grid stays fixed. Newly revealed geometry, transitions between
 grid cells, moving meshes and view-dependent highlights need explicit handling.
+
+Orthographic cameras capture eligible meshes after grid snapping, including explicit snap groups.
+A correction along the viewing axis must reach the probe and the camera together for depth checks
+to agree. Reproject onto the padded logical grid, then apply the existing Smooth Pan crop and
+point sampling. Perspective cameras keep the probe in world space because their pivot corrections
+vary with the eye. Use the full output for perspective splatting and the logical grid when disabled.
 
 #### Experiment and promotion criteria
 
@@ -923,12 +928,12 @@ prototype, use fully lit visibility until shadow maps are ready. Connect the sha
 lighting and shadow passes in phases 4 and 5. Keep palette selection independent of the light
 list source.
 
-**Perspective resource budget.** At 16 bytes per texel, one six-face 256² probe uses 6 MiB.
+**Texel probe resource budget.** At 16 bytes per texel, one six-face 256² probe uses 6 MiB.
 The optional current, previous and eye probes together use 18 MiB per perspective view at 256²
 or 40.5 MiB at 384². This estimate excludes shaded output, resolve targets, additional in-flight
 versions and allocation overhead.
-Measure allocated memory and capture work before choosing presets. Standard and orthographic
-cameras should allocate zero texel-splatting images. Reflection probes have a separate budget.
+Measure allocated memory and capture work before choosing presets. Standard cameras and Polyx
+cameras with splatting disabled should request no texel-splatting images. Reflection probes have a separate budget.
 
 ## Input, UI and preview contract
 
@@ -964,7 +969,7 @@ fallback reasons.
 | Light stress | Separated rooms, dense lights, glass, offscreen casters, moving sun and an exhausted shadow pool | Compare all-light, clustered and fallback outputs. Report accepted, culled and overflowing lights, shadow coverage and pass timings. |
 | Dense outdoor scene | 10,000 repeated props, animated crowds, foliage, particles and streamed terrain | Draw calls, instance and triangle counts, memory, uploads, visible IDs and frame time with each optimization toggled. |
 | Camera and post stack | HDR interiors and exteriors, glass, moving highlights, text, multiple cameras and cut transitions | Exposure, AA edges, motion trails, transparent depth, correct color conversion and HUD sharpness. |
-| Orthographic Polyx | Tiled floor, 12 Hz rig and weapon, door, ink changes, two blocking walls and a live 60 Hz portrait | Verify the 4× pan example, negative half-steps, thesis figures 39 and 42, picking within one output pixel, intact wall edges and unchanged gameplay replay. |
+| Orthographic Polyx | Tiled floor, 12 Hz rig and weapon, door, ink changes, two blocking walls and a live 60 Hz portrait | Verify snapped splats, the 4× pan example, negative half-steps, thesis figures 39 and 42, picking within one output pixel, intact wall edges and unchanged gameplay replay. |
 | Perspective Polyx | Static rotation, doorway traversal, thin rails, moving gate and actor, rapid grid reversals and teleports | Compare a plain low-resolution perspective camera on the same path. Record texel identity, uncovered pixels, eye fallback fraction, seam errors, actor shimmer and peak probe memory. |
 
 Record deterministic camera paths and fixed frame inputs. For static scenes compare aligned pixels

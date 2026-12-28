@@ -30,9 +30,10 @@ manually so the camera keeps its rotation.
 1. Choose **Adaptive columns** for integer scaling at the current aspect. Use **Locked
    framing** to hold a fixed grid across displays or **Fill** to cover the screen. Check
    the actual grid, raster and scale in the camera Inspector.
-2. On the actor's Mesh Renderer, set **Polyx Snap** to **Parent group** to move the rig
-   and its accessories together. **Polyx Yaw** steps the heading in degrees. Leave it at
-   zero for free rotation. To hold animation on this camera, try **Polyx Pose Rate** at 12.
+2. Leave **Polyx Snap** on **Automatic**. Movement from scripts, physics and animation
+   snaps for this camera. A rig keeps its attachments and joint offsets. Use **Parent group**
+   for props that need a shared pivot. **Polyx Yaw** steps the heading in degrees. Leave it
+   at zero for free rotation. To hold animation on this camera, try **Polyx Pose Rate** at 12.
 3. For a clear view through obstacles, give the actor the **Target** reveal role and
    each wall the **Blocker** role. Set **Wall Fade** to 0.5 on this camera. A rear wall
    remains solid.
@@ -47,11 +48,16 @@ For click selection through a wall cutout, request a
 [visual pick](../API/Camera.md#requestvisualpick) on the camera that draws the actor.
 Use a physics raycast when you need to test the wall's collider.
 
-Perspective Polyx uses the same grid settings without snapping by default. Enable **Texel Splatting (Experimental)**
-to try a six-face capture of eligible static meshes. Each patch samples the material's shading
-in the camera view. Depth checks protect silhouettes and ordinary geometry fills gaps. Check the probe status in
-the Inspector and watch for shading changes around moving doorways and thin railings.
-Disable **Texel Splatting** to return to the perspective grid. See [Camera](../API/Camera.md#texelsplatting) for limits and controls.
+**Texel Splatting (Experimental)** is on by default for both Polyx projections. In an
+older scene, check the saved toggle on the camera. Orthographic cameras keep the pixel
+grid, snapping and Smooth Pan with splatting on or off. Perspective cameras snap motion
+at each pivot's depth and use full resolution with splatting on. Turn it off to use a
+low-resolution perspective grid.
+
+Look for **Probe captured** or **Probe reused** in the Inspector. Each patch samples the
+material's shading in the camera view. Depth checks protect silhouettes and ordinary
+geometry fills gaps. Check doorways and thin railings during a pan. See
+[Camera](../API/Camera.md#texelsplatting) for limits and controls.
 
 ## Skyboxes
 

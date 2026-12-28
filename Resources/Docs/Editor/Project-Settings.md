@@ -13,7 +13,7 @@ Choose **Rendering > Default profile**. New projects start in **Standard 3D**. A
 | Profile | Camera behavior |
 | --- | --- |
 | Standard 3D | Uses the camera resolution and the shaders assigned to materials. Supports MSAA. |
-| Polyx | Uses a pixel grid, with grid snapping and Smooth Pan in orthographic views. Perspective cameras can opt into experimental texel splatting. |
+| Polyx | Enables [texel splatting](../API/Camera.md#texelsplatting) by default in both projections. Orthographic cameras keep grid snapping and Smooth Pan. Each camera has its own toggle. |
 
 Choose the [material shader](../Assets/Materials.md) for each surface. Either camera mode can show a PBR metal shield, a toon character and scenery with custom shading together. Switching to Polyx keeps their lighting. **Color Levels** and **Palette** are optional in both modes.
 

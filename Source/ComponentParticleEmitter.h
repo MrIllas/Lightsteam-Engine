@@ -29,8 +29,8 @@ public:
 	float4 color = {1, .6f, .2f, 1};
 
 private:
-	void DrawBillboards(const Camera& camera, bool depth);
-	Graphics::Handle quad = 0;
+	Graphics::Handle Geometry();
+	Graphics::Handle quad = 0, octahedron = 0;
 	struct Particle
 	{
 		float3 position, velocity;
@@ -38,7 +38,4 @@ private:
 	};
 	std::mt19937 random;
 	std::vector<Particle> particles;
-	std::vector<Graphics::VertexData> vertices;
-	Graphics::Handle geometry[Graphics::framesInFlight]{};
-	uint64_t revision = 1, uploaded[Graphics::framesInFlight]{};
 };

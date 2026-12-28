@@ -1015,6 +1015,67 @@ static void TestAffineBounds()
 	puts("PASS mirrored, nonuniform and sheared mesh bounds against all eight corners");
 }
 
+static void TestParticleMotion(Graphics::Handle target)
+{
+	Camera grid, standard;
+	grid.Configure({{"profile", 5}, {"projection", 1}, {"orthographicSize", 3}, {"pixelRows", 24},
+		{"viewport", {0.f, 0.f, .5f, 1.f}}, {"background", {0, 0, 0, 1}}});
+	grid.frustum.front = -float3::unitZ;
+	standard.CopyView(grid);
+	standard.Configure({{"profile", 0}, {"viewport", {.5f, 0.f, .5f, 1.f}}});
+	using Mode = ComponentParticleEmitter::Mode;
+	for (auto mode : {Mode::Solid, Mode::AlphaBillboard, Mode::AdditiveBillboard})
+	{
+		GameObject sparks("Moving particle");
+		sparks.GetComponent<ComponentTransform>(TRANSFORM)->position = float3(0, 0, -4);
+		auto* emitter = static_cast<ComponentParticleEmitter*>(sparks.CreateComponent(PARTICLE_EMITTER));
+		emitter->mode = mode;
+		emitter->size = 1.15f;
+		emitter->velocity = float3::unitX;
+		emitter->gravity = 0;
+		emitter->spread = 0;
+		emitter->Burst(1);
+		RenderScene scene;
+		scene.emitters.push_back(emitter);
+		auto render = [&]()
+		{
+			auto frame = RequireFrame();
+			Graphics::BeginTarget(target);
+			Renderer::DrawStack({&grid, &standard}, 96, 96, scene);
+			Graphics::EndTarget();
+			Graphics::Present(frame, nullptr);
+			int width = 0, height = 0;
+			auto pixels = Graphics::CaptureCamera(target, width, height);
+			if (width != 96 || height != 96) throw std::runtime_error("Missing particle motion capture");
+			return pixels;
+		};
+		// 0.25 world units per logical pixel. Render both views in the same
+		// submission to catch shared particle positions leaking between views.
+		const auto start = render();
+		emitter->Simulate(.1f);
+		const auto before = render();
+		emitter->Simulate(.05f);
+		const auto after = render();
+		bool visible = false, moved = false;
+		for (int y = 0; y < 96; ++y)
+		{
+			for (int x = 0; x < 48; ++x)
+			{
+				const auto left = (y * 96 + x) * 4;
+				const auto right = left + 48 * 4;
+				if (start.at(left) > 128) visible = true;
+				if (start.at(right) != before.at(right)) moved = true;
+				if (start.at(left) != before.at(left))
+					throw std::runtime_error("Polyx particle moved before crossing the half-pixel threshold");
+				if (x < 44 && start.at(left) != after.at(left + 4 * 4))
+					throw std::runtime_error("Polyx particle failed to move by one logical pixel");
+			}
+		}
+		if (!visible || !moved) throw std::runtime_error("Particle missing or snapped in the Standard view");
+	}
+	puts("PASS solid, alpha and additive particle motion on simultaneous Polyx and Standard cameras");
+}
+
 static void TestMaterials(Graphics::Handle target)
 {
 	ShaderManager::Init(false);
@@ -1210,6 +1271,7 @@ static void TestMaterials(Graphics::Handle target)
 		burst = nullptr;
 	}
 	puts("PASS transparent layers, order, instanced alpha and additive billboards");
+	TestParticleMotion(target);
 	auto hidden = flat;
 	MaterialState cull;
 	cull.cull = Graphics::CullMode::Front;

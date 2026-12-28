@@ -293,7 +293,7 @@ void ComponentMeshRenderer::SetRenderOptions(const nlohmann::ordered_json& data)
 	if (reveal < 0 || reveal > 2) throw std::runtime_error("Invalid Polyx reveal role");
 	auto yaw = data.value("polyxYaw", 0.f);
 	bool fixed = data.value("polyxStatic", true);
-	if (snap < 0 || snap > 3 || !std::isfinite(yaw) || yaw < 0 || yaw > 360)
+	if (snap < 0 || snap > int(PolyxMeshSettings::Snap::Off) || !std::isfinite(yaw) || yaw < 0 || yaw > 360)
 		throw std::runtime_error("Invalid Polyx snap settings");
 	profile = style;
 	sortingLayer = data.value("sortingLayer", 0);

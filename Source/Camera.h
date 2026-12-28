@@ -8,6 +8,7 @@
 #include "RenderProfile.h"
 #include <string>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <unordered_map>
 #include "MathGeoLib/include/Math/float2.h"
@@ -35,6 +36,8 @@ struct CameraMapping
 	float4 crop = float4(0, 0, 1, 1);
 	Frustum draw, lens;
 	float pixelSize = 0;
+	// World units per unit of eye depth for a perspective motion step.
+	float pixelSlope = 0;
 	bool pixelated = false, snap = false, reduced = false;
 
 	static void FitLens(Frustum& lens, float aspect);
@@ -87,6 +90,8 @@ public:
 	Camera& operator=(const Camera&) = delete;
 	CameraOptions options;
 	CameraStats stats;
+	// Only temporary raster and presentation cameras carry a fitted grid.
+	std::optional<CameraMapping> rasterMapping;
 	ExposureHistory metering;
 	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;

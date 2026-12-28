@@ -7,8 +7,9 @@
 class PolyxPipeline : public RenderPipeline
 {
 public:
+	static float4x4 VisualWorld(const CameraMapping& view, GameObject* object, const float4x4& world, int poseRate);
 	int Samples(const CameraOptions& options) const override;
-	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& scene,
+	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 		const std::vector<size_t>& visible, bool depth) const override;
 	void MapView(const Camera& camera, CameraMapping& view) const override;
 	bool PrepareScene(const Camera& camera, const CameraMapping& view, const RenderScene& scene, RenderScene& adjusted) const override;

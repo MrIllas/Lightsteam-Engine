@@ -16,7 +16,7 @@ Select a material in the Library or expand **Mesh Renderer** on an object. Chang
 
 Lightsteam/Unlit has only `color` and `albedo` and ignores lights.
 
-Choose **Lightsteam/Toon** for bands and ramps, **Lightsteam/Flat** for face lighting, or **Lightsteam/VertexLit** for lighting at vertices. These shaders can share a scene and work with both [rendering modes](../Editor/Project-Settings.md#rendering). A Polyx camera adds a pixel grid or perspective texel splatting. Both modes can apply a palette to the whole image.
+Choose **Lightsteam/Toon** for bands and ramps, **Lightsteam/Flat** for face lighting, or **Lightsteam/VertexLit** for lighting at vertices. These shaders can share a scene and work with both [rendering modes](../Editor/Project-Settings.md#rendering). Polyx cameras support [texel splatting](../API/Camera.md#texelsplatting) in both projections and keep the orthographic pixel grid. Both modes can apply a palette to the whole image.
 
 When you switch shaders, the material keeps values whose names the new shader does not use. They return when you switch back.
 

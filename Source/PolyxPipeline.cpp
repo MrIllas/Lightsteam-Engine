@@ -37,73 +37,137 @@ namespace
 		return float4x4::identity;
 	}
 
+	using Snap = PolyxMeshSettings::Snap;
 	using Groups = std::unordered_map<GameObject*, float4x4>;
 
-	Groups SnapGroups(const RenderScene& scene, const CameraMapping& view)
+	GameObject* Pivot(GameObject* object, Snap mode, bool skin)
 	{
-		using Snap = PolyxMeshSettings::Snap;
+		if (!object || mode == Snap::Off) return nullptr;
+		if (mode == Snap::Root)
+		{
+			while (object->parent && object->parent->parent) object = object->parent;
+			return object;
+		}
+		if ((mode == Snap::Parent || skin) && object->parent) return object->parent;
+		if (mode == Snap::Automatic)
+		{
+			// A scripted child may move independently of a physics body. A rig
+			// still owns its attachments, even if an accessory has a script.
+			for (auto* node = object; node; node = node->parent)
+			{
+				if (node->GetComponent(ANIMATOR)) return node;
+				if (node->GetComponent(RIGIDBODY) || node->GetComponent(CHARACTER_CONTROLLER))
+					return object->GetComponent(SCRIPT) ? object : node;
+			}
+		}
+		return object;
+	}
+
+	float4x4 PivotWorld(GameObject* pivot, GameObject* owner, const float4x4& world)
+	{
+		if (pivot == owner) return world;
+		auto* transform = pivot->GetComponent<ComponentTransform>(TRANSFORM);
+		auto* source = owner->GetComponent<ComponentTransform>(TRANSFORM);
+		if (!transform || !source) return world;
+		auto parent = transform->GetWorldMatrix().Transposed();
+		// Isolated captures can supply a simulated model pose.
+		auto actual = source->GetWorldMatrix().Transposed();
+		if (!actual.Equals(world, 1e-6f) && actual.Inverse(1e-9f)) parent = world * actual * parent;
+		return parent;
+	}
+
+	float4x4 GroupDelta(const CameraMapping& view, GameObject* pivot, const float4x4& world, float yawStep, int rate)
+	{
+		auto delta = float4x4::identity;
+		if (yawStep > 0)
+		{
+			auto direction = world.TransformDir(float3::unitZ);
+			float yaw = atan2f(direction.x, direction.z);
+			float step = math::DegToRad(yawStep);
+			delta = float4x4::RotateY(floorf(yaw / step + .5f) * step - yaw, world.TranslatePart());
+		}
+
+		// In-place clips can move a whole character in the skeleton while the
+		// GameObject stands still. Move the entire visual rig by one correction.
+		auto point = world.TranslatePart();
+		auto* animator = pivot->GetComponent<ComponentAnimator>(ANIMATOR);
+		if (animator && animator->active && animator->rig && animator->settings.at("rootMotion") == "InPlace")
+		{
+			int root = animator->rig->Index(animator->settings.at("root"));
+			const auto& matrices = rate ? animator->HeldPose(rate).matrices : animator->matrices;
+			if (size_t(root) < matrices.size())
+				point = delta.TransformPos(world.TransformPos(matrices[root].TranslatePart()));
+		}
+		delta.SetTranslatePart(delta.TranslatePart() + PolyxGrid::MotionOffset(view, point));
+		return delta;
+	}
+
+	Groups SnapGroups(const RenderScene& scene, const CameraMapping& view, int rate)
+	{
 		Groups groups;
-		if (!view.snap) return groups;
 		for (const auto& item : scene.items)
 		{
 			auto* renderer = item.component;
 			const auto& settings = renderer->polyx;
-			auto* pivot = renderer->owner;
-			if (!pivot || settings.snap == Snap::Off) continue;
-			// A skinned mesh belongs to its whole rig, including rigid accessories.
-			if ((settings.snap == Snap::Parent || renderer->skinIndex >= 0) && pivot->parent) pivot = pivot->parent;
-			if (settings.snap == Snap::Root)
-			{
-				while (pivot->parent && pivot->parent->parent) pivot = pivot->parent;
-			}
-			if (groups.contains(pivot)) continue;
-			auto* transform = pivot->GetComponent<ComponentTransform>(TRANSFORM);
-			if (!transform) continue;
-			auto world = transform->GetWorldMatrix().Transposed();
-			if (pivot == renderer->owner) world = item.pose.Transposed();
-			else if (auto* object = renderer->owner->GetComponent<ComponentTransform>(TRANSFORM))
-			{
-				// An isolated capture can supply a simulated model pose. Carry its
-				// rigid displacement to the pivot without editing authored transforms.
-				auto actual = object->GetWorldMatrix();
-				if (!actual.Equals(item.pose, 1e-6f))
-				{
-					auto inverse = actual.Transposed();
-					if (inverse.Inverse(1e-9f)) world = item.pose.Transposed() * inverse * world;
-				}
-			}
-			auto point = world.TranslatePart();
-			auto delta = float4x4::identity;
-			if (settings.yaw > 0)
-			{
-				auto direction = world.TransformDir(float3::unitZ);
-				float yaw = atan2f(direction.x, direction.z);
-				float step = math::DegToRad(settings.yaw);
-				delta = float4x4::RotateY(floorf(yaw / step + .5f) * step - yaw, point);
-			}
-			delta.SetTranslatePart(delta.TranslatePart() + PolyxGrid::SnapOffset(view, point));
-			groups.emplace(pivot, delta);
+			if (settings.snap == Snap::Automatic && settings.yaw == 0) continue;
+			auto* pivot = Pivot(renderer->owner, settings.snap, renderer->skinIndex >= 0);
+			if (!pivot || groups.contains(pivot)) continue;
+			auto world = PivotWorld(pivot, renderer->owner, item.pose.Transposed());
+			groups.emplace(pivot, GroupDelta(view, pivot, world, settings.yaw, rate));
 		}
 		return groups;
 	}
 
-	void Pose(RenderScene& scene, const Groups& groups, int rate)
+	float4x4 MotionDelta(const CameraMapping& view, const Groups& groups, GameObject* object,
+		const float4x4& world, int rate)
 	{
-		for (auto& item : scene.items)
+		auto delta = rate ? AttachmentDelta(object, rate) : float4x4::identity;
+		if (!object) return float4x4::Translate(PolyxGrid::MotionOffset(view, world.TranslatePart()));
+		auto* renderer = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		if (renderer && renderer->polyx.snap == Snap::Off) return delta;
+		if (!groups.empty())
 		{
-			auto* object = item.component->owner;
-			auto delta = rate ? AttachmentDelta(object, rate) : float4x4::identity;
 			for (auto* node = object; node; node = node->parent)
 			{
 				auto group = groups.find(node);
-				if (group == groups.end()) continue;
-				delta = group->second * delta;
-				break;
+				if (group != groups.end()) return group->second * delta;
 			}
-			auto world = delta * item.pose.Transposed();
+		}
+		auto* pivot = Pivot(object, Snap::Automatic, renderer && renderer->skinIndex >= 0);
+		auto basis = PivotWorld(pivot, object, world);
+		return GroupDelta(view, pivot, basis, 0, rate) * delta;
+	}
+
+	void Pose(RenderScene& scene, const CameraMapping& view, const Groups& groups, int rate)
+	{
+		for (auto& item : scene.items)
+		{
+			auto world = item.pose.Transposed();
+			const auto delta = MotionDelta(view, groups, item.component->owner, world, rate);
+			world = delta * world;
 			item.pose = world.Transposed();
 			if (rate) item.visualPose = item.component->HeldPose(rate, item.bounds);
 			item.bounds = MathGeoLibUtilities::AffineBounds(item.bounds, item.visualPose ? world : delta);
+		}
+		for (size_t i = 0; i < scene.lights.size(); ++i)
+		{
+			auto& light = scene.lights[i];
+			if (light.position[3] == 0) continue;
+			auto* object = i < scene.lightOwners.size() ? scene.lightOwners[i] : nullptr;
+			float3 point(light.position[0], light.position[1], light.position[2]);
+			float4x4 world = float4x4::Translate(point);
+			if (object)
+			{
+				auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+				world = transform->GetWorldMatrix().Transposed();
+				world.SetTranslatePart(point);
+			}
+			const auto delta = MotionDelta(view, groups, object, world, rate);
+			auto position = delta.TransformPos(point);
+			auto direction = delta.TransformDir(float3(light.direction[0], light.direction[1], light.direction[2]));
+			if (direction.LengthSq() > 0) direction.Normalize();
+			std::copy_n(position.ptr(), 3, light.position);
+			std::copy_n(direction.ptr(), 3, light.direction);
 		}
 	}
 
@@ -116,6 +180,25 @@ namespace
 			item.revealBlocker = (uint32_t(walls) & (1u << object->layer)) != 0;
 		}
 	}
+}
+
+float4x4 PolyxPipeline::VisualWorld(const CameraMapping& view, GameObject* object, const float4x4& world, int poseRate)
+{
+	if (!object || (view.pixelSize == 0 && view.pixelSlope == 0)) return world;
+	const int rate = GameTime::IsStopped() ? 0 : poseRate;
+	Groups groups;
+	// World canvases and screen anchors are drawn outside the mesh list.
+	for (auto* node = object; node; node = node->parent)
+	{
+		auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+		if (!mesh || (mesh->polyx.snap == Snap::Automatic && mesh->polyx.yaw == 0)) continue;
+		auto* pivot = Pivot(node, mesh->polyx.snap, mesh->skinIndex >= 0);
+		if (!pivot) continue;
+		auto basis = PivotWorld(pivot, object, world);
+		groups.emplace(pivot, GroupDelta(view, pivot, basis, mesh->polyx.yaw, rate));
+		break;
+	}
+	return MotionDelta(view, groups, object, world, rate) * world;
 }
 
 int PolyxPipeline::Samples(const CameraOptions&) const
@@ -133,10 +216,10 @@ bool PolyxPipeline::PrepareScene(const Camera& camera, const CameraMapping& view
 	const auto& settings = camera.options.polyx;
 	const int rate = GameTime::IsStopped() ? 0 : settings.poseRate;
 	const bool reveal = CutsHoles(camera.options);
-	const auto groups = SnapGroups(scene, view);
-	if (groups.empty() && !rate && !reveal) return false;
+	if (scene.items.empty() && scene.lights.empty()) return false;
+	const auto groups = SnapGroups(scene, view, rate);
 	adjusted = scene;
-	if (!groups.empty() || rate) Pose(adjusted, groups, rate);
+	Pose(adjusted, view, groups, rate);
 	if (reveal) MarkBlockers(adjusted, settings.wallMask);
 	return true;
 }
@@ -210,10 +293,10 @@ void PolyxPipeline::DescribeView(Graphics::ViewData& data, const Camera& camera,
 	data.revealControl[1] = settings.wallFade;
 }
 
-void PolyxPipeline::Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& scene,
+void PolyxPipeline::Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 	const std::vector<size_t>& visible, bool depth) const
 {
-	TexelSplatting::Draw(owner, raster, size, scene, visible, depth);
+	TexelSplatting::Draw(owner, raster, size, source, scene, visible, depth);
 	Renderer::Draw(raster, size, scene, visible, depth);
 }
 

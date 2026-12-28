@@ -12,6 +12,9 @@ namespace
 
 	double Nearest(double value)
 	{
+		// Match the reference camera's nearest-even rule at half steps.
+		const double lower = std::floor(value);
+		if (value - lower == .5 && std::fmod(lower, 2.) == 0) return lower;
 		return std::floor(value + .5);
 	}
 
@@ -66,10 +69,27 @@ namespace
 float3 PolyxGrid::SnapOffset(const CameraMapping& view, float3 position)
 {
 	if (!view.snap) return float3::zero;
-	auto right = view.draw.WorldRight();
-	double x = GridCoordinate(position, right, view.pixelSize);
-	double y = GridCoordinate(position, view.draw.up, view.pixelSize);
-	return (right * float(Nearest(x) - x) + view.draw.up * float(Nearest(y) - y)) * view.pixelSize;
+	return MotionOffset(view, position);
+}
+
+float3 PolyxGrid::MotionOffset(const CameraMapping& view, float3 position)
+{
+	float pitch = view.pixelSize;
+	if (view.pixelSlope > 0)
+	{
+		// In perspective, preserving eye depth keeps the projected size intact.
+		position -= view.draw.pos;
+		pitch = view.pixelSlope * position.Dot(view.draw.front);
+	}
+	if (!(pitch > 0)) return float3::zero;
+	auto correction = [&](float3 axis)
+	{
+		const double coordinate = GridCoordinate(position, axis, pitch);
+		return axis * float((Nearest(coordinate) - coordinate) * pitch);
+	};
+	float3 offset = correction(view.draw.WorldRight()) + correction(view.draw.up);
+	if (view.pixelSlope == 0) offset += correction(view.draw.front);
+	return offset;
 }
 
 std::array<float, 2> PolyxGrid::DitherOffset(const CameraMapping& view)
@@ -91,7 +111,12 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 	const auto& frustum = camera.frustum;
 	const auto& settings = camera.options.polyx;
 	const bool orthographic = frustum.type == OrthographicFrustum;
-	if (!orthographic && settings.texelSplatting) return;
+	if (!orthographic)
+	{
+		const int rows = settings.texelSplatting ? view.height : settings.pixelRows;
+		view.pixelSlope = 2.f * tanf(frustum.verticalFov * .5f) / rows;
+		if (settings.texelSplatting) return;
+	}
 
 	view.pixelated = true;
 	view.rows = settings.pixelRows;

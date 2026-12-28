@@ -20,7 +20,8 @@ namespace TexelSplatting
 		float uniforms[8]{};
 		Graphics::Handle eye = 0;
 	};
-	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& scene, bool depth);
+	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& source, const RenderScene& scene, bool depth);
 	void Reproject(const Projection& projection, Shader& shader, const Graphics::ViewData& view);
-	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool depth);
+	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
+		const std::vector<size_t>& visible, bool depth);
 }

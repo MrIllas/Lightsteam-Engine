@@ -36,6 +36,7 @@ CameraRect Camera::Fit(int width, int height)
 
 void Camera::CopyView(const Camera& source)
 {
+	rasterMapping.reset();
 	options = source.options;
 	frustum = source.frustum;
 	position = source.position;

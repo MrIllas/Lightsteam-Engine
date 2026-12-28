@@ -8,6 +8,7 @@
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 #include "TextureLease.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include <type_traits>
 #include <algorithm>
 #include <cmath>
@@ -145,8 +146,8 @@ namespace TexelSplatting
 
 	bool Enabled(const Camera& camera)
 	{
-		return camera.Profile() == RenderProfile::Polyx && camera.frustum.type == PerspectiveFrustum &&
-			camera.drawMode == DrawMode::Shaded && camera.options.polyx.texelSplatting;
+		return camera.Profile() == RenderProfile::Polyx && camera.drawMode == DrawMode::Shaded &&
+			camera.options.polyx.texelSplatting;
 	}
 
 	bool Eligible(const RenderItem& item)
@@ -154,7 +155,7 @@ namespace TexelSplatting
 		auto* renderer = item.component;
 		const auto& settings = renderer->polyx;
 		if (item.revealBlocker || item.visualPose || renderer->skinIndex >= 0) return false;
-		if (!settings.isStatic || settings.snap != PolyxMeshSettings::Snap::Off) return false;
+		if (!settings.isStatic) return false;
 		for (auto* object = renderer->owner; object; object = object->parent)
 		{
 			if (object->GetComponent(ANIMATOR) || object->GetComponent(RIGIDBODY) || object->GetComponent(CHARACTER_CONTROLLER)) return false;
@@ -246,7 +247,7 @@ namespace TexelSplatting
 		return atlas;
 	}
 
-	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& scene, bool depth)
+	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& source, const RenderScene& scene, bool depth)
 	{
 		if (!owner.probe) owner.probe = std::make_shared<TexelProbe>();
 		auto& probe = *owner.probe;
@@ -255,16 +256,27 @@ namespace TexelSplatting
 
 		// A face can see surfaces outside the display frustum. Keep the two
 		// visibility sets separate, including their depth and material ownership.
+		// Orthographic snapping includes depth and stays fixed during a pan. Capture
+		// those poses so the probe matches eye depth. Perspective corrections depend
+		// on the eye position, so keep its probe in the original world space.
+		const bool orthographic = raster.frustum.type == OrthographicFrustum;
+		const auto& world = orthographic ? scene : source;
 		RenderScene captured;
-		captured.lights = scene.lights;
-		captured.shadows = scene.shadows;
-		captured.ambient = scene.ambient;
-		for (const auto& item : scene.items)
+		captured.lights = world.lights;
+		captured.shadows = world.shadows;
+		captured.ambient = world.ambient;
+		for (size_t i = 0; i < scene.items.size(); ++i)
 		{
+			const auto& item = scene.items[i];
 			auto* object = item.component->owner;
 			if (object && !(uint32_t(raster.options.mask) & (1u << object->layer))) continue;
 			if (!Eligible(item)) continue;
-			captured.items.push_back(item);
+			auto& surface = captured.items.emplace_back(world.items.at(i));
+			if (!orthographic && item.lod)
+			{
+				surface.lod = item.lod;
+				surface.bounds.Enclose(MathGeoLibUtilities::AffineBounds(surface.lod->mesh.localAABB, surface.pose.Transposed()));
+			}
 		}
 		if (captured.items.empty())
 		{
@@ -275,10 +287,20 @@ namespace TexelSplatting
 		int resolution = raster.options.polyx.probeResolution;
 		Camera face;
 		face.CopyView(raster);
+		// Atlas texels always represent rays from the probe, even for an
+		// orthographic display. AxisDepth reconstructs a perspective face.
+		face.frustum.type = PerspectiveFrustum;
 		face.frustum.pos = face.position = probe.origin;
 		// The display camera clips the reprojected patches. Include surfaces
 		// closer to the probe than the display near plane and allow for eye offset.
 		face.frustum.nearPlaneDistance = (std::min)(.01f, raster.frustum.nearPlaneDistance);
+		if (orthographic)
+		{
+			// An off-axis corner of a wide, shallow view can lie beyond the
+			// display far distance along a cube face's axis.
+			const auto& f = raster.frustum;
+			face.frustum.farPlaneDistance = std::hypot(f.orthographicWidth * .5f, f.orthographicHeight * .5f, f.farPlaneDistance);
+		}
 		face.frustum.farPlaneDistance += raster.options.polyx.probeSpacing;
 		auto atlas = Atlas(owner, face, captured, resolution);
 		if (!atlas) return {};
@@ -314,7 +336,8 @@ namespace TexelSplatting
 		return image;
 	}
 
-	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& scene, const std::vector<size_t>& visible, bool depth)
+	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
+		const std::vector<size_t>& visible, bool depth)
 	{
 		if (!Enabled(raster))
 		{
@@ -322,7 +345,7 @@ namespace TexelSplatting
 			return;
 		}
 		auto* shader = ShaderManager::Find(Shader::splat);
-		auto projection = Prepare(owner, raster, scene, depth && shader);
+		auto projection = Prepare(owner, raster, source, scene, depth && shader);
 		if (!shader)
 		{
 			owner.probe->status = Status::Unsupported;

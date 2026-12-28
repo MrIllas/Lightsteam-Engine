@@ -6,6 +6,7 @@
 #include "Prefabs.h"
 #include "Physics.h"
 #include "Renderer.h"
+#include "PolyxPipeline.h"
 #include "SceneFormat.h"
 #include "ComponentCamera.h"
 #include "ComponentMeshRenderer.h"
@@ -324,9 +325,11 @@ static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, co
 	{
 		return true;
 	}
-	auto position = transform->GetWorldMatrix().Transposed().TranslatePart();
+	const auto& camera = CameraProperties::Instance()->gameView;
+	const auto view = camera.Mapping(width, height);
+	const auto world = transform->GetWorldMatrix().Transposed();
+	auto position = PolyxPipeline::VisualWorld(view, target, world, camera.options.polyx.poseRate).TranslatePart();
 	position.y += anchor.properties.value("offset", 0.f);
-	const auto view = CameraProperties::Instance()->gameView.Mapping(width, height);
 	const auto projected = view.lens.ViewProjMatrix().Mul(float4(position, 1));
 	if (projected.w <= .0001f)
 	{

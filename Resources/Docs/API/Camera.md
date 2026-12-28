@@ -38,7 +38,7 @@ Returns the main camera or null when none is available.
 `Inherit` uses the project's profile, which starts at `Standard`. Override it with
 `Standard` or `Polyx`. `EffectiveProfile` includes inheritance and the current camera stack's
 fallback. Choose a [material shader](../Assets/Materials.md) for each surface. Only the
-camera controls the grid and the perspective probe. Switching modes preserves material shading
+camera controls the grid and the texel probe. Switching modes preserves material shading
 and full color by default. Choose a ramp shader or enable color reduction separately.
 
 Adjacent `DontClear` cameras can share a layer when their profiles, effects, output rectangles,
@@ -252,8 +252,12 @@ Zoom crops the displayed area and leaves the size of one world texel unchanged.
 Orthographic Polyx draws through a grid-aligned lens. `SmoothPan` defaults to true and moves
 the final crop in output-pixel steps at integer scale. False advances the view by whole
 logical pixels. At 1x both modes look the same. Enlarge Game or reduce `PixelRows`
-to reach 2x. Camera and object snapping pause during continuous turns unless you set
-`SnapDuringTurns`. Use [MeshRenderer](MeshRenderer.md) for individual snap groups.
+to reach 2x. The orthographic grid rounds positions along the camera's right, up and
+forward axes. During a continuous turn the camera pauses its own snapping unless you set
+`SnapDuringTurns`. Objects continue to snap. Use [MeshRenderer](MeshRenderer.md) for snap groups.
+
+World particles, local lights, world canvases and UI following a world target use the
+camera's grid as well. Screen HUD layout and the simulation keep their own coordinates.
 
 ## Grid diagnostics
 
@@ -269,7 +273,7 @@ raster to 486 by 276 and keeps the same framing.
 | `Rect RasterCropUV` | Visible normalized rectangle in the raster, measured from the bottom left |
 | `float WorldUnitsPerPixel` | Orthographic grid spacing. Zero outside orthographic grid modes |
 | `float PixelScale` | Vertical output pixels per displayed logical pixel |
-| `bool GridSnapped` | The grid currently snaps camera and group pivots |
+| `bool GridSnapped` | The orthographic camera is currently snapped to the grid |
 | `bool ReducedResolution` | The output is smaller than the visible grid |
 
 ## PoseRate
@@ -321,25 +325,32 @@ camera layer for [ink](#outline) on a fading wall.
 
 `float ProbeSpacing { get; set; }`
 
-Perspective Polyx uses the [pixel grid](#pixelfit) by default. Its lens stays centered and
-ignores object snapping and smooth pan. Set `TexelSplatting` to true to
-try an experimental six-face capture of static surfaces. Each captured texel
-projects into the view as a small depth-tested patch. Set `ProbeResolution` to 16 through
+Texel splatting is on by default for both Polyx projections. The camera saves the toggle.
+If an older scene saved it as off, turn on **Texel Splatting (Experimental)** in the Inspector.
+
+- **Orthographic** keeps the [pixel grid](#pixelfit), snapping and Smooth Pan. The probe
+  captures snapped static meshes at the same depth the camera sees. Switching splatting off
+  leaves the grid and camera movement unchanged.
+- **Perspective** keeps the lens centered and snaps motion horizontally and vertically at
+  each pivot's depth. Splatting uses output pixels. Switch it off for the low-resolution grid.
+
+A probe captures six views of static surfaces. Each captured texel projects into the camera
+as a small depth-tested patch. Set `ProbeResolution` to 16 through
 512 texels per face edge (default 128). `ProbeSpacing` sets the world grid between capture
 centers, 0.01 to 100 units (default 1). The probe stays put until the eye passes 55% of
 one cell on an axis. A smaller cell reduces parallax and causes more frequent recaptures.
 
 Static, opaque meshes that write depth can use any material shader, including custom
-surface and vertex/fragment programs. No separate depth pass is required. Animated meshes,
-snapped objects, physics actors, participating wall blockers and transparent surfaces
-continue through the camera's regular draw with their own materials.
+surface and vertex/fragment programs. Explicit snap groups also qualify. No separate depth
+pass is required. Animated meshes, physics actors, participating wall blockers and transparent
+surfaces continue through the camera's regular draw with their own materials.
 
 The probe captures the closest surface. The camera renders participating meshes with their
 forward shaders each frame. A patch takes its color from the projected center in this view,
 so camera-dependent highlights and time-based effects use current inputs. The camera checks
 depth at the center and each covered pixel. Ordinary geometry fills gaps and rejected samples.
-Thin rails and nearly coincident surfaces warrant a moving-camera check. Set `TexelSplatting`
-to false to return to the perspective grid without changing shaders.
+Check thin rails and nearly coincident surfaces while moving the camera. Set `TexelSplatting`
+to false to skip the probe and extra camera pass without changing shaders.
 
 `TexelProbeStatus ProbeStatus { get; }`
 
