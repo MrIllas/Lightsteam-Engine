@@ -609,7 +609,7 @@ void UIValidation(Application& app)
 			check(frame.Recording(), "Missing texture UI frame");
 			ui.renderer.Begin();
 			ui.Frame(&root, 320, 240, camera);
-			ui.DrawTextures(camera);
+			Renderer::RenderFeeds({}, {}, Graphics::FrameCount() + 1, &ui);
 			auto handle = target.GetTexture();
 			target.Begin();
 			float clear[4] = {};

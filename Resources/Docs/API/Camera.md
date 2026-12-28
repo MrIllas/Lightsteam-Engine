@@ -430,9 +430,9 @@ Makes this camera the [main camera](#main) that Game shows. An inactive or textu
 `CameraProjection Projection { get; set; }`
 
 [Perspective or orthographic](CameraProjection.md). New camera components default to
-`Perspective`. When a scene leaves the main camera's projection unset, Polyx uses
-`Orthographic` with 180 rows and size 2.5 unless texel splatting is enabled. Saved
-values take precedence. Switching projection keeps `FieldOfView` and `OrthographicSize`.
+`Perspective`. A new scene in a Polyx project starts with an `Orthographic` main camera,
+180 rows and size 2.5. The scene saves these values, so changing the project profile
+later keeps the lens. Switching projection keeps `FieldOfView` and `OrthographicSize`.
 
 ## Orthographic
 

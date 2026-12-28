@@ -301,8 +301,14 @@ namespace Animation
 
 			void ReadMap(Model& model, Surface& surface, const Json& info, const std::string& slot)
 			{
-				auto& map = surface.maps[slot];
 				const auto& texture = data.at("textures").at(info.at("index").get<size_t>());
+				if (!texture.contains("source"))
+				{
+					// An extension supplies the image, such as WebP or KTX2. Import the rest of the model.
+					LOG(LOG_TYPE::ATTENTION, "%s uses an unsupported image format. Assign a texture in the material.", slot.c_str());
+					return;
+				}
+				auto& map = surface.maps[slot];
 				map.image = texture.at("source");
 				if (!model.images.contains(map.image))
 				{

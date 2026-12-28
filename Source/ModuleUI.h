@@ -12,7 +12,6 @@ public:
 	bool CleanUp() override;
 	void Frame(GameObject* root, int w, int h, Camera& camera);
 	void Draw(int w, int h, Camera& camera);
-	void DrawTextures(Camera& camera);
 	void PreviewFeeds(GameObject* root, const std::vector<Camera*>& cameras, const struct RenderScene& scene,
 		uint64_t frame, const std::set<std::string>& allowed);
 	std::set<std::string> textureConflicts;

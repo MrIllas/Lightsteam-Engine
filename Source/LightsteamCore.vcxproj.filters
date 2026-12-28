@@ -200,6 +200,18 @@
     <ClCompile Include="ShadowAtlas.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
+    <ClCompile Include="RenderPipeline.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="StandardPipeline.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="PolyxPipeline.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="PolyxGrid.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
     <ClCompile Include="TexelSplatting.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
@@ -513,6 +525,21 @@
     </ClInclude>
     <ClInclude Include="ShadowAtlas.h">
       <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="RenderPipeline.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="StandardPipeline.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="PolyxPipeline.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="PolyxGrid.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="PolyxSettings.h">
+      <Filter>Source\Core\Render</Filter>
     </ClInclude>
     <ClInclude Include="TexelSplatting.h">
       <Filter>Header\Core\Render\Graphics</Filter>

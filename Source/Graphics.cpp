@@ -2389,7 +2389,7 @@ namespace Graphics
 				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
 									 (options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) |
 									 (options.surfaceOverlay ? 1u << 11 : 0) | (options.writeAlpha ? 1u << 12 : 0) |
-									 (options.mirrored ? 1u << 13 : 0) | (options.replayDepth ? 1u << 14 : 0) |
+									 (options.mirrored ? 1u << 13 : 0) |
 									 (hdr ? 1u << 15 : 0) | (caster ? 1u << 16 : 0) | (resolve ? 1u << 17 : 0) |
 									 (uint32_t(samples) << 18) | (depthOnly ? 1u << 25 : 0);
 				if (auto it = variants.find(key); it != variants.end()) return it->second;
@@ -2439,11 +2439,6 @@ namespace Graphics
 				depth.depthWriteEnable = options.depthTest && state.depthWrite;
 				depth.depthCompareOp = options.surfaceOverlay ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_LESS;
 				if (resolve) depth.depthCompareOp = VK_COMPARE_OP_ALWAYS;
-				if (options.replayDepth)
-				{
-					depth.depthWriteEnable = VK_FALSE;
-					depth.depthCompareOp = VK_COMPARE_OP_EQUAL;
-				}
 				if (caster)
 				{
 					// Move sloping casters away from the light by the PCF footprint.

@@ -278,7 +278,7 @@ std::string Projects::StartupScene(GameBuilder::Settings& settings, bool setting
 	const auto temporary = fs::path("Assets/Scenes") / (LS_UUID::Generate() + ".tmp");
 	try
 	{
-		GameFiles::Write(temporary, SceneFormat::CreateDefault().dump(4));
+		GameFiles::Write(temporary, SceneFormat::CreateDefault(settings.game.renderProfile).dump(4));
 		if (!MoveFileW(temporary.c_str(), fs::path(mainScenePath).c_str()))
 		{
 			throw std::runtime_error("Cannot create Assets/Scenes/Main.sc.");
@@ -315,7 +315,7 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name, Re
 		fs::create_directories(root / "Ember's Vault/Generated");
 		fs::create_directories(root / "Ember's Vault/Attachments");
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
-		const auto scene = SceneFormat::CreateDefault().dump(4);
+		const auto scene = SceneFormat::CreateDefault(renderProfile).dump(4);
 		GameFiles::Write(root / settings.game.scenes.front(), scene);
 		if (showcase) CreateSampleFiles(root, scene);
 		GameFiles::Write(root / "BuildSettings.json", Json(settings).dump(2));
@@ -409,8 +409,8 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 	auto& camera = objects.at(1).at("Components");
 	camera[0]["Position"] = {0, 2.8f, 6.4f};
 	camera[0]["Rotation"] = {-17.f, 0, 0};
-	camera[1]["Camera"] = {{"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
-		{"profileAsset", profileId}, {"background", {.07f, .1f, .16f, 1}}};
+	camera[1]["Camera"].update({{"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
+		{"profileAsset", profileId}, {"background", {.07f, .1f, .16f, 1}}});
 	auto& sun = objects.at(2).at("Components").at(1).at("Light");
 	sun["shadows"] = true;
 	sun["shadowDistance"] = 24.f;

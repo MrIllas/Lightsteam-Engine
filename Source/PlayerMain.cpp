@@ -117,12 +117,12 @@ namespace
 		for (const auto* camera : views->gameCameras)
 		{
 			const auto& lens = camera->camera;
-			if (lens.options.mode == CameraOptions::Mode::Always && lens.Profile() == RenderProfile::Standard && !lens.options.poseRate &&
+			if (lens.options.mode == CameraOptions::Mode::Always && lens.Profile() == RenderProfile::Standard && !lens.options.polyx.poseRate &&
 				lens.stats.rendered && lens.stats.visible > 0) portrait = true;
 		}
 		if (Graphics::FrameCount() != firstFrame + samples || GameTime::IsStopped() || !portrait ||
 			!stats.rendered || stats.width != 1920 || stats.height != 1080 || stats.visible < 1 ||
-			view.Profile() != profile || view.options.poseRate != poseRate ||
+			view.Profile() != profile || view.options.polyx.poseRate != poseRate ||
 			!Graphics::HasImageDetail(view.renderer->GetFrameBufffer()->GetTexture()))
 			throw std::runtime_error("Expected 1080p rendering with visible geometry and a live Standard portrait");
 		std::ranges::sort(elapsed);

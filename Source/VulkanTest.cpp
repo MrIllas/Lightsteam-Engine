@@ -1495,6 +1495,22 @@ static void TestMaterials(Graphics::Handle target)
 	GameTime::SampleRenderTime();
 	puts("PASS RND-010 paused tick, repeated draws, simulation override");
 
+	// This surface disappears in Polyx, so its shadow must disappear as well.
+	if (!save(Replaced(InEngineShaders::surfaceTemplate, "clip(base.a - cutoff);", "clip(GetSurfaceStyle() == 5 ? -1 : 1);")))
+	{
+		throw std::runtime_error("Profile shader failed: " + resource->Problem());
+	}
+	Material profiled("Profiled", resource->GetUUID());
+	ortho = blocker = true;
+	shadowLight = 57;
+	expect(draw({&profiled, &lit}, dense), 0xff000000, "Missing shadow of a Standard surface");
+	cameraProfile = RenderProfile::Polyx;
+	expect(draw({&profiled, &lit}, dense), 0xffffffff, "The shadow view ignored the camera profile");
+	cameraProfile = RenderProfile::Standard;
+	ortho = blocker = false;
+	shadowLight = 0;
+	puts("PASS surface profile in shadow views");
+
 	mesh->DecreaseRC();
 	delete mesh;
 	const auto cache = resource->GetProjectFile();

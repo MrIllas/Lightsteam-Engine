@@ -88,8 +88,8 @@ void WindowGame::RenderSpace()
 		// A fixed resolution can be rescaled again to fit the Game panel.
 		auto& view = camInstance->gameView;
 		auto& platform = ImGui::GetPlatformIO();
-		const bool nearest = camInstance->boundToken && view.frustum.type == OrthographicFrustum &&
-			view.Profile() == RenderProfile::Polyx && platform.DrawCallback_SetSamplerNearest && platform.DrawCallback_SetSamplerLinear;
+		const bool pixelated = camInstance->boundToken && view.Mapping(int(resolution.x), int(resolution.y)).pixelated;
+		const bool nearest = pixelated && platform.DrawCallback_SetSamplerNearest && platform.DrawCallback_SetSamplerLinear;
 		auto* list = ImGui::GetWindowDrawList();
 		if (nearest) list->AddCallback(platform.DrawCallback_SetSamplerNearest, nullptr);
 		ImTextureID texID = (ImTextureID)(intptr_t)view.renderer->GetFrameBufffer()->GetTextureBuffer();

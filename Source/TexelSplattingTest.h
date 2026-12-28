@@ -49,6 +49,26 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 		return Graphics::CaptureCamera(target, w, h);
 	};
 
+	// Standard ignores every Polyx setting on its camera and meshes.
+	Camera ordinary, plain;
+	ordinary.CopyView(base);
+	ordinary.Configure({{"profile", 0}, {"snapDuringTurns", true}, {"poseRate", 12}, {"wallFade", 1.f}, {"dither", 1.f},
+		{"texelSplatting", true}});
+	plain.CopyView(base);
+	plain.Configure({{"profile", 0}, {"pixelRows", 270}, {"dither", 1.f}});
+	component->polyx = {PolyxMeshSettings::Snap::Self, PolyxMeshSettings::Reveal::Blocker, 45, true};
+	for (int projection : {0, 1})
+	{
+		ordinary.Configure({{"projection", projection}});
+		plain.Configure({{"projection", projection}});
+		const auto pixels = render({&ordinary});
+		const auto view = ordinary.Mapping(96, 96);
+		if (view.pixelated || view.snap || view.width != 96 || ordinary.probe || pixels != render({&plain}))
+			throw std::runtime_error("Polyx settings changed a Standard camera");
+	}
+	component->polyx = {};
+	puts("PASS Standard cameras ignore Polyx camera and mesh settings");
+
 	auto initial = render({&base});
 	auto checkInk = [&](int width)
 	{
@@ -161,12 +181,12 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 				throw std::runtime_error("Quarter-texel pan did not shift one output pixel");
 		}
 	}
-	base.options.smoothPan = false;
+	base.options.polyx.smoothPan = false;
 	if (render({&base}) != initial) throw std::runtime_error("Stepped pan moved before the next grid line");
 	base.frustum.pos.x = 0;
-	base.options.smoothPan = true;
+	base.options.polyx.smoothPan = true;
 	transform->position.x = .2f;
-	component->polyxSnap = 1;
+	component->polyx.snap = PolyxMeshSettings::Snap::Self;
 	if (render({&base}) != initial) throw std::runtime_error("A snapped model moved within its grid cell");
 
 	Camera overlay;
@@ -175,7 +195,7 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 	overlay.options.mask = 0;
 	if (render({&base, &overlay}) != initial || base.standardStack || overlay.standardStack)
 		throw std::runtime_error("Compatible Preserve views did not retain the Polyx layer");
-	overlay.options.pixelRows = 23;
+	overlay.options.polyx.pixelRows = 23;
 	auto fallback = render({&base, &overlay});
 	if (!base.standardStack || !overlay.standardStack)
 		throw std::runtime_error("Incompatible Preserve views did not share the fallback depth image");
@@ -184,7 +204,7 @@ static void TestPolyxStack(Graphics::Handle target, ResourceMesh* mesh)
 	standard.options.profile = RenderProfile::Standard;
 	auto unsnapped = render({&standard});
 	if (fallback != unsnapped || unsnapped == initial) throw std::runtime_error("Preserve fallback did not match Standard");
-	component->polyxSnap = 0;
+	component->polyx.snap = PolyxMeshSettings::Snap::Off;
 	if (render({&standard}) != unsnapped) throw std::runtime_error("The Standard view used Polyx group snapping");
 
 	overlay.options.clear = CameraOptions::Clear::DepthOnly;
@@ -231,7 +251,7 @@ static void TestWallFade(Graphics::Handle target, ResourceMesh& mesh)
 		auto* component = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 		mesh.IncreaseRC();
 		component->SetResourceMesh(&mesh);
-		component->polyxReveal = role;
+		component->polyx.reveal = PolyxMeshSettings::Reveal(role);
 		auto material = std::make_shared<Material>("Reveal test", Shader::unlit);
 		material->Set("color", float4(color, 1));
 		component->SetMaterial(material);
@@ -331,19 +351,19 @@ static void TestWallFade(Graphics::Handle target, ResourceMesh& mesh)
 	auto moved = image(true);
 	if (moved == single || moved.at((48 * 96 + 48) * 4) < 128)
 		throw std::runtime_error("Wall reveal failed to follow the character");
-	camera.options.wallMask = 0;
+	camera.options.polyx.wallMask = 0;
 	auto solid = image(true);
 	if (solid == moved) throw std::runtime_error("Disabling the wall layers had no effect");
-	camera.options.wallMask = -1;
-	camera.options.revealMask = 0;
+	camera.options.polyx.wallMask = -1;
+	camera.options.polyx.revealMask = 0;
 	if (image(true) != solid) throw std::runtime_error("Ignored targets still cut out walls");
-	camera.options.revealMask = -1;
+	camera.options.polyx.revealMask = -1;
 	camera.options.profile = RenderProfile::Standard;
 	if (image(true) != solid) throw std::runtime_error("Wall fade leaked into a Standard portrait");
 	puts("PASS two Polyx blockers, rear wall depth, moving reveal, camera pan, layer masks and Standard portrait");
 
 	camera.options.profile = RenderProfile::Polyx;
-	camera.options.wallFade = 0;
+	camera.options.polyx.wallFade = 0;
 	first->owner->GetComponent<ComponentTransform>(TRANSFORM)->localScale = float3(1, 1, 1);
 	camera.options.post.outline = 1;
 	first->ink = 1;
@@ -410,7 +430,7 @@ static void TestSplatDoorway(Graphics::Handle target)
 			auto* component = static_cast<ComponentMeshRenderer*>(object->CreateComponent(MESH_RENDERER));
 			mesh.IncreaseRC();
 			component->SetResourceMesh(&mesh);
-			component->polyxStatic = !eye;
+			component->polyx.isStatic = !eye;
 			auto material = std::make_shared<Material>("Door test", Shader::unlit);
 			material->Set("color", float4(color * (eye ? .65f : 1.f), 1));
 			component->SetMaterial(material);
@@ -468,12 +488,12 @@ static void TestSplatDoorway(Graphics::Handle target)
 		grid.frustum.pos = float3(.39f * sinf(t * 5), 0, .125f - 2.6f * t);
 		grid.LookAt(float3(-.25f * sinf(t * 6), 0, -5));
 		direct.CopyView(grid);
-		direct.options.texelSplatting = false;
-		direct.options.pixelRows = 96;
+		direct.options.polyx.texelSplatting = false;
+		direct.options.polyx.pixelRows = 96;
 		auto expected = draw(direct, original, reference);
 		auto actual = draw(grid, original, raw);
 		auto verified = draw(grid, original, checked);
-		if (!grid.splatting) throw std::runtime_error("Doorway probe was not enabled");
+		if (!TexelSplatting::Active(grid)) throw std::runtime_error("Doorway probe was not enabled");
 		auto filled = draw(grid, repaired, eye);
 		// Move comparison geometry along the original eye rays to let valid
 		// splats win ties without changing the eye-raster coverage.
@@ -481,13 +501,13 @@ static void TestSplatDoorway(Graphics::Handle target)
 		auto bias = float4x4::UniformScale(1.001f, grid.frustum.pos);
 		for (auto& item : offset.items)
 		{
-			if (item.component->polyxStatic) continue;
+			if (item.component->polyx.isStatic) continue;
 			item.pose = (bias * item.pose.Transposed()).Transposed();
 			item.bounds.TransformAsAABB(bias);
 		}
 		auto patched = draw(grid, offset, biased);
 		auto instrumented = draw(grid, marked, measured);
-		direct.options.pixelRows = 48;
+		direct.options.polyx.pixelRows = 48;
 		auto logical = direct.Mapping(96, 96);
 		if (!logical.pixelated || logical.snap || logical.width != 48 || logical.height != 48 || logical.content.width != 96)
 			throw std::runtime_error("Conventional perspective Polyx did not use an unsnapped 48-row grid");
@@ -616,7 +636,7 @@ static void TestPolyxMaterials(Graphics::Handle target, ResourceMesh* mesh)
 			auto* renderer = static_cast<ComponentMeshRenderer*>(object.CreateComponent(MESH_RENDERER));
 			mesh->IncreaseRC();
 			renderer->SetResourceMesh(mesh);
-			renderer->polyxStatic = capture;
+			renderer->polyx.isStatic = capture;
 			renderer->SetMaterial(std::make_shared<Material>("Polyx test", id));
 			renderer->properties.Set("color", tint);
 			return renderer;
@@ -634,7 +654,7 @@ static void TestPolyxMaterials(Graphics::Handle target, ResourceMesh* mesh)
 		auto render = [&](bool splat, float time)
 		{
 			GameTime::PreviewTime preview(time);
-			camera.options.texelSplatting = splat;
+			camera.options.polyx.texelSplatting = splat;
 			RenderScene scene;
 			scene.ambient = float3(1, 1, 1);
 			// A green duplicate draws first at equal depth. Only a valid splat
@@ -646,7 +666,7 @@ static void TestPolyxMaterials(Graphics::Handle target, ResourceMesh* mesh)
 			Renderer::DrawStack({&camera}, 96, 96, scene);
 			Graphics::EndTarget();
 			Graphics::Present(frame, nullptr);
-			if (camera.splatting != splat || (splat && TexelSplatting::Origin(camera).x != 0))
+			if (TexelSplatting::Active(camera) != splat || (splat && TexelSplatting::Origin(camera).x != 0))
 				throw std::runtime_error(name + " used the wrong Polyx path or probe origin");
 			int width, height;
 			const auto pixels = Graphics::CaptureCamera(target, width, height);
@@ -722,9 +742,9 @@ static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 	item.revealBlocker = true;
 	excluded("A reveal blocker entered the static probe");
 	item.revealBlocker = false;
-	component->polyxSnap = 1;
+	component->polyx.snap = PolyxMeshSettings::Snap::Self;
 	excluded("A snapped model entered the static probe");
-	component->polyxSnap = 0;
+	component->polyx.snap = PolyxMeshSettings::Snap::Off;
 	component->profile = RenderProfile::Standard;
 	if (!TexelSplatting::Eligible(item)) throw std::runtime_error("A shader profile override excluded an opaque model");
 	component->profile = RenderProfile::Inherit;
@@ -746,14 +766,14 @@ static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 	{
 		auto frame = RequireFrame();
 		direct.CopyView(camera);
-		direct.options.texelSplatting = false;
-		direct.options.pixelRows = 96;
+		direct.options.polyx.texelSplatting = false;
+		direct.options.polyx.pixelRows = 96;
 		auto* selected = splat ? &camera : &direct;
 		Graphics::BeginTarget(target);
 		Renderer::DrawStack({selected}, 96, 96, scene);
 		Graphics::EndTarget();
 		Graphics::Present(frame, nullptr);
-		if (selected->splatting != (splat && component->polyxStatic))
+		if (TexelSplatting::Active(*selected) != (splat && component->polyx.isStatic))
 			throw std::runtime_error("Texel splatting eligibility or probe depth sampling failed");
 		int w = 0, h = 0;
 		auto pixels = Graphics::CaptureCamera(target, w, h);
@@ -798,7 +818,7 @@ static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 	auto* dynamic = static_cast<ComponentMeshRenderer*>(actor.CreateComponent(MESH_RENDERER));
 	mesh->IncreaseRC();
 	dynamic->SetResourceMesh(mesh);
-	dynamic->polyxStatic = false;
+	dynamic->polyx.isStatic = false;
 	auto blue = std::make_shared<Material>("Moving surface", Shader::unlit);
 	blue->Set("color", float4(0, 0, 1, 1));
 	dynamic->SetMaterial(blue);
@@ -813,9 +833,17 @@ static void TestTexelSplatting(Graphics::Handle target, ResourceMesh* mesh)
 	}
 
 	scene.items.resize(1);
-	component->polyxStatic = false;
+	component->polyx.isStatic = false;
 	if (render(true) != render(false))
 		throw std::runtime_error("Dynamic object changed under static texel splatting");
+	component->polyx.isStatic = true;
+	render(true);
+	camera.Configure({{"profile", 0}});
+	if (!camera.probe || TexelSplatting::State(camera) != TexelSplatting::Status::Disabled)
+		throw std::runtime_error("A Standard camera reported a texel probe");
+	component->polyx.isStatic = false;
+	render(true);
+	if (camera.probe) throw std::runtime_error("A Standard camera kept its texel probe");
 	printf("PASS Polyx perspective splats, %d reference pixels, %d missing, %d excess, dynamic fallback\n",
 		surfaces, holes, excess);
 	TestSplatDoorway(target);

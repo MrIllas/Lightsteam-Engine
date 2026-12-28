@@ -209,12 +209,6 @@ bool RuntimeMaterials::Process(const std::string& op, const std::string& id, con
 
 Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer, const std::string& key, const Json& value)
 {
-	if (key == "castShadows" || key == "receiveShadows")
-	{
-		bool& enabled = key == "castShadows" ? renderer.castShadows : renderer.receiveShadows;
-		if (!value.is_null()) enabled = value.get<bool>();
-		return enabled;
-	}
 	if (key == "lods")
 	{
 		if (value.is_null()) return renderer.Lods();
@@ -226,11 +220,6 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		}
 		renderer.SetLods(value);
 		return true;
-	}
-	if (key == "polyxStatic")
-	{
-		if (!value.is_null()) renderer.polyxStatic = value.get<bool>();
-		return renderer.polyxStatic;
 	}
 	if (key == "clearOverrides")
 	{
@@ -263,13 +252,15 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		if (!fallback) fallback = ShaderGlobals::Get(name);
 		return WriteValue(name, kind, fallback, linear);
 	}
-	if (key == "profile" || key == "ink" || key == "polyxSnap" || key == "polyxYaw" || key == "polyxReveal" ||
-		key == "sortingLayer" || key == "sortingOrder")
+	constexpr std::string_view options[] = {"profile", "ink", "sortingLayer", "sortingOrder", "castShadows", "receiveShadows",
+		"polyxSnap", "polyxYaw", "polyxReveal", "polyxStatic"};
+	if (std::ranges::contains(options, key))
 	{
+		const auto& polyx = renderer.polyx;
 		Json settings = {{"profile", renderer.profile}, {"ink", renderer.ink},
 			{"sortingLayer", renderer.sortingLayer}, {"sortingOrder", renderer.sortingOrder},
-			{"polyxSnap", renderer.polyxSnap}, {"polyxYaw", renderer.polyxYaw},
-			{"polyxReveal", renderer.polyxReveal}, {"polyxStatic", renderer.polyxStatic}, {"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows}};
+			{"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows},
+			{"polyxSnap", polyx.snap}, {"polyxYaw", polyx.yaw}, {"polyxReveal", polyx.reveal}, {"polyxStatic", polyx.isStatic}};
 		if (value.is_null()) return settings.at(key);
 		settings[key] = value;
 		renderer.SetRenderOptions(settings);

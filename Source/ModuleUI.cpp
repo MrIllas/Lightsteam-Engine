@@ -636,11 +636,6 @@ void ModuleUI::Draw(int w, int h, Camera& camera)
 		if (c.settings.value("mode", "") != "Texture")
 			DrawCanvas(renderer, c, w, h, camera);
 }
-void ModuleUI::DrawTextures(Camera&)
-{
-	Renderer::RenderFeeds({}, {}, Graphics::FrameCount() + 1, this);
-}
-
 void ModuleUI::PreviewFeeds(GameObject* root, const std::vector<Camera*>& cameras, const RenderScene& scene,
 	uint64_t frame, const std::set<std::string>& allowed)
 {

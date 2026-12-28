@@ -1,8 +1,7 @@
 #include "Renderer.h"
-#include "TexelSplatting.h"
+#include "RenderPipeline.h"
 #include "VisualPick.h"
 #include "GraphicsDepth.h"
-#include "Tools/MathGeoLibUtilities.h"
 #include "CameraAsset.h"
 #include "Material.h"
 #include "ShaderGlobals.h"
@@ -11,13 +10,10 @@
 #include "ResourceMaterial.h"
 #include "ComponentMeshRenderer.h"
 #include "ComponentAnimator.h"
-#include "ComponentTransform.h"
 #include "GameObject.h"
-#include "GameTime.h"
 #include "ModuleCamera3D.h"
 #include "ModuleUI.h"
 #include "ComponentUI.h"
-#include <unordered_map>
 #include "RenderTrace.h"
 #include <algorithm>
 #include <set>
@@ -89,6 +85,7 @@ namespace
 	struct View
 	{
 		Camera* camera;
+		const RenderPipeline* pipeline;
 		CameraMapping mapping;
 		bool layer = false;
 		bool share = false;
@@ -114,7 +111,7 @@ namespace
 		auto& y = b.mapping;
 		auto& first = a.camera->options;
 		auto& second = b.camera->options;
-		return a.layer && b.layer && a.samples == b.samples && a.camera->Profile() == b.camera->Profile() &&
+		return a.layer && b.layer && a.samples == b.samples && a.pipeline == b.pipeline &&
 			a.camera->postEffects == b.camera->postEffects && first.autoExposure == second.autoExposure &&
 			(!first.autoExposure || first.adaptationRate == second.adaptationRate) &&
 			first.exposure == second.exposure && first.toneMap == second.toneMap && first.fxaa == second.fxaa && a.post == b.post &&
@@ -146,12 +143,11 @@ namespace
 			camera->standardStack = false;
 			camera->Fit(width, height);
 			camera->TrackTurn(Graphics::FrameCount() + 1);
-			auto& view = views.emplace_back(camera, camera->Mapping(width, height));
+			auto& view = views.emplace_back(camera, &RenderPipeline::For(camera->Profile()), camera->Mapping(width, height));
 			const auto& options = camera->options;
-			const bool polyx = camera->Profile() == RenderProfile::Polyx;
 			view.post = camera->EffectivePost();
 			ResolveEffects(*camera);
-			if (!polyx && !options.fxaa) view.samples = options.samples;
+			view.samples = view.pipeline->Samples(options);
 			view.layer = view.samples > 1 || view.mapping.pixelated ||
 				options.exposure != 0 || options.autoExposure || options.toneMap || options.fxaa || view.post.Enabled() || !camera->postEffects.empty();
 			// A multiply blend requires the existing destination, not a transparent
@@ -193,6 +189,7 @@ namespace
 		{
 			if (view.camera->standardStack)
 			{
+				view.pipeline = &RenderPipeline::For(view.camera->Profile());
 				view.mapping = view.camera->Mapping(width, height);
 				view.layer = view.share = false;
 			}
@@ -206,113 +203,12 @@ namespace
 		return views;
 	}
 
-	// A held bone can have a rigid accessory and an arbitrary subtree below it.
-	// Use a render-only transform for that subtree, without writing the attachment.
-	float4x4 AttachmentDelta(GameObject* object, int rate)
-	{
-		for (auto* child = object; child && child->parent; child = child->parent)
-		{
-			auto* animator = child->parent->GetComponent<ComponentAnimator>(ANIMATOR);
-			if (!animator || !animator->active || !animator->rig || !animator->settings.contains("attachments")) continue;
-			const auto& bindings = animator->settings.at("attachments");
-			if (!bindings.contains(child->name)) continue;
-			int bone = animator->rig->Index(bindings.at(child->name));
-			auto* transform = child->parent->GetComponent<ComponentTransform>(TRANSFORM);
-			if (!transform || size_t(bone) >= animator->matrices.size()) continue;
-			const auto& pose = animator->HeldPose(rate);
-			if (size_t(bone) >= pose.matrices.size()) continue;
-			auto root = transform->GetWorldMatrix().Transposed();
-			auto inverse = root * animator->matrices[bone];
-			if (inverse.Inverse(1e-9f)) return root * pose.matrices[bone] * inverse;
-		}
-		return float4x4::identity;
-	}
-
-	using Groups = std::unordered_map<GameObject*, float4x4>;
-
-	Groups SnapGroups(const RenderScene& scene, const CameraMapping& mapping)
-	{
-		Groups groups;
-		if (!mapping.snap) return groups;
-		for (auto& item : scene.items)
-		{
-			auto* renderer = item.component;
-			auto* pivot = renderer->owner;
-			if (!pivot || !renderer->polyxSnap) continue;
-			// A skinned mesh belongs to its whole rig, including rigid accessories.
-			if ((renderer->polyxSnap == 2 || renderer->skinIndex >= 0) && pivot->parent) pivot = pivot->parent;
-			if (renderer->polyxSnap == 3)
-			{
-				while (pivot->parent && pivot->parent->parent) pivot = pivot->parent;
-			}
-			if (groups.contains(pivot)) continue;
-			auto* transform = pivot->GetComponent<ComponentTransform>(TRANSFORM);
-			if (!transform) continue;
-			auto world = transform->GetWorldMatrix().Transposed();
-			if (pivot == renderer->owner) world = item.pose.Transposed();
-			else if (auto* object = renderer->owner->GetComponent<ComponentTransform>(TRANSFORM))
-			{
-				// An isolated capture can supply a simulated model pose. Carry its
-				// rigid displacement to the pivot without editing authored transforms.
-				auto actual = object->GetWorldMatrix();
-				if (!actual.Equals(item.pose, 1e-6f))
-				{
-					auto inverse = actual.Transposed();
-					if (inverse.Inverse(1e-9f)) world = item.pose.Transposed() * inverse * world;
-				}
-			}
-			auto point = world.TranslatePart();
-			auto delta = float4x4::identity;
-			if (renderer->polyxYaw > 0)
-			{
-				auto direction = world.TransformDir(float3::unitZ);
-				float yaw = atan2f(direction.x, direction.z);
-				float step = math::DegToRad(renderer->polyxYaw);
-				delta = float4x4::RotateY(floorf(yaw / step + .5f) * step - yaw, point);
-			}
-			delta.SetTranslatePart(delta.TranslatePart() + mapping.SnapOffset(point));
-			groups.emplace(pivot, delta);
-		}
-		return groups;
-	}
-
 	const RenderScene& VisualScene(const View& view, const RenderScene& scene, RenderScene& adjusted)
 	{
-		int rate = view.camera->Profile() == RenderProfile::Polyx && !GameTime::IsStopped() ? view.camera->options.poseRate : 0;
-		auto groups = SnapGroups(scene, view.mapping);
-		bool lods = scene.HasLods();
-		const auto& options = view.camera->options;
-		bool reveal = options.wallFade > 0 && view.camera->Profile() == RenderProfile::Polyx;
-		if (groups.empty() && !rate && !lods && !reveal) return scene;
-		adjusted = scene;
-		if (!groups.empty() || rate)
-		{
-			for (auto& item : adjusted.items)
-			{
-				auto* object = item.component->owner;
-				auto delta = rate ? AttachmentDelta(object, rate) : float4x4::identity;
-				for (auto* node = object; node; node = node->parent)
-				{
-					auto group = groups.find(node);
-					if (group == groups.end()) continue;
-					delta = group->second * delta;
-					break;
-				}
-				auto world = delta * item.pose.Transposed();
-				item.pose = world.Transposed();
-				if (rate) item.visualPose = item.component->HeldPose(rate, item.bounds);
-				item.bounds = MathGeoLibUtilities::AffineBounds(item.bounds, item.visualPose ? world : delta);
-			}
-		}
-		if (reveal)
-		{
-			for (auto& item : adjusted.items)
-			{
-				auto* object = item.component->owner;
-				if (item.component->polyxReveal != 2 || !object) continue;
-				item.revealBlocker = (uint32_t(options.wallMask) & (1u << object->layer)) != 0;
-			}
-		}
+		const bool prepared = view.pipeline->PrepareScene(*view.camera, view.mapping, scene, adjusted);
+		const bool lods = scene.HasLods();
+		if (!prepared && !lods) return scene;
+		if (!prepared) adjusted = scene;
 		if (lods) adjusted.SelectLods(*view.camera, view.mapping);
 		return adjusted;
 	}
@@ -555,19 +451,7 @@ void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScen
 			RenderScene adjusted;
 			const auto& visual = VisualScene(view, scene, adjusted);
 			Cull(raster, visual.items, visible);
-			if (TexelSplatting::Enabled(raster))
-			{
-				// Include off-screen sources visible to the six probe faces.
-				std::vector<bool> included(visual.items.size());
-				for (auto index : visible) included[index] = true;
-				for (size_t i = 0; i < visual.items.size(); ++i)
-				{
-					const auto& item = visual.items[i];
-					auto* object = item.component->owner;
-					if (object && !(uint32_t(raster.options.mask) & (1u << object->layer))) continue;
-					if (!included[i] && TexelSplatting::Eligible(item)) visible.push_back(i);
-				}
-			}
+			view.pipeline->AddSources(raster, visual, visible);
 			for (auto index : visible)
 			{
 				auto material = visual.items[index].component->GetSharedMaterial();
@@ -654,7 +538,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			}
 
 			if (!view.share) suppressOutline = false;
-			if (options.wallFade > 0 && view.camera->Profile() == RenderProfile::Polyx) suppressOutline = true;
+			if (view.pipeline->CutsHoles(options)) suppressOutline = true;
 			auto before = Graphics::Counts();
 			const bool resolve = view.layer && (i + 1 == views.size() || !views[i + 1].share);
 			if (resolve && !view.share && depth && view.post.outline > 0)
@@ -667,8 +551,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			}
 			if (clear == Clear::Skybox) DrawSky(raster);
 			const auto count = visible.size();
-			TexelSplatting::Draw(*view.camera, raster, size, visual, visible, depth);
-			Draw(raster, size, visual, visible, depth);
+			view.pipeline->Draw(*view.camera, raster, size, visual, visible, depth);
 			auto& history = view.camera->metering;
 			if ((!resolve || !options.autoExposure) && (history.texture || history.active))
 				view.camera->ResetExposure();
@@ -676,9 +559,8 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			if (resolve)
 			{
 				const auto& rect = mapping.content;
-				const auto profile = view.camera->Profile();
 				auto post = view.post;
-				if (profile == RenderProfile::Polyx && post.dither > 0) post.ditherOffset = mapping.DitherOffset();
+				view.pipeline->PreparePost(mapping, post);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
 				if (suppressOutline) post.outline = 0;
 				const auto& effects = view.camera->postEffects;

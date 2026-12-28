@@ -6,6 +6,9 @@ How the Vulkan renderer works. To write shaders, read [Shaders](../Resources/Doc
 | --- | --- |
 | `ModuleRenderer3D` | Collects meshes and lights, and draws each camera |
 | `CameraRendering.cpp` | Camera stacks, skyboxes and Render Textures |
+| `RenderPipeline` | The steps that differ between render profiles |
+| `StandardPipeline` | Full-resolution 3D with optional MSAA |
+| `PolyxPipeline`, `PolyxGrid`, `TexelSplatting` | Pixel grid, held poses, wall reveal and the static texel probe |
 | `UIRenderer` | Draws the game UI |
 | `Graphics` | Vulkan device, resources, pipelines and frames |
 | `Presentation` | Swapchains of the main window and separate editor windows |
@@ -15,6 +18,27 @@ How the Vulkan renderer works. To write shaders, read [Shaders](../Resources/Doc
 Call the renderer on the engine thread only.
 
 `Renderer::Collect` reserves skinned draws in scene order. It resolves animators and releases expired GPU objects on the engine thread. For at least 64 skinned meshes, workers read the resolved poses and update each mesh's own joint data and local bounds. The engine thread joins the workers before consulting cached world transforms, culling or issuing GPU commands. Individual draws for isolated captures still use the pose supplied by the caller.
+
+## Render pipelines
+
+Standard 3D and Polyx are separate pipelines on one renderer. `RenderPipeline::For` selects one from the resolved profile of each camera, so a Polyx game view and a Standard portrait can draw in the same frame. Both use the same scene collection, culling, lights, shadow atlas, camera stacks, materials and Vulkan backend.
+
+| Step | Standard | Polyx |
+| --- | --- | --- |
+| `Samples` | The requested MSAA, or 1 with FXAA | 1 |
+| `MapView` | Fills the output | Fits the pixel grid, snaps orthographic cameras and pads the raster |
+| `PrepareScene` | Uses the shared scene | Copies the scene to snap groups, hold poses and mark walls |
+| `AddSources` | Nothing | Adds static meshes that the probe sees outside the lens |
+| `DescribeView` | Nothing | Sends the screen position of reveal targets |
+| `Draw` | Draws the scene | Reprojects the probe when enabled, then draws the scene |
+| `CutsHoles` | No | Yes while walls fade, which selects masked ink |
+| `PreparePost` | Nothing | Aligns dithering to the world grid |
+
+Pipelines have no state. A camera owns its exposure history and texel probe, and releases the probe when it stops using Polyx. `CameraOptions::polyx` and `ComponentMeshRenderer::polyx` hold the settings that only Polyx reads. Saved scenes keep them when the profile changes, and the Standard pipeline ignores them.
+
+A camera that cannot share its depth or destination with a stack draws with the Standard pipeline. `Camera::Profile` resolves that fallback, and C# reads it from `Camera.StandardStackFallback`.
+
+Put work that every profile needs in the shared renderer. Put work that only one profile needs in its pipeline, instead of testing the profile in shared code.
 
 ## Shared profiles and full-screen passes
 

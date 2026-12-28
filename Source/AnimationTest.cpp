@@ -557,6 +557,14 @@ namespace
 		CheckAnimation(model.parts.at(1).sourceMaterial == 1 && polished.pbr && polished.blend && polished.doubleSided &&
 			polished.color.z == .75f && polished.metallic == .8f && model.materials.at(1).cutoff == .45f &&
 			model.materials.at(1).roughness == .7f, "glTF material slots or factors changed");
+
+		// The core image is optional when an extension such as EXT_texture_webp supplies one.
+		surfaces["textures"] = {{{"extensions", {{"EXT_texture_webp", {{"source", 0}}}}}}};
+		surfaces["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"] = {{"index", 0}};
+		GameFiles::Write("ExtensionImage.gltf", surfaces.dump());
+		model = Animation::ReadGltf("ExtensionImage.gltf");
+		CheckAnimation(model.materials.at(0).maps.empty() && model.materials.at(0).metallic == .8f,
+			"An unsupported glTF image discarded its material");
 		std::filesystem::copy_file("Channel.bin", "My Channel.bin");
 		data["buffers"][0]["uri"] = "My%20Channel.bin";
 		// Exporters give the face, teeth and brows a channel each for the same expression.
@@ -1515,7 +1523,7 @@ static void CheckPolyxPanelScale(ImDrawData& panel, const std::vector<uint8_t>& 
 void TestPolyxPan(Application& app, int frame)
 {
 	if (frame == 7) ImGui::SetWindowFocus("Game");
-	if (frame < 10 || frame > 18) return;
+	if (frame < 10 || frame > 19) return;
 	auto* cameras = CameraProperties::Instance();
 	auto* main = cameras->Main();
 	auto& view = cameras->gameView;
@@ -1523,27 +1531,27 @@ void TestPolyxPan(Application& app, int frame)
 	if (frame == 10)
 	{
 		// The benchmark overrides the projection. Exercise the actual project defaults here.
-		CheckAnimation(view.frustum.type == OrthographicFrustum && view.options.smoothPan,
+		CheckAnimation(view.frustum.type == OrthographicFrustum && view.options.polyx.smoothPan,
 			"New Polyx project's Main Camera does not enable orthographic snapping and smooth pan");
 		app.scene->Play({"Assets/Scenes/Main.sc"}, {});
 		return;
 	}
 	if (frame == 11) return;
-	if (frame == 18)
+	if (frame == 19)
 	{
 		app.scene->Stop();
 		auto* restored = cameras->Main();
-		CheckAnimation(restored && restored->camera.options.smoothPan, "Play pan settings leaked into the authored camera");
+		CheckAnimation(restored && restored->camera.options.polyx.smoothPan, "Play pan settings leaked into the authored camera");
 		app.scene->NewScene();
 		auto* starter = cameras->Main();
 		CheckAnimation(starter && starter->camera.frustum.type == OrthographicFrustum &&
-			starter->camera.options.pixelRows == 180 && starter->camera.options.smoothPan, "Missing Polyx defaults in a blank scene");
+			starter->camera.options.polyx.pixelRows == 180 && starter->camera.options.polyx.smoothPan, "Missing Polyx defaults in a blank scene");
 		auto scene = SceneFormat::CreateDefault();
 		scene["GameObjects"][1]["Components"][1]["Camera"] = {{"projection", 0}, {"pixelRows", 234}, {"smoothPan", false}};
 		CheckAnimation(app.scene->LoadSnapshot({}, scene.dump()), "Cannot load a perspective Polyx main camera");
 		auto* authored = cameras->Main();
 		CheckAnimation(authored && authored->camera.frustum.type == PerspectiveFrustum &&
-			authored->camera.options.pixelRows == 234 && !authored->camera.options.smoothPan, "Polyx replaced saved camera settings");
+			authored->camera.options.polyx.pixelRows == 234 && !authored->camera.options.polyx.smoothPan, "Polyx replaced saved camera settings");
 		std::puts("PASS Polyx project defaults, smooth and stepped Game camera motion in Play, perspective overrides and Stop");
 		return;
 	}
@@ -1563,7 +1571,8 @@ void TestPolyxPan(Application& app, int frame)
 	panel.FramebufferScale = {1, 1};
 	panel.AddDrawList(window->DrawList);
 	const auto pixels = Graphics::CapturePanel(panel, w, h);
-	if (frame == 12) CheckPolyxPanelScale(panel, pixels, w, h);
+	if (frame == 12 || frame == 18) CheckPolyxPanelScale(panel, pixels, w, h);
+	if (frame == 18) return;
 	const auto mapping = view.Mapping(w, h);
 	const int scale = mapping.content.height / mapping.rows;
 	CheckAnimation(mapping.snap && scale >= 2 && !pixels.empty(), "Polyx Game view has no room for a smooth camera step");
@@ -1572,7 +1581,7 @@ void TestPolyxPan(Application& app, int frame)
 	// on every side, which changes raster dimensions and shadow filtering.
 	if (frame == 12 || frame == 15)
 	{
-		std::printf("Polyx Game view %dx%d, %d rows at %dx, smooth %d\n", w, h, mapping.rows, scale, view.options.smoothPan);
+		std::printf("Polyx Game view %dx%d, %d rows at %dx, smooth %d\n", w, h, mapping.rows, scale, view.options.polyx.smoothPan);
 		reference = pixels;
 	}
 	else
@@ -1607,6 +1616,8 @@ void TestPolyxPan(Application& app, int frame)
 	}
 	if (frame == 15) transform->position.x = -step;
 	if (frame == 16) transform->position.x = mapping.pixelSize;
+	// A perspective camera draws to the same low-resolution grid.
+	if (frame == 17) main->ApplySettings({{"projection", 0}});
 }
 
 void TestShowcase(bool exportPlayer, bool benchmark)
@@ -1653,8 +1664,8 @@ void TestShowcase(bool exportPlayer, bool benchmark)
 		auto& lens = camera->camera;
 		if (lens.Profile() != RenderProfile::Polyx) continue;
 		if (lens.options.mode == CameraOptions::Mode::Always && lens.stats.rendered && lens.stats.visible > 0) portrait = true;
-		if (lens.options.mode != CameraOptions::Mode::MainOnly || lens.options.pixelRows != 270) continue;
-		if (lens.options.texelSplatting) splats = true;
+		if (lens.options.mode != CameraOptions::Mode::MainOnly || lens.options.polyx.pixelRows != 270) continue;
+		if (lens.options.polyx.texelSplatting) splats = true;
 		else perspective = true;
 	}
 	CheckAnimation(splats && perspective, "Showcase perspective comparison cameras are missing");

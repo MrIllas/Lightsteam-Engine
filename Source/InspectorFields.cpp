@@ -66,11 +66,11 @@ namespace Inspector
 			float scale = float(mapping.content.height) / (mapping.crop.w * mapping.height);
 			ImGui::Text("Grid %d x %d   Raster %d x %d   %.2fx", mapping.columns, mapping.rows, mapping.width, mapping.height, scale);
 			if (mapping.reduced) ImGui::TextWrapped("The output is smaller than the grid. Reduce pixel rows to retain detail.");
-			else if (view.options.pixelFit == CameraOptions::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
+			else if (view.options.polyx.pixelFit == PolyxViewSettings::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
 				ImGui::TextWrapped("Fill distributes fractional pixels unevenly. Adaptive or locked framing keeps integer scale.");
 			if (view.frustum.type == OrthographicFrustum && !mapping.snap)
 				ImGui::TextWrapped("Grid snapping pauses while turning. Fine details may shimmer until the camera settles.");
-			else if (mapping.snap && view.options.smoothPan && fabsf(scale - 1.f) < .0001f)
+			else if (mapping.snap && view.options.polyx.smoothPan && fabsf(scale - 1.f) < .0001f)
 				ImGui::TextWrapped("At 1x, Smooth Pan moves in whole grid steps. Enlarge the view or lower Pixel Rows to reach 2x.");
 		}
 

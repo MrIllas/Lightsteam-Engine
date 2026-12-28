@@ -1,0 +1,32 @@
+#pragma once
+
+// Camera options that only the Polyx pipeline reads.
+struct PolyxViewSettings
+{
+	enum class Fit { Adaptive, Locked, Fill };
+
+	int pixelRows = 270, pixelColumns = 480;
+	Fit pixelFit = Fit::Adaptive;
+	float pixelZoom = 1;
+	bool smoothPan = true, snapDuringTurns = false;
+	int poseRate = 0;
+	float wallFade = 0;
+	int revealMask = -1, wallMask = -1;
+	bool texelSplatting = false;
+	int probeResolution = 128;
+	float probeSpacing = 1;
+};
+
+// Mesh Renderer options that only the Polyx pipeline reads.
+struct PolyxMeshSettings
+{
+	enum class Snap { Off, Self, Parent, Root };
+	enum class Reveal { Off, Target, Blocker };
+
+	Snap snap = Snap::Off;
+	Reveal reveal = Reveal::Off;
+	// Degrees between facing directions. Zero keeps smooth rotation.
+	float yaw = 0;
+	// Allows texel splatting to capture this mesh.
+	bool isStatic = true;
+};

@@ -207,7 +207,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		throw std::runtime_error("Select exactly one active main camera.");
 }
 
-nlohmann::ordered_json SceneFormat::CreateDefault()
+nlohmann::ordered_json SceneFormat::CreateDefault(RenderProfile profile)
 {
 	using Json = nlohmann::ordered_json;
 	const auto rootId = LS_UUID::Generate();
@@ -222,11 +222,12 @@ nlohmann::ordered_json SceneFormat::CreateDefault()
 		{"Position", {0.0, 0.0, 0.0}},
 		{"Rotation", {0.0, 0.0, 0.0}},
 		{"Scale", {1.0, 1.0, 1.0}}};
-	const Json camera = {
+	Json camera = {
 		{"Type", CAMERA},
 		{"UUID", LS_UUID::Generate()},
 		{"Active", true},
 		{"Main_camera", true}};
+	if (profile == RenderProfile::Polyx) camera["Camera"] = {{"projection", 1}, {"pixelRows", 180}, {"orthographicSize", 2.5f}};
 	const Json node = {
 		{"Name", "Main Camera"},
 		{"UUID", LS_UUID::Generate()},

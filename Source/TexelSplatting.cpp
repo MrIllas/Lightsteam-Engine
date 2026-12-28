@@ -46,12 +46,18 @@ namespace TexelSplatting
 {
 	Status State(const Camera& camera)
 	{
-		return camera.probe ? camera.probe->status : Status::Disabled;
+		return camera.probe && Enabled(camera) ? camera.probe->status : Status::Disabled;
+	}
+
+	bool Active(const Camera& camera)
+	{
+		const auto state = State(camera);
+		return state == Status::Captured || state == Status::Reused;
 	}
 
 	float3 Origin(const Camera& camera)
 	{
-		return camera.probe ? camera.probe->origin : float3::zero;
+		return camera.probe && Enabled(camera) ? camera.probe->origin : float3::zero;
 	}
 
 	// Compare actual draw inputs. Render textures and unavailable assets may change
@@ -102,7 +108,7 @@ namespace TexelSplatting
 		{
 			Write(ShaderGlobals::Revision());
 			Write(Resource::Changes());
-			Write(face.options.probeResolution);
+			Write(face.options.polyx.probeResolution);
 			Write(face.frustum.nearPlaneDistance);
 			Write(face.frustum.farPlaneDistance);
 			for (int axis = 0; axis < 3; ++axis)
@@ -140,13 +146,15 @@ namespace TexelSplatting
 	bool Enabled(const Camera& camera)
 	{
 		return camera.Profile() == RenderProfile::Polyx && camera.frustum.type == PerspectiveFrustum &&
-			camera.drawMode == DrawMode::Shaded && camera.options.texelSplatting;
+			camera.drawMode == DrawMode::Shaded && camera.options.polyx.texelSplatting;
 	}
 
 	bool Eligible(const RenderItem& item)
 	{
 		auto* renderer = item.component;
-		if (item.revealBlocker || item.visualPose || !renderer->polyxStatic || renderer->skinIndex >= 0 || renderer->polyxSnap) return false;
+		const auto& settings = renderer->polyx;
+		if (item.revealBlocker || item.visualPose || renderer->skinIndex >= 0) return false;
+		if (!settings.isStatic || settings.snap != PolyxMeshSettings::Snap::Off) return false;
 		for (auto* object = renderer->owner; object; object = object->parent)
 		{
 			if (object->GetComponent(ANIMATOR) || object->GetComponent(RIGIDBODY) || object->GetComponent(CHARACTER_CONTROLLER)) return false;
@@ -240,7 +248,6 @@ namespace TexelSplatting
 
 	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& scene, bool depth)
 	{
-		owner.splatting = false;
 		if (!owner.probe) owner.probe = std::make_shared<TexelProbe>();
 		auto& probe = *owner.probe;
 		probe.status = depth ? Status::Unsupported : Status::NoDepth;
@@ -264,15 +271,15 @@ namespace TexelSplatting
 			probe.status = Status::NoStaticMeshes;
 			return {};
 		}
-		probe.Update(raster.frustum.pos, raster.options.probeSpacing);
-		int resolution = raster.options.probeResolution;
+		probe.Update(raster.frustum.pos, raster.options.polyx.probeSpacing);
+		int resolution = raster.options.polyx.probeResolution;
 		Camera face;
 		face.CopyView(raster);
 		face.frustum.pos = face.position = probe.origin;
 		// The display camera clips the reprojected patches. Include surfaces
 		// closer to the probe than the display near plane and allow for eye offset.
 		face.frustum.nearPlaneDistance = (std::min)(.01f, raster.frustum.nearPlaneDistance);
-		face.frustum.farPlaneDistance += raster.options.probeSpacing;
+		face.frustum.farPlaneDistance += raster.options.polyx.probeSpacing;
 		auto atlas = Atlas(owner, face, captured, resolution);
 		if (!atlas) return {};
 		return {atlas, probe.quad, {probe.origin.x, probe.origin.y, probe.origin.z, float(resolution),
@@ -311,7 +318,6 @@ namespace TexelSplatting
 	{
 		if (!Enabled(raster))
 		{
-			owner.splatting = false;
 			owner.probe.reset();
 			return;
 		}
@@ -332,6 +338,5 @@ namespace TexelSplatting
 		}
 		projection.uniforms[7] = 1;
 		Reproject(projection, *shader, view);
-		owner.splatting = true;
 	}
 }

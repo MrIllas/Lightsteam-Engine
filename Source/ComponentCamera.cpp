@@ -169,17 +169,6 @@ void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 		return;
 	}
 
-	// Starter scenes leave the lens unset. Resolve the profile first so saved
-	// perspective cameras and explicit grid settings keep their authored values.
-	if ((settings == data.data.end() || !settings->contains("projection")) &&
-		!camera.options.texelSplatting && camera.Profile() == RenderProfile::Polyx)
-	{
-		nlohmann::ordered_json defaults = {{"projection", 1}};
-		if (settings == data.data.end() || !settings->contains("pixelRows")) defaults["pixelRows"] = 180;
-		if (settings == data.data.end() || !settings->contains("orthographicSize")) defaults["orthographicSize"] = 2.5f;
-		camera.Configure(defaults);
-	}
-
 	auto& cameras = camInstance->gameCameras;
 	auto& active = camInstance->mainCameraId;
 	if (size_t(active) < cameras.size()) cameras[active]->isMainCamera = false;

@@ -7,6 +7,7 @@
 
 #include <memory>
 #include "RenderProfile.h"
+#include "PolyxSettings.h"
 #include <map>
 #include <span>
 
@@ -27,10 +28,7 @@ public:
 	int sortingLayer = 0;
 	int sortingOrder = 0;
 	int ink = 0;
-	int polyxSnap = 0;
-	int polyxReveal = 0;
-	float polyxYaw = 0;
-	bool polyxStatic = true;
+	PolyxMeshSettings polyx;
 	bool castShadows = true;
 	bool receiveShadows = true;
 	MaterialProperties properties;

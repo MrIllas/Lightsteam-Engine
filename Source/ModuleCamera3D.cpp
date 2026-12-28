@@ -61,7 +61,6 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 		if (lastMainToken) gameView.ResetExposure();
 		gameView.picking.reset();
 		gameView.probe.reset();
-		gameView.splatting = false;
 		lastMainToken = 0;
 		return false;
 	}
@@ -69,7 +68,6 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 	{
 		gameView.ResetExposure();
 		gameView.probe.reset();
-		gameView.splatting = false;
 		c->camera.ResetExposure();
 		lastMainToken = c->token;
 	}

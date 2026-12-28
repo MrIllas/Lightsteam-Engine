@@ -162,6 +162,8 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, Graphics::ViewDa
 			int size = settings.resolution;
 			Camera camera;
 			camera.options.mask = settings.mask;
+			// Surfaces can read the profile, so casters must match what the eye draws.
+			camera.options.profile = eye.Profile();
 			auto& lens = camera.frustum;
 			Orient(lens, float3(source.direction[0], source.direction[1], source.direction[2]));
 			float start = eye.frustum.nearPlaneDistance;

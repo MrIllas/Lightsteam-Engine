@@ -3,6 +3,7 @@
 #include "MathGeoLib/include/MathGeoLib.h"
 #include "Nlohmann/json_fwd.hpp"
 #include "PostSettings.h"
+#include "PolyxSettings.h"
 #include "ExposureHistory.h"
 #include "RenderProfile.h"
 #include <string>
@@ -36,8 +37,7 @@ struct CameraMapping
 	float pixelSize = 0;
 	bool pixelated = false, snap = false, reduced = false;
 
-	float3 SnapOffset(float3 position) const;
-	std::array<float, 2> DitherOffset() const;
+	static void FitLens(Frustum& lens, float aspect);
 	bool RasterPixel(float2 point, int& x, int& y) const;
 };
 
@@ -65,17 +65,7 @@ struct CameraOptions
 	bool toneMap = false, fxaa = false;
 	int samples = 1;
 	PostSettings post;
-	int pixelRows = 270, pixelColumns = 480;
-	enum class Fit { Adaptive, Locked, Fill };
-	Fit pixelFit = Fit::Adaptive;
-	float pixelZoom = 1;
-	bool smoothPan = true, snapDuringTurns = false;
-	int poseRate = 0;
-	float wallFade = 0;
-	int revealMask = -1, wallMask = -1;
-	bool texelSplatting = false;
-	int probeResolution = 128;
-	float probeSpacing = 1;
+	PolyxViewSettings polyx;
 
 	CameraRect Viewport(int width, int height) const;
 };
@@ -100,12 +90,12 @@ public:
 	ExposureHistory metering;
 	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;
+	// Reused by the Polyx pipeline between frames.
 	std::shared_ptr<TexelProbe> probe;
 	std::shared_ptr<VisualPick> picking;
 	std::vector<std::shared_ptr<class Material>> postEffects;
 	const RenderStyle* Style() const;
 	const PostSettings& EffectivePost() const;
-	bool splatting = false;
 	nlohmann::ordered_json Settings() const;
 	void Configure(const nlohmann::ordered_json& data);
 	void CopyView(const Camera& source);

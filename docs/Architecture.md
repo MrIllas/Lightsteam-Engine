@@ -155,6 +155,12 @@ Surface shaders use a clustered forward renderer. Opaque and transparent surface
 - **Why**: permissions, approvals and undo work for every model and provider.
 - **Cost**: every new ability needs a command. See [Ember](Ember.md).
 
+### Render profiles as pipelines
+
+- **Decision**: Standard 3D and Polyx implement `RenderPipeline`. They share the scene, lights, shadows, materials and Vulkan backend.
+- **Why**: Polyx can change its grid, poses and probe without adding branches to Standard cameras, and both can appear in one frame.
+- **Cost**: a step that both pipelines need must stay in the shared renderer. See [Render pipelines](Vulkan.md#render-pipelines).
+
 ## Where to find things
 
 | To change | Look in |
@@ -164,6 +170,7 @@ Surface shaders use a clustered forward renderer. Opaque and transparent surface
 | Loading and saving scenes | `SceneFormat`, `ModuleScene` |
 | Drawing | `ModuleRenderer3D`, `Graphics`, `Presentation`. See [Rendering](Vulkan.md). |
 | Cameras, skyboxes, camera feeds | `Camera*.cpp`, `ComponentCamera` |
+| Standard 3D and Polyx | `RenderPipeline`, `StandardPipeline`, `Polyx*.cpp`, `TexelSplatting` |
 | Game UI | `ModuleUI`, `UIRenderer`, `UIStyle`, `UIEditor`, `ComponentUI`, `Managed/Lightsteam/UI.cs` |
 | Shaders and materials | `Shader*.cpp`, `Material.cpp`, `BaseShaders.h` |
 | The C# API | `Managed/Lightsteam`, `ScriptRuntime.cpp` |

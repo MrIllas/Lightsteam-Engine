@@ -234,10 +234,10 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	data.SetInt("sortingLayer", sortingLayer);
 	data.SetInt("sortingOrder", sortingOrder);
 	data.SetInt("ink", ink);
-	data.SetInt("polyxSnap", polyxSnap);
-	data.SetInt("polyxReveal", polyxReveal);
-	data.SetFloat("polyxYaw", polyxYaw);
-	data.SetBool("polyxStatic", polyxStatic);
+	data.SetInt("polyxSnap", int(polyx.snap));
+	data.SetInt("polyxReveal", int(polyx.reveal));
+	data.SetFloat("polyxYaw", polyx.yaw);
+	data.SetBool("polyxStatic", polyx.isStatic);
 	data.SetBool("castShadows", castShadows);
 	data.SetBool("receiveShadows", receiveShadows);
 	for (const auto& [key, value] : properties.values)
@@ -299,10 +299,7 @@ void ComponentMeshRenderer::SetRenderOptions(const nlohmann::ordered_json& data)
 	sortingLayer = data.value("sortingLayer", 0);
 	sortingOrder = data.value("sortingOrder", 0);
 	ink = data.value("ink", 0);
-	polyxSnap = snap;
-	polyxReveal = reveal;
-	polyxYaw = yaw;
-	polyxStatic = fixed;
+	polyx = {PolyxMeshSettings::Snap(snap), PolyxMeshSettings::Reveal(reveal), yaw, fixed};
 	castShadows = data.value("castShadows", true);
 	receiveShadows = data.value("receiveShadows", true);
 }

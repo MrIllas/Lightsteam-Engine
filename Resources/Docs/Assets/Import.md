@@ -17,6 +17,7 @@ Drop files from Windows Explorer onto the editor to copy them into the folder th
 - JPEG (`.jpg`) is not supported. Convert the image to PNG.
 - For a multi-file glTF, copy the folder into `Assets` with its relative buffers intact. Dropping a single file copies only that file.
 - Export glTF without Draco, Meshopt or quantized geometry. The importer names the extension when a file needs one it cannot read.
+- Use PNG or JPEG textures in glTF. A file that requires WebP or KTX2 does not import. When the extension is optional and has no PNG or JPEG fallback, the model imports without that texture and the Console names the map.
 - Models with a rig or animation clips create an [Animator](../Editor/Animator.md) on the root. Mesh children use the shared skeleton. Choose [Animation](../Editor/Animation.md) to inspect the clips.
 - A document is not copied when a file with the same name already exists.
 

@@ -976,7 +976,7 @@ static void TestInkSettings()
 	mesh->SetRenderOptions(Json::object());
 	Require(mesh->ink == 0, "A legacy mesh did not inherit camera ink");
 	mesh->SetRenderOptions(saved);
-	Require(mesh->ink == 3 && mesh->polyxReveal == 1, "Mesh lost ink or reveal settings");
+	Require(mesh->ink == 3 && mesh->polyx.reveal == PolyxMeshSettings::Reveal::Target, "Mesh lost ink or reveal settings");
 	Camera source, restored;
 	source.Configure({{"profile", 5}, {"projection", 1}, {"crease", 45}});
 	Require(!source.options.post.Enabled(), "An inactive crease requested a camera layer");

@@ -269,7 +269,7 @@ void ModuleScene::Exchange(SceneDocument& document)
 void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
-	LoadSnapshot({}, SceneFormat::CreateDefault().dump());
+	LoadSnapshot({}, SceneFormat::CreateDefault(ProjectRenderProfile()).dump());
 }
 
 void ModuleScene::RelocateScene(const std::string& from, const std::string& to)

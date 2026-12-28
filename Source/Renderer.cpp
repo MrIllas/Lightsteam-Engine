@@ -1,4 +1,5 @@
 #include "Renderer.h"
+#include "RenderPipeline.h"
 #include "LightClusters.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include "CameraAsset.h"
@@ -189,57 +190,6 @@ static float DistanceSquared(const Graphics::LightData& light, const float3& pos
 	return float3(light.position[0], light.position[1], light.position[2]).DistanceSq(position);
 }
 
-// Protect a projected mesh around its center. Fragments must be closer than
-// the front of the target bounds, so surfaces behind it are never cut out.
-static void RevealTargets(Graphics::ViewData& view, const Camera& camera, const RenderScene& scene,
-	const float4x4& viewProjection, float2 size)
-{
-	const auto& options = camera.options;
-	if (options.wallFade <= 0 || camera.Profile() != RenderProfile::Polyx) return;
-	const auto& f = camera.frustum;
-	if (f.type == OrthographicFrustum)
-	{
-		float pixel = f.orthographicHeight / size.y;
-		view.revealControl[2] = fmodf(roundf(f.pos.Dot(f.WorldRight()) / pixel) - floorf(size.x * .5f), 4);
-		view.revealControl[3] = fmodf(roundf(f.pos.Dot(f.up) / pixel) - floorf(size.y * .5f), 4);
-	}
-	const auto mask = uint32_t(options.mask & options.revealMask);
-	int count = 0;
-	for (const auto& item : scene.items)
-	{
-		auto* object = item.component->owner;
-		if (item.component->polyxReveal != 1 || !object || !(mask & (1u << object->layer))) continue;
-		auto center = viewProjection.Transform(float4(item.bounds.CenterPoint(), 1));
-		if (center.w <= 0 || center.z <= 0 || center.z > center.w) continue;
-		float x = (.5f + .5f * center.x / center.w) * size.x;
-		float y = (.5f + .5f * center.y / center.w) * size.y;
-		float front = center.z / center.w;
-		float radius = 1;
-		for (int i = 0; i < 8; ++i)
-		{
-			auto corner = viewProjection.Transform(float4(item.bounds.CornerPoint(i), 1));
-			if (corner.w <= 0 || corner.z <= 0)
-			{
-				front = 0;
-				break;
-			}
-			front = (std::min)(front, corner.z / corner.w);
-			float dx = (.5f + .5f * corner.x / corner.w) * size.x - x;
-			float dy = (.5f + .5f * corner.y / corner.w) * size.y - y;
-			radius = (std::max)(radius, sqrtf(dx * dx + dy * dy));
-		}
-		if (front <= 0 || x + radius < 0 || y + radius < 0 || x - radius >= size.x || y - radius >= size.y) continue;
-		auto& target = view.reveal[count++];
-		target[0] = x;
-		target[1] = y;
-		target[2] = front;
-		target[3] = radius * radius;
-		if (count == std::size(view.reveal)) break;
-	}
-	view.revealControl[0] = float(count);
-	view.revealControl[1] = options.wallFade;
-}
-
 Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const RenderScene& scene)
 {
 	Graphics::ViewData view{};
@@ -255,7 +205,7 @@ Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const Ren
 	memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
 	auto viewProjection = projection * viewMatrix;
 	memcpy(view.viewProjection, viewProjection.Transposed().ptr(), sizeof view.viewProjection);
-	RevealTargets(view, camera, scene, viewProjection, size);
+	RenderPipeline::For(camera.Profile()).DescribeView(view, camera, scene, viewProjection, size);
 
 	const float time = GameTime::RenderTime();
 	const float times[4] = {time / 20, time, time * 2, time * 3};

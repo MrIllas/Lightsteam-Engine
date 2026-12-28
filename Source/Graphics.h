@@ -95,7 +95,6 @@ namespace Graphics
 		bool surfaceOverlay = false;
 		bool writeAlpha = false;
 		bool mirrored = false;
-		bool replayDepth = false;
 		uint32_t instances = 1;
 	};
 

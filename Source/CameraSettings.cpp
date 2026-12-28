@@ -85,6 +85,7 @@ nlohmann::ordered_json Camera::Settings() const
 	const auto& o = options;
 	const auto& c = o.background;
 	const auto& r = o.rect;
+	const auto& grid = o.polyx;
 	auto palette = nlohmann::ordered_json::array();
 	for (int i = 0; i < o.post.paletteSize; ++i) palette.push_back(o.post.palette[i]);
 	return {
@@ -101,11 +102,11 @@ nlohmann::ordered_json Camera::Settings() const
 		{"contrast", o.post.contrast}, {"vignette", o.post.vignette}, {"outline", o.post.outline}, {"crease", o.post.crease},
 		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
 		{"palette", palette}, {"dither", o.post.dither},
-		{"pixelRows", o.pixelRows}, {"pixelFit", int(o.pixelFit)}, {"pixelColumns", o.pixelColumns},
-		{"pixelZoom", o.pixelZoom}, {"smoothPan", o.smoothPan}, {"snapDuringTurns", o.snapDuringTurns},
-		{"wallFade", o.wallFade}, {"revealMask", o.revealMask}, {"wallMask", o.wallMask},
-		{"poseRate", o.poseRate}, {"texelSplatting", o.texelSplatting}, {"probeResolution", o.probeResolution},
-		{"probeSpacing", o.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
+		{"pixelRows", grid.pixelRows}, {"pixelFit", int(grid.pixelFit)}, {"pixelColumns", grid.pixelColumns},
+		{"pixelZoom", grid.pixelZoom}, {"smoothPan", grid.smoothPan}, {"snapDuringTurns", grid.snapDuringTurns},
+		{"wallFade", grid.wallFade}, {"revealMask", grid.revealMask}, {"wallMask", grid.wallMask},
+		{"poseRate", grid.poseRate}, {"texelSplatting", grid.texelSplatting}, {"probeResolution", grid.probeResolution},
+		{"probeSpacing", grid.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
 }
 
 static std::array<float, 3> CameraColor(const nlohmann::ordered_json& value)
@@ -211,28 +212,29 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 		throw std::runtime_error("Expected a palette of up to 16 RGB colors");
 	for (const auto& entry : palette) next.post.palette[next.post.paletteSize++] = CameraColor(entry);
 	next.post.dither = post("dither", 1);
-	next.pixelRows = fields.at("pixelRows");
-	next.pixelColumns = fields.at("pixelColumns");
+	auto& grid = next.polyx;
+	grid.pixelRows = fields.at("pixelRows");
+	grid.pixelColumns = fields.at("pixelColumns");
 	int fit = fields.at("pixelFit");
-	next.pixelZoom = fields.at("pixelZoom");
-	next.smoothPan = fields.at("smoothPan");
-	next.snapDuringTurns = fields.at("snapDuringTurns");
-	next.wallFade = post("wallFade", 1);
-	next.revealMask = fields.at("revealMask");
-	next.wallMask = fields.at("wallMask");
-	next.poseRate = fields.at("poseRate");
-	next.texelSplatting = fields.at("texelSplatting");
-	next.probeResolution = fields.at("probeResolution");
-	next.probeSpacing = fields.at("probeSpacing");
-	if (next.probeResolution < 16 || next.probeResolution > 512 || next.probeSpacing < .01f || next.probeSpacing > 100)
+	grid.pixelZoom = fields.at("pixelZoom");
+	grid.smoothPan = fields.at("smoothPan");
+	grid.snapDuringTurns = fields.at("snapDuringTurns");
+	grid.wallFade = post("wallFade", 1);
+	grid.revealMask = fields.at("revealMask");
+	grid.wallMask = fields.at("wallMask");
+	grid.poseRate = fields.at("poseRate");
+	grid.texelSplatting = fields.at("texelSplatting");
+	grid.probeResolution = fields.at("probeResolution");
+	grid.probeSpacing = fields.at("probeSpacing");
+	if (grid.probeResolution < 16 || grid.probeResolution > 512 || grid.probeSpacing < .01f || grid.probeSpacing > 100)
 		throw std::runtime_error("Texel splatting requires 16-512 texels per face and 0.01-100 world units per grid cell");
 	if (next.exposure < -16 || next.exposure > 16)
 		throw std::runtime_error("Camera requires exposure -16 to 16 stops");
-	if (fit < 0 || fit > 2 || next.pixelRows < 1 || next.pixelRows > 4320 || next.pixelColumns < 1 || next.pixelColumns > 8192)
+	if (fit < 0 || fit > 2 || grid.pixelRows < 1 || grid.pixelRows > 4320 || grid.pixelColumns < 1 || grid.pixelColumns > 8192)
 		throw std::runtime_error("Invalid pixel grid. Use 1-4320 rows, 1-8192 columns and fit mode 0-2");
-	if (next.pixelZoom < 1 || next.pixelZoom > 16 || next.poseRate < 0 || next.poseRate > 120)
+	if (grid.pixelZoom < 1 || grid.pixelZoom > 16 || grid.poseRate < 0 || grid.poseRate > 120)
 		throw std::runtime_error("Invalid pixel zoom (1-16) or pose rate (0-120 Hz)");
-	next.pixelFit = CameraOptions::Fit(fit);
+	grid.pixelFit = PolyxViewSettings::Fit(fit);
 	float aspect = frustum.type == OrthographicFrustum ? frustum.orthographicWidth / frustum.orthographicHeight :
 		tanf(frustum.horizontalFov * .5f) / tanf(frustum.verticalFov * .5f);
 	if (options.autoExposure && (!next.autoExposure || options.profile != next.profile || options.profileAsset != next.profileAsset ||
