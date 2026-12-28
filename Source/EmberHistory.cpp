@@ -15,7 +15,7 @@ namespace Ember
 		for (auto& record : records)
 		{
 			std::erase_if(record.sources, [](const WebSource& source) { return !PublicWebUrl(source.url); });
-			if (record.findings.starts_with("Research in progress.")) record.findings = "Research interrupted.";
+			if (record.findings.starts_with("Research in progress.")) record.findings = interruptedResearch;
 		}
 		return records;
 	}

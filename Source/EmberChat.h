@@ -220,6 +220,7 @@ namespace Ember
 		std::optional<bool> approval;
 		bool forTask = false, persist = false;
 		bool Active() const;
+		bool Unfinished() const;
 	};
 
 	struct Team
@@ -232,7 +233,9 @@ namespace Ember
 		Permissions required = 0;
 		size_t cursor = 0, reviewed = 0;
 		Worker* Find(std::string_view name) const;
+		// Work that can still advance without another command from Ember.
 		bool Pending() const;
+		bool Pending(const Worker& worker) const;
 	};
 
 	class ReferenceCache
@@ -291,8 +294,8 @@ namespace Ember
 		const char* Unavailable() const;
 
 	private:
-		void Report(const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
-		void LabelModel(Turn& turn) const;
+		void Report(const Conversation& chat, const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
+		void LabelModel(Conversation& chat) const;
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
 		void SetEditorTools(Conversation& chat, Request& request, const Turn& turn);
@@ -309,7 +312,8 @@ namespace Ember
 		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
 		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
-		void Recovered(const Request& request);
+		void Recovered(const Conversation& chat, const Request& request);
+		void FollowScene();
 		void Advance(Conversation& chat);
 		bool AwaitingApproval(const Step& step) const;
 		bool Authorize(Conversation& chat, Step& step);

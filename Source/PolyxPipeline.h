@@ -7,7 +7,6 @@
 class PolyxPipeline : public RenderPipeline
 {
 public:
-	static float4x4 VisualWorld(const CameraMapping& view, GameObject* object, const float4x4& world, int poseRate);
 	int Samples(const CameraOptions& options) const override;
 	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 		const std::vector<size_t>& visible, bool depth) const override;
@@ -18,4 +17,6 @@ public:
 		const float4x4& viewProjection, float2 size) const override;
 	bool CutsHoles(const CameraOptions& options) const override;
 	void PreparePost(const CameraMapping& view, PostSettings& post) const override;
+	float4x4 VisualWorld(const Camera& camera, const CameraMapping& view, GameObject* object, const float4x4& world) const override;
+	float3 VisualPoint(const CameraMapping& view, float3 point) const override;
 };

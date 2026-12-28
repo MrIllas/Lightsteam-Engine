@@ -29,6 +29,7 @@ Standard 3D and Polyx are separate pipelines on one renderer. `RenderPipeline::F
 | `MapView` | Fills the output | Fits the pixel grid, snaps orthographic cameras and pads the raster |
 | `PrepareScene` | Uses the shared scene | Copies the scene to snap groups, hold poses and mark walls |
 | `AddSources` | Nothing | Adds static meshes that the probe sees outside the lens |
+| `VisualWorld`, `VisualPoint` | Keep the simulated transform | Move meshes, attached lights, world canvases and particles to the pixel grid |
 | `DescribeView` | Nothing | Sends the screen position of reveal targets |
 | `Draw` | Draws the scene | Reprojects the probe when enabled, then draws the scene |
 | `CutsHoles` | No | Yes while walls fade, which selects masked ink |

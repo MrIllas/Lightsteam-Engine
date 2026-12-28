@@ -35,3 +35,13 @@ bool RenderPipeline::CutsHoles(const CameraOptions&) const
 void RenderPipeline::PreparePost(const CameraMapping&, PostSettings&) const
 {
 }
+
+float4x4 RenderPipeline::VisualWorld(const Camera&, const CameraMapping&, GameObject*, const float4x4& world) const
+{
+	return world;
+}
+
+float3 RenderPipeline::VisualPoint(const CameraMapping&, float3 point) const
+{
+	return point;
+}

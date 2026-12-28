@@ -31,4 +31,10 @@ public:
 	// Ink needs a mask to keep lines off the edges of these holes.
 	virtual bool CutsHoles(const CameraOptions& options) const;
 	virtual void PreparePost(const CameraMapping& view, PostSettings& post) const;
+
+	// Where a view shows something drawn outside the mesh list. Neither changes the simulation.
+
+	// World canvases and screen anchors follow the object's visual pose.
+	virtual float4x4 VisualWorld(const Camera& camera, const CameraMapping& view, GameObject* object, const float4x4& world) const;
+	virtual float3 VisualPoint(const CameraMapping& view, float3 point) const;
 };

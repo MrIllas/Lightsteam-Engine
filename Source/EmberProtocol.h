@@ -19,6 +19,8 @@ namespace Ember
 	std::vector<std::string> ReasoningOptions(const Profile& profile);
 	std::string ModelsPath(Provider provider, const std::string& cursor);
 	std::string ReadModels(Provider provider, const std::string& body, Models& models);
+	// Usage fields are optional. A missing, null or fractional count is left out.
+	std::optional<uint64_t> Count(const nlohmann::json& data, const char* field);
 	std::string ProviderError(const nlohmann::json& data, const char* fallback);
 	inline constexpr auto goUsagePath = "/inference/go/v1/usage";
 	const char* PlanUsagePath(Provider provider);

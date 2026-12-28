@@ -74,11 +74,12 @@ namespace Ember
 		{
 			auto usage = data.find("usage");
 			if (usage == data.end() || !usage->is_object()) return;
-			if (usage->contains("input_tokens")) result.usage.input = usage->at("input_tokens").get<uint64_t>();
-			else if (usage->contains("prompt_tokens")) result.usage.input = usage->at("prompt_tokens").get<uint64_t>();
-			if (usage->contains("output_tokens")) result.usage.output = usage->at("output_tokens").get<uint64_t>();
-			else if (usage->contains("completion_tokens")) result.usage.output = usage->at("completion_tokens").get<uint64_t>();
-			if (usage->contains("total_tokens")) result.usage.reportedTotal = usage->at("total_tokens").get<uint64_t>();
+			auto& totals = result.usage;
+			totals.input = Count(*usage, "input_tokens");
+			if (!totals.input) totals.input = Count(*usage, "prompt_tokens");
+			totals.output = Count(*usage, "output_tokens");
+			if (!totals.output) totals.output = Count(*usage, "completion_tokens");
+			totals.reportedTotal = Count(*usage, "total_tokens");
 		}
 
 		void ReadImageParts(const Json& parts, Result& result)

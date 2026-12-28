@@ -87,6 +87,31 @@ namespace
 		puts("PASS native web tools, isolation, local documentation boundary, streaming and verified links");
 	}
 
+	void CheckTeamProgress()
+	{
+		Team team;
+		for (auto* name : {"Spark", "Cinder", "Flare"})
+		{
+			team.workers.emplace_back(std::make_unique<Worker>())->name = name;
+		}
+		auto& first = *team.workers[0];
+		team.workers[1]->depends = {"Spark"};
+		team.workers[2]->depends = {"Cinder"};
+		Require(team.Pending(), "A new assignment was ignored");
+		first.status = "Paused";
+		Require(!team.Pending(), "Ember would wait for work that only Ember can resume");
+		first.userStopped = true;
+		Require(team.Pending(), "Ember did not wait for a worker that the user paused");
+		first.userStopped = false;
+		first.pausedByTeam = true;
+		Require(team.Pending(), "Ember did not wait for a worker that resumes by itself");
+		first.pausedByTeam = false;
+		first.status = "Done";
+		Require(team.Pending(), "A satisfied dependency still blocked its workers");
+		team.workers[1]->status = team.workers[2]->status = "Done";
+		Require(!team.Pending(), "Finished assignments kept the team open");
+	}
+
 	void CheckImageGeneration()
 	{
 		Profile active;
@@ -166,11 +191,15 @@ namespace
 		const Json failed = {{"type", "image_generation_call"}, {"status", "failed"}, {"result", nullptr}};
 		Result result;
 		ReadNativeImages({{"output", Json::array({failed, completed, completed})},
-			{"usage", {{"input_tokens", 4}, {"output_tokens", 12}, {"total_tokens", 16}}}}, result);
+			{"usage", {{"input_tokens", 4u}, {"output_tokens", 12u}, {"total_tokens", 16u}}}}, result);
 		Require(result.usage.input == 4 && result.usage.output == 12 && result.usage.reportedTotal == 16,
 			"Native image token usage was lost");
 		Require(result.files.size() == 2 && result.files.front().bytes == png && result.files.back().name == "Image 2.png",
 			"Native image results did not produce the expected Vault files");
+		Result unmetered;
+		ReadNativeImages({{"output", Json::array({completed})}, {"usage", {{"input_tokens", nullptr}, {"output_tokens", 12u}}}}, unmetered);
+		Require(unmetered.files.size() == 1 && !unmetered.usage.input && unmetered.usage.output == 12,
+			"An empty usage field discarded a generated image");
 		request.image = chatOptions;
 		const auto chatBody = NativeImageRequest(request);
 		const auto& parts = chatBody.at("messages").at(0).at("content");
@@ -220,6 +249,14 @@ namespace
 		return profile;
 	}
 
+	void WaitFor(const std::atomic<bool>& flag)
+	{
+		for (int i = 0; i < 500 && !flag; ++i)
+		{
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+	}
+
 	template<class Condition>
 	void Pump(ModuleAI& ai, ChatSession& chat, Condition complete)
 	{
@@ -255,11 +292,13 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	} rate;
 	ImGui::GetIO().Framerate = 60;
 	CheckWebResearch();
+	CheckTeamProgress();
 	CheckImageGeneration();
 	const auto project = fs::current_path() / "TeamSession";
 	fs::create_directories(project);
 	const std::string file = "Assets/TeamFixture.cs";
 	std::atomic<bool> leadEdited = false, overlap = false;
+	std::atomic<bool> held = false, sceneSaved = false, searchStopped = false;
 	int developerCalls = 0, leadCalls = 0, budgetCalls = 0;
 	std::atomic<int> researcherCalls = 0;
 	std::atomic<int> rounds = 0;
@@ -272,9 +311,19 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 				return Batch({Command("create_script", {{"path", file}, {"text", "WRONG OWNER"}})});
 			return ScriptedModel::Say("Respected the other owner's script.");
 		}
+		if (text.contains("Work until paused"))
+		{
+			WaitFor(held);
+			return ScriptedModel::Say("Finished before the pause.");
+		}
+		if (text.contains("Work through a save"))
+		{
+			WaitFor(sceneSaved);
+			return ScriptedModel::Say("Survived the save.");
+		}
 		if (++developerCalls == 1)
 		{
-			for (int i = 0; i < 500 && !leadEdited; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			WaitFor(leadEdited);
 			overlap = leadEdited.load();
 			return Batch({Command("create_script", {{"path", file}, {"text", "public class TeamFixture {}"}}),
 				Command("save_code", {{"path", file}}), Command("share", {{"message", "Fixture saved"}, {"ready", true}}),
@@ -287,7 +336,7 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	int artistCalls = 0, webLead = 0, webWorker = 0, unavailableCalls = 0;
 	std::atomic<int> webRequests = 0;
 	bool reviewedResearch = false;
-	int soloChecks = 0, rosterChecks = 0;
+	int soloChecks = 0, rosterChecks = 0, holdChecks = 0, renameChecks = 0, retryChecks = 0, busyChecks = 0, searchLead = 0, refusalChecks = 0;
 	bool replacedWorker = false;
 	ScriptedModel lead([&](const Json& posted)
 	{
@@ -295,8 +344,12 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		if (posted.contains("web_search_options"))
 		{
 			++webRequests;
-			if (posted.at("messages").back().at("content") == "Check particle physics")
-				return ScriptedModel::Say("Unverified prose from https://example.org/fake");
+			const auto& query = posted.at("messages").back().at("content");
+			if (query == "Check particle physics") return ScriptedModel::Say("Unverified prose from https://example.org/fake");
+			if (query == "Busy provider question?") return Json{{"status", 503}};
+			if (query == "Interrupted question?" && !searchStopped) WaitFor(searchStopped);
+			if (query == "Interrupted question?" || query == "Second question?")
+				return Json::parse(R"({"role":"assistant","content":"Use a second source.","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.org/second","title":"Second"}}]})");
 			Require(posted.at("messages").size() == 2 && !text.contains("PrivateFixture") && !posted.contains("tools") &&
 				posted.at("messages").back().at("content") == "Public physics question?", "Private research payload");
 			return Json::parse(R"({"role":"assistant","content":"Use a fixed timestep.","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.org/physics","title":"Physics"}}]})");
@@ -325,6 +378,53 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 					Command("team", {{"name", "Spark"}}), Command("team", Json::object())});
 			}
 			return ScriptedModel::Say("Reviewed both reports.");
+		}
+		if (text.contains("Hold one worker"))
+		{
+			if (++holdChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team"}}});
+			if (holdChecks == 2) return Batch({Command("spawn_agent", {{"role", "developer"}, {"task", "Work until paused"}}),
+				Command("spawn_agent", {{"role", "researcher"}, {"task", "Continue from Spark"}, {"depends", {"Spark"}}}),
+				Command("control_agent", {{"name", "Spark"}, {"action", "pause"}}), Command("wait_team", Json::object())});
+			return ScriptedModel::Say("Finished without the held worker.");
+		}
+		if (text.contains("Refuse one worker"))
+		{
+			if (text.contains("You are Spark")) return Batch({Command("hierarchy", Json::object())});
+			if (++refusalChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team", "scene"}}});
+			if (refusalChecks == 2) return Batch({Command("spawn_agent", {{"role", "researcher"}, {"task", "Read the tree"}}),
+				Command("wait_team", Json::object())});
+			if (!text.contains("access was denied")) return Batch({Command("wait_team", Json::object())});
+			return ScriptedModel::Say("Reported the refusal.");
+		}
+		if (text.contains("Rename the scene"))
+		{
+			if (++renameChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team", "scene"}}});
+			if (renameChecks == 2) return Batch({Command("spawn_agent", {{"role", "developer"}, {"task", "Work through a save"}}),
+				Command("team", Json::object()), Command("save_scene", {{"path", "Assets/Scenes/TeamCopy.sc"}}),
+				Command("wait_team", Json::object())});
+			if (!text.contains("Survived the save.") && renameChecks < 6) return Batch({Command("wait_team", Json::object())});
+			return ScriptedModel::Say("Reviewed the renamed scene.");
+		}
+		if (text.contains("Repeat a stopped search"))
+		{
+			if (text.contains("You are Spark"))
+			{
+				if (!text.contains("Use a second source.") && ++retryChecks <= 2)
+					return Batch({Command("search_web", {{"query", "Interrupted question?"}})});
+				return ScriptedModel::Say(text.contains("Use a second source.") ? "Found the second source." : "Lost the search.");
+			}
+			if (text.contains("the second source.") || text.contains("Lost the search.")) return ScriptedModel::Say("Reviewed the search.");
+			if (++searchLead == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team", "research"}}});
+			if (searchLead == 2) return Batch({Command("spawn_agent", {{"role", "researcher"}, {"task", "Search twice"}}),
+				Command("wait_team", Json::object())});
+			return Batch({Command("wait_team", Json::object())});
+		}
+		if (text.contains("BusyFixture"))
+		{
+			if (++busyChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
+			if (busyChecks == 2) return Batch({Command("search_web", {{"query", "Busy provider question?"}}),
+				Command("search_web", {{"query", "Second question?"}})});
+			return ScriptedModel::Say(text.contains("Use a second source.") ? "Recovered from a busy provider." : "Gave up on the web.");
 		}
 		if (text.contains("UnavailableFixture"))
 		{
@@ -432,6 +532,7 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		Require(&parent == &chat.Current(), "Worker split the undo group");
 		if (step.action == "create_node" && !begin && step.actor == parent.id) leadEdited = true;
 		if (step.workerName == "Spark" && step.action == "save_code") recorded = true;
+		if (step.action == "save_scene" && !begin) sceneSaved = true;
 		if (editor.record) editor.record(parent, step, begin);
 	};
 	chat.Current().draft = "Delegate the script while creating the scene.";
@@ -521,6 +622,20 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	Require(emptyChecks == 2 && foundReport && foundReplacement, "Roster lost history or included a closed worker");
 	Require(chat.ArchiveConversation(), "Could not archive fresh worker check");
 	puts("PASS empty team checks, solo mode, same-batch delegation and replacement after closure");
+
+	chat.Current().draft = "/delegate Hold one worker";
+	Require(chat.Send(), "Could not start the held worker check");
+	Pump(ai, chat, [&]
+	{
+		auto* workers = chat.ActiveTeam();
+		if (workers && workers->Find("Spark") && workers->Find("Spark")->status == "Paused") held = true;
+		return !chat.Current().Busy();
+	});
+	team = chat.ActiveTeam();
+	Require(team && team->closed && team->Find("Spark")->status == "Cancelled" && team->Find("Cinder")->status == "Cancelled",
+		"Ember could not finish without a worker that it paused");
+	Require(chat.ArchiveConversation(), "Could not archive the held worker");
+	puts("PASS Ember finishes without the workers that it paused and their dependents");
 
 	Require(ai.SetRequestLimit(12).empty(), "Could not set a shared request limit");
 	chat.Current().draft = "/delegate Only inspect this scene";
@@ -615,6 +730,23 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		unavailable.messages.assistant == "Continuing locally.", "Uncited research retried or blocked completion");
 	Require(chat.ArchiveConversation(), "Could not archive unavailable research");
 	puts("PASS missing citations disable web access without retrying, switching or interrupting the task");
+	chat.Current().draft = "Research BusyFixture";
+	Require(chat.Send(), "Could not start research on a busy provider");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	Require(chat.Current().turns.back().messages.assistant == "Recovered from a busy provider.",
+		"One failed request disabled web research for the whole task");
+	Require(chat.ArchiveConversation(), "Could not archive the busy provider");
+	chat.Current().draft = "/delegate Repeat a stopped search";
+	const int searches = webRequests;
+	Require(chat.Send(), "Could not start the stopped search");
+	Pump(ai, chat, [&] { return webRequests > searches || !chat.Current().Busy(); });
+	Require(chat.ControlWorker("Spark", "cancel") && chat.ControlWorker("Spark", "retry"), "Could not restart the search");
+	searchStopped = true;
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	Require(webRequests == searches + 2 && chat.ActiveTeam()->Find("Spark")->report == "Found the second source.",
+		"A stopped search was reused as an answer");
+	Require(chat.ArchiveConversation(), "Could not archive the stopped search");
+	puts("PASS web research recovers from a busy provider and repeats a stopped search");
 	auto catalog = std::make_shared<Models>();
 	ReadModels(ai.Active()->provider, R"({"data":[{"id":"lead","output_modalities":["image","text"]}]})", *catalog);
 	ai.RememberModels(*ai.Active(), catalog);
@@ -672,4 +804,32 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		"Image retry skipped approval or changed providers");
 	chat.Approve(false);
 	puts("PASS automatic image routing, native image requests and results, explicit provider retry and approval");
+
+	Require(chat.ArchiveConversation(), "Could not archive the image retry");
+	Require(ai.SetPermissions(permissions & ~Access::Hierarchy).empty(), "Could not withdraw a permission");
+	chat.Current().draft = "/delegate Refuse one worker";
+	Require(chat.Send(), "Could not start the refusal check");
+	Pump(ai, chat, [&]
+	{
+		auto* workers = chat.ActiveTeam();
+		return !chat.Current().Busy() || (workers && workers->Find("Spark") && workers->Find("Spark")->chat.Waiting());
+	});
+	chat.WorkerApproval("Spark", false);
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	const auto& refused = chat.Current().turns.back();
+	Require(chat.ActiveTeam()->Find("Spark")->status == "Failed" && !refused.plan.blocked &&
+		refused.messages.assistant == "Reported the refusal.", "Refusing a window to one worker stopped Ember");
+	chat.CancelTask();
+	Require(ai.SetPermissions(permissions).empty() && chat.ArchiveConversation(), "Could not archive the refusal check");
+	puts("PASS refusing a window to one worker leaves Ember working");
+
+	policy.overrides["save_scene"] = {Policy::Automatic, true};
+	Require(ai.SetApprovals(policy).empty(), "Could not allow scene saves");
+	chat.Current().draft = "/delegate Rename the scene";
+	Require(chat.Send(), "Could not start the scene check");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	team = chat.ActiveTeam();
+	Require(sceneSaved && team && team->closed && team->Find("Spark")->report == "Survived the save.",
+		"Saving the scene under another path stopped a worker");
+	puts("PASS workers continue after Ember saves the scene under another path");
 }

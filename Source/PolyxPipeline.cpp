@@ -37,8 +37,21 @@ namespace
 		return float4x4::identity;
 	}
 
+	// Animation keeps its live pose while the game is stopped.
+	int HeldRate(const Camera& camera)
+	{
+		if (GameTime::IsStopped()) return 0;
+		return camera.options.polyx.poseRate;
+	}
+
 	using Snap = PolyxMeshSettings::Snap;
 	using Groups = std::unordered_map<GameObject*, float4x4>;
+
+	// Automatic snapping without yaw steps finds its pivot for each object instead.
+	bool HasSnapGroup(const PolyxMeshSettings& settings)
+	{
+		return settings.snap != Snap::Automatic || settings.yaw != 0;
+	}
 
 	GameObject* Pivot(GameObject* object, Snap mode, bool skin)
 	{
@@ -109,7 +122,7 @@ namespace
 		{
 			auto* renderer = item.component;
 			const auto& settings = renderer->polyx;
-			if (settings.snap == Snap::Automatic && settings.yaw == 0) continue;
+			if (!HasSnapGroup(settings)) continue;
 			auto* pivot = Pivot(renderer->owner, settings.snap, renderer->skinIndex >= 0);
 			if (!pivot || groups.contains(pivot)) continue;
 			auto world = PivotWorld(pivot, renderer->owner, item.pose.Transposed());
@@ -183,26 +196,6 @@ namespace
 	}
 }
 
-float4x4 PolyxPipeline::VisualWorld(const CameraMapping& view, GameObject* object, const float4x4& world, int poseRate)
-{
-	if (!object || (view.pixelSize == 0 && view.pixelSlope == 0)) return world;
-	const int rate = GameTime::IsStopped() ? 0 : poseRate;
-	if (!view.snapMotion) return rate ? AttachmentDelta(object, rate) * world : world;
-	Groups groups;
-	// World canvases and screen anchors are drawn outside the mesh list.
-	for (auto* node = object; node; node = node->parent)
-	{
-		auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-		if (!mesh || (mesh->polyx.snap == Snap::Automatic && mesh->polyx.yaw == 0)) continue;
-		auto* pivot = Pivot(node, mesh->polyx.snap, mesh->skinIndex >= 0);
-		if (!pivot) continue;
-		auto basis = PivotWorld(pivot, object, world);
-		groups.emplace(pivot, GroupDelta(view, pivot, basis, mesh->polyx.yaw, rate));
-		break;
-	}
-	return MotionDelta(view, groups, object, world, rate) * world;
-}
-
 int PolyxPipeline::Samples(const CameraOptions&) const
 {
 	return 1;
@@ -215,8 +208,7 @@ void PolyxPipeline::MapView(const Camera& camera, CameraMapping& view) const
 
 bool PolyxPipeline::PrepareScene(const Camera& camera, const CameraMapping& view, const RenderScene& scene, RenderScene& adjusted) const
 {
-	const auto& settings = camera.options.polyx;
-	const int rate = GameTime::IsStopped() ? 0 : settings.poseRate;
+	const int rate = HeldRate(camera);
 	const bool reveal = CutsHoles(camera.options);
 	if (scene.items.empty() && scene.lights.empty()) return false;
 	if (!view.snapMotion && !rate && !reveal) return false;
@@ -226,7 +218,7 @@ bool PolyxPipeline::PrepareScene(const Camera& camera, const CameraMapping& view
 		const auto groups = view.snapMotion ? SnapGroups(scene, view, rate) : Groups{};
 		Pose(adjusted, view, groups, rate);
 	}
-	if (reveal) MarkBlockers(adjusted, settings.wallMask);
+	if (reveal) MarkBlockers(adjusted, camera.options.polyx.wallMask);
 	return true;
 }
 
@@ -314,4 +306,29 @@ bool PolyxPipeline::CutsHoles(const CameraOptions& options) const
 void PolyxPipeline::PreparePost(const CameraMapping& view, PostSettings& post) const
 {
 	if (post.dither > 0) post.ditherOffset = PolyxGrid::DitherOffset(view);
+}
+
+float4x4 PolyxPipeline::VisualWorld(const Camera& camera, const CameraMapping& view, GameObject* object, const float4x4& world) const
+{
+	const int rate = HeldRate(camera);
+	Groups groups;
+	if (view.snapMotion)
+	{
+		// The nearest mesh with its own snap settings decides the group of everything below it.
+		for (auto* node = object; node; node = node->parent)
+		{
+			auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+			if (!mesh || !HasSnapGroup(mesh->polyx)) continue;
+			auto* pivot = Pivot(node, mesh->polyx.snap, mesh->skinIndex >= 0);
+			if (!pivot) continue;
+			groups.emplace(pivot, GroupDelta(view, pivot, PivotWorld(pivot, object, world), mesh->polyx.yaw, rate));
+			break;
+		}
+	}
+	return MotionDelta(view, groups, object, world, rate) * world;
+}
+
+float3 PolyxPipeline::VisualPoint(const CameraMapping& view, float3 point) const
+{
+	return point + PolyxGrid::MotionOffset(view, point);
 }

@@ -65,7 +65,7 @@ Expand **Team** in Ember Chat. Queued assignments appear here before they start.
 **Team notes** lists shared decisions and milestones when the team has published any.
 
 On the top bar, the large Ember stays on the right. Mini Embers appear to its left.
-Each mascot switches independently among 33 activities, including typing code, checking a
+Each mascot switches independently among 34 activities, including typing code, checking a
 build, playing, waiting for approval and celebrating. Brief actions can remain visible for
 a moment. Hover for the current operation, model, time, requests and available usage data.
 On a narrow toolbar, open **+N** to see the remaining workers.
@@ -96,7 +96,8 @@ Your [window permissions and approval policies](Ember-Permissions.md) apply to t
 When several actions need a decision, select a requester from the approvals list above the
 composer. Review the action and its target. **Allow once** covers only that action.
 **Allow for task** can cover matching requests from other workers on the same task.
-Workers with independent work can continue while one waits.
+Workers with independent work can continue while one waits. If you refuse a worker access
+to a window, that assignment fails and Ember continues with the rest.
 
 ## Stop, recover or undo
 

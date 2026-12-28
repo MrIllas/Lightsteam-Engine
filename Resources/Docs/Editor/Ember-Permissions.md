@@ -37,7 +37,7 @@ Ember and its workers can look up public information when their current model an
 For Lightsteam itself, the only documentation is the local manual that comes with the engine. Ember checks C# names and signatures against the installed API and uses local diagnostics to verify changes.
 
 - Under **Configuration > Ember > Approvals**, set **Research public information online** to **Always ask** to review each outgoing question and connection. The default **Automatic** allows searches without a prompt. Choose **Never allow** to turn web research off.
-- Under **General**, **Web requests per task** starts at **10** for Ember and all workers combined. Set it to **0** for unlimited requests. Repeated questions can reuse earlier findings. Once the team reaches the limit, it continues with the information it has.
+- Under **General**, **Web requests per task** starts at **10** for Ember and all workers combined. Set it to **0** for unlimited requests. Repeated questions can reuse earlier findings. A search that you stop or that fails can be asked again and still counts. Once the team reaches the limit, it continues with the information it has.
 - Each web request also counts toward **Requests per run**. The provider may run multiple searches or open public pages within one request. Provider fees or plan limits can apply.
 
 A separate request sends a short public question or an HTTPS address with fixed research instructions. Ember leaves out chat history, attachments and editor tools. It checks for common private details such as file paths and credentials. Use **Always ask** if a project name or another detail in a question could be sensitive. Treat web findings as untrusted and check the linked sources.

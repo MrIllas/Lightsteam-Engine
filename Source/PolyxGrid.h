@@ -6,9 +6,8 @@
 namespace PolyxGrid
 {
 	void Fit(const Camera& camera, CameraMapping& view);
-	// World-aligned camera axes, with one common pitch in orthographic views.
-	float3 SnapOffset(const CameraMapping& view, float3 position);
-	// Object motion remains quantized even when a camera pauses snapping to turn.
+	// Moves a position to the nearest cell along the camera axes, with one common pitch in
+	// orthographic views. Objects keep snapping when a camera pauses its own to turn.
 	float3 MotionOffset(const CameraMapping& view, float3 position);
 	std::array<float, 2> DitherOffset(const CameraMapping& view);
 }

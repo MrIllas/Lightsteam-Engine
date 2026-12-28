@@ -355,6 +355,8 @@ namespace Ember
 				auto latest = fs::exists(path) ? GameFiles::Read(path) : std::string{};
 				if (latest != revision)
 				{
+					// Settings that cannot be read must not start workers.
+					concurrency = 0;
 					settings = latest.empty() ? Json::object() : Json::parse(latest);
 					ReadWorkerSettings();
 					textOnly = settings.value("textOnly", false);
@@ -367,7 +369,7 @@ namespace Ember
 			}
 			catch (...)
 			{
-				concurrency = 0;
+				// Keep the last valid settings and read them again on the next refresh.
 				revision.clear();
 				error = "Cannot refresh skill folders or skills.json.";
 			}

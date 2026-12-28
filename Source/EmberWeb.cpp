@@ -1,5 +1,6 @@
 #include "EmberWeb.h"
 #include "EmberChat.h"
+#include "EmberHttp.h"
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -253,7 +254,7 @@ namespace Ember
 		auto& history = WebHistory();
 		for (const auto& record : history)
 		{
-			if (QueryKey(record.query) != key) continue;
+			if (QueryKey(record.query) != key || record.findings == interruptedResearch) continue;
 			if (record.pending)
 			{
 				step.waitingFor = record.author;
@@ -297,13 +298,16 @@ namespace Ember
 		record.pending = false;
 		if (!result)
 		{
-			record.findings = "Research stopped.";
+			record.findings = interruptedResearch;
 			return;
 		}
 		record.elapsedMs = result->elapsedMs;
 		auto& step = turn.plan.steps.at(turn.plan.next);
-		if (result->webSources.empty() || result->httpStatus == 400 || result->httpStatus == 403 ||
-			result->httpStatus == 404 || result->httpStatus == 422)
+		// A busy server or a timeout says nothing about what the connection supports.
+		const auto status = result->httpStatus;
+		const bool transient = status == 408 || status == 429 || status >= 500 || result->error.starts_with(requestTimeout);
+		const bool rejected = status == 400 || status == 403 || status == 404 || status == 422;
+		if (!transient && (result->webSources.empty() || rejected))
 		{
 			auto& root = session.task ? session.turns.at(session.task->first) : session.turns.back();
 			root.unavailableWeb.push_back(step.destination);

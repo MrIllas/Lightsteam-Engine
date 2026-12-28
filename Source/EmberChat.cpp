@@ -234,16 +234,17 @@ namespace Ember
 		return nullptr;
 	}
 
-	void ChatSession::Report(const char* action, const std::string& detail, LOG_TYPE level) const
+	void ChatSession::Report(const Conversation& chat, const char* action, const std::string& detail, LOG_TYPE level) const
 	{
-		const auto* p = ai.Active();
+		const auto* p = ProfileFor(chat);
 		ReportFailure(action, detail, p ? ProviderName(p->provider) : nullptr,
 			p ? std::string_view(p->model) : std::string_view{}, level);
 	}
 
-	void ChatSession::LabelModel(Turn& turn) const
+	void ChatSession::LabelModel(Conversation& chat) const
 	{
-		const auto& profile = *ai.Active();
+		const auto& profile = *ProfileFor(chat);
+		auto& turn = chat.turns.back();
 		turn.modelName = profile.ModelName();
 		turn.effort = ReasoningOptions(profile).empty() ? "" : EffortLabel(profile.reasoning);
 	}
@@ -306,7 +307,7 @@ namespace Ember
 		auto reason = (chat.task ? "Task paused - missing window permissions." : "Task cancelled - missing window permissions.") + AccessSummary(plan.required, allowed);
 		reason += changed ? "\nCompleted steps are preserved. Remaining steps stopped." : "\nNo changes were made.";
 		Cancel(chat, reason);
-		Report("Permission check", reason);
+		Report(chat, "Permission check", reason);
 		return false;
 	}
 
@@ -531,7 +532,7 @@ namespace Ember
 			!(source.granted & ~(ai.GetPermissions() | turn.plan.once)) && (source.tools.empty() || !ai.skills.textOnly);
 		turn.effortWarning = "The API rejected " + EffortLabel(source.sentEffort) + " effort. ";
 		turn.effortWarning += retry ? "Retrying once with the provider default." : "Automatic retry unavailable.";
-		Report("Reasoning effort", turn.effortWarning, LOG_TYPE::ATTENTION);
+		Report(chat, "Reasoning effort", turn.effortWarning, LOG_TYPE::ATTENTION);
 		if (!retry) return {};
 		return Dispatch(chat, std::move(source), true);
 	}
@@ -571,13 +572,10 @@ namespace Ember
 				}
 				else request.sentEffort = profile.reasoning;
 			}
-			{
-				turn.modelName = profile.ModelName();
-				turn.effort = ReasoningOptions(profile).empty() ? "" : EffortLabel(profile.reasoning);
-				if (omitEffort) turn.effort = "Provider default";
-				else if (!request.automaticEffort.empty()) turn.effort = "Automatic (" + EffortLabel(request.automaticEffort) + ")";
-				else if (turn.effort == "Automatic") turn.effort = "Automatic (Provider default)";
-			}
+			LabelModel(chat);
+			if (omitEffort) turn.effort = "Provider default";
+			else if (!request.automaticEffort.empty()) turn.effort = "Automatic (" + EffortLabel(request.automaticEffort) + ")";
+			else if (turn.effort == "Automatic") turn.effort = "Automatic (Provider default)";
 		}
 		if (chat.task)
 		{
@@ -620,7 +618,7 @@ namespace Ember
 		else if (!budget) detail += "\nNo request budget left for correction.";
 		else if (!limit) detail += "\nAutomatic corrections disabled.";
 		else detail += std::format("\nCorrections used: {}/{}", request.corrections, limit);
-		Report(request.subagent ? "Subagent reply validation" : "Reply validation", detail,
+		Report(chat, request.subagent ? "Subagent reply validation" : "Reply validation", detail,
 			(retry || resume) ? LOG_TYPE::ATTENTION : LOG_TYPE::ERRO);
 		if (!retry && !resume) return {};
 
@@ -654,15 +652,15 @@ namespace Ember
 		return Dispatch(chat, std::move(request));
 	}
 
-	void ChatSession::Recovered(const Request& request)
+	void ChatSession::Recovered(const Conversation& chat, const Request& request)
 	{
 		if (request.resumingPlan)
 		{
-			Report("Plan resumed automatically", "Request: " + RequestCount(request.number, request.limit), LOG_TYPE::SUCCESS);
+			Report(chat, "Plan resumed automatically", "Request: " + RequestCount(request.number, request.limit), LOG_TYPE::SUCCESS);
 			return;
 		}
 		if (!request.corrections) return;
-		Report(request.subagent ? "Subagent reply corrected" : "Reply corrected",
+		Report(chat, request.subagent ? "Subagent reply corrected" : "Reply corrected",
 			std::format("Request: {}\nCorrection attempts: {}", RequestCount(request.number, request.limit), request.corrections),
 			LOG_TYPE::SUCCESS);
 	}
@@ -1041,7 +1039,7 @@ namespace Ember
 	{
 		Cancel(chat, dynamic_cast<const std::system_error*>(&e) || dynamic_cast<const Json::exception*>(&e) ? "Cannot read the attached file." : EditorOutput(e.what()));
 		auto* issue = dynamic_cast<const EditorIssue*>(&e);
-		Report("Request preparation", issue ? issue->what() : "Check the selected references, attachments, skills and project instructions.");
+		Report(chat, "Request preparation", issue ? issue->what() : "Check the selected references, attachments, skills and project instructions.");
 	}
 
 	void ChatSession::Advance(Conversation& chat)
@@ -1167,16 +1165,7 @@ namespace Ember
 					turn.proceduralActions += step.operations.size();
 					std::vector<Step>().swap(step.operations);
 				}
-				if (editor.scene && (step.action == "open_scene" || step.action == "new_scene" || step.action == "save_scene"))
-				{
-					auto [generation, path] = editor.scene();
-					turn.scenePath = path;
-					if (chat.task)
-					{
-						chat.task->generation = generation;
-						chat.task->scenePath = path;
-					}
-				}
+				if (step.action == "open_scene" || step.action == "new_scene" || step.action == "save_scene") FollowScene();
 				if (step.ChecksGameplay()) step.result = PlayReport(step, result);
 				else step.result = EditorOutput(result.dump(-1, ' ', false, Json::error_handler_t::replace), ai.GetHarness().resultBytes);
 			}
@@ -1210,7 +1199,7 @@ namespace Ember
 			}
 			else if (dynamic_cast<const std::system_error*>(&e)) detail += "Editor file or system operation failed.";
 			else detail += "Editor rejected the operation. Check the step result in the task plan.";
-			Report("Editor action", detail);
+			Report(chat, "Editor action", detail);
 			if (step.action != plan.lastFailure) plan.failures = 0;
 			plan.lastFailure = step.action;
 			++plan.failures;
@@ -1250,6 +1239,27 @@ namespace Ember
 			SaveVault();
 		}
 		else if (turn.messages.assistant.empty()) turn.messages.assistant = "Editor steps finished.";
+	}
+
+	// The lead and its workers share one scene. Follow it when any of them saves or opens another path.
+	void ChatSession::FollowScene()
+	{
+		if (!editor.scene) return;
+		const auto [generation, path] = editor.scene();
+		auto follow = [&](Conversation& chat)
+		{
+			chat.turns.back().scenePath = path;
+			if (!chat.task) return;
+			chat.task->generation = generation;
+			chat.task->scenePath = path;
+		};
+		follow(session);
+		auto* team = ActiveTeam();
+		if (!team) return;
+		for (auto& worker : team->workers)
+		{
+			if (worker->Active()) follow(worker->chat);
+		}
 	}
 
 	void ChatSession::Sync()
@@ -1460,10 +1470,12 @@ namespace Ember
 			}
 			if (result.calls.empty())
 			{
-				Recovered(source);
+				Recovered(chat, source);
 				if (WaitForTeam(chat)) return;
 				if (Review(chat, source)) return;
-				if (!chat.worker && chat.task && ActiveTeam() && ActiveTeam()->implicit && !turn.messages.assistant.ends_with('?'))
+				const auto last = turn.messages.assistant.find_last_not_of(" \t\r\n");
+				const bool asking = last != std::string::npos && turn.messages.assistant[last] == '?';
+				if (!chat.worker && chat.task && ActiveTeam() && ActiveTeam()->implicit && !asking)
 				{
 					auto failed = std::ranges::find_if(ActiveTeam()->workers, [](const auto& member)
 					{
@@ -1484,11 +1496,7 @@ namespace Ember
 				}
 				if (chat.task)
 				{
-					const auto last = turn.messages.assistant.find_last_not_of(" \t\r\n");
-					if (last != std::string::npos && turn.messages.assistant[last] == '?')
-					{
-						chat.task->SetState(Checklist::Waiting, "Waiting for your answer");
-					}
+					if (asking) chat.task->SetState(Checklist::Waiting, "Waiting for your answer");
 					else
 					{
 						turn.KeepProgress();
@@ -1515,7 +1523,7 @@ namespace Ember
 						throw InvalidReply("Call discover_tools alone with all needed groups before submitting actions or checklist updates.");
 					}
 					turn.discoveryObjective = DiscoverTools(turn.toolGroups, result.calls.front().arguments);
-					if (!source.resumingPlan) Recovered(source);
+					if (!source.resumingPlan) Recovered(chat, source);
 					turn.KeepProgress();
 					SendRequest(chat, &source);
 					return;
@@ -1673,13 +1681,13 @@ namespace Ember
 						RequestCount(source.number, source.limit), result.httpStatus);
 					if (auto* issue = dynamic_cast<const EditorIssue*>(&e)) detail += issue->what();
 					else detail += "Plan blocked by editor constraints or access checks.";
-					Report("Planning", detail);
+					Report(chat, "Planning", detail);
 				}
 				Cancel(chat, "Task stopped. The model returned an invalid editor plan.");
 				if (vault.Enabled()) SaveVault();
 				return;
 			}
-			Recovered(source);
+			Recovered(chat, source);
 			if (plan.steps.size() == first)
 			{
 				if (chat.task && chat.task->state == Checklist::Running) FollowUp(chat);
@@ -1894,7 +1902,7 @@ namespace Ember
 			return true;
 		}
 		const auto& profile = *ai.Active();
-		LabelModel(currentTurn);
+		LabelModel(chat);
 		if (editor.execute && !ai.skills.textOnly && !currentTurn.image)
 		{
 			currentTurn.plan.required = Preflight(currentTurn.messages.user, currentTurn.plan.autoTesting);

@@ -50,7 +50,8 @@ static void TestMotionGrid()
 	auto* renderer = static_cast<ComponentMeshRenderer*>(child->CreateComponent(MESH_RENDERER));
 	renderer->polyx.snap = PolyxMeshSettings::Snap::Parent;
 	auto world = transform->GetWorldMatrix().Transposed();
-	auto visual = PolyxPipeline::VisualWorld(view, child, world, 0).TranslatePart();
+	const auto& pipeline = RenderPipeline::For(camera.Profile());
+	auto visual = pipeline.VisualWorld(camera, view, child, world).TranslatePart();
 	if (visual.Distance(expected + transform->position) > .0001f)
 		throw std::runtime_error("A Polyx group lost its child offset");
 
@@ -67,14 +68,24 @@ static void TestMotionGrid()
 			const auto continuous = unsnapped.Mapping(96, 96);
 			if (continuous.snap || continuous.snapMotion || !continuous.draw.pos.Equals(point) ||
 				!continuous.lens.pos.Equals(point) || !PolyxGrid::MotionOffset(continuous, sample).Equals(float3::zero) ||
-				!PolyxPipeline::VisualWorld(continuous, child, world, 0).Equals(world) ||
+				!pipeline.VisualWorld(unsnapped, continuous, child, world).Equals(world) ||
 				continuous.pixelated != (projection == 1 || !splat) || TexelSplatting::Enabled(unsnapped) != splat)
 				throw std::runtime_error("Disabling pixel snapping left a correction or changed Polyx sampling");
 		}
 	}
 	renderer->polyx.snap = PolyxMeshSettings::Snap::Off;
-	if (!PolyxPipeline::VisualWorld(view, child, world, 0).Equals(world))
+	if (!pipeline.VisualWorld(camera, view, child, world).Equals(world))
 		throw std::runtime_error("Explicit Polyx snap opt-out moved the mesh");
+
+	Camera standard;
+	standard.CopyView(camera);
+	standard.Configure({{"profile", 0}});
+	const auto plain = standard.Mapping(96, 96);
+	const auto& other = RenderPipeline::For(standard.Profile());
+	renderer->polyx.snap = PolyxMeshSettings::Snap::Parent;
+	if (!other.VisualWorld(standard, plain, child, world).Equals(world) || !other.VisualPoint(plain, point).Equals(point) ||
+		pipeline.VisualPoint(view, point).Equals(point))
+		throw std::runtime_error("The Standard pipeline moved an object drawn outside the mesh list");
 
 	lens.front = -float3::unitZ;
 	lens.up = float3::unitY;

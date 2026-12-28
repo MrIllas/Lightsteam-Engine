@@ -4,6 +4,8 @@
 namespace Ember
 {
 	struct WebRecord;
+	// Kept as the findings of a request that never finished. The same question can be asked again.
+	inline constexpr auto interruptedResearch = "Research interrupted.";
 	std::vector<WebRecord> ReadWebHistory(const nlohmann::json& row);
 	std::string WebConnection(const Profile& profile);
 	bool SupportsWeb(const Profile& profile);

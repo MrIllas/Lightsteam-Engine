@@ -66,12 +66,6 @@ namespace
 	}
 }
 
-float3 PolyxGrid::SnapOffset(const CameraMapping& view, float3 position)
-{
-	if (!view.snap) return float3::zero;
-	return MotionOffset(view, position);
-}
-
 float3 PolyxGrid::MotionOffset(const CameraMapping& view, float3 position)
 {
 	if (!view.snapMotion) return float3::zero;
@@ -149,7 +143,8 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 		view.pixelSize = frustum.orthographicHeight / view.rows;
 		view.draw.orthographicWidth = view.pixelSize * view.width;
 		view.draw.orthographicHeight = view.pixelSize * view.height;
-		view.draw.pos = frustum.pos + SnapOffset(view, frustum.pos);
+		view.draw.pos = frustum.pos;
+		if (view.snap) view.draw.pos += MotionOffset(view, frustum.pos);
 		auto right = frustum.WorldRight();
 		if (smooth && view.snap)
 		{

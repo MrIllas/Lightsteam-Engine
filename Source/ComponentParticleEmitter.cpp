@@ -3,7 +3,7 @@
 #include "GameObject.h"
 #include "Camera.h"
 #include "Material.h"
-#include "PolyxGrid.h"
+#include "RenderPipeline.h"
 #include "ImGui/imgui.h"
 #include <algorithm>
 
@@ -165,6 +165,7 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
 	const auto right = billboard ? camera.frustum.WorldRight() : float3::unitX;
 	const auto up = billboard ? camera.frustum.up : float3::unitY;
 	const auto normal = billboard ? -camera.frustum.front : float3::unitZ;
+	const auto& pipeline = RenderPipeline::For(camera.Profile());
 	Graphics::InstanceData batch[Graphics::maxInstances]{};
 	for (size_t first = 0; first < particles.size(); first += Graphics::maxInstances)
 	{
@@ -174,7 +175,7 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth)
 			const auto& particle = particles[first + i];
 			const float width = size * std::min(1.f, 4.f * particle.remaining / lifetime);
 			auto center = particle.position;
-			if (camera.rasterMapping) center += PolyxGrid::MotionOffset(*camera.rasterMapping, center);
+			if (camera.rasterMapping) center = pipeline.VisualPoint(*camera.rasterMapping, center);
 			// The engine's Unlit pass reads only the forward transform for positions.
 			auto& transform = batch[i].object.objectToWorld;
 			for (int axis = 0; axis < 3; ++axis)

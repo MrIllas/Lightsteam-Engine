@@ -288,7 +288,7 @@ namespace Ember
 		return value.find_first_of("\r\n\0", 0, 3) == value.npos ? value : std::string{};
 	}
 
-	static std::optional<uint64_t> Count(const Json& data, const char* field)
+	std::optional<uint64_t> Count(const Json& data, const char* field)
 	{
 		auto it = data.find(field);
 		if (it == data.end() || !it->is_number_unsigned()) return std::nullopt;

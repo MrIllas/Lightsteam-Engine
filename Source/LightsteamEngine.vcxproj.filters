@@ -311,13 +311,13 @@
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberCapacity.cpp">
-      <Filter>Source\Ember\UI</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberChat.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
     <ClCompile Include="EmberWeb.cpp">
-      <Filter>Source\Ember\UI</Filter>
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberTasks.cpp">
       <Filter>Source\Ember\UI</Filter>
@@ -630,13 +630,13 @@
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberCapacity.h">
-      <Filter>Header\Ember\UI</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberChat.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
     <ClInclude Include="EmberWeb.h">
-      <Filter>Header\Ember\UI</Filter>
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberComposer.h">
       <Filter>Header\Ember\UI</Filter>

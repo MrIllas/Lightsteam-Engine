@@ -895,6 +895,19 @@ namespace
 		Check(skills.concurrency == 7 && skills.automaticDelegation && skills.showMiniEmbers && skills.taskAnimations &&
 			skills.RoleEnabled("developer") && skills.RoleEnabled("reviewer") && skills.RoleEnabled("researcher"),
 			"Sub-agent defaults or the previous concurrency setting were lost.");
+		std::filesystem::rename(folder / "skills", folder / "moved");
+		GameFiles::Write(folder / "skills", "This file blocks the folder.");
+		skills.Refresh(true);
+		Check(!skills.error.empty() && skills.concurrency == 7, "An unreadable skill folder stopped the workers.");
+		std::filesystem::remove(folder / "skills");
+		std::filesystem::rename(folder / "moved", folder / "skills");
+		const auto valid = GameFiles::Read(folder / "skills.json");
+		GameFiles::Write(folder / "skills.json", "{");
+		skills.Refresh(true);
+		Check(skills.concurrency == 0, "Unreadable worker settings still allowed delegation.");
+		GameFiles::Write(folder / "skills.json", valid);
+		skills.Refresh(true);
+		Check(skills.concurrency == 7, "Repaired worker settings were not restored.");
 		skills.concurrency = 0;
 		skills.Save();
 		Skills disabled;

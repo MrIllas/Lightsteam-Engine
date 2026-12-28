@@ -500,7 +500,7 @@ namespace Ember
 		turn.continuation = turn.messages.user.empty() && turn.attached.empty();
 		turn.sent = std::time(nullptr);
 		turn.started = Clock::now();
-		LabelModel(turn);
+		LabelModel(chat);
 		WindowPrompt(turn.messages.user, turn.plan, false);
 		turn.plan.required = task.required | Preflight(turn.messages.user, turn.plan.autoTesting);
 		if (RequiresVision(turn.messages.user) && !(ProfileFor(chat)->Inputs() & Vision))

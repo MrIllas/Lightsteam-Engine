@@ -98,6 +98,11 @@ namespace Ember
 		return status == "Running" || status == "Waiting";
 	}
 
+	bool Worker::Unfinished() const
+	{
+		return Active() || status == "Queued" || status == "Paused";
+	}
+
 	Worker* Team::Find(std::string_view name) const
 	{
 		for (const auto& worker : workers)
@@ -109,9 +114,19 @@ namespace Ember
 
 	bool Team::Pending() const
 	{
-		return std::ranges::any_of(workers, [](const auto& worker)
+		return std::ranges::any_of(workers, [this](const auto& worker) { return Pending(*worker); });
+	}
+
+	bool Team::Pending(const Worker& worker) const
+	{
+		if (!worker.Unfinished()) return false;
+		// Only Ember resumes a worker that it paused itself.
+		if (worker.status == "Paused") return worker.pausedByTeam || worker.userStopped;
+		if (worker.status != "Queued") return true;
+		return std::ranges::none_of(worker.depends, [this](const std::string& name)
 		{
-			return worker->Active() || worker->status == "Queued" || worker->status == "Paused";
+			const auto* other = Find(name);
+			return other && other->Unfinished() && !Pending(*other);
 		});
 	}
 
@@ -340,7 +355,7 @@ namespace Ember
 		if (op == "wait_team")
 		{
 			if (!target.empty() && !worker) throw EditorIssue("Unknown worker. List the team first.");
-			bool pending = worker ? worker->Active() || worker->status == "Queued" : team->Pending();
+			const bool pending = worker ? worker->status != "Paused" && team->Pending(*worker) : team->Pending();
 			bool update = false;
 			for (size_t i = team->reviewed; i < team->events.size(); ++i)
 			{
@@ -442,19 +457,17 @@ namespace Ember
 	void ChatSession::FinishWorker(Worker& worker, const std::string& status, const std::string& report)
 	{
 		auto& chat = worker.chat;
-		if (chat.Busy() || (!chat.turns.empty() && chat.turns.back().plan.blocked))
-		{
-			chat.turns.back().plan.blocked = 0;
-			Cancel(chat, cancelled);
-		}
+		const bool busy = chat.Busy();
+		const auto blocked = chat.turns.empty() ? 0 : std::exchange(chat.turns.back().plan.blocked, 0);
+		if (busy || blocked) Cancel(chat, cancelled);
 		if (backgroundActor == chat.id) backgroundActor = 0;
 		if (editor.cancelWork) editor.cancelWork(chat.id);
 		if (editor.cancelCapture) editor.cancelCapture(chat.id);
 		worker.slot.reset();
 		worker.approval.reset();
 		if (status != "Paused") worker.pausedByTeam = false;
-		if (!chat.turns.empty() && !chat.turns.back().plan.blocked)
-			ActiveTeam()->required |= chat.turns.back().plan.required;
+		// Ember needs access to whatever the worker used, but not to a window that the worker never reached.
+		if (!chat.turns.empty()) ActiveTeam()->required |= chat.turns.back().plan.required & ~blocked;
 		worker.profile.reset();
 		worker.report = Brief(report, 8192);
 		worker.finished = std::chrono::steady_clock::now();
@@ -769,7 +782,7 @@ namespace Ember
 	{
 		auto* team = ActiveTeam();
 		if (!team || team->closed || step.IsObservation() || (Verification(step) && step.action != "save_code")) return;
-		if ((step.action == "new_scene" || step.action == "open_scene") && team->Pending())
+		if ((step.action == "new_scene" || step.action == "open_scene") && std::ranges::any_of(team->workers, &Worker::Unfinished))
 			throw EditorIssue("Finish the current assignments before switching scenes.");
 		const std::string name = chat.worker ? chat.worker->name : "Ember";
 		std::vector<std::string> claims;

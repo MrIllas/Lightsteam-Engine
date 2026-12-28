@@ -27,6 +27,7 @@ These tests create their own temporary project:
 | `--primitives-test` | Built-in meshes and colliders |
 | `--ember-test` | Ember's editor commands, the manual and F1 help |
 | `--ember-trial-test` | A full Ember practice with a scripted model |
+| `--ember-team-test` | Sub-agents, web research and automatic image generation with a scripted model |
 
 These need no project:
 
@@ -113,7 +114,7 @@ msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug
 | Game UI | `--ui-test` |
 | Assets, Library | `--library-test` |
 | Export | `Rendering.py` |
-| Ember, the manual | `EmberTests`, `--ember-test`, `--ember-trial-test` |
+| Ember, the manual | `EmberTests`, `--ember-test`, `--ember-team-test`, `--ember-trial-test` |
 
 [Building](Building.md) · [Rendering](Vulkan.md)
 
