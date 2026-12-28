@@ -4,6 +4,7 @@
 #include "EmberVault.h"
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
+#include "EmberWeb.h"
 #include "EmberCredentials.h"
 #include "LSUUID.h"
 #include "Loggs.h"
@@ -106,6 +107,7 @@ namespace Ember
 			case RequestPhase::Processing: label = "Processing response"; break;
 			case RequestPhase::WaitingForImage: label = "Waiting for image"; break;
 			case RequestPhase::ReceivingImage: label = "Receiving image"; break;
+			case RequestPhase::WebResearch: label = "Researching the web"; break;
 		}
 		if (retry) return std::string("Retrying  ·  ") + label;
 		return label;
@@ -299,6 +301,11 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	}
 	if (request && profile->model.empty()) return fail("Choose a model for this profile.");
 	if (request && request->input.empty()) return fail("Enter a request.");
+	if (request && request->web && (!SupportsWeb(*profile) || !PublicWebQuery(request->input) || skills.textOnly ||
+		workerCapacity.Practicing() || GetApprovals().GetPolicy("search_web") == Policy::Deny))
+	{
+		return fail("Web research is unavailable for this request.");
+	}
 	if (profile->timeout < 0 || profile->timeout > 3600) return fail("Enter 0 for no timeout or 1 to 3600 seconds.");
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
 	// ChatSession queues assignments before dispatch. Discovery, sign-in and practice
@@ -358,9 +365,15 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					p.stream = true;
 					key->value = ChatGPT::AccessToken(p.chatGPTAccount, stop);
 				}
+				out.web = request && request->web;
+				if (out.web)
+				{
+					p.stream = p.provider == Provider::ChatGPT;
+					job->SetPhase(RequestPhase::WebResearch);
+				}
 				auto progress = [&](RequestPhase phase)
 				{
-					job->SetPhase(phase);
+					job->SetPhase(out.web ? RequestPhase::WebResearch : phase);
 				};
 				auto get = [&](const std::string& path)
 				{
@@ -381,6 +394,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				}
 				auto text = [&](const std::string& delta)
 				{
+					if (out.web) return;
 					if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
 					std::lock_guard lock(job->mutex);
 					job->pending += delta;
@@ -420,6 +434,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					progress(RequestPhase::Processing);
 					decoder.Finish();
 				}
+				if (out.web && (out.webSources.empty() || !out.calls.empty()))
+				{
+					throw std::runtime_error("Web research returned no verifiable public sources.");
+				}
 				if (request && !request->image && !request->schema.is_null() && out.calls.empty())
 				{
 					out.structured = nlohmann::json::parse(out.text, nullptr, false);
@@ -456,7 +474,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				if (status == 429) out.error = "ChatGPT limit reached. Open Manage usage to check your plan and app limits.";
 				if (status == 503) out.error = "ChatGPT plan usage is temporarily unavailable. Try again later.";
 			}
-			if (job->remote && !request->image) out.cost = EstimateCost(prices, p, out.usage);
+			if (job->remote && !request->image && !out.web) out.cost = EstimateCost(prices, p, out.usage);
 			out.httpStatus = status;
 			if (request && request->number > 0) job->original = std::move(*request);
 			if (stop.stop_requested())

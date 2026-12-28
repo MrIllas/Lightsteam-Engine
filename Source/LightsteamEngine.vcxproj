@@ -129,6 +129,7 @@
     <ClCompile Include="EmberAnimation.cpp" />
     <ClCompile Include="EmberCapacity.cpp" />
     <ClCompile Include="EmberChat.cpp" />
+    <ClCompile Include="EmberWeb.cpp" />
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
     <ClCompile Include="EmberProcedure.cpp" />
@@ -238,6 +239,7 @@
     <ClInclude Include="EmberAnimation.h" />
     <ClInclude Include="EmberCapacity.h" />
     <ClInclude Include="EmberChat.h" />
+    <ClInclude Include="EmberWeb.h" />
     <ClInclude Include="EmberActions.h" />
     <ClInclude Include="EmberPlayChecks.h" />
     <ClInclude Include="EmberProcedure.h" />

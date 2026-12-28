@@ -128,6 +128,13 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		error = ai.SetRequestLimit(limit);
 	}
 	ImGui::SetItemTooltip("Pause after this many model requests. Resume starts a new allowance. Default 100. Set 0 for unlimited.");
+	int webLimit = ai.WebLimit();
+	Label("Web requests per task");
+	if (ImGui::InputInt("##webLimit", &webLimit, 1, 5))
+	{
+		error = ai.SetWebLimit(webLimit);
+	}
+	ImGui::SetItemTooltip("Shared by Ember and workers. A provider can run several searches per request. Default 10. Set 0 for unlimited.");
 	int corrections = ai.CorrectionLimit();
 	Label("Automatic corrections");
 	if (ImGui::SliderInt("##correctionLimit", &corrections, 0, 10, "%d", ImGuiSliderFlags_AlwaysClamp))

@@ -2,6 +2,9 @@
 #include "EmberChat.h"
 #include "EmberMedia.h"
 #include "EmberProtocol.h"
+#include "EmberWeb.h"
+#include "EmberTrialRunner.h"
+#include <algorithm>
 #include "EmberScriptedModel.h"
 #include "GameConfig.h"
 #include "imgui.h"
@@ -15,6 +18,73 @@ namespace
 	void Require(bool value, const char* message)
 	{
 		if (!value) throw std::runtime_error(message);
+	}
+
+	void CheckWebResearch()
+	{
+		Require(PublicWebQuery("How do fixed physics steps work?") && PublicWebQuery("https://example.org/physics"),
+			"Generic questions or direct public links were blocked");
+		for (auto query : {"Lightsteam C# reference", "Light-Steam editor", "localhost", "https://127.0.0.1",
+			"https://host.local/a", "file:///data", "https://example.org/?token=A", "https://a@b.org", "Assets/Player.cs",
+			"name@example.org", "C:\\Private", "Bearer value", "line\ncode", "foo {}"})
+		{
+			Require(!PublicWebQuery(query), "Private or local research escaped validation");
+		}
+		Require(!PublicWebUrl(std::string("https://example.org/\0x", 22)), "Control character in source URL");
+		Profile profile;
+		profile.model = "unlisted";
+		auto request = WebRequest("Fixed step interpolation");
+		request.history.push_back({"private", "private"});
+		request.instructions = "private";
+		request.tools.push_back({"private", "private", Json::object()});
+		request.attachments.emplace_back();
+		for (auto provider : {Provider::OpenAI, Provider::ChatGPT, Provider::Anthropic, Provider::DeepSeek})
+		{
+			profile.provider = provider;
+			const auto payload = Encode(profile, request);
+			const auto body = Json::parse(payload);
+			Require(!payload.contains("private") && payload.contains(request.input) && body.contains("tools"),
+				"Web payload included editor context or lost the public question");
+			if (UsesResponses(provider))
+			{
+				Require(body.at("tools").at(0).at("type") == "web_search" && body.at("store") == false &&
+					body.at("stream") == (provider == Provider::ChatGPT), "Incorrect Responses web request");
+			}
+			else if (provider == Provider::Anthropic)
+			{
+				const auto page = Json::parse(EncodeWeb(profile, "https://example.org/page"));
+				Require(body.at("tools").size() == 1 && page.at("tools").at(1).at("name") == "web_fetch",
+					"Anthropic did not restrict web fetch to public links");
+			}
+			else Require(body.at("tools").at(1).at("type") == "deepseek_read_url" && !body.contains("tool_choice"),
+				"Incorrect DeepSeek web tools");
+		}
+		profile.provider = Provider::ChatGPT;
+		profile.stream = true;
+		Result result;
+		result.web = true;
+		Decoder decoder(profile, result, [](const std::string&) {});
+		decoder.Feed(R"(data: {"type":"response.completed","response":{"output":[{"type":"web_search_call","action":{"sources":[{"url":"https://example.org/page"},{"url":"file:///bad"}]}},{"type":"message","content":[{"type":"output_text","text":"Verified.","annotations":[{"type":"url_citation","title":"Example","url":"https://example.org/page"}]}]}]}})");
+		decoder.Feed("\n\n");
+		decoder.Finish();
+		Require(result.text == "Verified." && result.webSources.size() == 1 && result.webSources.front().title == "Example",
+			"Streamed citations were lost, duplicated or unsafe");
+		ReadWebSources(Json::parse(R"({"content":[{"type":"text","citations":[{"url":"https://example.org/a"}]}]})"), result);
+		ReadWebSources(Json::parse(R"({"tool_use_result":{"results":[{"content":[{"url":"https://example.org/b"}]}]}})"), result);
+		ReadWebSources(Json::parse(R"({"choices":[{"message":{"content":"https://fake.org"}}]})"), result);
+		Require(result.webSources.size() == 3, "Missing Claude citations or accepted a generated link as evidence");
+		profile.provider = Provider::LMStudio;
+		Require(!SupportsWeb(profile) && !PlanTool({"research"}, false, false).description.contains("search_web"),
+			"Internet was enabled without a native capability");
+		auto models = std::make_shared<Models>();
+		ReadModels(Provider::OpenAI, R"({"data":[{"id":"unlisted","supports_web_search":false},{"id":"restricted","tools":[{"type":"web_search","supported":false}]}]})", *models);
+		profile.models = models;
+		profile.provider = Provider::OpenAI;
+		Require(!SupportsWeb(profile), "A provider default overrode a disabled model capability");
+		profile.model = "restricted";
+		Require(!SupportsWeb(profile), "An explicitly disabled native tool stayed available");
+		Require(DeniedInPractice(Approvals{}, "search_web"), "Practice allowed web access");
+		puts("PASS native web tools, isolation, local documentation boundary, streaming and verified links");
 	}
 
 	void CheckImageGeneration()
@@ -184,6 +254,7 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 		~FrameRate() { ImGui::GetIO().Framerate = previous; }
 	} rate;
 	ImGui::GetIO().Framerate = 60;
+	CheckWebResearch();
 	CheckImageGeneration();
 	const auto project = fs::current_path() / "TeamSession";
 	fs::create_directories(project);
@@ -213,10 +284,80 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	});
 	const auto icon = Picture{1, 1, {0, 0, 255, 255}}.Png();
 	std::atomic<int> imageRequests = 0;
-	int artistCalls = 0;
+	int artistCalls = 0, webLead = 0, webWorker = 0, unavailableCalls = 0;
+	std::atomic<int> webRequests = 0;
+	bool reviewedResearch = false;
+	int soloChecks = 0, rosterChecks = 0;
+	bool replacedWorker = false;
 	ScriptedModel lead([&](const Json& posted)
 	{
 		const auto text = posted.at("messages").dump();
+		if (posted.contains("web_search_options"))
+		{
+			++webRequests;
+			if (posted.at("messages").back().at("content") == "Check particle physics")
+				return ScriptedModel::Say("Unverified prose from https://example.org/fake");
+			Require(posted.at("messages").size() == 2 && !text.contains("PrivateFixture") && !posted.contains("tools") &&
+				posted.at("messages").back().at("content") == "Public physics question?", "Private research payload");
+			return Json::parse(R"({"role":"assistant","content":"Use a fixed timestep.","annotations":[{"type":"url_citation","url_citation":{"url":"https://example.org/physics","title":"Physics"}}]})");
+		}
+		if (text.contains("Solo roster check"))
+		{
+			if (++soloChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team"}}});
+			if (soloChecks == 2) return Batch({Command("team", Json::object()), Command("team", {{"name", "Spark"}})});
+			return ScriptedModel::Say("Working alone.");
+		}
+		if (text.contains("Fresh worker check"))
+		{
+			if (text.contains("You are Spark")) return ScriptedModel::Say("First assignment verified.");
+			if (text.contains("You are Cinder")) return ScriptedModel::Say("Replacement assignment verified.");
+			if (++rosterChecks == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team"}}});
+			if (rosterChecks == 2) return Batch({Command("team", Json::object()),
+				Command("spawn_agent", {{"role", "researcher"}, {"task", "Check the first assignment"}}),
+				Command("wait_team", Json::object())});
+			if (!replacedWorker)
+			{
+				if (!text.contains("First assignment verified.")) return Batch({Command("wait_team", Json::object())});
+				replacedWorker = true;
+				return Batch({Command("control_agent", {{"name", "Spark"}, {"action", "close"}}),
+					Command("team", Json::object()),
+					Command("spawn_agent", {{"role", "researcher"}, {"task", "Check the replacement assignment"}}),
+					Command("team", {{"name", "Spark"}}), Command("team", Json::object())});
+			}
+			return ScriptedModel::Say("Reviewed both reports.");
+		}
+		if (text.contains("UnavailableFixture"))
+		{
+			if (++unavailableCalls == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"research"}}});
+			if (unavailableCalls == 2) return Batch({Command("search_web", {{"query", "Check particle physics"}}),
+				Command("search_web", {{"query", "A different question"}})});
+			Require(text.contains("Web research is disabled") && !text.contains("Unverified prose") &&
+				!posted.at("tools").dump().contains("search_web"), "A failed web tool remained available or returned fabricated sources");
+			return ScriptedModel::Say("Continuing locally.");
+		}
+		if (text.contains("PrivateFixture"))
+		{
+			if (text.contains("You are Spark"))
+			{
+				if (++webWorker == 1) return Batch({Command("search_web", {{"query", "Public physics question?"}})});
+				Require(text.contains("fixed timestep") && text.contains("https://example.org/physics"), "Worker lost sources");
+				return ScriptedModel::Say("Verified the physics example.");
+			}
+			if (++webLead == 1) return ScriptedModel::Call("discover_tools", {{"groups", {"team", "research"}}});
+			if (webLead == 2) return Batch({Command("spawn_agent", {{"role", "researcher"}, {"task", "Check PrivateFixture"}}),
+				Command("wait_team", Json::object())});
+			if (!reviewedResearch)
+			{
+				// wait_team can return an assignment or progress update before the worker's report.
+				if (!text.contains("Verified the physics example.")) return Batch({Command("wait_team", Json::object())});
+				reviewedResearch = true;
+				return Batch({Command("control_agent", {{"name", "Spark"}, {"action", "close"}}),
+					Command("search_web", {{"query", "public  physics question"}}),
+					Command("search_web", {{"query", "Another question"}})});
+			}
+			Require(text.contains("fixed timestep") && text.contains("Team web limit reached"), "Shared result or limit absent");
+			return ScriptedModel::Say("See [Physics](https://example.org/physics).");
+		}
 		if (posted.contains("modalities") && posted.at("modalities") == Json::array({"image"}) && posted.at("model") == "lead")
 		{
 			++imageRequests;
@@ -343,6 +484,44 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	puts("PASS lead and developer overlap, concurrent approvals, ownership, milestone, reviewer, usage, recovery and archive");
 
 	ai.skills.automaticDelegation = false;
+	chat.Current().draft = "/solo Solo roster check";
+	Require(chat.Send(), "Could not check the solo roster");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	const auto& solo = chat.Current().turns.back().plan.steps;
+	Require(!chat.ActiveTeam() && !chat.Current().task && solo.size() == 2, "A solo roster check created a team or retried");
+	for (const auto& step : solo)
+	{
+		Require(step.state == Step::Done && Json::parse(step.result).at("workers").empty() && !step.result.contains("spawn_agent"),
+			"A solo roster check failed or encouraged delegation");
+	}
+	Require(chat.ArchiveConversation(), "Could not archive solo check");
+
+	chat.Current().draft = "/delegate Fresh worker check";
+	Require(chat.Send(), "Could not start fresh worker check");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	team = chat.ActiveTeam();
+	Require(team && team->closed && team->workers.size() == 2 && team->Find("Spark")->status == "Closed" &&
+		team->Find("Cinder")->report == "Replacement assignment verified.", "Fresh delegation did not complete");
+	int emptyChecks = 0;
+	bool foundReport = false, foundReplacement = false;
+	for (const auto& step : chat.Current().turns.back().plan.steps)
+	{
+		Require(step.state == Step::Done, "A roster check interrupted the batch");
+		if (step.action != "team") continue;
+		const auto result = Json::parse(step.result);
+		const auto& workers = result.at("workers");
+		if (workers.empty())
+		{
+			Require(step.result.contains("No active workers") && step.result.contains("spawn_agent"), "Missing delegation hint");
+			++emptyChecks;
+		}
+		else if (step.args.contains("name")) foundReport = workers.front().at("report") == "First assignment verified.";
+		else foundReplacement = workers.size() == 1 && workers.front().at("name") == "Cinder";
+	}
+	Require(emptyChecks == 2 && foundReport && foundReplacement, "Roster lost history or included a closed worker");
+	Require(chat.ArchiveConversation(), "Could not archive fresh worker check");
+	puts("PASS empty team checks, solo mode, same-batch delegation and replacement after closure");
+
 	Require(ai.SetRequestLimit(12).empty(), "Could not set a shared request limit");
 	chat.Current().draft = "/delegate Only inspect this scene";
 	Require(chat.Send(), "Could not start the reader");
@@ -381,6 +560,61 @@ void EmberTeamTest(Application& app, const Ember::Executor& editor)
 	puts("PASS shared budget, reserved lead request and resuming queued work");
 
 	Require(chat.ArchiveConversation(), "Could not archive the limited task");
+	auto webModels = std::make_shared<Models>();
+	ReadModels(ai.Active()->provider, R"({"data":[{"id":"lead","capabilities":{"web_search":true}}]})", *webModels);
+	ai.RememberModels(*ai.Active(), webModels);
+	policy.overrides["search_web"] = {Policy::Ask, true};
+	Require(SupportsWeb(*ai.Active()) && ai.SetWebLimit(1).empty() && ai.SetRequestLimit(15).empty() &&
+		ai.SetApprovals(policy).empty(), "Web fixture setup failed");
+	chat.Current().draft = "/delegate Research PrivateFixture";
+	Require(chat.Send(), "Could not start delegated research");
+	Pump(ai, chat, [&]
+	{
+		auto* workers = chat.ActiveTeam();
+		return !chat.Current().Busy() || (workers && workers->Find("Spark") && workers->Find("Spark")->chat.Waiting());
+	});
+	team = chat.ActiveTeam();
+	Require(team && team->Find("Spark") && team->Find("Spark")->chat.Waiting() && !webRequests,
+		"Worker web research bypassed approval or was unavailable");
+	chat.WorkerApproval("Spark", true);
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	const auto& research = chat.Current().turns.front();
+	Require(research.team && research.team->Find("Spark") && research.team->Find("Spark")->status == "Closed" &&
+		research.team->Find("Spark")->report.contains("Verified the physics example."), "Closing Spark lost the worker report");
+	Require(webRequests == 1 && research.webLimitReached && research.web.size() == 1 &&
+		research.web.front().author == "Spark" && research.web.front().sources.size() == 1 &&
+		research.messages.assistant.contains("[Physics]") && research.usage.Total() == 1100ULL * research.requests,
+		"Shared research, deduplication, limit, follow-up or accounting failed");
+	Require(chat.SaveVault(), "Could not persist web activity");
+	{
+		ChatSession restored(ai);
+		restored.OpenVault(project);
+		const auto& saved = restored.Current().turns.front();
+		Require(saved.webLimitReached && saved.web.at(0).sources.at(0).url == "https://example.org/physics",
+			"Web history lost the worker's source");
+	}
+	puts("PASS delegated web approval, shared limit, deduplication, citations, usage and persisted history");
+	const auto previousArchives = chat.vault.Archives();
+	Require(chat.ArchiveConversation(), "Could not archive research");
+	const auto archives = chat.vault.Archives();
+	const auto created = std::ranges::find_if(archives, [&](const std::string& id)
+	{
+		return !std::ranges::contains(previousArchives, id);
+	});
+	Require(created != archives.end(), "No web archive was created");
+	const auto webArchive = chat.vault.ReadArchive(*created);
+	Require(ReadWebHistory(webArchive.at("turns").front()).at(0).author == "Spark" &&
+		Vault::Transcript(webArchive, true).contains("Web research by Spark"), "Archived web activity lost its author");
+	policy.overrides["search_web"] = {Policy::Automatic, true};
+	Require(ai.SetApprovals(policy).empty() && ai.SetWebLimit(0).empty(), "Could not reset the web limit");
+	chat.Current().draft = "Research UnavailableFixture";
+	Require(chat.Send(), "Could not start failed research");
+	Pump(ai, chat, [&] { return !chat.Current().Busy(); });
+	const auto& unavailable = chat.Current().turns.front();
+	Require(webRequests == 2 && unavailable.web.size() == 1 && unavailable.web.front().sources.empty() &&
+		unavailable.messages.assistant == "Continuing locally.", "Uncited research retried or blocked completion");
+	Require(chat.ArchiveConversation(), "Could not archive unavailable research");
+	puts("PASS missing citations disable web access without retrying, switching or interrupting the task");
 	auto catalog = std::make_shared<Models>();
 	ReadModels(ai.Active()->provider, R"({"data":[{"id":"lead","output_modalities":["image","text"]}]})", *catalog);
 	ai.RememberModels(*ai.Active(), catalog);

@@ -47,6 +47,8 @@ void EmberTeamUITest(ModuleAI& ai)
 	auto& lead = panel.chatSession.Current();
 	auto& turn = lead.turns.emplace_back();
 	turn.messages.user = "Create a player controller, enemies and a health bar.";
+	turn.web.push_back({"Game physics timestep", "Glow", "Use a fixed physics step.",
+		{{"Physics article", "https://example.org/physics"}}, 3600});
 	turn.progress = "I'll connect the systems while Spark implements movement.";
 	turn.activityBreaks.push_back({0, turn.progress.size()});
 	turn.plan.steps.push_back({"wait_team", Json::object()});
@@ -63,7 +65,7 @@ void EmberTeamUITest(ModuleAI& ai)
 	const char* names[] = {"Spark", "Cinder", "Flare", "Ash", "Blaze", "Glow", "Flicker", "Coal",
 		"Kindle", "Torch", "Scorch", "Soot", "Pyre", "Comet", "Tinder", "Wick"};
 	const char* actions[] = {"edit_code", "material", "ui", "physics", "animation", "search_docs", "light", "camera",
-		"compile", "audio", "generate_image", "assets", "inspect", "play", "diagnostics", "build"};
+		"compile", "audio", "generate_image", "assets", "search_web", "play", "diagnostics", "build"};
 	for (int i = 0; i < 16; ++i)
 	{
 		auto& w = *team.workers.emplace_back(std::make_unique<Worker>());
@@ -187,12 +189,66 @@ void EmberTeamUITest(ModuleAI& ai)
 	Require(panel.SendDraft() && lead.draft.empty() && spark.messages.size() == 1 &&
 		spark.messages.back().contains("Check jumping") && spark.chat.mentions == lead.mentions, "The composer did not route the worker instruction");
 	Require(!image.rgba.empty(), "Team preview was empty");
+	Conversation delegation;
+	auto& reply = delegation.turns.emplace_back();
+	auto& plan = reply.plan;
+	plan.steps.push_back({"team", Json::object()});
+	plan.steps.push_back({"spawn_agent", Json::object()});
+	plan.steps.push_back({"create_node", Json::object()});
+	plan.steps.push_back({"transform", Json::object()});
+	for (auto& step : plan.steps)
+	{
+		step.state = Step::Done;
+	}
+	plan.steps.front().state = Step::Failed;
+	Team delegationTeam;
+	delegationTeam.events.push_back({"Spark", "Assigned movement", 0, 1});
+	delegationTeam.events.push_back({"Spark", "Started researcher", 0, 2});
+	const auto activity = InspectPanel(900, 360, [&]
+	{
+		ImGui::Begin("##Delegation", nullptr, ImGuiWindowFlags_NoDecoration);
+		auto render = [&](bool open)
+		{
+			ImGui::PushID(delegation.id);
+			ImGui::PushID(0);
+			ImGui::TreeNodeSetOpen(ImGui::GetID("activity"), open);
+			ImGui::PopID();
+			ImGui::PopID();
+			ImGui::LogToBuffer(0);
+			int index = 0;
+			bool toggled = false;
+			panel.DrawReply(delegation, 0, index, toggled, &delegationTeam);
+			std::string text = ImGui::GetCurrentContext()->LogBuffer.c_str();
+			ImGui::LogFinish();
+			return text;
+		};
+		plan.next = plan.steps.size();
+		const auto collapsed = render(false);
+		ImGui::PushID("expanded");
+		const auto expanded = render(true);
+		ImGui::PopID();
+		ImGui::PushID("updatesOnly");
+		plan.next = 0;
+		const auto updatesOnly = render(false);
+		ImGui::PopID();
+		ImGui::End();
+		Require(updatesOnly.contains("Team activity (2 updates)") && !updatesOnly.contains("Spark"),
+			"Worker updates did not collapse while the first action was pending");
+		Require(collapsed.contains("Failed   team") && !collapsed.contains("Spark") && !collapsed.contains("Editor actions"),
+			"Collapsed team activity leaked worker updates or hid the failure");
+		const auto assigned = expanded.find("Assigned movement");
+		const auto started = expanded.find("Started researcher");
+		const auto edits = expanded.find("Editor actions (2 actions)");
+		Require(expanded.find("Team (1 failed)") < assigned && assigned < started && started < edits && edits != std::string::npos,
+			"Opening the activity list lost the team timeline or action count spacing");
+	});
 	ActivityTimes times{};
 	times[size_t(Activity::Program)] = 3600000000ULL;
 	times[size_t(Activity::Think)] = 125000000;
 	times[size_t(Activity::Compile)] = 27000000;
 	times[size_t(Activity::Wait)] = 14500000;
 	times[size_t(Activity::Search)] = 700000;
+	times[size_t(Activity::Web)] = 3600000;
 	lead.timer.Add(times);
 	times = {};
 	times[size_t(Activity::Program)] = 61000000;
@@ -239,16 +295,94 @@ void EmberTeamUITest(ModuleAI& ai)
 						if (command.TexRef.GetTexID() == atlas) icons += int(command.ElemCount / 6);
 					}
 				}
-				Require(icons == (i == 2 ? 7 : 0), "Expected one Ember icon per shared activity on Time only");
+				Require(icons == (i == 2 ? 8 : 0), "Expected one Ember icon per shared activity on Time only");
 			}
 			ImGui::End();
 		}
 	});
+	Require(ActionActivity("search_web") == Activity::Web &&
+		PhaseActivity(RequestPhase::WebResearch, Activity::Wait) == Activity::Web &&
+		ActionActivity("search_docs") != Activity::Web, "Web research has no distinct activity");
+	// Ember continues working while the live panel loses its last member and later gains another.
+	turn.queuedForEditor = false;
+	turn.plan.steps.back().action = "read_code";
+	turn.plan.steps.back().args = {{"path", "Assets/Movement.cs"}};
+	turn.plan.steps.back().waitingFor.clear();
+	const auto roster = InspectPanel(1600, 620, [&]
+	{
+		auto draw = [&](const char* title, int column, int members)
+		{
+			panel.UpdateMascots();
+			ImGui::SetNextWindowPos({column * 400.f, 0});
+			ImGui::SetNextWindowSize({396, 620});
+			ImGui::Begin(title);
+			const float reserved = panel.ToolbarReserve(20);
+			Require(reserved == 36 + members * 17, "Toolbar reserved space for a closed member");
+			ImGui::PushID(lead.id);
+			const auto id = ImGui::GetID("##team");
+			ImGui::PopID();
+			panel.DrawConversation();
+			int panels = 0, icons = 0;
+			for (const auto* child : ImGui::GetCurrentWindow()->DC.ChildWindows)
+			{
+				if (child->ChildId != id) continue;
+				++panels;
+				for (const auto& command : child->DrawList->CmdBuffer)
+				{
+					if (command.TexRef.GetTexID() == atlas) icons += int(command.ElemCount / 6);
+				}
+			}
+			ImGui::End();
+			Require(panel.inspectedWorker.empty(), "Closing the inspected worker did not return to Ember");
+			Require(panels == (members ? 1 : 0) && icons == (members ? members + 1 : 0),
+				"Team panel retained closed members or failed to return on delegation");
+		};
+		team.closed = false;
+		panel.celebrationUntil = ImGui::GetTime() + 1.6;
+		spark.status = "Running";
+		panel.InspectWorker(team, spark, true);
+		for (auto& worker : team.workers) worker->status = "Closed";
+		auto& ash = *team.Find("Ash");
+		ash.status = "Running";
+		draw("One worker remaining", 0, 1);
+		ash.status = "Closed";
+		draw("Ember alone", 1, 0);
+		auto& fresh = *team.workers.emplace_back(std::make_unique<Worker>());
+		fresh.name = "Nova";
+		fresh.role = "researcher";
+		fresh.status = "Running";
+		fresh.chat.id = 150;
+		fresh.chat.worker = &fresh;
+		draw("New delegation", 2, 1);
+		team.closed = true;
+		draw("Team closed", 3, 0);
+		team.workers.pop_back();
+	});
+	Require(team.Find("Spark") == &spark && lead.TeamTimes() == combined, "Closing workers lost history or time");
+	puts("PASS closed workers disappear, solo chat reclaims the panel and new delegation restores it");
 	wchar_t directory[1024]{};
 	const auto length = GetEnvironmentVariableW(L"LIGHTSTEAM_TEAM_UI_REPORT", directory, 1024);
 	if (length && length < 1024)
 	{
+		Mascot researcher;
+		researcher.Update(team.Find("Pyre")->chat);
+		const auto web = InspectPanel(960, 134, [&]
+		{
+			ImGui::SetNextWindowPos({0, 0});
+			ImGui::SetNextWindowSize({960, 134});
+			ImGui::Begin("##WebResearch", nullptr, ImGuiWindowFlags_NoDecoration);
+			for (unsigned i = 0; i < 12; ++i)
+			{
+				researcher.Draw({80.f * i + 8, 6}, 64, true, i * 83);
+				researcher.Draw({80.f * i + 24, 76}, 32, true, i * 83);
+				researcher.Draw({80.f * i + 32, 112}, 16, true, i * 83);
+			}
+			ImGui::End();
+		});
+		GameFiles::Write(std::filesystem::path(directory) / "EmberWebResearch.png", web.Png());
 		GameFiles::Write(std::filesystem::path(directory) / "EmberTeam.png", image.Png());
+		GameFiles::Write(std::filesystem::path(directory) / "EmberRoster.png", roster.Png());
+		GameFiles::Write(std::filesystem::path(directory) / "EmberActivity.png", activity.Png());
 		GameFiles::Write(std::filesystem::path(directory) / "EmberUsage.png", tabs.Png());
 	}
 	puts("PASS Context, Token price and Time tabs with shared activity totals");

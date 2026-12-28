@@ -55,7 +55,8 @@ namespace Ember
 		Receiving,
 		Processing,
 		WaitingForImage,
-		ReceivingImage
+		ReceivingImage,
+		WebResearch
 	};
 
 	enum InputKind : unsigned
@@ -88,6 +89,13 @@ namespace Ember
 		std::string name, mime, bytes;
 	};
 
+	enum class WebSupport { Unknown, Supported, Unsupported };
+
+	struct WebSource
+	{
+		std::string title, url;
+	};
+
 	struct ModelInfo
 	{
 		std::string name, revision, defaultEffort;
@@ -98,6 +106,7 @@ namespace Ember
 		bool thinkingToggle = false;
 		size_t listOrder = 0; // Preferred order for subscription model pickers.
 		ImageRoute imageRoute = ImageRoute::Unknown;
+		WebSupport webSearch = WebSupport::Unknown;
 		std::string Description(const std::string& id) const;
 	};
 	using Models = std::map<std::string, ModelInfo>;
@@ -188,6 +197,7 @@ namespace Ember
 		std::string effortProfile, effortEndpoint, effortModel, sentEffort;
 		bool omitEffort = false;
 		bool subagent = false, expectsTool = false;
+		bool web = false;
 		bool resumingPlan = false;
 		unsigned granted = 0;
 		std::vector<ContextItem> context; // Local estimates. Never sent.
@@ -247,6 +257,8 @@ namespace Ember
 		int elapsedMs = 0;
 		std::optional<int> firstTextMs;
 		std::vector<Attachment> files;
+		std::vector<WebSource> webSources;
+		bool web = false;
 		bool correctable = false;
 		bool effortRejected = false;
 		unsigned httpStatus = 0;

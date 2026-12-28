@@ -1,4 +1,5 @@
 #include "EmberProtocol.h"
+#include "EmberWeb.h"
 #include "EmberVault.h"
 #include <algorithm>
 #include <sstream>
@@ -422,6 +423,36 @@ namespace Ember
 		return *entry == true;
 	}
 
+	static WebSupport ReadWebSupport(const Json& entry)
+	{
+		for (auto key : {"/capabilities/server_tools/web_search/supported", "/capabilities/server_tools/web_search",
+			"/capabilities/web_search/supported", "/capabilities/web_search", "/supports_web_search"})
+		{
+			const Json::json_pointer path(key);
+			if (entry.contains(path) && entry.at(path).is_boolean())
+				return entry.at(path) == true ? WebSupport::Supported : WebSupport::Unsupported;
+		}
+		for (auto key : {"supported_tools", "tools", "capabilities"})
+		{
+			if (!entry.contains(key)) continue;
+			const auto& tools = entry.at(key);
+			for (auto tool : {"web_search", "deepseek_web_search"})
+			{
+				if (Advertises(tools, tool)) return WebSupport::Supported;
+				if (tools.contains(tool)) return WebSupport::Unsupported;
+				if (tools.is_array())
+				{
+					for (const auto& item : tools)
+					{
+						if (Label(item, "type") == tool) return WebSupport::Unsupported;
+					}
+				}
+			}
+			if (std::string_view(key) == "supported_tools") return WebSupport::Unsupported;
+		}
+		return WebSupport::Unknown;
+	}
+
 	static ImageRoute ReadImageRoute(Provider provider, const Json& entry, unsigned inputs)
 	{
 		const auto caps = entry.find("capabilities");
@@ -528,6 +559,7 @@ namespace Ember
 				info.inputs |= ReadInputs(modalities->at("input"));
 			}
 			info.imageRoute = ReadImageRoute(provider, entry, info.inputs);
+			info.webSearch = ReadWebSupport(entry);
 			const Json* levels = nullptr;
 			if (provider == Provider::OpenCode)
 			{
@@ -767,6 +799,7 @@ namespace Ember
 	std::string Encode(const Profile& source, const Request& request)
 	try
 	{
+		if (request.web) return EncodeWeb(source, request.input);
 		auto profile = source;
 		if (request.omitEffort || profile.reasoning == "default") profile.reasoning.clear();
 		else if (profile.reasoning.empty()) profile.reasoning = request.automaticEffort;
@@ -984,6 +1017,11 @@ namespace Ember
 	{
 		const auto type = data.value("type", "");
 		if (UsesResponses(provider) && data.contains("response")) ReadUsage(data.at("response"));
+		if (result.web)
+		{
+			if (!stream) ReadWebSources(data, result);
+			else if (type == "response.completed") ReadWebSources(data.at("response"), result);
+		}
 		if (type == "error" || type == "response.failed" || (data.contains("error") && !data.at("error").is_null()))
 		{
 			auto reason = ProviderError(data, "The provider reported a generation error without a recognized code.");

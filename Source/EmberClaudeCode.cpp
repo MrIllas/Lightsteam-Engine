@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "EmberClaudeCode.h"
 #include "EmberHttp.h"
+#include "EmberWeb.h"
 #include "EmberProtocol.h"
 #include "EmberVault.h"
 #include <algorithm>
@@ -300,6 +301,11 @@ namespace Ember::ClaudeCode
 			const auto& model = profile.model;
 			if (!ValidModel(model)) throw std::runtime_error("Choose a Claude Code alias or enter a valid Claude model ID.");
 			std::wstring options = session;
+			if (request.web)
+			{
+				constexpr std::wstring_view tools = L"--tools \"\"";
+				options.replace(options.find(tools), tools.size(), L"--tools WebSearch --allowedTools WebSearch");
+			}
 			options += L" --max-turns 2 --model ";
 			options.append(model.begin(), model.end());
 			const auto& effort = profile.reasoning.empty() ? request.automaticEffort : profile.reasoning;
@@ -546,7 +552,7 @@ namespace Ember::ClaudeCode
 		}
 
 		const auto options = Options(profile, *request);
-		const auto input = Input(*request);
+		const auto input = request->web ? Input(WebRequest(request->input)) : Input(*request);
 		std::string pending;
 		Json final;
 		auto line = [&](std::string_view raw)
@@ -555,13 +561,15 @@ namespace Ember::ClaudeCode
 			const auto event = Json::parse(raw, nullptr, false);
 			if (!event.is_object()) throw std::runtime_error(badReply);
 			const auto type = event.value("type", "");
+			if (request->web && type == "user") ReadWebSources(event, result);
 			if (type == "system" && event.value("subtype", "") == "init")
 			{
 				if (event.contains("mcp_servers") && !event.at("mcp_servers").empty())
 					throw std::runtime_error("Claude Code reported unexpected external tools. Request stopped.");
 				if (event.contains("tools"))
 					for (const auto& tool : event.at("tools"))
-						if (tool != "StructuredOutput") throw std::runtime_error("Claude Code tools must be disabled for Ember.");
+						if (tool != "StructuredOutput" && !(request->web && tool == "WebSearch"))
+							throw std::runtime_error("Claude Code reported unexpected tools for Ember.");
 				progress(RequestPhase::Waiting);
 			}
 			else if (type == "result")

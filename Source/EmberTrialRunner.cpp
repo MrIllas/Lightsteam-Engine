@@ -107,7 +107,7 @@ namespace Ember
 
 	bool DeniedInPractice(const Approvals& approvals, std::string_view key)
 	{
-		return key.starts_with("vault_") || key == "import_asset" || key == "build" || key == "generate_image" || approvals.GetPolicy(key) == Policy::Deny;
+		return key.starts_with("vault_") || key == "import_asset" || key == "build" || key == "generate_image" || key == "search_web" || approvals.GetPolicy(key) == Policy::Deny;
 	}
 
 	Json TrialApprovals(const Approvals& approvals)

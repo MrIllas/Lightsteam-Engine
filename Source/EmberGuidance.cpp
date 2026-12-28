@@ -68,6 +68,10 @@ namespace Ember
 	}
 
 	const std::string_view nodeGuide =
+		"\nThe ONLY source of Lightsteam documentation is the local manual bundled with this installed engine. "
+		"Use search_docs for Lightsteam and code_api or local diagnostics to verify installed signatures. "
+		"Never search the web for Lightsteam or use outside sources to define its behavior. If local evidence is missing or conflicts, say so. "
+		"Apply external techniques only after verifying their Lightsteam integration locally.\n"
 		"\nLightsteam scene rules (fixed):\n"
 		"- Call scene entries nodes in plans, answers and reviews. Keep literal API names such as GameObject and gameObject in code.\n"
 		"- An Empty Node (kind empty) intentionally starts without a Transform. Prefer it whenever no Transform is needed "

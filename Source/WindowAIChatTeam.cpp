@@ -113,7 +113,7 @@ void WindowAIChat::UpdateMascots()
 	const auto* team = chatSession.ActiveTeam();
 	if (celebrationUntil > ImGui::GetTime() && !chat.Busy()) leadMascot.Update(chat, "Done");
 	else leadMascot.Update(chat);
-	if (!team || team->workers.empty() || (team->closed && celebrationUntil <= ImGui::GetTime()))
+	if (!team || team->closed || team->workers.empty())
 	{
 		workerMascots.clear();
 		return;
@@ -135,6 +135,7 @@ void WindowAIChat::ShowLead()
 {
 	inspectedTurn = std::string::npos;
 	inspectedWorker.clear();
+	inspectingHistory = false;
 	showChanges = false;
 	browser.visible = false;
 	transcript.Reset();
@@ -149,6 +150,7 @@ void WindowAIChat::InspectWorker(const Ember::Team& team, const Ember::Worker& w
 		if (turns[i - 1].team.get() != &team) continue;
 		inspectedTurn = i - 1;
 		inspectedWorker = worker.name;
+		inspectingHistory = team.closed || worker.status == "Closed";
 		if (!team.closed && chatSession.ActiveTeam() == &team && NeedsApproval(worker.chat)) approvalName = worker.name;
 		showChanges = changes;
 		browser.visible = false;
@@ -284,9 +286,16 @@ void WindowAIChat::OpenTeamMember(const Ember::Team& team, const Ember::Worker& 
 float WindowAIChat::ToolbarReserve(float side) const
 {
 	const auto* team = chatSession.ActiveTeam();
-	if (!Working() && (!team || team->closed) && celebrationUntil <= ImGui::GetTime()) return 0;
-	float width = side + 16;
-	if (team && ai.skills.showMiniEmbers) width += float(team->workers.size()) * (side * .7f + 3);
+	float width = 0;
+	if (team && !team->closed && ai.skills.showMiniEmbers)
+	{
+		for (const auto& worker : team->workers)
+		{
+			if (VisibleOnBar(*worker)) width += ImTrunc(side * .7f) + 3;
+		}
+	}
+	if (!Working() && width == 0 && celebrationUntil <= ImGui::GetTime()) return 0;
+	width += side + 16;
 	return ImMin(width, ImGui::GetWindowWidth() * .45f);
 }
 
@@ -294,7 +303,7 @@ void WindowAIChat::Toolbar(float side, const std::string& status)
 {
 	const auto* team = chatSession.ActiveTeam();
 	std::vector<const Ember::Worker*> members;
-	if (team && ai.skills.showMiniEmbers && (!team->closed || celebrationUntil > ImGui::GetTime()))
+	if (team && !team->closed && ai.skills.showMiniEmbers)
 	{
 		for (const auto& worker : team->workers)
 		{
@@ -407,13 +416,12 @@ void WindowAIChat::Toolbar(float side, const std::string& status)
 	}
 }
 
-void WindowAIChat::DrawTeam(const Ember::Team& team, float height)
+void WindowAIChat::DrawTeam(const Ember::Team& team, const std::vector<const Ember::Worker*>& members, float height)
 {
 	if (ImGui::BeginChild("##team", {0, height}))
 	{
-		const auto active = std::ranges::count_if(team.workers, [](const auto& member) { return member->Active(); });
-		const auto summary = team.closed ? std::format("Team   ·   {} members", team.workers.size()) :
-			std::format("Team   ·   {} of {} active", active, team.workers.size());
+		const auto active = std::ranges::count_if(members, &Ember::Worker::Active);
+		const auto summary = std::format("Team   ·   {} of {} active", active, members.size());
 		ImGui::SetNextItemOpen(!teamCollapsed);
 		teamCollapsed = !ImGui::CollapsingHeader((summary + "###teamHeader").c_str());
 		if (!teamCollapsed)
@@ -432,7 +440,7 @@ void WindowAIChat::DrawTeam(const Ember::Team& team, float height)
 			leadMascot.Draw(lead + ImVec2(0, y), em, ai.skills.taskAnimations);
 			const auto leadLabel = "Ember   ·   Lead   " + LeadActivity();
 			Caption(leadLabel, lead + ImVec2(em * 1.4f, y), width - em * 1.4f, ImGuiCol_Text);
-			for (const auto& member : team.workers)
+			for (const auto* member : members)
 			{
 				const auto& worker = *member;
 				ImGui::PushID(worker.name.c_str());

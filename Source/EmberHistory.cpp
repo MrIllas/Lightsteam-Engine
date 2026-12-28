@@ -1,10 +1,25 @@
 #include "EmberChat.h"
+#include "EmberWeb.h"
 #include "ModuleFileSystem.h"
 #include <algorithm>
 #include <set>
 
 namespace Ember
 {
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WebSource, title, url)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WebRecord, query, author, findings, sources, elapsedMs)
+
+	std::vector<WebRecord> ReadWebHistory(const Json& row)
+	{
+		auto records = row.value("web", std::vector<WebRecord>{});
+		for (auto& record : records)
+		{
+			std::erase_if(record.sources, [](const WebSource& source) { return !PublicWebUrl(source.url); });
+			if (record.findings.starts_with("Research in progress.")) record.findings = "Research interrupted.";
+		}
+		return records;
+	}
+
 	namespace
 	{
 		template<class T>
@@ -131,6 +146,8 @@ namespace Ember
 					row["research"].push_back({{"step", child.step}, {"task", child.assignment}, {"status", child.job ? "Stopped" : child.status},
 						{"findings", child.findings}, {"ms", child.elapsedMs}, {"tokens", child.tokens}});
 				}
+				if (!t.web.empty()) row["web"] = t.web;
+				if (t.webLimitReached) row["webLimitReached"] = true;
 				if (t.team) row["team"] = SaveTeam(*t.team);
 				if (!t.docs.empty()) row["docs"] = t.docs;
 				row["partial"] = t.partial;
@@ -248,6 +265,8 @@ namespace Ember
 					t.research.push_back({child.at("step"), child.at("task"), child.at("status"), child.at("findings"), child.at("ms"), child.at("tokens")});
 				}
 				if (!c.worker && row.contains("team")) t.team = LoadTeam(row.at("team"), image);
+				t.web = ReadWebHistory(row);
+				t.webLimitReached = row.value("webLimitReached", false);
 				t.docs = row.value("docs", std::vector<std::string>{});
 				t.partial = row.value("partial", false);
 				t.continuation = row.value("continuation", false);

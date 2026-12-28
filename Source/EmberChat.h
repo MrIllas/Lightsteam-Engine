@@ -77,6 +77,14 @@ namespace Ember
 	struct Team;
 	struct Worker;
 
+	struct WebRecord
+	{
+		std::string query, author, findings;
+		std::vector<WebSource> sources;
+		int elapsedMs = 0;
+		bool pending = false;
+	};
+
 	struct Turn
 	{
 		Exchange messages;
@@ -107,6 +115,10 @@ namespace Ember
 		std::vector<ActivityBreak> activityBreaks;
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
+		std::vector<WebRecord> web; // Shared on the first turn of a task.
+		std::optional<size_t> pendingWeb;
+		std::vector<std::string> unavailableWeb;
+		bool webLimitReached = false;
 		std::string discoveryObjective;
 		SkillPins skills;
 		ToolGroups toolGroups;
@@ -284,6 +296,11 @@ namespace Ember
 		void LabelModel(Turn& turn) const;
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
+		void SetEditorTools(Conversation& chat, Request& request, const Turn& turn);
+		bool CanSearchWeb(const Conversation& chat) const;
+		bool SearchWeb(Conversation& chat, Step& step);
+		void FinishWeb(Conversation& chat, const Result* result);
+		std::vector<WebRecord>& WebHistory();
 		std::string PlanImage(Turn& turn);
 		bool PrepareRequest(Conversation& chat, Request& request);
 		void AddKnowledge(Conversation& chat, Request& request);

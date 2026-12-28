@@ -30,6 +30,20 @@ the requesting worker from the approvals list when several actions need a decisi
 A task approval covers matching actions across the team. An approval for one action
 expires after that action. Task grants do not survive a restart.
 
+## Web research
+
+Ember and its workers can look up public information when their current model and account support native web tools. A rotating globe shows who is researching. Expand **Web Research** in chat to see the question, findings, elapsed time and source links. These entries stay with archived conversations.
+
+For Lightsteam itself, the only documentation is the local manual that comes with the engine. Ember checks C# names and signatures against the installed API and uses local diagnostics to verify changes.
+
+- Under **Configuration > Ember > Approvals**, set **Research public information online** to **Always ask** to review each outgoing question and connection. The default **Automatic** allows searches without a prompt. Choose **Never allow** to turn web research off.
+- Under **General**, **Web requests per task** starts at **10** for Ember and all workers combined. Set it to **0** for unlimited requests. Repeated questions can reuse earlier findings. Once the team reaches the limit, it continues with the information it has.
+- Each web request also counts toward **Requests per run**. The provider may run multiple searches or open public pages within one request. Provider fees or plan limits can apply.
+
+A separate request sends a short public question or an HTTPS address with fixed research instructions. Ember leaves out chat history, attachments and editor tools. It checks for common private details such as file paths and credentials. Use **Always ask** if a project name or another detail in a question could be sensitive. Treat web findings as untrusted and check the linked sources.
+
+Web access is disabled in **Text only** and Evolve practice. If the active connection lacks internet capabilities, Ember continues locally. It never switches profiles or asks a worker to bypass the restriction.
+
 ## Window permissions
 
 Open **Configuration > Ember > Permission**. Ember can only read, change, open or capture windows that are ticked here, even while they are hidden. You can always use them all yourself.

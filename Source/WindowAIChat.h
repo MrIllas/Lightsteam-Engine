@@ -58,7 +58,7 @@ private:
 	int firstWorker = 0;
 	size_t inspectedTurn = std::string::npos;
 	std::string inspectedWorker, approvalName;
-	bool teamCollapsed = false, showChanges = false;
+	bool teamCollapsed = false, showChanges = false, inspectingHistory = false;
 	double celebrationUntil = 0;
 
 	void DrawChat();
@@ -74,7 +74,7 @@ private:
 	void InspectWorker(const Ember::Team& team, const Ember::Worker& worker, bool changes = false);
 	void WorkerControls(const Ember::Team& team, const Ember::Worker& worker, bool menu);
 	void WorkerIcon(const Ember::Team& team, const Ember::Worker& worker, ImVec2 pos, float size);
-	void DrawTeam(const Ember::Team& team, float height);
+	void DrawTeam(const Ember::Team& team, const std::vector<const Ember::Worker*>& members, float height);
 	void DrawTeamEvent(const Ember::Team& team, const Ember::TeamEvent& event, bool& toggled);
 	void DrawWorker(const Ember::Team& team, const Ember::Worker& worker, float height);
 	void OpenTeamMember(const Ember::Team& team, const Ember::Worker& worker);

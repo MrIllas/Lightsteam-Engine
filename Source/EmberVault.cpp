@@ -267,7 +267,10 @@ namespace Ember
 					{
 						text += "\n" + run.value("progress", "") + "\n";
 						for (const auto& step : run.at("steps"))
+						{
+							if (step.at("action") == "search_web") continue;
 							text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+						}
 					}
 				}
 			}
@@ -277,6 +280,7 @@ namespace Ember
 				if (!error.empty()) text += "\n" + error + "\n";
 				for (const auto& step : turn.at("steps"))
 				{
+					if (step.at("action") == "search_web") continue;
 					text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
 				}
 				for (const auto* group : {"attached", "generated"})
@@ -289,6 +293,19 @@ namespace Ember
 			}
 			else
 			{
+				if (turn.contains("web"))
+				{
+					for (const auto& record : turn.at("web"))
+					{
+						text += "\n### Web research by " + record.at("author").get<std::string>() + "\n\n" +
+							record.at("query").get<std::string>() + "\n\n" + record.at("findings").get<std::string>() + "\n";
+						for (const auto& source : record.at("sources"))
+						{
+							text += "\n- [" + source.at("title").get<std::string>() + "](" + source.at("url").get<std::string>() + ")";
+						}
+						text += "\n";
+					}
+				}
 				auto details = turn;
 				details.erase("user");
 				details.erase("assistant");

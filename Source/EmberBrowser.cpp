@@ -1,5 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberBrowser.h"
+#include "EmberAnimation.h"
+#include "EmberWeb.h"
 #include "ImGuiColorTextEdit/TextEditor.h"
 #include "EmberSettings.h"
 #include "GameConfig.h"
@@ -529,6 +531,43 @@ namespace Ember
 		}
 	}
 
+	bool Browser::DrawWebResearch(const std::vector<WebRecord>& records)
+	{
+		bool toggled = false;
+		for (const auto& record : records)
+		{
+			ImGui::PushID(&record);
+			auto pos = ImGui::GetCursorScreenPos();
+			const float size = ImGui::GetTextLineHeight();
+			Mascot::DrawActivity(Activity::Web, pos, size);
+			ImGui::Dummy({size, size});
+			ImGui::SameLine();
+			const auto duration = record.pending ? "In progress" : FormatDuration(record.elapsedMs / 1000);
+			const bool expanded = ImGui::TreeNodeEx("web", ImGuiTreeNodeFlags_SpanAvailWidth,
+				"Web Research   %s   %s", record.author.c_str(), duration.c_str());
+			toggled |= ImGui::IsItemToggledOpen();
+			if (expanded)
+			{
+				ImGui::TextWrapped("%s", record.query.c_str());
+				ImGui::TextWrapped("%s", record.findings.c_str());
+				ImGui::TreePop();
+			}
+			for (const auto& source : record.sources)
+			{
+				ImGui::PushID(&source);
+				ImGui::PushTextWrapPos(0);
+				if (ImGui::TextLink(source.title.c_str())) SDL_OpenURL(source.url.c_str());
+				ImGui::PopTextWrapPos();
+				ImGui::SetItemTooltip("%s", source.url.c_str());
+				if (expanded) ImGui::TextWrapped("%s", source.url.c_str());
+				ImGui::PopID();
+				if (!expanded) break;
+			}
+			ImGui::PopID();
+		}
+		return toggled;
+	}
+
 	void Browser::DrawArchives()
 	{
 		if (archiveId.empty())
@@ -552,6 +591,11 @@ namespace Ember
 					{
 						auto data = vault.ReadArchive(id);
 						archiveText = Vault::Transcript(data, false);
+						archiveWeb.clear();
+						for (const auto& row : data.at("turns"))
+						{
+							archiveWeb.append_range(ReadWebHistory(row));
+						}
 						for (const auto& [key, name] : data.at("files").items())
 						{
 							if (!vault.files.contains(key) || !fs::is_regular_file(vault.Path(vault.files.at(key))))
@@ -575,6 +619,7 @@ namespace Ember
 		{
 			archiveId.clear();
 			archiveText.clear();
+			archiveWeb.clear();
 			archiveStatus.clear();
 			return;
 		}
@@ -583,6 +628,7 @@ namespace Ember
 		if (ImGui::BeginChild("Archive transcript"))
 		{
 			ImGui::PushTextWrapPos(0);
+			DrawWebResearch(archiveWeb);
 			ImGui::TextUnformatted(archiveText.c_str());
 			ImGui::PopTextWrapPos();
 		}
@@ -597,6 +643,7 @@ namespace Ember
 			archiveId.clear();
 			archiveStatus.clear();
 			archiveText.clear();
+			archiveWeb.clear();
 			if (showingArchives)
 			{
 				try { SearchArchives(); }

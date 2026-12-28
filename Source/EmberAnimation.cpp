@@ -123,6 +123,65 @@ namespace Ember
 		}
 	}
 
+	// The existing Search frames supply the flame, eyes and hand. Center the globe on
+	// the moving lens and scroll a pixel map across its curved surface in 12 steps.
+	static void DrawWebGlobe(ImDrawList& draw, ImVec2 pos, float side, unsigned frame, unsigned sprite)
+	{
+		static constexpr int centers[][2] = {{19, 19}, {21, 19}, {22, 18}, {23, 17}, {22, 16}, {21, 15}, {19, 15}};
+		static constexpr std::string_view land[] = {
+			".....###..........###...",
+			".######..##..#########..",
+			"########....###########.",
+			"..#####.....##.######...",
+			"...##......#####..#.#...",
+			"....###....#####....#...",
+			".....####....###.....##.",
+			".....###.....##....####.",
+			".....##.......#....##...",
+			".....#..................",
+			"...###....#######...##.."
+		};
+		const auto& center = centers[sprite];
+		const auto pixel = [&](int x, int y, ImU32 color)
+		{
+			const auto a = pos + ImVec2(float(center[0] + x), float(center[1] + y)) * (side / 32);
+			const auto b = a + ImVec2(side / 32, side / 32);
+			draw.AddRectFilled(ImTrunc(a + ImVec2(.5f, .5f)), ImTrunc(b + ImVec2(.5f, .5f)), color);
+		};
+		for (int y = -6; y <= 6; ++y)
+		{
+			for (int x = -6; x <= 6; ++x)
+			{
+				const int r = x * x + y * y;
+				if (r > 43) continue;
+				const int longitude = int(std::round(3.8f * std::atan2(float(x), std::sqrt(float(44 - r)))));
+				const bool ground = land[(y + 6) * 10 / 12][(longitude + 24 + frame * 2) % 24] == '#';
+				const bool shadow = x + y > 3 || r > 35;
+				ImU32 color = shadow ? IM_COL32(19, 79, 159, 255) : IM_COL32(33, 161, 244, 255);
+				if (ground) color = shadow ? IM_COL32(29, 154, 102, 255) : IM_COL32(130, 227, 102, 255);
+				if (x + y < -6) color = IM_COL32(170, 241, 255, 255);
+				pixel(x, y, color);
+			}
+		}
+		if (side < 23) return;
+		const int cx = 3 + int(frame / 4);
+		for (int y = -3; y <= 3; ++y)
+		{
+			for (int x = -3; x <= 3; ++x)
+			{
+				const int r = x * x + y * y;
+				if (r >= 7 && r <= 12) pixel(cx + x, y + 3, IM_COL32(252, 240, 197, 255));
+				if (r < 7) pixel(cx + x, y + 3, IM_COL32(203, 250, 255, 115));
+			}
+		}
+		pixel(cx - 1, 2, IM_COL32_WHITE);
+		for (int i = 3; i <= 5 && center[0] + cx + i < 32; ++i)
+		{
+			pixel(cx + i, 3 + i, IM_COL32(255, 178, 85, 255));
+			pixel(cx + i - 1, 3 + i, IM_COL32(96, 51, 37, 255));
+		}
+	}
+
 	void Mascot::DrawActivity(Activity activity, ImVec2 pos, float size)
 	{
 		Mascot icon;
@@ -145,13 +204,16 @@ namespace Ember
 		const double now = ImGui::GetTime() + (identity % 997u) / 997.0;
 		const double rate = waiting ? 5.0 : 12.0;
 		unsigned frame = static_cast<unsigned>(now * rate) % 12u;
+		const unsigned webFrame = frame;
 		float y = 0;
 		float height = 1;
 		if (atlas)
 		{
 			if (paused) frame = 0;
-			height = 1.f / static_cast<unsigned>(Pose::Count);
-			y = static_cast<unsigned>(pose) * height;
+			constexpr auto rows = static_cast<unsigned>(Pose::Success) + 1;
+			height = 1.f / rows;
+			if (pose == Pose::Web && frame > 6) frame = 12 - frame;
+			y = static_cast<unsigned>(pose == Pose::Web ? Pose::Search : pose) * height;
 		}
 		else if (paused) frame = 8;
 		else if (waiting) frame = 8 + static_cast<unsigned>(now * 3) % 4;
@@ -165,6 +227,7 @@ namespace Ember
 		if (nearest) draw->AddCallback(platform.DrawCallback_SetSamplerNearest, nullptr);
 		draw->AddImage(texture, pos, pos + ImVec2(side, side), {frame / 12.f, y}, {(frame + 1) / 12.f, y + height}, tint);
 		if (nearest) draw->AddCallback(platform.DrawCallback_SetSamplerLinear, nullptr);
+		if (atlas && pose == Pose::Web) DrawWebGlobe(*draw, pos, side, webFrame, frame);
 
 		if (pose == Pose::Error || pose == Pose::Success || pose == Pose::Approval)
 		{

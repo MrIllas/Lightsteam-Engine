@@ -19,7 +19,7 @@ namespace Ember
 		static constexpr std::pair<std::string_view, Activity> actions[] = {
 			{"screenshot", Activity::Camera}, {"show_screenshot", Activity::Camera}, {"window", Activity::Interface},
 			{"deliver_file", Activity::Save}, {"read_attachment", Activity::Research}, {"load_skill", Activity::Research},
-			{"skill_file", Activity::Research}, {"investigate", Activity::Research}, {"search_docs", Activity::Research},
+			{"search_web", Activity::Web}, {"skill_file", Activity::Research}, {"investigate", Activity::Research}, {"search_docs", Activity::Research},
 			{"spawn_agent", Activity::Delegate}, {"team", Activity::Delegate}, {"control_agent", Activity::Delegate},
 			{"handoff", Activity::Delegate}, {"message_agent", Activity::Communicate}, {"share", Activity::Communicate},
 			{"wait_team", Activity::Wait}, {"task_checklist", Activity::Plan}, {"generate_image", Activity::Paint},
@@ -62,6 +62,7 @@ namespace Ember
 	{
 		switch (phase)
 		{
+			case RequestPhase::WebResearch: return Activity::Web;
 			case RequestPhase::CheckingPlan:
 			case RequestPhase::PreparingAction: return Activity::Plan;
 			case RequestPhase::Writing: return Activity::Write;
@@ -79,7 +80,7 @@ namespace Ember
 			"Compiling", "Research", "Searching", "Scene edits", "Placement", "Physics", "Animation",
 			"Materials", "Shaders", "Lighting", "Camera", "Audio", "UI design", "Image generation",
 			"Assets", "Importing", "Saving", "Playtesting", "Review", "Settings", "Building",
-			"Delegation", "Messaging", "Waiting", "Approval", "Error", "Success"
+			"Delegation", "Messaging", "Waiting", "Approval", "Error", "Success", "Web Research"
 		};
 		static_assert(std::size(names) == static_cast<size_t>(Activity::Count));
 		return names[static_cast<size_t>(activity)];

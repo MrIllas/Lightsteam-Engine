@@ -366,6 +366,18 @@ namespace Ember
 			candidates.clear();
 			query.clear();
 		}
+		const auto* team = chatSession ? chatSession->ActiveTeam() : nullptr;
+		if (team && team->closed) team = nullptr;
+		if (!candidates.empty() && candidates.front().group == "Team")
+		{
+			const auto removed = std::erase_if(candidates, [&](const Item& item)
+			{
+				if (item.group != "Team") return false;
+				const auto* worker = team ? team->Find(item.id) : nullptr;
+				return !worker || worker->status == "Closed" || worker->status == "Cancelled";
+			});
+			if (removed) selected = 0;
+		}
 		bool open = !candidates.empty() && ImGui::GetActiveID() == id;
 		auto select = [&]
 		{
@@ -476,15 +488,12 @@ namespace Ember
 						}
 						const auto word = std::string(p + 1, q);
 						bool known = skills.entries.contains(word);
-						if (!known && chatSession && *p == '@' && size_t(p - text) == value.find_first_not_of(" \t\r\n"))
+						if (!known && team && *p == '@' && size_t(p - text) == value.find_first_not_of(" \t\r\n"))
 						{
-							if (auto* team = chatSession->ActiveTeam())
+							known = std::ranges::any_of(team->workers, [&](const auto& worker)
 							{
-								known = std::ranges::any_of(team->workers, [&](const auto& worker)
-								{
-									return LowerCase(worker->name) == LowerCase(word);
-								});
-							}
+								return worker->status != "Closed" && LowerCase(worker->name) == LowerCase(word);
+							});
 						}
 						if (!known) continue;
 					}

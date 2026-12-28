@@ -119,7 +119,7 @@ namespace Ember
 	using ToolGroups = std::set<std::string>;
 	std::string CommandInventory(Permissions allowed, bool autoTesting);
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = false);
-	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false);
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false, bool web = false);
 	std::string DiscoverTools(ToolGroups& selected, const Json& arguments);
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);

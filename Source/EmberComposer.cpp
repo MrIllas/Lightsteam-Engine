@@ -427,7 +427,10 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	}
 	const bool enter = mentions.Draw("##draft", draft,
 		{ImMax(1.f, width - 2 * ui.inset), ImMax(ui.font, height - ui.chrome)}, ai.skills, &chat, chatSession);
-	const auto* recipient = Recipient(draft, chatSession ? chatSession->ActiveTeam() : nullptr);
+	const auto* team = chatSession ? chatSession->ActiveTeam() : nullptr;
+	const auto* recipient = Recipient(draft, team);
+	// Keep the address in the draft so SendDraft can reject a stale destination.
+	if (recipient && (team->closed || recipient->status == "Closed")) recipient = nullptr;
 	const bool ready = recipient ? !MessageBody(draft).empty() :
 		canSend && (!chat.attached.empty() || draft.find_first_not_of(" \t\r\n") != draft.npos);
 	if (enter && (busy || !ready)) ImGui::SetKeyboardFocusHere(-1);

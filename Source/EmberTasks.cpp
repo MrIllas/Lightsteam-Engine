@@ -649,7 +649,7 @@ namespace Ember
 					const auto query = step.args.dump();
 					if (!SensitiveText(query)) row["query"] = Excerpt(query, 384);
 				}
-				if (step.action == "code_api" || step.action == "search_docs")
+				if (step.action == "code_api" || step.action == "search_docs" || step.action == "search_web")
 				{
 					const auto query = step.args.value(step.action == "code_api" ? "search" : "query", "");
 					if (!SensitiveText(query)) row["query"] = Excerpt(query, 128);

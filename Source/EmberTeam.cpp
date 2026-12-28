@@ -53,12 +53,13 @@ namespace Ember
 			return op == "compile" || op == "publish_scripts" || op == "build" || op == "save_code" || step.ChecksGameplay();
 		}
 
-		std::string Describe(const Team& team, std::string_view target = {})
+		std::string Describe(const Team& team, std::string_view target = {}, bool canDelegate = false)
 		{
 			Json rows = Json::array();
 			for (const auto& member : team.workers)
 			{
 				auto& w = *member;
+				if (target.empty() && w.status == "Closed") continue;
 				if (!target.empty() && target != w.name) continue;
 				Json item = {{"name", w.name}, {"role", w.role}, {"specialty", w.specialty}, {"state", w.status},
 					{"task", Brief(w.assignment, 320)}, {"report", Brief(w.report, target.empty() ? 768 : 8192)}};
@@ -72,7 +73,13 @@ namespace Ember
 				}
 				rows.push_back(std::move(item));
 			}
-			return Json{{"workers", rows}, {"resources", team.owners}, {"board", team.board}}.dump();
+			Json result = {{"workers", std::move(rows)}, {"resources", team.owners}, {"board", team.board}};
+			if (result.at("workers").empty())
+			{
+				result["status"] = "No active workers.";
+				if (canDelegate) result["next"] = "Use spawn_agent directly to assign fresh workers if needed.";
+			}
+			return result.dump();
 		}
 
 		bool ReadAllowed(const Step& step, bool reviewer)
@@ -161,7 +168,8 @@ namespace Ember
 		auto* team = ActiveTeam();
 		if (!chat.worker && DelegationEnabled())
 		{
-			request.instructions += "\nFor independent work discover_tools group team, spawn_agent and keep working yourself. "
+			request.instructions += "\nFor independent work discover_tools group team, then use spawn_agent and keep working yourself. "
+				"Spawn fresh workers directly, even after closing the last one. No team check is required. "
 				"Skip for simple requests. Respect /solo. Enabled roles:";
 			for (auto* role : {"developer", "researcher", "reviewer"})
 			{
@@ -313,26 +321,37 @@ namespace Ember
 			}
 			return true;
 		}
+		if (op == "team")
+		{
+			// A roster check must leave the rest of the batch free to create the first worker.
+			static const Team empty;
+			const auto& roster = team && !team->closed ? *team : empty;
+			if (!target.empty() && !roster.workers.empty() && !roster.Find(target))
+			{
+				throw EditorIssue("Unknown worker. List the team first.");
+			}
+			const bool canDelegate = !chat.worker && DelegationEnabled() &&
+				(ai.skills.RoleEnabled("developer") || ai.skills.RoleEnabled("researcher") || ai.skills.RoleEnabled("reviewer"));
+			step.result = Brief(Describe(roster, target, canDelegate), 32768);
+			return true;
+		}
 		if (!team || team->closed) throw EditorIssue("No active team. Start an assignment first.");
 		auto* worker = team->Find(target);
-		if (op == "wait_team" || op == "team")
+		if (op == "wait_team")
 		{
 			if (!target.empty() && !worker) throw EditorIssue("Unknown worker. List the team first.");
-			if (op == "wait_team")
+			bool pending = worker ? worker->Active() || worker->status == "Queued" : team->Pending();
+			bool update = false;
+			for (size_t i = team->reviewed; i < team->events.size(); ++i)
 			{
-				bool pending = worker ? worker->Active() || worker->status == "Queued" : team->Pending();
-				bool update = false;
-				for (size_t i = team->reviewed; i < team->events.size(); ++i)
-				{
-					const auto& event = team->events[i];
-					if (!event.change && (target.empty() || target == event.name)) update = true;
-				}
-				if (pending && !update && ai.RequestsLeft(UsedRequests()))
-				{
-					step.waitingFor = target.empty() ? "Waiting for the team" : "Waiting for " + target;
-					turn.queuedForEditor = true;
-					return false;
-				}
+				const auto& event = team->events[i];
+				if (!event.change && (target.empty() || target == event.name)) update = true;
+			}
+			if (pending && !update && ai.RequestsLeft(UsedRequests()))
+			{
+				step.waitingFor = target.empty() ? "Waiting for the team" : "Waiting for " + target;
+				turn.queuedForEditor = true;
+				return false;
 			}
 			step.result = Brief(Describe(*team, target), 32768);
 			return true;

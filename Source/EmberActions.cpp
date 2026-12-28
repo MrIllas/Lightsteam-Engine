@@ -51,13 +51,14 @@ namespace Ember
 			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
 			{"team", "spawn_agent", "Lead only. role:developer|researcher|reviewer, task:string, optional specialty, criteria, depends:[earlier worker names], resources:[Assets/paths or node UUIDs with optional /component], files:[attached IDs], image:bool for a developer image job. Returns assigned name immediately.", 0},
-			{"team", "team", "List workers, reports, owned resources and shared knowledge. Optional name for details.", 0},
+			{"team", "team", "List current workers, reports, owned resources and shared knowledge. An empty list is normal. Optional name for details, including closed workers.", 0},
 			{"team", "message_agent", "name:worker name or Ember, message:string. Send instructions, a question or answer. Lead messages can reactivate a worker.", 0},
 			{"team", "share", "message:string. Publish an interface, milestone, dependency or decision. Optional ready:true unblocks workers depending on you.", 0},
 			{"team", "wait_team", "Lead only. Optional name. Yield until a result or message arrives. Continue independent work first.", 0},
 			{"team", "control_agent", "Lead only. name, action:pause|resume|retry|cancel|close. Review a worker report before closing.", 0},
 			{"team", "handoff", "Lead only. resource:exact ownership key, name:new owner or Ember. Transfer exclusive editing responsibility.", 0},
 			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Launch read-only researchers without blocking. Collect findings with team or wait_team. Supply all needed references in task or reads. No edits or nested delegation.", 0},
+			{"research", "search_web", "query: short generic public research question or public HTTPS URL. No private details, project data, code, logs or Lightsteam topics. Cite returned sources.", 0, "Send this public query to the active model's native web search? Charges may apply."},
 			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
 			{"assets", "import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
 				"Move this file out of the Vault into the Library? Scripts and shaders may compile."},
@@ -600,7 +601,7 @@ namespace Ember
 		return std::ranges::contains(allowed, action);
 	}
 
-	Tool PlanTool(const ToolGroups& selected, bool autoTesting, bool windowRequested)
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting, bool windowRequested, bool web)
 	{
 		std::string description =
 			"Use only listed commands, including inside loops and delegated reads. "
@@ -622,6 +623,7 @@ namespace Ember
 		for (auto cmd : commands)
 		{
 			if (!selected.contains(cmd.group)) continue;
+			if (!web && std::string_view(cmd.name) == "search_web") continue;
 			if (!windowRequested && std::string_view(cmd.name) == "window") continue;
 			if (!autoTesting && BackgroundPlay(cmd.name)) continue;
 			if (ProcedureAction(cmd.name)) operations.append(" ").append(cmd.name);
@@ -781,7 +783,7 @@ namespace Ember
 	bool Step::IsObservation() const
 	{
 		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
-			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
+			"read_code", "diagnostics", "logs", "search_docs", "search_web", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
 		if (TeamCommand(action) || std::ranges::contains(reads, action)) return true;
 		if (action == "animation" || action == "audio" || action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
@@ -898,7 +900,7 @@ namespace Ember
 			optional("offset", "integer");
 		}
 		if (action == "import_asset" || action == "vault_import" || action == "vault_inspect") need("source");
-		if (action == "search_docs") need("query");
+		if (action == "search_docs" || action == "search_web") need("query");
 		if (action == "read_attachment" || action == "import_from_vault") need("id");
 		if (action == "load_skill" || action == "skill_file" || action == "create_node" || action == "rename_node" ||
 			action == "deliver_file") need("name");
@@ -1086,7 +1088,7 @@ namespace Ember
 					follow = true;
 				}
 				if (TeamCommand(action) || step.action == "vault_search" || step.action == "vault_inspect") follow = true;
-				if (step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
+				if (step.action == "search_web" || step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
 				if (step.action == "investigate")
 				{
 					follow = true;

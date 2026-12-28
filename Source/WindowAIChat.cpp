@@ -207,7 +207,8 @@ namespace
 		auto name = step.action;
 		std::replace(name.begin(), name.end(), '_', ' ');
 		const char* target = nullptr;
-		if (step.action == "screenshot" || step.action == "show_screenshot") target = "window";
+		if (step.action == "search_web") target = "query";
+		else if (step.action == "screenshot" || step.action == "show_screenshot") target = "window";
 		else if (step.action == "create_node" || step.action == "rename_node") target = "name";
 		else if (step.action == "add_component" || step.action == "remove_component") target = "component";
 		else if (step.action == "read_code" || step.action == "edit_code" || step.action == "save_code") target = "path";
@@ -331,6 +332,7 @@ namespace
 			op == "game_state" || op == "logs") return "Game checks";
 		if (op == "screenshot" || op == "show_screenshot") return "Screenshots";
 		if (op == "procedure") return "Scene procedure";
+		if (op == "search_web") return "Web Research";
 		if (op == "investigate") return "Research";
 		if (Ember::TeamCommand(op)) return "Team";
 		if (op == "deliver_file" || op == "generate_image") return "Generated files";
@@ -440,7 +442,7 @@ namespace
 		addCount(unverified, "unverified");
 		addCount(failed, "failed");
 		addCount(skipped, "skipped");
-		if (!counts.empty()) title += "(" + counts + ")";
+		if (!counts.empty()) title += " (" + counts + ")";
 		return title;
 	}
 
@@ -488,12 +490,15 @@ namespace
 		return issues;
 	}
 
-	bool ShowActivityList(const Ember::Turn& turn, size_t begin, size_t completed, const std::vector<size_t>& issues, bool& toggled)
+	bool ShowActivityList(const Ember::Turn& turn, size_t begin, size_t completed, size_t updates,
+		const std::vector<size_t>& issues, bool& toggled)
 	{
 		const auto& steps = turn.plan.steps;
-		size_t last = completed - 1;
-		if (issues.empty())
+		size_t last = completed;
+		if (issues.empty() && !updates)
 		{
+			if (begin >= completed) return false;
+			--last;
 			const auto category = GetCategory(steps[last]);
 			while (last > begin && GetCategory(steps[last - 1]) == category)
 			{
@@ -507,8 +512,9 @@ namespace
 		std::string title = "Activity";
 		if (!expanded)
 		{
-			if (issues.empty()) title = GroupTitle(turn, last, completed);
-			else title = IssueTitle(steps[issues.back()]);
+			if (!issues.empty()) title = IssueTitle(steps[issues.back()]);
+			else if (updates) title = std::format("Team activity ({} update{})", updates, updates == 1 ? "" : "s");
+			else title = GroupTitle(turn, last, completed);
 		}
 		const auto color = !expanded && !issues.empty() ? EditorTheme::Warning : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
 		ImGui::PushStyleColor(ImGuiCol_Text, color);
@@ -519,7 +525,8 @@ namespace
 		return open;
 	}
 
-	void DrawActivity(const Ember::Turn& turn, size_t begin, size_t limit, Ember::Verbosity view, bool busy, bool& toggled)
+	void DrawActivity(const Ember::Turn& turn, size_t begin, size_t limit, Ember::Verbosity view,
+		const std::vector<size_t>& issues, bool busy, bool& toggled)
 	{
 		auto& plan = turn.plan;
 		auto& steps = plan.steps;
@@ -534,10 +541,8 @@ namespace
 		}
 		const size_t completed = std::min(limit, plan.next);
 		if (begin >= completed) return;
-		const auto issues = UnresolvedIssues(turn, begin, completed);
 		if (view == Ember::Verbosity::Compact)
 		{
-			if (!ShowActivityList(turn, begin, completed, issues, toggled)) return;
 			size_t first = begin;
 			while (first < completed)
 			{
@@ -575,6 +580,7 @@ namespace
 		}
 		for (size_t i : issues)
 		{
+			if (i < begin || i >= completed) continue;
 			auto& step = steps[i];
 			ImGui::PushID(int(i));
 			ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Warning);
@@ -827,6 +833,10 @@ void WindowAIChat::DrawApproval(float height, const std::vector<const Ember::Wor
 				if (step->args.contains(key)) ImGui::TextWrapped("%s   %s", key, step->args.at(key).dump().c_str());
 			}
 			if (turn.image) ImGui::TextWrapped("%s", step->args.dump(2).c_str());
+			else if (step->action == "search_web")
+			{
+				ImGui::TextWrapped("Connection and public query\n%s", step->reviewDetails.c_str());
+			}
 			else if (step->action == "vault_inspect" && !step->reviewDetails.empty())
 			{
 				ImGui::TextWrapped("File and recipient\n%s", step->reviewDetails.c_str());
@@ -967,23 +977,6 @@ void WindowAIChat::DrawReply(const Ember::Conversation& chat, size_t turnIndex, 
 
 	const auto& steps = turn.plan.steps;
 	size_t first = 0;
-	auto activity = [&](size_t end)
-	{
-		ImGui::PushID(chat.id);
-		DrawActivity(turn, first, end, view, busy, toggled);
-		ImGui::PopID();
-		if (view != Ember::Verbosity::Conversation && !chat.recentCaptures.empty())
-		{
-			const auto& shot = chat.recentCaptures.back();
-			const auto batch = std::ranges::subrange(steps.begin() + first, steps.begin() + end);
-			if (shot.captureId && std::ranges::contains(batch, shot.captureId, &Step::captureId))
-			{
-				browser.CapturePreview(shot);
-			}
-		}
-		first = end;
-	};
-
 	size_t eventIndex = 0;
 	if (team)
 	{
@@ -992,17 +985,51 @@ void WindowAIChat::DrawReply(const Ember::Conversation& chat, size_t turnIndex, 
 	}
 	auto updates = [&](size_t end, size_t progressEnd)
 	{
-		while (team && eventIndex < team->events.size())
+		size_t eventEnd = eventIndex;
+		while (team && eventEnd < team->events.size())
+		{
+			const auto& event = team->events[eventEnd];
+			if (event.turn != turnIndex || event.progressEnd >= progressEnd) break;
+			++eventEnd;
+		}
+
+		const size_t completed = std::min(end, turn.plan.next);
+		std::vector<size_t> issues;
+		if (view != Ember::Verbosity::Detailed) issues = UnresolvedIssues(turn, first, completed);
+		ImGui::PushID(chat.id);
+		const bool show = view != Ember::Verbosity::Compact ||
+			ShowActivityList(turn, first, completed, eventEnd - eventIndex, issues, toggled);
+		ImGui::PopID();
+		auto activity = [&](size_t limit)
+		{
+			if (show)
+			{
+				ImGui::PushID(chat.id);
+				DrawActivity(turn, first, limit, view, issues, busy, toggled);
+				ImGui::PopID();
+			}
+			if (view != Ember::Verbosity::Conversation && !chat.recentCaptures.empty())
+			{
+				const auto& shot = chat.recentCaptures.back();
+				const auto batch = std::ranges::subrange(steps.begin() + first, steps.begin() + limit);
+				if (shot.captureId && std::ranges::contains(batch, shot.captureId, &Step::captureId))
+				{
+					browser.CapturePreview(shot);
+				}
+			}
+			first = limit;
+		};
+		if (!show) eventIndex = eventEnd;
+		while (eventIndex < eventEnd)
 		{
 			const auto& event = team->events[eventIndex];
-			if (event.turn != turnIndex || event.progressEnd >= progressEnd) break;
 			activity(std::clamp(event.step, first, end));
 			ImGui::PushID("teamEvent");
 			ImGui::PushID(int(eventIndex));
 			size_t last = eventIndex + 1;
 			if (event.change && view != Ember::Verbosity::Detailed)
 			{
-				while (last < team->events.size())
+				while (last < eventEnd)
 				{
 					const auto& next = team->events[last];
 					if (!next.change || next.turn != event.turn || next.progressEnd != event.progressEnd ||
@@ -1037,6 +1064,8 @@ void WindowAIChat::DrawReply(const Ember::Conversation& chat, size_t turnIndex, 
 		start = split.progressEnd + 2;
 	}
 	updates(steps.size(), std::string::npos);
+	toggled |= Ember::Browser::DrawWebResearch(turn.web);
+	if (turn.webLimitReached) ImGui::TextWrapped("Team web limit reached. Continuing with existing findings.");
 	if (start < turn.progress.size())
 	{
 		auto text = turn.progress.substr(start);
@@ -1064,12 +1093,19 @@ void WindowAIChat::DrawConversation()
 	auto* team = chatSession.ActiveTeam();
 	const auto* viewed = inspectedTurn < chat.turns.size() ? chat.turns[inspectedTurn].team.get() : nullptr;
 	const auto* member = viewed ? viewed->Find(inspectedWorker) : nullptr;
-	std::vector<const Ember::Worker*> approvals;
+	if (member && !inspectingHistory && (viewed->closed || member->status == "Closed"))
+	{
+		ShowLead();
+		member = nullptr;
+	}
+	std::vector<const Ember::Worker*> members, approvals;
 	if (NeedsApproval(chat)) approvals.push_back(nullptr);
 	if (team && !team->closed)
 	{
 		for (const auto& worker : team->workers)
 		{
+			if (worker->status == "Closed") continue;
+			members.push_back(worker.get());
 			if (worker->Active() && NeedsApproval(worker->chat)) approvals.push_back(worker.get());
 		}
 	}
@@ -1079,11 +1115,11 @@ void WindowAIChat::DrawConversation()
 	const float space = available - (needsApproval ? cardHeight + gap : showActivity ? em + gap
 																					 : 0);
 	const float row = ImGui::GetFrameHeightWithSpacing();
-	const bool hasTeam = !member && team && !team->workers.empty();
+	const bool hasTeam = !member && !members.empty();
 	float teamHeight = 0;
 	if (hasTeam && space >= row * (chat.task ? 4 : 3))
 	{
-		const auto rows = teamCollapsed ? 1.f : ImMin(5.f, float(team->workers.size()) + 2);
+		const auto rows = teamCollapsed ? 1.f : ImMin(5.f, float(members.size()) + 2);
 		teamHeight = ImMin(rows * row, space * .36f);
 	}
 	const float remaining = space - teamHeight - (teamHeight ? gap : 0);
@@ -1223,7 +1259,7 @@ void WindowAIChat::DrawConversation()
 			ImGui::PopID();
 		}
 		selection = transcript.End();
-		if (hasTeam && !teamHeight) DrawTeam(*team, row * (teamCollapsed ? 1.f : 4.f));
+		if (hasTeam && !teamHeight) DrawTeam(*team, members, row * (teamCollapsed ? 1.f : 4.f));
 		if (problem)
 		{
 			if (chat.turns.empty()) center(ImGui::CalcTextSize(problem).x);
@@ -1265,7 +1301,7 @@ void WindowAIChat::DrawConversation()
 		{
 			DrawLiveActivity(chat, leadMascot, ai.skills.taskAnimations, room.x, em);
 		}
-		if (teamHeight) DrawTeam(*team, teamHeight);
+		if (teamHeight) DrawTeam(*team, members, teamHeight);
 		if (chat.task && taskHeight) DrawChecklist(chatSession, taskHeight, ai.RequestLimit());
 		if (needsApproval)
 		{
