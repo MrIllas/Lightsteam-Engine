@@ -68,7 +68,7 @@ namespace LibraryFiles
 			if (!_stricmp(device.c_str(), reserved)) return false;
 		}
 		return !(device.size() == 4 && device.back() >= '1' && device.back() <= '9' &&
-			(!_strnicmp(device.c_str(), "COM", 3) || !_strnicmp(device.c_str(), "LPT", 3)));
+			(!_stricmp(device.substr(0, 3).c_str(), "COM") || !_stricmp(device.substr(0, 3).c_str(), "LPT")));
 	}
 
 	namespace

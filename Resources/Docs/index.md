@@ -38,7 +38,7 @@ Game has focus, F3 goes to the game.
 | Switch to another scene | [Scene.Load](API/Scene.md#load) |
 | Undo a change or restore a file | [History](Editor/History.md) |
 | Learn the keyboard shortcuts | [Scene](Editor/Scene.md#camera-shortcuts), [Hierarchy](Editor/Hierarchy.md#keyboard-shortcuts), [Code Editor](Editor/Code-Editor.md#keyboard-shortcuts) |
-| Share my game | [Building a Windows game](Building/Export.md) |
+| Share my game | [Building a game](Building/Export.md) |
 | Set up the AI assistant | [Ember](Editor/Ember.md#quick-start) |
 
 If you know another engine, see [Coming from another engine](Scripting/Behaviours.md#coming-from-another-engine).
@@ -51,4 +51,4 @@ If you know another engine, see [Coming from another engine](Scripting/Behaviour
 - **Game UI**: [Build a game interface](Editor/Game-UI.md) · [UI from C#](API/Interface.md)
 - **C#**: [Behaviours](Scripting/Behaviours.md) · [Gizmos](Scripting/Gizmos.md) · [API overview](Scripting/API-Overview.md)
 - **Ember**: [Overview](Editor/Ember.md) · [Chat](Editor/Ember-Chat.md) · [Tasks](Editor/Ember-Tasks.md) · [Providers and cost](Editor/Ember-Providers.md) · [Permissions and privacy](Editor/Ember-Permissions.md) · [Evolve Ember](Editor/Evolve-Ember.md)
-- **Finishing**: [Building a Windows game](Building/Export.md) · [Troubleshooting](Troubleshooting/Diagnostics.md)
+- **Finishing**: [Building a game](Building/Export.md) · [Troubleshooting](Troubleshooting/Diagnostics.md)

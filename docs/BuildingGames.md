@@ -1,12 +1,12 @@
 # Game export internals
 
-How `GameBuilder.cpp` turns a project into a game. To export a game, read [Building a Windows game](../Resources/Docs/Building/Export.md) instead.
+How `GameBuilder.cpp` turns a project into a game. To export a game, read [Building a game](../Resources/Docs/Building/Export.md) instead.
 
 ## Steps
 
 1. Check the settings and choose a free output folder: `My Game`, `My Game-2` and so on.
 2. Verify that the scripts are saved and compile.
-3. Copy the player and its DLLs into a temporary folder and set the icon. For scripted games, add `Managed` and `DotNet`.
+3. Copy the player and its runtime libraries into a temporary folder and set the icon. For scripted games, add `Managed` and `DotNet`.
 4. Read each enabled scene, update its prefabs, check it and collect the assets it uses.
 5. Follow references in materials, models, prefabs and script fields. Add the selected additional resources.
 6. Compile the saved shaders to SPIR-V and write the game data.
@@ -43,7 +43,9 @@ The editor saves the settings to `BuildSettings.json` in the project. Missing va
 
 ## Player
 
-`LightsteamPlayer.exe` is copied and renamed. It finds `Game_Data` next to itself, opens the data as read-only and loads the first scene. It copies the camera image straight to the window, and uses ImGui only for game gizmos.
+On [macOS](macOS.md), the executable is `Contents/MacOS/LightsteamPlayer` inside the app. Its runtime paths point to the bundled frameworks. SDL resolves the game root to `Contents/Resources`.
+
+On Windows, `LightsteamPlayer.exe` is copied and renamed. It finds `Game_Data` next to itself, opens the data as read-only and loads the first scene. It copies the camera image straight to the window, and uses ImGui only for game gizmos.
 
 Use `--scene N` to start at scene number N. Automated export checks use the
 [separate test build](Testing.md).

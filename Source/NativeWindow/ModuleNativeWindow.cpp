@@ -22,6 +22,9 @@ bool ModuleNativeWindow::Init()
 
 	nativeWindowProps = NativeWindowProperties::Instance();
 
+#ifdef __APPLE__
+	SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, "@rpath/libMoltenVK.dylib");
+#endif
 	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		LOG(LOG_TYPE::ERRO, "SDL_VIDEO could not initialize! SDL_Error: %s\n", SDL_GetError());

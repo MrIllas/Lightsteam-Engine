@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define NOMINMAX
 #include "AssetVault.h"
 #include "GameConfig.h"
@@ -5,7 +8,9 @@
 #include "ProjectRecycle.h"
 #include "ModuleResources.h"
 #include "ProjectCatalog.h"
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <algorithm>
 #include <fstream>
 #include <format>
@@ -100,7 +105,11 @@ namespace AssetVault
 		if (fs::exists(root / Projects::manifestFile)) throw std::runtime_error("Vault is occupied by a project.");
 		auto folder = root / ".lightsteam";
 		CheckEntry(folder);
+#ifdef _WIN32
 		if (fs::create_directories(folder)) SetFileAttributesW(folder.c_str(), FILE_ATTRIBUTE_HIDDEN);
+#else
+		fs::create_directories(folder);
+#endif
 		CheckEntry(folder / "Catalog.json");
 		return folder / "Catalog.json";
 	}
@@ -192,6 +201,7 @@ namespace AssetVault
 
 	static std::string Identity(const fs::path& file)
 	{
+#ifdef _WIN32
 		HANDLE handle = CreateFileW(file.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
 			nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 		if (handle == INVALID_HANDLE_VALUE) return {};
@@ -201,6 +211,11 @@ namespace AssetVault
 		if (!found) return {};
 		return std::format("{}-{}-{}-{}-{}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow,
 			info.ftCreationTime.dwHighDateTime, info.ftCreationTime.dwLowDateTime);
+#else
+		struct stat s{};
+		if (lstat(file.c_str(), &s) || s.st_nlink != 1 || !S_ISREG(s.st_mode)) return {};
+		return std::format("{}-{}-{}-{}", s.st_dev, s.st_ino, s.st_birthtimespec.tv_sec, s.st_birthtimespec.tv_nsec);
+#endif
 	}
 
 	std::string Version(const fs::path& file)
@@ -284,6 +299,7 @@ namespace AssetVault
 		return "Other";
 	}
 
+#ifdef _WIN32
 	class CatalogLock
 	{
 	public:
@@ -297,6 +313,10 @@ namespace AssetVault
 	private:
 		std::unique_ptr<void, decltype(&CloseHandle)> lock{CreateMutexW(nullptr, FALSE, L"Local\\LightsteamAssetVault"), CloseHandle};
 	};
+
+#else
+	struct CatalogLock { Mac::Lock lock{"AssetVault"}; };
+#endif
 
 	// Persist Explorer renames by relative path as well, so they survive copying the collection to another drive.
 	static void Reconcile(const fs::path& root, Index& index, Json& data, const std::map<std::string, std::string>& moved)
@@ -569,7 +589,7 @@ namespace AssetVault
 		auto file = root;
 		auto relative = Native(path);
 		if (relative.has_root_path()) return {};
-		for (auto& part : relative)
+		for (const auto& part : relative)
 		{
 			if (part == "." || part == ".." || LowerCase(Utf8(part)) == ".lightsteam") return {};
 			file /= part;
@@ -577,11 +597,16 @@ namespace AssetVault
 			if (flags == INVALID_FILE_ATTRIBUTES || (flags & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
 		}
 		// After a case-only rename Windows still opens the old spelling. Only index the actual name.
+#ifdef _WIN32
 		WIN32_FIND_DATAW found{};
 		auto match = FindFirstFileW(file.c_str(), &found);
 		if (match == INVALID_HANDLE_VALUE) return {};
 		FindClose(match);
 		if (file.filename() != found.cFileName) return {};
+#else
+		char actual[PATH_MAX];
+		if (!realpath(file.c_str(), actual) || file.filename() != fs::path(actual).filename()) return {};
+#endif
 		std::error_code ec;
 		return fs::directory_entry(file, ec);
 	}

@@ -67,7 +67,7 @@ namespace PrefabEditor
 			Check(fs.IsAssetPath(path) && fs.CanUserWrite(path) && path.ends_with(".prefab") && !Ember::VaultPath(path),
 				"Choose a .prefab file in a writable project asset folder outside Ember's Vault.");
 			fs::path file;
-			for (auto& part : FromUtf8(path))
+			for (const auto& part : FromUtf8(path))
 			{
 				Check(LibraryFiles::ValidName(Projects::Utf8(part)), "Invalid prefab path.");
 				file /= part;

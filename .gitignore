@@ -375,3 +375,6 @@ Output/dev/.lightsteam/
 !Source/External/SDL_ttf/lib/x64/
 !Source/External/SDL_ttf/lib/x64/SDL3_ttf.lib
 !Source/External/SDL_ttf/lib/x64/SDL3_ttf.dll
+
+# Local macOS dependencies, builds and runtime
+/.mac-build/

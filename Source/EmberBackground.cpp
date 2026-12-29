@@ -25,10 +25,17 @@
 #include "EmberVault.h"
 #include "EmberPlayChecks.h"
 #include "LSUUID.h"
+#ifdef _WIN32
 #include <windows.h>
 #include <aclapi.h>
 #include <userenv.h>
 #include <sddl.h>
+#else
+#include "Platform/macOS/Child.h"
+#include <sandbox.h>
+#include <fcntl.h>
+#include <sys/resource.h>
+#endif
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -79,6 +86,7 @@ namespace
 		if (count) throw Ember::CompilerIssue(text + Ember::UnityCorrections(text));
 	}
 
+#ifdef _WIN32
 	void Check(bool valid, const char* operation)
 	{
 		if (!valid) throw std::runtime_error(std::string(operation) + " failed (" + std::to_string(GetLastError()) + ").");
@@ -230,7 +238,7 @@ namespace
 			{
 				throw std::runtime_error("Cannot open worker response (" + std::to_string(error) + ").");
 			}
-			Sleep(15);
+			std::this_thread::sleep_for(15ms);
 		}
 		BY_HANDLE_FILE_INFORMATION info{};
 		Check(GetFileInformationByHandle(handle.value, &info), "Inspecting worker response");
@@ -243,6 +251,80 @@ namespace
 		return Json::parse(data);
 	}
 
+#else
+	struct Sandbox
+	{
+		fs::path directory;
+		Mac::Child process;
+		~Sandbox()
+		{
+			process.Stop();
+			std::error_code ignored;
+			if (!directory.empty()) fs::remove_all(directory, ignored);
+		}
+		void Launch(std::stop_token stop, const fs::path& bin)
+		{
+			if (stop.stop_requested()) throw std::runtime_error("Worker cancelled.");
+			auto temp = fs::temp_directory_path() / ("Ember-" + LS_UUID::Generate());
+			if (mkdir(temp.c_str(), 0700)) throw std::system_error(errno, std::generic_category());
+			directory = temp;
+			auto work = temp / "work";
+			fs::create_directory(work);
+			auto exe = (bin / "LightsteamEngine").string();
+			char mode[] = "--ember-worker";
+			auto home = "HOME=" + work.string(), tmp = "TMPDIR=" + work.string();
+			char diagnostics[] = "DOTNET_EnableDiagnostics=0";
+			char* args[] = {exe.data(), mode, nullptr};
+			char* env[] = {home.data(), tmp.data(), diagnostics, nullptr};
+			process.Start(work, args, env);
+		}
+	};
+
+	bool RestrictWorker()
+	{
+		auto work = fs::canonical(fs::current_path());
+		auto base = work.parent_path();
+		if (work.filename() != "work" || !base.filename().string().starts_with("Ember-") ||
+			!base.string().starts_with("/private/var/folders/"))
+			return false;
+		auto literal = [](const fs::path& path) {
+			auto name = path.string();
+			if (name.find_first_of("\"\\\r\n") != name.npos) throw std::runtime_error("Invalid sandbox path.");
+			return "\"" + name + "\"";
+		};
+		auto bin = fs::canonical(GameFiles::Binaries());
+		std::string profile = R"((version 1)(deny default)
+			(allow sysctl-read file-read-metadata)
+			(allow mach-lookup (global-name "com.apple.system.logger"))
+			(allow file-read* (subpath "/System") (subpath "/usr/lib") (subpath "/usr/share")
+				(subpath "/private/var/db/timezone") (literal "/dev/urandom") (literal "/dev/random"))
+			(allow file-read* file-write* (literal "/dev/null"))
+		)";
+		profile += "(allow file-read* (subpath " + literal(base) + "))";
+		for (auto folder : {"DotNet", "Managed", "ScriptTools"})
+			profile += "(allow file-read* (subpath " + literal(bin / folder) + "))";
+		profile += "(allow file-write* (subpath " + literal(work) + "))";
+		char* error = nullptr;
+		auto result = sandbox_init(profile.c_str(), 0, &error);
+		if (error) sandbox_free_error(error);
+		return result == 0;
+	}
+
+	Json Response(const fs::path& path)
+	{
+		int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+		if (fd < 0) throw std::system_error(errno, std::generic_category());
+		struct Close { int fd; ~Close() { close(fd); } } closeFile{fd};
+		struct stat info{};
+		if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_nlink != 1 || info.st_size > 4 * 1024 * 1024)
+			throw std::runtime_error("Invalid worker response.");
+		std::string data(info.st_size, '\0');
+		if (read(fd, data.data(), data.size()) != info.st_size) throw std::runtime_error("Worker response incomplete.");
+		if (Ember::SensitiveText(data)) throw std::runtime_error("Worker results may contain credentials.");
+		return Json::parse(data);
+	}
+
+#endif
 	Json CameraAssets(const std::string& scene)
 	{
 		Json result = Json::object();
@@ -429,11 +511,16 @@ namespace
 			staged.file = fs::absolute(".lightsteam") / ("import-" + LS_UUID::Generate() + ".tmp");
 			thread = std::jthread([this, source = std::move(source)](std::stop_token stop)
 			{
+#ifdef _WIN32
 				auto cancelled = [](LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID token) -> DWORD
 				{
 					return static_cast<std::stop_token*>(token)->stop_requested() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
 				};
 				auto copied = CopyFileExW(source.c_str(), staged.file.c_str(), cancelled, &stop, nullptr, COPY_FILE_FAIL_IF_EXISTS);
+#else
+				std::error_code error;
+				bool copied = !stop.stop_requested() && fs::copy_file(source, staged.file, error) && !stop.stop_requested();
+#endif
 				std::lock_guard lock(mutex);
 				reply = copied ? Json{{"ok", true}} : Json{{"error", "Could not stage asset."}};
 				finished = true;
@@ -477,7 +564,7 @@ namespace
 						}
 						if (next.is_null())
 						{
-							Sleep(15);
+							std::this_thread::sleep_for(15ms);
 							continue;
 						}
 						const auto suffix = std::to_string(++seq);
@@ -488,10 +575,16 @@ namespace
 						{
 							if (stop.stop_requested()) break;
 							if (std::chrono::steady_clock::now() > deadline) throw std::runtime_error("Worker timed out.");
+#ifdef _WIN32
 							if (WaitForSingleObject(sandbox.process.value, 15) == WAIT_OBJECT_0 && !fs::exists(file))
 							{
 								DWORD code = 0;
 								GetExitCodeProcess(sandbox.process.value, &code);
+#else
+							if (sandbox.process.Wait(15ms) && !fs::exists(file))
+							{
+								int code = sandbox.process.ExitCode();
+#endif
 								throw std::runtime_error("Worker exited (" + std::to_string(code) + ").");
 							}
 						}
@@ -748,6 +841,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 
 int EmberWorkerMain()
 {
+#ifdef _WIN32
 	Handle token;
 	DWORD isolated = 0, bytes = 0;
 	BOOL job = FALSE;
@@ -755,6 +849,9 @@ int EmberWorkerMain()
 		!GetTokenInformation(token.value, TokenIsAppContainer, &isolated, sizeof(isolated), &bytes) || !isolated ||
 		!IsProcessInJob(GetCurrentProcess(), nullptr, &job) || !job) return 2;
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#else
+	if (!RestrictWorker()) return 2;
+#endif
 	using Data = Scripts::Json;
 	std::unique_ptr<Application> app;
 	Data input = Data::object();
@@ -766,7 +863,7 @@ int EmberWorkerMain()
 		auto file = fs::path("..") / ("command" + suffix);
 		while (!fs::exists(file))
 		{
-			Sleep(15);
+			std::this_thread::sleep_for(15ms);
 		}
 		Data reply;
 		try

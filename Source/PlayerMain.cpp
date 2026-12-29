@@ -8,6 +8,7 @@
 #include "NativeWindow/NativeWindowProperties.h"
 #include <SDL3/SDL_main.h>
 #include <cstdio>
+#include <string_view>
 
 namespace
 {
@@ -67,6 +68,7 @@ int main(int argc, char** argv)
 		if (!app.Init()) throw std::runtime_error("Could not initialize the game. Check Game_Data and Vulkan support.");
 		VerifyPrograms(manifest);
 		if (startup && !app.scene->RequestBuildScene(startup)) throw std::runtime_error("Invalid startup scene");
+		const bool smoke = argc == 2 && std::string_view(argv[1]) == "--smoke-test";
 		int frames = 0;
 		auto window = NativeWindowProperties::Instance()->window;
 		for (;;)
@@ -75,6 +77,7 @@ int main(int argc, char** argv)
 			if (result == UPDATE_ERROR) throw std::runtime_error("Game update failed.");
 			if (result == UPDATE_STOP) break;
 			++frames;
+			if (smoke && frames == 5) break;
 			if (game.development && frames % 30 == 1)
 			{
 				auto title = game.product + " [Development]  " + app.scene->CurrentPath() + "  " +
@@ -82,7 +85,7 @@ int main(int argc, char** argv)
 				SDL_SetWindowTitle(window, title.c_str());
 			}
 		}
-		if (!app.CleanUp() || Graphics::ValidationErrors()) return EXIT_FAILURE;
+		if (!app.CleanUp() || Graphics::ValidationErrors() || (smoke && frames < 5)) return EXIT_FAILURE;
 		return EXIT_SUCCESS;
 	}
 	catch (const std::exception& e)

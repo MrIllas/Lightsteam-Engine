@@ -54,7 +54,7 @@ void WindowAbout::Update()
 	{
 		ImGui::Text("Lightsteam Engine \n");
 		ImGui::SameLine();
-		ImGui::Text(vEngine.c_str());
+		ImGui::TextUnformatted(vEngine.c_str());
 
 		ImGui::Spacing();
 		ImGui::Text("A 3D engine as light as steam.");

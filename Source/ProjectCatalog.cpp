@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "ProjectCatalog.h"
 
 #include "GameConfig.h"
@@ -49,6 +52,7 @@ namespace
 
 	using Roots = std::vector<fs::path>;
 
+#ifdef _WIN32
 	class CatalogLock
 	{
 	public:
@@ -79,6 +83,10 @@ namespace
 	private:
 		HANDLE handle = nullptr;
 	};
+
+#else
+	struct CatalogLock { Mac::Lock lock{"Projects"}; };
+#endif
 
 	bool SamePath(const fs::path& first, const fs::path& second)
 	{
@@ -513,7 +521,7 @@ void Projects::ValidateName(const std::string& name)
 
 	if (!GameConfig::ValidProductName(name))
 	{
-		throw std::runtime_error("Choose a valid Windows folder name of at most 120 bytes.");
+		throw std::runtime_error("Choose a portable folder name of at most 120 bytes.");
 	}
 }
 

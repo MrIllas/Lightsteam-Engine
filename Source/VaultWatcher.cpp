@@ -1,10 +1,16 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define NOMINMAX
 #include "AssetVault.h"
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <array>
 
 namespace AssetVault
 {
+#ifdef _WIN32
 	// Windows writes into this buffer until the overlapped read completes or is cancelled.
 	struct Catalog::Watcher
 	{
@@ -75,11 +81,16 @@ namespace AssetVault
 		}
 	};
 
+#else
+	struct Catalog::Watcher : Mac::Watch { using Watch::Watch; };
+
+#endif
 	Catalog::Catalog() = default;
 	Catalog::~Catalog() = default;
 
 	void Catalog::Watch()
 	{
+#ifdef _WIN32
 		if (watch)
 		{
 			watch->Collect(*this);
@@ -93,6 +104,11 @@ namespace AssetVault
 			watch.reset();
 			nextCheck = GetTickCount64() + 10000;
 		}
+#else
+		if (!watch) watch = std::make_unique<Watcher>(root);
+		else if (!watch->Changed(true)) return;
+		metadataChanged = true;
+#endif
 		Refresh();
 	}
 }

@@ -1,7 +1,16 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "EmberSkills.h"
 #include "GameConfig.h"
+#ifdef _WIN32
 #include <Windows.h>
 #include <bcrypt.h>
+#else
+#include <CommonCrypto/CommonDigest.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -15,21 +24,30 @@ namespace Ember
 	{
 		bool Changed(std::shared_ptr<void>& watch, const fs::path& path)
 		{
+#ifdef _WIN32
 			if (watch && WaitForSingleObject(watch.get(), 0) == WAIT_TIMEOUT) return false;
 			if (watch && FindNextChangeNotification(watch.get())) return true;
 			watch.reset();
 			auto handle = FindFirstChangeNotificationW(path.c_str(), TRUE, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
 			if (handle != INVALID_HANDLE_VALUE) watch = {handle, FindCloseChangeNotification};
+#else
+			if (watch) return static_cast<Mac::Watch*>(watch.get())->Changed(true);
+			watch = std::make_shared<Mac::Watch>(path);
+#endif
 			return true;
 		}
 
 		std::string Digest(const std::string& data)
 		{
 			unsigned char bytes[32];
+#ifdef _WIN32
 			if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, (PUCHAR)data.data(), ULONG(data.size()), bytes, sizeof(bytes)) < 0)
 			{
 				throw std::runtime_error("Cannot verify content.");
 			}
+#else
+			CC_SHA256(data.data(), static_cast<CC_LONG>(data.size()), bytes);
+#endif
 			std::string result;
 			constexpr char hex[] = "0123456789abcdef";
 			for (auto byte : bytes)
@@ -474,8 +492,13 @@ namespace Ember
 		if (project.empty()) return;
 		if (!fs::exists(project))
 		{
+#ifdef _WIN32
 			HANDLE file = CreateFileW(project.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+#else
+			int fd = open(project.c_str(), O_CREAT | O_WRONLY | O_EXCL, 0600);
+			if (fd >= 0) close(fd);
+#endif
 		}
 		auto content = ReadBounded(project, 65536);
 		ValidateText(content);

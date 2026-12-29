@@ -1,3 +1,4 @@
+#include "EmberDate.h"
 #include "EmberUsage.h"
 #include "GameConfig.h"
 #include <ctime>
@@ -10,13 +11,9 @@ namespace
 {
 	Ember::Day ReadDay(const std::string& text)
 	{
-		std::istringstream stream(text);
-		Ember::Day day;
-		if (!(stream >> std::chrono::parse("%F", day)))
-		{
-			throw std::runtime_error("Invalid usage date.");
-		}
-		return day;
+		auto day = Ember::Date::Day(text);
+		if (!day) throw std::runtime_error("Invalid usage date.");
+		return *day;
 	}
 }
 

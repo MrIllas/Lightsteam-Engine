@@ -5,7 +5,9 @@
 #include "ScenePreviews.h"
 #include "GameConfig.h"
 #include "ProjectCatalog.h"
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include "ProjectHistory.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"

@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "PhysicsCasts.h"
 #include "GameObject.h"
 #include "MeshQueries.h"

@@ -1,0 +1,53 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Lightsteam: Build",
+      "type": "process",
+      "command": "bash",
+      "args": ["tools/macOS/build.sh"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "windows": {
+        "command": "msbuild",
+        "args": ["LightsteamEngine.sln", "/m", "/p:Configuration=Debug", "/p:Platform=x64"]
+      },
+      "problemMatcher": "$gcc",
+      "group": { "kind": "build", "isDefault": true }
+    },
+    {
+      "label": "Lightsteam: Run editor (macOS)",
+      "type": "process",
+      "dependsOn": "Lightsteam: Build",
+      "command": "${workspaceFolder}/.mac-build/build/bin/LightsteamEngine",
+      "options": { "cwd": "${workspaceFolder}/.mac-build/build/bin" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Lightsteam: Build Release (macOS)",
+      "type": "process",
+      "command": "bash",
+      "args": ["tools/macOS/build.sh", "Release"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "problemMatcher": "$gcc",
+      "group": "build"
+    },
+    {
+      "label": "Lightsteam: Run Release (macOS)",
+      "type": "process",
+      "dependsOn": "Lightsteam: Build Release (macOS)",
+      "command": "${workspaceFolder}/.mac-build/release/bin/LightsteamEngine",
+      "options": { "cwd": "${workspaceFolder}/.mac-build/release/bin" },
+      "problemMatcher": []
+    },
+    {
+      "label": "Lightsteam: Test export (macOS)",
+      "type": "process",
+      "dependsOn": "Lightsteam: Build",
+      "command": "${workspaceFolder}/.mac-build/tools/cmake/data/bin/ctest",
+      "args": ["--test-dir", ".mac-build/build", "--output-on-failure"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

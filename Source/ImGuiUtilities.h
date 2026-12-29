@@ -3,7 +3,9 @@
 #include "ImGui/imgui.h"
 #include "ImGui/imgui_internal.h"
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 #include <string>
 #include "RenderProfile.h"
 

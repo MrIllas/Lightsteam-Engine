@@ -55,7 +55,11 @@ EmberSettings::~EmberSettings()
 
 void EmberSettings::ClearInput()
 {
+#ifdef _WIN32
 	SecureZeroMemory(key, sizeof(key));
+#else
+	memset_s(key, sizeof(key), 0, sizeof(key));
+#endif
 	// ImGui can reapply its last edit when the old field loses focus.
 	++keyRevision;
 }

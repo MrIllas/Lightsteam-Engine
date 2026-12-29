@@ -1,3 +1,4 @@
+#include <cfloat>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ProjectWindow.h"
 
@@ -61,9 +62,13 @@ namespace
 
 	ImFont* LoadFonts()
 	{
+#ifdef _WIN32
 		wchar_t windows[MAX_PATH]{};
 		GetWindowsDirectoryW(windows, MAX_PATH);
 		const auto fonts = fs::path(windows) / "Fonts";
+#else
+		const fs::path fonts = "/System/Library/Fonts/Supplemental";
+#endif
 		auto atlas = ImGui::GetIO().Fonts;
 		auto load = [&](const char* file, bool merge = false) -> ImFont*
 		{
@@ -78,12 +83,17 @@ namespace
 			return atlas->AddFontFromFileTTF(Projects::Utf8(fonts / file).c_str(), 16, &config);
 		};
 
+#ifdef _WIN32
 		if (!load("segoeui.ttf"))
 		{
 			atlas->AddFontDefault();
 		}
 		load("segmdl2.ttf", true);
 		return load("segoeuib.ttf");
+#else
+		if (!load("Arial.ttf")) atlas->AddFontDefault();
+		return load("Arial Bold.ttf");
+#endif
 	}
 
 	Graphics::Handle UploadLogo(SDL_Surface* image, bool mask = false)
@@ -148,7 +158,7 @@ namespace
 			return "Missing Date";
 		}
 
-		const auto clockTime = std::chrono::clock_cast<std::chrono::system_clock>(modified);
+		const auto clockTime = std::chrono::time_point_cast<std::chrono::system_clock::duration>(fs::file_time_type::clock::to_sys(modified));
 		const auto time = std::chrono::system_clock::to_time_t(clockTime);
 		std::tm local{};
 		if (localtime_s(&local, &time) != 0)

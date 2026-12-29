@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "UIStyle.h"
 #include "AudioTypes.h"
 #include "GameBuilder.h"
@@ -632,6 +635,7 @@ namespace
 		}
 	};
 
+#ifdef _WIN32
 	// Convert the ICO directory into a Windows group resource with one RT_ICON per image.
 	void SetIcon(const fs::path& exe, const fs::path& icon)
 	{
@@ -673,6 +677,7 @@ namespace
 		ok = ok && UpdateResourceW(handle, MAKEINTRESOURCEW(14), MAKEINTRESOURCEW(1), 0, group.data(), DWORD(group.size()));
 		if (!EndUpdateResourceW(handle, !ok) || !ok) throw std::runtime_error("Invalid or unreadable icon.");
 	}
+#endif
 }
 
 GameBuilder::Settings GameBuilder::LoadSettings()
@@ -720,6 +725,8 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 	try
 	{
 		auto bin = GameFiles::Binaries();
+#ifdef _WIN32
+		const auto& resources = staging;
 		auto name = settings.game.product + ".exe";
 		auto exe = staging / name;
 		fs::copy_file(bin / "LightsteamPlayer.exe", exe);
@@ -730,12 +737,30 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 			fs::copy_file(bin / dll, staging / dll);
 		}
 		if (settings.symbols) fs::copy_file(bin / "LightsteamPlayer.pdb", staging / "LightsteamPlayer.pdb");
-		fs::copy(bin / "Licences", staging / "Licences", fs::copy_options::recursive);
+#else
+		auto name = settings.game.product + ".app";
+		auto contents = staging / name / "Contents";
+		auto resources = contents / "Resources";
+		fs::create_directories(contents / "MacOS");
+		fs::create_directories(resources);
+		fs::copy_file(bin / "LightsteamPlayer", contents / "MacOS/LightsteamPlayer");
+		fs::copy_file(bin / "Roboto-Medium.ttf", resources / "Roboto-Medium.ttf");
+		fs::copy(bin / "Frameworks", contents / "Frameworks", fs::copy_options::recursive | fs::copy_options::copy_symlinks);
+		fs::copy_file(bin / "libMoltenVK.dylib", contents / "Frameworks/libMoltenVK.dylib");
+		if (!settings.icon.empty() && Ember::VaultPath(fs::weakly_canonical(fs::absolute(settings.icon))))
+			throw std::runtime_error("Import the icon into the Library first.");
+		Mac::WriteBundle(contents, settings.game.product, settings.game.gameId, settings.game.version, settings.icon);
+#endif
+		fs::copy(bin / "Licences", resources / "Licences", fs::copy_options::recursive);
 		if (!scripts.Assembly().empty())
 		{
+#ifdef _WIN32
 			// Runtime libraries have long names, and staging includes a UUID.
-			fs::copy(bin / "DotNet", fs::path(L"\\\\?\\" + (staging / "DotNet").wstring()), fs::copy_options::recursive);
-			auto managed = staging / "Managed";
+			fs::copy(bin / "DotNet", fs::path(L"\\\\?\\" + (resources / "DotNet").wstring()), fs::copy_options::recursive);
+#else
+			fs::copy(bin / "DotNet", resources / "DotNet", fs::copy_options::recursive);
+#endif
+			auto managed = resources / "Managed";
 			fs::create_directory(managed);
 			for (auto file : {"Lightsteam.dll", "Lightsteam.runtimeconfig.json", "Lightsteam.deps.json"})
 			{
@@ -750,7 +775,7 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 				fs::copy_file(dll.replace_extension(".pdb"), managed / "GameScripts.pdb");
 			}
 		}
-		auto data = staging / "Game_Data";
+		auto data = resources / "Game_Data";
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
 		Exporter(data, settings.game.compressed).Run(settings, data, scripts);
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
@@ -760,6 +785,7 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		{
 			target = output / (settings.game.product + "-" + std::to_string(i));
 		}
+#ifdef _WIN32
 		// A newly copied executable or runtime DLL can still have an open
 		// Windows file handle. Retry only transient sharing/access failures.
 		// MoveFileW never replaces a destination created by a concurrent build.
@@ -773,6 +799,10 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 			}
 			SDL_Delay(50);
 		}
+#else
+		if (!MoveFileW(staging.c_str(), target.c_str()))
+			throw fs::filesystem_error("Cannot publish game", staging, target, std::error_code(errno, std::generic_category()));
+#endif
 		return target / name;
 	}
 	catch (...)
@@ -785,6 +815,7 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 
 void GameBuilder::Launch(const fs::path& exe)
 {
+#ifdef _WIN32
 	STARTUPINFOW startup{};
 	startup.cb = sizeof startup;
 	PROCESS_INFORMATION process{};
@@ -795,6 +826,9 @@ void GameBuilder::Launch(const fs::path& exe)
 	}
 	CloseHandle(process.hThread);
 	CloseHandle(process.hProcess);
+#else
+	if (!Mac::Open(exe)) throw std::runtime_error("Could not launch the game application.");
+#endif
 }
 
 int GameBuilder::CommandLine()

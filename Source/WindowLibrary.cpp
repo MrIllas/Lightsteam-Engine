@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "AudioEditor.h"
 #include "WindowCodeEditor.h"
 #include "WindowLibrary.h"
@@ -25,7 +28,9 @@
 #include <filesystem>
 #include <iterator>
 #include <map>
+#ifdef _WIN32
 #include <shlobj.h>
+#endif
 #include <utility>
 #include "ProjectHistory.h"
 
@@ -276,8 +281,8 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 				.canRename = true,
 				.canDelete = true,
 				.canDrag = true};
+		default: return {};
 	}
-	return {};
 }
 
 #pragma endregion
@@ -446,6 +451,7 @@ void WindowLibrary::OpenEntry(const Entry& entry)
 		case FileType::Shader:
 			EditorProperties::Instance()->codeEditor->OpenShader(entry.item->resUuid);
 			break;
+		default: break;
 	}
 }
 
@@ -822,6 +828,7 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 
 static bool ShowInExplorer(const std::filesystem::path& path, bool selectItem)
 {
+#ifdef _WIN32
 	if (!selectItem)
 	{
 		if (!std::filesystem::is_directory(path)) return false;
@@ -841,12 +848,19 @@ static bool ShowInExplorer(const std::filesystem::path& path, bool selectItem)
 	}
 	if (SUCCEEDED(init)) CoUninitialize();
 	return SUCCEEDED(result);
+#else
+	return Mac::Open(path, selectItem);
+#endif
 }
 
 void WindowLibrary::DrawPathActions(const Entry& entry)
 {
 	if (allAssets && entry.item && ImGui::MenuItem("Open Containing Folder")) pendingReveal = entry.Path();
+#ifdef __APPLE__
+	const bool show = ImGui::MenuItem("Show in Finder");
+#else
 	const bool show = ImGui::MenuItem("Show in Explorer");
+#endif
 	const bool copy = ImGui::MenuItem("Copy Path");
 	if (!show && !copy) return;
 
@@ -857,7 +871,7 @@ void WindowLibrary::DrawPathActions(const Entry& entry)
 		if (copy) ImGui::SetClipboardText(Projects::Utf8(path).c_str());
 		if (show && !ShowInExplorer(path, entry.type != FileType::Background))
 		{
-			LOG(LOG_TYPE::ERRO, "Could not show '%s' in Explorer.", entry.Path().c_str());
+			LOG(LOG_TYPE::ERRO, "Could not show '%s' in the file manager.", entry.Path().c_str());
 		}
 	}
 	catch (const std::exception& error)

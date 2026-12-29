@@ -1,10 +1,15 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "ProjectRecycle.h"
 #include "ProjectCatalog.h"
 #include "GameConfig.h"
 
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
 #include <wrl/implements.h>
+#endif
 #include <memory>
 #include <stdexcept>
 
@@ -12,6 +17,7 @@ namespace fs = std::filesystem;
 
 namespace
 {
+#ifdef _WIN32
 	using namespace Microsoft::WRL;
 
 	void Check(HRESULT result)
@@ -37,6 +43,7 @@ namespace
 		return fs::path(path);
 	}
 
+#endif
 	bool Contains(const fs::path& parent, const fs::path& child)
 	{
 		auto current = child.begin();
@@ -62,8 +69,13 @@ namespace
 
 	fs::path CheckedProject(const fs::path& directory)
 	{
+#ifdef _WIN32
 		if (!directory.is_absolute() || !directory.has_relative_path() || directory.root_name().native().size() != 2 ||
 			directory != directory.lexically_normal() || GetDriveTypeW(directory.root_path().c_str()) != DRIVE_FIXED)
+#else
+		if (!directory.is_absolute() || !directory.has_relative_path() || directory != directory.lexically_normal() ||
+			!Mac::Local(directory))
+#endif
 		{
 			throw std::runtime_error("Only local project folders on a fixed drive can be recycled.");
 		}
@@ -83,6 +95,7 @@ namespace
 		const auto root = Projects::ImportProject(directory);
 		if (root != directory || Projects::InAssetVault(root) || Contains(root, Projects::VaultDirectory()) ||
 			Contains(root, GameFiles::Binaries()) || Contains(root, Projects::VaultDirectory().parent_path() / "Projects") ||
+#ifdef _WIN32
 			_wcsicmp(root.parent_path().c_str(), KnownFolder(FOLDERID_UserProfiles).c_str()) == 0 ||
 			(GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_SYSTEM))
 		{
@@ -107,6 +120,13 @@ namespace
 			}
 		}
 
+#else
+			!Contains(Mac::Home(), root) || Contains(Mac::Home() / "Library", root))
+			throw std::runtime_error("This folder is protected.");
+		for (auto special : {"Desktop", "Documents", "Downloads", "Music", "Pictures", "Movies", "Public", "Library"})
+			if (Contains(root, Mac::Home() / special)) throw std::runtime_error("Cannot recycle a user folder.");
+
+#endif
 		const fs::path manifest = Projects::manifestFile;
 		for (const auto& entry : fs::recursive_directory_iterator(root))
 		{
@@ -120,6 +140,7 @@ namespace
 		return root;
 	}
 
+#ifdef _WIN32
 	struct RecycleOnly final : RuntimeClass<RuntimeClassFlags<ClassicCom>, IFileOperationProgressSink>
 	{
 		bool recycled = false;
@@ -177,18 +198,31 @@ static void MoveToRecycleBin(const fs::path& root)
 	}
 }
 
+#else
+}
+static void MoveToRecycleBin(const fs::path& root) { Mac::Trash(root); }
+
+#endif
 void Projects::Recycle(const fs::path& directory)
 {
+#ifdef _WIN32
 	ComApartment apartment;
+#endif
 	MoveToRecycleBin(CheckedProject(directory));
 }
 
 void Projects::RecycleVaultEntry(const fs::path& path)
 {
+#ifdef _WIN32
 	ComApartment apartment;
+#endif
 	RejectLink(path);
 	auto root = fs::canonical(path);
+#ifdef _WIN32
 	if (!InAssetVault(root) || fs::equivalent(root, VaultDirectory()) || GetDriveTypeW(root.root_path().c_str()) != DRIVE_FIXED)
+#else
+	if (!InAssetVault(root) || fs::equivalent(root, VaultDirectory()) || !Mac::Local(root))
+#endif
 		throw std::runtime_error("Only local entries inside Vault can be recycled.");
 	if (fs::is_directory(root))
 	{

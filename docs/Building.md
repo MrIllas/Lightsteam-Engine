@@ -1,6 +1,8 @@
 # Building the engine
 
-## Requirements
+For Apple Clang, VS Code and game exports on Mac, see [Building on macOS](macOS.md).
+
+## Windows requirements
 
 | Tool | Details |
 | --- | --- |

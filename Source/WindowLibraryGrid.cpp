@@ -1,3 +1,4 @@
+#include <cfloat>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowCodeEditor.h"
 #include "WindowLibrary.h"

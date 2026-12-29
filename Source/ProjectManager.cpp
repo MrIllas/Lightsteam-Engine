@@ -308,7 +308,7 @@ uint ProjectManager::Copy(std::string filePath, std::string dir)
 	// Load(NormalizePath(filePath), &buffer);
 
 	std::FILE* handler;
-	fopen_s(&handler, filePath.c_str(), "rb");
+	handler = std::fopen(filePath.c_str(), "rb");
 
 	if (handler != nullptr)
 	{

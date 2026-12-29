@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "ModuleAudio.h"
 #include "ModuleUI.h"
 #include "ModuleInput.h"

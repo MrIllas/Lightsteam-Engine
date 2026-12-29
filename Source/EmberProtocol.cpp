@@ -1,3 +1,4 @@
+#include "EmberDate.h"
 #include "EmberProtocol.h"
 #include "EmberWeb.h"
 #include "EmberVault.h"
@@ -679,12 +680,7 @@ namespace Ember
 		{
 			meter.percent = static_cast<unsigned>(*percent);
 		}
-		std::istringstream input(Label(data, "resetsAt"));
-		std::chrono::sys_time<std::chrono::milliseconds> reset;
-		if (input >> std::chrono::parse("%FT%TZ", reset))
-		{
-			meter.resetsAt = std::chrono::floor<std::chrono::seconds>(reset);
-		}
+		if (auto reset = Date::UtcSeconds(Label(data, "resetsAt"))) meter.resetsAt = *reset;
 		return meter;
 	}
 

@@ -2,7 +2,9 @@
 #define __GLOBALS_H__
 
 #define NOMINMAX // Solves an error with Rapid Json where the lib tries to use a min max macro but it gets the windows.h macro
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <stdio.h>
 #include <time.h>
 
@@ -41,8 +43,12 @@ void LogGameMessage(const char file[], int line, LOG_TYPE type, const char* form
 #define RADTODEG 57.295779513082320876f
 
 #define IN_RANGE(value, min, max) (((value) >= (min) && (value) <= (max)) ? 1 : 0)
+#ifndef MIN
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
+#endif
+#ifndef MAX
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
+#endif
 #define TO_BOOL(a) ((a != 0) ? true : false)
 
 // Deletes a buffer
@@ -74,8 +80,8 @@ template<class VALUE_TYPE> void SWAP(VALUE_TYPE& a, VALUE_TYPE& b)
 
 typedef unsigned int uint;
 typedef unsigned char uchar;
-typedef unsigned __int32 uint32;
-typedef unsigned __int64 uint64;
+typedef unsigned int uint32;
+typedef unsigned long long uint64;
 
 enum UpdateStatus
 {

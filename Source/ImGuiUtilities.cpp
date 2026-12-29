@@ -1,3 +1,4 @@
+#include <SDL3/SDL.h>
 #include "ImGuiUtilities.h"
 
 namespace ImGui
@@ -186,13 +187,13 @@ namespace ImGui
 			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 		}
 		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextLink]);
-		ImGui::Text(name);
+		ImGui::TextUnformatted(name);
 		ImGui::PopStyleColor();
 		if (ImGui::IsItemHovered())
 		{
 			if (ImGui::IsMouseClicked(0))
 			{
-				ShellExecute(0, 0, url, 0, 0, SW_SHOW);
+				SDL_OpenURL(url);
 			}
 			AddUnderLine(ImGui::GetStyle().Colors[ImGuiCol_TextLink]);
 			ImGui::SetTooltip("  Open in browser\n%s", url);

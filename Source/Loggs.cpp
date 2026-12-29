@@ -1,7 +1,8 @@
 #include "Loggs.h"
 #include "Globals.h"
 
-#include <atlstr.h>
+#include <cstdlib>
+#include <cstdarg>
 
 Loggs* Loggs::instance = nullptr;
 
@@ -24,28 +25,21 @@ void Loggs::Delete()
 
 static void WriteLog(const char file[], int line, LOG_TYPE type, LOG_SOURCE source, const char* format, va_list ap)
 {
-	static char tmpString[4096];
-	static char tmpString2[4096];
+	char tmpString[4096]{};
+	vsnprintf(tmpString, sizeof(tmpString), format, ap);
+#ifdef _WIN32
+	char debug[4352];
+	snprintf(debug, sizeof(debug), "\n%s(%d) : %s", file, line, tmpString);
+	OutputDebugStringA(debug);
+	if (std::getenv("LIGHTSTEAM_VK_VALIDATION"))
+#endif
+		fprintf(stderr, "%s\n", tmpString);
 
-	// Construct the string from variable arguments
-	_vsnprintf_s(tmpString, sizeof(tmpString), _TRUNCATE, format, ap);
-	_snprintf_s(tmpString2, sizeof(tmpString2), _TRUNCATE, "\n%s(%d) : %s", file, line, tmpString);
-	OutputDebugString(tmpString2);
-	if (GetEnvironmentVariableA("LIGHTSTEAM_VK_VALIDATION", nullptr, 0)) fprintf(stderr, "%s\n", tmpString);
-
-	// Time
-	std::string stt;
-	CString cstrMessage;
-	SYSTEMTIME st;
-
-	GetLocalTime(&st);
-
-	cstrMessage.Format("[%02d:%02d:%02d]",
-		st.wHour,
-		st.wMinute,
-		st.wSecond);
-
-	stt = cstrMessage;
+	time_t now = time(nullptr);
+	tm local{};
+	localtime_s(&local, &now);
+	char stt[16]{};
+	strftime(stt, sizeof(stt), "[%H:%M:%S]", &local);
 
 	if (Loggs::HasInstance()) Loggs::Instance()->AddLog(tmpString, type, stt, source);
 }

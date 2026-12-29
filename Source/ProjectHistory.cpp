@@ -1,3 +1,7 @@
+#include <cfloat>
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define NOMINMAX
 #include "ProjectHistory.h"
 #include "InspectorPlay.h"
@@ -28,7 +32,9 @@
 #include "LSUUID.h"
 #include "ImGui/imgui_internal.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 #include <fstream>
 #include <algorithm>
 #include <ctime>
@@ -52,7 +58,7 @@ namespace
 	fs::path CheckedPath(const std::string& path)
 	{
 		fs::path result;
-		for (auto& part : FromUtf8(path))
+		for (const auto& part : FromUtf8(path))
 		{
 			Check(LibraryFiles::ValidName(Utf8(part)), "Invalid history path: " + path);
 			result /= part;
@@ -428,7 +434,11 @@ void ProjectHistory::CloseWatches()
 {
 	for (void* handle : watches)
 	{
+#ifdef _WIN32
 		FindCloseChangeNotification(handle);
+#else
+		delete static_cast<Mac::Watch*>(handle);
+#endif
 	}
 	watches.clear();
 }
@@ -437,7 +447,11 @@ bool ProjectHistory::DiskChanged() const
 {
 	return std::ranges::any_of(watches, [](void* handle)
 	{
+#ifdef _WIN32
 		return WaitForSingleObject(handle, 0) == WAIT_OBJECT_0;
+#else
+		return static_cast<Mac::Watch*>(handle)->Changed();
+#endif
 	});
 }
 
@@ -445,10 +459,14 @@ void ProjectHistory::ResetWatches()
 {
 	for (void* handle : watches)
 	{
+#ifdef _WIN32
 		if (WaitForSingleObject(handle, 0) == WAIT_OBJECT_0)
 		{
 			FindNextChangeNotification(handle);
 		}
+#else
+		static_cast<Mac::Watch*>(handle)->Changed(true);
+#endif
 	}
 }
 
@@ -539,12 +557,16 @@ void ProjectHistory::Load()
 		{
 			continue;
 		}
+#ifdef _WIN32
 		void* handle = FindFirstChangeNotificationW(folder.c_str(), TRUE,
 			FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE);
 		if (handle && handle != INVALID_HANDLE_VALUE)
 		{
 			watches.push_back(handle);
 		}
+#else
+		watches.push_back(new Mac::Watch(folder));
+#endif
 	}
 	ResetScene();
 	drafts = Drafts();
@@ -706,7 +728,7 @@ void ProjectHistory::Protect(const std::string& path)
 		if (LibraryFiles::Contains(path, file) && v.is_object() && v.at("id") == "")
 		{
 			auto source = Local(file);
-			Check(fs::file_size(source) == v.at("size") && fs::last_write_time(source).time_since_epoch().count() == v.at("stamp"),
+			Check(fs::file_size(source) == v.at("size") && static_cast<int64_t>(fs::last_write_time(source).time_since_epoch().count()) == v.at("stamp"),
 				"The asset changed outside the editor. Refresh before continuing.");
 			auto copy = v;
 			copy["id"] = LS_UUID::Generate();
@@ -755,7 +777,7 @@ void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseli
 		return;
 	}
 	if (!fs::is_regular_file(path) || path.extension() == L".tmp") return;
-	auto stamp = fs::last_write_time(path).time_since_epoch().count();
+	auto stamp = static_cast<int64_t>(fs::last_write_time(path).time_since_epoch().count());
 	auto size = fs::file_size(path);
 	auto old = Get(disk, key);
 	if (old.is_object() && old.at("size") == size)
@@ -975,7 +997,7 @@ void ProjectHistory::Capture(bool force)
 	{
 		auto settingsValue = Get(disk, "BuildSettings.json");
 		files = fs::exists("BuildSettings.json") != !settingsValue.is_null() ||
-			(!settingsValue.is_null() && settingsValue.at("stamp") != fs::last_write_time("BuildSettings.json").time_since_epoch().count());
+			(!settingsValue.is_null() && settingsValue.at("stamp") != static_cast<int64_t>(fs::last_write_time("BuildSettings.json").time_since_epoch().count()));
 	}
 	if (files)
 	{

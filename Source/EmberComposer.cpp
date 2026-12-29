@@ -1,3 +1,4 @@
+#include <cfloat>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberComposer.h"
 #include "ModuleAI.h"

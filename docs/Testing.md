@@ -1,7 +1,7 @@
 # Testing
 
 Lightsteam builds and exports games without the local `Tests/` folder. Git ignores
-that folder. A fresh clone contains the production code and no test runner.
+that folder. A fresh clone includes the [macOS smoke test](macOS.md#check-the-editor-and-export). The separate Windows test runner stays local.
 
 ## Running a relevant check
 
@@ -28,7 +28,7 @@ See `Tests/README.md` in the local folder for fixture requirements and available
 
 Build the [normal solution](Building.md), open a disposable project and exercise the
 changed feature. For export changes, launch the [exported game](BuildingGames.md)
-and verify the affected scenes. The normal editor and player have no test commands.
+and verify the affected scenes. The macOS test uses the editor and player in a temporary project with `--smoke-test`.
 
 ## Vulkan validation
 

@@ -1,8 +1,8 @@
 # Lightsteam Engine
 
-A 3D game engine and editor for Windows, written in C++23. Build scenes in the editor, write gameplay in C#, and export a game that runs without the engine.
+A 3D game engine and editor for Windows and macOS, written in C++23. Build scenes in the editor, write gameplay in C#, and export a game that runs without the engine.
 
-**Version** 0.4.1 · **Platform** Windows x64, Vulkan 1.3 · **Licence** [MIT](LICENSE.md)
+**Version** 0.4.1 · **Platforms** Windows x64 and macOS, Vulkan 1.3 · **Licence** [MIT](LICENSE.md)
 
 ## Features
 
@@ -17,7 +17,11 @@ A 3D game engine and editor for Windows, written in C++23. Build scenes in the e
 
 ## Quick start
 
-### Requirements
+### macOS
+
+Open the repository folder in VS Code. Press **Command-Shift-B** to build, then **F5** to launch the editor with the Microsoft C/C++ extension. See [Building on macOS](docs/macOS.md) for prerequisites, terminal commands and the export test.
+
+### Windows requirements
 
 - Windows 10 or later, x64, with a processor that supports SSE4.2
 - A graphics driver with Vulkan 1.3
@@ -25,7 +29,7 @@ A 3D game engine and editor for Windows, written in C++23. Build scenes in the e
 - .NET SDK 10 or later
 - An internet connection for the first build, which restores NuGet packages
 
-### Build
+### Windows build
 
 Open `LightsteamEngine.sln`, select **Release** and **x64**, and build. Or use a Developer PowerShell:
 
@@ -35,7 +39,7 @@ cd Lightsteam-Engine
 msbuild LightsteamEngine.sln /m /p:Configuration=Release /p:Platform=x64
 ```
 
-### Run
+### Run on Windows
 
 ```powershell
 & "$env:USERPROFILE\Documents\_Lightsteam Engine\Release\x64\Lightsteam Engine.exe"
@@ -70,7 +74,7 @@ The manual is part of the editor under **Help > Docs**, or press **F1** in any w
 - [Overview](Resources/Docs/Getting-started/Overview.md) and [all topics](Resources/Docs/index.md)
 - [C# behaviours](Resources/Docs/Scripting/Behaviours.md) and the [C# API overview](Resources/Docs/Scripting/API-Overview.md)
 - [Shaders](Resources/Docs/Assets/Shaders.md) and [materials](Resources/Docs/Assets/Materials.md)
-- [Building a Windows game](Resources/Docs/Building/Export.md)
+- [Building a game](Resources/Docs/Building/Export.md)
 - [Ember](Resources/Docs/Editor/Ember.md)
 - [Troubleshooting](Resources/Docs/Troubleshooting/Diagnostics.md)
 

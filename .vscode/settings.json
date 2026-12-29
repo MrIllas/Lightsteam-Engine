@@ -1,0 +1,9 @@
+{
+  "files.watcherExclude": { "**/.mac-build/**": true },
+  "files.exclude": { "**/.mac-build": true },
+  "search.exclude": { "**/.mac-build": true },
+  "C_Cpp.files.exclude": { "**/.mac-build/**": true },
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/.mac-build/build/compile_commands.json",
+  "C_Cpp.default.browse.path": ["${workspaceFolder}/Source"],
+  "cmake.configureOnOpen": false
+}

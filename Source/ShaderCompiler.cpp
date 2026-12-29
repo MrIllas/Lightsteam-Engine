@@ -7,9 +7,11 @@
 #include "ShaderManager.h"
 #include "ShaderProblem.h"
 #include "ProjectCatalog.h"
+#ifdef _WIN32
 #include <windows.h>
 #include <wrl/client.h>
-#include <dxcapi.h>
+#endif
+#include "External/DXC/include/dxcapi.h"
 #include <spirv_reflect.h>
 #include <SDL3/SDL.h>
 #include <algorithm>
@@ -24,7 +26,11 @@
 
 namespace
 {
+#ifdef _WIN32
 	using Microsoft::WRL::ComPtr;
+#else
+	template<class T> using ComPtr = CComPtr<T>;
+#endif
 
 	constexpr size_t maxBuiltinBytes = 8 * 1024 * 1024;
 
@@ -174,7 +180,7 @@ namespace
 			L"-fvk-bind-globals", block.c_str(), L"1", L"-auto-binding-space", L"1", L"-Wno-unknown-pragmas",
 			L"-T", profile, L"-E", function.c_str()};
 		const DxcBuffer source{code.data(), code.size(), DXC_CP_UTF8};
-		Includes includes(utils.Get(), path, shader);
+		Includes includes(utils.operator->(), path, shader);
 		ComPtr<IDxcResult> result;
 		Check(compiler->Compile(&source, arguments, UINT32(std::size(arguments)), &includes, IID_PPV_ARGS(&result)), "compilation");
 		HRESULT status = E_FAIL;

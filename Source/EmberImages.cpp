@@ -288,7 +288,7 @@ namespace Ember
 				throw std::runtime_error("ComfyUI needs a local profile, at most one reference and an opaque background.");
 			}
 			int w = 0, h = 0;
-			if (sscanf_s(opt.size.c_str(), "%dx%d", &w, &h) != 2 || w < 64 || h < 64 || w > 4096 || h > 4096)
+			if (sscanf(opt.size.c_str(), "%dx%d", &w, &h) != 2 || w < 64 || h < 64 || w > 4096 || h > 4096)
 			{
 				throw std::runtime_error("Select a valid image size.");
 			}

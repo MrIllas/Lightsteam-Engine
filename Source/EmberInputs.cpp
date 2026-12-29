@@ -1,8 +1,22 @@
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 #include "EmberContext.h"
 #include "EmberMedia.h"
 #include "GameConfig.h"
 #include "ModuleFileSystem.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+
+static bool ValidText(const std::string& data)
+{
+	auto str = CFStringCreateWithBytes(nullptr, (const UInt8*)data.data(), data.size(), kCFStringEncodingUTF8, false);
+	if (!str) return false;
+	CFRelease(str);
+	return true;
+}
+#endif
 
 namespace Ember
 {
@@ -104,7 +118,11 @@ namespace Ember
 			else
 			{
 				auto data = GameFiles::Read(p);
+#ifdef _WIN32
 				if (data.contains('\0') || (!data.empty() && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, data.data(), int(data.size()), nullptr, 0)))
+#else
+				if (data.contains('\0') || (!data.empty() && !ValidText(data)))
+#endif
 				{
 					throw std::runtime_error("Expected a UTF-8 text attachment.");
 				}

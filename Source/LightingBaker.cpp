@@ -271,7 +271,7 @@ namespace
 			Add(resource->linear ? "linear" : "sRGB");
 			std::error_code error;
 			auto time = std::filesystem::last_write_time(resource->GetProjectFile(), error);
-			if (!error) Add(std::to_string(time.time_since_epoch().count()));
+			if (!error) Add(std::to_string(static_cast<int64_t>(time.time_since_epoch().count())));
 			return resource;
 		}
 

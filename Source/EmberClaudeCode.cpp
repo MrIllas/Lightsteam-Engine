@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <sstream>
 #include <thread>
+#ifdef _WIN32
 #include <windows.h>
 #include <wintrust.h>
 #include <softpub.h>
@@ -15,6 +16,12 @@
 #pragma comment(lib, "wintrust.lib")
 #pragma comment(lib, "crypt32.lib")
 
+#else
+#include <Security/Security.h>
+#include <SDL3/SDL.h>
+#include <iomanip>
+#include "Platform/macOS/Desktop.h"
+#endif
 namespace Ember::ClaudeCode
 {
 	namespace
@@ -25,10 +32,11 @@ namespace Ember::ClaudeCode
 		constexpr size_t maxBytes = 32 * 1024 * 1024;
 		constexpr auto signIn = "Sign in with Claude Code under Configuration > Ember > General.";
 		constexpr auto wrongAccount = "Claude Code must use a Claude plan. Check 'claude auth status' and any API or cloud overrides. For API billing, choose Anthropic > API key.";
-		constexpr auto unavailable = "Cannot start Claude Code. Install or update the official native Windows client and retry.";
+		constexpr auto unavailable = "Cannot start Claude Code. Install or update the official native client and retry.";
 		constexpr auto badReply = "Unexpected Claude Code response. Update the CLI and check your sign-in.";
 		constexpr auto common = L" --safe-mode --restricted --strict-mcp-config --no-chrome";
 
+#ifdef _WIN32
 		struct Handle
 		{
 			HANDLE value = nullptr;
@@ -153,12 +161,48 @@ namespace Ember::ClaudeCode
 			return result;
 		}
 
+#else
+		// Check the native distribution's Apple signature before sending project data.
+		using Handle = std::unique_ptr<std::remove_pointer_t<SecStaticCodeRef>, decltype(&CFRelease)>;
+		fs::path FindClient(Handle& file)
+		{
+			for (auto path : {Mac::Home()/".local/bin/claude", fs::path("/usr/local/bin/claude"), fs::path("/opt/homebrew/bin/claude")})
+			{
+				if (!fs::is_regular_file(path)) continue;
+				path = fs::canonical(path);
+				auto url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(path.c_str()), path.native().size(), false);
+				SecStaticCodeRef code = nullptr;
+				auto status = SecStaticCodeCreateWithPath(url, kSecCSDefaultFlags, &code);
+				CFRelease(url);
+				if (status != errSecSuccess) continue;
+				file.reset(code);
+				SecRequirementRef requirement = nullptr;
+				if (SecRequirementCreateWithString(CFSTR("anchor apple generic and certificate leaf[subject.OU] = \"Q6L2SF6YDW\""),
+					kSecCSDefaultFlags, &requirement) != errSecSuccess) continue;
+				status = SecStaticCodeCheckValidity(code, kSecCSStrictValidate, requirement);
+				CFRelease(requirement);
+				if (status == errSecSuccess) return path;
+			}
+			throw std::runtime_error(unavailable);
+		}
+
+		std::wstring Environment()
+		{
+			for (auto key : {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL",
+				"ANTHROPIC_CUSTOM_HEADERS", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
+				"CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "CLAUDE_CODE_USE_GATEWAY"})
+				if (auto value = std::getenv(key); value && *value) throw std::runtime_error(wrongAccount);
+			return {};
+		}
+
+#endif
 		void Check(std::stop_token stop, Clock::time_point deadline)
 		{
 			if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
 			if (Clock::now() >= deadline) throw std::runtime_error(requestTimeout);
 		}
 
+#ifdef _WIN32
 		void Login(const fs::path& exe, std::wstring& environment, std::stop_token stop)
 		{
 			// This console belongs to Claude Code. Ember never sees the URL, code or tokens.
@@ -281,6 +325,72 @@ namespace Ember::ClaudeCode
 			return code;
 		}
 
+#else
+		int Invoke(const fs::path& exe, std::wstring&, const std::wstring& options,
+			const std::string& input, std::stop_token stop, Clock::time_point deadline,
+			const std::function<void(std::string_view)>& consume)
+		{
+			Check(stop, deadline);
+			std::vector<std::string> strings{exe.string()};
+			std::wistringstream command(common + options);
+			for (std::wstring token; command >> std::quoted(token); )
+				strings.emplace_back(token.begin(), token.end());
+			std::vector<const char*> args;
+			for (auto& s : strings) args.push_back(s.c_str());
+			args.push_back(nullptr);
+
+			std::unique_ptr<SDL_Environment, decltype(&SDL_DestroyEnvironment)> env(SDL_CreateEnvironment(true), SDL_DestroyEnvironment);
+			if (!env || !SDL_SetEnvironmentVariable(env.get(), "CLAUDE_CODE_DISABLE_ARTIFACT", "1", true) ||
+				!SDL_SetEnvironmentVariable(env.get(), "ENABLE_CLAUDEAI_MCP_SERVERS", "false", true) ||
+				!SDL_SetEnvironmentVariable(env.get(), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1", true))
+				throw std::runtime_error(unavailable);
+			auto props = SDL_CreateProperties();
+			SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, args.data());
+			SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ENVIRONMENT_POINTER, env.get());
+			SDL_SetStringProperty(props, SDL_PROP_PROCESS_CREATE_WORKING_DIRECTORY_STRING, exe.parent_path().c_str());
+			SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+			SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+			SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+			auto child = SDL_CreateProcessWithProperties(props);
+			SDL_DestroyProperties(props);
+			if (!child) throw std::runtime_error(unavailable);
+			auto cleanup = [](SDL_Process* p) {
+				if (!SDL_WaitProcess(p, false, nullptr)) SDL_KillProcess(p, true);
+				SDL_DestroyProcess(p);
+			};
+			std::unique_ptr<SDL_Process, decltype(cleanup)> owner(child, cleanup);
+			auto in = SDL_GetProcessInput(child), out = SDL_GetProcessOutput(child);
+			if (!in || !out) throw std::runtime_error(unavailable);
+			size_t sent = 0, total = 0;
+			for (;;)
+			{
+				Check(stop, deadline);
+				if (in)
+				{
+					if (sent < input.size()) sent += SDL_WriteIO(in, input.data()+sent, std::min<size_t>(4096,input.size()-sent));
+					if (sent == input.size()) { SDL_CloseIO(in); in = nullptr; }
+				}
+				char buffer[16384];
+				auto count = SDL_ReadIO(out, buffer, sizeof(buffer));
+				if ((total += count) > maxBytes) throw std::runtime_error("Claude Code response exceeds 32 MiB.");
+				if (count) consume({buffer,count});
+				else
+				{
+					int code = 0;
+					if (SDL_GetIOStatus(out) == SDL_IO_STATUS_EOF && SDL_WaitProcess(child, false, &code)) return code;
+					if (SDL_GetIOStatus(out) == SDL_IO_STATUS_ERROR) throw std::runtime_error(unavailable);
+					SDL_Delay(10);
+				}
+			}
+		}
+
+		void Login(const fs::path& exe, std::wstring& env, std::stop_token stop)
+		{
+			if (Invoke(exe, env, L" auth login --claudeai", {}, stop, Clock::now()+5min, [](auto){}))
+				throw std::runtime_error("Sign in with claude auth login in Terminal, then retry.");
+		}
+
+#endif
 		constexpr auto session = L" -p --input-format stream-json --output-format stream-json --verbose"
 			L" --tools \"\" --disallowedTools mcp__* --permission-mode dontAsk --permission-prompts none"
 			L" --no-session-persistence --disable-slash-commands";
@@ -529,7 +639,11 @@ namespace Ember::ClaudeCode
 	void Run(const Profile& profile, const Request* request, bool login, std::stop_token stop, Result& result,
 		const std::function<void(RequestPhase)>& progress, const std::function<void(const std::string&)>& text)
 	{
+#ifdef _WIN32
 		Handle file;
+#else
+		Handle file(nullptr, CFRelease);
+#endif
 		auto exe = FindClient(file);
 		auto env = Environment();
 		Check(stop, Clock::time_point::max());

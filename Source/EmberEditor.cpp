@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "AudioTypes.h"
 #include "ComponentUI.h"
 #include "PrefabEditor.h"
@@ -108,7 +111,7 @@ namespace
 		Require((files.AccessOf(value) & required) == required, "This folder is not available to Ember.");
 		auto path = Projects::FromUtf8(value);
 		fs::path current;
-		for (auto& part : path)
+		for (const auto& part : path)
 		{
 			Require(LibraryFiles::ValidName(Projects::Utf8(part)), "Invalid project path component.");
 			current /= part;
@@ -139,7 +142,12 @@ namespace
 		Require(!Ember::InVault(source), "Use import_from_vault to move a chat attachment.");
 		const auto path = Ember::Utf8(target);
 		const auto extension = target.extension();
-		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
+		Require(source.is_absolute() &&
+#ifdef _WIN32
+				source.root_name().native().size() == 2 &&
+#else
+				Mac::Local(source) &&
+#endif
 				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
 				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".hdr" || extension == ".wav" ||
 				extension == ".mp3" || extension == ".flac" || extension == ".ogg" || Ember::DocumentFile(path)) &&
@@ -1538,7 +1546,7 @@ struct EmberEditor
 				{
 					if (fs.CanAIRead(hit.value("path", "")))
 					{
-						hits.push_back(std::move(hit));
+						hits.push_back(Json(hit));
 					}
 				}
 				return hits;
@@ -1840,7 +1848,7 @@ struct EmberEditor
 				{
 					continue;
 				}
-				entries.push_back(asset);
+				entries.push_back(Json(asset));
 			}
 			auto folders = [&](auto& self, ProjectFolder* dir) -> void
 			{

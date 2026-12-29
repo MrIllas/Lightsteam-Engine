@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "AudioEditor.h"
 #include "WindowInspector.h"
 #include "InspectorComponents.h"

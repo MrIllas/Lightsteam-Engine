@@ -6,7 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <string_view>
-#include <execution>
+#include "Parallel.h"
 #include <numeric>
 #include "GameConfig.h"
 
@@ -244,7 +244,7 @@ namespace
 			auto output = store(w, h);
 			std::vector<int> rows(h);
 			std::iota(rows.begin(), rows.end(), 0);
-			std::for_each(std::execution::par, rows.begin(), rows.end(), [&](int y)
+			ParallelForEach(rows.begin(), rows.end(), [&](int y)
 			{
 				float latitude = pi * (.5f - (y + .5f) / h);
 				float sy = sinf(latitude), cy = cosf(latitude);
@@ -610,7 +610,7 @@ uint TextureImporter::CreateEnvironment(const std::function<float3(const float3&
 	};
 	std::vector<int> rows(height);
 	std::iota(rows.begin(), rows.end(), 0);
-	std::for_each(std::execution::par, rows.begin(), rows.end(), [&](int y)
+	ParallelForEach(rows.begin(), rows.end(), [&](int y)
 	{
 		const float latitude = pi * ((y + .5f) / height - .5f);
 		const float up = sinf(latitude);

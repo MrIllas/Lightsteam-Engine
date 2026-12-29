@@ -4,5 +4,5 @@
 
 namespace Projects
 {
-	std::string LaunchEditor();
+	std::string LaunchEditor(int frameLimit = 0);
 }

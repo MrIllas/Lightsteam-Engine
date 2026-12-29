@@ -1,3 +1,4 @@
+#include <SDL3/SDL.h>
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "AudioEditor.h"
 #include "ModuleEditor.h"
@@ -571,7 +572,7 @@ void ModuleEditor::MainMenuBar()
 			}
 			if (ImGui::MenuItem("Visit Github", ""))
 			{
-				ShellExecute(0, 0, "https://github.com/MrIllas/Lightsteam-Engine", 0, 0, SW_SHOW);
+				SDL_OpenURL("https://github.com/MrIllas/Lightsteam-Engine");
 			}
 
 			item("About");

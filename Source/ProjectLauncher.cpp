@@ -64,6 +64,9 @@ namespace
 
 		void Initialize()
 		{
+#ifdef __APPLE__
+			SDL_SetHint(SDL_HINT_VULKAN_LIBRARY, "@executable_path/libMoltenVK.dylib");
+#endif
 			if (!SDL_Init(SDL_INIT_VIDEO))
 			{
 				throw std::runtime_error(SDL_GetError());
@@ -132,12 +135,13 @@ namespace
 	};
 }
 
-std::string Projects::LaunchEditor()
+std::string Projects::LaunchEditor(int frameLimit)
 {
 	Launcher launcher;
 	launcher.Initialize();
 	ProjectWindow projects(launcher.window, launcher.config.child("Sorting"));
 
+	const bool smoke = frameLimit > 0;
 	while (launcher.PollEvents(projects))
 	{
 		if (SDL_GetWindowFlags(launcher.window) & SDL_WINDOW_MINIMIZED)
@@ -154,12 +158,12 @@ std::string Projects::LaunchEditor()
 		ImGui::Render();
 		Graphics::Present(frame, ImGui::GetDrawData());
 
-		if (!projects.OpenedName().empty())
+		if ((smoke && --frameLimit == 0) || !projects.OpenedName().empty())
 		{
 			break;
 		}
 	}
 
-	launcher.SaveSettings(projects);
+	if (!smoke) launcher.SaveSettings(projects);
 	return projects.OpenedName();
 }

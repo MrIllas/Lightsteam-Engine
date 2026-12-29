@@ -59,6 +59,7 @@ namespace
 		return &callbacks;
 	}
 
+#ifdef _WIN32
 	// miniaudio reads narrow paths in the ANSI code page. Engine paths are UTF-8.
 	ma_result OpenNativeFile(ma_vfs* files, const char* path, ma_uint32 mode, ma_vfs_file* handle)
 	{
@@ -66,13 +67,16 @@ namespace
 		return ma_vfs_open_w(files, native.c_str(), mode, handle);
 	}
 
+#endif
 	ma_vfs* NativeFiles()
 	{
 		static ma_default_vfs files = []
 		{
 			ma_default_vfs native{};
 			ma_default_vfs_init(&native, nullptr);
+#ifdef _WIN32
 			native.cb.onOpen = OpenNativeFile;
+#endif
 			return native;
 		}();
 		return &files;

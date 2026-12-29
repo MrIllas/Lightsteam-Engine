@@ -7,6 +7,22 @@
 
 namespace
 {
+	bool ParseFloat(const std::string& text, float& value)
+	{
+#ifdef __APPLE__
+		// Xcode 16 libc++ has integer from_chars only. Shader numbers always use a decimal point.
+		if (text.empty() || text.front() == '+' || text.find_first_not_of("0123456789+-.eE") != text.npos) return false;
+		std::istringstream input(text);
+		input.imbue(std::locale::classic());
+		input >> std::noskipws >> value;
+		return input && input.eof() && std::isfinite(value);
+#else
+		auto end = text.data() + text.size();
+		auto parsed = std::from_chars(text.data(), end, value);
+		return parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(value);
+#endif
+	}
+
 	struct Token
 	{
 		enum class Kind
@@ -165,8 +181,7 @@ namespace
 			if (digits.starts_with('+')) digits.erase(0, 1);
 			if (digits.ends_with('f')) digits.pop_back();
 			float value = 0;
-			const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value);
-			if (error != std::errc() || end != digits.data() + digits.size() || !std::isfinite(value)) Fail("invalid number '" + token.text + "'");
+			if (!ParseFloat(digits, value)) Fail("invalid number '" + token.text + "'");
 			Advance();
 			return value;
 		}
@@ -393,9 +408,7 @@ namespace
 					if (source.boundsPadding) FailAt(number, "duplicate #pragma bounds");
 					words >> name;
 					float padding = 0;
-					const auto* end = name.data() + name.size();
-					auto parsed = std::from_chars(name.data(), end, padding);
-					if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(padding) || padding < 0)
+					if (!ParseFloat(name, padding) || padding < 0)
 						FailAt(number, "#pragma bounds needs a nonnegative maximum displacement in local units");
 					source.boundsPadding = padding;
 					continue;

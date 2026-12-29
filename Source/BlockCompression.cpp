@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
-#include <execution>
+#include "Parallel.h"
 #include <numeric>
 #include <stdexcept>
 
@@ -176,7 +176,7 @@ namespace
 		const int columns = (width + 3) / 4;
 		std::vector<int> rows((height + 3) / 4);
 		std::iota(rows.begin(), rows.end(), 0);
-		std::for_each(std::execution::par, rows.begin(), rows.end(), [&](int row)
+		ParallelForEach(rows.begin(), rows.end(), [&](int row)
 		{
 			for (int column = 0; column < columns; ++column)
 			{

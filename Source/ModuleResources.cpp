@@ -146,6 +146,7 @@ void ResourceProperties::LoadFileIntoResource(Resource* resource)
 			MeshImporter::ImportMeshFromProject(resMesh);
 		}
 		break;
+		default:
 			break;
 	}
 }
@@ -334,8 +335,9 @@ void ModuleResources::ImportFile(Resource* resource)
 		case RESOURCE_TYPE::MODEL: importModel(static_cast<ResourceModel*>(resource)); break;
 		case RESOURCE_TYPE::SHADER: ShaderManager::ImportToProject((ResourceShader*)resource); break;
 		case RESOURCE_TYPE::MATERIAL:
-			ResourceMaterial* aux = (ResourceMaterial*)resource;
-			aux->ImportToProject();
+			static_cast<ResourceMaterial*>(resource)->ImportToProject();
+			break;
+		default:
 			break;
 	}
 

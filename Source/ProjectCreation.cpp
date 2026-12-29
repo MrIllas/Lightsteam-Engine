@@ -209,10 +209,10 @@ void Projects::PopulateEmptyFolder(
 			continue;
 		}
 
-		const auto& text = part.native();
+		const auto text = part.wstring();
 		if (text.back() == L' ' || text.back() == L'.' || text.find_first_of(L"<>:\"|?*") != std::wstring::npos)
 		{
-			throw std::runtime_error("Choose a valid Windows folder path.");
+			throw std::runtime_error("Choose a portable folder path.");
 		}
 	}
 

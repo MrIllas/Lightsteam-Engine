@@ -5,7 +5,7 @@
 #include "ModuleFileSystem.h"
 
 #include "imgui.h"
-#include "ImGui\imgui_impl_sdl3.h"
+#include "ImGui/imgui_impl_sdl3.h"
 
 #include "MeshImporter.h"
 

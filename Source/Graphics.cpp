@@ -15,7 +15,9 @@
 #include "Presentation.h"
 #include "RenderTrace.h"
 #include <vulkan/vulkan.h>
+#ifdef _WIN32
 #include <DirectXPackedVector.h>
+#endif
 #define VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 #include <SDL3/SDL.h>
@@ -438,6 +440,13 @@ namespace Graphics
 			ci.ppEnabledLayerNames = &layer;
 			extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
 		}
+#ifdef __APPLE__
+		if (HasExtension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+		{
+			extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+			ci.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+		}
+#endif
 		ci.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
 		ci.ppEnabledExtensionNames = extensions.data();
 		VkInstance createdInstance{};
@@ -482,7 +491,7 @@ namespace Graphics
 		enabled.samplerAnisotropy = supportedFeatures.samplerAnisotropy;
 		materialAnisotropy = enabled.samplerAnisotropy ? std::min(8.f, properties.limits.maxSamplerAnisotropy) : 1.f;
 		dc.pEnabledFeatures = &enabled;
-		const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+		const char* deviceExtensions[3] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
 		VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR completion{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
 		if (maintenance)
 		{
@@ -498,6 +507,12 @@ namespace Graphics
 			}
 		}
 		dc.enabledExtensionCount = maintenance ? 2 : 1;
+#ifdef __APPLE__
+		auto supported = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
+			[&](auto count, auto data) { return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data); });
+		if (HasExtension(supported, "VK_KHR_portability_subset"))
+			deviceExtensions[dc.enabledExtensionCount++] = "VK_KHR_portability_subset";
+#endif
 		dc.ppEnabledExtensionNames = deviceExtensions;
 		dc.queueCreateInfoCount = 1;
 		dc.pQueueCreateInfos = &q;
@@ -1908,7 +1923,11 @@ namespace Graphics
 
 	Handle CreateRadiance(int width, int height, const float* rgba, size_t count)
 	{
+#ifdef _WIN32
 		using namespace DirectX::PackedVector;
+#else
+		using HALF = _Float16;
+#endif
 		if (!rgba || width < 1 || height < 1 || count != ValidateRadiance(width, height))
 			throw std::invalid_argument("Invalid or incomplete radiance mip chain");
 		for (size_t i = 0; i < count; ++i)
@@ -1917,7 +1936,12 @@ namespace Graphics
 			if (magnitude > std::bit_cast<uint32_t>(65504.f)) throw std::invalid_argument("Radiance outside finite RGBA16F range");
 		}
 		std::vector<HALF> packed(count);
+#ifdef _WIN32
 		XMConvertFloatToHalfStream(packed.data(), sizeof(HALF), rgba, sizeof(float), count);
+#else
+		std::copy_n(rgba, count, packed.begin());
+#endif
+
 		auto texture = std::make_unique<Texture>();
 		texture->extent = {uint32_t(width), uint32_t(height)};
 		texture->hdr = true;
@@ -1954,14 +1978,22 @@ namespace Graphics
 
 	std::vector<float> CaptureRadiance(Handle target)
 	{
+#ifdef _WIN32
 		using namespace DirectX::PackedVector;
+#else
+		using HALF = _Float16;
+#endif
 		auto* image = Find<Texture>(target);
 		if (!image || !image->hdr || !image->copyColor || image->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
 			throw std::invalid_argument("Radiance capture needs a completed RGBA16F target.");
 		std::vector<HALF> packed(size_t(image->extent.width) * image->extent.height * 4);
 		ReadColor(*image, packed.data(), packed.size() * sizeof(HALF));
 		std::vector<float> linear(packed.size());
+#ifdef _WIN32
 		XMConvertHalfToFloatStream(linear.data(), sizeof(float), packed.data(), sizeof(HALF), packed.size());
+#else
+		std::copy(packed.begin(), packed.end(), linear.begin());
+#endif
 		return linear;
 	}
 

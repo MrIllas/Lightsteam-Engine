@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include <CoreText/CoreText.h>
+#endif
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "FontPreview.h"
@@ -8,7 +11,10 @@
 #include <misc/cpp/imgui_stdlib.h>
 #include <SDL3/SDL.h>
 #include <SDL_ttf/include/SDL3_ttf/SDL_ttf.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
+#ifdef _WIN32
 #include <dwrite_3.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -16,6 +22,7 @@
 
 using Microsoft::WRL::ComPtr;
 
+#endif
 bool FontPreview::Supports(const std::string& path)
 {
 	const auto ext = Ember::Extension(path);
@@ -24,6 +31,7 @@ bool FontPreview::Supports(const std::string& path)
 
 FontInformation FontPreview::Describe(const std::filesystem::path& file)
 {
+#ifdef _WIN32
 	ComPtr<IDWriteFactory> factory;
 	ComPtr<IDWriteFontFile> font;
 	ComPtr<IDWriteFontFace> face;
@@ -65,6 +73,33 @@ FontInformation FontPreview::Describe(const std::filesystem::path& file)
 	result.license = read(DWRITE_INFORMATIONAL_STRING_LICENSE_DESCRIPTION);
 	result.url = read(DWRITE_INFORMATIONAL_STRING_LICENSE_INFO_URL);
 	return result;
+#else
+	auto url = CFURLCreateFromFileSystemRepresentation(nullptr, reinterpret_cast<const UInt8*>(file.c_str()), file.native().size(), false);
+	if (!url) return {};
+	auto descriptors = CTFontManagerCreateFontDescriptorsFromURL(url);
+	CFRelease(url);
+	if (!descriptors) return {};
+	FontInformation info;
+	if (CFArrayGetCount(descriptors))
+	{
+		auto desc = static_cast<CTFontDescriptorRef>(CFArrayGetValueAtIndex(descriptors, 0));
+		auto font = CTFontCreateWithFontDescriptor(desc, 12, nullptr);
+		auto name = [&](CFStringRef key) {
+			auto value = CTFontCopyName(font, key);
+			if (!value) return std::string{};
+			std::string result(4 * CFStringGetLength(value) + 1, '\0');
+			CFStringGetCString(value, result.data(), result.size(), kCFStringEncodingUTF8);
+			result.resize(strlen(result.c_str()));
+			CFRelease(value);
+			return result;
+		};
+		info = {name(kCTFontFamilyNameKey), name(kCTFontStyleNameKey), name(kCTFontDesignerNameKey),
+			name(kCTFontCopyrightNameKey), name(kCTFontLicenseNameKey), name(kCTFontLicenseURLNameKey)};
+		CFRelease(font);
+	}
+	CFRelease(descriptors);
+	return info;
+#endif
 }
 
 FontPreview::Image FontPreview::Render(const std::filesystem::path& file, const std::string& text, int size, int wrap, bool requireGlyphs)

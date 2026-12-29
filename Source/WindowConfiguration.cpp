@@ -18,7 +18,11 @@
 #include "Graphics.h"
 #include <SDL3/SDL.h>
 
+#ifdef _WIN32
 #include "GPUDetect/DeviceId.h"
+#else
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "ProjectHistory.h"
 
 WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSettings(enabled)
@@ -45,7 +49,13 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 
 	cache = SDL_GetCPUCacheLineSize();
 
+#ifdef _WIN32
 	getGraphicsDeviceInfo(0, 0, 0, &vRamBudget, &vRamCurrentUsage, &vRamAvailable, &vRamReserve);
+#else
+	Mac::GraphicsMemory(vRamBudget, vRamCurrentUsage);
+	vRamAvailable = vRamBudget > vRamCurrentUsage ? vRamBudget - vRamCurrentUsage : 0;
+#endif
+
 
 	auto toggle = [](const char* label, bool& value, std::function<void()> apply = {})
 	{

@@ -5,8 +5,10 @@
 #include "LSUUID.h"
 #include <algorithm>
 #include <format>
+#ifdef _WIN32
 #include <windows.h>
 #include <wincrypt.h>
+#endif
 #pragma comment(lib, "crypt32.lib")
 
 namespace Ember
@@ -345,7 +347,7 @@ namespace Ember
 				return {};
 			}
 			fs::path current;
-			for (auto& part : Native(p))
+			for (const auto& part : Native(p))
 			{
 				current /= part;
 				Safe(current);
@@ -411,11 +413,17 @@ namespace Ember
 	}
 	std::string Vault::ProjectRelative(const fs::path& absolute) const
 	{
+#ifdef _WIN32
 		auto prefix = root.parent_path().native();
 		if (!prefix.ends_with(L'\\')) prefix += L'\\';
 		const auto& path = absolute.native();
 		if (path.size() <= prefix.size() || _wcsnicmp(path.c_str(), prefix.c_str(), prefix.size())) return {};
 		return Utf8(path.substr(prefix.size()));
+#else
+		auto rel = absolute.lexically_relative(root.parent_path());
+		if (rel.empty() || *rel.begin() == ".." || rel == ".") return {};
+		return Utf8(rel);
+#endif
 	}
 	File& Vault::Attach(const fs::path& source)
 	{
@@ -489,6 +497,7 @@ namespace Ember
 		file.name = name;
 	}
 
+#ifdef _WIN32
 	std::string Base64(std::string_view bytes)
 	{
 		const DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
@@ -515,4 +524,5 @@ namespace Ember
 		if (!decode(reinterpret_cast<BYTE*>(data.data()))) throw std::runtime_error("Invalid encoded file.");
 		return data;
 	}
+#endif
 }

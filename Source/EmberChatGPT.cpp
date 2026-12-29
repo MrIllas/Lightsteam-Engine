@@ -7,6 +7,7 @@
 #include <ctime>
 #include <map>
 #include <stdexcept>
+#ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -18,6 +19,18 @@
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "shell32.lib")
 
+#else
+#include "Platform/macOS/Desktop.h"
+#include "EmberVault.h"
+#include <SDL3/SDL.h>
+#include <Security/Security.h>
+#include <CommonCrypto/CommonDigest.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#endif
 namespace Ember::ChatGPT
 {
 	namespace
@@ -32,7 +45,7 @@ namespace Ember::ChatGPT
 		constexpr auto tokenPath = "/api/accounts/oauth/token";
 		constexpr auto storeKey = L"Software\\Lightsteam\\Engine\\Ember";
 		constexpr auto storeName = L"ChatGPT";
-		constexpr auto storageError = "Cannot access the ChatGPT accounts protected by this Windows user.";
+		constexpr auto storageError = "Cannot access the ChatGPT accounts protected by the system credential store.";
 		constexpr auto signIn = "Continue with ChatGPT in Ember settings to sign in again.";
 		constexpr auto noPlan = "ChatGPT plan usage is disabled. Grant permission in Ember settings or select an API key profile.";
 		constexpr auto invalidToken = "Could not verify the OpenAI sign-in. Check your system clock and try again.";
@@ -50,8 +63,12 @@ namespace Ember::ChatGPT
 		std::string Random(size_t size = 32)
 		{
 			std::string value(size, '\0');
+#ifdef _WIN32
 			Require(BCryptGenRandom(nullptr, reinterpret_cast<PUCHAR>(value.data()), ULONG(size),
 				BCRYPT_USE_SYSTEM_PREFERRED_RNG) >= 0, "Cannot start secure sign-in.");
+#else
+			Require(SecRandomCopyBytes(kSecRandomDefault, size, value.data()) == errSecSuccess, "Cannot start secure sign-in.");
+#endif
 			return value;
 		}
 
@@ -74,6 +91,7 @@ namespace Ember::ChatGPT
 
 		// A rotating refresh token must only be consumed by one editor at a time.
 		// Never hold this lock while waiting for the user in the browser.
+#ifdef _WIN32
 		struct Lock
 		{
 			std::unique_ptr<void, decltype(&CloseHandle)> handle{
@@ -130,8 +148,61 @@ namespace Ember::ChatGPT
 				REG_BINARY, encrypted.pbData, encrypted.cbData) == ERROR_SUCCESS, storageError);
 		}
 
+#else
+		struct Lock
+		{
+			std::shared_ptr<void> handle;
+			explicit Lock(std::stop_token stop)
+			{
+				auto deadline = Clock::now() + 40s;
+				while (!(handle = Mac::TryLock("EmberChatGPT")))
+				{
+					CheckStop(stop);
+					Require(Clock::now() < deadline, "ChatGPT accounts are busy. Try again.");
+					std::this_thread::sleep_for(100ms);
+				}
+			}
+		};
+
+		constexpr char service[] = "Lightsteam.Ember.ChatGPT";
+		constexpr char accountName[] = "accounts";
+		Json Load()
+		{
+			UInt32 size = 0;
+			void* data = nullptr;
+			auto status = SecKeychainFindGenericPassword(nullptr, sizeof(service)-1, service,
+				sizeof(accountName)-1, accountName, &size, &data, nullptr);
+			if (status == errSecItemNotFound) return {{"accounts", Json::object()}};
+			Require(status == errSecSuccess, storageError);
+			auto bytes = static_cast<const char*>(data);
+			auto result = Json::parse(bytes, bytes + size, nullptr, false);
+			SecKeychainItemFreeContent(nullptr, data);
+			Require(result.contains("accounts") && result.at("accounts").is_object() && result.contains("host"), storageError);
+			return result;
+		}
+
+		void Save(const Json& data)
+		{
+			auto text = data.dump();
+			SecKeychainItemRef item{};
+			auto status = SecKeychainFindGenericPassword(nullptr, sizeof(service)-1, service,
+				sizeof(accountName)-1, accountName, nullptr, nullptr, &item);
+			if (status == errSecItemNotFound)
+				status = SecKeychainAddGenericPassword(nullptr, sizeof(service)-1, service,
+					sizeof(accountName)-1, accountName, text.size(), text.data(), nullptr);
+			else if (status == errSecSuccess)
+			{
+				status = SecKeychainItemModifyAttributesAndData(item, nullptr, text.size(), text.data());
+				CFRelease(item);
+			}
+			memset_s(text.data(), text.size(), 0, text.size());
+			Require(status == errSecSuccess, storageError);
+		}
+
+#endif
 		std::string Base64Url(std::string_view bytes)
 		{
+#ifdef _WIN32
 			DWORD size = 0;
 			auto data = reinterpret_cast<const BYTE*>(bytes.data());
 			constexpr DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
@@ -139,6 +210,9 @@ namespace Ember::ChatGPT
 			std::string result(size, '\0');
 			Require(CryptBinaryToStringA(data, DWORD(bytes.size()), flags, result.data(), &size) != FALSE, invalidToken);
 			result.resize(size);
+#else
+			auto result = Ember::Base64(bytes);
+#endif
 			while (result.ends_with('=')) result.pop_back();
 			std::ranges::replace(result, '+', '-');
 			std::ranges::replace(result, '/', '_');
@@ -152,20 +226,28 @@ namespace Ember::ChatGPT
 			std::ranges::replace(value, '-', '+');
 			std::ranges::replace(value, '_', '/');
 			while (value.size() % 4) value += '=';
+#ifdef _WIN32
 			DWORD size = DWORD(value.size());
 			std::string result(size, '\0');
 			Require(CryptStringToBinaryA(value.data(), DWORD(value.size()), CRYPT_STRING_BASE64,
 				reinterpret_cast<BYTE*>(result.data()), &size, nullptr, nullptr) != FALSE, invalidToken);
 			result.resize(size);
+#else
+			auto result = Ember::Unbase64(value);
+#endif
 			return result;
 		}
 
 		std::string Sha256(std::string_view value)
 		{
 			std::string digest(32, '\0');
+#ifdef _WIN32
 			Require(BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0,
 				reinterpret_cast<PUCHAR>(const_cast<char*>(value.data())), ULONG(value.size()),
 				reinterpret_cast<PUCHAR>(digest.data()), ULONG(digest.size())) >= 0, invalidToken);
+#else
+			CC_SHA256(value.data(), static_cast<CC_LONG>(value.size()), reinterpret_cast<unsigned char*>(digest.data()));
+#endif
 			return digest;
 		}
 
@@ -174,6 +256,7 @@ namespace Ember::ChatGPT
 			auto exponent = Decode(jwk.at("e"));
 			auto modulus = Decode(jwk.at("n"));
 			Require(modulus.size() >= 256 && modulus.size() <= 1024 && signature.size() == modulus.size(), invalidToken);
+#ifdef _WIN32
 			BCRYPT_RSAKEY_BLOB header{BCRYPT_RSAPUBLIC_MAGIC, ULONG(modulus.size() * 8),
 				ULONG(exponent.size()), ULONG(modulus.size()), 0, 0};
 			std::string blob(reinterpret_cast<const char*>(&header), sizeof(header));
@@ -187,6 +270,36 @@ namespace Ember::ChatGPT
 			BCRYPT_PKCS1_PADDING_INFO padding{BCRYPT_SHA256_ALGORITHM};
 			Require(BCryptVerifySignature(key, &padding, reinterpret_cast<PUCHAR>(digest.data()), ULONG(digest.size()),
 				reinterpret_cast<PUCHAR>(signature.data()), ULONG(signature.size()), BCRYPT_PAD_PKCS1) >= 0, invalidToken);
+#else
+			// SecKey expects a PKCS#1 public key. JWK components are unsigned big-endian integers.
+			auto der = [](char tag, std::string bytes) {
+				if (tag == 2 && !bytes.empty() && (bytes[0] & 0x80)) bytes.insert(0, 1, '\0');
+				std::string result(1, tag);
+				if (bytes.size() > 255) { result += char(0x82); result += char(bytes.size() >> 8); }
+				else if (bytes.size() >= 128) result += char(0x81);
+				result += char(bytes.size());
+				return result + bytes;
+			};
+			Require(!exponent.empty() && exponent.size() <= modulus.size(), invalidToken);
+			auto keyBytes = der(0x30, der(2, modulus) + der(2, exponent));
+			auto data = [](std::string_view bytes) {
+				return CFDataCreate(nullptr, reinterpret_cast<const UInt8*>(bytes.data()), bytes.size());
+			};
+			const void* keys[] = { kSecAttrKeyType, kSecAttrKeyClass };
+			const void* values[] = { kSecAttrKeyTypeRSA, kSecAttrKeyClassPublic };
+			auto attributes = CFDictionaryCreate(nullptr, keys, values, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+			auto blob = data(keyBytes);
+			auto key = SecKeyCreateWithData(blob, attributes, nullptr);
+			CFRelease(blob);
+			CFRelease(attributes);
+			Require(key != nullptr, invalidToken);
+			auto payload = data(message), sig = data(signature);
+			bool ok = SecKeyVerifySignature(key, kSecKeyAlgorithmRSASignatureMessagePKCS1v15SHA256, payload, sig, nullptr);
+			CFRelease(key);
+			CFRelease(payload);
+			CFRelease(sig);
+			Require(ok, invalidToken);
+#endif
 		}
 
 		Json VerifyIdentity(const std::string& token, const std::string& client, const std::string& nonce,
@@ -285,6 +398,7 @@ namespace Ember::ChatGPT
 			return fields;
 		}
 
+#ifdef _WIN32
 		struct Winsock
 		{
 			Winsock()
@@ -297,6 +411,14 @@ namespace Ember::ChatGPT
 				WSACleanup();
 			}
 		};
+#else
+		using SOCKET = int;
+		constexpr int INVALID_SOCKET = -1;
+		constexpr int SD_SEND = SHUT_WR;
+		using WSAPOLLFD = pollfd;
+		constexpr auto WSAPoll = poll;
+		constexpr auto closesocket = close;
+#endif
 		struct Socket
 		{
 			SOCKET value;
@@ -319,16 +441,26 @@ namespace Ember::ChatGPT
 
 		Fields Authorize(Fields params, std::string& redirect, std::stop_token stop)
 		{
+#ifdef _WIN32
 			Winsock network;
+#endif
 			Socket listener{socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)};
 			sockaddr_in address{};
 			address.sin_family = AF_INET;
 			address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+#ifdef _WIN32
 			int length = sizeof(address);
 			auto* local = reinterpret_cast<sockaddr*>(&address);
 			BOOL exclusive = TRUE;
 			Require(listener.value != INVALID_SOCKET && setsockopt(listener.value, SOL_SOCKET, SO_EXCLUSIVEADDRUSE,
 				reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) == 0 &&
+#else
+			socklen_t length = sizeof(address);
+			auto* local = reinterpret_cast<sockaddr*>(&address);
+			int noSignal = 1;
+			Require(listener.value != INVALID_SOCKET && setsockopt(listener.value, SOL_SOCKET, SO_NOSIGPIPE,
+				&noSignal, sizeof(noSignal)) == 0 &&
+#endif
 				bind(listener.value, local, length) == 0 && getsockname(listener.value, local, &length) == 0 &&
 				listen(listener.value, 8) == 0, "Cannot listen for ChatGPT on 127.0.0.1.");
 			const auto port = ntohs(address.sin_port);
@@ -337,8 +469,12 @@ namespace Ember::ChatGPT
 			const auto url = std::string(issuer) + "/api/accounts/authorize?" + Form(params);
 			const std::wstring wide(url.begin(), url.end());
 			CheckStop(stop);
+#ifdef _WIN32
 			Require(reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr,
 				SW_SHOWNORMAL)) > 32, "Could not open your default browser for ChatGPT.");
+#else
+			Require(SDL_OpenURL(url.c_str()), "Could not open your default browser for ChatGPT.");
+#endif
 			const auto deadline = Clock::now() + 5min;
 			while (listener.Ready(deadline, stop))
 			{

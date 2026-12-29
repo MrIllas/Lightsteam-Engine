@@ -9,6 +9,7 @@
 #include "GameBuilder.h"
 #include "ProjectLauncher.h"
 #include "ProjectCatalog.h"
+#include "ProjectCreation.h"
 #include "Shader.h"
 #include "ShaderCompiler.h"
 #include "MemLeaks.h"
@@ -44,17 +45,29 @@ static int RunEngine(int argc, char** argv)
 		return GameBuilder::CommandLine();
 	}
 
+	const bool smoke = argc == 3 && !strcmp(argv[1], "--smoke-test");
+	int smokeFrames = 0;
 	std::unique_ptr<Ember::TrialHost> trial; // Practice run in a hidden editor.
 	if (argc == 3 && !strcmp(argv[1], "--ember-trial"))
 	{
+#ifdef _WIN32
 		SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
+#endif
 		trial = std::make_unique<Ember::TrialHost>(Projects::FromUtf8(argv[2]));
 		NativeWindowProperties::Instance()->flags |= SDL_WINDOW_HIDDEN;
 		std::filesystem::current_path(trial->Project());
 	}
 	else
 	{
-		const auto project = Projects::LaunchEditor();
+		if (smoke)
+		{
+			// Exercise the launcher and renderer against a newly created, empty test folder.
+			auto root = Projects::Create(std::filesystem::absolute(Projects::FromUtf8(argv[2])), "Smoke");
+			Projects::LaunchEditor(3);
+			Projects::PrepareEditor(root);
+			std::filesystem::current_path(root);
+		}
+		const auto project = smoke ? std::string("Smoke") : Projects::LaunchEditor();
 		if (project.empty())
 		{
 			return EXIT_SUCCESS;
@@ -74,6 +87,7 @@ static int RunEngine(int argc, char** argv)
 	{
 		switch (state)
 		{
+			case MAIN_EXIT: break;
 			case MAIN_CREATION:
 
 				LOG(LOG_TYPE::ENGINE, "-------------- Application Creation --------------");
@@ -109,6 +123,11 @@ static int RunEngine(int argc, char** argv)
 			case MAIN_UPDATE:
 			{
 				int updateReturn = app->Update();
+				if (smoke && ++smokeFrames == 5)
+				{
+					app->canQuit = nullptr;
+					app->StopEngine();
+				}
 				if (trial && !trial->Update(*app))
 				{
 					app->canQuit = nullptr;
@@ -153,6 +172,7 @@ static int RunEngine(int argc, char** argv)
 
 	LOG(LOG_TYPE::ENGINE, "\nBye :)\n");
 
+	if (smoke && (smokeFrames < 5 || Graphics::ValidationErrors())) return EXIT_FAILURE;
 	return mainReturn;
 }
 

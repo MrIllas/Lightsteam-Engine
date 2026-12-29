@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EmberBrowser.h"
 #include "EmberAnimation.h"
@@ -10,8 +13,10 @@
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <SDL3/SDL.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#endif
 #include <algorithm>
 #include <numeric>
 #include <utility>
@@ -184,7 +189,7 @@ namespace Ember
 		{
 			ProcessPicker();
 			if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
-				ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && !IsClipboardFormatAvailable(CF_UNICODETEXT))
+				ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_V, false) && !SDL_HasClipboardText())
 			{
 				auto pic = Clipboard();
 				if (pic.width) Reuse(vault.Store("Clipboard.png", pic.Png(), false).id);
@@ -198,7 +203,9 @@ namespace Ember
 		{
 			ShowError(e.what());
 		}
+#ifdef _WIN32
 		if (media.window && !IsWindow((HWND)media.window)) media.Stop();
+#endif
 	}
 
 	void Browser::Finish()
@@ -672,7 +679,11 @@ namespace Ember
 		ImGui::SameLine();
 		if (ImGui::SmallButton("Open in Explorer"))
 		{
+#ifdef _WIN32
 			ShellExecuteW(nullptr, L"open", vault.root.c_str(), nullptr, nullptr, SW_SHOW);
+#else
+			Mac::Open(vault.root);
+#endif
 		}
 		if (!problem.empty() || !vault.error.empty())
 		{

@@ -616,6 +616,7 @@ void WindowAIChat::Start()
 	// Keep the editor's default font at index zero. These fonts are scoped to the chat.
 	auto* atlas = ImGui::GetIO().Fonts;
 	if (atlas->Fonts.empty()) atlas->AddFontDefault();
+#ifdef _WIN32
 	wchar_t windows[MAX_PATH]{};
 	if (!GetWindowsDirectoryW(windows, MAX_PATH)) return;
 	auto load = [&](const char* name)
@@ -627,6 +628,12 @@ void WindowAIChat::Start()
 	};
 	chatFont = load("segoeui.ttf");
 	transcript.codeFont = load("consola.ttf");
+#else
+	ImFontConfig config;
+	config.Flags |= ImFontFlags_NoLoadError;
+	chatFont = atlas->AddFontFromFileTTF("/System/Library/Fonts/Supplemental/Arial.ttf", 16, &config);
+	transcript.codeFont = atlas->AddFontFromFileTTF("/System/Library/Fonts/Menlo.ttc", 16, &config);
+#endif
 }
 
 void WindowAIChat::DrawOptions()

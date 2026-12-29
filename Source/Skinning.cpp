@@ -4,7 +4,7 @@
 #include "Tools/MathGeoLibUtilities.h"
 #include "ResourceMesh.h"
 #include "GameObject.h"
-#include <execution>
+#include "Parallel.h"
 #include <exception>
 
 namespace
@@ -280,7 +280,7 @@ void ComponentMeshRenderer::PreparePoses(std::span<ComponentMeshRenderer* const>
 		else mesh->UpdateSkin(*previous);
 	}
 	if (work.empty()) return;
-	std::for_each(std::execution::par, work.begin(), work.end(), [](Work& task)
+	ParallelForEach(work.begin(), work.end(), [](Work& task)
 	{
 		try
 		{

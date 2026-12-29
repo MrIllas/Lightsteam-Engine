@@ -9,7 +9,7 @@
 #include "Globals.h"
 #include "Physics.h"
 #include <algorithm>
-#include <execution>
+#include "Parallel.h"
 #include <chrono>
 
 ComponentAnimator::ComponentAnimator(GameObject* owner, std::string id) : Component(owner, std::move(id))
@@ -538,7 +538,7 @@ void ComponentAnimator::Step(GameObject* root)
 			errors[&animator - animators.data()] = std::current_exception();
 		}
 	};
-	if (animators.size() >= 16) std::for_each(std::execution::par, animators.begin(), animators.end(), animate);
+	if (animators.size() >= 16) ParallelForEach(animators.begin(), animators.end(), animate);
 	else std::for_each(animators.begin(), animators.end(), animate);
 	for (auto& error : errors)
 	{

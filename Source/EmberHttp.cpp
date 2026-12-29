@@ -7,8 +7,16 @@
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#ifdef _WIN32
 #include <windows.h>
 #include <winhttp.h>
+#else
+#include <curl/curl.h>
+using INTERNET_PORT = uint16_t;
+using DWORD = unsigned;
+constexpr INTERNET_PORT INTERNET_DEFAULT_HTTP_PORT = 80, INTERNET_DEFAULT_HTTPS_PORT = 443;
+constexpr unsigned WINHTTP_ACCESS_TYPE_NO_PROXY = 0, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY = 1;
+#endif
 #pragma comment(lib, "winhttp.lib")
 
 namespace Ember
@@ -70,6 +78,7 @@ namespace Ember
 			return {};
 		}
 
+#ifdef _WIN32
 		[[noreturn]] void NetworkError(DWORD error)
 		{
 			switch (error)
@@ -82,6 +91,7 @@ namespace Ember
 			}
 		}
 
+#endif
 		const char* StatusReason(unsigned status)
 		{
 			const char* reason = "Check the server status and request settings.";
@@ -95,6 +105,7 @@ namespace Ember
 			return reason;
 		}
 
+#ifdef _WIN32
 		auto MakeHandle(HINTERNET value)
 		{
 			if (!value) NetworkError(GetLastError());
@@ -169,6 +180,7 @@ namespace Ember
 			}
 		};
 
+#endif
 		void SendRequest(const Origin& origin, DWORD proxy, int timeout, std::wstring headers, const std::string& path,
 			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume,
 			const std::function<void()>& onSent = {});
@@ -247,6 +259,7 @@ namespace Ember
 			const std::string& body, std::stop_token stop, unsigned& status, const std::function<void(std::string_view)>& consume,
 			const std::function<void()>& onSent)
 		{
+#ifdef _WIN32
 			auto deadline = noDeadline;
 			if (timeout > 0) deadline = Clock::now() + std::chrono::seconds(timeout);
 			auto session = MakeHandle(WinHttpOpen(L"Lightsteam/Ember", proxy, nullptr, nullptr, WINHTTP_FLAG_ASYNC));
@@ -342,6 +355,92 @@ namespace Ember
 				if (total > maxBytes) throw std::runtime_error("Response exceeds 32 MiB.");
 				consume(bytes);
 			}
+#else
+			struct Transfer
+			{
+				CURL* curl;
+				std::stop_token stop;
+				const std::function<void(std::string_view)>& consume;
+				std::exception_ptr error;
+				size_t total = 0;
+				std::string details;
+				static size_t Write(char* data, size_t size, size_t count, void* context) noexcept
+				{
+					auto& self = *static_cast<Transfer*>(context);
+					try
+					{
+						const auto bytes = size * count;
+						if ((self.total += bytes) > maxBytes) throw std::runtime_error("Response exceeds 32 MiB.");
+						long code = 0;
+						curl_easy_getinfo(self.curl, CURLINFO_RESPONSE_CODE, &code);
+						if (code >= 200 && code < 300) self.consume({data, bytes});
+						else if (self.details.size() < 65536) self.details.append(data, bytes);
+						return bytes;
+					}
+					catch (...) { self.error = std::current_exception(); return 0; }
+				}
+				static int Cancel(void* context, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+				{
+					return static_cast<Transfer*>(context)->stop.stop_requested();
+				}
+			};
+			static const auto initialized = curl_global_init(CURL_GLOBAL_DEFAULT);
+			if (initialized != CURLE_OK) throw std::runtime_error("Cannot initialize HTTP");
+			std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> handle(curl_easy_init(), curl_easy_cleanup);
+			auto curl = handle.get();
+			if (!curl) throw std::runtime_error("Cannot initialize HTTP");
+			const auto url = std::string(origin.secure ? "https://" : "http://") +
+				std::string(origin.host.begin(), origin.host.end()) + ":" + std::to_string(origin.port) + path;
+			Transfer transfer{curl, stop, consume};
+			std::unique_ptr<curl_slist, decltype(&curl_slist_free_all)> list(nullptr, curl_slist_free_all);
+			while (!headers.empty())
+			{
+				auto end = headers.find(L"\r\n");
+				if (end == headers.npos) throw std::runtime_error("Invalid header");
+				std::string field(headers.begin(), headers.begin() + end);
+				auto next = curl_slist_append(list.get(), field.c_str());
+				if (!next) throw std::bad_alloc();
+				list.release();
+				list.reset(next);
+				headers.erase(0, end + 2);
+			}
+			curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+			curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list.get());
+			curl_easy_setopt(curl, CURLOPT_TIMEOUT, long(timeout));
+			curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 0L);
+			if (!proxy) curl_easy_setopt(curl, CURLOPT_PROXY, "");
+			if (!body.empty())
+			{
+				curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.data());
+				curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, long(body.size()));
+			}
+			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, Transfer::Write);
+			curl_easy_setopt(curl, CURLOPT_WRITEDATA, &transfer);
+			curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, Transfer::Cancel);
+			curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &transfer);
+			if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
+			if (onSent) onSent();
+			auto result = curl_easy_perform(curl);
+			long code = 0;
+			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+			status = unsigned(code);
+			if (transfer.error) std::rethrow_exception(transfer.error);
+			if (stop.stop_requested()) throw std::runtime_error("Request cancelled.");
+			if (result == CURLE_OPERATION_TIMEDOUT) throw std::runtime_error(requestTimeout);
+			if (result != CURLE_OK) throw std::runtime_error(curl_easy_strerror(result));
+			if (status < 200 || status >= 300)
+			{
+				if (origin.host == L"auth.openai.com") throw std::runtime_error(StatusReason(status));
+				const auto data = nlohmann::json::parse(transfer.details, nullptr, false);
+				auto reason = ProviderError(data, StatusReason(status));
+				if ((status == 400 || status == 422) && EffortRejected(data)) throw RejectedEffort(reason);
+				if (status == 403 && path == goUsagePath && data.contains("error") &&
+					data.at("error").value("type", "") == "EntitlementError") throw GoEntitlementError(reason);
+				throw std::runtime_error(reason);
+			}
+#endif
 		}
 	}
 }

@@ -7,7 +7,11 @@
 #include "ProjectCatalog.h"
 #include "ProjectCreation.h"
 #include "SceneFormat.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "Platform/macOS/Child.h"
+#endif
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -21,6 +25,7 @@ namespace Ember
 		constexpr auto closeTimeout = 10s; // For a stopped editor to remove its sandbox.
 		constexpr auto startupAllowance = 5min; // Added to the request's own time limit.
 
+#ifdef _WIN32
 		struct Handle
 		{
 			HANDLE value = nullptr;
@@ -30,12 +35,14 @@ namespace Ember
 			}
 		};
 
+#endif
 		void Remove(const fs::path& folder)
 		{
 			std::error_code ignored;
 			fs::remove_all(folder, ignored);
 		}
 
+#ifdef _WIN32
 		fs::path Executable()
 		{
 			std::wstring path(32768, L'\0');
@@ -99,6 +106,21 @@ namespace Ember
 			Handle job, process;
 		};
 
+#else
+		class Process : public Mac::Child
+		{
+		public:
+			explicit Process(const fs::path& folder)
+			{
+				auto exe = (GameFiles::Binaries() / "LightsteamEngine").string();
+				auto base = folder.string();
+				char mode[] = "--ember-trial";
+				char* argv[] = {exe.data(), mode, base.data(), nullptr};
+				Start(folder, argv, *_NSGetEnviron());
+			}
+		};
+
+#endif
 		void CopyFolder(const fs::path& source, const fs::path& target)
 		{
 			if (fs::is_directory(source)) fs::copy(source, target, fs::copy_options::recursive);

@@ -1,0 +1,15 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Lightsteam Editor (macOS)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/.mac-build/build/bin/LightsteamEngine",
+      "cwd": "${workspaceFolder}/.mac-build/build/bin",
+      "MIMode": "lldb",
+      "externalConsole": false,
+      "preLaunchTask": "Lightsteam: Build"
+    }
+  ]
+}

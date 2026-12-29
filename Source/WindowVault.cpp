@@ -1,3 +1,7 @@
+#include <cfloat>
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowVault.h"
@@ -13,8 +17,10 @@
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <SDL3/SDL.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
+#endif
 #include <algorithm>
 #include <fstream>
 
@@ -271,7 +277,11 @@ void WindowVault::DrawOptions()
 	}
 	if (ImGui::MenuItem("Rename tag across Vault")) dialog = "Rename tag";
 	if (ImGui::MenuItem("Open in Explorer") && !catalog.root.empty())
+#ifdef _WIN32
 		ShellExecuteW(nullptr, L"open", catalog.root.c_str(), nullptr, nullptr, SW_SHOW);
+#else
+		Mac::Open(catalog.root);
+#endif
 }
 
 void WindowVault::Toolbar()
@@ -464,7 +474,11 @@ void WindowVault::FolderNode(const std::string& path, int depth)
 	{
 		if (ImGui::MenuItem("Open in Explorer"))
 		{
+#ifdef _WIN32
 			try { ShellExecuteW(nullptr, L"open", catalog.Path(path).c_str(), nullptr, nullptr, SW_SHOW); }
+#else
+			try { Mac::Open(catalog.Path(path)); }
+#endif
 			catch (const std::exception& e) { message = e.what(); }
 		}
 		if (library && ImGui::MenuItem("Import folder"))

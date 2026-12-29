@@ -93,7 +93,7 @@ These settings apply to every [Canvas](Game-UI.md) of the game.
 - **Additional resources** includes assets that only scripts find by ID or name.
 - **Output folder** must be outside `Assets`, `Packages`, `Project` and Ember's Vault.
 
-See [Building a Windows game](../Building/Export.md) for every option.
+See [Building a game](../Building/Export.md) for every option.
 
 ## Ember
 

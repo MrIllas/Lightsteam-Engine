@@ -50,7 +50,7 @@ void ComponentTexture::UpdateGUI()
 	if (this->texture.id == 0 && !isCheckers) txt += "No texture loaded, using debug texture";
 	else if (!isCheckers) txt += this->texture.path;
 	else txt += checkersTexture.path;
-	ImGui::Text(txt.c_str());
+	ImGui::TextUnformatted(txt.c_str());
 
 	TextureDrop();
 
@@ -68,13 +68,13 @@ void ComponentTexture::UpdateGUI()
 		txt += " x ";
 		txt += std::to_string(texture.h);
 	}
-	ImGui::Text(txt.c_str());
+	ImGui::TextUnformatted(txt.c_str());
 
 	// Texture ID
 	txt = "Texture ID: ";
 	if (isCheckers || (this->texture.w == 0 && this->texture.h)) txt += std::to_string(checkersTexture.id);
 	else txt += std::to_string(texture.id);
-	ImGui::Text(txt.c_str());
+	ImGui::TextUnformatted(txt.c_str());
 }
 
 void ComponentTexture::TextureDrop()

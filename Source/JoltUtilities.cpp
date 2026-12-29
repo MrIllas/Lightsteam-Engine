@@ -23,7 +23,11 @@ namespace
 	bool ReportAssert(const char* expression, const char* message, const char* file, JPH::uint line)
 	{
 		LOG(LOG_TYPE::ERRO, "Physics assert: %s %s (%s:%u)", expression, message ? message : "", file, line);
+#ifdef _WIN32
 		return IsDebuggerPresent() != FALSE;
+#else
+		return false; // Log assertions without triggering a trap outside the debugger.
+#endif
 	}
 #endif
 }

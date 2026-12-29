@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "ComponentColliders.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"

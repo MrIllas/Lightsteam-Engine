@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "AudioEditor.h"
 #include "WindowProjectSettings.h"
 #include "Authoring.h"
@@ -12,7 +15,9 @@
 #include "misc/cpp/imgui_stdlib.h"
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>
+#ifdef _WIN32
 #include <shellapi.h>
+#endif
 #include <string_view>
 #include "ProjectHistory.h"
 
@@ -168,7 +173,7 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 					  },
 						"physics acceleration metres"},
 						{"Layer collisions", [this] { DrawCollisionMatrix(); }, "physics collision matrix ignore", true}}},
-		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup}, {"Display", {{"Resolution", [this]
+		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Finder Windows macOS Vulkan", true}}, buildGroup}, {"Display", {{"Resolution", [this]
 																																																																																																																																																	{
 																																																																																																																																																		auto& game = settings.game;
 																																																																																																																																																		int size[] = {game.width, game.height};
@@ -361,7 +366,11 @@ void WindowProjectSettings::Choose(const std::string& action)
 	else if (action == "Application icon")
 	{
 		config.path = ".";
+#ifdef __APPLE__
+		filter = ".icns,.png,.ico";
+#else
 		filter = ".ico";
+#endif
 	}
 	else if (action == "Save Scene As") config.flags = ImGuiFileDialogFlags_ConfirmOverwrite;
 	else config.flags = ImGuiFileDialogFlags_ReadOnlyFileNameField;
@@ -600,16 +609,26 @@ void WindowProjectSettings::DrawCollisionMatrix()
 
 void WindowProjectSettings::DrawBuild()
 {
+#ifdef __APPLE__
+	constexpr auto reveal = "Show in Finder";
+	ImGui::SeparatorText("macOS / Vulkan (MoltenVK)");
+#else
+	constexpr auto reveal = "Show in Explorer";
 	ImGui::SeparatorText("Windows x64 / Vulkan");
+#endif
 	if (ImGui::Button("Build")) Build(false);
 	SameLineIfFits("Build and Run");
 	if (ImGui::Button("Build and Run")) Build(true);
 	if (!lastBuild.empty())
 	{
-		SameLineIfFits("Show in Explorer");
-		if (ImGui::Button("Show in Explorer"))
+		SameLineIfFits(reveal);
+		if (ImGui::Button(reveal))
 		{
+#ifdef _WIN32
 			ShellExecuteW(nullptr, L"open", lastBuild.parent_path().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+			Mac::Open(lastBuild.parent_path());
+#endif
 		}
 	}
 }

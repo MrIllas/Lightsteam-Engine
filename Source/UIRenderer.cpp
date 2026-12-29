@@ -1,3 +1,6 @@
+#ifdef __APPLE__
+#include <CoreText/CoreText.h>
+#endif
 #include "UIRenderer.h"
 #include "UIStyle.h"
 #include "ModuleResources.h"
@@ -17,7 +20,9 @@
 #include <chrono>
 #include <numbers>
 #include <sstream>
+#ifdef _WIN32
 #include <usp10.h>
+#endif
 #pragma comment(lib, "Usp10.lib")
 
 namespace UI
@@ -911,6 +916,7 @@ namespace UI
 		auto multibyte = std::find_if(text.begin(), text.end(), [](unsigned char c) { return c >= 0xd6; });
 		if (multibyte == text.end())
 			return {};
+#ifdef _WIN32
 		std::wstring wide(text.size(), L'\0');
 		int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), int(text.size()), wide.data(), int(wide.size()));
 		if (!length)
@@ -957,6 +963,34 @@ namespace UI
 			result += "<run=" + std::string(tag) + ">" + bytes + "</run>";
 		}
 		return result;
+#else
+		auto str = CFStringCreateWithBytes(nullptr, reinterpret_cast<const UInt8*>(text.data()), text.size(), kCFStringEncodingUTF8, false);
+		if (!str) return {};
+		auto attributed = CFAttributedStringCreate(nullptr, str, nullptr);
+		auto line = CTLineCreateWithAttributedString(attributed);
+		auto runs = CTLineGetGlyphRuns(line);
+		std::string result;
+		bool rtl = false;
+		for (CFIndex i = 0; i < CFArrayGetCount(runs); ++i)
+		{
+			auto run = static_cast<CTRunRef>(CFArrayGetValueAtIndex(runs, i));
+			auto range = CTRunGetStringRange(run);
+			if (!range.length) continue;
+			bool right = CTRunGetStatus(run) & kCTRunStatusRightToLeft;
+			rtl |= right;
+			auto ch = CFStringGetCharacterAtIndex(str, range.location);
+			std::string bytes(range.length * 4, '\0');
+			CFIndex count = 0;
+			CFStringGetBytes(str, range, kCFStringEncodingUTF8, 0, false, reinterpret_cast<UInt8*>(bytes.data()), bytes.size(), &count);
+			bytes.resize(count);
+			auto tag = right ? (ch >= 0x590 && ch < 0x600 ? "Hebr" : "Arab") : "Latn";
+			result += "<run=" + std::string(tag) + ">" + bytes + "</run>";
+		}
+		CFRelease(line);
+		CFRelease(attributed);
+		CFRelease(str);
+		return rtl ? result : std::string{};
+#endif
 	}
 	void Renderer::DrawTextRuns(const Element& e, Json p)
 	{

@@ -1,3 +1,9 @@
+#ifdef __APPLE__
+#include <Security/Security.h>
+#endif
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #include "ModuleAI.h"
 #include "EmberCredentials.h"
 #include "EmberHttp.h"
@@ -5,7 +11,12 @@
 #include "GameConfig.h"
 #include "LSUUID.h"
 #include <SDL3/SDL.h>
+#ifdef _WIN32
 #include <wincred.h>
+#else
+
+constexpr size_t CRED_MAX_CREDENTIAL_BLOB_SIZE = 2560;
+#endif
 #include <algorithm>
 #include <cmath>
 
@@ -55,6 +66,7 @@ namespace
 	// A user can have editors for different projects open at once.
 	struct PreferenceLock
 	{
+#ifdef _WIN32
 		HANDLE handle = CreateMutexW(nullptr, FALSE, L"Local\\LightsteamEmberPreferences");
 		PreferenceLock()
 		{
@@ -70,6 +82,9 @@ namespace
 			ReleaseMutex(handle);
 			CloseHandle(handle);
 		}
+#else
+		Mac::Lock lock{"Preferences"};
+#endif
 	};
 
 	std::wstring Target(const Profile& profile)
@@ -80,6 +95,7 @@ namespace
 		return {id.begin(), id.end()};
 	}
 
+#ifdef _WIN32
 	bool WriteKey(const Profile& profile, const std::string& value)
 	{
 		auto name = Target(profile);
@@ -102,7 +118,7 @@ namespace
 		if (!CredReadW(Target(profile).c_str(), CRED_TYPE_GENERIC, 0, &item))
 		{
 			if (GetLastError() == ERROR_NOT_FOUND) return false;
-			throw std::runtime_error("Cannot access Windows Credential Manager.");
+			throw std::runtime_error("Cannot access the system credential store.");
 		}
 		secret.value.assign(reinterpret_cast<const char*>(item->CredentialBlob), item->CredentialBlobSize);
 		SecureZeroMemory(item->CredentialBlob, item->CredentialBlobSize);
@@ -110,6 +126,45 @@ namespace
 		return true;
 	}
 
+#else
+	constexpr char service[] = "Lightsteam.Ember";
+	std::string Account(const Profile& profile)
+	{
+		auto id = Target(profile);
+		return {id.begin(), id.end()};
+	}
+
+	bool WriteKey(const Profile& profile, const std::string& value)
+	{
+		auto account = Account(profile);
+		SecKeychainItemRef item{};
+		auto status = SecKeychainFindGenericPassword(nullptr, sizeof(service)-1, service,
+			account.size(), account.data(), nullptr, nullptr, &item);
+		if (status == errSecItemNotFound)
+			return value.empty() || SecKeychainAddGenericPassword(nullptr, sizeof(service)-1, service,
+				account.size(), account.data(), value.size(), value.data(), nullptr) == errSecSuccess;
+		if (status != errSecSuccess) return false;
+		status = value.empty() ? SecKeychainItemDelete(item) :
+			SecKeychainItemModifyAttributesAndData(item, nullptr, value.size(), value.data());
+		CFRelease(item);
+		return status == errSecSuccess;
+	}
+
+	bool ReadKey(const Profile& profile, Secret& secret)
+	{
+		auto account = Account(profile);
+		UInt32 length{};
+		void* bytes{};
+		auto status = SecKeychainFindGenericPassword(nullptr, sizeof(service)-1, service,
+			account.size(), account.data(), &length, &bytes, nullptr);
+		if (status == errSecItemNotFound) return false;
+		if (status != errSecSuccess) throw std::runtime_error("Cannot access macOS Keychain.");
+		secret.value.assign(static_cast<const char*>(bytes), length);
+		SecKeychainItemFreeContent(nullptr, bytes);
+		return true;
+	}
+
+#endif
 	constexpr auto harnessFile = "ember-harness.json";
 
 	std::string HarnessKey(const Profile& profile)
@@ -173,7 +228,11 @@ namespace Ember
 
 Secret::~Secret()
 {
+#ifdef _WIN32
 	SecureZeroMemory(value.data(), value.size());
+#else
+	memset_s(value.data(), value.size(), 0, value.size());
+#endif
 }
 
 void Secret::Read(const Profile& profile)
@@ -384,11 +443,11 @@ try
 	const bool removing = old && old->hasKey && (clearKey || !changed->hasKey || _wcsicmp(Target(*old).c_str(), Target(*changed).c_str()) != 0);
 	Secret previous;
 	if (old && old->hasKey && (replacing || removing)) ReadKey(*old, previous);
-	if (replacing && !WriteKey(*changed, newKey)) return "Cannot save the key in Windows Credential Manager.";
+	if (replacing && !WriteKey(*changed, newKey)) return "Cannot save the key in the system credential store.";
 	if (removing && !WriteKey(*old, {}))
 	{
 		if (replacing) WriteKey(*changed, {});
-		return "Cannot remove the key from Windows Credential Manager.";
+		return "Cannot remove the key from the system credential store.";
 	}
 	try
 	{
@@ -409,7 +468,7 @@ try
 }
 catch (const std::exception&)
 {
-	return "Could not save Ember preferences. Check file access and Windows Credential Manager.";
+	return "Could not save Ember preferences. Check file access and the system credential store.";
 }
 
 std::string ModuleAI::SetImages(ImageOptions options)

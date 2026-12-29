@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "MeshQueries.h"
 #include "ComponentColliders.h"
 #include "ComponentMeshRenderer.h"

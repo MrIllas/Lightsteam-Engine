@@ -1,13 +1,13 @@
-# Building a Windows game
+# Building a game
 
-To publish or share your game, export it. An export is a folder with your game that runs on any Windows x64 computer with a Vulkan 1.3 graphics driver. Players need neither Lightsteam nor .NET.
+To publish or share your game, export it on the target platform. Windows exports a folder with an x64 executable and its libraries. macOS exports an app for the Mac architecture used to build the editor. Each export includes the runtime for your scripts. Players do not need to install Lightsteam or .NET.
 
 ## Export
 
 1. Save your scenes, scripts, shaders and materials. The export uses the saved files.
 2. Open **File > Build Settings** (**Ctrl+Shift+B**) and check **Scenes in build**. The first ticked scene starts the game.
 3. Set the name and icon under **Player** and the window under **Display**.
-4. Choose **Build**, or **Build and Run** (**Ctrl+B**) to start the game afterwards. **Show in Explorer** opens the result.
+4. Choose **Build**, or **Build and Run** (**Ctrl+B**) to start the game afterwards. Open the output folder with **Show in Explorer** on Windows or **Show in Finder** on macOS.
 
 If the open scene has unsaved changes and is enabled in **Scenes in build**, the editor
 opens the **Unsaved scene** dialog. **Save** writes the scene and continues the build.
@@ -16,7 +16,9 @@ built nor launched. Scenes outside the build list and unchecked scenes skip this
 
 The default output folder is `Builds` in the project. A new build never replaces an old one: it goes to `My Game-2`, `My Game-3` and so on.
 
-**Share the whole folder.** The executable alone cannot load the game data.
+On Windows, share the whole folder. The executable alone cannot load the game data.
+
+On macOS, open the **.app** in Finder to test it. Keep the bundle intact. Signing and notarization for distribution are separate from the editor build.
 
 ## What the editor checks
 
@@ -41,12 +43,12 @@ If a script finds an asset by ID or name, nothing refers to it. Add it to **Addi
 | --- | --- |
 | Product name | Names the folder, the executable and the window. Use a valid Windows filename of up to 120 characters. |
 | Company, Version | Stored with the game. Scripts can read the version with [Application.Version](../API/Application.md#version). |
-| Application icon | An `.ico` file for the executable. |
+| Application icon | Use an `.ico` file on Windows. The Mac editor accepts `.icns`, `.png` and `.ico` files. |
 | Resolution | Initial size of the window. |
 | Window mode | **Windowed** can be resized. **Borderless** has no frame. **Fullscreen** uses the resolution of the desktop. |
 | VSync | Matches the frame rate to the display. |
 | Development build | Shows the scene name and frame time in the title and includes script debug symbols. |
-| Include debug symbols | Adds the debug symbols of the player and your scripts. |
+| Include debug symbols | Includes script symbols and, on Windows, the player PDB. |
 | Compress game data | Stores the data in one `Resources.pak` file. Turn it off if the data is larger than 4 GiB or has more than 65,534 files. |
 | Additional resources | Assets to include even when nothing refers to them. |
 
@@ -61,7 +63,11 @@ Set-Location "C:\Projects\My Game"
 
 Start an exported game with `--scene 1` to open the second included scene. [Scene.Load](../API/Scene.md#load) uses the same numbers.
 
-## Export folder
+## macOS app
+
+Inside the export folder, `My Game.app` contains the player under `Contents/MacOS`, the SDL frameworks and MoltenVK under `Contents/Frameworks`, and the game data and licences under `Contents/Resources`. Games with scripts also have `Managed` and `DotNet` in the resources folder.
+
+## Windows export folder
 
 ```text
 My Game/

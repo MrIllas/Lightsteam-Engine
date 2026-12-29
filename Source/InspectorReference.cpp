@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "InspectorReference.h"
 #include "Authoring.h"
 #include "GameObject.h"

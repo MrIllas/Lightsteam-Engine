@@ -58,7 +58,7 @@ A script that writes the Transform every frame works against physics. Use a [Rig
 2. Open **File > Build Settings**. `Main.sc` is already in the list of a new project. Set the product name under **Player**.
 3. Press **Ctrl+B**. The editor exports the game to `Builds` and starts it.
 
-To share the game, copy the whole export folder. See [Building a Windows game](../Building/Export.md).
+To share the game, copy the Windows export folder or the macOS app. See [Building a game](../Building/Export.md).
 
 ## Next steps
 

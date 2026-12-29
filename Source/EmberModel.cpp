@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "EmberMedia.h"
 #include "GameConfig.h"
 #include <assimp/cimport.h>

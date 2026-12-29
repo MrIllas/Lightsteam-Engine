@@ -2,16 +2,19 @@
 #include "LSUUID.h"
 #include <PhysFS/include/physfs.h>
 #include <PugiXml/src/pugixml.hpp>
+#ifdef _WIN32
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Data.Pdf.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Streams.h>
+#endif
 #include <future>
 #include <algorithm>
 #pragma comment(lib, "windowsapp.lib")
 
 namespace Ember
 {
+#ifdef _WIN32
 	Picture PdfPage(const fs::path& path, int page, int& pages)
 	{
 		auto bytes = std::async(std::launch::async, [&]
@@ -40,6 +43,7 @@ namespace Ember
 		return Decode(bytes);
 	}
 
+#endif
 	std::string DescribeDocument(const fs::path& path)
 	{
 		const auto suffix = Extension(Utf8(path));

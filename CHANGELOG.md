@@ -8,6 +8,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- [macOS build](docs/macOS.md) for the editor and player with VS Code tasks, Vulkan through MoltenVK, C# scripting and self-contained game apps.
 - Game UI: canvases for the screen and the 3D world, text, buttons and other controls, layouts, stylesheets, animations and a Canvas editor. Scripts use the `Lightsteam.UI` namespace.
 - Cameras can be orthographic, share the screen, draw selected layers and keep a fixed aspect ratio.
 - Skyboxes, and Render Textures for camera feeds.

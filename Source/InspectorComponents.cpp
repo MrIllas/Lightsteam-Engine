@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "AudioEditor.h"
 #include "BakedLightingEditor.h"
 #include "BakedLighting.h"

@@ -7,11 +7,11 @@
     <RuntimeFrameworkVersion>10.0.16</RuntimeFrameworkVersion>
     <RollForward>Disable</RollForward>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
     <PackageDownload Include="Microsoft.NETCore.App.Runtime.win-x64" Version="[10.0.16]" />
     <PackageDownload Include="Microsoft.NETCore.App.Host.win-x64" Version="[10.0.16]" />
   </ItemGroup>
-  <Target Name="StageRuntime" AfterTargets="Build" Condition="'$(StageDir)' != ''">
+  <Target Name="StageRuntime" AfterTargets="Build" Condition="'$(OS)' == 'Windows_NT' and '$(StageDir)' != ''">
     <PropertyGroup>
       <Pack>$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64/10.0.16/</Pack>
       <Runtime>$(Pack)runtimes/win-x64/</Runtime>

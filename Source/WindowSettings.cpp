@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "WindowSettings.h"
 #include <algorithm>
 

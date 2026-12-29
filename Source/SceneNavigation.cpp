@@ -123,7 +123,7 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 		list->AddCircle(p, r * .17f, IM_COL32(0, 0, 0, 85));
 		if (i < 3)
 		{
-			const char* label = "XYZ" + i;
+			const char* label = &"XYZ"[i];
 			list->AddText(nullptr, unit * .8f, {p.x - unit * .25f, p.y - unit * .42f}, shadow, label, label + 1);
 		}
 	}

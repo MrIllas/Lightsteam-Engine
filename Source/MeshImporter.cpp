@@ -39,7 +39,12 @@
 void MeshImporter::Init()
 {
 	// Assimp can emit diagnostics until the final import completes.
+#ifdef _WIN32
 	static aiLogStream stream{[](const char* message, char*) { OutputDebugStringA(message); }, nullptr};
+#else
+	static aiLogStream stream{[](const char* message, char*) { fputs(message, stderr); }, nullptr};
+#endif
+
 	aiAttachLogStream(&stream);
 }
 

@@ -1,6 +1,9 @@
 #include "GameArchive.h"
 #include "GameConfig.h"
 #include "Globals.h"
+#ifndef _WIN32
+#include <zlib.h>
+#endif
 
 namespace
 {
@@ -11,6 +14,7 @@ namespace
 		using Bound = Size (*)(Size);
 		using Zip = int (*)(void*, Size*, const void*, Size, int);
 		using Crc = Size (*)(Size, const void*, unsigned);
+#ifdef _WIN32
 		HMODULE dll = GetModuleHandleW(L"zlib.dll");
 		Bound bound = reinterpret_cast<Bound>(GetProcAddress(dll, "compressBound"));
 		Zip zip = reinterpret_cast<Zip>(GetProcAddress(dll, "compress2"));
@@ -19,6 +23,17 @@ namespace
 		{
 			if (!bound || !zip || !crc) throw std::runtime_error("Missing zlib compression support.");
 		}
+#else
+		Bound bound = compressBound;
+		static int zip(void* out, Size* n, const void* in, Size count, int level)
+		{
+			return compress2(static_cast<Bytef*>(out), n, static_cast<const Bytef*>(in), count, level);
+		}
+		static uint32_t crc(Size seed, const void* data, unsigned n)
+		{
+			return uint32_t(crc32(seed, static_cast<const Bytef*>(data), n));
+		}
+#endif
 	};
 }
 

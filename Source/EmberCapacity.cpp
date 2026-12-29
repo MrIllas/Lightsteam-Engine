@@ -1,7 +1,12 @@
+#ifdef __APPLE__
+#include "Platform/macOS/Desktop.h"
+#endif
 #define NOMINMAX
 #include "EmberCapacity.h"
 #include "LSUUID.h"
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 #include <algorithm>
 #include <stdexcept>
 
@@ -12,6 +17,7 @@ namespace Ember
 		// Creation is atomic. Windows returns a slot even if an editor crashes.
 		std::shared_ptr<void> Claim(const std::string& name)
 		{
+#ifdef _WIN32
 			HANDLE handle = CreateEventA(nullptr, TRUE, FALSE, name.c_str());
 			if (!handle) throw std::runtime_error("Cannot access the shared Ember worker limit.");
 			if (GetLastError() == ERROR_ALREADY_EXISTS)
@@ -20,6 +26,9 @@ namespace Ember
 				return {};
 			}
 			return {handle, CloseHandle};
+#else
+			return Mac::TryLock(name);
+#endif
 		}
 	}
 
@@ -57,6 +66,7 @@ namespace Ember
 		const auto priority = prefix + "foreground";
 		if (practice)
 		{
+#ifdef _WIN32
 			if (HANDLE pending = OpenEventA(SYNCHRONIZE, FALSE, priority.c_str()))
 			{
 				CloseHandle(pending);
@@ -64,6 +74,13 @@ namespace Ember
 				return {};
 			}
 			if (GetLastError() != ERROR_FILE_NOT_FOUND) throw std::runtime_error("Cannot check Ember worker availability.");
+#else
+			if (!Mac::TryLock(priority))
+			{
+				saturated = true;
+				return {};
+			}
+#endif
 		}
 		// If the user lowered the limit, let the existing workers finish first.
 		const auto active = std::ranges::count_if(owned, [](const auto& entry) { return !entry.expired(); });

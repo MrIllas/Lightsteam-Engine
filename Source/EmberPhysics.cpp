@@ -170,6 +170,7 @@ Json EmberPhysics::Edit(GameObject* object, const Json& args)
 				collider->Update(settings);
 				return WriteSettings(collider->Describe());
 			}
+			default: break;
 		}
 	}
 	catch (const Ember::EditorIssue&)

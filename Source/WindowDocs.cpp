@@ -1,3 +1,4 @@
+#include <cfloat>
 #include "Docs.h"
 #include "GameConfig.h"
 #include "External/PugiXml/src/pugixml.hpp"
