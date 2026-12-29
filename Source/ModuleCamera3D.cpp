@@ -200,7 +200,9 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 		float distance = (camera.reference - f.pos).Dot(f.front);
 		if (distance < .1f) distance = 10.f;
 		float height = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
-		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (height / camera.renderer->size.y);
+		// Mouse deltas are in window points, while the render target is in pixels.
+		const float unitsPerPoint = height * ImGui::GetWindowViewport()->FramebufferScale.y / camera.renderer->size.y;
+		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * unitsPerPoint;
 	}
 	if (right == KEY_REPEAT)
 	{

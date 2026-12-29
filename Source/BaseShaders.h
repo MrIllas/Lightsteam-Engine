@@ -651,26 +651,31 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		return gridPoint;
 	}
 
-	float Coverage(float2 position, float2 footprint, float spacing)
+	float Coverage(float2 position, float2 pixelSize, float spacing, float halfWidth)
 	{
 		float2 distance = abs(frac(position / spacing + 0.5) - 0.5) * spacing;
-		float2 lines = saturate(1 - distance / footprint);
-		return max(lines.x, lines.y);
+		float2 pixels = distance / pixelSize;
+		return saturate(halfWidth + 0.5 - min(pixels.x, pixels.y));
 	}
 
 	float4 frag(GridPoint gridPoint) : SV_Target
 	{
 		float2 p = gridPoint.coordinates;
-		float2 width = max(fwidth(p), 0.00001);
-		float pixels = max(width.x, width.y);
-		float level = max(0, log10(10 * pixels / gridStyle.x));
+		// Measure perpendicular distance in pixels so diagonal lines keep the same weight.
+		float2 dx = ddx(p), dy = ddy(p);
+		float2 width = max(sqrt(dx * dx + dy * dy), 0.000001);
+		// Choose the visible subdivision in window points, independent of display density.
+		float scale = gridStyle.w;
+		float halfWidth = max(0.55, 0.425 * scale);
+		float level = max(0, log10(10 * max(width.x, width.y) * scale / gridStyle.x));
 		float stepSize = gridStyle.x * pow(10, floor(level));
-		float minor = Coverage(p, width, stepSize);
-		float major = Coverage(p, width, stepSize * 10);
-		float coarse = Coverage(p, width, stepSize * 100);
-		float strength = lerp(0.42 * minor + 0.58 * major, 0.42 * major + 0.58 * coarse, frac(level));
-		float2 axis = saturate(1.5 - abs(p) / width);
-		float3 color = lerp(float3(0.045, 0.053, 0.065), colorU.rgb, axis.y);
+		float minor = Coverage(p, width, stepSize, halfWidth);
+		float major = Coverage(p, width, stepSize * 10, halfWidth);
+		float coarse = Coverage(p, width, stepSize * 100, halfWidth);
+		float strength = lerp(max(0.7 * minor, major), max(0.7 * major, coarse),
+			smoothstep(0, 0.9, frac(level)));
+		float2 axis = saturate(halfWidth + 1.0 - abs(p) / width);
+		float3 color = lerp(float3(0.06, 0.077, 0.10), colorU.rgb, axis.y);
 		color = lerp(color, colorV.rgb, axis.x);
 		float fade = 1 - smoothstep(0.08, 0.52, length(p - float2(gridU.w, gridV.w)) / gridStyle.z);
 		return float4(color, gridStyle.y * fade * max(strength, max(axis.x, axis.y)));

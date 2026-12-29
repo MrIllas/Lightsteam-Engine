@@ -30,6 +30,13 @@ Build the [normal solution](Building.md), open a disposable project and exercise
 changed feature. For export changes, launch the [exported game](BuildingGames.md)
 and verify the affected scenes. The macOS test uses the editor and player in a temporary project with `--smoke-test`.
 
+## Scene grid and picking
+
+1. Open a new project. Check the grid against the sky and a dark background, both at a low angle and from above. Zoom out and check that fine lines fade smoothly.
+2. Place a cube away from the centre. Click it, clear the selection and drag a box from the bottom right to the top left around it. Both gestures should select the cube.
+3. Pan with the middle mouse button. A point on the grid at the camera's focus distance should follow the pointer.
+4. If you have 1× and 2× displays, move the detached Scene panel between them without resizing it. Repeat the checks. The viewport should stay sharp and the snap distance should stay the same.
+
 ## Vulkan validation
 
 Install the Khronos validation layer, for example with the Vulkan SDK. For an unpacked copy, set `VK_LAYER_PATH` to its folder.

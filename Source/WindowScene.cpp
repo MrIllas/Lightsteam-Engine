@@ -28,6 +28,7 @@
 #include "MeshImporter.h"
 #include "Primitives.h"
 #include <algorithm>
+#include <cmath>
 
 WindowScene::WindowScene(Application& application, bool enabled) : Window(enabled), app(application)
 {
@@ -98,18 +99,24 @@ void WindowScene::RenderSpace()
 	if (size.x < 1 || size.y < 1) return;
 	if (uiTool.Draw(*app.ui, *sceneInstance, camInstance->editorCamera, size))
 		return;
-	if (size.x != windowSize.x || size.y != windowSize.y)
+	// ImGui lays out the panel in points. Render and pick at the host viewport's
+	// pixel density, even when a detached panel changes monitors without resizing.
+	windowSize = size;
+	auto& camera = camInstance->editorCamera;
+	const auto scale = ImGui::GetWindowViewport()->FramebufferScale;
+	const ImVec2 pixels(std::round(size.x * scale.x), std::round(size.y * scale.y));
+	if (pixels.x < 1 || pixels.y < 1) return;
+	if (pixels.x != camera.renderer->size.x || pixels.y != camera.renderer->size.y)
 	{
-		windowSize = size;
-		camInstance->editorCamera.ResizeTarget({size.x, size.y});
+		camera.ResizeTarget({pixels.x, pixels.y});
 	}
+	display.pixelScale = scale.y;
 
-	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
+	ImTextureID texID = (ImTextureID)(intptr_t)camera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
 	ImVec2 origin = ImGui::GetItemRectMin();
 	origin.x += ImGui::GetStyle().ImageBorderSize;
 	origin.y += ImGui::GetStyle().ImageBorderSize;
-	auto& camera = camInstance->editorCamera;
 	camera.drawMode = settings.mode;
 	camera.renderer->overlay = &display;
 	bool hovered = ImGui::IsItemHovered();
@@ -141,7 +148,7 @@ void WindowScene::RenderSpace()
 	Gizmos::End();
 	channels.Merge(list);
 
-	selection.Draw(display.picking, gizmos, icon, origin, windowSize,
+	selection.Draw(display.picking, gizmos, icon, origin, windowSize, pixels,
 		hovered && !Gizmos::CapturesMouse() && !transform.Dragging());
 }
 

@@ -45,6 +45,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- The Scene grid is sharper and easier to see on Retina displays. Clicking, box selection and panning follow the display scale.
 - Ember keeps track of work skipped after an error and returns to the checklist after answering a status question.
 - Conditional assignments in Ember procedures now carry through to later steps in the same iteration. Use `set` to update an existing variable.
 - Shader errors for `Blend Alpha` now suggest the correct blend factors and leave the next directive out of the error.

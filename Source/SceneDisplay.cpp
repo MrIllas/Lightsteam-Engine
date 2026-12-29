@@ -97,7 +97,7 @@ void SceneDisplay::DrawGrid(const Camera& camera)
 	lines.Set("gridOrigin", float4(grid.position, reach));
 	lines.Set("gridU", float4(u, offset.Dot(u)));
 	lines.Set("gridV", float4(v, offset.Dot(v)));
-	lines.Set("gridStyle", float4(grid.size, grid.opacity, reach, 0));
+	lines.Set("gridStyle", float4(grid.size, grid.opacity, reach, pixelScale));
 	lines.Set("colorU", colors[horizontal]);
 	lines.Set("colorV", colors[vertical]);
 	const auto& pass = lines.Prepare();

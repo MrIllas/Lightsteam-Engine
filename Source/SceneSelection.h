@@ -12,7 +12,8 @@ class SceneSelection
 {
 public:
 	void Poll(VisualPick& picking, uint64_t generation);
-	void Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon, ImVec2 origin, ImVec2 size, bool hovered);
+	void Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon,
+		ImVec2 origin, ImVec2 size, ImVec2 pixels, bool hovered);
 	bool Pressed() const;
 
 private:

@@ -69,6 +69,8 @@ clears the pin. See [Game cameras](Game.md#cameras) for more about the preview.
 
 The grid button shows or hides the grid. Its arrow opens the plane, cell size, opacity, position and rotation. **Align to selected** copies the pose of the selected object once. **Reset to world** goes back to the origin. **Draw on top of meshes** decides whether surfaces hide the lines.
 
+The Scene view uses your display’s pixel density, including on Retina screens. As you zoom out, fine lines fade to reveal larger cells. Your grid size and snap steps stay the same.
+
 Three buttons turn on snapping for Move, Rotate and Scale. The arrow beside them sets the steps: 0.25 units, 15 degrees and 0.1 at first. **Incremental** moves in steps from where the object is. **Absolute** moves to grid cells. Local movement always uses steps.
 
 ## Draw modes

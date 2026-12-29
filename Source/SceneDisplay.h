@@ -11,6 +11,7 @@ public:
 	explicit SceneDisplay(const SceneSettings& settings);
 	~SceneDisplay() override;
 	VisualPick picking;
+	float pixelScale = 1.f;
 	void Prepare(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible) override;
 	void Draw(Camera& camera, const RenderScene& scene, const std::vector<size_t>& visible) override;
 

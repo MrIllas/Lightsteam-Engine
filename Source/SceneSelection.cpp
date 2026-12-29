@@ -54,7 +54,7 @@ void SceneSelection::Poll(VisualPick& picking, uint64_t generation)
 }
 
 void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon,
-	ImVec2 origin, ImVec2 size, bool hovered)
+	ImVec2 origin, ImVec2 size, ImVec2 pixels, bool hovered)
 {
 	lastFrame = ImGui::GetFrameCount();
 	const auto& io = ImGui::GetIO();
@@ -104,7 +104,7 @@ void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameOb
 	if (!Graphics::Recording()) return;
 	if (box) gizmos.IconsIn(area, icons);
 	// The framebuffer is bottom-up. Include both boundary pixels even on a reverse drag.
-	const int width = int(size.x), height = int(size.y);
+	const int width = int(pixels.x), height = int(pixels.y);
 	auto column = [&](float x) { return std::clamp(int((x - origin.x) * width / size.x), 0, width - 1); };
 	auto row = [&](float y) { return std::clamp(int((y - origin.y) * height / size.y), 0, height - 1); };
 	const int left = column(area.Min.x), bottom = row(area.Max.y);
