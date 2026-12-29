@@ -80,7 +80,9 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 	const ImVec2 center(origin.x + size.x - r - 9, origin.y + r + 8);
 	const auto mouse = io.MousePos;
 	const ImVec2 cursor(mouse.x - center.x, mouse.y - center.y);
-	const bool inside = hovered && fabsf(cursor.x) < r + 5 && cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
+	const bool inside = hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) && !io.MouseDown[2] &&
+		fabsf(cursor.x) < r + 5 && cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
+	if (!inside && !orbiting && elapsed >= duration && !ImGui::IsPopupOpen("Scene views")) return false;
 	auto& f = camera.frustum;
 	auto* list = ImGui::GetWindowDrawList();
 	const ImU32 white = IM_COL32(245, 245, 245, 255);

@@ -279,6 +279,16 @@ namespace UIEditor
 		}
 		ImGui::PopItemWidth();
 	}
+	bool SceneTool::Active() const
+	{
+		return active;
+	}
+
+	bool SceneTool::Dragging() const
+	{
+		return drag >= 0;
+	}
+
 	void SceneTool::Toolbar()
 	{
 		if (ImGui::SmallButton(active ? "3D" : "2D / Rect"))
@@ -523,13 +533,15 @@ namespace UIEditor
 		if (picked && !picked->driven && !(scene.locked && scene.locked(hit)))
 			BeginDrag(HANDLE_BODY, *picked);
 	}
-	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size)
+	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input)
 	{
 		if (!active || !Graphics::Recording())
 			return false;
 		const auto origin = ImGui::GetCursorScreenPos();
-		ImGui::InvisibleButton("##CanvasArea", size);
-		const bool hovered = ImGui::IsItemHovered();
+		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) drag = HANDLE_NONE;
+		if (input) ImGui::InvisibleButton("##CanvasArea", size);
+		else ImGui::Dummy(size);
+		const bool hovered = input && ImGui::IsItemHovered();
 		auto* selected = scene.GetSelectedGO();
 		auto* root = UI::CanvasOf(selected);
 		auto* list = ImGui::GetWindowDrawList();
@@ -569,8 +581,6 @@ namespace UIEditor
 		}
 		if (click && drag == HANDLE_NONE)
 			Pick(ui, scene, root, view);
-		if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
-			drag = HANDLE_NONE;
 		return true;
 	}
 } // namespace UIEditor

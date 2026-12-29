@@ -76,6 +76,80 @@ bool WindowConsole::SearchGUI()
 	return changed;
 }
 
+void WindowConsole::CollectMessages(double now)
+{
+	std::erase_if(messages, [now](const Message& entry) { return entry.expires <= now; });
+	for (; nextMessage < loggs->Size(); ++nextMessage)
+	{
+		const auto source = loggs->GetSource(nextMessage);
+		const auto type = loggs->GetType(nextMessage);
+		if (source == LOG_SOURCE::EMBER) continue;
+		if (source == LOG_SOURCE::ENGINE && type != LOG_TYPE::ATTENTION && type != LOG_TYPE::ERRO) continue;
+		if (type == LOG_TYPE::ERRO && !logError) continue;
+		if (type == LOG_TYPE::ATTENTION && !logAttention) continue;
+		if (type == LOG_TYPE::SUCCESS && !logSuccess) continue;
+		if (type == LOG_TYPE::ENGINE && !logEngine) continue;
+
+		const std::string_view text = loggs->GetString(nextMessage);
+		if (text.empty()) continue;
+		const auto repeated = std::ranges::find_if(messages, [&](const Message& entry)
+		{
+			return loggs->GetSource(entry.index) == source && loggs->GetType(entry.index) == type &&
+				loggs->GetString(entry.index) == text;
+		});
+		unsigned count = 1;
+		if (repeated != messages.end())
+		{
+			count += repeated->count;
+			messages.erase(repeated);
+		}
+		if (messages.size() == 8) messages.erase(messages.begin());
+		messages.push_back({nextMessage, count, now + (type == LOG_TYPE::ERRO ? 10.0 : 5.0)});
+	}
+}
+
+void WindowConsole::DrawMessages(ImVec2 origin, float width)
+{
+	const double now = ImGui::GetTime();
+	CollectMessages(now);
+	if (messages.empty() || width <= 0) return;
+
+	// Keep messages over the rendered view and under menus and floating tools.
+	auto* view = ImGui::FindWindowByName("Scene");
+	if (!view || !view->Active) view = ImGui::FindWindowByName("Game");
+	if (!view || !view->Active) return;
+	auto* draw = view->DrawList;
+	draw->PushClipRect(view->Pos, view->Rect().Max);
+	const float size = ImGui::GetFontSize();
+	for (const auto& entry : messages)
+	{
+		const auto type = loggs->GetType(entry.index);
+		ImVec4 color(1, 1, 1, 1);
+		if (type == LOG_TYPE::SUCCESS) color = EditorTheme::Success;
+		else if (type == LOG_TYPE::ATTENTION) color = EditorTheme::Warning;
+		else if (type == LOG_TYPE::ERRO) color = EditorTheme::Error;
+		color.w = float((std::min)(1.0, (entry.expires - now) / .6));
+
+		std::string line;
+		if (entry.count > 1) line = std::format("[{}] ", entry.count);
+		line += loggs->GetString(entry.index);
+		std::ranges::replace(line, '\n', ' ');
+		std::ranges::replace(line, '\r', ' ');
+		const char* end = nullptr;
+		ImGui::GetFont()->CalcTextSizeA(size, width, 0, line.data(), line.data() + line.size(), &end);
+		if (end < line.data() + line.size())
+		{
+			line.resize(end - line.data());
+			line += "...";
+		}
+		const auto shadow = ImGui::GetColorU32(ImVec4(0, 0, 0, .9f * color.w));
+		draw->AddText({origin.x + 1, origin.y + 1}, shadow, line.c_str());
+		draw->AddText(origin, ImGui::GetColorU32(color), line.c_str());
+		origin.y += ImGui::GetTextLineHeightWithSpacing();
+	}
+	draw->PopClipRect();
+}
+
 bool WindowConsole::ReportPlay(Authoring::Result result)
 {
 	playIssue = {};
@@ -302,6 +376,8 @@ void WindowConsole::DrawLogText(bool searchChanged)
 
 void WindowConsole::ClearLogs()
 {
+	nextMessage = 0;
+	messages.clear();
 	anchor = caret = {};
 	follow = true;
 	previousScroll = 0;

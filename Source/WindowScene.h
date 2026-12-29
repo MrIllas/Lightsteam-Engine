@@ -25,17 +25,28 @@ public:
 	~WindowScene();
 
 	void Update() override;
-
 	void Start() override;
+	void DrawTools();
+	void Deactivate();
+	bool Manipulating() const;
+	ImVec2 gameResolution{960, 540};
 
 private:
+	struct CameraPreview
+	{
+		uint64_t pinned = 0, generation = 0;
+		float width = 280;
+		bool collapsed = false;
+	};
+
+	void DrawCanvasTools();
+	void UpdateDragPause();
 	void RenderSpace();
-	ComponentCamera* PreviewTarget();
+	void SelectionActions(bool input, bool hovered);
+	ComponentCamera* PreviewTarget(CameraPreview& state);
 	bool PreviewCamera(ImVec2 origin, ImVec2 size);
 	RenderTarget preview;
-	uint64_t pinnedCamera = 0, previewScene = 0;
-	float previewWidth = 280;
-	bool collapsed = false;
+	CameraPreview editPreview, livePreview;
 
 	void DropTarget();
 	void Controls();
@@ -45,6 +56,8 @@ private:
 	ImVec2 windowSize;
 	SceneSettings settings;
 	double showFlySpeedUntil = 0;
+	int toolsFrame = -1;
+	bool pausedByDrag = false;
 	SceneToolbar toolbar;
 	SceneGizmos gizmos;
 	SceneDisplay display{settings};

@@ -2603,7 +2603,7 @@ bool ProjectHistory::CanEdit() const
 		!Switching() && recovery.is_null();
 }
 
-void ProjectHistory::Menu()
+void ProjectHistory::Shortcuts()
 {
 	auto* ctx = ImGui::GetCurrentContext();
 	auto* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
@@ -2616,6 +2616,11 @@ void ProjectHistory::Menu()
 		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Z)) Request(0, false);
 		if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_Y)) Request(0, true);
 	}
+}
+
+void ProjectHistory::Menu()
+{
+	const bool available = CanEdit();
 	if (!ImGui::BeginMenu("Edit")) return;
 	for (bool redo : {false, true})
 	{
@@ -2786,7 +2791,11 @@ void ProjectHistory::Dialogs()
 		const auto name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
 		ImGui::TextWrapped("Save changes to %s?", name.c_str());
 		if (button("Save")) Perform([this] { SaveForRequest(); });
-		if (building) ImGui::SetItemDefaultFocus();
+		if (building)
+		{
+			ImGui::SetItemDefaultFocus();
+			if (ImGui::IsWindowAppearing()) ImGui::SetNavCursorVisible(true);
+		}
 		else
 		{
 			ImGui::SameLine();
@@ -2831,7 +2840,11 @@ void ProjectHistory::Dialogs()
 		const bool accepted = button(deleting ? "Delete" : confirm == "Delete permanently" ? "Delete permanently"
 																							: "Continue");
 		// Enter activates the focused button. Tab still reaches Cancel.
-		if (deleting) ImGui::SetItemDefaultFocus();
+		if (deleting)
+		{
+			ImGui::SetItemDefaultFocus();
+			if (ImGui::IsWindowAppearing()) ImGui::SetNavCursorVisible(true);
+		}
 		if (accepted && pending)
 		{
 			confirm.clear();

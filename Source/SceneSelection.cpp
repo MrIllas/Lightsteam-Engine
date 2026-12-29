@@ -7,17 +7,25 @@
 #include "Graphics.h"
 #include <algorithm>
 #include <unordered_set>
+#include <utility>
 
 bool SceneSelection::Pressed() const
 {
 	return pressed;
 }
 
+SceneSelection::Action SceneSelection::TakeAction()
+{
+	return std::exchange(completed, Action::Select);
+}
+
 void SceneSelection::Apply(std::vector<std::string>& hits)
 {
 	auto* selection = SceneProperties::Instance();
 	const auto& tree = EditorProperties::Instance()->hierarchy;
-	if (mode == Mode::Replace) selection->UnselectGO();
+	completed = requested;
+	// A context click on a member of the selection keeps the group intact.
+	if (mode == Mode::Replace && (requested != Action::Context || hits.empty())) selection->UnselectGO();
 	// A node can have both a mesh and several visible icons. Toggle it only once.
 	std::unordered_set<std::string> ids(hits.begin(), hits.end());
 	ids.insert(icons.begin(), icons.end());
@@ -26,6 +34,7 @@ void SceneSelection::Apply(std::vector<std::string>& hits)
 		if (!node || ids.empty()) return;
 		if (ids.erase(node->uuid) && !tree.Hidden(node) && (!box || !tree.Locked(node)))
 		{
+			if (requested == Action::Context && !node->selected) selection->UnselectGO();
 			selection->SetSelected(node, mode != Mode::Toggle || !node->selected);
 		}
 		for (auto* child : node->children) self(self, child);
@@ -40,7 +49,8 @@ void SceneSelection::Poll(VisualPick& picking, uint64_t generation)
 	if (scene != generation || revision != selection->selectionRevision ||
 		lastFrame != ImGui::GetFrameCount() - 1 || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
 	{
-		pressed = false;
+		pressed = contextClick = false;
+		completed = Action::Select;
 		picking.Cancel();
 		icons.clear();
 	}
@@ -58,13 +68,27 @@ void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameOb
 {
 	lastFrame = ImGui::GetFrameCount();
 	const auto& io = ImGui::GetIO();
-	if (io.MouseDown[1] || io.MouseDown[2] || io.MouseWheel || ImGui::GetDragDropPayload() ||
+	if (io.MouseDown[2] || io.MouseWheel || ImGui::GetDragDropPayload() ||
 		ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || !ImGui::IsMousePosValid())
+	{
+		pressed = contextClick = false;
+		return;
+	}
+	if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) contextClick = hovered;
+	if (contextClick && (!hovered || io.MouseDown[0] || ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Right, 2.f) ||
+		ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_S) ||
+		ImGui::IsKeyDown(ImGuiKey_D) || ImGui::IsKeyDown(ImGuiKey_Q) || ImGui::IsKeyDown(ImGuiKey_E)))
+	{
+		contextClick = false;
+	}
+	if (io.MouseDown[1])
 	{
 		pressed = false;
 		return;
 	}
-	if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+	const bool context = contextClick && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+	contextClick = false;
+	if (context || (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)))
 	{
 		picking.Cancel();
 		icons.clear();
@@ -72,18 +96,27 @@ void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameOb
 		box = false;
 		start = io.MousePos;
 		pressedIcon = icon ? icon->uuid : "";
+		requested = context ? Action::Context : Action::Select;
+		if (!context && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) requested = Action::Inspect;
 		mode = Mode::Replace;
-		if (io.KeyCtrl) mode = Mode::Toggle;
-		else if (io.KeyShift) mode = Mode::Add;
+		if (requested == Action::Select)
+		{
+			if (io.KeyCtrl) mode = Mode::Toggle;
+			else if (io.KeyShift) mode = Mode::Add;
+		}
 	}
 	if (!pressed) return;
-	const bool released = ImGui::IsMouseReleased(ImGuiMouseButton_Left);
+	const bool released = context || ImGui::IsMouseReleased(ImGuiMouseButton_Left);
 	if (!io.MouseDown[0] && !released)
 	{
 		pressed = false;
 		return;
 	}
-	if (ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left)) box = true;
+	if (!context && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left))
+	{
+		box = true;
+		requested = Action::Select;
+	}
 	ImRect area(start, start);
 	if (box)
 	{

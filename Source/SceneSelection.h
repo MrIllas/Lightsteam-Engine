@@ -11,9 +11,12 @@ struct VisualPick;
 class SceneSelection
 {
 public:
+	enum class Action { Select, Inspect, Context };
+
 	void Poll(VisualPick& picking, uint64_t generation);
 	void Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon, ImVec2 origin, ImVec2 size, bool hovered);
 	bool Pressed() const;
+	Action TakeAction();
 
 private:
 	enum class Mode { Replace, Add, Toggle };
@@ -22,7 +25,9 @@ private:
 	int lastFrame = 0;
 	ImVec2 start;
 	Mode mode = Mode::Replace;
+	Action requested = Action::Select, completed = Action::Select;
 	bool pressed = false, box = false;
+	bool contextClick = false;
 	std::string pressedIcon;
 	std::vector<std::string> icons;
 };

@@ -253,19 +253,6 @@ void WindowDocs::Reader(bool compact)
 
 void WindowDocs::Update()
 {
-	if (!ImGui::FindWindowByName("Docs") && !ImGui::FindWindowSettingsByID(ImHashStr("Docs")))
-	{
-		ImGui::SetNextWindowSize({860, 620});
-		for (auto title : {"Scene", "Game"})
-		{
-			auto* panel = ImGui::FindWindowByName(title);
-			if (panel && panel->DockId)
-			{
-				ImGui::SetNextWindowDockID(panel->DockId);
-				break;
-			}
-		}
-	}
 	if (std::exchange(focus, false)) ImGui::SetNextWindowFocus();
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse))
 	{

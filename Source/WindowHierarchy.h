@@ -4,6 +4,7 @@
 #include <functional>
 
 struct SceneProperties;
+class ModuleEditor;
 
 class WindowHierarchy : public Window
 {
@@ -14,6 +15,7 @@ public:
 	void Start() override;
 	void Update() override;
 	void Reveal(GameObject* object);
+	void SceneActions(ModuleEditor& editor, bool menu);
 	std::function<bool()> sceneDirty;
 	std::function<void(GameObject*)> createEmber;
 
@@ -35,7 +37,7 @@ private:
 	void Drag(int index);
 	void OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved);
 	void Menu(const Row& row);
-	void CreateMenu(GameObject* parent);
+	void CreateMenu(GameObject* parent, const std::string& folder = {});
 	struct Creation
 	{
 		const char* group;
@@ -45,6 +47,7 @@ private:
 	const std::vector<Creation>& Creations();
 	std::vector<Creation> creations;
 	void Commands(const Row& row, bool menu);
+	void FinishCommands();
 	void FolderColor(const Row& row);
 	void Rename(const Row& row);
 	void Group(const Row& row, bool selection);

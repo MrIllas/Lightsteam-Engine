@@ -19,7 +19,7 @@ void ResourceTexture::CleanInstance()
 {
 	if (texture != nullptr)
 	{
-		LOG(LOG_TYPE::ATTENTION, "RC 0: Unloading texture '%s' from memory!", projectFile.c_str());
+		LOG(LOG_TYPE::ENGINE, "RC 0: Unloading texture '%s' from memory!", projectFile.c_str());
 
 		Graphics::Destroy(texture->texture.id);
 		RELEASE(texture);

@@ -1,5 +1,6 @@
 #pragma once
 #include "Window.h"
+#include <vector>
 
 class Loggs;
 namespace Authoring
@@ -21,12 +22,23 @@ public:
 	~WindowConsole();
 
 	void Update() override;
+	void DrawMessages(ImVec2 origin, float width);
 	bool ReportPlay(Authoring::Result result);
 
 	void LoadFilters(const pugi::xml_node& settings);
 	void SaveFilters(pugi::xml_node settings) const;
 
 private:
+	struct Message
+	{
+		unsigned index;
+		unsigned count;
+		double expires;
+	};
+	unsigned nextMessage = 0;
+	std::vector<Message> messages;
+	void CollectMessages(double now);
+
 	struct PlayIssue
 	{
 		std::string message;

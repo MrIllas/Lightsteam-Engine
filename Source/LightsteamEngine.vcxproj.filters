@@ -339,6 +339,12 @@
     <ClCompile Include="EditorLayouts.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="EditorWorkspace.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="EditorOverlays.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="PanelMaximizer.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -683,6 +689,12 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorLayouts.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EditorWorkspace.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EditorOverlays.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="PanelMaximizer.h">

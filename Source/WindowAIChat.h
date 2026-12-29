@@ -25,6 +25,8 @@ public:
 	std::function<bool()> sceneDirty;
 	std::function<void()> saveScene;
 	int Working() const;
+	const Ember::Conversation* PendingRequest() const;
+	void OpenNotification();
 	double noticeUntil = 0;
 	std::string notice;
 	void Connect(Ember::Executor editor);
@@ -81,6 +83,4 @@ private:
 	void DrawWorker(const Ember::Team& team, const Ember::Worker& worker, float height);
 	void OpenTeamMember(const Ember::Team& team, const Ember::Worker& worker);
 	bool SendDraft();
-
-	static void SetInitialLayout();
 };

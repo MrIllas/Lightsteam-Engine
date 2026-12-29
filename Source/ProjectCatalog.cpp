@@ -154,7 +154,8 @@ namespace
 			{
 				const auto top = path.filename();
 				if (top == ".lightsteam" || top == "Ember's Vault" || top == "Packages" ||
-					top == "Builds" || top == ".git" || top == "Project" || top == "imgui.ini")
+					top == "Builds" || top == ".git" || top == "Project" ||
+					top == "imgui.ini" || top == "imgui-workspace.ini")
 				{
 					next.disable_recursion_pending();
 					next.increment(error);
@@ -584,6 +585,5 @@ std::string Projects::PrepareEditor(const fs::path& root)
 		GameFiles::Write(primitives / Primitives::material, "");
 	}
 	SeedDefault(root / "Resources/config.xml");
-	SeedDefault(root / "imgui.ini");
 	return data.at("name").get<std::string>();
 }

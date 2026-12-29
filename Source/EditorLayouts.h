@@ -14,6 +14,7 @@ class EditorLayouts
 {
 public:
 	void Load(std::filesystem::path path = {});
+	static std::string CaptureDocking();
 	std::vector<std::string> Names() const;
 	void Save(const std::string& name, const std::vector<Window*>& windows);
 	void Remove(const std::string& name);
@@ -34,7 +35,6 @@ private:
 		std::set<std::string> panels;
 	};
 	using Presets = std::map<std::string, Layout>;
-	static Layout Default(const std::vector<Window*>& windows);
 	void Store(Presets next);
 
 	std::filesystem::path file;

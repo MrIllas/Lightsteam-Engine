@@ -33,6 +33,7 @@ public:
 	void Begin();
 	void End();
 	void PlayBoundary(ModuleScene&);
+	void Shortcuts();
 	void Menu();
 	void Update() override;
 	void Configure(bool ember);

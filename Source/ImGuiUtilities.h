@@ -21,8 +21,6 @@ namespace ImGui
 	ImU32 DrawToggleFrame(const ImRect& bounds, bool selected, bool hovered, bool held);
 	bool ToggleButton(const char* label, bool selected, ImTextureID icon = ImTextureID_Invalid, float padding = 0.f);
 
-	// Dock a window that has no saved layout next to the Scene or Game.
-	void DockBesideScene(const char* name);
 	bool IconButton(const char* label, const char* tooltip);
 	float HierarchyIndent();
 	void DrawHierarchyGuides(ImVec2 pos, int depth);

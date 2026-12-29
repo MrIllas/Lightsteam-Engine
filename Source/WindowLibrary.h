@@ -32,6 +32,8 @@ public:
 	explicit WindowLibrary(LibraryThumbnails& thumbnails, bool enabled = false);
 
 	void Start() override;
+	void DrawDrawer();
+	void ResetSlide();
 	void Update() override;
 	void DrawOptions() override;
 	void SearchAllAssets();
@@ -107,6 +109,9 @@ private:
 
 #pragma region Drawing
 
+	void DrawHeader();
+	void HandleDrawerInput(const ImGuiViewport& viewport);
+	float Slide(float target);
 	void DrawTreeView(float width);
 	void DrawFolderNode(ProjectFolder& folder);
 	void DrawBoxGrid();
@@ -173,6 +178,15 @@ private:
 #pragma endregion
 
 	LibraryThumbnails& thumbnails;
+	struct Drawer
+	{
+		float height = .35f;
+		float visible = 0;
+		float start = 0;
+		float target = 0;
+		float progress = 0;
+		ImGuiID placementSource = 0;
+	} drawer;
 	AssetGrid view;
 	AssetGrid resultsView;
 	std::string search;

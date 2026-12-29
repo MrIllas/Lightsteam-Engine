@@ -8,6 +8,7 @@ class LibraryImport
 public:
 	void Drop(const std::string& path, const std::string& folder);
 	void DrawDialog();
+	bool Pending() const { return !pending.empty(); }
 
 private:
 	enum class Choice

@@ -213,14 +213,15 @@ UpdateStatus ModuleScene::PreUpdate()
 		app->ui->MatchTarget(w, h, x, y);
 		app->ui->Frame(sProps->root, w, h, cProps->gameView);
 		uint8_t keys[SDL_SCANCODE_COUNT]{}, buttons[MAX_MOUSE_BUTTONS + 1]{};
+		float wheel = 0;
 		if (app->game || Scripts::gameFocused)
 		{
+			wheel = app->input->GetMouseZ();
 			for (int i = 0; i < SDL_SCANCODE_COUNT; ++i)
 				keys[i] = uint8_t(app->input->GetGameKey(i));
 			for (int i = 1; i <= MAX_MOUSE_BUTTONS; ++i)
 				buttons[i] = uint8_t(app->input->GetMouseButton(i));
 		}
-		float wheel = app->input->GetMouseZ();
 		app->ui->Input(keys, buttons, wheel, x, y);
 		app->ui->FinishEvents();
 	}
@@ -411,6 +412,12 @@ bool ModuleScene::LoadSnapshot(const std::string& path, const std::string& conte
 		Physics::Clear();
 		RELEASE(sProps->root);
 		sProps->root = root.release();
+		if (Playing())
+		{
+			// Pending picks belong to the previous live scene.
+			sProps->selectionOrder.clear();
+			++sProps->selectionRevision;
+		}
 		replaced = true;
 		if (!app->game && !Playing()) ++generation;
 		currentPath = path;
@@ -466,6 +473,8 @@ void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assem
 	Prefabs::StripLinks(data);
 	SceneFormat::Validate({{"GameObjects", data}}, false);
 	authoredPath = currentPath;
+	authoredSelection = std::exchange(sProps->selectionOrder, {});
+	++sProps->selectionRevision;
 	authored = std::exchange(sProps->root, nullptr);
 	cameraIndex = std::exchange(cProps->mainCameraId, -1);
 	cameras.swap(cProps->gameCameras);
@@ -515,6 +524,8 @@ void ModuleScene::Stop()
 	if (!authored) return;
 	delete sProps->root;
 	sProps->root = std::exchange(authored, nullptr);
+	sProps->selectionOrder = std::move(authoredSelection);
+	++sProps->selectionRevision;
 	cProps->gameCameras.swap(cameras);
 	cProps->mainCameraId = cameraIndex;
 	currentPath = authoredPath;

@@ -15,6 +15,8 @@ public:
 	void Start() override;
 
 	void Update() override;
+	void DrawSettings();
+	ImVec2 PrepareView(ImVec2 room, bool render);
 
 	ImRect VisibleViewport() const { return visibleViewport; }
 	std::function<void(GameObject*)> revealCamera;
@@ -30,6 +32,6 @@ private:
 	CameraProperties* camInstance = nullptr;
 
 	bool bound = false;
-	int preset = 1, custom[2] = {1920, 1080};
+	int preset = 0, custom[2] = {1920, 1080};
 	ImVec2 resolution{};
 };

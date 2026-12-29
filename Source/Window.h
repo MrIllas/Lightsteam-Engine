@@ -5,6 +5,9 @@
 
 #include <string>
 
+// Call End even when the viewport is clipped.
+bool BeginEditorBackdrop(const char* name);
+
 class Window
 {
 public:

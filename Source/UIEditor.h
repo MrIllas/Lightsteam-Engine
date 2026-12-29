@@ -11,7 +11,9 @@ namespace UIEditor
 	{
 	public:
 		void Toolbar();
-		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size);
+		bool Active() const;
+		bool Dragging() const;
+		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input);
 
 	private:
 		// Where the canvas is in the window.

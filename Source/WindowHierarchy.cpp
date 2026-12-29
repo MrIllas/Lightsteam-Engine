@@ -853,21 +853,88 @@ void WindowHierarchy::Menu(const Row& row)
 {
 	const bool disabled = tree->Inherited(row.object, row.folder, tree->locked) || (ScriptUI::Scene().editingPrefab && !row.depth);
 	ImGui::BeginDisabled(disabled);
-	auto count = row.object->children.size();
-	CreateMenu(row.object);
-	if (row.object->children.size() > count)
-	{
-		auto* object = row.object->children.back();
-		Tree::Assign(object, row.folder);
-		tree->collapsed.erase(row.key);
-		scene->UnselectGO();
-		object->selected = true;
-		selectedFolder.clear();
-	}
+	CreateMenu(row.object, row.folder);
 	if (ImGui::MenuItem("Create Folder")) Group(row, false);
 	ImGui::EndDisabled();
 	ImGui::Separator();
 	Commands(row, true);
+}
+
+void WindowHierarchy::SceneActions(ModuleEditor& editor, bool menu)
+{
+	if (!scene->root || scene->loadSceneRequest) return;
+	auto& document = ScriptUI::Scene();
+	if (!menu && (document.Playing() || !rename.empty())) return;
+	auto* object = scene->GetSelectedGO();
+	if (menu && object)
+	{
+		ImGui::SeparatorText(object->name.c_str());
+		if (ImGui::MenuItem("Inspect")) editor.ShowInspector();
+		if (document.Playing() && ImGui::MenuItem("Focus", "F")) Tree::Focus();
+	}
+	if (!object)
+	{
+		if (menu && ImGui::MenuItem("Scene Tools")) editor.ShowSceneTools();
+		auto* parent = scene->root;
+		if (document.editingPrefab && parent->children.size() == 1) parent = parent->children.front();
+		if (document.Playing() || tree->Locked(parent) || (document.editingPrefab && !parent->parent)) return;
+		if (menu) CreateMenu(parent);
+		const bool canPaste = !clipboard.empty() || !cutIds.empty();
+		bool paste = false;
+		if (menu) paste = ImGui::MenuItem("Paste", "Ctrl+V", false, canPaste);
+		else if (canPaste) paste = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V);
+		if (paste) Paste(parent, {});
+		return;
+	}
+	if (document.Playing()) return;
+
+	// Scene actions share the Hierarchy clipboard, lock checks and edit commands
+	// even when the Hierarchy has never been opened.
+	const Row row{object, {}, object->uuid, object->name, -1, object->parent ? 1 : 0, -1, !object->children.empty()};
+	if (menu)
+	{
+		auto moving = Tree::Selection(true);
+		std::erase(moving, object);
+		if (!moving.empty() && ImGui::MenuItem("Parent others to this object", nullptr, false, !tree->Locked(object)))
+		{
+			if (std::ranges::any_of(moving, PrefabRoot) || !Tree::Move(moving, object, {}, nullptr))
+			{
+				LOG(LOG_TYPE::ATTENTION, "Cannot move this selection. Check locks, cycles and parent transforms.");
+			}
+		}
+		for (auto* parent = object; parent; parent = parent->parent)
+		{
+			if (parent->prefab.is_null()) continue;
+			if (ImGui::BeginMenu("Prefab", !tree->Protected(parent)))
+			{
+				PrefabEditor::Inspector(*object);
+				ImGui::EndMenu();
+			}
+			break;
+		}
+		ImGui::Separator();
+		Menu(row);
+	}
+	else Commands(row, false);
+	if (startRename)
+	{
+		search.clear();
+		filter = 0;
+		filterKind.clear();
+		reveal = rename;
+		editor.ShowHierarchy();
+	}
+	FinishCommands();
+}
+
+void WindowHierarchy::FinishCommands()
+{
+	if (pending) std::exchange(pending, {})();
+	if (save)
+	{
+		tree->Save();
+		save = false;
+	}
 }
 
 const std::vector<WindowHierarchy::Creation>& WindowHierarchy::Creations()
@@ -930,9 +997,10 @@ const std::vector<WindowHierarchy::Creation>& WindowHierarchy::Creations()
 	return creations;
 }
 
-void WindowHierarchy::CreateMenu(GameObject* parent)
+void WindowHierarchy::CreateMenu(GameObject* parent, const std::string& folder)
 {
 	if (!ImGui::BeginMenu("New")) return;
+	const auto count = parent->children.size();
 	const auto& items = Creations();
 	for (size_t i = 0; i < items.size();)
 	{
@@ -949,6 +1017,14 @@ void WindowHierarchy::CreateMenu(GameObject* parent)
 		if (open && nested) ImGui::EndMenu();
 	}
 	ImGui::EndMenu();
+	if (parent->children.size() > count)
+	{
+		auto* object = parent->children.back();
+		Tree::Assign(object, folder);
+		tree->collapsed.erase(Tree::Key(parent, folder));
+		scene->Select(object, false);
+		selectedFolder.clear();
+	}
 }
 
 void WindowHierarchy::Marquee()
@@ -1095,11 +1171,6 @@ void WindowHierarchy::Update()
 		}
 		else if (editable && rows[current].visible) Commands(rows[current], false);
 	}
-	if (pending) std::exchange(pending, {})();
-	if (save)
-	{
-		tree->Save();
-		save = false;
-	}
+	FinishCommands();
 	ImGui::End();
 }

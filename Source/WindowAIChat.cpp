@@ -570,6 +570,37 @@ int WindowAIChat::Working() const
 	return chat.Busy() || (ai.IsEnabled() && chat.Waiting());
 }
 
+const Ember::Conversation* WindowAIChat::PendingRequest() const
+{
+	const auto& lead = chatSession.Current();
+	if (lead.Waiting()) return &lead;
+
+	const auto* team = chatSession.ActiveTeam();
+	if (!team || team->closed) return nullptr;
+	for (const auto& member : team->workers)
+	{
+		if (member->Active() && member->chat.Waiting()) return &member->chat;
+	}
+	return nullptr;
+}
+
+void WindowAIChat::OpenNotification()
+{
+	const auto* pending = PendingRequest();
+	const auto* team = chatSession.ActiveTeam();
+	if (pending && pending->worker && team)
+	{
+		InspectWorker(*team, *pending->worker);
+	}
+	else
+	{
+		ShowLead();
+		approvalName = "Ember";
+	}
+	noticeUntil = 0;
+	notice.clear();
+}
+
 std::string WindowAIChat::LeadActivity() const
 {
 	const auto& chat = chatSession.Current();
@@ -1409,7 +1440,6 @@ void WindowAIChat::Update()
 	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
 	{
 		// Keep the position saved under an earlier title.
-		bool moved = false;
 		for (const char* title : {Ember::previousChatTitle, "AI Chat"})
 		{
 			auto* previous = ImGui::FindWindowSettingsByID(ImHashStr(title));
@@ -1418,10 +1448,8 @@ void WindowAIChat::Update()
 			layout.ID = ImHashStr(Title);
 			ImGui::ClearWindowSettings(title);
 			*ImGui::CreateNewWindowSettings(Title) = layout;
-			moved = true;
 			break;
 		}
-		if (!moved) SetInitialLayout();
 	}
 	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0}))
 	{
@@ -1430,17 +1458,4 @@ void WindowAIChat::Update()
 		if (chatFont) ImGui::PopFont();
 	}
 	ImGui::End();
-}
-
-void WindowAIChat::SetInitialLayout()
-{
-	for (const char* title : {"Inspector", "Code Editor"})
-	{
-		if (auto* window = ImGui::FindWindowByName(title); window && window->DockId)
-		{
-			ImGui::SetNextWindowDockID(window->DockId);
-			return;
-		}
-	}
-	ImGui::SetNextWindowSize({400, 500});
 }

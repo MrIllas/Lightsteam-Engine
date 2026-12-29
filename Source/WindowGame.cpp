@@ -31,52 +31,67 @@ void WindowGame::Start()
 	camInstance = CameraProperties::Instance();
 }
 
+namespace
+{
+	// Aspect ratios come first, then the resolutions and the custom one.
+	constexpr const char* modes[] = {"Free Aspect", "16:9", "16:10", "21:9", "32:9", "4:3", "9:16",
+		"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Custom"};
+	static const float2 choices[] = {{0, 0}, {16, 9}, {16, 10}, {21, 9}, {32, 9}, {4, 3}, {9, 16},
+		{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
+	constexpr int firstResolution = 7, customResolution = IM_ARRAYSIZE(modes) - 1;
+}
+
+void WindowGame::DrawSettings()
+{
+	ImGui::SetNextItemWidth(142);
+	ImGui::Combo("##Aspect", &preset, modes, IM_ARRAYSIZE(modes));
+	ImGui::SameLine();
+	auto& stats = app.ui->renderer.previous;
+	ImGui::TextDisabled("%zu UI / %zu batches", stats.elements, stats.batches);
+	if (ImGui::IsItemHovered())
+		ImGui::SetTooltip("Layout %.2f ms  Draw %.2f ms  CPU layers %zu  GPU composites %zu  Cache %.1f MiB", stats.layoutMs, stats.drawMs,
+						  stats.cpuLayers, stats.gpuComposites, stats.cacheBytes / 1048576.);
+	if (preset == customResolution)
+	{
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(162);
+		ImGui::InputInt2("##Resolution", custom);
+		for (auto& dim : custom)
+			dim = std::clamp(dim, 1, 8192);
+	}
+	auto* root = SceneProperties::Instance()->root;
+	if (root && GameTime::IsStopped() && !app.scene->Locked())
+	{
+		ImGui::SeparatorText("Game cameras");
+		CameraActions(*root);
+	}
+}
+
+ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
+{
+	auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
+	float ratio = preset == 0 ? room.x / std::max(1.f, room.y) : choice.x / choice.y;
+	float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
+	windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
+	resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
+	if (!render) return resolution;
+
+	bound = camInstance->Bind(app.scene->generation, {resolution.x, resolution.y});
+	if (!bound && windowSize.y >= 1 && app.ui->HasOverlay(SceneProperties::Instance()->root))
+	{
+		camInstance->gameView.ResizeTarget({resolution.x, resolution.y});
+		bound = true;
+	}
+	return resolution;
+}
+
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	bound = false;
-
-	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar;
-	flags |= ImGuiWindowFlags_NoScrollWithMouse;
-	// Keys belong to the game during Play, not to the toolbar.
-	if (!GameTime::IsStopped()) flags |= ImGuiWindowFlags_NoNavInputs;
-
-	if (BeginWindow(flags))
+	if (BeginEditorBackdrop(name.c_str()))
 	{
-		// Aspect ratios come first, then the resolutions and the custom one.
-		static const char* modes[] = {"Free Aspect", "16:9", "16:10", "21:9", "32:9", "4:3", "9:16",
-			"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Custom"};
-		static const float2 choices[] = {{0, 0}, {16, 9}, {16, 10}, {21, 9}, {32, 9}, {4, 3}, {9, 16},
-			{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
-		constexpr int firstResolution = 7, customResolution = IM_ARRAYSIZE(modes) - 1;
-		ImGui::SetNextItemWidth(142);
-		ImGui::Combo("##Aspect", &preset, modes, IM_ARRAYSIZE(modes));
-		ImGui::SameLine();
-		auto& stats = app.ui->renderer.previous;
-		ImGui::TextDisabled("%zu UI / %zu batches", stats.elements, stats.batches);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("Layout %.2f ms  Draw %.2f ms  CPU layers %zu  GPU composites %zu  Cache %.1f MiB", stats.layoutMs, stats.drawMs,
-							  stats.cpuLayers, stats.gpuComposites, stats.cacheBytes / 1048576.);
-		if (preset == customResolution)
-		{
-			ImGui::SameLine();
-			ImGui::SetNextItemWidth(162);
-			ImGui::InputInt2("##Resolution", custom);
-			for (auto& dim : custom)
-				dim = std::clamp(dim, 1, 8192);
-		}
-		auto room = ImGui::GetContentRegionAvail();
-		auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
-		float ratio = preset == 0 ? room.x / std::max(1.f, room.y) : choice.x / choice.y;
-		float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
-		windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
-		resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
-		bound = camInstance->Bind(app.scene->generation, {resolution.x, resolution.y});
-		if (!bound && windowSize.y >= 1 && app.ui->HasOverlay(SceneProperties::Instance()->root))
-		{
-			camInstance->gameView.ResizeTarget({resolution.x, resolution.y});
-			bound = true;
-		}
+		const auto room = ImGui::GetContentRegionAvail();
+		PrepareView(room, true);
 		if (!bound && !camInstance->Visible())
 		{
 			DrawCameraSetup();
@@ -112,7 +127,7 @@ void WindowGame::RenderSpace()
 			origin.y += ImGui::GetStyle().ImageBorderSize;
 			visibleViewport = ImRect(origin, {origin.x + windowSize.x, origin.y + windowSize.y});
 			visibleViewport.ClipWith(ImGui::GetCurrentWindow()->ClipRect);
-			Scripts::gameFocused = ImGui::IsWindowFocused();
+			Scripts::gameFocused = ImGui::IsWindowFocused() && (!app.editor || !app.editor->SceneInputBlocked());
 			PlayerAPI::SetGameViewport(origin.x, origin.y, windowSize.x, windowSize.y);
 			if (camInstance->boundToken)
 				Scripts::DrawGameGizmos(camInstance->gameView, origin.x, origin.y, windowSize.x, windowSize.y, ImGui::IsItemHovered());

@@ -5,6 +5,8 @@
 #include "ComponentAnimator.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
+#include "GameTime.h"
+#include "Physics.h"
 #include "ImGuizmo/ImGuizmo.h"
 
 namespace
@@ -116,6 +118,7 @@ void SceneTransform::Apply(const SceneSettings& settings, const std::vector<Game
 			transform->position = pose.inverseParent.TransformPos(world);
 		}
 	}
+	if (!GameTime::IsStopped()) Physics::Invalidate();
 }
 
 void SceneTransform::Draw(const SceneSettings& settings, uint64_t generation)
@@ -130,7 +133,7 @@ void SceneTransform::Draw(const SceneSettings& settings, uint64_t generation)
 	}
 	if (objects.empty()) return;
 	Gizmos::Reset();
-	if (objects.size() == 1)
+	if (GameTime::IsStopped() && objects.size() == 1)
 	{
 		auto* animator = objects[0]->GetComponent<ComponentAnimator>(ANIMATOR);
 		if (animator && animator->editBone && animator->rig && !animator->selectedBone.empty())

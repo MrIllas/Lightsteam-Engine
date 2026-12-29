@@ -17,7 +17,6 @@ public:
 	void BeginPanels();
 	void EndPanels();
 
-	void PlayStarted(Window& game);
 	void Restore();
 	void Reset();
 	// Clears references before a window is removed from the panel list.
@@ -31,14 +30,12 @@ private:
 	void RestoreTabs();
 
 	Window* ToggledPanel() const;
-	Window* HoveredPanel() const;
 	bool LayoutChanged() const;
 	bool Dragged() const;
 
 	const std::vector<Window*>& windows;
 	Window* panel = nullptr;
 	Window* requested = nullptr;
-	Window* afterPlay = nullptr;
 
 	// Layout values that change while the panel is maximized.
 	ImGuiID rootId = 0;

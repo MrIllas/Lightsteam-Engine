@@ -98,10 +98,11 @@ void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 	{
 		for (auto title : group.panels)
 		{
-			panel(title, std::string("View > ") + group.title);
+			panel(title, std::string("View > ") + group.title, std::string_view(title) == "Library" ? "Ctrl+Space" : "");
 		}
 	}
-	panel("Docs", "Help", "F1");
+	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Shift+Space"});
+	panel("Docs", "Help");
 	panel("About", "Help");
 	auto& layouts = editor.layouts;
 	commands.push_back({"Save Layout...", "View > Layouts", [&layouts] { layouts.SaveAs(); }});
@@ -147,19 +148,22 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	const bool paused = GameTime::IsPaused();
 	const bool prefab = editor.projectSettings->scene.editingPrefab;
 	const std::string play = prefab ? "Finish editing the prefab first" : stopped ? "" : "Already playing";
-	commands.push_back({"Play", "Toolbar", [&editor] { editor.StartPlay(); }, "", play});
-	commands.push_back({"Stop", "Toolbar", [] { ScriptUI::SetControl(Control::Stop); }, "", stopped ? "Start Play first" : ""});
-	commands.push_back({paused ? "Resume" : "Pause", "Toolbar", [paused]
+	commands.push_back({"Play", "Play", [&editor] { editor.StartPlay(); }, "F5", play});
+	commands.push_back({"Stop", "Play", [] { ScriptUI::SetControl(Control::Stop); }, "F5", stopped ? "Start Play first" : ""});
+	commands.push_back({paused ? "Resume" : "Pause", "Play", [paused]
 	{
 		ScriptUI::SetControl(paused ? Control::Resume : Control::Pause);
-	}, "", stopped ? "Start Play first" : ""});
-	commands.push_back({"Tick", "Toolbar", [] { ScriptUI::SetControl(Control::Tick); },
-		"", paused ? "" : "Pause Play first", "step frame"});
+	}, "F6", stopped ? "Start Play first" : ""});
+	commands.push_back({"Tick", "Play", [] { ScriptUI::SetControl(Control::Tick); },
+		"F7", paused ? "" : "Pause Play first", "step frame"});
 
+	commands.push_back({editor.inspecting ? "Return to Game" : "Inspect Scene", "Play", [&editor] { editor.SwitchCamera(); },
+		"F8", stopped ? "Start Play first" : ""});
+	commands.push_back({"Fullscreen", "Scene", [&editor] { editor.ToggleFullscreen(); }, "F11", "", "borderless window"});
 	auto* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
 	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]
 	{
-		editor.OpenPanel(*view);
+		editor.ShowSceneTools();
 		view->toolbar.openSnaps = true;
 	}, "", "", "snapping grid distance angle increment"});
 	auto toggle = [&](const char* title, bool& value)

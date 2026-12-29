@@ -7,6 +7,7 @@ struct WindowPlacement
 {
 	int width, height;
 	bool maximized = false;
+	int x = SDL_WINDOWPOS_CENTERED, y = SDL_WINDOWPOS_CENTERED;
 
 	void Load(pugi::xml_node settings, int minWidth, int minHeight);
 

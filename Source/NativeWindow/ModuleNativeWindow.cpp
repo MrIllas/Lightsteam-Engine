@@ -105,7 +105,7 @@ void ModuleNativeWindow::LoadSettingsData(pugi::xml_node& load)
 	props.ToggleBorderless();
 	props.ToggleResizable();
 	SDL_SetWindowSize(props.window, props.w, props.h);
-	SDL_SetWindowPosition(props.window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+	SDL_SetWindowPosition(props.window, placement.x, placement.y);
 	if (placement.maximized && props.resizable && !SDL_MaximizeWindow(props.window))
 	{
 		LOG(LOG_TYPE::ERRO, "Cannot maximize editor window: %s", SDL_GetError());

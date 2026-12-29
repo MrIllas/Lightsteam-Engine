@@ -28,7 +28,6 @@ private:
 		bool chosen = true;
 	};
 
-	static void SetInitialLayout();
 	void Draw();
 	void Load();
 	void DrawActive();

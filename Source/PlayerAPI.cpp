@@ -570,7 +570,7 @@ namespace PlayerAPI
 
 	void UIPointer(const Application& app, float& x, float& y)
 	{
-		auto pos = Pointer(app, true, false);
+		auto pos = Pointer(app, app.game || Scripts::gameFocused, false);
 		x = pos.at("X");
 		y = pos.at("Y");
 	}

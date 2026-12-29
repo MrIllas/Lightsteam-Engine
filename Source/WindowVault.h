@@ -39,6 +39,7 @@ public:
 	void Poll();
 	void Shutdown();
 	bool Drop(const char* path, float x, float y);
+	bool Importing() const { return !transfer.files.empty() && !transfer.toVault; }
 	void ImportInto(const std::string& folder);
 	Json Execute(const Ember::Step& step);
 	void Inspect(Ember::Request& request, const Ember::Profile& profile, const std::string& file, const std::string& version);

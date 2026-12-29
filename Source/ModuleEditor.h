@@ -8,6 +8,8 @@
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
+#include "EditorWorkspace.h"
+#include "EditorOverlays.h"
 #include "CommandPalette.h"
 #include "BakedLightingEditor.h"
 
@@ -27,6 +29,11 @@ namespace Ember
 }
 
 class Window;
+class WindowHierarchy;
+class WindowScene;
+class WindowGame;
+class WindowLibrary;
+class WindowConsole;
 class WindowAIChat;
 class WindowDocs;
 class WindowVault;
@@ -90,6 +97,11 @@ public:
 	UpdateStatus PostUpdate();
 
 	void DrawEditorGui();
+	bool SceneInputBlocked() const;
+	void ShowInspector();
+	void ShowHierarchy();
+	void ShowSceneTools();
+	WindowHierarchy& Hierarchy() const;
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;
@@ -124,7 +136,13 @@ private:
 	ProjectHistory* history = nullptr;
 
 	void MainMenuBar();
-	void SubMenuBar();
+	void Shortcuts();
+	void DrawContext();
+	void SyncPlayback();
+	void SwitchCamera();
+	void ToggleTools();
+	void TogglePanel(Window& window);
+	void ToggleFullscreen();
 	void StartPlay();
 	WindowProjectSettings* projectSettings = nullptr;
 	LibraryThumbnails thumbnails;
@@ -139,7 +157,20 @@ private:
 	PanelMaximizer maximizer{windows};
 	EditorLayouts layouts;
 	CommandPalette palette;
-	int windowGameCount;
+	EditorWorkspace workspace{windows};
+	EditorOverlays overlays;
+	WindowScene* sceneView = nullptr;
+	WindowGame* gameView = nullptr;
+	WindowLibrary* drawer = nullptr;
+	WindowConsole* console = nullptr;
+	Window* sceneTools = nullptr;
+	bool menuVisible = false;
+	bool dismissing = false;
+	bool inspecting = false;
+	bool visitedLive = false;
+	bool focusView = true;
+	bool wasPlaying = false;
+	std::unique_ptr<Camera> editCamera;
 
 	EditorProperties* eProps = nullptr;
 };

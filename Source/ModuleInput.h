@@ -35,10 +35,12 @@ public:
 		return keyboard[id];
 	}
 
-	// Shift + Space maximizes editor panels, so a game running in the editor does not receive it.
+	// The host reserves shortcuts for the full press, including the release frame.
+	bool reservedKeys[SDL_SCANCODE_COUNT]{};
 	KEY_STATE GetGameKey(int id) const
 	{
-		return editorSpace && id == SDL_SCANCODE_SPACE ? KEY_IDLE : keyboard[id];
+		if (reservedKeys[id] || (editorSpace && id == SDL_SCANCODE_SPACE)) return KEY_IDLE;
+		return keyboard[id];
 	}
 
 	KEY_STATE GetMouseButton(int id) const

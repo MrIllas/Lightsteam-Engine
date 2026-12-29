@@ -103,6 +103,7 @@ public:
 private:
 	GameObject* authored = nullptr;
 	std::string authoredPath;
+	std::vector<std::string> authoredSelection;
 	int cameraIndex = -1;
 	std::vector<ComponentCamera*> cameras;
 
