@@ -125,12 +125,8 @@
     <ClCompile Include="LiveReflections.cpp" />
     <ClInclude Include="ShadowAtlas.h" />
     <ClInclude Include="DynamicIrradiance.h" />
-    <ClInclude Include="Pipelines\RayTracing\ShaderRays.h" />
     <ClInclude Include="Pipelines\RayTracing\RayLighting.h" />
     <ClInclude Include="LiveReflections.h" />
-    <ClInclude Include="ShaderAtmosphere.h" />
-    <ClInclude Include="ShaderVisibility.h" />
-    <ClInclude Include="ShaderLayers.h" />
     <ClInclude Include="PostSettings.h" />
     <ClInclude Include="GraphicsLimits.h" />
     <ClInclude Include="GraphicsDepth.h" />
@@ -141,7 +137,6 @@
     <ClCompile Include="VisualPick.cpp" />
     <ClCompile Include="ForwardPass.cpp" />
     <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp" />
-    <ClInclude Include="Pipelines\Polyx\ShaderReveal.h" />
     <ClInclude Include="Pipelines\Polyx\GraphicsProbe.h" />
     <ClInclude Include="Pipelines\Polyx\GraphicsProbe.inl" />
     <ClCompile Include="Pipelines\Rasterized\RasterizedPipeline.cpp" />
@@ -159,8 +154,6 @@
     <ClInclude Include="Pipelines\RayTracing\RayLightingSpirv.h" />
     <ClInclude Include="Pipelines\RayTracing\GraphicsRays.inl" />
     <ClInclude Include="LightClustersSpirv.h" />
-    <ClInclude Include="ShaderLighting.h" />
-    <ClInclude Include="ShaderSurfaces.h" />
     <ClInclude Include="ForwardPass.h" />
     <ClInclude Include="RenderPipeline.h" />
     <ClInclude Include="Pipelines\Shared\Forward3D.h" />
@@ -168,13 +161,7 @@
     <ClInclude Include="Pipelines\Polyx\PolyxGrid.h" />
     <ClInclude Include="Pipelines\Polyx\PolyxSettings.h" />
     <ClInclude Include="Pipelines\Polyx\TexelSplatting.h" />
-    <ClInclude Include="Pipelines\Polyx\TexelSplattingShader.h" />
     <ClInclude Include="ShaderProblem.h" />
-    <None Include="Pipelines\RayTracing\RayLighting.hlsl" />
-    <None Include="CloudTransmission.hlsli" />
-    <None Include="SpecularBRDF.hlsli" />
-    <None Include="LightClusters.hlsl" />
-    <None Include="AutoExposure.hlsl" />
     <ClInclude Include="AutoExposureSpirv.h" />
     <ClInclude Include="ExposureHistory.h" />
     <ClCompile Include="CameraSettings.cpp" />
@@ -280,12 +267,14 @@
     <ClCompile Include="ResourceTexture.cpp" />
     <ClCompile Include="BlockCompression.cpp" />
     <ClCompile Include="Shader.cpp" />
+    <ClCompile Include="RenderingPackage.cpp" />
+    <ClInclude Include="RenderingPackage.h" />
+    <None Include="..\Resources\Packages\Rendering\**\*" />
     <ClCompile Include="ShaderManager.cpp" />
     <ClCompile Include="TextureImporter.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application.h" />
-    <ClInclude Include="BaseShaders.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ComponentCamera.h" />
     <ClInclude Include="ComponentLight.h" />

@@ -10,6 +10,7 @@
 #include "ModuleScene.h"
 #include "ShaderManager.h"
 #include "ShaderAuthoring.h"
+#include "RenderingPackage.h"
 #include "GameTime.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
@@ -270,7 +271,7 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 	const auto extension = Projects::FromUtf8(path).extension();
 	auto kind = Tab::Kind::Markdown;
 	if (!_wcsicmp(extension.c_str(), L".txt")) kind = Tab::Kind::PlainText;
-	if (!_wcsicmp(extension.c_str(), L".hlsl") || !_wcsicmp(extension.c_str(), L".hlsli")) kind = Tab::Kind::ShaderInclude;
+	if (!_wcsicmp(extension.c_str(), L".shader") || !_wcsicmp(extension.c_str(), L".hlsl") || !_wcsicmp(extension.c_str(), L".hlsli")) kind = Tab::Kind::ShaderInclude;
 	if (!_wcsicmp(extension.c_str(), L".json") ||
 		(!extension.empty() && ModuleResources::GetResourceType(Projects::Utf8(extension).substr(1)) == RESOURCE_TYPE::ANIMATION_DATA))
 		kind = Tab::Kind::Json;
@@ -288,6 +289,7 @@ WindowCodeEditor::Tab& WindowCodeEditor::DocumentTab(const std::string& path)
 		UseStylesheetLanguage(tab.editor);
 	}
 	tab.editor.SetText(text);
+	if (path.starts_with(RenderingPackage::root)) tab.editor.SetReadOnlyEnabled(true);
 	tab.savedText = tab.Text();
 	if (kind == Tab::Kind::Json) tab.ValidateJson();
 	return tab;
@@ -776,7 +778,7 @@ void WindowCodeEditor::MenuBar(Tab* tab)
 			ImGui::EndMenu();
 		}
 		ImGui::Separator();
-		if (ImGui::MenuItem("Save", "Ctrl+S", false, tab != nullptr)) RequestSave(activePath);
+		if (ImGui::MenuItem("Save", "Ctrl+S", false, tab && !tab->editor.IsReadOnlyEnabled())) RequestSave(activePath);
 		if (ImGui::MenuItem("Save All", "Ctrl+Shift+S")) RequestSave({});
 		ImGui::EndMenu();
 	}
@@ -937,7 +939,7 @@ void WindowCodeEditor::Update()
 	if (tab && tab->IsScript() && GetProject().Buffers().contains(activePath)) SyncScript(activePath, *tab);
 	MenuBar(tab);
 	if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_S)) RequestSave({});
-	if (tab && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S)) RequestSave(activePath);
+	if (tab && !tab->editor.IsReadOnlyEnabled() && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S)) RequestSave(activePath);
 
 	// Compile and Save All can refresh the project and remove a deleted file.
 	if (tab && tab->IsScript() && !GetProject().Buffers().contains(activePath)) tab = nullptr;
@@ -981,7 +983,22 @@ void WindowCodeEditor::Update()
 		}
 		if (tab->IsHlsl())
 		{
-			ShaderAuthoring::DrawSnippets(editor);
+			if (editor.IsReadOnlyEnabled()) ImGui::TextDisabled("Read-only package");
+			else ShaderAuthoring::DrawSnippets(editor);
+			ImGui::SameLine();
+			const bool shortcut = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+				ImGui::IsKeyChordPressed(ImGuiKey_F12);
+			if (ImGui::SmallButton("Definition (F12)") || shortcut)
+			{
+				const auto word = editor.GetWord(editor.GetMainCursorPosition());
+				if (const auto* location = ShaderAuthoring::FindDefinition(word))
+				{
+					OpenDocument(location->path);
+					if (auto target = tabs.find(location->path); target != tabs.end())
+						target->second.editor.SetCursor({size_t(location->line - 1), 0});
+				}
+				else notice = "No shader library definition for " + word;
+			}
 			ImGui::SameLine();
 		}
 		auto pos = editor.GetCurrentCursorPosition();

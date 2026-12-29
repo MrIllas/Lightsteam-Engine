@@ -9,6 +9,7 @@
 #include "ModuleCamera3D.h"
 #include "Pipelines/Polyx/TexelSplatting.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ResourceMesh.h"
 #include "GameObject.h"
 #include "Physics.h"
@@ -645,8 +646,41 @@ namespace Inspector
 		}
 		if (part.type == ANIMATOR || part.type == DIRECTOR || part.type == PARTICLE_EMITTER)
 		{
-			if (nodes.size() == 1) nodes.front()->GetComponent(part.type)->UpdateGUI();
-			else ImGui::TextDisabled("Select one object to edit its animation");
+			if (nodes.size() != 1)
+			{
+				ImGui::TextDisabled("Select one object to edit its animation");
+				return;
+			}
+			if (part.type == PARTICLE_EMITTER)
+			{
+				auto* emitter = nodes.front()->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+				auto id = emitter->materialSlot.MaterialId();
+				{
+					Row row("Material", column);
+					if (panel.references.Asset("##Material", id, RESOURCE_TYPE::MATERIAL, false))
+						emitter->materialSlot.AssignMaterial(id);
+				}
+				if (!id.empty())
+				{
+					auto material = emitter->GetSharedMaterial();
+					auto* shader = material ? material->GetShader() : nullptr;
+					if (!shader || !shader->Program().usesObject || material->HasFeature(ShaderFeature::Decal))
+						ImGui::TextWrapped("Choose a mesh material for particles. Using the default until it is available.");
+					if (ImGui::TreeNode("Particle material"))
+					{
+						try
+						{
+							panel.materials.DrawSlots({&emitter->materialSlot}, playing, all ? "" : panel.filter, column);
+						}
+						catch (const std::exception& e)
+						{
+							Error(e.what());
+						}
+						ImGui::TreePop();
+					}
+				}
+			}
+			nodes.front()->GetComponent(part.type)->UpdateGUI();
 			return;
 		}
 		if (part.type == TESTING)
@@ -707,7 +741,7 @@ namespace Inspector
 				}
 			}
 			if (specific && !expanded) continue;
-			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "Lightmap")) continue;
+			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "MaterialOverrideSemantics" || key == "Lightmap")) continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
 			if (part.type == LIGHT)
 			{

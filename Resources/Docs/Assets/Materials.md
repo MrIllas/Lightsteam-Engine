@@ -18,9 +18,9 @@ Select a material in the Library or expand **Mesh Renderer** on an object. Chang
 
 **Lightsteam/Unlit** combines `color` and `albedo` without lighting. Use `cutoff` to clip
 transparent texels, **Multiply vertex color** to include the mesh tint and **Albedo uses UV1**
-for the second UV set. The albedo scale, offset and rotation work as they do in PBR.
+for the second UV set. The albedo scale, offset and rotation work as they do in PBR. The emission map uses UV0 independently of the albedo transform.
 
-Choose **Lightsteam/Cel** for discrete light bands, highlights and rim lighting, **Lightsteam/Flat** for face lighting, or **Lightsteam/VertexLit** for lighting at vertices. These shaders can share a scene and work with both [rendering modes](../Editor/Project-Settings.md#rendering). Polyx cameras support [texel splatting](../API/Camera.md#texelsplatting) in both projections and keep the orthographic pixel grid. Both modes can apply a palette to the whole image.
+Choose **Lightsteam/Cel** for discrete light bands, highlights and rim lighting, **Lightsteam/Flat** for face lighting, or **Lightsteam/VertexLit** for lighting at vertices. These shaders can share a scene and work with all three [rendering pipelines](../Editor/Project-Settings.md#rendering). Polyx cameras support [texel splatting](../API/Camera.md#texelsplatting) in both projections and keep the orthographic pixel grid. All three pipelines can apply a palette to the whole image.
 
 When you switch shaders, the material keeps values whose names the new shader does not use. They return when you switch back.
 

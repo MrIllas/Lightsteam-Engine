@@ -3,6 +3,27 @@
 #include "ShaderValue.h"
 #include <map>
 #include <optional>
+#include <span>
+
+enum class ShaderFeature : uint32_t
+{
+	Decal,
+	Refraction,
+	Subsurface,
+	InstanceColor,
+	StaticCoverage,
+	ReflectionReplay,
+	MaterialRoughness,
+	VertexColor
+};
+
+struct ShaderFeatures
+{
+	uint32_t mask = 0;
+	static std::span<const char* const> Names();
+	bool Has(ShaderFeature feature) const;
+	std::vector<std::string> List() const;
+};
 
 enum class ShaderPass
 {
@@ -12,7 +33,8 @@ enum class ShaderPass
 	Motion,
 	Selection,
 	Capture,
-	Instanced
+	Instanced,
+	RaySurface
 };
 
 // The result of compiling one .shader file. Player packages carry only this data.
@@ -21,6 +43,7 @@ struct CompiledShader
 	std::string name;
 	std::vector<ShaderProperty> properties;
 	Graphics::RenderState state;
+	ShaderFeatures features;
 	Graphics::Program program;
 	std::map<ShaderPass, Graphics::Program> passes;
 	std::map<std::string, std::string> includes;
@@ -71,6 +94,8 @@ public:
 	const std::string& Name() const { return compiled.name; }
 	const std::vector<ShaderProperty>& Properties() const { return compiled.properties; }
 	const ShaderProperty* FindProperty(const std::string& name) const;
+	const ShaderProperty* FindSemantic(std::string_view semantic) const;
+	const ShaderFeatures& Features() const { return compiled.features; }
 	bool Uses(const std::string& name) const;
 	const Graphics::RenderState& State() const { return compiled.state; }
 	float BoundsPadding() const { return compiled.boundsPadding; }

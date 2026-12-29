@@ -51,7 +51,7 @@ namespace
 			return direction.Normalized();
 		}
 
-#include "CloudTransmission.hlsli"
+#include "../Resources/Packages/Rendering/ShaderLibrary/CloudTransmission.hlsli"
 	}
 
 	float3 ReadVector(const float* v)
@@ -127,6 +127,7 @@ namespace
 		float3 emission;
 		float metallic;
 		float cutoff;
+		bool painted;
 		SurfaceMap albedo, glow, metal;
 
 		Surface(ComponentMeshRenderer& renderer, Material& material)
@@ -135,6 +136,7 @@ namespace
 			emission = ShaderValues::ToLinear(renderer.Property(&material, "emission", float4(0, 0, 0, 1))).xyz();
 			metallic = std::clamp(renderer.Property(&material, "metallic", 0.f), 0.f, 1.f);
 			cutoff = renderer.Property(&material, "cutoff", 0.f);
+			painted = renderer.UsesVertexColor(&material);
 			albedo.Resolve(renderer, material, "albedo");
 			if (emission.MaxElement() > 0) glow.Resolve(renderer, material, "emissionMap");
 			if (metallic > 0) metal.Resolve(renderer, material, "metallicRoughness");
@@ -143,7 +145,7 @@ namespace
 		bool Matches(const Surface& other) const
 		{
 			return color.Equals(other.color) && emission.Equals(other.emission) && metallic == other.metallic &&
-				cutoff == other.cutoff && albedo.Matches(other.albedo) && glow.Matches(other.glow) && metal.Matches(other.metal);
+				cutoff == other.cutoff && painted == other.painted && albedo.Matches(other.albedo) && glow.Matches(other.glow) && metal.Matches(other.metal);
 		}
 	};
 
@@ -310,7 +312,8 @@ namespace
 				float w = 1 - u - v;
 				auto uv = a.texCoords * w + b.texCoords * u + c.texCoords * v;
 				auto uv1 = a.uv1 * w + b.uv1 * u + c.uv1 * v;
-				auto base = surface.color.Mul(surface.albedo.Read(uv, uv1)).Mul(a.color * w + b.color * u + c.color * v);
+				auto base = surface.color.Mul(surface.albedo.Read(uv, uv1));
+				if (surface.painted) base = base.Mul(a.color * w + b.color * u + c.color * v);
 				if (base.w < surface.cutoff) continue;
 				if (any) return true;
 				found = true;
@@ -457,7 +460,7 @@ struct DynamicIrradiance::Geometry
 		{
 			auto& renderer = *item.component;
 			auto material = renderer.GetSharedMaterial();
-			if (!material || material->Transparent() || material->ShaderId() == Shader::decal) continue;
+			if (!material || material->Transparent() || material->HasFeature(ShaderFeature::Decal)) continue;
 			auto* resource = renderer.Resource();
 			if (!resource || !resource->meshRenderer || !item.bounds.IsFinite()) continue;
 			auto handle = resource->meshRenderer->Geometry();

@@ -2,6 +2,7 @@
 #include "Animation.h"
 #include "Component.h"
 #include "Graphics.h"
+#include "Material.h"
 #include <random>
 #include <span>
 
@@ -15,6 +16,8 @@ public:
 	void UpdateGUI() override;
 	Animation::Json SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
+	std::shared_ptr<Material> GetSharedMaterial();
+	MaterialSlot materialSlot;
 	void Burst(int amount = 0);
 	void Simulate(float delta);
 	void Draw(const Camera& camera, bool depth, std::span<const size_t> indices = {}, bool motionMask = false);

@@ -53,55 +53,36 @@ bool ComponentMeshRenderer::Bounds(float4x4& pose, AABB& box, const float4x4* su
 
 std::shared_ptr<Material> ComponentMeshRenderer::GetSharedMaterial()
 {
-	if (runtimeMaterial || materialLookup == Resource::Changes()) return material;
-	auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
-	material = asset ? asset->Get() : nullptr;
-	materialLookup = Resource::Changes();
+	auto material = slot.GetSharedMaterial();
+	if (material && !properties.values.empty()) properties.Bind(material->GetShader());
 	return material;
+}
+
+bool ComponentMeshRenderer::UsesVertexColor(const Material* source) const
+{
+	if (!source) return false;
+	const float enabled = source->HasFeature(ShaderFeature::VertexColor) ? 1.f : 0.f;
+	return Property(source, "vertexColor", enabled) > .5f;
 }
 
 std::shared_ptr<Material> ComponentMeshRenderer::GetMaterial()
 {
-	if (ownsMaterial) return material;
-	auto shared = GetSharedMaterial();
-	if (!shared) return nullptr;
-	auto copy = std::make_shared<Material>(*shared);
-	copy->uuid = LS_UUID::Generate();
-	copy->name += " (Instance)";
-	SetMaterial(copy);
-	ownsMaterial = true;
-	return copy;
+	return slot.GetMaterial();
 }
 
 void ComponentMeshRenderer::SetMaterial(std::shared_ptr<Material> next)
 {
-	materialId = next ? next->uuid : "";
-	material = std::move(next);
-	runtimeMaterial = material != nullptr;
-	ownsMaterial = false;
+	slot.SetMaterial(std::move(next));
 }
 
 void ComponentMeshRenderer::AssignMaterial(const std::string& id)
 {
-	material.reset();
-	materialId = id;
-	materialLookup = 0;
-	runtimeMaterial = ownsMaterial = false;
+	slot.AssignMaterial(id);
 }
 
 void ComponentMeshRenderer::CopyMaterial(ComponentMeshRenderer& source)
 {
-	if (!source.runtimeMaterial)
-	{
-		AssignMaterial(source.materialId);
-		return;
-	}
-	SetMaterial(source.material);
-	if (!source.ownsMaterial) return;
-	auto copy = std::make_shared<Material>(*source.material);
-	copy->uuid = LS_UUID::Generate();
-	SetMaterial(copy);
-	ownsMaterial = true;
+	slot.CopyMaterial(source.slot);
 }
 
 void ComponentMeshRenderer::AssignMesh(const std::string& id)
@@ -141,7 +122,7 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 		data.SetString("Model Uuid", missingModel);
 	}
 
-	if (!materialId.empty()) data.SetString("Material Uuid", materialId);
+	if (!MaterialId().empty()) data.SetString("Material Uuid", MaterialId());
 	if (skinIndex >= 0) data.SetInt("Skin", skinIndex);
 	if (!lods.empty()) data.data["lods"] = Lods();
 	data.SetInt("sortingLayer", sortingLayer);
@@ -153,6 +134,8 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	data.SetBool("castShadows", castShadows);
 	data.SetBool("receiveShadows", receiveShadows);
 	if (lightmap) data.data["Lightmap"] = lightmap->Save();
+	if (!properties.values.empty()) GetSharedMaterial();
+	if (!properties.semantics.empty()) data.data["MaterialOverrideSemantics"] = properties.semantics;
 	for (const auto& [key, value] : properties.values)
 	{
 		data.data["MaterialOverrides"][key] = ShaderValues::Write(value);
@@ -169,7 +152,8 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 	lightmap.reset();
 	if (data.data.contains("Lightmap"))
 		lightmap = std::make_unique<BakedSurface>(data.data.at("Lightmap"));
-	properties.Load(data.data.value("MaterialOverrides", nlohmann::ordered_json::object()));
+	properties.Load(data.data.value("MaterialOverrides", nlohmann::ordered_json::object()),
+		data.data.value("MaterialOverrideSemantics", nlohmann::ordered_json::object()));
 	skinIndex = data.data.value("Skin", -1);
 	std::string meshToLoad(data.GetString("Mesh Uuid"));
 	std::string modelToLoad(data.GetString("Model Uuid"));

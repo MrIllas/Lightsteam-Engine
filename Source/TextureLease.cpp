@@ -5,56 +5,61 @@
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <execution>
 #include <map>
+#include <numeric>
 
 namespace
 {
 	std::map<std::string, Graphics::Handle> builtins;
 
-	// Integrate the same correlated GGX visibility used by ShadePBR. Each Hammersley
-	// sample produces one half-vector, shared by every view angle in the current row.
+	// Integrate correlated GGX over visible normals. Sampling the spherical cap
+	// keeps the weights bounded even when the view grazes the surface.
 	Graphics::Handle CreateBrdfLookup()
 	{
 		constexpr unsigned size = 64;
-		constexpr unsigned samples = 256;
+		constexpr unsigned samples = 233;
 		std::vector<uint8_t> pixels(size * size * 4);
-		std::array<float, samples> cosPhi{}, xi{};
+		std::array<float, samples> cosPhi{};
 		for (unsigned i = 0; i < samples; ++i)
 		{
-			cosPhi[i] = std::cos(6.283185307f * i / samples);
-			unsigned reversed = 0;
-			for (unsigned bit = 0; bit < 8; ++bit)
-			{
-				reversed = reversed * 2 + ((i >> bit) & 1);
-			}
-			xi[i] = (reversed + .5f) / samples;
+			// A Fibonacci spiral distributes the azimuth across each latitude.
+			cosPhi[i] = std::cos(2.39996323f * i);
 		}
 
-		for (unsigned row = 0; row < size; ++row)
+		std::array<unsigned, size> rows;
+		std::iota(rows.begin(), rows.end(), 0u);
+		std::for_each(std::execution::par, rows.begin(), rows.end(), [&](unsigned row)
 		{
-			const float roughness = std::max(.045f, (row + .5f) / size);
+			// Include both endpoints. LS_SplitSum maps them to texel centers.
+			const float roughness = std::max(.045f, float(row) / (size - 1));
 			const float alpha = roughness * roughness;
 			const float a2 = alpha * alpha;
-			std::array<float, samples> hx{}, nh{};
-			for (unsigned i = 0; i < samples; ++i)
-			{
-				nh[i] = std::sqrt((1 - xi[i]) / (1 + (a2 - 1) * xi[i]));
-				hx[i] = cosPhi[i] * std::sqrt(std::max(0.f, 1 - nh[i] * nh[i]));
-			}
 			for (unsigned column = 0; column < size; ++column)
 			{
-				const float nv = (column + .5f) / size;
+				const float nv = std::max(.0001f, float(column) / (size - 1));
 				const float vx = std::sqrt(1 - nv * nv);
 				const float viewMask = std::sqrt(nv * nv * (1 - a2) + a2);
+				const float stretchedX = alpha * vx / viewMask;
+				const float stretchedZ = nv / viewMask;
+				const float step = (1 + stretchedZ) / samples;
 				float scale = 0, bias = 0;
 				for (unsigned i = 0; i < samples; ++i)
 				{
-					const float vh = std::min(vx * hx[i] + nv * nh[i], 1.f);
-					const float nl = 2 * vh * nh[i] - nv;
+					const float z = 1 - (i + .5f) * step;
+					const float radius2 = 1 - z * z;
+					const float x = cosPhi[i] * std::sqrt(radius2);
+					const float hx = alpha * (x + stretchedX);
+					const float hy2 = a2 * (radius2 - x * x);
+					const float hz = z + stretchedZ;
+					const float inverseLength = 1 / std::sqrt(hx * hx + hy2 + hz * hz);
+					const float vh = std::min((vx * hx + nv * hz) * inverseLength, 1.f);
+					const float nl = 2 * vh * hz * inverseLength - nv;
 					if (nl <= 0) continue;
 					const float lightMask = std::sqrt(nl * nl * (1 - a2) + a2);
-					const float weight = 2 * nl * vh / (nh[i] * (nl * viewMask + nv * lightMask));
+					const float weight = nl * (viewMask + nv) / (nl * viewMask + nv * lightMask);
 					const float f = 1 - vh;
 					const float fresnel = f * f * f * f * f;
 					scale += (1 - fresnel) * weight;
@@ -72,7 +77,7 @@ namespace
 				pack(scale, pixel);
 				pack(bias, pixel + 1);
 			}
-		}
+		});
 		return Graphics::CreateTexture(size, size, pixels.data(), false, false, true);
 	}
 }

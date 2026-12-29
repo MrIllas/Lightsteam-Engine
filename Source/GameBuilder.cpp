@@ -91,7 +91,7 @@ namespace
 		const GraphicsPipeline pipeline;
 		std::map<std::string, Asset> assets;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
-		std::set<std::string> fullScreenMaterials;
+		std::set<std::string> fullScreenMaterials, particleMaterials;
 		Json database = Json::object();
 		Json imageRequirements = Json::object();
 		const Authoring::Project* scripting = nullptr;
@@ -214,6 +214,15 @@ namespace
 								Include(track.value("prefab", ""), Type::PREFAB);
 							}
 							break;
+						case PARTICLE_EMITTER:
+						{
+							const auto id = c.at("Burst").value("material", "");
+							if (id.empty()) break;
+							Include(id, Type::MATERIAL);
+							if (!particleMaterials.contains(id))
+								throw std::runtime_error("Choose a mesh material for the particle emitter on " + node.at("Name").get<std::string>());
+							break;
+						}
 						case MESH_RENDERER:
 						{
 							if (pipeline != GraphicsPipeline::Polyx) PolyxMeshSettings::Strip(c);
@@ -290,12 +299,14 @@ namespace
 			auto builtin = std::ranges::find_if(builtins, [&](auto& entry) { return shaderId == entry.name; });
 			if (builtin == builtins.end()) Include(shaderId, Type::SHADER);
 			else if (!builtinShaders.contains(shaderId))
-				builtinShaders.emplace(shaderId, ShaderCompiler::CompileForPlayer(builtin->source, builtin->name, pipeline));
+				builtinShaders.emplace(shaderId, ShaderCompiler::CompileForPlayer(builtin->Source(), builtin->name, pipeline));
 			const auto& shader = builtin == builtins.end() ? shaders.at(shaderId) : builtinShaders.at(shaderId);
 			if (!shader.program.generator.empty())
 			{
 				throw std::runtime_error("Material cannot use render texture generator " + shader.name);
 			}
+			if (shader.program.usesObject && !shader.features.Has(ShaderFeature::Decal)) particleMaterials.insert(id);
+			material.BindForExport(shader);
 			const auto& textures = shader.program.textures;
 			const auto sourceInput = std::ranges::find(textures, "source", &Graphics::TextureField::name);
 			if (!shader.program.usesObject && sourceInput != textures.end())
@@ -625,7 +636,7 @@ namespace
 				if (!builtin.package) continue;
 				if (pipeline != GraphicsPipeline::Polyx && std::string_view(builtin.name) == Shader::splat) continue;
 				if (!builtinShaders.contains(builtin.name))
-					builtinShaders.emplace(builtin.name, ShaderCompiler::CompileForPlayer(builtin.source, builtin.name, pipeline));
+					builtinShaders.emplace(builtin.name, ShaderCompiler::CompileForPlayer(builtin.Source(), builtin.name, pipeline));
 				const auto& shader = builtinShaders.at(builtin.name);
 				describe(builtin.package, shader);
 				archive.Add(builtin.package, Shader::Encode(shader));

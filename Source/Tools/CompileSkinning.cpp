@@ -21,7 +21,7 @@ struct Kernel
 static ComPtr<IDxcBlob> Compile(IDxcCompiler3& compiler, IDxcIncludeHandler& includes, const std::string& code, const Arguments& target,
 	const Arguments& arguments)
 {
-	Arguments options{L"-spirv", L"-I", L"Source"};
+	Arguments options{L"-spirv", L"-I", L"Resources/Packages/Rendering/RayTracing"};
 	options.insert(options.end(), target.begin(), target.end());
 	options.insert(options.end(), arguments.begin(), arguments.end());
 	DxcBuffer source{code.data(), code.size(), DXC_CP_UTF8};
@@ -41,7 +41,8 @@ static ComPtr<IDxcBlob> Compile(IDxcCompiler3& compiler, IDxcIncludeHandler& inc
 static bool Generate(IDxcCompiler3& compiler, IDxcIncludeHandler& includes, const std::string& name, const Arguments& target,
 	const std::vector<Kernel>& kernels)
 {
-	std::ifstream shader("Source/" + name + ".hlsl");
+	const auto path = name.starts_with("Pipelines/") ? name.substr(10) : "Internal/" + name;
+	std::ifstream shader("Resources/Packages/Rendering/" + path + ".hlsl");
 	if (!shader) return false;
 	const std::string code(std::istreambuf_iterator<char>{shader}, {});
 	std::vector<ComPtr<IDxcBlob>> objects;
@@ -87,6 +88,6 @@ int main()
 	return generate("Pipelines/RayTracing/RayLighting", rays, {
 		{"rayLighting", {L"-E", L"Trace"}},
 		{"rayTextured", {L"-E", L"Trace", L"-D", L"LS_TEXTURED_HITS=1"}},
-		{"rayDiffuse", {L"-E", L"FilterDiffuse"}}
+		{"rayFilter", {L"-E", L"FilterRadiance"}}
 	}) ? 0 : 1;
 }

@@ -16,6 +16,8 @@ namespace IndirectBake
 	{
 		int width = 0, height = 0;
 		std::vector<float4> pixels;
+		TextureSampling sampling{};
+		bool nearest = false;
 		float4 Sample(float2 uv, bool panorama = false) const;
 	};
 

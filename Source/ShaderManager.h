@@ -11,7 +11,8 @@ namespace ShaderManager
 	struct Builtin
 	{
 		const char* name;
-		const std::string& source;
+		const char* path;
+		const std::string& Source() const;
 		// The path inside player packages. Null for editor-only shaders.
 		const char* package;
 		bool selectable;
@@ -24,8 +25,8 @@ namespace ShaderManager
 		std::string id, name;
 	};
 
-	inline constexpr uint32_t VulkanFormat = 0x4c535636;
-	inline constexpr uint32_t GeneratorFormat = 0x4c534736;
+	inline constexpr uint32_t VulkanFormat = 0x4c535637;
+	inline constexpr uint32_t GeneratorFormat = 0x4c534737;
 	bool CurrentFormat(uint32_t format);
 	// The importer records the stage so asset pickers do not compile unloaded shaders.
 	bool IsGenerator(const ResourceShader& resource);

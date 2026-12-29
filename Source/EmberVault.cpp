@@ -54,7 +54,7 @@ namespace Ember
 	}
 	bool SourceCode(const std::string& name)
 	{
-		return Matches(name, " .cs .shader .lss ");
+		return Matches(name, " .cs .shader .hlsl .hlsli .lss ");
 	}
 	bool Importable(const std::string& name)
 	{

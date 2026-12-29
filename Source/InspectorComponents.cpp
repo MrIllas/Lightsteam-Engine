@@ -10,6 +10,7 @@
 #include "ComponentColliders.h"
 #include "ComponentJoints.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentRigidbody.h"
 #include "ComponentLight.h"
 #include "ComponentCamera.h"
@@ -106,6 +107,12 @@ namespace Inspector
 			return result;
 		}
 
+		MaterialSlot& SlotFor(GameObject& node, CO_TYPE type)
+		{
+			if (type == PARTICLE_EMITTER) return node.GetComponent<ComponentParticleEmitter>(type)->materialSlot;
+			return node.GetComponent<ComponentMeshRenderer>(type)->Slot();
+		}
+
 		Json Pasted(const Clip& copy, GameObject* destination, const std::string& id)
 		{
 			auto data = copy.value;
@@ -129,11 +136,15 @@ namespace Inspector
 		if (type == SCRIPT)
 			for (auto& [key, id] : Bindings(node))
 				references[id] = key;
-		if (type == MESH_RENDERER && property.empty() && ScriptUI::Scene().Playing())
+		if ((type == MESH_RENDERER || type == PARTICLE_EMITTER) && property.empty() && ScriptUI::Scene().Playing())
 		{
-			auto* renderer = node.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-			if (auto surface = renderer->GetSharedMaterial()) material = surface->Save();
-			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(renderer->MaterialId().c_str())) value["Material Uuid"] = "";
+			auto& slot = SlotFor(node, type);
+			if (auto surface = slot.GetSharedMaterial()) material = surface->Save();
+			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(slot.MaterialId().c_str()))
+			{
+				if (type == PARTICLE_EMITTER) value["Burst"]["material"] = "";
+				else value["Material Uuid"] = "";
+			}
 		}
 	}
 
@@ -217,6 +228,9 @@ namespace Inspector
 				result["Position"] = result["Rotation"] = Json::array({0.f, 0.f, 0.f});
 				result["Scale"] = Json::array({1.f, 1.f, 1.f});
 				break;
+			case PARTICLE_EMITTER:
+				result["Burst"] = ComponentParticleEmitter(nullptr, "").Save().at("Burst");
+				break;
 			case MESH_RENDERER:
 				result["Mesh Uuid"] = result["Model Uuid"] = result["Material Uuid"] = "";
 				result["sortingLayer"] = 0;
@@ -224,6 +238,7 @@ namespace Inspector
 				result["ink"] = 0;
 				result["lods"] = Json::array();
 				result["MaterialOverrides"] = Json::object();
+				result.erase("MaterialOverrideSemantics");
 				result.erase("Lightmap");
 				result["polyxSnap"] = 0;
 				result["polyxReveal"] = 0;
@@ -526,7 +541,7 @@ namespace Inspector
 					}
 					Assign(added, index, std::move(value));
 					if (!copy->material.is_null())
-						MaterialEditor::ApplySnapshot(*o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER), copy->material);
+						MaterialEditor::ApplySnapshot(SlotFor(*o, type), copy->material);
 				}
 				catch (...)
 				{
@@ -598,7 +613,8 @@ namespace Inspector
 			else if (!m->lightmap || m->lightmap->Save() != value.at("Lightmap"))
 				m->lightmap = std::make_unique<BakedSurface>(value.at("Lightmap"));
 			if (!m->properties.values.empty() || value.contains("MaterialOverrides"))
-				m->properties.Load(value.value("MaterialOverrides", Json::object()));
+				m->properties.Load(value.value("MaterialOverrides", Json::object()),
+					value.value("MaterialOverrideSemantics", Json::object()));
 			m->SetRenderOptions(value);
 			m->active = value.at("Active");
 			if (m->Resource() != target || mesh.empty()) m->AssignMesh(mesh);
@@ -668,7 +684,7 @@ namespace Inspector
 			}
 			Assign(part, i, value);
 			if (action == "Paste" && !panel.component.material.is_null())
-				MaterialEditor::ApplySnapshot(*node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER), panel.component.material);
+				MaterialEditor::ApplySnapshot(SlotFor(*node, type), panel.component.material);
 		}
 	}
 

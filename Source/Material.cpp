@@ -1,9 +1,14 @@
 #include "Material.h"
 #include "PassMaterials.h"
 #include "CameraAsset.h"
+#include "ModuleResources.h"
 #include "Resource.h"
+#include "ResourceTexture.h"
+#include "ResourceMaterial.h"
+#include "LSUUID.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
+#include "TextureImporter.h"
 #include "TextureLease.h"
 
 #include <algorithm>
@@ -59,6 +64,61 @@ namespace
 	}
 }
 
+std::shared_ptr<Material> MaterialSlot::GetSharedMaterial()
+{
+	if (!runtimeMaterial && materialLookup != Resource::Changes())
+	{
+		auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(materialId.c_str());
+		material = asset ? asset->Get() : nullptr;
+		materialLookup = Resource::Changes();
+	}
+	return material;
+}
+
+std::shared_ptr<Material> MaterialSlot::GetMaterial()
+{
+	if (ownsMaterial) return material;
+	auto shared = GetSharedMaterial();
+	if (!shared) return nullptr;
+	auto copy = std::make_shared<Material>(*shared);
+	copy->uuid = LS_UUID::Generate();
+	copy->name += " (Instance)";
+	SetMaterial(copy);
+	ownsMaterial = true;
+	return copy;
+}
+
+void MaterialSlot::SetMaterial(std::shared_ptr<Material> next)
+{
+	materialId = next ? next->uuid : "";
+	material = std::move(next);
+	runtimeMaterial = material != nullptr;
+	ownsMaterial = false;
+}
+
+void MaterialSlot::AssignMaterial(const std::string& id)
+{
+	material.reset();
+	materialId = id;
+	materialLookup = 0;
+	runtimeMaterial = ownsMaterial = false;
+}
+
+void MaterialSlot::CopyMaterial(MaterialSlot& source)
+{
+	if (!source.runtimeMaterial)
+	{
+		AssignMaterial(source.materialId);
+		return;
+	}
+	SetMaterial(source.material);
+	if (!source.ownsMaterial) return;
+	auto copy = std::make_shared<Material>(*source.material);
+	copy->uuid = LS_UUID::Generate();
+	SetMaterial(copy);
+	ownsMaterial = true;
+}
+
 const char* MaterialFormat::BlendName(Graphics::BlendMode mode)
 {
 	return blendNames[size_t(mode)];
@@ -91,9 +151,12 @@ const char* Material::InitialShader()
 void Material::SetShader(const std::string& id)
 {
 	if (id.empty()) throw std::runtime_error("Select a shader.");
+	if (id == shaderId) return;
+	if (!inputs.values.empty()) GetShader();
 	shaderId = id;
 	shaderLookup = 0;
 	changed = true;
+	if (!inputs.values.empty()) GetShader();
 }
 
 Shader* Material::GetShader() const
@@ -104,7 +167,35 @@ Shader* Material::GetShader() const
 		// Loading can change the resources, so read the number afterwards.
 		shaderLookup = Resource::Changes();
 	}
-	return shader && !shader->IsGenerator() ? shader : nullptr;
+	if (!shader || shader->IsGenerator()) return nullptr;
+	inputs.Bind(shader);
+	return shader;
+}
+
+bool Material::HasFeature(ShaderFeature feature) const
+{
+	const auto* current = GetShader();
+	return current && current->Features().Has(feature);
+}
+
+const ShaderProperty* Material::FindSemantic(std::string_view semantic) const
+{
+	const auto* current = GetShader();
+	return current ? current->FindSemantic(semantic) : nullptr;
+}
+
+void Material::SetSemantic(const std::string& semantic, const ShaderValue& value)
+{
+	const auto* property = FindSemantic(semantic);
+	if (property) Set(property->name, value);
+	else if (!Has(semantic))
+	{
+		// Reimport may update an inactive role under its previous shader's name.
+		auto saved = std::ranges::find_if(inputs.semantics, [&](const auto& entry) { return entry.second == semantic; });
+		const auto& name = saved == inputs.semantics.end() ? semantic : saved->first;
+		inputs.Set(name, value, semantic);
+		changed = true;
+	}
 }
 
 std::string Material::Problem() const
@@ -125,35 +216,94 @@ std::optional<ShaderValue> Material::Get(const std::string& name) const
 {
 	auto* current = GetShader();
 	auto* property = current ? current->FindProperty(name) : nullptr;
-	auto it = values.find(name);
-	if (it != values.end() && (!property || ShaderValues::Accepts(property->type, it->second))) return it->second;
+	auto it = inputs.values.find(name);
+	if (it != inputs.values.end() && (!property || ShaderValues::Accepts(property->type, it->second))) return it->second;
 	if (property) return property->initial;
 	return std::nullopt;
 }
 
-void MaterialProperties::Set(const std::string& name, const ShaderValue& value)
+void MaterialProperties::Set(const std::string& name, const ShaderValue& value, std::string_view semantic)
 {
 	if (name.empty()) throw std::runtime_error("An override needs a property name.");
 	if (auto* texture = std::get_if<TextureReference>(&value)) textures[name] = std::make_shared<TextureLease>(texture->id);
 	else textures.erase(name);
 	values[name] = value;
+	if (!semantic.empty()) semantics[name] = semantic;
+	else
+	{
+		// An unrelated field may have reused a previous role's property name.
+		semantics.erase(name);
+		boundProgram = 0;
+	}
 }
 
 void MaterialProperties::Clear(const std::string& name)
 {
 	values.erase(name);
 	textures.erase(name);
+	semantics.erase(name);
 }
 
-void MaterialProperties::Load(const nlohmann::ordered_json& data)
+void MaterialProperties::Load(const nlohmann::ordered_json& data, const nlohmann::ordered_json& roles)
 {
-	if (!data.is_object()) throw std::runtime_error("Expected a map of renderer material overrides.");
+	if (!data.is_object()) throw std::runtime_error("Expected a map of material properties.");
 	MaterialProperties next;
 	for (const auto& [key, value] : data.items())
 	{
-		next.Set(key, ShaderValues::Read(value));
+		const auto semantic = roles.is_object() ? roles.value(key, "") : "";
+		next.Set(key, ShaderValues::Read(value), semantic);
 	}
 	*this = std::move(next);
+}
+
+void MaterialProperties::Bind(const Shader* shader)
+{
+	if (!shader || boundProgram == shader->Handle() || values.empty()) return;
+	Remap(shader->Properties());
+	boundProgram = shader->Handle();
+}
+
+void MaterialProperties::Remap(std::span<const ShaderProperty> properties)
+{
+	// Collect the moves before applying any of them. Two properties can swap
+	// names in a single shader edit, including two texture bindings.
+	std::map<std::string, std::string> moves;
+	for (const auto& [name, semantic] : semantics)
+	{
+		const auto target = std::ranges::find(properties, semantic, &ShaderProperty::semantic);
+		if (target == properties.end() || target->name == name) continue;
+		auto value = values.find(name);
+		if (value != values.end() && ShaderValues::Accepts(target->type, value->second))
+			moves.emplace(name, target->name);
+	}
+	if (!moves.empty())
+	{
+		MaterialProperties renamed;
+		for (const auto& [from, to] : moves)
+		{
+			renamed.values.emplace(to, std::move(values.at(from)));
+			renamed.semantics.emplace(to, std::move(semantics.at(from)));
+			if (auto texture = textures.find(from); texture != textures.end())
+				renamed.textures.emplace(to, std::move(texture->second));
+			Clear(from);
+		}
+		for (const auto& [name, value] : renamed.values) Clear(name);
+		values.merge(renamed.values);
+		textures.merge(renamed.textures);
+		semantics.merge(renamed.semantics);
+	}
+	for (const auto& property : properties)
+	{
+		if (property.semantic.empty()) continue;
+		const auto value = values.find(property.name);
+		if (value != values.end() && ShaderValues::Accepts(property.type, value->second))
+			semantics[property.name] = property.semantic;
+	}
+}
+
+void Material::BindForExport(const CompiledShader& shader)
+{
+	inputs.Remap(shader.properties);
 }
 
 void Material::ValidateValue(const std::string& name, const ShaderValue& value) const
@@ -181,26 +331,25 @@ void Material::ValidateValue(const std::string& name, const ShaderValue& value) 
 	};
 	check(current->Program());
 	for (auto pass : {ShaderPass::Depth, ShaderPass::Shadow, ShaderPass::Motion, ShaderPass::Selection,
-		ShaderPass::Capture, ShaderPass::Instanced})
+		ShaderPass::Capture, ShaderPass::Instanced, ShaderPass::RaySurface})
 		if (current->HasPass(pass)) check(current->PassProgram(pass));
 }
 
 void Material::Set(const std::string& name, const ShaderValue& value)
 {
 	ValidateValue(name, value);
-	auto it = values.find(name);
-	if (it != values.end() && ShaderValues::Equal(it->second, value)) return;
-	auto* texture = std::get_if<TextureReference>(&value);
-	if (texture) textures[name] = std::make_shared<TextureLease>(texture->id);
-	else textures.erase(name);
-	values[name] = value;
+	auto it = inputs.values.find(name);
+	if (it != inputs.values.end() && ShaderValues::Equal(it->second, value)) return;
+	auto* current = GetShader();
+	auto* property = current ? current->FindProperty(name) : nullptr;
+	inputs.Set(name, value, property ? property->semantic : "");
 	changed = true;
 }
 
 void Material::Reset(const std::string& name)
 {
-	values.erase(name);
-	textures.erase(name);
+	GetShader();
+	inputs.Clear(name);
 	changed = true;
 }
 
@@ -223,12 +372,14 @@ Graphics::RenderState Material::State() const
 
 nlohmann::ordered_json Material::Save() const
 {
+	if (shaderLookup) GetShader();
 	nlohmann::ordered_json data = {{"Format", MaterialFormat::version}, {"Name", name}, {"UUID", uuid}, {"Shader", shaderId}};
 	data["Properties"] = nlohmann::ordered_json::object();
-	for (auto& [key, value] : values)
+	for (auto& [key, value] : inputs.values)
 	{
 		if (!std::holds_alternative<float4x4>(value)) data["Properties"][key] = ShaderValues::Write(value);
 	}
+	if (!inputs.semantics.empty()) data["PropertySemantics"] = inputs.semantics;
 	data["State"] = nlohmann::ordered_json::object();
 	if (overrides.blend) data["State"]["Blend"] = MaterialFormat::BlendName(*overrides.blend);
 	if (overrides.cull) data["State"]["Cull"] = MaterialFormat::CullName(*overrides.cull);
@@ -246,24 +397,7 @@ void Material::Load(const nlohmann::ordered_json& data)
 	Material next(data.at("Name"), data.at("Shader"));
 	next.uuid = data.at("UUID");
 	if (next.shaderId.empty()) throw std::runtime_error("The material has no shader.");
-	for (auto& [key, saved] : data.at("Properties").items())
-	{
-		const auto value = ShaderValues::Read(saved);
-		if (auto* texture = std::get_if<TextureReference>(&value)) next.textures[key] = std::make_shared<TextureLease>(texture->id);
-		next.values.emplace(key, value);
-	}
-	if (next.shaderId == "Lightsteam/Polyx")
-	{
-		// Old materials saved only overrides. Keep their original band and lighting defaults.
-		next.values.try_emplace("bands", 3.f);
-		next.values.try_emplace("rim", .12f);
-		next.values.try_emplace("highlight", 0.f);
-		next.shaderId = Shader::cel;
-	}
-	else if (next.shaderId == "Lightsteam/Toon")
-	{
-		next.shaderId = Shader::cel;
-	}
+	next.inputs.Load(data.at("Properties"), data.value("PropertySemantics", nlohmann::ordered_json::object()));
 	auto& state = data.at("State");
 	if (state.contains("Blend")) next.overrides.blend = MaterialFormat::ParseBlend(state.at("Blend"));
 	if (state.contains("Cull")) next.overrides.cull = MaterialFormat::ParseCull(state.at("Cull"));
@@ -289,8 +423,8 @@ void Material::WriteUniforms(const Shader& current, const Graphics::Program& pro
 			auto entry = properties->values.find(field.name);
 			if (entry != properties->values.end() && write(entry->second)) continue;
 		}
-		auto own = values.find(field.name);
-		if (own != values.end() && write(own->second)) continue;
+		auto own = inputs.values.find(field.name);
+		if (own != inputs.values.end() && write(own->second)) continue;
 		if (property) write(property->initial);
 		else if (auto global = ShaderGlobals::Get(field.name)) write(*global);
 	}
@@ -300,9 +434,9 @@ Graphics::TextureBinding Material::FindTexture(const Shader& current, const std:
 {
 	if (name == "LS_BRDF") return TextureLease::Builtin("LS_BRDF");
 	auto* property = current.FindProperty(name);
-	auto own = textures.find(name);
+	auto own = inputs.textures.find(name);
 	Graphics::TextureBinding result;
-	if (own != textures.end()) result = own->second->Binding();
+	if (own != inputs.textures.end()) result = own->second->Binding();
 	else if (property) result = TextureLease::Builtin(std::get<TextureReference>(property->initial).id);
 	else if (auto global = ShaderGlobals::Texture(name)) result = global->Binding();
 	return result.texture ? result : TextureLease::Builtin("white");
@@ -336,6 +470,57 @@ MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& pr
 		}
 	}
 	return {handle, State(), prepared};
+}
+
+CoverageKey::CoverageKey()
+{
+	Write(ShaderGlobals::Revision());
+	Write(Resource::Changes());
+}
+
+void CoverageKey::Write(const std::string& value)
+{
+	Write(value.size());
+	bytes += value;
+}
+
+bool CoverageKey::Properties(const std::map<std::string, ShaderValue>& values)
+{
+	Write(values.size());
+	for (const auto& [name, value] : values)
+	{
+		Write(name);
+		Write(value.index());
+		if (const auto* ref = std::get_if<TextureReference>(&value))
+		{
+			Write(ref->id);
+			if (TextureLease::IsBuiltin(ref->id) || ref->id.empty()) continue;
+			auto* resource = ResourceProperties::Instance()->Find<ResourceTexture>(ref->id.c_str());
+			if (!resource || !resource->texture || !resource->texture->texture.id) return false;
+			Write(resource->texture->texture.id);
+			Write(resource->linear);
+		}
+		else if (auto* vector = std::get_if<float4>(&value)) bytes.append(reinterpret_cast<const char*>(vector->ptr()), 4 * sizeof(float));
+		else if (auto* matrix = std::get_if<float4x4>(&value)) bytes.append(reinterpret_cast<const char*>(matrix->ptr()), 16 * sizeof(float));
+		else if (auto* scalar = std::get_if<float>(&value)) Write(*scalar);
+		else if (auto* integer = std::get_if<int>(&value)) Write(*integer);
+		else return false;
+	}
+	return true;
+}
+
+bool CoverageKey::Append(const Material& material, const MaterialProperties& overrides, ShaderPass pass)
+{
+	const auto* shader = material.GetShader();
+	if (!shader || !shader->Features().Has(ShaderFeature::StaticCoverage)) return false;
+	Write(shader->Handle());
+	Write(shader->Revision());
+	for (const auto& field : shader->PassProgram(pass).textures)
+	{
+		if (overrides.values.contains(field.name) || material.Values().contains(field.name) || shader->FindProperty(field.name)) continue;
+		if (ShaderGlobals::Texture(field.name)) return false;
+	}
+	return Properties(material.Values()) && Properties(overrides.values);
 }
 
 PassMaterials::PassMaterials(ShaderPass pass) : pass(pass)

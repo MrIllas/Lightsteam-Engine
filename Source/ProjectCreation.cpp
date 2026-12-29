@@ -11,7 +11,7 @@
 #include "Material.h"
 #include "ResourceModel.h"
 #include "ResourceMaterial.h"
-#include "ShaderSurfaces.h"
+#include "RenderingPackage.h"
 #include "ResourceTexture.h"
 #include "CameraAsset.h"
 #include <cmath>
@@ -119,32 +119,27 @@ namespace
 			source.replace(source.find(templateName), templateName.size(), "Showcase/" + name);
 			GameFiles::Write(folder / (name + ".shader"), source);
 		};
-		shaderFile("StudioGrade", InEngineShaders::fullscreenTemplate);
-		shaderFile("StudioWave", InEngineShaders::generatorTemplate);
-		shaderFile("Water", InEngineShaders::waterTemplate);
+		shaderFile("StudioGrade", RenderingPackage::Read("Templates/Fullscreen.shader"));
+		shaderFile("StudioWave", RenderingPackage::Read("Templates/Generator.shader"));
+		shaderFile("Water", RenderingPackage::Read("Templates/Water.shader"));
 		GameFiles::Write(folder / "StudioGrade.material", "");
 		GameFiles::Write(folder / "Studio.renderprofile", "");
 		GameFiles::Write(folder / "StudioWave.rendertexture", "{}");
 		GameFiles::Write(folder / "Water.material", "");
-		auto material = [&](const std::string& name, const char* shader, const Json& color, float metal, float roughness)
+		auto material = [&](const std::string& name, const char* shader, const Json& color, Json values = Json::object())
 		{
-			Json values = {{"color", color}};
-			if (std::string_view(shader) == Shader::pbr)
-			{
-				values["metallic"] = metal;
-				values["roughness"] = roughness;
-			}
+			values["color"] = color;
 			Json data = {{"Format", MaterialFormat::version}, {"Name", name}, {"UUID", LS_UUID::Generate()},
 				{"Shader", shader}, {"Properties", values}, {"State", Json::object()}};
 			GameFiles::Write(folder / (name + ".material"), data.dump(4));
 		};
-		material("Slate", Shader::pbr, {.14f, .20f, .26f, 1.f}, .1f, .72f);
-		material("Porcelain", Shader::pbr, {.94f, .88f, .75f, 1.f}, 0, .24f);
-		material("Copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, 1, .2f);
-		material("Brushed copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, 1, .65f);
-		material("Lagoon", Shader::cel, {.12f, .72f, .72f, 1.f}, 0, 0);
-		material("Coral", Shader::flat, {.92f, .30f, .22f, 1.f}, 0, 0);
-		material("Signal", Shader::unlit, {.65f, .86f, 1.f, 1.f}, 0, 0);
+		material("Slate", Shader::pbr, {.14f, .20f, .26f, 1.f}, {{"metallic", .1f}, {"roughness", .72f}});
+		material("Porcelain", Shader::pbr, {.94f, .88f, .75f, 1.f}, {{"metallic", 0.f}, {"roughness", .24f}});
+		material("Copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, {{"metallic", 1.f}, {"roughness", .2f}});
+		material("Brushed copper", Shader::pbr, {.93f, .57f, .36f, 1.f}, {{"metallic", 1.f}, {"roughness", .65f}});
+		material("Lagoon", Shader::cel, {.12f, .72f, .72f, 1.f});
+		material("Coral", Shader::flat, {.92f, .30f, .22f, 1.f});
+		material("Signal", Shader::unlit, {.65f, .86f, 1.f, 1.f});
 		GameFiles::Write(root / sampleRequest, scene);
 	}
 

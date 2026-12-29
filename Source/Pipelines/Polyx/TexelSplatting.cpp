@@ -6,13 +6,8 @@
 #include "../../ComponentMeshRenderer.h"
 #include "../../GameObject.h"
 #include "../../ShaderManager.h"
-#include "../../ShaderGlobals.h"
-#include "../../ModuleResources.h"
-#include "../../ResourceTexture.h"
-#include "../../TextureImporter.h"
-#include "../../TextureLease.h"
+#include "../../PassMaterials.h"
 #include "../../Tools/MathGeoLibUtilities.h"
-#include <type_traits>
 #include <algorithm>
 #include <cmath>
 
@@ -64,54 +59,10 @@ namespace TexelSplatting
 		return camera.probe && Enabled(camera) ? camera.probe->origin : float3::zero;
 	}
 
-	// Compare the inputs of depth and coverage. Render textures and unavailable assets may
-	// change independently of the resource catalog, so they bypass capture reuse.
-	struct Signature
+	struct Signature : CoverageKey
 	{
-		std::string bytes;
-
-		template<class T>
-		void Write(const T& value)
-		{
-			static_assert(std::is_trivially_copyable_v<T>);
-			bytes.append(reinterpret_cast<const char*>(&value), sizeof(T));
-		}
-
-		void Write(const std::string& value)
-		{
-			Write(value.size());
-			bytes += value;
-		}
-
-		bool Properties(const std::map<std::string, ShaderValue>& values)
-		{
-			Write(values.size());
-			for (const auto& [name, value] : values)
-			{
-				Write(name);
-				Write(value.index());
-				if (const auto* ref = std::get_if<TextureReference>(&value))
-				{
-					Write(ref->id);
-					if (TextureLease::IsBuiltin(ref->id) || ref->id.empty()) continue;
-					auto* resource = ResourceProperties::Instance()->Find<ResourceTexture>(ref->id.c_str());
-					if (!resource || !resource->texture || !resource->texture->texture.id) return false;
-					Write(resource->texture->texture.id);
-					Write(resource->linear);
-				}
-				else if (auto* vector = std::get_if<float4>(&value)) bytes.append(reinterpret_cast<const char*>(vector->ptr()), 4 * sizeof(float));
-				else if (auto* matrix = std::get_if<float4x4>(&value)) bytes.append(reinterpret_cast<const char*>(matrix->ptr()), 16 * sizeof(float));
-				else if (auto* scalar = std::get_if<float>(&value)) Write(*scalar);
-				else if (auto* integer = std::get_if<int>(&value)) Write(*integer);
-				else return false;
-			}
-			return true;
-		}
-
 		bool Record(const Camera& face, const RenderScene& scene)
 		{
-			Write(ShaderGlobals::Revision());
-			Write(Resource::Changes());
 			Write(PlayerAPI::GetSettings().graphics.Active().polyx.probeResolution);
 			Write(face.frustum.nearPlaneDistance);
 			Write(face.frustum.farPlaneDistance);
@@ -123,19 +74,11 @@ namespace TexelSplatting
 			{
 				auto* mesh = item.component;
 				auto material = mesh->GetSharedMaterial();
-				auto* shader = material->GetShader();
-				// A game shader may animate coverage or vertex positions with time.
-				if (std::ranges::none_of(ShaderManager::Builtins(), [&](const auto& entry)
-				{
-					return shader->Id() == entry.name;
-				})) return false;
+				if (!Append(*material, mesh->properties, ShaderPass::Forward)) return false;
 				Write(mesh->uuid);
 				Write(item.Geometry());
-				Write(shader->Handle());
-				Write(shader->Revision());
 				Write(material->State().cull);
 				bytes.append(reinterpret_cast<const char*>(item.pose.ptr()), 16 * sizeof(float));
-				if (!Properties(material->Values()) || !Properties(mesh->properties.values)) return false;
 			}
 			return true;
 		}
@@ -158,13 +101,14 @@ namespace TexelSplatting
 			if (object->GetComponent(ANIMATOR) || object->GetComponent(RIGIDBODY) || object->GetComponent(CHARACTER_CONTROLLER)) return false;
 		}
 		auto material = renderer->GetSharedMaterial();
-		if (!material || !material->GetShader() || material->Transparent() || !material->State().depthWrite) return false;
+		if (!material || !material->GetShader() || material->Transparent() || !material->State().depthWrite ||
+			material->HasFeature(ShaderFeature::Decal)) return false;
 		return material->GetShader()->HasPass(ShaderPass::Forward);
 	}
 
 	static void Capture(Camera& face, const RenderScene& scene, int resolution)
 	{
-		// Match FaceDirection in TexelSplattingShader.h. Atlas row zero is the bottom row.
+		// Match FaceDirection in Polyx/TexelSplat.shader. Atlas row zero is the bottom row.
 		const float3 directions[] = {float3::unitX, -float3::unitX, float3::unitY, -float3::unitY, float3::unitZ, -float3::unitZ};
 		auto& f = face.frustum;
 		f.verticalFov = f.horizontalFov = math::DegToRad(90.f);

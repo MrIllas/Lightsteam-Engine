@@ -164,6 +164,7 @@ private:
 		std::string name;
 		bool openPopup = false;
 		int shaderTemplate = 0;
+		std::string packageSource;
 	};
 
 	void DrawNewMenu(ProjectFolder& folder);

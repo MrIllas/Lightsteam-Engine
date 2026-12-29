@@ -1,6 +1,6 @@
 #define NOMINMAX
 #include "ShaderCompiler.h"
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
 #include "GameConfig.h"
 #include "GraphicsDepth.h"
 #include "ShaderFormat.h"
@@ -79,11 +79,13 @@ namespace
 			try
 			{
 				const std::filesystem::path file(name);
-				const auto* text = &InEngineShaders::library;
-				if (_wcsicmp(file.filename().c_str(), L"Lightsteam.hlsl"))
+				if (file.has_root_path()) throw std::runtime_error("Shader includes must use relative paths");
+				if (++count > 128) throw std::runtime_error("Too many shader includes. Check for an include cycle");
+				auto include = Projects::Utf8(file.lexically_normal());
+				std::ranges::replace(include, '\\', '/');
+				const auto* text = RenderingPackage::Include(include);
+				if (!text)
 				{
-					if (file.has_root_path()) throw std::runtime_error("Shader includes must use relative paths");
-					if (++count > 128) throw std::runtime_error("Too many shader includes. Check for an include cycle");
 					auto key = Projects::Utf8((directory / file).lexically_normal());
 					// Dependency keys use the same separator as the Library access checks.
 					std::ranges::replace(key, '\\', '/');
@@ -132,19 +134,44 @@ namespace
 
 	// A bad entry name or signature is diagnosed at the generated call site.
 	// Point that call back to the pragma the author can edit.
-	void AppendStages(std::string& code, const ShaderSource& source, const std::string& label)
+	void AppendStages(std::string& code, const ShaderSource& source, const std::string& label, bool rays)
 	{
 		constexpr auto generated = "#line 1 \"Lightsteam.generated\"\n";
 		code += generated;
-		if (!source.generatorEntry.empty()) code += "#define LS_GENERATOR " + source.generatorEntry + "\n";
-		if (!source.surfaceEntry.empty()) code += "#define LS_SURFACE " + source.surfaceEntry + "\n";
-		if (!source.deformEntry.empty()) code += "#define LS_DEFORM " + source.deformEntry + "\n";
-		std::istringstream stages(source.generatorEntry.empty() ? InEngineShaders::surfaceStages : InEngineShaders::generatorStage);
+		std::string stages;
+		if (!source.generatorEntry.empty())
+		{
+			code += "#define LS_GENERATOR " + source.generatorEntry + "\n";
+			stages = RenderingPackage::Read("Internal/GeneratorStage.hlsl");
+		}
+		else if (source.meshLine)
+		{
+			code += "#define LS_MESH_VERTEX " + source.vertexEntry + "\n";
+			code += "#define LS_MESH_FRAGMENT " + source.fragmentEntry + "\n";
+			stages = RenderingPackage::Read("Internal/MeshStages.hlsl");
+		}
+		else
+		{
+			code += "#define LS_SURFACE " + source.surfaceEntry + "\n";
+			if (!source.deformEntry.empty()) code += "#define LS_DEFORM " + source.deformEntry + "\n";
+			stages = RenderingPackage::Read("Internal/SurfaceStages.hlsl");
+		}
+		if (rays)
+		{
+			stages += "\n#if LS_PASS == 6\n";
+			if (!source.raySurfaceEntry.empty()) stages += "#define LS_RAY_SURFACE " + source.raySurfaceEntry + "\n";
+			stages += RenderingPackage::Read("Internal/RaySurface.hlsl");
+			stages += "\n#endif\n";
+		}
+		std::istringstream lines(stages);
 		std::string line;
-		while (std::getline(stages, line))
+		while (std::getline(lines, line))
 		{
 			int pragma = 0;
 			if (line.contains("LS_SURFACE(")) pragma = source.surfaceLine;
+			else if (line.contains("LS_MESH_VERTEX(")) pragma = source.vertexLine;
+			else if (line.contains("LS_MESH_FRAGMENT(")) pragma = source.fragmentLine;
+			else if (line.contains("LS_RAY_SURFACE(")) pragma = source.raySurfaceLine;
 			else if (line.contains("LS_DEFORM(")) pragma = source.deformLine;
 			else if (line.contains("LS_GENERATOR(")) pragma = source.generatorLine;
 			if (pragma) code += "#line " + std::to_string(pragma) + " \"" + label + "\"\n";
@@ -302,15 +329,18 @@ static CompiledShader CompileCached(const std::string& source, const std::string
 	// Only registered built-ins can select a file in the shared editor cache.
 	for (const auto& builtin : ShaderManager::Builtins())
 	{
-		if (path != builtin.name || source != builtin.source) continue;
+		if (path != builtin.name || source != builtin.Source()) continue;
 		std::unique_ptr<char, decltype(&SDL_free)> root(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
-		if (!root) break;
+		if (!root) return ShaderCompiler::Compile(source, path, target);
 		auto name = path;
 		std::ranges::replace(name, '/', '-');
 		if (target) name += std::string(".") + GraphicsPipelineName(*target);
 		const auto file = Projects::FromUtf8(root.get()) / "Shaders" / (name + ".lssbin");
 		return ShaderCompiler::CompileBuiltin(source, path, file, target);
 	}
+	// Editor-owned programs are shared by all preview views. User shaders must
+	// resolve pipeline conditionals exactly as they will in the selected player.
+	if (!target) target = ProjectGraphicsPipeline();
 	return ShaderCompiler::Compile(source, path, target);
 }
 
@@ -361,18 +391,25 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 	if (ShaderManager::IsPrivatePass(shader.name) && path != shader.name)
 		throw std::runtime_error(path + ":1: error: " + shader.name + " is reserved for a private rendering pass");
 	shader.properties = std::move(source.properties);
+	shader.features = source.features;
 	shader.state = source.state;
-	shader.boundsPadding = source.boundsPadding.value_or(source.deformEntry.empty() ? 0.f : -1.f);
+	shader.boundsPadding = source.boundsPadding.value_or(source.deformEntry.empty() && !source.meshLine ? 0.f : -1.f);
 	std::string code;
 	if (target)
 	{
-		if (*target != GraphicsPipeline::RayTracing) code += "#define LS_DISABLE_RAYS\n";
-		if (*target != GraphicsPipeline::Polyx) code += "#define LS_DISABLE_POLYX\n";
+		switch (*target)
+		{
+			case GraphicsPipeline::Rasterized: code = RenderingPackage::Read("Rasterized/Pipeline.hlsl"); break;
+			case GraphicsPipeline::RayTracing: code = RenderingPackage::Read("RayTracing/Pipeline.hlsl"); break;
+			case GraphicsPipeline::Polyx: code = RenderingPackage::Read("Polyx/Pipeline.hlsl"); break;
+		}
 	}
 	if (source.extended) code += "#define LIGHTSTEAM_EXTENDED\n";
 	code += "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";
-	const bool surface = !source.surfaceEntry.empty();
-	if (surface || !source.generatorEntry.empty()) AppendStages(code, source, label);
+	const bool generated = !source.surfaceEntry.empty() || source.meshLine;
+	const bool raySurface = (!target || *target == GraphicsPipeline::RayTracing) &&
+		(source.meshLine || !source.deformEntry.empty() || !source.raySurfaceEntry.empty());
+	if (generated || !source.generatorEntry.empty()) AppendStages(code, source, label, raySurface);
 	if (!source.generatorEntry.empty())
 	{
 		auto spirv = CompileStage(code, "LS_Generate", L"cs_6_0", path, shader);
@@ -391,20 +428,26 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 		if (!source.extended) return code;
 		return "#define LS_PASS " + std::to_string(pass) + "\n" + code;
 	};
-	const auto vertex = CompileStage(stage(0), source.vertexEntry, L"vs_6_0", path, shader);
+	const std::string vertexEntry = generated ? "LS_Vertex" : source.vertexEntry;
+	const std::string fragmentEntry = generated ? "LS_Fragment" : source.fragmentEntry;
+	const auto vertex = CompileStage(stage(0), vertexEntry, L"vs_6_0", path, shader);
 	auto compile = [&](int pass, const std::string& entry)
 	{
 		Graphics::ProgramCode program;
-		program.vertexEntry = source.vertexEntry;
+		program.vertexEntry = pass == 6 ? "LS_RayVertex" : vertexEntry;
 		program.fragmentEntry = entry;
 		// Motion consumes the previous skinned position in a second vertex stream.
-		program.vertex = (pass == 5 || (surface && pass == 2)) ? CompileStage(stage(pass), source.vertexEntry, L"vs_6_0", path, shader) : vertex;
+		const bool ownVertex = pass == 5 || pass == 6 || (generated && pass == 2);
+		program.vertex = ownVertex ? CompileStage(stage(pass), program.vertexEntry, L"vs_6_0", path, shader) : vertex;
 		program.fragment = CompileStage(stage(pass), entry, L"ps_6_0", path, shader);
 		try
 		{
 			AssignBindings(program.vertex, program.fragment);
 			const bool depthOnly = pass == 1 || shader.name == Shader::shadow;
-			auto reflected = depthOnly ? Graphics::ReflectDepth(std::move(program)) : Graphics::Reflect(std::move(program));
+			Graphics::Program reflected;
+			if (depthOnly) reflected = Graphics::ReflectDepth(std::move(program));
+			else if (pass == 6) reflected = Graphics::ReflectRaySurface(std::move(program));
+			else reflected = Graphics::Reflect(std::move(program));
 			if (reflected.instanced != (pass == 5)) throw std::runtime_error("Unexpected instance layout");
 			CheckProperties(shader.properties, reflected);
 			return reflected;
@@ -414,18 +457,19 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 			throw CompilationProblem(shader, path + ":" + std::to_string(source.codeLine) + ": error: " + e.what());
 		}
 	};
-	shader.program = compile(0, source.fragmentEntry);
+	shader.program = compile(0, fragmentEntry);
 	auto addPass = [&](ShaderPass pass, int mode)
 	{
 		auto it = source.passEntries.find(pass);
 		if (it != source.passEntries.end()) shader.passes.emplace(pass, compile(mode, it->second));
-		else if (surface && pass != ShaderPass::Shadow) shader.passes.emplace(pass, compile(mode, source.fragmentEntry));
+		else if (generated && pass != ShaderPass::Shadow) shader.passes.emplace(pass, compile(mode, fragmentEntry));
 	};
 	addPass(ShaderPass::Depth, 1);
 	addPass(ShaderPass::Shadow, 1);
 	addPass(ShaderPass::Motion, 2);
 	addPass(ShaderPass::Selection, 3);
 	addPass(ShaderPass::Capture, 4);
-	if (surface) shader.passes.emplace(ShaderPass::Instanced, compile(5, source.fragmentEntry));
+	if (generated) shader.passes.emplace(ShaderPass::Instanced, compile(5, fragmentEntry));
+	if (raySurface) shader.passes.emplace(ShaderPass::RaySurface, compile(6, "LS_RayFragment"));
 	return shader;
 }

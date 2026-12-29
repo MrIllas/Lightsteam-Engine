@@ -508,6 +508,8 @@ namespace
 			{
 				const auto& item = scene.items[index];
 				auto material = item.component->GetSharedMaterial();
+				// A projected marking follows receiver motion, not the projector volume.
+				if (material && material->HasFeature(ShaderFeature::Decal)) continue;
 				auto* shader = material ? material->GetShader() : nullptr;
 				const auto geometry = item.Geometry();
 				const bool skinned = item.component->skinIndex >= 0;
@@ -591,7 +593,7 @@ namespace
 			{
 				const auto& item = scene.items[index];
 				auto material = item.component->GetSharedMaterial();
-				if (material && material->Transparent()) continue;
+				if (material && (material->Transparent() || material->HasFeature(ShaderFeature::Decal))) continue;
 				auto* shader = material ? material->GetShader() : nullptr;
 				MaterialDraw mask;
 				if (shader && shader->HasPass(ShaderPass::Capture))

@@ -370,6 +370,7 @@ void WindowLighting::Diagnostics(GameObject& root)
 	{
 		ImGui::Text("Ray queries GPU   %.3f ms", Graphics::GpuMilliseconds("rayQueries"));
 		ImGui::Text("Ray hit textures   %s", Graphics::RayTexturesSupported() ? "Native" : "Reduced resolution");
+		ImGui::Text("Ray surface inputs   %s", Graphics::RaySurfacesSupported() ? "Shader vertices" : "Mesh and material only");
 	}
 	if (const auto& grid = world.dynamicIrradiance)
 	{

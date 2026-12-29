@@ -19,10 +19,15 @@ ComponentParticleEmitter::~ComponentParticleEmitter()
 	Graphics::Destroy(octahedron);
 }
 
+std::shared_ptr<Material> ComponentParticleEmitter::GetSharedMaterial()
+{
+	return materialSlot.GetSharedMaterial();
+}
+
 Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 {
 	data.data["Burst"] = {{"count", count}, {"lifetime", lifetime}, {"size", size}, {"spread", spread},
-		{"renderMode", int(mode)}, {"softDistance", softDistance}, {"sortingLayer", sortingLayer}, {"sortingOrder", sortingOrder},
+		{"material", materialSlot.MaterialId()}, {"renderMode", int(mode)}, {"softDistance", softDistance}, {"sortingLayer", sortingLayer}, {"sortingOrder", sortingOrder},
 		{"gravity", gravity}, {"velocity", {velocity.x, velocity.y, velocity.z}}, {"color", {color.x, color.y, color.z, color.w}}};
 	return data.data;
 }
@@ -30,6 +35,8 @@ Animation::Json ComponentParticleEmitter::SaveUnique(nlohmann::JsonData data)
 void ComponentParticleEmitter::LoadUnique(nlohmann::JsonData data)
 {
 	auto& burst = data.data.at("Burst");
+	const auto id = burst.value("material", "");
+	if (id != materialSlot.MaterialId()) materialSlot.AssignMaterial(id);
 	for (auto key : {"renderMode", "sortingLayer", "sortingOrder", "softDistance"})
 		RenderSetting(key, burst.value(key, Animation::Json(0)));
 	count = std::clamp(burst.value("count", 12), 1, 4096);
@@ -49,7 +56,7 @@ void ComponentParticleEmitter::UpdateGUI()
 	if (mode != Mode::Solid)
 	{
 		ImGui::DragFloat("Soft distance", &softDistance, .01f, 0, 10, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-		ImGui::SetItemTooltip("Fade at opaque surfaces in Standard 3D. Zero disables the depth copy.");
+		ImGui::SetItemTooltip("Fade at opaque surfaces when scene depth is available. Zero disables the depth copy.");
 		ImGui::DragInt("Sorting Layer", &sortingLayer, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::DragInt("Sorting Order", &sortingOrder, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 	}
@@ -135,9 +142,9 @@ Graphics::Handle ComponentParticleEmitter::Geometry()
 		if (!octahedron)
 		{
 			const Graphics::VertexData corners[] = {
-				{{.5f, 0, 0}, {0, 1, 0}}, {{0, .5f, 0}, {0, 1, 0}},
-				{{-.5f, 0, 0}, {0, 1, 0}}, {{0, -.5f, 0}, {0, 1, 0}},
-				{{0, 0, .5f}, {0, 1, 0}}, {{0, 0, -.5f}, {0, 1, 0}}};
+				{{.5f, 0, 0}, {1, 0, 0}, {.75f, .5f}}, {{0, .5f, 0}, {0, 1, 0}, {.5f, 1}},
+				{{-.5f, 0, 0}, {-1, 0, 0}, {.25f, .5f}}, {{0, -.5f, 0}, {0, -1, 0}, {.5f, 0}},
+				{{0, 0, .5f}, {0, 0, 1}, {.5f, .5f}}, {{0, 0, -.5f}, {0, 0, -1}, {0, .5f}}};
 			const uint32_t indices[] = {0, 1, 4, 0, 1, 5, 1, 2, 4, 1, 2, 5, 2, 3, 4, 2, 3, 5, 3, 0, 4, 3, 0, 5};
 			octahedron = Graphics::CreateMesh(corners, 6, indices, 24);
 		}
@@ -146,8 +153,8 @@ Graphics::Handle ComponentParticleEmitter::Geometry()
 	if (!quad)
 	{
 		const Graphics::VertexData corners[] = {
-			{{-.5f, -.5f, 0}, {0, 0, 1}, {0, 0}}, {{.5f, -.5f, 0}, {0, 0, 1}, {1, 0}},
-			{{.5f, .5f, 0}, {0, 0, 1}, {1, 1}}, {{-.5f, .5f, 0}, {0, 0, 1}, {0, 1}}};
+			{{-.5f, -.5f, 0}, {0, 0, 1}, {0, 0}, {1, 0, 0, 1}}, {{.5f, -.5f, 0}, {0, 0, 1}, {1, 0}, {1, 0, 0, 1}},
+			{{.5f, .5f, 0}, {0, 0, 1}, {1, 1}, {1, 0, 0, 1}}, {{-.5f, .5f, 0}, {0, 0, 1}, {0, 1}, {1, 0, 0, 1}}};
 		const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
 		quad = Graphics::CreateMesh(corners, 4, indices, 6);
 	}
@@ -160,11 +167,25 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<
 	// Each camera records its own instances. A later view must never overwrite
 	// a previous view's particle positions in a shared streaming vertex buffer.
 	const auto geometry = Geometry();
-	static Material effect("Particles", Shader::unlit);
-	effect.Set("color", motionMask ? float4(0, 0, 0, 0) : color);
-	const auto prepared = effect.PreparePass(ShaderPass::Instanced, {});
+	auto assigned = GetSharedMaterial();
+	auto* shader = assigned ? assigned->GetShader() : nullptr;
+	// Unassigned emitters retain a plain color. Handwritten shaders without
+	// an instance stage use individual draws and a conservative motion mask.
+	static Material fallback("Particle default", Shader::unlit);
+	const bool useAssigned = shader && shader->Program().usesObject && !assigned->HasFeature(ShaderFeature::Decal) &&
+		(!motionMask || shader->HasPass(ShaderPass::Instanced));
+	auto& effect = useAssigned ? *assigned : fallback;
+	const bool instanced = effect.GetShader()->HasPass(ShaderPass::Instanced);
+	const auto pass = instanced ? ShaderPass::Instanced : ShaderPass::Forward;
+	MaterialProperties tint;
+	if (const auto* base = effect.FindSemantic("color"))
+	{
+		auto source = std::get<float4>(effect.Get(base->name).value_or(base->initial));
+		auto linear = ShaderValues::ToLinear(source).Mul(ShaderValues::ToLinear(color));
+		tint.Set(base->name, ShaderValues::ToGamma(linear), base->semantic);
+	}
+	const auto prepared = effect.PreparePass(pass, tint);
 	Graphics::DrawOptions options;
-	options.state = prepared.state;
 	options.state.cull = Graphics::CullMode::Off;
 	options.depthTest = depth;
 	const bool billboard = mode != Mode::Solid;
@@ -187,26 +208,38 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<
 	const size_t total = indices.empty() ? particles.size() : indices.size();
 	for (size_t first = 0; first < total; first += Graphics::maxInstances)
 	{
-		options.instances = uint32_t(std::min<size_t>(Graphics::maxInstances, total - first));
-		for (size_t i = 0; i < options.instances; ++i)
+		const auto batchSize = uint32_t(std::min<size_t>(Graphics::maxInstances, total - first));
+		options.instances = instanced ? batchSize : 1;
+		for (size_t i = 0; i < batchSize; ++i)
 		{
 			const size_t index = indices.empty() ? first + i : indices[first + i];
 			const auto& particle = particles.at(index);
 			const float width = size * std::min(1.f, 4.f * particle.remaining / lifetime);
 			auto center = particle.position;
 			if (camera.rasterMapping) center = pipeline.VisualPoint(*camera.rasterMapping, center);
-			// The engine's Unlit pass reads only the forward transform for positions.
-			if (billboard) batch[i].object.settings[2] = softDistance;
-			auto& transform = batch[i].object.objectToWorld;
+			auto& object = batch[i].object;
+			object.settings[0] = motionMask ? -1.f : 0.f;
+			if (billboard) object.settings[2] = softDistance;
+			auto& transform = object.objectToWorld;
+			auto& inverse = object.worldToObject;
+			const float reciprocal = 1.f / std::max(width, .000001f);
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				transform[axis] = right[axis] * width;
 				transform[4 + axis] = up[axis] * width;
 				transform[8 + axis] = normal[axis] * width;
 				transform[12 + axis] = center[axis];
+				inverse[4 * axis] = right[axis] * reciprocal;
+				inverse[4 * axis + 1] = up[axis] * reciprocal;
+				inverse[4 * axis + 2] = normal[axis] * reciprocal;
 			}
 			transform[15] = 1;
+			inverse[12] = -right.Dot(center) * reciprocal;
+			inverse[13] = -up.Dot(center) * reciprocal;
+			inverse[14] = -normal.Dot(center) * reciprocal;
+			inverse[15] = 1;
+			if (!instanced) Graphics::Draw(geometry, prepared.program, options, prepared.binding, &object);
 		}
-		Graphics::Draw(geometry, prepared.program, options, prepared.binding, nullptr, batch);
+		if (instanced) Graphics::Draw(geometry, prepared.program, options, prepared.binding, nullptr, batch);
 	}
 }

@@ -10,20 +10,36 @@ namespace IndirectBake
 {
 	float4 Texture::Sample(float2 uv, bool panorama) const
 	{
-		float u = uv.x - floorf(uv.x);
-		float v = panorama ? std::clamp(uv.y, 0.f, 1.f) : uv.y - floorf(uv.y);
-		float x = u * width - .5f;
-		float y = v * height - .5f;
-		int left = (int(floorf(x)) + width) % width;
-		int right = (left + 1) % width;
+		auto wrap = [](float t, TextureWrap mode)
+		{
+			if (mode == TextureWrap::Repeat) return t - floorf(t);
+			if (mode == TextureWrap::Mirror) return 1 - fabsf(1 - (t - 2 * floorf(.5f * t)));
+			return std::clamp(t, 0.f, 1.f);
+		};
+		const TextureWrap wrapU = panorama ? TextureWrap::Repeat : sampling.wrapU;
+		const TextureWrap wrapV = panorama ? TextureWrap::Clamp : sampling.wrapV;
+		const float u = wrap(uv.x, wrapU) * width;
+		const float v = wrap(uv.y, wrapV) * height;
+		if (nearest && !panorama)
+			return pixels[std::min(int(v), height - 1) * width + std::min(int(u), width - 1)];
+
+		auto address = [](int cell, int extent, TextureWrap mode)
+		{
+			if (mode == TextureWrap::Repeat) return (cell + extent) % extent;
+			return std::clamp(cell, 0, extent - 1);
+		};
+		const float x = u - .5f;
+		const float y = v - .5f;
+		const int left = address(int(floorf(x)), width, wrapU);
+		const int right = address(int(floorf(x)) + 1, width, wrapU);
 		auto row = [&](int index)
 		{
-			int offset = panorama ? std::clamp(index, 0, height - 1) : (index + height) % height;
-			const auto& a = pixels[offset * width + left];
-			const auto& b = pixels[offset * width + right];
+			const int offset = address(index, height, wrapV) * width;
+			const auto& a = pixels[offset + left];
+			const auto& b = pixels[offset + right];
 			return a + (b - a) * (x - floorf(x));
 		};
-		float4 low = row(int(floorf(y)));
+		const float4 low = row(int(floorf(y)));
 		return low + (row(int(floorf(y)) + 1) - low) * (y - floorf(y));
 	}
 }

@@ -29,10 +29,18 @@ namespace Graphics
 		uint32_t texels[64];
 	};
 
+	struct RaySurfaceDraw
+	{
+		Handle mesh;
+		MaterialBinding material;
+		ObjectData object;
+	};
+
 	struct RayInstance
 	{
 		Handle mesh;
 		uint32_t mask;
+		uint32_t surface = unused;
 		float transform[3][4];
 		Handle textures[3];
 		RayMap albedo, emission, factors;
@@ -52,7 +60,9 @@ namespace Graphics
 	};
 
 	bool RayTexturesSupported();
-	Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParameters& parameters, RayHistory& history);
+	bool RaySurfacesSupported();
+	Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces,
+		RayParameters& parameters, RayHistory& history);
 }
 
 namespace RayLighting

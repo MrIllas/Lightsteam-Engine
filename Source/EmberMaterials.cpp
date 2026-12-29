@@ -1,4 +1,5 @@
 #include "EmberMaterials.h"
+#include "ComponentMeshRenderer.h"
 #include "EmberActions.h"
 #include "Material.h"
 #include "MaterialEditor.h"
@@ -51,6 +52,7 @@ namespace
 		Json result = {{"name", property.name}, {"label", property.label}, {"type", ShaderValues::TypeName(property.type)},
 			{"default", ShaderValues::Write(property.initial)}};
 		if (property.type == PropertyType::Range) result["range"] = {property.minimum, property.maximum};
+		if (!property.semantic.empty()) result["semantic"] = property.semantic;
 		return result;
 	}
 
@@ -201,6 +203,7 @@ Json EmberMaterials::DescribeShader(const Json& args)
 		if (!shader) return result;
 		result["name"] = shader->Name();
 		result["generator"] = shader->IsGenerator();
+		result["features"] = shader->Features().List();
 		result["state"] = DescribeState(shader->State());
 		for (auto& property : shader->Properties())
 		{
@@ -245,7 +248,7 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMe
 		// Validate the full edit before creating a file or changing the renderer binding.
 		Material next(*material);
 		Apply(next, args);
-		auto& copy = MaterialEditor::MakeUnique(*renderer, next, FolderAccess::AIRead | FolderAccess::AIWrite);
+		auto& copy = MaterialEditor::MakeUnique(renderer->Slot(), next, FolderAccess::AIRead | FolderAccess::AIWrite);
 		return Describe(copy, next);
 	}
 	if (!change)

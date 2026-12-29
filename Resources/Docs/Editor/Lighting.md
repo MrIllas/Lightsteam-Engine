@@ -92,8 +92,7 @@ The ray geometry includes opaque and cutout meshes. Eligible devices sample up
 to 64 distinct imported texture views for color, coverage, emission and metallic
 roughness. Additional textures and devices without nonuniform image indexing use
 8 × 8 samples. Check **Ray hit textures** under **Diagnostics** and inspect leaf
-cutouts, custom vertex deformation and procedural emission in motion. Transparent
-objects do not enter the ray geometry.
+cutouts, custom vertex deformation and procedural emission in motion. For moving meshes and custom pigment, see [secondary ray hits](../Assets/Shaders.md#controlling-secondary-ray-hits). Transparent objects do not enter the ray geometry. **Ray surface inputs** shows **Mesh and material only** if the device cannot write vertex data for custom ray geometry.
 All three switches start enabled. Without Vulkan ray queries the same player keeps
 Forward+ lighting. Games can [switch graphics profiles](../API/Graphics.md) to
 adjust quality within their pipeline.

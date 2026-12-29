@@ -9,8 +9,8 @@ public enum CullMode { Off, Front, Back }
 public enum LightType { Directional, Point, Spot, Area }
 public enum ShaderPropertyType { Float, Range, Int, Toggle, Color, Vector, Texture }
 
-[Usage("One entry in the Properties block of a shader. Minimum and Maximum apply to Range.")]
-public readonly record struct ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum);
+[Usage("One entry in a shader's Properties block. Semantic gives the standard material role such as color, albedo or roughness, or an empty string. Minimum and Maximum apply to Range.")]
+public readonly record struct ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum, string Semantic);
 
 // Packs values for materials and global shader properties.
 internal static class ShaderData
@@ -33,9 +33,11 @@ public sealed class Shader : Resource
 		return string.IsNullOrEmpty(id) ? null : new(id);
 	}
 	public override string Name => (string)Call("shaderInfo", Id)["name"];
+	[Usage("The capabilities declared with #pragma feature, such as decal or refraction.")]
+	public string[] Features => Call("shaderInfo", Id)["features"].AsArray().Select(feature => (string)feature).ToArray();
 	public ShaderProperty[] Properties => Call("shaderInfo", Id)["properties"].AsArray().Select(p => new ShaderProperty(
 		(string)p["Name"], (string)p["Label"], (string)p["Type"] == "2D" ? ShaderPropertyType.Texture : Enum.Parse<ShaderPropertyType>((string)p["Type"]),
-		(float)p["Minimum"], (float)p["Maximum"])).ToArray();
+		(float)p["Minimum"], (float)p["Maximum"], (string)p["Semantic"])).ToArray();
 
 	static readonly ConcurrentDictionary<string, int> ids = new();
 	static readonly ConcurrentDictionary<int, string> names = new();
@@ -103,10 +105,18 @@ public sealed class Material : Resource
 		get => new((string)Call("materialShader", Id));
 		set => Call("materialShader", Id, "", value?.Id ?? throw new ArgumentNullException(nameof(value)));
 	}
-	[Usage("The shader property named color.")]
-	public Color Color { get => GetColor("color"); set => SetColor("color", value); }
-	[Usage("The shader property named albedo.")]
-	public Texture MainTexture { get => GetTexture("albedo"); set => SetTexture("albedo", value); }
+	[Usage("The shader's [BaseColor] property. Defaults to the Color property named color.")]
+	public Color Color
+	{
+		get => ShaderData.Color(Call("materialSemantic", Id, "color"));
+		set => Call("materialSemantic", Id, "color", ShaderData.Array(value.R, value.G, value.B, value.A));
+	}
+	[Usage("The shader's [Albedo] texture. Defaults to the 2D property named albedo.")]
+	public Texture MainTexture
+	{
+		get => Texture.Find((string)Call("materialSemantic", Id, "albedo"));
+		set => Call("materialSemantic", Id, "albedo", value?.Id ?? "");
+	}
 
 	[Usage("Overrides the Blend state from the shader. Every mode except Opaque draws after opaque objects, farthest first.")]
 	public BlendMode Blend
@@ -266,7 +276,7 @@ public sealed partial class MeshRenderer : Component
 	void Assign(Material material) => gameObject.Write("material", material?.Id ?? "", "shared");
 }
 
-[Usage("Directional and spot lights shine along the transform's forward axis. Surface shaders can use clustered lighting. VertexLit and lighting helpers without a context use up to 32 lights per view, prioritizing directional lights and then nearby lights.")]
+[Usage("Directional and spot lights shine along the transform's forward axis. Use GetLightCount(context) and GetLight(i, context) in shaders for the Forward+ light list and shadow visibility.")]
 public sealed class Light : Component
 {
 	public bool Shadows { get => gameObject.Read<bool>("light", "shadows"); set => gameObject.Write("light", value, "shadows"); }

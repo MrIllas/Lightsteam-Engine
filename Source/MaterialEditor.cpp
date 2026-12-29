@@ -63,7 +63,7 @@ namespace
 	}
 } // namespace
 
-void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved)
+void MaterialEditor::ApplySnapshot(MaterialSlot& renderer, nlohmann::ordered_json saved)
 {
 	if (auto current = renderer.GetSharedMaterial())
 	{
@@ -76,7 +76,7 @@ void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::or
 	MakeUnique(renderer, copy);
 }
 
-ResourceMaterial& MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material& source, unsigned requiredAccess)
+ResourceMaterial& MaterialEditor::MakeUnique(MaterialSlot& renderer, const Material& source, unsigned requiredAccess)
 {
 	auto* pool = ResourceProperties::Instance();
 	auto* asset = pool->Find<ResourceMaterial>(renderer.MaterialId().c_str());
@@ -145,7 +145,7 @@ void MaterialEditor::DrawOverrides(ComponentMeshRenderer& renderer, float& colum
 		Inspector::Row row(property.label, column, enabled);
 		if (ImGui::Checkbox("##Override", &enabled))
 		{
-			if (enabled) overrides.Set(name, shared->Get(name).value_or(property.initial));
+			if (enabled) overrides.Set(name, shared->Get(name).value_or(property.initial), property.semantic);
 			else overrides.Clear(name);
 		}
 		if (!enabled) continue;
@@ -159,12 +159,20 @@ void MaterialEditor::DrawOverrides(ComponentMeshRenderer& renderer, float& colum
 		preview.Set(name, value);
 		ImGui::SetNextItemWidth(-1);
 		if (DrawProperty(preview, property))
-			overrides.Set(name, preview.Get(name).value_or(property.initial));
+			overrides.Set(name, preview.Get(name).value_or(property.initial), property.semantic);
 	}
 	ImGui::PopID();
 }
 
 void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column)
+{
+	std::vector<MaterialSlot*> slots;
+	for (auto* mesh : renderers) slots.push_back(&mesh->Slot());
+	DrawSlots(slots, playing, filter, column, renderers.size() == 1 ? renderers.front() : nullptr);
+}
+
+void MaterialEditor::DrawSlots(const std::vector<MaterialSlot*>& renderers, bool playing, const std::string& filter, float& column,
+	ComponentMeshRenderer* mesh)
 {
 	std::vector<ResourceMaterial*> assets;
 	std::vector<std::shared_ptr<Material>> local;
@@ -181,7 +189,7 @@ void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, 
 		else
 			return;
 	}
-	if (renderers.size() == 1 && filter.empty()) DrawOverrides(*renderers.front(), column);
+	if (mesh && filter.empty()) DrawOverrides(*mesh, column);
 	if (!playing)
 	{
 		if (filter.empty())

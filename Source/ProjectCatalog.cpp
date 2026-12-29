@@ -1,4 +1,5 @@
 #include "ProjectCatalog.h"
+#include "RenderingPackage.h"
 
 #include "GameConfig.h"
 #include "Globals.h"
@@ -564,6 +565,11 @@ std::string Projects::PrepareEditor(const fs::path& root)
 	const auto data = ReadManifest(root);
 	fs::create_directories(root / "Assets");
 	fs::create_directories(root / "Resources");
+	for (const auto& [path, text] : RenderingPackage::Files())
+	{
+		const auto file = root / RenderingPackage::root / path;
+		if (!fs::exists(file) || GameFiles::Read(file) != text) GameFiles::Replace(file, text);
+	}
 	const auto primitives = root / Primitives::folder;
 	const auto meshes = GameFiles::Binaries() / "Resources/Meshes";
 	fs::create_directories(primitives);

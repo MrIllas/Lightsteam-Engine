@@ -53,7 +53,7 @@ Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Li
 
 To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
 
-**Packages** holds the built-in primitives and is read-only.
+**Packages** contains the built-in primitives and [rendering sources](../Assets/Shaders.md#rendering-package). These files are read-only. Right-click a material shader, shared helper or template to create an editable copy in Assets.
 
 ## Module roots
 

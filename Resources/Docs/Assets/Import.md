@@ -45,7 +45,7 @@ To use a simpler version of a static mesh at a distance, expand **Level of detai
 ## Model materials
 
 A new glTF or GLB import creates editable [materials](Materials.md) and extracts texture images.
-Simple base colors use the project's initial shader. Standard 3D uses the glTF defaults of 1 for both metallic and roughness when those factors are omitted. Authored metallic or roughness values,
+New lit materials default to PBR in every pipeline. The importer uses the glTF defaults of 1 for both metallic and roughness when those factors are omitted. Authored metallic or roughness values,
 packed metallic and roughness textures, normal maps, occlusion, emission, alpha masks, UV1
 or texture transforms select [Lightsteam/PBR](Materials.md#metallic-and-roughness).
 Explicitly unlit materials use Lightsteam/Unlit, including their base-color UVs, vertex colors

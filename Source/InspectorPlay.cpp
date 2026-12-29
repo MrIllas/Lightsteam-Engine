@@ -7,6 +7,7 @@
 #include "ComponentColliders.h"
 #include "ComponentJoints.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "Material.h"
 #include "MaterialEditor.h"
 #include "ModuleResources.h"
@@ -290,6 +291,16 @@ void InspectorPlay::CaptureComponent(GameObject& object, Component& source, Comp
 			Skip(source.uuid, "The main camera must render to the screen");
 		}
 	}
+	else if (type == PARTICLE_EMITTER)
+	{
+		auto& slot = static_cast<ComponentParticleEmitter&>(current).materialSlot;
+		if (auto material = slot.GetSharedMaterial())
+		{
+			changes[object.uuid]["particleMaterial"] = material->Save();
+			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(slot.MaterialId().c_str()))
+				data["Burst"]["material"] = previous.at("Burst").value("material", "");
+		}
+	}
 	else if (type == MESH_RENDERER)
 	{
 		auto& renderer = static_cast<ComponentMeshRenderer&>(current);
@@ -481,20 +492,29 @@ void InspectorPlay::Apply() noexcept
 			{
 				ApplyComponent(*node, data);
 			}
-			if (row.contains("material"))
+			auto applyMaterial = [&](const std::string& key, MaterialSlot& slot, const Json& saved)
 			{
-				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-				if (!keep.contains(renderer->uuid)) continue;
-				const auto before = renderer->MaterialId();
+				if (!keep.contains(key)) return;
+				const auto before = slot.MaterialId();
 				try
 				{
-					MaterialEditor::ApplySnapshot(*renderer, row.at("material"));
-					if (renderer->MaterialId() != before) Append(keep.at(renderer->uuid).changed, "private material");
+					MaterialEditor::ApplySnapshot(slot, saved);
+					if (slot.MaterialId() != before) Append(keep.at(key).changed, "private material");
 				}
 				catch (const std::exception& e)
 				{
-					Skip(renderer->uuid, e.what());
+					Skip(key, e.what());
 				}
+			};
+			if (row.contains("material"))
+			{
+				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				applyMaterial(renderer->uuid, renderer->Slot(), row.at("material"));
+			}
+			if (row.contains("particleMaterial"))
+			{
+				auto* emitter = node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+				applyMaterial(emitter->uuid, emitter->materialSlot, row.at("particleMaterial"));
 			}
 		}
 		catch (const std::exception& e)

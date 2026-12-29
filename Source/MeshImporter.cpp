@@ -120,43 +120,43 @@ namespace
 		return std::string(reinterpret_cast<const char*>(texture.pcData), texture.mWidth);
 	}
 
-	bool PBRShader(const std::string& shader)
+	const char* ImportShader(const Animation::Surface& surface)
 	{
-		return shader == Shader::pbr || shader == Shader::layeredPbr || shader == Shader::glass;
+		if (surface.unlit) return Shader::unlit;
+		if (!surface.layers) return Material::InitialShader();
+		// In glTF the transmission map multiplies a factor whose default is zero.
+		return surface.layers->transmission > 0 ? Shader::glass : Shader::layeredPbr;
 	}
 
 	void ApplyLayers(Material& material, const Animation::Surface& surface)
 	{
 		const auto& layer = *surface.layers;
-		// A transmission map multiplies the factor, whose glTF default is zero.
-		const bool glass = layer.transmission > 0;
-		material.SetShader(glass ? Shader::glass : Shader::layeredPbr);
-		if (glass)
+		if (material.HasFeature(ShaderFeature::Refraction))
 		{
-			material.Set("blendCoverage", float(surface.blend));
+			material.SetSemantic("blendCoverage", float(surface.blend));
 		}
-		material.Set("coat", layer.coat);
-		material.Set("coatRoughness", layer.coatRoughness);
-		material.Set("coatNormalScale", layer.coatNormalScale);
-		material.Set("useCoatNormal", float(surface.maps.contains("coatNormalMap")));
-		material.Set("anisotropy", layer.anisotropy);
-		material.Set("anisotropyRotation", layer.anisotropyRotation);
-		material.Set("useAnisotropyMap", float(surface.maps.contains("anisotropyMap")));
-		material.Set("sheen", layer.sheenColor.LengthSq() > 0 ? 1.f : 0.f);
-		material.Set("sheenColor", ShaderValues::ToGamma(float4(layer.sheenColor, 1)));
-		material.Set("sheenRoughness", layer.sheenRoughness);
-		material.Set("transmission", layer.transmission);
-		material.Set("ior", layer.ior);
-		material.Set("thickness", layer.thickness);
-		material.Set("thicknessMapGreen", float(surface.maps.contains("thicknessMap")));
-		material.Set("thicknessInModelUnits", 1.f);
-		material.Set("attenuationColor", ShaderValues::ToGamma(float4(layer.attenuationColor, 1)));
-		material.Set("attenuationDistance", layer.attenuationDistance);
+		material.SetSemantic("coat", layer.coat);
+		material.SetSemantic("coatRoughness", layer.coatRoughness);
+		material.SetSemantic("coatNormalScale", layer.coatNormalScale);
+		material.SetSemantic("useCoatNormal", float(surface.maps.contains("coatNormalMap")));
+		material.SetSemantic("anisotropy", layer.anisotropy);
+		material.SetSemantic("anisotropyRotation", layer.anisotropyRotation);
+		material.SetSemantic("useAnisotropyMap", float(surface.maps.contains("anisotropyMap")));
+		material.SetSemantic("sheen", layer.sheenColor.LengthSq() > 0 ? 1.f : 0.f);
+		material.SetSemantic("sheenColor", ShaderValues::ToGamma(float4(layer.sheenColor, 1)));
+		material.SetSemantic("sheenRoughness", layer.sheenRoughness);
+		material.SetSemantic("transmission", layer.transmission);
+		material.SetSemantic("ior", layer.ior);
+		material.SetSemantic("thickness", layer.thickness);
+		material.SetSemantic("thicknessMapGreen", float(surface.maps.contains("thicknessMap")));
+		material.SetSemantic("thicknessInModelUnits", 1.f);
+		material.SetSemantic("attenuationColor", ShaderValues::ToGamma(float4(layer.attenuationColor, 1)));
+		material.SetSemantic("attenuationDistance", layer.attenuationDistance);
 	}
 
-	void ApplySurface(Material& material, const Animation::Surface& surface, bool usePBR)
+	void ApplySurface(Material& material, const Animation::Surface& surface, bool authoredFactors)
 	{
-		material.Set("color", ShaderValues::ToGamma(surface.color));
+		material.SetSemantic("color", ShaderValues::ToGamma(surface.color));
 		MaterialState state;
 		if (surface.doubleSided) state.cull = Graphics::CullMode::Off;
 		if (surface.blend)
@@ -167,27 +167,26 @@ namespace
 		material.SetOverrides(state);
 		if (surface.unlit)
 		{
-			material.Set("vertexColor", 1.f);
+			material.SetSemantic("vertexColor", 1.f);
 		}
-		else if (usePBR)
+		else if (authoredFactors)
 		{
 			if (surface.layers) ApplyLayers(material, surface);
-			else material.SetShader(Shader::pbr);
-			material.Set("metallic", surface.metallic);
-			material.Set("roughness", surface.roughness);
-			material.Set("normalScale", surface.normalScale);
-			material.Set("occlusionStrength", surface.occlusionStrength);
-			material.Set("emission", ShaderValues::ToGamma(surface.emission));
+			material.SetSemantic("metallic", surface.metallic);
+			material.SetSemantic("roughness", surface.roughness);
+			material.SetSemantic("normalScale", surface.normalScale);
+			material.SetSemantic("occlusionStrength", surface.occlusionStrength);
+			material.SetSemantic("emission", ShaderValues::ToGamma(surface.emission));
 		}
 		else return;
-		material.Set("cutoff", surface.cutoff);
+		material.SetSemantic("cutoff", surface.cutoff);
 		for (const auto& [slot, map] : surface.maps)
 		{
 			if (surface.unlit && slot != "albedo") continue;
-			material.Set(slot + "UV", float(map.uv));
+			material.SetSemantic(slot + "UV", float(map.uv));
 			const std::string prefix = slot == "albedo" ? "uv" : slot;
-			material.Set(prefix + "Transform", map.transform);
-			material.Set(prefix + "Rotation", map.rotation);
+			material.SetSemantic(prefix + "Transform", map.transform);
+			material.SetSemantic(prefix + "Rotation", map.rotation);
 		}
 	}
 
@@ -219,7 +218,7 @@ namespace
 			if (surface.unlit && slot != "albedo") continue;
 			const auto id = ImportMap(resource, slot, map, model.images.at(map.image),
 				slot == "albedo" ? surface.cutoff : 0.f);
-			if (!id.empty()) material.Set(slot, TextureReference{id});
+			if (!id.empty()) material.SetSemantic(slot, TextureReference{id});
 		}
 	}
 
@@ -321,26 +320,10 @@ namespace
 		for (const auto& [index, surface] : model.materials)
 		{
 			const auto key = SourceKey(surface, index, names);
-			if (!resource.importedMaterials.contains(key) && surface.maps.contains("albedo"))
-			{
-				auto image = surface.maps.at("albedo").image;
-				const auto legacy = BasePath(resource) + "_Albedo_" + std::to_string(image) + ".material";
-				if (fs::exists(legacy) && fs::exists(legacy + ".meta"))
-				{
-					ids[index] = Json::parse(GameFiles::Read(legacy + ".meta")).at("UUID");
-					continue;
-				}
-			}
 			const auto name = surface.name.empty() ? "Material " + std::to_string(index) : surface.name;
-			// A change of project defaults must not change a previously imported material.
-			const bool existing = resource.importedMaterials.contains(key);
-			const auto initial = existing ?
-				resource.importedMaterials.at(key).value("Shader", Shader::lit) : Material::InitialShader();
-			Material material(name, surface.unlit ? Shader::unlit : initial);
-			// An existing PBR material must receive glTF's default factors (1, 1)
-			// even when the file only specifies a base color.
-			ApplySurface(material, surface, PBRShader(initial) || (!existing && surface.pbr) ||
-				(initial == Shader::lit && surface.layers.has_value()));
+			Material material(name, ImportShader(surface));
+			// glTF defaults metallic and roughness to one even with only a base color.
+			ApplySurface(material, surface, true);
 			BindGltfMaps(resource, material, model, surface);
 			ids[index] = SaveSurface(resource, key, index, material);
 		}
@@ -366,13 +349,9 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 		if (!resource.importedMaterials.contains(key)) return;
 		auto& previous = resource.importedMaterials.at(key);
 		if (!previous.is_object() || previous.value("SourceModel", "") != resource.GetUUID()) return;
-		auto shader = previous.value("Shader", "");
-		if (shader != Shader::lit && shader != Shader::unlit && !PBRShader(shader)) return;
-		if ((shader == Shader::unlit) != surface.unlit) return;
 		const auto name = surface.name.empty() ? "Material " + std::to_string(index) : surface.name;
-		Material material(name, shader);
-		ApplySurface(material, surface, (PBRShader(shader) && (source || surface.pbr)) ||
-			(shader == Shader::lit && surface.layers.has_value()));
+		Material material(name, ImportShader(surface));
+		ApplySurface(material, surface, source || surface.pbr);
 		if (RefreshSurface(resource, key, material, !source, source, index)) ++updated;
 	};
 	const auto baseline = resource.importedMaterials;
@@ -681,10 +660,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 			auto& source = *materials[i];
 			const bool hasSurface = AssimpUtilities::ReadSurface(source, surface);
 			const auto key = "assimp:" + std::to_string(i);
-			const bool existing = model->importedMaterials.contains(key);
-			const auto initial = existing ?
-				model->importedMaterials.at(key).value("Shader", Shader::lit) : Material::InitialShader();
-			Material material(surface.name.empty() ? "Material " + std::to_string(i) : surface.name, initial);
+			Material material(surface.name.empty() ? "Material " + std::to_string(i) : surface.name, ImportShader(surface));
 			auto bind = [&](aiTextureType type, const std::string& slot)
 			{
 				aiString path;
@@ -698,7 +674,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 						map.image = index;
 						auto id = ImportMap(*model, slot, map, EmbeddedImage(*image), 0.f);
 						if (id.empty()) return false;
-						material.Set(slot, TextureReference{id});
+						material.SetSemantic(slot, TextureReference{id});
 						return true;
 					}
 				}
@@ -733,7 +709,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 						texture.release();
 					}
 				}
-				material.Set(slot, TextureReference{textureId});
+				material.SetSemantic(slot, TextureReference{textureId});
 				return true;
 			};
 			bool textured = bind(aiTextureType_BASE_COLOR, "albedo") || bind(aiTextureType_DIFFUSE, "albedo");
@@ -771,11 +747,11 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 					auto& map = surface.maps.at("metallicRoughness");
 					map.image = int(i);
 					auto id = ImportMap(*model, "metallicRoughness", map, packed, 0.f);
-					if (!id.empty()) material.Set("metallicRoughness", TextureReference{id});
+					if (!id.empty()) material.SetSemantic("metallicRoughness", TextureReference{id});
 				}
 			}
 			if (!textured && !hasSurface && !surface.pbr) continue;
-			ApplySurface(material, surface, surface.pbr && (!existing || initial == Shader::pbr));
+			ApplySurface(material, surface, surface.pbr);
 			slots[i] = SaveSurface(*model, key, i, material);
 		}
 		return slots;
@@ -830,7 +806,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 		}
 		auto name = ProjectManager::GetFilename(item->name);
 		Material material(name, Material::InitialShader());
-		material.Set("albedo", TextureReference{texture->GetUUID()});
+		material.SetSemantic("albedo", TextureReference{texture->GetUUID()});
 		auto res = std::make_unique<ResourceMaterial>(LS_UUID::Generate());
 		material.uuid = res->GetUUID();
 		res->SetAssetsFile(item->crudePath + name + ".material");

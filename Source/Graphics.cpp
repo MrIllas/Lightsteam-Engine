@@ -127,6 +127,8 @@ namespace Graphics
 		PFN_vkGetAccelerationStructureBuildSizesKHR accelerationSizes{};
 		PFN_vkGetAccelerationStructureDeviceAddressKHR accelerationAddress{};
 
+		bool rayVertexWrites = false;
+
 		VkBufferUsageFlags RayInputFlags()
 		{
 			if (!rayQueries) return 0;
@@ -570,6 +572,8 @@ namespace Graphics
 				}
 				features.pNext = &query;
 				enabled.shaderInt64 = VK_TRUE;
+				enabled.vertexPipelineStoresAndAtomics = supportedFeatures.vertexPipelineStoresAndAtomics;
+				rayVertexWrites = enabled.vertexPipelineStoresAndAtomics != VK_FALSE;
 				deviceExtensions.insert(deviceExtensions.end(), std::begin(required), std::end(required));
 				rayQueries = true;
 			}
@@ -2226,11 +2230,17 @@ namespace Graphics
 			VkDescriptorSetLayout block{};
 			VkDescriptorSetLayout camera{};
 			VkPipelineLayout view{};
+#if LIGHTSTEAM_HAS_RAYS
+			VkDescriptorSetLayout rayOutput{};
+#endif
 			~SharedLayouts()
 			{
 				if (view) vkDestroyPipelineLayout(device, view, nullptr);
 				if (block) vkDestroyDescriptorSetLayout(device, block, nullptr);
 				if (camera) vkDestroyDescriptorSetLayout(device, camera, nullptr);
+#if LIGHTSTEAM_HAS_RAYS
+				if (rayOutput) vkDestroyDescriptorSetLayout(device, rayOutput, nullptr);
+#endif
 			}
 		};
 		std::unique_ptr<SharedLayouts> sharedLayouts;
@@ -2267,6 +2277,15 @@ namespace Graphics
 			info.setLayoutCount = 1;
 			info.pSetLayouts = &layouts->camera;
 			Check(vkCreatePipelineLayout(device, &info, nullptr, &layouts->view), "vkCreatePipelineLayout(view)");
+#if LIGHTSTEAM_HAS_RAYS
+			if (rayQueries && rayVertexWrites)
+			{
+				VkDescriptorSetLayoutBinding output{0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr};
+				set.bindingCount = 1;
+				set.pBindings = &output;
+				Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &layouts->rayOutput), "Ray vertex stream layout");
+			}
+#endif
 			sharedLayouts = std::move(layouts);
 			return *sharedLayouts;
 		}
@@ -2333,6 +2352,9 @@ namespace Graphics
 			std::vector<TextureField> textures;
 			uint32_t bytes{};
 			bool usesView{}, usesObject{}, instanced{}, specializesLighting{};
+#if LIGHTSTEAM_HAS_RAYS
+			bool raySurface{};
+#endif
 			~Pipeline()
 			{
 				for (auto& [key, pipeline] : variants)
@@ -2373,9 +2395,20 @@ namespace Graphics
 				set.bindingCount = uint32_t(slots.size());
 				set.pBindings = slots.data();
 				Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &materialLayout), "vkCreateDescriptorSetLayout");
-				const VkDescriptorSetLayout sets[]{Layouts().camera, materialLayout, Layouts().block};
+				VkDescriptorSetLayout sets[4]{Layouts().camera, materialLayout, Layouts().block};
 				VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 				pl.setLayoutCount = 3;
+				if (program.raySurface)
+				{
+#if LIGHTSTEAM_HAS_RAYS
+					if (!Layouts().rayOutput) throw std::runtime_error("Ray vertex streams are unavailable");
+					raySurface = true;
+					sets[3] = Layouts().rayOutput;
+					pl.setLayoutCount = 4;
+#else
+					throw std::runtime_error("Unexpected ray surface in this player");
+#endif
+				}
 				pl.pSetLayouts = sets;
 				Check(vkCreatePipelineLayout(device, &pl, nullptr, &layout), "vkCreatePipelineLayout");
 				for (int i = 0; i < 2; ++i)
@@ -2401,7 +2434,7 @@ namespace Graphics
 									 (options.mirrored ? 1u << 13 : 0) | (options.depthEqual ? 1u << 14 : 0) |
 									 (hdr ? 1u << 15 : 0) | (caster ? 1u << 16 : 0) | (resolve ? 1u << 17 : 0) |
 									 (uint32_t(samples) << 18) | (depthOnly ? 1u << 25 : 0) | (colorOnly ? 1u << 26 : 0) |
-									 (extended ? 1u << 27 : 0);
+									 (extended ? 1u << 27 : 0) | (options.maskColor ? 1u << 28 : 0);
 				if (auto it = variants.find(key); it != variants.end()) return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
 				if (trace::enabled) ++trace::counts.variants;
@@ -2471,6 +2504,7 @@ namespace Graphics
 				auto color = BlendState(state.blend);
 				if (options.writeAlpha)
 					color.colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
+				if (options.maskColor) color.colorWriteMask = 0;
 				VkPipelineColorBlendStateCreateInfo blend{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
 				blend.attachmentCount = depthOnly ? 0 : 1;
 				blend.pAttachments = &color;
@@ -2489,6 +2523,16 @@ namespace Graphics
 				const VkSpecializationInfo settings{2, fields, sizeof(values), values};
 				shaders[1].pSpecializationInfo = &settings;
 				ci.stageCount = 2;
+#if LIGHTSTEAM_HAS_RAYS
+				if (raySurface)
+				{
+					// A strip processes every input vertex, including counts not divisible
+					// by three. Only storage writes survive this vertex-only pass.
+					assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+					raster.rasterizerDiscardEnable = VK_TRUE;
+					ci.stageCount = 1;
+				}
+#endif
 				ci.pStages = shaders;
 				ci.pVertexInputState = &vi;
 				ci.pInputAssemblyState = &assembly;
@@ -3002,6 +3046,9 @@ namespace Graphics
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		// The shaded view stores this linear value as the same mid gray as the initial clear.
 		color.clearValue.color = {{0.2140411f, 0.2140411f, 0.2140411f, 1.0f}};
+		// A zero-length decoded normal asks ray lighting to reconstruct the
+		// geometric normal from depth for this receiver alone.
+		if (h == occlusionPass.targets[slot]) color.clearValue.color = {{.5f, .5f, .5f, 0.f}};
 		auto depth = color;
 		depth.imageView = target->depth.view;
 		depth.imageLayout = target->depth.layout;
@@ -3387,6 +3434,9 @@ namespace Graphics
 	{
 		EndDepthPass(occlusionPass);
 	}
+
+	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
+		const ObjectData* object, const InstanceData* instances, VkDescriptorSet raySet);
 
 #if LIGHTSTEAM_HAS_RAYS
 	#include "Pipelines/RayTracing/GraphicsRays.inl"
@@ -4170,6 +4220,12 @@ namespace Graphics
 	void Draw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
 		const ObjectData* object, const InstanceData* instances)
 	{
+		RecordDraw(mesh, program, options, material, object, instances, VK_NULL_HANDLE);
+	}
+
+	static void RecordDraw(Handle mesh, Handle program, const DrawOptions& options, const MaterialBinding& material,
+		const ObjectData* object, const InstanceData* instances, [[maybe_unused]] VkDescriptorSet raySet)
+	{
 		RequireOwner();
 		if (!Recording()) return;
 		auto m = Find<Mesh>(mesh);
@@ -4179,6 +4235,9 @@ namespace Graphics
 		}
 		auto p = Find<Pipeline>(program);
 		if (!activeTarget || !m || !p) return;
+#if LIGHTSTEAM_HAS_RAYS
+		if (p->raySurface != (raySet != VK_NULL_HANDLE)) throw std::logic_error("Invalid ray stream binding");
+#endif
 		if (!IsBound(material) || material.program != program) throw std::logic_error("Material belongs to another frame or program");
 		if (p->usesView && !viewBound) throw std::logic_error("Set the view before drawing");
 		if (p->instanced != (instances != nullptr) || !options.instances || (instances && options.instances > maxInstances))
@@ -4241,6 +4300,14 @@ namespace Graphics
 			VkDeviceSize offset = 0;
 			vkCmdBindVertexBuffers(commands, 1, 1, &buffer, &offset);
 		}
+#if LIGHTSTEAM_HAS_RAYS
+		if (raySet)
+		{
+			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, p->layout, 3, 1, &raySet, 0, nullptr);
+			vkCmdDraw(commands, m->vertices, 1, 0, 0);
+			return;
+		}
+#endif
 		if (m->indices)
 		{
 			vkCmdDrawIndexed(commands, m->indices, options.instances, 0, 0, 0);
@@ -4390,7 +4457,7 @@ namespace Graphics
 		clusterPipeline.reset();
 		meteringPipeline.reset();
 #if LIGHTSTEAM_HAS_RAYS
-		rayDiffusePipeline.reset();
+		rayFilterPipeline.reset();
 		rayPipeline.reset();
 		rayQueries = false;
 #endif

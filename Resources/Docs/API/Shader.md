@@ -27,6 +27,12 @@ The name in the first line of the shader file.
 
 The entries of the `Properties` block. See [ShaderProperty](ShaderProperty.md).
 
+## Features
+
+`string[] Features { get; }`
+
+The [rendering features](../Assets/Shaders.md#material-roles-and-rendering-features) declared by the shader, such as `refraction` or `instanceColor`.
+
 ## Find
 
 `static Shader Find(string name)`

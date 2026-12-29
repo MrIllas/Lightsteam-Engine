@@ -47,7 +47,7 @@ namespace
 			if (node->components.contains(RIGIDBODY) || node->components.contains(ANIMATOR)) return false;
 		if (auto material = renderer->GetSharedMaterial())
 		{
-			if (material->Transparent()) return false;
+			if (material->Transparent() || material->HasFeature(ShaderFeature::Decal)) return false;
 			auto* shader = material->GetShader();
 			if (shader && shader->BoundsPadding() != 0) return false;
 		}
@@ -111,6 +111,7 @@ namespace
 		UV emission(renderer, material, "emissionMap");
 		UV metallic(renderer, material, "metallicRoughness");
 		float alpha = renderer.Property(material, "color", float4(1, 1, 1, 1)).w;
+		const bool painted = renderer.UsesVertexColor(material);
 		auto& out = scene.meshes.emplace_back();
 		out.surface = scene.surfaces.size() - 1;
 		out.visible = !destination.lod;
@@ -128,7 +129,7 @@ namespace
 			face.uv[corner] = albedo.Apply(vertex);
 			face.emissionUV[corner] = emission.Apply(vertex);
 			face.metallicUV[corner] = metallic.Apply(vertex);
-			face.color[corner] = vertex.color;
+			face.color[corner] = painted ? vertex.color : float4(1, 1, 1, 1);
 			face.color[corner].w *= alpha;
 			if (!face.point[corner].IsFinite() || !face.normal[corner].IsFinite() ||
 				!face.uv[corner].IsFinite() || !face.emissionUV[corner].IsFinite() ||
@@ -309,9 +310,14 @@ namespace
 				return it->second;
 			}
 			auto* resource = TextureInput(id);
+			Add(resource->nearest ? "point" : "linear-filter");
+			Add(std::to_string(unsigned(resource->sampling.wrapU)));
+			Add(std::to_string(unsigned(resource->sampling.wrapV)));
 			if (!scene) return -1;
 			it->second = int(scene->textures.size());
 			auto& image = scene->textures.emplace_back();
+			image.sampling = resource->sampling;
+			image.nearest = resource->nearest;
 			if (!TextureImporter::DecodeLighting(resource->GetProjectFile(), resource->linear,
 				image.width, image.height, image.pixels))
 				throw std::runtime_error("Cannot decode bake texture " + resource->GetName());
@@ -322,7 +328,21 @@ namespace
 		{
 			const auto shared = renderer.GetSharedMaterial();
 			const Material* material = shared.get();
-			if (material) Add(material->Save().dump());
+			if (material)
+			{
+				auto* shader = material->GetShader();
+				Add(material->Save().dump());
+				if (shader)
+				{
+					for (const auto& property : shader->Properties())
+					{
+						if (property.semantic.empty()) continue;
+						Add(property.semantic);
+						Add(property.name);
+						Add(ShaderValues::Write(property.initial).dump());
+					}
+				}
+			}
 			for (const auto& [key, value] : renderer.properties.values)
 			{
 				Add(key);
@@ -331,6 +351,7 @@ namespace
 			IndirectBake::Surface surface;
 			surface.casts = renderer.castShadows;
 			Add(surface.casts ? "shadow" : "no-shadow");
+			Add(renderer.UsesVertexColor(material) ? "vertex-color" : "unpainted");
 			surface.diffuse = ShaderValues::ToLinear(renderer.Property(material, "color", float4(1, 1, 1, 1))).xyz();
 			surface.emission = ShaderValues::ToLinear(renderer.Property(material, "emission", float4(0, 0, 0, 1))).xyz();
 			surface.cutoff = renderer.Property(material, "cutoff", 0.f);

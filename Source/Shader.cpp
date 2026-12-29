@@ -1,6 +1,6 @@
 #include "Shader.h"
 #if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
 #endif
 #include "GameConfig.h"
 #include "GraphicsDepth.h"
@@ -14,7 +14,7 @@ namespace
 {
 	using Json = nlohmann::ordered_json;
 	constexpr const char magic[] = "LSV1";
-	constexpr int contract = 10;
+	constexpr int contract = 12;
 	Shader::Compiler compiler = nullptr;
 
 	uint64_t CacheVersion()
@@ -26,9 +26,11 @@ namespace
 		{
 			// Include generated code and the deployed compiler, even when the asset is unchanged.
 			uint64_t hash = 14695981039346656037ull;
-			for (auto* text : {&InEngineShaders::library, &InEngineShaders::surfaceStages, &InEngineShaders::generatorStage})
+			for (const auto& [path, text] : RenderingPackage::Files())
 			{
-				for (unsigned char c : *text)
+				if (path.ends_with(".shader") || path.starts_with("Templates/")) continue;
+				for (unsigned char c : path) hash = (hash ^ c) * 1099511628211ull;
+				for (unsigned char c : text)
 				{
 					hash = (hash ^ c) * 1099511628211ull;
 				}
@@ -59,13 +61,14 @@ namespace
 		return T(value);
 	}
 
-	Graphics::Program ReadProgram(const Json& data, bool depthOnly)
+	Graphics::Program ReadProgram(const Json& data, bool depthOnly, bool raySurface = false)
 	{
 		Graphics::ProgramCode code;
 		code.vertex = data.at("vertex").get<std::vector<uint32_t>>();
 		code.fragment = data.at("fragment").get<std::vector<uint32_t>>();
 		code.vertexEntry = data.at("vertexEntry");
 		code.fragmentEntry = data.at("fragmentEntry");
+		if (raySurface) return Graphics::ReflectRaySurface(std::move(code));
 		if (depthOnly) return Graphics::ReflectDepth(std::move(code));
 		return Graphics::Reflect(std::move(code));
 	}
@@ -74,6 +77,8 @@ namespace
 	{
 		CompiledShader shader;
 		shader.name = data.at("name");
+		shader.features.mask = data.at("features").get<uint32_t>();
+		if (shader.features.mask >> ShaderFeatures::Names().size()) throw std::runtime_error("Unknown shader feature");
 		shader.boundsPadding = data.value("boundsPadding", 0.f);
 		if (!std::isfinite(shader.boundsPadding) || (shader.boundsPadding < 0 && shader.boundsPadding != -1))
 			throw std::runtime_error("Invalid shader bounds padding");
@@ -86,6 +91,15 @@ namespace
 			property.minimum = item.at("minimum");
 			property.maximum = item.at("maximum");
 			property.initial = ShaderValues::Read(item.at("value"));
+			property.semantic = item.at("semantic");
+			if (!property.semantic.empty())
+			{
+				const auto& slots = ShaderValues::Semantics();
+				auto slot = std::ranges::find(slots, property.semantic, &ShaderValues::Semantic::name);
+				if (slot == slots.end() || !slot->Accepts(property.type) ||
+					std::ranges::contains(shader.properties, property.semantic, &ShaderProperty::semantic))
+					throw std::runtime_error("Invalid material semantic " + property.semantic);
+			}
 			if (!ShaderValues::Accepts(property.type, property.initial)) throw std::runtime_error("Invalid shader property " + property.name);
 			shader.properties.push_back(std::move(property));
 		}
@@ -95,7 +109,7 @@ namespace
 		shader.state.depthWrite = state.at(2);
 		if (data.contains("generator"))
 		{
-			if (!shader.properties.empty() || !data.at("passes").empty() ||
+			if (shader.features.mask || !shader.properties.empty() || !data.at("passes").empty() ||
 				!data.at("vertex").empty() || !data.at("fragment").empty())
 			{
 				throw std::runtime_error("A texture generator cannot have material properties or graphics stages");
@@ -107,12 +121,12 @@ namespace
 		if (shader.program.instanced) throw std::runtime_error("The forward program must support a single object");
 		for (const auto& entry : data.at("passes"))
 		{
-			const auto pass = ReadEnum(entry.at("pass"), ShaderPass::Instanced);
+			const auto pass = ReadEnum(entry.at("pass"), ShaderPass::RaySurface);
 			if (pass == ShaderPass::Forward || shader.passes.contains(pass))
 			{
 				throw std::runtime_error("Invalid surface pass");
 			}
-			auto program = ReadProgram(entry, pass == ShaderPass::Depth || pass == ShaderPass::Shadow);
+			auto program = ReadProgram(entry, pass == ShaderPass::Depth || pass == ShaderPass::Shadow, pass == ShaderPass::RaySurface);
 			if (program.instanced != (pass == ShaderPass::Instanced)) throw std::runtime_error("Invalid surface instance layout");
 			shader.passes.emplace(pass, std::move(program));
 		}
@@ -124,6 +138,30 @@ namespace
 		if (pass == ShaderPass::Shadow && !shader.passes.contains(pass)) return ShaderPass::Depth;
 		return pass;
 	}
+}
+
+std::span<const char* const> ShaderFeatures::Names()
+{
+	static constexpr const char* names[] = {"decal", "refraction", "subsurface", "instanceColor",
+		"staticCoverage", "reflectionReplay", "materialRoughness", "vertexColor"};
+	static_assert(std::size(names) == size_t(ShaderFeature::VertexColor) + 1);
+	return names;
+}
+
+bool ShaderFeatures::Has(ShaderFeature feature) const
+{
+	return (mask & (1u << uint32_t(feature))) != 0;
+}
+
+std::vector<std::string> ShaderFeatures::List() const
+{
+	std::vector<std::string> result;
+	const auto names = Names();
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		if (Has(ShaderFeature(i))) result.emplace_back(names[i]);
+	}
+	return result;
 }
 
 Shader::Shader(CompiledShader shader, std::string id) : id(std::move(id)), compiled(std::move(shader))
@@ -189,6 +227,13 @@ bool Shader::Uses(const std::string& name) const
 	return false;
 }
 
+const ShaderProperty* Shader::FindSemantic(std::string_view semantic) const
+{
+	if (semantic.empty()) return nullptr;
+	auto it = std::ranges::find(compiled.properties, semantic, &ShaderProperty::semantic);
+	return it == compiled.properties.end() ? nullptr : &*it;
+}
+
 void Shader::SetCompiler(Compiler callback)
 {
 	compiler = callback;
@@ -205,7 +250,7 @@ std::string Shader::Encode(const CompiledShader& shader, const std::string& sour
 	Json properties = Json::array();
 	for (auto& property : shader.properties)
 	{
-		properties.push_back({{"name", property.name}, {"label", property.label}, {"type", property.type},
+		properties.push_back({{"name", property.name}, {"label", property.label}, {"type", property.type}, {"semantic", property.semantic},
 			{"minimum", property.minimum}, {"maximum", property.maximum}, {"value", ShaderValues::Write(property.initial)}});
 	}
 	const auto& state = shader.state;
@@ -216,6 +261,7 @@ std::string Shader::Encode(const CompiledShader& shader, const std::string& sour
 		{"vertex", program.vertex}, {"fragment", program.fragment}};
 	data["passes"] = Json::array();
 	data["boundsPadding"] = shader.boundsPadding;
+	data["features"] = shader.features.mask;
 	if (!program.generator.empty()) data["generator"] = program.generator;
 	for (const auto& [role, pass] : shader.passes)
 	{

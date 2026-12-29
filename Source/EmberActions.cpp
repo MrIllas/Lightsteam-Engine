@@ -109,7 +109,7 @@ namespace Ember
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.", Library | Scene | Hierarchy | Code,
 			 "Install the built-in Ember character package and attach its movement script?"},
 			{"scene", "animation", "node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
-				"ParticleEmitter renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. softDistance 0..10 metres fades Standard billboards near opaque surfaces. sortingLayer and sortingOrder are signed integers in -32768..32767. "
+				"ParticleEmitter material accepts a mesh material path or UUID, empty clears it. renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. softDistance 0..10 metres fades billboards with scene depth. sortingLayer and sortingOrder are signed integers in -32768..32767. "
 			 "Use clip by name, events:[{clip,name,time,data}], states:[{clip}], transitions:[{from,to,parameter,op,value,fade}], "
 			 "parameters:{Speed:0}, layers, constraints, or Director tracks:[{kind,target,start,end,clip}]. Model and audio references use asset paths or IDs.",
 			 Inspector | Library},
@@ -177,7 +177,7 @@ namespace Ember
 			{"assets", "place_model", "path:Assets model (.fbx/.glb/.gltf/.dae), optional name,parent,folder:[names]", Library | Scene | Hierarchy},
 			{"assets", "move_asset", "path,to (same file extension)", Library},
 			{"assets", "delete_asset", "path, include a short reason for the project activity log", Library, "Move this asset to Pending Deletions? References will appear as missing."},
-			{"code", "code_list", "optional search", Code},
+			{"code", "code_list", "optional search for scripts or an exact HLSL helper name. Includes read-only rendering package sources.", Code},
 			{"code", "code_api", "optional search: type, member or Type.Member. Exact names first. Omit to list types.", Code},
 			{"code", "read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
 			{"code", "create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
@@ -185,7 +185,7 @@ namespace Ember
 			{"code", "create_text", "path:Assets/*.txt, *.lssui or *.uitheme, optional text", Code | Library,
 			 "Create this text file?"},
 			{"code", "create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
-			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first). For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
+			{"code", "create_shader", "path:Assets/*.shader, .hlsl or .hlsli. Supply text or package:Packages/Rendering/Shaders/PBR.shader for an editable copy. Default shader uses the surface template. For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
 			{"code", "edit_code", "path,text:complete source,revision from read_code", Code},
 			{"code", "save_code", "path", Code},
 			{"code", "publish_scripts", "After saving new behaviours, publish once before attaching. Only for live editor use or export. Never for tests alone.", Code,

@@ -14,6 +14,13 @@ namespace ShaderAuthoring
 		std::string text, label;
 	};
 
+	struct Definition
+	{
+		std::string path;
+		int line;
+	};
+	const Definition* FindDefinition(std::string_view word);
+
 	struct Diagnostic
 	{
 		std::string path, severity, message;

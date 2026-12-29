@@ -9,8 +9,7 @@
 #include "ProjectManager.h"
 
 #if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
-#include "BaseShaders.h"
-#include "Pipelines/Polyx/TexelSplattingShader.h"
+#include "RenderingPackage.h"
 #endif
 
 #include <memory>
@@ -24,40 +23,39 @@ namespace
 {
 	// Game packages already contain compiled shaders. Only the editor needs HLSL.
 #if defined(LIGHTSTEAM_PLAYER_PIPELINE)
-	const std::string noSource;
-#define LS_BUILTIN(id, package, selectable) {Shader::id, noSource, package, selectable}
+#define LS_BUILTIN(id, source, package, selectable) {Shader::id, nullptr, package, selectable}
 #else
-#define LS_BUILTIN(id, package, selectable) {Shader::id, InEngineShaders::id, package, selectable}
+#define LS_BUILTIN(id, source, package, selectable) {Shader::id, source, package, selectable}
 #endif
 	const ShaderManager::Builtin builtins[] = {
-		LS_BUILTIN(lit, "Shaders/Lit.lssbin", true),
-		LS_BUILTIN(unlit, "Shaders/Unlit.lssbin", true),
-		LS_BUILTIN(pbr, "Shaders/PBR.lssbin", true),
-		LS_BUILTIN(layeredPbr, "Shaders/LayeredPBR.lssbin", true),
-		LS_BUILTIN(glass, "Shaders/Glass.lssbin", true),
-		LS_BUILTIN(cel, "Shaders/Cel.lssbin", true),
-		LS_BUILTIN(decal, "Shaders/Decal.lssbin", true),
-		LS_BUILTIN(flat, "Shaders/Flat.lssbin", true),
-		LS_BUILTIN(vertexLit, "Shaders/VertexLit.lssbin", true),
-		LS_BUILTIN(matCap, "Shaders/MatCap.lssbin", true),
-		LS_BUILTIN(resolve, "Shaders/Resolve.lssbin", false),
-		LS_BUILTIN(temporal, "Shaders/Temporal.lssbin", false),
-		LS_BUILTIN(bloom, "Shaders/Bloom.lssbin", false),
-		LS_BUILTIN(depthRange, "Shaders/DepthRange.lssbin", false),
-		LS_BUILTIN(occlusion, "Shaders/Occlusion.lssbin", false),
-		LS_BUILTIN(shadow, "Shaders/Shadow.lssbin", false),
+		LS_BUILTIN(lit, "Shaders/Lit.shader", "Shaders/Lit.lssbin", true),
+		LS_BUILTIN(unlit, "Shaders/Unlit.shader", "Shaders/Unlit.lssbin", true),
+		LS_BUILTIN(pbr, "Shaders/PBR.shader", "Shaders/PBR.lssbin", true),
+		LS_BUILTIN(layeredPbr, "Shaders/LayeredPBR.shader", "Shaders/LayeredPBR.lssbin", true),
+		LS_BUILTIN(glass, "Shaders/Glass.shader", "Shaders/Glass.lssbin", true),
+		LS_BUILTIN(cel, "Shaders/Cel.shader", "Shaders/Cel.lssbin", true),
+		LS_BUILTIN(decal, "Shaders/Decal.shader", "Shaders/Decal.lssbin", true),
+		LS_BUILTIN(flat, "Shaders/Flat.shader", "Shaders/Flat.lssbin", true),
+		LS_BUILTIN(vertexLit, "Shaders/VertexLit.shader", "Shaders/VertexLit.lssbin", true),
+		LS_BUILTIN(matCap, "Shaders/MatCap.shader", "Shaders/MatCap.lssbin", true),
+		LS_BUILTIN(resolve, "Internal/Resolve.shader", "Shaders/Resolve.lssbin", false),
+		LS_BUILTIN(temporal, "Internal/Temporal.shader", "Shaders/Temporal.lssbin", false),
+		LS_BUILTIN(bloom, "Internal/Bloom.shader", "Shaders/Bloom.lssbin", false),
+		LS_BUILTIN(depthRange, "Internal/DepthRange.shader", "Shaders/DepthRange.lssbin", false),
+		LS_BUILTIN(occlusion, "Internal/Occlusion.shader", "Shaders/Occlusion.lssbin", false),
+		LS_BUILTIN(shadow, "Internal/Shadow.shader", "Shaders/Shadow.lssbin", false),
 #if LIGHTSTEAM_HAS_POLYX
-		LS_BUILTIN(splat, "Shaders/TexelSplat.lssbin", false),
+		LS_BUILTIN(splat, "Polyx/TexelSplat.shader", "Shaders/TexelSplat.lssbin", false),
 #endif
-		LS_BUILTIN(error, "Shaders/Error.lssbin", false),
-		LS_BUILTIN(skybox, "Shaders/Skybox.lssbin", false),
-		LS_BUILTIN(volume, "Shaders/Volume.lssbin", false),
-		LS_BUILTIN(ui, "Shaders/UI.lssbin", false),
-		LS_BUILTIN(gizmos, "Shaders/Gizmos.lssbin", false),
-		LS_BUILTIN(grid, nullptr, false),
-		LS_BUILTIN(selection, "Shaders/Selection.lssbin", false),
-		LS_BUILTIN(outline, nullptr, false),
-		LS_BUILTIN(debug, nullptr, false)};
+		LS_BUILTIN(error, "Internal/Error.shader", "Shaders/Error.lssbin", false),
+		LS_BUILTIN(skybox, "Internal/Skybox.shader", "Shaders/Skybox.lssbin", false),
+		LS_BUILTIN(volume, "Internal/Volume.shader", "Shaders/Volume.lssbin", false),
+		LS_BUILTIN(ui, "Internal/UI.shader", "Shaders/UI.lssbin", false),
+		LS_BUILTIN(gizmos, "Internal/Gizmos.shader", "Shaders/Gizmos.lssbin", false),
+		LS_BUILTIN(grid, "Internal/Grid.shader", nullptr, false),
+		LS_BUILTIN(selection, "Internal/Selection.shader", "Shaders/Selection.lssbin", false),
+		LS_BUILTIN(outline, "Internal/Outline.shader", nullptr, false),
+		LS_BUILTIN(debug, "Internal/Debug.shader", nullptr, false)};
 #undef LS_BUILTIN
 	std::map<std::string, std::unique_ptr<Shader>> loaded;
 	using IncludeTimes = std::map<std::string, std::filesystem::file_time_type>;
@@ -104,11 +102,20 @@ namespace
 		if (!shader)
 		{
 			if (packaged && !builtin.package) return nullptr;
-			auto compiled = packaged ? LoadPackagedShader(builtin.package, builtin.name) : Shader::Compile(builtin.source, builtin.name);
+			auto compiled = packaged ? LoadPackagedShader(builtin.package, builtin.name) : Shader::Compile(builtin.Source(), builtin.name);
 			shader = std::make_unique<Shader>(std::move(compiled), builtin.name);
 		}
 		return shader.get();
 	}
+}
+
+const std::string& ShaderManager::Builtin::Source() const
+{
+#if defined(LIGHTSTEAM_PLAYER_PIPELINE)
+	throw std::logic_error("Shader sources require the editor.");
+#else
+	return RenderingPackage::Read(path);
+#endif
 }
 
 std::span<const ShaderManager::Builtin> ShaderManager::Builtins()
@@ -227,10 +234,46 @@ bool ShaderManager::SaveSource(ResourceShader* resource, const std::string& text
 
 namespace
 {
+	std::string ProjectCacheKey(const std::string& source)
+	{
+		// After a pipeline switch, even an unchanged shader may include a
+		// different helper, declare different resources or need a ray pass.
+		return std::string(GraphicsPipelineName(ProjectGraphicsPipeline())) + "\n" + source;
+	}
+
+	void WarnIncompletePasses(const CompiledShader& shader, const std::string& path)
+	{
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		if (!shader.program.usesObject || shader.features.Has(ShaderFeature::Decal)) return;
+		std::string missing;
+		auto check = [&](ShaderPass pass, const char* name)
+		{
+			if (shader.passes.contains(pass)) return;
+			if (!missing.empty()) missing += ", ";
+			missing += name;
+		};
+		if (shader.state.depthWrite) check(ShaderPass::Depth, "depth and shadow coverage");
+		check(ShaderPass::Motion, "motion");
+		check(ShaderPass::Selection, "picking");
+		if (shader.state.depthWrite) check(ShaderPass::Capture, "normal and ink capture");
+		if (!missing.empty())
+		{
+			LOG(LOG_TYPE::ATTENTION, "%s has no matching passes for %s. For mesh materials use the #pragma mesh template, #pragma surface or explicit passes.",
+				path.c_str(), missing.c_str());
+		}
+		if (ProjectGraphicsPipeline() == GraphicsPipeline::Polyx &&
+			(shader.features.Has(ShaderFeature::Refraction) || shader.features.Has(ShaderFeature::Subsurface)))
+		{
+			LOG(LOG_TYPE::ATTENTION, "%s uses refraction or subsurface diffusion. Polyx does not run these screen effects. Provide a fallback for the Game view.",
+				path.c_str());
+		}
+#endif
+	}
+
 	bool SaveProgram(ResourceShader* resource, const CompiledShader& shader, const std::string& source)
 	{
 		std::string path = std::string(PROJECT_SHADERS) + "/" + resource->GetUUID() + ".lssbin";
-		auto bytes = Shader::Encode(shader, source, resource->GetAssetsFile());
+		auto bytes = Shader::Encode(shader, ProjectCacheKey(source), resource->GetAssetsFile());
 		if (!WriteShaderFile(path, bytes.data(), bytes.size())) return false;
 		resource->SetProjectFile(path);
 		resource->binaryFormat = shader.program.generator.empty() ? ShaderManager::VulkanFormat : ShaderManager::GeneratorFormat;
@@ -274,6 +317,7 @@ bool ShaderManager::ImportToProject(ResourceShader* resource)
 		const auto path = resource->GetAssetsFile();
 		const auto source = GameFiles::Read(path);
 		auto compiled = Shader::Compile(source, path);
+		WarnIncompletePasses(compiled, path);
 		const bool saved = SaveProgram(resource, compiled, source);
 		if (auto* shader = resource->GetShader())
 		{
@@ -307,9 +351,10 @@ Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 			std::optional<CompiledShader> cached;
 			if (CurrentFormat(resource->binaryFormat) && !cache.empty() && ProjectManager::Exists(cache))
 			{
-				cached = Shader::DecodeCache(GameFiles::Read(cache), source, path);
+				cached = Shader::DecodeCache(GameFiles::Read(cache), ProjectCacheKey(source), path);
 			}
 			compiled = cached ? std::move(*cached) : Shader::Compile(source, path);
+			WarnIncompletePasses(compiled, path);
 			if (!cached) SaveProgram(resource, compiled, source);
 		}
 		resource->SetShader(std::make_unique<Shader>(std::move(compiled), resource->GetUUID()));

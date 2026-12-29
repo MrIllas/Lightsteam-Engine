@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Directional, spot and area lights shine along the forward axis of the transform. Materials that use the [lighting context](../Assets/Shaders.md) evaluate lights in the surface's part of the view. The older lighting helpers still use up to 32 lights, with directional lights first and local lights ordered by distance to the camera. A value outside the limits below throws `InvalidOperationException`.
+Directional, spot and area lights shine along the forward axis of the transform. Use the [lighting context](../Assets/Shaders.md#lighting-a-pixel) in your shader to evaluate the lights affecting a pixel, including shadow visibility. A value outside the limits below throws `InvalidOperationException`.
 
 ## Example
 

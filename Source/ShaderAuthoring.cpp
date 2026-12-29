@@ -1,6 +1,6 @@
 #include "ShaderAuthoring.h"
 #include "ImGuiColorTextEditUtilities.h"
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
 #include "ProjectCatalog.h"
 #include "ShaderManager.h"
 #include "misc/cpp/imgui_stdlib.h"
@@ -13,57 +13,31 @@
 namespace
 {
 	using ShaderAuthoring::Suggestion;
+	using ShaderAuthoring::Definition;
 	using Fields = std::map<std::string, std::vector<Suggestion>, std::less<>>;
 
 	struct Snippet
 	{
 		const char* name;
 		const char* placement;
-		const char* code;
+		const char* path;
 	};
 
 	const Snippet snippets[] = {
-		{"lsLights", "Surface Shade after clip, replaces lighting and return", R"(float3 lighting = GetIndirectDiffuse(context);
-for (int i = 0; i < GetLightCount(context); i++)
-{
-	LightSample light = GetLight(i, context);
-	lighting += light.color * saturate(dot(context.normalWS, light.direction));
-}
-return float4(base.rgb * lighting, base.a);)"},
-		{"lsPBR", "Surface Shade after clip, replaces lighting and return", R"(PBRSurface surface;
-surface.albedo = base.rgb;
-surface.metallic = 0;
-surface.roughness = 0.5;
-surface.occlusion = 1;
-surface.emission = 0;
-return float4(ShadePBR(context, surface), base.a);)"},
-		{"lsLayers", "Surface Shade after clip, replaces lighting and return", R"(PBRSurface surface = (PBRSurface)0;
-surface.albedo = base.rgb;
-surface.roughness = 0.45;
-surface.occlusion = 1;
-PBRLayers layers = DefaultPBRLayers(input.tangentWS);
-layers.coat = 0.7;
-return float4(ShadeLayeredPBR(context, surface, layers), base.a);)"},
-		{"lsBands", "Surface Shade after clip, replaces lighting and return",
-			"return float4(ShadeBands(context, base.rgb, 3, 0.15, 0.4), base.a);"},
-		{"lsWind", "Surface before Shade, one deformation per shader", R"(#pragma deform Wind
-#pragma bounds 0.05
-void Wind(inout SurfaceVertex vertex, float time)
-{
-	vertex.position.x += 0.05 * sin(time * 2 + vertex.position.z) * saturate(vertex.uv.y);
-})"},
-		{"lsFog", "Fullscreen frag before return, modifies graded", R"(float sceneZ = SampleSceneDepth(sceneDepth, sampler_sceneDepth, input.uv);
-graded = ApplyFog(graded, float3(0.65, 0.78, 0.88), LinearEyeDepth(sceneZ), 0.02);)"},
-		{"lsChecker", "Render texture generator, replaces Generate body", R"(float2 cell = floor(uv * max(2, 8 + parameter));
-float value = frac((cell.x + cell.y) * 0.5) * 2;
-return float4(value.xxx, 1);)"}};
+		{"lsLights", "Surface Shade after clip, replaces lighting and return", "Templates/Snippets/Lights.hlsli"},
+		{"lsPBR", "Surface Shade after clip, replaces lighting and return", "Templates/Snippets/PBR.hlsli"},
+		{"lsLayers", "Surface Shade after clip, replaces lighting and return", "Templates/Snippets/Layers.hlsli"},
+		{"lsBands", "Surface Shade after clip, replaces lighting and return", "Templates/Snippets/Bands.hlsli"},
+		{"lsWind", "Surface before Shade, one deformation per shader", "Templates/Snippets/Wind.hlsli"},
+		{"lsFog", "Fullscreen frag before return, modifies graded", "Templates/Snippets/Fog.hlsli"},
+		{"lsChecker", "Render texture generator, replaces Generate body", "Templates/Snippets/Checker.hlsli"}};
 
 	std::string Indent(const Snippet& snippet, std::string_view before)
 	{
 		const auto line = before.substr(before.rfind('\n') + 1);
 		const auto indent = line.substr(0, line.find_first_not_of(" \t"));
 		std::string result;
-		for (char c : std::string_view(snippet.code))
+		for (char c : RenderingPackage::Read(snippet.path))
 		{
 			result += c;
 			if (c == '\n') result += indent;
@@ -71,19 +45,19 @@ return float4(value.xxx, 1);)"}};
 		return result;
 	}
 
-	// Read public declarations once from the same include DXC sees. The library
-	// keeps each public signature and struct member on its own line.
+	// Index signatures and member declarations from the installed modules used by DXC.
 	struct Library
 	{
 		TextEditor::Language language;
 		std::vector<Suggestion> functions;
 		Fields fields;
+		std::map<std::string, Definition, std::less<>> definitions;
 		std::vector<std::string> words;
 
 		Library()
 		{
 			if (const auto* base = TextEditor::LookupLanguage("HLSL")) language = *base;
-			for (auto* type : {"SurfaceInput", "SurfaceVertex", "LightingContext", "LightSample", "PBRSurface", "PBRLayers", "Light"})
+			for (auto* type : {"SurfaceInput", "SurfaceVertex", "RaySurface", "LightingContext", "LightSample", "PBRSurface", "PBRLayers", "CelSettings", "CelLighting"})
 			{
 				fields.try_emplace(type);
 				language.identifiers.insert(type);
@@ -92,13 +66,35 @@ return float4(value.xxx, 1);)"}};
 			{
 				language.identifiers.insert(word);
 			}
-			std::istringstream source(InEngineShaders::library);
+			for (const auto& [path, text] : RenderingPackage::Files())
+			{
+				if (path.starts_with("ShaderLibrary/")) Index(std::string(RenderingPackage::root) + path, text);
+			}
+			std::ranges::sort(functions, {}, &Suggestion::text);
+			for (const auto* list : {&language.keywords, &language.declarations, &language.identifiers})
+			{
+				words.insert(words.end(), list->begin(), list->end());
+			}
+			std::ranges::sort(words);
+			words.erase(std::unique(words.begin(), words.end()), words.end());
+			for (const auto& entry : functions) language.identifiers.insert(entry.text);
+		}
+
+		void Index(const std::string& path, const std::string& text)
+		{
+			std::istringstream source(text);
+			int number = 0;
 			std::string line;
 			auto type = fields.end();
 			while (std::getline(source, line))
 			{
+				++number;
 				if (!line.empty() && line.back() == '\r') line.pop_back();
-				if (line.starts_with("struct ")) type = fields.find(line.substr(7));
+				if (line.starts_with("struct "))
+				{
+					type = fields.find(line.substr(7));
+					definitions.try_emplace(line.substr(7), path, number);
+				}
 				if (line.starts_with("};")) type = fields.end();
 				if (type != fields.end() && line.starts_with('\t'))
 				{
@@ -109,20 +105,28 @@ return float4(value.xxx, 1);)"}};
 					if (type->first == "LightingContext" && fieldType != "float3" && fieldType != "float2") continue;
 					type->second.push_back({name, fieldType + " " + name});
 				}
-				if (!line.ends_with(')') || !std::isalpha(static_cast<unsigned char>(line.front()))) continue;
+				if (line.empty() || !std::isalpha(static_cast<unsigned char>(line.front()))) continue;
 				const auto first = line.find(' ') + 1;
-				const auto name = line.substr(first, line.find('(') - first);
-				if (!first || name.starts_with("LS_")) continue;
+				const auto paren = line.find('(');
+				if (!first || paren == line.npos || paren <= first) continue;
+				const auto name = line.substr(first, paren - first);
+				if (name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789") != name.npos) continue;
+				const auto start = number;
+				while (line.ends_with(','))
+				{
+					std::string continuation;
+					if (!std::getline(source, continuation)) break;
+					++number;
+					if (continuation.ends_with('\r')) continuation.pop_back();
+					const auto content = continuation.find_first_not_of(" \t");
+					if (content == continuation.npos) break;
+					line += " " + continuation.substr(content);
+				}
+				if (!line.ends_with(')')) continue;
+				definitions.try_emplace(name, path, start);
+				if (name.starts_with("LS_") || path.ends_with("Inputs.hlsl")) continue;
 				functions.push_back({name, line});
 			}
-			std::ranges::sort(functions, {}, &Suggestion::text);
-			for (const auto* list : {&language.keywords, &language.declarations, &language.identifiers})
-			{
-				words.insert(words.end(), list->begin(), list->end());
-			}
-			std::ranges::sort(words);
-			words.erase(std::unique(words.begin(), words.end()), words.end());
-			for (const auto& entry : functions) language.identifiers.insert(entry.text);
 		}
 	};
 
@@ -179,9 +183,45 @@ return float4(value.xxx, 1);)"}};
 	}
 }
 
+const ShaderAuthoring::Definition* ShaderAuthoring::FindDefinition(std::string_view word)
+{
+	const auto& definitions = Api().definitions;
+	const auto it = definitions.find(word);
+	return it == definitions.end() ? nullptr : &it->second;
+}
+
 std::vector<ShaderAuthoring::Suggestion> ShaderAuthoring::Complete(std::string_view beforeWord, std::string_view word)
 {
 	std::vector<Suggestion> result;
+	if (beforeWord.ends_with('['))
+	{
+		if (std::string_view("Toggle").starts_with(word)) result.push_back({"Toggle", "[Toggle]   Float or Int"});
+		for (const auto& slot : ShaderValues::Semantics())
+		{
+			const auto attribute = slot.Attribute();
+			if (attribute.starts_with(word))
+				result.push_back({attribute, "[" + attribute + "]   " + ShaderValues::TypeName(slot.type)});
+		}
+		return result;
+	}
+	const auto line = beforeWord.substr(beforeWord.rfind('\n') + 1);
+	if (line.ends_with("#pragma "))
+	{
+		for (std::string directive : {"surface", "mesh", "vertex", "fragment", "deform", "bounds", "raySurface",
+			"feature", "lighting", "depth", "shadow", "motion", "selection", "capture", "generate"})
+		{
+			if (directive.starts_with(word)) result.push_back({directive, "#pragma " + directive});
+		}
+		return result;
+	}
+	if (line.contains("#pragma feature ") && !beforeWord.ends_with('.'))
+	{
+		for (std::string feature : ShaderFeatures::Names())
+		{
+			if (feature.starts_with(word)) result.push_back({feature, "#pragma feature " + feature});
+		}
+		return result;
+	}
 	if (beforeWord.ends_with('.'))
 	{
 		if (const auto* list = Members(beforeWord))
@@ -259,7 +299,7 @@ void ShaderAuthoring::DrawSnippets(TextEditor& editor)
 			editor.ReplaceTextInCurrentCursor(Indent(snippet, editor.GetSectionText({pos.line, 0}, pos)));
 			editor.SetFocus();
 		}
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", snippet.code);
+		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", RenderingPackage::Read(snippet.path).c_str());
 		ImGui::SameLine(105);
 		ImGui::TextUnformatted(snippet.placement);
 	}
@@ -269,7 +309,7 @@ void ShaderAuthoring::DrawSnippets(TextEditor& editor)
 void ShaderAuthoring::DrawApi(std::string& filter)
 {
 	ImGui::InputTextWithHint("##shaderApi", "Filter Lightsteam.hlsl", &filter);
-	ImGui::TextDisabled("Use #pragma surface Shade or add #pragma lighting to a vertex and fragment shader.");
+	ImGui::TextDisabled("Use #pragma surface or #pragma mesh to generate matching passes. Manual stages can use #pragma lighting.");
 	const auto show = [&](const std::string& label)
 	{
 		if (filter.empty() || !std::ranges::search(label, filter, [](unsigned char a, unsigned char b)
@@ -281,10 +321,12 @@ void ShaderAuthoring::DrawApi(std::string& filter)
 		}
 	};
 	show("float4 Shade(SurfaceInput input, LightingContext context)");
+	show("Varyings vert(SurfaceVertex input, uint vertexID, float time)  // #pragma mesh + #pragma vertex vert");
+	show("Varyings    float4 position : SV_Position    float3 world    float3 normal    float2 uv");
+	show("float4 frag(Varyings input)  // #pragma mesh + #pragma fragment frag");
+	show("void Hit(SurfaceVertex vertex, inout RaySurface surface)  // #pragma raySurface Hit");
 	show("void Wind(inout SurfaceVertex vertex, float time)  // #pragma deform Wind");
 	show("#pragma bounds 0.05  // maximum displacement per axis in local units");
-	show("float3 BlendDetailNormal(float3 base, float3 detail)");
-	show("float FilterRoughness(float roughness, float3 normalWS)  // pixel stage");
 	show("float4 Generate(float2 uv, float time, float parameter)  // #pragma generate Generate");
 	show("Fullscreen     Texture2D source, Texture2D<float> sceneDepth, sampler_source, sampler_sceneDepth");
 	for (const auto& [name, fields] : Api().fields)
@@ -378,7 +420,18 @@ void ShaderAuthoring::DrawPasses(ResourceShader& resource, bool dirty)
 		ImGui::TextUnformatted("Inputs   float2 uv, float time, float parameter    Output   RGBA8 Render Texture");
 		return;
 	}
-	constexpr const char* names[] = {"Forward", "Depth", "Shadow", "Motion", "Selection", "Capture", "Instanced"};
+	if (ImGui::TreeNode("Shader features and material roles"))
+	{
+		for (const auto& feature : shader->Features().List()) ImGui::BulletText("%s", feature.c_str());
+		for (const auto& property : shader->Properties())
+		{
+			if (property.semantic.empty()) continue;
+			ImGui::Text("%s   %s", property.semantic.c_str(), property.name.c_str());
+		}
+		ImGui::TreePop();
+	}
+	constexpr const char* names[] = {"Forward", "Depth", "Shadow", "Motion", "Selection", "Capture", "Instanced", "Ray surface"};
+	static_assert(std::size(names) == size_t(ShaderPass::RaySurface) + 1);
 	constexpr const char* attributes[] = {"POSITION", "NORMAL", "TEXCOORD0", "TANGENT", "COLOR0", "TEXCOORD1", "PREVIOUSPOSITION"};
 	constexpr const char* types[] = {"float", "int", "uint", "float2", "float3", "float4", "float4x4"};
 	std::vector<const Graphics::Program*> variants;
@@ -405,6 +458,8 @@ void ShaderAuthoring::DrawPasses(ResourceShader& resource, bool dirty)
 		if (ImGui::TreeNode("inputs", "%s    %s + %s    %s", names[i], program.vertexEntry.c_str(),
 			program.fragmentEntry.c_str(), inputs.c_str()))
 		{
+			if (pass == ShaderPass::RaySurface)
+				ImGui::TextDisabled("Updates geometry and material inputs for ray hits before tracing.");
 			ImGui::Text("Material inputs   %u bytes", program.blockSize);
 			for (const auto& field : program.uniforms)
 			{

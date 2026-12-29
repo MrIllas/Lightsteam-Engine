@@ -3,7 +3,11 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Resource](Resource.md)
 
-A shader, its property values and its render state. Assign a material asset to a script field or get it through [MeshRenderer](MeshRenderer.md). Read `renderer.Material` for a private copy, or `renderer.SharedMaterial` to change every object that shares it. Stop discards the changes made during Play.
+A shader, its property values and its render state. Assign a material asset to a
+script field or get it through [MeshRenderer](MeshRenderer.md) or
+[ParticleEmitter](ParticleEmitter.md#material). Read `Material` for a private copy
+or `SharedMaterial` to change every object that shares it. By default, Stop discards
+changes made during Play. **Keep on Stop** can save a private copy for that component.
 
 The property methods take a name or an ID from [Shader.PropertyToID](Shader.md#propertytoid). They throw `InvalidOperationException` when the shader has no such property or the type does not match. Check with [HasProperty](#hasproperty) first when the shader can vary.
 
@@ -37,19 +41,26 @@ Display name of the material.
 
 `Shader Shader { get; set; }`
 
-The [Shader](Shader.md) that draws the material. Changing it keeps stored values by name. It cannot be null.
+The [Shader](Shader.md) that draws the material. It cannot be null.
+
+When you change or reload a shader, compatible values and mesh renderer overrides
+follow their material roles. For example, changing `[BaseColor] color` to
+`[BaseColor] tint` keeps the assigned color. A texture follows its `[Albedo]` role
+the same way. Other properties keep their stored values by name. Use the new
+property name for calls such as `SetColor`, or use [Color](#color) to address the
+base color independently of its name.
 
 ## Color
 
 `Color Color { get; set; }`
 
-The shader property named `color`. Throws `InvalidOperationException` when the shader has no such color.
+The color property mapped to `[BaseColor]`, inferred for a standard `color` property. Throws `InvalidOperationException` when the shader has no such color.
 
 ## MainTexture
 
 `Texture MainTexture { get; set; }`
 
-The shader property named `albedo`. Throws `InvalidOperationException` when the shader has no such texture.
+The texture property mapped to `[Albedo]`, inferred for a standard `albedo` property. Throws `InvalidOperationException` when the shader has no such texture.
 
 ## Blend
 

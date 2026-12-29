@@ -61,9 +61,11 @@ namespace Graphics
 		bool specializesLighting = false;
 		bool readsOpaqueColor = false, readsOpaqueDepth = false, readsHierarchy = false;
 		bool instanced = false;
+		bool raySurface = false;
 	};
 	// Check the code against the engine contract and read its layout.
 	Program Reflect(ProgramCode code);
+	Program ReflectRaySurface(ProgramCode code);
 	Program ReflectGenerator(std::vector<uint32_t> code);
 	inline constexpr uint32_t materialBlockBinding = 32;
 	inline constexpr uint32_t maxTextures = 16;
@@ -108,6 +110,7 @@ namespace Graphics
 		LightmapBinding lightmap;
 		bool depthEqual = false;
 		Handle previousGeometry = 0;
+		bool maskColor = false;
 	};
 
 	// These match the constant buffers in Lightsteam.hlsl.

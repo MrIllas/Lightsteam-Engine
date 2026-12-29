@@ -53,6 +53,7 @@ namespace
 		const auto tint = ShaderValues::ToLinear(renderer.Property(&material, "color", float4(1, 1, 1, 1)));
 		DescribeMap(item.albedo, item.textures[0], renderer, material, "albedo", tint);
 		item.albedo.parameters[0] = renderer.Property(&material, "cutoff", 0.f);
+		if (renderer.UsesVertexColor(&material)) item.albedo.parameters[2] += 64;
 		if (indirect)
 		{
 			const auto emission = ShaderValues::ToLinear(renderer.Property(&material, "emission", float4(0, 0, 0, 1)));
@@ -179,13 +180,15 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 	IncludeInHistory(signature, masks);
 	IncludeInHistory(signature, params.cloudLayer);
 	std::vector<Graphics::RayInstance> instances;
+	std::vector<Graphics::RaySurfaceDraw> surfaces;
+	const bool evaluateVertices = Graphics::RaySurfacesSupported();
 	instances.reserve(scene.items.size());
 	std::unordered_map<Material*, size_t> materials;
 	for (const auto& item : scene.items)
 	{
 		auto& renderer = *item.component;
 		auto material = renderer.GetSharedMaterial();
-		if (!material || material->Transparent() || material->ShaderId() == Shader::decal) continue;
+		if (!material || material->Transparent() || material->HasFeature(ShaderFeature::Decal)) continue;
 		const uint32_t layer = 1u << renderer.owner->layer;
 		uint32_t mask = (layer & uint32_t(camera.options.mask)) && params.flags ? 16u : 0u;
 		if (renderer.castShadows)
@@ -201,6 +204,24 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 		instance.mask = mask;
 		memcpy(instance.transform, item.pose.Transposed().ptr(), sizeof instance.transform);
 		IncludeInHistory(signature, instance.mask);
+		auto* shader = material->GetShader();
+		if (evaluateVertices && shader && shader->HasPass(ShaderPass::RaySurface))
+		{
+			// Material uniforms are shared with the raster passes. The object block
+			// supplies the transform and the vertex-paint switch for this draw.
+			MotionInputs inputs;
+			const auto pass = material->PreparePass(ShaderPass::RaySurface, renderer.properties, &inputs);
+			instance.surface = uint32_t(surfaces.size());
+			auto& draw = surfaces.emplace_back(geometry, pass.binding, Renderer::DescribeObject(item));
+			draw.object.settings[0] = renderer.UsesVertexColor(material.get()) ? 1.f : 0.f;
+			IncludeInHistory(signature, pass.program);
+			if (!inputs.values.empty())
+			{
+				const std::string_view bytes(reinterpret_cast<const char*>(inputs.values.data()), inputs.values.size());
+				IncludeInHistory(signature, std::hash<std::string_view>{}(bytes));
+			}
+			for (auto texture : inputs.textures) IncludeInHistory(signature, texture);
+		}
 		if (renderer.properties.values.empty() && renderer.properties.textures.empty())
 		{
 			auto [it, inserted] = materials.try_emplace(material.get(), instances.size() - 1);
@@ -226,12 +247,12 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 	const uint64_t frame = Graphics::FrameCount() + 1;
 	params.frame = uint32_t(frame);
 	params.history = history.lastFrame && frame == history.lastFrame + 1 && history.modes == params.flags &&
-		history.width == params.width && history.height == params.height &&
 		history.lightingSignature == signature;
 	memcpy(params.previous, history.previous, sizeof params.previous);
 	params.jitterDelta[0] = history.jitter[0] - camera.jitter.x;
 	params.jitterDelta[1] = history.jitter[1] - camera.jitter.y;
-	auto output = Graphics::TraceLighting(depth, instances, params, history);
+	if (!surfaces.empty()) Graphics::SetView(view);
+	auto output = Graphics::TraceLighting(depth, instances, surfaces, params, history);
 	if (!output) return 0;
 	history.lastFrame = frame;
 	history.jitter[0] = camera.jitter.x;

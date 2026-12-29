@@ -3,7 +3,9 @@
 #include "MathGeoLib/include/Math/float4x4.h"
 #include "Nlohmann/json.hpp"
 #include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 enum class PropertyType
 {
@@ -32,10 +34,20 @@ struct ShaderProperty
 	PropertyType type = PropertyType::Float;
 	float minimum = 0, maximum = 1;
 	ShaderValue initial = 0.f;
+	// Standard material role, independent of the HLSL variable name.
+	std::string semantic;
 };
 
 namespace ShaderValues
 {
+	struct Semantic
+	{
+		std::string name;
+		PropertyType type;
+		bool Accepts(PropertyType property) const;
+		std::string Attribute() const;
+	};
+	const std::vector<Semantic>& Semantics();
 	const char* TypeName(PropertyType type);
 	bool Accepts(PropertyType type, const ShaderValue& value);
 	bool Equal(const ShaderValue& a, const ShaderValue& b);

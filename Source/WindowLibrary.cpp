@@ -17,7 +17,7 @@
 
 #include "LibraryThumbnails.h"
 
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
 #include "JsonDocument.h"
 
 #include <algorithm>
@@ -423,7 +423,12 @@ void WindowLibrary::SynchronizeScripts()
 
 void WindowLibrary::OpenEntry(const Entry& entry)
 {
-	if (entry.folder.ReadOnly() && entry.type != FileType::Folder) return;
+	if (entry.folder.ReadOnly() && entry.type != FileType::Folder)
+	{
+		if (entry.Path().starts_with(RenderingPackage::root))
+			EditorProperties::Instance()->codeEditor->OpenDocument(entry.Path());
+		return;
+	}
 	switch (entry.type)
 	{
 		case FileType::Folder:
@@ -761,10 +766,19 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	auto options = entry.options;
 	if (entry.folder.ReadOnly())
 	{
-		options.canOpen = entry.type == FileType::Folder;
+		options.canOpen = entry.type == FileType::Folder || (entry.item && entry.Path().starts_with(RenderingPackage::root));
 		options.canCreate = options.canRename = options.canDelete = false;
 	}
 	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);
+	if (entry.item && entry.Path().starts_with(RenderingPackage::root) && RenderingPackage::CanCopy(entry.Path()) &&
+		ImGui::MenuItem("Create editable copy in Assets...", nullptr, false, !ScriptUI::Scene().Playing()))
+	{
+		const auto type = entry.type == FileType::Shader ? FileType::Shader : FileType::ShaderInclude;
+		auto name = Projects::Utf8(Projects::FromUtf8(entry.Path()).stem());
+		if (name == "Lightsteam") name = "MyLightsteam";
+		newFileData = {type, fsInstance->rootFolder, name, true};
+		newFileData.packageSource = entry.Path();
+	}
 	if (options.canCreate) DrawNewMenu(entry.folder);
 	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
 	{
@@ -945,23 +959,24 @@ void WindowLibrary::PopUpFileName()
 	struct ShaderTemplate
 	{
 		const char* label;
-		const std::string& source;
+		const char* path;
 	};
 	static const ShaderTemplate templates[] = {
-		{"Surface (two-band lighting)", InEngineShaders::surfaceTemplate},
-		{"Water surface", InEngineShaders::waterTemplate},
-		{"Vertex and fragment", InEngineShaders::newShaderTextFile},
-		{"Fullscreen post effect", InEngineShaders::fullscreenTemplate},
-		{"Render texture generator", InEngineShaders::generatorTemplate},
-		{"Unlit surface", InEngineShaders::unlit},
-		{"Lit", InEngineShaders::lit},
-		{"PBR", InEngineShaders::pbr},
-		{"Layered PBR", InEngineShaders::layeredPbr},
-		{"Glass", InEngineShaders::glass},
-		{"Cel", InEngineShaders::cel},
-		{"Flat", InEngineShaders::flat},
-		{"Vertex Lit", InEngineShaders::vertexLit},
-		{"MatCap", InEngineShaders::matCap}
+		{"Surface", "Templates/Surface.shader"},
+		{"Water surface", "Templates/Water.shader"},
+		{"Vertex and fragment", "Templates/VertexFragment.shader"},
+		{"Fullscreen post effect", "Templates/Fullscreen.shader"},
+		{"Render texture generator", "Templates/Generator.shader"},
+		{"Unlit surface", "Shaders/Unlit.shader"},
+		{"Lit", "Shaders/Lit.shader"},
+		{"PBR", "Shaders/PBR.shader"},
+		{"Layered PBR", "Shaders/LayeredPBR.shader"},
+		{"Glass", "Shaders/Glass.shader"},
+		{"Cel", "Shaders/Cel.shader"},
+		{"Decal", "Shaders/Decal.shader"},
+		{"Flat", "Shaders/Flat.shader"},
+		{"Vertex Lit", "Shaders/VertexLit.shader"},
+		{"MatCap", "Shaders/MatCap.shader"}
 	};
 	if (newFileData.openPopup)
 	{
@@ -1010,7 +1025,13 @@ void WindowLibrary::PopUpFileName()
 	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	ImGui::InputText("##Name", &newFileData.name, ImGuiInputTextFlags_AutoSelectAll);
-	if (shader && ImGui::BeginCombo("Template", templates[newFileData.shaderTemplate].label))
+	const auto& package = newFileData.packageSource;
+	if (!package.empty())
+	{
+		if (package.ends_with(".hlsl")) extension = ".hlsl";
+		ImGui::TextDisabled("Copy of %s", package.c_str());
+	}
+	else if (shader && ImGui::BeginCombo("Template", templates[newFileData.shaderTemplate].label))
 	{
 		for (int i = 0; i < IM_ARRAYSIZE(templates); ++i)
 		{
@@ -1024,11 +1045,16 @@ void WindowLibrary::PopUpFileName()
 	const auto& name = newFileData.name;
 	const auto path = newFileData.folder->path + "/" + name + extension;
 	const bool writable = newFileData.folder->CanUserWrite();
-	const bool valid = writable && LibraryFiles::ValidName(name);
+	const bool reserved = package.ends_with(".hlsl") && name == "Lightsteam";
+	const bool valid = writable && !reserved && LibraryFiles::ValidName(name);
 	const bool exists = valid && (ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"));
 	if (!writable)
 	{
 		ImGui::TextUnformatted("This folder is read-only.");
+	}
+	else if (reserved)
+	{
+		ImGui::TextUnformatted("Lightsteam.hlsl is reserved for the engine shader library.");
 	}
 	else if (!valid)
 	{
@@ -1051,15 +1077,11 @@ void WindowLibrary::PopUpFileName()
 			ProjectManager::SaveJSON(path, R"({"texture":"","sprites":{}})");
 		else if (newFileData.type == FileType::Json)
 			ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
+		else if (!package.empty()) ProjectManager::SaveJSON(path, RenderingPackage::CopySource(package, name));
 		else if (newFileData.type == FileType::ShaderInclude)
 			ProjectManager::SaveJSON(path, "// Include this file after Lightsteam.hlsl to share HLSL functions.\n");
 		else if (shader)
-		{
-			auto source = templates[newFileData.shaderTemplate].source;
-			const auto first = source.find('"') + 1;
-			source.replace(first, source.find('"', first) - first, "Custom/" + name);
-			ProjectManager::SaveJSON(path, source);
-		}
+			ProjectManager::SaveJSON(path, RenderingPackage::CopySource(templates[newFileData.shaderTemplate].path, name));
 		else if (!folder) ProjectManager::SaveJSON(path, "");
 		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
 		if (created)

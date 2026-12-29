@@ -1,7 +1,7 @@
 // Included in the Vulkan backend after the target and mesh implementations.
 namespace
 {
-	std::unique_ptr<StoragePipeline> rayPipeline, rayDiffusePipeline;
+	std::unique_ptr<StoragePipeline> rayPipeline, rayFilterPipeline;
 
 	VkDeviceAddress DeviceAddress(const Buffer& buffer)
 	{
@@ -58,6 +58,15 @@ namespace
 		VkDeviceSize capacity{};
 	};
 
+	// A displaced mesh can have different poses for two instances of the
+	// same source geometry. Keep its stream and BLAS together per flight.
+	struct RayStream : Resource
+	{
+		Buffer vertices;
+		VkDeviceSize capacity{};
+		std::unique_ptr<Resource> acceleration;
+	};
+
 	struct HitMaterial
 	{
 		RayMap albedo, emission, factors;
@@ -72,6 +81,7 @@ namespace
 		Buffer result, uniform;
 		std::unique_ptr<Buffer> instances, materials;
 		std::unique_ptr<Resource> top;
+		std::vector<std::unique_ptr<RayStream>> streams;
 		std::vector<VkAccelerationStructureInstanceKHR> lastInstances;
 		std::array<VkDescriptorImageInfo, rayTextureCount> images{};
 		uint32_t imageCount = 0;
@@ -176,6 +186,34 @@ namespace
 			map.parameters[3] = -float(index + 1);
 		}
 
+		void PrepareStreams(std::span<const RaySurfaceDraw> draws)
+		{
+			streams.resize(draws.size());
+			for (size_t i = 0; i < draws.size(); ++i)
+			{
+				const auto& draw = draws[i];
+				auto* mesh = Find<Mesh>(draw.mesh);
+				if (!mesh || mesh->vertices < 3) continue;
+				const VkDeviceSize length = VkDeviceSize(mesh->vertices) * sizeof(VertexData);
+				if (length > properties.limits.maxStorageBufferRange)
+					throw std::runtime_error("Ray surface vertex stream exceeds the device storage buffer range");
+				auto& stream = streams[i];
+				if (!stream || stream->capacity < length)
+				{
+					auto fresh = std::make_unique<RayStream>();
+					fresh->vertices.Create(length, RayInputFlags() | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Device);
+					fresh->capacity = length;
+					stream = std::move(fresh);
+				}
+				auto output = Write(nullptr, 0).batch->Allocate(Layouts().rayOutput);
+				VkDescriptorBufferInfo range{stream->vertices.buffer, 0, length};
+				VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, output, 0, 0, 1,
+					VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &range, nullptr};
+				vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+				RecordDraw(draw.mesh, draw.material.program, {}, draw.material, &draw.object, nullptr, output);
+			}
+		}
+
 		bool Assemble(std::span<const RayInstance> items)
 		{
 			if (capacity < items.size())
@@ -205,15 +243,18 @@ namespace
 				triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
 				triangles.maxVertex = mesh->vertices - 1;
 				triangles.vertexStride = sizeof(VertexData);
-				triangles.vertexData.deviceAddress = DeviceAddress(mesh->data);
+				auto* stream = item.surface == unused ? nullptr : streams.at(item.surface).get();
+				auto& acceleration = stream ? stream->acceleration : mesh->acceleration;
+				const auto source = DeviceAddress(mesh->data);
+				triangles.vertexData.deviceAddress = stream ? DeviceAddress(stream->vertices) : source;
 				triangles.indexType = mesh->indices ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_NONE_KHR;
-				if (mesh->indices) triangles.indexData.deviceAddress = triangles.vertexData.deviceAddress + mesh->indexOffset;
+				if (mesh->indices) triangles.indexData.deviceAddress = source + mesh->indexOffset;
 				VkAccelerationStructureInstanceKHR entry{};
 				memcpy(&entry.transform, item.transform, sizeof entry.transform);
 				entry.mask = uint8_t(item.mask);
 				entry.instanceCustomIndex = count;
 				if (item.albedo.parameters[0] <= 0) entry.flags = VK_GEOMETRY_INSTANCE_FORCE_OPAQUE_BIT_KHR;
-				entry.accelerationStructureReference = Build(mesh->acceleration, geometry, primitives, mesh->streamSlot != framesInFlight);
+				entry.accelerationStructureReference = Build(acceleration, geometry, primitives, stream || mesh->streamSlot != framesInFlight);
 				if (count == lastInstances.size())
 				{
 					lastInstances.push_back(entry);
@@ -221,7 +262,7 @@ namespace
 				}
 				else
 				{
-					const auto* bottom = static_cast<Acceleration*>(mesh->acceleration.get());
+					const auto* bottom = static_cast<Acceleration*>(acceleration.get());
 					if (!previous || bottom->built > previous->built ||
 						memcmp(&entry, &lastInstances[count], sizeof entry) != 0)
 					{
@@ -234,6 +275,8 @@ namespace
 				HitMaterial surface;
 				static_assert(offsetof(HitMaterial, vertices) == sizeof(RayInstance) - offsetof(RayInstance, albedo));
 				surface.albedo = item.albedo;
+				// RaySurface packs tint at color and emission/factors at tangent.
+				if (stream) surface.albedo.parameters[2] += 128;
 				surface.emission = item.emission;
 				surface.factors = item.factors;
 				BindMap(surface.albedo, item.textures[0]);
@@ -276,7 +319,7 @@ namespace
 				VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 			VkDescriptorBufferInfo buffers[] = {{materials->buffer, 0, VK_WHOLE_SIZE}, {result.buffer, 0, bytes},
 				{params.history ? old->result.buffer : result.buffer, 0, bytes}, {uniform.buffer, 0, sizeof params}};
-			VkDescriptorImageInfo filters[] = {{linearClamp}, {nearestClamp}};
+			VkDescriptorImageInfo filters[] = {{linearSampler}, {nearestClamp}};
 			VkWriteDescriptorSet writes[11]{};
 			const uint32_t writeCount = rayTextures ? 11 : 8;
 			if (rayTextures)
@@ -324,11 +367,11 @@ namespace
 			vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, rayPipeline->pipeline);
 			vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_COMPUTE, rayPipeline->layout, 0, 1, &set, 0, nullptr);
 			vkCmdDispatch(commands, (params.width + 7) / 8, (params.height + 7) / 8, 1);
-			if (params.flags & 1u)
+			if (params.flags)
 			{
 				RayBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
 					VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-				vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, rayDiffusePipeline->pipeline);
+				vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, rayFilterPipeline->pipeline);
 				vkCmdDispatch(commands, (params.width + 7) / 8, (params.height + 7) / 8, 1);
 			}
 			RayBarrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
@@ -354,18 +397,33 @@ bool RayTexturesSupported()
 	return rayQueries && rayTextures;
 }
 
-Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParameters& params, RayHistory& history)
+bool RaySurfacesSupported()
+{
+	return rayQueries && rayVertexWrites;
+}
+
+Handle TraceLighting(Handle depth, std::span<const RayInstance> items, std::span<const RaySurfaceDraw> surfaces,
+	RayParameters& params, RayHistory& history)
 {
 	RequireOwner();
 	if (ProjectGraphicsPipeline() != GraphicsPipeline::RayTracing) return 0;
 	auto* input = Find<Texture>(depth);
-	const bool diffuse = (params.flags & 1u) != 0;
-	// Forward+ reads 32 bytes per sample. Only diffuse GI needs a separate temporal tail.
-	const VkDeviceSize bytes = uint64_t(params.width) * params.height * (diffuse ? 40 : 32);
+	// Forward+ reads 32 bytes per sample. Each enabled radiance signal keeps
+	// an independent half4 history so the filter never feeds back into itself.
+	const uint32_t stride = 32 + ((params.flags & 1u) ? 8 : 0) + ((params.flags & 2u) ? 8 : 0);
+	// Keep ray effects available on devices with smaller storage buffers.
+	while (uint64_t(params.width) * params.height > properties.limits.maxStorageBufferRange / stride)
+	{
+		if (params.width <= 1 && params.height <= 1) return 0;
+		params.width = (params.width + 1) / 2;
+		params.height = (params.height + 1) / 2;
+	}
+	if (history.width != params.width || history.height != params.height) params.history = 0;
+	const VkDeviceSize bytes = uint64_t(params.width) * params.height * stride;
 	if (!rayQueries || !input || !Recording() || !activeTarget || items.empty() || !bytes ||
 		items.size() > rayLimits.maxInstanceCount || items.size() > 0xffffff ||
-		items.size_bytes() > properties.limits.maxStorageBufferRange || bytes > properties.limits.maxStorageBufferRange) return 0;
-	if (!rayPipeline || (diffuse && !rayDiffusePipeline))
+		items.size() > properties.limits.maxStorageBufferRange / sizeof(HitMaterial)) return 0;
+	if (!rayPipeline || (params.flags && !rayFilterPipeline))
 	{
 		VkDescriptorSetLayoutBinding bindings[] = {
 			{0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_SHADER_STAGE_COMPUTE_BIT},
@@ -389,11 +447,11 @@ Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParame
 				pipeline->Create(rayLightingSpirv, sizeof rayLightingSpirv, "Trace", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, false, layout);
 			rayPipeline = std::move(pipeline);
 		}
-		if (diffuse && !rayDiffusePipeline)
+		if (params.flags && !rayFilterPipeline)
 		{
 			auto pipeline = std::make_unique<StoragePipeline>();
-			pipeline->Create(rayDiffuseSpirv, sizeof rayDiffuseSpirv, "FilterDiffuse", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, false, layout);
-			rayDiffusePipeline = std::move(pipeline);
+			pipeline->Create(rayFilterSpirv, sizeof rayFilterSpirv, "FilterRadiance", VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, false, layout);
+			rayFilterPipeline = std::move(pipeline);
 		}
 	}
 	auto& handle = history.output[slot];
@@ -406,14 +464,16 @@ Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParame
 		frame = fresh.get();
 		handle = Store(std::move(fresh));
 	}
+	frame->PrepareStreams(surfaces);
 	auto parent = activeHandle;
 	auto area = activeArea;
 	EndTarget();
 	bool ready = false;
 	try
 	{
-		// Uploaded indices and skinned positions precede this command list on the same queue.
-		RayBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+		// Uploads, skinning and surface deformation must reach both the BLAS
+		// builder and the shader that reads the corresponding hit attributes.
+		RayBarrier(VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
 			VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT, buildStage | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | buildRead);
 		frame->serial = current.serial;

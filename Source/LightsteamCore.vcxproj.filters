@@ -224,9 +224,6 @@
     <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp">
       <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
     </ClCompile>
-    <ClInclude Include="Pipelines\Polyx\ShaderReveal.h">
-      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
-    </ClInclude>
     <ClInclude Include="Pipelines\Polyx\GraphicsProbe.h">
       <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
@@ -238,9 +235,6 @@
     </ClCompile>
     <ClInclude Include="Pipelines\Rasterized\RasterizedPipeline.h">
       <Filter>Header\Core\Render\Pipelines\Rasterized</Filter>
-    </ClInclude>
-    <ClInclude Include="Pipelines\RayTracing\ShaderRays.h">
-      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
     </ClInclude>
     <ClInclude Include="Pipelines\RayTracing\RayTracingPipeline.h">
       <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
@@ -269,21 +263,6 @@
     <ClCompile Include="Pipelines\Polyx\TexelSplatting.cpp">
       <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
     </ClCompile>
-    <None Include="Pipelines\RayTracing\RayLighting.hlsl">
-      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
-    </None>
-    <None Include="CloudTransmission.hlsli">
-      <Filter>Source\Core\Render\Shaders</Filter>
-    </None>
-    <None Include="SpecularBRDF.hlsli">
-      <Filter>Source\Core\Render\Shaders</Filter>
-    </None>
-    <None Include="LightClusters.hlsl">
-      <Filter>Source\Core\Render\Shaders</Filter>
-    </None>
-    <None Include="AutoExposure.hlsl">
-      <Filter>Source\Core\Render\Shaders</Filter>
-    </None>
     <ClInclude Include="AutoExposureSpirv.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
@@ -527,6 +506,8 @@
     <ClCompile Include="Shader.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
+    <ClCompile Include="RenderingPackage.cpp" />
+    <ClInclude Include="RenderingPackage.h" />
     <ClCompile Include="ShaderManager.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
@@ -595,15 +576,6 @@
     <ClInclude Include="LiveReflections.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="ShaderAtmosphere.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
-    </ClInclude>
-    <ClInclude Include="ShaderVisibility.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
-    </ClInclude>
-    <ClInclude Include="ShaderLayers.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
-    </ClInclude>
     <ClInclude Include="ForwardPass.h">
       <Filter>Source\Core\Render</Filter>
     </ClInclude>
@@ -625,13 +597,7 @@
     <ClInclude Include="Pipelines\Polyx\TexelSplatting.h">
       <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
-    <ClInclude Include="ShaderLighting.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
-    </ClInclude>
     <ClInclude Include="ShaderProblem.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
-    </ClInclude>
-    <ClInclude Include="ShaderSurfaces.h">
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="Pipelines\RayTracing\RayLightingSpirv.h">
@@ -642,9 +608,6 @@
     </ClInclude>
     <ClInclude Include="LightClustersSpirv.h">
       <Filter>Header\Core\Render\Shaders</Filter>
-    </ClInclude>
-    <ClInclude Include="Pipelines\Polyx\TexelSplattingShader.h">
-      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
     <ClInclude Include="RenderTrace.h">
       <Filter>Header\Core\Render\Graphics</Filter>
@@ -660,9 +623,6 @@
     </ClInclude>
     <ClInclude Include="Application.h">
       <Filter>Header\Globals</Filter>
-    </ClInclude>
-    <ClInclude Include="BaseShaders.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="CameraAsset.h">
       <Filter>Header\Core\GameObjects</Filter>

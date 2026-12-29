@@ -23,7 +23,7 @@ struct ShadowHistory
 
 	struct TileState
 	{
-		std::vector<uint8_t> key;
+		std::string key;
 		bool valid = false;
 	};
 	struct Cache
@@ -340,42 +340,30 @@ namespace
 		// Exact keys avoid stale shadows after a light move, repack, layer or LOD change.
 		// Re-evaluate the entire tile for arbitrary vertex/coverage code or streamed geometry.
 		bool valid = std::exchange(state.valid, false);
-		std::vector<uint8_t> key;
-		auto append = [&](const auto& value)
-		{
-			auto* bytes = reinterpret_cast<const uint8_t*>(&value);
-			key.insert(key.end(), bytes, bytes + sizeof(value));
-		};
-		append(tile.x);
-		append(tile.y);
-		append(tile.size);
-		append(shadow.viewProjection);
+		CoverageKey key;
+		key.bytes.reserve(state.key.size());
+		key.Write(tile.x);
+		key.Write(tile.y);
+		key.Write(tile.size);
+		key.Write(shadow.viewProjection);
 		for (auto index : visible)
 		{
 			const auto& item = scene.items[index];
 			if (!item.component->castShadows) continue;
 			auto material = item.component->GetSharedMaterial();
-			if (material && material->Transparent()) continue;
+			if (material && (material->Transparent() || material->HasFeature(ShaderFeature::Decal))) continue;
 			if (item.visualPose || item.component->skinIndex >= 0 || item.boundsPadding != 0) return false;
-			if (material)
-			{
-				auto* shader = material->GetShader();
-				if (shader && shader->HasPass(ShaderPass::Shadow))
-				{
-					const auto& id = material->ShaderId();
-					if (id != Shader::lit && id != Shader::pbr && id != Shader::unlit && id != Shader::cel) return false;
-					if (item.component->properties.values.contains("cutoff")) return false;
-					auto cutoff = material->Get("cutoff");
-					if (cutoff && (!std::holds_alternative<float>(*cutoff) || std::get<float>(*cutoff) != 0)) return false;
-				}
-			}
-			append(item.Geometry());
-			append(item.pose);
-			append(material ? material->State().cull : Graphics::CullMode::Back);
+			auto* shader = material ? material->GetShader() : nullptr;
+			const bool custom = shader && shader->HasPass(ShaderPass::Shadow);
+			key.Write(custom);
+			if (custom && !key.Append(*material, item.component->properties, ShaderPass::Shadow)) return false;
+			key.Write(item.Geometry());
+			key.bytes.append(reinterpret_cast<const char*>(item.pose.ptr()), 16 * sizeof(float));
+			key.Write(material ? material->State().cull : Graphics::CullMode::Back);
 		}
 		state.valid = true;
-		if (valid && key == state.key) return true;
-		state.key.swap(key);
+		if (valid && key.bytes == state.key) return true;
+		state.key.swap(key.bytes);
 		return false;
 	}
 
@@ -396,7 +384,7 @@ namespace
 			const auto& item = scene.items[index];
 			if (!item.component->castShadows) continue;
 			auto material = item.component->GetSharedMaterial();
-			if (material && material->Transparent()) continue;
+			if (material && (material->Transparent() || material->HasFeature(ShaderFeature::Decal))) continue;
 			auto* shader = material ? material->GetShader() : nullptr;
 			MaterialDraw caster;
 			if (shader && shader->HasPass(ShaderPass::Shadow))

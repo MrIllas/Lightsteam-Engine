@@ -41,7 +41,8 @@
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
 #include "ShaderManager.h"
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
+#include "ShaderAuthoring.h"
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
 #include "MathGeoLib/include/Math/MathFunc.h"
@@ -96,6 +97,12 @@ namespace
 	}
 
 	constexpr unsigned aiEdit = FolderAccess::AIRead | FolderAccess::AIWrite;
+
+	bool ShaderInclude(const std::string& path)
+	{
+		const auto extension = Ember::Extension(path);
+		return extension == ".hlsl" || extension == ".hlsli";
+	}
 
 	// Reject drive paths, alternate streams, traversal, junctions and links before any project I/O.
 	fs::path ProjectPath(const std::string& value, unsigned required = FolderAccess::AIRead, bool readPackages = false)
@@ -626,6 +633,8 @@ namespace
 			{
 				auto next = original;
 				auto patch = a.at("properties");
+				if (type == PARTICLE_EMITTER && patch.contains("material"))
+					patch["material"] = AssetReference(patch.at("material"), {RESOURCE_TYPE::MATERIAL});
 				if (patch.contains("model")) patch["model"] = AssetReference(patch.at("model"), {RESOURCE_TYPE::MODEL});
 				for (auto key : {"tracks", "events", "states", "transitions", "layers", "constraints", "sources", "motion", "feet"})
 				{
@@ -1515,8 +1524,7 @@ struct EmberEditor
 	// Engine resources are read from disk without opening an editable tab.
 	Json ReadPackage(const std::string& path, const fs::path& file, size_t offset) const
 	{
-		const auto extension = file.extension();
-		Require(Ember::DocumentFile(path) || extension == ".cs" || extension == ".shader" || extension == ".lss",
+		Require(Ember::DocumentFile(path) || Ember::SourceCode(path),
 			"Expected a script, shader, Markdown, TXT or JSON document.");
 		Require(fs::is_regular_file(file), "Unknown package file.");
 		const auto text = GameFiles::Read(file);
@@ -1541,6 +1549,11 @@ struct EmberEditor
 					{
 						hits.push_back(std::move(hit));
 					}
+				}
+				if (const auto* definition = ShaderAuthoring::FindDefinition(search))
+				{
+					if (fs.CanAIRead(definition->path))
+						hits.push_back({{"path", definition->path}, {"line", definition->line}, {"readOnly", true}});
 				}
 				return hits;
 			}
@@ -1567,6 +1580,12 @@ struct EmberEditor
 				{
 					files.push_back({{"path", path}});
 				}
+			}
+			for (const auto& [name, text] : RenderingPackage::Files())
+			{
+				const auto path = std::string(RenderingPackage::root) + name;
+				if (fs.CanAIRead(path))
+					files.push_back({{"path", path}, {"readOnly", true}, {"canCopy", RenderingPackage::CanCopy(path)}});
 			}
 			return files;
 		}
@@ -1611,7 +1630,7 @@ struct EmberEditor
 			return {{"path", path}, {"text", doc.text.substr(offset, 12000)}, {"size", doc.text.size()},
 				{"revision", doc.revision}, {"dirty", doc.Dirty()}};
 		}
-		const bool document = Ember::DocumentFile(path);
+		const bool document = Ember::DocumentFile(path) || ShaderInclude(path);
 		Require(document || file.extension() == ".shader" || file.extension() == ".lss", "Expected a script, shader, Markdown, TXT or JSON document.");
 		ResourceShader* shader = nullptr;
 		for (auto* resource : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
@@ -2021,8 +2040,21 @@ struct EmberEditor
 		}
 		else if (op == "create_shader")
 		{
-			Require(file.extension() == ".shader", "Use a .shader filename.");
-			GameFiles::Write(file, a.value("text", InEngineShaders::newShaderTextFile));
+			const auto extension = file.extension();
+			Require(extension == ".shader" || extension == ".hlsl" || extension == ".hlsli", "Use .shader, .hlsl or .hlsli.");
+			Require(file.filename() != "Lightsteam.hlsl", "Lightsteam.hlsl is reserved for the engine shader library.");
+			Require(!a.contains("package") || !a.contains("text"), "Choose a package source or supply shader text.");
+			if (a.contains("package"))
+			{
+				const auto source = GetField(a, "package");
+				Require(source.starts_with(RenderingPackage::root) && RenderingPackage::CanCopy(source) &&
+					ProjectPath(source, FolderAccess::AIRead, true).extension() == extension,
+					"Choose a matching material shader, template or helper in Packages/Rendering.");
+				GameFiles::Write(file, RenderingPackage::CopySource(source, Projects::Utf8(file.stem())));
+			}
+			else if (extension == ".shader" && !a.contains("text"))
+				GameFiles::Write(file, RenderingPackage::CopySource("Templates/Surface.shader", Projects::Utf8(file.stem())));
+			else GameFiles::Write(file, a.value("text", ""));
 		}
 		else
 		{
@@ -2358,7 +2390,7 @@ struct EmberEditor
 				}
 				Require(!path.empty(), "Cannot find that file in the project.");
 				if (path.ends_with(".cs")) code.OpenScript(path);
-				else if (Ember::DocumentFile(path)) code.OpenDocument(path);
+				else if (Ember::DocumentFile(path) || ShaderInclude(path) || path.starts_with(RenderingPackage::root)) code.OpenDocument(path);
 				else code.OpenShader(Identify(path));
 			}
 			const bool focus = open && (args.value("focus", false) || args.contains("path"));

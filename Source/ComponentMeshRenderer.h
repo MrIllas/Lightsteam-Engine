@@ -44,18 +44,28 @@ public:
 
 	// Null when no material is assigned or its file is unavailable.
 	std::shared_ptr<Material> GetSharedMaterial();
-	// A shader value as this renderer draws it. Its own value wins over the material.
+	MaterialSlot& Slot() { return slot; }
+	bool UsesVertexColor(const Material* source) const;
+	// Read a material role as this renderer draws it, including named overrides.
 	template<class T>
-	T Property(const Material* source, const std::string& name, T fallback) const
+	T Property(const Material* source, std::string_view semantic, T fallback) const
 	{
-		const auto own = properties.values.find(name);
+		if (!source) return fallback;
+		const auto* property = source->FindSemantic(semantic);
+		if (!property) return fallback;
+		const auto own = properties.values.find(property->name);
+		const auto shared = source->Values().find(property->name);
+		const ShaderValue* stored = &property->initial;
+		if (shared != source->Values().end() && ShaderValues::Accepts(property->type, shared->second))
+			stored = &shared->second;
 		if (own != properties.values.end())
 		{
-			if (const auto* value = std::get_if<T>(&own->second)) return *value;
+			if (ShaderValues::Accepts(property->type, own->second)) stored = &own->second;
 		}
-		if (const auto shared = source ? source->Get(name) : std::nullopt)
+		if (const auto* value = std::get_if<T>(stored)) return *value;
+		if constexpr (std::is_same_v<T, float>)
 		{
-			if (const auto* value = std::get_if<T>(&*shared)) return *value;
+			if (auto* integer = std::get_if<int>(stored)) return float(*integer);
 		}
 		return fallback;
 	}
@@ -64,7 +74,7 @@ public:
 	void SetMaterial(std::shared_ptr<Material> next);
 	void AssignMaterial(const std::string& id);
 	// Asset UUID, or the ID of a material created by a script.
-	const std::string& MaterialId() const { return materialId; }
+	const std::string& MaterialId() const { return slot.MaterialId(); }
 	// Give this renderer the same private values as another one.
 	void CopyMaterial(ComponentMeshRenderer& source);
 	Debug_Normals Normals() const { return normals; }
@@ -98,11 +108,7 @@ private:
 	AABB posedBounds;
 	ResourceMesh* resource = nullptr;
 	std::string missingMesh, missingModel;
-	std::string materialId;
-	std::shared_ptr<Material> material;
-	uint64_t materialLookup = 0;
-	// The material did not come from an asset, or it is a private copy.
-	bool runtimeMaterial = false, ownsMaterial = false;
+	MaterialSlot slot;
 	Debug_Normals normals;
 
 	float normalsMagnitude;

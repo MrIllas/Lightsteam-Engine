@@ -1,6 +1,7 @@
 #include "Tools/MiniaudioUtilities.h"
 #include "AudioTypes.h"
 #include "ModuleResources.h"
+#include "RenderingPackage.h"
 #include "Application.h"
 #include "GameConfig.h"
 
@@ -362,6 +363,8 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 	{
 		if (folder->projectItem[i]->resUuid.empty())
 		{
+			// Package sources are documents. The shader registry owns their compiled programs.
+			if (folder->projectItem[i]->path.starts_with(RenderingPackage::root)) continue;
 			// Script metadata and file operations are owned by the editor's document service.
 			const auto type = GetResourceType(folder->projectItem[i]->extension);
 			if (type == RESOURCE_TYPE::SCRIPT) continue;

@@ -597,6 +597,8 @@ namespace Scripts
 			{
 				auto* emitter = o->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
 				if (!emitter) throw std::runtime_error("Particle Emitter required");
+				if (op == "particle" && (key == "own" || key == "shared"))
+					return RuntimeMaterials::ProcessParticle(emitter->materialSlot, key, value);
 				if (op == "particle") return emitter->RenderSetting(key, value);
 				emitter->Burst(value);
 				return true;

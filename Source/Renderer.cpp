@@ -68,7 +68,7 @@ AABB RenderItem::PaddedBounds(AABB local) const
 void RenderItem::IncludeDisplacement()
 {
 	auto material = component->GetSharedMaterial();
-	if (!material || material->ShaderId().starts_with("Lightsteam/")) return;
+	if (!material) return;
 	auto* shader = material->GetShader();
 	if (!shader) return;
 	boundsPadding = shader->BoundsPadding();

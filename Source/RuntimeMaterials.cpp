@@ -85,6 +85,26 @@ namespace
 		return ShaderValues::Write(*value);
 	}
 
+	template<class Renderer>
+	Json ProcessSlot(Renderer& renderer, const std::string& key, const Json& value)
+	{
+		if (!value.is_null())
+		{
+			const auto id = value.get<std::string>();
+			const bool asset = id.empty() || ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+			if (asset) renderer.AssignMaterial(id);
+			else renderer.SetMaterial(FindMaterial(id));
+			return true;
+		}
+		auto material = key == "own" ? renderer.GetMaterial() : renderer.GetSharedMaterial();
+		if (!material) return "";
+		// Instantiate gives a private copy a new ID. SharedMaterial can be the
+		// first script access to it, before the owning component's Material getter.
+		if (!kept.contains(material->uuid) && !ResourceProperties::Instance()->Find<ResourceMaterial>(material->uuid.c_str()))
+			copies[material->uuid] = material;
+		return material->uuid;
+	}
+
 	void RequireProperty(const Material& material, const std::string& name)
 	{
 		auto* shader = material.GetShader();
@@ -106,9 +126,9 @@ namespace
 		for (auto& property : shader->Properties())
 		{
 			properties.push_back({{"Name", property.name}, {"Label", property.label}, {"Type", ShaderValues::TypeName(property.type)},
-				{"Minimum", property.minimum}, {"Maximum", property.maximum}});
+				{"Minimum", property.minimum}, {"Maximum", property.maximum}, {"Semantic", property.semantic}});
 		}
-		return {{"name", shader->Name()}, {"properties", properties}};
+		return {{"name", shader->Name()}, {"properties", properties}, {"features", shader->Features().List()}};
 	}
 
 	Json ProcessState(Material& material, const std::string& key, const Json& value)
@@ -151,6 +171,15 @@ namespace
 			return true;
 		}
 		if (op == "materialState") return ProcessState(*material, key, value);
+		if (op == "materialSemantic")
+		{
+			const auto* property = material->FindSemantic(key);
+			if (!property) throw std::runtime_error("Shader does not declare the material role '" + key + "'.");
+			const auto kind = key == "color" ? "color" : "texture";
+			if (!write) return WriteValue(property->name, kind, material->Get(property->name), false);
+			material->Set(property->name, ReadValue(kind, value));
+			return true;
+		}
 		if (op == "materialSet")
 		{
 			RequireProperty(*material, key);
@@ -227,7 +256,11 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		if (value.is_null()) throw std::runtime_error("Specify an override name or an empty string.");
 		const auto name = value.get<std::string>();
 		if (name.empty()) renderer.properties = {};
-		else renderer.properties.Clear(name);
+		else
+		{
+			renderer.GetSharedMaterial();
+			renderer.properties.Clear(name);
+		}
 		return true;
 	}
 	if (key.starts_with("override:"))
@@ -244,7 +277,9 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		{
 			auto next = linear ? ReadColor(value) : ReadValue(kind, value);
 			material->ValidateValue(name, next);
-			renderer.properties.Set(name, next);
+			auto* shader = material->GetShader();
+			const auto* property = shader ? shader->FindProperty(name) : nullptr;
+			renderer.properties.Set(name, next, property ? property->semantic : "");
 			return true;
 		}
 		auto found = renderer.properties.values.find(name);
@@ -276,19 +311,12 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		renderer.SetRenderOptions(settings);
 		return true;
 	}
-	if (!value.is_null())
-	{
-		const auto id = value.get<std::string>();
-		const bool asset = id.empty() || ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
-		if (asset) renderer.AssignMaterial(id);
-		else renderer.SetMaterial(FindMaterial(id));
-		return true;
-	}
-	if (key != "own") return renderer.GetSharedMaterial() ? renderer.MaterialId() : "";
-	auto material = renderer.GetMaterial();
-	if (!material) return "";
-	copies[material->uuid] = material;
-	return material->uuid;
+	return ProcessSlot(renderer, key, value);
+}
+
+Scripts::Json RuntimeMaterials::ProcessParticle(MaterialSlot& slot, const std::string& key, const Json& value)
+{
+	return ProcessSlot(slot, key, value);
 }
 
 void RuntimeMaterials::Reset()

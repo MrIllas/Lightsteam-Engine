@@ -146,14 +146,19 @@ namespace Graphics
 			if (!inserted && it->second != d.binding) m.Fail(it->first + " has a different binding in each stage");
 		}
 
-		void ReadDescriptors(const Module& m, Program& program, Slots& textures, Slots& samplers, bool& objectResource)
+		void ReadDescriptors(const Module& m, Program& program, Slots& textures, Slots& samplers, bool& objectResource, bool rayVertex = false)
 		{
 			for (uint32_t i = 0; i < m.data.descriptor_binding_count; ++i)
 			{
 				const auto& d = m.data.descriptor_bindings[i];
 				const std::string name = d.name ? d.name : "";
 				if (d.count != 1 || d.array.dims_count) m.Fail(Quote(name) + " is an array. Texture arrays are not supported");
-				if (d.set == 0 && d.binding != 0)
+				if (rayVertex && d.set == 3 && !d.binding && name == "LS_RayOutput" &&
+					d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER && !program.raySurface)
+				{
+					program.raySurface = true;
+				}
+				else if (d.set == 0 && d.binding != 0)
 				{
 					const bool clusters = ((d.binding == 1 && name == "LS_ClusterData") ||
 						(d.binding == 12 && name == "LS_RayResults")) &&
@@ -339,7 +344,7 @@ namespace Graphics
 		}
 	}
 
-	static Program ReflectGraphics(ProgramCode code, bool depthOnly)
+	static Program ReflectGraphics(ProgramCode code, bool depthOnly, bool raySurface = false)
 	{
 		Program program;
 		static_cast<ProgramCode&>(program) = std::move(code);
@@ -348,7 +353,8 @@ namespace Graphics
 		program.specializesLighting = CheckModule(fragment, program.fragmentEntry, SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT);
 		Slots textures, samplers;
 		bool objectResource = false;
-		ReadDescriptors(vertex, program, textures, samplers, objectResource);
+		ReadDescriptors(vertex, program, textures, samplers, objectResource, raySurface);
+		if (raySurface && !program.raySurface) vertex.Fail("missing generated ray vertex stream");
 		ReadDescriptors(fragment, program, textures, samplers, objectResource);
 		if (objectResource && !program.usesObject)
 			vertex.Fail("baked lighting resources require engine object data. Use the lighting helpers");
@@ -361,6 +367,15 @@ namespace Graphics
 	Program Reflect(ProgramCode code)
 	{
 		return ReflectGraphics(std::move(code), false);
+	}
+
+	Program ReflectRaySurface(ProgramCode code)
+	{
+		auto program = ReflectGraphics(std::move(code), false, true);
+		if (program.vertexEntry != "LS_RayVertex" || program.fragmentEntry != "LS_RayFragment" ||
+			program.instanced || program.inputs[6] != unused)
+			throw std::runtime_error("Invalid ray surface program");
+		return program;
 	}
 
 	Program ReflectDepth(ProgramCode code)
