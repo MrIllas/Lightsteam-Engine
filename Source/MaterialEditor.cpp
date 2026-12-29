@@ -1,4 +1,5 @@
 #include "InspectorGrid.h"
+#include "InspectorComponents.h"
 #include "AssetVault.h"
 #include "LibraryFiles.h"
 #include "ProjectFolder.h"
@@ -60,6 +61,63 @@ namespace
 	bool DrawRange(float& value, const char* label, const ShaderProperty& property)
 	{
 		return ImGui::SliderFloat(label, &value, property.minimum, property.maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+	}
+
+	bool Matches(const ShaderProperty& property, const std::string& filter)
+	{
+		const auto prefix = property.type == PropertyType::Texture ? "Material Textures " : "Material ";
+		return filter.empty() || Inspector::Match(prefix + property.label + " " + property.name, filter);
+	}
+
+	bool EditNumbers(const std::vector<std::shared_ptr<Material>>& targets, const ShaderProperty& property,
+					 const Inspector::Row& row)
+	{
+		std::vector<Inspector::Json> values;
+		for (const auto& target : targets)
+		{
+			values.push_back(ShaderValues::Write(target->Get(property.name).value_or(property.initial)));
+		}
+		std::vector<Inspector::Json*> cells;
+		for (auto& value : values) cells.push_back(&value);
+		bool edited = false;
+		switch (property.type)
+		{
+			case PropertyType::Int:
+				edited = Inspector::Number(cells, row.drag, INT32_MIN, INT32_MAX, 1, {}, true);
+				break;
+			case PropertyType::Range:
+				edited = Inspector::Number(cells, row.drag, property.minimum, property.maximum, .01, {}, false, true);
+				break;
+			case PropertyType::Float:
+				edited = Inspector::Number(cells, row.drag, -FLT_MAX, FLT_MAX, .01);
+				break;
+			case PropertyType::Vector:
+				edited = Inspector::Vector(cells, {"X", "Y", "Z", "W"}, row.drag, false, -FLT_MAX, FLT_MAX, .01);
+				break;
+			default:
+				return false;
+		}
+		if (row.context) ImGui::OpenPopup("PropertyMenu");
+		if (ImGui::BeginPopupContextItem("PropertyMenu"))
+		{
+			ImGui::TextDisabled("%s", property.name.c_str());
+			const bool reset = ImGui::MenuItem("Reset to shader default");
+			ImGui::EndPopup();
+			if (reset)
+			{
+				for (auto& target : targets) target->Reset(property.name);
+				return true;
+			}
+		}
+		if (!edited) return false;
+		std::vector<ShaderValue> prepared;
+		for (size_t i = 0; i < targets.size(); ++i)
+		{
+			prepared.push_back(ShaderValues::Read(values[i]));
+			targets[i]->ValidateValue(property.name, prepared.back());
+		}
+		for (size_t i = 0; i < targets.size(); ++i) targets[i]->Set(property.name, prepared[i]);
+		return true;
 	}
 } // namespace
 
@@ -164,15 +222,16 @@ void MaterialEditor::DrawOverrides(ComponentMeshRenderer& renderer, float& colum
 	ImGui::PopID();
 }
 
-void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column)
+void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column,
+	Inspector::Objects* view, const Inspector::Section* part)
 {
 	std::vector<MaterialSlot*> slots;
 	for (auto* mesh : renderers) slots.push_back(&mesh->Slot());
-	DrawSlots(slots, playing, filter, column, renderers.size() == 1 ? renderers.front() : nullptr);
+	DrawSlots(slots, playing, filter, column, renderers.size() == 1 ? renderers.front() : nullptr, view, part);
 }
 
 void MaterialEditor::DrawSlots(const std::vector<MaterialSlot*>& renderers, bool playing, const std::string& filter, float& column,
-	ComponentMeshRenderer* mesh)
+	ComponentMeshRenderer* mesh, Inspector::Objects* view, const Inspector::Section* part)
 {
 	std::vector<ResourceMaterial*> assets;
 	std::vector<std::shared_ptr<Material>> local;
@@ -189,26 +248,40 @@ void MaterialEditor::DrawSlots(const std::vector<MaterialSlot*>& renderers, bool
 		else
 			return;
 	}
-	if (mesh && filter.empty()) DrawOverrides(*mesh, column);
+	if (renderers.empty()) return;
+	if (mesh && Inspector::Match("Renderer overrides", filter)) DrawOverrides(*mesh, column);
+	const bool jump = view && view->panel.jumpPending && view->panel.jumpField.starts_with("Material/");
+	if (filter.empty())
+	{
+		if (jump) ImGui::SetNextItemOpen(true);
+		if (!ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) return;
+	}
+	else if (!Inspector::Match("Material Shader Blend Cull Depth write Render state", filter))
+	{
+		auto material = renderers.front()->GetSharedMaterial();
+		auto* shader = material ? material->GetShader() : nullptr;
+		if (!shader || std::ranges::none_of(shader->Properties(), [&](const ShaderProperty& property)
+		{
+			return Matches(property, filter);
+		})) return;
+	}
 	if (!playing)
 	{
-		if (filter.empty())
+		ImGui::TextDisabled("Shared material");
+		ImGui::SameLine();
+		if (ImGui::SmallButton("Make Unique"))
 		{
-			ImGui::TextDisabled("Shared material");
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Make Unique"))
-			{
-				for (auto* r : renderers)
-					if (auto original = r->GetSharedMaterial()) MakeUnique(*r, *original);
-				return;
-			}
+			for (auto* r : renderers)
+				if (auto original = r->GetSharedMaterial()) MakeUnique(*r, *original);
+			return;
 		}
-		Assets(assets, filter, column);
+		Assets(assets, filter, column, view, part);
 		return;
 	}
 	if (local.size() != renderers.size()) return;
+	ImGui::TextDisabled("Local material during Play");
 	// Reading a value must not create an instance or write a shared asset.
-	if (!Properties(local, filter, column)) return;
+	if (!Properties(local, filter, column, view, part)) return;
 	for (size_t i = 0; i < local.size(); ++i)
 	{
 		auto& editedCopy = local[i];
@@ -221,7 +294,8 @@ void MaterialEditor::DrawSlots(const std::vector<MaterialSlot*>& renderers, bool
 	}
 }
 
-void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column)
+void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column,
+	Inspector::Objects* view, const Inspector::Section* part)
 {
 	std::vector<std::shared_ptr<Material>> targets;
 	bool locked = ScriptUI::Scene().Playing();
@@ -238,7 +312,7 @@ void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const 
 	}
 	if (locked) ImGui::TextDisabled("Read-only material");
 	ImGui::BeginDisabled(locked);
-	if (Properties(targets, filter, column))
+	if (Properties(targets, filter, column, view, part))
 	{
 		for (auto* asset : assets) asset->NotifyEdited();
 		for (const auto& material : targets)
@@ -249,15 +323,17 @@ void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const 
 	ImGui::EndDisabled();
 }
 
-bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column)
+bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column,
+	Inspector::Objects* view, const Inspector::Section* part)
 {
 	if (targets.empty()) return false;
 	ImGui::PushID("Material values");
 	auto& first = *targets.front();
 	bool changed = false;
-	if (Inspector::Match("Shader", filter))
+	if (Inspector::Match("Material Shader", filter))
 	{
-		Inspector::Row row("Shader", column);
+		Inspector::Row row("Shader", column, false, false, false, !filter.empty());
+		if (view && part) row.Navigate(*view, *part, "Material/Shader");
 		if (DrawShader(first))
 		{
 			changed = true;
@@ -273,15 +349,30 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 		bool same = std::ranges::all_of(targets, [&](auto& m) { return m->ShaderId() == first.ShaderId(); });
 		if (same)
 		{
-			for (const auto& property : shader->Properties())
+			auto drawProperty = [&](const ShaderProperty& property)
 			{
-				if (!Inspector::Match(property.label, filter) && !Inspector::Match(property.name, filter)) continue;
+				if (!Matches(property, filter)) return;
 				auto before = first.Get(property.name).value_or(property.initial);
 				auto value = ShaderValues::Write(before);
 				bool mixed = std::ranges::any_of(
 					targets, [&](auto& m) { return ShaderValues::Write(m->Get(property.name).value_or(property.initial)) != value; });
-				Inspector::Row row(property.label + (mixed ? " (-)" : ""), column);
-				if (!DrawProperty(first, property)) continue;
+				const bool texture = property.type == PropertyType::Texture;
+				const bool numbers = view && targets.size() > 1 && (property.type == PropertyType::Float ||
+					property.type == PropertyType::Int || property.type == PropertyType::Range || property.type == PropertyType::Vector);
+				const bool wide = view && (texture || property.type == PropertyType::Vector) &&
+					ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 26;
+				Inspector::Row row(property.label + (mixed && !numbers ? " (-)" : ""), column, false, numbers, wide, !filter.empty());
+				if (view && part)
+				{
+					const auto prefix = texture ? "Material/Textures/" : "Material/Values/";
+					row.Navigate(*view, *part, prefix + property.name);
+				}
+				if (numbers)
+				{
+					changed |= EditNumbers(targets, property, row);
+					return;
+				}
+				if (!DrawProperty(first, property)) return;
 				changed = true;
 				for (auto& m : targets)
 				{
@@ -295,16 +386,42 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 						m->Set(property.name, ShaderValues::Read(target));
 					}
 				}
+			};
+			const bool grouped = view && filter.empty();
+			bool textures = false;
+			for (const auto& property : shader->Properties())
+			{
+				if (grouped && property.type == PropertyType::Texture) textures = true;
+				else drawProperty(property);
+			}
+			if (textures)
+			{
+				if (view->panel.jumpPending && view->panel.jumpField.starts_with("Material/Textures/"))
+					ImGui::SetNextItemOpen(true);
+				if (ImGui::CollapsingHeader("Textures"))
+				{
+					for (const auto& property : shader->Properties())
+					{
+						if (property.type == PropertyType::Texture) drawProperty(property);
+					}
+				}
 			}
 		}
 		else
 		{
 			ImGui::TextDisabled("Mixed shaders");
 		}
-		if (Inspector::Match("Blend Cull Depth write Render state", filter))
+		bool renderState = Inspector::Match("Material Blend Cull Depth write Render state", filter);
+		if (view && filter.empty())
+		{
+			if (view->panel.jumpPending && view->panel.jumpField.starts_with("Material/State/"))
+				ImGui::SetNextItemOpen(true);
+			renderState = ImGui::CollapsingHeader("Render state");
+		}
+		if (renderState)
 		{
 			auto old = first.Overrides();
-			if (DrawRenderState(first, column))
+			if (DrawRenderState(first, column, filter, view, part))
 			{
 				changed = true;
 				const auto next = first.Overrides();
@@ -462,39 +579,55 @@ bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& prope
 	return true;
 }
 
-bool MaterialEditor::DrawRenderState(Material& material, float& column)
+bool MaterialEditor::DrawRenderState(Material& material, float& column, const std::string& filter, Inspector::Objects* view,
+	const Inspector::Section* part)
 {
 	ImGui::PushID("State");
 	const auto state = material.State();
 	auto overrides = material.Overrides();
 	bool changed = false;
-	if (Inspector::Row row("Blend", column); ImGui::BeginCombo("##Blend", MaterialFormat::BlendName(state.blend)))
+	if (Inspector::Match("Material Render state Blend", filter))
 	{
-		for (int i = 0; i <= int(Graphics::BlendMode::Multiply); ++i)
+		Inspector::Row row("Blend", column, false, false, false, !filter.empty());
+		if (view && part) row.Navigate(*view, *part, "Material/State/Blend");
+		if (ImGui::BeginCombo("##Blend", MaterialFormat::BlendName(state.blend)))
 		{
-			const auto mode = Graphics::BlendMode(i);
-			if (!ImGui::Selectable(MaterialFormat::BlendName(mode), mode == state.blend)) continue;
-			overrides.blend = mode;
+			for (int i = 0; i <= int(Graphics::BlendMode::Multiply); ++i)
+			{
+				const auto mode = Graphics::BlendMode(i);
+				if (!ImGui::Selectable(MaterialFormat::BlendName(mode), mode == state.blend)) continue;
+				overrides.blend = mode;
+				changed = true;
+			}
+			ImGui::EndCombo();
+		}
+	}
+	if (Inspector::Match("Material Render state Cull", filter))
+	{
+		Inspector::Row row("Cull", column, false, false, false, !filter.empty());
+		if (view && part) row.Navigate(*view, *part, "Material/State/Cull");
+		if (ImGui::BeginCombo("##Cull", MaterialFormat::CullName(state.cull)))
+		{
+			for (int i = 0; i <= int(Graphics::CullMode::Back); ++i)
+			{
+				const auto mode = Graphics::CullMode(i);
+				if (!ImGui::Selectable(MaterialFormat::CullName(mode), mode == state.cull)) continue;
+				overrides.cull = mode;
+				changed = true;
+			}
+			ImGui::EndCombo();
+		}
+	}
+	if (Inspector::Match("Material Render state Depth write", filter))
+	{
+		Inspector::Row row("Depth write", column, false, false, false, !filter.empty());
+		if (view && part) row.Navigate(*view, *part, "Material/State/Depth");
+		bool depthWrite = state.depthWrite;
+		if (ImGui::Checkbox("##Depth write", &depthWrite))
+		{
+			overrides.depthWrite = depthWrite;
 			changed = true;
 		}
-		ImGui::EndCombo();
-	}
-	if (Inspector::Row row("Cull", column); ImGui::BeginCombo("##Cull", MaterialFormat::CullName(state.cull)))
-	{
-		for (int i = 0; i <= int(Graphics::CullMode::Back); ++i)
-		{
-			const auto mode = Graphics::CullMode(i);
-			if (!ImGui::Selectable(MaterialFormat::CullName(mode), mode == state.cull)) continue;
-			overrides.cull = mode;
-			changed = true;
-		}
-		ImGui::EndCombo();
-	}
-	bool depthWrite = state.depthWrite;
-	if (Inspector::Row row("Depth write", column); ImGui::Checkbox("##Depth write", &depthWrite))
-	{
-		overrides.depthWrite = depthWrite;
-		changed = true;
 	}
 	if (overrides.blend || overrides.cull || overrides.depthWrite)
 	{

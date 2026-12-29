@@ -892,6 +892,7 @@ void ModuleEditor::OpenPanel(Window& window)
 		return;
 	}
 	if (maximizer.Maximized() && maximizer.Maximized() != &window) maximizer.Restore();
+	if (auto* inspector = dynamic_cast<WindowInspector*>(&window)) inspector->Open();
 	if (!window.enabled)
 	{
 		window.enabled = true;
@@ -925,6 +926,11 @@ void ModuleEditor::UpdateWindows()
 	for (auto* panel : windows)
 	{
 		if (panel == sceneView || panel == gameView || panel == drawer || !panel->enabled) continue;
+		if (auto* inspector = dynamic_cast<WindowInspector*>(panel))
+		{
+			inspector->DrawWorkspace(sceneView->enabled ? sceneView : nullptr, &maximizer);
+			continue;
+		}
 		EditorWorkspace::Place(*panel);
 		panel->Update();
 	}
@@ -949,11 +955,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);
 		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
-		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
-		{
-			inspector->showDebug = node.attribute("showDebug").as_bool(false);
-			inspector->column = node.attribute("labelWidth").as_float(.36f);
-		}
+		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->LoadSettings(node);
 	}
 
 	workspace.Start();
@@ -979,13 +981,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		if (windows[i] == docs) docs->Save(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->SaveZoom(node);
 		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->SaveFilters(node);
-		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i]))
-		{
-			if (!node.attribute("showDebug")) node.append_attribute("showDebug");
-			node.attribute("showDebug") = inspector->showDebug;
-			if (!node.attribute("labelWidth")) node.append_attribute("labelWidth");
-			node.attribute("labelWidth") = inspector->column;
-		}
+		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->SaveSettings(node);
 		if (windows[i] == eProps->codeEditor)
 		{
 			if (!node.attribute("showWhitespace")) node.append_attribute("showWhitespace");

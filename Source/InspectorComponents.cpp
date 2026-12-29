@@ -31,36 +31,36 @@ namespace Inspector
 {
 	namespace
 	{
-		const char* Icon(CO_TYPE type)
+		void SetName(GameObject& node, const std::string& id, const std::string& name)
 		{
-			switch (type)
+			if (!name.empty())
 			{
-				case TRANSFORM:
-					return "Hierarchy.axis-x";
-				case MESH_RENDERER:
-					return "Hierarchy.cube";
-				case RIGIDBODY:
-					return "Scene.weight";
-				case CHARACTER_CONTROLLER:
-					return "Scene.capsule";
-				case REFLECTION_PROBE:
-				case LIGHT:
-					return "Hierarchy.sun";
-				case CAMERA:
-					return "Hierarchy.camera";
-				case SCRIPT:
-					return "Hierarchy.file-code";
-				case AUDIO_SOURCE:
-				case MUSIC_PLAYER:
-				case AUDIO_LISTENER:
-					return "Vault.Music";
-				case COLLIDERS:
-					return "Hierarchy.box";
-				case JOINTS:
-					return "Scene.link";
-				default:
-					return "Hierarchy.square-dashed";
+				node.editorData["componentNames"][id] = name;
 			}
+			else if (node.editorData.contains("componentNames"))
+			{
+				auto& names = node.editorData.at("componentNames");
+				names.erase(id);
+				if (names.empty()) node.editorData.erase("componentNames");
+			}
+		}
+
+		// Pair repeated components by identity within their type, independent of script execution order.
+		std::vector<std::string> EntryKeys(const GameObject& node, CO_TYPE type, const Json& entries)
+		{
+			std::vector<std::string> result;
+			std::map<std::string, size_t> ordinals;
+			for (const auto& entry : entries)
+			{
+				std::string kind = entry.at(type == SCRIPT ? "className" : "shape");
+				if (type == SCRIPT) kind += "/" + entry.value("assetId", "");
+				const auto alias = InstanceName(node, entry.at("instanceId"));
+				auto key = std::to_string(type) + "/" + kind;
+				if (alias.empty()) key += "/#" + std::to_string(ordinals[kind]++);
+				else key += "/@" + alias;
+				result.push_back(std::move(key));
+			}
+			return result;
 		}
 
 		void Check(const Authoring::Result& result)
@@ -87,7 +87,7 @@ namespace Inspector
 
 		// Native components usually use the node ID. Controllers and repeated
 		// entries have their own IDs, which change when pasted on another node.
-		std::map<std::string, std::string> Bindings(GameObject& object)
+		std::map<std::string, std::string> Bindings(GameObject& object, std::map<std::string, std::string>* source = nullptr)
 		{
 			std::map<std::string, std::string> result;
 			if (auto* controller = object.GetComponent(CHARACTER_CONTROLLER)) result["controller"] = controller->uuid;
@@ -95,13 +95,15 @@ namespace Inspector
 			{
 				auto* group = object.GetComponent(type);
 				if (!group) continue;
-				std::map<std::string, int> seen;
 				auto data = group->Save();
-				for (auto& entry : data.at("Entries"))
+				const auto& entries = data.at("Entries");
+				auto keys = EntryKeys(object, type, entries);
+				for (size_t i = 0; i < entries.size(); ++i)
 				{
-					std::string kind = entry.at(type == SCRIPT ? "className" : "shape");
-					auto key = std::to_string(type) + "/" + kind + "/" + std::to_string(seen[kind]++);
-					result[key] = entry.at("instanceId");
+					const auto& key = keys[i];
+					if (source) (*source)[entries[i].at("instanceId")] = key;
+					if (result.contains(key)) result[key].clear();
+					else result[key] = entries[i].at("instanceId");
 				}
 			}
 			return result;
@@ -129,13 +131,27 @@ namespace Inspector
 		}
 	} // namespace
 
+	std::string InstanceName(const GameObject& node, const std::string& id)
+	{
+		if (!node.editorData.contains("componentNames")) return {};
+		const auto& names = node.editorData.at("componentNames");
+		if (!names.contains(id) || !names.at(id).is_string()) return {};
+		return names.at(id).get<std::string>();
+	}
+
 	Clip::Clip(const Section& part, GameObject& node, Json data, std::string tag, size_t index)
 		: type(part.type), kind(part.kind), owner(node.uuid), property(std::move(tag)), instance(part.Id(index)),
-		  value(std::move(data))
+		  alias(InstanceName(node, instance)), value(std::move(data))
 	{
 		if (type == SCRIPT)
-			for (auto& [key, id] : Bindings(node))
-				references[id] = key;
+		{
+			auto bindings = Bindings(node, &references);
+			for (auto& [id, key] : references)
+			{
+				if (bindings.at(key).empty()) key.clear();
+			}
+			if (bindings.contains("controller")) references[bindings.at("controller")] = "controller";
+		}
 		if ((type == MESH_RENDERER || type == PARTICLE_EMITTER) && property.empty() && ScriptUI::Scene().Playing())
 		{
 			auto& slot = SlotFor(node, type);
@@ -162,7 +178,7 @@ namespace Inspector
 		{
 			const auto& key = references.at(v.get<std::string>());
 			auto targets = Bindings(node);
-			if (!targets.contains(key)) throw std::runtime_error(node.name + " has no matching component for a copied reference.");
+			if (!targets.contains(key) || targets.at(key).empty()) throw std::runtime_error(node.name + " has no matching component for a copied reference.");
 			v = targets.at(key);
 		}
 	}
@@ -196,6 +212,8 @@ namespace Inspector
 				return "Character";
 			case SCRIPT:
 				return "fields";
+			case PARTICLE_EMITTER:
+				return "Burst";
 			default:
 				return {};
 		}
@@ -299,76 +317,6 @@ namespace Inspector
 		else if (part) hint = "Bring the final values of this component back to the scene when Play stops.";
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", hint);
 		ImGui::EndDisabled();
-	}
-
-	void Objects::Header(const GameConfig& config)
-	{
-		cameraLayers = &config;
-		auto* first = nodes.front();
-		const bool root = !first->parent;
-		const bool anyRoot = std::ranges::any_of(nodes, [](auto* o) { return !o->parent; });
-		auto width = ImGui::GetContentRegionAvail().x;
-		ImGui::BeginDisabled(locked);
-		bool active = first->active;
-		if (Toggle("##Active", active, std::ranges::any_of(nodes, [&](auto* o) { return o->active != active; })))
-			for (auto* o : nodes)
-				o->active = active;
-		ImGui::SetItemTooltip("Node active");
-		ImGui::SameLine();
-		const auto layerWidth = std::clamp(width * .32f, 68.f, 180.f);
-		const auto nameWidth = (std::max)(45.f, ImGui::GetContentRegionAvail().x - layerWidth - ImGui::GetStyle().ItemSpacing.x);
-		if (nodes.size() == 1)
-		{
-			ImGui::SetNextItemWidth(nameWidth);
-			ImGui::InputText("##Name", &first->name);
-			if (ImGui::IsItemDeactivated() && first->name.empty()) first->name = "NoName";
-		}
-		else
-		{
-			ImGui::AlignTextToFramePadding();
-			ImGui::Text("%zu objects", nodes.size());
-		}
-		ImGui::SameLine(width - layerWidth);
-		ImGui::SetNextItemWidth(layerWidth);
-		const bool mixed = std::ranges::any_of(nodes, [&](auto* o) { return o->layer != first->layer; });
-		if (ImGui::BeginCombo("##Layer", mixed ? "-" : config.layers.at(first->layer).c_str()))
-		{
-			ImGui::SeparatorText("Layer");
-			for (int i = 0; i < config.layers.size(); ++i)
-				if (!config.layers[i].empty() && ImGui::Selectable(config.layers[i].c_str(), !mixed && i == first->layer))
-					for (auto* o : nodes)
-						o->layer = i;
-			ImGui::EndCombo();
-		}
-		ImGui::SetItemTooltip("Layer");
-		ImGui::EndDisabled();
-		if (playing)
-		{
-			ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Play");
-			ImGui::SameLine();
-			Keep();
-		}
-		if (locked) ImGui::TextDisabled("Selection contains locked objects");
-		const char* label = width >= 330 ? "+ Add Component" : "+ Add";
-		const float reserve = (playing || anyRoot) ? 0.f
-												   : ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2 +
-														 ImGui::GetStyle().ItemSpacing.x;
-		ImGui::SetNextItemWidth((std::max)(36.f, width - reserve));
-		ImGui::InputTextWithHint("##Find", "Filter properties...", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
-		if (!playing && !anyRoot)
-		{
-			ImGui::SameLine();
-			ImGui::BeginDisabled(locked);
-			if (ImGui::Button(label))
-			{
-				panel.dropScript.clear();
-				panel.findComponent.clear();
-				ImGui::OpenPopup("Components");
-			}
-			AttachDrop();
-			AddPopup();
-			ImGui::EndDisabled();
-		}
 	}
 
 	void Objects::AttachDrop()
@@ -513,11 +461,7 @@ namespace Inspector
 			else if (type == SCRIPT)
 			{
 				auto result = project.Attach(scene, o->uuid, kind);
-				if (!result.ok)
-				{
-					Error(result.Message());
-					continue;
-				}
+				Check(result);
 				id = result.data.at("instanceId");
 			}
 			else
@@ -526,7 +470,7 @@ namespace Inspector
 				if (!UI::IsType(type) && type != TRANSFORM && !o->GetComponent(TRANSFORM))
 					o->CreateComponent(TRANSFORM);
 				Component* component = UI::IsType(type) ? UI::Attach(o, type) : o->CreateComponent(type);
-				if (!component) continue;
+				if (!component) throw std::runtime_error("Unable to attach the component to " + o->name);
 				id = component->uuid;
 			}
 			if (copy)
@@ -562,11 +506,69 @@ namespace Inspector
 					throw;
 				}
 			}
-			panel.reveal.insert(id);
-			panel.reveal.insert(o->GetComponent(type)->uuid);
+			if (copy && !copy->alias.empty())
+			{
+				std::string alias = copy->alias;
+				int suffix = 2;
+				const auto& names = o->editorData;
+				while (names.contains("componentNames") &&
+					std::ranges::any_of(names.at("componentNames"), [&](const Json& value) { return value == alias; }))
+				{
+					alias = copy->alias + " " + std::to_string(suffix++);
+				}
+				SetName(*o, id, alias);
+			}
+			if (navigation && index == 0) Navigate(id);
 		}
+		if (navigation && kind.empty() && nodes.front()->GetComponent(type))
+			Navigate(nodes.front()->GetComponent(type)->uuid);
 		panel.filter.clear();
-		panel.scroll = true;
+		if (navigation && type != SCRIPT) navigation->scriptsOnly = false;
+	}
+
+	void Objects::ExecutePending()
+	{
+		if (nodes.size() == 1 || playing)
+		{
+			pending();
+			return;
+		}
+
+		// Adding a behaviour can also add required components. Save only the selected
+		// nodes and restore changes in place so unrelated scene pointers stay valid.
+		std::vector<Json> before;
+		for (auto* object : nodes) before.push_back(object->Save());
+		try
+		{
+			pending();
+		}
+		catch (...)
+		{
+			for (size_t i = 0; i < nodes.size(); ++i)
+			{
+				auto* object = nodes[i];
+				const auto& saved = before[i];
+				if (object->Save() == saved) continue;
+				object->editorData = saved.value("Editor", Json{});
+				std::set<CO_TYPE> original;
+				for (const auto& data : saved.at("Components"))
+				{
+					const auto type = data.at("Type").get<CO_TYPE>();
+					original.insert(type);
+					auto* component = object->GetComponent(type);
+					if (component && component->Save() == data) continue;
+					if (!component) component = object->CreateComponent(type);
+					component->Load({data});
+				}
+				std::vector<CO_TYPE> added;
+				for (auto& [type, component] : object->components)
+				{
+					if (!original.contains(type)) added.push_back(type);
+				}
+				for (auto type : added) object->DeleteComponent(type);
+			}
+			throw;
+		}
 	}
 
 	void Objects::Assign(Section& part, size_t i, Json value)
@@ -673,6 +675,7 @@ namespace Inspector
 												   : erase(static_cast<ComponentJoints*>(c)->entries);
 					if (empty) node->DeleteComponent(type);
 				}
+				SetName(*node, id, "");
 				continue;
 			}
 			auto value = action == "Reset" ? part.Defaults() : std::move(prepared[i]);
@@ -699,15 +702,34 @@ namespace Inspector
 			if (!enabled && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", why);
 			return selected;
 		};
+		if (!locked)
+		{
+			const bool enabled = part.data.front().at(part.Entry() ? "enabled" : "Active");
+			if (ImGui::MenuItem(enabled ? "Disable" : "Enable")) SetEnabled(part, !enabled);
+			if (ImGui::MenuItem("Rename...", nullptr, false, !playing && nodes.size() == 1))
+			{
+				panel.renameId = id;
+				panel.renameText = InstanceName(*nodes.front(), id);
+				panel.beginRename = true;
+			}
+			ImGui::Separator();
+		}
 		if (type == SCRIPT)
 		{
 			if (ImGui::MenuItem("Open Source")) OpenScript(part.data[0].at("assetId"));
 			if (!locked && !playing && ImGui::BeginMenu("Reassign"))
 			{
 				for (auto& [name, info] : Types().items())
+				{
 					if (ImGui::MenuItem(name.c_str()))
-						for (size_t i = 0; i < nodes.size(); ++i)
-							ScriptUI::Report(project.ChangeScript(scene, part.Id(i), Authoring::Change::Reassign, name));
+					{
+						pending = [this, part, name]
+						{
+							for (size_t i = 0; i < nodes.size(); ++i)
+								Check(project.ChangeScript(scene, part.Id(i), Authoring::Change::Reassign, name));
+						};
+					}
+				}
 				ImGui::EndMenu();
 			}
 			if (!locked && !playing)
@@ -741,6 +763,7 @@ namespace Inspector
 					Clip copy(part, *nodes[i], part.data[i], {}, i);
 					std::vector<GameObject*> one{nodes[i]};
 					Objects single{panel, scene, column, one};
+					if (i == 0) single.navigation = navigation;
 					single.Add(part.type, part.kind, &copy);
 				}
 			};
@@ -783,171 +806,209 @@ namespace Inspector
 		if (item("Remove Component", editable && !required, why.c_str())) pending = [this, part] { Action(part, "Remove"); };
 	}
 
-	void Objects::Draw(Section part, bool parentMatch)
+	void Objects::BuildDirectory()
 	{
-		auto type = part.type;
-		auto id = part.Id(0);
-		const bool group = !part.Entry() && (type == COLLIDERS || type == JOINTS || type == AUDIO_SOURCE);
-		auto& first = part.data.front();
-		bool all = parentMatch || Match(part.title, panel.filter);
-		if (!all)
+		auto& first = *nodes.front();
+		if (!playing && nodes.size() == 1) sources = PrefabEditor::Sources(first);
+		if (playing && first.GetComponent(SCRIPT) && Scripts::Running())
 		{
-			auto contains = [&](auto&& self, const Json& data) -> bool
+			auto ids = Json::array();
+			for (auto* node : nodes)
+				if (auto* group = node->GetComponent<ComponentScript>(SCRIPT))
+					for (auto& e : group->entries)
+						ids.push_back(e.instanceId);
+			live = Scripts::Invoke({{"op", "inspect"}, {"ids", ids}});
+		}
+		for (auto& [type, component] : first.components)
+		{
+			std::vector<Json> parts;
+			for (auto* object : nodes)
 			{
-				for (auto& [k, v] : data.items())
+				auto* match = object->GetComponent(type);
+				if (!match) break;
+				auto data = match->Save();
+				if (type == MESH_RENDERER)
 				{
-					if (GraphicsField(type, k) == FieldScope::Hidden) continue;
-					if (MatchesField(type, k, panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
-						(k == "shape" && Match(v.get<std::string>(), panel.filter)))
-						return true;
-				}
-				return false;
-			};
-			bool found = contains(contains, first);
-			if (type == SCRIPT && Types().contains(part.kind))
-				for (auto& [k, f] : Types().at(part.kind).at("fields").items())
-					if (!f.at("hidden").get<bool>() && (Match(Label(k), panel.filter) || Match(f.value("header", ""), panel.filter)))
-						found = true;
-			if (type == COLLIDERS && group && Match("Friction Bounciness", panel.filter)) found = true;
-			if (type == MESH_RENDERER)
-			{
-				found |= Match("Shader Blend Cull Depth write Render state", panel.filter);
-				if (auto material = nodes.front()->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->GetSharedMaterial())
-					if (auto* shader = material->GetShader())
-						for (const auto& property : shader->Properties())
-							found |= Match(property.name, panel.filter) || Match(property.label, panel.filter);
-			}
-			if (!found) return;
-		}
-
-		drewSection = true;
-		ImGui::PushID(id.c_str());
-		auto it = panel.expanded.try_emplace(id, true).first;
-		if (panel.reveal.erase(id))
-		{
-			it->second = true;
-			if (panel.scroll && !group)
-			{
-				ImGui::SetScrollHereY(.15f);
-				panel.scroll = false;
-			}
-		}
-		const bool expanded = it->second || !panel.filter.empty();
-		const auto p = ImGui::GetCursorScreenPos();
-		const float width = ImGui::GetContentRegionAvail().x, h = ImGui::GetFrameHeight();
-		auto* list = ImGui::GetWindowDrawList();
-		list->AddRectFilled(p, {p.x + width, p.y + h}, ImGui::GetColorU32(ImGuiCol_Header), ImGui::GetStyle().FrameRounding);
-		float buttons = h * 2 + 12 + (play ? h + ImGui::CalcTextSize("Keep").x + 10 : 0);
-		float titleWidth = (std::max)(26.f, width - buttons);
-		ImGui::InvisibleButton("##Open", {titleWidth, h});
-		bool hovered = ImGui::IsItemHovered();
-		if (hovered) list->AddRectFilled(p, {p.x + titleWidth, p.y + h}, ImGui::GetColorU32(ImGuiCol_HeaderHovered));
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("Component actions");
-		if (type == SCRIPT && hovered && ImGui::IsMouseDoubleClicked(0)) OpenScript(first.at("assetId"));
-		if (ImGui::IsItemDeactivated() && hovered && !ImGui::IsMouseDragPastThreshold(0)) it->second = !it->second;
-		if (type == SCRIPT && !playing && !locked && nodes.size() == 1)
-		{
-			if (ImGui::BeginDragDropSource())
-			{
-				ImGui::SetDragDropPayload("InspectorScript", id.c_str(), id.size() + 1);
-				ImGui::TextUnformatted(part.title.c_str());
-				ImGui::EndDragDropSource();
-			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (auto* payload = ImGui::AcceptDragDropPayload("InspectorScript"))
-					pending = [this, id, from = std::string(static_cast<const char*>(payload->Data))]
+					for (auto key : {"Material Uuid", "Mesh Uuid", "Model Uuid"})
 					{
-						auto& list = nodes.front()->GetComponent<ComponentScript>(SCRIPT)->entries;
-						auto src = std::ranges::find(list, from, &ScriptEntry::instanceId);
-						auto dst = std::ranges::find(list, id, &ScriptEntry::instanceId);
-						if (src == list.end() || dst == list.end()) return;
-						if (src < dst) std::rotate(src, src + 1, dst + 1);
-						if (dst < src) std::rotate(dst, src, src + 1);
-					};
-				ImGui::EndDragDropTarget();
+						if (!data.contains(key)) data[key] = "";
+					}
+				}
+				parts.push_back(std::move(data));
 			}
-		}
-		auto color = ImGui::GetColorU32(ImGuiCol_Text);
-		float f = ImGui::GetFontSize(), top = p.y + (h - f) * .5f;
-		list->PushClipRect(p, {p.x + titleWidth, p.y + h}, true);
-		ImGui::RenderArrow(list, {p.x + 4, top + f * .08f}, color, expanded ? ImGuiDir_Down : ImGuiDir_Right, .85f);
-		float x = p.x + f + 6;
-		if (auto icon = ImGui::GetLabelIcon(Icon(type)))
-		{
-			list->AddImage(icon, {x, top}, {x + f, top + f}, {0, 0}, {1, 1}, color);
-			x += f + 6;
-		}
-		list->AddText({x, top}, color, part.title.c_str());
-		list->PopClipRect();
-		if (hovered && x + ImGui::CalcTextSize(part.title.c_str()).x > p.x + titleWidth) ImGui::SetTooltip("%s", part.title.c_str());
-		if (play)
-		{
-			ImGui::SameLine(0, 4);
-			Keep(&part);
-		}
-		ImGui::BeginDisabled(locked);
-		ImGui::SameLine(0, 4);
-		auto enabled = part.Entry() ? "enabled" : "Active";
-		bool value = first.at(enabled);
-		const bool mixed = std::ranges::any_of(part.data, [&](const Json& data) { return data.at(enabled) != value; });
-		if (Toggle("##Enabled", value, mixed))
-		{
-			try
+			if (parts.size() != nodes.size()) continue;
+			std::vector<std::string> path{first.uuid, "Components", std::to_string(type)};
+			if (type != SCRIPT && type != COLLIDERS && type != JOINTS && type != AUDIO_SOURCE)
 			{
+				auto title = Label(ComponentTypeToString(type));
+				auto alias = InstanceName(first, component->uuid);
+				if (!alias.empty() && parts.size() == 1) title = alias + " (" + title + ")";
+				Section part{type, title, {}, std::move(parts)};
+				part.overridden = PrefabEditor::Property(sources, path, false);
+				sections.push_back(std::move(part));
+				continue;
+			}
+
+			std::vector<std::vector<std::string>> keys;
+			for (size_t i = 0; i < parts.size(); ++i)
+				keys.push_back(EntryKeys(*nodes[i], type, parts[i].at("Entries")));
+			std::map<std::string, int> counts;
+			const auto& samples = parts.front().at("Entries");
+			for (size_t index = 0; index < samples.size(); ++index)
+			{
+				auto& sample = samples[index];
+				const auto& key = keys.front()[index];
+				std::string kind = sample.at(type == SCRIPT ? "className" : "shape");
+				auto title = type == SCRIPT ? kind : Label(kind);
+				const auto alias = InstanceName(first, sample.at("instanceId"));
+				if (!alias.empty())
+				{
+					title = alias + " (" + (type == SCRIPT ? "C# " : "") + title + ")";
+				}
+				else if (int ordinal = ++counts[title]; ordinal > 1)
+				{
+					title += " " + std::to_string(ordinal);
+				}
+				Section part{type, title, kind};
+				part.missing = type == SCRIPT && (!Types().contains(kind) || Types().at(kind).at("assetId") != sample.at("assetId"));
 				for (size_t i = 0; i < nodes.size(); ++i)
 				{
-					part.data[i][enabled] = value;
-					if (!part.Entry())
-						nodes[i]->GetComponent(type)->active = value;
-					else if (playing && type == SCRIPT)
-						Scripts::Invoke({{"op", "editInspector"}, {"id", part.Id(i)}, {"enabled", value}});
-					else
-						Assign(part, i, part.data[i]);
-				}
-				if (playing) Physics::Invalidate();
-			}
-			catch (const std::exception& e)
-			{
-				Error(e.what());
-			}
-		}
-		ImGui::SetItemTooltip("Enabled");
-		ImGui::SameLine(0, 4);
-		auto at = ImGui::GetCursorScreenPos();
-		if (ImGui::Button("##More", {h, h})) ImGui::OpenPopup("Component actions");
-		for (int i = -1; i <= 1; ++i)
-			list->AddCircleFilled({at.x + h * .5f, at.y + h * (.5f + i * .21f)}, 1.4f, color);
-		if (ImGui::BeginPopup("Component actions"))
-		{
-			Menu(part);
-			ImGui::EndPopup();
-		}
-		ImGui::EndDisabled();
-		if (expanded && group)
-		{
-			ImGui::Indent(10);
-			std::map<std::string, int> seen;
-			for (auto& sample : first.at("Entries"))
-			{
-				const std::string shape = sample.at("shape");
-				int ordinal = seen[shape]++;
-				Section entry{type, Label(shape) + (ordinal ? " " + std::to_string(ordinal + 1) : ""), shape};
-				for (auto& data : part.data)
-				{
-					int n = 0;
-					for (auto& row : data.at("Entries"))
-						if (row.at("shape") == shape && n++ == ordinal)
+					size_t match = index;
+					if (nodes.size() > 1)
+					{
+						auto count = std::ranges::count(keys[i], key);
+						if (count != 1)
 						{
-							entry.data.push_back(type == COLLIDERS ? row.get<ColliderSettings>().Describe() : row);
+							ambiguous |= count > 1;
 							break;
 						}
+						match = std::ranges::find(keys[i], key) - keys[i].begin();
+					}
+					Json data = parts[i].at("Entries").at(match);
+					if (type == COLLIDERS) data = data.get<ColliderSettings>().Describe();
+					const auto instance = data.at("instanceId").get<std::string>();
+					if (type == SCRIPT && live.contains(instance))
+					{
+						const auto& info = live.at(instance);
+						data["enabled"] = info.at("enabled");
+						if (info.at("failed") == true && i == 0) part.title += " (faulted)";
+						if (!part.missing)
+						{
+							for (const auto& [field, schema] : Types().at(kind).at("fields").items())
+							{
+								if (!info.at("values").contains(field)) continue;
+								data["fields"][field] = {{"type", schema.at("type")}, {"value", info.at("values").at(field)},
+									{"reference", Authoring::Project::IsReferenceField(schema)}};
+							}
+						}
+					}
+					part.data.push_back(std::move(data));
 				}
-				if (entry.data.size() == nodes.size()) Draw(std::move(entry), all);
+				if (part.data.size() != nodes.size()) continue;
+				auto entryPath = path;
+				entryPath.insert(entryPath.end(), {"Entries", part.Id(0)});
+				part.overridden = PrefabEditor::Property(sources, entryPath, false);
+				sections.push_back(std::move(part));
 			}
-			ImGui::Unindent(10);
 		}
-		else if (expanded)
+	}
+
+	void Objects::Rename()
+	{
+		if (panel.renameId.empty()) return;
+		auto it = std::ranges::find_if(sections, [&](const Section& part) { return part.Id(0) == panel.renameId; });
+		if (it == sections.end() || locked || playing || nodes.size() != 1)
+		{
+			panel.renameId.clear();
+			return;
+		}
+		if (panel.beginRename)
+		{
+			ImGui::OpenPopup("Rename component");
+			panel.beginRename = false;
+		}
+		if (!ImGui::BeginPopup("Rename component"))
+		{
+			panel.renameId.clear();
+			return;
+		}
+		ImGui::TextUnformatted("Component display name");
+		if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+		bool apply = ImGui::InputTextWithHint("##Alias", "Default name", &panel.renameText,
+			ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+		apply |= ImGui::Button("Apply");
+		ImGui::SameLine();
+		bool cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+		if (apply)
+		{
+			auto name = panel.renameText;
+			name.erase(0, name.find_first_not_of(" \t"));
+			name.erase(name.find_last_not_of(" \t") + 1);
+			SetName(*nodes.front(), panel.renameId, name);
+		}
+		if (apply || cancel)
+		{
+			panel.renameId.clear();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+
+	void Objects::SetEnabled(Section& part, bool enabled)
+	{
+		auto key = part.Entry() ? "enabled" : "Active";
+		auto set = [&](size_t i, bool value)
+		{
+			if (!part.Entry()) nodes[i]->GetComponent(part.type)->active = value;
+			else if (playing && part.type == SCRIPT)
+				Scripts::Invoke({{"op", "editInspector"}, {"id", part.Id(i)}, {"enabled", value}});
+			else
+			{
+				auto changed = part.data[i];
+				changed[key] = value;
+				Assign(part, i, std::move(changed));
+			}
+		};
+		size_t applied = 0;
+		try
+		{
+			for (; applied < nodes.size(); ++applied) set(applied, enabled);
+			for (auto& data : part.data) data[key] = enabled;
+			if (playing) Physics::Invalidate();
+		}
+		catch (const std::exception& e)
+		{
+			while (applied > 0)
+			{
+				--applied;
+				set(applied, part.data[applied].at(key));
+			}
+			Error(e.what());
+		}
+	}
+
+	void Objects::Details(Section& part, bool all)
+	{
+		const auto type = part.type;
+		auto& first = part.data.front();
+		drewSection = true;
+		ImGui::PushID(part.Id(0).c_str());
+		if (part.missing)
+		{
+			ImGui::TextWrapped("Missing script %s. Reassign or compile it to edit its fields.", part.kind.c_str());
+			if (ImGui::Button("Reassign or remove...")) ImGui::OpenPopup("Recovery");
+			if (ImGui::BeginPopup("Recovery"))
+			{
+				Menu(part);
+				ImGui::EndPopup();
+			}
+			if (ImGui::CollapsingHeader("Inspect stored values"))
+			{
+				for (const auto& [key, record] : first.at("fields").items())
+					ImGui::TextWrapped("%s   %s", key.c_str(), record.at("value").dump().c_str());
+			}
+		}
+		else
 		{
 			ImGui::BeginDisabled(locked);
 			if (Audio::IsAudio(type))
@@ -967,7 +1028,7 @@ namespace Inspector
 				}
 			}
 			else if (UI::IsType(type))
-				UIEditor::Fields(type, nodes);
+				UIEditor::Fields(type, nodes, panel.references);
 			else
 				Fields(part, all);
 			if (type == MESH_RENDERER)
@@ -979,7 +1040,7 @@ namespace Inspector
 				{
 					if (!playing && meshes.size() == 1 && (all || Match("Baked indirect lightmap", panel.filter)))
 						BakedLightingEditor::Surface(*meshes.front());
-					panel.materials.Draw(meshes, playing, all ? "" : panel.filter, column);
+					panel.materials.Draw(meshes, playing, all ? "" : panel.filter, column, this, &part);
 				}
 				catch (const std::exception& e)
 				{
@@ -991,80 +1052,4 @@ namespace Inspector
 		ImGui::PopID();
 	}
 
-	void Objects::Body()
-	{
-		auto* first = nodes.front();
-		if (nodes.size() == 1 && !first->parent)
-		{
-			if (ImGui::Button("Open Lighting")) EditorProperties::Instance()->openLighting();
-			return;
-		}
-		if (!playing && nodes.size() == 1)
-		{
-			sources = PrefabEditor::Sources(*first);
-			ImGui::BeginDisabled(locked);
-			PrefabEditor::Inspector(*first);
-			ImGui::EndDisabled();
-		}
-		for (auto& [type, c] : first->components)
-		{
-			if (type == SCRIPT) continue;
-			Section part{type, ComponentTypeToString(type)};
-			for (auto* o : nodes)
-			{
-				auto* match = o->GetComponent(type);
-				if (!match) break;
-				auto data = match->Save();
-				if (type == MESH_RENDERER)
-					for (auto key : {"Material Uuid", "Mesh Uuid", "Model Uuid"})
-						if (!data.contains(key)) data[key] = "";
-				part.data.push_back(std::move(data));
-			}
-			if (part.data.size() == nodes.size()) Draw(std::move(part));
-		}
-		auto* scripts = first->GetComponent<ComponentScript>(SCRIPT);
-		if (!scripts || scripts->entries.empty()) return;
-		if (playing && Scripts::Running())
-		{
-			auto ids = Json::array();
-			for (auto* node : nodes)
-				if (auto* group = node->GetComponent<ComponentScript>(SCRIPT))
-					for (auto& e : group->entries)
-						ids.push_back(e.instanceId);
-			live = Scripts::Invoke({{"op", "inspect"}, {"ids", ids}});
-		}
-		std::map<std::string, int> seen;
-		for (auto& sample : scripts->entries)
-		{
-			int ordinal = seen[sample.className]++;
-			Section part{SCRIPT, sample.className + (ordinal ? " " + std::to_string(ordinal + 1) : ""), sample.className};
-			for (auto* o : nodes)
-			{
-				auto* group = o->GetComponent<ComponentScript>(SCRIPT);
-				if (!group) break;
-				int n = 0;
-				for (auto& e : group->entries)
-				{
-					if (e.className != sample.className || e.assetId != sample.assetId || n++ != ordinal) continue;
-					Json data = e;
-					if (playing && live.contains(e.instanceId))
-					{
-						auto& info = live.at(e.instanceId);
-						data["enabled"] = info.at("enabled");
-						if (info.at("failed") == true && part.data.empty()) part.title += " (faulted)";
-						if (Types().contains(e.className))
-							for (auto& [key, f] : Types().at(e.className).at("fields").items())
-							{
-								if (!info.at("values").contains(key)) continue;
-								data["fields"][key] = {{"type", f.at("type")}, {"value", info.at("values").at(key)},
-									{"reference", Authoring::Project::IsReferenceField(f)}};
-							}
-					}
-					part.data.push_back(std::move(data));
-					break;
-				}
-			}
-			if (part.data.size() == nodes.size()) Draw(std::move(part));
-		}
-	}
 } // namespace Inspector

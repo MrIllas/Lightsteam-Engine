@@ -15,16 +15,24 @@ namespace Inspector
 	enum class FieldScope { Shared, Pipeline, Hidden };
 	FieldScope GraphicsField(CO_TYPE type, const std::string& key);
 	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter);
+	std::string InstanceName(const GameObject& node, const std::string& id);
 	struct Section;
 	struct Clip
 	{
 		CO_TYPE type = NONE;
-		std::string kind, owner, property, instance;
+		std::string kind, owner, property, instance, alias;
 		Json value, material;
 		std::map<std::string, std::string> references;
 		Clip() = default;
 		Clip(const Section&, GameObject&, Json value, std::string property = {}, size_t index = 0);
 		void Remap(Json&, GameObject&, const std::string& id) const;
+	};
+
+	struct Navigation
+	{
+		std::string current, recent, directoryQuery;
+		bool scriptsOnly = false;
+		std::map<std::string, float> scroll;
 	};
 
 	struct Panel
@@ -40,9 +48,10 @@ namespace Inspector
 		bool followAssets = false;
 		std::string filter, findComponent, dropScript, message;
 		Clip component, property;
-		std::map<std::string, bool> expanded;
-		std::set<std::string> reveal;
-		bool scroll = false;
+		std::map<std::string, Navigation> history;
+		std::string selection, scrollPage, renameId, renameText, jumpField, jumpComponent;
+		double highlightEnd = 0;
+		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
 		int cursor = 0;
 		MaterialEditor materials;
 		ReferencePicker references;
@@ -54,6 +63,7 @@ namespace Inspector
 		CO_TYPE type;
 		std::string title, kind;
 		std::vector<Json> data;
+		bool missing = false, overridden = false;
 		bool Entry() const;
 		std::string Id(size_t index) const;
 		std::string Container() const;
@@ -71,17 +81,34 @@ namespace Inspector
 		bool drewSection = false;
 		std::vector<PrefabEditor::Inheritance> sources;
 		Json live, snapshot;
+		std::map<std::string, std::string> referenceNames;
 		std::function<void()> pending;
 
 		const GameConfig* cameraLayers = nullptr;
 		void Header(const GameConfig& config);
 		void Body();
+		void ExecutePending();
 		void Menu(Section&);
 		void Add(CO_TYPE type, std::string kind, const Clip* copy = nullptr);
 		void AddPopup();
 		void AttachDrop();
 		void Keep(const Section* part = nullptr);
-		void Draw(Section part, bool parentMatch = false);
+		std::vector<Section> sections;
+		Navigation* navigation = nullptr;
+		bool ambiguous = false;
+		void BuildDirectory();
+		void Directory();
+		void Results();
+		void Details(Section& part, bool all);
+		void ObjectMenu(const GameConfig& config);
+		void ComponentBar(Section& part);
+		void Rename();
+		void SetEnabled(Section& part, bool enabled);
+		void Navigate(const std::string& id);
+		void VisitField(const Section& part, const std::string& key);
+		float Highlight(const Section& part, const std::string& key);
+		bool FieldMatches(const Section& part, const std::string& key, const std::string& label, const std::string& header);
+		bool Collection(const Json& element, const std::vector<Json*>& cells);
 		void Fields(Section&, bool all);
 		void CheckScriptPaste(const std::string& kind, const Json& value, const Json& objects) const;
 		void Assign(Section&, size_t index, Json value);

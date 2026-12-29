@@ -3,6 +3,7 @@
 #include "GameObject.h"
 #include "ScriptRuntime.h"
 #include "ModuleScene.h"
+#include "ModuleEditor.h"
 #include "ModuleResources.h"
 #include "Camera.h"
 #include "GameTime.h"
@@ -40,43 +41,14 @@ namespace UIEditor
 		}
 		return edited;
 	}
-	static bool NodeField(const char* label, std::string& value)
-	{
-		bool edited = false;
-		auto root = SceneProperties::Instance()->root;
-		auto lookup = Scripts::Find(root, value);
-		if (ImGui::BeginCombo(label, lookup ? lookup->name.c_str() : "None"))
-		{
-			if (ImGui::Selectable("None"))
-			{
-				edited = true;
-				value.clear();
-			}
-			auto visit = [&](auto& self, GameObject* node) -> void
-			{
-				ImGui::PushID(node);
-				if (ImGui::Selectable(node->name.c_str(), node == lookup))
-				{
-					edited = true;
-					value = node->uuid;
-				}
-				for (auto* c : node->children)
-					self(self, c);
-				ImGui::PopID();
-			};
-			visit(visit, root);
-			ImGui::EndCombo();
-		}
-		return edited;
-	}
-	static bool EditText(CO_TYPE type, const std::string& key, std::string& value)
+	static bool EditText(CO_TYPE type, const std::string& key, std::string& value, Inspector::ReferencePicker& references)
 	{
 		auto label = key.c_str();
 		if (choices.contains(key))
 			return Select(label, value, choices.at(key));
 		if (key == "group" || key == "canvas" || key == "camera" || (key == "target" && type != UI_CANVAS) ||
 			((key == "up" || key == "down" || key == "left" || key == "right") && type != UI_SAFEAREA))
-			return NodeField(label, value);
+			return references.Scene(label, value, {}, "object", "");
 		using R = RESOURCE_TYPE;
 		const auto kind = UI::AssetType(type, key);
 		if (kind == R::UNKNOWN)
@@ -105,7 +77,7 @@ namespace UIEditor
 		}
 		return changed;
 	}
-	static bool Bindings(Json& events)
+	static bool Bindings(Json& events, Inspector::ReferencePicker& references)
 	{
 		bool changed = false;
 		if (ImGui::SmallButton("+ Event"))
@@ -122,7 +94,7 @@ namespace UIEditor
 					   {"OnClick",	   "OnValueChanged", "OnSubmit",  "OnCancel", "OnPointerEnter", "OnPointerExit", "OnPointerDown",
 						"OnPointerUp", "OnDoubleClick",	 "OnFocus",	  "OnBlur",	  "OnNavigate",		"OnSelect",		 "OnDeselect",
 						"OnBeginDrag", "OnDrag",		 "OnEndDrag", "OnDrop",	  "OnScroll",		"OnTextChanged", "OnEndEdit"});
-			changed |= NodeField("Target", binding["target"].get_ref<std::string&>());
+			changed |= references.Scene("Target", binding["target"].get_ref<std::string&>(), {}, "object", "");
 			changed |= ImGui::InputTextWithHint("Method", "Public method on target", &binding["method"].get_ref<std::string&>());
 			bool remove = ImGui::SmallButton("Remove event");
 			ImGui::PopID();
@@ -173,7 +145,7 @@ namespace UIEditor
 										  {"width", (b.w / sx - box.w * (r - l)) / scale},
 										  {"height", (b.h / sy - box.h * (t - bottom)) / scale}});
 	}
-	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection)
+	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection, Inspector::ReferencePicker& references)
 	{
 		auto* first = selection.front();
 		auto fields = Part(first, type, true)->properties;
@@ -244,9 +216,9 @@ namespace UIEditor
 			else if (k.starts_with("sound"))
 				edit = AudioEditor::Pick(label, v);
 			else if (v.is_string())
-				edit = EditText(type, k, v.get_ref<std::string&>());
+				edit = EditText(type, k, v.get_ref<std::string&>(), references);
 			else if (k == "events")
-				edit = Bindings(v);
+				edit = Bindings(v, references);
 			if (auto* rect = Part(first, UI_RECTTRANSFORM, true))
 			{
 				auto key = k == "color" && type != UI_TEXT ? "background" : k;
@@ -361,12 +333,16 @@ namespace UIEditor
 		}
 		if (!ImGui::IsKeyPressed(ImGuiKey_F))
 			return;
+		Focus(focused, size, w, h, fit);
+	}
+	void SceneTool::Focus(const UI::Element* focused, const ImVec2& size, int w, int h, float fit)
+	{
 		zoom = 1;
 		pan = {};
 		if (!focused)
 			return;
 		const auto& box = focused->box;
-		const float fill = .65f * std::min(size.x / std::max(box.w, 1.f), size.y / std::max(box.h, 1.f));
+		const float fill = .65f * (std::min)(size.x / (std::max)(box.w, 1.f), size.y / (std::max)(box.h, 1.f));
 		zoom = std::clamp(fill / fit, .05f, 40.f);
 		pan = {(w * .5f - box.x - box.w * .5f) * fit * zoom, (h * .5f - box.y - box.h * .5f) * fit * zoom};
 	}
@@ -481,8 +457,8 @@ namespace UIEditor
 			const auto& box = drag == HANDLE_PIVOT ? item.box : area;
 			const auto point = view.ToCanvas(mouse);
 			const auto [fieldX, fieldY] = HandleFields(drag);
-			properties[fieldX] = std::clamp((point.x - box.x) / std::max(1.f, box.w), 0.f, 1.f);
-			properties[fieldY] = std::clamp(1 - (point.y - box.y) / std::max(1.f, box.h), 0.f, 1.f);
+			properties[fieldX] = std::clamp((point.x - box.x) / (std::max)(1.f, box.w), 0.f, 1.f);
+			properties[fieldY] = std::clamp(1 - (point.y - box.y) / (std::max)(1.f, box.h), 0.f, 1.f);
 		}
 		if (ImGui::IsKeyPressed(ImGuiKey_Escape))
 		{
@@ -495,6 +471,8 @@ namespace UIEditor
 	{
 		const auto low = view.ToScreen(item.box.x, item.box.y);
 		const auto high = view.ToScreen(item.box.x + item.box.w, item.box.y + item.box.h);
+		selectionMin = low;
+		selectionMax = high;
 		ImGui::GetWindowDrawList()->AddRect(low, high, IM_COL32(67, 192, 255, 255), 0.f, 2.f);
 		if (item.driven || locked)
 			return;
@@ -506,7 +484,7 @@ namespace UIEditor
 		if (drag != HANDLE_NONE && target == item.id && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1))
 			Drag(ui, item, area, view);
 	}
-	void SceneTool::Pick(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view)
+	GameObject* SceneTool::Hit(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view) const
 	{
 		const auto point = view.ToCanvas(ImGui::GetMousePos());
 		GameObject* hit = root;
@@ -518,13 +496,11 @@ namespace UIEditor
 				if (item.box.Contains(point.x, point.y) && item.clip.Contains(point.x, point.y) && !(scene.hidden && scene.hidden(item.node)))
 					hit = item.node;
 		}
-		scene.Select(hit, ImGui::GetIO().KeyCtrl);
-		auto* picked = ui.Lookup(hit->uuid);
-		if (picked && !picked->driven && !(scene.locked && scene.locked(hit)))
-			BeginDrag(HANDLE_BODY, *picked);
+		return hit;
 	}
 	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input)
 	{
+		selectionMin = selectionMax = {};
 		if (!active || !Graphics::Recording())
 			return false;
 		const auto origin = ImGui::GetCursorScreenPos();
@@ -533,6 +509,7 @@ namespace UIEditor
 		else ImGui::Dummy(size);
 		const bool hovered = input && ImGui::IsItemHovered();
 		auto* selected = scene.GetSelectedGO();
+		auto& reference = EditorProperties::Instance()->referencePick;
 		auto* root = UI::CanvasOf(selected);
 		auto* list = ImGui::GetWindowDrawList();
 		if (!root)
@@ -543,6 +520,8 @@ namespace UIEditor
 			root = scene.root;
 		if (!root)
 		{
+			reference.Point(nullptr, hovered);
+			reference.locate.clear();
 			const char* hint = "Create a Canvas in the Hierarchy";
 			list->AddText({origin.x + (size.x - ImGui::CalcTextSize(hint).x) * .5f, origin.y + size.y * .5f}, IM_COL32_WHITE, hint);
 			return true;
@@ -555,8 +534,13 @@ namespace UIEditor
 			ui.Frame(scene.root, w, h, camera);
 		DrawCanvases(ui, root, camera, w, h);
 		const auto* item = selected ? ui.Lookup(selected->uuid) : nullptr;
-		const float fit = .9f * std::min(size.x / w, size.y / h);
-		if (hovered)
+		const float fit = .9f * (std::min)(size.x / w, size.y / h);
+		if (!reference.locate.empty())
+		{
+			if (const auto* element = ui.Lookup(reference.locate)) Focus(element, size, w, h, fit);
+			reference.locate.clear();
+		}
+		else if (hovered)
 			MoveView(item, size, w, h, fit);
 		const float scale = fit * zoom;
 		const View view{{origin.x + (size.x - w * scale) * .5f + pan.x, origin.y + (size.y - h * scale) * .5f + pan.y}, scale};
@@ -564,6 +548,23 @@ namespace UIEditor
 		list->AddImage((ImTextureID)Graphics::UiTexture(texture.GetTexture()), view.origin, corner, {0, 1}, {1, 0});
 		list->AddRect(view.origin, corner, IM_COL32(144, 168, 200, 255));
 		const bool click = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+		const bool picking = reference.Active();
+		if (picking)
+		{
+			const bool overCanvas = hovered && ImRect(view.origin, corner).Contains(ImGui::GetMousePos());
+			reference.Point(overCanvas ? Hit(ui, scene, root, view) : nullptr, hovered);
+		}
+		const auto id = reference.Highlight();
+		if (!id.empty())
+		{
+			if (const auto* element = ui.Lookup(id))
+			{
+				const auto& box = element->box;
+				list->AddRect(view.ToScreen(box.x, box.y), view.ToScreen(box.x + box.w, box.y + box.h),
+					IM_COL32(255, 164, 64, 255), 0.f, 2.f);
+			}
+		}
+		if (picking) return true;
 		if (item && Part(selected, UI_RECTTRANSFORM))
 		{
 			const auto* parent = ui.Lookup(selected->parent->uuid);
@@ -571,7 +572,13 @@ namespace UIEditor
 			EditSelected(ui, *item, area, view, scene.locked && scene.locked(selected), click);
 		}
 		if (click && drag == HANDLE_NONE)
-			Pick(ui, scene, root, view);
+		{
+			auto* hit = Hit(ui, scene, root, view);
+			scene.Select(hit, ImGui::GetIO().KeyCtrl);
+			auto* picked = ui.Lookup(hit->uuid);
+			if (picked && !picked->driven && !(scene.locked && scene.locked(hit)))
+				BeginDrag(HANDLE_BODY, *picked);
+		}
 		return true;
 	}
 } // namespace UIEditor

@@ -400,6 +400,11 @@ bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* 
 
 void EditorHierarchy::Focus()
 {
+	FocusObjects(Selection(true));
+}
+
+void EditorHierarchy::FocusObjects(const std::vector<GameObject*>& objects)
+{
 	AABB bounds;
 	bounds.SetNegativeInfinity();
 	auto visit = [&](auto& self, GameObject* object) -> void
@@ -414,7 +419,7 @@ void EditorHierarchy::Focus()
 			self(self, child);
 		}
 	};
-	for (auto* object : Selection(true))
+	for (auto* object : objects)
 	{
 		visit(visit, object);
 	}

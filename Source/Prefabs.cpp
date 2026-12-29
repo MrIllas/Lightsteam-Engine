@@ -340,6 +340,16 @@ namespace Prefabs
 
 	void RemapLink(Json& row, const Ids& ids)
 	{
+		if (row.contains("Editor") && row.at("Editor").contains("componentNames"))
+		{
+			auto& names = row.at("Editor").at("componentNames");
+			Json remapped = Json::object();
+			for (const auto& [id, name] : names.items())
+			{
+				if (ids.contains(id)) remapped[ids.at(id)] = name;
+			}
+			names = std::move(remapped);
+		}
 		if (!row.contains("Prefab")) return;
 		auto root = row.at("UUID").get<std::string>();
 		if (ids.contains(root)) root = ids.at(root);

@@ -36,6 +36,7 @@ public:
 	static std::vector<GameObject*> Selection(bool rootsOnly = false);
 	static bool Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before);
 	static void Focus();
+	static void FocusObjects(const std::vector<GameObject*>& objects);
 
 	std::vector<int> savedColors;
 	Keys hidden, locked, collapsed;

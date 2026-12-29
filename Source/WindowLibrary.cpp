@@ -142,6 +142,14 @@ void WindowLibrary::ResetSlide()
 	drawer = {.height = drawer.height};
 }
 
+float WindowLibrary::DrawerHeight(float viewportHeight) const
+{
+	const float header = HeaderHeight();
+	const float maximum = std::max(header, viewportHeight - header);
+	const float minimum = std::min(maximum, header + 5.f * ImGui::GetFrameHeightWithSpacing());
+	return std::clamp(std::round(viewportHeight * drawer.height), minimum, maximum);
+}
+
 void WindowLibrary::DrawDrawer()
 {
 	const auto& viewport = *ImGui::GetMainViewport();
@@ -152,12 +160,9 @@ void WindowLibrary::DrawDrawer()
 	}
 	HandleDrawerInput(viewport);
 	if (!enabled && drawer.visible == 0) return;
-	const float header = HeaderHeight();
-	const float maximum = std::max(header, viewport.Size.y - header);
-	const float minimum = std::min(maximum, header + 5.f * ImGui::GetFrameHeightWithSpacing());
-	const float height = std::clamp(std::round(viewport.Size.y * drawer.height), minimum, maximum);
+	const float height = DrawerHeight(viewport.Size.y);
 	float target = enabled ? 1.f : 0.f;
-	if (enabled && drawer.placementSource) target = header / height;
+	if (enabled && drawer.placementSource) target = HeaderHeight() / height;
 	const bool opening = enabled && drawer.target == 0;
 	const float visible = Slide(target) * height;
 	if (visible <= 0) return;

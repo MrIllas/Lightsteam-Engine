@@ -28,6 +28,7 @@ public:
 	void Start() override;
 	void Deactivate();
 	bool Manipulating() const;
+	ImRect SelectionBounds(const std::vector<GameObject*>& objects) const;
 	ImVec2 gameResolution{960, 540};
 
 private:

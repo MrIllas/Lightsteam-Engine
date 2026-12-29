@@ -1,13 +1,119 @@
 #include "SceneSelection.h"
+#include "Camera.h"
+#include "ComponentMeshRenderer.h"
+#include "ComponentTransform.h"
 #include "GameObject.h"
+#include "Gizmos/Gizmos.h"
+#include "MeshQueries.h"
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "SceneGizmos.h"
+#include "ScriptRuntime.h"
 #include "VisualPick.h"
 #include "Graphics.h"
 #include <algorithm>
+#include <climits>
 #include <unordered_set>
 #include <utility>
+
+namespace
+{
+	constexpr ImU32 referenceColor = IM_COL32(255, 164, 64, 255);
+
+	GameObject* ReferenceTarget(GameObject* root, GameObject* icon, const Inspector::ReferencePick& pick)
+	{
+		const auto& view = Gizmos::Detail::view;
+		const auto mouse = ImGui::GetMousePos();
+		const auto& hierarchy = EditorProperties::Instance()->hierarchy;
+		auto* list = ImGui::GetWindowDrawList();
+		// Spatial waypoints without geometry must also be pickable.
+		float nearest = 9.f * 9.f;
+		GameObject* point = nullptr;
+		auto visit = [&](auto& self, GameObject* object) -> void
+		{
+			if (hierarchy.Hidden(object)) return;
+			auto* pose = object->GetComponent<ComponentTransform>(TRANSFORM);
+			float2 p;
+			if (pose && !object->GetComponent(MESH_RENDERER) && pick.Compatible(*object) &&
+				Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), p))
+			{
+				list->AddCircleFilled({p.x, p.y}, 4.f, IM_COL32(18, 19, 20, 230));
+				list->AddCircle({p.x, p.y}, 4.f, referenceColor, 12, 1.5f);
+				const float d = (p.x - mouse.x) * (p.x - mouse.x) + (p.y - mouse.y) * (p.y - mouse.y);
+				if (d < nearest)
+				{
+					nearest = d;
+					point = object;
+				}
+			}
+			for (auto* child : object->children) self(self, child);
+		};
+		visit(visit, root);
+		if (icon) return icon;
+		if (point) return point;
+
+		// Use the same triangle query as Scene placement. Hover and click refer to
+		// the same frame and never queue a readback that could change the selection.
+		const auto ray = view.camera->ScreenPointToRay({2.f * (mouse.x - view.origin.x) / view.size.x - 1.f,
+			1.f - 2.f * (mouse.y - view.origin.y) / view.size.y});
+		const auto direction = (ray.b - ray.a).Normalized();
+		const Scripts::RayQuery query{{ray.a.x, ray.a.y, ray.a.z}, {direction.x, direction.y, direction.z}, ray.Length(),
+			-1, 0, 2, hierarchy.hidden.empty() ? 1 : INT_MAX};
+		const Scripts::RayResult* hits = nullptr;
+		MeshQueries::Invalidate();
+		const int count = MeshQueries::Cast(root, query, &hits);
+		for (int i = 0; i < count; ++i)
+		{
+			auto* node = Scripts::Find(root, hits[i].owner);
+			if (node && !hierarchy.Hidden(node)) return node;
+		}
+		return nullptr;
+	}
+}
+
+ImRect SceneSelection::MeshBounds(GameObject& object)
+{
+	ImRect bounds(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+	auto* mesh = object.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+	float4x4 world;
+	AABB box;
+	if (!mesh || !mesh->Bounds(world, box)) return bounds;
+	for (int i = 0; i < 8; ++i)
+	{
+		float2 pixel;
+		if (Gizmos::Detail::Project(box.CornerPoint(i), pixel)) bounds.Add(ImVec2(pixel.x, pixel.y));
+	}
+	return bounds;
+}
+
+void SceneSelection::References(GameObject* icon, bool hovered)
+{
+	auto& pick = EditorProperties::Instance()->referencePick;
+	auto* root = SceneProperties::Instance()->root;
+	if (pick.Active())
+	{
+		auto* node = root && hovered ? ReferenceTarget(root, icon, pick) : nullptr;
+		pick.Point(node, hovered);
+	}
+	const auto id = pick.Highlight();
+	if (!root || id.empty()) return;
+	auto* node = Scripts::Find(root, id);
+	if (!node || EditorProperties::Instance()->hierarchy.Hidden(node)) return;
+	auto* list = ImGui::GetWindowDrawList();
+	auto bounds = MeshBounds(*node);
+	if (!bounds.IsInverted())
+	{
+		bounds.Expand(3.f);
+		list->AddRect(bounds.Min, bounds.Max, referenceColor, 3.f, 2.f);
+		return;
+	}
+	auto* pose = node->GetComponent<ComponentTransform>(TRANSFORM);
+	float2 pixel;
+	if (pose && Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), pixel))
+	{
+		list->AddCircle({pixel.x, pixel.y}, 12.f, referenceColor, 24, 2.f);
+	}
+}
 
 bool SceneSelection::Pressed() const
 {

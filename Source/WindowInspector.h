@@ -5,7 +5,13 @@
 #include <vector>
 
 class GameObject;
+class PanelMaximizer;
 class WindowLibrary;
+class WindowScene;
+namespace pugi
+{
+	class xml_node;
+}
 namespace Inspector
 {
 	struct Panel;
@@ -26,7 +32,12 @@ public:
 	void Start() override;
 
 	void Update() override;
+	void DrawWorkspace(const WindowScene* sceneView, PanelMaximizer* maximizer);
 	void DrawOptions() override;
+	void SetAdaptive(bool value);
+	void LoadSettings(const pugi::xml_node& settings);
+	void SaveSettings(pugi::xml_node settings) const;
+	void Open();
 
 	bool showDebug = false;
 	float column = .36f;
@@ -45,6 +56,9 @@ private:
 	std::string mesh, document, target;
 	bool frozen = false, showingAssets = false, wasPlaying = false;
 	uint64_t sceneRevision = 0, assetRevision = 0;
+	bool adaptive = true, waitingForSelection = false, resetPlacement = true, explicitOpen = false;
+	ImRect manual, preferred, applied;
+	bool Place(const WindowScene* sceneView, const std::vector<GameObject*>& objects, bool maximized);
 	void DrawAssets();
 	void PinSelection(const std::vector<GameObject*>& objects);
 };

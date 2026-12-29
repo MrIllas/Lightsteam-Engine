@@ -1,4 +1,5 @@
 #include "InspectorGrid.h"
+#include "InspectorComponents.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <algorithm>
@@ -9,7 +10,16 @@ namespace Inspector
 {
 	bool Match(const std::string& text, const std::string& filter)
 	{
-		return filter.empty() || ImStristr(text.c_str(), nullptr, filter.c_str(), nullptr);
+		const char* term = filter.c_str();
+		while (*term)
+		{
+			while (std::isspace(static_cast<unsigned char>(*term))) ++term;
+			const char* end = term;
+			while (*end && !std::isspace(static_cast<unsigned char>(*end))) ++end;
+			if (term != end && !ImStristr(text.c_str(), nullptr, term, end)) return false;
+			term = end;
+		}
+		return true;
 	}
 
 	std::string Label(const std::string& key)
@@ -33,26 +43,37 @@ namespace Inspector
 		return changed;
 	}
 
-	Row::Row(const std::string& name, float& column, bool overridden, bool numeric)
+	Row::Row(const std::string& name, float& column, bool overridden, bool numeric, bool stacked, bool link)
 	{
 		ImGui::PushID(name.c_str());
 		const float width = ImGui::GetContentRegionAvail().x;
-		float x = (std::max)(16.f, width * std::clamp(column, .22f, .68f));
+		stacked |= width < ImGui::GetFontSize() * 10;
+		const float x = stacked ? width : (std::max)(16.f, width * std::clamp(column, .22f, .68f));
 		const float height = ImGui::GetFrameHeight();
 		auto p = ImGui::GetCursorScreenPos();
+		left = p.x;
+		right = p.x + width;
 		auto* draw = ImGui::GetWindowDrawList();
-		ImGui::InvisibleButton("##Label", {(std::max)(1.f, x - 4), height});
+		const bool pressed = ImGui::InvisibleButton("##Label", {(std::max)(1.f, x - 4), height});
+		clicked = link && pressed && !ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left);
 		auto hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 		context = hovered && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
 		if (numeric && (hovered || ImGui::IsItemActive())) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+		if (link && hovered && !ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 		if (numeric && ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) drag = ImGui::GetIO().MouseDelta.x;
 		if (overridden) draw->AddRectFilled(p, {p.x + 3, p.y + height}, ImGui::GetColorU32(ImGuiCol_PlotHistogram));
 		const auto size = ImGui::CalcTextSize(name.c_str());
-		if (hovered && size.x > x - 12) ImGui::SetTooltip("%s", name.c_str());
+		if (hovered && link) ImGui::SetTooltip("Open %s", name.c_str());
+		else if (hovered && size.x > x - 12) ImGui::SetTooltip("%s", name.c_str());
 		draw->PushClipRect(p, {p.x + x - 4, p.y + height}, true);
-		draw->AddText({p.x + 7, p.y + (height - size.y) * .5f}, ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+		draw->AddText({p.x + 7, p.y + (height - size.y) * .5f}, ImGui::GetColorU32(link && hovered ? ImGuiCol_TextLink : ImGuiCol_Text), name.c_str());
 		draw->PopClipRect();
 		draw->AddLine({p.x, p.y + height}, {p.x + width, p.y + height}, ImGui::GetColorU32(ImGuiCol_Border, .55f));
+		if (stacked)
+		{
+			ImGui::PushItemWidth(-FLT_MIN);
+			return;
+		}
 		ImGui::SameLine(0, 0);
 		ImGui::InvisibleButton("##Divider", {7, height});
 		const bool resize = ImGui::IsItemActive() || ImGui::IsItemHovered();
@@ -63,13 +84,25 @@ namespace Inspector
 		ImGui::SameLine(0, 1);
 		ImGui::PushItemWidth(-FLT_MIN);
 	}
+
+	void Row::Navigate(Objects& view, const Section& part, const std::string& key)
+	{
+		if (clicked) view.VisitField(part, key);
+		const float strength = view.Highlight(part, key);
+		if (strength <= 0) return;
+		const auto y = ImGui::GetItemRectMin().y;
+		const ImVec4 color(1.f, .48f, .16f, .42f * strength);
+		ImGui::GetWindowDrawList()->AddRectFilled({left, y}, {right, y + ImGui::GetFrameHeight()}, ImGui::GetColorU32(color));
+	}
+
 	Row::~Row()
 	{
 		ImGui::PopItemWidth();
 		ImGui::PopID();
 	}
 
-	bool Number(const std::vector<Json*>& cells, float delta, double lo, double hi, double step, const std::string& unit, bool integer)
+	bool Number(const std::vector<Json*>& cells, float delta, double lo, double hi, double step,
+				const std::string& unit, bool integer, bool slider)
 	{
 		auto& first = *cells.front();
 		bool mixed = std::ranges::any_of(cells, [&](auto* other) { return *other != first; });
@@ -81,8 +114,16 @@ namespace Inspector
 		io.ConfigDragClickToInputText = true;
 		ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
 		const bool typing = ImGui::TempInputIsActive(ImGui::GetID("##Value"));
-		bool changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &next, float(step), &lo, &hi, fmt.c_str(),
-										 ImGuiSliderFlags_AlwaysClamp);
+		bool changed = false;
+		if (slider)
+		{
+			changed = ImGui::SliderScalar("##Value", ImGuiDataType_Double, &next, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
+		}
+		else
+		{
+			changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &next, float(step), &lo, &hi, fmt.c_str(),
+				ImGuiSliderFlags_AlwaysClamp);
+		}
 		ImGui::PopItemFlag();
 		io.ConfigDragClickToInputText = click;
 		if (!changed && delta == 0) return false;
@@ -96,7 +137,8 @@ namespace Inspector
 		return true;
 	}
 
-	bool Vector(const std::vector<Json*>& values, const std::vector<std::string>& axes, float delta, bool integer, double minimum)
+	bool Vector(const std::vector<Json*>& values, const std::vector<std::string>& axes, float delta, bool integer,
+				double minimum, double maximum, double step)
 	{
 		bool changed = false;
 		const float width = (ImGui::GetContentRegionAvail().x + 2) / axes.size() - 2;
@@ -123,10 +165,21 @@ namespace Inspector
 			std::vector<Json*> cells;
 			for (auto* item : values)
 				cells.push_back(item->is_array() ? &item->at(i) : &item->at(axes[i]));
-			changed |= Number(cells, d, minimum, integer ? 2147483647. : 1.e30, integer ? 1 : .02, {}, integer);
+			changed |= Number(cells, d, minimum, integer ? 2147483647. : maximum, integer ? 1 : step, {}, integer);
 			ImGui::PopID();
 		}
 		return changed;
+	}
+
+	CollectionLengths::CollectionLengths(const std::vector<Json*>& cells)
+	{
+		if (cells.empty()) return;
+		common = cells.front()->size();
+		for (const auto* cell : cells)
+		{
+			different |= cell->size() != common;
+			common = (std::min)(common, cell->size());
+		}
 	}
 
 	void Merge(Json& target, const Json& before, const Json& after)

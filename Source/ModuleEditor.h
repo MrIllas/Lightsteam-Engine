@@ -4,6 +4,7 @@
 #include "Module.h"
 #include "EditorTheme.h"
 #include "EditorHierarchy.h"
+#include "InspectorReference.h"
 #include "LibraryImport.h"
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
@@ -50,6 +51,7 @@ struct EditorProperties
 public:
 	COLORMODE colorMode = EditorTheme::Default;
 	EditorHierarchy hierarchy;
+	Inspector::ReferencePick referencePick;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
 	std::function<void()> openLighting;
 

@@ -143,10 +143,10 @@ void EditorWorkspace::Place(const Window& panel)
 		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
 		pivot.y = 0;
 	}
-	else if (panel.name == "Inspector" || panel.name == "Ember Chat")
+	else if (panel.name == "Ember Chat")
 	{
 		size = ImMin(limit, {sideWidth, ImMin(780.f, room.y * .78f)});
-		pivot.x = panel.name == "Inspector" ? 0.f : 1.f;
+		pivot.x = 1.f;
 	}
 	else if (panel.name == "Vault")
 	{

@@ -19,6 +19,7 @@
 #include "CameraAsset.h"
 #include "Renderer.h"
 #include "GameObject.h"
+#include "ComponentTransform.h"
 
 #include "MathGeoLib/include/Math/float2.h"
 #include "ImGui/imgui_internal.h"
@@ -76,8 +77,35 @@ bool WindowScene::Manipulating() const
 	return transform.Dragging() || uiTool.Dragging() || selection.Pressed();
 }
 
+ImRect WindowScene::SelectionBounds(const std::vector<GameObject*>& objects) const
+{
+	ImRect result(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+	if (objects.empty()) return result;
+	if (GameTime::IsStopped() && uiTool.Active())
+	{
+		if (uiTool.selectionMax.x > uiTool.selectionMin.x) result = ImRect(uiTool.selectionMin, uiTool.selectionMax);
+		return result;
+	}
+
+	// Use the same projection as the gizmos drawn in this frame, including orthographic cameras.
+	for (auto* object : objects)
+	{
+		float2 point;
+		auto* pose = object->GetComponent<ComponentTransform>(TRANSFORM);
+		if (pose && Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), point))
+		{
+			const float radius = 6 * ImGui::GetFontSize();
+			result.Add(ImRect(point.x - radius, point.y - radius, point.x + radius, point.y + radius));
+		}
+		const auto bounds = SceneSelection::MeshBounds(*object);
+		if (!bounds.IsInverted()) result.Add(bounds);
+	}
+	return result;
+}
+
 void WindowScene::Deactivate()
 {
+	editorInstance->referencePick.Cancel();
 	display.picking.Cancel();
 	selection = {};
 	navigation = {};
@@ -105,6 +133,8 @@ void WindowScene::RenderSpace()
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 	if (size.x < 1 || size.y < 1) return;
 	const bool input = !app.editor || !app.editor->SceneInputBlocked();
+	auto& reference = editorInstance->referencePick;
+	const bool picking = reference.Active();
 	auto& camera = camInstance->editorCamera;
 	const auto start = ImGui::GetCursorScreenPos();
 	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
@@ -113,11 +143,16 @@ void WindowScene::RenderSpace()
 	ImGui::SetCursorScreenPos(start);
 	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools))
 	{
-		if (input && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+		if (!picking && input && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
 			sceneInstance->GetSelectedGO()) app.editor->ShowInspector();
 		return;
 	}
-	if (input) selection.Poll(display.picking, app.scene->generation);
+	if (!reference.locate.empty())
+	{
+		if (auto* object = Scripts::Find(sceneInstance->root, reference.locate)) EditorHierarchy::FocusObjects({object});
+		reference.locate.clear();
+	}
+	if (input && !picking) selection.Poll(display.picking, app.scene->generation);
 	else
 	{
 		display.picking.Cancel();
@@ -152,7 +187,7 @@ void WindowScene::RenderSpace()
 	channels.SetCurrentChannel(list, 0);
 	hovered = hovered && !overWidget;
 	if (input && GameTime::IsStopped() && !overTools && !overWidget && !overPreview) DropTarget();
-	if (hovered && !transform.Dragging() && !selection.Pressed())
+	if (hovered && !picking && !transform.Dragging() && !selection.Pressed())
 	{
 		Controls();
 		const float previousSpeed = settings.flySpeed;
@@ -162,13 +197,15 @@ void WindowScene::RenderSpace()
 	}
 
 	const bool inspect = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
-	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || inspect);
+	Gizmos::Begin(camera, {origin.x, origin.y}, {size.x, size.y}, hovered && !selection.Pressed(), false, !input || inspect || picking);
 	Gizmos::Detail::view.snaps = settings.Snapping();
 	auto* icon = gizmos.Draw(app, settings);
-	transform.Draw(settings, app.scene->generation);
+	if (!picking) transform.Draw(settings, app.scene->generation);
+	SceneSelection::References(icon, hovered);
 	UpdateDragPause();
 	Gizmos::End();
 	channels.Merge(list);
+	if (picking) return;
 
 	const bool context = ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right);
 	selection.Draw(display.picking, gizmos, icon, origin, windowSize,

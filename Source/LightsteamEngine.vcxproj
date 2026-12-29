@@ -177,6 +177,8 @@
     <ClCompile Include="InspectorGrid.cpp" />
     <ClInclude Include="InspectorComponents.h" />
     <ClCompile Include="InspectorComponents.cpp" />
+    <ClCompile Include="InspectorDirectory.cpp" />
+    <ClCompile Include="InspectorSearch.cpp" />
     <ClCompile Include="InspectorFields.cpp" />
     <ClCompile Include="AssetPreview.cpp" />
     <ClCompile Include="InspectorAssets.cpp" />

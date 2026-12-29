@@ -118,97 +118,107 @@ namespace Inspector
 				key == "inkColor" || key == "colorLevels" || key == "palette" || key == "dither";
 		}
 
-		bool EditVolumes(Json& value, bool mixed)
+		bool EditVolumes(const std::vector<Json*>& cells, bool mixed)
 		{
-			std::string title = mixed ? "Mixed" : std::to_string(value.size()) + " volumes";
+			const auto [count, different] = CollectionLengths(cells);
+			std::string title = mixed ? "Mixed" : std::to_string(count) + " volumes";
 			if (!ImGui::BeginCombo("##Volumes", title.c_str(), ImGuiComboFlags_HeightLarge)) return false;
 			bool changed = false;
 			ImGui::TextWrapped("World-space spheres. Blend Distance fades the grade outside the radius.");
-			for (size_t i = 0; i < value.size(); ++i)
+			if (different) ImGui::TextWrapped("Lengths differ. Only shared indices are editable.");
+			for (size_t i = 0; i < count; ++i)
 			{
 				ImGui::PushID(int(i));
 				bool remove = false;
 				if (ImGui::TreeNode("##Volume", "Volume %d", int(i + 1)))
 				{
-					auto& volume = value.at(i);
-					auto center = volume.value("center", std::array<float, 3>{});
-					if (ImGui::DragFloat3("Center", center.data(), .1f))
+					float split = .38f;
+					const GradingVolume defaults;
+					std::vector<Json> values(cells.size());
+					std::vector<Json*> members;
+					for (auto& value : values) members.push_back(&value);
+					auto edit = [&](const char* key, const Json& initial, double low, double high)
 					{
-						volume["center"] = center;
+						for (size_t j = 0; j < cells.size(); ++j) values[j] = cells[j]->at(i).value(key, initial);
+						Row row(Label(key), split, false, true, initial.is_array());
+						const bool edited = initial.is_array() ? Vector(members, {"X", "Y", "Z"}, row.drag, false, low, high, .1)
+							: Number(members, row.drag, low, high, .01);
+						if (!edited) return;
+						for (size_t j = 0; j < cells.size(); ++j) cells[j]->at(i)[key] = values[j];
 						changed = true;
-					}
-					auto edit = [&](const char* key, float initial, float low, float high)
-					{
-						float field = volume.value(key, initial);
-						if (ImGui::DragFloat(Label(key).c_str(), &field, .01f, low, high, "%.2f", ImGuiSliderFlags_AlwaysClamp))
-						{
-							volume[key] = field;
-							changed = true;
-						}
 					};
-					edit("radius", 5, 0, 1e6f);
-					edit("blendDistance", 2, 0, 1e6f);
-					edit("weight", 1, 0, 1);
-					edit("exposure", 0, -16, 16);
-					edit("temperature", 0, -1, 1);
-					edit("tint", 0, -1, 1);
-					edit("contrast", 1, 0, 2);
-					edit("saturation", 1, 0, 2);
-					edit("localExposure", 0, 0, 1);
+					edit("center", defaults.center, -1e8, 1e8);
+					edit("radius", defaults.radius, 0, 1e6);
+					edit("blendDistance", defaults.blendDistance, 0, 1e6);
+					edit("weight", defaults.weight, 0, 1);
+					edit("exposure", defaults.exposure, -16, 16);
+					edit("temperature", defaults.temperature, -1, 1);
+					edit("tint", defaults.tint, -1, 1);
+					edit("contrast", defaults.contrast, 0, 2);
+					edit("saturation", defaults.saturation, 0, 2);
+					edit("localExposure", defaults.localExposure, 0, 1);
+					ImGui::BeginDisabled(different);
 					remove = ImGui::Button("Remove volume");
+					ImGui::EndDisabled();
 					ImGui::TreePop();
 				}
 				ImGui::PopID();
 				if (remove)
 				{
-					value.erase(i);
+					for (auto* cell : cells) cell->erase(i);
 					changed = true;
 					break;
 				}
 			}
-			if (value.size() < 64 && ImGui::Button("Add volume"))
+			if (!different && count < 64 && ImGui::Button("Add volume"))
 			{
-				value.push_back(Json::object());
+				for (auto* cell : cells) cell->push_back(Json::object());
 				changed = true;
 			}
 			ImGui::EndCombo();
 			return changed;
 		}
 
-		bool EditPalette(Json& value, bool mixed)
+		bool EditPalette(const std::vector<Json*>& cells, bool mixed)
 		{
+			const auto [count, different] = CollectionLengths(cells);
+			const auto& value = *cells.front();
 			std::string label = "None";
 			if (!value.empty()) label = std::to_string(value.size()) + (value.size() == 1 ? " color" : " colors");
 			if (mixed) label = "Mixed palettes";
 			if (!ImGui::BeginCombo("##Palette", label.c_str(), ImGuiComboFlags_HeightLarge)) return false;
 			bool changed = false;
-			if (mixed) ImGui::TextWrapped("Editing replaces the full palette on each selected camera.");
-			for (size_t i = 0; i < value.size(); ++i)
+			if (different) ImGui::TextWrapped("Lengths differ. Only shared indices are editable.");
+			for (size_t i = 0; i < count; ++i)
 			{
 				ImGui::PushID(int(i));
 				auto color = value.at(i).get<std::array<float, 3>>();
 				ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
 				if (ImGui::ColorEdit3("##Color", color.data(), ImGuiColorEditFlags_Float))
 				{
-					value[i] = color;
+					const auto before = value.at(i);
+					for (auto* cell : cells) Merge(cell->at(i), before, color);
 					changed = true;
 				}
 				ImGui::SameLine();
+				ImGui::BeginDisabled(different);
 				bool remove = ImGui::Button("-", ImVec2(ImGui::GetFrameHeight(), 0));
+				ImGui::EndDisabled();
 				ImGui::SetItemTooltip("Remove this color");
 				ImGui::PopID();
 				if (remove)
 				{
-					value.erase(i);
+					for (auto* cell : cells) cell->erase(i);
 					changed = true;
 					break;
 				}
 			}
+			ImGui::BeginDisabled(different);
 			if (value.empty())
 			{
 				if (ImGui::Button("Start with black and white"))
 				{
-					value = Json::array({{0.f, 0.f, 0.f}, {1.f, 1.f, 1.f}});
+					for (auto* cell : cells) *cell = Json::array({{0.f, 0.f, 0.f}, {1.f, 1.f, 1.f}});
 					changed = true;
 				}
 			}
@@ -216,15 +226,16 @@ namespace Inspector
 			{
 				if (value.size() < 16 && ImGui::Button("Add color"))
 				{
-					value.push_back(Json::array({.5f, .5f, .5f}));
+					for (auto* cell : cells) cell->push_back(Json::array({.5f, .5f, .5f}));
 					changed = true;
 				}
 				if (ImGui::Button("Clear palette"))
 				{
-					value.clear();
+					for (auto* cell : cells) cell->clear();
 					changed = true;
 				}
 			}
+			ImGui::EndDisabled();
 			ImGui::EndCombo();
 			return changed;
 		}
@@ -279,17 +290,56 @@ namespace Inspector
 		return FieldScope::Shared;
 	}
 
+	std::string FieldGroup(CO_TYPE type, const std::string& key)
+	{
+		if (GraphicsField(type, key) == FieldScope::Pipeline) return GraphicsPipelineName(ProjectGraphicsPipeline());
+		if (type == LIGHT)
+		{
+			if (key.starts_with("shadow")) return "Shadows";
+			if (key == "range" || key == "width" || key == "height" || key.ends_with("Angle")) return "Shape";
+			return "Light";
+		}
+		if (type == CAMERA)
+		{
+			if (key == "projection" || key == "fov" || key == "orthographicSize" || key == "near" || key == "far" ||
+				key == "aspectMode" || key == "customAspect") return "Projection";
+			if (key == "clearFlags" || key == "background" || key == "skybox") return "Environment";
+			if (key == "renderMode" || key == "depth" || key == "cullingMask" || key == "frustumCulling" ||
+				key == "targetTexture" || key == "postMaterial") return "Rendering";
+			if (key == "viewport") return "Viewport Rect";
+			return "Shading and effects";
+		}
+		if (type == MESH_RENDERER)
+		{
+			if (key == "Mesh Uuid" || key == "Material Uuid") return "Geometry";
+			if (key == "castShadows" || key == "receiveShadows") return "Shadows";
+			if (key.starts_with("Normals")) return "Debug";
+			return "Rendering";
+		}
+		if (type == PARTICLE_EMITTER)
+		{
+			if (key == "material" || key == "renderMode" || key.starts_with("sorting") || key == "softDistance") return "Rendering";
+			if (key == "gravity" || key == "velocity") return "Motion";
+			if (key == "color") return "Appearance";
+			return "Emission";
+		}
+		return {};
+	}
+
 	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter)
 	{
-		auto scope = GraphicsField(type, key);
-		if (scope == FieldScope::Hidden) return false;
-		if (scope == FieldScope::Pipeline && Match(GraphicsPipelineName(ProjectGraphicsPipeline()), filter)) return true;
-		if (type == CAMERA || type == MESH_RENDERER) return Match(Title(key), filter) || Match(key, filter);
-		return Match(Label(key), filter);
+		if (GraphicsField(type, key) == FieldScope::Hidden) return false;
+		return Match(Title(key) + " " + key + " " + FieldGroup(type, key), filter);
 	}
 
 	bool Objects::Control(const std::string& key, const Json& shape, const std::vector<Json*>& cells, float delta)
 	{
+		if (shape.is_object() && shape.value("kind", "") == "collection")
+		{
+			if (snapshot.is_null() && Authoring::Project::IsReferenceField(shape))
+				snapshot = Scripts::Snapshot(SceneProperties::Instance()->root);
+			return Collection(shape.at("element"), cells);
+		}
 		Json before = *cells.front(), value = before;
 		const bool mixed = std::ranges::any_of(cells, [&](auto* v) { return *v != before; });
 		bool changed = false;
@@ -301,7 +351,7 @@ namespace Inspector
 			changed = Toggle("##Value", on, mixed);
 			value = on;
 		}
-		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "connected" ||
+		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "material" || key == "connected" ||
 			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset" || key == "gradingLut"))
 			changed = Reference(panel.references, key, value, mixed);
 		else if (!script && key == "constraints")
@@ -367,6 +417,12 @@ namespace Inspector
 			if (key == "polyxReveal") choices = "Off\0Target\0Blocker\0";
 			int index = mixed ? -1 : value.get<int>();
 			changed = ImGui::Combo("##Choice", &index, choices);
+			if (changed) value = index;
+		}
+		else if (!script && key == "particleMode")
+		{
+			int index = mixed ? -1 : value.get<int>();
+			changed = ImGui::Combo("##Choice", &index, "Solid\0Alpha billboard\0Additive billboard\0");
 			if (changed) value = index;
 		}
 		else if (!script && (key == "projection" || key == "aspectMode" || key == "clearFlags" || key == "renderMode"))
@@ -438,33 +494,29 @@ namespace Inspector
 			}
 			value = int(bits);
 		}
-		else if (!script && (key == "background" || key == "viewport"))
+		else if (!script && key == "viewport")
+		{
+			return Vector(cells, {"X", "Y", "W", "H"}, delta, false, 0, 1, .005);
+		}
+		else if (!script && (key == "background" || (key == "color" && value.size() == 4)))
 		{
 			float v[4] = {value.at(0), value.at(1), value.at(2), value.at(3)};
-			if (key == "background") changed = ImGui::ColorEdit4("##Color", v);
-			else changed = ImGui::DragFloat4("##Rect", v, .005f, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+			changed = ImGui::ColorEdit4("##Color", v);
 			for (int i = 0; i < 4; ++i) value[i] = v[i];
 		}
 		else if (!script && key == "gradingVolumes")
 		{
-			if (!EditVolumes(value, mixed)) return false;
-			for (auto* target : cells) *target = value;
-			return true;
+			return EditVolumes(cells, mixed);
 		}
 		else if (!script && (key == "lift" || key == "gamma" || key == "gain"))
 		{
-			auto rgb = value.get<std::array<float, 3>>();
 			float low = key == "lift" ? -1.f : (key == "gamma" ? .1f : 0.f);
 			float high = key == "lift" ? 1.f : 4.f;
-			if (!ImGui::DragFloat3("##RGB", rgb.data(), .005f, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp)) return false;
-			for (auto* target : cells) *target = rgb;
-			return true;
+			return Vector(cells, {"R", "G", "B"}, delta, false, low, high, .005);
 		}
 		else if (!script && key == "palette")
 		{
-			if (!EditPalette(value, mixed)) return false;
-			for (auto* target : cells) *target = value;
-			return true;
+			return EditPalette(cells, mixed);
 		}
 		else if (!script && (key == "color" || key == "inkColor" || key == "fogColor"))
 		{
@@ -482,7 +534,7 @@ namespace Inspector
 			if (key == "size") minimum = .0001;
 			return Vector(cells, axes, delta, integer, minimum);
 		}
-		else if (value.is_number() && (!script || (!shape.value("range", false) && shape.value("name", "") != "Int64" &&
+		else if (value.is_number() && (!script || (shape.value("name", "") != "Int64" &&
 												   shape.value("name", "") != "UInt64")))
 		{
 			double lo = -1e30, hi = 1e30;
@@ -496,6 +548,12 @@ namespace Inspector
 			{
 				lo = 0;
 				hi = 1e9;
+				if (key == "count") return Number(cells, delta, 1, 4096, 1, "", true);
+				if (key == "lifetime") return Number(cells, delta, .01, 600, .01, " s");
+				if (key == "size") return Number(cells, delta, .001, 100, .001, " m");
+				if (key == "spread") return Number(cells, delta, 0, 100, .01);
+				if (key == "gravity") return Number(cells, delta, -1.e9, 1.e9, .01);
+				if (key == "softDistance") return Number(cells, delta, 0, 10, .01, " m");
 				if (key == "depth") lo = -1e9;
 				if (key == "sortingLayer" || key == "sortingOrder")
 					return Number(cells, delta, -32768, 32767, 1, "", true);
@@ -579,11 +637,11 @@ namespace Inspector
 				lo = (std::max)(lo, -2147483648.);
 				hi = (std::min)(hi, 4294967295.);
 			}
-			return Number(cells, delta, lo, hi, integral ? 1 : .02, unit, integral);
+			return Number(cells, delta, lo, hi, integral ? 1 : .02, unit, integral, script && shape.value("range", false));
 		}
 		else if (script)
 		{
-			if (snapshot.is_null() && (kind == "object" || kind == "component" || kind == "script" || kind == "collection"))
+			if (snapshot.is_null() && (kind == "object" || kind == "component" || kind == "script"))
 				snapshot = Scripts::Snapshot(SceneProperties::Instance()->root);
 			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
 			try
@@ -628,6 +686,83 @@ namespace Inspector
 		}
 	}
 
+	namespace
+	{
+		void ApplyField(Objects& view, Section& part, const std::string& key, const std::vector<Json>& values, bool reset)
+		{
+			const bool script = part.type == SCRIPT;
+			const auto container = part.Container();
+			auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
+			if (values.size() > 1 && script && !reset)
+			{
+				const auto& shape = view.Types().at(part.kind).at("fields").at(key);
+				if (view.snapshot.is_null()) view.snapshot = Scripts::Snapshot(SceneProperties::Instance()->root);
+				for (const auto& value : values)
+				{
+					Authoring::Project::CheckField(shape, value, view.snapshot, view.Types());
+				}
+			}
+			if (part.type == JOINTS && key == "connected")
+			{
+				for (size_t i = 0; i < values.size(); ++i)
+				{
+					if (values[i] == view.nodes[i]->uuid) throw std::runtime_error("A joint cannot connect an object to itself.");
+				}
+			}
+
+			// Keep every original entry intact until all targets have accepted the edit.
+			size_t index = 0;
+			try
+			{
+				for (; index < values.size(); ++index)
+				{
+					if (script)
+					{
+						view.WriteScript(part, index, key, values[index], reset);
+					}
+					else
+					{
+						auto next = part.data[index];
+						fields(next)[key] = values[index];
+						view.Assign(part, index, std::move(next));
+					}
+				}
+			}
+			catch (const std::exception& failure)
+			{
+				std::string error = failure.what();
+				while (true)
+				{
+					try
+					{
+						if (script && view.playing)
+						{
+							const auto& saved = fields(part.data[index]);
+							const auto& shape = view.Types().at(part.kind).at("fields").at(key);
+							const auto& value = saved.contains(key) ? saved.at(key).at("value") : shape.at("default");
+							view.WriteScript(part, index, key, value, false);
+						}
+						else
+						{
+							view.Assign(part, index, part.data[index]);
+						}
+					}
+					catch (const std::exception& restore)
+					{
+						error += "\nCould not restore " + view.nodes[index]->name + " - " + restore.what();
+					}
+					if (index == 0) break;
+					--index;
+				}
+				throw std::runtime_error(error);
+			}
+			if (!script)
+			{
+				for (size_t i = 0; i < values.size(); ++i) fields(part.data[i])[key] = values[i];
+			}
+		}
+	}
+
 	void Objects::Fields(Section& part, bool all)
 	{
 		const bool script = part.type == SCRIPT;
@@ -644,41 +779,12 @@ namespace Inspector
 			else ImGui::TextDisabled("Select a single probe in Edit mode.");
 			return;
 		}
-		if (part.type == ANIMATOR || part.type == DIRECTOR || part.type == PARTICLE_EMITTER)
+		if (part.type == ANIMATOR || part.type == DIRECTOR)
 		{
 			if (nodes.size() != 1)
 			{
 				ImGui::TextDisabled("Select one object to edit its animation");
 				return;
-			}
-			if (part.type == PARTICLE_EMITTER)
-			{
-				auto* emitter = nodes.front()->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
-				auto id = emitter->materialSlot.MaterialId();
-				{
-					Row row("Material", column);
-					if (panel.references.Asset("##Material", id, RESOURCE_TYPE::MATERIAL, false))
-						emitter->materialSlot.AssignMaterial(id);
-				}
-				if (!id.empty())
-				{
-					auto material = emitter->GetSharedMaterial();
-					auto* shader = material ? material->GetShader() : nullptr;
-					if (!shader || !shader->Program().usesObject || material->HasFeature(ShaderFeature::Decal))
-						ImGui::TextWrapped("Choose a mesh material for particles. Using the default until it is available.");
-					if (ImGui::TreeNode("Particle material"))
-					{
-						try
-						{
-							panel.materials.DrawSlots({&emitter->materialSlot}, playing, all ? "" : panel.filter, column);
-						}
-						catch (const std::exception& e)
-						{
-							Error(e.what());
-						}
-						ImGui::TreePop();
-					}
-				}
 			}
 			nodes.front()->GetComponent(part.type)->UpdateGUI();
 			return;
@@ -688,7 +794,10 @@ namespace Inspector
 			if (nodes.size() == 1 && !playing) nodes.front()->GetComponent(TESTING)->UpdateGUI();
 			return;
 		}
-		if (script && playing && !live.contains(part.Id(0)))
+		if (script && playing && std::ranges::any_of(part.data, [&](const Json& data)
+		{
+			return !live.contains(data.at("instanceId").get<std::string>());
+		}))
 		{
 			ImGui::TextDisabled("No live instance");
 			return;
@@ -700,7 +809,7 @@ namespace Inspector
 			ImGui::BeginDisabled(main || !camera->Eligible());
 			if (ImGui::Checkbox("Main Camera", &main)) camera->MakeMain();
 			ImGui::EndDisabled();
-			CameraDiagnostics(*camera);
+			if (all) CameraDiagnostics(*camera);
 		}
 		const auto pipeline = ProjectGraphicsPipeline();
 		const bool polyx = pipeline == GraphicsPipeline::Polyx;
@@ -710,37 +819,20 @@ namespace Inspector
 		auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
 		auto initial = part.Defaults();
 		const auto& schema = script ? Types().at(part.kind).at("fields") : fields(first);
-		// Keep the same pipeline group and visibility in multi-selection and filtered views.
-		std::vector<Json::const_iterator> rows;
+		// Group only visible rows. Header attributes cover the following fields in declaration order.
+		struct Field
+		{
+			Json::const_iterator field;
+			std::string label, group, id;
+		};
+		std::vector<Field> rows;
 		rows.reserve(schema.size());
+		std::string header, groupId;
 		for (auto it = schema.cbegin(); it != schema.cend(); ++it)
 		{
-			if (GraphicsField(part.type, it.key()) != FieldScope::Hidden) rows.push_back(it);
-		}
-		auto group = rows.end();
-		if (part.type == CAMERA || part.type == MESH_RENDERER)
-		{
-			group = std::stable_partition(rows.begin(), rows.end(), [&](const auto& field)
-			{
-				return GraphicsField(part.type, field.key()) == FieldScope::Shared;
-			});
-		}
-		bool groupVisible = false;
-		for (auto rowIt = rows.begin(); rowIt != rows.end(); ++rowIt)
-		{
-			const auto& key = rowIt->key();
-			const auto& record = rowIt->value();
-			const bool specific = rowIt >= group;
-			if (rowIt == group && all)
-			{
-				expanded = ImGui::CollapsingHeader(GraphicsPipelineName(pipeline), ImGuiTreeNodeFlags_DefaultOpen);
-				if (expanded && camera && polyx)
-				{
-					if (ImGui::Button("Apply isometric preset")) camera->ApplyIsometricPreset();
-					ImGui::SetItemTooltip("Choose orthographic projection and isometric rotation at the current position.");
-				}
-			}
-			if (specific && !expanded) continue;
+			const auto& key = it.key();
+			const auto& record = it.value();
+			if (GraphicsField(part.type, key) == FieldScope::Hidden) continue;
 			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "MaterialOverrideSemantics" || key == "Lightmap")) continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
 			if (part.type == LIGHT)
@@ -749,25 +841,10 @@ namespace Inspector
 				if ((key == "spotAngle" || key == "innerSpotAngle") && schema.at("type") != "Spot") continue;
 				if (key == "range" && schema.at("type") == "Directional") continue;
 			}
-			if (part.type == REFLECTION_PROBE)
-			{
-				if (key == "captureSize" && schema.at("captureMode") == 0) continue;
-				if (key == "refreshFrames" && schema.at("captureMode") != 1) continue;
-				if (key == "planeTolerance" && schema.at("captureMode") != 2) continue;
-			}
+			if (part.type == PARTICLE_EMITTER && schema.at("renderMode") == 0 &&
+				(key == "softDistance" || key.starts_with("sorting"))) continue;
 			if (part.type == CAMERA)
 			{
-				if (all && !specific)
-				{
-					const char* section = nullptr;
-					if (key == "projection") section = "Projection";
-					if (key == "clearFlags") section = "Environment";
-					if (key == "renderMode") section = "Rendering";
-					if (key == "profileAsset") section = "Shading and effects";
-					if (key == "viewport") section = "Viewport Rect";
-					if (section) expanded = ImGui::CollapsingHeader(section, ImGuiTreeNodeFlags_DefaultOpen);
-					if (!expanded) continue;
-				}
 				if (key == "fov" && schema.at("projection") != 0) continue;
 				if (key == "orthographicSize" && schema.at("projection") == 0) continue;
 				if (key == "customAspect" && schema.at("aspectMode") != 6) continue;
@@ -805,15 +882,72 @@ namespace Inspector
 			if (part.type == LIGHT && key == "intensity" && schema.value("physicalUnits", false))
 				label = schema.at("type") == "Directional" ? "Illuminance (lux)" : "Flux (lm)";
 			if (part.type == LIGHT && key == "kelvin") label = "Temperature (0 off)";
-			auto header = script ? record.value("header", "") : "";
-			if (!all && !Match(label, panel.filter) && !Match(header, panel.filter) && !Match(key, panel.filter) &&
-				(!specific || !Match(GraphicsPipelineName(pipeline), panel.filter))) continue;
-			if (specific && !all && !groupVisible)
+			if (part.type == PARTICLE_EMITTER && key == "count") label = "Burst count";
+			if (script)
 			{
-				ImGui::SeparatorText(GraphicsPipelineName(pipeline));
-				groupVisible = true;
+				const auto next = record.value("header", "");
+				// A single C# declaration can apply the same Header to several fields.
+				if (!next.empty() && next != header)
+				{
+					header = next;
+					groupId = key;
+				}
 			}
-			if (!header.empty()) ImGui::SeparatorText(header.c_str());
+			else
+			{
+				header = FieldGroup(part.type, key);
+				groupId = header;
+			}
+			if (!all && !FieldMatches(part, key, label, header)) continue;
+			rows.push_back({it, label, header, groupId});
+		}
+		if (!script)
+		{
+			// Serialized properties from the same group need not be adjacent.
+			std::map<std::string, size_t> order;
+			for (const auto& row : rows)
+			{
+				if (GraphicsField(part.type, row.field.key()) == FieldScope::Shared)
+					order.try_emplace(row.id, order.size());
+			}
+			for (const auto& row : rows) order.try_emplace(row.id, order.size());
+			std::stable_sort(rows.begin(), rows.end(), [&](const Field& a, const Field& b)
+			{
+				return order.at(a.id) < order.at(b.id);
+			});
+		}
+		for (auto rowIt = rows.begin(); rowIt != rows.end(); ++rowIt)
+		{
+			const auto& key = rowIt->field.key();
+			const auto& record = rowIt->field.value();
+			const auto& label = rowIt->label;
+			if (!rowIt->group.empty() && (rowIt == rows.begin() || rowIt->id != (rowIt - 1)->id))
+			{
+				if (all)
+				{
+					auto end = rowIt;
+					bool jump = false;
+					while (end != rows.end() && end->id == rowIt->id)
+					{
+						if (panel.jumpPending && end->field.key() == panel.jumpField) jump = true;
+						++end;
+					}
+					if (jump) ImGui::SetNextItemOpen(true);
+					const auto title = rowIt->group + "   " + std::to_string(end - rowIt) + "###Group/" + rowIt->id;
+					const bool open = script ? rowIt == rows.begin() : rowIt->group != "Debug";
+					expanded = ImGui::CollapsingHeader(title.c_str(), open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+					if (expanded && camera && polyx && GraphicsField(part.type, key) == FieldScope::Pipeline)
+					{
+						if (ImGui::Button("Apply isometric preset")) camera->ApplyIsometricPreset();
+						ImGui::SetItemTooltip("Choose orthographic projection and isometric rotation at the current position.");
+					}
+				}
+				else if (!panel.inResults)
+				{
+					ImGui::SeparatorText(rowIt->group.c_str());
+				}
+			}
+			if (!expanded) continue;
 			auto defaultValue = script ? record.at("default") : fields(initial).at(key);
 			std::vector<Json> values;
 			for (auto& data : part.data)
@@ -840,13 +974,25 @@ namespace Inspector
 			bool overridden = PrefabEditor::Property(sources, path, false);
 			ImGui::PushID(key.c_str());
 			{
-				Row row(label, column, overridden,
-						values.front().is_number() ||
-							(script ? record.value("kind", "") == "vector" : values.front().is_structured()));
+				const auto kind = script ? record.value("kind", "") : "";
+				const bool array = kind == "collection" || (!script && (key == "gradingVolumes" || key == "palette"));
+				const bool lengthsDiffer = array && CollectionLengths(cells).different;
+				const bool reference = kind == "resource" || kind == "object" || kind == "component" || kind == "script";
+				const bool vector = kind == "vector" || (!script && values.front().is_array());
+				const float controlWidth = ImGui::GetContentRegionAvail().x * (1 - column);
+				const float em = ImGui::GetFontSize();
+				const bool stacked = array || kind == "group" || kind == "curve" || kind == "string" ||
+					((reference || values.front().is_string()) && controlWidth < 16 * em) ||
+					(vector && controlWidth < 12 * em);
+				Row row(label, column, overridden, values.front().is_number() || vector, stacked, !all);
+				row.Navigate(*this, part, key);
 				bool changed = false, reset = false;
 				try
 				{
-					changed = Control(script ? "" : key, script ? record : Json{}, cells, row.drag);
+					const bool particleMode = part.type == PARTICLE_EMITTER && key == "renderMode";
+					changed = Control(script ? "" : particleMode ? "particleMode" : key, script ? record : Json{}, cells, row.drag);
+					if (part.type == PARTICLE_EMITTER && key == "softDistance")
+						ImGui::SetItemTooltip("Fade at opaque surfaces when scene depth is available. Zero disables the depth copy.");
 					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this post-processing profile for the camera. Leave empty to inherit the graphics profile's effects.");
 					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");
 					if (!script && key == "gradingLut") ImGui::SetItemTooltip("Horizontal N squared by N linear RGB strip, N = 2 to 128. Red varies fastest, blue selects the tile.");
@@ -883,14 +1029,15 @@ namespace Inspector
 				if (row.context || (ImGui::IsItemHovered() && ImGui::IsMouseReleased(1))) ImGui::OpenPopup("Property");
 				if (ImGui::BeginPopup("Property"))
 				{
-					if (ImGui::MenuItem("Reset"))
+					if (lengthsDiffer) ImGui::TextDisabled("Array lengths differ");
+					if (ImGui::MenuItem("Reset", nullptr, false, !lengthsDiffer))
 					{
 						reset = true;
 						changed = true;
 						std::ranges::fill(values, defaultValue);
 					}
 					if (ImGui::MenuItem("Copy Value")) clip = Clip(part, *nodes[0], values.front(), tag);
-					if (ImGui::MenuItem("Paste Value", nullptr, false, clip.property == tag))
+					if (ImGui::MenuItem("Paste Value", nullptr, false, clip.property == tag && !lengthsDiffer))
 					{
 						try
 						{
@@ -914,27 +1061,37 @@ namespace Inspector
 				}
 				if (changed)
 				{
-					for (size_t i = 0; i < values.size(); ++i)
-						try
-						{
-							if (script)
-								WriteScript(part, i, key, values[i], reset);
-							else
-							{
-								auto next = part.data[i];
-								fields(next)[key] = values[i];
-								Assign(part, i, next);
-								fields(part.data[i])[key] = values[i];
-							}
-						}
-						catch (const std::exception& e)
-						{
-							Error(e.what());
-							break;
-						}
+					try
+					{
+						ApplyField(*this, part, key, values, reset);
+					}
+					catch (const std::exception& e)
+					{
+						Error(e.what());
+					}
 				}
 			}
 			ImGui::PopID();
+		}
+		if (part.type == PARTICLE_EMITTER && nodes.size() == 1)
+		{
+			auto* emitter = nodes.front()->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER);
+			if (all && ImGui::Button("Emit")) emitter->Burst();
+			if (!emitter->materialSlot.MaterialId().empty())
+			{
+				auto material = emitter->GetSharedMaterial();
+				auto* shader = material ? material->GetShader() : nullptr;
+				if (!shader || !shader->Program().usesObject || material->HasFeature(ShaderFeature::Decal))
+					ImGui::TextWrapped("Choose a mesh material for particles. Using the default until it is available.");
+				try
+				{
+					panel.materials.DrawSlots({&emitter->materialSlot}, playing, all ? "" : panel.filter, column, nullptr, this, &part);
+				}
+				catch (const std::exception& e)
+				{
+					Error(e.what());
+				}
+			}
 		}
 		if (camera && all && ImGui::CollapsingHeader("Statistics"))
 		{

@@ -110,6 +110,7 @@ private:
 #pragma region Drawing
 
 	void DrawHeader();
+	float DrawerHeight(float viewportHeight) const;
 	void HandleDrawerInput(const ImGuiViewport& viewport);
 	float Slide(float target);
 	void DrawTreeView(float width);

@@ -1,18 +1,81 @@
 #include "InspectorReference.h"
+#include "InspectorComponents.h"
 #include "Authoring.h"
 #include "GameObject.h"
+#include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "WindowLibrary.h"
+#include "WindowCodeEditor.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
 #include <optional>
 
 namespace Inspector
 {
+	bool ReferencePick::Active() const
+	{
+		const int frame = ImGui::GetFrameCount();
+		return field && (seen == frame || seen == frame - 1) && revision == SceneProperties::Instance()->selectionRevision &&
+			   generation == ScriptUI::Scene().generation;
+	}
+
+	bool ReferencePick::Cancelled() const
+	{
+		return cancelled == ImGui::GetFrameCount();
+	}
+
+	void ReferencePick::Cancel()
+	{
+		*this = {};
+		cancelled = ImGui::GetFrameCount();
+	}
+
+	bool ReferencePick::Compatible(const GameObject& node) const
+	{
+		return compatible.contains(node.uuid);
+	}
+
+	std::string ReferencePick::Highlight() const
+	{
+		const int frame = ImGui::GetFrameCount();
+		if (highlighted != frame && highlighted != frame - 1) return {};
+		return highlight;
+	}
+
+	void ReferencePick::Point(GameObject* node, bool hovered)
+	{
+		if (!Active()) return;
+		if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+		{
+			Cancel();
+			return;
+		}
+		if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGui::GetDragDropPayload()) return;
+		if (batch && ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !ImGui::GetIO().WantTextInput) finish = true;
+		if (!hovered) return;
+		const bool valid = node && Compatible(*node);
+		if (valid)
+		{
+			highlight = node->uuid;
+			highlighted = ImGui::GetFrameCount();
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) candidate = node->uuid;
+		}
+		if (node && !valid) ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
+		const char* name = valid ? node->name.c_str() : node ? "Incompatible target" : "Pick in Scene";
+		if (batch)
+		{
+			ImGui::SetTooltip("%s   %zu picked\nClick to add   Enter to finish   Esc to cancel", name, choices.size());
+		}
+		else
+		{
+			ImGui::SetTooltip("%s\nClick to assign   Esc to cancel", name);
+		}
+	}
+
 	namespace
 	{
 		struct Choice
@@ -72,11 +135,22 @@ namespace Inspector
 
 				// Number repeated components in Inspector order, never in UUID order.
 				std::map<std::string, int> counts;
+				GameObject* owner = nullptr;
 				auto add = [&](const std::string& key, const std::string& component)
 				{
-					const int index = ++counts[component];
-					auto title = name + " / " + Label(component) + " " + std::to_string(index);
-					items.push_back({key, title, path, id});
+					auto title = kind == "script" ? component : Label(component);
+					if (!owner && node.contains("Editor") && node.at("Editor").contains("componentNames"))
+						owner = Scripts::Find(SceneProperties::Instance()->root, id);
+					const auto alias = owner ? InstanceName(*owner, key) : std::string{};
+					if (!alias.empty())
+					{
+						title = alias + " (" + (kind == "script" ? "C# " : "") + title + ")";
+					}
+					else if (int ordinal = ++counts[component]; ordinal > 1)
+					{
+						title += " " + std::to_string(ordinal);
+					}
+					items.push_back({key, name + " / " + title, path, id});
 				};
 				if (kind == "component")
 				{
@@ -131,6 +205,27 @@ namespace Inspector
 				LOG(LOG_TYPE::ATTENTION, "Cannot find %s in the Library.", path.c_str());
 			}
 			return clicked;
+		}
+
+		bool PickButton(bool picking, bool batch)
+		{
+			const float size = ImGui::GetFrameHeight();
+			if (picking) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+			const bool pressed = ImGui::Button("##Pick", {size, size});
+			if (picking) ImGui::PopStyleColor();
+			auto* draw = ImGui::GetWindowDrawList();
+			const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+			const auto min = ImGui::GetItemRectMin();
+			const float step = size / 20.f;
+			auto point = [&](float x, float y) { return ImVec2(min.x + step * x, min.y + step * y); };
+			draw->AddLine(point(14, 6), point(11, 9), color, 3.8f * step);
+			draw->AddLine(point(8, 6), point(14, 12), color, 1.6f * step);
+			draw->AddLine(point(9, 7), point(4, 12), color, 1.3f * step);
+			draw->AddLine(point(13, 11), point(8, 16), color, 1.3f * step);
+			draw->AddLine(point(4, 12), point(4, 16), color, 1.3f * step);
+			draw->AddLine(point(4, 16), point(8, 16), color, 1.3f * step);
+			ImGui::SetItemTooltip("%s", picking ? "Cancel picking" : batch ? "Pick multiple objects in the Scene" : "Pick in the Scene");
+			return pressed;
 		}
 
 		bool Search(std::string& search, std::string& id, const std::vector<Choice>& items, WindowLibrary* library = nullptr)
@@ -244,7 +339,40 @@ namespace Inspector
 
 	bool ReferencePicker::Scene(const char* label, std::string& id, const Json& objects, const std::string& kind, const std::string& type, bool mixed)
 	{
+		return SceneField(label, id, objects, kind, type, mixed, nullptr);
+	}
+
+	bool ReferencePicker::Collection(Json& value, const Json& objects, const Json& element)
+	{
+		const auto kind = element.value("kind", "");
+		const auto type = element.value("type", "");
+		if (kind == "object" || kind == "component" || kind == "script")
+		{
+			std::string id;
+			return SceneField("##Collection", id, objects, kind, type, false, &value);
+		}
+		if (kind != "resource" || (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) ||
+			!ImGui::BeginDragDropTarget()) return false;
+		const auto resource = Authoring::ResourceType(type);
+		bool changed = false;
+		if (const auto* payload = ImGui::AcceptDragDropPayload(resource == RESOURCE_TYPE::MESH ? "MeshCFF" : "ContentBrowserItem"))
+		{
+			const auto* key = static_cast<const char*>(payload->Data);
+			if (Compatible(ResourceProperties::Instance()->Find<Resource>(key), resource))
+			{
+				value.push_back(key);
+				changed = true;
+			}
+		}
+		ImGui::EndDragDropTarget();
+		return changed;
+	}
+
+	bool ReferencePicker::SceneField(const char* label, std::string& id, const Json& objects, const std::string& kind,
+									 const std::string& type, bool mixed, Json* collection)
+	{
 		auto* root = SceneProperties::Instance()->root;
+		auto& picking = EditorProperties::Instance()->referencePick;
 		std::optional<std::vector<Choice>> items;
 		auto choices = [&]() -> const std::vector<Choice>&
 		{
@@ -256,52 +384,118 @@ namespace Inspector
 			return *items;
 		};
 		std::string preview = "Missing reference";
+		GameObject* target = nullptr;
 		if (mixed) preview = "-";
 		else if (id.empty()) preview = "None";
 		else if (kind == "object")
 		{
-			if (auto* node = Scripts::Find(root, id)) preview = node->name;
+			target = Scripts::Find(root, id);
+			if (target) preview = target->name;
 		}
 		else
 		{
 			auto match = std::ranges::find(choices(), id, &Choice::id);
-			if (match != choices().end()) preview = match->name;
+			if (match != choices().end())
+			{
+				preview = match->name;
+				target = Scripts::Find(root, match->node);
+			}
 		}
 		bool changed = false;
 		ImGui::PushID(label);
-		SizePopup();
-		if (ImGui::BeginCombo(label, preview.c_str()))
+		const ImGuiID field = ImGui::GetID("##Pick");
+		const bool disabled = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
+		if (picking.field == field && (disabled || !picking.Active())) picking.Cancel();
+		const bool active = picking.field == field;
+		if (active) picking.seen = ImGui::GetFrameCount();
+		const float size = ImGui::GetFrameHeight();
+		if (!collection)
 		{
-			changed = Search(search, id, choices());
-			ImGui::EndCombo();
+			ImGui::BeginGroup();
+			const float reserve = (size + 2) * (target ? 2 : 1);
+			const float width = (std::max)(16.f, ImGui::CalcItemWidth() - reserve);
+			ImGui::SetNextItemWidth(width);
+			SizePopup();
+			if (ImGui::BeginCombo("##Reference", preview.c_str(), width < 72.f ? ImGuiComboFlags_NoArrowButton : 0))
+			{
+				changed = Search(search, id, choices());
+				ImGui::EndCombo();
+			}
+			if (target && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+			{
+				picking.highlight = target->uuid;
+				picking.highlighted = ImGui::GetFrameCount();
+				ImGui::SetTooltip("%s", preview.c_str());
+			}
 		}
-		if (ImGui::BeginDragDropTarget())
+		std::string node;
+		if (active) node.swap(picking.candidate);
+		if (!disabled && ImGui::BeginDragDropTarget())
 		{
 			if (auto* payload = ImGui::AcceptDragDropPayload("Nodes"))
 			{
-				const std::string node = static_cast<const char*>(payload->Data);
-				if (kind == "object" && Scripts::Find(root, node))
-				{
-					id = node;
-					changed = true;
-				}
-				else
-				{
-					const auto& options = choices();
-					auto count = std::ranges::count(options, node, &Choice::node);
-					if (count == 1)
-					{
-						id = std::ranges::find(options, node, &Choice::node)->id;
-						changed = true;
-					}
-					else if (count > 1)
-					{
-						droppedNode = node;
-						ImGui::OpenPopup("Choose instance");
-					}
-				}
+				node = static_cast<const char*>(payload->Data);
 			}
 			ImGui::EndDragDropTarget();
+		}
+		if (target)
+		{
+			ImGui::SameLine(0, 2);
+			const auto icon = ImGui::GetLabelIcon("Scene.focus-centered");
+			const float glyph = ImGui::GetFontSize();
+			ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, ImGui::GetStyle().FramePadding.y);
+			bool clicked = icon ? ImGui::ImageButton("##Locate", icon, {glyph, glyph}) : ImGui::Button("F", {size, size});
+			ImGui::PopStyleVar();
+			if (clicked) picking.locate = target->uuid;
+			ImGui::SetItemTooltip("Frame %s in the Scene", target->name.c_str());
+		}
+		ImGui::SameLine(0, 2);
+		if (PickButton(active, collection != nullptr))
+		{
+			picking.Cancel();
+			if (!active)
+			{
+				picking.field = field;
+				picking.revision = SceneProperties::Instance()->selectionRevision;
+				picking.generation = ScriptUI::Scene().generation;
+				picking.batch = collection != nullptr;
+				picking.seen = ImGui::GetFrameCount();
+				for (const auto& option : choices()) picking.compatible.insert(option.node);
+			}
+		}
+		if (!collection)
+		{
+			if (label[0] != '#')
+			{
+				ImGui::SameLine();
+				ImGui::TextUnformatted(label);
+			}
+			ImGui::EndGroup();
+		}
+		auto select = [&](const std::string& choice)
+		{
+			if (active && picking.batch)
+			{
+				picking.choices.push_back(choice);
+				return;
+			}
+			if (collection) collection->push_back(choice);
+			else id = choice;
+			changed = true;
+		};
+		if (!node.empty())
+		{
+			const auto& options = choices();
+			const auto count = std::ranges::count(options, node, &Choice::node);
+			if (count == 1)
+			{
+				select(std::ranges::find(options, node, &Choice::node)->id);
+			}
+			else if (count > 1)
+			{
+				droppedNode = node;
+				ImGui::OpenPopup("Choose instance");
+			}
 		}
 		if (ImGui::BeginPopup("Choose instance"))
 		{
@@ -309,14 +503,24 @@ namespace Inspector
 			for (const auto& item : choices())
 			{
 				if (item.node != droppedNode) continue;
-				if (ImGui::Selectable(item.name.c_str(), id == item.id))
-				{
-					id = item.id;
-					changed = true;
-				}
+				ImGui::PushID(item.id.c_str());
+				if (ImGui::Selectable(item.name.c_str(), id == item.id)) select(item.id);
+				ImGui::PopID();
 			}
 			ImGui::EndPopup();
 		}
+		if (active && collection && picking.finish)
+		{
+			const auto& options = choices();
+			if (!picking.choices.empty() && std::ranges::all_of(picking.choices, [&](const auto& choice)
+				{ return std::ranges::find(options, choice, &Choice::id) != options.end(); }))
+			{
+				for (const auto& choice : picking.choices) collection->push_back(choice);
+				changed = true;
+			}
+			picking.Cancel();
+		}
+		if (active && changed) picking.Cancel();
 		ImGui::PopID();
 		return changed;
 	}

@@ -1,9 +1,156 @@
 #include "WindowCodeEditor.h"
 #include "CurveEditor.h"
-#include "InspectorReference.h"
+#include "InspectorComponents.h"
 #include "Resource.h"
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
+#include <algorithm>
+#include <stdexcept>
+
+namespace Inspector
+{
+	namespace
+	{
+		struct ArrayDrag
+		{
+			ImGuiID owner;
+			size_t index;
+			size_t count;
+		};
+
+		bool EditSize(const std::vector<Json*>& cells, size_t count, const Json& initial)
+		{
+			int requested = static_cast<int>(count);
+			ImGui::SetNextItemWidth(5 * ImGui::GetFontSize());
+			ImGui::PushItemFlag(ImGuiItemFlags_LiveEditOnInputScalar, false);
+			const bool commit = ImGui::InputInt("##Size", &requested, 0, 0);
+			ImGui::PopItemFlag();
+			ImGui::SetItemTooltip("Resize when editing finishes");
+			if (!commit || requested < 0 || size_t(requested) == count) return false;
+			return ResizeCollection(cells, requested, initial);
+		}
+	}
+
+	bool ResizeCollection(const std::vector<Json*>& cells, size_t count, const Json& initial)
+	{
+		if (cells.empty()) return false;
+		const size_t previous = cells.front()->size();
+		if (CollectionLengths(cells).different) return false;
+		if (count > previous + 65536) throw std::runtime_error("Add at most 65536 elements in one resize.");
+		for (auto* cell : cells)
+		{
+			if (cell->is_null()) *cell = Json::array();
+			cell->get_ref<Json::array_t&>().resize(count, initial);
+		}
+		return true;
+	}
+
+	bool MoveElement(const std::vector<Json*>& cells, size_t from, size_t to)
+	{
+		if (cells.empty() || from == to) return false;
+		const size_t count = cells.front()->size();
+		if (from >= count || to >= count) return false;
+		if (CollectionLengths(cells).different) return false;
+		for (auto* cell : cells)
+		{
+			auto start = cell->get_ref<Json::array_t&>().begin();
+			if (from < to) std::rotate(start + from, start + from + 1, start + to + 1);
+			else std::rotate(start + to, start + from, start + from + 1);
+		}
+		return true;
+	}
+
+	bool Objects::Collection(const Json& element, const std::vector<Json*>& cells)
+	{
+		auto& first = *cells.front();
+		const size_t count = first.size();
+		const auto [common, different] = CollectionLengths(cells);
+
+		const auto owner = ImGui::GetID("##List");
+		auto title = different ? std::to_string(common) + " shared" : std::to_string(count) + " items";
+		if (!different && first.is_null()) title = "Null";
+		const bool expanded = ImGui::TreeNodeEx("##List", ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", title.c_str());
+		ImGui::BeginDisabled(different);
+		const bool picked = panel.references.Collection(first, snapshot, element);
+		ImGui::SameLine();
+		const bool add = ImGui::SmallButton("Add");
+		ImGui::SetItemTooltip("Add element");
+		ImGui::SameLine();
+		const bool clear = ImGui::SmallButton("Null");
+		ImGui::SetItemTooltip("Set collection to null");
+		ImGui::EndDisabled();
+		if (picked)
+		{
+			for (size_t index = 1; index < cells.size(); ++index)
+			{
+				for (size_t i = count; i < first.size(); ++i) cells[index]->push_back(first.at(i));
+			}
+			return true;
+		}
+		if (add) return ResizeCollection(cells, count + 1, element.at("initial"));
+		if (clear)
+		{
+			for (auto* cell : cells) *cell = nullptr;
+			return true;
+		}
+		if (!expanded) return false;
+		if (different)
+		{
+			ImGui::TextWrapped("Lengths differ. Only shared indices are editable.");
+		}
+		else
+		{
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("Size");
+			ImGui::SameLine();
+			if (EditSize(cells, count, element.at("initial"))) return true;
+		}
+		const bool nested = element.value("kind", "") == "collection";
+		bool changed = false;
+		std::vector<Json*> items(cells.size());
+		for (size_t i = 0; i < common; ++i)
+		{
+			ImGui::PushID(static_cast<int>(i));
+			ImGui::BeginGroup();
+			ImGui::BeginDisabled(different);
+			const bool remove = ImGui::SmallButton("-");
+			ImGui::SetItemTooltip("Remove element");
+			ImGui::SameLine();
+			ImGui::SmallButton(std::to_string(i).c_str());
+			ImGui::SetItemTooltip("Drag to reorder");
+			if (!different && ImGui::BeginDragDropSource())
+			{
+				const ArrayDrag drag{owner, i, count};
+				ImGui::SetDragDropPayload("InspectorArrayElement", &drag, sizeof(drag));
+				ImGui::Text("Move element %zu", i);
+				ImGui::EndDragDropSource();
+			}
+			ImGui::EndDisabled();
+			if (!nested) ImGui::SameLine();
+			for (size_t j = 0; j < cells.size(); ++j) items[j] = &cells[j]->at(i);
+			changed |= Control("", element, items, 0);
+			ImGui::EndGroup();
+			size_t from = i;
+			if (!different && ImGui::BeginDragDropTarget())
+			{
+				if (const auto* payload = ImGui::AcceptDragDropPayload("InspectorArrayElement"))
+				{
+					const auto& drag = *static_cast<const ArrayDrag*>(payload->Data);
+					if (drag.owner == owner && drag.count == count && drag.index < count) from = drag.index;
+				}
+				ImGui::EndDragDropTarget();
+			}
+			ImGui::PopID();
+			if (from != i) return MoveElement(cells, from, i);
+			if (remove)
+			{
+				for (auto* cell : cells) cell->erase(i);
+				return true;
+			}
+		}
+		return changed;
+	}
+}
 
 namespace ScriptUI
 {
@@ -14,42 +161,7 @@ namespace ScriptUI
 		{
 			bool changed = false;
 			auto kind = shape.value("kind", "");
-			if (kind == "collection")
-			{
-				auto count = value.is_array() ? value.size() : 0;
-				bool expanded = ImGui::TreeNode("##list", "%s[%zu]", label[0] == '#' ? "" : label, count);
-				ImGui::SameLine();
-				if (ImGui::SmallButton("+"))
-				{
-					value.push_back(shape.at("element").at("initial"));
-					changed = true;
-				}
-				ImGui::SameLine();
-				if (ImGui::SmallButton("Null"))
-				{
-					value = nullptr;
-					changed = true;
-				}
-				if (expanded)
-				{
-					for (int i = 0; value.is_array() && i < int(value.size()); ++i)
-					{
-						ImGui::PushID(i);
-						bool remove = ImGui::SmallButton("-");
-						ImGui::SameLine();
-						changed |= FieldControl(std::to_string(i).c_str(), shape.at("element"), value[i], objects, picker);
-						ImGui::PopID();
-						if (remove)
-						{
-							value.erase(value.begin() + i);
-							changed = true;
-							break;
-						}
-					}
-					ImGui::TreePop();
-				}
-			}
-			else if (kind == "bool")
+			if (kind == "bool")
 			{
 				bool v = value;
 				if (ImGui::Checkbox(label, &v))

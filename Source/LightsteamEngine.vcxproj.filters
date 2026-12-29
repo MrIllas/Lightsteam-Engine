@@ -396,6 +396,12 @@
     <ClCompile Include="InspectorComponents.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="InspectorDirectory.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorSearch.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="InspectorFields.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
