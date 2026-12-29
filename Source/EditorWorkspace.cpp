@@ -2,6 +2,7 @@
 #include "EditorWorkspace.h"
 #include "EditorLayouts.h"
 #include "PanelMaximizer.h"
+#include "SceneToolbar.h"
 #include "Window.h"
 
 #include <algorithm>
@@ -134,8 +135,11 @@ void EditorWorkspace::Place(const Window& panel)
 	const float centerWidth = ImClamp(limit.x - 2 * sideWidth - margin, 260.f, 410.f);
 	ImVec2 size = ImMin(limit, {780, 560});
 	ImVec2 pivot(.5f, .5f);
+	ImVec2 offset(margin, margin);
 	if (panel.name == "Hierarchy")
 	{
+		const auto* scene = ImGui::FindWindowByName("Scene");
+		if (scene && scene->Active) offset.y += SceneToolbar::Height();
 		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
 		pivot.y = 0;
 	}
@@ -144,18 +148,13 @@ void EditorWorkspace::Place(const Window& panel)
 		size = ImMin(limit, {sideWidth, ImMin(780.f, room.y * .78f)});
 		pivot.x = panel.name == "Inspector" ? 0.f : 1.f;
 	}
-	else if (panel.name == "Scene Tools")
-	{
-		size = ImMin(limit, {1140, ImGui::GetFrameHeightWithSpacing() * 2.4f});
-		pivot.y = 0;
-	}
 	else if (panel.name == "Vault")
 	{
 		size = ImMin(limit, {961, 690});
 	}
 
 	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
-	ImGui::SetNextWindowPos(viewport->Pos + ImVec2(margin, margin) + limit * pivot, ImGuiCond_FirstUseEver, pivot);
+	ImGui::SetNextWindowPos(viewport->Pos + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);
 }
 
 void EditorWorkspace::AlignWindows() const

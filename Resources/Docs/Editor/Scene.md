@@ -1,6 +1,14 @@
 # Scene
 
-**View > Scene & Game > Scene** is where you place and move objects. It has its own camera, separate from the game. Your toolbar and gizmo choices are saved for you in each project. In a narrow panel, tools move into **More Scene tools**.
+The Scene is where you place and move objects. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
+
+## Scene toolbar
+
+The icons at the top left of the Scene switch to **2D / Rect**, choose a draw mode, show the grid or gizmos, and preview audio. Hover over an icon for a tooltip. On the right, choose Move, Rotate or Scale, set the handle position and orientation, and adjust snapping.
+
+In **2D / Rect**, use **Snap** and **Isolate** for the [Canvas](Game-UI.md). Click the cube icon at the top left to return to 3D.
+
+When space is tight, open **More Scene tools** for any controls that no longer fit. The editor remembers your transform, snapping and gizmo settings for each project.
 
 ## Saving
 
@@ -27,7 +35,7 @@ These keyboard and mouse shortcuts move the Scene camera.
 
 The Scene camera starts at 6 units per second. When you adjust the fly speed, the viewport briefly shows the new speed. The editor remembers it separately for each project.
 
-The cube in the top right shows the direction. Click an axis to look along it, drag the cube to orbit, or right-click it for a list of views. Click the cube or its label to switch between perspective and orthographic. Shift+click restores a three-quarter view. The lock stops rotation and keeps pan, zoom and framing.
+The navigation cube stays visible in the top right of the Scene and shows which way the camera faces. Click an axis to look along it, drag the cube to orbit, or right-click it for a list of views. Click the cube or its label to switch between perspective and orthographic. Shift+click restores a three-quarter view. The lock stops rotation and keeps pan, zoom and framing.
 
 ## Transform tools
 
@@ -71,11 +79,11 @@ The grid button shows or hides the grid. Its arrow opens the plane, cell size, o
 
 By default, grid lines stay visible on surfaces that lie in the grid plane. Closer meshes hide the lines. Turn on **Draw on top of meshes** to see the grid through meshes.
 
-Three buttons turn on snapping for Move, Rotate and Scale. The arrow beside them sets the steps: 0.25 units, 15 degrees and 0.1 at first. **Incremental** moves in steps from where the object is. **Absolute** moves to grid cells. Local movement always uses steps.
+The three snapping buttons show the step for Move, Rotate and Scale when space allows. Click a button to toggle snapping. Click the arrow beside them or press **F3** and search for **Snap Settings** to change the steps. The defaults are 0.25 units, 15 degrees and 0.1. **Incremental** moves in steps from where the object is. **Absolute** moves to grid cells. Local movement always uses steps.
 
 ## Draw modes
 
-The button at the right end of the toolbar changes how Scene is drawn. [Game](Game.md) and exported games are not affected.
+Open the draw mode on the left of the toolbar to change how the Scene looks. It starts at **Shaded**. [Game](Game.md) and exported games are not affected.
 
 | Mode | Appearance |
 | --- | --- |

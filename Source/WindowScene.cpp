@@ -69,38 +69,6 @@ void WindowScene::Update()
 		RenderSpace();
 	}
 	ImGui::End();
-	// Keep the return to 3D accessible when the floating Scene Tools panel is closed or obscured by a tab.
-	if (uiTool.Active() && GameTime::IsStopped() && toolsFrame != ImGui::GetFrameCount() - 1) DrawCanvasTools();
-}
-
-void WindowScene::DrawTools()
-{
-	toolsFrame = ImGui::GetFrameCount();
-	if (GameTime::IsStopped())
-	{
-		uiTool.Toolbar();
-		ImGui::SameLine();
-	}
-	AudioEditor::Toolbar();
-	ImGui::SameLine();
-	toolbar.Draw(settings, *sceneInstance, *camInstance->editorCamera.renderer);
-}
-
-void WindowScene::DrawCanvasTools()
-{
-	auto* viewport = ImGui::GetMainViewport();
-	float top = viewport->WorkPos.y + ImGui::GetStyle().WindowPadding.y;
-	if (app.scene->editingPrefab) top += ImGui::GetFrameHeightWithSpacing() * 2;
-	ImGui::SetNextWindowViewport(viewport->ID);
-	ImGui::SetNextWindowPos({viewport->GetCenter().x, top}, ImGuiCond_Always, {.5f, 0});
-	const ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration |
-		ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing;
-	const bool blocked = app.editor && app.editor->SceneInputBlocked();
-	if (ImGui::Begin("##CanvasTools", nullptr, blocked ? flags | ImGuiWindowFlags_NoInputs : flags))
-	{
-		uiTool.Toolbar();
-	}
-	ImGui::End();
 }
 
 bool WindowScene::Manipulating() const
@@ -137,7 +105,13 @@ void WindowScene::RenderSpace()
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 	if (size.x < 1 || size.y < 1) return;
 	const bool input = !app.editor || !app.editor->SceneInputBlocked();
-	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camInstance->editorCamera, size, input))
+	auto& camera = camInstance->editorCamera;
+	const auto start = ImGui::GetCursorScreenPos();
+	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
+	ImGui::SetCursorScreenPos({start.x, top});
+	const bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, input);
+	ImGui::SetCursorScreenPos(start);
+	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools))
 	{
 		if (input && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
 			sceneInstance->GetSelectedGO()) app.editor->ShowInspector();
@@ -160,10 +134,9 @@ void WindowScene::RenderSpace()
 	ImVec2 origin = ImGui::GetItemRectMin();
 	origin.x += ImGui::GetStyle().ImageBorderSize;
 	origin.y += ImGui::GetStyle().ImageBorderSize;
-	auto& camera = camInstance->editorCamera;
 	camera.drawMode = settings.mode;
 	camera.renderer->overlay = &display;
-	bool hovered = input && ImGui::IsItemHovered();
+	bool hovered = input && !overTools && ImGui::IsItemHovered();
 	auto imageItem = ImGui::GetCurrentContext()->LastItemData;
 	bool overPreview = PreviewCamera(origin, size);
 	ImGui::GetCurrentContext()->LastItemData = imageItem;
@@ -172,10 +145,13 @@ void WindowScene::RenderSpace()
 	ImDrawListSplitter channels;
 	channels.Split(list, 2);
 	channels.SetCurrentChannel(list, 1);
-	const bool overWidget = navigation.Update(camera, origin, windowSize, hovered && !transform.Dragging() && !selection.Pressed(), settings.locked);
+	const float toolsBottom = top + SceneToolbar::Height();
+	const ImVec2 navigationSize(windowSize.x, windowSize.y - (toolsBottom - origin.y));
+	const bool overWidget = navigation.Update(camera, {origin.x, toolsBottom}, navigationSize,
+		hovered && !transform.Dragging() && !selection.Pressed(), settings.locked);
 	channels.SetCurrentChannel(list, 0);
 	hovered = hovered && !overWidget;
-	if (input && GameTime::IsStopped() && !overWidget && !overPreview) DropTarget();
+	if (input && GameTime::IsStopped() && !overTools && !overWidget && !overPreview) DropTarget();
 	if (hovered && !transform.Dragging() && !selection.Pressed())
 	{
 		Controls();
@@ -211,7 +187,7 @@ void WindowScene::SelectionActions(bool input, bool hovered)
 		app.editor->Hierarchy().SceneActions(*app.editor, true);
 		ImGui::EndPopup();
 	}
-	else if (hovered && ImGui::IsWindowFocused() && !Manipulating() && !ImGui::GetIO().WantTextInput &&
+	else if (hovered && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !Manipulating() && !ImGui::GetIO().WantTextInput &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::GetDragDropPayload() &&
 		(ImGui::GetIO().KeyCtrl || ImGui::IsKeyPressed(ImGuiKey_F2, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false)))
 	{

@@ -283,16 +283,10 @@ void AudioEditor::Drop(GameObject* target, const char* id, const float* position
 	if (position) part->settings.back()["spatialBlend"] = 1.f;
 }
 
-void AudioEditor::Toolbar()
+void AudioEditor::ToggleScenePreview()
 {
+	if (!GameTime::IsStopped()) return;
 	auto& audio = Engine();
-	bool on = audio.scenePreview;
-	ImGui::BeginDisabled(!GameTime::IsStopped());
-	if (ImGui::Checkbox("Audio", &on))
-	{
-		if (on) audio.Preview(PlayerAPI::GetSettings(), true);
-		else audio.Stop();
-	}
-	ImGui::SetItemTooltip("Preview Play On Awake sources from the Scene camera");
-	ImGui::EndDisabled();
+	if (audio.scenePreview) audio.Stop();
+	else audio.Preview(PlayerAPI::GetSettings(), true);
 }

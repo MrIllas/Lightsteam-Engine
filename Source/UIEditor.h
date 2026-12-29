@@ -10,10 +10,12 @@ namespace UIEditor
 	class SceneTool
 	{
 	public:
-		void Toolbar();
+		void Toggle();
 		bool Active() const;
 		bool Dragging() const;
 		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input);
+		bool snap = true;
+		bool isolate = false;
 
 	private:
 		// Where the canvas is in the window.
@@ -34,7 +36,7 @@ namespace UIEditor
 		void EditSelected(const ModuleUI& ui, const UI::Element& item, const UI::Rect& area, const View& view, bool locked, bool click);
 		void Pick(ModuleUI& ui, SceneProperties& scene, GameObject* root, const View& view);
 
-		bool active = false, snap = true, isolate = false;
+		bool active = false;
 		float zoom = 1;
 		ImVec2 pan{}, start{};
 		int drag = -1;

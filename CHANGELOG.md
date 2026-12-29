@@ -34,6 +34,8 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Moved Scene Tools into the Scene viewport. View controls use icons on the left and transform and snapping controls sit on the right. Narrow windows tuck extra controls into **More Scene tools**.
+- The Scene navigation cube stays visible when you move the pointer away.
 - Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **View** and add the Ember character from **Hierarchy > New > Ember**.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.

@@ -19,8 +19,8 @@ public:
 
 	Tool Radial(bool allowOpen, bool hierarchy, bool inspector, bool emberOpen, bool library, WindowAIChat& chat, bool importing);
 	bool RadialOpen() const;
-	void Console(WindowConsole& console, bool menuVisible);
-	bool EmberNotice(WindowAIChat& chat, bool menuVisible);
+	void Console(WindowConsole& console, float topInset);
+	bool EmberNotice(WindowAIChat& chat, float topInset, float rightInset = 0.f);
 
 private:
 	bool radialOpen = false;

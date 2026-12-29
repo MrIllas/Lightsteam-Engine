@@ -100,7 +100,6 @@ public:
 	bool SceneInputBlocked() const;
 	void ShowInspector();
 	void ShowHierarchy();
-	void ShowSceneTools();
 	WindowHierarchy& Hierarchy() const;
 
 	uint64_t Icon(std::string_view label) const;
@@ -137,7 +136,7 @@ private:
 
 	void MainMenuBar();
 	void Shortcuts();
-	void DrawContext();
+	void DrawContext(float topInset);
 	void SyncPlayback();
 	void SwitchCamera();
 	void ToggleTools();
@@ -163,7 +162,6 @@ private:
 	WindowGame* gameView = nullptr;
 	WindowLibrary* drawer = nullptr;
 	WindowConsole* console = nullptr;
-	Window* sceneTools = nullptr;
 	bool menuVisible = false;
 	bool dismissing = false;
 	bool inspecting = false;

@@ -6,6 +6,8 @@
 namespace
 {
 	constexpr float duration = .2f;
+	constexpr float rightMargin = 9.f;
+	constexpr float radiusInEm = 3.2f;
 	const char* views[] = {"Right", "Top", "Back", "Left", "Bottom", "Front"};
 	const float3 axes[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {-1, 0, 0}, {0, -1, 0}, {0, 0, -1}};
 	const ImU32 colors[] = {IM_COL32(241, 98, 91, 255), IM_COL32(146, 211, 85, 255), IM_COL32(84, 155, 250, 255)};
@@ -18,6 +20,11 @@ namespace
 		camera.reference = f.pos + f.front * distance;
 		return distance;
 	}
+}
+
+float SceneNavigation::Width()
+{
+	return 2 * ImGui::GetFontSize() * radiusInEm + rightMargin;
 }
 
 void SceneNavigation::ToggleProjection(Camera& camera)
@@ -74,15 +81,16 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 		elapsed = duration;
 	}
 	Animate(camera);
+	const float top = (std::max)(origin.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
+	const float height = origin.y + size.y - top;
 	float unit = ImGui::GetFontSize();
-	float r = (std::min)({unit * 3.2f, size.x * .38f, size.y * .32f});
+	float r = (std::min)({unit * radiusInEm, size.x * .38f, height * .32f});
 	if (r < unit * 1.65f) return false;
-	const ImVec2 center(origin.x + size.x - r - 9, origin.y + r + 8);
+	const ImVec2 center(origin.x + size.x - r - rightMargin, top + r + 8);
 	const auto mouse = io.MousePos;
 	const ImVec2 cursor(mouse.x - center.x, mouse.y - center.y);
 	const bool inside = hovered && !ImGui::IsMouseDragging(ImGuiMouseButton_Right) && !io.MouseDown[2] &&
 		fabsf(cursor.x) < r + 5 && cursor.y > -r - 5 && cursor.y < r + unit * 1.5f;
-	if (!inside && !orbiting && elapsed >= duration && !ImGui::IsPopupOpen("Scene views")) return false;
 	auto& f = camera.frustum;
 	auto* list = ImGui::GetWindowDrawList();
 	const ImU32 white = IM_COL32(245, 245, 245, 255);

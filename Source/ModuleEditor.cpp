@@ -229,12 +229,9 @@ bool ModuleEditor::Start()
 	console = new WindowConsole();
 	sceneView = new WindowScene(*app, true);
 	gameView = new WindowGame(*app);
-	sceneTools = new Window();
-	sceneTools->name = "Scene Tools";
 	windows.emplace_back(console);
 	windows.emplace_back(sceneView);
 	windows.emplace_back(gameView);
-	windows.emplace_back(sceneTools);
 	auto* hierarchy = new WindowHierarchy();
 	gameView->revealCamera = [this, hierarchy](GameObject* object)
 	{
@@ -473,13 +470,15 @@ void ModuleEditor::DrawEditorGui()
 	}
 	SyncPlayback();
 	UpdateWindows();
-	DrawContext();
+	const float menuHeight = menuVisible ? ImGui::GetFrameHeightWithSpacing() : 0.f;
+	const float topInset = menuHeight + (sceneView->enabled ? SceneToolbar::Height() : 0.f);
+	DrawContext(topInset);
 	if (menuVisible)
 	{
 		if (auto* bar = ImGui::FindWindowByName("##MainMenuBar")) ImGui::BringWindowToDisplayFront(bar);
 	}
-	overlays.Console(*console, menuVisible);
-	if (overlays.EmberNotice(*ember, menuVisible)) OpenPanel(*ember);
+	overlays.Console(*console, topInset);
+	if (overlays.EmberNotice(*ember, topInset, sceneView->enabled ? SceneNavigation::Width() : 0.f)) OpenPanel(*ember);
 	vaultWindow->EndFrame();
 	eProps->codeEditor->Dialogs();
 	if (audioMixer) audioMixer->Sync();
@@ -542,7 +541,6 @@ const std::vector<ModuleEditor::ViewGroup>& ModuleEditor::ViewGroups()
 				if (panel.bit == Ember::Access::Game || panel.bit == Ember::Access::Scene) continue;
 				if (group.members & panel.bit) menus.push_back(panel.title);
 			}
-			if (group.members & Ember::Access::Scene) menus.push_back("Scene Tools");
 			if (group.members & Ember::Access::Library)
 			{
 				menus.insert(menus.end(), {"Vault", "History", "Find Usages", "Audio Mixer", "Animation", "Animator", "Timeline"});
@@ -600,7 +598,6 @@ void ModuleEditor::MainMenuBar()
 
 		if (ImGui::BeginMenu("Scene"))
 		{
-			item("Scene Tools");
 			if (ImGui::MenuItem("Focus Selection", "F", false, SceneProperties::Instance()->GetSelectedGO() != nullptr))
 				EditorHierarchy::Focus();
 			if (ImGui::MenuItem("Fullscreen", "F11", NativeWindowProperties::Instance()->fullScreenDesktop)) ToggleFullscreen();
@@ -741,7 +738,7 @@ void ModuleEditor::Shortcuts()
 	}
 
 	const auto* hovered = context.HoveredWindow;
-	const bool scene = hovered && hovered->RootWindow->ID == ImHashStr("Scene");
+	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
 	const bool allow = scene && (!app->scene->Playing() || inspecting) && !menuVisible && !busy && !dismissing;
 	auto* inspector = PanelByTitle("Inspector");
 	const auto tool = overlays.Radial(allow, Hierarchy().enabled, inspector->enabled, ember->enabled,
@@ -834,11 +831,11 @@ void ModuleEditor::SwitchCamera()
 	}
 }
 
-void ModuleEditor::DrawContext()
+void ModuleEditor::DrawContext(float topInset)
 {
 	auto* viewport = ImGui::GetMainViewport();
 	const float center = viewport->GetCenter().x;
-	const float top = viewport->Pos.y + 8 + (menuVisible ? ImGui::GetFrameHeightWithSpacing() : 0);
+	const float top = viewport->Pos.y + 8 + topInset;
 	if (app->scene->editingPrefab)
 	{
 		ImGui::SetNextWindowViewport(viewport->ID);
@@ -875,11 +872,6 @@ void ModuleEditor::ShowInspector()
 void ModuleEditor::ShowHierarchy()
 {
 	OpenPanel(Hierarchy());
-}
-
-void ModuleEditor::ShowSceneTools()
-{
-	OpenPanel(*sceneTools);
 }
 
 Window* ModuleEditor::PanelByTitle(std::string_view title) const
@@ -934,12 +926,7 @@ void ModuleEditor::UpdateWindows()
 	{
 		if (panel == sceneView || panel == gameView || panel == drawer || !panel->enabled) continue;
 		EditorWorkspace::Place(*panel);
-		if (panel == sceneTools)
-		{
-			if (panel->BeginWindow()) sceneView->DrawTools();
-			ImGui::End();
-		}
-		else panel->Update();
+		panel->Update();
 	}
 	drawer->DrawDrawer();
 	workspace.DrawShadows();
@@ -956,7 +943,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		const auto node = load.child(windows[i] == sceneTools ? "SceneTools" : windows[i]->SettingsKey());
+		const auto node = load.child(windows[i]->SettingsKey());
 		windows[i]->enabled = node.attribute("value").as_bool();
 		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
@@ -983,7 +970,7 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 {
 	for (int i = 0; i < windows.size(); ++i)
 	{
-		const auto* key = windows[i] == sceneTools ? "SceneTools" : windows[i]->SettingsKey();
+		const auto* key = windows[i]->SettingsKey();
 		auto node = save.child(key);
 		if (!node) node = save.append_child(key);
 		if (!node.attribute("value")) node.append_attribute("value");

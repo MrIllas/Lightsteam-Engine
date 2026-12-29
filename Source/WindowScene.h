@@ -26,7 +26,6 @@ public:
 
 	void Update() override;
 	void Start() override;
-	void DrawTools();
 	void Deactivate();
 	bool Manipulating() const;
 	ImVec2 gameResolution{960, 540};
@@ -39,7 +38,6 @@ private:
 		bool collapsed = false;
 	};
 
-	void DrawCanvasTools();
 	void UpdateDragPause();
 	void RenderSpace();
 	void SelectionActions(bool input, bool hovered);
@@ -56,7 +54,6 @@ private:
 	ImVec2 windowSize;
 	SceneSettings settings;
 	double showFlySpeedUntil = 0;
-	int toolsFrame = -1;
 	bool pausedByDrag = false;
 	SceneToolbar toolbar;
 	SceneGizmos gizmos;

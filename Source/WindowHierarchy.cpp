@@ -874,10 +874,13 @@ void WindowHierarchy::SceneActions(ModuleEditor& editor, bool menu)
 	}
 	if (!object)
 	{
-		if (menu && ImGui::MenuItem("Scene Tools")) editor.ShowSceneTools();
 		auto* parent = scene->root;
 		if (document.editingPrefab && parent->children.size() == 1) parent = parent->children.front();
-		if (document.Playing() || tree->Locked(parent) || (document.editingPrefab && !parent->parent)) return;
+		if (document.Playing() || tree->Locked(parent) || (document.editingPrefab && !parent->parent))
+		{
+			if (menu) ImGui::CloseCurrentPopup();
+			return;
+		}
 		if (menu) CreateMenu(parent);
 		const bool canPaste = !clipboard.empty() || !cutIds.empty();
 		bool paste = false;

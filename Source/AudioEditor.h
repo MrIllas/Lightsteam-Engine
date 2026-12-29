@@ -15,7 +15,7 @@ namespace AudioEditor
 	void Asset(ModuleAudio& audio, Resource& asset, bool writable, bool vault = false);
 	void FinishPreview(ModuleAudio& audio);
 	void StoreFinishedEdit();
-	void Toolbar();
+	void ToggleScenePreview();
 	void Drop(GameObject* target, const char* id, const float* position = nullptr);
 	bool Settings(GameConfig& game);
 	void Diagnostics();

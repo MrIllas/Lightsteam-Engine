@@ -289,21 +289,11 @@ namespace UIEditor
 		return drag >= 0;
 	}
 
-	void SceneTool::Toolbar()
+	void SceneTool::Toggle()
 	{
-		if (ImGui::SmallButton(active ? "3D" : "2D / Rect"))
-		{
-			active = !active;
-			drag = -1;
-			target.clear();
-		}
-		if (active)
-		{
-			ImGui::SameLine();
-			ImGui::Checkbox("Snap", &snap);
-			ImGui::SameLine();
-			ImGui::Checkbox("Isolate", &isolate);
-		}
+		active = !active;
+		drag = -1;
+		target.clear();
 	}
 	enum HANDLE
 	{
@@ -553,7 +543,8 @@ namespace UIEditor
 			root = scene.root;
 		if (!root)
 		{
-			list->AddText({origin.x + 16, origin.y + 16}, IM_COL32_WHITE, "Create a Canvas in the Hierarchy");
+			const char* hint = "Create a Canvas in the Hierarchy";
+			list->AddText({origin.x + (size.x - ImGui::CalcTextSize(hint).x) * .5f, origin.y + size.y * .5f}, IM_COL32_WHITE, hint);
 			return true;
 		}
 		const auto settings = preview ? UI::Defaults(UI_CANVAS) : Part(root, UI_CANVAS, true)->properties;

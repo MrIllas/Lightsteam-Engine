@@ -20,13 +20,6 @@ namespace
 		bool waiting = false;
 	};
 
-	float TopInset(bool menuVisible)
-	{
-		float inset = ImGui::GetFontSize();
-		if (menuVisible) inset += ImGui::GetFrameHeightWithSpacing();
-		return inset;
-	}
-
 	Tool Direction(ImVec2 offset, float radius, bool gesture)
 	{
 		const float distance = ImLengthSqr(offset);
@@ -147,14 +140,14 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool hierarchy, bool
 	return Tool::None;
 }
 
-void EditorOverlays::Console(WindowConsole& console, bool menuVisible)
+void EditorOverlays::Console(WindowConsole& console, float topInset)
 {
 	const auto* viewport = ImGui::GetMainViewport();
-	const ImVec2 origin = viewport->Pos + ImVec2(ImGui::GetFontSize(), TopInset(menuVisible));
+	const ImVec2 origin = viewport->Pos + ImVec2(ImGui::GetFontSize(), topInset + ImGui::GetFontSize());
 	console.DrawMessages(origin, viewport->Size.x * .55f);
 }
 
-bool EditorOverlays::EmberNotice(WindowAIChat& chat, bool menuVisible)
+bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float rightInset)
 {
 	const auto* pending = chat.PendingRequest();
 	if (!pending && (chat.noticeUntil <= ImGui::GetTime() || chat.notice.empty())) return false;
@@ -171,7 +164,7 @@ bool EditorOverlays::EmberNotice(WindowAIChat& chat, bool menuVisible)
 	const float em = ImGui::GetFontSize();
 	const float width = ImMin(ImGui::CalcTextSize(title.c_str()).x + em * 3.8f, viewport->Size.x * .39f);
 	const ImVec2 size(width, em * 2.45f);
-	const auto pos = viewport->Pos + ImVec2(viewport->Size.x - width - em, TopInset(menuVisible));
+	const auto pos = viewport->Pos + ImVec2(ImMax(0.f, viewport->Size.x - width - em - rightInset), topInset + em);
 	auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
 		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav;
 	if (radialOpen || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||

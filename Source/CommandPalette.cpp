@@ -163,7 +163,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	auto* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
 	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]
 	{
-		editor.ShowSceneTools();
+		editor.OpenPanel(*view);
 		view->toolbar.openSnaps = true;
 	}, "", "", "snapping grid distance angle increment"});
 	auto toggle = [&](const char* title, bool& value)

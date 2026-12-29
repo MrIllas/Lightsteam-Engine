@@ -1,10 +1,15 @@
 #include "SceneToolbar.h"
+#include "AudioEditor.h"
+#include "GameTime.h"
+#include "ModuleAudio.h"
 #include "Renderer.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "UIEditor.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include <algorithm>
+#include <array>
 
 namespace
 {
@@ -12,6 +17,9 @@ namespace
 	const char* spaceIcons[] = {"Hierarchy.cube", "Scene.world", "Scene.grid-4x4"};
 	const char* planeNames[] = {"XZ", "XY", "YZ"};
 	const char* states[] = {"Off", "Selected", "Always"};
+	constexpr float margin = 8.f;
+	constexpr float inset = 2.f;
+	constexpr float gap = 6.f;
 
 	const char* ModeIcon(DrawMode mode)
 	{
@@ -24,11 +32,16 @@ namespace
 		}
 	}
 
+	float ArrowWidth()
+	{
+		return ImGui::GetFontSize() + 4;
+	}
+
 	float Width(const char* label = nullptr, bool arrow = false)
 	{
-		float width = ImGui::GetFrameHeight() + 4;
-		if (label) width += ImGui::CalcTextSize(label).x + 5;
-		if (arrow) width += ImGui::GetFontSize();
+		float width = ImGui::GetFrameHeight() + 6;
+		if (label) width += ImGui::CalcTextSize(label).x + 3;
+		if (arrow) width += ImGui::GetFontSize() - 2;
 		return width;
 	}
 
@@ -36,26 +49,36 @@ namespace
 	{
 		const auto height = ImGui::GetFrameHeight();
 		const auto size = ImGui::GetFontSize();
-		auto pos = ImGui::GetCursorScreenPos();
-		const float width = Width(label, arrow);
+		const float width = icon ? Width(label, arrow) : ArrowWidth();
+		const bool pressed = ImGui::InvisibleButton(id, {width, height}, ImGuiButtonFlags_EnableNav);
+		const bool hovered = ImGui::IsItemHovered();
+		const bool held = ImGui::IsItemActive();
+		const auto pos = ImGui::GetItemRectMin();
+		const auto end = ImGui::GetItemRectMax();
 		auto* list = ImGui::GetWindowDrawList();
-		ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(active ? ImGuiCol_ButtonActive : ImGuiCol_Button));
-		const bool pressed = ImGui::Button(id, {width, height});
-		ImGui::PopStyleColor();
+		if (active || hovered || held)
+		{
+			const auto fill = ImGui::GetColorU32(active || held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
+			list->AddRectFilled(pos, end, fill, height * .5f);
+		}
+		if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 		ImGui::SetItemTooltip("%s", tip);
-		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
+		const auto tint = ImGui::GetColorU32(ImGuiCol_Text, active || hovered ? 1.f : .92f);
 		float y = pos.y + (height - size) * .5f;
 		float x = pos.x + (Width() - size) * .5f;
-		if (auto image = ImGui::GetLabelIcon(icon))
+		if (icon)
 		{
-			list->AddImage(image, {x, y}, {x + size, y + size}, {0, 0}, {1, 1}, tint);
+			if (auto image = ImGui::GetLabelIcon(icon))
+			{
+				list->AddImage(image, {x, y}, {x + size, y + size}, {0, 0}, {1, 1}, tint);
+			}
+			if (label) list->AddText({x + size + 4, y}, tint, label);
 		}
-		if (label) list->AddText({pos.x + Width(), y}, tint, label);
 		if (arrow)
 		{
-			x = pos.x + width - size * .6f;
+			x = end.x - (icon ? size * .72f : width * .55f);
 			y = pos.y + height * .5f;
-			float r = size * .22f;
+			const float r = size * .22f;
 			list->AddTriangleFilled({x - r, y - r / 2}, {x + r, y - r / 2}, {x, y + r / 2}, tint);
 		}
 		return pressed;
@@ -64,6 +87,7 @@ namespace
 	bool Dropdown(const char* popup)
 	{
 		auto bottom = ImGui::GetItemRectMax();
+		bottom.y += inset + 3;
 		const auto* viewport = ImGui::GetWindowViewport();
 		bool right = bottom.x > viewport->GetCenter().x;
 		if (!right) bottom.x = ImGui::GetItemRectMin().x;
@@ -74,8 +98,7 @@ namespace
 	void Arrow(const char* popup)
 	{
 		ImGui::SameLine(0, 1);
-		if (ImGui::ArrowButton("##options", ImGuiDir_Down)) ImGui::OpenPopup(popup);
-		ImGui::SetItemTooltip("%s", popup);
+		if (Tool("##options", nullptr, popup, false, nullptr, true)) ImGui::OpenPopup(popup);
 	}
 
 	void Value(const char* name, float& value, float maximum)
@@ -214,24 +237,57 @@ void SceneToolbar::Layers(SceneSettings& settings)
 	ImGui::EndTable();
 }
 
-void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneProperties& scene, Renderer& renderer)
+float SceneToolbar::Group::Measure(bool withLabels) const
 {
-	ImGui::PushID(index);
-	auto& op = settings.operation;
-	switch (index)
+	const bool dropdown = section == Section::Handles || section == Section::Mode;
+	float width = 2 * inset + buttons - 1;
+	for (int i = 0; i < buttons; ++i)
 	{
-	case 0:
+		width += Width(withLabels ? labels[i] : nullptr, dropdown);
+	}
+	if (section == Section::Grid || section == Section::Gizmos || section == Section::Snap)
+	{
+		width += ArrowWidth() + 1;
+	}
+	return width;
+}
+
+void SceneToolbar::DrawGroup(const Group& group, bool expanded, SceneSettings& settings, SceneProperties& scene,
+	Renderer& renderer, UIEditor::SceneTool& canvas)
+{
+	ImGui::PushID(group.name);
+	const char* label = expanded ? group.labels[0] : nullptr;
+	auto& op = settings.operation;
+	switch (group.section)
+	{
+	case Section::Canvas:
+		if (Tool("##Canvas", canvas.Active() ? "Hierarchy.cube" : "Hierarchy.square-dashed",
+			canvas.Active() ? "Return to the 3D Scene" : "2D / Rect", false, label))
+		{
+			canvas.Toggle();
+		}
+		break;
+	case Section::Rect:
+		if (Tool("##SnapRect", "Scene.ruler-measure", "Snap Canvas edges and centers", canvas.snap, label)) canvas.snap = !canvas.snap;
+		ImGui::SameLine(0, 1);
+		if (Tool("##Isolate", "Hierarchy.eye", "Show only the selected Canvas", canvas.isolate,
+			expanded ? group.labels[1] : nullptr)) canvas.isolate = !canvas.isolate;
+		break;
+	case Section::Audio:
+		if (Tool("##Audio", "Vault.Music", "Preview audio from the Scene camera (Play On Awake)",
+			AudioEditor::Engine().scenePreview, label)) AudioEditor::ToggleScenePreview();
+		break;
+	case Section::Transform:
 		if (Tool("##Move", "Scene.arrows-move", "Move (W)", op == ImGuizmo::TRANSLATE)) op = ImGuizmo::TRANSLATE;
 		ImGui::SameLine(0, 1);
 		if (Tool("##Rotate", "Scene.rotate", "Rotate (E)", op == ImGuizmo::ROTATE)) op = ImGuizmo::ROTATE;
 		ImGui::SameLine(0, 1);
 		if (Tool("##Scale", "Scene.resize", "Scale (R)", op == ImGuizmo::SCALE)) op = ImGuizmo::SCALE;
 		break;
-	case 1:
+	case Section::Handles:
 	{
-		const char* pivot = settings.center ? "Center" : "Pivot";
 		if (Tool("##Pivot", settings.center ? "Scene.focus-centered" : "Scene.transform-point", "Handle position (Z)", false,
-			labels ? pivot : nullptr, true)) ImGui::OpenPopup("Pivot");
+			label, true)) ImGui::OpenPopup("Pivot");
 		if (Dropdown("Pivot"))
 		{
 			if (ImGui::MenuItem("Center", nullptr, settings.center)) settings.center = true;
@@ -241,7 +297,7 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 		ImGui::SameLine(0, 1);
 		const int space = int(settings.space);
 		if (Tool("##Space", spaceIcons[space], "Handle orientation (X) - Scale uses local axes", false,
-			labels ? spaces[space] : nullptr, true)) ImGui::OpenPopup("Space");
+			expanded ? group.labels[1] : nullptr, true)) ImGui::OpenPopup("Space");
 		if (Dropdown("Space"))
 		{
 			for (int i = 0; i < 3; ++i)
@@ -252,8 +308,8 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 		}
 		break;
 	}
-	case 2:
-		if (Tool("##Grid", "Scene.grid-4x4", "Show grid", settings.gridVisible)) settings.gridVisible = !settings.gridVisible;
+	case Section::Grid:
+		if (Tool("##Grid", "Scene.grid-4x4", "Show grid", settings.gridVisible, label)) settings.gridVisible = !settings.gridVisible;
 		Arrow("Grid settings");
 		if (Dropdown("Grid settings"))
 		{
@@ -261,14 +317,16 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 			ImGui::EndPopup();
 		}
 		break;
-	case 3:
+	case Section::Snap:
 	{
 		auto& snap = settings.snaps;
-		if (Tool("##SnapMove", "Scene.ruler-measure", "Snap movement (hold Ctrl to invert)", snap.move)) snap.move = !snap.move;
+		if (Tool("##SnapMove", "Scene.ruler-measure", "Snap movement (hold Ctrl to invert)", snap.move, label)) snap.move = !snap.move;
 		ImGui::SameLine(0, 1);
-		if (Tool("##SnapRotate", "Scene.angle", "Snap rotation (hold Ctrl to invert)", snap.rotate)) snap.rotate = !snap.rotate;
+		if (Tool("##SnapRotate", "Scene.angle", "Snap rotation (hold Ctrl to invert)", snap.rotate,
+			expanded ? group.labels[1] : nullptr)) snap.rotate = !snap.rotate;
 		ImGui::SameLine(0, 1);
-		if (Tool("##SnapScale", "Scene.arrows-diagonal-2", "Snap scale (hold Ctrl to invert)", snap.scale)) snap.scale = !snap.scale;
+		if (Tool("##SnapScale", "Scene.arrows-diagonal-2", "Snap scale (hold Ctrl to invert)", snap.scale,
+			expanded ? group.labels[2] : nullptr)) snap.scale = !snap.scale;
 		Arrow("Snap settings");
 		if (Dropdown("Snap settings"))
 		{
@@ -277,8 +335,8 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 		}
 		break;
 	}
-	case 4:
-		if (Tool("##Gizmos", "Scene.3d-cube-sphere", "Show gizmos", settings.gizmos)) settings.gizmos = !settings.gizmos;
+	case Section::Gizmos:
+		if (Tool("##Gizmos", "Scene.3d-cube-sphere", "Show gizmos", settings.gizmos, label)) settings.gizmos = !settings.gizmos;
 		Arrow("Gizmo settings");
 		if (Dropdown("Gizmo settings"))
 		{
@@ -286,8 +344,9 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 			ImGui::EndPopup();
 		}
 		break;
-	case 5:
-		if (Tool("##DrawMode", ModeIcon(settings.mode), SceneSettings::ModeName(settings.mode), false, nullptr, true))
+	case Section::Mode:
+		if (Tool("##DrawMode", ModeIcon(settings.mode), expanded ? "Draw mode and effects" : SceneSettings::ModeName(settings.mode),
+			false, label, true))
 		{
 			ImGui::OpenPopup("Draw mode");
 		}
@@ -312,14 +371,59 @@ void SceneToolbar::Group(int index, bool labels, SceneSettings& settings, SceneP
 	ImGui::PopID();
 }
 
-void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer)
+int SceneToolbar::FitGroups(Group* groups, int count, float available, float& centerGap)
 {
-	// Palette access must also work when the snap controls are in the overflow menu.
+	// Keep the view controls icon-only. Expand the editing controls when space allows.
+	float used = (count - 1) * gap;
+	for (int i = 0; i < count; ++i) used += groups[i].Measure(false);
+	int visible = count;
+	if (used > available)
+	{
+		used += Width() + 2 * inset + gap;
+		while (visible && used > available)
+		{
+			--visible;
+			used -= groups[visible].Measure(false) + gap;
+		}
+	}
+	for (auto section : {Section::Rect, Section::Snap, Section::Handles})
+	{
+		for (int i = 0; i < visible; ++i)
+		{
+			auto& group = groups[i];
+			if (group.section != section) continue;
+			const float extra = group.Measure(true) - group.Measure(false);
+			if (used + extra <= available)
+			{
+				group.expanded = true;
+				used += extra;
+			}
+			break;
+		}
+	}
+	centerGap = ImMax(0.f, available - used);
+	return visible;
+}
+
+float SceneToolbar::Height()
+{
+	return margin + ImGui::GetFrameHeight() + 2 * inset;
+}
+
+bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas, bool input)
+{
+	const auto origin = ImGui::GetCursorScreenPos();
+	const float available = ImGui::GetContentRegionAvail().x - 2 * margin;
+	const float height = Height() - margin;
+	const bool stopped = GameTime::IsStopped();
+	const bool rect = stopped && canvas.Active();
+
+	// Keep the command available even when Snap is in the overflow or the Canvas is open.
 	if (openSnaps)
 	{
 		openSnaps = false;
 		ImGui::OpenPopup("Snap Settings##Palette");
-		ImGui::SetNextWindowPos(ImGui::GetCursorScreenPos(), ImGuiCond_Appearing);
+		ImGui::SetNextWindowPos({origin.x + margin, origin.y + Height() + gap}, ImGuiCond_Appearing);
 	}
 	if (ImGui::BeginPopup("Snap Settings##Palette"))
 	{
@@ -327,42 +431,72 @@ void SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Rendere
 		Snaps(settings.snaps);
 		ImGui::EndPopup();
 	}
-	const float height = ImGui::GetFrameHeight();
-	const float width = ImGui::GetContentRegionAvail().x;
-	const float button = Width();
-	const float gap = 9;
-	float sizes[] = {button * 3 + 2, Width("Center", true) + Width("Global", true) + 1,
-		button + height + 1, button * 3 + height + 3, button + height + 1, Width(nullptr, true)};
-	float full = 5 * gap;
-	for (float size : sizes) full += size;
-	const bool labels = width >= full;
-	if (!labels) sizes[1] = Width(nullptr, true) * 2 + 1;
-	float used = 0;
-	for (int i = 0; i < 6; ++i)
+
+	std::array<Group, 8> groups{};
+	int count = 0;
+	if (stopped) groups[count++] = {Section::Canvas, "SceneCanvas", 1, {rect ? "3D" : "2D / Rect"}};
+	if (!rect)
 	{
-		if (i)
-		{
-			ImGui::SameLine(0, gap);
-			if (i == 5)
-			{
-				const float extra = ImGui::GetContentRegionAvail().x - sizes[i] - ImGui::GetStyle().WindowPadding.x;
-				if (extra > 0) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + extra);
-			}
-			auto pos = ImGui::GetCursorScreenPos();
-			ImGui::GetWindowDrawList()->AddLine({pos.x - 5, pos.y + 3}, {pos.x - 5, pos.y + height - 3}, ImGui::GetColorU32(ImGuiCol_Separator));
-			used += gap;
-		}
-		if (used + sizes[i] + (i < 5 ? button + gap : 0) > width && !labels)
-		{
-			if (Tool("##More", "Icon.More", "More Scene tools")) ImGui::OpenPopup("More Scene tools");
-			if (Dropdown("More Scene tools"))
-			{
-				for (; i < 6; ++i) Group(i, true, settings, scene, renderer);
-				ImGui::EndPopup();
-			}
-			break;
-		}
-		Group(i, labels, settings, scene, renderer);
-		used += sizes[i];
+		groups[count++] = {Section::Mode, "SceneDrawMode", 1, {SceneSettings::ModeName(settings.mode)}};
+		groups[count++] = {Section::Grid, "SceneGrid", 1, {"Grid"}};
+		groups[count++] = {Section::Gizmos, "SceneGizmos", 1, {"Gizmos"}};
 	}
+	if (stopped) groups[count++] = {Section::Audio, "SceneAudio", 1, {"Audio"}};
+	const int right = count;
+	char move[24], rotate[24], scale[24];
+	if (rect)
+	{
+		groups[count++] = {Section::Rect, "SceneRect", 2, {"Snap", "Isolate"}};
+	}
+	else
+	{
+		const auto snap = settings.Snapping();
+		ImFormatString(move, sizeof(move), "%.4g", snap.absolute ? snap.cell : snap.distance);
+		ImFormatString(rotate, sizeof(rotate), "%.4g\xC2\xB0", snap.angle);
+		ImFormatString(scale, sizeof(scale), "%.4g", snap.amount);
+		groups[count++] = {Section::Transform, "SceneTransforms", 3};
+		groups[count++] = {Section::Handles, "SceneHandles", 2, {settings.center ? "Center" : "Pivot", spaces[int(settings.space)]}};
+		groups[count++] = {Section::Snap, "SceneSnapping", 3, {move, rotate, scale}};
+	}
+
+	float centerGap = 0;
+	const int visible = FitGroups(groups.data(), count, available, centerGap);
+
+	bool hovered = false;
+	float x = origin.x + margin;
+	const float y = origin.y + margin;
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
+	if (!input) flags |= ImGuiWindowFlags_NoInputs;
+	for (int i = 0; i < count; ++i)
+	{
+		const bool more = i == visible;
+		const auto& group = groups[i];
+		const float width = more ? Width() + 2 * inset : group.Measure(group.expanded);
+		if (i == right || (more && i < right)) x += centerGap;
+		const ImVec2 pos(x, y);
+		const ImVec2 end(x + width, y + height);
+		if (ImGui::IsMouseHoveringRect(pos, end)) hovered = true;
+		ImGui::SetCursorScreenPos(pos);
+		if (ImGui::BeginChild(more ? "SceneMore" : group.name, {width, height}, 0, flags | ImGuiWindowFlags_NoBackground))
+		{
+			auto* list = ImGui::GetWindowDrawList();
+			list->AddRectFilled(pos, end, ImGui::GetColorU32(ImGuiCol_WindowBg, .95f), height * .5f);
+			list->AddRect(pos, end, ImGui::GetColorU32(ImGuiCol_Text, .18f), height * .5f);
+			ImGui::SetCursorPos({inset, inset});
+			if (more)
+			{
+				if (Tool("##More", "Icon.More", "More Scene tools")) ImGui::OpenPopup("More Scene tools");
+				if (Dropdown("More Scene tools"))
+				{
+					for (int j = visible; j < count; ++j) DrawGroup(groups[j], true, settings, scene, renderer, canvas);
+					ImGui::EndPopup();
+				}
+			}
+			else DrawGroup(group, group.expanded, settings, scene, renderer, canvas);
+		}
+		ImGui::EndChild();
+		if (more) break;
+		x += width + gap;
+	}
+	return hovered;
 }

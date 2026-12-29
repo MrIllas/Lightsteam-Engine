@@ -85,7 +85,7 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 	}
 
 	const auto* hovered = ImGui::GetCurrentContext()->HoveredWindow;
-	const bool scene = hovered && hovered->RootWindow->ID == ImHashStr("Scene");
+	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
 	if (payload && ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
 		if (scene && !drawer.placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") &&
