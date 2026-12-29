@@ -36,7 +36,7 @@ namespace
 		Gizmos::DrawLine(end, end - direction * .22f + side);
 	}
 
-	void DrawLight(const LightSettings& light, float3 position, float3 forward)
+	void DrawLight(const LightSettings& light, float3 position, float3 forward, float3 right)
 	{
 		if (light.type == LightType::Directional)
 		{
@@ -52,6 +52,20 @@ namespace
 		if (light.type == LightType::Point)
 		{
 			Gizmos::DrawWireSphere(position, light.range);
+			return;
+		}
+		if (light.type == LightType::Area)
+		{
+			auto up = forward.Cross(right);
+			if (up.LengthSq() < 1e-10f) return;
+			up = up.Normalized() * (light.height * .5f);
+			right = up.Cross(forward).Normalized() * (light.width * .5f);
+			for (float sign : {-1.f, 1.f})
+			{
+				Gizmos::DrawLine(position - right + up * sign, position + right + up * sign);
+				Gizmos::DrawLine(position - up + right * sign, position + up + right * sign);
+			}
+			Arrow(position, forward);
 			return;
 		}
 		for (float degrees : {light.innerSpotAngle, light.spotAngle})
@@ -232,7 +246,8 @@ void SceneGizmos::DrawObject(GameObject* object, const SceneSettings& settings, 
 		if (layer(SceneSettings::LightName(object), light->active, light->settings.color))
 		{
 			const auto direction = world.TransformDir(float3::unitZ);
-			if (direction.LengthSq() > 1e-10f) DrawLight(light->settings, position, direction.Normalized());
+			if (direction.LengthSq() > 1e-10f)
+				DrawLight(light->settings, position, direction.Normalized(), world.TransformDir(float3::unitX));
 		}
 	}
 	if (auto* body = object->GetComponent<ComponentRigidbody>(RIGIDBODY))
@@ -288,6 +303,14 @@ bool SceneGizmos::Obscured(const Badge& badge) const
 	});
 }
 
+void SceneGizmos::IconsIn(const ImRect& area, std::vector<std::string>& hits) const
+{
+	for (const auto& badge : badges)
+	{
+		if (badge.shown.GetWidth() > 0 && area.Overlaps(badge.shown)) hits.push_back(badge.object->uuid);
+	}
+}
+
 GameObject* SceneGizmos::DrawIcons(const SceneSettings& settings)
 {
 	// Inspector edits can move meshes without a physics step.
@@ -309,6 +332,8 @@ GameObject* SceneGizmos::DrawIcons(const SceneSettings& settings)
 			if (color.w > .025f)
 			{
 				const ImVec2 topLeft(x, y), bottomRight(x + badge.size, y + badge.size);
+				if (badge.shown.GetWidth() == 0) badge.shown = ImRect(topLeft, bottomRight);
+				else badge.shown.Add(bottomRight);
 				const ImVec2 uv0(0, icon.flipped ? 1.f : 0.f), uv1(1, icon.flipped ? 0.f : 1.f);
 				const auto shadow = ImGui::ColorConvertFloat4ToU32({.03f, .03f, .03f, color.w * .8f});
 				for (auto d : {ImVec2(-1, 0), ImVec2(1, 0), ImVec2(0, -1), ImVec2(0, 1)})

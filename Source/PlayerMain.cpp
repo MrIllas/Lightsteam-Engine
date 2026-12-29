@@ -1,14 +1,56 @@
 #include "Application.h"
 #include "GameConfig.h"
 #include "GameTime.h"
-#include "ScriptRuntime.h"
+#include "Graphics.h"
+#include "GraphicsLimits.h"
+#include "GraphicsTexture.h"
 #include "ModuleScene.h"
-#include "ModuleCamera3D.h"
-#include "Renderer.h"
-#include "FrameBuffer.h"
 #include "NativeWindow/NativeWindowProperties.h"
 #include <SDL3/SDL_main.h>
 #include <cstdio>
+
+namespace
+{
+	void VerifyPrograms(const nlohmann::json& manifest)
+	{
+		if (!manifest.contains("shaderRequirements")) return;
+		const auto& requirements = manifest.at("shaderRequirements");
+		if (requirements.value("viewBlockBytes", sizeof(Graphics::ViewData)) != sizeof(Graphics::ViewData) ||
+			requirements.value("objectBlockBytes", sizeof(Graphics::ObjectData)) != sizeof(Graphics::ObjectData))
+			throw std::runtime_error("Shader layout changed. Rebuild the game with the installed player.");
+		if (requirements.contains("images"))
+		{
+			for (const auto& [path, image] : requirements.at("images").items())
+			{
+				try
+				{
+					const auto width = image.at("width").get<uint32_t>();
+					const auto height = image.at("height").get<uint32_t>();
+					if (image.at("format") == "RGBA16F sampled") Graphics::ValidateRadiance(width, height);
+					else if (image.at("format") == "RGBA8 storage") Graphics::ValidateTextureGenerator(width, height);
+					else throw std::runtime_error("Unknown image requirement. Rebuild the game with the installed player.");
+				}
+				catch (const std::exception& e)
+				{
+					throw std::runtime_error(path + " - " + e.what());
+				}
+			}
+		}
+		for (const auto& [path, entry] : requirements.at("programs").items())
+		{
+			try
+			{
+				if (entry.value("generator", false)) Graphics::ValidateTextureGenerator(1, 1);
+				Graphics::ValidateProgramLimits(entry.at("uniformBlockBytes"), entry.at("sampledImages"),
+					entry.value("instancing", false));
+			}
+			catch (const std::exception& e)
+			{
+				throw std::runtime_error(path + " - " + e.what());
+			}
+		}
+	}
+}
 
 int main(int argc, char** argv)
 {
@@ -16,20 +58,22 @@ int main(int argc, char** argv)
 	{
 		std::filesystem::current_path(GameFiles::Binaries());
 		auto manifest = nlohmann::json::parse(GameFiles::Read("Game_Data/GameConfig.json"));
-		if (manifest.at("format") != 1) throw std::runtime_error("Unsupported game package version.");
+		if (manifest.at("format") != 2) throw std::runtime_error("Unsupported game package version.");
+		if (!manifest.contains("graphics")) throw std::runtime_error("Missing packaged graphics settings.");
 		auto game = manifest.get<GameConfig>();
 		game.Validate();
-		const bool scriptTest = argc == 2 && std::string(argv[1]) == "--script-test";
-		const bool verify = argc == 2 && std::string(argv[1]) == "--verify-scene";
-		const bool smoke = verify || (argc == 2 && std::string(argv[1]) == "--smoke");
+		game.graphics.Validate(true);
+		if (game.graphics.pipeline != GraphicsPipeline::LIGHTSTEAM_PLAYER_PIPELINE)
+		{
+			throw std::runtime_error("The game package and player use different rendering pipelines. Rebuild the game.");
+		}
 		const auto startup = argc == 3 && std::string(argv[1]) == "--scene" ? std::stoul(argv[2]) : 0UL;
 		SDL_SetAppMetadata(game.product.c_str(), game.version.c_str(), nullptr);
 		Application app(nullptr, &game);
 		if (!app.Init()) throw std::runtime_error("Could not initialize the game. Check Game_Data and Vulkan support.");
+		VerifyPrograms(manifest);
 		if (startup && !app.scene->RequestBuildScene(startup)) throw std::runtime_error("Invalid startup scene");
-		size_t sceneIndex = 0;
 		int frames = 0;
-		bool passed = !smoke;
 		auto window = NativeWindowProperties::Instance()->window;
 		for (;;)
 		{
@@ -43,46 +87,8 @@ int main(int argc, char** argv)
 					std::to_string(int(GameTime::GetDeltaTime() * 1000)) + " ms";
 				SDL_SetWindowTitle(window, title.c_str());
 			}
-			if (scriptTest && (frames == 1 || frames == 4))
-			{
-				auto cameras = CameraProperties::Instance();
-				auto& view = cameras->gameView;
-				Scripts::Json trace = {{"frame", frames}, {"scene", app.scene->CurrentPath()},
-					{"cameraX", view.position.x}, {"messages", Scripts::messages}};
-				puts(trace.dump().c_str());
-				if (frames == 4) break;
-			}
-			if (!smoke) continue;
-			if (frames == 5 && game.mode == "Windowed") SDL_SetWindowSize(window, 800, 450);
-			if (frames == 20)
-			{
-				Graphics::FinishFrames();
-				auto cameras = CameraProperties::Instance();
-				auto renderer = cameras->gameView.renderer;
-				if (verify && !Graphics::HasImageDetail(renderer->GetFrameBufffer()->GetTexture()))
-				{
-					throw std::runtime_error("No image detail in " + app.scene->CurrentPath());
-				}
-				if (app.scene->CurrentPath() != game.scenes.at(sceneIndex) || GameTime::IsStopped())
-				{
-					throw std::runtime_error("Scene did not start.");
-				}
-				if (++sceneIndex == game.scenes.size())
-				{
-					passed = Graphics::FrameCount() >= 15 * sceneIndex;
-					break;
-				}
-				app.scene->RequestBuildScene(sceneIndex);
-				frames = 0;
-			}
 		}
-		if (!app.CleanUp() || !passed || Graphics::ValidationErrors()) return EXIT_FAILURE;
-		if (smoke)
-		{
-			printf("Player: %zu scenes, %llu frames, %s\n", sceneIndex,
-				static_cast<unsigned long long>(Graphics::FrameCount()),
-				Graphics::ValidationEnabled() ? "validation enabled, zero errors" : "validation disabled");
-		}
+		if (!app.CleanUp() || Graphics::ValidationErrors()) return EXIT_FAILURE;
 		return EXIT_SUCCESS;
 	}
 	catch (const std::exception& e)

@@ -35,7 +35,8 @@ namespace Ember
 		"Shaders",
 		"Builds",
 		"Editor and Windows",
-		"Images"};
+		"Images",
+		"Web research"};
 
 	inline constexpr ApprovalRule approvalRules[] = {
 		{"edit_code", "Revise this task's unsaved edits", approvalCategories[0]},
@@ -67,7 +68,8 @@ namespace Ember
 		{"build", "Export a build to the selected destination", approvalCategories[6]},
 		{"window", "Open, focus or close a window", approvalCategories[7]},
 		{"clear_logs", "Clear the Console", approvalCategories[7]},
-		{"generate_image", "Send an image generation request", approvalCategories[8]}};
+		{"generate_image", "Send an image generation request", approvalCategories[8]},
+		{"search_web", "Research public information online", approvalCategories[9]}};
 
 	struct ApprovalOverride
 	{
@@ -80,6 +82,6 @@ namespace Ember
 		Policy global = Policy::Automatic;
 		std::map<std::string, ApprovalOverride, std::less<>> overrides;
 
-		Policy GetPolicy(std::string_view key) const;
+		Policy GetPolicy(std::string_view key, bool requestedVaultAsset = false) const;
 	};
 }

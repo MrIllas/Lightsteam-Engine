@@ -49,10 +49,8 @@ namespace
 		if (!valid) throw std::runtime_error(reason);
 	}
 
-	fs::path Local(const std::string& path)
+	fs::path CheckedPath(const std::string& path)
 	{
-		Check(FileSystemProperties::Instance()->IsAssetPath(path) || path == "BuildSettings.json",
-			"Invalid history path: " + path);
 		fs::path result;
 		for (auto& part : FromUtf8(path))
 		{
@@ -62,6 +60,13 @@ namespace
 			Check(attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_REPARSE_POINT), "Linked path: " + path);
 		}
 		return result;
+	}
+
+	fs::path Local(const std::string& path)
+	{
+		Check(FileSystemProperties::Instance()->IsAssetPath(path) || path == "BuildSettings.json",
+			"Invalid history path: " + path);
+		return CheckedPath(path);
 	}
 
 	fs::path Blob(const Json& value)
@@ -711,6 +716,36 @@ void ProjectHistory::Protect(const std::string& path)
 	}
 }
 
+void ProjectHistory::ReplaceAsset(const std::string& path, const std::string& data)
+{
+	Check(started && !failed && recovery.is_null() && confirm.empty() && !actor, "Project history is unavailable.");
+	Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before replacing assets.");
+	Check(FileSystemProperties::Instance()->CanUserWrite(path), "Choose a writable Library folder.");
+	Check(!Drafts().contains(path), "Save or discard edits before replacing " + path);
+	const auto file = Local(path);
+	// Finish any preceding import, including script metadata, in its own history entry.
+	if (imported) CheckDisk();
+	else Capture(true);
+	Protect(path);
+	const auto original = GameFiles::Read(file);
+	Check(disk.contains(path) && original == GameFiles::Read(Blob(disk.at(path))), "The asset changed. Refresh before replacing it.");
+	if (data == original) return;
+
+	// Reload only this asset. A full external refresh would discard its undo history.
+	GameFiles::Replace(file, data);
+	try
+	{
+		Reload({path});
+	}
+	catch (...)
+	{
+		GameFiles::Replace(file, original);
+		Reload({path});
+		throw;
+	}
+	Capture(true);
+}
+
 void ProjectHistory::TrackFile(Values& result, const fs::path& path, bool baseline)
 {
 	auto key = Normalized(path);
@@ -1023,6 +1058,15 @@ void ProjectHistory::Task(const Ember::Conversation& chat, const Ember::Step& st
 	if (reason.empty()) reason = taskLabel;
 	if (Ember::SensitiveText(reason)) reason = action;
 	details = {{"chat", Ember::SensitiveText(chat.Label()) ? "Private" : chat.Label()}, {"model", chat.turns.back().modelName}, {"reason", reason}, {"taskId", taskId}};
+	if (!step.workerName.empty() && chat.task)
+	{
+		details["worker"] = step.workerName;
+		const auto& team = chat.turns[chat.task->first].team;
+		if (team)
+		{
+			if (auto* worker = team->Find(step.workerName)) details["model"] = worker->model;
+		}
+	}
 }
 
 void ProjectHistory::RollbackProcedure()
@@ -1294,6 +1338,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 					{
 						if (res->GetType() == RESOURCE_TYPE::MATERIAL || res->GetType() == RESOURCE_TYPE::SHADER ||
 							res->GetType() == RESOURCE_TYPE::SKYBOX || res->GetType() == RESOURCE_TYPE::RENDER_TEXTURE ||
+							res->GetType() == RESOURCE_TYPE::RENDER_PROFILE || res->GetType() == RESOURCE_TYPE::LIGHTING ||
 							res->GetType() == RESOURCE_TYPE::TEXTURE) app.resources->ImportFile(res);
 					}
 					release(res);
@@ -1488,25 +1533,37 @@ std::string ProjectHistory::Review(const std::vector<std::string>& paths)
 	return result;
 }
 
-std::string ProjectHistory::Review(const std::string& title, const Values& files)
+ProjectHistory::UsageResults ProjectHistory::FindUsages(const std::string& path) const
 {
+	Check(FileSystemProperties::Instance()->CanUserRead(path) && !path.ends_with(".meta") &&
+		fs::is_regular_file(CheckedPath(path)), "Choose a readable Library asset.");
+	Values files = {{path, "file"}};
+	const auto meta = path + ".meta";
+	if (fs::is_regular_file(CheckedPath(meta))) files[meta] = "file";
+	return References(files, false);
+}
+
+ProjectHistory::UsageResults ProjectHistory::References(const Values& files, bool deleting) const
+{
+	auto* folders = FileSystemProperties::Instance();
 	std::set<std::string> ids;
 	for (const auto& [path, value] : files)
 	{
 		if (SceneFormat::IsAssetPath(path)) ids.insert(path);
 		if (!path.ends_with(".meta")) continue;
-		const auto meta = Json::parse(GameFiles::Read(Local(path)), nullptr, false);
+		const auto meta = Json::parse(GameFiles::Read(deleting ? Local(path) : CheckedPath(path)), nullptr, false);
 		if (!meta.is_object()) continue;
 		if (const auto id = meta.value("UUID", ""); !id.empty()) ids.insert(id);
 		if (!meta.contains("Model Meshes")) continue;
 		for (auto& mesh : meta.at("Model Meshes"))
 		{
-			ids.insert(mesh.at("Uuid"));
+			if (const auto id = mesh.at("Uuid").get<std::string>(); !id.empty()) ids.insert(id);
 		}
 	}
+	Check(deleting || !ids.empty(), "This asset has no stored ID. Refresh Assets and try again.");
 	auto refers = [&](auto& self, const Json& data) -> bool
 	{
-		if (data.is_string()) return ids.contains(data.get<std::string>());
+		if (data.is_string()) return ids.contains(data.get_ref<const std::string&>());
 		if (data.is_structured())
 		{
 			for (auto& v : data)
@@ -1516,62 +1573,118 @@ std::string ProjectHistory::Review(const std::string& title, const Values& files
 		}
 		return false;
 	};
-	std::set<std::string> hits;
-	auto inspect = [&](const std::string& title, const Json& rows)
+	UsageResults results;
+	auto inspect = [&](const std::string& path, const Json& rows, bool current)
 	{
-		for (auto& row : rows)
+		std::map<std::string, std::string> objectPaths;
+		for (const auto& row : rows)
 		{
+			const auto object = row.value("UUID", "");
+			auto name = row.value("Name", "");
+			if (!deleting && row.contains("Parent_UUID"))
+			{
+				const auto parent = objectPaths.find(row.at("Parent_UUID").get<std::string>());
+				if (parent != objectPaths.end()) name = parent->second + " / " + name;
+				objectPaths[object] = name;
+			}
+			auto add = [&](const std::string& component)
+			{
+				results.matches.push_back({path, object, name + " / " + component, current});
+			};
 			if (row.contains("Prefab") && ids.contains(row.at("Prefab").at("Asset").get<std::string>()))
 			{
-				hits.insert(title + " / " + row.value("Name", "") + " / Prefab");
+				add("Prefab");
 			}
-		}
-		for (auto& row : rows)
-		{
-			for (auto& component : row.at("Components"))
+			if (row.contains("Lighting") && ids.contains(row.at("Lighting").get<std::string>()))
 			{
-				if (refers(refers, component))
-				{
-					std::string label = "Component " + std::to_string(component.at("Type").get<int>());
-					if (component.contains("Entries")) label = component.at("Type") == COLLIDERS ? "Collider" : "Script";
-					if (component.contains("Mesh Uuid")) label = "Mesh";
-					if (component.contains("Light")) label = "Light";
-					hits.insert(title + " / " + row.value("Name", "") + " / " + label);
-				}
+				add("Lighting");
+			}
+			for (const auto& component : row.at("Components"))
+			{
+				if (!refers(refers, component)) continue;
+				add(ComponentTypeToString(component.at("Type").get<CO_TYPE>()));
 			}
 		}
 	};
-	if (!files.contains(scene)) inspect(scene + " (open)", Scripts::Snapshot(app.scene->Authored()));
-	for (ProjectFolder* root : FileSystemProperties::Instance()->AssetRoots())
+	auto* authored = app.scene->Authored();
+	auto active = deleting ? scene : app.scene->Path(true);
+	if (!deleting && app.scene->editingPrefab)
+	{
+		auto* prefab = ResourceProperties::Instance()->Find<Resource>(authored->uuid.c_str());
+		active = prefab ? prefab->GetAssetsFile() : "";
+	}
+	if (!files.contains(active) && (deleting || active.empty() || folders->CanUserRead(active)))
+	{
+		inspect(active, Scripts::Snapshot(authored), true);
+	}
+
+	auto read = [&](const fs::path& path, const std::string& file, bool hierarchy)
+	{
+		const auto start = results.matches.size();
+		try
+		{
+			const auto data = Json::parse(GameFiles::Read(path));
+			if (hierarchy) inspect(file, data.at("GameObjects"), false);
+			else if (refers(refers, data)) results.matches.push_back({file});
+		}
+		catch (const std::exception&)
+		{
+			if (deleting) throw;
+			results.matches.resize(start);
+			results.unreadable.push_back(file);
+		}
+	};
+	for (ProjectFolder* root : folders->AssetRoots())
 	{
 		const auto folder = FromUtf8(root->path);
-		if (!fs::is_directory(folder) || Linked(folder))
+		if (!fs::is_directory(folder) || Linked(folder) || (!deleting && !root->CanUserRead()))
 		{
 			continue;
 		}
 		for (auto it = fs::recursive_directory_iterator(folder); it != fs::recursive_directory_iterator(); ++it)
 		{
-			if (Linked(it->path()))
+			const auto file = Normalized(it->path());
+			if (Linked(it->path()) || (!deleting && !folders->CanUserRead(file)))
 			{
 				it.disable_recursion_pending();
 				continue;
 			}
-			auto file = Normalized(it->path());
-			auto ext = it->path().extension();
-			if (files.contains(file) || !it->is_regular_file()) continue;
-			if (!_wcsicmp(ext.c_str(), L".sc") || !_wcsicmp(ext.c_str(), L".prefab"))
+			if (files.contains(file) || (!deleting && file == active) || !it->is_regular_file()) continue;
+			const auto ext = Utf8(it->path().extension());
+			if (ext.empty()) continue;
+			const auto type = ModuleResources::GetResourceType(ext.substr(1));
+			if (type == RESOURCE_TYPE::SCENE || type == RESOURCE_TYPE::PREFAB)
 			{
-				inspect(file, Json::parse(GameFiles::Read(it->path())).at("GameObjects"));
+				read(it->path(), file, true);
 			}
-			else if (!_wcsicmp(ext.c_str(), L".playlist") || !_wcsicmp(ext.c_str(), L".skybox") || !_wcsicmp(ext.c_str(), L".material") || !_wcsicmp(ext.c_str(), L".mat"))
+			else if (type == RESOURCE_TYPE::MATERIAL || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
+				type == RESOURCE_TYPE::SKYBOX || type == RESOURCE_TYPE::RENDER_PROFILE || type == RESOURCE_TYPE::LIGHTING)
 			{
-				if (refers(refers, Json::parse(GameFiles::Read(it->path())))) hits.insert(file);
+				read(it->path(), file, false);
+			}
+			else if (!deleting && (type == RESOURCE_TYPE::RENDER_TEXTURE || type == RESOURCE_TYPE::UI_ATLAS ||
+				type == RESOURCE_TYPE::UI_ANIMATION || type == RESOURCE_TYPE::ANIMATION_DATA))
+			{
+				read(it->path(), file, false);
 			}
 		}
 	}
-	if (fs::exists("BuildSettings.json") && refers(refers, Json::parse(GameFiles::Read("BuildSettings.json"))))
+	if (fs::exists("BuildSettings.json") && (deleting || !Linked("BuildSettings.json")))
 	{
-		hits.insert("Build Settings");
+		read(Local("BuildSettings.json"), "BuildSettings.json", false);
+	}
+	return results;
+}
+
+std::string ProjectHistory::Review(const std::string& title, const Values& files)
+{
+	std::set<std::string> hits;
+	for (const auto& usage : References(files, true).matches)
+	{
+		auto label = usage.path == "BuildSettings.json" ? "Build Settings" : usage.path;
+		if (usage.current) label += " (open)";
+		if (!usage.label.empty()) label += " / " + usage.label;
+		hits.insert(std::move(label));
 	}
 	std::string result = "Move " + title + " to Pending Deletions?";
 	if (!hits.empty())
@@ -2187,7 +2300,7 @@ bool ProjectHistory::Detached() const
 
 bool ProjectHistory::Switching() const
 {
-	return switching;
+	return sceneRequest != SceneRequest::None;
 }
 
 void ProjectHistory::ExchangeScene()
@@ -2223,7 +2336,7 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 		operation();
 		return;
 	}
-	if (app.scene->Playing() || app.scene->editingPrefab || switching) return;
+	if (app.scene->Playing() || app.scene->editingPrefab || Switching()) return;
 	runningBackground = true;
 	ExchangeScene();
 	try
@@ -2242,7 +2355,7 @@ void ProjectHistory::WithEmberScene(const std::function<void()>& operation)
 
 void ProjectHistory::PollEmber()
 {
-	if (!ember || switching || app.scene->editingPrefab) return;
+	if (!ember || Switching() || app.scene->editingPrefab) return;
 	auto& session = ember->chatSession;
 	auto& chat = session.Current();
 	if (!background)
@@ -2322,28 +2435,77 @@ void ProjectHistory::OpenTarget(const std::string& path)
 	ResetScene();
 }
 
-void ProjectHistory::Switch(std::string path)
+bool ProjectHistory::ReadyToBuild(bool run)
 {
-	if (app.scene->Playing() || app.scene->Locked()) return;
+	if (Switching() || !confirm.empty() || !recovery.is_null() || !error.empty()) return false;
+	const auto& path = app.scene->Path(true);
+	const auto& build = settings.settings;
+	if (!std::ranges::contains(build.game.scenes, path) || std::ranges::contains(build.disabledScenes, path)) return true;
+
+	// A shortcut can arrive before the current edit has reached the end-of-frame snapshot.
+	Perform([this] { Capture(true); });
+	if (!error.empty()) return false;
+	if (!Dirty()) return true;
+	if (app.scene->Playing() || app.scene->Locked())
+	{
+		Fail("Stop Play and finish prefab editing to save the scene before building.");
+		return false;
+	}
+	sceneRequest = run ? SceneRequest::BuildAndRun : SceneRequest::Build;
+	return false;
+}
+
+void ProjectHistory::Switch(std::string path, std::function<void()> opened)
+{
+	if (Switching() || app.scene->Playing() || app.scene->Locked()) return;
 	Perform([this] { Capture(true); });
 	if (!error.empty()) return;
 	target = std::move(path);
-	switching = true;
+	onSceneOpened = std::move(opened);
+	sceneRequest = SceneRequest::Open;
 	if (!Dirty()) Perform([this] { ResumeSwitch(); });
+}
+
+void ProjectHistory::SaveForRequest()
+{
+	if (app.scene->CurrentPath().empty())
+	{
+		needsSave = true;
+		settings.Choose("Save Scene As");
+		return;
+	}
+	if (!app.scene->SaveScene(scene))
+	{
+		if (sceneRequest == SceneRequest::Build || sceneRequest == SceneRequest::BuildAndRun)
+			sceneRequest = SceneRequest::None;
+		Fail(app.scene->LastError());
+		return;
+	}
+	ResumeSwitch();
 }
 
 void ProjectHistory::ResumeSwitch()
 {
-	switching = false;
-	if (quitting)
+	const auto request = std::exchange(sceneRequest, SceneRequest::None);
+	if (request == SceneRequest::Build || request == SceneRequest::BuildAndRun)
 	{
-		quitting = false;
+		settings.Build(request == SceneRequest::BuildAndRun);
+		// This popup runs after the frame's regular capture. Record the settings write now
+		// so it isn't mistaken for an external change that clears the build result.
+		Capture(true);
+		return;
+	}
+	if (request == SceneRequest::Quit)
+	{
 		app.StopEngine();
 		return;
 	}
+	if (request != SceneRequest::Open) return;
+	auto opened = std::exchange(onSceneOpened, {});
 	OpenTarget(target);
 	Log(target.empty() ? "New scene" : "Open scene", scene);
 	StoreRecovery();
+	if (opened) opened();
 }
 
 bool ProjectHistory::Quit()
@@ -2367,7 +2529,7 @@ bool ProjectHistory::Quit()
 	}
 	if (Dirty())
 	{
-		quitting = switching = true;
+		sceneRequest = SceneRequest::Quit;
 		return false;
 	}
 	if (!code.RequestExit()) return false;
@@ -2435,12 +2597,17 @@ void ProjectHistory::Configure(bool ember)
 	}
 }
 
+bool ProjectHistory::CanEdit() const
+{
+	return started && !app.scene->Playing() && !app.scene->Locked() && confirm.empty() &&
+		!Switching() && recovery.is_null();
+}
+
 void ProjectHistory::Menu()
 {
 	auto* ctx = ImGui::GetCurrentContext();
 	auto* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
-	bool available = started && !app.scene->Playing() && !app.scene->Locked() && confirm.empty() &&
-		!switching && recovery.is_null();
+	const bool available = CanEdit();
 	bool keyboard = available && !ctx->IO.WantTextInput && !ctx->ActiveId &&
 		(!nav || nav != ImGui::FindWindowByName("Code Editor")) &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
@@ -2462,16 +2629,17 @@ void ProjectHistory::Menu()
 	ImGui::EndMenu();
 }
 
-void ProjectHistory::ChatButtons(const Ember::Conversation& chat)
+void ProjectHistory::DrawChatHistoryMenu(const Ember::Conversation& chat)
 {
 	for (bool redo : {false, true})
 	{
-		if (redo) ImGui::SameLine();
 		auto group = Next(chat.id, redo);
-		ImGui::BeginDisabled(!group || chat.Busy() || chat.task || app.scene->Playing() || app.scene->Locked());
-		if (ImGui::Button(redo ? "Redo" : "Undo")) Request(chat.id, redo);
-		ImGui::EndDisabled();
-		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		const bool available = group && !chat.Busy() && !chat.task && !app.scene->Playing() && !app.scene->Locked();
+		if (ImGui::MenuItem(redo ? "Redo" : "Undo", nullptr, false, available))
+		{
+			Request(chat.id, redo);
+		}
+		else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 		{
 			ImGui::SetTooltip("%s Task: %s", redo ? "Redo" : "Undo", group ? group->value("label", "").c_str() : "None");
 		}
@@ -2577,7 +2745,7 @@ void ProjectHistory::Dialogs()
 		if (!Dirty()) Perform([this] { ResumeSwitch(); });
 	}
 	auto title = !error.empty() ? "History conflict" : !recovery.is_null() ? "Recover unsaved work"
-		: switching && !needsSave										   ? "Unsaved scene"
+		: Switching() && !needsSave										   ? "Unsaved scene"
 																		   : confirm.c_str();
 	if (!*title) return;
 	ImGui::OpenPopup(title);
@@ -2611,35 +2779,33 @@ void ProjectHistory::Dialogs()
 			});
 		}
 	}
-	else if (switching && !needsSave)
+	else if (Switching() && !needsSave)
 	{
+		const bool building = sceneRequest == SceneRequest::Build || sceneRequest == SceneRequest::BuildAndRun;
 		// An unsaved scene is keyed by an internal id that means nothing to the user.
 		const auto name = scene.starts_with("untitled-") ? "Untitled scene" : scene.substr(scene.find_last_of('/') + 1);
 		ImGui::TextWrapped("Save changes to %s?", name.c_str());
-		if (button("Save"))
+		if (button("Save")) Perform([this] { SaveForRequest(); });
+		if (building) ImGui::SetItemDefaultFocus();
+		else
 		{
-			Perform([this]
+			ImGui::SameLine();
+			if (button("Discard"))
 			{
-				if (app.scene->CurrentPath().empty())
+				Perform([this]
 				{
-					needsSave = true;
-					settings.Choose("Save Scene As");
-				}
-				else if (app.scene->SaveScene(scene)) ResumeSwitch();
-				else Fail(app.scene->LastError());
-			});
+					Discard();
+					ResumeSwitch();
+				});
+			}
 		}
 		ImGui::SameLine();
-		if (button("Discard"))
+		if (ImGui::Button("Cancel") || (building && ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
 		{
-			Perform([this]
-			{
-				Discard();
-				ResumeSwitch();
-			});
+			sceneRequest = SceneRequest::None;
+			onSceneOpened = {};
+			ImGui::CloseCurrentPopup();
 		}
-		ImGui::SameLine();
-		if (button("Cancel")) switching = quitting = false;
 	}
 	else
 	{

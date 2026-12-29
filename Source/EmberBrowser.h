@@ -16,6 +16,7 @@ namespace Ember
 		void Begin();
 		void Finish();
 		void Draw();
+		static bool DrawWebResearch(const std::vector<WebRecord>& records);
 		void AttachButton(float size);
 		bool HasControls() const;
 		void Controls();
@@ -60,6 +61,7 @@ namespace Ember
 		bool grid = true;
 		bool showingArchives = false;
 		std::string archiveQuery, archiveId, archiveText, archiveStatus;
+		std::vector<WebRecord> archiveWeb;
 		std::vector<std::pair<std::string, std::string>> archiveMatches;
 		void DrawArchives();
 		void SearchArchives();

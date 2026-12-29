@@ -117,7 +117,7 @@ namespace Ember
 
 	void ChatSession::AddKnowledge(Conversation& chat, Request& request)
 	{
-		const size_t budget = 3 * CompactionThreshold(*ai.Active());
+		const size_t budget = 3 * CompactionThreshold(*ProfileFor(chat));
 		const size_t used = RequestBytes(request);
 		if (budget <= used) return;
 		const auto allowed = ai.skills.textOnly ? 0u : ai.GetPermissions() | chat.turns.back().plan.once;

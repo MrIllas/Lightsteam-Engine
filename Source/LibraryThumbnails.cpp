@@ -1,9 +1,16 @@
 #include "Globals.h"
 #include "LibraryThumbnails.h"
+#include "AssetPreview.h"
 #include "GameConfig.h"
+#include "Material.h"
+#include "ModuleResources.h"
 #include "ProjectCatalog.h"
+#include "ResourceMaterial.h"
+#include "ResourceShader.h"
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
+#include "Radiance.h"
+#include <fstream>
 #include "DevIL/include/il.h"
 #include "DevIL/include/ilu.h"
 #include "ImGui/imgui.h"
@@ -18,6 +25,12 @@ namespace
 	size_t Slots(int resolution)
 	{
 		return resolution > 128 ? 4 : 1;
+	}
+
+	uint64_t ShaderRevision(const std::string& id)
+	{
+		auto* resource = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+		return resource && resource->GetShader() ? resource->GetShader()->Revision() : 0;
 	}
 
 	// DevIL's origin and filter are shared with the engine's texture importer.
@@ -43,6 +56,34 @@ namespace
 		}
 	};
 
+	// Sample the base level directly. Import mips contain prefiltered lighting,
+	// and loading a full floating-point panorama here can exceed the preview budget.
+	LibraryThumbnails::Preview LoadRadiancePreview(const std::string& path, int resolution)
+	{
+		std::ifstream file(path, std::ios::binary | std::ios::ate);
+		const auto size = file.tellg();
+		if (size < 128) return {};
+		file.seekg(0);
+		std::string header(128, 0);
+		if (!file.read(header.data(), header.size())) return {};
+		const auto [width, height] = Radiance::Dimensions(header, size_t(size));
+		const int w = std::min(resolution, width), h = w / 2;
+		std::vector<float> row(width * 4);
+		std::vector<uint8_t> pixels(w * h * 4);
+		for (int y = 0; y < h; ++y)
+		{
+			int sy = (2 * y + 1) * height / (2 * h);
+			file.seekg(128 + std::streamoff(sy) * width * 16);
+			if (!file.read(reinterpret_cast<char*>(row.data()), std::streamsize(width) * 16)) return {};
+			for (int x = 0; x < w; ++x)
+			{
+				int sx = (2 * x + 1) * width / (2 * w);
+				Radiance::PreviewPixel(row.data() + 4 * sx, pixels.data() + 4 * (y * w + x));
+			}
+		}
+		return {Graphics::CreateTexture(w, h, pixels.data()), w, h, false, width, height};
+	}
+
 	LibraryThumbnails::Preview LoadPreview(const std::filesystem::path& path, int previewSize)
 	{
 		const auto bytes = GameFiles::Read(path);
@@ -66,6 +107,9 @@ namespace
 	}
 }
 
+LibraryThumbnails::LibraryThumbnails() = default;
+LibraryThumbnails::~LibraryThumbnails() = default;
+
 void LibraryThumbnails::BeginFrame()
 {
 	++frame;
@@ -74,7 +118,8 @@ void LibraryThumbnails::BeginFrame()
 
 LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, float displaySize)
 {
-	if (resource.texture)
+	const bool radiance = Radiance::IsSource(resource.GetAssetsFile());
+	if (resource.texture && !radiance)
 	{
 		const auto& texture = resource.texture->texture;
 		if (texture.w && texture.h && Graphics::IsTexture(texture.id))
@@ -108,26 +153,16 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 		return found->second.preview;
 	}
 
-	Remove(id);
-	while (usedSlots + Slots(resolution) > cacheLimit)
-	{
-		const auto oldest = std::ranges::min_element(cache, {}, [](const auto& pair) { return pair.second.lastUsed; });
-		// Never evict a texture referenced by this frame's draw list.
-		if (oldest->second.lastUsed == frame) return {};
-		Remove(oldest->first);
-	}
-
-	--remaining;
 	// Cache failures too, until the source changes.
-	auto& entry = cache[id];
-	entry.resolution = resolution;
-	usedSlots += Slots(resolution);
-	entry.lastUsed = frame;
+	auto* reserved = Reserve(id, resolution, Slots(resolution));
+	if (!reserved) return {};
+	auto& entry = *reserved;
 	entry.modified = modified;
 	entry.checkAfter = now + 1;
 	try
 	{
-		if (!error) entry.preview = LoadPreview(path, resolution);
+		if (!error && radiance) entry.preview = LoadRadiancePreview(resource.GetProjectFile(), resolution);
+		else if (!error) entry.preview = LoadPreview(path, resolution);
 	}
 	catch (const std::exception& exception)
 	{
@@ -136,17 +171,86 @@ LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceTexture& resource, flo
 	return entry.preview;
 }
 
+LibraryThumbnails::Preview LibraryThumbnails::Get(ResourceMaterial& resource, float displaySize)
+{
+	const auto id = resource.GetUUID();
+	int resolution = 128;
+	if (displaySize > 128) resolution = 256;
+	else if (displaySize <= 48) resolution = 64;
+	auto found = cache.find(id);
+	if (found != cache.end())
+	{
+		auto& entry = found->second;
+		if (entry.lastUsed == frame) return entry.preview;
+		entry.lastUsed = frame;
+		if (!remaining || !Graphics::Recording()) return entry.preview;
+		if (entry.resolution >= resolution && entry.resources == Resource::Changes() &&
+			entry.materialRevision == resource.Revision() && entry.shaderRevision == ShaderRevision(entry.shader))
+		{
+			return entry.preview;
+		}
+	}
+	if (!remaining || !Graphics::Recording()) return {};
+
+	// Each color target also owns a depth image.
+	const size_t slots = resolution == 64 ? 1 : 2 * Slots(resolution);
+	auto* entry = Reserve(id, resolution, slots);
+	if (!entry) return {};
+	try
+	{
+		if (!materialPreview || materialPreview->Revision() != Resource::Changes())
+		{
+			materialPreview = std::make_unique<AssetPreview>(resource);
+		}
+		if (auto surface = resource.Get())
+		{
+			entry->shader = surface->ShaderId();
+			const auto image = materialPreview->Thumbnail(surface, resolution);
+			entry->preview = {image, resolution, resolution, true};
+		}
+	}
+	catch (const std::exception& exception)
+	{
+		LOG(LOG_TYPE::ATTENTION, "Cannot preview %s: %s", resource.GetAssetsFile().c_str(), exception.what());
+	}
+	entry->resources = Resource::Changes();
+	entry->materialRevision = resource.Revision();
+	entry->shaderRevision = ShaderRevision(entry->shader);
+	return entry->preview;
+}
+
+LibraryThumbnails::Cached* LibraryThumbnails::Reserve(const std::string& id, int resolution, size_t slots)
+{
+	Remove(id);
+	while (usedSlots + slots > cacheLimit)
+	{
+		const auto oldest = std::ranges::min_element(cache, {}, [](const auto& pair) { return pair.second.lastUsed; });
+		// Never evict a texture referenced by this frame's draw list.
+		if (oldest->second.lastUsed == frame) return nullptr;
+		Remove(oldest->first);
+	}
+	--remaining;
+	auto& entry = cache[id];
+	entry.resolution = resolution;
+	entry.slots = slots;
+	usedSlots += slots;
+	entry.lastUsed = frame;
+	return &entry;
+}
+
 void LibraryThumbnails::Remove(const std::string& id)
 {
 	auto it = cache.find(id);
 	if (it == cache.end()) return;
-	usedSlots -= Slots(it->second.resolution);
+	usedSlots -= it->second.slots;
 	Graphics::Destroy(it->second.preview.handle);
 	cache.erase(it);
 }
 
 void LibraryThumbnails::Clear()
 {
+	scenes.Clear();
+	materialPreview.reset();
 	fonts.Clear();
 	for (const auto& [id, entry] : cache)
 	{

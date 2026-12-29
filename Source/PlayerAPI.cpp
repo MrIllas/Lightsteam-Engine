@@ -1,7 +1,15 @@
 #include "PlayerAPI.h"
+#include "Renderer.h"
 #include "Application.h"
 #include "ComponentCamera.h"
 #include "CameraAsset.h"
+#include "ModuleResources.h"
+#include "ResourceMaterial.h"
+#include "ResourceTexture.h"
+#if LIGHTSTEAM_HAS_POLYX
+#include "Pipelines/Polyx/TexelSplatting.h"
+#endif
+#include "VisualPick.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "Gizmos/Gizmos.h"
@@ -22,6 +30,39 @@ namespace PlayerAPI
 	{
 		using Json = nlohmann::ordered_json;
 		GameConfig config;
+		std::optional<GameConfig> editorSettings;
+		std::string playProfile;
+
+		std::filesystem::path GraphicsPreferences()
+		{
+			if (config.gameId.empty() || config.gameId.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos)
+				return {};
+			char* directory = SDL_GetPrefPath("Lightsteam", config.gameId.c_str());
+			if (!directory) return {};
+			std::filesystem::path folder(reinterpret_cast<const char8_t*>(directory));
+			SDL_free(directory);
+			return folder / "Graphics.json";
+		}
+
+		void SetGraphicsProfile(const std::string& id, bool player)
+		{
+			if (GameTime::IsStopped()) throw std::runtime_error("Changing graphics profiles requires Play.");
+			if (!config.graphics.Select(id)) throw std::runtime_error("Unknown graphics profile for this pipeline.");
+			if (!player)
+			{
+				playProfile = id;
+				return;
+			}
+			try
+			{
+				const auto path = GraphicsPreferences();
+				if (!path.empty()) GameFiles::Replace(path, Json{{"profile", id}}.dump());
+			}
+			catch (const std::exception& error)
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Could not save graphics preference: %s", error.what());
+			}
+		}
 		bool quitRequested = false;
 		std::optional<bool> savedVsync;
 
@@ -182,21 +223,43 @@ namespace PlayerAPI
 			return result;
 		}
 
-		CameraRect PixelRect(Camera& camera, const SDL_Rect& view)
+		struct ScreenRect
 		{
+			float x, y, width, height;
+		};
+
+		ScreenRect ScreenArea(CameraRect area, float2 scale)
+		{
+			return {area.x * scale.x, area.y * scale.y, area.width * scale.x, area.height * scale.y};
+		}
+
+		CameraMapping ViewMapping(const Camera& camera, const Viewport& display, float2& scale)
+		{
+			const auto& view = display.image;
+			scale = float2(1, 1);
 			if (camera.options.mode == CameraOptions::Mode::Texture)
 			{
 				auto* target = CameraAsset::Find(camera.options.target, RESOURCE_TYPE::RENDER_TEXTURE);
 				if (target)
 				{
 					const auto& data = target->Settings();
-					return camera.Fit(data.at("width"), data.at("height"));
+					return camera.Mapping(data.at("width"), data.at("height"));
 				}
 			}
-			return camera.Fit(view.w, view.h);
+			// A high-DPI player or scaled Game panel can present a different number
+			// of logical pixels, even in Update before the camera binds for drawing.
+			auto* cameras = CameraProperties::Instance();
+			auto* renderer = cameras->gameView.renderer;
+			if ((cameras->boundToken || display.window) && renderer && !Scripts::syntheticInput &&
+				renderer->size.x > 0 && renderer->size.y > 0 && view.w > 0 && view.h > 0)
+			{
+				scale = float2(view.w / renderer->size.x, view.h / renderer->size.y);
+				return camera.Mapping(int(renderer->size.x), int(renderer->size.y));
+			}
+			return camera.Mapping(view.w, view.h);
 		}
 
-		bool WorldToScreen(const Frustum& f, const CameraRect& view, float3& point)
+		bool WorldToScreen(const Frustum& f, const ScreenRect& view, float3& point)
 		{
 			auto relative = point - f.pos;
 			float depth = f.front.Dot(relative);
@@ -210,7 +273,25 @@ namespace PlayerAPI
 			return true;
 		}
 
-		Json Projection(GameObject* owner, const std::string& key, const Json& value, const SDL_Rect& view)
+		bool Pickable(const ComponentCamera& component, const CameraProperties& views)
+		{
+			if (!component.ActiveInScene()) return false;
+			const auto& options = component.camera.options;
+			if (options.mode == CameraOptions::Mode::MainOnly)
+			{
+				if (views.boundToken) return views.boundToken == component.token;
+				return &component == views.Visible();
+			}
+			if (options.mode == CameraOptions::Mode::Texture)
+			{
+				auto* target = CameraAsset::Find(options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+				return target && target->problem.empty() && !target->GetProjectFile().empty() &&
+					target->Settings().at("generator") == "";
+			}
+			return true;
+		}
+
+		Json Projection(GameObject* owner, const std::string& key, const Json& value, const Viewport& view)
 		{
 			auto* c = owner ? owner->GetComponent<ComponentCamera>(CAMERA) : nullptr;
 			if (!c) throw std::runtime_error("Camera required");
@@ -218,21 +299,51 @@ namespace PlayerAPI
 			auto* views = CameraProperties::Instance();
 			const bool frozen = c->token == views->boundToken && key != "near" && key != "far";
 			auto& camera = frozen ? views->gameView : c->camera;
-			auto& f = camera.frustum;
-			if (key.starts_with("setting."))
+			const bool polyx = key.starts_with("polyx.");
+			if (polyx || key.starts_with("setting."))
 			{
-				auto name = key.substr(8);
+				auto name = key.substr(polyx ? 6 : 8);
+				if (!value.is_null() && GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
+#if LIGHTSTEAM_HAS_POLYX
+				if (polyx != PolyxViewSettings::IsField(name)) throw std::runtime_error("Invalid camera setting " + key);
+#endif
+				if (polyx && c->camera.Pipeline() != GraphicsPipeline::Polyx)
+				{
+					if (name == "pixelZoom") return 1.f;
+					if (name == "wallFade") return 0.f;
+					if (name == "poseRate" || name == "revealMask" || name == "wallMask") return 0;
+					return false;
+				}
 				if (!value.is_null())
 				{
-					if (GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
-					if ((name == "skybox" || name == "targetTexture") && value != "")
+					if (name == "gradingLut" && value != "" &&
+						!ResourceProperties::Instance()->Find<ResourceTexture>(value.get<std::string>().c_str()))
+						throw std::runtime_error("Grading LUT requires a texture asset");
+					if (name == "postMaterial" && value != "" &&
+						!ResourceProperties::Instance()->Find<ResourceMaterial>(value.get<std::string>().c_str()))
+						throw std::runtime_error("Camera post processing needs a material asset");
+					if ((name == "skybox" || name == "targetTexture" || name == "profileAsset") && value != "")
 					{
 						auto type = name == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
+						if (name == "profileAsset") type = RESOURCE_TYPE::RENDER_PROFILE;
 						if (!CameraAsset::Find(value.get<std::string>(), type)) throw std::runtime_error("Wrong camera asset type");
 					}
 					c->ApplySettings({{name, value}});
 				}
 				return c->camera.Settings().at(name);
+			}
+			if (key == "probeStatus" || key == "probeOrigin")
+			{
+#if LIGHTSTEAM_HAS_POLYX
+				if (c->camera.Pipeline() == GraphicsPipeline::Polyx && c->camera.options.polyx.texelSplatting)
+				{
+					const auto& last = views->OwnsGameView(*c) ? views->gameView : c->camera;
+					if (key == "probeStatus") return int(TexelSplatting::State(last));
+					return Xyz(TexelSplatting::Origin(last));
+				}
+#endif
+				if (key == "probeStatus") return 0;
+				return Xyz(float3::zero);
 			}
 			if (key == "render")
 			{
@@ -242,11 +353,76 @@ namespace PlayerAPI
 				c->camera.requested = true;
 				return true;
 			}
-			auto area = PixelRect(camera, view);
-			if (key == "pixelRect") return Json::array({float(area.x), float(area.y), float(area.width), float(area.height)});
-			float aspect = float(area.width) / area.height;
+			float2 scale;
+			auto mapping = ViewMapping(camera, view, scale);
+			const auto area = ScreenArea(mapping.content, scale);
+			const auto& f = mapping.lens;
+			if (key == "requestVisualPick" || key == "pollVisualPick")
+			{
+				if (GameTime::IsStopped()) throw std::runtime_error("Visual picking requires Play");
+				auto& pick = c->camera.picking;
+				const bool available = Pickable(*c, *views);
+				if (!available && pick) pick->Cancel();
+				if (key == "pollVisualPick")
+				{
+					std::string id;
+					if (!pick || !pick->Poll(id)) return nullptr;
+					return id;
+				}
+				if (!available) return false;
+				float2 point(value.at(0).get<float>(), value.at(1).get<float>());
+				if (!pick) pick = std::make_shared<VisualPick>();
+				if (frozen) camera.picking = pick;
+				return pick->RequestScreen(mapping, point, scale);
+			}
+			if (key == "pixelRect" || key == "contentRect")
+			{
+				auto r = key == "pixelRect" ? ScreenArea(mapping.output, scale) : area;
+				return Json::array({r.x, r.y, r.width, r.height});
+			}
+			if (key == "logicalWidth") return mapping.columns;
+			if (key == "logicalHeight") return mapping.rows;
+			if (key == "rasterWidth" || key == "rasterHeight")
+			{
+				// A Preserve stack can promote the entire shared Standard depth grid to native resolution.
+				const auto& stats = camera.stats;
+				const bool rendered = stats.rendered && !mapping.pixelated && stats.rasterWidth > 0 && stats.rasterHeight > 0 &&
+					stats.width == mapping.output.width && stats.height == mapping.output.height;
+				if (key == "rasterWidth") return rendered ? stats.rasterWidth : mapping.width;
+				return rendered ? stats.rasterHeight : mapping.height;
+			}
+			if (key == "effectiveSamples") return camera.stats.effectiveSamples;
+			if (key == "effectiveFxaa") return camera.stats.effectiveFxaa;
+			if (key == "occlusionActive") return camera.stats.occlusionActive;
+			if (key == "autoExposureActive") return camera.stats.autoExposureActive;
+			if (key == "temporalActive") return camera.stats.temporalActive;
+			if (key == "motionActive") return camera.stats.motionActive;
+			if (key == "lutActive") return camera.stats.lutActive;
+			if (key == "depthOfFieldActive") return camera.stats.depthOfFieldActive;
+			if (key == "dynamicActive") return camera.stats.dynamicActive;
+			if (key == "resetMotion")
+			{
+				if (GameTime::IsStopped()) throw std::runtime_error("Resetting motion history requires Play");
+				c->camera.ResetMotion();
+				if (views->OwnsGameView(*c)) views->gameView.ResetMotion();
+				return true;
+			}
+			if (key == "resetExposure")
+			{
+				if (GameTime::IsStopped()) throw std::runtime_error("Resetting camera exposure requires Play");
+				c->camera.ResetExposure();
+				if (views->OwnsGameView(*c)) views->gameView.ResetExposure();
+				return true;
+			}
+			if (key == "standardStack") return camera.standardStack;
+			if (key == "gridSnapped") return mapping.snap;
+			if (key == "pixelSize") return mapping.pixelSize;
+			if (key == "pixelScale") return float(mapping.content.height) / (mapping.crop.w * mapping.height);
+			if (key == "crop") return Json::array({mapping.crop.x, mapping.crop.y, mapping.crop.z, mapping.crop.w});
+			if (key == "reducedResolution") return mapping.reduced;
 			if (key == "near" || key == "far")
 			{
+				auto& plane = camera.frustum;
 				if (!value.is_null())
 				{
 					if (GameTime::IsStopped()) throw std::runtime_error("Clip planes can only change in Play");
@@ -255,11 +431,11 @@ namespace PlayerAPI
 					{
 						throw std::runtime_error("Camera requires 0 < NearClipPlane < FarClipPlane");
 					}
-					(key == "near" ? f.nearPlaneDistance : f.farPlaneDistance) = d;
+					(key == "near" ? plane.nearPlaneDistance : plane.farPlaneDistance) = d;
 				}
-				return key == "near" ? f.nearPlaneDistance : f.farPlaneDistance;
+				return key == "near" ? plane.nearPlaneDistance : plane.farPlaneDistance;
 			}
-			if (key == "aspect") return aspect;
+			if (key == "aspect") return float(mapping.content.width) / mapping.content.height;
 			if (key == "forward") return Xyz(f.front);
 			if (key == "view") return Matrix(f.ViewMatrix());
 			if (key == "projection") return Matrix(f.ProjectionMatrix());
@@ -268,7 +444,9 @@ namespace PlayerAPI
 				float3 lo = Vec(value), hi = Vec(value, 3);
 				if (lo.x > hi.x || lo.y > hi.y || lo.z > hi.z) throw std::runtime_error("Negative bounds size");
 				AABB box(lo, hi);
-				return camera.ContainsBBox(box);
+				Camera displayed;
+				displayed.frustum = f;
+				return displayed.ContainsBBox(box);
 			}
 			if (key == "worldToScreen")
 			{
@@ -319,13 +497,13 @@ namespace PlayerAPI
 		auto camera = owner ? owner->GetComponent<ComponentCamera>(CAMERA) : nullptr;
 		if (!camera || camera->uuid != std::string_view(token, length)) return 0;
 		camera->SyncTransform();
-		auto view = GetViewport(app).image;
+		auto view = GetViewport(app);
 		float3 p(point[0], point[1], point[2]);
 		auto* views = CameraProperties::Instance();
 		auto& lens = camera->token == views->boundToken ? views->gameView : camera->camera;
-		auto area = PixelRect(lens, view);
-		auto& f = lens.frustum;
-		if (!WorldToScreen(f, area, p)) return -1;
+		float2 scale;
+		auto mapping = ViewMapping(lens, view, scale);
+		if (!WorldToScreen(mapping.lens, ScreenArea(mapping.content, scale), p)) return -1;
 		point[0] = p.x;
 		point[1] = p.y;
 		point[2] = p.z;
@@ -343,6 +521,48 @@ namespace PlayerAPI
 	{
 		config = game;
 	}
+
+	void ApplySettings(const GameConfig& game)
+	{
+		const auto running = config.graphics.pipeline;
+		config = game;
+		if (config.graphics.pipeline != running) config.graphics.SetPipeline(running);
+	}
+
+	void StartPlayer(const GameConfig& game)
+	{
+		Configure(game);
+		try
+		{
+			const auto path = GraphicsPreferences();
+			if (!path.empty() && std::filesystem::exists(path))
+			{
+				const auto saved = Json::parse(GameFiles::Read(path));
+				config.graphics.Select(saved.at("profile").get<std::string>());
+			}
+		}
+		catch (const std::exception& error)
+		{
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Ignoring invalid graphics preference: %s", error.what());
+		}
+		if (config.graphics.pipeline == GraphicsPipeline::RayTracing && !Graphics::RayQueriesSupported())
+			SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ray queries unavailable. Continuing with Forward+ lighting.");
+	}
+
+	void BeginPlay(const GameConfig& game)
+	{
+		editorSettings = config;
+		ApplySettings(game);
+		config.graphics.Select(playProfile);
+	}
+
+	void EndPlay()
+	{
+		if (!editorSettings) return;
+		config = std::move(*editorSettings);
+		editorSettings.reset();
+	}
+
 	const GameConfig& GetSettings()
 	{
 		return config;
@@ -368,6 +588,12 @@ namespace PlayerAPI
 
 	void PreUpdate(Application& app)
 	{
+		auto* views = CameraProperties::Instance();
+		for (auto* component : views->gameCameras)
+		{
+			auto& pick = component->camera.picking;
+			if (pick && !Pickable(*component, *views)) pick.reset();
+		}
 		if (quitRequested && app.editor && app.scene->Playing()) app.scene->Stop();
 		UpdateCursor(app);
 	}
@@ -397,6 +623,9 @@ namespace PlayerAPI
 
 	void SceneChanged()
 	{
+		auto* views = CameraProperties::Instance();
+		views->gameView.picking.reset();
+		for (auto* component : views->gameCameras) component->camera.picking.reset();
 		lines.clear();
 	}
 	void Reset()
@@ -419,7 +648,7 @@ namespace PlayerAPI
 		const auto& value = r.at("value");
 		bool set = !value.is_null();
 		if (op == "pointer" || op == "motion") result = Pointer(app, input, op == "motion");
-		else if (op == "projection") result = Projection(owner, key, value, GetViewport(app).image);
+		else if (op == "projection") result = Projection(owner, key, value, GetViewport(app));
 		else if (op != "player") return false;
 		else if (key == "frame") result = int(GameTime::GetFrameCount());
 		else if (key == "paused") result = GameTime::IsPaused();
@@ -429,6 +658,21 @@ namespace PlayerAPI
 		else if (key == "version") result = config.version;
 		else if (key == "width") result = GetViewport(app).image.w;
 		else if (key == "height") result = GetViewport(app).image.h;
+		else if (key == "pipeline") result = int(config.graphics.pipeline);
+		else if (key == "graphicsProfiles")
+		{
+			result = Json::array();
+			for (const auto& profile : config.graphics.profiles)
+			{
+				if (profile.pipeline == config.graphics.pipeline)
+					result.push_back({{"Id", profile.id}, {"Name", profile.name}});
+			}
+		}
+		else if (key == "graphicsProfile")
+		{
+			if (set) SetGraphicsProfile(value.get<std::string>(), app.game != nullptr);
+			result = config.graphics.Active().id;
+		}
 		else if (key == "device") result = Graphics::DeviceName();
 		else if (key == "api") result = Graphics::ApiVersion();
 		else if (key == "quit")
@@ -482,7 +726,7 @@ namespace PlayerAPI
 		{
 			if (app.editor)
 			{
-				auto end = WorldTime::Get().elapsed + std::max(0.f, value.at(10).get<float>());
+				auto end = WorldTime::Get().elapsed + (std::max)(0.f, value.at(10).get<float>());
 				lines.push_back({Vec(value), Vec(value, 3), float4(Vec(value, 6), value.at(9).get<float>()), end, value.at(11).get<bool>()});
 			}
 			result = true;

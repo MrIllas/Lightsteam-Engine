@@ -9,7 +9,7 @@
 #include "ModuleAudio.h"
 #include "AudioEditor.h"
 #include "WindowVault.h"
-#include "imgui.h"
+#include "ImGuiUtilities.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include "External/PugiXml/src/pugixml.hpp"
@@ -446,6 +446,8 @@ void ProjectWindow::Show(Action action)
 	if (action == Action::Create)
 	{
 		name = "New Game Project";
+		pipeline = GraphicsPipeline::Rasterized;
+		renderingShowcase = false;
 	}
 	else if (action == Action::Duplicate)
 	{
@@ -481,7 +483,7 @@ void ProjectWindow::Confirm()
 	{
 		case Action::Create:
 		{
-			const auto directory = Projects::Create(Projects::FromUtf8(path), name);
+			const auto directory = Projects::Create(Projects::FromUtf8(path), name, pipeline, renderingShowcase);
 			SelectProject(directory);
 			Edit(directory);
 			break;
@@ -575,6 +577,19 @@ void ProjectWindow::DrawDialog()
 		else
 		{
 			ProjectFields();
+			if (pending == Action::Create)
+			{
+				ImGui::Spacing();
+				ImGui::TextUnformatted("Rendering pipeline");
+				ImGui::SetNextItemWidth(-1);
+				ImGui::GraphicsPipelineCombo("##Pipeline", pipeline);
+				ImGui::SetItemTooltip("Applies to the entire project. You can change pipelines later in Project Settings > Graphics by restarting the engine.");
+				ImGui::Checkbox("Include editable rendering showcase", &renderingShowcase);
+				if (renderingShowcase)
+				{
+					ImGui::TextWrapped("Start with Ember, sample materials, lights and comparison cameras in the Main scene.");
+				}
+			}
 			if (pending == Action::Rename)
 			{
 				button = "Rename";

@@ -1,7 +1,9 @@
 #pragma once
 #include "Module.h"
 #include "Ember.h"
+#include "EmberActivity.h"
 #include "EmberSkills.h"
+#include "EmberCapacity.h"
 #include "EmberWindows.h"
 #include "EmberApprovals.h"
 #include "EmberPricing.h"
@@ -46,6 +48,7 @@ namespace Ember
 		bool Done() const { return complete.load(); }
 		std::string TakeText();
 		RequestActivity GetActivity() const;
+		ActivityTimes Times() const;
 		const Result& GetResult() const; // Read after done().
 		bool Charged() const { return remote; } // Sent to a paid provider, so it can cost money.
 
@@ -57,6 +60,7 @@ namespace Ember
 		void SetPhase(RequestPhase phase);
 		mutable std::mutex mutex;
 		RequestActivity activity;
+		ActivityClock timer;
 		std::string pending;
 		Result response;
 		Request original;
@@ -76,6 +80,9 @@ public:
 	bool CleanUp() override;
 
 	Ember::Skills skills;
+	Ember::WorkerCapacity workerCapacity;
+	std::shared_ptr<void> TryWorkerSlot();
+	Ember::Profile WorkerProfile(std::string_view role) const;
 	bool IsEnabled() const { return settings.enabled; }
 	Ember::Permissions GetPermissions() const { return settings.permissions; }
 	std::string SetPermissions(Ember::Permissions value);
@@ -89,6 +96,8 @@ public:
 	std::string SetAutoTesting(bool value);
 	int CorrectionLimit() const { return settings.correctionLimit; }
 	std::string SetCorrectionLimit(int value);
+	int WebLimit() const { return settings.webLimit; }
+	std::string SetWebLimit(int value);
 	int RequestLimit() const { return settings.requestLimit; } // 0 is unlimited
 	bool RequestsLeft(int used) const { return !settings.requestLimit || used < settings.requestLimit; }
 	std::string SetRequestLimit(int value);
@@ -142,10 +151,16 @@ private:
 		Ember::ImageOptions images;
 		bool automaticCompilation = false;
 		bool autoTesting = false;
-		int requestLimit = 100, correctionLimit = 3;
+		int requestLimit = 100, correctionLimit = 3, webLimit = 10;
 		Ember::Approvals approvals;
 		Ember::Verbosity verbosity = Ember::Verbosity::Compact;
 	} settings;
+	enum class Pool
+	{
+		Leader,
+		Subagents,
+		Services
+	};
 	struct Worker
 	{
 		const char* action;
@@ -154,6 +169,7 @@ private:
 		Ember::Job job;
 		std::jthread thread;
 		std::string chatGPTAccount;
+		Pool pool;
 	};
 	Ember::PriceCatalog catalog; // Outlives the workers that read it.
 	std::vector<Worker> workers;
@@ -168,6 +184,7 @@ private:
 		const std::string& newKey = {}, bool clearKey = false);
 	void RecordUsage(const Worker& worker);
 	void Finish(const Worker& worker);
+	bool Available(Pool pool) const;
 	Ember::Job Start(Task task, const Ember::Profile* profile, const std::string& newKey,
 		bool clearKey, std::optional<Ember::Request> request);
 };

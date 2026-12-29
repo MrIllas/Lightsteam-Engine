@@ -1,5 +1,8 @@
 #define NOMINMAX
 #include "WindowVault.h"
+#include "VaultMetadata.h"
+#include "ShaderManager.h"
+#include "ScenePreviews.h"
 #include "GameConfig.h"
 #include "ProjectCatalog.h"
 #include <windows.h>
@@ -29,27 +32,17 @@ namespace
 	bool Serialized(const std::string& name)
 	{
 		auto ext = Extension(name);
+		if (ext.empty()) return false;
 		return ext == ".material" || ext == ".mat" || ext == ".prefab" || ext == ".sc" ||
-			ext == ".playlist" || ext == ".skybox" || ext == ".spriteatlas" || ext == ".uitheme" || ext == ".uianim";
+			ext == ".playlist" || ext == ".skybox" || ext == ".lighting" || ext == ".renderprofile" ||
+			ext == ".rendertexture" || ext == ".spriteatlas" || ext == ".uitheme" || ext == ".uianim" ||
+			ModuleResources::GetResourceType(ext.substr(1)) == RESOURCE_TYPE::ANIMATION_DATA;
 	}
 
-	Paths Ids(const std::string& path)
+	template<class Document>
+	void References(Document& data, const std::function<void(std::string&)>& visit)
 	{
-		auto meta = Native(path + ".meta");
-		if (!fs::is_regular_file(meta)) return {};
-		auto data = Json::parse(GameFiles::Read(meta));
-		Paths result;
-		if (data.contains("UUID")) result.push_back(data.at("UUID"));
-		if (data.contains("Model Meshes"))
-		{
-			for (auto& mesh : data.at("Model Meshes")) result.push_back(mesh.at("Uuid"));
-		}
-		return result;
-	}
-
-	void References(Json& data, const std::function<void(std::string&)>& visit)
-	{
-		if (data.is_string()) visit(data.get_ref<std::string&>());
+		if (data.is_string()) visit(data.template get_ref<std::string&>());
 		else if (data.is_structured())
 		{
 			for (auto& value : data) References(value, visit);
@@ -90,21 +83,111 @@ namespace
 		}
 	};
 
-	std::string Remapped(const fs::path& source, const std::map<std::string, std::string>& ids)
+	void MapIds(IdMap& ids, const Paths& old, const Paths& current, const std::string& path)
 	{
-		if (!Serialized(Utf8(source)) || ids.empty()) return {};
-		auto data = Json::parse(GameFiles::Read(source), nullptr, false);
+		if (old.empty()) return;
+		if (old.size() != current.size())
+			throw std::runtime_error("Resource or mesh count changed during import: " + path);
+		for (size_t i = 0; i < old.size(); ++i)
+		{
+			if (old[i].empty() || current[i].empty()) throw std::runtime_error("Missing asset ID: " + path);
+			auto [it, inserted] = ids.emplace(old[i], current[i]);
+			if (!inserted && it->second != current[i]) throw std::runtime_error("Conflicting asset ID: " + path);
+		}
+	}
+
+	std::string Remapped(const fs::path& source, const IdMap& ids, const std::string& owner = {})
+	{
+		auto name = Utf8(source);
+		if (!Serialized(name)) return {};
+		auto data = nlohmann::ordered_json::parse(GameFiles::Read(source), nullptr, false);
 		if (data.is_discarded()) return {};
 		bool changed = false;
 		References(data, [&](auto& value)
 		{
-			if (ids.contains(value))
-			{
-				value = ids.at(value);
-				changed = true;
-			}
+			auto found = ids.find(value);
+			if (found == ids.end() || value == found->second) return;
+			value = found->second;
+			changed = true;
 		});
+		const auto ext = Extension(name);
+		if ((ext == ".material" || ext == ".mat") && !owner.empty() && data.is_object() && data.value("UUID", "") != owner)
+		{
+			data["UUID"] = owner;
+			changed = true;
+		}
 		return changed ? data.dump(4) : "";
+	}
+
+	std::string ImportNew(Ember::Vault& library, const fs::path& source, const std::string& target, const Json& settings, const IdMap& ids)
+	{
+		const auto meta = NewMetadata(target, settings, ids);
+		const auto remapped = Remapped(source, ids, meta.empty() ? "" : meta.value("UUID", ""));
+		if (remapped.empty()) return library.transfer(source, target, meta);
+		Temporary staged;
+		staged.file = fs::temp_directory_path() / Native(LS_UUID::Generate() + Extension(target));
+		GameFiles::Write(staged.file, remapped);
+		return library.transfer(staged.file, target, meta);
+	}
+
+	void ReplaceImported(const fs::path& source, const std::string& target, const std::string& id, const Json& settings, const IdMap& ids)
+	{
+		const auto dest = Destination(target);
+		auto& history = *ProjectHistory::current;
+		history.Review(target);
+		history.Protect(target);
+		if (ImageFile(target)) LoadPicture(source, 128);
+		const auto before = ProjectSettings(target, ReadSidecar(dest));
+		const auto original = GameFiles::Read(dest);
+		const auto remapped = Remapped(source, ids, id);
+		try
+		{
+			GameFiles::Replace(dest, remapped.empty() ? GameFiles::Read(source) : remapped);
+			ReplaceSettings(id, settings);
+			if (settings.contains("textureSettings")) history.Imported();
+			else history.Refresh();
+		}
+		catch (...)
+		{
+			GameFiles::Replace(dest, original);
+			ReplaceSettings(id, before);
+			history.Refresh();
+			throw;
+		}
+	}
+
+	bool SameAsset(const fs::path& source, const fs::path& dest, const IdMap& ids, const Paths& existing)
+	{
+		auto remapped = Remapped(source, ids, existing.empty() ? "" : existing.front());
+		if (remapped.empty()) return SameFileContents(source, dest);
+		return Json::parse(remapped) == Json::parse(GameFiles::Read(dest), nullptr, false);
+	}
+
+	Json MappedSettings(const Json& settings, const IdMap& ids)
+	{
+		auto result = settings;
+		if (result.contains("modelMaterials"))
+		{
+			References(result.at("modelMaterials"), [&](auto& value)
+			{
+				if (ids.contains(value)) value = ids.at(value);
+			});
+		}
+		return result;
+	}
+
+	Json Record(const Catalog& catalog, const std::string& path)
+	{
+		auto found = catalog.Data().files.find(path);
+		if (found == catalog.Data().files.end()) return Json::object();
+		return found->second.metadata;
+	}
+
+	std::string SidecarVersion(const fs::path& asset)
+	{
+		auto file = asset;
+		file += ".meta";
+		return fs::is_regular_file(file) ? Version(file) : "";
 	}
 }
 
@@ -129,20 +212,11 @@ std::string WindowVault::ImportForEmber(const Asset& item, const std::string& ta
 		auto existing = Imported(found->second);
 		if (existing.empty() || !FileSystemProperties::Instance()->CanAIRead(existing))
 			throw EditorIssue("Import the dependencies from vault_search first.");
-		auto old = found->second.metadata.value("ids", Paths{});
-		auto current = Ids(existing);
-		for (size_t i = 0; i < std::min(old.size(), current.size()); ++i) ids[old[i]] = current[i];
+		MapIds(ids, found->second.metadata.value("ids", Paths{}), ResourceIds(ReadSidecar(Native(existing))), existing);
 	}
-	auto source = catalog.Path(item.path);
-	auto remapped = Remapped(source, ids);
-	Temporary staged;
-	if (!remapped.empty())
-	{
-		staged.file = fs::temp_directory_path() / Native(LS_UUID::Generate() + Extension(target));
-		GameFiles::Write(staged.file, remapped);
-		source = staged.file;
-	}
-	auto id = library->transfer(source, target);
+	const auto source = catalog.Path(item.path);
+	if (Version(source) != item.version) throw EditorIssue("Refresh Vault before importing the changed asset.");
+	auto id = ImportNew(*library, source, target, VaultSettings(item.path, item.metadata), ids);
 	try { catalog.Edit({item.path}, [&](auto&, Json& data) { data["imports"][id] = item.version; }); }
 	catch (const std::exception& e) { message = e.what(); }
 	return id;
@@ -204,7 +278,12 @@ void WindowVault::AddFiles(const Paths& files)
 		auto add = [&](const fs::path& path)
 		{
 			auto relative = Utf8(path.lexically_relative(source.parent_path()));
-			if (project && Extension(relative) == ".meta") return;
+			if (Extension(relative) == ".meta")
+			{
+				auto asset = path;
+				asset.replace_extension();
+				if (project || (fs::is_regular_file(asset) && !ReadSidecar(asset).empty())) return;
+			}
 			if (project && !FileSystemProperties::Instance()->CanUserRead(Utf8(path)))
 				throw std::runtime_error("Choose readable Library assets.");
 			CheckedPath(source.parent_path(), relative);
@@ -238,7 +317,16 @@ void WindowVault::Dependencies()
 	auto& copies = transfer.files;
 	std::map<std::string, size_t> known;
 	NameIndex names;
-	for (size_t i = 0; i < copies.size(); ++i) known[copies[i].source] = i;
+	std::map<std::string, std::string> external;
+	for (size_t i = 0; i < copies.size(); ++i)
+	{
+		known[copies[i].source] = i;
+		auto source = Native(copies[i].source);
+		if (transfer.toVault && source.is_absolute())
+		{
+			for (const auto& id : ResourceIds(ReadSidecar(source))) external[id] = copies[i].source;
+		}
+	}
 	if (!transfer.toVault)
 	{
 		for (auto& [path, asset] : catalog.Data().files)
@@ -252,17 +340,50 @@ void WindowVault::Dependencies()
 		{
 			auto& meta = catalog.Data().files.at(source).metadata;
 			copies[i].ids = meta.value("ids", Paths{});
-			for (auto& path : meta.value("dependencies", Paths{})) dependencies.insert(path);
+			copies[i].settings = VaultSettings(source, meta);
+			for (auto& path : meta.value("dependencies", Paths{}))
+			{
+				if (!CanCopyDependency(path, source)) throw std::runtime_error("Missing or unsupported Vault dependency: " + path);
+				dependencies.insert(path);
+			}
 		}
-		else if (!Native(source).is_absolute())
+		else
 		{
-			copies[i].ids = Ids(source);
-			ProjectReferences(source, dependencies);
+			const auto file = Native(source);
+			copies[i].sidecarVersion = SidecarVersion(file);
+			auto meta = ReadSidecar(file);
+			copies[i].ids = ResourceIds(meta);
+			copies[i].settings = ProjectSettings(source, meta);
+			if (!file.is_absolute()) ProjectReferences(source, dependencies);
+			else if (Serialized(source) && !external.empty())
+			{
+				auto data = Json::parse(GameFiles::Read(file), nullptr, false);
+				References(data, [&](auto& value)
+				{
+					if (external.contains(value)) dependencies.insert(external.at(value));
+				});
+			}
+			auto& settings = copies[i].settings;
+			if (settings.contains("modelMaterials"))
+			{
+				References(settings.at("modelMaterials"), [&](auto& value)
+				{
+					if (file.is_absolute())
+					{
+						if (external.contains(value)) dependencies.insert(external.at(value));
+						return;
+					}
+					auto asset = library->resolve(value);
+					if (asset.starts_with("Assets/")) dependencies.insert(asset);
+				});
+			}
 		}
-		if (ModelFile(source)) ModelTextures(source, names, dependencies);
+		const auto ext = Extension(source);
+		if (ModelFile(source) && ext != ".gltf" && ext != ".glb") ModelTextures(source, names, dependencies);
 		for (auto& path : dependencies)
 		{
-			if (path == source || !CanCopyDependency(path, source)) continue;
+			if (path == source) continue;
+			if (!known.contains(path) && !CanCopyDependency(path, source)) continue;
 			copies[i].dependencies.push_back(path);
 			if (known.contains(path)) continue;
 			known[path] = copies.size();
@@ -278,6 +399,17 @@ void WindowVault::Dependencies()
 
 void WindowVault::ProjectReferences(const std::string& source, std::set<std::string>& dependencies) const
 {
+	const auto ext = Extension(source);
+	if (ext == ".shader" || ext == ".lss")
+	{
+		if (auto* shader = ShaderManager::Find(library->identify(source)))
+		{
+			for (const auto& [path, content] : shader->Includes())
+			{
+				if (path.starts_with("Assets/")) dependencies.insert(path);
+			}
+		}
+	}
 	if (!Serialized(source)) return;
 	auto data = Json::parse(GameFiles::Read(Native(source)), nullptr, false);
 	References(data, [&](auto& value)
@@ -428,6 +560,7 @@ void WindowVault::LicenseChoices()
 void WindowVault::PlanImport()
 {
 	std::set<std::string> planned;
+	IdMap ids;
 	for (auto& copy : transfer.files)
 	{
 		auto source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
@@ -435,18 +568,135 @@ void WindowVault::PlanImport()
 		copy.destination = Utf8(path);
 		auto dest = transfer.toVault ? catalog.Path(copy.destination) : Destination(copy.destination);
 		copy.observed = Version(source);
-		bool exists = fs::exists(dest);
 		copy.existing = fs::is_regular_file(dest) ? Version(dest) : "";
-		copy.conflict = exists || !planned.insert(LowerCase(copy.destination)).second ||
-			(!transfer.toVault && fs::exists(Native(copy.destination + ".meta")));
-		copy.identical = exists && SameFileContents(source, dest);
-		copy.choice = copy.identical ? 3 : 0;
+		if (!transfer.toVault) copy.sidecarVersion = SidecarVersion(dest);
+		const bool unique = planned.insert(LowerCase(copy.destination)).second;
+		copy.conflict = !unique || fs::exists(dest) || (!transfer.toVault && !copy.sidecarVersion.empty());
+		copy.choice = 0;
+		copy.identical = false;
+		copy.differentSettings = false;
+		if (!copy.conflict) continue;
+		if (!copy.existing.empty() && unique)
+		{
+			const auto data = transfer.toVault ? Record(catalog, copy.destination) : ReadSidecar(dest);
+			const auto current = transfer.toVault ? VaultSettings(copy.destination, data) : ProjectSettings(copy.destination, data);
+			const auto existing = transfer.toVault ? data.value("ids", Paths{}) : ResourceIds(data);
+			copy.differentSettings = !copy.settings.empty() && MappedSettings(copy.settings, ids) != current;
+			copy.identical = !copy.differentSettings && SameAsset(source, dest, ids, existing);
+			if (copy.identical && !existing.empty()) MapIds(ids, copy.ids, existing, copy.destination);
+		}
+		if (copy.identical) copy.choice = 3;
+		else if (copy.dependency) copy.choice = 1;
 	}
+}
+
+void WindowVault::StartSettingsImport(const std::string& source)
+{
+	transfer = {};
+	transfer.settingsOnly = true;
+	transfer.target = "Assets";
+	try
+	{
+		std::set<std::string> seen;
+		Paths pending{source};
+		while (!pending.empty())
+		{
+			auto path = pending.back();
+			pending.pop_back();
+			if (!seen.insert(path).second) continue;
+			const auto& item = catalog.Data().files.at(path);
+			for (auto& dependency : item.metadata.value("dependencies", Paths{})) pending.push_back(dependency);
+			if (!item.metadata.contains("imports")) continue;
+			auto settings = VaultSettings(path, item.metadata);
+			if (!settings.contains("textureSettings") && !settings.contains("audioSettings")) continue;
+			for (const auto& [id, version] : item.metadata.at("imports").items())
+			{
+				auto target = library->resolve(id);
+				if (!target.starts_with("Assets/") || Extension(target) != Extension(path)) continue;
+				auto file = Destination(target);
+				if (!fs::is_regular_file(file) || ProjectSettings(target, ReadSidecar(file)) == settings) continue;
+				if (!SameFileContents(catalog.Path(path), file))
+				{
+					transfer.warning += "Skipped changed file: " + target + "\n";
+					continue;
+				}
+				auto& copy = transfer.files.emplace_back();
+				copy.source = path;
+				copy.relative = copy.destination = target;
+				copy.ids = {id};
+				copy.observed = item.version;
+				copy.existing = Version(file);
+				copy.sidecarVersion = SidecarVersion(file);
+				copy.settings = settings;
+			}
+		}
+		if (transfer.files.empty())
+		{
+			message = transfer.warning.empty() ? "No matching assets need updated import settings." : transfer.warning;
+			transfer = {};
+			return;
+		}
+		dialog = "Import assets";
+	}
+	catch (const std::exception& e)
+	{
+		transfer = {};
+		message = e.what();
+	}
+}
+
+void WindowVault::RestoreSettings()
+{
+	auto& history = *ProjectHistory::current;
+	std::map<std::string, Json> originals;
+	for (const auto& copy : transfer.files)
+	{
+		if (!copy.include) continue;
+		auto dest = Destination(copy.destination);
+		auto source = catalog.Path(copy.source);
+		if (Version(source) != copy.observed || Version(dest) != copy.existing || SidecarVersion(dest) != copy.sidecarVersion ||
+			library->identify(copy.destination) != copy.ids.front() || !SameFileContents(source, dest) ||
+			VaultSettings(copy.source, catalog.Data().files.at(copy.source).metadata) != copy.settings)
+			throw std::runtime_error("Asset changed. Review the settings again.");
+		history.Review(copy.destination);
+		originals.emplace(copy.ids.front(), ProjectSettings(copy.destination, ReadSidecar(dest)));
+	}
+	try
+	{
+		for (const auto& copy : transfer.files)
+		{
+			if (copy.include) ReplaceSettings(copy.ids.front(), copy.settings);
+		}
+		history.Imported();
+	}
+	catch (...)
+	{
+		for (const auto& [id, settings] : originals) ReplaceSettings(id, settings);
+		history.Refresh();
+		throw;
+	}
+	message.clear();
 }
 
 void WindowVault::ImportFiles()
 {
 	if (!transfer.toVault && ScriptUI::Scene().Playing()) throw std::runtime_error("Stop Play before importing.");
+	if (transfer.settingsOnly)
+	{
+		RestoreSettings();
+		return;
+	}
+	// Validate the full selection before writing any file. Dependencies are ordered before their owners.
+	std::set<std::string> selectedFiles;
+	for (const auto& copy : transfer.files)
+	{
+		if (!copy.include || (copy.conflict && copy.choice == 0)) continue;
+		for (const auto& dependency : copy.dependencies)
+		{
+			if (!selectedFiles.contains(dependency)) throw std::runtime_error("Include the required dependency: " + dependency);
+		}
+		selectedFiles.insert(copy.source);
+	}
 	std::map<std::string, std::string> targets, ids;
 	Paths changed;
 	std::map<std::string, Json> metadata;
@@ -469,62 +719,70 @@ void WindowVault::ImportFiles()
 		}
 		bool replace = copy.conflict && copy.choice == 2;
 		bool reuse = copy.conflict && copy.choice == 3;
-		if (reuse && !SameFileContents(source, dest)) throw std::runtime_error("Existing asset no longer matches.");
 		if (replace && (copy.existing.empty() || Version(dest) != copy.existing))
 			throw std::runtime_error("Destination changed. Review the conflict again.");
 		if (replace && (!fs::is_regular_file(dest) || (!transfer.toVault && ModelFile(target))))
 			throw std::runtime_error("Cannot replace this entry safely. Choose Rename.");
+		if ((transfer.toVault && SidecarVersion(source) != copy.sidecarVersion) ||
+			(!transfer.toVault && (replace || reuse) && SidecarVersion(dest) != copy.sidecarVersion))
+			throw std::runtime_error("Asset settings changed. Review the selection again.");
+		if (!transfer.toVault && VaultSettings(copy.source, catalog.Data().files.at(copy.source).metadata) != copy.settings)
+			throw std::runtime_error("Vault settings changed. Review the selection again.");
 		fs::create_directories(dest.parent_path());
 		if (transfer.toVault)
 		{
-			if (replace) GameFiles::Replace(dest, GameFiles::Read(source));
-			else if (!reuse) fs::copy_file(source, dest);
-			Json data = {{"ids", copy.ids}, {"dependencies", Json::array()}};
-			for (auto& dependency : copy.dependencies)
+			auto data = Record(catalog, target);
+			auto existing = data.value("ids", Paths{});
+			auto settings = MappedSettings(copy.settings, ids);
+			if (reuse && (!SameAsset(source, dest, ids, existing) ||
+				(!settings.empty() && VaultSettings(target, data) != settings)))
+				throw std::runtime_error("Existing Vault asset no longer matches.");
+			auto canonical = copy.ids;
+			if ((replace || reuse) && !existing.empty())
 			{
-				if (targets.contains(dependency)) data["dependencies"].push_back(targets.at(dependency));
+				MapIds(ids, copy.ids, existing, target);
+				canonical = existing;
 			}
-			metadata[target] = std::move(data);
-			changed.push_back(target);
+			if (!reuse)
+			{
+				const auto remapped = Remapped(source, ids, canonical.empty() ? "" : canonical.front());
+				if (replace) GameFiles::Replace(dest, remapped.empty() ? GameFiles::Read(source) : remapped);
+				else if (!remapped.empty())
+				{
+					Temporary staged;
+					staged.file = fs::temp_directory_path() / Native(LS_UUID::Generate() + Extension(target));
+					GameFiles::Write(staged.file, remapped);
+					fs::copy_file(staged.file, dest);
+				}
+				else fs::copy_file(source, dest);
+			}
+			if (!reuse || existing.empty())
+			{
+				Json entry = {{"ids", copy.ids.empty() ? Paths{} : canonical}, {"dependencies", Json::array()}};
+				SaveSettings(entry, settings);
+				for (const auto& dependency : copy.dependencies) entry["dependencies"].push_back(targets.at(dependency));
+				metadata[target] = std::move(entry);
+				changed.push_back(target);
+			}
 		}
 		else
 		{
-			auto remapped = Remapped(source, ids);
-			Temporary staged;
-			if (!remapped.empty())
-			{
-				staged.file = fs::temp_directory_path() / Native(LS_UUID::Generate() + Extension(target));
-				GameFiles::Write(staged.file, remapped);
-				source = staged.file;
-			}
 			std::string id;
 			if (replace || reuse)
 			{
 				id = library->identify(target);
 				if (id.empty()) throw std::runtime_error("Refresh Library before replacing this asset.");
-				if (replace)
+				if (reuse)
 				{
-					auto& history = *ProjectHistory::current;
-					history.Review(target);
-					history.Protect(target);
-					if (ImageFile(target)) LoadPicture(source, 128);
-					auto original = GameFiles::Read(dest);
-					try
-					{
-						GameFiles::Replace(dest, GameFiles::Read(source));
-						history.Refresh();
-					}
-					catch (...)
-					{
-						GameFiles::Replace(dest, original);
-						history.Refresh();
-						throw;
-					}
+					const auto data = ReadSidecar(dest);
+					if (!SameAsset(source, dest, ids, ResourceIds(data)) ||
+						(!copy.settings.empty() && MappedSettings(copy.settings, ids) != ProjectSettings(target, data)))
+						throw std::runtime_error("Existing asset no longer matches.");
 				}
+				else ReplaceImported(source, target, id, copy.settings, ids);
 			}
-			else id = library->transfer(source, target);
-			auto imported = Ids(target);
-			for (size_t j = 0; j < std::min(copy.ids.size(), imported.size()); ++j) ids[copy.ids[j]] = imported[j];
+			else id = ImportNew(*library, source, target, copy.settings, ids);
+			MapIds(ids, copy.ids, ResourceIds(ReadSidecar(dest)), target);
 			metadata[copy.source]["imports"][id] = copy.observed;
 			changed.push_back(copy.source);
 		}
@@ -536,10 +794,38 @@ void WindowVault::ImportFiles()
 		{
 			if (transfer.toVault)
 			{
-				if (!metadata.at(file).at("ids").empty() || !data.contains("ids")) data.update(metadata.at(file));
+				const auto& entry = metadata.at(file);
+				// Replacing the source bytes from Explorer carries no new project settings.
+				if (entry.at("ids").empty() && data.contains("ids") && !data.at("ids").empty()) return;
+				if (VaultSettings(file, data) != VaultSettings(file, entry) && data.contains("imports"))
+				{
+					for (auto& version : data.at("imports")) version = "";
+				}
+				SaveSettings(data, entry);
+				data.update(entry);
 			}
 			else data.merge_patch(metadata.at(file));
 		});
+		if (scenePreviews)
+		{
+			for (const auto& [source, target] : targets)
+			{
+				if (Extension(target) != ".sc") continue;
+				if (!transfer.toVault)
+				{
+					scenePreviews->Project(target, true);
+					continue;
+				}
+				try
+				{
+					scenePreviews->Vault(catalog.root, target, Version(catalog.Path(target)));
+				}
+				catch (const std::exception&)
+				{
+					// The copy succeeded. A rescan can retry the preview if the file moved.
+				}
+			}
+		}
 		if (!transfer.toVault) ProjectHistory::current->Imported();
 		else
 		{
@@ -566,7 +852,11 @@ void WindowVault::ImportDialog()
 	ImGui::SetNextWindowSize({580, 420}, ImGuiCond_Appearing);
 	if (!ImGui::BeginPopupModal("Import assets", nullptr, ImGuiWindowFlags_NoSavedSettings)) return;
 	ImGui::TextWrapped("%s / %s", transfer.toVault ? "Vault" : "Project", transfer.target.c_str());
-	if (!transfer.toVault)
+	if (transfer.settingsOnly)
+	{
+		ImGui::TextWrapped("Restore the selected textures and audio clips to their Vault import settings. This replaces local settings and keeps the source files and asset IDs.");
+	}
+	else if (!transfer.toVault)
 	{
 		ImGui::SameLine();
 		if (ImGui::Button("Browse...")) Choose(true, true);
@@ -577,7 +867,7 @@ void WindowVault::ImportDialog()
 		if (copy.include && (!copy.conflict || copy.choice != 0)) ++included;
 	}
 	ImGui::Text("%zu selected   %zu unsupported (skipped)", included, transfer.unsupported);
-	ImGui::Checkbox("Apply conflict choice to all", &transfer.applyAll);
+	if (!transfer.settingsOnly) ImGui::Checkbox("Apply conflict choice to all", &transfer.applyAll);
 	if (ImGui::BeginChild("##copies", {0, -ImGui::GetFrameHeightWithSpacing() * 2}, ImGuiChildFlags_Borders))
 	{
 		LicenseChoices();
@@ -591,6 +881,7 @@ void WindowVault::ImportDialog()
 			ImGui::SetItemTooltip("%s", copy.source.c_str());
 			if (copy.conflict)
 			{
+				if (copy.differentSettings) ImGui::TextDisabled("Different import settings");
 				const bool canReplace = transfer.toVault || !ModelFile(copy.source);
 				const char* choices[] = {"Skip", "Rename", "Replace", "Reuse identical"};
 				if (ImGui::BeginCombo("Already exists", choices[copy.choice]))
@@ -620,7 +911,9 @@ void WindowVault::ImportDialog()
 	}
 	ImGui::EndChild();
 	ImGui::BeginDisabled(!included || picker.valid());
-	if (ImGui::Button(transfer.toVault ? "Add to Vault" : "Import"))
+	const char* action = transfer.toVault ? "Add to Vault" : "Import";
+	if (transfer.settingsOnly) action = "Restore settings";
+	if (ImGui::Button(action))
 	{
 		try { ImportFiles(); }
 		catch (const std::exception& e) { message = std::string("Transfer stopped. Earlier copies may remain. ") + e.what(); }

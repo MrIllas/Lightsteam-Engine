@@ -37,6 +37,8 @@ Keeps the picture of earlier cameras and clears depth, so this camera draws on t
 `DontClear = 3`
 
 Keeps both. Objects from earlier cameras can hide what this one draws.
+Use matching grids and effects for cameras that share depth. See the
+[camera stacking constraints](Camera.md#profile).
 
 ## See also
 

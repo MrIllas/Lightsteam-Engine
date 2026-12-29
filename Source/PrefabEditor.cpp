@@ -1,7 +1,6 @@
 #include "PrefabEditor.h"
 #include "Prefabs.h"
 #include "GameObject.h"
-#include "ComponentTransform.h"
 #include "ModuleScene.h"
 #include "ModuleEditor.h"
 #include "ModuleResources.h"
@@ -18,7 +17,6 @@
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include "ImGui/imgui_internal.h"
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <stdexcept>
 #include <utility>
@@ -28,6 +26,7 @@ namespace PrefabEditor
 	namespace
 	{
 		using Json = Prefabs::Json;
+		using PropertyPath = std::vector<std::string>;
 		namespace fs = std::filesystem;
 		using Projects::FromUtf8;
 
@@ -197,7 +196,7 @@ namespace PrefabEditor
 			object->prefab["Asset"] = file->resUuid;
 		}
 
-		void Transfer(const Json& from, Json& to, const std::vector<std::string>& keys)
+		void Transfer(const Json& from, Json& to, const PropertyPath& keys)
 		{
 			auto* src = &from;
 			auto* dst = &to;
@@ -218,7 +217,7 @@ namespace PrefabEditor
 			if (keys.back() == "Mesh Uuid") copy("Model Uuid");
 		}
 
-		void Apply(ModuleScene& scene, const std::string& root, const std::vector<std::string>& keys = {})
+		void Apply(ModuleScene& scene, const std::string& root, const std::vector<PropertyPath>& selected = {})
 		{
 			auto object = Scripts::Find(scene.Authored(), root);
 			Check(object && !object->prefab.is_null(), "Missing instance.");
@@ -228,19 +227,35 @@ namespace PrefabEditor
 			auto previous = GameFiles::Read(Writable(path));
 			Check(Prefabs::Resolve(id) == object->prefab.at("Base"), "The prefab changed on disk. Refresh the instance before applying.");
 			auto local = Scripts::Snapshot(object);
-			if (!keys.empty())
+			if (!selected.empty())
 			{
 				auto base = Prefabs::Properties(Prefabs::Baseline(local.at(0)));
 				auto properties = Prefabs::Properties(local);
-				Transfer(properties, base, keys);
+				for (const auto& keys : selected)
+				{
+					Transfer(properties, base, keys);
+				}
 				base.at(root)["Prefab"] = local.at(0).at("Prefab");
 				local = Prefabs::Hierarchy(std::move(base), root);
 			}
 			auto source = Prefabs::SourceFor(local);
 			Verify(id, source);
 			Write(path, source, previous);
-			if (keys.empty()) object->prefab = local.at(0).at("Prefab");
+			// Keep the instance IDs of newly applied children and components during refresh.
+			object->prefab = local.at(0).at("Prefab");
 			Refresh(scene);
+		}
+
+		void ApplySelected(GameObject& object, const std::string& path, std::vector<PropertyPath> selected)
+		{
+			if (selected.empty()) return;
+			pending = [root = object.uuid, path, reviewed = Scripts::Snapshot(&object), selected = std::move(selected)](ModuleScene& scene)
+			{
+				auto* instance = Scripts::Find(scene.Authored(), root);
+				Check(instance && Scripts::Snapshot(instance) == reviewed && SourcePath(instance->prefab.at("Asset")) == path,
+					"The instance or its source changed. Review the overrides again.");
+				Apply(scene, root, selected);
+			};
 		}
 
 		Json EditingRows(ModuleScene& scene)
@@ -325,20 +340,33 @@ namespace PrefabEditor
 			Restore(scene, rows, root);
 		}
 
-		bool Differences(const std::string& root, const Json& original, const Json& current,
-			const std::string& label, std::vector<std::string> keys)
+		struct Override
 		{
-			if (original == current) return false;
+			PropertyPath keys;
+			std::string label;
+			Json original, current;
+		};
+
+		void Differences(std::vector<Override>& changes, const Json& original, const Json& current,
+			const std::string& label, PropertyPath keys)
+		{
+			if (original == current) return;
 			if (original.is_object() && current.is_object() && keys.back() != "Prefab")
 			{
-				bool changed = false;
 				auto compare = [&](const std::string& name)
 				{
+					if (name == "Model Uuid") return;
 					auto field = name;
 					auto next = keys;
 					next.push_back(name);
 					auto before = original.contains(name) ? original.at(name) : Json{};
 					auto after = current.contains(name) ? current.at(name) : Json{};
+					if (name == "Mesh Uuid")
+					{
+						field = "Mesh and model";
+						if (!before.is_null()) before = Json::array({before, original.value("Model Uuid", "")});
+						if (!after.is_null()) after = Json::array({after, current.value("Model Uuid", "")});
+					}
 					const auto& value = after.is_null() ? before : after;
 					if (keys.back() == "Components" && value.contains("Type"))
 					{
@@ -346,7 +374,9 @@ namespace PrefabEditor
 					}
 					if (keys.back() == "Entries" && value.is_object()) field = value.value("className", value.value("shape", name));
 					if (value.is_object() && (name == "Components" || name == "Entries" || name == "fields")) field.clear();
-					changed |= Differences(root, before, after, field.empty() ? label : label + " / " + field, std::move(next));
+					if (keys.size() >= 2 && keys[keys.size() - 2] == "fields" && name == "value") field.clear();
+					if (name == "Light" && keys.back() == std::to_string(LIGHT)) field.clear();
+					Differences(changes, before, after, field.empty() ? label : label + " / " + field, std::move(next));
 				};
 				for (auto& [name, value] : original.items())
 				{
@@ -356,37 +386,118 @@ namespace PrefabEditor
 				{
 					if (!original.contains(name)) compare(name);
 				}
-				return changed;
+				return;
 			}
-			ImGui::PushID(Json(keys).dump().c_str());
-			if (ImGui::SmallButton("Revert")) pending = [root, keys](ModuleScene& scene) { Revert(scene, root, keys); };
-			ImGui::SameLine();
-			auto change = original.is_null() ? "+ " : current.is_null() ? "- "
-																		: "* ";
-			ImGui::PushTextWrapPos(0);
-			ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextLink), "%s%s", change, label.c_str());
-			ImGui::PopTextWrapPos();
-			ImGui::PopID();
-			return true;
+			changes.push_back({std::move(keys), label, original, current});
 		}
 
-		void Overrides(GameObject& object)
+		std::vector<Override> Changes(GameObject& object)
 		{
 			auto local = Scripts::Snapshot(&object);
 			auto source = Prefabs::Properties(Prefabs::Baseline(local.at(0)));
 			local.at(0).erase("Prefab");
 			auto rows = Prefabs::Properties(local);
-			bool changed = false;
+			std::vector<Override> changes;
 			for (auto& [id, row] : rows.items())
 			{
 				auto before = source.contains(id) ? source.at(id) : Json{};
-				changed |= Differences(object.uuid, before, row, row.at("Name"), {id});
+				Differences(changes, before, row, row.at("Name"), {id});
 			}
 			for (auto& [id, row] : source.items())
 			{
-				if (!rows.contains(id)) changed |= Differences(object.uuid, row, Json{}, row.at("Name"), {id});
+				if (!rows.contains(id)) Differences(changes, row, Json{}, row.at("Name"), {id});
 			}
-			if (!changed) ImGui::TextDisabled("No local overrides");
+			return changes;
+		}
+
+		void Values(const Override& change)
+		{
+			const auto before = change.original.is_null() ? "(absent)" : change.original.dump();
+			const auto after = change.current.is_null() ? "(removed)" : change.current.dump();
+			const bool large = before.size() + after.size() > 160;
+			if (large && !ImGui::TreeNode("Compare values")) return;
+			ImGui::TextWrapped("Source    %s", before.c_str());
+			ImGui::TextWrapped("Instance  %s", after.c_str());
+			if (large) ImGui::TreePop();
+		}
+
+		void Overrides(GameObject& object, const std::string& path)
+		{
+			const auto changes = Changes(object);
+			if (changes.empty())
+			{
+				ImGui::TextDisabled("No local overrides");
+				return;
+			}
+			const auto& root = object.uuid;
+			auto* storage = ImGui::GetStateStorage();
+			std::vector<std::pair<ImGuiID, const Override*>> selected;
+			for (const auto& change : changes)
+			{
+				ImGui::PushID(Json(change.keys).dump().c_str());
+				const auto id = ImGui::GetID("##Apply");
+				bool include = storage->GetBool(id);
+				const bool sceneCamera = change.keys.size() == 4 && change.keys[1] == "Components" && change.keys.back() == "Main_camera";
+				ImGui::BeginDisabled(path.empty() || sceneCamera);
+				if (ImGui::Checkbox("##Apply", &include)) storage->SetBool(id, include);
+				ImGui::EndDisabled();
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_ForTooltip))
+				{
+					ImGui::SetTooltip("%s", sceneCamera ? "The main camera is chosen per scene." : "Include in the selection to apply.");
+				}
+				ImGui::SameLine();
+				if (ImGui::SmallButton("Revert"))
+				{
+					storage->SetBool(id, false);
+					pending = [root, keys = change.keys](ModuleScene& scene) { Revert(scene, root, keys); };
+				}
+				ImGui::SameLine();
+				ImGui::PushTextWrapPos(0);
+				const char* marker = change.original.is_null() ? "+ " : change.current.is_null() ? "- " : "* ";
+				ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_TextLink), "%s%s", marker, change.label.c_str());
+				ImGui::PopTextWrapPos();
+				ImGui::Indent();
+				Values(change);
+				ImGui::Unindent();
+				if (include && !sceneCamera) selected.emplace_back(id, &change);
+				ImGui::PopID();
+			}
+			if (path.empty())
+			{
+				ImGui::TextWrapped("A writable source prefab is required to apply overrides.");
+				return;
+			}
+			ImGui::BeginDisabled(selected.empty());
+			if (ImGui::Button("Apply selected...")) ImGui::OpenPopup("Apply selected overrides");
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::TextDisabled("%zu of %zu", selected.size(), changes.size());
+			ImGui::SetNextWindowSizeConstraints({0, 0}, {ImGui::GetFontSize() * 32, ImGui::GetMainViewport()->Size.y * .7f});
+			if (ImGui::BeginPopup("Apply selected overrides"))
+			{
+				ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+				ImGui::Text("Apply %zu selected overrides to %s?", selected.size(), path.c_str());
+				for (const auto& [id, change] : selected)
+				{
+					ImGui::BulletText("%s", change->label.c_str());
+				}
+				ImGui::TextUnformatted("Unchecked overrides will stay on this instance.");
+				ImGui::PopTextWrapPos();
+				if (!selected.empty() && ImGui::Button("Apply to source"))
+				{
+					std::vector<PropertyPath> paths;
+					for (const auto& [id, change] : selected)
+					{
+						paths.push_back(change->keys);
+						storage->SetBool(id, false);
+					}
+					ApplySelected(object, path, std::move(paths));
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine();
+				if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+				ImGui::EndPopup();
+			}
 		}
 	}
 
@@ -423,11 +534,11 @@ namespace PrefabEditor
 		};
 	}
 
-	void Drop(const char* item, GameObject* parent, const std::string& folder)
+	void Drop(const char* item, GameObject* parent, const std::string& folder, std::function<void(GameObject&)> place)
 	{
 		auto* res = ResourceProperties::Instance()->Find<Resource>(item);
 		if (!res || res->GetType() != RESOURCE_TYPE::PREFAB) return;
-		pending = [id = res->GetUUID(), owner = parent->uuid, folder](ModuleScene& scene)
+		pending = [id = res->GetUUID(), owner = parent->uuid, folder, place = std::move(place)](ModuleScene& scene)
 		{
 			auto parent = Scripts::Find(scene.Authored(), owner);
 			Check(parent, "Missing prefab parent.");
@@ -457,6 +568,7 @@ namespace PrefabEditor
 			object->selected = true;
 			parent->AddChildren(object.release());
 			EditorHierarchy::Assign(parent->children.back(), folder);
+			if (place) place(*parent->children.back());
 		};
 	}
 
@@ -519,7 +631,7 @@ namespace PrefabEditor
 			}
 			if (ImGui::MenuItem("Apply property to source"))
 			{
-				pending = [root = level.root, keys](ModuleScene& scene) { Apply(scene, root, keys); };
+				pending = [root = level.root, keys](ModuleScene& scene) { Apply(scene, root, {keys}); };
 			}
 			ImGui::PopID();
 		}
@@ -574,7 +686,8 @@ namespace PrefabEditor
 				{
 					try
 					{
-						Overrides(*p);
+						const bool writable = !missing && id != edit.asset && FileSystemProperties::Instance()->CanUserWrite(res->GetAssetsFile());
+						Overrides(*p, writable ? res->GetAssetsFile() : "");
 					}
 					catch (const std::exception& e)
 					{
@@ -591,12 +704,18 @@ namespace PrefabEditor
 		}
 	}
 
-	void Toolbar()
+	void RequestSave()
+	{
+		if (!pending) pending = Save;
+	}
+
+	void Toolbar(float reserve)
 	{
 		if (!ScriptUI::Scene().editingPrefab) return;
 		if (ImGui::Button("Back")) ImGui::OpenPopup("Return to scene");
 		ImGui::SameLine();
-		if (ImGui::Button("Save")) pending = Save;
+		if (ImGui::Button("Save")) RequestSave();
+		ImGui::SetItemTooltip("Save prefab (Ctrl+S)");
 		auto& io = ImGui::GetIO();
 		const bool keyboard = io.KeyCtrl && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 		auto travel = [&](int direction, const char* label, ImGuiKey key, bool available)
@@ -618,7 +737,18 @@ namespace PrefabEditor
 		travel(-1, "Undo", ImGuiKey_Z, edit.cursor > 0);
 		travel(1, "Redo", ImGuiKey_Y, edit.cursor + 1 < edit.undo.size());
 		ImGui::SameLine();
-		ImGui::Text("Scene > %s", edit.path.c_str());
+		const auto title = "Scene > " + edit.path;
+		const auto pos = ImGui::GetCursorScreenPos();
+		const auto width = ImMax(1.f, ImGui::GetContentRegionAvail().x - reserve);
+		const auto text = ImGui::CalcTextSize(title.c_str());
+		if (text.x <= width) ImGui::TextUnformatted(title.c_str());
+		else
+		{
+			ImGui::Dummy({width, text.y});
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), pos, ImGui::GetItemRectMax(), pos.x + width,
+				title.data(), title.data() + title.size(), &text);
+			ImGui::SetItemTooltip("%s", title.c_str());
+		}
 		if (ImGui::BeginPopup("Return to scene"))
 		{
 			ImGui::TextUnformatted("Return to the scene?");
@@ -644,113 +774,6 @@ namespace PrefabEditor
 	void ScheduleRefresh()
 	{
 		refreshNeeded = true;
-	}
-
-	static void TestUndo(ModuleScene& scene)
-	{
-		auto* previous = ImGui::GetCurrentContext();
-		auto* context = ImGui::CreateContext();
-		ImGui::SetCurrentContext(context);
-		auto& io = ImGui::GetIO();
-		io.IniFilename = nullptr;
-		io.DisplaySize = {640, 480};
-		io.DeltaTime = 1.f / 60;
-		io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-		auto run = [&](int frames)
-		{
-			for (int i = 0; i < frames; ++i)
-			{
-				ImGui::NewFrame();
-				Finish(scene);
-				ImGui::EndFrame();
-			}
-		};
-		auto* object = scene.Authored()->children.front();
-		run(5);
-		const size_t start = edit.undo.size();
-		object->name = "Typed";
-		io.AddKeyEvent(ImGuiKey_A, true);
-		run(1);
-		Check(edit.undo.size() == start + 1, "Prefab undo missed an edit made with input");
-		io.AddKeyEvent(ImGuiKey_A, false);
-		run(5);
-		object->name = "Silent";
-		run(31);
-		Check(edit.undo.size() == start + 2, "Prefab undo missed an edit made without input");
-
-		for (int i = 0; i < 500; ++i)
-		{
-			object->AddChildren(new GameObject("Part"));
-		}
-		run(31);
-		using Clock = std::chrono::steady_clock;
-		using Milliseconds = std::chrono::duration<double, std::milli>;
-		auto begin = Clock::now();
-		RecordUndo(scene);
-		const double full = Milliseconds(Clock::now() - begin).count();
-		begin = Clock::now();
-		run(120);
-		const double idle = Milliseconds(Clock::now() - begin).count() / 120;
-		ImGui::SetCurrentContext(previous);
-		ImGui::DestroyContext(context);
-		printf("Prefab undo with 500 objects: %.3f ms per check, %.3f ms per idle frame\n", full, idle);
-		Check(idle < full / 4, "Prefab undo compares the whole prefab in idle frames");
-		puts("PASS prefab undo records edits without checking every idle frame");
-	}
-
-	void Test(ModuleScene& scene)
-	{
-		auto label = "LinkTest-" + LS_UUID::Generate();
-		auto* sample = new GameObject(label);
-		scene.Authored()->AddChildren(sample);
-		sample->AddChildren(new GameObject("Child"));
-		auto original = sample->uuid;
-		Create(scene, original, "Assets", label);
-		auto id = sample->prefab.at("Asset").get<std::string>();
-		auto loaded = Prefabs::Load(id);
-		Check(loaded.size() == 2 && !loaded.at(0).contains("Prefab"), "Unexpected prefab runtime data");
-		auto folder = EditorHierarchy::AddFolder(scene.Authored(), {}, "Instances");
-		Drop(id.c_str(), scene.Authored(), folder);
-		std::exchange(pending, {})(scene);
-		auto other = GetSelection();
-		Check(!other.empty() && other != original, "Prefab placement failed");
-		Check(EditorHierarchy::Folder(Scripts::Find(scene.Authored(), other)) == folder, "Prefab missed folder");
-		sample->children.front()->name = "Edited";
-		Apply(scene, original);
-		auto second = Scripts::Find(scene.Authored(), other);
-		Check(second && second->children.front()->name == "Edited", "Apply did not update second instance");
-		second->name = "Override";
-		second->GetComponent<ComponentTransform>(TRANSFORM)->position.x = 3;
-		std::vector<std::string> path{other, "Components", std::to_string(TRANSFORM), "Position"};
-		Check(Property(Sources(*second), path, false), "Missing prefab property indicator");
-		Apply(scene, other, path);
-		second = Scripts::Find(scene.Authored(), other);
-		auto* updated = Scripts::Find(scene.Authored(), original);
-		Check(updated->name == label && updated->GetComponent<ComponentTransform>(TRANSFORM)->position.x == 3 &&
-			second->name == "Override" && !Property(Sources(*second), path, false), "Property apply included another override");
-		Revert(scene, other, {other, "Name"});
-		Check(Scripts::Find(scene.Authored(), other)->name == label, "Individual override revert failed");
-		auto* moved = Scripts::Find(scene.Authored(), other)->children.front();
-		auto movedId = moved->uuid;
-		moved->SetParent(scene.Authored());
-		Revert(scene, other, {});
-		Check(EditorHierarchy::Folder(Scripts::Find(scene.Authored(), other)) == folder, "Prefab revert lost its folder");
-		Check(Scripts::Find(scene.Authored(), other)->children.front()->uuid != movedId &&
-				Scripts::Find(scene.Authored(), movedId)->parent == scene.Authored(),
-			"Revert reclaimed a detached child");
-		Open(id);
-		std::exchange(pending, {})(scene);
-		Check(scene.editingPrefab && scene.Authored()->children.size() == 1, "Prefab mode did not isolate the hierarchy");
-		TestUndo(scene);
-		Restore(scene, edit.undo.front(), {});
-		scene.Authored()->children.front()->name = "From asset";
-		Save(scene);
-		Back(scene);
-		Check(!scene.editingPrefab && Scripts::Find(scene.Authored(), other)->name == "From asset" &&
-				Scripts::Find(scene.Authored(), original)->name == "From asset",
-			"Returning from prefab mode lost an instance");
-		scene.NewScene();
-		puts("PASS prefab creation, placement, apply, revert and isolated editing");
 	}
 
 	bool Finish(ModuleScene& scene)

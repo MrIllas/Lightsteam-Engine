@@ -74,6 +74,17 @@ namespace Ember
 		size_t progressEnd;
 	};
 
+	struct Team;
+	struct Worker;
+
+	struct WebRecord
+	{
+		std::string query, author, findings;
+		std::vector<WebSource> sources;
+		int elapsedMs = 0;
+		bool pending = false;
+	};
+
 	struct Turn
 	{
 		Exchange messages;
@@ -104,11 +115,16 @@ namespace Ember
 		std::vector<ActivityBreak> activityBreaks;
 		std::optional<Checklist> archived;
 		std::vector<std::string> docs;
+		std::vector<WebRecord> web; // Shared on the first turn of a task.
+		std::optional<size_t> pendingWeb;
+		std::vector<std::string> unavailableWeb;
+		bool webLimitReached = false;
 		std::string discoveryObjective;
 		SkillPins skills;
 		ToolGroups toolGroups;
 		std::set<std::string> excluded;
 		std::vector<Research> research;
+		std::shared_ptr<Team> team; // Owned by the first turn of a delegated task.
 		std::string skillWarning;
 		std::string selectedObject, scenePath;
 		std::string startScene; // Vault copy of the scene before this message.
@@ -119,7 +135,6 @@ namespace Ember
 		void KeepProgress();
 
 		std::string Summary() const;
-		std::string Details() const;
 	};
 
 	std::string TokenCount(uint64_t value);
@@ -136,6 +151,7 @@ namespace Ember
 	struct TaskAccess
 	{
 		std::set<std::string> grants, denied, generated;
+		std::set<std::string> vaultRecipients;
 		std::map<std::string, std::string> drafts;
 		std::set<std::string> objects, components, scripts;
 		std::string scene;
@@ -145,6 +161,7 @@ namespace Ember
 	struct Conversation
 	{
 		int id = 1;
+		Worker* worker = nullptr; // Non-owning, only for a private worker transcript.
 		std::string title, draft;
 		Mentions mentions;
 		bool addSkill = false;
@@ -164,6 +181,9 @@ namespace Ember
 		std::vector<Screenshot> recentCaptures;
 		std::optional<Checklist> task;
 		TaskAccess access;
+		ActivityClock timer;
+		ActivityTimes OwnTimes() const;
+		ActivityTimes TeamTimes() const;
 		ChatCost Cost() const;
 		bool Waiting() const;
 		bool References(const std::string& id) const;
@@ -171,6 +191,52 @@ namespace Ember
 
 		bool Busy() const { return job || (!turns.empty() && turns.back().plan.Pending() && turns.back().error.empty()); }
 		const char* Label() const { return title.empty() ? "Ember" : title.c_str(); }
+	};
+
+	struct TeamEvent
+	{
+		std::string name, text;
+		size_t turn = 0, step = 0, progressEnd = 0;
+		std::time_t time = 0;
+		bool change = false;
+	};
+
+	struct Worker
+	{
+		static constexpr auto reserved = "Remaining request reserved for Ember.";
+		Conversation chat;
+		std::string name, role, specialty, assignment, criteria;
+		std::string status = "Queued", report, model, waitingFor;
+		std::vector<std::string> changes, depends, messages;
+		int requests = 0;
+		std::chrono::steady_clock::time_point finished;
+		std::shared_ptr<void> slot;
+		std::optional<Profile> profile;
+		std::string connection, pending;
+		FileIds files;
+		Json reads;
+		bool image = false;
+		size_t seen = 0;
+		bool pausedByTeam = false, userStopped = false;
+		std::optional<bool> approval;
+		bool forTask = false, persist = false;
+		bool Active() const;
+		bool Unfinished() const;
+	};
+
+	struct Team
+	{
+		std::vector<std::unique_ptr<Worker>> workers;
+		std::vector<TeamEvent> events;
+		std::map<std::string, std::string> owners;
+		std::string board;
+		bool closed = false, implicit = false;
+		Permissions required = 0;
+		size_t cursor = 0, reviewed = 0;
+		Worker* Find(std::string_view name) const;
+		// Work that can still advance without another command from Ember.
+		bool Pending() const;
+		bool Pending(const Worker& worker) const;
 	};
 
 	class ReferenceCache
@@ -200,6 +266,9 @@ namespace Ember
 		Conversation& Current() { return session; }
 		const Conversation& Current() const { return session; }
 		void Sync();
+		Team* ActiveTeam() const;
+		bool ControlWorker(const std::string& name, const std::string& action, const std::string& message = {});
+		void WorkerApproval(const std::string& name, bool allow, bool forTask = false, bool persist = false);
 		bool ArchiveConversation();
 		std::string workingScene;
 		void RunQueued();
@@ -226,10 +295,16 @@ namespace Ember
 		const char* Unavailable() const;
 
 	private:
-		void Report(const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
-		void LabelModel(Turn& turn) const;
+		void Report(const Conversation& chat, const char* action, const std::string& detail, LOG_TYPE level = LOG_TYPE::ERRO) const;
+		void LabelModel(Conversation& chat) const;
 		bool CheckAccess(Conversation& chat);
 		void SendRequest(Conversation& chat, Request* discovery = nullptr);
+		void SetEditorTools(Conversation& chat, Request& request, const Turn& turn);
+		bool CanSearchWeb(const Conversation& chat) const;
+		bool SearchWeb(Conversation& chat, Step& step);
+		void FinishWeb(Conversation& chat, const Result* result);
+		std::vector<WebRecord>& WebHistory();
+		std::string PlanImage(Turn& turn);
 		bool PrepareRequest(Conversation& chat, Request& request);
 		void AddKnowledge(Conversation& chat, Request& request);
 		void AddOverview(const Turn& turn, Request& request);
@@ -238,13 +313,37 @@ namespace Ember
 		Job Dispatch(Conversation& chat, Request request, bool omitEffort = false);
 		Job RetryEffort(Conversation& chat, Request& source);
 		Job Correct(Conversation& chat, Request& request, const std::string& reason, unsigned status);
-		void Recovered(const Request& request);
+		void Recovered(const Conversation& chat, const Request& request);
+		void FollowScene();
 		void Advance(Conversation& chat);
+		bool AwaitingApproval(const Step& step) const;
+		void UpdateVaultAccess(std::string_view prompt);
+		Policy ActionPolicy(const Step& step) const;
 		bool Authorize(Conversation& chat, Step& step);
 		void Reject(Conversation& chat, Step& step);
 		void InstructionsFor(Request& request, Turn& turn, bool child);
-		void SkillAction(Turn& turn, Step& step);
-		bool Investigate(Conversation& chat, Step& step);
+		void SkillAction(Conversation& chat, Step& step);
+		const Profile* ProfileFor(const Conversation& chat) const;
+		int UsedRequests() const;
+		bool DelegationEnabled() const;
+		void ApproveAction(Conversation& chat, bool allow, bool forTask);
+		void GrantAccess(Conversation& chat, bool persist);
+		void TeamContext(Conversation& chat, Request& request);
+		bool TeamAction(Conversation& chat, Step& step);
+		void ValidateTeamPlan(const Conversation& chat, size_t first) const;
+		void TeamEventFor(const std::string& name, const std::string& text);
+		void StartWorker(Worker& worker);
+		void PollWorkers();
+		void PauseTeam(bool close);
+		void FinishWorker(Worker& worker, const std::string& status, const std::string& report);
+		bool WaitForTeam(Conversation& chat);
+		bool TeamReady(Conversation& chat, Step& step);
+		void ClaimResources(Conversation& chat, const Step& step);
+		void TrackChange(Conversation& chat, const Step& step);
+		void AccountWorker(Conversation& chat, const Operation& job);
+		bool editorUsed = false;
+		int nextWorkerId = 100;
+		int backgroundActor = 0;
 		void AddReferences(Request& request, Conversation& chat);
 		void TaskTurn(Conversation& chat, bool resume);
 		bool CheckTaskScene(Checklist& task);

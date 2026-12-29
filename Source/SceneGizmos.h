@@ -10,6 +10,7 @@ class SceneGizmos
 {
 public:
 	GameObject* Draw(Application& app, const SceneSettings& settings);
+	void IconsIn(const ImRect& area, std::vector<std::string>& hits) const;
 
 private:
 	struct Icon
@@ -25,6 +26,7 @@ private:
 		float2 pixel;
 		float size, depth;
 		std::vector<Icon> icons;
+		ImRect shown;
 	};
 
 	void Visit(GameObject* object, const SceneSettings& settings, bool active);

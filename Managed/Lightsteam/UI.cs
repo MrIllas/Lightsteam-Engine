@@ -162,6 +162,7 @@ public sealed class Canvas : UIComponent
 	public string Backend { get => Get<string>("backend"); set => Set("backend", value); }
 	public string Camera { get => Get<string>("camera"); set => Set("camera", value); }
 	public string Target { get => Get<string>("target"); set => Set("target", value); }
+	public bool OverlayCamera { get => Get<bool>("overlayCamera"); set => Set("overlayCamera", value); }
 	public string Style { get => Get<string>("style"); set => Set("style", value); }
 	public int Layer { get => Get<int>("layer"); set => Set("layer", value); }
 	public int Order { get => Get<int>("order"); set => Set("order", value); }

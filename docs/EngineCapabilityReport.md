@@ -107,7 +107,7 @@ For the first game, the deciding test is simple. A player on a clean machine can
 | --- | --- |
 | What does the player own? | [Application](../Source/Application.cpp), [scene lifecycle](../Source/ModuleScene.cpp), [component types](../Source/Component.h), [prefab merging](../Source/Prefabs.cpp) |
 | What can scripts do? | [Gameplay](../Managed/Lightsteam/Gameplay.cs), [runtime objects](../Managed/Lightsteam/Objects.cs), [player controls](../Managed/Lightsteam/PlayerAPI.cs), [gizmos](../Managed/Lightsteam/Gizmos.cs), [compiler](../Managed/Tools/Compiler.cs) |
-| What can be simulated? | [Physics world](../Source/PhysicsWorld.cpp), [queries](../Managed/Lightsteam/Physics.cs), [input](../Source/ModuleInput.cpp), [physics test cases](../Source/PhysicsTest.cpp) |
+| What can be simulated? | [Physics world](../Source/PhysicsWorld.cpp), [queries](../Managed/Lightsteam/Physics.cs), [input](../Source/ModuleInput.cpp), physics test cases in `Source/PhysicsTest.cpp` at revision `c2b3ec0` |
 | What reaches the screen? | [View and draw selection](../Source/Renderer.cpp#L121), [built-in shaders](../Source/BaseShaders.h), [Vulkan backend](../Source/Graphics.cpp), [render counters](../Source/RenderTrace.h) |
 | What survives import and export? | [Resource types](../Source/Resource.h), [file recognition](../Source/ModuleResources.cpp#L348), [mesh import](../Source/MeshImporter.cpp#L308), [builder](../Source/GameBuilder.cpp#L94), [archive limits](../Source/GameArchive.cpp) |
 | What can Ember author and verify? | [Commands](../Source/EmberActions.cpp), [API guidance](../Source/EmberGuidance.cpp), [Play checks](../Source/EmberPlayChecks.cpp) |

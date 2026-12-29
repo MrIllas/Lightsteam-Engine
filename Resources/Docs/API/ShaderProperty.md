@@ -17,7 +17,7 @@ foreach (var property in shader.Properties)
 
 ## Constructor
 
-`ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum)`
+`ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum, string Semantic)`
 
 Creates a description. It does not add a property to a shader.
 
@@ -26,6 +26,12 @@ Creates a description. It does not add a property to a shader.
 `string Name { get; init; }`
 
 The name used in HLSL and in the property methods of [Material](Material.md).
+
+## Semantic
+
+`string Semantic { get; init; }`
+
+The [material role](../Assets/Shaders.md#material-roles-and-rendering-features) such as `color`, `albedo` or `roughness`. An empty string indicates a shader-specific property.
 
 ## Label
 
@@ -81,7 +87,7 @@ Tests value equality across the stored components.
 
 ## Deconstruct
 
-`void Deconstruct(out string Name, out string Label, out ShaderPropertyType Type, out float Minimum, out float Maximum)`
+`void Deconstruct(out string Name, out string Label, out ShaderPropertyType Type, out float Minimum, out float Maximum, out string Semantic)`
 
 Copies the stored components into the corresponding output parameters.
 

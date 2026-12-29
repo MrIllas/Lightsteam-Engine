@@ -1,5 +1,6 @@
 #include "WindowInspector.h"
 #include "InspectorComponents.h"
+#include "InspectorPlay.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
 #include "GameObject.h"
@@ -10,10 +11,101 @@
 #include "imgui_internal.h"
 #include <algorithm>
 
+namespace
+{
+	void KeepReview(ModuleScene& scene)
+	{
+		auto* play = InspectorPlay::Current(scene);
+		auto& report = Authoring::GetProject().lastKeep;
+		if (!report.items.empty() && report.generation != scene.generation) report = {};
+		const auto& items = play ? play->Items() : report.items;
+		if (items.empty()) return;
+
+		if (ImGui::SmallButton(play ? "Review Keep on Stop" : "Keep on Stop results"))
+			ImGui::OpenPopup("##KeepReview");
+		ImGui::SameLine();
+		if (play)
+		{
+			ImGui::TextDisabled("%zu pending", items.size());
+		}
+		else
+		{
+			unsigned kept = 0, skipped = 0;
+			for (const auto& [key, item] : items)
+			{
+				if (!item.changed.empty()) ++kept;
+				if (!item.skipped.empty()) ++skipped;
+			}
+			ImGui::TextWrapped("%u kept, %u skipped", kept, skipped);
+		}
+		ImGui::Separator();
+
+		const auto limit = ImGui::GetMainViewport()->Size;
+		ImGui::SetNextWindowSizeConstraints({0, 0}, {limit.x * .8f, limit.y * .7f});
+		if (!ImGui::BeginPopup("##KeepReview")) return;
+		ImGui::PushTextWrapPos(ImMin(ImGui::GetFontSize() * 30, limit.x * .75f));
+		if (!play) ImGui::TextUnformatted("Keep on Stop results");
+		else if (play->Captured()) ImGui::TextUnformatted("Values captured before the game changed scenes. Remove any you no longer want.");
+		else ImGui::TextUnformatted("These choices bring their final values back when you stop Play.");
+
+		using Item = std::map<std::string, Authoring::KeepItem>::value_type;
+		std::map<std::string, std::vector<const Item*>> groups;
+		for (const auto& item : items)
+		{
+			groups[item.second.object].push_back(&item);
+		}
+		std::string remove, removeObject;
+		for (const auto& [object, entries] : groups)
+		{
+			ImGui::PushID(object.c_str());
+			ImGui::Separator();
+			if (play)
+			{
+				if (ImGui::SmallButton("Unmark object")) removeObject = object;
+				ImGui::SetItemTooltip("Remove all Keep choices for this object");
+				ImGui::SameLine();
+			}
+			ImGui::TextUnformatted(entries.front()->second.name.c_str());
+			ImGui::Indent();
+			for (const auto* pair : entries)
+			{
+				const auto& [key, item] = *pair;
+				ImGui::PushID(key.c_str());
+				if (play)
+				{
+					if (ImGui::SmallButton("Remove")) remove = key;
+					ImGui::SameLine();
+				}
+				ImGui::TextUnformatted(item.label.c_str());
+				if (!item.changed.empty()) ImGui::Text("Kept %s", item.changed.c_str());
+				if (!item.skipped.empty()) ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotHistogram), "Skipped (%s)", item.skipped.c_str());
+				else if (!play && item.changed.empty()) ImGui::TextDisabled("Unchanged");
+				ImGui::PopID();
+			}
+			ImGui::Unindent();
+			ImGui::PopID();
+		}
+		ImGui::PopTextWrapPos();
+		if (play)
+		{
+			if (!remove.empty()) play->Remove(remove);
+			if (!removeObject.empty()) play->RemoveObject(removeObject);
+			if (!play->Any()) ImGui::CloseCurrentPopup();
+		}
+		else if (ImGui::Button("Dismiss results"))
+		{
+			report = {};
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
+	}
+}
+
 WindowInspector::WindowInspector(const GameConfig& config, WindowLibrary* library)
 	: config(config), library(library), panel(std::make_unique<Inspector::Panel>())
 {
 	name = "Inspector";
+	panel->references.library = library;
 }
 WindowInspector::~WindowInspector() = default;
 
@@ -44,36 +136,35 @@ bool WindowInspector::CanCapture() const
 	return std::ranges::all_of(assets, [&](auto& path) { return fs->CanAIRead(path); });
 }
 
-void WindowInspector::LockButton(const std::vector<GameObject*>& objects)
+void WindowInspector::PinSelection(const std::vector<GameObject*>& objects)
 {
-	auto icon = ImGui::GetLabelIcon(frozen ? "Hierarchy.lock" : "Hierarchy.lock-open");
-	float size = ImGui::GetFontSize();
-	if (icon ? ImGui::ImageButton("##Lock", icon, {size, size}) : ImGui::Button(frozen ? "Unlock" : "Lock"))
+	pinnedAssets.clear();
+	if (!frozen)
 	{
-		frozen = !frozen;
-		pinnedAssets.clear();
-		if (frozen && showingAssets)
+		return;
+	}
+	if (!showingAssets)
+	{
+		pinned.clear();
+		for (auto* object : objects)
 		{
-			for (auto& path : assets)
+			pinned.push_back(object->uuid);
+		}
+		return;
+	}
+	for (const auto& path : assets)
+	{
+		std::string id;
+		for (const auto& [uuid, resource] : ResourceProperties::Instance()->resources)
+		{
+			if (resource && resource->GetAssetsFile() == path && resource->GetType() != RESOURCE_TYPE::MESH)
 			{
-				std::string id;
-				for (auto& [uuid, resource] : ResourceProperties::Instance()->resources)
-					if (resource && resource->GetAssetsFile() == path && resource->GetType() != RESOURCE_TYPE::MESH)
-					{
-						id = uuid;
-						break;
-					}
-				pinnedAssets.push_back(id);
+				id = uuid;
+				break;
 			}
 		}
-		if (frozen && !showingAssets)
-		{
-			pinned.clear();
-			for (auto* object : objects)
-				pinned.push_back(object->uuid);
-		}
+		pinnedAssets.push_back(id);
 	}
-	ImGui::SetItemTooltip("%s", frozen ? "Unlock Inspector" : "Lock Inspector to this selection");
 }
 
 void WindowInspector::Update()
@@ -108,8 +199,13 @@ void WindowInspector::Update()
 			showingAssets = panel->followAssets;
 			if (showingAssets)
 			{
-				assets.assign(library->selected.begin(), library->selected.end());
-				if (assets.empty() && !library->inspectedFolder.empty()) assets.push_back(library->inspectedFolder);
+				assets.clear();
+				auto* fs = FileSystemProperties::Instance();
+				for (const auto& path : library->selected)
+				{
+					if (!fs->CanUserRead(path) || LibraryFiles::FindFolder(path)) continue;
+					assets.push_back(path);
+				}
 				mesh = library->inspectedMesh;
 			}
 		}
@@ -145,6 +241,19 @@ void WindowInspector::Update()
 		panel->filter.clear();
 		panel->message.clear();
 	}
+	if (!objects.empty())
+	{
+		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
+		if (active != objects.end())
+		{
+			std::rotate(objects.begin(), active, objects.end());
+		}
+	}
+	if (!previewObject && DrawLock(frozen, !target.empty()))
+	{
+		PinSelection(objects);
+	}
+	if (!previewObject) KeepReview(scene);
 	if (!panel->message.empty())
 	{
 		if (ImGui::SmallButton("Dismiss")) panel->message.clear();
@@ -156,13 +265,6 @@ void WindowInspector::Update()
 		auto& tree = EditorProperties::Instance()->hierarchy;
 		Inspector::Objects view{*panel, scene, column, objects};
 		view.locked = std::ranges::any_of(objects, [&](auto* o) { return tree.Protected(o); });
-		auto active = std::ranges::find(objects, sceneInstance->GetSelectedGO());
-		if (active != objects.end()) std::rotate(objects.begin(), active, objects.end());
-		if (!previewObject)
-		{
-			LockButton(objects);
-			ImGui::SameLine();
-		}
 		ImGui::BeginGroup();
 		view.Header(config);
 		ImGui::EndGroup();
@@ -201,8 +303,6 @@ void WindowInspector::Update()
 	}
 	else if (showingAssets && (!assets.empty() || !mesh.empty()))
 	{
-		LockButton(objects);
-		ImGui::SameLine();
 		if (assets.size() > 1)
 			ImGui::TextWrapped("%zu items", assets.size());
 		else

@@ -36,7 +36,12 @@ namespace Ember
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Profile, id, name, provider, endpoint, model, maxTokens,
 		temperature, reasoning, stream, timeout, hasKey)
 	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ImageOptions, profile, model, size, quality, count, transparent, comfy)
-	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs, effortUnsupported, thinkingToggle)
+	NLOHMANN_JSON_SERIALIZE_ENUM(ImageRoute, {
+		{ImageRoute::Unknown, "unknown"}, {ImageRoute::Unsupported, "unsupported"},
+		{ImageRoute::Responses, "responses"}, {ImageRoute::Images, "images"},
+		{ImageRoute::Chat, "chat"}, {ImageRoute::Messages, "messages"}
+	})
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ModelInfo, name, revision, contextWindow, maxOutput, efforts, defaultEffort, inputs, effortUnsupported, thinkingToggle, imageRoute, webSearch)
 }
 
 namespace
@@ -219,6 +224,7 @@ bool ModuleAI::Init()
 			loaded.automaticCompilation = json.value("automaticCompilation", false);
 			loaded.autoTesting = json.value("autoTesting", false);
 			loaded.correctionLimit = std::clamp(json.value("correctionLimit", 3), 0, 10);
+			loaded.webLimit = std::max(0, json.value("webLimit", 10));
 			loaded.requestLimit = std::max(0, json.value("requestLimit", 100));
 			if (json.contains("permissions"))
 			{
@@ -370,7 +376,7 @@ try
 	auto data = Json{{"enabled", next.enabled}, {"active", next.active}, {"profiles", std::move(profiles)},
 		{"approvals", {{"global", int(next.approvals.global)}, {"overrides", std::move(overrides)}}},
 		{"verbosity", int(next.verbosity)}, {"automaticCompilation", next.automaticCompilation}, {"autoTesting", next.autoTesting},
-		{"requestLimit", next.requestLimit},
+		{"requestLimit", next.requestLimit}, {"webLimit", next.webLimit},
 		{"correctionLimit", next.correctionLimit}, {"images", next.images}, {"permissions", std::move(grants)}}
 					.dump(2);
 	const auto* old = changed ? Find(changed->id) : nullptr;
@@ -448,6 +454,13 @@ std::string ModuleAI::SetCorrectionLimit(int value)
 	return ConfigurationResult("Saving correction limit", Commit(std::move(next)));
 }
 
+std::string ModuleAI::SetWebLimit(int value)
+{
+	auto next = settings;
+	next.webLimit = std::max(0, value);
+	return ConfigurationResult("Saving web research limit", Commit(std::move(next)));
+}
+
 std::string ModuleAI::SetRequestLimit(int value)
 {
 	auto next = settings;
@@ -496,8 +509,13 @@ void ModuleAI::RememberModels(const Profile& source, std::shared_ptr<const Model
 	auto it = std::ranges::find(settings.profiles, source.id, &Profile::id);
 	if (it == settings.profiles.end() || !SameConnection(*it, source)) return;
 	const auto blocked = it->rejectedEfforts;
+	const auto web = it->GetModelInfo().webSearch;
+	const auto images = it->GetModelInfo().imageRoute;
 	it->RefreshEfforts(std::move(models));
-	if (it->rejectedEfforts != blocked) ConfigurationResult("Restore effort levels", Commit(settings));
+	if (it->rejectedEfforts != blocked || images != it->GetModelInfo().imageRoute || web != it->GetModelInfo().webSearch)
+	{
+		ConfigurationResult("Save model capabilities", Commit(settings));
+	}
 }
 
 void Profile::SetEffort(const std::string& value)

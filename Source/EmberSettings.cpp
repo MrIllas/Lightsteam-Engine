@@ -2,6 +2,7 @@
 #include <SDL3/SDL.h>
 #include "ModuleAI.h"
 #include "EmberProtocol.h"
+#include "EmberVault.h"
 #include "EmberUsagePanel.h"
 #include "EditorTheme.h"
 #include <ImGui/imgui_internal.h>
@@ -127,6 +128,13 @@ void EmberSettings::DrawProfiles(ModuleAI& ai)
 		error = ai.SetRequestLimit(limit);
 	}
 	ImGui::SetItemTooltip("Pause after this many model requests. Resume starts a new allowance. Default 100. Set 0 for unlimited.");
+	int webLimit = ai.WebLimit();
+	Label("Web requests per task");
+	if (ImGui::InputInt("##webLimit", &webLimit, 1, 5))
+	{
+		error = ai.SetWebLimit(webLimit);
+	}
+	ImGui::SetItemTooltip("Shared by Ember and workers. A provider can run several searches per request. Default 10. Set 0 for unlimited.");
 	int corrections = ai.CorrectionLimit();
 	Label("Automatic corrections");
 	if (ImGui::SliderInt("##correctionLimit", &corrections, 0, 10, "%d", ImGuiSliderFlags_AlwaysClamp))
@@ -680,22 +688,46 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 	auto it = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
 	ImGui::TextUnformatted("Provider profile");
 	ImGui::SetNextItemWidth(-1);
-	if (ImGui::BeginCombo("##imageProvider", it == ai.Profiles().end() ? "Select a saved profile" : it->name.c_str()))
+	const char* preview = it == ai.Profiles().end() ? "Select a saved profile" : it->name.c_str();
+	if (ImGui::BeginCombo("##imageProvider", opt.Automatic() ? "Automatic (Ember)" : preview))
 	{
+		if (ImGui::Selectable("Automatic (Ember)", opt.Automatic()))
+		{
+			opt.profile.clear();
+			opt.model.clear();
+			opt.comfy = false;
+		}
 		for (auto& p : ai.Profiles())
 		{
-			if (p.provider != Provider::OpenAI && !Local(p.provider)) continue;
+			if (UsesPlan(p.provider)) continue;
 			if (ImGui::Selectable(p.name.c_str(), p.id == opt.profile))
 			{
 				opt.profile = p.id;
 				opt.comfy = false;
-				opt.model = p.provider == Provider::OpenAI ? "gpt-image-1" : "";
+				opt.model.clear();
+				if (p.ImageGeneration() == ImageRoute::Images) opt.model = p.model;
 			}
 		}
 		ImGui::EndCombo();
 	}
 	it = std::ranges::find(ai.Profiles(), opt.profile, &Profile::id);
-	if (it != ai.Profiles().end())
+	if (opt.Automatic())
+	{
+		auto resolved = opt;
+		auto issue = ResolveImageOptions(resolved, ai.Active());
+		if (!issue.empty()) ImGui::TextWrapped("%s Choose an image provider above.", issue.c_str());
+		else
+		{
+			const auto& active = *ai.Active();
+			ImGui::TextWrapped("%s / %s", active.name.c_str(), resolved.model.c_str());
+			if (active.GetModelInfo().imageRoute == ImageRoute::Unknown)
+			{
+				ImGui::TextWrapped("Image support is unconfirmed. Ember will try one request. Charges may apply.");
+			}
+			else ImGui::TextDisabled("%s", ImageWorkflow(resolved));
+		}
+	}
+	else if (it != ai.Profiles().end())
 	{
 		ImGui::TextDisabled("%s", it->endpoint.c_str());
 		if (Local(it->provider) && ImGui::Checkbox("ComfyUI checkpoint workflow", &opt.comfy))
@@ -703,10 +735,10 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 			opt.model.clear();
 			opt.transparent = false;
 		}
+		ImGui::TextUnformatted(opt.comfy ? "Checkpoint filename" : "Image model ID");
+		ImGui::SetNextItemWidth(-1);
+		ImGui::InputText("##imageModel", &opt.model);
 	}
-	ImGui::TextUnformatted(opt.comfy ? "Checkpoint filename" : "Image model ID");
-	ImGui::SetNextItemWidth(-1);
-	ImGui::InputText("##imageModel", &opt.model);
 	Label("Size and aspect");
 	if (ImGui::BeginCombo("##resolution", opt.size.c_str()))
 	{
@@ -734,7 +766,7 @@ void EmberSettings::ImageControls(ModuleAI& ai, ImageOptions& opt)
 void EmberSettings::DrawImages(ModuleAI& ai)
 {
 	if (!images) images = ai.GetImages();
-	ImGui::TextWrapped("Use an OpenAI profile or a saved local server profile for a compatible endpoint or ComfyUI. Image requests follow your approval settings and may incur charges.");
+	ImGui::TextWrapped("Automatic uses Ember's active model when supported. Choose a compatible Images API or ComfyUI profile to override it. Image requests follow your approval settings and may incur charges.");
 	ImageControls(ai, *images);
 	if (ImGui::Button("Save image settings")) imageError = ai.SetImages(*images);
 	Status(imageError, EditorTheme::Error);
@@ -792,11 +824,20 @@ namespace
 		ImGui::TableNextColumn();
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextWrapped("%s", rule.label);
+		const bool vaultDefault = !enabled && settings.global == Policy::Automatic && std::string_view(rule.key) == "vault_inspect";
+		if (vaultDefault)
+		{
+			ImGui::SetItemTooltip("Ember and its workers can inspect game assets when you ask to use the Vault for this task. Other content requires approval.");
+		}
 		ImGui::TableNextColumn();
 		ImGui::BeginDisabled(!enabled);
 		ImGui::SetNextItemWidth(-1);
 		Policy policy = settings.GetPolicy(rule.key);
-		if (PolicyPicker("##policy", policy))
+		if (vaultDefault)
+		{
+			if (ImGui::BeginCombo("##policy", "Ask unless requested")) ImGui::EndCombo();
+		}
+		else if (PolicyPicker("##policy", policy))
 		{
 			settings.overrides.at(rule.key).policy = policy;
 			changed = true;

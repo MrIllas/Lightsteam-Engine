@@ -1,10 +1,13 @@
 #include "ModuleUI.h"
 #include "WindowGame.h"
+#include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "Application.h"
 #include "GameTime.h"
 #include "ScriptRuntime.h"
 #include "PlayerAPI.h"
+#include <algorithm>
+#include <memory>
 #include <stdint.h>
 
 #include "ModuleCamera3D.h"
@@ -68,15 +71,22 @@ void WindowGame::Update()
 		float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
 		windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
 		resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
-		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (room.x - windowSize.x) * .5f));
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, (room.y - windowSize.y) * .5f));
 		bound = camInstance->Bind(app.scene->generation, {resolution.x, resolution.y});
 		if (!bound && windowSize.y >= 1 && app.ui->HasOverlay(SceneProperties::Instance()->root))
 		{
 			camInstance->gameView.ResizeTarget({resolution.x, resolution.y});
 			bound = true;
 		}
-		RenderSpace();
+		if (!bound && !camInstance->Visible())
+		{
+			DrawCameraSetup();
+		}
+		else
+		{
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (room.x - windowSize.x) * .5f));
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, (room.y - windowSize.y) * .5f));
+			RenderSpace();
+		}
 	}
 	ImGui::End();
 }
@@ -85,9 +95,16 @@ void WindowGame::RenderSpace()
 {
 	if (bound && camInstance->gameView.renderer && windowSize.y >= 1)
 	{
-
-		ImTextureID texID = (ImTextureID)(intptr_t)camInstance->gameView.renderer->GetFrameBufffer()->GetTextureBuffer();
+		// A fixed resolution can be rescaled again to fit the Game panel.
+		auto& view = camInstance->gameView;
+		auto& platform = ImGui::GetPlatformIO();
+		const bool pixelated = camInstance->boundToken && view.Mapping(int(resolution.x), int(resolution.y)).pixelated;
+		const bool nearest = pixelated && platform.DrawCallback_SetSamplerNearest && platform.DrawCallback_SetSamplerLinear;
+		auto* list = ImGui::GetWindowDrawList();
+		if (nearest) list->AddCallback(platform.DrawCallback_SetSamplerNearest, nullptr);
+		ImTextureID texID = (ImTextureID)(intptr_t)view.renderer->GetFrameBufffer()->GetTextureBuffer();
 		ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));
+		if (nearest) list->AddCallback(platform.DrawCallback_SetSamplerLinear, nullptr);
 		if (ImGui::IsItemVisible())
 		{
 			auto origin = ImGui::GetItemRectMin();
@@ -101,14 +118,81 @@ void WindowGame::RenderSpace()
 				Scripts::DrawGameGizmos(camInstance->gameView, origin.x, origin.y, windowSize.x, windowSize.y, ImGui::IsItemHovered());
 		}
 	}
-	else
-	{
-		std::string text = "No Main Camera set!";
-		float fontSize = ImGui::GetFontSize() * text.size() / 2;
-		ImGui::SameLine(ImGui::GetWindowSize().x / 2 - fontSize + (fontSize / 2));
+}
 
-		ImGui::SetWindowFontScale(3);
-		ImGui::SetCursorPosY(ImGui::GetWindowSize().y / 2);
-		ImGui::Text(text.c_str());
+void WindowGame::DrawCameraSetup()
+{
+	auto* root = SceneProperties::Instance()->root;
+	const auto room = ImGui::GetContentRegionAvail();
+	if (!root || room.x < 1.f || room.y < 1.f) return;
+
+	const auto rows = std::min<size_t>(camInstance->gameCameras.size(), 6);
+	const float width = std::min(room.x, ImGui::GetFontSize() * 28);
+	const float height = std::min(room.y, ImGui::GetFrameHeightWithSpacing() * (3.f + float(rows)));
+	ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (room.x - width) * .5f);
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (room.y - height) * .5f);
+	if (ImGui::BeginChild("##CameraSetup", {width, height}))
+	{
+		ImGui::TextWrapped("No camera is rendering to Game.");
+		if (!GameTime::IsStopped() || app.scene->Playing())
+		{
+			ImGui::TextWrapped("Stop Play to choose or create a Main Camera.");
+		}
+		else if (app.scene->Locked())
+		{
+			ImGui::TextWrapped("Return to the scene to change its Main Camera.");
+		}
+		else CameraActions(*root);
+	}
+	ImGui::EndChild();
+}
+
+void WindowGame::CameraActions(GameObject& root)
+{
+	auto& tree = EditorProperties::Instance()->hierarchy;
+	const auto& cameras = camInstance->gameCameras;
+	const bool locked = tree.Locked(&root) || std::ranges::any_of(cameras, [&](ComponentCamera* camera)
+	{
+		return camera->isMainCamera && tree.Protected(camera->owner);
+	});
+	if (locked) ImGui::TextWrapped("Unlock the scene or Main Camera in Hierarchy to make changes.");
+	else if (!root.active) ImGui::TextWrapped("Activate the scene root in Hierarchy to use a camera.");
+
+	const float buttonWidth = ImGui::CalcTextSize("Show in Hierarchy").x + 2 * ImGui::GetStyle().FramePadding.x;
+	for (auto* camera : cameras)
+	{
+		auto* object = camera->owner;
+		if (!object) continue;
+		const char* reason = nullptr;
+		if (camera->camera.options.mode == CameraOptions::Mode::Texture) reason = "Render Texture";
+		else if (!camera->active) reason = "Camera disabled";
+		else if (!object->active) reason = "Inactive";
+		else if (!camera->Eligible()) reason = "Inactive parent";
+		else if (tree.Protected(object)) reason = "Locked";
+
+		ImGui::PushID(object->uuid.c_str());
+		if (reason || locked)
+		{
+			if (ImGui::Button("Show in Hierarchy", {buttonWidth, 0}) && revealCamera) revealCamera(object);
+		}
+		else if (ImGui::Button("Make Main", {buttonWidth, 0}))
+		{
+			camera->MakeMain();
+			SceneProperties::Instance()->Select(object, false);
+		}
+		if (ImGui::GetContentRegionAvail().x > buttonWidth + ImGui::GetFontSize() * 6) ImGui::SameLine();
+		if (reason) ImGui::TextWrapped("%s (%s)", object->name.c_str(), reason);
+		else ImGui::TextWrapped("%s", object->name.c_str());
+		ImGui::PopID();
+	}
+	if (!locked && root.active && ImGui::Button("Create Main Camera", {-1, 0}))
+	{
+		auto node = std::make_unique<GameObject>(EditorHierarchy::UniqueName(&root, "Main Camera"));
+		auto* camera = static_cast<ComponentCamera*>(node->CreateComponent(CAMERA));
+		node->CreateComponent(AUDIO_LISTENER);
+		root.AddChildren(node.get());
+		node.release();
+		camera->MakeMain();
+		SceneProperties::Instance()->Select(camera->owner, false);
 	}
 }

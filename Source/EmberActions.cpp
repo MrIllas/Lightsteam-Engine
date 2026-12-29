@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 
 namespace Ember
@@ -30,6 +31,7 @@ namespace Ember
 			{"view", "Screenshots and window visibility"},
 			{"project", "Settings, engine details and game export"},
 			{"chat", "Attachments, file delivery and read-only archives"},
+			{"team", "Delegate game development, research and review while you continue, coordinate workers and collect reports"},
 			{"research", "Manual, skills and read-only delegation. Also select groups for delegated reads"}};
 
 		struct Command
@@ -49,7 +51,15 @@ namespace Ember
 			{"chat", "read_attachment", "id from this conversation only. Set follow_up true.", 0},
 			{"research", "load_skill", "name: exact slug of an enabled Automatic skill that is not already active. Only for skills the model chooses; mentioned skills are already loaded. Wait for instructions.", 0},
 			{"research", "skill_file", "name: active skill slug, path: exact listed reference or template. Read only.", 0},
-			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Independent fresh read-only subagents. Supply all needed references in task or reads. No edits or nested delegation.", 0},
+			{"team", "spawn_agent", "Lead only. role:developer|researcher|reviewer, task:string, optional specialty, criteria, depends:[earlier worker names], resources:[Assets/paths or node UUIDs with optional /component], files:[attached IDs], image:bool for a developer image job. Returns assigned name immediately.", 0},
+			{"team", "team", "List current workers, reports, owned resources and shared knowledge. An empty list is normal. Optional name for details, including closed workers.", 0},
+			{"team", "message_agent", "name:worker name or Ember, message:string. Send instructions, a question or answer. Lead messages can reactivate a worker.", 0},
+			{"team", "share", "message:string. Publish an interface, milestone, dependency or decision. Optional ready:true unblocks workers depending on you.", 0},
+			{"team", "wait_team", "Lead only. Optional name. Yield until a result or message arrives. Continue independent work first.", 0},
+			{"team", "control_agent", "Lead only. name, action:pause|resume|retry|cancel|close. Review a worker report before closing.", 0},
+			{"team", "handoff", "Lead only. resource:exact ownership key, name:new owner or Ember. Transfer exclusive editing responsibility.", 0},
+			{"research", "investigate", "assignments: array of 1..8 {task:string, reads:array of {action,args}}. Launch read-only researchers without blocking. Collect findings with team or wait_team. Supply all needed references in task or reads. No edits or nested delegation.", 0},
+			{"research", "search_web", "query: short generic public research question or public HTTPS URL. No private details, project data, code, logs or Lightsteam topics. Cite returned sources.", 0, "Send this public query to the active model's native web search? Charges may apply."},
 			{"research", "search_docs", "query: Lightsteam topic or C# symbol. Read bundled manual sections without opening a window.", 0},
 			{"assets", "import_from_vault", "id from this conversation, path:unused Assets path with same extension", Library,
 				"Move this file out of the Vault into the Library? Scripts and shaders may compile."},
@@ -99,6 +109,7 @@ namespace Ember
 			{"scene", "place_ember", "Optional parent. Adds only the animated Ember character with its controller.", Library | Scene | Hierarchy | Code,
 			 "Install the built-in Ember character package and attach its movement script?"},
 			{"scene", "animation", "node, component:Animator/Director/ParticleEmitter. Omit properties to inspect. Patch properties using returned keys. "
+				"ParticleEmitter material accepts a mesh material path or UUID, empty clears it. renderMode is 0 solid, 1 alpha billboard, 2 additive billboard. softDistance 0..10 metres fades billboards with scene depth. sortingLayer and sortingOrder are signed integers in -32768..32767. "
 			 "Use clip by name, events:[{clip,name,time,data}], states:[{clip}], transitions:[{from,to,parameter,op,value,fade}], "
 			 "parameters:{Speed:0}, layers, constraints, or Director tracks:[{kind,target,start,end,clip}]. Model and audio references use asset paths or IDs.",
 			 Inspector | Library},
@@ -131,13 +142,18 @@ namespace Ember
 				"connected takes a node ID or world.", Inspector},
 			{"scene", "remove_component", "node,component, optional instance", Inspector, "Remove this component?"},
 			{"scene", "camera", "node. Optional main:true, projection:0 perspective/1 orthographic, fov, orthographicSize, near, far, aspectMode:0 auto/1 16:9/2 16:10/3 4:3/4 21:9/5 square/6 custom, customAspect, "
-				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left", Inspector},
-			{"appearance", "light", "node, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
+				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left, "
+				"exposure:-16..16, autoExposure:bool, adaptationRate:0.1..20, toneMap:bool, postMaterial:path or UUID, bloom:0..5, bloomThreshold:0..100, saturation/contrast:0..2, vignette/outline:0..1, crease:0 off or 1..180 degrees with outline, outlineWidth:1..4 pixels, inkColor:[r,g,b] sRGB 0..1. "
+				"Rasterized and Ray-tracing support daylight 0..8 without a skybox. Set global render quality, anti-aliasing, shadows and ambient occlusion in Project Settings > Graphics. "
+				"debugView 0 shaded, 1 depth, 2 normals, 3 clusters, 4 shadow tiles, 5 occlusion, 6 indirect. temperature and tint -1..1, fogDensity 0..2, fogHeight metres, fogFalloff 0..10, fogColor sRGB. "
+				"Polyx supports pixelZoom:1..16. Grid resolution and probe quality come from Project Settings > Graphics. "
+				"All pipelines support colorLevels:0 off or 2..256 per channel, palette:up to 16 sRGB [r,g,b] colors in 0..1 ([] clears, overrides colorLevels), dither:0..1. Polyx supports pixelSnapping:bool (default true, motion and orthographic camera), smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Both Polyx projections support experimental texelSplatting:bool (default true, keeps the orthographic grid and Smooth Pan).", Inspector},
+			{"appearance", "light", "node, optional type:Directional/Point/Spot/Area,color:[r,g,b],intensity,physicalUnits (lux or local lumens),kelvin (0 off),width,height,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
 			{"appearance", "shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
 			{"appearance", "material", "node or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
-				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Saves the shared asset and returns its values. Without changes it only reads.", Inspector | Library},
+				"Colors are sRGB [r,g,b,a]. Textures take a path, or white/black/gray/bump. Edits affect the shared asset. With node, use makeUnique:true to copy its material (including Packages), apply any changes to the copy and assign only to that node. Returns material path, id and values. Without changes it only reads.", Inspector | Library},
 			{"code", "attach_script", "node,type:compiled class", Inspector | Code},
 			{"code", "script_field", "instance,field,value (omit value to reset)", Inspector | Code},
 			{"code", "script_enabled", "instance,enabled:bool", Inspector | Code},
@@ -150,17 +166,18 @@ namespace Ember
 				"Copy this Vault asset into the Library? Scripts and shaders may compile."},
 			{"assets", "assets", "optional search. Assets/ holds project files. Packages/ holds native engine resources shared by projects: use them by path or id, never modify them.", Library},
 			{"assets", "create_folder", "path", Library},
-			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure}", Library},
-			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval}", Library},
-			{"appearance", "camera_asset", "path:*.skybox or *.rendertexture, read or update properties as for create_skybox/create_render_texture", Library},
+			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure,irradianceIntensity,specularIntensity,primaryProbe panorama path,primaryCenter:[x,y,z],primaryExtents:[x,y,z] half sizes,primaryFade,primaryIntensity,secondaryProbe,secondaryCenter,secondaryExtents,secondaryFade,secondaryIntensity}", Library},
+			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval,generator:project shader path with #pragma generate or empty for camera/UI output,parameter:float}", Library},
+			{"appearance", "create_render_profile", "path:*.renderprofile, optional properties:{effects:[up to 8 full-screen material paths], bloom,bloomThreshold,saturation,contrast,vignette,outline,outlineWidth,crease,inkColor,colorLevels,palette,dither as for camera}. Use camera profileAsset to reference this asset and overridePost to use local effects.", Library},
+			{"appearance", "camera_asset", "path:*.skybox, *.renderprofile or *.rendertexture, read or update properties as for create_skybox/create_render_profile/create_render_texture", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
-			{"appearance", "texture", "path, optional linear:bool. Use linear for normal maps, masks and other data. Colors stay sRGB.", Library},
-			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
+			{"appearance", "texture", "path, optional wrapU,wrapV (Repeat/Clamp/Mirror), linear,nearest,mipmaps,anisotropic,environment,normalMap,compressed booleans and alphaCutoff (0-1). Use normalMap for normalized mips and linear for masks. Environment bakes a panorama for image-based lighting. Compression uses BC1 or BC3 for ordinary textures.", Library},
+			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.hdr/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
 				"Import this external file into the project?"},
 			{"assets", "place_model", "path:Assets model (.fbx/.glb/.gltf/.dae), optional name,parent,folder:[names]", Library | Scene | Hierarchy},
 			{"assets", "move_asset", "path,to (same file extension)", Library},
 			{"assets", "delete_asset", "path, include a short reason for the project activity log", Library, "Move this asset to Pending Deletions? References will appear as missing."},
-			{"code", "code_list", "optional search", Code},
+			{"code", "code_list", "optional search for scripts or an exact HLSL helper name. Includes read-only rendering package sources.", Code},
 			{"code", "code_api", "optional search: type, member or Type.Member. Exact names first. Omit to list types.", Code},
 			{"code", "read_code", "path to script, shader, Markdown, plain text or JSON in Assets/ or Packages/ (read-only), optional offset", Code},
 			{"code", "create_script", "path:Assets/*.cs, optional text (buffer only, then save_code)", Code | Library},
@@ -168,7 +185,7 @@ namespace Ember
 			{"code", "create_text", "path:Assets/*.txt, *.lssui or *.uitheme, optional text", Code | Library,
 			 "Create this text file?"},
 			{"code", "create_markdown", "path:Assets/*.md or *.markdown, optional text", Code | Library, "Create this Markdown document?"},
-			{"code", "create_shader", "path:Assets/*.shader, optional text (read Assets/Shaders.md with search_docs first). For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
+			{"code", "create_shader", "path:Assets/*.shader, .hlsl or .hlsli. Supply text or package:Packages/Rendering/Shaders/PBR.shader for an editable copy. Default shader uses the surface template. For alpha use Blend SrcAlpha OneMinusSrcAlpha in shader source. Alpha is a material setting.", Code | Library, "Create and compile this shader?"},
 			{"code", "edit_code", "path,text:complete source,revision from read_code", Code},
 			{"code", "save_code", "path", Code},
 			{"code", "publish_scripts", "After saving new behaviours, publish once before attaching. Only for live editor use or export. Never for tests alone.", Code,
@@ -193,6 +210,47 @@ namespace Ember
 				ch = char(std::tolower(static_cast<unsigned char>(ch)));
 			}
 			return text;
+		}
+
+		bool RequestsVaultSource(const std::vector<std::string>& words, size_t vault)
+		{
+			constexpr std::string_view actions[] = {"get", "take", "use", "using", "grab", "pull", "pick", "choose",
+				"select", "fetch", "source", "import", "load", "bring", "add", "find"};
+			constexpr std::string_view assets[] = {"asset", "assets", "model", "models", "mesh", "meshes", "animation", "animations",
+				"character", "characters", "texture", "textures", "sprite", "sprites", "image", "images", "sound", "sounds", "music",
+				"audio", "material", "materials", "font", "fonts", "prefab", "prefabs", "clip", "clips", "props"};
+			constexpr std::string_view qualifiers[] = {"the", "my", "our", "shared", "asset"};
+			size_t start = vault;
+			while (start && std::ranges::contains(qualifiers, words[start - 1])) --start;
+			if (!start) return false;
+
+			// "Use the Vault for textures" or "Use Vault assets".
+			const auto& before = words[start - 1];
+			if (std::ranges::contains(actions, before))
+			{
+				if (vault + 1 == words.size())
+				{
+					return before == "use" && (start == 1 || words[start - 2] == "please" || words[start - 2] == "you");
+				}
+				if (words[vault + 1] != "for") return std::ranges::contains(assets, words[vault + 1]);
+				for (size_t i = vault + 2; i < words.size(); ++i)
+				{
+					if (std::ranges::contains(assets, words[i])) return true;
+				}
+				return false;
+			}
+
+			// "Take the player animations from the shared Vault".
+			if (before != "from" && before != "in" && before != "inside" &&
+				!(before == "of" && start >= 2 && words[start - 2] == "out")) return false;
+			bool asset = false;
+			for (size_t i = start - 1; i > 0 && vault - i <= 16; --i)
+			{
+				const auto& word = words[i - 1];
+				if (asset && std::ranges::contains(actions, word)) return true;
+				if (std::ranges::contains(assets, word)) asset = true;
+			}
+			return false;
 		}
 
 		enum class ApiMatch
@@ -283,6 +341,46 @@ namespace Ember
 			if (!hits.empty() || query.empty()) break;
 		}
 		return hits;
+	}
+
+	std::optional<bool> VaultAssetRequest(std::string_view prompt)
+	{
+		auto text = Lower(prompt);
+		if (text.contains("ask first") || text.contains("ask before") || text.contains("local only")) return false;
+		if (!text.contains("vault") && !text.contains("send") && !text.contains("upload") && !text.contains("share")) return std::nullopt;
+		if (text.contains(" '") || text.starts_with('\'') || text.contains("\xE2\x80\x9C") || text.contains("\xE2\x80\x98")) return false;
+		// Only match a sourcing instruction within one sentence of the user's message.
+		for (char& c : text)
+		{
+			if (c == '.' || c == '!' || c == '?' || c == ';') c = '\n';
+			else if (c != '\n' && c != '"' && c != '\x60' && !std::isalnum(static_cast<unsigned char>(c))) c = ' ';
+		}
+		constexpr std::string_view exclusions[] = {"not", "don", "dont", "never", "without", "avoid", "how", "why",
+			"explain", "example", "quote", "prompt", "said", "locally", "offline", "metadata", "ask", "no"};
+		std::istringstream lines(text);
+		std::string line;
+		std::optional<bool> requested;
+		while (std::getline(lines, line))
+		{
+			if (line.contains("vault") && (line.contains('"') || line.contains('\x60'))) return false;
+			std::istringstream input(line);
+			std::vector<std::string> words;
+			for (std::string word; input >> word;) words.push_back(word);
+			const bool vault = std::ranges::contains(words, "vault");
+			if (!vault && !line.contains("send") && !line.contains("upload") && !line.contains("share")) continue;
+			for (const auto& word : words)
+			{
+				if (std::ranges::contains(exclusions, word)) return false;
+			}
+			if (!vault) continue;
+			if (line.contains("can ember") || line.contains("can i ") || line.contains("should i ")) return false;
+			if (!requested.has_value()) requested = false;
+			for (size_t i = 0; i < words.size(); ++i)
+			{
+				if (words[i] == "vault" && RequestsVaultSource(words, i)) requested = true;
+			}
+		}
+		return requested;
 	}
 
 	bool RoutineSceneEdit(std::string_view prompt)
@@ -587,7 +685,7 @@ namespace Ember
 		return std::ranges::contains(allowed, action);
 	}
 
-	Tool PlanTool(const ToolGroups& selected, bool autoTesting, bool windowRequested)
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting, bool windowRequested, bool web)
 	{
 		std::string description =
 			"Use only listed commands, including inside loops and delegated reads. "
@@ -609,6 +707,7 @@ namespace Ember
 		for (auto cmd : commands)
 		{
 			if (!selected.contains(cmd.group)) continue;
+			if (!web && std::string_view(cmd.name) == "search_web") continue;
 			if (!windowRequested && std::string_view(cmd.name) == "window") continue;
 			if (!autoTesting && BackgroundPlay(cmd.name)) continue;
 			if (ProcedureAction(cmd.name)) operations.append(" ").append(cmd.name);
@@ -759,12 +858,18 @@ namespace Ember
 		}
 	}
 
+	bool TeamCommand(std::string_view action)
+	{
+		constexpr std::string_view actions[] = {"spawn_agent", "team", "message_agent", "share", "wait_team", "control_agent", "handoff", "investigate"};
+		return std::ranges::contains(actions, action);
+	}
+
 	bool Step::IsObservation() const
 	{
 		constexpr std::string_view reads[] = {"vault_search", "vault_inspect", "hierarchy", "inspect", "assets", "shaders", "code_list", "code_api",
-			"read_code", "diagnostics", "logs", "search_docs", "investigate", "game_state", "read_attachment",
+			"read_code", "diagnostics", "logs", "search_docs", "search_web", "investigate", "game_state", "read_attachment",
 			"skill_file", "load_skill", "about", "search_archives", "read_archive", "compile", "screenshot", "show_screenshot"};
-		if (std::ranges::contains(reads, action)) return true;
+		if (TeamCommand(action) || std::ranges::contains(reads, action)) return true;
 		if (action == "animation" || action == "audio" || action == "material" || action == "camera" || action == "camera_asset" || action == "light" || action == "texture" ||
 			action == "physics" || action == "transform")
 		{
@@ -837,7 +942,7 @@ namespace Ember
 		{
 			if (args.contains(key)) need(key, type);
 		};
-		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_playlist", "create_folder", "create_skybox", "create_render_texture", "camera_asset", "create_material", "import_asset", "place_model",
+		constexpr std::string_view paths[] = {"vault_import", "open_scene", "create_ui_prefab", "create_playlist", "create_folder", "create_skybox", "create_render_texture", "create_render_profile", "camera_asset", "create_material", "import_asset", "place_model",
 			"move_asset", "delete_asset", "read_code", "create_script", "create_text", "create_json", "create_markdown",
 			"create_shader", "texture", "edit_code", "save_code", "import_from_vault", "skill_file"};
 		constexpr std::string_view nodes[] = {"create_ui_prefab", "inspect", "select_node", "rename_node", "duplicate_node",
@@ -860,13 +965,23 @@ namespace Ember
 		if (action == "material")
 		{
 			need(args.contains("path") ? "path" : "node");
+			optional("makeUnique", "boolean");
+			if (args.value("makeUnique", false) && args.contains("path"))
+				throw InvalidReply(path + ".makeUnique requires a node instead of a material path.");
 			for (auto key : {"blend", "cull"})
 			{
 				optional(key);
 			}
 		}
-		if (action == "material" || action == "create_material" || action == "create_playlist" || action == "camera_asset" || action == "create_skybox" || action == "create_render_texture") optional("properties", "object");
-		if (action == "texture") optional("linear", "boolean");
+		if (action == "material" || action == "create_material" || action == "create_playlist" || action == "camera_asset" ||
+			action == "create_skybox" || action == "create_render_texture" || action == "create_render_profile") optional("properties", "object");
+		if (action == "texture")
+		{
+			optional("linear", "boolean");
+			optional("anisotropic", "boolean");
+			optional("wrapU");
+			optional("wrapV");
+		}
 		if (action == "move_asset") need("to");
 		if (action == "vault_search")
 		{
@@ -878,7 +993,7 @@ namespace Ember
 			optional("offset", "integer");
 		}
 		if (action == "import_asset" || action == "vault_import" || action == "vault_inspect") need("source");
-		if (action == "search_docs") need("query");
+		if (action == "search_docs" || action == "search_web") need("query");
 		if (action == "read_attachment" || action == "import_from_vault") need("id");
 		if (action == "load_skill" || action == "skill_file" || action == "create_node" || action == "rename_node" ||
 			action == "deliver_file") need("name");
@@ -966,6 +1081,36 @@ namespace Ember
 			throw InvalidReply(path + " expected only the optional search argument.");
 		}
 		if (action == "investigate") need("assignments", "array");
+		if (!TeamCommand(action)) return;
+		if (action == "spawn_agent")
+		{
+			need("role");
+			need("task");
+			optional("specialty");
+			optional("criteria");
+			optional("image", "boolean");
+			for (auto* field : {"depends", "resources", "files"})
+			{
+				if (!args.contains(field)) continue;
+				auto& list = RequireField(args, field, "array", path);
+				if (list.size() > 64) throw InvalidReply(path + " too many entries.");
+				for (auto& item : list)
+				{
+					if (!item.is_string() || item.get_ref<const std::string&>().empty())
+						throw InvalidReply(path + " expected nonempty string entries.");
+				}
+			}
+			if (args.at("task") == "" || args.at("task").get_ref<const std::string&>().size() > 8192)
+				throw InvalidReply(path + " expected a task of 1 to 8192 bytes.");
+		}
+		if (action == "message_agent" || action == "control_agent" || action == "handoff") need("name");
+		if (action == "team" || action == "wait_team") optional("name");
+		if (action == "control_agent") need("action");
+		if (action == "handoff") need("resource");
+		if (action == "share") optional("ready", "boolean");
+		if (action == "message_agent" || action == "share") need("message");
+		if (action != "investigate" && (args.dump().size() > 16384 || SensitiveText(args.dump())))
+			throw InvalidReply(path + " keep team instructions short and free of credentials.");
 	}
 
 	static const Command& RequireCommand(const std::string& action, const ToolGroups* selected, const std::string& path)
@@ -1035,8 +1180,8 @@ namespace Ember
 					if (localActions > 4096) throw InvalidReply("Limit procedures to 4096 actions per plan.");
 					follow = true;
 				}
-				if (step.action == "vault_search" || step.action == "vault_inspect") follow = true;
-				if (step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
+				if (TeamCommand(action) || step.action == "vault_search" || step.action == "vault_inspect") follow = true;
+				if (step.action == "search_web" || step.action == "search_docs" || step.action == "search_archives" || step.action == "read_archive" || step.action == "load_skill" || step.action == "skill_file" || step.ChecksGameplay()) follow = true;
 				if (step.action == "investigate")
 				{
 					follow = true;

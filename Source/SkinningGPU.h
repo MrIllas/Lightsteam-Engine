@@ -9,6 +9,6 @@ namespace Graphics
 		float position[12], normal[12];
 	};
 	bool ComputeSkin(Handle& handle, const std::vector<VertexData>& vertices, const std::vector<uint32_t>& indices,
-		const std::vector<Animation::Influence>& influences, const std::vector<JointData>& joints, bool updateSource);
-	uint64_t SkinDispatches();
+		const std::vector<Animation::Influence>& influences, const std::vector<JointData>& joints, bool updateSource,
+		bool updateVertices = false);
 }

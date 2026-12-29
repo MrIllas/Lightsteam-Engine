@@ -90,7 +90,7 @@ if (!result.ok)
 1. Add the member in `Managed/Lightsteam`. Add [Usage](../Resources/Docs/API/UsageAttribute.md) text if its purpose is not obvious.
 2. Add the native side in `ScriptRuntime.cpp`, or a new function in `ScriptAPI.h` and `NativeBridge.cs`.
 3. Document it in `Resources/Docs/API`.
-4. Extend the [script test](Testing.md) and run `--api-test`.
+4. If available, extend the [local script test](Testing.md) and run `--api-test` with the test runner.
 
 ## Gizmos
 

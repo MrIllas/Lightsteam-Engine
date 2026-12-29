@@ -53,6 +53,16 @@ public:
 	std::map<std::string, float> parameters;
 	std::vector<Json> events;
 
+	struct VisualPose
+	{
+		std::vector<float4x4> matrices;
+		std::map<std::string, float> morphs;
+		uint64_t generation = 0;
+		double sample = 0;
+		int frame = 0;
+		std::string clip;
+	};
+	const VisualPose& HeldPose(int rate);
 	std::vector<float4x4> matrices;
 	std::map<std::string, float> morphs, overrides;
 	uint64_t generation = 0;
@@ -74,6 +84,8 @@ public:
 	std::string selectedBone;
 
 private:
+	std::map<int, VisualPose> heldPoses;
+	float previousTime = 0;
 	std::string loaded;
 	std::vector<Animation::Pose> local, previous, fadePose, scratch;
 	std::map<std::string, float> fadeMorphs;

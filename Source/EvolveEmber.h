@@ -25,6 +25,7 @@ namespace Ember
 		double costLimit = 0; // USD. 0 is unlimited.
 		uint64_t tokensPerRun = 72000; // First guess, replaced by measurements.
 		std::optional<double> costPerRun;
+		bool delegation = true;
 	};
 
 	struct PracticeEstimate
@@ -142,6 +143,7 @@ namespace Ember
 		Usage JobUsage(const Job& job) const;
 		bool Idle() const;
 		bool ProfilesChanged() const;
+		bool AccessChanged() const;
 		void Prepare();
 		size_t Capacity() const;
 		PracticeRun& RunOf(const Item& item);

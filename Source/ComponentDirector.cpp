@@ -190,7 +190,13 @@ void ComponentDirector::Sample(GameObject* root, float previous, float now, Modu
 				if (!mesh) continue;
 				if (auto material = mesh->GetMaterial())
 				{
-					auto field = track.value("property", "color");
+					auto field = track.value("property", "");
+					if (field.empty())
+					{
+						const auto* color = material->FindSemantic("color");
+						if (!color) continue;
+						field = color->name;
+					}
 					if (value.is_number()) material->Set(field, value.get<float>());
 					else material->Set(field, float4(value.at(0), value.at(1), value.at(2), value.at(3)));
 				}

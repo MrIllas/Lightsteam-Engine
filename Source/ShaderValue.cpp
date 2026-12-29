@@ -1,4 +1,5 @@
 #include "ShaderValue.h"
+#include <cctype>
 #include <cmath>
 #include <stdexcept>
 
@@ -19,6 +20,50 @@ namespace
 		if (!data.is_number() || !std::isfinite(data.get<float>())) throw std::runtime_error("Invalid material value");
 		return data.get<float>();
 	}
+}
+
+bool ShaderValues::Semantic::Accepts(PropertyType property) const
+{
+	if (type == PropertyType::Float) return property == PropertyType::Float || property == PropertyType::Range;
+	if (type == PropertyType::Toggle) return property == PropertyType::Toggle || property == PropertyType::Float;
+	return property == type;
+}
+
+std::string ShaderValues::Semantic::Attribute() const
+{
+	if (name == "color") return "BaseColor";
+	std::string attribute = name;
+	attribute.front() = char(std::toupper(static_cast<unsigned char>(attribute.front())));
+	return attribute;
+}
+
+const std::vector<ShaderValues::Semantic>& ShaderValues::Semantics()
+{
+	static const auto slots = []
+	{
+		std::vector<Semantic> result;
+		for (auto* name : {"color", "emission", "sheenColor", "attenuationColor"})
+			result.push_back({name, PropertyType::Color});
+		for (auto* name : {"metallic", "roughness", "cutoff", "normalScale", "occlusionStrength", "ior",
+			"subsurface", "coat", "coatRoughness", "coatNormalScale", "anisotropy", "anisotropyRotation",
+			"sheen", "sheenRoughness", "transmission", "thickness", "attenuationDistance"})
+			result.push_back({name, PropertyType::Float});
+		for (auto* name : {"vertexColor", "blendCoverage", "useCoatNormal", "useAnisotropyMap",
+			"thicknessMapGreen", "thicknessInModelUnits"})
+			result.push_back({name, PropertyType::Toggle});
+		for (std::string name : {"albedo", "normalMap", "metallicRoughness", "emissionMap", "occlusionMap",
+			"coatMap", "coatRoughnessMap", "coatNormalMap", "sheenColorMap", "sheenRoughnessMap",
+			"anisotropyMap", "thicknessMap", "transmissionMap"})
+		{
+			result.push_back({name, PropertyType::Texture});
+			result.push_back({name + "UV", PropertyType::Toggle});
+			const std::string prefix = name == "albedo" ? "uv" : name;
+			result.push_back({prefix + "Transform", PropertyType::Vector});
+			result.push_back({prefix + "Rotation", PropertyType::Float});
+		}
+		return result;
+	}();
+	return slots;
 }
 
 const char* ShaderValues::TypeName(PropertyType type)

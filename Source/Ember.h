@@ -55,7 +55,8 @@ namespace Ember
 		Receiving,
 		Processing,
 		WaitingForImage,
-		ReceivingImage
+		ReceivingImage,
+		WebResearch
 	};
 
 	enum InputKind : unsigned
@@ -65,15 +66,34 @@ namespace Ember
 		Audio = 4,
 		Video = 8
 	};
+	enum class ImageRoute
+	{
+		Unknown,
+		Unsupported,
+		Responses,
+		Images,
+		Chat,
+		Messages
+	};
+
 	struct ImageOptions
 	{
 		std::string profile, model, size = "1024x1024", quality = "auto";
 		int count = 1;
 		bool transparent = false, comfy = false;
+		ImageRoute native = ImageRoute::Unknown; // Resolved per request, never saved in preferences.
+		bool Automatic() const;
 	};
 	struct Attachment
 	{
 		std::string name, mime, bytes;
+	};
+
+	enum class WebSupport { Unknown, Supported, Unsupported };
+
+	struct WebSource
+	{
+		std::string title, url;
 	};
 
 	struct ModelInfo
@@ -85,6 +105,8 @@ namespace Ember
 		bool effortUnsupported = false;
 		bool thinkingToggle = false;
 		size_t listOrder = 0; // Preferred order for subscription model pickers.
+		ImageRoute imageRoute = ImageRoute::Unknown;
+		WebSupport webSearch = WebSupport::Unknown;
 		std::string Description(const std::string& id) const;
 	};
 	using Models = std::map<std::string, ModelInfo>;
@@ -113,6 +135,7 @@ namespace Ember
 		// Tokens per model ID. A missing entry uses the reported window or the automatic threshold.
 		std::map<std::string, uint64_t> windowOverrides, compactAt;
 		unsigned Inputs() const;
+		ImageRoute ImageGeneration() const;
 		uint64_t ContextWindow() const; // Zero when unknown.
 		const ModelInfo& GetModelInfo() const;
 		const std::string& ModelName() const;
@@ -174,6 +197,7 @@ namespace Ember
 		std::string effortProfile, effortEndpoint, effortModel, sentEffort;
 		bool omitEffort = false;
 		bool subagent = false, expectsTool = false;
+		bool web = false;
 		bool resumingPlan = false;
 		unsigned granted = 0;
 		std::vector<ContextItem> context; // Local estimates. Never sent.
@@ -233,6 +257,8 @@ namespace Ember
 		int elapsedMs = 0;
 		std::optional<int> firstTextMs;
 		std::vector<Attachment> files;
+		std::vector<WebSource> webSources;
+		bool web = false;
 		bool correctable = false;
 		bool effortRejected = false;
 		unsigned httpStatus = 0;

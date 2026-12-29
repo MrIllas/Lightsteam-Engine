@@ -4,18 +4,19 @@
 
 ## Nodes and primitives
 
-**Create** adds an empty kind of object below the one you clicked:
+Right-click a node and choose **New** to add a child.
 
 | Entry | Use it for |
 | --- | --- |
 | **Empty Node** | Groups and scripts that need no position. It has no Transform. |
 | **Spatial Node** | A pivot, a position or a parent that moves its children. |
-| **Mesh Node** | Geometry that you assign yourself. |
-| **Camera Node** | A viewpoint for the game. |
+| **Audio** | An [Audio Listener, Audio Source or Music Player](Audio-Mixer.md). |
 | **Light Node** | A directional, point or spot [light](../API/Light.md). |
+| **Primitives** | A Cube, Cylinder, Ico Sphere, Plane, Quad or UV Sphere with a mesh, a material and a fitting [collider](Inspector.md#colliders). |
 | **UI** | A Canvas, text, button or another part of a [game interface](Game-UI.md). |
-
-**Primitives** adds a Cube, Cylinder, Ico Sphere, Plane, Quad or UV Sphere with a mesh, a material and a fitting [collider](Inspector.md#colliders).
+| **Camera Node** | A viewpoint for the game. |
+| **Ember** | The [animated Ember character](Animation.md). |
+| **Mesh Node** | Geometry that you assign yourself. |
 
 ## Parent and child nodes
 
@@ -27,12 +28,23 @@ Drop an object on another one to make it a child. Drop it between rows to change
 
 To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube icon marks prefab instances.
 
+## Find objects by component or script
+
+Open **Filter** next to the search box. Type `AudioSource` to find objects with an audio
+source, or choose an attached C# class such as `PlayerMove` under **Script classes**.
+The class filter includes disabled instances. Choose **Script** to see all scripted objects.
+You can also choose a specific collider or joint type, such as **BoxCollider** or **HingeJoint**.
+
+Leave the main search box empty to match any object name. Type there to narrow the results
+by name. Press **Ctrl+A** with the Hierarchy focused to select just the matches. **Clear**
+removes the type filter and keeps the name search.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+click, Shift+click | Add one row, select a range |
-| Ctrl+A | Select all visible rows. During Play, clear the filter to include collapsed descendants for [Keep on Stop](Inspector.md#keep-on-stop). |
+| Ctrl+A | Select visible objects. With a search or component filter, select only matches. Parents shown for context stay unselected. During Play, clear the filter to include collapsed descendants for [Keep on Stop](Inspector.md#keep-on-stop). |
 | Ctrl+F | Search. Combine it with the component filter. |
 | F | Frame the selection in [Scene](Scene.md) |
 | F2 | Rename |
@@ -41,7 +53,9 @@ To reuse an object with its children, save it as a [prefab](Prefabs.md). A cube 
 | Ctrl+G, Ctrl+Shift+G | Group objects in a folder, dissolve a folder |
 | Delete | Delete the selection |
 
-Drag from an empty area to select rows with a box. The double arrows expand or collapse the whole tree. In a narrow panel they are in the filter menu.
+Drag from an empty area to select rows with a box. While filtering, box and range selections
+also skip parents shown only for context. You can still click a parent directly.
+The double arrows expand or collapse the whole tree. In a narrow panel they are in the filter menu.
 
 ## Folders and order
 

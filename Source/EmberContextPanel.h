@@ -3,7 +3,7 @@
 #include "ImGui/imgui.h"
 #include <functional>
 
-// The composer's context popup. Shows what fills the model's window and sets the auto-compact threshold.
+// The composer's conversation usage popup.
 class EmberContextPanel
 {
 public:
@@ -15,6 +15,7 @@ public:
 private:
 	bool DrawUsage(const Ember::Conversation& chat, uint64_t window, ImVec2 position, float width) const;
 	void DrawPopup(ModuleAI& ai, const Ember::Conversation& chat);
+	void DrawContext(ModuleAI& ai, const Ember::Conversation& chat);
 	void DrawThreshold(ModuleAI& ai);
 
 	std::string error;

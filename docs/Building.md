@@ -27,7 +27,7 @@ The configurations are `Debug` and `Release`. The only platform is `x64`.
 | --- | --- | --- |
 | LightsteamJolt | Static library | Jolt Physics |
 | LightsteamCore | Static library | Everything that the editor and exported games share. Also builds the C# projects. |
-| LightsteamPlayer | `LightsteamPlayer.exe` | The program that becomes the executable of an exported game |
+| LightsteamPlayer, LightsteamPlayer.RayTracing, LightsteamPlayer.Polyx | `LightsteamPlayer.Rasterized.exe`, `LightsteamPlayer.RayTracing.exe`, `LightsteamPlayer.Polyx.exe` | The editor build produces all three. Build one player project directly to link just that player. Each export copies the selected player. |
 | LightsteamEngine | `Lightsteam Engine.exe` | The editor |
 
 ## Output

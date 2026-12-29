@@ -6,11 +6,11 @@ namespace Lightsteam;
 
 public enum BlendMode { Opaque, Alpha, Premultiplied, Additive, AlphaAdditive, Multiply }
 public enum CullMode { Off, Front, Back }
-public enum LightType { Directional, Point, Spot }
+public enum LightType { Directional, Point, Spot, Area }
 public enum ShaderPropertyType { Float, Range, Int, Toggle, Color, Vector, Texture }
 
-[Usage("One entry in the Properties block of a shader. Minimum and Maximum apply to Range.")]
-public readonly record struct ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum);
+[Usage("One entry in a shader's Properties block. Semantic gives the standard material role such as color, albedo or roughness, or an empty string. Minimum and Maximum apply to Range.")]
+public readonly record struct ShaderProperty(string Name, string Label, ShaderPropertyType Type, float Minimum, float Maximum, string Semantic);
 
 // Packs values for materials and global shader properties.
 internal static class ShaderData
@@ -21,7 +21,7 @@ internal static class ShaderData
 	internal static Color Color(JsonNode v) => new((float)v[0], (float)v[1], (float)v[2], (float)v[3]);
 }
 
-[Usage("A .shader asset or a built-in shader: Lightsteam/Lit or Lightsteam/Unlit. SetGlobal values reach every shader that uses the name without listing it in Properties. They reset when Play ends.")]
+[Usage("A project shader or a built-in Lightsteam shader such as Lit, Unlit, PBR, Cel, Flat, MatCap or VertexLit. Use the full name, for example Lightsteam/PBR. SetGlobal values reach shaders that use the name without listing it in Properties. They reset when Play ends.")]
 public sealed class Shader : Resource
 {
 	internal Shader(string id) : base(id) { }
@@ -33,9 +33,11 @@ public sealed class Shader : Resource
 		return string.IsNullOrEmpty(id) ? null : new(id);
 	}
 	public override string Name => (string)Call("shaderInfo", Id)["name"];
+	[Usage("The capabilities declared with #pragma feature, such as decal or refraction.")]
+	public string[] Features => Call("shaderInfo", Id)["features"].AsArray().Select(feature => (string)feature).ToArray();
 	public ShaderProperty[] Properties => Call("shaderInfo", Id)["properties"].AsArray().Select(p => new ShaderProperty(
 		(string)p["Name"], (string)p["Label"], (string)p["Type"] == "2D" ? ShaderPropertyType.Texture : Enum.Parse<ShaderPropertyType>((string)p["Type"]),
-		(float)p["Minimum"], (float)p["Maximum"])).ToArray();
+		(float)p["Minimum"], (float)p["Maximum"], (string)p["Semantic"])).ToArray();
 
 	static readonly ConcurrentDictionary<string, int> ids = new();
 	static readonly ConcurrentDictionary<int, string> names = new();
@@ -103,10 +105,18 @@ public sealed class Material : Resource
 		get => new((string)Call("materialShader", Id));
 		set => Call("materialShader", Id, "", value?.Id ?? throw new ArgumentNullException(nameof(value)));
 	}
-	[Usage("The shader property named color.")]
-	public Color Color { get => GetColor("color"); set => SetColor("color", value); }
-	[Usage("The shader property named albedo.")]
-	public Texture MainTexture { get => GetTexture("albedo"); set => SetTexture("albedo", value); }
+	[Usage("The shader's [BaseColor] property. Defaults to the Color property named color.")]
+	public Color Color
+	{
+		get => ShaderData.Color(Call("materialSemantic", Id, "color"));
+		set => Call("materialSemantic", Id, "color", ShaderData.Array(value.R, value.G, value.B, value.A));
+	}
+	[Usage("The shader's [Albedo] texture. Defaults to the 2D property named albedo.")]
+	public Texture MainTexture
+	{
+		get => Texture.Find((string)Call("materialSemantic", Id, "albedo"));
+		set => Call("materialSemantic", Id, "albedo", value?.Id ?? "");
+	}
 
 	[Usage("Overrides the Blend state from the shader. Every mode except Opaque draws after opaque objects, farthest first.")]
 	public BlendMode Blend
@@ -166,9 +176,88 @@ public sealed class Material : Resource
 	public void Destroy() => Call("materialDestroy", Id, "", true);
 }
 
+[Usage("Static mesh to use below a projected height in pixels. Polyx uses the logical pixel grid.")]
+public readonly record struct MeshLod(Mesh Mesh, float Pixels);
+
+public enum InkMode { Camera, Off, Black, White }
+
 [Usage("Draws one mesh with one material.")]
 public sealed partial class MeshRenderer : Component
 {
+	[Usage("Override a shader value for just this renderer without creating a material copy. ClearOverride restores the material value.")]
+	public void SetFloat(string name, float value) => gameObject.Write("material", value, "override:float:" + name);
+	public void SetInt(string name, int value) => gameObject.Write("material", value, "override:int:" + name);
+	public void SetColor(string name, Color value) => gameObject.Write("material", ShaderData.Array(value.R, value.G, value.B, value.A), "override:color:" + name);
+	public void SetVector(string name, Vector4 value) => gameObject.Write("material", ShaderData.Array(value.X, value.Y, value.Z, value.W), "override:vector:" + name);
+	public void SetTexture(string name, Texture value) => gameObject.Write("material", value?.Id ?? "", "override:texture:" + name);
+	public float GetFloat(string name) => gameObject.Read<float>("material", "override:float:" + name);
+	public int GetInt(string name) => gameObject.Read<int>("material", "override:int:" + name);
+	public Color GetColor(string name) => ShaderData.Color(gameObject.Read<JsonNode>("material", "override:color:" + name));
+	public Vector4 GetVector(string name) => ShaderData.Vector(gameObject.Read<JsonNode>("material", "override:vector:" + name));
+	public Texture GetTexture(string name) => Texture.Find(gameObject.Read<string>("material", "override:texture:" + name));
+	public void ClearOverride(string name) => gameObject.Write("material", name, "clearOverrides");
+	public void ClearOverrides() => gameObject.Write("material", "", "clearOverrides");
+
+	[Usage("Transparent sorting layer from -32768 to 32767. Higher layers draw later.")]
+	public int SortingLayer
+	{
+		get => gameObject.Read<int>("material", "sortingLayer");
+		set => gameObject.Write("material", value, "sortingLayer");
+	}
+	[Usage("Transparent order within the layer. Ties use back-to-front distance.")]
+	public int SortingOrder
+	{
+		get => gameObject.Read<int>("material", "sortingOrder");
+		set => gameObject.Write("material", value, "sortingOrder");
+	}
+	[Usage("With Camera.Outline enabled, inherit the camera ink, omit this mesh or force black or white lines.")]
+	public InkMode Ink
+	{
+		get => (InkMode)gameObject.Read<int>("material", "ink");
+		set => gameObject.Write("material", (int)value, "ink");
+	}
+	public bool CastShadows { get => gameObject.Read<bool>("material", "castShadows"); set => gameObject.Write("material", value, "castShadows"); }
+	public bool ReceiveShadows { get => gameObject.Read<bool>("material", "receiveShadows"); set => gameObject.Write("material", value, "receiveShadows"); }
+	public bool PolyxStatic
+	{
+		get => gameObject.Read<bool>("material", "polyxStatic");
+		set => gameObject.Write("material", value, "polyxStatic");
+	}
+	public PolyxReveal Reveal
+	{
+		get => (PolyxReveal)gameObject.Read<int>("material", "polyxReveal");
+		set => gameObject.Write("material", (int)value, "polyxReveal");
+	}
+	public PolyxSnap PolyxSnap
+	{
+		get => (PolyxSnap)gameObject.Read<int>("material", "polyxSnap");
+		set => gameObject.Write("material", (int)value, "polyxSnap");
+	}
+	public float PolyxYaw
+	{
+		get => gameObject.Read<float>("material", "polyxYaw");
+		set => gameObject.Write("material", value, "polyxYaw");
+	}
+	[Usage("Set static mesh alternatives in descending pixel heights. Pass no levels to clear. The main mesh and collisions stay unchanged.")]
+	public void SetLods(params MeshLod[] levels)
+	{
+		var data = new JsonArray();
+		foreach (var level in levels)
+		{
+			data.Add(new JsonObject { ["mesh"] = level.Mesh?.Id ?? "", ["pixels"] = level.Pixels });
+		}
+		gameObject.Write("material", data, "lods");
+	}
+	public MeshLod[] GetLods()
+	{
+		var data = gameObject.Read<JsonArray>("material", "lods");
+		var levels = new MeshLod[data.Count];
+		for (int i = 0; i < levels.Length; ++i)
+		{
+			levels[i] = new(Lightsteam.Mesh.Find((string)data[i]["mesh"]), (float)data[i]["pixels"]);
+		}
+		return levels;
+	}
 	public Mesh Mesh
 	{
 		get => Lightsteam.Mesh.Find(gameObject.Read<string>("mesh"));
@@ -187,9 +276,17 @@ public sealed partial class MeshRenderer : Component
 	void Assign(Material material) => gameObject.Write("material", material?.Id ?? "", "shared");
 }
 
-[Usage("Lights every object that uses a lit shader. Shines along the transform's forward axis. A view uses at most 32 lights: directional lights first, then the nearest.")]
+[Usage("Directional and spot lights shine along the transform's forward axis. Use GetLightCount(context) and GetLight(i, context) in shaders for the Forward+ light list and shadow visibility.")]
 public sealed class Light : Component
 {
+	public bool Shadows { get => gameObject.Read<bool>("light", "shadows"); set => gameObject.Write("light", value, "shadows"); }
+	public float ShadowBias { get => gameObject.Read<float>("light", "shadowBias"); set => gameObject.Write("light", value, "shadowBias"); }
+	public float ShadowStrength { get => gameObject.Read<float>("light", "shadowStrength"); set => gameObject.Write("light", value, "shadowStrength"); }
+	public float ShadowNormalBias { get => gameObject.Read<float>("light", "shadowNormalBias"); set => gameObject.Write("light", value, "shadowNormalBias"); }
+	public float ShadowDistance { get => gameObject.Read<float>("light", "shadowDistance"); set => gameObject.Write("light", value, "shadowDistance"); }
+	public int ShadowResolution { get => gameObject.Read<int>("light", "shadowResolution"); set => gameObject.Write("light", value, "shadowResolution"); }
+	public int ShadowMask { get => gameObject.Read<int>("light", "shadowMask"); set => gameObject.Write("light", value, "shadowMask"); }
+	public bool ShadowFilter { get => gameObject.Read<bool>("light", "shadowFilter"); set => gameObject.Write("light", value, "shadowFilter"); }
 	public LightType Type
 	{
 		get => Enum.Parse<LightType>(gameObject.Read<string>("light", "type"));
@@ -200,7 +297,13 @@ public sealed class Light : Component
 		get { var v = gameObject.Read<float[]>("light", "color"); return new(v[0], v[1], v[2]); }
 		set => gameObject.Write("light", new[] { value.R, value.G, value.B }, "color");
 	}
-	[Usage("Brightness. Point and spot lights reach this value at a distance of 1 and fall off with the square of the distance.")]
+	[Usage("Use lux for directional lights and lumens for local lights. One world unit is a metre.")]
+	public bool PhysicalUnits { get => gameObject.Read<bool>("light", "physicalUnits"); set => gameObject.Write("light", value, "physicalUnits"); }
+	[Usage("Color temperature in kelvin, 1000 to 40000. Zero disables the tint.")]
+	public float Kelvin { get => gameObject.Read<float>("light", "kelvin"); set => gameObject.Write("light", value, "kelvin"); }
+	public float Width { get => gameObject.Read<float>("light", "width"); set => gameObject.Write("light", value, "width"); }
+	public float Height { get => gameObject.Read<float>("light", "height"); set => gameObject.Write("light", value, "height"); }
+	[Usage("Brightness or physical intensity when PhysicalUnits is enabled.")]
 	public float Intensity { get => gameObject.Read<float>("light", "intensity"); set => gameObject.Write("light", value, "intensity"); }
 	[Usage("The distance where a point or spot light ends.")]
 	public float Range { get => gameObject.Read<float>("light", "range"); set => gameObject.Write("light", value, "range"); }
@@ -213,7 +316,58 @@ public sealed class Light : Component
 [Usage("Lighting that belongs to the current scene.")]
 public static class RenderSettings
 {
-	[Usage("Light that reaches every surface from all directions.")]
+	static JsonNode Environment(string key, JsonNode value = null) => Call("sceneLighting", "", key, value);
+	static Color ReadColor(string key)
+	{
+		var v = Environment(key);
+		return new((float)v[0], (float)v[1], (float)v[2]);
+	}
+	static void WriteColor(string key, Color value) => Environment(key, new JsonArray(value.R, value.G, value.B));
+
+	public static bool HasLighting => (bool)Environment("linked");
+	public static bool RayQueriesSupported => (bool)Environment("rayQueriesSupported");
+	public static Skybox Skybox
+	{
+		get => (string)Environment("skybox") is { Length: > 0 } id ? Lightsteam.Skybox.Find(id) : null;
+		set => Environment("skybox", value?.Id ?? "");
+	}
+	public static float Daylight { get => (float)Environment("daylight"); set => Environment("daylight", value); }
+	public static bool FollowSun { get => (bool)Environment("followSun"); set => Environment("followSun", value); }
+	public static float SkyRotation { get => (float)Environment("rotation"); set => Environment("rotation", value); }
+	public static float SkyExposure { get => (float)Environment("exposure"); set => Environment("exposure", value); }
+	public static Color SkyTint { get => ReadColor("tint"); set => WriteColor("tint", value); }
+	public static float IrradianceIntensity { get => (float)Environment("irradianceIntensity"); set => Environment("irradianceIntensity", value); }
+	public static float SpecularIntensity { get => (float)Environment("specularIntensity"); set => Environment("specularIntensity", value); }
+	public static Color FogColor { get => ReadColor("fogColor"); set => WriteColor("fogColor", value); }
+	public static float FogDensity { get => (float)Environment("fogDensity"); set => Environment("fogDensity", value); }
+	public static float FogHeight { get => (float)Environment("fogHeight"); set => Environment("fogHeight", value); }
+	public static float FogFalloff { get => (float)Environment("fogFalloff"); set => Environment("fogFalloff", value); }
+	public static bool Atmosphere { get => (bool)Environment("atmosphere"); set => Environment("atmosphere", value); }
+	public static float Turbidity { get => (float)Environment("turbidity"); set => Environment("turbidity", value); }
+	public static bool Clouds { get => (bool)Environment("clouds"); set => Environment("clouds", value); }
+	public static float CloudCoverage { get => (float)Environment("cloudCoverage"); set => Environment("cloudCoverage", value); }
+	public static float CloudSpeed { get => (float)Environment("cloudSpeed"); set => Environment("cloudSpeed", value); }
+	public static bool VolumetricClouds { get => (bool)Environment("volumetricClouds"); set => Environment("volumetricClouds", value); }
+	public static float CloudHeight { get => (float)Environment("cloudHeight"); set => Environment("cloudHeight", value); }
+	public static float CloudDepth { get => (float)Environment("cloudDepth"); set => Environment("cloudDepth", value); }
+	public static float CloudShadows { get => (float)Environment("cloudShadows"); set => Environment("cloudShadows", value); }
+	public static float AerialPerspective { get => (float)Environment("aerialPerspective"); set => Environment("aerialPerspective", value); }
+	public static bool GIAdaptive { get => (bool)Environment("giAdaptive"); set => Environment("giAdaptive", value); }
+	public static bool VolumetricFog { get => (bool)Environment("volumetricFog"); set => Environment("volumetricFog", value); }
+	public static float VolumeDensity { get => (float)Environment("volumeDensity"); set => Environment("volumeDensity", value); }
+	public static float VolumeDistance { get => (float)Environment("volumeDistance"); set => Environment("volumeDistance", value); }
+	public static bool LightShafts { get => (bool)Environment("lightShafts"); set => Environment("lightShafts", value); }
+	public static float ShaftStrength { get => (float)Environment("shaftStrength"); set => Environment("shaftStrength", value); }
+	public static bool DynamicGI { get => (bool)Environment("dynamicGI"); set => Environment("dynamicGI", value); }
+	public static float GISpacing { get => (float)Environment("giSpacing"); set => Environment("giSpacing", value); }
+	public static float GIStrength { get => (float)Environment("giStrength"); set => Environment("giStrength", value); }
+	public static Vector3 GICenter
+	{
+		get { var v = Environment("giCenter"); return new((float)v[0], (float)v[1], (float)v[2]); }
+		set => Environment("giCenter", new JsonArray(value.X, value.Y, value.Z));
+	}
+
+	[Usage("Scene ambient color. Lit uses it directly. PBR uses it when the sky provides no diffuse lighting.")]
 	public static Color AmbientLight
 	{
 		get { var v = Call("ambient"); return new((float)v[0], (float)v[1], (float)v[2]); }

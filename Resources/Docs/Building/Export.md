@@ -9,6 +9,11 @@ To publish or share your game, export it. An export is a folder with your game t
 3. Set the name and icon under **Player** and the window under **Display**.
 4. Choose **Build**, or **Build and Run** (**Ctrl+B**) to start the game afterwards. **Show in Explorer** opens the result.
 
+If the open scene has unsaved changes and is enabled in **Scenes in build**, the editor
+opens the **Unsaved scene** dialog. **Save** writes the scene and continues the build.
+**Cancel** keeps your edits and stops the build. If saving fails, the game is neither
+built nor launched. Scenes outside the build list and unchecked scenes skip this dialog.
+
 The default output folder is `Builds` in the project. A new build never replaces an old one: it goes to `My Game-2`, `My Game-3` and so on.
 
 **Share the whole folder.** The executable alone cannot load the game data.

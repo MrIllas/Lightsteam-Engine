@@ -1,5 +1,6 @@
 #pragma once
 #include "InspectorGrid.h"
+#include "InspectorReference.h"
 #include "InspectorPlay.h"
 #include "PrefabEditor.h"
 #include "MaterialEditor.h"
@@ -11,6 +12,9 @@
 
 namespace Inspector
 {
+	enum class FieldScope { Shared, Pipeline, Hidden };
+	FieldScope GraphicsField(CO_TYPE type, const std::string& key);
+	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter);
 	struct Section;
 	struct Clip
 	{
@@ -33,8 +37,6 @@ namespace Inspector
 			uint64_t revision = 0;
 			std::vector<std::pair<int, std::string>> hierarchy;
 		} file;
-		std::map<std::string, std::string> folderSummaries;
-		double refreshFolders = 0;
 		bool followAssets = false;
 		std::string filter, findComponent, dropScript, message;
 		Clip component, property;
@@ -43,6 +45,7 @@ namespace Inspector
 		bool scroll = false;
 		int cursor = 0;
 		MaterialEditor materials;
+		ReferencePicker references;
 	};
 
 	// One matching component or repeated entry per selected object, in selection order.

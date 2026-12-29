@@ -53,7 +53,8 @@ namespace Ember
 	Json SaveTrialRequest(const TrialRequest& request)
 	{
 		return {{"format", format}, {"task", SaveTask(request.task)}, {"harness", SaveHarness(request.harness)},
-			{"trustInstructions", request.trustInstructions}, {"tokenLimit", request.tokenLimit}, {"minutes", request.minutes}};
+			{"trustInstructions", request.trustInstructions}, {"tokenLimit", request.tokenLimit}, {"minutes", request.minutes},
+			{"workerSession", request.workerSession}};
 	}
 
 	TrialRequest ReadTrialRequest(const Json& data)
@@ -65,6 +66,7 @@ namespace Ember
 		data.at("trustInstructions").get_to(request.trustInstructions);
 		data.at("tokenLimit").get_to(request.tokenLimit);
 		data.at("minutes").get_to(request.minutes);
+		request.workerSession = data.value("workerSession", "");
 		return request;
 	}
 

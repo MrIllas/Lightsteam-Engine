@@ -1,45 +1,34 @@
 # Testing
 
-The editor has its own tests, which you start with a command-line option. Each one returns a nonzero exit code when it fails.
+Lightsteam builds and exports games without the local `Tests/` folder. Git ignores
+that folder. A fresh clone contains the production code and no test runner.
 
-> [!WARNING]
-> Never run a test with a real project as the working directory. Some tests write files there.
+## Running a relevant check
 
-## Editor tests
-
-Build the solution first. Then run a test from the repository root:
+If you have the local tests, build them separately with Python 3.10 or later, Git
+and the [engine build tools](Building.md). This example runs the panel check
+from the repository root.
 
 ```powershell
-$editor = "$env:USERPROFILE\Documents\_Lightsteam Engine\Debug\x64\Lightsteam Engine.exe"
-& $editor --api-test | Out-Host
+python Tests/Build.py Debug
+if ($LASTEXITCODE -ne 0) { throw "Test build failed" }
+& ".\Tests\Build\Debug\x64\LightsteamTests.exe" --panel-test
 $LASTEXITCODE
 ```
 
-These tests create their own temporary project:
+The runner accepts one test mode at a time. A nonzero exit code means failure.
+Choose only checks affected by the change. Use Release for performance measurements.
+See `Tests/README.md` in the local folder for fixture requirements and available options.
 
-| Option | Checks |
-| --- | --- |
-| `--api-test` | The C# API, physics and compilation |
-| `--gizmos-test` | Scene and game gizmos, including an exported game |
-| `--history-test` | Undo, redo and restoring files |
-| `--inspector-test` | Editing in the Inspector and Keep on Stop |
-| `--ui-test` | Layout, input and drawing of the game UI |
-| `--primitives-test` | Built-in meshes and colliders |
-| `--ember-test` | Ember's editor commands, the manual and F1 help |
-| `--ember-trial-test` | A full Ember practice with a scripted model |
+> [!WARNING]
+> Use a disposable working directory for checks that write project files.
+> Keep the test player and all test exports separate from games you distribute.
 
-These need no project:
+## Without the local tests
 
-| Option | Checks |
-| --- | --- |
-| `--vulkan-test` | Renderer resources, images and error handling. Needs the [validation layer](#vulkan-validation). |
-| `--vulkan-window-test` | The same with window changes. Needs the validation layer and the desktop. |
-| `--library-test`, `--library-test --gpu` | Asset files, and with `--gpu` thumbnails |
-| `--panel-test` | Maximizing panels |
-
-The remaining options need a prepared folder and are started by `Tests/Rendering.py`: `--script-test`, `--script-ui-test`, `--vulkan-scene`, `--vulkan-smoke`, `--build-smoke`, `--vulkan-benchmark` and `--vulkan-benchmark-render`.
-
-Script tests cause errors on purpose. Judge a run by its exit code, not by the messages.
+Build the [normal solution](Building.md), open a disposable project and exercise the
+changed feature. For export changes, launch the [exported game](BuildingGames.md)
+and verify the affected scenes. The normal editor and player have no test commands.
 
 ## Vulkan validation
 
@@ -53,61 +42,4 @@ Install the Khronos validation layer, for example with the Vulkan SDK. For an un
 
 The two `LIGHTSTEAM` variables count as on with any value, including 0. Remove them to turn them off, especially before you measure performance.
 
-## The Tests folder
-
-`Tests` is not in Git. `.gitignore` excludes it, so a fresh clone does not have it. If you have the folder, it contains two suites.
-
-### Rendering.py
-
-It needs Python 3.10 or later and the validation layer. It creates projects, exports games and compares images. Use a copy of the build and a **new** output folder with a short path:
-
-```powershell
-$run = Join-Path $env:TEMP ("LS-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
-Copy-Item "$env:USERPROFILE\Documents\_Lightsteam Engine\Release\x64" "$run\bin" -Recurse
-python Tests/Rendering.py "$run\bin" "$run\checks" --suite --scripts --trace
-```
-
-| Option | Adds |
-| --- | --- |
-| `--suite` | The editor tests above |
-| `--scripts` | Script and Code Editor tests |
-| `--sweep` | Broken projects, culling and deep hierarchies |
-| `--windows` | Minimizing, restoring and separate windows on each display |
-| `--pressure` | Many texture uploads |
-| `--trace` | Renderer diagnostics |
-| `--bench N` | N timing runs |
-| `--reference PATH` | Reuses the project of an earlier run |
-| `--timing-only` | Skips the checks. Use it with `--bench` and `--reference`. |
-
-Tests that simulate the mouse and keyboard need the desktop. Run one at a time and leave the computer alone.
-
-### EmberTests
-
-These check Ember's protocols, settings and storage with a local test server. They need no account. Use a Developer PowerShell in the repository root:
-
-```powershell
-msbuild Tests\EmberTests.vcxproj /p:Platform=x64 /p:Configuration=Debug
-& "$env:USERPROFILE\Documents\_Lightsteam Engine\Debug\x64\EmberTests.exe"
-```
-
-## Which tests to run
-
-| Change | Tests |
-| --- | --- |
-| Renderer, shaders, materials | `--vulkan-test`, `--vulkan-window-test`, `Rendering.py --suite --sweep` |
-| C# API, physics | `--api-test`, `Rendering.py --scripts` |
-| Scene, prefabs, history, Inspector | `--history-test`, `--primitives-test`, `--inspector-test` |
-| Game UI | `--ui-test` |
-| Assets, Library | `--library-test` |
-| Export | `Rendering.py` |
-| Ember, the manual | `EmberTests`, `--ember-test`, `--ember-trial-test` |
-
 [Building](Building.md) · [Rendering](Vulkan.md)
-
-## Audio
-
-Run the built editor with `--audio-test`. It generates a temporary signal, measures actual stereo samples and exercises effects, attenuation, voice limits, time scaling, snapshots and streaming from both archive layouts without opening a device. Optionally point `LIGHTSTEAM_AUDIO_FIXTURES` at a folder with non-silent one-second `signal.wav`, `signal.mp3`, `signal.ogg` (Vorbis) and `signal.flac` files. Set `LIGHTSTEAM_AUDIO_DEVICE_TEST=1` to check async decoding, the muted device callback and a reconnect with a real output device.
-
-Run `--audio-benchmark` in Release for warm offline callback timings at 32, 64, 128 and 256 voices. Each row samples 300 stereo buffers of 512 frames at 48 kHz. Compare the 99th percentile with 10.67 ms. The timing excludes source updates, device latency, asset loading and rendering.
-
-`--api-test` exercises the managed bindings in Play and both exported layouts. `--ember-test` covers editor actions and silent playback checks. `--vault-test` verifies WAV import.

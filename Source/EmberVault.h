@@ -45,7 +45,7 @@ namespace Ember
 		std::string error;
 		std::function<std::string(const std::string&)> resolve, identify;
 		std::function<void(const std::string&)> reveal;
-		std::function<std::string(const fs::path&, const std::string&)> transfer;
+		std::function<std::string(const fs::path&, const std::string&, const Json&)> transfer;
 		std::function<std::string()> destination;
 		std::function<FileIds()> drag;
 		std::string ProjectRelative(const fs::path& absolute) const;
@@ -77,6 +77,10 @@ namespace Ember
 
 	std::string Base64(std::string_view bytes);
 	std::string Unbase64(std::string_view bytes);
+	std::string ResolveImageOptions(ImageOptions& options, const Profile* active);
+	const char* ImageWorkflow(const ImageOptions& options);
+	Json NativeImageRequest(const Request& request);
+	void ReadNativeImages(const Json& response, Result& result);
 	void GenerateImages(const Profile&, const std::string& key, const Request&, std::stop_token, unsigned&, Result&,
 		const std::function<void(RequestPhase)>& progress);
 	bool WantsImage(const std::string& text);

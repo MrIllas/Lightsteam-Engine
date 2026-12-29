@@ -53,7 +53,13 @@ The background copy has physics, joints and characters. It has no graphics, so i
 
 For example: “Make a blue glass material for the selected mesh, set its alpha to 0.4, turn off depth writes and add a warm spot light.”
 
-Ember reads the properties of a shader before it edits a material, and it can write new shaders. It uses the [Shaders](../Assets/Shaders.md) page of this manual as its reference. Changes to a material affect every object that uses it, and materials in Packages are read-only. To change one object during Play, ask for a script that uses [MeshRenderer.Material](../API/MeshRenderer.md#material).
+Ember reads shader properties before editing a material and uses the [Shaders](../Assets/Shaders.md) page as a reference when writing shaders. Editing a shared material affects every object that uses it.
+
+To change one object, ask Ember to “Make the door's material unique and paint it blue.”
+Ember can copy the material, apply the edit to the copy and assign it to that door.
+The [copy](../Assets/Materials.md) appears beside the original, or in Assets for a
+read-only package material. To change one object during Play, ask for a script that
+uses [MeshRenderer.Material](../API/MeshRenderer.md#material).
 
 ## Repeated scene edits
 
@@ -124,11 +130,16 @@ Ember has many commands. To keep requests small, the model first sees a short li
 
 Ember also adds matching pages of this manual and C# signatures to a request by itself. This lookup is local and needs no extra request.
 
-## Read-only subagents
+## Delegating work
 
-For research, Ember can start helpers that use the same model. They see only their assignment, your project rules and the references they were given, and they cannot edit. Expand an entry in the chat to read the findings.
+Ember can start [sub-agents](Ember-Team.md) while continuing its own work. Developers
+make project edits, researchers inspect information and reviewers can run authorized checks.
+Workers can publish milestones, coordinate directly and ask Ember to transfer a shared file
+or component. Ember collects their results before it finishes.
 
-Each one counts as a request. Up to three run at once. Change this under **Configuration > Ember > Skills**.
+Start your request with `/delegate` to ask for a team or `/solo` to keep it with Ember.
+The default is three simultaneous workers. Change the limit under
+**Configuration > Ember > Sub-agents**. See [Team commands](Ember-Team.md#team-commands).
 
 [Ember](Ember.md) · [Ember permissions and privacy](Ember-Permissions.md) · [History](History.md#ember-tasks)
 

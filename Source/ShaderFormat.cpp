@@ -27,6 +27,42 @@ namespace
 		return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
 	}
 
+	// Ignore directives inside comments, including conditionals that would
+	// otherwise affect every pragma after a commented example.
+	void StripComments(std::string& line, bool& block)
+	{
+		bool quoted = false;
+		for (size_t i = 0; i < line.size(); ++i)
+		{
+			if (block)
+			{
+				const bool end = line.compare(i, 2, "*/") == 0;
+				line[i] = ' ';
+				if (end)
+				{
+					line[++i] = ' ';
+					block = false;
+				}
+			}
+			else if (quoted && line[i] == '\\') ++i;
+			else if (line[i] == '"') quoted = !quoted;
+			else if (!quoted && line[i] == '/')
+			{
+				if (line.compare(i, 2, "//") == 0)
+				{
+					line.resize(i);
+					break;
+				}
+				if (line.compare(i, 2, "/*") == 0)
+				{
+					line[i] = ' ';
+					line[++i] = ' ';
+					block = true;
+				}
+			}
+		}
+	}
+
 	class Parser
 	{
 	public:
@@ -48,11 +84,18 @@ namespace
 			Expect("{");
 			while (!IsSymbol("}"))
 			{
+				if (!IsNamed("HLSLPROGRAM")) hasMaterialSettings = true;
 				ParseStatement();
 			}
 			Advance();
 			if (token.kind != Token::Kind::End) Fail("unexpected '" + token.text + "' after the shader");
 			if (!hasCode) Fail("missing HLSLPROGRAM block");
+			if (!source.generatorEntry.empty() && hasMaterialSettings)
+			{
+				FailAt(source.codeLine, "a texture generator cannot declare Properties or render states");
+			}
+			InferSemantics();
+			ValidateFeatures();
 			return std::move(source);
 		}
 
@@ -194,11 +237,28 @@ namespace
 		void ParseProperty()
 		{
 			bool toggle = false;
+			const ShaderValues::Semantic* semantic = nullptr;
 			while (IsSymbol("["))
 			{
 				Advance();
-				if (!IsNamed("Toggle")) Fail("unknown attribute '" + token.text + "'. Only [Toggle] is supported");
-				toggle = true;
+				if (IsNamed("Toggle"))
+				{
+					if (toggle) Fail("duplicate [Toggle]");
+					toggle = true;
+				}
+				else
+				{
+					if (semantic) Fail("a property can map to only one material semantic");
+					for (const auto& slot : ShaderValues::Semantics())
+					{
+						if (!IsNamed(slot.Attribute().c_str())) continue;
+						semantic = &slot;
+						break;
+					}
+					if (!semantic) Fail("unknown attribute '" + token.text + "'");
+					if (std::ranges::contains(source.properties, semantic->name, &ShaderProperty::semantic))
+						Fail("duplicate material semantic [" + semantic->Attribute() + "]");
+				}
 				Advance();
 				Expect("]");
 			}
@@ -218,7 +278,56 @@ namespace
 				if (property.type != PropertyType::Float && property.type != PropertyType::Int) FailAt(start, "[Toggle] needs a Float or Int property");
 				property.type = PropertyType::Toggle;
 			}
+			if (semantic)
+			{
+				if (!semantic->Accepts(property.type))
+					FailAt(start, "[" + semantic->Attribute() + "] needs a " + ShaderValues::TypeName(semantic->type) + " property");
+				property.semantic = semantic->name;
+			}
 			source.properties.push_back(std::move(property));
+		}
+
+		// Explicit roles win even if a conventional name appeared earlier.
+		void InferSemantics()
+		{
+			const auto& slots = ShaderValues::Semantics();
+			for (auto& property : source.properties)
+			{
+				if (!property.semantic.empty()) continue;
+				auto slot = std::ranges::find(slots, property.name, &ShaderValues::Semantic::name);
+				if (slot == slots.end() || !slot->Accepts(property.type)) continue;
+				if (!std::ranges::contains(source.properties, property.name, &ShaderProperty::semantic))
+					property.semantic = property.name;
+			}
+		}
+
+		void ValidateFeatures() const
+		{
+			const auto& features = source.features;
+			if (features.Has(ShaderFeature::StaticCoverage) && !source.deformEntry.empty())
+				FailAt(source.deformLine, "staticCoverage cannot be combined with #pragma deform");
+			if (features.Has(ShaderFeature::InstanceColor) && ((source.surfaceEntry.empty() && !source.meshLine) ||
+				!std::ranges::contains(source.properties, "color", &ShaderProperty::semantic)))
+				FailAt(source.codeLine, "instanceColor needs #pragma surface or #pragma mesh and a [BaseColor] property");
+			if (features.Has(ShaderFeature::Refraction) &&
+				(features.Has(ShaderFeature::Decal) || features.Has(ShaderFeature::ReflectionReplay)))
+				FailAt(source.codeLine, "refraction cannot be combined with decal or reflectionReplay");
+		}
+
+		void ReadFeatures(std::istringstream& words, int number)
+		{
+			const auto names = ShaderFeatures::Names();
+			const auto previous = source.features.mask;
+			std::string name;
+			while (words >> name)
+			{
+				const auto it = std::ranges::find(names, name);
+				if (it == names.end()) FailAt(number, "unknown shader feature '" + name + "'");
+				const auto bit = 1u << (it - names.begin());
+				if (source.features.mask & bit) FailAt(number, "duplicate shader feature '" + name + "'");
+				source.features.mask |= bit;
+			}
+			if (source.features.mask == previous) FailAt(number, "#pragma feature needs a feature name");
 		}
 
 		void ParseType(ShaderProperty& property)
@@ -371,21 +480,128 @@ namespace
 		{
 			std::istringstream lines(source.code);
 			std::string current;
+			bool block = false;
+			int conditions = 0;
 			for (int number = source.codeLine; std::getline(lines, current); ++number)
 			{
-				std::istringstream words(current);
-				std::string directive, kind, name;
-				words >> directive >> kind;
-				if (directive == "#" && kind == "pragma") words >> kind;
-				else if (directive != "#pragma") continue;
-				if (kind != "vertex" && kind != "fragment")
+				StripComments(current, block);
+				const auto first = current.find_first_not_of(" \t\r");
+				if (first == current.npos || current[first] != '#') continue;
+				const auto start = current.find_first_not_of(" \t", first + 1);
+				if (start == current.npos) continue;
+				auto end = start;
+				while (end < current.size() && IsWord(current[end])) ++end;
+				const auto directive = current.substr(start, end - start);
+				if (directive == "if" || directive == "ifdef" || directive == "ifndef") ++conditions;
+				if (directive == "endif" && conditions) --conditions;
+				if (directive != "pragma") continue;
+				if (conditions)
+					FailAt(number, "shader pragmas must be unconditional. Put the conditional inside the HLSL function");
+				std::istringstream words(current.substr(start + directive.size()));
+				std::string kind, name, extra;
+				words >> kind;
+				if (kind == "feature")
 				{
-					FailAt(number, "unsupported #pragma '" + kind + "'. Use #pragma vertex and #pragma fragment");
+					ReadFeatures(words, number);
+					continue;
 				}
+				if (kind == "lighting")
+				{
+					if (words >> extra) FailAt(number, "#pragma lighting takes no arguments");
+					source.extended = true;
+					continue;
+				}
+				if (kind == "mesh")
+				{
+					if (source.meshLine) FailAt(number, "duplicate #pragma mesh");
+					if (words >> name) FailAt(number, "#pragma mesh takes no arguments. Use #pragma vertex and #pragma fragment to select functions");
+					source.meshLine = number;
+					source.extended = true;
+					continue;
+				}
+				if (kind == "bounds")
+				{
+					if (source.boundsPadding) FailAt(number, "duplicate #pragma bounds");
+					words >> name;
+					float padding = 0;
+					const auto* end = name.data() + name.size();
+					auto parsed = std::from_chars(name.data(), end, padding);
+					if (parsed.ec != std::errc{} || parsed.ptr != end || !std::isfinite(padding) || padding < 0)
+						FailAt(number, "#pragma bounds needs a nonnegative maximum displacement in local units");
+					if (words >> extra) FailAt(number, "#pragma bounds takes one number");
+					source.boundsPadding = padding;
+					continue;
+				}
+				std::string* entry = nullptr;
+				if (kind == "surface")
+				{
+					entry = &source.surfaceEntry;
+					source.surfaceLine = number;
+				}
+				else if (kind == "generate")
+				{
+					entry = &source.generatorEntry;
+					source.generatorLine = number;
+				}
+				else if (kind == "deform")
+				{
+					entry = &source.deformEntry;
+					source.deformLine = number;
+				}
+				else if (kind == "raySurface")
+				{
+					entry = &source.raySurfaceEntry;
+					source.raySurfaceLine = number;
+				}
+				else if (kind == "vertex")
+				{
+					entry = &source.vertexEntry;
+					source.vertexLine = number;
+				}
+				else if (kind == "fragment")
+				{
+					entry = &source.fragmentEntry;
+					source.fragmentLine = number;
+				}
+				else if (kind == "depth") entry = &source.passEntries[ShaderPass::Depth];
+				else if (kind == "shadow") entry = &source.passEntries[ShaderPass::Shadow];
+				else if (kind == "motion") entry = &source.passEntries[ShaderPass::Motion];
+				else if (kind == "selection") entry = &source.passEntries[ShaderPass::Selection];
+				else if (kind == "capture") entry = &source.passEntries[ShaderPass::Capture];
+				else FailAt(number, "unsupported #pragma '" + kind + "'. Use surface, deform, bounds, mesh, vertex, fragment, lighting, feature, raySurface, generate or a named pass");
 				words >> name;
-				if (name.empty() || !std::ranges::all_of(name, IsWord)) FailAt(number, "#pragma " + kind + " needs a function name");
-				(kind == "vertex" ? source.vertexEntry : source.fragmentEntry) = name;
+				if (name.empty() || std::isdigit(static_cast<unsigned char>(name.front())) || !std::ranges::all_of(name, IsWord))
+				{
+					FailAt(number, "#pragma " + kind + " needs a function name");
+				}
+				if (!entry->empty()) FailAt(number, "duplicate #pragma " + kind);
+				if (words >> extra) FailAt(number, "#pragma " + kind + " takes one function name");
+				*entry = name;
 			}
+			if (source.raySurfaceLine && !source.meshLine && source.surfaceEntry.empty())
+				FailAt(source.raySurfaceLine, "#pragma raySurface requires #pragma surface or #pragma mesh");
+			if (!source.generatorEntry.empty())
+			{
+				if (!source.surfaceEntry.empty() || !source.vertexEntry.empty() || !source.fragmentEntry.empty() ||
+					!source.deformEntry.empty() || !source.passEntries.empty() || source.extended || source.boundsPadding || source.features.mask)
+				{
+					FailAt(source.codeLine, "#pragma generate cannot be combined with graphics stages or lighting");
+				}
+				return;
+			}
+			if (!source.surfaceEntry.empty())
+			{
+				if (source.meshLine) FailAt(source.meshLine, "#pragma mesh takes explicit vertex and fragment functions. Remove #pragma surface");
+				if (!source.vertexEntry.empty() || !source.fragmentEntry.empty())
+				{
+					FailAt(source.codeLine, "#pragma surface generates both stages. Remove the vertex and fragment pragmas");
+				}
+				source.extended = true;
+				source.vertexEntry = "LS_Vertex";
+				source.fragmentEntry = "LS_Fragment";
+				return;
+			}
+			if (!source.deformEntry.empty()) FailAt(source.codeLine, "#pragma deform requires #pragma surface");
 			if (source.vertexEntry.empty()) FailAt(source.codeLine, "missing '#pragma vertex' with the vertex function name");
 			if (source.fragmentEntry.empty()) FailAt(source.codeLine, "missing '#pragma fragment' with the fragment function name");
 		}
@@ -397,6 +613,7 @@ namespace
 		Token token;
 		ShaderSource source;
 		bool hasCode = false;
+		bool hasMaterialSettings = false;
 	};
 }
 

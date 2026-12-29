@@ -44,6 +44,17 @@ Double-click the tab of a panel to fill the workspace. Double-click it again to 
 
 Opening another panel, closing the maximized one or dragging its tab also restores the layout. If a panel is maximized when you press Play, [Game](../Editor/Game.md) takes its place until you press Stop. The editor always starts with the normal layout.
 
+## Saving panel layouts
+
+Arrange the panels for a task and choose **View > Layouts > Save Layout...**. Enter a name,
+such as `Level Design`, and choose **Save**. Use **Replace** to update an existing layout.
+The editor remembers the normal arrangement and open panels for this project on this computer.
+
+Choose a saved layout from **View > Layouts** or search its name with **F3**. Use
+**Restore Default Layout** to return to the starting arrangement. Unsaved documents stay
+open in Code Editor, and you keep any edits to the current scene or prefab.
+**Delete Layout** removes a saved layout without changing the current arrangement.
+
 ## Project files
 
 | Path | Contents |

@@ -71,6 +71,7 @@ namespace Animation
 		uint32_t vertex;
 		float3 position;
 		float3 normal;
+		float3 tangent = float3::zero;
 	};
 
 	struct Skin

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ProjectCatalog.h"
+#include "RenderProfile.h"
 #include "Graphics.h"
 
 #include <future>
@@ -89,4 +90,6 @@ private:
 	bool automaticPath = false;
 	bool recycleFolder = false;
 	bool includeVault = true;
+	GraphicsPipeline pipeline = GraphicsPipeline::Rasterized;
+	bool renderingShowcase = false;
 };

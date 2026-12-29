@@ -1,6 +1,7 @@
 #include "Gizmos.h"
 #include "../ModuleResources.h"
 #include "../ResourceTexture.h"
+#include "../TextureImporter.h"
 #include "../ResourceMesh.h"
 #include "../MeshRenderer.h"
 #include "../MeshImporter.h"

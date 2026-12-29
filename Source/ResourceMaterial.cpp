@@ -15,12 +15,13 @@ ResourceMaterial::~ResourceMaterial()
 
 void ResourceMaterial::ImportToProject()
 {
+	NotifyEdited();
 	SetName(ProjectManager::GetFilename(assetsFile));
 	try
 	{
 		const auto path = std::string(PROJECT_MATERIALS) + "/" + uuid + ".material";
 		const auto source = GameFiles::Read(assetsFile);
-		Material staged(name);
+		Material staged(name, Material::InitialShader());
 		// An empty file becomes a default material.
 		if (!source.empty()) staged.Load(nlohmann::ordered_json::parse(source));
 		staged.uuid = uuid;
@@ -82,10 +83,12 @@ void ResourceMaterial::Store()
 	const auto text = loaded->Save().dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);
+	NotifyEdited();
 }
 
 void ResourceMaterial::Reload()
 {
+	NotifyEdited();
 	auto loaded = material.lock();
 	if (!loaded) return;
 	try

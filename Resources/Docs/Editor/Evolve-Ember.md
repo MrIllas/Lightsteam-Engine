@@ -16,6 +16,21 @@ A change applies to one model, in every project. It can affect Ember's guides, r
 
 If the project has an `AGENTS.md`, review it in [Project Settings](Project-Settings.md#ember) before you start. Closing the editor ends the practice for good.
 
+## Delegation in practice
+
+**Allow delegation during practice** starts on. Turn it off before starting a practice
+to measure the lead alone. Practice workers use the **Model to improve** and its selected
+effort, even when [live workers](Ember-Team.md) have separate profiles. The scoring model
+stays independent.
+
+Practice and live work share the **Maximum simultaneous sub-agents** setting. Live work
+has priority for the next available slot. A limit of 0 disables delegation. The same
+delegation settings apply across the baseline and every candidate. If you change worker
+limits or roles during a delegated practice, start a new practice.
+
+Each practice worker uses the temporary project and the practice permissions. Its usage
+counts toward the practice budget. The log names the worker beside its actions.
+
 ## Use ChatGPT or Claude Code
 
 Sign in and save a [ChatGPT plan](Ember-Providers.md#use-a-chatgpt-plan) or [Claude Code](Ember-Providers.md#use-claude-code-with-your-claude-plan) profile. You can use either one for both roles or choose a different profile for each. For example, Claude Code can practise while ChatGPT scores the runs, suggests changes and writes the final evaluation.

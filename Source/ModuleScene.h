@@ -9,7 +9,6 @@
 
 class GameObject;
 class ComponentCamera;
-class MeshRenderer;
 struct CameraProperties;
 
 struct SceneDocument
@@ -84,6 +83,7 @@ public:
 	bool Locked() const { return editingPrefab; }
 	uint64_t generation = 1;
 	void NewScene();
+	void CreateLighting(const std::string& scenePath);
 	void Exchange(SceneDocument& document);
 	void RelocateScene(const std::string& from, const std::string& to);
 

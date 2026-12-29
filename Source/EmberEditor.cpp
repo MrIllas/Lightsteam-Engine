@@ -41,7 +41,8 @@
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
 #include "ShaderManager.h"
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
+#include "ShaderAuthoring.h"
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
 #include "MathGeoLib/include/Math/MathFunc.h"
@@ -97,6 +98,12 @@ namespace
 
 	constexpr unsigned aiEdit = FolderAccess::AIRead | FolderAccess::AIWrite;
 
+	bool ShaderInclude(const std::string& path)
+	{
+		const auto extension = Ember::Extension(path);
+		return extension == ".hlsl" || extension == ".hlsli";
+	}
+
 	// Reject drive paths, alternate streams, traversal, junctions and links before any project I/O.
 	fs::path ProjectPath(const std::string& value, unsigned required = FolderAccess::AIRead, bool readPackages = false)
 	{
@@ -141,10 +148,10 @@ namespace
 		const auto extension = target.extension();
 		Require(source.is_absolute() && source.root_name().native().size() == 2 &&
 				Ember::Extension(Projects::Utf8(source)) == Ember::Extension(path) &&
-				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".wav" ||
+				(extension == ".fbx" || extension == ".glb" || extension == ".gltf" || extension == ".dae" || extension == ".png" || extension == ".dds" || extension == ".hdr" || extension == ".wav" ||
 				extension == ".mp3" || extension == ".flac" || extension == ".ogg" || Ember::DocumentFile(path)) &&
 				fs::is_regular_file(source),
-			"Select a local FBX, PNG, DDS, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
+			"Select a local FBX, PNG, DDS, HDR, WAV, MP3, FLAC, OGG, Markdown, TXT or JSON file.");
 		const auto relative = fs::canonical(source).lexically_relative(fs::canonical(fs::current_path()));
 		Require(Accessible(Ember::Utf8(relative)), "This source file is not available to Ember.");
 		return source;
@@ -378,7 +385,7 @@ namespace
 		if (step.action == "material")
 		{
 			Require(!renderer->MaterialId().empty(), "No material is assigned. Use bind_asset.");
-			return EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), args);
+			return EmberMaterials::Edit(EmberMaterials::FindMaterial(renderer->MaterialId()), args, renderer);
 		}
 		const auto kind = GetField(args, "component");
 		const auto id = ResolveAsset(GetField(args, "asset"), kind);
@@ -626,6 +633,8 @@ namespace
 			{
 				auto next = original;
 				auto patch = a.at("properties");
+				if (type == PARTICLE_EMITTER && patch.contains("material"))
+					patch["material"] = AssetReference(patch.at("material"), {RESOURCE_TYPE::MATERIAL});
 				if (patch.contains("model")) patch["model"] = AssetReference(patch.at("model"), {RESOURCE_TYPE::MODEL});
 				for (auto key : {"tracks", "events", "states", "transitions", "layers", "constraints", "sources", "motion", "feet"})
 				{
@@ -847,7 +856,10 @@ namespace
 			bool main = patch.value("main", false);
 			patch.erase("main");
 			if (patch.contains("skybox")) patch["skybox"] = AssetReference(patch.at("skybox"), {RESOURCE_TYPE::SKYBOX});
+			if (patch.contains("profileAsset")) patch["profileAsset"] = AssetReference(patch.at("profileAsset"), {RESOURCE_TYPE::RENDER_PROFILE});
 			if (patch.contains("targetTexture")) patch["targetTexture"] = AssetReference(patch.at("targetTexture"), {RESOURCE_TYPE::RENDER_TEXTURE});
+			if (patch.contains("gradingLut")) patch["gradingLut"] = AssetReference(patch.at("gradingLut"), {RESOURCE_TYPE::TEXTURE});
+			if (patch.contains("postMaterial")) patch["postMaterial"] = AssetReference(patch.at("postMaterial"), {RESOURCE_TYPE::MATERIAL});
 			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
 			if (!patch.empty()) c->ApplySettings(patch);
 			if (main) c->MakeMain();
@@ -1151,8 +1163,13 @@ struct EmberEditor
 		if (op == "vault_inspect" && !result)
 		{
 			const auto* profile = editor.ai->Active();
+			if (!step.workerName.empty())
+			{
+				auto* worker = chat.worker;
+				profile = worker && worker->profile ? &*worker->profile : nullptr;
+			}
 			Require(profile, "Select an Ember model to inspect Vault content.");
-			step.destination = profile->id + " / " + profile->endpoint + " / " + profile->model;
+			step.destination = ModelSelection(*profile);
 			step.reviewDetails = GetField(a, "source") + "\n" + profile->name + " / " + profile->model;
 		}
 		if (op == "build" && !result)
@@ -1376,6 +1393,8 @@ struct EmberEditor
 			(op == "material" && step.args.contains("shader"));
 		if (assignsShader)
 		{
+			if (op == "material" && step.args.value("makeUnique", false))
+				return "Load and compile this shader for the new material copy?";
 			return "Load and compile this shader for the shared material?";
 		}
 		if (op == "save_scene")
@@ -1396,9 +1415,7 @@ struct EmberEditor
 		auto& a = step.args;
 		if (step.action == "clear_logs")
 		{
-			console.anchor = console.caret = console.lastSize = 0;
-			console.loggs->Delete();
-			console.loggs = Loggs::Instance();
+			console.ClearLogs();
 			return "Cleared";
 		}
 		if (step.action == "log_filter")
@@ -1507,8 +1524,7 @@ struct EmberEditor
 	// Engine resources are read from disk without opening an editable tab.
 	Json ReadPackage(const std::string& path, const fs::path& file, size_t offset) const
 	{
-		const auto extension = file.extension();
-		Require(Ember::DocumentFile(path) || extension == ".cs" || extension == ".shader" || extension == ".lss",
+		Require(Ember::DocumentFile(path) || Ember::SourceCode(path),
 			"Expected a script, shader, Markdown, TXT or JSON document.");
 		Require(fs::is_regular_file(file), "Unknown package file.");
 		const auto text = GameFiles::Read(file);
@@ -1533,6 +1549,11 @@ struct EmberEditor
 					{
 						hits.push_back(std::move(hit));
 					}
+				}
+				if (const auto* definition = ShaderAuthoring::FindDefinition(search))
+				{
+					if (fs.CanAIRead(definition->path))
+						hits.push_back({{"path", definition->path}, {"line", definition->line}, {"readOnly", true}});
 				}
 				return hits;
 			}
@@ -1559,6 +1580,12 @@ struct EmberEditor
 				{
 					files.push_back({{"path", path}});
 				}
+			}
+			for (const auto& [name, text] : RenderingPackage::Files())
+			{
+				const auto path = std::string(RenderingPackage::root) + name;
+				if (fs.CanAIRead(path))
+					files.push_back({{"path", path}, {"readOnly", true}, {"canCopy", RenderingPackage::CanCopy(path)}});
 			}
 			return files;
 		}
@@ -1603,7 +1630,7 @@ struct EmberEditor
 			return {{"path", path}, {"text", doc.text.substr(offset, 12000)}, {"size", doc.text.size()},
 				{"revision", doc.revision}, {"dirty", doc.Dirty()}};
 		}
-		const bool document = Ember::DocumentFile(path);
+		const bool document = Ember::DocumentFile(path) || ShaderInclude(path);
 		Require(document || file.extension() == ".shader" || file.extension() == ".lss", "Expected a script, shader, Markdown, TXT or JSON document.");
 		ResourceShader* shader = nullptr;
 		for (auto* resource : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
@@ -1712,7 +1739,7 @@ struct EmberEditor
 			}
 			return paths;
 		};
-		vault.transfer = [*this](auto& src, auto& target) { return Transfer(src, target); };
+		vault.transfer = [*this](auto& src, auto& target, const Json& meta) { return Transfer(src, target, meta); };
 		vault.reveal = [*this](const std::string& path)
 		{
 			library.NavigateTo(*Folder(path));
@@ -1747,7 +1774,7 @@ struct EmberEditor
 		return it != pool.end() && it->second ? it->second->GetAssetsFile() : "";
 	}
 
-	std::string Transfer(const fs::path& source, const std::string& path) const
+	std::string Transfer(const fs::path& source, const std::string& path, const Json& metadata) const
 	{
 		Require(!scene.Playing(), "Stop Play before importing.");
 		auto dest = ProjectPath(path, FolderAccess::UserRead | FolderAccess::UserWrite);
@@ -1757,7 +1784,8 @@ struct EmberEditor
 			"Choose an unused filename in a writable Library folder.");
 		auto ext = Ember::Extension(path);
 		if (Ember::ImageFile(path)) Ember::LoadPicture(source, 128);
-		if (Ember::ModelFile(path))
+		// Native glTF import validates the model and its buffers. The preview library only reads FBX and Collada here.
+		if (Ember::ModelFile(path) && ext != ".glb" && ext != ".gltf")
 		{
 			Ember::MeshPreview preview(source);
 		}
@@ -1769,6 +1797,7 @@ struct EmberEditor
 		library.gridDirty = true;
 		try
 		{
+			if (!metadata.empty()) GameFiles::Write(meta, metadata.dump(4));
 			ProjectManager::FolderSystemUpdate(parent);
 			if (ext == ".cs")
 			{
@@ -1778,8 +1807,10 @@ struct EmberEditor
 			else resources.FolderFileCheck(parent);
 			auto id = Identify(path);
 			Require(!id.empty() && Json::parse(GameFiles::Read(meta)).at("UUID") == id, "Missing Library metadata.");
-			if (ext != ".cs" && !Ember::DocumentFile(path) && ext != ".sc" && ext != ".prefab" &&
-				ext != ".ttf" && ext != ".otf" && ext != ".wav" && ext != ".ogg" && ext != ".mp3" && ext != ".flac" && ext != ".playlist")
+			const auto type = ModuleResources::GetResourceType(ext.substr(1));
+			if (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::TEXTURE || type == RESOURCE_TYPE::MATERIAL ||
+				type == RESOURCE_TYPE::SHADER || type == RESOURCE_TYPE::LIGHTING || type == RESOURCE_TYPE::SKYBOX ||
+				type == RESOURCE_TYPE::RENDER_TEXTURE || type == RESOURCE_TYPE::RENDER_PROFILE)
 			{
 				auto* item = library.resInstance->resources.at(id);
 				auto cache = Projects::FromUtf8(item->GetProjectFile());
@@ -1857,14 +1888,25 @@ struct EmberEditor
 		auto cameraProperties = [&]()
 		{
 			auto properties = a.value("properties", Json::object());
-			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
+			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe", "gradingLut"})
 				if (properties.contains(key)) properties[key] = AssetReference(properties.at(key), {RESOURCE_TYPE::TEXTURE});
+			if (properties.contains("generator"))
+			{
+				auto id = AssetReference(properties.at("generator"), {RESOURCE_TYPE::SHADER});
+				CameraAsset::ValidateGenerator(id);
+				properties["generator"] = id;
+			}
+			if (properties.contains("effects") && properties.at("effects").is_array())
+			{
+				for (auto& entry : properties.at("effects"))
+					entry = AssetReference(entry, {RESOURCE_TYPE::MATERIAL});
+			}
 			return properties;
 		};
 		if (op == "camera_asset")
 		{
 			auto* asset = library.resInstance->Find<CameraAsset>(Identify(path).c_str());
-			Require(asset, "Select a Skybox or Render Texture.");
+			Require(asset, "Select a Skybox, Render Texture or Post-Processing Profile.");
 			if (a.contains("properties"))
 			{
 				auto data = asset->Settings();
@@ -1877,8 +1919,35 @@ struct EmberEditor
 		{
 			auto* texture = library.resInstance->Find<ResourceTexture>(Identify(path).c_str());
 			Require(texture, "Select an imported texture.");
+			constexpr const char* modes[] = {"Repeat", "Clamp", "Mirror"};
+			auto wrap = [&](const char* field, TextureWrap current)
+			{
+				if (!a.contains(field)) return current;
+				const auto value = a.at(field).get<std::string>();
+				const auto mode = std::ranges::find(modes, value);
+				Require(mode != std::end(modes), "Choose Repeat, Clamp or Mirror for texture wrapping.");
+				return TextureWrap(mode - std::begin(modes));
+			};
+			const auto wrapU = wrap("wrapU", texture->sampling.wrapU);
+			const auto wrapV = wrap("wrapV", texture->sampling.wrapV);
+			const bool anisotropic = a.value("anisotropic", texture->sampling.anisotropic);
+			if (a.contains("environment")) texture->SetEnvironment(a.at("environment").get<bool>());
+			if (a.contains("normalMap") || a.contains("alphaCutoff"))
+				texture->SetMipFilter(a.value("normalMap", texture->normalMap), a.value("alphaCutoff", texture->alphaCutoff));
 			if (a.contains("linear")) texture->SetLinear(a.at("linear").get<bool>());
-			return {{"path", path}, {"linear", texture->linear}};
+			if (a.contains("nearest") || a.contains("mipmaps"))
+				texture->SetSampling(a.value("nearest", texture->nearest), a.value("mipmaps", texture->mipmaps));
+			if (a.contains("compressed")) texture->SetCompressed(a.at("compressed").get<bool>());
+			auto sampling = texture->sampling;
+			sampling.wrapU = wrapU;
+			sampling.wrapV = wrapV;
+			sampling.anisotropic = anisotropic;
+			texture->SetSampler(sampling);
+			return {{"path", path}, {"linear", texture->linear}, {"nearest", texture->nearest}, {"compressed", texture->compressed},
+				{"wrapU", modes[int(texture->sampling.wrapU)]}, {"wrapV", modes[int(texture->sampling.wrapV)]},
+				{"anisotropic", texture->sampling.anisotropic},
+				{"normalMap", texture->normalMap}, {"alphaCutoff", texture->alphaCutoff},
+				{"mipmaps", texture->mipmaps}, {"environment", texture->environment}};
 		}
 		if (op == "move_asset" || op == "delete_asset")
 		{
@@ -1956,6 +2025,12 @@ struct EmberEditor
 			Audio::ValidatePlaylist(data);
 			GameFiles::Write(file, data.dump(4));
 		}
+		else if (op == "create_render_profile")
+		{
+			Require(file.extension() == ".renderprofile", "Use a .renderprofile filename.");
+			auto data = CameraAsset::Validate(RESOURCE_TYPE::RENDER_PROFILE, cameraProperties());
+			GameFiles::Write(file, data.dump(4));
+		}
 		else if (op == "create_skybox" || op == "create_render_texture")
 		{
 			bool sky = op == "create_skybox";
@@ -1965,8 +2040,21 @@ struct EmberEditor
 		}
 		else if (op == "create_shader")
 		{
-			Require(file.extension() == ".shader", "Use a .shader filename.");
-			GameFiles::Write(file, a.value("text", InEngineShaders::newShaderTextFile));
+			const auto extension = file.extension();
+			Require(extension == ".shader" || extension == ".hlsl" || extension == ".hlsli", "Use .shader, .hlsl or .hlsli.");
+			Require(file.filename() != "Lightsteam.hlsl", "Lightsteam.hlsl is reserved for the engine shader library.");
+			Require(!a.contains("package") || !a.contains("text"), "Choose a package source or supply shader text.");
+			if (a.contains("package"))
+			{
+				const auto source = GetField(a, "package");
+				Require(source.starts_with(RenderingPackage::root) && RenderingPackage::CanCopy(source) &&
+					ProjectPath(source, FolderAccess::AIRead, true).extension() == extension,
+					"Choose a matching material shader, template or helper in Packages/Rendering.");
+				GameFiles::Write(file, RenderingPackage::CopySource(source, Projects::Utf8(file.stem())));
+			}
+			else if (extension == ".shader" && !a.contains("text"))
+				GameFiles::Write(file, RenderingPackage::CopySource("Templates/Surface.shader", Projects::Utf8(file.stem())));
+			else GameFiles::Write(file, a.value("text", ""));
 		}
 		else
 		{
@@ -1975,10 +2063,68 @@ struct EmberEditor
 		}
 		ProjectManager::FolderSystemUpdate(parent);
 		// Import now, so that the next step can use the new asset.
-		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" || op == "create_render_texture" || op == "create_playlist") resources.FolderFileCheck(parent);
+		if (Ember::DocumentFile(path) || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
+			op == "create_render_texture" || op == "create_render_profile" || op == "create_playlist") resources.FolderFileCheck(parent);
 		else library.resInstance->requestFullFolderFileCheck = true;
 		library.gridDirty = true;
 		return path;
+	}
+
+	std::vector<std::string> WorkerResources(const Ember::Step& step) const
+	{
+		std::vector<std::string> keys;
+		const auto& op = step.action;
+		const auto& args = step.args;
+		if (op == "configuration" || op == "project_settings" || op == "scene_lighting") keys.push_back(op);
+		if (op == "place_ember") keys.push_back("Assets/Ember");
+		if (op == "material" && args.contains("path"))
+			keys.push_back(EmberMaterials::FindMaterial(GetField(args, "path")).GetAssetsFile());
+		if (op == "delete_node" || op == "reparent_node" || op == "new_scene" || op == "open_scene")
+		{
+			auto* root = args.contains("node") ? Object(scene.Authored(), GetField(args, "node")) : scene.Authored();
+			auto visit = [&](auto& self, GameObject* node) -> void
+			{
+				if (!node) return;
+				keys.push_back(node->uuid);
+				for (auto* child : node->children) self(self, child);
+			};
+			visit(visit, root);
+			return keys;
+		}
+		if (args.contains("node"))
+		{
+			auto target = GetField(args, "node");
+			if (target.starts_with('$')) return keys; // Created locally by this procedure.
+			auto* node = Object(scene.Authored(), target);
+			auto component = args.value("component", op);
+			if (op == "attach_script") component = "scripts";
+			if (op == "material" || (op == "bind_asset" && component == "shader"))
+			{
+				auto* mesh = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
+				if (mesh && !mesh->MaterialId().empty())
+					keys.push_back(EmberMaterials::FindMaterial(mesh->MaterialId()).GetAssetsFile());
+			}
+			if (component == "shader") component = "material";
+			if (op == "organize_node" || op == "rename_node" || (op == "set_active" && !args.contains("component"))) component = "hierarchy";
+			keys.push_back(node->uuid + "/" + component);
+		}
+		else if (args.contains("instance"))
+		{
+			auto instance = GetField(args, "instance");
+			for (const auto& row : Scripts::Snapshot(scene.Authored()))
+			{
+				for (const auto& component : row.at("Components"))
+				{
+					if (!component.contains("Entries")) continue;
+					for (const auto& entry : component.at("Entries"))
+					{
+						if (entry.at("instanceId") == instance)
+							keys.push_back(row.at("UUID").get<std::string>() + "/scripts/" + instance);
+					}
+				}
+			}
+		}
+		return keys;
 	}
 
 	void Observe(int actor) const
@@ -2062,6 +2208,13 @@ struct EmberEditor
 			if (panel.catalog.Busy() && panel.catalog.Data().files.empty()) return wait("Indexing the shared Vault.");
 			const auto& index = panel.catalog.Data();
 			Require(index.files.contains(source) || (op == "vault_inspect" && index.CanInspect(source)), "Select an asset from vault_search.");
+			if (op == "vault_inspect")
+			{
+				constexpr std::string_view categories[] = {"Models", "Animations", "Images", "Textures", "Sprites",
+					"Materials", "Audio", "Videos", "Fonts", "Prefabs"};
+				auto file = index.files.find(source);
+				step.vaultAsset = file != index.files.end() && std::ranges::contains(categories, file->second.category);
+			}
 			auto version = AssetVault::Version(panel.catalog.Path(source));
 			stamp = std::hash<std::string>{}(version);
 			if (!step.observed) step.observed = stamp;
@@ -2237,7 +2390,7 @@ struct EmberEditor
 				}
 				Require(!path.empty(), "Cannot find that file in the project.");
 				if (path.ends_with(".cs")) code.OpenScript(path);
-				else if (Ember::DocumentFile(path)) code.OpenDocument(path);
+				else if (Ember::DocumentFile(path) || ShaderInclude(path) || path.starts_with(RenderingPackage::root)) code.OpenDocument(path);
 				else code.OpenShader(Identify(path));
 			}
 			const bool focus = open && (args.value("focus", false) || args.contains("path"));
@@ -2268,7 +2421,7 @@ struct EmberEditor
 		}
 		if (op == "assets" || op == "create_ui_prefab" || op == "move_asset" || op == "delete_asset" || op == "import_asset" ||
 			op == "create_folder" || op == "create_json" || op == "create_text" || op == "create_markdown" || op == "create_shader" || op == "create_material" || op == "create_skybox" ||
-			op == "create_render_texture" || op == "camera_asset" || op == "create_playlist" || op == "texture") return Assets(step);
+			op == "create_render_texture" || op == "create_render_profile" || op == "camera_asset" || op == "create_playlist" || op == "texture") return Assets(step);
 		if (step.needs == Ember::Access::Code || op == "create_script") return CodeAction(step);
 		auto& view = editor.perspectives[step.actor];
 		if (op == "open_scene" || op == "new_scene")
@@ -2317,6 +2470,7 @@ void ModuleEditor::ConnectEmber()
 		auto* selected = SceneProperties::Instance()->GetSelectedGO();
 		return selected ? selected->uuid : "";
 	};
+	api.resources = [bridge](const Ember::Step& step) { return bridge.WorkerResources(step); };
 	api.snapshot = [bridge](int actor) { bridge.Observe(actor); };
 	api.prepare = [bridge](int, Ember::Step& step) { return bridge.Prepare(step); };
 	api.scene = [this] { return std::pair{app->scene->generation, app->scene->Path(true)}; };

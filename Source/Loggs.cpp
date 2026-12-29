@@ -78,13 +78,12 @@ bool Loggs::HasEmberTag(const std::string& text)
 
 void Loggs::AddLogCollapse(Log log)
 {
-	for (int i = 0; i < logCollapse.size(); ++i)
+	for (auto& entry : logCollapse)
 	{
-		// The Console filters by source, so equal text from two sources stays apart.
-		if (logCollapse[i].log.source == log.source && logCollapse[i].log.log.compare(log.log) == 0)
+		if (entry.log.source == log.source && entry.log.type == log.type && entry.log.log == log.log)
 		{
-			logCollapse[i].count++;
-			logCollapse[i].log.time = log.time;
+			++entry.count;
+			entry.log.time = log.time;
 			return;
 		}
 	}

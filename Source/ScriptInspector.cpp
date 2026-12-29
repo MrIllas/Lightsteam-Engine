@@ -1,93 +1,16 @@
-#include "Application.h"
 #include "WindowCodeEditor.h"
 #include "CurveEditor.h"
-#include "ComponentScript.h"
-#include "ScriptRuntime.h"
-#include "ModuleScene.h"
-#include "ModuleResources.h"
-#include "GameObject.h"
+#include "InspectorReference.h"
+#include "Resource.h"
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
-#include <algorithm>
 
 namespace ScriptUI
 {
 	using namespace Authoring;
 	namespace
 	{
-		void Options(const Json& shape, const Json& objects, std::map<std::string, std::string>& items)
-		{
-			auto kind = shape.value("kind", "");
-			auto type = shape.value("type", "");
-			if (kind == "resource")
-			{
-				for (auto& a : GetProject().Assets())
-				{
-					if (a.at("type") == RESOURCE_TYPE::SCRIPT || IsEditorDocument(a.at("type").get<RESOURCE_TYPE>()) ||
-						(type == "Lightsteam.Texture" && a.at("type") != RESOURCE_TYPE::TEXTURE && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
-						(type == "Lightsteam.AudioClip" && a.at("type") != RESOURCE_TYPE::AUDIO_CLIP) ||
-						(type == "Lightsteam.AudioPlaylist" && a.at("type") != RESOURCE_TYPE::AUDIO_PLAYLIST) ||
-						(type == "Lightsteam.RenderTexture" && a.at("type") != RESOURCE_TYPE::RENDER_TEXTURE) ||
-						(type == "Lightsteam.Skybox" && a.at("type") != RESOURCE_TYPE::SKYBOX) ||
-						(type == "Lightsteam.Shader" && a.at("type") != RESOURCE_TYPE::SHADER) ||
-						(type == "Lightsteam.Material" && a.at("type") != RESOURCE_TYPE::MATERIAL) ||
-						(type == "Lightsteam.Prefab" && a.at("type") != RESOURCE_TYPE::PREFAB) ||
-						(type == "Lightsteam.Mesh" && a.at("type") != RESOURCE_TYPE::MESH)) continue;
-					items[a.at("id")] = a.value("path", "") + (a.at("type") == RESOURCE_TYPE::MESH ? " / " + a.value("name", "") : "");
-				}
-			}
-			else
-			{
-				for (auto& node : objects)
-				{
-					auto id = node.value("UUID", ""), name = node.value("Name", "");
-					if (kind == "object") items[id] = name;
-					if (kind == "component")
-					{
-						for (auto& [reference, shapeName] : FindReferences(node, type))
-						{
-							items[reference] = shapeName.empty() ? name : name + " / " + shapeName + " " + reference.substr(0, 8);
-						}
-					}
-					for (auto& c : node.at("Components"))
-					{
-						if (kind == "script" && c.at("Type") == SCRIPT)
-						{
-							for (auto& entry : c.at("Entries"))
-							{
-								auto cls = entry.value("className", "");
-								if (!GetProject().Types().contains(cls)) continue;
-								auto& bases = GetProject().Types().at(cls).at("bases");
-								if (std::find(bases.begin(), bases.end(), type) != bases.end()) items[entry.at("instanceId")] = name + " / " + cls;
-							}
-						}
-					}
-				}
-			}
-		}
-		// The instances on a dropped object that fit a component or script field.
-		std::vector<std::string> DroppedReferences(const Json& shape, const Json& node, const std::map<std::string, std::string>& items)
-		{
-			std::vector<std::string> matches;
-			if (shape.value("kind", "") == "component")
-			{
-				for (auto& [reference, name] : FindReferences(node, shape.value("type", "")))
-				{
-					matches.push_back(reference);
-				}
-				return matches;
-			}
-			for (auto& c : node.at("Components"))
-			{
-				if (c.at("Type") != SCRIPT) continue;
-				for (auto& entry : c.at("Entries"))
-				{
-					if (items.contains(entry.at("instanceId"))) matches.push_back(entry.at("instanceId"));
-				}
-			}
-			return matches;
-		}
-		bool FieldControl(const char* label, const Json& shape, Json& value, const Json& objects)
+		bool FieldControl(const char* label, const Json& shape, Json& value, const Json& objects, Inspector::ReferencePicker& picker)
 		{
 			bool changed = false;
 			auto kind = shape.value("kind", "");
@@ -114,7 +37,7 @@ namespace ScriptUI
 						ImGui::PushID(i);
 						bool remove = ImGui::SmallButton("-");
 						ImGui::SameLine();
-						changed |= FieldControl(std::to_string(i).c_str(), shape.at("element"), value[i], objects);
+						changed |= FieldControl(std::to_string(i).c_str(), shape.at("element"), value[i], objects, picker);
 						ImGui::PopID();
 						if (remove)
 						{
@@ -197,7 +120,7 @@ namespace ScriptUI
 				{
 					for (auto& [name, part] : shape.at("parts").items())
 					{
-						changed |= FieldControl(name.c_str(), part, value.at(name), objects);
+						changed |= FieldControl(name.c_str(), part, value.at(name), objects, picker);
 					}
 					ImGui::TreePop();
 				}
@@ -238,66 +161,20 @@ namespace ScriptUI
 			else if (kind == "unsupported") ImGui::TextDisabled("%s  Unsupported %s", label, shape.value("type", "").c_str());
 			else
 			{
-				std::map<std::string, std::string> items;
-				Options(shape, objects, items);
 				auto id = value.is_string() ? value.get<std::string>() : "";
-				auto preview = id.empty() ? "None" : items.contains(id) ? items.at(id)
-																		: "Missing " + id;
-				if (ImGui::BeginCombo(label, preview.c_str()))
-				{
-					if (ImGui::Selectable("None", id.empty()))
-					{
-						value = nullptr;
-						changed = true;
-					}
-					for (auto& [key, name] : items)
-					{
-						if (ImGui::Selectable((name + "  " + key.substr(0, 8) + "##" + key).c_str(), id == key))
-						{
-							value = key;
-							changed = true;
-						}
-					}
-					ImGui::EndCombo();
-				}
-				if (ImGui::BeginDragDropTarget())
-				{
-					if (kind == "resource")
-					{
-						if (auto payload = ImGui::AcceptDragDropPayload(shape.at("type") == "Lightsteam.Mesh" ? "MeshCFF" : "ContentBrowserItem"))
-						{
-							value = static_cast<const char*>(payload->Data);
-							changed = true;
-						}
-					}
-					else if (auto payload = ImGui::AcceptDragDropPayload("Nodes"))
-					{
-						std::string object = static_cast<const char*>(payload->Data);
-						if (kind == "script" || kind == "component")
-						{
-							auto node = std::ranges::find_if(objects, [&](auto& item) { return item.at("UUID") == object; });
-							const auto matches = node == objects.end() ? std::vector<std::string>() : DroppedReferences(shape, *node, items);
-							if (matches.size() > 1) LOG(LOG_TYPE::ATTENTION, "Multiple matches. Choose an instance in the field picker.");
-							if (matches.size() == 1)
-							{
-								value = matches.front();
-								changed = true;
-							}
-						}
-						else
-						{
-							value = object;
-							changed = true;
-						}
-					}
-					ImGui::EndDragDropTarget();
-				}
+				const auto type = shape.value("type", "");
+				const bool mixed = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue) != 0;
+				if (kind == "resource")
+					changed = picker.Asset(label, id, ResourceType(type), mixed);
+				else
+					changed = picker.Scene(label, id, objects, kind, type, mixed);
+				if (changed) value = id.empty() ? Json(nullptr) : Json(id);
 			}
 			return changed;
 		}
 	}
-	bool Property(const Json& shape, Json& value, const Json& objects)
+	bool Property(const Json& shape, Json& value, const Json& objects, Inspector::ReferencePicker& picker)
 	{
-		return FieldControl("##Value", shape, value, objects);
+		return FieldControl("##Value", shape, value, objects, picker);
 	}
 }

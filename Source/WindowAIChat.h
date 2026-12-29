@@ -1,5 +1,6 @@
 #pragma once
 #include "EmberChat.h"
+#include "EmberAnimation.h"
 #include "EmberBrowser.h"
 #include "EmberComposer.h"
 #include "EmberTranscript.h"
@@ -18,7 +19,8 @@ public:
 	WindowAIChat(ModuleAI& module, std::function<void()> openConfiguration);
 	void Start() override;
 	void Poll();
-	void Toolbar(float side);
+	void Toolbar(float side, const std::string& status = {});
+	float ToolbarReserve(float side) const;
 	std::function<void(const Ember::Conversation&)> drawHistory;
 	std::function<bool()> sceneDirty;
 	std::function<void()> saveScene;
@@ -35,8 +37,6 @@ public:
 	const char* SettingsKey() const override { return "Ember"; }
 
 private:
-	friend void EmberEditorTest(Application&, int);
-	friend void EmberTrialTest(Application&, int);
 	friend class Ember::TrialHost;
 	friend struct EmberCapture;
 	friend class ModuleEditor;
@@ -47,16 +47,40 @@ private:
 	Ember::Browser browser{chatSession, ai};
 	std::function<void()> configure;
 	EmberTranscript transcript;
+	std::string findQuery;
+	int findOwner = 0;
+	bool findOpen = false, focusFind = false;
 	ImFont* chatFont = nullptr;
 	EmberComposer composer;
 	bool focus = false, scroll = false;
+	bool archiveRequested = false;
+	Ember::Mascot leadMascot;
+	std::map<int, Ember::Mascot> workerMascots;
+	int firstWorker = 0;
+	size_t inspectedTurn = std::string::npos;
+	std::string inspectedWorker, approvalName;
+	bool teamCollapsed = false, showChanges = false, inspectingHistory = false;
+	double celebrationUntil = 0;
 
 	void DrawChat();
-	void DrawHeader();
+	void DrawArchiveConfirmation();
+	void DrawFind(int owner);
 	void DrawConversation();
-	void DrawReply(size_t turnIndex, int& messageIndex, bool& toggled);
+	void DrawReply(const Ember::Conversation& chat, size_t turnIndex, int& messageIndex, bool& toggled, const Ember::Team* team = nullptr);
 	void DrawDocs(const Ember::Turn& turn, bool& toggled);
-	void DrawApproval(float height);
+	static bool NeedsApproval(const Ember::Conversation& requester);
+	void DrawApproval(float height, const std::vector<const Ember::Worker*>& pending);
+	void UpdateMascots();
+	std::string LeadActivity() const;
+	void ShowLead();
+	void InspectWorker(const Ember::Team& team, const Ember::Worker& worker, bool changes = false);
+	void WorkerControls(const Ember::Team& team, const Ember::Worker& worker, bool menu);
+	void WorkerIcon(const Ember::Team& team, const Ember::Worker& worker, ImVec2 pos, float size);
+	void DrawTeam(const Ember::Team& team, const std::vector<const Ember::Worker*>& members, float height);
+	void DrawTeamEvent(const Ember::Team& team, const Ember::TeamEvent& event, bool& toggled);
+	void DrawWorker(const Ember::Team& team, const Ember::Worker& worker, float height);
+	void OpenTeamMember(const Ember::Team& team, const Ember::Worker& worker);
+	bool SendDraft();
 
 	static void SetInitialLayout();
 };

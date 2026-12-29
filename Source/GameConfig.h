@@ -4,11 +4,61 @@
 #include <vector>
 #include <filesystem>
 #include "Nlohmann/json.hpp"
+#include "RenderProfile.h"
+#include "PostSettings.h"
+#include "Pipelines/Polyx/PolyxSettings.h"
+#include "Pipelines/RayTracing/RayQuality.h"
+
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, dynamicResolution, minRenderScale,
+	frameBudget, temporalUpscaling, shadowResolution, shadowDistance,
+	antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples,
+	gtao, contactShadows, softShadows, screenReflections, cacheShadows)
+
+struct GraphicsProfile
+{
+	std::string id;
+	std::string name = "Default";
+	GraphicsPipeline pipeline = GraphicsPipeline::Rasterized;
+	bool startup = true;
+	bool includeInBuild = false;
+	std::string postProcessing;
+	StandardQuality quality;
+	PolyxQuality polyx;
+	RayQuality rays;
+	int giBudget = 5, volumeSteps = 16;
+};
+
+struct GraphicsSettings
+{
+	GraphicsSettings(GraphicsPipeline initial = GraphicsPipeline::Rasterized);
+	GraphicsPipeline pipeline;
+	std::vector<GraphicsProfile> profiles;
+
+	const GraphicsProfile& Active() const;
+	GraphicsProfile& Active();
+	void SetPipeline(GraphicsPipeline next);
+	bool Select(const std::string& id);
+	void SetDefault(const std::string& id);
+	void Create(const std::string& name, bool duplicate);
+	void Remove(const std::string& id);
+	void Validate(bool packaged = false) const;
+	void PrepareBuild();
+
+private:
+	// A temporary preview or player selection must never replace the project default.
+	size_t selected = 0;
+};
+
+void from_json(const nlohmann::json& value, GraphicsSettings& settings);
+void from_json(const nlohmann::ordered_json& value, GraphicsSettings& settings);
+void to_json(nlohmann::json& value, const GraphicsSettings& settings);
+void to_json(nlohmann::ordered_json& value, const GraphicsSettings& settings);
 
 struct GameConfig
 {
 	std::string product = "My Game", company, version = "1.0.0";
 	int width = 1280, height = 720;
+	GraphicsSettings graphics;
 	nlohmann::ordered_json audio = nlohmann::ordered_json::object();
 	std::string gameId;
 	std::string uiBackend = "GPU", uiTheme;
@@ -26,7 +76,7 @@ struct GameConfig
 	void ValidatePhysics() const;
 	static bool ValidProductName(const std::string& product);
 	void Validate() const;
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, uiBackend, uiTheme, uiScale,
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(GameConfig, product, company, version, width, height, graphics, uiBackend, uiTheme, uiScale,
 												reducedMotion, mode, vsync, development, compressed, scenes, layers, gravity,
 												ignoredCollisions, audio, gameId)
 };

@@ -9,6 +9,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamCore", "Source\Li
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamPlayer", "Source\LightsteamPlayer.vcxproj", "{08A4673C-1D2C-4C7B-80F3-786103231CDE}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamPlayer.RayTracing", "Source\LightsteamPlayer.RayTracing.vcxproj", "{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamPlayer.Polyx", "Source\LightsteamPlayer.Polyx.vcxproj", "{DEE39516-FF55-44CA-87D0-4A003216FAC5}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "LightsteamJolt", "Source\LightsteamJolt.vcxproj", "{B1F0C5C2-6A0E-4D0B-9F35-2F6D1C0A7E41}"
 EndProject
 Global
@@ -25,6 +29,14 @@ Global
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Debug|x64.Build.0 = Debug|x64
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Release|x64.ActiveCfg = Release|x64
 		{08A4673C-1D2C-4C7B-80F3-786103231CDE}.Release|x64.Build.0 = Release|x64
+		{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}.Debug|x64.ActiveCfg = Debug|x64
+		{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}.Debug|x64.Build.0 = Debug|x64
+		{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}.Release|x64.ActiveCfg = Release|x64
+		{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}.Release|x64.Build.0 = Release|x64
+		{DEE39516-FF55-44CA-87D0-4A003216FAC5}.Debug|x64.ActiveCfg = Debug|x64
+		{DEE39516-FF55-44CA-87D0-4A003216FAC5}.Debug|x64.Build.0 = Debug|x64
+		{DEE39516-FF55-44CA-87D0-4A003216FAC5}.Release|x64.ActiveCfg = Release|x64
+		{DEE39516-FF55-44CA-87D0-4A003216FAC5}.Release|x64.Build.0 = Release|x64
 		{43476BEB-0778-4875-B280-54C63D547180}.Debug|x64.ActiveCfg = Debug|x64
 		{43476BEB-0778-4875-B280-54C63D547180}.Debug|x64.Build.0 = Debug|x64
 		{43476BEB-0778-4875-B280-54C63D547180}.Release|x64.ActiveCfg = Release|x64

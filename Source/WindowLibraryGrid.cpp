@@ -11,6 +11,7 @@
 #include "ProjectFolder.h"
 #include "ProjectCatalog.h"
 #include "ProjectManager.h"
+#include "ResourceMaterial.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "ResourceTexture.h"
@@ -18,10 +19,51 @@
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include <algorithm>
 #include <cmath>
+#include <utility>
+
+namespace
+{
+	struct AssetType
+	{
+		const char* name;
+		RESOURCE_TYPE type;
+	};
+
+	constexpr AssetType types[] = {
+		{"All Types", RESOURCE_TYPE::UNKNOWN},
+		{"Materials", RESOURCE_TYPE::MATERIAL},
+		{"Textures", RESOURCE_TYPE::TEXTURE},
+		{"Models", RESOURCE_TYPE::MODEL},
+		{"Meshes", RESOURCE_TYPE::MESH},
+		{"Prefabs", RESOURCE_TYPE::PREFAB},
+		{"Scenes", RESOURCE_TYPE::SCENE},
+		{"Scripts", RESOURCE_TYPE::SCRIPT},
+		{"Shaders", RESOURCE_TYPE::SHADER},
+		{"Audio Clips", RESOURCE_TYPE::AUDIO_CLIP},
+		{"Playlists", RESOURCE_TYPE::AUDIO_PLAYLIST},
+		{"Animation", RESOURCE_TYPE::ANIMATION_DATA},
+		{"Skyboxes", RESOURCE_TYPE::SKYBOX},
+		{"Render Textures", RESOURCE_TYPE::RENDER_TEXTURE},
+		{"Post-Processing Profiles", RESOURCE_TYPE::RENDER_PROFILE},
+		{"Lighting", RESOURCE_TYPE::LIGHTING},
+		{"Fonts", RESOURCE_TYPE::UI_FONT},
+		{"UI Styles", RESOURCE_TYPE::UI_STYLE},
+		{"UI Themes", RESOURCE_TYPE::UI_THEME},
+		{"UI Animations", RESOURCE_TYPE::UI_ANIMATION},
+		{"Sprite Atlases", RESOURCE_TYPE::UI_ATLAS},
+		{"Markdown", RESOURCE_TYPE::MARKDOWN},
+		{"Text", RESOURCE_TYPE::PLAIN_TEXT},
+		{"JSON", RESOURCE_TYPE::JSON_DOCUMENT},
+		{"Other", RESOURCE_TYPE::UNKNOWN}
+	};
+}
 
 void WindowLibrary::DrawOptions()
 {
+	if (allAssets) ImGui::TextDisabled("All Assets uses list view.");
+	ImGui::BeginDisabled(allAssets);
 	view.DrawZoom();
+	ImGui::EndDisabled();
 }
 
 void WindowLibrary::DrawTreeView(float width)
@@ -39,12 +81,7 @@ void WindowLibrary::DrawTreeView(float width)
 		}
 		revealCurrent = false;
 		RightClickMenu({FileType::Background, *currentFolder});
-		if (ImGui::IsWindowFocused())
-		{
-			std::vector<std::string> targets;
-			if (currentFolder->parent) targets.push_back(currentFolder->path);
-			Shortcuts(targets);
-		}
+		if (ImGui::IsWindowFocused()) Shortcuts(true);
 		if (!dragged.empty()) ScrollAtEdges();
 	}
 	ImGui::EndChild();
@@ -112,7 +149,20 @@ void WindowLibrary::DrawBoxGrid()
 		if (ImGui::BeginChild("Library##BoxView"))
 		{
 			scrollToTop = false;
+			gridScroll = ImGui::GetScrollY();
 			DrawAssetGrid();
+			if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+				CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_A))
+			{
+				ImGui::FocusWindow(ImGui::GetCurrentWindow());
+				ClearSelection();
+				for (const auto& entry : grid)
+				{
+					if (entry.mesh) continue;
+					if (anchor.empty()) anchor = entry.Path();
+					selected.insert(entry.Path());
+				}
+			}
 			if (!currentFolder->ReadOnly() && !ScriptUI::Scene().Playing() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect, ImGui::GetID("##SavePrefab")))
 			{
 				if (importVault && ImGui::AcceptDragDropPayload("VaultAssets")) importVault(currentFolder->path);
@@ -130,14 +180,33 @@ void WindowLibrary::DrawBoxGrid()
 		ImGui::EndChild();
 		if (!selecting && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows))
 		{
-			Shortcuts({selected.begin(), selected.end()});
+			Shortcuts(false);
 		}
 	}
 	ImGui::EndChild();
 }
 
+void WindowLibrary::ResetResults()
+{
+	ClearSelection();
+	revealTile.clear();
+	restoreScroll = -1;
+	gridDirty = true;
+	scrollToTop = true;
+}
+
 void WindowLibrary::DrawToolbar()
 {
+	const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+	if (!previousSearch.folder.empty())
+	{
+		if (ImGui::Button("Back") || (focused && CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Alt | ImGuiKey_LeftArrow)))
+		{
+			RestoreSearch();
+		}
+		ImGui::SetItemTooltip("Return to All Assets (Alt+Left)");
+		ImGui::SameLine();
+	}
 	ImGui::BeginDisabled(!currentFolder->parent);
 	if (ImGui::ArrowButton("##up", ImGuiDir_Left)) nextFolder = currentFolder->parent;
 	ImGui::SetItemTooltip("Parent folder");
@@ -146,19 +215,26 @@ void WindowLibrary::DrawToolbar()
 	ImGui::SameLine();
 
 	const float size = ImGui::GetFrameHeight();
-	ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x, size * 3, 580.f));
-	const auto hint = "Search " + currentFolder->name;
+	const float gap = ImGui::GetStyle().ItemSpacing.x;
+	const float available = ImGui::GetContentRegionAvail().x;
+	const float combo = ImGui::CalcTextSize("Render Textures").x + size + 2 * ImGui::GetStyle().FramePadding.x;
+	const bool wrap = available < size * 6 + 2 * (combo + gap);
+	ImGui::SetNextItemWidth(std::clamp(wrap ? available : available - 2 * (combo + gap), size * 2, 580.f));
+	const auto hint = allAssets ? "Search all assets" : "Search " + currentFolder->name;
 	// Clip only the drawing. The icon remains part of the clickable input,
 	// and long queries scroll behind it without tinting the frame twice.
 	auto* draw = ImGui::GetWindowDrawList();
 	const auto pos = ImGui::GetCursorScreenPos();
 	draw->PushClipRect({pos.x + size, draw->GetClipRectMin().y}, draw->GetClipRectMax(), true);
 	ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, size + 2);
+	if (focusSearch || (focused && CanUseShortcuts() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F)))
+	{
+		ImGui::SetKeyboardFocusHere();
+		focusSearch = false;
+	}
 	if (ImGui::InputTextWithHint("##search", hint.c_str(), &search))
 	{
-		ClearSelection();
-		gridDirty = true;
-		scrollToTop = true;
+		ResetResults();
 	}
 	ImGui::PopStyleVar();
 	draw->PopClipRect();
@@ -170,43 +246,99 @@ void WindowLibrary::DrawToolbar()
 	draw->AddCircle(center, size * .21f, color, 0, 1.6f);
 	draw->AddLine(center + ImVec2(size * .15f, size * .15f), pos + ImVec2(size * .82f, size * .8f), color, 1.8f);
 	draw->PopClipRect();
+
+	if (!wrap) ImGui::SameLine();
+	const float width = std::min(combo, (ImGui::GetContentRegionAvail().x - gap) * .5f);
+	ImGui::SetNextItemWidth(width);
+	int scope = allAssets ? 1 : 0;
+	if (ImGui::Combo("##Scope", &scope, "This Folder\0All Assets\0"))
+	{
+		allAssets = scope == 1;
+		previousSearch = {};
+		ResetResults();
+	}
+	ImGui::SetItemTooltip("Search this folder or all readable Library roots");
+	ImGui::SameLine();
+	ImGui::SetNextItemWidth(width);
+	if (ImGui::BeginCombo("##Type", types[typeFilter].name))
+	{
+		for (int i = 0; i < IM_ARRAYSIZE(types); ++i)
+		{
+			if (ImGui::Selectable(types[i].name, i == typeFilter))
+			{
+				typeFilter = i;
+				ResetResults();
+			}
+		}
+		ImGui::EndCombo();
+	}
 }
 
 std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 {
-	auto folders = currentFolder->children;
-	auto files = currentFolder->projectItem;
-	const auto byName = [](const auto* a, const auto* b)
-	{
-		return _stricmp(a->name.c_str(), b->name.c_str()) < 0;
-	};
-	std::ranges::sort(folders, byName);
-	std::ranges::sort(files, byName);
-
 	const auto matches = [&](const std::string& name)
 	{
 		return search.empty() || ImStristr(name.c_str(), nullptr, search.c_str(), nullptr) != nullptr;
 	};
 	std::vector<Entry> entries;
-	entries.reserve(folders.size() + files.size());
-	for (auto* folder : folders)
+	if (!allAssets && !typeFilter)
 	{
-		if (folder->CanUserRead() && matches(folder->name))
+		auto folders = currentFolder->children;
+		std::ranges::sort(folders, [](auto* a, auto* b) { return _stricmp(a->name.c_str(), b->name.c_str()) < 0; });
+		for (auto* folder : folders)
 		{
-			entries.push_back({FileType::Folder, *folder});
+			if (folder->CanUserRead() && matches(folder->name)) entries.push_back({FileType::Folder, *folder});
 		}
 	}
 
-	for (auto* file : files)
+	struct Result
 	{
-		if (!matches(file->name)) continue;
-		entries.push_back({GetFileType(*file), *currentFolder, file});
+		ProjectFolder* folder;
+		ProjectItem* file;
+	};
+	std::vector<Result> files;
+	auto collect = [&](auto& self, ProjectFolder& folder) -> void
+	{
+		if (!folder.CanUserRead()) return;
+		// The folder tree loads lazily. Scan an unopened branch once, never on each keystroke.
+		if (allAssets && !folder.scanned)
+		{
+			ProjectManager::FolderSystemUpdate(&folder);
+			resInstance->requestFullFolderFileCheck = true;
+		}
+		for (auto* file : folder.projectItem)
+		{
+			if (!matches(allAssets ? file->path : file->name)) continue;
+			if (typeFilter && ModuleResources::GetResourceType(file->extension) != types[typeFilter].type) continue;
+			files.push_back({&folder, file});
+		}
+		if (allAssets)
+		{
+			for (auto* child : folder.children) self(self, *child);
+		}
+	};
+	if (allAssets)
+	{
+		for (const auto& root : fsInstance->Roots()) collect(collect, *root);
+	}
+	else collect(collect, *currentFolder);
+
+	std::ranges::sort(files, [](const Result& a, const Result& b)
+	{
+		const int order = _stricmp(a.file->name.c_str(), b.file->name.c_str());
+		if (order != 0) return order < 0;
+		return _stricmp(a.file->path.c_str(), b.file->path.c_str()) < 0;
+	});
+	entries.reserve(entries.size() + files.size());
+	for (const auto& [folder, file] : files)
+	{
+		entries.push_back({GetFileType(*file), *folder, file});
 		if (!file->active) continue;
 		if (auto* model = dynamic_cast<ResourceModel*>(FindResource(*file)))
 		{
 			for (auto* mesh : model->meshes)
 			{
-				if (mesh) entries.push_back({FileType::Mesh, *currentFolder, file, mesh});
+				if (mesh) entries.push_back({FileType::Mesh, *folder, file, mesh});
 			}
 		}
 	}
@@ -216,22 +348,35 @@ std::vector<WindowLibrary::Entry> WindowLibrary::VisibleEntries() const
 void WindowLibrary::DrawAssetGrid()
 {
 	thumbnails.BeginFrame();
+	auto& layout = allAssets ? resultsView : view;
+	if (allAssets) layout.SetZoom(0);
 	const size_t size = currentFolder->children.size() + currentFolder->projectItem.size();
-	if (gridDirty || folderSize != size)
+	if (gridDirty || folderSize != size || (allAssets && resourceVersion != Resource::Changes()))
 	{
 		grid = VisibleEntries();
-		view.columns = 0;
+		if ((allAssets || typeFilter) && !selected.empty())
+		{
+			std::set<std::string> visible;
+			for (const auto& entry : grid)
+			{
+				if (!entry.mesh && selected.contains(entry.Path())) visible.insert(entry.Path());
+			}
+			selected = std::move(visible);
+			if (!selected.contains(anchor)) anchor.clear();
+		}
+		layout.columns = 0;
 		gridDirty = false;
 		folderSize = size;
+		resourceVersion = Resource::Changes();
 	}
 	if (grid.empty())
 	{
 		box = {};
-		if (!search.empty()) ImGui::TextDisabled("No matching assets");
+		if (allAssets || typeFilter || !search.empty()) ImGui::TextDisabled("No matching assets");
 		return;
 	}
 
-	view.Layout([&]()
+	layout.Layout([&]()
 	{
 		if (selected.empty()) return -1;
 		const auto focus = std::ranges::find_if(grid, [&](const Entry& entry)
@@ -240,14 +385,26 @@ void WindowLibrary::DrawAssetGrid()
 		});
 		return focus == grid.end() ? -1 : static_cast<int>(focus - grid.begin());
 	});
-	const int columns = view.columns;
+	const int columns = layout.columns;
 	const int count = static_cast<int>(grid.size());
+	if (restoreScroll >= 0) ImGui::SetScrollY(std::exchange(restoreScroll, -1.f));
+	if (!revealTile.empty())
+	{
+		const auto item = std::ranges::find(grid, revealTile, &Entry::Path);
+		if (item != grid.end())
+		{
+			const auto row = (item - grid.begin()) / columns;
+			const float offset = (ImGui::GetWindowHeight() - layout.tile.y) * .5f;
+			ImGui::SetScrollY(std::max(0.f, float(row) * layout.rowHeight - offset));
+		}
+		revealTile.clear();
+	}
 	const ImVec2 origin = ImGui::GetCursorScreenPos();
 
 	// Expanded meshes occupy ordinary cells. Clip complete, fixed-height rows.
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, view.spacing);
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, layout.spacing);
 	ImGuiListClipper clipper;
-	clipper.Begin((count + columns - 1) / columns, view.rowHeight);
+	clipper.Begin((count + columns - 1) / columns, layout.rowHeight);
 	if (!dragged.empty())
 	{
 		// Keep drawing the dragged tile after it scrolls away, because it also draws the drag label.
@@ -261,12 +418,12 @@ void WindowLibrary::DrawAssetGrid()
 			for (int col = 0; col < columns && row * columns + col < count; ++col)
 			{
 				if (col) ImGui::SameLine();
-				DrawTile(row * columns + col, view.tile, view.preview);
+				DrawTile(row * columns + col, layout.tile, layout.preview);
 			}
 		}
 	}
 	ImGui::PopStyleVar();
-	UpdateBoxSelect(origin, view.tile, view.spacing, columns);
+	UpdateBoxSelect(origin, layout.tile, layout.spacing, columns);
 	if (!dragged.empty()) ScrollAtEdges();
 }
 
@@ -279,11 +436,14 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	ImGui::PushID(path.c_str());
 	if (entry.mesh) ImGui::PushID(entry.mesh);
 	const ImVec2 pos = ImGui::GetCursorScreenPos();
+	const float button = ImGui::CalcTextSize("Folder").x + ImGui::GetStyle().FramePadding.x * 2;
+	const bool showFolder = allAssets && !entry.mesh && size.x > button + 100;
+	if (showFolder) size.x -= button + ImGui::GetStyle().ItemSpacing.x;
 	const bool clicked = ImGui::InvisibleButton("##tile", size);
 	const bool hovered = ImGui::IsItemHovered();
 	const bool toggle = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
 	// A list row is wider than its content. The space after the name starts a box selection.
-	const bool blank = view.zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
+	const bool blank = !allAssets && view.zoom == 0 && ImGui::GetMousePos().x > pos.x + previewSize + 8 + ImGui::CalcTextSize(label.c_str()).x;
 	if (hovered && blank && ImGui::IsMouseClicked(0)) box.pressed = true;
 	if (entry.mesh && clicked)
 	{
@@ -320,13 +480,32 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 	}
 	ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (IsCut(path) ? 0.4f : 1.f));
 	DrawPreview(entry, pos + ImVec2(2, 2), previewSize);
-	view.DrawLabel(label, pos);
+	if (allAssets)
+	{
+		const float split = std::max(previewSize + 40, size.x * .45f);
+		resultsView.DrawLabel(label, pos, resultsView.tile.x - split);
+		if (size.x > split + 16)
+		{
+			const ImVec2 start = pos + ImVec2(split + 8, (size.y - ImGui::GetFontSize()) * .5f);
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, pos + size, pos.x + size.x,
+				entry.folder.path.c_str(), nullptr, nullptr);
+			ImGui::PopStyleColor();
+		}
+	}
+	else view.DrawLabel(label, pos);
 	ImGui::PopStyleVar();
-	ImGui::SetItemTooltip("%s", label.c_str());
+	ImGui::SetItemTooltip("%s", allAssets ? path.c_str() : label.c_str());
 	if (entry.options.canDrag && !box.pressed) DragSource(entry);
 	if (entry.type == FileType::Folder) DropTarget(entry.folder);
 	if (entry.mesh) ImGui::PopID();
 	else RightClickMenu(entry);
+	if (showFolder)
+	{
+		ImGui::SameLine();
+		if (ImGui::Button("Folder", {button, size.y})) pendingReveal = path;
+		ImGui::SetItemTooltip("Open containing folder\n%s", entry.folder.path.c_str());
+	}
 	ImGui::PopID();
 }
 
@@ -402,6 +581,16 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	}
 	if (entry.type == FileType::Scene)
 	{
+		const auto preview = thumbnails.scenes.Project(entry.Path());
+		if (preview.handle)
+		{
+			const float scale = previewSize / (std::max)(preview.width, preview.height);
+			const ImVec2 size{preview.width * scale, preview.height * scale};
+			const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
+			draw.AddImageRounded(Graphics::UiTexture(preview.handle), start, start + size,
+				{0, 1}, {1, 0}, IM_COL32_WHITE, 3 * unit);
+			return;
+		}
 		draw.AddRect(point(4, 9), point(56, 51), color, 5 * unit, stroke);
 		draw.AddCircleFilled(point(41, 22), 6 * unit, color);
 		draw.AddTriangleFilled(point(8, 46), point(23, 24), point(38, 46), color);
@@ -410,23 +599,31 @@ void WindowLibrary::DrawPreview(const Entry& entry, ImVec2 pos, float previewSiz
 	}
 
 	if (entry.item && FontPreview::Supports(entry.Path()) &&
-		thumbnails.fonts.Tile(Projects::FromUtf8(entry.Path()), pos, previewSize, view.zoom == 0)) return;
+		thumbnails.fonts.Tile(Projects::FromUtf8(entry.Path()), pos, previewSize, allAssets || view.zoom == 0)) return;
 
-	if (entry.type == FileType::Texture)
+	LibraryThumbnails::Preview image;
+	if (entry.type == FileType::Material && !allAssets && view.zoom > 0)
+	{
+		if (auto* material = dynamic_cast<ResourceMaterial*>(FindResource(*entry.item)))
+		{
+			image = thumbnails.Get(*material, previewSize);
+		}
+	}
+	else if (entry.type == FileType::Texture)
 	{
 		if (auto* texture = dynamic_cast<ResourceTexture*>(FindResource(*entry.item)))
 		{
-			auto image = thumbnails.Get(*texture, previewSize);
-			if (image.handle)
-			{
-				const float scale = previewSize / std::max(image.width, image.height);
-				const ImVec2 size{image.width * scale, image.height * scale};
-				const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
-				draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
-					{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, ImGui::GetColorU32(IM_COL32_WHITE), 3);
-				return;
-			}
+			image = thumbnails.Get(*texture, previewSize);
 		}
+	}
+	if (image.handle)
+	{
+		const float scale = previewSize / std::max(image.width, image.height);
+		const ImVec2 size{image.width * scale, image.height * scale};
+		const ImVec2 start = pos + (ImVec2(previewSize, previewSize) - size) * .5f;
+		draw.AddImageRounded(Graphics::UiTexture(image.handle), start, start + size,
+			{0, image.flipY ? 1.f : 0.f}, {1, image.flipY ? 0.f : 1.f}, ImGui::GetColorU32(IM_COL32_WHITE), 3);
+		return;
 	}
 
 	const auto icon = ImGui::GetLabelIcon(entry.options.icon);
@@ -438,12 +635,12 @@ void WindowLibrary::SelectionChanged()
 {
 	++inspectionRevision;
 	inspectedMesh.clear();
-	inspectedFolder.clear();
 }
 
-void WindowLibrary::ClearSelection()
+void WindowLibrary::ClearSelection(bool inspect)
 {
-	SelectionChanged();
+	if (inspect) SelectionChanged();
+	else inspectedMesh.clear();
 	selected.clear();
 	anchor.clear();
 }
@@ -589,6 +786,13 @@ void WindowLibrary::DragSource(const Entry& entry)
 		{
 			for (const auto& source : selected)
 			{
+				if (allAssets) parent = LibraryFiles::FindFolder(source.substr(0, source.find_last_of('/')));
+				if (!parent)
+				{
+					dragged.clear();
+					ImGui::EndDragDropSource();
+					return;
+				}
 				dragged.push_back({parent, source, nullptr, ProjectManager::GetFilename(source, true)});
 			}
 		}
@@ -625,10 +829,14 @@ void WindowLibrary::DragSource(const Entry& entry)
 std::string WindowLibrary::DropProblem(const ProjectFolder& folder) const
 {
 	if (ScriptUI::Scene().Playing()) return "Stop Play to move assets";
-	if (folder.ReadOnly() || dragged.front().parent->ReadOnly()) return "Packages are read-only";
-	if (dragged.front().parent == &folder) return "Already in " + folder.name;
+	if (folder.ReadOnly()) return "This folder is read-only";
+	const auto less = [](const std::string& a, const std::string& b) { return _stricmp(a.c_str(), b.c_str()) < 0; };
+	std::set<std::string, decltype(less)> names;
 	for (const auto& move : dragged)
 	{
+		if (move.parent->ReadOnly()) return "The selection includes read-only assets";
+		if (move.parent == &folder) return "Already in " + folder.name + ": " + move.name;
+		if (!names.insert(move.name).second) return "Multiple files named " + move.name;
 		if (LibraryFiles::Contains(move.source, folder.path)) return "Cannot move " + move.name + " into itself";
 		if (ProjectManager::Exists(folder.path + "/" + move.name)) return folder.name + " already contains " + move.name;
 	}
@@ -655,7 +863,7 @@ void WindowLibrary::DropTarget(ProjectFolder& folder)
 		const auto problem = DropProblem(folder);
 		nextDropHint = problem.empty() ? "Move to " + folder.name : problem;
 		const auto flags = problem.empty() ? ImGuiDragDropFlags_None : ImGuiDragDropFlags_AcceptNoDrawDefaultRect;
-		if (editable && !dragged.front().parent->ReadOnly())
+		if (problem.empty())
 		{
 			for (auto type : {"LibraryPaths", "ContentBrowserItem", "ScriptPath"})
 			{

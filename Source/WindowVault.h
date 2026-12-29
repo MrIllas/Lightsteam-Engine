@@ -18,8 +18,6 @@ class ModuleAudio;
 class WindowVault final : public Window
 {
 	friend struct EmberEditor;
-	friend void AssetVault::Test(const std::filesystem::path&);
-	friend void VaultEditorTest(Application&, int);
 	using Paths = AssetVault::Paths;
 	using Asset = AssetVault::Asset;
 	using Json = Ember::Json;
@@ -45,6 +43,7 @@ public:
 	Json Execute(const Ember::Step& step);
 	void Inspect(Ember::Request& request, const Ember::Profile& profile, const std::string& file, const std::string& version);
 	Path directory;
+	class ScenePreviews* scenePreviews = nullptr;
 
 private:
 	void ReleasePreviews();
@@ -72,6 +71,8 @@ private:
 	void Choose(bool folders, bool destination = false);
 	void Manage();
 	void StartImport(const Paths& files, const std::string& target, const std::string& base = {}, const std::string& filename = {});
+	void StartSettingsImport(const std::string& source);
+	void RestoreSettings();
 	void ImportDialog();
 	void PlanImport();
 	using NameIndex = std::map<std::string, Paths>;
@@ -133,6 +134,9 @@ private:
 	{
 		std::string source, relative, destination, observed, existing;
 		Paths dependencies, ids;
+		Ember::Json settings;
+		std::string sidecarVersion;
+		bool differentSettings = false;
 		bool dependency = false, include = true, conflict = false, identical = false;
 		int choice = 0;
 	};
@@ -148,6 +152,7 @@ private:
 		std::vector<Association> licenses;
 		size_t unsupported = 0;
 		bool toVault = false;
+		bool settingsOnly = false;
 		bool applyAll = false;
 	} transfer;
 

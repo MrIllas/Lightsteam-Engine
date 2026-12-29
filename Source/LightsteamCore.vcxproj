@@ -47,6 +47,7 @@
     <ClInclude Include="UIRenderer.h" />
     <ClCompile Include="UIRenderer.cpp" />
     <ClInclude Include="GameConfig.h" />
+    <ClInclude Include="RenderProfile.h" />
     <ClInclude Include="ComponentScript.h" />
     <ClInclude Include="ScriptRuntime.h" />
     <ClCompile Include="ManagedHost.cpp" />
@@ -105,7 +106,6 @@
     <ClCompile Include="ImGuiVulkanUtilities.cpp" />
     <ClInclude Include="Presentation.h" />
     <ClInclude Include="Graphics.h" />
-    <ClInclude Include="GraphicsTest.h" />
     <ClInclude Include="RenderTrace.h" />
     <ClInclude Include="RenderTarget.h" />
     <ClInclude Include="External\ImGui\imgui_impl_vulkan.h" />
@@ -115,12 +115,68 @@
     <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Application.cpp" />
     <ClCompile Include="Camera.cpp" />
+    <ClCompile Include="CameraMapping.cpp" />
+    <ClCompile Include="LightClusters.cpp" />
+    <ClCompile Include="PipelineCache.cpp" />
+    <ClInclude Include="PipelineCache.h" />
+    <ClCompile Include="ShadowAtlas.cpp" />
+    <ClCompile Include="DynamicIrradiance.cpp" />
+    <ClCompile Include="Pipelines\RayTracing\RayLighting.cpp" />
+    <ClCompile Include="LiveReflections.cpp" />
+    <ClInclude Include="ShadowAtlas.h" />
+    <ClInclude Include="DynamicIrradiance.h" />
+    <ClInclude Include="Pipelines\RayTracing\RayLighting.h" />
+    <ClInclude Include="LiveReflections.h" />
+    <ClInclude Include="PostSettings.h" />
+    <ClInclude Include="GraphicsLimits.h" />
+    <ClInclude Include="GraphicsDepth.h" />
+    <ClInclude Include="GraphicsTexture.h" />
+    <ClInclude Include="Radiance.h" />
+    <ClInclude Include="GraphicsPick.h" />
+    <ClInclude Include="VisualPick.h" />
+    <ClCompile Include="VisualPick.cpp" />
+    <ClCompile Include="ForwardPass.cpp" />
+    <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp" />
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.h" />
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.inl" />
+    <ClCompile Include="Pipelines\Rasterized\RasterizedPipeline.cpp" />
+    <ClInclude Include="Pipelines\Rasterized\RasterizedPipeline.h" />
+    <ClInclude Include="Pipelines\RayTracing\RayTracingPipeline.h" />
+    <ClCompile Include="Pipelines\RayTracing\RayTracingPipeline.cpp" />
+    <ClInclude Include="Pipelines\RayTracing\RayQuality.h" />
+    <ClCompile Include="Pipelines\RayTracing\RayQuality.cpp" />
+    <ClCompile Include="RenderPipeline.cpp" />
+    <ClCompile Include="Pipelines\Shared\Forward3D.cpp" />
+    <ClCompile Include="Pipelines\Polyx\PolyxPipeline.cpp" />
+    <ClCompile Include="Pipelines\Polyx\PolyxGrid.cpp" />
+    <ClCompile Include="Pipelines\Polyx\TexelSplatting.cpp" />
+    <ClInclude Include="LightClusters.h" />
+    <ClInclude Include="Pipelines\RayTracing\RayLightingSpirv.h" />
+    <ClInclude Include="Pipelines\RayTracing\GraphicsRays.inl" />
+    <ClInclude Include="LightClustersSpirv.h" />
+    <ClInclude Include="ForwardPass.h" />
+    <ClInclude Include="RenderPipeline.h" />
+    <ClInclude Include="Pipelines\Shared\Forward3D.h" />
+    <ClInclude Include="Pipelines\Polyx\PolyxPipeline.h" />
+    <ClInclude Include="Pipelines\Polyx\PolyxGrid.h" />
+    <ClInclude Include="Pipelines\Polyx\PolyxSettings.h" />
+    <ClInclude Include="Pipelines\Polyx\TexelSplatting.h" />
+    <ClInclude Include="ShaderProblem.h" />
+    <ClInclude Include="AutoExposureSpirv.h" />
+    <ClInclude Include="ExposureHistory.h" />
     <ClCompile Include="CameraSettings.cpp" />
     <ClInclude Include="CameraAsset.h" />
+    <ClInclude Include="ComponentReflectionProbe.h" />
+    <ClInclude Include="SceneLighting.h" />
+    <ClInclude Include="SkyFaces.h" />
     <ClCompile Include="CameraAsset.cpp" />
+    <ClCompile Include="ComponentReflectionProbe.cpp" />
+    <ClCompile Include="SceneLighting.cpp" />
+    <ClCompile Include="SkyFaces.cpp" />
     <ClCompile Include="ComponentCamera.cpp" />
     <ClCompile Include="ComponentLight.cpp" />
     <ClCompile Include="ComponentMeshRenderer.cpp" />
+    <ClCompile Include="BakedLighting.cpp" />
     <ClCompile Include="Component.cpp" />
     <ClCompile Include="ComponentTexture.cpp" />
     <ClCompile Include="ComponentTransform.cpp" />
@@ -150,7 +206,6 @@
     <ClCompile Include="TextureLease.cpp" />
     <ClCompile Include="ShaderValue.cpp" />
     <ClCompile Include="ShaderGlobals.cpp" />
-    <ClCompile Include="Color.cpp" />
     <ClCompile Include="External\ImGui\imgui.cpp" />
     <ClCompile Include="External\ImGui\imgui_draw.cpp" />
     <ClCompile Include="External\ImGui\imgui_impl_sdl3.cpp" />
@@ -202,7 +257,6 @@
     <ClCompile Include="ModuleScene.cpp" />
     <ClCompile Include="NativeWindow\ModuleNativeWindow.cpp" />
     <ClCompile Include="NativeWindow\NativeWindowProperties.cpp" />
-    <ClCompile Include="Mesh.cpp" />
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="CameraRendering.cpp" />
     <ClCompile Include="Resource.cpp" />
@@ -211,17 +265,21 @@
     <ClCompile Include="ResourceModel.cpp" />
     <ClCompile Include="ResourceShader.cpp" />
     <ClCompile Include="ResourceTexture.cpp" />
+    <ClCompile Include="BlockCompression.cpp" />
     <ClCompile Include="Shader.cpp" />
+    <ClCompile Include="RenderingPackage.cpp" />
+    <ClInclude Include="RenderingPackage.h" />
+    <None Include="..\Resources\Packages\Rendering\**\*" />
     <ClCompile Include="ShaderManager.cpp" />
     <ClCompile Include="TextureImporter.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application.h" />
-    <ClInclude Include="BaseShaders.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ComponentCamera.h" />
     <ClInclude Include="ComponentLight.h" />
     <ClInclude Include="ComponentMeshRenderer.h" />
+    <ClInclude Include="BakedLighting.h" />
     <ClInclude Include="Component.h" />
     <ClInclude Include="ComponentTexture.h" />
     <ClInclude Include="ComponentTransform.h" />
@@ -292,11 +350,12 @@
     <ClInclude Include="ProjectManager.h" />
     <ClInclude Include="LSUUID.h" />
     <ClInclude Include="Material.h" />
+    <ClInclude Include="PassMaterials.h" />
     <ClInclude Include="TextureLease.h" />
+    <ClInclude Include="TextureSampling.h" />
     <ClInclude Include="ShaderValue.h" />
     <ClInclude Include="ShaderGlobals.h" />
     <ClInclude Include="MeshImporter.h" />
-    <ClInclude Include="Color.h" />
     <ClInclude Include="External\ImGui\imconfig.h" />
     <ClInclude Include="External\ImGui\imgui.h" />
     <ClInclude Include="External\ImGui\imgui_impl_sdl3.h" />
@@ -381,7 +440,6 @@
     <ClInclude Include="NativeWindow\ModuleNativeWindow.h" />
     <ClInclude Include="NativeWindow\NativeWindowProperties.h" />
     <ClInclude Include="Point.h" />
-    <ClInclude Include="Mesh.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Resource.h" />
     <ClInclude Include="ResourceMaterial.h" />
@@ -389,6 +447,7 @@
     <ClInclude Include="ResourceModel.h" />
     <ClInclude Include="ResourceShader.h" />
     <ClInclude Include="ResourceTexture.h" />
+    <ClInclude Include="BlockCompression.h" />
     <ClInclude Include="Loggs.h" />
     <ClInclude Include="Shader.h" />
     <ClInclude Include="ShaderManager.h" />
@@ -407,11 +466,13 @@
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>
   <ItemGroup>
+    <ClCompile Include="Tools\MathGeoLibUtilities.cpp" />
     <ClCompile Include="Tools\MiniaudioUtilities.cpp" />
     <ClInclude Include="AudioTypes.h" />
     <ClCompile Include="AudioTypes.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Tools\MathGeoLibUtilities.h" />
     <ClInclude Include="Tools\MiniaudioUtilities.h" />
     <ClCompile Include="AudioBackend.cpp" />
     <ClCompile Include="AudioEffects.cpp" />
@@ -429,4 +490,5 @@
   <ItemGroup>
     <ClCompile Include="AudioCommands.cpp" />
   </ItemGroup>
+  <Import Project="LightsteamRuntime.targets" />
 </Project>

@@ -83,6 +83,7 @@ const char* ComponentTypeToString(CO_TYPE type)
 		case SCRIPT: return "Script";
 		case COLLIDERS: return "Colliders";
 		case LIGHT: return "Light";
+		case REFLECTION_PROBE: return "Reflection Probe";
 		case RIGIDBODY: return "Rigidbody";
 		case CHARACTER_CONTROLLER: return "Character Controller";
 		case JOINTS: return "Joints";

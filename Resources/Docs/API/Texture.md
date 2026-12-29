@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Resource](Resource.md)
 
-A texture used by shader samplers. A [RenderTexture](RenderTexture.md) can supply a live camera image. Gizmo icons require imported textures. Assign an asset in the Inspector or find it by resource ID. Include dynamically chosen textures in exports.
+A texture used by shader samplers. A [RenderTexture](RenderTexture.md) can supply a live camera image or a shader-generated texture. See [texture import settings](../Assets/Import.md#textures) for color space, filtering, mipmaps and environment lighting. Gizmo icons require imported textures. Assign an asset in the Inspector or find it by resource ID. Include dynamically chosen textures in exports.
 
 ## Example
 

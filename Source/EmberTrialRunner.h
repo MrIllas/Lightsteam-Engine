@@ -15,6 +15,9 @@ namespace Ember
 		Profile profile; // Model, account and practice effort selected at Start.
 		Approvals approvals;
 		bool trustInstructions = false;
+		std::string workerSession;
+		int workerLimit = 3;
+		Json workerSettings = Json::object();
 	};
 
 	class TrialRunner

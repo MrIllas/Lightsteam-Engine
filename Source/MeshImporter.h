@@ -9,16 +9,15 @@ struct aiMesh;
 struct aiMaterial;
 struct aiNode;
 struct aiScene;
-class Mesh;
 class GameObject;
+class ComponentMeshRenderer;
 class ResourceModel;
-class MeshRenderer;
 class ProjectFolder;
 class ResourceMesh;
 
 
 struct Meshe;
-namespace Animation { struct Model; }
+namespace Animation { struct Model; struct Skin; }
 
 class MeshImporter
 {
@@ -29,24 +28,27 @@ public:
 public:
 	static void ImportMeshFromProject(ResourceMesh* resource);
 	static void ImportToProject(ResourceModel* resource);
+	static size_t ReimportMaterials(ResourceModel& resource);
 	static GameObject* ImportFromProject(ResourceModel* resource);
 
-	static GameObject* ImportMesh(std::string filePath, GameObject* parent = nullptr, bool dragAndDrop = false);
-
 	static Meshe DecodeMesh(std::string_view bytes);
+	static std::string EncodeMesh(const Meshe& mesh);
 	static void Validate(const Meshe& mesh);
-	static Meshe LoadMesh(std::string filePath);
+	static Meshe LoadMesh(const std::string& filePath);
 
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 
 private:
-	friend void TestModelInputs(const std::string&);
-	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count);
+	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr,
+		const aiScene* scene = nullptr);
 
-	static Meshe GenerateMesh(aiMesh* mesh);
+	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr, const aiScene* scene = nullptr);
+	static void ImportModel(ResourceModel* resource);
 	static void SaveAnimated(Animation::Model& model, ResourceModel* resource);
-	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, std::vector<std::string> matUuid, GameObject* parent = nullptr, ResourceModel* resource = nullptr);
-	static void SaveMesh(Meshe mesh, std::string filePath);
+	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid,
+		GameObject* parent, ResourceModel& resource, size_t& nextMesh);
+	static void BindMesh(ResourceModel& resource, size_t index, Meshe mesh, ComponentMeshRenderer& renderer);
+	static void SaveMesh(const Meshe& mesh, const std::string& filePath);
 
 	static void IterateForFolders(ProjectFolder* fol, std::vector<ProjectFolder*>& folders);
 };

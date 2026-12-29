@@ -16,8 +16,6 @@
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
-#include "ComponentMeshRenderer.h"
-#include "ComponentTexture.h"
 
 
 #pragma region FileSystemProperties
@@ -227,63 +225,30 @@ UpdateStatus ModuleFileSystem::PostUpdate()
 	return UPDATE_CONTINUE;
 }
 
-void ModuleFileSystem::DragAndDrop(std::string path)
+void ModuleFileSystem::DragAndDrop(const std::string& path)
 {
-	if (onDrop) onDrop();
+	if (!onDrop || !fsProps->currentFolder || fsProps->currentFolder->ReadOnly()) return;
 	if (Ember::VaultPath(path))
 	{
 		LOG(LOG_TYPE::ATTENTION, "Use Import to Library in Ember's Vault.");
 		return;
 	}
-	if (fsProps->currentFolder->ReadOnly()) return;
-	std::string extension = "";
-
-	// Find last dot
-	size_t pos = path.find_last_of(".");
-	// make sure the poisition is valid
-	if (pos != std::string::npos)
-	{
-		extension = path.substr(pos + 1);
-	}
-
-	auto type = ModuleResources::GetResourceType(extension);
+	const auto dot = path.find_last_of('.');
+	if (dot == std::string::npos) return;
+	const auto extension = path.substr(dot + 1);
+	const auto type = ModuleResources::GetResourceType(extension);
+	const bool texture = type == RESOURCE_TYPE::TEXTURE && _stricmp(extension.c_str(), "tga") != 0;
 	if (IsEditorDocument(type) || type == RESOURCE_TYPE::AUDIO_CLIP || type == RESOURCE_TYPE::AUDIO_PLAYLIST ||
-		type == RESOURCE_TYPE::ANIMATION_DATA || type == RESOURCE_TYPE::MODEL)
+		type == RESOURCE_TYPE::ANIMATION_DATA || type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::RENDER_PROFILE ||
+		type == RESOURCE_TYPE::LIGHTING ||
+		type == RESOURCE_TYPE::SCRIPT || type == RESOURCE_TYPE::SHADER || texture)
 	{
-		const auto nativePath = [](const std::string& value)
-		{
-			return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(value.data()), value.size()));
-		};
-		const auto source = nativePath(path);
-		const auto target = nativePath(fsProps->currentFolder->path) / source.filename();
-		std::error_code error;
-		if (std::filesystem::exists(target.wstring() + L".meta", error) || error ||
-			!std::filesystem::copy_file(source, target, error))
-		{
-			LOG(LOG_TYPE::ERRO, "Cannot import asset. Check the file and destination name.");
-			return;
-		}
+		onDrop(path, fsProps->currentFolder->path);
 	}
-	else
+	else if (_stricmp(extension.c_str(), "jpg") == 0)
 	{
-		switch (Str2int(extension.c_str()))
-		{
-			case Str2int("cs"):
-			case Str2int("dds"):
-			case Str2int("png"):
-			case Str2int("shader"):
-			case Str2int("lss"):
-			{
-				ProjectManager::Copy(path, fsProps->currentFolder->path);
-			}
-			break;
-			case Str2int("jpg"):
-				LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
-				break;
-		}
+		LOG(LOG_TYPE::ERRO, "ERROR: JPG format not supported!");
 	}
-	ProjectManager::FolderSystemUpdate(fsProps->currentFolder);
-	resProps->requestFolderFileCheck = true;
 }
 
 #pragma region Save/Load Settings

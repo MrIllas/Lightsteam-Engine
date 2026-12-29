@@ -54,7 +54,7 @@ namespace Ember
 	}
 	bool SourceCode(const std::string& name)
 	{
-		return Matches(name, " .cs .shader .lss ");
+		return Matches(name, " .cs .shader .hlsl .hlsli .lss ");
 	}
 	bool Importable(const std::string& name)
 	{
@@ -253,12 +253,34 @@ namespace Ember
 			const auto prompt = turn.at("user").get<std::string>();
 			if (!prompt.empty()) text += "\n## You\n\n" + prompt + "\n";
 			text += "\n## Ember\n\n" + turn.at("assistant").get<std::string>() + "\n";
+			if (turn.contains("team"))
+			{
+				const auto& team = turn.at("team");
+				text += "\n### Team\n\n" + team.at("board").get<std::string>() + "\n";
+				for (const auto& event : team.at("events"))
+					text += "\n- " + event.at("name").get<std::string>() + "  " + event.at("text").get<std::string>();
+				for (const auto& w : team.at("workers"))
+				{
+					text += "\n\n#### " + w.at("name").get<std::string>() + " - " + w.at("specialty").get<std::string>() +
+						"\n\n" + w.at("assignment").get<std::string>() + "\n\n" + w.at("report").get<std::string>() + "\n";
+					for (const auto& run : w.at("conversation").at("turns"))
+					{
+						text += "\n" + run.value("progress", "") + "\n";
+						for (const auto& step : run.at("steps"))
+						{
+							if (step.at("action") == "search_web") continue;
+							text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
+						}
+					}
+				}
+			}
 			if (!detailed)
 			{
 				auto error = turn.value("error", "");
 				if (!error.empty()) text += "\n" + error + "\n";
 				for (const auto& step : turn.at("steps"))
 				{
+					if (step.at("action") == "search_web") continue;
 					text += "\n" + step.at("action").get<std::string>() + "\n" + step.at("result").get<std::string>() + "\n";
 				}
 				for (const auto* group : {"attached", "generated"})
@@ -271,6 +293,19 @@ namespace Ember
 			}
 			else
 			{
+				if (turn.contains("web"))
+				{
+					for (const auto& record : turn.at("web"))
+					{
+						text += "\n### Web research by " + record.at("author").get<std::string>() + "\n\n" +
+							record.at("query").get<std::string>() + "\n\n" + record.at("findings").get<std::string>() + "\n";
+						for (const auto& source : record.at("sources"))
+						{
+							text += "\n- [" + source.at("title").get<std::string>() + "](" + source.at("url").get<std::string>() + ")";
+						}
+						text += "\n";
+					}
+				}
 				auto details = turn;
 				details.erase("user");
 				details.erase("assistant");

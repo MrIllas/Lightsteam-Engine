@@ -196,7 +196,9 @@ namespace Ember
 			for (const auto& step : steps)
 			{
 				const char* state = step.at("skipped").get<bool>() ? " (skipped)" : step.at("failed").get<bool>() ? " (failed)" : "";
-				text += std::format("### {}. {}{}\n\n", ++number, step.at("action").get<std::string>(), state);
+				std::string actor;
+				if (step.contains("worker")) actor = Clean(step.at("worker").get<std::string>()) + " · ";
+				text += std::format("### {}. {}{}{}\n\n", ++number, actor, step.at("action").get<std::string>(), state);
 				const auto& args = step.at("args");
 				if (!args.empty())
 				{

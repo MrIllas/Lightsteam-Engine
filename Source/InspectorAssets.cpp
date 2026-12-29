@@ -10,119 +10,42 @@
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "LibraryThumbnails.h"
+#include "Radiance.h"
 #include "ResourceShader.h"
+#include "ShaderManager.h"
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
 #include "CameraAsset.h"
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
+#include "MeshImporter.h"
 #include "GameObject.h"
-#include "ComponentMeshRenderer.h"
-#include "SceneFormat.h"
 #include "Prefabs.h"
-#include "Primitives.h"
-#include "Renderer.h"
+#include "AssetPreview.h"
 #include "RenderTarget.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
-#include <numeric>
 #include <fstream>
 
 namespace Inspector
 {
-	// A preview never enters the game scene, camera registry, script host or
-	// physics world. Keep its GPU target separate from Scene and Game.
 	class Preview
 	{
-		std::unique_ptr<GameObject> root;
-		std::map<ComponentMeshRenderer*, std::pair<std::string, uint64_t>> meshes;
-		Camera camera;
 		RenderTarget target;
-		RenderScene scene;
-		float3 center;
-		float radius = 1, yaw = .45f, pitch = .3f, zoom = 1;
-		size_t vertices = 0, faces = 0;
+		AssetPreview::Orbit orbit;
 
 	public:
+		AssetPreview asset;
 		std::string id;
-		uint64_t revision = 0;
-		explicit Preview(Resource& source) : id(source.GetUUID())
+
+		explicit Preview(Resource& source) : asset(source), id(source.GetUUID())
 		{
-			auto* pool = ResourceProperties::Instance();
-			if (source.GetType() == RESOURCE_TYPE::MODEL || source.GetType() == RESOURCE_TYPE::PREFAB)
-			{
-				auto rows = source.GetType() == RESOURCE_TYPE::PREFAB
-								? Prefabs::Resolve(id)
-								: Json::parse(GameFiles::Load(source.GetProjectFile())).at("Model").get<Json>();
-				for (auto& row : rows)
-				{
-					auto& list = row.at("Components").get_ref<Json::array_t&>();
-					std::erase_if(list, [](const Json& c) { return c.at("Type") != TRANSFORM && c.at("Type") != MESH_RENDERER && c.at("Type") != ANIMATOR; });
-				}
-				root = SceneFormat::Instantiate(rows, false);
-			}
-			else
-			{
-				root = std::make_unique<GameObject>("Preview");
-				auto* renderer = static_cast<ComponentMeshRenderer*>(root->CreateComponent(MESH_RENDERER));
-				if (source.GetType() == RESOURCE_TYPE::MATERIAL)
-				{
-					for (auto* model : pool->GetResourcePool<ResourceModel>(RESOURCE_TYPE::MODEL))
-						if (model->GetAssetsFile() == std::string(Primitives::folder) + "/uvSphere.fbx" && !model->meshes.empty())
-							renderer->AssignMesh(model->meshes.front()->GetUUID());
-					renderer->AssignMaterial(id);
-				}
-				else
-				{
-					renderer->AssignMesh(id);
-					renderer->AssignMaterial(Primitives::DefaultMaterial());
-				}
-			}
-			if (!root) throw std::runtime_error("No preview geometry");
-			auto collect = [&](auto&& self, GameObject* node) -> void
-			{
-				auto* renderer = node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-				if (renderer && renderer->Resource())
-				{
-					auto* r = renderer->Resource();
-					meshes.emplace(renderer, std::pair{r->GetUUID(), r->serial});
-					if (r->meshRenderer)
-					{
-						vertices += r->meshRenderer->mesh.vertices.size();
-						faces += r->meshRenderer->mesh.numFaces;
-					}
-				}
-				for (auto* child : node->children)
-					self(self, child);
-			};
-			collect(collect, root.get());
-			Renderer::Collect(root.get(), scene);
-			if (!scene.items.empty())
-			{
-				auto bounds = scene.items.front().bounds;
-				for (auto& item : scene.items)
-					bounds.Enclose(item.bounds);
-				center = bounds.CenterPoint();
-				radius = (std::max)(.001f, bounds.HalfSize().Length());
-			}
-			scene.ambient = {.32f, .32f, .34f};
-			scene.lights.push_back({{0, 0, 0, 0}, {.4f, -.8f, -.45f, 0}, {.95f, .91f, .86f, 0}, {}});
-			scene.lights.push_back({{0, 0, 0, 0}, {-.7f, -.1f, .7f, 0}, {.47f, .54f, .65f, 0}, {}});
-			revision = Resource::Changes();
 		}
-		~Preview()
-		{
-			// A delete or reimport can retire a cached submesh before the next UI frame.
-			for (auto& [renderer, ref] : meshes)
-			{
-				auto* current = ResourceProperties::Instance()->Find<ResourceMesh>(ref.first.c_str());
-				if (!current || current->serial != ref.second) renderer->SetResourceMesh(nullptr);
-			}
-		}
+
 		void Draw()
 		{
-			if (scene.items.empty())
+			if (asset.Empty())
 			{
 				ImGui::TextDisabled("No visible mesh");
 				return;
@@ -135,46 +58,25 @@ namespace Inspector
 			ImGui::InvisibleButton("##Orbit", {size.x, size.y});
 			ImGui::GetWindowDrawList()->AddImage(Graphics::UiTexture(target.GetTexture()), ImGui::GetItemRectMin(),
 												ImGui::GetItemRectMax(), {0, 1}, {1, 0});
-			ScriptUI::Mark("Preview3D");
 			if (ImGui::IsItemHovered() || ImGui::IsItemActive())
 			{
 				ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
 				auto& io = ImGui::GetIO();
 				if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0))
 				{
-					yaw -= io.MouseDelta.x * .012f;
-					pitch = std::clamp(pitch + io.MouseDelta.y * .012f, -1.54f, 1.54f);
+					orbit.yaw -= io.MouseDelta.x * .012f;
+					orbit.pitch = std::clamp(orbit.pitch + io.MouseDelta.y * .012f, -1.54f, 1.54f);
 				}
-				zoom = std::clamp(zoom * std::pow(1.13f, io.MouseWheel), .25f, 8.f);
+				orbit.zoom = std::clamp(orbit.zoom * std::pow(1.13f, io.MouseWheel), .25f, 8.f);
 				ImGui::SetTooltip("Drag to rotate. Scroll to zoom.");
 			}
 			if (ImGui::SmallButton("Reset view"))
 			{
-				yaw = .45f;
-				pitch = .3f;
-				zoom = 1;
+				orbit = {};
 			}
 			ImGui::SameLine();
-			ImGui::TextWrapped("%zu vertices, %zu triangles", vertices, faces);
-			camera.SetAspectRatio(size.x / size.y);
-			camera.frustum.nearPlaneDistance = radius * .005f;
-			camera.frustum.farPlaneDistance = radius * 20;
-			auto offset = float3(sinf(yaw) * cosf(pitch), sinf(pitch), cosf(yaw) * cosf(pitch));
-			camera.Move(center + offset * (radius * 1.95f / zoom));
-			camera.LookAt(center);
-			std::vector<size_t> visible(scene.items.size());
-			std::iota(visible.begin(), visible.end(), 0);
-			target.Begin();
-			try
-			{
-				Renderer::Draw(camera, size, scene, visible);
-			}
-			catch (...)
-			{
-				target.End();
-				throw;
-			}
-			target.End();
+			ImGui::TextWrapped("%zu vertices, %zu triangles", asset.Vertices(), asset.Faces());
+			asset.Render(target.GetTexture(), size, orbit);
 		}
 	};
 } // namespace Inspector
@@ -182,28 +84,6 @@ namespace Inspector
 namespace
 {
 	using namespace Inspector;
-
-	std::string FolderSummary(const std::string& path)
-	{
-		uintmax_t bytes = 0;
-		size_t files = 0, folders = 0;
-		std::error_code ec;
-		for (auto& file : std::filesystem::directory_iterator(Projects::FromUtf8(path), ec))
-		{
-			if (file.is_symlink(ec)) continue;
-			if (file.is_directory(ec))
-				++folders;
-			else if (file.path().extension() != ".meta" && file.is_regular_file(ec))
-			{
-				auto size = file.file_size(ec);
-				if (ec) continue;
-				++files;
-				bytes += size;
-			}
-		}
-		return path + "  /  " + std::to_string(folders) + " folders, " + std::to_string(files) +
-				  " files, " + std::to_string(bytes) + " bytes";
-	}
 
 	void DrawHierarchyPreview(Panel::FilePreview& filePreview, const std::filesystem::path& disk, bool scene, const std::string& id)
 	{
@@ -223,7 +103,6 @@ namespace
 			}
 		}
 		ImGui::Text("%zu objects", filePreview.hierarchy.size());
-		ScriptUI::Mark("PreviewHierarchy");
 		ImGuiListClipper clipper;
 		clipper.Begin(int(filePreview.hierarchy.size()));
 		while (clipper.Step())
@@ -284,6 +163,76 @@ namespace
 	}
 }
 
+static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& controls)
+{
+	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
+	auto data = asset.Settings();
+	bool changed = false;
+	ImGui::SeparatorText("Post-Processing Profile");
+	for (auto scope : {Inspector::FieldScope::Shared, Inspector::FieldScope::Pipeline})
+	{
+		bool group = true;
+		for (auto& [key, field] : data.items())
+		{
+			if (key == "version" || key == "effects" || Inspector::GraphicsField(CAMERA, key) != scope) continue;
+			if (group && scope == Inspector::FieldScope::Pipeline)
+			{
+				ImGui::SeparatorText(GraphicsPipelineName(ProjectGraphicsPipeline()));
+				group = false;
+			}
+			ImGui::PushID(key.c_str());
+			{
+				Inspector::Row row(Inspector::Label(key), controls.column, false, field.is_number());
+				changed |= controls.Control(key, nullptr, {&field}, row.drag);
+			}
+			ImGui::PopID();
+		}
+	}
+	ImGui::SeparatorText("Full-screen effects");
+	ImGui::TextWrapped("Effects run in order on linear color before grading. Each reads the original camera depth.");
+	auto& effects = data.at("effects");
+	int remove = -1, move = -1;
+	for (int i = 0; i < int(effects.size()); ++i)
+	{
+		ImGui::PushID(i);
+		if (ImGui::SmallButton("Remove")) remove = i;
+		if (i > 0)
+		{
+			ImGui::SameLine();
+			if (ImGui::SmallButton("Up")) move = i;
+		}
+		ImGui::SameLine();
+		ImGui::SetNextItemWidth(-1);
+		if (controls.Control("postMaterial", nullptr, {&effects[i]}, 0))
+		{
+			if (effects[i] == "") remove = i;
+			changed = true;
+		}
+		ImGui::PopID();
+	}
+	if (remove >= 0)
+	{
+		effects.erase(effects.begin() + remove);
+		changed = true;
+	}
+	else if (move > 0)
+	{
+		std::swap(effects[move - 1], effects[move]);
+		changed = true;
+	}
+	if (effects.size() < 8)
+	{
+		Inspector::Row row("Add effect", controls.column);
+		Inspector::Json id = "";
+		if (controls.Control("postMaterial", nullptr, {&id}, 0) && id != "")
+		{
+			effects.push_back(id);
+			changed = true;
+		}
+	}
+	if (changed) asset.Store(data);
+}
+
 static void CameraAssetFields(CameraAsset& asset)
 {
 	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
@@ -293,9 +242,51 @@ static void CameraAssetFields(CameraAsset& asset)
 	for (auto& [key, field] : data.items())
 	{
 		auto label = Inspector::Label(key);
-		if (field.is_string())
+		if (key == "primaryProbe")
 		{
-			if ((data.at("type") == 0) != (key == "panorama")) continue;
+			ImGui::SeparatorText("Local reflections");
+			ImGui::TextWrapped("Set each center, then capture the scene or choose a panorama. Extents are half sizes. The primary box fades into the secondary box, then the sky.");
+		}
+		if (key.ends_with("Probe"))
+			EditorProperties::Instance()->reflectionCapture.Draw(asset, key == "primaryProbe" ? 0 : 1);
+		if (key == "generator")
+		{
+			auto* pool = ResourceProperties::Instance();
+			auto* current = pool->Find<ResourceShader>(field.get_ref<const std::string&>().c_str());
+			std::string preview = current ? current->GetName() : (field == "" ? "Camera or UI" : "Missing generator");
+			if (ImGui::BeginCombo("Generator", preview.c_str()))
+			{
+				if (ImGui::Selectable("Camera or UI", field == "")) field = "";
+				for (auto* item : pool->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
+				{
+					if (!ShaderManager::IsGenerator(*item)) continue;
+					if (ImGui::Selectable((item->GetName() + "##" + item->GetUUID()).c_str(), current == item))
+						field = item->GetUUID();
+				}
+				ImGui::EndCombo();
+			}
+			if (ImGui::BeginDragDropTarget())
+			{
+				if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
+				{
+					auto* item = pool->Find<ResourceShader>(static_cast<const char*>(payload->Data));
+					if (item && ShaderManager::IsGenerator(*item)) field = item->GetUUID();
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (field != asset.Settings().at(key)) changed = true;
+			if (field != "") ImGui::TextWrapped("A generator owns this texture. Cameras and UI canvases cannot write into it.");
+		}
+		else if (key == "parameter")
+		{
+			if (data.at("generator") == "") continue;
+			float parameter = field;
+			changed |= ImGui::DragFloat("Parameter", &parameter, .01f);
+			field = parameter;
+		}
+		else if (field.is_string())
+		{
+			if (!key.ends_with("Probe") && (data.at("type") == 0) != (key == "panorama")) continue;
 			auto* pool = ResourceProperties::Instance();
 			auto* current = pool->Find<ResourceTexture>(field.get_ref<const std::string&>().c_str());
 			std::string preview = field == "" ? "None" : "Missing";
@@ -324,7 +315,17 @@ static void CameraAssetFields(CameraAsset& asset)
 				changed = true;
 			}
 		}
-		else if (key == "rotation" || key == "exposure")
+		else if (key.ends_with("Extents") || key.ends_with("Center"))
+		{
+			float v[3] = {field[0], field[1], field[2]};
+			const float low = key.ends_with("Extents") ? .001f : -FLT_MAX;
+			if (ImGui::DragFloat3(label.c_str(), v, .05f, low, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+			{
+				field = {v[0], v[1], v[2]};
+				changed = true;
+			}
+		}
+		else if (key == "rotation" || key == "exposure" || key.ends_with("Intensity") || key.ends_with("Fade"))
 		{
 			float v = field;
 			changed |= ImGui::DragFloat(label.c_str(), &v, key == "rotation" ? .2f : .01f, key == "rotation" ? -360.f : 0.f, 360.f);
@@ -365,7 +366,7 @@ void WindowInspector::DrawAssets()
 	};
 	auto draw3d = [&](Resource& asset)
 	{
-		if (!preview || preview->id != asset.GetUUID() || preview->revision != Resource::Changes())
+		if (!preview || preview->id != asset.GetUUID() || preview->asset.Revision() != Resource::Changes())
 		{
 			preview.reset();
 			preview = std::make_shared<Preview>(asset);
@@ -401,12 +402,6 @@ void WindowInspector::DrawAssets()
 			missing();
 			return;
 		}
-		if (auto* folder = LibraryFiles::FindFolder(path))
-		{
-			entries.push_back({Kind::Folder, *folder});
-			resources.push_back(nullptr);
-			continue;
-		}
 		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
 		auto* file = parent ? parent->GetFile(path) : nullptr;
 		if (!file)
@@ -424,7 +419,7 @@ void WindowInspector::DrawAssets()
 	auto& path = assets.front();
 	auto disk = Projects::FromUtf8(path);
 	auto& filePreview = panel->file;
-	if (entries.size() == 1 && kind != Kind::Folder)
+	if (entries.size() == 1)
 	{
 		std::error_code ec;
 		auto stamp = std::filesystem::last_write_time(disk, ec);
@@ -451,18 +446,11 @@ void WindowInspector::DrawAssets()
 			const char* button = "Open Editor";
 			if (kind == Kind::Prefab) button = "Open Prefab";
 			else if (kind == Kind::Scene) button = "Open Scene";
-			else if (kind == Kind::Folder) button = "Open Folder";
 			if (ImGui::Button(button)) library->OpenEntry(entry);
 		}
 		if (showDebug && asset) ImGui::TextWrapped("UUID: %s", asset->GetUUID().c_str());
-		if (kind != Kind::Folder)
-		{
-			std::error_code ec;
-			auto size = std::filesystem::file_size(disk, ec);
-			if (!ec) ImGui::TextDisabled("%s   %llu bytes", entry.item->extension.c_str(), static_cast<unsigned long long>(size));
-			if (library->showLicense) library->showLicense(path, entry.item->resUuid);
-			if (!ec && FontPreview::Supports(path)) library->thumbnails.fonts.Details(disk);
-		}
+		if (library->showLicense) library->showLicense(path, entry.item->resUuid);
+		if (FontPreview::Supports(path)) library->thumbnails.fonts.Details(disk);
 		if (hasPreview)
 		{
 			try
@@ -475,26 +463,7 @@ void WindowInspector::DrawAssets()
 			}
 		}
 	}
-	if (kind == Kind::Folder)
-	{
-		if (ImGui::GetTime() >= panel->refreshFolders)
-		{
-			panel->folderSummaries.clear();
-			panel->refreshFolders = ImGui::GetTime() + 2;
-		}
-		for (auto& e : entries)
-		{
-			auto& summary = panel->folderSummaries[e.Path()];
-			if (!summary.empty())
-			{
-				ImGui::TextWrapped("%s", summary.c_str());
-				continue;
-			}
-			summary = FolderSummary(e.Path());
-			ImGui::TextWrapped("%s", summary.c_str());
-		}
-	}
-	else if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
+	if (assets.size() == 1 && asset && (asset->GetType() == RESOURCE_TYPE::UI_STYLE || asset->GetType() == RESOURCE_TYPE::UI_THEME))
 	{
 		EditorProperties::Instance()->codeEditor->InspectStyle(path, fs->CanUserWrite(path));
 	}
@@ -509,13 +478,31 @@ void WindowInspector::DrawAssets()
 			ImGui::TextWrapped("Audio unavailable. %s", e.what());
 		}
 	}
-	else if (kind == Kind::Skybox || kind == Kind::RenderTexture)
+	else if (kind == Kind::Lighting && asset && assets.size() == 1)
+	{
+		auto* root = SceneProperties::Instance()->root;
+		ImGui::BeginDisabled(!root || ScriptUI::Scene().Playing() || ScriptUI::Scene().Locked());
+		const bool assigned = root && root->lighting == asset->GetUUID();
+		if (ImGui::Button(assigned ? "Open Lighting" : "Use for scene and open Lighting"))
+		{
+			root->lighting = asset->GetUUID();
+			EditorProperties::Instance()->openLighting();
+		}
+		ImGui::EndDisabled();
+	}
+	else if (kind == Kind::Skybox || kind == Kind::RenderTexture || kind == Kind::PostProcessingProfile)
 	{
 		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
 		ImGui::BeginDisabled(entry.folder.ReadOnly() || ScriptUI::Scene().Playing());
 		try
 		{
-			CameraAssetFields(*static_cast<CameraAsset*>(asset));
+			if (kind == Kind::PostProcessingProfile)
+			{
+				const std::vector<GameObject*> none;
+				Inspector::Objects controls{*panel, ScriptUI::Scene(), column, none};
+				PostProcessingFields(*static_cast<CameraAsset*>(asset), controls);
+			}
+			else CameraAssetFields(*static_cast<CameraAsset*>(asset));
 		}
 		catch (const std::exception& e)
 		{
@@ -610,17 +597,134 @@ void WindowInspector::DrawAssets()
 				ImGui::EndDisabled();
 			}
 		}
+		auto update = [&](auto apply)
+		{
+			for (auto* texture : textures)
+			{
+				try
+				{
+					apply(*texture);
+					if (ProjectHistory::current) ProjectHistory::current->Imported();
+				}
+				catch (const std::exception& e)
+				{
+					LOG(LOG_TYPE::ERRO, "Cannot change sampling for %s: %s", texture->GetAssetsFile().c_str(), e.what());
+				}
+			}
+		};
+		if (std::ranges::any_of(textures, [](auto* t) { return Radiance::IsSource(t->GetAssetsFile()); }))
+		{
+			ImGui::TextWrapped("Radiance HDR panoramas use linear color with prefiltered reflections and diffuse lighting. Select ordinary textures separately to edit sampling.");
+			return;
+		}
 		bool linear = textures[0]->linear;
 		ImGui::BeginDisabled(ScriptUI::Scene().Playing() ||
 							 std::ranges::any_of(entries, [](auto& e) { return !e.folder.CanUserWrite(); }));
-		Row row("Linear data", column);
-		if (Toggle("##Linear", linear, std::ranges::any_of(textures, [&](auto* t) { return t->linear != linear; })))
 		{
-			for (auto* t : textures)
-				t->SetLinear(linear);
-			if (ProjectHistory::current) ProjectHistory::current->Imported();
+			Row row("Environment", column);
+			bool environment = textures.front()->environment;
+			if (Toggle("##Environment", environment, std::ranges::any_of(textures, [&](auto* t) { return t->environment != environment; })))
+			{
+				update([&](ResourceTexture& t) { t.SetEnvironment(environment); });
+			}
+			ImGui::SetItemTooltip("Bake an sRGB panorama into GGX specular and diffuse lighting mip levels for a Skybox.");
 		}
-		ImGui::SetItemTooltip("Use linear data for normal maps and masks. Leave off for sRGB color.");
+		ImGui::BeginDisabled(std::ranges::any_of(textures, [](auto* t) { return t->environment; }));
+		{
+			Row row("Normal map", column);
+			bool normal = textures.front()->normalMap;
+			if (Toggle("##NormalMap", normal, std::ranges::any_of(textures, [&](auto* t) { return t->normalMap != normal; })))
+				update([&](ResourceTexture& t) { t.SetMipFilter(normal, t.alphaCutoff); });
+			ImGui::SetItemTooltip("Use linear data and normalize normals at each mip level.");
+		}
+		{
+			Row row("Alpha cutoff", column);
+			float cutoff = textures.front()->alphaCutoff;
+			if (ImGui::InputFloat("##MipCutoff", &cutoff, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+				update([&](ResourceTexture& t) { t.SetMipFilter(t.normalMap, cutoff); });
+			ImGui::SetItemTooltip("Match the material cutoff to preserve coverage in distant mips. Enter 0 to disable.");
+		}
+		ImGui::BeginDisabled(std::ranges::any_of(textures, [](auto* t) { return t->normalMap || t->alphaCutoff > 0; }));
+		{
+			Row row("Linear data", column);
+			if (Toggle("##Linear", linear, std::ranges::any_of(textures, [&](auto* t) { return t->linear != linear; })))
+			{
+				update([&](ResourceTexture& t) { t.SetLinear(linear); });
+			}
+			ImGui::SetItemTooltip("Use linear data for normal maps and masks. Leave off for sRGB color.");
+		}
+		ImGui::EndDisabled();
+		{
+			Row row("Point filter", column);
+			bool nearest = textures.front()->nearest;
+			if (Toggle("##Nearest", nearest, std::ranges::any_of(textures, [&](auto* t) { return t->nearest != nearest; })))
+			{
+				update([&](ResourceTexture& t) { t.SetSampling(nearest, t.mipmaps); });
+			}
+			ImGui::SetItemTooltip("Use nearest sampling to keep pixel art crisp.");
+		}
+		auto address = [&](const char* label, TextureWrap TextureSampling::*axis)
+		{
+			Row row(label, column);
+			const char* modes[] = {"Repeat", "Clamp", "Mirror"};
+			auto mode = textures.front()->sampling.*axis;
+			const bool mixed = std::ranges::any_of(textures, [&](auto* t) { return t->sampling.*axis != mode; });
+			ImGui::PushID(label);
+			if (ImGui::BeginCombo("##Wrap", mixed ? "Mixed" : modes[int(mode)]))
+			{
+				for (int i = 0; i < IM_ARRAYSIZE(modes); ++i)
+				{
+					if (ImGui::Selectable(modes[i], !mixed && int(mode) == i))
+					{
+						update([&](ResourceTexture& t)
+						{
+							auto settings = t.sampling;
+							settings.*axis = TextureWrap(i);
+							t.SetSampler(settings);
+						});
+					}
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::PopID();
+		};
+		address("Wrap U", &TextureSampling::wrapU);
+		address("Wrap V", &TextureSampling::wrapV);
+		{
+			Row row("Anisotropic", column);
+			bool enabled = textures.front()->sampling.anisotropic;
+			if (Toggle("##Anisotropic", enabled, std::ranges::any_of(textures, [&](auto* t) { return t->sampling.anisotropic != enabled; })))
+			{
+				update([&](ResourceTexture& t)
+				{
+					auto settings = t.sampling;
+					settings.anisotropic = enabled;
+					t.SetSampler(settings);
+				});
+			}
+			ImGui::SetItemTooltip("Improve detail at grazing angles. Uses up to 8x on trilinear textures with mipmaps when supported.");
+		}
+		{
+			Row row("Mipmaps", column);
+			bool mipmaps = textures.front()->mipmaps;
+			if (Toggle("##Mipmaps", mipmaps, std::ranges::any_of(textures, [&](auto* t) { return t->mipmaps != mipmaps; })))
+			{
+				update([&](ResourceTexture& t) { t.SetSampling(t.nearest, mipmaps); });
+			}
+			ImGui::SetItemTooltip("Reduce shimmer in distant textures. Leave off for pixel art and unpadded atlases.");
+		}
+		ImGui::BeginDisabled(std::ranges::any_of(textures, [](auto* t) { return t->normalMap; }));
+		{
+			Row row("Compression", column);
+			bool compressed = textures.front()->compressed;
+			if (Toggle("##Compressed", compressed, std::ranges::any_of(textures, [&](auto* t) { return t->compressed != compressed; })))
+			{
+				update([&](ResourceTexture& t) { t.SetCompressed(compressed); });
+			}
+			ImGui::SetItemTooltip("Compress color as BC1 or BC3 with alpha. Keep off for precise palettes, masks and pixel art.");
+		}
+		ImGui::EndDisabled();
+		ImGui::EndDisabled();
 		ImGui::EndDisabled();
 	}
 	else if (kind == Kind::Material)
@@ -646,8 +750,28 @@ void WindowInspector::DrawAssets()
 			ImGui::TextWrapped("%s", name.c_str());
 	else if (kind == Kind::Model && asset)
 	{
+		auto* model = static_cast<ResourceModel*>(asset);
+		if (!model->importedMaterials.empty())
+		{
+			ImGui::BeginDisabled(ScriptUI::Scene().Playing() || !entry.folder.CanUserWrite());
+			if (ImGui::Button("Reimport materials"))
+			{
+				try
+				{
+					auto count = MeshImporter::ReimportMaterials(*model);
+					if (ProjectHistory::current) ProjectHistory::current->Imported();
+					LOG(LOG_TYPE::SUCCESS, "Updated %zu linked material(s) from %s", count, model->GetAssetsFile().c_str());
+				}
+				catch (const std::exception& e)
+				{
+					LOG(LOG_TYPE::ERRO, "Cannot reimport materials: %s", e.what());
+				}
+			}
+			ImGui::SetItemTooltip("Refresh linked colors, factors and render state. Keep assigned maps, shaders and edited values.");
+			ImGui::EndDisabled();
+		}
 		size_t index = 0;
-		for (auto* m : static_cast<ResourceModel*>(asset)->meshes)
+		for (auto* m : model->meshes)
 		{
 			++index;
 			if (m->GetName().empty())

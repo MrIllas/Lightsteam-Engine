@@ -18,6 +18,19 @@ Drag to orbit a model or pan an image. Scroll over the preview to zoom and doubl
 
 Vault loads thumbnails as you scroll and keeps recently viewed ones in memory. Switching away from the Vault tab, closing it or choosing **Back** stops playback and releases previews. Ember can still search the catalog. When you return, Vault reloads the preview for your selection and reuses thumbnails saved on disk.
 
+## Scene thumbnails
+
+Add a saved scene from the Library to capture a 384 × 216 preview from its active
+main camera. The Vault grid and the selected scene use the same picture. Lightsteam
+renders the saved scene while Play is stopped, without opening it or running scripts.
+The scene icon remains if the camera is missing or inactive, or the project cannot
+resolve required resources.
+
+Vault keeps the screenshot with its thumbnail cache. Replacing the scene in Vault
+or changing the saved Vault file refreshes its preview. Editing a separate copy in
+a game updates the [Library](Library.md) thumbnail. Add the edited scene back to
+Vault and choose **Replace** to update the shared copy.
+
 ## Font previews and licenses
 
 Font tiles show **Lightsteam** in each font. List rows show **Ls**. An icon appears if the font cannot display the sample. Select a font to try your own text, adjust its size or reset the preview. The inspector shows any family, style, author and license details embedded in the font.
@@ -48,4 +61,4 @@ Select assets and click the **Import to Library** icon, drag to a writable Libra
 
 Each imported file belongs to the project. Changing or removing the original leaves the copy intact. A check mark identifies an imported asset. Choose **Show in Library** to locate it. Use **Reimport** to review changes when the source has changed.
 
-Ember can search names and tags, inspect content and copy assets to unused project paths. Configure these actions under [Ember permissions](Ember-Permissions.md). Content inspection asks by default. Ember cannot edit or delete the originals.
+Ember can search names and tags, inspect content and copy assets to unused project paths. Configure these actions under [Ember permissions](Ember-Permissions.md). With the default approvals, asking Ember to use Vault assets lets Ember and its workers inspect game assets for that task. Otherwise, Ember asks before sharing content with a model. Ember cannot edit or delete the originals.

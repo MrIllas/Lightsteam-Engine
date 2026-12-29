@@ -450,6 +450,20 @@ namespace
 		}
 	};
 
+	void DrawSummary(const Ember::Turn& reply, ImVec2 at, float width)
+	{
+		const auto label = reply.Summary();
+		const ImVec2 room(width, ImGui::GetFrameHeight());
+		ImGui::SetCursorScreenPos(at);
+		ImGui::Dummy(room);
+		ImGui::PushFont(nullptr, ImGui::GetFontSize() * .9f);
+		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+		const ImVec2 start = at + ImVec2(0, (room.y - ImGui::GetFontSize()) / 2);
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, at + room, at.x + width, label.c_str(), nullptr, nullptr);
+		ImGui::PopStyleColor();
+		ImGui::PopFont();
+	}
+
 	void CopyButton(int id, ImVec2 pos, View value)
 	{
 		const float s = ImGui::GetFrameHeight();
@@ -495,22 +509,20 @@ void EmberTranscript::Reset()
 
 void EmberTranscript::Begin()
 {
+	matches = 0;
 	if (!ImGui::IsPopupOpen("##quote") && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Reset();
 }
 
 void EmberTranscript::Message(int index, bool user, const std::string& text, const Ember::Turn* reply, const std::string& document)
 {
+	const bool showSummary = reply && reply->elapsedMs >= 0;
+	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	if (text.empty())
 	{
-		if (reply && reply->elapsedMs >= 0)
-		{
-			ImGui::TextDisabled("%s", reply->Summary().c_str());
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reply->Details().c_str());
-		}
+		if (showSummary) DrawSummary(*reply, ImGui::GetCursorScreenPos(), width);
 		return;
 	}
 	const float em = ImGui::GetFontSize(), button = ImGui::GetFrameHeight();
-	const float width = ImMax(1.f, ImGui::GetContentRegionAvail().x);
 	const float pad = user ? em * .86f : copyOnHover ? em * .25f : 0;
 	const float copySpace = copyOnHover ? button + em * .25f : 0;
 	const float contentWidth = ImMax(1.f, (user ? width * .86f : width) - 2 * pad - copySpace);
@@ -521,10 +533,32 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const ImVec2 area(user ? ImMin(width, layout.widest + 2 * pad + copySpace) : width, height);
 	const auto origin = start + ImVec2(width - area.x, 0);
 	const auto base = origin + ImVec2(pad, pad);
-	const bool showSummary = reply && reply->elapsedMs >= 0;
 	const float footer = copyOnHover ? (showSummary ? button : 0.f) : button + .4f * em;
 	const ImVec2 bounds(width, area.y + footer);
-	if (!ImGui::IsRectVisible(bounds) && selected != index)
+	const bool visible = ImGui::IsRectVisible(bounds) || selected == index;
+	// Match the visible text before clipping. Inline styles and wraps can split one occurrence across runs.
+	std::vector<size_t> offsets;
+	const auto firstMatch = matches;
+	if (!find.term.empty())
+	{
+		const auto folded = Docs::Fold(layout.plain);
+		for (auto at = folded.find(find.term); at != View::npos; at = folded.find(find.term, at + find.term.size()))
+		{
+			if (matches == find.current && find.reveal)
+			{
+				const auto line = std::ranges::find_if(layout.runs, [&](const Run& run) { return run.last > at; });
+				if (line != layout.runs.end())
+				{
+					const float y = base.y + line->pos.y + line->size * .5f;
+					ImGui::SetScrollFromPosY(y - ImGui::GetWindowPos().y, .5f);
+					find.reveal = false;
+				}
+			}
+			if (visible) offsets.push_back(at);
+			++matches;
+		}
+	}
+	if (!visible)
 	{
 		ImGui::Dummy(bounds);
 		return;
@@ -590,18 +624,7 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 	const float summaryOffset = copyOnHover ? 0.f : button + em * .35f;
 	if (showSummary && width > summaryOffset + em)
 	{
-		const auto label = reply->Summary();
-		const auto at = start + ImVec2(summaryOffset, area.y);
-		const auto room = ImVec2(width - summaryOffset, button);
-		ImGui::SetCursorScreenPos(at);
-		ImGui::Dummy(room);
-		if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", reply->Details().c_str());
-		ImGui::PushFont(nullptr, em * .9f);
-		ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-		ImGui::RenderTextEllipsis(draw, at + ImVec2(0, (button - ImGui::GetFontSize()) / 2),
-			at + room, at.x + room.x, label.c_str(), nullptr, nullptr);
-		ImGui::PopStyleColor();
-		ImGui::PopFont();
+		DrawSummary(*reply, start + ImVec2(summaryOffset, area.y), width - summaryOffset);
 	}
 	ImGui::SetCursorScreenPos(origin);
 	ImGui::InvisibleButton("##message", area);
@@ -634,13 +657,24 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 		const auto q = p + ImVec2(run.width, run.size);
 		if (!ImGui::IsRectVisible(p, q)) continue;
 		if (run.style == InlineCode) draw->AddRectFilled(p - ImVec2(2, 1), q + ImVec2(2, 1), surface, 3);
-		if (!highlight.empty() || (selected == index && first < last && first < run.last && last > run.first))
+		if (!offsets.empty() || !highlight.empty() || (selected == index && first < last && first < run.last && last > run.first))
 		{
 			auto x = [&](size_t i)
 			{
 				const auto to = std::clamp(i, run.first, run.last);
 				return p.x + run.font->CalcTextSizeA(run.size, FLT_MAX, 0, data + run.first, data + to).x;
 			};
+			if (!offsets.empty())
+			{
+				const auto from = run.first < find.term.size() ? 0 : run.first - find.term.size() + 1;
+				for (auto it = std::ranges::lower_bound(offsets, from); it != offsets.end() && *it < run.last; ++it)
+				{
+					const bool active = firstMatch + size_t(it - offsets.begin()) == find.current;
+					const ImVec2 a(x(*it), p.y), b(x(*it + find.term.size()), q.y);
+					draw->AddRectFilled(a, b, IM_COL32(232, 166, 45, active ? 145 : 65));
+					if (active) draw->AddLine({a.x, b.y}, b, ImGui::GetColorU32(ImGuiCol_Text), 2.f);
+				}
+			}
 			for (auto& term : highlight)
 			{
 				if (term.empty()) continue;
@@ -712,6 +746,12 @@ void EmberTranscript::Message(int index, bool user, const std::string& text, con
 
 EmberTranscript::Selection EmberTranscript::End(bool chatActions)
 {
+	find.count = matches;
+	if (find.current >= matches)
+	{
+		find.current = 0;
+		find.reveal = !find.term.empty();
+	}
 	Selection result;
 	if (showActions)
 	{

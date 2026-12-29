@@ -4,7 +4,9 @@
 #include "EditorTheme.h"
 #include "ModuleScene.h"
 #include "GameTime.h"
+#include "Graphics.h"
 #include "PlayerAPI.h"
+#include "PrefabEditor.h"
 #include "SceneFormat.h"
 #include "ModuleResources.h"
 #include "ImGuiUtilities.h"
@@ -12,6 +14,7 @@
 #include "ImGuiFileDialog/ImGuiFileDialog.h"
 #include <algorithm>
 #include <shellapi.h>
+#include <string_view>
 #include "ProjectHistory.h"
 
 namespace fs = std::filesystem;
@@ -87,6 +90,42 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 						 }
 					 },
 					   "physics raycast mask", true}}},
+		{"Graphics", {
+			{"Rendering pipeline", [this] { DrawPipeline(); }, "rasterized ray tracing polyx restart", true},
+			{"Graphics profiles", [this] { DrawProfiles(); }, "quality preview default duplicate include in build", true},
+			{"Profile settings", [this] { DrawProfileSettings(); },
+				"quality post processing effects palette resolution upscaling shadows MSAA FXAA SSAO lighting probes", true},
+			{"Display", [] { ImGui::SeparatorText("Display"); }, "window resolution vsync", true},
+			{"Resolution", [this]
+			{
+				auto& game = settings.game;
+				int size[] = {game.width, game.height};
+				if (ImGui::InputInt2("##size", size))
+				{
+					game.width = size[0];
+					game.height = size[1];
+					dirty = true;
+					pendingInput = ImGui::GetActiveID();
+				}
+			}, "width height"},
+			{"Window mode", [this]
+			{
+				auto& mode = settings.game.mode;
+				if (ImGui::BeginCombo("##mode", mode.c_str()))
+				{
+					for (auto option : {"Windowed", "Borderless", "Fullscreen"})
+					{
+						if (ImGui::Selectable(option, mode == option))
+						{
+							mode = option;
+							dirty = true;
+						}
+					}
+					ImGui::EndCombo();
+				}
+			}, "Windowed Borderless Fullscreen"},
+			Toggle("VSync", settings.game.vsync, changed)
+		}},
 		{"Time", {
 			{"Game time", [this] { DrawGameTime(); }, "elapsed delta frame count pause", true},
 			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},
@@ -106,40 +145,9 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 					  },
 						"physics acceleration metres"},
 						{"Layer collisions", [this] { DrawCollisionMatrix(); }, "physics collision matrix ignore", true}}},
-		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup}, {"Display", {{"Resolution", [this]
-																																																																																																																																																	{
-																																																																																																																																																		auto& game = settings.game;
-																																																																																																																																																		int size[] = {game.width, game.height};
-																																																																																																																																																		if (ImGui::InputInt2("##size", size))
-																																																																																																																																																		{
-																																																																																																																																																			game.width = size[0];
-																																																																																																																																																			game.height = size[1];
-																																																																																																																																																			dirty = true;
-																																																																																																																																																			pendingInput = ImGui::GetActiveID();
-																																																																																																																																																		}
-																																																																																																																																																	},
-																																																																																																																																																	   "width height"},
-																																																																																																																																																	  {"Window mode", [this]
-																																																																																																																																																	   {
-																																																																																																																																																		   auto& mode = settings.game.mode;
-																																																																																																																																																		   if (ImGui::BeginCombo("##mode", mode.c_str()))
-																																																																																																																																																		   {
-																																																																																																																																																			   for (auto option : {"Windowed", "Borderless", "Fullscreen"})
-																																																																																																																																																			   {
-																																																																																																																																																				   if (ImGui::Selectable(option, mode == option))
-																																																																																																																																																				   {
-																																																																																																																																																					   mode = option;
-																																																																																																																																																					   dirty = true;
-																																																																																																																																																				   }
-																																																																																																																																																			   }
-																																																																																																																																																			   ImGui::EndCombo();
-																																																																																																																																																		   }
-																																																																																																																																																	   },
-																																																																																																																																																		  "Windowed Borderless Fullscreen"},
-																																																																																																																																																	  Toggle("VSync", settings.game.vsync, changed)},
-																																																																																																																																														  buildGroup},
+		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup},
 		{"AGENTS.md", {{"Instructions", [this] { instructions.Draw(); }, "project AI Markdown skills", true}}, "Ember"}};
-	Load();
+	Load(true);
 }
 
 void WindowProjectSettings::DrawGameTime()
@@ -179,13 +187,16 @@ void WindowProjectSettings::DrawWorldTime()
 	ImGui::Text("Discarded time: %.6f s", world.droppedTime);
 }
 
-void WindowProjectSettings::Load()
+void WindowProjectSettings::Load(bool startup)
 {
 	try
 	{
 		settings = GameBuilder::LoadSettings();
 		if (GameTime::IsStopped())
-			PlayerAPI::Configure(settings.game);
+		{
+			if (startup) PlayerAPI::Configure(settings.game);
+			else PlayerAPI::ApplySettings(settings.game);
+		}
 		loaded = true;
 		status.clear();
 	}
@@ -207,7 +218,7 @@ void WindowProjectSettings::SavePending()
 		settings.game.ValidatePhysics();
 		GameBuilder::SaveSettings(settings);
 		if (GameTime::IsStopped())
-			PlayerAPI::Configure(settings.game);
+			PlayerAPI::ApplySettings(settings.game);
 		status.clear();
 	}
 	catch (const std::exception& e)
@@ -253,6 +264,13 @@ void WindowProjectSettings::Report(std::string message, bool error)
 
 void WindowProjectSettings::Build(bool run)
 {
+	if (loaded && settings.game.graphics.pipeline != ProjectGraphicsPipeline())
+	{
+		OpenCategory("Graphics");
+		Report("Restart the engine to activate the selected rendering pipeline before building.", true);
+		return;
+	}
+	if (loaded && ProjectHistory::current && !ProjectHistory::current->ReadyToBuild(run)) return;
 	OpenCategory("General");
 	if (!loaded) return;
 	try
@@ -344,6 +362,22 @@ void WindowProjectSettings::HandleDialog()
 	dialog.clear();
 }
 
+void WindowProjectSettings::SaveCurrent()
+{
+	if (scene.editingPrefab)
+	{
+		PrefabEditor::RequestSave();
+		return;
+	}
+	if (scene.CurrentPath().empty())
+	{
+		Choose("Save Scene As");
+		return;
+	}
+	auto result = Authoring::GetProject().SceneFile(scene, scene.CurrentPath(), true);
+	if (!result.ok) sceneError = result.Message();
+}
+
 void WindowProjectSettings::FileMenu()
 {
 	ImGui::BeginDisabled(scene.Playing());
@@ -361,12 +395,8 @@ void WindowProjectSettings::FileMenu()
 		}
 	}
 	ImGui::EndDisabled();
-	if (ImGui::MenuItem("Save Scene"))
-	{
-		if (scene.CurrentPath().empty()) Choose("Save Scene As");
-		else if (auto result = Authoring::GetProject().SceneFile(scene, scene.CurrentPath(), true); !result.ok) sceneError = result.Message();
-	}
-	if (ImGui::MenuItem("Save Scene As...")) Choose("Save Scene As");
+	if (ImGui::MenuItem(scene.editingPrefab ? "Save Prefab" : "Save Scene", "Ctrl+S")) SaveCurrent();
+	if (ImGui::MenuItem("Save Scene As...", nullptr, false, !scene.Locked())) Choose("Save Scene As");
 	ImGui::EndDisabled();
 	ImGui::Separator();
 	if (ImGui::MenuItem("Build Settings...", "Ctrl+Shift+B")) OpenCategory("General");
@@ -382,6 +412,201 @@ static void SameLineIfFits(const char* label)
 	const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 	const float width = ImGui::CalcTextSize(label).x + style.FramePadding.x * 2 + style.ItemSpacing.x;
 	if (ImGui::GetItemRectMax().x + width <= right) ImGui::SameLine();
+}
+
+void WindowProjectSettings::DrawPipeline()
+{
+	auto& graphics = settings.game.graphics;
+	const auto running = ProjectGraphicsPipeline();
+	ImGui::SeparatorText("Rendering pipeline");
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	auto next = graphics.pipeline;
+	if (ImGui::GraphicsPipelineCombo("##pipeline", next))
+	{
+		graphics.SetPipeline(next);
+		dirty = true;
+	}
+	if (running != graphics.pipeline)
+	{
+		ImGui::TextWrapped("%s is running. Restart the engine to activate %s and edit its profiles.",
+			GraphicsPipelineName(running), GraphicsPipelineName(graphics.pipeline));
+		if (ImGui::Button("Keep current pipeline"))
+		{
+			graphics.SetPipeline(running);
+			dirty = true;
+		}
+	}
+	else
+	{
+		ImGui::TextWrapped("Applies to the whole project. Changing the pipeline requires an engine restart.");
+	}
+	ImGui::EndDisabled();
+}
+
+void WindowProjectSettings::DrawProfiles()
+{
+	auto& graphics = settings.game.graphics;
+	if (graphics.pipeline != ProjectGraphicsPipeline()) return;
+	ImGui::SeparatorText("Graphics profiles");
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	if (ImGui::BeginCombo("##preview", graphics.Active().name.c_str()))
+	{
+		for (const auto& profile : graphics.profiles)
+		{
+			if (profile.pipeline != graphics.pipeline) continue;
+			ImGui::PushID(profile.id.c_str());
+			const bool selected = graphics.Active().id == profile.id;
+			std::string label = profile.name;
+			if (profile.startup) label += "  (Default)";
+			else if (profile.includeInBuild) label += "  (In build)";
+			if (ImGui::Selectable(label.c_str(), selected) && !selected && graphics.Select(profile.id))
+			{
+				PlayerAPI::ApplySettings(settings.game);
+			}
+			if (selected) ImGui::SetItemDefaultFocus();
+			ImGui::PopID();
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::SetItemTooltip("Preview any profile of this pipeline. Set as Default changes the game startup profile.");
+	DrawProfileActions();
+	auto& active = graphics.Active();
+	if (active.startup)
+	{
+		ImGui::TextDisabled("Default profile. Always included in builds.");
+	}
+	else
+	{
+		if (ImGui::Button("Set as Default"))
+		{
+			graphics.SetDefault(active.id);
+			dirty = true;
+		}
+		SameLineIfFits("Include in Build   ");
+		dirty |= ImGui::Checkbox("Include in Build", &active.includeInBuild);
+	}
+	ImGui::EndDisabled();
+}
+
+void WindowProjectSettings::DrawProfileActions()
+{
+	auto& graphics = settings.game.graphics;
+	const auto& active = graphics.Active();
+	const bool only = std::ranges::none_of(graphics.profiles, [&](const GraphicsProfile& item)
+	{
+		return item.pipeline == graphics.pipeline && item.id != active.id;
+	});
+	for (std::string_view action : {"New", "Duplicate", "Rename", "Delete"})
+	{
+		const bool remove = action == "Delete";
+		const bool rename = action == "Rename";
+		const bool duplicate = action == "Duplicate";
+		if (action != "New") SameLineIfFits(action.data());
+		const auto title = std::string(action) + " graphics profile";
+		ImGui::BeginDisabled(remove && only);
+		if (ImGui::Button(action.data()))
+		{
+			profileName = rename ? active.name : duplicate ? active.name + " Copy" : "";
+			ImGui::OpenPopup(title.c_str());
+		}
+		ImGui::EndDisabled();
+		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
+		bool valid = true;
+		bool enter = false;
+		if (remove)
+		{
+			ImGui::Text("Delete profile \"%s\"?", active.name.c_str());
+		}
+		else
+		{
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(20 * ImGui::GetFontSize());
+			enter = ImGui::InputText("Name", &profileName, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+			valid = profileName.find_first_not_of(" \t\r\n") != std::string::npos;
+			if (valid && std::ranges::any_of(graphics.profiles, [&](const GraphicsProfile& item)
+			{
+				return item.pipeline == graphics.pipeline && item.name == profileName && (!rename || item.id != active.id);
+			}))
+			{
+				valid = false;
+				ImGui::TextDisabled("This pipeline already has a profile with that name.");
+			}
+		}
+		ImGui::BeginDisabled(!valid);
+		const bool commit = ImGui::Button(remove ? "Delete" : rename ? "Rename" : "Create") || enter;
+		ImGui::EndDisabled();
+		if (commit && valid)
+		{
+			if (remove)
+			{
+				const auto id = active.id;
+				graphics.Remove(id);
+			}
+			else if (rename) graphics.Active().name = profileName;
+			else graphics.Create(profileName, duplicate);
+			dirty = true;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		break;
+	}
+}
+
+void WindowProjectSettings::DrawPostProcessing(std::string& id)
+{
+	auto* pool = ResourceProperties::Instance();
+	auto* asset = pool->Find<Resource>(id.c_str());
+	const auto name = asset ? asset->GetName() : (id.empty() ? "None" : "Missing profile");
+	if (!ImGui::BeginCombo("Post-processing profile", name.c_str())) return;
+	if (ImGui::Selectable("None", id.empty()))
+	{
+		id.clear();
+		dirty = true;
+	}
+	auto assets = pool->GetResourcePool<Resource>(RESOURCE_TYPE::RENDER_PROFILE);
+	std::ranges::sort(assets, {}, &Resource::GetAssetsFile);
+	for (auto* item : assets)
+	{
+		if (ImGui::Selectable(item->GetAssetsFile().c_str(), id == item->GetUUID()))
+		{
+			id = item->GetUUID();
+			dirty = true;
+		}
+	}
+	ImGui::EndCombo();
+}
+
+void WindowProjectSettings::DrawProfileSettings()
+{
+	auto& graphics = settings.game.graphics;
+	if (graphics.pipeline != ProjectGraphicsPipeline()) return;
+	auto& profile = graphics.Active();
+	ImGui::PushID(profile.id.c_str());
+	ImGui::SeparatorText(GraphicsPipelineName(graphics.pipeline));
+	ImGui::TextDisabled("Editing %s", profile.name.c_str());
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .5f);
+	DrawPostProcessing(profile.postProcessing);
+	if (graphics.pipeline == GraphicsPipeline::Polyx)
+	{
+		DrawPolyxQuality(profile.polyx);
+	}
+	else
+	{
+		if (graphics.pipeline == GraphicsPipeline::RayTracing) DrawRayQuality(profile.rays);
+		DrawForwardQuality(profile.quality);
+	}
+	if (ImGui::CollapsingHeader("Lighting budgets", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		dirty |= ImGui::SliderInt("GI probes per frame", &profile.giBudget, 1, Graphics::irradianceCapacity, "%d", ImGuiSliderFlags_AlwaysClamp);
+		dirty |= ImGui::SliderInt("Volumetric steps", &profile.volumeSteps, 4, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SetItemTooltip("Set up the atmosphere, fog and indirect lighting in the Lighting window.");
+	}
+	ImGui::PopItemWidth();
+	ImGui::EndDisabled();
+	ImGui::PopID();
 }
 
 void WindowProjectSettings::DrawScenes()
@@ -456,7 +681,8 @@ void WindowProjectSettings::DrawResources()
 		for (auto& [id, resource] : resources)
 		{
 			if (!resource || resource->GetAssetsFile().empty() || resource->GetType() == RESOURCE_TYPE::UNKNOWN ||
-				resource->GetType() == RESOURCE_TYPE::SCENE) continue;
+				resource->GetType() == RESOURCE_TYPE::SCENE || resource->GetType() == RESOURCE_TYPE::SCRIPT ||
+				IsEditorDocument(resource->GetType())) continue;
 			auto match = std::find(ids.begin(), ids.end(), id);
 			bool enabled = match != ids.end();
 			if (ImGui::Checkbox((resource->GetAssetsFile() + "##" + id).c_str(), &enabled))
@@ -525,9 +751,13 @@ void WindowProjectSettings::DrawCollisionMatrix()
 void WindowProjectSettings::DrawBuild()
 {
 	ImGui::SeparatorText("Windows x64 / Vulkan");
+	const bool pending = settings.game.graphics.pipeline != ProjectGraphicsPipeline();
+	if (pending) ImGui::TextWrapped("Restart the engine to apply the pipeline change before building.");
+	ImGui::BeginDisabled(pending);
 	if (ImGui::Button("Build")) Build(false);
 	SameLineIfFits("Build and Run");
 	if (ImGui::Button("Build and Run")) Build(true);
+	ImGui::EndDisabled();
 	if (!lastBuild.empty())
 	{
 		SameLineIfFits("Show in Explorer");
@@ -540,9 +770,17 @@ void WindowProjectSettings::DrawBuild()
 
 void WindowProjectSettings::Shortcuts()
 {
-	if (!dialog.empty()) return;
+	if (!dialog.empty() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B)) OpenCategory("General");
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B)) Build(true);
+	if (!ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) || scene.Playing()) return;
+	if (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive()) return;
+	if (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::GetDragDropPayload()) return;
+
+	auto* focused = ImGui::GetCurrentContext()->NavWindow;
+	if (!focused) return;
+	const std::string_view panel = focused->RootWindow->Name;
+	if (panel == "Scene" || panel == "Hierarchy" || panel == "Inspector") SaveCurrent();
 }
 
 void WindowProjectSettings::Dialogs()

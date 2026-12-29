@@ -1,9 +1,12 @@
 #include "RuntimeMaterials.h"
+#include "RenderProfile.h"
+#include "CameraAsset.h"
 #include "ComponentMeshRenderer.h"
 #include "LSUUID.h"
 #include "Material.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
+#include "ResourceMesh.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
 
@@ -82,6 +85,26 @@ namespace
 		return ShaderValues::Write(*value);
 	}
 
+	template<class Renderer>
+	Json ProcessSlot(Renderer& renderer, const std::string& key, const Json& value)
+	{
+		if (!value.is_null())
+		{
+			const auto id = value.get<std::string>();
+			const bool asset = id.empty() || ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+			if (asset) renderer.AssignMaterial(id);
+			else renderer.SetMaterial(FindMaterial(id));
+			return true;
+		}
+		auto material = key == "own" ? renderer.GetMaterial() : renderer.GetSharedMaterial();
+		if (!material) return "";
+		// Instantiate gives a private copy a new ID. SharedMaterial can be the
+		// first script access to it, before the owning component's Material getter.
+		if (!kept.contains(material->uuid) && !ResourceProperties::Instance()->Find<ResourceMaterial>(material->uuid.c_str()))
+			copies[material->uuid] = material;
+		return material->uuid;
+	}
+
 	void RequireProperty(const Material& material, const std::string& name)
 	{
 		auto* shader = material.GetShader();
@@ -103,9 +126,9 @@ namespace
 		for (auto& property : shader->Properties())
 		{
 			properties.push_back({{"Name", property.name}, {"Label", property.label}, {"Type", ShaderValues::TypeName(property.type)},
-				{"Minimum", property.minimum}, {"Maximum", property.maximum}});
+				{"Minimum", property.minimum}, {"Maximum", property.maximum}, {"Semantic", property.semantic}});
 		}
-		return {{"name", shader->Name()}, {"properties", properties}};
+		return {{"name", shader->Name()}, {"properties", properties}, {"features", shader->Features().List()}};
 	}
 
 	Json ProcessState(Material& material, const std::string& key, const Json& value)
@@ -148,6 +171,15 @@ namespace
 			return true;
 		}
 		if (op == "materialState") return ProcessState(*material, key, value);
+		if (op == "materialSemantic")
+		{
+			const auto* property = material->FindSemantic(key);
+			if (!property) throw std::runtime_error("Shader does not declare the material role '" + key + "'.");
+			const auto kind = key == "color" ? "color" : "texture";
+			if (!write) return WriteValue(property->name, kind, material->Get(property->name), false);
+			material->Set(property->name, ReadValue(kind, value));
+			return true;
+		}
 		if (op == "materialSet")
 		{
 			RequireProperty(*material, key);
@@ -166,7 +198,14 @@ namespace
 
 bool RuntimeMaterials::Process(const std::string& op, const std::string& id, const std::string& key, const Json& value, Json& result)
 {
-	if (op == "shaderFind") result = ShaderManager::FindId(key);
+	if (op == "renderTexture" || op == "skybox")
+	{
+		auto kind = op == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
+		auto* target = CameraAsset::Find(id, kind);
+		if (!target) throw std::runtime_error("Invalid camera asset");
+		result = target->RuntimeSetting(key, value);
+	}
+	else if (op == "shaderFind") result = ShaderManager::FindId(key);
 	else if (op == "shaderInfo") result = Describe(id);
 	else if (op == "globalSet")
 	{
@@ -200,23 +239,94 @@ bool RuntimeMaterials::Process(const std::string& op, const std::string& id, con
 
 Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer, const std::string& key, const Json& value)
 {
-	if (!value.is_null())
+	if (key == "lods")
 	{
-		const auto id = value.get<std::string>();
-		const bool asset = id.empty() || ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
-		if (asset) renderer.AssignMaterial(id);
-		else renderer.SetMaterial(FindMaterial(id));
+		if (value.is_null()) return renderer.Lods();
+		for (const auto& level : value)
+		{
+			auto id = level.at("mesh").get<std::string>();
+			if (!ResourceProperties::Instance()->Find<ResourceMesh>(id.c_str()))
+				throw std::runtime_error("Missing LOD mesh " + id);
+		}
+		renderer.SetLods(value);
 		return true;
 	}
-	if (key != "own") return renderer.GetSharedMaterial() ? renderer.MaterialId() : "";
-	auto material = renderer.GetMaterial();
-	if (!material) return "";
-	copies[material->uuid] = material;
-	return material->uuid;
+	if (key == "clearOverrides")
+	{
+		if (value.is_null()) throw std::runtime_error("Specify an override name or an empty string.");
+		const auto name = value.get<std::string>();
+		if (name.empty()) renderer.properties = {};
+		else
+		{
+			renderer.GetSharedMaterial();
+			renderer.properties.Clear(name);
+		}
+		return true;
+	}
+	if (key.starts_with("override:"))
+	{
+		const auto delimiter = key.find(':', 9);
+		if (delimiter == std::string::npos) throw std::runtime_error("Invalid renderer property.");
+		const auto kind = key.substr(9, delimiter - 9);
+		const auto name = key.substr(delimiter + 1);
+		auto material = renderer.GetSharedMaterial();
+		if (!material) throw std::runtime_error("Assign a material before using renderer overrides.");
+		RequireProperty(*material, name);
+		bool linear = kind == "color" && IsLinearColor(*material, name);
+		if (!value.is_null())
+		{
+			auto next = linear ? ReadColor(value) : ReadValue(kind, value);
+			material->ValidateValue(name, next);
+			auto* shader = material->GetShader();
+			const auto* property = shader ? shader->FindProperty(name) : nullptr;
+			renderer.properties.Set(name, next, property ? property->semantic : "");
+			return true;
+		}
+		auto found = renderer.properties.values.find(name);
+		if (found != renderer.properties.values.end()) return WriteValue(name, kind, found->second, linear);
+		auto fallback = material->Get(name);
+		if (!fallback) fallback = ShaderGlobals::Get(name);
+		return WriteValue(name, kind, fallback, linear);
+	}
+	constexpr std::string_view options[] = {"ink", "sortingLayer", "sortingOrder", "castShadows", "receiveShadows"};
+	const bool polyx = key.starts_with("polyx");
+	if (polyx || std::ranges::contains(options, key))
+	{
+		if (polyx && ProjectGraphicsPipeline() != GraphicsPipeline::Polyx)
+		{
+			if (!value.is_null()) return true;
+			if (key == "polyxSnap") return int(PolyxMeshSettings::Snap::Off);
+			if (key == "polyxReveal") return int(PolyxMeshSettings::Reveal::Off);
+			if (key == "polyxYaw") return 0.f;
+			return false;
+		}
+		Json settings = {{"ink", renderer.ink},
+			{"sortingLayer", renderer.sortingLayer}, {"sortingOrder", renderer.sortingOrder},
+			{"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows}};
+#if LIGHTSTEAM_HAS_POLYX
+		renderer.polyx.Save(settings);
+#endif
+		if (value.is_null()) return settings.at(key);
+		settings.at(key) = value;
+		renderer.SetRenderOptions(settings);
+		return true;
+	}
+	return ProcessSlot(renderer, key, value);
+}
+
+Scripts::Json RuntimeMaterials::ProcessParticle(MaterialSlot& slot, const std::string& key, const Json& value)
+{
+	return ProcessSlot(slot, key, value);
 }
 
 void RuntimeMaterials::Reset()
 {
+	for (auto* target : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::RENDER_TEXTURE))
+		target->ResetOverrides();
+	for (auto* light : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::LIGHTING))
+		light->ResetOverrides();
+	for (auto* sky : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::SKYBOX))
+		sky->ResetOverrides();
 	for (auto* asset : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
 	{
 		asset->Reload();

@@ -5,7 +5,7 @@ Lightsteam has an editor and a player that share one core library. The editor ad
 ```mermaid
 graph TD
     Editor["Lightsteam Engine.exe<br/>editor windows, importers, compilers, Ember"]
-    Player["LightsteamPlayer.exe<br/>exported games"]
+    Player["One specialized player<br/>per exported game"]
     Core["LightsteamCore<br/>modules, scene, renderer, physics, script host"]
     Jolt["LightsteamJolt"]
     Api["Lightsteam.dll<br/>C# gameplay API"]
@@ -147,15 +147,19 @@ A project is a folder with a `project.lightsteam` file. The editor keeps the lis
 
 ### Forward rendering
 
-- **Decision**: a forward renderer with a fixed list of 32 lights and no shadows.
-- **Why**: it is simple, and custom shaders and blending work without special cases.
-- **Cost**: many lights are expensive, because every pixel considers all of them.
+Surface shaders use a clustered forward renderer. Opaque and transparent surfaces share the same conservative light lists. Custom vertex and fragment shaders can keep the earlier 32-light interface. Dense clusters can fall back to evaluating the full visible list. Shadow maps and style-specific camera layers add passes when requested. See [Rendering internals](Vulkan.md).
 
 ### Ember uses editor commands
 
 - **Decision**: the AI model can only propose commands, which the editor checks and runs.
 - **Why**: permissions, approvals and undo work for every model and provider.
 - **Cost**: every new ability needs a command. See [Ember](Ember.md).
+
+### Rendering pipelines and graphics profiles
+
+`GraphicsSettings` holds the chosen pipeline and its named profiles. Each project uses Rasterized, Ray-tracing or Polyx. The editor keeps all implementations and applies pipeline changes after a restart. The player runs one pipeline and selects among its exported profiles without restarting.
+
+The three player targets share the core and runtime libraries. Each target specializes the pipeline dispatcher, Vulkan backend, settings readers, shader support and player bindings. The linker takes the selected pipeline from the core library. The editor can dispatch to all three. See [Render pipelines](Vulkan.md#render-pipelines).
 
 ## Where to find things
 
@@ -166,6 +170,11 @@ A project is a folder with a `project.lightsteam` file. The editor keeps the lis
 | Loading and saving scenes | `SceneFormat`, `ModuleScene` |
 | Drawing | `ModuleRenderer3D`, `Graphics`, `Presentation`. See [Rendering](Vulkan.md). |
 | Cameras, skyboxes, camera feeds | `Camera*.cpp`, `ComponentCamera` |
+| The steps of one drawn view | `ForwardPass` |
+| Pipeline selection and shared work | [RenderPipeline](../Source/RenderPipeline.h), [ForwardPass](../Source/ForwardPass.cpp), [shared 3D settings and post processing](../Source/Pipelines/Shared) |
+| Rasterized | [RasterizedPipeline](../Source/Pipelines/Rasterized) |
+| Ray-tracing | [RayTracingPipeline, ray lighting, queries and shaders](../Source/Pipelines/RayTracing) |
+| Polyx | [PolyxPipeline, grid, snapping and texel splatting](../Source/Pipelines/Polyx) |
 | Game UI | `ModuleUI`, `UIRenderer`, `UIStyle`, `UIEditor`, `ComponentUI`, `Managed/Lightsteam/UI.cs` |
 | Shaders and materials | `Shader*.cpp`, `Material.cpp`, `BaseShaders.h` |
 | The C# API | `Managed/Lightsteam`, `ScriptRuntime.cpp` |

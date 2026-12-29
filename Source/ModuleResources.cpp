@@ -1,6 +1,7 @@
 #include "Tools/MiniaudioUtilities.h"
 #include "AudioTypes.h"
 #include "ModuleResources.h"
+#include "RenderingPackage.h"
 #include "Application.h"
 #include "GameConfig.h"
 
@@ -60,6 +61,8 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::MODEL: toReturn = new ResourceModel(uuid); break;
 		case RESOURCE_TYPE::MESH: toReturn = new ResourceMesh(uuid); break;
 		case RESOURCE_TYPE::SHADER: toReturn = new ResourceShader(uuid); break;
+		case RESOURCE_TYPE::LIGHTING:
+		case RESOURCE_TYPE::RENDER_PROFILE:
 		case RESOURCE_TYPE::SKYBOX:
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
@@ -189,6 +192,10 @@ bool ModuleResources::Init()
 			{
 				auto* texture = static_cast<ResourceTexture*>(resource);
 				texture->linear = item.value("linear", false);
+				texture->nearest = item.value("nearest", false);
+				texture->sampling = ResourceTexture::ReadSampler(item);
+				texture->mipmaps = item.value("mipmaps", false);
+				texture->compressed = item.value("compressed", false);
 				if (item.contains("sprites"))
 					texture->sprites = item.at("sprites");
 			}
@@ -320,6 +327,8 @@ void ModuleResources::ImportFile(Resource* resource)
 			resource->SetName(ProjectManager::GetFilename(resource->GetAssetsFile()));
 			resource->SetVersion("1");
 			break;
+		case RESOURCE_TYPE::LIGHTING:
+		case RESOURCE_TYPE::RENDER_PROFILE:
 		case RESOURCE_TYPE::SKYBOX:
 		case RESOURCE_TYPE::RENDER_TEXTURE: static_cast<CameraAsset*>(resource)->Import(); break;
 		case RESOURCE_TYPE::TEXTURE: TextureImporter::ImportToProject((ResourceTexture*)resource); break;
@@ -354,6 +363,8 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 	{
 		if (folder->projectItem[i]->resUuid.empty())
 		{
+			// Package sources are documents. The shader registry owns their compiled programs.
+			if (folder->projectItem[i]->path.starts_with(RenderingPackage::root)) continue;
 			// Script metadata and file operations are owned by the editor's document service.
 			const auto type = GetResourceType(folder->projectItem[i]->extension);
 			if (type == RESOURCE_TYPE::SCRIPT) continue;
@@ -367,12 +378,36 @@ void ModuleResources::FolderFileCheck(ProjectFolder* folder, bool fullCheck)
 			{
 				// Load meta file
 				res->Load();
+				// A model importer can register generated materials and maps before the folder scan.
+				if (type == RESOURCE_TYPE::MATERIAL || type == RESOURCE_TYPE::TEXTURE)
+				{
+					auto it = resProps->resources.find(res->GetUUID());
+					if (it != resProps->resources.end() && it->second && it->second->GetType() == type &&
+						it->second->GetAssetsFile() == res->GetAssetsFile())
+					{
+						folder->projectItem[i]->resUuid = res->GetUUID();
+						delete res;
+						continue;
+					}
+				}
 			}
 
 			// Import the file if the meta doesn't have a direction to the project file or the project file can't be found.
 			const bool oldShader = res->GetType() == RESOURCE_TYPE::SHADER &&
-				static_cast<ResourceShader*>(res)->binaryFormat != ShaderManager::VulkanFormat;
-			if (oldShader || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
+				!ShaderManager::CurrentFormat(static_cast<ResourceShader*>(res)->binaryFormat);
+			bool missingMesh = false;
+			if (auto* model = dynamic_cast<ResourceModel*>(res))
+			{
+				for (auto* mesh : model->meshes)
+				{
+					if (mesh->GetProjectFile().empty() || !ProjectManager::Exists(mesh->GetProjectFile()))
+					{
+						missingMesh = true;
+						break;
+					}
+				}
+			}
+			if (oldShader || missingMesh || res->GetProjectFile().empty() || !ProjectManager::Exists(res->GetProjectFile()))
 			{
 				res->CleanInstance();
 				ImportFile(res); // Imports to project
@@ -414,16 +449,18 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 	if (is("spriteatlas"))
 		return RESOURCE_TYPE::UI_ATLAS;
 	if (is("json")) return RESOURCE_TYPE::JSON_DOCUMENT;
-	if (is("txt")) return RESOURCE_TYPE::PLAIN_TEXT;
+	if (is("txt") || is("hlsl") || is("hlsli")) return RESOURCE_TYPE::PLAIN_TEXT;
 	if (is("md") || is("markdown")) return RESOURCE_TYPE::MARKDOWN;
 	if (is("cs")) return RESOURCE_TYPE::SCRIPT;
 	if (is("prefab")) return RESOURCE_TYPE::PREFAB;
 	if (is("skybox")) return RESOURCE_TYPE::SKYBOX;
+	if (is("lighting")) return RESOURCE_TYPE::LIGHTING;
+	if (is("renderprofile")) return RESOURCE_TYPE::RENDER_PROFILE;
 	if (is("rendertexture")) return RESOURCE_TYPE::RENDER_TEXTURE;
 	if (is("material") || is("mat")) return RESOURCE_TYPE::MATERIAL;
 	if (is("shader") || is("lss")) return RESOURCE_TYPE::SHADER;
 	if (is("fbx") || is("dae") || is("glb") || is("gltf")) return RESOURCE_TYPE::MODEL;
-	if (is("dds") || is("png") || is("tga")) return RESOURCE_TYPE::TEXTURE;
+	if (is("dds") || is("png") || is("tga") || is("hdr")) return RESOURCE_TYPE::TEXTURE;
 	if (is("mh")) return RESOURCE_TYPE::MESH;
 	if (is("sc")) return RESOURCE_TYPE::SCENE;
 	return RESOURCE_TYPE::UNKNOWN;

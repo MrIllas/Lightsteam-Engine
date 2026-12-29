@@ -483,6 +483,12 @@ size_t WindowEvolveEmber::Chosen() const
 void WindowEvolveEmber::DrawLimits()
 {
 	ImGui::Spacing();
+	ImGui::Checkbox("Allow delegation during practice", &delegation);
+	ImGui::SetItemTooltip("Workers use the model and effort being tested. Their usage counts toward the practice budget. All editors share the worker limit, with priority for live work.");
+	if (delegation && ai.skills.concurrency == 0)
+	{
+		Wrapped("Delegation is disabled under Configuration > Ember > Sub-agents.");
+	}
 	ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
 	ImGui::InputInt("Tries per request", &repeats);
 	ImGui::SetItemTooltip("How often Ember repeats each request with each version of its instructions. More tries give steadier scores and cost more.");
@@ -533,6 +539,7 @@ EvolveEmberOptions WindowEvolveEmber::BuildOptions() const
 {
 	EvolveEmberOptions options;
 	options.profile = profile;
+	options.delegation = delegation;
 	options.judge = judge;
 	options.suggestions = suggestions;
 	options.repeats = repeats;

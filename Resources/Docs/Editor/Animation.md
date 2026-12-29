@@ -2,7 +2,7 @@
 
 ## Place Ember
 
-1. Choose **Nodes > Ember** or right-click in **Hierarchy** and choose **Create > Ember**.
+1. Choose **Nodes > Ember** or right-click in **Hierarchy** and choose **New > Ember**.
 2. Put the character's origin on a surface with a collider. Frame it with your scene's camera.
 3. Wait for C# compilation to finish and press **Play**.
 

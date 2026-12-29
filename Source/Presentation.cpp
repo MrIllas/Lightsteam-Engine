@@ -1,10 +1,11 @@
 #include "Presentation.h"
-#include "GraphicsTest.h"
 #include "RenderTrace.h"
 #include <vector>
 #include <algorithm>
 #include <map>
+#include <cstdio>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <memory>
 
@@ -15,7 +16,6 @@ namespace Presentation
 		VkDevice device;
 		uint32_t family;
 		bool maintenance;
-		using Graphics::Test::Fault;
 		void Checked(VkResult result, const char* operation)
 		{
 			if (result != VK_SUCCESS)
@@ -26,10 +26,9 @@ namespace Presentation
 
 		// Publish a Vulkan output handle only after success, even on partial construction.
 		template<class T, class Info, class CreateFunction>
-		void Create(T& dest, const Info& info, CreateFunction fn, const char* name, Fault fault = Fault::None)
+		void Create(T& dest, const Info& info, CreateFunction fn, const char* name)
 		{
 			T value{};
-			if (fault != Fault::None && Graphics::Test::Take(fault)) Checked(VK_ERROR_OUT_OF_HOST_MEMORY, name);
 			Checked(fn(device, &info, nullptr, &value), name);
 			dest = value;
 		}
@@ -103,7 +102,7 @@ namespace Presentation
 				Checked(r, "vkGetSwapchainImagesKHR(count)");
 				if (count < minimum || count > 65536) throw std::runtime_error("Invalid swapchain image count");
 				std::vector<VkImage> images(count);
-				r = Graphics::Test::Take(Fault::Incomplete) ? VK_INCOMPLETE : vkGetSwapchainImagesKHR(device, chain, &count, images.data());
+				r = vkGetSwapchainImagesKHR(device, chain, &count, images.data());
 				if (r == VK_INCOMPLETE) continue;
 				Checked(r, "vkGetSwapchainImagesKHR(images)");
 				if (count < minimum) throw std::runtime_error("Swapchain has too few images");
@@ -125,7 +124,7 @@ namespace Presentation
 	{
 		VkCommandPoolCreateInfo pool{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
 		pool.queueFamilyIndex = family;
-		Create(frame.CommandPool, pool, vkCreateCommandPool, "vkCreateCommandPool(slot)", Fault::Slot);
+		Create(frame.CommandPool, pool, vkCreateCommandPool, "vkCreateCommandPool(slot)");
 		VkCommandBufferAllocateInfo alloc{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
 		alloc.commandPool = frame.CommandPool;
 		alloc.commandBufferCount = 1;
@@ -160,7 +159,7 @@ namespace Presentation
 		// Passing oldSwapchain retires it even on failure. Never restore the old active record.
 		s.active = std::make_unique<Generation>();
 		auto& g = *s.active;
-		Create(g.chain, info, vkCreateSwapchainKHR, "vkCreateSwapchainKHR", Fault::Swapchain);
+		Create(g.chain, info, vkCreateSwapchainKHR, "vkCreateSwapchainKHR");
 		if (maintenance) s.previous.clear();
 		else if (!s.previous.empty())
 		{
@@ -192,7 +191,7 @@ namespace Presentation
 		pass.pAttachments = &attachment;
 		pass.pSubpasses = &sub;
 		pass.pDependencies = &dependency;
-		Create(w.RenderPass, pass, vkCreateRenderPass, "vkCreateRenderPass(surface)", Fault::Pass);
+		Create(w.RenderPass, pass, vkCreateRenderPass, "vkCreateRenderPass(surface)");
 		VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
 		if (!maintenance && !s.proof) Create(s.proof, fence, vkCreateFence, "vkCreateFence(successor)");
 		for (uint32_t i = 0; i < count; ++i)
@@ -204,16 +203,16 @@ namespace Presentation
 			view.image = images[i];
 			view.format = info.imageFormat;
 			view.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-			Create(frame.BackbufferView, view, vkCreateImageView, "vkCreateImageView(surface)", i == 1 ? Fault::SecondView : Fault::None);
+			Create(frame.BackbufferView, view, vkCreateImageView, "vkCreateImageView(surface)");
 			VkFramebufferCreateInfo fb{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};
 			fb.renderPass = w.RenderPass;
 			fb.attachmentCount = fb.layers = 1;
 			fb.pAttachments = &frame.BackbufferView;
 			fb.width = info.imageExtent.width;
 			fb.height = info.imageExtent.height;
-			Create(frame.Framebuffer, fb, vkCreateFramebuffer, "vkCreateFramebuffer(surface)", Fault::Framebuffer);
+			Create(frame.Framebuffer, fb, vkCreateFramebuffer, "vkCreateFramebuffer(surface)");
 			VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-			Create(g.signals[i], sem, vkCreateSemaphore, "vkCreateSemaphore(present)", Fault::Signal);
+			Create(g.signals[i], sem, vkCreateSemaphore, "vkCreateSemaphore(present)");
 			w.FrameSemaphores[i].RenderCompleteSemaphore = g.signals[i];
 			if (maintenance) Create(g.images[i].presentFence, fence, vkCreateFence, "vkCreateFence(present)");
 			if (secondary) CreateSlot(frame, w.FrameSemaphores[i].ImageAcquiredSemaphore);

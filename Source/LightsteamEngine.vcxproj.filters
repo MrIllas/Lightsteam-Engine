@@ -16,9 +16,6 @@
     <ClCompile Include="Authoring.cpp">
       <Filter>Source\Tools\Authoring</Filter>
     </ClCompile>
-    <ClCompile Include="ScriptTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClCompile Include="ScriptInspector.cpp">
       <Filter>Source\Tools\Scripting</Filter>
     </ClCompile>
@@ -37,33 +34,36 @@
     <ClInclude Include="PrefabEditor.h">
       <Filter>Header\Tools\Prefabs</Filter>
     </ClInclude>
-    <ClInclude Include="PrefabTests.h">
-      <Filter>Header\Tests</Filter>
-    </ClInclude>
-    <ClInclude Include="ApiProbe.h">
-      <Filter>Header\Tests</Filter>
-    </ClInclude>
-    <ClInclude Include="MathProbe.h">
-      <Filter>Header\Tests</Filter>
-    </ClInclude>
     <ClInclude Include="CurveEditor.h">
       <Filter>Header\Tools\Authoring</Filter>
     </ClInclude>
-    <ClCompile Include="PhysicsQueryTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
-    <ClCompile Include="PhysicsTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClCompile Include="PhysicsGizmos.cpp">
       <Filter>Source\Tools\Authoring</Filter>
     </ClCompile>
     <ClInclude Include="PhysicsGizmos.h">
       <Filter>Header\Tools\Authoring</Filter>
     </ClInclude>
-    <ClCompile Include="VulkanTest.cpp">
-      <Filter>Source\Tests</Filter>
+    <ClCompile Include="ShaderAuthoring.cpp">
+      <Filter>Source</Filter>
     </ClCompile>
+    <ClInclude Include="BakedLightingEditor.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="ScenePreviews.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="LightingBaker.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="IndirectBake.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowLighting.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderAuthoring.h">
+      <Filter>Header</Filter>
+    </ClInclude>
     <ClCompile Include="External\GPUDetect\DeviceId.cpp">
       <Filter>External\GPUDetect</Filter>
     </ClCompile>
@@ -160,9 +160,6 @@
     <ClCompile Include="EmberWindows.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
-    <ClCompile Include="PrefabTests.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClCompile Include="EmberContext.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -193,9 +190,6 @@
     <ClCompile Include="EmberPracticeFiles.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
-    <ClCompile Include="EmberScriptedModel.cpp">
-      <Filter>Source\Ember\Core</Filter>
-    </ClCompile>
     <ClCompile Include="EvolveEmber.cpp">
       <Filter>Source\Ember\Core</Filter>
     </ClCompile>
@@ -219,12 +213,6 @@
     </ClCompile>
     <ClCompile Include="EmberTrial.cpp">
       <Filter>Source\Ember\Core</Filter>
-    </ClCompile>
-    <ClCompile Include="EmberTrialTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
-    <ClCompile Include="EmberEditorTest.cpp">
-      <Filter>Source\Tests</Filter>
     </ClCompile>
     <ClCompile Include="EmberVault.cpp">
       <Filter>Source\Ember\Storage</Filter>
@@ -280,8 +268,23 @@
     <ClCompile Include="EmberSkillUI.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
+    <ClCompile Include="EmberTeam.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberActivity.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberAnimation.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberCapacity.cpp">
+      <Filter>Source\Ember\Core</Filter>
+    </ClCompile>
     <ClCompile Include="EmberChat.cpp">
       <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
+    <ClCompile Include="EmberWeb.cpp">
+      <Filter>Source\Ember\Core</Filter>
     </ClCompile>
     <ClCompile Include="EmberTasks.cpp">
       <Filter>Source\Ember\UI</Filter>
@@ -303,6 +306,9 @@
     <ClCompile Include="WindowEvolveEmber.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
+    <ClCompile Include="WindowAIChatTeam.cpp">
+      <Filter>Source\Ember\UI</Filter>
+    </ClCompile>
     <ClCompile Include="WindowAIChat.cpp">
       <Filter>Source\Ember\UI</Filter>
     </ClCompile>
@@ -312,14 +318,14 @@
     <ClCompile Include="ProjectHistory.cpp">
       <Filter>Source\Tools\History</Filter>
     </ClCompile>
-    <ClCompile Include="HistoryTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClInclude Include="ProjectHistory.h">
       <Filter>Header\Tools\History</Filter>
     </ClInclude>
     <ClCompile Include="ModuleEditor.cpp">
       <Filter>Source\Core\Modules</Filter>
+    </ClCompile>
+    <ClCompile Include="Window.cpp">
+      <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowAbout.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -330,11 +336,11 @@
     <ClCompile Include="WindowConsole.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
-    <ClCompile Include="PanelMaximizer.cpp">
+    <ClCompile Include="EditorLayouts.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
-    <ClCompile Include="PanelMaximizerTest.cpp">
-      <Filter>Source\Tests</Filter>
+    <ClCompile Include="PanelMaximizer.cpp">
+      <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowGame.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -345,10 +351,37 @@
     <ClCompile Include="EditorHierarchy.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="CommandPalette.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="InspectorReference.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowUsages.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="WindowHierarchy.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="MaterialEditor.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="AssetPreview.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="BakedLightingEditor.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ScenePreviews.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LightingBaker.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="IndirectBake.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowLighting.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="InspectorAssets.cpp">
@@ -387,14 +420,14 @@
     <ClCompile Include="AssetVault.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="VaultMetadata.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="VaultTransfer.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="VaultTagging.cpp">
       <Filter>Source\Core\Windows</Filter>
-    </ClCompile>
-    <ClCompile Include="VaultTest.cpp">
-      <Filter>Source\Tests</Filter>
     </ClCompile>
     <ClCompile Include="WindowLibrary.cpp">
       <Filter>Source\Core\Windows</Filter>
@@ -402,10 +435,10 @@
     <ClCompile Include="WindowLibraryGrid.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
-    <ClCompile Include="LibraryTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClCompile Include="LibraryFiles.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LibraryImport.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="LibraryThumbnails.cpp">
@@ -418,6 +451,12 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="SceneNavigation.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ScenePlacement.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneSelection.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="SceneTransform.cpp">
@@ -445,6 +484,15 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Shared\ForwardProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\RayTracing\RayTracingProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxProjectSettings.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="GameArchive.cpp">
@@ -510,9 +558,6 @@
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberPracticeFiles.h">
-      <Filter>Header\Ember\Core</Filter>
-    </ClInclude>
-    <ClInclude Include="EmberScriptedModel.h">
       <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EvolveEmber.h">
@@ -584,8 +629,20 @@
     <ClInclude Include="EmberSkillUI.h">
       <Filter>Header\Ember\UI</Filter>
     </ClInclude>
+    <ClInclude Include="EmberActivity.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberAnimation.h">
+      <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberCapacity.h">
+      <Filter>Header\Ember\Core</Filter>
+    </ClInclude>
     <ClInclude Include="EmberChat.h">
       <Filter>Header\Ember\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="EmberWeb.h">
+      <Filter>Header\Ember\Core</Filter>
     </ClInclude>
     <ClInclude Include="EmberComposer.h">
       <Filter>Header\Ember\UI</Filter>
@@ -625,6 +682,9 @@
     <ClInclude Include="WindowConsole.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
+    <ClInclude Include="EditorLayouts.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
     <ClInclude Include="PanelMaximizer.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
@@ -635,6 +695,15 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorHierarchy.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="CommandPalette.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="InspectorReference.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowUsages.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="WindowHierarchy.h">
@@ -673,6 +742,9 @@
     <ClInclude Include="FontPreview.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
+    <ClInclude Include="VaultMetadata.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
     <ClInclude Include="AssetVault.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
@@ -680,6 +752,12 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryFiles.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="LibraryImport.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="AssetPreview.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="LibraryThumbnails.h">
@@ -692,6 +770,12 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="SceneNavigation.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="ScenePlacement.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneSelection.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="SceneTransform.h">
@@ -795,14 +879,8 @@
     <Filter Include="External\ImGuiColorTextEdit">
       <UniqueIdentifier>{af43323e-302e-4e20-89f6-77457a93c04b}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Header\Tests">
-      <UniqueIdentifier>{7ffabd49-608d-4581-9172-d3eef04fa127}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Resources">
       <UniqueIdentifier>{8ad77a8c-df21-4cbb-95a2-5233a96e90ae}</UniqueIdentifier>
-    </Filter>
-    <Filter Include="Source\Tests">
-      <UniqueIdentifier>{f7104896-a5da-474b-8c2f-e9d6e4b7f29c}</UniqueIdentifier>
     </Filter>
     <Filter Include="Resources\Application">
       <UniqueIdentifier>{8a0e0a38-a05b-4122-ae05-f683eca28787}</UniqueIdentifier>
@@ -893,17 +971,11 @@
     <ClCompile Include="AudioEditor.cpp">
       <Filter>Source\Audio</Filter>
     </ClCompile>
-    <ClCompile Include="AudioTest.cpp">
-      <Filter>Source\Tests</Filter>
-    </ClCompile>
     <ClCompile Include="WindowAudioMixer.cpp">
       <Filter>Source\Audio</Filter>
     </ClCompile>
     <ClInclude Include="AudioEditor.h">
       <Filter>Header\Audio</Filter>
-    </ClInclude>
-    <ClInclude Include="AudioTest.h">
-      <Filter>Header\Tests</Filter>
     </ClInclude>
   </ItemGroup>
 </Project>

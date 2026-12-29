@@ -1,6 +1,8 @@
 #include "EmberMaterials.h"
+#include "ComponentMeshRenderer.h"
 #include "EmberActions.h"
 #include "Material.h"
+#include "MaterialEditor.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
@@ -50,6 +52,7 @@ namespace
 		Json result = {{"name", property.name}, {"label", property.label}, {"type", ShaderValues::TypeName(property.type)},
 			{"default", ShaderValues::Write(property.initial)}};
 		if (property.type == PropertyType::Range) result["range"] = {property.minimum, property.maximum};
+		if (!property.semantic.empty()) result["semantic"] = property.semantic;
 		return result;
 	}
 
@@ -117,7 +120,14 @@ namespace
 
 	void Apply(Material& material, const Json& args)
 	{
-		if (args.contains("shader")) material.SetShader(EmberMaterials::FindShader(args.at("shader").get<std::string>()));
+		if (args.contains("shader"))
+		{
+			const auto id = EmberMaterials::FindShader(args.at("shader").get<std::string>());
+			auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(id.c_str());
+			if (asset && ShaderManager::IsGenerator(*asset))
+				throw Ember::EditorIssue("Assign a compute generator to a Render Texture. Choose a graphics shader for the material.");
+			material.SetShader(id);
+		}
 		for (auto& name : args.value("reset", Json::array()))
 		{
 			material.Reset(name.get<std::string>());
@@ -192,6 +202,8 @@ Json EmberMaterials::DescribeShader(const Json& args)
 		if (const auto problem = ShaderManager::Problem(id); !problem.empty()) result["error"] = problem;
 		if (!shader) return result;
 		result["name"] = shader->Name();
+		result["generator"] = shader->IsGenerator();
+		result["features"] = shader->Features().List();
 		result["state"] = DescribeState(shader->State());
 		for (auto& property : shader->Properties())
 		{
@@ -208,6 +220,7 @@ Json EmberMaterials::DescribeShader(const Json& args)
 			continue;
 		}
 		Json row = {{"name", entry.name}, {"id", entry.id}};
+		row["generator"] = asset && ShaderManager::IsGenerator(*asset);
 		if (asset) row["path"] = asset->GetAssetsFile();
 		if (const auto problem = ShaderManager::Problem(entry.id); !problem.empty()) row["error"] = problem;
 		shaders.push_back(row);
@@ -215,10 +228,12 @@ Json EmberMaterials::DescribeShader(const Json& args)
 	return shaders;
 }
 
-Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
+Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args, ComponentMeshRenderer* renderer)
 {
+	const bool unique = args.value("makeUnique", false);
+	if (unique && !renderer) throw Ember::EditorIssue("Choose a mesh node to make its material unique.");
 	const bool change = IsChange(args);
-	const unsigned required = change ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead;
+	const unsigned required = change && !unique ? FolderAccess::AIRead | FolderAccess::AIWrite : FolderAccess::AIRead;
 	if (!AIAccessible(asset.GetAssetsFile(), required))
 	{
 		throw Ember::EditorIssue("This material is not available to Ember.");
@@ -228,13 +243,21 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
 	{
 		throw Ember::EditorIssue("The material cannot be read: " + asset.Problem());
 	}
+	if (unique)
+	{
+		// Validate the full edit before creating a file or changing the renderer binding.
+		Material next(*material);
+		Apply(next, args);
+		auto& copy = MaterialEditor::MakeUnique(renderer->Slot(), next, FolderAccess::AIRead | FolderAccess::AIWrite);
+		return Describe(copy, next);
+	}
 	if (!change)
 	{
 		return Describe(asset, *material);
 	}
 	if (!asset.Editable())
 	{
-		throw Ember::EditorIssue("Materials in Packages are read-only. Create a material in a project asset folder and bind it.");
+		throw Ember::EditorIssue("Materials in Packages are read-only. Use material with node and makeUnique:true to edit a copy.");
 	}
 	Material next(*material);
 	Apply(next, args);
@@ -245,7 +268,7 @@ Json EmberMaterials::Edit(ResourceMaterial& asset, const Json& args)
 
 std::string EmberMaterials::Create(const std::string& name, const Json& args)
 {
-	Material material(name);
+	Material material(name, Material::InitialShader());
 	Apply(material, args);
 	return material.Save().dump(4);
 }

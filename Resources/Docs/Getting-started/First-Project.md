@@ -9,8 +9,8 @@ Make a small game in which you move a cube with the keyboard, then export it. Yo
 
 ## Build the scene
 
-1. In [Hierarchy](../Editor/Hierarchy.md), right-click the root and choose **Primitives > Plane**. This is the floor.
-2. Add **Primitives > Cube** the same way.
+1. In [Hierarchy](../Editor/Hierarchy.md), right-click the root and choose **New > Primitives > Plane**. This is the floor.
+2. Add **New > Primitives > Cube** the same way.
 3. Select the cube. Press **W** in [Scene](../Editor/Scene.md) and drag the green arrow to lift it above the floor.
 4. Look at the Game view. If the cube is out of the picture, select the Main Camera, fly the Scene view to a good spot and press **G**. The camera jumps to your view.
 

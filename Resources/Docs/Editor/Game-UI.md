@@ -2,7 +2,7 @@
 
 ## Make a menu
 
-1. Open the Hierarchy creation menu and choose **UI > Canvas**. Choose **Overlay** for a menu that can run without a camera.
+1. Right-click in the Hierarchy and choose **New > UI > Canvas**. Choose **Overlay** for a menu that can run without a camera.
 2. Under that Canvas create a **Vertical Group** and two **Button** nodes. Rename the buttons and edit **Text > content** on each Label child. Keep the child names when using the supplied controls. The slider, toggle, dropdown and input field look up their visual parts by name.
 3. Switch the Scene toolbar to **2D / Rect**. Use the middle button to pan, the wheel to zoom and **F** to frame the selection. Use the handles to resize a free element or change its anchors. Turn on Snap to align edges and centers with the parent or siblings. Hold Shift to bypass snapping. Press Escape during a drag to cancel it. Moving a free control to a new parent preserves its on-screen bounds when both rectangles are available. Isolate shows just the selected Canvas. In a layout group, adjust padding, spacing and child size instead of dragging a driven position.
 4. Choose different aspect ratios in Game. A fixed resolution uses that many pixels for rendering even if the panel is smaller. **Free Aspect** follows the available space.
@@ -16,7 +16,7 @@
 | Overlay | Draw above the scene. The default scaler uses 1920 by 1080 and blends width and height ratios equally. |
 | Camera | Set camera to a camera node UUID to use its viewport. An empty reference uses the Game view. |
 | World | Position the Canvas Transform in the scene. Its local positive Z side faces the player. Set pixelsPerUnit to control physical size. Depth testing starts enabled. |
-| Texture | Assign a Render Texture as target. Display that texture on a mesh and attach UISurface with the Canvas node UUID for pointer interaction. The mesh needs UVs. |
+| Texture | Assign a Render Texture as target. Display that texture on a mesh and attach UISurface with the Canvas node UUID for pointer interaction. The mesh needs UVs. Enable **Overlay Camera** to add UI to an active [camera feed](Game.md#camera-feeds). |
 
 Project Settings > Game UI sets GPU or CPU rendering, a theme, scale and reduced motion. Leave backend on Project to inherit it or override it on one Canvas. Both paths use CPU layout. CPU draws to a software buffer and uploads the result for Vulkan presentation. Live Render Textures and custom shader materials require GPU drawing. A CPU Canvas still needs Vulkan.
 

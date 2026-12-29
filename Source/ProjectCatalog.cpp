@@ -1,4 +1,5 @@
 #include "ProjectCatalog.h"
+#include "RenderingPackage.h"
 
 #include "GameConfig.h"
 #include "Globals.h"
@@ -183,6 +184,13 @@ namespace
 
 		const auto defaults = GameFiles::Binaries() / "Resources/Defaults";
 		fs::copy_file(defaults / destination.filename(), destination, fs::copy_options::skip_existing);
+	}
+
+	void RefreshPackageMesh(const fs::path& source, const fs::path& destination)
+	{
+		// Update the read-only mesh without replacing its metadata or resource IDs.
+		if (fs::exists(destination) && GameFiles::Read(destination) == GameFiles::Read(source)) return;
+		fs::copy_file(source, destination, fs::copy_options::overwrite_existing);
 	}
 
 	bool Inside(const fs::path& folder, const fs::path& target)
@@ -557,15 +565,19 @@ std::string Projects::PrepareEditor(const fs::path& root)
 	const auto data = ReadManifest(root);
 	fs::create_directories(root / "Assets");
 	fs::create_directories(root / "Resources");
+	for (const auto& [path, text] : RenderingPackage::Files())
+	{
+		const auto file = root / RenderingPackage::root / path;
+		if (!fs::exists(file) || GameFiles::Read(file) != text) GameFiles::Replace(file, text);
+	}
 	const auto primitives = root / Primitives::folder;
-	const auto source = GameFiles::Binaries() / "Resources/Meshes/Primitives";
+	const auto meshes = GameFiles::Binaries() / "Resources/Meshes";
 	fs::create_directories(primitives);
+	const auto preview = root / Primitives::materialPreview;
+	RefreshPackageMesh(meshes / preview.filename(), preview);
 	for (const auto& shape : Primitives::shapes)
 	{
-		// Packages are read-only copies, so an older project receives the corrected meshes. Its metadata keeps the IDs.
-		const auto copy = primitives / shape.file;
-		if (fs::exists(copy) && GameFiles::Read(copy) == GameFiles::Read(source / shape.file)) continue;
-		fs::copy_file(source / shape.file, copy, fs::copy_options::overwrite_existing);
+		RefreshPackageMesh(meshes / "Primitives" / shape.file, primitives / shape.file);
 	}
 	if (!fs::exists(primitives / Primitives::material))
 	{

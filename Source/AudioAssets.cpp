@@ -1,5 +1,4 @@
 #include "AudioEditor.h"
-#include "WindowCodeEditor.h"
 #include "Tools/MiniaudioUtilities.h"
 #include "ModuleAudio.h"
 #include "ModuleResources.h"
@@ -115,7 +114,6 @@ namespace
 		auto canvas = ImGui::GetCursorScreenPos();
 		ImVec2 size{std::max(40.f, ImGui::GetContentRegionAvail().x), 105.f};
 		ImGui::InvisibleButton("Waveform", size);
-		ScriptUI::Mark("AudioWaveform");
 		auto list = ImGui::GetWindowDrawList();
 		list->AddRectFilled(canvas, {canvas.x + size.x, canvas.y + size.y}, ImGui::GetColorU32(ImGuiCol_FrameBg), 4);
 		auto line = [&](float t, ImU32 color)

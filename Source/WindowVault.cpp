@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowVault.h"
+#include "ScenePreviews.h"
 #include "AudioEditor.h"
 #include "EditorTheme.h"
 #include "ProjectCatalog.h"
@@ -21,10 +22,9 @@ using namespace Ember;
 using namespace AssetVault;
 
 WindowVault::WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge)
-	: Window(true), ai(module), audio(audio), library(bridge)
+	: Window(false), ai(module), audio(audio), library(bridge)
 {
 	name = "Vault";
-	keepFocus = true;
 }
 
 void WindowVault::LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load)
@@ -77,6 +77,7 @@ void WindowVault::Start()
 
 void WindowVault::Load(const pugi::xml_node& settings)
 {
+	keepFocus = enabled;
 	folders = settings.attribute("folders").as_bool();
 	filter.supported = settings.attribute("supported").as_bool();
 	filter.category = settings.attribute("category").as_string();
@@ -588,6 +589,17 @@ void WindowVault::Tile(const Asset& item, int index)
 void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
 {
 	auto* draw = ImGui::GetWindowDrawList();
+	if (scenePreviews && Extension(item.name) == ".sc")
+	{
+		auto image = scenePreviews->Vault(catalog.root, item.path, item.version);
+		if (image.handle)
+		{
+			const float ratio = side / std::max(image.width, image.height);
+			ImVec2 half(image.width * ratio * .5f, image.height * ratio * .5f);
+			draw->AddImage(Graphics::UiTexture(image.handle), center - half, center + half);
+			return;
+		}
+	}
 	const bool icon = !ImageFile(item.name) && !ModelFile(item.name);
 	auto key = icon ? "icon:" + Extension(item.name) : item.version + ":" + item.path;
 	auto& entry = images[key];
@@ -711,7 +723,7 @@ void WindowVault::ShowPreview(const Asset& item)
 		{
 			auto source = catalog.Path(item.path);
 			if (ModelFile(item.name)) mesh = std::make_unique<MeshPreview>(source);
-			else if (TextFile(item.name))
+			else if (ext != ".sc" && TextFile(item.name))
 			{
 				std::ifstream stream(source, std::ios::binary);
 				previewText.resize(size_t(std::min<uint64_t>(item.bytes, 65536)));
@@ -734,7 +746,8 @@ void WindowVault::ShowPreview(const Asset& item)
 				refresh = true;
 			}
 		}
-		if (ImageFile(item.name) || mesh || ext == ".pdf")
+		const bool scene = ext == ".sc" && scenePreviews;
+		if (ImageFile(item.name) || mesh || ext == ".pdf" || scene)
 		{
 			auto at = ImGui::GetCursorScreenPos();
 			ImVec2 box(std::max(10.f, ImGui::GetContentRegionAvail().x), std::clamp(ImGui::GetWindowHeight() * .32f, 90.f, 320.f));
@@ -763,7 +776,7 @@ void WindowVault::ShowPreview(const Asset& item)
 				}
 				else pan += io.MouseDelta;
 			}
-			if (refresh)
+			if (refresh && !scene)
 			{
 				Picture picture;
 				if (mesh) picture = mesh->Render(512, yaw, pitch);
@@ -772,18 +785,25 @@ void WindowVault::ShowPreview(const Asset& item)
 				if (preview.handle) retired.push_back(preview.handle);
 				preview = {Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data()), picture.width, picture.height};
 			}
-			if (preview.handle)
+			auto display = preview;
+			if (scene)
+			{
+				auto image = scenePreviews->Vault(catalog.root, item.path, item.version);
+				display = {image.handle, image.width, image.height};
+			}
+			if (display.handle)
 			{
 				auto center = at + box * .5f + pan;
-				auto half = ImVec2(float(preview.width), float(preview.height)) *
-					(.5f * scale * std::min(box.x / preview.width, box.y / preview.height));
+				auto half = ImVec2(float(display.width), float(display.height)) *
+					(.5f * scale * std::min(box.x / display.width, box.y / display.height));
 				auto draw = ImGui::GetWindowDrawList();
 				draw->PushClipRect(at, at + box, true);
-				draw->AddImage(Graphics::UiTexture(preview.handle), center - half, center + half);
+				draw->AddImage(Graphics::UiTexture(display.handle), center - half, center + half);
 				draw->PopClipRect();
 				if (mesh) ImGui::TextDisabled("%zu triangles", mesh->triangles.size());
-				else ImGui::TextDisabled("Preview %d x %d", preview.width, preview.height);
+				else ImGui::TextDisabled("Preview %d x %d", display.width, display.height);
 			}
+			else if (scene) ImGui::TextDisabled("Main camera preview unavailable");
 		}
 		if (!previewText.empty())
 		{
@@ -901,6 +921,11 @@ void WindowVault::Details()
 		{
 			try { library->reveal(path); }
 			catch (const std::exception& e) { message = e.what(); }
+		}
+		if (item.metadata.contains("textureSettings") || item.metadata.contains("audioSettings") ||
+			(item.metadata.contains("dependencies") && !item.metadata.at("dependencies").empty()))
+		{
+			if (ImGui::Button("Restore import settings...")) StartSettingsImport(item.path);
 		}
 		auto id = library->identify(path);
 		if (item.metadata.at("imports").value(id, "") != item.version)

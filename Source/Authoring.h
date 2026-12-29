@@ -15,6 +15,7 @@ namespace Authoring
 	// The IDs that a script field of a native component type can hold on this object.
 	// Colliders and joints also name their shape, because an object can have several.
 	std::map<std::string, std::string> FindReferences(const Json& object, const std::string& type);
+	RESOURCE_TYPE ResourceType(const std::string& name);
 
 	// Installed with the built-in character. Its source always matches the engine's copy.
 	inline constexpr char emberController[] = "Packages/Ember/EmberController.cs";
@@ -31,6 +32,16 @@ namespace Authoring
 		bool ok;
 		Json data;
 		std::string Message() const { return data.value("message", ""); }
+	};
+	struct KeepItem
+	{
+		std::string object, name, label;
+		std::string changed, skipped;
+	};
+	struct KeepReport
+	{
+		uint64_t generation = 0;
+		std::map<std::string, KeepItem> items;
 	};
 	enum class Control
 	{
@@ -102,6 +113,7 @@ namespace Authoring
 		Result Build(const GameBuilder::Settings&);
 		Result SceneFile(ModuleScene&, const std::string& path, bool save);
 		Result SetControl(ModuleScene&, Control);
+		KeepReport lastKeep;
 		Result Validate(const Json& objects, std::function<void(std::string, RESOURCE_TYPE)> resource = {}) const;
 		void SetAutoCompile(bool value);
 		bool autoCompile = true;

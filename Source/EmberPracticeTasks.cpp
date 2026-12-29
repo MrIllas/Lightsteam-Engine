@@ -31,7 +31,7 @@ namespace Ember
 			{
 				auto turn = turns.at(i);
 				if (turn.at("image").get<bool>() || SensitiveText(turn.dump())) continue;
-				for (const char* key : {"startScene", "skills", "research", "checklist"})
+				for (const char* key : {"startScene", "skills", "research", "checklist", "team"})
 				{
 					turn.erase(key);
 				}

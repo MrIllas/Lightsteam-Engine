@@ -9,20 +9,17 @@ class ResourceModel : public Resource
 {
 public:
 	ResourceModel(std::string uuid);
-	~ResourceModel();
-
-	void CleanInstance() override;
 	void PlanDelete() override;
 
-	void CleanMeshRendererMap();
+	void CleanMeshInstances();
 
 protected:
 	nlohmann::JsonData SaveUnique(nlohmann::JsonData data) override;
 	void LoadUnique(nlohmann::JsonData data) override;
 
 public:
-	// For some reason this two maps require to be pointers or otherwise they leave memory leaks.
 	std::vector<ResourceMesh*> meshes;
+	nlohmann::ordered_json importedMaterials = nlohmann::ordered_json::object();
 	std::shared_ptr<const Animation::Rig> AnimationRig();
 	void ReleaseRig();
 

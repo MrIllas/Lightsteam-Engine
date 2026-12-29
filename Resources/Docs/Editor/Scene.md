@@ -2,6 +2,12 @@
 
 **View > Scene & Game > Scene** is where you place and move objects. It has its own camera, separate from the game. Your toolbar and gizmo choices are saved for you in each project. In a narrow panel, tools move into **More Scene tools**.
 
+## Saving
+
+Press **Ctrl+S** in Scene, Hierarchy or Inspector to save the scene. The first save of an
+untitled scene asks for a filename. While [editing a prefab](Prefabs.md#edit-the-source),
+the same shortcut saves the prefab. In [Code Editor](Code-Editor.md) it saves the active tab.
+
 ## Camera shortcuts
 
 These keyboard and mouse shortcuts move the Scene camera.
@@ -17,7 +23,7 @@ These keyboard and mouse shortcuts move the Scene camera.
 | Middle mouse button | Pan |
 | Wheel | Zoom |
 | F | Frame the selection |
-| G | Move the selected object to the camera. This changes the scene. |
+| G | Match the selected object's world position and rotation to the Scene camera, even under a transformed parent. The object's local scale stays the same. |
 
 The Scene camera starts at 6 units per second. When you adjust the fly speed, the viewport briefly shows the new speed. The editor remembers it separately for each project.
 
@@ -25,7 +31,28 @@ The cube in the top right shows the direction. Click an axis to look along it, d
 
 ## Transform tools
 
-Click a mesh or icon to select it, **Ctrl+click** to add or remove one, and click an empty area to clear the selection. Drop a model or [prefab](Prefabs.md) from the Library to place it.
+Click a mesh or icon to select it. **Ctrl+click** adds or removes one object. Click an empty
+area to clear the selection.
+
+Drag with the left mouse button to draw a selection box. Release to select visible parts of
+meshes and icons inside the box. **Shift+drag** adds to the selection and **Ctrl+drag** toggles
+each object once. **Escape** cancels the drag. The box skips hidden and locked objects.
+Start away from transform handles, the navigation cube and the camera preview.
+
+Mesh selection tests the clicked pixel or the pixels in the box against visible geometry.
+Surface shaders reuse their vertex movement and cutouts. A custom shader without a selection
+pass uses the original mesh. Results arrive after the GPU finishes the frame. A newer click
+or a scene change cancels a pending selection.
+
+Drag a model, primitive or [prefab](Prefabs.md) from the Library into Scene. The marker shows
+the contact point and its world coordinates. **Surface** places the object against a mesh.
+On empty space, **Grid** uses the current grid plane. **Free** places it along the viewing
+ray when the ray misses the grid. Press **Escape** before releasing to cancel, or **Ctrl+Z**
+after placing to undo the drop.
+
+Select a camera and click **Pin** above its preview to keep the shot visible as you move
+other objects. **Unpin** follows the selection again. Removing that camera or changing scenes
+clears the pin. See [Game cameras](Game.md#cameras) for more about the preview.
 
 | Keyboard shortcut | Action |
 | --- | --- |

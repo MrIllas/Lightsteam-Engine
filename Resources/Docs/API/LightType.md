@@ -33,6 +33,14 @@ Light in every direction from the position of the object, up to [Range](Light.md
 
 A cone along the forward axis. [SpotAngle](Light.md#spotangle) and [InnerSpotAngle](Light.md#innerspotangle) set its shape.
 
+## Area
+
+`Area = 3`
+
+A one-sided rectangular emitter. Set `Width` and `Height` in metres. The forward
+axis determines the emitting side. Direct illumination uses the rectangle's
+solid angle. Shadowing uses a cube captured from its center.
+
 ## See also
 
 [Light](Light.md) · [RenderSettings](RenderSettings.md)

@@ -4,8 +4,12 @@
 #include "Module.h"
 #include "EditorTheme.h"
 #include "EditorHierarchy.h"
+#include "LibraryImport.h"
 #include "LibraryThumbnails.h"
 #include "PanelMaximizer.h"
+#include "EditorLayouts.h"
+#include "CommandPalette.h"
+#include "BakedLightingEditor.h"
 
 #include <filesystem>
 #include <iostream>
@@ -39,6 +43,8 @@ struct EditorProperties
 public:
 	COLORMODE colorMode = EditorTheme::Default;
 	EditorHierarchy hierarchy;
+	BakedLightingEditor::ProbeCapture reflectionCapture;
+	std::function<void()> openLighting;
 
 	static EditorProperties* Instance();
 
@@ -66,11 +72,7 @@ class ModuleEditor : public Module
 		std::unordered_map<std::string, size_t> objects;
 	};
 	std::unordered_map<int, Perspective> perspectives;
-	friend void TestAnimatedCharacter(Application&, int);
-	friend void EmberEditorTest(Application&, int);
-	friend void VaultEditorTest(Application&, int);
-	friend void InspectorTest(Application&, int);
-	friend void EmberTrialTest(Application&, int);
+	friend class CommandPalette;
 	friend class Ember::TrialHost;
 	void ConnectEmber();
 
@@ -83,6 +85,7 @@ public:
 	bool Start();
 	bool CleanUp();
 
+	UpdateStatus PreUpdate() override;
 	UpdateStatus Update();
 	UpdateStatus PostUpdate();
 
@@ -105,6 +108,12 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
+	struct ViewGroup
+	{
+		const char* title;
+		std::vector<const char*> panels;
+	};
+	static const std::vector<ViewGroup>& ViewGroups();
 	Window* PanelByTitle(std::string_view title) const;
 	// Opens the window or brings it to the front. Never closes it.
 	void OpenPanel(Window& window);
@@ -116,8 +125,10 @@ private:
 
 	void MainMenuBar();
 	void SubMenuBar();
+	void StartPlay();
 	WindowProjectSettings* projectSettings = nullptr;
 	LibraryThumbnails thumbnails;
+	LibraryImport imports;
 
 	void SaveSettingsData(pugi::xml_node& save) override;
 
@@ -126,6 +137,8 @@ private:
 private:
 	std::vector<Window*> windows;
 	PanelMaximizer maximizer{windows};
+	EditorLayouts layouts;
+	CommandPalette palette;
 	int windowGameCount;
 
 	EditorProperties* eProps = nullptr;

@@ -15,6 +15,7 @@
 #pragma region CameraProperties
 CameraProperties::CameraProperties()
 {
+	editorCamera.sceneView = true;
 }
 
 ComponentCamera* CameraProperties::Main() const
@@ -34,6 +35,13 @@ ComponentCamera* CameraProperties::Visible() const
 	return nullptr;
 }
 
+// Scripts can query the last completed draw before Bind latches this frame.
+bool CameraProperties::OwnsGameView(const ComponentCamera& camera) const
+{
+	if (boundToken) return boundToken == camera.token;
+	return lastMainToken == camera.token && Visible() == &camera;
+}
+
 bool CameraProperties::Bound(uint64_t scene) const
 {
 	if (!boundToken || scene != boundScene) return false;
@@ -48,10 +56,31 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 {
 	if (boundToken) return Bound(scene);
 	auto* c = Visible();
-	if (!c || size.x < 1 || size.y < 1) return false;
+	if (!c || size.x < 1 || size.y < 1)
+	{
+		if (lastMainToken) gameView.ResetExposure();
+		gameView.picking.reset();
+		gameView.probe.reset();
+		gameView.shadowHistory.reset();
+		gameView.ResetMotion();
+		lastMainToken = 0;
+		return false;
+	}
+	if (lastMainToken != c->token || boundScene != scene)
+	{
+		gameView.ResetExposure();
+		gameView.probe.reset();
+		gameView.shadowHistory.reset();
+		gameView.ResetMotion();
+		c->camera.ResetExposure();
+		lastMainToken = c->token;
+	}
 	c->SyncTransform();
 	c->camera.Fit(int(size.x), int(size.y));
+	c->camera.TrackTurn(Graphics::FrameCount() + 1);
 	gameView.CopyView(c->camera);
+	// Only the live Game view consumes this camera's requests. Preview copies stay independent.
+	gameView.picking = c->camera.picking;
 	gameView.ResizeTarget(size);
 	gameView.Fit(int(size.x), int(size.y));
 	boundScene = scene;
@@ -118,6 +147,28 @@ bool ModuleCamera3D::CleanUp()
 float ModuleCamera3D::ClampFlySpeed(float speed)
 {
 	return std::clamp(speed, .1f, 1000.f);
+}
+
+bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& view)
+{
+	auto* owner = transform.owner;
+	auto* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	float3 position = view.pos;
+	Quat rotation(view.WorldMatrix());
+	if (parent)
+	{
+		// Camera orientation inherits rotation only. Position also inherits the parent's scale.
+		const auto world = parent->GetWorldMatrix().Transposed();
+		auto inverseBasis = world.Float3x3Part();
+		if (!world.IsFinite() || !inverseBasis.Inverse(1e-8f)) return false;
+		position = inverseBasis.Transform(view.pos - world.TranslatePart());
+		rotation = parent->GetWorldRotation().Inverted() * rotation;
+	}
+	const float3 angles = rotation.Normalized().ToEulerXYZ() * RADTODEG;
+	if (!position.IsFinite() || !angles.IsFinite()) return false;
+	transform.position = position;
+	transform.rotation = angles;
+	return true;
 }
 
 void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
@@ -192,13 +243,13 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 	cProps->editorCamera.frustum.pos += newPos;
 
 
-	// Set GO float4x4 as scene camera
-	if (app->input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !ImGui::GetIO().KeyCtrl &&
-		!ImGui::GetIO().WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
+	if (input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !io.KeyCtrl &&
+		!io.WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))
 	{
-		selected->position = cProps->editorCamera.frustum.pos;
-		float3 rot = cProps->editorCamera.frustum.WorldMatrix().ToEulerXYZ();
-		selected->rotation = float3(math::RadToDeg(rot.x), math::RadToDeg(rot.y), math::RadToDeg(rot.z));
+		if (!AlignToView(*selected, f))
+		{
+			LOG(LOG_TYPE::ATTENTION, "Cannot align %s to the Scene view. Check the parent scale.", selectedGO->name.c_str());
+		}
 	}
 }
 

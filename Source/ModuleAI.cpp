@@ -4,6 +4,7 @@
 #include "EmberVault.h"
 #include "EmberHttp.h"
 #include "EmberProtocol.h"
+#include "EmberWeb.h"
 #include "EmberCredentials.h"
 #include "LSUUID.h"
 #include "Loggs.h"
@@ -106,6 +107,7 @@ namespace Ember
 			case RequestPhase::Processing: label = "Processing response"; break;
 			case RequestPhase::WaitingForImage: label = "Waiting for image"; break;
 			case RequestPhase::ReceivingImage: label = "Receiving image"; break;
+			case RequestPhase::WebResearch: label = "Researching the web"; break;
 		}
 		if (retry) return std::string("Retrying  ·  ") + label;
 		return label;
@@ -117,6 +119,7 @@ namespace Ember
 		activity.lastUpdate = RequestActivity::Clock::now();
 		if (phase != activity.phase)
 		{
+			timer.Start(PhaseActivity(phase, Activity::Wait));
 			activity.phase = phase;
 			activity.started = activity.lastUpdate;
 		}
@@ -126,6 +129,12 @@ namespace Ember
 	{
 		std::lock_guard lock(mutex);
 		return activity;
+	}
+
+	ActivityTimes Operation::Times() const
+	{
+		std::lock_guard lock(mutex);
+		return timer.Read();
 	}
 
 	std::string Operation::TakeText()
@@ -161,6 +170,49 @@ ModuleAI::ModuleAI(Application* app, std::filesystem::path preferences)
 ModuleAI::~ModuleAI()
 {
 	CleanUp();
+}
+
+bool ModuleAI::Available(Pool pool) const
+{
+	const auto active = std::ranges::count_if(workers, [pool](const Worker& worker)
+	{
+		return worker.pool == pool && !worker.job->Done() && !worker.job->stop.stop_requested();
+	});
+	return active < (pool == Pool::Leader ? 1 : 16);
+}
+
+std::shared_ptr<void> ModuleAI::TryWorkerSlot()
+{
+	if (!IsEnabled() || skills.textOnly || !Available(Pool::Subagents)) return {};
+	return workerCapacity.TryAcquire(skills.concurrency);
+}
+
+Profile ModuleAI::WorkerProfile(std::string_view role) const
+{
+	const auto* options = skills.Role(role);
+	if (!options || !skills.RoleEnabled(role)) throw std::runtime_error("This sub-agent role is disabled.");
+	const auto* selected = Active();
+	// Practice always measures the selected target, including its effort.
+	if (!workerCapacity.Practicing())
+	{
+		if (!options->profile.empty()) selected = Find(options->profile);
+		if (!selected || !options->Matches(*selected))
+		{
+			throw std::runtime_error("The sub-agent profile, model or connection changed. Choose it again under Configuration > Ember > Sub-agents.");
+		}
+	}
+	if (!selected || selected->model.empty()) throw std::runtime_error("Choose a model for the sub-agent profile.");
+	if (!UsesPlan(selected->provider) && !Local(selected->provider) && !selected->hasKey)
+	{
+		throw std::runtime_error("The sub-agent profile needs an API key.");
+	}
+	if (selected->provider == Provider::ChatGPT && selected->chatGPTAccount.empty())
+	{
+		throw std::runtime_error("Sign in to the selected ChatGPT account for this sub-agent.");
+	}
+	auto profile = *selected;
+	if (!workerCapacity.Practicing()) profile.SetEffort(options->effort);
+	return profile;
 }
 
 void ModuleAI::CancelChatGPT(const std::string& account)
@@ -249,9 +301,18 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 	}
 	if (request && profile->model.empty()) return fail("Choose a model for this profile.");
 	if (request && request->input.empty()) return fail("Enter a request.");
+	if (request && request->web && (!SupportsWeb(*profile) || !PublicWebQuery(request->input) || skills.textOnly ||
+		workerCapacity.Practicing() || GetApprovals().GetPolicy("search_web") == Policy::Deny))
+	{
+		return fail("Web research is unavailable for this request.");
+	}
 	if (profile->timeout < 0 || profile->timeout > 3600) return fail("Enter 0 for no timeout or 1 to 3600 seconds.");
 	if (auto error = ValidateEndpoint(*profile); !error.empty()) return fail(error.c_str());
-	if (workers.size() >= 16) return fail("Too many active requests. Wait for one to finish.");
+	// ChatSession queues assignments before dispatch. Discovery, sign-in and practice
+	// evaluation cannot take the leader's reserved request or any worker slot.
+	Pool pool = Pool::Services;
+	if (request && request->number > 0) pool = request->subagent ? Pool::Subagents : Pool::Leader;
+	if (!Available(pool)) return fail("Too many active requests. Wait for one to finish.");
 	const auto* saved = Find(profile->id);
 	const bool plan = UsesPlan(profile->provider);
 	if (task == Task::ClaudeLogin && profile->provider != Provider::ClaudeCode) return fail("Select Claude Code first.");
@@ -274,7 +335,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		{
 			request->sessionId = LS_UUID::Generate();
 		}
-		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount});
+		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount, pool});
 		job->remote = request && !plan && !Local(profile->provider);
 		job->activity.retry = request && (request->corrections > 0 || request->omitEffort || request->resumingPlan);
 		if (!plan && task != Task::PlanUsage)
@@ -284,6 +345,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key, &prices = catalog]() mutable
 		{
 			auto start = std::chrono::steady_clock::now();
+			{
+				std::lock_guard lock(job->mutex);
+				job->timer.Start(Activity::Wait);
+			}
 			auto elapsed = [start]
 			{
 				return int(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -300,9 +365,15 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					p.stream = true;
 					key->value = ChatGPT::AccessToken(p.chatGPTAccount, stop);
 				}
+				out.web = request && request->web;
+				if (out.web)
+				{
+					p.stream = p.provider == Provider::ChatGPT;
+					job->SetPhase(RequestPhase::WebResearch);
+				}
 				auto progress = [&](RequestPhase phase)
 				{
-					job->SetPhase(phase);
+					job->SetPhase(out.web ? RequestPhase::WebResearch : phase);
 				};
 				auto get = [&](const std::string& path)
 				{
@@ -315,7 +386,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				{
 					out.planUsage = ReadPlanUsage(p.provider, get(PlanUsagePath(p.provider)));
 				}
-				else if (p.provider == Provider::OpenCode && task != Task::Discovery && (!request || !request->image))
+				else if (p.provider == Provider::OpenCode && task != Task::Discovery)
 				{
 					progress(RequestPhase::CheckingPlan);
 					out.openCodeRoute = CheckOpenCodePlan(p.model, get, out.planUsage);
@@ -323,6 +394,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				}
 				auto text = [&](const std::string& delta)
 				{
+					if (out.web) return;
 					if (p.stream && !out.firstTextMs) out.firstTextMs = elapsed();
 					std::lock_guard lock(job->mutex);
 					job->pending += delta;
@@ -362,6 +434,10 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 					progress(RequestPhase::Processing);
 					decoder.Finish();
 				}
+				if (out.web && (out.webSources.empty() || !out.calls.empty()))
+				{
+					throw std::runtime_error("Web research returned no verifiable public sources.");
+				}
 				if (request && !request->image && !request->schema.is_null() && out.calls.empty())
 				{
 					out.structured = nlohmann::json::parse(out.text, nullptr, false);
@@ -398,7 +474,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				if (status == 429) out.error = "ChatGPT limit reached. Open Manage usage to check your plan and app limits.";
 				if (status == 503) out.error = "ChatGPT plan usage is temporarily unavailable. Try again later.";
 			}
-			if (job->remote && !request->image) out.cost = EstimateCost(prices, p, out.usage);
+			if (job->remote && !request->image && !out.web) out.cost = EstimateCost(prices, p, out.usage);
 			out.httpStatus = status;
 			if (request && request->number > 0) job->original = std::move(*request);
 			if (stop.stop_requested())
@@ -414,6 +490,8 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 				out.structured = nullptr;
 			}
 			out.elapsedMs = elapsed();
+			std::lock_guard lock(job->mutex);
+			job->timer.Stop();
 			job->complete = true;
 		});
 	}
@@ -444,6 +522,7 @@ void ModuleAI::Finish(const Worker& worker)
 
 UpdateStatus ModuleAI::Update()
 {
+	workerCapacity.Update();
 	std::erase_if(workers, [this](const Worker& worker)
 	{
 		if (!worker.job->Done()) return false;

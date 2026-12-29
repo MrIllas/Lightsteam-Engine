@@ -1,6 +1,8 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "AudioEditor.h"
 #include "ModuleEditor.h"
+#include "WindowLighting.h"
+#include "ShaderManager.h"
 #include "ModuleAI.h"
 
 #include "Application.h"
@@ -28,6 +30,7 @@
 #include "WindowAnimation.h"
 #include "WindowInspector.h"
 #include "WindowLibrary.h"
+#include "WindowUsages.h"
 #include "WindowVault.h"
 #include "WindowCodeEditor.h"
 
@@ -134,6 +137,7 @@ void ModuleEditor::LoadIcons()
 	load("Windows/window_about.png", {"About"});
 	load("Windows/window_ai.png", {"AI", WindowAIChat::Title, WindowEvolveEmber::Title});
 	load("Ember/activity.png", {"Ember.Activity"}, false);
+	load("Ember/tasks.png", {"Ember.Tasks"}, false);
 	load("Ember/information.png", {"Ember.Information"});
 	load("Windows/window_code.png", {"Code Editor"});
 	load("Windows/window_console.png", {"Console"});
@@ -206,6 +210,7 @@ bool ModuleEditor::Start()
 	windows.emplace_back(projectSettings);
 	auto* scene = SceneProperties::Instance();
 	scene->scenePath = Projects::StartupScene(projectSettings->settings, projectSettings->loaded);
+	if (scene->scenePath == "Assets/Scenes/Main.sc") Projects::PrepareRenderingShowcase(*app->resources);
 	scene->loadSceneRequest = true;
 	if (scene->scenePath == "Assets/Scenes/Main.sc")
 	{
@@ -219,23 +224,49 @@ bool ModuleEditor::Start()
 	projectSettings->instructions.skills = &ai->skills;
 	windows.emplace_back(new WindowConsole());
 	windows.emplace_back(new WindowScene(*app));
-	windows.emplace_back(new WindowGame(*app));
+	auto* game = new WindowGame(*app);
+	windows.emplace_back(game);
 	windowGameCount = windows.size() - 1;
 	auto* hierarchy = new WindowHierarchy();
+	game->revealCamera = [this, hierarchy](GameObject* object)
+	{
+		hierarchy->Reveal(object);
+		OpenPanel(*hierarchy);
+	};
 	hierarchy->createEmber = [this](GameObject* parent) { Primitives::PlaceEmber(*app->resources, parent); };
 	windows.emplace_back(hierarchy);
 	auto* library = new WindowLibrary(thumbnails);
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
 	windows.emplace_back(library);
+	auto* usages = new WindowUsages();
+	windows.emplace_back(usages);
+	library->revealLibrary = [this, library] { OpenPanel(*library); };
+	library->findUsages = [this, usages](const std::string& path)
+	{
+		usages->Find(path);
+		OpenPanel(*usages);
+	};
+	usages->revealObject = game->revealCamera;
+	usages->revealAsset = [this, library](const std::string& path)
+	{
+		if (!library->RevealFile(path, true)) return false;
+		OpenPanel(*PanelByTitle("Inspector"));
+		return true;
+	};
+	usages->revealSettings = [this] { OpenPanel(*projectSettings); };
 	eProps->codeEditor = new WindowCodeEditor(*app);
 	windows.emplace_back(eProps->codeEditor);
 	ember = new WindowAIChat(*ai, [configuration] { configuration->OpenEmber(); });
 	windows.emplace_back(ember);
 	vaultWindow = new WindowVault(*ai, *app->audio, &ember->Vault());
 	vaultWindow->directory = vaultDirectory;
+	vaultWindow->scenePreviews = &thumbnails.scenes;
 	windows.emplace_back(vaultWindow);
 	audioMixer = new WindowAudioMixer(*projectSettings);
 	windows.emplace_back(audioMixer);
+	auto* lighting = new WindowLighting(*app->scene);
+	windows.emplace_back(lighting);
+	eProps->openLighting = [this, lighting] { OpenPanel(*lighting); };
 	for (auto title : {"Animation", "Animator", "Timeline"}) windows.emplace_back(new WindowAnimation(title));
 	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
 	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
@@ -258,13 +289,20 @@ bool ModuleEditor::Start()
 	windows.emplace_back(new WindowAbout());
 	history = new ProjectHistory(*app, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
 	windows.emplace_back(history);
-	ember->drawHistory = [this](const Ember::Conversation& chat) { history->ChatButtons(chat); };
+	ember->drawHistory = [this](const Ember::Conversation& chat) { history->DrawChatHistoryMenu(chat); };
 	ember->sceneDirty = [this] { return history->Dirty(); };
 	hierarchy->sceneDirty = ember->sceneDirty;
 	ember->saveScene = [this] { history->SaveCurrent(); };
 	app->scene->beforeSave = [this](const std::string& path) { history->CheckSave(path); };
-	app->scene->afterSave = [this](const std::string& path) { history->Saved(path); };
-	app->fileSystem->onDrop = [this] { history->Imported(); };
+	app->scene->afterSave = [this](const std::string& path)
+	{
+		history->Saved(path);
+		thumbnails.scenes.Project(path, true);
+	};
+	app->fileSystem->onDrop = [this](const std::string& path, const std::string& folder)
+	{
+		imports.Drop(path, folder);
+	};
 	ConnectEmber();
 	history->ConnectEmber(*ember);
 	app->input->chatDrop = [this](const char* path, float x, float y) { return vaultWindow->Drop(path, x, y) || ember->Drop(path, x, y); };
@@ -276,6 +314,7 @@ bool ModuleEditor::Start()
 	}
 
 	app->canQuit = [] { return ProjectHistory::current->Quit(); };
+	layouts.Load();
 	Graphics::InitUI();
 
 	return true;
@@ -285,11 +324,13 @@ bool ModuleEditor::CleanUp()
 {
 	if (app->SaveOnExit() && projectSettings) projectSettings->SavePending();
 	app->input->chatDrop = {};
+	app->fileSystem->onDrop = {};
 	app->renderer3D->afterPresent = {};
 	if (ember && ember->chatSession.editor.cancelCapture) ember->chatSession.editor.cancelCapture(0);
 	if (vaultWindow) vaultWindow->Shutdown();
 	if (ember) ember->Shutdown();
 	eProps->hierarchy.Close();
+	eProps->reflectionCapture.Reset();
 	ai->CleanUp();
 	Gizmos::Shutdown();
 	MeshImporter::CleanUp();
@@ -325,12 +366,21 @@ bool ModuleEditor::CleanUp()
 	return true;
 }
 
+UpdateStatus ModuleEditor::PreUpdate()
+{
+	eProps->reflectionCapture.Finish();
+	thumbnails.scenes.Finish();
+	return UPDATE_CONTINUE;
+}
+
 UpdateStatus ModuleEditor::Update()
 {
+	ShaderManager::RefreshIncludes();
 	eProps->hierarchy.Sync(app->scene->Authored());
 	ai->Update();
 	vaultWindow->Poll();
 	DrawEditorGui();
+	thumbnails.scenes.Record();
 
 	return UPDATE_CONTINUE;
 }
@@ -372,7 +422,14 @@ void ModuleEditor::DrawEditorGui()
 	history->Begin();
 	eProps->codeEditor->PollProject();
 	history->PollEmber();
-	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && (GameTime::IsStopped() || !Scripts::gameFocused))
+	const bool editorInput = GameTime::IsStopped() || !Scripts::gameFocused;
+	if (editorInput && ImGui::IsKeyChordPressed(ImGuiKey_F3) &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::GetDragDropPayload() &&
+		!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+	{
+		palette.Open();
+	}
+	if (ImGui::IsKeyPressed(ImGuiKey_F1, false) && editorInput)
 	{
 		auto* focused = ImGui::GetCurrentContext()->NavWindow;
 		std::string_view panel = focused ? focused->RootWindow->Name : "";
@@ -382,6 +439,8 @@ void ModuleEditor::DrawEditorGui()
 	// Menus
 	MainMenuBar();
 	SubMenuBar();
+	palette.Draw(*this);
+	layouts.Dialogs(windows, maximizer);
 	Scripts::gameFocused = false;
 	projectSettings->Shortcuts();
 	UpdateWindows();
@@ -390,6 +449,7 @@ void ModuleEditor::DrawEditorGui()
 	if (audioMixer) audioMixer->Sync();
 	projectSettings->Dialogs();
 	history->End();
+	imports.DrawDialog();
 
 	// Demo
 	// ImGui::ShowDemoWindow();
@@ -405,9 +465,13 @@ void ModuleEditor::DrawEditorGui()
 #pragma region EditorRender
 void ModuleEditor::BeginRender()
 {
+	if (layouts.Pending())
+	{
+		auto* code = eProps->codeEditor;
+		layouts.Apply(windows, maximizer, code->Dirty() ? code : nullptr);
+	}
 	ImGui_ImplVulkan_NewFrame();
 	ImGui_ImplSDL3_NewFrame();
-	ScriptUI::TestInput();
 	ImGui::NewFrame();
 	ImGuizmo::BeginFrame();
 
@@ -429,6 +493,31 @@ void ModuleEditor::EndRender()
 #pragma endregion Imgui Render methods
 
 #pragma region GUI
+const std::vector<ModuleEditor::ViewGroup>& ModuleEditor::ViewGroups()
+{
+	static const auto groups = []
+	{
+		std::vector<ViewGroup> result;
+		for (auto group : Ember::windowGroups)
+		{
+			if (group.members == Ember::Access::About) continue;
+			auto& menus = result.emplace_back(ViewGroup{group.title, {}}).panels;
+			for (auto panel : Ember::panels)
+			{
+				if (group.members & panel.bit) menus.push_back(panel.title);
+			}
+			if (group.members & Ember::Access::Library)
+			{
+				menus.insert(menus.end(), {"Vault", "History", "Find Usages", "Audio Mixer", "Animation", "Animator", "Timeline"});
+			}
+			if (group.members & Ember::Access::Chat) menus.push_back(WindowEvolveEmber::Title);
+		}
+		result.emplace_back(ViewGroup{"Rendering", {"Lighting"}});
+		return result;
+	}();
+	return groups;
+}
+
 void ModuleEditor::MainMenuBar()
 {
 	if (ImGui::BeginMainMenuBar())
@@ -461,26 +550,13 @@ void ModuleEditor::MainMenuBar()
 		};
 		if (ImGui::BeginMenu("View"))
 		{
-			for (auto group : Ember::windowGroups)
+			if (ImGui::MenuItem("Command Palette", "F3")) palette.Open();
+			layouts.Menu();
+			ImGui::Separator();
+			for (const auto& group : ViewGroups())
 			{
-				if (group.members == Ember::Access::About || !ImGui::BeginMenu(group.title)) continue;
-				for (auto panel : Ember::panels)
-				{
-					if (group.members & panel.bit) item(panel.title);
-				}
-				if (group.members & Ember::Access::Library)
-				{
-					item("Vault");
-					item("History");
-					item("Audio Mixer");
-					item("Animation");
-					item("Animator");
-					item("Timeline");
-				}
-				if (group.members & Ember::Access::Chat)
-				{
-					item(WindowEvolveEmber::Title);
-				}
+				if (!ImGui::BeginMenu(group.title)) continue;
+				for (auto title : group.panels) item(title);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMenu();
@@ -507,6 +583,20 @@ void ModuleEditor::MainMenuBar()
 	}
 }
 
+void ModuleEditor::StartPlay()
+{
+	auto* console = static_cast<WindowConsole*>(PanelByTitle("Console"));
+	if (!console->ReportPlay(Authoring::GetProject().SetControl(*app->scene, Authoring::Control::Play)))
+	{
+		OpenPanel(*console);
+		return;
+	}
+	auto& game = *windows[windowGameCount];
+	game.enabled = true;
+	ImGui::SetWindowFocus(game.name.c_str());
+	maximizer.PlayStarted(game);
+}
+
 void ModuleEditor::SubMenuBar()
 {
 	ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -520,7 +610,8 @@ void ModuleEditor::SubMenuBar()
 		if (app->scene->editingPrefab)
 		{
 			ImGui::SetCursorPosY((ImGui::GetWindowHeight() - ImGui::GetFrameHeight()) * .5f);
-			PrefabEditor::Toolbar();
+			PrefabEditor::Toolbar(ember->ToolbarReserve(side));
+			ember->Toolbar(side);
 			ImGui::End();
 			return;
 		}
@@ -552,12 +643,7 @@ void ModuleEditor::SubMenuBar()
 		{
 			if (playbackButton("Play##Toolbar1", "Play", EditorTheme::Success))
 			{
-				if (ScriptUI::SetControl(Authoring::Control::Play))
-				{
-					windows[windowGameCount]->enabled = true;
-					ImGui::SetWindowFocus(windows[windowGameCount]->name.c_str());
-					maximizer.PlayStarted(*windows[windowGameCount]);
-				}
+				StartPlay();
 			}
 		}
 		else
@@ -598,8 +684,7 @@ void ModuleEditor::SubMenuBar()
 		ImGui::PopStyleVar();
 		ImGui::SameLine();
 		auto status = Authoring::GetProject().Status();
-		ImGui::TextDisabled("C#  %s", status.value("state", "").c_str());
-		ember->Toolbar(side);
+		ember->Toolbar(side, "C#  " + status.value("state", ""));
 
 		ImGui::End();
 	}
@@ -616,6 +701,7 @@ Window* ModuleEditor::PanelByTitle(std::string_view title) const
 
 void ModuleEditor::OpenPanel(Window& window)
 {
+	if (maximizer.Maximized() && maximizer.Maximized() != &window) maximizer.Restore();
 	if (!window.enabled)
 	{
 		window.enabled = true;
@@ -653,7 +739,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		const auto node = load.child(windows[i]->SettingsKey());
-		windows[i]->enabled = node.attribute("value").as_bool(windows[i] == vaultWindow);
+		windows[i]->enabled = node.attribute("value").as_bool();
 		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);

@@ -91,12 +91,14 @@ void ProjectManager::FolderSystemUpdate(ProjectFolder* folder, bool recursive)
 	PHYSFS_freeList(entries);
 	folder->scanned = true;
 
-	// Startup also needs the files in the first level of asset folders.
 	if (recursive)
 	{
 		for (auto* child : folder->children)
 		{
-			if (!child->scanned) FolderSystemUpdate(child);
+			if (!child->scanned)
+			{
+				FolderSystemUpdate(child, true);
+			}
 		}
 	}
 }

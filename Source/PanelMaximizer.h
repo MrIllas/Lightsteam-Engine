@@ -19,6 +19,7 @@ public:
 
 	void PlayStarted(Window& game);
 	void Restore();
+	void Reset();
 	// Clears references before a window is removed from the panel list.
 	void Forget(Window& closed);
 

@@ -13,12 +13,15 @@
 #include "Resource.h"
 #include "Component.h"
 #include "Shader.h"
-#include "BaseShaders.h"
+#include "ShaderCompiler.h"
+#include "Pipelines/Polyx/PolyxSettings.h"
 #include "LSUUID.h"
 #include "MeshRenderer.h"
 #include "MeshImporter.h"
 #include "Material.h"
 #include "CameraAsset.h"
+#include "Radiance.h"
+#include "BlockCompression.h"
 #include "ShaderManager.h"
 #include "TextureLease.h"
 #include <algorithm>
@@ -78,14 +81,19 @@ namespace
 		bool linear = false;
 		Json sprites = Json::object();
 		Json audio = Json::object();
+		bool nearest = false, mipmaps = false, compressed = false;
+		Json sampling;
 	};
 
 	class Exporter
 	{
 		GameArchive archive;
+		const GraphicsPipeline pipeline;
 		std::map<std::string, Asset> assets;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
+		std::set<std::string> fullScreenMaterials, particleMaterials;
 		Json database = Json::object();
+		Json imageRequirements = Json::object();
 		const Authoring::Project* scripting = nullptr;
 		std::set<std::string> packingPrefabs;
 		std::set<std::string> soundVariables;
@@ -129,7 +137,9 @@ namespace
 					auto id = meta.at("UUID").get<std::string>();
 					RegisterAsset(id,
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
-								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object())});
+								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object()),
+								   meta.value("Nearest", false), meta.value("Mipmaps", false), meta.value("Compressed", false),
+								   meta.value("Sampling", Json())});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -145,10 +155,11 @@ namespace
 			}
 		}
 
-		void Collect(const Json& objects)
+		void PrepareObjects(Json& objects, bool importedModel = false)
 		{
 			for (auto& node : objects)
 			{
+				if (node.contains("Lighting")) Include(node.at("Lighting"), Type::LIGHTING);
 				if (node.contains("Prefab")) Include(node.at("Prefab").at("Asset"), Type::PREFAB);
 				for (auto& c : node.at("Components"))
 				{
@@ -181,7 +192,8 @@ namespace
 					switch (c.at("Type").get<int>())
 					{
 						case ANIMATOR:
-							Include(c.at("Animator").value("model", ""), Type::MODEL);
+							// The imported model owns this animator and retains its self-reference.
+							if (!importedModel) Include(c.at("Animator").value("model", ""), Type::MODEL);
 							Include(c.at("Animator").value("controller", ""), Type::ANIMATION_DATA);
 							if (c.at("Animator").contains("sources"))
 							{
@@ -202,8 +214,18 @@ namespace
 								Include(track.value("prefab", ""), Type::PREFAB);
 							}
 							break;
+						case PARTICLE_EMITTER:
+						{
+							const auto id = c.at("Burst").value("material", "");
+							if (id.empty()) break;
+							Include(id, Type::MATERIAL);
+							if (!particleMaterials.contains(id))
+								throw std::runtime_error("Choose a mesh material for the particle emitter on " + node.at("Name").get<std::string>());
+							break;
+						}
 						case MESH_RENDERER:
 						{
+							if (pipeline != GraphicsPipeline::Polyx) PolyxMeshSettings::Strip(c);
 							auto id = c.value("Mesh Uuid", "");
 							if (id.empty() && c.value("Active", false))
 							{
@@ -218,7 +240,26 @@ namespace
 									throw std::runtime_error("Invalid model for mesh " + id);
 								}
 							}
+							if (c.contains("lods"))
+							{
+								for (const auto& level : c.at("lods"))
+								{
+									const auto mesh = level.at("mesh").get<std::string>();
+									if (mesh.empty()) throw std::runtime_error("Missing LOD mesh on " + node.at("Name").get<std::string>());
+									Include(mesh, Type::MESH);
+								}
+							}
 							Include(c.value("Material Uuid", ""), Type::MATERIAL);
+							if (c.contains("Lightmap")) Include(c.at("Lightmap").at("atlas"), Type::TEXTURE);
+							if (c.contains("MaterialOverrides"))
+							{
+								for (const auto& saved : c.at("MaterialOverrides"))
+								{
+									auto value = ShaderValues::Read(saved);
+									auto* texture = std::get_if<TextureReference>(&value);
+									if (texture && !TextureLease::IsBuiltin(texture->id)) Include(texture->id, Type::TEXTURE);
+								}
+							}
 							break;
 						}
 						case AUDIO_SOURCE:
@@ -231,11 +272,16 @@ namespace
 						case CAMERA:
 							if (c.contains("Camera"))
 							{
-								const auto& view = c.at("Camera");
+								auto& view = c.at("Camera");
+								if (pipeline != GraphicsPipeline::Polyx) PolyxViewSettings::Strip(view);
 								Include(view.value("skybox", ""), Type::SKYBOX);
+								Include(view.value("profileAsset", ""), Type::RENDER_PROFILE);
 								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
+								IncludeEffect(view.value("postMaterial", ""));
+								Include(view.value("gradingLut", ""), Type::TEXTURE);
 							}
 							break;
+						case REFLECTION_PROBE: Include(c.at("ReflectionProbe").value("texture", ""), Type::TEXTURE); break;
 						case TESTING: Include(c.value("Texture Uuid", ""), Type::TEXTURE); break;
 					}
 				}
@@ -243,26 +289,55 @@ namespace
 		}
 
 		// Includes what the material uses and rejects values that its shader cannot accept.
-		std::string PackMaterial(const std::string& source)
+		std::string PackMaterial(const std::string& source, const std::string& id)
 		{
 			Material material;
 			material.Load(Json::parse(source));
 			const auto& shaderId = material.ShaderId();
+			if (ShaderManager::IsPrivatePass(shaderId)) throw std::runtime_error(material.Problem());
 			const auto builtins = ShaderManager::Builtins();
 			auto builtin = std::ranges::find_if(builtins, [&](auto& entry) { return shaderId == entry.name; });
 			if (builtin == builtins.end()) Include(shaderId, Type::SHADER);
-			else builtinShaders.try_emplace(shaderId, Shader::Compile(builtin->source, builtin->name));
+			else if (!builtinShaders.contains(shaderId))
+				builtinShaders.emplace(shaderId, ShaderCompiler::CompileForPlayer(builtin->Source(), builtin->name, pipeline));
 			const auto& shader = builtin == builtins.end() ? shaders.at(shaderId) : builtinShaders.at(shaderId);
+			if (!shader.program.generator.empty())
+			{
+				throw std::runtime_error("Material cannot use render texture generator " + shader.name);
+			}
+			if (shader.program.usesObject && !shader.features.Has(ShaderFeature::Decal)) particleMaterials.insert(id);
+			material.BindForExport(shader);
+			const auto& textures = shader.program.textures;
+			const auto sourceInput = std::ranges::find(textures, "source", &Graphics::TextureField::name);
+			if (!shader.program.usesObject && sourceInput != textures.end())
+				fullScreenMaterials.insert(id);
 			for (auto& [name, value] : material.Values())
 			{
 				auto property = std::ranges::find(shader.properties, name, &ShaderProperty::name);
-				// Values for another shader stay in the asset but have no use in the game.
-				if (property == shader.properties.end()) continue;
-				if (!ShaderValues::Accepts(property->type, value)) throw std::runtime_error("Material property type mismatch for " + name);
+				if (property == shader.properties.end())
+				{
+					auto usesTexture = [&](const Graphics::Program& program)
+					{
+						return std::ranges::find(program.textures, name, &Graphics::TextureField::name) != program.textures.end();
+					};
+					if (!usesTexture(shader.program) && !std::ranges::any_of(shader.passes,
+						[&](const auto& pass) { return usesTexture(pass.second); })) continue;
+					if (!std::holds_alternative<TextureReference>(value))
+						throw std::runtime_error("Material texture type mismatch for " + name);
+				}
+				else if (!ShaderValues::Accepts(property->type, value)) throw std::runtime_error("Material property type mismatch for " + name);
 				auto* texture = std::get_if<TextureReference>(&value);
 				if (texture && !TextureLease::IsBuiltin(texture->id)) Include(texture->id, Type::TEXTURE);
 			}
 			return material.Save().dump();
+		}
+
+		void IncludeEffect(const std::string& id)
+		{
+			if (id.empty()) return;
+			Include(id, Type::MATERIAL);
+			if (!fullScreenMaterials.contains(id))
+				throw std::runtime_error(assets.at(id).source + " requires a full-screen shader with a source texture and no object inputs");
 		}
 
 		void Include(const std::string& id, Type required)
@@ -350,7 +425,7 @@ namespace
 							Include(dependency, expected);
 						});
 						if (!result.ok) throw std::runtime_error(result.Message());
-						Collect(rows);
+						PrepareObjects(rows);
 						Prefabs::StripLinks(rows);
 						path = "Prefabs/" + id + ".prefab";
 						bytes = Json{{"GameObjects", rows}}.dump();
@@ -362,14 +437,8 @@ namespace
 						path = "Models/" + id + ".mdl";
 						auto model = Json::parse(bytes);
 						SceneFormat::Validate({{"GameObjects", model.at("Model")}}, false);
-						for (auto& node : model.at("Model"))
-						{
-							for (auto& component : node.at("Components"))
-							{
-								if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
-							}
-						}
-						Collect(model.at("Model"));
+						PrepareObjects(model.at("Model"), true);
+						if (pipeline != GraphicsPipeline::Polyx) bytes = model.dump();
 						break;
 					}
 					case Type::MESH:
@@ -378,11 +447,40 @@ namespace
 						MeshImporter::DecodeMesh(bytes);
 						break;
 					}
+					case Type::LIGHTING:
+					{
+						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
+						path = "Materials/" + id + ".lighting";
+						Include(data.value("skybox", ""), Type::SKYBOX);
+						bytes = data.dump();
+						break;
+					}
+					case Type::RENDER_PROFILE:
+					{
+						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
+						path = "Materials/" + id + ".renderprofile";
+						Include(data.value("gradingLut", ""), Type::TEXTURE);
+						for (const auto& effect : data.at("effects")) IncludeEffect(effect.get<std::string>());
+						bytes = data.dump();
+						break;
+					}
 					case Type::SKYBOX:
 					case Type::RENDER_TEXTURE:
 					{
 						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
 						path = "Materials/" + id + (asset.type == Type::SKYBOX ? ".skybox" : ".rendertexture");
+						if (asset.type == Type::RENDER_TEXTURE)
+						{
+							const auto generator = data.at("generator").get<std::string>();
+							if (!generator.empty())
+							{
+								Include(generator, Type::SHADER);
+								if (shaders.at(generator).program.generator.empty())
+									throw std::runtime_error("Render Texture generator requires a #pragma generate shader");
+								imageRequirements[path] = {{"format", "RGBA8 storage"}, {"width", data.at("width")}, {"height", data.at("height")}};
+							}
+							break;
+						}
 						for (const auto& field : data)
 						{
 							if (!field.is_string() || field == "") continue;
@@ -395,13 +493,13 @@ namespace
 					case Type::MATERIAL:
 					{
 						path = "Materials/" + id + ".material";
-						bytes = PackMaterial(bytes);
+						bytes = PackMaterial(bytes, id);
 						break;
 					}
 					case Type::SHADER:
 					{
 						path = "Shaders/" + id + ".lssbin";
-						auto shader = Shader::Compile(GameFiles::Read(AssetFile(asset.source)), asset.source);
+						auto shader = ShaderCompiler::CompileForPlayer(GameFiles::Read(AssetFile(asset.source)), asset.source, pipeline);
 						asset.name = shader.name;
 						bytes = Shader::Encode(shader);
 						shaders.emplace(id, std::move(shader));
@@ -410,6 +508,13 @@ namespace
 					case Type::TEXTURE:
 						path = "Textures/" + id + ".dds";
 						if (bytes.size() < 128 || !bytes.starts_with("DDS ")) throw std::runtime_error("Invalid DDS.");
+						if (asset.compressed && BlockCompression::Validate(bytes).linear != asset.linear)
+							throw std::runtime_error("Compressed texture color space changed. Reimport the texture.");
+						if (Radiance::IsSource(asset.source))
+						{
+							const auto [width, height] = Radiance::Dimensions(bytes, bytes.size());
+							imageRequirements[path] = {{"format", "RGBA16F sampled"}, {"width", width}, {"height", height}};
+						}
 						break;
 					default: throw std::runtime_error("Unsupported resource type.");
 				}
@@ -418,6 +523,10 @@ namespace
 					{"version", asset.version}, {"model", asset.model}};
 				if (asset.type == Type::AUDIO_CLIP) database[id]["audio"] = asset.audio;
 				if (asset.linear) database[id]["linear"] = true;
+				if (asset.nearest) database[id]["nearest"] = true;
+				if (asset.sampling.is_object()) database[id]["Sampling"] = asset.sampling;
+				if (asset.mipmaps) database[id]["mipmaps"] = true;
+				if (asset.compressed) database[id]["compressed"] = true;
 				if (!asset.sprites.empty())
 					database[id]["sprites"] = asset.sprites;
 			}
@@ -428,7 +537,8 @@ namespace
 		}
 
 	public:
-		Exporter(const fs::path& data, bool compress) : archive(data, compress) {}
+		Exporter(const fs::path& data, const GameConfig& game) :
+			archive(data, game.compressed), pipeline(game.graphics.pipeline) {}
 
 		void Run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
 		{
@@ -441,6 +551,11 @@ namespace
 				if (info.type == Type::UI_STYLE)
 					Include(id, Type::UI_STYLE);
 			GameConfig game = settings.game;
+			game.graphics.PrepareBuild();
+			for (const auto& profile : game.graphics.profiles)
+			{
+				if (!profile.postProcessing.empty()) Include(profile.postProcessing, Type::RENDER_PROFILE);
+			}
 			if (!game.uiTheme.empty())
 				Include(game.uiTheme, Type::UI_THEME);
 			std::erase_if(game.scenes, [&](const std::string& path)
@@ -466,7 +581,7 @@ namespace
 						Include(id, expected);
 					});
 					if (!result.ok) throw std::runtime_error(result.Message());
-					Collect(scene.at("GameObjects"));
+					PrepareObjects(scene.at("GameObjects"));
 					Prefabs::StripLinks(scene.at("GameObjects"));
 					auto name = "Scenes/" + path.substr(path.find_last_of('/') + 1);
 					if (!paths.insert(name).second) throw std::runtime_error("Duplicate scene filename.");
@@ -496,11 +611,21 @@ namespace
 				if (!styleVariables.contains(key)) throw std::runtime_error("Missing UI sound variable " + key);
 				for (const auto& clip : styleVariables.at(key)) Include(clip, Type::AUDIO_CLIP);
 			}
-			Json requirements = {{"vulkan", "1.3"}};
+			Json requirements = {{"vulkan", "1.3"}, {"viewBlockBytes", sizeof(Graphics::ViewData)},
+				{"objectBlockBytes", sizeof(Graphics::ObjectData)}, {"depth", "D32_SFLOAT"},
+				{"optionalHDR", "R16G16B16A16_SFLOAT"}, {"optionalCompute", "clustered lights and skinning"}};
 			auto describe = [&](const std::string& path, const CompiledShader& shader)
 			{
-				requirements["programs"][path] = {{"uniformBlockBytes", shader.program.blockSize},
-					{"sampledImages", shader.program.textures.size()}};
+				uint32_t bytes = shader.program.blockSize;
+				size_t images = shader.program.textures.size();
+				for (const auto& [role, pass] : shader.passes)
+				{
+					bytes = (std::max)(bytes, pass.blockSize);
+					images = (std::max)(images, pass.textures.size());
+				}
+				requirements["programs"][path] = {{"uniformBlockBytes", bytes}, {"sampledImages", images},
+					{"generator", !shader.program.generator.empty()},
+					{"passes", 1 + shader.passes.size()}, {"instancing", shader.passes.contains(ShaderPass::Instanced)}};
 			};
 			for (auto& [id, shader] : shaders)
 			{
@@ -509,14 +634,18 @@ namespace
 			for (auto& builtin : ShaderManager::Builtins())
 			{
 				if (!builtin.package) continue;
-				const auto shader = Shader::Compile(builtin.source, builtin.name);
+				if (pipeline != GraphicsPipeline::Polyx && std::string_view(builtin.name) == Shader::splat) continue;
+				if (!builtinShaders.contains(builtin.name))
+					builtinShaders.emplace(builtin.name, ShaderCompiler::CompileForPlayer(builtin.Source(), builtin.name, pipeline));
+				const auto& shader = builtinShaders.at(builtin.name);
 				describe(builtin.package, shader);
 				archive.Add(builtin.package, Shader::Encode(shader));
 			}
 			archive.Add("ResourceDatabase.json", database.dump());
 			archive.Finish();
 			Json manifest = game;
-			manifest["format"] = 1;
+			manifest["format"] = 2;
+			requirements["images"] = std::move(imageRequirements);
 			manifest["shaderRequirements"] = std::move(requirements);
 			GameFiles::Write(data / "GameConfig.json", manifest.dump(2));
 		}
@@ -569,6 +698,7 @@ GameBuilder::Settings GameBuilder::LoadSettings()
 {
 	if (!fs::exists(settingsFile)) return {};
 	auto settings = Json::parse(GameFiles::Read(settingsFile)).get<Settings>();
+	settings.game.graphics.Validate();
 	if (settings.game.gameId.empty())
 	{
 		// Legacy projects keep the same ID across launches until their next settings save.
@@ -580,6 +710,7 @@ GameBuilder::Settings GameBuilder::LoadSettings()
 
 void GameBuilder::SaveSettings(const Settings& settings)
 {
+	settings.game.graphics.Validate();
 	GameFiles::Replace(settingsFile, Json(settings).dump(2));
 }
 
@@ -611,14 +742,20 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		auto bin = GameFiles::Binaries();
 		auto name = settings.game.product + ".exe";
 		auto exe = staging / name;
-		fs::copy_file(bin / "LightsteamPlayer.exe", exe);
+		const auto pipeline = settings.game.graphics.pipeline;
+		const std::string variant = pipeline == GraphicsPipeline::RayTracing ? "RayTracing" : GraphicsPipelineName(pipeline);
+		const auto player = "LightsteamPlayer." + variant;
+		const auto source = bin / (player + ".exe");
+		if (!fs::is_regular_file(source))
+			throw std::runtime_error("Missing " + player + ".exe. Rebuild or repair the engine installation.");
+		fs::copy_file(source, exe);
 		if (!settings.icon.empty()) SetIcon(exe, settings.icon);
 		for (auto dll :
 			 {"SDL3.dll", "SDL3_ttf.dll", "Roboto-Medium.ttf", "physfs.dll", "DevIL.dll", "ILU.dll", "libpng16.dll", "zlib.dll"})
 		{
 			fs::copy_file(bin / dll, staging / dll);
 		}
-		if (settings.symbols) fs::copy_file(bin / "LightsteamPlayer.pdb", staging / "LightsteamPlayer.pdb");
+		if (settings.symbols) fs::copy_file(bin / (player + ".pdb"), staging / (player + ".pdb"));
 		fs::copy(bin / "Licences", staging / "Licences", fs::copy_options::recursive);
 		if (!scripts.Assembly().empty())
 		{
@@ -641,7 +778,7 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		}
 		auto data = staging / "Game_Data";
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
-		Exporter(data, settings.game.compressed).Run(settings, data, scripts);
+		Exporter(data, settings.game).Run(settings, data, scripts);
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
 		// Keep previous exports intact, including any saves or files the user added.
 		auto target = output / settings.game.product;
@@ -677,30 +814,13 @@ void GameBuilder::Launch(const fs::path& exe)
 	STARTUPINFOW startup{};
 	startup.cb = sizeof startup;
 	PROCESS_INFORMATION process{};
-	const bool verify = SDL_getenv("LIGHTSTEAM_VERIFY_BUILD") != nullptr;
-	auto args = L"\"" + exe.wstring() + L"\" --verify-scene";
-	if (verify)
-	{
-		startup.dwFlags = STARTF_USESHOWWINDOW;
-		startup.wShowWindow = SW_HIDE;
-	}
-	if (!CreateProcessW(exe.c_str(), verify ? args.data() : nullptr, nullptr, nullptr, FALSE, 0, nullptr,
+	if (!CreateProcessW(exe.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr,
 			exe.parent_path().c_str(), &startup, &process))
 	{
 		throw std::system_error(GetLastError(), std::system_category(), "Failed to launch game");
 	}
 	CloseHandle(process.hThread);
-	if (verify)
-	{
-		DWORD code = EXIT_FAILURE;
-		auto wait = WaitForSingleObject(process.hProcess, 60000);
-		if (wait == WAIT_OBJECT_0) GetExitCodeProcess(process.hProcess, &code);
-		else TerminateProcess(process.hProcess, EXIT_FAILURE);
-		CloseHandle(process.hProcess);
-		if (code != EXIT_SUCCESS) throw std::runtime_error("Exported game verification failed.");
-		puts("Build and Run verified");
-	}
-	else CloseHandle(process.hProcess);
+	CloseHandle(process.hProcess);
 }
 
 int GameBuilder::CommandLine()

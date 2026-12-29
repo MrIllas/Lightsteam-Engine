@@ -39,6 +39,7 @@ namespace Ember
 		bool trustInstructions = false; // The user trusted AGENTS.md in the original project.
 		uint64_t tokenLimit = 0; // 0 is unlimited.
 		int minutes = 20;
+		std::string workerSession;
 	};
 
 	struct TrialResult

@@ -8,7 +8,7 @@ Every type for menus and other game interfaces. Read [Build a game interface](..
 
 `static GameObject Create(string preset, GameObject parent = null)`
 
-Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The presets are the entries of the **Create > UI** menu:
+Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The Hierarchy lists these presets under **New > UI**.
 
 | Group | Presets |
 | --- | --- |
@@ -201,6 +201,7 @@ The root of one interface. See [Choose a Canvas](../Editor/Game-UI.md#choose-a-c
 | `string Backend` | `Project` | `GPU` or `CPU` drawing. `Project` follows [Project Settings](../Editor/Project-Settings.md#game-ui). |
 | `string Camera` | none | Object of the camera for `Camera`. Empty: the Game view. |
 | `string Target` | none | [RenderTexture](RenderTexture.md) for `Texture` |
+| `bool OverlayCamera` | false | Draw the Texture Canvas over an active [camera feed](../Editor/Game.md#camera-feeds) when it refreshes |
 | `string Style` | none | Stylesheet for everything on the Canvas |
 | `int Layer` | `0` | Higher layers draw later. `Overlay` always draws after the other modes. |
 | `int Order` | `0` | Order within a layer |

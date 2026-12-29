@@ -10,7 +10,9 @@ References between objects inside the prefab work in every instance. A reference
 
 ## Place and nest instances
 
-Drag the prefab onto an object in the Hierarchy or into [Scene](Scene.md). It starts at its saved position.
+Drop a prefab onto an object in the Hierarchy to use its saved local position. Drop it into
+[Scene](Scene.md#transform-tools) to place it at the marker under the pointer. The new
+position belongs to that instance.
 
 You can put a prefab inside another one. The inner instance still follows its own prefab. A prefab cannot contain itself.
 
@@ -18,7 +20,10 @@ You can put a prefab inside another one. The inner instance still follows its ow
 
 Double-click the prefab in the Library, or choose **Open Prefab** in the [Inspector](Inspector.md). The editor sets your scene aside and shows only the prefab. Keep exactly one object under the temporary root.
 
-The toolbar shows the file. **Undo** and **Redo** work within this editing session. **Save** writes the prefab. **Back** returns to the scene and asks about unsaved edits. Return to the scene before you use Play, open another scene or use the project history.
+The toolbar shows the file. **Undo** and **Redo** work within this editing session.
+Use **Save**, **File > Save Prefab** or **Ctrl+S** in Scene, Hierarchy or Inspector to write
+the prefab. **Back** returns to the scene and asks about unsaved edits. Return to the scene
+before you use Play, open another scene or use the project history.
 
 ## Overrides
 
@@ -28,11 +33,18 @@ Change an instance as you like: values, objects, components or parents. These ch
 
 | Control | Effect |
 | --- | --- |
-| **Overrides** | Lists the changes. **Revert** beside one undoes it. |
+| **Overrides** | Compares the source and instance values. **Revert** beside one restores its source value. |
+| **Apply selected...** | Writes only the checked overrides to the source prefab. |
 | **Apply** | Writes all changes of this instance to the prefab, including its position. Check the file before you confirm. |
 | **Revert** | Discards all changes of this instance. |
 | **Unpack** | Removes the link and keeps the objects. |
 | **Refresh** | Looks for changes to the prefab file. |
+
+To share a door's color and opening speed while keeping its placement local, open **Overrides**
+in the Inspector. Compare **Source** and **Instance**. Expand **Compare values** for long entries.
+Check the color and speed, leave the position unchecked and choose **Apply selected...**.
+Review the file path and the checked changes, then choose **Apply to source**. You can undo
+the batch in one step.
 
 With nested prefabs, apply to the outer one to change only that combination. Apply to the inner one to change all its instances.
 

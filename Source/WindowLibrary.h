@@ -6,7 +6,6 @@
 #include <set>
 #include <vector>
 
-class Application;
 class LibraryThumbnails;
 class ResourceMesh;
 namespace pugi
@@ -24,9 +23,6 @@ class WindowLibrary : public Window
 {
 	friend class ProjectHistory;
 	friend class WindowInspector;
-	friend void HistoryTest(Application&);
-	friend void InspectorTest(Application&, int);
-	friend void HistoryKeyboardTest(Application&, int);
 	friend struct EmberEditor;
 	friend struct EmberCapture;
 
@@ -38,8 +34,13 @@ public:
 	void Start() override;
 	void Update() override;
 	void DrawOptions() override;
+	void SearchAllAssets();
+	bool RevealFile(const std::string& path, bool inspect = false);
+	std::function<void()> revealLibrary;
 	std::function<void(const std::string&)> importVault;
 	std::function<void(const std::string&, const std::string&)> showLicense;
+	std::function<void(const std::string&)> findUsages;
+	std::string UsageTarget() const;
 	void LoadZoom(const pugi::xml_node& settings);
 	void SaveZoom(pugi::xml_node settings) const;
 
@@ -63,9 +64,12 @@ private:
 		PlainText,
 		Json,
 		Skybox,
+		PostProcessingProfile,
+		Lighting,
 		RenderTexture,
 		Material,
 		Shader,
+		ShaderInclude,
 		Model,
 		Mesh,
 		Texture,
@@ -107,13 +111,15 @@ private:
 	void DrawFolderNode(ProjectFolder& folder);
 	void DrawBoxGrid();
 	void DrawToolbar();
+	void ResetResults();
+	void RestoreSearch();
 	void DrawAssetGrid();
 	std::vector<Entry> VisibleEntries() const;
 	void DrawTile(int index, ImVec2 size, float previewSize);
 	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize);
 	void Select(const std::vector<Entry>& entries, int index);
 	void SelectionChanged();
-	void ClearSelection();
+	void ClearSelection(bool inspect = true);
 	void BeginBoxSelect(ImVec2 origin);
 	void UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns);
 	void ScrollAtEdges();
@@ -125,7 +131,8 @@ private:
 
 #pragma region File operations
 
-	void NavigateTo(ProjectFolder& folder);
+	void NavigateTo(ProjectFolder& folder, bool inspect = true);
+	void FocusLibrary();
 	void SynchronizeScripts();
 	void BeginRename(const Entry& entry);
 	void RenameDialog();
@@ -133,7 +140,8 @@ private:
 	void OpenEntry(const Entry& entry);
 	Resource* FindResource(const ProjectItem& item) const;
 	void DeleteResource(ProjectItem* item, ProjectFolder* folder = nullptr);
-	void Shortcuts(const std::vector<std::string>& targets);
+	bool CanUseShortcuts() const;
+	void Shortcuts(bool tree);
 	void StoreClipboard(const std::vector<std::string>& paths, bool cut);
 	void Paste(ProjectFolder& folder);
 	bool IsCut(const std::string& path) const;
@@ -155,6 +163,8 @@ private:
 		ProjectFolder* folder = nullptr;
 		std::string name;
 		bool openPopup = false;
+		int shaderTemplate = 0;
+		std::string packageSource;
 	};
 
 	void DrawNewMenu(ProjectFolder& folder);
@@ -164,7 +174,21 @@ private:
 
 	LibraryThumbnails& thumbnails;
 	AssetGrid view;
+	AssetGrid resultsView;
 	std::string search;
+	bool allAssets = false;
+	bool focusSearch = false;
+	int typeFilter = 0;
+	uint64_t resourceVersion = 0;
+	std::string pendingReveal, revealTile;
+	float gridScroll = 0, restoreScroll = -1;
+	struct SearchLocation
+	{
+		std::string folder, query, anchor, mesh;
+		int type = 0;
+		float scroll = 0;
+		std::set<std::string> selected;
+	} previousSearch;
 	// Rebuild the sorted view only when the folder, filter or expansion changes.
 	std::vector<Entry> grid;
 	bool gridDirty = true;
@@ -173,7 +197,7 @@ private:
 	std::vector<std::string> scannedScripts;
 	std::set<std::string> selected;
 	uint64_t inspectionRevision = 0;
-	std::string inspectedMesh, inspectedFolder;
+	std::string inspectedMesh;
 	std::string anchor;
 	bool scrollToTop = false;
 	bool revealCurrent = false;
@@ -217,6 +241,7 @@ private:
 	// Apply changes after both views finish iterating the current folder.
 	ProjectFolder* nextFolder = nullptr;
 	ProjectFolder* pasteFolder = nullptr;
+	std::vector<std::string> pendingDuplicate;
 	std::vector<std::string> pendingDelete;
 
 	NewFileData newFileData;

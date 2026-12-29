@@ -6,6 +6,7 @@
 #include "Prefabs.h"
 #include "Physics.h"
 #include "Renderer.h"
+#include "RenderPipeline.h"
 #include "SceneFormat.h"
 #include "ComponentCamera.h"
 #include "ComponentMeshRenderer.h"
@@ -315,7 +316,8 @@ static void FollowValue(GameObject* bar, GameObject* part, float scale, UI::Rect
 	}
 }
 // False when the target is behind the camera.
-static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, const Json& rect, float scale, UI::Rect& box)
+static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, const Json& rect, float scale, UI::Rect& box,
+	int width, int height)
 {
 	auto* target = Scripts::Find(SceneProperties::Instance()->root, anchor.properties.value("target", ""));
 	auto* transform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
@@ -323,16 +325,22 @@ static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, co
 	{
 		return true;
 	}
-	auto position = transform->GetWorldMatrix().Transposed().TranslatePart();
+	const auto& camera = CameraProperties::Instance()->gameView;
+	const auto view = camera.Mapping(width, height);
+	const auto world = transform->GetWorldMatrix().Transposed();
+	auto position = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, view, target, world).TranslatePart();
 	position.y += anchor.properties.value("offset", 0.f);
-	const auto projected = CameraProperties::Instance()->gameView.frustum.ViewProjMatrix().Mul(float4(position, 1));
+	const auto projected = view.lens.ViewProjMatrix().Mul(float4(position, 1));
 	if (projected.w <= .0001f)
 	{
 		return false;
 	}
 	const float x = .5f + .5f * projected.x / projected.w, y = .5f - .5f * projected.y / projected.w;
-	box.x = canvas.area.x + canvas.area.w * x - box.w * .5f + rect.value("x", 0.f) * scale;
-	box.y = canvas.area.y + canvas.area.h * y - box.h * .5f - rect.value("y", 0.f) * scale;
+	auto area = canvas.area;
+	if (canvas.settings.value("mode", "Overlay") == "Overlay")
+		area = {float(view.content.x), float(view.content.y), float(view.content.width), float(view.content.height)};
+	box.x = area.x + area.w * x - box.w * .5f + rect.value("x", 0.f) * scale;
+	box.y = area.y + area.h * y - box.h * .5f - rect.value("y", 0.f) * scale;
 	return true;
 }
 void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::Rect clip, float scale, float alpha, bool input,
@@ -421,7 +429,7 @@ void ModuleUI::Layout(UI::Canvas& canvas, GameObject* node, UI::Rect rect, UI::R
 		FollowValue(node, child, scale, box);
 		auto* anchor = Part(child, UI_WORLDANCHOR);
 		auto* toggle = child->name == "Checkmark" ? Part(node, UI_TOGGLE) : nullptr;
-		const bool visible = !anchor || FollowTarget(canvas, *anchor, p, scale, box);
+		const bool visible = !anchor || FollowTarget(canvas, *anchor, p, scale, box, frameWidth, frameHeight);
 		if (visible && (!toggle || toggle->properties.value("checked", false)))
 		{
 			if (canvas.settings.value("pixelPerfect", false))
@@ -444,7 +452,7 @@ UI::Rect ModuleUI::CanvasArea(GameObject* root, const Json& settings, Camera& ca
 	{
 		auto* target = Scripts::Find(root, settings.value("camera", ""));
 		auto* view = target ? target->GetComponent<ComponentCamera>(CAMERA) : nullptr;
-		const auto area = (view ? view->camera : camera).options.Viewport(frameWidth, frameHeight);
+		const auto area = (view ? view->camera : camera).Mapping(frameWidth, frameHeight).content;
 		return {float(area.x), float(area.y), float(area.width), float(area.height)};
 	}
 	if (mode == "Texture")
@@ -608,6 +616,20 @@ void ModuleUI::Frame(GameObject* root, int w, int h, Camera& camera)
 	}
 	renderer.stats.layoutMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
+static void DrawCanvas(UI::Renderer& renderer, UI::Canvas& canvas, int width, int height, Camera& camera)
+{
+	if (canvas.settings.value("mode", "") != "World")
+	{
+		renderer.Draw(canvas, width, height, camera);
+		return;
+	}
+	Camera presented;
+	const auto area = camera.Presented(presented, width, height);
+	Graphics::Viewport(area.x, area.y, area.width, area.height, nullptr, false);
+	renderer.Draw(canvas, area.width, area.height, presented);
+	Graphics::Viewport(0, 0, width, height, nullptr, false);
+}
+
 void ModuleUI::Draw(int w, int h, Camera& camera)
 {
 	if (canvases.empty())
@@ -615,28 +637,36 @@ void ModuleUI::Draw(int w, int h, Camera& camera)
 	Graphics::Viewport(0, 0, w, h, nullptr, false);
 	for (auto& c : canvases)
 		if (c.settings.value("mode", "") != "Texture")
-			renderer.Draw(c, w, h, camera);
+			DrawCanvas(renderer, c, w, h, camera);
 }
-void ModuleUI::DrawTextures(Camera& camera)
+void ModuleUI::PreviewFeeds(GameObject* root, const std::vector<Camera*>& cameras, const RenderScene& scene,
+	uint64_t frame, const std::set<std::string>& allowed)
 {
-	for (auto& c : canvases)
+	ModuleUI preview(app);
+	preview.previewOnly = true;
+	preview.styles = styles;
+	Camera fallback;
+	try
 	{
-		if (c.settings.value("mode", "") != "Texture")
-			continue;
-		auto* asset = CameraAsset::Find(c.settings.value("target", ""), RESOURCE_TYPE::RENDER_TEXTURE);
-		if (!asset)
-			continue;
-		auto target = asset->NextImage();
-		if (!target)
-			continue;
-		Graphics::BeginTarget(target);
-		float clear[4] = {};
-		Graphics::Viewport(0, 0, int(c.area.w), int(c.area.h), clear, true);
-		renderer.Draw(c, int(c.area.w), int(c.area.h), camera);
-		Graphics::EndTarget();
-		asset->Publish(Graphics::FrameCount());
+		preview.renderer.Begin();
+		preview.Frame(root, 960, 540, cameras.empty() ? fallback : *cameras.front());
+		// Isolated simulation owns copies of seeded feeds only.
+		std::erase_if(preview.canvases, [&](const UI::Canvas& canvas)
+		{
+			return !allowed.contains(canvas.settings.value("target", ""));
+		});
+		Renderer::RenderFeeds(cameras, scene, frame, &preview);
 	}
+	catch (...)
+	{
+		preview.clay.Reset();
+		preview.renderer.Shutdown();
+		throw;
+	}
+	preview.clay.Reset();
+	preview.renderer.Shutdown();
 }
+
 UI::Element* ModuleUI::Lookup(const std::string& id)
 {
 	for (auto& c : canvases)
@@ -707,7 +737,8 @@ void ModuleUI::Fire(GameObject* node, const std::string& event, Json value)
 // The center of an element on the screen, or nothing when it is behind the camera.
 std::optional<float2> ModuleUI::ScreenPosition(const std::string& id) const
 {
-	auto& camera = CameraProperties::Instance()->gameView;
+	Camera camera;
+	const auto area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
 	for (auto& canvas : canvases)
 	{
 		const auto item = std::ranges::find(canvas.items, id, &UI::Element::id);
@@ -726,7 +757,8 @@ std::optional<float2> ModuleUI::ScreenPosition(const std::string& id) const
 		{
 			return {};
 		}
-		return float2(frameWidth * (.5f + .5f * projected.x / projected.w), frameHeight * (.5f - .5f * projected.y / projected.w));
+		return float2(area.x + area.width * (.5f + .5f * projected.x / projected.w),
+			area.y + area.height * (.5f - .5f * projected.y / projected.w));
 	}
 	return {};
 }
@@ -738,7 +770,8 @@ std::optional<float2> ModuleUI::PointerOn(const UI::Canvas& canvas, float x, flo
 	{
 		return float2(x, y);
 	}
-	auto& camera = CameraProperties::Instance()->gameView;
+	Camera camera;
+	auto area = CameraProperties::Instance()->gameView.Presented(camera, frameWidth, frameHeight);
 	LineSegment ray;
 	if (const auto& pointer = Part(canvas.root, UI_CANVAS)->pointerRay)
 	{
@@ -747,11 +780,13 @@ std::optional<float2> ModuleUI::PointerOn(const UI::Canvas& canvas, float x, flo
 	}
 	else
 	{
-		if (frameWidth < 1 || frameHeight < 1 || x < 0 || y < 0)
+		x -= area.x;
+		y -= area.y;
+		if (frameWidth < 1 || frameHeight < 1 || x < 0 || y < 0 || x >= area.width || y >= area.height)
 		{
 			return {};
 		}
-		ray = camera.ScreenPointToRay({2 * x / frameWidth - 1, 1 - 2 * y / frameHeight});
+		ray = camera.ScreenPointToRay({2 * x / area.width - 1, 1 - 2 * y / area.height});
 	}
 	return mode == "Texture" ? PointerOnSurface(canvas, ray) : PointerInWorld(canvas, ray, camera);
 }
@@ -1528,6 +1563,7 @@ void ModuleUI::MatchTarget(int& w, int& h, float& x, float& y)
 }
 void ModuleUI::ResetScene()
 {
+	textureConflicts.clear();
 	styles.ResetPlayback();
 	rootId.clear();
 	focus.clear();
@@ -1758,7 +1794,7 @@ void ModuleUI::DrawPreview(GameObject* root, int width, int height, Camera& came
 		auto mode = canvas.settings.value("mode", "");
 		if (mode == "Texture" || (spatialOnly && mode != "World"))
 			continue;
-		renderer.Draw(canvas, width, height, camera);
+		DrawCanvas(renderer, canvas, width, height, camera);
 	}
 	preview.clay.Reset();
 	preview.renderer.Shutdown();

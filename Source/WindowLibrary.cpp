@@ -17,12 +17,14 @@
 
 #include "LibraryThumbnails.h"
 
-#include "BaseShaders.h"
+#include "RenderingPackage.h"
 #include "JsonDocument.h"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <iterator>
+#include <map>
 #include <shlobj.h>
 #include <utility>
 #include "ProjectHistory.h"
@@ -106,6 +108,7 @@ void WindowLibrary::Update()
 		if (pasteFolder)
 		{
 			Paste(*pasteFolder);
+			pendingDuplicate.clear();
 			if (!moveError.empty()) ImGui::OpenPopup("Cannot move or copy assets");
 			pasteFolder = nullptr;
 		}
@@ -120,6 +123,10 @@ void WindowLibrary::Update()
 		{
 			NavigateTo(*nextFolder);
 			nextFolder = nullptr;
+		}
+		if (!pendingReveal.empty())
+		{
+			RevealFile(std::exchange(pendingReveal, {}), true);
 		}
 
 		if (ImGui::BeginPopupModal("Cannot move or copy assets", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -172,6 +179,8 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::AUDIO_CLIP: return FileType::AudioClip;
 		case RESOURCE_TYPE::AUDIO_PLAYLIST: return FileType::Playlist;
 		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
+		case RESOURCE_TYPE::LIGHTING: return FileType::Lighting;
+		case RESOURCE_TYPE::RENDER_PROFILE: return FileType::PostProcessingProfile;
 		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
 		case RESOURCE_TYPE::MATERIAL:
 			return FileType::Material;
@@ -243,6 +252,8 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 			return {.icon = "Vault.Music", .canRename = true, .canDelete = true, .canDrag = true};
 
 		case FileType::Skybox:
+		case FileType::Lighting:
+		case FileType::PostProcessingProfile:
 		case FileType::RenderTexture:
 		case FileType::Material:
 			return {
@@ -273,16 +284,80 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 
 #pragma region File operations
 
-void WindowLibrary::NavigateTo(ProjectFolder& folder)
+void WindowLibrary::FocusLibrary()
 {
+	if (revealLibrary)
+	{
+		revealLibrary();
+		return;
+	}
+	enabled = true;
+	ImGui::SetWindowCollapsed(name.c_str(), false);
+	ImGui::SetWindowFocus(name.c_str());
+}
+
+void WindowLibrary::SearchAllAssets()
+{
+	allAssets = true;
+	typeFilter = 0;
+	search.clear();
+	previousSearch = {};
+	ResetResults();
+	focusSearch = true;
+	FocusLibrary();
+}
+
+bool WindowLibrary::RevealFile(const std::string& path, bool inspect)
+{
+	const auto slash = path.find_last_of('/');
+	if (slash == path.npos || !fsInstance->CanUserRead(path)) return false;
+	auto* folder = LibraryFiles::FindFolder(path.substr(0, slash));
+	if (!folder || !folder->CanUserRead()) return false;
+	if (!folder->GetFile(path)) ProjectManager::FolderSystemUpdate(folder);
+	if (!folder->GetFile(path)) return false;
+
+	const auto target = path;
+	NavigateTo(*folder, inspect);
+	selected.insert(target);
+	anchor = revealTile = target;
+	FocusLibrary();
+	return true;
+}
+
+void WindowLibrary::RestoreSearch()
+{
+	auto* folder = LibraryFiles::FindFolder(previousSearch.folder);
+	if (!folder || !folder->CanUserRead()) folder = fsInstance->rootFolder;
+	NavigateTo(*folder);
+	allAssets = true;
+	search = std::move(previousSearch.query);
+	typeFilter = previousSearch.type;
+	selected = std::move(previousSearch.selected);
+	anchor = std::move(previousSearch.anchor);
+	inspectedMesh = std::move(previousSearch.mesh);
+	restoreScroll = previousSearch.scroll;
+	previousSearch = {};
+}
+
+void WindowLibrary::NavigateTo(ProjectFolder& folder, bool inspect)
+{
+	if (allAssets)
+	{
+		// Back must survive deletes and reloads, so remember paths, not grid pointers.
+		previousSearch = {currentFolder->path, search, anchor, inspectedMesh, typeFilter, gridScroll, std::move(selected)};
+	}
 	currentFolder = &folder;
 	fsInstance->currentFolder = currentFolder;
 	ProjectManager::FolderSystemUpdate(currentFolder);
 	resInstance->requestFolderFileCheck = true;
+	allAssets = false;
+	typeFilter = 0;
+	focusSearch = false;
 	search.clear();
+	revealTile.clear();
+	restoreScroll = -1;
 	gridDirty = true;
-	ClearSelection();
-	inspectedFolder = folder.path;
+	ClearSelection(inspect);
 	box = {};
 	scrollToTop = true;
 	revealCurrent = true;
@@ -290,25 +365,27 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder)
 
 void WindowLibrary::SynchronizeScripts()
 {
-	if (currentFolder->ReadOnly()) return;
+	if (currentFolder->ReadOnly() && !allAssets) return;
 	const auto& project = Authoring::GetProject();
 	if (!gridDirty && scriptVersion == project.Version())
 	{
 		return;
 	}
 
+	const bool initialized = scriptVersion != 0;
 	scriptVersion = project.Version();
 	const auto& scripts = project.Buffers();
 
 	// Keep script files in sync without invalidating the resource manager's cached non-script items.
-	std::erase_if(currentFolder->projectItem, [&](ProjectItem* item)
+	auto removed = [&](ProjectItem* item)
 	{
 		if (GetFileType(*item) != FileType::Script || scripts.contains(item->path)) return false;
 		selected.erase(item->path);
 		gridDirty = true;
 		delete item;
 		return true;
-	});
+	};
+	if (!currentFolder->ReadOnly()) std::erase_if(currentFolder->projectItem, removed);
 
 	std::vector<std::string> paths;
 
@@ -319,6 +396,25 @@ void WindowLibrary::SynchronizeScripts()
 
 	if (scannedScripts != paths)
 	{
+		// Code Editor can create or relocate a script in a different, already scanned folder.
+		if (initialized)
+		{
+			std::vector<std::string> changed;
+			std::ranges::set_symmetric_difference(paths, scannedScripts, std::back_inserter(changed));
+			std::set<ProjectFolder*> refresh;
+			for (const auto& path : changed)
+			{
+				if (!fsInstance->CanUserRead(path) || !fsInstance->CanUserWrite(path)) continue;
+				auto* folder = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
+				if (folder && folder != currentFolder && folder->scanned) refresh.insert(folder);
+			}
+			for (auto* folder : refresh)
+			{
+				std::erase_if(folder->projectItem, removed);
+				ProjectManager::FolderSystemUpdate(folder);
+			}
+		}
+		if (allAssets) gridDirty = true;
 		ProjectManager::FolderSystemUpdate(currentFolder);
 		scannedScripts = std::move(paths);
 		resInstance->requestFolderFileCheck = true;
@@ -327,7 +423,12 @@ void WindowLibrary::SynchronizeScripts()
 
 void WindowLibrary::OpenEntry(const Entry& entry)
 {
-	if (entry.folder.ReadOnly() && entry.type != FileType::Folder) return;
+	if (entry.folder.ReadOnly() && entry.type != FileType::Folder)
+	{
+		if (entry.Path().starts_with(RenderingPackage::root))
+			EditorProperties::Instance()->codeEditor->OpenDocument(entry.Path());
+		return;
+	}
 	switch (entry.type)
 	{
 		case FileType::Folder:
@@ -394,18 +495,57 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 	resInstance->planDeleteLib.push_back(resource);
 }
 
-void WindowLibrary::Shortcuts(const std::vector<std::string>& targets)
+bool WindowLibrary::CanUseShortcuts() const
 {
-	if (currentFolder->ReadOnly() || ScriptUI::Scene().Playing() || box.active || !dragged.empty()) return;
-	if (ImGui::GetIO().WantTextInput || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
+	return !box.pressed && dragged.empty() && !ImGui::GetDragDropPayload() &&
+		!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+}
+
+void WindowLibrary::Shortcuts(bool tree)
+{
+	if (!CanUseShortcuts() || ScriptUI::Scene().Playing()) return;
+	if ((tree || !allAssets) && currentFolder->ReadOnly()) return;
 
 	if (clipboard.cut && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) clipboard = {};
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) pasteFolder = currentFolder;
-	if (targets.empty()) return;
+	if (!currentFolder->ReadOnly() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_V)) pasteFolder = currentFolder;
 
-	if (ImGui::IsKeyPressed(ImGuiKey_Delete, false)) pendingDelete = targets;
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X)) StoreClipboard(targets, true);
-	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C)) StoreClipboard(targets, false);
+	auto* parent = tree ? currentFolder->parent : currentFolder;
+	if (!parent || (tree && parent->ReadOnly()) || (!tree && selected.empty())) return;
+	if (ImGui::IsKeyChordPressed(ImGuiKey_F2))
+	{
+		if (tree)
+		{
+			BeginRename({FileType::Folder, *currentFolder});
+		}
+		else if (selected.size() == 1)
+		{
+			auto entry = std::ranges::find(grid, *selected.begin(), &Entry::Path);
+			if (entry != grid.end() && !entry->mesh && entry->options.canRename && !entry->folder.ReadOnly())
+			{
+				BeginRename(*entry);
+			}
+		}
+		return;
+	}
+
+	const bool remove = ImGui::IsKeyPressed(ImGuiKey_Delete, false);
+	const bool duplicate = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D);
+	const bool cut = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_X);
+	const bool copy = ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_C);
+	if (!remove && !duplicate && !cut && !copy) return;
+
+	std::vector<std::string> targets;
+	if (tree) targets.push_back(currentFolder->path);
+	else targets.assign(selected.begin(), selected.end());
+	if (allAssets && std::ranges::any_of(targets, [&](const auto& path) { return !fsInstance->CanUserWrite(path); })) return;
+	if (remove) pendingDelete = std::move(targets);
+	else if (duplicate)
+	{
+		pasteFolder = parent;
+		pendingDuplicate = std::move(targets);
+	}
+	else StoreClipboard(targets, cut);
 }
 
 void WindowLibrary::StoreClipboard(const std::vector<std::string>& paths, bool cut)
@@ -424,9 +564,12 @@ bool WindowLibrary::IsCut(const std::string& path) const
 void WindowLibrary::Paste(ProjectFolder& folder)
 {
 	moveError.clear();
+	const bool duplicate = !pendingDuplicate.empty();
+	const bool cut = !duplicate && clipboard.cut;
+	const auto& paths = duplicate ? pendingDuplicate : clipboard.paths;
 	std::vector<LibraryFiles::Move> items;
-	std::set<std::string> names;
-	for (const auto& path : clipboard.paths)
+	std::map<ProjectFolder*, std::set<std::string>> names;
+	for (const auto& path : paths)
 	{
 		auto* parent = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
 		const auto source = Projects::FromUtf8(path);
@@ -435,13 +578,15 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 			moveError = "This item no longer exists: " + path;
 			return;
 		}
-		if (clipboard.cut && parent == &folder) continue;
-		const auto name = LibraryFiles::UniqueName(folder.path, ProjectManager::GetFilename(path, true), fs::is_directory(source), names);
-		names.insert(name);
-		items.push_back({parent, path, &folder, name});
+		if (cut && parent == &folder) continue;
+		auto* destination = duplicate ? parent : &folder;
+		auto& reserved = names[destination];
+		const auto name = LibraryFiles::UniqueName(destination->path, ProjectManager::GetFilename(path, true), fs::is_directory(source), reserved);
+		reserved.insert(name);
+		items.push_back({parent, path, destination, name});
 	}
 
-	if (clipboard.cut)
+	if (cut)
 	{
 		if (!items.empty()) moveError = ApplyMoves(items);
 		if (moveError.empty()) clipboard = {};
@@ -452,11 +597,22 @@ void WindowLibrary::Paste(ProjectFolder& folder)
 	moveError = ScriptUI::Scene().Playing() ? "Stop Play before copying assets." : LibraryFiles::Copy(items, *resInstance);
 	if (!moveError.empty()) return;
 	gridDirty = true;
-	if (&folder != currentFolder) return;
+	if (duplicate && &folder != currentFolder)
+	{
+		nextFolder = LibraryFiles::FindFolder(items.front().Target());
+		return;
+	}
+	if (!allAssets && &folder != currentFolder) return;
 	ClearSelection();
 	for (const auto& item : items)
 	{
-		selected.insert(item.Target());
+		const auto target = item.Target();
+		const auto& label = allAssets ? target : item.name;
+		if (duplicate && !search.empty() && !ImStristr(label.c_str(), nullptr, search.c_str(), nullptr))
+		{
+			search.clear();
+		}
+		selected.insert(target);
 	}
 }
 
@@ -578,7 +734,7 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 		{
 			if (LibraryFiles::Contains(move.source, path)) path.replace(0, move.source.size(), move.Target());
 		}
-		if ((!background || selected.erase(move.source)) && move.destination == currentFolder) selected.insert(move.Target());
+		if ((!background || selected.erase(move.source)) && (allAssets || move.destination == currentFolder)) selected.insert(move.Target());
 	}
 	if (!background) revealCurrent = true;
 	return {};
@@ -587,6 +743,17 @@ std::string WindowLibrary::ApplyMoves(const std::vector<LibraryFiles::Move>& mov
 #pragma endregion
 
 #pragma region Right-click menu
+
+std::string WindowLibrary::UsageTarget() const
+{
+	if (selected.size() != 1 || !inspectedMesh.empty()) return {};
+	const auto& path = *selected.begin();
+	auto* folder = LibraryFiles::FindFolder(path.substr(0, path.find_last_of('/')));
+	if (!folder || !folder->CanUserRead()) return {};
+	auto* file = folder->GetFile(path);
+	if (!file || (file->resUuid.empty() && !file->hasMeta && GetFileType(*file) != FileType::Scene)) return {};
+	return path;
+}
 
 void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 {
@@ -599,10 +766,19 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	auto options = entry.options;
 	if (entry.folder.ReadOnly())
 	{
-		options.canOpen = entry.type == FileType::Folder;
+		options.canOpen = entry.type == FileType::Folder || (entry.item && entry.Path().starts_with(RenderingPackage::root));
 		options.canCreate = options.canRename = options.canDelete = false;
 	}
 	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);
+	if (entry.item && entry.Path().starts_with(RenderingPackage::root) && RenderingPackage::CanCopy(entry.Path()) &&
+		ImGui::MenuItem("Create editable copy in Assets...", nullptr, false, !ScriptUI::Scene().Playing()))
+	{
+		const auto type = entry.type == FileType::Shader ? FileType::Shader : FileType::ShaderInclude;
+		auto name = Projects::Utf8(Projects::FromUtf8(entry.Path()).stem());
+		if (name == "Lightsteam") name = "MyLightsteam";
+		newFileData = {type, fsInstance->rootFolder, name, true};
+		newFileData.packageSource = entry.Path();
+	}
 	if (options.canCreate) DrawNewMenu(entry.folder);
 	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
 	{
@@ -619,6 +795,10 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	}
 
 	if (options.canOpen || options.canCreate || options.canExpand) ImGui::Separator();
+	if (entry.item && !entry.mesh && findUsages && UsageTarget() == entry.Path() && ImGui::MenuItem("Find Usages"))
+	{
+		findUsages(entry.Path());
+	}
 	DrawPathActions(entry);
 
 	const bool root = !entry.item && !entry.folder.parent;
@@ -628,20 +808,29 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 	// Opening the menu on a tile also selects it. The tree has no selection of its own.
 	std::vector<std::string> targets(selected.begin(), selected.end());
 	if (tree) targets = {entry.Path()};
+	const bool writable = editable && (!allAssets || std::ranges::all_of(targets, [&](const auto& path)
+	{
+		return fsInstance->CanUserWrite(path);
+	}));
 	if (deletable || options.canCreate) ImGui::Separator();
-	if (deletable && ImGui::MenuItem("Cut", "Ctrl+X", false, editable)) StoreClipboard(targets, true);
-	if (deletable && ImGui::MenuItem("Copy", "Ctrl+C", false, editable)) StoreClipboard(targets, false);
+	if (deletable && ImGui::MenuItem("Cut", "Ctrl+X", false, writable)) StoreClipboard(targets, true);
+	if (deletable && ImGui::MenuItem("Copy", "Ctrl+C", false, writable)) StoreClipboard(targets, false);
 	if (options.canCreate && ImGui::MenuItem("Paste", "Ctrl+V", false, editable && !clipboard.paths.empty()))
 	{
 		pasteFolder = &entry.folder;
 	}
+	if (deletable && ImGui::MenuItem("Duplicate", "Ctrl+D", false, writable))
+	{
+		pasteFolder = tree ? entry.folder.parent : currentFolder;
+		pendingDuplicate = std::move(targets);
+	}
 	if (renameable || deletable) ImGui::Separator();
-	if (renameable && ImGui::MenuItem("Rename", nullptr, false, !ScriptUI::Scene().Playing()))
+	if (renameable && ImGui::MenuItem("Rename", "F2", false, editable))
 	{
 		BeginRename(entry);
 	}
 
-	if (deletable && ImGui::MenuItem("Delete", "Del", false, editable)) pendingDelete = targets;
+	if (deletable && ImGui::MenuItem("Delete", "Del", false, writable)) pendingDelete = targets;
 	ImGui::EndPopup();
 }
 
@@ -670,6 +859,7 @@ static bool ShowInExplorer(const std::filesystem::path& path, bool selectItem)
 
 void WindowLibrary::DrawPathActions(const Entry& entry)
 {
+	if (allAssets && entry.item && ImGui::MenuItem("Open Containing Folder")) pendingReveal = entry.Path();
 	const bool show = ImGui::MenuItem("Show in Explorer");
 	const bool copy = ImGui::MenuItem("Copy Path");
 	if (!show && !copy) return;
@@ -713,6 +903,10 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	}
 	if (ImGui::MenuItem("Skybox"))
 		newFileData = {FileType::Skybox, &folder, "New Skybox", true};
+	if (ImGui::MenuItem("Lighting"))
+		newFileData = {FileType::Lighting, &folder, "New Lighting", true};
+	if (ImGui::MenuItem("Post-Processing Profile"))
+		newFileData = {FileType::PostProcessingProfile, &folder, "New Post-Processing Profile", true};
 	if (ImGui::MenuItem("Render Texture"))
 		newFileData = {FileType::RenderTexture, &folder, "New Render Texture", true};
 	if (ImGui::MenuItem("Material"))
@@ -722,6 +916,10 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 	if (ImGui::MenuItem("Shader"))
 	{
 		newFileData = {FileType::Shader, &folder, "NewShaderFile", true};
+	}
+	if (ImGui::MenuItem("Shader Include"))
+	{
+		newFileData = {FileType::ShaderInclude, &folder, "Shared", true};
 	}
 	if (ImGui::MenuItem("Markdown"))
 	{
@@ -758,6 +956,28 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 
 void WindowLibrary::PopUpFileName()
 {
+	struct ShaderTemplate
+	{
+		const char* label;
+		const char* path;
+	};
+	static const ShaderTemplate templates[] = {
+		{"Surface", "Templates/Surface.shader"},
+		{"Water surface", "Templates/Water.shader"},
+		{"Vertex and fragment", "Templates/VertexFragment.shader"},
+		{"Fullscreen post effect", "Templates/Fullscreen.shader"},
+		{"Render texture generator", "Templates/Generator.shader"},
+		{"Unlit surface", "Shaders/Unlit.shader"},
+		{"Lit", "Shaders/Lit.shader"},
+		{"PBR", "Shaders/PBR.shader"},
+		{"Layered PBR", "Shaders/LayeredPBR.shader"},
+		{"Glass", "Shaders/Glass.shader"},
+		{"Cel", "Shaders/Cel.shader"},
+		{"Decal", "Shaders/Decal.shader"},
+		{"Flat", "Shaders/Flat.shader"},
+		{"Vertex Lit", "Shaders/VertexLit.shader"},
+		{"MatCap", "Shaders/MatCap.shader"}
+	};
 	if (newFileData.openPopup)
 	{
 		ImGui::OpenPopup("PopUpFileName");
@@ -793,8 +1013,11 @@ void WindowLibrary::PopUpFileName()
 		case FileType::PlainText: extension = ".txt"; break;
 		case FileType::Markdown: extension = ".md"; break;
 		case FileType::Shader: extension = ".shader"; break;
+		case FileType::ShaderInclude: extension = ".hlsli"; break;
 		case FileType::Playlist: extension = ".playlist"; break;
 		case FileType::Skybox: extension = ".skybox"; break;
+		case FileType::Lighting: extension = ".lighting"; break;
+		case FileType::PostProcessingProfile: extension = ".renderprofile"; break;
 		case FileType::RenderTexture: extension = ".rendertexture"; break;
 		case FileType::Material: extension = ".material"; break;
 		default: break;
@@ -802,15 +1025,36 @@ void WindowLibrary::PopUpFileName()
 	ImGui::TextUnformatted(folder ? "Folder name" : "File name");
 	if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
 	ImGui::InputText("##Name", &newFileData.name, ImGuiInputTextFlags_AutoSelectAll);
+	const auto& package = newFileData.packageSource;
+	if (!package.empty())
+	{
+		if (package.ends_with(".hlsl")) extension = ".hlsl";
+		ImGui::TextDisabled("Copy of %s", package.c_str());
+	}
+	else if (shader && ImGui::BeginCombo("Template", templates[newFileData.shaderTemplate].label))
+	{
+		for (int i = 0; i < IM_ARRAYSIZE(templates); ++i)
+		{
+			const bool selected = i == newFileData.shaderTemplate;
+			if (ImGui::Selectable(templates[i].label, selected)) newFileData.shaderTemplate = i;
+			if (selected) ImGui::SetItemDefaultFocus();
+		}
+		ImGui::EndCombo();
+	}
 
 	const auto& name = newFileData.name;
 	const auto path = newFileData.folder->path + "/" + name + extension;
 	const bool writable = newFileData.folder->CanUserWrite();
-	const bool valid = writable && LibraryFiles::ValidName(name);
+	const bool reserved = package.ends_with(".hlsl") && name == "Lightsteam";
+	const bool valid = writable && !reserved && LibraryFiles::ValidName(name);
 	const bool exists = valid && (ProjectManager::Exists(path) || ProjectManager::Exists(path + ".meta"));
 	if (!writable)
 	{
 		ImGui::TextUnformatted("This folder is read-only.");
+	}
+	else if (reserved)
+	{
+		ImGui::TextUnformatted("Lightsteam.hlsl is reserved for the engine shader library.");
 	}
 	else if (!valid)
 	{
@@ -833,7 +1077,12 @@ void WindowLibrary::PopUpFileName()
 			ProjectManager::SaveJSON(path, R"({"texture":"","sprites":{}})");
 		else if (newFileData.type == FileType::Json)
 			ProjectManager::SaveJSON(path, JsonDocument::EmptyObject);
-		else if (!folder) ProjectManager::SaveJSON(path, shader ? InEngineShaders::newShaderTextFile : "");
+		else if (!package.empty()) ProjectManager::SaveJSON(path, RenderingPackage::CopySource(package, name));
+		else if (newFileData.type == FileType::ShaderInclude)
+			ProjectManager::SaveJSON(path, "// Include this file after Lightsteam.hlsl to share HLSL functions.\n");
+		else if (shader)
+			ProjectManager::SaveJSON(path, RenderingPackage::CopySource(templates[newFileData.shaderTemplate].path, name));
+		else if (!folder) ProjectManager::SaveJSON(path, "");
 		const bool created = folder ? ProjectManager::CreateDir(path) : ProjectManager::Exists(path);
 		if (created)
 		{

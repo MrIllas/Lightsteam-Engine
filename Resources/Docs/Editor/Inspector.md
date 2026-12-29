@@ -1,6 +1,6 @@
 # Inspector
 
-Open **View > Scene & Game > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. The lock at the top holds the selection while you work elsewhere. **Show Debug** in the window menu adds IDs.
+Open **View > Scene & Game > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. Click the lock beside the **⋮** window menu to keep inspecting that selection while you work elsewhere. Unlock to follow your latest selection. The lock stays visible but disabled when there is nothing to inspect. **Show Debug** in the window menu adds IDs.
 
 The object name, active state, layer and search stay above the scrolling list. All components start expanded. Click a heading to collapse it. Filter by component or property name. Clearing the filter restores the sections you had open. Drag the divider to resize the label column. Click a numeric field to type a value or drag to adjust it.
 
@@ -10,7 +10,13 @@ Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A
 
 1. Start [Play](Game.md). You can pause while you tune values.
 2. Check **Keep** beside a component to keep its final properties. Check **Keep on Stop** at the top to include the name, layer, active state and all components on each selected node. To include every object, clear the Hierarchy filter, focus the Hierarchy and press **Ctrl+A** first.
-3. Stop Play. The selected values return to the editable scene. Use **Ctrl+Z** to undo the batch or save the scene to write it to disk.
+3. Click **Review Keep on Stop** at the top of Inspector to see all pending choices by object.
+   **Remove** drops one choice. **Remove object** drops all choices for that object. Both
+   leave the running scene alone.
+4. Stop Play and open **Keep on Stop results**. The report lists what changed, what stayed
+   the same and why a value was skipped. For example, a Transform can be skipped if the
+   object changed parent. Choose **Dismiss results** when you finish reviewing.
+5. Press **Ctrl+Z** once to undo the whole batch, or save the scene to keep it on disk.
 
 You can change your choices until Stop. They reset for each run. The Inspector takes the final values, including changes made by scripts or physics before you checked the box. Unchecked properties revert. If gameplay loads another scene, the editor takes the values just before the original scene closes.
 
@@ -33,7 +39,7 @@ Right-click a heading or open its three-dot menu to reset, copy, paste, duplicat
 | **Script** | Your [behaviours](../Scripting/Behaviours.md), each with its own fields. |
 | **Lightsteam UI** | Canvas, controls and layout of a [game interface](Game-UI.md). The [UI reference](../API/Interface.md) explains every property. |
 
-Select the root of the scene to change **Ambient light**.
+Select the root and click **Open Lighting** to change [ambient light, sky and fog](Lighting.md).
 
 ## Colliders
 
@@ -82,7 +88,13 @@ Supported types:
 - assets: Resource, Mesh, Texture, RenderTexture, Skybox, Material, Shader and Prefab
 - one-dimensional arrays and `List<T>` of these
 
-Drag an object or asset onto a reference field, or use its picker. If an object has several colliders or joints, the picker lets you choose one.
+Drag an object or asset onto a reference field, or open the picker and search by name or path.
+Compare the paths to distinguish two materials named `Wood`. Use **Show in Library** beside an
+asset or a result to reveal it while keeping the same object in the Inspector.
+
+If you drop a node with two matching colliders onto a collider field, **Choose an instance**
+lists those two colliders in Inspector order. Choose one to assign it or press **Escape** to
+leave the reference unchanged.
 
 ### Curves
 

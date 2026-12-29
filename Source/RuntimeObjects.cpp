@@ -5,6 +5,7 @@
 #include "ComponentCamera.h"
 #include "ComponentColliders.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentRigidbody.h"
 #include "ResourceMaterial.h"
 #include "ResourceMesh.h"
@@ -25,6 +26,8 @@ namespace RuntimeObjects
 			node->Init();
 			auto from = source ? source->GetComponent<ComponentMeshRenderer>(MESH_RENDERER) : nullptr;
 			if (from) node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->CopyMaterial(*from);
+			auto* emitter = source ? source->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER) : nullptr;
+			if (emitter) node->GetComponent<ComponentParticleEmitter>(PARTICLE_EMITTER)->materialSlot.CopyMaterial(emitter->materialSlot);
 			if (auto c = node->GetComponent<ComponentCamera>(CAMERA); c && source)
 			{
 				c->camera.CopyView(source->GetComponent<ComponentCamera>(CAMERA)->camera);

@@ -10,6 +10,7 @@
 #include "GameConfig.h"
 #include "ComponentTransform.h"
 #include "Camera.h"
+#include "RenderPipeline.h"
 #include "GameObject.h"
 #include "SDL_ttf/include/SDL3_ttf/SDL_ttf.h"
 #include <charconv>
@@ -821,6 +822,8 @@ namespace UI
 		auto* t = canvas.root->GetComponent<ComponentTransform>(TRANSFORM);
 		auto& p = canvas.settings;
 		auto basis = t->GetWorldMatrix().Transposed();
+		if (camera.rasterMapping)
+			basis = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, *camera.rasterMapping, canvas.root, basis);
 		float unit = 1 / std::max(.01f, p.value("pixelsPerUnit", 100.f));
 		if (auto scale = Part(canvas.root, UI_DISTANCESCALER))
 			unit *= camera.frustum.pos.Distance(basis.TranslatePart()) / std::max(.01f, scale->properties.value("distance", 10.f));
@@ -856,6 +859,10 @@ namespace UI
 				basis.TransformDir(float3::unitZ).Dot(camera.frustum.pos - basis.TranslatePart()) <= 0)
 				return;
 			projection = camera.frustum.ViewProjMatrix() * basis;
+			// Triangle() maps [-w,w] to the Vulkan depth interval for all UI vertices.
+			// MathGeoLib's orthographic projection already uses [0,w].
+			if (camera.frustum.type == OrthographicFrustum)
+				projection.SetRow(2, projection.Row(2) * 2 - projection.Row(3));
 		}
 		cpu = canvas.cpu;
 		if (cpu && !BeginLayer())

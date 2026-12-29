@@ -42,6 +42,7 @@ namespace Ember
 		std::string waitingFor;
 		bool started = false;
 		int actor = 0;
+		std::string workerName;
 		std::string importStage;
 		std::string rule, protection, destination, reviewDetails, decision;
 		bool allowTask = false, remember = false, invalidJson = false;
@@ -52,6 +53,7 @@ namespace Ember
 		std::vector<Step> operations;
 		bool checkFailed = false;
 		bool userWindow = false;
+		bool vaultAsset = false;
 		std::chrono::steady_clock::time_point activeSince;
 		size_t resultBudget = 0; // Model-facing reads only. Editor callers can request the complete hierarchy.
 		bool IsObservation() const;
@@ -75,6 +77,7 @@ namespace Ember
 		std::function<void(int)> cancelCapture;
 		std::function<bool()> playing;
 		std::function<void(int)> snapshot;
+		std::function<std::vector<std::string>(const Step&)> resources;
 		std::function<bool(int, Step&)> prepare;
 		std::function<bool(int, Step&, Json&)> background;
 		std::function<void(int)> cancelWork;
@@ -103,6 +106,8 @@ namespace Ember
 		bool Pending() const { return next < steps.size(); }
 	};
 
+	bool TeamCommand(std::string_view action);
+	std::optional<bool> VaultAssetRequest(std::string_view prompt);
 	bool RoutineSceneEdit(std::string_view prompt);
 	std::string_view EffortTarget(std::string_view prompt, bool task, bool retry, bool research, bool references);
 	Permissions Preflight(std::string_view prompt, bool autoTesting = false);
@@ -116,7 +121,7 @@ namespace Ember
 	using ToolGroups = std::set<std::string>;
 	std::string CommandInventory(Permissions allowed, bool autoTesting);
 	Tool DiscoveryTool(const ToolGroups& selected, bool autoTesting = false);
-	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false);
+	Tool PlanTool(const ToolGroups& selected, bool autoTesting = false, bool windowRequested = false, bool web = false);
 	std::string DiscoverTools(ToolGroups& selected, const Json& arguments);
 	ToolGroups SavedToolGroups(const Json& groups);
 	Json SearchCodeApi(const Json& types, std::string_view search);

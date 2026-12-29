@@ -19,6 +19,12 @@ public:
 	std::function<void(std::string_view)> openPage;
 	std::vector<std::string> highlight;
 	size_t scrollTo = std::string::npos;
+	struct Find
+	{
+		std::string term;
+		size_t current = 0, count = 0;
+		bool reveal = false;
+	} find;
 	std::function<void(std::string_view, std::string_view)> save;
 	enum class Action
 	{
@@ -39,6 +45,7 @@ public:
 	void Reset();
 
 private:
+	size_t matches = 0;
 	int selected = -1;
 	size_t anchor = 0, caret = 0;
 	bool showActions = false;

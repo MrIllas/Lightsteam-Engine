@@ -38,6 +38,7 @@ void ComponentAnimator::LoadUnique(nlohmann::JsonData data)
 void ComponentAnimator::Reset()
 {
 	rig.reset();
+	heldPoses.clear();
 	loaded.clear();
 	rejected.clear();
 	started = playing = false;
@@ -140,6 +141,7 @@ void ComponentAnimator::Play(const std::string& clip, float fade, bool repeat, f
 		fadeMorphs.clear();
 	}
 	fadeTime = 0;
+	heldPoses.clear();
 	current = next->name;
 	loop = repeat;
 	playing = true;
@@ -149,6 +151,7 @@ void ComponentAnimator::Play(const std::string& clip, float fade, bool repeat, f
 void ComponentAnimator::Seek(float seconds)
 {
 	if (!rig || !std::isfinite(seconds)) return;
+	heldPoses.clear();
 	layerTime = seconds;
 	SetTime(seconds);
 }
@@ -269,7 +272,11 @@ void ComponentAnimator::Advance(float delta, bool deferPose)
 	Transition();
 	auto* clip = rig->Find(current);
 	if (!playing || !clip || clip->length <= 0 || !std::isfinite(speed)) return;
-	if (!deferPose) previous = local;
+	if (!deferPose)
+	{
+		previous = local;
+		previousTime = time;
+	}
 	float remaining = delta * std::clamp(speed, -100.f, 100.f);
 	layerTime += remaining;
 	bool reverse = remaining < 0;
@@ -375,6 +382,40 @@ void ComponentAnimator::ApplyMotion(GameObject* root, float delta)
 	turn = Quat::identity;
 }
 
+const ComponentAnimator::VisualPose& ComponentAnimator::HeldPose(int rate)
+{
+	const auto& clock = WorldTime::Get();
+	const double sample = std::floor(clock.elapsed * rate + 1e-7);
+	auto& pose = heldPoses[rate];
+	if (pose.matrices.empty() || pose.sample != sample || pose.clip != current)
+	{
+		pose.matrices = matrices;
+		pose.morphs = morphs;
+		pose.generation = generation;
+		pose.sample = sample;
+		pose.clip = current;
+	}
+	pose.frame = clock.frameCount;
+	return pose;
+}
+
+namespace
+{
+	template<class T>
+	bool StepChannel(const std::vector<Animation::Key<T>>& keys, float previousTime, float time)
+	{
+		if (keys.size() < 2) return false;
+		auto interval = std::upper_bound(keys.begin(), keys.end(), std::min(previousTime, time),
+			[](float t, const auto& key) { return t < key.time; });
+		if (interval != keys.begin()) --interval;
+		for (; interval != keys.end() && interval->time <= std::max(previousTime, time); ++interval)
+		{
+			if (interval->mode == Animation::Key<T>::Mode::Step) return true;
+		}
+		return false;
+	}
+}
+
 void ComponentAnimator::Evaluate(float interpolation)
 {
 	if (!rig) return;
@@ -382,6 +423,18 @@ void ComponentAnimator::Evaluate(float interpolation)
 	if (interpolation < 1 && previous.size() == scratch.size())
 	{
 		for (size_t i = 0; i < scratch.size(); ++i) scratch[i].Blend(previous[i], 1 - interpolation);
+		// Adjacent simulation ticks may straddle a hard key. Only smooth continuous channels.
+		if (const auto* clip = rig->Find(current))
+		{
+			for (const auto& track : clip->tracks)
+			{
+				auto& result = scratch[track.bone];
+				const auto& pose = local[track.bone];
+				if (StepChannel(track.positions, previousTime, time)) result.position = pose.position;
+				if (StepChannel(track.rotations, previousTime, time)) result.rotation = pose.rotation;
+				if (StepChannel(track.scales, previousTime, time)) result.scale = pose.scale;
+			}
+		}
 	}
 	rig->Matrices(scratch, matrices);
 	Constraints(settings.at("constraints"));
@@ -418,6 +471,7 @@ void ComponentAnimator::Update(float unscaled)
 	using Clock = std::chrono::steady_clock;
 	const auto begin = Clock::now();
 	const auto& world = WorldTime::Get();
+	std::erase_if(heldPoses, [&](const auto& entry) { return entry.second.frame < world.frameCount - 2; });
 	const bool unscaledTime = settings.at("unscaled");
 	const float delta = unscaledTime ? unscaled : float(world.steps * WorldTime::fixedDeltaTime);
 	const float limit = settings.value("lodDistance", 35.f);

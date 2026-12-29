@@ -1,8 +1,8 @@
 #include "InspectorGrid.h"
+#include "AssetVault.h"
 #include "LibraryFiles.h"
 #include "ProjectFolder.h"
 #include "ProjectHistory.h"
-#include "ProjectCatalog.h"
 #include "ModuleScene.h"
 #include "WindowCodeEditor.h"
 #include "LSUUID.h"
@@ -63,7 +63,7 @@ namespace
 	}
 } // namespace
 
-void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved)
+void MaterialEditor::ApplySnapshot(MaterialSlot& renderer, nlohmann::ordered_json saved)
 {
 	if (auto current = renderer.GetSharedMaterial())
 	{
@@ -76,7 +76,7 @@ void MaterialEditor::ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::or
 	MakeUnique(renderer, copy);
 }
 
-void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material& source)
+ResourceMaterial& MaterialEditor::MakeUnique(MaterialSlot& renderer, const Material& source, unsigned requiredAccess)
 {
 	auto* pool = ResourceProperties::Instance();
 	auto* asset = pool->Find<ResourceMaterial>(renderer.MaterialId().c_str());
@@ -84,6 +84,7 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	auto folderPath = path.substr(0, path.find_last_of('/'));
 	auto* folder = LibraryFiles::FindFolder(folderPath);
 	if (!folder || !folder->CanUserWrite()) throw std::runtime_error("Choose a writable project folder.");
+	if ((folder->access & requiredAccess) != requiredAccess) throw std::runtime_error("No permission to copy a material into this folder.");
 	auto name = asset ? asset->GetName() : source.name;
 	if (!LibraryFiles::ValidName(name)) name = "Material";
 	auto file = LibraryFiles::UniqueName(folderPath, name + ".material", false, {});
@@ -92,7 +93,9 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	auto data = source.Save();
 	data["UUID"] = id;
 	data["Name"] = ProjectManager::GetFilename(file);
-	GameFiles::Write(Projects::FromUtf8(target), data.dump(4));
+	const auto destination = AssetVault::CheckedPath(".", target);
+	AssetVault::CheckedPath(".", target + ".meta");
+	GameFiles::Write(destination, data.dump(4));
 	try
 	{
 		std::unique_ptr<ResourceMaterial> copy(
@@ -107,11 +110,13 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 		if (!item) throw std::runtime_error("Cannot index " + target);
 		item->resUuid = id;
 		item->hasMeta = true;
-		pool->resources.emplace(id, copy.release());
+		if (!pool->resources.emplace(id, copy.get()).second) throw std::runtime_error("Material ID already in use.");
+		auto* created = copy.release();
 		Resource::NotifyChanged();
 		pool->requestFullFolderFileCheck = true;
 		renderer.AssignMaterial(id);
 		if (ProjectHistory::current) ProjectHistory::current->Imported();
+		return *created;
 	}
 	catch (...)
 	{
@@ -121,7 +126,53 @@ void MaterialEditor::MakeUnique(ComponentMeshRenderer& renderer, const Material&
 	}
 }
 
+void MaterialEditor::DrawOverrides(ComponentMeshRenderer& renderer, float& column)
+{
+	auto shared = renderer.GetSharedMaterial();
+	auto* shader = shared ? shared->GetShader() : nullptr;
+	if (!shader || !ImGui::CollapsingHeader("Renderer overrides")) return;
+
+	auto& overrides = renderer.properties;
+	ImGui::PushID("Renderer overrides");
+	ImGui::TextWrapped("Enable a value to change only this renderer. Uncheck it to follow the material again.");
+	if (!overrides.values.empty() && ImGui::SmallButton("Clear all overrides")) overrides = {};
+	Material preview(*shared);
+	for (const auto& property : shader->Properties())
+	{
+		const auto& name = property.name;
+		auto it = overrides.values.find(name);
+		bool enabled = it != overrides.values.end();
+		Inspector::Row row(property.label, column, enabled);
+		if (ImGui::Checkbox("##Override", &enabled))
+		{
+			if (enabled) overrides.Set(name, shared->Get(name).value_or(property.initial), property.semantic);
+			else overrides.Clear(name);
+		}
+		if (!enabled) continue;
+		ImGui::SameLine();
+		const auto& value = overrides.values.at(name);
+		if (!ShaderValues::Accepts(property.type, value))
+		{
+			ShowProblem("Incompatible type. Uncheck to clear.");
+			continue;
+		}
+		preview.Set(name, value);
+		ImGui::SetNextItemWidth(-1);
+		if (DrawProperty(preview, property))
+			overrides.Set(name, preview.Get(name).value_or(property.initial), property.semantic);
+	}
+	ImGui::PopID();
+}
+
 void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column)
+{
+	std::vector<MaterialSlot*> slots;
+	for (auto* mesh : renderers) slots.push_back(&mesh->Slot());
+	DrawSlots(slots, playing, filter, column, renderers.size() == 1 ? renderers.front() : nullptr);
+}
+
+void MaterialEditor::DrawSlots(const std::vector<MaterialSlot*>& renderers, bool playing, const std::string& filter, float& column,
+	ComponentMeshRenderer* mesh)
 {
 	std::vector<ResourceMaterial*> assets;
 	std::vector<std::shared_ptr<Material>> local;
@@ -138,6 +189,7 @@ void MaterialEditor::Draw(const std::vector<ComponentMeshRenderer*>& renderers, 
 		else
 			return;
 	}
+	if (mesh && filter.empty()) DrawOverrides(*mesh, column);
 	if (!playing)
 	{
 		if (filter.empty())
@@ -188,6 +240,7 @@ void MaterialEditor::Assets(const std::vector<ResourceMaterial*>& assets, const 
 	ImGui::BeginDisabled(locked);
 	if (Properties(targets, filter, column))
 	{
+		for (auto* asset : assets) asset->NotifyEdited();
 		for (const auto& material : targets)
 		{
 			edited[material->uuid] = material;
@@ -299,6 +352,8 @@ bool MaterialEditor::DrawShader(Material& material)
 	{
 		for (const auto& entry : ShaderManager::List())
 		{
+			auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+			if (asset && ShaderManager::IsGenerator(*asset)) continue;
 			const auto label = entry.name + "##" + entry.id;
 			if (!ImGui::Selectable(label.c_str(), entry.id == material.ShaderId())) continue;
 			material.SetShader(entry.id);
@@ -308,6 +363,7 @@ bool MaterialEditor::DrawShader(Material& material)
 	}
 	if (auto* dropped = AcceptAsset<ResourceShader>())
 	{
+		if (ShaderManager::IsGenerator(*dropped)) return changed;
 		material.SetShader(dropped->GetUUID());
 		changed = true;
 	}

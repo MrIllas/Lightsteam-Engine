@@ -3,7 +3,7 @@
     <ItemGroup>
       <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\DXC\libx64\dxcompiler.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL\lib\x64\*.dll" />
-      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine' Or '$(MSBuildProjectName)'=='EmberTests'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
+      <X64Runtime Condition="'$(MSBuildProjectName)'=='LightsteamEngine'" Include="$(MSBuildThisFileDirectory)External\Assimp\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\PhysFS\libx64\*.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\DevIL\libx64\*.dll" Exclude="$(MSBuildThisFileDirectory)External\DevIL\libx64\ILUT.dll" />
       <X64Runtime Include="$(MSBuildThisFileDirectory)External\SDL_ttf\lib\x64\SDL3_ttf.dll" />
@@ -22,6 +22,7 @@
       <EditorIcon Include="$(MSBuildThisFileDirectory)..\Resources\icons\**\*.png" />
       <EditorSkill Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\skills\**\*" />
       <EditorDocs Include="$(MSBuildThisFileDirectory)..\Resources\Docs\**\*" />
+      <RenderingSources Include="$(MSBuildThisFileDirectory)..\Resources\Packages\Rendering\**\*" />
       <EditorEmber Include="$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.glb;$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.fbx;$(MSBuildThisFileDirectory)..\Resources\Ember\EmberController.cs;$(MSBuildThisFileDirectory)..\Resources\Ember\Textures\Ember_Diffuse.png;$(MSBuildThisFileDirectory)..\Resources\Ember\Ember.animator" />
       <EditorPrimitive Include="$(MSBuildThisFileDirectory)..\Resources\Meshes\Primitives\*.fbx" />
       <EditorDefault Include="$(MSBuildThisFileDirectory)..\Resources\EditorDefaults\config.xml" />
@@ -31,7 +32,9 @@
     <Copy SourceFiles="@(EditorIcon)" DestinationFolder="$(OutDir)Resources\icons\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorSkill)" DestinationFolder="$(OutDir)Resources\Defaults\skills\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDocs)" DestinationFolder="$(OutDir)Resources\Docs\%(RecursiveDir)" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(RenderingSources)" DestinationFolder="$(OutDir)Resources\Packages\Rendering\%(RecursiveDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorEmber)" DestinationFolder="$(OutDir)Resources\Ember" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(MSBuildThisFileDirectory)..\Resources\Meshes\MaterialPreview.fbx" DestinationFolder="$(OutDir)Resources\Meshes" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorPrimitive)" DestinationFolder="$(OutDir)Resources\Meshes\Primitives" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(EditorDefault)" DestinationFolder="$(OutDir)Resources\Defaults" SkipUnchangedFiles="true" />
   </Target>

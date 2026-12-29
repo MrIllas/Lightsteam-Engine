@@ -1,10 +1,25 @@
 #include "EmberChat.h"
+#include "EmberWeb.h"
 #include "ModuleFileSystem.h"
 #include <algorithm>
 #include <set>
 
 namespace Ember
 {
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WebSource, title, url)
+	NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(WebRecord, query, author, findings, sources, elapsedMs)
+
+	std::vector<WebRecord> ReadWebHistory(const Json& row)
+	{
+		auto records = row.value("web", std::vector<WebRecord>{});
+		for (auto& record : records)
+		{
+			std::erase_if(record.sources, [](const WebSource& source) { return !PublicWebUrl(source.url); });
+			if (record.findings.starts_with("Research in progress.")) record.findings = interruptedResearch;
+		}
+		return records;
+	}
+
 	namespace
 	{
 		template<class T>
@@ -17,6 +32,82 @@ namespace Ember
 		{
 			if (data.contains(key)) value = data.at(key).get<T>();
 		}
+		Json Snapshot(const Conversation& chat);
+		void Restore(Conversation& c, const Json& data, const ImageOptions& image);
+
+		Json SaveTeam(const Team& team)
+		{
+			Json workers = Json::array(), events = Json::array();
+			for (const auto& member : team.workers)
+			{
+				const auto& w = *member;
+				workers.push_back({{"name", w.name}, {"role", w.role}, {"specialty", w.specialty}, {"assignment", w.assignment},
+					{"criteria", w.criteria}, {"status", w.status}, {"model", w.model}, {"report", w.report}, {"requests", w.requests},
+					{"changes", w.changes}, {"messages", w.messages}, {"depends", w.depends}, {"pending", w.pending},
+					{"files", w.files}, {"connection", w.connection}, {"image", w.image}, {"pausedByTeam", w.pausedByTeam}, {"userStopped", w.userStopped},
+					{"readRequests", w.reads.dump()},
+					{"conversation", Snapshot(w.chat)}});
+			}
+			for (const auto& e : team.events)
+			{
+				events.push_back({{"name", e.name}, {"text", e.text}, {"turn", e.turn}, {"step", e.step}, {"progress", e.progressEnd}, {"time", e.time}, {"change", e.change}});
+			}
+			return {{"workers", workers}, {"events", events}, {"board", team.board}, {"owners", team.owners},
+				{"closed", team.closed}, {"required", team.required}, {"implicit", team.implicit}};
+		}
+
+		std::shared_ptr<Team> LoadTeam(const Json& data, const ImageOptions& image)
+		{
+			auto team = std::make_shared<Team>();
+			team->board = data.at("board");
+			team->owners = data.at("owners").get<decltype(team->owners)>();
+			team->closed = data.at("closed");
+			team->required = data.at("required");
+			team->implicit = data.at("implicit");
+			for (const auto& e : data.at("events"))
+			{
+				team->events.push_back({e.at("name"), e.at("text"), e.at("turn"), e.at("step"), e.at("progress"), e.at("time"), e.value("change", false)});
+			}
+			team->reviewed = team->events.size();
+			for (const auto& row : data.at("workers"))
+			{
+				auto& w = *team->workers.emplace_back(std::make_unique<Worker>());
+				w.name = row.at("name");
+				w.role = row.at("role");
+				w.specialty = row.at("specialty");
+				w.assignment = row.at("assignment");
+				w.criteria = row.at("criteria");
+				w.status = row.at("status");
+				w.report = row.at("report");
+				w.model = row.at("model");
+				w.connection = row.at("connection");
+				w.requests = row.at("requests");
+				w.changes = row.at("changes").get<FileIds>();
+				w.depends = row.at("depends").get<FileIds>();
+				w.messages = row.at("messages").get<FileIds>();
+				w.pending = row.at("pending");
+				w.files = row.at("files").get<FileIds>();
+				w.image = row.at("image");
+				w.pausedByTeam = row.at("pausedByTeam");
+				w.userStopped = row.at("userStopped");
+				if (row.at("readRequests") != "null" && row.at("conversation").at("turns").empty())
+					w.pending += "\nReassess the original read-only reference requests: " + row.at("readRequests").get<std::string>();
+				w.chat.worker = &w;
+				Restore(w.chat, row.at("conversation"), image);
+				if (w.Active() || w.status == "Queued")
+				{
+					w.status = "Paused";
+					w.pausedByTeam = !w.image;
+					if (w.image)
+					{
+						w.userStopped = true;
+						w.report = "Check the image provider before resuming this worker.";
+					}
+				}
+			}
+			return team;
+		}
+
 		Json Snapshot(const Conversation& chat)
 		{
 			Json turns = Json::array();
@@ -55,6 +146,9 @@ namespace Ember
 					row["research"].push_back({{"step", child.step}, {"task", child.assignment}, {"status", child.job ? "Stopped" : child.status},
 						{"findings", child.findings}, {"ms", child.elapsedMs}, {"tokens", child.tokens}});
 				}
+				if (!t.web.empty()) row["web"] = t.web;
+				if (t.webLimitReached) row["webLimitReached"] = true;
+				if (t.team) row["team"] = SaveTeam(*t.team);
 				if (!t.docs.empty()) row["docs"] = t.docs;
 				row["partial"] = t.partial;
 				if (t.continuation) row["continuation"] = true;
@@ -77,6 +171,8 @@ namespace Ember
 			}
 			Json data = {{"title", chat.title}, {"draft", chat.draft}, {"archiveNumber", chat.archiveNumber},
 				{"attached", chat.attached}, {"turns", turns}, {"elapsed", chat.elapsedMs}, {"partial", chat.partialUsage}};
+			const auto times = chat.OwnTimes();
+			if (std::ranges::any_of(times, [](uint64_t time) { return time != 0; })) data["activityUs"] = times;
 			if (!chat.queuedMessage.empty())
 			{
 				data["queue"] = {{"scene", chat.queuedScene}, {"message", chat.queuedMessage},
@@ -115,6 +211,16 @@ namespace Ember
 				for (const auto& id : pending.at("attachments")) c.attached.push_back(id.get<std::string>());
 			}
 			c.elapsedMs = data.at("elapsed");
+			if (data.contains("activityUs"))
+			{
+				ActivityTimes times{};
+				const auto& saved = data.at("activityUs");
+				for (size_t i = 0; i < std::min(saved.size(), times.size()); ++i)
+				{
+					if (saved.at(i).is_number_unsigned()) times[i] = saved.at(i).get<uint64_t>();
+				}
+				c.timer.Add(times);
+			}
 			c.partialUsage = data.at("partial");
 			Load(data, "tokens", c.tokens);
 			Load(data, "context", c.lastContext);
@@ -158,6 +264,9 @@ namespace Ember
 				{
 					t.research.push_back({child.at("step"), child.at("task"), child.at("status"), child.at("findings"), child.at("ms"), child.at("tokens")});
 				}
+				if (!c.worker && row.contains("team")) t.team = LoadTeam(row.at("team"), image);
+				t.web = ReadWebHistory(row);
+				t.webLimitReached = row.value("webLimitReached", false);
 				t.docs = row.value("docs", std::vector<std::string>{});
 				t.partial = row.value("partial", false);
 				t.continuation = row.value("continuation", false);
@@ -210,6 +319,7 @@ namespace Ember
 	try
 	{
 		references = {};
+		if (session.task) PauseTeam(true);
 		session = Conversation{};
 		if (fs::exists(project / "project.lightsteam")) ai.skills.SetProject(fs::absolute(project));
 		auto state = vault.Open(project);
@@ -231,6 +341,10 @@ namespace Ember
 			}
 			if (chat.id != 1) throw std::runtime_error("Invalid session.");
 			session = std::move(chat);
+			if (auto* team = ActiveTeam())
+			{
+				for (auto& worker : team->workers) worker->chat.id = nextWorkerId++;
+			}
 		}
 	}
 	catch (...)
@@ -341,7 +455,7 @@ namespace Ember
 		}
 		auto original = vault.Path(file);
 		if (!SaveVault()) throw std::runtime_error("Cannot save the Vault before import. File kept.");
-		auto asset = vault.transfer(original, target);
+		auto asset = vault.transfer(original, target, {});
 		if (asset.empty()) throw std::runtime_error("Import could not be verified. Vault file kept.");
 		file.asset = asset;
 		if (!SaveVault())
@@ -435,7 +549,7 @@ namespace Ember
 		{
 			auto bytes = a.contains("base64") ? Unbase64(a.at("base64").get<std::string>()) : a.at("text").get<std::string>();
 			auto& item = Deliver(chat, turn, a.at("name"), bytes);
-			chat.access.generated.insert(item.id);
+			session.access.generated.insert(item.id);
 			return {{"id", item.id}, {"name", item.name}};
 		}
 		if (step.action == "read_attachment" || step.action == "import_from_vault")

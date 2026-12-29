@@ -5,11 +5,6 @@
 #include "GameObject.h"
 #include "ComponentTransform.h"
 
-#include "Renderer.h"
-
-#include "ImGui/imgui.h"
-#include "ImGui/imgui_impl_sdl3.h"
-
 ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CAMERA;
@@ -27,8 +22,6 @@ ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Componen
 
 	// Includes camera to the list of game cameras.
 	camInstance->gameCameras.emplace_back(this);
-
-	numOfMeshes = 0;
 }
 
 ComponentCamera::~ComponentCamera()
@@ -69,7 +62,10 @@ void ComponentCamera::ApplySettings(const nlohmann::ordered_json& data)
 {
 	if (isMainCamera && data.value("renderMode", int(camera.options.mode)) == int(CameraOptions::Mode::Texture))
 		throw std::runtime_error("Select another Main Camera before switching to Render Texture");
+	auto oldMode = camera.options.mode;
+	auto oldTarget = camera.options.target;
 	camera.Configure(data);
+	if (camera.options.mode != oldMode || camera.options.target != oldTarget) camera.picking.reset();
 }
 
 bool ComponentCamera::Eligible() const
@@ -85,10 +81,6 @@ bool ComponentCamera::ActiveInScene() const
 		if (!node->active) return false;
 	}
 	return true;
-}
-
-void ComponentCamera::Init()
-{
 }
 
 void ComponentCamera::SyncTransform()
@@ -110,21 +102,25 @@ void ComponentCamera::SyncTransform()
 	}
 }
 
+void ComponentCamera::ApplyIsometricPreset()
+{
+	auto* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
+	if (!transform) return;
+	ApplySettings({{"projection", 1}, {"pixelZoom", 1.f},
+		{"smoothPan", true}, {"snapDuringTurns", false}});
+	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(-35.26439f));
+	if (owner->parent)
+	{
+		auto* parent = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
+		if (parent) rotation = parent->GetWorldRotation().Conjugated() * rotation;
+	}
+	transform->rotation = rotation.ToEulerXYZ() * RADTODEG;
+	SyncTransform();
+}
+
 void ComponentCamera::Update()
 {
 	SyncTransform();
-	numOfMeshes = camInstance->boundToken == token && camInstance->gameView.renderer ? camInstance->gameView.renderer->numOfMeshes : 0;
-}
-
-void ComponentCamera::UpdateGUI()
-{
-	if (isMainCamera) ImGui::Text("Im the main 'Game' camera!");
-
-	ImGui::NewLine();
-
-	std::string aux = "Num. of meshes in frustum: ";
-	aux += std::to_string(numOfMeshes);
-	ImGui::Text(aux.c_str());
 }
 
 #pragma region Save/Load
@@ -138,7 +134,8 @@ nlohmann::ordered_json ComponentCamera::SaveUnique(nlohmann::JsonData data)
 
 void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 {
-	if (data.data.contains("Camera")) camera.Configure(data.data.at("Camera"));
+	const auto settings = data.data.find("Camera");
+	if (settings != data.data.end()) camera.Configure(*settings);
 	if (!data.GetBool("Main_camera"))
 	{
 		if (isMainCamera && camera.options.mode == CameraOptions::Mode::Texture)
@@ -148,6 +145,7 @@ void ComponentCamera::LoadUnique(nlohmann::JsonData data)
 		}
 		return;
 	}
+
 	auto& cameras = camInstance->gameCameras;
 	auto& active = camInstance->mainCameraId;
 	if (size_t(active) < cameras.size()) cameras[active]->isMainCamera = false;

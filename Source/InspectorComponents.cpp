@@ -1,12 +1,16 @@
 #include "AudioEditor.h"
+#include "BakedLightingEditor.h"
+#include "BakedLighting.h"
 #include "UIEditor.h"
 #include "InspectorComponents.h"
+#include "ModuleEditor.h"
 #include "WindowCodeEditor.h"
 #include "GameObject.h"
 #include "ComponentScript.h"
 #include "ComponentColliders.h"
 #include "ComponentJoints.h"
 #include "ComponentMeshRenderer.h"
+#include "ComponentParticleEmitter.h"
 #include "ComponentRigidbody.h"
 #include "ComponentLight.h"
 #include "ComponentCamera.h"
@@ -39,6 +43,7 @@ namespace Inspector
 					return "Scene.weight";
 				case CHARACTER_CONTROLLER:
 					return "Scene.capsule";
+				case REFLECTION_PROBE:
 				case LIGHT:
 					return "Hierarchy.sun";
 				case CAMERA:
@@ -102,6 +107,12 @@ namespace Inspector
 			return result;
 		}
 
+		MaterialSlot& SlotFor(GameObject& node, CO_TYPE type)
+		{
+			if (type == PARTICLE_EMITTER) return node.GetComponent<ComponentParticleEmitter>(type)->materialSlot;
+			return node.GetComponent<ComponentMeshRenderer>(type)->Slot();
+		}
+
 		Json Pasted(const Clip& copy, GameObject* destination, const std::string& id)
 		{
 			auto data = copy.value;
@@ -125,11 +136,15 @@ namespace Inspector
 		if (type == SCRIPT)
 			for (auto& [key, id] : Bindings(node))
 				references[id] = key;
-		if (type == MESH_RENDERER && property.empty() && ScriptUI::Scene().Playing())
+		if ((type == MESH_RENDERER || type == PARTICLE_EMITTER) && property.empty() && ScriptUI::Scene().Playing())
 		{
-			auto* renderer = node.GetComponent<ComponentMeshRenderer>(MESH_RENDERER);
-			if (auto surface = renderer->GetSharedMaterial()) material = surface->Save();
-			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(renderer->MaterialId().c_str())) value["Material Uuid"] = "";
+			auto& slot = SlotFor(node, type);
+			if (auto surface = slot.GetSharedMaterial()) material = surface->Save();
+			if (!ResourceProperties::Instance()->Find<ResourceMaterial>(slot.MaterialId().c_str()))
+			{
+				if (type == PARTICLE_EMITTER) value["Burst"]["material"] = "";
+				else value["Material Uuid"] = "";
+			}
 		}
 	}
 
@@ -196,6 +211,10 @@ namespace Inspector
 			case CAMERA:
 				result["Camera"] = Camera{}.Settings();
 				break;
+			case REFLECTION_PROBE:
+				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f},
+					{"priority", 0}, {"captureMode", 0}, {"captureSize", 128}, {"refreshFrames", 1}, {"planeTolerance", .08f}};
+				break;
 			case LIGHT:
 				result["Light"] = LightSettings{}.Save();
 				break;
@@ -209,8 +228,23 @@ namespace Inspector
 				result["Position"] = result["Rotation"] = Json::array({0.f, 0.f, 0.f});
 				result["Scale"] = Json::array({1.f, 1.f, 1.f});
 				break;
+			case PARTICLE_EMITTER:
+				result["Burst"] = ComponentParticleEmitter(nullptr, "").Save().at("Burst");
+				break;
 			case MESH_RENDERER:
 				result["Mesh Uuid"] = result["Model Uuid"] = result["Material Uuid"] = "";
+				result["sortingLayer"] = 0;
+				result["sortingOrder"] = 0;
+				result["ink"] = 0;
+				result["lods"] = Json::array();
+				result["MaterialOverrides"] = Json::object();
+				result.erase("MaterialOverrideSemantics");
+				result.erase("Lightmap");
+				result["polyxSnap"] = 0;
+				result["polyxReveal"] = 0;
+				result["polyxYaw"] = 0.f;
+				result["polyxStatic"] = true;
+				result["castShadows"] = result["receiveShadows"] = true;
 				result["Normals"] = 0;
 				result["Normals_Magnitude"] = .25f;
 				break;
@@ -260,7 +294,6 @@ namespace Inspector
 		if (Toggle(part ? "Keep##part" : "Keep on Stop##node", value, on && off))
 			for (size_t i = 0; i < nodes.size(); ++i)
 				play->Set(*nodes[i], type, key(i), value);
-		if (!part) ScriptUI::Mark("KeepNode");
 		const char* hint = "Keep node properties and every component on each selected node. Resets on Stop.";
 		if (unavailable) hint = "Keep applies only to unlocked objects and components from the original scene.";
 		else if (part) hint = "Bring the final values of this component back to the scene when Play stops.";
@@ -332,7 +365,6 @@ namespace Inspector
 				panel.findComponent.clear();
 				ImGui::OpenPopup("Components");
 			}
-			ScriptUI::Mark("Attach");
 			AttachDrop();
 			AddPopup();
 			ImGui::EndDisabled();
@@ -390,7 +422,8 @@ namespace Inspector
 		option(TRANSFORM, "Spatial", "Transform", "Local position, rotation and scale");
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
-		option(LIGHT, "Lighting", "Light", "Directional, point or spot lighting");
+		option(REFLECTION_PROBE, "Lighting", "Reflection Probe", "Capture local reflections inside a box");
+		option(LIGHT, "Lighting", "Light", "Directional, point, spot or area lighting");
 		option(RIGIDBODY, "Physics", "Rigidbody", "Simulate motion and contacts");
 		option(CHARACTER_CONTROLLER, "Physics", "Character Controller", "Move a capsule against the world");
 		for (auto shape : ComponentColliders::shapes)
@@ -426,7 +459,6 @@ namespace Inspector
 			if (i == cursor && (ImGui::IsKeyPressed(ImGuiKey_DownArrow) || ImGui::IsKeyPressed(ImGuiKey_UpArrow)))
 				ImGui::SetScrollHereY();
 			ImGui::SetItemTooltip("%s", choice.detail.c_str());
-			if (choice.type == SCRIPT) ScriptUI::Mark(choice.name.c_str());
 			ImGui::PopID();
 		}
 		if (choices.empty()) ImGui::TextDisabled("No matching components");
@@ -509,7 +541,7 @@ namespace Inspector
 					}
 					Assign(added, index, std::move(value));
 					if (!copy->material.is_null())
-						MaterialEditor::ApplySnapshot(*o->GetComponent<ComponentMeshRenderer>(MESH_RENDERER), copy->material);
+						MaterialEditor::ApplySnapshot(SlotFor(*o, type), copy->material);
 				}
 				catch (...)
 				{
@@ -576,6 +608,14 @@ namespace Inspector
 			if (!mesh.empty() && !target) throw std::runtime_error("Missing mesh");
 			if (!material.empty() && material != m->MaterialId() && !pool->Find<ResourceMaterial>(material.c_str()))
 				throw std::runtime_error("Missing material");
+			m->SetLods(value.value("lods", Json::array()));
+			if (!value.contains("Lightmap")) m->lightmap.reset();
+			else if (!m->lightmap || m->lightmap->Save() != value.at("Lightmap"))
+				m->lightmap = std::make_unique<BakedSurface>(value.at("Lightmap"));
+			if (!m->properties.values.empty() || value.contains("MaterialOverrides"))
+				m->properties.Load(value.value("MaterialOverrides", Json::object()),
+					value.value("MaterialOverrideSemantics", Json::object()));
+			m->SetRenderOptions(value);
 			m->active = value.at("Active");
 			if (m->Resource() != target || mesh.empty()) m->AssignMesh(mesh);
 			if (m->MaterialId() != material) m->AssignMaterial(material);
@@ -644,7 +684,7 @@ namespace Inspector
 			}
 			Assign(part, i, value);
 			if (action == "Paste" && !panel.component.material.is_null())
-				MaterialEditor::ApplySnapshot(*node->GetComponent<ComponentMeshRenderer>(MESH_RENDERER), panel.component.material);
+				MaterialEditor::ApplySnapshot(SlotFor(*node, type), panel.component.material);
 		}
 	}
 
@@ -755,9 +795,12 @@ namespace Inspector
 			auto contains = [&](auto&& self, const Json& data) -> bool
 			{
 				for (auto& [k, v] : data.items())
-					if (Match(Label(k), panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
+				{
+					if (GraphicsField(type, k) == FieldScope::Hidden) continue;
+					if (MatchesField(type, k, panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
 						(k == "shape" && Match(v.get<std::string>(), panel.filter)))
 						return true;
+				}
 				return false;
 			};
 			bool found = contains(contains, first);
@@ -934,6 +977,8 @@ namespace Inspector
 					meshes.push_back(o->GetComponent<ComponentMeshRenderer>(type));
 				try
 				{
+					if (!playing && meshes.size() == 1 && (all || Match("Baked indirect lightmap", panel.filter)))
+						BakedLightingEditor::Surface(*meshes.front());
 					panel.materials.Draw(meshes, playing, all ? "" : panel.filter, column);
 				}
 				catch (const std::exception& e)
@@ -951,13 +996,7 @@ namespace Inspector
 		auto* first = nodes.front();
 		if (nodes.size() == 1 && !first->parent)
 		{
-			ImGui::BeginDisabled(locked);
-			if (Match("Ambient light", panel.filter))
-			{
-				Row row("Ambient light", column);
-				ImGui::ColorEdit3("##Ambient", first->ambient.ptr());
-			}
-			ImGui::EndDisabled();
+			if (ImGui::Button("Open Lighting")) EditorProperties::Instance()->openLighting();
 			return;
 		}
 		if (!playing && nodes.size() == 1)

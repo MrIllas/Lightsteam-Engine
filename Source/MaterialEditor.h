@@ -7,6 +7,7 @@
 
 class ComponentMeshRenderer;
 class Material;
+class MaterialSlot;
 class ResourceMaterial;
 struct ShaderProperty;
 
@@ -15,14 +16,17 @@ struct ShaderProperty;
 class MaterialEditor
 {
 public:
-	static void MakeUnique(ComponentMeshRenderer& renderer, const Material& source);
-	static void ApplySnapshot(ComponentMeshRenderer& renderer, nlohmann::ordered_json saved);
+	static ResourceMaterial& MakeUnique(MaterialSlot& renderer, const Material& source, unsigned requiredAccess = 0);
+	static void ApplySnapshot(MaterialSlot& renderer, nlohmann::ordered_json saved);
 	void Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column);
+	void DrawSlots(const std::vector<MaterialSlot*>& slots, bool playing, const std::string& filter, float& column,
+		ComponentMeshRenderer* mesh = nullptr);
 	void Assets(const std::vector<ResourceMaterial*>& assets, const std::string& filter, float& column);
 	// Call every frame, even when no material is visible.
 	void StoreFinishedEdit();
 
 private:
+	void DrawOverrides(ComponentMeshRenderer& renderer, float& column);
 	bool Properties(const std::vector<std::shared_ptr<Material>>& targets, const std::string& filter, float& column);
 	bool DrawShader(Material& material);
 	bool DrawProperty(Material& material, const ShaderProperty& property);

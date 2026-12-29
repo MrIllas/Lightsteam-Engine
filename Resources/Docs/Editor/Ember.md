@@ -12,6 +12,11 @@ You bring the AI model. Ember connects to a cloud provider with your own key, or
 
 To edit your project, Ember needs a model with tool calling. Other models can still answer questions.
 
+Ember can [delegate work to sub-agents](Ember-Team.md) and continue its own work.
+Developers can edit the open project. To keep a request with Ember alone, start it with
+`/solo`. To turn delegation off across projects, set **Maximum simultaneous sub-agents**
+to 0 under **Configuration > Ember > Sub-agents**.
+
 ## Things to ask
 
 - “How do I make a camera follow the player?”
@@ -36,6 +41,7 @@ Say what you want to see, name the objects and mention limits. Ember sees the se
 | --- | --- |
 | [Ember Chat](Ember-Chat.md) | Messages, attachments, screenshots, Ember's Vault and archives |
 | [Ember tasks](Ember-Tasks.md) | How Ember works in the editor, tests games and follows your rules |
+| [Ember sub-agents](Ember-Team.md) | Delegate work, follow mini Embers and direct individual workers |
 | [Ember providers and cost](Ember-Providers.md) | Profiles, models, reasoning effort, context, prices, usage and images |
 | [Ember permissions and privacy](Ember-Permissions.md) | Approvals, window access and what is sent |
 | [Evolve Ember](Evolve-Ember.md) | Let Ember practise to get better results from your model |

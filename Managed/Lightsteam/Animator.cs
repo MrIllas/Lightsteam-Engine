@@ -69,7 +69,42 @@ public sealed class Director : Component
 	public void Stop() { Pause(); Time = 0; }
 }
 
+public enum ParticleRenderMode { Solid, AlphaBillboard, AdditiveBillboard }
+
 public sealed class ParticleEmitter : Component
 {
+	[Usage("Gets this emitter's private copy. Assign a surface or mesh material, or null for the default. Particle color multiplies its BaseColor. RenderMode controls blending and depth writing.")]
+	public Material Material { get => ReadMaterial("own"); set => Assign(value); }
+	[Usage("Gets the assigned particle material shared with other renderers. Changes affect all users until Play ends.")]
+	public Material SharedMaterial { get => ReadMaterial("shared"); set => Assign(value); }
+
+	Material ReadMaterial(string key)
+	{
+		var id = gameObject.Read<string>("particle", key);
+		return string.IsNullOrEmpty(id) ? null : new(id);
+	}
+
+	void Assign(Material value) => gameObject.Write("particle", value?.Id ?? "", "shared");
+
+	public ParticleRenderMode RenderMode
+	{
+		get => (ParticleRenderMode)gameObject.Read<int>("particle", "renderMode");
+		set => gameObject.Write("particle", (int)value, "renderMode");
+	}
+	public int SortingLayer
+	{
+		get => gameObject.Read<int>("particle", "sortingLayer");
+		set => gameObject.Write("particle", value, "sortingLayer");
+	}
+	public int SortingOrder
+	{
+		get => gameObject.Read<int>("particle", "sortingOrder");
+		set => gameObject.Write("particle", value, "sortingOrder");
+	}
+	public float SoftDistance
+	{
+		get => gameObject.Read<float>("particle", "softDistance");
+		set => gameObject.Write("particle", value, "softDistance");
+	}
 	public void Emit(int count = 0) => gameObject.Write("emit", count);
 }

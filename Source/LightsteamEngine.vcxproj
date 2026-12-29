@@ -27,20 +27,20 @@
   <ItemGroup>
     <ResourceCompile Include="Lightsteam.rc" />
     <Image Include="..\Resources\icons\Logo\logo.ico" />
-    <ClCompile Include="VulkanTest.cpp" />
+    <ClCompile Include="ShaderAuthoring.cpp" />
+    <ClInclude Include="ShaderAuthoring.h" />
+    <ClInclude Include="BakedLightingEditor.h" />
+    <ClInclude Include="ScenePreviews.h" />
+    <ClInclude Include="LightingBaker.h" />
+    <ClInclude Include="IndirectBake.h" />
+    <ClInclude Include="WindowLighting.h" />
     <ClInclude Include="Authoring.h" />
     <ClCompile Include="Documents.cpp" />
     <ClCompile Include="Authoring.cpp" />
-    <ClCompile Include="ScriptTest.cpp" />
-    <ClCompile Include="PhysicsQueryTest.cpp" />
-    <ClCompile Include="PhysicsTest.cpp" />
     <ClCompile Include="PhysicsGizmos.cpp" />
     <ClInclude Include="PhysicsGizmos.h" />
     <ClCompile Include="PrefabEditor.cpp" />
     <ClInclude Include="PrefabEditor.h" />
-    <ClInclude Include="PrefabTests.h" />
-    <ClInclude Include="ApiProbe.h" />
-    <ClInclude Include="MathProbe.h" />
     <ClInclude Include="CurveEditor.h" />
     <ClCompile Include="CurveEditor.cpp" />
     <ClCompile Include="ScriptInspector.cpp" />
@@ -59,7 +59,6 @@
     <ClCompile Include="ShaderCompiler.cpp" />
     <ClCompile Include="ShaderFormat.cpp" />
     <ClCompile Include="Main.cpp" />
-    <ClCompile Include="AnimationTest.cpp" />
     <ClCompile Include="WindowAnimation.cpp" />
     <ClCompile Include="WindowAnimationClips.cpp" />
     <ClCompile Include="WindowAnimator.cpp" />
@@ -89,11 +88,10 @@
     <None Include="..\Resources\EditorDefaults\imgui.ini" />
     <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="ProjectHistory.cpp" />
-    <ClCompile Include="HistoryTest.cpp" />
     <ClInclude Include="ProjectHistory.h" />
     <ClCompile Include="ModuleEditor.cpp" />
+    <ClCompile Include="EditorLayouts.cpp" />
     <ClCompile Include="PanelMaximizer.cpp" />
-    <ClCompile Include="PanelMaximizerTest.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
     <ClCompile Include="EmberChatGPT.cpp" />
     <ClCompile Include="EmberClaudeCode.cpp" />
@@ -119,7 +117,12 @@
     <ClCompile Include="EmberResearch.cpp" />
     <ClCompile Include="EmberKnowledge.cpp" />
     <ClCompile Include="EmberSkillUI.cpp" />
+    <ClCompile Include="EmberTeam.cpp" />
+    <ClCompile Include="EmberActivity.cpp" />
+    <ClCompile Include="EmberAnimation.cpp" />
+    <ClCompile Include="EmberCapacity.cpp" />
     <ClCompile Include="EmberChat.cpp" />
+    <ClCompile Include="EmberWeb.cpp" />
     <ClCompile Include="EmberTasks.cpp" />
     <ClCompile Include="EmberActions.cpp" />
     <ClCompile Include="EmberProcedure.cpp" />
@@ -127,7 +130,6 @@
     <ClCompile Include="EmberContext.cpp" />
     <ClCompile Include="EmberApprovals.cpp" />
     <ClCompile Include="EmberWindows.cpp" />
-    <ClCompile Include="PrefabTests.cpp" />
     <ClCompile Include="EmberContextPanel.cpp" />
     <ClCompile Include="EmberPricing.cpp" />
     <ClCompile Include="EmberUsage.cpp" />
@@ -137,12 +139,9 @@
     <ClCompile Include="EmberEditor.cpp" />
     <ClCompile Include="EmberMaterials.cpp" />
     <ClCompile Include="EmberPhysics.cpp" />
-    <ClCompile Include="EmberEditorTest.cpp" />
-    <ClCompile Include="EmberTrialTest.cpp" />
     <ClCompile Include="EmberHarness.cpp" />
     <ClCompile Include="EmberPracticeLog.cpp" />
     <ClCompile Include="EmberPracticeFiles.cpp" />
-    <ClCompile Include="EmberScriptedModel.cpp" />
     <ClCompile Include="EvolveEmber.cpp" />
     <ClCompile Include="EmberPracticeTasks.cpp" />
     <ClCompile Include="EmberPracticePrompts.cpp" />
@@ -153,9 +152,11 @@
     <ClCompile Include="EmberTrial.cpp" />
     <ClCompile Include="EmberComposer.cpp" />
     <ClCompile Include="EmberTranscript.cpp" />
+    <ClCompile Include="WindowAIChatTeam.cpp" />
     <ClCompile Include="WindowAIChat.cpp" />
     <ClCompile Include="Docs.cpp" />
     <ClCompile Include="WindowDocs.cpp" />
+    <ClCompile Include="Window.cpp" />
     <ClCompile Include="WindowAbout.cpp" />
     <ClCompile Include="WindowConfiguration.cpp" />
     <ClCompile Include="WindowEvolveEmber.cpp" />
@@ -163,6 +164,9 @@
     <ClCompile Include="WindowConsole.cpp" />
     <ClCompile Include="WindowGame.cpp" />
     <ClCompile Include="EditorHierarchy.cpp" />
+    <ClCompile Include="CommandPalette.cpp" />
+    <ClCompile Include="InspectorReference.cpp" />
+    <ClCompile Include="WindowUsages.cpp" />
     <ClCompile Include="WindowHierarchy.cpp" />
     <ClCompile Include="WindowInspector.cpp" />
     <ClCompile Include="InspectorPlay.cpp" />
@@ -172,30 +176,37 @@
     <ClInclude Include="InspectorComponents.h" />
     <ClCompile Include="InspectorComponents.cpp" />
     <ClCompile Include="InspectorFields.cpp" />
+    <ClCompile Include="AssetPreview.cpp" />
     <ClCompile Include="InspectorAssets.cpp" />
+    <ClCompile Include="BakedLightingEditor.cpp" />
+    <ClCompile Include="ScenePreviews.cpp" />
+    <ClCompile Include="LightingBaker.cpp" />
+    <ClCompile Include="IndirectBake.cpp" />
+    <ClCompile Include="WindowLighting.cpp" />
     <ClCompile Include="MaterialEditor.cpp" />
     <ClCompile Include="AssetGrid.cpp" />
     <ClCompile Include="FontPreview.cpp" />
     <ClCompile Include="VaultLicenses.cpp" />
     <ClCompile Include="AssetVault.cpp" />
     <ClCompile Include="VaultWatcher.cpp" />
+    <ClCompile Include="VaultMetadata.cpp" />
     <ClCompile Include="VaultTransfer.cpp" />
     <ClCompile Include="WindowVault.cpp" />
     <ClCompile Include="VaultTagging.cpp" />
-    <ClCompile Include="VaultTest.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
     <ClCompile Include="WindowLibraryGrid.cpp" />
     <ClCompile Include="LibraryFiles.cpp" />
-    <ClCompile Include="LibraryTest.cpp" />
+    <ClCompile Include="LibraryImport.cpp" />
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="SceneSettings.cpp" />
     <ClCompile Include="SceneToolbar.cpp" />
     <ClCompile Include="SceneNavigation.cpp" />
+    <ClCompile Include="ScenePlacement.cpp" />
+    <ClCompile Include="SceneSelection.cpp" />
     <ClCompile Include="SceneTransform.cpp" />
     <ClCompile Include="SceneGizmos.cpp" />
     <ClCompile Include="SceneDisplay.cpp" />
     <ClInclude Include="UIEditor.h" />
-    <ClCompile Include="UIValidation.cpp" />
     <ClCompile Include="UIEditor.cpp" />
     <ClCompile Include="WindowScene.cpp" />
     <ClCompile Include="JsonDocument.cpp" />
@@ -211,6 +222,7 @@
     <ClInclude Include="External\ImGui\misc\cpp\imgui_stdlib.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="ModuleEditor.h" />
+    <ClInclude Include="EditorLayouts.h" />
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />
     <ClInclude Include="EmberChatGPT.h" />
@@ -222,7 +234,11 @@
     <ClInclude Include="EmberSettings.h" />
     <ClInclude Include="EmberSkills.h" />
     <ClInclude Include="EmberSkillUI.h" />
+    <ClInclude Include="EmberActivity.h" />
+    <ClInclude Include="EmberAnimation.h" />
+    <ClInclude Include="EmberCapacity.h" />
     <ClInclude Include="EmberChat.h" />
+    <ClInclude Include="EmberWeb.h" />
     <ClInclude Include="EmberActions.h" />
     <ClInclude Include="EmberPlayChecks.h" />
     <ClInclude Include="EmberProcedure.h" />
@@ -230,7 +246,6 @@
     <ClInclude Include="EmberHarness.h" />
     <ClInclude Include="EmberPracticeLog.h" />
     <ClInclude Include="EmberPracticeFiles.h" />
-    <ClInclude Include="EmberScriptedModel.h" />
     <ClInclude Include="EvolveEmber.h" />
     <ClInclude Include="EmberPracticeTasks.h" />
     <ClInclude Include="EmberPracticePrompts.h" />
@@ -262,6 +277,9 @@
     <ClInclude Include="WindowConsole.h" />
     <ClInclude Include="WindowGame.h" />
     <ClInclude Include="EditorHierarchy.h" />
+    <ClInclude Include="CommandPalette.h" />
+    <ClInclude Include="InspectorReference.h" />
+    <ClInclude Include="WindowUsages.h" />
     <ClInclude Include="WindowHierarchy.h" />
     <ClInclude Include="WindowInspector.h" />
     <ClInclude Include="ShaderFormat.h" />
@@ -271,13 +289,18 @@
     <ClInclude Include="ThumbnailCache.h" />
     <ClInclude Include="FontPreview.h" />
     <ClInclude Include="AssetVault.h" />
+    <ClInclude Include="VaultMetadata.h" />
     <ClInclude Include="WindowVault.h" />
     <ClInclude Include="WindowLibrary.h" />
     <ClInclude Include="LibraryFiles.h" />
+    <ClInclude Include="LibraryImport.h" />
+    <ClInclude Include="AssetPreview.h" />
     <ClInclude Include="LibraryThumbnails.h" />
     <ClInclude Include="SceneSettings.h" />
     <ClInclude Include="SceneToolbar.h" />
     <ClInclude Include="SceneNavigation.h" />
+    <ClInclude Include="ScenePlacement.h" />
+    <ClInclude Include="SceneSelection.h" />
     <ClInclude Include="SceneTransform.h" />
     <ClInclude Include="SceneGizmos.h" />
     <ClInclude Include="SceneDisplay.h" />
@@ -290,11 +313,16 @@
     <ClInclude Include="WindowProjectSettings.h" />
     <ClCompile Include="WindowSettings.cpp" />
     <ClCompile Include="WindowProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\Shared\ForwardProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\RayTracing\RayTracingProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\Polyx\PolyxProjectSettings.cpp" />
     <ClInclude Include="GameArchive.h" />
     <ClCompile Include="GameArchive.cpp" />
     <ProjectReference Include="LightsteamCore.vcxproj"><Project>{43476beb-0778-4875-b280-54c63d547180}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
     <ProjectReference Include="LightsteamJolt.vcxproj"><Project>{b1f0c5c2-6a0e-4d0b-9f35-2f6d1c0a7e41}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
     <ProjectReference Include="LightsteamPlayer.vcxproj"><Project>{08a4673c-1d2c-4c7b-80f3-786103231cde}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
+    <ProjectReference Include="LightsteamPlayer.RayTracing.vcxproj"><Project>{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
+    <ProjectReference Include="LightsteamPlayer.Polyx.vcxproj"><Project>{DEE39516-FF55-44CA-87D0-4A003216FAC5}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
@@ -309,9 +337,5 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="WindowAudioMixer.cpp" />
-  </ItemGroup>
-  <ItemGroup>
-    <ClInclude Include="AudioTest.h" />
-    <ClCompile Include="AudioTest.cpp" />
   </ItemGroup>
 </Project>

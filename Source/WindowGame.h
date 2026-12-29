@@ -1,8 +1,10 @@
 #pragma once
 #include "Window.h"
+#include <functional>
 
 struct CameraProperties;
 class Application;
+class GameObject;
 
 class WindowGame : public Window
 {
@@ -15,9 +17,12 @@ public:
 	void Update() override;
 
 	ImRect VisibleViewport() const { return visibleViewport; }
+	std::function<void(GameObject*)> revealCamera;
 
 private:
 	void RenderSpace();
+	void DrawCameraSetup();
+	void CameraActions(GameObject& root);
 	Application& app;
 	ImRect visibleViewport{};
 	ImVec2 windowSize;

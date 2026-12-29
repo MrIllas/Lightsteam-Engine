@@ -9,9 +9,11 @@
 #include "ProjectHistory.h"
 #include "ProjectFolder.h"
 #include "ProjectManager.h"
+#include "ShaderManager.h"
 
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <stdexcept>
 
 namespace fs = std::filesystem;
@@ -375,6 +377,15 @@ namespace LibraryFiles
 				}
 				path.replace(0, move.source.size(), move.Target());
 				resource->SetAssetsFile(path);
+				if (resource->GetType() == RESOURCE_TYPE::SHADER)
+				{
+					// A move changes the base directory of relative HLSL includes.
+					auto* shader = static_cast<ResourceShader*>(resource);
+					if ((shader->GetShader() && !shader->GetShader()->Includes().empty()) || !shader->Problem().empty())
+					{
+						ShaderManager::ImportToProject(shader);
+					}
+				}
 			}
 			// Stylesheets find their imports by name.
 			Resource::NotifyChanged();
@@ -383,8 +394,19 @@ namespace LibraryFiles
 		// Copy a complete selection, or remove every file and folder created so far.
 		struct CopyBatch
 		{
+			using Json = nlohmann::ordered_json;
+
+			struct Asset
+			{
+				fs::path path;
+				std::string id;
+				RESOURCE_TYPE type;
+			};
+
 			std::vector<fs::path> created;
 			std::vector<std::string> scripts;
+			std::map<std::string, Asset> assets;
+			std::vector<Json> models;
 
 			void CopyMetadata(const fs::path& from, const fs::path& to)
 			{
@@ -392,11 +414,22 @@ namespace LibraryFiles
 				source += ".meta";
 				if (!fs::exists(source)) return;
 				auto data = nlohmann::ordered_json::parse(GameFiles::Read(source), nullptr, false);
-				// Models have no import settings. Importing the copy creates its own mesh IDs.
-				if (!data.is_object() || data.contains("Model Meshes")) return;
+				if (!data.is_object()) return;
 
 				const auto path = to.generic_u8string();
-				data["UUID"] = LS_UUID::Generate();
+				const auto original = data.value("UUID", "");
+				if (original.empty()) return;
+				const auto type = data.value("Type", RESOURCE_TYPE::UNKNOWN);
+				Asset asset{to, LS_UUID::Generate(), type};
+				if (!assets.emplace(original, asset).second)
+					throw std::runtime_error("Two selected assets share the same UUID: " + original);
+				if (type == RESOURCE_TYPE::MODEL)
+				{
+					// Resolve generated assets once all selected files have independent IDs.
+					models.push_back(std::move(data));
+					return;
+				}
+				data["UUID"] = asset.id;
 				data["Asset Filepath"] = std::string(path.begin(), path.end());
 				// The generated cache belongs to the original ID.
 				data["Project Filepath"] = "";
@@ -406,6 +439,104 @@ namespace LibraryFiles
 				target += ".meta";
 				created.push_back(target);
 				GameFiles::Write(target, data.dump(4));
+			}
+
+			void RemapTextures(Json& material) const
+			{
+				if (!material.contains("Properties")) return;
+				for (auto& value : material.at("Properties"))
+				{
+					if (!value.is_string()) continue;
+					auto found = assets.find(value.get_ref<const std::string&>());
+					if (found != assets.end() && found->second.type == RESOURCE_TYPE::TEXTURE)
+						value = found->second.id;
+				}
+			}
+
+			void RemapCameraAsset(const Asset& asset) const
+			{
+				auto data = Json::parse(GameFiles::Read(asset.path), nullptr, false);
+				if (!data.is_object()) return;
+				bool changed = false;
+				auto remap = [&](Json& id, RESOURCE_TYPE type)
+				{
+					if (!id.is_string()) return;
+					auto found = assets.find(id.get_ref<const std::string&>());
+					if (found == assets.end() || found->second.type != type) return;
+					id = found->second.id;
+					changed = true;
+				};
+				if (asset.type == RESOURCE_TYPE::RENDER_PROFILE)
+				{
+					if (data.contains("gradingLut")) remap(data.at("gradingLut"), RESOURCE_TYPE::TEXTURE);
+					if (data.contains("effects") && data.at("effects").is_array())
+					{
+						for (auto& id : data.at("effects")) remap(id, RESOURCE_TYPE::MATERIAL);
+					}
+				}
+				else if (asset.type == RESOURCE_TYPE::LIGHTING)
+				{
+					if (data.contains("skybox")) remap(data.at("skybox"), RESOURCE_TYPE::SKYBOX);
+				}
+				else if (asset.type == RESOURCE_TYPE::SKYBOX)
+				{
+					for (auto& field : data) remap(field, RESOURCE_TYPE::TEXTURE);
+				}
+				else if (data.contains("generator"))
+				{
+					remap(data.at("generator"), RESOURCE_TYPE::SHADER);
+				}
+				if (changed) GameFiles::Replace(asset.path, data.dump(4));
+			}
+
+			void ResolveMaterials()
+			{
+				for (const auto& [original, asset] : assets)
+				{
+					if (asset.type == RESOURCE_TYPE::LIGHTING || asset.type == RESOURCE_TYPE::RENDER_PROFILE || asset.type == RESOURCE_TYPE::SKYBOX ||
+						asset.type == RESOURCE_TYPE::RENDER_TEXTURE)
+					{
+						RemapCameraAsset(asset);
+						continue;
+					}
+					if (asset.type != RESOURCE_TYPE::MATERIAL) continue;
+					auto material = Json::parse(GameFiles::Read(asset.path), nullptr, false);
+					if (!material.is_object() || material.value("UUID", "") != original) continue;
+					material["UUID"] = asset.id;
+					auto shader = assets.find(material.value("Shader", ""));
+					if (shader != assets.end() && shader->second.type == RESOURCE_TYPE::SHADER)
+						material["Shader"] = shader->second.id;
+					RemapTextures(material);
+					GameFiles::Replace(asset.path, material.dump(4));
+				}
+
+				for (auto& model : models)
+				{
+					const auto original = model.at("UUID").get<std::string>();
+					const auto& asset = assets.at(original);
+					Json imports = Json::object();
+					for (auto& [slot, entry] : model["Imported Materials"].items())
+					{
+						if (!entry.is_object() || entry.value("SourceModel", "") != original) continue;
+						auto found = assets.find(entry.value("UUID", ""));
+						if (found == assets.end() || found->second.type != RESOURCE_TYPE::MATERIAL) continue;
+						entry["UUID"] = found->second.id;
+						entry["SourceModel"] = asset.id;
+						RemapTextures(entry);
+						imports[slot] = std::move(entry);
+					}
+					// A standalone model import generates its own materials and meshes.
+					if (imports.empty()) continue;
+					model["Imported Materials"] = std::move(imports);
+					model["Model Meshes"] = Json::array();
+					model["UUID"] = asset.id;
+					model["Asset Filepath"] = Utf8(asset.path.generic_wstring());
+					model["Project Filepath"] = "";
+					auto target = asset.path;
+					target += ".meta";
+					created.push_back(target);
+					GameFiles::Write(target, model.dump(4));
+				}
 			}
 
 			void CopyFile(const fs::path& from, const fs::path& to)
@@ -577,6 +708,7 @@ namespace LibraryFiles
 			{
 				batch.Copy(copy);
 			}
+			batch.ResolveMaterials();
 			if (!batch.scripts.empty())
 			{
 				const auto result = Authoring::GetProject().Refresh();

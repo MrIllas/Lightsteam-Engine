@@ -182,9 +182,93 @@
     <ClCompile Include="CameraAsset.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="ComponentReflectionProbe.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="SceneLighting.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="SkyFaces.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
     <ClCompile Include="CameraRendering.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="CameraMapping.cpp">
+      <Filter>Source\Core\GameObjects</Filter>
+    </ClCompile>
+    <ClCompile Include="VisualPick.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="LightClusters.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="PipelineCache.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="ShadowAtlas.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="DynamicIrradiance.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\RayTracing\RayLighting.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
+    </ClCompile>
+    <ClCompile Include="LiveReflections.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="ForwardPass.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.inl">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\Rasterized\RasterizedPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\Rasterized</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\Rasterized\RasterizedPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\Rasterized</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\RayTracingPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\RayTracing\RayTracingPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\RayTracing\RayQuality.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\RayTracing\RayQuality.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
+    </ClCompile>
+    <ClCompile Include="RenderPipeline.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Shared\Forward3D.cpp">
+      <Filter>Source\Core\Render\Pipelines\Shared</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxGrid.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\TexelSplatting.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
+    </ClCompile>
+    <ClInclude Include="AutoExposureSpirv.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ExposureHistory.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
     <ClCompile Include="Camera.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -192,6 +276,9 @@
       <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="ComponentCamera.cpp">
+      <Filter>Source\Components</Filter>
+    </ClCompile>
+    <ClCompile Include="BakedLighting.cpp">
       <Filter>Source\Components</Filter>
     </ClCompile>
     <ClCompile Include="ComponentMeshRenderer.cpp">
@@ -241,9 +328,6 @@
     </ClCompile>
     <ClCompile Include="Material.cpp">
       <Filter>Source\Core\Render\Materials</Filter>
-    </ClCompile>
-    <ClCompile Include="Color.cpp">
-      <Filter>Source\Tools</Filter>
     </ClCompile>
     <ClCompile Include="External\ImGui\imgui.cpp">
       <Filter>External\ImGui</Filter>
@@ -395,9 +479,6 @@
     <ClCompile Include="NativeWindow\NativeWindowProperties.cpp">
       <Filter>Source\Core\Modules\NativeWindow</Filter>
     </ClCompile>
-    <ClCompile Include="Mesh.cpp">
-      <Filter>Source\Tools</Filter>
-    </ClCompile>
     <ClCompile Include="Renderer.cpp">
       <Filter>Source\Core\Render\Graphics</Filter>
     </ClCompile>
@@ -416,12 +497,17 @@
     <ClCompile Include="ResourceShader.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
+    <ClCompile Include="BlockCompression.cpp">
+      <Filter>Source\Data\Resources</Filter>
+    </ClCompile>
     <ClCompile Include="ResourceTexture.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
     <ClCompile Include="Shader.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
+    <ClCompile Include="RenderingPackage.cpp" />
+    <ClInclude Include="RenderingPackage.h" />
     <ClCompile Include="ShaderManager.cpp">
       <Filter>Source\Core\Render\Shaders</Filter>
     </ClCompile>
@@ -439,6 +525,9 @@
     <ClInclude Include="GameConfig.h">
       <Filter>Header\Data\Projects</Filter>
     </ClInclude>
+    <ClInclude Include="RenderProfile.h">
+      <Filter>Header\Data\Projects</Filter>
+    </ClInclude>
     <ClInclude Include="SceneFormat.h">
       <Filter>Header\Data\Projects</Filter>
     </ClInclude>
@@ -448,11 +537,80 @@
     <ClInclude Include="Graphics.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="RenderTrace.h">
+    <ClInclude Include="GraphicsPick.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="GraphicsTest.h">
-      <Filter>Header\Tests</Filter>
+    <ClInclude Include="VisualPick.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsDepth.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsTexture.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Radiance.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsLimits.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PipelineCache.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PostSettings.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="LightClusters.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShadowAtlas.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="DynamicIrradiance.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\RayLighting.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClInclude Include="LiveReflections.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ForwardPass.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="RenderPipeline.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Shared\Forward3D.h">
+      <Filter>Header\Core\Render\Pipelines\Shared</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\PolyxPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\PolyxGrid.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\PolyxSettings.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\TexelSplatting.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderProblem.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\RayLightingSpirv.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\GraphicsRays.inl">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClInclude Include="LightClustersSpirv.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="RenderTrace.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="RenderTarget.h">
       <Filter>Header\Core\Render\Graphics</Filter>
@@ -466,10 +624,16 @@
     <ClInclude Include="Application.h">
       <Filter>Header\Globals</Filter>
     </ClInclude>
-    <ClInclude Include="BaseShaders.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
-    </ClInclude>
     <ClInclude Include="CameraAsset.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="ComponentReflectionProbe.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneLighting.h">
+      <Filter>Header\Core\GameObjects</Filter>
+    </ClInclude>
+    <ClInclude Include="SkyFaces.h">
       <Filter>Header\Core\GameObjects</Filter>
     </ClInclude>
     <ClInclude Include="Camera.h">
@@ -480,6 +644,9 @@
     </ClInclude>
     <ClInclude Include="ComponentCamera.h">
       <Filter>Header\Components</Filter>
+    </ClInclude>
+    <ClInclude Include="BakedLighting.h">
+      <Filter>Source\Components</Filter>
     </ClInclude>
     <ClInclude Include="ComponentMeshRenderer.h">
       <Filter>Header\Components</Filter>
@@ -703,14 +870,14 @@
     <ClInclude Include="TextureLease.h">
       <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
+    <ClInclude Include="TextureSampling.h">
+      <Filter>Header\Core\Render\Materials</Filter>
+    </ClInclude>
     <ClInclude Include="Material.h">
       <Filter>Header\Core\Render\Materials</Filter>
     </ClInclude>
     <ClInclude Include="MeshImporter.h">
       <Filter>Header\Data\Importers</Filter>
-    </ClInclude>
-    <ClInclude Include="Color.h">
-      <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="External\ImGui\imconfig.h">
       <Filter>External\ImGui</Filter>
@@ -964,9 +1131,6 @@
     <ClInclude Include="Point.h">
       <Filter>Header\Tools</Filter>
     </ClInclude>
-    <ClInclude Include="Mesh.h">
-      <Filter>Header\Tools</Filter>
-    </ClInclude>
     <ClInclude Include="Renderer.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
@@ -983,6 +1147,9 @@
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
     <ClInclude Include="ResourceShader.h">
+      <Filter>Header\Data\Resources</Filter>
+    </ClInclude>
+    <ClInclude Include="BlockCompression.h">
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
     <ClInclude Include="ResourceTexture.h">
@@ -1028,6 +1195,36 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Source\Core\Render\Pipelines">
+      <UniqueIdentifier>{4f3a1c75-5d56-4b17-b3e2-0ce5d16ad647}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Shared">
+      <UniqueIdentifier>{9faa1491-3358-4bf4-aed7-649f2090a3bf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Polyx">
+      <UniqueIdentifier>{22f8d8b3-c5bd-4ea1-84b2-0154fabfd271}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Rasterized">
+      <UniqueIdentifier>{41f105e0-21a2-4ee8-9db2-af66e2d7e12b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\RayTracing">
+      <UniqueIdentifier>{2f2fe89a-17f4-43f6-9de9-21ee86cd3e4e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines">
+      <UniqueIdentifier>{edd13561-176e-4c7f-832f-ad52ac59dce3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Shared">
+      <UniqueIdentifier>{fdb9299d-d97e-4963-9bec-98311e1d2379}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Polyx">
+      <UniqueIdentifier>{8d25b69d-ae50-4a42-add4-474f23ba0c72}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Rasterized">
+      <UniqueIdentifier>{71d5699b-0811-4063-86b0-b12af9bba044}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\RayTracing">
+      <UniqueIdentifier>{f91b1628-83c1-43ff-ab25-b1ea8537dfbb}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header\Core\Modules\NativeWindow">
       <UniqueIdentifier>{2651c52c-0406-46f7-9e43-d7dfa0956eb8}</UniqueIdentifier>
     </Filter>
@@ -1151,9 +1348,6 @@
     <Filter Include="Header\Data\Projects">
       <UniqueIdentifier>{ab28de55-652e-4bd0-b413-c7b3ac5f4592}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Header\Tests">
-      <UniqueIdentifier>{c95d0d20-9098-4be2-a04d-4eac77239c16}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Source\Core\Modules\Engine">
       <UniqueIdentifier>{5eb7f81a-12d3-4035-9262-25f5ef77c2d0}</UniqueIdentifier>
     </Filter>
@@ -1201,6 +1395,9 @@
     <ClCompile Include="ModuleAudio.cpp">
       <Filter>Source\Core\Modules\Engine</Filter>
     </ClCompile>
+    <ClCompile Include="Tools\MathGeoLibUtilities.cpp">
+      <Filter>Source\Tools</Filter>
+    </ClCompile>
     <ClCompile Include="Tools\MiniaudioUtilities.cpp">
       <Filter>Source\Tools</Filter>
     </ClCompile>
@@ -1212,6 +1409,9 @@
     </ClInclude>
     <ClInclude Include="ModuleAudio.h">
       <Filter>Header\Core\Modules\Engine</Filter>
+    </ClInclude>
+    <ClInclude Include="Tools\MathGeoLibUtilities.h">
+      <Filter>Header\Tools</Filter>
     </ClInclude>
     <ClInclude Include="Tools\MiniaudioUtilities.h">
       <Filter>Header\Tools</Filter>

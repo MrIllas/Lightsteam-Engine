@@ -1,13 +1,49 @@
 #include "Shader.h"
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
+#include "RenderingPackage.h"
+#endif
+#include "GameConfig.h"
+#include "GraphicsDepth.h"
+#include "ModuleFileSystem.h"
 #include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <stdexcept>
 
 namespace
 {
 	using Json = nlohmann::ordered_json;
 	constexpr const char magic[] = "LSV1";
-	constexpr int contract = 3;
+	constexpr int contract = 12;
 	Shader::Compiler compiler = nullptr;
+
+	uint64_t CacheVersion()
+	{
+#if defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		throw std::logic_error("The source shader cache requires the editor.");
+#else
+		static const auto version = []
+		{
+			// Include generated code and the deployed compiler, even when the asset is unchanged.
+			uint64_t hash = 14695981039346656037ull;
+			for (const auto& [path, text] : RenderingPackage::Files())
+			{
+				if (path.ends_with(".shader") || path.starts_with("Templates/")) continue;
+				for (unsigned char c : path) hash = (hash ^ c) * 1099511628211ull;
+				for (unsigned char c : text)
+				{
+					hash = (hash ^ c) * 1099511628211ull;
+				}
+			}
+			std::error_code error;
+			auto dxc = GameFiles::Binaries() / "dxcompiler.dll";
+			auto stamp = std::filesystem::last_write_time(dxc, error);
+			if (!error) hash ^= uint64_t(stamp.time_since_epoch().count());
+			return hash;
+		}();
+		return version;
+#endif
+	}
 
 	Json ReadPackage(const std::string& bytes)
 	{
@@ -25,10 +61,27 @@ namespace
 		return T(value);
 	}
 
+	Graphics::Program ReadProgram(const Json& data, bool depthOnly, bool raySurface = false)
+	{
+		Graphics::ProgramCode code;
+		code.vertex = data.at("vertex").get<std::vector<uint32_t>>();
+		code.fragment = data.at("fragment").get<std::vector<uint32_t>>();
+		code.vertexEntry = data.at("vertexEntry");
+		code.fragmentEntry = data.at("fragmentEntry");
+		if (raySurface) return Graphics::ReflectRaySurface(std::move(code));
+		if (depthOnly) return Graphics::ReflectDepth(std::move(code));
+		return Graphics::Reflect(std::move(code));
+	}
+
 	CompiledShader Unpack(const Json& data)
 	{
 		CompiledShader shader;
 		shader.name = data.at("name");
+		shader.features.mask = data.at("features").get<uint32_t>();
+		if (shader.features.mask >> ShaderFeatures::Names().size()) throw std::runtime_error("Unknown shader feature");
+		shader.boundsPadding = data.value("boundsPadding", 0.f);
+		if (!std::isfinite(shader.boundsPadding) || (shader.boundsPadding < 0 && shader.boundsPadding != -1))
+			throw std::runtime_error("Invalid shader bounds padding");
 		for (auto& item : data.at("properties"))
 		{
 			ShaderProperty property;
@@ -38,6 +91,15 @@ namespace
 			property.minimum = item.at("minimum");
 			property.maximum = item.at("maximum");
 			property.initial = ShaderValues::Read(item.at("value"));
+			property.semantic = item.at("semantic");
+			if (!property.semantic.empty())
+			{
+				const auto& slots = ShaderValues::Semantics();
+				auto slot = std::ranges::find(slots, property.semantic, &ShaderValues::Semantic::name);
+				if (slot == slots.end() || !slot->Accepts(property.type) ||
+					std::ranges::contains(shader.properties, property.semantic, &ShaderProperty::semantic))
+					throw std::runtime_error("Invalid material semantic " + property.semantic);
+			}
 			if (!ShaderValues::Accepts(property.type, property.initial)) throw std::runtime_error("Invalid shader property " + property.name);
 			shader.properties.push_back(std::move(property));
 		}
@@ -45,14 +107,61 @@ namespace
 		shader.state.blend = ReadEnum(state.at(0), Graphics::BlendMode::Multiply);
 		shader.state.cull = ReadEnum(state.at(1), Graphics::CullMode::Back);
 		shader.state.depthWrite = state.at(2);
-		Graphics::ProgramCode code;
-		code.vertex = data.at("vertex").get<std::vector<uint32_t>>();
-		code.fragment = data.at("fragment").get<std::vector<uint32_t>>();
-		code.vertexEntry = data.at("vertexEntry");
-		code.fragmentEntry = data.at("fragmentEntry");
-		shader.program = Graphics::Reflect(std::move(code));
+		if (data.contains("generator"))
+		{
+			if (shader.features.mask || !shader.properties.empty() || !data.at("passes").empty() ||
+				!data.at("vertex").empty() || !data.at("fragment").empty())
+			{
+				throw std::runtime_error("A texture generator cannot have material properties or graphics stages");
+			}
+			shader.program = Graphics::ReflectGenerator(data.at("generator").get<std::vector<uint32_t>>());
+			return shader;
+		}
+		shader.program = ReadProgram(data, shader.name == Shader::shadow);
+		if (shader.program.instanced) throw std::runtime_error("The forward program must support a single object");
+		for (const auto& entry : data.at("passes"))
+		{
+			const auto pass = ReadEnum(entry.at("pass"), ShaderPass::RaySurface);
+			if (pass == ShaderPass::Forward || shader.passes.contains(pass))
+			{
+				throw std::runtime_error("Invalid surface pass");
+			}
+			auto program = ReadProgram(entry, pass == ShaderPass::Depth || pass == ShaderPass::Shadow, pass == ShaderPass::RaySurface);
+			if (program.instanced != (pass == ShaderPass::Instanced)) throw std::runtime_error("Invalid surface instance layout");
+			shader.passes.emplace(pass, std::move(program));
+		}
 		return shader;
 	}
+
+	ShaderPass SharedPass(const CompiledShader& shader, ShaderPass pass)
+	{
+		if (pass == ShaderPass::Shadow && !shader.passes.contains(pass)) return ShaderPass::Depth;
+		return pass;
+	}
+}
+
+std::span<const char* const> ShaderFeatures::Names()
+{
+	static constexpr const char* names[] = {"decal", "refraction", "subsurface", "instanceColor",
+		"staticCoverage", "reflectionReplay", "materialRoughness", "vertexColor"};
+	static_assert(std::size(names) == size_t(ShaderFeature::VertexColor) + 1);
+	return names;
+}
+
+bool ShaderFeatures::Has(ShaderFeature feature) const
+{
+	return (mask & (1u << uint32_t(feature))) != 0;
+}
+
+std::vector<std::string> ShaderFeatures::List() const
+{
+	std::vector<std::string> result;
+	const auto names = Names();
+	for (size_t i = 0; i < names.size(); ++i)
+	{
+		if (Has(ShaderFeature(i))) result.emplace_back(names[i]);
+	}
+	return result;
 }
 
 Shader::Shader(CompiledShader shader, std::string id) : id(std::move(id)), compiled(std::move(shader))
@@ -62,16 +171,39 @@ Shader::Shader(CompiledShader shader, std::string id) : id(std::move(id)), compi
 
 Shader::~Shader()
 {
+	for (auto& [pass, program] : passHandles) Graphics::Destroy(program);
 	Graphics::Destroy(handle);
 }
 
 void Shader::Replace(CompiledShader next)
 {
 	const auto replacement = Graphics::CreateProgram(next.program);
+	for (auto& [pass, program] : passHandles) Graphics::Destroy(program);
+	passHandles.clear();
 	Graphics::Destroy(handle);
 	handle = replacement;
 	compiled = std::move(next);
 	++revision;
+}
+
+bool Shader::HasPass(ShaderPass pass) const
+{
+	return !IsGenerator() && (pass == ShaderPass::Forward || compiled.passes.contains(SharedPass(compiled, pass)));
+}
+
+const Graphics::Program& Shader::PassProgram(ShaderPass pass) const
+{
+	if (pass == ShaderPass::Forward) return compiled.program;
+	return compiled.passes.at(SharedPass(compiled, pass));
+}
+
+Graphics::Handle Shader::PassHandle(ShaderPass pass) const
+{
+	if (!HasPass(pass)) return 0;
+	if (pass == ShaderPass::Forward) return handle;
+	auto& program = passHandles[SharedPass(compiled, pass)];
+	if (!program) program = Graphics::CreateProgram(PassProgram(pass));
+	return program;
 }
 
 const ShaderProperty* Shader::FindProperty(const std::string& name) const
@@ -82,8 +214,24 @@ const ShaderProperty* Shader::FindProperty(const std::string& name) const
 
 bool Shader::Uses(const std::string& name) const
 {
-	return FindProperty(name) || std::ranges::contains(compiled.program.uniforms, name, &Graphics::Uniform::name) ||
-		std::ranges::contains(compiled.program.textures, name, &Graphics::TextureField::name);
+	auto uses = [&](const Graphics::Program& program)
+	{
+		return std::ranges::contains(program.uniforms, name, &Graphics::Uniform::name) ||
+			std::ranges::contains(program.textures, name, &Graphics::TextureField::name);
+	};
+	if (FindProperty(name) || uses(compiled.program)) return true;
+	for (const auto& [role, pass] : compiled.passes)
+	{
+		if (uses(pass)) return true;
+	}
+	return false;
+}
+
+const ShaderProperty* Shader::FindSemantic(std::string_view semantic) const
+{
+	if (semantic.empty()) return nullptr;
+	auto it = std::ranges::find(compiled.properties, semantic, &ShaderProperty::semantic);
+	return it == compiled.properties.end() ? nullptr : &*it;
 }
 
 void Shader::SetCompiler(Compiler callback)
@@ -97,12 +245,12 @@ CompiledShader Shader::Compile(const std::string& source, const std::string& pat
 	return compiler(source, path);
 }
 
-std::string Shader::Encode(const CompiledShader& shader, const std::string& source)
+std::string Shader::Encode(const CompiledShader& shader, const std::string& source, const std::string& path)
 {
 	Json properties = Json::array();
 	for (auto& property : shader.properties)
 	{
-		properties.push_back({{"name", property.name}, {"label", property.label}, {"type", property.type},
+		properties.push_back({{"name", property.name}, {"label", property.label}, {"type", property.type}, {"semantic", property.semantic},
 			{"minimum", property.minimum}, {"maximum", property.maximum}, {"value", ShaderValues::Write(property.initial)}});
 	}
 	const auto& state = shader.state;
@@ -111,6 +259,21 @@ std::string Shader::Encode(const CompiledShader& shader, const std::string& sour
 		{"state", Json::array({state.blend, state.cull, state.depthWrite})},
 		{"vertexEntry", program.vertexEntry}, {"fragmentEntry", program.fragmentEntry},
 		{"vertex", program.vertex}, {"fragment", program.fragment}};
+	data["passes"] = Json::array();
+	data["boundsPadding"] = shader.boundsPadding;
+	data["features"] = shader.features.mask;
+	if (!program.generator.empty()) data["generator"] = program.generator;
+	for (const auto& [role, pass] : shader.passes)
+	{
+		data["passes"].push_back({{"pass", role}, {"vertexEntry", pass.vertexEntry}, {"fragmentEntry", pass.fragmentEntry},
+			{"vertex", pass.vertex}, {"fragment", pass.fragment}});
+	}
+	if (!source.empty())
+	{
+		data["cacheVersion"] = CacheVersion();
+		data["includes"] = shader.includes;
+		data["path"] = path;
+	}
 	const auto bytes = Json::to_cbor(data);
 	return magic + std::string(bytes.begin(), bytes.end());
 }
@@ -127,16 +290,42 @@ CompiledShader Shader::Decode(const std::string& bytes)
 	}
 }
 
-std::optional<CompiledShader> Shader::DecodeCache(const std::string& bytes, const std::string& source)
+std::optional<CompiledShader> Shader::DecodeCache(const std::string& bytes, const std::string& source, const std::string& path)
 {
 	try
 	{
 		const auto data = ReadPackage(bytes);
-		if (data.at("source") != source) return std::nullopt;
-		return Unpack(data);
+		if (data.at("source") != source || data.at("path") != path || data.at("cacheVersion") != CacheVersion()) return std::nullopt;
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		if (data.at("name") == Shader::splat && path != Shader::splat) return std::nullopt;
+#endif
+		auto includes = data.at("includes").get<std::map<std::string, std::string>>();
+		for (const auto& [include, content] : includes)
+		{
+			if (ReadInclude(include) != content) return std::nullopt;
+		}
+		auto shader = Unpack(data);
+		shader.includes = std::move(includes);
+		return shader;
 	}
 	catch (const std::exception&)
 	{
 		return std::nullopt; // Compile from source instead.
 	}
+}
+
+std::string Shader::ReadInclude(const std::string& path)
+{
+	namespace fs = std::filesystem;
+	const auto file = fs::weakly_canonical(fs::path(std::u8string(path.begin(), path.end())));
+	const auto name = fs::relative(file, fs::current_path()).generic_u8string();
+	const std::string relative(name.begin(), name.end());
+	const auto extension = file.extension();
+	if (!FileSystemProperties::Instance()->CanUserRead(relative) ||
+		(_wcsicmp(extension.c_str(), L".hlsl") && _wcsicmp(extension.c_str(), L".hlsli")))
+	{
+		throw std::runtime_error("Use an accessible .hlsl or .hlsli file in the project Library");
+	}
+	if (fs::file_size(file) > 4 * 1024 * 1024) throw std::runtime_error("Shader include exceeds 4 MiB");
+	return GameFiles::Read(file);
 }

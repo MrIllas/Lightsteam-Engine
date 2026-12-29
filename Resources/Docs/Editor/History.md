@@ -19,6 +19,10 @@ Use **Undo** and **Redo** at the top of [Ember Chat](Ember-Chat.md) to reverse a
 
 Ember remembers 20 tasks. Change it from 1 to 100 under **Configuration > Ember > General > Task history per conversation**. The history survives restarts and archived conversations.
 
+Ember and its [sub-agents](Ember-Team.md) share one task for undo. **Activity** identifies
+the worker on delegated changes. Cancelling one worker leaves its completed edits in the
+task. **Ctrl+Z** and **Ctrl+Y** remain separate for your own edits.
+
 ## Activity and conflicts
 
 **Activity** lists changes and who made them. Search it by actor, operation, task or path.
