@@ -570,12 +570,6 @@ void ModuleEditor::MainMenuBar()
 			ImGui::EndMenu();
 		}
 
-		if (ImGui::BeginMenu("Nodes"))
-		{
-			if (ImGui::MenuItem("Ember", nullptr, false, GameTime::IsStopped()))
-				Primitives::PlaceEmber(*app->resources, SceneProperties::Instance()->root);
-			ImGui::EndMenu();
-		}
 		history->Menu();
 		auto item = [this](const char* title)
 		{
@@ -632,13 +626,6 @@ void ModuleEditor::MainMenuBar()
 			}
 			const auto status = Authoring::GetProject().Status();
 			ImGui::TextDisabled("C#  %s", status.value("state", "").c_str());
-			ImGui::EndMenu();
-		}
-		if (ImGui::BeginMenu("Ember"))
-		{
-			item(WindowAIChat::Title);
-			item(WindowEvolveEmber::Title);
-			item("Vault");
 			ImGui::EndMenu();
 		}
 

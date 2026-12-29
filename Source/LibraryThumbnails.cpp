@@ -9,6 +9,7 @@
 #include "ResourceShader.h"
 #include "ResourceTexture.h"
 #include "TextureImporter.h"
+#include "Tools/DevILUtilities.h"
 #include "Radiance.h"
 #include <fstream>
 #include "DevIL/include/il.h"
@@ -36,6 +37,7 @@ namespace
 	// DevIL's origin and filter are shared with the engine's texture importer.
 	struct PreviewImage
 	{
+		std::lock_guard<std::mutex> lock{DevILUtilities::imageMutex};
 		ILuint image = 0;
 		ILint filter = iluGetInteger(ILU_FILTER);
 

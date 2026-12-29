@@ -1,5 +1,6 @@
 #pragma once
 #include "EmberVault.h"
+#include <atomic>
 #include <future>
 #include <set>
 #include <unordered_map>
@@ -17,6 +18,8 @@ namespace AssetVault
 		bool supported = false;
 		Paths automatic, tags, licenses;
 		Json metadata;
+		Paths clips, joints;
+		bool skinned = false;
 	};
 
 	struct Index
@@ -45,6 +48,7 @@ namespace AssetVault
 		bool supported = false;
 	};
 
+	fs::path CacheFile(const fs::path& root, const std::string& name);
 	fs::path Thumbnail(const fs::path& root, const std::string& path, const std::string& version);
 	std::string Version(const fs::path& file);
 	fs::path CheckedPath(const fs::path& root, const std::string& relative);
@@ -58,6 +62,14 @@ namespace AssetVault
 	void ChangeTags(Json& data, const Paths& add, const Paths& remove);
 	Index Scan(const fs::path& root, const Index& previous);
 
+	struct IndexProgress
+	{
+		size_t completed = 0;
+		size_t total = 0;
+	};
+
+	struct Discoveries;
+
 	class Catalog
 	{
 	public:
@@ -67,6 +79,7 @@ namespace AssetVault
 		void Refresh();
 		void Refresh(const Paths& paths);
 		bool Poll();
+		std::unique_ptr<Index> TakeDiscoveries();
 		void Edit(const Paths& paths, const std::function<void(const std::string&, Json&)>& modify);
 		void ChangeLicense(const Paths& assets, const fs::path& source, const std::string& remove = {}, const std::string& preferred = {});
 		void Recycle(const std::string& entry);
@@ -74,10 +87,14 @@ namespace AssetVault
 		fs::path Path(const std::string& relative) const;
 		const Index& Data() const { return *index; }
 		bool Busy() const { return pending.valid() || rescan || metadataChanged || !queued.empty(); }
+		IndexProgress Progress() const;
 		fs::path root;
 		std::string error;
 	private:
 		std::shared_ptr<Index> index = std::make_shared<Index>();
+		std::shared_ptr<Discoveries> discoveries;
+		// The future joins the worker before its progress counters are destroyed.
+		std::atomic<IndexProgress> progress;
 		std::future<IndexUpdate> pending;
 		struct Watcher;
 		void Watch();

@@ -15,6 +15,8 @@ public:
 	static bool Supports(const std::string& path);
 	static FontInformation Describe(const std::filesystem::path& file);
 	bool Tile(const std::filesystem::path& file, ImVec2 position, float size, bool list);
+	const FontInformation* Specimen(const std::filesystem::path& file, float height = 0);
+	void Controls();
 	void Details(const std::filesystem::path& file);
 	void ClearDetails();
 	void Clear();
@@ -34,6 +36,7 @@ private:
 	std::filesystem::file_time_type modified{};
 	FontInformation info;
 	std::string sample = "Lightsteam";
+	bool sampleChanged = false;
 	int pixels = 48, width = 0;
 	Image specimen, alphabet;
 };

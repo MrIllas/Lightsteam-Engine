@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "WindowVault.h"
 #include "VaultMetadata.h"
+#include "VaultPlayback.h"
 #include "ShaderManager.h"
 #include "ScenePreviews.h"
 #include "GameConfig.h"
@@ -13,6 +14,8 @@
 #include "WindowCodeEditor.h"
 #include "ResourceMesh.h"
 #include "LSUUID.h"
+#include "Tools/AssimpUtilities.h"
+#include <assimp/scene.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
 #include <fstream>
@@ -59,18 +62,6 @@ namespace
 			names[LowerCase(Utf8(Native(path).filename()))].push_back(path);
 		}
 		return names;
-	}
-
-	// Prefer the folder recorded in the model. Fall back to the file beside it.
-	fs::path TextureFile(const fs::path& folder, const fs::path& texture)
-	{
-		const auto relative = texture.lexically_normal();
-		if (!texture.has_root_path() && !relative.empty() && *relative.begin() != "..")
-		{
-			auto file = CheckedPath(folder, Utf8(relative));
-			if (fs::is_regular_file(file)) return file;
-		}
-		return folder / texture.filename();
 	}
 
 	struct Temporary
@@ -189,17 +180,71 @@ namespace
 		file += ".meta";
 		return fs::is_regular_file(file) ? Version(file) : "";
 	}
+
+	std::string ExtractionName(const Asset& item, const VaultModel& model, const Extraction& extraction)
+	{
+		const auto stem = Utf8(Native(item.name).stem());
+		if (extraction.mode == ExtractMode::Skeleton) return stem + ".skeleton";
+		if (extraction.mode == ExtractMode::Model) return stem + ".glb";
+		const bool animation = extraction.mode == ExtractMode::Clip;
+		auto label = extraction.clip;
+		if (!animation)
+		{
+			label = "Selection";
+			if (extraction.parts.size() == 1) label = model.model.parts.at(extraction.parts.front()).name;
+		}
+		for (char& ch : label)
+		{
+			if (static_cast<unsigned char>(ch) < 32 || std::string_view("\\/:*?\"<>|").contains(ch)) ch = '_';
+		}
+		return stem + (label.empty() ? "" : "_" + label) + (animation ? ".animation" : ".glb");
+	}
+
+	bool IsGltf(const std::string& path)
+	{
+		const auto ext = Extension(path);
+		return ext == ".gltf" || ext == ".glb";
+	}
+
+	fs::path SelectionRoot(const fs::path& file, const std::string& relative)
+	{
+		// A folder selection can contain Models/scene.gltf and Textures/map.png.
+		// A single selected file may only discover dependencies beneath its own folder.
+		auto root = file.parent_path();
+		auto folder = Native(relative).parent_path();
+		while (folder.has_parent_path() && !folder.has_root_path())
+		{
+			root = root.parent_path();
+			folder = folder.parent_path();
+		}
+		return root;
+	}
+
+	bool ConvertTexture(const std::string& path)
+	{
+		const auto ext = Extension(path);
+		return ext == ".psd" || (ImageFile(path) && ModuleResources::GetResourceType(ext.substr(1)) == RESOURCE_TYPE::UNKNOWN);
+	}
 }
 
 std::string WindowVault::Imported(const Asset& item) const
 {
 	if (!library || !item.metadata.contains("imports")) return {};
+	std::string previous;
 	for (auto& [id, version] : item.metadata.at("imports").items())
 	{
+		if (item.metadata.contains("extractions") && item.metadata.at("extractions").contains(id))
+		{
+			if (item.category != "Animations" || item.clips.size() != 1) continue;
+			const auto& extraction = item.metadata.at("extractions").at(id);
+			if (!extraction.contains("clip") || extraction.at("clip") != item.clips.front()) continue;
+		}
 		auto path = library->resolve(id);
-		if (!path.empty() && path.starts_with("Assets/")) return path;
+		if (!path.starts_with("Assets/")) continue;
+		if (item.category != "Animations" || version == item.version) return path;
+		if (previous.empty()) previous = path;
 	}
-	return {};
+	return previous;
 }
 
 std::string WindowVault::ImportForEmber(const Asset& item, const std::string& target)
@@ -229,26 +274,90 @@ void WindowVault::ImportInto(const std::string& target)
 	else StartImport(Paths(selected.begin(), selected.end()), target);
 }
 
-void WindowVault::StartImport(const Paths& files, const std::string& target, const std::string& base, const std::string& filename)
+void WindowVault::StartImport(const Paths& files, const std::string& target, const std::string& filename)
 {
 	try
 	{
 		transfer = {};
 		if (!library) throw std::runtime_error("Open a project before importing into Library.");
 		transfer.target = target.starts_with("Assets") ? target : "Assets";
-		for (auto& path : files)
+		std::map<std::string, std::vector<Extraction>> selections;
+		for (const auto& key : files)
 		{
+			auto path = key;
+			Extraction options;
+			if (filename.empty()) options = ImportOptions(path);
+			else path = SourcePath(key);
 			auto& item = catalog.Data().files.at(path);
+			// Reimport the previously registered resource, regardless of the current preview mode.
+			if (!filename.empty() && ModelFile(path) && Extension(filename) == ".animation")
+			{
+				options.mode = ExtractMode::Clip;
+				options.clip = ClipName(key);
+				if (options.clip.empty() && item.clips.size() == 1) options.clip = item.clips.front();
+			}
+			else if (!filename.empty() && Extension(filename) != Extension(path))
+				throw std::runtime_error("The Library resource type changed. Import it as a new asset.");
 			for (auto& license : item.licenses)
 			{
 				if (!catalog.Data().licenses.contains(license)) transfer.warning += "Missing license for " + path + ": " + license + "\n";
 			}
-			if (!item.supported) ++transfer.unsupported;
-			else
+			if (options.mode != ExtractMode::Complete) selections[path].push_back(std::move(options));
+			else if (!item.supported) ++transfer.unsupported;
+			else transfer.files.push_back({path, filename.empty() ? item.name : filename});
+		}
+		for (auto& [path, options] : selections)
+		{
+			const auto& item = catalog.Data().files.at(path);
+			const auto source = catalog.Path(path);
+			if (Version(source) != item.version) throw std::runtime_error("Refresh Vault before extracting a changed asset.");
+			auto preview = options.front().preview;
+			if (!preview) preview = std::make_shared<VaultModel>(LoadModel(catalog.root, path));
+			if (!preview->error.empty()) throw std::runtime_error(preview->error);
+			std::map<std::string, std::string> inputs;
+			for (const auto& input : preview->inputs)
 			{
-				auto relative = filename.empty() ? item.name : filename;
-				if (!base.empty()) relative = Utf8(Native(path).lexically_relative(Native(base).parent_path()));
-				transfer.files.push_back({path, relative});
+				const auto file = catalog.Path(input);
+				inputs[Utf8(file)] = Version(file);
+			}
+			std::set<std::string> clips;
+			auto extract = [&](Extraction option)
+			{
+				if (option.mode == ExtractMode::Clip && !clips.insert(option.clip).second) return;
+				Copy copy{path, filename.empty() ? ExtractionName(item, *preview, option) : filename};
+				copy.observed = item.version;
+				copy.inputs = inputs;
+				if (option.mode == ExtractMode::Model || option.mode == ExtractMode::Objects)
+				{
+					for (const auto& [index, slots] : preview->textures)
+					{
+						for (const auto& [slot, texture] : slots)
+						{
+							if (!texture.error.empty())
+							{
+								transfer.warning += slot + ": " + texture.error + "\n";
+								continue;
+							}
+							if (texture.path.empty()) continue;
+							auto image = catalog.Path(texture.path);
+							copy.inputs[Utf8(image)] = Version(image);
+						}
+					}
+				}
+				copy.generated = Extract(*preview, option);
+				option.preview.reset();
+				copy.extraction = std::move(option);
+				transfer.files.push_back(std::move(copy));
+			};
+			for (auto& option : options)
+			{
+				if (option.mode == ExtractMode::AllClips)
+				{
+					const auto& takes = preview->model.rig.clips;
+					if (takes.empty()) throw std::runtime_error("No animation clips in " + item.name);
+					for (const auto& take : takes) extract({ExtractMode::Clip, take.name});
+				}
+				else extract(std::move(option));
 			}
 		}
 		Dependencies();
@@ -265,7 +374,6 @@ void WindowVault::StartImport(const Paths& files, const std::string& target, con
 void WindowVault::AddFiles(const Paths& files)
 {
 	transfer = {};
-	transfer.target = folders ? folder : "";
 	transfer.toVault = true;
 	for (auto& name : files)
 	{
@@ -320,6 +428,7 @@ void WindowVault::Dependencies()
 	std::map<std::string, std::string> external;
 	for (size_t i = 0; i < copies.size(); ++i)
 	{
+		if (copies[i].extraction.mode != ExtractMode::Complete) continue;
 		known[copies[i].source] = i;
 		auto source = Native(copies[i].source);
 		if (transfer.toVault && source.is_absolute())
@@ -327,22 +436,51 @@ void WindowVault::Dependencies()
 			for (const auto& id : ResourceIds(ReadSidecar(source))) external[id] = copies[i].source;
 		}
 	}
-	if (!transfer.toVault)
-	{
-		for (auto& [path, asset] : catalog.Data().files)
-			names[LowerCase(asset.name)].push_back(path);
-	}
 	for (size_t i = 0; i < copies.size(); ++i)
 	{
+		if (copies[i].extraction.mode != ExtractMode::Complete) continue;
 		const auto source = copies[i].source;
 		std::set<std::string> dependencies;
+		if (IsGltf(source))
+		{
+			const auto file = transfer.toVault ? Native(source) : catalog.Path(source);
+			copies[i].observed = Version(file);
+			const auto root = transfer.toVault ? SelectionRoot(file, copies[i].relative) : catalog.root;
+			try
+			{
+				copies[i].generated = GltfInputs(root, file, copies[i].inputs, !transfer.toVault);
+			}
+			catch (const std::exception& e)
+			{
+				if (!transfer.toVault) throw;
+				copies[i].inputs.clear();
+				transfer.warning += "Adding original " + source + " without unresolved references. " + e.what() + "\n";
+			}
+			if (transfer.toVault)
+			{
+				for (const auto& [path, version] : copies[i].inputs)
+				{
+					if (!known.contains(path) && !CanCopyDependency(path, source))
+						throw std::runtime_error("Unavailable glTF dependency: " + path);
+					dependencies.insert(path);
+				}
+			}
+		}
 		if (!transfer.toVault)
 		{
+			if (ConvertTexture(source))
+			{
+				const auto image = catalog.Path(source);
+				copies[i].observed = Version(image);
+				copies[i].generated = LoadPicture(image, 16384).Png();
+				copies[i].relative += ".png";
+			}
 			auto& meta = catalog.Data().files.at(source).metadata;
 			copies[i].ids = meta.value("ids", Paths{});
 			copies[i].settings = VaultSettings(source, meta);
 			for (auto& path : meta.value("dependencies", Paths{}))
 			{
+				if (copies[i].inputs.contains(Utf8(catalog.Path(path)))) continue;
 				if (!CanCopyDependency(path, source)) throw std::runtime_error("Missing or unsupported Vault dependency: " + path);
 				dependencies.insert(path);
 			}
@@ -378,8 +516,7 @@ void WindowVault::Dependencies()
 				});
 			}
 		}
-		const auto ext = Extension(source);
-		if (ModelFile(source) && ext != ".gltf" && ext != ".glb") ModelTextures(source, names, dependencies);
+		if (ModelFile(source) && !IsGltf(source)) ModelTextures(source, names, dependencies);
 		for (auto& path : dependencies)
 		{
 			if (path == source) continue;
@@ -425,14 +562,37 @@ void WindowVault::ProjectReferences(const std::string& source, std::set<std::str
 	});
 }
 
-// Find each texture of a model and a material with the same name, beside the model or by a unique file name.
+// Match the preview's pack-local lookup. A project may also reference an existing Library resource by name.
 void WindowVault::ModelTextures(const std::string& source, NameIndex& names, std::set<std::string>& dependencies)
 {
 	const auto model = transfer.toVault ? Native(source) : catalog.Path(source);
-	const auto folder = model.parent_path();
+	const auto root = !transfer.toVault ? catalog.root : model.is_absolute() ? model.parent_path() : Path("Assets");
+	const auto folder = model.parent_path().lexically_relative(root);
 	try
 	{
-		const auto textures = MeshPreview(model).textures;
+		// Read material references without flattening the scene or requiring any triangles.
+		const auto modelName = Utf8(model.filename());
+		auto scene = AssimpUtilities::Import(modelName, [&](const std::string& request) -> Path
+		{
+			const auto relative = Native(request).lexically_normal();
+			if (relative == model.filename()) return model;
+			if (!transfer.toVault || Extension(modelName) != ".obj" || Extension(request) != ".mtl") return {};
+			auto material = CheckedPath(model.parent_path(), Utf8(relative));
+			if (!fs::is_regular_file(material) || !CanCopyDependency(Utf8(material), source)) return {};
+			dependencies.insert(Utf8(material));
+			return material;
+		});
+		std::set<std::string> textures;
+		for (unsigned i = 0; i < scene->mNumMaterials; ++i)
+		{
+			for (int type = aiTextureType_DIFFUSE; type <= aiTextureType_UNKNOWN; ++type)
+			{
+				aiString name;
+				if (scene->mMaterials[i]->GetTexture(aiTextureType(type), 0, &name) != AI_SUCCESS) continue;
+				if (name.length && name.C_Str()[0] != '*' && !scene->GetEmbeddedTexture(name.C_Str()))
+					textures.insert(name.C_Str());
+			}
+		}
 		if (transfer.toVault && !model.is_absolute() && !textures.empty() && names.empty()) names = ProjectNames();
 		for (auto& texture : textures)
 		{
@@ -444,12 +604,35 @@ void WindowVault::ModelTextures(const std::string& source, NameIndex& names, std
 				if (!ValidFileName(Utf8(filename))) continue;
 				const bool isImage = filename == image;
 				const auto key = LowerCase(Utf8(filename));
-				const auto& matches = names[key];
-				const auto local = isImage ? TextureFile(folder, Native(texture)) : folder / filename;
-				if (fs::is_regular_file(local))
-					dependencies.insert(transfer.toVault ? Utf8(local) : Utf8(local.lexically_relative(catalog.root)));
-				else if (matches.size() == 1) dependencies.insert(matches.front());
-				else if (isImage || !matches.empty()) transfer.warning += "Missing or ambiguous: " + key + "\n";
+				const auto local = ResolveTexture(root, folder, isImage ? texture : Utf8(filename));
+				if (transfer.toVault)
+				{
+					const auto& matches = names[key];
+					if (!local.empty()) dependencies.insert(Utf8(root / Native(local)));
+					else if (matches.size() == 1) dependencies.insert(matches.front());
+					else if (isImage || !matches.empty()) transfer.warning += "Missing or ambiguous: " + key + "\n";
+					continue;
+				}
+				if (!local.empty() && catalog.Data().files.contains(local))
+				{
+					dependencies.insert(local);
+					continue;
+				}
+				if (!local.empty())
+				{
+					// Windows may have matched a differently cased path. Keep the catalog spelling.
+					if (names.empty())
+					{
+						for (const auto& [path, asset] : catalog.Data().files) names[LowerCase(path)].push_back(path);
+					}
+					auto found = names.find(LowerCase(local));
+					if (found != names.end() && found->second.size() == 1)
+					{
+						dependencies.insert(found->second.front());
+						continue;
+					}
+				}
+				if (isImage) transfer.warning += "Missing or ambiguous: " + key + "\n";
 			}
 		}
 	}
@@ -461,7 +644,7 @@ bool WindowVault::CanCopyDependency(const std::string& path, const std::string& 
 	if (!transfer.toVault)
 	{
 		auto found = catalog.Data().files.find(path);
-		if (found != catalog.Data().files.end() && found->second.supported) return true;
+		if (found != catalog.Data().files.end() && (found->second.supported || (ModelFile(source) && ConvertTexture(path)))) return true;
 		transfer.warning += "Unavailable dependency: " + path + "\n";
 		return false;
 	}
@@ -481,10 +664,15 @@ bool WindowVault::CanCopyDependency(const std::string& path, const std::string& 
 void WindowVault::SortDependencies(const std::map<std::string, size_t>& known)
 {
 	auto& copies = transfer.files;
-	std::vector<Copy> ordered;
+	std::vector<Copy*> ordered;
 	std::set<std::string> visiting, done;
-	auto visit = [&](auto& self, const Copy& copy) -> void
+	auto visit = [&](auto& self, Copy& copy) -> void
 	{
+		if (copy.extraction.mode != ExtractMode::Complete)
+		{
+			ordered.push_back(&copy);
+			return;
+		}
 		if (done.contains(copy.source)) return;
 		if (!visiting.insert(copy.source).second)
 		{
@@ -494,10 +682,13 @@ void WindowVault::SortDependencies(const std::map<std::string, size_t>& known)
 		for (auto& dependency : copy.dependencies) self(self, copies.at(known.at(dependency)));
 		visiting.erase(copy.source);
 		done.insert(copy.source);
-		ordered.push_back(copy);
+		ordered.push_back(&copy);
 	};
 	for (auto& copy : copies) visit(visit, copy);
-	copies = std::move(ordered);
+	std::vector<Copy> sorted;
+	sorted.reserve(ordered.size());
+	for (auto* copy : ordered) sorted.push_back(std::move(*copy));
+	copies = std::move(sorted);
 }
 
 void WindowVault::DetectLicenses()
@@ -567,7 +758,10 @@ void WindowVault::PlanImport()
 		auto path = Native(transfer.target) / Native(copy.relative);
 		copy.destination = Utf8(path);
 		auto dest = transfer.toVault ? catalog.Path(copy.destination) : Destination(copy.destination);
-		copy.observed = Version(source);
+		const auto version = Version(source);
+		if (!copy.observed.empty() && version != copy.observed)
+			throw std::runtime_error("Source changed. Review the selection again.");
+		copy.observed = version;
 		copy.existing = fs::is_regular_file(dest) ? Version(dest) : "";
 		if (!transfer.toVault) copy.sidecarVersion = SidecarVersion(dest);
 		const bool unique = planned.insert(LowerCase(copy.destination)).second;
@@ -582,11 +776,12 @@ void WindowVault::PlanImport()
 			const auto current = transfer.toVault ? VaultSettings(copy.destination, data) : ProjectSettings(copy.destination, data);
 			const auto existing = transfer.toVault ? data.value("ids", Paths{}) : ResourceIds(data);
 			copy.differentSettings = !copy.settings.empty() && MappedSettings(copy.settings, ids) != current;
-			copy.identical = !copy.differentSettings && SameAsset(source, dest, ids, existing);
+			copy.identical = !copy.differentSettings && (copy.generated.empty() ? SameAsset(source, dest, ids, existing) :
+				fs::file_size(dest) == copy.generated.size() && GameFiles::Read(dest) == copy.generated);
 			if (copy.identical && !existing.empty()) MapIds(ids, copy.ids, existing, copy.destination);
 		}
 		if (copy.identical) copy.choice = 3;
-		else if (copy.dependency) copy.choice = 1;
+		else if (copy.dependency || (!unique && copy.extraction.mode != ExtractMode::Complete)) copy.choice = 1;
 	}
 }
 
@@ -687,17 +882,54 @@ void WindowVault::ImportFiles()
 		return;
 	}
 	// Validate the full selection before writing any file. Dependencies are ordered before their owners.
-	std::set<std::string> selectedFiles;
+	auto destination = [&](const std::string& path) { return transfer.toVault ? catalog.Path(path) : Destination(path); };
+	std::map<std::string, std::string> targets, ids;
+	std::set<std::string> reserved;
+	std::map<const Copy*, std::string> planned;
+	for (const auto& copy : transfer.files)
+	{
+		if (!copy.include || (copy.conflict && (copy.choice == 0 || copy.choice == 1))) continue;
+		if (!reserved.insert(LowerCase(copy.destination)).second)
+			throw std::runtime_error("Choose Rename for duplicate destinations.");
+	}
 	for (const auto& copy : transfer.files)
 	{
 		if (!copy.include || (copy.conflict && copy.choice == 0)) continue;
+		auto source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
+		if (Version(source) != copy.observed) throw std::runtime_error("Source changed. Review the selection again.");
+		for (const auto& [path, observed] : copy.inputs)
+		{
+			const auto root = transfer.toVault ? SelectionRoot(source, copy.relative) : catalog.root;
+			const auto input = CheckedPath(root, Utf8(Native(path).lexically_relative(root)));
+			if (Version(input) != observed) throw std::runtime_error("A model dependency changed. Review the selection again.");
+		}
+		auto target = copy.destination;
+		if (copy.conflict && copy.choice == 1)
+		{
+			auto name = Native(target);
+			for (int n = 2; reserved.contains(LowerCase(target)) || fs::exists(destination(target)) ||
+				(!transfer.toVault && fs::exists(Native(target + ".meta"))); ++n)
+			{
+				target = Utf8(name.parent_path() / name.stem()) + " (" + std::to_string(n) + ")" + Utf8(name.extension());
+			}
+			reserved.insert(LowerCase(target));
+		}
 		for (const auto& dependency : copy.dependencies)
 		{
-			if (!selectedFiles.contains(dependency)) throw std::runtime_error("Include the required dependency: " + dependency);
+			if (!targets.contains(dependency)) throw std::runtime_error("Include the required dependency: " + dependency);
+			if (transfer.toVault && copy.inputs.contains(dependency))
+			{
+				const auto relative = Native(dependency).lexically_relative(source.parent_path());
+				if ((Native(target).parent_path() / relative).lexically_normal() != Native(targets.at(dependency)))
+					throw std::runtime_error("Choose a folder where the original glTF dependency names are available.");
+			}
+			if (!transfer.toVault && ConvertTexture(dependency) &&
+				Native(targets.at(dependency)).filename() != Native(dependency + ".png").filename())
+				throw std::runtime_error("Keep the converted image filename so the model can find its texture.");
 		}
-		selectedFiles.insert(copy.source);
+		planned[&copy] = target;
+		if (copy.extraction.mode == ExtractMode::Complete) targets[copy.source] = target;
 	}
-	std::map<std::string, std::string> targets, ids;
 	Paths changed;
 	std::map<std::string, Json> metadata;
 	for (auto& copy : transfer.files)
@@ -705,18 +937,8 @@ void WindowVault::ImportFiles()
 		if (!copy.include || (copy.conflict && copy.choice == 0)) continue;
 		auto source = transfer.toVault ? Native(copy.source) : catalog.Path(copy.source);
 		if (Version(source) != copy.observed) throw std::runtime_error("Source changed. Review the selection again.");
-		auto target = copy.destination;
-		auto destination = [&](const std::string& path) { return transfer.toVault ? catalog.Path(path) : Destination(path); };
+		const auto& target = planned.at(&copy);
 		auto dest = destination(target);
-		if (copy.conflict && copy.choice == 1)
-		{
-			auto name = Native(target);
-			for (int n = 2; fs::exists(dest) || (!transfer.toVault && fs::exists(Native(target + ".meta"))); ++n)
-			{
-				target = Utf8(name.parent_path() / name.stem()) + " (" + std::to_string(n) + ")" + Utf8(name.extension());
-				dest = destination(target);
-			}
-		}
 		bool replace = copy.conflict && copy.choice == 2;
 		bool reuse = copy.conflict && copy.choice == 3;
 		if (replace && (copy.existing.empty() || Version(dest) != copy.existing))
@@ -726,7 +948,8 @@ void WindowVault::ImportFiles()
 		if ((transfer.toVault && SidecarVersion(source) != copy.sidecarVersion) ||
 			(!transfer.toVault && (replace || reuse) && SidecarVersion(dest) != copy.sidecarVersion))
 			throw std::runtime_error("Asset settings changed. Review the selection again.");
-		if (!transfer.toVault && VaultSettings(copy.source, catalog.Data().files.at(copy.source).metadata) != copy.settings)
+		if (!transfer.toVault && copy.extraction.mode == ExtractMode::Complete &&
+			VaultSettings(copy.source, catalog.Data().files.at(copy.source).metadata) != copy.settings)
 			throw std::runtime_error("Vault settings changed. Review the selection again.");
 		fs::create_directories(dest.parent_path());
 		if (transfer.toVault)
@@ -767,6 +990,13 @@ void WindowVault::ImportFiles()
 		}
 		else
 		{
+			Temporary staged;
+			if (!copy.generated.empty())
+			{
+				staged.file = fs::temp_directory_path() / Native(LS_UUID::Generate() + Extension(target));
+				GameFiles::Write(staged.file, copy.generated);
+				source = staged.file;
+			}
 			std::string id;
 			if (replace || reuse)
 			{
@@ -783,10 +1013,19 @@ void WindowVault::ImportFiles()
 			}
 			else id = ImportNew(*library, source, target, copy.settings, ids);
 			MapIds(ids, copy.ids, ResourceIds(ReadSidecar(dest)), target);
+			if (!metadata.contains(copy.source)) changed.push_back(copy.source);
 			metadata[copy.source]["imports"][id] = copy.observed;
-			changed.push_back(copy.source);
+			if (copy.extraction.mode != ExtractMode::Complete)
+			{
+				auto& record = metadata[copy.source]["extractions"][id];
+				record = {{"file", target}, {"parts", copy.extraction.parts}};
+				if (copy.extraction.mode == ExtractMode::Clip)
+				{
+					record["clip"] = copy.extraction.clip;
+					metadata[copy.source]["clips"][copy.extraction.clip]["imports"][id] = copy.observed;
+				}
+			}
 		}
-		targets[copy.source] = target;
 	}
 	if (!changed.empty())
 	{
@@ -882,7 +1121,7 @@ void WindowVault::ImportDialog()
 			if (copy.conflict)
 			{
 				if (copy.differentSettings) ImGui::TextDisabled("Different import settings");
-				const bool canReplace = transfer.toVault || !ModelFile(copy.source);
+				const bool canReplace = transfer.toVault || !ModelFile(copy.destination);
 				const char* choices[] = {"Skip", "Rename", "Replace", "Reuse identical"};
 				if (ImGui::BeginCombo("Already exists", choices[copy.choice]))
 				{
@@ -897,7 +1136,7 @@ void WindowVault::ImportDialog()
 								for (auto& other : transfer.files)
 								{
 									if (!other.conflict || (i == 3 && !other.identical) ||
-										(i == 2 && !transfer.toVault && ModelFile(other.source))) continue;
+										(i == 2 && !transfer.toVault && ModelFile(other.destination))) continue;
 									other.choice = i;
 								}
 							}

@@ -165,7 +165,9 @@ namespace Animation
 				tracks.push_back({t.bone, WriteKeys(t.positions), WriteKeys(t.rotations), WriteKeys(t.scales)});
 			}
 			for (auto& [name, keys] : clip.shapes) shapes[name] = WriteKeys(keys);
-			result["clips"].push_back({clip.name, clip.length, std::move(tracks), std::move(shapes)});
+			Json row = {clip.name, clip.length, std::move(tracks), std::move(shapes)};
+			if (clip.framesPerSecond > 0 && std::isfinite(clip.framesPerSecond)) row.push_back(clip.framesPerSecond);
+			result["clips"].push_back(std::move(row));
 		}
 		for (auto& skin : skins)
 		{
@@ -252,6 +254,11 @@ namespace Animation
 			clip.name = row.at(0);
 			clip.length = row.at(1);
 			if (!(clip.length >= 0 && std::isfinite(clip.length))) throw std::runtime_error("Invalid clip duration");
+			if (row.size() > 4 && row.at(4).is_number())
+			{
+				const double rate = row.at(4).get<double>();
+				if (rate > 0 && std::isfinite(rate)) clip.framesPerSecond = rate;
+			}
 			for (auto& t : row.at(2))
 			{
 				auto& track = clip.tracks.emplace_back();

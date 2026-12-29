@@ -149,6 +149,10 @@ void EditorWorkspace::Place(const Window& panel)
 		size = ImMin(limit, {1140, ImGui::GetFrameHeightWithSpacing() * 2.4f});
 		pivot.y = 0;
 	}
+	else if (panel.name == "Vault")
+	{
+		size = ImMin(limit, {961, 690});
+	}
 
 	ImGui::SetNextWindowSize(size, ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowPos(viewport->Pos + ImVec2(margin, margin) + limit * pivot, ImGuiCond_FirstUseEver, pivot);

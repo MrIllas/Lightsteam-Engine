@@ -10,6 +10,7 @@ struct aiMaterial;
 struct aiNode;
 struct aiScene;
 class GameObject;
+class Material;
 class ComponentMeshRenderer;
 class ResourceModel;
 class ProjectFolder;
@@ -17,7 +18,7 @@ class ResourceMesh;
 
 
 struct Meshe;
-namespace Animation { struct Model; struct Skin; }
+namespace Animation { struct Model; struct Skin; struct Surface; }
 
 class MeshImporter
 {
@@ -35,6 +36,9 @@ public:
 	static std::string EncodeMesh(const Meshe& mesh);
 	static void Validate(const Meshe& mesh);
 	static Meshe LoadMesh(const std::string& filePath);
+	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr, const aiScene* scene = nullptr,
+		bool logWarnings = true);
+	static void SetSurface(Material& material, const Animation::Surface& surface);
 
 	static void SaveGameObjects(GameObject* go, std::vector<nlohmann::ordered_json>& goPool);
 
@@ -42,7 +46,6 @@ private:
 	static std::vector<std::string> GetMaterials(aiMaterial* const* materials, unsigned count, ResourceModel* model = nullptr,
 		const aiScene* scene = nullptr);
 
-	static Meshe GenerateMesh(aiMesh* mesh, Animation::Skin* skin = nullptr, const aiScene* scene = nullptr);
 	static void ImportModel(ResourceModel* resource);
 	static void SaveAnimated(Animation::Model& model, ResourceModel* resource);
 	static GameObject* GenerateGameObjects(aiNode* node, const aiScene* scene, const std::vector<std::string>& matUuid,

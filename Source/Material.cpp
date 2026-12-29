@@ -442,16 +442,22 @@ Graphics::TextureBinding Material::FindTexture(const Shader& current, const std:
 	return result.texture ? result : TextureLease::Builtin("white");
 }
 
-MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history)
+MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history,
+	const std::map<std::string, Graphics::TextureBinding>* transient)
 {
 	auto* current = GetShader();
-	if (!current || (pass == ShaderPass::Forward && properties.values.empty())) return Prepare();
+	if (!current || (pass == ShaderPass::Forward && properties.values.empty() && !transient)) return Prepare();
 	const auto& program = current->PassProgram(pass);
 	std::vector<uint8_t> block(program.blockSize);
 	WriteUniforms(*current, program, block, &properties);
 	std::vector<Graphics::TextureBinding> bindings;
 	for (auto& field : program.textures)
 	{
+		if (transient && transient->contains(field.name))
+		{
+			bindings.push_back(transient->at(field.name));
+			continue;
+		}
 		auto override = properties.textures.find(field.name);
 		if (override == properties.textures.end()) bindings.push_back(FindTexture(*current, field.name));
 		else bindings.push_back(override->second->Binding());

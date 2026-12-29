@@ -67,7 +67,9 @@ clears the pin. See [Game cameras](Game.md#cameras) for more about the preview.
 
 ## Grid and snapping
 
-The grid button shows or hides the grid. Its arrow opens the plane, cell size, opacity, position and rotation. **Align to selected** copies the pose of the selected object once. **Reset to world** goes back to the origin. **Draw on top of meshes** decides whether surfaces hide the lines.
+The grid button shows or hides the grid. Its arrow opens the plane, cell size, opacity, position and rotation. **Align to selected** copies the pose of the selected object once. **Reset to world** goes back to the origin.
+
+By default, grid lines stay visible on surfaces that lie in the grid plane. Closer meshes hide the lines. Turn on **Draw on top of meshes** to see the grid through meshes.
 
 Three buttons turn on snapping for Move, Rotate and Scale. The arrow beside them sets the steps: 0.25 units, 15 degrees and 0.1 at first. **Incremental** moves in steps from where the object is. **Absolute** moves to grid cells. Local movement always uses steps.
 

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ComponentAnimator.h"
+#include "AnimationPose.h"
 #include "AnimationValidation.h"
 #include "Globals.h"
 #include "ModuleResources.h"
@@ -10,10 +11,8 @@
 #include <cctype>
 #include <cmath>
 
-namespace
+namespace Animation
 {
-	using namespace Animation;
-
 	std::string Canonical(std::string name)
 	{
 		name.erase(0, name.rfind(':') + 1);
@@ -32,7 +31,7 @@ namespace
 		return name;
 	}
 
-	void Retarget(const Rig& source, Rig& destination, const Json& profile, const Rig* reference = nullptr)
+	void Retarget(const Rig& source, Rig& destination, const Json& profile, const Rig* reference)
 	{
 		std::map<std::string, int> names;
 		for (int i = 0; i < int(destination.bones.size()); ++i)
@@ -44,6 +43,7 @@ namespace
 			Clip output;
 			output.name = profile.value("prefix", "") + clip.name;
 			output.length = clip.length;
+			output.framesPerSecond = clip.framesPerSecond;
 			output.shapes = clip.shapes;
 			for (auto& input : clip.tracks)
 			{
@@ -100,6 +100,11 @@ namespace
 			if (!destination.Find(output.name)) destination.clips.push_back(std::move(output));
 		}
 	}
+}
+
+namespace
+{
+	using namespace Animation;
 
 	void Edit(Rig& rig, const Json& edit)
 	{

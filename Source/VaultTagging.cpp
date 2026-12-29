@@ -5,6 +5,7 @@
 #include <ImGui/imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
+#include <cmath>
 #include <format>
 
 using namespace Ember;
@@ -50,14 +51,15 @@ void WindowVault::SetScope()
 	tagging.items.clear();
 	auto add = [&](const std::string& path)
 	{
-		auto& item = catalog.Data().files.at(path);
-		tagging.items.push_back({path, item.version});
+		const auto& files = catalog.Data().files;
+		auto item = files.find(path);
+		if (item != files.end()) tagging.items.push_back({path, item->second.version});
 	};
-	if (tagging.scope == 0)
+	if (tagging.scope == Tagging::SelectedAssets)
 	{
 		for (auto& path : selected) add(path);
 	}
-	else if (tagging.scope == 2)
+	else if (tagging.scope == Tagging::CurrentResults)
 	{
 		for (auto& path : visible) add(path);
 	}
@@ -65,8 +67,7 @@ void WindowVault::SetScope()
 	{
 		for (auto& [path, item] : catalog.Data().files)
 		{
-			if (tagging.scope == 1 && !Under(path, folder)) continue;
-			if (tagging.scope == 3 && !item.tags.empty()) continue;
+			if (tagging.scope == Tagging::WithoutTags && !item.tags.empty()) continue;
 			add(path);
 		}
 	}
@@ -135,24 +136,54 @@ void WindowVault::TickTags()
 	}
 }
 
-void WindowVault::DrawProgress()
+void WindowVault::DrawProgress(const FooterLayout& layout)
 {
-	auto& task = tagging;
-	float side = ImGui::GetFrameHeight();
-	auto center = ImGui::GetCursorScreenPos() + ImVec2(side, side) * .5f;
-	if (ImGui::InvisibleButton("##tagProgress", {side, side})) dialog = "Tagging";
+	const auto& style = ImGui::GetStyle();
+	const float side = ImGui::GetFrameHeight();
+	const float radius = side * .34f;
+	const float stroke = std::max(2.f, side * .1f);
 	auto* draw = ImGui::GetWindowDrawList();
-	float radius = side * .34f;
-	float stroke = std::max(2.f, side * .1f);
-	draw->AddCircle(center, radius, ImGui::GetColorU32(ImGuiCol_TextDisabled, .38f), 48, stroke);
-	if (!task.items.empty() && task.tagged)
+	auto indicator = [&](const char* label, float start, float ratio)
 	{
-		const float ratio = float(task.tagged) / task.items.size();
-		const float start = -IM_PI * .5f;
-		draw->PathArcTo(center, radius, start, start + ratio * 2 * IM_PI, 64);
-		draw->PathStroke(ImGui::GetColorU32(ImGuiCol_TextLink), 0, stroke);
+		const auto pos = ImGui::GetItemRectMin();
+		const auto center = pos + ImVec2(side, side) * .5f;
+		draw->AddCircle(center, radius, ImGui::GetColorU32(ImGuiCol_TextDisabled, .38f), 48, stroke);
+		if (ratio > 0)
+		{
+			draw->PathArcTo(center, radius, start, start + ratio * 2 * IM_PI, 64);
+			draw->PathStroke(ImGui::GetColorU32(ImGuiCol_TextLink), 0, stroke);
+		}
+		const auto text = pos + ImVec2(side + style.ItemInnerSpacing.x, style.FramePadding.y);
+		draw->AddText(text, ImGui::GetColorU32(ImGuiCol_Text), label);
+	};
+
+	if (layout.indexingWidth > 0)
+	{
+		ImGui::Dummy({layout.indexingWidth, side});
+		const auto [completed, total] = layout.indexing;
+		if (total)
+		{
+			const float fraction = float(completed) / float(total);
+			indicator(layout.indexingLabel.c_str(), -IM_PI * .5f, fraction);
+			if (ImGui::IsItemHovered())
+				ImGui::SetTooltip("%zu%% indexed", completed * 100 / total);
+		}
+		else
+		{
+			const float angle = float(std::fmod(ImGui::GetTime(), 1.0)) * 2 * IM_PI;
+			indicator(layout.indexingLabel.c_str(), angle, .3f);
+		}
 	}
-	if (ImGui::IsItemHovered() && ImGui::BeginTooltip())
+	if (!layout.tagLabel) return;
+	if (layout.indexingWidth > 0 && layout.rows < 3) ImGui::SameLine();
+	const auto& task = tagging;
+	const float ratio = task.items.empty() ? 0.f : float(task.tagged) / task.items.size();
+	if (ImGui::InvisibleButton("##tagProgress", {layout.taggingWidth, side}, ImGuiButtonFlags_EnableNav))
+		dialog = "Tagging";
+	indicator(layout.tagLabel, -IM_PI * .5f, ratio);
+	if (!ImGui::IsItemHovered()) return;
+	ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+	if (ImGui::BeginTooltip())
 	{
 		ImGui::Text("%zu/%zu items tagged", task.tagged, task.items.size());
 		ImGui::Text("%zu failed    %zu skipped", task.failed, task.skipped);
@@ -182,7 +213,7 @@ void WindowVault::TagDialog()
 	auto& task = tagging;
 	if (!task.running && !task.review)
 	{
-		if (ImGui::Combo("Scope", &task.scope, "Selected assets\0Current folder\0Current results\0All without assigned tags\0Entire Vault\0"))
+		if (ImGui::Combo("Scope", &task.scope, "Selected assets\0Current results\0All without assigned tags\0Entire Vault\0"))
 			SetScope();
 		if (ImGui::BeginCombo("Profile", task.profile.id.empty() ? "Choose a profile" : task.profile.name.c_str()))
 		{

@@ -34,6 +34,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **View** and add the Ember character from **Hierarchy > New > Ember**.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).
@@ -44,6 +45,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- The Scene grid no longer flickers on surfaces that share its plane. **Draw on top of meshes** is off by default.
 - Ember keeps track of work skipped after an error and returns to the checklist after answering a status question.
 - Conditional assignments in Ember procedures now carry through to later steps in the same iteration. Use `set` to update an existing variable.
 - Shader errors for `Blend Alpha` now suggest the correct blend factors and leave the next directive out of the error.

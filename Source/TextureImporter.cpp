@@ -1,4 +1,5 @@
 #include "TextureImporter.h"
+#include "Tools/DevILUtilities.h"
 #include <memory>
 #include "ShaderValue.h"
 #include <algorithm>
@@ -524,6 +525,7 @@ namespace
 
 	struct Decoder
 	{
+		std::lock_guard<std::mutex> lock{DevILUtilities::imageMutex};
 		ILuint id{};
 		Decoder()
 		{

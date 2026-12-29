@@ -187,6 +187,7 @@
     <ClCompile Include="External\ImGuizmo\ImSequencer.cpp" />
     <ClCompile Include="GameObject.cpp" />
     <ClInclude Include="Animation.h" />
+    <ClInclude Include="AnimationPose.h" />
     <ClInclude Include="AnimationValidation.h" />
     <ClInclude Include="ComponentAnimator.h" />
     <ClCompile Include="Animation.cpp" />

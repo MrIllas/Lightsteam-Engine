@@ -50,6 +50,7 @@ namespace Animation
 		float length = 0;
 		std::vector<Track> tracks;
 		std::map<std::string, std::vector<Key<float>>> shapes;
+		double framesPerSecond = 0;
 	};
 
 	struct Influence

@@ -26,7 +26,7 @@ struct SceneGrid
 	float3 angles = float3::zero;
 	float size = 1.f;
 	float opacity = .55f;
-	bool drawOnTop = true;
+	bool drawOnTop = false;
 	ScenePlane plane = ScenePlane::XZ;
 
 	Quat Rotation() const;

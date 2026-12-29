@@ -88,7 +88,6 @@ void WindowVault::LicenseButton(const Paths& links)
 				if (ImGui::Selectable(owner.c_str()))
 				{
 					filter = {};
-					folder.clear();
 					anchor = owner;
 					selected = {owner};
 					revealSelection = true;

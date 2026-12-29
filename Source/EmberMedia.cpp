@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "EmberMedia.h"
 #include "GameConfig.h"
+#include "Tools/DevILUtilities.h"
 #include <windows.h>
 #include <shellapi.h>
 #include <wrl/client.h>
@@ -87,11 +88,20 @@ namespace Ember
 	}
 	Picture LoadPicture(const fs::path& path, int limit)
 	{
-		auto data = GameFiles::Read(path);
-		auto ext = Extension(Utf8(path));
-		if (ext != ".dds" && ext != ".tga") return Decode(data, limit);
+		return DecodeTexture(GameFiles::Read(path), Utf8(path), limit);
+	}
+	Picture DecodeTexture(const std::string& data, const std::string& path, int limit)
+	{
+		auto ext = Extension(path);
+		ILenum type = IL_TYPE_UNKNOWN;
+		if (data.starts_with("8BPS")) type = IL_PSD;
+		else if (data.starts_with("DDS ")) type = IL_DDS;
+		else if (ext == ".tga" || data.ends_with(std::string_view("TRUEVISION-XFILE.\0", 18))) type = IL_TGA;
+		else return Decode(data, limit);
+		if (data.empty() || data.size() > UINT32_MAX) throw std::runtime_error("Invalid texture size.");
 		struct Scope
 		{
+			std::lock_guard<std::mutex> lock{DevILUtilities::imageMutex};
 			ILuint id;
 			Scope()
 			{
@@ -107,7 +117,7 @@ namespace Ember
 				ilPopAttrib();
 			}
 		} scope;
-		if (!ilLoadL(ext == ".tga" ? IL_TGA : IL_DDS, data.data(), ILuint(data.size())) || !ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
+		if (!ilLoadL(type, data.data(), ILuint(data.size())) || !ilConvertImage(IL_RGBA, IL_UNSIGNED_BYTE))
 		{
 			throw std::runtime_error("Invalid texture.");
 		}

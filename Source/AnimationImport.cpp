@@ -13,7 +13,7 @@
 
 namespace Animation
 {
-	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1)
+	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1, bool logWarnings)
 	{
 		const size_t count = mesh.vertices.size();
 		if (skin && skin->influences.size() != count) throw std::runtime_error("Mismatched skin weights");
@@ -81,7 +81,7 @@ namespace Animation
 				}
 			}
 		}
-		if (degenerate) LOG(LOG_TYPE::ATTENTION, "Degenerate UVs on %u triangles. Using fallback tangents.", degenerate);
+		if (logWarnings && degenerate) LOG(LOG_TYPE::ATTENTION, "Degenerate UVs on %u triangles. Using fallback tangents.", degenerate);
 		for (size_t i = 0; i < mesh.vertices.size(); ++i)
 		{
 			auto& vertex = mesh.vertices[i];
@@ -182,7 +182,7 @@ namespace Animation
 		}
 	}
 
-	Rig ImportRig(const aiScene& scene)
+	Rig ImportRig(const aiScene& scene, const std::string& sourcePath)
 	{
 		Rig rig;
 		rig.skins.resize(scene.mNumMeshes);
@@ -213,11 +213,13 @@ namespace Animation
 			for (int i = 2; !unique.insert(bone.name).second; ++i) bone.name = base + "." + std::to_string(i);
 		}
 		for (unsigned i = 0; i < scene.mNumMeshes; ++i) ReadSkin(rig, *scene.mMeshes[i], rig.skins[i]);
+		const double framesPerSecond = AssimpUtilities::FrameRate(scene, sourcePath);
 		for (unsigned i = 0; i < scene.mNumAnimations; ++i)
 		{
 			const auto& src = *scene.mAnimations[i];
 			double seconds = 1.0 / (src.mTicksPerSecond > 0 ? src.mTicksPerSecond : 30);
 			Clip clip;
+			clip.framesPerSecond = framesPerSecond;
 			clip.name = src.mName.C_Str();
 			clip.name.erase(0, clip.name.rfind('|') + 1);
 			if (clip.name.empty()) clip.name = "Clip";
@@ -279,7 +281,7 @@ void Animation::ReimportClips(ResourceModel& model)
 	else
 	{
 		auto imported = AssimpUtilities::Import(path);
-		fresh = ImportRig(*imported);
+		fresh = ImportRig(*imported, path);
 	}
 	if (fresh.clips.empty()) throw std::runtime_error("The source file has no animation clips.");
 	for (auto& clip : fresh.clips)

@@ -1,6 +1,9 @@
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowVault.h"
+#include "VaultPlayback.h"
+#include "VaultModelGPU.h"
+#include "EmberChat.h"
 #include "ScenePreviews.h"
 #include "AudioEditor.h"
 #include "EditorTheme.h"
@@ -16,16 +19,97 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <algorithm>
+#include <format>
 #include <fstream>
 
 using namespace Ember;
 using namespace AssetVault;
+
+namespace
+{
+	constexpr struct Category
+	{
+		const char* name;
+		const char* icon;
+	} categories[] = {
+		{"All Assets", "Hierarchy.packages"},
+		{"Textures", "Scene.grid-4x4"},
+		{"Images", "Vault.Photo"},
+		{"Sprites", "Vault.Sprite"},
+		{"Models", "Hierarchy.cube"},
+		{"Animations", "Vault.Keyframe"},
+		{"Materials", "Library.Material"},
+		{"Shaders", "Scene.circle-half"},
+		{"Audio", "Vault.Music"},
+		{"Videos", "Vault.Movie"},
+		{"Fonts", "Vault.Font"},
+		{"Scripts", "Hierarchy.file-code"},
+		{"Prefabs", "Hierarchy.box"},
+		{"Scenes", "Scene"},
+		{"Archives", "Vault.Archive"},
+		{"Other", "Library.Default"}
+	};
+
+	float PreviewHeight()
+	{
+		return std::clamp(ImGui::GetWindowHeight() * .32f, 90.f, 320.f);
+	}
+
+	void AssetHeader(const Asset& item)
+	{
+		const auto& style = ImGui::GetStyle();
+		const float size = ImGui::GetFontSize();
+		const float side = size * 2 + style.ItemSpacing.y;
+		const auto start = ImGui::GetCursorScreenPos();
+		for (const auto& category : categories)
+		{
+			if (item.category != category.name) continue;
+			if (const auto icon = ImGui::GetLabelIcon(category.icon))
+			{
+				auto* draw = ImGui::GetWindowDrawList();
+				const ImVec2 inset(side * .2f, side * .2f);
+				const auto end = start + ImVec2(side, side);
+				draw->AddRectFilled(start, end, ImGui::GetColorU32(ImGuiCol_Button), style.FrameRounding);
+				draw->AddImage(icon, start + inset, end - inset, {0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextLink));
+				ImGui::Dummy({side, side});
+				ImGui::SameLine();
+			}
+			break;
+		}
+		ImGui::BeginGroup();
+		ImGui::TextWrapped("%s", item.name.c_str());
+		ImGui::TextDisabled("%s", item.category.c_str());
+		ImGui::EndGroup();
+	}
+
+	std::string SelectionCounts(size_t assets, size_t selected)
+	{
+		return std::format("{} {}    {} selected", assets, assets == 1 ? "asset" : "assets", selected);
+	}
+
+	std::string ImportLabel(size_t selected)
+	{
+		if (selected > 1) return std::format("Import ({})", selected);
+		return "Import";
+	}
+
+	float ImportWidth(const std::string& label, float available)
+	{
+		const auto& style = ImGui::GetStyle();
+		const float content = ImGui::GetFontSize() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(label.c_str()).x;
+		// Reserve one frame height on the right for the resize grip.
+		const float preferred = std::min(8.f * ImGui::GetFontSize(), available - ImGui::GetFrameHeight());
+		return std::max(preferred, content + 2 * style.FramePadding.x);
+	}
+}
 
 WindowVault::WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge)
 	: Window(false), ai(module), audio(audio), library(bridge)
 {
 	name = "Vault";
 }
+
+WindowVault::~WindowVault() = default;
 
 void WindowVault::LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load)
 {
@@ -67,6 +151,7 @@ void WindowVault::Start()
 	{
 		if (directory == ".") return;
 		catalog.Open(directory.empty() ? Projects::VaultDirectory() : directory);
+		viewport.Load(catalog.root);
 	}
 	catch (const std::exception& e)
 	{
@@ -78,18 +163,15 @@ void WindowVault::Start()
 void WindowVault::Load(const pugi::xml_node& settings)
 {
 	keepFocus = enabled;
-	folders = settings.attribute("folders").as_bool();
 	filter.supported = settings.attribute("supported").as_bool();
 	filter.category = settings.attribute("category").as_string();
 	if (filter.category == "Documents") filter.category = "Other";
-	folder = settings.attribute("folder").as_string();
 	const float zoom = settings.attribute("zoom").as_float(.25f);
 	if (settings.attribute("list").as_bool()) view.SetZoom(0);
 	else if (zoom >= 72 && zoom <= 220) view.SetPreviewSize(zoom);
 	else view.SetZoom(zoom);
 	sort = std::clamp(settings.attribute("sort").as_int(), 0, 3);
-	leftWidth = settings.attribute("left").as_float(160);
-	rightWidth = settings.attribute("right").as_float(255);
+	rightWidth = settings.attribute("right").as_float(defaultRightWidth);
 }
 
 void WindowVault::Save(pugi::xml_node settings) const
@@ -99,14 +181,14 @@ void WindowVault::Save(pugi::xml_node settings) const
 		if (!settings.attribute(key)) settings.append_attribute(key);
 		settings.attribute(key) = value;
 	};
-	set("folders", folders);
+	settings.remove_attribute("folders");
+	settings.remove_attribute("folder");
+	settings.remove_attribute("left");
 	settings.remove_attribute("list");
 	set("category", filter.category.c_str());
-	set("folder", folder.c_str());
 	set("supported", filter.supported);
 	set("sort", sort);
 	set("zoom", view.zoom);
-	set("left", leftWidth);
 	set("right", rightWidth);
 }
 
@@ -126,9 +208,13 @@ void WindowVault::ClearSelectionPreview()
 {
 	media.Stop();
 	mesh.reset();
+	mode = ExtractMode::Complete;
+	previewLoading.clear();
 	audioPreview.reset();
 	fonts.ClearDetails();
-	if (preview.handle) retired.push_back(preview.handle);
+	if (preview.handle && !gpuPreview) retired.push_back(preview.handle);
+	modelGPU.reset();
+	gpuPreview = false;
 	preview = {};
 	previewKey.clear();
 	std::string{}.swap(previewText);
@@ -140,6 +226,7 @@ void WindowVault::ReleasePreviews()
 	lastFrame = -10;
 	// Let an outstanding CPU decode finish without blocking the UI or uploading a stale result.
 	thumbnailKey.clear();
+	ClearHover();
 	ClearSelectionPreview();
 	fonts.Clear();
 	for (auto& [key, entry] : images)
@@ -157,23 +244,43 @@ void WindowVault::Poll()
 	{
 		for (auto id : retired) Graphics::Destroy(id);
 		retired.clear();
-		if (catalog.Poll())
+		auto discard = [](auto& task, const auto& key)
 		{
+			if (key.empty() && task.valid() && task.wait_for(std::chrono::seconds(0)) == std::future_status::ready) task = {};
+		};
+		discard(previewLoad, previewLoading);
+		discard(hoverLoad, hoverLoading);
+		const bool changed = catalog.Poll();
+		if (changed)
+		{
+			if (!discoveries.files.empty())
+			{
+				if (mesh && discoveries.files.contains(mesh->file) && mesh->source->model.parts.empty()) ClearSelectionPreview();
+				discoveries = {};
+			}
+			clipsDirty = true;
+			ClearPosters();
+			if (mesh && (mesh->Changed() || mesh->target->missingTextures)) ClearSelectionPreview();
+			else if (mesh)
+			{
+				// A replacement at the same path can have a different skeleton.
+				std::erase_if(mesh->matches, [&](const auto& entry) { return entry.first != mesh->meshFile; });
+			}
+			if (hover && (hover->Changed() || hover->target->missingTextures)) ClearHover();
 			dirty = true;
+		}
+		else if (lastFrame >= 0) ShowDiscoveries();
+		if (changed && catalog.error.empty())
+		{
 			for (auto& [link, owners] : catalog.Data().suggestions)
 			{
 				auto& candidates = suggestions[link];
 				candidates.insert(candidates.end(), owners.begin(), owners.end());
 			}
-			const auto& directories = catalog.Data().folders;
-			if (!directories.contains(folder)) folder.clear();
-			std::erase_if(collapsed, [&](auto& path) { return !directories.contains(path); });
 		}
 		if (thumbnail.valid() && thumbnail.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
 		{
 			auto picture = thumbnail.get();
-			if (picture.width && !thumbnailModel.empty()) catalog.Refresh({thumbnailModel});
-			thumbnailModel.clear();
 			auto found = images.find(thumbnailKey);
 			if (found != images.end() && picture.width)
 			{
@@ -257,38 +364,26 @@ void WindowVault::DrawOptions()
 {
 	view.DrawZoom();
 	ImGui::Separator();
-	if (ImGui::MenuItem("Suggest Tags with Ember"))
+	if (ImGui::MenuItem("Suggest Tags with Ember", nullptr, false, discoveries.files.empty() || tagging.running || tagging.review))
 	{
 		if (!tagging.running && !tagging.review)
 		{
 			if (dirty) Filter();
 			tagging.configuring = true;
-			tagging.scope = selected.empty() ? 2 : 0;
+			tagging.scope = selected.empty() ? Tagging::CurrentResults : Tagging::SelectedAssets;
 			if (ai.Active()) tagging.profile = *ai.Active();
 			SetScope();
 		}
 		dialog = "Tagging";
 	}
-	if (ImGui::MenuItem("Rename tag across Vault")) dialog = "Rename tag";
+	if (ImGui::MenuItem("Rename tag across Vault", nullptr, false, discoveries.files.empty())) dialog = "Rename tag";
 	if (ImGui::MenuItem("Open in Explorer") && !catalog.root.empty())
 		ShellExecuteW(nullptr, L"open", catalog.root.c_str(), nullptr, nullptr, SW_SHOW);
 }
 
 void WindowVault::Toolbar()
 {
-	const bool compact = ImGui::GetContentRegionAvail().x < 520;
-	const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-	if (compact)
-	{
-		if (ImGui::Button("Browse")) ImGui::OpenPopup("Browse");
-		ImGui::SetNextWindowSizeConstraints({220, 0}, {360, ImGui::GetWindowViewport()->WorkSize.y * .75f});
-		if (ImGui::BeginPopup("Browse", ImGuiWindowFlags_HorizontalScrollbar))
-		{
-			Navigation();
-			ImGui::EndPopup();
-		}
-		ImGui::SameLine();
-	}
+	const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 	if (ImGui::IconButton("Vault.Add", "Add to Vault")) ImGui::OpenPopup("Add");
 	if (ImGui::BeginPopup("Add"))
 	{
@@ -296,29 +391,28 @@ void WindowVault::Toolbar()
 		if (ImGui::MenuItem("Folders...")) Choose(true);
 		if (ImGui::MenuItem("New folder"))
 		{
-			entry = folders ? folder : "";
+			entry.clear();
 			editName.clear();
 			dialog = "New folder";
 		}
 		ImGui::EndPopup();
 	}
-	if (library)
-	{
-		ImGui::SameLine();
-		const bool canImport = std::ranges::any_of(selected, [&](auto& path) { return catalog.Data().files.at(path).supported; });
-		ImGui::BeginDisabled(!canImport);
-		if (ImGui::IconButton("Vault.Import", "Import to Library")) ImportInto(library->destination());
-		ImGui::EndDisabled();
-	}
 	ImGui::SameLine();
-	if (ImGui::IconButton("Vault.Refresh", "Refresh")) catalog.Refresh();
-	if (!compact) ImGui::SameLine();
-	const bool progress = tagging.configuring || tagging.running || tagging.review;
-	const float spacing = ImGui::GetStyle().ItemSpacing.x;
-	const float button = ImGui::CalcTextSize("Filter").x + 2 * ImGui::GetStyle().FramePadding.x;
-	const float reserve = button + spacing + (progress ? ImGui::GetFrameHeight() + spacing : 0);
-	ImGui::SetNextItemWidth(std::max(64.f, ImGui::GetContentRegionAvail().x - reserve));
-	if (ImGui::InputTextWithHint("##search", "Search assets and tags", &filter.search)) dirty = true;
+	CategoryDropdown();
+
+	const auto& style = ImGui::GetStyle();
+	const float spacing = style.ItemSpacing.x;
+	const float padding = 2 * style.FramePadding.x;
+	const float filterWidth = ImGui::CalcTextSize("Filter").x + padding;
+	const float refreshWidth = ImGui::GetFontSize() + padding;
+	const float reserve = filterWidth + refreshWidth + 2 * spacing;
+
+	const char* hint = "Search assets and tags";
+	const float hintWidth = ImGui::CalcTextSize(hint).x + padding;
+	if (right - ImGui::GetItemRectMax().x >= spacing + hintWidth + reserve) ImGui::SameLine();
+	const float searchWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - reserve);
+	ImGui::SetNextItemWidth(searchWidth);
+	if (ImGui::InputTextWithHint("##search", searchWidth < hintWidth ? "Search" : hint, &filter.search)) dirty = true;
 	ImGui::SameLine();
 	if (ImGui::Button("Filter")) ImGui::OpenPopup("Filter");
 	if (ImGui::BeginPopup("Filter"))
@@ -332,7 +426,9 @@ void WindowVault::Toolbar()
 				filter.format.clear();
 				dirty = true;
 			}
-			for (auto& [ext, uses] : catalog.Data().formats)
+			auto formats = catalog.Data().formats;
+			formats.insert(discoveries.formats.begin(), discoveries.formats.end());
+			for (auto& [ext, uses] : formats)
 			{
 				if (!ext.empty() && ImGui::Selectable(ext.c_str(), filter.format == ext))
 				{
@@ -344,141 +440,159 @@ void WindowVault::Toolbar()
 		}
 		ImGui::EndPopup();
 	}
-	if (progress)
-	{
-		ImGui::SameLine(right - ImGui::GetFrameHeight());
-		DrawProgress();
-	}
+	ImGui::SameLine();
+	if (ImGui::IconButton("Vault.Refresh", "Refresh")) catalog.Refresh();
 }
 
-void WindowVault::Navigation()
+WindowVault::FooterLayout WindowVault::MeasureFooter(float width) const
 {
-	if (ImGui::RadioButton("Categories", !folders))
+	FooterLayout layout;
+	const auto& style = ImGui::GetStyle();
+	const float spacing = style.ItemSpacing.x;
+	const float ring = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
+	if (catalog.Busy())
 	{
-		folders = false;
-		dirty = true;
-	}
-	if (ImGui::RadioButton("Folders", folders))
-	{
-		folders = true;
-		dirty = true;
-	}
-	ImGui::Separator();
-	if (!folders)
-	{
-		static constexpr struct Category
+		layout.indexing = catalog.Progress();
+		const auto [completed, total] = layout.indexing;
+		if (total)
+			layout.indexingLabel = std::format("Indexing {} / {}", TokenCount(completed), TokenCount(total));
+		else
+			layout.indexingLabel = std::format("Scanning {} {}", TokenCount(completed), completed == 1 ? "file" : "files");
+		layout.indexingWidth = ring + ImGui::CalcTextSize(layout.indexingLabel.c_str()).x;
+		if (layout.indexingWidth > width)
 		{
-			const char* name;
-			const char* icon;
-		} categories[] = {
-			{"All Assets", "Hierarchy.packages"},
-			{"Textures", "Scene.grid-4x4"},
-			{"Images", "Vault.Photo"},
-			{"Sprites", "Vault.Sprite"},
-			{"Models", "Hierarchy.cube"},
-			{"Animations", "Vault.Keyframe"},
-			{"Materials", "Library.Material"},
-			{"Shaders", "Scene.circle-half"},
-			{"Audio", "Vault.Music"},
-			{"Videos", "Vault.Movie"},
-			{"Fonts", "Vault.Font"},
-			{"Scripts", "Hierarchy.file-code"},
-			{"Prefabs", "Hierarchy.box"},
-			{"Scenes", "Scene"},
-			{"Archives", "Vault.Archive"},
-			{"Other", "Library.Default"}
-		};
-		const float size = ImGui::GetFontSize();
-		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
+			if (total) layout.indexingLabel = std::format("{}/{}", completed, total);
+			else layout.indexingLabel = std::format("Scanning {}", completed);
+			layout.indexingWidth = ring + ImGui::CalcTextSize(layout.indexingLabel.c_str()).x;
+		}
+	}
+	if (tagging.review) layout.tagLabel = "Review tags";
+	else if (tagging.running || tagging.configuring) layout.tagLabel = "Tagging";
+	if (layout.tagLabel) layout.taggingWidth = ring + ImGui::CalcTextSize(layout.tagLabel).x;
+
+	layout.progressWidth = layout.indexingWidth + layout.taggingWidth;
+	if (layout.progressWidth == 0) return layout;
+	const bool both = layout.indexingWidth > 0 && layout.taggingWidth > 0;
+	if (both) layout.progressWidth += spacing;
+
+	// The grid can change the selection later in this frame. Reserve enough space for Select All.
+	const auto counts = SelectionCounts(visible.size(), visible.size());
+	float required = ImGui::CalcTextSize(counts.c_str()).x + spacing + layout.progressWidth;
+	if (library) required += spacing + ImportWidth(ImportLabel(visible.size()), width) + ImGui::GetFrameHeight();
+	if (required > width) layout.rows = 2;
+	if (both && layout.progressWidth > width) layout.rows = 3;
+	return layout;
+}
+
+void WindowVault::Footer(const FooterLayout& layout)
+{
+	const auto& style = ImGui::GetStyle();
+	const float height = ImGui::GetFrameHeight();
+	const float spacing = style.ItemSpacing.x;
+	const float available = ImGui::GetContentRegionAvail().x;
+	const auto label = ImportLabel(selected.size());
+	const float buttonWidth = library ? ImportWidth(label, available) : 0;
+	const float buttonStart = available - buttonWidth - height;
+	const float buttonX = ImGui::GetCursorPosX() + buttonStart;
+	const bool progressBelowImport = library && layout.rows > 1 && layout.progressWidth + spacing > buttonStart;
+	float statusWidth = available;
+	if (library && (layout.rows == 1 || progressBelowImport)) statusWidth = buttonStart - spacing;
+	if (layout.rows == 1 && layout.progressWidth > 0) statusWidth -= layout.progressWidth + spacing;
+	if (statusWidth > 0)
+	{
+		const auto start = ImGui::GetCursorScreenPos() + ImVec2(0, style.FramePadding.y);
+		auto status = SelectionCounts(visible.size(), selected.size());
+		auto size = ImGui::CalcTextSize(status.c_str());
+		ImGui::Dummy({std::min(size.x, statusWidth), height});
+		if (size.x > statusWidth)
+		{
+			ImGui::SetItemTooltip("%s", status.c_str());
+			status = std::format("{} / {}", selected.size(), visible.size());
+			size = ImGui::CalcTextSize(status.c_str());
+		}
+		const auto end = start + ImVec2(statusWidth, ImGui::GetFontSize());
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), start, end, end.x, status.c_str(), nullptr, &size);
+	}
+
+	if (layout.progressWidth > 0 && !progressBelowImport)
+	{
+		if (layout.rows == 1) ImGui::SameLine();
+		DrawProgress(layout);
+	}
+	if (library)
+	{
+		if (statusWidth > 0) ImGui::SameLine(buttonX);
+		DrawImportButton(label, buttonWidth);
+	}
+	if (progressBelowImport) DrawProgress(layout);
+}
+
+void WindowVault::DrawImportButton(const std::string& label, float width)
+{
+	const auto& style = ImGui::GetStyle();
+	const float iconSize = ImGui::GetFontSize();
+	const float gap = iconSize + style.ItemInnerSpacing.x;
+	const float contentWidth = gap + ImGui::CalcTextSize(label.c_str()).x;
+	auto* draw = ImGui::GetWindowDrawList();
+	const bool ready = SelectionReady();
+	const bool canImport = ready && std::ranges::any_of(selected, [&](const auto& path) { return CanImport(DisplayAsset(path)); });
+	ImGui::BeginDisabled(!canImport);
+	const bool pressed = ImGui::Button("##VaultImport", {width, ImGui::GetFrameHeight()});
+	const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
+	const auto icon = ImGui::GetItemRectMin() + ImVec2((width - contentWidth) * .5f, style.FramePadding.y);
+	draw->AddImage(ImGui::GetLabelIcon("Vault.Import"), icon, icon + ImVec2(iconSize, iconSize), {0, 0}, {1, 1}, tint);
+	draw->AddText(icon + ImVec2(gap, 0), tint, label.c_str());
+	if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+		ImGui::SetTooltip("%s", ready ? "Import to Library" : "Import available when indexing finishes");
+	ImGui::EndDisabled();
+	if (pressed) ImportInto(library->destination());
+}
+
+void WindowVault::CategoryDropdown()
+{
+	const Category* current = categories;
+	float textWidth = 0;
+	for (const auto& category : categories)
+	{
+		textWidth = std::max(textWidth, ImGui::CalcTextSize(category.name).x);
+		if (filter.category == category.name) current = &category;
+	}
+
+	const auto& style = ImGui::GetStyle();
+	const float size = ImGui::GetFontSize();
+	const float gap = size + style.ItemInnerSpacing.x;
+	const float width = gap + textWidth + 2 * style.FramePadding.x + ImGui::GetFrameHeight();
+	auto drawCategory = [&](const Category& category, ImVec2 pos)
+	{
 		auto* draw = ImGui::GetWindowDrawList();
-		for (auto& category : categories)
+		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
+		draw->AddImage(ImGui::GetLabelIcon(category.icon), pos, pos + ImVec2(size, size), {0, 0}, {1, 1}, tint);
+		draw->AddText(pos + ImVec2(gap, 0), tint, category.name);
+	};
+
+	ImGui::SetNextItemWidth(std::min(width, ImGui::GetContentRegionAvail().x));
+	if (ImGui::BeginCombo("##VaultCategory", nullptr, ImGuiComboFlags_HeightLarge))
+	{
+		for (const auto& category : categories)
 		{
-			const char* key = &category == categories ? "" : category.name;
 			ImGui::PushID(category.name);
 			const auto pos = ImGui::GetCursorScreenPos();
-			if (ImGui::Selectable("##category", filter.category == key, 0, {0, size}))
+			if (ImGui::Selectable("##category", current == &category, 0, {0, size}))
 			{
-				filter.category = key;
+				current = &category;
+				filter.category = current == categories ? "" : current->name;
 				dirty = true;
 			}
-			draw->AddImage(ImGui::GetLabelIcon(category.icon), pos, pos + ImVec2(size, size), {0, 0}, {1, 1}, tint);
-			draw->AddText(pos + ImVec2(size + ImGui::GetStyle().ItemInnerSpacing.x, 0), tint, category.name);
+			if (current == &category) ImGui::SetItemDefaultFocus();
+			drawCategory(category, pos);
 			ImGui::PopID();
 		}
-		return;
+		ImGui::EndCombo();
 	}
-	FolderNode("", 0);
-}
-
-void WindowVault::FolderNode(const std::string& path, int depth)
-{
-	const auto& children = catalog.Data().folders.at(path);
-	const bool branch = !children.empty();
-	bool open = branch && !collapsed.contains(path);
-	const float height = ImGui::GetFrameHeight();
-	const float indent = ImGui::HierarchyIndent();
-	const ImVec2 pos = ImGui::GetCursorScreenPos();
-	const float x = pos.x + depth * indent;
-	const auto slash = path.rfind('/');
-	const char* label = path.empty() ? "Vault" : path.c_str();
-	if (slash != std::string::npos) label += slash + 1;
-	const float content = (depth + 1) * indent + height + ImGui::CalcTextSize(label).x;
-	const float width = std::max(content, ImGui::GetContentRegionAvail().x);
-	ImGui::PushID(path.c_str());
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
-	bool clicked = ImGui::InvisibleButton("##folder", {width, height}, ImGuiButtonFlags_EnableNav);
-	ImGui::PopStyleVar();
-	if (clicked)
+	if (ImGui::BeginComboPreview())
 	{
-		const float mouse = ImGui::GetMousePos().x;
-		if (branch && ImGui::IsItemHovered() && mouse >= x && mouse < x + indent)
-		{
-			if (open) collapsed.insert(path);
-			else collapsed.erase(path);
-			open = !open;
-		}
-		else
-		{
-			folder = path;
-			dirty = true;
-		}
-	}
-	if (ImGui::IsItemVisible())
-	{
-		auto* draw = ImGui::GetWindowDrawList();
-		const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
-		if (folder == path || ImGui::IsItemHovered())
-		{
-			auto color = folder == path ? ImGuiCol_HeaderActive : ImGuiCol_HeaderHovered;
-			draw->AddRectFilled(pos, pos + ImVec2(width, height), ImGui::GetColorU32(color));
-		}
-		ImGui::DrawHierarchyGuides(pos, depth);
-		if (branch) ImGui::DrawHierarchyArrow({x, pos.y}, tint, open);
-		auto icon = ImGui::GetLabelIcon(open ? "Hierarchy.folder-open" : "Hierarchy.folder");
-		const float start = x + indent;
-		draw->AddImage(icon, {start, pos.y + 3}, {start + height - 6, pos.y + height - 3}, {0, 0}, {1, 1}, tint);
-		draw->AddText({start + height, pos.y + (height - ImGui::GetFontSize()) * .5f}, tint, label);
-		if (pos.x + content > ImGui::GetWindowPos().x + ImGui::GetWindowWidth()) ImGui::SetItemTooltip("%s", label);
-	}
-	if (!path.empty() && ImGui::BeginPopupContextItem())
-	{
-		if (ImGui::MenuItem("Open in Explorer"))
-		{
-			try { ShellExecuteW(nullptr, L"open", catalog.Path(path).c_str(), nullptr, nullptr, SW_SHOW); }
-			catch (const std::exception& e) { message = e.what(); }
-		}
-		if (library && ImGui::MenuItem("Import folder"))
-		{
-			StartImport(Search(catalog.Data(), {"", "", path}), library->destination(), path);
-		}
-		entry = path;
-		Manage();
-		ImGui::EndPopup();
-	}
-	ImGui::PopID();
-	if (open)
-	{
-		for (auto& child : children) FolderNode(child, depth + 1);
+		drawCategory(*current, ImGui::GetCursorScreenPos());
+		ImGui::EndComboPreview();
 	}
 }
 
@@ -497,25 +611,75 @@ void WindowVault::Manage()
 	if (ImGui::MenuItem("Move to Recycle Bin")) dialog = "Recycle";
 }
 
+const AssetVault::Asset& WindowVault::DisplayAsset(const std::string& path) const
+{
+	if (auto clip = clipEntries.files.find(path); clip != clipEntries.files.end()) return clip->second;
+	const auto& files = catalog.Data().files;
+	auto item = files.find(path);
+	if (item != files.end()) return item->second;
+	return discoveries.files.at(path);
+}
+
+bool WindowVault::SelectionReady() const
+{
+	return discoveries.files.empty() || std::ranges::none_of(selected, [&](const auto& path)
+	{
+		return discoveries.files.contains(SourcePath(path));
+	});
+}
+
+void WindowVault::SortResults(Paths& results) const
+{
+	if (!sort) return;
+	std::ranges::stable_sort(results, [&](const auto& left, const auto& right)
+	{
+		const auto& a = DisplayAsset(left);
+		const auto& b = DisplayAsset(right);
+		if (sort == 1) return a.name < b.name;
+		if (sort == 2) return a.category < b.category;
+		return a.bytes > b.bytes;
+	});
+}
+
+void WindowVault::ShowDiscoveries()
+{
+	auto batch = catalog.TakeDiscoveries();
+	if (!batch) return;
+	// Append matching arrivals so the tiles under the pointer stay put until the final sort.
+	Paths matches;
+	if (!dirty)
+	{
+		matches = Search(*batch, filter);
+		if (!clipsDirty)
+		{
+			IndexClips(*batch);
+			matches.append_range(SearchClips(*batch, matches));
+		}
+	}
+	discoveries.files.merge(batch->files);
+	discoveries.formats.merge(batch->formats);
+	SortResults(matches);
+	visible.append_range(std::move(matches));
+}
+
 void WindowVault::Filter()
 {
-	auto query = filter;
-	if (folders) query.category.clear();
-	query.folder = folders ? folder : "";
-	auto& data = catalog.Data();
-	visible = Search(data, query);
-	if (sort)
+	if (clipsDirty && (filter.category == "Animations" || (filter.category.empty() && !filter.search.empty())))
 	{
-		std::ranges::stable_sort(visible, [&](auto& left, auto& right)
-		{
-			auto& a = data.files.at(left);
-			auto& b = data.files.at(right);
-			if (sort == 1) return a.name < b.name;
-			if (sort == 2) return a.category < b.category;
-			return a.bytes > b.bytes;
-		});
+		clipEntries.files.clear();
+		IndexClips(catalog.Data());
+		IndexClips(discoveries);
+		clipsDirty = false;
 	}
-	std::erase_if(selected, [&](auto& path) { return !data.files.contains(path); });
+	visible = Search(catalog.Data(), filter);
+	visible.append_range(SearchClips(catalog.Data(), visible));
+	if (!discoveries.files.empty())
+	{
+		auto batch = Search(discoveries, filter);
+		batch.append_range(SearchClips(discoveries, batch));
+		visible.append_range(std::move(batch));
+	}
+	SortResults(visible);
 	if (!selected.empty())
 	{
 		std::set<std::string> shown(visible.begin(), visible.end());
@@ -547,43 +711,64 @@ void WindowVault::Tile(const Asset& item, int index)
 			anchor = item.path;
 		}
 	}
-	ImGui::SetItemTooltip("%s\n%s   %s%s", item.path.c_str(), item.category.c_str(), SizeLabel(item.bytes).c_str(),
-		item.supported ? "" : "\nUnsupported format in the Library. Preview may still be available.");
-	if (library && ImGui::BeginDragDropSource())
+	const bool hovered = ImGui::IsItemHovered();
+	ImGui::SetItemTooltip("%s\n%s   %s%s", SourcePath(item.path).c_str(), item.category.c_str(), SizeLabel(item.bytes).c_str(),
+		CanImport(item) ? "" : "\nUnsupported format in the Library. Preview may still be available.");
+	const bool pending = discoveries.files.contains(SourcePath(item.path));
+	if (!pending && ImGui::BeginDragDropSource())
 	{
-		if (!ImGui::GetDragDropPayload())
+		if (SelectionReady())
 		{
-			dragged.assign(selected.begin(), selected.end());
-			if (!active) dragged = {item.path};
+			if (!ImGui::GetDragDropPayload())
+			{
+				dragged.assign(selected.begin(), selected.end());
+				if (!active) dragged = {item.path};
+			}
+			ImGui::SetDragDropPayload("VaultAssets", nullptr, 0);
+			ImGui::Text("%zu selected", dragged.size());
 		}
-		ImGui::SetDragDropPayload("VaultAssets", nullptr, 0);
-		ImGui::Text("Import %zu assets", dragged.size());
 		ImGui::EndDragDropSource();
 	}
 	if (ImGui::BeginPopupContextItem())
 	{
 		entry = item.path;
 		if (!active) selected = {entry};
-		LicenseMenu();
-		if (library && ImGui::MenuItem("Import to Library", nullptr, false, item.supported)) ImportInto(library->destination());
-		Manage();
+		if (SelectionReady())
+		{
+			if (!clipEntries.files.contains(entry)) LicenseMenu();
+			if (library && ImGui::MenuItem("Import to Library", nullptr, false, CanImport(item))) ImportInto(library->destination());
+			if (!clipEntries.files.contains(entry)) Manage();
+		}
+		else ImGui::TextDisabled("Actions available when indexing finishes");
 		ImGui::EndPopup();
 	}
 	const float side = view.preview;
 	ImVec2 center = at + ImVec2(side * .5f + 2, side * .5f + 2);
 	if (item.category != "Fonts" || !fonts.Tile(catalog.root / Native(item.path), at + ImVec2(2, 2), side, view.zoom == 0))
 		DrawThumbnail(item, center, side);
-	const bool badge = !item.supported || !Imported(item).empty();
+	if (hovered && !item.clips.empty()) HoverPreview(item, center, side);
+	const bool badge = !CanImport(item) || !Imported(item).empty();
 	view.DrawLabel(item.name, at, badge ? 22.f : 0.f);
 	if (badge)
 	{
 		auto pos = at + ImVec2(width - 10, 10);
 		draw->AddCircleFilled(pos, 9, ImGui::GetColorU32(ImGuiCol_PopupBg));
-		if (item.supported) ImGui::RenderCheckMark(draw, pos - ImVec2(6, 6), ImGui::GetColorU32(ImGuiCol_TextLink), 12);
+		if (CanImport(item)) ImGui::RenderCheckMark(draw, pos - ImVec2(6, 6), ImGui::GetColorU32(ImGuiCol_TextLink), 12);
 		else draw->AddImage(ImGui::GetLabelIcon("Icon.Warning"), pos - ImVec2(7, 7), pos + ImVec2(7, 7),
 			{0, 0}, {1, 1}, ImGui::GetColorU32(EditorTheme::Warning));
 	}
 	ImGui::PopID();
+}
+
+void WindowVault::ClearPosters()
+{
+	if (thumbnailKey.starts_with("model:")) thumbnailKey.clear();
+	std::erase_if(images, [&](const auto& pair)
+	{
+		if (!pair.first.starts_with("model:")) return false;
+		if (pair.second.image.handle) retired.push_back(pair.second.image.handle);
+		return true;
+	});
 }
 
 void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
@@ -600,17 +785,19 @@ void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
 			return;
 		}
 	}
-	const bool icon = !ImageFile(item.name) && !ModelFile(item.name);
+	const bool model = PreviewModel(SourcePath(item.path));
+	const bool icon = !model && !ImageFile(item.name);
 	auto key = icon ? "icon:" + Extension(item.name) : item.version + ":" + item.path;
+	if (model) key = "model:" + key;
 	auto& entry = images[key];
 	if (!entry.frame && !thumbnail.valid())
 	{
 		thumbnailKey = key;
-		if (ModelFile(item.name) && item.details.empty()) thumbnailModel = item.path;
-		auto load = [root = catalog.root, path = item.path, version = item.version, icon, name = item.name]
+		auto load = [root = catalog.root, path = item.path, version = item.version, icon, name = item.name, model]
 		{
 			try
 			{
+				if (model) return Playback::Poster(root, path, version);
 				if (icon) return FileIcon(name);
 				auto source = CheckedPath(root, path);
 				auto cache = Thumbnail(root, path, version);
@@ -619,34 +806,14 @@ void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
 					try { return LoadPicture(cache, 224); }
 					catch (const std::exception&) {}
 				}
-				Picture picture;
-				size_t triangles = 0;
-				if (ModelFile(name))
-				{
-					MeshPreview model(source);
-					triangles = model.triangles.size();
-					picture = model.Render(192);
-				}
-				else picture = LoadPicture(source, 224);
-				try
-				{
-					GameFiles::Replace(cache, picture.Png());
-					if (triangles) GameFiles::Replace(cache.replace_extension(".txt"), std::to_string(triangles));
-				}
-				catch (const std::exception&) {} // A read-only cache must not prevent a preview.
+				auto picture = LoadPicture(source, 224);
+				try { GameFiles::Replace(cache, picture.Png()); }
+				catch (const std::exception&) {}
 				return picture;
 			}
 			catch (...) { return Picture{}; }
 		};
-		auto ext = Extension(item.name);
-		if (ext == ".dds" || ext == ".tga")
-		{
-			// DevIL uses global state shared with the engine importers.
-			std::promise<Picture> ready;
-			thumbnail = ready.get_future();
-			ready.set_value(load());
-		}
-		else thumbnail = std::async(std::launch::async, load);
+		thumbnail = std::async(std::launch::async, load);
 	}
 	if (entry.frame || thumbnailKey == key) entry.frame = lastFrame;
 	auto& image = entry.image;
@@ -659,6 +826,12 @@ void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
 	}
 	else
 	{
+		if (item.category == "Animations")
+		{
+			const ImVec2 half(side * .18f, side * .18f);
+			draw->AddImage(ImGui::GetLabelIcon("Vault.Keyframe"), center - half, center + half, {0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+			return;
+		}
 		auto label = Extension(item.name);
 		if (label.empty()) label = "File";
 		auto size = ImGui::CalcTextSize(label.c_str());
@@ -694,16 +867,18 @@ void WindowVault::Browser()
 				int index = row * columns + col;
 				if (index >= visible.size()) break;
 				if (col) ImGui::SameLine();
-				Tile(catalog.Data().files.at(visible[index]), index);
+				Tile(DisplayAsset(visible[index]), index);
 			}
 		}
 	}
 	ImGui::PopStyleVar();
+	if (hoverFrame != lastFrame) ClearHover();
 	TrimThumbnails(images, 32 * 1024 * 1024, lastFrame);
 }
 
-void WindowVault::ShowPreview(const Asset& item)
+ImVec2 WindowVault::ShowPreview(const Asset& item)
 {
+	ImVec2 previewSize;
 	auto key = item.path + ":" + item.version;
 	bool refresh = previewKey != key;
 	if (refresh)
@@ -712,18 +887,47 @@ void WindowVault::ShowPreview(const Asset& item)
 		previewKey = key;
 		scale = 1;
 		pan = {};
-		pitch = .34f;
-		yaw = .55f;
+		pitch = ViewportCamera::defaultPitch;
+		yaw = ViewportCamera::defaultYaw;
 		page = pages = 0;
 	}
-	auto ext = Extension(item.name);
+	const auto path = SourcePath(item.path);
+	auto ext = Extension(path);
 	try
 	{
-		if (refresh)
+		if (PreviewModel(path) && !mesh && previewError.empty())
 		{
-			auto source = catalog.Path(item.path);
-			if (ModelFile(item.name)) mesh = std::make_unique<MeshPreview>(source);
-			else if (ext != ".sc" && TextFile(item.name))
+			if (previewLoad.valid() && previewLoad.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+			{
+				if (previewLoading == key) mesh = previewLoad.get();
+				else previewLoad = {};
+			}
+			if (!mesh && !previewLoad.valid())
+			{
+				auto candidates = item.clips.empty() ? std::vector<Candidate>{} : PreviewCandidates(catalog.Data(), path);
+				auto load = [root = catalog.root, entry = item.path, candidates = std::move(candidates)]
+				{
+					return std::make_unique<Playback>(root, entry, candidates);
+				};
+				if (item.bytes < 512 * 1024 && item.clips.empty()) mesh = load();
+				else
+				{
+					previewLoading = key;
+					previewLoad = std::async(std::launch::async, std::move(load));
+				}
+			}
+			if (!mesh)
+			{
+				ImGui::TextDisabled("Loading preview...");
+				return previewSize;
+			}
+			if (ModelFile(path) && item.category == "Animations") mode = ExtractMode::Clip;
+			if (ext == ".obj") mode = ExtractMode::Model;
+		}
+		else if (refresh)
+		{
+			auto source = catalog.Path(path);
+			if (ext != ".sc" && TextFile(item.name))
 			{
 				std::ifstream stream(source, std::ios::binary);
 				previewText.resize(size_t(std::min<uint64_t>(item.bytes, 65536)));
@@ -747,10 +951,12 @@ void WindowVault::ShowPreview(const Asset& item)
 			}
 		}
 		const bool scene = ext == ".sc" && scenePreviews;
-		if (ImageFile(item.name) || mesh || ext == ".pdf" || scene)
+		if (mesh) ModelPreview(PreviewHeight());
+		else if (ImageFile(path) || ext == ".pdf" || scene)
 		{
 			auto at = ImGui::GetCursorScreenPos();
-			ImVec2 box(std::max(10.f, ImGui::GetContentRegionAvail().x), std::clamp(ImGui::GetWindowHeight() * .32f, 90.f, 320.f));
+			ImVec2 box(std::max(10.f, ImGui::GetContentRegionAvail().x), PreviewHeight());
+			ImGui::GetWindowDrawList()->AddRectFilled(at, at + box, ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding);
 			ImGui::InvisibleButton("##preview", box);
 			auto& io = ImGui::GetIO();
 			if (ImGui::IsItemHovered())
@@ -761,26 +967,13 @@ void WindowVault::ShowPreview(const Asset& item)
 				{
 					pan = {};
 					scale = 1;
-					yaw = .55f;
-					pitch = .34f;
-					refresh = true;
 				}
 			}
-			if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0))
-			{
-				if (mesh)
-				{
-					yaw += io.MouseDelta.x * .015f;
-					pitch += io.MouseDelta.y * .015f;
-					refresh = true;
-				}
-				else pan += io.MouseDelta;
-			}
+			if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0)) pan += io.MouseDelta;
 			if (refresh && !scene)
 			{
 				Picture picture;
-				if (mesh) picture = mesh->Render(512, yaw, pitch);
-				else if (ext == ".pdf") picture = PdfPage(catalog.Path(item.path), page, pages);
+				if (ext == ".pdf") picture = PdfPage(catalog.Path(item.path), page, pages);
 				else picture = LoadPicture(catalog.Path(item.path), 2048);
 				if (preview.handle) retired.push_back(preview.handle);
 				preview = {Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data()), picture.width, picture.height};
@@ -800,8 +993,7 @@ void WindowVault::ShowPreview(const Asset& item)
 				draw->PushClipRect(at, at + box, true);
 				draw->AddImage(Graphics::UiTexture(display.handle), center - half, center + half);
 				draw->PopClipRect();
-				if (mesh) ImGui::TextDisabled("%zu triangles", mesh->triangles.size());
-				else ImGui::TextDisabled("Preview %d x %d", display.width, display.height);
+				previewSize = ImVec2(float(display.width), float(display.height));
 			}
 			else if (scene) ImGui::TextDisabled("Main camera preview unavailable");
 		}
@@ -837,74 +1029,26 @@ void WindowVault::ShowPreview(const Asset& item)
 		previewError = e.what();
 	}
 	if (!previewError.empty()) ImGui::TextWrapped("%s", previewError.c_str());
-}
-
-void WindowVault::TagsPanel(const Asset& item)
-{
-	auto change = [&](const Paths& add, const Paths& remove)
-	{
-		try
-		{
-			catalog.Edit(Paths(selected.begin(), selected.end()), [&](auto&, auto& data) { ChangeTags(data, add, remove); });
-		}
-		catch (const std::exception& e) { message = e.what(); }
-	};
-	ImGui::SeparatorText("Tags");
-	if (selected.size() > 1) ImGui::TextWrapped("Apply changes to %zu selected assets", selected.size());
-	for (auto* tags : {&item.automatic, &item.tags})
-	{
-		if (tags->empty()) continue;
-		if (tags == &item.tags) ImGui::TextDisabled("Assigned");
-		for (auto& tag : *tags)
-		{
-			ImGui::PushID(tag.c_str());
-			if (ImGui::SmallButton("x")) change({}, {tag});
-			ImGui::SameLine();
-			if (ImGui::Selectable(tag.c_str()))
-			{
-				filter.search = tag;
-				dirty = true;
-			}
-			ImGui::PopID();
-		}
-	}
-	ImGui::SetNextItemWidth(-52);
-	bool submit = ImGui::InputTextWithHint("##tags", "Comma-separated tags", &tagText, ImGuiInputTextFlags_EnterReturnsTrue);
-	ImGui::SameLine();
-	if ((ImGui::Button("Add") || submit) && !tagText.empty())
-	{
-		change(Tags(tagText), {});
-		tagText.clear();
-	}
-	if (!tagText.empty())
-	{
-		int count = 0;
-		for (auto& [tag, uses] : catalog.Data().vocabulary)
-		{
-			if (!tag.starts_with(LowerCase(tagText))) continue;
-			if (ImGui::SmallButton(tag.c_str())) tagText = tag;
-			if (++count == 6) break;
-		}
-		if (ImGui::SmallButton("Remove tags from selection"))
-		{
-			change({}, Tags(tagText));
-			tagText.clear();
-		}
-	}
+	return previewSize;
 }
 
 void WindowVault::Details()
 {
 	if (selected.empty()) return;
-	auto& item = catalog.Data().files.at(selected.contains(anchor) ? anchor : *selected.begin());
-	ImGui::TextWrapped("%s", item.name.c_str());
-	LicenseButton(item.licenses);
-	ShowPreview(item);
-	if (item.category == "Fonts") fonts.Details(catalog.root / Native(item.path));
-	ImGui::TextWrapped("%s   %s", item.path.c_str(), SizeLabel(item.bytes).c_str());
-	if (!item.details.empty() && !mesh) ImGui::TextDisabled("%s", item.details.c_str());
-	ImGui::TextUnformatted(item.category.c_str());
-	if (!item.supported)
+	const auto& item = DisplayAsset(selected.contains(anchor) ? anchor : *selected.begin());
+	AssetHeader(item);
+	const auto previewSize = ShowPreview(item);
+	const FontInformation* font = nullptr;
+	if (item.category == "Fonts")
+	{
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, ImGui::GetStyle().FrameRounding);
+		font = fonts.Specimen(catalog.root / Native(item.path), PreviewHeight());
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor();
+		fonts.Controls();
+	}
+	if (!CanImport(item))
 	{
 		const float size = ImGui::GetFontSize();
 		ImGui::ImageWithBg(ImGui::GetLabelIcon("Icon.Warning"), {size, size}, {0, 0}, {1, 1}, {}, EditorTheme::Warning);
@@ -913,30 +1057,9 @@ void WindowVault::Details()
 		ImGui::TextWrapped("Unsupported Library format");
 		ImGui::PopStyleColor();
 	}
-	else if (library && ImGui::Button("Import to Library")) ImportInto(library->destination());
-	auto path = Imported(item);
-	if (library && !path.empty())
-	{
-		if (ImGui::SmallButton("Show in Library"))
-		{
-			try { library->reveal(path); }
-			catch (const std::exception& e) { message = e.what(); }
-		}
-		if (item.metadata.contains("textureSettings") || item.metadata.contains("audioSettings") ||
-			(item.metadata.contains("dependencies") && !item.metadata.at("dependencies").empty()))
-		{
-			if (ImGui::Button("Restore import settings...")) StartSettingsImport(item.path);
-		}
-		auto id = library->identify(path);
-		if (item.metadata.at("imports").value(id, "") != item.version)
-		{
-			ImGui::TextWrapped("Vault source has changed.");
-			if (ImGui::Button("Reimport..."))
-			{
-				StartImport({item.path}, Utf8(Native(path).parent_path()), {}, Utf8(Native(path).filename()));
-			}
-		}
-	}
+	if (mesh) ModelPanel(item);
+	if (ImGui::CollapsingHeader("Details", ImGuiTreeNodeFlags_DefaultOpen))
+		Properties(item, previewSize, font);
 	TagsPanel(item);
 }
 
@@ -1020,12 +1143,31 @@ void WindowVault::RenameTag()
 	auto before = Tags(oldTag), after = Tags(newTag);
 	if (before.size() != 1 || after.size() != 1) throw std::runtime_error("Specify one old and one new tag.");
 	Paths matches;
-	for (auto& [path, asset] : catalog.Data().files)
+	std::map<std::string, Paths> changes;
+	for (const auto& [path, asset] : catalog.Data().files)
 	{
+		Paths names;
 		if (std::ranges::contains(asset.tags, before.front()) || std::ranges::contains(asset.automatic, before.front()))
-			matches.push_back(path);
+			names.emplace_back();
+		if (asset.metadata.contains("clips"))
+		{
+			for (const auto& [name, clip] : asset.metadata.at("clips").items())
+			{
+				if (std::ranges::contains(clip.value("tags", Paths{}), before.front())) names.push_back(name);
+			}
+		}
+		if (names.empty()) continue;
+		matches.push_back(path);
+		changes.emplace(path, std::move(names));
 	}
-	catalog.Edit(matches, [&](auto&, Json& data) { ChangeTags(data, after, before); });
+	catalog.Edit(matches, [&](const auto& path, Json& data)
+	{
+		for (const auto& name : changes.at(path))
+		{
+			if (name.empty()) ChangeTags(data, after, before);
+			else if (data.contains("clips") && data.at("clips").contains(name)) ChangeTags(data["clips"][name], after, before);
+		}
+	});
 }
 
 void WindowVault::CreateFolder(const std::string& target)
@@ -1081,9 +1223,9 @@ void WindowVault::DrawContents()
 		ImGui::TextWrapped("%s", message.empty() ? "Vault unavailable." : message.c_str());
 		return;
 	}
+	Toolbar();
 	if (dirty) Filter();
 	if (selected.empty() && !previewKey.empty()) ClearSelectionPreview();
-	Toolbar();
 	if (!message.empty() || !catalog.error.empty())
 	{
 		if (catalog.error.empty())
@@ -1095,23 +1237,10 @@ void WindowVault::DrawContents()
 		ImGui::TextWrapped("%s", catalog.error.empty() ? message.c_str() : catalog.error.c_str());
 	}
 	auto room = ImGui::GetContentRegionAvail();
-	float height = std::max(30.f, room.y - ImGui::GetFrameHeightWithSpacing());
-	bool compact = room.x < 520;
+	const auto footer = MeasureFooter(room.x);
+	float height = std::max(30.f, room.y - footer.rows * ImGui::GetFrameHeightWithSpacing());
 	bool stacked = room.x < 315;
-	if (!compact)
-	{
-		float maxLeft = room.x * .32f;
-		ImGui::SetNextWindowSizeConstraints({110, 0}, {maxLeft, FLT_MAX});
-		if (ImGui::BeginChild("##navigation", {std::clamp(leftWidth, 110.f, maxLeft), height},
-			ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_ResizeX, ImGuiWindowFlags_HorizontalScrollbar))
-		{
-			leftWidth = ImGui::GetWindowWidth();
-			Navigation();
-		}
-		ImGui::EndChild();
-		ImGui::SameLine();
-	}
-	float available = ImGui::GetContentRegionAvail().x;
+	float available = room.x;
 	float spacing = ImGui::GetStyle().ItemSpacing.x;
 	float side = std::clamp(rightWidth, 135.f, std::max(135.f, available * .57f));
 	float center = stacked ? available : available - side - spacing;
@@ -1141,7 +1270,6 @@ void WindowVault::DrawContents()
 		}
 		ImGui::EndChild();
 	}
-	ImGui::AlignTextToFramePadding();
-	ImGui::Text("%zu %s    %zu selected%s", visible.size(), visible.size() == 1 ? "asset" : "assets", selected.size(), catalog.Busy() ? "    Indexing..." : "");
+	Footer(footer);
 	Dialogs();
 }

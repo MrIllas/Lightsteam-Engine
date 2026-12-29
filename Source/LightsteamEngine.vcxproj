@@ -82,7 +82,7 @@
     <ClCompile Include="ProjectLauncher.cpp" />
     <ClInclude Include="ProjectWindow.h" />
     <ClCompile Include="ProjectWindow.cpp">
-      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions>/execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <None Include="..\Resources\EditorDefaults\config.xml" />
     <None Include="..\Resources\EditorDefaults\imgui.ini" />
@@ -190,9 +190,19 @@
     <ClCompile Include="FontPreview.cpp" />
     <ClCompile Include="VaultLicenses.cpp" />
     <ClCompile Include="AssetVault.cpp" />
+    <ClCompile Include="VaultModelIndex.cpp" />
+    <ClCompile Include="VaultModel.cpp" />
+    <ClCompile Include="VaultModelGPU.cpp" />
+    <ClCompile Include="VaultExtraction.cpp" />
+    <ClCompile Include="VaultPlayback.cpp" />
+    <ClCompile Include="VaultViewport.cpp" />
+    <ClCompile Include="VaultModelRender.cpp" />
+    <ClCompile Include="VaultModelPanel.cpp" />
+    <ClCompile Include="VaultTimeline.cpp" />
     <ClCompile Include="VaultWatcher.cpp" />
     <ClCompile Include="VaultMetadata.cpp" />
     <ClCompile Include="VaultTransfer.cpp" />
+    <ClCompile Include="VaultInspector.cpp" />
     <ClCompile Include="WindowVault.cpp" />
     <ClCompile Include="VaultTagging.cpp" />
     <ClCompile Include="WindowLibrary.cpp" />
@@ -293,6 +303,12 @@
     <ClInclude Include="ThumbnailCache.h" />
     <ClInclude Include="FontPreview.h" />
     <ClInclude Include="AssetVault.h" />
+    <ClInclude Include="VaultModelIndex.h" />
+    <ClInclude Include="VaultModel.h" />
+    <ClInclude Include="VaultModelGPU.h" />
+    <ClInclude Include="VaultExtraction.h" />
+    <ClInclude Include="VaultPlayback.h" />
+    <ClInclude Include="VaultViewport.h" />
     <ClInclude Include="VaultMetadata.h" />
     <ClInclude Include="WindowVault.h" />
     <ClInclude Include="WindowLibrary.h" />

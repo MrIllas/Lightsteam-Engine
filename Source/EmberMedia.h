@@ -12,6 +12,7 @@ namespace Ember
 		void Copy() const;
 	};
 	Picture Decode(const std::string& data, int limit = 4096);
+	Picture DecodeTexture(const std::string& data, const std::string& path, int limit = 4096);
 	Picture LoadPicture(const fs::path& path, int limit = 4096);
 	Picture InspectPanel(int width, int height, const std::function<void()>& paint);
 	Picture Clipboard();

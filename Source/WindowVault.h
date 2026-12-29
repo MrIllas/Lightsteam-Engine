@@ -1,5 +1,7 @@
 #pragma once
 #include "AssetVault.h"
+#include "VaultExtraction.h"
+#include "VaultViewport.h"
 #include "AudioTypes.h"
 #include "Window.h"
 #include "AssetGrid.h"
@@ -15,6 +17,12 @@ namespace pugi
 
 class ModuleAudio;
 
+namespace AssetVault
+{
+	class Playback;
+	class VaultModelGPU;
+}
+
 class WindowVault final : public Window
 {
 	friend struct EmberEditor;
@@ -25,6 +33,7 @@ class WindowVault final : public Window
 
 public:
 	WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge = nullptr);
+	~WindowVault() override;
 	static void LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load);
 	void DrawContents();
 	std::function<void()> revealVault;
@@ -47,15 +56,53 @@ public:
 	class ScenePreviews* scenePreviews = nullptr;
 
 private:
+	struct FooterLayout
+	{
+		AssetVault::IndexProgress indexing;
+		std::string indexingLabel;
+		const char* tagLabel = nullptr;
+		float indexingWidth = 0;
+		float taggingWidth = 0;
+		float progressWidth = 0;
+		int rows = 1;
+	};
+
 	void ReleasePreviews();
 	void ClearSelectionPreview();
 	void Toolbar();
-	void Navigation();
-	void FolderNode(const std::string& path, int depth);
+	FooterLayout MeasureFooter(float width) const;
+	void Footer(const FooterLayout& layout);
+	void DrawProgress(const FooterLayout& layout);
+	void DrawImportButton(const std::string& label, float width);
+	void CategoryDropdown();
 	void Browser();
+	void ShowDiscoveries();
+	const Asset& DisplayAsset(const std::string& path) const;
+	bool SelectionReady() const;
+	void SortResults(Paths& results) const;
 	void Tile(const Asset& item, int index);
 	void Details();
+	void Properties(const Asset& item, ImVec2 previewSize, const FontInformation* font);
 	void TagsPanel(const Asset& item);
+	void EditTags(const Paths& add, const Paths& remove);
+	void IndexClips(const AssetVault::Index& index);
+	Paths SearchClips(const AssetVault::Index& index, Paths& assets);
+	void SaveViewport();
+	ImVec2 PreviewSize(float defaultHeight);
+	void RenderPreview(ImVec2 box, bool cameraMoved);
+	bool PreviewInput(ImVec2 box);
+	void ModelPreview(float defaultHeight);
+	void ModelPanel(const Asset& item);
+	void PlaybackPanel();
+	void PlaybackTimeline();
+	void MaterialsPanel();
+	void ObjectsPanel();
+	void ImportPanel(const Asset& item);
+	bool AssetPicker(const char* label, const std::string& value, bool models, std::string& choice);
+	void HoverPreview(const Asset& item, ImVec2 center, float side);
+	void ClearHover();
+	void ClearPosters();
+	AssetVault::Extraction ImportOptions(std::string& path) const;
 	void LicenseMenu();
 	void LicenseDialogs();
 	void LicenseButton(const Paths& links);
@@ -69,9 +116,9 @@ private:
 	void CreateFolder(const std::string& target);
 	void MoveEntry(const std::string& target);
 	void Filter();
-	void Choose(bool folders, bool destination = false);
+	void Choose(bool chooseFolders, bool destination = false);
 	void Manage();
-	void StartImport(const Paths& files, const std::string& target, const std::string& base = {}, const std::string& filename = {});
+	void StartImport(const Paths& files, const std::string& target, const std::string& filename = {});
 	void StartSettingsImport(const std::string& source);
 	void RestoreSettings();
 	void ImportDialog();
@@ -87,8 +134,7 @@ private:
 	void LibraryDrop();
 	std::string Imported(const Asset& item) const;
 	std::string ImportForEmber(const Asset& item, const std::string& target);
-	void ShowPreview(const Asset& item);
-	void DrawProgress();
+	ImVec2 ShowPreview(const Asset& item);
 	void TagDialog();
 	void TickTags();
 	void StopTagging(const char* status);
@@ -100,9 +146,11 @@ private:
 	ModuleAudio& audio;
 	Ember::Vault* library;
 	AssetVault::Catalog catalog;
+	AssetVault::Index discoveries, clipEntries;
+	bool clipsDirty = true;
 	AssetVault::Query filter;
 	Paths visible;
-	std::set<std::string> selected, collapsed;
+	std::set<std::string> selected;
 	AssetGrid view;
 	FontPreview fonts;
 	EmberTranscript licenseText;
@@ -111,9 +159,10 @@ private:
 	std::set<std::string> declined;
 	std::map<std::string, Paths> suggestions;
 	bool pickingLicense = false, revealSelection = false;
-	std::string anchor, folder, message, tagText, oldTag, newTag, dialog, entry, editName;
-	bool folders = false, dirty = true, destinationPicker = false;
-	float leftWidth = 160, rightWidth = 255;
+	std::string anchor, message, tagText, oldTag, newTag, dialog, entry, editName;
+	bool dirty = true, destinationPicker = false;
+	static constexpr float defaultRightWidth = 413.f;
+	float rightWidth = defaultRightWidth;
 	int sort = 0, lastFrame = -10;
 	ImVec2 topLeft, bottomRight;
 	std::future<Paths> picker;
@@ -121,13 +170,25 @@ private:
 	std::map<std::string, ThumbnailEntry> images;
 	std::vector<unsigned> retired;
 	std::future<Ember::Picture> thumbnail;
-	std::string thumbnailKey, thumbnailModel;
+	std::string thumbnailKey;
 	ThumbnailImage preview;
+	std::unique_ptr<AssetVault::VaultModelGPU> modelGPU;
+	bool gpuPreview = false;
 	Ember::MediaPlayer media;
 	std::unique_ptr<ResourceAudioClip> audioPreview;
-	std::unique_ptr<Ember::MeshPreview> mesh;
+	std::unique_ptr<AssetVault::Playback> mesh, hover;
+	std::future<std::unique_ptr<AssetVault::Playback>> hoverLoad, previewLoad;
+	std::string previewLoading;
+	std::string hoverKey, hoverLoading, assetSearch;
+	double hoverStart = 0;
+	int hoverFrame = -1;
+	ThumbnailImage hoverImage;
+	AssetVault::ExtractMode mode = AssetVault::ExtractMode::Complete;
 	std::string previewKey, previewText, previewError;
-	float yaw = .55f, pitch = .34f, scale = 1;
+	AssetVault::ViewportSettings viewport;
+	AssetVault::ViewportCamera camera;
+	float yaw = AssetVault::ViewportCamera::defaultYaw, pitch = AssetVault::ViewportCamera::defaultPitch;
+	float scale = 1;
 	ImVec2 pan;
 	int page = 0, pages = 0;
 
@@ -135,6 +196,9 @@ private:
 	{
 		std::string source, relative, destination, observed, existing;
 		Paths dependencies, ids;
+		AssetVault::Extraction extraction;
+		std::string generated;
+		std::map<std::string, std::string> inputs;
 		Ember::Json settings;
 		std::string sidecarVersion;
 		bool differentSettings = false;
@@ -164,7 +228,14 @@ private:
 	};
 	struct Tagging
 	{
-		int scope = 0;
+		enum Scope
+		{
+			SelectedAssets,
+			CurrentResults,
+			WithoutTags,
+			EntireVault
+		};
+		int scope = SelectedAssets;
 		Ember::Profile profile;
 		Ember::Job job;
 		std::vector<Suggestion> items;

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "AssetVault.h"
+#include "VaultModelIndex.h"
 #include "GameConfig.h"
 #include "FontPreview.h"
 #include "ProjectRecycle.h"
@@ -7,8 +8,10 @@
 #include "ProjectCatalog.h"
 #include <windows.h>
 #include <algorithm>
+#include <deque>
 #include <fstream>
 #include <format>
+#include <mutex>
 #include <sstream>
 
 namespace AssetVault
@@ -105,6 +108,16 @@ namespace AssetVault
 		return folder / "Catalog.json";
 	}
 
+	fs::path CacheFile(const fs::path& root, const std::string& name)
+	{
+		if (root.empty()) throw std::runtime_error("Vault unavailable.");
+		if (!ValidFileName(name) || LowerCase(name) == "catalog.json")
+			throw std::runtime_error("Invalid Vault cache file name.");
+		auto file = Storage(root).parent_path() / Native(name);
+		CheckEntry(file);
+		return file;
+	}
+
 	fs::path Thumbnail(const fs::path& root, const std::string& path, const std::string& version)
 	{
 		auto storage = Storage(root).parent_path() / "Thumbnails";
@@ -112,6 +125,8 @@ namespace AssetVault
 		auto name = std::format("{:016x}-{}.png", std::hash<std::string>{}(path), version);
 		auto result = storage / name;
 		CheckEntry(result);
+		CheckEntry(fs::path(result).replace_extension(".txt"));
+		CheckEntry(fs::path(result).replace_extension(".json"));
 		return result;
 	}
 
@@ -160,6 +175,24 @@ namespace AssetVault
 		return std::format("{}x{}", width, height);
 	}
 
+	static void CheckClipTags(const Json& item)
+	{
+		if (!item.contains("clips")) return;
+		const auto& clips = item.at("clips");
+		if (!clips.is_object()) throw std::runtime_error("Invalid Vault clip records.");
+		for (const auto& clip : clips)
+		{
+			if (!clip.is_object()) throw std::runtime_error("Invalid Vault clip record.");
+			for (auto key : {"tags", "hidden"})
+			{
+				if (!clip.contains(key)) continue;
+				const auto& tags = clip.at(key);
+				if (!tags.is_array() || !std::ranges::all_of(tags, [](const Json& tag) { return tag.is_string(); }))
+					throw std::runtime_error("Invalid Vault clip tags.");
+			}
+		}
+	}
+
 	static Json ReadCatalog(const fs::path& file)
 	{
 		if (!fs::exists(file)) return Json::object();
@@ -170,6 +203,7 @@ namespace AssetVault
 		{
 			if (!item.is_object() || (item.contains("imports") && !item["imports"].is_object()))
 				throw std::runtime_error("Invalid Vault record.");
+			CheckClipTags(item);
 			if (item.contains("licenses"))
 			{
 				if (!item["licenses"].is_array()) throw std::runtime_error("Invalid Vault license links.");
@@ -270,7 +304,7 @@ namespace AssetVault
 			return "Images";
 		}
 		if (ModelFile(path) || is(" .glb .gltf .blend .stl .3ds .mh .ply .usd .usdz ")) return "Models";
-		if (is(" .anim .uianim .bvh .animator ")) return "Animations";
+		if (is(" .anim .uianim .bvh .animator .animation .skeleton .motion .bonemask .retarget .timeline ")) return "Animations";
 		if (is(" .mat .material .mtl .skybox .lighting .renderprofile .uitheme .lssui ")) return "Materials";
 		if (is(" .rendertexture ")) return "Textures";
 		if (is(" .lss .shader .hlsl .hlsli .glsl .vert .frag .spv .compute ")) return "Shaders";
@@ -333,8 +367,25 @@ namespace AssetVault
 		data = std::move(updated);
 	}
 
-	static void IndexLicenses(Index& index, const Json& records, const Index& previous, const IndexUpdate& update)
+	static void CountTerms(Index& index, const Asset& item, bool add)
 	{
+		auto count = [&](auto& counts, const std::string& value)
+		{
+			if (add) ++counts[value];
+			else if (--counts.at(value) == 0) counts.erase(value);
+		};
+		count(index.formats, Extension(item.name));
+		for (auto& tag : item.tags) count(index.vocabulary, tag);
+		for (auto& tag : item.automatic) count(index.vocabulary, tag);
+	}
+
+	static void IndexLicenses(Index& index, const Json& records, const Index& previous, const IndexUpdate& update,
+		std::atomic<IndexProgress>& progress)
+	{
+		// Incremental updates only know the complete batch after merging metadata changes.
+		const size_t total = index.files.size();
+		size_t indexed = 0;
+		if (!update.full) progress.store({0, total}, std::memory_order_relaxed);
 		std::set<std::string> missing;
 		for (auto& [path, record] : records.items())
 		{
@@ -365,10 +416,14 @@ namespace AssetVault
 				index.references.contains(item.path)))
 			{
 				index.licenses.insert(index.files.extract(it++));
-				continue;
 			}
-			item.licenses = item.metadata.value("licenses", Paths{});
-			++it;
+			else
+			{
+				item.licenses = item.metadata.value("licenses", Paths{});
+				if (update.full) CountTerms(index, item, true);
+				++it;
+			}
+			progress.store({++indexed, total}, std::memory_order_relaxed);
 		}
 		for (auto& path : missing)
 		{
@@ -439,22 +494,11 @@ namespace AssetVault
 			return std::ranges::contains(hidden, tag) || std::ranges::contains(item.tags, tag);
 		});
 		item.key = LowerCase(item.path + " " + item.category + " " + item.details);
+		if (item.category == "Animations" && item.clips.size() == 1) item.key += " " + LowerCase(item.clips.front());
 		for (auto list : {&item.tags, &item.automatic})
 		{
 			for (auto& tag : *list) item.key += " " + tag;
 		}
-	}
-
-	static void CountTerms(Index& index, const Asset& item, bool add)
-	{
-		auto count = [&](auto& counts, const std::string& value)
-		{
-			if (add) ++counts[value];
-			else if (--counts.at(value) == 0) counts.erase(value);
-		};
-		count(index.formats, Extension(item.name));
-		for (auto& tag : item.tags) count(index.vocabulary, tag);
-		for (auto& tag : item.automatic) count(index.vocabulary, tag);
 	}
 
 	// Only Poll publishes changes. The worker reads the current index without copying its files.
@@ -515,7 +559,41 @@ namespace AssetVault
 		children.push_back(path);
 	}
 
-	static void ReadTree(const fs::path& root, const fs::path& directory, Index& index)
+	// Browsing never shares mutable assets with the worker or changes its comparison index.
+	struct Discoveries
+	{
+		std::mutex mutex;
+		std::deque<std::unique_ptr<Index>> batches;
+	};
+
+	static void Publish(Discoveries& discoveries, const Asset& item)
+	{
+		// Copy only what the grid, search and read-only previews need.
+		Asset copy;
+		copy.path = item.path;
+		copy.name = item.name;
+		copy.category = item.category;
+		copy.key = item.key;
+		copy.version = item.version;
+		copy.details = item.details;
+		copy.bytes = item.bytes;
+		copy.supported = item.supported;
+		copy.automatic = item.automatic;
+		copy.tags = item.tags;
+		copy.clips = item.clips;
+		copy.joints = item.joints;
+		copy.skinned = item.skinned;
+		std::lock_guard lock(discoveries.mutex);
+		auto& batches = discoveries.batches;
+		if (batches.empty() || batches.back()->files.size() >= 256) batches.push_back(std::make_unique<Index>());
+		auto& batch = *batches.back();
+		++batch.formats[Extension(item.name)];
+		batch.files.emplace(item.path, std::move(copy));
+	}
+
+	using OnAsset = std::function<void(const std::string&, Asset&&)>;
+
+	static void ReadTree(const fs::path& root, const fs::path& directory, Index& index, const OnAsset& found)
 	{
 		std::error_code ec;
 		for (fs::recursive_directory_iterator it(directory, fs::directory_options::skip_permission_denied), end; it != end; it.increment(ec))
@@ -533,7 +611,7 @@ namespace AssetVault
 				Asset item;
 				try { ReadAsset(root, *it, item); }
 				catch (const fs::filesystem_error&) { continue; }
-				index.files.insert_or_assign(path, std::move(item));
+				found(path, std::move(item));
 			}
 		}
 		// The iterator stops at an error. A partial index would report the remaining assets as missing.
@@ -586,7 +664,8 @@ namespace AssetVault
 		return fs::directory_entry(file, ec);
 	}
 
-	static bool ReadChanges(const fs::path& root, const Index& previous, IndexUpdate& update, const std::set<std::string>& paths)
+	static bool ReadChanges(const fs::path& root, const Index& previous, IndexUpdate& update,
+		const std::set<std::string>& paths, const OnAsset& found)
 	{
 		auto& index = update.entries;
 		bool contentOnly = true;
@@ -632,7 +711,7 @@ namespace AssetVault
 					editFolders();
 					AddFolder(index, Utf8(parent));
 				}
-				index.files.insert_or_assign(path, std::move(item));
+				found(path, std::move(item));
 			}
 			else
 			{
@@ -642,7 +721,7 @@ namespace AssetVault
 				{
 					editFolders();
 					AddFolder(index, path);
-					ReadTree(root, file.path(), index);
+					ReadTree(root, file.path(), index, found);
 					trees.insert(path);
 				}
 			}
@@ -650,7 +729,8 @@ namespace AssetVault
 		return contentOnly;
 	}
 
-	static void UpdateMetadata(IndexUpdate& update, const Index& previous, const Json& records)
+	static void UpdateMetadata(IndexUpdate& update, const Index& previous, const Json& records,
+		std::atomic<IndexProgress>& progress)
 	{
 		auto& files = update.entries.files;
 		for (auto& [path, old] : previous.files)
@@ -662,28 +742,79 @@ namespace AssetVault
 			item.metadata = records.value(path, Json::object());
 			Describe(item);
 			update.removed.insert(path);
+			progress.store({files.size(), 0}, std::memory_order_relaxed);
 		}
 	}
 
 	static IndexUpdate BuildIndex(const fs::path& root, const Index& previous, bool full,
-		const std::set<std::string>& paths, bool metadataChanged)
+		const std::set<std::string>& paths, bool metadataChanged, std::atomic<IndexProgress>& progress,
+		Discoveries* discoveries = nullptr)
 	{
 		IndexUpdate update;
 		update.full = full;
 		auto& result = update.entries;
 		const auto catalog = Storage(root);
-		if (full) ReadTree(root, root, result);
+		ModelIndex models(root, previous, full);
+		Json records;
+		std::unordered_map<std::string, std::string> identities;
+		std::set<std::string> linked;
+		std::map<std::string, std::string> moved;
+		// A content-only notification can still skip reading the catalog entirely.
+		auto loadRecords = [&]
+		{
+			if (!records.is_null()) return;
+			records = ReadCatalog(catalog);
+			for (auto& [path, record] : records.items())
+			{
+				auto id = record.value("identity", "");
+				if (!id.empty()) identities[id] = path;
+				if (!record.contains("licenses")) continue;
+				for (const auto& link : record.at("licenses")) linked.insert(link.get<std::string>());
+			}
+		};
+		auto describe = [&](Asset& item) -> const std::string&
+		{
+			const auto& path = item.path;
+			const auto& key = identities.contains(item.identity) ? identities.at(item.identity) : path;
+			if (key != path) moved[key] = path;
+			item.metadata = records.value(key, Json::object());
+			Describe(item);
+			return key;
+		};
+		const OnAsset found = [&](const std::string& path, Asset&& item)
+		{
+			models.Inspect(item);
+			if (discoveries && !previous.files.contains(path) && !previous.licenses.contains(path))
+			{
+				loadRecords();
+				const auto& key = describe(item);
+				// A linked document can have an ordinary name or have moved in Explorer.
+				const bool license = LicenseDocument(path) && (LicenseName(path) || item.metadata.value("license", false) ||
+					linked.contains(path) || linked.contains(key) || previous.licenses.contains(key));
+				if (!license) Publish(*discoveries, item);
+			}
+			result.files.insert_or_assign(path, std::move(item));
+			progress.store({result.files.size(), 0}, std::memory_order_relaxed);
+		};
+		if (full)
+		{
+			ReadTree(root, root, result, found);
+			models.Save(result);
+		}
 		else
 		{
-			if (ReadChanges(root, previous, update, paths) && !metadataChanged)
+			if (ReadChanges(root, previous, update, paths, found) && !metadataChanged)
 			{
 				update.contentOnly = true;
+				size_t indexed = 0;
+				progress.store({0, result.files.size()}, std::memory_order_relaxed);
 				for (auto& [path, asset] : result.files)
 				{
 					auto& old = previous.files.at(path);
 					asset.metadata = old.metadata;
 					asset.licenses = old.licenses;
 					Describe(asset);
+					progress.store({++indexed, result.files.size()}, std::memory_order_relaxed);
 				}
 				return update;
 			}
@@ -693,37 +824,34 @@ namespace AssetVault
 			}
 		}
 
-		auto records = ReadCatalog(catalog);
-		std::unordered_map<std::string, std::string> identities;
-		for (auto& [path, record] : records.items())
-		{
-			auto id = record.value("identity", "");
-			if (!id.empty()) identities[id] = path;
-		}
-		std::map<std::string, std::string> moved;
+		// Discovery is complete. Count files before license documents leave the asset list.
+		const size_t total = result.files.size();
+		if (full) progress.store({0, total}, std::memory_order_relaxed);
+		loadRecords();
 		for (auto& [path, item] : result.files)
 		{
-			auto key = identities.contains(item.identity) ? identities.at(item.identity) : path;
-			if (key != path) moved[key] = path;
-			item.metadata = records.value(key, Json::object());
-			Describe(item);
+			if (item.metadata.is_null() || previous.licenses.contains(path)) describe(item);
 			if (!full && previous.files.contains(path)) update.removed.insert(path);
 		}
 		Reconcile(root, result, records, moved);
-		if (!full && (metadataChanged || !moved.empty())) UpdateMetadata(update, previous, records);
-		IndexLicenses(result, records, previous, update);
+		if (!full && (metadataChanged || !moved.empty())) UpdateMetadata(update, previous, records, progress);
+		IndexLicenses(result, records, previous, update, progress);
 		DetectAdditions(root, result, previous, records);
-		if (full)
-		{
-			for (auto& [path, asset] : result.files) CountTerms(result, asset, true);
-		}
 		for (auto& [parent, children] : result.folders) std::ranges::sort(children);
+		// If Vault stayed closed, release undisplayed tiles on the worker before joining.
+		if (discoveries)
+		{
+			decltype(discoveries->batches) unused;
+			std::lock_guard lock(discoveries->mutex);
+			unused.swap(discoveries->batches);
+		}
 		return update;
 	}
 
 	Index Scan(const fs::path& root, const Index& previous)
 	{
-		return BuildIndex(root, previous, true, {}, true).entries;
+		std::atomic<IndexProgress> progress;
+		return BuildIndex(root, previous, true, {}, true, progress).entries;
 	}
 
 	bool Index::CanInspect(const std::string& path) const
@@ -785,6 +913,22 @@ namespace AssetVault
 		queued.insert(paths.begin(), paths.end());
 	}
 
+	IndexProgress Catalog::Progress() const
+	{
+		if (!pending.valid()) return {};
+		return progress.load(std::memory_order_relaxed);
+	}
+
+	std::unique_ptr<Index> Catalog::TakeDiscoveries()
+	{
+		if (!discoveries) return {};
+		std::unique_lock lock(discoveries->mutex, std::try_to_lock);
+		if (!lock || discoveries->batches.empty()) return {};
+		auto batch = std::move(discoveries->batches.front());
+		discoveries->batches.pop_front();
+		return batch;
+	}
+
 	bool Catalog::Poll()
 	{
 		if (root.empty()) return false;
@@ -800,16 +944,20 @@ namespace AssetVault
 			catch (const std::exception& e)
 			{
 				error = e.what();
+				changed = true;
 			}
+			discoveries.reset();
 		}
 		if (!pending.valid() && Busy())
 		{
 			const bool full = std::exchange(rescan, false) || !index->initialized || !error.empty();
 			const bool metadata = std::exchange(metadataChanged, false);
-			pending = std::async(std::launch::async, [directory = root, previous = index, full, metadata,
-				paths = std::exchange(queued, {})]
+			progress.store({}, std::memory_order_relaxed);
+			discoveries = std::make_shared<Discoveries>();
+			pending = std::async(std::launch::async, [directory = root, previous = index, full, metadata, &progress = progress,
+				paths = std::exchange(queued, {}), discoveries = discoveries]
 			{
-				return BuildIndex(directory, *previous, full, paths, metadata);
+				return BuildIndex(directory, *previous, full, paths, metadata, progress, discoveries.get());
 			});
 		}
 		return changed;
@@ -1012,6 +1160,7 @@ namespace AssetVault
 			auto& record = data[path];
 			record["identity"] = id;
 			modify(path, record);
+			CheckClipTags(record);
 		}
 		GameFiles::Replace(file, data.dump());
 		metadataChanged = true;

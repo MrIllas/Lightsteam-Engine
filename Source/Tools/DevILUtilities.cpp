@@ -9,6 +9,7 @@ namespace
 {
 	struct Image
 	{
+		std::lock_guard<std::mutex> lock{DevILUtilities::imageMutex};
 		ILuint id = 0;
 		Image()
 		{

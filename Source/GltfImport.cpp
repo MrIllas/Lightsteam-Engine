@@ -20,6 +20,21 @@ namespace Animation
 			if (!valid) throw std::runtime_error("Invalid or unsupported glTF 2.0 data");
 		}
 
+		double FrameRate(const Json& item)
+		{
+			// glTF timestamps are seconds. Only use an explicit rate supplied by the exporter.
+			const auto extras = item.find("extras");
+			if (extras == item.end() || !extras->is_object()) return 0;
+			for (const auto* key : {"fps", "frameRate", "framesPerSecond"})
+			{
+				const auto value = extras->find(key);
+				if (value == extras->end() || !value->is_number()) continue;
+				const double rate = value->get<double>();
+				if (std::isfinite(rate) && rate > 0) return rate;
+			}
+			return 0;
+		}
+
 		template<class T>
 		T Number(std::string_view bytes, size_t offset)
 		{
@@ -48,10 +63,11 @@ namespace Animation
 			return result;
 		}
 
-		std::string ReadData(const fs::path& directory, const std::string& uri)
+		std::string ReadData(const fs::path& directory, const std::string& uri, const GltfReader& reader, int image = -1)
 		{
 			if (!uri.starts_with("data:"))
 			{
+				if (reader) return reader(UnescapeUri(uri), image);
 				auto file = fs::weakly_canonical(directory / Projects::FromUtf8(UnescapeUri(uri)));
 				auto relative = file.lexically_relative(fs::weakly_canonical(directory));
 				Require(!relative.empty() && *relative.begin() != "..");
@@ -113,6 +129,7 @@ namespace Animation
 
 		struct Document
 		{
+			GltfReader reader;
 			Json data;
 			std::vector<std::string> buffers;
 			mutable std::map<int, std::string> sparseBuffers;
@@ -235,7 +252,7 @@ namespace Animation
 				CheckExtensions();
 				for (auto& b : data.at("buffers"))
 				{
-					buffers.push_back(b.contains("uri") ? ReadData(directory, b.at("uri")) : std::move(bin));
+					buffers.push_back(b.contains("uri") ? ReadData(directory, b.at("uri"), reader) : std::move(bin));
 					Require(buffers.back().size() >= b.at("byteLength").get<size_t>());
 				}
 			}
@@ -317,18 +334,19 @@ namespace Animation
 				if (!texture.contains("source"))
 				{
 					// An extension supplies the image, such as WebP or KTX2. Import the rest of the model.
-					LOG(LOG_TYPE::ATTENTION, "%s uses an unsupported image format. Assign a texture in the material.", slot.c_str());
+					if (!reader) LOG(LOG_TYPE::ATTENTION, "%s uses an unsupported image format. Assign a texture in the material.", slot.c_str());
 					return;
 				}
 				auto& map = surface.maps[slot];
 				if (slot != "albedo") surface.pbr = true;
 				map.image = texture.at("source");
+				Require(map.image >= 0);
 				if (!model.images.contains(map.image))
 				{
 					const auto& image = data.at("images").at(map.image);
 					auto bytes = image.contains("bufferView") ? std::string(View(image.at("bufferView"))) :
-						ReadData(directory, image.at("uri"));
-					Require(bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
+						ReadData(directory, image.at("uri"), reader, map.image);
+					Require(reader || bytes.starts_with("\x89PNG\r\n\x1a\n") || bytes.starts_with("\xff\xd8\xff"));
 					model.images.emplace(map.image, std::move(bytes));
 				}
 				map.uv = info.value("texCoord", 0);
@@ -508,7 +526,7 @@ namespace Animation
 						{
 							ReadLayer(model, surface, name, value);
 						}
-						else LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
+						else if (!reader) LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
 					}
 				}
 				if (surface.unlit) surface.pbr = false;
@@ -649,7 +667,7 @@ namespace Animation
 						}
 					}
 					if (!attrs.contains("TANGENT") && attrs.contains(tangentUV1 ? "TEXCOORD_1" : "TEXCOORD_0"))
-						GenerateTangents(mesh, &skin, true, tangentUV1);
+						GenerateTangents(mesh, &skin, true, tangentUV1, !reader);
 				}
 			}
 
@@ -661,6 +679,9 @@ namespace Animation
 				for (int i = 2; rig.Find(name); ++i) name = base + "." + std::to_string(i);
 				auto& clip = rig.clips.emplace_back();
 				clip.name = name;
+				clip.framesPerSecond = FrameRate(animation);
+				if (!clip.framesPerSecond) clip.framesPerSecond = FrameRate(data.at("asset"));
+				if (!clip.framesPerSecond) clip.framesPerSecond = FrameRate(data);
 				std::map<int, size_t> tracks;
 				std::set<std::pair<int, std::string>> channels;
 				for (auto& channel : animation.at("channels"))
@@ -734,9 +755,10 @@ namespace Animation
 		};
 	}
 
-	Model ReadGltf(const std::string& path)
+	Model ReadGltf(const std::string& path, const GltfReader& reader)
 	{
 		Document document;
+		document.reader = reader;
 		document.Load(path);
 		Model model;
 		auto& nodes = document.data.at("nodes");

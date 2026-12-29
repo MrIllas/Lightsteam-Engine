@@ -1,5 +1,6 @@
 #include "ComponentMeshRenderer.h"
 #include "ComponentAnimator.h"
+#include "AnimationPose.h"
 #include "SkinningGPU.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include "ResourceMesh.h"
@@ -95,6 +96,40 @@ namespace
 		tangent.Normalize();
 		const float sign = vertex.normal.Cross(tangent).Dot(bitangent) < 0.f ? -1.f : 1.f;
 		vertex.tangent = float4(tangent, sign);
+	}
+}
+
+void Animation::PoseVertices(std::vector<Vertex>& vertices, const Skin& skin, const std::vector<float4x4>& world, const Clip* clip, float time)
+{
+	if (clip)
+	{
+		for (const auto& [name, deltas] : skin.shapes)
+		{
+			auto curve = clip->shapes.find(name);
+			if (curve == clip->shapes.end()) continue;
+			float weight = SampleCurve(curve->second, time);
+			for (const auto& delta : deltas)
+			{
+				auto& vertex = vertices.at(delta.vertex);
+				vertex.position += delta.position * weight;
+				vertex.normal += delta.normal * weight;
+				vertex.tangent += float4(delta.tangent * weight, 0.f);
+			}
+		}
+	}
+	std::vector<PaletteEntry> palette;
+	palette.reserve(skin.joints.size() + 1);
+	for (const auto& joint : skin.joints) palette.push_back(MakeEntry(world.at(joint.bone) * joint.inverseBind, false));
+	palette.push_back(MakeEntry(world.at(skin.node), false));
+	const Influence rigid;
+	for (size_t i = 0; i < vertices.size(); ++i)
+	{
+		const auto& influence = skin.influences.empty() ? rigid : skin.influences.at(i);
+		for (size_t j = 0; j < 8 && influence.weights[j] > 0; ++j)
+		{
+			if (influence.joints[j] >= skin.joints.size()) throw std::runtime_error("Invalid skin joint.");
+		}
+		Deform(vertices[i], influence, palette, false);
 	}
 }
 

@@ -134,18 +134,8 @@ bool FontPreview::Tile(const std::filesystem::path& file, ImVec2 position, float
 	return true;
 }
 
-void FontPreview::Details(const std::filesystem::path& file)
+void FontPreview::Controls()
 {
-	std::error_code error;
-	auto stamp = std::filesystem::last_write_time(file, error);
-	if (error) return;
-	bool changed = current != file || modified != stamp;
-	if (changed)
-	{
-		current = file;
-		modified = stamp;
-		info = Describe(file);
-	}
 	ImGui::PushID("FontPreview");
 	ImGui::SetNextItemWidth(-1);
 	bool typed = ImGui::InputTextWithHint("##sample", "Sample text", &sample);
@@ -158,6 +148,23 @@ void FontPreview::Details(const std::filesystem::path& file)
 		pixels = 48;
 		resized = true;
 	}
+	if (typed || resized) sampleChanged = true;
+	ImGui::PopID();
+}
+
+const FontInformation* FontPreview::Specimen(const std::filesystem::path& file, float height)
+{
+	std::error_code error;
+	auto stamp = std::filesystem::last_write_time(file, error);
+	if (error) return nullptr;
+	const bool changed = current != file || modified != stamp;
+	if (changed)
+	{
+		current = file;
+		modified = stamp;
+		info = Describe(file);
+	}
+	ImGui::PushID("FontPreview");
 	const int available = std::max(32, int(ImGui::GetContentRegionAvail().x) - 16);
 	const bool reflow = changed || width != available;
 	width = available;
@@ -168,7 +175,8 @@ void FontPreview::Details(const std::filesystem::path& file)
 		try { image = Render(file, text, size, wrap, false); }
 		catch (const std::exception&) {}
 	};
-	if (typed || resized || reflow) update(specimen, sample, pixels, sample == "Lightsteam" && pixels <= 48 ? 0 : width);
+	if (sampleChanged || reflow) update(specimen, sample, pixels, sample == "Lightsteam" && pixels <= 48 ? 0 : width);
+	sampleChanged = false;
 	if (reflow) update(alphabet, "ABCDEFGHIJKLMNOPQRSTUVWXYZ\nabcdefghijklmnopqrstuvwxyz\n0123456789\n.,:;!?+-*/()[]{}<>#%&@'\"", 20, 0);
 	auto extent = [&](const Image& image)
 	{
@@ -178,17 +186,37 @@ void FontPreview::Details(const std::filesystem::path& file)
 	auto draw = [&](const Image& image)
 	{
 		if (!image.handle) return;
+		if (height > 0)
+		{
+			const float space = ImGui::GetContentRegionAvail().x - extent(image).x;
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, space * .5f));
+		}
 		ImGui::ImageWithBg(Graphics::UiTexture(image.handle), extent(image),
 			{0, 0}, {1, 1}, {}, ImGui::GetStyleColorVec4(ImGuiCol_Text));
 	};
-	float height = extent(specimen).y + extent(alphabet).y + 16;
-	if (ImGui::BeginChild("##specimen", {0, std::clamp(height, 92.f, 310.f)}))
+	const float content = extent(specimen).y + extent(alphabet).y;
+	const float box = height > 0 ? height : std::clamp(content + 16, 92.f, 310.f);
+	const auto flags = height > 0 ? ImGuiWindowFlags_NoScrollbar : ImGuiWindowFlags_None;
+	if (ImGui::BeginChild("##specimen", {0, box}, ImGuiChildFlags_None, flags))
 	{
-		if (!specimen.handle && !sample.empty()) ImGui::TextDisabled("Sample unavailable");
+		if (height > 0 && content > 0)
+		{
+			const float space = box - content - ImGui::GetStyle().ItemSpacing.y;
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + std::max(0.f, space * .5f));
+		}
 		draw(specimen);
 		draw(alphabet);
 	}
 	ImGui::EndChild();
+	if (!specimen.handle && !sample.empty()) ImGui::TextDisabled("Sample unavailable");
+	ImGui::PopID();
+	return &info;
+}
+
+void FontPreview::Details(const std::filesystem::path& file)
+{
+	Controls();
+	if (!Specimen(file)) return;
 	auto field = [](const char* name, const std::string& value)
 	{
 		if (!value.empty()) ImGui::TextWrapped("%s: %s", name, value.c_str());
@@ -200,7 +228,6 @@ void FontPreview::Details(const std::filesystem::path& file)
 	else field("Copyright", info.copyright);
 	field("License", info.license);
 	field("URL", info.url);
-	ImGui::PopID();
 }
 
 void FontPreview::ClearDetails()

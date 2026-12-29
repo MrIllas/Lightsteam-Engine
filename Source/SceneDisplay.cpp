@@ -104,6 +104,7 @@ void SceneDisplay::DrawGrid(const Camera& camera)
 	Graphics::DrawOptions options;
 	options.state = {Graphics::BlendMode::Alpha, Graphics::CullMode::Off, false};
 	options.depthTest = !grid.drawOnTop;
+	options.surfaceOverlay = options.depthTest;
 	Graphics::Draw(quad, pass.program, options, pass.binding);
 }
 

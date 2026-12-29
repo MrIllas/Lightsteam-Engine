@@ -156,6 +156,10 @@ namespace
 		}
 		ImGui::SameLine();
 		bool changed = ImGui::Checkbox("Loop", &wave.loop);
+		const float volumeLabel = ImGui::CalcTextSize("Preview volume").x + ImGui::GetStyle().ItemInnerSpacing.x;
+		const float available = ImGui::GetContentRegionAvail().x;
+		if (ImGui::CalcItemWidth() + volumeLabel > available)
+			ImGui::SetNextItemWidth(std::max(ImGui::GetFrameHeight(), available - volumeLabel));
 		changed |= ImGui::SliderFloat("Preview volume", &wave.volume, 0, 1);
 		if (current && changed && audio.preview)
 			audio.Command(nullptr, "preview", {{"volume", wave.volume}, {"loop", wave.loop}});
@@ -210,12 +214,17 @@ void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool
 		ImGui::TextDisabled("Invalid or empty audio file");
 		return;
 	}
-	if (vault) clip.settings["seconds"] = info.seconds;
+	if (vault)
+	{
+		clip.settings["seconds"] = info.seconds;
+		clip.settings["rate"] = info.rate;
+		clip.settings["channels"] = info.channels;
+	}
 	Transport(audio, clip, wave);
+	if (vault) return;
 	auto bytes = std::filesystem::file_size(path);
 	ImGui::Text("%s   %d Hz   %d channels", path.extension().string().c_str(), info.rate, info.channels);
 	ImGui::Text("File %.2f MB   Decoded %.2f MB", bytes / 1048576., info.seconds * info.channels * info.rate * 4 / 1048576.);
-	if (vault) return;
 	auto& data = clip.settings;
 	auto original = data;
 	ImGui::BeginDisabled(!writable);

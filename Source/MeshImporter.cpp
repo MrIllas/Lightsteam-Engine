@@ -332,6 +332,11 @@ namespace
 	}
 }
 
+void MeshImporter::SetSurface(Material& material, const Animation::Surface& surface)
+{
+	ApplySurface(material, surface, surface.pbr);
+}
+
 size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 {
 	auto* files = FileSystemProperties::Instance();
@@ -440,7 +445,7 @@ void MeshImporter::ImportModel(ResourceModel* resource)
 	if (animated)
 	{
 		Animation::Model model;
-		model.rig = Animation::ImportRig(*scene);
+		model.rig = Animation::ImportRig(*scene, resource->GetAssetsFile());
 		auto materials = GetMaterials(scene->mMaterials, scene->mNumMaterials, resource, scene);
 		for (unsigned i = 0; i < scene->mNumMeshes; ++i)
 		{
@@ -649,6 +654,14 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 		if (candidates.size() > 1) throw std::runtime_error("Ambiguous material mapping for " + filename);
 		return candidates.empty() ? nullptr : candidates.front();
 	};
+	auto lookupTexture = [&](const std::string& filename) -> ProjectItem*
+	{
+		if (auto* item = lookup(filename)) return item;
+		// Vault imports preserve the original name when converting PSD or JPEG maps to PNG.
+		const auto ext = fs::path(filename).extension().string();
+		if (ext.empty() || ModuleResources::GetResourceType(ext.substr(1)) != RESOURCE_TYPE::UNKNOWN) return nullptr;
+		return lookup(filename + ".png");
+	};
 	std::vector<ProjectItem*> textures(slots.size());
 	std::map<std::string, ProjectItem*> destinations;
 	if (model && FileSystemProperties::Instance()->IsAssetPath(model->GetAssetsFile()))
@@ -680,7 +693,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 				}
 				auto filename = std::filesystem::path(path.C_Str()).filename().string();
 				if (filename.empty()) return false;
-				auto* item = lookup(filename);
+				auto* item = lookupTexture(filename);
 				if (!item)
 				{
 					LOG(LOG_TYPE::ATTENTION, "Cannot resolve %s texture '%s' in project assets.", slot.c_str(), filename.c_str());
@@ -727,7 +740,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 						if (image) return EmbeddedImage(*image);
 					}
 					const auto filename = fs::path(path.C_Str()).filename().string();
-					if (auto* item = lookup(filename)) return GameFiles::Read(item->path);
+					if (auto* item = lookupTexture(filename)) return GameFiles::Read(item->path);
 					LOG(LOG_TYPE::ATTENTION, "Cannot resolve material map '%s' in project assets.", filename.c_str());
 					return {};
 				};
@@ -762,7 +775,7 @@ std::vector<std::string> MeshImporter::GetMaterials(aiMaterial* const* materials
 		if (!materials[i] || materials[i]->GetTexture(aiTextureType_DIFFUSE, 0, &path) != AI_SUCCESS) continue;
 		auto filename = std::filesystem::path(path.C_Str()).filename().string();
 		if (filename.empty()) continue;
-		auto* texture = lookup(filename);
+		auto* texture = lookupTexture(filename);
 		auto material = ProjectManager::GetFilename(filename) + ".material";
 		if (auto* existing = lookup(material))
 		{
@@ -829,7 +842,7 @@ void MeshImporter::IterateForFolders(ProjectFolder* fol, std::vector<ProjectFold
 	}
 }
 
-Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin, const aiScene* scene)
+Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin, const aiScene* scene, bool logWarnings)
 {
 	Meshe newMesh = Meshe();
 
@@ -902,7 +915,7 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin, const aiSc
 			const auto* material = scene->mMaterials[mesh->mMaterialIndex];
 			if (material) material->GetTexture(aiTextureType_NORMALS, 0, &path, nullptr, &channel);
 		}
-		if (hasTex || channel == 1) Animation::GenerateTangents(newMesh, skin, false, channel == 1);
+		if (hasTex || channel == 1) Animation::GenerateTangents(newMesh, skin, false, channel == 1, logWarnings);
 	}
 
 	return newMesh;

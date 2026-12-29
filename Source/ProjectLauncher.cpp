@@ -1,6 +1,7 @@
 #include "ProjectLauncher.h"
 
 #include "Graphics.h"
+#include "ShaderManager.h"
 #include "GameConfig.h"
 #include "NativeWindow/WindowPlacement.h"
 #include "ProjectCatalog.h"
@@ -118,6 +119,9 @@ namespace
 
 		~Launcher()
 		{
+			// Vault previews lazily load built-ins on the launcher's Vulkan device.
+			// The editor creates its own device after this launcher has closed.
+			ShaderManager::Shutdown();
 			Graphics::Shutdown();
 			if (ImGui::GetCurrentContext())
 			{

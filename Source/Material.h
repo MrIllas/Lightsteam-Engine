@@ -87,7 +87,8 @@ public:
 
 	// Uploads the values once per frame, or again after a change.
 	const MaterialDraw& Prepare();
-	MaterialDraw PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history = nullptr);
+	MaterialDraw PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history = nullptr,
+		const std::map<std::string, Graphics::TextureBinding>* transient = nullptr);
 	MaterialDraw PrepareEffect(Graphics::Handle source, Graphics::Handle depth);
 	void ValidateValue(const std::string& name, const ShaderValue& value) const;
 

@@ -3,6 +3,7 @@
 #include "Animation.h"
 #include "MeshRenderer.h"
 #include "TextureSampling.h"
+#include <functional>
 #include <optional>
 struct aiScene;
 class ResourceModel;
@@ -65,8 +66,10 @@ namespace Animation
 		std::map<int, Surface> materials;
 	};
 
-	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1);
-	Rig ImportRig(const aiScene& scene);
+	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1, bool logWarnings = true);
+	Rig ImportRig(const aiScene& scene, const std::string& sourcePath = {});
 	void ReimportClips(ResourceModel& model);
-	Model ReadGltf(const std::string& path);
+	// A custom reader can defer external images. Buffer requests have image index -1.
+	using GltfReader = std::function<std::string(const std::string& uri, int image)>;
+	Model ReadGltf(const std::string& path, const GltfReader& reader = {});
 }
