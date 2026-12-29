@@ -849,6 +849,7 @@ namespace
 			if (patch.contains("skybox")) patch["skybox"] = AssetReference(patch.at("skybox"), {RESOURCE_TYPE::SKYBOX});
 			if (patch.contains("profileAsset")) patch["profileAsset"] = AssetReference(patch.at("profileAsset"), {RESOURCE_TYPE::RENDER_PROFILE});
 			if (patch.contains("targetTexture")) patch["targetTexture"] = AssetReference(patch.at("targetTexture"), {RESOURCE_TYPE::RENDER_TEXTURE});
+			if (patch.contains("gradingLut")) patch["gradingLut"] = AssetReference(patch.at("gradingLut"), {RESOURCE_TYPE::TEXTURE});
 			if (patch.contains("postMaterial")) patch["postMaterial"] = AssetReference(patch.at("postMaterial"), {RESOURCE_TYPE::MATERIAL});
 			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
 			if (!patch.empty()) c->ApplySettings(patch);
@@ -1868,7 +1869,7 @@ struct EmberEditor
 		auto cameraProperties = [&]()
 		{
 			auto properties = a.value("properties", Json::object());
-			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe"})
+			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe", "gradingLut"})
 				if (properties.contains(key)) properties[key] = AssetReference(properties.at(key), {RESOURCE_TYPE::TEXTURE});
 			if (properties.contains("generator"))
 			{

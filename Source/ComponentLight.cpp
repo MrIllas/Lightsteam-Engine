@@ -10,7 +10,33 @@
 
 namespace
 {
-	constexpr const char* typeNames[] = {"Directional", "Point", "Spot"};
+	constexpr const char* typeNames[] = {"Directional", "Point", "Spot", "Area"};
+
+	// Relative blackbody radiance at representative red, green and blue wavelengths.
+	// Preserve luminance and make 6500 K neutral in the engine's linear working space.
+	float3 Temperature(float kelvin)
+	{
+		if (kelvin == 0) return float3::one;
+		auto radiance = [kelvin](float nanometers)
+		{
+			const float c = 1.438777e7f / nanometers;
+			return std::expm1(c / 6500) / std::expm1(c / kelvin);
+		};
+		const float3 rgb(radiance(610), radiance(550), radiance(460));
+		return rgb / rgb.Dot(float3(.2126f, .7152f, .0722f));
+	}
+
+	float PeakIntensity(const LightSettings& light)
+	{
+		if (!light.physicalUnits || light.type == LightType::Directional) return light.intensity;
+		constexpr float pi = 3.14159265f;
+		// Integrate the angular emission profile to convert flux into axial candela.
+		if (light.type == LightType::Area) return light.intensity / pi;
+		if (light.type == LightType::Point) return light.intensity / (4 * pi);
+		const float outer = cosf(math::DegToRad(light.spotAngle) * .5f);
+		const float inner = cosf(math::DegToRad(light.innerSpotAngle) * .5f);
+		return light.intensity / (2 * pi * (1 - inner + (inner - outer) / 3));
+	}
 
 	float ReadNumber(const std::string& name, const nlohmann::ordered_json& value, float minimum, float maximum)
 	{
@@ -34,7 +60,7 @@ namespace
 	LightType ReadType(const nlohmann::ordered_json& value)
 	{
 		auto it = value.is_string() ? std::ranges::find(typeNames, value.get<std::string>()) : std::end(typeNames);
-		if (it == std::end(typeNames)) throw std::runtime_error("Light type must be Directional, Point or Spot.");
+		if (it == std::end(typeNames)) throw std::runtime_error("Light type must be Directional, Point, Spot or Area.");
 		return LightType(it - typeNames);
 	}
 }
@@ -47,6 +73,7 @@ const char* LightSettings::TypeName(LightType type)
 nlohmann::ordered_json LightSettings::Save() const
 {
 	return {{"type", TypeName(type)}, {"color", {color.x, color.y, color.z}}, {"intensity", intensity},
+		{"physicalUnits", physicalUnits}, {"kelvin", kelvin}, {"width", width}, {"height", height},
 		{"range", range}, {"spotAngle", spotAngle}, {"innerSpotAngle", innerSpotAngle},
 		{"shadows", shadows}, {"shadowBias", shadow.bias}, {"shadowStrength", shadow.strength},
 		{"shadowNormalBias", shadow.normalBias}, {"shadowDistance", shadow.distance},
@@ -58,6 +85,10 @@ void LightSettings::Set(const std::string& name, const nlohmann::ordered_json& v
 	if (name == "type") type = ReadType(value);
 	else if (name == "color") color = ReadColor(value);
 	else if (name == "intensity") intensity = ReadNumber(name, value, 0, 1e6f);
+	else if (name == "physicalUnits") physicalUnits = value.get<bool>();
+	else if (name == "kelvin") kelvin = value == 0 ? 0 : ReadNumber(name, value, 1000, 40000);
+	else if (name == "width") width = ReadNumber(name, value, .001f, 10000);
+	else if (name == "height") height = ReadNumber(name, value, .001f, 10000);
 	else if (name == "shadows") shadows = value.get<bool>();
 	else if (name == "shadowBias") shadow.bias = ReadNumber(name, value, 0, .1f);
 	else if (name == "shadowStrength") shadow.strength = ReadNumber(name, value, 0, 1);
@@ -110,7 +141,8 @@ bool ComponentLight::Describe(Graphics::LightData& light, const float4x4* pose) 
 	if (!position.IsFinite() || !direction.IsFinite() || direction.LengthSq() <= 0) return false;
 	direction.Normalize();
 
-	const float4 color = ShaderValues::ToLinear(settings.color) * settings.intensity;
+	const auto tint = ShaderValues::ToLinear(settings.color).xyz().Mul(Temperature(settings.kelvin));
+	const float3 color = tint * PeakIntensity(settings);
 	light = {{position.x, position.y, position.z, settings.type == LightType::Directional ? 0.f : 1.f},
 		{direction.x, direction.y, direction.z, 0}, {color.x, color.y, color.z, settings.range}, {0, 1, 0, 0}};
 	if (settings.type == LightType::Spot)
@@ -119,6 +151,17 @@ bool ComponentLight::Describe(Graphics::LightData& light, const float4x4* pose) 
 		const float inner = cosf(math::DegToRad(settings.innerSpotAngle) * 0.5f);
 		light.spot[0] = 1 / std::max(inner - outer, 0.0001f);
 		light.spot[1] = -outer * light.spot[0];
+	}
+	else if (settings.type == LightType::Area)
+	{
+		// Encode roll in the nonzero position flag, keeping the Forward+ record at 64 bytes.
+		const float3 axis = fabsf(direction.y) < .99f ? float3::unitY : float3::unitX;
+		const float3 u = axis.Cross(direction).Normalized();
+		const float3 right = world.TransformDir(float3::unitX);
+		light.position[3] = 4 + atan2f(right.Dot(direction.Cross(u)), right.Dot(u));
+		light.spot[0] = settings.width;
+		light.spot[1] = settings.height;
+		light.spot[2] = float(LightType::Area);
 	}
 	return true;
 }

@@ -120,7 +120,16 @@
     <ClCompile Include="PipelineCache.cpp" />
     <ClInclude Include="PipelineCache.h" />
     <ClCompile Include="ShadowAtlas.cpp" />
+    <ClCompile Include="DynamicIrradiance.cpp" />
+    <ClCompile Include="RayLighting.cpp" />
+    <ClCompile Include="LiveReflections.cpp" />
     <ClInclude Include="ShadowAtlas.h" />
+    <ClInclude Include="DynamicIrradiance.h" />
+    <ClInclude Include="RayLighting.h" />
+    <ClInclude Include="LiveReflections.h" />
+    <ClInclude Include="ShaderAtmosphere.h" />
+    <ClInclude Include="ShaderVisibility.h" />
+    <ClInclude Include="ShaderLayers.h" />
     <ClInclude Include="PostSettings.h" />
     <ClInclude Include="GraphicsLimits.h" />
     <ClInclude Include="GraphicsDepth.h" />
@@ -135,6 +144,8 @@
     <ClCompile Include="PolyxGrid.cpp" />
     <ClCompile Include="TexelSplatting.cpp" />
     <ClInclude Include="LightClusters.h" />
+    <ClInclude Include="RayLightingSpirv.h" />
+    <ClInclude Include="GraphicsRays.inl" />
     <ClInclude Include="LightClustersSpirv.h" />
     <ClInclude Include="ShaderLighting.h" />
     <ClInclude Include="ShaderSurfaces.h" />
@@ -146,6 +157,7 @@
     <ClInclude Include="TexelSplatting.h" />
     <ClInclude Include="TexelSplattingShader.h" />
     <ClInclude Include="ShaderProblem.h" />
+    <None Include="RayLighting.hlsl" />
     <None Include="LightClusters.hlsl" />
     <None Include="AutoExposure.hlsl" />
     <ClInclude Include="AutoExposureSpirv.h" />
@@ -334,6 +346,7 @@
     <ClInclude Include="ProjectManager.h" />
     <ClInclude Include="LSUUID.h" />
     <ClInclude Include="Material.h" />
+    <ClInclude Include="PassMaterials.h" />
     <ClInclude Include="TextureLease.h" />
     <ClInclude Include="TextureSampling.h" />
     <ClInclude Include="ShaderValue.h" />

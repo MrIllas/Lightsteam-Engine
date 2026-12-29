@@ -3,6 +3,7 @@
 #include "Animation.h"
 #include "MeshRenderer.h"
 #include "TextureSampling.h"
+#include <optional>
 struct aiScene;
 class ResourceModel;
 
@@ -27,6 +28,17 @@ namespace Animation
 		TextureSampling sampling{.anisotropic = true};
 	};
 
+	struct SurfaceLayers
+	{
+		float coat = 0, coatRoughness = 0, coatNormalScale = 1;
+		float anisotropy = 0, anisotropyRotation = 0;
+		float sheenRoughness = 0;
+		float3 sheenColor = float3::zero;
+		float transmission = 0, ior = 1.5f;
+		float thickness = 0, attenuationDistance = 0;
+		float3 attenuationColor = float3(1, 1, 1);
+	};
+
 	struct Surface
 	{
 		std::string name;
@@ -42,6 +54,7 @@ namespace Animation
 		float4 color = float4(1, 1, 1, 1);
 		float4 emission = float4(0, 0, 0, 1);
 		std::map<std::string, SurfaceMap> maps;
+		std::optional<SurfaceLayers> layers;
 	};
 
 	struct Model

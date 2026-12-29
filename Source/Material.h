@@ -35,6 +35,15 @@ struct MaterialDraw
 	Graphics::MaterialBinding binding;
 };
 
+// Exact inputs reflected by the motion pass. This excludes uniforms stripped
+// from that shader and catches animated deformation, cutout and texture changes.
+struct MotionInputs
+{
+	std::vector<uint8_t> values;
+	std::vector<Graphics::Handle> textures;
+	bool same = false;
+};
+
 // A shader and the values for its properties. Copies share nothing but loaded textures.
 class Material
 {
@@ -67,7 +76,7 @@ public:
 
 	// Uploads the values once per frame, or again after a change.
 	const MaterialDraw& Prepare();
-	MaterialDraw PreparePass(ShaderPass pass, const MaterialProperties& properties);
+	MaterialDraw PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history = nullptr);
 	MaterialDraw PrepareEffect(Graphics::Handle source, Graphics::Handle depth);
 	void ValidateValue(const std::string& name, const ShaderValue& value) const;
 

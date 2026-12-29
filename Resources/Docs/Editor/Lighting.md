@@ -41,6 +41,55 @@ orthographic projection. For a separate portrait or camera feed, enable
 sky and fog. Use **Diagnostics** to find active light counts and camera overrides.
 Use [RenderSettings](../API/RenderSettings.md) for temporary changes during Play.
 
+## Outdoor sky and indirect light
+
+In a Standard 3D view, choose **Built-in daylight** and enable **Atmospheric scattering**.
+Assign a directional light as the sun and rotate it to change the sky and direct light
+together. Increase **Turbidity** for a hazier horizon. A custom Skybox supplies its
+own sky. **Cloud layer** works with either source.
+
+Enable **Volumetric fog** for depth through the air or **Light shafts** for visible
+sunlight between shadow casters. Each works independently. Try a short
+**Scattering distance** before increasing **Ray steps**. Both effects share these steps.
+
+For moving lights or emissive objects, enable **Dynamic diffuse GI**. Place **Grid center**
+inside the play area and adjust **Probe spacing**. The grid spans four spacings across,
+three high and four deep. Six axial visibility tests reduce bleeding across walls.
+At five **Probes per frame**, the base grid takes 20 frames to refresh. Choose
+**Refine near occluders** or add up to two detail volumes to concentrate probes
+at doors and thin walls. Each volume adds a 3 × 3 × 3 grid to the update budget.
+Check CPU time in **Diagnostics**. Keep the [bake](../Assets/BakedLighting.md) for
+areas outside the grid. The CPU samples material textures at reduced resolution and
+cannot follow custom vertex motion or emission computed only in the shader.
+
+For a thick cloud layer, enable **Volumetric clouds** under **Cloud layer**.
+Adjust **Cloud base** and **Layer thickness** to keep the camera below or within
+the clouds. **Cloud shadows** darken sunlit surfaces. **Aerial perspective**
+adds distance haze to the built-in atmosphere. **Add local fog** places a fog
+box in the scene. The view supports four boxes.
+
+## Hardware ray tracing
+
+Open **Lighting** on the scene's `.lighting` asset. Start with **Half resolution**
+and one sample per pixel. Toggle one effect at a time and check **Diagnostics**
+in the same view. The ray query timer measures GPU work in the ray pass.
+The full frame also pays for depth, surface shading and any active shadow maps.
+
+- Enable **Ray-traced shadows** for up to four shadow-casting lights. Enable **Shadows**
+  on each light. Increase the sun diameter or area light dimensions to soften
+  edges. Other shadowed lights continue to use the atlas.
+- **Ray-traced reflections** can see objects outside the camera image. Start
+  with a smooth metal. Rough surfaces and misses retain environment lighting.
+- **Ray-traced diffuse bounce** samples indirect light from nearby surfaces.
+  It can run with or without the dynamic probe grid.
+
+The ray geometry includes opaque and cutout meshes. Secondary hits use a compact
+material approximation. Verify fine leaf cutouts, custom vertex deformation and
+procedural emission in motion. Transparent objects do not enter the ray geometry.
+The three switches default to off. Devices without Vulkan ray queries keep the
+scene's raster lighting. See [RenderSettings](../API/RenderSettings.md#hardware-ray-tracing)
+for runtime controls.
+
 ## Local reflections
 
 Add **Lighting > Reflection Probe** to an object with a Transform. Move it to the
@@ -48,6 +97,13 @@ capture point. Set the world-aligned **Box half size** in metres. Assign a filte
 panorama or click **Capture reflection**. Capture renders six views without recursive
 reflections and imports a new HDR panorama beside the Lighting file. Save the scene.
 Recapture after changing nearby scenery.
+
+For moving scenery, select **Realtime** on the probe. The renderer shares one face
+update per frame across cameras. It uses the previous complete capture or a baked
+fallback while the new six faces fill. For water or a mirror, choose **Planar (local Y)**,
+align local Y with the reflecting surface normal and place the origin on that surface.
+Set the tolerance to cover small displacements such as ripples. One plane is rendered
+per Standard view. Priority wins, then distance. See [live reflection probes](../API/Skybox.md#live-reflection-probes).
 
 Use **Reflections** to find the probes in a scene. The renderer selects up to two
 boxes per receiver using its bounds center and probe priority. A fragment outside the

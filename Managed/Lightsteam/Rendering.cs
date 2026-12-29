@@ -6,7 +6,7 @@ namespace Lightsteam;
 
 public enum BlendMode { Opaque, Alpha, Premultiplied, Additive, AlphaAdditive, Multiply }
 public enum CullMode { Off, Front, Back }
-public enum LightType { Directional, Point, Spot }
+public enum LightType { Directional, Point, Spot, Area }
 public enum ShaderPropertyType { Float, Range, Int, Toggle, Color, Vector, Texture }
 
 [Usage("One entry in the Properties block of a shader. Minimum and Maximum apply to Range.")]
@@ -292,7 +292,13 @@ public sealed class Light : Component
 		get { var v = gameObject.Read<float[]>("light", "color"); return new(v[0], v[1], v[2]); }
 		set => gameObject.Write("light", new[] { value.R, value.G, value.B }, "color");
 	}
-	[Usage("Brightness. Point and spot lights reach this value at a distance of 1 and fall off with the square of the distance.")]
+	[Usage("Use lux for directional lights and lumens for local lights. One world unit is a metre.")]
+	public bool PhysicalUnits { get => gameObject.Read<bool>("light", "physicalUnits"); set => gameObject.Write("light", value, "physicalUnits"); }
+	[Usage("Color temperature in kelvin, 1000 to 40000. Zero disables the tint.")]
+	public float Kelvin { get => gameObject.Read<float>("light", "kelvin"); set => gameObject.Write("light", value, "kelvin"); }
+	public float Width { get => gameObject.Read<float>("light", "width"); set => gameObject.Write("light", value, "width"); }
+	public float Height { get => gameObject.Read<float>("light", "height"); set => gameObject.Write("light", value, "height"); }
+	[Usage("Brightness or physical intensity when PhysicalUnits is enabled.")]
 	public float Intensity { get => gameObject.Read<float>("light", "intensity"); set => gameObject.Write("light", value, "intensity"); }
 	[Usage("The distance where a point or spot light ends.")]
 	public float Range { get => gameObject.Read<float>("light", "range"); set => gameObject.Write("light", value, "range"); }
@@ -314,6 +320,14 @@ public static class RenderSettings
 	static void WriteColor(string key, Color value) => Environment(key, new JsonArray(value.R, value.G, value.B));
 
 	public static bool HasLighting => (bool)Environment("linked");
+	public static bool RayQueriesSupported => (bool)Environment("rayQueriesSupported");
+	public static bool RayShadows { get => (bool)Environment("rayShadows"); set => Environment("rayShadows", value); }
+	public static bool RayReflections { get => (bool)Environment("rayReflections"); set => Environment("rayReflections", value); }
+	public static bool RayGI { get => (bool)Environment("rayGI"); set => Environment("rayGI", value); }
+	public static bool RayHalfResolution { get => (bool)Environment("rayHalfResolution"); set => Environment("rayHalfResolution", value); }
+	public static int RaySamples { get => (int)Environment("raySamples"); set => Environment("raySamples", value); }
+	public static float RayDistance { get => (float)Environment("rayDistance"); set => Environment("rayDistance", value); }
+	public static float RaySunAngle { get => (float)Environment("raySunAngle"); set => Environment("raySunAngle", value); }
 	public static Skybox Skybox
 	{
 		get => (string)Environment("skybox") is { Length: > 0 } id ? Lightsteam.Skybox.Find(id) : null;
@@ -330,6 +344,32 @@ public static class RenderSettings
 	public static float FogDensity { get => (float)Environment("fogDensity"); set => Environment("fogDensity", value); }
 	public static float FogHeight { get => (float)Environment("fogHeight"); set => Environment("fogHeight", value); }
 	public static float FogFalloff { get => (float)Environment("fogFalloff"); set => Environment("fogFalloff", value); }
+	public static bool Atmosphere { get => (bool)Environment("atmosphere"); set => Environment("atmosphere", value); }
+	public static float Turbidity { get => (float)Environment("turbidity"); set => Environment("turbidity", value); }
+	public static bool Clouds { get => (bool)Environment("clouds"); set => Environment("clouds", value); }
+	public static float CloudCoverage { get => (float)Environment("cloudCoverage"); set => Environment("cloudCoverage", value); }
+	public static float CloudSpeed { get => (float)Environment("cloudSpeed"); set => Environment("cloudSpeed", value); }
+	public static bool VolumetricClouds { get => (bool)Environment("volumetricClouds"); set => Environment("volumetricClouds", value); }
+	public static float CloudHeight { get => (float)Environment("cloudHeight"); set => Environment("cloudHeight", value); }
+	public static float CloudDepth { get => (float)Environment("cloudDepth"); set => Environment("cloudDepth", value); }
+	public static float CloudShadows { get => (float)Environment("cloudShadows"); set => Environment("cloudShadows", value); }
+	public static float AerialPerspective { get => (float)Environment("aerialPerspective"); set => Environment("aerialPerspective", value); }
+	public static bool GIAdaptive { get => (bool)Environment("giAdaptive"); set => Environment("giAdaptive", value); }
+	public static bool VolumetricFog { get => (bool)Environment("volumetricFog"); set => Environment("volumetricFog", value); }
+	public static float VolumeDensity { get => (float)Environment("volumeDensity"); set => Environment("volumeDensity", value); }
+	public static float VolumeDistance { get => (float)Environment("volumeDistance"); set => Environment("volumeDistance", value); }
+	public static int VolumeSteps { get => (int)Environment("volumeSteps"); set => Environment("volumeSteps", value); }
+	public static bool LightShafts { get => (bool)Environment("lightShafts"); set => Environment("lightShafts", value); }
+	public static float ShaftStrength { get => (float)Environment("shaftStrength"); set => Environment("shaftStrength", value); }
+	public static bool DynamicGI { get => (bool)Environment("dynamicGI"); set => Environment("dynamicGI", value); }
+	public static float GISpacing { get => (float)Environment("giSpacing"); set => Environment("giSpacing", value); }
+	public static float GIStrength { get => (float)Environment("giStrength"); set => Environment("giStrength", value); }
+	public static int GIBudget { get => (int)Environment("giBudget"); set => Environment("giBudget", value); }
+	public static Vector3 GICenter
+	{
+		get { var v = Environment("giCenter"); return new((float)v[0], (float)v[1], (float)v[2]); }
+		set => Environment("giCenter", new JsonArray(value.X, value.Y, value.Z));
+	}
 
 	[Usage("Scene ambient color. Lit uses it directly. PBR uses it when the sky provides no diffuse lighting.")]
 	public static Color AmbientLight

@@ -57,6 +57,8 @@ namespace
 		Json result = {{"version", 1}, {"effects", Json::array()}};
 		for (auto key : {"profile", "bloom", "bloomThreshold", "saturation", "contrast", "vignette", "outline",
 			"crease", "outlineWidth", "inkColor", "colorLevels", "palette", "dither",
+			"lift", "gamma", "gain", "gradingLut", "lutStrength", "localExposure", "gradingVolumes",
+			"depthOfField", "focusDistance", "motionBlur", "grain", "lensDistortion", "chromaticAberration",
 			"temperature", "tint", "fogDensity", "fogHeight", "fogFalloff", "fogColor"})
 			result[key] = defaults.at(key);
 		if (!values.is_object()) throw std::runtime_error("Expected a rendering profile");

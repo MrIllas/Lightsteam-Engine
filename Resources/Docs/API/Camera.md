@@ -65,13 +65,52 @@ for this camera. Changing quality preserves the camera profile and materials.
 | `RenderScale` | Internal width and height from 0.5 to 1 times output size. The screen UI keeps its original resolution. |
 | `ShadowLimit`, `ShadowRange` | Cap each light's resolution at 128, 256, 512 or 1024 and its distance in metres. Zero keeps each light's setting. |
 | `Fxaa`, `Samples` | Select FXAA or request 1, 2 or 4 samples. Read `EffectiveFxaa` and `EffectiveSamples` after rendering to check the result. |
-| `AmbientOcclusion` | Screen-space occlusion strength from 0 to 2. Zero skips the depth prepass. Read `OcclusionActive` after rendering. |
+| `AmbientOcclusion` | Screen-space occlusion strength from 0 to 2. Zero skips the prepass when contact shadows are also off. Read `OcclusionActive` after rendering. |
 | `OcclusionRadius`, `OcclusionSamples` | Radius from 0.01 to 10 metres and 4 to 16 depth samples per shaded pixel. |
+| `GTAO` | Use horizon integration in place of spiral SSAO. Set `AmbientOcclusion` above zero. |
+| `ContactShadows` | Sun-ray length in metres, 0 to 2. Screen-space occluders use the same prepass as ambient occlusion. |
+| `SoftShadows` | PCSS blocker search radius, 0 to 12 atlas texels. Applies to filtered shadow tiles. |
+| `CacheShadows` | Reuse unchanged static tiles. Moving lights, changed casters, cutouts and arbitrary deformations can force redraws. |
+| `ScreenReflections` | Reflection weight from 0 to 1. Uses opaque color, depth and a coarse min/max depth hierarchy. |
+| `DynamicResolution` | Adapt resolution between `MinRenderScale` and `RenderScale` using delayed GPU timings and `FrameBudget` in ms. |
+| `TemporalUpscaling` | Reconstruct at output resolution with motion and history. Call `ResetMotion()` after explicit cuts. |
+
+Check `DynamicActive`, `TemporalActive`, `MotionActive`, `DepthOfFieldActive` and `LutActive`
+after a frame to see which paths were available. Cameras that share output depth can
+restrict independent scaling and image effects.
 
 For a diagnostic view, set `DebugView` to a `CameraDebugView` value. Generated surface
 shaders can show `Depth`, `Normals`, `LightClusters`, `ShadowTiles`, `Occlusion` or
 `IndirectDiffuse`. Restore `Shaded` to see the material again. A custom fragment pass
 controls its own output. Turn off grading for raw comparisons.
+
+## Physical exposure
+
+On a Standard 3D camera, enable `PhysicalCamera` and turn off auto exposure
+for manual photographic control. `Aperture` is the f-number, `ShutterSeconds`
+is the exposure time and `ISO` is the sensitivity. The read-only `EV100`
+is log₂(aperture² × 100 / (shutter seconds × ISO)). Raising EV100 by one
+halves the light recorded. `Exposure` remains a compensation in stops.
+
+The renderer scales bright scene values before writing half-float targets.
+Metering and temporal history account for that scale. Custom fragment programs
+that write lit scene color should call [LS_EncodeRadiance](../Assets/Shaders.md#lighting-a-pixel).
+Depth of field and motion blur have independent controls.
+
+## Advanced grading and lenses
+
+Set `OverridePost` when a profile asset provides the camera's effects. Neutral values
+for `Lift`, `Gamma` and `Gain` are black, white and white. For `GradingLut`, use a linear
+RGB strip of width N² and height N, with N between 2 and 128. Red varies fastest and
+blue selects the tile. Adjust `LutStrength` between 0 and 1.
+
+`LocalExposure` balances extremes in the neighborhood of each pixel. Up to 64 spherical
+`GradingVolumes` blend by camera position, weight and distance from the sphere. The blend
+can change exposure, temperature, tint, saturation, contrast and local exposure.
+
+Set `FocusDistance` in metres for focus blur. Strengths for
+`DepthOfField`, `MotionBlur`, `Grain` and `ChromaticAberration` range from 0 to 1.
+`LensDistortion` ranges from −1 to 1. All strengths start at zero.
 
 ## White balance and height fog
 

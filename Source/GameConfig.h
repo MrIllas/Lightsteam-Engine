@@ -7,8 +7,10 @@
 #include "RenderProfile.h"
 #include "PostSettings.h"
 
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, shadowResolution, shadowDistance,
-	antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(StandardQuality, renderScale, dynamicResolution, minRenderScale,
+	frameBudget, temporalUpscaling, shadowResolution, shadowDistance,
+	antiAliasing, ambientOcclusion, occlusionRadius, occlusionSamples,
+	gtao, contactShadows, softShadows, screenReflections, cacheShadows)
 
 struct GameConfig
 {

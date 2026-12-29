@@ -73,8 +73,8 @@ namespace
 	std::string ImportMap(ResourceModel& model, const std::string& slot, const Animation::SurfaceMap& map,
 		const std::string& bytes, float cutoff)
 	{
-		const bool normal = slot == "normalMap";
-		const bool linear = slot != "albedo" && slot != "emissionMap";
+		const bool normal = slot == "normalMap" || slot == "coatNormalMap";
+		const bool linear = slot != "albedo" && slot != "emissionMap" && slot != "sheenColorMap";
 		std::string name = slot == "albedo" ? "Albedo" : slot;
 		auto stem = BasePath(model) + "_" + name + "_" + std::to_string(map.image);
 		auto* files = FileSystemProperties::Instance();
@@ -120,6 +120,35 @@ namespace
 		return std::string(reinterpret_cast<const char*>(texture.pcData), texture.mWidth);
 	}
 
+	bool PBRShader(const std::string& shader)
+	{
+		return shader == Shader::pbr || shader == Shader::layeredPbr || shader == Shader::glass;
+	}
+
+	void ApplyLayers(Material& material, const Animation::Surface& surface)
+	{
+		const auto& layer = *surface.layers;
+		const bool glass = layer.transmission > 0 || surface.maps.contains("transmissionMap");
+		material.SetShader(glass ? Shader::glass : Shader::layeredPbr);
+		material.Set("coat", layer.coat);
+		material.Set("coatRoughness", layer.coatRoughness);
+		material.Set("coatNormalScale", layer.coatNormalScale);
+		material.Set("useCoatNormal", float(surface.maps.contains("coatNormalMap")));
+		material.Set("anisotropy", layer.anisotropy);
+		material.Set("anisotropyRotation", layer.anisotropyRotation);
+		material.Set("useAnisotropyMap", float(surface.maps.contains("anisotropyMap")));
+		material.Set("sheen", layer.sheenColor.LengthSq() > 0 ? 1.f : 0.f);
+		material.Set("sheenColor", ShaderValues::ToGamma(float4(layer.sheenColor, 1)));
+		material.Set("sheenRoughness", layer.sheenRoughness);
+		material.Set("transmission", layer.transmission);
+		material.Set("ior", layer.ior);
+		material.Set("thickness", layer.thickness);
+		material.Set("thicknessMapGreen", float(surface.maps.contains("thicknessMap")));
+		material.Set("thicknessInModelUnits", 1.f);
+		material.Set("attenuationColor", ShaderValues::ToGamma(float4(layer.attenuationColor, 1)));
+		material.Set("attenuationDistance", layer.attenuationDistance);
+	}
+
 	void ApplySurface(Material& material, const Animation::Surface& surface, bool usePBR)
 	{
 		material.Set("color", ShaderValues::ToGamma(surface.color));
@@ -137,7 +166,8 @@ namespace
 		}
 		else if (usePBR)
 		{
-			material.SetShader(Shader::pbr);
+			if (surface.layers) ApplyLayers(material, surface);
+			else material.SetShader(Shader::pbr);
 			material.Set("metallic", surface.metallic);
 			material.Set("roughness", surface.roughness);
 			material.Set("normalScale", surface.normalScale);
@@ -177,7 +207,19 @@ namespace
 		}
 	}
 
-	bool RefreshSurface(ResourceModel& model, const std::string& key, Material& material, bool keepMaps)
+	void BindGltfMaps(ResourceModel& resource, Material& material, const Animation::Model& model, const Animation::Surface& surface)
+	{
+		for (const auto& [slot, map] : surface.maps)
+		{
+			if (surface.unlit && slot != "albedo") continue;
+			const auto id = ImportMap(resource, slot, map, model.images.at(map.image),
+				slot == "albedo" ? surface.cutoff : 0.f);
+			if (!id.empty()) material.Set(slot, TextureReference{id});
+		}
+	}
+
+	bool RefreshSurface(ResourceModel& model, const std::string& key, Material& material, bool keepMaps,
+		const Animation::Model* source = nullptr, int index = -1)
 	{
 		auto& imports = model.importedMaterials;
 		if (!imports.contains(key)) return false;
@@ -191,6 +233,11 @@ namespace
 		if (Json::parse(GameFiles::Read(path + ".meta")).value("UUID", "") != id) return false;
 		auto current = Json::parse(GameFiles::Read(path));
 		if (current.value("UUID", "") != id || current.at("Shader") != previous.at("Shader")) return false;
+		if (source)
+		{
+			if (previous.at("Name") != material.name) return false;
+			BindGltfMaps(model, material, *source, source->materials.at(index));
+		}
 		material.uuid = id;
 		auto incoming = material.Save();
 		if (keepMaps)
@@ -287,14 +334,9 @@ namespace
 			Material material(name, surface.unlit ? Shader::unlit : initial);
 			// An existing PBR material must receive glTF's default factors (1, 1)
 			// even when the file only specifies a base color.
-			ApplySurface(material, surface, initial == Shader::pbr || (!existing && surface.pbr));
-			for (const auto& [slot, map] : surface.maps)
-			{
-				if (surface.unlit && slot != "albedo") continue;
-				auto id = ImportMap(resource, slot, map, model.images.at(map.image),
-					slot == "albedo" ? surface.cutoff : 0.f);
-				if (!id.empty()) material.Set(slot, TextureReference{id});
-			}
+			ApplySurface(material, surface, PBRShader(initial) || (!existing && surface.pbr) ||
+				(initial == Shader::lit && surface.layers.has_value()));
+			BindGltfMaps(resource, material, model, surface);
 			ids[index] = SaveSurface(resource, key, index, material);
 		}
 		for (auto& part : model.parts)
@@ -314,19 +356,19 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 	auto extension = std::filesystem::path(path).extension().string();
 	std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
 	size_t updated = 0;
-	auto refresh = [&](const std::string& key, int index, Animation::Surface& surface)
+	auto refresh = [&](const std::string& key, int index, Animation::Surface& surface, const Animation::Model* source = nullptr)
 	{
 		if (!resource.importedMaterials.contains(key)) return;
 		auto& previous = resource.importedMaterials.at(key);
 		if (!previous.is_object() || previous.value("SourceModel", "") != resource.GetUUID()) return;
 		auto shader = previous.value("Shader", "");
-		if (shader != Shader::lit && shader != Shader::unlit && shader != Shader::pbr) return;
+		if (shader != Shader::lit && shader != Shader::unlit && !PBRShader(shader)) return;
 		if ((shader == Shader::unlit) != surface.unlit) return;
 		const auto name = surface.name.empty() ? "Material " + std::to_string(index) : surface.name;
 		Material material(name, shader);
-		const bool gltf = extension == ".gltf" || extension == ".glb";
-		ApplySurface(material, surface, shader == Shader::pbr && (gltf || surface.pbr));
-		if (RefreshSurface(resource, key, material, true)) ++updated;
+		ApplySurface(material, surface, (PBRShader(shader) && (source || surface.pbr)) ||
+			(shader == Shader::lit && surface.layers.has_value()));
+		if (RefreshSurface(resource, key, material, !source, source, index)) ++updated;
 	};
 	const auto baseline = resource.importedMaterials;
 	if (extension == ".gltf" || extension == ".glb")
@@ -335,7 +377,7 @@ size_t MeshImporter::ReimportMaterials(ResourceModel& resource)
 		std::map<std::string, unsigned> names;
 		for (const auto& [index, surface] : model.materials) ++names[surface.name];
 		for (auto& [index, surface] : model.materials)
-			refresh(SourceKey(surface, index, names), index, surface);
+			refresh(SourceKey(surface, index, names), index, surface, &model);
 	}
 	else
 	{

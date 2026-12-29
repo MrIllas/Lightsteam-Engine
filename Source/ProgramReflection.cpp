@@ -37,7 +37,7 @@ namespace Graphics
 			return "'" + name + "'";
 		}
 
-		void CheckModule(const Module& m, const std::string& entry, SpvReflectShaderStageFlagBits stage)
+		bool CheckModule(const Module& m, const std::string& entry, SpvReflectShaderStageFlagBits stage)
 		{
 			const auto& d = m.data;
 			if (d.entry_point_count != 1 || !d.entry_point_name || entry != d.entry_point_name ||
@@ -45,10 +45,21 @@ namespace Graphics
 			{
 				m.Fail("missing entry point " + Quote(entry));
 			}
-			const bool fogBlend = d.spec_constant_count == 1 && stage == SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT &&
-				d.spec_constants[0].constant_id == 0x4c53 && d.spec_constants[0].default_value_size == 4 &&
-				d.spec_constants[0].name && std::strcmp(d.spec_constants[0].name, "LS_FogBlend") == 0;
-			if ((d.spec_constant_count && !fogBlend) ||
+			bool fogBlend = false;
+			bool extended = false;
+			for (unsigned i = 0; i < d.spec_constant_count; ++i)
+			{
+				const auto& field = d.spec_constants[i];
+				if (field.default_value_size != 4 || !field.name) break;
+				if (!fogBlend && stage == SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT &&
+					field.constant_id == 0x4c53 && std::strcmp(field.name, "LS_FogBlend") == 0)
+					fogBlend = true;
+				else if (!extended && stage != SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT &&
+					field.constant_id == 0x4c54 && std::strcmp(field.name, "LS_ExtendedLighting") == 0)
+					extended = true;
+				else break;
+			}
+			if (d.spec_constant_count != unsigned(fogBlend) + unsigned(extended) ||
 				(d.push_constant_block_count && stage != SPV_REFLECT_SHADER_STAGE_COMPUTE_BIT))
 			{
 				m.Fail("custom push constants and specialization constants are not supported");
@@ -69,6 +80,7 @@ namespace Graphics
 						m.Fail("unsupported shader feature (SPIR-V capability " + std::to_string(d.capabilities[i].value) + ")");
 				}
 			}
+			return extended;
 		}
 
 		Uniform ReadUniform(const Module& m, const SpvReflectBlockVariable& member)
@@ -143,7 +155,8 @@ namespace Graphics
 				if (d.count != 1 || d.array.dims_count) m.Fail(Quote(name) + " is an array. Texture arrays are not supported");
 				if (d.set == 0 && d.binding != 0)
 				{
-					const bool clusters = d.binding == 1 && name == "LS_ClusterData" &&
+					const bool clusters = ((d.binding == 1 && name == "LS_ClusterData") ||
+						(d.binding == 12 && name == "LS_RayResults")) &&
 						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_STORAGE_BUFFER;
 					const bool viewImage = ((d.binding == 2 && name == "LS_ShadowAtlas") ||
 						(d.binding == 4 && name == "LS_Environment") ||
@@ -151,7 +164,8 @@ namespace Graphics
 						(d.binding == 7 && name == "LS_SecondaryProbe") ||
 						(d.binding == 8 && name == "LS_OpaqueColor") ||
 						(d.binding == 9 && name == "LS_OpaqueDepth") ||
-						(d.binding == 10 && name == "LS_OcclusionDepth")) &&
+						(d.binding == 10 && name == "LS_OcclusionDepth") ||
+						(d.binding == 11 && name == "LS_DepthRange")) &&
 						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
 						d.image.dim == SpvDim2D && !d.image.arrayed && !d.image.ms && d.type_description &&
 						(d.type_description->type_flags & SPV_REFLECT_TYPE_FLAG_FLOAT);
@@ -160,6 +174,7 @@ namespace Graphics
 						d.descriptor_type == SPV_REFLECT_DESCRIPTOR_TYPE_SAMPLER;
 					if (d.binding == 8) program.readsOpaqueColor = true;
 					if (d.binding == 9) program.readsOpaqueDepth = true;
+					if (d.binding == 11) program.readsHierarchy = true;
 					if (!clusters && !viewImage && !viewSampler) m.Fail("unknown engine resource " + Quote(name));
 					program.usesView = true;
 				}
@@ -178,6 +193,9 @@ namespace Graphics
 				else if (d.set == 0 || d.set == 2)
 				{
 					static_assert(maxInstances == 64 && sizeof(InstanceData) == 256);
+					static_assert(irradianceCapacity == 154 && sizeof(IrradianceProbe) == 64);
+					static_assert(fogVolumeCount == 4 && sizeof(LocalFog) == 48);
+					static_assert(sizeof(ViewData) <= 16384);
 					const bool instanced = d.set == 2 && name == "LightsteamInstances";
 					const auto objectSize = instanced ? maxInstances * sizeof(InstanceData) : sizeof(ObjectData);
 					const auto expected = d.set ? objectSize : sizeof(ViewData);
@@ -272,7 +290,7 @@ namespace Graphics
 		{
 			for (auto& [location, field] : ReadInterface(m, m.data.input_variables, m.data.input_variable_count))
 			{
-				const char* names[] = {"POSITION", "NORMAL", "TEXCOORD", "TANGENT", "COLOR", "TEXCOORD1"};
+				const char* names[] = {"POSITION", "NORMAL", "TEXCOORD", "TANGENT", "COLOR", "TEXCOORD1", "PREVIOUSPOSITION"};
 				static_assert(std::size(names) == std::tuple_size_v<decltype(program.inputs)>);
 				size_t index = 0;
 				while (index < std::size(names) && field.semantic != names[index] &&
@@ -327,7 +345,7 @@ namespace Graphics
 		static_cast<ProgramCode&>(program) = std::move(code);
 		const Module vertex(program.vertex, "Vertex"), fragment(program.fragment, "Fragment");
 		CheckModule(vertex, program.vertexEntry, SPV_REFLECT_SHADER_STAGE_VERTEX_BIT);
-		CheckModule(fragment, program.fragmentEntry, SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT);
+		program.specializesLighting = CheckModule(fragment, program.fragmentEntry, SPV_REFLECT_SHADER_STAGE_FRAGMENT_BIT);
 		Slots textures, samplers;
 		bool objectResource = false;
 		ReadDescriptors(vertex, program, textures, samplers, objectResource);

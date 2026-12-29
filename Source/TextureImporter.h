@@ -4,6 +4,7 @@
 #include "MathGeoLib/include/Math/float4.h"
 
 #include <iostream>
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -22,6 +23,10 @@ struct Texture
 struct TextureData
 {
 	Texture texture;
+	// Small bottom-up CPU sample retained from upload. Zero scale = unavailable.
+	static constexpr int sampleSide = 8;
+	std::array<uint8_t, sampleSide * sampleSide * 4> lighting{};
+	float lightingScale = 0;
 };
 
 class ResourceTexture;

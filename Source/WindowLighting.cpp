@@ -13,6 +13,7 @@
 #include "ModuleScene.h"
 #include "Renderer.h"
 #include "SceneLighting.h"
+#include "DynamicIrradiance.h"
 #include "ResourceTexture.h"
 
 #include <algorithm>
@@ -62,6 +63,68 @@ namespace
 		if (ImGui::DragFloat(label, &value, step, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
 	}
 
+	bool Toggle(Json& data, const char* key, const char* label)
+	{
+		bool value = data.at(key);
+		if (ImGui::Checkbox(label, &value)) data[key] = value;
+		return value;
+	}
+
+	void Count(Json& data, const char* key, const char* label, int min, int max)
+	{
+		int value = data.at(key);
+		if (ImGui::SliderInt(label, &value, min, max, "%d", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
+	}
+
+	void Position(Json& data, const char* key, const char* label, float minimum)
+	{
+		auto v = data.at(key).get<std::array<float, 3>>();
+		if (ImGui::DragFloat3(label, v.data(), .1f, minimum, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+			data[key] = v;
+	}
+
+	void Volumes(Json& regions, bool fog)
+	{
+		ImGui::PushID(fog ? "FogVolumes" : "ProbeVolumes");
+		const int maximum = fog ? Graphics::fogVolumeCount : Graphics::detailVolumeCount;
+		int remove = -1;
+		for (int i = 0; i < int(regions.size()); ++i)
+		{
+			ImGui::PushID(i);
+			if (ImGui::TreeNode("##region", "%s %d", fog ? "Local fog" : "Probe detail volume", i + 1))
+			{
+				auto& region = regions.at(i);
+				Position(region, "center", "Center", -1e6f);
+				if (fog)
+				{
+					Position(region, "extents", "Half extents", .001f);
+					Color(region, "color", "Color");
+					Number(region, "density", "Density", 0, 2, .001f);
+					Number(region, "fade", "Edge fade", 0, 1);
+				}
+				else Number(region, "spacing", "Probe spacing", .1f, 1000, .05f);
+				if (ImGui::Button("Remove")) remove = i;
+				ImGui::TreePop();
+			}
+			ImGui::PopID();
+		}
+		if (remove >= 0) regions.erase(regions.begin() + remove);
+		if (int(regions.size()) < maximum && ImGui::Button(fog ? "Add local fog" : "Add probe detail volume"))
+		{
+			Json region = {{"center", {0.f, 1.f, 0.f}}};
+			if (fog)
+			{
+				region["extents"] = {3.f, 1.f, 3.f};
+				region["color"] = {.7f, .78f, .87f};
+				region["density"] = .1f;
+				region["fade"] = .35f;
+			}
+			else region["spacing"] = 1.f;
+			regions.push_back(region);
+		}
+		ImGui::PopID();
+	}
+
 	template<class T>
 	void Gather(GameObject& node, CO_TYPE type, std::vector<T*>& parts)
 	{
@@ -103,7 +166,12 @@ namespace
 		if (auto* transform = selected->owner->GetComponent<ComponentTransform>(TRANSFORM))
 			ImGui::DragFloat3("Local rotation", transform->rotation.ptr(), .2f);
 		ImGui::ColorEdit3("Light color", light.color.ptr());
-		ImGui::DragFloat("Intensity", &light.intensity, .02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::Checkbox("Physical units", &light.physicalUnits);
+		ImGui::DragFloat(light.physicalUnits ? "Illuminance (lux)" : "Intensity", &light.intensity,
+			light.physicalUnits ? 10.f : .02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		bool temperature = light.kelvin > 0;
+		if (ImGui::Checkbox("Color temperature", &temperature)) light.kelvin = temperature ? 6500.f : 0.f;
+		if (temperature) ImGui::SliderFloat("Kelvin", &light.kelvin, 1000, 40000, "%.0f K", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::Checkbox("Cast shadows", &light.shadows);
 		if (light.shadows)
 		{
@@ -199,8 +267,21 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	if (sky.empty())
 	{
 		Number(data, "daylight", "Daylight (0 disables)", 0, 8);
-		bool track = data.at("followSun");
-		if (ImGui::Checkbox("Follow sun", &track)) data["followSun"] = track;
+		if (Toggle(data, "atmosphere", "Atmospheric scattering"))
+		{
+			Number(data, "turbidity", "Turbidity", 1, 10);
+			Number(data, "aerialPerspective", "Aerial perspective", 0, 1);
+		}
+		else Toggle(data, "followSun", "Follow sun");
+	}
+	if (Toggle(data, "clouds", "Cloud layer"))
+	{
+		Number(data, "cloudCoverage", "Coverage", 0, 1);
+		Number(data, "cloudSpeed", "Drift speed", -1, 1, .001f);
+		Number(data, "cloudHeight", "Cloud base", 1, 100000, 1);
+		Number(data, "cloudShadows", "Cloud shadows", 0, 1);
+		if (Toggle(data, "volumetricClouds", "Volumetric clouds"))
+			Number(data, "cloudDepth", "Layer thickness", 1, 100000, 1);
 	}
 	Number(data, "rotation", "Sky rotation", -360, 360, .25f);
 	Number(data, "exposure", "Sky multiplier", 0, 64);
@@ -208,6 +289,23 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	Color(data, "ambient", "Ambient");
 	Number(data, "irradianceIntensity", "Diffuse light", 0, 64);
 	Number(data, "specularIntensity", "Reflections", 0, 64);
+	ImGui::SeparatorText("Hardware ray tracing");
+	if (!Graphics::RayQueriesSupported())
+		ImGui::TextWrapped("Ray queries are unavailable on this device. Raster lighting remains active.");
+	const bool shadows = Toggle(data, "rayShadows", "Ray-traced shadows");
+	const bool reflections = Toggle(data, "rayReflections", "Ray-traced reflections");
+	const bool bounce = Toggle(data, "rayGI", "Ray-traced diffuse bounce");
+	if (shadows || reflections || bounce)
+	{
+		Toggle(data, "rayHalfResolution", "Half resolution");
+		Count(data, "raySamples", "Samples per pixel", 1, 8);
+		Number(data, "rayDistance", "Ray distance", .1f, 10000.f, .2f);
+		if (shadows)
+		{
+			Number(data, "raySunAngle", "Sun diameter (degrees)", 0, 30, .01f);
+			ImGui::TextWrapped("Up to four shadow-casting lights use ray queries. Remaining lights use the shadow atlas.");
+		}
+	}
 	ImGui::SeparatorText("Directional light");
 	Sun(root, data);
 	ImGui::SeparatorText("Fog");
@@ -215,6 +313,31 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	Number(data, "fogDensity", "Density", 0, 2, .001f);
 	Number(data, "fogHeight", "Height", -1e6f, 1e6f, .05f);
 	Number(data, "fogFalloff", "Falloff", 0, 10);
+	const bool volume = Toggle(data, "volumetricFog", "Volumetric fog");
+	if (volume) Number(data, "volumeDensity", "Volume density", 0, 2, .001f);
+	const bool shafts = Toggle(data, "lightShafts", "Light shafts");
+	if (shafts) Number(data, "shaftStrength", "Shaft intensity", 0, 64);
+	Volumes(data.at("localFog"), true);
+	if (volume || shafts || !data.at("localFog").empty())
+	{
+		Number(data, "volumeDistance", "Scattering distance", .1f, 10000, .2f);
+		Count(data, "volumeSteps", "Ray steps", 4, 64);
+	}
+	ImGui::SeparatorText("Indirect lighting");
+	if (Toggle(data, "dynamicGI", "Dynamic diffuse GI"))
+	{
+		Position(data, "giCenter", "Grid center", -1e6f);
+		Number(data, "giSpacing", "Probe spacing", .1f, 1000, .05f);
+		Number(data, "giStrength", "Bounce intensity", 0, 64);
+		Volumes(data.at("giVolumes"), false);
+		bool adaptive = Toggle(data, "giAdaptive", "Refine near occluders");
+		int count = Graphics::irradianceCount + Graphics::detailProbeCount *
+			(adaptive ? Graphics::detailVolumeCount : int(data.at("giVolumes").size()));
+		Count(data, "giBudget", "Probes per frame", 1, count);
+		int budget = data.at("giBudget");
+		ImGui::TextWrapped("A 5 x 4 x 5 grid and 3 x 3 x 3 detail volumes replace the bake inside their bounds. "
+			"Updating %d probes takes at least %d frames.", count, (count + budget - 1) / budget);
+	}
 	ImGui::EndDisabled();
 	if (data != asset.Settings())
 	{
@@ -264,6 +387,15 @@ void WindowLighting::Diagnostics(GameObject& root)
 	ImGui::Text("Local reflection probes   %zu", world.reflections.size());
 	ImGui::Text("Diffuse probes   %s", world.lightProbes ? "Present" : "None");
 	ImGui::Text("Scene environment   %s", world.lighting ? "Linked" : "Camera settings");
+	ImGui::Text("Sky GPU   %.3f ms", Graphics::GpuMilliseconds("sky"));
+	ImGui::Text("Fog GPU   %.3f ms", Graphics::GpuMilliseconds("fog"));
+	if (Graphics::RayQueriesSupported())
+		ImGui::Text("Ray queries GPU   %.3f ms", Graphics::GpuMilliseconds("rayQueries"));
+	if (const auto& grid = world.dynamicIrradiance)
+	{
+		ImGui::Text("Dynamic GI CPU   %.3f ms, %d probes", grid->Milliseconds(), grid->Updated());
+		ImGui::Text("GI samples   %zu bytes per view", sizeof(Graphics::ViewData::giProbes));
+	}
 	for (size_t i = 0; i < world.lights.size(); ++i)
 	{
 		if (uint32_t(world.lights[i].spot[3]) == world.sunId)

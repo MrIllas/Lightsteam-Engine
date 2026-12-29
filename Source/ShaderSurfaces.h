@@ -8,6 +8,8 @@ namespace InEngineShaders
 	inline const std::string surfaceStages = R"(
 #if LS_PASS == 5
 SurfaceInput LS_Vertex(SurfaceVertex vertex, uint instanceID : SV_InstanceID, uint vertexID : SV_VertexID)
+#elif LS_PASS == 2
+SurfaceInput LS_Vertex(SurfaceVertex vertex, float3 previousPosition : PREVIOUSPOSITION, uint vertexID : SV_VertexID)
 #else
 SurfaceInput LS_Vertex(SurfaceVertex vertex, uint vertexID : SV_VertexID)
 #endif
@@ -18,6 +20,9 @@ SurfaceInput LS_Vertex(SurfaceVertex vertex, uint vertexID : SV_VertexID)
 	result.instanceID = instanceID;
 #endif
 	SurfaceVertex previous = vertex;
+#if LS_PASS == 2
+	previous.position = previousPosition;
+#endif
 	result.lightmapUV = GetLightmapUV(vertex.uv, vertex.uv1, vertexID);
 #ifdef LS_DEFORM
 	LS_DEFORM(vertex, _Time.y);
@@ -76,12 +81,11 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 	// Fragment coverage comes from the surface. The rasterizer writes depth.
 	return;
 #elif LS_PASS == 2
-	float2 motion = 0;
-	if (input.previousClip.w > 1e-6 && input.currentClip.w > 1e-6)
-	{
-		motion = 0.5 * (input.currentClip.xy / input.currentClip.w - input.previousClip.xy / input.previousClip.w);
-	}
-	return float4(motion, 0, 1);
+	if (input.previousClip.w <= 1e-6 || input.currentClip.w <= 1e-6) return 0;
+	float3 previous = input.previousClip.xyz / input.previousClip.w;
+	float2 motion = 0.5 * (input.currentClip.xy / input.currentClip.w - previous.xy);
+	if (previous.z < 0 || previous.z > 1 || any(abs(motion) >= 1)) return 0;
+	return float4(motion, 1 - previous.z, 1);
 #elif LS_PASS == 3
 	return SelectionMask(input.position.z);
 #elif LS_PASS == 4
@@ -94,21 +98,27 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 #endif
 	if (LS_Occlusion.w > 0) surface.rgb = LS_DebugSurface(context, input.position.z);
 #ifndef LS_CUSTOM_FOG
-	else surface.rgb = ApplyHeightFog(surface.rgb, context.positionWS, surface.a);
+	else surface.rgb = ApplySurfaceFog(surface.rgb, context, surface.a);
 #endif
+	// Multiplicative blends store a factor. Other forward surfaces store radiance.
+	if (LS_FogBlend != 5) surface.rgb = LS_EncodeRadiance(surface.rgb);
 	return surface;
 #endif
 }
 )";
 
-	inline const std::string pbr = R"hlsl(Shader "Lightsteam/PBR"
-{
+	inline const std::string pbrProperties = R"hlsl(
 	Properties
 	{
 		color ("Color", Color) = (1, 1, 1, 1)
 		albedo ("Albedo", 2D) = "white"
 		metallic ("Metallic", Range(0, 1)) = 0
-		roughness ("Roughness", Range(0, 1)) = 0.5
+)hlsl";
+
+	inline const std::string pbrRoughness = R"hlsl(		roughness ("Roughness", Range(0, 1)) = 0.5
+)hlsl";
+
+	inline const std::string pbrMaps = R"hlsl(
 		metallicRoughness ("Metallic (B), roughness (G)", 2D) = "white"
 		normalMap ("Normal map", 2D) = "bump"
 		normalScale ("Normal strength", Float) = 1
@@ -140,9 +150,9 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		[Toggle] normalMapUV ("Normal uses UV1", Float) = 0
 		[Toggle] occlusionMapUV ("Occlusion uses UV1", Float) = 0
 		[Toggle] emissionMapUV ("Emission uses UV1", Float) = 0
-	}
+)hlsl";
 
-	HLSLPROGRAM
+	inline const std::string pbrSurface = R"hlsl(
 	#pragma surface Shade
 	#include "Lightsteam.hlsl"
 
@@ -163,17 +173,21 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		return TransformUV(useUV1 > 0.5 ? input.uv1 : input.uv, transform, rotation);
 	}
 
-	float4 Shade(SurfaceInput input, inout LightingContext context)
+	float4 ReadAlbedo(SurfaceInput input)
 	{
 		float2 albedoCoord = Coordinates(input, albedoUV, uvTransform, uvRotation);
-		float4 base = albedo.Sample(sampler_albedo, albedoCoord) * LS_InstanceColor(color) * input.color;
-		clip(base.a - cutoff);
+		return albedo.Sample(sampler_albedo, albedoCoord) * LS_InstanceColor(color) * input.color;
+	}
+
+	PBRSurface ReadSurface(SurfaceInput input, inout LightingContext context, float3 relief, float4 base)
+	{
 		float2 materialCoord = Coordinates(input, metallicRoughnessUV, metallicRoughnessTransform, metallicRoughnessRotation);
 		float2 normalCoord = Coordinates(input, normalMapUV, normalMapTransform, normalMapRotation);
 		float2 aoCoord = Coordinates(input, occlusionMapUV, occlusionMapTransform, occlusionMapRotation);
 		float2 emissionCoord = Coordinates(input, emissionMapUV, emissionMapTransform, emissionMapRotation);
 		float2 factors = metallicRoughness.Sample(sampler_metallicRoughness, materialCoord).bg;
 		float3 normalTS = UnpackNormal(normalMap.Sample(sampler_normalMap, normalCoord), normalScale);
+		if (relief.z < 1) normalTS = BlendDetailNormal(relief, normalTS);
 		[branch] if (useDetailColor > 0.5 || useDetailNormal > 0.5)
 		{
 			float mask = 1;
@@ -200,7 +214,247 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		surface.roughness = FilterRoughness(roughness * factors.y, context.normalWS);
 		surface.occlusion = lerp(1, occlusion, occlusionStrength);
 		surface.emission = emission.rgb * emissionMap.Sample(sampler_emissionMap, emissionCoord).rgb;
+		return surface;
+	}
+)hlsl";
+
+	inline const std::string pbr = "Shader \"Lightsteam/PBR\"\n{" + pbrProperties + pbrRoughness + pbrMaps +
+		"\t}\n\n\tHLSLPROGRAM\n" + pbrSurface + R"hlsl(
+	float4 Shade(SurfaceInput input, inout LightingContext context)
+	{
+		float4 base = ReadAlbedo(input);
+		clip(base.a - cutoff);
+		PBRSurface surface = ReadSurface(input, context, float3(0, 0, 1), base);
 		return float4(ShadePBR(context, surface), base.a);
+	}
+	ENDHLSL
+}
+)hlsl";
+
+	// Glass and Layered PBR share the same stack. Keep the eight extra maps
+	// out of ordinary PBR, which also leaves its import defaults untouched.
+	inline const std::string volumeProperties = R"hlsl(		coat ("Clear coat", Range(0, 1)) = 0
+		coatRoughness ("Coat roughness", Range(0, 1)) = 0.12
+		coatNormalScale ("Coat normal scale", Float) = 1
+		[Toggle] useCoatNormal ("Separate coat normal", Float) = 0
+		anisotropy ("Anisotropy", Range(-1, 1)) = 0
+		anisotropyRotation ("Grain rotation (radians)", Float) = 0
+		[Toggle] useAnisotropyMap ("Use direction map", Float) = 0
+		sheen ("Fabric sheen", Range(0, 1)) = 0
+		sheenColor ("Sheen color", Color) = (1, 1, 1, 1)
+		sheenRoughness ("Sheen roughness", Range(0, 1)) = 0.5
+		thickness ("Thickness", Float) = 0.1
+		[Toggle] thicknessMapGreen ("Read thickness from green", Float) = 0
+		[Toggle] thicknessInModelUnits ("Thickness in model units", Float) = 0
+		attenuationColor ("Color at attenuation distance", Color) = (1, 1, 1, 1)
+		attenuationDistance ("Attenuation distance (world units)", Float) = 1
+		ior ("Index of refraction", Range(1, 2.5)) = 1.5
+		coatMap ("Coat (R)", 2D) = "white"
+		coatMapTransform ("Coat UV scale and offset", Vector) = (1, 1, 0, 0)
+		coatMapRotation ("Coat UV rotation (radians)", Float) = 0
+		[Toggle] coatMapUV ("Coat uses UV1", Float) = 0
+		coatRoughnessMap ("Coat roughness (G)", 2D) = "white"
+		coatRoughnessMapTransform ("Coat roughness UV scale and offset", Vector) = (1, 1, 0, 0)
+		coatRoughnessMapRotation ("Coat roughness UV rotation (radians)", Float) = 0
+		[Toggle] coatRoughnessMapUV ("Coat roughness uses UV1", Float) = 0
+		coatNormalMap ("Coat normal (XYZ)", 2D) = "bump"
+		coatNormalMapTransform ("Coat normal UV scale and offset", Vector) = (1, 1, 0, 0)
+		coatNormalMapRotation ("Coat normal UV rotation (radians)", Float) = 0
+		[Toggle] coatNormalMapUV ("Coat normal uses UV1", Float) = 0
+		sheenColorMap ("Sheen color (sRGB)", 2D) = "white"
+		sheenColorMapTransform ("Sheen color UV scale and offset", Vector) = (1, 1, 0, 0)
+		sheenColorMapRotation ("Sheen color UV rotation (radians)", Float) = 0
+		[Toggle] sheenColorMapUV ("Sheen color uses UV1", Float) = 0
+		sheenRoughnessMap ("Sheen roughness (A)", 2D) = "white"
+		sheenRoughnessMapTransform ("Sheen roughness UV scale and offset", Vector) = (1, 1, 0, 0)
+		sheenRoughnessMapRotation ("Sheen roughness UV rotation (radians)", Float) = 0
+		[Toggle] sheenRoughnessMapUV ("Sheen roughness uses UV1", Float) = 0
+		anisotropyMap ("Anisotropy (RG direction and B strength)", 2D) = "white"
+		anisotropyMapTransform ("Anisotropy UV scale and offset", Vector) = (1, 1, 0, 0)
+		anisotropyMapRotation ("Anisotropy UV rotation (radians)", Float) = 0
+		[Toggle] anisotropyMapUV ("Anisotropy uses UV1", Float) = 0
+		thicknessMap ("Thickness (R or G)", 2D) = "white"
+		thicknessMapTransform ("Thickness UV scale and offset", Vector) = (1, 1, 0, 0)
+		thicknessMapRotation ("Thickness UV rotation (radians)", Float) = 0
+		[Toggle] thicknessMapUV ("Thickness uses UV1", Float) = 0
+)hlsl";
+
+	inline const std::string volumeSurface = R"hlsl(
+	float transmission, thickness, attenuationDistance, ior;
+	float coat, coatRoughness, coatNormalScale, useCoatNormal;
+	float anisotropy, anisotropyRotation, useAnisotropyMap;
+	float sheen, sheenRoughness, thicknessMapGreen, thicknessInModelUnits;
+	float4 attenuationColor, sheenColor;
+	float4 coatMapTransform;
+	float coatMapRotation, coatMapUV;
+	Texture2D coatMap;
+	SamplerState sampler_coatMap;
+	float4 coatRoughnessMapTransform;
+	float coatRoughnessMapRotation, coatRoughnessMapUV;
+	Texture2D coatRoughnessMap;
+	SamplerState sampler_coatRoughnessMap;
+	float4 coatNormalMapTransform;
+	float coatNormalMapRotation, coatNormalMapUV;
+	Texture2D coatNormalMap;
+	SamplerState sampler_coatNormalMap;
+	float4 sheenColorMapTransform;
+	float sheenColorMapRotation, sheenColorMapUV;
+	Texture2D sheenColorMap;
+	SamplerState sampler_sheenColorMap;
+	float4 sheenRoughnessMapTransform;
+	float sheenRoughnessMapRotation, sheenRoughnessMapUV;
+	Texture2D sheenRoughnessMap;
+	SamplerState sampler_sheenRoughnessMap;
+	float4 anisotropyMapTransform;
+	float anisotropyMapRotation, anisotropyMapUV;
+	Texture2D anisotropyMap;
+	SamplerState sampler_anisotropyMap;
+#ifdef LS_TRANSMISSION_MAP
+	float4 transmissionMapTransform;
+	float transmissionMapRotation, transmissionMapUV;
+	Texture2D transmissionMap;
+	SamplerState sampler_transmissionMap;
+#endif
+	float4 thicknessMapTransform;
+	float thicknessMapRotation, thicknessMapUV;
+	Texture2D thicknessMap;
+	SamplerState sampler_thicknessMap;
+
+	PBRLayers ReadVolume(SurfaceInput input, float scattering)
+	{
+		PBRLayers layers = DefaultPBRLayers(input.tangentWS);
+		[branch] if (coat > 0)
+		{
+			float2 uv = Coordinates(input, coatMapUV, coatMapTransform, coatMapRotation);
+			layers.coat = coat * coatMap.Sample(sampler_coatMap, uv).r;
+			uv = Coordinates(input, coatRoughnessMapUV, coatRoughnessMapTransform, coatRoughnessMapRotation);
+			layers.coatRoughness = coatRoughness * coatRoughnessMap.Sample(sampler_coatRoughnessMap, uv).g;
+			[branch] if (useCoatNormal > .5)
+			{
+				uv = Coordinates(input, coatNormalMapUV, coatNormalMapTransform, coatNormalMapRotation);
+				float3 n = UnpackNormal(coatNormalMap.Sample(sampler_coatNormalMap, uv), coatNormalScale);
+				layers.coatNormalWS = TangentToWorld(n, LS_Unit(input.normalWS), input.tangentWS);
+			}
+		}
+		layers.anisotropy = anisotropy;
+		layers.anisotropyRotation = anisotropyRotation;
+		[branch] if (useAnisotropyMap > .5 && anisotropy != 0)
+		{
+			float2 uv = Coordinates(input, anisotropyMapUV, anisotropyMapTransform, anisotropyMapRotation);
+			float3 grain = anisotropyMap.Sample(sampler_anisotropyMap, uv).rgb;
+			float2 direction = grain.xy * 2 - 1;
+			layers.anisotropy *= grain.b;
+			if (dot(direction, direction) > 1e-6) layers.anisotropyRotation += atan2(direction.y, direction.x);
+		}
+		[branch] if (sheen > 0)
+		{
+			float2 uv = Coordinates(input, sheenColorMapUV, sheenColorMapTransform, sheenColorMapRotation);
+			layers.sheen = sheen;
+			layers.sheenColor = sheenColor.rgb * sheenColorMap.Sample(sampler_sheenColorMap, uv).rgb;
+			uv = Coordinates(input, sheenRoughnessMapUV, sheenRoughnessMapTransform, sheenRoughnessMapRotation);
+			layers.sheenRoughness = sheenRoughness * sheenRoughnessMap.Sample(sampler_sheenRoughnessMap, uv).a;
+		}
+		layers.ior = ior;
+		layers.transmission = transmission;
+#ifdef LS_TRANSMISSION_MAP
+		[branch] if (transmission > 0)
+		{
+			float2 uv = Coordinates(input, transmissionMapUV, transmissionMapTransform, transmissionMapRotation);
+			layers.transmission = transmission * transmissionMap.Sample(sampler_transmissionMap, uv).r;
+		}
+#endif
+		layers.thickness = 0;
+		[branch] if (thickness > 0 && (transmission > 0 || scattering > 0))
+		{
+			float2 uv = Coordinates(input, thicknessMapUV, thicknessMapTransform, thicknessMapRotation);
+			float2 channels = thicknessMap.Sample(sampler_thicknessMap, uv).rg;
+			layers.thickness = thickness * (thicknessMapGreen > .5 ? channels.g : channels.r);
+			if (thicknessInModelUnits > .5)
+			{
+				float3 normal = mul((float3x3)LS_WorldToObject, LS_Unit(input.normalWS));
+				layers.thickness /= max(length(normal), 1e-5);
+			}
+		}
+		layers.attenuationColor = attenuationColor.rgb;
+		layers.attenuationDistance = attenuationDistance;
+		return layers;
+	}
+)hlsl";
+
+	inline const std::string layeredPbr = "Shader \"Lightsteam/Layered PBR\"\n{" + pbrProperties + pbrRoughness +
+		pbrMaps + R"hlsl(		heightMap ("Height (R)", 2D) = "white"
+		heightScale ("Parallax depth (UV units)", Range(0, 0.15)) = 0
+		heightNormal ("Height normal strength", Range(0, 2)) = 0
+		subsurface ("Subsurface scattering", Range(0, 1)) = 0
+		scatterRadius ("Scatter radius (world units)", Range(0, 0.1)) = 0.015
+		scatterColor ("Scattering profile", Color) = (1, 0.63, 0.46, 1)
+		transmission ("Diffuse transmission", Range(0, 1)) = 0
+)hlsl" + volumeProperties + "\t}\n\n\tHLSLPROGRAM\n\t#define LS_CUSTOM_FOG\n" + pbrSurface + volumeSurface + R"hlsl(
+	float heightScale, heightNormal, subsurface, scatterRadius;
+	float4 scatterColor;
+	Texture2D heightMap;
+	SamplerState sampler_heightMap;
+
+	float4 Shade(SurfaceInput input, inout LightingContext context)
+	{
+		// Keep the silhouette identical for the eye, shadow light, motion and ID.
+		// Only the shading coordinates slide over the underlying mesh.
+		float4 base = ReadAlbedo(input);
+		clip(base.a - cutoff);
+		// The diffusion-only replay already has the lit, fogged center sample.
+		// Reuse it instead of evaluating the entire Forward+ material twice.
+		[branch] if (LS_SceneInputs.w > 0 && LS_Detail.w == 0 && HasSceneColor() && HasSceneDepth())
+		{
+			PBRLayers profile = (PBRLayers)0;
+			profile.subsurface = subsurface;
+			profile.scatterRadius = scatterRadius;
+			profile.scatterColor = scatterColor.rgb;
+			float3 local = SampleSceneColor(GetScreenUV(context.pixelPosition)).rgb;
+			return float4(LS_DiffuseProfile(context, local, profile), base.a);
+		}
+		[branch] if (heightScale > 0)
+		{
+			input.uv = ParallaxUV(heightMap, sampler_heightMap, input.uv, heightScale, context, input.tangentWS);
+			if (albedoUV <= 0.5) base.rgb = ReadAlbedo(input).rgb;
+		}
+		float3 relief = float3(0, 0, 1);
+		[branch] if (heightNormal > 0)
+		{
+			relief = HeightNormal(heightMap, sampler_heightMap, input.uv, heightNormal * 0.05);
+		}
+		PBRSurface surface = ReadSurface(input, context, relief, base);
+		PBRLayers layers = ReadVolume(input, subsurface);
+		layers.subsurface = subsurface;
+		layers.scatterRadius = scatterRadius;
+		layers.scatterColor = scatterColor.rgb;
+		float3 color = ShadeLayeredPBR(context, surface, layers);
+		return float4(ApplySurfaceFog(color, context, base.a), base.a);
+	}
+	ENDHLSL
+}
+)hlsl";
+
+	inline const std::string glass = "Shader \"Lightsteam/Glass\"\n{" + pbrProperties +
+		R"hlsl(		roughness ("Roughness", Range(0, 1)) = 0.08
+)hlsl" + pbrMaps + R"hlsl(		transmission ("Transmission", Range(0, 1)) = 1
+		transmissionMap ("Transmission (R)", 2D) = "white"
+		transmissionMapTransform ("Transmission UV scale and offset", Vector) = (1, 1, 0, 0)
+		transmissionMapRotation ("Transmission UV rotation (radians)", Float) = 0
+		[Toggle] transmissionMapUV ("Transmission uses UV1", Float) = 0
+)hlsl" + volumeProperties + R"hlsl(	}
+
+	Blend SrcAlpha OneMinusSrcAlpha
+	ZWrite Off
+	HLSLPROGRAM
+	#define LS_CUSTOM_FOG
+	#define LS_TRANSMISSION_MAP
+)hlsl" + pbrSurface + volumeSurface + R"hlsl(
+	float4 Shade(SurfaceInput input, inout LightingContext context)
+	{
+		float4 base = ReadAlbedo(input);
+		clip(base.a - cutoff);
+		PBRSurface surface = ReadSurface(input, context, float3(0, 0, 1), base);
+		return ShadeGlass(context, surface, ReadVolume(input, 0), input.position.z, base.a);
 	}
 	ENDHLSL
 }
@@ -429,7 +683,7 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		float3 sky = reflectionTint.rgb * (0.25 + SampleReflection(context, roughness));
 		float3 water = lerp(color.rgb * diffuse, sky, fresnel) + glints;
 		// The copied background already includes its own fog.
-		water = ApplyHeightFog(water, input.positionWS);
+		water = ApplySurfaceFog(water, context);
 		float opacity = lerp(color.a, 1, fresnel);
 		if (HasSceneColor() && distortion > 0)
 		{
@@ -524,7 +778,7 @@ void LS_Generate(uint3 thread : SV_DispatchThreadID)
 		if (depthMix > 0)
 		{
 			float depth = SampleSceneDepth(sceneDepth, sampler_sceneDepth, input.uv);
-			graded = lerp(graded, depth.xxx * pixel.a, saturate(depthMix));
+			graded = lerp(graded, depth.xxx * (pixel.a * LS_PreExposure()), saturate(depthMix));
 		}
 		return float4(lerp(pixel.rgb, graded, saturate(tint.a)), pixel.a);
 	}

@@ -956,6 +956,8 @@ void WindowLibrary::PopUpFileName()
 		{"Unlit surface", InEngineShaders::unlit},
 		{"Lit", InEngineShaders::lit},
 		{"PBR", InEngineShaders::pbr},
+		{"Layered PBR", InEngineShaders::layeredPbr},
+		{"Glass", InEngineShaders::glass},
 		{"Cel", InEngineShaders::cel},
 		{"Flat", InEngineShaders::flat},
 		{"Vertex Lit", InEngineShaders::vertexLit},

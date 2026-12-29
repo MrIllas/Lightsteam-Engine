@@ -887,7 +887,7 @@ const std::vector<WindowHierarchy::Creation>& WindowHierarchy::Creations()
 	addAudio("Audio Listener", AUDIO_LISTENER);
 	addAudio("Audio Source", AUDIO_SOURCE);
 	addAudio("Music Player", MUSIC_PLAYER);
-	for (auto type : {LightType::Directional, LightType::Point, LightType::Spot})
+	for (auto type : {LightType::Directional, LightType::Point, LightType::Spot, LightType::Area})
 	{
 		const char* label = LightSettings::TypeName(type);
 		creations.push_back({"Light Node", label, [label, type](GameObject* parent)

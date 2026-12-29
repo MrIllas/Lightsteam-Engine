@@ -371,6 +371,9 @@ Output/dev/.lightsteam/
 # Local tests (root only)
 /Tests/
 
+# Local tools (root only: Source/Tools must stay tracked)
+/tools/
+
 !Source/External/SDL_ttf/lib/
 !Source/External/SDL_ttf/lib/x64/
 !Source/External/SDL_ttf/lib/x64/SDL3_ttf.lib

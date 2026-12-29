@@ -201,7 +201,8 @@ namespace Inspector
 				result["Camera"] = Camera{}.Settings();
 				break;
 			case REFLECTION_PROBE:
-				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f}, {"priority", 0}};
+				result["ReflectionProbe"] = {{"texture", ""}, {"extents", {5.f, 3.f, 5.f}}, {"fade", 1.f}, {"intensity", 1.f},
+					{"priority", 0}, {"captureMode", 0}, {"captureSize", 128}, {"refreshFrames", 1}, {"planeTolerance", .08f}};
 				break;
 			case LIGHT:
 				result["Light"] = LightSettings{}.Save();

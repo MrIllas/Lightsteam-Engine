@@ -23,7 +23,7 @@ The phase numbers below apply to Standard 3D only. Shader Graph remains outside 
 | New scenes | [Default camera](../Source/Camera.h), one [directional light](../Source/SceneFormat.cpp) and ambient color | No environment map, shadows, tone mapping or anti-aliasing by default. The [showcase](../Source/ProjectCreation.cpp) explicitly configures more lighting. |
 | Materials | [GGX metallic/roughness PBR](../Source/ShaderLighting.h), normal, occlusion and emission maps, Lit, Cel and custom surfaces | Rough metals and small highlights need better filtering. New materials start on Lit. |
 | Indirect light | Ambient color or sky irradiance, prefiltered panorama and two imported box-projected reflection maps per skybox | A lit wall cannot bounce its color onto a character. A moving object is missing from static reflections. |
-| Shadows | Three sun cascades, point and spot maps, depth bias and filtering | A [16-tile atlas](../Source/Graphics.h) can run out of space. A point light needs six tiles. |
+| Shadows | Three sun cascades, point and spot maps, depth bias and filtering | The original 16-tile atlas could run out of space. A point light needs six tiles. |
 | Image stability | FXAA or MSAA, generated motion shader pass | No complete previous-frame camera, object and bone history for temporal reconstruction. |
 | Post-processing | HDR intermediate, exposure and histogram adaptation, tone mapping, bloom, basic grading and custom effects | Limited local grading, depth and atmospheric effects. Output is SDR. |
 | Scale | Frustum culling, instancing, static mesh levels of detail and mipmaps | Grazing angles need better filtering. Measure visibility costs and texture pressure in dense environments. |
@@ -195,10 +195,52 @@ incur no temporal passes or history allocations.
 
 ## Stage 2 — Optional HDRP-quality features from phase 7 onward
 
-Treat these as an unranked backlog. Choose a feature when a game has a visible need and
-a representative scene can demonstrate the gain within budget. Keep each option off by
-default and expose it in the relevant camera, lighting or material settings. A project
-can adopt one feature without switching pipelines or converting materials.
+The optional features below use the same Forward+ view, light clusters and scene assets.
+Start with the existing camera. Change one control at a time and compare the same view.
+The defaults leave advanced effects disabled. Ordinary PBR also compensates for energy
+lost on rough surfaces. Existing materials keep their assigned shaders.
+
+| Where to start | Available controls | Cost and fallback |
+| --- | --- | --- |
+| [Project or camera quality](../Resources/Docs/API/Camera.md#standard-3d-quality) | GTAO, contact distance, PCSS radius, static shadow caching and screen reflections | GTAO and sun contacts share demand-driven depth. Dynamic or uncertain caster coverage forces a tile redraw. SSR builds four min/max levels at 4×, 16×, 64× and 256× reductions over the full-resolution depth copy. Only reflection receivers replay with equal depth, before decal application. A miss retains local or sky lighting. |
+| [Reflection probe component](../Resources/Docs/API/Skybox.md#live-reflection-probes) | Baked, realtime and planar modes, resolution, refresh interval and plane tolerance | One shared cube face per frame plus at most one visible mirror per Standard view. No recursive captures or readback. |
+| [Scene Lighting](../Resources/Docs/API/RenderSettings.md#standard-3d-scene-lighting) | Sun-linked atmosphere, animated cloud layer, volumetric fog, shafts and dynamic diffuse GI | A custom panorama takes precedence over procedural atmosphere. The CPU traces a bounded number of probes each frame. Retain the bake for uncovered regions. |
+| [Lights](../Resources/Docs/API/Light.md#physical-units-and-color-temperature) | Lux, lumens, kelvin and rectangular emitters | Area lights use solid-angle diffuse illumination, a rectangular specular approximation and either center-sampled raster shadows or ray samples on the emitter. |
+| [Materials and HLSL](../Resources/Docs/Assets/Shaders.md#layered-surface-example) | Layered PBR and Glass, parallax, height normals, coat, anisotropy, sheen, subsurface diffusion, transmission, absorption and refraction | A depth-aware screen-space diffusion profile supplements local scattering. Glass samples completed layers behind the current draw. Author a surface once for depth, picking, shadows, motion and captures. |
+| [Camera](../Resources/Docs/API/Camera.md#advanced-grading-and-lenses) | Dynamic resolution, temporal reconstruction, RGB grading, LUT, local exposure, blended volumes, focus blur, motion blur, grain, distortion and chromatic aberration | Temporal effects use current and previous geometry, invalidate history at cuts and precede the output UI. Unsupported or shared-depth views use the compatible spatial path. |
+
+### Stage 2A–2G implementation
+
+Standard 3D keeps one Forward+ material pass. Optional Vulkan ray queries supply
+shadow visibility and incoming light. A surface can evaluate the same values with
+a PBR response, cel bands or custom HLSL. Choose each effect in the scene's
+[Lighting window](../Resources/Docs/Editor/Lighting.md#hardware-ray-tracing).
+
+| Phase | Implementation | Remaining limits to check in a game |
+| --- | --- | --- |
+| 2A | Manual EV100, pre-exposure before FP16 writes, exposure-aware history, variance clipping, motion and coverage handling, display FXAA and sorted refractive layers | Very bright inputs can still clip. Motion without previous vertex data and intersecting transparent meshes need scene-specific checks. |
+| 2B | 28 shadow tiles, area highlights, hierarchical screen reflections and independent ray-traced shadows and reflections | Four shadowed lights can use rays per view. Raster shadows also serve volumetrics and fallback pixels. Smooth reflections use the reconstructed geometric normal. |
+| 2C | Directional diffuse probes, two optional detail grids, adaptive placement, cached geometry and single-bounce ray GI | CPU probes refresh over multiple frames. Secondary rays approximate hit albedo and emission using 8 × 8 maps and a bounded set of lights. They cannot run arbitrary material programs or reproduce shader-only displacement. |
+| 2D | Layered glTF imports with per-map transforms, depth-aware skin diffusion and sorted glass snapshots | Diffusion and refraction depend on screen coverage. Glass panes add copy cost. Unsupported material extensions still produce diagnostics. |
+| 2E | Scattering and distance haze, volumetric clouds, cloud shadows, four local fog boxes and fogged transparency | Cloud and volume integrators use bounded sampling. Check temporal stability at grazing angles. |
+| 2F | Reuse the visibility prepass, mesh acceleration structures and per-view history. Half-resolution ray lighting reconstructs at surface depth. Combine reflection and diffusion replays. Share bindings for repeated materials within each shadow, depth and motion pass. | Cutouts and animated meshes can dominate build and traversal time. Measure GPU and frame percentiles together. |
+| 2G | The [hybrid benchmark](../tools/Standard3DBenchmark/Hybrid.py) replays the two Vault scenes and accepts matched HDRP images and timings. | Matched HDRP evidence is outstanding. The historical numbers below cover earlier Lightsteam builds. |
+
+[RayLighting.cpp](../Source/RayLighting.cpp) chooses the geometry and lights.
+[GraphicsRays.inl](../Source/GraphicsRays.inl) records acceleration builds,
+barriers and the [compute pass](../Source/RayLighting.hlsl). Each camera owns
+its two flight slots. Unsupported devices use raster lighting. See the
+[Khronos build synchronization requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBuildAccelerationStructuresKHR.html)
+and the [Vulkan ray query example](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html).
+
+For an HDRP comparison, match the physical camera and exposure first, then
+the sun diameter, light sizes, shadow distance, geometry, masks and sample
+counts. Include a moving occluder, an offscreen emitter and a transmissive
+surface. Record coverage differences explicitly. See
+[HDRP exposure](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Override-Exposure.html)
+and [HDRP ray-traced shadows](https://docs.unity3d.com/Packages/com.unity.render-pipelines.high-definition@17.0/manual/Ray-Traced-Shadows.html).
+
+The following checks define ongoing acceptance for changes to each group.
 
 ### Upgrade shadow detail and reflections
 
@@ -245,10 +287,9 @@ and camera overlays sharp.
 
 ### Evaluate dynamic lighting
 
-Compare dynamic global illumination (GI), such as probe-based diffuse GI, against the
-phase 5 bake. Test moving lights, emissive objects and changing geometry. Consider hardware
-ray-traced reflections only where they materially improve the result within budget. Retain
-a working raster path on devices without ray tracing.
+Compare dynamic probes and the single-bounce ray solution against the phase 5 bake.
+Test moving lights, emissive objects and changing geometry. Measure the combined cost
+of ray-traced reflections, shadows and diffuse GI. Repeat with device support disabled.
 
 **Check** image quality, update latency, leaks, GPU memory and sustained frame times on
 the same camera path. Keep every stage on the same Forward+ renderer. Deferred rendering
@@ -263,10 +304,10 @@ The [Vulkan backend](../Source/Graphics.cpp) owns targets, synchronization and r
 | Order | Stage 1 work when requested | Optional additions in Stage 2 |
 | --- | --- | --- |
 | 1 | Cull, choose levels of detail and schedule shadow updates | Refresh selected reflection probes and cached shadows |
-| 2 | Supply depth on demand. Reconstruct normals or render them when needed. Produce motion only for temporal consumers. | Supply roughness and hierarchical depth for SSR |
+| 2 | Supply depth on demand. Reconstruct normals or render them when needed. Produce motion only for temporal consumers. | Share depth with ray queries and reconstruct surface normals |
 | 3 | Build light clusters and evaluate SSAO when enabled | Substitute GTAO, evaluate contact shadows and update dynamic GI |
 | 4 | Draw the sky before geometry and shade opaque surfaces and decals with Forward+, indirect light and reflections | Include advanced materials, area lights and atmospheric sky |
-| 5 | Apply height fog. Provide completed opaque color and depth on request, then draw sorted, fogged transparencies. | Resolve SSR and integrate volumetrics before the color snapshot |
+| 5 | Apply height fog. Provide completed opaque color and depth on request, then draw sorted, fogged transparencies. | Build hierarchical depth and replay screen reflections before decals and integrate volumetrics before the transparent color snapshot |
 | 6 | Resolve MSAA or optional TAA before the HDR finish. Apply bloom and tone mapping, then FXAA if selected. Composite UI at output resolution. | Use temporal upscaling and selected lens or grading effects before UI |
 
 This is a dependency order. Combine or skip work when a view can reuse a result. Keep
@@ -295,6 +336,129 @@ from uncapped benchmark settings.
   GPU time, frame-time change and memory cost. Verify that disabling it restores the baseline
   image and performance within measured run-to-run variation. Test the fallback on a device
   without the required capability. Measure common combinations separately.
+
+## Stage 2A–2G measurements
+
+The [hybrid benchmark](../tools/Standard3DBenchmark/README.md#forward-ray-lighting)
+used an RTX 3060, driver 616.92 and a Release offscreen player with validation
+disabled. Each case warmed for 124 frames, measured 300 updates, replayed for
+GPU timings and captured seven camera poses. VSync and frame limiting were off.
+These are single runs of each configuration. Use the restored case to gauge
+within-run variation.
+
+Both Vault scenes used 1920 × 1080 native rasterization with FXAA. The additional
+Meadow run reconstructed 1920 × 1080 from 1152 × 648, using motion vectors and
+temporal history. Rays used half the internal width and height and one sample.
+The ray column reports the GPU scope for tracing and acceleration builds.
+The frame also includes shading, visibility and other camera work.
+
+| Scene | Ray effects | FPS | P50 ms | P95 ms | P99 ms | GPU ms | Ray ms | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Medieval Village | Raster | 129.4 | 7.46 | 9.50 | 9.94 | 7.16 | 0.00 | 978.5 |
+| Medieval Village | Shadows | 115.5 | 8.36 | 10.92 | 12.08 | 7.78 | 0.34 | 1011.9 |
+| Medieval Village | Reflections | 112.4 | 8.83 | 10.91 | 13.49 | 8.23 | 0.60 | 1011.9 |
+| Medieval Village | Diffuse GI | 101.2 | 10.01 | 11.49 | 12.08 | 8.54 | 0.92 | 1011.9 |
+| Medieval Village | All three | 93.8 | 10.46 | 12.93 | 21.93 | 9.83 | 1.42 | 1011.9 |
+| Medieval Village | Restored | 126.3 | 7.76 | 9.93 | 10.48 | 6.89 | 0.00 | 979.3 |
+| Meadow | Raster | 59.8 | 16.64 | 19.94 | 21.73 | 16.26 | 0.00 | 738.5 |
+| Meadow | Shadows | 52.9 | 18.93 | 21.47 | 22.64 | 18.54 | 0.70 | 780.6 |
+| Meadow | Reflections | 52.6 | 19.02 | 24.85 | 29.79 | 18.71 | 2.22 | 780.6 |
+| Meadow | Diffuse GI | 47.4 | 21.06 | 25.13 | 32.15 | 20.72 | 2.44 | 780.6 |
+| Meadow | All three | 39.6 | 25.03 | 30.76 | 35.80 | 24.20 | 4.70 | 780.6 |
+| Meadow | Restored | 60.9 | 16.24 | 20.54 | 26.85 | 16.20 | 0.00 | 746.6 |
+| Meadow with temporal upscaling | Raster | 109.9 | 9.07 | 10.93 | 13.12 | 8.85 | 0.00 | 681.9 |
+| Meadow with temporal upscaling | All three | 74.6 | 13.38 | 16.05 | 19.98 | 12.49 | 2.19 | 703.7 |
+| Meadow with temporal upscaling | Restored | 109.6 | 9.20 | 10.87 | 14.68 | 8.64 | 0.00 | 690.0 |
+
+Medieval Village stayed inside the 16.67 ms p95 budget with all three effects.
+Meadow needed temporal upscaling for that target on this machine. Inspect fine
+foliage at native resolution before choosing a scale. The benchmark checks
+restoration at every pose and records residual pixel differences. The separate
+device fallback check disables Vulkan ray queries on the same GPU. Independent
+non-RT hardware and matched HDRP renders remain unverified.
+
+## Earlier Stage 2 verification
+
+The Release player ran on an RTX 3060 with driver 616.92. Each run used native
+1920 × 1080 at 4× MSAA, uncapped, offscreen and without validation. Each scene
+warmed for 120 frames before 600 measured updates. GPU medians came from a separate
+replay. A second process repeated each project. Both runs kept the original scene
+settings. The optional Stage 2 effects were measured separately.
+
+| Scene | FPS | P50 ms | P95 ms | Repeat P95 ms | Final P95 ms | P99 ms | GPU median ms | Peak allocated MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Courtyard | 98.6 | 10.20 | 12.37 | 12.20 | 11.90 | 13.54 | 8.91 | 576 |
+| Water | 107.4 | 8.87 | 11.80 | 12.33 | 12.49 | 12.40 | 8.74 | 628 |
+| Stylized | 127.0 | 7.76 | 9.72 | 11.02 | 10.74 | 10.96 | 7.83 | 555 |
+| Reflections | 151.8 | 6.27 | 8.01 | 8.30 | 8.39 | 11.33 | 6.00 | 576 |
+| Motion | 125.6 | 7.64 | 9.81 | 10.28 | 10.00 | 10.32 | 7.59 | 555 |
+| Lights (103 point lights and one sun) | 77.5 | 12.90 | 14.82 | 15.91 | 19.02 | 21.66 | 12.61 | 640 |
+| Bounce | 153.7 | 6.33 | 8.51 | 8.35 | 8.31 | 8.85 | 5.67 | 914 |
+| Interior | 157.0 | 6.01 | 8.36 | 8.33 | 8.45 | 9.25 | 5.78 | 914 |
+| Fox | 255.5 | 3.60 | 4.87 | 4.90 | 4.96 | 5.15 | 3.40 | 551 |
+
+The first two runs preceded a change to release unused attachments. Except for
+the repeat and final P95 columns, values describe the first run. The allocator
+peak includes resources still in flight. In those two runs all nine scenes met
+the 16.67 ms P95 target. Across 10,800 frames, 58 took longer, including 43 in Lights.
+
+The final build matched all 18 reference captures. Eight scenes met the target.
+Lights reached 19.02 ms P95 with 40 of 600 frames above 16.67 ms. Its separate
+GPU replay measured 14.24 ms P95. Three further runs of Lights in isolation
+measured 14.86, 14.98 and 14.85 ms P95, with 14 of 1,800 frames above the
+target. Their captures matched the full run. The source of the intermittent
+spikes during the full sequence is still unconfirmed.
+
+A Vulkan specialization constant removes unused lighting code on ordinary views.
+Courtyard's median GPU time fell from 11.43 ms to 8.91 ms on the first run.
+Both captured poses in all nine scenes matched the initial Stage 2 implementation
+and the repeat exactly. Earlier Stage 1 materials can differ slightly due to
+energy compensation.
+
+The editor, loose and packed showcase exports passed separate Vulkan validation.
+The shader cache check measured 4.01 s for a cold PBR compile and 45 ms for a
+cache hit. The validation driver exercised fallback configurations on the same
+GPU. These results cover Lightsteam on one device. An independent comparison
+with another renderer and a second hardware configuration remains open.
+
+See the [comparison procedure](../tools/Standard3DBenchmark/README.md#stage-2-comparisons)
+to repeat these runs or capture individual settings.
+
+### Stage 2 effect costs
+
+The final attachment cleanup was checked with 34 Courtyard comparisons. Each case
+uses 48 warmup frames, 60 measured frames and two capture positions. The settings
+below use their own matched baselines. GPU changes are differences between medians.
+Changes in P95 over short runs can reflect scheduling noise. Use longer runs before
+choosing the settings for a game.
+
+| Setting | Before P95 ms | Enabled P95 ms | Restored P95 ms | GPU change ms |
+| --- | ---: | ---: | ---: | ---: |
+| GTAO | 11.12 | 14.26 | 11.24 | +3.21 |
+| Sun contact shadows | 11.85 | 14.58 | 11.55 | +2.98 |
+| PCSS | 11.52 | 14.14 | 11.67 | +1.75 |
+| Screen reflections | 11.29 | 14.78 | 12.02 | +2.74 |
+| Realtime probe | 11.56 | 16.29 | 11.43 | +3.23 |
+| Planar reflection | 11.75 | 14.04 | 11.38 | +1.96 |
+| Volumetric fog | 11.68 | 15.77 | 11.64 | +4.83 |
+| Dynamic diffuse GI | 11.80 | 16.95 | 11.86 | +1.30 |
+| Clear coat | 11.68 | 12.21 | 12.11 | +0.55 |
+| Parallax and height normals | 11.67 | 14.78 | 12.10 | +2.48 |
+| Glass | 12.10 | 13.90 | 11.59 | +2.30 |
+| Outdoor combination | 11.95 | 18.62 | 12.54 | +7.17 |
+| Dynamic resolution, finishing at 1440 × 810 | 12.24 | 8.75 | 12.12 | −4.14 |
+| Temporal upscaling from 1440 × 810 | 11.77 | 7.78 | 13.63 | −4.53 |
+
+Outdoor combines GTAO, contact and soft shadows, shadow caching, local exposure,
+atmospheric sky, clouds and volumetric fog. The last two rows reduce internal
+resolution while preserving 1920 × 1080 output. Temporal reconstruction replaces
+MSAA. Compare the output images before deciding whether those savings are useful.
+
+All 68 restored images matched their baselines exactly. Dedicated GPU passes and
+live attachment memory returned to baseline. The allocator can keep reusable
+resources, including the built-in sky texture and light cluster storage. Switching
+off dynamic resolution returned to 354.8 MiB of live attachments after using
+239.2 MiB at reduced resolution.
 
 ## Reference techniques
 

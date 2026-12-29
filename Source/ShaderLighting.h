@@ -1,5 +1,8 @@
 #pragma once
 #include <string>
+#include "ShaderAtmosphere.h"
+#include "ShaderVisibility.h"
+#include "ShaderLayers.h"
 
 namespace InEngineShaders
 {
@@ -32,6 +35,7 @@ float4 LS_SelectionMask(float depth, float primary)
 
 #ifdef LIGHTSTEAM_EXTENDED
 [[vk::binding(1, 0)]] ByteAddressBuffer LS_ClusterData;
+[[vk::binding(12, 0)]] ByteAddressBuffer LS_RayResults;
 [[vk::binding(2, 0)]] Texture2D<float> LS_ShadowAtlas;
 [[vk::binding(3, 0)]] SamplerState LS_ShadowSampler;
 [[vk::binding(4, 0)]] Texture2D<float4> LS_Environment;
@@ -68,6 +72,7 @@ struct LightSample
 	float coneAttenuation;
 	float shadowVisibility;
 	float3 color;
+	float solidAngle;
 };
 
 float3 LS_Unit(float3 v)
@@ -144,12 +149,29 @@ float LinearEyeDepth(float depth)
 		(depth * LS_MATRIX_P[3][2] - LS_MATRIX_P[2][2]));
 }
 
+float3 LS_ViewPosition(float2 uv, float depth)
+{
+	// Solve xy = origin + slope * z. The z terms include subpixel jitter,
+	// and a mirror's oblique depth plane also depends on x and y.
+	float2 ndc = uv * 2 - 1;
+	float2 scale = rcp(float2(LS_MATRIX_P[0][0], LS_MATRIX_P[1][1]));
+	float2 origin = (ndc * LS_MATRIX_P[3][3] - float2(LS_MATRIX_P[0][3], LS_MATRIX_P[1][3])) * scale;
+	float2 slope = (ndc * LS_MATRIX_P[3][2] - float2(LS_MATRIX_P[0][2], LS_MATRIX_P[1][2])) * scale;
+	float4 plane = LS_MATRIX_P[2] - depth * LS_MATRIX_P[3];
+	float denominator = dot(plane.xy, slope) + plane.z;
+	float z = -(dot(plane.xy, origin) + plane.w) /
+		(abs(denominator) < 1e-8 ? (denominator < 0 ? -1e-8 : 1e-8) : denominator);
+	return float3(origin + slope * z, z);
+}
+
+float LinearEyeDepth(float depth, float2 uv)
+{
+	return abs(LS_ViewPosition(uv, depth).z);
+}
+
 float3 ReconstructWorldPosition(float2 uv, float depth)
 {
-	float z = -LinearEyeDepth(depth);
-	float2 xy = ((uv * 2 - 1) * (z * LS_MATRIX_P[3][2] + LS_MATRIX_P[3][3]) -
-		float2(LS_MATRIX_P[0][3], LS_MATRIX_P[1][3])) / float2(LS_MATRIX_P[0][0], LS_MATRIX_P[1][1]);
-	return _WorldSpaceCameraPos + mul(float3(xy, z), (float3x3)LS_MATRIX_V);
+	return _WorldSpaceCameraPos + mul(LS_ViewPosition(uv, depth), (float3x3)LS_MATRIX_V);
 }
 
 // Completed opaque inputs are scoped to this view. The optional prepass is
@@ -160,7 +182,9 @@ bool HasSceneDepth() { return LS_SceneInputs.y > 0; }
 float4 SampleSceneColor(float2 uv)
 {
 	if (!HasSceneColor()) return 0;
-	return LS_OpaqueColor.SampleLevel(LS_ShadowSampler, saturate(uv), 0);
+	float4 color = LS_OpaqueColor.SampleLevel(LS_ShadowSampler, saturate(uv), 0);
+	color.rgb /= LS_PreExposure();
+	return color;
 }
 
 float SampleSceneDepth(float2 uv)
@@ -172,13 +196,16 @@ float SampleSceneDepth(float2 uv)
 float SoftIntersection(float4 position, float distance)
 {
 	if (!HasSceneDepth() || distance <= 0) return 1;
-	float depth = SampleSceneDepth(GetScreenUV(position.xy));
+	float2 uv = GetScreenUV(position.xy);
+	float depth = SampleSceneDepth(uv);
 	if (depth >= 1) return 1;
-	return saturate((LinearEyeDepth(depth) - LinearEyeDepth(position.z)) / distance);
+	return saturate((LinearEyeDepth(depth, uv) - LinearEyeDepth(position.z, uv)) / distance);
 }
 
 // The generated fragment program uses the same BlendMode as its Vulkan pipeline.
 [[vk::constant_id(19539)]] const uint LS_FogBlend = 0;
+// Vertex lighting and offline evaluation keep the general path by default.
+[[vk::constant_id(19540)]] const uint LS_ExtendedLighting = 1;
 
 float3 ApplyHeightFog(float3 color, float3 positionWS, float alpha = 1)
 {
@@ -205,12 +232,14 @@ float3 ApplyHeightFog(float3 color, float3 positionWS, float alpha = 1)
 	return ApplyFog(color, fog, lengthInFog, density * factor);
 }
 
+)" + visibility + R"(
 float LS_ComputeOcclusion(float2 uv, float3 positionWS, float3 normalWS, float eye, float2 size)
 {
 	float radius = LS_Occlusion.y;
 	float scale = LS_Style.y > .5 ? 1 : max(.001, eye);
 	float2 extent = .5 * radius * abs(float2(LS_MATRIX_P[0][0], LS_MATRIX_P[1][1])) / scale;
-	if (extent.y * size.y < 1) return 1;
+	if (extent.y * size.y < 1 || LS_Occlusion.x <= 0) return 1;
+	if (LS_ExtendedLighting && LS_Detail.x > 0) return LS_GroundTruth(uv, positionWS, normalWS, size, extent);
 	// Both quality paths evaluate the same stable spiral against full-resolution depth.
 	float obscurance = 0;
 	float2 dir = float2(1, 0);
@@ -232,11 +261,12 @@ float LS_ComputeOcclusion(float2 uv, float3 positionWS, float3 normalWS, float e
 	return saturate(1 - 2 * LS_Occlusion.x * obscurance / count);
 }
 
-float GetAmbientOcclusion(LightingContext context)
+float LS_Visibility(LightingContext context, bool contact)
 {
-	if (LS_Occlusion.x <= 0) return 1;
+	if (!contact && LS_Occlusion.x <= 0) return 1;
 	float2 uv = GetScreenUV(context.pixelPosition);
 	float eye = abs(mul(LS_MATRIX_V, float4(context.positionWS, 1)).z);
+	if (LS_SceneInputs.z == 0 && contact) return LS_ContactVisibility(context.positionWS, context.normalWS);
 	if (LS_SceneInputs.z == 0)
 		return LS_ComputeOcclusion(uv, context.positionWS, context.normalWS, eye, LS_Raster.zw);
 
@@ -253,14 +283,19 @@ float GetAmbientOcclusion(LightingContext context)
 	{
 		int2 offset = int2(i & 1, i >> 1);
 		int2 pixel = clamp(int2(floor(p)) + offset, 0, int2(size) - 1);
-		float2 tap = LS_OcclusionDepth.Load(int3(pixel, 0)).xy;
+		float3 tap = LS_OcclusionDepth.Load(int3(pixel, 0)).xyz;
 		float2 bilinear = lerp(1 - f, f, float2(offset));
 		float w = tap.y > 0 ? saturate(1 - abs(tap.y - eye) / tolerance) : 0;
 		w *= bilinear.x * bilinear.y;
-		total += tap.x * w;
+		total += (contact ? tap.z : tap.x) * w;
 		weight += w;
 	}
 	return weight > 1e-5 ? total / weight : 1;
+}
+
+float GetAmbientOcclusion(LightingContext context)
+{
+	return LS_Visibility(context, false);
 }
 
 LightingContext GetLightingContext(float3 positionWS, float3 normalWS, float2 pixelPosition)
@@ -325,6 +360,7 @@ float LS_CompareShadow(int tile, float3 projected)
 		float depth = LS_ShadowAtlas.SampleLevel(LS_ShadowSampler, pos, 0);
 		return lerp(1, step(reference, depth), saturate(LS_ShadowSettings[tile].z));
 	}
+	if (LS_ExtendedLighting && LS_Detail.z > 0) return LS_SoftShadow(tile, uv, reference, rect.xy + stepSize * .5, limit);
 	// Quadratic weights move continuously as the projected point crosses a texel.
 	float2 phase = frac(uv / stepSize) - 0.5;
 	float2 left = 0.5 * (0.5 - phase) * (0.5 - phase);
@@ -344,12 +380,59 @@ float LS_CompareShadow(int tile, float3 projected)
 	return lerp(1, total, saturate(LS_ShadowSettings[tile].z));
 }
 
+// Edge-aware reconstruction of the camera's ray samples. Invalid or disoccluded
+// pixels retain the ordinary atlas, probes and sky, including on transparent draws.
+float4 LS_RayLighting(LightingContext context, uint component, out float coverage)
+{
+	coverage = 0;
+	float4 sum = 0;
+	if (!LS_ExtendedLighting || LS_RaySettings.x <= 0) return sum;
+	uint2 grid = uint2(LS_RaySettings.xy);
+	float2 uv = GetScreenUV(context.pixelPosition);
+	float2 cell = uv * grid - .5;
+	float eye = abs(mul(LS_MATRIX_V, float4(context.positionWS, 1)).z);
+	float total = 0;
+	[unroll] for (int i = 0; i < 4; ++i)
+	{
+		int2 shift = int2(i & 1, i >> 1);
+		int2 pixel = clamp(int2(floor(cell)) + shift, 0, int2(grid) - 1);
+		uint offset = uint(pixel.y * grid.x + pixel.x) * 32;
+		uint4 data = LS_RayResults.Load4(offset);
+		if (!data.w) continue;
+		float3 normal = float3(data.y & 255, (data.y >> 8) & 255, (data.y >> 16) & 255) / 127.5 - 1;
+		float delta = abs(LinearEyeDepth(asfloat(data.x)) - eye);
+		float accept = saturate(1 - delta / max(.004, eye * .009)) * saturate(2 * dot(normal, context.normalWS));
+		float2 weights = lerp(1 - frac(cell), frac(cell), shift);
+		float weight = weights.x * weights.y * accept;
+		float4 sampleValue;
+		if (component == 0)
+			sampleValue = float4(data.z & 255, (data.z >> 8) & 255, (data.z >> 16) & 255, data.z >> 24) / 255;
+		else
+		{
+			uint2 packed = LS_RayResults.Load2(offset + 8 + component * 8);
+			sampleValue = f16tof32(uint4(packed & 65535, packed >> 16));
+			sampleValue.rgb *= 256;
+		}
+		sum += sampleValue * weight;
+		total += weight;
+	}
+	coverage = saturate(total * 4);
+	return sum / max(total, 1e-6);
+}
+
 float GetShadowVisibility(LightingContext context, uint id)
 {
 #if LS_PASS == 1
 	return 1;
 #else
-	if (LS_Shadow.x < 0.5 || LS_ObjectSettings.w > 0) return 1;
+	if (LS_ObjectSettings.w > 0) return 1;
+	[branch] if (LS_ExtendedLighting && LS_RaySettings.x > 0 && id && any(LS_RayLights == id))
+	{
+		float coverage;
+		float4 occluded = LS_RayLighting(context, 0, coverage);
+		if (coverage > .5) return 1 - dot(occluded, float4(LS_RayLights == id));
+	}
+	if (LS_Shadow.x < 0.5) return 1;
 	float eyeDepth = abs(mul(LS_MATRIX_V, float4(context.positionWS, 1)).z);
 	float visibility = 1;
 	float blend = 1;
@@ -372,7 +455,7 @@ float GetShadowVisibility(LightingContext context, uint id)
 		}
 		if (eyeDepth <= split * .9) return visibility;
 		blend = saturate((eyeDepth / split - .9) * 10);
-		if (tile + 1 >= int(LS_Shadow.x) || LS_ShadowSettings[min(tile + 1, 15)].x != settings.x)
+		if (tile + 1 >= int(LS_Shadow.x) || LS_ShadowSettings[min(tile + 1, 27)].x != settings.x)
 			return lerp(visibility, 1, blend);
 	}
 	return visibility;
@@ -385,7 +468,7 @@ LightSample LS_EvaluateLight(LightsteamLightData data, LightingContext context)
 	result.id = uint(data.spot.w);
 	result.type = data.position.w > 0 ? max(1u, uint(data.spot.z)) : 0u;
 	result.direction = -data.direction.xyz;
-	result.sourceColor = data.color.rgb;
+	result.sourceColor = LS_LightRadiance(data);
 	result.distanceAttenuation = 1;
 	result.coneAttenuation = 1;
 	result.shadowVisibility = 1;
@@ -402,11 +485,25 @@ LightSample LS_EvaluateLight(LightsteamLightData data, LightingContext context)
 		float cone = saturate(dot(-result.direction, data.direction.xyz) * data.spot.x + data.spot.y);
 		result.distanceAttenuation = fade * fade / squared;
 		result.coneAttenuation = cone * cone;
+		[branch] if (LS_ExtendedLighting && result.type == 3)
+		{
+			float projected = LS_Rectangle(data, offset, result.direction);
+			result.solidAngle = projected * data.spot.x * data.spot.y;
+			result.distanceAttenuation = fade * fade * projected;
+			result.coneAttenuation = 1;
+		}
 	}
 	// Clusters conservatively include lights beyond their range or cone.
 	[branch] if (data.direction.w >= 0 && result.distanceAttenuation > 0 && result.coneAttenuation > 0)
 	{
 		result.shadowVisibility = GetShadowVisibility(context, result.id);
+	}
+	if (LS_ExtendedLighting && LS_Detail.y > 0 && result.id == LS_LightCount.y && LS_ObjectSettings.w <= 0)
+		result.shadowVisibility = min(result.shadowVisibility, LS_Visibility(context, true));
+	if (LS_ExtendedLighting && LS_CloudLayer.z > 0 && result.type == 0 && result.id == LS_LightCount.y)
+	{
+		float visibility = LS_CloudTransmission(context.positionWS, result.direction, LS_WorldSky, LS_CloudLayer);
+		result.shadowVisibility *= lerp(1, visibility, LS_CloudLayer.z);
 	}
 	result.color = result.sourceColor * result.distanceAttenuation * result.coneAttenuation * result.shadowVisibility;
 	return result;
@@ -493,6 +590,24 @@ float4 LS_DiffuseProbe(LightingContext context)
 	return float4(indirect.rgb * LS_LightmapST.w, indirect.a);
 }
 
+)" + medium + R"(
+float3 LS_EnvironmentRadiance(float3 base, float3 positionWS, float3 direction, float blur)
+{
+	[branch] if (!LS_ExtendedLighting || !any(LS_WorldSky.xy > 0)) return base;
+	float transmission;
+	// Trace the cloud layer only once per visible sky pixel. Materials estimate
+	// its optical depth with the same three density samples as sun shadows.
+	float4 sky = LS_WorldSky;
+	if (LS_CloudLayer.y > 0) sky.y = 0;
+	float3 rgb = LS_SkyRadiance(base, direction, LS_WorldSun.xyz, LS_WorldRadiance.rgb, sky, blur,
+		positionWS, float4(LS_CloudLayer.x, 0, 0, 0), transmission);
+	if (LS_CloudLayer.y <= 0 || direction.y <= 0 || LS_WorldSky.y <= 0) return rgb;
+	float cloud = 1 - LS_CloudTransmission(positionWS, direction, LS_WorldSky, LS_CloudLayer);
+	cloud = lerp(cloud, LS_WorldSky.y, blur * blur);
+	float3 light = LS_WorldSun.w > 0 ? LS_WorldRadiance.rgb : 1;
+	return lerp(rgb, rgb * .18 + light * (.24 + .38 * saturate(LS_WorldSun.y)), cloud);
+}
+
 float3 LS_SkyDiffuse(LightingContext context)
 {
 	float intensity = LS_EnvironmentSettings.z;
@@ -501,18 +616,16 @@ float3 LS_SkyDiffuse(LightingContext context)
 	LS_Environment.GetDimensions(0, width, height, levels);
 	float lod = min(levels - 1.0, max(1.0, levels - 5.0));
 	float2 uv = LS_PanoramaUV(context.normalWS, LS_EnvironmentSettings.xy, lod, height);
-	return LS_Environment.SampleLevel(LS_EnvironmentSampler, uv, lod).rgb * intensity * LS_EnvironmentTint.rgb;
+	float3 base = LS_Environment.SampleLevel(LS_EnvironmentSampler, uv, lod).rgb;
+	return LS_EnvironmentRadiance(base, context.positionWS, context.normalWS, 1) * intensity * LS_EnvironmentTint.rgb;
 }
 
-float3 GetUnoccludedIndirectDiffuse(LightingContext context)
+// Alpha reports baked coverage. Share the remaining environment sample with
+// live probes, so mixed volumes still evaluate the sky at most once.
+float4 LS_BakedDiffuse(LightingContext context)
 {
-	if (LS_Indirect.w == 1) return LS_Indirect.rgb;
-	[branch] if (LS_Indirect.w > 1)
-	{
-		float4 probes = LS_DiffuseProbe(context);
-		if (probes.a >= 1) return probes.rgb;
-		return probes.rgb + LS_SkyDiffuse(context) * (1 - probes.a);
-	}
+	if (LS_Indirect.w == 1) return LS_Indirect;
+	[branch] if (LS_Indirect.w > 1) return LS_DiffuseProbe(context);
 	if (LS_Indirect.w < 0 && context.lightmapUV.x >= 0)
 	{
 		// The atlas contains E / pi, before receiver albedo. Don't sample across chart borders.
@@ -520,9 +633,102 @@ float3 GetUnoccludedIndirectDiffuse(LightingContext context)
 		LS_Lightmap.GetDimensions(width, height);
 		float2 inset = 0.5 / float2(width, height);
 		float2 uv = clamp(context.lightmapUV, LS_LightmapST.zw + inset, LS_LightmapST.zw + LS_LightmapST.xy - inset);
-		return LS_Lightmap.SampleLevel(LS_EnvironmentSampler, uv, 0).rgb * LS_Indirect.rgb;
+		return float4(LS_Lightmap.SampleLevel(LS_EnvironmentSampler, uv, 0).rgb * LS_Indirect.rgb, 1);
 	}
-	return LS_SkyDiffuse(context);
+	return 0;
+}
+
+// Directional irradiance and sky visibility share the same first-order basis.
+float4 LS_DirectionalProbe(LightsteamIrradianceProbe probe, float3 normal)
+{
+	float4 x = float4(probe.direction & 1023u) - 511;
+	float4 y = float4((probe.direction >> 10) & 1023u) - 511;
+	float4 z = float4((probe.direction >> 20) & 1023u) - 511;
+	float4 response = max(0, 1 + (x * normal.x + y * normal.y + z * normal.z) * (2.0 / 511.0));
+	return float4(probe.light.rgb, probe.light.w - 1) * response;
+}
+
+float LS_SampleIrradiance(LightingContext context, float4 grid, int start, int3 size, out float4 sum)
+{
+	sum = 0;
+	if (grid.w <= 0) return 0;
+	float3 cell = (context.positionWS - grid.xyz) * grid.w + .04 * context.normalWS;
+	float3 extent = float3(size - 1);
+	float3 edge = min(cell, extent - cell);
+	float fade = saturate(3 * min(edge.x, min(edge.y, edge.z)));
+	if (fade <= 0) return 0;
+	int3 base = int3(floor(cell));
+	float3 t = cell - base;
+	float total = 0;
+	[loop] for (int i = 0; i < 8; ++i)
+	{
+		int3 corner = int3(i & 1, (i >> 1) & 1, i >> 2);
+		int3 index = base + corner;
+		LightsteamIrradianceProbe probe = LS_GIProbes[start + index.x + size.x * (index.y + size.y * index.z)];
+		if (probe.light.w < 1) continue;
+		float3 delta = t - corner;
+		float3 distance = lerp(probe.negative.xyz, probe.positive.xyz, step(0, delta));
+		float3 visibility = saturate((distance - abs(delta)) * 16 + .6);
+		float3 weight = lerp(1 - t, t, corner) * visibility;
+		// Near diagonal partitions, axial visibility alone can admit radiance
+		// from the other side. Only apply the octant test near its ray direction.
+		uint packed = uint(delta.z >= 0 ? probe.positive.w : probe.negative.w);
+		uint shift = (delta.x >= 0 ? 4u : 0u) + (delta.y >= 0 ? 8u : 0u);
+		float diagonal = ((packed >> shift) & 15u) * .125;
+		float3 direction = LS_Unit(delta);
+		float aligned = smoothstep(.83, .98, dot(abs(direction), .577350269.xxx));
+		float blocked = saturate((length(delta) - diagonal - .06) * 12);
+		float facing = saturate(.6 - .4 * dot(context.normalWS, direction));
+		float w = weight.x * weight.y * weight.z * facing * facing * (1 - aligned * blocked);
+		sum += LS_DirectionalProbe(probe, context.normalWS) * w;
+		total += w;
+	}
+	if (total <= 1e-5) return 0;
+	sum /= total;
+	return fade;
+}
+
+float3 LS_ProbeDiffuse(LightingContext context)
+{
+	// Fine volumes take precedence. Blend only the remaining weight into the
+	// coarse grid or bake, with one environment lookup for all live samples.
+	float4 total = 0;
+	float remaining = 1;
+	int volumes = LS_ExtendedLighting && LS_GIGrid.w > 0 ? 3 : 0;
+	[loop] for (int i = 0; i < volumes && remaining > 0; ++i)
+	{
+		float4 sampleLight;
+		float coverage;
+		if (i < 2)
+		{
+			if (LS_GIVolumes[i].w <= 0) continue;
+			coverage = LS_SampleIrradiance(context, LS_GIVolumes[i], 100 + i * 27, int3(3, 3, 3), sampleLight);
+		}
+		else coverage = LS_SampleIrradiance(context, LS_GIGrid, 0, int3(5, 4, 5), sampleLight);
+		total += sampleLight * (coverage * remaining);
+		remaining *= 1 - coverage;
+	}
+	float3 result = total.rgb * LS_WorldRadiance.w;
+	if (remaining > 0)
+	{
+		float4 baked = LS_BakedDiffuse(context);
+		result += baked.rgb * remaining;
+		total.a += (1 - baked.a) * remaining;
+	}
+	if (total.a > 0) result += saturate(total.a) * LS_SkyDiffuse(context);
+	return result;
+}
+
+float3 GetUnoccludedIndirectDiffuse(LightingContext context)
+{
+	float3 base = LS_ProbeDiffuse(context);
+	[branch] if (LS_ExtendedLighting && LS_RaySettings.z > 0)
+	{
+		float coverage;
+		float4 bounce = LS_RayLighting(context, 1, coverage);
+		base = base * (1 - coverage * bounce.a) + bounce.rgb * (coverage * LS_RaySettings.z);
+	}
+	return base;
 }
 
 float3 GetIndirectDiffuse(LightingContext context)
@@ -576,10 +782,25 @@ float4 LS_LocalReflection(Texture2D<float4> image, int index, float3 position, f
 	float fade = box.w > 0 ? saturate(distance / box.w) : 1;
 	float3 relative = margin / max(box.xyz, 1e-6);
 	proximity = min(relative.x, min(relative.y, relative.z));
+	float4 plane = LS_ProbePlane[index];
+	if (LS_ExtendedLighting && dot(plane.xyz, plane.xyz) > .5)
+	{
+		// Project only fragments on the selected plane. Nearby meshes keep their own probes.
+		float height = dot(offset, plane.xyz);
+		if (abs(height) > plane.w) return 0;
+		float4 clip = mul(LS_ProbeProjection[index], float4(position - height * plane.xyz, 1));
+		if (clip.w <= 0 || any(abs(clip.xy) >= clip.w)) return 0;
+		float2 uv = clip.xy * (.5 / clip.w) + .5;
+		fade *= saturate((.85 - roughness) * 2);
+		float3 color = image.SampleLevel(LS_EnvironmentSampler, clamp(uv, .002, .998), 0).rgb;
+		return float4(color * center.w * fade, fade);
+	}
 	float3 signs = lerp(-1.0.xxx, 1.0.xxx, step(0, direction));
 	float3 exitTime = (box.xyz - offset * signs) / max(abs(direction), 1e-8);
 	float3 hit = offset + direction * min(exitTime.x, min(exitTime.y, exitTime.z));
-	float3 color = LS_SpecularMap(image, LS_Unit(hit), float2(1, 0), roughness) * center.w;
+	float3 color = LS_ExtendedLighting && plane.w < 0 ? LS_LiveProbe(image, hit, roughness) :
+		LS_SpecularMap(image, LS_Unit(hit), float2(1, 0), roughness);
+	color *= center.w;
 	return float4(color * fade, fade);
 }
 
@@ -608,8 +829,18 @@ float4 LS_Reflection(LightingContext context, float roughness)
 	if (result.a < 1 && LS_EnvironmentSettings.w > 0)
 	{
 		float3 sky = LS_SpecularMap(LS_Environment, direction, LS_EnvironmentSettings.xy, roughness);
+		sky = LS_EnvironmentRadiance(sky, context.positionWS, direction, roughness);
 		result.rgb += (1 - result.a) * sky * LS_EnvironmentSettings.w * LS_EnvironmentTint.rgb;
 		result.a = 1;
+	}
+	if (!LS_ExtendedLighting) return result;
+	result = LS_ScreenReflection(context, direction, roughness, result);
+	[branch] if (LS_RaySettings.w > 0 && roughness < .7)
+	{
+		float coverage;
+		float4 ray = LS_RayLighting(context, 2, coverage);
+		float fade = coverage * (1 - smoothstep(.18, .7, roughness));
+		result = result * (1 - fade * ray.a) + ray * fade;
 	}
 	return result;
 }
@@ -725,53 +956,7 @@ struct PBRSurface
 	float3 emission;
 };
 
-float3 ShadePBR(LightingContext context, PBRSurface surface)
-{
-	const float pi = 3.14159265;
-	float3 n = context.normalWS;
-	float3 v = context.viewWS;
-	float nv = max(saturate(dot(n, v)), 1e-4);
-	float metallic = saturate(surface.metallic);
-	float roughness = clamp(surface.roughness, 0.045, 1);
-	float alpha = roughness * roughness;
-	float a2 = alpha * alpha;
-	float3 f0 = lerp(0.04, surface.albedo, metallic);
-	float3 diffuse = surface.albedo * (1 - metallic);
-	float3 indirect = GetUnoccludedIndirectDiffuse(context) * diffuse;
-	if (LS_EnvironmentSettings.w > 0 || LS_ProbeCenter[0].w > 0 || LS_ProbeCenter[1].w > 0)
-	{
-		float4 packed = LS_BRDF.SampleLevel(sampler_LS_BRDF, float2(nv, roughness), 0);
-		float2 weights = (packed.rg * 256 + packed.ba) / 257;
-		float3 fresnel = saturate(f0 * weights.x + weights.y);
-		float4 reflection = LS_Reflection(context, roughness);
-		indirect = (1 - fresnel * reflection.a) * indirect + fresnel * reflection.rgb;
-	}
-	// Occlusion maps and SSAO often describe the same corner.
-	float3 total = indirect * min(surface.occlusion, GetAmbientOcclusion(context));
-	for (int i = 0; i < GetLightCount(context); i++)
-	{
-		LightSample light = GetLight(i, context);
-		float nl = saturate(dot(n, light.direction));
-		// Cluster bounds include pixels beyond a local light's radius and cone.
-		if (nl <= 0 || light.distanceAttenuation <= 0 || light.coneAttenuation <= 0)
-		{
-			continue;
-		}
-		float3 h = LS_Unit(v + light.direction);
-		float nh = saturate(dot(n, h));
-		float vh = saturate(dot(v, h));
-		float denominator = nh * nh * (a2 - 1) + 1;
-		float distribution = a2 / max(pi * denominator * denominator, 1e-12);
-		float viewMask = nl * sqrt(nv * nv * (1 - a2) + a2);
-		float lightMask = nv * sqrt(nl * nl * (1 - a2) + a2);
-		float visibility = 0.5 / max(viewMask + lightMask, 1e-6);
-		float3 fresnel = f0 + (1 - f0) * pow(1 - vh, 5);
-		float3 specular = distribution * visibility * fresnel;
-		total += ((1 - fresnel) * diffuse / pi + specular) * light.color * nl;
-	}
-	return total + surface.emission;
-}
-
+)" + layers + R"(
 float3 ShadeBands(LightingContext context, float3 baseColor, float bands, float rim, float highlights)
 {
 	float3 diffuse = GetIndirectDiffuse(context);

@@ -174,6 +174,59 @@ namespace
 		return image;
 	}
 
+	// Match the single scattering model at diffuse roughness. The moving cloud
+	// layer contributes average coverage to the bake so it never bakes in motion.
+	void BakeAtmosphere(IndirectBake::Texture& image, const Camera& camera, float rotation)
+	{
+		const auto& lighting = *camera.environment;
+		const auto sky = lighting.SkyParameters(0);
+		auto sun = camera.sunDirection;
+		auto energy = camera.sunColor;
+		if (sun.LengthSq() < .5f)
+		{
+			sun = float3(.28f, .74f, .41f).Normalized();
+			energy = float3::one;
+		}
+		const float3 molecular(.052f, .121f, .296f);
+		const float aerosol = .022f * sky.x;
+		constexpr float g = .78f * .16f;
+		for (int y = 0; y < image.height; ++y)
+		{
+			float latitude = 3.14159265f * ((y + .5f) / image.height - .5f);
+			float radius = cosf(latitude);
+			float height = sinf(latitude);
+			float mass = 1 / sqrtf(.003f + (height > 0 ? height * height : 0));
+			float horizon = std::clamp((height + .13f) / .15f, 0.f, 1.f);
+			horizon = horizon * horizon * (3 - 2 * horizon);
+			for (int x = 0; x < image.width; ++x)
+			{
+				float angle = 6.2831853f * ((x + .5f) / image.width - .5f) - rotation;
+				float3 ray(radius * sinf(angle), height, -radius * cosf(angle));
+				float cosine = ray.Dot(sun);
+				float phase = (1 - g * g) * powf(1 + g * g - 2 * g * cosine, -1.5f);
+				auto& pixel = image.pixels[size_t(y) * image.width + x];
+				if (sky.x > 0)
+				{
+					float3 rgb(.001f, .002f, .005f);
+					for (int i = 0; i < 3; ++i)
+					{
+						float extinction = molecular[i] + aerosol;
+						float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
+						float air = (1 - expf(-extinction * mass)) * scatter / extinction;
+						float ground = .08f * (std::max)(sun.y, 0.f) + .04f;
+						rgb[i] += energy[i] * (ground + (air - ground) * horizon);
+					}
+					pixel = float4(rgb, 1);
+				}
+				if (sky.y > 0 && height > 0)
+				{
+					float cover = sky.y * std::clamp(height / .16f, 0.f, 1.f);
+					pixel = float4(pixel.xyz() * (1 - .81f * cover) + energy * (.72f * cover), 1);
+				}
+			}
+		}
+	}
+
 	// All resource lookups and texture decoding happen on the editor thread.
 	// Passing a null scene only fingerprints the current inputs, without copying meshes.
 	class Snapshot
@@ -359,13 +412,38 @@ namespace
 			bool sun = !camera.environment || !camera.environment->followSun;
 			Add(sun ? "disk" : "clouds");
 			if (camera.environment) camera.environment->Apply(view, sky);
+			bool atmosphere = camera.environment && camera.environment->atmosphere && !sky;
+			bool cloudLayer = camera.environment && camera.environment->clouds;
+			if (atmosphere || cloudLayer)
+			{
+				auto parameters = camera.environment->SkyParameters(0);
+				Add(parameters.xyz());
+				if (scene && atmosphere && current.sunId)
+				{
+					for (auto& light : scene->lights)
+					{
+						if (uint32_t(light.spot[3]) == current.sunId)
+							memcpy(light.color, camera.sunColor.ptr(), sizeof(float) * 3);
+					}
+				}
+			}
 			Add(view.environment);
 			Add(view.environmentTint);
 			if (view.environment[2] <= 0) return;
 			if (sky && sky->at("type") == 0)
 			{
 				auto index = Texture(sky->at("panorama").get<std::string>());
-				if (scene) scene->panorama = index;
+				if (scene)
+				{
+					// A panorama may double as a material texture. Keep its original pixels.
+					if (cloudLayer && index >= 0)
+					{
+						auto image = scene->textures.at(index);
+						index = int(scene->textures.size());
+						scene->textures.push_back(std::move(image));
+					}
+					scene->panorama = index;
+				}
 			}
 			else
 			{
@@ -381,6 +459,8 @@ namespace
 			if (scene)
 			{
 				scene->rotation = atan2f(view.environment[1], view.environment[0]);
+				if ((atmosphere || cloudLayer) && scene->panorama >= 0)
+					BakeAtmosphere(scene->textures.at(scene->panorama), camera, scene->rotation);
 				const auto* tint = view.environmentTint;
 				scene->sky = float3(tint[0], tint[1], tint[2]) * view.environment[2];
 			}

@@ -70,6 +70,24 @@ You can also assign an imported panorama to **Primary Probe**. Use a world-align
 
 Both probe intensities default to 1. Script overrides accept finite, nonnegative values and reset on Stop. The volumes affect PBR and shaders that call [SampleReflection](../Assets/Shaders.md). Recapture after moving objects or changing lights. Use [baked lighting](../Assets/BakedLighting.md) for diffuse bounce on surfaces and moving characters.
 
+### Live reflection probes
+
+Add a **Reflection Probe** to a scene object and choose its capture mode.
+The box extents and fade still control which receivers use it.
+
+- **Baked** uses the authored panorama and is the default.
+- **Realtime** shares a cube across Standard 3D views. One face of one due probe
+  updates per frame. `Refresh Frames` is the minimum interval between faces.
+  The previous completed cube stays visible during refresh. Until all six faces
+  are ready, assign a baked texture or rely on the environment.
+- **Planar** reflects a view across the object's local Y plane. Align the object
+  with the mirror or water. `Plane Tolerance` limits the receiving band in metres.
+  A view updates the highest priority visible plane, breaking ties by proximity.
+
+Live captures exclude recursive local reflections, particles and camera effects.
+Set **Capture Size** to the face or plane resolution in pixels. A realtime probe
+keeps up to two six-face HDR atlases, so start at 128 and increase selectively.
+
 ## Find
 
 `static Skybox Find(string id)`

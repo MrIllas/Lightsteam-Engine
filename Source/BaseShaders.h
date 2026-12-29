@@ -18,6 +18,21 @@ struct LightsteamLightData
 	float4 spot;
 };
 
+struct LightsteamIrradianceProbe
+{
+	float4 light;
+	float4 positive;
+	float4 negative;
+	uint4 direction;
+};
+
+struct LightsteamLocalFog
+{
+	float4 centerDensity;
+	float4 extentsFade;
+	float4 color;
+};
+
 [[vk::binding(0, 0)]] cbuffer LightsteamView
 {
 	float4x4 LS_MATRIX_V;
@@ -29,13 +44,13 @@ struct LightsteamLightData
 	float4 LS_Ambient;
 	uint4 LS_LightCount; // Light count, sun ID, equal-priority probe blending, reserved
 	LightsteamLightData LS_Lights[32];
-	float4 LS_Style;
+	float4 LS_Style; // Profile, orthographic, ink capture, HDR storage scale
 	float4 LS_Grid;
 	float4 LS_Raster;
-	float4x4 LS_ShadowVP[16];
-	float4 LS_ShadowSettings[16];
-	float4 LS_ShadowRect[16];
-	float4 LS_ShadowControl[16];
+	float4x4 LS_ShadowVP[28];
+	float4 LS_ShadowSettings[28];
+	float4 LS_ShadowRect[28];
+	float4 LS_ShadowControl[28];
 	float4 LS_Shadow;
 	float4 LS_EnvironmentSettings;
 	float4 LS_RevealControl;
@@ -46,8 +61,33 @@ struct LightsteamLightData
 	float4 LS_FogColor;
 	float4 LS_Occlusion; // Strength, world radius, samples, debug mode
 	float4 LS_SceneInputs; // Opaque color and depth availability
+	float4 LS_Detail; // GTAO, contact distance, PCSS search size, SSR weight
+	float4 LS_ContactRay;
+	uint4 LS_RayLights;
+	float4 LS_RaySettings;
+	float4x4 LS_ProbeProjection[2];
+	float4 LS_ProbePlane[2];
 	float4 LS_EnvironmentTint;
+	float4 LS_WorldSun;
+	float4 LS_WorldRadiance;
+	float4 LS_WorldSky;
+	float4 LS_WorldFog;
+	float4 LS_CloudLayer;
+	LightsteamLocalFog LS_LocalFog[4];
+	float4 LS_GIGrid;
+	float4 LS_GIVolumes[2];
+	LightsteamIrradianceProbe LS_GIProbes[154];
 };
+
+float LS_PreExposure()
+{
+	return LS_Style.w > 0 ? LS_Style.w : 1;
+}
+
+float3 LS_EncodeRadiance(float3 color)
+{
+	return clamp(color * LS_PreExposure(), -65504, 65504);
+}
 
 #if defined(LIGHTSTEAM_EXTENDED) && LS_PASS == 5
 struct LightsteamInstance
@@ -133,12 +173,91 @@ float3 GetAmbientLight()
 	return LS_Ambient.rgb;
 }
 
+)" + atmosphere + R"(
+
+float3 LS_LightRadiance(LightsteamLightData data)
+{
+	if (LS_WorldSky.x > 0 && LS_WorldSun.w > 0 && data.position.w == 0 && uint(data.spot.w) == LS_LightCount.y)
+		return LS_WorldRadiance.rgb;
+	return data.color.rgb;
+}
+
+float3 LS_RectEdge(float3 a, float3 b)
+{
+	float3 edge = cross(a, b);
+	float sine = max(length(edge), 1e-7);
+	return edge * (atan2(sine, dot(a, b)) / sine);
+}
+
+void LS_RectFrame(LightsteamLightData data, out float3 h, out float3 v)
+{
+	float3 n = data.direction.xyz;
+	float3 axis = abs(n.y) < .99 ? float3(0, 1, 0) : float3(1, 0, 0);
+	float3 basis = normalize(cross(axis, n));
+	float s, c;
+	sincos(data.position.w - 4, s, c);
+	float3 right = basis * c + cross(n, basis) * s;
+	h = right * (.5 * data.spot.x);
+	v = cross(n, right) * (.5 * data.spot.y);
+}
+
+float3 LS_RectIntegral(float3 offset, float3 h, float3 v)
+{
+	float3 a = normalize(offset + h - v);
+	float3 b = normalize(offset - h - v);
+	float3 d = normalize(offset + h + v);
+	float3 e = normalize(offset - h + v);
+	return LS_RectEdge(a, b) + LS_RectEdge(b, e) + LS_RectEdge(e, d) + LS_RectEdge(d, a);
+}
+
+// Integrate incident direction over the rectangle's solid angle. The resulting
+// vector carries projected area and gives a representative direction for BRDFs.
+float LS_Rectangle(LightsteamLightData data, float3 offset, inout float3 direction)
+{
+	float3 n = data.direction.xyz;
+	if (dot(offset, n) >= -1e-5) return 0;
+	float area = max(1e-6, data.spot.x * data.spot.y);
+	float squared = dot(offset, offset);
+	if (squared > 10000 * dot(data.spot.xy, data.spot.xy)) return -dot(direction, n) / squared;
+	float3 h, v;
+	LS_RectFrame(data, h, v);
+	float3 total = LS_RectIntegral(offset, h, v);
+	float magnitude = length(total);
+	direction = total / max(magnitude, 1e-7);
+	return magnitude * .5 / area;
+}
+
+// Approximate the narrow GGX lobe with a linearly transformed cosine around
+// the reflection ray. Its peak 1 / (4 pi alphaX alphaY) matches GGX at normal
+// incidence. Integrating the polygon preserves the shape of the emitter even
+// for very smooth surfaces. Wide lobes use the representative direction.
+float LS_RectSpecular(LightsteamLightData data, float3 positionWS, float3 reflection, float3 tangent,
+	float2 axes, float solidAngle, float baseline)
+{
+	float width = sqrt(axes.x * axes.y);
+	if (width >= .42 || solidAngle < 1e-6) return baseline;
+	float3 x = tangent - reflection * dot(tangent, reflection);
+	if (dot(x, x) < .00001)
+		x = cross(abs(reflection.y) < .99 ? float3(0, 1, 0) : float3(1, 0, 0), reflection);
+	x = normalize(x);
+	float3 y = cross(reflection, x);
+	float3x3 warp = float3x3(x / (2 * axes.x), y / (2 * axes.y), reflection);
+	float3 h, v;
+	LS_RectFrame(data, h, v);
+	float3 center = data.position.xyz - positionWS;
+	float3 integral = LS_RectIntegral(mul(warp, center), mul(warp, h), mul(warp, v));
+	float fraction = saturate(integral.z * (0.5 / 3.14159265));
+	return lerp(fraction / solidAngle, baseline, smoothstep(.16, .42, width));
+}
+
 Light GetLight(int index, float3 position)
 {
 	LightsteamLightData data = LS_Lights[index];
 	Light light;
 	light.direction = -data.direction.xyz;
-	light.color = data.color.rgb;
+	light.color = LS_LightRadiance(data);
+	if (LS_CloudLayer.z > 0 && data.position.w == 0 && uint(data.spot.w) == LS_LightCount.y)
+		light.color *= lerp(1, LS_CloudTransmission(position, light.direction, LS_WorldSky, LS_CloudLayer), LS_CloudLayer.z);
 	if (data.position.w > 0)
 	{
 		float3 offset = data.position.xyz - position;
@@ -147,7 +266,9 @@ Light GetLight(int index, float3 position)
 		float ratio = squared / (data.color.w * data.color.w);
 		float fade = saturate(1 - ratio * ratio);
 		float cone = saturate(dot(-light.direction, data.direction.xyz) * data.spot.x + data.spot.y);
-		light.color *= fade * fade * cone * cone / squared;
+		float attenuation = cone * cone / squared;
+		[branch] if (data.spot.z == 3) attenuation = LS_Rectangle(data, offset, light.direction);
+		light.color *= fade * fade * attenuation;
 	}
 	return light;
 }
@@ -282,6 +403,58 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 }
 )";
 
+	inline const std::string depthRange = R"(Shader "Lightsteam/Depth Range"
+{
+	Cull Off
+	ZWrite Off
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+	#pragma lighting
+	#include "Lightsteam.hlsl"
+	float4 vert(float3 position : POSITION) : SV_Position
+	{
+		return float4(position.xy, 0, 1);
+	}
+	float4 frag(float4 position : SV_Position) : SV_Target
+	{
+		uint w, h;
+		LS_OpaqueDepth.GetDimensions(w, h);
+		int2 cell = int2(position.xy);
+		int offset = int(LS_SceneInputs.w);
+		if (cell.y < offset) return LS_DepthRange.Load(int3(cell, 0));
+		int2 start = (cell - int2(0, offset)) * 4;
+		if (offset > 0)
+		{
+			int2 extent = int2(LS_Detail.z, offset - int(LS_Detail.x));
+			if (any(start >= extent)) return 0;
+			float2 bounds = float2(65504, 0);
+			[unroll] for (int j = 0; j < 16; ++j)
+			{
+				int2 sampleAt = min(start + int2(j % 4, j / 4), extent - 1);
+				sampleAt.y += int(LS_Detail.x);
+				float2 range = LS_DepthRange.Load(int3(sampleAt, 0)).rg;
+				bounds.x = min(bounds.x, range.x);
+				bounds.y = max(bounds.y, range.y);
+			}
+			return float4(bounds, 0, 1);
+		}
+		if (start.y >= h) return 0;
+		float low = 65504;
+		float high = 0;
+		[unroll] for (int i = 0; i < 16; ++i)
+		{
+			int2 pixel = min(start + int2(i % 4, i / 4), int2(w, h) - 1);
+			float eye = LinearEyeDepth(LS_OpaqueDepth.Load(int3(pixel, 0)));
+			low = min(low, eye);
+			high = max(high, eye);
+		}
+		return float4(low, min(high, 65504), 0, 1);
+	}
+	ENDHLSL
+}
+)";
+
 	inline const std::string occlusion = R"(Shader "Lightsteam/Occlusion"
 {
 	Cull Off
@@ -327,7 +500,7 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		if (dot(normalWS, GetViewDirectionWS(center)) < 0) normalWS = -normalWS;
 		float eye = LinearEyeDepth(depth);
 		float visibility = LS_ComputeOcclusion(uv, center, normalWS, eye, size);
-		return float4(visibility, min(eye, 65504), 0, 0);
+		return float4(visibility, min(eye, 65504), LS_ContactVisibility(center, normalWS), 0);
 	}
 	ENDHLSL
 }
@@ -383,6 +556,94 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 }
 )";
 
+	inline const std::string temporal = R"(Shader "Lightsteam/Temporal"
+{
+	Cull Off
+	HLSLPROGRAM
+	#pragma vertex vert
+	#pragma fragment frag
+
+	Texture2D source;
+	SamplerState sampler_source;
+	Texture2D previousImage;
+	SamplerState sampler_previousImage;
+	Texture2D<float> sceneDepth;
+	Texture2D<float> previousDepth;
+	Texture2D<float> vectorDepth;
+	Texture2D vectors;
+	float4 raster; // width, height, jitter X and Y in UV space
+	float4 outputGrid; // width, height, history validity, orthographic
+	float4 encoding; // History to current scale, current scale
+
+	float3 ToYCoCg(float3 rgb)
+	{
+		return float3(dot(rgb, float3(.25, .5, .25)), .5 * (rgb.r - rgb.b), .25 * (2 * rgb.g - rgb.r - rgb.b));
+	}
+
+	float3 FromYCoCg(float3 color)
+	{
+		return float3(color.x + color.y - color.z, color.x + color.z, color.x - color.y - color.z);
+	}
+
+	float4 vert(float3 position : POSITION, out float2 uv : TEXCOORD0) : SV_Position
+	{
+		uv = position.xy * .5 + .5;
+		return float4(position.xy, 0, 1);
+	}
+
+	float4 frag(float2 uv : TEXCOORD0, out float depth : SV_Depth) : SV_Target
+	{
+		float2 sampleUV = uv + raster.zw;
+		int2 at = clamp(int2(sampleUV * raster.xy), 0, int2(raster.xy) - 1);
+		float4 current = source.SampleLevel(sampler_source, sampleUV, 0);
+		depth = sceneDepth.Load(int3(at, 0));
+		float4 velocity = vectors.Load(int3(at, 0));
+		float2 priorUV = uv - velocity.xy;
+		// New geometry, uncovered sky and transparent fragments stay entirely current.
+		if (!outputGrid.z || velocity.w < .99 || current.a < .999 || any(priorUV <= 0) || any(priorUV >= 1))
+			return current;
+		float tested = vectorDepth.Load(int3(at, 0));
+		if (abs(tested - depth) > 2e-6) return current;
+		float prior = previousDepth.Load(int3(int2(priorUV * outputGrid.xy), 0));
+		float expected = 1 - velocity.z;
+		float tolerance = outputGrid.w > .5 ? .0003 : max(2e-6, velocity.z * .012);
+		if (abs(prior - expected) > tolerance) return current;
+
+		float4 history = previousImage.SampleLevel(sampler_previousImage, priorUV, 0);
+		if (history.a < .999) return current;
+		// Limit history in luminance and chroma separately. A very bright moving
+		// highlight should not open a wide RGB interval for stale saturated colors.
+		float3 center = ToYCoCg(current.rgb);
+		float3 low = center, high = center;
+		float3 sum = 0, squares = 0;
+		[unroll] for (int y = -1; y <= 1; ++y)
+		{
+			[unroll] for (int x = -1; x <= 1; ++x)
+			{
+				int2 p = clamp(at + int2(x, y), 0, int2(raster.xy) - 1);
+				float3 color = ToYCoCg(source.Load(int3(p, 0)).rgb);
+				low = min(low, color);
+				high = max(high, color);
+				sum += color;
+				squares += color * color;
+			}
+		}
+		float movement = length(velocity.xy * outputGrid.xy);
+		float3 mean = sum / 9;
+		float3 sigma = sqrt(max(0, squares / 9 - mean * mean));
+		float3 radius = sigma * lerp(1.75, 1, saturate(movement / 8));
+		low = min(center, max(low, mean - radius));
+		high = max(center, min(high, mean + radius));
+		float3 previousColor = ToYCoCg(history.rgb * encoding.x);
+		float3 priorColor = max(0, FromYCoCg(clamp(previousColor, low, high)));
+		float delta = length(current.rgb - priorColor) / (.15 * encoding.y + length(current.rgb) + length(priorColor));
+		float weight = lerp(.875, .48, saturate(movement / 8)) * (1 - saturate(delta));
+		return float4(lerp(current.rgb, priorColor, weight), current.a);
+	}
+	ENDHLSL
+}
+)";
+
 	inline const std::string resolve = R"(Shader "Lightsteam/Resolve"
 {
 	Cull Off
@@ -405,6 +666,16 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	float4 swatch4, swatch5, swatch6, swatch7;
 	float4 swatch8, swatch9, swatch10, swatch11;
 	float4 swatch12, swatch13, swatch14, swatch15;
+	float4 blackPoint; // lift RGB, local exposure
+	float4 midPoint; // inverse gamma RGB, LUT size
+	float4 whitePoint; // gain RGB, LUT strength
+	float4 focal; // near, far, orthographic, focus distance
+	float4 optics; // defocus, motion blur, distortion, chromatic aberration
+	float4 film; // grain, seed, velocity jitter
+	Texture2D gradingTable;
+	SamplerState sampler_gradingTable;
+	Texture2D motionField;
+	Texture2D<float> motionDepth;
 	Texture2D bloomImage;
 	SamplerState sampler_bloomImage;
 	Texture2D<float> metering;
@@ -464,8 +735,13 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 
 	float3 Ink(float2 uv, float3 color, float visibleDepth)
 	{
-		int2 extent = int2(texel.zw);
-		int2 pixel = clamp(int2(uv * texel.zw), 0, extent - 1);
+		// Temporal reconstruction publishes output-sized depth. The mask remains
+		// on the jittered camera raster, so address the exact sample used for depth.
+		uint width, height;
+		inkMask.GetDimensions(width, height);
+		int2 extent = int2(width, height);
+		float2 sampleUV = (floor(uv * texel.zw) + .5) * texel.xy + film.zw;
+		int2 pixel = clamp(int2(sampleUV * extent), 0, extent - 1);
 		float4 center = inkMask.Load(int3(pixel, 0));
 		uint mode = uint(center.z) & 3u;
 		float depth = inkDepth.Load(int3(pixel, 0));
@@ -536,6 +812,103 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		return fraction * dither > threshold ? second : nearest;
 	}
 
+	float EyeDepth(float depth)
+	{
+		if (focal.z > .5) return lerp(focal.x, focal.y, depth);
+		return focal.x * focal.y / max(1e-6, lerp(focal.y, focal.x, depth));
+	}
+
+	float4 LensColor(float2 uv)
+	{
+		float4 pixel = ReadColor(uv);
+		if (optics.w > 0)
+		{
+			float2 radial = uv * 2 - 1;
+			float2 shift = radial * dot(radial, radial) * optics.w * texel.xy * 3;
+			float4 red = ReadColor(saturate(uv + shift));
+			float4 blue = ReadColor(saturate(uv - shift));
+			if (abs(red.a - pixel.a) < .01) pixel.r = red.r;
+			if (abs(blue.a - pixel.a) < .01) pixel.b = blue.b;
+		}
+		return pixel;
+	}
+
+	float3 LensSample(float2 uv, float3 rgb, float coverage, float eye, float2 offset, float radius)
+	{
+		float2 sampleUV = clamp(uv + offset * texel.xy, .5 * texel.xy, 1 - .5 * texel.xy);
+		float other = EyeDepth(sceneDepth.SampleLevel(sampler_sceneDepth, sampleUV, 0));
+		float4 tap = LensColor(sampleUV);
+		// Respect silhouettes, including cutouts and the edge of transparent camera targets.
+		float accept = 1 - smoothstep(.015, .08, abs(other - eye) / max(.05, eye));
+		accept *= 1 - saturate(abs(tap.a - coverage) * 8);
+		return lerp(rgb, tap.rgb, accept * saturate(radius));
+	}
+
+	float3 BlurLens(float2 uv, float4 pixel, float depth)
+	{
+		float eye = EyeDepth(depth);
+		float radius = min(16, 16 * optics.x * abs(eye - focal.w) / max(.01, eye));
+		float2 displacement = 0;
+		if (optics.y > 0)
+		{
+			uint width, height;
+			motionField.GetDimensions(width, height);
+			int2 size = int2(width, height);
+			int2 at = clamp(int2((uv + film.zw) * size), 0, size - 1);
+			float4 vectorSample = motionField.Load(int3(at, 0));
+			if (vectorSample.w >= .99 && abs(motionDepth.Load(int3(at, 0)) - depth) <= 2e-6)
+			{
+				displacement = vectorSample.xy * texel.zw * optics.y;
+				float span = max(.001, length(displacement));
+				displacement *= min(1, 32 / span);
+			}
+		}
+		// Integrate shutter time and aperture in one gather. Every wavelength follows
+		// the same path, so enabling one lens effect cannot erase the previous one.
+		float blur = max(radius, length(displacement));
+		if (blur <= .25) return pixel.rgb;
+		float3 sum = pixel.rgb;
+		int taps = radius > .25 ? 12 : 8;
+		[loop] for (int i = 0; i < taps; ++i)
+		{
+			float angle = i * 2.39996323;
+			float2 disk = float2(cos(angle), sin(angle)) * sqrt((i + .5) / taps);
+			float time = (1 + (i * 5) % taps) / float(taps);
+			sum += LensSample(uv, pixel.rgb, pixel.a, eye, disk * radius - displacement * time, blur);
+		}
+		return sum / (taps + 1);
+	}
+
+	float LocalStops(float2 uv, float3 straight, float stops)
+	{
+		float center = log2(max(1e-4, Luminance(straight)));
+		float sum = center, total = 1;
+		[unroll] for (int i = 0; i < 12; ++i)
+		{
+			float angle = i * 2.39996323;
+			float2 disk = float2(cos(angle), sin(angle)) * ((i + 1) * .006 * texel.w) * texel.xy;
+			float4 other = ReadColor(saturate(uv + disk));
+			float coverage = balance.z > .5 ? other.a : 1;
+			float value = log2(max(1e-4, Luminance(other.rgb) / max(coverage, 1e-4)));
+			float weight = exp2(-abs(value - center) * .7) * coverage;
+			sum += weight * value;
+			total += weight;
+		}
+		return blackPoint.w * clamp((log2(.18) - sum / total - stops) * .45, -2, 2);
+	}
+
+	float3 ApplyTable(float3 color)
+	{
+		// Horizontal N*N by N strip. Blue selects a slice, red and green address its texels.
+		float n = midPoint.w;
+		float3 coord = saturate(color) * (n - 1);
+		float slice = floor(coord.z);
+		float2 uv = (float2(slice * n, 0) + coord.xy + .5) / float2(n * n, n);
+		float3 a = gradingTable.SampleLevel(sampler_gradingTable, uv, 0).rgb;
+		float3 b = gradingTable.SampleLevel(sampler_gradingTable, uv + float2(1 / n, 0), 0).rgb;
+		return lerp(color, lerp(a, b, frac(coord.z)), whitePoint.w);
+	}
+
 	float4 FilterEdge(float2 uv, float4 center)
 	{
 		float2 stepUV = texel.xy;
@@ -561,15 +934,23 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 
 	float4 frag(Varyings input, out float depth : SV_Depth) : SV_Target
 	{
+		float2 radial = input.uv * 2 - 1;
+		float2 lensUV = input.uv;
+		if (optics.z != 0)
+			lensUV = saturate(input.uv + radial * dot(radial, radial) * optics.z * .08);
 		// Copy the same source texel as the color resolve for full-resolution world UI.
-		depth = sceneDepth.SampleLevel(sampler_sceneDepth, input.uv, 0);
+		depth = sceneDepth.SampleLevel(sampler_sceneDepth, lensUV, 0);
+		// The display pass receives an already warped and graded image. Only the
+		// original depth needs the lens transform again.
+		if (effects.w > 1.5) return FilterEdge(input.uv, ReadColor(input.uv));
 		// FXAA taps need bilinear filtering. During point presentation all output
 		// pixels belonging to a logical cell must still evaluate the same filter.
-		float2 uv = input.uv;
+		float2 uv = lensUV;
 		if (balance.w == 0 && (effects.w > .5 || grade.x > 0))
 			uv = (floor(uv * texel.zw) + .5) * texel.xy;
-		float4 pixel = ReadColor(uv);
+		float4 pixel = LensColor(uv);
 		if (effects.w > .5) pixel = FilterEdge(uv, pixel);
+		if (optics.x > 0 || optics.y > 0) pixel.rgb = BlurLens(uv, pixel, depth);
 		if (grade.x > 0) pixel.rgb += grade.x * bloomImage.SampleLevel(sampler_bloomImage, uv, 0).rgb;
 		float stops = effects.x;
 		if (finish.z > 0) stops += metering.Load(int3(0, 0, 0));
@@ -577,6 +958,7 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		// to premultiplied values contaminates edges and even empty overlays.
 		float coverage = balance.z > .5 ? saturate(pixel.a) : 1;
 		float3 straight = coverage > 1e-5 ? pixel.rgb / coverage : 0;
+		if (blackPoint.w > 0) stops += LocalStops(uv, straight, stops);
 		float3 gain = exp2(float3(balance.x + balance.y * .25, -balance.y * .5, -balance.x + balance.y * .25));
 		gain /= max(.001, Luminance(gain));
 		float3 c = max(straight * gain * exp2(stops), 0);
@@ -586,12 +968,21 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		}
 		c = lerp(Luminance(c).xxx, c, grade.z);
 		c = max(0, (c - .18) * grade.w + .18);
+		if (any(blackPoint.rgb != 0) || any(midPoint.rgb != 1) || any(whitePoint.rgb != 1))
+			c = pow(max(0, c * whitePoint.rgb + blackPoint.rgb * (1 - saturate(c))), midPoint.rgb);
+		if (midPoint.w > 1) c = ApplyTable(c);
+		if (film.x > 0)
+		{
+			float2 p = input.position.xy + film.y * float2(19, 47);
+			float noise = frac(52.982 * frac(dot(p, float2(.06711056, .00583715)))) - .5;
+			c = max(0, c + noise * film.x * .12 * sqrt(saturate(Luminance(c))));
+		}
 		float2 offset = (input.uv - crop.xy) / crop.zw * 2 - 1;
 		c *= 1 - finish.x * smoothstep(.15, 2, dot(offset, offset));
 		if (finish.y > 0)
 		{
-			if (finish.w >= -1) c = Ink(input.uv, c, depth);
-			else c = lerp(c, ink.rgb, finish.y * Outline(input.uv));
+			if (finish.w >= -1) c = Ink(lensUV, c, depth);
+			else c = lerp(c, ink.rgb, finish.y * Outline(lensUV));
 		}
 		if (paletteInfo.x > 0 || effects.z >= 2)
 		{
@@ -746,7 +1137,9 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 	#pragma vertex vert
 	#pragma fragment frag
 
-	float4 across, vertical, forwardRay, skyTint, skyParams, sunRay, sunColor;
+)" + atmosphere + R"(
+	float4 across, vertical, forwardRay, skyTint, skyParams, sunRay, sunColor, atmosphereParams;
+	float4 skyOrigin, cloudLayer;
 	Texture2D panorama, frontFace, backFace, leftFace, rightFace, topFace, bottomFace;
 	SamplerState sampler_panorama, sampler_frontFace, sampler_backFace, sampler_leftFace;
 	SamplerState sampler_rightFace, sampler_topFace, sampler_bottomFace;
@@ -792,14 +1185,21 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 			float2 uv = float2(d.x, -d.z * sign(d.y)) * (.5 / a.y) + .5;
 			rgb = d.y >= 0 ? topFace.SampleLevel(sampler_topFace, uv, 0).rgb : bottomFace.SampleLevel(sampler_bottomFace, uv, 0).rgb;
 		}
+		float cloudTransmission = 1;
+		if (any(atmosphereParams.xy > 0))
+			rgb = LS_SkyRadiance(rgb, normalize(input.ray), sunRay.xyz, sunColor.rgb, atmosphereParams, 0,
+				skyOrigin.xyz, cloudLayer, cloudTransmission);
 		if (sunRay.w > 0)
 		{
 			float cosine = saturate(dot(normalize(input.ray), sunRay.xyz));
 			float width = max(fwidth(cosine), 1e-6);
 			float disk = smoothstep(.99995 - width, .99995 + width, cosine);
-			rgb += sunColor.rgb * (disk * 7 + .45 * pow(cosine, 450) + .08 * pow(cosine, 22));
+			float visible = 1;
+			if (atmosphereParams.x > 0) visible = smoothstep(-.02, .02, sunRay.y);
+			visible *= cloudTransmission;
+			rgb += sunColor.rgb * visible * (disk * 7 + .45 * pow(cosine, 450) + .08 * pow(cosine, 22));
 		}
-		return float4(rgb * skyTint.rgb, 1);
+		return float4(min(rgb * skyTint.rgb, 65504), 1);
 	}
 	ENDHLSL
 }
@@ -985,7 +1385,8 @@ float3 ShadeSpecular(float3 position, float3 normal, float smoothness)
 		LightingContext context = GetLightingContext(input.world, input.normal, input.position.xy);
 		context.lightmapUV = input.lightmapUV;
 		surface.rgb *= ShadeLambert(context);
-		surface.rgb = ApplyHeightFog(surface.rgb, input.world, surface.a);
+		surface.rgb = ApplySurfaceFog(surface.rgb, context, surface.a);
+		if (LS_FogBlend != 5) surface.rgb = LS_EncodeRadiance(surface.rgb);
 		return surface;
 	}
 	ENDHLSL

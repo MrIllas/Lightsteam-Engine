@@ -240,6 +240,8 @@ Select one of these shaders directly on a material, or choose its template in **
 | --- | --- |
 | `Lightsteam/Lit` | The initial shader for new Polyx materials. Adjust `color`, `albedo`, `specular`, `smoothness` and `emission`. |
 | `Lightsteam/Unlit` | Show `color` and `albedo` without light response. Supports UV transforms, UV1, vertex tint and alpha cutoff. |
+| `Lightsteam/Layered PBR` | Adds height mapping, coat, brushed anisotropy, cloth sheen, subsurface diffusion and thin-surface transmission. |
+| `Lightsteam/Glass` | Refracts the completed layers behind each sorted glass draw with a selectable index of refraction and thickness-dependent absorption. |
 | `Lightsteam/PBR` | The initial shader for new Standard 3D materials. Supports metallic, roughness, normal, occlusion, emission and [detail layers](Materials.md#detail-layers). |
 | `Lightsteam/Cel` | Adjust `bands` from 2 to 12, `highlight` and `rim` for cel shading. Use `cutoff` for alpha clipping. |
 | `Lightsteam/Decal` | Project a lit texture onto opaque surfaces in Standard 3D. |
@@ -275,6 +277,18 @@ For ordinary alpha transparency, write `Blend SrcAlpha OneMinusSrcAlpha` in the 
 
 ### Lighting a pixel
 
+Use `GetLight(i, context)`, `GetIndirectDiffuse(context)` and
+`SampleReflection(context, roughness)` to receive the scene's active visibility
+and indirect light sources. The same calls support [hardware ray tracing](../Editor/Lighting.md#hardware-ray-tracing).
+Your shader still chooses the response, including cel bands. An unlit shader
+or a shader that supplies all its own lighting can ignore these functions.
+
+Generated surface passes encode HDR output automatically. In explicit lit
+fragment programs, call `LS_EncodeRadiance(rgb)` once on scene-linear RGB
+before writing camera color. Leave alpha, multiplicative factors, depth and
+non-color data unchanged. A fullscreen input is already scaled. Use
+`LS_PreExposure()` when matching a scene-linear threshold to that input.
+
 Surface shaders get the extended library automatically. For a manually written fragment function, add `#pragma lighting` alongside your vertex and fragment pragmas and include `Lightsteam.hlsl`. Build the context once with `GetLightingContext(positionWS, normalWS, input.position.xy)`. The last argument is the raster pixel from `SV_Position`.
 
 | Function | Result |
@@ -282,6 +296,12 @@ Surface shaders get the extended library automatically. For a manually written f
 | `ShadeLambert(context)` | Lambert diffuse lighting for the vertex and fragment template. Direct light includes the cosine and 1/π factors. Indirect lighting includes its own normalization. Multiply by albedo once. |
 | `ShadeDiffuse(context)` | Diffuse lighting with the original Lit direct-light scale. Multiply by albedo once. |
 | `ShadePBR(context, surface)` | Final linear RGB. Fill `PBRSurface` with `albedo`, `metallic`, `roughness`, `occlusion` and `emission`. |
+| `ShadeLayeredPBR(context, surface, layers)` | Start with `PBRLayers layers = DefaultPBRLayers(input.tangentWS)`. Set `coat`, `anisotropy`, `sheen`, `subsurface` or `transmission` individually. |
+| `ShadeGlass(context, surface, layers, input.position.z, coverage)` | Returns RGBA for an alpha-blended shader with depth writes off. Define `LS_CUSTOM_FOG` to avoid applying height fog twice. Requires the opaque snapshot for refraction. |
+| `ParallaxUV(heightMap, heightSampler, uv, scale, context, input.tangentWS)` | Offset UVs using red-channel heights. Use the same coordinates for coverage in auxiliary passes. |
+| `HeightNormal(heightMap, heightSampler, uv, strength)` | Estimate a tangent-space normal from neighboring heights. |
+| `VolumeTransmittance(attenuationColor, attenuationDistance, pathLength)` | RGB fraction transmitted along a path. Use consistent distance units. |
+| `SubsurfaceDiffuse(nl, scatterColor, thickness)` | Local diffuse scattering with backlighting through thin regions. |
 | `ShadeBands(context, baseColor, bands, rim, highlights)` | Banded diffuse, rim lighting and highlights. |
 | `TryGetMainLight(context, light)` | Writes the main directional light to a `LightSample`. Returns false and clears the sample when absent. |
 | `GetLightCount(context)` | Number of candidate lights for this pixel. May be zero. |
@@ -294,7 +314,35 @@ Surface shaders get the extended library automatically. For a manually written f
 
 `light.direction` points toward the source. `light.color` includes tint, intensity, distance falloff, cone falloff and shadow visibility. Multiply it by your normal response. When handling the main light separately, skip its `id` in the loop to avoid lighting the pixel twice.
 
-For custom falloff, compute the direct term from `sourceColor * distanceAttenuation * coneAttenuation * shadowVisibility`. The source color includes intensity. Shadow visibility is one for an unshadowed pixel. `type` is 0 for directional, 1 for point and 2 for spot. Local lights also have `distance` and `range`. The same calls work with clustered lighting and the fallback light list.
+For custom falloff, compute the direct term from `sourceColor * distanceAttenuation * coneAttenuation * shadowVisibility`. The source color includes intensity. Shadow visibility is one for an unshadowed pixel. `type` is 0 for directional, 1 for point, 2 for spot and 3 for rectangular area lights. Local lights also have `distance` and `range`. The same calls work with clustered lighting and the fallback light list.
+
+### Imported layers
+
+glTF material import reads clear coat, sheen, anisotropy, transmission,
+volume and IOR extensions. Check the texture transforms and the resulting
+layer parameters on import. Skin diffusion samples nearby screen pixels,
+so the effect depends on visible geometry. Glass takes a copy between
+sorted panes and cannot recover offscreen or hidden geometry.
+
+### Layered surface example
+
+In a surface shader, keep your existing UVs, normal and coverage and choose a layer response in `Shade`.
+For a brushed, clear-coated material, fill `PBRSurface surface` first and then use the following lines.
+
+```hlsl
+PBRLayers layers = DefaultPBRLayers(input.tangentWS);
+layers.coat = 0.8;
+layers.coatRoughness = 0.12;
+layers.anisotropy = 0.65;
+layers.anisotropyRotation = 0.35; // radians
+return float4(ShadeLayeredPBR(context, surface, layers), coverage);
+```
+
+The ordinary PBR and layered paths compensate for lost energy at high roughness. The
+screen-reflection option uses the roughness and normal passed to the shared reflection
+functions. Opaque shaders that call those functions are eligible for a depth-equal replay.
+A screen miss uses local probes or the sky. Glass samples opaque color and depth before
+sorted transparency, so other transparent layers are absent from its refracted image.
 
 ### Surface helpers
 

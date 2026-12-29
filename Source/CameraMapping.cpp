@@ -29,14 +29,73 @@ StandardQuality Camera::Quality() const
 {
 	if (Profile() != RenderProfile::Standard) return {};
 	auto quality = options.overrideQuality ? options.standardQuality : PlayerAPI::GetSettings().standardQuality;
+	if (quality.dynamicResolution)
+		quality.renderScale = (std::min)(quality.renderScale, (std::max)(quality.minRenderScale, dynamicScale));
 	// Shared output depth requires native resolution, but shadow limits and
 	// ambient occlusion still apply independently to the surfaces of each view.
 	if (standardStack)
 	{
 		quality.renderScale = 1;
+		quality.dynamicResolution = false;
+		quality.temporalUpscaling = false;
 		quality.antiAliasing = 0;
 	}
 	return quality;
+}
+
+void Camera::AdaptResolution(float milliseconds, uint64_t frame)
+{
+	if (lastScaleFrame == frame && frame) return;
+	const bool measured = milliseconds > 0 && std::isfinite(milliseconds);
+	if (!measured || lastScaleFrame + 1 != frame)
+	{
+		dynamicScale = 1;
+		smoothedTime = 0;
+		stableFrames = 0;
+	}
+	lastScaleFrame = frame;
+	if (!measured) return;
+	const auto quality = Quality();
+	if (!quality.dynamicResolution) return;
+	smoothedTime = smoothedTime > 0 ? std::lerp(smoothedTime, milliseconds, .15f) : milliseconds;
+	// Hysteresis and quantized steps keep resource reallocations out of ordinary fluctuations.
+	if (++stableFrames < 12) return;
+	stableFrames = 0;
+	if (smoothedTime > quality.frameBudget * 1.06f)
+		dynamicScale = (std::max)(quality.minRenderScale, quality.renderScale - .0625f);
+	else if (smoothedTime < quality.frameBudget * .87f)
+		dynamicScale = (std::min)(1.f, quality.renderScale + .0625f);
+}
+
+float PostSettings::BlendVolumes(const float* eye)
+{
+	float total = 0, coverage = 0, stops = 0;
+	float warmth = 0, green = 0, chroma = 0, slope = 0, local = 0;
+	for (const auto& volume : gradingVolumes)
+	{
+		const auto& center = volume.center;
+		const float distance = std::hypot(eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]);
+		const float outside = (std::max)(0.f, distance - volume.radius);
+		if (outside > volume.blendDistance) continue;
+		const float t = volume.blendDistance > 0 ? 1 - outside / volume.blendDistance : 1;
+		const float w = volume.weight * t * t * (3 - 2 * t);
+		total += w;
+		coverage += (1 - coverage) * w;
+		stops += w * volume.exposure;
+		warmth += w * volume.temperature;
+		green += w * volume.tint;
+		chroma += w * volume.saturation;
+		slope += w * volume.contrast;
+		local += w * volume.localExposure;
+	}
+	if (total <= 0) return 0;
+	// Normalize intersecting volumes so the result is independent of authoring order.
+	temperature = std::lerp(temperature, warmth / total, coverage);
+	tint = std::lerp(tint, green / total, coverage);
+	saturation = std::lerp(saturation, chroma / total, coverage);
+	contrast = std::lerp(contrast, slope / total, coverage);
+	localExposure = std::lerp(localExposure, local / total, coverage);
+	return stops / total * coverage;
 }
 
 const PostSettings& Camera::EffectivePost() const

@@ -37,6 +37,13 @@ surface.roughness = 0.5;
 surface.occlusion = 1;
 surface.emission = 0;
 return float4(ShadePBR(context, surface), base.a);)"},
+		{"lsLayers", "Surface Shade after clip, replaces lighting and return", R"(PBRSurface surface = (PBRSurface)0;
+surface.albedo = base.rgb;
+surface.roughness = 0.45;
+surface.occlusion = 1;
+PBRLayers layers = DefaultPBRLayers(input.tangentWS);
+layers.coat = 0.7;
+return float4(ShadeLayeredPBR(context, surface, layers), base.a);)"},
 		{"lsBands", "Surface Shade after clip, replaces lighting and return",
 			"return float4(ShadeBands(context, base.rgb, 3, 0.15, 0.4), base.a);"},
 		{"lsWind", "Surface before Shade, one deformation per shader", R"(#pragma deform Wind
@@ -76,7 +83,7 @@ return float4(value.xxx, 1);)"}};
 		Library()
 		{
 			if (const auto* base = TextEditor::LookupLanguage("HLSL")) language = *base;
-			for (auto* type : {"SurfaceInput", "SurfaceVertex", "LightingContext", "LightSample", "PBRSurface", "Light"})
+			for (auto* type : {"SurfaceInput", "SurfaceVertex", "LightingContext", "LightSample", "PBRSurface", "PBRLayers", "Light"})
 			{
 				fields.try_emplace(type);
 				language.identifiers.insert(type);
@@ -372,7 +379,7 @@ void ShaderAuthoring::DrawPasses(ResourceShader& resource, bool dirty)
 		return;
 	}
 	constexpr const char* names[] = {"Forward", "Depth", "Shadow", "Motion", "Selection", "Capture", "Instanced"};
-	constexpr const char* attributes[] = {"POSITION", "NORMAL", "TEXCOORD0", "TANGENT", "COLOR0", "TEXCOORD1"};
+	constexpr const char* attributes[] = {"POSITION", "NORMAL", "TEXCOORD0", "TANGENT", "COLOR0", "TEXCOORD1", "PREVIOUSPOSITION"};
 	constexpr const char* types[] = {"float", "int", "uint", "float2", "float3", "float4", "float4x4"};
 	std::vector<const Graphics::Program*> variants;
 	for (size_t i = 0; i < std::size(names); ++i)

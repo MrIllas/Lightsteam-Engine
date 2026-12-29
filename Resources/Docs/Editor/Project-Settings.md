@@ -29,6 +29,21 @@ FXAA and 2× or 4× MSAA at full resolution before lowering the scale. Set ambie
 occlusion above zero for extra contact shading. Start with a radius of 0.4 m and
 eight samples. Lower the radius for small props or if you see halos along edges.
 
+For a Standard 3D game, try these optional controls one at a time.
+
+- Set **Ambient occlusion** above zero and turn on **Ground-truth AO (GTAO)** to
+  replace the spiral sampling pattern. **Sun contact shadows** uses the same depth
+  pass to recover fine shadows near the caster.
+- Increase **Soft shadows (PCSS)** for broader penumbrae on filtered lights.
+  **Cache static shadows** skips unchanged tiles. A moving sun or moving geometry
+  can force redraws.
+- Raise **Screen reflections** on scenes with smooth materials. Place
+  [reflection probes](Lighting.md#local-reflections) for scenery outside the frame.
+- Set **Dynamic resolution** to adjust the scene resolution between **Minimum scale**
+  and the selected render scale according to the **GPU budget**. **Temporal upscaling**
+  works independently and replaces MSAA and FXAA where supported. At full resolution
+  it provides temporal anti-aliasing. Screen UI keeps the output resolution.
+
 Enable [Override Quality](../API/Camera.md#standard-3d-quality) for a specific
 camera, such as a portrait. Check its rendered size, effective anti-aliasing and
 occlusion state in the Inspector after it draws. Polyx keeps its own sampling grid.

@@ -209,6 +209,15 @@
     <ClCompile Include="ShadowAtlas.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
+    <ClCompile Include="DynamicIrradiance.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="RayLighting.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="LiveReflections.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
     <ClCompile Include="RenderPipeline.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
@@ -224,6 +233,9 @@
     <ClCompile Include="TexelSplatting.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
+    <None Include="RayLighting.hlsl">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </None>
     <None Include="LightClusters.hlsl">
       <Filter>Source\Core\Render\Shaders</Filter>
     </None>
@@ -532,6 +544,24 @@
     <ClInclude Include="ShadowAtlas.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="DynamicIrradiance.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="RayLighting.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="LiveReflections.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderAtmosphere.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderVisibility.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="ShaderLayers.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
     <ClInclude Include="RenderPipeline.h">
       <Filter>Source\Core\Render</Filter>
     </ClInclude>
@@ -557,6 +587,12 @@
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="ShaderSurfaces.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="RayLightingSpirv.h">
+      <Filter>Header\Core\Render\Shaders</Filter>
+    </ClInclude>
+    <ClInclude Include="GraphicsRays.inl">
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
     <ClInclude Include="LightClustersSpirv.h">

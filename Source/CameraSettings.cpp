@@ -9,6 +9,8 @@ void StandardQuality::Validate() const
 {
 	if (!(renderScale >= .5f && renderScale <= 1.f))
 		throw std::runtime_error("Render scale must be between 0.5 and 1");
+	if (!(minRenderScale >= .5f && minRenderScale <= 1.f && frameBudget >= 1 && frameBudget <= 100))
+		throw std::runtime_error("Dynamic resolution requires minimum scale 0.5 to 1 and frame budget 1 to 100 ms");
 	if (shadowResolution && shadowResolution != 128 && shadowResolution != 256 &&
 		shadowResolution != 512 && shadowResolution != 1024)
 		throw std::runtime_error("Shadow limit must be 0, 128, 256, 512 or 1024");
@@ -18,7 +20,15 @@ void StandardQuality::Validate() const
 		throw std::runtime_error("Unknown anti-aliasing setting");
 	if (!(ambientOcclusion >= 0 && ambientOcclusion <= 2 && occlusionRadius >= .01f &&
 		occlusionRadius <= 10 && occlusionSamples >= 4 && occlusionSamples <= 16))
-		throw std::runtime_error("SSAO requires strength 0–2, radius 0.01–10 and 4–16 samples");
+		throw std::runtime_error("Ambient occlusion requires strength 0–2, radius 0.01–10 and 4–16 samples");
+	if (!(contactShadows >= 0 && contactShadows <= 2 && softShadows >= 0 && softShadows <= 12 &&
+		screenReflections >= 0 && screenReflections <= 1))
+		throw std::runtime_error("Invalid contact length, soft shadow radius or screen reflection strength");
+}
+
+float CameraOptions::EV100() const
+{
+	return std::log2(aperture * aperture * 100.f / (shutterSeconds * iso));
 }
 
 CameraRect CameraOptions::Viewport(int width, int height) const
@@ -53,6 +63,8 @@ CameraRect Camera::Fit(int width, int height)
 void Camera::CopyView(const Camera& source)
 {
 	rasterMapping.reset();
+	jitter = float2::zero;
+	preExposure = 1;
 	environment = source.environment;
 	sunDirection = source.sunDirection;
 	sunColor = source.sunColor;
@@ -67,6 +79,18 @@ void Camera::CopyView(const Camera& source)
 	lastViewFrame = source.lastViewFrame;
 	settleFrames = source.settleFrames;
 	standardStack = source.standardStack;
+}
+
+void Camera::ResetMotion()
+{
+	motion.reset();
+	rayHistory.reset();
+	lastScaleFrame = 0;
+	dynamicScale = 1;
+	smoothedTime = 0;
+	stableFrames = 0;
+	stats.temporalActive = false;
+	stats.motionActive = false;
 }
 
 void Camera::ResetExposure()
@@ -87,8 +111,10 @@ void Camera::PrepareExposure(const CameraMapping& mapping, int width, int height
 	const auto profile = Profile();
 	const uint64_t frame = Graphics::FrameCount() + 1;
 	const float time = GameTime::RenderTime();
-	const bool resize = last.width != width || last.height != height ||
-		last.rasterWidth != mapping.width || last.rasterHeight != mapping.height;
+	// Metering stores a single adapted exposure. Changing the internal raster does not
+	// change the field of view, and resetting adaptation on each scale step causes flashes.
+	const bool rasterChanged = last.rasterWidth != mapping.width || last.rasterHeight != mapping.height;
+	const bool resize = last.width != width || last.height != height || (rasterChanged && !Quality().dynamicResolution);
 	const bool cut = orthographic != last.orthographic || aperture > 2 * last.aperture || last.aperture > 2 * aperture ||
 		lens.front.Dot(last.front) < .7071f || lens.up.Dot(last.up) < .7071f || lens.pos.DistanceSq(last.eye) > reach * reach;
 	// A temporary raster camera never owns exposure. Rebinding the same game
@@ -107,6 +133,13 @@ nlohmann::ordered_json Camera::Settings() const
 	const auto& c = o.background;
 	const auto& r = o.rect;
 	const auto& grid = o.polyx;
+	auto volumes = nlohmann::ordered_json::array();
+	for (const auto& v : o.post.gradingVolumes)
+	{
+		volumes.push_back({{"center", v.center}, {"radius", v.radius}, {"blendDistance", v.blendDistance},
+			{"weight", v.weight}, {"exposure", v.exposure}, {"temperature", v.temperature}, {"tint", v.tint},
+			{"contrast", v.contrast}, {"saturation", v.saturation}, {"localExposure", v.localExposure}});
+	}
 	auto palette = nlohmann::ordered_json::array();
 	for (int i = 0; i < o.post.paletteSize; ++i) palette.push_back(o.post.palette[i]);
 	return {
@@ -117,16 +150,29 @@ nlohmann::ordered_json Camera::Settings() const
 		{"renderMode", int(o.mode)}, {"depth", o.depth}, {"cullingMask", o.mask}, {"frustumCulling", o.culling},
 		{"targetTexture", o.target}, {"postMaterial", o.postMaterial},
 		{"profile", o.profile}, {"profileAsset", o.profileAsset}, {"exposure", o.exposure}, {"autoExposure", o.autoExposure}, {"adaptationRate", o.adaptationRate},
+		{"physicalCamera", o.physicalCamera}, {"aperture", o.aperture}, {"shutterSeconds", o.shutterSeconds}, {"iso", o.iso},
 		{"overridePost", o.overridePost}, {"daylight", o.daylight}, {"overrideEnvironment", o.overrideEnvironment},
 		{"toneMap", o.toneMap}, {"fxaa", o.fxaa}, {"samples", o.samples},
 		{"overrideQuality", o.overrideQuality}, {"renderScale", o.standardQuality.renderScale},
+		{"dynamicResolution", o.standardQuality.dynamicResolution}, {"minRenderScale", o.standardQuality.minRenderScale},
+		{"frameBudget", o.standardQuality.frameBudget}, {"temporalUpscaling", o.standardQuality.temporalUpscaling},
 		{"shadowLimit", o.standardQuality.shadowResolution}, {"shadowRange", o.standardQuality.shadowDistance},
 		{"ambientOcclusion", o.standardQuality.ambientOcclusion}, {"occlusionRadius", o.standardQuality.occlusionRadius},
-		{"occlusionSamples", o.standardQuality.occlusionSamples}, {"debugView", o.debugView},
+		{"occlusionSamples", o.standardQuality.occlusionSamples},
+		{"gtao", o.standardQuality.gtao},
+		{"contactShadows", o.standardQuality.contactShadows},
+		{"softShadows", o.standardQuality.softShadows},
+		{"screenReflections", o.standardQuality.screenReflections},
+		{"cacheShadows", o.standardQuality.cacheShadows}, {"debugView", o.debugView},
 		{"temperature", o.post.temperature}, {"tint", o.post.tint},
 		{"fogDensity", o.post.fogDensity}, {"fogHeight", o.post.fogHeight},
 		{"fogFalloff", o.post.fogFalloff}, {"fogColor", o.post.fogColor},
 		{"bloom", o.post.bloom}, {"bloomThreshold", o.post.bloomThreshold}, {"saturation", o.post.saturation},
+		{"lift", o.post.lift}, {"gamma", o.post.gamma}, {"gain", o.post.gain},
+		{"gradingLut", o.post.gradingLut}, {"lutStrength", o.post.lutStrength}, {"localExposure", o.post.localExposure},
+		{"gradingVolumes", volumes}, {"depthOfField", o.post.depthOfField}, {"focusDistance", o.post.focusDistance},
+		{"motionBlur", o.post.motionBlur}, {"grain", o.post.grain}, {"lensDistortion", o.post.lensDistortion},
+		{"chromaticAberration", o.post.chromaticAberration},
 		{"contrast", o.post.contrast}, {"vignette", o.post.vignette}, {"outline", o.post.outline}, {"crease", o.post.crease},
 		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
 		{"palette", palette}, {"dither", o.post.dither},
@@ -138,15 +184,46 @@ nlohmann::ordered_json Camera::Settings() const
 		{"probeSpacing", grid.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
 }
 
-static std::array<float, 3> CameraColor(const nlohmann::ordered_json& value)
+static std::array<float, 3> CameraColor(const nlohmann::ordered_json& value, float low = 0, float high = 1)
 {
 	if (!value.is_array() || value.size() != 3) throw std::runtime_error("Expected an RGB camera color");
 	for (const auto& channel : value)
 	{
-		if (!channel.is_number() || !(channel >= 0 && channel <= 1))
-			throw std::runtime_error("Camera color channels must be between 0 and 1");
+		if (!channel.is_number() || !(channel.get<float>() >= low && channel.get<float>() <= high))
+			throw std::runtime_error("Camera vector channel out of range");
 	}
 	return value.get<std::array<float, 3>>();
+}
+
+static GradingVolume ReadVolume(const nlohmann::ordered_json& fields)
+{
+	if (!fields.is_object()) throw std::runtime_error("Expected a grading volume");
+	GradingVolume result;
+	for (const auto& [key, value] : fields.items())
+	{
+		if (key == "center")
+		{
+			result.center = CameraColor(value, -1e8f, 1e8f);
+			continue;
+		}
+		auto read = [&](float low, float high)
+		{
+			if (!value.is_number() || !(value >= low && value <= high))
+				throw std::runtime_error("Invalid grading volume " + key);
+			return value.get<float>();
+		};
+		if (key == "radius") result.radius = read(0, 1e6f);
+		else if (key == "blendDistance") result.blendDistance = read(0, 1e6f);
+		else if (key == "weight") result.weight = read(0, 1);
+		else if (key == "exposure") result.exposure = read(-16, 16);
+		else if (key == "temperature") result.temperature = read(-1, 1);
+		else if (key == "tint") result.tint = read(-1, 1);
+		else if (key == "contrast") result.contrast = read(0, 2);
+		else if (key == "saturation") result.saturation = read(0, 2);
+		else if (key == "localExposure") result.localExposure = read(0, 1);
+		else throw std::runtime_error("Unknown grading volume field " + key);
+	}
+	return result;
 }
 
 void Camera::Configure(const nlohmann::ordered_json& data)
@@ -201,6 +278,13 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	next.overrideEnvironment = fields.at("overrideEnvironment");
 	next.exposure = fields.at("exposure");
 	next.autoExposure = fields.at("autoExposure");
+	next.physicalCamera = fields.at("physicalCamera");
+	next.aperture = fields.at("aperture");
+	next.shutterSeconds = fields.at("shutterSeconds");
+	next.iso = fields.at("iso");
+	if (next.aperture < .5f || next.aperture > 128 || next.shutterSeconds < 1.f / 32000 ||
+		next.shutterSeconds > 60 || next.iso < 1 || next.iso > 409600)
+		throw std::runtime_error("Physical camera requires f/0.5 to f/128, 1/32000 to 60 seconds and ISO 1 to 409600");
 	next.adaptationRate = fields.at("adaptationRate");
 	if (next.adaptationRate < .1f || next.adaptationRate > 20.f)
 		throw std::runtime_error("Camera adaptation rate must be between 0.1 and 20");
@@ -223,11 +307,20 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	};
 	next.overrideQuality = fields.at("overrideQuality");
 	next.standardQuality.renderScale = fields.at("renderScale");
+	next.standardQuality.dynamicResolution = fields.at("dynamicResolution");
+	next.standardQuality.minRenderScale = fields.at("minRenderScale");
+	next.standardQuality.frameBudget = fields.at("frameBudget");
+	next.standardQuality.temporalUpscaling = fields.at("temporalUpscaling");
 	next.standardQuality.shadowResolution = fields.at("shadowLimit");
 	next.standardQuality.shadowDistance = fields.at("shadowRange");
 	next.standardQuality.ambientOcclusion = fields.at("ambientOcclusion");
 	next.standardQuality.occlusionRadius = fields.at("occlusionRadius");
 	next.standardQuality.occlusionSamples = fields.at("occlusionSamples");
+	next.standardQuality.gtao = fields.at("gtao");
+	next.standardQuality.contactShadows = fields.at("contactShadows");
+	next.standardQuality.softShadows = fields.at("softShadows");
+	next.standardQuality.screenReflections = fields.at("screenReflections");
+	next.standardQuality.cacheShadows = fields.at("cacheShadows");
 	next.standardQuality.Validate();
 	next.debugView = fields.at("debugView");
 	if (next.debugView < 0 || next.debugView > 6) throw std::runtime_error("Unknown camera debug view");
@@ -244,6 +337,23 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	next.post.bloom = post("bloom", 5);
 	next.post.bloomThreshold = post("bloomThreshold", 100);
 	next.post.saturation = post("saturation", 2);
+	next.post.lift = CameraColor(fields.at("lift"), -1, 1);
+	next.post.gamma = CameraColor(fields.at("gamma"), .1f, 4);
+	next.post.gain = CameraColor(fields.at("gain"), 0, 4);
+	next.post.gradingLut = fields.at("gradingLut").get<std::string>();
+	next.post.lutStrength = post("lutStrength", 1);
+	next.post.localExposure = post("localExposure", 1);
+	const auto& volumes = fields.at("gradingVolumes");
+	if (!volumes.is_array() || volumes.size() > 64) throw std::runtime_error("Expected up to 64 grading volumes");
+	for (const auto& entry : volumes) next.post.gradingVolumes.push_back(ReadVolume(entry));
+	next.post.depthOfField = post("depthOfField", 1);
+	next.post.focusDistance = post("focusDistance", 1e6f);
+	if (next.post.focusDistance < .01f) throw std::runtime_error("Minimum focus distance is 0.01 m");
+	next.post.motionBlur = post("motionBlur", 1);
+	next.post.grain = post("grain", 1);
+	next.post.lensDistortion = fields.at("lensDistortion");
+	if (std::abs(next.post.lensDistortion) > 1) throw std::runtime_error("Lens distortion must be between -1 and 1");
+	next.post.chromaticAberration = post("chromaticAberration", 1);
 	next.post.contrast = post("contrast", 2);
 	next.post.vignette = post("vignette", 1);
 	next.post.outline = post("outline", 1);
@@ -288,6 +398,9 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	grid.pixelFit = PolyxViewSettings::Fit(fit);
 	float aspect = frustum.type == OrthographicFrustum ? frustum.orthographicWidth / frustum.orthographicHeight :
 		tanf(frustum.horizontalFov * .5f) / tanf(frustum.verticalFov * .5f);
+	if (next.mode != options.mode || next.target != options.target || next.profile != options.profile ||
+		next.profileAsset != options.profileAsset || next.clear != options.clear || next.mask != options.mask ||
+		next.postMaterial != options.postMaterial) ResetMotion();
 	if (options.autoExposure && (!next.autoExposure || options.profile != next.profile || options.profileAsset != next.profileAsset ||
 		options.mode != next.mode || options.target != next.target)) ResetExposure();
 	options = std::move(next);

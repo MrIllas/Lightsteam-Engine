@@ -1,4 +1,5 @@
 #include "Material.h"
+#include "PassMaterials.h"
 #include "CameraAsset.h"
 #include "Camera.h"
 #include "Resource.h"
@@ -307,7 +308,7 @@ Graphics::TextureBinding Material::FindTexture(const Shader& current, const std:
 	return result.texture ? result : TextureLease::Builtin("white");
 }
 
-MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& properties)
+MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& properties, MotionInputs* history)
 {
 	auto* current = GetShader();
 	if (!current || (pass == ShaderPass::Forward && properties.values.empty())) return Prepare();
@@ -322,7 +323,47 @@ MaterialDraw Material::PreparePass(ShaderPass pass, const MaterialProperties& pr
 		else bindings.push_back(override->second->Binding());
 	}
 	auto handle = current->PassHandle(pass);
-	return {handle, State(), Graphics::BindMaterial(handle, block, bindings)};
+	auto prepared = Graphics::BindMaterial(handle, block, bindings);
+	if (history)
+	{
+		history->same = history->values == block && history->textures.size() == bindings.size();
+		history->values = std::move(block);
+		history->textures.resize(bindings.size());
+		for (size_t i = 0; i < bindings.size(); ++i)
+		{
+			if (history->textures[i] != bindings[i].texture) history->same = false;
+			history->textures[i] = bindings[i].texture;
+		}
+	}
+	return {handle, State(), prepared};
+}
+
+PassMaterials::PassMaterials(ShaderPass pass) : pass(pass)
+{
+}
+
+MaterialDraw PassMaterials::Prepare(Material& material, const MaterialProperties& properties, MotionInputs* history)
+{
+	if (!properties.values.empty() || !properties.textures.empty())
+		return material.PreparePass(pass, properties, history);
+
+	auto [it, inserted] = entries.try_emplace(&material);
+	auto& entry = it->second;
+	if (inserted)
+	{
+		entry.draw = material.PreparePass(pass, properties, pass == ShaderPass::Motion ? &entry.inputs : nullptr);
+	}
+	if (history)
+	{
+		// Sharing this frame's uniform block must not share the previous pose's validity.
+		history->same = history->values == entry.inputs.values && history->textures == entry.inputs.textures;
+		if (!history->same)
+		{
+			history->values = entry.inputs.values;
+			history->textures = entry.inputs.textures;
+		}
+	}
+	return entry.draw;
 }
 
 MaterialDraw Material::PrepareEffect(Graphics::Handle source, Graphics::Handle depth)

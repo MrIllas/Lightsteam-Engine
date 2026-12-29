@@ -264,6 +264,7 @@ namespace
 								Include(view.value("profileAsset", ""), Type::RENDER_PROFILE);
 								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
 								IncludeEffect(view.value("postMaterial", ""));
+								Include(view.value("gradingLut", ""), Type::TEXTURE);
 							}
 							break;
 						case REFLECTION_PROBE: Include(c.at("ReflectionProbe").value("texture", ""), Type::TEXTURE); break;
@@ -447,6 +448,7 @@ namespace
 					{
 						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
 						path = "Materials/" + id + ".renderprofile";
+						Include(data.value("gradingLut", ""), Type::TEXTURE);
 						for (const auto& effect : data.at("effects")) IncludeEffect(effect.get<std::string>());
 						bytes = data.dump();
 						break;

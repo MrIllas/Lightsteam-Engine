@@ -377,7 +377,8 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 		Graphics::ProgramCode program;
 		program.vertexEntry = source.vertexEntry;
 		program.fragmentEntry = entry;
-		program.vertex = pass == 5 ? CompileStage(stage(pass), source.vertexEntry, L"vs_6_0", path, shader) : vertex;
+		// Motion consumes the previous skinned position in a second vertex stream.
+		program.vertex = (pass == 5 || (surface && pass == 2)) ? CompileStage(stage(pass), source.vertexEntry, L"vs_6_0", path, shader) : vertex;
 		program.fragment = CompileStage(stage(pass), entry, L"ps_6_0", path, shader);
 		try
 		{

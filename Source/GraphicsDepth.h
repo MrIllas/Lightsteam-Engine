@@ -12,6 +12,11 @@ namespace Graphics
 	void EndOcclusionDepth();
 	Handle FilterOcclusion(Handle depth, const ViewData& view);
 	SceneInputs CopyOpaque(bool color, bool depth);
+	Handle BuildDepthRange(Handle depth, const ViewData& view);
+	void BeginReflection(Handle image, bool preserve);
+	void EndReflection();
+	uint64_t ShadowRevision();
+	bool SupportsHdrLayer(int width, int height);
 
 	// Sampleable forward color and unbiased depth for the current display camera.
 	Handle BeginEyeCapture(int width, int height);

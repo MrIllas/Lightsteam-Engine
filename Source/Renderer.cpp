@@ -5,6 +5,8 @@
 #include "ModuleResources.h"
 #include "ResourceTexture.h"
 #include "BakedLighting.h"
+#include "DynamicIrradiance.h"
+#include "RayLighting.h"
 #include "RenderPipeline.h"
 #include "LightClusters.h"
 #include "GraphicsDepth.h"
@@ -22,8 +24,10 @@
 #include "ComponentLight.h"
 #include "ComponentParticleEmitter.h"
 #include "ComponentReflectionProbe.h"
+#include "LiveReflections.h"
 #include "GameTime.h"
 #include "Material.h"
+#include "PassMaterials.h"
 #include "ResourceMesh.h"
 
 #include "FrameBuffer.h"
@@ -141,6 +145,7 @@ void RenderScene::Clear()
 	sunId = 0;
 	sunDirection = sunColor = float3::zero;
 	lightProbes = nullptr;
+	dynamicIrradiance.reset();
 	items.clear();
 	emitters.clear();
 	reflections.clear();
@@ -197,7 +202,8 @@ static void CollectNode(GameObject* node, RenderScene& scene, const std::functio
 		scene.emitters.push_back(emitter);
 	if (auto* probe = node->GetComponent<ComponentReflectionProbe>(REFLECTION_PROBE);
 		probe && probe->active && probe->intensity > 0 && node->GetComponent(TRANSFORM) &&
-		ResourceProperties::Instance()->Find<ResourceTexture>(probe->texture.c_str()))
+		(probe->capture != ComponentReflectionProbe::Capture::Baked ||
+			ResourceProperties::Instance()->Find<ResourceTexture>(probe->texture.c_str())))
 	{
 		probe->Prepare();
 		scene.reflections.push_back(probe);
@@ -218,6 +224,12 @@ void Renderer::Collect(GameObject* root, RenderScene& scene, const std::function
 	std::vector<ComponentMeshRenderer*> skins;
 	CollectNode(root, scene, exclude, skins);
 	SceneLighting::Collect(*root, scene);
+	if (scene.lighting && scene.lighting->dynamicGI)
+	{
+		if (!root->dynamicIrradiance) root->dynamicIrradiance = std::make_shared<DynamicIrradiance>();
+		scene.dynamicIrradiance = root->dynamicIrradiance;
+	}
+	else root->dynamicIrradiance.reset();
 	if (skins.empty()) return;
 	ComponentMeshRenderer::PreparePoses(skins);
 	// World matrices cache parent state, so evaluate them only after the workers finish.
@@ -245,15 +257,46 @@ Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const Ren
 	Graphics::ViewData view{};
 	view.style[0] = float(camera.Profile());
 	view.style[1] = camera.frustum.type == OrthographicFrustum ? 1.f : 0.f;
+	view.style[3] = camera.preExposure;
 	const float4x4 viewMatrix = float4x4(camera.frustum.ViewMatrix());
 	// MathGeoLib already uses Vulkan depth [0, w] for orthographic views.
 	const float4x4 depthRange(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.5f, 0.5f, 0, 0, 0, 1);
 	auto projection = camera.frustum.ProjectionMatrix();
 	if (camera.frustum.type == PerspectiveFrustum) projection = depthRange * projection;
+	if (camera.jitter.x != 0 || camera.jitter.y != 0)
+	{
+		for (int i = 0; i < 4; ++i)
+		{
+			projection[0][i] += camera.jitter.x * 2 * projection[3][i];
+			projection[1][i] += camera.jitter.y * 2 * projection[3][i];
+		}
+	}
 	// Shaders store matrices by column and MathGeoLib stores them by row.
 	memcpy(view.view, viewMatrix.Transposed().ptr(), sizeof view.view);
 	memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
 	auto viewProjection = projection * viewMatrix;
+	if (camera.captureReflection && camera.capturePlane.xyz().LengthSq() > .5f)
+	{
+		// In Vulkan clip space the near boundary is z=0. Preserve w and scale
+		// the mirror plane so the farthest visible frustum corner still maps to z=w.
+		auto inverse = viewProjection;
+		if (inverse.Inverse())
+		{
+			const auto plane = inverse.Transposed().Mul(camera.capturePlane);
+			const float scale = std::abs(plane.x) + std::abs(plane.y) + plane.z + plane.w;
+			if (scale > .00001f)
+			{
+				// Depth reconstruction must use the same oblique near plane as rasterization.
+				auto cameraToWorld = viewMatrix;
+				if (cameraToWorld.Inverse())
+				{
+					viewProjection.SetRow(2, camera.capturePlane / scale);
+					projection.SetRow(2, cameraToWorld.Transposed().Mul(camera.capturePlane / scale));
+					memcpy(view.projection, projection.Transposed().ptr(), sizeof view.projection);
+				}
+			}
+		}
+	}
 	memcpy(view.viewProjection, viewProjection.Transposed().ptr(), sizeof view.viewProjection);
 	RenderPipeline::For(camera.Profile()).DescribeView(view, camera, scene, viewProjection, size);
 
@@ -291,6 +334,11 @@ Graphics::ViewData Renderer::DescribeView(Camera& camera, float2 size, const Ren
 	}
 	std::ranges::copy(lights, view.lights);
 	view.lightCount[0] = uint32_t(lights.size());
+	// The cluster buffer may contain area lights outside the short uniform list.
+	view.lightCount[3] = std::ranges::any_of(scene.lights, [](const auto& light)
+	{
+		return light.spot[2] == float(LightType::Area);
+	});
 	if (scene.sunId)
 	{
 		view.lightCount[1] = scene.sunId;
@@ -337,7 +385,8 @@ static bool InstanceProperties(const RenderItem& item, const Material& material,
 	auto color = std::get_if<float4>(&values.begin()->second);
 	if (!color || color->w < 0) return false;
 	const auto& id = material.ShaderId();
-	if (id != Shader::lit && id != Shader::unlit && id != Shader::pbr && id != Shader::cel &&
+	if (id != Shader::lit && id != Shader::unlit && id != Shader::pbr && id != Shader::layeredPbr &&
+		id != Shader::glass && id != Shader::cel &&
 		id != Shader::flat && id != Shader::vertexLit && id != Shader::matCap) return false;
 	auto linear = ShaderValues::ToLinear(*color);
 	memcpy(data.tint, linear.ptr(), sizeof data.tint);
@@ -393,6 +442,7 @@ static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, co
 	const Graphics::ViewData& view)
 {
 	Graphics::Handle target = 0;
+	PassMaterials depth(ShaderPass::Depth);
 	try
 	{
 		for (auto index : visible)
@@ -409,7 +459,7 @@ static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, co
 				if (!target) return 0;
 				Graphics::SetView(view);
 			}
-			auto pass = material->PreparePass(ShaderPass::Depth, item.component->properties);
+			auto pass = depth.Prepare(*material, item.component->properties);
 			Graphics::DrawOptions options;
 			options.state.cull = material->State().cull;
 			options.mirrored = item.pose.Determinant3() < 0;
@@ -429,24 +479,38 @@ static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, co
 void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
 	bool depth, bool includeEmitters)
 {
+	const bool standard = camera.Profile() == RenderProfile::Standard;
+	if (standard && !camera.captureReflection && camera.drawMode == DrawMode::Shaded)
+		LiveReflections::Update(camera, scene);
 	auto view = DescribeView(camera, size, scene);
-	if (!visible.empty() && camera.drawMode == DrawMode::Shaded) ShadowAtlas::Render(camera, scene, visible, view);
+	const bool litAir = standard && camera.showFog && camera.environment &&
+		(camera.environment->volumetricFog || camera.environment->lightShafts || !camera.environment->localFog.empty());
+	if ((!visible.empty() || litAir) && camera.drawMode == DrawMode::Shaded)
+	{
+		Graphics::GpuTimer timer("shadows");
+		ShadowAtlas::Render(camera, scene, visible, view);
+	}
 	const auto clusters = LightClusters::Build(camera, view, scene.lights);
 	Graphics::TextureBinding environment;
 	Graphics::ReflectionMaps reflections{};
+	CameraAsset* fallbackSky = nullptr;
 	if (!camera.options.skybox.empty() && camera.drawMode != DrawMode::Unlit)
 	{
 		auto* sky = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
 		if (sky && sky->problem.empty() && !sky->GetProjectFile().empty())
 		{
 			environment = sky->Environment(view, camera.environment.get());
-			if (!camera.captureReflection && scene.reflections.empty()) reflections = sky->Reflections(view);
+			if (!camera.captureReflection)
+			{
+				fallbackSky = sky;
+				if (scene.reflections.empty()) reflections = sky->Reflections(view);
+			}
 		}
 	}
 	if (camera.options.skybox.empty() && camera.options.daylight > 0 &&
 		(camera.environment || camera.Profile() == RenderProfile::Standard) && camera.drawMode != DrawMode::Unlit)
 	{
-		environment = TextureLease::Builtin(camera.environment && camera.environment->followSun ? "LS_Clouds" : "LS_Daylight");
+		environment = TextureLease::Builtin(camera.environment && (camera.environment->followSun || camera.environment->atmosphere) ? "LS_Clouds" : "LS_Daylight");
 		view.environment[0] = 1;
 		view.environment[2] = .65f * camera.options.daylight;
 		view.environment[3] = camera.options.daylight;
@@ -458,7 +522,10 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		view.environment[3] = 0;
 	}
 	Graphics::SceneInputs inputs;
-	const bool standard = camera.Profile() == RenderProfile::Standard;
+	const bool trace = depth && !visible.empty() && RayLighting::Requested(camera);
+	if (!trace) camera.rayHistory.reset();
+	Graphics::Handle prepass = 0;
+	float screenReflections = 0;
 	if (standard && camera.drawMode == DrawMode::Shaded)
 	{
 		const auto quality = camera.Quality();
@@ -469,15 +536,43 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		const auto& rgb = post.fogColor;
 		const auto fog = ShaderValues::ToLinear(float4(rgb[0], rgb[1], rgb[2], 1));
 		memcpy(view.fogColor, fog.ptr(), sizeof view.fogColor);
-		view.occlusion[3] = float(camera.options.debugView);
-		if (depth && quality.ambientOcclusion > 0 && !visible.empty())
+		if (camera.environment) camera.environment->ApplyWorld(view, camera);
+		if (camera.environment && camera.environment->dynamicGI)
 		{
-			inputs.occlusion = OcclusionDepth(size, scene, visible, view);
+			if (!scene.dynamicIrradiance) scene.dynamicIrradiance = std::make_shared<DynamicIrradiance>();
+			scene.dynamicIrradiance->Bind(scene, *camera.environment, view, Graphics::FrameCount());
+		}
+		view.occlusion[3] = float(camera.options.debugView);
+		view.detail[0] = quality.gtao ? 1.f : 0.f;
+		view.detail[2] = quality.softShadows;
+		if (depth && !camera.captureReflection && !camera.options.debugView)
+			screenReflections = quality.screenReflections;
+		if (quality.contactShadows > 0 && view.lightCount[1])
+		{
+			for (const auto& light : scene.lights)
+			{
+				if (uint32_t(light.spot[3]) != view.lightCount[1] || light.position[3] != 0) continue;
+				for (int axis = 0; axis < 3; ++axis) view.contactRay[axis] = -light.direction[axis];
+				view.detail[1] = quality.contactShadows;
+				break;
+			}
+		}
+		if (depth && (quality.ambientOcclusion > 0 || view.detail[1] > 0) && !visible.empty())
+		{
+			Graphics::GpuTimer timer("visibility");
+			prepass = OcclusionDepth(size, scene, visible, view);
 			view.occlusion[0] = quality.ambientOcclusion;
 			view.occlusion[1] = quality.occlusionRadius;
 			view.occlusion[2] = float(quality.occlusionSamples);
-			inputs.occlusion = Graphics::FilterOcclusion(inputs.occlusion, view);
+			inputs.occlusion = Graphics::FilterOcclusion(prepass, view);
 		}
+	}
+	if (trace)
+	{
+		Graphics::GpuTimer timer("rayQueries");
+		if (!prepass) prepass = OcclusionDepth(size, scene, visible, view);
+		inputs.rays = RayLighting::Render(camera, scene, view, prepass);
+		if (!inputs.rays) camera.rayHistory.reset();
 	}
 	camera.stats.occlusionActive = inputs.occlusion != 0;
 	// Select once per visible receiver. All passes for that receiver, including
@@ -488,14 +583,18 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 	{
 		activeProbes = selected;
 		view.lightCount[2] = selected[0] && selected[1] && selected[0]->priority == selected[1]->priority;
-		reflections = ReflectionSet::Bind(selected, view);
+		reflections = ReflectionSet::Bind(selected, view, camera.planar.get(), standard);
+		if (!reflections[0].texture && !reflections[1].texture && fallbackSky)
+			reflections = fallbackSky->Reflections(view);
 	};
 	if (!camera.captureReflection && !scene.reflections.empty() && camera.drawMode != DrawMode::Unlit && !visible.empty())
 	{
 		probes.reserve(visible.size());
 		for (auto index : visible)
 		{
-			auto pair = ReflectionSet::Select(scene, scene.items[index].bounds.CenterPoint());
+			const auto& bounds = scene.items[index].bounds;
+			const auto halfSize = bounds.HalfSize();
+			auto pair = ReflectionSet::Select(scene, bounds.CenterPoint(), camera.planar.get(), standard, &halfSize);
 			// A nearest-center swap within one pair should not split an instance batch.
 			if (pair[1] && (pair[1]->priority > pair[0]->priority ||
 				(pair[1]->priority == pair[0]->priority && pair[1]->uuid < pair[0]->uuid)))
@@ -511,7 +610,9 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		selectProbes(probes[index]);
 		Graphics::SetView(view, clusters, environment, reflections, inputs, true);
 	};
-	if (visible.empty() && (!includeEmitters || scene.emitters.empty())) return;
+	const bool volume = depth && (view.worldFog[0] > 0 || view.worldFog[2] > 0 ||
+		view.localFog[0].centerDensity[3] > 0 || (view.cloudLayer[3] > 0 && view.worldSky[0] > 0));
+	if (!volume && visible.empty() && (!includeEmitters || scene.emitters.empty())) return;
 	// Shown when an object has no usable material.
 	static Material missing("Missing", Shader::error);
 
@@ -557,6 +658,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 	if (camera.drawMode != DrawMode::Wireframe)
 	{
 		std::vector<Call> decals, transparent;
+		std::vector<size_t> scattering;
 		auto distance = [&](const float3& center)
 		{
 			// Sort along the sight line. Lateral movement alone must not reorder overlapping panes.
@@ -577,9 +679,25 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 			else
 			{
 				bindProbes(i);
+				if (standard && depth && !camera.captureReflection && material && material->State().depthWrite &&
+					material->ShaderId() == Shader::layeredPbr)
+				{
+					const auto& values = item.component->properties.values;
+					auto field = values.find("subsurface");
+					auto amount = field == values.end() ? material->Get("subsurface") : std::optional<ShaderValue>(field->second);
+					if (amount && std::holds_alternative<float>(*amount) && std::get<float>(*amount) > 0)
+						scattering.push_back(i);
+				}
 				const auto count = material ? DrawInstances(scene, visible, i, *material, depth,
 					camera.drawMode != DrawMode::Unlit, instances, probes) : 0;
-				if (count) i += count - 1;
+				if (count)
+				{
+					if (!scattering.empty() && scattering.back() == i)
+					{
+						for (size_t j = 1; j < count; ++j) scattering.push_back(i + j);
+					}
+					i += count - 1;
+				}
 				else
 				{
 					auto& surface = material ? *material : missing;
@@ -619,9 +737,85 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 				readDepth |= call.emitter->softDistance > 0;
 				continue;
 			}
+			// Alpha overrides skip the opaque SSR replay, the only copy consumer in these two builtins.
+			if (call.material->ShaderId() == Shader::pbr || call.material->ShaderId() == Shader::layeredPbr) continue;
 			const auto& program = call.material->GetShader()->Program();
 			readColor |= program.readsOpaqueColor;
 			readDepth |= program.readsOpaqueDepth;
+		}
+		// Layered receivers also participate in the SSR replay, which can resolve
+		// both effects from a single snapshot.
+		if (!scattering.empty() && screenReflections <= 0)
+		{
+			Graphics::GpuTimer timer("diffusion");
+			auto snapshot = Graphics::CopyOpaque(true, true);
+			if (snapshot.color || snapshot.depth)
+			{
+				inputs.color = snapshot.color;
+				inputs.depth = snapshot.depth;
+				if (inputs.color && inputs.depth)
+				{
+					view.sceneInputs[3] = 1;
+					Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+					for (auto i : scattering)
+					{
+						const auto& item = scene.items[visible[i]];
+						auto material = item.component->GetSharedMaterial();
+						bindProbes(i);
+						draw(item, material->PreparePass(ShaderPass::Forward, item.component->properties), SurfaceDraw::Receiver);
+					}
+				}
+				view.sceneInputs[3] = 0;
+				inputs.color = 0;
+				Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+			}
+		}
+		// Re-evaluate only opaque reflection receivers using their own roughness,
+		// displacement and normals. Depth equality preserves visibility and MSAA.
+		if (screenReflections > 0)
+		{
+			Graphics::GpuTimer timer("ssr");
+			for (size_t i = 0; i < visible.size(); ++i)
+			{
+				const auto& item = scene.items[visible[i]];
+				auto material = item.component->GetSharedMaterial();
+				if (!material || material->Transparent() || !material->State().depthWrite) continue;
+				auto* shader = material->GetShader();
+				if (!shader || !shader->Program().readsHierarchy) continue;
+				if (material->ShaderId() == Shader::pbr && item.component->properties.values.empty())
+				{
+					auto roughness = material->Get("roughness");
+					auto texture = material->Get("metallicRoughness");
+					if (roughness && std::holds_alternative<float>(*roughness) && std::get<float>(*roughness) >= .7f &&
+						texture && std::holds_alternative<TextureReference>(*texture) && std::get<TextureReference>(*texture).id == "white") continue;
+				}
+				if (!inputs.hierarchy)
+				{
+					auto snapshot = Graphics::CopyOpaque(true, true);
+					if (!snapshot.depth || !snapshot.color)
+					{
+						if (snapshot.depth || snapshot.color) Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+						break;
+					}
+					inputs.color = snapshot.color;
+					inputs.depth = snapshot.depth;
+					inputs.hierarchy = Graphics::BuildDepthRange(inputs.depth, view);
+					view.detail[3] = screenReflections;
+					view.sceneInputs[3] = scattering.empty() ? 0.f : 1.f;
+					Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+					if (!inputs.hierarchy) break;
+					readDepth = false;
+				}
+				bindProbes(i);
+				draw(item, material->PreparePass(ShaderPass::Forward, item.component->properties), SurfaceDraw::Receiver);
+			}
+			if (inputs.color)
+			{
+				view.detail[3] = 0;
+				view.sceneInputs[3] = 0;
+				inputs.color = inputs.hierarchy = 0;
+				Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+			}
 		}
 		// Project markings onto opaque receivers first. A refracting surface should
 		// see them in the background, regardless of its position in the blend queue.
@@ -676,6 +870,27 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 				}
 			}
 		}
+		if (volume)
+		{
+			Graphics::GpuTimer timer("fog");
+			if (!inputs.depth)
+			{
+				inputs.depth = Graphics::CopyOpaque(false, true).depth;
+				if (inputs.depth) Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+			}
+			if (inputs.depth)
+			{
+				static Material medium("Atmosphere", Shader::volume);
+				const auto& prepared = medium.Prepare();
+				Graphics::DrawOptions options;
+				options.depthTest = false;
+				options.state.depthWrite = false;
+				options.state.cull = Graphics::CullMode::Off;
+				options.state.blend = Graphics::BlendMode::Premultiplied;
+				Graphics::Draw(Graphics::ScreenTriangle(), prepared.program, options, prepared.binding);
+				readDepth = false;
+			}
+		}
 		if (standard && (readColor || (depth && readDepth)))
 		{
 			auto completed = Graphics::CopyOpaque(readColor, depth && readDepth);
@@ -694,6 +909,16 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 			const auto& call = transparent[i++];
 			if (!call.emitter)
 			{
+				// Glass transmits the completed layers behind it. Never read an active attachment.
+				if (i > 1 && standard && inputs.color && call.material->ShaderId() == Shader::glass)
+				{
+					auto background = Graphics::CopyOpaque(true, false);
+					if (background.color)
+					{
+						inputs.color = background.color;
+						Graphics::SetView(view, clusters, environment, reflections, inputs, true);
+					}
+				}
 				bindProbes(call.index);
 				draw(*call.item, call.material->PreparePass(ShaderPass::Forward, call.item->component->properties));
 				continue;
@@ -802,6 +1027,10 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 			settings.overridePost = options.overridePost;
 			settings.postMaterial = options.postMaterial;
 			settings.exposure = options.exposure;
+			settings.physicalCamera = options.physicalCamera;
+			settings.aperture = options.aperture;
+			settings.shutterSeconds = options.shutterSeconds;
+			settings.iso = options.iso;
 			settings.toneMap = options.toneMap;
 			settings.autoExposure = options.autoExposure;
 			settings.adaptationRate = options.adaptationRate;

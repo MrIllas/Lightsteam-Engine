@@ -52,6 +52,9 @@ public sealed class Skybox : Resource
 	public float SecondaryProbeIntensity { get => (float)Setting("secondaryIntensity"); set => Setting("secondaryIntensity", value); }
 }
 
+public sealed record GradingVolume(Vector3 Center, float Radius = 5, float BlendDistance = 2, float Weight = 1,
+	float Exposure = 0, float Temperature = 0, float Tint = 0, float Contrast = 1, float Saturation = 1, float LocalExposure = 0);
+
 public sealed partial class Camera
 {
 	JsonNode Setting(string name, JsonNode value = null) => Query("setting." + name, value);
@@ -67,17 +70,85 @@ public sealed partial class Camera
 	public bool OverrideEnvironment { get => (bool)Setting("overrideEnvironment"); set => Setting("overrideEnvironment", value); }
 	public bool OverridePost { get => (bool)Setting("overridePost"); set => Setting("overridePost", value); }
 	public bool AutoExposure { get => (bool)Setting("autoExposure"); set => Setting("autoExposure", value); }
+	public bool PhysicalCamera { get => (bool)Setting("physicalCamera"); set => Setting("physicalCamera", value); }
+	public float Aperture { get => (float)Setting("aperture"); set => Setting("aperture", value); }
+	public float ShutterSeconds { get => (float)Setting("shutterSeconds"); set => Setting("shutterSeconds", value); }
+	public float ISO { get => (float)Setting("iso"); set => Setting("iso", value); }
+	public float EV100 => System.MathF.Log2(Aperture * Aperture * 100f / (ShutterSeconds * ISO));
 	public float AdaptationRate { get => (float)Setting("adaptationRate"); set => Setting("adaptationRate", value); }
 	public bool AutoExposureActive => (bool)Query("autoExposureActive");
 	[Usage("Use this Standard 3D camera's resolution, anti-aliasing, shadows and ambient occlusion instead of project quality settings.")]
 	public bool OverrideQuality { get => (bool)Setting("overrideQuality"); set => Setting("overrideQuality", value); }
 	public float Daylight { get => (float)Setting("daylight"); set => Setting("daylight", value); }
 	public float RenderScale { get => (float)Setting("renderScale"); set => Setting("renderScale", value); }
+	public bool DynamicResolution { get => (bool)Setting("dynamicResolution"); set => Setting("dynamicResolution", value); }
+	public float MinRenderScale { get => (float)Setting("minRenderScale"); set => Setting("minRenderScale", value); }
+	public float FrameBudget { get => (float)Setting("frameBudget"); set => Setting("frameBudget", value); }
+	public bool TemporalUpscaling { get => (bool)Setting("temporalUpscaling"); set => Setting("temporalUpscaling", value); }
+	public float LocalExposure { get => (float)Setting("localExposure"); set => Setting("localExposure", value); }
+	public float DepthOfField { get => (float)Setting("depthOfField"); set => Setting("depthOfField", value); }
+	public float FocusDistance { get => (float)Setting("focusDistance"); set => Setting("focusDistance", value); }
+	public float MotionBlur { get => (float)Setting("motionBlur"); set => Setting("motionBlur", value); }
+	public float Grain { get => (float)Setting("grain"); set => Setting("grain", value); }
+	public float LensDistortion { get => (float)Setting("lensDistortion"); set => Setting("lensDistortion", value); }
+	public float ChromaticAberration { get => (float)Setting("chromaticAberration"); set => Setting("chromaticAberration", value); }
+	public float LutStrength { get => (float)Setting("lutStrength"); set => Setting("lutStrength", value); }
+	public bool TemporalActive => (bool)Query("temporalActive");
+	public bool MotionActive => (bool)Query("motionActive");
+	public bool LutActive => (bool)Query("lutActive");
+	public bool DepthOfFieldActive => (bool)Query("depthOfFieldActive");
+	public bool DynamicActive => (bool)Query("dynamicActive");
+	public void ResetMotion() => Query("resetMotion");
+	public Color Lift { get => ReadRgb(Setting("lift")); set => Setting("lift", WriteRgb(value)); }
+	public Color Gamma { get => ReadRgb(Setting("gamma")); set => Setting("gamma", WriteRgb(value)); }
+	public Color Gain { get => ReadRgb(Setting("gain")); set => Setting("gain", WriteRgb(value)); }
+	public Texture GradingLut
+	{
+		get => (string)Setting("gradingLut") is { Length: > 0 } id ? Texture.Find(id) : null;
+		set => Setting("gradingLut", value?.Id ?? "");
+	}
+	public GradingVolume[] GradingVolumes
+	{
+		get
+		{
+			var entries = Setting("gradingVolumes").AsArray();
+			var result = new GradingVolume[entries.Count];
+			for (int i = 0; i < entries.Count; ++i)
+			{
+				var v = entries[i];
+				var center = v["center"];
+				result[i] = new GradingVolume(new Vector3((float)center[0], (float)center[1], (float)center[2]),
+					(float)v["radius"], (float)v["blendDistance"], (float)v["weight"], (float)v["exposure"],
+					(float)v["temperature"], (float)v["tint"], (float)v["contrast"], (float)v["saturation"], (float)v["localExposure"]);
+			}
+			return result;
+		}
+		set
+		{
+			var entries = new JsonArray();
+			foreach (var v in value ?? System.Array.Empty<GradingVolume>())
+			{
+				entries.Add(new JsonObject
+				{
+					["center"] = new JsonArray(v.Center.X, v.Center.Y, v.Center.Z),
+					["radius"] = v.Radius, ["blendDistance"] = v.BlendDistance, ["weight"] = v.Weight,
+					["exposure"] = v.Exposure, ["temperature"] = v.Temperature, ["tint"] = v.Tint,
+					["contrast"] = v.Contrast, ["saturation"] = v.Saturation, ["localExposure"] = v.LocalExposure
+				});
+			}
+			Setting("gradingVolumes", entries);
+		}
+	}
 	public int ShadowLimit { get => (int)Setting("shadowLimit"); set => Setting("shadowLimit", value); }
 	public float ShadowRange { get => (float)Setting("shadowRange"); set => Setting("shadowRange", value); }
 	public float AmbientOcclusion { get => (float)Setting("ambientOcclusion"); set => Setting("ambientOcclusion", value); }
 	public int OcclusionSamples { get => (int)Setting("occlusionSamples"); set => Setting("occlusionSamples", value); }
 	public float OcclusionRadius { get => (float)Setting("occlusionRadius"); set => Setting("occlusionRadius", value); }
+	public bool GTAO { get => (bool)Setting("gtao"); set => Setting("gtao", value); }
+	public float ContactShadows { get => (float)Setting("contactShadows"); set => Setting("contactShadows", value); }
+	public float SoftShadows { get => (float)Setting("softShadows"); set => Setting("softShadows", value); }
+	public float ScreenReflections { get => (float)Setting("screenReflections"); set => Setting("screenReflections", value); }
+	public bool CacheShadows { get => (bool)Setting("cacheShadows"); set => Setting("cacheShadows", value); }
 	public bool OcclusionActive => (bool)Query("occlusionActive");
 	public bool EffectiveFxaa => (bool)Query("effectiveFxaa");
 	public CameraDebugView DebugView { get => (CameraDebugView)(int)Setting("debugView"); set => Setting("debugView", (int)value); }

@@ -17,7 +17,7 @@ public:
 	void LoadUnique(nlohmann::JsonData data) override;
 	void Burst(int amount = 0);
 	void Simulate(float delta);
-	void Draw(const Camera& camera, bool depth, std::span<const size_t> indices = {});
+	void Draw(const Camera& camera, bool depth, std::span<const size_t> indices = {}, bool motionMask = false);
 	enum class Mode { Solid, AlphaBillboard, AdditiveBillboard };
 	Mode mode = Mode::Solid;
 	int sortingLayer = 0;

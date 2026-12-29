@@ -24,11 +24,13 @@ namespace Inspector
 		{
 			auto* cameras = CameraProperties::Instance();
 			const auto& view = cameras->OwnsGameView(component) ? cameras->gameView : component.camera;
+			if (view.stats.rendered && view.Quality().temporalUpscaling && !view.stats.temporalActive)
+				ImGui::TextWrapped("Temporal reconstruction requires an independent Standard 3D view with readable depth and HDR.");
 			if (view.options.autoExposure && view.stats.rendered && !view.stats.autoExposureActive)
 				ImGui::TextWrapped("Using manual exposure. Auto exposure needs HDR, compute support and a compatible stack.");
 			const auto aa = view.Quality().antiAliasing;
 			const int requested = aa < 0 ? view.options.samples : (std::max)(aa, 1);
-			if (requested > 1)
+			if (requested > 1 && !view.stats.temporalActive)
 			{
 				if (view.Profile() == RenderProfile::Polyx)
 					ImGui::TextWrapped("Polyx uses one sample per pixel. The MSAA setting applies to Standard 3D.");
@@ -105,12 +107,76 @@ namespace Inspector
 			if (key == "viewport") return "X / Y / W / H";
 			return Label(key);
 		}
+		bool IsCameraFinish(const std::string& key)
+		{
+			return key == "lift" || key == "gamma" || key == "gain" || key == "gradingLut" || key == "lutStrength" ||
+				key == "localExposure" || key == "gradingVolumes" || key == "depthOfField" || key == "focusDistance" ||
+				key == "motionBlur" || key == "grain" || key == "lensDistortion" || key == "chromaticAberration";
+		}
+
 		bool IsPostField(const std::string& key)
 		{
-			return key == "temperature" || key == "tint" || key.starts_with("fog") ||
+			return IsCameraFinish(key) || key == "temperature" || key == "tint" || key.starts_with("fog") ||
 				key == "bloom" || key == "bloomThreshold" || key == "saturation" || key == "contrast" ||
 				key == "vignette" || key == "outline" || key == "crease" || key == "outlineWidth" ||
 				key == "inkColor" || key == "colorLevels" || key == "palette" || key == "dither";
+		}
+
+		bool EditVolumes(Json& value, bool mixed)
+		{
+			std::string title = mixed ? "Mixed" : std::to_string(value.size()) + " volumes";
+			if (!ImGui::BeginCombo("##Volumes", title.c_str(), ImGuiComboFlags_HeightLarge)) return false;
+			bool changed = false;
+			ImGui::TextWrapped("World-space spheres. Blend Distance fades the grade outside the radius.");
+			for (size_t i = 0; i < value.size(); ++i)
+			{
+				ImGui::PushID(int(i));
+				bool remove = false;
+				if (ImGui::TreeNode("##Volume", "Volume %d", int(i + 1)))
+				{
+					auto& volume = value.at(i);
+					auto center = volume.value("center", std::array<float, 3>{});
+					if (ImGui::DragFloat3("Center", center.data(), .1f))
+					{
+						volume["center"] = center;
+						changed = true;
+					}
+					auto edit = [&](const char* key, float initial, float low, float high)
+					{
+						float field = volume.value(key, initial);
+						if (ImGui::DragFloat(Label(key).c_str(), &field, .01f, low, high, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+						{
+							volume[key] = field;
+							changed = true;
+						}
+					};
+					edit("radius", 5, 0, 1e6f);
+					edit("blendDistance", 2, 0, 1e6f);
+					edit("weight", 1, 0, 1);
+					edit("exposure", 0, -16, 16);
+					edit("temperature", 0, -1, 1);
+					edit("tint", 0, -1, 1);
+					edit("contrast", 1, 0, 2);
+					edit("saturation", 1, 0, 2);
+					edit("localExposure", 0, 0, 1);
+					remove = ImGui::Button("Remove volume");
+					ImGui::TreePop();
+				}
+				ImGui::PopID();
+				if (remove)
+				{
+					value.erase(i);
+					changed = true;
+					break;
+				}
+			}
+			if (value.size() < 64 && ImGui::Button("Add volume"))
+			{
+				value.push_back(Json::object());
+				changed = true;
+			}
+			ImGui::EndCombo();
+			return changed;
 		}
 
 		bool EditPalette(Json& value, bool mixed)
@@ -174,6 +240,7 @@ namespace Inspector
 			if (key == "skybox") type = RESOURCE_TYPE::SKYBOX;
 			if (key == "profileAsset") type = RESOURCE_TYPE::RENDER_PROFILE;
 			if (key == "targetTexture") type = RESOURCE_TYPE::RENDER_TEXTURE;
+			if (key == "gradingLut") type = RESOURCE_TYPE::TEXTURE;
 			bool changed = false;
 			if (key == "connected")
 				changed = picker.Scene("##Reference", id, {}, "object", "", mixed);
@@ -209,7 +276,7 @@ namespace Inspector
 			value = on;
 		}
 		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "connected" ||
-			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset"))
+			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset" || key == "gradingLut"))
 			changed = Reference(panel.references, key, value, mixed);
 		else if (!script && key == "constraints")
 		{
@@ -241,7 +308,7 @@ namespace Inspector
 		else if (!script && (key == "Normals" || key == "type" || key == "direction"))
 		{
 			static const char* normals[] = {"Off", "Vertex", "Face", "Both"};
-			static const char* light[] = {"Directional", "Point", "Spot"};
+			static const char* light[] = {"Directional", "Point", "Spot", "Area"};
 			static const char* axis[] = {"X", "Y", "Z"};
 			auto choices = light;
 			int count = IM_ARRAYSIZE(light);
@@ -315,6 +382,18 @@ namespace Inspector
 			changed = ImGui::Combo("##ShadowLimit", &index, choices, IM_ARRAYSIZE(choices));
 			if (changed) value = index ? 64 << index : 0;
 		}
+		else if (!script && key == "captureMode")
+		{
+			int index = mixed ? -1 : value.get<int>();
+			changed = ImGui::Combo("##Capture", &index, "Baked\0Realtime\0Planar (local Y)\0");
+			if (changed) value = index;
+		}
+		else if (!script && key == "captureSize")
+		{
+			int index = mixed ? -1 : int(std::log2(value.get<int>())) - 6;
+			changed = ImGui::Combo("##CaptureSize", &index, "64\0" "128\0" "256\0" "512\0" "1024\0");
+			if (changed) value = 64 << index;
+		}
 		else if (!script && key == "shadowResolution")
 		{
 			int index = mixed ? -1 : int(std::log2(value.get<int>())) - 7;
@@ -362,6 +441,21 @@ namespace Inspector
 			else changed = ImGui::DragFloat4("##Rect", v, .005f, 0, 1, "%.3f", ImGuiSliderFlags_AlwaysClamp);
 			for (int i = 0; i < 4; ++i) value[i] = v[i];
 		}
+		else if (!script && key == "gradingVolumes")
+		{
+			if (!EditVolumes(value, mixed)) return false;
+			for (auto* target : cells) *target = value;
+			return true;
+		}
+		else if (!script && (key == "lift" || key == "gamma" || key == "gain"))
+		{
+			auto rgb = value.get<std::array<float, 3>>();
+			float low = key == "lift" ? -1.f : (key == "gamma" ? .1f : 0.f);
+			float high = key == "lift" ? 1.f : 4.f;
+			if (!ImGui::DragFloat3("##RGB", rgb.data(), .005f, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp)) return false;
+			for (auto* target : cells) *target = rgb;
+			return true;
+		}
 		else if (!script && key == "palette")
 		{
 			if (!EditPalette(value, mixed)) return false;
@@ -403,15 +497,24 @@ namespace Inspector
 					return Number(cells, delta, -32768, 32767, 1, "", true);
 				if (key == "pixelRows" || key == "pixelColumns")
 					return Number(cells, delta, 1, key == "pixelRows" ? 4320 : 8192, 1, "", true);
+				if (key == "refreshFrames") return Number(cells, delta, 1, 1024, 1, " frames", true);
+				if (key == "planeTolerance") return Number(cells, delta, .001, 10, .001, " m", false);
 				if (key == "probeResolution") return Number(cells, delta, 16, 512, 1, " px", true);
 				if (key == "shadowStrength") return Number(cells, delta, 0, 1, .01, "", false);
 				if (key == "shadowBias") return Number(cells, delta, 0, .1, .00001, "", false);
 				if (key == "shadowNormalBias") return Number(cells, delta, 0, 1, .001, " m", false);
 				if (key == "shadowDistance") return Number(cells, delta, .1, 1e6, .1, " m", false);
 				if (key == "daylight") return Number(cells, delta, 0, 8, .01, "", false);
-				if (key == "renderScale") return Number(cells, delta, .5, 1, .01, "x", false);
+				if (key == "focusDistance") return Number(cells, delta, .01, 1e6, .05, " m", false);
+				if (key == "frameBudget") return Number(cells, delta, 1, 100, .1, " ms", false);
+				if (key == "lensDistortion") return Number(cells, delta, -1, 1, .01, "", false);
+				if (IsCameraFinish(key)) return Number(cells, delta, 0, 1, .01, "", false);
+				if (key == "minRenderScale" || key == "renderScale") return Number(cells, delta, .5, 1, .01, "x", false);
 				if (key == "shadowRange") return Number(cells, delta, 0, 1e6, .1, " m", false);
 				if (key == "ambientOcclusion" || key == "fogDensity") return Number(cells, delta, 0, 2, .005, "", false);
+				if (key == "contactShadows") return Number(cells, delta, 0, 2, .01, " m", false);
+				if (key == "softShadows") return Number(cells, delta, 0, 12, .1, " texels", false);
+				if (key == "screenReflections") return Number(cells, delta, 0, 1, .01, "", false);
 				if (key == "occlusionRadius") return Number(cells, delta, .01, 10, .01, " m", false);
 				if (key == "occlusionSamples") return Number(cells, delta, 4, 16, 1, "", true);
 				if (key == "temperature" || key == "tint") return Number(cells, delta, -1, 1, .01, "", false);
@@ -463,6 +566,15 @@ namespace Inspector
 					unit = " deg";
 				}
 				if (key == "range") lo = .001;
+				if (key == "kelvin")
+				{
+					if (!Number(cells, delta, 0, 40000, 50, " K", false)) return false;
+					for (auto* cell : cells)
+					{
+						if (*cell > 0 && *cell < 1000) *cell = before == 0 ? 1000 : 0;
+					}
+					return true;
+				}
 				if (key == "linearDamping" || key == "angularDamping") hi = 1000;
 				if (key == "bounciness") hi = 1;
 				if (key == "friction") hi = 100;
@@ -578,6 +690,12 @@ namespace Inspector
 		{
 			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "Lightmap")) continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
+			if (part.type == LIGHT)
+			{
+				if ((key == "width" || key == "height") && schema.at("type") != "Area") continue;
+				if ((key == "spotAngle" || key == "innerSpotAngle") && schema.at("type") != "Spot") continue;
+				if (key == "range" && schema.at("type") == "Directional") continue;
+			}
 			if (part.type == CAMERA)
 			{
 				if (all)
@@ -596,11 +714,17 @@ namespace Inspector
 					if (section) expanded = ImGui::CollapsingHeader(section, ImGuiTreeNodeFlags_DefaultOpen);
 					if (!expanded) continue;
 				}
+				if (key == "captureSize" && schema.value("captureMode", 0) == 0) continue;
+				if (key == "refreshFrames" && schema.value("captureMode", 0) != 1) continue;
+				if (key == "planeTolerance" && schema.value("captureMode", 0) != 2) continue;
 				if (key == "fov" && schema.at("projection") != 0) continue;
 				if (key == "orthographicSize" && schema.at("projection") == 0) continue;
 				if (key == "customAspect" && schema.at("aspectMode") != 6) continue;
 				if (key == "pixelColumns" && schema.at("pixelFit") != 1) continue;
 				if (key == "bloomThreshold" && schema.at("bloom") == 0) continue;
+				if (key == "focusDistance" && schema.value("depthOfField", 0.f) == 0) continue;
+				if (key == "lutStrength" && schema.value("gradingLut", "") == "") continue;
+				if ((key == "minRenderScale" || key == "frameBudget") && !schema.value("dynamicResolution", false)) continue;
 				if (camera && all)
 				{
 					const auto* root = SceneProperties::Instance()->root;
@@ -609,10 +733,14 @@ namespace Inspector
 					if (linked && !schema.value("overrideEnvironment", false) &&
 						(key == "skybox" || key == "daylight" || key.starts_with("fog"))) continue;
 					if (key == "daylight" && (polyx || schema.value("skybox", "") != "")) continue;
+					if (polyx && IsCameraFinish(key)) continue;
 					if (polyx && (key == "overrideQuality" || key == "debugView" || key.starts_with("fog"))) continue;
 					if (polyx || !schema.value("overrideQuality", false))
 					{
+						if (key == "dynamicResolution" || key == "frameBudget" || key == "minRenderScale" || key == "temporalUpscaling") continue;
 						if (key == "renderScale" || key == "shadowLimit" || key == "shadowRange" ||
+							key == "gtao" || key == "cacheShadows" || key == "contactShadows" ||
+							key == "softShadows" || key == "screenReflections" ||
 							key == "ambientOcclusion" || key == "occlusionRadius" || key == "occlusionSamples") continue;
 					}
 					if (!schema.value("overridePost", false))
@@ -637,8 +765,15 @@ namespace Inspector
 				if (key == "background" && schema.at("clearFlags") > 1) continue;
 				if (key == "targetTexture" && schema.at("renderMode") != 2) continue;
 				if (key == "adaptationRate" && !schema.value("autoExposure", false)) continue;
+				if (part.type == CAMERA && (key == "aperture" || key == "shutterSeconds" || key == "iso") &&
+					!schema.value("physicalCamera", false)) continue;
 			}
 			auto label = script ? Label(key) : Title(key);
+			if (part.type == CAMERA && key == "aperture") label = "Aperture (f-number)";
+			if (part.type == CAMERA && key == "iso") label = "ISO";
+			if (part.type == LIGHT && key == "intensity" && schema.value("physicalUnits", false))
+				label = schema.at("type") == "Directional" ? "Illuminance (lux)" : "Flux (lm)";
+			if (part.type == LIGHT && key == "kelvin") label = "Temperature (0 off)";
 			auto header = script ? record.value("header", "") : "";
 			if (!all && !Match(label, panel.filter) && !Match(header, panel.filter) && !Match(key, panel.filter)) continue;
 			if (!header.empty()) ImGui::SeparatorText(header.c_str());
@@ -684,7 +819,11 @@ namespace Inspector
 					}
 					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this asset for the inherited profile and post effects. A specific Render Profile overrides its Standard 3D or Polyx setting.");
 					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");
+					if (!script && key == "gradingLut") ImGui::SetItemTooltip("Horizontal N squared by N linear RGB strip, N = 2 to 128. Red varies fastest, blue selects the tile.");
+					if (!script && key == "temporalUpscaling") ImGui::SetItemTooltip("Reconstruct at output resolution with motion history. Replaces MSAA and FXAA on independent Standard views.");
+					if (!script && key == "dynamicResolution") ImGui::SetItemTooltip("Use GPU timing to reduce raster size when above the frame budget. Render Scale is the ceiling.");
 					if (!script && key == "autoExposure") ImGui::SetItemTooltip("Adjust exposure to scene brightness. Exposure adds compensation in stops.");
+					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Standard 3D uses aperture, shutter time and ISO for manual exposure. Auto Exposure takes priority.");
 					if (!script && key == "samples") ImGui::SetItemTooltip("Multisample anti-aliasing for Standard 3D. Selecting 2x or 4x turns off FXAA.");
 					if (!script && key == "fxaa") ImGui::SetItemTooltip("Smooth pixel edges after rendering. Enabling FXAA turns off MSAA.");
 					if (!script && key == "pixelSnapping") ImGui::SetItemTooltip("Snap object motion and the orthographic camera to the pixel grid in this view. Turning this off keeps texel splatting and the grid resolution unchanged.");
@@ -791,6 +930,12 @@ namespace Inspector
 					stats.effectiveSamples, stats.effectiveFxaa ? " + FXAA" : "");
 				ImGui::Text("Ambient occlusion %s", stats.occlusionActive ? "active" : "off");
 				ImGui::Text("Exposure %s", stats.autoExposureActive ? "automatic" : "manual");
+				if (view.Quality().dynamicResolution) ImGui::Text("Dynamic resolution %s", stats.dynamicActive ? "active" : "unavailable");
+				if (view.Quality().temporalUpscaling) ImGui::Text("Temporal reconstruction %s", stats.temporalActive ? "active" : "unavailable");
+				const auto& post = view.EffectivePost();
+				if (post.motionBlur > 0) ImGui::Text("Motion vectors %s", stats.motionActive ? "active" : "unavailable");
+				if (post.depthOfField > 0) ImGui::Text("Depth of field %s", stats.depthOfFieldActive ? "active" : "unavailable");
+				if (post.lutStrength > 0 && !post.gradingLut.empty()) ImGui::Text("Grading LUT %s", stats.lutActive ? "active" : "missing or invalid");
 			}
 		}
 		if (script && !playing)

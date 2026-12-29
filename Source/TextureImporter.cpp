@@ -780,6 +780,59 @@ bool TextureImporter::DecodeLighting(const std::string& path, bool linear, int& 
 	return true;
 }
 
+namespace
+{
+	// Keep probe sampling independent of Vulkan readback and packaged file I/O.
+	// Pick the centers of the same cells in every format, including tiny images.
+	void CaptureLighting(TextureData& data, int width, int height, const void* rgba, bool hdr = false)
+	{
+		constexpr int side = TextureData::sampleSide;
+		auto offset = [&](int x, int y)
+		{
+			size_t col = size_t(2 * x + 1) * width / (2 * side);
+			size_t row = size_t(2 * y + 1) * height / (2 * side);
+			return 4 * (row * width + col);
+		};
+		data.lightingScale = 1;
+		const auto* pixels = static_cast<const float*>(rgba);
+		if (hdr)
+		{
+			for (int y = 0; y < side; ++y)
+				for (int x = 0; x < side; ++x)
+					for (int i = 0; i < 3; ++i)
+						data.lightingScale = (std::max)(data.lightingScale, pixels[offset(x, y) + i]);
+		}
+		for (int y = 0; y < side; ++y)
+		{
+			for (int x = 0; x < side; ++x)
+			{
+				const size_t index = offset(x, y);
+				auto* sample = data.lighting.data() + (y * side + x) * 4;
+				if (hdr)
+				{
+					for (int i = 0; i < 3; ++i)
+						sample[i] = uint8_t(std::clamp(pixels[index + i] / data.lightingScale, 0.f, 1.f) * 255 + .5f);
+					sample[3] = 255;
+				}
+				else memcpy(sample, static_cast<const uint8_t*>(rgba) + index, 4);
+			}
+		}
+	}
+
+	void CaptureBlocks(TextureData& data, BlockCompression::Image level)
+	{
+		while ((std::max)(level.width, level.height) > TextureData::sampleSide * 2)
+		{
+			level.blocks.remove_prefix(level.baseBytes);
+			level.width = (std::max)(1, level.width / 2);
+			level.height = (std::max)(1, level.height / 2);
+			level.baseBytes = size_t((level.width + 3) / 4) * ((level.height + 3) / 4) * (level.bc3 ? 16 : 8);
+		}
+		auto pixels = BlockCompression::Decode(level, false, false);
+		CaptureLighting(data, level.width, level.height, pixels.data());
+	}
+}
+
 static TextureData* UploadImage(const std::string& filePath, std::string bytes, bool nearest, bool mipmaps, bool linear)
 {
 	if (BlockCompression::IsCompressed(bytes))
@@ -789,6 +842,7 @@ static TextureData* UploadImage(const std::string& filePath, std::string bytes, 
 		auto data = std::make_unique<TextureData>();
 		data->texture.w = image.width;
 		data->texture.h = image.height;
+		CaptureBlocks(*data, image);
 		data->texture.path = filePath;
 		const size_t size = mipmaps ? image.blocks.size() : image.baseBytes;
 		data->texture.id = Graphics::CreateCompressedTexture(image.width, image.height, image.blocks.data(),
@@ -823,6 +877,7 @@ static TextureData* UploadImage(const std::string& filePath, std::string bytes, 
 		data->texture.w = width;
 		data->texture.h = height;
 		data->texture.path = filePath;
+		CaptureLighting(*data, width, height, pixels.data(), true);
 		data->texture.id = Graphics::CreateRadiance(width, height, pixels.data(), pixels.size());
 		return data.release();
 	}
@@ -849,6 +904,7 @@ static TextureData* UploadImage(const std::string& filePath, std::string bytes, 
 		data->texture.w = width;
 		data->texture.h = height;
 		data->texture.path = filePath;
+		CaptureLighting(*data, width, height, bytes.data() + sizeof(header));
 		data->texture.id = Graphics::CreateTexture(width, height, bytes.data() + sizeof(header), nearest,
 			panorama || mipmaps, linear, supplied);
 		return data.release();
@@ -872,6 +928,7 @@ static TextureData* UploadImage(const std::string& filePath, std::string bytes, 
 		txtData->texture.w = w;
 		txtData->texture.h = h;
 		txtData->texture.path = filePath;
+		CaptureLighting(*txtData, int(w), int(h), ilGetData());
 		txtData->texture.id = Graphics::CreateTexture(w, h, ilGetData(), nearest, mipmaps, linear);
 		return txtData.release();
 	}

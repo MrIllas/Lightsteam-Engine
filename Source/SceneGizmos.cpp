@@ -36,7 +36,7 @@ namespace
 		Gizmos::DrawLine(end, end - direction * .22f + side);
 	}
 
-	void DrawLight(const LightSettings& light, float3 position, float3 forward)
+	void DrawLight(const LightSettings& light, float3 position, float3 forward, float3 right)
 	{
 		if (light.type == LightType::Directional)
 		{
@@ -52,6 +52,20 @@ namespace
 		if (light.type == LightType::Point)
 		{
 			Gizmos::DrawWireSphere(position, light.range);
+			return;
+		}
+		if (light.type == LightType::Area)
+		{
+			auto up = forward.Cross(right);
+			if (up.LengthSq() < 1e-10f) return;
+			up = up.Normalized() * (light.height * .5f);
+			right = up.Cross(forward).Normalized() * (light.width * .5f);
+			for (float sign : {-1.f, 1.f})
+			{
+				Gizmos::DrawLine(position - right + up * sign, position + right + up * sign);
+				Gizmos::DrawLine(position - up + right * sign, position + up + right * sign);
+			}
+			Arrow(position, forward);
 			return;
 		}
 		for (float degrees : {light.innerSpotAngle, light.spotAngle})
@@ -232,7 +246,8 @@ void SceneGizmos::DrawObject(GameObject* object, const SceneSettings& settings, 
 		if (layer(SceneSettings::LightName(object), light->active, light->settings.color))
 		{
 			const auto direction = world.TransformDir(float3::unitZ);
-			if (direction.LengthSq() > 1e-10f) DrawLight(light->settings, position, direction.Normalized());
+			if (direction.LengthSq() > 1e-10f)
+				DrawLight(light->settings, position, direction.Normalized(), world.TransformDir(float3::unitX));
 		}
 	}
 	if (auto* body = object->GetComponent<ComponentRigidbody>(RIGIDBODY))

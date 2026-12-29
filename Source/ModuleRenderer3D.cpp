@@ -1,6 +1,7 @@
 #include "ModuleUI.h"
 #include "Application.h"
 #include "ModuleRenderer3D.h"
+#include "LiveReflections.h"
 #include "ModuleScene.h"
 #include "NativeWindow/NativeWindowProperties.h"
 #include "ModuleCamera3D.h"
@@ -205,6 +206,7 @@ UpdateStatus ModuleRenderer3D::PostUpdate()
 	}
 	scene.Clear();
 	const bool compose = app->editor || (cProps->boundToken && ImGui::GetCurrentContext() && Scripts::HasGameGizmos());
+	if (frame.Recording()) LiveReflections::RetireInactive();
 	Graphics::Present(frame, compose ? ImGui::GetDrawData() : nullptr, target);
 	if (frame.Recording() && afterPresent) afterPresent();
 	return UPDATE_CONTINUE;

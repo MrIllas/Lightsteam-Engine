@@ -55,10 +55,11 @@ namespace Graphics
 		std::vector<Uniform> uniforms;
 		std::vector<TextureField> textures;
 		uint32_t blockSize = 0;
-		// POSITION, NORMAL, TEXCOORD0, TANGENT, COLOR0 and TEXCOORD1.
-		std::array<uint32_t, 6> inputs{unused, unused, unused, unused, unused, unused};
+		// POSITION, NORMAL, TEXCOORD0, TANGENT, COLOR0, TEXCOORD1 and PREVIOUSPOSITION.
+		std::array<uint32_t, 7> inputs{unused, unused, unused, unused, unused, unused, unused};
 		bool usesView = false, usesObject = false;
-		bool readsOpaqueColor = false, readsOpaqueDepth = false;
+		bool specializesLighting = false;
+		bool readsOpaqueColor = false, readsOpaqueDepth = false, readsHierarchy = false;
 		bool instanced = false;
 	};
 	// Check the code against the engine contract and read its layout.
@@ -106,17 +107,33 @@ namespace Graphics
 		uint32_t instances = 1;
 		LightmapBinding lightmap;
 		bool depthEqual = false;
+		Handle previousGeometry = 0;
 	};
 
 	// These match the constant buffers in Lightsteam.hlsl.
 	inline constexpr uint32_t maxLights = 32;
-	inline constexpr int shadowTiles = 16;
+	inline constexpr int shadowTiles = 28;
 	struct LightData
 	{
 		float position[4];	// w is zero for directional lights.
 		float direction[4]; // From the light into the scene.
 		float color[4];		// Linear color times intensity. w is the range.
 		float spot[4];		// Cone scale and offset.
+	};
+	inline constexpr int irradianceCount = 5 * 4 * 5;
+	inline constexpr int detailVolumeCount = 2;
+	inline constexpr int detailProbeCount = 3 * 3 * 3;
+	inline constexpr int irradianceCapacity = irradianceCount + detailVolumeCount * detailProbeCount;
+	inline constexpr int fogVolumeCount = 4;
+	struct IrradianceProbe
+	{
+		float light[4]{}; // Bounced radiance, one plus sky visibility. Zero means no sample.
+		float positive[4]{}, negative[4]{}; // Axial visibility, in grid cells.
+		uint32_t direction[4]{}; // First-order directional coefficients for RGB and sky.
+	};
+	struct LocalFog
+	{
+		float centerDensity[4]{}, extentsFade[4]{}, color[4]{};
 	};
 	struct ViewData
 	{
@@ -134,7 +151,16 @@ namespace Graphics
 		float revealControl[4], reveal[8][4];
 		float probeCenter[2][4], probeExtents[2][4];
 		float fog[4], fogColor[4], occlusion[4], sceneInputs[4];
+		float detail[4]{}, contactRay[4]{};
+		uint32_t rayLights[4]{};
+		float raySettings[4]{}; // Trace width, height, diffuse and reflection weights
+		float probeProjection[2][16]{}, probePlane[2][4]{};
 		float environmentTint[4] = {1, 1, 1, 1};
+		float worldSun[4]{}, worldRadiance[4]{}, worldSky[4]{}, worldFog[4]{};
+		float cloudLayer[4]{};
+		LocalFog localFog[fogVolumeCount]{};
+		float giGrid[4]{}, giVolumes[detailVolumeCount][4]{};
+		IrradianceProbe giProbes[irradianceCapacity]{};
 	};
 	struct ObjectData
 	{
@@ -180,9 +206,25 @@ namespace Graphics
 	std::string ApiVersion();
 	int ValidationErrors();
 	bool ValidationEnabled();
+	bool RayQueriesSupported();
 	void Resize();
 	void SetVsync(bool);
 	uint64_t FrameCount();
+	// Names are string literals. Results arrive after the ordinary flight fence, in milliseconds.
+	class GpuTimer
+	{
+	public:
+		explicit GpuTimer(const char* name);
+		GpuTimer(const GpuTimer&) = delete;
+		GpuTimer& operator=(const GpuTimer&) = delete;
+		~GpuTimer();
+
+	private:
+		const char* name;
+		uint32_t start = unused;
+	};
+
+	float GpuMilliseconds(const char* name);
 	inline constexpr uint32_t framesInFlight = 2;
 	uint32_t FrameSlot();
 	void FinishFrames();
@@ -227,15 +269,34 @@ namespace Graphics
 	Handle ScreenTriangle();
 	int BeginLayer(int width, int height, int requested = 1);
 	void AbortLayer();
-	bool BeginShadow(int size);
+	bool BeginShadow(int size, bool preserve = false);
 	void EndShadow();
 	Handle PreviousProbe();
 	Handle BeginProbe(int width, int height);
 	void EndProbe();
 	void SetWriteCoverage(bool enabled);
+	struct MotionStream
+	{
+		Handle current = 0;
+		Handle previous = 0;
+	};
+	struct CameraFinish
+	{
+		TextureBinding lut;
+		float nearClip = .1f, farClip = 500;
+		bool orthographic = false;
+		bool temporal = false, historyValid = false;
+		float jitterX = 0, jitterY = 0;
+		float preExposure = 1, previousScale = 1;
+		bool displayFxaa = false;
+		Handle vectors = 0, previous = 0, output = 0;
+		bool lutActive = false, focusActive = false;
+	};
+	Handle BeginMotion(int outputWidth, int outputHeight);
+	void EndMotion(std::span<MotionStream*> streams);
 	void EndLayer(int x, int y, int width, int height, const float* crop,
 		bool opaque = true, float exposure = 0, bool toneMap = false, bool fxaa = false, const PostSettings& post = {},
-		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr);
+		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr, CameraFinish* finish = nullptr);
 	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth);
 	struct DrawCounts
 	{
@@ -245,7 +306,7 @@ namespace Graphics
 	Handle CreateProgram(const Program&);
 	struct SceneInputs
 	{
-		Handle color = 0, depth = 0, occlusion = 0;
+		Handle color = 0, depth = 0, occlusion = 0, hierarchy = 0, rays = 0;
 	};
 	// Every draw in the current target uses the last view. Reuse clusters only
 	// when rebinding probes within the same camera draw and viewport.

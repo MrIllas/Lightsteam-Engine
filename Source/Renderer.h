@@ -40,6 +40,7 @@ struct RenderScene
 	std::vector<class ComponentReflectionProbe*> reflections;
 	float3 ambient = float3::zero;
 	const class LightProbeGrid* lightProbes = nullptr;
+	mutable std::shared_ptr<class DynamicIrradiance> dynamicIrradiance;
 	std::shared_ptr<const class SceneLighting> lighting;
 	uint32_t sunId = 0;
 	float3 sunDirection = float3::zero;

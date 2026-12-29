@@ -362,6 +362,79 @@ namespace Animation
 				}
 			}
 
+			void ReadLayer(Model& model, Surface& surface, const std::string& name, const Json& value)
+			{
+				auto map = [&](const char* key, const char* slot)
+				{
+					if (value.contains(key)) ReadMap(model, surface, value.at(key), slot);
+				};
+				auto factor = [&](const char* key)
+				{
+					const float result = value.value(key, 0.f);
+					Require(result >= 0 && result <= 1);
+					return result;
+				};
+				auto tint = [&](const char* key, float fallback)
+				{
+					const auto rgb = value.value(key, std::array<float, 3>{fallback, fallback, fallback});
+					for (float channel : rgb) Require(channel >= 0 && channel <= 1);
+					return float3(rgb[0], rgb[1], rgb[2]);
+				};
+				if (!surface.layers) surface.layers.emplace();
+				auto& layer = *surface.layers;
+				surface.pbr = true;
+				if (name == "KHR_materials_clearcoat")
+				{
+					layer.coat = factor("clearcoatFactor");
+					layer.coatRoughness = factor("clearcoatRoughnessFactor");
+					map("clearcoatTexture", "coatMap");
+					map("clearcoatRoughnessTexture", "coatRoughnessMap");
+					map("clearcoatNormalTexture", "coatNormalMap");
+					if (value.contains("clearcoatNormalTexture"))
+					{
+						layer.coatNormalScale = value.at("clearcoatNormalTexture").value("scale", 1.f);
+						Require(std::isfinite(layer.coatNormalScale));
+					}
+				}
+				else if (name == "KHR_materials_transmission")
+				{
+					layer.transmission = factor("transmissionFactor");
+					map("transmissionTexture", "transmissionMap");
+				}
+				else if (name == "KHR_materials_volume")
+				{
+					layer.thickness = value.value("thicknessFactor", 0.f);
+					Require(std::isfinite(layer.thickness) && layer.thickness >= 0);
+					layer.attenuationColor = tint("attenuationColor", 1);
+					// glTF defaults to infinite attenuation distance. The shader uses zero to disable absorption.
+					if (value.contains("attenuationDistance"))
+					{
+						layer.attenuationDistance = value.at("attenuationDistance").get<float>();
+						Require(std::isfinite(layer.attenuationDistance) && layer.attenuationDistance > 0);
+					}
+					map("thicknessTexture", "thicknessMap");
+				}
+				else if (name == "KHR_materials_ior")
+				{
+					layer.ior = value.value("ior", 1.5f);
+					Require(std::isfinite(layer.ior) && layer.ior >= 1);
+				}
+				else if (name == "KHR_materials_sheen")
+				{
+					layer.sheenColor = tint("sheenColorFactor", 0);
+					layer.sheenRoughness = factor("sheenRoughnessFactor");
+					map("sheenColorTexture", "sheenColorMap");
+					map("sheenRoughnessTexture", "sheenRoughnessMap");
+				}
+				else if (name == "KHR_materials_anisotropy")
+				{
+					layer.anisotropy = factor("anisotropyStrength");
+					layer.anisotropyRotation = value.value("anisotropyRotation", 0.f);
+					Require(std::isfinite(layer.anisotropyRotation));
+					map("anisotropyTexture", "anisotropyMap");
+				}
+			}
+
 			void ReadSurface(Model& model, int index)
 			{
 				if (model.materials.contains(index)) return;
@@ -420,6 +493,10 @@ namespace Animation
 							surface.emission *= value.value("emissiveStrength", 1.f);
 							surface.emission.w = 1.f;
 						}
+						else if (name == "KHR_materials_clearcoat" || name == "KHR_materials_transmission" ||
+							name == "KHR_materials_volume" || name == "KHR_materials_ior" ||
+							name == "KHR_materials_sheen" || name == "KHR_materials_anisotropy")
+							ReadLayer(model, surface, name, value);
 						else LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
 					}
 				}
@@ -444,7 +521,12 @@ namespace Animation
 						part.sourceMaterial = primitive.at("material");
 						ReadSurface(result, part.sourceMaterial);
 						const auto& maps = result.materials.at(part.sourceMaterial).maps;
-						tangentUV1 = maps.contains("normalMap") && maps.at("normalMap").uv == 1;
+						for (const char* slot : {"normalMap", "coatNormalMap", "anisotropyMap"})
+						{
+							if (!maps.contains(slot)) continue;
+							tangentUV1 = maps.at(slot).uv == 1;
+							break;
+						}
 					}
 					auto& mesh = part.mesh;
 					auto& attrs = primitive.at("attributes");

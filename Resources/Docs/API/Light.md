@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Directional and spot lights shine along the forward axis of the transform. Materials that use the [lighting context](../Assets/Shaders.md) evaluate lights in the surface's part of the view. The older lighting helpers still use up to 32 lights, with directional lights first and local lights ordered by distance to the camera. A value outside the limits below throws `InvalidOperationException`.
+Directional, spot and area lights shine along the forward axis of the transform. Materials that use the [lighting context](../Assets/Shaders.md) evaluate lights in the surface's part of the view. The older lighting helpers still use up to 32 lights, with directional lights first and local lights ordered by distance to the camera. A value outside the limits below throws `InvalidOperationException`.
 
 ## Example
 
@@ -25,7 +25,7 @@ lamp.ShadowResolution = 512;
 
 `LightType Type { get; set; }`
 
-Directional, Point or Spot. See [LightType](LightType.md). Defaults to Directional.
+Directional, Point, Spot or Area. See [LightType](LightType.md). Defaults to Directional.
 
 ## Color
 
@@ -39,11 +39,19 @@ An sRGB color. Use channels from 0 to 1 for ordinary colors. Values from 0 to 1,
 
 Brightness from 0 to 1,000,000. Point and spot lights reach this value at one metre and fall off with the square of the distance. Defaults to 1.
 
+## Physical units and color temperature
+
+`PhysicalUnits` changes the intensity convention to lux for directional lights
+and lumens for local lights. The engine converts local luminous flux using
+the light's angular emission. For area lights use `Width` and `Height` in metres.
+Set `Kelvin` from 1,000 to 40,000 to tint the authored color. Zero clears the
+temperature tint. Recheck camera exposure when switching units.
+
 ## Range
 
 `float Range { get; set; }`
 
-Distance in metres where a point or spot light ends, from 0.001 to 1,000,000. Defaults to 10.
+Distance in metres where a point, spot or area light ends, from 0.001 to 1,000,000. Defaults to 10.
 
 ## SpotAngle
 
@@ -72,7 +80,7 @@ Enable `Shadows` on a light. On each [MeshRenderer](MeshRenderer.md), `CastShado
 | `ShadowNormalBias` | 0.01 | Receiver offset along its normal, from 0 to 1 world unit. |
 | `ShadowFilter` | true | Average nine depth comparisons. Disable for hard edges. |
 
-Each view has up to 16 tiles. A spot light uses one, a directional light uses three cascades and a point light uses six faces. When a light cannot fit it continues to illuminate surfaces without shadowing them. Lower resolution reduces memory use and keeps the same tile count.
+Each view has up to 28 raster shadow tiles. A spot light uses one, a directional light uses three cascades and a point or area light uses six faces. Raster area shadows use the emitter center. [Ray-traced shadows](RenderSettings.md#hardware-ray-tracing) sample the emitter area. When a light cannot fit it continues to illuminate surfaces. It can still cast a shadow when selected for ray tracing. Lower resolution reduces memory use and keeps the same tile count.
 
 ## See also
 

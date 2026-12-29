@@ -174,6 +174,11 @@ namespace
 					float fade = 1 - ratio * ratio;
 					float cone = std::clamp((-toLight).Dot(RGB(light.direction)) * light.spot[0] + light.spot[1], 0.f, 1.f);
 					attenuation = fade * fade * cone * cone / squared;
+					if (light.spot[2] == 3)
+					{
+						float facing = (std::max)(0.f, (-toLight).Dot(RGB(light.direction)));
+						attenuation = fade * fade * facing / (squared + .31831f * light.spot[0] * light.spot[1]);
+					}
 				}
 				float cosine = n.Dot(toLight);
 				if (cosine <= 0 || attenuation <= 0) continue;

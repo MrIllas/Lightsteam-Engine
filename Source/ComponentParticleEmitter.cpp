@@ -154,21 +154,27 @@ Graphics::Handle ComponentParticleEmitter::Geometry()
 	return quad;
 }
 
-void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<const size_t> indices)
+void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<const size_t> indices, bool motionMask)
 {
 	if (particles.empty() || !(uint32_t(camera.options.mask) & (1u << owner->layer))) return;
 	// Each camera records its own instances. A later view must never overwrite
 	// a previous view's particle positions in a shared streaming vertex buffer.
 	const auto geometry = Geometry();
 	static Material effect("Particles", Shader::unlit);
-	effect.Set("color", color);
+	effect.Set("color", motionMask ? float4(0, 0, 0, 0) : color);
 	const auto prepared = effect.PreparePass(ShaderPass::Instanced, {});
 	Graphics::DrawOptions options;
 	options.state = prepared.state;
 	options.state.cull = Graphics::CullMode::Off;
 	options.depthTest = depth;
 	const bool billboard = mode != Mode::Solid;
-	if (billboard)
+	if (motionMask)
+	{
+		// Invalidate motion only where a visible particle covers the background.
+		options.writeAlpha = true;
+		options.state.depthWrite = false;
+	}
+	else if (billboard)
 	{
 		options.state.depthWrite = false;
 		options.state.blend = mode == Mode::AlphaBillboard ? Graphics::BlendMode::Alpha : Graphics::BlendMode::AlphaAdditive;

@@ -12,7 +12,7 @@ namespace
 {
 	using Json = nlohmann::ordered_json;
 	constexpr const char magic[] = "LSV1";
-	constexpr int contract = 9;
+	constexpr int contract = 10;
 	Shader::Compiler compiler = nullptr;
 
 	uint64_t CacheVersion()

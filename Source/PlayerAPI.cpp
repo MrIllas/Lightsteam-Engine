@@ -5,6 +5,7 @@
 #include "CameraAsset.h"
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
+#include "ResourceTexture.h"
 #include "TexelSplatting.h"
 #include "VisualPick.h"
 #include "GameObject.h"
@@ -269,6 +270,9 @@ namespace PlayerAPI
 				if (!value.is_null())
 				{
 					if (GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
+					if (name == "gradingLut" && value != "" &&
+						!ResourceProperties::Instance()->Find<ResourceTexture>(value.get<std::string>().c_str()))
+						throw std::runtime_error("Grading LUT requires a texture asset");
 					if (name == "postMaterial" && value != "" &&
 						!ResourceProperties::Instance()->Find<ResourceMaterial>(value.get<std::string>().c_str()))
 						throw std::runtime_error("Camera post processing needs a material asset");
@@ -319,13 +323,32 @@ namespace PlayerAPI
 			}
 			if (key == "logicalWidth") return mapping.columns;
 			if (key == "logicalHeight") return mapping.rows;
-			if (key == "rasterWidth") return mapping.width;
-			if (key == "rasterHeight") return mapping.height;
+			if (key == "rasterWidth" || key == "rasterHeight")
+			{
+				// A Preserve stack can promote the entire shared Standard depth grid to native resolution.
+				const auto& stats = camera.stats;
+				const bool rendered = stats.rendered && !mapping.pixelated && stats.rasterWidth > 0 && stats.rasterHeight > 0 &&
+					stats.width == mapping.output.width && stats.height == mapping.output.height;
+				if (key == "rasterWidth") return rendered ? stats.rasterWidth : mapping.width;
+				return rendered ? stats.rasterHeight : mapping.height;
+			}
 			if (key == "effectiveProfile") return int(camera.Profile());
 			if (key == "effectiveSamples") return camera.stats.effectiveSamples;
 			if (key == "effectiveFxaa") return camera.stats.effectiveFxaa;
 			if (key == "occlusionActive") return camera.stats.occlusionActive;
 			if (key == "autoExposureActive") return camera.stats.autoExposureActive;
+			if (key == "temporalActive") return camera.stats.temporalActive;
+			if (key == "motionActive") return camera.stats.motionActive;
+			if (key == "lutActive") return camera.stats.lutActive;
+			if (key == "depthOfFieldActive") return camera.stats.depthOfFieldActive;
+			if (key == "dynamicActive") return camera.stats.dynamicActive;
+			if (key == "resetMotion")
+			{
+				if (GameTime::IsStopped()) throw std::runtime_error("Resetting motion history requires Play");
+				c->camera.ResetMotion();
+				if (views->OwnsGameView(*c)) views->gameView.ResetMotion();
+				return true;
+			}
 			if (key == "resetExposure")
 			{
 				if (GameTime::IsStopped()) throw std::runtime_error("Resetting camera exposure requires Play");

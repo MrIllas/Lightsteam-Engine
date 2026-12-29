@@ -41,6 +41,7 @@ namespace
 		{"Directional", {"Directional Light", "Hierarchy.sun", true}},
 		{"Point", {"Point Light", "Hierarchy.point", true}},
 		{"Spot", {"Spot Light", "Hierarchy.bulb", true}},
+		{"Area", {"Area Light", "Hierarchy.bulb", true}},
 		{"MeshRenderer", {"Mesh Renderer", "Hierarchy.cube", false, SceneVisibility::Off}},
 		{"Rigidbody", {"Rigidbody", "Scene.weight"}},
 		{"CharacterController", {"Character Controller", "Scene.capsule"}},

@@ -70,6 +70,9 @@ struct CameraOptions
 	int debugView = 0;
 	float daylight = 0;
 	float exposure = 0;
+	bool physicalCamera = false;
+	float aperture = 8, shutterSeconds = 1.f / 125, iso = 100;
+	float EV100() const;
 	bool autoExposure = false;
 	float adaptationRate = 3;
 	bool toneMap = false, fxaa = false;
@@ -90,6 +93,8 @@ struct CameraStats
 	bool effectiveFxaa = false;
 	int rasterWidth = 0, rasterHeight = 0;
 	bool occlusionActive = false;
+	bool temporalActive = false, motionActive = false, lutActive = false, depthOfFieldActive = false;
+	bool dynamicActive = false;
 };
 
 class Camera
@@ -107,10 +112,21 @@ public:
 	// Only temporary raster and presentation cameras carry a fitted grid.
 	std::optional<CameraMapping> rasterMapping;
 	ExposureHistory metering;
+	std::shared_ptr<struct MotionHistory> motion;
+	std::shared_ptr<class TextureLease> gradingLut;
+	float2 jitter = float2::zero;
+	// Storage scale only. Shader inputs and light intensities remain scene-linear.
+	float preExposure = 1;
+	static constexpr float captureScale = 1.f / 256;
+	void AdaptResolution(float milliseconds, uint64_t frame);
+	void ResetMotion();
 	std::shared_ptr<struct ShadowHistory> shadowHistory;
+	std::shared_ptr<struct RayHistory> rayHistory;
 	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;
 	bool captureReflection = false;
+	float4 capturePlane = float4(0, 0, 0, 0);
+	std::shared_ptr<struct PlanarCapture> planar;
 	// Reused by the Polyx pipeline between frames.
 	std::shared_ptr<TexelProbe> probe;
 	std::shared_ptr<VisualPick> picking;
@@ -172,6 +188,9 @@ private:
 		float3 eye = float3::zero, front = float3::zero, up = float3::zero;
 	};
 	MeteredView metered;
+	uint64_t lastScaleFrame = 0;
+	float dynamicScale = 1, smoothedTime = 0;
+	int stableFrames = 0;
 	float3 lastFront = float3::zero, lastUp = float3::zero;
 	uint64_t lastViewFrame = 0;
 	int settleFrames = 0;

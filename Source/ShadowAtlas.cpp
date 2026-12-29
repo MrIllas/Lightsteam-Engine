@@ -1,9 +1,11 @@
 #define NOMINMAX
 #include "ShadowAtlas.h"
+#include "GraphicsDepth.h"
 #include "Renderer.h"
 #include "ComponentLight.h"
 #include "ComponentMeshRenderer.h"
 #include "Material.h"
+#include "PassMaterials.h"
 #include "GameTime.h"
 #include "MathGeoLib/include/Geometry/Plane.h"
 
@@ -19,6 +21,18 @@ struct ShadowHistory
 		float fade;
 	};
 
+	struct TileState
+	{
+		std::vector<uint8_t> key;
+		bool valid = false;
+	};
+	struct Cache
+	{
+		uint64_t revision = 0;
+		int extent = 0;
+		TileState tiles[Graphics::shadowTiles];
+	};
+	Cache cache[Graphics::framesInFlight];
 	std::vector<Resident> active;
 	uint64_t frame = 0;
 	float time = 0;
@@ -156,7 +170,7 @@ namespace
 				if ((origin - eye.pos).Dot(eye.front) > settings.distance + source->color[3]) continue;
 				if (!ReachesView(*source, origin, planes)) continue;
 				weight /= std::max(1.f, eye.pos.DistanceSq(origin));
-				tiles = type == LightType::Point ? 6 : 1;
+				tiles = type == LightType::Spot ? 1 : 6;
 			}
 			demand += tiles;
 			requests.push_back({&*source, settings, weight, tiles});
@@ -307,7 +321,7 @@ namespace
 		lens.pos = float3(light.position[0], light.position[1], light.position[2]);
 		lens.farPlaneDistance = light.color[3];
 		lens.nearPlaneDistance = std::min(.05f, lens.farPlaneDistance * .01f);
-		if (int(light.spot[2]) == int(LightType::Point))
+		if (int(light.spot[2]) != int(LightType::Spot))
 		{
 			const float3 axes[] = {float3::unitX, -float3::unitX, float3::unitY, -float3::unitY, float3::unitZ, -float3::unitZ};
 			Orient(lens, axes[face]);
@@ -320,14 +334,63 @@ namespace
 		}
 	}
 
-	void DrawCasters(Camera& camera, int size, const RenderScene& scene, float* matrix)
+	bool StaticCasters(const RenderScene& scene, const std::vector<size_t>& visible,
+		const Tile& tile, const Graphics::ViewData& shadow, ShadowHistory::TileState& state)
+	{
+		// Exact keys avoid stale shadows after a light move, repack, layer or LOD change.
+		// Re-evaluate the entire tile for arbitrary vertex/coverage code or streamed geometry.
+		bool valid = std::exchange(state.valid, false);
+		std::vector<uint8_t> key;
+		auto append = [&](const auto& value)
+		{
+			auto* bytes = reinterpret_cast<const uint8_t*>(&value);
+			key.insert(key.end(), bytes, bytes + sizeof(value));
+		};
+		append(tile.x);
+		append(tile.y);
+		append(tile.size);
+		append(shadow.viewProjection);
+		for (auto index : visible)
+		{
+			const auto& item = scene.items[index];
+			if (!item.component->castShadows) continue;
+			auto material = item.component->GetSharedMaterial();
+			if (material && material->Transparent()) continue;
+			if (item.visualPose || item.component->skinIndex >= 0 || item.boundsPadding != 0) return false;
+			if (material)
+			{
+				auto* shader = material->GetShader();
+				if (shader && shader->HasPass(ShaderPass::Shadow))
+				{
+					const auto& id = material->ShaderId();
+					if (id != Shader::lit && id != Shader::pbr && id != Shader::unlit && id != Shader::cel) return false;
+					if (item.component->properties.values.contains("cutoff")) return false;
+					auto cutoff = material->Get("cutoff");
+					if (cutoff && (!std::holds_alternative<float>(*cutoff) || std::get<float>(*cutoff) != 0)) return false;
+				}
+			}
+			append(item.Geometry());
+			append(item.pose);
+			append(material ? material->State().cull : Graphics::CullMode::Back);
+		}
+		state.valid = true;
+		if (valid && key == state.key) return true;
+		state.key.swap(key);
+		return false;
+	}
+
+	void DrawCasters(Camera& camera, const Tile& tile, int extent, const RenderScene& scene,
+		float* matrix, ShadowHistory::TileState* cache)
 	{
 		std::vector<size_t> visible;
 		Renderer::Cull(camera, scene.items, visible);
-		auto shadow = Renderer::DescribeView(camera, float2(float(size), float(size)), {});
+		auto shadow = Renderer::DescribeView(camera, float2(float(tile.size), float(tile.size)), {});
 		memcpy(matrix, shadow.viewProjection, sizeof shadow.viewProjection);
+		if (cache && StaticCasters(scene, visible, tile, shadow, *cache)) return;
+		Graphics::Viewport(tile.x, extent - tile.y - tile.size, tile.size, tile.size, nullptr, cache != nullptr);
 		Graphics::SetView(shadow);
 		static Material fallback("Opaque caster", Shader::shadow);
+		PassMaterials casters(ShaderPass::Shadow);
 		for (auto index : visible)
 		{
 			const auto& item = scene.items[index];
@@ -337,7 +400,7 @@ namespace
 			auto* shader = material ? material->GetShader() : nullptr;
 			MaterialDraw caster;
 			if (shader && shader->HasPass(ShaderPass::Shadow))
-				caster = material->PreparePass(ShaderPass::Shadow, item.component->properties);
+				caster = casters.Prepare(*material, item.component->properties);
 			else caster = fallback.Prepare();
 			Graphics::DrawOptions options;
 			options.state.cull = material ? material->State().cull : Graphics::CullMode::Back;
@@ -359,7 +422,14 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const 
 	if (requests.empty()) return;
 	Layout layout{};
 	int extent = Pack(requests, layout);
-	while (!Graphics::BeginShadow(extent))
+	const bool caching = eye.Profile() == RenderProfile::Standard && eye.Quality().cacheShadows;
+	auto& cache = eye.shadowHistory->cache[Graphics::FrameSlot()];
+	auto reusable = [&]()
+	{
+		return caching && cache.extent == extent && cache.revision && cache.revision == Graphics::ShadowRevision();
+	};
+	if (!reusable()) cache = {};
+	while (!Graphics::BeginShadow(extent, reusable()))
 	{
 		int largest = 0;
 		for (const auto& request : requests) largest = std::max(largest, request.settings.resolution);
@@ -400,8 +470,8 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const 
 					nearZ = std::max(start, split * .9f);
 				}
 				else Local(lens, source, face);
-				Graphics::Viewport(x, extent - y - size, size, size, nullptr, false);
-				DrawCasters(camera, size, scene, view.shadowVP[tile]);
+				DrawCasters(camera, layout[tile], extent, scene, view.shadowVP[tile],
+					caching ? &cache.tiles[tile] : nullptr);
 				auto& params = view.shadowSettings[tile];
 				params[0] = source.spot[3];
 				params[1] = settings.bias;
@@ -415,7 +485,15 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const 
 				auto& control = view.shadowControl[tile];
 				control[0] = settings.filtered ? 1.f : 0.f;
 				control[1] = settings.distance;
+				control[2] = lens.nearPlaneDistance;
+				control[3] = lens.farPlaneDistance;
 			}
+		}
+		if (caching)
+		{
+			for (int i = tile; i < Graphics::shadowTiles; ++i) cache.tiles[i].valid = false;
+			cache.extent = extent;
+			cache.revision = Graphics::ShadowRevision();
 		}
 		view.shadow[0] = float(tile);
 		view.shadow[1] = 1.f / extent;

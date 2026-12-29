@@ -121,6 +121,14 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 		{
 			auto& quality = settings.game.standardQuality;
 			dirty |= ImGui::SliderFloat("Render scale", &quality.renderScale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			dirty |= ImGui::Checkbox("Dynamic resolution", &quality.dynamicResolution);
+			if (quality.dynamicResolution)
+			{
+				dirty |= ImGui::SliderFloat("Minimum scale", &quality.minRenderScale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				dirty |= ImGui::SliderFloat("GPU budget", &quality.frameBudget, 1, 100, "%.2f ms", ImGuiSliderFlags_AlwaysClamp);
+			}
+			dirty |= ImGui::Checkbox("Temporal upscaling", &quality.temporalUpscaling);
+			ImGui::SetItemTooltip("Uses temporal anti-aliasing at full scale. Replaces MSAA and FXAA where supported.");
 			const char* aa[] = {"Camera", "Off", "FXAA", "MSAA 2x", "MSAA 4x"};
 			int index = quality.antiAliasing == 4 ? 4 : quality.antiAliasing + 1;
 			if (ImGui::Combo("Anti-aliasing", &index, aa, IM_ARRAYSIZE(aa)))
@@ -142,6 +150,11 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 				dirty = true;
 			}
 			ImGui::SetItemTooltip("Zero keeps each light's shadow distance.");
+			dirty |= ImGui::Checkbox("Cache static shadows", &quality.cacheShadows);
+			dirty |= ImGui::SliderFloat("Soft shadows (PCSS)", &quality.softShadows, 0, 12, "%.1f texels", ImGuiSliderFlags_AlwaysClamp);
+			dirty |= ImGui::SliderFloat("Sun contact shadows", &quality.contactShadows, 0, 2, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+			dirty |= ImGui::SliderFloat("Screen reflections", &quality.screenReflections, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			dirty |= ImGui::Checkbox("Ground-truth AO (GTAO)", &quality.gtao);
 			dirty |= ImGui::SliderFloat("Ambient occlusion", &quality.ambientOcclusion, 0, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 			if (quality.ambientOcclusion > 0)
 			{

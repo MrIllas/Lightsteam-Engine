@@ -7,7 +7,8 @@ enum class LightType
 {
 	Directional,
 	Point,
-	Spot
+	Spot,
+	Area
 };
 
 // The settings that scenes, scripts, the Inspector and Ember share.
@@ -16,6 +17,10 @@ struct LightSettings
 	LightType type = LightType::Directional;
 	float4 color = {1, 1, 1, 1};
 	float intensity = 1;
+	bool physicalUnits = false;
+	float kelvin = 0;
+	float width = 1;
+	float height = 1;
 	float range = 10;
 	// Full cone angles in degrees.
 	float spotAngle = 45;

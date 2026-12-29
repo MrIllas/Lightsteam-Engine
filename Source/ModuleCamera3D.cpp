@@ -62,6 +62,7 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 		gameView.picking.reset();
 		gameView.probe.reset();
 		gameView.shadowHistory.reset();
+		gameView.ResetMotion();
 		lastMainToken = 0;
 		return false;
 	}
@@ -70,6 +71,7 @@ bool CameraProperties::Bind(uint64_t scene, float2 size)
 		gameView.ResetExposure();
 		gameView.probe.reset();
 		gameView.shadowHistory.reset();
+		gameView.ResetMotion();
 		c->camera.ResetExposure();
 		lastMainToken = c->token;
 	}

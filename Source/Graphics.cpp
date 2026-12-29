@@ -1,4 +1,6 @@
 #include "Graphics.h"
+#include "RayLighting.h"
+#include "RayLightingSpirv.h"
 #include "GraphicsLimits.h"
 #include "GraphicsDepth.h"
 #include "GraphicsTexture.h"
@@ -50,7 +52,9 @@ void ExposureHistory::Reset()
 bool PostSettings::Enabled() const
 {
 	return temperature != 0 || tint != 0 || bloom > 0 || saturation != 1 || contrast != 1 || vignette > 0 || outline > 0 ||
-		colorLevels >= 2 || paletteSize > 0;
+		colorLevels >= 2 || paletteSize > 0 || lift != std::array<float, 3>{} || gamma != std::array<float, 3>{1, 1, 1} ||
+		gain != std::array<float, 3>{1, 1, 1} || (!gradingLut.empty() && lutStrength > 0) || localExposure > 0 ||
+		depthOfField > 0 || motionBlur > 0 || grain > 0 || lensDistortion != 0 || chromaticAberration > 0;
 }
 
 namespace Graphics
@@ -104,6 +108,19 @@ namespace Graphics
 		VkQueue queue;
 		uint32_t family;
 		bool computeQueue = false;
+		bool rayQueries = false;
+		VkPhysicalDeviceAccelerationStructurePropertiesKHR rayLimits{};
+		PFN_vkCreateAccelerationStructureKHR createAcceleration{};
+		PFN_vkDestroyAccelerationStructureKHR destroyAcceleration{};
+		PFN_vkCmdBuildAccelerationStructuresKHR buildAcceleration{};
+		PFN_vkGetAccelerationStructureBuildSizesKHR accelerationSizes{};
+		PFN_vkGetAccelerationStructureDeviceAddressKHR accelerationAddress{};
+
+		VkBufferUsageFlags RayInputFlags()
+		{
+			if (!rayQueries) return 0;
+			return VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+		}
 		void DispatchSkins(VkCommandBuffer cmd);
 		VmaAllocator allocator;
 		VkSampler nearestSampler, linearSampler, nearestClamp, linearClamp, panoramaSampler;
@@ -482,7 +499,7 @@ namespace Graphics
 		enabled.samplerAnisotropy = supportedFeatures.samplerAnisotropy;
 		materialAnisotropy = enabled.samplerAnisotropy ? std::min(8.f, properties.limits.maxSamplerAnisotropy) : 1.f;
 		dc.pEnabledFeatures = &enabled;
-		const char* deviceExtensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+		std::vector<const char*> deviceExtensions{VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
 		VkPhysicalDeviceSwapchainMaintenance1FeaturesKHR completion{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_KHR};
 		if (maintenance)
 		{
@@ -497,8 +514,37 @@ namespace Graphics
 				if (maintenance) features.pNext = &completion;
 			}
 		}
-		dc.enabledExtensionCount = maintenance ? 2 : 1;
-		dc.ppEnabledExtensionNames = deviceExtensions;
+		if (!maintenance) deviceExtensions.pop_back();
+		const char* required[] = {VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
+			VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
+		const auto rayExtensions = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
+			[](auto count, auto data) { return vkEnumerateDeviceExtensionProperties(gpu, nullptr, count, data); });
+		VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+		VkPhysicalDeviceBufferDeviceAddressFeatures address{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+		rayQueries = false;
+		if (computeQueue && supportedFeatures.shaderInt64 && !SDL_getenv("LIGHTSTEAM_DISABLE_RAY_QUERIES") &&
+			std::ranges::all_of(required, [&](const char* name) { return HasExtension(rayExtensions, name); }))
+		{
+			query.pNext = &acceleration;
+			acceleration.pNext = &address;
+			VkPhysicalDeviceFeatures2 caps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &query};
+			vkGetPhysicalDeviceFeatures2(gpu, &caps);
+			if (query.rayQuery && acceleration.accelerationStructure && address.bufferDeviceAddress)
+			{
+				rayLimits = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+				VkPhysicalDeviceProperties2 details{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &rayLimits};
+				vkGetPhysicalDeviceProperties2(gpu, &details);
+				acceleration = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &address, VK_TRUE};
+				address = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES, features.pNext, VK_TRUE};
+				features.pNext = &query;
+				enabled.shaderInt64 = VK_TRUE;
+				deviceExtensions.insert(deviceExtensions.end(), std::begin(required), std::end(required));
+				rayQueries = true;
+			}
+		}
+		dc.enabledExtensionCount = uint32_t(deviceExtensions.size());
+		dc.ppEnabledExtensionNames = deviceExtensions.data();
 		dc.queueCreateInfoCount = 1;
 		dc.pQueueCreateInfos = &q;
 		VkDevice createdDevice{};
@@ -507,6 +553,16 @@ namespace Graphics
 		Presentation::Configure(device, family, maintenance);
 		vkGetDeviceQueue(device, family, 0, &queue);
 		VmaAllocatorCreateInfo ac{};
+		if (rayQueries)
+		{
+			createAcceleration = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkCreateAccelerationStructureKHR"));
+			destroyAcceleration = reinterpret_cast<PFN_vkDestroyAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkDestroyAccelerationStructureKHR"));
+			buildAcceleration = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(vkGetDeviceProcAddr(device, "vkCmdBuildAccelerationStructuresKHR"));
+			accelerationSizes = reinterpret_cast<PFN_vkGetAccelerationStructureBuildSizesKHR>(vkGetDeviceProcAddr(device, "vkGetAccelerationStructureBuildSizesKHR"));
+			accelerationAddress = reinterpret_cast<PFN_vkGetAccelerationStructureDeviceAddressKHR>(vkGetDeviceProcAddr(device, "vkGetAccelerationStructureDeviceAddressKHR"));
+			rayQueries = createAcceleration && destroyAcceleration && buildAcceleration && accelerationSizes && accelerationAddress;
+			if (rayQueries) ac.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
+		}
 		ac.vulkanApiVersion = app.apiVersion;
 		ac.instance = instance;
 		ac.physicalDevice = gpu;
@@ -560,6 +616,9 @@ namespace Graphics
 		};
 
 		// Each pool moves with the submission that used it. No query waits on the render path.
+		std::map<std::string_view, float> gpuTimes;
+		bool requestTimings = false;
+
 		struct Timestamps
 		{
 			static constexpr uint32_t capacity = 128;
@@ -570,11 +629,14 @@ namespace Graphics
 			{
 				const char* name;
 				Handle target;
+				uint32_t start = unused;
 			} marks[capacity]{};
 
-			void Begin(VkCommandBuffer cmd)
+			void Begin(VkCommandBuffer cmd, bool frame = false)
 			{
-				if (!trace::enabled || !timestampBits) return;
+				measuring = frame && (requestTimings || trace::enabled);
+				if (frame) requestTimings = false;
+				if ((!measuring && !trace::enabled) || !timestampBits) return;
 				if (!pool)
 				{
 					VkQueryPoolCreateInfo info{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
@@ -586,13 +648,14 @@ namespace Graphics
 				vkCmdResetQueryPool(cmd, pool, 0, capacity);
 			}
 
-			void Mark(VkCommandBuffer cmd, const char* name, Handle target = 0)
+			bool measuring = false;
+			uint32_t Mark(VkCommandBuffer cmd, const char* name, Handle target = 0, uint32_t start = unused, bool final = false)
 			{
-				if (!trace::enabled || !pool || used == capacity) return;
-				marks[used] = {name, target};
+				if ((!trace::enabled && !measuring) || !pool || used >= capacity - (final ? 0u : 1u)) return unused;
+				marks[used] = {name, target, start};
 				vkCmdWriteTimestamp(cmd, used ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
 					pool, used);
-				++used;
+				return used++;
 			}
 
 			void Collect()
@@ -603,6 +666,21 @@ namespace Graphics
 				if (result == VK_SUCCESS)
 				{
 					const uint64_t mask = UINT64_MAX >> (64 - timestampBits);
+					if (measuring)
+					{
+						gpuTimes.clear();
+						for (uint32_t i = 1; i < used; ++i)
+						{
+							const auto& mark = marks[i];
+							if (mark.start < i)
+							{
+								const auto elapsed = (ticks[i] - ticks[mark.start]) & mask;
+								gpuTimes[mark.name] += float(double(elapsed) * properties.limits.timestampPeriod / 1e6);
+							}
+						}
+						const auto frame = (ticks[used - 1] - ticks[0]) & mask;
+						gpuTimes["frame"] = float(double(frame) * properties.limits.timestampPeriod / 1e6);
+					}
 					for (uint32_t i = 1; trace::enabled && i < used; ++i)
 					{
 						fprintf(stderr, "RENDER1 gpu session=%llu attempt=%llu op=%s target=%u elapsed_ns=%.0f\n",
@@ -777,6 +855,24 @@ namespace Graphics
 		return current.Recording() && commands != nullptr;
 	}
 
+	GpuTimer::GpuTimer(const char* name) : name(name)
+	{
+		requestTimings = true;
+		if (Recording()) start = flights[slot].graphicsTimes.Mark(commands, name);
+	}
+
+	GpuTimer::~GpuTimer()
+	{
+		if (start != unused && Recording()) flights[slot].graphicsTimes.Mark(commands, name, 0, start);
+	}
+
+	float GpuMilliseconds(const char* name)
+	{
+		requestTimings = true;
+		auto it = gpuTimes.find(name);
+		return it == gpuTimes.end() ? 0.f : it->second;
+	}
+
 	Frame BeginFrame()
 	{
 		RequireOwner();
@@ -831,7 +927,7 @@ namespace Graphics
 		begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 		Check(vkBeginCommandBuffer(commands, &begin), "vkBeginCommandBuffer");
 		auto& times = flights[slot].graphicsTimes;
-		times.Begin(commands);
+		times.Begin(commands, true);
 		times.Mark(commands, "start");
 		current = {FrameStatus::Ready, slot, serial};
 		return current;
@@ -883,7 +979,7 @@ namespace Graphics
 			if (data) ImGui_ImplVulkan_RenderDrawData(data, commands);
 			vkCmdEndRenderPass(commands);
 		}
-		flight.graphicsTimes.Mark(commands, blit ? "blit" : "ui");
+		flight.graphicsTimes.Mark(commands, blit ? "blit" : "ui", 0, unused, true);
 		Check(vkEndCommandBuffer(commands), "vkEndCommandBuffer");
 		FlushDraws();
 
@@ -1131,6 +1227,7 @@ namespace Graphics
 		struct Mesh : Resource
 		{
 			Buffer data;
+			std::unique_ptr<Resource> acceleration;
 			VkDescriptorPool skinPool{};
 			VkDescriptorSet skinSet{};
 			~Mesh() override
@@ -1157,14 +1254,15 @@ namespace Graphics
 			}
 
 			void Create(const uint32_t* code, size_t bytes, const char* entry,
-				VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bool sampledInput = false)
+				VkDescriptorType type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, bool sampledInput = false,
+				std::span<const VkDescriptorSetLayoutBinding> custom = {})
 			{
 				VkDescriptorSetLayoutBinding bindings[] = {
 					{0, type, 1, VK_SHADER_STAGE_COMPUTE_BIT},
 					{1, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT}};
 				VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-				info.bindingCount = sampledInput ? 2 : 1;
-				info.pBindings = bindings;
+				info.bindingCount = custom.empty() ? (sampledInput ? 2 : 1) : uint32_t(custom.size());
+				info.pBindings = custom.empty() ? bindings : custom.data();
 				Check(vkCreateDescriptorSetLayout(device, &info, nullptr, &set), "Compute descriptor layout");
 				VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
 				VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -1270,8 +1368,8 @@ namespace Graphics
 			auto fresh = std::make_unique<Mesh>();
 			fresh->capacity = bytes;
 			fresh->streamSlot = current.slot;
-			fresh->data.Create(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
-				VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+			fresh->data.Create(bytes, RayInputFlags() | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+				VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
 			skinPipeline->Bind(*fresh, bytes);
 			updateSource = true;
 			Destroy(handle);
@@ -1331,11 +1429,11 @@ namespace Graphics
 	{
 		const auto& limits = properties.limits;
 		const size_t objectBytes = instanced ? maxInstances * sizeof(InstanceData) : sizeof(ObjectData);
-		if (limits.maxPerStageDescriptorStorageBuffers < 2 || limits.maxDescriptorSetStorageBuffers < 2)
-			throw std::runtime_error("Light clusters and bake coordinates require two storage buffer bindings");
+		if (limits.maxPerStageDescriptorStorageBuffers < 3 || limits.maxDescriptorSetStorageBuffers < 3)
+			throw std::runtime_error("Lighting and bake coordinates require three storage buffer bindings");
 		if (std::max({size_t(uniformBytes), objectBytes, sizeof(ViewData)}) > limits.maxUniformBufferRange)
 			throw std::runtime_error("Shader uniform block exceeds the device limit");
-		const uint32_t images = textures + 8; // Shadow, sky, local probes, scene inputs, AO depth and lightmap.
+		const uint32_t images = textures + 9; // Shadow, sky, local probes, scene inputs, AO, depth hierarchy and lightmap.
 		const uint32_t samplers = textures + 2;
 		if (textures > maxTextures || images > limits.maxPerStageDescriptorSampledImages ||
 			samplers > limits.maxPerStageDescriptorSamplers || images > limits.maxDescriptorSetSampledImages ||
@@ -1407,7 +1505,7 @@ namespace Graphics
 		staging->Create(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, Buffer::Access::Write);
 		staging->Write(vertices, mesh->indexOffset);
 		if (indexCount) staging->Write(indices, bytes - mesh->indexOffset, mesh->indexOffset);
-		mesh->data.Create(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+		mesh->data.Create(bytes, RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
 		Upload([&](VkCommandBuffer cmd)
 		{
 			VkBufferCopy copy{0, 0, bytes};
@@ -1445,7 +1543,7 @@ namespace Graphics
 			auto fresh = std::make_unique<Mesh>();
 			fresh->streamSlot = current.slot;
 			fresh->capacity = std::max<size_t>(4096, bytes + bytes / 2);
-			fresh->data.Create(fresh->capacity, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, Buffer::Access::Write);
+			fresh->data.Create(fresh->capacity, RayInputFlags() | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, Buffer::Access::Write);
 			mesh = fresh.get();
 			slotMesh = Store(std::move(fresh));
 		}
@@ -2126,7 +2224,9 @@ namespace Graphics
 				{7, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
 				{8, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
 				{9, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
-				{10, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr}};
+				{10, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
+				{11, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr},
+				{12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_ALL_GRAPHICS, nullptr}};
 			set.bindingCount = uint32_t(std::size(bindings));
 			set.pBindings = bindings;
 			Check(vkCreateDescriptorSetLayout(device, &set, nullptr, &layouts->camera), "vkCreateDescriptorSetLayout(camera)");
@@ -2196,10 +2296,10 @@ namespace Graphics
 			VkDescriptorSetLayout materialLayout{};
 			VkPipelineLayout layout{};
 			std::map<uint32_t, VkPipeline> variants;
-			std::array<uint32_t, 6> inputs{};
+			std::array<uint32_t, 7> inputs{};
 			std::vector<TextureField> textures;
 			uint32_t bytes{};
-			bool usesView{}, usesObject{}, instanced{};
+			bool usesView{}, usesObject{}, instanced{}, specializesLighting{};
 			~Pipeline()
 			{
 				for (auto& [key, pipeline] : variants)
@@ -2222,6 +2322,7 @@ namespace Graphics
 				textures = program.textures;
 				bytes = program.blockSize;
 				usesView = program.usesView;
+				specializesLighting = program.specializesLighting;
 				usesObject = program.usesObject;
 				instanced = program.instanced;
 				ValidateProgramLimits(bytes, uint32_t(textures.size()), instanced);
@@ -2256,15 +2357,18 @@ namespace Graphics
 			}
 
 			VkPipeline Get(const DrawOptions& options, bool hdr = false, bool caster = false, bool resolve = false,
-				VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool depthOnly = false, bool colorOnly = false)
+				VkSampleCountFlagBits samples = VK_SAMPLE_COUNT_1_BIT, bool depthOnly = false, bool colorOnly = false,
+				bool extended = false)
 			{
 				const auto& state = options.state;
+				extended = extended && specializesLighting;
 				const uint32_t key = uint32_t(state.blend) | (uint32_t(state.cull) << 4) | (state.depthWrite ? 1u << 8 : 0) |
 									 (options.depthTest ? 1u << 9 : 0) | (options.lines ? 1u << 10 : 0) |
 									 (options.surfaceOverlay ? 1u << 11 : 0) | (options.writeAlpha ? 1u << 12 : 0) |
 									 (options.mirrored ? 1u << 13 : 0) | (options.depthEqual ? 1u << 14 : 0) |
 									 (hdr ? 1u << 15 : 0) | (caster ? 1u << 16 : 0) | (resolve ? 1u << 17 : 0) |
-									 (uint32_t(samples) << 18) | (depthOnly ? 1u << 25 : 0) | (colorOnly ? 1u << 26 : 0);
+									 (uint32_t(samples) << 18) | (depthOnly ? 1u << 25 : 0) | (colorOnly ? 1u << 26 : 0) |
+									 (extended ? 1u << 27 : 0);
 				if (auto it = variants.find(key); it != variants.end()) return it->second;
 				trace::Timer timer{trace::counts.pipelineNs};
 				if (trace::enabled) ++trace::counts.variants;
@@ -2276,22 +2380,24 @@ namespace Graphics
 					shaders[i].module = stages[i];
 					shaders[i].pName = entries[i].c_str();
 				}
-				VkVertexInputBindingDescription binding{0, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX};
+				VkVertexInputBindingDescription bindings[] = {
+					{0, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX},
+					{1, sizeof(VertexData), VK_VERTEX_INPUT_RATE_VERTEX}};
 				constexpr VkFormat formats[] = {
 					VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT, VK_FORMAT_R32G32_SFLOAT,
-					VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32_SFLOAT};
+					VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R32G32B32_SFLOAT};
 				constexpr uint32_t offsets[] = {
 					offsetof(VertexData, position), offsetof(VertexData, normal), offsetof(VertexData, uv),
-					offsetof(VertexData, tangent), offsetof(VertexData, color), offsetof(VertexData, uv1)};
+					offsetof(VertexData, tangent), offsetof(VertexData, color), offsetof(VertexData, uv1), offsetof(VertexData, position)};
 				VkVertexInputAttributeDescription attributes[std::size(formats)]{};
 				VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-				vi.vertexBindingDescriptionCount = 1;
-				vi.pVertexBindingDescriptions = &binding;
+				vi.vertexBindingDescriptionCount = inputs[6] == unused ? 1 : 2;
+				vi.pVertexBindingDescriptions = bindings;
 				vi.pVertexAttributeDescriptions = attributes;
 				for (uint32_t i = 0; i < inputs.size(); ++i)
 				{
 					if (inputs[i] == unused) continue;
-					attributes[vi.vertexAttributeDescriptionCount++] = {inputs[i], 0, formats[i], offsets[i]};
+					attributes[vi.vertexAttributeDescriptionCount++] = {inputs[i], i == 6 ? 1u : 0u, formats[i], offsets[i]};
 				}
 				VkPipelineInputAssemblyStateCreateInfo assembly{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
 				assembly.topology = options.lines ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -2340,11 +2446,15 @@ namespace Graphics
 				rendering.pColorAttachmentFormats = hdr ? &hdrFormat : &shadedFormat;
 				rendering.depthAttachmentFormat = colorOnly ? VK_FORMAT_UNDEFINED : depthFormat;
 				VkGraphicsPipelineCreateInfo ci{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, &rendering};
-				// Use the actual pipeline blend, including material and particle overrides.
-				// The driver folds the appropriate fog equation into each existing variant.
-				const VkSpecializationMapEntry entry{0x4c53, 0, sizeof(BlendMode)};
-				const VkSpecializationInfo fogBlend{1, &entry, sizeof(BlendMode), &state.blend};
-				shaders[1].pSpecializationInfo = &fogBlend;
+				// Fold fog blending and the optional lighting paths into the pipeline.
+				// A single lighting bit avoids compiling a variant for every combination.
+				const uint32_t values[] = {uint32_t(state.blend), uint32_t(extended)};
+				const VkSpecializationMapEntry fields[] = {
+					{0x4c53, 0, sizeof(uint32_t)},
+					{0x4c54, sizeof(uint32_t), sizeof(uint32_t)}
+				};
+				const VkSpecializationInfo settings{2, fields, sizeof(values), values};
+				shaders[1].pSpecializationInfo = &settings;
 				ci.stageCount = 2;
 				ci.pStages = shaders;
 				ci.pVertexInputState = &vi;
@@ -2379,7 +2489,7 @@ namespace Graphics
 			{
 				data.Create(capacity, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, Buffer::Access::Write);
 				VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, maxSets * 2 + 2},
-					{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, maxSets * 2 + 1},
+					{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, maxSets * 3 + 2},
 					{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, maxSets},
 					{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, maxSets * (maxTextures + 4) + 2},
 					{VK_DESCRIPTOR_TYPE_SAMPLER, maxSets * (maxTextures + 2) + 2}};
@@ -2405,9 +2515,11 @@ namespace Graphics
 			}
 
 			VkDescriptorSet CameraSet(VkBuffer storage, VkDeviceSize size, VkImageView shadow, VkImageView environment,
-				const VkImageView (&reflections)[2], VkImageView color, VkImageView depth, VkImageView coverage)
+				const VkImageView (&reflections)[2], VkImageView color, VkImageView depth, VkImageView coverage, VkImageView hierarchy, VkDescriptorBufferInfo rays)
 			{
-				const bool shared = !storage && !shadow && !environment && !reflections[0] && !reflections[1] && !color && !depth && !coverage;
+				const bool shared = !storage && !shadow && !environment && !reflections[0] && !reflections[1] && !color && !depth && !coverage && !hierarchy && !rays.buffer;
+				if (!rays.buffer) rays = {data.buffer, 0, 32};
+				VkDescriptorImageInfo ranges{nullptr, hierarchy ? hierarchy : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo occlusion{nullptr, coverage ? coverage : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo opaque{nullptr, color ? color : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 				VkDescriptorImageInfo sceneDepth{nullptr, depth ? depth : Sample(0)->color.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -2443,7 +2555,11 @@ namespace Graphics
 					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 9, 0, 1,
 						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &sceneDepth, nullptr, nullptr},
 					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 10, 0, 1,
-						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &occlusion, nullptr, nullptr}};
+						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &occlusion, nullptr, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 11, 0, 1,
+						VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, &ranges, nullptr, nullptr},
+					{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 12, 0, 1,
+						VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, &rays, nullptr}};
 				vkUpdateDescriptorSets(device, uint32_t(std::size(updates)), updates, 0, nullptr);
 				if (shared) view = set;
 				return set;
@@ -2645,6 +2761,7 @@ namespace Graphics
 		Handle activeHandle;
 		VkRect2D activeArea{};
 		bool viewBound;
+		bool extendedLighting;
 		// CopyOpaque suspends only the current view. Its transparent draws reuse
 		// exactly the grid selected for opaque drawing, including device fallbacks.
 		VkDescriptorBufferInfo opaqueGrid{};
@@ -2656,9 +2773,13 @@ namespace Graphics
 			VkRect2D area{};
 			std::array<Handle, framesInFlight> targets{};
 			std::array<Handle, framesInFlight> alternate{};
+			std::array<bool, framesInFlight> used{}, switched{};
 		};
 		TargetPass layerPass, shadowPass, probePass, effectPass, nextEffectPass, eyePass, pickPass, inkPass, occlusionPass;
-		TargetPass ambientPass;
+		TargetPass motionPass;
+		TargetPass ambientPass, depthRangePass, coarseDepthPass, reflectionPass;
+		uint64_t shadowRevision[framesInFlight]{};
+		uint64_t nextRevision = 0;
 		std::array<TargetPass, 5> bloomPasses;
 
 		struct Snapshot
@@ -2671,9 +2792,6 @@ namespace Graphics
 		{
 			// A main camera and portrait can alternate extents without reallocating.
 			std::array<Snapshot, 2> color{}, depth{};
-			bool usedOcclusion = false;
-			bool usedAmbient = false;
-			size_t bloomLevels = 0;
 		};
 		std::array<InputCache, framesInFlight> inputCache;
 
@@ -2689,17 +2807,23 @@ namespace Graphics
 					snapshot.used = false;
 				}
 			}
+			// A second extent is useful while cameras alternate. Release it once
+			// resolution settles, even if the primary target still draws every frame.
 			auto release = [](TargetPass& pass)
 			{
-				Destroy(std::exchange(pass.targets[slot], 0));
-				Destroy(std::exchange(pass.alternate[slot], 0));
+				if (!std::exchange(pass.used[slot], false))
+				{
+					Destroy(std::exchange(pass.targets[slot], 0));
+					if (&pass == &shadowPass) shadowRevision[slot] = 0;
+				}
+				if (!std::exchange(pass.switched[slot], false))
+					Destroy(std::exchange(pass.alternate[slot], 0));
 			};
-			if (!cache.usedOcclusion) release(occlusionPass);
-			if (!cache.usedAmbient) release(ambientPass);
-			for (size_t i = cache.bloomLevels; i < bloomPasses.size(); ++i) release(bloomPasses[i]);
-			cache.usedOcclusion = false;
-			cache.usedAmbient = false;
-			cache.bloomLevels = 0;
+			// Reflection images and temporal history have separate component owners.
+			for (auto* pass : {&layerPass, &shadowPass, &probePass, &effectPass, &nextEffectPass,
+				&eyePass, &pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
+				release(*pass);
+			for (auto& level : bloomPasses) release(level);
 		}
 		Handle layerInk = 0;
 		bool writeCoverage = false;
@@ -2950,8 +3074,11 @@ namespace Graphics
 		if (activeHandle == shadowPass.targets[slot]) operation = "shadow";
 		else if (activeHandle == eyePass.targets[slot]) operation = "eyeCapture";
 		else if (activeHandle == inkPass.targets[slot]) operation = "ink";
+		else if (activeHandle == motionPass.targets[slot]) operation = "motion";
 		else if (activeHandle == occlusionPass.targets[slot]) operation = "occlusionDepth";
 		else if (activeHandle == ambientPass.targets[slot]) operation = "ambientOcclusion";
+		else if (activeHandle == depthRangePass.targets[slot] || activeHandle == coarseDepthPass.targets[slot]) operation = "depthRange";
+		else if (activeHandle == reflectionPass.targets[slot]) operation = "reflection";
 		else if (activeTarget->colorOnly) operation = "bloom";
 		else if (activeHandle == pickPass.targets[slot]) operation = "picking";
 		else if (activeHandle == probePass.targets[slot]) operation = "probe";
@@ -2972,7 +3099,12 @@ namespace Graphics
 			return image && image->extent.width == width && image->extent.height == height &&
 				image->requestedSamples == requested;
 		};
-		if (!matches(handle) && matches(alternate)) std::swap(handle, alternate);
+		pass.used[slot] = true;
+		if (!matches(handle))
+		{
+			pass.switched[slot] = true;
+			if (matches(alternate)) std::swap(handle, alternate);
+		}
 		if (!matches(handle))
 		{
 			VkImageFormatProperties supported{};
@@ -3053,7 +3185,7 @@ namespace Graphics
 		RequireOwner();
 		if (!Recording() || (!activeTarget && &pass != &pickPass) || pass.parent)
 			throw std::logic_error("Invalid private camera pass");
-		const auto handle = PrepareTarget(pass, width, height, shadow, requested, &pass == &ambientPass);
+		const auto handle = PrepareTarget(pass, width, height, shadow, requested, &pass == &ambientPass || &pass == &depthRangePass || &pass == &coarseDepthPass);
 		pass.parent = activeTarget ? activeHandle : 0;
 		pass.area = activeArea;
 		EndTarget();
@@ -3137,13 +3269,49 @@ namespace Graphics
 		return true;
 	}
 
-	bool BeginShadow(int size)
+	void BeginReflection(Handle image, bool preserve)
+	{
+		RequireOwner();
+		if (!Recording() || !activeTarget || reflectionPass.parent || !Find<Texture>(image))
+			throw std::logic_error("Invalid reflection pass");
+		reflectionPass.parent = activeHandle;
+		reflectionPass.area = activeArea;
+		reflectionPass.targets[slot] = image;
+		EndTarget();
+		OpenTarget(image, false, preserve);
+	}
+
+	void EndReflection()
+	{
+		ClosePrivate(reflectionPass);
+		reflectionPass.targets[slot] = 0;
+	}
+
+	uint64_t ShadowRevision()
+	{
+		return shadowRevision[slot];
+	}
+
+	bool BeginShadow(int size, bool preserve)
 	{
 		VkImageFormatProperties supported{};
 		if (!Fits({uint32_t(size), uint32_t(size)}, imageLimits->framebuffer)) return false;
 		if (!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
 			!Fits({uint32_t(size), uint32_t(size)}, supported)) return false;
-		BeginPrivate(shadowPass, size, size, true);
+		if (preserve)
+		{
+			auto target = shadowPass.targets[slot];
+			auto* image = Find<Texture>(target);
+			if (!image || image->extent.width != size || image->extent.height != size)
+				throw std::logic_error("Stale shadow atlas");
+			shadowPass.used[slot] = true;
+			shadowPass.parent = activeHandle;
+			shadowPass.area = activeArea;
+			EndTarget();
+			OpenTarget(target, false, true);
+		}
+		else BeginPrivate(shadowPass, size, size, true);
+		shadowRevision[slot] = ++nextRevision;
 		return true;
 	}
 
@@ -3169,7 +3337,6 @@ namespace Graphics
 			!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
 			!Fits(extent, supported)) return 0;
 		BeginPrivate(occlusionPass, width, height, true);
-		inputCache[slot].usedOcclusion = true;
 		return activeHandle;
 	}
 
@@ -3178,11 +3345,13 @@ namespace Graphics
 		EndDepthPass(occlusionPass);
 	}
 
+	#include "GraphicsRays.inl"
+
 	Handle FilterOcclusion(Handle depth, const ViewData& view)
 	{
 		RequireOwner();
 		const auto* source = Find<Texture>(depth);
-		if (!source || view.occlusion[0] <= 0 || view.occlusion[2] > 8) return depth;
+		if (!source || (view.occlusion[0] <= 0 && view.detail[1] <= 0) || view.occlusion[2] > 8) return depth;
 		// Lower sample counts use a quarter of the receivers. Keep full-resolution
 		// evaluation for high quality, tiny targets and devices without floating point layers.
 		if (source->extent.width < 2 || source->extent.height < 2) return depth;
@@ -3193,7 +3362,6 @@ namespace Graphics
 		const auto program = shader->Handle();
 		const auto triangle = ScreenTriangle();
 		BeginPrivate(ambientPass, int(size.width), int(size.height), false);
-		inputCache[slot].usedAmbient = true;
 		try
 		{
 			SetView(view, {}, {}, {}, {0, 0, depth});
@@ -3209,6 +3377,52 @@ namespace Graphics
 		}
 		ClosePrivate(ambientPass);
 		return ambientPass.targets[slot];
+	}
+
+	Handle BuildDepthRange(Handle depth, const ViewData& view)
+	{
+		const auto* source = Find<Texture>(depth);
+		if (!source) return 0;
+		// Stack the first four levels vertically. Each pass samples the previous
+		// target and preserves its finer levels, with no attachment feedback.
+		const uint32_t first = (source->extent.height + 3) / 4;
+		const VkExtent2D size{(source->extent.width + 3) / 4, first + (first + 3) / 4 +
+			(first + 15) / 16 + (first + 63) / 64};
+		if (!Fits(size, imageLimits->hdr)) return 0;
+		auto* shader = ShaderManager::Find(Shader::depthRange);
+		if (!shader) return 0;
+		const auto program = shader->Handle();
+		const auto triangle = ScreenTriangle();
+		Handle previous = 0;
+		auto reduction = view;
+		uint32_t start = 0;
+		for (uint32_t level = 0; level < 4; ++level)
+		{
+			auto& pass = level % 2 ? coarseDepthPass : depthRangePass;
+			BeginPrivate(pass, int((source->extent.width + 3) / 4), int(size.height), false);
+			try
+			{
+				reduction.sceneInputs[3] = float(start);
+				SetView(reduction, {}, {}, {}, {0, depth, 0, previous});
+				DrawOptions options;
+				options.depthTest = false;
+				options.state.cull = CullMode::Off;
+				Draw(triangle, program, options, BindMaterial(program, {}, {}));
+			}
+			catch (...)
+			{
+				ClosePrivate(pass);
+				throw;
+			}
+			ClosePrivate(pass);
+			previous = pass.targets[slot];
+			reduction.detail[0] = float(start);
+			// SetView clears detail.y when no contact-shadow texture is bound.
+			const uint32_t scale = 4u << (level * 2);
+			reduction.detail[2] = float((source->extent.width + scale - 1) / scale);
+			start += (source->extent.height + scale - 1) / scale;
+		}
+		return previous;
 	}
 
 	static Handle PrepareSnapshot(std::array<Snapshot, 2>& images, VkExtent2D size, VkFormat format)
@@ -3324,6 +3538,73 @@ namespace Graphics
 		EndDepthPass(probePass);
 	}
 
+	Handle BeginMotion(int outputWidth, int outputHeight)
+	{
+		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth) return 0;
+		const VkExtent2D extent{uint32_t(outputWidth), uint32_t(outputHeight)};
+		VkImageFormatProperties depth{};
+		if (!Fits(extent, imageLimits->hdr) || !ImageSupport(gpu, depthFormat,
+			VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, depth) || !Fits(extent, depth)) return 0;
+		const auto size = activeTarget->extent;
+		BeginPrivate(motionPass, int(size.width), int(size.height), false);
+		const float invalid[4]{};
+		Viewport(0, 0, int(size.width), int(size.height), invalid, true);
+		return activeHandle;
+	}
+
+	static void SavePoses(std::span<MotionStream*> streams)
+	{
+		if (streams.empty()) return;
+		// The stream for an earlier flight can be mapped or reused before this view finishes.
+		// Preserve the final deformed vertices on the GPU, after this frame consumed the old poses.
+		VkMemoryBarrier ready{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+		ready.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+		ready.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+		vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+			0, 1, &ready, 0, nullptr, 0, nullptr);
+		for (auto* stream : streams)
+		{
+			auto* mesh = Find<Mesh>(stream->current);
+			if (!mesh || !mesh->vertices || mesh->streamSlot == framesInFlight) continue;
+			const VkDeviceSize bytes = VkDeviceSize(mesh->vertices) * sizeof(VertexData);
+			auto* history = Find<Mesh>(stream->previous);
+			if (!history || history->capacity < bytes)
+			{
+				auto next = std::make_unique<Mesh>();
+				next->capacity = bytes;
+				next->data.Create(bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Access::Device);
+				Destroy(stream->previous);
+				history = next.get();
+				stream->previous = Store(std::move(next));
+			}
+			history->vertices = mesh->vertices;
+			VkBufferCopy region{0, 0, bytes};
+			vkCmdCopyBuffer(commands, mesh->data.buffer, history->data.buffer, 1, &region);
+		}
+		ready.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+		ready.dstAccessMask = VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT;
+		vkCmdPipelineBarrier(commands, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+			0, 1, &ready, 0, nullptr, 0, nullptr);
+	}
+
+	void EndMotion(std::span<MotionStream*> streams)
+	{
+		if (!motionPass.parent) return;
+		auto* target = activeTarget;
+		EndTarget();
+		target->depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+		try
+		{
+			SavePoses(streams);
+		}
+		catch (...)
+		{
+			ClosePrivate(motionPass);
+			throw;
+		}
+		ClosePrivate(motionPass);
+	}
+
 	bool BeginInk()
 	{
 		if (!layerPass.parent || !activeTarget || !activeTarget->hdr || !activeTarget->canReadDepth) return false;
@@ -3350,6 +3631,11 @@ namespace Graphics
 		return fullscreenTriangle;
 	}
 
+	bool SupportsHdrLayer(int width, int height)
+	{
+		return imageLimits && Fits({uint32_t(width), uint32_t(height)}, imageLimits->hdr);
+	}
+
 	int BeginLayer(int width, int height, int requested)
 	{
 		ScreenTriangle();
@@ -3363,7 +3649,7 @@ namespace Graphics
 		if (layerPass.parent) ClosePrivate(layerPass);
 	}
 
-	static Handle MeterExposure(Texture& source, ExposureHistory& history)
+	static Handle MeterExposure(Texture& source, ExposureHistory& history, float preExposure)
 	{
 		constexpr auto format = VK_FORMAT_R32_SFLOAT;
 		constexpr auto usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
@@ -3403,8 +3689,9 @@ namespace Graphics
 		{
 			VkExtent2D size;
 			float response;
-			uint32_t previous;
-		} controls{source.extent, 1.f - std::exp(-history.delta * history.rate), uint32_t(previous)};
+			// Sign carries the history flag so the common 16-byte push range remains valid.
+			float sceneScale;
+		} controls{source.extent, 1.f - std::exp(-history.delta * history.rate), (previous ? 1.f : -1.f) / preExposure};
 		static_assert(sizeof(Controls) == 16);
 		meter->color.Transition(commands, VK_IMAGE_LAYOUT_GENERAL);
 		vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline.pipeline);
@@ -3431,8 +3718,6 @@ namespace Graphics
 			PrepareTarget(bloomPasses[levels], int(size.width), int(size.height), false, 1, true);
 			++levels;
 		} while (levels < bloomPasses.size() && size.width > 1 && size.height > 1);
-		auto& used = inputCache[slot].bloomLevels;
-		used = std::max(used, levels);
 
 		std::vector<uint8_t> bytes(sizeof(float) * 4);
 		std::vector<TextureBinding> textures(1);
@@ -3474,23 +3759,78 @@ namespace Graphics
 		return source;
 	}
 
+	static Handle TemporalResolve(CameraFinish& finish, Handle color, Handle depth, VkExtent2D raster, int width, int height)
+	{
+		GpuTimer timer("temporal");
+		auto* shader = ShaderManager::Find(Shader::temporal);
+		if (!shader) throw std::runtime_error("Missing temporal reconstruction shader");
+		auto* last = Find<Texture>(finish.previous);
+		bool valid = finish.historyValid && last && last->extent.width == width && last->extent.height == height;
+		const float params[] = {float(raster.width), float(raster.height), finish.jitterX, finish.jitterY,
+			float(width), float(height), float(valid), float(finish.orthographic),
+			finish.preExposure / finish.previousScale, finish.preExposure, 0, 0};
+		std::vector<uint8_t> bytes(sizeof params);
+		memcpy(bytes.data(), params, sizeof params);
+		std::vector<TextureBinding> textures;
+		for (const auto& field : shader->Program().textures)
+		{
+			if (field.name == "previousImage") textures.push_back({valid ? finish.previous : color, false, false, {}, true});
+			else if (field.name == "previousDepth") textures.push_back({valid ? finish.previous : depth, true, true});
+			else if (field.name == "sceneDepth") textures.push_back({depth, true, true});
+			else if (field.name == "vectorDepth") textures.push_back({finish.vectors, true, true});
+			else if (field.name == "vectors") textures.push_back({finish.vectors, true});
+			else textures.push_back({color, false, false, {}, true});
+		}
+		const auto program = shader->Handle();
+		auto material = BindMaterial(program, bytes, textures);
+		TargetPass target;
+		target.targets[slot] = finish.output;
+		BeginPrivate(target, width, height, false);
+		finish.output = target.targets[slot];
+		Destroy(target.alternate[slot]);
+		try
+		{
+			DrawOptions options;
+			options.writeAlpha = true;
+			options.state.cull = CullMode::Off;
+			Draw(fullscreenTriangle, program, options, material);
+		}
+		catch (...)
+		{
+			ClosePrivate(target);
+			throw;
+		}
+		EndDepthPass(target);
+		return finish.output;
+	}
+
 	void EndLayer(int x, int y, int width, int height, const float* crop,
 		bool opaque, float exposure, bool toneMap, bool fxaa, const PostSettings& post, std::span<const std::shared_ptr<Material>> effects,
-		const ViewData* view, ExposureHistory* metering)
+		const ViewData* view, ExposureHistory* metering, CameraFinish* finish)
 	{
 		const auto source = layerPass.targets[slot];
 		auto& layer = *activeTarget;
-		const auto extent = layer.extent;
+		auto extent = layer.extent;
 		const bool depth = layer.canReadDepth;
 		EndTarget();
 		if (depth) layer.depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-		const auto meter = metering ? MeterExposure(layer, *metering) : 0;
+		const float preExposure = finish ? finish->preExposure : 1;
+		const auto meter = metering ? MeterExposure(layer, *metering, preExposure) : 0;
 		ClosePrivate(layerPass);
 		auto color = source;
+		auto depthSource = source;
+		// Store geometry history before screen-locked custom effects. Those effects
+		// read the resolved camera's matching color and depth at presentation size.
+		if (finish && finish->temporal && finish->vectors && depth)
+		{
+			color = TemporalResolve(*finish, color, source, extent, width, height);
+			depthSource = color;
+			extent = {uint32_t(width), uint32_t(height)};
+		}
 		for (const auto& effect : effects)
 		{
 			// Alternate two color targets. All passes see the original camera depth.
-			auto draw = effect->PrepareEffect(color, depth ? source : 0);
+			auto draw = effect->PrepareEffect(color, depth ? depthSource : 0);
 			if (draw.program)
 			{
 				auto& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
@@ -3514,13 +3854,23 @@ namespace Graphics
 				ClosePrivate(pass);
 			}
 		}
-		const auto bloom = post.bloom > 0 ? Bloom(color, extent, post.bloomThreshold) : 0;
-		const bool filtered = fxaa || post.smoothScale;
+		const auto bloom = post.bloom > 0 ? Bloom(color, extent, post.bloomThreshold * preExposure) : 0;
+		exposure -= std::log2(preExposure);
+		CameraFinish fallback;
+		if (!finish) finish = &fallback;
+		finish->focusActive = depth && post.depthOfField > 0;
+		const auto* table = Find<Texture>(finish->lut.texture);
+		finish->lutActive = table && table->extent.height >= 2 && table->extent.height <= 128 &&
+			table->extent.width == table->extent.height * table->extent.height && post.lutStrength > 0;
+		const bool filtered = fxaa || post.smoothScale || finish->focusActive || finish->vectors ||
+			post.lensDistortion != 0 || post.chromaticAberration > 0;
 		auto* shader = ShaderManager::Find(Shader::resolve);
 		if (!shader) throw std::runtime_error("Missing built-in resolve shader");
 		const auto& ink = post.inkColor;
 		const auto tint = ShaderValues::ToLinear(float4(ink[0], ink[1], ink[2], 1));
-		float params[32 + 16 * 4] = {crop[0], crop[1], crop[2], crop[3], exposure, float(toneMap), float(post.colorLevels), float(fxaa),
+		const bool displayFxaa = finish->displayFxaa && fxaa &&
+			(toneMap || exposure != 0 || meter || post.Enabled());
+		float params[32 + 16 * 4 + 24] = {crop[0], crop[1], crop[2], crop[3], exposure, float(toneMap), float(post.colorLevels), float(fxaa && !displayFxaa),
 			1.f / extent.width, 1.f / extent.height, float(extent.width), float(extent.height),
 			post.bloom, post.bloomThreshold, post.saturation, post.contrast,
 			post.vignette, depth ? post.outline : 0.f, meter ? 1.f : 0.f,
@@ -3534,20 +3884,63 @@ namespace Graphics
 			const auto linear = ShaderValues::ToLinear(float4(color[0], color[1], color[2], 1));
 			memcpy(params + 32 + i * 4, linear.ptr(), sizeof(float) * 4);
 		}
+		const float camera[] = {
+			post.lift[0], post.lift[1], post.lift[2], post.localExposure,
+			1.f / post.gamma[0], 1.f / post.gamma[1], 1.f / post.gamma[2], finish->lutActive ? float(table->extent.height) : 0.f,
+			post.gain[0], post.gain[1], post.gain[2], post.lutStrength,
+			finish->nearClip, finish->farClip, float(finish->orthographic), post.focusDistance,
+			depth ? post.depthOfField : 0.f, finish->vectors ? post.motionBlur : 0.f, post.lensDistortion, post.chromaticAberration,
+			post.grain, float(FrameCount() % 256), finish->jitterX, finish->jitterY};
+		memcpy(params + 32 + 16 * 4, camera, sizeof camera);
 		std::vector<uint8_t> bytes(sizeof(params));
 		memcpy(bytes.data(), params, sizeof(params));
 		const auto program = shader->Handle();
 		std::vector<TextureBinding> textures;
+		size_t sourceIndex = 0;
 		for (auto& field : shader->Program().textures)
 		{
-			if (field.name == "sceneDepth") textures.push_back({depth ? source : 0, true, depth});
+			if (field.name == "sceneDepth") textures.push_back({depth ? depthSource : 0, true, depth});
+			else if (field.name == "motionField") textures.push_back({finish->vectors, true});
+			else if (field.name == "motionDepth") textures.push_back({finish->vectors, true, finish->vectors != 0});
+			else if (field.name == "gradingTable") textures.push_back({finish->lutActive ? finish->lut.texture : 0, true, false, {}, true});
 			else if (field.name == "inkMask") textures.push_back({layerInk, true});
 			else if (field.name == "inkDepth") textures.push_back({layerInk, true, layerInk != 0});
 			else if (field.name == "metering") textures.push_back({meter, true});
 			else if (field.name == "bloomImage") textures.push_back({bloom, false, false, {}, true});
-			else textures.push_back({color, false, false, {}, filtered});
+			else
+			{
+				sourceIndex = textures.size();
+				textures.push_back({color, false, false, {}, filtered});
+			}
 		}
 		auto material = BindMaterial(program, bytes, textures);
+		if (displayFxaa)
+		{
+			// FXAA measures contrast in the displayed image. Reuse an existing full-screen
+			// scratch target only when there is a preceding HDR or lens operation.
+			GpuTimer timer("grade");
+			auto& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
+			BeginPrivate(pass, int(extent.width), int(extent.height), false);
+			try
+			{
+				DrawOptions stage;
+				stage.depthTest = false;
+				stage.state.depthWrite = false;
+				stage.state.cull = CullMode::Off;
+				stage.writeAlpha = true;
+				Draw(fullscreenTriangle, program, stage, material);
+				textures[sourceIndex] = {activeHandle, false, false, {}, true};
+			}
+			catch (...)
+			{
+				ClosePrivate(pass);
+				throw;
+			}
+			ClosePrivate(pass);
+			params[7] = 2;
+			memcpy(bytes.data(), params, sizeof(params));
+			material = BindMaterial(program, bytes, textures);
+		}
 		Viewport(x, y, width, height, nullptr, !depth);
 		DrawOptions options;
 		options.depthTest = depth;
@@ -3692,7 +4085,14 @@ namespace Graphics
 		auto* color = Find<Texture>(inputs.color);
 		auto* depth = Find<Texture>(inputs.depth);
 		auto* coverage = Find<Texture>(inputs.occlusion);
-		if (!coverage) view.occlusion[0] = 0;
+		if (!coverage)
+		{
+			view.occlusion[0] = 0;
+			view.detail[1] = 0;
+		}
+		auto* ranges = Find<Texture>(inputs.hierarchy);
+		if (!ranges) view.detail[3] = 0;
+		if (!inputs.rays) std::fill_n(view.raySettings, 4, 0.f);
 		view.sceneInputs[0] = color ? 1.f : 0.f;
 		view.sceneInputs[1] = depth ? 1.f : 0.f;
 		view.sceneInputs[2] = coverage && coverage->colorOnly ? 1.f : 0.f;
@@ -3707,8 +4107,19 @@ namespace Graphics
 		const auto& storage = opaqueGrid;
 		auto shadow = view.shadow[0] > 0 ? Find<Texture>(shadowPass.targets[slot]) : nullptr;
 		auto set = slice.batch->CameraSet(storage.buffer, storage.range, shadow ? shadow->depth.view : nullptr, sky, local,
-			color ? color->color.view : nullptr, depth ? depth->depth.view : nullptr, visibility);
+			color ? color->color.view : nullptr, depth ? depth->depth.view : nullptr, visibility, ranges ? ranges->color.view : nullptr, RayBuffer(inputs.rays));
 		vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, Layouts().view, 0, 1, &set, 1, &slice.offset);
+		extendedLighting = inputs.rays || view.lightCount[3] || view.giGrid[3] > 0 ||
+			view.worldSky[0] > 0 || view.worldSky[1] > 0 ||
+			view.worldFog[0] > 0 || view.worldFog[2] > 0 || view.localFog[0].centerDensity[3] > 0;
+		for (float detail : view.detail)
+		{
+			if (detail > 0) extendedLighting = true;
+		}
+		for (const auto& plane : view.probePlane)
+		{
+			if (plane[0] || plane[1] || plane[2] || plane[3]) extendedLighting = true;
+		}
 		viewBound = true;
 	}
 
@@ -3758,7 +4169,8 @@ namespace Graphics
 		auto state = options;
 		if (writeCoverage || layerPass.parent || probePass.parent) state.writeAlpha = true;
 		auto pipeline = p->Get(state, activeTarget->hdr, activeHandle == shadowPass.targets[slot],
-			mesh == fullscreenTriangle, activeTarget->samples, activeTarget->depthOnly, activeTarget->colorOnly);
+			mesh == fullscreenTriangle, activeTarget->samples, activeTarget->depthOnly, activeTarget->colorOnly,
+			viewBound && extendedLighting);
 		if (trace::enabled)
 		{
 			auto& c = trace::counts;
@@ -3796,6 +4208,13 @@ namespace Graphics
 			VkDeviceSize offset = 0;
 			vkCmdBindVertexBuffers(commands, 0, 1, &boundMesh, &offset);
 			if (m->indices) vkCmdBindIndexBuffer(commands, boundMesh, m->indexOffset, VK_INDEX_TYPE_UINT32);
+		}
+		if (p->inputs[6] != unused)
+		{
+			const auto* history = Find<Mesh>(options.previousGeometry);
+			auto buffer = history && history->vertices == m->vertices ? history->data.buffer : boundMesh;
+			VkDeviceSize offset = 0;
+			vkCmdBindVertexBuffers(commands, 1, 1, &buffer, &offset);
 		}
 		if (m->indices)
 		{
@@ -3890,6 +4309,8 @@ namespace Graphics
 		}
 		MemorySnapshot("idle");
 		transferTimes.Release();
+		gpuTimes.clear();
+		requestTimings = false;
 		for (auto& f : flights)
 		{
 			f.graphicsTimes.Release();
@@ -3922,10 +4343,14 @@ namespace Graphics
 		eyePass = {};
 		pickPass = {};
 		inkPass = {};
+		motionPass = {};
 		opaqueGrid = {};
 		opaqueDirect = false;
 		occlusionPass = {};
 		ambientPass = {};
+		depthRangePass = {};
+		coarseDepthPass = {};
+		reflectionPass = {};
 		bloomPasses = {};
 		inputCache = {};
 		layerInk = 0;
@@ -3937,6 +4362,8 @@ namespace Graphics
 		skinPipeline.reset();
 		clusterPipeline.reset();
 		meteringPipeline.reset();
+		rayPipeline.reset();
+		rayQueries = false;
 		for (auto& buffers : clusterBuffers) buffers.clear();
 		if (uploadPool) vkDestroyCommandPool(device, uploadPool, nullptr);
 		uploadPool = nullptr;

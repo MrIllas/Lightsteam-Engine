@@ -148,7 +148,7 @@ namespace Ember
 				"debugView 0 shaded, 1 depth, 2 normals, 3 clusters, 4 shadow tiles, 5 occlusion, 6 indirect. temperature and tint -1..1, fogDensity 0..2, fogHeight metres, fogFalloff 0..10, fogColor sRGB. "
 				"Polyx without splatting supports pixelRows, pixelFit:0 adaptive/1 locked/2 fill, pixelColumns for locked fit, pixelZoom:1..16. "
 				"Both modes support colorLevels:0 off or 2..256 per channel, palette:up to 16 sRGB [r,g,b] colors in 0..1 ([] clears, overrides colorLevels), dither:0..1. Polyx supports pixelSnapping:bool (default true, motion and orthographic camera), smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Both Polyx projections support experimental texelSplatting:bool (default true, keeps the orthographic grid and Smooth Pan), probeResolution:16..512, probeSpacing:0.01..100.", Inspector},
-			{"appearance", "light", "node, optional type:Directional/Point/Spot,color:[r,g,b],intensity,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
+			{"appearance", "light", "node, optional type:Directional/Point/Spot/Area,color:[r,g,b],intensity,physicalUnits (lux or local lumens),kelvin (0 off),width,height,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
 			{"appearance", "shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
