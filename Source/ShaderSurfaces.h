@@ -85,7 +85,9 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 	float3 previous = input.previousClip.xyz / input.previousClip.w;
 	float2 motion = 0.5 * (input.currentClip.xy / input.currentClip.w - previous.xy);
 	if (previous.z < 0 || previous.z > 1 || any(abs(motion) >= 1)) return 0;
-	return float4(motion, 1 - previous.z, 1);
+	// Validity distinguishes transparent motion from opaque geometry and
+	// preserves the zero marker for newly visible or invalid surfaces.
+	return float4(motion, 1 - previous.z, LS_ObjectSettings.w < 0 ? .5 : 1);
 #elif LS_PASS == 3
 	return SelectionMask(input.position.z);
 #elif LS_PASS == 4
@@ -441,6 +443,7 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 		transmissionMapTransform ("Transmission UV scale and offset", Vector) = (1, 1, 0, 0)
 		transmissionMapRotation ("Transmission UV rotation (radians)", Float) = 0
 		[Toggle] transmissionMapUV ("Transmission uses UV1", Float) = 0
+		[Toggle] blendCoverage ("Blend albedo alpha after cutoff", Float) = 1
 )hlsl" + volumeProperties + R"hlsl(	}
 
 	Blend SrcAlpha OneMinusSrcAlpha
@@ -448,13 +451,16 @@ float4 LS_Fragment(SurfaceInput input, bool front : SV_IsFrontFace) : SV_Target
 	HLSLPROGRAM
 	#define LS_CUSTOM_FOG
 	#define LS_TRANSMISSION_MAP
+	float blendCoverage;
 )hlsl" + pbrSurface + volumeSurface + R"hlsl(
 	float4 Shade(SurfaceInput input, inout LightingContext context)
 	{
 		float4 base = ReadAlbedo(input);
 		clip(base.a - cutoff);
+		// OPAQUE and surviving MASK fragments cover the entire pixel even on clear glass.
+		float coverage = blendCoverage > 0.5 ? base.a : 1;
 		PBRSurface surface = ReadSurface(input, context, float3(0, 0, 1), base);
-		return ShadeGlass(context, surface, ReadVolume(input, 0), input.position.z, base.a);
+		return ShadeGlass(context, surface, ReadVolume(input, 0), input.position.z, coverage);
 	}
 	ENDHLSL
 }

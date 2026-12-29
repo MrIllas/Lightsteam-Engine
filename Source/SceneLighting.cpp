@@ -11,6 +11,86 @@
 
 namespace
 {
+	// Project the diffuse sky onto the first three spherical harmonic bands.
+	// For uniform sphere samples the cosine convolution kernel divided by pi
+	// is (1 + 2*t + 5/8*(3*t*t - 1)) / sampleCount, t = dot(normal, direction).
+	void AccumulateSky(Graphics::ViewData& view, float3 direction, float3 radiance)
+	{
+		const float x = direction.x;
+		const float y = direction.y;
+		const float z = direction.z;
+		const float pole = 3 * z * z - 1;
+		for (int i = 0; i < 3; ++i)
+		{
+			const float energy = radiance[i];
+			auto& first = view.skyIrradiance[i];
+			first[0] += energy * 2 * x;
+			first[1] += energy * 2 * y;
+			first[2] += energy * 2 * z;
+			first[3] += energy * (1 - .3125f * pole);
+			auto& second = view.skyIrradiance[i + 3];
+			second[0] += energy * 3.75f * x * y;
+			second[1] += energy * 3.75f * y * z;
+			second[2] += energy * .9375f * pole;
+			second[3] += energy * 3.75f * z * x;
+			view.skyIrradiance[6][i] += energy * .9375f * (x * x - y * y);
+		}
+	}
+
+	void IntegrateSky(Graphics::ViewData& view, const Camera& camera, float4 sky)
+	{
+		// Match LS_SkyRadiance at diffuse roughness. Integrate the cloud cover
+		// as a mean layer while direct sunlight retains its moving shadow.
+		const bool linked = view.worldSun[3] > 0;
+		const auto sun = linked ? camera.sunDirection : float3(.28f, .74f, .41f).Normalized();
+		const auto light = linked ? camera.sunColor : float3::one;
+		const float3 molecular(.052f, .121f, .296f);
+		const float aerosol = .022f * sky.x;
+		const float day = (std::max)(sun.y, 0.f);
+		constexpr float g = .78f * .16f;
+		constexpr int bands = 16;
+		constexpr int slices = 8;
+		for (auto& coefficient : view.skyIrradiance)
+		{
+			for (auto& value : coefficient) value = 0;
+		}
+		for (int band = 0; band < bands; ++band)
+		{
+			const float y = (2 * band + 1.f) / bands - 1;
+			const float radius = sqrtf(1 - y * y);
+			const float mass = 1 / sqrtf(.003f + (y > 0 ? y * y : 0));
+			float edge = std::clamp((y + .13f) / .15f, 0.f, 1.f);
+			edge = edge * edge * (3 - 2 * edge);
+			float3 interaction;
+			float3 multiple;
+			for (int i = 0; i < 3; ++i)
+			{
+				const float extinction = molecular[i] + aerosol;
+				const float albedo = (molecular[i] + .88f * aerosol) / extinction;
+				const float retained = .5f * albedo * (1 - expf(-2 * extinction));
+				interaction[i] = (1 - expf(-extinction * mass)) / extinction;
+				multiple[i] = extinction * albedo * retained / (1 - retained);
+			}
+			for (int slice = 0; slice < slices; ++slice)
+			{
+				const float angle = slice * (2 * math::pi / slices);
+				const float3 ray(radius * cosf(angle), y, radius * sinf(angle));
+				const float cosine = ray.Dot(sun);
+				const float phase = (1 - g * g) * powf(1 + g * g - 2 * g * cosine, -1.5f);
+				float3 rgb(.001f, .002f, .005f);
+				for (int i = 0; i < 3; ++i)
+				{
+					const float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
+					const float air = interaction[i] * (scatter + multiple[i]);
+					rgb[i] += light[i] * std::lerp(.08f * day + .04f, air, edge);
+					if (y > 0)
+						rgb[i] = std::lerp(rgb[i], rgb[i] * .18f + light[i] * (.24f + .38f * day), sky.y);
+				}
+				AccumulateSky(view, ray, rgb * (1.f / (bands * slices)));
+			}
+		}
+	}
+
 	float3 Color(const SceneLighting::Json& data)
 	{
 		return float3(data.at(0), data.at(1), data.at(2));
@@ -315,6 +395,7 @@ void SceneLighting::ApplyWorld(Graphics::ViewData& view, const Camera& camera) c
 	const float4 radiance(camera.sunColor, 0);
 	memcpy(view.worldSun, ray.ptr(), sizeof view.worldSun);
 	memcpy(view.worldRadiance, radiance.ptr(), sizeof view.worldRadiance);
+	if (sky.x > 0 && view.environment[2] > 0) IntegrateSky(view, camera, sky);
 	if (!camera.showFog || camera.options.debugView)
 	{
 		view.cloudLayer[3] = 0;

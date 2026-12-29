@@ -283,6 +283,25 @@ and indirect light sources. The same calls support [hardware ray tracing](../Edi
 Your shader still chooses the response, including cel bands. An unlit shader
 or a shader that supplies all its own lighting can ignore these functions.
 
+For custom reflections, set the world normal on the surface function's
+`inout LightingContext` and call `SetRayRoughness` before sampling. The
+generated capture pass uses the same normal and roughness to trace the ray.
+For example, the following lines belong in the surface function.
+
+```hlsl
+float width = saturate(roughness);
+SetRayRoughness(width);
+float3 reflected = SampleReflection(context, width);
+```
+
+`ShadePBR` and `ShadeLayeredPBR` supply roughness automatically. A surface
+without a roughness hint requests a smooth reflection. The ray pass skips
+roughness values of 0.7 and above. For an explicit capture pass, return
+`CaptureMask(context.normalWS, coverage)` after setting roughness.
+If a visible depth shader lacks a capture pass the view uses geometric
+normals. Secondary hits read standard material properties. Arbitrary custom
+shading and vertex functions run only in the raster passes.
+
 Generated surface passes encode HDR output automatically. In explicit lit
 fragment programs, call `LS_EncodeRadiance(rgb)` once on scene-linear RGB
 before writing camera color. Leave alpha, multiplicative factors, depth and

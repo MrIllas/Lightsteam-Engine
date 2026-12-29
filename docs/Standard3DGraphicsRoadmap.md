@@ -218,13 +218,13 @@ a PBR response, cel bands or custom HLSL. Choose each effect in the scene's
 
 | Phase | Implementation | Remaining limits to check in a game |
 | --- | --- | --- |
-| 2A | Manual EV100, pre-exposure before FP16 writes, exposure-aware history, variance clipping, motion and coverage handling, display FXAA and sorted refractive layers | Very bright inputs can still clip. Motion without previous vertex data and intersecting transparent meshes need scene-specific checks. |
-| 2B | 28 shadow tiles, area highlights, hierarchical screen reflections and independent ray-traced shadows and reflections | Four shadowed lights can use rays per view. Raster shadows also serve volumetrics and fallback pixels. Smooth reflections use the reconstructed geometric normal. |
-| 2C | Directional diffuse probes, two optional detail grids, adaptive placement, cached geometry and single-bounce ray GI | CPU probes refresh over multiple frames. Secondary rays approximate hit albedo and emission using 8 × 8 maps and a bounded set of lights. They cannot run arbitrary material programs or reproduce shader-only displacement. |
-| 2D | Layered glTF imports with per-map transforms, depth-aware skin diffusion and sorted glass snapshots | Diffusion and refraction depend on screen coverage. Glass panes add copy cost. Unsupported material extensions still produce diagnostics. |
-| 2E | Scattering and distance haze, volumetric clouds, cloud shadows, four local fog boxes and fogged transparency | Cloud and volume integrators use bounded sampling. Check temporal stability at grazing angles. |
-| 2F | Reuse the visibility prepass, mesh acceleration structures and per-view history. Half-resolution ray lighting reconstructs at surface depth. Combine reflection and diffusion replays. Share bindings for repeated materials within each shadow, depth and motion pass. | Cutouts and animated meshes can dominate build and traversal time. Measure GPU and frame percentiles together. |
-| 2G | The [hybrid benchmark](../tools/Standard3DBenchmark/Hybrid.py) replays the two Vault scenes and accepts matched HDRP images and timings. | Matched HDRP evidence is outstanding. The historical numbers below cover earlier Lightsteam builds. |
+| 2A | EV100, pre-exposure, exposure-aware history, sky reprojection and reactive transparency. Physical camera aperture and shutter now affect the enabled lens effects. | Transparent motion represents the nearest layer. Perspective defocus assumes a 24 mm vertical sensor and metre-based scenes. The swapchain remains SDR. |
+| 2B | Area highlights, 28 shadow tiles, hierarchical screen reflections, hardware shadows and glossy ray reflections. The visibility pass supplies shaded normals and roughness for reflection rays. | Four primary ray shadow channels per view. Base and coat share a reflection sample. A depth program without capture support triggers geometric normal reconstruction for the view. |
+| 2C | Directional probes, two detail grids, adaptive placement and single-bounce GI. Ray hits evaluate up to 32 lights at the hit position. A 5 × 5 filter uses surface normals and plane distance to smooth diffuse bounce after temporal accumulation. | Bounded CPU probe refresh. Additional shadowed lights need a matching caster mask. Large worlds still need more coverage. |
+| 2D | glTF transmission and alpha coverage are independent. Unsupported required material extensions fail import. Forward+ and reflected metal share an isotropic GGX term. | Glass remains screen-space. Skin diffusion still filters scene color. Ray hits cannot evaluate arbitrary material programs or shader-only displacement. |
+| 2E | Hemispherical sky irradiance, depth-clipped clouds and shared cloud transmission for direct, ray and probe lighting. | Sky irradiance uses mean cloud cover. Overlapping air, fog and cloud volumes use approximate ordering. |
+| 2F | Reuse unchanged per-flight scene acceleration structures. Skip rough reflections and reject invalid history using motion when available, hit distance and changes to lights and materials. | Profile dense vegetation and animated geometry. Half-resolution reconstruction still trades detail for speed. |
+| 2G | The local hybrid benchmark checks successful per-effect activation across measured frames, timing replays and captures. Strict acceptance requires matched HDRP input, image tolerances and a frame budget. | Matched HDRP evidence and independent non-RT hardware testing remain outstanding. |
 
 [RayLighting.cpp](../Source/RayLighting.cpp) chooses the geometry and lights.
 [GraphicsRays.inl](../Source/GraphicsRays.inl) records acceleration builds,
@@ -232,6 +232,15 @@ barriers and the [compute pass](../Source/RayLighting.hlsl). Each camera owns
 its two flight slots. Unsupported devices use raster lighting. See the
 [Khronos build synchronization requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBuildAccelerationStructuresKHR.html)
 and the [Vulkan ray query example](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html).
+
+Re-export players when the view constant layout changes. The current view uses
+16,336 bytes including the sky coefficients. Compile `RayLighting.hlsl` for
+`Trace`, `Trace` with `-DLS_TEXTURED_HITS=1` and `FilterDiffuse`.
+When GI is active, each ray sample uses eight extra bytes for unfiltered
+history. Forward+ still reads the original 32-byte lighting record.
+The textured variant uses up to 64 imported image views.
+Other maps use the CPU lighting samples. The reflection direction follows
+[Heitz's visible GGX sampling method](https://jcgt.org/published/0007/04/01/paper.pdf).
 
 For an HDRP comparison, match the physical camera and exposure first, then
 the sun diameter, light sizes, shadow distance, geometry, masks and sample
@@ -304,7 +313,7 @@ The [Vulkan backend](../Source/Graphics.cpp) owns targets, synchronization and r
 | Order | Stage 1 work when requested | Optional additions in Stage 2 |
 | --- | --- | --- |
 | 1 | Cull, choose levels of detail and schedule shadow updates | Refresh selected reflection probes and cached shadows |
-| 2 | Supply depth on demand. Reconstruct normals or render them when needed. Produce motion only for temporal consumers. | Share depth with ray queries and reconstruct surface normals |
+| 2 | Supply depth on demand. Reconstruct normals or render them when needed. Produce motion only for temporal consumers. | Share depth with ray queries. Capture normals and roughness when tracing reflections. |
 | 3 | Build light clusters and evaluate SSAO when enabled | Substitute GTAO, evaluate contact shadows and update dynamic GI |
 | 4 | Draw the sky before geometry and shade opaque surfaces and decals with Forward+, indirect light and reflections | Include advanced materials, area lights and atmospheric sky |
 | 5 | Apply height fog. Provide completed opaque color and depth on request, then draw sorted, fogged transparencies. | Build hierarchical depth and replay screen reflections before decals and integrate volumetrics before the transparent color snapshot |
@@ -337,7 +346,50 @@ from uncapped benchmark settings.
   image and performance within measured run-to-run variation. Test the fallback on a device
   without the required capability. Measure common combinations separately.
 
-## Stage 2A–2G measurements
+## Forward+ ray lighting follow-up
+
+These are offscreen Release measurements from an RTX 3060 with driver 616.92.
+Each case used 124 warmup frames, 300 timed frames, a separate 300-frame GPU
+replay and a 60-frame capture pass. The player reported shadows, reflections
+and diffuse GI active on all 660 checked frames in each combined case. Ray
+sampling used one sample at half the internal width and height. Output was
+1920 × 1080 with validation and VSync off.
+
+| Scene and internal resolution | Average FPS | P50 ms | P95 ms | P99 ms | Median ray GPU ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Medieval Village, native FXAA | 92.4 | 10.80 | 12.84 | 13.59 | 1.73 | 1053.9 |
+| Meadow, native FXAA | 46.2 | 21.89 | 24.77 | 25.77 | 2.65 | 820.8 |
+| Meadow, temporal 1152 × 648 | 84.7 | 11.58 | 14.56 | 16.08 | 1.27 | 720.3 |
+
+Native Meadow still exceeds the 16.67 ms p95 target. Removing the ray workload
+alone is unlikely to recover the full gap. Profile vegetation overdraw, opaque
+shading and visibility at native resolution. Compare foliage in motion before
+choosing a lower render scale. The project defaults remain unchanged.
+
+On the Village façades, isolated red spikes fell from 603 to 215 per frame
+with the diffuse filter. The measured median ray pass went from 1.46 to
+1.73 ms. This local noise check counts pixels within x = 300–1179 and
+y = 250–769 where the hybrid change in red minus green relative to raster
+exceeds the mean change of the four adjacent pixels by more than 15 codes.
+Exclude the one-pixel border and average all seven poses. This measures a
+specific artifact. It does not establish a match to HDRP.
+
+The Village repeat measured 93.7 FPS and 12.77 ms p95. Both Meadow runs
+passed the live restoration check. Village did not. One Village run differed
+by up to seven codes after restoration. In the repeat, the initial raster frame
+59 differed from the identical pose at frame 1 before any rays were enabled.
+The restored frame matched frame 1. This produced a 115-code peak difference
+against the initial frame 59. Keep the original error threshold and investigate
+the raster path before accepting the scene.
+
+Forced fallback on the RTX 3060 activated zero ray effects. All 42 captures
+matched a separate all-raster control byte for byte at the corresponding
+frame numbers, including a small discrepancy between repeated poses in the
+first case. Six fresh player runs passed the one-code rounding check. Neither
+test covers hardware without ray query support. Matched HDRP images and frame
+times are still required for visual and performance acceptance.
+
+## Original Stage 2A–2G measurements
 
 The [hybrid benchmark](../tools/Standard3DBenchmark/README.md#forward-ray-lighting)
 used an RTX 3060, driver 616.92 and a Release offscreen player with validation

@@ -161,6 +161,7 @@ namespace Graphics
 		LocalFog localFog[fogVolumeCount]{};
 		float giGrid[4]{}, giVolumes[detailVolumeCount][4]{};
 		IrradianceProbe giProbes[irradianceCapacity]{};
+		float skyIrradiance[7][4]{}; // RGB linear, quadratic and x*x - y*y coefficients.
 	};
 	struct ObjectData
 	{
@@ -291,6 +292,7 @@ namespace Graphics
 		bool displayFxaa = false;
 		Handle vectors = 0, previous = 0, output = 0;
 		bool lutActive = false, focusActive = false;
+		float skyReprojection[3][4]{};
 	};
 	Handle BeginMotion(int outputWidth, int outputHeight);
 	void EndMotion(std::span<MotionStream*> streams);

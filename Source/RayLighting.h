@@ -9,9 +9,12 @@ struct RayHistory
 {
 	Graphics::Handle output[Graphics::framesInFlight]{};
 	uint64_t lastFrame = 0;
+	// Borrowed only for the current view, after its motion pass has completed.
+	Graphics::Handle vectors = 0;
+	float jitter[2]{};
 	uint32_t lastSlot = 0;
 	uint32_t width = 0, height = 0;
-	uint32_t lights[4]{};
+	uint64_t lightingSignature = 0;
 	uint32_t modes = 0;
 	float previous[16]{};
 	~RayHistory();
@@ -19,7 +22,7 @@ struct RayHistory
 
 namespace Graphics
 {
-	// Same layout in the ray query shader. The importer provides 8 x 8 RGBA maps.
+	// Small fallback for devices without nonuniform image indexing and overflow textures.
 	struct RayMap
 	{
 		float color[4], uv[4], parameters[4];
@@ -31,7 +34,8 @@ namespace Graphics
 		Handle mesh;
 		uint32_t mask;
 		float transform[3][4];
-		RayMap albedo, emission;
+		Handle textures[3];
+		RayMap albedo, emission, factors;
 	};
 
 	struct RayParameters
@@ -40,10 +44,14 @@ namespace Graphics
 		uint32_t width, height, samples, frame;
 		float distance, sunRadius;
 		uint32_t flags, history;
-		LightData lights[4]{};
-		float settings[4][4]{};
+		uint32_t lightCount, sunIndex, captureSurface, useMotion;
+		float jitterDelta[4];
+		float worldSky[4], cloudLayer[4];
+		LightData lights[maxLights]{};
+		float settings[maxLights][4]{};
 	};
 
+	bool RayTexturesSupported();
 	Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParameters& parameters, RayHistory& history);
 }
 

@@ -73,6 +73,7 @@ struct CameraOptions
 	bool physicalCamera = false;
 	float aperture = 8, shutterSeconds = 1.f / 125, iso = 100;
 	float EV100() const;
+	void ApplyPhysicalLens(PostSettings& settings, const Frustum& lens, int height, float frameSeconds) const;
 	bool autoExposure = false;
 	float adaptationRate = 3;
 	bool toneMap = false, fxaa = false;
@@ -93,6 +94,7 @@ struct CameraStats
 	bool effectiveFxaa = false;
 	int rasterWidth = 0, rasterHeight = 0;
 	bool occlusionActive = false;
+	bool rayShadowsActive = false, rayGIActive = false, rayReflectionsActive = false;
 	bool temporalActive = false, motionActive = false, lutActive = false, depthOfFieldActive = false;
 	bool dynamicActive = false;
 };

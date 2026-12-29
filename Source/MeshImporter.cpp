@@ -128,8 +128,13 @@ namespace
 	void ApplyLayers(Material& material, const Animation::Surface& surface)
 	{
 		const auto& layer = *surface.layers;
-		const bool glass = layer.transmission > 0 || surface.maps.contains("transmissionMap");
+		// A transmission map multiplies the factor, whose glTF default is zero.
+		const bool glass = layer.transmission > 0;
 		material.SetShader(glass ? Shader::glass : Shader::layeredPbr);
+		if (glass)
+		{
+			material.Set("blendCoverage", float(surface.blend));
+		}
 		material.Set("coat", layer.coat);
 		material.Set("coatRoughness", layer.coatRoughness);
 		material.Set("coatNormalScale", layer.coatNormalScale);

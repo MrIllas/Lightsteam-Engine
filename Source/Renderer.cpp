@@ -439,10 +439,26 @@ static size_t DrawInstances(const RenderScene& scene, const std::vector<size_t>&
 }
 
 static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
-	const Graphics::ViewData& view)
+	const Graphics::ViewData& view, bool captureSurface)
 {
 	Graphics::Handle target = 0;
-	PassMaterials depth(ShaderPass::Depth);
+	// A handwritten depth-only program cannot initialize a color attachment.
+	// Keep its exact coverage and reconstruct geometric normals for that view.
+	if (captureSurface)
+	{
+		for (auto index : visible)
+		{
+			auto material = scene.items[index].component->GetSharedMaterial();
+			if (!material || material->Transparent() || !material->State().depthWrite) continue;
+			auto* shader = material->GetShader();
+			if (shader && shader->HasPass(ShaderPass::Depth) && !shader->HasPass(ShaderPass::Capture))
+			{
+				captureSurface = false;
+				break;
+			}
+		}
+	}
+	PassMaterials depth(captureSurface ? ShaderPass::Capture : ShaderPass::Depth);
 	try
 	{
 		for (auto index : visible)
@@ -455,12 +471,13 @@ static Graphics::Handle OcclusionDepth(float2 size, const RenderScene& scene, co
 			if (!shader || !shader->HasPass(ShaderPass::Depth)) continue;
 			if (!target)
 			{
-				target = Graphics::BeginOcclusionDepth(int(size.x), int(size.y));
+				target = Graphics::BeginOcclusionDepth(int(size.x), int(size.y), captureSurface);
 				if (!target) return 0;
 				Graphics::SetView(view);
 			}
 			auto pass = depth.Prepare(*material, item.component->properties);
 			Graphics::DrawOptions options;
+			options.writeAlpha = captureSurface;
 			options.state.cull = material->State().cull;
 			options.mirrored = item.pose.Determinant3() < 0;
 			auto object = Renderer::DescribeObject(item);
@@ -523,6 +540,10 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 	}
 	Graphics::SceneInputs inputs;
 	const bool trace = depth && !visible.empty() && RayLighting::Requested(camera);
+	const bool captureSurface = trace && camera.environment->rayReflections;
+	camera.stats.rayShadowsActive = false;
+	camera.stats.rayGIActive = false;
+	camera.stats.rayReflectionsActive = false;
 	if (!trace) camera.rayHistory.reset();
 	Graphics::Handle prepass = 0;
 	float screenReflections = 0;
@@ -560,7 +581,7 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		if (depth && (quality.ambientOcclusion > 0 || view.detail[1] > 0) && !visible.empty())
 		{
 			Graphics::GpuTimer timer("visibility");
-			prepass = OcclusionDepth(size, scene, visible, view);
+			prepass = OcclusionDepth(size, scene, visible, view, captureSurface);
 			view.occlusion[0] = quality.ambientOcclusion;
 			view.occlusion[1] = quality.occlusionRadius;
 			view.occlusion[2] = float(quality.occlusionSamples);
@@ -570,9 +591,15 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 	if (trace)
 	{
 		Graphics::GpuTimer timer("rayQueries");
-		if (!prepass) prepass = OcclusionDepth(size, scene, visible, view);
+		if (!prepass) prepass = OcclusionDepth(size, scene, visible, view, captureSurface);
 		inputs.rays = RayLighting::Render(camera, scene, view, prepass);
 		if (!inputs.rays) camera.rayHistory.reset();
+		else
+		{
+			camera.stats.rayShadowsActive = view.rayLights[0] != 0;
+			camera.stats.rayGIActive = view.raySettings[2] > 0;
+			camera.stats.rayReflectionsActive = view.raySettings[3] > 0;
+		}
 	}
 	camera.stats.occlusionActive = inputs.occlusion != 0;
 	// Select once per visible receiver. All passes for that receiver, including
@@ -611,7 +638,8 @@ void Renderer::Draw(Camera& camera, float2 size, const RenderScene& scene, const
 		Graphics::SetView(view, clusters, environment, reflections, inputs, true);
 	};
 	const bool volume = depth && (view.worldFog[0] > 0 || view.worldFog[2] > 0 ||
-		view.localFog[0].centerDensity[3] > 0 || (view.cloudLayer[3] > 0 && view.worldSky[0] > 0));
+		view.localFog[0].centerDensity[3] > 0 || (view.cloudLayer[3] > 0 && view.worldSky[0] > 0) ||
+		(view.worldFog[3] > 0 && view.cloudLayer[1] > 0 && view.worldSky[1] > 0));
 	if (!volume && visible.empty() && (!includeEmitters || scene.emitters.empty())) return;
 	// Shown when an object has no usable material.
 	static Material missing("Missing", Shader::error);

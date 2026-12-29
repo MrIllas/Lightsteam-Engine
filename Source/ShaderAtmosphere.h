@@ -6,94 +6,40 @@ namespace InEngineShaders
 {
 	// Shared by the visible sky and the material library. Camera exposure happens
 	// only after the sky, specular reflections and diffuse light have been combined.
-	inline const std::string atmosphere = R"(
-float LS_CloudHash(float2 p)
-{
-	float3 a = frac(p.xyx * float3(.1031, .11369, .13787));
-	a += dot(a, a.yzx + 19.19);
-	return frac((a.x + a.y) * a.z);
-}
+#define LS_CLOUD_SOURCE(body) #body "\n"
+	inline const std::string atmosphere =
+#include "CloudTransmission.hlsli"
+R"(
 
-float LS_CloudNoise(float2 p)
+float2 LS_CloudInterval(float3 eye, float3 ray, float4 layer, float distance)
 {
-	float2 q = floor(p);
-	float2 t = frac(p);
-	t = t * t * (3 - 2 * t);
-	return lerp(lerp(LS_CloudHash(q), LS_CloudHash(q + float2(1, 0)), t.x),
-		lerp(LS_CloudHash(q + float2(0, 1)), LS_CloudHash(q + 1), t.x), t.y);
-}
-
-float LS_CloudMask(float3 ray, float4 sky, float blur)
-{
-	float s, c;
-	sincos(sky.w, s, c);
-	float2 p = float2(ray.x * c - ray.z * s, ray.z * c + ray.x * s);
-	p = p * 1.65 / max(.06, ray.y + .08) + sky.z * float2(1, .28);
-	float density = 0;
-	float weight = .53;
-	[unroll] for (int octave = 0; octave < 5; ++octave)
+	float limit = min(30000, distance);
+	if (abs(ray.y) < 1e-7)
 	{
-		float detail = saturate(1 - blur * (octave + .5));
-		density += weight * lerp(.5, LS_CloudNoise(p), detail);
-		p = float2(p.x * 1.66 - p.y * 1.18, p.x * 1.18 + p.y * 1.66);
-		weight *= .49;
+		if (eye.y <= layer.x || eye.y >= layer.x + layer.y) return 0;
+		return float2(0, limit);
 	}
-	float cover = smoothstep(.49, .68, density + sky.y - .5);
-	return cover * smoothstep(.01, .16, ray.y) * saturate(6 * sky.y);
+	float2 bounds = (layer.x + float2(0, layer.y) - eye.y) / ray.y;
+	return float2(max(0, min(bounds.x, bounds.y)), min(limit, max(bounds.x, bounds.y)));
 }
 
-float LS_CloudDensity(float3 p, float4 sky, float4 layer, float blur)
+// RGB is the radiance along the segment, alpha is the remaining transmittance.
+float4 LS_VolumetricClouds(float3 background, float3 eye, float3 ray, float3 sun, float3 light,
+	float4 sky, float4 layer, float blur, float2 interval)
 {
-	float h = (p.y - layer.x) / max(layer.y, 1);
-	float profile = smoothstep(0, .22, h) * (1 - smoothstep(.55, 1, h));
-	if (profile <= 0) return 0;
-	float s, c;
-	sincos(sky.w, s, c);
-	float2 uv = float2(p.x * c - p.z * s, p.z * c + p.x * s);
-	uv = uv * (1.65 / layer.x) + sky.z * float2(1, .28);
-	float cell = LS_CloudNoise(uv + h * float2(.23, .12));
-	float wisps = LS_CloudNoise(uv * 2.8 + h * float2(.1, -.62));
-	float erosion = LS_CloudNoise(uv * 7.3 + h * float2(1.1, .6));
-	float shape = lerp(.55 * cell + .28 * wisps + .17 * erosion, .5, blur * .7);
-	return saturate((shape + sky.y - .82) * 3.4) * profile * saturate(6 * sky.y);
-}
-
-float LS_CloudTransmission(float3 p, float3 sun, float4 sky, float4 layer)
-{
-	if (sun.y <= 0 || sky.y <= 0 || p.y >= layer.x + layer.y) return 1;
-	float altitude = max(.08, sun.y);
-	if (layer.y <= 0)
+	if (dot(sun, sun) < .5)
 	{
-		float3 hit = p + sun * ((layer.x - p.y) / altitude);
-		return 1 - LS_CloudMask(normalize(hit), sky, 0);
+		sun = normalize(float3(.28, .74, .41));
+		light = 1;
 	}
-	float start = max(layer.x - p.y, 0);
-	float span = layer.x + layer.y - (p.y + start);
-	float density = 0;
-	[loop] for (int i = 0; i < 3; ++i)
-	{
-		float3 sampleWS = p + sun * ((start + span * ((i + .5) / 3)) / altitude);
-		density += LS_CloudDensity(sampleWS, sky, layer, .15);
-	}
-	return exp(-density * span * .018 / altitude);
-}
-
-float3 LS_VolumetricClouds(float3 background, float3 eye, float3 ray, float3 sun, float3 light,
-	float4 sky, float4 layer, float blur, out float transmission)
-{
-	transmission = 1;
-	float vertical = abs(ray.y) > .001 ? ray.y : .001;
-	float2 bounds = (layer.x + float2(0, layer.y) - eye.y) / vertical;
-	float start = max(0, min(bounds.x, bounds.y));
-	float end = min(30000, max(bounds.x, bounds.y));
-	if (end <= start) return background;
+	float transmission = 1;
 	int steps = blur > .35 ? 4 : 12;
-	float stepSize = (end - start) / steps;
+	float stepSize = (interval.y - interval.x) / steps;
 	float3 radiance = 0;
 	float phase = .42 + .4 * saturate(sun.y) + .5 * pow(saturate(dot(ray, sun)), 16);
 	[loop] for (int i = 0; i < steps; ++i)
 	{
-		float3 p = eye + ray * (start + (i + .5) * stepSize);
+		float3 p = eye + ray * (interval.x + (i + .5) * stepSize);
 		float density = LS_CloudDensity(p, sky, layer, blur);
 		if (density <= 0) continue;
 		float shade = LS_CloudTransmission(p, sun, sky, layer);
@@ -102,7 +48,7 @@ float3 LS_VolumetricClouds(float3 background, float3 eye, float3 ray, float3 sun
 		transmission *= 1 - scatter;
 		if (transmission < .005) break;
 	}
-	return radiance + transmission * background;
+	return float4(radiance, transmission);
 }
 
 float3 LS_SkyRadiance(float3 base, float3 ray, float3 sun, float3 energy, float4 sky, float blur,
@@ -139,7 +85,13 @@ float3 LS_SkyRadiance(float3 base, float3 ray, float3 sun, float3 energy, float4
 	}
 	if (sky.y > 0 && layer.y > 0)
 	{
-		rgb = LS_VolumetricClouds(rgb, eye, ray, sun, light, sky, layer, blur, cloudTransmission);
+		float2 interval = LS_CloudInterval(eye, ray, layer, 30000);
+		if (interval.y > interval.x)
+		{
+			float4 cloud = LS_VolumetricClouds(rgb, eye, ray, sun, light, sky, layer, blur, interval);
+			cloudTransmission = cloud.a;
+			rgb = cloud.rgb + cloud.a * rgb;
+		}
 	}
 	else if (sky.y > 0 && ray.y > .01)
 	{
@@ -293,6 +245,33 @@ float3 LS_SkyRadiance(float3 base, float3 ray, float3 sun, float3 energy, float4
 			radiance += transmission * loss * air;
 			transmission *= 1 - loss;
 		}
+		// The sky shader handles uncovered pixels. Clip the same cloud march to
+		// the visible surface for opaque geometry and each transparent layer.
+		[branch] if (!skyPixel && LS_WorldSky.y > 0 && LS_CloudLayer.y > 0 && transmission > .005)
+		{
+			float2 interval = LS_CloudInterval(startWS, ray, LS_CloudLayer, distance);
+			[branch] if (interval.y > interval.x)
+			{
+				float3 background;
+				if (LS_WorldSky.x > 0)
+				{
+					float unused;
+					background = LS_SkyRadiance(0, ray, LS_WorldSun.xyz, sun, float4(LS_WorldSky.x, 0, 0, 0),
+						0, startWS, LS_CloudLayer, unused);
+				}
+				else
+				{
+					uint width, height;
+					LS_Environment.GetDimensions(width, height);
+					float2 uv = LS_PanoramaUV(ray, LS_EnvironmentSettings.xy, 0, height);
+					background = LS_Environment.SampleLevel(LS_EnvironmentSampler, uv, 0).rgb;
+				}
+				float4 cloud = LS_VolumetricClouds(background, startWS, ray, LS_WorldSun.xyz, sun,
+					LS_WorldSky, LS_CloudLayer, 0, interval);
+				radiance += transmission * cloud.rgb * LS_EnvironmentTint.rgb;
+				transmission *= cloud.a;
+			}
+		}
 		return float4(radiance, 1 - transmission);
 	}
 
@@ -301,7 +280,8 @@ float3 LS_SkyRadiance(float3 base, float3 ray, float3 sun, float3 energy, float4
 		// Opaque pixels have one depth-resolved pass. Each transparent layer
 		// samples only the air between the eye and its own fragment position.
 		[branch] if (!LS_ExtendedLighting || LS_FogBlend == 0 || LS_WorldFog.w <= 0) return 0;
-		if (LS_WorldFog.x + LS_WorldFog.z + LS_LocalFog[0].centerDensity.w + LS_CloudLayer.w <= 0) return 0;
+		if (LS_WorldFog.x + LS_WorldFog.z + LS_LocalFog[0].centerDensity.w + LS_CloudLayer.w <= 0 &&
+			(LS_CloudLayer.y <= 0 || LS_WorldSky.y <= 0)) return 0;
 		return IntegrateMedium(context.positionWS, context.pixelPosition, false);
 	}
 

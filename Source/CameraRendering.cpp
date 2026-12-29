@@ -3,6 +3,7 @@
 #include "RenderPipeline.h"
 #include "VisualPick.h"
 #include "GraphicsDepth.h"
+#include "RayLighting.h"
 #include "CameraAsset.h"
 #include "Material.h"
 #include "PassMaterials.h"
@@ -24,6 +25,25 @@
 #include <cstring>
 #include <algorithm>
 #include <set>
+
+void CameraOptions::ApplyPhysicalLens(PostSettings& settings, const Frustum& lens, int height, float frameSeconds) const
+{
+	if (!physicalCamera) return;
+	// Velocity spans one rendered frame. Scale it by how long the shutter
+	// stays open. The resolve shader still limits travel to 32 pixels.
+	if (frameSeconds > 0) settings.motionBlur *= shutterSeconds / frameSeconds;
+	else settings.motionBlur = 0;
+	if (settings.depthOfField <= 0 || lens.type == OrthographicFrustum) return;
+
+	// A 24 mm vertical sensor and metre-based world units. The resolve pass
+	// multiplies this radius by abs(depth - focus) / depth and caps it at 16 px.
+	constexpr float sensorHeight = .024f;
+	const float focalLength = sensorHeight / (2 * tanf(lens.verticalFov * .5f));
+	const float focus = (std::max)(settings.focusDistance, focalLength + .0001f);
+	const float diameter = focalLength * focalLength / (aperture * (focus - focalLength));
+	settings.focusDistance = focus;
+	settings.depthOfField *= diameter * height / (2 * sensorHeight * 16);
+}
 
 struct MotionHistory
 {
@@ -47,6 +67,8 @@ struct MotionHistory
 	float4x4 projection = float4x4::identity;
 	Graphics::CameraFinish finish;
 	Frustum lens;
+	std::string skybox;
+	float2 skyScale = float2::zero;
 	uint64_t frame = 0;
 	int width = 0, height = 0;
 	float time = 0;
@@ -61,6 +83,15 @@ struct MotionHistory
 
 namespace
 {
+	float2 SkyScale(const Camera& camera)
+	{
+		const auto& lens = camera.frustum;
+		if (lens.type != OrthographicFrustum)
+			return float2(tanf(lens.horizontalFov * .5f), tanf(lens.verticalFov * .5f));
+		const float height = camera.environment ? .57735027f : 0;
+		return float2(height * lens.orthographicWidth / lens.orthographicHeight, height);
+	}
+
 	void DrawSkyMaterial(const Camera& camera)
 	{
 		auto* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
@@ -93,12 +124,10 @@ namespace
 			asset->triangle = Graphics::CreateMesh(corners, 3, nullptr, 0);
 		}
 		const auto& f = camera.frustum;
-		const bool ortho = f.type == OrthographicFrustum;
-		const float scale = ortho ? (camera.environment ? .57735027f : 0) : tanf(f.verticalFov * .5f);
-		const float horizontal = ortho ? scale * f.orthographicWidth / f.orthographicHeight : tanf(f.horizontalFov * .5f);
-		material.Set("across", float4(f.WorldRight() * horizontal, 0));
-		material.Set("vertical", float4(f.up * scale, 0));
-		const auto shift = f.WorldRight() * (2 * horizontal * camera.jitter.x) + f.up * (2 * scale * camera.jitter.y);
+		const auto scale = SkyScale(camera);
+		material.Set("across", float4(f.WorldRight() * scale.x, 0));
+		material.Set("vertical", float4(f.up * scale.y, 0));
+		const auto shift = f.WorldRight() * (2 * scale.x * camera.jitter.x) + f.up * (2 * scale.y * camera.jitter.y);
 		material.Set("forwardRay", float4(f.front - shift, 0));
 		float angle = 0;
 		float4 color(1, 1, 1, 1);
@@ -168,6 +197,7 @@ namespace
 		bool temporal = false, dynamic = false;
 		float exposure = 0;
 		float preExposure = 1;
+		float frameSeconds = 0;
 		int samples = 1;
 		PostSettings post;
 	};
@@ -417,6 +447,31 @@ namespace
 			lens.up.Dot(old.up) > .85f && lens.pos.DistanceSq(old.pos) < limit * limit;
 	}
 
+	void ReprojectSky(const Camera& raster, MotionHistory& history, Graphics::CameraFinish& finish)
+	{
+		const auto& options = raster.options;
+		const bool sky = options.clear == Clear::Skybox && (!options.skybox.empty() || options.daylight > 0);
+		const auto scale = sky ? SkyScale(raster) : float2::zero;
+		const auto old = history.skyScale;
+		if (finish.historyValid && options.skybox == history.skybox && scale.x > 0 && scale.y > 0 && old.x > 0 && old.y > 0)
+		{
+			// Project the unjittered sky ray into the old lens. Translation has no
+			// effect at infinity, even when the scene uses an orthographic camera.
+			const auto& lens = raster.frustum;
+			const auto& last = history.lens;
+			const float3 axes[] = {last.WorldRight() / old.x, last.up / old.y, last.front};
+			for (int i = 0; i < 3; ++i)
+			{
+				auto& row = finish.skyReprojection[i];
+				row[0] = axes[i].Dot(lens.WorldRight()) * scale.x;
+				row[1] = axes[i].Dot(lens.up) * scale.y;
+				row[2] = axes[i].Dot(lens.front);
+			}
+		}
+		history.skyScale = scale;
+		history.skybox = options.skybox;
+	}
+
 	void DrawMotion(View& view, Camera& raster, float2 size, const RenderScene& scene, const std::vector<size_t>& visible,
 		Graphics::CameraFinish& finish)
 	{
@@ -436,11 +491,16 @@ namespace
 			auto& history = *owner.motion;
 			const uint64_t frame = Graphics::FrameCount() + 1;
 			const bool continuous = Continuous(history, mapping, frame);
+			if (continuous)
+			{
+				view.frameSeconds = GameTime::IsStopped() ? GameTime::RenderTime() - history.time : GameTime::GetDeltaTime();
+			}
 			finish.temporal = view.temporal;
 			finish.previousScale = history.finish.preExposure;
 			finish.historyValid = continuous && history.finish.temporal;
 			if (view.temporal)
 			{
+				ReprojectSky(raster, history, finish);
 				finish.previous = history.finish.output;
 				finish.output = history.finish.previous;
 				// A centered eight-sample Halton sequence, in source pixel units.
@@ -495,7 +555,10 @@ namespace
 				auto& last = history.objects[item.component];
 				const auto pass = motion.Prepare(*material, item.component->properties, &last.inputs);
 				options.state.cull = pass.state.cull;
-				if (continuous && last.inputs.same && !material->Transparent() &&
+				// The nearest blended layer has motion of its own. Its history
+				// contains the background too, so mark it for reactive filtering.
+				if (material->Transparent()) object.settings[3] = -1;
+				if (continuous && last.inputs.same &&
 					last.frame + 1 == frame && last.mesh == item.component->Resource() &&
 					last.shader == shader && last.revision == shader->Revision() && last.id == item.component->uuid &&
 					(skinned ? last.stream.previous != 0 : last.stream.current == geometry))
@@ -913,8 +976,10 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				if (mask && DrawInk(raster, size, visual, visible)) suppressOutline = false;
 			}
 			if (clear == Clear::Skybox) DrawSky(raster);
+			if (raster.rayHistory) raster.rayHistory->vectors = finish.vectors;
 			const auto count = visible.size();
 			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth);
+			if (raster.rayHistory) raster.rayHistory->vectors = 0;
 			view.camera->shadowHistory = std::move(raster.shadowHistory);
 			view.camera->rayHistory = std::move(raster.rayHistory);
 			view.camera->planar = std::move(raster.planar);
@@ -940,6 +1005,8 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				const auto& rect = grid.content;
 				auto post = base.post;
 				base.pipeline->PreparePost(grid, post);
+				if (independent && owner.Profile() == RenderProfile::Standard)
+					display.ApplyPhysicalLens(post, grid.draw, finish.temporal ? rect.height : grid.height, base.frameSeconds);
 				post.smoothScale = !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
 				if (suppressOutline) post.outline = 0;
@@ -976,6 +1043,9 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				after.calls - before.calls, after.triangles - before.triangles, true, view.layer ? effectiveSamples : 1, metered,
 				view.layer && view.fxaa, mapping.width, mapping.height, raster.stats.occlusionActive};
 			auto& stats = view.camera->stats;
+			stats.rayShadowsActive = raster.stats.rayShadowsActive;
+			stats.rayGIActive = raster.stats.rayGIActive;
+			stats.rayReflectionsActive = raster.stats.rayReflectionsActive;
 			stats.temporalActive = finish.temporal && finish.output;
 			stats.motionActive = finish.vectors != 0;
 			stats.lutActive = finish.lutActive;

@@ -190,12 +190,23 @@ namespace Animation
 				return {bytes, count, stride, width, size, type, a.value("normalized", false)};
 			}
 
-			// Compressed or quantized geometry would load as an empty mesh. Material extensions only change its look.
+			static bool IsLayerExtension(std::string_view name)
+			{
+				return name == "KHR_materials_clearcoat" || name == "KHR_materials_transmission" ||
+					name == "KHR_materials_volume" || name == "KHR_materials_ior" ||
+					name == "KHR_materials_sheen" || name == "KHR_materials_anisotropy";
+			}
+
+			// Optional material extensions may fall back to the core material. Required ones cannot.
 			void CheckExtensions() const
 			{
 				for (const std::string name : data.value("extensionsRequired", std::vector<std::string>{}))
 				{
-					if (name.starts_with("KHR_materials_") || name == "KHR_texture_transform" || name == "KHR_lights_punctual") continue;
+					if (IsLayerExtension(name) || name == "KHR_materials_unlit" ||
+						name == "KHR_materials_emissive_strength" || name == "KHR_texture_transform" || name == "KHR_lights_punctual")
+					{
+						continue;
+					}
 					throw std::runtime_error("Export the glTF file without " + name);
 				}
 			}
@@ -493,10 +504,10 @@ namespace Animation
 							surface.emission *= value.value("emissiveStrength", 1.f);
 							surface.emission.w = 1.f;
 						}
-						else if (name == "KHR_materials_clearcoat" || name == "KHR_materials_transmission" ||
-							name == "KHR_materials_volume" || name == "KHR_materials_ior" ||
-							name == "KHR_materials_sheen" || name == "KHR_materials_anisotropy")
+						else if (IsLayerExtension(name))
+						{
 							ReadLayer(model, surface, name, value);
+						}
 						else LOG(LOG_TYPE::ATTENTION, "Unsupported glTF material extension %s", name.c_str());
 					}
 				}

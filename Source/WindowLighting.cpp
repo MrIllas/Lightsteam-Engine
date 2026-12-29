@@ -12,6 +12,7 @@
 #include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "Renderer.h"
+#include "RayLighting.h"
 #include "SceneLighting.h"
 #include "DynamicIrradiance.h"
 #include "ResourceTexture.h"
@@ -390,7 +391,10 @@ void WindowLighting::Diagnostics(GameObject& root)
 	ImGui::Text("Sky GPU   %.3f ms", Graphics::GpuMilliseconds("sky"));
 	ImGui::Text("Fog GPU   %.3f ms", Graphics::GpuMilliseconds("fog"));
 	if (Graphics::RayQueriesSupported())
+	{
 		ImGui::Text("Ray queries GPU   %.3f ms", Graphics::GpuMilliseconds("rayQueries"));
+		ImGui::Text("Ray hit textures   %s", Graphics::RayTexturesSupported() ? "Native" : "Reduced resolution");
+	}
 	if (const auto& grid = world.dynamicIrradiance)
 	{
 		ImGui::Text("Dynamic GI CPU   %.3f ms, %d probes", grid->Milliseconds(), grid->Updated());
@@ -404,6 +408,14 @@ void WindowLighting::Diagnostics(GameObject& root)
 	for (auto* item : CameraProperties::Instance()->gameCameras)
 	{
 		const auto& view = item->camera;
+		if (view.stats.rendered && world.lighting &&
+			(world.lighting->rayShadows || world.lighting->rayReflections || world.lighting->rayGI))
+		{
+			const auto& stats = view.stats;
+			ImGui::TextWrapped("%s last render   Ray shadows %s   Reflections %s   Diffuse GI %s",
+				item->owner->name.c_str(), stats.rayShadowsActive ? "active" : "inactive",
+				stats.rayReflectionsActive ? "active" : "inactive", stats.rayGIActive ? "active" : "inactive");
+		}
 		if (view.options.overrideEnvironment) ImGui::TextWrapped("%s overrides the environment.", item->owner->name.c_str());
 		if (view.options.clear == CameraOptions::Clear::SolidColor)
 			ImGui::TextWrapped("%s clears to a solid color. Choose Skybox for a visible sky.", item->owner->name.c_str());

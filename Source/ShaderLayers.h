@@ -3,7 +3,10 @@
 
 namespace InEngineShaders
 {
-	inline const std::string layers = R"hlsl(
+#define LS_BRDF_SOURCE(body) #body "\n"
+	inline const std::string layers =
+#include "SpecularBRDF.hlsli"
+R"hlsl(
 struct PBRLayers
 {
 	float4 tangentWS;
@@ -115,16 +118,6 @@ float3 SpecularEnergyCompensation(float3 f0, float2 weights)
 	return 1 + saturate(f0) * (rcp(clamp(weights.x + weights.y, 0.05, 1)) - 1);
 }
 
-float LS_GGX(float nv, float nl, float nh, float alpha)
-{
-	float a2 = alpha * alpha;
-	float denominator = nh * nh * (a2 - 1) + 1;
-	float distribution = a2 / max(3.14159265 * denominator * denominator, 1e-12);
-	float viewMask = nl * sqrt(nv * nv * (1 - a2) + a2);
-	float lightMask = nv * sqrt(nl * nl * (1 - a2) + a2);
-	return distribution * 0.5 / max(viewMask + lightMask, 1e-6);
-}
-
 float LS_AnisotropicGGX(float3 v, float3 l, float3 h, float3 t, float3 b, float nv, float nl, float nh, float2 axes)
 {
 	float2 slope = float2(dot(t, h), dot(b, h)) / axes;
@@ -200,6 +193,7 @@ float3 LS_ShadePBR(LightingContext context, PBRSurface surface, PBRLayers layers
 	float3 diffuse = dielectric - transmitted;
 	float coat = saturate(layers.coat);
 	float coatRoughness = clamp(layers.coatRoughness, 0.045, 1);
+	SetRayRoughness(coat > 0 ? min(roughness, coatRoughness) : roughness);
 	float3 coatNormal = n;
 	if (coat > 0 && dot(layers.coatNormalWS, layers.coatNormalWS) > .001)
 		coatNormal = normalize(layers.coatNormalWS);
@@ -227,7 +221,7 @@ float3 LS_ShadePBR(LightingContext context, PBRSurface surface, PBRLayers layers
 		reflectionContext.normalWS = LS_Unit(lerp(n, bent, abs(anisotropy) * (1 - roughness)));
 	}
 
-	bool hasReflection = LS_Detail.w > 0 || LS_EnvironmentSettings.w > 0 ||
+	bool hasReflection = LS_RaySettings.w > 0 || LS_Detail.w > 0 || LS_EnvironmentSettings.w > 0 ||
 		LS_ProbeCenter[0].w > 0 || LS_ProbeCenter[1].w > 0;
 	float2 weights = float2(1, 0);
 	[branch] if (hasReflection || glass || GetLightCount(context) > 0)

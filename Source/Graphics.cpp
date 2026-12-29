@@ -109,6 +109,8 @@ namespace Graphics
 		uint32_t family;
 		bool computeQueue = false;
 		bool rayQueries = false;
+		bool rayTextures = false;
+		constexpr uint32_t rayTextureCount = 64;
 		VkPhysicalDeviceAccelerationStructurePropertiesKHR rayLimits{};
 		PFN_vkCreateAccelerationStructureKHR createAcceleration{};
 		PFN_vkDestroyAccelerationStructureKHR destroyAcceleration{};
@@ -522,12 +524,15 @@ namespace Graphics
 		VkPhysicalDeviceRayQueryFeaturesKHR query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
 		VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
 		VkPhysicalDeviceBufferDeviceAddressFeatures address{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+		VkPhysicalDeviceDescriptorIndexingFeatures indexing{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES};
 		rayQueries = false;
+		rayTextures = false;
 		if (computeQueue && supportedFeatures.shaderInt64 && !SDL_getenv("LIGHTSTEAM_DISABLE_RAY_QUERIES") &&
 			std::ranges::all_of(required, [&](const char* name) { return HasExtension(rayExtensions, name); }))
 		{
 			query.pNext = &acceleration;
 			acceleration.pNext = &address;
+			address.pNext = &indexing;
 			VkPhysicalDeviceFeatures2 caps{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &query};
 			vkGetPhysicalDeviceFeatures2(gpu, &caps);
 			if (query.rayQuery && acceleration.accelerationStructure && address.bufferDeviceAddress)
@@ -537,6 +542,16 @@ namespace Graphics
 				vkGetPhysicalDeviceProperties2(gpu, &details);
 				acceleration = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, &address, VK_TRUE};
 				address = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES, features.pNext, VK_TRUE};
+				const auto& limits = properties.limits;
+				if (indexing.shaderSampledImageArrayNonUniformIndexing &&
+					limits.maxPerStageDescriptorSampledImages >= rayTextureCount + 3 &&
+					limits.maxDescriptorSetSampledImages >= rayTextureCount + 3 && limits.maxPerStageResources >= rayTextureCount + 10)
+				{
+					indexing = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES, address.pNext};
+					indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
+					address.pNext = &indexing;
+					rayTextures = true;
+				}
 				features.pNext = &query;
 				enabled.shaderInt64 = VK_TRUE;
 				deviceExtensions.insert(deviceExtensions.end(), std::begin(required), std::end(required));
@@ -3096,7 +3111,8 @@ namespace Graphics
 		auto matches = [&](Handle candidate)
 		{
 			const auto* image = Find<Texture>(candidate);
-			return image && image->extent.width == width && image->extent.height == height &&
+			return image && (&pass != &occlusionPass || image->depthOnly == shadow) &&
+				image->extent.width == width && image->extent.height == height &&
 				image->requestedSamples == requested;
 		};
 		pass.used[slot] = true;
@@ -3125,7 +3141,7 @@ namespace Graphics
 			}
 			else if (&pass == &pickPass)
 				next = std::make_unique<Texture>(width, height, true, true);
-			else if (&pass == &shadowPass || &pass == &occlusionPass)
+			else if (&pass == &shadowPass || (&pass == &occlusionPass && shadow))
 			{
 				next = std::make_unique<Texture>();
 				next->extent = {uint32_t(width), uint32_t(height)};
@@ -3329,14 +3345,14 @@ namespace Graphics
 		EndDepthPass(shadowPass);
 	}
 
-	Handle BeginOcclusionDepth(int width, int height)
+	Handle BeginOcclusionDepth(int width, int height, bool captureSurface)
 	{
 		VkImageFormatProperties supported{};
 		const VkExtent2D extent{uint32_t(width), uint32_t(height)};
 		if (!Fits(extent, imageLimits->framebuffer) ||
 			!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
 			!Fits(extent, supported)) return 0;
-		BeginPrivate(occlusionPass, width, height, true);
+		BeginPrivate(occlusionPass, width, height, !captureSurface);
 		return activeHandle;
 	}
 
@@ -3769,8 +3785,9 @@ namespace Graphics
 		const float params[] = {float(raster.width), float(raster.height), finish.jitterX, finish.jitterY,
 			float(width), float(height), float(valid), float(finish.orthographic),
 			finish.preExposure / finish.previousScale, finish.preExposure, 0, 0};
-		std::vector<uint8_t> bytes(sizeof params);
+		std::vector<uint8_t> bytes(sizeof params + sizeof finish.skyReprojection);
 		memcpy(bytes.data(), params, sizeof params);
+		memcpy(bytes.data() + sizeof params, finish.skyReprojection, sizeof finish.skyReprojection);
 		std::vector<TextureBinding> textures;
 		for (const auto& field : shader->Program().textures)
 		{
@@ -4093,6 +4110,8 @@ namespace Graphics
 		auto* ranges = Find<Texture>(inputs.hierarchy);
 		if (!ranges) view.detail[3] = 0;
 		if (!inputs.rays) std::fill_n(view.raySettings, 4, 0.f);
+		if (activeHandle == occlusionPass.targets[slot] && activeTarget && !activeTarget->depthOnly)
+			view.raySettings[3] = -1;
 		view.sceneInputs[0] = color ? 1.f : 0.f;
 		view.sceneInputs[1] = depth ? 1.f : 0.f;
 		view.sceneInputs[2] = coverage && coverage->colorOnly ? 1.f : 0.f;
@@ -4362,6 +4381,7 @@ namespace Graphics
 		skinPipeline.reset();
 		clusterPipeline.reset();
 		meteringPipeline.reset();
+		rayDiffusePipeline.reset();
 		rayPipeline.reset();
 		rayQueries = false;
 		for (auto& buffers : clusterBuffers) buffers.clear();

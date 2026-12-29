@@ -19,6 +19,40 @@
 
 namespace
 {
+	// Match the HLSL intrinsics used by the shared cloud-shadow calculation.
+	namespace Clouds
+	{
+		using std::cos;
+		using std::exp;
+		using std::floor;
+		using std::lerp;
+		using std::max;
+		using std::sin;
+
+		float frac(float x)
+		{
+			return x - floor(x);
+		}
+
+		float saturate(float x)
+		{
+			return std::clamp(x, 0.f, 1.f);
+		}
+
+		float smoothstep(float start, float end, float x)
+		{
+			float t = saturate((x - start) / (end - start));
+			return t * t * (3 - 2 * t);
+		}
+
+		float3 normalize(float3 direction)
+		{
+			return direction.Normalized();
+		}
+
+#include "CloudTransmission.hlsli"
+	}
+
 	float3 ReadVector(const float* v)
 	{
 		return float3(v[0], v[1], v[2]);
@@ -360,6 +394,8 @@ struct DynamicIrradiance::Geometry
 	std::vector<size_t> order;
 	std::vector<Group> groups;
 	float3 solar = float3::zero;
+	float4 sky = float4(0, 0, 0, 0);
+	float4 cloudLayer = float4(0, 0, 0, 0);
 	uint32_t sunId = 0;
 
 	void Changed(const AABB& box)
@@ -526,7 +562,8 @@ struct DynamicIrradiance::Geometry
 			const bool area = light.spot[2] == 3;
 			const auto axis = ReadVector(light.direction);
 			const auto offset = ReadVector(light.position) - position;
-			const auto energy = sunId && light.spot[3] == sunId ? solar : ReadVector(light.color);
+			const bool isSun = sunId && light.spot[3] == sunId;
+			const auto energy = isSun ? solar : ReadVector(light.color);
 			float fade = 1;
 			float3 u = float3::zero, v = float3::zero;
 			if (light.position[3] > 0)
@@ -571,6 +608,11 @@ struct DynamicIrradiance::Geometry
 				}
 				float amount = n.Dot(direction) * attenuation * fade * fade;
 				if (amount <= 0 || (light.direction[3] >= 0 && Trace(Beam(position, direction), blocker, true, 0, mask))) continue;
+				if (isSun && cloudLayer.z > 0)
+				{
+					float visibility = Clouds::LS_CloudTransmission(position, direction, sky, cloudLayer);
+					amount *= std::lerp(1.f, visibility, cloudLayer.z);
+				}
 				reflected += energy * (amount * .318309886f / taps);
 			}
 		}
@@ -694,7 +736,9 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 	{
 		auto begin = std::chrono::steady_clock::now();
 		geometry->solar = ReadVector(view.worldRadiance);
-		geometry->sunId = view.worldSky[0] > 0 && view.worldSun[3] > 0 ? scene.sunId : 0;
+		geometry->sunId = view.worldSun[3] > 0 ? scene.sunId : 0;
+		geometry->sky = float4(ReadVector(view.worldSky), view.worldSky[3]);
+		geometry->cloudLayer = float4(ReadVector(view.cloudLayer), view.cloudLayer[3]);
 		geometry->Gather(scene);
 		struct Candidate
 		{

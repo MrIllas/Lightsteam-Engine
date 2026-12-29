@@ -72,20 +72,28 @@ box in the scene. The view supports four boxes.
 
 Open **Lighting** on the scene's `.lighting` asset. Start with **Half resolution**
 and one sample per pixel. Toggle one effect at a time and check **Diagnostics**
-in the same view. The ray query timer measures GPU work in the ray pass.
+in the same view. Check the last render of each game camera for active ray
+effects. The ray query timer measures GPU work in the ray pass.
 The full frame also pays for depth, surface shading and any active shadow maps.
 
 - Enable **Ray-traced shadows** for up to four shadow-casting lights. Enable **Shadows**
   on each light. Increase the sun diameter or area light dimensions to soften
   edges. Other shadowed lights continue to use the atlas.
 - **Ray-traced reflections** can see objects outside the camera image. Start
-  with a smooth metal. Rough surfaces and misses retain environment lighting.
+  with a smooth metal. A mirror works even in a room with the sky and probes
+  disabled. Increasing **Samples per pixel** also samples more directions
+  on glossy materials. Rough surfaces and misses retain environment lighting.
 - **Ray-traced diffuse bounce** samples indirect light from nearby surfaces.
-  It can run with or without the dynamic probe grid.
+  It can run with or without the dynamic probe grid. A filter combines samples
+  from nearby points on the same surface to reduce speckles. Small, bright
+  emitters can still cause noise. Increase ray samples if the frame budget permits.
 
-The ray geometry includes opaque and cutout meshes. Secondary hits use a compact
-material approximation. Verify fine leaf cutouts, custom vertex deformation and
-procedural emission in motion. Transparent objects do not enter the ray geometry.
+The ray geometry includes opaque and cutout meshes. Eligible devices sample up
+to 64 distinct imported texture views for color, coverage, emission and metallic
+roughness. Additional textures and devices without nonuniform image indexing use
+8 × 8 samples. Check **Ray hit textures** under **Diagnostics** and inspect leaf
+cutouts, custom vertex deformation and procedural emission in motion. Transparent
+objects do not enter the ray geometry.
 The three switches default to off. Devices without Vulkan ray queries keep the
 scene's raster lighting. See [RenderSettings](../API/RenderSettings.md#hardware-ray-tracing)
 for runtime controls.

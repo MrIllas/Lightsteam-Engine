@@ -105,8 +105,19 @@ float4 SelectionMask(float depth)
 	return LS_SelectionMask(depth, LS_ObjectSettings.w);
 }
 
+// Custom surfaces can supply the width of their reflection lobe during capture.
+// The ordinary coverage and ink captures retain their original alpha.
+static float LS_CapturedRoughness = 0;
+void SetRayRoughness(float roughness)
+{
+#if LS_PASS == 4
+	LS_CapturedRoughness = saturate(roughness);
+#endif
+}
+
 float4 CaptureMask(float3 normalWS, float alpha)
 {
+	if (LS_RaySettings.w < 0) return float4(normalWS * .5 + .5, LS_CapturedRoughness);
 	if (LS_Style.z > 0) return LS_InkMask(normalWS);
 	return float4(normalWS * 0.5 + 0.5, alpha);
 }
@@ -601,8 +612,17 @@ float3 LS_EnvironmentRadiance(float3 base, float3 positionWS, float3 direction, 
 	if (LS_CloudLayer.y > 0) sky.y = 0;
 	float3 rgb = LS_SkyRadiance(base, direction, LS_WorldSun.xyz, LS_WorldRadiance.rgb, sky, blur,
 		positionWS, float4(LS_CloudLayer.x, 0, 0, 0), transmission);
-	if (LS_CloudLayer.y <= 0 || direction.y <= 0 || LS_WorldSky.y <= 0) return rgb;
-	float cloud = 1 - LS_CloudTransmission(positionWS, direction, LS_WorldSky, LS_CloudLayer);
+	if (LS_CloudLayer.y <= 0 || LS_WorldSky.y <= 0) return rgb;
+	float2 interval = LS_CloudInterval(positionWS, direction, LS_CloudLayer, 30000);
+	if (interval.y <= interval.x) return rgb;
+	float stepSize = (interval.y - interval.x) / 3;
+	float density = 0;
+	[loop] for (int i = 0; i < 3; ++i)
+	{
+		float3 p = positionWS + direction * (interval.x + (i + .5) * stepSize);
+		density += LS_CloudDensity(p, LS_WorldSky, LS_CloudLayer, .15);
+	}
+	float cloud = 1 - exp(-.054 * density * stepSize);
 	cloud = lerp(cloud, LS_WorldSky.y, blur * blur);
 	float3 light = LS_WorldSun.w > 0 ? LS_WorldRadiance.rgb : 1;
 	return lerp(rgb, rgb * .18 + light * (.24 + .38 * saturate(LS_WorldSun.y)), cloud);
@@ -612,6 +632,19 @@ float3 LS_SkyDiffuse(LightingContext context)
 {
 	float intensity = LS_EnvironmentSettings.z;
 	if (intensity <= 0) return GetAmbientLight();
+	[branch] if (LS_ExtendedLighting && LS_WorldSky.x > 0)
+	{
+		// Cosine-convolved sky radiance. The sun disk is a separate direct light.
+		float3 n = context.normalWS;
+		float4 linearTerms = float4(n, 1);
+		float4 quadratic = n.xyzz * n.yzzx;
+		float3 light = LS_SkyIrradiance[6].rgb * (n.x * n.x - n.y * n.y);
+		[unroll] for (int i = 0; i < 3; ++i)
+		{
+			light[i] += dot(LS_SkyIrradiance[i], linearTerms) + dot(LS_SkyIrradiance[i + 3], quadratic);
+		}
+		return max(0, light) * intensity * LS_EnvironmentTint.rgb;
+	}
 	uint width, height, levels;
 	LS_Environment.GetDimensions(0, width, height, levels);
 	float lod = min(levels - 1.0, max(1.0, levels - 5.0));

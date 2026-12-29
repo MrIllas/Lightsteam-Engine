@@ -158,6 +158,8 @@
     <ClInclude Include="TexelSplattingShader.h" />
     <ClInclude Include="ShaderProblem.h" />
     <None Include="RayLighting.hlsl" />
+    <None Include="CloudTransmission.hlsli" />
+    <None Include="SpecularBRDF.hlsli" />
     <None Include="LightClusters.hlsl" />
     <None Include="AutoExposure.hlsl" />
     <ClInclude Include="AutoExposureSpirv.h" />

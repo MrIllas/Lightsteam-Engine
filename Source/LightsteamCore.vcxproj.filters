@@ -236,6 +236,12 @@
     <None Include="RayLighting.hlsl">
       <Filter>Source\Core\Render\Shaders</Filter>
     </None>
+    <None Include="CloudTransmission.hlsli">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </None>
+    <None Include="SpecularBRDF.hlsli">
+      <Filter>Source\Core\Render\Shaders</Filter>
+    </None>
     <None Include="LightClusters.hlsl">
       <Filter>Source\Core\Render\Shaders</Filter>
     </None>

@@ -8,7 +8,7 @@ namespace Graphics
 	Program ReflectDepth(ProgramCode code);
 
 	// Standard 3D only. The prepass never writes the main camera's depth.
-	Handle BeginOcclusionDepth(int width, int height);
+	Handle BeginOcclusionDepth(int width, int height, bool captureSurface = false);
 	void EndOcclusionDepth();
 	Handle FilterOcclusion(Handle depth, const ViewData& view);
 	SceneInputs CopyOpaque(bool color, bool depth);
