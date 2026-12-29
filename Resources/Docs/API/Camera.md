@@ -29,55 +29,46 @@ Returns the main camera or null when none is available.
 
 ## Profile
 
-`RenderProfile Profile { get; set; }`
-
-`RenderProfile EffectiveProfile { get; }`
+All game cameras, including render textures and portraits, use the active
+[graphics profile](Graphics.md#profileid). Change the profile during Play to
+apply its quality settings across the game. Choose the [material shader](../Assets/Materials.md)
+for each surface independently. The Scene view uses full-resolution rasterization
+when the project uses Polyx.
 
 `bool StandardStackFallback { get; }`
 
-`Inherit` uses the project's profile, which starts at `Standard`. Override it with
-`Standard` or `Polyx`. `EffectiveProfile` includes inheritance and the current camera stack's
-fallback. Choose a [material shader](../Assets/Materials.md) for each surface. Only the
-camera controls the grid and the texel probe. Switching modes preserves material shading
-and full color by default. Choose a ramp shader or enable color reduction separately.
+A `DontClear` overlay shares the base layer when the output rectangles and
+sampling grids agree. Polyx also requires matching crops and display effects.
+`StandardStackFallback` reports when incompatible depth sharing or a multiply
+blend forces the stack to draw at native output resolution. The pipeline stays
+active. Polyx retains motion snapping. Use `DepthOnly` when an overlay needs
+only the earlier color.
 
-Adjacent `DontClear` cameras can share a layer when their profiles, effects, output rectangles,
-raster sizes and crops agree. Incompatible depth-sharing layers and overlays that require
-destination multiplication can switch to Standard for the stack. `StandardStackFallback`
-reports this. Match their layouts or use `DepthOnly` when you need only the earlier color.
-
-An empty `DontClear` overlay with no post material or pending pick can be skipped. It
-leaves the earlier cameras' sampling, exposure and depth intact.
+An empty `DontClear` overlay with no post material or pending pick can be skipped.
+It leaves the earlier cameras' sampling, exposure and depth intact.
 
 ## Standard 3D quality
 
-New Standard scenes enable **Skybox**, `Daylight = 1`, tone mapping, FXAA and a
-shadowed directional light. The engine treats one world unit as one metre. A scene
-saved without `Daylight` retains its original lighting. Use `Daylight` from 0 to 8
-to light surfaces with the built-in HDR panorama. Choose `CameraClearFlags.Skybox`
-to see the sky. Assigning a [Skybox](Skybox.md) takes precedence.
+Rasterized and Ray-tracing use the [active profile's quality settings](../Editor/Project-Settings.md#standard-3d-quality)
+for render scale, anti-aliasing, shadows, occlusion, reflections and temporal reconstruction.
+Read these diagnostics after rendering to see which effects the camera used.
 
-Set `OverrideQuality = true` to replace the [project settings](../Editor/Project-Settings.md#standard-3d-quality)
-for this camera. Changing quality preserves the camera profile and materials.
-
-| Property | Effect |
+| Read-only property | What it reports |
 | --- | --- |
-| `RenderScale` | Internal width and height from 0.5 to 1 times output size. The screen UI keeps its original resolution. |
-| `ShadowLimit`, `ShadowRange` | Cap each light's resolution at 128, 256, 512 or 1024 and its distance in metres. Zero keeps each light's setting. |
-| `Fxaa`, `Samples` | Select FXAA or request 1, 2 or 4 samples. Read `EffectiveFxaa` and `EffectiveSamples` after rendering to check the result. |
-| `AmbientOcclusion` | Screen-space occlusion strength from 0 to 2. Zero skips the prepass when contact shadows are also off. Read `OcclusionActive` after rendering. |
-| `OcclusionRadius`, `OcclusionSamples` | Radius from 0.01 to 10 metres and 4 to 16 depth samples per shaded pixel. |
-| `GTAO` | Use horizon integration in place of spiral SSAO. Set `AmbientOcclusion` above zero. |
-| `ContactShadows` | Sun-ray length in metres, 0 to 2. Screen-space occluders use the same prepass as ambient occlusion. |
-| `SoftShadows` | PCSS blocker search radius, 0 to 12 atlas texels. Applies to filtered shadow tiles. |
-| `CacheShadows` | Reuse unchanged static tiles. Moving lights, changed casters, cutouts and arbitrary deformations can force redraws. |
-| `ScreenReflections` | Reflection weight from 0 to 1. Uses opaque color, depth and a coarse min/max depth hierarchy. |
-| `DynamicResolution` | Adapt resolution between `MinRenderScale` and `RenderScale` using delayed GPU timings and `FrameBudget` in ms. |
-| `TemporalUpscaling` | Reconstruct at output resolution with motion and history. Call `ResetMotion()` after explicit cuts. |
+| `EffectiveSamples`, `EffectiveFxaa` | Actual samples per pixel and whether FXAA ran. Polyx uses one sample. |
+| `OcclusionActive` | Whether the occlusion pass ran. |
+| `DynamicActive`, `TemporalActive` | Dynamic resolution and temporal reconstruction. |
+| `MotionActive`, `DepthOfFieldActive`, `LutActive` | Motion vectors, focus blur and color lookup. |
 
-Check `DynamicActive`, `TemporalActive`, `MotionActive`, `DepthOfFieldActive` and `LutActive`
-after a frame to see which paths were available. Cameras that share output depth can
-restrict independent scaling and image effects.
+Call `ResetMotion()` after an abrupt cut. Changing graphics profiles resets
+camera history automatically. Cameras sharing output depth can restrict
+independent scaling and image effects.
+
+New Rasterized and Ray-tracing scenes start with a sky, tone mapping and a
+shadowed directional light. Set `Daylight` from 0 to 8 to use the built-in HDR
+panorama when the camera supplies its own environment. Choose
+`CameraClearFlags.Skybox` to see the sky. Assigning a [Skybox](Skybox.md)
+takes precedence.
 
 For a diagnostic view, set `DebugView` to a `CameraDebugView` value. Generated surface
 shaders can show `Depth`, `Normals`, `LightClusters`, `ShadowTiles`, `Occlusion` or
@@ -86,7 +77,7 @@ controls its own output. Turn off grading for raw comparisons.
 
 ## Physical exposure
 
-On a Standard 3D camera, enable `PhysicalCamera` and turn off auto exposure
+In Rasterized or Ray-tracing, enable `PhysicalCamera` and turn off auto exposure
 for manual photographic control. `Aperture` is the f-number, `ShutterSeconds`
 is the exposure time and `ISO` is the sensitivity. The read-only `EV100`
 is log₂(aperture² × 100 / (shutter seconds × ISO)). Raising EV100 by one
@@ -99,7 +90,8 @@ Depth of field and motion blur have independent controls.
 
 ## Advanced grading and lenses
 
-Set `OverridePost` when a profile asset provides the camera's effects. Neutral values
+These controls apply in Rasterized and Ray-tracing. Set `OverridePost` to edit
+the camera's local effects when a post-processing asset is assigned. Neutral values
 for `Lift`, `Gamma` and `Gain` are black, white and white. For `GradingLut`, use a linear
 RGB strip of width N² and height N, with N between 2 and 128. Red varies fastest and
 blue selects the tile. Adjust `LutStrength` between 0 and 1.
@@ -115,59 +107,44 @@ Set `FocusDistance` in metres for focus blur. Strengths for
 ## White balance and height fog
 
 `Temperature` and `Tint` accept −1 to 1. Zero is neutral. Positive values shift
-towards warm and magenta respectively. In Standard 3D set `FogDensity` from 0 to 2
+towards warm and magenta respectively. In Rasterized or Ray-tracing, set `FogDensity` from 0 to 2
 at the world elevation `FogHeight` in metres. Density falls exponentially above that
 height. Set `FogFalloff` to 0 for uniform fog or up to 10 for a shallow layer.
-`FogColor` takes sRGB. Set `FogDensity` to 0 to turn fog off. A profile asset
+`FogColor` takes sRGB. Set `FogDensity` to 0 to turn fog off. A post-processing profile
 supplies camera fog until you enable **Override Post Effects**. A linked scene supplies fog ahead of either setting unless **Override Scene Lighting** is enabled.
 
-## ProfileAsset
+## PostProcessing
 
-`RenderingProfile ProfileAsset { get; set; }`
+`PostProcessingProfile PostProcessing { get; set; }`
 
-Assign a `.renderprofile` asset to share the rendering mode, grading, ink, palette and
-up to eight full-screen materials across cameras. Drag it into **Profile Asset** in
-the Inspector or assign a `RenderingProfile` reference during Play.
-
-| Render Profile | Profile Asset | Shading and effects |
-| --- | --- | --- |
-| `Inherit` | None | Uses the project profile asset if present, otherwise the project preset |
-| `Inherit` | Assigned | Uses the assigned asset and falls back to the project preset if the asset also inherits |
-| A specific preset | None | Uses this preset and the camera's own effects |
-| A specific preset | Assigned | Uses this preset for rendering and the asset for effects |
-
-Assign null to remove the local asset. `ProfileAsset` reports the local assignment. Check
-[EffectiveProfile](#profile) for the rendering mode in use.
+A `.renderprofile` asset shares grading, ink, a palette and up to eight full-screen
+materials across cameras. Assign it under **Post-Processing Profile** in the
+Inspector or set `camera.PostProcessing` during Play. This property returns
+the local assignment. Set it to null to use the active graphics profile's
+default asset. With neither asset assigned, the camera uses its local effects.
 
 ## OverridePost
 
 `bool OverridePost { get; set; }`
 
-Enable **Override Post Effects** to keep the shared shading choice and use the camera's
-own grading, ink, palette and dither settings. This skips the asset's full-screen materials.
-The camera's [PostMaterial](#camera-effects) always runs last in the material sequence,
-before grading. The override starts off.
+Enable **Override Post Effects** to use the camera's local settings and skip the
+shared asset's full-screen materials. The camera's [PostMaterial](#camera-effects)
+always runs last in the material sequence, before grading. The override starts off.
 
-When a profile asset controls these effects, script properties such as `Outline` and
-`Palette` still read and write this camera's local values. Enable the override to see them.
+Script properties such as `Outline` and `Palette` always read and write the
+camera's local values. Enable the override to see those changes when a shared
+asset supplies the current effects.
 
-## Samples
-
-`int Samples { get; set; }`
+## EffectiveSamples
 
 `int EffectiveSamples { get; }`
 
-`bool Fxaa { get; set; }`
+`bool EffectiveFxaa { get; }`
 
-Set `Samples` to 1 (off), 2 or 4 to request multisample anti-aliasing (MSAA). The default
-is 1. MSAA smooths geometry edges on Standard cameras.
-Polyx always uses one sample. Check `EffectiveSamples` after a draw or open
-**Statistics** on the camera to see the actual sample count. Unsupported devices and
-incompatible depth-sharing stacks can fall back to one sample.
-
-`Fxaa` smooths image edges after rendering. It defaults to false. Enabling it resets
-`Samples` to 1. Requesting 2 or 4 samples turns FXAA off. Leave both off for crisp pixel
-edges. Match sample requests when using `DontClear` to share depth between cameras.
+Choose anti-aliasing under [Project Settings → Graphics](../Editor/Project-Settings.md#graphics).
+Check these properties after a draw or open **Statistics** on the camera to
+see the result. Unsupported devices and incompatible depth-sharing stacks can
+fall back to one sample.
 
 ## AutoExposure
 
@@ -190,7 +167,7 @@ the final adjustment. Match their exposure settings and adaptation rates.
 Automatic exposure holds its value while paused. A new main camera, a change in projection,
 profile or resolution, switching between Play and edit mode, and large camera jumps restart
 metering. Call `ResetExposure()` during Play for a deliberate cut within the same camera.
-For a shared layer, call it on the last camera in the layer.
+For a shared layer, call it on the base camera that owns the exposure meter.
 
 ## Camera effects
 
@@ -248,8 +225,8 @@ fallback skips outlines when Polyx wall fade is active to avoid tracing the cuto
 
 `int ColorLevels { get; set; }`
 
-Both rendering modes keep full color at 0, the default. Choose 2 through 256 levels per
-channel to reduce colors after grading. For the previous Polyx color reduction set
+All three pipelines keep full color at 0, the default. Choose 2 through 256 levels per
+channel to reduce colors after grading. For 16 levels per channel, set
 `camera.ColorLevels = 16`. To add bands to lighting, choose a [Cel material](../Assets/Shaders.md).
 A nonempty palette takes precedence over Color Levels.
 
@@ -257,7 +234,7 @@ A nonempty palette takes precedence over Color Levels.
 
 `Color[] Palette { get; set; }`
 
-In either mode, choose up to 16 sRGB colors for the world. The camera maps the graded
+Choose up to 16 sRGB colors for the world. The camera maps the graded
 image and outlines to these colors before the screen HUD. Texture and screen overlays
 can add other colors through blending. Palette entries use RGB channels from 0 to 1.
 The image keeps its own alpha.
@@ -271,7 +248,6 @@ returns a copy. Assign the array back after editing it.
 var camera = Camera.Main;
 if (camera != null)
 {
-    camera.Profile = RenderProfile.Polyx;
     camera.OverridePost = true;
     camera.Outline = 1;
     camera.OutlineWidth = 2;
@@ -297,26 +273,19 @@ Choose a strength from 0 (the default) to 1. Dithering requires a palette or at 
 stays aligned to the world as you pan. With Color Levels enabled, the same control softens
 gradients between adjacent levels.
 
-## PixelFit
-
-`PixelFit PixelFit { get; set; }`
-
-`int PixelRows { get; set; }`
-
-`int PixelColumns { get; set; }`
+## PixelZoom
 
 `float PixelZoom { get; set; }`
 
-Polyx renders the world to a smaller grid unless perspective texel splatting is enabled. The defaults are 270 rows,
-480 locked columns and 1x zoom. The [Polyx starter camera](#projection) uses 180 rows.
-Set 1 to 4,320 rows, 1 to 8,192 columns and 1 to 16x zoom.
-Zoom crops the displayed area and leaves the size of one world texel unchanged.
+Polyx uses a logical pixel grid in orthographic views and in perspective views
+with texel splatting off. Set zoom from 1 to 16 to crop the displayed area
+while keeping each world texel the same size. Zoom defaults to 1.
 
-| Mode | Framing |
-| --- | --- |
-| `Adaptive` | Derives columns from the output and favors an integer scale. This is the default |
-| `Locked` | Uses the requested rows and columns. Centers the image with bars as needed |
-| `Fill` | Covers the output. Fractional scale can make adjacent pixels different widths |
+Set **Pixel rows**, **Grid fit** and **Pixel columns** for the whole graphics
+profile under [Project Settings → Graphics](../Editor/Project-Settings.md#graphics).
+Adaptive columns favor an integer scale. Locked framing centers the requested
+grid with bars when needed. Fill covers the output and may give adjacent pixels
+different widths.
 
 ## PixelSnapping
 
@@ -341,7 +310,7 @@ camera snaps object motion at each pivot's depth.
 These settings apply when [PixelSnapping](#pixelsnapping) is on in orthographic Polyx.
 Turning snapping off preserves both preferences. `SmoothPan` defaults to true and moves
 the final crop in output-pixel steps at integer scale. False advances the view by whole
-logical pixels. At 1x both modes look the same. Enlarge Game or reduce `PixelRows`
+logical pixels. At 1x both modes look the same. Enlarge Game or reduce **Pixel rows** in Graphics
 to reach 2x. The orthographic grid rounds positions along the camera's right, up and
 forward axes. During a continuous turn the camera pauses its own snapping unless you set
 `SnapDuringTurns`. Objects continue to snap. Use [MeshRenderer](MeshRenderer.md) for snap groups.
@@ -372,19 +341,13 @@ raster to 486 by 276 and keeps the same framing.
 
 Zero uses the live pose. A Polyx camera can hold a character's evaluated bones, morphs and
 attached props at 1 to 120 samples per second during Play. Each rate keeps its first pose per
-world-time interval. A Standard portrait still sees the live pose. Seeking resets the held
+world-time interval. A portrait camera with `PoseRate = 0` still sees the live pose. Seeking resets the held
 pose. The setting leaves animation event timing, root motion and physics unchanged.
 
 ```csharp
 var camera = Camera.Main;
-if (camera != null)
+if (camera != null && Graphics.Pipeline == GraphicsPipeline.Polyx)
 {
-    camera.Profile = RenderProfile.Polyx;
-    camera.OverridePost = true;
-    camera.Orthographic = true;
-    camera.OrthographicSize = 6.75f;
-    camera.PixelRows = 270;
-    camera.PixelFit = PixelFit.Adaptive;
     camera.PoseRate = 12;
 }
 ```
@@ -411,23 +374,22 @@ camera layer for [ink](#outline) on a fading wall.
 
 `bool TexelSplatting { get; set; }`
 
-`int ProbeResolution { get; set; }`
+Texel splatting is on by default for both Polyx projections. Each camera
+saves its own toggle. Rasterized and Ray-tracing return `false` and ignore writes.
+In those pipelines, `ProbeStatus` is `Disabled` and `ProbeOrigin` is zero.
+The Polyx editor Scene view also skips splatting.
 
-`float ProbeSpacing { get; set; }`
-
-Texel splatting is on by default for both Polyx projections. The camera saves the toggle.
-If an older scene saved it as off, turn on **Texel Splatting (Experimental)** in the Inspector.
-
-- **Orthographic** keeps the [pixel grid](#pixelfit) and the camera's snapping and pan settings.
+- **Orthographic** keeps the [pixel grid](#pixelzoom) and the camera's snapping and pan settings.
   The probe sees static meshes at the same depth as the camera. Switching splatting off
   leaves the grid and camera movement unchanged.
 - **Perspective** keeps the lens centered. Motion snapping uses each pivot's depth when enabled.
   Splatting uses output pixels. Switch it off for the low-resolution grid.
 
 A probe captures six views of static surfaces. Each captured texel projects into the camera
-as a small depth-tested patch. Set `ProbeResolution` to 16 through
-512 texels per face edge (default 128). `ProbeSpacing` sets the world grid between capture
-centers, 0.01 to 100 units (default 1). The probe stays put until the eye passes 55% of
+as a small depth-tested patch. Configure **Probe resolution** and **Probe spacing**
+under [Project Settings → Graphics](../Editor/Project-Settings.md#graphics).
+Resolution ranges from 16 to 512 texels per face edge (default 128). Spacing
+ranges from 0.01 to 100 world units between capture centers (default 1). The probe stays put until the eye passes 55% of
 one cell on an axis. A smaller cell reduces parallax and causes more frequent recaptures.
 
 Static, opaque meshes that write depth can use any material shader, including custom
@@ -450,7 +412,8 @@ Read after rendering to diagnose this camera. `Captured` and `Reused` indicate a
 `ProbeOrigin`. `Disabled`, `NoDepth`, `Unsupported` and `NoStaticMeshes` indicate conventional
 geometry. For a texture camera, enable the target's depth buffer. A custom shader on a
 participating mesh triggers a fresh probe capture each frame because it can animate
-vertices or visibility. Shadows, a skybox or changing textures can also prevent reuse.
+vertices or visibility. Render Textures on static meshes also prevent reuse. Lights, shadows,
+reflections and the sky do not, because the probe only stores depth.
 
 ## FieldOfView
 
@@ -531,9 +494,10 @@ Makes this camera the [main camera](#main) that Game shows. An inactive or textu
 `CameraProjection Projection { get; set; }`
 
 [Perspective or orthographic](CameraProjection.md). New camera components default to
-`Perspective`. A new scene in a Polyx project starts with an `Orthographic` main camera,
-180 rows and size 2.5. The scene saves these values, so changing the project profile
-later keeps the lens. Switching projection keeps `FieldOfView` and `OrthographicSize`.
+`Perspective`. A new scene in a Polyx project starts with an `Orthographic` main
+camera at size 2.5. A new Polyx project's initial graphics profile uses 180 rows.
+Switching profiles preserves the camera's projection and lens. Switching projection
+keeps `FieldOfView` and `OrthographicSize`.
 
 ## Orthographic
 
@@ -677,7 +641,7 @@ Order of the cameras that share a destination. Lower values render first and hie
 
 `CameraClearFlags ClearFlags { get; set; }`
 
-What the camera [clears before it draws](CameraClearFlags.md), inside its fitted rectangle. New Standard scenes select `Skybox`. A standalone camera defaults to `SolidColor`. Untouched output starts black each frame.
+What the camera [clears before it draws](CameraClearFlags.md), inside its fitted rectangle. New Rasterized and Ray-tracing scenes select `Skybox`. A standalone camera defaults to `SolidColor`. Untouched output starts black each frame.
 
 ## BackgroundColor
 

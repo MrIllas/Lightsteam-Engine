@@ -294,7 +294,9 @@ namespace
 
 	Json SimulationSettings(const GameConfig& game)
 	{
-		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers},
+		auto graphics = game.graphics;
+		graphics.SetPipeline(ProjectGraphicsPipeline());
+		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers}, {"graphics", graphics},
 			{"audio", game.audio}, {"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
 	}
 
@@ -616,6 +618,8 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 			{
 				throw std::runtime_error("Finish the pending Project Settings edit first.");
 			}
+			if (projectSettings->settings.game.graphics.pipeline != ProjectGraphicsPipeline())
+				throw std::runtime_error("Restart the engine to activate the selected rendering pipeline before building.");
 			auto scripts = project.ExportSnapshot();
 			workers->Cancel(id);
 			auto job = std::make_unique<Worker>();

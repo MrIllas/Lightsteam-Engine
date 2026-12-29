@@ -297,7 +297,7 @@ namespace
 	}
 }
 
-CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const std::string& path)
+static CompiledShader CompileCached(const std::string& source, const std::string& path, std::optional<GraphicsPipeline> target)
 {
 	// Only registered built-ins can select a file in the shared editor cache.
 	for (const auto& builtin : ShaderManager::Builtins())
@@ -307,24 +307,37 @@ CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const st
 		if (!root) break;
 		auto name = path;
 		std::ranges::replace(name, '/', '-');
+		if (target) name += std::string(".") + GraphicsPipelineName(*target);
 		const auto file = Projects::FromUtf8(root.get()) / "Shaders" / (name + ".lssbin");
-		return CompileBuiltin(source, path, file);
+		return ShaderCompiler::CompileBuiltin(source, path, file, target);
 	}
-	return Compile(source, path);
+	return ShaderCompiler::Compile(source, path, target);
 }
 
-CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const std::string& name, const std::filesystem::path& file)
+CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const std::string& path)
 {
-	if (auto cached = ReadBuiltin(file, source, name)) return std::move(*cached);
+	return CompileCached(source, path, {});
+}
 
-	auto shader = Compile(source, name);
+CompiledShader ShaderCompiler::CompileForPlayer(const std::string& source, const std::string& path, GraphicsPipeline pipeline)
+{
+	return CompileCached(source, path, pipeline);
+}
+
+CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const std::string& name, const std::filesystem::path& file,
+	std::optional<GraphicsPipeline> target)
+{
+	const std::string key = target ? std::string(GraphicsPipelineName(*target)) + "\n" + source : source;
+	if (auto cached = ReadBuiltin(file, key, name)) return std::move(*cached);
+
+	auto shader = Compile(source, name, target);
 	if (shader.name != name || !shader.includes.empty() || !shader.program.generator.empty())
 	{
 		throw std::runtime_error("Invalid built-in shader " + name);
 	}
 	try
 	{
-		auto bytes = Shader::Encode(shader, source, name);
+		auto bytes = Shader::Encode(shader, key, name);
 		const auto checksum = Checksum(bytes);
 		bytes.append(reinterpret_cast<const char*>(&checksum), sizeof(checksum));
 		if (bytes.size() <= maxBuiltinBytes) GameFiles::Replace(file, bytes);
@@ -336,7 +349,7 @@ CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const s
 	return shader;
 }
 
-CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path)
+CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path, std::optional<GraphicsPipeline> target)
 {
 	auto source = ShaderFormat::Parse(text, path);
 	std::string label = path;
@@ -345,11 +358,18 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 	shader.name = std::move(source.name);
 	if (shader.name == Shader::shadow && path != Shader::shadow)
 		throw std::runtime_error(path + ":1: error: Lightsteam/Shadow is reserved for the built-in depth pass");
+	if (ShaderManager::IsPrivatePass(shader.name) && path != shader.name)
+		throw std::runtime_error(path + ":1: error: " + shader.name + " is reserved for a private rendering pass");
 	shader.properties = std::move(source.properties);
 	shader.state = source.state;
 	shader.boundsPadding = source.boundsPadding.value_or(source.deformEntry.empty() ? 0.f : -1.f);
 	std::string code;
-	if (source.extended) code = "#define LIGHTSTEAM_EXTENDED\n";
+	if (target)
+	{
+		if (*target != GraphicsPipeline::RayTracing) code += "#define LS_DISABLE_RAYS\n";
+		if (*target != GraphicsPipeline::Polyx) code += "#define LS_DISABLE_POLYX\n";
+	}
+	if (source.extended) code += "#define LIGHTSTEAM_EXTENDED\n";
 	code += "#line " + std::to_string(source.codeLine) + " \"" + label + "\"\n" + source.code + "\n";
 	const bool surface = !source.surfaceEntry.empty();
 	if (surface || !source.generatorEntry.empty()) AppendStages(code, source, label);

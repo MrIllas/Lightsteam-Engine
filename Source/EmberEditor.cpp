@@ -1887,7 +1887,7 @@ struct EmberEditor
 		if (op == "camera_asset")
 		{
 			auto* asset = library.resInstance->Find<CameraAsset>(Identify(path).c_str());
-			Require(asset, "Select a Skybox, Render Texture or Rendering Profile.");
+			Require(asset, "Select a Skybox, Render Texture or Post-Processing Profile.");
 			if (a.contains("properties"))
 			{
 				auto data = asset->Settings();

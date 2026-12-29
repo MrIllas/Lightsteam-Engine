@@ -313,11 +313,16 @@
     <ClInclude Include="WindowProjectSettings.h" />
     <ClCompile Include="WindowSettings.cpp" />
     <ClCompile Include="WindowProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\Shared\ForwardProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\RayTracing\RayTracingProjectSettings.cpp" />
+    <ClCompile Include="Pipelines\Polyx\PolyxProjectSettings.cpp" />
     <ClInclude Include="GameArchive.h" />
     <ClCompile Include="GameArchive.cpp" />
     <ProjectReference Include="LightsteamCore.vcxproj"><Project>{43476beb-0778-4875-b280-54c63d547180}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
     <ProjectReference Include="LightsteamJolt.vcxproj"><Project>{b1f0c5c2-6a0e-4d0b-9f35-2f6d1c0a7e41}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
     <ProjectReference Include="LightsteamPlayer.vcxproj"><Project>{08a4673c-1d2c-4c7b-80f3-786103231cde}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
+    <ProjectReference Include="LightsteamPlayer.RayTracing.vcxproj"><Project>{AF24A1E3-6739-4FA0-BCCD-BA1AD00CDBFA}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
+    <ProjectReference Include="LightsteamPlayer.Polyx.vcxproj"><Project>{DEE39516-FF55-44CA-87D0-4A003216FAC5}</Project><LinkLibraryDependencies>false</LinkLibraryDependencies></ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

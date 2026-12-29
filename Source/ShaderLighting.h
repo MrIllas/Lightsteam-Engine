@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include "Pipelines/RayTracing/ShaderRays.h"
 #include "ShaderAtmosphere.h"
 #include "ShaderVisibility.h"
 #include "ShaderLayers.h"
@@ -35,7 +36,9 @@ float4 LS_SelectionMask(float depth, float primary)
 
 #ifdef LIGHTSTEAM_EXTENDED
 [[vk::binding(1, 0)]] ByteAddressBuffer LS_ClusterData;
+#ifndef LS_DISABLE_RAYS
 [[vk::binding(12, 0)]] ByteAddressBuffer LS_RayResults;
+#endif
 [[vk::binding(2, 0)]] Texture2D<float> LS_ShadowAtlas;
 [[vk::binding(3, 0)]] SamplerState LS_ShadowSampler;
 [[vk::binding(4, 0)]] Texture2D<float4> LS_Environment;
@@ -96,8 +99,7 @@ float4 LS_InstanceColor(float4 value)
 
 int GetSurfaceStyle()
 {
-	float style = LS_ObjectSettings.x > 0.5 ? LS_ObjectSettings.x - 1 : LS_Style.x;
-	return style == 5 ? 5 : 0;
+	return int(LS_Style.x);
 }
 
 float4 SelectionMask(float depth)
@@ -117,7 +119,9 @@ void SetRayRoughness(float roughness)
 
 float4 CaptureMask(float3 normalWS, float alpha)
 {
+#ifndef LS_DISABLE_RAYS
 	if (LS_RaySettings.w < 0) return float4(normalWS * .5 + .5, LS_CapturedRoughness);
+#endif
 	if (LS_Style.z > 0) return LS_InkMask(normalWS);
 	return float4(normalWS * 0.5 + 0.5, alpha);
 }
@@ -391,58 +395,23 @@ float LS_CompareShadow(int tile, float3 projected)
 	return lerp(1, total, saturate(LS_ShadowSettings[tile].z));
 }
 
-// Edge-aware reconstruction of the camera's ray samples. Invalid or disoccluded
-// pixels retain the ordinary atlas, probes and sky, including on transparent draws.
-float4 LS_RayLighting(LightingContext context, uint component, out float coverage)
-{
-	coverage = 0;
-	float4 sum = 0;
-	if (!LS_ExtendedLighting || LS_RaySettings.x <= 0) return sum;
-	uint2 grid = uint2(LS_RaySettings.xy);
-	float2 uv = GetScreenUV(context.pixelPosition);
-	float2 cell = uv * grid - .5;
-	float eye = abs(mul(LS_MATRIX_V, float4(context.positionWS, 1)).z);
-	float total = 0;
-	[unroll] for (int i = 0; i < 4; ++i)
-	{
-		int2 shift = int2(i & 1, i >> 1);
-		int2 pixel = clamp(int2(floor(cell)) + shift, 0, int2(grid) - 1);
-		uint offset = uint(pixel.y * grid.x + pixel.x) * 32;
-		uint4 data = LS_RayResults.Load4(offset);
-		if (!data.w) continue;
-		float3 normal = float3(data.y & 255, (data.y >> 8) & 255, (data.y >> 16) & 255) / 127.5 - 1;
-		float delta = abs(LinearEyeDepth(asfloat(data.x)) - eye);
-		float accept = saturate(1 - delta / max(.004, eye * .009)) * saturate(2 * dot(normal, context.normalWS));
-		float2 weights = lerp(1 - frac(cell), frac(cell), shift);
-		float weight = weights.x * weights.y * accept;
-		float4 sampleValue;
-		if (component == 0)
-			sampleValue = float4(data.z & 255, (data.z >> 8) & 255, (data.z >> 16) & 255, data.z >> 24) / 255;
-		else
-		{
-			uint2 packed = LS_RayResults.Load2(offset + 8 + component * 8);
-			sampleValue = f16tof32(uint4(packed & 65535, packed >> 16));
-			sampleValue.rgb *= 256;
-		}
-		sum += sampleValue * weight;
-		total += weight;
-	}
-	coverage = saturate(total * 4);
-	return sum / max(total, 1e-6);
-}
-
+#ifndef LS_DISABLE_RAYS
+)" + rayLighting + R"(
+#endif
 float GetShadowVisibility(LightingContext context, uint id)
 {
 #if LS_PASS == 1
 	return 1;
 #else
 	if (LS_ObjectSettings.w > 0) return 1;
+#ifndef LS_DISABLE_RAYS
 	[branch] if (LS_ExtendedLighting && LS_RaySettings.x > 0 && id && any(LS_RayLights == id))
 	{
 		float coverage;
 		float4 occluded = LS_RayLighting(context, 0, coverage);
 		if (coverage > .5) return 1 - dot(occluded, float4(LS_RayLights == id));
 	}
+#endif
 	if (LS_Shadow.x < 0.5) return 1;
 	float eyeDepth = abs(mul(LS_MATRIX_V, float4(context.positionWS, 1)).z);
 	float visibility = 1;
@@ -755,12 +724,14 @@ float3 LS_ProbeDiffuse(LightingContext context)
 float3 GetUnoccludedIndirectDiffuse(LightingContext context)
 {
 	float3 base = LS_ProbeDiffuse(context);
+#ifndef LS_DISABLE_RAYS
 	[branch] if (LS_ExtendedLighting && LS_RaySettings.z > 0)
 	{
 		float coverage;
 		float4 bounce = LS_RayLighting(context, 1, coverage);
 		base = base * (1 - coverage * bounce.a) + bounce.rgb * (coverage * LS_RaySettings.z);
 	}
+#endif
 	return base;
 }
 
@@ -868,6 +839,7 @@ float4 LS_Reflection(LightingContext context, float roughness)
 	}
 	if (!LS_ExtendedLighting) return result;
 	result = LS_ScreenReflection(context, direction, roughness, result);
+#ifndef LS_DISABLE_RAYS
 	[branch] if (LS_RaySettings.w > 0 && roughness < .7)
 	{
 		float coverage;
@@ -875,6 +847,7 @@ float4 LS_Reflection(LightingContext context, float roughness)
 		float fade = coverage * (1 - smoothstep(.18, .7, roughness));
 		result = result * (1 - fade * ray.a) + ray * fade;
 	}
+#endif
 	return result;
 }
 

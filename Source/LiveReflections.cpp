@@ -45,12 +45,9 @@ namespace
 	void Capture(Camera& camera, const RenderScene& scene, Graphics::Handle target, int size, int face)
 	{
 		camera.position = camera.frustum.pos;
-		camera.options.profile = RenderProfile::Standard;
-		camera.options.overrideQuality = true;
 		camera.options.debugView = 0;
-		camera.options.standardQuality = {};
-		camera.options.standardQuality.shadowResolution = 256;
 		camera.captureReflection = true;
+		camera.captureShadowLimit = 256;
 		camera.preExposure = Camera::captureScale;
 		std::vector<size_t> visible;
 		Renderer::Cull(camera, scene.items, visible);
@@ -80,7 +77,7 @@ namespace
 		if (state.face == 0) state.center = probe.center;
 		if (!Allocate(state.staging, state.size * 3, state.size * 2)) return;
 		Camera camera;
-		// A shared cube must never inherit an editor diagnostic or a portrait mask.
+		camera.captureReflection = true;
 		SceneLighting::Resolve(camera, scene);
 		auto& lens = camera.frustum;
 		lens.type = PerspectiveFrustum;

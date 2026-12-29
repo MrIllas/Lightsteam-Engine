@@ -1,5 +1,7 @@
 #include "Shader.h"
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
 #include "BaseShaders.h"
+#endif
 #include "GameConfig.h"
 #include "GraphicsDepth.h"
 #include "ModuleFileSystem.h"
@@ -17,6 +19,9 @@ namespace
 
 	uint64_t CacheVersion()
 	{
+#if defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		throw std::logic_error("The source shader cache requires the editor.");
+#else
 		static const auto version = []
 		{
 			// Include generated code and the deployed compiler, even when the asset is unchanged.
@@ -35,6 +40,7 @@ namespace
 			return hash;
 		}();
 		return version;
+#endif
 	}
 
 	Json ReadPackage(const std::string& bytes)
@@ -244,6 +250,9 @@ std::optional<CompiledShader> Shader::DecodeCache(const std::string& bytes, cons
 	{
 		const auto data = ReadPackage(bytes);
 		if (data.at("source") != source || data.at("path") != path || data.at("cacheVersion") != CacheVersion()) return std::nullopt;
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		if (data.at("name") == Shader::splat && path != Shader::splat) return std::nullopt;
+#endif
 		auto includes = data.at("includes").get<std::map<std::string, std::string>>();
 		for (const auto& [include, content] : includes)
 		{

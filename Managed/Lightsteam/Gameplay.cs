@@ -294,7 +294,7 @@ public partial class Resource
 	{
 		-1 => null, 0 => new Texture(id), 1 => new Mesh(id), 4 => new Shader(id), 5 => new Material(id),
 		11 => new Prefab(id), 12 => new Skybox(id), 13 => new RenderTexture(id), 19 => new AudioClip(id),
-		20 => new AudioPlaylist(id), 22 => new RenderingProfile(id), _ => new Resource(id)
+		20 => new AudioPlaylist(id), 22 => new PostProcessingProfile(id), _ => new Resource(id)
 	};
 }
 public sealed class Mesh : Resource

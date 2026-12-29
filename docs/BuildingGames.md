@@ -43,7 +43,9 @@ The editor saves the settings to `BuildSettings.json` in the project. Missing va
 
 ## Player
 
-`LightsteamPlayer.exe` is copied and renamed. It finds `Game_Data` next to itself, opens the data as read-only and loads the first scene. It copies the camera image straight to the window, and uses ImGui only for game gizmos.
+A normal engine build produces `LightsteamPlayer.Rasterized.exe`, `LightsteamPlayer.RayTracing.exe` and `LightsteamPlayer.Polyx.exe` beside the editor. Keep the three executables together with one set of runtime dependencies. Keep matching PDBs available for builds with debug symbols. Export requires no C++ compilation.
+
+The builder copies the player matching the project's rendering pipeline and renames it to the product name. The version 2 game manifest includes the default graphics profile and any additional profiles explicitly selected for this pipeline. A player rejects a manifest for another pipeline. It finds `Game_Data` next to itself, opens the data as read-only and loads the first scene. It copies the camera image straight to the window, and uses ImGui only for game gizmos.
 
 Use `--scene N` to start at scene number N. Automated export checks use the
 [separate test build](Testing.md).

@@ -17,6 +17,7 @@ namespace ShaderManager
 		bool selectable;
 	};
 	std::span<const Builtin> Builtins();
+	bool IsPrivatePass(const std::string& id);
 
 	struct Entry
 	{

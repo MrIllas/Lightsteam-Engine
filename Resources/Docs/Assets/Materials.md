@@ -1,9 +1,8 @@
 # Materials
 
 A material stores a [shader](Shaders.md) and its property values. Choose **New > Material**
-in the [Library](../Editor/Library.md). Standard 3D projects start with **Lightsteam/PBR**
-and Polyx projects start with **Lightsteam/Lit**. Assign the material to a **Mesh renderer**
-in the [Inspector](../Editor/Inspector.md). You can use either shader in either camera mode.
+in the [Library](../Editor/Library.md). New materials start with **Lightsteam/PBR**. Assign the material to a **Mesh renderer**
+in the [Inspector](../Editor/Inspector.md). You can use any surface shader with any pipeline.
 
 ## Editing
 

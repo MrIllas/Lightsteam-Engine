@@ -90,6 +90,6 @@ private:
 	bool automaticPath = false;
 	bool recycleFolder = false;
 	bool includeVault = true;
-	RenderProfile renderProfile = RenderProfile::Standard;
+	GraphicsPipeline pipeline = GraphicsPipeline::Rasterized;
 	bool renderingShowcase = false;
 };

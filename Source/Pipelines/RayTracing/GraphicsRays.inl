@@ -357,6 +357,7 @@ bool RayTexturesSupported()
 Handle TraceLighting(Handle depth, std::span<const RayInstance> items, RayParameters& params, RayHistory& history)
 {
 	RequireOwner();
+	if (ProjectGraphicsPipeline() != GraphicsPipeline::RayTracing) return 0;
 	auto* input = Find<Texture>(depth);
 	const bool diffuse = (params.flags & 1u) != 0;
 	// Forward+ reads 32 bytes per sample. Only diffuse GI needs a separate temporal tail.

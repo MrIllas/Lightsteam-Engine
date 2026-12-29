@@ -1,4 +1,5 @@
 #include "SceneLighting.h"
+#include "PlayerAPI.h"
 #include "LSUUID.h"
 #include "GameConfig.h"
 #include "Camera.h"
@@ -11,6 +12,9 @@
 
 namespace
 {
+	// Optical depth of clear air for red, green and blue, as in LS_SkyRadiance.
+	const float3 molecular(.052f, .121f, .296f);
+
 	// Project the diffuse sky onto the first three spherical harmonic bands.
 	// For uniform sphere samples the cosine convolution kernel divided by pi
 	// is (1 + 2*t + 5/8*(3*t*t - 1)) / sampleCount, t = dot(normal, direction).
@@ -37,17 +41,10 @@ namespace
 		}
 	}
 
-	void IntegrateSky(Graphics::ViewData& view, const Camera& camera, float4 sky)
+	// Direct sunlight retains its moving cloud shadow outside this integral.
+	void IntegrateSky(Graphics::ViewData& view, const Camera& camera, const float4& parameters)
 	{
-		// Match LS_SkyRadiance at diffuse roughness. Integrate the cloud cover
-		// as a mean layer while direct sunlight retains its moving shadow.
-		const bool linked = view.worldSun[3] > 0;
-		const auto sun = linked ? camera.sunDirection : float3(.28f, .74f, .41f).Normalized();
-		const auto light = linked ? camera.sunColor : float3::one;
-		const float3 molecular(.052f, .121f, .296f);
-		const float aerosol = .022f * sky.x;
-		const float day = (std::max)(sun.y, 0.f);
-		constexpr float g = .78f * .16f;
+		const DiffuseSky sky(camera, parameters);
 		constexpr int bands = 16;
 		constexpr int slices = 8;
 		for (auto& coefficient : view.skyIrradiance)
@@ -58,35 +55,11 @@ namespace
 		{
 			const float y = (2 * band + 1.f) / bands - 1;
 			const float radius = sqrtf(1 - y * y);
-			const float mass = 1 / sqrtf(.003f + (y > 0 ? y * y : 0));
-			float edge = std::clamp((y + .13f) / .15f, 0.f, 1.f);
-			edge = edge * edge * (3 - 2 * edge);
-			float3 interaction;
-			float3 multiple;
-			for (int i = 0; i < 3; ++i)
-			{
-				const float extinction = molecular[i] + aerosol;
-				const float albedo = (molecular[i] + .88f * aerosol) / extinction;
-				const float retained = .5f * albedo * (1 - expf(-2 * extinction));
-				interaction[i] = (1 - expf(-extinction * mass)) / extinction;
-				multiple[i] = extinction * albedo * retained / (1 - retained);
-			}
 			for (int slice = 0; slice < slices; ++slice)
 			{
 				const float angle = slice * (2 * math::pi / slices);
 				const float3 ray(radius * cosf(angle), y, radius * sinf(angle));
-				const float cosine = ray.Dot(sun);
-				const float phase = (1 - g * g) * powf(1 + g * g - 2 * g * cosine, -1.5f);
-				float3 rgb(.001f, .002f, .005f);
-				for (int i = 0; i < 3; ++i)
-				{
-					const float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
-					const float air = interaction[i] * (scatter + multiple[i]);
-					rgb[i] += light[i] * std::lerp(.08f * day + .04f, air, edge);
-					if (y > 0)
-						rgb[i] = std::lerp(rgb[i], rgb[i] * .18f + light[i] * (.24f + .38f * day), sky.y);
-				}
-				AccumulateSky(view, ray, rgb * (1.f / (bands * slices)));
+				AccumulateSky(view, ray, sky.Radiance(ray) * (1.f / (bands * slices)));
 			}
 		}
 	}
@@ -131,19 +104,56 @@ namespace
 	}
 }
 
+DiffuseSky::DiffuseSky(const Camera& camera, const float4& parameters) :
+	sun(camera.sunDirection), light(camera.sunColor), aerosol(.022f * parameters.x), cover(parameters.y)
+{
+	if (sun.LengthSq() < .5f)
+	{
+		sun = float3(.28f, .74f, .41f).Normalized();
+		light = float3::one;
+	}
+	day = (std::max)(sun.y, 0.f);
+	for (int i = 0; i < 3; ++i)
+	{
+		const float extinction = molecular[i] + aerosol;
+		const float albedo = (molecular[i] + .88f * aerosol) / extinction;
+		const float retained = .5f * albedo * (1 - expf(-2 * extinction));
+		multiple[i] = extinction * albedo * retained / (1 - retained);
+	}
+}
+
+float3 DiffuseSky::Radiance(const float3& ray) const
+{
+	constexpr float g = .78f * .16f;
+	const float height = (std::max)(ray.y, 0.f);
+	const float mass = 1 / sqrtf(.003f + height * height);
+	float horizon = std::clamp((ray.y + .13f) / .15f, 0.f, 1.f);
+	horizon = horizon * horizon * (3 - 2 * horizon);
+	const float cosine = ray.Dot(sun);
+	const float phase = (1 - g * g) * powf(1 + g * g - 2 * g * cosine, -1.5f);
+	float3 rgb(.001f, .002f, .005f);
+	for (int i = 0; i < 3; ++i)
+	{
+		const float extinction = molecular[i] + aerosol;
+		const float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
+		const float air = (1 - expf(-extinction * mass)) / extinction * (scatter + multiple[i]);
+		rgb[i] += light[i] * std::lerp(.08f * day + .04f, air, horizon);
+		if (ray.y > 0) rgb[i] = std::lerp(rgb[i], rgb[i] * .18f + light[i] * (.24f + .38f * day), cover);
+	}
+	return rgb;
+}
+
 SceneLighting::Json SceneLighting::Validate(const Json& values)
 {
-	Json result = {{"rayShadows", false}, {"rayReflections", false}, {"rayGI", false},
-		{"rayHalfResolution", true}, {"raySamples", 1}, {"rayDistance", 80.f}, {"raySunAngle", .53f},
-		{"version", 1}, {"skybox", ""}, {"sun", ""}, {"followSun", true},
+	Json result = {{"version", 1}, {"skybox", ""}, {"sun", ""}, {"followSun", true},
 		{"daylight", 1.f}, {"rotation", 0.f}, {"exposure", 1.f}, {"tint", {1.f, 1.f, 1.f}},
 		{"ambient", {.35f, .37f, .42f}}, {"irradianceIntensity", .65f}, {"specularIntensity", 1.f},
 		{"atmosphere", false}, {"clouds", false}, {"turbidity", 2.f}, {"cloudCoverage", .5f}, {"cloudSpeed", .02f},
 		{"volumetricClouds", false}, {"cloudHeight", 350.f}, {"cloudDepth", 90.f},
 		{"cloudShadows", 0.f}, {"aerialPerspective", 0.f},
 		{"volumetricFog", false}, {"lightShafts", false}, {"volumeDensity", .015f}, {"volumeDistance", 80.f},
-		{"shaftStrength", 1.f}, {"volumeSteps", 16}, {"localFog", Json::array()},
-		{"dynamicGI", false}, {"giCenter", {0.f, 2.f, 0.f}}, {"giSpacing", 3.f}, {"giBudget", 5}, {"giStrength", 1.f},
+		{"shaftStrength", 1.f}, {"localFog", Json::array()},
+		{"dynamicGI", false}, {"giCenter", {0.f, 2.f, 0.f}}, {"giSpacing", 3.f}, {"giStrength", 1.f},
 		{"giAdaptive", false}, {"giVolumes", Json::array()},
 		{"fogDensity", 0.f}, {"fogHeight", 0.f}, {"fogFalloff", .1f}, {"fogColor", {.7f, .78f, .87f}}};
 	if (!values.is_object()) throw std::runtime_error("Expected a Lighting asset.");
@@ -153,9 +163,6 @@ SceneLighting::Json SceneLighting::Validate(const Json& values)
 		const auto& expected = result.at(key);
 		bool valid = false;
 		if (key == "version") valid = value.is_number_integer() && value == 1;
-		else if (key == "raySamples") valid = value.is_number_integer() && value >= 1 && value <= 8;
-		else if (key == "volumeSteps") valid = value.is_number_integer() && value >= 4 && value <= 64;
-		else if (key == "giBudget") valid = value.is_number_integer() && value >= 1 && value <= Graphics::irradianceCapacity;
 		else if (key == "localFog" || key == "giVolumes") valid = ValidVolumes(value, key == "localFog");
 		else if (expected.is_boolean()) valid = value.is_boolean();
 		else if (expected.is_string())
@@ -175,8 +182,6 @@ SceneLighting::Json SceneLighting::Validate(const Json& values)
 		{
 			const float v = value.get<float>();
 			if (key == "fogHeight" || key == "rotation") valid = std::abs(v) <= 1e6f;
-			else if (key == "rayDistance") valid = v >= .1f && v <= 10000;
-			else if (key == "raySunAngle") valid = v >= 0 && v <= 30;
 			else if (key == "turbidity") valid = v >= 1 && v <= 10;
 			else if (key == "cloudSpeed") valid = std::abs(v) <= 1;
 			else if (key == "cloudCoverage" || key == "cloudShadows" || key == "aerialPerspective") valid = v >= 0 && v <= 1;
@@ -246,13 +251,6 @@ SceneLighting::SceneLighting(const Json& data)
 	exposure = data.at("exposure");
 	irradianceIntensity = data.at("irradianceIntensity");
 	specularIntensity = data.at("specularIntensity");
-	rayShadows = data.at("rayShadows");
-	rayReflections = data.at("rayReflections");
-	rayGI = data.at("rayGI");
-	rayHalfResolution = data.at("rayHalfResolution");
-	raySamples = data.at("raySamples");
-	rayDistance = data.at("rayDistance");
-	raySunAngle = data.at("raySunAngle");
 	atmosphere = data.at("atmosphere");
 	clouds = data.at("clouds");
 	turbidity = data.at("turbidity");
@@ -268,7 +266,6 @@ SceneLighting::SceneLighting(const Json& data)
 	volumeDensity = data.at("volumeDensity");
 	volumeDistance = data.at("volumeDistance");
 	shaftStrength = data.at("shaftStrength");
-	volumeSteps = data.at("volumeSteps");
 	for (const auto& region : data.at("localFog"))
 	{
 		if (region.at("density") > 0)
@@ -281,7 +278,6 @@ SceneLighting::SceneLighting(const Json& data)
 		giVolumes.push_back({Color(region.at("center")), region.at("spacing").get<float>()});
 	giCenter = Color(data.at("giCenter"));
 	giSpacing = data.at("giSpacing");
-	giBudget = data.at("giBudget");
 	giStrength = data.at("giStrength");
 	fog.fogDensity = data.at("fogDensity");
 	fog.fogHeight = data.at("fogHeight");
@@ -337,7 +333,7 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 	camera.options.post.fogFalloff = lighting.fog.fogFalloff;
 	camera.sunDirection = scene.sunDirection;
 	camera.sunColor = scene.sunColor;
-	if (lighting.atmosphere && lighting.skybox.empty() && camera.Profile() == RenderProfile::Standard)
+	if (lighting.atmosphere && lighting.skybox.empty() && camera.Pipeline() != GraphicsPipeline::Polyx)
 	{
 		// Treat the authored sun as above-atmosphere irradiance. Surface lighting,
 		// fog, the sky and baked captures all receive the attenuated spectrum.
@@ -345,7 +341,6 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 		const float day = std::clamp((elevation + .14f) / .2f, 0.f, 1.f);
 		const float height = (std::max)(0.f, elevation);
 		const float mass = .5f / sqrtf(.004f + height * height);
-		const float3 molecular(.052f, .121f, .296f);
 		for (int i = 0; i < 3; ++i)
 		{
 			const float extinction = molecular[i] + .022f * lighting.turbidity;
@@ -415,5 +410,5 @@ void SceneLighting::ApplyWorld(Graphics::ViewData& view, const Camera& camera) c
 	view.worldFog[0] = volumetricFog ? volumeDensity : 0;
 	view.worldFog[1] = volumeDistance;
 	view.worldFog[2] = lightShafts ? shaftStrength : 0;
-	view.worldFog[3] = float(volumeSteps);
+	view.worldFog[3] = float(PlayerAPI::GetSettings().graphics.Active().volumeSteps);
 }

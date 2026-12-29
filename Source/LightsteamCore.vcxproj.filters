@@ -212,29 +212,65 @@
     <ClCompile Include="DynamicIrradiance.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
-    <ClCompile Include="RayLighting.cpp">
-      <Filter>Source\Core\Render</Filter>
+    <ClCompile Include="Pipelines\RayTracing\RayLighting.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
     </ClCompile>
     <ClCompile Include="LiveReflections.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
+    <ClCompile Include="ForwardPass.cpp">
+      <Filter>Source\Core\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxSettings.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\Polyx\ShaderReveal.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\Polyx\GraphicsProbe.inl">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\Rasterized\RasterizedPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\Rasterized</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\Rasterized\RasterizedPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\Rasterized</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\ShaderRays.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClInclude Include="Pipelines\RayTracing\RayTracingPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\RayTracing\RayTracingPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
+    </ClCompile>
+    <ClInclude Include="Pipelines\RayTracing\RayQuality.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
+    </ClInclude>
+    <ClCompile Include="Pipelines\RayTracing\RayQuality.cpp">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
+    </ClCompile>
     <ClCompile Include="RenderPipeline.cpp">
       <Filter>Source\Core\Render</Filter>
     </ClCompile>
-    <ClCompile Include="StandardPipeline.cpp">
-      <Filter>Source\Core\Render</Filter>
+    <ClCompile Include="Pipelines\Shared\Forward3D.cpp">
+      <Filter>Source\Core\Render\Pipelines\Shared</Filter>
     </ClCompile>
-    <ClCompile Include="PolyxPipeline.cpp">
-      <Filter>Source\Core\Render</Filter>
+    <ClCompile Include="Pipelines\Polyx\PolyxPipeline.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
     </ClCompile>
-    <ClCompile Include="PolyxGrid.cpp">
-      <Filter>Source\Core\Render</Filter>
+    <ClCompile Include="Pipelines\Polyx\PolyxGrid.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
     </ClCompile>
-    <ClCompile Include="TexelSplatting.cpp">
-      <Filter>Source\Core\Render</Filter>
+    <ClCompile Include="Pipelines\Polyx\TexelSplatting.cpp">
+      <Filter>Source\Core\Render\Pipelines\Polyx</Filter>
     </ClCompile>
-    <None Include="RayLighting.hlsl">
-      <Filter>Source\Core\Render\Shaders</Filter>
+    <None Include="Pipelines\RayTracing\RayLighting.hlsl">
+      <Filter>Source\Core\Render\Pipelines\RayTracing</Filter>
     </None>
     <None Include="CloudTransmission.hlsli">
       <Filter>Source\Core\Render\Shaders</Filter>
@@ -553,8 +589,8 @@
     <ClInclude Include="DynamicIrradiance.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
-    <ClInclude Include="RayLighting.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
+    <ClInclude Include="Pipelines\RayTracing\RayLighting.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
     </ClInclude>
     <ClInclude Include="LiveReflections.h">
       <Filter>Header\Core\Render\Graphics</Filter>
@@ -568,23 +604,26 @@
     <ClInclude Include="ShaderLayers.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
+    <ClInclude Include="ForwardPass.h">
+      <Filter>Source\Core\Render</Filter>
+    </ClInclude>
     <ClInclude Include="RenderPipeline.h">
       <Filter>Source\Core\Render</Filter>
     </ClInclude>
-    <ClInclude Include="StandardPipeline.h">
-      <Filter>Source\Core\Render</Filter>
+    <ClInclude Include="Pipelines\Shared\Forward3D.h">
+      <Filter>Header\Core\Render\Pipelines\Shared</Filter>
     </ClInclude>
-    <ClInclude Include="PolyxPipeline.h">
-      <Filter>Source\Core\Render</Filter>
+    <ClInclude Include="Pipelines\Polyx\PolyxPipeline.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
-    <ClInclude Include="PolyxGrid.h">
-      <Filter>Source\Core\Render</Filter>
+    <ClInclude Include="Pipelines\Polyx\PolyxGrid.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
-    <ClInclude Include="PolyxSettings.h">
-      <Filter>Source\Core\Render</Filter>
+    <ClInclude Include="Pipelines\Polyx\PolyxSettings.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
-    <ClInclude Include="TexelSplatting.h">
-      <Filter>Header\Core\Render\Graphics</Filter>
+    <ClInclude Include="Pipelines\Polyx\TexelSplatting.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
     <ClInclude Include="ShaderLighting.h">
       <Filter>Header\Core\Render\Shaders</Filter>
@@ -595,17 +634,17 @@
     <ClInclude Include="ShaderSurfaces.h">
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="RayLightingSpirv.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
+    <ClInclude Include="Pipelines\RayTracing\RayLightingSpirv.h">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
     </ClInclude>
-    <ClInclude Include="GraphicsRays.inl">
-      <Filter>Header\Core\Render\Shaders</Filter>
+    <ClInclude Include="Pipelines\RayTracing\GraphicsRays.inl">
+      <Filter>Header\Core\Render\Pipelines\RayTracing</Filter>
     </ClInclude>
     <ClInclude Include="LightClustersSpirv.h">
       <Filter>Header\Core\Render\Shaders</Filter>
     </ClInclude>
-    <ClInclude Include="TexelSplattingShader.h">
-      <Filter>Header\Core\Render\Shaders</Filter>
+    <ClInclude Include="Pipelines\Polyx\TexelSplattingShader.h">
+      <Filter>Header\Core\Render\Pipelines\Polyx</Filter>
     </ClInclude>
     <ClInclude Include="RenderTrace.h">
       <Filter>Header\Core\Render\Graphics</Filter>
@@ -1196,6 +1235,36 @@
     </None>
   </ItemGroup>
   <ItemGroup>
+    <Filter Include="Source\Core\Render\Pipelines">
+      <UniqueIdentifier>{4f3a1c75-5d56-4b17-b3e2-0ce5d16ad647}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Shared">
+      <UniqueIdentifier>{9faa1491-3358-4bf4-aed7-649f2090a3bf}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Polyx">
+      <UniqueIdentifier>{22f8d8b3-c5bd-4ea1-84b2-0154fabfd271}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\Rasterized">
+      <UniqueIdentifier>{41f105e0-21a2-4ee8-9db2-af66e2d7e12b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source\Core\Render\Pipelines\RayTracing">
+      <UniqueIdentifier>{2f2fe89a-17f4-43f6-9de9-21ee86cd3e4e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines">
+      <UniqueIdentifier>{edd13561-176e-4c7f-832f-ad52ac59dce3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Shared">
+      <UniqueIdentifier>{fdb9299d-d97e-4963-9bec-98311e1d2379}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Polyx">
+      <UniqueIdentifier>{8d25b69d-ae50-4a42-add4-474f23ba0c72}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\Rasterized">
+      <UniqueIdentifier>{71d5699b-0811-4063-86b0-b12af9bba044}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header\Core\Render\Pipelines\RayTracing">
+      <UniqueIdentifier>{f91b1628-83c1-43ff-ab25-b1ea8537dfbb}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Header\Core\Modules\NativeWindow">
       <UniqueIdentifier>{2651c52c-0406-46f7-9e43-d7dfa0956eb8}</UniqueIdentifier>
     </Filter>

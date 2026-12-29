@@ -433,7 +433,8 @@ namespace Scripts
 			{
 				auto* lighting = CameraAsset::Find(Root()->lighting, RESOURCE_TYPE::LIGHTING);
 				if (op == "sceneLighting" && key == "linked") return lighting != nullptr;
-				if (op == "sceneLighting" && key == "rayQueriesSupported") return Graphics::RayQueriesSupported();
+				if (op == "sceneLighting" && key == "rayQueriesSupported")
+					return ProjectGraphicsPipeline() == GraphicsPipeline::RayTracing && Graphics::RayQueriesSupported();
 				if (lighting) return lighting->RuntimeSetting(op == "ambient" ? "ambient" : key, value);
 				if (op != "ambient") throw std::runtime_error("Link a Lighting asset to this scene first.");
 				auto& ambient = Root()->ambient;

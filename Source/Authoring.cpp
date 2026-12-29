@@ -584,9 +584,17 @@ namespace Authoring
 				auto& paths = settings.game.scenes;
 				std::erase_if(paths, [&](auto& p) { return std::find(settings.disabledScenes.begin(), settings.disabledScenes.end(), p) != settings.disabledScenes.end(); });
 				if (auto valid = Validate(Scripts::Snapshot(scene.Authored())); !valid.ok) return valid;
-				PlayerAPI::Configure(settings.game);
 				if (ProjectHistory::current) ProjectHistory::current->PlayBoundary(scene);
-				scene.Play(paths, dll);
+				PlayerAPI::BeginPlay(settings.game);
+				try
+				{
+					scene.Play(paths, dll);
+				}
+				catch (...)
+				{
+					PlayerAPI::EndPlay();
+					throw;
+				}
 				scene.inspection = std::make_unique<InspectorPlay>(scene, *this);
 				break;
 			}

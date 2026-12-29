@@ -1,12 +1,25 @@
 # Rendering verification
 
-Use **Project Manager → New Project → Include editable rendering showcase** to create an independent copy. Choose the project rendering profile in the same dialog. The default is Standard 3D. The sample contains a studio scene, a live Polyx portrait, a rig, material examples, two alternative perspective cameras and editable files under `Assets/Rendering`. The water material is available for a subdivided XZ surface.
+Use **Project Manager → New Project → Include editable rendering showcase** to create an independent copy. Choose the project pipeline in the same dialog. The default is Rasterized. The sample contains a studio scene, a live portrait, a rig, material examples and editable files under `Assets/Rendering`. The water material is available for a subdivided XZ surface.
 
 Choose **Polyx** at creation to start with an orthographic main camera, 180 rows and Smooth Pan. Check for at least 2x scale in the camera Inspector before comparing smooth and stepped movement. The [Game guide](../Resources/Docs/Editor/Game.md#polyx) explains how to adjust the grid.
 
-For a 12 Hz world with a continuously animated portrait, change the main camera to orthographic Polyx with 270 rows and a pose rate of 12. Set the portrait to Standard with a pose rate of 0. Playback speed, physics and animation events use the simulation clock. The benchmark sets these options for the comparison without saving them back to the project.
+For a 12 Hz world with a continuously animated portrait, choose Polyx, set 270 rows in Project Settings > Graphics, and use an orthographic main camera with a pose rate of 12. Leave the portrait at a pose rate of 0. Playback speed, physics and animation events use the simulation clock. The benchmark sets these options for the comparison without saving them back to the project.
 
 See the [shader manual](../Resources/Docs/Assets/Shaders.md), [camera API](../Resources/Docs/API/Camera.md), [renderer internals](Vulkan.md) and [test setup](Testing.md). The [roadmap](RenderingAndShadingPlan.md) includes future work. This page distinguishes the tested implementation from those proposals.
+
+## Pipeline isolation
+
+Export the same showcase as loose files and as a packed game for each pipeline. Check the program list in `Game_Data/GameConfig.json` and the running player. Each game should contain one executable and only the startup and selected quality profiles for that pipeline.
+
+| Check | Rasterized | Ray-tracing | Polyx |
+| --- | --- | --- | --- |
+| `Shaders/TexelSplat.lssbin` | Absent | Absent | Present |
+| `LS_RayResults` in the PBR fragment program | Absent | Present | Absent |
+| Camera `TexelSplatting` and mesh `PolyxStatic` | False, writes ignored | False, writes ignored | Both default to true |
+| Orthographic and perspective views | No texel probe | No texel probe | Game can capture a probe. Scene stays Rasterized |
+
+Use an opaque static mesh for the probe check. Test a custom surface shader as well as a built-in material. Reopen each project after changing its pipeline and confirm that the original camera and mesh preferences return when switching back to Polyx.
 
 ## Standard 3D
 
@@ -166,7 +179,7 @@ Build the [local test runner](Testing.md) in Release x64. Launch `LightsteamTest
 | `--polyx-pan-test` | Compare the Game panel's pixels during Play using a new Polyx project's default camera. Check smooth pan, stepped pan and fractional C# and Jolt motion against visible mesh edges. |
 | `--rendering-showcase-export-test` | Import and reimport assets and run both loose and packed players. |
 | `--api-test` | Exercise managed settings, renderer properties, camera feeds, picking, runtime overrides and game export. |
-| `--rendering-showcase-benchmark` | Run an uncapped packed player with a fixed orthographic view and a live Standard portrait. |
+| `--rendering-showcase-benchmark` | Run an uncapped packed player with a fixed orthographic view and a live portrait in the same pipeline. |
 | `--animation-render-benchmark` | Measure 720p character workloads separately from the studio. Check serial and parallel preparation after timing. |
 
 Set `VK_LAYER_PATH` to the Khronos layer folder if needed. Enable `LIGHTSTEAM_VK_VALIDATION=1` and `VK_VALIDATION_VALIDATE_SYNC=1` for correctness checks. Remove both variables and `LIGHTSTEAM_RENDER_TRACE` for performance checks. The benchmark uses its own frame and presentation settings. Game defaults remain unchanged.
@@ -189,7 +202,7 @@ These are the engine's built-in checks. They use isolated projects and include d
 
 | Area | Implemented and exercised | Limits |
 | --- | --- | --- |
-| Camera composition | Versioned profile assets, per-view presets, viewport and crop mapping, ordered feed updates, compatible shared layers, up to eight shared full-screen effects and a camera material, UI after world composition | The custom effects run before grading. Other insertion points and a general pass graph debugger remain open. |
+| Camera composition | Versioned post-processing assets, project profiles, viewport and crop mapping, ordered feed updates, compatible shared layers, up to eight shared full-screen effects and a camera material, UI after world composition | The custom effects run before grading. Other insertion points and a general pass graph debugger remain open. |
 | Materials | PBR imports, UV sets, tangent frame, vertex colors, skinning, generated materials, renderer overrides, HLSL surface helpers, automatic companion passes, reload and export | A motion pass alone does not provide motion history. Handwritten shaders need matching custom coverage where a solid fallback would be wrong. Clear coat, anisotropy, subsurface scattering and parallax materials remain open. |
 | Lighting | Forward+ local light lists for surfaces, overflow and device fallback, direct lighting, directional cascades, point and spot shadows, panorama lighting and scene-linked lighting, receiver-local reflections and native CPU baking | Legacy light arrays retain their 32-light limit. The renderer uses at most two local probes per receiver. Captures are static. The baker evaluates standard material inputs, sky visibility, emission and one diffuse bounce. |
 | Camera effects | HDR intermediate, tone mapping, exposure compensation and histogram adaptation, bloom, grading, optional per-channel color levels or palette in either mode, vignette, depth edges, FXAA, MSAA and a custom full-screen material | Standard adds SSAO, white balance and height fog. Temporal reconstruction, motion blur, SSR, depth of field, LUT grading and volumetrics remain open. The display is SDR. |
@@ -207,7 +220,7 @@ These offscreen measurements exclude desktop presentation. They establish a refe
 
 ## Measured results on the RTX 3060
 
-Release x64, Windows, NVIDIA GeForce RTX 3060, Vulkan 1.4.351, driver identifier 2585198592. The renderer requests Vulkan 1.3. These figures are the median of three independent results for each statistic unless noted. They use the packed player, 1920 × 1080 offscreen, 17 visible meshes in the primary camera, and a live Standard portrait. Both main cameras use an orthographic size of 2.5. Polyx uses 270 logical rows and a 12 Hz pose rate.
+Release x64, Windows, NVIDIA GeForce RTX 3060, Vulkan 1.4.351, driver identifier 2585198592. The renderer requests Vulkan 1.3. These figures are the median of three independent results for each statistic unless noted. They use the packed player, 1920 × 1080 offscreen, 17 visible meshes in the primary camera, and a live portrait in the same pipeline. Both main cameras use an orthographic size of 2.5. Polyx uses 270 logical rows and a 12 Hz pose rate.
 
 | Profile | FPS | Frame p50 ms | p95 | p99 | GPU graphics p50 ms | p95 | p99 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

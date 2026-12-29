@@ -32,10 +32,10 @@ namespace
 	constexpr char mainScenePath[] = "Assets/Scenes/Main.sc";
 	constexpr char sampleRequest[] = ".lightsteam/RenderingShowcase.pending";
 
-	std::string InitialScene(const fs::path& project, RenderProfile profile)
+	std::string InitialScene(const fs::path& project, GraphicsPipeline pipeline)
 	{
-		auto data = SceneFormat::CreateDefault(profile);
-		if (profile == RenderProfile::Standard)
+		auto data = SceneFormat::CreateDefault(pipeline);
+		if (pipeline != GraphicsPipeline::Polyx)
 		{
 			auto& objects = data.at("GameObjects");
 			objects[0]["Lighting"] = SceneLighting::CreateAsset(project, mainScenePath, {{"sun", objects.at(2).at("UUID")}});
@@ -290,7 +290,7 @@ std::string Projects::StartupScene(GameBuilder::Settings& settings, bool setting
 	const auto temporary = fs::path("Assets/Scenes") / (LS_UUID::Generate() + ".tmp");
 	try
 	{
-		GameFiles::Write(temporary, InitialScene({}, settings.game.renderProfile));
+		GameFiles::Write(temporary, InitialScene({}, settings.game.graphics.pipeline));
 		if (!MoveFileW(temporary.c_str(), fs::path(mainScenePath).c_str()))
 		{
 			throw std::runtime_error("Cannot create Assets/Scenes/Main.sc.");
@@ -311,13 +311,14 @@ std::string Projects::StartupScene(GameBuilder::Settings& settings, bool setting
 	return mainScenePath;
 }
 
-fs::path Projects::Create(const fs::path& directory, const std::string& name, RenderProfile renderProfile, bool showcase)
+fs::path Projects::Create(const fs::path& directory, const std::string& name, GraphicsPipeline pipeline, bool showcase)
 {
 	ValidateName(name);
 	GameBuilder::Settings settings;
 	settings.game.gameId = LS_UUID::Generate();
 	settings.game.product = name;
-	settings.game.renderProfile = renderProfile;
+	settings.game.graphics = GraphicsSettings(pipeline);
+	if (pipeline == GraphicsPipeline::Polyx) settings.game.graphics.Active().polyx.pixelRows = 180;
 	settings.game.scenes = {mainScenePath};
 	settings.game.Validate();
 
@@ -327,7 +328,7 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name, Re
 		fs::create_directories(root / "Ember's Vault/Generated");
 		fs::create_directories(root / "Ember's Vault/Attachments");
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
-		const auto scene = InitialScene(root, renderProfile);
+		const auto scene = InitialScene(root, pipeline);
 		GameFiles::Write(root / settings.game.scenes.front(), scene);
 		if (showcase) CreateSampleFiles(root, scene);
 		GameFiles::Write(root / "BuildSettings.json", Json(settings).dump(2));
@@ -495,19 +496,22 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 		{{"Type", LIGHT}, {"Light", {{"type", "Point"}, {"color", {.42f, .78f, 1}}, {"intensity", 8}, {"range", 7}}}});
 	add("Warm fill", {-2.6f, 2.1f, 2.f}, {1, 1, 1},
 		{{"Type", LIGHT}, {"Light", {{"type", "Point"}, {"color", {1, .66f, .37f}}, {"intensity", 5}, {"range", 7}}}});
-	add("Polyx portrait", {0, 1.f, 4.f}, {1, 1, 1}, {{"Type", CAMERA}, {"Main_camera", false},
-		{"Camera", {{"profile", RenderProfile::Polyx}, {"projection", 1}, {"skybox", skybox}, {"orthographicSize", .91f},
-			{"aspectMode", 5}, {"pixelFit", 2}, {"pixelRows", 90},
+	add("Portrait", {0, 1.f, 4.f}, {1, 1, 1}, {{"Type", CAMERA}, {"Main_camera", false},
+		{"Camera", {{"projection", 1}, {"skybox", skybox}, {"orthographicSize", .91f},
+			{"aspectMode", 5},
 			{"poseRate", 12}, {"renderMode", 1}, {"depth", 1}, {"viewport", {.845f, .032f, .13f, .23f}},
 			{"background", {.11f, .17f, .24f, 1}}}}});
-	// Both alternatives render only when selected as the main camera.
-	for (bool splat : {true, false})
+	if (GameBuilder::LoadSettings().game.graphics.pipeline == GraphicsPipeline::Polyx)
 	{
-		auto name = splat ? "Polyx perspective" : "Polyx perspective low resolution";
-		add(name, {0, 2.8f, 6.4f}, {1, 1, 1}, {{"Type", CAMERA}, {"Main_camera", false},
-			{"Camera", {{"profile", RenderProfile::Polyx}, {"projection", 0}, {"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
-				{"pixelRows", 270}, {"texelSplatting", splat}, {"probeResolution", 128}, {"probeSpacing", 1}}}});
-		objects.back()["Components"][0]["Rotation"] = {-17.f, 0, 0};
+		// Both alternatives render only when selected as the main camera.
+		for (bool splat : {true, false})
+		{
+			auto name = splat ? "Polyx perspective" : "Polyx perspective low resolution";
+			add(name, {0, 2.8f, 6.4f}, {1, 1, 1}, {{"Type", CAMERA}, {"Main_camera", false},
+				{"Camera", {{"projection", 0}, {"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
+					{"texelSplatting", splat}}}});
+			objects.back()["Components"][0]["Rotation"] = {-17.f, 0, 0};
+		}
 	}
 	SceneFormat::Validate(scene, true);
 	GameFiles::Replace(mainScenePath, scene.dump(4));

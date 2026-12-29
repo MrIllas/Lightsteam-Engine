@@ -468,8 +468,11 @@ namespace LibraryFiles
 				};
 				if (asset.type == RESOURCE_TYPE::RENDER_PROFILE)
 				{
-					if (!data.contains("effects") || !data.at("effects").is_array()) return;
-					for (auto& id : data.at("effects")) remap(id, RESOURCE_TYPE::MATERIAL);
+					if (data.contains("gradingLut")) remap(data.at("gradingLut"), RESOURCE_TYPE::TEXTURE);
+					if (data.contains("effects") && data.at("effects").is_array())
+					{
+						for (auto& id : data.at("effects")) remap(id, RESOURCE_TYPE::MATERIAL);
+					}
 				}
 				else if (asset.type == RESOURCE_TYPE::LIGHTING)
 				{

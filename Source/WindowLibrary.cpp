@@ -180,7 +180,7 @@ WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 		case RESOURCE_TYPE::AUDIO_PLAYLIST: return FileType::Playlist;
 		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
 		case RESOURCE_TYPE::LIGHTING: return FileType::Lighting;
-		case RESOURCE_TYPE::RENDER_PROFILE: return FileType::RenderProfile;
+		case RESOURCE_TYPE::RENDER_PROFILE: return FileType::PostProcessingProfile;
 		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
 		case RESOURCE_TYPE::MATERIAL:
 			return FileType::Material;
@@ -253,7 +253,7 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 
 		case FileType::Skybox:
 		case FileType::Lighting:
-		case FileType::RenderProfile:
+		case FileType::PostProcessingProfile:
 		case FileType::RenderTexture:
 		case FileType::Material:
 			return {
@@ -891,8 +891,8 @@ void WindowLibrary::DrawNewMenu(ProjectFolder& folder)
 		newFileData = {FileType::Skybox, &folder, "New Skybox", true};
 	if (ImGui::MenuItem("Lighting"))
 		newFileData = {FileType::Lighting, &folder, "New Lighting", true};
-	if (ImGui::MenuItem("Rendering Profile"))
-		newFileData = {FileType::RenderProfile, &folder, "New Rendering Profile", true};
+	if (ImGui::MenuItem("Post-Processing Profile"))
+		newFileData = {FileType::PostProcessingProfile, &folder, "New Post-Processing Profile", true};
 	if (ImGui::MenuItem("Render Texture"))
 		newFileData = {FileType::RenderTexture, &folder, "New Render Texture", true};
 	if (ImGui::MenuItem("Material"))
@@ -1002,7 +1002,7 @@ void WindowLibrary::PopUpFileName()
 		case FileType::Playlist: extension = ".playlist"; break;
 		case FileType::Skybox: extension = ".skybox"; break;
 		case FileType::Lighting: extension = ".lighting"; break;
-		case FileType::RenderProfile: extension = ".renderprofile"; break;
+		case FileType::PostProcessingProfile: extension = ".renderprofile"; break;
 		case FileType::RenderTexture: extension = ".rendertexture"; break;
 		case FileType::Material: extension = ".material"; break;
 		default: break;

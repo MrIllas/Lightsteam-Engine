@@ -1,6 +1,12 @@
 #include "Graphics.h"
-#include "RayLighting.h"
-#include "RayLightingSpirv.h"
+#include "RenderProfile.h"
+#if LIGHTSTEAM_HAS_RAYS
+#include "Pipelines/RayTracing/RayLighting.h"
+#include "Pipelines/RayTracing/RayLightingSpirv.h"
+#endif
+#if LIGHTSTEAM_HAS_POLYX
+#include "Pipelines/Polyx/GraphicsProbe.h"
+#endif
 #include "GraphicsLimits.h"
 #include "GraphicsDepth.h"
 #include "GraphicsTexture.h"
@@ -88,9 +94,11 @@ namespace Graphics
 		VKAPI_ATTR VkBool32 VKAPI_CALL Report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
 			VkDebugUtilsMessageTypeFlagsEXT type, const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
 		{
-			if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ++errors;
+			// The loader also reports broken overlay layers left behind by other programs.
+			const bool validation = type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT;
+			if (validation && severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) ++errors;
 			if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT ||
-				(type & VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT) ||
+				validation ||
 				(data->pMessage && strstr(data->pMessage, "Validation Layer")))
 			{
 				fprintf(stderr, "Vulkan session=%llu %s\n", trace::session, data->pMessage);
@@ -108,6 +116,7 @@ namespace Graphics
 		VkQueue queue;
 		uint32_t family;
 		bool computeQueue = false;
+#if LIGHTSTEAM_HAS_RAYS
 		bool rayQueries = false;
 		bool rayTextures = false;
 		constexpr uint32_t rayTextureCount = 64;
@@ -123,6 +132,12 @@ namespace Graphics
 			if (!rayQueries) return 0;
 			return VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 		}
+#else
+		constexpr VkBufferUsageFlags RayInputFlags()
+		{
+			return 0;
+		}
+#endif
 		void DispatchSkins(VkCommandBuffer cmd);
 		VmaAllocator allocator;
 		VkSampler nearestSampler, linearSampler, nearestClamp, linearClamp, panoramaSampler;
@@ -517,6 +532,7 @@ namespace Graphics
 			}
 		}
 		if (!maintenance) deviceExtensions.pop_back();
+#if LIGHTSTEAM_HAS_RAYS
 		const char* required[] = {VK_KHR_RAY_QUERY_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
 			VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME};
 		const auto rayExtensions = Enumerate<VkExtensionProperties>("vkEnumerateDeviceExtensionProperties",
@@ -558,6 +574,7 @@ namespace Graphics
 				rayQueries = true;
 			}
 		}
+#endif
 		dc.enabledExtensionCount = uint32_t(deviceExtensions.size());
 		dc.ppEnabledExtensionNames = deviceExtensions.data();
 		dc.queueCreateInfoCount = 1;
@@ -568,6 +585,7 @@ namespace Graphics
 		Presentation::Configure(device, family, maintenance);
 		vkGetDeviceQueue(device, family, 0, &queue);
 		VmaAllocatorCreateInfo ac{};
+#if LIGHTSTEAM_HAS_RAYS
 		if (rayQueries)
 		{
 			createAcceleration = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(vkGetDeviceProcAddr(device, "vkCreateAccelerationStructureKHR"));
@@ -578,6 +596,7 @@ namespace Graphics
 			rayQueries = createAcceleration && destroyAcceleration && buildAcceleration && accelerationSizes && accelerationAddress;
 			if (rayQueries) ac.flags |= VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
 		}
+#endif
 		ac.vulkanApiVersion = app.apiVersion;
 		ac.instance = instance;
 		ac.physicalDevice = gpu;
@@ -872,7 +891,6 @@ namespace Graphics
 
 	GpuTimer::GpuTimer(const char* name) : name(name)
 	{
-		requestTimings = true;
 		if (Recording()) start = flights[slot].graphicsTimes.Mark(commands, name);
 	}
 
@@ -2790,7 +2808,10 @@ namespace Graphics
 			std::array<Handle, framesInFlight> alternate{};
 			std::array<bool, framesInFlight> used{}, switched{};
 		};
-		TargetPass layerPass, shadowPass, probePass, effectPass, nextEffectPass, eyePass, pickPass, inkPass, occlusionPass;
+		TargetPass layerPass, shadowPass, effectPass, nextEffectPass, pickPass, inkPass, occlusionPass;
+#if LIGHTSTEAM_HAS_POLYX
+		TargetPass probePass, eyePass;
+#endif
 		TargetPass motionPass;
 		TargetPass ambientPass, depthRangePass, coarseDepthPass, reflectionPass;
 		uint64_t shadowRevision[framesInFlight]{};
@@ -2835,9 +2856,13 @@ namespace Graphics
 					Destroy(std::exchange(pass.alternate[slot], 0));
 			};
 			// Reflection images and temporal history have separate component owners.
-			for (auto* pass : {&layerPass, &shadowPass, &probePass, &effectPass, &nextEffectPass,
-				&eyePass, &pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
+			for (auto* pass : {&layerPass, &shadowPass, &effectPass, &nextEffectPass,
+				&pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
 				release(*pass);
+#if LIGHTSTEAM_HAS_POLYX
+			release(probePass);
+			release(eyePass);
+#endif
 			for (auto& level : bloomPasses) release(level);
 		}
 		Handle layerInk = 0;
@@ -3087,7 +3112,6 @@ namespace Graphics
 			activeTarget->color.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const char* operation = "camera";
 		if (activeHandle == shadowPass.targets[slot]) operation = "shadow";
-		else if (activeHandle == eyePass.targets[slot]) operation = "eyeCapture";
 		else if (activeHandle == inkPass.targets[slot]) operation = "ink";
 		else if (activeHandle == motionPass.targets[slot]) operation = "motion";
 		else if (activeHandle == occlusionPass.targets[slot]) operation = "occlusionDepth";
@@ -3096,7 +3120,10 @@ namespace Graphics
 		else if (activeHandle == reflectionPass.targets[slot]) operation = "reflection";
 		else if (activeTarget->colorOnly) operation = "bloom";
 		else if (activeHandle == pickPass.targets[slot]) operation = "picking";
+#if LIGHTSTEAM_HAS_POLYX
+		else if (activeHandle == eyePass.targets[slot]) operation = "eyeCapture";
 		else if (activeHandle == probePass.targets[slot]) operation = "probe";
+#endif
 		else if (activeHandle == layerPass.targets[slot]) operation = "layer";
 		else if (activeHandle == effectPass.targets[slot] || activeHandle == nextEffectPass.targets[slot]) operation = "effect";
 		TraceAttachments(operation, activeHandle, *activeTarget);
@@ -3361,7 +3388,20 @@ namespace Graphics
 		EndDepthPass(occlusionPass);
 	}
 
-	#include "GraphicsRays.inl"
+#if LIGHTSTEAM_HAS_RAYS
+	#include "Pipelines/RayTracing/GraphicsRays.inl"
+#else
+	bool RayQueriesSupported()
+	{
+		return false;
+	}
+
+	static VkDescriptorBufferInfo RayBuffer(Handle)
+	{
+		// The shared Forward+ descriptor layout uses a fallback buffer without a ray pass.
+		return {};
+	}
+#endif
 
 	Handle FilterOcclusion(Handle depth, const ViewData& view)
 	{
@@ -3513,46 +3553,9 @@ namespace Graphics
 		return result;
 	}
 
-	Handle BeginEyeCapture(int width, int height)
-	{
-		VkImageFormatProperties supported{};
-		VkExtent2D extent{uint32_t(width), uint32_t(height)};
-		if (!Fits(extent, imageLimits->framebuffer) ||
-			!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
-			!Fits(extent, supported)) return 0;
-		BeginPrivate(eyePass, width, height, false);
-		return activeHandle;
-	}
-
-	void EndEyeCapture()
-	{
-		EndDepthPass(eyePass);
-	}
-
-	Handle PreviousProbe()
-	{
-		RequireOwner();
-		if (!Recording() || probePass.parent) return 0;
-		auto handle = probePass.targets[slot];
-		auto* texture = Find<Texture>(handle);
-		if (!texture || texture->color.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ||
-			texture->depth.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return 0;
-		return handle;
-	}
-
-	Handle BeginProbe(int width, int height)
-	{
-		VkImageFormatProperties supported{};
-		if (!ImageSupport(gpu, depthFormat, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, supported) ||
-			!Fits({uint32_t(width), uint32_t(height)}, supported)) return 0;
-		BeginPrivate(probePass, width, height, true);
-		return activeHandle;
-	}
-
-	void EndProbe()
-	{
-		EndDepthPass(probePass);
-	}
+#if LIGHTSTEAM_HAS_POLYX
+	#include "Pipelines/Polyx/GraphicsProbe.inl"
+#endif
 
 	Handle BeginMotion(int outputWidth, int outputHeight)
 	{
@@ -4186,7 +4189,10 @@ namespace Graphics
 		const uint64_t triangles = uint64_t((m->indices ? m->indices : m->vertices) / 3) * options.instances;
 		if (!options.lines) counts.triangles += triangles;
 		auto state = options;
-		if (writeCoverage || layerPass.parent || probePass.parent) state.writeAlpha = true;
+		if (writeCoverage || layerPass.parent) state.writeAlpha = true;
+#if LIGHTSTEAM_HAS_POLYX
+		if (probePass.parent) state.writeAlpha = true;
+#endif
 		auto pipeline = p->Get(state, activeTarget->hdr, activeHandle == shadowPass.targets[slot],
 			mesh == fullscreenTriangle, activeTarget->samples, activeTarget->depthOnly, activeTarget->colorOnly,
 			viewBound && extendedLighting);
@@ -4359,7 +4365,6 @@ namespace Graphics
 		effectPass = {};
 		nextEffectPass = {};
 		shadowPass = {};
-		eyePass = {};
 		pickPass = {};
 		inkPass = {};
 		motionPass = {};
@@ -4373,7 +4378,10 @@ namespace Graphics
 		bloomPasses = {};
 		inputCache = {};
 		layerInk = 0;
+#if LIGHTSTEAM_HAS_POLYX
 		probePass = {};
+		eyePass = {};
+#endif
 		writeCoverage = false;
 		fullscreenTriangle = 0;
 		retiring.clear();
@@ -4381,9 +4389,11 @@ namespace Graphics
 		skinPipeline.reset();
 		clusterPipeline.reset();
 		meteringPipeline.reset();
+#if LIGHTSTEAM_HAS_RAYS
 		rayDiffusePipeline.reset();
 		rayPipeline.reset();
 		rayQueries = false;
+#endif
 		for (auto& buffers : clusterBuffers) buffers.clear();
 		if (uploadPool) vkDestroyCommandPool(device, uploadPool, nullptr);
 		uploadPool = nullptr;

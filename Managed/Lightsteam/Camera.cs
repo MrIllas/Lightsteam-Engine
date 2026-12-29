@@ -3,9 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace Lightsteam;
 
-public enum RenderProfile { Inherit = -1, Standard = 0, Polyx = 5 }
 public enum CameraDebugView { Shaded, Depth, Normals, LightClusters, ShadowTiles, Occlusion, IndirectDiffuse }
-public enum PixelFit { Adaptive, Locked, Fill }
 public enum TexelProbeStatus { Disabled, NoDepth, Unsupported, NoStaticMeshes, Captured, Reused }
 public enum PolyxReveal { Off, Target, Blocker }
 public enum PolyxSnap { Automatic, Self, Parent, Root, Off }
@@ -32,13 +30,10 @@ public sealed class RenderTexture : Texture
 	}
 }
 
-public sealed class RenderingProfile : Resource
+public sealed class PostProcessingProfile : Resource
 {
-	internal static int CheckedValue(RenderProfile value) =>
-		Enum.IsDefined(value) ? (int)value : throw new ArgumentOutOfRangeException(nameof(value));
-
-	internal RenderingProfile(string id) : base(id) { }
-	public static new RenderingProfile Find(string id) => Resource.Find(id) as RenderingProfile;
+	internal PostProcessingProfile(string id) : base(id) { }
+	public static new PostProcessingProfile Find(string id) => Resource.Find(id) as PostProcessingProfile;
 }
 
 public sealed class Skybox : Resource
@@ -58,16 +53,15 @@ public sealed record GradingVolume(Vector3 Center, float Radius = 5, float Blend
 public sealed partial class Camera
 {
 	JsonNode Setting(string name, JsonNode value = null) => Query("setting." + name, value);
-	public RenderProfile Profile { get => (RenderProfile)(int)Setting("profile"); set => Setting("profile", RenderingProfile.CheckedValue(value)); }
-	public RenderProfile EffectiveProfile => (RenderProfile)(int)Query("effectiveProfile");
-	[Usage("Shared rendering settings. Set Profile to Inherit to use the asset's Standard 3D or Polyx setting.")]
-	public RenderingProfile ProfileAsset
+	[Usage("Use this post-processing asset instead of the active graphics profile default.")]
+	public PostProcessingProfile PostProcessing
 	{
-		get => (string)Setting("profileAsset") is { Length: > 0 } id ? RenderingProfile.Find(id) : null;
+		get => (string)Setting("profileAsset") is { Length: > 0 } id ? PostProcessingProfile.Find(id) : null;
 		set => Setting("profileAsset", value?.Id ?? "");
 	}
-	[Usage("Replace shared grading, ink, palette and effects with this camera's settings.")]
+	[Usage("Use this camera's sky, daylight and fog instead of the scene's Lighting asset.")]
 	public bool OverrideEnvironment { get => (bool)Setting("overrideEnvironment"); set => Setting("overrideEnvironment", value); }
+	[Usage("Replace shared grading, ink, palette and effects with this camera's settings.")]
 	public bool OverridePost { get => (bool)Setting("overridePost"); set => Setting("overridePost", value); }
 	public bool AutoExposure { get => (bool)Setting("autoExposure"); set => Setting("autoExposure", value); }
 	public bool PhysicalCamera { get => (bool)Setting("physicalCamera"); set => Setting("physicalCamera", value); }
@@ -77,14 +71,7 @@ public sealed partial class Camera
 	public float EV100 => System.MathF.Log2(Aperture * Aperture * 100f / (ShutterSeconds * ISO));
 	public float AdaptationRate { get => (float)Setting("adaptationRate"); set => Setting("adaptationRate", value); }
 	public bool AutoExposureActive => (bool)Query("autoExposureActive");
-	[Usage("Use this Standard 3D camera's resolution, anti-aliasing, shadows and ambient occlusion instead of project quality settings.")]
-	public bool OverrideQuality { get => (bool)Setting("overrideQuality"); set => Setting("overrideQuality", value); }
 	public float Daylight { get => (float)Setting("daylight"); set => Setting("daylight", value); }
-	public float RenderScale { get => (float)Setting("renderScale"); set => Setting("renderScale", value); }
-	public bool DynamicResolution { get => (bool)Setting("dynamicResolution"); set => Setting("dynamicResolution", value); }
-	public float MinRenderScale { get => (float)Setting("minRenderScale"); set => Setting("minRenderScale", value); }
-	public float FrameBudget { get => (float)Setting("frameBudget"); set => Setting("frameBudget", value); }
-	public bool TemporalUpscaling { get => (bool)Setting("temporalUpscaling"); set => Setting("temporalUpscaling", value); }
 	public float LocalExposure { get => (float)Setting("localExposure"); set => Setting("localExposure", value); }
 	public float DepthOfField { get => (float)Setting("depthOfField"); set => Setting("depthOfField", value); }
 	public float FocusDistance { get => (float)Setting("focusDistance"); set => Setting("focusDistance", value); }
@@ -139,16 +126,6 @@ public sealed partial class Camera
 			Setting("gradingVolumes", entries);
 		}
 	}
-	public int ShadowLimit { get => (int)Setting("shadowLimit"); set => Setting("shadowLimit", value); }
-	public float ShadowRange { get => (float)Setting("shadowRange"); set => Setting("shadowRange", value); }
-	public float AmbientOcclusion { get => (float)Setting("ambientOcclusion"); set => Setting("ambientOcclusion", value); }
-	public int OcclusionSamples { get => (int)Setting("occlusionSamples"); set => Setting("occlusionSamples", value); }
-	public float OcclusionRadius { get => (float)Setting("occlusionRadius"); set => Setting("occlusionRadius", value); }
-	public bool GTAO { get => (bool)Setting("gtao"); set => Setting("gtao", value); }
-	public float ContactShadows { get => (float)Setting("contactShadows"); set => Setting("contactShadows", value); }
-	public float SoftShadows { get => (float)Setting("softShadows"); set => Setting("softShadows", value); }
-	public float ScreenReflections { get => (float)Setting("screenReflections"); set => Setting("screenReflections", value); }
-	public bool CacheShadows { get => (bool)Setting("cacheShadows"); set => Setting("cacheShadows", value); }
 	public bool OcclusionActive => (bool)Query("occlusionActive");
 	public bool EffectiveFxaa => (bool)Query("effectiveFxaa");
 	public CameraDebugView DebugView { get => (CameraDebugView)(int)Setting("debugView"); set => Setting("debugView", (int)value); }
@@ -161,10 +138,7 @@ public sealed partial class Camera
 	public void ResetExposure() => Query("resetExposure");
 	public float Exposure { get => (float)Setting("exposure"); set => Setting("exposure", value); }
 	public bool ToneMap { get => (bool)Setting("toneMap"); set => Setting("toneMap", value); }
-	[Usage("Request 1 (off), 2 or 4 samples per pixel. Requesting multiple samples disables FXAA. Polyx uses one sample.")]
-	public int Samples { get => (int)Setting("samples"); set => Setting("samples", value); }
 	public int EffectiveSamples => (int)Query("effectiveSamples");
-	public bool Fxaa { get => (bool)Setting("fxaa"); set => Setting("fxaa", value); }
 	public float Bloom { get => (float)Setting("bloom"); set => Setting("bloom", value); }
 	public float BloomThreshold { get => (float)Setting("bloomThreshold"); set => Setting("bloomThreshold", value); }
 	public float Saturation { get => (float)Setting("saturation"); set => Setting("saturation", value); }
@@ -185,7 +159,7 @@ public sealed partial class Camera
 		set => Setting("inkColor", WriteRgb(value));
 	}
 
-	[Usage("Color levels per channel in either rendering mode. Zero keeps full color. Valid reductions range from 2 to 256.")]
+	[Usage("Color levels per channel in all pipelines. Zero keeps full color. Valid reductions range from 2 to 256.")]
 	public int ColorLevels { get => (int)Setting("colorLevels"); set => Setting("colorLevels", value); }
 
 	[Usage("Up to 16 sRGB colors. A palette overrides ColorLevels. Assign null or an empty array to clear it. Alpha is ignored.")]
@@ -211,22 +185,19 @@ public sealed partial class Camera
 
 	[Usage("Ordered dithering strength from 0 to 1 for ColorLevels or Palette. Zero turns it off.")]
 	public float Dither { get => (float)Setting("dither"); set => Setting("dither", value); }
-	public int PixelRows { get => (int)Setting("pixelRows"); set => Setting("pixelRows", value); }
-	public int PixelColumns { get => (int)Setting("pixelColumns"); set => Setting("pixelColumns", value); }
-	public PixelFit PixelFit { get => (PixelFit)(int)Setting("pixelFit"); set => Setting("pixelFit", (int)value); }
-	public float PixelZoom { get => (float)Setting("pixelZoom"); set => Setting("pixelZoom", value); }
+
+	JsonNode PolyxSetting(string name, JsonNode value = null) => Query("polyx." + name, value);
+	public float PixelZoom { get => (float)PolyxSetting("pixelZoom"); set => PolyxSetting("pixelZoom", value); }
 	[Usage("Snap motion and the orthographic lens to the pixel grid for this Polyx camera. On by default and independent of texel splatting.")]
-	public bool PixelSnapping { get => (bool)Setting("pixelSnapping"); set => Setting("pixelSnapping", value); }
-	public bool SmoothPan { get => (bool)Setting("smoothPan"); set => Setting("smoothPan", value); }
-	public bool SnapDuringTurns { get => (bool)Setting("snapDuringTurns"); set => Setting("snapDuringTurns", value); }
-	public float WallFade { get => (float)Setting("wallFade"); set => Setting("wallFade", value); }
-	public int RevealMask { get => (int)Setting("revealMask"); set => Setting("revealMask", value); }
-	public int WallMask { get => (int)Setting("wallMask"); set => Setting("wallMask", value); }
-	public int PoseRate { get => (int)Setting("poseRate"); set => Setting("poseRate", value); }
+	public bool PixelSnapping { get => (bool)PolyxSetting("pixelSnapping"); set => PolyxSetting("pixelSnapping", value); }
+	public bool SmoothPan { get => (bool)PolyxSetting("smoothPan"); set => PolyxSetting("smoothPan", value); }
+	public bool SnapDuringTurns { get => (bool)PolyxSetting("snapDuringTurns"); set => PolyxSetting("snapDuringTurns", value); }
+	public float WallFade { get => (float)PolyxSetting("wallFade"); set => PolyxSetting("wallFade", value); }
+	public int RevealMask { get => (int)PolyxSetting("revealMask"); set => PolyxSetting("revealMask", value); }
+	public int WallMask { get => (int)PolyxSetting("wallMask"); set => PolyxSetting("wallMask", value); }
+	public int PoseRate { get => (int)PolyxSetting("poseRate"); set => PolyxSetting("poseRate", value); }
 	[Usage("On by default for both Polyx projections. Orthographic views keep snapping and Smooth Pan. Perspective views use full resolution.")]
-	public bool TexelSplatting { get => (bool)Setting("texelSplatting"); set => Setting("texelSplatting", value); }
-	public int ProbeResolution { get => (int)Setting("probeResolution"); set => Setting("probeResolution", value); }
-	public float ProbeSpacing { get => (float)Setting("probeSpacing"); set => Setting("probeSpacing", value); }
+	public bool TexelSplatting { get => (bool)PolyxSetting("texelSplatting"); set => PolyxSetting("texelSplatting", value); }
 	public bool StandardStackFallback => (bool)Query("standardStack");
 	public TexelProbeStatus ProbeStatus => (TexelProbeStatus)(int)Query("probeStatus");
 	public Vector3 ProbeOrigin => Query("probeOrigin").Deserialize<Vector3>();

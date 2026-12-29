@@ -106,7 +106,7 @@ void ComponentCamera::ApplyIsometricPreset()
 {
 	auto* transform = owner->GetComponent<ComponentTransform>(TRANSFORM);
 	if (!transform) return;
-	ApplySettings({{"projection", 1}, {"profile", RenderProfile::Polyx}, {"pixelFit", 0}, {"pixelRows", 270}, {"pixelZoom", 1.f},
+	ApplySettings({{"projection", 1}, {"pixelZoom", 1.f},
 		{"smoothPan", true}, {"snapDuringTurns", false}});
 	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(-35.26439f));
 	if (owner->parent)

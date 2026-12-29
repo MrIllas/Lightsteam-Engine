@@ -26,8 +26,8 @@ For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and
 
 When you create a Polyx project, the Main Camera starts in **Orthographic** with
 **Pixel Snapping** and **Smooth Pan** on, **Pixel Rows** at 180 and **Orthographic
-Size** at 2.5. The same defaults apply to the editable showcase. Saved camera settings
-take precedence.
+Size** at 2.5. Set the grid and probe quality in [Project Settings > Graphics](Project-Settings.md#graphics).
+The camera controls zoom, snapping, smoothing and splatting. The Scene view stays full resolution.
 
 Turn off **Pixel Snapping** on a Polyx camera to stop rounding movement for that view.
 This affects objects in both projections and the lens in orthographic views. It keeps

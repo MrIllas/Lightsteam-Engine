@@ -1595,6 +1595,10 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 			{
 				add("Prefab");
 			}
+			if (row.contains("Lighting") && ids.contains(row.at("Lighting").get<std::string>()))
+			{
+				add("Lighting");
+			}
 			for (const auto& component : row.at("Components"))
 			{
 				if (!refers(refers, component)) continue;

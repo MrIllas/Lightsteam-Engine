@@ -1,7 +1,6 @@
 #pragma once
 #include "Resource.h"
 #include "Graphics.h"
-#include "RenderProfile.h"
 #include <array>
 #include <memory>
 
@@ -9,7 +8,6 @@ class Material;
 
 struct RenderStyle
 {
-	RenderProfile profile = RenderProfile::Inherit;
 	PostSettings post;
 	std::vector<std::string> effects;
 };

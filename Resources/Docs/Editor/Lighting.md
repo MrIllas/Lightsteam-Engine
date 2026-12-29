@@ -55,7 +55,7 @@ sunlight between shadow casters. Each works independently. Try a short
 For moving lights or emissive objects, enable **Dynamic diffuse GI**. Place **Grid center**
 inside the play area and adjust **Probe spacing**. The grid spans four spacings across,
 three high and four deep. Six axial visibility tests reduce bleeding across walls.
-At five **Probes per frame**, the base grid takes 20 frames to refresh. Choose
+At five **GI probes per frame** in **Project Settings > Graphics**, the base grid takes 20 frames to refresh. Choose
 **Refine near occluders** or add up to two detail volumes to concentrate probes
 at doors and thin walls. Each volume adds a 3 × 3 × 3 grid to the update budget.
 Check CPU time in **Diagnostics**. Keep the [bake](../Assets/BakedLighting.md) for
@@ -70,10 +70,10 @@ box in the scene. The view supports four boxes.
 
 ## Hardware ray tracing
 
-Open **Lighting** on the scene's `.lighting` asset. Start with **Half resolution**
-and one sample per pixel. Toggle one effect at a time and check **Diagnostics**
-in the same view. Check the last render of each game camera for active ray
-effects. The ray query timer measures GPU work in the ray pass.
+Choose **Ray-tracing** in [Project Settings > Graphics](Project-Settings.md#graphics).
+Restart the engine and edit the active graphics profile. Start with **Half resolution**
+and one sample per pixel. Toggle one effect at a time. In **Lighting > Diagnostics**,
+check which effects ran for the last render of each camera and the GPU time for ray queries.
 The full frame also pays for depth, surface shading and any active shadow maps.
 
 - Enable **Ray-traced shadows** for up to four shadow-casting lights. Enable **Shadows**
@@ -94,9 +94,9 @@ roughness. Additional textures and devices without nonuniform image indexing use
 8 × 8 samples. Check **Ray hit textures** under **Diagnostics** and inspect leaf
 cutouts, custom vertex deformation and procedural emission in motion. Transparent
 objects do not enter the ray geometry.
-The three switches default to off. Devices without Vulkan ray queries keep the
-scene's raster lighting. See [RenderSettings](../API/RenderSettings.md#hardware-ray-tracing)
-for runtime controls.
+All three switches start enabled. Without Vulkan ray queries the same player keeps
+Forward+ lighting. Games can [switch graphics profiles](../API/Graphics.md) to
+adjust quality within their pipeline.
 
 ## Local reflections
 

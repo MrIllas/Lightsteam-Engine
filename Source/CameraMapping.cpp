@@ -9,8 +9,8 @@
 
 const RenderStyle* Camera::Style() const
 {
-	const auto& id = options.profileAsset.empty() && options.profile == RenderProfile::Inherit ?
-		PlayerAPI::GetSettings().renderProfileAsset : options.profileAsset;
+	const auto& id = options.profileAsset.empty() ?
+		PlayerAPI::GetSettings().graphics.Active().postProcessing : options.profileAsset;
 	if (id.empty()) return nullptr;
 	auto* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
 	if (!asset || asset->GetProjectFile().empty()) return nullptr;
@@ -27,8 +27,21 @@ const RenderStyle* Camera::Style() const
 
 StandardQuality Camera::Quality() const
 {
-	if (Profile() != RenderProfile::Standard) return {};
-	auto quality = options.overrideQuality ? options.standardQuality : PlayerAPI::GetSettings().standardQuality;
+	if (captureReflection)
+	{
+		StandardQuality capture;
+		capture.shadowResolution = captureShadowLimit;
+		capture.antiAliasing = 0;
+		return capture;
+	}
+	const auto& graphics = PlayerAPI::GetSettings().graphics;
+	if (graphics.pipeline == GraphicsPipeline::Polyx)
+	{
+		StandardQuality native;
+		native.antiAliasing = 0;
+		return native;
+	}
+	auto quality = graphics.Active().quality;
 	if (quality.dynamicResolution)
 		quality.renderScale = (std::min)(quality.renderScale, (std::max)(quality.minRenderScale, dynamicScale));
 	// Shared output depth requires native resolution, but shadow limits and
@@ -107,12 +120,24 @@ const PostSettings& Camera::EffectivePost() const
 	return options.post;
 }
 
-RenderProfile Camera::Profile() const
+GraphicsPipeline Camera::Pipeline() const
 {
-	if (standardStack) return RenderProfile::Standard;
-	if (options.profile != RenderProfile::Inherit) return options.profile;
-	const auto* style = Style();
-	return style && style->profile != RenderProfile::Inherit ? style->profile : ProjectRenderProfile();
+	const auto pipeline = ProjectGraphicsPipeline();
+	if (sceneView && pipeline == GraphicsPipeline::Polyx) return GraphicsPipeline::Rasterized;
+	return pipeline;
+}
+
+void Camera::SyncGraphicsProfile()
+{
+	const auto& id = PlayerAPI::GetSettings().graphics.Active().id;
+	if (graphicsProfileId == id) return;
+	graphicsProfileId = id;
+	ResetMotion();
+	ResetExposure();
+	probe.reset();
+	shadowHistory.reset();
+	planar.reset();
+	lodSelections.clear();
 }
 
 void Camera::TrackTurn(uint64_t frame)
@@ -162,8 +187,9 @@ CameraMapping Camera::Mapping(int width, int height) const
 	view.draw = frustum;
 	CameraMapping::FitLens(view.draw, float(view.width) / view.height);
 	view.lens = view.draw;
-	RenderPipeline::For(Profile()).MapView(*this, view);
-	if (!view.pixelated && !standardStack && Profile() == RenderProfile::Standard)
+	const auto pipeline = Pipeline();
+	RenderPipeline::For(pipeline).MapView(*this, view);
+	if (!standardStack && pipeline != GraphicsPipeline::Polyx)
 	{
 		const float scale = Quality().renderScale;
 		view.width = view.columns = (std::max)(1, int(std::round(view.width * scale)));

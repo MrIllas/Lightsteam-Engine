@@ -7,6 +7,10 @@ class GameObject;
 namespace PlayerAPI
 {
 	void Configure(const GameConfig& game);
+	void ApplySettings(const GameConfig& game);
+	void BeginPlay(const GameConfig& game);
+	void EndPlay();
+	void StartPlayer(const GameConfig& game);
 	const GameConfig& GetSettings();
 	void SetGameViewport(float x, float y, float width, float height);
 	void PreUpdate(Application& app);

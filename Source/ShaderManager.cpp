@@ -8,8 +8,10 @@
 
 #include "ProjectManager.h"
 
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
 #include "BaseShaders.h"
-#include "TexelSplattingShader.h"
+#include "Pipelines/Polyx/TexelSplattingShader.h"
+#endif
 
 #include <memory>
 #include "LSUUID.h"
@@ -20,33 +22,43 @@
 
 namespace
 {
+	// Game packages already contain compiled shaders. Only the editor needs HLSL.
+#if defined(LIGHTSTEAM_PLAYER_PIPELINE)
+	const std::string noSource;
+#define LS_BUILTIN(id, package, selectable) {Shader::id, noSource, package, selectable}
+#else
+#define LS_BUILTIN(id, package, selectable) {Shader::id, InEngineShaders::id, package, selectable}
+#endif
 	const ShaderManager::Builtin builtins[] = {
-		{Shader::lit, InEngineShaders::lit, "Shaders/Lit.lssbin", true},
-		{Shader::unlit, InEngineShaders::unlit, "Shaders/Unlit.lssbin", true},
-		{Shader::pbr, InEngineShaders::pbr, "Shaders/PBR.lssbin", true},
-		{Shader::layeredPbr, InEngineShaders::layeredPbr, "Shaders/LayeredPBR.lssbin", true},
-		{Shader::glass, InEngineShaders::glass, "Shaders/Glass.lssbin", true},
-		{Shader::cel, InEngineShaders::cel, "Shaders/Cel.lssbin", true},
-		{Shader::decal, InEngineShaders::decal, "Shaders/Decal.lssbin", true},
-		{Shader::flat, InEngineShaders::flat, "Shaders/Flat.lssbin", true},
-		{Shader::vertexLit, InEngineShaders::vertexLit, "Shaders/VertexLit.lssbin", true},
-		{Shader::matCap, InEngineShaders::matCap, "Shaders/MatCap.lssbin", true},
-		{Shader::resolve, InEngineShaders::resolve, "Shaders/Resolve.lssbin", false},
-		{Shader::temporal, InEngineShaders::temporal, "Shaders/Temporal.lssbin", false},
-		{Shader::bloom, InEngineShaders::bloom, "Shaders/Bloom.lssbin", false},
-		{Shader::depthRange, InEngineShaders::depthRange, "Shaders/DepthRange.lssbin", false},
-		{Shader::occlusion, InEngineShaders::occlusion, "Shaders/Occlusion.lssbin", false},
-		{Shader::shadow, InEngineShaders::shadow, "Shaders/Shadow.lssbin", false},
-		{Shader::splat, InEngineShaders::splat, "Shaders/TexelSplat.lssbin", false},
-		{Shader::error, InEngineShaders::error, "Shaders/Error.lssbin", false},
-		{Shader::skybox, InEngineShaders::skybox, "Shaders/Skybox.lssbin", false},
-		{Shader::volume, InEngineShaders::volume, "Shaders/Volume.lssbin", false},
-		{Shader::ui, InEngineShaders::ui, "Shaders/UI.lssbin", false},
-		{Shader::gizmos, InEngineShaders::gizmos, "Shaders/Gizmos.lssbin", false},
-		{Shader::grid, InEngineShaders::grid, nullptr, false},
-		{Shader::selection, InEngineShaders::selection, "Shaders/Selection.lssbin", false},
-		{Shader::outline, InEngineShaders::outline, nullptr, false},
-		{Shader::debug, InEngineShaders::debug, nullptr, false}};
+		LS_BUILTIN(lit, "Shaders/Lit.lssbin", true),
+		LS_BUILTIN(unlit, "Shaders/Unlit.lssbin", true),
+		LS_BUILTIN(pbr, "Shaders/PBR.lssbin", true),
+		LS_BUILTIN(layeredPbr, "Shaders/LayeredPBR.lssbin", true),
+		LS_BUILTIN(glass, "Shaders/Glass.lssbin", true),
+		LS_BUILTIN(cel, "Shaders/Cel.lssbin", true),
+		LS_BUILTIN(decal, "Shaders/Decal.lssbin", true),
+		LS_BUILTIN(flat, "Shaders/Flat.lssbin", true),
+		LS_BUILTIN(vertexLit, "Shaders/VertexLit.lssbin", true),
+		LS_BUILTIN(matCap, "Shaders/MatCap.lssbin", true),
+		LS_BUILTIN(resolve, "Shaders/Resolve.lssbin", false),
+		LS_BUILTIN(temporal, "Shaders/Temporal.lssbin", false),
+		LS_BUILTIN(bloom, "Shaders/Bloom.lssbin", false),
+		LS_BUILTIN(depthRange, "Shaders/DepthRange.lssbin", false),
+		LS_BUILTIN(occlusion, "Shaders/Occlusion.lssbin", false),
+		LS_BUILTIN(shadow, "Shaders/Shadow.lssbin", false),
+#if LIGHTSTEAM_HAS_POLYX
+		LS_BUILTIN(splat, "Shaders/TexelSplat.lssbin", false),
+#endif
+		LS_BUILTIN(error, "Shaders/Error.lssbin", false),
+		LS_BUILTIN(skybox, "Shaders/Skybox.lssbin", false),
+		LS_BUILTIN(volume, "Shaders/Volume.lssbin", false),
+		LS_BUILTIN(ui, "Shaders/UI.lssbin", false),
+		LS_BUILTIN(gizmos, "Shaders/Gizmos.lssbin", false),
+		LS_BUILTIN(grid, nullptr, false),
+		LS_BUILTIN(selection, "Shaders/Selection.lssbin", false),
+		LS_BUILTIN(outline, nullptr, false),
+		LS_BUILTIN(debug, nullptr, false)};
+#undef LS_BUILTIN
 	std::map<std::string, std::unique_ptr<Shader>> loaded;
 	using IncludeTimes = std::map<std::string, std::filesystem::file_time_type>;
 	IncludeTimes includeTimes;
@@ -61,6 +73,10 @@ namespace
 
 	const ShaderManager::Builtin* FindBuiltin(const std::string& name)
 	{
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE)
+		// The editor can export any pipeline, but can only draw with the running one.
+		if (name == Shader::splat && ProjectGraphicsPipeline() != GraphicsPipeline::Polyx) return nullptr;
+#endif
 		for (auto& builtin : builtins)
 		{
 			if (name == builtin.name) return &builtin;
@@ -68,11 +84,13 @@ namespace
 		return nullptr;
 	}
 
-	CompiledShader LoadPackagedShader(const std::string& path)
+	CompiledShader LoadPackagedShader(const std::string& path, const std::string& name)
 	{
 		try
 		{
-			return Shader::Decode(GameFiles::Load(path));
+			auto shader = Shader::Decode(GameFiles::Load(path));
+			if (shader.name != name) throw std::runtime_error("Expected shader " + name + ", found " + shader.name);
+			return shader;
 		}
 		catch (const std::exception& error)
 		{
@@ -86,7 +104,7 @@ namespace
 		if (!shader)
 		{
 			if (packaged && !builtin.package) return nullptr;
-			auto compiled = packaged ? LoadPackagedShader(builtin.package) : Shader::Compile(builtin.source, builtin.name);
+			auto compiled = packaged ? LoadPackagedShader(builtin.package, builtin.name) : Shader::Compile(builtin.source, builtin.name);
 			shader = std::make_unique<Shader>(std::move(compiled), builtin.name);
 		}
 		return shader.get();
@@ -96,6 +114,15 @@ namespace
 std::span<const ShaderManager::Builtin> ShaderManager::Builtins()
 {
 	return builtins;
+}
+
+bool ShaderManager::IsPrivatePass(const std::string& id)
+{
+#if LIGHTSTEAM_HAS_POLYX
+	return id == Shader::splat;
+#else
+	return false;
+#endif
 }
 
 void ShaderManager::Init(bool player)
@@ -271,7 +298,7 @@ Shader* ShaderManager::ImportFromProject(ResourceShader* resource)
 	try
 	{
 		CompiledShader compiled;
-		if (resource->GetAssetsFile().empty()) compiled = LoadPackagedShader(resource->GetProjectFile());
+		if (resource->GetAssetsFile().empty()) compiled = LoadPackagedShader(resource->GetProjectFile(), resource->GetName());
 		else
 		{
 			const auto path = resource->GetAssetsFile();
@@ -334,7 +361,8 @@ std::vector<ShaderManager::Entry> ShaderManager::List()
 	}
 	for (auto* resource : ResourceProperties::Instance()->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
 	{
-		entries.push_back({resource->GetUUID(), resource->GetName()});
+		const auto name = resource->GetName();
+		if (!IsPrivatePass(name)) entries.push_back({resource->GetUUID(), name});
 	}
 	return entries;
 }

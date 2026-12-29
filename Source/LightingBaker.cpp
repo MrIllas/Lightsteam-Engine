@@ -71,37 +71,20 @@ namespace
 		return std::to_string(hash);
 	}
 
-	template<typename T>
-	T Property(ComponentMeshRenderer& renderer, const std::string& name, T fallback)
-	{
-		auto& values = renderer.properties.values;
-		auto it = values.find(name);
-		if (it != values.end())
-		{
-			if (auto* value = std::get_if<T>(&it->second)) return *value;
-		}
-		if (auto material = renderer.GetSharedMaterial())
-		{
-			if (auto property = material->Get(name))
-				if (auto* value = std::get_if<T>(&*property)) return *value;
-		}
-		return fallback;
-	}
-
 	struct UV
 	{
 		float4 transform;
 		float sine, cosine;
 		bool secondary;
 
-		UV(ComponentMeshRenderer& renderer, const std::string& map)
+		UV(const ComponentMeshRenderer& renderer, const Material* material, const std::string& map)
 		{
 			std::string prefix = map == "albedo" ? "uv" : map;
-			transform = Property(renderer, prefix + "Transform", float4(1, 1, 0, 0));
-			float angle = Property(renderer, prefix + "Rotation", 0.f);
+			transform = renderer.Property(material, prefix + "Transform", float4(1, 1, 0, 0));
+			float angle = renderer.Property(material, prefix + "Rotation", 0.f);
 			sine = sinf(angle);
 			cosine = cosf(angle);
-			secondary = Property(renderer, map + "UV", 0.f) > .5f;
+			secondary = renderer.Property(material, map + "UV", 0.f) > .5f;
 		}
 
 		float2 Apply(const Vertex& vertex) const
@@ -122,10 +105,12 @@ namespace
 		auto inverse = destination.pose;
 		if (!inverse.Inverse()) throw std::runtime_error("Correct zero-scale objects before baking.");
 		auto& renderer = *destination.renderer;
-		UV albedo(renderer, "albedo");
-		UV emission(renderer, "emissionMap");
-		UV metallic(renderer, "metallicRoughness");
-		float alpha = Property(renderer, "color", float4(1, 1, 1, 1)).w;
+		const auto shared = renderer.GetSharedMaterial();
+		const Material* material = shared.get();
+		UV albedo(renderer, material, "albedo");
+		UV emission(renderer, material, "emissionMap");
+		UV metallic(renderer, material, "metallicRoughness");
+		float alpha = renderer.Property(material, "color", float4(1, 1, 1, 1)).w;
 		auto& out = scene.meshes.emplace_back();
 		out.surface = scene.surfaces.size() - 1;
 		out.visible = !destination.lod;
@@ -174,54 +159,30 @@ namespace
 		return image;
 	}
 
-	// Match the single scattering model at diffuse roughness. The moving cloud
-	// layer contributes average coverage to the bake so it never bakes in motion.
+	// The bake must never hold a moving cloud, so its cover contributes as a mean layer.
 	void BakeAtmosphere(IndirectBake::Texture& image, const Camera& camera, float rotation)
 	{
-		const auto& lighting = *camera.environment;
-		const auto sky = lighting.SkyParameters(0);
-		auto sun = camera.sunDirection;
-		auto energy = camera.sunColor;
-		if (sun.LengthSq() < .5f)
-		{
-			sun = float3(.28f, .74f, .41f).Normalized();
-			energy = float3::one;
-		}
-		const float3 molecular(.052f, .121f, .296f);
-		const float aerosol = .022f * sky.x;
-		constexpr float g = .78f * .16f;
+		const auto parameters = camera.environment->SkyParameters(0);
+		const DiffuseSky sky(camera, parameters);
+		const auto light = camera.sunDirection.LengthSq() < .5f ? float3::one : camera.sunColor;
 		for (int y = 0; y < image.height; ++y)
 		{
 			float latitude = 3.14159265f * ((y + .5f) / image.height - .5f);
 			float radius = cosf(latitude);
 			float height = sinf(latitude);
-			float mass = 1 / sqrtf(.003f + (height > 0 ? height * height : 0));
-			float horizon = std::clamp((height + .13f) / .15f, 0.f, 1.f);
-			horizon = horizon * horizon * (3 - 2 * horizon);
 			for (int x = 0; x < image.width; ++x)
 			{
-				float angle = 6.2831853f * ((x + .5f) / image.width - .5f) - rotation;
-				float3 ray(radius * sinf(angle), height, -radius * cosf(angle));
-				float cosine = ray.Dot(sun);
-				float phase = (1 - g * g) * powf(1 + g * g - 2 * g * cosine, -1.5f);
 				auto& pixel = image.pixels[size_t(y) * image.width + x];
-				if (sky.x > 0)
+				if (parameters.x > 0)
 				{
-					float3 rgb(.001f, .002f, .005f);
-					for (int i = 0; i < 3; ++i)
-					{
-						float extinction = molecular[i] + aerosol;
-						float scatter = molecular[i] * (.75f * (1 + cosine * cosine)) + aerosol * phase;
-						float air = (1 - expf(-extinction * mass)) * scatter / extinction;
-						float ground = .08f * (std::max)(sun.y, 0.f) + .04f;
-						rgb[i] += energy[i] * (ground + (air - ground) * horizon);
-					}
-					pixel = float4(rgb, 1);
+					float angle = 6.2831853f * ((x + .5f) / image.width - .5f) - rotation;
+					pixel = float4(sky.Radiance(float3(radius * sinf(angle), height, -radius * cosf(angle))), 1);
 				}
-				if (sky.y > 0 && height > 0)
+				else if (height > 0)
 				{
-					float cover = sky.y * std::clamp(height / .16f, 0.f, 1.f);
-					pixel = float4(pixel.xyz() * (1 - .81f * cover) + energy * (.72f * cover), 1);
+					// Clouds over a photographed sky keep its light where the cover is thin.
+					float cover = parameters.y * std::clamp(height / .16f, 0.f, 1.f);
+					pixel = float4(pixel.xyz() * (1 - .81f * cover) + light * (.72f * cover), 1);
 				}
 			}
 		}
@@ -359,7 +320,9 @@ namespace
 
 		void MaterialInputs(ComponentMeshRenderer& renderer)
 		{
-			if (auto material = renderer.GetSharedMaterial()) Add(material->Save().dump());
+			const auto shared = renderer.GetSharedMaterial();
+			const Material* material = shared.get();
+			if (material) Add(material->Save().dump());
 			for (const auto& [key, value] : renderer.properties.values)
 			{
 				Add(key);
@@ -368,15 +331,15 @@ namespace
 			IndirectBake::Surface surface;
 			surface.casts = renderer.castShadows;
 			Add(surface.casts ? "shadow" : "no-shadow");
-			surface.diffuse = ShaderValues::ToLinear(Property(renderer, "color", float4(1, 1, 1, 1))).xyz();
-			surface.emission = ShaderValues::ToLinear(Property(renderer, "emission", float4(0, 0, 0, 1))).xyz();
-			surface.cutoff = Property(renderer, "cutoff", 0.f);
-			surface.metallic = std::clamp(Property(renderer, "metallic", 0.f), 0.f, 1.f);
-			surface.albedoMap = Texture(Property(renderer, "albedo", TextureReference{}).id);
+			surface.diffuse = ShaderValues::ToLinear(renderer.Property(material, "color", float4(1, 1, 1, 1))).xyz();
+			surface.emission = ShaderValues::ToLinear(renderer.Property(material, "emission", float4(0, 0, 0, 1))).xyz();
+			surface.cutoff = renderer.Property(material, "cutoff", 0.f);
+			surface.metallic = std::clamp(renderer.Property(material, "metallic", 0.f), 0.f, 1.f);
+			surface.albedoMap = Texture(renderer.Property(material, "albedo", TextureReference{}).id);
 			if (surface.emission.MaxElement() > 0)
-				surface.emissionMap = Texture(Property(renderer, "emissionMap", TextureReference{}).id);
+				surface.emissionMap = Texture(renderer.Property(material, "emissionMap", TextureReference{}).id);
 			if (surface.metallic > 0)
-				surface.metallicMap = Texture(Property(renderer, "metallicRoughness", TextureReference{}).id);
+				surface.metallicMap = Texture(renderer.Property(material, "metallicRoughness", TextureReference{}).id);
 			if (!surface.diffuse.IsFinite() || !surface.emission.IsFinite() ||
 				!std::isfinite(surface.cutoff) || !std::isfinite(surface.metallic))
 				throw std::runtime_error("Correct invalid material inputs before baking.");
@@ -412,8 +375,10 @@ namespace
 			bool sun = !camera.environment || !camera.environment->followSun;
 			Add(sun ? "disk" : "clouds");
 			if (camera.environment) camera.environment->Apply(view, sky);
-			bool atmosphere = camera.environment && camera.environment->atmosphere && !sky;
-			bool cloudLayer = camera.environment && camera.environment->clouds;
+			// Polyx draws neither effect, so its bake must not contain their light.
+			const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
+			bool atmosphere = standard && camera.environment && camera.environment->atmosphere && !sky;
+			bool cloudLayer = standard && camera.environment && camera.environment->clouds;
 			if (atmosphere || cloudLayer)
 			{
 				auto parameters = camera.environment->SkyParameters(0);

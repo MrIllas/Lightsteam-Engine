@@ -16,7 +16,7 @@ namespace ImGui
 
 	ImTextureID GetLabelIcon(const char* label);
 
-	bool RenderProfileCombo(const char* label, RenderProfile& profile, bool allowInherit = false, bool mixed = false);
+	bool GraphicsPipelineCombo(const char* label, GraphicsPipeline& pipeline);
 
 	ImU32 DrawToggleFrame(const ImRect& bounds, bool selected, bool hovered, bool held);
 	bool ToggleButton(const char* label, bool selected, ImTextureID icon = ImTextureID_Invalid, float padding = 0.f);

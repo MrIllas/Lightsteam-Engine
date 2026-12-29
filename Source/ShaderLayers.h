@@ -221,8 +221,11 @@ float3 LS_ShadePBR(LightingContext context, PBRSurface surface, PBRLayers layers
 		reflectionContext.normalWS = LS_Unit(lerp(n, bent, abs(anisotropy) * (1 - roughness)));
 	}
 
-	bool hasReflection = LS_RaySettings.w > 0 || LS_Detail.w > 0 || LS_EnvironmentSettings.w > 0 ||
+	bool hasReflection = LS_Detail.w > 0 || LS_EnvironmentSettings.w > 0 ||
 		LS_ProbeCenter[0].w > 0 || LS_ProbeCenter[1].w > 0;
+#ifndef LS_DISABLE_RAYS
+	hasReflection = hasReflection || LS_RaySettings.w > 0;
+#endif
 	float2 weights = float2(1, 0);
 	[branch] if (hasReflection || glass || GetLightCount(context) > 0)
 	{

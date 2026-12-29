@@ -1,12 +1,12 @@
 #include "PolyxPipeline.h"
 #include "PolyxGrid.h"
 #include "TexelSplatting.h"
-#include "Tools/MathGeoLibUtilities.h"
-#include "ComponentAnimator.h"
-#include "ComponentMeshRenderer.h"
-#include "ComponentTransform.h"
-#include "GameObject.h"
-#include "GameTime.h"
+#include "../../Tools/MathGeoLibUtilities.h"
+#include "../../ComponentAnimator.h"
+#include "../../ComponentMeshRenderer.h"
+#include "../../ComponentTransform.h"
+#include "../../GameObject.h"
+#include "../../GameTime.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -197,11 +197,6 @@ namespace
 	}
 }
 
-int PolyxPipeline::Samples(const CameraOptions&) const
-{
-	return 1;
-}
-
 void PolyxPipeline::MapView(const Camera& camera, CameraMapping& view) const
 {
 	PolyxGrid::Fit(camera, view);
@@ -293,7 +288,7 @@ void PolyxPipeline::DescribeView(Graphics::ViewData& data, const Camera& camera,
 }
 
 void PolyxPipeline::Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
-	const std::vector<size_t>& visible, bool depth) const
+	const std::vector<size_t>& visible, bool depth, Graphics::Handle) const
 {
 	TexelSplatting::Draw(owner, raster, size, source, scene, visible, depth);
 	Renderer::Draw(raster, size, scene, visible, depth);
@@ -304,7 +299,17 @@ bool PolyxPipeline::CutsHoles(const CameraOptions& options) const
 	return options.polyx.wallFade > 0;
 }
 
-void PolyxPipeline::PreparePost(const CameraMapping& view, PostSettings& post) const
+// Photographic grading and lens effects work on a full-resolution image, not on the pixel grid.
+void PolyxPipeline::PlanPost(const Camera&, PostSettings& post, float&, float&) const
+{
+	post.lift = {};
+	post.gamma = post.gain = {1, 1, 1};
+	post.gradingLut.clear();
+	post.localExposure = post.grain = post.lensDistortion = post.chromaticAberration = 0;
+	post.depthOfField = post.motionBlur = 0;
+}
+
+void PolyxPipeline::PreparePost(const Camera&, const CameraMapping& view, float, bool, PostSettings& post, Graphics::CameraFinish&) const
 {
 	if (post.dither > 0) post.ditherOffset = PolyxGrid::DitherOffset(view);
 }

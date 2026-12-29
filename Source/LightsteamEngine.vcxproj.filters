@@ -486,6 +486,15 @@
     <ClCompile Include="WindowProjectSettings.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="Pipelines\Shared\ForwardProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\RayTracing\RayTracingProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="Pipelines\Polyx\PolyxProjectSettings.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="GameArchive.cpp">
       <Filter>Source\Tools\Build</Filter>
     </ClCompile>

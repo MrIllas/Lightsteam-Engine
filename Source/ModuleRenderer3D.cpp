@@ -25,9 +25,9 @@
 
 #pragma region RenderProperties
 
-RenderProfile ProjectRenderProfile()
+GraphicsPipeline ProjectGraphicsPipeline()
 {
-	return PlayerAPI::GetSettings().renderProfile;
+	return PlayerAPI::GetSettings().graphics.pipeline;
 }
 
 RenderProperties* RenderProperties::Instance()

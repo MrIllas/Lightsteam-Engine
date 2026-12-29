@@ -1,5 +1,6 @@
 #include "ComponentMeshRenderer.h"
 #include "BakedLighting.h"
+#include "RenderProfile.h"
 
 #include "GameObject.h"
 #include "ComponentTransform.h"
@@ -143,14 +144,12 @@ nlohmann::ordered_json ComponentMeshRenderer::SaveUnique(nlohmann::JsonData data
 	if (!materialId.empty()) data.SetString("Material Uuid", materialId);
 	if (skinIndex >= 0) data.SetInt("Skin", skinIndex);
 	if (!lods.empty()) data.data["lods"] = Lods();
-	data.SetInt("profile", int(profile));
 	data.SetInt("sortingLayer", sortingLayer);
 	data.SetInt("sortingOrder", sortingOrder);
 	data.SetInt("ink", ink);
-	data.SetInt("polyxSnap", int(polyx.snap));
-	data.SetInt("polyxReveal", int(polyx.reveal));
-	data.SetFloat("polyxYaw", polyx.yaw);
-	data.SetBool("polyxStatic", polyx.isStatic);
+#if LIGHTSTEAM_HAS_POLYX
+	polyx.Save(data.data);
+#endif
 	data.SetBool("castShadows", castShadows);
 	data.SetBool("receiveShadows", receiveShadows);
 	if (lightmap) data.data["Lightmap"] = lightmap->Save();
@@ -195,7 +194,6 @@ void ComponentMeshRenderer::LoadUnique(nlohmann::JsonData data)
 
 void ComponentMeshRenderer::SetRenderOptions(const nlohmann::ordered_json& data)
 {
-	const auto style = data.value("profile", RenderProfile::Inherit);
 	for (const char* key : {"sortingLayer", "sortingOrder"})
 	{
 		if (!data.contains(key)) continue;
@@ -205,18 +203,12 @@ void ComponentMeshRenderer::SetRenderOptions(const nlohmann::ordered_json& data)
 	}
 	if (data.contains("ink") && (!data.at("ink").is_number_integer() || data.at("ink") < 0 || data.at("ink") > 3))
 		throw std::runtime_error("Renderer ink must be Camera, Off, Black or White");
-	auto snap = data.value("polyxSnap", 0);
-	auto reveal = data.value("polyxReveal", 0);
-	if (reveal < 0 || reveal > 2) throw std::runtime_error("Invalid Polyx reveal role");
-	auto yaw = data.value("polyxYaw", 0.f);
-	bool fixed = data.value("polyxStatic", true);
-	if (snap < 0 || snap > int(PolyxMeshSettings::Snap::Off) || !std::isfinite(yaw) || yaw < 0 || yaw > 360)
-		throw std::runtime_error("Invalid Polyx snap settings");
-	profile = style;
+#if LIGHTSTEAM_HAS_POLYX
+	polyx.Load(data);
+#endif
 	sortingLayer = data.value("sortingLayer", 0);
 	sortingOrder = data.value("sortingOrder", 0);
 	ink = data.value("ink", 0);
-	polyx = {PolyxMeshSettings::Snap(snap), PolyxMeshSettings::Reveal(reveal), yaw, fixed};
 	castShadows = data.value("castShadows", true);
 	receiveShadows = data.value("receiveShadows", true);
 }

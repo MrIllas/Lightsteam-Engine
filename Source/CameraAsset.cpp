@@ -55,13 +55,13 @@ namespace
 		Camera camera;
 		const auto defaults = camera.Settings();
 		Json result = {{"version", 1}, {"effects", Json::array()}};
-		for (auto key : {"profile", "bloom", "bloomThreshold", "saturation", "contrast", "vignette", "outline",
+		for (auto key : {"bloom", "bloomThreshold", "saturation", "contrast", "vignette", "outline",
 			"crease", "outlineWidth", "inkColor", "colorLevels", "palette", "dither",
 			"lift", "gamma", "gain", "gradingLut", "lutStrength", "localExposure", "gradingVolumes",
 			"depthOfField", "focusDistance", "motionBlur", "grain", "lensDistortion", "chromaticAberration",
 			"temperature", "tint", "fogDensity", "fogHeight", "fogFalloff", "fogColor"})
 			result[key] = defaults.at(key);
-		if (!values.is_object()) throw std::runtime_error("Expected a rendering profile");
+		if (!values.is_object()) throw std::runtime_error("Expected a post-processing profile");
 		Json fields = Json::object();
 		for (const auto& [key, value] : values.items())
 		{
@@ -69,21 +69,20 @@ namespace
 			if (key != "version" && key != "effects") fields[key] = value;
 		}
 		if (!result.at("version").is_number_integer() || result.at("version") != 1)
-			throw std::runtime_error("Unsupported rendering profile version");
+			throw std::runtime_error("Unsupported post-processing profile version");
 		const auto& effects = result.at("effects");
 		if (!effects.is_array() || effects.size() > 8)
-			throw std::runtime_error("A rendering profile supports up to eight full-screen materials");
+			throw std::runtime_error("A post-processing profile supports up to eight full-screen materials");
 		for (const auto& effect : effects)
 			if (!effect.is_string() || effect == "") throw std::runtime_error("Expected a full-screen material ID");
 		camera.Configure(fields);
-		result["profile"] = camera.options.profile;
 		return result;
 	}
 }
 
 const RenderStyle& CameraAsset::Style()
 {
-	if (type != RESOURCE_TYPE::RENDER_PROFILE) throw std::logic_error("Expected a rendering profile");
+	if (type != RESOURCE_TYPE::RENDER_PROFILE) throw std::logic_error("Expected a post-processing profile");
 	if (!style)
 	{
 		auto fields = Settings();
@@ -93,7 +92,6 @@ const RenderStyle& CameraAsset::Style()
 		fields.erase("version");
 		Camera camera;
 		camera.Configure(fields);
-		result->profile = camera.options.profile;
 		result->post = camera.options.post;
 		style = std::move(result);
 	}

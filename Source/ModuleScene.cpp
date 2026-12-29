@@ -169,7 +169,7 @@ bool ModuleScene::Start()
 
 	if (app->game)
 	{
-		PlayerAPI::Configure(*app->game);
+		PlayerAPI::StartPlayer(*app->game);
 		app->audio->Begin(*app->game);
 		Physics::Configure(*app->game);
 		included = app->game->scenes;
@@ -269,7 +269,7 @@ void ModuleScene::Exchange(SceneDocument& document)
 void ModuleScene::NewScene()
 {
 	if (Playing() || Locked()) return;
-	LoadSnapshot({}, SceneFormat::CreateDefault(ProjectRenderProfile()).dump());
+	LoadSnapshot({}, SceneFormat::CreateDefault(ProjectGraphicsPipeline()).dump());
 }
 
 void ModuleScene::RelocateScene(const std::string& from, const std::string& to)
@@ -358,7 +358,7 @@ bool ModuleScene::SaveScene(const std::string& path)
 	if (app->game || Playing()) return false;
 	try
 	{
-		if (currentPath.empty() && sProps->root->lighting.empty() && ProjectRenderProfile() == RenderProfile::Standard)
+		if (currentPath.empty() && sProps->root->lighting.empty() && ProjectGraphicsPipeline() != GraphicsPipeline::Polyx)
 			CreateLighting(path);
 		std::vector<nlohmann::ordered_json> objects;
 		MeshImporter::SaveGameObjects(sProps->root, objects);
@@ -510,6 +510,7 @@ void ModuleScene::Stop()
 	Scripts::Stop();
 	app->audio->Stop();
 	GameTime::Stop();
+	PlayerAPI::EndPlay();
 	app->ui->ResetScene();
 	if (!authored) return;
 	delete sProps->root;

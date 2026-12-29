@@ -163,20 +163,30 @@ namespace
 	}
 }
 
-static void RenderingProfileFields(CameraAsset& asset, Inspector::Objects& controls)
+static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& controls)
 {
 	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
 	auto data = asset.Settings();
 	bool changed = false;
-	for (auto& [key, field] : data.items())
+	ImGui::SeparatorText("Post-Processing Profile");
+	for (auto scope : {Inspector::FieldScope::Shared, Inspector::FieldScope::Pipeline})
 	{
-		if (key == "version" || key == "effects") continue;
-		ImGui::PushID(key.c_str());
+		bool group = true;
+		for (auto& [key, field] : data.items())
 		{
-			Inspector::Row row(Inspector::Label(key), controls.column, false, field.is_number());
-			changed |= controls.Control(key, nullptr, {&field}, row.drag);
+			if (key == "version" || key == "effects" || Inspector::GraphicsField(CAMERA, key) != scope) continue;
+			if (group && scope == Inspector::FieldScope::Pipeline)
+			{
+				ImGui::SeparatorText(GraphicsPipelineName(ProjectGraphicsPipeline()));
+				group = false;
+			}
+			ImGui::PushID(key.c_str());
+			{
+				Inspector::Row row(Inspector::Label(key), controls.column, false, field.is_number());
+				changed |= controls.Control(key, nullptr, {&field}, row.drag);
+			}
+			ImGui::PopID();
 		}
-		ImGui::PopID();
 	}
 	ImGui::SeparatorText("Full-screen effects");
 	ImGui::TextWrapped("Effects run in order on linear color before grading. Each reads the original camera depth.");
@@ -480,17 +490,17 @@ void WindowInspector::DrawAssets()
 		}
 		ImGui::EndDisabled();
 	}
-	else if (kind == Kind::Skybox || kind == Kind::RenderTexture || kind == Kind::RenderProfile)
+	else if (kind == Kind::Skybox || kind == Kind::RenderTexture || kind == Kind::PostProcessingProfile)
 	{
 		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
 		ImGui::BeginDisabled(entry.folder.ReadOnly() || ScriptUI::Scene().Playing());
 		try
 		{
-			if (kind == Kind::RenderProfile)
+			if (kind == Kind::PostProcessingProfile)
 			{
 				const std::vector<GameObject*> none;
 				Inspector::Objects controls{*panel, ScriptUI::Scene(), column, none};
-				RenderingProfileFields(*static_cast<CameraAsset*>(asset), controls);
+				PostProcessingFields(*static_cast<CameraAsset*>(asset), controls);
 			}
 			else CameraAssetFields(*static_cast<CameraAsset*>(asset));
 		}

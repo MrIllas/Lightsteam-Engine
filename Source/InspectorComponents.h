@@ -12,6 +12,9 @@
 
 namespace Inspector
 {
+	enum class FieldScope { Shared, Pipeline, Hidden };
+	FieldScope GraphicsField(CO_TYPE type, const std::string& key);
+	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter);
 	struct Section;
 	struct Clip
 	{

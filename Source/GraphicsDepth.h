@@ -18,10 +18,6 @@ namespace Graphics
 	uint64_t ShadowRevision();
 	bool SupportsHdrLayer(int width, int height);
 
-	// Sampleable forward color and unbiased depth for the current display camera.
-	Handle BeginEyeCapture(int width, int height);
-	void EndEyeCapture();
-
 	// Optional normals, IDs and intact depth at the active layer's logical resolution.
 	bool BeginInk();
 	void EndInk();

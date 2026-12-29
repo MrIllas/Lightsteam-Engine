@@ -1,14 +1,23 @@
 #pragma once
 
-#include "Nlohmann/json_fwd.hpp"
+#if defined(LIGHTSTEAM_PLAYER_RASTERIZED) || defined(LIGHTSTEAM_PLAYER_POLYX)
+#define LIGHTSTEAM_HAS_RAYS 0
+#else
+#define LIGHTSTEAM_HAS_RAYS 1
+#endif
 
-// Keep the IDs used by existing scenes, C# scripts and GetSurfaceStyle().
-enum class RenderProfile
+#if defined(LIGHTSTEAM_PLAYER_RASTERIZED) || defined(LIGHTSTEAM_PLAYER_RAY_TRACING)
+#define LIGHTSTEAM_HAS_POLYX 0
+#else
+#define LIGHTSTEAM_HAS_POLYX 1
+#endif
+
+enum class GraphicsPipeline
 {
-	Inherit = -1,
-	Standard = 0,
-	Polyx = 5
+	Rasterized,
+	RayTracing,
+	Polyx
 };
 
-void from_json(const nlohmann::json& value, RenderProfile& profile);
-void from_json(const nlohmann::ordered_json& value, RenderProfile& profile);
+GraphicsPipeline ProjectGraphicsPipeline();
+const char* GraphicsPipelineName(GraphicsPipeline pipeline);

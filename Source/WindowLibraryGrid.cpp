@@ -44,7 +44,7 @@ namespace
 		{"Animation", RESOURCE_TYPE::ANIMATION_DATA},
 		{"Skyboxes", RESOURCE_TYPE::SKYBOX},
 		{"Render Textures", RESOURCE_TYPE::RENDER_TEXTURE},
-		{"Render Profiles", RESOURCE_TYPE::RENDER_PROFILE},
+		{"Post-Processing Profiles", RESOURCE_TYPE::RENDER_PROFILE},
 		{"Lighting", RESOURCE_TYPE::LIGHTING},
 		{"Fonts", RESOURCE_TYPE::UI_FONT},
 		{"UI Styles", RESOURCE_TYPE::UI_STYLE},

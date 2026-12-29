@@ -2,21 +2,29 @@
 
 #include "Renderer.h"
 
-// The work that differs between render profiles. Culling, lights, shadows, camera stacks and
-// GPU resources stay in the shared renderer. A pipeline has no state, so cameras with different
-// profiles can draw in the same frame. History that spans frames stays on the Camera.
+// Culling, lights, shadows, camera stacks and GPU resources stay in the shared
+// renderer. Pipelines are stateless. Each camera owns its own history.
 class RenderPipeline
 {
 public:
 	virtual ~RenderPipeline() = default;
 
-	static const RenderPipeline& For(RenderProfile profile);
+	static const RenderPipeline& For(GraphicsPipeline pipeline);
 
-	// Samples per pixel for the camera's request.
-	virtual int Samples(const CameraOptions& options) const = 0;
+	// Choose the exposure and keep only the post effects that the pipeline draws. The image is
+	// stored with preExposure applied, and the display pass removes it.
+	virtual void PlanPost(const Camera& camera, PostSettings& post, float& exposure, float& preExposure) const = 0;
+	// A Preserve overlay with the same area can draw into the sample grid of the view below it.
+	virtual bool SharesGrid() const = 0;
 	// The probe sees world geometry. Screen passes use the same items with per-view poses and LODs.
 	virtual void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
-		const std::vector<size_t>& visible, bool depth) const = 0;
+		const std::vector<size_t>& visible, bool depth, Graphics::Handle vectors) const = 0;
+
+	// Additional lighting can reuse the Forward+ visibility prepass. A surface capture also records normals and roughness.
+	enum class LightingInput { None, Depth, Surface };
+	virtual LightingInput LightingFor(const Camera& camera) const;
+	virtual void PrepareLighting(Camera& camera, const RenderScene& scene, Graphics::ViewData& view,
+		Graphics::SceneInputs& inputs, Graphics::Handle depth) const;
 
 	// The steps below keep the full-resolution view and the shared scene unless a pipeline overrides them.
 
@@ -30,7 +38,9 @@ public:
 		const float4x4& viewProjection, float2 size) const;
 	// Ink needs a mask to keep lines off the edges of these holes.
 	virtual bool CutsHoles(const CameraOptions& options) const;
-	virtual void PreparePost(const CameraMapping& view, PostSettings& post) const;
+	// Effects that depend on the finished view. Lens is false when overlays of other cameras are part of the image.
+	virtual void PreparePost(const Camera& camera, const CameraMapping& view, float frameSeconds, bool lens,
+		PostSettings& post, Graphics::CameraFinish& finish) const;
 
 	// Where a view shows something drawn outside the mesh list. Neither changes the simulation.
 

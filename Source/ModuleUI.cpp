@@ -328,7 +328,7 @@ static bool FollowTarget(const UI::Canvas& canvas, const ComponentUI& anchor, co
 	const auto& camera = CameraProperties::Instance()->gameView;
 	const auto view = camera.Mapping(width, height);
 	const auto world = transform->GetWorldMatrix().Transposed();
-	auto position = RenderPipeline::For(camera.Profile()).VisualWorld(camera, view, target, world).TranslatePart();
+	auto position = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, view, target, world).TranslatePart();
 	position.y += anchor.properties.value("offset", 0.f);
 	const auto projected = view.lens.ViewProjMatrix().Mul(float4(position, 1));
 	if (projected.w <= .0001f)

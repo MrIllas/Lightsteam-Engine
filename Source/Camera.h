@@ -3,7 +3,7 @@
 #include "MathGeoLib/include/MathGeoLib.h"
 #include "Nlohmann/json_fwd.hpp"
 #include "PostSettings.h"
-#include "PolyxSettings.h"
+#include "Pipelines/Polyx/PolyxSettings.h"
 #include "ExposureHistory.h"
 #include "RenderProfile.h"
 #include <string>
@@ -19,7 +19,7 @@ struct TexelProbe;
 struct VisualPick;
 struct RenderStyle;
 
-RenderProfile ProjectRenderProfile();
+GraphicsPipeline ProjectGraphicsPipeline();
 
 enum class DrawMode { Shaded, Unlit, ShadedWireframe, Wireframe };
 
@@ -62,11 +62,8 @@ struct CameraOptions
 	float ratio = 16.f / 9;
 	float4 rect = float4(0, 0, 1, 1);
 	float fov = 60, orthoSize = 5;
-	RenderProfile profile = RenderProfile::Inherit;
 	bool overridePost = false;
 	bool overrideEnvironment = false;
-	bool overrideQuality = false;
-	StandardQuality standardQuality;
 	int debugView = 0;
 	float daylight = 0;
 	float exposure = 0;
@@ -76,8 +73,7 @@ struct CameraOptions
 	void ApplyPhysicalLens(PostSettings& settings, const Frustum& lens, int height, float frameSeconds) const;
 	bool autoExposure = false;
 	float adaptationRate = 3;
-	bool toneMap = false, fxaa = false;
-	int samples = 1;
+	bool toneMap = false;
 	PostSettings post;
 	PolyxViewSettings polyx;
 
@@ -121,12 +117,14 @@ public:
 	float preExposure = 1;
 	static constexpr float captureScale = 1.f / 256;
 	void AdaptResolution(float milliseconds, uint64_t frame);
+	void SyncGraphicsProfile();
 	void ResetMotion();
 	std::shared_ptr<struct ShadowHistory> shadowHistory;
 	std::shared_ptr<struct RayHistory> rayHistory;
 	std::unordered_map<std::string, size_t> lodSelections;
 	bool requested = false;
 	bool captureReflection = false;
+	int captureShadowLimit = 0;
 	float4 capturePlane = float4(0, 0, 0, 0);
 	std::shared_ptr<struct PlanarCapture> planar;
 	// Reused by the Polyx pipeline between frames.
@@ -140,14 +138,16 @@ public:
 	void Configure(const nlohmann::ordered_json& data);
 	void CopyView(const Camera& source);
 	CameraRect Fit(int width, int height);
-	RenderProfile Profile() const;
+	GraphicsPipeline Pipeline() const;
 	CameraMapping Mapping(int width, int height) const;
 	CameraRect Presented(Camera& result, int width, int height) const;
 	void TrackTurn(uint64_t frame);
 	void ResetExposure();
 	void PrepareExposure(const CameraMapping& mapping, int width, int height);
 	bool Turning() const;
+	// Preserve overlays with incompatible viewports use the output depth image.
 	bool standardStack = false;
+	bool sceneView = false;
 	~Camera();
 
 	void LookAt(const float3& spot);
@@ -184,12 +184,12 @@ private:
 	{
 		uint64_t frame = 0;
 		int width = 0, height = 0, rasterWidth = 0, rasterHeight = 0;
-		RenderProfile profile = RenderProfile::Inherit;
 		bool stopped = true, orthographic = false;
 		float aperture = 0, time = 0;
 		float3 eye = float3::zero, front = float3::zero, up = float3::zero;
 	};
 	MeteredView metered;
+	std::string graphicsProfileId;
 	uint64_t lastScaleFrame = 0;
 	float dynamicScale = 1, smoothedTime = 0;
 	int stableFrames = 0;

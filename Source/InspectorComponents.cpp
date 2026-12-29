@@ -219,7 +219,6 @@ namespace Inspector
 				break;
 			case MESH_RENDERER:
 				result["Mesh Uuid"] = result["Model Uuid"] = result["Material Uuid"] = "";
-				result["profile"] = -1;
 				result["sortingLayer"] = 0;
 				result["sortingOrder"] = 0;
 				result["ink"] = 0;
@@ -409,7 +408,7 @@ namespace Inspector
 		option(MESH_RENDERER, "Rendering", "Mesh Renderer", "Draw a mesh with a material");
 		option(CAMERA, "Rendering", "Camera", "Add a game viewpoint");
 		option(REFLECTION_PROBE, "Lighting", "Reflection Probe", "Capture local reflections inside a box");
-		option(LIGHT, "Lighting", "Light", "Directional, point or spot lighting");
+		option(LIGHT, "Lighting", "Light", "Directional, point, spot or area lighting");
 		option(RIGIDBODY, "Physics", "Rigidbody", "Simulate motion and contacts");
 		option(CHARACTER_CONTROLLER, "Physics", "Character Controller", "Move a capsule against the world");
 		for (auto shape : ComponentColliders::shapes)
@@ -780,9 +779,12 @@ namespace Inspector
 			auto contains = [&](auto&& self, const Json& data) -> bool
 			{
 				for (auto& [k, v] : data.items())
-					if (Match(Label(k), panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
+				{
+					if (GraphicsField(type, k) == FieldScope::Hidden) continue;
+					if (MatchesField(type, k, panel.filter) || ((v.is_object() || v.is_array()) && self(self, v)) ||
 						(k == "shape" && Match(v.get<std::string>(), panel.filter)))
 						return true;
+				}
 				return false;
 			};
 			bool found = contains(contains, first);

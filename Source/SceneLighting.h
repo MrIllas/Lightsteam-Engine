@@ -36,9 +36,6 @@ public:
 	float exposure;
 	float irradianceIntensity;
 	float specularIntensity;
-	bool rayShadows, rayReflections, rayGI, rayHalfResolution;
-	int raySamples;
-	float rayDistance, raySunAngle;
 	bool atmosphere;
 	bool clouds;
 	bool volumetricClouds;
@@ -54,7 +51,6 @@ public:
 	float volumeDensity;
 	float volumeDistance;
 	float shaftStrength;
-	int volumeSteps;
 	struct FogVolume
 	{
 		float3 center, extents, color;
@@ -71,7 +67,23 @@ public:
 	std::vector<ProbeVolume> giVolumes;
 	float3 giCenter;
 	float giSpacing;
-	int giBudget;
 	float giStrength;
 	PostSettings fog;
+};
+
+// Match LS_SkyRadiance at diffuse roughness, with the cloud cover as a mean layer.
+// Live views and lighting bakes share it so both receive the same sky energy.
+class DiffuseSky
+{
+public:
+	DiffuseSky(const Camera& camera, const float4& parameters);
+	float3 Radiance(const float3& ray) const;
+
+private:
+	float3 sun;
+	float3 light;
+	float3 multiple;
+	float aerosol;
+	float cover;
+	float day;
 };

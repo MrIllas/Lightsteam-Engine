@@ -17,7 +17,7 @@ namespace Projects
 	inline constexpr char lastSceneFile[] = ".lightsteam/Undo/last-scene.txt";
 	std::string StartupScene(GameBuilder::Settings& settings, bool settingsLoaded);
 	std::filesystem::path Create(const std::filesystem::path& directory, const std::string& name,
-		RenderProfile renderProfile = RenderProfile::Standard, bool showcase = false);
+		GraphicsPipeline pipeline = GraphicsPipeline::Rasterized, bool showcase = false);
 	void PrepareRenderingShowcase(ModuleResources& resources);
 
 	void PopulateEmptyFolder(

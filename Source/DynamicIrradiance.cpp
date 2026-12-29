@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "DynamicIrradiance.h"
+#include "PlayerAPI.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
 #include "ModuleResources.h"
@@ -58,22 +59,6 @@ namespace
 		return float3(v[0], v[1], v[2]);
 	}
 
-	template<class T>
-	T Property(ComponentMeshRenderer& renderer, Material& material, const std::string& key, T fallback)
-	{
-		const auto& values = renderer.properties.values;
-		auto it = values.find(key);
-		if (it != values.end())
-		{
-			if (auto* value = std::get_if<T>(&it->second)) return *value;
-		}
-		if (auto field = material.Get(key))
-		{
-			if (auto* value = std::get_if<T>(&*field)) return *value;
-		}
-		return fallback;
-	}
-
 	struct SurfaceMap
 	{
 		const ResourceTexture* texture = nullptr;
@@ -90,7 +75,7 @@ namespace
 
 		void Resolve(ComponentMeshRenderer& renderer, Material& material, const std::string& map)
 		{
-			auto id = Property(renderer, material, map, TextureReference{}).id;
+			auto id = renderer.Property(&material, map, TextureReference{}).id;
 			if (id.empty() || id == "white") return;
 			if (id == "black") constant = float4(0, 0, 0, 1);
 			else if (id == "gray") constant = float4(.21586f, .21586f, .21586f, 1);
@@ -103,11 +88,11 @@ namespace
 					return;
 				}
 				std::string prefix = map == "albedo" ? "uv" : map;
-				transform = Property(renderer, material, prefix + "Transform", transform);
-				const float angle = Property(renderer, material, prefix + "Rotation", 0.f);
+				transform = renderer.Property(&material, prefix + "Transform", transform);
+				const float angle = renderer.Property(&material, prefix + "Rotation", 0.f);
 				sine = sinf(angle);
 				cosine = cosf(angle);
-				secondary = Property(renderer, material, map + "UV", 0.f) > .5f;
+				secondary = renderer.Property(&material, map + "UV", 0.f) > .5f;
 			}
 		}
 
@@ -146,10 +131,10 @@ namespace
 
 		Surface(ComponentMeshRenderer& renderer, Material& material)
 		{
-			color = ShaderValues::ToLinear(Property(renderer, material, "color", float4(1, 1, 1, 1)));
-			emission = ShaderValues::ToLinear(Property(renderer, material, "emission", float4(0, 0, 0, 1))).xyz();
-			metallic = std::clamp(Property(renderer, material, "metallic", 0.f), 0.f, 1.f);
-			cutoff = Property(renderer, material, "cutoff", 0.f);
+			color = ShaderValues::ToLinear(renderer.Property(&material, "color", float4(1, 1, 1, 1)));
+			emission = ShaderValues::ToLinear(renderer.Property(&material, "emission", float4(0, 0, 0, 1))).xyz();
+			metallic = std::clamp(renderer.Property(&material, "metallic", 0.f), 0.f, 1.f);
+			cutoff = renderer.Property(&material, "cutoff", 0.f);
 			albedo.Resolve(renderer, material, "albedo");
 			if (emission.MaxElement() > 0) glow.Resolve(renderer, material, "emissionMap");
 			if (metallic > 0) metal.Resolve(renderer, material, "metallicRoughness");
@@ -781,7 +766,7 @@ void DynamicIrradiance::Bind(const RenderScene& scene, const SceneLighting& ligh
 				schedule(first + j, region.xyz() + delta * region.w, region.w);
 			}
 		}
-		updated = std::min(lighting.giBudget, count);
+		updated = std::min(PlayerAPI::GetSettings().graphics.Active().giBudget, count);
 		std::partial_sort(queue.begin(), queue.begin() + updated, queue.begin() + count, [](const auto& a, const auto& b)
 		{
 			if (a.priority != b.priority) return a.priority > b.priority;

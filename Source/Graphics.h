@@ -272,9 +272,6 @@ namespace Graphics
 	void AbortLayer();
 	bool BeginShadow(int size, bool preserve = false);
 	void EndShadow();
-	Handle PreviousProbe();
-	Handle BeginProbe(int width, int height);
-	void EndProbe();
 	void SetWriteCoverage(bool enabled);
 	struct MotionStream
 	{

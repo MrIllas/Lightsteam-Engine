@@ -3,7 +3,6 @@
 #include "RenderPipeline.h"
 #include "VisualPick.h"
 #include "GraphicsDepth.h"
-#include "RayLighting.h"
 #include "CameraAsset.h"
 #include "Material.h"
 #include "PassMaterials.h"
@@ -96,14 +95,14 @@ namespace
 	{
 		auto* asset = CameraAsset::Find(camera.options.skybox, RESOURCE_TYPE::SKYBOX);
 		const bool daylight = camera.options.skybox.empty() && camera.options.daylight > 0 &&
-			(camera.environment || camera.Profile() == RenderProfile::Standard);
+			(camera.environment || camera.Pipeline() != GraphicsPipeline::Polyx);
 		if (!daylight && (!asset || !asset->problem.empty() || asset->GetProjectFile().empty())) return;
 		static Material neutral("Daylight", Shader::skybox);
 		if (asset && !asset->sky) asset->sky = std::make_unique<Material>("Skybox", Shader::skybox);
 		auto& material = daylight ? neutral : *asset->sky;
 		const auto* settings = daylight ? nullptr : &asset->Settings();
 		const bool cube = settings && settings->at("type") == 1;
-		const bool standard = camera.Profile() == RenderProfile::Standard;
+		const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
 		const bool tracked = daylight && camera.environment &&
 			(camera.environment->followSun || (standard && camera.environment->atmosphere));
 		for (std::string key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
@@ -222,7 +221,7 @@ namespace
 			!Contains(y.output, x.output) || !Contains(x.content, y.content) || !Contains(y.content, x.content))
 			return false;
 
-		if (a.pipeline == &RenderPipeline::For(RenderProfile::Standard))
+		if (a.pipeline->SharesGrid())
 		{
 			// A Preserve overlay draws into the base image. Keep the overlay's
 			// transform and lens, but use one sample grid and one final display transform.
@@ -291,46 +290,22 @@ namespace
 		for (auto* camera : cameras)
 		{
 			camera->standardStack = false;
+			camera->SyncGraphicsProfile();
 			const auto quality = camera->Quality();
 			const float milliseconds = quality.dynamicResolution ? Graphics::GpuMilliseconds("frame") : 0;
 			camera->AdaptResolution(milliseconds, Graphics::FrameCount() + 1);
 			camera->Fit(width, height);
 			camera->TrackTurn(Graphics::FrameCount() + 1);
-			views.push_back({camera, &RenderPipeline::For(camera->Profile()), camera->Mapping(width, height)});
+			views.push_back({camera, &RenderPipeline::For(camera->Pipeline()), camera->Mapping(width, height)});
 			auto& view = views.back();
 			const auto& options = camera->options;
 			view.post = camera->EffectivePost();
 			view.exposure = options.exposure;
 			view.dynamic = milliseconds > 0;
-			if (camera->Profile() == RenderProfile::Standard)
-			{
-				view.exposure += view.post.BlendVolumes(camera->frustum.pos.ptr());
-				if (options.physicalCamera && !options.autoExposure)
-				{
-					// Saturation-based photographic exposure, with Exposure as compensation.
-					view.exposure -= options.EV100() + std::log2(1.2f);
-				}
-				view.exposure = std::clamp(view.exposure, -32.f, 24.f);
-				if (!options.debugView)
-				{
-					// Reserve highlight headroom before the first FP16 write. Keep automatic
-					// metering independent of both the storage scale and exposure compensation.
-					if (options.autoExposure) view.preExposure = Camera::captureScale;
-					else if (view.exposure < -4 || options.physicalCamera)
-						view.preExposure = std::exp2(std::clamp(std::floor(view.exposure), -12.f, 0.f));
-				}
-			}
-			else
-			{
-				view.post.lift = {};
-				view.post.gamma = view.post.gain = {1, 1, 1};
-				view.post.gradingLut.clear();
-				view.post.localExposure = view.post.grain = view.post.lensDistortion = view.post.chromaticAberration = 0;
-				view.post.depthOfField = view.post.motionBlur = 0;
-			}
+			view.pipeline->PlanPost(*camera, view.post, view.exposure, view.preExposure);
 			ResolveEffects(*camera);
-			view.fxaa = quality.antiAliasing < 0 ? options.fxaa : quality.antiAliasing == 1;
-			view.samples = quality.antiAliasing < 0 ? view.pipeline->Samples(options) : (std::max)(1, quality.antiAliasing);
+			view.fxaa = quality.antiAliasing == 1;
+			view.samples = (std::max)(1, quality.antiAliasing);
 			view.temporal = quality.temporalUpscaling && !options.debugView;
 			const bool scaled = view.mapping.width != view.mapping.content.width || view.mapping.height != view.mapping.content.height;
 			view.layer = view.temporal || view.samples > 1 || view.mapping.pixelated || scaled ||
@@ -397,7 +372,6 @@ namespace
 		{
 			if (view.camera->standardStack)
 			{
-				view.pipeline = &RenderPipeline::For(view.camera->Profile());
 				view.mapping = view.camera->Mapping(width, height);
 				view.layer = view.share = false;
 			}
@@ -661,7 +635,6 @@ namespace
 		raster.CopyView(*view.camera);
 		raster.rasterMapping = view.mapping;
 		raster.shadowHistory = view.camera->shadowHistory;
-		raster.rayHistory = view.camera->rayHistory;
 		raster.planar = view.camera->planar;
 		raster.frustum = view.mapping.draw;
 		raster.position = raster.frustum.pos;
@@ -976,12 +949,9 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				if (mask && DrawInk(raster, size, visual, visible)) suppressOutline = false;
 			}
 			if (clear == Clear::Skybox) DrawSky(raster);
-			if (raster.rayHistory) raster.rayHistory->vectors = finish.vectors;
 			const auto count = visible.size();
-			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth);
-			if (raster.rayHistory) raster.rayHistory->vectors = 0;
+			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth, finish.vectors);
 			view.camera->shadowHistory = std::move(raster.shadowHistory);
-			view.camera->rayHistory = std::move(raster.rayHistory);
 			view.camera->planar = std::move(raster.planar);
 			if (view.layer && !view.share && !view.camera->postEffects.empty())
 			{
@@ -1004,9 +974,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				const auto& grid = base.mapping;
 				const auto& rect = grid.content;
 				auto post = base.post;
-				base.pipeline->PreparePost(grid, post);
-				if (independent && owner.Profile() == RenderProfile::Standard)
-					display.ApplyPhysicalLens(post, grid.draw, finish.temporal ? rect.height : grid.height, base.frameSeconds);
+				base.pipeline->PreparePost(owner, grid, base.frameSeconds, independent, post, finish);
 				post.smoothScale = !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
 				if (suppressOutline) post.outline = 0;
@@ -1014,7 +982,6 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				finish.nearClip = grid.draw.nearPlaneDistance;
 				finish.farClip = grid.draw.farPlaneDistance;
 				finish.orthographic = grid.draw.type == OrthographicFrustum;
-				finish.displayFxaa = base.fxaa && owner.Profile() == RenderProfile::Standard;
 				if (!post.gradingLut.empty() && post.lutStrength > 0 &&
 					ResourceProperties::Instance()->Find<ResourceTexture>(post.gradingLut.c_str()))
 				{

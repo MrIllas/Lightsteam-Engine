@@ -11,8 +11,9 @@
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
 #include "ModuleScene.h"
+#include "Pipelines/RayTracing/RayLighting.h"
 #include "Renderer.h"
-#include "RayLighting.h"
+#include "PlayerAPI.h"
 #include "SceneLighting.h"
 #include "DynamicIrradiance.h"
 #include "ResourceTexture.h"
@@ -69,12 +70,6 @@ namespace
 		bool value = data.at(key);
 		if (ImGui::Checkbox(label, &value)) data[key] = value;
 		return value;
-	}
-
-	void Count(Json& data, const char* key, const char* label, int min, int max)
-	{
-		int value = data.at(key);
-		if (ImGui::SliderInt(label, &value, min, max, "%d", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
 	}
 
 	void Position(Json& data, const char* key, const char* label, float minimum)
@@ -290,23 +285,6 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	Color(data, "ambient", "Ambient");
 	Number(data, "irradianceIntensity", "Diffuse light", 0, 64);
 	Number(data, "specularIntensity", "Reflections", 0, 64);
-	ImGui::SeparatorText("Hardware ray tracing");
-	if (!Graphics::RayQueriesSupported())
-		ImGui::TextWrapped("Ray queries are unavailable on this device. Raster lighting remains active.");
-	const bool shadows = Toggle(data, "rayShadows", "Ray-traced shadows");
-	const bool reflections = Toggle(data, "rayReflections", "Ray-traced reflections");
-	const bool bounce = Toggle(data, "rayGI", "Ray-traced diffuse bounce");
-	if (shadows || reflections || bounce)
-	{
-		Toggle(data, "rayHalfResolution", "Half resolution");
-		Count(data, "raySamples", "Samples per pixel", 1, 8);
-		Number(data, "rayDistance", "Ray distance", .1f, 10000.f, .2f);
-		if (shadows)
-		{
-			Number(data, "raySunAngle", "Sun diameter (degrees)", 0, 30, .01f);
-			ImGui::TextWrapped("Up to four shadow-casting lights use ray queries. Remaining lights use the shadow atlas.");
-		}
-	}
 	ImGui::SeparatorText("Directional light");
 	Sun(root, data);
 	ImGui::SeparatorText("Fog");
@@ -322,7 +300,6 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	if (volume || shafts || !data.at("localFog").empty())
 	{
 		Number(data, "volumeDistance", "Scattering distance", .1f, 10000, .2f);
-		Count(data, "volumeSteps", "Ray steps", 4, 64);
 	}
 	ImGui::SeparatorText("Indirect lighting");
 	if (Toggle(data, "dynamicGI", "Dynamic diffuse GI"))
@@ -334,8 +311,7 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 		bool adaptive = Toggle(data, "giAdaptive", "Refine near occluders");
 		int count = Graphics::irradianceCount + Graphics::detailProbeCount *
 			(adaptive ? Graphics::detailVolumeCount : int(data.at("giVolumes").size()));
-		Count(data, "giBudget", "Probes per frame", 1, count);
-		int budget = data.at("giBudget");
+		const int budget = PlayerAPI::GetSettings().graphics.Active().giBudget;
 		ImGui::TextWrapped("A 5 x 4 x 5 grid and 3 x 3 x 3 detail volumes replace the bake inside their bounds. "
 			"Updating %d probes takes at least %d frames.", count, (count + budget - 1) / budget);
 	}
@@ -390,7 +366,7 @@ void WindowLighting::Diagnostics(GameObject& root)
 	ImGui::Text("Scene environment   %s", world.lighting ? "Linked" : "Camera settings");
 	ImGui::Text("Sky GPU   %.3f ms", Graphics::GpuMilliseconds("sky"));
 	ImGui::Text("Fog GPU   %.3f ms", Graphics::GpuMilliseconds("fog"));
-	if (Graphics::RayQueriesSupported())
+	if (ProjectGraphicsPipeline() == GraphicsPipeline::RayTracing && Graphics::RayQueriesSupported())
 	{
 		ImGui::Text("Ray queries GPU   %.3f ms", Graphics::GpuMilliseconds("rayQueries"));
 		ImGui::Text("Ray hit textures   %s", Graphics::RayTexturesSupported() ? "Native" : "Reduced resolution");
@@ -408,8 +384,7 @@ void WindowLighting::Diagnostics(GameObject& root)
 	for (auto* item : CameraProperties::Instance()->gameCameras)
 	{
 		const auto& view = item->camera;
-		if (view.stats.rendered && world.lighting &&
-			(world.lighting->rayShadows || world.lighting->rayReflections || world.lighting->rayGI))
+		if (view.stats.rendered && ProjectGraphicsPipeline() == GraphicsPipeline::RayTracing)
 		{
 			const auto& stats = view.stats;
 			ImGui::TextWrapped("%s last render   Ray shadows %s   Reflections %s   Diffuse GI %s",

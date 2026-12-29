@@ -76,8 +76,20 @@ public static class Screen
 		Call("player", "", "resolution", new JsonArray(width, height, fullscreen));
 }
 
+public enum GraphicsPipeline { Rasterized, RayTracing, Polyx }
+
+public readonly record struct GraphicsProfile(string Id, string Name);
+
 public static class Graphics
 {
+	public static GraphicsPipeline Pipeline => (GraphicsPipeline)(int)Call("player", "", "pipeline");
+	public static GraphicsProfile[] Profiles => Call("player", "", "graphicsProfiles").Deserialize<GraphicsProfile[]>();
+	public static string ProfileId
+	{
+		get => (string)Call("player", "", "graphicsProfile");
+		set => Call("player", "", "graphicsProfile", value ?? throw new ArgumentNullException(nameof(value)));
+	}
+
 	public static string DeviceName => (string)Call("player", "", "device");
 	public static string ApiVersion => (string)Call("player", "", "api");
 	public static bool VSync

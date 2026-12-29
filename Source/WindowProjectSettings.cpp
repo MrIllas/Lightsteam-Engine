@@ -4,6 +4,7 @@
 #include "EditorTheme.h"
 #include "ModuleScene.h"
 #include "GameTime.h"
+#include "Graphics.h"
 #include "PlayerAPI.h"
 #include "PrefabEditor.h"
 #include "SceneFormat.h"
@@ -89,79 +90,42 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 						 }
 					 },
 					   "physics raycast mask", true}}},
-		{"Rendering", {{"Default profile", [this]
-		{
-			if (ImGui::RenderProfileCombo("##renderProfile", settings.game.renderProfile))
-				dirty = true;
-		}, "rendering lighting style shader camera polyx"},
-		{"Profile asset", [this]
-		{
-			auto& id = settings.game.renderProfileAsset;
-			auto* pool = ResourceProperties::Instance();
-			auto* profile = pool->Find<Resource>(id.c_str());
-			const auto name = profile ? profile->GetName() : (id.empty() ? "None" : "Missing profile");
-			if (!ImGui::BeginCombo("##renderProfileAsset", name.c_str())) return;
-			if (ImGui::Selectable("None", id.empty()))
+		{"Graphics", {
+			{"Rendering pipeline", [this] { DrawPipeline(); }, "rasterized ray tracing polyx restart", true},
+			{"Graphics profiles", [this] { DrawProfiles(); }, "quality preview default duplicate include in build", true},
+			{"Profile settings", [this] { DrawProfileSettings(); },
+				"quality post processing effects palette resolution upscaling shadows MSAA FXAA SSAO lighting probes", true},
+			{"Display", [] { ImGui::SeparatorText("Display"); }, "window resolution vsync", true},
+			{"Resolution", [this]
 			{
-				id.clear();
-				dirty = true;
-			}
-			for (const auto& [key, asset] : pool->resources)
-			{
-				if (!asset || asset->GetType() != RESOURCE_TYPE::RENDER_PROFILE) continue;
-				if (ImGui::Selectable((asset->GetName() + "##" + key).c_str(), key == id))
+				auto& game = settings.game;
+				int size[] = {game.width, game.height};
+				if (ImGui::InputInt2("##size", size))
 				{
-					id = key;
+					game.width = size[0];
+					game.height = size[1];
 					dirty = true;
+					pendingInput = ImGui::GetActiveID();
 				}
-			}
-			ImGui::EndCombo();
-		}, "rendering materials full screen effects profile palette"},
-		{"Standard 3D quality", [this]
-		{
-			auto& quality = settings.game.standardQuality;
-			dirty |= ImGui::SliderFloat("Render scale", &quality.renderScale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-			dirty |= ImGui::Checkbox("Dynamic resolution", &quality.dynamicResolution);
-			if (quality.dynamicResolution)
+			}, "width height"},
+			{"Window mode", [this]
 			{
-				dirty |= ImGui::SliderFloat("Minimum scale", &quality.minRenderScale, .5f, 1.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-				dirty |= ImGui::SliderFloat("GPU budget", &quality.frameBudget, 1, 100, "%.2f ms", ImGuiSliderFlags_AlwaysClamp);
-			}
-			dirty |= ImGui::Checkbox("Temporal upscaling", &quality.temporalUpscaling);
-			ImGui::SetItemTooltip("Uses temporal anti-aliasing at full scale. Replaces MSAA and FXAA where supported.");
-			const char* aa[] = {"Camera", "Off", "FXAA", "MSAA 2x", "MSAA 4x"};
-			int index = quality.antiAliasing == 4 ? 4 : quality.antiAliasing + 1;
-			if (ImGui::Combo("Anti-aliasing", &index, aa, IM_ARRAYSIZE(aa)))
-			{
-				quality.antiAliasing = index == 4 ? 4 : index - 1;
-				dirty = true;
-			}
-			const char* caps[] = {"Per light", "128", "256", "512", "1024"};
-			int limit = 0;
-			while (limit < 4 && quality.shadowResolution > (64 << limit)) ++limit;
-			if (ImGui::Combo("Shadow limit", &limit, caps, IM_ARRAYSIZE(caps)))
-			{
-				quality.shadowResolution = limit ? 64 << limit : 0;
-				dirty = true;
-			}
-			if (ImGui::DragFloat("Shadow range", &quality.shadowDistance, .5f, 0, 1e6f, "%.1f m", ImGuiSliderFlags_AlwaysClamp))
-			{
-				if (quality.shadowDistance < .1f) quality.shadowDistance = 0;
-				dirty = true;
-			}
-			ImGui::SetItemTooltip("Zero keeps each light's shadow distance.");
-			dirty |= ImGui::Checkbox("Cache static shadows", &quality.cacheShadows);
-			dirty |= ImGui::SliderFloat("Soft shadows (PCSS)", &quality.softShadows, 0, 12, "%.1f texels", ImGuiSliderFlags_AlwaysClamp);
-			dirty |= ImGui::SliderFloat("Sun contact shadows", &quality.contactShadows, 0, 2, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-			dirty |= ImGui::SliderFloat("Screen reflections", &quality.screenReflections, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-			dirty |= ImGui::Checkbox("Ground-truth AO (GTAO)", &quality.gtao);
-			dirty |= ImGui::SliderFloat("Ambient occlusion", &quality.ambientOcclusion, 0, 2, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-			if (quality.ambientOcclusion > 0)
-			{
-				dirty |= ImGui::DragFloat("Occlusion radius", &quality.occlusionRadius, .01f, .01f, 10.f, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
-				dirty |= ImGui::SliderInt("Occlusion samples", &quality.occlusionSamples, 4, 16, "%d", ImGuiSliderFlags_AlwaysClamp);
-			}
-		}, "resolution shadows MSAA FXAA SSAO", true}}},
+				auto& mode = settings.game.mode;
+				if (ImGui::BeginCombo("##mode", mode.c_str()))
+				{
+					for (auto option : {"Windowed", "Borderless", "Fullscreen"})
+					{
+						if (ImGui::Selectable(option, mode == option))
+						{
+							mode = option;
+							dirty = true;
+						}
+					}
+					ImGui::EndCombo();
+				}
+			}, "Windowed Borderless Fullscreen"},
+			Toggle("VSync", settings.game.vsync, changed)
+		}},
 		{"Time", {
 			{"Game time", [this] { DrawGameTime(); }, "elapsed delta frame count pause", true},
 			{"World speed", [this] { DrawWorldSpeed(); }, "simulation scale multiplier pause"},
@@ -181,40 +145,9 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 					  },
 						"physics acceleration metres"},
 						{"Layer collisions", [this] { DrawCollisionMatrix(); }, "physics collision matrix ignore", true}}},
-		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup}, {"Display", {{"Resolution", [this]
-																																																																																																																																																	{
-																																																																																																																																																		auto& game = settings.game;
-																																																																																																																																																		int size[] = {game.width, game.height};
-																																																																																																																																																		if (ImGui::InputInt2("##size", size))
-																																																																																																																																																		{
-																																																																																																																																																			game.width = size[0];
-																																																																																																																																																			game.height = size[1];
-																																																																																																																																																			dirty = true;
-																																																																																																																																																			pendingInput = ImGui::GetActiveID();
-																																																																																																																																																		}
-																																																																																																																																																	},
-																																																																																																																																																	   "width height"},
-																																																																																																																																																	  {"Window mode", [this]
-																																																																																																																																																	   {
-																																																																																																																																																		   auto& mode = settings.game.mode;
-																																																																																																																																																		   if (ImGui::BeginCombo("##mode", mode.c_str()))
-																																																																																																																																																		   {
-																																																																																																																																																			   for (auto option : {"Windowed", "Borderless", "Fullscreen"})
-																																																																																																																																																			   {
-																																																																																																																																																				   if (ImGui::Selectable(option, mode == option))
-																																																																																																																																																				   {
-																																																																																																																																																					   mode = option;
-																																																																																																																																																					   dirty = true;
-																																																																																																																																																				   }
-																																																																																																																																																			   }
-																																																																																																																																																			   ImGui::EndCombo();
-																																																																																																																																																		   }
-																																																																																																																																																	   },
-																																																																																																																																																		  "Windowed Borderless Fullscreen"},
-																																																																																																																																																	  Toggle("VSync", settings.game.vsync, changed)},
-																																																																																																																																														  buildGroup},
+		{"General", {{"Scenes in build", [this] { DrawScenes(); }, "startup add open scene remove up down", true}, {"Additional resources", [this] { DrawResources(); }, "assets clear", true}, Toggle("Development build", settings.game.development, changed), Toggle("Include debug symbols", settings.symbols, changed), Toggle("Compress game data", settings.game.compressed, changed), {"Output folder", [this] { DrawText(settings.output, "Output folder"); }}, {"Build", [this] { DrawBuild(); }, "Build and Run Show in Explorer Windows x64 Vulkan", true}}, buildGroup},
 		{"AGENTS.md", {{"Instructions", [this] { instructions.Draw(); }, "project AI Markdown skills", true}}, "Ember"}};
-	Load();
+	Load(true);
 }
 
 void WindowProjectSettings::DrawGameTime()
@@ -254,13 +187,16 @@ void WindowProjectSettings::DrawWorldTime()
 	ImGui::Text("Discarded time: %.6f s", world.droppedTime);
 }
 
-void WindowProjectSettings::Load()
+void WindowProjectSettings::Load(bool startup)
 {
 	try
 	{
 		settings = GameBuilder::LoadSettings();
 		if (GameTime::IsStopped())
-			PlayerAPI::Configure(settings.game);
+		{
+			if (startup) PlayerAPI::Configure(settings.game);
+			else PlayerAPI::ApplySettings(settings.game);
+		}
 		loaded = true;
 		status.clear();
 	}
@@ -282,7 +218,7 @@ void WindowProjectSettings::SavePending()
 		settings.game.ValidatePhysics();
 		GameBuilder::SaveSettings(settings);
 		if (GameTime::IsStopped())
-			PlayerAPI::Configure(settings.game);
+			PlayerAPI::ApplySettings(settings.game);
 		status.clear();
 	}
 	catch (const std::exception& e)
@@ -328,6 +264,12 @@ void WindowProjectSettings::Report(std::string message, bool error)
 
 void WindowProjectSettings::Build(bool run)
 {
+	if (loaded && settings.game.graphics.pipeline != ProjectGraphicsPipeline())
+	{
+		OpenCategory("Graphics");
+		Report("Restart the engine to activate the selected rendering pipeline before building.", true);
+		return;
+	}
 	if (loaded && ProjectHistory::current && !ProjectHistory::current->ReadyToBuild(run)) return;
 	OpenCategory("General");
 	if (!loaded) return;
@@ -472,6 +414,201 @@ static void SameLineIfFits(const char* label)
 	if (ImGui::GetItemRectMax().x + width <= right) ImGui::SameLine();
 }
 
+void WindowProjectSettings::DrawPipeline()
+{
+	auto& graphics = settings.game.graphics;
+	const auto running = ProjectGraphicsPipeline();
+	ImGui::SeparatorText("Rendering pipeline");
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	auto next = graphics.pipeline;
+	if (ImGui::GraphicsPipelineCombo("##pipeline", next))
+	{
+		graphics.SetPipeline(next);
+		dirty = true;
+	}
+	if (running != graphics.pipeline)
+	{
+		ImGui::TextWrapped("%s is running. Restart the engine to activate %s and edit its profiles.",
+			GraphicsPipelineName(running), GraphicsPipelineName(graphics.pipeline));
+		if (ImGui::Button("Keep current pipeline"))
+		{
+			graphics.SetPipeline(running);
+			dirty = true;
+		}
+	}
+	else
+	{
+		ImGui::TextWrapped("Applies to the whole project. Changing the pipeline requires an engine restart.");
+	}
+	ImGui::EndDisabled();
+}
+
+void WindowProjectSettings::DrawProfiles()
+{
+	auto& graphics = settings.game.graphics;
+	if (graphics.pipeline != ProjectGraphicsPipeline()) return;
+	ImGui::SeparatorText("Graphics profiles");
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	if (ImGui::BeginCombo("##preview", graphics.Active().name.c_str()))
+	{
+		for (const auto& profile : graphics.profiles)
+		{
+			if (profile.pipeline != graphics.pipeline) continue;
+			ImGui::PushID(profile.id.c_str());
+			const bool selected = graphics.Active().id == profile.id;
+			std::string label = profile.name;
+			if (profile.startup) label += "  (Default)";
+			else if (profile.includeInBuild) label += "  (In build)";
+			if (ImGui::Selectable(label.c_str(), selected) && !selected && graphics.Select(profile.id))
+			{
+				PlayerAPI::ApplySettings(settings.game);
+			}
+			if (selected) ImGui::SetItemDefaultFocus();
+			ImGui::PopID();
+		}
+		ImGui::EndCombo();
+	}
+	ImGui::SetItemTooltip("Preview any profile of this pipeline. Set as Default changes the game startup profile.");
+	DrawProfileActions();
+	auto& active = graphics.Active();
+	if (active.startup)
+	{
+		ImGui::TextDisabled("Default profile. Always included in builds.");
+	}
+	else
+	{
+		if (ImGui::Button("Set as Default"))
+		{
+			graphics.SetDefault(active.id);
+			dirty = true;
+		}
+		SameLineIfFits("Include in Build   ");
+		dirty |= ImGui::Checkbox("Include in Build", &active.includeInBuild);
+	}
+	ImGui::EndDisabled();
+}
+
+void WindowProjectSettings::DrawProfileActions()
+{
+	auto& graphics = settings.game.graphics;
+	const auto& active = graphics.Active();
+	const bool only = std::ranges::none_of(graphics.profiles, [&](const GraphicsProfile& item)
+	{
+		return item.pipeline == graphics.pipeline && item.id != active.id;
+	});
+	for (std::string_view action : {"New", "Duplicate", "Rename", "Delete"})
+	{
+		const bool remove = action == "Delete";
+		const bool rename = action == "Rename";
+		const bool duplicate = action == "Duplicate";
+		if (action != "New") SameLineIfFits(action.data());
+		const auto title = std::string(action) + " graphics profile";
+		ImGui::BeginDisabled(remove && only);
+		if (ImGui::Button(action.data()))
+		{
+			profileName = rename ? active.name : duplicate ? active.name + " Copy" : "";
+			ImGui::OpenPopup(title.c_str());
+		}
+		ImGui::EndDisabled();
+		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) continue;
+		bool valid = true;
+		bool enter = false;
+		if (remove)
+		{
+			ImGui::Text("Delete profile \"%s\"?", active.name.c_str());
+		}
+		else
+		{
+			if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(20 * ImGui::GetFontSize());
+			enter = ImGui::InputText("Name", &profileName, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+			valid = profileName.find_first_not_of(" \t\r\n") != std::string::npos;
+			if (valid && std::ranges::any_of(graphics.profiles, [&](const GraphicsProfile& item)
+			{
+				return item.pipeline == graphics.pipeline && item.name == profileName && (!rename || item.id != active.id);
+			}))
+			{
+				valid = false;
+				ImGui::TextDisabled("This pipeline already has a profile with that name.");
+			}
+		}
+		ImGui::BeginDisabled(!valid);
+		const bool commit = ImGui::Button(remove ? "Delete" : rename ? "Rename" : "Create") || enter;
+		ImGui::EndDisabled();
+		if (commit && valid)
+		{
+			if (remove)
+			{
+				const auto id = active.id;
+				graphics.Remove(id);
+			}
+			else if (rename) graphics.Active().name = profileName;
+			else graphics.Create(profileName, duplicate);
+			dirty = true;
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+		ImGui::EndPopup();
+		break;
+	}
+}
+
+void WindowProjectSettings::DrawPostProcessing(std::string& id)
+{
+	auto* pool = ResourceProperties::Instance();
+	auto* asset = pool->Find<Resource>(id.c_str());
+	const auto name = asset ? asset->GetName() : (id.empty() ? "None" : "Missing profile");
+	if (!ImGui::BeginCombo("Post-processing profile", name.c_str())) return;
+	if (ImGui::Selectable("None", id.empty()))
+	{
+		id.clear();
+		dirty = true;
+	}
+	auto assets = pool->GetResourcePool<Resource>(RESOURCE_TYPE::RENDER_PROFILE);
+	std::ranges::sort(assets, {}, &Resource::GetAssetsFile);
+	for (auto* item : assets)
+	{
+		if (ImGui::Selectable(item->GetAssetsFile().c_str(), id == item->GetUUID()))
+		{
+			id = item->GetUUID();
+			dirty = true;
+		}
+	}
+	ImGui::EndCombo();
+}
+
+void WindowProjectSettings::DrawProfileSettings()
+{
+	auto& graphics = settings.game.graphics;
+	if (graphics.pipeline != ProjectGraphicsPipeline()) return;
+	auto& profile = graphics.Active();
+	ImGui::PushID(profile.id.c_str());
+	ImGui::SeparatorText(GraphicsPipelineName(graphics.pipeline));
+	ImGui::TextDisabled("Editing %s", profile.name.c_str());
+	ImGui::BeginDisabled(!GameTime::IsStopped());
+	ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x * .5f);
+	DrawPostProcessing(profile.postProcessing);
+	if (graphics.pipeline == GraphicsPipeline::Polyx)
+	{
+		DrawPolyxQuality(profile.polyx);
+	}
+	else
+	{
+		if (graphics.pipeline == GraphicsPipeline::RayTracing) DrawRayQuality(profile.rays);
+		DrawForwardQuality(profile.quality);
+	}
+	if (ImGui::CollapsingHeader("Lighting budgets", ImGuiTreeNodeFlags_DefaultOpen))
+	{
+		dirty |= ImGui::SliderInt("GI probes per frame", &profile.giBudget, 1, Graphics::irradianceCapacity, "%d", ImGuiSliderFlags_AlwaysClamp);
+		dirty |= ImGui::SliderInt("Volumetric steps", &profile.volumeSteps, 4, 64, "%d", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SetItemTooltip("Set up the atmosphere, fog and indirect lighting in the Lighting window.");
+	}
+	ImGui::PopItemWidth();
+	ImGui::EndDisabled();
+	ImGui::PopID();
+}
+
 void WindowProjectSettings::DrawScenes()
 {
 	ImGui::SeparatorText("Scenes in build");
@@ -614,9 +751,13 @@ void WindowProjectSettings::DrawCollisionMatrix()
 void WindowProjectSettings::DrawBuild()
 {
 	ImGui::SeparatorText("Windows x64 / Vulkan");
+	const bool pending = settings.game.graphics.pipeline != ProjectGraphicsPipeline();
+	if (pending) ImGui::TextWrapped("Restart the engine to apply the pipeline change before building.");
+	ImGui::BeginDisabled(pending);
 	if (ImGui::Button("Build")) Build(false);
 	SameLineIfFits("Build and Run");
 	if (ImGui::Button("Build and Run")) Build(true);
+	ImGui::EndDisabled();
 	if (!lastBuild.empty())
 	{
 		SameLineIfFits("Show in Explorer");

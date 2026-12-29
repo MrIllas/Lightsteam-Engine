@@ -15,7 +15,7 @@
 #pragma region CameraProperties
 CameraProperties::CameraProperties()
 {
-	editorCamera.options.profile = RenderProfile::Standard;
+	editorCamera.sceneView = true;
 }
 
 ComponentCamera* CameraProperties::Main() const

@@ -221,7 +221,7 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		throw std::runtime_error("Select exactly one active main camera.");
 }
 
-nlohmann::ordered_json SceneFormat::CreateDefault(RenderProfile profile)
+nlohmann::ordered_json SceneFormat::CreateDefault(GraphicsPipeline pipeline)
 {
 	using Json = nlohmann::ordered_json;
 	const auto rootId = LS_UUID::Generate();
@@ -241,12 +241,12 @@ nlohmann::ordered_json SceneFormat::CreateDefault(RenderProfile profile)
 		{"UUID", LS_UUID::Generate()},
 		{"Active", true},
 		{"Main_camera", true}};
-	if (profile == RenderProfile::Polyx) camera["Camera"] = {{"projection", 1}, {"pixelRows", 180}, {"orthographicSize", 2.5f}};
+	if (pipeline == GraphicsPipeline::Polyx) camera["Camera"] = {{"projection", 1}, {"orthographicSize", 2.5f}};
 	LightSettings daylight;
-	if (profile == RenderProfile::Standard)
+	if (pipeline != GraphicsPipeline::Polyx)
 	{
 		camera["Camera"] = {{"daylight", 1.f}, {"clearFlags", int(CameraOptions::Clear::Skybox)},
-			{"toneMap", true}, {"fxaa", true}};
+			{"toneMap", true}};
 		daylight.intensity = 2.7f;
 		daylight.shadows = true;
 		daylight.shadow.resolution = 1024;

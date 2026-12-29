@@ -226,9 +226,9 @@ a PBR response, cel bands or custom HLSL. Choose each effect in the scene's
 | 2F | Reuse unchanged per-flight scene acceleration structures. Skip rough reflections and reject invalid history using motion when available, hit distance and changes to lights and materials. | Profile dense vegetation and animated geometry. Half-resolution reconstruction still trades detail for speed. |
 | 2G | The local hybrid benchmark checks successful per-effect activation across measured frames, timing replays and captures. Strict acceptance requires matched HDRP input, image tolerances and a frame budget. | Matched HDRP evidence and independent non-RT hardware testing remain outstanding. |
 
-[RayLighting.cpp](../Source/RayLighting.cpp) chooses the geometry and lights.
-[GraphicsRays.inl](../Source/GraphicsRays.inl) records acceleration builds,
-barriers and the [compute pass](../Source/RayLighting.hlsl). Each camera owns
+[RayLighting.cpp](../Source/Pipelines/RayTracing/RayLighting.cpp) chooses the geometry and lights.
+[GraphicsRays.inl](../Source/Pipelines/RayTracing/GraphicsRays.inl) records acceleration builds,
+barriers and the [compute pass](../Source/Pipelines/RayTracing/RayLighting.hlsl). Each camera owns
 its two flight slots. Unsupported devices use raster lighting. See the
 [Khronos build synchronization requirements](https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdBuildAccelerationStructuresKHR.html)
 and the [Vulkan ray query example](https://docs.vulkan.org/tutorial/latest/courses/18_Ray_tracing/03_Ray_query_shadows.html).
@@ -306,7 +306,7 @@ is permanently out of scope.
 
 ## Target frame order
 
-The [Standard pipeline](../Source/StandardPipeline.cpp) requests the work for a view.
+The [Rasterized](../Source/Pipelines/Rasterized/RasterizedPipeline.cpp) and [Ray-tracing](../Source/Pipelines/RayTracing/RayTracingPipeline.cpp) pipelines use the same [Forward+ pass](../Source/ForwardPass.cpp) for each view.
 [Camera composition](../Source/CameraRendering.cpp) owns the camera order and final output.
 The [Vulkan backend](../Source/Graphics.cpp) owns targets, synchronization and retirement.
 

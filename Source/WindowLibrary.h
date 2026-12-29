@@ -64,7 +64,7 @@ private:
 		PlainText,
 		Json,
 		Skybox,
-		RenderProfile,
+		PostProcessingProfile,
 		Lighting,
 		RenderTexture,
 		Material,

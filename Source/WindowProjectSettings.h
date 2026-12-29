@@ -29,10 +29,19 @@ private:
 	int selectedScene = -1;
 	std::string status, dialog, sceneError;
 	std::filesystem::path lastBuild;
+	std::string profileName;
+	void DrawPipeline();
+	void DrawProfiles();
+	void DrawProfileActions();
+	void DrawProfileSettings();
+	void DrawForwardQuality(StandardQuality& quality);
+	void DrawRayQuality(RayQuality& rays);
+	void DrawPolyxQuality(PolyxQuality& polyx);
+	void DrawPostProcessing(std::string& id);
 	void DrawGameTime();
 	void DrawWorldSpeed();
 	void DrawWorldTime();
-	void Load();
+	void Load(bool startup = false);
 	bool DrawStatus() override;
 	bool PageEnabled(const Category& page) const override { return loaded || (page.group && strcmp(page.group, "Ember") == 0); }
 	void DrawText(std::string& value, const char* picker = nullptr);

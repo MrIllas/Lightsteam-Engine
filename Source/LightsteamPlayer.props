@@ -1,0 +1,26 @@
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <TargetName>LightsteamPlayer.$(PlayerPipeline)</TargetName>
+    <PlayerDefine Condition="'$(PlayerPipeline)'=='Rasterized'">LIGHTSTEAM_PLAYER_RASTERIZED</PlayerDefine>
+    <PlayerDefine Condition="'$(PlayerPipeline)'=='RayTracing'">LIGHTSTEAM_PLAYER_RAY_TRACING</PlayerDefine>
+    <PlayerDefine Condition="'$(PlayerPipeline)'=='Polyx'">LIGHTSTEAM_PLAYER_POLYX</PlayerDefine>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PreprocessorDefinitions>LIGHTSTEAM_PLAYER_PIPELINE=$(PlayerPipeline);$(PlayerDefine);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <!-- Player objects resolve these symbols before the linker's archive search.
+       Editor and tools use the full implementations in LightsteamCore.lib. -->
+  <ItemGroup>
+    <ClCompile Include="RenderPipeline.cpp" />
+    <ClCompile Include="Graphics.cpp" />
+    <ClCompile Include="CameraSettings.cpp" />
+    <ClCompile Include="ComponentMeshRenderer.cpp" />
+    <ClCompile Include="GameConfig.cpp" />
+    <ClCompile Include="PlayerAPI.cpp" />
+    <ClCompile Include="RuntimeMaterials.cpp" />
+    <ClCompile Include="Shader.cpp" />
+    <ClCompile Include="ShaderManager.cpp" />
+  </ItemGroup>
+</Project>

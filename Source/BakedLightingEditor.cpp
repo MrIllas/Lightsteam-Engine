@@ -379,11 +379,9 @@ void ProbeCapture::RecordAt(const std::array<float, 3>& center)
 	RenderScene scene;
 	Renderer::Collect(props->root, scene, props->hidden);
 	Camera camera;
+	camera.captureReflection = true;
 	if (probeId.empty()) camera.options.skybox = assetId;
 	else SceneLighting::Resolve(camera, scene);
-	camera.options.profile = RenderProfile::Standard;
-	camera.options.overrideQuality = true;
-	camera.captureReflection = true;
 	camera.frustum.pos = {center[0], center[1], center[2]};
 	camera.position = camera.frustum.pos;
 	std::vector<size_t> visible;

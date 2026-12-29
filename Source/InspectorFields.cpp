@@ -7,12 +7,13 @@
 #include "ComponentCamera.h"
 #include "CameraAsset.h"
 #include "ModuleCamera3D.h"
-#include "TexelSplatting.h"
+#include "Pipelines/Polyx/TexelSplatting.h"
 #include "ComponentMeshRenderer.h"
 #include "ResourceMesh.h"
 #include "GameObject.h"
 #include "Physics.h"
 #include "GameConfig.h"
+#include "PlayerAPI.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -25,23 +26,19 @@ namespace Inspector
 			auto* cameras = CameraProperties::Instance();
 			const auto& view = cameras->OwnsGameView(component) ? cameras->gameView : component.camera;
 			if (view.stats.rendered && view.Quality().temporalUpscaling && !view.stats.temporalActive)
-				ImGui::TextWrapped("Temporal reconstruction requires an independent Standard 3D view with readable depth and HDR.");
+				ImGui::TextWrapped("Temporal reconstruction requires an independent view with readable depth and HDR.");
 			if (view.options.autoExposure && view.stats.rendered && !view.stats.autoExposureActive)
 				ImGui::TextWrapped("Using manual exposure. Auto exposure needs HDR, compute support and a compatible stack.");
-			const auto aa = view.Quality().antiAliasing;
-			const int requested = aa < 0 ? view.options.samples : (std::max)(aa, 1);
-			if (requested > 1 && !view.stats.temporalActive)
+			const int requested = view.Quality().antiAliasing;
+			if (requested > 1 && !view.stats.temporalActive && view.stats.rendered && view.stats.effectiveSamples != requested)
 			{
-				if (view.Profile() == RenderProfile::Polyx)
-					ImGui::TextWrapped("Polyx uses one sample per pixel. The MSAA setting applies to Standard 3D.");
-				else if (view.stats.rendered && view.stats.effectiveSamples != requested)
-					ImGui::TextWrapped("MSAA requests %dx. This device or camera stack uses %dx.", requested, view.stats.effectiveSamples);
+				ImGui::TextWrapped("MSAA requests %dx. This device or camera stack uses %dx.", requested, view.stats.effectiveSamples);
 			}
 			if (view.standardStack)
 			{
-				ImGui::TextWrapped("This stack uses Standard to preserve shared depth or multiply blending. Match the grids and effects of Preserve views, or isolate multiply materials in a separate full-resolution pass.");
-				return;
+				ImGui::TextWrapped("This stack requires native resolution to preserve depth or multiply blending.");
 			}
+			if (view.Pipeline() != GraphicsPipeline::Polyx) return;
 			if (TexelSplatting::Enabled(view))
 			{
 				ImGui::TextWrapped("Experimental splatting uses each static opaque mesh's shader in the camera view. Depth checks reject hidden samples and ordinary geometry fills gaps.");
@@ -56,9 +53,9 @@ namespace Inspector
 					ImGui::Text("Probe %s at (%.2f, %.2f, %.2f)", state == Status::Captured ? "captured" : "reused", center.x, center.y, center.z);
 				}
 			}
-			if (view.Profile() == RenderProfile::Polyx && view.options.polyx.pixelSnapping && view.frustum.type == PerspectiveFrustum)
+			if (view.options.polyx.pixelSnapping && view.frustum.type == PerspectiveFrustum)
 				ImGui::TextWrapped("Perspective Polyx snaps motion at each pivot's depth. Select Orthographic for a uniform world grid and Smooth Pan.");
-			if (!view.stats.height || view.Profile() != RenderProfile::Polyx) return;
+			if (!view.stats.height) return;
 			// Statistics already contain the fitted output dimensions.
 			Camera fitted;
 			fitted.CopyView(view);
@@ -69,7 +66,7 @@ namespace Inspector
 			float scale = float(mapping.content.height) / (mapping.crop.w * mapping.height);
 			ImGui::Text("Grid %d x %d   Raster %d x %d   %.2fx", mapping.columns, mapping.rows, mapping.width, mapping.height, scale);
 			if (mapping.reduced) ImGui::TextWrapped("The output is smaller than the grid. Reduce pixel rows to retain detail.");
-			else if (view.options.polyx.pixelFit == PolyxViewSettings::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
+			else if (PlayerAPI::GetSettings().graphics.Active().polyx.pixelFit == PolyxQuality::Fit::Fill && fabsf(scale - roundf(scale)) > .0001f)
 				ImGui::TextWrapped("Fill distributes fractional pixels unevenly. Adaptive or locked framing keeps integer scale.");
 			if (view.frustum.type == OrthographicFrustum && mapping.snapMotion && !mapping.snap)
 				ImGui::TextWrapped("Camera snapping pauses while turning. Objects still snap to the grid.");
@@ -89,18 +86,16 @@ namespace Inspector
 			if (key == "connected") return "Connected to";
 			if (key == "trigger") return "Is Trigger";
 			if (key == "fov") return "Field of View";
-			if (key == "profile") return "Render Profile";
-			if (key == "profileAsset") return "Profile Asset";
+			if (key == "profileAsset") return "Post-Processing Profile";
 			if (key == "overrideEnvironment") return "Override Scene Lighting";
 			if (key == "overridePost") return "Override Post Effects";
-			if (key == "fxaa") return "FXAA";
-			if (key == "samples") return "MSAA";
-			if (key == "polyxYaw") return "Polyx Yaw Step";
+			if (key == "polyxSnap") return "Snap Pivot";
+			if (key == "polyxYaw") return "Yaw Step";
 			if (key == "texelSplatting") return "Texel Splatting (Experimental)";
 			if (key == "crease") return "Crease (degrees)";
 			if (key == "polyxStatic") return "Static for Texel Splatting";
-			if (key == "polyxReveal") return "Polyx Reveal Role";
-			if (key == "poseRate") return "Polyx Pose Rate";
+			if (key == "polyxReveal") return "Reveal Role";
+			if (key == "poseRate") return "Pose Rate";
 			if (key == "aspectMode") return "Aspect Ratio";
 			if (key == "near") return "Near Clip";
 			if (key == "far") return "Far Clip";
@@ -262,6 +257,36 @@ namespace Inspector
 		}
 	} // namespace
 
+	FieldScope GraphicsField(CO_TYPE type, const std::string& key)
+	{
+		if (type != CAMERA && type != MESH_RENDERER) return FieldScope::Shared;
+		const bool polyx = ProjectGraphicsPipeline() == GraphicsPipeline::Polyx;
+		if (type == MESH_RENDERER)
+		{
+			if (!key.starts_with("polyx")) return FieldScope::Shared;
+			return polyx ? FieldScope::Pipeline : FieldScope::Hidden;
+		}
+		if (PolyxViewSettings::IsField(key))
+		{
+			return polyx ? FieldScope::Pipeline : FieldScope::Hidden;
+		}
+		if (IsCameraFinish(key) || key.starts_with("fog") || key == "daylight" || key == "debugView" ||
+			key == "physicalCamera" || key == "aperture" || key == "shutterSeconds" || key == "iso")
+		{
+			return polyx ? FieldScope::Hidden : FieldScope::Pipeline;
+		}
+		return FieldScope::Shared;
+	}
+
+	bool MatchesField(CO_TYPE type, const std::string& key, const std::string& filter)
+	{
+		auto scope = GraphicsField(type, key);
+		if (scope == FieldScope::Hidden) return false;
+		if (scope == FieldScope::Pipeline && Match(GraphicsPipelineName(ProjectGraphicsPipeline()), filter)) return true;
+		if (type == CAMERA || type == MESH_RENDERER) return Match(Title(key), filter) || Match(key, filter);
+		return Match(Label(key), filter);
+	}
+
 	bool Objects::Control(const std::string& key, const Json& shape, const std::vector<Json*>& cells, float delta)
 	{
 		Json before = *cells.front(), value = before;
@@ -334,18 +359,11 @@ namespace Inspector
 			changed = ImGui::Combo("##Choice", &index, choices, count);
 			if (changed) value = key == "type" ? Json(choices[index]) : Json(index);
 		}
-		else if (!script && key == "profile")
-		{
-			auto profile = value.get<RenderProfile>();
-			changed = ImGui::RenderProfileCombo("##Choice", profile, true, mixed);
-			if (changed) value = profile;
-		}
-		else if (!script && (key == "polyxSnap" || key == "pixelFit" || key == "polyxReveal" || key == "ink"))
+		else if (!script && (key == "polyxSnap" || key == "polyxReveal" || key == "ink"))
 		{
 			const char* choices = "Automatic\0Self and children\0Parent group\0Root group\0Off\0";
 			if (key == "ink") choices = "Camera\0Off\0Black\0White\0";
 			if (key == "polyxReveal") choices = "Off\0Target\0Blocker\0";
-			if (key == "pixelFit") choices = "Adaptive columns\0Locked framing\0Fill\0";
 			int index = mixed ? -1 : value.get<int>();
 			changed = ImGui::Combo("##Choice", &index, choices);
 			if (changed) value = index;
@@ -360,27 +378,12 @@ namespace Inspector
 			changed = ImGui::Combo("##Choice", &index, choices);
 			if (changed) value = index;
 		}
-		else if (!script && key == "samples")
-		{
-			int index = mixed ? -1 : int(std::log2(value.get<int>()));
-			const char* choices[] = {"Off", "2x", "4x"};
-			changed = ImGui::Combo("##Samples", &index, choices, IM_ARRAYSIZE(choices));
-			if (changed) value = 1 << index;
-		}
 		else if (!script && key == "debugView")
 		{
 			const char* choices[] = {"Shaded", "Depth", "Normals", "Light clusters", "Shadow tiles", "Occlusion", "Indirect diffuse"};
 			int index = mixed ? -1 : value.get<int>();
 			changed = ImGui::Combo("##DebugView", &index, choices, IM_ARRAYSIZE(choices));
 			if (changed) value = index;
-		}
-		else if (!script && key == "shadowLimit")
-		{
-			int index = mixed ? -1 : 0;
-			while (!mixed && index < 4 && value.get<int>() > (64 << index)) ++index;
-			const char* choices[] = {"Per light", "128", "256", "512", "1024"};
-			changed = ImGui::Combo("##ShadowLimit", &index, choices, IM_ARRAYSIZE(choices));
-			if (changed) value = index ? 64 << index : 0;
 		}
 		else if (!script && key == "captureMode")
 		{
@@ -495,32 +498,20 @@ namespace Inspector
 				if (key == "depth") lo = -1e9;
 				if (key == "sortingLayer" || key == "sortingOrder")
 					return Number(cells, delta, -32768, 32767, 1, "", true);
-				if (key == "pixelRows" || key == "pixelColumns")
-					return Number(cells, delta, 1, key == "pixelRows" ? 4320 : 8192, 1, "", true);
 				if (key == "refreshFrames") return Number(cells, delta, 1, 1024, 1, " frames", true);
 				if (key == "planeTolerance") return Number(cells, delta, .001, 10, .001, " m", false);
-				if (key == "probeResolution") return Number(cells, delta, 16, 512, 1, " px", true);
 				if (key == "shadowStrength") return Number(cells, delta, 0, 1, .01, "", false);
 				if (key == "shadowBias") return Number(cells, delta, 0, .1, .00001, "", false);
 				if (key == "shadowNormalBias") return Number(cells, delta, 0, 1, .001, " m", false);
 				if (key == "shadowDistance") return Number(cells, delta, .1, 1e6, .1, " m", false);
 				if (key == "daylight") return Number(cells, delta, 0, 8, .01, "", false);
 				if (key == "focusDistance") return Number(cells, delta, .01, 1e6, .05, " m", false);
-				if (key == "frameBudget") return Number(cells, delta, 1, 100, .1, " ms", false);
 				if (key == "lensDistortion") return Number(cells, delta, -1, 1, .01, "", false);
 				if (IsCameraFinish(key)) return Number(cells, delta, 0, 1, .01, "", false);
-				if (key == "minRenderScale" || key == "renderScale") return Number(cells, delta, .5, 1, .01, "x", false);
-				if (key == "shadowRange") return Number(cells, delta, 0, 1e6, .1, " m", false);
-				if (key == "ambientOcclusion" || key == "fogDensity") return Number(cells, delta, 0, 2, .005, "", false);
-				if (key == "contactShadows") return Number(cells, delta, 0, 2, .01, " m", false);
-				if (key == "softShadows") return Number(cells, delta, 0, 12, .1, " texels", false);
-				if (key == "screenReflections") return Number(cells, delta, 0, 1, .01, "", false);
-				if (key == "occlusionRadius") return Number(cells, delta, .01, 10, .01, " m", false);
-				if (key == "occlusionSamples") return Number(cells, delta, 4, 16, 1, "", true);
+				if (key == "fogDensity") return Number(cells, delta, 0, 2, .005, "", false);
 				if (key == "temperature" || key == "tint") return Number(cells, delta, -1, 1, .01, "", false);
 				if (key == "fogHeight") return Number(cells, delta, -1e6, 1e6, .1, " m", false);
 				if (key == "fogFalloff") return Number(cells, delta, 0, 10, .01, "", false);
-				if (key == "probeSpacing") return Number(cells, delta, .01, 100, .01, "", false);
 				if (key == "pixelZoom") return Number(cells, delta, 1, 16, .01, "x", false);
 				if (key == "poseRate") return Number(cells, delta, 0, 120, 1, " Hz", true);
 				if (key == "polyxYaw") return Number(cells, delta, 0, 360, 1, " deg", false);
@@ -675,19 +666,47 @@ namespace Inspector
 			ImGui::BeginDisabled(main || !camera->Eligible());
 			if (ImGui::Checkbox("Main Camera", &main)) camera->MakeMain();
 			ImGui::EndDisabled();
-			if (ImGui::Button("Apply isometric Polyx preset")) camera->ApplyIsometricPreset();
-			ImGui::SetItemTooltip("Set orthographic projection and isometric rotation at the current position. Use a smooth 270-row pixel grid.");
 			CameraDiagnostics(*camera);
 		}
-		const bool polyx = camera && camera->camera.Profile() == RenderProfile::Polyx;
+		const auto pipeline = ProjectGraphicsPipeline();
+		const bool polyx = pipeline == GraphicsPipeline::Polyx;
 		const bool hasStyle = camera && camera->camera.Style();
 		bool expanded = true;
 		auto container = part.Container();
 		auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
 		auto initial = part.Defaults();
 		const auto& schema = script ? Types().at(part.kind).at("fields") : fields(first);
-		for (auto& [key, record] : schema.items())
+		// Keep the same pipeline group and visibility in multi-selection and filtered views.
+		std::vector<Json::const_iterator> rows;
+		rows.reserve(schema.size());
+		for (auto it = schema.cbegin(); it != schema.cend(); ++it)
 		{
+			if (GraphicsField(part.type, it.key()) != FieldScope::Hidden) rows.push_back(it);
+		}
+		auto group = rows.end();
+		if (part.type == CAMERA || part.type == MESH_RENDERER)
+		{
+			group = std::stable_partition(rows.begin(), rows.end(), [&](const auto& field)
+			{
+				return GraphicsField(part.type, field.key()) == FieldScope::Shared;
+			});
+		}
+		bool groupVisible = false;
+		for (auto rowIt = rows.begin(); rowIt != rows.end(); ++rowIt)
+		{
+			const auto& key = rowIt->key();
+			const auto& record = rowIt->value();
+			const bool specific = rowIt >= group;
+			if (rowIt == group && all)
+			{
+				expanded = ImGui::CollapsingHeader(GraphicsPipelineName(pipeline), ImGuiTreeNodeFlags_DefaultOpen);
+				if (expanded && camera && polyx)
+				{
+					if (ImGui::Button("Apply isometric preset")) camera->ApplyIsometricPreset();
+					ImGui::SetItemTooltip("Choose orthographic projection and isometric rotation at the current position.");
+				}
+			}
+			if (specific && !expanded) continue;
 			if (part.type == MESH_RENDERER && (key == "Skin" || key == "lods" || key == "MaterialOverrides" || key == "Lightmap")) continue;
 			if (script ? record.at("hidden").get<bool>() : HiddenKey(key)) continue;
 			if (part.type == LIGHT)
@@ -696,76 +715,54 @@ namespace Inspector
 				if ((key == "spotAngle" || key == "innerSpotAngle") && schema.at("type") != "Spot") continue;
 				if (key == "range" && schema.at("type") == "Directional") continue;
 			}
+			if (part.type == REFLECTION_PROBE)
+			{
+				if (key == "captureSize" && schema.at("captureMode") == 0) continue;
+				if (key == "refreshFrames" && schema.at("captureMode") != 1) continue;
+				if (key == "planeTolerance" && schema.at("captureMode") != 2) continue;
+			}
 			if (part.type == CAMERA)
 			{
-				if (all)
+				if (all && !specific)
 				{
 					const char* section = nullptr;
 					if (key == "projection") section = "Projection";
 					if (key == "clearFlags") section = "Environment";
 					if (key == "renderMode") section = "Rendering";
-					if (key == "profile") section = "Shading and effects";
-					if (key == "pixelRows")
-					{
-						if (polyx || !camera)
-							section = polyx && schema.at("projection") == 0 ? "Perspective Polyx" : "Pixel grid";
-					}
+					if (key == "profileAsset") section = "Shading and effects";
 					if (key == "viewport") section = "Viewport Rect";
 					if (section) expanded = ImGui::CollapsingHeader(section, ImGuiTreeNodeFlags_DefaultOpen);
 					if (!expanded) continue;
 				}
-				if (key == "captureSize" && schema.value("captureMode", 0) == 0) continue;
-				if (key == "refreshFrames" && schema.value("captureMode", 0) != 1) continue;
-				if (key == "planeTolerance" && schema.value("captureMode", 0) != 2) continue;
 				if (key == "fov" && schema.at("projection") != 0) continue;
 				if (key == "orthographicSize" && schema.at("projection") == 0) continue;
 				if (key == "customAspect" && schema.at("aspectMode") != 6) continue;
-				if (key == "pixelColumns" && schema.at("pixelFit") != 1) continue;
 				if (key == "bloomThreshold" && schema.at("bloom") == 0) continue;
 				if (key == "focusDistance" && schema.value("depthOfField", 0.f) == 0) continue;
 				if (key == "lutStrength" && schema.value("gradingLut", "") == "") continue;
-				if ((key == "minRenderScale" || key == "frameBudget") && !schema.value("dynamicResolution", false)) continue;
-				if (camera && all)
+				const auto* root = SceneProperties::Instance()->root;
+				const bool linked = root && !root->lighting.empty();
+				if (key == "overrideEnvironment" && !linked) continue;
+				if (linked && !schema.value("overrideEnvironment", false) &&
+					(key == "skybox" || key == "daylight" || key.starts_with("fog"))) continue;
+				if (key == "daylight" && schema.value("skybox", "") != "") continue;
+				if (camera && !schema.value("overridePost", false))
 				{
-					const auto* root = SceneProperties::Instance()->root;
-					const bool linked = root && !root->lighting.empty();
-					if (key == "overrideEnvironment" && !linked) continue;
-					if (linked && !schema.value("overrideEnvironment", false) &&
-						(key == "skybox" || key == "daylight" || key.starts_with("fog"))) continue;
-					if (key == "daylight" && (polyx || schema.value("skybox", "") != "")) continue;
-					if (polyx && IsCameraFinish(key)) continue;
-					if (polyx && (key == "overrideQuality" || key == "debugView" || key.starts_with("fog"))) continue;
-					if (polyx || !schema.value("overrideQuality", false))
-					{
-						if (key == "dynamicResolution" || key == "frameBudget" || key == "minRenderScale" || key == "temporalUpscaling") continue;
-						if (key == "renderScale" || key == "shadowLimit" || key == "shadowRange" ||
-							key == "gtao" || key == "cacheShadows" || key == "contactShadows" ||
-							key == "softShadows" || key == "screenReflections" ||
-							key == "ambientOcclusion" || key == "occlusionRadius" || key == "occlusionSamples") continue;
-					}
-					if (!schema.value("overridePost", false))
-					{
-						if (hasStyle && IsPostField(key)) continue;
-						if (!hasStyle && key == "overridePost") continue;
-					}
-					bool perspective = polyx && schema.at("projection") == 0;
-					bool orthographic = polyx && !perspective;
-					bool splatting = polyx && schema.at("texelSplatting").get<bool>();
-					bool grid = orthographic || (perspective && !splatting);
-					if (!polyx && (key == "texelSplatting" || key == "pixelSnapping")) continue;
-					if (!splatting && key.starts_with("probe")) continue;
-					if (!grid && key.starts_with("pixel") && key != "pixelSnapping") continue;
-					bool snapCamera = orthographic && schema.at("pixelSnapping").get<bool>();
-					if (!snapCamera && (key == "smoothPan" || key == "snapDuringTurns")) continue;
-					if (!polyx && (key == "wallFade" || key == "wallMask" || key == "revealMask")) continue;
-					if (!polyx && key == "poseRate") continue;
-					if (schema.value("outline", 0.f) <= 0 && (key == "crease" || key == "outlineWidth" || key == "inkColor")) continue;
+					if (hasStyle && IsPostField(key)) continue;
+					if (!hasStyle && key == "overridePost") continue;
 				}
-				if (key.starts_with("shadow") && key != "shadows" && !schema.value("shadows", false)) continue;
+				if (polyx)
+				{
+					const bool perspective = schema.at("projection") == 0;
+					if (key == "pixelZoom" && perspective && schema.at("texelSplatting") == true) continue;
+					const bool snapCamera = !perspective && schema.at("pixelSnapping") == true;
+					if (!snapCamera && (key == "smoothPan" || key == "snapDuringTurns")) continue;
+				}
+				if (schema.value("outline", 0.f) <= 0 && (key == "crease" || key == "outlineWidth" || key == "inkColor")) continue;
 				if (key == "background" && schema.at("clearFlags") > 1) continue;
 				if (key == "targetTexture" && schema.at("renderMode") != 2) continue;
 				if (key == "adaptationRate" && !schema.value("autoExposure", false)) continue;
-				if (part.type == CAMERA && (key == "aperture" || key == "shutterSeconds" || key == "iso") &&
+				if ((key == "aperture" || key == "shutterSeconds" || key == "iso") &&
 					!schema.value("physicalCamera", false)) continue;
 			}
 			auto label = script ? Label(key) : Title(key);
@@ -775,7 +772,13 @@ namespace Inspector
 				label = schema.at("type") == "Directional" ? "Illuminance (lux)" : "Flux (lm)";
 			if (part.type == LIGHT && key == "kelvin") label = "Temperature (0 off)";
 			auto header = script ? record.value("header", "") : "";
-			if (!all && !Match(label, panel.filter) && !Match(header, panel.filter) && !Match(key, panel.filter)) continue;
+			if (!all && !Match(label, panel.filter) && !Match(header, panel.filter) && !Match(key, panel.filter) &&
+				(!specific || !Match(GraphicsPipelineName(pipeline), panel.filter))) continue;
+			if (specific && !all && !groupVisible)
+			{
+				ImGui::SeparatorText(GraphicsPipelineName(pipeline));
+				groupVisible = true;
+			}
 			if (!header.empty()) ImGui::SeparatorText(header.c_str());
 			auto defaultValue = script ? record.at("default") : fields(initial).at(key);
 			std::vector<Json> values;
@@ -810,29 +813,18 @@ namespace Inspector
 				try
 				{
 					changed = Control(script ? "" : key, script ? record : Json{}, cells, row.drag);
-					if (!script && key == "profile")
-					{
-						if (part.type == MESH_RENDERER)
-							ImGui::SetItemTooltip("Override the value read by shaders that use GetSurfaceStyle(). The camera controls the grid and splatting.");
-						else
-							ImGui::SetItemTooltip("Polyx controls snapping and texel splatting. Choose Cel, Flat, PBR or custom shaders on materials in either mode.");
-					}
-					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this asset for the inherited profile and post effects. A specific Render Profile overrides its Standard 3D or Polyx setting.");
+					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this post-processing profile for the camera. Leave empty to inherit the graphics profile's effects.");
 					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");
 					if (!script && key == "gradingLut") ImGui::SetItemTooltip("Horizontal N squared by N linear RGB strip, N = 2 to 128. Red varies fastest, blue selects the tile.");
-					if (!script && key == "temporalUpscaling") ImGui::SetItemTooltip("Reconstruct at output resolution with motion history. Replaces MSAA and FXAA on independent Standard views.");
-					if (!script && key == "dynamicResolution") ImGui::SetItemTooltip("Use GPU timing to reduce raster size when above the frame budget. Render Scale is the ceiling.");
 					if (!script && key == "autoExposure") ImGui::SetItemTooltip("Adjust exposure to scene brightness. Exposure adds compensation in stops.");
-					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Standard 3D uses aperture, shutter time and ISO for manual exposure. Auto Exposure takes priority.");
-					if (!script && key == "samples") ImGui::SetItemTooltip("Multisample anti-aliasing for Standard 3D. Selecting 2x or 4x turns off FXAA.");
-					if (!script && key == "fxaa") ImGui::SetItemTooltip("Smooth pixel edges after rendering. Enabling FXAA turns off MSAA.");
+					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Use aperture, shutter time and ISO for manual exposure. Auto Exposure takes priority.");
 					if (!script && key == "pixelSnapping") ImGui::SetItemTooltip("Snap object motion and the orthographic camera to the pixel grid in this view. Turning this off keeps texel splatting and the grid resolution unchanged.");
 					if (!script && key == "smoothPan") ImGui::SetItemTooltip("Keep the scene snapped to the grid and pan one display pixel at a time. At 2x or larger, turn this off for whole grid steps.");
 					if (!script && key == "texelSplatting") ImGui::SetItemTooltip("On by default. Orthographic views keep their pixel grid and Smooth Pan. Perspective views use full resolution. Adds a camera color and depth pass.");
 					if (!script && key == "ink") ImGui::SetItemTooltip("Set Outline on the camera. Choose Camera to inherit its ink, Off to skip this mesh, or a color override.");
 					if (!script && key == "outlineWidth") ImGui::SetItemTooltip("Line width on the camera grid before enlargement.");
 					if (!script && key == "inkColor") ImGui::SetItemTooltip("Used by meshes set to Camera ink. An enabled palette also maps this color.");
-					if (!script && key == "colorLevels") ImGui::SetItemTooltip("Zero keeps full color. Choose 2 to 256 levels per channel, or 16 for the original Polyx reduction.");
+					if (!script && key == "colorLevels") ImGui::SetItemTooltip("Zero keeps full color. Choose 2 to 256 levels per channel.");
 					if (!script && key == "palette") ImGui::SetItemTooltip("Optionally map to up to 16 sRGB colors. Overrides Color Levels.");
 					if (!script && key == "dither") ImGui::SetItemTooltip("Ordered dithering for Color Levels or Palette. Zero keeps the closest color.");
 					if (!script && key == "crease") ImGui::SetItemTooltip("Draw edges where adjacent normals differ by at least this angle. Zero disables crease lines.");
@@ -897,12 +889,8 @@ namespace Inspector
 							{
 								auto next = part.data[i];
 								fields(next)[key] = values[i];
-								if (part.type == CAMERA && key == "fxaa" && values[i] == true) fields(next)["samples"] = 1;
-								if (part.type == CAMERA && key == "samples" && values[i] > 1) fields(next)["fxaa"] = false;
 								Assign(part, i, next);
 								fields(part.data[i])[key] = values[i];
-								if (part.type == CAMERA && key == "fxaa") fields(part.data[i])["samples"] = fields(next)["samples"];
-								if (part.type == CAMERA && key == "samples") fields(part.data[i])["fxaa"] = fields(next)["fxaa"];
 							}
 						}
 						catch (const std::exception& e)
@@ -928,14 +916,17 @@ namespace Inspector
 				ImGui::Text("%zu draw calls / %zu triangles", stats.calls, stats.triangles);
 				ImGui::Text("Raster %d x %d   Samples %d%s", stats.rasterWidth, stats.rasterHeight,
 					stats.effectiveSamples, stats.effectiveFxaa ? " + FXAA" : "");
-				ImGui::Text("Ambient occlusion %s", stats.occlusionActive ? "active" : "off");
+				if (!polyx) ImGui::Text("Ambient occlusion %s", stats.occlusionActive ? "active" : "off");
 				ImGui::Text("Exposure %s", stats.autoExposureActive ? "automatic" : "manual");
 				if (view.Quality().dynamicResolution) ImGui::Text("Dynamic resolution %s", stats.dynamicActive ? "active" : "unavailable");
 				if (view.Quality().temporalUpscaling) ImGui::Text("Temporal reconstruction %s", stats.temporalActive ? "active" : "unavailable");
-				const auto& post = view.EffectivePost();
-				if (post.motionBlur > 0) ImGui::Text("Motion vectors %s", stats.motionActive ? "active" : "unavailable");
-				if (post.depthOfField > 0) ImGui::Text("Depth of field %s", stats.depthOfFieldActive ? "active" : "unavailable");
-				if (post.lutStrength > 0 && !post.gradingLut.empty()) ImGui::Text("Grading LUT %s", stats.lutActive ? "active" : "missing or invalid");
+				if (!polyx)
+				{
+					const auto& post = view.EffectivePost();
+					if (post.motionBlur > 0) ImGui::Text("Motion vectors %s", stats.motionActive ? "active" : "unavailable");
+					if (post.depthOfField > 0) ImGui::Text("Depth of field %s", stats.depthOfFieldActive ? "active" : "unavailable");
+					if (post.lutStrength > 0 && !post.gradingLut.empty()) ImGui::Text("Grading LUT %s", stats.lutActive ? "active" : "missing or invalid");
+				}
 			}
 		}
 		if (script && !playing)
@@ -952,7 +943,7 @@ namespace Inspector
 			auto* resource = component->Resource();
 			if (resource && component->skinIndex < 0 && ImGui::CollapsingHeader("Level of detail"))
 			{
-				ImGui::TextWrapped("Choose alternatives below each projected height. Polyx uses logical pixels.");
+				ImGui::TextWrapped(polyx ? "Choose alternatives below each height in logical pixels." : "Choose alternatives below each projected height.");
 				auto levels = component->Lods();
 				bool changed = false;
 				for (size_t i = 0; i < levels.size(); ++i)

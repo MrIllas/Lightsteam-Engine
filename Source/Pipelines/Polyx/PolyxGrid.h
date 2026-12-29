@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Camera.h"
+#include "../../Camera.h"
 
 // The Polyx pixel grid: its size, its place in the output and its alignment to the world.
 namespace PolyxGrid

@@ -823,7 +823,7 @@ namespace UI
 		auto& p = canvas.settings;
 		auto basis = t->GetWorldMatrix().Transposed();
 		if (camera.rasterMapping)
-			basis = RenderPipeline::For(camera.Profile()).VisualWorld(camera, *camera.rasterMapping, canvas.root, basis);
+			basis = RenderPipeline::For(camera.Pipeline()).VisualWorld(camera, *camera.rasterMapping, canvas.root, basis);
 		float unit = 1 / std::max(.01f, p.value("pixelsPerUnit", 100.f));
 		if (auto scale = Part(canvas.root, UI_DISTANCESCALER))
 			unit *= camera.frustum.pos.Distance(basis.TranslatePart()) / std::max(.01f, scale->properties.value("distance", 10.f));

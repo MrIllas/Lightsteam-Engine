@@ -55,11 +55,13 @@ if (renderer?.SharedMaterial?.HasProperty("color") == true)
     renderer.SetColor("color", Color.Red);
 ```
 
-## Profile
+## Shading
 
-`RenderProfile Profile { get; set; }`
-
-Defaults to `RenderProfile.Inherit`. A shader that calls `GetSurfaceStyle()` reads the [camera profile](Camera.md#profile) unless you override it here. The built-in Lit and PBR shaders keep their lighting in both modes. Choose Cel, Flat or a custom shader on the [material](../Assets/Materials.md) to change the look. This override leaves the camera’s grid, post-processing and texel splatting unchanged.
+Choose Lit, PBR, Cel, Flat or a custom shader on the [material](../Assets/Materials.md).
+Each mesh uses the [project pipeline](Graphics.md#pipeline). A custom shader can
+read the view's pipeline with `GetSurfaceStyle()`. Rasterized returns 0,
+Ray-tracing returns 1 and Polyx returns 2. Changing graphics profiles within
+a pipeline keeps the material and shader.
 
 ## CastShadows
 
@@ -77,7 +79,9 @@ Enabled by default. Allow compatible lit shaders to darken this surface where it
 
 `PolyxSnap PolyxSnap { get; set; }`
 
-Each Polyx camera with [Pixel Snapping](Camera.md#pixelsnapping) enabled snaps the rendered pose to its own [pixel grid](../Editor/Game.md#polyx). Turning snapping off on the camera bypasses these settings and yaw steps for that view. Scripts, physics and animation keep their precise world transforms.
+In Polyx, the active [graphics profile](../Editor/Project-Settings.md#graphics)
+sets the grid for all game cameras. Each camera with [Pixel Snapping](Camera.md#pixelsnapping)
+enabled snaps the rendered pose using its own lens and the shared grid settings. Turning snapping off on the camera bypasses these settings and yaw steps for that view. Scripts, physics and animation keep their precise world transforms.
 
 | Setting | Pivot |
 | --- | --- |
@@ -87,7 +91,7 @@ Each Polyx camera with [Pixel Snapping](Camera.md#pixelsnapping) enabled snaps t
 | `Root` | The top-level group. |
 | `Off` | Leave this renderer at its continuous position. |
 
-Existing scenes used the value 0 for the previous default, Off. That value now selects Automatic. Choose Off again to keep a particular mesh unsnapped.
+`Automatic` is the default. Choose `Off` to keep a particular mesh unsnapped.
 
 ## PolyxYaw
 
@@ -112,7 +116,7 @@ and high dynamic range support. See [Camera.Crease](Camera.md#crease) for normal
 
 `bool PolyxStatic { get; set; }`
 
-Defaults to true. Eligible opaque geometry can contribute to the Polyx texel probe in both projections, including meshes in snap groups. Set this to false on moving props and characters.
+Defaults to true in Polyx. Rasterized and Ray-tracing return `false` and ignore writes. Eligible opaque geometry can contribute to the Polyx texel probe in both projections, including meshes in snap groups. Set this to false on moving props and characters.
 
 ## Reveal
 

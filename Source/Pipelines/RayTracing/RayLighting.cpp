@@ -1,12 +1,13 @@
 #define NOMINMAX
 #include "RayLighting.h"
-#include "ComponentMeshRenderer.h"
-#include "GameObject.h"
-#include "ModuleResources.h"
-#include "Renderer.h"
-#include "ResourceTexture.h"
-#include "SceneLighting.h"
-#include "TextureImporter.h"
+#include "../../PlayerAPI.h"
+#include "../../ComponentMeshRenderer.h"
+#include "../../GameObject.h"
+#include "../../ModuleResources.h"
+#include "../../Renderer.h"
+#include "../../ResourceTexture.h"
+#include "../../SceneLighting.h"
+#include "../../TextureImporter.h"
 
 #include <algorithm>
 #include <cmath>
@@ -19,28 +20,12 @@ RayHistory::~RayHistory()
 
 namespace
 {
-	template<class T>
-	T Property(ComponentMeshRenderer& renderer, Material& material, const std::string& key, T fallback)
-	{
-		auto& values = renderer.properties.values;
-		auto it = values.find(key);
-		if (it != values.end())
-		{
-			if (auto* value = std::get_if<T>(&it->second)) return *value;
-		}
-		if (auto field = material.Get(key))
-		{
-			if (auto* value = std::get_if<T>(&*field)) return *value;
-		}
-		return fallback;
-	}
-
 	void DescribeMap(Graphics::RayMap& map, Graphics::Handle& handle, ComponentMeshRenderer& renderer, Material& material,
 		const std::string& field, const float4& color)
 	{
 		memcpy(map.color, color.ptr(), sizeof map.color);
 		if (color.x == 0 && color.y == 0 && color.z == 0 && field == "emissionMap") return;
-		auto id = Property(renderer, material, field, TextureReference{}).id;
+		auto id = renderer.Property(&material, field, TextureReference{}).id;
 		if (id.empty() || id == "white") return;
 		if (id == "black" || id == "gray")
 		{
@@ -51,10 +36,10 @@ namespace
 		if (!texture || !texture->texture || !texture->texture->lightingScale) return;
 		handle = texture->texture->texture.id;
 		const std::string prefix = field == "albedo" ? "uv" : field;
-		const auto uv = Property(renderer, material, prefix + "Transform", float4(1, 1, 0, 0));
+		const auto uv = renderer.Property(&material, prefix + "Transform", float4(1, 1, 0, 0));
 		memcpy(map.uv, uv.ptr(), sizeof map.uv);
-		map.parameters[1] = Property(renderer, material, prefix + "Rotation", 0.f);
-		const bool secondary = Property(renderer, material, field + "UV", 0.f) > .5f;
+		map.parameters[1] = renderer.Property(&material, prefix + "Rotation", 0.f);
+		const bool secondary = renderer.Property(&material, field + "UV", 0.f) > .5f;
 		map.parameters[2] = float(unsigned(secondary) | (unsigned(texture->sampling.wrapU) << 1) |
 			(unsigned(texture->sampling.wrapV) << 3));
 		map.parameters[3] = texture->linear ? 1.f : 2.f;
@@ -65,17 +50,17 @@ namespace
 
 	void DescribeMaterial(Graphics::RayInstance& item, ComponentMeshRenderer& renderer, Material& material, bool indirect)
 	{
-		const auto tint = ShaderValues::ToLinear(Property(renderer, material, "color", float4(1, 1, 1, 1)));
+		const auto tint = ShaderValues::ToLinear(renderer.Property(&material, "color", float4(1, 1, 1, 1)));
 		DescribeMap(item.albedo, item.textures[0], renderer, material, "albedo", tint);
-		item.albedo.parameters[0] = Property(renderer, material, "cutoff", 0.f);
+		item.albedo.parameters[0] = renderer.Property(&material, "cutoff", 0.f);
 		if (indirect)
 		{
-			const auto emission = ShaderValues::ToLinear(Property(renderer, material, "emission", float4(0, 0, 0, 1)));
+			const auto emission = ShaderValues::ToLinear(renderer.Property(&material, "emission", float4(0, 0, 0, 1)));
 			DescribeMap(item.emission, item.textures[1], renderer, material, "emissionMap", emission);
-			const float metal = Property(renderer, material, "metallic", 0.f);
-			const float roughness = Property(renderer, material, "roughness", .5f);
+			const float metal = renderer.Property(&material, "metallic", 0.f);
+			const float roughness = renderer.Property(&material, "roughness", .5f);
 			DescribeMap(item.factors, item.textures[2], renderer, material, "metallicRoughness", float4(1, roughness, metal, 1));
-			item.factors.parameters[0] = Property(renderer, material, "ior", 1.5f);
+			item.factors.parameters[0] = renderer.Property(&material, "ior", 1.5f);
 		}
 	}
 
@@ -131,7 +116,7 @@ namespace
 			if (!shadow) continue;
 			if (i < 4)
 			{
-				if (camera.environment->rayShadows) view.rayLights[i] = id;
+				if (PlayerAPI::GetSettings().graphics.Active().rays.rayShadows) view.rayLights[i] = id;
 				masks[i] = uint32_t(shadow->mask);
 				params.settings[i][3] = float(view.rayLights[i] != 0);
 			}
@@ -151,15 +136,16 @@ namespace
 
 bool RayLighting::Requested(const Camera& camera)
 {
-	const auto& lighting = camera.environment;
-	return lighting && !camera.captureReflection && !camera.options.debugView && camera.drawMode == DrawMode::Shaded &&
-		(lighting->rayShadows || lighting->rayGI || lighting->rayReflections) && Graphics::RayQueriesSupported();
+	const auto& rays = PlayerAPI::GetSettings().graphics.Active().rays;
+	return camera.Pipeline() == GraphicsPipeline::RayTracing && !camera.captureReflection &&
+		!camera.options.debugView && camera.drawMode == DrawMode::Shaded &&
+		(rays.rayShadows || rays.rayGI || rays.rayReflections) && Graphics::RayQueriesSupported();
 }
 
 Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, Graphics::ViewData& view, Graphics::Handle depth)
 {
-	if (!depth) return 0;
-	auto& lighting = *camera.environment;
+	if (!depth || !Requested(camera)) return 0;
+	const auto& rays = PlayerAPI::GetSettings().graphics.Active().rays;
 	Graphics::RayParameters params{};
 	auto inverse = float4x4::identity;
 	memcpy(inverse.ptr(), view.viewProjection, sizeof params.inverse);
@@ -169,13 +155,13 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 	memcpy(params.ambient, view.ambient, sizeof params.ambient);
 	memcpy(params.forward, camera.frustum.front.ptr(), 3 * sizeof(float));
 	params.forward[3] = camera.frustum.type == OrthographicFrustum ? 1.f : 0.f;
-	const int step = lighting.rayHalfResolution ? 2 : 1;
+	const int step = rays.rayHalfResolution ? 2 : 1;
 	params.width = (uint32_t(view.screen[0]) + step - 1) / step;
 	params.height = (uint32_t(view.screen[1]) + step - 1) / step;
-	params.distance = lighting.rayDistance;
-	params.sunRadius = tanf(lighting.raySunAngle * .00872664626f);
-	params.samples = lighting.raySamples;
-	params.flags = (lighting.rayGI ? 1u : 0u) | (lighting.rayReflections ? 2u : 0u);
+	params.distance = rays.rayDistance;
+	params.sunRadius = tanf(rays.raySunAngle * .00872664626f);
+	params.samples = rays.raySamples;
+	params.flags = (rays.rayGI ? 1u : 0u) | (rays.rayReflections ? 2u : 0u);
 	uint32_t masks[4]{};
 	SelectLights(camera, scene, view, params, masks);
 	std::copy_n(view.worldSky, 4, params.worldSky);
@@ -189,6 +175,7 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 	IncludeInHistory(signature, params.distance);
 	IncludeInHistory(signature, params.sunRadius);
 	IncludeInHistory(signature, params.samples);
+	IncludeInHistory(signature, params.flags);
 	IncludeInHistory(signature, masks);
 	IncludeInHistory(signature, params.cloudLayer);
 	std::vector<Graphics::RayInstance> instances;
@@ -254,7 +241,7 @@ Graphics::Handle RayLighting::Render(Camera& camera, const RenderScene& scene, G
 	history.lightingSignature = signature;
 	view.raySettings[0] = float(params.width);
 	view.raySettings[1] = float(params.height);
-	view.raySettings[2] = lighting.rayGI ? lighting.giStrength : 0;
-	view.raySettings[3] = lighting.rayReflections ? 1.f : 0.f;
+	view.raySettings[2] = rays.rayGI ? (camera.environment ? camera.environment->giStrength : 1.f) : 0;
+	view.raySettings[3] = rays.rayReflections ? 1.f : 0.f;
 	return output;
 }

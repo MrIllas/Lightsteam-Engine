@@ -6,8 +6,11 @@ How the Vulkan renderer works. To write shaders, read [Shaders](../Resources/Doc
 | --- | --- |
 | `ModuleRenderer3D` | Collects meshes and lights, and draws each camera |
 | `CameraRendering.cpp` | Camera stacks, skyboxes and Render Textures |
-| `RenderPipeline` | The steps that differ between render profiles |
-| `StandardPipeline` | Full-resolution 3D with optional MSAA |
+| `ForwardPass` | Draws the sky, visibility, opaque surfaces, screen effects, decals, fog and transparency for a view |
+| `RenderPipeline` | The steps that differ between rendering pipelines |
+| [Forward3D](../Source/Pipelines/Shared/Forward3D.cpp) | Exposure and post processing for both full-resolution pipelines |
+| [RasterizedPipeline](../Source/Pipelines/Rasterized/RasterizedPipeline.cpp) | Forward+ with the selected 3D quality settings |
+| [RayTracingPipeline](../Source/Pipelines/RayTracing/RayTracingPipeline.cpp) | Forward+ with optional Vulkan ray queries and per-camera ray history |
 | `PolyxPipeline`, `PolyxGrid`, `TexelSplatting` | Pixel grid, held poses, wall reveal and the static texel probe |
 | `UIRenderer` | Draws the game UI |
 | `Graphics` | Vulkan device, resources, pipelines and frames |
@@ -21,11 +24,13 @@ Call the renderer on the engine thread only.
 
 ## Render pipelines
 
-Standard 3D and Polyx are separate pipelines on one renderer. `RenderPipeline::For` selects one from the resolved profile of each camera, so a Polyx game view and a Standard portrait can draw in the same frame. Both use the same scene collection, culling, lights, shadow atlas, camera stacks, materials and Vulkan backend.
+Rasterized and Ray-tracing use the Forward+ pass. Ray-tracing adds Vulkan ray queries when supported. Polyx uses the same scene collection, culling, lights, shadow atlas, materials and backend with its own view mapping and presentation. All game cameras use the project pipeline. The editor uses a full-resolution Rasterized Scene view in Polyx projects.
 
-| Step | Standard | Polyx |
+| Step | Rasterized and Ray-tracing | Polyx |
 | --- | --- | --- |
 | `Samples` | The requested MSAA, or 1 with FXAA | 1 |
+| `PlanPost` | Blends grading volumes and applies photographic exposure | Removes grading tables, lens effects and grain |
+| `SharesGrid` | Yes. An overlay draws into the grid of the camera below it | No |
 | `MapView` | Fills the output | Fits the pixel grid, snaps orthographic cameras and pads the raster |
 | `PrepareScene` | Uses the shared scene | Copies the scene to snap groups, hold poses and mark walls |
 | `AddSources` | Nothing | Adds static meshes that the probe sees outside the lens |
@@ -33,13 +38,19 @@ Standard 3D and Polyx are separate pipelines on one renderer. `RenderPipeline::F
 | `DescribeView` | Nothing | Sends the screen position of reveal targets |
 | `Draw` | Draws the scene | Reprojects the probe when enabled, then draws the scene |
 | `CutsHoles` | No | Yes while walls fade, which selects masked ink |
-| `PreparePost` | Nothing | Aligns dithering to the world grid |
+| `PreparePost` | Applies the physical lens and smooths edges after tone mapping | Aligns dithering to the world grid |
 
-Pipelines have no state. A camera owns its exposure history and texel probe, and releases the probe when it stops using Polyx. `CameraOptions::polyx` and `ComponentMeshRenderer::polyx` hold the settings that only Polyx reads. Saved scenes keep them when the profile changes, and the Standard pipeline ignores them.
+### Working on a pipeline
 
-A camera that cannot share its depth or destination with a stack draws with the Standard pipeline. `Camera::Profile` resolves that fallback, and C# reads it from `Camera.StandardStackFallback`.
+Keep pipeline-specific draw code, shader sources, and settings under its folder in [Source/Pipelines](../Source/Pipelines). The Rasterized and Ray-tracing panels share the Forward+ quality controls in `Shared`. Changes to `ForwardPass`, `RenderPipeline` or the shared material library can affect all three pipelines. Check each player when changing those interfaces.
 
-Put work that every profile needs in the shared renderer. Put work that only one profile needs in its pipeline, instead of testing the profile in shared code.
+`LightingFor` tells Forward+ whether an extra lighting pass needs depth or surface data. Ray-tracing requests surface data for reflections and depth for shadows or diffuse GI. Forward+ reuses the same prepass for ambient occlusion and contact shadows. When ray queries are unavailable, Ray-tracing requests neither and continues with Forward+ lighting.
+
+Each camera owns its histories. Only Polyx uses the [texel probe and eye capture](../Source/Pipelines/Polyx/GraphicsProbe.inl). The editor preserves Polyx camera and mesh settings across project pipeline changes. Rasterized and Ray-tracing exports omit those fields, the capture passes and the private `Lightsteam/TexelSplat` shader. Material authors can use their regular forward shaders in all three pipelines.
+
+The editor compiles shared material programs. During export, `ShaderCompiler::CompileForPlayer` specializes both built-ins and project shaders for the destination pipeline. Each target has its own cache key. Only Ray-tracing samples the [ray result buffer](../Source/Pipelines/RayTracing/ShaderRays.h) and only Polyx compiles [wall reveal](../Source/Pipelines/Polyx/ShaderReveal.h) into generated surface passes. The view and object buffer layouts stay the same for every pipeline.
+
+A camera that cannot share its depth or destination with a stack can use a native-resolution grid. The view stays in the project pipeline. C# reports the constraint through `Camera.StandardStackFallback`.
 
 ## Shared profiles and full-screen passes
 
@@ -71,7 +82,7 @@ Opaque surfaces use the same Forward+ light lists as transparent ones. Projected
 
 Lighting and blending are linear. The camera image is RGBA8 and converts to sRGB on writing. Color textures are read as sRGB and data textures as linear values. A camera with effects uses an intermediate RGBA16F image when supported. The resolve crops the logical image, applies the grade and copies depth for world-space UI on devices with sampleable D32 depth. Screen UI follows the camera effects.
 
-Standard views follow [project quality](../Resources/Docs/Editor/Project-Settings.md#standard-3d-quality) unless the camera supplies its own settings. The scaled raster and output viewport are distinct. Standard scaling filters premultiplied RGBA. Polyx samples the logical grid. An empty Preserve overlay can leave the preceding layer intact. A depth clear still participates in composition. Grading operates on straight color and restores coverage before blending.
+Rasterized and Ray-tracing views follow [project quality](../Resources/Docs/Editor/Project-Settings.md#standard-3d-quality). The scaled raster and output viewport are distinct. Standard scaling filters premultiplied RGBA. Polyx samples the logical grid. An empty Preserve overlay can leave the preceding layer intact. A depth clear still participates in composition. Grading operates on straight color and restores coverage before blending.
 
 The built-in daylight panorama supplies the background, diffuse irradiance and rough reflections from the same linear samples. It is generated once on demand and released with the built-in textures. An assigned skybox wins. On hardware without a filterable half-float mip chain, the built-in sky falls back to clamped linear RGBA8.
 
@@ -121,7 +132,7 @@ If a shader fails to compile, the last working version stays in use. Without one
 
 ## GPU kernels and pipeline data
 
-Run the utility in [CompileSkinning.cpp](../Source/Tools/CompileSkinning.cpp) from the repository root with the bundled DXC DLL beside the executable. It regenerates the embedded skinning, cluster and exposure SPIR-V headers from their HLSL sources. Keep each source and generated header together when updating a kernel.
+Run the utility in [CompileSkinning.cpp](../Source/Tools/CompileSkinning.cpp) from the repository root with the bundled DXC DLL beside the executable. It regenerates the embedded skinning, cluster, exposure and ray tracing SPIR-V headers from their HLSL sources. Keep each source and generated header together when updating a kernel.
 
 `PipelineCache.cpp` uses the Lightsteam Engine preference folder for driver data. It separates GPUs and driver versions, checks the header, UUID and checksum, and starts with an empty cache on a mismatch. A cache write failure leaves the renderer usable. A driver may return only a header and cache pipelines internally.
 

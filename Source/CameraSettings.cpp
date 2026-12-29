@@ -16,7 +16,7 @@ void StandardQuality::Validate() const
 		throw std::runtime_error("Shadow limit must be 0, 128, 256, 512 or 1024");
 	if (!(shadowDistance == 0 || (shadowDistance >= .1f && shadowDistance <= 1e6f)))
 		throw std::runtime_error("Shadow distance must be zero or between 0.1 and 1000000");
-	if (antiAliasing < -1 || antiAliasing > 4 || antiAliasing == 3)
+	if (antiAliasing < 0 || antiAliasing > 4 || antiAliasing == 3)
 		throw std::runtime_error("Unknown anti-aliasing setting");
 	if (!(ambientOcclusion >= 0 && ambientOcclusion <= 2 && occlusionRadius >= .01f &&
 		occlusionRadius <= 10 && occlusionSamples >= 4 && occlusionSamples <= 16))
@@ -79,6 +79,7 @@ void Camera::CopyView(const Camera& source)
 	lastViewFrame = source.lastViewFrame;
 	settleFrames = source.settleFrames;
 	standardStack = source.standardStack;
+	sceneView = source.sceneView;
 }
 
 void Camera::ResetMotion()
@@ -108,7 +109,6 @@ void Camera::PrepareExposure(const CameraMapping& mapping, int width, int height
 	const bool orthographic = lens.type == OrthographicFrustum;
 	const float aperture = orthographic ? lens.orthographicHeight : tanf(lens.verticalFov * .5f);
 	const float reach = orthographic ? aperture : 5.f;
-	const auto profile = Profile();
 	const uint64_t frame = Graphics::FrameCount() + 1;
 	const float time = GameTime::RenderTime();
 	// Metering stores a single adapted exposure. Changing the internal raster does not
@@ -119,11 +119,11 @@ void Camera::PrepareExposure(const CameraMapping& mapping, int width, int height
 		lens.front.Dot(last.front) < .7071f || lens.up.Dot(last.up) < .7071f || lens.pos.DistanceSq(last.eye) > reach * reach;
 	// A temporary raster camera never owns exposure. Rebinding the same game
 	// camera each frame must leave this history and the current value intact.
-	if (last.profile != profile || resize || cut || stopped != last.stopped) metering.Reset();
+	if (resize || cut || stopped != last.stopped) metering.Reset();
 	float delta = stopped ? time - last.time : GameTime::GetDeltaTime();
 	metering.rate = options.adaptationRate;
 	metering.delta = last.frame && last.frame != frame ? (std::max)(0.f, delta) : 0.f;
-	metered = {frame, width, height, mapping.width, mapping.height, profile, stopped, orthographic,
+	metered = {frame, width, height, mapping.width, mapping.height, stopped, orthographic,
 		aperture, time, lens.pos, lens.front, lens.up};
 }
 
@@ -132,7 +132,6 @@ nlohmann::ordered_json Camera::Settings() const
 	const auto& o = options;
 	const auto& c = o.background;
 	const auto& r = o.rect;
-	const auto& grid = o.polyx;
 	auto volumes = nlohmann::ordered_json::array();
 	for (const auto& v : o.post.gradingVolumes)
 	{
@@ -142,28 +141,17 @@ nlohmann::ordered_json Camera::Settings() const
 	}
 	auto palette = nlohmann::ordered_json::array();
 	for (int i = 0; i < o.post.paletteSize; ++i) palette.push_back(o.post.palette[i]);
-	return {
+	nlohmann::ordered_json fields = {
 		{"projection", int(frustum.type == OrthographicFrustum)}, {"fov", o.fov}, {"orthographicSize", o.orthoSize},
 		{"near", frustum.nearPlaneDistance}, {"far", frustum.farPlaneDistance},
 		{"aspectMode", o.aspect}, {"customAspect", o.ratio},
 		{"clearFlags", int(o.clear)}, {"background", {c.x, c.y, c.z, c.w}}, {"skybox", o.skybox},
 		{"renderMode", int(o.mode)}, {"depth", o.depth}, {"cullingMask", o.mask}, {"frustumCulling", o.culling},
 		{"targetTexture", o.target}, {"postMaterial", o.postMaterial},
-		{"profile", o.profile}, {"profileAsset", o.profileAsset}, {"exposure", o.exposure}, {"autoExposure", o.autoExposure}, {"adaptationRate", o.adaptationRate},
+		{"profileAsset", o.profileAsset}, {"exposure", o.exposure}, {"autoExposure", o.autoExposure}, {"adaptationRate", o.adaptationRate},
 		{"physicalCamera", o.physicalCamera}, {"aperture", o.aperture}, {"shutterSeconds", o.shutterSeconds}, {"iso", o.iso},
 		{"overridePost", o.overridePost}, {"daylight", o.daylight}, {"overrideEnvironment", o.overrideEnvironment},
-		{"toneMap", o.toneMap}, {"fxaa", o.fxaa}, {"samples", o.samples},
-		{"overrideQuality", o.overrideQuality}, {"renderScale", o.standardQuality.renderScale},
-		{"dynamicResolution", o.standardQuality.dynamicResolution}, {"minRenderScale", o.standardQuality.minRenderScale},
-		{"frameBudget", o.standardQuality.frameBudget}, {"temporalUpscaling", o.standardQuality.temporalUpscaling},
-		{"shadowLimit", o.standardQuality.shadowResolution}, {"shadowRange", o.standardQuality.shadowDistance},
-		{"ambientOcclusion", o.standardQuality.ambientOcclusion}, {"occlusionRadius", o.standardQuality.occlusionRadius},
-		{"occlusionSamples", o.standardQuality.occlusionSamples},
-		{"gtao", o.standardQuality.gtao},
-		{"contactShadows", o.standardQuality.contactShadows},
-		{"softShadows", o.standardQuality.softShadows},
-		{"screenReflections", o.standardQuality.screenReflections},
-		{"cacheShadows", o.standardQuality.cacheShadows}, {"debugView", o.debugView},
+		{"toneMap", o.toneMap}, {"debugView", o.debugView},
 		{"temperature", o.post.temperature}, {"tint", o.post.tint},
 		{"fogDensity", o.post.fogDensity}, {"fogHeight", o.post.fogHeight},
 		{"fogFalloff", o.post.fogFalloff}, {"fogColor", o.post.fogColor},
@@ -176,12 +164,11 @@ nlohmann::ordered_json Camera::Settings() const
 		{"contrast", o.post.contrast}, {"vignette", o.post.vignette}, {"outline", o.post.outline}, {"crease", o.post.crease},
 		{"outlineWidth", o.post.outlineWidth}, {"inkColor", o.post.inkColor}, {"colorLevels", o.post.colorLevels},
 		{"palette", palette}, {"dither", o.post.dither},
-		{"pixelRows", grid.pixelRows}, {"pixelFit", int(grid.pixelFit)}, {"pixelColumns", grid.pixelColumns},
-		{"pixelZoom", grid.pixelZoom}, {"pixelSnapping", grid.pixelSnapping},
-		{"smoothPan", grid.smoothPan}, {"snapDuringTurns", grid.snapDuringTurns},
-		{"wallFade", grid.wallFade}, {"revealMask", grid.revealMask}, {"wallMask", grid.wallMask},
-		{"poseRate", grid.poseRate}, {"texelSplatting", grid.texelSplatting}, {"probeResolution", grid.probeResolution},
-		{"probeSpacing", grid.probeSpacing}, {"viewport", {r.x, r.y, r.z, r.w}}};
+		{"viewport", {r.x, r.y, r.z, r.w}}};
+#if LIGHTSTEAM_HAS_POLYX
+	o.polyx.Save(fields);
+#endif
+	return fields;
 }
 
 static std::array<float, 3> CameraColor(const nlohmann::ordered_json& value, float low = 0, float high = 1)
@@ -272,7 +259,6 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	next.skybox = fields.at("skybox").get<std::string>();
 	next.target = fields.at("targetTexture").get<std::string>();
 	next.postMaterial = fields.at("postMaterial").get<std::string>();
-	next.profile = fields.at("profile").get<RenderProfile>();
 	next.profileAsset = fields.at("profileAsset").get<std::string>();
 	next.overridePost = fields.at("overridePost");
 	next.overrideEnvironment = fields.at("overrideEnvironment");
@@ -289,15 +275,6 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 	if (next.adaptationRate < .1f || next.adaptationRate > 20.f)
 		throw std::runtime_error("Camera adaptation rate must be between 0.1 and 20");
 	next.toneMap = fields.at("toneMap");
-	next.fxaa = fields.at("fxaa");
-	next.samples = fields.at("samples");
-	if (next.samples != 1 && next.samples != 2 && next.samples != 4)
-		throw std::runtime_error("Camera samples must be 1, 2 or 4");
-	if (next.fxaa && next.samples > 1)
-	{
-		if (data.contains("fxaa") && !data.contains("samples")) next.samples = 1;
-		else next.fxaa = false;
-	}
 	auto post = [&](const char* key, float maximum)
 	{
 		float value = fields.at(key);
@@ -305,23 +282,6 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 			throw std::runtime_error(std::string("Camera ") + key + " must be between 0 and " + std::to_string(int(maximum)));
 		return value;
 	};
-	next.overrideQuality = fields.at("overrideQuality");
-	next.standardQuality.renderScale = fields.at("renderScale");
-	next.standardQuality.dynamicResolution = fields.at("dynamicResolution");
-	next.standardQuality.minRenderScale = fields.at("minRenderScale");
-	next.standardQuality.frameBudget = fields.at("frameBudget");
-	next.standardQuality.temporalUpscaling = fields.at("temporalUpscaling");
-	next.standardQuality.shadowResolution = fields.at("shadowLimit");
-	next.standardQuality.shadowDistance = fields.at("shadowRange");
-	next.standardQuality.ambientOcclusion = fields.at("ambientOcclusion");
-	next.standardQuality.occlusionRadius = fields.at("occlusionRadius");
-	next.standardQuality.occlusionSamples = fields.at("occlusionSamples");
-	next.standardQuality.gtao = fields.at("gtao");
-	next.standardQuality.contactShadows = fields.at("contactShadows");
-	next.standardQuality.softShadows = fields.at("softShadows");
-	next.standardQuality.screenReflections = fields.at("screenReflections");
-	next.standardQuality.cacheShadows = fields.at("cacheShadows");
-	next.standardQuality.Validate();
 	next.debugView = fields.at("debugView");
 	if (next.debugView < 0 || next.debugView > 6) throw std::runtime_error("Unknown camera debug view");
 	next.post.temperature = fields.at("temperature");
@@ -372,36 +332,17 @@ void Camera::Configure(const nlohmann::ordered_json& data)
 		throw std::runtime_error("Expected a palette of up to 16 RGB colors");
 	for (const auto& entry : palette) next.post.palette[next.post.paletteSize++] = CameraColor(entry);
 	next.post.dither = post("dither", 1);
-	auto& grid = next.polyx;
-	grid.pixelRows = fields.at("pixelRows");
-	grid.pixelColumns = fields.at("pixelColumns");
-	int fit = fields.at("pixelFit");
-	grid.pixelZoom = fields.at("pixelZoom");
-	grid.pixelSnapping = fields.at("pixelSnapping");
-	grid.smoothPan = fields.at("smoothPan");
-	grid.snapDuringTurns = fields.at("snapDuringTurns");
-	grid.wallFade = post("wallFade", 1);
-	grid.revealMask = fields.at("revealMask");
-	grid.wallMask = fields.at("wallMask");
-	grid.poseRate = fields.at("poseRate");
-	grid.texelSplatting = fields.at("texelSplatting");
-	grid.probeResolution = fields.at("probeResolution");
-	grid.probeSpacing = fields.at("probeSpacing");
-	if (grid.probeResolution < 16 || grid.probeResolution > 512 || grid.probeSpacing < .01f || grid.probeSpacing > 100)
-		throw std::runtime_error("Texel splatting requires 16-512 texels per face and 0.01-100 world units per grid cell");
+#if LIGHTSTEAM_HAS_POLYX
+	next.polyx.Load(fields);
+#endif
 	if (next.exposure < -16 || next.exposure > 16)
 		throw std::runtime_error("Camera requires exposure -16 to 16 stops");
-	if (fit < 0 || fit > 2 || grid.pixelRows < 1 || grid.pixelRows > 4320 || grid.pixelColumns < 1 || grid.pixelColumns > 8192)
-		throw std::runtime_error("Invalid pixel grid. Use 1-4320 rows, 1-8192 columns and fit mode 0-2");
-	if (grid.pixelZoom < 1 || grid.pixelZoom > 16 || grid.poseRate < 0 || grid.poseRate > 120)
-		throw std::runtime_error("Invalid pixel zoom (1-16) or pose rate (0-120 Hz)");
-	grid.pixelFit = PolyxViewSettings::Fit(fit);
 	float aspect = frustum.type == OrthographicFrustum ? frustum.orthographicWidth / frustum.orthographicHeight :
 		tanf(frustum.horizontalFov * .5f) / tanf(frustum.verticalFov * .5f);
-	if (next.mode != options.mode || next.target != options.target || next.profile != options.profile ||
+	if (next.mode != options.mode || next.target != options.target ||
 		next.profileAsset != options.profileAsset || next.clear != options.clear || next.mask != options.mask ||
 		next.postMaterial != options.postMaterial) ResetMotion();
-	if (options.autoExposure && (!next.autoExposure || options.profile != next.profile || options.profileAsset != next.profileAsset ||
+	if (options.autoExposure && (!next.autoExposure || options.profileAsset != next.profileAsset ||
 		options.mode != next.mode || options.target != next.target)) ResetExposure();
 	options = std::move(next);
 	frustum.type = projection ? OrthographicFrustum : PerspectiveFrustum;

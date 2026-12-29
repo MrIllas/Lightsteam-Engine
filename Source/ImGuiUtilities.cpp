@@ -2,19 +2,22 @@
 
 namespace ImGui
 {
-	bool RenderProfileCombo(const char* label, RenderProfile& profile, bool allowInherit, bool mixed)
+	bool GraphicsPipelineCombo(const char* label, GraphicsPipeline& pipeline)
 	{
-		const char* choices[] = {"Inherit", "Standard 3D", "Polyx"};
-		const RenderProfile values[] = {RenderProfile::Inherit, RenderProfile::Standard, RenderProfile::Polyx};
-		const int first = allowInherit ? 0 : 1;
-		int index = -1;
-		for (int i = first; !mixed && i < IM_ARRAYSIZE(values); ++i)
+		bool changed = false;
+		if (BeginCombo(label, GraphicsPipelineName(pipeline)))
 		{
-			if (values[i] == profile) index = i - first;
+			for (auto option : {GraphicsPipeline::Rasterized, GraphicsPipeline::RayTracing, GraphicsPipeline::Polyx})
+			{
+				if (Selectable(GraphicsPipelineName(option), option == pipeline) && option != pipeline)
+				{
+					pipeline = option;
+					changed = true;
+				}
+			}
+			EndCombo();
 		}
-		if (!Combo(label, &index, choices + first, IM_ARRAYSIZE(choices) - first)) return false;
-		profile = values[first + index];
-		return true;
+		return changed;
 	}
 
 	void SetLabelIconProvider(void* data, LabelIconProvider provider)

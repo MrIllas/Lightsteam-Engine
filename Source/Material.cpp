@@ -1,7 +1,6 @@
 #include "Material.h"
 #include "PassMaterials.h"
 #include "CameraAsset.h"
-#include "Camera.h"
 #include "Resource.h"
 #include "ShaderGlobals.h"
 #include "ShaderManager.h"
@@ -86,7 +85,7 @@ Material::Material(std::string name, std::string shader) : name(std::move(name))
 
 const char* Material::InitialShader()
 {
-	return ProjectRenderProfile() == RenderProfile::Standard ? Shader::pbr : Shader::lit;
+	return Shader::pbr;
 }
 
 void Material::SetShader(const std::string& id)
@@ -101,7 +100,7 @@ Shader* Material::GetShader() const
 {
 	if (shaderLookup != Resource::Changes())
 	{
-		shader = ShaderManager::Find(shaderId);
+		shader = ShaderManager::IsPrivatePass(shaderId) ? nullptr : ShaderManager::Find(shaderId);
 		// Loading can change the resources, so read the number afterwards.
 		shaderLookup = Resource::Changes();
 	}
@@ -110,6 +109,7 @@ Shader* Material::GetShader() const
 
 std::string Material::Problem() const
 {
+	if (ShaderManager::IsPrivatePass(shaderId)) return shaderId + " is a private rendering pass. Choose a material shader.";
 	if (GetShader()) return {};
 	if (shader && shader->IsGenerator()) return "A render texture generator cannot shade a material.";
 	return ShaderManager::Problem(shaderId);

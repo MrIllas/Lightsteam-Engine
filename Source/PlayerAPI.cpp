@@ -6,7 +6,9 @@
 #include "ModuleResources.h"
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
-#include "TexelSplatting.h"
+#if LIGHTSTEAM_HAS_POLYX
+#include "Pipelines/Polyx/TexelSplatting.h"
+#endif
 #include "VisualPick.h"
 #include "GameObject.h"
 #include "GameTime.h"
@@ -28,6 +30,39 @@ namespace PlayerAPI
 	{
 		using Json = nlohmann::ordered_json;
 		GameConfig config;
+		std::optional<GameConfig> editorSettings;
+		std::string playProfile;
+
+		std::filesystem::path GraphicsPreferences()
+		{
+			if (config.gameId.empty() || config.gameId.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos)
+				return {};
+			char* directory = SDL_GetPrefPath("Lightsteam", config.gameId.c_str());
+			if (!directory) return {};
+			std::filesystem::path folder(reinterpret_cast<const char8_t*>(directory));
+			SDL_free(directory);
+			return folder / "Graphics.json";
+		}
+
+		void SetGraphicsProfile(const std::string& id, bool player)
+		{
+			if (GameTime::IsStopped()) throw std::runtime_error("Changing graphics profiles requires Play.");
+			if (!config.graphics.Select(id)) throw std::runtime_error("Unknown graphics profile for this pipeline.");
+			if (!player)
+			{
+				playProfile = id;
+				return;
+			}
+			try
+			{
+				const auto path = GraphicsPreferences();
+				if (!path.empty()) GameFiles::Replace(path, Json{{"profile", id}}.dump());
+			}
+			catch (const std::exception& error)
+			{
+				SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Could not save graphics preference: %s", error.what());
+			}
+		}
 		bool quitRequested = false;
 		std::optional<bool> savedVsync;
 
@@ -264,12 +299,23 @@ namespace PlayerAPI
 			auto* views = CameraProperties::Instance();
 			const bool frozen = c->token == views->boundToken && key != "near" && key != "far";
 			auto& camera = frozen ? views->gameView : c->camera;
-			if (key.starts_with("setting."))
+			const bool polyx = key.starts_with("polyx.");
+			if (polyx || key.starts_with("setting."))
 			{
-				auto name = key.substr(8);
+				auto name = key.substr(polyx ? 6 : 8);
+				if (!value.is_null() && GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
+#if LIGHTSTEAM_HAS_POLYX
+				if (polyx != PolyxViewSettings::IsField(name)) throw std::runtime_error("Invalid camera setting " + key);
+#endif
+				if (polyx && c->camera.Pipeline() != GraphicsPipeline::Polyx)
+				{
+					if (name == "pixelZoom") return 1.f;
+					if (name == "wallFade") return 0.f;
+					if (name == "poseRate" || name == "revealMask" || name == "wallMask") return 0;
+					return false;
+				}
 				if (!value.is_null())
 				{
-					if (GameTime::IsStopped()) throw std::runtime_error("Camera changes require Play");
 					if (name == "gradingLut" && value != "" &&
 						!ResourceProperties::Instance()->Find<ResourceTexture>(value.get<std::string>().c_str()))
 						throw std::runtime_error("Grading LUT requires a texture asset");
@@ -285,6 +331,19 @@ namespace PlayerAPI
 					c->ApplySettings({{name, value}});
 				}
 				return c->camera.Settings().at(name);
+			}
+			if (key == "probeStatus" || key == "probeOrigin")
+			{
+#if LIGHTSTEAM_HAS_POLYX
+				if (c->camera.Pipeline() == GraphicsPipeline::Polyx && c->camera.options.polyx.texelSplatting)
+				{
+					const auto& last = views->OwnsGameView(*c) ? views->gameView : c->camera;
+					if (key == "probeStatus") return int(TexelSplatting::State(last));
+					return Xyz(TexelSplatting::Origin(last));
+				}
+#endif
+				if (key == "probeStatus") return 0;
+				return Xyz(float3::zero);
 			}
 			if (key == "render")
 			{
@@ -332,7 +391,6 @@ namespace PlayerAPI
 				if (key == "rasterWidth") return rendered ? stats.rasterWidth : mapping.width;
 				return rendered ? stats.rasterHeight : mapping.height;
 			}
-			if (key == "effectiveProfile") return int(camera.Profile());
 			if (key == "effectiveSamples") return camera.stats.effectiveSamples;
 			if (key == "effectiveFxaa") return camera.stats.effectiveFxaa;
 			if (key == "occlusionActive") return camera.stats.occlusionActive;
@@ -357,12 +415,6 @@ namespace PlayerAPI
 				return true;
 			}
 			if (key == "standardStack") return camera.standardStack;
-			if (key == "probeStatus" || key == "probeOrigin")
-			{
-				auto& last = views->OwnsGameView(*c) ? views->gameView : c->camera;
-				if (key == "probeStatus") return int(TexelSplatting::State(last));
-				return Xyz(TexelSplatting::Origin(last));
-			}
 			if (key == "gridSnapped") return mapping.snap;
 			if (key == "pixelSize") return mapping.pixelSize;
 			if (key == "pixelScale") return float(mapping.content.height) / (mapping.crop.w * mapping.height);
@@ -469,6 +521,48 @@ namespace PlayerAPI
 	{
 		config = game;
 	}
+
+	void ApplySettings(const GameConfig& game)
+	{
+		const auto running = config.graphics.pipeline;
+		config = game;
+		if (config.graphics.pipeline != running) config.graphics.SetPipeline(running);
+	}
+
+	void StartPlayer(const GameConfig& game)
+	{
+		Configure(game);
+		try
+		{
+			const auto path = GraphicsPreferences();
+			if (!path.empty() && std::filesystem::exists(path))
+			{
+				const auto saved = Json::parse(GameFiles::Read(path));
+				config.graphics.Select(saved.at("profile").get<std::string>());
+			}
+		}
+		catch (const std::exception& error)
+		{
+			SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION, "Ignoring invalid graphics preference: %s", error.what());
+		}
+		if (config.graphics.pipeline == GraphicsPipeline::RayTracing && !Graphics::RayQueriesSupported())
+			SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ray queries unavailable. Continuing with Forward+ lighting.");
+	}
+
+	void BeginPlay(const GameConfig& game)
+	{
+		editorSettings = config;
+		ApplySettings(game);
+		config.graphics.Select(playProfile);
+	}
+
+	void EndPlay()
+	{
+		if (!editorSettings) return;
+		config = std::move(*editorSettings);
+		editorSettings.reset();
+	}
+
 	const GameConfig& GetSettings()
 	{
 		return config;
@@ -564,6 +658,21 @@ namespace PlayerAPI
 		else if (key == "version") result = config.version;
 		else if (key == "width") result = GetViewport(app).image.w;
 		else if (key == "height") result = GetViewport(app).image.h;
+		else if (key == "pipeline") result = int(config.graphics.pipeline);
+		else if (key == "graphicsProfiles")
+		{
+			result = Json::array();
+			for (const auto& profile : config.graphics.profiles)
+			{
+				if (profile.pipeline == config.graphics.pipeline)
+					result.push_back({{"Id", profile.id}, {"Name", profile.name}});
+			}
+		}
+		else if (key == "graphicsProfile")
+		{
+			if (set) SetGraphicsProfile(value.get<std::string>(), app.game != nullptr);
+			result = config.graphics.Active().id;
+		}
 		else if (key == "device") result = Graphics::DeviceName();
 		else if (key == "api") result = Graphics::ApiVersion();
 		else if (key == "quit")

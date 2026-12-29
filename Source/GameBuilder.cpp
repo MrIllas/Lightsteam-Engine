@@ -13,7 +13,8 @@
 #include "Resource.h"
 #include "Component.h"
 #include "Shader.h"
-#include "BaseShaders.h"
+#include "ShaderCompiler.h"
+#include "Pipelines/Polyx/PolyxSettings.h"
 #include "LSUUID.h"
 #include "MeshRenderer.h"
 #include "MeshImporter.h"
@@ -87,6 +88,7 @@ namespace
 	class Exporter
 	{
 		GameArchive archive;
+		const GraphicsPipeline pipeline;
 		std::map<std::string, Asset> assets;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
 		std::set<std::string> fullScreenMaterials;
@@ -153,7 +155,7 @@ namespace
 			}
 		}
 
-		void Collect(const Json& objects)
+		void PrepareObjects(Json& objects, bool importedModel = false)
 		{
 			for (auto& node : objects)
 			{
@@ -190,7 +192,8 @@ namespace
 					switch (c.at("Type").get<int>())
 					{
 						case ANIMATOR:
-							Include(c.at("Animator").value("model", ""), Type::MODEL);
+							// The imported model owns this animator and retains its self-reference.
+							if (!importedModel) Include(c.at("Animator").value("model", ""), Type::MODEL);
 							Include(c.at("Animator").value("controller", ""), Type::ANIMATION_DATA);
 							if (c.at("Animator").contains("sources"))
 							{
@@ -213,6 +216,7 @@ namespace
 							break;
 						case MESH_RENDERER:
 						{
+							if (pipeline != GraphicsPipeline::Polyx) PolyxMeshSettings::Strip(c);
 							auto id = c.value("Mesh Uuid", "");
 							if (id.empty() && c.value("Active", false))
 							{
@@ -259,7 +263,8 @@ namespace
 						case CAMERA:
 							if (c.contains("Camera"))
 							{
-								const auto& view = c.at("Camera");
+								auto& view = c.at("Camera");
+								if (pipeline != GraphicsPipeline::Polyx) PolyxViewSettings::Strip(view);
 								Include(view.value("skybox", ""), Type::SKYBOX);
 								Include(view.value("profileAsset", ""), Type::RENDER_PROFILE);
 								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
@@ -280,11 +285,12 @@ namespace
 			Material material;
 			material.Load(Json::parse(source));
 			const auto& shaderId = material.ShaderId();
+			if (ShaderManager::IsPrivatePass(shaderId)) throw std::runtime_error(material.Problem());
 			const auto builtins = ShaderManager::Builtins();
 			auto builtin = std::ranges::find_if(builtins, [&](auto& entry) { return shaderId == entry.name; });
 			if (builtin == builtins.end()) Include(shaderId, Type::SHADER);
 			else if (!builtinShaders.contains(shaderId))
-				builtinShaders.emplace(shaderId, Shader::Compile(builtin->source, builtin->name));
+				builtinShaders.emplace(shaderId, ShaderCompiler::CompileForPlayer(builtin->source, builtin->name, pipeline));
 			const auto& shader = builtin == builtins.end() ? shaders.at(shaderId) : builtinShaders.at(shaderId);
 			if (!shader.program.generator.empty())
 			{
@@ -408,7 +414,7 @@ namespace
 							Include(dependency, expected);
 						});
 						if (!result.ok) throw std::runtime_error(result.Message());
-						Collect(rows);
+						PrepareObjects(rows);
 						Prefabs::StripLinks(rows);
 						path = "Prefabs/" + id + ".prefab";
 						bytes = Json{{"GameObjects", rows}}.dump();
@@ -420,14 +426,8 @@ namespace
 						path = "Models/" + id + ".mdl";
 						auto model = Json::parse(bytes);
 						SceneFormat::Validate({{"GameObjects", model.at("Model")}}, false);
-						for (auto& node : model.at("Model"))
-						{
-							for (auto& component : node.at("Components"))
-							{
-								if (component.at("Type") == ANIMATOR) component.at("Animator")["model"] = "";
-							}
-						}
-						Collect(model.at("Model"));
+						PrepareObjects(model.at("Model"), true);
+						if (pipeline != GraphicsPipeline::Polyx) bytes = model.dump();
 						break;
 					}
 					case Type::MESH:
@@ -488,7 +488,7 @@ namespace
 					case Type::SHADER:
 					{
 						path = "Shaders/" + id + ".lssbin";
-						auto shader = Shader::Compile(GameFiles::Read(AssetFile(asset.source)), asset.source);
+						auto shader = ShaderCompiler::CompileForPlayer(GameFiles::Read(AssetFile(asset.source)), asset.source, pipeline);
 						asset.name = shader.name;
 						bytes = Shader::Encode(shader);
 						shaders.emplace(id, std::move(shader));
@@ -526,7 +526,8 @@ namespace
 		}
 
 	public:
-		Exporter(const fs::path& data, bool compress) : archive(data, compress) {}
+		Exporter(const fs::path& data, const GameConfig& game) :
+			archive(data, game.compressed), pipeline(game.graphics.pipeline) {}
 
 		void Run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
 		{
@@ -539,7 +540,11 @@ namespace
 				if (info.type == Type::UI_STYLE)
 					Include(id, Type::UI_STYLE);
 			GameConfig game = settings.game;
-			if (!game.renderProfileAsset.empty()) Include(game.renderProfileAsset, Type::RENDER_PROFILE);
+			game.graphics.PrepareBuild();
+			for (const auto& profile : game.graphics.profiles)
+			{
+				if (!profile.postProcessing.empty()) Include(profile.postProcessing, Type::RENDER_PROFILE);
+			}
 			if (!game.uiTheme.empty())
 				Include(game.uiTheme, Type::UI_THEME);
 			std::erase_if(game.scenes, [&](const std::string& path)
@@ -565,7 +570,7 @@ namespace
 						Include(id, expected);
 					});
 					if (!result.ok) throw std::runtime_error(result.Message());
-					Collect(scene.at("GameObjects"));
+					PrepareObjects(scene.at("GameObjects"));
 					Prefabs::StripLinks(scene.at("GameObjects"));
 					auto name = "Scenes/" + path.substr(path.find_last_of('/') + 1);
 					if (!paths.insert(name).second) throw std::runtime_error("Duplicate scene filename.");
@@ -618,8 +623,9 @@ namespace
 			for (auto& builtin : ShaderManager::Builtins())
 			{
 				if (!builtin.package) continue;
+				if (pipeline != GraphicsPipeline::Polyx && std::string_view(builtin.name) == Shader::splat) continue;
 				if (!builtinShaders.contains(builtin.name))
-					builtinShaders.emplace(builtin.name, Shader::Compile(builtin.source, builtin.name));
+					builtinShaders.emplace(builtin.name, ShaderCompiler::CompileForPlayer(builtin.source, builtin.name, pipeline));
 				const auto& shader = builtinShaders.at(builtin.name);
 				describe(builtin.package, shader);
 				archive.Add(builtin.package, Shader::Encode(shader));
@@ -627,7 +633,7 @@ namespace
 			archive.Add("ResourceDatabase.json", database.dump());
 			archive.Finish();
 			Json manifest = game;
-			manifest["format"] = 1;
+			manifest["format"] = 2;
 			requirements["images"] = std::move(imageRequirements);
 			manifest["shaderRequirements"] = std::move(requirements);
 			GameFiles::Write(data / "GameConfig.json", manifest.dump(2));
@@ -681,7 +687,7 @@ GameBuilder::Settings GameBuilder::LoadSettings()
 {
 	if (!fs::exists(settingsFile)) return {};
 	auto settings = Json::parse(GameFiles::Read(settingsFile)).get<Settings>();
-	settings.game.standardQuality.Validate();
+	settings.game.graphics.Validate();
 	if (settings.game.gameId.empty())
 	{
 		// Legacy projects keep the same ID across launches until their next settings save.
@@ -693,6 +699,7 @@ GameBuilder::Settings GameBuilder::LoadSettings()
 
 void GameBuilder::SaveSettings(const Settings& settings)
 {
+	settings.game.graphics.Validate();
 	GameFiles::Replace(settingsFile, Json(settings).dump(2));
 }
 
@@ -724,14 +731,20 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		auto bin = GameFiles::Binaries();
 		auto name = settings.game.product + ".exe";
 		auto exe = staging / name;
-		fs::copy_file(bin / "LightsteamPlayer.exe", exe);
+		const auto pipeline = settings.game.graphics.pipeline;
+		const std::string variant = pipeline == GraphicsPipeline::RayTracing ? "RayTracing" : GraphicsPipelineName(pipeline);
+		const auto player = "LightsteamPlayer." + variant;
+		const auto source = bin / (player + ".exe");
+		if (!fs::is_regular_file(source))
+			throw std::runtime_error("Missing " + player + ".exe. Rebuild or repair the engine installation.");
+		fs::copy_file(source, exe);
 		if (!settings.icon.empty()) SetIcon(exe, settings.icon);
 		for (auto dll :
 			 {"SDL3.dll", "SDL3_ttf.dll", "Roboto-Medium.ttf", "physfs.dll", "DevIL.dll", "ILU.dll", "libpng16.dll", "zlib.dll"})
 		{
 			fs::copy_file(bin / dll, staging / dll);
 		}
-		if (settings.symbols) fs::copy_file(bin / "LightsteamPlayer.pdb", staging / "LightsteamPlayer.pdb");
+		if (settings.symbols) fs::copy_file(bin / (player + ".pdb"), staging / (player + ".pdb"));
 		fs::copy(bin / "Licences", staging / "Licences", fs::copy_options::recursive);
 		if (!scripts.Assembly().empty())
 		{
@@ -754,7 +767,7 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		}
 		auto data = staging / "Game_Data";
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
-		Exporter(data, settings.game.compressed).Run(settings, data, scripts);
+		Exporter(data, settings.game).Run(settings, data, scripts);
 		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
 		// Keep previous exports intact, including any saves or files the user added.
 		auto target = output / settings.game.product;

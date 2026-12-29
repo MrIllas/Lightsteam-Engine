@@ -58,9 +58,15 @@ int main(int argc, char** argv)
 	{
 		std::filesystem::current_path(GameFiles::Binaries());
 		auto manifest = nlohmann::json::parse(GameFiles::Read("Game_Data/GameConfig.json"));
-		if (manifest.at("format") != 1) throw std::runtime_error("Unsupported game package version.");
+		if (manifest.at("format") != 2) throw std::runtime_error("Unsupported game package version.");
+		if (!manifest.contains("graphics")) throw std::runtime_error("Missing packaged graphics settings.");
 		auto game = manifest.get<GameConfig>();
 		game.Validate();
+		game.graphics.Validate(true);
+		if (game.graphics.pipeline != GraphicsPipeline::LIGHTSTEAM_PLAYER_PIPELINE)
+		{
+			throw std::runtime_error("The game package and player use different rendering pipelines. Rebuild the game.");
+		}
 		const auto startup = argc == 3 && std::string(argv[1]) == "--scene" ? std::stoul(argv[2]) : 0UL;
 		SDL_SetAppMetadata(game.product.c_str(), game.version.c_str(), nullptr);
 		Application app(nullptr, &game);

@@ -22,10 +22,9 @@ using namespace Ember;
 using namespace AssetVault;
 
 WindowVault::WindowVault(ModuleAI& module, ModuleAudio& audio, Ember::Vault* bridge)
-	: Window(true), ai(module), audio(audio), library(bridge)
+	: Window(false), ai(module), audio(audio), library(bridge)
 {
 	name = "Vault";
-	keepFocus = true;
 }
 
 void WindowVault::LoadIcons(const std::function<void(const char*, std::initializer_list<std::string_view>)>& load)
@@ -78,6 +77,7 @@ void WindowVault::Start()
 
 void WindowVault::Load(const pugi::xml_node& settings)
 {
+	keepFocus = enabled;
 	folders = settings.attribute("folders").as_bool();
 	filter.supported = settings.attribute("supported").as_bool();
 	filter.category = settings.attribute("category").as_string();

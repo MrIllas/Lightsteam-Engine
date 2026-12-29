@@ -367,6 +367,7 @@ Output/dev/.lightsteam/
 /AGENTS.md
 /CLAUDE.md
 /SKILLS/
+/.agents/skills/
 
 # Local tests (root only)
 /Tests/

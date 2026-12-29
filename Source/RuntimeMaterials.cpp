@@ -1,4 +1,5 @@
 #include "RuntimeMaterials.h"
+#include "RenderProfile.h"
 #include "CameraAsset.h"
 #include "ComponentMeshRenderer.h"
 #include "LSUUID.h"
@@ -252,17 +253,26 @@ Scripts::Json RuntimeMaterials::ProcessRenderer(ComponentMeshRenderer& renderer,
 		if (!fallback) fallback = ShaderGlobals::Get(name);
 		return WriteValue(name, kind, fallback, linear);
 	}
-	constexpr std::string_view options[] = {"profile", "ink", "sortingLayer", "sortingOrder", "castShadows", "receiveShadows",
-		"polyxSnap", "polyxYaw", "polyxReveal", "polyxStatic"};
-	if (std::ranges::contains(options, key))
+	constexpr std::string_view options[] = {"ink", "sortingLayer", "sortingOrder", "castShadows", "receiveShadows"};
+	const bool polyx = key.starts_with("polyx");
+	if (polyx || std::ranges::contains(options, key))
 	{
-		const auto& polyx = renderer.polyx;
-		Json settings = {{"profile", renderer.profile}, {"ink", renderer.ink},
+		if (polyx && ProjectGraphicsPipeline() != GraphicsPipeline::Polyx)
+		{
+			if (!value.is_null()) return true;
+			if (key == "polyxSnap") return int(PolyxMeshSettings::Snap::Off);
+			if (key == "polyxReveal") return int(PolyxMeshSettings::Reveal::Off);
+			if (key == "polyxYaw") return 0.f;
+			return false;
+		}
+		Json settings = {{"ink", renderer.ink},
 			{"sortingLayer", renderer.sortingLayer}, {"sortingOrder", renderer.sortingOrder},
-			{"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows},
-			{"polyxSnap", polyx.snap}, {"polyxYaw", polyx.yaw}, {"polyxReveal", polyx.reveal}, {"polyxStatic", polyx.isStatic}};
+			{"castShadows", renderer.castShadows}, {"receiveShadows", renderer.receiveShadows}};
+#if LIGHTSTEAM_HAS_POLYX
+		renderer.polyx.Save(settings);
+#endif
 		if (value.is_null()) return settings.at(key);
-		settings[key] = value;
+		settings.at(key) = value;
 		renderer.SetRenderOptions(settings);
 		return true;
 	}

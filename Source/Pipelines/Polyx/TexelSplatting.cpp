@@ -1,16 +1,17 @@
 #include "TexelSplatting.h"
-#include "GraphicsDepth.h"
+#include "GraphicsProbe.h"
+#include "../../GameConfig.h"
+#include "../../PlayerAPI.h"
 
-#include "ComponentMeshRenderer.h"
-#include "BakedLighting.h"
-#include "GameObject.h"
-#include "ShaderManager.h"
-#include "ShaderGlobals.h"
-#include "ModuleResources.h"
-#include "ResourceTexture.h"
-#include "TextureImporter.h"
-#include "TextureLease.h"
-#include "Tools/MathGeoLibUtilities.h"
+#include "../../ComponentMeshRenderer.h"
+#include "../../GameObject.h"
+#include "../../ShaderManager.h"
+#include "../../ShaderGlobals.h"
+#include "../../ModuleResources.h"
+#include "../../ResourceTexture.h"
+#include "../../TextureImporter.h"
+#include "../../TextureLease.h"
+#include "../../Tools/MathGeoLibUtilities.h"
 #include <type_traits>
 #include <algorithm>
 #include <cmath>
@@ -63,8 +64,8 @@ namespace TexelSplatting
 		return camera.probe && Enabled(camera) ? camera.probe->origin : float3::zero;
 	}
 
-	// Compare actual draw inputs. Render textures and unavailable assets may change
-	// independently of the resource catalog, so they bypass capture reuse.
+	// Compare the inputs of depth and coverage. Render textures and unavailable assets may
+	// change independently of the resource catalog, so they bypass capture reuse.
 	struct Signature
 	{
 		std::string bytes;
@@ -111,17 +112,13 @@ namespace TexelSplatting
 		{
 			Write(ShaderGlobals::Revision());
 			Write(Resource::Changes());
-			Write(scene.lightProbes ? scene.lightProbes->Revision() : 0ull);
-			Write(face.options.polyx.probeResolution);
+			Write(PlayerAPI::GetSettings().graphics.Active().polyx.probeResolution);
 			Write(face.frustum.nearPlaneDistance);
 			Write(face.frustum.farPlaneDistance);
 			for (int axis = 0; axis < 3; ++axis)
 			{
 				Write(face.frustum.pos[axis]);
-				Write(scene.ambient[axis]);
 			}
-			Write(scene.lights.size());
-			for (const auto& light : scene.lights) Write(light);
 			for (const auto& item : scene.items)
 			{
 				auto* mesh = item.component;
@@ -134,10 +131,6 @@ namespace TexelSplatting
 				})) return false;
 				Write(mesh->uuid);
 				Write(item.Geometry());
-				Write(mesh->profile);
-				Write(mesh->castShadows);
-				Write(mesh->receiveShadows);
-				Write(mesh->lightmap ? mesh->lightmap->Revision() : 0ull);
 				Write(shader->Handle());
 				Write(shader->Revision());
 				Write(material->State().cull);
@@ -150,7 +143,7 @@ namespace TexelSplatting
 
 	bool Enabled(const Camera& camera)
 	{
-		return camera.Profile() == RenderProfile::Polyx && camera.drawMode == DrawMode::Shaded &&
+		return camera.Pipeline() == GraphicsPipeline::Polyx && camera.drawMode == DrawMode::Shaded &&
 			camera.options.polyx.texelSplatting;
 	}
 
@@ -191,6 +184,7 @@ namespace TexelSplatting
 
 	void Reproject(const Projection& projection, Shader& shader, const Graphics::ViewData& view)
 	{
+		if (ProjectGraphicsPipeline() != GraphicsPipeline::Polyx || !projection.atlas) return;
 		const int resolution = int(projection.uniforms[3]);
 		std::vector<uint8_t> bytes(sizeof(projection.uniforms));
 		memcpy(bytes.data(), projection.uniforms, bytes.size());
@@ -221,8 +215,7 @@ namespace TexelSplatting
 		auto& previous = probe.signatures[slot];
 		Signature signature;
 		signature.bytes.reserve(previous.size());
-		bool reusable = scene.shadows.empty() && scene.reflections.empty() && !face.environment &&
-			face.options.skybox.empty() && signature.Record(face, scene);
+		const bool reusable = signature.Record(face, scene);
 		if (reusable && image && writers[slot].lock() == owner.probe && image == Graphics::PreviousProbe() && previous == signature.bytes)
 		{
 			probe.status = Status::Reused;
@@ -254,6 +247,7 @@ namespace TexelSplatting
 
 	Projection Prepare(Camera& owner, Camera& raster, const RenderScene& source, const RenderScene& scene, bool depth)
 	{
+		if (!Enabled(owner) || !Enabled(raster)) return {};
 		if (!owner.probe) owner.probe = std::make_shared<TexelProbe>();
 		auto& probe = *owner.probe;
 		probe.status = depth ? Status::Unsupported : Status::NoDepth;
@@ -267,10 +261,6 @@ namespace TexelSplatting
 		const bool orthographic = raster.frustum.type == OrthographicFrustum;
 		const auto& world = orthographic ? scene : source;
 		RenderScene captured;
-		captured.lights = world.lights;
-		captured.shadows = world.shadows;
-		captured.ambient = world.ambient;
-		captured.lightProbes = world.lightProbes;
 		for (size_t i = 0; i < scene.items.size(); ++i)
 		{
 			const auto& item = scene.items[i];
@@ -289,10 +279,14 @@ namespace TexelSplatting
 			probe.status = Status::NoStaticMeshes;
 			return {};
 		}
-		probe.Update(raster.frustum.pos, raster.options.polyx.probeSpacing);
-		int resolution = raster.options.polyx.probeResolution;
+		const auto& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
+		probe.Update(raster.frustum.pos, quality.probeSpacing);
+		int resolution = quality.probeResolution;
 		Camera face;
 		face.CopyView(raster);
+		// Only the depth of the atlas reaches the screen. The eye capture supplies the lit color,
+		// so lights, shadows and reflections must not redraw the probe.
+		face.drawMode = DrawMode::Unlit;
 		// Atlas texels always represent rays from the probe, even for an
 		// orthographic display. AxisDepth reconstructs a perspective face.
 		face.frustum.type = PerspectiveFrustum;
@@ -307,7 +301,7 @@ namespace TexelSplatting
 			const auto& f = raster.frustum;
 			face.frustum.farPlaneDistance = std::hypot(f.orthographicWidth * .5f, f.orthographicHeight * .5f, f.farPlaneDistance);
 		}
-		face.frustum.farPlaneDistance += raster.options.polyx.probeSpacing;
+		face.frustum.farPlaneDistance += quality.probeSpacing;
 		auto atlas = Atlas(owner, face, captured, resolution);
 		if (!atlas) return {};
 		return {atlas, probe.quad, {probe.origin.x, probe.origin.y, probe.origin.z, float(resolution),
@@ -345,7 +339,7 @@ namespace TexelSplatting
 	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 		const std::vector<size_t>& visible, bool depth)
 	{
-		if (!Enabled(raster))
+		if (!Enabled(owner) || !Enabled(raster))
 		{
 			owner.probe.reset();
 			return;

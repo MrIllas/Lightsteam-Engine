@@ -1,13 +1,57 @@
 #include "RenderPipeline.h"
-#include "StandardPipeline.h"
-#include "PolyxPipeline.h"
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE) || defined(LIGHTSTEAM_PLAYER_RASTERIZED)
+#include "Pipelines/Rasterized/RasterizedPipeline.h"
+#endif
+#if LIGHTSTEAM_HAS_RAYS
+#include "Pipelines/RayTracing/RayTracingPipeline.h"
+#endif
+#if LIGHTSTEAM_HAS_POLYX
+#include "Pipelines/Polyx/PolyxPipeline.h"
+#endif
 
-const RenderPipeline& RenderPipeline::For(RenderProfile profile)
+#include <stdexcept>
+
+const RenderPipeline& RenderPipeline::For(GraphicsPipeline pipeline)
 {
-	static const StandardPipeline standard;
-	static const PolyxPipeline polyx;
-	if (profile == RenderProfile::Polyx) return polyx;
-	return standard;
+	switch (pipeline)
+	{
+#if !defined(LIGHTSTEAM_PLAYER_PIPELINE) || defined(LIGHTSTEAM_PLAYER_RASTERIZED)
+	case GraphicsPipeline::Rasterized:
+	{
+		static const RasterizedPipeline rasterized;
+		return rasterized;
+	}
+#endif
+#if LIGHTSTEAM_HAS_RAYS
+	case GraphicsPipeline::RayTracing:
+	{
+		static const RayTracingPipeline rayTracing;
+		return rayTracing;
+	}
+#endif
+#if LIGHTSTEAM_HAS_POLYX
+	case GraphicsPipeline::Polyx:
+	{
+		static const PolyxPipeline polyx;
+		return polyx;
+	}
+#endif
+	default:
+		throw std::runtime_error("Rendering pipeline unavailable in this player.");
+	}
+}
+
+RenderPipeline::LightingInput RenderPipeline::LightingFor(const Camera&) const
+{
+	return LightingInput::None;
+}
+
+void RenderPipeline::PrepareLighting(Camera& camera, const RenderScene&, Graphics::ViewData&, Graphics::SceneInputs&, Graphics::Handle) const
+{
+	camera.stats.rayShadowsActive = false;
+	camera.stats.rayGIActive = false;
+	camera.stats.rayReflectionsActive = false;
+	camera.rayHistory.reset();
 }
 
 void RenderPipeline::MapView(const Camera&, CameraMapping&) const
@@ -32,7 +76,7 @@ bool RenderPipeline::CutsHoles(const CameraOptions&) const
 	return false;
 }
 
-void RenderPipeline::PreparePost(const CameraMapping&, PostSettings&) const
+void RenderPipeline::PreparePost(const Camera&, const CameraMapping&, float, bool, PostSettings&, Graphics::CameraFinish&) const
 {
 }
 

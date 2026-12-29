@@ -6,8 +6,7 @@
 #include "MathGeoLib/include/Geometry/OBB.h"
 
 #include <memory>
-#include "RenderProfile.h"
-#include "PolyxSettings.h"
+#include "Pipelines/Polyx/PolyxSettings.h"
 #include <map>
 #include <span>
 
@@ -24,7 +23,6 @@ public:
 
 	void Update() override;
 	int skinIndex = -1;
-	RenderProfile profile = RenderProfile::Inherit;
 	int sortingLayer = 0;
 	int sortingOrder = 0;
 	int ink = 0;
@@ -46,6 +44,21 @@ public:
 
 	// Null when no material is assigned or its file is unavailable.
 	std::shared_ptr<Material> GetSharedMaterial();
+	// A shader value as this renderer draws it. Its own value wins over the material.
+	template<class T>
+	T Property(const Material* source, const std::string& name, T fallback) const
+	{
+		const auto own = properties.values.find(name);
+		if (own != properties.values.end())
+		{
+			if (const auto* value = std::get_if<T>(&own->second)) return *value;
+		}
+		if (const auto shared = source ? source->Get(name) : std::nullopt)
+		{
+			if (const auto* value = std::get_if<T>(&*shared)) return *value;
+		}
+		return fallback;
+	}
 	// This renderer's own copy, created on first use. Other renderers keep the original.
 	std::shared_ptr<Material> GetMaterial();
 	void SetMaterial(std::shared_ptr<Material> next);

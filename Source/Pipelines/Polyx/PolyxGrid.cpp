@@ -1,4 +1,6 @@
 #include "PolyxGrid.h"
+#include "../../GameConfig.h"
+#include "../../PlayerAPI.h"
 
 #include <algorithm>
 #include <cmath>
@@ -24,7 +26,7 @@ namespace
 		return float(q - Nearest(q));
 	}
 
-	int Columns(const CameraRect& area, const PolyxViewSettings& settings)
+	int Columns(const CameraRect& area, const PolyxQuality& settings)
 	{
 		if (settings.pixelFit == PolyxViewSettings::Fit::Locked) return settings.pixelColumns;
 		int scale = (std::min)(area.width, area.height / settings.pixelRows);
@@ -105,30 +107,30 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 {
 	const auto& frustum = camera.frustum;
 	const auto& settings = camera.options.polyx;
+	const auto& quality = PlayerAPI::GetSettings().graphics.Active().polyx;
 	view.snapMotion = settings.pixelSnapping;
 	const bool orthographic = frustum.type == OrthographicFrustum;
 	if (!orthographic)
 	{
-		const int rows = settings.texelSplatting ? view.height : settings.pixelRows;
+		const int rows = settings.texelSplatting ? view.height : quality.pixelRows;
 		view.pixelSlope = 2.f * tanf(frustum.verticalFov * .5f) / rows;
 		if (settings.texelSplatting) return;
 	}
 
 	view.pixelated = true;
-	view.rows = settings.pixelRows;
-	view.columns = Columns(view.output, settings);
+	view.rows = quality.pixelRows;
+	view.columns = Columns(view.output, quality);
 	const bool snapCamera = orthographic && view.snapMotion;
 	view.snap = snapCamera && (settings.snapDuringTurns || !camera.Turning());
 	const bool smooth = snapCamera && settings.smoothPan;
 	int guard = smooth ? 1 : 0;
 	// Reserve the combined filter footprint without changing the displayed lens.
-	if (camera.options.fxaa) guard += 4;
 	const auto& post = camera.EffectivePost();
 	if (post.bloom > 0) guard += 4;
 	if (post.outline > 0) guard += post.outlineWidth;
 	view.width = view.columns + 2 * guard;
 	view.height = view.rows + 2 * guard;
-	bool fill = settings.pixelFit == PolyxViewSettings::Fit::Fill;
+	bool fill = quality.pixelFit == PolyxQuality::Fit::Fill;
 	float2 extent;
 	int scale = FitContent(view, fill, settings.pixelZoom, extent);
 	float2 start((view.width - extent.x) * .5f, (view.height - extent.y) * .5f);
@@ -165,6 +167,18 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 		CameraMapping::FitLens(view.draw, float(view.width) / view.height);
 		view.lens.verticalFov = 2.f * atanf(tanf(view.draw.verticalFov * .5f) * extent.y / view.height);
 		CameraMapping::FitLens(view.lens, extent.x / extent.y);
+	}
+	if (camera.standardStack)
+	{
+		// Incompatible Preserve overlays share native depth. Retain the game's
+		// snapping pitch and presentation lens while drawing directly to it.
+		view.content = view.output;
+		view.width = view.columns = view.output.width;
+		view.height = view.rows = view.output.height;
+		view.pixelated = view.reduced = false;
+		CameraMapping::FitLens(view.lens, float(view.width) / view.height);
+		view.draw = view.lens;
+		return;
 	}
 	view.crop = float4(start.x / view.width, start.y / view.height, extent.x / view.width, extent.y / view.height);
 }

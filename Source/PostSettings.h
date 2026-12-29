@@ -13,8 +13,8 @@ struct StandardQuality
 	bool temporalUpscaling = false;
 	int shadowResolution = 0;
 	float shadowDistance = 0;
-	// -1 keeps the camera settings. 0 disables AA, 1 selects FXAA, 2/4 select MSAA.
-	int antiAliasing = -1;
+	// 0 disables AA, 1 selects FXAA, 2/4 select MSAA.
+	int antiAliasing = 1;
 	float ambientOcclusion = 0;
 	float occlusionRadius = .5f;
 	int occlusionSamples = 8;

@@ -242,7 +242,7 @@ Select one of these shaders directly on a material, or choose its template in **
 | `Lightsteam/Unlit` | Show `color` and `albedo` without light response. Supports UV transforms, UV1, vertex tint and alpha cutoff. |
 | `Lightsteam/Layered PBR` | Adds height mapping, coat, brushed anisotropy, cloth sheen, subsurface diffusion and thin-surface transmission. |
 | `Lightsteam/Glass` | Refracts the completed layers behind each sorted glass draw with a selectable index of refraction and thickness-dependent absorption. |
-| `Lightsteam/PBR` | The initial shader for new Standard 3D materials. Supports metallic, roughness, normal, occlusion, emission and [detail layers](Materials.md#detail-layers). |
+| `Lightsteam/PBR` | The initial shader for new materials. Supports metallic, roughness, normal, occlusion, emission and [detail layers](Materials.md#detail-layers). |
 | `Lightsteam/Cel` | Adjust `bands` from 2 to 12, `highlight` and `rim` for cel shading. Use `cutoff` for alpha clipping. |
 | `Lightsteam/Decal` | Project a lit texture onto opaque surfaces in Standard 3D. |
 | `Lightsteam/Flat` | A constant normal per triangle. |
@@ -368,7 +368,7 @@ sorted transparency, so other transparent layers are absent from its refracted i
 | Function | Result |
 | --- | --- |
 | `GetViewDirectionWS(positionWS)` | World direction toward the viewer, constant under orthographic projection. |
-| `GetSurfaceStyle()` | Returns 0 for Standard 3D or 5 for Polyx after the renderer override. Use it only when you want a shader to change with the mode. |
+| `GetSurfaceStyle()` | Returns the view pipeline ID. Rasterized is 0, Ray-tracing is 1 and Polyx is 2. Materials choose their own shading in every pipeline. |
 | `SelectionMask(depth)` | A `float4` for editor picking and outlines. Pass the fragment's `SV_Position.z` after applying coverage. |
 | `GetScreenUV(pixelPosition)`, `GetLogicalPixel(pixelPosition)` | Normalized coordinates or integer pixels relative to the active raster viewport. |
 | `LinearEyeDepth(depth)`, `ReconstructWorldPosition(uv, depth)` | Eye distance along the camera axis or world position from raster depth. |

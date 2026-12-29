@@ -422,7 +422,7 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const 
 	if (requests.empty()) return;
 	Layout layout{};
 	int extent = Pack(requests, layout);
-	const bool caching = eye.Profile() == RenderProfile::Standard && eye.Quality().cacheShadows;
+	const bool caching = eye.Pipeline() != GraphicsPipeline::Polyx && eye.Quality().cacheShadows;
 	auto& cache = eye.shadowHistory->cache[Graphics::FrameSlot()];
 	auto reusable = [&]()
 	{
@@ -450,8 +450,7 @@ void ShadowAtlas::Render(Camera& eye, const RenderScene& scene, std::span<const 
 			int size = settings.resolution;
 			Camera camera;
 			camera.options.mask = settings.mask;
-			// Surfaces can read the profile, so casters must match what the eye draws.
-			camera.options.profile = eye.Profile();
+			camera.sceneView = eye.sceneView;
 			auto& lens = camera.frustum;
 			Orient(lens, float3(source.direction[0], source.direction[1], source.direction[2]));
 			float start = eye.frustum.nearPlaneDistance;

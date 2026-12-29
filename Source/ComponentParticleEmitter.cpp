@@ -182,7 +182,7 @@ void ComponentParticleEmitter::Draw(const Camera& camera, bool depth, std::span<
 	const auto right = billboard ? camera.frustum.WorldRight() : float3::unitX;
 	const auto up = billboard ? camera.frustum.up : float3::unitY;
 	const auto normal = billboard ? -camera.frustum.front : float3::unitZ;
-	const auto& pipeline = RenderPipeline::For(camera.Profile());
+	const auto& pipeline = RenderPipeline::For(camera.Pipeline());
 	Graphics::InstanceData batch[Graphics::maxInstances]{};
 	const size_t total = indices.empty() ? particles.size() : indices.size();
 	for (size_t first = 0; first < total; first += Graphics::maxInstances)

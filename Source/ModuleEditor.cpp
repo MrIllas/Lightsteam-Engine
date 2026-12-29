@@ -739,7 +739,7 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 	for (int i = 0; i < windows.size(); ++i)
 	{
 		const auto node = load.child(windows[i]->SettingsKey());
-		windows[i]->enabled = node.attribute("value").as_bool(windows[i] == vaultWindow);
+		windows[i]->enabled = node.attribute("value").as_bool();
 		if (windows[i] == vaultWindow) vaultWindow->Load(node);
 		if (windows[i] == docs) docs->Load(node);
 		if (auto* library = dynamic_cast<WindowLibrary*>(windows[i])) library->LoadZoom(node);

@@ -188,11 +188,6 @@ public sealed partial class MeshRenderer : Component
 	public void ClearOverride(string name) => gameObject.Write("material", name, "clearOverrides");
 	public void ClearOverrides() => gameObject.Write("material", "", "clearOverrides");
 
-	public RenderProfile Profile
-	{
-		get => (RenderProfile)gameObject.Read<int>("material", "profile");
-		set => gameObject.Write("material", RenderingProfile.CheckedValue(value), "profile");
-	}
 	[Usage("Transparent sorting layer from -32768 to 32767. Higher layers draw later.")]
 	public int SortingLayer
 	{
@@ -321,13 +316,6 @@ public static class RenderSettings
 
 	public static bool HasLighting => (bool)Environment("linked");
 	public static bool RayQueriesSupported => (bool)Environment("rayQueriesSupported");
-	public static bool RayShadows { get => (bool)Environment("rayShadows"); set => Environment("rayShadows", value); }
-	public static bool RayReflections { get => (bool)Environment("rayReflections"); set => Environment("rayReflections", value); }
-	public static bool RayGI { get => (bool)Environment("rayGI"); set => Environment("rayGI", value); }
-	public static bool RayHalfResolution { get => (bool)Environment("rayHalfResolution"); set => Environment("rayHalfResolution", value); }
-	public static int RaySamples { get => (int)Environment("raySamples"); set => Environment("raySamples", value); }
-	public static float RayDistance { get => (float)Environment("rayDistance"); set => Environment("rayDistance", value); }
-	public static float RaySunAngle { get => (float)Environment("raySunAngle"); set => Environment("raySunAngle", value); }
 	public static Skybox Skybox
 	{
 		get => (string)Environment("skybox") is { Length: > 0 } id ? Lightsteam.Skybox.Find(id) : null;
@@ -358,13 +346,11 @@ public static class RenderSettings
 	public static bool VolumetricFog { get => (bool)Environment("volumetricFog"); set => Environment("volumetricFog", value); }
 	public static float VolumeDensity { get => (float)Environment("volumeDensity"); set => Environment("volumeDensity", value); }
 	public static float VolumeDistance { get => (float)Environment("volumeDistance"); set => Environment("volumeDistance", value); }
-	public static int VolumeSteps { get => (int)Environment("volumeSteps"); set => Environment("volumeSteps", value); }
 	public static bool LightShafts { get => (bool)Environment("lightShafts"); set => Environment("lightShafts", value); }
 	public static float ShaftStrength { get => (float)Environment("shaftStrength"); set => Environment("shaftStrength", value); }
 	public static bool DynamicGI { get => (bool)Environment("dynamicGI"); set => Environment("dynamicGI", value); }
 	public static float GISpacing { get => (float)Environment("giSpacing"); set => Environment("giSpacing", value); }
 	public static float GIStrength { get => (float)Environment("giStrength"); set => Environment("giStrength", value); }
-	public static int GIBudget { get => (int)Environment("giBudget"); set => Environment("giBudget", value); }
 	public static Vector3 GICenter
 	{
 		get { var v = Environment("giCenter"); return new((float)v[0], (float)v[1], (float)v[2]); }
