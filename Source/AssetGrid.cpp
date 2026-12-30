@@ -89,21 +89,6 @@ void AssetGrid::SetZoom(float value)
 	zoom = std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : .25f;
 }
 
-void AssetGrid::SetPreviewSize(float pixels)
-{
-	// Older Vault settings stored a grid width in pixels.
-	for (int i = 1; i < 5; ++i)
-	{
-		if (pixels <= sizes[i])
-		{
-			float fraction = (pixels - sizes[i - 1]) / (sizes[i] - sizes[i - 1]);
-			SetZoom((i - 1 + fraction) / 4.f);
-			return;
-		}
-	}
-	SetZoom(1);
-}
-
 void AssetGrid::Layout(const std::function<int()>& selectedIndex)
 {
 	const int previousColumns = columns;

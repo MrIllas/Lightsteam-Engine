@@ -25,9 +25,6 @@
     <None Include="..\Resources\EditorDefaults\config.xml">
       <Filter>Resources\EditorDefaults</Filter>
     </None>
-    <None Include="..\Resources\EditorDefaults\imgui.ini">
-      <Filter>Resources\EditorDefaults</Filter>
-    </None>
     <ClCompile Include="PrefabEditor.cpp">
       <Filter>Source\Tools\Prefabs</Filter>
     </ClCompile>

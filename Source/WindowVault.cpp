@@ -165,11 +165,7 @@ void WindowVault::Load(const pugi::xml_node& settings)
 	keepFocus = enabled;
 	filter.supported = settings.attribute("supported").as_bool();
 	filter.category = settings.attribute("category").as_string();
-	if (filter.category == "Documents") filter.category = "Other";
-	const float zoom = settings.attribute("zoom").as_float(.25f);
-	if (settings.attribute("list").as_bool()) view.SetZoom(0);
-	else if (zoom >= 72 && zoom <= 220) view.SetPreviewSize(zoom);
-	else view.SetZoom(zoom);
+	view.SetZoom(settings.attribute("zoom").as_float(.25f));
 	sort = std::clamp(settings.attribute("sort").as_int(), 0, 3);
 	rightWidth = settings.attribute("right").as_float(defaultRightWidth);
 }
@@ -181,10 +177,6 @@ void WindowVault::Save(pugi::xml_node settings) const
 		if (!settings.attribute(key)) settings.append_attribute(key);
 		settings.attribute(key) = value;
 	};
-	settings.remove_attribute("folders");
-	settings.remove_attribute("folder");
-	settings.remove_attribute("left");
-	settings.remove_attribute("list");
 	set("category", filter.category.c_str());
 	set("supported", filter.supported);
 	set("sort", sort);

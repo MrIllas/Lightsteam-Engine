@@ -9,7 +9,6 @@ class AssetGrid
 public:
 	void DrawZoom();
 	void SetZoom(float value);
-	void SetPreviewSize(float pixels);
 	void Layout(const std::function<int()>& selectedIndex);
 	void DrawLabel(const std::string& name, ImVec2 position, float reserved = 0) const;
 

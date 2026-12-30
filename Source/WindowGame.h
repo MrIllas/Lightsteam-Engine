@@ -22,6 +22,8 @@ public:
 	ImVec2 DisplaySize() const { return windowSize; }
 	ImRect VisibleViewport() const { return visibleViewport; }
 	std::function<void(GameObject*)> revealCamera;
+	// Height taken by the Library at the bottom of the editor.
+	float bottomInset = 0;
 
 private:
 	void RenderSpace();

@@ -795,8 +795,6 @@ void ModuleEditor::SyncPlayback()
 	{
 		camera.CopyView(*editCamera);
 		editCamera.reset();
-		const auto size = ImGui::GetMainViewport()->Size;
-		if (size.y > 0) camera.SetAspectRatio(size.x / size.y);
 		camera.ResetMotion();
 	}
 	menuVisible = false;
@@ -820,16 +818,14 @@ void ModuleEditor::SwitchCamera()
 	if (!visitedLive)
 	{
 		visitedLive = true;
-		const auto size = ImGui::GetMainViewport()->Size;
 		auto* cameras = CameraProperties::Instance();
-		gameView->PrepareView(size, true);
+		gameView->PrepareView(GameRoom(), true);
 		if (cameras->Bound(app->scene->generation))
 		{
 			auto& camera = cameras->editorCamera;
 			camera.frustum = cameras->gameView.frustum;
 			camera.position = camera.frustum.pos;
 			camera.reference = camera.frustum.pos + camera.frustum.front * 5.f;
-			if (size.y > 0) camera.SetAspectRatio(size.x / size.y);
 			camera.ResetMotion();
 		}
 	}
@@ -918,9 +914,20 @@ void ModuleEditor::OpenPanel(Window& window)
 	ImGui::SetWindowFocus(window.name.c_str());
 }
 
+ImVec2 ModuleEditor::GameRoom() const
+{
+	auto room = ImGui::GetMainViewport()->Size;
+	// Play starts with the Library closed, so camera previews keep the full size until then.
+	if (wasPlaying) room.y -= drawer->VisibleHeight();
+	return room;
+}
+
 void ModuleEditor::UpdateWindows()
 {
 	maximizer.BeginPanels();
+	drawer->SlideDrawer();
+	sceneView->bottomInset = drawer->VisibleHeight();
+	gameView->bottomInset = drawer->VisibleHeight();
 
 	Scripts::gameFocused = false;
 	sceneView->enabled = !wasPlaying || inspecting;
@@ -933,7 +940,7 @@ void ModuleEditor::UpdateWindows()
 	if (gameView->enabled) gameView->Update();
 	else
 	{
-		sceneView->gameResolution = gameView->PrepareView(ImGui::GetMainViewport()->Size, wasPlaying);
+		sceneView->gameResolution = gameView->PrepareView(GameRoom(), wasPlaying);
 		sceneView->Update();
 	}
 

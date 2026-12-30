@@ -65,7 +65,7 @@ void WindowScene::Start()
 void WindowScene::Update()
 {
 	settings.RefreshScripts();
-	if (BeginEditorBackdrop(name.c_str()))
+	if (BeginEditorBackdrop(name.c_str(), bottomInset))
 	{
 		RenderSpace();
 	}
@@ -172,11 +172,9 @@ void WindowScene::RenderSpace()
 		display.picking.Cancel();
 		selection = {};
 	}
-	if (size.x != windowSize.x || size.y != windowSize.y)
-	{
-		windowSize = size;
-		camInstance->editorCamera.ResizeTarget({size.x, size.y});
-	}
+	// Keep the free aspect even after another view has replaced the lens.
+	windowSize = size;
+	camera.ResizeTarget({size.x, size.y});
 
 	ImTextureID texID = (ImTextureID)(intptr_t)camInstance->editorCamera.renderer->GetFrameBufffer()->GetTextureBuffer();
 	ImGui::Image(texID, windowSize, ImVec2(0, 1), ImVec2(1, 0));

@@ -112,19 +112,11 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 		ImGui::ClearActiveID();
 	}
 	drawer.placementSource = 0;
-
-	// Only a new click can dismiss the restored drawer.
-	if (!enabled || payload || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) return;
-	if (!scene && !(hovered && hovered->RootWindow->ID == ImHashStr("Game"))) return;
-	if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
-		ImGui::IsMouseClicked(ImGuiMouseButton_Middle) || io.MouseWheel != 0)
-	{
-		enabled = false;
-	}
 }
 
-float WindowLibrary::Slide(float target)
+void WindowLibrary::Slide(float target)
 {
+	drawer.opening = drawer.target == 0 && target > 0;
 	if (drawer.target != target)
 	{
 		drawer.start = drawer.visible;
@@ -134,7 +126,6 @@ float WindowLibrary::Slide(float target)
 	drawer.progress = std::min(1.f, drawer.progress + ImGui::GetIO().DeltaTime / .18f);
 	const float t = drawer.progress;
 	drawer.visible = std::lerp(drawer.start, target, t * t * (3.f - 2.f * t));
-	return drawer.visible;
 }
 
 void WindowLibrary::ResetSlide()
@@ -150,7 +141,12 @@ float WindowLibrary::DrawerHeight(float viewportHeight) const
 	return std::clamp(std::round(viewportHeight * drawer.height), minimum, maximum);
 }
 
-void WindowLibrary::DrawDrawer()
+float WindowLibrary::VisibleHeight() const
+{
+	return std::ceil(drawer.visible * DrawerHeight(ImGui::GetMainViewport()->Size.y));
+}
+
+void WindowLibrary::SlideDrawer()
 {
 	const auto& viewport = *ImGui::GetMainViewport();
 	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1)
@@ -158,20 +154,24 @@ void WindowLibrary::DrawDrawer()
 		ResetSlide();
 		return;
 	}
-	HandleDrawerInput(viewport);
-	if (!enabled && drawer.visible == 0) return;
-	const float height = DrawerHeight(viewport.Size.y);
 	float target = enabled ? 1.f : 0.f;
-	if (enabled && drawer.placementSource) target = HeaderHeight() / height;
-	const bool opening = enabled && drawer.target == 0;
-	const float visible = Slide(target) * height;
+	if (enabled && drawer.placementSource) target = HeaderHeight() / DrawerHeight(viewport.Size.y);
+	Slide(target);
+}
+
+void WindowLibrary::DrawDrawer()
+{
+	const auto& viewport = *ImGui::GetMainViewport();
+	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1) return;
+	HandleDrawerInput(viewport);
+	const float visible = VisibleHeight();
 	if (visible <= 0) return;
 
 	// Slide the full-sized browser under the bottom edge so scrolling and layout stay stable.
 	ImGui::SetNextWindowViewport(viewport.ID);
-	ImGui::SetNextWindowPos({viewport.Pos.x, viewport.Pos.y + viewport.Size.y - std::ceil(visible)});
-	ImGui::SetNextWindowSize({viewport.Size.x, height});
-	if (opening && !keepFocus) ImGui::SetNextWindowFocus();
+	ImGui::SetNextWindowPos({viewport.Pos.x, viewport.Pos.y + viewport.Size.y - visible});
+	ImGui::SetNextWindowSize({viewport.Size.x, DrawerHeight(viewport.Size.y)});
+	if (drawer.opening && !keepFocus) ImGui::SetNextWindowFocus();
 	Update();
 }
 
@@ -212,7 +212,7 @@ void WindowLibrary::DrawHeader()
 		left += font + padding;
 	}
 	const float textY = center - font * .5f;
-	float end = right - button * 2 - padding;
+	float end = right - button - padding;
 	std::string title = "Library   /   " + currentFolder->path;
 	if (drawer.placementSource && !dragged.empty())
 	{
@@ -224,15 +224,22 @@ void WindowLibrary::DrawHeader()
 	}
 	else
 	{
-		ImGui::SetCursorScreenPos({right - button * 2, center - button * .5f});
-		if (ImGui::Button("...##Options", {button, button})) ImGui::OpenPopup("##LibraryOptions");
-		ImGui::SetItemTooltip("Library options");
+		ImGui::SetCursorScreenPos({right - button, center - button * .5f});
+		// Match the options button that other windows draw in their tab bar.
+		const auto hover = ImGui::GetStyleColorVec4(ImGuiCol_TabHovered);
+		ImGui::PushStyleColor(ImGuiCol_Button, 0);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, hover);
+		ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, ImGui::GetStyle().FramePadding.y);
+		const bool clicked = ImGui::IconButton("Icon.More", "Library options");
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+		if (clicked) ImGui::OpenPopup("##LibraryOptions");
 		if (ImGui::BeginPopup("##LibraryOptions"))
 		{
 			DrawOptions();
 			ImGui::EndPopup();
 		}
-		if (ImGui::CloseButton(ImGui::GetID("##CloseLibrary"), {right - button, center - button * .5f})) enabled = false;
 	}
 	if (end > left) ImGui::RenderTextEllipsis(draw, {left, textY}, {end, textY + font}, end, title.c_str(), nullptr, nullptr);
 	ImGui::SetCursorScreenPos({pos.x + padding, pos.y + height + ImGui::GetStyle().ItemSpacing.y});

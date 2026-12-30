@@ -5,6 +5,7 @@
 
 struct SceneProperties;
 class ModuleEditor;
+class SceneFind;
 
 class WindowHierarchy : public Window
 {
@@ -38,7 +39,7 @@ private:
 	void Select(int index, bool toggle, bool range);
 	void Drag(int index);
 	void OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved);
-	void Menu(const Row& row, class SceneFind* find = nullptr);
+	void Menu(const Row& row, SceneFind* find = nullptr);
 	void CreateMenu(GameObject* parent, const std::string& folder = {});
 	struct Creation
 	{
@@ -48,7 +49,7 @@ private:
 	};
 	const std::vector<Creation>& Creations();
 	std::vector<Creation> creations;
-	void Commands(const Row& row, bool menu, class SceneFind* find = nullptr);
+	void Commands(const Row& row, bool menu, SceneFind* find = nullptr);
 	void FinishCommands();
 	void FolderColor(const Row& row);
 	void Rename(const Row& row);

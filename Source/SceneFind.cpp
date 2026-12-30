@@ -969,7 +969,8 @@ bool SceneFind::Draw(ModuleEditor& editor, SceneSettings& settings, bool input)
 	const float font = ImGui::GetFontSize();
 	const float top = bounds.Max.y + 5;
 	const auto* viewport = ImGui::GetCurrentWindow()->Viewport;
-	const auto area = viewport->GetWorkRect();
+	auto area = viewport->GetWorkRect();
+	area.ClipWith(ImGui::GetCurrentWindow()->Rect());
 	const float width = ImMin(26 * font, ImMax(1.f, area.GetWidth() - 12));
 	const float height = ImGui::GetFrameHeight() + 2;
 	const float maxHeight = ImMin(area.GetHeight() * .6f, area.Max.y - top - 4);

@@ -36,7 +36,7 @@ namespace
 	// Aspect ratios come first, then the resolutions and the custom one.
 	constexpr const char* modes[] = {"Free Aspect", "16:9", "16:10", "21:9", "32:9", "4:3", "9:16",
 		"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160", "Custom"};
-	static const float2 choices[] = {{0, 0}, {16, 9}, {16, 10}, {21, 9}, {32, 9}, {4, 3}, {9, 16},
+	const float2 choices[] = {{0, 0}, {16, 9}, {16, 10}, {21, 9}, {32, 9}, {4, 3}, {9, 16},
 		{1280, 720}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
 	constexpr int firstResolution = 7, customResolution = IM_ARRAYSIZE(modes) - 1;
 }
@@ -70,9 +70,17 @@ void WindowGame::DrawSettings()
 ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 {
 	auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
-	float ratio = preset == 0 ? room.x / std::max(1.f, room.y) : choice.x / choice.y;
-	float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
-	windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
+	if (preset == 0)
+	{
+		// Fill the room exactly. Rounding through a ratio can lose a pixel at some heights.
+		windowSize = {std::max(1.f, floorf(room.x)), std::max(1.f, floorf(room.y))};
+	}
+	else
+	{
+		const float ratio = choice.x / choice.y;
+		const float width = std::max(1.f, floorf(std::min(room.x, room.y * ratio)));
+		windowSize = {width, std::max(1.f, roundf(width / std::max(.0001f, ratio)))};
+	}
 	resolution = preset >= firstResolution ? ImVec2(choice.x, choice.y) : windowSize;
 	if (!render) return resolution;
 
@@ -88,7 +96,7 @@ ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	if (BeginEditorBackdrop(name.c_str()))
+	if (BeginEditorBackdrop(name.c_str(), bottomInset))
 	{
 		const auto room = ImGui::GetContentRegionAvail();
 		PrepareView(room, true);

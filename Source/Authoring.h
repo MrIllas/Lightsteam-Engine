@@ -1,8 +1,8 @@
 #pragma once
 #include "ScriptRuntime.h"
 #include "GameBuilder.h"
-#include <map>
 #include "BackgroundJobManager.h"
+#include <map>
 #include <thread>
 #include <functional>
 #include <optional>

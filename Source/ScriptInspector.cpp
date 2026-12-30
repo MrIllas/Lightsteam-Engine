@@ -5,7 +5,6 @@
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
-#include <stdexcept>
 
 namespace Inspector
 {
@@ -36,7 +35,8 @@ namespace Inspector
 		if (cells.empty()) return false;
 		const size_t previous = cells.front()->size();
 		if (CollectionLengths(cells).different) return false;
-		if (count > previous + 65536) throw std::runtime_error("Add at most 65536 elements in one resize.");
+		// Cap the growth of one edit, so a mistyped size cannot freeze the editor.
+		count = (std::min)(count, previous + 65536);
 		for (auto* cell : cells)
 		{
 			if (cell->is_null()) *cell = Json::array();

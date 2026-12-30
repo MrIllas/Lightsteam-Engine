@@ -465,7 +465,11 @@ namespace
 			CheckBuild(stop);
 			if (id.empty() && required != Type::UNKNOWN) return;
 			auto found = assets.find(id);
-			if (found == assets.end()) throw std::runtime_error("Missing resource " + id);
+			if (found == assets.end())
+			{
+				const char* hint = playFolders ? ". Its folder may be hidden from Ember." : "";
+				throw std::runtime_error("Missing resource " + id + hint);
+			}
 			auto& asset = found->second;
 			if (required != Type::UNKNOWN && asset.type != required && !(required == Type::TEXTURE && asset.type == Type::RENDER_TEXTURE))
 			{

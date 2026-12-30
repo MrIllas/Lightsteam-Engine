@@ -32,8 +32,11 @@ public:
 	explicit WindowLibrary(LibraryThumbnails& thumbnails, bool enabled = false);
 
 	void Start() override;
+	// Advance the slide before drawing the view above it, so both share one edge.
+	void SlideDrawer();
 	void DrawDrawer();
 	void ResetSlide();
+	float VisibleHeight() const;
 	void Update() override;
 	void DrawOptions() override;
 	void SearchAllAssets();
@@ -112,7 +115,7 @@ private:
 	void DrawHeader();
 	float DrawerHeight(float viewportHeight) const;
 	void HandleDrawerInput(const ImGuiViewport& viewport);
-	float Slide(float target);
+	void Slide(float target);
 	void DrawTreeView(float width);
 	void DrawFolderNode(ProjectFolder& folder);
 	void DrawBoxGrid();
@@ -186,6 +189,7 @@ private:
 		float start = 0;
 		float target = 0;
 		float progress = 0;
+		bool opening = false;
 		ImGuiID placementSource = 0;
 	} drawer;
 	AssetGrid view;

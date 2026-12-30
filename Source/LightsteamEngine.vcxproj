@@ -85,7 +85,6 @@
       <AdditionalOptions>/execution-charset:utf-8 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <None Include="..\Resources\EditorDefaults\config.xml" />
-    <None Include="..\Resources\EditorDefaults\imgui.ini" />
     <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="ProjectHistory.cpp" />
     <ClInclude Include="ProjectHistory.h" />

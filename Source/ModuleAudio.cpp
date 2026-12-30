@@ -167,7 +167,8 @@ void ModuleAudio::Begin(const GameConfig& game, bool silent)
 	auto config = DefaultMixer();
 	if (game.audio.is_object()) config.update(game.audio);
 	ValidateMixer(config);
-	if (!next->backend.Open(config, app && app->game))
+	const bool packed = app && (app->game || app->Offscreen());
+	if (!next->backend.Open(config, packed))
 	{
 		LOG(LOG_TYPE::ATTENTION, "Cannot initialize miniaudio");
 		return;

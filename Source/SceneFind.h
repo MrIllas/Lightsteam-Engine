@@ -8,7 +8,6 @@
 class GameObject;
 class ModuleEditor;
 class SceneSettings;
-struct SceneProperties;
 
 // A view of the current selection. Only UUIDs survive a frame or a scene change.
 class SceneFind

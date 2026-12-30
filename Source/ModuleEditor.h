@@ -123,6 +123,8 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
+	// The space a running Game has, including while its view is closed.
+	ImVec2 GameRoom() const;
 	struct ViewGroup
 	{
 		const char* title;
