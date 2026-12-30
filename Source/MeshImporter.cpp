@@ -15,6 +15,7 @@
 #include "GameObject.h"
 
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "ComponentMeshRenderer.h"
 
 #include "ModuleScene.h"
@@ -570,14 +571,10 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	node->mTransformation.Decompose(localScale, rotation, position);
 
 	Quat q = Quat(rotation.x, rotation.y, rotation.z, rotation.w);
-	float3 toDeg = q.ToEulerXYZ();
-	toDeg.x = math::RadToDeg(toDeg.x);
-	toDeg.y = math::RadToDeg(toDeg.y);
-	toDeg.z = math::RadToDeg(toDeg.z);
 
 	ComponentTransform* transform = go->GetComponent<ComponentTransform>(TRANSFORM);
 	transform->position = float3(position.x, position.y, position.z);
-	transform->rotation = toDeg;
+	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(q);
 	transform->localScale = float3(localScale.x, localScale.y, localScale.z);
 
 

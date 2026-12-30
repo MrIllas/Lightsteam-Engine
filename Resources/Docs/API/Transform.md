@@ -3,7 +3,7 @@
 **Namespace**  `Lightsteam`
 **Inherits**  [Component](Component.md)
 
-Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees and XYZ order. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform. NaN or infinity throws `ArgumentException`.
+Position, rotation and scale of a spatial node. Position and Rotation are world values. Local properties use the parent's space. Euler rotations use degrees. An Empty Node starts without a Transform and interrupts transform inheritance. A Spatial Node starts with a Transform. NaN or infinity throws `ArgumentException`.
 
 ## Example
 
@@ -48,7 +48,7 @@ Per-axis size multiplier relative to the parent.
 
 `Vector3 EulerAngles { get; set; }`
 
-Local rotation expressed as XYZ angles in degrees. For world angles, use `Rotation.ToEulerAngles()`.
+Local rotation in degrees. [Quaternion.Euler](Quaternion.md#euler) applies Z, then X, then Y. Read `LocalRotation` to get the quaternion directly.
 
 ## LocalRotation
 
@@ -72,7 +72,7 @@ Scale along the local axes, including ancestor scale. Shear from rotated childre
 
 `Vector3 Forward { get; }`
 
-World direction of the local +Z axis. A [Camera](Camera.md#forward) looks down local −Z.
+World direction of the local +Z axis. This matches [Camera.Forward](Camera.md#forward).
 
 ## Right
 

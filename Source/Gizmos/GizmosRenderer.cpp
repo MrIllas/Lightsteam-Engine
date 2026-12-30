@@ -1,8 +1,6 @@
 #include "Gizmos.h"
 #include "../Graphics.h"
 #include "../Material.h"
-#include "../Camera.h"
-#include "Nlohmann/json.hpp"
 #include <memory>
 
 namespace Gizmos
@@ -30,7 +28,7 @@ namespace Gizmos
 		struct Geometry
 		{
 			Batch opaque, transparent, overlay;
-		} geometry[3];
+		} geometry[2];
 		std::unique_ptr<Material> material;
 
 		Batch& Current()
@@ -81,53 +79,6 @@ namespace Gizmos
 			}
 			batch.Clear();
 		}
-	}
-
-	void Detail::RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings, float2 origin)
-	{
-		if (!drawings.is_array() || drawings.size() > 8192) throw std::runtime_error("Invalid Game drawings.");
-		const auto savedView = view;
-		const auto savedMatrix = matrix;
-		const auto savedColor = color;
-		const auto savedDepth = depthTest;
-		const auto savedWidth = lineWidth;
-		std::swap(geometry[1], geometry[2]);
-		view = {};
-		view.camera = &camera;
-		view.overlay = &overlay;
-		view.game = view.frozen = true;
-		view.origin = origin;
-		view.size = size;
-		view.projection = camera.frustum.ViewProjMatrix();
-		if (camera.frustum.type == OrthographicFrustum)
-			view.projection.SetRow(2, view.projection.Row(2) * 2 - view.projection.Row(3));
-		Reset();
-		auto restore = [&]
-		{
-			ClearGeometry(true);
-			std::swap(geometry[1], geometry[2]);
-			view = savedView;
-			color = savedColor;
-			matrix = savedMatrix;
-			depthTest = savedDepth;
-			lineWidth = savedWidth;
-		};
-		try
-		{
-			for (const auto& command : drawings)
-			{
-				auto op = command.at(0).get<std::string>();
-				if (op.ends_with("Handle") || op == "Button" || op == "Slider") continue;
-				Command(command);
-			}
-			Render(true);
-		}
-		catch (...)
-		{
-			restore();
-			throw;
-		}
-		restore();
 	}
 
 	void Detail::ClearGeometry(bool game)

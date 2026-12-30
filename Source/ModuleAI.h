@@ -1,4 +1,5 @@
 #pragma once
+#include "BackgroundJobManager.h"
 #include "Module.h"
 #include "Ember.h"
 #include "EmberActivity.h"
@@ -16,7 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <string_view>
-#include <thread>
+#include <stop_token>
 
 class ModuleAI;
 
@@ -167,7 +168,7 @@ private:
 		Ember::Provider provider;
 		std::string model;
 		Ember::Job job;
-		std::jthread thread;
+		BackgroundJob<void> work;
 		std::string chatGPTAccount;
 		Pool pool;
 	};

@@ -1,7 +1,7 @@
 #pragma once
+#include "BackgroundJobManager.h"
 #include "EmberVault.h"
 #include <atomic>
-#include <future>
 #include <set>
 #include <unordered_map>
 
@@ -76,6 +76,7 @@ namespace AssetVault
 		Catalog();
 		~Catalog();
 		void Open(const fs::path& directory);
+		void Shutdown();
 		void Refresh();
 		void Refresh(const Paths& paths);
 		bool Poll();
@@ -86,16 +87,16 @@ namespace AssetVault
 		void RecycleOrphan(const std::string& path);
 		fs::path Path(const std::string& relative) const;
 		const Index& Data() const { return *index; }
-		bool Busy() const { return pending.valid() || rescan || metadataChanged || !queued.empty(); }
+		bool Busy() const { return pending.Valid() || rescan || metadataChanged || !queued.empty(); }
 		IndexProgress Progress() const;
 		fs::path root;
 		std::string error;
 	private:
 		std::shared_ptr<Index> index = std::make_shared<Index>();
 		std::shared_ptr<Discoveries> discoveries;
-		// The future joins the worker before its progress counters are destroyed.
+		// The worker must join before its progress counters are destroyed.
 		std::atomic<IndexProgress> progress;
-		std::future<IndexUpdate> pending;
+		BackgroundJob<IndexUpdate> pending;
 		struct Watcher;
 		void Watch();
 		std::unique_ptr<Watcher> watch;

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ComponentAnimator.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "AnimationPose.h"
 #include "AnimationValidation.h"
 #include "Globals.h"
@@ -149,9 +150,8 @@ namespace
 					auto& v = key.at(field);
 					return float3(v.at(0), v.at(1), v.at(2));
 				};
-				auto angles = read("rotation") * DEGTORAD;
 				track.positions.push_back({t, read("position")});
-				track.rotations.push_back({t, Quat::FromEulerXYZ(angles.x, angles.y, angles.z)});
+				track.rotations.push_back({t, MathGeoLibUtilities::FromEulerDegrees(read("rotation"))});
 				track.scales.push_back({t, read("scale")});
 				auto mode = key.value("mode", "Linear");
 				auto curve = [&]<class T>(Key<T>& k)
@@ -298,7 +298,7 @@ void ComponentAnimator::KeyPose(const std::string& bone, const Animation::Pose& 
 	auto& keys = edit["bones"][bone];
 	auto append = [&](float seconds, const Pose& value)
 	{
-		auto angles = value.rotation.ToEulerXYZ() * RADTODEG;
+		auto angles = MathGeoLibUtilities::ToEulerDegrees(value.rotation);
 		auto vector = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
 		keys.push_back({{"time", seconds}, {"position", vector(value.position)}, {"rotation", vector(angles)},
 			{"scale", vector(value.scale)}, {"mode", "Linear"}});

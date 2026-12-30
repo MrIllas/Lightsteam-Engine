@@ -1,9 +1,11 @@
 #include "Tools/MiniaudioUtilities.h"
+#include "BackgroundJobManager.h"
 #include "PhysFS/include/physfs.h"
 #include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <memory>
 
 using namespace Audio;
 
@@ -100,10 +102,12 @@ namespace
 
 ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 {
+	BackgroundJobManager::ThrowIfCancelled();
 	ClipInfo info;
 	ma_decoder decoder{};
 	auto config = ma_decoder_config_init(ma_format_f32, 0, 0);
 	if (ma_decoder_init_vfs(NativeFiles(), path.c_str(), &config, &decoder) != MA_SUCCESS) return info;
+	const std::unique_ptr<ma_decoder, decltype(&ma_decoder_uninit)> cleanup(&decoder, ma_decoder_uninit);
 	ma_uint64 length = 0;
 	ma_decoder_get_length_in_pcm_frames(&decoder, &length);
 	info.rate = decoder.outputSampleRate;
@@ -116,6 +120,7 @@ ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 		ma_uint64 cursor = 0, count = 0;
 		while (cursor < length)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			ma_decoder_read_pcm_frames(&decoder, samples.data(), 4096, &count);
 			if (!count) break;
 			for (ma_uint64 i = 0; i < count; ++i)
@@ -125,9 +130,9 @@ ClipInfo Audio::Inspect(const std::string& path, size_t buckets)
 					peak = std::max(peak, std::abs(samples[i * info.channels + c]));
 			}
 			cursor += count;
+			BackgroundJobManager::ReportProgress(cursor, length);
 		}
 	}
-	ma_decoder_uninit(&decoder);
 	return info;
 }
 

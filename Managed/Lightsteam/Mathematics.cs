@@ -172,8 +172,9 @@ public readonly partial record struct Quaternion
 		return q.LengthSquared() > 0 ? N.Quaternion.Normalize(q) : N.Quaternion.Identity;
 	}
 	static Quaternion From(N.Quaternion q) => new(q.X, q.Y, q.Z, q.W);
+	[Usage("Degrees applied Z, then X, then Y. Positive X pitches down and positive Y turns right from +Z.")]
 	public static Quaternion Euler(float x, float y, float z) =>
-		AngleAxis(x, Vector3.Right) * AngleAxis(y, Vector3.Up) * AngleAxis(z, Vector3.Forward);
+		AngleAxis(y, Vector3.Up) * AngleAxis(x, Vector3.Right) * AngleAxis(z, Vector3.Forward);
 	public static Quaternion Euler(Vector3 degrees) => Euler(degrees.X, degrees.Y, degrees.Z);
 	public static Quaternion Inverse(Quaternion q) => From(N.Quaternion.Inverse(new(q.X, q.Y, q.Z, q.W)));
 	public static Quaternion Lerp(Quaternion a, Quaternion b, float t) => From(N.Quaternion.Lerp(a.Unit(), b.Unit(), t));
@@ -191,7 +192,12 @@ public readonly partial record struct Quaternion
 			return Identity;
 		var x = Vector3.Cross(upwards, z);
 		if (x.Length() < 1e-6f)
-			x = Vector3.Cross(MathF.Abs(z.Y) < .99f ? Vector3.Up : Vector3.Right, z);
+		{
+			var up = Vector3.Up;
+			if (MathF.Abs(z.Y) >= .99f)
+				up = z.Y < 0 ? Vector3.Forward : Vector3.Back;
+			x = Vector3.Cross(up, z);
+		}
 		x = x.Normalized();
 		var y = Vector3.Cross(z, x);
 		return From(N.Quaternion.CreateFromRotationMatrix(new N.Matrix4x4(
@@ -221,22 +227,26 @@ public readonly partial record struct Quaternion
 		degrees = 2 * MathF.Atan2(v.Length(), q.W) * Mathf.Rad2Deg;
 		axis = v == Vector3.Zero ? Vector3.Right : v.Normalized();
 	}
+	[Usage("Degrees for Quaternion.Euler. At a vertical pitch, yaw includes the roll and Z is zero.")]
 	public Vector3 ToEulerAngles()
 	{
+		// Keep the small horizontal components of the forward axis accurate near vertical pitch.
 		var q = Unit();
-		float sine = Math.Clamp(2 * (q.X * q.Z + q.W * q.Y), -1, 1);
-		float x, z = 0;
-		if (MathF.Abs(sine) < .999999f)
+		double x = q.X, y = q.Y, z = q.Z, w = q.W;
+		double forwardX = 2 * (x * z + w * y);
+		double forwardY = 2 * (y * z - w * x);
+		double forwardZ = w * w + z * z - x * x - y * y;
+		double horizontal = Math.Sqrt(forwardX * forwardX + forwardZ * forwardZ);
+		if (horizontal < 1e-6)
 		{
-			x = MathF.Atan2(2 * (q.W * q.X - q.Y * q.Z), 1 - 2 * (q.X * q.X + q.Y * q.Y));
-			z = MathF.Atan2(2 * (q.W * q.Z - q.X * q.Y), 1 - 2 * (q.Y * q.Y + q.Z * q.Z));
+			// Yaw and roll share an axis here. Recover the combined turn from the right axis.
+			double yaw = Math.Atan2(2 * (w * y - x * z), w * w + x * x - y * y - z * z);
+			return new Vector3(forwardY < 0 ? 90 : -90, (float)yaw * Mathf.Rad2Deg, 0);
 		}
-		else
-		{
-			// At 90 degrees of Y, X and Z turn around the same axis. X takes the whole turn.
-			x = MathF.Sign(sine) * MathF.Atan2(2 * (q.X * q.Y + q.W * q.Z), 1 - 2 * (q.X * q.X + q.Z * q.Z));
-		}
-		return new Vector3(x, MathF.Asin(sine), z) * Mathf.Rad2Deg;
+		return new Vector3(
+			(float)Math.Atan2(-forwardY, horizontal),
+			(float)Math.Atan2(forwardX, forwardZ),
+			(float)Math.Atan2(2 * (x * y + w * z), w * w + y * y - x * x - z * z)) * Mathf.Rad2Deg;
 	}
 }
 

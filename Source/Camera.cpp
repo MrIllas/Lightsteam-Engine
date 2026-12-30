@@ -1,4 +1,5 @@
 #include "Camera.h"
+#include "ComponentTransform.h"
 #include "Globals.h"
 
 #include "Renderer.h"
@@ -6,6 +7,38 @@
 #include "MathGeoLib/include/Math/float3x3.h"
 #include "MathGeoLib/include/Math/Quat.h"
 #include "MathGeoLib/include/Geometry/Plane.h"
+
+float3 CameraLens::WorldRight() const
+{
+	return positiveZ ? up.Cross(front) : Frustum::WorldRight();
+}
+
+float3x4 CameraLens::ViewMatrix() const
+{
+	auto view = Frustum::ViewMatrix();
+	// Reflect the whole row, including translation, to keep local +X on the right.
+	if (positiveZ) view.SetRow(0, -view.Row(0));
+	return view;
+}
+
+float4x4 CameraLens::ViewProjMatrix() const
+{
+	return ProjectionMatrix() * ViewMatrix();
+}
+
+LineSegment CameraLens::UnProjectLineSegment(float x, float y) const
+{
+	return Frustum::UnProjectLineSegment(positiveZ ? -x : x, y);
+}
+
+void Camera::SyncTransform(ComponentTransform& transform)
+{
+	const auto rotation = transform.GetWorldRotation().Normalized();
+	frustum.positiveZ = true;
+	frustum.front = rotation.Transform(float3::unitZ);
+	frustum.up = rotation.Transform(float3::unitY);
+	position = reference = frustum.pos = transform.GetWorldMatrix().Transposed().TranslatePart();
+}
 
 Camera::Camera()
 {
@@ -31,8 +64,12 @@ Camera::~Camera()
 
 void Camera::LookAt(const float3& spot)
 {
-	frustum.front = (spot - frustum.pos).Normalized();
-	frustum.up = frustum.front.Cross(float3(.0f, 1.0f, .0f).Cross(frustum.front).Normalized());
+	const auto direction = spot - frustum.pos;
+	if (direction.LengthSq() < 1e-12f) return;
+	frustum.front = direction.Normalized();
+	auto right = float3::unitY.Cross(frustum.front);
+	if (right.LengthSq() < 1e-12f) right = float3::unitX;
+	frustum.up = frustum.front.Cross(right).Normalized();
 }
 
 void Camera::Move(const float3& movement)

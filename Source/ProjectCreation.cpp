@@ -422,7 +422,7 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 	objects[0]["Ambient"] = {.36f, .4f, .47f};
 	auto& camera = objects.at(1).at("Components");
 	camera[0]["Position"] = {0, 2.8f, 6.4f};
-	camera[0]["Rotation"] = {-17.f, 0, 0};
+	camera[0]["Rotation"] = {17.f, 180.f, 0};
 	camera[1]["Camera"].update({{"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
 		{"profileAsset", profileId}, {"background", {.07f, .1f, .16f, 1}}});
 	auto& sun = objects.at(2).at("Components").at(1).at("Light");
@@ -496,6 +496,7 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 			{"aspectMode", 5},
 			{"poseRate", 12}, {"renderMode", 1}, {"depth", 1}, {"viewport", {.845f, .032f, .13f, .23f}},
 			{"background", {.11f, .17f, .24f, 1}}}}});
+	objects.back()["Components"][0]["Rotation"] = {0, 180.f, 0};
 	if (GameBuilder::LoadSettings().game.graphics.pipeline == GraphicsPipeline::Polyx)
 	{
 		// Both alternatives render only when selected as the main camera.
@@ -505,7 +506,7 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 			add(name, {0, 2.8f, 6.4f}, {1, 1, 1}, {{"Type", CAMERA}, {"Main_camera", false},
 				{"Camera", {{"projection", 0}, {"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
 					{"texelSplatting", splat}}}});
-			objects.back()["Components"][0]["Rotation"] = {-17.f, 0, 0};
+			objects.back()["Components"][0]["Rotation"] = {17.f, 180.f, 0};
 		}
 	}
 	SceneFormat::Validate(scene, true);

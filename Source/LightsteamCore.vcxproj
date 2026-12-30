@@ -114,6 +114,7 @@
     <ClCompile Include="ProgramReflection.cpp" />
     <ClCompile Include="External\Vulkan\include\spirv_reflect.c" />
     <ClCompile Include="Application.cpp" />
+    <ClCompile Include="BackgroundJobManager.cpp" />
     <ClCompile Include="Camera.cpp" />
     <ClCompile Include="CameraMapping.cpp" />
     <ClCompile Include="LightClusters.cpp" />
@@ -276,6 +277,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Application.h" />
+    <ClInclude Include="BackgroundJobManager.h" />
     <ClInclude Include="Camera.h" />
     <ClInclude Include="ComponentCamera.h" />
     <ClInclude Include="ComponentLight.h" />

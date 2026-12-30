@@ -176,6 +176,9 @@
     <ClCompile Include="Application.cpp">
       <Filter>Source\Globals</Filter>
     </ClCompile>
+    <ClCompile Include="BackgroundJobManager.cpp">
+      <Filter>Source\Globals</Filter>
+    </ClCompile>
     <ClCompile Include="CameraSettings.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -622,6 +625,9 @@
       <Filter>Header\Globals</Filter>
     </ClInclude>
     <ClInclude Include="Application.h">
+      <Filter>Header\Globals</Filter>
+    </ClInclude>
+    <ClInclude Include="BackgroundJobManager.h">
       <Filter>Header\Globals</Filter>
     </ClInclude>
     <ClInclude Include="CameraAsset.h">

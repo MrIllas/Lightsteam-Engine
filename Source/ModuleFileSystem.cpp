@@ -150,9 +150,10 @@ ModuleFileSystem::~ModuleFileSystem()
 
 bool ModuleFileSystem::Init()
 {
-	if (app->game)
+	if (app->game || app->Offscreen())
 	{
 		textImp = new TextureImporter();
+		if (app->Offscreen()) return PHYSFS_init(nullptr) && ProjectManager::AddPath("../Game_Data");
 		return PHYSFS_init(nullptr) && ProjectManager::AddPath(app->game->compressed ? "Game_Data/Resources.pak" : "Game_Data");
 	}
 	SDL_SetEventEnabled(SDL_EVENT_DROP_FILE, true);

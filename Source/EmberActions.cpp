@@ -72,7 +72,7 @@ namespace Ember
 			{"play", "play",
 			 "optional frames:1..600, "
 			 "input:{key:{SDL_scancode:state},mouse:{button:state},pointer:[x,y],motion:[dx,dy],wheel:number,ui:target "
-			 "UUID,text:string,pad:SDL button}. States 1 down,2 held,3 up. Headless logic test. "
+			 "UUID,text:string,pad:SDL button}. States 1 down,2 held,3 up. Isolated Play at 60 fixed steps per second. Inspect the rendered frame with a private Game screenshot. "
 			 "For play, tick or resume supply checks:[{node:UUID,property:exists/active/visible/checked/audioPlaying/musicPlaying/animationPlaying/timelinePlaying,expected:bool}, {node:UUID,property:animationClip,expected:clipName} or "
 			 "{node:UUID,property:x/y/z/dx/dy/dz/distance/value/index/audioPlayCount/audioTime/audioVolume/animationTime/timelineTime,min:number and/or max:number}]. "
 			 "1..12 checks, hierarchy activity, final world coordinates or signed axis changes or net displacement in metres over "
@@ -99,8 +99,8 @@ namespace Ember
 				"Index must be an integer from 0 to length-1. For longer loops use % only to cycle. "
 				R"(Example {"At":[[-4,0,4],{"%":["$i",3]}]}. For strings, nested arrays or other lengths use if/set or separate commands. )"
 				"Vectors [x,y,z] support + - * /scalar Lerp Length LengthSq Normalize Dot Cross Distance DistanceSq AngleBetween ProjectTo Reflect. "
-				"Quaternions [x,y,z,w] via FromEulerXYZ(vec) RotateAxisAngle(axis,angle) RotateFromTo(a,b). "
-				"Rotate(q,v) QuatMul QuatInverse Slerp(a,b,t) ToEulerXYZ(q). Use RadToDeg on Euler vectors for transform.rotation. "
+				"Quaternions [x,y,z,w] via FromEulerDegrees(vec) RotateAxisAngle(axis,angle) RotateFromTo(a,b). "
+				"Rotate(q,v) QuatMul QuatInverse Slerp(a,b,t) ToEulerDegrees(q). Euler vectors use transform.rotation degrees. "
 				"3x4 matrices via FromTRS(pos,q,scale). MatMul Inverse TransformPos(m,v) TransformDir(m,v). "
 				"Requires each command's windows. Returns checked counts and position bounds. Bind only meshes or materials. "
 				"Center a row with (index-(count-1)/2)*pitch. For rings use angle=Tau()*i/count and [r*Cos(angle),y,r*Sin(angle)].", 0},
@@ -132,7 +132,9 @@ namespace Ember
 			{"scene", "duplicate_node", "node", Hierarchy},
 			{"scene", "reparent_node", "node,parent. Preserves world pose", Hierarchy},
 			{"scene", "delete_node", "node", Hierarchy, "Delete this node and all of its children?"},
-			{"scene", "transform", "node with a Transform, optional position/rotation/scale:[x,y,z] local metres and degrees", Scene | Inspector},
+			{"scene", "transform", "node with a Transform, optional position/rotation/scale:[x,y,z] local metres and degrees. "
+				"+Z forward, +X right, +Y up. Rotations apply Z then X then Y. Positive X pitches down, positive Y turns right. "
+				"Example: position [0,5,-5], rotation [45,0,0] faces the origin.", Scene | Inspector},
 			{"scene", "inspect", "node", Inspector},
 			{"scene", "set_active", "node, optional component, active:bool", Inspector},
 			{"scene", "add_component", "node,component:transform/camera/mesh/light/Animator/Director/ParticleEmitter/AudioSource/AudioListener/MusicPlayer/rigidbody/character/BoxCollider/SphereCollider/CapsuleCollider/MeshCollider/"

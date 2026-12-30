@@ -101,6 +101,7 @@ namespace Ember
 		"Only transform, gameObject and enabled are lowercase.\n"
 		"- Read keys with Input.GetKey(Key.W). There is no KeyCode or GetAxis.\n"
 		"- Units are metres, kilograms, seconds and degrees. Y is up.\n"
+		"- Game cameras face local +Z with +X right. Aim with transform.LookAt(target) or Quaternion.Euler(pitch, yaw, roll). Positive pitch looks down.\n"
 		"- For physics use a collider with a Rigidbody, driven in FixedUpdate. Writing its transform teleports it. "
 		"Override OnCollisionEnter(Collision) or OnTriggerEnter(Collider). Move players with CharacterController.Move.\n"
 		"- Use AudioSource, AudioListener, MusicPlayer, AudioClip, AudioPlaylist and static Audio, Music and AudioMixer. "

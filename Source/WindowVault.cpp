@@ -196,6 +196,11 @@ void WindowVault::Shutdown()
 {
 	if (tagging.job) tagging.job->Cancel();
 	ReleasePreviews();
+	catalog.Shutdown();
+	// No decoder may still be using the importers when editor cleanup continues.
+	thumbnail.Reset();
+	hoverLoad.Reset();
+	previewLoad.Reset();
 }
 
 void WindowVault::EndFrame()
@@ -209,6 +214,7 @@ void WindowVault::ClearSelectionPreview()
 	media.Stop();
 	mesh.reset();
 	mode = ExtractMode::Complete;
+	previewLoad.Cancel();
 	previewLoading.clear();
 	audioPreview.reset();
 	fonts.ClearDetails();
@@ -224,7 +230,8 @@ void WindowVault::ClearSelectionPreview()
 void WindowVault::ReleasePreviews()
 {
 	lastFrame = -10;
-	// Let an outstanding CPU decode finish without blocking the UI or uploading a stale result.
+	// Poll reaps cancelled decodes without stalling tab switches.
+	thumbnail.Cancel();
 	thumbnailKey.clear();
 	ClearHover();
 	ClearSelectionPreview();
@@ -246,8 +253,9 @@ void WindowVault::Poll()
 		retired.clear();
 		auto discard = [](auto& task, const auto& key)
 		{
-			if (key.empty() && task.valid() && task.wait_for(std::chrono::seconds(0)) == std::future_status::ready) task = {};
+			if (key.empty() && task.Ready()) task.Reset();
 		};
+		discard(thumbnail, thumbnailKey);
 		discard(previewLoad, previewLoading);
 		discard(hoverLoad, hoverLoading);
 		const bool changed = catalog.Poll();
@@ -278,16 +286,17 @@ void WindowVault::Poll()
 				candidates.insert(candidates.end(), owners.begin(), owners.end());
 			}
 		}
-		if (thumbnail.valid() && thumbnail.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		if (!thumbnailKey.empty() && thumbnail.Ready())
 		{
-			auto picture = thumbnail.get();
-			auto found = images.find(thumbnailKey);
+			auto found = images.find(std::exchange(thumbnailKey, {}));
+			Picture picture;
+			try { picture = thumbnail.Get(); }
+			catch (const std::exception&) {} // Keep the extension label for unavailable thumbnails.
 			if (found != images.end() && picture.width)
 			{
 				auto handle = Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data());
 				found->second.image = {handle, picture.width, picture.height};
 			}
-			thumbnailKey.clear();
 		}
 		TickTags();
 		if (picker.valid() && picker.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
@@ -762,7 +771,11 @@ void WindowVault::Tile(const Asset& item, int index)
 
 void WindowVault::ClearPosters()
 {
-	if (thumbnailKey.starts_with("model:")) thumbnailKey.clear();
+	if (thumbnailKey.starts_with("model:"))
+	{
+		thumbnail.Cancel();
+		thumbnailKey.clear();
+	}
 	std::erase_if(images, [&](const auto& pair)
 	{
 		if (!pair.first.starts_with("model:")) return false;
@@ -790,30 +803,28 @@ void WindowVault::DrawThumbnail(const Asset& item, ImVec2 center, float side)
 	auto key = icon ? "icon:" + Extension(item.name) : item.version + ":" + item.path;
 	if (model) key = "model:" + key;
 	auto& entry = images[key];
-	if (!entry.frame && !thumbnail.valid())
+	if (!entry.frame && !thumbnail.Valid())
 	{
 		thumbnailKey = key;
-		auto load = [root = catalog.root, path = item.path, version = item.version, icon, name = item.name, model]
+		thumbnail = BackgroundJobManager::Instance().Start("Generating Vault thumbnail",
+			[root = catalog.root, path = item.path, version = item.version, icon, name = item.name, model](std::stop_token)
 		{
-			try
+			if (model) return Playback::Poster(root, path, version);
+			if (icon) return FileIcon(name);
+			auto source = CheckedPath(root, path);
+			auto cache = Thumbnail(root, path, version);
+			if (fs::exists(cache))
 			{
-				if (model) return Playback::Poster(root, path, version);
-				if (icon) return FileIcon(name);
-				auto source = CheckedPath(root, path);
-				auto cache = Thumbnail(root, path, version);
-				if (fs::exists(cache))
-				{
-					try { return LoadPicture(cache, 224); }
-					catch (const std::exception&) {}
-				}
-				auto picture = LoadPicture(source, 224);
-				try { GameFiles::Replace(cache, picture.Png()); }
+				try { return LoadPicture(cache, 224); }
 				catch (const std::exception&) {}
-				return picture;
 			}
-			catch (...) { return Picture{}; }
-		};
-		thumbnail = std::async(std::launch::async, load);
+			BackgroundJobManager::ThrowIfCancelled();
+			auto picture = LoadPicture(source, 224);
+			BackgroundJobManager::ThrowIfCancelled();
+			try { GameFiles::Replace(cache, picture.Png()); }
+			catch (const std::exception&) {}
+			return picture;
+		});
 	}
 	if (entry.frame || thumbnailKey == key) entry.frame = lastFrame;
 	auto& image = entry.image;
@@ -897,23 +908,18 @@ ImVec2 WindowVault::ShowPreview(const Asset& item)
 	{
 		if (PreviewModel(path) && !mesh && previewError.empty())
 		{
-			if (previewLoad.valid() && previewLoad.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+			if (previewLoad.Ready())
 			{
-				if (previewLoading == key) mesh = previewLoad.get();
-				else previewLoad = {};
+				if (previewLoading == key) mesh = previewLoad.Get();
+				else previewLoad.Reset();
 			}
-			if (!mesh && !previewLoad.valid())
+			if (!mesh && !previewLoad.Valid())
 			{
-				auto candidates = item.clips.empty() ? std::vector<Candidate>{} : PreviewCandidates(catalog.Data(), path);
-				auto load = [root = catalog.root, entry = item.path, candidates = std::move(candidates)]
-				{
-					return std::make_unique<Playback>(root, entry, candidates);
-				};
-				if (item.bytes < 512 * 1024 && item.clips.empty()) mesh = load();
+				if (item.bytes < 512 * 1024 && item.clips.empty()) mesh = std::make_unique<Playback>(catalog.root, item.path);
 				else
 				{
 					previewLoading = key;
-					previewLoad = std::async(std::launch::async, std::move(load));
+					previewLoad = LoadPreview(item, "Loading Vault preview");
 				}
 			}
 			if (!mesh)
@@ -1024,6 +1030,7 @@ ImVec2 WindowVault::ShowPreview(const Asset& item)
 			if (ImGui::Button("Stop")) media.Stop();
 		}
 	}
+	catch (const BackgroundJobCancelled&) {}
 	catch (const std::exception& e)
 	{
 		previewError = e.what();

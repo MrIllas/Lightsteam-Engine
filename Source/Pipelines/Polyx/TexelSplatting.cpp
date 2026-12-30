@@ -228,6 +228,7 @@ namespace TexelSplatting
 		int resolution = quality.probeResolution;
 		Camera face;
 		face.CopyView(raster);
+		face.frustum.positiveZ = false;
 		// Only the depth of the atlas reaches the screen. The eye capture supplies the lit color,
 		// so lights, shadows and reflections must not redraw the probe.
 		face.drawMode = DrawMode::Unlit;

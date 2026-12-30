@@ -1,4 +1,5 @@
 #define NOMINMAX
+#include "BackgroundJobManager.h"
 #include "ModuleAudio.h"
 #include "ModuleEditor.h"
 #include "Application.h"
@@ -7,21 +8,25 @@
 #include "ModuleUI.h"
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
-#include "ComponentTransform.h"
-#include "ComponentAnimator.h"
+#include "ModuleRenderer3D.h"
+#include "FrameBuffer.h"
+#include "CameraAsset.h"
+#include "EmberMedia.h"
+#include "imgui.h"
 #include "ComponentCamera.h"
 #include "EmberPreview.h"
 #include "ModuleResources.h"
 #include "ModuleFileSystem.h"
 #include "GameTime.h"
 #include "PlayerAPI.h"
-#include "SceneFormat.h"
+#include "WindowGame.h"
 #include "WindowAIChat.h"
 #include "WindowProjectSettings.h"
 #include "ProjectCatalog.h"
 #include "Authoring.h"
 #include "EmberGuidance.h"
-#include "EmberPhysics.h"
+#include "GameBuilder.h"
+#include "ScriptRuntime.h"
 #include "EmberVault.h"
 #include "EmberPlayChecks.h"
 #include "LSUUID.h"
@@ -30,10 +35,9 @@
 #include <userenv.h>
 #include <sddl.h>
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <span>
-#include <thread>
+#include <stop_token>
 #include <vector>
 
 #pragma comment(lib, "userenv.lib")
@@ -140,7 +144,7 @@ namespace
 			Check(ok != 0, "Worker directory integrity");
 		}
 
-		void Launch(std::stop_token stop, const fs::path& bin)
+		void Prepare()
 		{
 			auto temp = fs::temp_directory_path() / ("Ember-" + LS_UUID::Generate());
 			Check(fs::create_directory(temp), "Worker folder");
@@ -152,10 +156,20 @@ namespace
 			auto work = directory / "work";
 			fs::create_directory(work);
 			Grant(work, true);
+		}
+
+		void Launch(std::stop_token stop, const fs::path& bin)
+		{
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
+			auto work = directory / "work";
 			auto exe = directory / "Lightsteam Engine.exe";
-			fs::copy_file(bin / exe.filename(), exe);
+			wchar_t module[32768]{};
+			const DWORD length = GetModuleFileNameW(nullptr, module, DWORD(std::size(module)));
+			Check(length && length < std::size(module), "Worker executable path");
+			fs::copy_file(module, exe);
 			for (auto& file : fs::directory_iterator(bin))
 			{
+				if (stop.stop_requested()) throw BackgroundJobCancelled();
 				if (file.path().extension() == ".dll") fs::copy_file(file.path(), directory / file.path().filename());
 			}
 			for (auto folder : {"DotNet", "Managed", "ScriptTools"})
@@ -163,12 +177,13 @@ namespace
 				fs::create_directory(directory / folder);
 				for (auto& file : fs::recursive_directory_iterator(bin / folder))
 				{
-					if (stop.stop_requested()) throw std::runtime_error("Cancelled.");
+					if (stop.stop_requested()) throw BackgroundJobCancelled();
 					auto dest = directory / file.path().lexically_relative(bin);
 					if (file.is_directory()) fs::create_directories(dest);
 					else if (file.is_regular_file()) fs::copy_file(file.path(), dest);
 				}
 			}
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			job.value = CreateJobObjectW(nullptr, nullptr);
 			JOBOBJECT_EXTENDED_LIMIT_INFORMATION quota{};
 			quota.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY;
@@ -216,7 +231,7 @@ namespace
 		}
 	};
 
-	Json Response(const fs::path& path)
+	std::string ReadResponse(const fs::path& path, size_t limit)
 	{
 		// The response name can be visible while Windows still holds the rename handle.
 		Handle handle;
@@ -235,186 +250,66 @@ namespace
 		BY_HANDLE_FILE_INFORMATION info{};
 		Check(GetFileInformationByHandle(handle.value, &info), "Inspecting worker response");
 		if (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT ||
-			info.nFileSizeHigh || info.nFileSizeLow > 4 * 1024 * 1024) throw std::runtime_error("Invalid worker response.");
+			info.nFileSizeHigh || info.nFileSizeLow > limit) throw std::runtime_error("Invalid worker response.");
 		std::string data(info.nFileSizeLow, '\0');
 		DWORD bytes = 0;
 		Check(ReadFile(handle.value, data.data(), info.nFileSizeLow, &bytes, nullptr) && bytes == data.size(), "Worker response");
+		return data;
+	}
+
+	Json Response(const fs::path& path)
+	{
+		auto data = ReadResponse(path, 4 * 1024 * 1024);
 		if (Ember::SensitiveText(data)) throw std::runtime_error("Worker results may contain credentials.");
 		return Json::parse(data);
 	}
 
-	Json CameraAssets(const std::string& scene)
+	Json SimulationSettings(const GameConfig& settings)
 	{
-		Json result = Json::object();
-		for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+		auto game = PlayerAPI::PlaySettings(settings);
+		game.compressed = false;
+		game.scenes.clear();
+		Json data = game;
+		data["profile"] = game.graphics.Active().id;
+		return data;
+	}
+
+	struct Capture
+	{
+		std::string camera, error;
+		Ember::Picture image;
+
+		void Read(const Json& response, const fs::path& path)
 		{
-			auto* asset = dynamic_cast<CameraAsset*>(resource);
-			if (!asset || asset->GetProjectFile().empty() || !scene.contains(id)) continue;
-			auto* files = FileSystemProperties::Instance();
-			if (files->IsProjectPath(asset->GetAssetsFile()) && !files->CanAIRead(asset->GetAssetsFile())) continue;
-			// Only the dimensions affect simulation. Keep sky textures in the editor process.
-			Json settings = Json::object();
-			if (asset->GetType() == RESOURCE_TYPE::RENDER_TEXTURE)
+			error = response.value("captureError", "");
+			if (!error.empty()) return;
+			image.width = response.at("width");
+			image.height = response.at("height");
+			if (image.width < 1 || image.height < 1 || image.width > 16384 || image.height > 16384 ||
+				uint64_t(image.width) * image.height > 32 * 1024 * 1024)
 			{
-				settings["width"] = asset->Settings().at("width");
-				settings["height"] = asset->Settings().at("height");
+				throw std::runtime_error("Invalid Game frame dimensions.");
 			}
-			result[id] = {{"type", asset->GetType()}, {"settings", settings}};
+			const size_t size = size_t(image.width) * image.height * 4;
+			auto data = ReadResponse(path, size);
+			if (data.size() != size) throw std::runtime_error("Incomplete Game frame.");
+			image.rgba.assign(data.begin(), data.end());
 		}
-		return result;
-	}
-
-	Json AudioAssets(const std::string& scene)
-	{
-		Json result = Json::object();
-		auto* files = FileSystemProperties::Instance();
-		auto& resources = ResourceProperties::Instance()->resources;
-		auto referenced = scene;
-		for (auto& [id, resource] : resources)
-		{
-			if (!resource || resource->GetType() != RESOURCE_TYPE::AUDIO_PLAYLIST || !scene.contains(id)) continue;
-			auto path = resource->GetAssetsFile();
-			if (path.empty() || !files->CanAIRead(path)) continue;
-			auto list = Audio::Json::parse(GameFiles::Read(Projects::FromUtf8(path)));
-			Audio::ValidatePlaylist(list);
-			referenced += list.dump();
-			result[id] = list;
-		}
-		for (auto& [id, resource] : resources)
-		{
-			auto* clip = dynamic_cast<ResourceAudioClip*>(resource);
-			if (!clip || !referenced.contains(id) || !files->CanAIRead(clip->GetAssetsFile())) continue;
-			auto info = Audio::ClipSettings();
-			for (auto key : {"seconds", "channels", "loopStart", "loopEnd"})
-				if (clip->settings.contains(key)) info[key] = clip->settings.at(key);
-			result[id] = info;
-		}
-		return result;
-	}
-
-	Json SimulationSettings(const GameConfig& game)
-	{
-		auto graphics = game.graphics;
-		graphics.SetPipeline(ProjectGraphicsPipeline());
-		return {{"width", game.width}, {"height", game.height}, {"layers", game.layers}, {"graphics", graphics},
-			{"audio", game.audio}, {"gravity", game.gravity}, {"ignoredCollisions", game.ignoredCollisions}};
-	}
-
-	Scripts::Json SimulationView(bool feedsOnly)
-	{
-		using Data = Scripts::Json;
-		auto* cameras = CameraProperties::Instance();
-		Data render = {{"time", WorldTime::Get().elapsed}, {"frame", GameTime::GetFrameCount()},
-			{"cameras", Data::array()}, {"poses", Data::object()}};
-		auto visit = [&](auto& self, GameObject* node) -> void
-		{
-			if (!node->active) return;
-			auto* t = node->GetComponent<ComponentTransform>(TRANSFORM);
-			if (auto* camera = node->GetComponent<ComponentCamera>(CAMERA); t && camera && camera->active &&
-				(!feedsOnly || camera->camera.options.mode == CameraOptions::Mode::Texture))
-			{
-				camera->SyncTransform();
-				auto& f = camera->camera.frustum;
-				auto vector = [](float3 v) { return Data::array({v.x, v.y, v.z}); };
-				Data lens = {{"pos", vector(f.pos)}, {"front", vector(f.front)}, {"up", vector(f.up)},
-					{"node", node->uuid}, {"settings", camera->camera.Settings()}, {"main", camera == cameras->Main()}, {"requested", camera->camera.requested}};
-				if (camera == cameras->Main()) render["camera"] = lens;
-				render["cameras"].push_back(lens);
-				if (feedsOnly) camera->camera.requested = false;
-			}
-			if (auto* animator = node->GetComponent<ComponentAnimator>(ANIMATOR); animator && animator->active && animator->rig)
-			{
-				auto& rig = render["poses"]["rig:" + node->uuid];
-				rig["morphs"] = animator->morphs;
-				for (auto& m : animator->matrices)
-					rig["bones"].push_back(std::vector<float>(m.ptr(), m.ptr() + 16));
-			}
-			auto* mesh = node->GetComponent(MESH_RENDERER);
-			auto* light = node->GetComponent(LIGHT);
-			if (t && ((mesh && mesh->active) || (light && light->active)))
-			{
-				auto matrix = t->GetWorldMatrix();
-				auto& values = render["poses"][node->uuid];
-				for (auto& row : matrix.v)
-				{
-					for (float value : row)
-					{
-						values.push_back(value);
-					}
-				}
-			}
-			for (auto* child : node->children)
-			{
-				self(self, child);
-			}
-		};
-		visit(visit, SceneProperties::Instance()->root);
-		return render;
-	}
-
-	void FillStates(std::span<uint8_t> states, const Scripts::Json& input, const char* key)
-	{
-		if (!input.contains(key)) return;
-		for (auto& [code, state] : input.at(key).items())
-		{
-			auto index = std::strtoul(code.c_str(), nullptr, 10);
-			if (index < states.size()) states[index] = state.get<uint8_t>();
-		}
-	}
-
-	// Scripts update the UI themselves. A scene without them needs its input here.
-	void UpdateInterface(Application& app, const Scripts::Json& input)
-	{
-		int width, height;
-		PlayerAPI::ScreenSize(app, width, height);
-		app.ui->Frame(SceneProperties::Instance()->root, width, height, CameraProperties::Instance()->gameView);
-		uint8_t keys[SDL_SCANCODE_COUNT] = {}, buttons[MAX_MOUSE_BUTTONS + 1] = {};
-		FillStates(keys, input, "key");
-		FillStates(buttons, input, "mouse");
-		float wheel = input.value("wheel", 0.f);
-		auto point = input.value("pointer", std::vector<float>{-1, -1});
-		app.ui->Input(keys, buttons, wheel, point.at(0), point.at(1));
-		app.ui->FinishEvents();
-	}
-
-	// A single Play or Tick can advance many frames before the editor asks for an image.
-	// Send only camera and pose changes, leaving texture pixels in the editor process.
-	void RecordFeeds(Scripts::Json& previous, Scripts::Json& updates)
-	{
-		auto& cameras = CameraProperties::Instance()->gameCameras;
-		if (std::ranges::none_of(cameras, [](ComponentCamera* camera)
-			{ return camera->camera.options.mode == CameraOptions::Mode::Texture && camera->ActiveInScene(); })) return;
-
-		auto state = SimulationView(true);
-		Scripts::Json change = {{"time", state.at("time")}, {"frame", state.at("frame")}};
-		if (!previous.contains("cameras") || previous.at("cameras") != state.at("cameras"))
-			change["cameras"] = state.at("cameras");
-		auto& poses = state.at("poses");
-		auto& old = previous["poses"];
-		for (const auto& [id, pose] : poses.items())
-		{
-			if (!old.contains(id) || old.at(id) != pose) change["poses"][id] = pose;
-		}
-		for (const auto& [id, pose] : old.items())
-		{
-			if (!poses.contains(id)) change["poses"][id] = nullptr;
-		}
-		updates.push_back(std::move(change));
-		previous = std::move(state);
-	}
+	};
 
 	struct Worker
 	{
 		uint64_t revision = 0;
 		std::string scene;
 		Json settings;
-		std::string meshes;
-		Json cameraAssets, audioAssets;
+		uint64_t resources = 0;
+		GameBuilder::PlayAccess folders;
 		bool play = false;
-		std::atomic_bool finished = false;
 		std::mutex mutex;
 		Json request, reply;
-		std::unique_ptr<Ember::SimulationPreview> preview;
+		Ember::SimulationPreview preview;
+		std::shared_ptr<Capture> capture;
+		bool pendingStart = false;
 		struct Stage
 		{
 			fs::path file;
@@ -424,58 +319,133 @@ namespace
 				if (!file.empty()) fs::remove(file, ec);
 			}
 		} staged;
-		std::jthread thread;
+		BackgroundJob<void> work;
 
 		void CopyAsset(fs::path source)
 		{
 			staged.file = fs::absolute(".lightsteam") / ("import-" + LS_UUID::Generate() + ".tmp");
-			thread = std::jthread([this, source = std::move(source)](std::stop_token stop)
+			work = BackgroundJobManager::Instance().Start("Copying asset", [this, source = std::move(source)](std::stop_token stop)
 			{
-				auto cancelled = [](LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, LARGE_INTEGER, DWORD, DWORD, HANDLE, HANDLE, LPVOID token) -> DWORD
+				auto progress = [](LARGE_INTEGER size, LARGE_INTEGER copied, LARGE_INTEGER, LARGE_INTEGER,
+					DWORD, DWORD, HANDLE, HANDLE, LPVOID token) -> DWORD
 				{
+					BackgroundJobManager::ReportProgress(copied.QuadPart, size.QuadPart);
 					return static_cast<std::stop_token*>(token)->stop_requested() ? PROGRESS_CANCEL : PROGRESS_CONTINUE;
 				};
-				auto copied = CopyFileExW(source.c_str(), staged.file.c_str(), cancelled, &stop, nullptr, COPY_FILE_FAIL_IF_EXISTS);
-				std::lock_guard lock(mutex);
+				const auto copied = CopyFileExW(source.c_str(), staged.file.c_str(), progress, &stop, nullptr, COPY_FILE_FAIL_IF_EXISTS);
+				if (stop.stop_requested()) return;
+				if (!copied) BackgroundJobManager::ReportFailure();
 				reply = copied ? Json{{"ok", true}} : Json{{"error", "Could not stage asset."}};
-				finished = true;
 			});
 		}
 
 		void Build(GameBuilder::Settings settings, std::unique_ptr<Authoring::Project> scripts)
 		{
-			thread = std::jthread([this, settings = std::move(settings), scripts = std::move(scripts)](std::stop_token stop)
+			work = BackgroundJobManager::Instance().Start("Building game",
+				[this, settings = std::move(settings), scripts = std::move(scripts)](std::stop_token stop)
 			{
-				Json result;
 				try
 				{
 					const auto path = GameBuilder::Package(settings, *scripts, stop);
-					result = {{"ok", true}, {"executable", Projects::Utf8(path)}};
+					reply = {{"ok", true}, {"executable", Projects::Utf8(path)}};
 				}
 				catch (const std::exception& e)
 				{
-					result = {{"error", e.what()}};
+					if (stop.stop_requested()) return;
+					BackgroundJobManager::ReportFailure();
+					reply = {{"error", e.what()}};
 				}
-				std::lock_guard lock(mutex);
-				reply = std::move(result);
-				finished = true;
 			});
+		}
+
+		bool Stale(const ModuleScene& current, const GameConfig& game) const
+		{
+			return revision != Authoring::GetProject().Version() || resources != Resource::Changes() ||
+				settings != SimulationSettings(game) || folders != GameBuilder::PlayFolders() ||
+				scene != Scripts::Snapshot(current.Authored()).dump();
+		}
+
+		bool CaptureFrame(const std::string& camera, Ember::Picture& image)
+		{
+			std::lock_guard lock(mutex);
+			if (work.Ready() || reply.contains("error"))
+			{
+				if (reply.contains("error")) throw std::runtime_error(reply.at("error").get<std::string>());
+				throw std::runtime_error("Isolated Play stopped before capture.");
+			}
+			if (!capture || capture->camera != camera)
+			{
+				if (!request.is_null()) return false;
+				capture = std::make_shared<Capture>();
+				capture->camera = camera;
+				request = {{"action", "capture"}, {"args", {{"camera", camera}}}};
+				return false;
+			}
+			if (!capture->error.empty())
+			{
+				auto result = std::exchange(capture, {});
+				throw std::runtime_error(result->error);
+			}
+			if (capture->image.rgba.empty()) return false;
+			image = std::move(capture->image);
+			capture.reset();
+			return true;
 		}
 
 		void Start()
 		{
-			thread = std::jthread([this, bin = GameFiles::Binaries()](std::stop_token stop)
+			pendingStart = false;
+			std::vector<std::vector<uint8_t>> seeds;
+			if (play)
+			{
+				preview.capture = [this](const std::string& camera, Ember::Picture& image)
+				{
+					return CaptureFrame(camera, image);
+				};
+				request["initialFrame"] = Graphics::FrameCount();
+				request["feeds"] = Json::array();
+				auto* files = FileSystemProperties::Instance();
+				for (auto& [id, resource] : ResourceProperties::Instance()->resources)
+				{
+					auto* asset = dynamic_cast<CameraAsset*>(resource);
+					if (!asset || !asset->image || !scene.contains(id)) continue;
+					if (!files->CanAIRead(asset->GetAssetsFile()) || !files->CanUserRead(asset->GetAssetsFile())) continue;
+					request["feeds"].push_back({{"id", id}, {"frame", asset->lastUpdate}});
+					seeds.push_back(Graphics::CaptureTarget(asset->image));
+				}
+			}
+			const char* label = "Compiling C#";
+			if (play) label = "Isolated Play";
+			else if (request.at("action") == "publish_scripts") label = "Publishing scripts";
+			work = BackgroundJobManager::Instance().Start(label,
+				[this, bin = GameFiles::Binaries(), seeds = std::move(seeds)](std::stop_token stop) mutable
 			{
 				try
 				{
+					if (stop.stop_requested()) return;
 					Sandbox sandbox;
+					sandbox.Prepare();
+					if (play)
+					{
+						GameBuilder::StagePlay(sandbox.directory / "Game_Data", settings.get<GameConfig>(), request.at("scene"), folders, stop);
+						for (size_t i = 0; i < seeds.size(); ++i)
+						{
+							if (stop.stop_requested()) return;
+							const auto& pixels = seeds[i];
+							GameFiles::Write(sandbox.directory / ("feed" + std::to_string(i)),
+								std::string(reinterpret_cast<const char*>(pixels.data()), pixels.size()));
+						}
+						seeds.clear();
+					}
 					sandbox.Launch(stop, bin);
 					for (int seq = 0; !stop.stop_requested();)
 					{
 						Json next;
+						std::shared_ptr<Capture> ticket;
 						{
 							std::lock_guard lock(mutex);
 							next = std::exchange(request, Json{});
+							if (next.is_object() && next.at("action") == "capture") ticket = capture;
 						}
 						if (next.is_null())
 						{
@@ -499,17 +469,32 @@ namespace
 						}
 						if (stop.stop_requested()) break;
 						auto result = Response(file);
+						if (ticket && result.value("ok", false))
+						{
+							Capture completed;
+							completed.Read(result, sandbox.directory / "work/frame");
+							std::lock_guard lock(mutex);
+							ticket->error = std::move(completed.error);
+							ticket->image = std::move(completed.image);
+							continue;
+						}
 						std::lock_guard lock(mutex);
 						reply = std::move(result);
-						if (!play || reply.contains("error") || !reply.value("ok", false)) break;
+						if (reply.contains("error") || !reply.value("ok", false))
+						{
+							BackgroundJobManager::ReportFailure();
+							break;
+						}
+						if (!play) break;
 					}
 				}
 				catch (const std::exception& e)
 				{
+					if (stop.stop_requested()) return;
+					BackgroundJobManager::ReportFailure();
 					std::lock_guard lock(mutex);
 					reply = {{"error", std::string("Isolated check stopped. ") + e.what()}};
 				}
-				finished = true;
 			});
 		}
 	};
@@ -528,12 +513,15 @@ namespace
 					++it;
 					continue;
 				}
-				it->second->preview.reset();
-				it->second->thread.request_stop();
-				retiring.push_back(std::move(it->second));
+				auto& work = it->second->work;
+				if (work.Valid() && !work.Ready())
+				{
+					work.Cancel();
+					retiring.push_back(std::move(it->second));
+				}
 				it = active.erase(it);
 			}
-			std::erase_if(retiring, [](auto& worker) { return worker->finished.load(); });
+			std::erase_if(retiring, [](auto& worker) { return worker->work.Ready(); });
 		}
 	};
 }
@@ -541,17 +529,33 @@ namespace
 void ModuleEditor::ConnectBackground(Ember::Executor& api)
 {
 	auto workers = std::make_shared<Workers>();
+	auto afterPresent = std::move(app->renderer3D->afterPresent);
+	app->renderer3D->afterPresent = [workers, afterPresent]
+	{
+		for (auto& [id, worker] : workers->active)
+		{
+			if (!worker->pendingStart) continue;
+			try
+			{
+				worker->Start();
+			}
+			catch (const std::exception& e)
+			{
+				worker->reply = {{"error", e.what()}};
+			}
+		}
+		if (afterPresent) afterPresent();
+	};
 	api.simulation = [this, workers](int id) -> Ember::SimulationPreview*
 	{
 		if (!workers->active.contains(id)) return {};
 		auto& worker = *workers->active.at(id);
 		if (!worker.play) return {};
-		if (worker.revision != Authoring::GetProject().Version() || worker.scene != Scripts::Snapshot(app->scene->Authored()).dump() ||
-			worker.settings != SimulationSettings(projectSettings->settings.game) || worker.cameraAssets != CameraAssets(worker.scene))
+		if (worker.Stale(*app->scene, projectSettings->settings.game))
 		{
 			throw std::runtime_error("Simulation is stale. Repeat Play before capturing.");
 		}
-		return worker.preview.get();
+		return worker.preview.capture ? &worker.preview : nullptr;
 	};
 	api.cancelWork = [this, workers](int id)
 	{
@@ -604,7 +608,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				return false;
 			}
 			auto& job = *active.at(id);
-			if (!job.finished) return false;
+			if (!job.work.Ready()) return false;
 			if (!job.reply.value("ok", false)) throw std::runtime_error("Could not stage asset.");
 			step.importStage = Projects::Utf8(job.staged.file);
 			output = execute(step);
@@ -662,30 +666,25 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				command["files"] = project.Documents();
 				if (start)
 				{
-					auto data = Scripts::Snapshot(scene.Authored());
-					worker->scene = data.dump();
+					worker->scene = Scripts::Snapshot(scene.Authored()).dump();
 					worker->settings = SimulationSettings(projectSettings->settings.game);
+					worker->folders = GameBuilder::PlayFolders();
+					worker->resources = Resource::Changes();
 					command["viewport"] = worker->settings;
-					command["meshes"] = EmberPhysics::DescribeMeshes(scene.Authored());
-					worker->meshes = command.at("meshes").dump();
-					worker->cameraAssets = CameraAssets(worker->scene);
-					worker->audioAssets = AudioAssets(worker->scene);
-					worker->preview = std::make_unique<Ember::SimulationPreview>();
-					for (const auto& [assetId, entry] : worker->cameraAssets.items())
+					const auto size = gameView->DisplaySize();
+					const auto resolution = gameView->Resolution();
+					if (size.x > 0 && size.y > 0 && resolution.x > 0 && resolution.y > 0)
 					{
-						if (entry.at("type") == RESOURCE_TYPE::RENDER_TEXTURE)
-						{
-							auto* asset = CameraAsset::Find(assetId, RESOURCE_TYPE::RENDER_TEXTURE);
-							worker->preview->Seed(*asset);
-						}
+						command["viewport"]["width"] = int(size.x);
+						command["viewport"]["height"] = int(size.y);
+						command["resolution"] = {int(resolution.x), int(resolution.y)};
 					}
-					command["cameraAssets"] = worker->cameraAssets;
-					command["audioAssets"] = worker->audioAssets;
-					command["scene"] = data;
+					command["scene"] = scene.PlaySnapshot();
 					command["path"] = scene.Path(true);
 				}
 				worker->request = std::move(command);
-				worker->Start();
+				if (start && !Graphics::BetweenFrames()) worker->pendingStart = true;
+				else worker->Start();
 				active[id] = std::move(worker);
 			}
 			else
@@ -693,6 +692,7 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 				if (!active.contains(id) || !active.at(id)->play) throw std::runtime_error("Start isolated Play first.");
 				auto& worker = *active.at(id);
 				std::lock_guard lock(worker.mutex);
+				worker.capture.reset();
 				worker.request = std::move(command);
 			}
 			step.started = true;
@@ -701,29 +701,17 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 		}
 		if (!active.contains(id)) throw std::runtime_error("Isolated check was cancelled.");
 		auto& worker = *active.at(id);
+		if (!worker.play && !worker.work.Ready()) return false;
 		{
 			std::lock_guard lock(worker.mutex);
 			if (worker.reply.is_null()) return false;
+			// A failed Play session is already cleaning up its sandbox. Let it finish as a failure.
+			if (worker.play && !worker.reply.value("ok", false) && worker.work.Valid() && !worker.work.Ready()) return false;
 			output = std::exchange(worker.reply, Json{});
 		}
 		step.waitingFor.clear();
 		const auto revision = worker.revision;
-		bool stale = revision != project.Version();
-		if (worker.play && !stale)
-		{
-			stale = worker.settings != SimulationSettings(projectSettings->settings.game) ||
-				worker.scene != Scripts::Snapshot(scene.Authored()).dump() || worker.cameraAssets != CameraAssets(worker.scene) ||
-				worker.audioAssets != AudioAssets(worker.scene);
-			if (!stale && step.ChecksGameplay())
-			{
-				stale = worker.meshes != EmberPhysics::DescribeMeshes(scene.Authored()).dump();
-			}
-		}
-		if (worker.play && output.contains("render"))
-		{
-			worker.preview->Receive(std::move(output["render"]));
-			output.erase("render");
-		}
+		const bool stale = worker.play ? worker.Stale(scene, projectSettings->settings.game) : revision != project.Version();
 		if (!worker.play || stale || !output.value("ok", false)) workers->Cancel(id);
 		if (stale) throw std::runtime_error("Inputs changed during testing. Ignore the result, inspect the latest changes and repeat the affected check.");
 		if (output.contains("error")) throw std::runtime_error((saving ? std::string("Saved. ") : std::string{}) + output.at("error").get<std::string>());
@@ -750,6 +738,91 @@ void ModuleEditor::ConnectBackground(Ember::Executor& api)
 	};
 }
 
+std::unique_ptr<Application> Ember::StartPlay(const nlohmann::ordered_json& request, const std::string& assembly)
+{
+	const auto& viewport = request.at("viewport");
+	auto config = viewport.get<GameConfig>();
+	if (viewport.contains("profile")) config.graphics.Select(viewport.at("profile"));
+	PlayerAPI::Configure(config);
+	auto app = std::make_unique<Application>(nullptr);
+	app->renderer3D->initialFrame = request.at("initialFrame").get<uint64_t>();
+	if (!app->Init(true)) throw std::runtime_error("Cannot initialize offscreen Play.");
+	const auto size = request.value("resolution", std::array<int, 2>{config.width, config.height});
+	app->renderer3D->offscreenSize = float2(float(size[0]), float(size[1]));
+	CameraProperties::Instance()->gameView.ResizeTarget(app->renderer3D->offscreenSize);
+	if (request.contains("feeds"))
+	{
+		size_t index = 0;
+		for (const auto& feed : request.at("feeds"))
+		{
+			auto* asset = CameraAsset::Find(feed.at("id"), RESOURCE_TYPE::RENDER_TEXTURE);
+			const auto file = fs::path("..") / ("feed" + std::to_string(index++));
+			if (!asset) continue;
+			auto data = GameFiles::Read(file);
+			asset->RestoreImage({reinterpret_cast<const uint8_t*>(data.data()), data.size()}, feed.at("frame"));
+		}
+	}
+	app->scene->RelocateScene("", request.at("path"));
+	app->scene->Play(request.at("scene"), {}, assembly);
+	return app;
+}
+
+Ember::Picture Ember::CapturePlay(Application& app, const std::string& cameraId)
+{
+	auto* views = CameraProperties::Instance();
+	auto* root = SceneProperties::Instance()->root;
+	auto* renderer = views->gameView.renderer;
+	if (!renderer) throw std::runtime_error("Game has no completed frame.");
+	Picture image;
+	auto read = [&](Graphics::Handle texture)
+	{
+		image.rgba = Graphics::CaptureCamera(texture, image.width, image.height);
+	};
+	if (cameraId.empty())
+	{
+		if (!views->Bound(app.scene->generation) && !app.ui->HasOverlay(root))
+			throw std::runtime_error("Game has no active camera.");
+		if (views->boundToken && Scripts::HasGameGizmos() && ImGui::GetCurrentContext())
+		{
+			image.width = int(renderer->size.x);
+			image.height = int(renderer->size.y);
+			image.rgba = Graphics::CapturePanel(*ImGui::GetDrawData(), image.width, image.height);
+		}
+		else read(renderer->GetFrameBufffer()->GetTexture());
+		return image;
+	}
+
+	auto* node = Scripts::Find(root, cameraId);
+	auto* component = node ? node->GetComponent<ComponentCamera>(CAMERA) : nullptr;
+	if (!component) throw std::runtime_error("No matching Game camera.");
+	const auto& options = component->camera.options;
+	if (options.mode == CameraOptions::Mode::Texture)
+	{
+		auto* asset = CameraAsset::Find(options.target, RESOURCE_TYPE::RENDER_TEXTURE);
+		if (!asset || !asset->image) throw std::runtime_error("Camera has no published Render Texture.");
+		read(asset->image);
+		return image;
+	}
+
+	// An explicit camera request isolates one view, without the rest of the Game stack.
+	Camera view;
+	component->SyncTransform();
+	view.CopyView(component->camera);
+	view.ResizeTarget(renderer->size);
+	view.Fit(int(renderer->size.x), int(renderer->size.y));
+	auto target = view.renderer->GetFrameBufffer()->GetTexture();
+	RenderScene scene;
+	Renderer::Collect(root, scene);
+	auto frame = Graphics::BeginFrame(true);
+	if (!frame.Recording()) throw std::runtime_error("Cannot render the requested camera.");
+	Graphics::BeginTarget(target);
+	Renderer::DrawStack({&view}, int(renderer->size.x), int(renderer->size.y), scene);
+	Graphics::EndTarget();
+	Graphics::Present(frame, nullptr);
+	read(target);
+	return image;
+}
+
 int EmberWorkerMain()
 {
 	Handle token;
@@ -760,9 +833,8 @@ int EmberWorkerMain()
 		!IsProcessInJob(GetCurrentProcess(), nullptr, &job) || !job) return 2;
 	SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 	using Data = Scripts::Json;
-	std::unique_ptr<Application> app;
 	Data input = Data::object();
-	Data previousFeeds;
+	std::unique_ptr<Application> app;
 	Scripts::syntheticInput = &input;
 	for (int seq = 1;; ++seq)
 	{
@@ -788,41 +860,25 @@ int EmberWorkerMain()
 				else reply = {{"ok", true}, {"diagnostics", Data::array()}, {"classes", Data::object()}};
 				if (action == "play" && reply.at("ok").get<bool>())
 				{
-					PlayerAPI::Configure(request.at("viewport").get<GameConfig>());
-					app = std::make_unique<Application>(nullptr);
-					app->camera->Init();
-					app->scene->Init();
-					app->audio->Begin(PlayerAPI::GetSettings(), true);
-					EmberPhysics::LoadMeshes(request.at("meshes"));
-					for (auto& [id, entry] : request.at("cameraAssets").items())
-					{
-						auto type = entry.at("type").get<RESOURCE_TYPE>();
-						ResourceProperties::Instance()->resources[id] = new CameraAsset(id, type, entry.at("settings"));
-					}
-					for (auto& [id, entry] : request.at("audioAssets").items())
-					{
-						auto& resources = ResourceProperties::Instance()->resources;
-						if (entry.contains("tracks")) resources[id] = new ResourceAudioPlaylist(id, entry);
-						else
-						{
-							auto* clip = new ResourceAudioClip(id);
-							clip->settings = entry;
-							resources[id] = clip;
-						}
-					}
-					auto& objects = request.at("scene");
-					auto root = SceneFormat::Instantiate(objects, false);
-					auto* scene = SceneProperties::Instance();
-					delete scene->root;
-					scene->root = root.release();
-					GameTime::Play();
-					Scripts::Start(*app, files.empty() ? "" : "out/GameScripts.dll");
-					Scripts::Bind();
+					app = Ember::StartPlay(request, files.empty() ? "" : "out/GameScripts.dll");
 				}
 			}
-			if (app)
+			if (app && action == "capture")
 			{
-				Data updates = Data::array();
+				try
+				{
+					auto image = Ember::CapturePlay(*app, request.at("args").at("camera"));
+					GameFiles::Replace("frame", std::string(reinterpret_cast<const char*>(image.rgba.data()), image.rgba.size()));
+					reply = {{"ok", true}, {"width", image.width}, {"height", image.height}};
+				}
+				catch (const std::exception& e)
+				{
+					if (!Graphics::BetweenFrames()) throw;
+					reply = {{"ok", true}, {"captureError", e.what()}};
+				}
+			}
+			else if (app)
+			{
 				auto& args = request.at("args");
 				std::optional<Ember::PlayChecks> checks;
 				if (args.contains("checks")) checks.emplace(SceneProperties::Instance()->root, args.at("checks"));
@@ -834,9 +890,7 @@ int EmberWorkerMain()
 					auto frames = std::clamp(args.value("frames", 1), 1, 600);
 					for (int i = 0; i < frames; ++i)
 					{
-						if (!Scripts::Running()) UpdateInterface(*app, input);
-						app->scene->Step(WorldTime::fixedDeltaTime, action == "tick");
-						RecordFeeds(previousFeeds, updates);
+						if (app->Step(action == "tick") != UPDATE_CONTINUE) throw std::runtime_error("Isolated Play stopped.");
 						for (auto key : {"key", "mouse"})
 						{
 							if (input.contains(key))
@@ -855,7 +909,7 @@ int EmberWorkerMain()
 					}
 					input = Data::object();
 				}
-				reply = {{"ok", true}, {"isolated", true}, {"mode", "Headless script and physics simulation. Private Game previews use simulated transforms and skeletal poses, authored materials and recorded Game drawings. Interactive handles are omitted. No runtime scene loading."},
+				reply = {{"ok", true}, {"isolated", true}, {"mode", "Isolated Play with the Game renderer, fixed frame steps and silent audio. No runtime scene loading."},
 					{"playing", true}, {"paused", GameTime::IsPaused()}, {"frame", GameTime::GetFrameCount()},
 					{"time", WorldTime::Get().elapsed}, {"gameTime", GameTime::GetElapsed()},
 					{"worldTime", WorldTime::Get().elapsed}, {"worldScale", WorldTime::Get().scale},
@@ -867,36 +921,6 @@ int EmberWorkerMain()
 				for (auto& group : mixer.at("groups"))
 					audio["groups"][group.at("id").get<std::string>()] = group.at("volume");
 				if (checks) reply["verification"] = checks->Evaluate(SceneProperties::Instance()->root, audio);
-				auto& render = reply["render"] = SimulationView(false);
-				render["updates"] = std::move(updates);
-				auto rows = reply.at("nodes");
-				bool hasUI = false;
-				for (auto& row : rows)
-				{
-					auto& components = row.at("Components");
-					for (auto it = components.begin(); it != components.end();)
-					{
-						int type = it->at("Type");
-						if (type == UI_CANVAS)
-							hasUI = true;
-						if (type != TRANSFORM && !UI::IsType(type))
-							it = components.erase(it);
-						else
-							++it;
-					}
-				}
-				if (hasUI)
-					render["ui"] = std::move(rows);
-				const auto& drawings = Scripts::CaptureGameDrawings();
-				if (!drawings.empty())
-				{
-					auto bytes = Data::to_cbor(drawings);
-					if (bytes.size() > 1024 * 1024) throw std::runtime_error("Game drawings exceed the preview limit.");
-					render["drawings"] = Ember::Base64(std::string(bytes.begin(), bytes.end()));
-					int width, height;
-					PlayerAPI::ScreenSize(*app, width, height);
-					render["size"] = {width, height};
-				}
 			}
 		}
 		catch (const std::exception& e)

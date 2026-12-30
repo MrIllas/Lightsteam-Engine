@@ -119,6 +119,7 @@ namespace AssetVault
 				uint64_t total = 0;
 				asset.model = Animation::ReadGltf(Utf8(file), [&](const std::string& uri, int image)
 				{
+					BackgroundJobManager::ThrowIfCancelled();
 					if (image >= 0)
 					{
 						paths[image] = uri;
@@ -140,6 +141,7 @@ namespace AssetVault
 					if (!surface.unlit) surface.pbr = true;
 					for (auto& [slot, map] : surface.maps)
 					{
+						BackgroundJobManager::ThrowIfCancelled();
 						asset.textures[id][slot] = Resolve(map.image);
 					}
 				}
@@ -160,6 +162,7 @@ namespace AssetVault
 				auto bind = [&](const char* slot, const std::string& name)
 				{
 					if (name.empty()) return;
+					BackgroundJobManager::ThrowIfCancelled();
 					auto& map = surface.maps[slot];
 					auto& item = asset.textures[id][slot];
 					try
@@ -222,6 +225,7 @@ namespace AssetVault
 			auto& model = materials.asset.model;
 			auto scene = AssimpUtilities::Import(path, [&](const std::string& name)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				auto relative = Native(name).lexically_normal();
 				if (relative.has_root_path()) return fs::path{};
 				if (relative != Native(path) && Extension(name) != ".mtl") return fs::path{};
@@ -231,6 +235,7 @@ namespace AssetVault
 				if (relative != Native(path)) materials.Watch(input);
 				return file;
 			});
+			BackgroundJobManager::ThrowIfCancelled();
 			if (!scene->mRootNode) throw std::runtime_error("Missing scene root.");
 			auto& rig = model.rig;
 			rig = Animation::ImportRig(*scene, Utf8(CheckedPath(materials.root, path)));
@@ -246,6 +251,7 @@ namespace AssetVault
 				int bone = nextNode++;
 				for (unsigned i = 0; i < node.mNumMeshes; ++i)
 				{
+					BackgroundJobManager::ThrowIfCancelled();
 					unsigned index = node.mMeshes[i];
 					auto* mesh = scene->mMeshes[index];
 					if (!(mesh->mPrimitiveTypes & aiPrimitiveType_TRIANGLE)) continue;
@@ -356,6 +362,7 @@ namespace AssetVault
 		VaultModel asset;
 		try
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto file = CheckedPath(root, path);
 			if (fs::file_size(file) > maxModelBytes) throw std::runtime_error("Model is too large.");
 			auto ext = Ember::Extension(path);
@@ -372,6 +379,7 @@ namespace AssetVault
 			}
 			asset.missingTextures = MissingTextures(asset);
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception& e)
 		{
 			asset = {};

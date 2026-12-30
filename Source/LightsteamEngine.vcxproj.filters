@@ -492,6 +492,9 @@
     <ClCompile Include="SceneToolbar.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="SceneTasks.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="SceneFind.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>

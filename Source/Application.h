@@ -64,6 +64,7 @@ private:
 	List<Module*> listModules;
 
 	bool isStopping = false;
+	bool offscreen = false;
 	int initialized = 0;
 	bool running = false, cleaned = false, persist = false;
 
@@ -76,7 +77,9 @@ public:
 	const GameConfig* const game;
 	~Application();
 
-	bool Init();
+	bool Init(bool offscreen = false);
+	bool Offscreen() const { return offscreen; }
+	UpdateStatus Step(bool tick);
 	UpdateStatus Update();
 	bool CleanUp();
 	bool SaveOnExit() const { return persist; }
@@ -88,7 +91,7 @@ public:
 
 private:
 	void AddModule(Module* mod);
-	void PrepareUpdate();
+	UpdateStatus RunFrame();
 	void FinishUpdate();
 
 	void SaveEditorConfiguration();

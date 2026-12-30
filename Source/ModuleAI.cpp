@@ -335,15 +335,25 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 		{
 			request->sessionId = LS_UUID::Generate();
 		}
-		workers.push_back({action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount, pool});
+		Worker worker{action, profile->provider, request ? profile->model : std::string{}, job, {}, profile->chatGPTAccount, pool};
 		job->remote = request && !plan && !Local(profile->provider);
 		job->activity.retry = request && (request->corrections > 0 || request->omitEffort || request->resumingPlan);
 		if (!plan && task != Task::PlanUsage)
 		{
 			catalog.Refresh(profile->provider);
 		}
-		workers.back().thread = std::jthread([job, task, p = *profile, request = std::move(request), key, &prices = catalog]() mutable
+		const char* label = action;
+		if (request)
 		{
+			if (request->image) label = "Generating image";
+			else if (request->web) label = "Researching the web";
+			else if (request->subagent) label = "Ember subagent";
+			else label = "Ember response";
+		}
+		worker.work = BackgroundJobManager::Instance().Start(label,
+			[job, task, p = *profile, request = std::move(request), key, &prices = catalog](std::stop_token shutdown) mutable
+		{
+			std::stop_callback cancel(shutdown, [job] { job->Cancel(); });
 			auto start = std::chrono::steady_clock::now();
 			{
 				std::lock_guard lock(job->mutex);
@@ -360,6 +370,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			unsigned status = 0;
 			try
 			{
+				if (stop.stop_requested()) throw std::runtime_error(cancelled);
 				if (p.provider == Provider::ChatGPT)
 				{
 					p.stream = true;
@@ -479,10 +490,15 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			if (request && request->number > 0) job->original = std::move(*request);
 			if (stop.stop_requested())
 			{
+				BackgroundJobManager::ReportCancelled();
 				out.error = cancelled;
 				out.correctable = false;
 			}
-			else if (!out.correctable && !out.error.empty() && status) out.error += "\nHTTP status: " + std::to_string(status);
+			else if (!out.error.empty())
+			{
+				BackgroundJobManager::ReportFailure();
+				if (!out.correctable && status) out.error += "\nHTTP status: " + std::to_string(status);
+			}
 			if (!out.error.empty())
 			{
 				out.models.clear();
@@ -494,10 +510,14 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			job->timer.Stop();
 			job->complete = true;
 		});
+		workers.push_back(std::move(worker));
+	}
+	catch (const BackgroundJobCancelled&)
+	{
+		return fail(cancelled);
 	}
 	catch (const std::system_error&)
 	{
-		if (!workers.empty() && workers.back().job == job) workers.pop_back();
 		return fail("Unable to start an AI request worker.");
 	}
 	catch (const std::runtime_error& error)
@@ -525,7 +545,7 @@ UpdateStatus ModuleAI::Update()
 	workerCapacity.Update();
 	std::erase_if(workers, [this](const Worker& worker)
 	{
-		if (!worker.job->Done()) return false;
+		if (!worker.work.Ready()) return false;
 		Finish(worker);
 		return true;
 	});
@@ -537,11 +557,11 @@ bool ModuleAI::CleanUp()
 	catalog.Stop();
 	for (auto& worker : workers)
 	{
-		worker.job->Cancel();
+		worker.work.Cancel();
 	}
 	for (auto& worker : workers)
 	{
-		worker.thread.join();
+		worker.work.Wait();
 		Finish(worker);
 	}
 	workers.clear();

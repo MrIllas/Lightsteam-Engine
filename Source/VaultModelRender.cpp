@@ -1,4 +1,5 @@
 #define NOMINMAX
+#include "BackgroundJobManager.h"
 #include "VaultModel.h"
 #include "VaultViewport.h"
 #include <algorithm>
@@ -459,6 +460,7 @@ namespace AssetVault
 		std::vector<float3> positions;
 		for (size_t i = 0; i < asset.model.parts.size(); ++i)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto& part = asset.model.parts[i];
 			const auto& points = posed.empty() ? part.mesh.vertices : posed.at(i);
 			if (points.empty()) continue;
@@ -469,6 +471,7 @@ namespace AssetVault
 			auto& indices = part.mesh.indices;
 			for (size_t j = 0; j + 2 < indices.size(); j += 3)
 			{
+				if (j % (3 * 256) == 0) BackgroundJobManager::ThrowIfCancelled();
 				auto a = indices[j], b = indices[j + 1], c = indices[j + 2];
 				if (std::max({a, b, c}) >= points.size()) continue;
 				Triangle tri{&points[a], &points[b], &points[c], positions[a], positions[b], positions[c], &material};
@@ -482,7 +485,11 @@ namespace AssetVault
 			float z = tri.p.z + tri.q.z + tri.r.z;
 			return viewport ? -z : z;
 		});
-		for (auto& tri : transparent) DrawTriangle(target, depth, camera, tri);
+		for (size_t i = 0; i < transparent.size(); ++i)
+		{
+			if (i % 256 == 0) BackgroundJobManager::ThrowIfCancelled();
+			DrawTriangle(target, depth, camera, transparent[i]);
+		}
 		if (!world.empty()) DrawBones(target, camera, asset.model.rig, world);
 		return target;
 	}

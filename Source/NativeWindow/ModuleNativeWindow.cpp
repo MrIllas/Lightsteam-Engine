@@ -22,6 +22,7 @@ bool ModuleNativeWindow::Init()
 
 	nativeWindowProps = NativeWindowProperties::Instance();
 
+	if (app->Offscreen()) return SDL_Init(SDL_INIT_EVENTS);
 	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		LOG(LOG_TYPE::ERRO, "SDL_VIDEO could not initialize! SDL_Error: %s\n", SDL_GetError());
@@ -65,7 +66,7 @@ bool ModuleNativeWindow::Init()
 
 UpdateStatus ModuleNativeWindow::PreUpdate()
 {
-	if (!app->game) placement.Capture(nativeWindowProps->window);
+	if (app->editor) placement.Capture(nativeWindowProps->window);
 	return UPDATE_CONTINUE;
 }
 

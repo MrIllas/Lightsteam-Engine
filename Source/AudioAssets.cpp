@@ -1,4 +1,5 @@
 #include "AudioEditor.h"
+#include "BackgroundJobManager.h"
 #include "Tools/MiniaudioUtilities.h"
 #include "ModuleAudio.h"
 #include "ModuleResources.h"
@@ -8,7 +9,6 @@
 #include "PlayerAPI.h"
 #include "GameTime.h"
 #include <algorithm>
-#include <future>
 #include <filesystem>
 
 using namespace AudioEditor;
@@ -22,7 +22,7 @@ namespace
 	{
 		std::string id;
 		std::filesystem::file_time_type stamp;
-		std::future<Audio::ClipInfo> job;
+		BackgroundJob<Audio::ClipInfo> job;
 		Audio::ClipInfo info;
 		bool loop = false;
 		float volume = .7f, time = 0;
@@ -190,14 +190,22 @@ void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool
 	static Waveform inspectorWave, vaultWave;
 	auto& wave = vault ? vaultWave : inspectorWave;
 	auto stamp = std::filesystem::last_write_time(path);
-	if (wave.job.valid())
+	if (wave.job.Valid())
 	{
-		if (wave.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+		if (!wave.job.Ready())
 		{
+			if (wave.id != asset.GetUUID() || wave.stamp != stamp) wave.job.Cancel();
 			ImGui::TextDisabled("Reading waveform...");
 			return;
 		}
-		wave.info = wave.job.get();
+		try
+		{
+			wave.info = wave.job.Get();
+		}
+		catch (const BackgroundJobCancelled&)
+		{
+			wave.id.clear();
+		}
 	}
 	if (wave.id != asset.GetUUID() || wave.stamp != stamp)
 	{
@@ -205,7 +213,13 @@ void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool
 		wave.id = asset.GetUUID();
 		wave.stamp = stamp;
 		wave.time = 0;
-		wave.job = std::async(std::launch::async, Audio::Inspect, asset.GetAssetsFile(), size_t(2048));
+		const auto label = vault ? "Reading Vault waveform" : "Reading Inspector waveform";
+		wave.job = BackgroundJobManager::Instance().Start(label, [file = asset.GetAssetsFile()](std::stop_token)
+		{
+			auto info = Audio::Inspect(file, 2048);
+			if (info.seconds <= 0) BackgroundJobManager::ReportFailure();
+			return info;
+		});
 		return;
 	}
 	const auto& info = wave.info;

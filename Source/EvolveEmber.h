@@ -1,4 +1,5 @@
 #pragma once
+#include "BackgroundJobManager.h"
 #include "EmberPractice.h"
 #include "EmberPracticeFiles.h"
 #include "EmberTrialRunner.h"
@@ -6,8 +7,7 @@
 #include <chrono>
 #include <deque>
 #include <functional>
-#include <future>
-#include <thread>
+#include <stop_token>
 
 // Evolve Ember: practises requests with the current harness, lets a model suggest changes one at a time
 // and keeps what measurably helps. It never changes the model and applies nothing by itself.
@@ -100,8 +100,7 @@ namespace Ember
 		struct Work
 		{
 			Item item;
-			std::future<TrialResult> result;
-			std::stop_source stop;
+			BackgroundJob<TrialResult> result;
 		};
 		struct Judging
 		{
@@ -162,7 +161,7 @@ namespace Ember
 		bool limited = false; // The current phase cannot finish within the limits.
 		bool shortened = false; // Something was left out because of the limits.
 		std::vector<std::pair<std::string, Job>> planChecks;
-		std::future<PracticeRunner> preparation;
+		BackgroundJob<PracticeRunner> preparation;
 		PracticeRunner runner;
 		std::deque<Item> waiting, unjudged;
 		std::vector<Work> working;
@@ -170,7 +169,7 @@ namespace Ember
 		std::string session; // Start time, which names the folder of this practice.
 		std::vector<std::string> requestFolders;
 		std::deque<PracticeFiles::Work> unsaved; // Finished runs that the project does not have yet.
-		std::future<PracticeFiles::Staged> saving; // The first unsaved run.
+		BackgroundJob<PracticeFiles::Staged> saving; // The first unsaved run.
 		std::string savedFolder, savedNotes;
 		Permissions allowed = 0;
 		Job finalJob;

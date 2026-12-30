@@ -1,4 +1,5 @@
 #include "EmberPracticeFiles.h"
+#include "BackgroundJobManager.h"
 #include "EmberVault.h"
 #include "GameConfig.h"
 #include "LSUUID.h"
@@ -249,8 +250,10 @@ namespace Ember::PracticeFiles
 			const Names& names, const Scripts& scripts, const fs::path& target)
 		{
 			size_t script = 0;
-			for (const auto& file : files)
+			for (size_t i = 0; i < files.size(); ++i)
 			{
+				BackgroundJobManager::ReportProgress(i, files.size());
+				const auto& file = files[i];
 				const auto path = name + "/" + Name(file);
 				if (IsScript(file))
 				{
@@ -278,6 +281,7 @@ namespace Ember::PracticeFiles
 				}
 				WriteSidecar(source / file, target / file, path, names);
 			}
+			BackgroundJobManager::ReportProgress(files.size(), files.size());
 		}
 	}
 

@@ -88,7 +88,7 @@ void VisualPick::Render(Camera& camera, float2 size, const RenderScene& scene, c
 			object.settings[3] = -float(objects.size());
 			Graphics::DrawOptions options;
 			options.state.cull = material ? material->State().cull : pass.state.cull;
-			options.mirrored = item.pose.Determinant3() < 0;
+			options.mirrored = item.Mirrored(camera);
 			options.writeAlpha = true;
 			Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
 		}

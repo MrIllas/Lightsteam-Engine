@@ -1,5 +1,6 @@
 #pragma once
 #include "Module.h"
+#include "Nlohmann/json.hpp"
 
 // #include "GameObject.h"
 #include <vector>
@@ -91,7 +92,9 @@ public:
 	bool LoadScene(const std::string& path);
 	bool RequestBuildScene(size_t index);
 	bool RequestBuildScene(const std::string& name);
+	nlohmann::ordered_json PlaySnapshot() const;
 	void Play(std::vector<std::string> scenes, const std::string& assembly);
+	void Play(const nlohmann::ordered_json& data, std::vector<std::string> scenes, const std::string& assembly);
 	void Stop();
 	void Step(double delta, bool tick = false);
 	GameObject* Authored() const { return authored ? authored : sProps->root; }

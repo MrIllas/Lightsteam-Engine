@@ -23,16 +23,6 @@ CameraAsset::CameraAsset(std::string id, RESOURCE_TYPE kind, const Json& snapsho
 	settings = Validate(kind, snapshot);
 }
 
-void CameraAsset::SwapOutput(CameraAsset& other)
-{
-	std::swap(image, other.image);
-	std::swap(pending, other.pending);
-	std::swap(lastUpdate, other.lastUpdate);
-	std::swap(lastGenerator, other.lastGenerator);
-	std::swap(problem, other.problem);
-	++revision;
-}
-
 CameraAsset::~CameraAsset()
 {
 	CleanInstance();
@@ -417,6 +407,18 @@ void CameraAsset::Generate(uint64_t frame)
 		return;
 	}
 	lastGenerator = shader->Handle();
+	Publish(frame);
+}
+
+void CameraAsset::RestoreImage(std::span<const uint8_t> pixels, uint64_t frame)
+{
+	Graphics::RestoreTarget(NextImage(), pixels);
+	const auto& generator = Settings().at("generator");
+	if (generator != "")
+	{
+		auto* shader = ShaderManager::Find(generator.get<std::string>());
+		if (shader && shader->IsGenerator()) lastGenerator = shader->Handle();
+	}
 	Publish(frame);
 }
 

@@ -61,7 +61,7 @@ Returns a rotation by degrees around the normalized axis. A zero axis returns th
 
 `static Quaternion Euler(Vector3 degrees)`
 
-Builds an XYZ rotation in degrees using the same order as [Transform.EulerAngles](Transform.md#eulerangles).
+Applies Z, then X, then Y in degrees. This matches [Transform.EulerAngles](Transform.md#eulerangles). From identity, positive X tilts the camera down and positive Y turns it right. For example, `Euler(45, 0, 0)` aims an unparented camera at the origin from (0, 5, −5).
 
 ## Inverse
 
@@ -123,7 +123,7 @@ Returns the shortest rotation that turns one direction into another. Opposite di
 
 `Vector3 ToEulerAngles()`
 
-Returns XYZ angles in degrees, in the same order as `Euler`. Y is from -90 to 90. At either end Z is zero, because X and Z then turn around the same axis. Several sets of angles describe the same rotation, so the result can differ from the angles you started with. For the world angles of an object, use `transform.Rotation.ToEulerAngles()`.
+Returns degrees for `Euler`. Pitch X ranges from −90 to 90. At either end Z is zero and Y includes the roll. Different angles can describe the same rotation. For world angles use `transform.Rotation.ToEulerAngles()`.
 
 ## ToAngleAxis
 

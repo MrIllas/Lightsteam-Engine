@@ -8,6 +8,7 @@ namespace PlayerAPI
 {
 	void Configure(const GameConfig& game);
 	void ApplySettings(const GameConfig& game);
+	GameConfig PlaySettings(GameConfig game);
 	void BeginPlay(const GameConfig& game);
 	void EndPlay();
 	void StartPlayer(const GameConfig& game);

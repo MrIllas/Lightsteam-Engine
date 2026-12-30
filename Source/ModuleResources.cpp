@@ -167,7 +167,7 @@ ModuleResources::~ModuleResources()
 bool ModuleResources::Init()
 {
 	resProps = ResourceProperties::Instance();
-	if (app->game)
+	if (app->game || app->Offscreen())
 	{
 		auto database = nlohmann::json::parse(GameFiles::Load("ResourceDatabase.json"));
 		if (!database.is_object()) throw std::runtime_error("Invalid resource database.");
@@ -256,7 +256,7 @@ bool ModuleResources::CleanUp()
 
 UpdateStatus ModuleResources::PreUpdate()
 {
-	if (app->game) return UPDATE_CONTINUE;
+	if (app->game || app->Offscreen()) return UPDATE_CONTINUE;
 	// Checks if all the files on the current folder have a meta and creates/loads Resources.
 	if (resProps->requestFolderFileCheck)
 	{

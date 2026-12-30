@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "EmberTrialRunner.h"
+#include "BackgroundJobManager.h"
 #include "EmberPracticeFiles.h"
 #include "EmberVault.h"
 #include "GameConfig.h"
@@ -101,7 +102,15 @@ namespace Ember
 
 		void CopyFolder(const fs::path& source, const fs::path& target)
 		{
-			if (fs::is_directory(source)) fs::copy(source, target, fs::copy_options::recursive);
+			if (!fs::is_directory(source)) return;
+			fs::create_directory(target);
+			for (const auto& entry : fs::recursive_directory_iterator(source, fs::directory_options::follow_directory_symlink))
+			{
+				BackgroundJobManager::ThrowIfCancelled();
+				const auto destination = target / entry.path().lexically_relative(source);
+				if (entry.is_directory()) fs::create_directory(destination);
+				else fs::copy_file(entry.path(), destination);
+			}
 		}
 	}
 
@@ -128,6 +137,7 @@ namespace Ember
 		try
 		{
 			Projects::Duplicate(setup.project, directory / "original", projectName, Projects::CopyMode::Practice);
+			BackgroundJobManager::ThrowIfCancelled();
 		}
 		catch (...)
 		{
@@ -190,6 +200,7 @@ namespace Ember
 			Projects::Create(target, projectName);
 			for (const auto& [name, text] : task.files.items())
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				const auto path = Native(name);
 				if (!name.starts_with("Assets/") || name.contains("..")) throw std::runtime_error("Invalid practice file " + name + ".");
 				fs::create_directories((target / path).parent_path());
@@ -220,6 +231,7 @@ namespace Ember
 			GameFiles::Write(target / "Ember's Vault/session.json",
 				Json{{"format", 1}, {"files", Json::object()}, {"conversation", conversation}}.dump());
 		}
+		BackgroundJobManager::ThrowIfCancelled();
 		Projects::PrepareEditor(target);
 	}
 
@@ -245,13 +257,16 @@ namespace Ember
 		TrialResult result;
 		try
 		{
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			fs::create_directory(folder);
 			StagePreferences(folder / TrialFiles::preferences);
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			StageProject(request.task, folder / TrialFiles::project);
 			request.trustInstructions = setup.trustInstructions && request.task.source != TrialSource::Bundled;
 			request.workerSession = setup.workerSession;
 			GameFiles::Write(folder / TrialFiles::request, SaveTrialRequest(request).dump(-1, ' ', false, Json::error_handler_t::replace));
 
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			const Process editor(folder);
 			const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(request.minutes) + startupAllowance;
 			while (!editor.Wait(50ms))
@@ -267,6 +282,10 @@ namespace Ember
 			else if (stop.stop_requested()) result.status = TrialResult::Stopped;
 			else result.error = "The practice editor closed unexpectedly (" + std::to_string(editor.ExitCode()) + ").";
 			KeepFiles(request.task, folder / TrialFiles::project, result);
+		}
+		catch (const BackgroundJobCancelled&)
+		{
+			result.status = TrialResult::Stopped;
 		}
 		catch (const std::exception& e)
 		{

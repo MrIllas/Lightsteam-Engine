@@ -223,7 +223,7 @@ public sealed partial class GameObject
 	}
 }
 
-[Usage("Right +X, up +Y, forward +Z. Position in metres. Euler XYZ in degrees.")]
+[Usage("Right +X, up +Y, forward +Z. Position in metres. Every node uses local EulerAngles in degrees, applied Z then X then Y as in Quaternion.Euler.")]
 public sealed partial class Transform : Component
 {
 	unsafe T Read<T>(int property, string op) where T : unmanaged
@@ -273,6 +273,7 @@ public sealed partial class Transform : Component
 	public void Translate(Vector3 delta) => Position += delta;
 	public void Rotate(Vector3 degrees) => EulerAngles += degrees;
 }
+[Usage("Cameras look along local +Z, with +X to the right. Use transform.LookAt for a world target.")]
 public sealed partial class Camera : Component
 {
 	public static Camera Main => Call("mainCamera") is JsonArray pair ? new Camera { owner = new GameObject((string)pair[0]), token = (string)pair[1] } : null;

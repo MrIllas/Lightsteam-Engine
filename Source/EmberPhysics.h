@@ -13,8 +13,4 @@ namespace EmberPhysics
 	// Applies every setting in the arguments, or changes nothing. Returns all settings.
 	Json Edit(GameObject* object, const Json& args);
 	void Remove(GameObject* object, const Json& args);
-
-	// The background worker has no project resources, so the editor sends the meshes that mesh colliders use.
-	Json DescribeMeshes(GameObject* root);
-	void LoadMeshes(const Json& meshes);
 }

@@ -84,11 +84,12 @@ public static class Compiler
 			result["initial"] = null;
 		return result;
 	}
-	static JsonObject Reflect(Assembly assembly, Dictionary<string, JsonNode> assets)
+	static JsonObject Reflect(Assembly assembly, Dictionary<string, JsonNode> assets, CancellationToken stop)
 	{
 		var classes = new JsonObject();
 		foreach (var t in assembly.GetTypes().Where(t => !t.IsAbstract && !t.ContainsGenericParameters && t.IsSubclassOf(typeof(Behaviour))))
 		{
+			stop.ThrowIfCancellationRequested();
 			if (!assets.TryGetValue(t.FullName, out var file) || t.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null) == null)
 				continue;
 			var instance = Activator.CreateInstance(t, true);
@@ -159,9 +160,20 @@ public static class Compiler
 
 	static string MetadataName(INamedTypeSymbol t) => t.ContainingType == null ?
 		t.ToDisplayString() : MetadataName(t.ContainingType) + "+" + t.MetadataName;
+	static readonly Dictionary<string, CancellationTokenSource> jobs = new();
 	public static JsonNode Run(JsonObject r)
 	{
 		var action = Text(r, "tool");
+		if (action is "prepareCompile" or "cancelCompile")
+		{
+			var id = Text(r, "id");
+			lock (jobs)
+			{
+				if (action == "prepareCompile") jobs.Add(id, new CancellationTokenSource());
+				else if (jobs.TryGetValue(id, out var job)) job.Cancel();
+			}
+			return new JsonObject();
+		}
 		if (action == "api")
 			return Describe();
 		if (action == "template")
@@ -178,13 +190,37 @@ public static class Compiler
 			return ScriptScope.Enclose(files, Text(r, "scope"), language);
 		if (action is not ("compile" or "analyze"))
 			return Query(r, files).GetAwaiter().GetResult();
-		var trees = files.Select(f => CSharpSyntaxTree.ParseText(Text(f, "text"), language, Text(f, "path"), Encoding.UTF8)).ToArray();
+		var output = Text(r, "output");
+		CancellationTokenSource source;
+		lock (jobs) jobs.TryGetValue(output, out source);
+		try
+		{
+			return Compile(r, files, action, source?.Token ?? default);
+		}
+		catch (OperationCanceledException) when (source?.IsCancellationRequested == true)
+		{
+			return new JsonObject { ["cancelled"] = true };
+		}
+		finally
+		{
+			if (source != null)
+			{
+				lock (jobs) jobs.Remove(output);
+				source.Dispose();
+			}
+		}
+	}
+
+	static JsonNode Compile(JsonObject r, JsonArray files, string action, CancellationToken stop)
+	{
+		stop.ThrowIfCancellationRequested();
+		var trees = files.Select(f => CSharpSyntaxTree.ParseText(Text(f, "text"), language, Text(f, "path"), Encoding.UTF8, stop)).ToArray();
 		var compilation = CSharpCompilation.Create("GameScripts", trees, references.Value, options);
 		using var dll = new MemoryStream();
 		using var pdb = new MemoryStream();
-		var emit = action == "compile" ? compilation.Emit(dll, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)) : null;
+		var emit = action == "compile" ? compilation.Emit(dll, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb), cancellationToken: stop) : null;
 		var errors = new JsonArray();
-		foreach (var d in emit?.Diagnostics ?? compilation.GetDiagnostics())
+		foreach (var d in emit?.Diagnostics ?? compilation.GetDiagnostics(stop))
 		{
 			if (d.Severity >= DiagnosticSeverity.Warning)
 				errors.Add(Diagnostic(d));
@@ -196,9 +232,9 @@ public static class Compiler
 		for (int i = 0; i < trees.Length; i++)
 		{
 			var model = compilation.GetSemanticModel(trees[i]);
-			foreach (var decl in trees[i].GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>())
+			foreach (var decl in trees[i].GetRoot(stop).DescendantNodes().OfType<ClassDeclarationSyntax>())
 			{
-				if (model.GetDeclaredSymbol(decl) is INamedTypeSymbol type)
+				if (model.GetDeclaredSymbol(decl, stop) is INamedTypeSymbol type)
 					assets.TryAdd(MetadataName(type), files[i]);
 			}
 		}
@@ -206,9 +242,10 @@ public static class Compiler
 		try
 		{
 			dll.Position = 0;
-			result["classes"] = Reflect(context.LoadFromStream(dll), assets);
+			result["classes"] = Reflect(context.LoadFromStream(dll), assets, stop);
 		}
 		finally { context.Unload(); }
+		stop.ThrowIfCancellationRequested();
 		var folder = Text(r, "output");
 		Directory.CreateDirectory(folder);
 		var bindings = result["classes"].AsObject().ToDictionary(item => item.Key, item => (string)item.Value["assetId"]);

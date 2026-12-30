@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "BackgroundJobManager.h"
 #include "RenderTrace.h"
 
 #include "Loggs.h"
@@ -57,7 +58,11 @@ Application::Application(EditorFactory makeEditor, const GameConfig* game, Modul
 	camera = new ModuleCamera3D(this, true);
 	audio = new ModuleAudio(this);
 	scene = new ModuleScene(this, true);
-	if (makeEditor) editor = makeEditor(this);
+	if (makeEditor)
+	{
+		BackgroundJobManager::Instance().BeginSession();
+		editor = makeEditor(this);
+	}
 	Module* extra = editor && editorModule ? editorModule(this) : nullptr;
 	renderer3D = new ModuleRenderer3D(this, true);
 
@@ -94,8 +99,9 @@ Application::~Application()
 	}
 }
 
-bool Application::Init()
+bool Application::Init(bool offscreen)
 {
+	this->offscreen = offscreen;
 	bool ret = true;
 
 	gTime = Time::Instance();
@@ -110,7 +116,7 @@ bool Application::Init()
 	}
 
 	// Every module can add a fixed Library root. The filesystem is ready after Init.
-	if (!game)
+	if (!game && !offscreen)
 	{
 		try
 		{
@@ -139,8 +145,8 @@ bool Application::Init()
 	}
 
 	// Load Editor Configuration
-	if (!game) LoadEditorConfiguration();
-	else
+	if (!game && !offscreen) LoadEditorConfiguration();
+	if (game)
 	{
 		gTime->capEnabled = false;
 		GameTime::Play();
@@ -153,12 +159,6 @@ bool Application::Init()
 void Application::AddModule(Module* mod)
 {
 	listModules.Add(mod);
-}
-
-// ---------------------------------------------
-void Application::PrepareUpdate()
-{
-	GameTime::SampleFrame(gTime->frameTime);
 }
 
 // ---------------------------------------------
@@ -187,14 +187,32 @@ void Application::FinishUpdate()
 	gTime->deltaTime = gTime->frameTime;
 }
 
-// Call PreUpdate, Update and PostUpdate on all modules
 UpdateStatus Application::Update()
 {
 	RenderTrace::Scope timing{"update"};
-	UpdateStatus ret = UPDATE_CONTINUE;
-	if (isStopping) ret = UPDATE_STOP;
 	frameStart = SDL_GetTicksNS();
-	PrepareUpdate();
+	GameTime::SampleFrame(gTime->frameTime);
+	const auto status = RunFrame();
+	if (status == UPDATE_CONTINUE) FinishUpdate();
+	return status;
+}
+
+UpdateStatus Application::Step(bool tick)
+{
+	gTime->frameTime = float(WorldTime::fixedDeltaTime);
+	gTime->deltaTime = gTime->frameTime;
+	const bool paused = GameTime::IsPaused();
+	if (paused) GameTime::Unpause();
+	if (tick) GameTime::Tick();
+	else GameTime::SampleFrame(WorldTime::fixedDeltaTime);
+	const auto status = RunFrame();
+	if (paused) GameTime::Pause();
+	return status;
+}
+
+UpdateStatus Application::RunFrame()
+{
+	UpdateStatus ret = isStopping ? UPDATE_STOP : UPDATE_CONTINUE;
 
 	for (int i = 0, count = listModules.Count(); i < count && ret == UPDATE_CONTINUE; i++)
 	{
@@ -211,7 +229,6 @@ UpdateStatus Application::Update()
 		ret = listModules[i]->PostUpdate();
 	}
 
-	if (ret == UPDATE_CONTINUE) FinishUpdate();
 	return ret;
 }
 
@@ -219,7 +236,9 @@ bool Application::CleanUp()
 {
 	if (cleaned) return true;
 	cleaned = true;
-	persist = running && !game;
+	// Stop all cancellable work together, before releasing resources borrowed by workers.
+	if (editor) BackgroundJobManager::Instance().Shutdown();
+	persist = running && !game && !offscreen;
 	bool ok = true;
 	for (int i = initialized - 1; i >= 0; --i)
 	{
@@ -366,5 +385,5 @@ void Application::StopEngine()
 	LOG(LOG_TYPE::NONE, "                                 ####       ####        ");
 	LOG(LOG_TYPE::NONE, "                                 #####      #####       ");
 
-	if (!game) SaveEditorConfiguration();
+	if (!game && !offscreen) SaveEditorConfiguration();
 }

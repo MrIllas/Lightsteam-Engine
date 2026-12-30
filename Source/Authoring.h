@@ -2,7 +2,7 @@
 #include "ScriptRuntime.h"
 #include "GameBuilder.h"
 #include <map>
-#include <future>
+#include "BackgroundJobManager.h"
 #include <thread>
 #include <functional>
 #include <optional>
@@ -95,7 +95,7 @@ namespace Authoring
 		const auto& Types() const { return classes; }
 		std::string Assembly() const { return dll; }
 		uint64_t Version() const { return revision; }
-		bool Busy() const { return job.valid(); }
+		bool Busy() const { return job.Valid(); }
 		// Project code never runs in a contained process. A sandboxed worker compiles
 		// the scripts and Publish installs only the type descriptions it returns.
 		void Contain();
@@ -127,7 +127,7 @@ namespace Authoring
 		uint64_t revision = 1, published = 0, requested = 0;
 		std::string dll;
 		Json classes = Json::object(), diagnostics = Json::array();
-		std::future<Json> job;
+		BackgroundJob<Json> job;
 		bool analyze = false, pending = false, initialized = false, contained = false;
 		std::string output, state = "Idle";
 		const std::thread::id thread = std::this_thread::get_id();

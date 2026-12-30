@@ -44,6 +44,11 @@ void Renderer::Resize(float2 size)
 	this->size = size;
 }
 
+bool RenderItem::Mirrored(const Camera& camera) const
+{
+	return (pose.Determinant3() < 0) != camera.frustum.positiveZ;
+}
+
 Graphics::Handle RenderItem::Geometry() const
 {
 	return lod ? lod->Geometry() : component->Geometry(visualPose);

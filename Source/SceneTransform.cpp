@@ -2,6 +2,7 @@
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "ComponentAnimator.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
@@ -106,7 +107,7 @@ void SceneTransform::Apply(const SceneSettings& settings, const std::vector<Game
 			auto result = turn * pose.rotation;
 			if (settings.center) world = origin + turn.Transform(offset);
 			else if (settings.space == SceneSpace::Local) result = pose.rotation * localTurn;
-			transform->rotation = (pose.parentRotation.Inverted() * result).Normalized().ToEulerXYZ() * math::RadToDeg(1.f);
+			transform->rotation = MathGeoLibUtilities::ToEulerDegrees((pose.parentRotation.Inverted() * result).Normalized());
 		}
 		else if (settings.operation == ImGuizmo::SCALE)
 		{

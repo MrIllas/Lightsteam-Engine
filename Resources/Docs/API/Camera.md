@@ -443,7 +443,7 @@ Width of the visible camera rectangle divided by its height, excluding aspect ba
 
 `Vector3 Forward { get; }`
 
-World direction the camera looks along. At identity this is negative Z, opposite the object's [Transform.Forward](Transform.md#forward).
+World direction the camera looks along. Cameras face local +Z, matching [Transform.Forward](Transform.md#forward). At zero rotation, +X appears to the right and +Y appears above center. Use `camera.transform.LookAt(target)` to aim at a world position.
 
 ## ViewMatrix
 

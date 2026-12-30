@@ -7,6 +7,7 @@
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "UIEditor.h"
 #include "ImGuizmo/ImGuizmo.h"
 #include <algorithm>
@@ -135,7 +136,7 @@ void SceneToolbar::Grid(SceneSettings& settings, SceneProperties& scene)
 	if (ImGui::Button("Align to selected") && transform)
 	{
 		grid.position = transform->GetWorldMatrix().Transposed().TranslatePart();
-		grid.angles = transform->GetWorldRotation().ToEulerXYZ() * math::RadToDeg(1.f);
+		grid.angles = MathGeoLibUtilities::ToEulerDegrees(transform->GetWorldRotation());
 	}
 	ImGui::EndDisabled();
 	if (ImGui::Button("Reset to world"))

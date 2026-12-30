@@ -276,7 +276,7 @@ void ForwardPass::DrawSurface(const RenderItem& item, const MaterialDraw& prepar
 		}
 		if (camera.drawMode != DrawMode::Unlit) options.lightmap = ApplyIndirect(scene, item, object, &geometry);
 	}
-	options.mirrored = item.pose.Determinant3() < 0;
+	options.mirrored = item.Mirrored(camera);
 	Graphics::Draw(geometry, prepared.program, options, prepared.binding, &object);
 }
 
@@ -568,7 +568,7 @@ size_t ForwardPass::DrawInstances(size_t first, Material& material)
 	if (scene.items[visible[first + 1]].component->GetSharedMaterial().get() != &material) return 0;
 	auto* shader = material.GetShader();
 	if (!shader || !shader->HasPass(ShaderPass::Instanced)) return 0;
-	const bool mirrored = item.pose.Determinant3() < 0;
+	const bool mirrored = item.Mirrored(camera);
 	const auto geometry = item.Geometry();
 	Graphics::LightmapBinding lightmap;
 	instances.clear();
@@ -577,7 +577,7 @@ size_t ForwardPass::DrawInstances(size_t first, Material& material)
 		if (!probes.empty() && probes[i] != probes[first]) break;
 		const auto& next = scene.items[visible[i]];
 		if (next.component->skinIndex >= 0 || next.visualPose || next.component->GetSharedMaterial().get() != &material ||
-			next.Geometry() != geometry || (next.pose.Determinant3() < 0) != mirrored) break;
+			next.Geometry() != geometry || next.Mirrored(camera) != mirrored) break;
 		Graphics::InstanceData data;
 		if (!InstanceProperties(next, material, data)) break;
 		data.object = Renderer::DescribeObject(next);
@@ -631,7 +631,7 @@ Graphics::Handle ForwardPass::OcclusionDepth(bool captureSurface)
 			options.writeAlpha = surface;
 			options.maskColor = captureSurface && !surface;
 			options.state.cull = material->State().cull;
-			options.mirrored = item.pose.Determinant3() < 0;
+			options.mirrored = item.Mirrored(camera);
 			auto object = Renderer::DescribeObject(item);
 			Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
 		}

@@ -61,7 +61,7 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 			pass = selection.Prepare();
 			options.state.cull = Graphics::CullMode::Off;
 		}
-		options.mirrored = item.pose.Determinant3() < 0;
+		options.mirrored = item.Mirrored(camera);
 		Graphics::Draw(item.Geometry(), pass.program, options, pass.binding, &object);
 	}
 	if (hasMask) mask.End();

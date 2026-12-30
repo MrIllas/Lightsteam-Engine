@@ -4,10 +4,12 @@
 #include "ModuleCamera3D.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 
 ComponentCamera::ComponentCamera(GameObject* owner, std::string uuid) : Component(owner, uuid)
 {
 	this->type = CAMERA;
+	camera.frustum.positiveZ = true;
 	static uint64_t nextToken = 0;
 	token = ++nextToken;
 
@@ -87,18 +89,7 @@ void ComponentCamera::SyncTransform()
 {
 	if (auto t = owner->GetComponent<ComponentTransform>(TRANSFORM))
 	{
-		auto world = t->GetWorldMatrix().Transposed();
-		auto m = camera.frustum.WorldMatrix();
-		auto q = t->GetRotationAsQuat();
-		for (auto p = owner->parent; p; p = p->parent)
-		{
-			auto parent = p->GetComponent<ComponentTransform>(TRANSFORM);
-			if (!parent) break;
-			q = parent->GetRotationAsQuat() * q;
-		}
-		m.SetRotatePart(q);
-		camera.frustum.SetWorldMatrix(m);
-		camera.position = camera.reference = camera.frustum.pos = world.TranslatePart();
+		camera.SyncTransform(*t);
 	}
 }
 
@@ -108,13 +99,13 @@ void ComponentCamera::ApplyIsometricPreset()
 	if (!transform) return;
 	ApplySettings({{"projection", 1}, {"pixelZoom", 1.f},
 		{"smoothPan", true}, {"snapDuringTurns", false}});
-	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(-35.26439f));
+	auto rotation = Quat::RotateY(math::DegToRad(45.f)) * Quat::RotateX(math::DegToRad(35.26439f));
 	if (owner->parent)
 	{
 		auto* parent = owner->parent->GetComponent<ComponentTransform>(TRANSFORM);
 		if (parent) rotation = parent->GetWorldRotation().Conjugated() * rotation;
 	}
-	transform->rotation = rotation.ToEulerXYZ() * RADTODEG;
+	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(rotation);
 	SyncTransform();
 }
 

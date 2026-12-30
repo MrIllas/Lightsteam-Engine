@@ -1,6 +1,7 @@
 #include "ProjectCatalog.h"
 #include "RenderingPackage.h"
 
+#include "BackgroundJobManager.h"
 #include "GameConfig.h"
 #include "Globals.h"
 #include "LSUUID.h"
@@ -208,6 +209,7 @@ namespace
 
 	void CopyContents(const fs::path& source, const fs::path& destination, bool projectRoot = false)
 	{
+		BackgroundJobManager::ThrowIfCancelled();
 		if (GetFileAttributesW(source.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)
 		{
 			throw std::runtime_error("Cannot duplicate a linked or inaccessible path: " + Projects::Utf8(source));

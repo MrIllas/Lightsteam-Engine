@@ -1,4 +1,5 @@
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include <cstring>
 
 #include "MathGeoLib/include/MathGeoLib.h"
@@ -70,7 +71,7 @@ float4x4 ComponentTransform::GetWorldMatrix()
 
 float4x4 ComponentTransform::GetLocalMatrix()
 {
-	math::Quat q = Quat::FromEulerXYZ(math::DegToRad(rotation.x), math::DegToRad(rotation.y), math::DegToRad(rotation.z));
+	const auto q = GetRotationAsQuat();
 	float4x4 toReturn = float4x4::FromTRS(position, q.ToFloat4x4(), localScale);
 	toReturn.Transpose();
 	return toReturn;
@@ -98,13 +99,13 @@ void ComponentTransform::SetWorldMatrix(float4x4 matrix)
 	axes.Orthonormalize(0, 1, 2);
 
 	position = local.TranslatePart();
-	rotation = Quat(axes).ToEulerXYZ() * RADTODEG;
+	rotation = MathGeoLibUtilities::ToEulerDegrees(Quat(axes));
 	localScale = scale;
 }
 
 Quat ComponentTransform::GetRotationAsQuat()
 {
-	return Quat::FromEulerXYZ(math::DegToRad(rotation.x), math::DegToRad(rotation.y), math::DegToRad(rotation.z));
+	return MathGeoLibUtilities::FromEulerDegrees(rotation);
 }
 
 #pragma region Save/Load

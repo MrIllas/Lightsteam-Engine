@@ -7,6 +7,7 @@
 #include <ctime>
 #include <map>
 #include <stdexcept>
+#include <thread>
 #include <winsock2.h>
 #include <windows.h>
 #include <shellapi.h>
@@ -535,7 +536,8 @@ namespace Ember::ChatGPT
 	}
 
 	Login::Login(std::string id, bool signOut)
-		: worker([this, id, signOut](std::stop_token stop)
+		: worker(BackgroundJobManager::Instance().Start(signOut ? "Signing out of ChatGPT" : "Signing in to ChatGPT",
+			[this, id, signOut](std::stop_token stop)
 		{
 			try
 			{
@@ -550,8 +552,8 @@ namespace Ember::ChatGPT
 			{
 				message = "Could not validate the ChatGPT account. Try signing in again.";
 			}
-			done = true;
-		})
+			if (!message.empty() && !stop.stop_requested()) BackgroundJobManager::ReportFailure();
+		}))
 	{
 	}
 }

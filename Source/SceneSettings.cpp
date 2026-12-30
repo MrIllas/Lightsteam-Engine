@@ -1,5 +1,6 @@
 #include "ProjectCatalog.h"
 #include "SceneSettings.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "ModuleCamera3D.h"
 #include "Globals.h"
 #include <algorithm>
@@ -21,7 +22,7 @@ bool SceneLayer::Visible(bool selected) const
 
 Quat SceneGrid::Rotation() const
 {
-	return Quat::FromEulerXYZ(math::DegToRad(angles.x), math::DegToRad(angles.y), math::DegToRad(angles.z));
+	return MathGeoLibUtilities::FromEulerDegrees(angles);
 }
 
 ScenePlane SceneGrid::Plane(const Camera& camera) const

@@ -314,14 +314,15 @@ std::optional<CompiledShader> Shader::DecodeCache(const std::string& bytes, cons
 	}
 }
 
-std::string Shader::ReadInclude(const std::string& path)
+std::string Shader::ReadInclude(const std::string& path, const IncludeAccess& canRead)
 {
 	namespace fs = std::filesystem;
 	const auto file = fs::weakly_canonical(fs::path(std::u8string(path.begin(), path.end())));
 	const auto name = fs::relative(file, fs::current_path()).generic_u8string();
 	const std::string relative(name.begin(), name.end());
 	const auto extension = file.extension();
-	if (!FileSystemProperties::Instance()->CanUserRead(relative) ||
+	const bool readable = canRead ? canRead(relative) : FileSystemProperties::Instance()->CanUserRead(relative);
+	if (!readable ||
 		(_wcsicmp(extension.c_str(), L".hlsl") && _wcsicmp(extension.c_str(), L".hlsli")))
 	{
 		throw std::runtime_error("Use an accessible .hlsl or .hlsli file in the project Library");

@@ -4,6 +4,8 @@
 
 ## Cameras
 
+Cameras look along local +Z. Positive X rotation tilts the camera down and positive Y turns it right. A camera at (0, 5, −5) with rotation (45, 0, 0) looks at the origin. See [Camera.Forward](../API/Camera.md#forward).
+
 If no camera or overlay is rendering, you can fix the view directly in **Game** while
 editing the scene.
 

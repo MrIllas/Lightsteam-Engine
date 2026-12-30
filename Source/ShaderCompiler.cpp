@@ -69,8 +69,8 @@ namespace
 	class Includes : public IDxcIncludeHandler
 	{
 	public:
-		Includes(IDxcUtils* utils, const std::string& path, CompiledShader& shader) :
-			utils(utils), directory(Projects::FromUtf8(path).parent_path()), shader(shader)
+		Includes(IDxcUtils* utils, const std::string& path, CompiledShader& shader, const Shader::IncludeAccess& canRead) :
+			utils(utils), directory(Projects::FromUtf8(path).parent_path()), shader(shader), canRead(canRead)
 		{
 		}
 		HRESULT STDMETHODCALLTYPE LoadSource(LPCWSTR name, IDxcBlob** result) override
@@ -93,7 +93,7 @@ namespace
 					if (it == shader.includes.end())
 					{
 						unresolved = key;
-						it = shader.includes.emplace(key, Shader::ReadInclude(key)).first;
+						it = shader.includes.emplace(key, Shader::ReadInclude(key, canRead)).first;
 						unresolved.clear();
 					}
 					text = &it->second;
@@ -129,6 +129,7 @@ namespace
 		IDxcUtils* utils;
 		std::filesystem::path directory;
 		CompiledShader& shader;
+		const Shader::IncludeAccess& canRead;
 		unsigned count = 0;
 	};
 
@@ -189,7 +190,7 @@ namespace
 	}
 
 	std::vector<uint32_t> CompileStage(const std::string& code, const std::string& entry, const wchar_t* profile,
-		const std::string& path, CompiledShader& shader)
+		const std::string& path, CompiledShader& shader, const Shader::IncludeAccess& canRead)
 	{
 		ComPtr<IDxcUtils> utils;
 		ComPtr<IDxcCompiler3> compiler;
@@ -201,7 +202,7 @@ namespace
 			L"-fvk-bind-globals", block.c_str(), L"1", L"-auto-binding-space", L"1", L"-Wno-unknown-pragmas",
 			L"-T", profile, L"-E", function.c_str()};
 		const DxcBuffer source{code.data(), code.size(), DXC_CP_UTF8};
-		Includes includes(utils.Get(), path, shader);
+		Includes includes(utils.Get(), path, shader, canRead);
 		ComPtr<IDxcResult> result;
 		Check(compiler->Compile(&source, arguments, UINT32(std::size(arguments)), &includes, IID_PPV_ARGS(&result)), "compilation");
 		HRESULT status = E_FAIL;
@@ -324,7 +325,8 @@ namespace
 	}
 }
 
-static CompiledShader CompileCached(const std::string& source, const std::string& path, std::optional<GraphicsPipeline> target)
+static CompiledShader CompileCached(const std::string& source, const std::string& path, std::optional<GraphicsPipeline> target,
+	const Shader::IncludeAccess& canRead = {})
 {
 	// Only registered built-ins can select a file in the shared editor cache.
 	for (const auto& builtin : ShaderManager::Builtins())
@@ -341,7 +343,7 @@ static CompiledShader CompileCached(const std::string& source, const std::string
 	// Editor-owned programs are shared by all preview views. User shaders must
 	// resolve pipeline conditionals exactly as they will in the selected player.
 	if (!target) target = ProjectGraphicsPipeline();
-	return ShaderCompiler::Compile(source, path, target);
+	return ShaderCompiler::Compile(source, path, target, canRead);
 }
 
 CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const std::string& path)
@@ -349,9 +351,10 @@ CompiledShader ShaderCompiler::CompileEditor(const std::string& source, const st
 	return CompileCached(source, path, {});
 }
 
-CompiledShader ShaderCompiler::CompileForPlayer(const std::string& source, const std::string& path, GraphicsPipeline pipeline)
+CompiledShader ShaderCompiler::CompileForPlayer(const std::string& source, const std::string& path, GraphicsPipeline pipeline,
+	const Shader::IncludeAccess& canRead)
 {
-	return CompileCached(source, path, pipeline);
+	return CompileCached(source, path, pipeline, canRead);
 }
 
 CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const std::string& name, const std::filesystem::path& file,
@@ -379,7 +382,8 @@ CompiledShader ShaderCompiler::CompileBuiltin(const std::string& source, const s
 	return shader;
 }
 
-CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path, std::optional<GraphicsPipeline> target)
+CompiledShader ShaderCompiler::Compile(const std::string& text, const std::string& path, std::optional<GraphicsPipeline> target,
+	const Shader::IncludeAccess& canRead)
 {
 	auto source = ShaderFormat::Parse(text, path);
 	std::string label = path;
@@ -412,7 +416,7 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 	if (generated || !source.generatorEntry.empty()) AppendStages(code, source, label, raySurface);
 	if (!source.generatorEntry.empty())
 	{
-		auto spirv = CompileStage(code, "LS_Generate", L"cs_6_0", path, shader);
+		auto spirv = CompileStage(code, "LS_Generate", L"cs_6_0", path, shader, canRead);
 		try
 		{
 			shader.program = Graphics::ReflectGenerator(std::move(spirv));
@@ -430,7 +434,7 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 	};
 	const std::string vertexEntry = generated ? "LS_Vertex" : source.vertexEntry;
 	const std::string fragmentEntry = generated ? "LS_Fragment" : source.fragmentEntry;
-	const auto vertex = CompileStage(stage(0), vertexEntry, L"vs_6_0", path, shader);
+	const auto vertex = CompileStage(stage(0), vertexEntry, L"vs_6_0", path, shader, canRead);
 	auto compile = [&](int pass, const std::string& entry)
 	{
 		Graphics::ProgramCode program;
@@ -438,8 +442,8 @@ CompiledShader ShaderCompiler::Compile(const std::string& text, const std::strin
 		program.fragmentEntry = entry;
 		// Motion consumes the previous skinned position in a second vertex stream.
 		const bool ownVertex = pass == 5 || pass == 6 || (generated && pass == 2);
-		program.vertex = ownVertex ? CompileStage(stage(pass), program.vertexEntry, L"vs_6_0", path, shader) : vertex;
-		program.fragment = CompileStage(stage(pass), entry, L"ps_6_0", path, shader);
+		program.vertex = ownVertex ? CompileStage(stage(pass), program.vertexEntry, L"vs_6_0", path, shader, canRead) : vertex;
+		program.fragment = CompileStage(stage(pass), entry, L"ps_6_0", path, shader, canRead);
 		try
 		{
 			AssignBindings(program.vertex, program.fragment);

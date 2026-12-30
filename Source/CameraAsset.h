@@ -18,7 +18,6 @@ public:
 	using Json = nlohmann::ordered_json;
 	CameraAsset(std::string id, RESOURCE_TYPE kind);
 	CameraAsset(std::string id, RESOURCE_TYPE kind, const Json& snapshot);
-	void SwapOutput(CameraAsset& other);
 	std::string problem;
 	~CameraAsset() override;
 	static CameraAsset* Find(const std::string& id, RESOURCE_TYPE kind);
@@ -36,6 +35,7 @@ public:
 	Graphics::Handle NextImage();
 	void Generate(uint64_t frame);
 	void Publish(uint64_t frame);
+	void RestoreImage(std::span<const uint8_t> pixels, uint64_t frame);
 	inline static uint64_t revision = 0;
 	Graphics::Handle image = 0;
 	uint64_t lastUpdate = 0;

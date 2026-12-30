@@ -1,6 +1,7 @@
 #pragma once
 #include "Graphics.h"
 #include "ShaderValue.h"
+#include <functional>
 #include <map>
 #include <optional>
 #include <span>
@@ -117,7 +118,8 @@ public:
 	static std::string Encode(const CompiledShader& shader, const std::string& source = {}, const std::string& path = {});
 	static CompiledShader Decode(const std::string& bytes);
 	static std::optional<CompiledShader> DecodeCache(const std::string& bytes, const std::string& source, const std::string& path = {});
-	static std::string ReadInclude(const std::string& path);
+	using IncludeAccess = std::function<bool(const std::string&)>;
+	static std::string ReadInclude(const std::string& path, const IncludeAccess& canRead = {});
 
 private:
 	std::string id;

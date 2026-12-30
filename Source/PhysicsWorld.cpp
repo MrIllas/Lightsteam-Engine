@@ -2,6 +2,7 @@
 #include "ComponentCharacterController.h"
 #include "ComponentJoints.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "GameObject.h"
 
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -711,7 +712,7 @@ void PhysicsWorld::WritePose(PhysicsBody& body, const PhysicsPose& pose)
 	const float4x4 matrix = parent.Transposed();
 	if (std::abs(matrix.Determinant3()) < 1e-8f) return;
 	transform->position = matrix.Inverted().TransformPos(pose.position);
-	transform->rotation = (WorldRotation(object->parent).Inverted() * pose.rotation).ToEulerXYZ() * RADTODEG;
+	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(WorldRotation(object->parent).Inverted() * pose.rotation);
 	body.seen = {transform->position, transform->rotation, parent};
 }
 

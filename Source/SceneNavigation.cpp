@@ -56,7 +56,7 @@ void SceneNavigation::Align(Camera& camera, float3 direction)
 	Frustum goal = camera.frustum;
 	goal.front = -direction.Normalized();
 	auto up = float3::unitY;
-	if (fabsf(goal.front.y) > .999f) up = float3::unitZ * goal.front.y;
+	if (fabsf(goal.front.y) > .999f) up = -float3::unitZ * goal.front.y;
 	goal.up = goal.front.Cross(up.Cross(goal.front)).Normalized();
 	target = Quat(goal.WorldMatrix());
 	elapsed = 0;
@@ -195,7 +195,7 @@ bool SceneNavigation::Update(Camera& camera, ImVec2 origin, ImVec2 size, bool ho
 		if (!locked && ImGui::IsMouseDragging(0))
 		{
 			elapsed = duration;
-			auto q = Quat::RotateY(-io.MouseDelta.x * .01f) * Quat(f.WorldMatrix()) * Quat::RotateX(-io.MouseDelta.y * .01f);
+			auto q = Quat::RotateY(io.MouseDelta.x * .01f) * Quat(f.WorldMatrix()) * Quat::RotateX(-io.MouseDelta.y * .01f);
 			f.front = q.Transform(-float3::unitZ);
 			f.up = q.Transform(float3::unitY);
 			camera.Move(camera.reference - f.front * distance);

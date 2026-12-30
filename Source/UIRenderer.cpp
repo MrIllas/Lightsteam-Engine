@@ -834,9 +834,15 @@ namespace UI
 			{
 				auto toCamera = camera.frustum.pos - pos;
 				basis = float4x4::Translate(pos) * float4x4::RotateY(atan2f(toCamera.x, toCamera.z));
+				if (camera.frustum.positiveZ) basis = basis * float4x4::Scale(-1, 1, 1);
 			}
 			else
 				basis = float4x4::FromTRS(pos, camera.frustum.ViewMatrix().Inverted().RotatePart(), float3::one);
+		}
+		else if (camera.frustum.positiveZ)
+		{
+			// Drawing and pointer tests both use the canvas's local +Z as its visible side.
+			basis = basis * float4x4::Scale(1, 1, -1);
 		}
 		return basis * float4x4::Scale(unit, unit, unit);
 	}

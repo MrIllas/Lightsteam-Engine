@@ -537,7 +537,7 @@ EndGlobal
 				if (!analysis) pending = true;
 				return {true, {{"revision", revision}, {"queued", pending}}};
 			}
-			job.wait();
+			job.Wait();
 			pending = false;
 			Poll();
 		}
@@ -550,31 +550,56 @@ EndGlobal
 		}
 		output = "Project/Scripts/" + LS_UUID::Generate();
 		state = analysis ? "Analyzing" : "Compiling";
-		auto task = [request = Json{{"tool", analysis ? "analyze" : "compile"}, {"files", Documents()}, {"output", output}}]() -> Json
+		auto task = [request = Json{{"tool", analysis ? "analyze" : "compile"}, {"files", Documents()}, {"output", output}}](std::stop_token stop) -> Json
 		{
 			try
 			{
-				return Scripts::Invoke(request);
+				if (!stop.stop_possible()) return Scripts::Invoke(request);
+				if (stop.stop_requested()) return {};
+				const auto& id = request.at("output");
+				Scripts::Invoke({{"tool", "prepareCompile"}, {"id", id}});
+				std::stop_callback cancel(stop, [&]
+				{
+					try
+					{
+						Scripts::Invoke({{"tool", "cancelCompile"}, {"id", id}});
+					}
+					catch (const std::exception& e)
+					{
+						fprintf(stderr, "Cannot cancel compiler: %s\n", e.what());
+					}
+				});
+				auto result = Scripts::Invoke(request);
+				if (!result.value("ok", false)) BackgroundJobManager::ReportFailure();
+				return result;
 			}
 			catch (const std::exception& e)
 			{
+				if (stop.stop_possible()) BackgroundJobManager::ReportFailure();
 				return {{"ok", false}, {"diagnostics", Json::array({{{"severity", "Error"}, {"code", "LS500"}, {"message", e.what()}}})}};
 			}
 		};
 		if (!background)
 		{
-			auto result = task();
+			auto result = task({});
 			auto check = Refresh();
 			if (!check.ok) return check;
 			return Finish(std::move(result));
 		}
-		job = std::async(std::launch::async, std::move(task));
+		job = BackgroundJobManager::Instance().Start(analysis ? "Analyzing scripts" : "Compiling scripts", std::move(task));
 		return {true, {{"revision", requested}}};
 	}
 	void Project::Poll()
 	{
-		if (!Main() || !Busy() || job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-		auto result = job.get();
+		if (!Main() || !Busy() || !job.Ready()) return;
+		if (job.CancellationRequested())
+		{
+			job.Reset();
+			state = "Idle";
+			pending = false;
+			return;
+		}
+		auto result = job.Get();
 		auto checked = Refresh();
 		if (checked.ok) Finish(std::move(result));
 		else

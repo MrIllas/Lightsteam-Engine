@@ -6,6 +6,7 @@
 #include "ResourceModel.h"
 #include "ComponentCharacterController.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "Globals.h"
 #include "Physics.h"
 #include <algorithm>
@@ -378,7 +379,7 @@ void ComponentAnimator::ApplyMotion(GameObject* root, float delta)
 	displacement = float3::zero;
 	// Keep the authored Euler angles until the clip turns.
 	if (turn.Equals(Quat::identity, 1e-5f)) return;
-	transform->rotation = (transform->GetRotationAsQuat() * turn).ToEulerXYZ() * RADTODEG;
+	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(transform->GetRotationAsQuat() * turn);
 	turn = Quat::identity;
 }
 

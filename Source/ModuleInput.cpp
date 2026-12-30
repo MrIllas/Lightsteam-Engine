@@ -1,6 +1,7 @@
 #include "ModuleUI.h"
 #include "Application.h"
 #include "ModuleInput.h"
+#include "ScriptRuntime.h"
 #include "ModuleRenderer3D.h"
 #include "ModuleFileSystem.h"
 
@@ -48,6 +49,15 @@ bool ModuleInput::Init()
 // Called every draw update
 UpdateStatus ModuleInput::PreUpdate()
 {
+	if (app->Offscreen())
+	{
+		if (!Scripts::syntheticInput) return UPDATE_CONTINUE;
+		uint8_t keys[MAX_KEYS]{}, buttons[MAX_MOUSE_BUTTONS + 1]{};
+		Scripts::ReadSyntheticInput(keys, buttons, mouseZ);
+		for (int i = 0; i < MAX_KEYS; ++i) keyboard[i] = KEY_STATE(keys[i]);
+		for (int i = 0; i < MAX_MOUSE_BUTTONS; ++i) mouseButtons[i] = KEY_STATE(buttons[i + 1]);
+		return UPDATE_CONTINUE;
+	}
 	SDL_PumpEvents();
 
 	const bool* keys = SDL_GetKeyboardState(nullptr);

@@ -2,6 +2,7 @@
 #include "GameConfig.h"
 #include "MathGeoLib/include/Math/float4x4.h"
 #include <functional>
+#include <span>
 
 class Application;
 class Camera;
@@ -18,7 +19,7 @@ namespace Scripts
 	using GizmoFields = std::function<void(const std::string&, const Json&)>;
 	void DrawGizmos(Application&, const std::string& assembly, const std::string& selected, const GizmoFields&, const Json& filters);
 	bool HasGameGizmos();
-	const Json& CaptureGameDrawings();
+	void ReadSyntheticInput(std::span<uint8_t> keys, std::span<uint8_t> mouse, float& wheel);
 	void BeginGameFrame();
 	void DrawGameGizmos(Camera&, float x, float y, float width, float height, bool hovered);
 	void ClosePreview();

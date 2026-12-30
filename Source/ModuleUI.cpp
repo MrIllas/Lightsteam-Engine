@@ -5,7 +5,6 @@
 #include "CameraAsset.h"
 #include "Prefabs.h"
 #include "Physics.h"
-#include "Renderer.h"
 #include "RenderPipeline.h"
 #include "SceneFormat.h"
 #include "ComponentCamera.h"
@@ -32,7 +31,7 @@ ModuleUI::ModuleUI(Application* application) : Module(application, true)
 }
 bool ModuleUI::Init()
 {
-	gamepads = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+	gamepads = !app->Offscreen() && SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 	return true;
 }
 bool ModuleUI::CleanUp()
@@ -485,7 +484,8 @@ static float CanvasScale(GameObject* node, const UI::Rect& area)
 		}
 		if (method == "Physical")
 		{
-			const float dpi = SDL_GetWindowDisplayScale(NativeWindowProperties::Instance()->window) * 96;
+			auto* window = NativeWindowProperties::Instance()->window;
+			const float dpi = window ? SDL_GetWindowDisplayScale(window) * 96 : 96.f;
 			scale = dpi / std::max(1.f, p.value("dpi", 96.f));
 		}
 		scale *= p.value("factor", 1.f);
@@ -639,34 +639,6 @@ void ModuleUI::Draw(int w, int h, Camera& camera)
 		if (c.settings.value("mode", "") != "Texture")
 			DrawCanvas(renderer, c, w, h, camera);
 }
-void ModuleUI::PreviewFeeds(GameObject* root, const std::vector<Camera*>& cameras, const RenderScene& scene,
-	uint64_t frame, const std::set<std::string>& allowed)
-{
-	ModuleUI preview(app);
-	preview.previewOnly = true;
-	preview.styles = styles;
-	Camera fallback;
-	try
-	{
-		preview.renderer.Begin();
-		preview.Frame(root, 960, 540, cameras.empty() ? fallback : *cameras.front());
-		// Isolated simulation owns copies of seeded feeds only.
-		std::erase_if(preview.canvases, [&](const UI::Canvas& canvas)
-		{
-			return !allowed.contains(canvas.settings.value("target", ""));
-		});
-		Renderer::RenderFeeds(cameras, scene, frame, &preview);
-	}
-	catch (...)
-	{
-		preview.clay.Reset();
-		preview.renderer.Shutdown();
-		throw;
-	}
-	preview.clay.Reset();
-	preview.renderer.Shutdown();
-}
-
 UI::Element* ModuleUI::Lookup(const std::string& id)
 {
 	for (auto& c : canvases)
@@ -1554,7 +1526,7 @@ Json ModuleUI::Command(GameObject* node, const std::string& key, const Json& dat
 void ModuleUI::MatchTarget(int& w, int& h, float& x, float& y)
 {
 	auto* target = CameraProperties::Instance()->gameView.renderer;
-	if (Scripts::syntheticInput || !target || w <= 0 || h <= 0 || target->size.x <= 0 || target->size.y <= 0)
+	if ((Scripts::syntheticInput && !app->Offscreen()) || !target || w <= 0 || h <= 0 || target->size.x <= 0 || target->size.y <= 0)
 		return;
 	x *= target->size.x / w;
 	y *= target->size.y / h;

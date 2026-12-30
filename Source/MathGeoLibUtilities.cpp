@@ -1,4 +1,5 @@
 #include "MathGeoLibUtilities.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "MathGeoLib/include/Math/MathFunc.h"
 #include "MathGeoLib/include/Math/float2.h"
 #include "MathGeoLib/include/Math/float3x4.h"
@@ -218,9 +219,9 @@ namespace MathGeoLibUtilities
 					return Pack(matrix);
 				}
 				if (op == "quatinverse") return Pack(Rotation(first).Conjugated());
-				if (op == "toeulerxyz") return Pack(Rotation(first).ToEulerXYZ());
+				if (op == "toeulerdegrees") return Pack(ToEulerDegrees(Rotation(first)));
 				auto v = Vector(first);
-				if (op == "fromeulerxyz") return Pack(math::Quat::FromEulerXYZ(v.x, v.y, v.z));
+				if (op == "fromeulerdegrees") return Pack(FromEulerDegrees(v));
 				if (op == "degtorad") return Pack(math::DegToRad(v));
 				if (op == "radtodeg") return Pack(math::RadToDeg(v));
 				if (op == "length") return v.Length();

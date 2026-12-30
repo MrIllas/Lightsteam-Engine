@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "WindowAnimation.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "AnimationImport.h"
 #include "AnimationWidgets.h"
 #include "ComponentAnimator.h"
@@ -140,11 +141,11 @@ WindowAnimation::Json WindowAnimation::Marks(const ComponentAnimator& animator, 
 bool WindowAnimation::BonePose(ComponentAnimator& animator, int index)
 {
 	auto pose = animator.LocalPose(index);
-	float3 angles = pose.rotation.ToEulerXYZ() * RADTODEG;
+	float3 angles = MathGeoLibUtilities::ToEulerDegrees(pose.rotation);
 	bool changed = ImGui::DragFloat3("Position", &pose.position.x, .002f);
 	changed |= ImGui::DragFloat3("Rotation", &angles.x, .2f);
 	changed |= ImGui::DragFloat3("Scale", &pose.scale.x, .005f);
-	pose.rotation = Quat::FromEulerXYZ(angles.x * DEGTORAD, angles.y * DEGTORAD, angles.z * DEGTORAD);
+	pose.rotation = MathGeoLibUtilities::FromEulerDegrees(angles);
 	if (changed) animator.Preview(bone, pose);
 	if (ImGui::Button("Key pose") || (record && changed))
 	{
@@ -402,7 +403,7 @@ bool WindowAnimation::CurveEditor(ComponentAnimator& animator, const Animation::
 		animator.rig->Sample(clip, clip.length * i / (values.size() - 1), poses);
 		auto& pose = poses[index];
 		if (channel == 0) values[i] = pose.position[axis];
-		else if (channel == 1) values[i] = pose.rotation.ToEulerXYZ()[axis] * RADTODEG;
+		else if (channel == 1) values[i] = MathGeoLibUtilities::ToEulerDegrees(pose.rotation)[axis];
 		else values[i] = pose.scale[axis];
 	}
 	auto [low, high] = std::ranges::minmax(values);

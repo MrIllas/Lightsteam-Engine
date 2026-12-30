@@ -9,6 +9,7 @@
 #include "GameConfig.h"
 #include "ProjectCatalog.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "ComponentMeshRenderer.h"
 #include "LSUUID.h"
 #include "SDL3/SDL.h"
@@ -44,7 +45,7 @@ namespace
 				axes.SetCol(i, local.Col3(i) / scale[i]);
 			}
 			if (!axes.IsOrthonormal(0.0001f)) return false;
-			rotation = Quat(axes).ToEulerXYZ() * math::RadToDeg(1.f);
+			rotation = MathGeoLibUtilities::ToEulerDegrees(Quat(axes));
 			return rotation.IsFinite();
 		}
 

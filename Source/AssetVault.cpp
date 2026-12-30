@@ -201,6 +201,7 @@ namespace AssetVault
 		if (!data.is_object()) throw std::runtime_error("Invalid Vault catalog.");
 		for (auto& item : data)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (!item.is_object() || (item.contains("imports") && !item["imports"].is_object()))
 				throw std::runtime_error("Invalid Vault record.");
 			CheckClipTags(item);
@@ -323,8 +324,14 @@ namespace AssetVault
 	public:
 		CatalogLock()
 		{
-			auto status = WaitForSingleObject(lock.get(), 1500);
-			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED) throw std::runtime_error("Vault is busy. Try again.");
+			for (int elapsed = 0; elapsed < 1500; elapsed += 50)
+			{
+				BackgroundJobManager::ThrowIfCancelled();
+				auto status = WaitForSingleObject(lock.get(), 50);
+				if (status == WAIT_OBJECT_0 || status == WAIT_ABANDONED) return;
+				if (status != WAIT_TIMEOUT) break;
+			}
+			throw std::runtime_error("Vault is busy. Try again.");
 		}
 		~CatalogLock() { ReleaseMutex(lock.get()); }
 
@@ -343,6 +350,7 @@ namespace AssetVault
 		bool changed = false;
 		for (auto& [from, to] : moved)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (!latest.contains(from) || latest.at(from).value("identity", "") != index.files.at(to).identity) continue;
 			if (Identity(CheckedPath(root, to)) != index.files.at(to).identity) continue;
 			if (!index.files.contains(from)) updated.erase(from);
@@ -352,6 +360,7 @@ namespace AssetVault
 		if (!changed) return;
 		for (auto& [path, record] : updated.items())
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			for (auto key : {"dependencies", "licenses"})
 			{
 				if (!record.contains(key)) continue;
@@ -363,6 +372,7 @@ namespace AssetVault
 				if (index.files.contains(path)) index.files.at(path).metadata[key] = record.at(key);
 			}
 		}
+		BackgroundJobManager::ThrowIfCancelled();
 		GameFiles::Replace(file, updated.dump());
 		data = std::move(updated);
 	}
@@ -379,16 +389,23 @@ namespace AssetVault
 		for (auto& tag : item.automatic) count(index.vocabulary, tag);
 	}
 
+	static void SetProgress(std::atomic<IndexProgress>& progress, size_t completed, size_t total = 0)
+	{
+		progress.store({completed, total}, std::memory_order_relaxed);
+		BackgroundJobManager::ReportProgress(completed, total);
+	}
+
 	static void IndexLicenses(Index& index, const Json& records, const Index& previous, const IndexUpdate& update,
 		std::atomic<IndexProgress>& progress)
 	{
 		// Incremental updates only know the complete batch after merging metadata changes.
 		const size_t total = index.files.size();
 		size_t indexed = 0;
-		if (!update.full) progress.store({0, total}, std::memory_order_relaxed);
+		if (!update.full) SetProgress(progress, 0, total);
 		std::set<std::string> missing;
 		for (auto& [path, record] : records.items())
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			const bool present = index.files.contains(path) ||
 				(!update.full && previous.files.contains(path) && !update.removed.contains(path));
 			auto links = record.value("licenses", Paths{});
@@ -411,6 +428,7 @@ namespace AssetVault
 		}
 		for (auto it = index.files.begin(); it != index.files.end();)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto& item = it->second;
 			if (LicenseDocument(item.path) && (LicenseName(item.path) || item.metadata.value("license", false) ||
 				index.references.contains(item.path)))
@@ -423,10 +441,11 @@ namespace AssetVault
 				if (update.full) CountTerms(index, item, true);
 				++it;
 			}
-			progress.store({++indexed, total}, std::memory_order_relaxed);
+			SetProgress(progress, ++indexed, total);
 		}
 		for (auto& path : missing)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (!index.references.contains(path) && index.licenses.contains(path)) index.orphans.push_back(path);
 		}
 		index.initialized = true;
@@ -439,11 +458,13 @@ namespace AssetVault
 		std::map<fs::path, Paths> candidates;
 		for (auto& [path, asset] : index.licenses)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (LicenseName(path)) candidates[Native(path).parent_path()].push_back(path);
 		}
 		std::map<std::string, Paths> matches;
 		for (auto& [owner, asset] : index.files)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (previous.files.contains(owner) || records.contains(owner) || previous.licenses.contains(owner)) continue;
 			auto folder = Native(owner).parent_path();
 			while (!folder.empty() && !candidates.contains(folder)) folder = folder.parent_path();
@@ -451,6 +472,7 @@ namespace AssetVault
 			auto& choices = candidates.at(folder);
 			for (auto& link : choices)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				bool sameBatch = !previous.licenses.contains(link);
 				if (folder.empty() && !sameBatch && !FontPreview::Supports(owner)) continue;
 				bool unique = choices.size() == 1 && (!folder.empty() || sameBatch);
@@ -465,10 +487,12 @@ namespace AssetVault
 		auto latest = ReadCatalog(file);
 		for (auto& [owner, links] : matches)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto& asset = index.files.at(owner);
 			if (latest.contains(owner) || asset.identity != Identity(CheckedPath(root, owner))) continue;
 			for (auto& link : links)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				auto& license = index.licenses.at(link);
 				if (license.identity != Identity(CheckedPath(root, link))) continue;
 				latest[link]["license"] = true;
@@ -481,6 +505,7 @@ namespace AssetVault
 			latest[owner]["licenses"] = asset.licenses;
 			asset.metadata = latest.at(owner);
 		}
+		BackgroundJobManager::ThrowIfCancelled();
 		GameFiles::Replace(file, latest.dump());
 	}
 
@@ -598,6 +623,7 @@ namespace AssetVault
 		std::error_code ec;
 		for (fs::recursive_directory_iterator it(directory, fs::directory_options::skip_permission_denied), end; it != end; it.increment(ec))
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto& file = it->path();
 			if (LowerCase(Utf8(file.filename())) == ".lightsteam" || (GetFileAttributesW(file.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT))
 			{
@@ -630,12 +656,14 @@ namespace AssetVault
 		auto asset = previous.files.lower_bound(prefix);
 		while (asset != previous.files.end() && asset->first.starts_with(prefix))
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			update.removed.insert(asset->first);
 			++asset;
 		}
 		auto license = previous.licenses.lower_bound(prefix);
 		while (license != previous.licenses.end() && license->first.starts_with(prefix))
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			update.removed.insert(license->first);
 			++license;
 		}
@@ -679,6 +707,7 @@ namespace AssetVault
 		std::error_code ec;
 		for (auto& path : paths)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (path.empty() || Native(path).has_root_path()) continue;
 			auto parent = Native(path).parent_path();
 			bool covered = false;
@@ -735,6 +764,7 @@ namespace AssetVault
 		auto& files = update.entries.files;
 		for (auto& [path, old] : previous.files)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (files.contains(path) || update.removed.contains(path)) continue;
 			auto found = records.find(path);
 			if (found == records.end() ? old.metadata.empty() : *found == old.metadata) continue;
@@ -742,7 +772,7 @@ namespace AssetVault
 			item.metadata = records.value(path, Json::object());
 			Describe(item);
 			update.removed.insert(path);
-			progress.store({files.size(), 0}, std::memory_order_relaxed);
+			SetProgress(progress, files.size());
 		}
 	}
 
@@ -766,6 +796,7 @@ namespace AssetVault
 			records = ReadCatalog(catalog);
 			for (auto& [path, record] : records.items())
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				auto id = record.value("identity", "");
 				if (!id.empty()) identities[id] = path;
 				if (!record.contains("licenses")) continue;
@@ -783,6 +814,7 @@ namespace AssetVault
 		};
 		const OnAsset found = [&](const std::string& path, Asset&& item)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			models.Inspect(item);
 			if (discoveries && !previous.files.contains(path) && !previous.licenses.contains(path))
 			{
@@ -794,7 +826,7 @@ namespace AssetVault
 				if (!license) Publish(*discoveries, item);
 			}
 			result.files.insert_or_assign(path, std::move(item));
-			progress.store({result.files.size(), 0}, std::memory_order_relaxed);
+			SetProgress(progress, result.files.size());
 		};
 		if (full)
 		{
@@ -807,29 +839,32 @@ namespace AssetVault
 			{
 				update.contentOnly = true;
 				size_t indexed = 0;
-				progress.store({0, result.files.size()}, std::memory_order_relaxed);
+				SetProgress(progress, 0, result.files.size());
 				for (auto& [path, asset] : result.files)
 				{
+					BackgroundJobManager::ThrowIfCancelled();
 					auto& old = previous.files.at(path);
 					asset.metadata = old.metadata;
 					asset.licenses = old.licenses;
 					Describe(asset);
-					progress.store({++indexed, result.files.size()}, std::memory_order_relaxed);
+					SetProgress(progress, ++indexed, result.files.size());
 				}
 				return update;
 			}
 			for (auto& [path, license] : previous.licenses)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				if (!update.removed.contains(path)) result.files.try_emplace(path, license);
 			}
 		}
 
 		// Discovery is complete. Count files before license documents leave the asset list.
 		const size_t total = result.files.size();
-		if (full) progress.store({0, total}, std::memory_order_relaxed);
+		if (full) SetProgress(progress, 0, total);
 		loadRecords();
 		for (auto& [path, item] : result.files)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			if (item.metadata.is_null() || previous.licenses.contains(path)) describe(item);
 			if (!full && previous.files.contains(path)) update.removed.insert(path);
 		}
@@ -837,7 +872,11 @@ namespace AssetVault
 		if (!full && (metadataChanged || !moved.empty())) UpdateMetadata(update, previous, records, progress);
 		IndexLicenses(result, records, previous, update, progress);
 		DetectAdditions(root, result, previous, records);
-		for (auto& [parent, children] : result.folders) std::ranges::sort(children);
+		for (auto& [parent, children] : result.folders)
+		{
+			BackgroundJobManager::ThrowIfCancelled();
+			std::ranges::sort(children);
+		}
 		// If Vault stayed closed, release undisplayed tiles on the worker before joining.
 		if (discoveries)
 		{
@@ -915,7 +954,7 @@ namespace AssetVault
 
 	IndexProgress Catalog::Progress() const
 	{
-		if (!pending.valid()) return {};
+		if (!pending.Valid()) return {};
 		return progress.load(std::memory_order_relaxed);
 	}
 
@@ -934,12 +973,17 @@ namespace AssetVault
 		if (root.empty()) return false;
 		Watch();
 		bool changed = false;
-		if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		if (pending.Ready())
 		{
 			try
 			{
-				changed = pending.get().Apply(*index);
+				changed = pending.Get().Apply(*index);
 				error.clear();
+			}
+			catch (const BackgroundJobCancelled&)
+			{
+				// Discard provisional tiles and keep the last complete index.
+				changed = true;
 			}
 			catch (const std::exception& e)
 			{
@@ -948,14 +992,15 @@ namespace AssetVault
 			}
 			discoveries.reset();
 		}
-		if (!pending.valid() && Busy())
+		if (!pending.Valid() && Busy())
 		{
 			const bool full = std::exchange(rescan, false) || !index->initialized || !error.empty();
 			const bool metadata = std::exchange(metadataChanged, false);
 			progress.store({}, std::memory_order_relaxed);
 			discoveries = std::make_shared<Discoveries>();
-			pending = std::async(std::launch::async, [directory = root, previous = index, full, metadata, &progress = progress,
-				paths = std::exchange(queued, {}), discoveries = discoveries]
+			pending = BackgroundJobManager::Instance().Start("Indexing Vault",
+				[directory = root, previous = index, full, metadata, &progress = progress,
+				paths = std::exchange(queued, {}), discoveries = discoveries](std::stop_token)
 			{
 				return BuildIndex(directory, *previous, full, paths, metadata, progress, discoveries.get());
 			});

@@ -10,7 +10,6 @@
 #include <string>
 
 class Camera;
-struct ImDrawList;
 class ResourceMesh;
 class ResourceTexture;
 
@@ -66,7 +65,6 @@ namespace Gizmos
 		{
 			SnapSettings snaps;
 			Camera* camera = nullptr;
-			ImDrawList* overlay = nullptr;
 			float4x4 projection;
 			float2 origin, size;
 			bool hovered = false, claimed = false, game = false, frozen = false;
@@ -80,7 +78,6 @@ namespace Gizmos
 		void Triangle(float3 a, float3 b, float3 c);
 		void Mesh(uint32_t geometry, const float4x4& model);
 		void ClearGeometry(bool game);
-		void RenderPreview(Camera& camera, float2 size, ImDrawList& overlay, const nlohmann::ordered_json& drawings, float2 origin = {0, 0});
 		void ReleaseAssets(bool game, bool all = true);
 		nlohmann::ordered_json Command(const nlohmann::ordered_json& command);
 	}

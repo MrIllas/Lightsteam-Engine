@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "ProjectWindow.h"
+#include "BackgroundJobManager.h"
 
 #include "Globals.h"
 #include "EditorLogo.h"
@@ -198,6 +199,7 @@ struct ProjectWindow::VaultView
 
 ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) : window(window)
 {
+	BackgroundJobManager::Instance().BeginSession();
 	ConfigureStyle();
 	bold = LoadFonts();
 	if (auto icon = EditorLogo::Load("logo.png"))
@@ -242,6 +244,7 @@ ProjectWindow::ProjectWindow(SDL_Window* window, const pugi::xml_node& sorting) 
 
 ProjectWindow::~ProjectWindow()
 {
+	BackgroundJobManager::Instance().Shutdown();
 	ImGui::SetLabelIconProvider(nullptr, nullptr);
 }
 

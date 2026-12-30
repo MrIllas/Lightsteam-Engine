@@ -47,7 +47,9 @@ Try “Hold D for 30 frames and check that Player moves at least one metre to th
 
 A command can measure up to 12 conditions over 1 to 600 frames: whether an object exists or is active, its position and how far it moved. Movement compares the start and the end, so check a jump in midair.
 
-The background copy has physics, joints and characters. It has no graphics, so it cannot test raycasts against rendered meshes, primitives or prefabs created by scripts, material changes or scene switches. Use Play for these.
+Background Play runs the current scene through the same game loop and renderer as Play. Ember can inspect the completed Game frame, including objects created by scripts, material changes, camera feeds and UI. Asking for another screenshot leaves the game on the same frame.
+
+The isolated session uses fixed steps of 1/60 second, silent audio and assets Ember can read. Use editor Play to check scene switches and audio output.
 
 ## Shaders, materials and lights
 
@@ -75,7 +77,9 @@ Describe a layout in one message, such as “Place 100 boxes in a 10 by 10 grid 
 
 This section describes the expressions inside a procedure. Ember writes them for you.
 
-Each function is one key with a list of operands. Names ignore case. Angles are in radians, while `transform.rotation` expects degrees. Constants are `{"Pi":[]}`, `{"Tau":[]}` and `{"E":[]}`.
+Each function is one key with a list of operands. Names ignore case. Angles are in radians except for `FromEulerDegrees`, `ToEulerDegrees` and `transform.rotation`, which use degrees. Constants are `{"Pi":[]}`, `{"Tau":[]}` and `{"E":[]}`.
+
+To aim a Game camera, set its local `transform.rotation` to `[pitch,yaw,roll]` in degrees. The camera faces +Z, with +X right and +Y up, and applies roll, pitch, then yaw. Positive pitch looks down. For example, an unparented camera at `[0,5,-5]` with rotation `[45,0,0]` looks at the origin. `FromEulerDegrees` and `ToEulerDegrees` use this same convention.
 
 This procedure moves 100 existing cubes, `Cube_0` to `Cube_99`, into a ring with a radius of 32.
 
@@ -99,7 +103,7 @@ This procedure moves 100 existing cubes, `Cube_0` to `Cube_99`, into a ring with
 | Blending | `Lerp(a,b,t)`, `InvLerp(a,b,x)`, `Step(edge,x)`, `SmoothStep(low,high,x)`, `Clamp(x,low,high)`, `Clamp01(x)` |
 | Numeric arrays | `At(array,index)` |
 | Vectors `[x,y,z]` | `Length`, `LengthSq`, `Normalize`, `Dot`, `Cross`, `Distance`, `DistanceSq`, `AngleBetween`, `ProjectTo`, `Reflect` |
-| Quaternions `[x,y,z,w]` | `FromEulerXYZ(vector)`, `RotateAxisAngle(axis,angle)`, `RotateFromTo(a,b)`, `Rotate(q,v)`, `QuatMul(a,b)`, `QuatInverse(q)`, `Slerp(a,b,t)`, `ToEulerXYZ(q)` |
+| Quaternions `[x,y,z,w]` | `FromEulerDegrees(vector)`, `RotateAxisAngle(axis,angle)`, `RotateFromTo(a,b)`, `Rotate(q,v)`, `QuatMul(a,b)`, `QuatInverse(q)`, `Slerp(a,b,t)`, `ToEulerDegrees(q)` |
 | Transforms, 12 numbers by rows | `FromTRS(position,quaternion,scale)`, `MatMul(a,b)`, `Inverse(m)`, `TransformPos(m,v)`, `TransformDir(m,v)` |
 
 `At` and array variables accept flat arrays of 2, 3, 4 or 12 finite numbers. The index must be
@@ -150,4 +154,4 @@ editing. For example, `{"playOnAwake":false}` in `properties` disables automatic
 an AudioSource or MusicPlayer. If a node has several sources, pass the desired `instanceId`
 as `instance`. Both `instanceId` and `shape` are read-only.
 
-Ember can assign imported clips to components, create playlists and edit project mixer settings with the corresponding permissions. Background Play uses a silent simulation of referenced clip metadata. Use `audioPlaying`, `audioPlayCount`, `audioTime` or `audioVolume` with a node ID. `musicPlaying` checks the session player. A passing check confirms playback logic. Listen in editor Play to judge the mix, clipping and spatial placement.
+Ember can assign imported clips to components, create playlists and edit project mixer settings with the corresponding permissions. Background Play runs the audio system with silent output. Use `audioPlaying`, `audioPlayCount`, `audioTime` or `audioVolume` with a node ID. `musicPlaying` checks the session player. A passing check confirms playback logic. Listen in editor Play to judge the mix, clipping and spatial placement.

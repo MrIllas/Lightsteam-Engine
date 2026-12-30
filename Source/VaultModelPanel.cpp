@@ -119,10 +119,22 @@ Extraction WindowVault::ImportOptions(std::string& path) const
 	return result;
 }
 
+BackgroundJob<std::unique_ptr<Playback>> WindowVault::LoadPreview(const Asset& item, const char* label)
+{
+	std::vector<Candidate> candidates;
+	if (!item.clips.empty()) candidates = PreviewCandidates(catalog.Data(), SourcePath(item.path));
+	return BackgroundJobManager::Instance().Start(label,
+		[root = catalog.root, entry = item.path, candidates = std::move(candidates)](std::stop_token)
+	{
+		return std::make_unique<Playback>(root, entry, candidates);
+	});
+}
+
 void WindowVault::ClearHover()
 {
 	hover.reset();
 	hoverKey.clear();
+	hoverLoad.Cancel();
 	hoverLoading.clear();
 	if (hoverImage.handle) retired.push_back(hoverImage.handle);
 	hoverImage = {};
@@ -142,19 +154,15 @@ void WindowVault::HoverPreview(const Asset& item, ImVec2 center, float side)
 	if (now - hoverStart < .32 || ImGui::GetDragDropPayload()) return;
 	try
 	{
-		if (hoverLoad.valid() && hoverLoad.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+		if (hoverLoad.Ready())
 		{
-			if (hoverLoading == key) hover = hoverLoad.get();
-			else hoverLoad = {};
+			if (hoverLoading == key) hover = hoverLoad.Get();
+			else hoverLoad.Reset();
 		}
-		if (!hover && !hoverLoad.valid())
+		if (!hover && !hoverLoad.Valid())
 		{
-			auto candidates = PreviewCandidates(catalog.Data(), SourcePath(item.path));
 			hoverLoading = key;
-			hoverLoad = std::async(std::launch::async, [root = catalog.root, entry = item.path, candidates = std::move(candidates)]
-			{
-				return std::make_unique<Playback>(root, entry, candidates);
-			});
+			hoverLoad = LoadPreview(item, "Loading Vault hover preview");
 		}
 		if (hover && hover->Advance(now, 1. / 15))
 		{

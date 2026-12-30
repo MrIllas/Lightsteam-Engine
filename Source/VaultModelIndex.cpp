@@ -161,6 +161,7 @@ namespace AssetVault
 				Require(position <= length && size <= length - position && size <= block.size());
 				if (position < start || position + size > stop)
 				{
+					BackgroundJobManager::ThrowIfCancelled();
 					start = position;
 					stop = position + std::min<uint64_t>(length - position, block.size());
 					Require(bool(input.seekg(position).read(block.data(), stop - start)));
@@ -333,6 +334,7 @@ namespace AssetVault
 			bool objects = false, curves = false, keyed = false;
 			while (!rest.empty())
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				auto end = rest.find('\n');
 				auto line = rest.substr(0, end);
 				rest.remove_prefix(end == rest.npos ? rest.size() : end + 1);
@@ -372,6 +374,7 @@ namespace AssetVault
 		{
 			return Json::parse(text, [](int depth, Json::parse_event_t, Json&)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				Require(depth <= 64);
 				return true;
 			});
@@ -476,6 +479,7 @@ namespace AssetVault
 			}
 
 			// Assimp can combine several COLLADA channels into a single, renamed clip.
+			BackgroundJobManager::ThrowIfCancelled();
 			auto scene = AssimpUtilities::Import(Ember::Utf8(path));
 			result.mesh = scene->HasMeshes();
 			std::set<std::string> joints;
@@ -530,6 +534,7 @@ namespace AssetVault
 			if (cache.at("version") != cacheVersion || !cache.at("files").is_array()) return;
 			for (auto& row : cache.at("files"))
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				Require(row.is_array() && row.size() == 7 && row[1].is_string() && row[2].is_string());
 				Require(row[3].is_boolean() && row[4].is_boolean() && row[5].is_array() && row[5].size() <= maxClips);
 				Require(row[6].is_array() && row[6].size() <= maxJoints);
@@ -541,6 +546,7 @@ namespace AssetVault
 				records.emplace(std::move(path), std::move(row));
 			}
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception&)
 		{
 			// This file is disposable. A damaged cache must never block the catalog.
@@ -584,6 +590,7 @@ namespace AssetVault
 			asset.clips = std::move(contents.clips);
 			asset.joints = std::move(contents.joints);
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception&)
 		{
 			// Preserve the extension-based category for damaged or unsupported containers.
@@ -598,6 +605,7 @@ namespace AssetVault
 			Json files = Json::array();
 			for (const auto& [path, asset] : index.files)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				if (asset.category != "Models" && asset.category != "Animations") continue;
 				if (!Indexed(Ember::Extension(asset.name))) continue;
 				files.push_back({path, asset.identity, asset.version, asset.category == "Animations",
@@ -605,8 +613,10 @@ namespace AssetVault
 			}
 			Json cache = {{"version", cacheVersion}, {"files", std::move(files)}};
 			auto data = cache.dump();
+			BackgroundJobManager::ThrowIfCancelled();
 			if (data.size() <= maxDocument) GameFiles::Replace(CacheFile(root, "ModelIndex.json"), data);
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception&)
 		{
 			// Browsing still works with a read-only cache.

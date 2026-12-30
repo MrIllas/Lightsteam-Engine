@@ -63,7 +63,7 @@ void EmberSettings::ClearInput()
 void EmberSettings::ResetConnection()
 {
 	if (test) test->Cancel();
-	if (login && !login->done && !signingOut) login->worker.request_stop();
+	if (login && !login->worker.Ready() && !signingOut) login->worker.Cancel();
 	test.reset();
 	claudeLogin = false;
 	planUsage.reset();
@@ -326,7 +326,7 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 	if (login)
 	{
 		ImGui::TextDisabled("%s", signingOut ? "Signing out..." : "Finish signing in in your browser.");
-		if (!signingOut && ImGui::Button("Cancel sign-in")) login->worker.request_stop();
+		if (!signingOut && ImGui::Button("Cancel sign-in")) login->worker.Cancel();
 		return false;
 	}
 	auto start = [&](bool logout)
@@ -367,9 +367,9 @@ bool EmberSettings::DrawChatGPT(ModuleAI& ai)
 
 void EmberSettings::FinishLogin(ModuleAI& ai)
 {
-	if (login && login->done)
+	if (login && login->worker.Ready())
 	{
-		if (draft.provider == Provider::ChatGPT && !login->worker.get_stop_token().stop_requested())
+		if (draft.provider == Provider::ChatGPT && !login->worker.CancellationRequested())
 		{
 			if (!login->account.empty())
 			{

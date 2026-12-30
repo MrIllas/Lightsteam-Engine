@@ -7,6 +7,7 @@
 #include "ModuleInput.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 
 #include "MathGeoLib/include/Math/Quat.h"
 
@@ -16,6 +17,8 @@
 CameraProperties::CameraProperties()
 {
 	editorCamera.sceneView = true;
+	editorCamera.frustum.positiveZ = true;
+	gameView.frustum.positiveZ = true;
 }
 
 ComponentCamera* CameraProperties::Main() const
@@ -154,7 +157,8 @@ bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& v
 	auto* owner = transform.owner;
 	auto* parent = owner->parent ? owner->parent->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 	float3 position = view.pos;
-	Quat rotation(view.WorldMatrix());
+	// Frustum::WorldMatrix uses local -Z for the viewing direction.
+	Quat rotation = Quat(view.WorldMatrix()) * Quat::RotateY(math::pi);
 	if (parent)
 	{
 		// Camera orientation inherits rotation only. Position also inherits the parent's scale.
@@ -164,7 +168,7 @@ bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& v
 		position = inverseBasis.Transform(view.pos - world.TranslatePart());
 		rotation = parent->GetWorldRotation().Inverted() * rotation;
 	}
-	const float3 angles = rotation.Normalized().ToEulerXYZ() * RADTODEG;
+	const float3 angles = MathGeoLibUtilities::ToEulerDegrees(rotation.Normalized());
 	if (!position.IsFinite() || !angles.IsFinite()) return false;
 	transform.position = position;
 	transform.rotation = angles;
@@ -216,7 +220,7 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 		if (!locked && (input->GetMouseXMotion() || input->GetMouseYMotion()))
 		{
 			const float rate = math::DegToRad(orbit ? .25f : .1875f);
-			auto q = Quat::RotateY(-input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
+			auto q = Quat::RotateY(input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
 				Quat::RotateX(-input->GetMouseYMotion() * rate);
 			f.front = q.Transform(-float3::unitZ);
 			f.up = q.Transform(float3::unitY);

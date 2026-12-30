@@ -68,6 +68,7 @@ namespace PlayerAPI
 
 		struct Viewport
 		{
+			bool offscreen = false;
 			SDL_WindowID window = 0;
 			SDL_Rect image{};
 			SDL_Rect clip{};
@@ -102,7 +103,9 @@ namespace PlayerAPI
 		{
 			if (app.editor && gameView.image.w > 0) return gameView;
 			Viewport view;
-			view.image = {0, 0, std::clamp(config.width, 320, 16384), std::clamp(config.height, 180, 16384)};
+			view.offscreen = app.Offscreen();
+			view.image = {0, 0, std::clamp(config.width, app.Offscreen() ? 1 : 320, 16384),
+				std::clamp(config.height, app.Offscreen() ? 1 : 180, 16384)};
 			if (app.game)
 			{
 				auto* window = NativeWindowProperties::Instance()->window;
@@ -250,7 +253,7 @@ namespace PlayerAPI
 			// of logical pixels, even in Update before the camera binds for drawing.
 			auto* cameras = CameraProperties::Instance();
 			auto* renderer = cameras->gameView.renderer;
-			if ((cameras->boundToken || display.window) && renderer && !Scripts::syntheticInput &&
+			if ((display.offscreen || ((cameras->boundToken || display.window) && !Scripts::syntheticInput)) && renderer &&
 				renderer->size.x > 0 && renderer->size.y > 0 && view.w > 0 && view.h > 0)
 			{
 				scale = float2(view.w / renderer->size.x, view.h / renderer->size.y);
@@ -259,7 +262,7 @@ namespace PlayerAPI
 			return camera.Mapping(view.w, view.h);
 		}
 
-		bool WorldToScreen(const Frustum& f, const ScreenRect& view, float3& point)
+		bool WorldToScreen(const CameraLens& f, const ScreenRect& view, float3& point)
 		{
 			auto relative = point - f.pos;
 			float depth = f.front.Dot(relative);
@@ -549,11 +552,18 @@ namespace PlayerAPI
 			SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Ray queries unavailable. Continuing with Forward+ lighting.");
 	}
 
+	GameConfig PlaySettings(GameConfig game)
+	{
+		const auto running = config.graphics.pipeline;
+		if (game.graphics.pipeline != running) game.graphics.SetPipeline(running);
+		game.graphics.Select(playProfile);
+		return game;
+	}
+
 	void BeginPlay(const GameConfig& game)
 	{
 		editorSettings = config;
-		ApplySettings(game);
-		config.graphics.Select(playProfile);
+		config = PlaySettings(game);
 	}
 
 	void EndPlay()
@@ -570,6 +580,13 @@ namespace PlayerAPI
 
 	void UIPointer(const Application& app, float& x, float& y)
 	{
+		if (Scripts::syntheticInput)
+		{
+			auto point = Scripts::syntheticInput->value("pointer", std::vector<float>{-1, -1});
+			x = point.at(0);
+			y = point.at(1);
+			return;
+		}
 		auto pos = Pointer(app, app.game || Scripts::gameFocused, false);
 		x = pos.at("X");
 		y = pos.at("Y");

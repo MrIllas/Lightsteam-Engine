@@ -447,7 +447,7 @@ namespace
 			if (a.contains("target"))
 			{
 				auto target = Vector3(a, "target", cam.reference);
-				Require((target - pos).Cross(float3::unitY).LengthSq() > 1e-8f, "Choose a nonvertical camera direction.");
+				Require((target - pos).LengthSq() > 1e-8f, "Choose a target away from the camera position.");
 				cam.Move(pos);
 				cam.reference = target;
 				cam.LookAt(target);

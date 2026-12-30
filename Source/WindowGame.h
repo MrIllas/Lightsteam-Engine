@@ -18,6 +18,8 @@ public:
 	void DrawSettings();
 	ImVec2 PrepareView(ImVec2 room, bool render);
 
+	ImVec2 Resolution() const { return resolution; }
+	ImVec2 DisplaySize() const { return windowSize; }
 	ImRect VisibleViewport() const { return visibleViewport; }
 	std::function<void(GameObject*)> revealCamera;
 

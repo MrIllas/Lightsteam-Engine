@@ -203,7 +203,7 @@ namespace Graphics
 		float color[4]{1, 1, 1, 1};
 		float uv1[2]{};
 	};
-	void Initialize(SDL_Window*, bool validation, bool player = false);
+	void Initialize(SDL_Window*, bool validation, bool player = false, uint64_t initialFrame = 0);
 	void Shutdown();
 	std::string DeviceName();
 	uint64_t AvailableDeviceBytes();
@@ -244,10 +244,13 @@ namespace Graphics
 		FrameStatus status = FrameStatus::Idle;
 		uint32_t slot = framesInFlight;
 		uint64_t serial = 0;
+		bool inspection = false;
 		bool Recording() const { return status == FrameStatus::Ready; }
 	};
-	[[nodiscard]] Frame BeginFrame();
+	[[nodiscard]] Frame BeginFrame(bool inspection = false);
 	bool Recording();
+	bool BetweenFrames();
+	bool Inspecting();
 	void Present(Frame frame, ImDrawData*, Handle gameTarget = 0);
 	void InitUI();
 	void ShutdownUI();
@@ -258,11 +261,12 @@ namespace Graphics
 	Handle CreateTexture(int width, int height, const void* rgba, bool nearest = false, bool mipmaps = false,
 		bool linear = false, bool suppliedMipChain = false);
 	Handle CreateTarget(int width, int height, bool nearest = false, bool clamp = false);
+	std::vector<uint8_t> CaptureTarget(Handle source);
+	void RestoreTarget(Handle target, std::span<const uint8_t> rgba);
 	Handle CreateRadianceTarget(int width, int height);
 	std::vector<float> CaptureRadiance(Handle target);
 	Handle CreateGeneratedTarget(int width, int height, bool nearest = false, bool clamp = false);
 	bool GenerateTexture(Handle program, Handle target, float time, float parameter);
-	Handle CloneTarget(Handle source);
 	void Destroy(Handle);
 	uint64_t UiTexture(Handle);
 	std::vector<uint8_t> CaptureCamera(Handle, int& width, int& height);

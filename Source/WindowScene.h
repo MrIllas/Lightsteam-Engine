@@ -46,6 +46,8 @@ private:
 	void SelectionActions(bool input, bool shortcuts);
 	ComponentCamera* PreviewTarget(CameraPreview& state);
 	bool PreviewCamera(ImVec2 origin, ImVec2 size);
+	bool DrawTasks(ImVec2 origin, ImVec2 size, bool input, float& reserved);
+	bool tasksOpen = false;
 	RenderTarget preview;
 	CameraPreview editPreview, livePreview;
 

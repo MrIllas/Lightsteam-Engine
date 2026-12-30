@@ -153,10 +153,7 @@ namespace Ember
 		// Downloads use the members, so they must end before any member is destroyed.
 		for (auto& [provider, source] : sources)
 		{
-			if (source.download.joinable())
-			{
-				source.download.join();
-			}
+			source.download.Reset();
 		}
 	}
 
@@ -199,18 +196,22 @@ namespace Ember
 		}
 		std::lock_guard lock(mutex);
 		Source& source = sources[provider];
-		if (source.downloading || Within(source.fetched, refreshInterval) || Within(source.attempted, retryInterval))
+		if ((source.download.Valid() && !source.download.Ready()) ||
+			Within(source.fetched, refreshInterval) || Within(source.attempted, retryInterval))
 		{
 			return;
 		}
 		source.attempted = std::time(nullptr);
 		try
 		{
-			source.download = std::jthread([this, provider, id](std::stop_token stop)
+			source.download = BackgroundJobManager::Instance().Start("Updating model prices", [this, provider, id](std::stop_token stop)
 			{
 				Download(provider, id, stop);
 			});
-			source.downloading = true;
+		}
+		catch (const BackgroundJobCancelled&)
+		{
+			source.attempted = 0;
 		}
 		catch (const std::system_error&)
 		{
@@ -223,7 +224,7 @@ namespace Ember
 		std::lock_guard lock(mutex);
 		for (auto& [provider, source] : sources)
 		{
-			source.download.request_stop();
+			source.download.Cancel();
 		}
 	}
 
@@ -248,16 +249,17 @@ namespace Ember
 		}
 
 		std::lock_guard lock(mutex);
-		if (prices && !prices->empty())
-		{
-			Store(provider, std::move(prices));
-		}
-		Source& source = sources.at(provider);
 		if (stop.stop_requested())
 		{
-			source.attempted = 0;
+			sources.at(provider).attempted = 0;
+			return;
 		}
-		source.downloading = false; // Refresh can replace this thread once the lock is released.
+		if (!prices || prices->empty())
+		{
+			BackgroundJobManager::ReportFailure();
+			return;
+		}
+		Store(provider, std::move(prices));
 	}
 
 	void PriceCatalog::Store(Provider provider, std::shared_ptr<const PriceList> prices)

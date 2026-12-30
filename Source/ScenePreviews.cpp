@@ -67,10 +67,7 @@ namespace
 		if (!transform) throw std::runtime_error("Missing main camera transform");
 		for (auto* parent = owner; parent; parent = parent->parent)
 			if (!parent->active) throw std::runtime_error("Inactive main camera");
-		auto pose = camera.frustum.WorldMatrix();
-		pose.SetRotatePart(transform->GetWorldRotation());
-		camera.frustum.SetWorldMatrix(pose);
-		camera.position = camera.reference = camera.frustum.pos = transform->GetWorldMatrix().Transposed().TranslatePart();
+		camera.SyncTransform(*transform);
 		camera.options.rect = float4(0, 0, 1, 1);
 		return root;
 	}

@@ -1,8 +1,8 @@
 #pragma once
-#include <atomic>
+#include "BackgroundJobManager.h"
 #include <memory>
 #include <string>
-#include <thread>
+#include <stop_token>
 #include <vector>
 
 namespace Ember::ChatGPT
@@ -20,9 +20,9 @@ namespace Ember::ChatGPT
 	struct Login
 	{
 		Login(std::string id, bool signOut);
-		std::atomic_bool done = false;
+		Login(Login&&) = delete;
 		std::string account, message;
 		bool welcome = false;
-		std::jthread worker;
+		BackgroundJob<void> worker;
 	};
 }

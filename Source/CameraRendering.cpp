@@ -65,7 +65,7 @@ struct MotionHistory
 	std::unordered_map<const ComponentMeshRenderer*, Object> objects;
 	float4x4 projection = float4x4::identity;
 	Graphics::CameraFinish finish;
-	Frustum lens;
+	CameraLens lens;
 	std::string skybox;
 	float2 skyScale = float2::zero;
 	uint64_t frame = 0;
@@ -411,7 +411,8 @@ namespace
 		const auto& old = history.lens;
 		if (!history.frame || history.frame + 1 != frame || history.stopped != GameTime::IsStopped() ||
 			history.width != mapping.content.width || history.height != mapping.content.height ||
-			old.type != lens.type || old.nearPlaneDistance != lens.nearPlaneDistance || old.farPlaneDistance != lens.farPlaneDistance)
+			old.positiveZ != lens.positiveZ || old.type != lens.type ||
+			old.nearPlaneDistance != lens.nearPlaneDistance || old.farPlaneDistance != lens.farPlaneDistance)
 			return false;
 		const bool ortho = lens.type == OrthographicFrustum;
 		const float span = ortho ? lens.orthographicHeight : lens.verticalFov;
@@ -516,7 +517,7 @@ namespace
 				auto object = Renderer::DescribeObject(item);
 				Graphics::DrawOptions options;
 				options.writeAlpha = true;
-				options.mirrored = item.pose.Determinant3() < 0;
+				options.mirrored = item.Mirrored(raster);
 				if (!shader || !shader->HasPass(ShaderPass::Motion))
 				{
 					// Even a transparent shader without a motion pass can hide the surface
@@ -603,7 +604,7 @@ namespace
 				object.settings[3] = float((++id << 2) | item.component->ink);
 				Graphics::DrawOptions options;
 				options.state.cull = material ? material->State().cull : mask.state.cull;
-				options.mirrored = item.pose.Determinant3() < 0;
+				options.mirrored = item.Mirrored(camera);
 				Graphics::Draw(item.Geometry(), mask.program, options, mask.binding, &object);
 			}
 		}

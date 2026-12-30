@@ -1,9 +1,10 @@
 #pragma once
+#include "BackgroundJobManager.h"
 #include "Ember.h"
 #include <ctime>
 #include <filesystem>
 #include <mutex>
-#include <thread>
+#include <stop_token>
 
 namespace Ember
 {
@@ -53,8 +54,7 @@ namespace Ember
 			std::shared_ptr<const PriceList> prices;
 			std::time_t fetched = 0;
 			std::time_t attempted = 0;
-			bool downloading = false;
-			std::jthread download;
+			BackgroundJob<void> download;
 		};
 
 		void Download(Provider provider, const std::string& id, std::stop_token stop);

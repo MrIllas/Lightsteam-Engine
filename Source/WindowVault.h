@@ -9,6 +9,7 @@
 #include "ModuleAI.h"
 #include "FontPreview.h"
 #include "EmberTranscript.h"
+#include <future>
 
 namespace pugi
 {
@@ -100,6 +101,7 @@ private:
 	void ImportPanel(const Asset& item);
 	bool AssetPicker(const char* label, const std::string& value, bool models, std::string& choice);
 	void HoverPreview(const Asset& item, ImVec2 center, float side);
+	BackgroundJob<std::unique_ptr<AssetVault::Playback>> LoadPreview(const Asset& item, const char* label);
 	void ClearHover();
 	void ClearPosters();
 	AssetVault::Extraction ImportOptions(std::string& path) const;
@@ -169,7 +171,7 @@ private:
 	Paths dropped, dragged;
 	std::map<std::string, ThumbnailEntry> images;
 	std::vector<unsigned> retired;
-	std::future<Ember::Picture> thumbnail;
+	BackgroundJob<Ember::Picture> thumbnail;
 	std::string thumbnailKey;
 	ThumbnailImage preview;
 	std::unique_ptr<AssetVault::VaultModelGPU> modelGPU;
@@ -177,7 +179,7 @@ private:
 	Ember::MediaPlayer media;
 	std::unique_ptr<ResourceAudioClip> audioPreview;
 	std::unique_ptr<AssetVault::Playback> mesh, hover;
-	std::future<std::unique_ptr<AssetVault::Playback>> hoverLoad, previewLoad;
+	BackgroundJob<std::unique_ptr<AssetVault::Playback>> hoverLoad, previewLoad;
 	std::string previewLoading;
 	std::string hoverKey, hoverLoading, assetSearch;
 	double hoverStart = 0;

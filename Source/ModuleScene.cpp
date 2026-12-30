@@ -214,7 +214,11 @@ UpdateStatus ModuleScene::PreUpdate()
 		app->ui->Frame(sProps->root, w, h, cProps->gameView);
 		uint8_t keys[SDL_SCANCODE_COUNT]{}, buttons[MAX_MOUSE_BUTTONS + 1]{};
 		float wheel = 0;
-		if (app->game || Scripts::gameFocused)
+		if (Scripts::syntheticInput)
+		{
+			Scripts::ReadSyntheticInput(keys, buttons, wheel);
+		}
+		else if (app->game || Scripts::gameFocused)
 		{
 			wheel = app->input->GetMouseZ();
 			for (int i = 0; i < SDL_SCANCODE_COUNT; ++i)
@@ -464,13 +468,23 @@ bool ModuleScene::RequestBuildScene(const std::string& name)
 	return false;
 }
 
+nlohmann::ordered_json ModuleScene::PlaySnapshot() const
+{
+	auto data = Scripts::Snapshot(Authored());
+	Prefabs::Refresh(data, true);
+	Prefabs::StripLinks(data);
+	return data;
+}
+
 void ModuleScene::Play(std::vector<std::string> scenes, const std::string& assembly)
+{
+	Play(PlaySnapshot(), std::move(scenes), assembly);
+}
+
+void ModuleScene::Play(const nlohmann::ordered_json& data, std::vector<std::string> scenes, const std::string& assembly)
 {
 	if (editingPrefab) throw std::runtime_error("Return to the scene before entering Play.");
 	if (Playing() || sProps->loadSceneRequest) throw std::runtime_error("Wait for the scene to finish loading");
-	auto data = Scripts::Snapshot(sProps->root);
-	Prefabs::Refresh(data, true);
-	Prefabs::StripLinks(data);
 	SceneFormat::Validate({{"GameObjects", data}}, false);
 	authoredPath = currentPath;
 	authoredSelection = std::exchange(sProps->selectionOrder, {});

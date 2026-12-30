@@ -1,4 +1,5 @@
 #include "IndirectBake.h"
+#include "BackgroundJobManager.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,6 +132,7 @@ namespace
 				const auto& surface = scene.surfaces.at(mesh.surface);
 				for (const auto& face : mesh.faces)
 				{
+					if (stop.stop_requested()) throw BackgroundJobCancelled();
 					const auto* p = face.point;
 					for (auto point : face.point)
 					{
@@ -229,7 +231,7 @@ namespace
 
 		void Build(size_t begin, size_t end)
 		{
-			if (stop.stop_requested()) throw std::runtime_error("Bake cancelled.");
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			Bounds box;
 			for (size_t i = begin; i < end; ++i)
 				for (auto p : triangles[i].face->point) box.Include(p);
@@ -328,7 +330,7 @@ namespace
 
 	// Most authored planes and walls are triangle pairs split along a diagonal.
 	// Pack each rectangle as one chart to keep its shared edge continuous.
-	void AppendCharts(const Mesh& mesh, size_t index, std::vector<Chart>& charts)
+	void AppendCharts(const Mesh& mesh, size_t index, std::vector<Chart>& charts, const std::stop_token& stop)
 	{
 		using Edge = std::array<float, 6>;
 		auto edge = [](float3 a, float3 b)
@@ -338,6 +340,7 @@ namespace
 		std::map<Edge, size_t> diagonals;
 		for (size_t i = 0; i < mesh.faces.size(); ++i)
 		{
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			const auto& face = mesh.faces[i];
 			auto chart = Unwrap(index, i, face);
 			if (!std::isfinite(chart.length) || !std::isfinite(chart.height))
@@ -393,7 +396,7 @@ namespace
 		return true;
 	}
 
-	std::vector<Chart> Layout(const Scene& scene, int resolution, Result& result)
+	std::vector<Chart> Layout(const Scene& scene, int resolution, Result& result, const std::stop_token& stop)
 	{
 		std::vector<Chart> charts;
 		result.coordinates.resize(scene.meshes.size());
@@ -405,7 +408,7 @@ namespace
 			if (charts.size() + mesh.faces.size() / 2 > size_t(resolution * resolution / 16))
 				throw std::runtime_error("Lightmap full. Raise resolution, select fewer receivers or bake probes only.");
 			result.coordinates[i].resize(mesh.faces.size() * 6);
-			AppendCharts(mesh, i, charts);
+			AppendCharts(mesh, i, charts, stop);
 		}
 		if (charts.empty()) throw std::runtime_error("Select at least one opaque, non-skinned receiver.");
 		for (const auto& chart : charts)
@@ -417,6 +420,7 @@ namespace
 		float low = 0, high = resolution / longest;
 		for (int i = 0; i < 16; ++i)
 		{
+			if (stop.stop_requested()) throw BackgroundJobCancelled();
 			float middle = (low + high) * .5f;
 			if (Pack(charts, resolution, middle)) low = middle;
 			else high = middle;
@@ -447,6 +451,7 @@ namespace
 				write(2, 0, 1, true);
 			}
 		}
+		if (stop.stop_requested()) throw BackgroundJobCancelled();
 		result.atlas.resize(size_t(resolution) * resolution, float3::zero);
 		return charts;
 	}
@@ -564,12 +569,12 @@ IndirectBake::Result IndirectBake::Run(const Scene& scene, const Options& option
 		(!options.resolution && !options.spacing))
 		throw std::runtime_error("Invalid indirect bake options.");
 	Result result;
-	if (stop.stop_requested()) throw std::runtime_error("Bake cancelled.");
+	if (stop.stop_requested()) throw BackgroundJobCancelled();
 	progress.completed = 0;
 	progress.total = 0;
 	Tracer tracer(scene, stop);
 	std::vector<Chart> charts;
-	if (options.resolution) charts = Layout(scene, options.resolution, result);
+	if (options.resolution) charts = Layout(scene, options.resolution, result, stop);
 	if (options.spacing) PlaceProbes(tracer.Box(), options.spacing, result);
 
 	auto hemisphere = Directions(options.samples, false);
@@ -580,8 +585,9 @@ IndirectBake::Result IndirectBake::Run(const Scene& scene, const Options& option
 			rows.push_back({&chart, row});
 	size_t total = rows.size() + result.probes.size();
 	progress.total = total;
+	BackgroundJobManager::ReportProgress(0, total);
 	std::atomic_size_t next = 0;
-	auto worker = [&]
+	auto worker = [&](bool report)
 	{
 		while (!stop.stop_requested())
 		{
@@ -611,16 +617,18 @@ IndirectBake::Result IndirectBake::Run(const Scene& scene, const Options& option
 				auto p = result.origin + cell * options.spacing;
 				result.probes[j] = Irradiance(tracer, sphere, p, float3::unitY);
 			}
-			progress.completed.fetch_add(1, std::memory_order_relaxed);
+			const auto completed = progress.completed.fetch_add(1, std::memory_order_relaxed) + 1;
+			if (report) BackgroundJobManager::ReportProgress(completed, total);
 		}
 	};
 
 	std::vector<std::jthread> workers;
 	auto threads = std::clamp(std::thread::hardware_concurrency(), 2u, 13u) - 1;
 	for (unsigned i = 1; i < threads && i < total; ++i)
-		workers.emplace_back(worker);
-	worker();
+		workers.emplace_back(worker, false);
+	worker(true);
 	workers.clear();
-	if (stop.stop_requested()) throw std::runtime_error("Bake cancelled.");
+	if (stop.stop_requested()) throw BackgroundJobCancelled();
+	BackgroundJobManager::ReportProgress(total, total);
 	return result;
 }

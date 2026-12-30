@@ -26,6 +26,7 @@ struct RenderItem
 	float boundsPadding = 0;
 	void IncludeDisplacement();
 	AABB PaddedBounds(AABB local) const;
+	bool Mirrored(const Camera& camera) const;
 	Graphics::Handle Geometry() const;
 	Graphics::Handle Edges() const;
 };

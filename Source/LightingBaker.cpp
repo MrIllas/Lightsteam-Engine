@@ -1,4 +1,5 @@
 #include "LightingBaker.h"
+#include "BackgroundJobManager.h"
 #include "BakedLighting.h"
 #include "CameraAsset.h"
 #include "ComponentMeshRenderer.h"
@@ -23,7 +24,6 @@
 #include <filesystem>
 #include <map>
 #include <stdexcept>
-#include <thread>
 
 namespace
 {
@@ -580,9 +580,7 @@ struct LightingBaker::Job
 	IndirectBake::Options settings;
 	IndirectBake::Progress progress;
 	IndirectBake::Result result;
-	std::string error;
-	std::atomic_bool done = false;
-	std::jthread worker;
+	BackgroundJob<IndirectBake::Result> worker;
 };
 
 LightingBaker::LightingBaker() = default;
@@ -603,18 +601,10 @@ void LightingBaker::Start(GameObject& root, const Camera& environment)
 	bake->revision = Revision(root, inputs);
 	bake->id = inputs.id;
 	bake->skipped = inputs.skipped;
-	auto* state = bake.get();
-	bake->worker = std::jthread([state, scene = std::move(scene)](std::stop_token stop)
+	bake->worker = BackgroundJobManager::Instance().Start("Baking indirect lighting",
+		[settings = bake->settings, progress = &bake->progress, scene = std::move(scene)](std::stop_token stop)
 	{
-		try
-		{
-			state->result = IndirectBake::Run(scene, state->settings, stop, state->progress);
-		}
-		catch (const std::exception& e)
-		{
-			state->error = e.what();
-		}
-		state->done = true;
+		return IndirectBake::Run(scene, settings, stop, *progress);
 	});
 	job = std::move(bake);
 	report.clear();
@@ -673,8 +663,8 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 	{
 		if (job && (job->sceneId != root.uuid || job->path != SceneProperties::Instance()->scenePath))
 		{
-			job->worker.request_stop();
-			if (job->done)
+			job->worker.Cancel();
+			if (!job->worker.Valid() || job->worker.Ready())
 			{
 				job.reset();
 				nextCheck = 0;
@@ -749,24 +739,25 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 				}
 			}
 		}
-		else if (!job->done)
+		else if (job->worker.Valid() && !job->worker.Ready())
 		{
 			auto total = job->progress.total.load();
 			auto completed = job->progress.completed.load();
 			ImGui::ProgressBar(total ? float(completed) / float(total) : 0.f, {-1, 0}, total ? nullptr : "Building charts");
-			if (ImGui::Button("Cancel bake")) job->worker.request_stop();
-		}
-		else if (!job->error.empty())
-		{
-			report = job->error;
-			job.reset();
+			if (ImGui::Button("Cancel bake")) job->worker.Cancel();
 		}
 		else
 		{
+			if (job->worker.Valid()) job->result = job->worker.Get();
 			if (ImGui::Button("Apply bake")) Apply(root, environment);
 			ImGui::SameLine();
 			if (ImGui::Button("Discard bake")) job.reset();
 		}
+	}
+	catch (const BackgroundJobCancelled&)
+	{
+		report = "Bake cancelled.";
+		job.reset();
 	}
 	catch (const std::exception& e)
 	{

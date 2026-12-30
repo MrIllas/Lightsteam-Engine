@@ -26,6 +26,14 @@ private:
 struct NativeWindowProperties;
 struct CameraProperties;
 
+struct GameCameras
+{
+	Camera* primary = nullptr;
+	std::vector<Camera*> screen, feeds;
+
+	void Collect(GameObject* node, CameraProperties* bound = nullptr);
+};
+
 class ModuleRenderer3D : public Module
 {
 public:
@@ -43,6 +51,8 @@ public:
 
 	void OnResize(int width, int height);
 	std::function<void()> afterPresent;
+	uint64_t initialFrame = 0;
+	float2 offscreenSize = float2::zero;
 
 private:
 	RenderScene scene;

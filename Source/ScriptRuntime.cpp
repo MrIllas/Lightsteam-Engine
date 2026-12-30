@@ -19,6 +19,7 @@
 #include "ComponentMeshRenderer.h"
 #include "ComponentScript.h"
 #include "ComponentTransform.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "GameObject.h"
 #include "GameTime.h"
 #include "MeshImporter.h"
@@ -48,7 +49,6 @@ namespace Scripts
 		bool ending = false;
 		bool gameGizmos = false, nextGameGizmos = false, consumedLeft = false;
 		Json pausedDrawings = Json::array();
-		bool capturingDrawings = false;
 		std::string previewAssembly;
 		Json previewEntries;
 		const GizmoFields* editFields = nullptr;
@@ -248,7 +248,7 @@ namespace Scripts
 			{
 				Quat q(value.at("X"), value.at("Y"), value.at("Z"), value.at("W"));
 				if (q.LengthSq() < 1e-10f) throw std::runtime_error("Zero quaternion");
-				t.rotation = (basis.Inverted() * q.Normalized()).ToEulerXYZ() * RADTODEG;
+				t.rotation = MathGeoLibUtilities::ToEulerDegrees(basis.Inverted() * q.Normalized());
 			}
 			auto q = basis * t.GetRotationAsQuat();
 			return {{"X", q.x}, {"Y", q.y}, {"Z", q.z}, {"W", q.w}};
@@ -286,21 +286,6 @@ namespace Scripts
 			}
 			if (op == "gizmoDraw" || op == "gizmoHandle")
 			{
-				if (capturingDrawings)
-				{
-					if (op == "gizmoHandle")
-					{
-						const auto& handle = value.at(0);
-						if (handle == "Button") return false;
-						return value.at(handle == "RadiusHandle" ? 2 : 1);
-					}
-					if (pausedDrawings.size() + value.size() > 8192) throw std::runtime_error("Too many drawing commands.");
-					for (const auto& command : value)
-					{
-						pausedDrawings.push_back(command);
-					}
-					return true;
-				}
 				auto& view = Gizmos::Detail::view;
 				if (!view.camera) throw std::runtime_error("No active gizmo viewport");
 				auto submit = [&](const Json& command)
@@ -541,7 +526,7 @@ namespace Scripts
 					if (!basis) break;
 					orientation = basis->GetRotationAsQuat() * orientation;
 				}
-				copy->rotation = orientation.Normalized().ToEulerXYZ() * RADTODEG;
+				copy->rotation = MathGeoLibUtilities::ToEulerDegrees(orientation.Normalized());
 				clone->Init();
 				return Stage(std::move(clone))->uuid;
 			}
@@ -812,7 +797,7 @@ namespace Scripts
 					{
 						Quat q(values[0], values[1], values[2], values[3]);
 						if (q.LengthSq() < 1e-10f) return -2;
-						t->rotation = (basis.Inverted() * q.Normalized()).ToEulerXYZ() * RADTODEG;
+						t->rotation = MathGeoLibUtilities::ToEulerDegrees(basis.Inverted() * q.Normalized());
 					}
 					else
 					{
@@ -916,20 +901,7 @@ namespace Scripts
 			static_assert(SDL_SCANCODE_COUNT == 512);
 			if (syntheticInput)
 			{
-				auto fill = [](const char* key, auto& keys)
-				{
-					if (auto group = syntheticInput->find(key); group != syntheticInput->end())
-					{
-						for (auto& [code, state] : group->items())
-						{
-							auto index = std::strtoul(code.c_str(), nullptr, 10);
-							if (index < std::size(keys)) keys[index] = state.get<uint8_t>();
-						}
-					}
-				};
-				fill("key", f.keys);
-				fill("mouse", f.mouse);
-				f.wheel = syntheticInput->value("wheel", 0.f);
+				ReadSyntheticInput(f.keys, f.mouse, f.wheel);
 			}
 			else if (app->game || (gameFocused && ImGui::GetCurrentContext() && !ImGui::GetIO().WantTextInput))
 			{
@@ -946,14 +918,7 @@ namespace Scripts
 			if (!gizmos)
 			{
 				float x = -1, y = -1;
-				if (syntheticInput)
-				{
-					auto p = syntheticInput->value("pointer", std::vector<float>{-1, -1});
-					x = p.at(0);
-					y = p.at(1);
-				}
-				else
-					PlayerAPI::UIPointer(*app, x, y);
+				PlayerAPI::UIPointer(*app, x, y);
 				int uiWidth = f.width, uiHeight = f.height;
 				app->ui->MatchTarget(uiWidth, uiHeight, x, y);
 				app->ui->Frame(Root(), uiWidth, uiHeight, CameraProperties::Instance()->gameView);
@@ -1110,6 +1075,22 @@ namespace Scripts
 		return gameGizmos;
 	}
 
+	void ReadSyntheticInput(std::span<uint8_t> keys, std::span<uint8_t> mouse, float& wheel)
+	{
+		auto fill = [](const char* key, std::span<uint8_t> states)
+		{
+			if (!syntheticInput->contains(key)) return;
+			for (auto& [code, state] : syntheticInput->at(key).items())
+			{
+				auto index = std::strtoul(code.c_str(), nullptr, 10);
+				if (index < states.size()) states[index] = state.get<uint8_t>();
+			}
+		};
+		fill("key", keys);
+		fill("mouse", mouse);
+		wheel = syntheticInput->value("wheel", 0.f);
+	}
+
 	void BeginGameFrame()
 	{
 		// A runtime attachment must not switch simulation phases halfway through a frame.
@@ -1122,26 +1103,6 @@ namespace Scripts
 		if (!consumedLeft) return;
 		auto state = app->input->GetMouseButton(SDL_BUTTON_LEFT);
 		if (state == KEY_IDLE || state == KEY_DOWN) consumedLeft = false;
-	}
-
-	const Json& CaptureGameDrawings()
-	{
-		if (!syntheticInput) throw std::runtime_error("Drawing capture requires a simulation.");
-		if (GameTime::IsPaused()) return pausedDrawings;
-		pausedDrawings.clear();
-		if (!app || !nextGameGizmos) return pausedDrawings;
-		capturingDrawings = true;
-		try
-		{
-			UpdateFrame(true);
-		}
-		catch (...)
-		{
-			capturingDrawings = false;
-			throw;
-		}
-		capturingDrawings = false;
-		return pausedDrawings;
 	}
 
 	void DrawGameGizmos(Camera& camera, float x, float y, float width, float height, bool hovered)

@@ -1,10 +1,13 @@
 #include "UIStyle.h"
 #include "AudioTypes.h"
 #include "GameBuilder.h"
+#include "BackgroundJobManager.h"
 #include "Primitives.h"
+#include "EmberActions.h"
 #include "EmberPaths.h"
 #include "Authoring.h"
 #include "ModuleFileSystem.h"
+#include "ModuleResources.h"
 #include "ModuleEvolveEmber.h"
 #include "ProjectCatalog.h"
 #include "GameArchive.h"
@@ -38,6 +41,24 @@ namespace
 {
 	constexpr auto settingsFile = "BuildSettings.json";
 
+	void CheckBuild(const std::stop_token& stop)
+	{
+		if (stop.stop_requested()) throw BackgroundJobCancelled();
+	}
+
+	void CopyBuildFolder(const fs::path& source, const fs::path& target, const std::stop_token& stop)
+	{
+		CheckBuild(stop);
+		fs::create_directory(target);
+		for (const auto& entry : fs::directory_iterator(source))
+		{
+			CheckBuild(stop);
+			const auto destination = target / entry.path().filename();
+			if (entry.is_directory()) CopyBuildFolder(entry.path(), destination, stop);
+			else fs::copy_file(entry.path(), destination);
+		}
+	}
+
 	std::string PathText(const fs::path& path)
 	{
 		const auto bytes = path.generic_u8string();
@@ -65,6 +86,26 @@ namespace
 		return ProjectFile(Projects::FromUtf8(path), Projects::FromUtf8(root->path));
 	}
 
+	void CollectPlayFolders(const ProjectFolder& folder, GameBuilder::PlayAccess& folders)
+	{
+		if (!folder.CanAIRead() || !folder.CanUserRead() || Ember::VaultPath(folder.path)) return;
+		folders.insert(folder.path);
+		for (const auto* child : folder.children)
+		{
+			CollectPlayFolders(*child, folders);
+		}
+	}
+
+	bool IsLink(const fs::path& path)
+	{
+		return (GetFileAttributesW(path.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+	}
+
+	bool IsGameResource(Type type)
+	{
+		return type != Type::UNKNOWN && type != Type::SCENE && type != Type::SCRIPT && !IsEditorDocument(type);
+	}
+
 	void CheckOutput(const fs::path& output, const fs::path& folder)
 	{
 		const auto relative = output.lexically_relative(fs::weakly_canonical(fs::absolute(folder)));
@@ -85,33 +126,59 @@ namespace
 		Json sampling;
 	};
 
+	// A metadata file cannot redirect a staged resource to an arbitrary project file.
+	bool IsImportedFile(const fs::path& path, const std::string& id, Type type)
+	{
+		const auto folder = path.parent_path();
+		if (folder.parent_path() != PROJECT_ROOT || IsLink(PROJECT_ROOT) || IsLink(folder) || IsLink(path)) return false;
+		if (type == Type::MODEL) return folder == PROJECT_MODELS && path.extension() == ".mdl";
+		if (type == Type::MESH) return folder == PROJECT_MESHES && path.filename() == id + ".mh";
+		if (type == Type::TEXTURE) return folder == PROJECT_TEXTURES && path.filename() == id + ".dds";
+		if (folder != PROJECT_MATERIALS || path.stem() != id) return false;
+		const auto extension = PathText(path.extension());
+		return !extension.empty() && ModuleResources::GetResourceType(extension.substr(1)) == type;
+	}
+
 	class Exporter
 	{
 		GameArchive archive;
 		const GraphicsPipeline pipeline;
+		const std::stop_token stop;
 		std::map<std::string, Asset> assets;
 		std::map<std::string, CompiledShader> shaders, builtinShaders;
 		std::set<std::string> fullScreenMaterials, particleMaterials;
 		Json database = Json::object();
 		Json imageRequirements = Json::object();
 		const Authoring::Project* scripting = nullptr;
-		std::set<std::string> packingPrefabs;
+		const GameBuilder::PlayAccess* playFolders = nullptr;
+		Shader::IncludeAccess canRead;
+		std::set<std::string> packingPrefabs, packingStyles;
 		std::set<std::string> soundVariables;
 		std::map<std::string, std::set<std::string>> styleVariables;
 
 		Prefabs::Reader prefabSource = [this](const std::string& id) -> Json
 		{
+			CheckBuild(stop);
 			auto it = assets.find(id);
 			if (it == assets.end() || it->second.type != Type::PREFAB)
 			{
 				throw std::runtime_error("Missing prefab " + id);
 			}
 			auto& path = it->second.source;
-			return Json::parse(GameFiles::Read(AssetFile(path))).at("GameObjects");
+			return Json::parse(GameFiles::Read(SourceFile(path))).at("GameObjects");
 		};
+
+		fs::path SourceFile(const std::string& path) const
+		{
+			if (!playFolders) return AssetFile(path);
+			const auto file = Projects::FromUtf8(path);
+			if (!canRead(path) || IsLink(file)) throw std::runtime_error("Unavailable play resource.");
+			return ProjectFile(file, file.parent_path());
+		}
 
 		void RegisterAsset(const std::string& id, const Asset& asset)
 		{
+			CheckBuild(stop);
 			if (id.empty() || id.find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos ||
 				!assets.emplace(id, asset).second)
 			{
@@ -121,19 +188,35 @@ namespace
 
 		void IndexAssets(const fs::path& folder)
 		{
+			CheckBuild(stop);
+			if (playFolders && IsLink(folder)) return;
 			if (!fs::exists(folder)) return;
-			for (auto& entry : fs::recursive_directory_iterator(folder))
+			for (fs::recursive_directory_iterator entry(folder); entry != fs::recursive_directory_iterator(); ++entry)
 			{
-				auto path = entry.path();
-				if (path.extension() != ".meta" || !entry.is_regular_file()) continue;
+				CheckBuild(stop);
+				auto path = entry->path();
+				if (playFolders && entry->is_directory())
+				{
+					if (!playFolders->contains(PathText(path)) || IsLink(path)) entry.disable_recursion_pending();
+					continue;
+				}
+				if (path.extension() != ".meta" || !entry->is_regular_file()) continue;
 				auto source = path;
 				source.replace_extension();
 				if (!fs::is_regular_file(source)) continue;
+				Type sourceType = Type::UNKNOWN;
+				if (playFolders)
+				{
+					const auto extension = PathText(source.extension());
+					if (extension.empty() || IsLink(path) || IsLink(source)) continue;
+					sourceType = ModuleResources::GetResourceType(extension.substr(1));
+					if (!IsGameResource(sourceType)) continue;
+				}
 				try
 				{
 					auto meta = Json::parse(GameFiles::Read(path));
 					auto type = meta.at("Type").get<Type>();
-					if (type == Type::UNKNOWN || type == Type::SCENE || type == Type::SCRIPT || IsEditorDocument(type)) continue;
+					if (!IsGameResource(type) || (playFolders && sourceType != type)) continue;
 					auto id = meta.at("UUID").get<std::string>();
 					RegisterAsset(id,
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
@@ -150,15 +233,43 @@ namespace
 				}
 				catch (const std::exception& e)
 				{
-					throw std::runtime_error(path.string() + ": " + e.what());
+					CheckBuild(stop);
+					throw std::runtime_error(PathText(path) + ": " + e.what());
 				}
 			}
+		}
+
+		// The sandbox compiles the pending scripts. Their nested field values can
+		// already reference assets even when the editor has no matching schema.
+		void IncludePlayBindings(const Json& value)
+		{
+			CheckBuild(stop);
+			if (value.is_string())
+			{
+				const auto& id = value.get_ref<const std::string&>();
+				if (assets.contains(id)) Include(id, Type::UNKNOWN);
+			}
+			else if (value.is_structured())
+			{
+				for (const auto& child : value) IncludePlayBindings(child);
+			}
+		}
+
+		void ValidateScripts(const Json& objects)
+		{
+			if (!scripting) return;
+			const auto result = scripting->Validate(objects, [&](std::string id, Type expected)
+			{
+				Include(id, expected);
+			});
+			if (!result.ok) throw std::runtime_error(result.Message());
 		}
 
 		void PrepareObjects(Json& objects, bool importedModel = false)
 		{
 			for (auto& node : objects)
 			{
+				CheckBuild(stop);
 				if (node.contains("Lighting")) Include(node.at("Lighting"), Type::LIGHTING);
 				if (node.contains("Prefab")) Include(node.at("Prefab").at("Asset"), Type::PREFAB);
 				for (auto& c : node.at("Components"))
@@ -191,6 +302,15 @@ namespace
 					}
 					switch (c.at("Type").get<int>())
 					{
+						case SCRIPT:
+							if (playFolders)
+							{
+								for (const auto& entry : c.at("Entries"))
+								{
+									for (const auto& field : entry.at("fields")) IncludePlayBindings(field.at("value"));
+								}
+							}
+							break;
 						case ANIMATOR:
 							// The imported model owns this animator and retains its self-reference.
 							if (!importedModel) Include(c.at("Animator").value("model", ""), Type::MODEL);
@@ -227,7 +347,7 @@ namespace
 						{
 							if (pipeline != GraphicsPipeline::Polyx) PolyxMeshSettings::Strip(c);
 							auto id = c.value("Mesh Uuid", "");
-							if (id.empty() && c.value("Active", false))
+							if (!playFolders && id.empty() && c.value("Active", false))
 							{
 								throw std::runtime_error("Missing mesh on " + node.at("Name").get<std::string>());
 							}
@@ -342,6 +462,7 @@ namespace
 
 		void Include(const std::string& id, Type required)
 		{
+			CheckBuild(stop);
 			if (id.empty() && required != Type::UNKNOWN) return;
 			auto found = assets.find(id);
 			if (found == assets.end()) throw std::runtime_error("Missing resource " + id);
@@ -354,18 +475,26 @@ namespace
 			try
 			{
 				std::string bytes, path;
-				if (asset.type >= Type::UI_STYLE)
-					bytes = GameFiles::Read(AssetFile(asset.source));
+				if (asset.type == Type::MESH || asset.type == Type::MODEL || asset.type == Type::TEXTURE ||
+					asset.type == Type::MATERIAL || asset.type == Type::SKYBOX || asset.type == Type::RENDER_TEXTURE)
+				{
+					const auto imported = Projects::FromUtf8(asset.project);
+					if (playFolders && !IsImportedFile(imported, id, asset.type))
+						throw std::runtime_error("Missing or invalid imported resource.");
+					bytes = GameFiles::Read(ProjectFile(imported, PROJECT_ROOT));
+				}
 				else if (asset.type != Type::SHADER && asset.type != Type::PREFAB)
-					bytes = GameFiles::Read(ProjectFile(asset.project, "Project"));
+				{
+					bytes = GameFiles::Read(SourceFile(asset.source));
+				}
 				switch (asset.type)
 				{
 					case Type::ANIMATION_DATA:
-						path = "Animations/" + id + fs::path(asset.source).extension().string();
+						path = "Animations/" + id + PathText(Projects::FromUtf8(asset.source).extension());
 						if (!Json::accept(bytes)) throw std::runtime_error("Invalid animation asset.");
 						break;
 					case Type::AUDIO_CLIP:
-						path = "Audio/" + id + fs::path(asset.source).extension().string();
+						path = "Audio/" + id + PathText(Projects::FromUtf8(asset.source).extension());
 						break;
 					case Type::AUDIO_PLAYLIST:
 					{
@@ -378,6 +507,7 @@ namespace
 					case Type::UI_THEME:
 					case Type::UI_STYLE:
 					{
+						if (!packingStyles.insert(id).second) return;
 						auto sheet = UI::Parse(bytes);
 						for (const auto& [key, value] : sheet.variables) styleVariables[key].insert(value);
 						for (const auto& rule : sheet.rules)
@@ -390,15 +520,18 @@ namespace
 								else Include(clip, Type::AUDIO_CLIP);
 							}
 						}
-						for (auto& file : sheet.imports)
+						for (const auto& file : sheet.imports)
 						{
-							bool found = false;
-							for (auto& [other, info] : assets)
-								if (info.type == Type::UI_STYLE && (fs::path(info.source).filename() == file || other == file))
-									found = true;
-							if (!found)
-								throw std::runtime_error("Missing UI import " + file);
+							const auto imported = std::ranges::find_if(assets, [&](const auto& item)
+							{
+								const auto& info = item.second;
+								return info.type == Type::UI_STYLE && (item.first == file || info.name == file ||
+									info.name + ".lssui" == file || PathText(Projects::FromUtf8(info.source).filename()) == file);
+							});
+							if (imported == assets.end()) throw std::runtime_error("Missing UI import " + file);
+							if (playFolders) Include(imported->first, Type::UI_STYLE);
 						}
+						packingStyles.erase(id);
 						path = "UI/" + id + ".lssui";
 						break;
 					}
@@ -420,11 +553,7 @@ namespace
 					{
 						if (!packingPrefabs.insert(id).second) return;
 						auto rows = Prefabs::Resolve(id, prefabSource);
-						auto result = scripting->Validate(rows, [&](std::string dependency, Type expected)
-						{
-							Include(dependency, expected);
-						});
-						if (!result.ok) throw std::runtime_error(result.Message());
+						ValidateScripts(rows);
 						PrepareObjects(rows);
 						Prefabs::StripLinks(rows);
 						path = "Prefabs/" + id + ".prefab";
@@ -499,7 +628,7 @@ namespace
 					case Type::SHADER:
 					{
 						path = "Shaders/" + id + ".lssbin";
-						auto shader = ShaderCompiler::CompileForPlayer(GameFiles::Read(AssetFile(asset.source)), asset.source, pipeline);
+						auto shader = ShaderCompiler::CompileForPlayer(GameFiles::Read(SourceFile(asset.source)), asset.source, pipeline, canRead);
 						asset.name = shader.name;
 						bytes = Shader::Encode(shader);
 						shaders.emplace(id, std::move(shader));
@@ -518,6 +647,12 @@ namespace
 						break;
 					default: throw std::runtime_error("Unsupported resource type.");
 				}
+				if (playFolders && asset.type != Type::TEXTURE && asset.type != Type::MESH && asset.type != Type::SHADER &&
+					asset.type != Type::AUDIO_CLIP && asset.type != Type::UI_FONT && Ember::SensitiveText(bytes))
+				{
+					throw std::runtime_error("Play resource may contain credentials.");
+				}
+				CheckBuild(stop);
 				archive.Add(path, bytes);
 				database[id] = {{"type", asset.type}, {"path", path}, {"name", asset.name},
 					{"version", asset.version}, {"model", asset.model}};
@@ -532,40 +667,54 @@ namespace
 			}
 			catch (const std::exception& e)
 			{
+				CheckBuild(stop);
 				throw std::runtime_error(asset.source + " (" + id + "): " + e.what());
 			}
 		}
 
-	public:
-		Exporter(const fs::path& data, const GameConfig& game) :
-			archive(data, game.compressed), pipeline(game.graphics.pipeline) {}
-
-		void Run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
+		void Begin(const GameConfig& game)
 		{
-			scripting = &scripts;
-			for (const auto& root : FileSystemProperties::Instance()->Roots())
+			if (playFolders)
 			{
-				IndexAssets(Projects::FromUtf8(root->path));
+				for (const auto& path : *playFolders)
+				{
+					if (!path.contains('/')) IndexAssets(Projects::FromUtf8(path));
+				}
 			}
-			for (auto& [id, info] : assets)
-				if (info.type == Type::UI_STYLE)
-					Include(id, Type::UI_STYLE);
-			GameConfig game = settings.game;
-			game.graphics.PrepareBuild();
+			else
+			{
+				for (const auto& root : FileSystemProperties::Instance()->Roots())
+				{
+					IndexAssets(Projects::FromUtf8(root->path));
+				}
+				for (const auto& [id, info] : assets)
+				{
+					CheckBuild(stop);
+					if (info.type == Type::UI_STYLE) Include(id, Type::UI_STYLE);
+				}
+			}
 			for (const auto& profile : game.graphics.profiles)
 			{
+				if (playFolders && profile.pipeline != pipeline) continue;
 				if (!profile.postProcessing.empty()) Include(profile.postProcessing, Type::RENDER_PROFILE);
 			}
 			if (!game.uiTheme.empty())
 				Include(game.uiTheme, Type::UI_THEME);
+		}
+
+		void PackScenes(GameConfig& game, const GameBuilder::Settings& settings)
+		{
 			std::erase_if(game.scenes, [&](const std::string& path)
 			{
 				return std::find(settings.disabledScenes.begin(), settings.disabledScenes.end(), path) != settings.disabledScenes.end();
 			});
 			if (game.scenes.empty()) throw std::runtime_error("Enable at least one scene.");
 			std::set<std::string> paths;
+			// Leave one step for finalizing the resource archive.
+			BackgroundJobManager::ReportProgress(0, game.scenes.size() + 1);
 			for (auto& path : game.scenes)
 			{
+				CheckBuild(stop);
 				try
 				{
 					if (!SceneFormat::IsAssetPath(path))
@@ -576,32 +725,35 @@ namespace
 					auto scene = Json::parse(GameFiles::Read(file));
 					Prefabs::Refresh(scene.at("GameObjects"), true, prefabSource);
 					SceneFormat::Validate(scene, true);
-					auto result = scripts.Validate(scene.at("GameObjects"), [&](std::string id, Type expected)
-					{
-						Include(id, expected);
-					});
-					if (!result.ok) throw std::runtime_error(result.Message());
+					ValidateScripts(scene.at("GameObjects"));
 					PrepareObjects(scene.at("GameObjects"));
 					Prefabs::StripLinks(scene.at("GameObjects"));
 					auto name = "Scenes/" + path.substr(path.find_last_of('/') + 1);
 					if (!paths.insert(name).second) throw std::runtime_error("Duplicate scene filename.");
 					archive.Add(name, scene.dump());
 					path = name;
+					BackgroundJobManager::ReportProgress(paths.size(), game.scenes.size() + 1);
 				}
 				catch (const std::exception& e)
 				{
+					CheckBuild(stop);
 					throw std::runtime_error(path + ": " + e.what());
 				}
 			}
+		}
+
+		Json Finish(const std::vector<std::string>& include)
+		{
 			for (const auto& [id, asset] : assets)
 			{
+				CheckBuild(stop);
 				if (asset.type != Type::MESH && asset.type != Type::MATERIAL) continue;
-				const fs::path file = asset.source;
+				const auto file = Projects::FromUtf8(asset.source);
 				if (file.parent_path() != Primitives::folder) continue;
 				Include(id, asset.type);
-				database[id]["primitive"] = file.filename().generic_string();
+				database[id]["primitive"] = PathText(file.filename());
 			}
-			for (auto& id : settings.include)
+			for (const auto& id : include)
 			{
 				Include(id, Type::UNKNOWN);
 			}
@@ -633,6 +785,7 @@ namespace
 			}
 			for (auto& builtin : ShaderManager::Builtins())
 			{
+				CheckBuild(stop);
 				if (!builtin.package) continue;
 				if (pipeline != GraphicsPipeline::Polyx && std::string_view(builtin.name) == Shader::splat) continue;
 				if (!builtinShaders.contains(builtin.name))
@@ -641,13 +794,43 @@ namespace
 				describe(builtin.package, shader);
 				archive.Add(builtin.package, Shader::Encode(shader));
 			}
-			archive.Add("ResourceDatabase.json", database.dump());
+			CheckBuild(stop);
+			const auto resources = database.dump();
+			if (playFolders && Ember::SensitiveText(resources)) throw std::runtime_error("Play metadata may contain credentials.");
+			archive.Add("ResourceDatabase.json", resources);
 			archive.Finish();
+			requirements["images"] = std::move(imageRequirements);
+			return requirements;
+		}
+
+	public:
+		Exporter(const fs::path& data, const GameConfig& game, std::stop_token cancellation,
+			const GameBuilder::PlayAccess* folders = nullptr) :
+			archive(data, !folders && game.compressed), pipeline(game.graphics.pipeline), stop(std::move(cancellation)), playFolders(folders) {}
+
+		void Stage(const GameConfig& game, Json objects)
+		{
+			canRead = [this](const std::string& path)
+			{
+				return playFolders->contains(PathText(Projects::FromUtf8(path).parent_path()));
+			};
+			Begin(game);
+			PrepareObjects(objects);
+			Finish({});
+		}
+
+		void Run(const GameBuilder::Settings& settings, const fs::path& data, const Authoring::Project& scripts)
+		{
+			scripting = &scripts;
+			GameConfig game = settings.game;
+			game.graphics.PrepareBuild();
+			Begin(game);
+			PackScenes(game, settings);
 			Json manifest = game;
 			manifest["format"] = 2;
-			requirements["images"] = std::move(imageRequirements);
-			manifest["shaderRequirements"] = std::move(requirements);
+			manifest["shaderRequirements"] = Finish(settings.include);
 			GameFiles::Write(data / "GameConfig.json", manifest.dump(2));
+			BackgroundJobManager::ReportProgress(game.scenes.size() + 1, game.scenes.size() + 1);
 		}
 	};
 
@@ -694,6 +877,22 @@ namespace
 	}
 }
 
+GameBuilder::PlayAccess GameBuilder::PlayFolders()
+{
+	PlayAccess folders;
+	for (const auto& root : FileSystemProperties::Instance()->Roots())
+	{
+		CollectPlayFolders(*root, folders);
+	}
+	return folders;
+}
+
+void GameBuilder::StagePlay(const fs::path& data, const GameConfig& game, const Json& objects, const PlayAccess& folders, std::stop_token stop)
+{
+	CheckBuild(stop);
+	Exporter(data, game, stop, &folders).Stage(game, objects);
+}
+
 GameBuilder::Settings GameBuilder::LoadSettings()
 {
 	if (!fs::exists(settingsFile)) return {};
@@ -725,6 +924,7 @@ fs::path GameBuilder::Build(const Settings& settings)
 
 fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project& scripts, std::stop_token stop)
 {
+	CheckBuild(stop);
 	settings.game.Validate();
 	if (settings.output.empty()) throw std::runtime_error("Select an output folder.");
 	auto output = fs::weakly_canonical(fs::absolute(settings.output));
@@ -753,18 +953,21 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 		for (auto dll :
 			 {"SDL3.dll", "SDL3_ttf.dll", "Roboto-Medium.ttf", "physfs.dll", "DevIL.dll", "ILU.dll", "libpng16.dll", "zlib.dll"})
 		{
+			CheckBuild(stop);
 			fs::copy_file(bin / dll, staging / dll);
 		}
 		if (settings.symbols) fs::copy_file(bin / (player + ".pdb"), staging / (player + ".pdb"));
-		fs::copy(bin / "Licences", staging / "Licences", fs::copy_options::recursive);
+		CopyBuildFolder(bin / "Licences", staging / "Licences", stop);
 		if (!scripts.Assembly().empty())
 		{
+			CheckBuild(stop);
 			// Runtime libraries have long names, and staging includes a UUID.
-			fs::copy(bin / "DotNet", fs::path(L"\\\\?\\" + (staging / "DotNet").wstring()), fs::copy_options::recursive);
+			CopyBuildFolder(bin / "DotNet", fs::path(L"\\\\?\\" + (staging / "DotNet").wstring()), stop);
 			auto managed = staging / "Managed";
 			fs::create_directory(managed);
 			for (auto file : {"Lightsteam.dll", "Lightsteam.runtimeconfig.json", "Lightsteam.deps.json"})
 			{
+				CheckBuild(stop);
 				fs::copy_file(bin / "Managed" / file, managed / file);
 			}
 			auto dll = fs::path(scripts.Assembly());
@@ -777,20 +980,23 @@ fs::path GameBuilder::Package(const Settings& settings, const Authoring::Project
 			}
 		}
 		auto data = staging / "Game_Data";
-		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
-		Exporter(data, settings.game).Run(settings, data, scripts);
-		if (stop.stop_requested()) throw std::runtime_error("Build cancelled.");
+		CheckBuild(stop);
+		Exporter(data, settings.game, stop).Run(settings, data, scripts);
+		CheckBuild(stop);
 		// Keep previous exports intact, including any saves or files the user added.
 		auto target = output / settings.game.product;
 		for (int i = 2; fs::exists(target); ++i)
 		{
+			CheckBuild(stop);
 			target = output / (settings.game.product + "-" + std::to_string(i));
 		}
 		// A newly copied executable or runtime DLL can still have an open
 		// Windows file handle. Retry only transient sharing/access failures.
 		// MoveFileW never replaces a destination created by a concurrent build.
-		for (unsigned attempt = 0; !MoveFileW(staging.c_str(), target.c_str()); ++attempt)
+		for (unsigned attempt = 0; ; ++attempt)
 		{
+			CheckBuild(stop);
+			if (MoveFileW(staging.c_str(), target.c_str())) break;
 			const DWORD error = GetLastError();
 			if (attempt >= 20 || (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED))
 			{

@@ -30,7 +30,6 @@ public:
 	float4x4 globalTransform;
 
 	float3 position;
-	// Quat rotation;
 	float3 rotation;
 	float3 localScale;
 

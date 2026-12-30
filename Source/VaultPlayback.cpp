@@ -214,6 +214,7 @@ namespace AssetVault
 				bool valid = cache.at("settings") == settings && inputs.is_object() && inputs.contains(SourcePath(key));
 				for (const auto& [path, stamp] : inputs.items())
 				{
+					BackgroundJobManager::ThrowIfCancelled();
 					if (!valid || stamp.get<std::string>() != Stamp(directory, path))
 					{
 						valid = false;
@@ -223,10 +224,13 @@ namespace AssetVault
 				if (valid) return LoadPicture(image, 192);
 			}
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception&) {}
 		Playback player(directory, key);
 		if (const auto* take = player.Current()) player.time = take->length * .25f;
+		BackgroundJobManager::ThrowIfCancelled();
 		auto picture = player.Render(160);
+		BackgroundJobManager::ThrowIfCancelled();
 		try
 		{
 			if (!player.target->missingTextures)
@@ -295,6 +299,7 @@ namespace AssetVault
 	std::shared_ptr<VaultModel> Playback::Open(const std::string& path)
 	{
 		auto model = std::make_shared<VaultModel>(LoadModel(root, path));
+		BackgroundJobManager::ThrowIfCancelled();
 		if (!model->error.empty()) throw std::runtime_error(model->error);
 		if (model->model.parts.empty() && model->model.rig.bones.empty()) throw std::runtime_error("No mesh or skeleton in this file.");
 		if (model->model.parts.empty()) return model;
@@ -303,6 +308,7 @@ namespace AssetVault
 		{
 			for (const auto& [key, value] : data.at(path).items())
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				if (!value.is_string()) continue;
 				auto split = key.find('/');
 				if (split == key.npos) continue;
@@ -350,6 +356,7 @@ namespace AssetVault
 			for (const auto& path : model->inputs) versions[path] = Stamp(root, path);
 			for (const auto& [slot, maps] : model->textures)
 			{
+				BackgroundJobManager::ThrowIfCancelled();
 				for (const auto& [name, map] : maps)
 				{
 					if (!map.path.empty()) versions[map.path] = Stamp(root, map.path);
@@ -416,6 +423,7 @@ namespace AssetVault
 			if (remember) Save("meshes", signature, path.empty() ? "skeleton" : path);
 			return true;
 		}
+		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception& e)
 		{
 			warning = e.what();
@@ -567,6 +575,7 @@ namespace AssetVault
 		posed.resize(model.parts.size());
 		for (size_t i = 0; i < model.parts.size(); ++i)
 		{
+			BackgroundJobManager::ThrowIfCancelled();
 			auto& vertices = posed[i];
 			vertices.clear();
 			if (!visible[i]) continue;

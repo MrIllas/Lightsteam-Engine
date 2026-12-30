@@ -14,7 +14,6 @@ namespace Ember
 {
 	namespace
 	{
-		using namespace std::chrono_literals;
 		constexpr int attemptLimit = 3;
 		constexpr size_t parallelRuns = 2; // Cloud providers. A local server answers one request at a time.
 		constexpr size_t defaultTraceBytes = 96000, smallestTraceBytes = 12000, largestTraceBytes = 160000;
@@ -23,11 +22,6 @@ namespace Ember
 		{
 			const auto maximum = limit ? std::clamp<uint64_t>(limit / 10, 4096, 24000) : 24000;
 			return std::clamp<uint64_t>(3000 + 300ull * runs, 4096, maximum);
-		}
-
-		bool Ready(const auto& result)
-		{
-			return result.valid() && result.wait_for(0s) == std::future_status::ready;
 		}
 
 		std::string TimeLabel()
@@ -214,11 +208,12 @@ namespace Ember
 		if (!Running() || stopping || phase == Phase::Saving) return;
 		stopping = true;
 		for (auto& check : planChecks) check.second->Cancel();
+		preparation.Cancel();
 		waiting.clear();
 		unjudged.clear();
 		for (auto& work : working)
 		{
-			work.stop.request_stop();
+			work.result.Cancel();
 		}
 		for (auto& item : judging)
 		{
@@ -235,15 +230,15 @@ namespace Ember
 	{
 		Stop();
 		planChecks.clear();
-		if (preparation.valid()) preparation.wait();
+		preparation.Reset();
 		for (auto& work : working)
 		{
-			work.result.wait();
+			work.result.Wait();
 		}
 		CollectWork();
 		while (!unsaved.empty())
 		{
-			if (saving.valid()) saving.wait();
+			if (saving.Valid()) saving.Wait();
 			SaveFiles();
 		}
 		judging.clear();
@@ -254,7 +249,6 @@ namespace Ember
 			Finish("Stopped.");
 		}
 		phase = Phase::Idle;
-		preparation = {};
 		runner = {}; // Removes the project copies.
 	}
 
@@ -296,7 +290,7 @@ namespace Ember
 
 	void EvolveEmber::Prepare()
 	{
-		if (!preparation.valid())
+		if (!preparation.Valid())
 		{
 			bool pending = false;
 			for (const auto& [name, job] : planChecks)
@@ -325,12 +319,22 @@ namespace Ember
 				phase = Phase::Finished;
 				return;
 			}
-			preparation = std::async(std::launch::async, starter, setup);
+			preparation = BackgroundJobManager::Instance().Start("Preparing Ember practice",
+				[starter = starter, setup = setup](std::stop_token)
+			{
+				BackgroundJobManager::ThrowIfCancelled();
+				return starter(setup);
+			});
 		}
-		if (!Ready(preparation)) return;
+		if (!preparation.Ready()) return;
 		try
 		{
-			runner = preparation.get();
+			runner = preparation.Get();
+		}
+		catch (const BackgroundJobCancelled&)
+		{
+			Finish(message.empty() ? "Stopped." : message);
+			return;
 		}
 		catch (const std::exception& e)
 		{
@@ -466,7 +470,21 @@ namespace Ember
 			request.harness = report.candidates[item.candidate].harness;
 			request.tokenLimit = RunLimit();
 			Work work{item};
-			work.result = std::async(std::launch::async, runner, std::move(request), work.stop.get_token());
+			work.result = BackgroundJobManager::Instance().Start("Running Ember practice",
+				[runner = runner, request = std::move(request)](std::stop_token stop) mutable
+			{
+				BackgroundJobManager::ThrowIfCancelled();
+				auto result = runner(std::move(request), stop);
+				if (result.status == TrialResult::Stopped)
+				{
+					BackgroundJobManager::ReportCancelled();
+				}
+				else if (result.status == TrialResult::Failed || result.status == TrialResult::ProviderFailed || !result.filesError.empty())
+				{
+					BackgroundJobManager::ReportFailure();
+				}
+				return result;
+			});
 			working.push_back(std::move(work));
 		}
 	}
@@ -482,11 +500,15 @@ namespace Ember
 		std::vector<std::pair<Item, TrialResult>> done;
 		std::erase_if(working, [&](Work& work)
 		{
-			if (!Ready(work.result)) return false;
+			if (!work.result.Ready()) return false;
 			TrialResult result;
 			try
 			{
-				result = work.result.get();
+				result = work.result.Get();
+			}
+			catch (const BackgroundJobCancelled&)
+			{
+				result.status = TrialResult::Stopped;
 			}
 			catch (const std::exception& e)
 			{
@@ -900,9 +922,13 @@ namespace Ember
 	// One run at a time, because its scripts must compile together with those of the runs before it.
 	void EvolveEmber::SaveFiles()
 	{
-		if (Ready(saving)) PublishFiles();
-		if (saving.valid() || unsaved.empty()) return;
-		saving = std::async(std::launch::async, stager, setup.project, unsaved.front());
+		if (saving.Ready()) PublishFiles();
+		if (saving.Valid() || unsaved.empty()) return;
+		saving = BackgroundJobManager::Instance().Start("Saving Ember practice",
+			[stager = stager, project = setup.project, run = unsaved.front()](std::stop_token)
+		{
+			return stager(project, run);
+		}, BackgroundJobPolicy::Finish);
 	}
 
 	// The project history checks the disk right after the update of Evolve Ember. Files that appear later in
@@ -913,7 +939,7 @@ namespace Ember
 		unsaved.pop_front();
 		try
 		{
-			const auto run = saving.get();
+			const auto run = saving.Get();
 			PracticeFiles::Publish(run);
 			savedNotes += run.notes;
 			savedFolder = std::format("{}/{}", PracticeFiles::folder, session);

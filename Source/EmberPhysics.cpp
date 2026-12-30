@@ -2,14 +2,9 @@
 #include "ComponentCharacterController.h"
 #include "ComponentColliders.h"
 #include "ComponentJoints.h"
-#include "ComponentMeshRenderer.h"
 #include "ComponentRigidbody.h"
 #include "EmberActions.h"
 #include "GameObject.h"
-#include "MeshImporter.h"
-#include "MeshRenderer.h"
-#include "ModuleResources.h"
-#include "ResourceMesh.h"
 #include "ScriptRuntime.h"
 
 #include <algorithm>
@@ -95,30 +90,6 @@ namespace
 		return result;
 	}
 
-	void AddMeshes(GameObject* object, Json& meshes)
-	{
-		auto* colliders = object->GetComponent<ComponentColliders>(COLLIDERS);
-		const auto* mesh = colliders ? ComponentColliders::MeshOf(object) : nullptr;
-		if (mesh && std::ranges::any_of(colliders->entries, [](auto& entry) { return entry.shape == "MeshCollider"; }))
-		{
-			auto* resource = object->GetComponent<ComponentMeshRenderer>(MESH_RENDERER)->Resource();
-			auto& data = meshes[resource->GetUUID()];
-			if (data.is_null())
-			{
-				std::vector<float> positions;
-				for (auto& vertex : mesh->vertices)
-				{
-					positions.insert(positions.end(), {vertex.position.x, vertex.position.y, vertex.position.z});
-				}
-				data = {{"model", resource->modelUuid}, {"positions", positions}, {"indices", mesh->indices}};
-			}
-		}
-		for (auto* child : object->children)
-		{
-			AddMeshes(child, meshes);
-		}
-	}
-
 	template<class Group>
 	void RemoveEntry(GameObject* object, CO_TYPE type, const Json& args)
 	{
@@ -182,42 +153,6 @@ Json EmberPhysics::Edit(GameObject* object, const Json& args)
 		throw Ember::EditorIssue(error.what());
 	}
 	throw Ember::EditorIssue("Expected rigidbody, character, a collider type or a joint type.");
-}
-
-Json EmberPhysics::DescribeMeshes(GameObject* root)
-{
-	Json meshes = Json::object();
-	AddMeshes(root, meshes);
-	return meshes;
-}
-
-void EmberPhysics::LoadMeshes(const Json& meshes)
-{
-	for (auto& [id, data] : meshes.items())
-	{
-		// Without the constructor that uploads the mesh, because the worker has no graphics device.
-		auto renderer = std::make_unique<MeshRenderer>();
-		const auto positions = data.at("positions").get<std::vector<float>>();
-		for (size_t i = 0; i + 2 < positions.size(); i += 3)
-		{
-			renderer->mesh.vertices.emplace_back().position = {positions[i], positions[i + 1], positions[i + 2]};
-		}
-		data.at("indices").get_to(renderer->mesh.indices);
-		renderer->mesh.numFaces = uint(renderer->mesh.indices.size() / 3);
-		renderer->mesh.localAABB.SetNegativeInfinity();
-		for (auto& vertex : renderer->mesh.vertices)
-		{
-			renderer->mesh.localAABB.Enclose(vertex.position);
-		}
-		MeshImporter::Validate(renderer->mesh);
-
-		auto resource = std::make_unique<ResourceMesh>(id);
-		resource->modelUuid = data.at("model");
-		resource->meshRenderer = renderer.release();
-		// The pool owns the resource. This reference keeps it from being read from the project.
-		resource->IncreaseRC();
-		ResourceProperties::Instance()->resources[id] = resource.release();
-	}
 }
 
 void EmberPhysics::Remove(GameObject* object, const Json& args)

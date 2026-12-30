@@ -28,13 +28,24 @@ struct CameraRect
 	int x, y, width, height;
 };
 
+// Scene and Game cameras face +Z. Internal capture passes use the renderer's native basis.
+struct CameraLens : public Frustum
+{
+	bool positiveZ = false;
+
+	float3 WorldRight() const;
+	float3x4 ViewMatrix() const;
+	float4x4 ViewProjMatrix() const;
+	LineSegment UnProjectLineSegment(float x, float y) const;
+};
+
 // The raster lens includes guard pixels. The displayed lens is its final crop.
 struct CameraMapping
 {
 	CameraRect output{}, content{};
 	int width = 0, height = 0, columns = 0, rows = 0;
 	float4 crop = float4(0, 0, 1, 1);
-	Frustum draw, lens;
+	CameraLens draw, lens;
 	float pixelSize = 0;
 	// World units per unit of eye depth for a perspective motion step.
 	float pixelSlope = 0;
@@ -99,6 +110,7 @@ class Camera
 {
 public:
 	Camera();
+	void SyncTransform(class ComponentTransform& transform);
 	Camera(const Camera&) = delete;
 	Camera& operator=(const Camera&) = delete;
 	CameraOptions options;
@@ -174,7 +186,7 @@ public:
 	float3 position;
 	float3 reference;
 
-	Frustum frustum;
+	CameraLens frustum;
 	DrawMode drawMode = DrawMode::Shaded;
 
 	Renderer* renderer = nullptr;

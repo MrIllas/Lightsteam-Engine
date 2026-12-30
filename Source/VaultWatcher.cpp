@@ -78,6 +78,14 @@ namespace AssetVault
 	Catalog::Catalog() = default;
 	Catalog::~Catalog() = default;
 
+	void Catalog::Shutdown()
+	{
+		pending.Cancel();
+		watch.reset();
+		pending.Reset();
+		discoveries.reset();
+	}
+
 	void Catalog::Watch()
 	{
 		if (watch)

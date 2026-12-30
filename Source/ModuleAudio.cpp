@@ -19,9 +19,8 @@ namespace
 		auto* transform = node->GetComponent<ComponentTransform>(TRANSFORM);
 		if (!transform) return {};
 		auto rotation = transform->GetWorldRotation();
-		// Cameras look along +Z with +Y up, which puts -X on the right of the screen.
 		return {transform->GetWorldMatrix().Transposed().TranslatePart(), rotation.Transform(float3::unitZ),
-			rotation.Transform(-float3::unitX)};
+			rotation.Transform(float3::unitX)};
 	}
 
 	// An explicit override wins, then a listener away from any camera, then the visible camera.

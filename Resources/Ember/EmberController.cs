@@ -52,18 +52,31 @@ public sealed class EmberController : Behaviour
 		return value - (Input.GetKey(negative) || Input.GetKey(other) ? 1 : 0);
 	}
 
+	static Vector3 MovementDirection(float x, float z)
+	{
+		var camera = Camera.Main;
+		if (camera == null)
+			return new Vector3(x, 0, z).Normalized();
+
+		// In a top-down view the camera's up axis points toward the top of the screen.
+		var forward = camera.Forward;
+		if (forward.X * forward.X + forward.Z * forward.Z < 1e-8f)
+			forward = camera.transform.Up;
+		forward = new Vector3(forward.X, 0, forward.Z).Normalized();
+		var right = Vector3.Cross(Vector3.Up, forward);
+		return (forward * z + right * x).Normalized();
+	}
+
 	public override void WorldUpdate()
 	{
 		float dt = WorldTime.DeltaTime;
 		Vector3 direction = Vector3.Zero;
 		if (PlayerInput)
 		{
-			Vector3 forward = Camera.Main?.Forward ?? new Vector3(0, 0, -1);
-			forward = new Vector3(forward.X, 0, forward.Z).Normalized();
-			if (forward == Vector3.Zero) forward = new Vector3(0, 0, -1);
 			float x = Axis(Key.D, Key.Right, Key.A, Key.Left);
 			float z = Axis(Key.W, Key.Up, Key.S, Key.Down);
-			direction = (forward * z + Vector3.Cross(forward, Vector3.Up) * x).Normalized();
+			if (x != 0 || z != 0)
+				direction = MovementDirection(x, z);
 		}
 		bool moving = direction != Vector3.Zero;
 		bool running = PlayerInput && (Input.GetKey(Key.LeftShift) || Input.GetKey(Key.RightShift));
