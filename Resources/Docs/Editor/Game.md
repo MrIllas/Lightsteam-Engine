@@ -110,7 +110,7 @@ To pause only the simulation, set **World speed** to zero in [Project Settings >
 
 Click inside Game to give it the keyboard and mouse. Keys pressed in another panel do not reach the game. Press **Escape** to release a [locked cursor](../API/Cursor.md). Pause and switching to another window also release it.
 
-**Shift+Space** maximizes panels in the editor, so test that combination in an exported game.
+**Shift+Space** hides or restores editor tools, including [Find](Scene.md#find-nodes) in the live Scene. Test that combination in an exported game.
 
 ## Changes during Play
 

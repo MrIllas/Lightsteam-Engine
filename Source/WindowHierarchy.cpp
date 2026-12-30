@@ -1,6 +1,7 @@
 #include "AudioEditor.h"
 #include "ModuleUI.h"
 #include "SceneSettings.h"
+#include "SceneFind.h"
 #include "WindowHierarchy.h"
 #include "PrefabEditor.h"
 #include "ModuleFileSystem.h"
@@ -143,9 +144,13 @@ void WindowHierarchy::Toggle(Tree::Keys& keys, const std::string& key)
 
 bool WindowHierarchy::MatchesComponent(const Row& row) const
 {
+	return !filter || (row.folder.empty() && MatchesComponent(row.object, filter, filterKind));
+}
+
+bool WindowHierarchy::MatchesComponent(GameObject* object, int filter, const std::string& filterKind)
+{
 	if (!filter) return true;
-	if (!row.folder.empty()) return false;
-	auto* component = row.object->GetComponent(static_cast<CO_TYPE>(filter));
+	auto* component = object->GetComponent(static_cast<CO_TYPE>(filter));
 	if (!component) return false;
 	if (filterKind.empty()) return true;
 	if (filter == SCRIPT)
@@ -166,7 +171,7 @@ bool WindowHierarchy::MatchesComponent(const Row& row) const
 	return true;
 }
 
-void WindowHierarchy::ComponentFilter()
+void WindowHierarchy::ComponentFilter(GameObject* root, int& filter, std::string& filterKind, std::string& filterQuery)
 {
 	if (ImGui::IsWindowAppearing())
 	{
@@ -222,16 +227,18 @@ void WindowHierarchy::ComponentFilter()
 		}
 	}
 	std::set<std::string> classes;
-	for (const auto& row : rows)
+	auto collect = [&](auto& self, GameObject* node) -> void
 	{
-		if (!row.folder.empty()) continue;
-		auto* scripts = row.object->GetComponent<ComponentScript>(SCRIPT);
-		if (!scripts) continue;
-		for (const auto& entry : scripts->entries)
+		if (auto* scripts = node->GetComponent<ComponentScript>(SCRIPT))
 		{
-			if (!entry.className.empty() && matches(entry.className)) classes.insert(entry.className);
+			for (const auto& entry : scripts->entries)
+			{
+				if (!entry.className.empty() && matches(entry.className)) classes.insert(entry.className);
+			}
 		}
-	}
+		for (auto* child : node->children) self(self, child);
+	};
+	collect(collect, root);
 	if (!classes.empty()) ImGui::SeparatorText("Script classes");
 	ImGui::PushID("Classes");
 	for (const auto& name : classes) option(SCRIPT, name, name);
@@ -277,7 +284,7 @@ void WindowHierarchy::Toolbar()
 			expand = ImGui::MenuItem("Expand All");
 			collapse = ImGui::MenuItem("Collapse All");
 		}
-		ComponentFilter();
+		ComponentFilter(scene->root, filter, filterKind, filterQuery);
 		ImGui::EndPopup();
 	}
 	if (!narrow)
@@ -791,7 +798,7 @@ void WindowHierarchy::FolderColor(const Row& row)
 	}
 }
 
-void WindowHierarchy::Commands(const Row& row, bool menu)
+void WindowHierarchy::Commands(const Row& row, bool menu, SceneFind* find)
 {
 	auto& io = ImGui::GetIO();
 	const bool folder = !row.folder.empty();
@@ -802,11 +809,15 @@ void WindowHierarchy::Commands(const Row& row, bool menu)
 		if (menu) return ImGui::MenuItem(title, shortcut, false, available);
 		return available && io.KeyCtrl == ctrl && io.KeyShift == shift && ImGui::IsKeyPressed(key, false);
 	};
-	if (action("Rename", "F2", ImGuiKey_F2, writable, false))
+	if (action("Rename", "Ctrl+2", ImGuiKey_2, writable))
 	{
-		rename = row.key;
-		draft = row.label;
-		startRename = true;
+		if (find) find->Rename(row.object);
+		else
+		{
+			rename = row.key;
+			draft = row.label;
+			startRename = true;
+		}
 	}
 	if (action("Duplicate", "Ctrl+D", ImGuiKey_D, movable && !folder))
 	{
@@ -822,8 +833,8 @@ void WindowHierarchy::Commands(const Row& row, bool menu)
 	if (action("Copy", "Ctrl+C", ImGuiKey_C, row.depth && !folder)) Copy(false);
 	if (action("Paste", "Ctrl+V", ImGuiKey_V, writable && (!clipboard.empty() || !cutIds.empty()))) Paste(row.object, row.folder);
 	if (menu) ImGui::Separator();
-	if (action("Group into Folder", "Ctrl+G", ImGuiKey_G, movable && !folder)) Group(row, true);
-	if (action("Dissolve Folder", "Ctrl+Shift+G", ImGuiKey_G, writable && folder, true, true)) Remove(false, row);
+	if (!find && action("Group into Folder", "Ctrl+G", ImGuiKey_G, movable && !folder)) Group(row, true);
+	if (!find && action("Dissolve Folder", "Ctrl+Shift+G", ImGuiKey_G, writable && folder, true, true)) Remove(false, row);
 	if (action("Focus", "F", ImGuiKey_F, true, false)) Tree::Focus();
 	if (menu)
 	{
@@ -849,15 +860,15 @@ void WindowHierarchy::Commands(const Row& row, bool menu)
 	if (action("Delete", "Del", ImGuiKey_Delete, movable, false)) pending = [this, row] { Remove(false, row); };
 }
 
-void WindowHierarchy::Menu(const Row& row)
+void WindowHierarchy::Menu(const Row& row, SceneFind* find)
 {
 	const bool disabled = tree->Inherited(row.object, row.folder, tree->locked) || (ScriptUI::Scene().editingPrefab && !row.depth);
 	ImGui::BeginDisabled(disabled);
 	CreateMenu(row.object, row.folder);
-	if (ImGui::MenuItem("Create Folder")) Group(row, false);
+	if (!find && ImGui::MenuItem("Create Folder")) Group(row, false);
 	ImGui::EndDisabled();
 	ImGui::Separator();
-	Commands(row, true);
+	Commands(row, true, find);
 }
 
 void WindowHierarchy::SceneActions(ModuleEditor& editor, bool menu)
@@ -898,7 +909,7 @@ void WindowHierarchy::SceneActions(ModuleEditor& editor, bool menu)
 	{
 		auto moving = Tree::Selection(true);
 		std::erase(moving, object);
-		if (!moving.empty() && ImGui::MenuItem("Parent others to this object", nullptr, false, !tree->Locked(object)))
+		if (!moving.empty() && ImGui::MenuItem("Parent others to this node", nullptr, false, !tree->Locked(object)))
 		{
 			if (std::ranges::any_of(moving, PrefabRoot) || !Tree::Move(moving, object, {}, nullptr))
 			{
@@ -916,17 +927,9 @@ void WindowHierarchy::SceneActions(ModuleEditor& editor, bool menu)
 			break;
 		}
 		ImGui::Separator();
-		Menu(row);
+		Menu(row, &editor.Find());
 	}
-	else Commands(row, false);
-	if (startRename)
-	{
-		search.clear();
-		filter = 0;
-		filterKind.clear();
-		reveal = rename;
-		editor.ShowHierarchy();
-	}
+	else Commands(row, false, &editor.Find());
 	FinishCommands();
 }
 

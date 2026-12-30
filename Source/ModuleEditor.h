@@ -32,6 +32,7 @@ namespace Ember
 class Window;
 class WindowHierarchy;
 class WindowScene;
+class SceneFind;
 class WindowGame;
 class WindowLibrary;
 class WindowConsole;
@@ -103,6 +104,7 @@ public:
 	void ShowInspector();
 	void ShowHierarchy();
 	WindowHierarchy& Hierarchy() const;
+	SceneFind& Find() const;
 
 	uint64_t Icon(std::string_view label) const;
 	std::unique_ptr<ModuleAI> ai;

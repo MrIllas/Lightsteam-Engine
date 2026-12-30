@@ -20,7 +20,7 @@ namespace
 {
 	constexpr ImU32 referenceColor = IM_COL32(255, 164, 64, 255);
 
-	GameObject* ReferenceTarget(GameObject* root, GameObject* icon, const Inspector::ReferencePick& pick)
+	GameObject* ReferenceTarget(GameObject* root, const SceneGizmos& gizmos, GameObject* icon, const Inspector::ReferencePick& pick)
 	{
 		const auto& view = Gizmos::Detail::view;
 		const auto mouse = ImGui::GetMousePos();
@@ -34,7 +34,7 @@ namespace
 			if (hierarchy.Hidden(object)) return;
 			auto* pose = object->GetComponent<ComponentTransform>(TRANSFORM);
 			float2 p;
-			if (pose && !object->GetComponent(MESH_RENDERER) && pick.Compatible(*object) &&
+			if (pose && !gizmos.HasIcon(object) && !object->GetComponent(MESH_RENDERER) && pick.Compatible(*object) &&
 				Gizmos::Detail::Project(pose->GetWorldMatrix().Transposed().TranslatePart(), p))
 			{
 				list->AddCircleFilled({p.x, p.y}, 4.f, IM_COL32(18, 19, 20, 230));
@@ -86,14 +86,17 @@ ImRect SceneSelection::MeshBounds(GameObject& object)
 	return bounds;
 }
 
-void SceneSelection::References(GameObject* icon, bool hovered)
+void SceneSelection::References(SceneGizmos& gizmos, GameObject* icon, bool hovered)
 {
 	auto& pick = EditorProperties::Instance()->referencePick;
 	auto* root = SceneProperties::Instance()->root;
 	if (pick.Active())
 	{
-		auto* node = root && hovered ? ReferenceTarget(root, icon, pick) : nullptr;
-		pick.Point(node, hovered);
+		const bool cluster = hovered && gizmos.OverCluster();
+		if (cluster && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) gizmos.OpenCluster(true);
+		if (auto* chosen = gizmos.ChooseNode(true)) pick.Choose(chosen);
+		auto* node = root && hovered && !cluster ? ReferenceTarget(root, gizmos, icon, pick) : nullptr;
+		pick.Point(node, hovered && !cluster);
 	}
 	const auto id = pick.Highlight();
 	if (!root || id.empty()) return;
@@ -132,7 +135,7 @@ void SceneSelection::Apply(std::vector<std::string>& hits)
 	completed = requested;
 	// A context click on a member of the selection keeps the group intact.
 	if (mode == Mode::Replace && (requested != Action::Context || hits.empty())) selection->UnselectGO();
-	// A node can have both a mesh and several visible icons. Toggle it only once.
+	// A custom script badge and a mesh can refer to the same node.
 	std::unordered_set<std::string> ids(hits.begin(), hits.end());
 	ids.insert(icons.begin(), icons.end());
 	auto select = [&](auto& self, GameObject* node) -> void
@@ -169,11 +172,17 @@ void SceneSelection::Poll(VisualPick& picking, uint64_t generation)
 	revision = selection->selectionRevision;
 }
 
-void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon,
+void SceneSelection::Draw(VisualPick& picking, SceneGizmos& gizmos, GameObject* icon,
 	ImVec2 origin, ImVec2 size, bool hovered)
 {
 	lastFrame = ImGui::GetFrameCount();
 	const auto& io = ImGui::GetIO();
+	if (auto* chosen = gizmos.ChooseNode(false))
+	{
+		std::vector<std::string> hits{chosen->uuid};
+		Apply(hits);
+		return;
+	}
 	if (io.MouseDown[2] || io.MouseWheel || ImGui::GetDragDropPayload() ||
 		ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || !ImGui::IsMousePosValid())
 	{
@@ -202,6 +211,7 @@ void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameOb
 		box = false;
 		start = io.MousePos;
 		pressedIcon = icon ? icon->uuid : "";
+		pressedCluster = gizmos.OverCluster();
 		requested = context ? Action::Context : Action::Select;
 		if (!context && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) requested = Action::Inspect;
 		mode = Mode::Replace;
@@ -234,6 +244,11 @@ void SceneSelection::Draw(VisualPick& picking, const SceneGizmos& gizmos, GameOb
 	}
 	if (!released) return;
 	pressed = false;
+	if (!box && pressedCluster)
+	{
+		if (hovered) gizmos.OpenCluster(false);
+		return;
+	}
 	if (!box && !pressedIcon.empty())
 	{
 		std::vector<std::string> hits{pressedIcon};

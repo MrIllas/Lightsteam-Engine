@@ -4,6 +4,7 @@
 #include "ImGuiUtilities.h"
 
 struct SceneProperties;
+class SceneFind;
 class Renderer;
 namespace UIEditor
 {
@@ -14,7 +15,8 @@ class SceneToolbar
 {
 public:
 	static float Height();
-	bool Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas, bool input);
+	bool Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas,
+		SceneFind& find, bool input);
 	bool openSnaps = false;
 
 private:

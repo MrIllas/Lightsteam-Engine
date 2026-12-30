@@ -3,6 +3,7 @@
 #include "GameObject.h"
 #include "ScriptRuntime.h"
 #include "ModuleScene.h"
+#include "SceneSettings.h"
 #include "ModuleEditor.h"
 #include "ModuleResources.h"
 #include "Camera.h"
@@ -305,6 +306,10 @@ namespace UIEditor
 	{
 		return {(point.x - origin.x) / scale, (point.y - origin.y) / scale};
 	}
+	bool SceneTool::Visible(const UI::Canvas& canvas, GameObject* root) const
+	{
+		return canvas.root == root || (!isolate && canvas.settings.value("mode", "") == "Overlay");
+	}
 	void SceneTool::DrawCanvases(ModuleUI& ui, GameObject* root, Camera& camera, int w, int h)
 	{
 		texture.Resize(w, h);
@@ -313,7 +318,7 @@ namespace UIEditor
 		Graphics::Viewport(0, 0, w, h, clear, true);
 		for (auto& canvas : ui.canvases)
 		{
-			if (canvas.root != root && (isolate || canvas.settings.value("mode", "") != "Overlay"))
+			if (!Visible(canvas, root))
 				continue;
 			auto mode = canvas.settings["mode"];
 			canvas.settings["mode"] = "Overlay";
@@ -321,6 +326,30 @@ namespace UIEditor
 			canvas.settings["mode"] = mode;
 		}
 		texture.End();
+	}
+	void SceneTool::DrawHighlights(const ModuleUI& ui, const SceneProperties& scene, const SceneSettings& settings,
+		GameObject* root, const View& view, const UI::Element* selected) const
+	{
+		if (!settings.gizmos || !settings.outline) return;
+		auto outline = [&](GameObject* node, const UI::Rect& box)
+		{
+			if (!node || box.w <= 0 || box.h <= 0 || (scene.hidden && scene.hidden(node))) return;
+			const auto highlight = settings.Highlight(node);
+			if (highlight == SceneHighlight::None) return;
+			const float thickness = highlight == SceneHighlight::Child ? 1.f : 2.f;
+			ImGui::GetWindowDrawList()->AddRect(view.ToScreen(box.x, box.y), view.ToScreen(box.x + box.w, box.y + box.h),
+				SceneSettings::HighlightColor(highlight), 0.f, thickness);
+		};
+		for (const auto& canvas : ui.canvases)
+		{
+			if (!Visible(canvas, root)) continue;
+			outline(canvas.root, canvas.area);
+			for (const auto& item : canvas.items)
+			{
+				// EditSelected draws the active frame and its handles last.
+				if (&item != selected) outline(item.node, item.box.Intersect(item.clip));
+			}
+		}
 	}
 	void SceneTool::MoveView(const UI::Element* focused, const ImVec2& size, int w, int h, float fit)
 	{
@@ -331,7 +360,7 @@ namespace UIEditor
 			pan.x += io.MouseDelta.x;
 			pan.y += io.MouseDelta.y;
 		}
-		if (!ImGui::IsKeyPressed(ImGuiKey_F))
+		if (io.WantTextInput || !ImGui::IsKeyChordPressed(ImGuiKey_F))
 			return;
 		Focus(focused, size, w, h, fit);
 	}
@@ -473,7 +502,7 @@ namespace UIEditor
 		const auto high = view.ToScreen(item.box.x + item.box.w, item.box.y + item.box.h);
 		selectionMin = low;
 		selectionMax = high;
-		ImGui::GetWindowDrawList()->AddRect(low, high, IM_COL32(67, 192, 255, 255), 0.f, 2.f);
+		ImGui::GetWindowDrawList()->AddRect(low, high, SceneSettings::HighlightColor(SceneHighlight::Selected), 0.f, 2.f);
 		if (item.driven || locked)
 			return;
 		int handle = DrawHandles(item, area, view);
@@ -498,7 +527,7 @@ namespace UIEditor
 		}
 		return hit;
 	}
-	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input)
+	bool SceneTool::Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input, const SceneSettings& sceneSettings)
 	{
 		selectionMin = selectionMax = {};
 		if (!active || !Graphics::Recording())
@@ -522,7 +551,7 @@ namespace UIEditor
 		{
 			reference.Point(nullptr, hovered);
 			reference.locate.clear();
-			const char* hint = "Create a Canvas in the Hierarchy";
+			const char* hint = "Create a Canvas in Find";
 			list->AddText({origin.x + (size.x - ImGui::CalcTextSize(hint).x) * .5f, origin.y + size.y * .5f}, IM_COL32_WHITE, hint);
 			return true;
 		}
@@ -537,7 +566,8 @@ namespace UIEditor
 		const float fit = .9f * (std::min)(size.x / w, size.y / h);
 		if (!reference.locate.empty())
 		{
-			if (const auto* element = ui.Lookup(reference.locate)) Focus(element, size, w, h, fit);
+			if (reference.locate == root->uuid) Focus(nullptr, size, w, h, fit);
+			else if (const auto* element = ui.Lookup(reference.locate)) Focus(element, size, w, h, fit);
 			reference.locate.clear();
 		}
 		else if (hovered)
@@ -547,6 +577,7 @@ namespace UIEditor
 		const auto corner = view.ToScreen(float(w), float(h));
 		list->AddImage((ImTextureID)Graphics::UiTexture(texture.GetTexture()), view.origin, corner, {0, 1}, {1, 0});
 		list->AddRect(view.origin, corner, IM_COL32(144, 168, 200, 255));
+		DrawHighlights(ui, scene, sceneSettings, root, view, item);
 		const bool click = hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
 		const bool picking = reference.Active();
 		if (picking)
@@ -565,7 +596,7 @@ namespace UIEditor
 			}
 		}
 		if (picking) return true;
-		if (item && Part(selected, UI_RECTTRANSFORM))
+		if (item && Part(selected, UI_RECTTRANSFORM) && !(scene.hidden && scene.hidden(selected)))
 		{
 			const auto* parent = ui.Lookup(selected->parent->uuid);
 			const auto area = parent ? parent->box : UI::Rect{0, 0, float(w), float(h)};

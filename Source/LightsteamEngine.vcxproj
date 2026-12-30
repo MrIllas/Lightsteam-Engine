@@ -214,6 +214,7 @@
     <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="SceneSettings.cpp" />
     <ClCompile Include="SceneToolbar.cpp" />
+    <ClCompile Include="SceneFind.cpp" />
     <ClCompile Include="SceneNavigation.cpp" />
     <ClCompile Include="ScenePlacement.cpp" />
     <ClCompile Include="SceneSelection.cpp" />
@@ -320,6 +321,7 @@
     <ClInclude Include="LibraryThumbnails.h" />
     <ClInclude Include="SceneSettings.h" />
     <ClInclude Include="SceneToolbar.h" />
+    <ClInclude Include="SceneFind.h" />
     <ClInclude Include="SceneNavigation.h" />
     <ClInclude Include="ScenePlacement.h" />
     <ClInclude Include="SceneSelection.h" />

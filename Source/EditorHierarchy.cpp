@@ -354,7 +354,8 @@ std::vector<GameObject*> EditorHierarchy::Selection(bool rootsOnly)
 	return selected;
 }
 
-bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before)
+bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before,
+	bool keepSiblingFolders)
 {
 	auto& tree = EditorProperties::Instance()->hierarchy;
 	if (!parent || tree.Inherited(parent, folder, tree.locked)) return false;
@@ -384,13 +385,14 @@ bool EditorHierarchy::Move(const std::vector<GameObject*>& objects, GameObject* 
 	}
 	for (auto* object : objects)
 	{
-		if (object->parent != parent)
+		const bool changedParent = object->parent != parent;
+		if (changedParent)
 		{
 			if (UI::Part(object, UI_RECTTRANSFORM))
 				UIEditor::PreserveRect(*ScriptUI::Scene().app->ui, object, parent);
 			object->SetParent(parent);
 		}
-		Assign(object, folder);
+		if (changedParent || !keepSiblingFolders) Assign(object, folder);
 		parent->RemoveChildren(object);
 	}
 	auto& children = parent->children;

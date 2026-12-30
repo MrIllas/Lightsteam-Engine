@@ -3,6 +3,7 @@
 #include "UIEditor.h"
 #include "RenderTarget.h"
 #include "SceneDisplay.h"
+#include "SceneFind.h"
 #include "SceneGizmos.h"
 #include "SceneToolbar.h"
 #include "SceneTransform.h"
@@ -29,6 +30,7 @@ public:
 	void Deactivate();
 	bool Manipulating() const;
 	ImRect SelectionBounds(const std::vector<GameObject*>& objects) const;
+	SceneFind find;
 	ImVec2 gameResolution{960, 540};
 
 private:
@@ -41,7 +43,7 @@ private:
 
 	void UpdateDragPause();
 	void RenderSpace();
-	void SelectionActions(bool input, bool hovered);
+	void SelectionActions(bool input, bool shortcuts);
 	ComponentCamera* PreviewTarget(CameraPreview& state);
 	bool PreviewCamera(ImVec2 origin, ImVec2 size);
 	RenderTarget preview;

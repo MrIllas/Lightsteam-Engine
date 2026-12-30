@@ -2,6 +2,7 @@
 #include "EditorWorkspace.h"
 #include "EditorLayouts.h"
 #include "PanelMaximizer.h"
+#include "SceneFind.h"
 #include "SceneToolbar.h"
 #include "Window.h"
 
@@ -64,14 +65,22 @@ void EditorWorkspace::Start()
 	Apply({});
 }
 
-void EditorWorkspace::Toggle(PanelMaximizer& maximizer)
+void EditorWorkspace::Toggle(PanelMaximizer& maximizer, SceneFind* find)
 {
 	maximizer.Reset();
 	auto& saved = playing ? playTools : hidden;
 	auto visible = Visible();
+	// Find participates in hide/restore without becoming a dockable or saved panel.
+	constexpr auto findKey = "##SceneFind";
+	if (find && find->IsOpen())
+	{
+		visible.insert(findKey);
+		find->Close();
+	}
 	if (visible.empty())
 	{
 		Apply(saved);
+		if (find && saved.contains(findKey)) find->Open();
 		saved.clear();
 	}
 	else

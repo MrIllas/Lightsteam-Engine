@@ -3,6 +3,7 @@
 #include "RenderTarget.h"
 #include "imgui.h"
 struct SceneProperties;
+class SceneSettings;
 namespace Inspector
 {
 	class ReferencePicker;
@@ -17,7 +18,7 @@ namespace UIEditor
 		void Toggle();
 		bool Active() const;
 		bool Dragging() const;
-		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input);
+		bool Draw(ModuleUI& ui, SceneProperties& scene, Camera& camera, ImVec2 size, bool input, const SceneSettings& settings);
 		bool snap = true;
 		bool isolate = false;
 		ImVec2 selectionMin{}, selectionMax{};
@@ -32,6 +33,9 @@ namespace UIEditor
 			float2 ToCanvas(const ImVec2& point) const;
 		};
 		void DrawCanvases(ModuleUI& ui, GameObject* root, Camera& camera, int w, int h);
+		bool Visible(const UI::Canvas& canvas, GameObject* root) const;
+		void DrawHighlights(const ModuleUI& ui, const SceneProperties& scene, const SceneSettings& settings,
+			GameObject* root, const View& view, const UI::Element* selected) const;
 		void MoveView(const UI::Element* focused, const ImVec2& size, int w, int h, float fit);
 		void Focus(const UI::Element* focused, const ImVec2& size, int w, int h, float fit);
 		void BeginDrag(int handle, const UI::Element& item);

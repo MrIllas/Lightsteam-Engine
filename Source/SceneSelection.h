@@ -15,8 +15,8 @@ public:
 
 	void Poll(VisualPick& picking, uint64_t generation);
 	static ImRect MeshBounds(GameObject& object);
-	static void References(GameObject* icon, bool hovered);
-	void Draw(VisualPick& picking, const SceneGizmos& gizmos, GameObject* icon, ImVec2 origin, ImVec2 size, bool hovered);
+	static void References(SceneGizmos& gizmos, GameObject* icon, bool hovered);
+	void Draw(VisualPick& picking, SceneGizmos& gizmos, GameObject* icon, ImVec2 origin, ImVec2 size, bool hovered);
 	bool Pressed() const;
 	Action TakeAction();
 
@@ -30,6 +30,7 @@ private:
 	Action requested = Action::Select, completed = Action::Select;
 	bool pressed = false, box = false;
 	bool contextClick = false;
+	bool pressedCluster = false;
 	std::string pressedIcon;
 	std::vector<std::string> icons;
 };

@@ -704,7 +704,7 @@ void WindowLibrary::Shortcuts(bool tree)
 
 	auto* parent = tree ? currentFolder->parent : currentFolder;
 	if (!parent || (tree && parent->ReadOnly()) || (!tree && selected.empty())) return;
-	if (ImGui::IsKeyChordPressed(ImGuiKey_F2))
+	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2))
 	{
 		if (tree)
 		{
@@ -1017,7 +1017,7 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 		pendingDuplicate = std::move(targets);
 	}
 	if (renameable || deletable) ImGui::Separator();
-	if (renameable && ImGui::MenuItem("Rename", "F2", false, editable))
+	if (renameable && ImGui::MenuItem("Rename", "Ctrl+2", false, editable))
 	{
 		BeginRename(entry);
 	}

@@ -169,7 +169,7 @@ void ModuleEditor::LoadIcons()
 	load("Hierarchy/lock.png", {"Hierarchy.lock"});
 	load("Hierarchy/lock-open.png", {"Hierarchy.lock-open"});
 	load("Hierarchy/filter.png", {"Hierarchy.filter"});
-	load("Hierarchy/search.png", {"Hierarchy.search"});
+	load("Hierarchy/search.png", {"Hierarchy.search", "Find"});
 	load("Hierarchy/chevrons-down.png", {"Hierarchy.chevrons-down"});
 	load("Hierarchy/chevrons-up.png", {"Hierarchy.chevrons-up"});
 	load("Hierarchy/square-dashed.png", {"Hierarchy.square-dashed"});
@@ -252,7 +252,11 @@ bool ModuleEditor::Start()
 		usages->Find(path);
 		OpenPanel(*usages);
 	};
-	usages->revealObject = gameView->revealCamera;
+	usages->revealObject = [this](GameObject* node)
+	{
+		OpenPanel(*sceneView);
+		Find().Reveal(node);
+	};
 	usages->revealAsset = [this, library](const std::string& path)
 	{
 		if (!library->RevealFile(path, true)) return false;
@@ -741,11 +745,11 @@ void ModuleEditor::Shortcuts()
 	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
 	const bool allow = scene && (!app->scene->Playing() || inspecting) && !menuVisible && !busy && !dismissing;
 	auto* inspector = PanelByTitle("Inspector");
-	const auto tool = overlays.Radial(allow, Hierarchy().enabled, inspector->enabled, ember->enabled,
+	const auto tool = overlays.Radial(allow, Find().IsOpen(), inspector->enabled, ember->enabled,
 		drawer->enabled, *ember, imports.Pending() || vaultWindow->Importing());
 	switch (tool)
 	{
-		case EditorOverlays::Tool::Hierarchy: TogglePanel(Hierarchy()); break;
+		case EditorOverlays::Tool::Find: Find().Toggle(); break;
 		case EditorOverlays::Tool::Inspector: TogglePanel(*inspector); break;
 		case EditorOverlays::Tool::Ember: TogglePanel(*ember); break;
 		case EditorOverlays::Tool::Library: TogglePanel(*drawer); break;
@@ -760,7 +764,7 @@ bool ModuleEditor::SceneInputBlocked() const
 
 void ModuleEditor::ToggleTools()
 {
-	workspace.Toggle(maximizer);
+	workspace.Toggle(maximizer, sceneView->enabled ? &Find() : nullptr);
 	drawer->ResetSlide();
 	menuVisible = false;
 	focusView = true;
@@ -835,7 +839,12 @@ void ModuleEditor::DrawContext(float topInset)
 {
 	auto* viewport = ImGui::GetMainViewport();
 	const float center = viewport->GetCenter().x;
-	const float top = viewport->Pos.y + 8 + topInset;
+	float top = viewport->Pos.y + 8 + topInset;
+	if (Find().IsOpen() && (app->scene->editingPrefab || inspecting))
+	{
+		const auto* panel = ImGui::FindWindowByName("##SceneFind");
+		if (panel && panel->Active) top = ImMax(top, panel->Rect().Max.y + 6.f);
+	}
 	if (app->scene->editingPrefab)
 	{
 		ImGui::SetNextWindowViewport(viewport->ID);
@@ -862,6 +871,11 @@ void ModuleEditor::DrawContext(float topInset)
 WindowHierarchy& ModuleEditor::Hierarchy() const
 {
 	return *static_cast<WindowHierarchy*>(PanelByTitle("Hierarchy"));
+}
+
+SceneFind& ModuleEditor::Find() const
+{
+	return sceneView->find;
 }
 
 void ModuleEditor::ShowInspector()

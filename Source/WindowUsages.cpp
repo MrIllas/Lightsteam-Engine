@@ -56,14 +56,14 @@ void WindowUsages::Navigate(const ProjectHistory::Usage& usage)
 	auto& scene = ScriptUI::Scene();
 	if (scene.Playing())
 	{
-		message = "Stop Play to select an object in the editable scene.";
+		message = "Stop Play to select a node in the editable scene.";
 		return;
 	}
 	auto select = [this, id = usage.object]
 	{
 		auto* object = Scripts::Find(ScriptUI::Scene().Authored(), id);
 		if (object) revealObject(object);
-		else message = "This object has changed or been removed. Refresh the results.";
+		else message = "This node has changed or been removed. Refresh the results.";
 	};
 	if (usage.current)
 	{
@@ -101,7 +101,7 @@ void WindowUsages::DrawMatches()
 		const bool scene = usage.path.ends_with(".sc");
 		const char* action = "Show in Library";
 		if (settings) action = "Project Settings";
-		else if (usage.current) action = "Select Object";
+		else if (usage.current) action = "Select Node";
 		else if (scene) action = "Open Scene";
 
 		ImGui::Separator();

@@ -20,6 +20,7 @@ public:
 	std::function<void(GameObject*)> createEmber;
 
 private:
+	friend class SceneFind;
 	struct Row
 	{
 		GameObject* object;
@@ -30,13 +31,14 @@ private:
 
 	void Build(GameObject* object, int parent, int depth, int color);
 	void Toolbar();
-	void ComponentFilter();
 	bool MatchesComponent(const Row& row) const;
+	static void ComponentFilter(GameObject* root, int& filter, std::string& filterKind, std::string& filterQuery);
+	static bool MatchesComponent(GameObject* object, int filter, const std::string& filterKind);
 	void DrawRow(int index);
 	void Select(int index, bool toggle, bool range);
 	void Drag(int index);
 	void OrderFolders(int target, bool below, const std::string& movedFolder, const std::vector<GameObject*>& moved);
-	void Menu(const Row& row);
+	void Menu(const Row& row, class SceneFind* find = nullptr);
 	void CreateMenu(GameObject* parent, const std::string& folder = {});
 	struct Creation
 	{
@@ -46,7 +48,7 @@ private:
 	};
 	const std::vector<Creation>& Creations();
 	std::vector<Creation> creations;
-	void Commands(const Row& row, bool menu);
+	void Commands(const Row& row, bool menu, class SceneFind* find = nullptr);
 	void FinishCommands();
 	void FolderColor(const Row& row);
 	void Rename(const Row& row);

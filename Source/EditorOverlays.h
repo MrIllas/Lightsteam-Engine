@@ -11,13 +11,13 @@ public:
 	enum class Tool
 	{
 		None,
-		Hierarchy,
+		Find,
 		Inspector,
 		Ember,
 		Library
 	};
 
-	Tool Radial(bool allowOpen, bool hierarchy, bool inspector, bool emberOpen, bool library, WindowAIChat& chat, bool importing);
+	Tool Radial(bool allowOpen, bool find, bool inspector, bool emberOpen, bool library, WindowAIChat& chat, bool importing);
 	bool RadialOpen() const;
 	void Console(WindowConsole& console, float topInset);
 	bool EmberNotice(WindowAIChat& chat, float topInset, float rightInset = 0.f);

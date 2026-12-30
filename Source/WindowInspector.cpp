@@ -108,7 +108,7 @@ namespace
 			if (play)
 			{
 				if (ImGui::SmallButton("Unmark object")) removeObject = object;
-				ImGui::SetItemTooltip("Remove all Keep choices for this object");
+				ImGui::SetItemTooltip("Remove all Keep choices for this node");
 				ImGui::SameLine();
 			}
 			ImGui::TextUnformatted(entries.front()->second.name.c_str());

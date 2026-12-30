@@ -234,7 +234,7 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 	}
 
 	// Focus
-	if (app->input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selected && !ImGui::GetIO().KeyCtrl && !ImGui::GetIO().WantTextInput)
+	if (input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selectedGO && !io.KeyCtrl && !io.WantTextInput)
 	{
 		if (sProps->focus) sProps->focus();
 	}

@@ -10,12 +10,13 @@ class GameObject;
 enum class SceneSpace { Local, Global, Grid };
 enum class ScenePlane { XZ, XY, YZ };
 enum class SceneVisibility { Off, Selected, Always };
+enum class SceneHighlight { None, Child, Selected, Preview };
 
 struct SceneLayer
 {
 	const char* label;
 	const char* icon;
-	bool showIcon = false;
+	bool showIcon = true;
 	SceneVisibility visibility = SceneVisibility::Selected;
 	bool Visible(bool selected) const;
 };
@@ -41,6 +42,8 @@ public:
 	void Save();
 	void RefreshScripts();
 	Gizmos::SnapSettings Snapping() const;
+	SceneHighlight Highlight(GameObject* object) const;
+	static unsigned HighlightColor(SceneHighlight highlight);
 	static const char* ObjectIcon(GameObject* object);
 	static const char* LightName(GameObject* object);
 	static const char* ModeName(DrawMode mode);
@@ -53,6 +56,8 @@ public:
 	bool locked = false;
 	float flySpeed = 6.f;
 	bool gizmos = true;
+	bool spatialIcons = true;
+	std::string findHover;
 	bool icons3D = true;
 	bool fade = true;
 	bool outline = true;

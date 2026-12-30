@@ -39,10 +39,10 @@ namespace
 	const std::map<std::string, SceneLayer> defaultLayers = {
 		{"Camera", {"Camera", "Hierarchy.camera", true}},
 		{"Directional", {"Directional Light", "Hierarchy.sun", true}},
-		{"Point", {"Point Light", "Hierarchy.point", true}},
+		{"Point", {"Point Light", "Hierarchy.bulb", true}},
 		{"Spot", {"Spot Light", "Hierarchy.bulb", true}},
 		{"Area", {"Area Light", "Hierarchy.bulb", true}},
-		{"MeshRenderer", {"Mesh Renderer", "Hierarchy.cube", false, SceneVisibility::Off}},
+		{"MeshRenderer", {"Mesh Renderer", "Hierarchy.cube", true, SceneVisibility::Off}},
 		{"Rigidbody", {"Rigidbody", "Scene.weight"}},
 		{"CharacterController", {"Character Controller", "Scene.capsule"}},
 		{"BoxCollider", {"Box Collider", "Hierarchy.box"}},
@@ -70,6 +70,7 @@ const char* SceneSettings::ObjectIcon(GameObject* object)
 {
 	if (!object->parent) return "Hierarchy.hierarchy";
 	if (!object->prefab.is_null()) return "Hierarchy.packages";
+	if (!object->GetComponent(TRANSFORM)) return "Hierarchy.square-dashed";
 	if (object->GetComponent(CAMERA)) return defaultLayers.at("Camera").icon;
 	if (object->GetComponent(LIGHT)) return defaultLayers.at(LightName(object)).icon;
 	if (object->GetComponent(MESH_RENDERER)) return defaultLayers.at("MeshRenderer").icon;
@@ -84,8 +85,33 @@ const char* SceneSettings::ObjectIcon(GameObject* object)
 	{
 		if (!joints->entries.empty()) return defaultLayers.at(joints->entries.front().shape).icon;
 	}
-	if (object->GetComponent(TRANSFORM)) return "Hierarchy.axis-x";
-	return "Hierarchy.square-dashed";
+	return "Hierarchy.point";
+}
+
+SceneHighlight SceneSettings::Highlight(GameObject* object) const
+{
+	if (object->selected) return SceneHighlight::Selected;
+	auto highlight = SceneHighlight::None;
+	for (auto* node = object; node; node = node->parent)
+	{
+		if (!findHover.empty() && node->uuid == findHover && (node == object || !node->GetComponent(TRANSFORM)))
+		{
+			return SceneHighlight::Preview;
+		}
+		if (node->selected) highlight = SceneHighlight::Child;
+	}
+	return highlight;
+}
+
+unsigned SceneSettings::HighlightColor(SceneHighlight highlight)
+{
+	switch (highlight)
+	{
+	case SceneHighlight::Selected: return IM_COL32(255, 155, 44, 240);
+	case SceneHighlight::Child: return IM_COL32(72, 157, 255, 228);
+	case SceneHighlight::Preview: return IM_COL32(240, 244, 250, 230);
+	default: return 0;
+	}
 }
 
 const char* SceneSettings::ModeName(DrawMode mode)
@@ -173,6 +199,7 @@ void SceneSettings::Load()
 		snaps.angle = std::clamp(data.value("angle", snaps.angle), .001f, 360.f);
 		snaps.amount = std::clamp(data.value("amount", snaps.amount), .001f, 10000.f);
 		gizmos = data.value("gizmos", gizmos);
+		spatialIcons = data.value("spatialIcons", spatialIcons);
 		icons3D = data.value("3D", icons3D);
 		fade = data.value("fade", fade);
 		outline = data.value("outline", outline);
@@ -186,7 +213,10 @@ void SceneSettings::Load()
 		{
 			if (!layers.contains(name)) continue;
 			auto& layer = layers.at(name);
-			layer.showIcon = entry.value("icon", layer.showIcon);
+			// Old preferences wrote every icon flag, including the default off for physics and meshes.
+			const bool oldOptIn = !data.contains("spatialIcons") && name != "Camera" && name != "Directional" &&
+				name != "Point" && name != "Spot" && name != "Area";
+			layer.showIcon = oldOptIn || entry.value("icon", layer.showIcon);
 			layer.visibility = SceneVisibility(std::clamp(entry.value("state", int(layer.visibility)), 0, 2));
 		}
 		for (auto& [name, entry] : data["scripts"].items())
@@ -217,7 +247,7 @@ void SceneSettings::Save()
 			{"distance", snaps.distance}, {"angle", snaps.angle}, {"amount", snaps.amount},
 			{"gizmos", gizmos}, {"3D", icons3D}, {"fade", fade}, {"outline", outline}, {"wire", selectionWire},
 			{"debug", debugLines}, {"vertex", vertexNormals}, {"face", faceNormals},
-			{"icons", iconSize}, {"threshold", fadeSize}
+			{"icons", iconSize}, {"threshold", fadeSize}, {"spatialIcons", spatialIcons}
 		};
 		for (const auto& [name, layer] : layers)
 		{

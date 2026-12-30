@@ -36,10 +36,10 @@ Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to
 | --- | --- |
 | Ctrl+F | Focus the search box in the current search scope. |
 | Ctrl+A | Select the files and folders shown by the current search. Expanded meshes belong to their model. |
-| F2 | Rename a single file or folder. Files keep their extension. |
+| Ctrl+2 | Rename a single file or folder. Files keep their extension. |
 | Ctrl+D | Duplicate the selection in place with numbered names. Your clipboard stays unchanged. |
 
-With the folder tree focused, **F2** and **Ctrl+D** act on the current folder.
+With the folder tree focused, **Ctrl+2** and **Ctrl+D** act on the current folder.
 Stop Play to rename or duplicate items. Library roots and read-only items are protected.
 
 ## Find Usages

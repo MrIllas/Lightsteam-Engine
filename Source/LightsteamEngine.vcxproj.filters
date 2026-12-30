@@ -492,6 +492,9 @@
     <ClCompile Include="SceneToolbar.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="SceneFind.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="SceneNavigation.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -833,6 +836,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="SceneToolbar.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="SceneFind.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="SceneNavigation.h">

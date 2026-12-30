@@ -1,6 +1,8 @@
 # Hierarchy
 
-**View > Scene & Game > Hierarchy** shows the objects of the scene as a tree. Select a row to edit the object in the [Inspector](Inspector.md). Right-click a row for the menu.
+**View > Scene & Game > Hierarchy** opens the full scene tree with editor folders. You can keep it open
+alongside [Find](Scene.md#find-nodes). Both follow the same selection and keep separate searches.
+Select a row to edit the node in the [Inspector](Inspector.md). Right-click a row for the menu.
 
 ## Nodes and primitives
 
@@ -47,7 +49,7 @@ removes the type filter and keeps the name search.
 | Ctrl+A | Select visible objects. With a search or component filter, select only matches. Parents shown for context stay unselected. During Play, clear the filter to include collapsed descendants for [Keep on Stop](Inspector.md#keep-on-stop). |
 | Ctrl+F | Search. Combine it with the component filter. |
 | F | Frame the selection in [Scene](Scene.md) |
-| F2 | Rename |
+| Ctrl+2 | Rename a node or folder |
 | Ctrl+D | Duplicate. The copy gets the next number. |
 | Ctrl+X, Ctrl+C, Ctrl+V | Cut, copy, paste below the selected object |
 | Ctrl+G, Ctrl+Shift+G | Group objects in a folder, dissolve a folder |

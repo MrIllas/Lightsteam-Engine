@@ -34,7 +34,8 @@ public:
 	static void Assign(GameObject* object, const std::string& folder);
 	static void Dissolve(GameObject* owner, const std::string& folder);
 	static std::vector<GameObject*> Selection(bool rootsOnly = false);
-	static bool Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before);
+	static bool Move(const std::vector<GameObject*>& objects, GameObject* parent, const std::string& folder, GameObject* before,
+		bool keepSiblingFolders = false);
 	static void Focus();
 	static void FocusObjects(const std::vector<GameObject*>& objects);
 

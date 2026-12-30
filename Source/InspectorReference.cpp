@@ -39,6 +39,21 @@ namespace Inspector
 		return compatible.contains(node.uuid);
 	}
 
+	void ReferencePick::Choose(GameObject* node)
+	{
+		if (Active() && node && Compatible(*node)) candidate = node->uuid;
+	}
+
+	bool ReferencePick::Multiple() const
+	{
+		return Active() && batch;
+	}
+
+	void ReferencePick::Finish()
+	{
+		if (Multiple()) finish = true;
+	}
+
 	std::string ReferencePick::Highlight() const
 	{
 		const int frame = ImGui::GetFrameCount();
@@ -55,14 +70,14 @@ namespace Inspector
 			return;
 		}
 		if (ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) || ImGui::GetDragDropPayload()) return;
-		if (batch && ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !ImGui::GetIO().WantTextInput) finish = true;
+		if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && !ImGui::GetIO().WantTextInput) Finish();
 		if (!hovered) return;
 		const bool valid = node && Compatible(*node);
 		if (valid)
 		{
 			highlight = node->uuid;
 			highlighted = ImGui::GetFrameCount();
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) candidate = node->uuid;
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Choose(node);
 		}
 		if (node && !valid) ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
 		const char* name = valid ? node->name.c_str() : node ? "Incompatible target" : "Pick in Scene";
@@ -224,7 +239,7 @@ namespace Inspector
 			draw->AddLine(point(13, 11), point(8, 16), color, 1.3f * step);
 			draw->AddLine(point(4, 12), point(4, 16), color, 1.3f * step);
 			draw->AddLine(point(4, 16), point(8, 16), color, 1.3f * step);
-			ImGui::SetItemTooltip("%s", picking ? "Cancel picking" : batch ? "Pick multiple objects in the Scene" : "Pick in the Scene");
+			ImGui::SetItemTooltip("%s", picking ? "Cancel picking" : batch ? "Pick multiple nodes in Scene or Find" : "Pick in Scene or Find");
 			return pressed;
 		}
 

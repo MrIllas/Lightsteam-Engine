@@ -29,7 +29,7 @@ namespace
 		{
 			return offset.x > 0 ? Tool::Ember : Tool::Inspector;
 		}
-		return offset.y > 0 ? Tool::Library : Tool::Hierarchy;
+		return offset.y > 0 ? Tool::Library : Tool::Find;
 	}
 
 	void DrawSector(const Sector& sector, bool hovered, ImVec2 center, float radius)
@@ -75,7 +75,7 @@ bool EditorOverlays::RadialOpen() const
 	return radialOpen;
 }
 
-EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool hierarchy, bool inspector, bool emberOpen,
+EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool inspector, bool emberOpen,
 	bool library, WindowAIChat& chat, bool importing)
 {
 	constexpr auto popup = "##SceneRadial";
@@ -126,7 +126,7 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool hierarchy, bool
 
 	const Sector sectors[] =
 	{
-		{Tool::Hierarchy, "Hierarchy", {0, -1}, hierarchy},
+		{Tool::Find, "Find", {0, -1}, find},
 		{Tool::Inspector, "Inspector", {-1, 0}, inspector},
 		{Tool::Ember, "Ember", {1, 0}, emberOpen, chat.Working() != 0, chat.PendingRequest() != nullptr},
 		{Tool::Library, "Library", {0, 1}, library, importing}

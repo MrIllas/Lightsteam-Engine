@@ -177,7 +177,7 @@ namespace Inspector
 		else
 		{
 			ImGui::AlignTextToFramePadding();
-			ImGui::Text("%zu objects", nodes.size());
+			ImGui::Text("%zu nodes", nodes.size());
 		}
 		ImGui::SameLine(width - layerWidth + ImGui::GetStyle().WindowPadding.x);
 		ImGui::SetNextItemWidth(layerWidth);
@@ -285,14 +285,14 @@ namespace Inspector
 		const float button = ImGui::GetFrameHeight();
 		const float searchWidth = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.x;
 		const float reserve = root ? 0.f : searchWidth + 5 + (add ? button + 5 : 0);
-		const auto title = nodes.size() > 1 ? std::to_string(nodes.size()) + " objects selected" : first->name;
+		const auto title = nodes.size() > 1 ? std::to_string(nodes.size()) + " nodes selected" : first->name;
 		ImGui::SetNextItemWidth((std::max)(40.f, width - reserve));
 		if (ImGui::BeginCombo("##Object", title.c_str(), ImGuiComboFlags_HeightLarge))
 		{
 			ObjectMenu(config);
 			ImGui::EndCombo();
 		}
-		ImGui::SetItemTooltip("%s\nObject settings", title.c_str());
+		ImGui::SetItemTooltip("%s\nNode settings", title.c_str());
 		if (!root)
 		{
 			ImGui::SameLine();
@@ -318,7 +318,7 @@ namespace Inspector
 			ImGui::SameLine();
 			Keep();
 		}
-		if (locked) ImGui::TextDisabled("Selection contains locked objects");
+		if (locked) ImGui::TextDisabled("Selection contains locked nodes");
 		if (!root)
 		{
 			auto it = current();

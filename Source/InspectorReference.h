@@ -17,6 +17,9 @@ namespace Inspector
 		bool Cancelled() const;
 		void Cancel();
 		bool Compatible(const GameObject& node) const;
+		void Choose(GameObject* node);
+		bool Multiple() const;
+		void Finish();
 		void Point(GameObject* node, bool hovered);
 		std::string Highlight() const;
 		std::string locate;

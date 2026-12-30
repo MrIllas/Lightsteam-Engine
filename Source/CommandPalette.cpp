@@ -221,18 +221,17 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	else if (tree.Locked(parent)) reason = "Unlock the parent first";
 	for (const auto& item : hierarchy->Creations())
 	{
-		std::string location = "Hierarchy > New";
+		std::string location = "Scene > New";
 		if (*item.group) location += std::string(" > ") + item.group;
 		std::string name = "Create " + item.name;
 		if (std::string_view(item.group) == "Light Node") name += " Light";
-		commands.push_back({name, location, [&editor, hierarchy, parent, &item]
+		commands.push_back({name, location, [scene, parent, &item]
 		{
 			const auto count = parent->children.size();
 			item.create(parent);
 			if (parent->children.size() > count)
 			{
-				hierarchy->Reveal(parent->children.back());
-				editor.OpenPanel(*hierarchy);
+				scene->Select(parent->children.back(), false);
 			}
 		}, "", reason, "add node"});
 	}

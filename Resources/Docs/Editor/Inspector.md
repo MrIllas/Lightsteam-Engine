@@ -6,6 +6,12 @@ The object name, active state, layer and search stay above the scrolling list. A
 
 Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Drag a numeric field to adjust each value by the same amount, or type to give them all one value. Changing X preserves each object's Y and Z. The Inspector shows common components and matches repeated shapes and behaviours by type and order. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.
 
+## Picking a node
+
+Drag a node from [Find](Scene.md#find-nodes) onto a compatible reference field. You can also activate
+the field's picker and press **/** to search the entire scene, including nodes with no position.
+Choose a compatible result to assign it while keeping the current node in the Inspector.
+
 ## Keep on Stop
 
 1. Start [Play](Game.md). You can pause while you tune values.

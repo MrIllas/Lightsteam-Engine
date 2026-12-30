@@ -6,18 +6,6 @@
 #include "ShaderManager.h"
 #include <algorithm>
 
-namespace
-{
-	bool Selected(GameObject* object)
-	{
-		for (auto* node = object; node; node = node->parent)
-		{
-			if (node->selected) return true;
-		}
-		return false;
-	}
-}
-
 SceneDisplay::SceneDisplay(const SceneSettings& settings) : settings(settings)
 {
 }
@@ -46,7 +34,8 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 	{
 		const auto& item = scene.items[index];
 		auto* owner = item.component->owner;
-		if (!Selected(owner)) continue;
+		const auto highlight = settings.Highlight(owner);
+		if (highlight == SceneHighlight::None) continue;
 		if (!hasMask)
 		{
 			mask.Resize(int(size.x), int(size.y));
@@ -55,7 +44,9 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 			hasMask = true;
 		}
 		auto object = Renderer::DescribeObject(item);
+		// LS_SelectionMask encodes red minus green as +1 (selected), -1 (child) or +0.5 (Find).
 		object.settings[3] = owner->selected ? 1.f : 0.f;
+		if (highlight == SceneHighlight::Preview) object.settings[3] = .75f;
 		auto material = item.component->GetSharedMaterial();
 		auto* shader = material ? material->GetShader() : nullptr;
 		MaterialDraw pass;

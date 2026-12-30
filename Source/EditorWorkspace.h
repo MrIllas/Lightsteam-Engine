@@ -6,6 +6,7 @@
 
 class Window;
 class PanelMaximizer;
+class SceneFind;
 
 // Only tool visibility belongs to a workspace. Scene and Game are permanent views.
 class EditorWorkspace
@@ -15,7 +16,7 @@ public:
 
 	void Start();
 	void ForgetHidden();
-	void Toggle(PanelMaximizer& maximizer);
+	void Toggle(PanelMaximizer& maximizer, SceneFind* find = nullptr);
 	void SetPlaying(bool playing, PanelMaximizer& maximizer);
 	void BeforeFrame();
 	bool SavedOpen(const Window& panel) const;

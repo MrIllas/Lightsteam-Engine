@@ -22,7 +22,7 @@
 		<Console value="true" />
 		<Scene value="true" />
 		<Game value="true" />
-		<Hierarchy value="true" />
+		<Hierarchy value="false" />
 		<Inspector value="true" />
 		<Library value="true" />
 		<Vault value="false" />

@@ -1,4 +1,5 @@
 #include "SceneToolbar.h"
+#include "SceneFind.h"
 #include "AudioEditor.h"
 #include "GameTime.h"
 #include "ModuleAudio.h"
@@ -171,6 +172,8 @@ void SceneToolbar::Layers(SceneSettings& settings)
 	ImGui::SetNextItemWidth(unit * 10);
 	ImGui::SliderFloat("##Icon size", &settings.iconSize, .1f, 4.f, "%.2fx");
 	ImGui::SetItemTooltip("Icon size");
+	ImGui::Checkbox("Spatial icons", &settings.spatialIcons);
+	ImGui::SetItemTooltip("Show markers for spatial nodes without a visible mesh or a type icon");
 	ImGui::Checkbox("Fade Gizmos", &settings.fade);
 	ImGui::SameLine(unit * 10);
 	ImGui::SetNextItemWidth(unit * 10);
@@ -410,7 +413,8 @@ float SceneToolbar::Height()
 	return margin + ImGui::GetFrameHeight() + 2 * inset;
 }
 
-bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas, bool input)
+bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas,
+	SceneFind& find, bool input)
 {
 	const auto origin = ImGui::GetCursorScreenPos();
 	const float available = ImGui::GetContentRegionAvail().x - 2 * margin;
@@ -459,8 +463,11 @@ bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Rendere
 		groups[count++] = {Section::Snap, "SceneSnapping", 3, {move, rotate, scale}};
 	}
 
+	// Reserve the current node before expanding labels. Keep More accessible on narrow viewports.
+	const float reserved = ImClamp(available - Width() - 2 * inset - gap, 0.f, 11 * ImGui::GetFontSize() + gap);
 	float centerGap = 0;
-	const int visible = FitGroups(groups.data(), count, available, centerGap);
+	const int visible = FitGroups(groups.data(), count, available - reserved, centerGap);
+	centerGap += reserved;
 
 	bool hovered = false;
 	float x = origin.x + margin;
@@ -472,7 +479,20 @@ bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Rendere
 		const bool more = i == visible;
 		const auto& group = groups[i];
 		const float width = more ? Width() + 2 * inset : group.Measure(group.expanded);
-		if (i == right || (more && i < right)) x += centerGap;
+		if (i == right || (more && i < right))
+		{
+			const float center = origin.x + margin + available * .5f;
+			const float end = x + centerGap - gap;
+			const float half = ImMin(center - x, end - center);
+			ImRect bounds({x, y}, {end, y + height});
+			if (half * 2 >= reserved)
+			{
+				bounds.Min.x = center - half;
+				bounds.Max.x = center + half;
+			}
+			if (bounds.GetWidth() > 0 && find.Breadcrumb(bounds, input)) hovered = true;
+			x += centerGap;
+		}
 		const ImVec2 pos(x, y);
 		const ImVec2 end(x + width, y + height);
 		if (ImGui::IsMouseHoveringRect(pos, end)) hovered = true;

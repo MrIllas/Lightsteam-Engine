@@ -105,6 +105,7 @@ ImRect WindowScene::SelectionBounds(const std::vector<GameObject*>& objects) con
 
 void WindowScene::Deactivate()
 {
+	find.Close();
 	editorInstance->referencePick.Cancel();
 	display.picking.Cancel();
 	selection = {};
@@ -132,19 +133,29 @@ void WindowScene::RenderSpace()
 {
 	const ImVec2 size = ImGui::GetContentRegionAvail();
 	if (size.x < 1 || size.y < 1) return;
-	const bool input = !app.editor || !app.editor->SceneInputBlocked();
+	bool input = !app.editor || !app.editor->SceneInputBlocked();
 	auto& reference = editorInstance->referencePick;
 	const bool picking = reference.Active();
+	if (input && (picking || ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows)) &&
+		!ImGui::GetIO().WantTextInput && !Manipulating() && !ImGui::IsAnyMouseDown() && !ImGui::GetDragDropPayload() &&
+		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) &&
+		(ImGui::IsKeyChordPressed(ImGuiKey_Slash) || ImGui::IsKeyChordPressed(ImGuiKey_GraveAccent)))
+	{
+		find.Open();
+	}
 	auto& camera = camInstance->editorCamera;
 	const auto start = ImGui::GetCursorScreenPos();
 	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
 	ImGui::SetCursorScreenPos({start.x, top});
-	const bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, input);
+	const bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input);
+	if (app.editor && find.Draw(*app.editor, settings, input)) input = false;
+	const bool rename = input && !picking && !ImGui::IsAnyMouseDown() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2);
 	ImGui::SetCursorScreenPos(start);
-	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools))
+	if (GameTime::IsStopped() && uiTool.Draw(*app.ui, *sceneInstance, camera, size, input && !overTools, settings))
 	{
-		if (!picking && input && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+		if (!picking && input && !overTools && app.editor && ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
 			sceneInstance->GetSelectedGO()) app.editor->ShowInspector();
+		if (rename) SelectionActions(input, true);
 		return;
 	}
 	if (!reference.locate.empty())
@@ -201,7 +212,7 @@ void WindowScene::RenderSpace()
 	Gizmos::Detail::view.snaps = settings.Snapping();
 	auto* icon = gizmos.Draw(app, settings);
 	if (!picking) transform.Draw(settings, app.scene->generation);
-	SceneSelection::References(icon, hovered);
+	SceneSelection::References(gizmos, icon, hovered);
 	UpdateDragPause();
 	Gizmos::End();
 	channels.Merge(list);
@@ -210,10 +221,10 @@ void WindowScene::RenderSpace()
 	const bool context = ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right);
 	selection.Draw(display.picking, gizmos, icon, origin, windowSize,
 		hovered && (context || !Gizmos::CapturesMouse()) && !transform.Dragging());
-	SelectionActions(input, hovered && !context);
+	SelectionActions(input, (hovered && !context) || rename);
 }
 
-void WindowScene::SelectionActions(bool input, bool hovered)
+void WindowScene::SelectionActions(bool input, bool shortcuts)
 {
 	const auto action = selection.TakeAction();
 	if (!app.editor) return;
@@ -224,9 +235,9 @@ void WindowScene::SelectionActions(bool input, bool hovered)
 		app.editor->Hierarchy().SceneActions(*app.editor, true);
 		ImGui::EndPopup();
 	}
-	else if (hovered && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !Manipulating() && !ImGui::GetIO().WantTextInput &&
+	else if (shortcuts && ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows) && !Manipulating() && !ImGui::GetIO().WantTextInput &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) && !ImGui::GetDragDropPayload() &&
-		(ImGui::GetIO().KeyCtrl || ImGui::IsKeyPressed(ImGuiKey_F2, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false)))
+		(ImGui::GetIO().KeyCtrl || ImGui::IsKeyPressed(ImGuiKey_Delete, false)))
 	{
 		app.editor->Hierarchy().SceneActions(*app.editor, false);
 	}
@@ -291,7 +302,7 @@ bool WindowScene::PreviewCamera(ImVec2 origin, ImVec2 size)
 			state.pinned = pinned ? 0 : c->token;
 			state.generation = app.scene->generation;
 		}
-		ImGui::SetItemTooltip(pinned ? "Follow the selected camera" : "Keep this camera in view while editing other objects");
+		ImGui::SetItemTooltip(pinned ? "Follow the selected camera" : "Keep this camera in view while editing other nodes");
 		ImGui::PopStyleVar();
 		ImGui::SameLine();
 		ImGui::Text("%s   %d x %d", c->owner->name.c_str(), area.width, area.height);

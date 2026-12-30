@@ -1,6 +1,6 @@
 # Scene
 
-The Scene is where you place and move objects. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
+The Scene is where you place and move nodes. It has its own camera, separate from the game. During Play, press **F8** to inspect the live Scene or return to the Game.
 
 ## Scene toolbar
 
@@ -9,6 +9,32 @@ The icons at the top left of the Scene switch to **2D / Rect**, choose a draw mo
 In **2D / Rect**, use **Snap** and **Isolate** for the [Canvas](Game-UI.md). Click the cube icon at the top left to return to 3D.
 
 When space is tight, open **More Scene tools** for any controls that no longer fit. The editor remembers your transform, snapping and gizmo settings for each project.
+
+## Find nodes
+
+With the Scene focused, press **/** or the **backtick** key. You can also open **Find** from the
+path at the top center or the top of the **Space** wheel. This works in 3D, **2D / Rect** and the live Scene.
+
+- Clear the selection to search the whole scene. Select a node to search its branch, including nested children.
+  For multiple selections, Find starts at their nearest shared parent.
+- Click an arrow to expand a branch. Click a node to enter it. Click an ancestor in the path to move up.
+  The number beside a node counts its direct children.
+- Type a name or filter by component or script. **Spatial** shows nodes with a 3D Transform.
+  **Non-spatial** includes logic nodes and UI elements with only a RectTransform. Click the active filter to clear it.
+- **Ctrl+click** toggles a node and **Shift+click** selects a range. Selected nodes outside the results
+  appear at the end with a faint parent path. **Delete** and **Ctrl+D** act on the whole selection.
+- Right-click a node to add a child. Drag onto a node or an ancestor in the path to change parents.
+  Drop between rows to reorder siblings. Use the [Hierarchy](Hierarchy.md) for editor folders.
+
+| Key | Action |
+| --- | --- |
+| Up, Down | Browse results |
+| Right, Left | Expand or collapse a branch |
+| Enter | Select and enter the highlighted node |
+| Backspace | Return to the previous level when the query is empty |
+| Ctrl+2 | Rename a node |
+| F | Frame a node while browsing. An Empty Node frames its spatial descendants if it has any. |
+| Escape | Cancel an edit, clear a filter or close Find |
 
 ## Saving
 
@@ -97,6 +123,9 @@ Open the draw mode on the left of the toolbar to change how the Scene looks. It 
 Gizmos are the icons, outlines and lines that show what you cannot see in the game. The **Gizmos** button hides them all. The grid, the cube and the transform tools stay. Its arrow opens the options:
 
 - **3D Icons** makes icons smaller with distance and lets objects cover them. Turn it off for a fixed size. **Fade Gizmos** hides small, distant ones.
+- **Spatial icons** controls the hollow circle for a spatial node without a usable mesh or type icon.
+  Each node shows at most one icon. Point, spot and area lights use a bulb. Directional lights use a sun.
+  Click a numbered group of overlapping icons to choose a node.
 - **Selection Outline** draws an orange line around the selection and a blue one around its children. **Selection Wire** shows its triangles.
 - **Vertex Normals** and **Face Normals** apply to renderers that show normals in the [Inspector](Inspector.md).
 - The table sets an **Icon** and a **Gizmo** for each component: **Off**, **Selected** or **Always**. For example, set Box Collider to Always to see every box.
