@@ -414,11 +414,25 @@ float SceneToolbar::Height()
 	return margin + ImGui::GetFrameHeight() + 2 * inset;
 }
 
+ImRect SceneToolbar::Slot(ImVec2 corner, float width)
+{
+	return {corner.x - margin - width, corner.y + margin, corner.x - margin, corner.y + Height()};
+}
+
+void SceneToolbar::DrawPill(const ImRect& area)
+{
+	ImDrawList* list = ImGui::GetWindowDrawList();
+	const float rounding = area.GetHeight() * .5f;
+	list->AddRectFilled(area.Min, area.Max, ImGui::GetColorU32(ImGuiCol_WindowBg, .95f), rounding);
+	list->AddRect(area.Min, area.Max, ImGui::GetColorU32(ImGuiCol_Text, .18f), rounding);
+}
+
 bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas,
-	SceneFind& find, bool input)
+	SceneFind& find, bool input, float reserve)
 {
 	const auto origin = ImGui::GetCursorScreenPos();
-	const float available = ImGui::GetContentRegionAvail().x - 2 * margin;
+	const float slot = reserve > 0 ? reserve + gap : 0.f;
+	const float available = ImGui::GetContentRegionAvail().x - 2 * margin - slot;
 	const float height = Height() - margin;
 	const bool stopped = GameTime::IsStopped();
 	const bool rect = stopped && canvas.Active();
@@ -500,9 +514,7 @@ bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Rendere
 		ImGui::SetCursorScreenPos(pos);
 		if (ImGui::BeginChild(more ? "SceneMore" : group.name, {width, height}, 0, flags | ImGuiWindowFlags_NoBackground))
 		{
-			auto* list = ImGui::GetWindowDrawList();
-			list->AddRectFilled(pos, end, ImGui::GetColorU32(ImGuiCol_WindowBg, .95f), height * .5f);
-			list->AddRect(pos, end, ImGui::GetColorU32(ImGuiCol_Text, .18f), height * .5f);
+			DrawPill({pos, end});
 			ImGui::SetCursorPos({inset, inset});
 			if (more)
 			{

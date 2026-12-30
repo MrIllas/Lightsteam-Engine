@@ -123,6 +123,8 @@ private:
 	void EndRender();
 
 	void UpdateWindows();
+	// The room that Ember Chat takes on the right and the Library at the bottom.
+	ImVec2 DrawerInset() const;
 	// The space a running Game has, including while its view is closed.
 	ImVec2 GameRoom() const;
 	struct ViewGroup
@@ -142,6 +144,8 @@ private:
 
 	void MainMenuBar();
 	void Shortcuts();
+	// Escape goes to the drawer in focus, or closes the last one that had the focus.
+	void StepBack(bool busy);
 	void DrawContext(float topInset);
 	void SyncPlayback();
 	void SwitchCamera();
@@ -167,9 +171,11 @@ private:
 	WindowScene* sceneView = nullptr;
 	WindowGame* gameView = nullptr;
 	WindowLibrary* drawer = nullptr;
+	Window* lastDrawer = nullptr;
 	WindowConsole* console = nullptr;
 	bool menuVisible = false;
 	bool dismissing = false;
+	bool popupOpen = false;
 	bool inspecting = false;
 	bool visitedLive = false;
 	bool focusView = true;

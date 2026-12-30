@@ -21,7 +21,8 @@ namespace AssetVault
 				// The object is already rotated into the orbit basis. Map positive
 				// viewing distance to Vulkan depth [0, 1] with w = distance - z.
 				const float scale = camera->farPlane / (camera->nearPlane - camera->farPlane);
-				auto transform = float4x4::identity;
+				float4x4 transform = float4x4::identity;
+				transform[0][0] = -1;
 				transform[2][3] = -camera->distance;
 				const float4x4 projection(
 					camera->focal * height / width, 0, 0, 0,
@@ -37,12 +38,14 @@ namespace AssetVault
 			else
 			{
 				for (int i = 0; i < 16; i += 5) view.view[i] = 1;
+				view.view[0] = -1;
 				view.projection[0] = 1.26f;
 				view.projection[5] = 1.26f;
 				view.projection[10] = -.25f;
 				view.projection[14] = .5f;
 				view.projection[15] = 1;
 				std::copy_n(view.projection, 16, view.viewProjection);
+				view.viewProjection[0] = -view.projection[0];
 				view.style[1] = 1;
 				view.cameraPosition[2] = 2;
 			}
@@ -57,8 +60,8 @@ namespace AssetVault
 			view.environment[0] = 1;
 			view.environment[3] = .32f;
 			view.lightCount[0] = 2;
-			view.lights[0] = {{}, {.4f, -.8f, -.45f, 0}, {2.98f, 2.86f, 2.70f, 0}, {}};
-			view.lights[1] = {{}, {-.7f, -.1f, .7f, 0}, {1.48f, 1.70f, 2.04f, 0}, {}};
+			view.lights[0] = {{}, {-.4f, -.8f, -.45f, 0}, {2.98f, 2.86f, 2.70f, 0}, {}};
+			view.lights[1] = {{}, {.7f, -.1f, .7f, 0}, {1.48f, 1.70f, 2.04f, 0}, {}};
 			return view;
 		}
 
@@ -67,16 +70,17 @@ namespace AssetVault
 			auto rotation = float4x4::identity;
 			if (camera)
 			{
-				rotation.SetRow(0, camera->right, 0);
+				// The view matrix reflects X. Keep the object's rotation proper.
+				rotation.SetRow(0, -camera->right, 0);
 				rotation.SetRow(1, camera->up, 0);
 				rotation.SetRow(2, camera->back, 0);
 			}
 			else
 			{
 				float ca = cosf(yaw), sa = sinf(yaw), cb = cosf(pitch), sb = sinf(pitch);
-				rotation.SetRow(0, ca, 0, -sa, 0);
-				rotation.SetRow(1, -sa * sb, cb, -ca * sb, 0);
-				rotation.SetRow(2, sa * cb, sb, ca * cb, 0);
+				rotation.SetRow(0, ca, 0, sa, 0);
+				rotation.SetRow(1, sa * sb, cb, -ca * sb, 0);
+				rotation.SetRow(2, -sa * cb, sb, ca * cb, 0);
 			}
 			Graphics::ObjectData object{};
 			// Shader constants are column-major. Rotate (position - center) / span.
@@ -244,6 +248,7 @@ namespace AssetVault
 				options.state = draw.material.state;
 				options.state.cull = Graphics::CullMode::Off;
 				options.writeAlpha = true;
+				options.mirrored = true;
 				Graphics::Draw(draw.mesh, draw.material.program, options, draw.material.binding, &object);
 			}
 			Graphics::EndTarget();

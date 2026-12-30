@@ -573,8 +573,8 @@ GameObject* MeshImporter::GenerateGameObjects(aiNode* node, const aiScene* scene
 	Quat q = Quat(rotation.x, rotation.y, rotation.z, rotation.w);
 
 	ComponentTransform* transform = go->GetComponent<ComponentTransform>(TRANSFORM);
-	transform->position = float3(position.x, position.y, position.z);
-	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(q);
+	transform->position = MathGeoLibUtilities::MirrorX(float3(position.x, position.y, position.z));
+	transform->rotation = MathGeoLibUtilities::ToEulerDegrees(MathGeoLibUtilities::MirrorX(q));
 	transform->localScale = float3(localScale.x, localScale.y, localScale.z);
 
 
@@ -915,6 +915,7 @@ Meshe MeshImporter::GenerateMesh(aiMesh* mesh, Animation::Skin* skin, const aiSc
 		if (hasTex || channel == 1) Animation::GenerateTangents(newMesh, skin, false, channel == 1, logWarnings);
 	}
 
+	Animation::MirrorX(newMesh);
 	return newMesh;
 }
 

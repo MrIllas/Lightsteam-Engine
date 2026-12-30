@@ -384,7 +384,13 @@ namespace AssetVault
 	{
 		if (!source.error.empty()) throw std::runtime_error(source.error);
 		if (options.mode == ExtractMode::Model || options.mode == ExtractMode::Objects)
-			return ModelWriter{source}.Write(options);
+		{
+			// glTF is right-handed.
+			VaultModel converted = source;
+			Animation::MirrorX(converted.model.rig);
+			for (Animation::Part& part : converted.model.parts) Animation::MirrorX(part.mesh);
+			return ModelWriter{converted}.Write(options);
+		}
 		const auto& rig = source.model.rig;
 		if (rig.bones.empty()) throw std::runtime_error("No skeleton available for extraction.");
 		Animation::Rig result;

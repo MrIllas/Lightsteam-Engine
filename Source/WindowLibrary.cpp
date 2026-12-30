@@ -31,14 +31,6 @@
 
 namespace fs = std::filesystem;
 
-namespace
-{
-	float HeaderHeight()
-	{
-		return std::max(35.f, ImGui::GetFrameHeight() + 10.f);
-	}
-}
-
 #pragma region Window lifecycle
 
 WindowLibrary::WindowLibrary(LibraryThumbnails& thumbnails, bool enabled) : Window(enabled), thumbnails(thumbnails)
@@ -57,7 +49,7 @@ void WindowLibrary::LoadZoom(const pugi::xml_node& settings)
 {
 	view.SetZoom(settings.attribute("zoom").as_float(.25f));
 	const float height = settings.attribute("drawerHeight").as_float(.35f);
-	drawer.height = std::isfinite(height) && height > 0 && height < 1 ? height : .35f;
+	drawerHeight = std::isfinite(height) && height > 0 && height < 1 ? height : .35f;
 }
 
 void WindowLibrary::SaveZoom(pugi::xml_node settings) const
@@ -65,7 +57,7 @@ void WindowLibrary::SaveZoom(pugi::xml_node settings) const
 	if (!settings.attribute("zoom")) settings.append_attribute("zoom");
 	settings.attribute("zoom") = view.zoom;
 	if (!settings.attribute("drawerHeight")) settings.append_attribute("drawerHeight");
-	settings.attribute("drawerHeight") = drawer.height;
+	settings.attribute("drawerHeight") = drawerHeight;
 }
 
 void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
@@ -76,7 +68,7 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 		!ScriptUI::Scene().Playing())
 	{
 		const float bottom = viewport.Pos.y + viewport.Size.y;
-		const ImRect edge(viewport.Pos.x, bottom - ImGui::GetFontSize(), viewport.Pos.x + viewport.Size.x, bottom);
+		const ImRect edge(viewport.Pos.x, bottom - ImGui::GetFontSize(), viewport.Pos.x + viewport.Size.x - rightInset, bottom);
 		if (edge.Contains(io.MousePos))
 		{
 			enabled = true;
@@ -88,7 +80,7 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 	const bool scene = hovered && hovered->ID == ImHashStr("Scene");
 	if (payload && ImGui::IsMouseDown(ImGuiMouseButton_Left))
 	{
-		if (scene && !drawer.placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") &&
+		if (scene && !placementSource && dragged.size() == 1 && payload->IsDataType("ContentBrowserItem") &&
 			!ScriptUI::Scene().Playing())
 		{
 			const auto* asset = resInstance->Find<Resource>(static_cast<const char*>(payload->Data));
@@ -97,48 +89,35 @@ void WindowLibrary::HandleDrawerInput(const ImGuiViewport& viewport)
 				const auto type = asset->GetType();
 				if (type == RESOURCE_TYPE::MODEL || type == RESOURCE_TYPE::PREFAB || type == RESOURCE_TYPE::AUDIO_CLIP)
 				{
-					drawer.placementSource = payload->SourceId;
+					placementSource = payload->SourceId;
 				}
 			}
 		}
 		// The source tile can become completely clipped while the header is showing.
-		if (drawer.placementSource) ImGui::KeepAliveID(drawer.placementSource);
+		if (placementSource) ImGui::KeepAliveID(placementSource);
 		return;
 	}
 
 	// A clipped source tile cannot process its release. Finish its gesture before History records the drop.
-	if (drawer.placementSource && ImGui::GetActiveID() == drawer.placementSource)
+	if (placementSource && ImGui::GetActiveID() == placementSource)
 	{
 		ImGui::ClearActiveID();
 	}
-	drawer.placementSource = 0;
-}
-
-void WindowLibrary::Slide(float target)
-{
-	drawer.opening = drawer.target == 0 && target > 0;
-	if (drawer.target != target)
-	{
-		drawer.start = drawer.visible;
-		drawer.target = target;
-		drawer.progress = 0;
-	}
-	drawer.progress = std::min(1.f, drawer.progress + ImGui::GetIO().DeltaTime / .18f);
-	const float t = drawer.progress;
-	drawer.visible = std::lerp(drawer.start, target, t * t * (3.f - 2.f * t));
+	placementSource = 0;
 }
 
 void WindowLibrary::ResetSlide()
 {
-	drawer = {.height = drawer.height};
+	drawer.Reset();
+	placementSource = 0;
 }
 
 float WindowLibrary::DrawerHeight(float viewportHeight) const
 {
-	const float header = HeaderHeight();
+	const float header = EditorDrawer::HeaderHeight();
 	const float maximum = std::max(header, viewportHeight - header);
 	const float minimum = std::min(maximum, header + 5.f * ImGui::GetFrameHeightWithSpacing());
-	return std::clamp(std::round(viewportHeight * drawer.height), minimum, maximum);
+	return std::clamp(std::round(viewportHeight * drawerHeight), minimum, maximum);
 }
 
 float WindowLibrary::VisibleHeight() const
@@ -155,8 +134,8 @@ void WindowLibrary::SlideDrawer()
 		return;
 	}
 	float target = enabled ? 1.f : 0.f;
-	if (enabled && drawer.placementSource) target = HeaderHeight() / DrawerHeight(viewport.Size.y);
-	Slide(target);
+	if (enabled && placementSource) target = EditorDrawer::HeaderHeight() / DrawerHeight(viewport.Size.y);
+	drawer.Slide(target);
 }
 
 void WindowLibrary::DrawDrawer()
@@ -170,98 +149,57 @@ void WindowLibrary::DrawDrawer()
 	// Slide the full-sized browser under the bottom edge so scrolling and layout stay stable.
 	ImGui::SetNextWindowViewport(viewport.ID);
 	ImGui::SetNextWindowPos({viewport.Pos.x, viewport.Pos.y + viewport.Size.y - visible});
-	ImGui::SetNextWindowSize({viewport.Size.x, DrawerHeight(viewport.Size.y)});
+	ImGui::SetNextWindowSize({viewport.Size.x - rightInset, DrawerHeight(viewport.Size.y)});
 	if (drawer.opening && !keepFocus) ImGui::SetNextWindowFocus();
 	Update();
 }
 
+void WindowLibrary::StepBack()
+{
+	// NewFrame may already have cancelled the payload, but dragged still holds it here.
+	// Escape then only cancels the placement, or a cut, and leaves the drawer open.
+	if (!clipboard.cut && CanUseShortcuts()) enabled = false;
+}
+
 void WindowLibrary::DrawHeader()
 {
-	const auto pos = ImGui::GetWindowPos();
-	const float width = ImGui::GetWindowWidth();
-	const float height = HeaderHeight();
-	const float button = ImGui::GetFrameHeight();
-	const float padding = ImGui::GetStyle().WindowPadding.x;
-	const float center = pos.y + (height + 4.f) * .5f;
-	const float font = ImGui::GetFontSize();
-	const auto tint = ImGui::GetColorU32(ImGuiCol_Text);
-	auto* draw = ImGui::GetWindowDrawList();
-	draw->AddRectFilled(pos, {pos.x + width, pos.y + height}, ImGui::GetColorU32(ImGuiCol_TitleBgActive));
-	if (drawer.visible == 1 && enabled)
+	ImRect room = EditorDrawer::DrawHeader("Library");
+	if (drawer.visible == 1 && enabled && EditorDrawer::DragEdge(ImGuiDir_Up))
 	{
-		ImGui::SetCursorScreenPos(pos);
-		ImGui::InvisibleButton("##DrawerHeight", {width, 5});
-		if (ImGui::IsItemHovered() || ImGui::IsItemActive())
-		{
-			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
-			draw->AddRectFilled(pos, {pos.x + width, pos.y + 3}, ImGui::GetColorU32(ImGuiCol_SeparatorActive));
-		}
-		if (ImGui::IsItemActive())
-		{
-			const auto& viewport = *ImGui::GetMainViewport();
-			const float bottom = viewport.Pos.y + viewport.Size.y;
-			drawer.height = std::clamp((bottom - ImGui::GetMousePos().y) / viewport.Size.y, .1f, .95f);
-		}
+		const ImGuiViewport& viewport = *ImGui::GetMainViewport();
+		const float bottom = viewport.Pos.y + viewport.Size.y;
+		drawerHeight = std::clamp((bottom - ImGui::GetMousePos().y) / viewport.Size.y, .1f, .95f);
 	}
 
-	float left = pos.x + padding;
-	const float right = pos.x + width - padding;
-	if (auto icon = ImGui::GetLabelIcon("Library"))
-	{
-		draw->AddImage(icon, {left, center - font * .5f}, {left + font, center + font * .5f}, {0, 0}, {1, 1}, tint);
-		left += font + padding;
-	}
-	const float textY = center - font * .5f;
-	float end = right - button - padding;
+	const ImVec2 pos = ImGui::GetWindowPos();
+	const float padding = ImGui::GetStyle().WindowPadding.x;
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	std::string title = "Library   /   " + currentFolder->path;
-	if (drawer.placementSource && !dragged.empty())
+	if (placementSource && !dragged.empty())
 	{
 		constexpr const char* cancel = "Esc - Cancel";
-		end = right - ImGui::CalcTextSize(cancel).x;
-		draw->AddText({end, textY}, tint, cancel);
-		end -= padding;
+		room.Max.x -= ImGui::CalcTextSize(cancel).x;
+		draw->AddText({room.Max.x, room.Min.y}, ImGui::GetColorU32(ImGuiCol_Text), cancel);
+		room.Max.x -= padding;
 		title += "   /   " + dragged.front().name;
 	}
 	else
 	{
-		ImGui::SetCursorScreenPos({right - button, center - button * .5f});
-		// Match the options button that other windows draw in their tab bar.
-		const auto hover = ImGui::GetStyleColorVec4(ImGuiCol_TabHovered);
-		ImGui::PushStyleColor(ImGuiCol_Button, 0);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hover);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, hover);
-		ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, ImGui::GetStyle().FramePadding.y);
-		const bool clicked = ImGui::IconButton("Icon.More", "Library options");
-		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
-		if (clicked) ImGui::OpenPopup("##LibraryOptions");
+		if (EditorDrawer::OptionsButton(room, "Library options")) ImGui::OpenPopup("##LibraryOptions");
 		if (ImGui::BeginPopup("##LibraryOptions"))
 		{
 			DrawOptions();
 			ImGui::EndPopup();
 		}
 	}
-	if (end > left) ImGui::RenderTextEllipsis(draw, {left, textY}, {end, textY + font}, end, title.c_str(), nullptr, nullptr);
-	ImGui::SetCursorScreenPos({pos.x + padding, pos.y + height + ImGui::GetStyle().ItemSpacing.y});
+	if (room.GetWidth() > 0) ImGui::RenderTextEllipsis(draw, room.Min, room.Max, room.Max.x, title.c_str(), nullptr, nullptr);
+	ImGui::SetCursorScreenPos({pos.x + padding, pos.y + EditorDrawer::HeaderHeight() + ImGui::GetStyle().ItemSpacing.y});
 }
 
 void WindowLibrary::Update()
 {
-	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
-		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse;
-	if (keepFocus) flags |= ImGuiWindowFlags_NoFocusOnAppearing;
-	if (!enabled) flags |= ImGuiWindowFlags_NoInputs;
-	ImGui::SetNextWindowDockID(0);
-	if (ImGui::Begin(name.c_str(), nullptr, flags))
+	if (EditorDrawer::Begin(*this))
 	{
-		if (keepFocus) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
-		// NewFrame may already have cancelled the payload. Keep dragged until after the
-		// shortcut checks so Escape cannot cancel placement and dismiss the drawer together.
-		if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !clipboard.cut &&
-			CanUseShortcuts() && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-		{
-			enabled = false;
-		}
 		DrawHeader();
 		if (!inspection) SynchronizeScripts();
 		dropHint = std::exchange(nextDropHint, {});
@@ -309,7 +247,7 @@ void WindowLibrary::Update()
 			dragged.clear();
 			dragPath.clear();
 		}
-		else if (!dragged.empty() && !drawer.placementSource && ImGui::BeginTooltip())
+		else if (!dragged.empty() && !placementSource && ImGui::BeginTooltip())
 		{
 			if (dragged.size() == 1) ImGui::TextUnformatted(dragged.front().name.c_str());
 			else ImGui::Text("%zu items", dragged.size());

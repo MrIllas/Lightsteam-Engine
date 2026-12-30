@@ -34,6 +34,10 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Ember Chat slides in from the right like the Library and no longer docks or floats. The Scene, Game and Library make room for it. Drag its left edge to resize it and press **Escape** to step back and close it.
+- Ember and its workers show their activity at the right end of the Scene toolbar and over the running Game.
+- **Escape** closes the Library or Ember Chat, whichever has the focus. From the Scene, it closes the one you used last.
+- **Ctrl+Space** hides or restores the editor tools, instead of **Shift+Space**. The Library no longer has its own shortcut.
 - Moved Scene Tools into the Scene viewport. View controls use icons on the left and transform and snapping controls sit on the right. Narrow windows tuck extra controls into **More Scene tools**.
 - The Scene navigation cube stays visible when you move the pointer away.
 - Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **View** and add the Ember character from **Hierarchy > New > Ember**.
@@ -47,6 +51,9 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- **Escape** no longer closes the Library together with its open menu.
+- Imported models are no longer mirrored. Existing imports stay mirrored until you import them again.
+- The Ember character plays the matching animation when turning left or right.
 - The Scene grid no longer flickers on surfaces that share its plane. **Draw on top of meshes** is off by default.
 - Ember keeps track of work skipped after an error and returns to the checklist after answering a status question.
 - Conditional assignments in Ember procedures now carry through to later steps in the same iteration. Use `set` to update an existing variable.

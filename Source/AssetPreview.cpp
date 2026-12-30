@@ -31,6 +31,7 @@ namespace
 
 AssetPreview::AssetPreview(Resource& source)
 {
+	camera.frustum.positiveZ = true;
 	const auto id = source.GetUUID();
 	if (source.GetType() == RESOURCE_TYPE::MODEL || source.GetType() == RESOURCE_TYPE::PREFAB)
 	{
@@ -84,8 +85,8 @@ AssetPreview::AssetPreview(Resource& source)
 		}
 	}
 	scene.ambient = {.32f, .32f, .34f};
-	scene.lights.push_back({{0, 0, 0, 0}, {.4f, -.8f, -.45f, 0}, {.95f, .91f, .86f, 0}, {}});
-	scene.lights.push_back({{0, 0, 0, 0}, {-.7f, -.1f, .7f, 0}, {.47f, .54f, .65f, 0}, {}});
+	scene.lights.push_back({{0, 0, 0, 0}, {-.4f, -.8f, -.45f, 0}, {.95f, .91f, .86f, 0}, {}});
+	scene.lights.push_back({{0, 0, 0, 0}, {.7f, -.1f, .7f, 0}, {.47f, .54f, .65f, 0}, {}});
 	revision = Resource::Changes();
 }
 
@@ -120,7 +121,7 @@ void AssetPreview::Render(Graphics::Handle target, float2 size, const Orbit& orb
 	camera.SetAspectRatio(size.x / size.y);
 	camera.frustum.nearPlaneDistance = radius * .005f;
 	camera.frustum.farPlaneDistance = radius * 20;
-	const float3 offset(sinf(orbit.yaw) * cosf(orbit.pitch), sinf(orbit.pitch), cosf(orbit.yaw) * cosf(orbit.pitch));
+	const float3 offset(-sinf(orbit.yaw) * cosf(orbit.pitch), sinf(orbit.pitch), cosf(orbit.yaw) * cosf(orbit.pitch));
 	const float distance = radius * (materialRenderer ? 2.7f : 1.95f);
 	camera.Move(center + offset * (distance / orbit.zoom));
 	camera.LookAt(center);

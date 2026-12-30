@@ -122,7 +122,7 @@ public sealed class EmberController : Behaviour
 		float rate = new Vector3(actual.X, 0, actual.Z).Length();
 		if (MathF.Abs(turn) > 60)
 		{
-			Change(turn > 0 ? "Turn_Left" : "Turn_Right", false, 2);
+			Change(turn > 0 ? "Turn_Right" : "Turn_Left", false, 2);
 			lockTime = .19f;
 		}
 		else if (rate > .025f)

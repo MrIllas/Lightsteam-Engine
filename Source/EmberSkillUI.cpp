@@ -378,7 +378,7 @@ namespace Ember
 			});
 			if (removed) selected = 0;
 		}
-		bool open = !candidates.empty() && ImGui::GetActiveID() == id;
+		bool open = Suggesting();
 		auto select = [&]
 		{
 			auto& item = candidates[selected];

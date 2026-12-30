@@ -261,10 +261,10 @@ bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<Game
 		if (sceneView) area.Min.y += SceneToolbar::Height();
 		if (library && !library->hidden)
 		{
-			const auto& slide = library->drawer;
-			const float visible = library->enabled && !slide.placementSource ? 1.f : slide.visible;
+			const float visible = library->enabled && !library->placementSource ? 1.f : library->drawer.visible;
 			area.Max.y -= std::ceil(library->DrawerHeight(viewport->Size.y) * visible);
 		}
+		area.Max.x -= rightInset;
 		area.Expand(-std::round(12.f * scale));
 		const auto minimum = ImGui::GetStyle().WindowMinSize;
 		if (area.GetWidth() < minimum.x || area.GetHeight() < minimum.y) return false;

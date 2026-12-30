@@ -30,6 +30,28 @@ float3 MathGeoLibUtilities::ToEulerDegrees(const Quat& orientation)
 	return math::RadToDeg(float3(float(pitch), float(yaw), float(roll)));
 }
 
+float3 MathGeoLibUtilities::MirrorX(const float3& vector)
+{
+	return float3(-vector.x, vector.y, vector.z);
+}
+
+Quat MathGeoLibUtilities::MirrorX(const Quat& rotation)
+{
+	return Quat(rotation.x, -rotation.y, -rotation.z, rotation.w);
+}
+
+float4x4 MathGeoLibUtilities::MirrorX(const float4x4& matrix)
+{
+	// Negate the X row and column. Their shared entry changes sign twice.
+	float4x4 result = matrix;
+	for (int i = 1; i < 4; ++i)
+	{
+		result[0][i] = -result[0][i];
+		result[i][0] = -result[i][0];
+	}
+	return result;
+}
+
 AABB MathGeoLibUtilities::AffineBounds(const AABB& local, const float4x4& world)
 {
 	// A nonuniformly scaled parent and a rotated child can introduce shear.

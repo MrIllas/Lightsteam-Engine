@@ -41,6 +41,8 @@ public:
 
 	bool showDebug = false;
 	float column = .36f;
+	// Width taken by Ember Chat on the right.
+	float rightInset = 0;
 	bool CanCapture() const;
 	bool Inspects(const std::string& id) const;
 

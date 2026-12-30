@@ -91,6 +91,7 @@
     <ClCompile Include="ModuleEditor.cpp" />
     <ClCompile Include="EditorLayouts.cpp" />
     <ClCompile Include="EditorWorkspace.cpp" />
+    <ClCompile Include="EditorDrawer.cpp" />
     <ClCompile Include="EditorOverlays.cpp" />
     <ClCompile Include="PanelMaximizer.cpp" />
     <ClCompile Include="ModuleAI.cpp" />
@@ -239,6 +240,7 @@
     <ClInclude Include="ModuleEditor.h" />
     <ClInclude Include="EditorLayouts.h" />
     <ClInclude Include="EditorWorkspace.h" />
+    <ClInclude Include="EditorDrawer.h" />
     <ClInclude Include="EditorOverlays.h" />
     <ClInclude Include="PanelMaximizer.h" />
     <ClInclude Include="ModuleAI.h" />

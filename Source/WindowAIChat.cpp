@@ -3,8 +3,10 @@
 #include "Docs.h"
 #include <SDL3/SDL.h>
 #include "EditorTheme.h"
+#include "PugiXml/src/pugixml.hpp"
 #include <misc/cpp/imgui_stdlib.h>
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <ranges>
 #include <utility>
@@ -625,9 +627,7 @@ void WindowAIChat::Poll()
 	UpdateMascots();
 	if (!running || chat.Busy()) return;
 	if (chatSession.editor.cancelWork) chatSession.editor.cancelWork(chat.id);
-	auto* nav = ImGui::GetCurrentContext()->NavWindow;
-	const bool focused = enabled && nav && nav->RootWindow == ImGui::FindWindowByName(Title) &&
-		!ImGui::GetIO().AppFocusLost;
+	const bool focused = Focused() && !ImGui::GetIO().AppFocusLost;
 	if (focused || chat.Waiting() || chat.task || chat.turns.empty() || !chat.turns.back().error.empty()) return;
 	notice = std::string("Ember finished  ") + chat.Label();
 	noticeUntil = ImGui::GetTime() + 4;
@@ -715,7 +715,7 @@ void WindowAIChat::DrawArchiveConfirmation()
 			ImGui::CloseCurrentPopup();
 		}
 		ImGui::SameLine();
-		if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+		if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 		if (!chatSession.vault.error.empty()) ImGui::TextWrapped("%s", chatSession.vault.error.c_str());
 		ImGui::EndPopup();
 	}
@@ -1079,9 +1079,6 @@ void WindowAIChat::DrawFind(int owner)
 	}
 	if (!findOpen) return;
 
-	const auto& io = ImGui::GetIO();
-	const bool editing = ImGui::GetActiveID() == ImGui::GetID("##FindMessages");
-	const bool escape = focused && (editing || !io.WantTextInput) && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
 	const float side = ImGui::GetFrameHeight();
 	const float gap = ImGui::GetStyle().ItemSpacing.x;
 	std::string count;
@@ -1112,20 +1109,22 @@ void WindowAIChat::DrawFind(int owner)
 	ImGui::EndDisabled();
 	if (find.count && (enter || previous || next))
 	{
-		const bool back = previous || (enter && io.KeyShift);
+		const bool back = previous || (enter && ImGui::GetIO().KeyShift);
 		find.current = (find.current + (back ? find.count - 1 : 1)) % find.count;
 		find.reveal = true;
 		scroll = false;
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("x##CloseFind", {side, side}) || escape)
-	{
-		findOpen = false;
-		findQuery.clear();
-		find = {};
-		focus = true;
-	}
+	if (ImGui::Button("x##CloseFind", {side, side})) CloseFind();
 	ImGui::SetItemTooltip("Close search (Esc)");
+}
+
+void WindowAIChat::CloseFind()
+{
+	findOpen = false;
+	findQuery.clear();
+	transcript.find = {};
+	focus = !composer.Writing();
 }
 
 void WindowAIChat::DrawConversation()
@@ -1437,25 +1436,164 @@ void WindowAIChat::Shutdown()
 
 void WindowAIChat::Update()
 {
-	if (!ImGui::FindWindowByName(Title) && !ImGui::FindWindowSettingsByID(ImHashStr(Title)))
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	const bool visible = EditorDrawer::Begin(*this);
+	ImGui::PopStyleVar();
+	if (visible)
 	{
-		// Keep the position saved under an earlier title.
-		for (const char* title : {Ember::previousChatTitle, "AI Chat"})
-		{
-			auto* previous = ImGui::FindWindowSettingsByID(ImHashStr(title));
-			if (!previous) continue;
-			auto layout = *previous;
-			layout.ID = ImHashStr(Title);
-			ImGui::ClearWindowSettings(title);
-			*ImGui::CreateNewWindowSettings(Title) = layout;
-			break;
-		}
-	}
-	if (BeginWindow(ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse, {0, 0}))
-	{
+		TrackTyping();
+		DrawHeader();
 		if (chatFont) ImGui::PushFont(chatFont, 16.f);
 		DrawChat();
 		if (chatFont) ImGui::PopFont();
 	}
 	ImGui::End();
+	keepFocus = false;
 }
+
+#pragma region Drawer
+
+void WindowAIChat::LoadSettings(const pugi::xml_node& settings)
+{
+	const float width = settings.attribute("drawerWidth").as_float();
+	drawerWidth = std::isfinite(width) && width > 0 && width < 1 ? width : 0;
+}
+
+void WindowAIChat::SaveSettings(pugi::xml_node settings) const
+{
+	if (!settings.attribute("drawerWidth")) settings.append_attribute("drawerWidth");
+	settings.attribute("drawerWidth") = drawerWidth;
+}
+
+float WindowAIChat::DrawerWidth() const
+{
+	const float editor = ImGui::GetMainViewport()->Size.x;
+	const float maximum = std::round(editor * .6f);
+	const float minimum = std::min(340.f, maximum);
+	const float width = drawerWidth > 0 ? editor * drawerWidth : std::min(editor * .27f, 510.f);
+	return std::clamp(std::round(width), minimum, maximum);
+}
+
+float WindowAIChat::VisibleWidth() const
+{
+	return std::ceil(drawer.visible * DrawerWidth());
+}
+
+float WindowAIChat::ReservedWidth() const
+{
+	return enabled ? DrawerWidth() : VisibleWidth();
+}
+
+void WindowAIChat::SlideDrawer()
+{
+	const ImGuiViewport& viewport = *ImGui::GetMainViewport();
+	if (hidden || viewport.Size.x < 1 || viewport.Size.y < 1)
+	{
+		ResetSlide();
+		return;
+	}
+	drawer.Slide(enabled ? 1.f : 0.f);
+}
+
+void WindowAIChat::ResetSlide()
+{
+	drawer.Reset();
+}
+
+void WindowAIChat::DrawDrawer()
+{
+	const float visible = VisibleWidth();
+	if (visible <= 0) return;
+
+	// Slide the full-sized chat under the right edge so its text never wraps again on the way.
+	// The main menu covers the top of the editor, so the header starts below it.
+	ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+	const ImRect area = viewport->GetBuildWorkRect();
+	ImGui::SetNextWindowViewport(viewport->ID);
+	ImGui::SetNextWindowPos({area.Max.x - visible, area.Min.y});
+	ImGui::SetNextWindowSize({DrawerWidth(), area.GetHeight()});
+	if (drawer.opening && !keepFocus)
+	{
+		ImGui::SetNextWindowFocus();
+		focus = true;
+	}
+	Update();
+}
+
+void WindowAIChat::DrawHeader()
+{
+	ImRect room = EditorDrawer::DrawHeader(Title);
+	if (drawer.visible == 1 && enabled && EditorDrawer::DragEdge(ImGuiDir_Left))
+	{
+		const ImGuiViewport& viewport = *ImGui::GetMainViewport();
+		const float right = viewport.Pos.x + viewport.Size.x;
+		drawerWidth = std::clamp((right - ImGui::GetMousePos().x) / viewport.Size.x, .01f, .6f);
+		// Remember the width that fits, not how far the mouse went past it.
+		drawerWidth = DrawerWidth() / viewport.Size.x;
+	}
+	if (EditorDrawer::OptionsButton(room, "Ember Chat options")) ImGui::OpenPopup("##ChatOptions");
+	if (ImGui::BeginPopup("##ChatOptions"))
+	{
+		DrawOptions();
+		ImGui::EndPopup();
+	}
+	if (room.GetWidth() > 0)
+	{
+		ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), room.Min, room.Max, room.Max.x, Title, nullptr, nullptr);
+	}
+	ImGui::SetCursorScreenPos(ImGui::GetWindowPos() + ImVec2(EditorDrawer::Grip, EditorDrawer::HeaderHeight()));
+}
+
+bool WindowAIChat::Focused() const
+{
+	const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
+	return enabled && focused && focused->RootWindow == ImGui::FindWindowByName(Title);
+}
+
+void WindowAIChat::TrackTyping()
+{
+	const ImGuiContext& context = *ImGui::GetCurrentContext();
+	const bool typed = context.LastKeyboardKeyPressTime == context.Time || !context.IO.InputQueueCharacters.empty();
+	if (typed || !composer.Writing()) typedAt = context.IO.MousePos;
+}
+
+bool WindowAIChat::YieldsSpace() const
+{
+	const float nudge = ImGui::GetFontSize();
+	return composer.Writing() && ImLengthSqr(ImGui::GetIO().MousePos - typedAt) > nudge * nudge;
+}
+
+void WindowAIChat::StepBack()
+{
+	// The message box closes its own suggestions.
+	if (composer.Suggesting()) return;
+
+	if (findOpen && !browser.visible)
+	{
+		CloseFind();
+	}
+	else if (ImGui::IsAnyItemActive())
+	{
+		// Hide the navigation cursor, or Space would enter the text box again.
+		ImGui::ClearActiveID();
+		ImGui::SetNavCursorVisible(false);
+	}
+	else if (browser.visible)
+	{
+		browser.visible = false;
+		focus = false;
+	}
+	else if (!inspectedWorker.empty())
+	{
+		ShowLead();
+		focus = false;
+	}
+	else
+	{
+		enabled = false;
+	}
+	// A text box discards its changes when it sees Escape. Keep the key away from it.
+	ImGui::SetKeyOwner(ImGuiKey_Escape, ImHashStr(Title), ImGuiInputFlags_LockThisFrame);
+}
+
+#pragma endregion

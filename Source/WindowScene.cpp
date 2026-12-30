@@ -65,7 +65,7 @@ void WindowScene::Start()
 void WindowScene::Update()
 {
 	settings.RefreshScripts();
-	if (BeginEditorBackdrop(name.c_str(), bottomInset))
+	if (BeginEditorBackdrop(name.c_str(), inset))
 	{
 		RenderSpace();
 	}
@@ -147,7 +147,7 @@ void WindowScene::RenderSpace()
 	const auto start = ImGui::GetCursorScreenPos();
 	const float top = ImMax(start.y, ImGui::GetCurrentWindow()->Viewport->GetBuildWorkRect().Min.y);
 	ImGui::SetCursorScreenPos({start.x, top});
-	bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input);
+	bool overTools = toolbar.Draw(settings, *sceneInstance, *camera.renderer, uiTool, find, input, toolbarReserve);
 	if (app.editor && find.Draw(*app.editor, settings, input)) input = false;
 	float reserved = 0;
 	const bool overTasks = DrawTasks(start, size, input, reserved);

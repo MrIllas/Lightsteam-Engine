@@ -77,19 +77,6 @@ void Camera::Move(const float3& movement)
 	frustum.pos = movement;
 }
 
-float* Camera::GetViewMatrix()
-{
-	viewMatrix = frustum.ViewMatrix();
-	viewMatrix.Transpose();
-	return &viewMatrix.v[0][0];
-}
-
-float* Camera::GetProjectionMatrix()
-{
-	projectionMatrix = frustum.ProjectionMatrix().Transposed();
-	return &projectionMatrix.v[0][0];
-}
-
 void Camera::SetRenderer(float2 size)
 {
 	renderer = new Renderer(size, this);

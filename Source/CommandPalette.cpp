@@ -85,23 +85,23 @@ void CommandPalette::ProjectCommands(ModuleEditor& editor, Commands& commands)
 
 void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 {
-	auto panel = [&](const char* title, const std::string& location, const char* shortcut = "")
+	auto panel = [&](const char* title, const std::string& location)
 	{
 		if (auto* window = editor.PanelByTitle(title))
 		{
 			const char* label = window->name == "Find Usages" ? "Open Find Usages Panel" : title;
 			commands.push_back({label, location, [&editor, window] { editor.OpenPanel(*window); },
-				shortcut, "", "open show window panel"});
+				"", "", "open show window panel"});
 		}
 	};
 	for (const auto& group : editor.ViewGroups())
 	{
 		for (auto title : group.panels)
 		{
-			panel(title, std::string("View > ") + group.title, std::string_view(title) == "Library" ? "Ctrl+Space" : "");
+			panel(title, std::string("View > ") + group.title);
 		}
 	}
-	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Shift+Space"});
+	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Ctrl+Space"});
 	panel("Docs", "Help");
 	panel("About", "Help");
 	auto& layouts = editor.layouts;

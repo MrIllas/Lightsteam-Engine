@@ -96,7 +96,7 @@ ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	if (BeginEditorBackdrop(name.c_str(), bottomInset))
+	if (BeginEditorBackdrop(name.c_str(), inset))
 	{
 		const auto room = ImGui::GetContentRegionAvail();
 		PrepareView(room, true);

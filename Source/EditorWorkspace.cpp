@@ -18,7 +18,7 @@ namespace
 
 	ImGuiWindow* FloatingRoot(const Window& panel)
 	{
-		if (!panel.enabled || Backdrop(panel) || panel.name == "Library") return nullptr;
+		if (!panel.enabled || Backdrop(panel) || panel.name == "Library" || panel.name == "Ember Chat") return nullptr;
 		auto* window = ImGui::FindWindowByName(panel.name.c_str());
 		return window && window->WasActive ? window->RootWindowDockTree : nullptr;
 	}
@@ -139,7 +139,7 @@ void EditorWorkspace::Place(const Window& panel)
 	const auto room = viewport->Size;
 	const float margin = ImMin(16.f, room.y * .03f);
 	const ImVec2 limit = ImMax(room - ImVec2(margin, margin) * 2, ImVec2(1, 1));
-	// Keep the initial three floating tools side by side even in a smaller editor window.
+	// Leave room on both sides for the Inspector and Ember Chat even in a smaller editor window.
 	const float sideWidth = ImMin(ImClamp(room.x * .27f, 340.f, 510.f), ImMax(280.f, room.x * .31f));
 	const float centerWidth = ImClamp(limit.x - 2 * sideWidth - margin, 260.f, 410.f);
 	ImVec2 size = ImMin(limit, {780, 560});
@@ -151,11 +151,6 @@ void EditorWorkspace::Place(const Window& panel)
 		if (scene && scene->Active) offset.y += SceneToolbar::Height();
 		size = ImMin(limit, {centerWidth, ImMax(225.f, room.y * .38f)});
 		pivot.y = 0;
-	}
-	else if (panel.name == "Ember Chat")
-	{
-		size = ImMin(limit, {sideWidth, ImMin(780.f, room.y * .78f)});
-		pivot.x = 1.f;
 	}
 	else if (panel.name == "Vault")
 	{

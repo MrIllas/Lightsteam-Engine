@@ -66,6 +66,9 @@ namespace Animation
 		std::map<int, Surface> materials;
 	};
 
+	// Convert between the right-handed axes of model files and the left-handed axes of the engine.
+	void MirrorX(Meshe& mesh);
+	void MirrorX(Rig& rig);
 	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1, bool logWarnings = true);
 	Rig ImportRig(const aiScene& scene, const std::string& sourcePath = {});
 	void ReimportClips(ResourceModel& model);

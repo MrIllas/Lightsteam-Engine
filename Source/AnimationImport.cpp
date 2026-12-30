@@ -1,6 +1,7 @@
 #include "AnimationImport.h"
 #include <assimp/scene.h>
 #include "Tools/AssimpUtilities.h"
+#include "Tools/MathGeoLibUtilities.h"
 #include "ResourceModel.h"
 #include "GameConfig.h"
 #include "ModuleFileSystem.h"
@@ -13,6 +14,70 @@
 
 namespace Animation
 {
+	void MirrorX(Meshe& mesh)
+	{
+		mesh.localAABB.SetNegativeInfinity();
+		for (Vertex& vertex : mesh.vertices)
+		{
+			vertex.position = MathGeoLibUtilities::MirrorX(vertex.position);
+			vertex.normal = MathGeoLibUtilities::MirrorX(vertex.normal);
+			// The cross product that rebuilds the bitangent also changes sign.
+			vertex.tangent = float4(MathGeoLibUtilities::MirrorX(vertex.tangent.xyz()), -vertex.tangent.w);
+			mesh.localAABB.Enclose(vertex.position);
+		}
+		// Keep each triangle facing outward.
+		for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+		{
+			std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+		}
+	}
+
+	void MirrorX(Rig& rig)
+	{
+		for (Bone& bone : rig.bones)
+		{
+			bone.rest.position = MathGeoLibUtilities::MirrorX(bone.rest.position);
+			bone.rest.rotation = MathGeoLibUtilities::MirrorX(bone.rest.rotation);
+		}
+		for (Clip& clip : rig.clips)
+		{
+			for (Track& track : clip.tracks)
+			{
+				for (Key<float3>& key : track.positions)
+				{
+					key.value = MathGeoLibUtilities::MirrorX(key.value);
+					key.in[0] = -key.in[0];
+					key.out[0] = -key.out[0];
+				}
+				for (Key<Quat>& key : track.rotations)
+				{
+					key.value = MathGeoLibUtilities::MirrorX(key.value);
+					for (int axis : {1, 2})
+					{
+						key.in[axis] = -key.in[axis];
+						key.out[axis] = -key.out[axis];
+					}
+				}
+			}
+		}
+		for (Skin& skin : rig.skins)
+		{
+			for (Joint& joint : skin.joints)
+			{
+				joint.inverseBind = MathGeoLibUtilities::MirrorX(joint.inverseBind);
+			}
+			for (std::pair<const std::string, std::vector<Delta>>& shape : skin.shapes)
+			{
+				for (Delta& delta : shape.second)
+				{
+					delta.position = MathGeoLibUtilities::MirrorX(delta.position);
+					delta.normal = MathGeoLibUtilities::MirrorX(delta.normal);
+					delta.tangent = MathGeoLibUtilities::MirrorX(delta.tangent);
+				}
+			}
+		}
+	}
+
 	void GenerateTangents(Meshe& mesh, Skin* skin, bool flippedV, bool useUV1, bool logWarnings)
 	{
 		const size_t count = mesh.vertices.size();
@@ -260,6 +325,7 @@ namespace Animation
 			}
 			rig.clips.push_back(std::move(clip));
 		}
+		MirrorX(rig);
 		return rig;
 	}
 }

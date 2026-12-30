@@ -64,7 +64,8 @@ charges still apply. See [Cost](Ember-Providers.md#cost).
 Expand **Team** in Ember Chat. Queued assignments appear here before they start.
 **Team notes** lists shared decisions and milestones when the team has published any.
 
-On the top bar, the large Ember stays on the right. Mini Embers appear to its left.
+In the Scene toolbar, the large Ember stays on the right. Mini Embers appear to its left.
+They stay in the same place while you play.
 Each mascot switches independently among 34 activities, including typing code, checking a
 build, playing, waiting for approval and celebrating. Brief actions can remain visible for
 a moment. Hover for the current operation, model, time, requests and available usage data.

@@ -2,6 +2,41 @@
 
 **View > Ember > Ember Chat** is where you talk to [Ember](Ember.md). Each project has one conversation. It is saved in the project, with your draft.
 
+## Opening and closing
+
+Ember Chat slides in from the right. The Scene, Game and [Library](Library.md) shrink to make
+room for it. Drag its left edge to change the width. The editor remembers the width and
+whether the chat was open.
+
+To open it, hold **Space** over the Scene, move right to **Ember** and release. You can also
+use the **View** menu, or click Ember in the toolbar or a notice. The cursor starts in the
+message box.
+
+To close it, choose **Ember** in the Space wheel again or press **Escape** until it closes.
+Each press goes back one step:
+
+1. Close the suggestions or an open menu.
+2. Close the search.
+3. Leave the message box.
+4. Return from Ember's Vault or a worker to the conversation.
+5. Close the chat.
+
+When the chat and the Library are both open, **Escape** closes the one in focus. From the
+Scene, it closes the one you used last. While you play, the key goes to the game until you
+click a tool.
+
+Your unsent message stays as it was, and Ember keeps working while the chat is closed.
+
+**Ctrl+Space** hides or restores all the editor tools, including the chat and the Library. It
+also works while you write a message. In the [Code Editor](Code-Editor.md) it suggests
+completions instead.
+
+While you write, **Space** types a space. Move the mouse over the Scene and **Space** opens the
+wheel instead.
+
+The chat closes when you press Play and returns when you press Stop. You can open it during
+Play.
+
 ## Writing messages
 
 **Enter** sends and **Shift+Enter** starts a new line.
@@ -25,7 +60,7 @@ options. Type a phrase to find it in messages, progress updates and code. The co
 shows your position in the results. **Enter** moves to the next match and **Shift+Enter**
 goes back. The arrows do the same, even while a reply is arriving.
 
-Press **Escape** in the search field to return to your draft. Searching is local and
+Press **Escape** to close the search and return to your draft. Searching is local and
 sends nothing to the provider.
 
 ## Following the work
@@ -35,7 +70,8 @@ sends nothing to the provider.
 - **Stop** ends a reply or pauses a task. **Retry** sends a failed message again.
 - **Docs (N)** below a reply lists the manual pages that Ember used.
 - Point at the numbers below a reply to see the time, model, effort and tokens.
-- The mascot in the toolbar shows what Ember does while the chat is closed. Click it to open the chat.
+- The mascot at the right end of the toolbar shows what Ember does, also while you play. It appears when Ember works. Click it to open the chat.
+- While the chat is closed, a notice below the toolbar tells you when Ember needs your approval or reply. Click it to open the chat.
 - Click a mini Ember or a worker in **Team** to see its assignment and activity. To send
   instructions, choose **Message** or begin with the worker's name, such as `@Spark`.
   See [Follow and direct the team](Ember-Team.md#follow-and-direct-the-team).

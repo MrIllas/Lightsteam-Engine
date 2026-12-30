@@ -71,9 +71,10 @@ namespace AssetVault
 
 			float3 Rotate(float3 p) const
 			{
+				// Both views reflect the left-handed model into right-handed viewing axes.
 				if (viewport) return {viewport->right.Dot(p), viewport->up.Dot(p), viewport->back.Dot(p)};
-				float z = p.x * sa + p.z * ca;
-				return {p.x * ca - p.z * sa, p.y * cb - z * sb, p.y * sb + z * cb};
+				float z = p.z * ca - p.x * sa;
+				return {-p.x * ca - p.z * sa, p.y * cb - z * sb, p.y * sb + z * cb};
 			}
 
 			float3 Position(float3 p) const
@@ -211,7 +212,8 @@ namespace AssetVault
 					auto tangent = a.tangent * w + b.tangent * s + c.tangent * t;
 					auto u = camera.Rotate(tangent.xyz());
 					u = Unit(u - n * u.Dot(n), float3::unitX);
-					auto v = n.Cross(u) * (tangent.w < 0 ? -1.f : 1.f);
+					// The reflection in Rotate reverses the handedness of the tangent basis.
+					float3 v = n.Cross(u) * (tangent.w < 0 ? 1.f : -1.f);
 					auto ts = UnpackNormal(normal.Sample(uv, uv1), surface->normalScale);
 					n = Unit(n * ts.z + u * ts.x + v * ts.y, n);
 				}
@@ -247,10 +249,11 @@ namespace AssetVault
 			auto cross = u.Cross(v);
 			if (!cross.IsFinite() || fabsf(cross.z) < 1e-7f) return;
 			float inv = 1.f / cross.z;
-			float3 face(-cross.x, cross.y, -cross.z);
+			// The reflection in Rotate also reverses the winding.
+			float3 face(cross.x, -cross.y, cross.z);
 			if (camera.viewport)
 			{
-				face = (tri.q - tri.p).Cross(tri.r - tri.p);
+				face = (tri.r - tri.p).Cross(tri.q - tri.p);
 				face.z = -face.z;
 			}
 			face = Unit(face, float3::unitZ);

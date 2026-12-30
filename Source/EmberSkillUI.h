@@ -2,6 +2,7 @@
 #include "EmberChat.h"
 #include "EmberTranscript.h"
 #include <ImGui/imgui.h>
+#include <ImGui/imgui_internal.h>
 #include <future>
 
 namespace Ember
@@ -11,6 +12,8 @@ namespace Ember
 	public:
 		bool Draw(const char* label, std::string& value, ImVec2 size, Skills& skills,
 			Conversation* chat = nullptr, ChatSession* chatSession = nullptr);
+		bool Active() const { return owner && ImGui::GetActiveID() == owner; }
+		bool Suggesting() const { return Active() && !candidates.empty(); }
 
 	private:
 		struct Item

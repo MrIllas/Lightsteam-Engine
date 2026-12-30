@@ -36,6 +36,12 @@ Each imported file gets a `.meta` file with its ID. Keep the two together.
 
 One unit is one metre. The importer reads the unit stored in the file and converts the model. A cube modeled as 100 centimetres is one metre wide in the scene. If a model is too big or too small, often by 100 times, correct the unit or scale in the export settings of your modeling tool and import it again.
 
+## Model axes
+
+The engine is left-handed: +X is right, +Y is up and +Z is forward. FBX, glTF, OBJ and DAE files are right-handed, so the importer flips the X axis of their meshes, skeletons and animations. Text and other one-sided details read the same way as in your modeling tool. A point at X = 2 in a glTF file is at X = −2 in the scene. Extracting a model from the Vault to GLB flips it back.
+
+Models imported by an earlier version look mirrored. Import them again.
+
 ## Using models
 
 Double-click a model in the Library to show its meshes. Drag the model into [Scene](../Editor/Scene.md) to place all of it. For static FBX and DAE files the nodes become game objects. A node with several meshes gets one child per mesh.

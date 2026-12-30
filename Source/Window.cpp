@@ -15,12 +15,12 @@ namespace
 	}
 }
 
-bool BeginEditorBackdrop(const char* name, float bottomInset)
+bool BeginEditorBackdrop(const char* name, ImVec2 inset)
 {
-	auto* viewport = ImGui::GetMainViewport();
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	ImGui::SetNextWindowViewport(viewport->ID);
 	ImGui::SetNextWindowPos(viewport->Pos);
-	ImGui::SetNextWindowSize({viewport->Size.x, viewport->Size.y - bottomInset});
+	ImGui::SetNextWindowSize({viewport->Size.x - inset.x, viewport->Size.y - inset.y});
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);

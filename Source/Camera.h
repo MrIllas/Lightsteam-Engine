@@ -165,9 +165,6 @@ public:
 	void LookAt(const float3& spot);
 	void Move(const float3& movement);
 
-	float* GetViewMatrix();
-	float* GetProjectionMatrix();
-
 	void SetRenderer(float2 size);
 	void ResizeTarget(float2 size);
 
@@ -180,9 +177,6 @@ public:
 
 
 public:
-	float4x4 projectionMatrix;
-	float4x4 viewMatrix;
-
 	float3 position;
 	float3 reference;
 

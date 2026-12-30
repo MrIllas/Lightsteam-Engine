@@ -72,7 +72,15 @@ namespace Gizmos
 			auto& io = ImGui::GetIO();
 			auto mouse = io.MousePos;
 			if (view.frozen) io.MousePos = {-FLT_MAX, -FLT_MAX};
-			bool changed = ImGuizmo::Manipulate(view.camera->GetViewMatrix(), view.camera->GetProjectionMatrix(),
+			// Scene and Game cameras are left-handed but project along -Z. ImGuizmo needs both matrices to use the
+			// same handedness to find the near half of each ring. Negating eye Z in both keeps the same image.
+			auto eye = float4x4(view.camera->frustum.ViewMatrix());
+			auto projection = view.camera->frustum.ProjectionMatrix();
+			eye.SetRow(2, -eye.Row(2));
+			projection.SetCol(2, -projection.Col(2));
+			eye.Transpose();
+			projection.Transpose();
+			bool changed = ImGuizmo::Manipulate(&eye.v[0][0], &projection.v[0][0],
 				op, ImGuizmo::LOCAL, &model.v[0][0], nullptr, step);
 			io.MousePos = mouse;
 			if (ImGuizmo::IsUsing()) view.active = id;

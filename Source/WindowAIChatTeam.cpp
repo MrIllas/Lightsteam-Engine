@@ -12,6 +12,19 @@ namespace
 	using namespace Ember;
 	using Clock = std::chrono::steady_clock;
 
+	constexpr float BarPadding = 8.f;
+	constexpr float BarGap = 3.f;
+
+	float MascotSize()
+	{
+		return ImGui::GetFrameHeight() + 2.f;
+	}
+
+	float MiniSize(float side)
+	{
+		return ImTrunc(side * .7f);
+	}
+
 	bool VisibleOnBar(const Worker& worker)
 	{
 		if (worker.status == "Queued" || worker.status == "Cancelled" || worker.status == "Closed") return false;
@@ -283,118 +296,104 @@ void WindowAIChat::OpenTeamMember(const Ember::Team& team, const Ember::Worker& 
 	}
 }
 
-float WindowAIChat::ToolbarReserve(float side) const
+float WindowAIChat::ToolbarWidth(float available) const
 {
-	const auto* team = chatSession.ActiveTeam();
-	float width = 0;
+	const float side = MascotSize();
+	const Ember::Team* team = chatSession.ActiveTeam();
+	float members = 0;
 	if (team && !team->closed && ai.skills.showMiniEmbers)
 	{
-		for (const auto& worker : team->workers)
+		for (const std::unique_ptr<Ember::Worker>& worker : team->workers)
 		{
-			if (VisibleOnBar(*worker)) width += ImTrunc(side * .7f) + 3;
+			if (VisibleOnBar(*worker)) members += MiniSize(side) + BarGap;
 		}
 	}
-	if (!Working() && width == 0 && celebrationUntil <= ImGui::GetTime()) return 0;
-	width += side + 16;
-	return ImMin(width, ImGui::GetWindowWidth() * .45f);
+	if (!Working() && members == 0 && celebrationUntil <= ImGui::GetTime()) return 0;
+	return ImMin(members + side + 2 * BarPadding, ImMax(side + 2 * BarPadding, available * .35f));
 }
 
-void WindowAIChat::Toolbar(float side, const std::string& status)
+bool WindowAIChat::Toolbar()
 {
-	const auto* team = chatSession.ActiveTeam();
+	const Ember::Team* team = chatSession.ActiveTeam();
 	std::vector<const Ember::Worker*> members;
 	if (team && !team->closed && ai.skills.showMiniEmbers)
 	{
-		for (const auto& worker : team->workers)
+		for (const std::unique_ptr<Ember::Worker>& worker : team->workers)
 		{
 			if (VisibleOnBar(*worker)) members.push_back(worker.get());
 		}
 	}
-	const bool show = Working() || !members.empty() || celebrationUntil > ImGui::GetTime();
-	const float x = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - 10;
+
+	const float side = MascotSize();
+	const float mini = MiniSize(side);
+	const float pitch = mini + BarGap;
+	const float left = ImGui::GetWindowPos().x + BarPadding;
+	const float lead = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - BarPadding - side;
 	const float center = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() * .5f;
-	const float lead = x - side;
-	const float mini = ImTrunc(side * .7f);
-	const float pitch = mini + 3;
-	const auto maxCount = "+" + std::to_string(members.size());
+	const float room = lead - left;
+	const std::string maxCount = "+" + std::to_string(members.size());
 	const float countWidth = ImMax(mini, ImGui::CalcTextSize(maxCount.c_str()).x + 8);
-	if (!status.empty())
-	{
-		const auto at = ImGui::GetCursorScreenPos();
-		const float reserve = members.empty() ? 0.f : countWidth + 3;
-		const float limit = ImMax(1.f, lead - at.x - reserve - 12);
-		if (!show || ImGui::CalcTextSize(status.c_str()).x <= limit) ImGui::TextDisabled("%s", status.c_str());
-		else
-		{
-			ImGui::Dummy({limit, ImGui::GetFontSize()});
-			Caption(status, {at.x, center - ImGui::GetFontSize() * .5f}, limit, ImGuiCol_TextDisabled);
-			ImGui::SetItemTooltip("%s", status.c_str());
-		}
-	}
-	const float left = ImGui::GetItemRectMax().x + 8;
-	const float room = lead - left - 3;
-	const bool overflow = room < pitch * float(members.size()) && !members.empty();
+	const bool overflow = !members.empty() && room < pitch * float(members.size());
 	size_t visible = members.size();
 	if (overflow)
 	{
-		std::stable_partition(members.begin(), members.end(), [](const auto* worker) { return NeedsAttention(*worker); });
-		visible = size_t(ImMax(0.f, (room - countWidth - 3) / pitch));
+		std::stable_partition(members.begin(), members.end(), [](const Ember::Worker* worker) { return NeedsAttention(*worker); });
+		visible = size_t(ImMax(0.f, (room - countWidth - BarGap) / pitch));
 	}
-	float start = lead - pitch * float(visible);
-	if (overflow) start -= countWidth + 3;
-	if (noticeUntil > ImGui::GetTime() && start > left + 60)
-	{
-		Caption(notice, {left, center - ImGui::GetFontSize() * .5f}, start - left - 8, ImGuiCol_TextDisabled);
-	}
-	if (!show || lead < left) return;
 
-	const auto& chat = chatSession.Current();
-	const auto pos = ImVec2(lead, center - side * .5f);
+	bool opened = false;
+	const ImVec2 pos(lead, center - side * .5f);
 	ImGui::SetCursorScreenPos(pos);
-	if (ImGui::InvisibleButton("##EmberWork", {side, side}, ImGuiButtonFlags_EnableNav))
+	if (ImGui::InvisibleButton("##EmberWork", {side, side}))
 	{
 		ShowLead();
-		focus = true;
-		ImGui::SetWindowFocus(Title);
+		opened = true;
 	}
 	leadMascot.Draw(pos, side, ai.skills.taskAnimations);
 	if (ImGui::IsItemHovered())
 	{
-		const auto activity = LeadActivity();
+		const Ember::Conversation& chat = chatSession.Current();
+		const std::string activity = LeadActivity();
 		if (chat.task) ImGui::SetTooltip("%s   %zu/%zu\n%s", activity.c_str(), chat.task->Done(), chat.task->items.size(), chat.task->title.c_str());
 		else ImGui::SetTooltip("%s", activity.c_str());
 	}
 	for (size_t i = 0; i < visible; ++i)
 	{
-		const auto& worker = *members[i];
-		const auto at = ImVec2(lead - pitch * float(i + 1), center - mini * .5f);
+		const Ember::Worker& worker = *members[i];
+		const ImVec2 at(lead - pitch * float(i + 1), center - mini * .5f);
 		ImGui::PushID(worker.name.c_str());
 		ImGui::SetCursorScreenPos(at);
-		if (ImGui::InvisibleButton("##mini", {mini, mini}, ImGuiButtonFlags_EnableNav))
+		if (ImGui::InvisibleButton("##mini", {mini, mini}))
 		{
 			InspectWorker(*team, worker);
-			ImGui::SetWindowFocus(Title);
+			opened = true;
 		}
 		WorkerIcon(*team, worker, at, mini);
 		OpenTeamMember(*team, worker);
 		ImGui::PopID();
 	}
-	if (!overflow || start < left) return;
+	const float start = lead - pitch * float(visible) - countWidth - BarGap;
+	if (!overflow || start < left) return opened;
+
 	ImGui::SetCursorScreenPos({start, center - mini * .5f});
-	const auto count = "+" + std::to_string(members.size() - visible);
-	if (ImGui::Button((count + "###moreWorkers").c_str(), {countWidth, mini})) ImGui::OpenPopup("##moreWorkersMenu");
+	const std::string count = "+" + std::to_string(members.size() - visible);
+	// The button is lower than usual. Without padding, its label stays centered.
+	ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
+	const bool more = ImGui::Button((count + "###moreWorkers").c_str(), {countWidth, mini});
+	ImGui::PopStyleVar();
+	if (more) ImGui::OpenPopup("##moreWorkersMenu");
 	const auto drawOverflow = [&](bool menu)
 	{
 		for (size_t i = visible; i < members.size(); ++i)
 		{
-			const auto& worker = *members[i];
-			const auto at = ImGui::GetCursorScreenPos();
+			const Ember::Worker& worker = *members[i];
+			const ImVec2 at = ImGui::GetCursorScreenPos();
 			ImGui::PushID(worker.name.c_str());
-			const auto label = worker.name + "  " + WorkLabel(worker);
+			const std::string label = worker.name + "  " + WorkLabel(worker);
 			if (menu && ImGui::Selectable("##inspect", false, 0, {ImMax(12 * mini, ImGui::CalcTextSize(label.c_str()).x + pitch), mini}))
 			{
 				InspectWorker(*team, worker);
-				ImGui::SetWindowFocus(Title);
+				opened = true;
 			}
 			else if (!menu) ImGui::Dummy({ImGui::CalcTextSize(label.c_str()).x + pitch, mini});
 			WorkerIcon(*team, worker, at, mini);
@@ -414,6 +413,7 @@ void WindowAIChat::Toolbar(float side, const std::string& status)
 		drawOverflow(true);
 		ImGui::EndPopup();
 	}
+	return opened;
 }
 
 void WindowAIChat::DrawTeam(const Ember::Team& team, const std::vector<const Ember::Worker*>& members, float height)

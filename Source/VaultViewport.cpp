@@ -44,9 +44,10 @@ namespace AssetVault
 	void ViewportCamera::Frame(float yaw, float pitch, float3 halfSize)
 	{
 		const float ca = cosf(yaw), sa = sinf(yaw), cb = cosf(pitch), sb = sinf(pitch);
-		right = {ca, 0, -sa};
-		up = {-sa * sb, cb, -ca * sb};
-		back = {sa * cb, sb, ca * cb};
+		// Like a Scene camera, keep +X on the right when looking along +Z.
+		right = {-ca, 0, -sa};
+		up = {sa * sb, cb, -ca * sb};
+		back = {-sa * cb, sb, ca * cb};
 		ground = -halfSize.y;
 
 		// Fit the reference pose at the default angle so orbiting never changes the zoom.

@@ -443,6 +443,8 @@ EmberComposer::Action EmberComposer::Draw(ModuleAI& ai, Conversation& chat, floa
 	if (ImGui::IsItemActive())
 	{
 		draw->AddRect(pos, end, ImGui::GetColorU32(ImGuiCol_TextLink, .55f), ui.font * 1.1f);
+		// The outline already marks the message box, so ImGui does not have to draw its own.
+		ImGui::SetNavCursorVisible(false);
 	}
 	ImGui::PopStyleVar();
 

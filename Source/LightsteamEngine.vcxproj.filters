@@ -339,6 +339,9 @@
     <ClCompile Include="EditorWorkspace.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
+    <ClCompile Include="EditorDrawer.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
     <ClCompile Include="EditorOverlays.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
@@ -731,6 +734,9 @@
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorWorkspace.h">
+      <Filter>Header\Core\Windows</Filter>
+    </ClInclude>
+    <ClInclude Include="EditorDrawer.h">
       <Filter>Header\Core\Windows</Filter>
     </ClInclude>
     <ClInclude Include="EditorOverlays.h">

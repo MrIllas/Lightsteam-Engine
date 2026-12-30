@@ -7,5 +7,9 @@ namespace MathGeoLibUtilities
 {
 	Quat FromEulerDegrees(const float3& degrees);
 	float3 ToEulerDegrees(const Quat& orientation);
+	// Reflect across the YZ plane. This converts between right-handed model files and the left-handed engine.
+	float3 MirrorX(const float3& vector);
+	Quat MirrorX(const Quat& rotation);
+	float4x4 MirrorX(const float4x4& matrix);
 	AABB AffineBounds(const AABB& local, const float4x4& world);
 }

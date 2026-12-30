@@ -797,6 +797,8 @@ namespace Animation
 				for (int j = 2; !unique.insert(name).second; ++j) name = base + "." + std::to_string(j);
 			}
 		}
+		MirrorX(model.rig);
+		for (Part& part : model.parts) MirrorX(part.mesh);
 		return model;
 	}
 }

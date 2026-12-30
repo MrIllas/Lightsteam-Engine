@@ -15,8 +15,12 @@ class SceneToolbar
 {
 public:
 	static float Height();
+	// The end of the toolbar row, for a tool that also stays over the running Game.
+	static ImRect Slot(ImVec2 corner, float width);
+	static void DrawPill(const ImRect& area);
+	// Reserve keeps room for the slot. Zero leaves the whole row to the toolbar.
 	bool Draw(SceneSettings& settings, SceneProperties& scene, Renderer& renderer, UIEditor::SceneTool& canvas,
-		SceneFind& find, bool input);
+		SceneFind& find, bool input, float reserve);
 	bool openSnaps = false;
 
 private:

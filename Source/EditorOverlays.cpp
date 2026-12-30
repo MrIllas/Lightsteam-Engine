@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorOverlays.h"
 #include "EditorTheme.h"
+#include "SceneToolbar.h"
 #include "WindowAIChat.h"
 #include "WindowConsole.h"
 
@@ -87,7 +88,8 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 	radialOpen = false;
 	if (opening)
 	{
-		if (!allowOpen || !pressed || io.WantTextInput || io.AppFocusLost || ImGui::IsAnyItemActive() ||
+		const bool typing = (io.WantTextInput || ImGui::IsAnyItemActive()) && !chat.YieldsSpace();
+		if (!allowOpen || !pressed || typing || io.AppFocusLost ||
 			ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
 			!ImRect(viewport->Pos, viewport->Pos + viewport->Size).Contains(mouse)) return Tool::None;
 		holding = true;
@@ -140,11 +142,43 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 	return Tool::None;
 }
 
-void EditorOverlays::Console(WindowConsole& console, float topInset)
+void EditorOverlays::Console(WindowConsole& console, float topInset, float rightInset)
 {
 	const auto* viewport = ImGui::GetMainViewport();
 	const ImVec2 origin = viewport->Pos + ImVec2(ImGui::GetFontSize(), topInset + ImGui::GetFontSize());
-	console.DrawMessages(origin, viewport->Size.x * .55f);
+	console.DrawMessages(origin, (viewport->Size.x - rightInset) * .55f);
+}
+
+int EditorOverlays::OverlayFlags() const
+{
+	ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav;
+	if (radialOpen || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+		ImGui::GetDragDropPayload()) flags |= ImGuiWindowFlags_NoMouseInputs;
+	return flags;
+}
+
+bool EditorOverlays::EmberWork(WindowAIChat& chat, float width, float rightInset)
+{
+	ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
+	if (width <= 0 || viewport->Size.x < 1 || viewport->Size.y < 1) return false;
+	const ImRect room = viewport->GetBuildWorkRect();
+	const ImRect area = SceneToolbar::Slot({room.Max.x - rightInset, room.Min.y}, width);
+	ImGui::SetNextWindowViewport(viewport->ID);
+	ImGui::SetNextWindowPos(area.Min);
+	ImGui::SetNextWindowSize(area.GetSize());
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1, 1));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+	const bool visible = ImGui::Begin("##EmberWork", nullptr, OverlayFlags());
+	ImGui::PopStyleVar(2);
+	bool opened = false;
+	if (visible)
+	{
+		SceneToolbar::DrawPill(area);
+		opened = chat.Toolbar();
+	}
+	ImGui::End();
+	return opened;
 }
 
 bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float rightInset)
@@ -165,16 +199,12 @@ bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float right
 	const float width = ImMin(ImGui::CalcTextSize(title.c_str()).x + em * 3.8f, viewport->Size.x * .39f);
 	const ImVec2 size(width, em * 2.45f);
 	const auto pos = viewport->Pos + ImVec2(ImMax(0.f, viewport->Size.x - width - em - rightInset), topInset + em);
-	auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
-		ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav;
-	if (radialOpen || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
-		ImGui::GetDragDropPayload()) flags |= ImGuiWindowFlags_NoMouseInputs;
 	ImGui::SetNextWindowViewport(viewport->ID);
 	ImGui::SetNextWindowPos(pos);
 	ImGui::SetNextWindowSize(size);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
 	bool clicked = false;
-	if (ImGui::Begin("##EmberNotice", nullptr, flags))
+	if (ImGui::Begin("##EmberNotice", nullptr, OverlayFlags()))
 	{
 		clicked = ImGui::InvisibleButton("##ShowNotification", size);
 		auto* draw = ImGui::GetWindowDrawList();
