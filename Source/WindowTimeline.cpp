@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "WindowAnimation.h"
+#include "NumberField.h"
 #include "AnimationWidgets.h"
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
@@ -47,7 +48,7 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 			else preview = false;
 		}
 	}
-	ImGui::SliderFloat("Seconds", &t, 0, length);
+	ImGui::SliderNumber("Seconds", &t, 0, length);
 	Ruler(t, length, tracks);
 	if (t != director.time)
 	{

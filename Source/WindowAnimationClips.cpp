@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "WindowAnimation.h"
+#include "NumberField.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include "AnimationImport.h"
 #include "AnimationWidgets.h"
@@ -92,7 +93,7 @@ void WindowAnimation::Playback(ComponentAnimator& animator, const Animation::Cli
 	if (ImGui::Button(preview ? "Pause" : "Preview")) preview = !preview;
 	ImGui::SameLine();
 	ImGui::SetNextItemWidth(74);
-	ImGui::DragFloat("Rate", &animator.speed, .01f, -10, 10, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragNumber("Rate", &animator.speed, .01f, -10, 10, "x", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::SameLine();
 	ImGui::Checkbox("Loop preview", &animator.loop);
 	if (ImGui::Button("<")) t -= 1 / fps;
@@ -142,9 +143,9 @@ bool WindowAnimation::BonePose(ComponentAnimator& animator, int index)
 {
 	auto pose = animator.LocalPose(index);
 	float3 angles = MathGeoLibUtilities::ToEulerDegrees(pose.rotation);
-	bool changed = ImGui::DragFloat3("Position", &pose.position.x, .002f);
-	changed |= ImGui::DragFloat3("Rotation", &angles.x, .2f);
-	changed |= ImGui::DragFloat3("Scale", &pose.scale.x, .005f);
+	bool changed = ImGui::DragNumbers("Position", &pose.position.x, 3, .002f);
+	changed |= ImGui::DragNumbers("Rotation", &angles.x, 3, .2f);
+	changed |= ImGui::DragNumbers("Scale", &pose.scale.x, 3, .005f);
 	pose.rotation = MathGeoLibUtilities::FromEulerDegrees(angles);
 	if (changed) animator.Preview(bone, pose);
 	if (ImGui::Button("Key pose") || (record && changed))
@@ -176,8 +177,8 @@ bool WindowAnimation::ClipRange(ComponentAnimator& animator, const Animation::Cl
 	auto& data = animator.settings;
 	if (data.contains("edits") && data.at("edits").contains(clip.name))
 		offset = data.at("edits").at(clip.name).value("offset", 0.f);
-	bool edited = ImGui::DragFloat("Source in", &offset, .01f, 0, 86400);
-	edited |= ImGui::DragFloat("Length", &length, .01f, .001f, 86400);
+	bool edited = ImGui::DragNumber("Source in", &offset, .01f, 0, 86400);
+	edited |= ImGui::DragNumber("Length", &length, .01f, .001f, 86400);
 	if (edited)
 	{
 		auto& edit = data["edits"][clip.name];
@@ -259,7 +260,7 @@ bool WindowAnimation::Morphs(ComponentAnimator& animator, const Animation::Clip&
 	if (shapes.empty()) return false;
 	Choose("Morph target", shape, shapes);
 	if (shape.empty()) return false;
-	if (ImGui::SliderFloat("Weight", &weight, -1, 2))
+	if (ImGui::SliderNumber("Weight", &weight, -1, 2))
 	{
 		animator.overrides[shape] = weight;
 		animator.Seek(animator.time);

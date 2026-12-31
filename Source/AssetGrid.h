@@ -8,6 +8,7 @@ class AssetGrid
 {
 public:
 	void DrawZoom();
+	void DrawZoomSlider(float width);
 	void SetZoom(float value);
 	void Layout(const std::function<int()>& selectedIndex);
 	// Draws the tiles in view. An included tile is drawn even when it has scrolled away.

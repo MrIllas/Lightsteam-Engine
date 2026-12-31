@@ -1,4 +1,5 @@
 #include "ComponentRigidbody.h"
+#include "NumberField.h"
 #include "GameObject.h"
 
 #include "ImGui/imgui.h"
@@ -59,9 +60,9 @@ void ComponentRigidbody::UpdateGUI()
 {
 	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
 	if (owner->GetComponent(CHARACTER_CONTROLLER)) ImGui::TextWrapped("The Character Controller moves this object, so its Rigidbody has no effect.");
-	ImGui::DragFloat("Mass", &settings.mass, 0.05f, 0.0001f, 1e9f, "%.3f kg", clamp);
-	ImGui::DragFloat("Linear damping", &settings.linearDamping, 0.01f, 0, 1000, "%.3f", clamp);
-	ImGui::DragFloat("Angular damping", &settings.angularDamping, 0.01f, 0, 1000, "%.3f", clamp);
+	ImGui::DragNumber("Mass", &settings.mass, 0.05f, 0.0001f, 1e9f, " kg", clamp);
+	ImGui::DragNumber("Linear damping", &settings.linearDamping, 0.01f, 0, 1000, "", clamp);
+	ImGui::DragNumber("Angular damping", &settings.angularDamping, 0.01f, 0, 1000, "", clamp);
 	ImGui::Checkbox("Use gravity", &settings.useGravity);
 	ImGui::Checkbox("Kinematic", &settings.isKinematic);
 	ImGui::SetItemTooltip("Only scripts move this body. It pushes other bodies but nothing pushes it.");

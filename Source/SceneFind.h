@@ -56,7 +56,9 @@ private:
 	void Search(GameObject* root);
 	void DrawRows(SceneSettings& settings);
 	void DrawRow(int index, SceneSettings& settings);
-	void Select(int index, bool context);
+	void Select(int index, bool context, bool enter);
+	// Stay on the current level while the node picked in the list remains the only selection.
+	bool StaysOnLevel() const;
 	void Keys(ModuleEditor& editor);
 	bool Expanded(const Row& row) const;
 	void Expand(const Row& row, bool expand);
@@ -68,7 +70,7 @@ private:
 	bool open = false, focus = false, picking = false, restoreScroll = false, scrollToCursor = false;
 	bool holding = false, browsing = false, focusRename = false, entering = false, wantContext = false;
 	uint64_t generation = 0;
-	std::string sceneId, anchor, filterQuery, rename, draft, draggingOver;
+	std::string sceneId, anchor, picked, filterQuery, rename, draft, draggingOver;
 	double dragTime = 0;
 	int dragFrame = -1;
 	ImRect bounds;

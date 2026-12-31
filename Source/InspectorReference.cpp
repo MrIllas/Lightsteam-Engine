@@ -1,6 +1,8 @@
+#define IMGUI_DEFINE_MATH_OPERATORS
 #include "InspectorReference.h"
 #include "InspectorComponents.h"
 #include "Authoring.h"
+#include "CameraAsset.h"
 #include "GameObject.h"
 #include "ModuleEditor.h"
 #include "ModuleFileSystem.h"
@@ -10,7 +12,7 @@
 #include "ResourceModel.h"
 #include "WindowLibrary.h"
 #include "WindowCodeEditor.h"
-#include "misc/cpp/imgui_stdlib.h"
+#include "ImGui/imgui_internal.h"
 #include <algorithm>
 #include <optional>
 
@@ -61,6 +63,12 @@ namespace Inspector
 		return highlight;
 	}
 
+	void ReferencePick::Show(const std::string& node)
+	{
+		highlight = node;
+		highlighted = ImGui::GetFrameCount();
+	}
+
 	void ReferencePick::Point(GameObject* node, bool hovered)
 	{
 		if (!Active()) return;
@@ -75,8 +83,7 @@ namespace Inspector
 		const bool valid = node && Compatible(*node);
 		if (valid)
 		{
-			highlight = node->uuid;
-			highlighted = ImGui::GetFrameCount();
+			Show(node->uuid);
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) Choose(node);
 		}
 		if (node && !valid) ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
@@ -93,54 +100,50 @@ namespace Inspector
 
 	namespace
 	{
-		struct Choice
-		{
-			std::string id, name, path, node;
-		};
-
 		bool Compatible(Resource* resource, RESOURCE_TYPE type)
 		{
 			if (!resource) return false;
-			const auto actual = resource->GetType();
+			const RESOURCE_TYPE actual = resource->GetType();
 			if (actual == RESOURCE_TYPE::SCRIPT || IsEditorDocument(actual)) return false;
-			const auto& path = resource->GetAssetsFile();
-			auto* files = FileSystemProperties::Instance();
+			const std::string& path = resource->GetAssetsFile();
+			const FileSystemProperties* files = FileSystemProperties::Instance();
 			if (files->IsProjectPath(path) && !files->CanUserRead(path)) return false;
 			if (type == RESOURCE_TYPE::TEXTURE && actual == RESOURCE_TYPE::RENDER_TEXTURE) return true;
 			return type == RESOURCE_TYPE::UNKNOWN || actual == type;
 		}
 
-		Choice AssetChoice(Resource& resource)
+		PickerItem AssetItem(Resource& resource)
 		{
-			Choice item{resource.GetUUID(), resource.GetName(), resource.GetAssetsFile()};
-			if (auto* mesh = dynamic_cast<ResourceMesh*>(&resource))
+			PickerItem item{resource.GetUUID(), resource.GetName(), resource.GetAssetsFile()};
+			if (ResourceMesh* mesh = dynamic_cast<ResourceMesh*>(&resource))
 			{
-				auto* model = ResourceProperties::Instance()->Find<ResourceModel>(mesh->modelUuid.c_str());
+				ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(mesh->modelUuid.c_str());
 				if (model)
 				{
 					item.path = model->GetAssetsFile();
 					if (item.name.empty()) item.name = model->GetName();
+					if (item.name.empty()) item.name = ProjectManager::GetFilename(item.path);
 					if (model->meshes.size() > 1)
 					{
-						auto index = std::ranges::find(model->meshes, mesh) - model->meshes.begin();
+						const std::ptrdiff_t index = std::ranges::find(model->meshes, mesh) - model->meshes.begin();
 						item.name += " / Mesh " + std::to_string(index + 1);
 					}
 				}
 			}
-			if (item.name.empty()) item.name = item.path.empty() ? item.id : item.path;
+			if (item.name.empty()) item.name = item.path.empty() ? item.id : ProjectManager::GetFilename(item.path);
 			return item;
 		}
 
-		std::vector<Choice> SceneChoices(const Json& objects, const std::string& kind, const std::string& type)
+		std::vector<PickerItem> SceneItems(const Json& objects, const std::string& kind, const std::string& type)
 		{
-			std::vector<Choice> items;
+			std::vector<PickerItem> items;
 			std::map<std::string, std::string> paths;
-			for (const auto& node : objects)
+			for (const Json& node : objects)
 			{
-				const auto id = node.at("UUID").get<std::string>();
-				const auto name = node.value("Name", "");
-				const auto parent = paths.find(node.value("Parent_UUID", ""));
-				const auto path = parent == paths.end() ? name : parent->second + "/" + name;
+				const std::string id = node.at("UUID").get<std::string>();
+				const std::string name = node.value("Name", "");
+				const std::map<std::string, std::string>::const_iterator parent = paths.find(node.value("Parent_UUID", ""));
+				const std::string path = parent == paths.end() ? name : parent->second + "/" + name;
 				paths.emplace(id, path);
 				if (kind == "object")
 				{
@@ -153,10 +156,10 @@ namespace Inspector
 				GameObject* owner = nullptr;
 				auto add = [&](const std::string& key, const std::string& component)
 				{
-					auto title = kind == "script" ? component : Label(component);
+					std::string title = kind == "script" ? component : Label(component);
 					if (!owner && node.contains("Editor") && node.at("Editor").contains("componentNames"))
 						owner = Scripts::Find(SceneProperties::Instance()->root, id);
-					const auto alias = owner ? InstanceName(*owner, key) : std::string{};
+					const std::string alias = owner ? InstanceName(*owner, key) : std::string{};
 					if (!alias.empty())
 					{
 						title = alias + " (" + (kind == "script" ? "C# " : "") + title + ")";
@@ -169,14 +172,14 @@ namespace Inspector
 				};
 				if (kind == "component")
 				{
-					auto matches = Authoring::FindReferences(node, type);
+					const std::map<std::string, std::string> matches = Authoring::FindReferences(node, type);
 					if (matches.contains(id)) items.push_back({id, name, path, id});
-					for (const auto& component : node.at("Components"))
+					for (const Json& component : node.at("Components"))
 					{
-						auto key = component.value("UUID", "");
+						std::string key = component.value("UUID", "");
 						if (matches.contains(key)) add(key, matches.at(key));
 						if (!component.contains("Entries")) continue;
-						for (const auto& entry : component.at("Entries"))
+						for (const Json& entry : component.at("Entries"))
 						{
 							key = entry.value("instanceId", "");
 							if (matches.contains(key)) add(key, matches.at(key));
@@ -185,15 +188,15 @@ namespace Inspector
 				}
 				else if (kind == "script")
 				{
-					const auto& types = Authoring::GetProject().Types();
-					for (const auto& component : node.at("Components"))
+					const Json& types = Authoring::GetProject().Types();
+					for (const Json& component : node.at("Components"))
 					{
 						if (component.at("Type") != SCRIPT) continue;
-						for (const auto& entry : component.at("Entries"))
+						for (const Json& entry : component.at("Entries"))
 						{
-							auto cls = entry.value("className", "");
+							const std::string cls = entry.value("className", "");
 							if (!types.contains(cls)) continue;
-							const auto& bases = types.at(cls).at("bases");
+							const Json& bases = types.at(cls).at("bases");
 							if (std::find(bases.begin(), bases.end(), type) != bases.end()) add(entry.at("instanceId"), cls);
 						}
 					}
@@ -202,35 +205,15 @@ namespace Inspector
 			return items;
 		}
 
-		void SizePopup()
-		{
-			const auto preferred = (std::max)(ImGui::GetFontSize() * 26, ImGui::CalcItemWidth());
-			const auto width = (std::min)(preferred, ImGui::GetMainViewport()->WorkSize.x * .9f);
-			ImGui::SetNextWindowSizeConstraints({width, 0}, {width, FLT_MAX});
-		}
-
-		bool Reveal(WindowLibrary& library, const std::string& path)
-		{
-			auto icon = ImGui::GetLabelIcon("Hierarchy.search");
-			const auto size = ImGui::GetFontSize();
-			bool clicked = icon ? ImGui::ImageButton("##Reveal", icon, {size, size}) : ImGui::Button(">");
-			ImGui::SetItemTooltip("Show in Library\n%s", path.c_str());
-			if (clicked && !library.RevealFile(path))
-			{
-				LOG(LOG_TYPE::ATTENTION, "Cannot find %s in the Library.", path.c_str());
-			}
-			return clicked;
-		}
-
 		bool PickButton(bool picking, bool batch)
 		{
 			const float size = ImGui::GetFrameHeight();
 			if (picking) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
 			const bool pressed = ImGui::Button("##Pick", {size, size});
 			if (picking) ImGui::PopStyleColor();
-			auto* draw = ImGui::GetWindowDrawList();
-			const auto color = ImGui::GetColorU32(ImGuiCol_Text);
-			const auto min = ImGui::GetItemRectMin();
+			ImDrawList* draw = ImGui::GetWindowDrawList();
+			const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+			const ImVec2 min = ImGui::GetItemRectMin();
 			const float step = size / 20.f;
 			auto point = [&](float x, float y) { return ImVec2(min.x + step * x, min.y + step * y); };
 			draw->AddLine(point(14, 6), point(11, 9), color, 3.8f * step);
@@ -243,300 +226,462 @@ namespace Inspector
 			return pressed;
 		}
 
-		bool Search(std::string& search, std::string& id, const std::vector<Choice>& items, WindowLibrary* library = nullptr)
+		enum class Press { None, Name, NameTwice, Picker };
+
+		// Draws the name of the value and the button that opens the picker.
+		Press DrawField(const std::string& name, bool open, float reserved)
 		{
-			const bool opening = ImGui::IsWindowAppearing();
-			if (opening)
+			const float size = ImGui::GetFrameHeight();
+			const float width = std::max(16.f, ImGui::CalcItemWidth() - size - 2 - reserved);
+			const ImGuiStyle& style = ImGui::GetStyle();
+			Press press = Press::None;
+			ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[open ? ImGuiCol_FrameBgActive : ImGuiCol_FrameBg]);
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, style.Colors[ImGuiCol_FrameBgHovered]);
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, style.Colors[ImGuiCol_FrameBgActive]);
+			if (ImGui::Button("##Reference", {width, size})) press = Press::Name;
+			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) press = Press::NameTwice;
+			const ImGuiLastItemData item = ImGui::GetCurrentContext()->LastItemData;
+			const ImVec2 min = item.Rect.Min;
+			const ImVec2 max = item.Rect.Max;
+			ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {min.x + style.FramePadding.x, min.y + style.FramePadding.y},
+				{max.x - 2, max.y}, max.x - 2, name.c_str(), nullptr, nullptr);
+			ImGui::SameLine(0, 2);
+			if (ImGui::Button("##Picker", {size, size})) press = Press::Picker;
+			ImGui::PopStyleColor(3);
+			const ImVec2 center = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * .5f;
+			const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+			ImGui::GetWindowDrawList()->AddCircle(center, size * .25f, color, 0, std::max(1.f, size * .06f));
+			ImGui::GetWindowDrawList()->AddCircleFilled(center, size * .09f, color);
+			ImGui::SetItemTooltip(open ? "Accept and close the picker" : "Choose from a list");
+			// Tooltips and drops go to the name.
+			ImGui::GetCurrentContext()->LastItemData = item;
+			return press;
+		}
+
+		void DrawLabel(const char* label)
+		{
+			const char* end = ImGui::FindRenderedTextEnd(label);
+			if (end == label) return;
+			ImGui::SameLine(0, ImGui::GetStyle().ItemInnerSpacing.x);
+			ImGui::TextUnformatted(label, end);
+		}
+
+		std::vector<PickerItem> Sorted(std::vector<PickerItem> items, const FieldOptions& options)
+		{
+			std::ranges::stable_sort(items, [](const PickerItem& a, const PickerItem& b)
 			{
-				search.clear();
-				ImGui::SetKeyboardFocusHere();
-			}
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			bool enter = ImGui::InputTextWithHint("##Find", "Search by name or path...", &search, ImGuiInputTextFlags_EnterReturnsTrue);
-			const bool reset = opening || ImGui::IsItemEdited();
-			bool changed = false;
-			bool revealed = false;
-			if (ImGui::BeginChild("Results", {0, ImGui::GetTextLineHeightWithSpacing() * 11}))
+				const int order = _stricmp(a.name.c_str(), b.name.c_str());
+				if (order != 0) return order < 0;
+				return _stricmp(a.path.c_str(), b.path.c_str()) < 0;
+			});
+			items.insert(items.begin(), options.builtin.begin(), options.builtin.end());
+			if (options.optional) items.insert(items.begin(), {.name = options.empty, .special = true});
+			return items;
+		}
+
+		bool Accepts(Resource* resource, RESOURCE_TYPE type, const FieldOptions& options)
+		{
+			return Compatible(resource, type) && (!options.filter || options.filter(*resource));
+		}
+
+		PickerRequest AssetRequest(RESOURCE_TYPE type, const FieldOptions& options)
+		{
+			PickerRequest request;
+			request.title = options.title.empty() ? std::string("Select ") + LibraryTile::TypeName(type) : options.title;
+			request.type = type;
+			request.anyType = type == RESOURCE_TYPE::UNKNOWN;
+			request.deferred = options.deferred;
+			request.refresh = [type, options]
 			{
-				if (reset) ImGui::SetScrollY(0);
-				if (search.empty() && ImGui::Selectable("None", id.empty()))
+				std::vector<PickerItem> items;
+				if (options.items) return Sorted(options.items(), options);
+				for (const std::pair<const std::string, Resource*>& entry : ResourceProperties::Instance()->resources)
 				{
-					id.clear();
-					changed = true;
+					if (Accepts(entry.second, type, options)) items.push_back(AssetItem(*entry.second));
 				}
-				bool found = false;
-				for (const auto& item : items)
+				return Sorted(std::move(items), options);
+			};
+			request.items = request.refresh();
+			return request;
+		}
+
+		PickerRequest MeshRequest(const ResourceModel& model, const FieldOptions& options)
+		{
+			PickerRequest request;
+			request.title = "Select Mesh in " + ProjectManager::GetFilename(model.GetAssetsFile());
+			request.type = RESOURCE_TYPE::MESH;
+			request.deferred = options.deferred;
+			const std::string id = model.GetUUID();
+			request.refresh = [id]
+			{
+				std::vector<PickerItem> items;
+				const ResourceModel* source = ResourceProperties::Instance()->Find<ResourceModel>(id.c_str());
+				if (!source) return items;
+				for (ResourceMesh* mesh : source->meshes)
 				{
-					if (!Match(item.name, search) && !Match(item.path, search)) continue;
-					ImGui::PushID(item.id.c_str());
-					const bool show = library && !item.path.empty();
-					const float size = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.x;
-					float width = ImGui::GetContentRegionAvail().x;
-					if (show) width -= size + ImGui::GetStyle().ItemSpacing.x;
-					auto text = item.name + "\n" + item.path;
-					if (ImGui::Selectable(text.c_str(), id == item.id, 0, {width, 0}) || (enter && !found))
-					{
-						id = item.id;
-						changed = true;
-					}
-					ImGui::SetItemTooltip("%s", text.c_str());
-					if (show)
-					{
-						ImGui::SameLine();
-						if (Reveal(*library, item.path)) revealed = true;
-					}
-					ImGui::PopID();
-					found = true;
+					if (mesh) items.push_back(AssetItem(*mesh));
 				}
-				if (!found) ImGui::TextDisabled("No matches");
+				return items;
+			};
+			request.items = request.refresh();
+			return request;
+		}
+
+		// Returns whether a dropped asset changed the value.
+		bool DropAsset(ImGuiID field, std::string& id, RESOURCE_TYPE type, const FieldOptions& options)
+		{
+			if (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) return false;
+			const ImGuiPayload* dragged = ImGui::GetDragDropPayload();
+			if (!dragged || (!dragged->IsDataType("ContentBrowserItem") && !dragged->IsDataType("MeshCFF"))) return false;
+			Resource* resource = ResourceProperties::Instance()->Find<Resource>(static_cast<const char*>(dragged->Data));
+			ResourceModel* model = type == RESOURCE_TYPE::MESH ? dynamic_cast<ResourceModel*>(resource) : nullptr;
+			if (model && model->meshes.empty()) return false;
+			if (!model && !Accepts(resource, type, options)) return false;
+			if (!ImGui::BeginDragDropTarget()) return false;
+			const bool dropped = ImGui::AcceptDragDropPayload(dragged->DataType) != nullptr;
+			ImGui::EndDragDropTarget();
+			if (!dropped) return false;
+			if (model && model->meshes.size() > 1)
+			{
+				ObjectPicker::Instance().Open(field, MeshRequest(*model, options), id);
+				return false;
 			}
-			ImGui::EndChild();
-			if (changed || revealed) ImGui::CloseCurrentPopup();
-			return changed;
+			id = model ? model->meshes.front()->GetUUID() : resource->GetUUID();
+			ObjectPicker::Instance().Follow(field, id);
+			return true;
+		}
+
+		void Reveal(const std::string& path)
+		{
+			WindowLibrary* library = ObjectPicker::Instance().library;
+			if (library && !library->RevealFile(path)) LOG(LOG_TYPE::ATTENTION, "Cannot find %s in the Library.", path.c_str());
 		}
 	}
 
-	bool ReferencePicker::Asset(const char* label, std::string& id, RESOURCE_TYPE type, bool mixed)
+	bool AssetField(const char* label, std::string& id, RESOURCE_TYPE type, bool mixed, const FieldOptions& options)
 	{
-		auto* resources = ResourceProperties::Instance();
-		auto* asset = resources->Find<Resource>(id.c_str());
-		Choice current;
-		if (!mixed && Compatible(asset, type)) current = AssetChoice(*asset);
-		std::string preview = current.name;
-		if (mixed) preview = "-";
-		else if (id.empty()) preview = "None";
-		else if (preview.empty()) preview = "Missing asset";
-		const bool show = library && !current.path.empty();
-		bool changed = false;
+		ObjectPicker& picker = ObjectPicker::Instance();
 		ImGui::PushID(label);
+		const ImGuiID field = ObjectPicker::Field("##Picker");
+		bool changed = picker.Take(field, id, mixed);
+		if (changed) mixed = false;
+
+		PickerItem current;
+		Resource* asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+		std::vector<PickerItem> known = options.builtin;
+		if (options.items) known = options.items();
+		const std::vector<PickerItem>::const_iterator item = std::ranges::find(known, id, &PickerItem::id);
+		if (item != known.end()) current = *item;
+		else if (Accepts(asset, type, options)) current = AssetItem(*asset);
+		std::string name = current.name;
+		if (mixed) name = "-";
+		else if (id.empty()) name = options.empty;
+		else if (name.empty()) name = "Missing " + std::string(LibraryTile::TypeName(type));
+
 		ImGui::BeginGroup();
-		if (show)
+		const bool open = picker.IsOpen(field);
+		const Press press = DrawField(name, open, 0);
+		const bool find = !mixed && !current.path.empty() && picker.library;
+		changed |= DropAsset(field, id, type, options);
+		// A single click only opens the picker when there is nothing to find.
+		const bool choose = press == Press::Picker || (press == Press::Name && !find);
+		if (press == Press::NameTwice && find) Reveal(current.path);
+		else if (press == Press::Picker && open) picker.Accept();
+		else if (choose && !open)
 		{
-			const float size = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.x;
-			ImGui::SetNextItemWidth((std::max)(16.f, ImGui::CalcItemWidth() - size - ImGui::GetStyle().ItemSpacing.x));
+			picker.Open(field, AssetRequest(type, options), mixed ? std::nullopt : std::optional<std::string>(id));
 		}
-		SizePopup();
-		if (ImGui::BeginCombo(label, preview.c_str()))
-		{
-			std::vector<Choice> items;
-			for (auto& [key, resource] : resources->resources)
-			{
-				if (Compatible(resource, type)) items.push_back(AssetChoice(*resource));
-			}
-			std::ranges::sort(items, {}, &Choice::path);
-			changed = Search(search, id, items, library);
-			ImGui::EndCombo();
-		}
-		if (!current.path.empty()) ImGui::SetItemTooltip("%s", current.path.c_str());
-		if (ImGui::BeginDragDropTarget())
-		{
-			auto payload = type == RESOURCE_TYPE::MESH ? "MeshCFF" : "ContentBrowserItem";
-			if (auto* dropped = ImGui::AcceptDragDropPayload(payload))
-			{
-				auto* key = static_cast<const char*>(dropped->Data);
-				if (Compatible(resources->Find<Resource>(key), type))
-				{
-					id = key;
-					changed = true;
-				}
-			}
-			ImGui::EndDragDropTarget();
-		}
-		if (show)
-		{
-			ImGui::SameLine();
-			Reveal(*library, current.path);
-		}
+		DrawLabel(label);
 		ImGui::EndGroup();
 		ImGui::PopID();
 		return changed;
 	}
 
-	bool ReferencePicker::Scene(const char* label, std::string& id, const Json& objects, const std::string& kind, const std::string& type, bool mixed)
+	std::string AssetButton(const char* label, RESOURCE_TYPE type, const FieldOptions& options)
 	{
-		return SceneField(label, id, objects, kind, type, mixed, nullptr);
-	}
-
-	bool ReferencePicker::Collection(Json& value, const Json& objects, const Json& element)
-	{
-		const auto kind = element.value("kind", "");
-		const auto type = element.value("type", "");
-		if (kind == "object" || kind == "component" || kind == "script")
-		{
-			std::string id;
-			return SceneField("##Collection", id, objects, kind, type, false, &value);
-		}
-		if (kind != "resource" || (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) ||
-			!ImGui::BeginDragDropTarget()) return false;
-		const auto resource = Authoring::ResourceType(type);
-		bool changed = false;
-		if (const auto* payload = ImGui::AcceptDragDropPayload(resource == RESOURCE_TYPE::MESH ? "MeshCFF" : "ContentBrowserItem"))
-		{
-			const auto* key = static_cast<const char*>(payload->Data);
-			if (Compatible(ResourceProperties::Instance()->Find<Resource>(key), resource))
-			{
-				value.push_back(key);
-				changed = true;
-			}
-		}
-		ImGui::EndDragDropTarget();
-		return changed;
-	}
-
-	bool ReferencePicker::SceneField(const char* label, std::string& id, const Json& objects, const std::string& kind,
-									 const std::string& type, bool mixed, Json* collection)
-	{
-		auto* root = SceneProperties::Instance()->root;
-		auto& picking = EditorProperties::Instance()->referencePick;
-		std::optional<std::vector<Choice>> items;
-		auto choices = [&]() -> const std::vector<Choice>&
-		{
-			if (!items)
-			{
-				if (objects.is_null()) items = SceneChoices(Scripts::Snapshot(root), kind, type);
-				else items = SceneChoices(objects, kind, type);
-			}
-			return *items;
-		};
-		std::string preview = "Missing reference";
-		GameObject* target = nullptr;
-		if (mixed) preview = "-";
-		else if (id.empty()) preview = "None";
-		else if (kind == "object")
-		{
-			target = Scripts::Find(root, id);
-			if (target) preview = target->name;
-		}
-		else
-		{
-			auto match = std::ranges::find(choices(), id, &Choice::id);
-			if (match != choices().end())
-			{
-				preview = match->name;
-				target = Scripts::Find(root, match->node);
-			}
-		}
-		bool changed = false;
+		ObjectPicker& picker = ObjectPicker::Instance();
+		FieldOptions button = options;
+		button.optional = false;
+		button.deferred = true;
+		std::string id;
 		ImGui::PushID(label);
-		const ImGuiID field = ImGui::GetID("##Pick");
+		const ImGuiID field = ObjectPicker::Field("##Picker");
+		picker.Take(field, id, false);
+		const bool pressed = ImGui::Button(label);
+		ImGui::SetItemTooltip("Choose from a list, or drop an asset here");
+		DropAsset(field, id, type, button);
+		if (pressed && picker.IsOpen(field)) picker.Accept();
+		else if (pressed) picker.Open(field, AssetRequest(type, button), std::nullopt);
+		ImGui::PopID();
+		return id;
+	}
+
+	// The field of a node, a component or a script, and the list that takes several of them.
+	class NodeField
+	{
+	public:
+		NodeField(const Json& objects, const std::string& kind, const std::string& type, const FieldOptions& options);
+		bool Draw(const char* label, std::string& id, bool mixed);
+		bool DrawCollection(Json& collection);
+
+	private:
+		std::vector<PickerItem> List() const;
+		const std::vector<PickerItem>& Items();
+		PickerRequest Request() const;
+		// Draws the eyedropper. Returns a node that was picked in the Scene or dropped here.
+		std::string TakeNode(bool batch, bool droppable);
+		// Returns the ID that belongs to the node, once it is known.
+		std::string Resolve(const std::string& node, const std::string& current);
+		void FinishBatch(Json& collection, bool& changed);
+
+		const Json& objects;
+		const std::string& kind;
+		const std::string& type;
+		const FieldOptions& options;
+		ReferencePick& picking = EditorProperties::Instance()->referencePick;
+		std::optional<std::vector<PickerItem>> items;
+		bool active = false;
+	};
+
+	NodeField::NodeField(const Json& objects, const std::string& kind, const std::string& type, const FieldOptions& options)
+		: objects(objects), kind(kind), type(type), options(options)
+	{
+	}
+
+	std::vector<PickerItem> NodeField::List() const
+	{
+		if (options.items) return options.items();
+		if (objects.is_null()) return SceneItems(Scripts::Snapshot(SceneProperties::Instance()->root), kind, type);
+		return SceneItems(objects, kind, type);
+	}
+
+	const std::vector<PickerItem>& NodeField::Items()
+	{
+		if (!items) items = List();
+		return *items;
+	}
+
+	PickerRequest NodeField::Request() const
+	{
+		PickerRequest request;
+		std::string name = type.substr(type.rfind('.') + 1);
+		if (kind == "object" || name.empty()) name = "GameObject";
+		request.title = options.title.empty() ? "Select " + name + " in Scene" : options.title;
+		request.scene = true;
+		request.deferred = options.deferred;
+		request.items = Sorted(List(), options);
+		request.refresh = [kind = kind, type = type, options = options]
+		{
+			const Json none;
+			return Sorted(NodeField(none, kind, type, options).List(), options);
+		};
+		return request;
+	}
+
+	std::string NodeField::TakeNode(bool batch, bool droppable)
+	{
+		const ImGuiID field = ObjectPicker::Field("##Pick");
 		const bool disabled = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0;
 		if (picking.field == field && (disabled || !picking.Active())) picking.Cancel();
-		const bool active = picking.field == field;
+		active = picking.field == field;
 		if (active) picking.seen = ImGui::GetFrameCount();
-		const float size = ImGui::GetFrameHeight();
-		if (!collection)
-		{
-			ImGui::BeginGroup();
-			const float reserve = (size + 2) * (target ? 2 : 1);
-			const float width = (std::max)(16.f, ImGui::CalcItemWidth() - reserve);
-			ImGui::SetNextItemWidth(width);
-			SizePopup();
-			if (ImGui::BeginCombo("##Reference", preview.c_str(), width < 72.f ? ImGuiComboFlags_NoArrowButton : 0))
-			{
-				changed = Search(search, id, choices());
-				ImGui::EndCombo();
-			}
-			if (target && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-			{
-				picking.highlight = target->uuid;
-				picking.highlighted = ImGui::GetFrameCount();
-				ImGui::SetTooltip("%s", preview.c_str());
-			}
-		}
 		std::string node;
 		if (active) node.swap(picking.candidate);
-		if (!disabled && ImGui::BeginDragDropTarget())
+		if (droppable && !disabled && ImGui::BeginDragDropTarget())
 		{
-			if (auto* payload = ImGui::AcceptDragDropPayload("Nodes"))
-			{
-				node = static_cast<const char*>(payload->Data);
-			}
+			if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("Nodes")) node = static_cast<const char*>(payload->Data);
 			ImGui::EndDragDropTarget();
 		}
-		if (target)
-		{
-			ImGui::SameLine(0, 2);
-			const auto icon = ImGui::GetLabelIcon("Scene.focus-centered");
-			const float glyph = ImGui::GetFontSize();
-			ImGui::PushStyleVarX(ImGuiStyleVar_FramePadding, ImGui::GetStyle().FramePadding.y);
-			bool clicked = icon ? ImGui::ImageButton("##Locate", icon, {glyph, glyph}) : ImGui::Button("F", {size, size});
-			ImGui::PopStyleVar();
-			if (clicked) picking.locate = target->uuid;
-			ImGui::SetItemTooltip("Frame %s in the Scene", target->name.c_str());
-		}
 		ImGui::SameLine(0, 2);
-		if (PickButton(active, collection != nullptr))
-		{
-			picking.Cancel();
-			if (!active)
-			{
-				picking.field = field;
-				picking.revision = SceneProperties::Instance()->selectionRevision;
-				picking.generation = ScriptUI::Scene().generation;
-				picking.batch = collection != nullptr;
-				picking.seen = ImGui::GetFrameCount();
-				for (const auto& option : choices()) picking.compatible.insert(option.node);
-			}
-		}
-		if (!collection)
-		{
-			if (label[0] != '#')
-			{
-				ImGui::SameLine();
-				ImGui::TextUnformatted(label);
-			}
-			ImGui::EndGroup();
-		}
-		auto select = [&](const std::string& choice)
-		{
-			if (active && picking.batch)
-			{
-				picking.choices.push_back(choice);
-				return;
-			}
-			if (collection) collection->push_back(choice);
-			else id = choice;
-			changed = true;
-		};
+		if (!PickButton(active, batch)) return node;
+		picking.Cancel();
+		if (active) return node;
+		picking.field = field;
+		picking.revision = SceneProperties::Instance()->selectionRevision;
+		picking.generation = ScriptUI::Scene().generation;
+		picking.batch = batch;
+		picking.seen = ImGui::GetFrameCount();
+		for (const PickerItem& item : Items()) picking.compatible.insert(item.node);
+		return node;
+	}
+
+	std::string NodeField::Resolve(const std::string& node, const std::string& current)
+	{
+		std::string result;
 		if (!node.empty())
 		{
-			const auto& options = choices();
-			const auto count = std::ranges::count(options, node, &Choice::node);
-			if (count == 1)
+			const std::vector<PickerItem>& nodes = Items();
+			const std::ptrdiff_t count = std::ranges::count(nodes, node, &PickerItem::node);
+			if (count == 1) return std::ranges::find(nodes, node, &PickerItem::node)->id;
+			if (count > 1)
 			{
-				select(std::ranges::find(options, node, &Choice::node)->id);
-			}
-			else if (count > 1)
-			{
-				droppedNode = node;
+				picking.dropped = node;
 				ImGui::OpenPopup("Choose instance");
 			}
 		}
-		if (ImGui::BeginPopup("Choose instance"))
+		if (!ImGui::BeginPopup("Choose instance")) return result;
+		ImGui::TextDisabled("Choose an instance");
+		for (const PickerItem& item : Items())
 		{
-			ImGui::TextDisabled("Choose an instance");
-			for (const auto& item : choices())
-			{
-				if (item.node != droppedNode) continue;
-				ImGui::PushID(item.id.c_str());
-				if (ImGui::Selectable(item.name.c_str(), id == item.id)) select(item.id);
-				ImGui::PopID();
-			}
-			ImGui::EndPopup();
+			if (item.node != picking.dropped) continue;
+			ImGui::PushID(item.id.c_str());
+			if (ImGui::Selectable(item.name.c_str(), current == item.id)) result = item.id;
+			ImGui::PopID();
 		}
-		if (active && collection && picking.finish)
+		ImGui::EndPopup();
+		return result;
+	}
+
+	bool NodeField::Draw(const char* label, std::string& id, bool mixed)
+	{
+		ObjectPicker& picker = ObjectPicker::Instance();
+		ImGui::PushID(label);
+		const ImGuiID field = ObjectPicker::Field("##Picker");
+		bool changed = picker.Take(field, id, mixed);
+		if (changed) mixed = false;
+
+		GameObject* root = SceneProperties::Instance()->root;
+		GameObject* target = nullptr;
+		std::string name = "Missing reference";
+		if (mixed) name = "-";
+		else if (id.empty()) name = options.empty;
+		else if (kind == "object")
 		{
-			const auto& options = choices();
-			if (!picking.choices.empty() && std::ranges::all_of(picking.choices, [&](const auto& choice)
-				{ return std::ranges::find(options, choice, &Choice::id) != options.end(); }))
-			{
-				for (const auto& choice : picking.choices) collection->push_back(choice);
-				changed = true;
-			}
-			picking.Cancel();
+			target = Scripts::Find(root, id);
+			if (target) name = target->name;
 		}
-		if (active && changed) picking.Cancel();
+		else
+		{
+			const std::vector<PickerItem>& nodes = Items();
+			const std::vector<PickerItem>::const_iterator match = std::ranges::find(nodes, id, &PickerItem::id);
+			if (match != nodes.end())
+			{
+				name = match->name;
+				target = Scripts::Find(root, match->node);
+			}
+		}
+
+		ImGui::BeginGroup();
+		const bool open = picker.IsOpen(field);
+		const Press press = DrawField(name, open, ImGui::GetFrameHeight() + 2);
+		if (target && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) picking.Show(target->uuid);
+		// A single click only opens the picker when there is nothing to find.
+		const bool choose = press == Press::Picker || (press == Press::Name && !target);
+		if (press == Press::NameTwice && target) picking.locate = target->uuid;
+		else if (press == Press::Picker && open) picker.Accept();
+		else if (choose && !open)
+		{
+			picker.Open(field, Request(), mixed ? std::nullopt : std::optional<std::string>(id));
+		}
+		const std::string node = TakeNode(false, true);
+		DrawLabel(label);
+		ImGui::EndGroup();
+		const std::string chosen = Resolve(node, id);
+		if (!chosen.empty())
+		{
+			id = chosen;
+			changed = true;
+			picker.Follow(field, id);
+			if (active) picking.Cancel();
+		}
 		ImGui::PopID();
 		return changed;
+	}
+
+	bool NodeField::DrawCollection(Json& collection)
+	{
+		ImGui::PushID("##Collection");
+		const std::string node = TakeNode(true, true);
+		const std::string chosen = Resolve(node, {});
+		bool changed = false;
+		if (!chosen.empty() && active) picking.choices.push_back(chosen);
+		else if (!chosen.empty())
+		{
+			collection.push_back(chosen);
+			changed = true;
+		}
+		if (active && picking.finish) FinishBatch(collection, changed);
+		ImGui::PopID();
+		return changed;
+	}
+
+	void NodeField::FinishBatch(Json& collection, bool& changed)
+	{
+		const std::vector<PickerItem>& nodes = Items();
+		const bool valid = std::ranges::all_of(picking.choices, [&](const std::string& choice)
+		{
+			return std::ranges::find(nodes, choice, &PickerItem::id) != nodes.end();
+		});
+		if (valid && !picking.choices.empty())
+		{
+			for (const std::string& choice : picking.choices) collection.push_back(choice);
+			changed = true;
+		}
+		picking.Cancel();
+	}
+
+	bool SceneField(const char* label, std::string& id, const Json& objects, const std::string& kind, const std::string& type,
+		bool mixed, const FieldOptions& options)
+	{
+		return NodeField(objects, kind, type, options).Draw(label, id, mixed);
+	}
+
+	bool CollectionField(Json& value, const Json& objects, const Json& element)
+	{
+		const std::string kind = element.value("kind", "");
+		const std::string type = element.value("type", "");
+		if (kind == "object" || kind == "component" || kind == "script")
+		{
+			return NodeField(objects, kind, type, {}).DrawCollection(value);
+		}
+		if (kind != "resource" || (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled)) return false;
+		std::string id;
+		if (!DropAsset(ObjectPicker::Field("##Collection"), id, Authoring::ResourceType(type), {})) return false;
+		value.push_back(id);
+		return true;
+	}
+
+	PickerItem NodeItem(const GameObject& node)
+	{
+		std::string path = node.name;
+		for (const GameObject* parent = node.parent; parent; parent = parent->parent) path = parent->name + "/" + path;
+		return {node.uuid, node.name, path, node.uuid};
+	}
+
+	std::vector<PickerItem> JointTargets(const std::vector<std::string>& owners)
+	{
+		GameObject* root = SceneProperties::Instance()->root;
+		std::vector<PickerItem> nodes = SceneItems(Scripts::Snapshot(root), "object", "");
+		std::erase_if(nodes, [&](const PickerItem& item)
+		{
+			return item.id == root->uuid || std::ranges::contains(owners, item.id);
+		});
+		return nodes;
+	}
+
+	void StoreSettings(CameraAsset& asset, const Json& settings)
+	{
+		ObjectPicker& picker = ObjectPicker::Instance();
+		if (!picker.Trying())
+		{
+			asset.Store(settings);
+			return;
+		}
+		asset.Try(settings);
+		const std::string id = asset.GetUUID();
+		const RESOURCE_TYPE type = asset.GetType();
+		picker.WhenDone(id, [id, type, settings]
+		{
+			CameraAsset* target = CameraAsset::Find(id, type);
+			if (!target) return;
+			try
+			{
+				if (target->Stored() != settings) target->Store(settings);
+			}
+			catch (const std::exception& e)
+			{
+				LOG(LOG_TYPE::ERRO, "Could not save %s: %s", target->GetAssetsFile().c_str(), e.what());
+			}
+		});
 	}
 }

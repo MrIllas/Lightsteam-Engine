@@ -1,4 +1,5 @@
 #include "AudioEditor.h"
+#include "NumberField.h"
 #include "ModuleAudio.h"
 #include "WindowProjectSettings.h"
 #include "GameTime.h"
@@ -213,7 +214,7 @@ void WindowAudioMixer::Snapshots(Json& snapshots, Json& groups, bool playing)
 		snapshots.push_back({{"name", snapshot}, {"groups", groups}});
 	}
 	ImGui::EndDisabled();
-	ImGui::DragFloat("Seconds", &duration, .01f, 0, 60, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragNumber("Seconds", &duration, .01f, 0, 60, "", ImGuiSliderFlags_AlwaysClamp);
 	static const char* curves[] = {"Linear", "Smooth", "EaseIn", "EaseOut"};
 	ImGui::Combo("Easing", &easing, curves, 4);
 	for (size_t i = 0; i < snapshots.size(); ++i)

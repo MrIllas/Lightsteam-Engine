@@ -58,6 +58,15 @@
     <ClInclude Include="GridSelection.h">
       <Filter>Header</Filter>
     </ClInclude>
+    <ClInclude Include="LibraryTile.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="ObjectPicker.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="NumberField.h">
+      <Filter>Header</Filter>
+    </ClInclude>
     <ClInclude Include="TileHover.h">
       <Filter>Header</Filter>
     </ClInclude>
@@ -409,6 +418,12 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="GridSelection.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="LibraryTile.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ObjectPicker.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="TileHover.cpp">

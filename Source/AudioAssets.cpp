@@ -1,4 +1,5 @@
 #include "AudioEditor.h"
+#include "InspectorReference.h"
 #include "BackgroundJobManager.h"
 #include "Tools/MiniaudioUtilities.h"
 #include "ModuleAudio.h"
@@ -8,6 +9,7 @@
 #include "ProjectCatalog.h"
 #include "PlayerAPI.h"
 #include "GameTime.h"
+#include "NumberField.h"
 #include <algorithm>
 #include <filesystem>
 
@@ -40,7 +42,13 @@ namespace
 		try
 		{
 			if (asset->GetType() == RESOURCE_TYPE::AUDIO_CLIP) asset->Save();
-			else GameFiles::Replace(Projects::FromUtf8(asset->GetAssetsFile()), editedTracks.dump(2));
+			else
+			{
+				const std::filesystem::path path = Projects::FromUtf8(asset->GetAssetsFile());
+				// A cancelled choice leaves the file as it was.
+				if (Json::parse(GameFiles::Read(path)) == editedTracks) return;
+				GameFiles::Replace(path, editedTracks.dump(2));
+			}
 			Resource::NotifyChanged();
 			if (ProjectHistory::current) ProjectHistory::current->Imported();
 		}
@@ -78,8 +86,8 @@ namespace
 		ImGui::BeginDisabled(!writable);
 		Choice(data, "repeat", "Repeat", {"None", "Track", "Playlist"});
 		Toggle(data, "shuffle", "Shuffle");
-		Json clip = "";
-		if (Pick("Add track", clip) && clip != "") tracks.push_back({{"clip", clip}, {"volume", 1.f}, {"fade", -1.f}});
+		const std::string clip = PickNew("Add track");
+		if (!clip.empty()) tracks.push_back({{"clip", clip}, {"volume", 1.f}, {"fade", -1.f}});
 		for (size_t i = 0; i < tracks.size(); ++i)
 		{
 			auto& track = tracks[i];
@@ -160,7 +168,7 @@ namespace
 		const float available = ImGui::GetContentRegionAvail().x;
 		if (ImGui::CalcItemWidth() + volumeLabel > available)
 			ImGui::SetNextItemWidth(std::max(ImGui::GetFrameHeight(), available - volumeLabel));
-		changed |= ImGui::SliderFloat("Preview volume", &wave.volume, 0, 1);
+		changed |= ImGui::SliderNumber("Preview volume", &wave.volume, 0, 1);
 		if (current && changed && audio.preview)
 			audio.Command(nullptr, "preview", {{"volume", wave.volume}, {"loop", wave.loop}});
 		ImGui::EndDisabled();
@@ -174,7 +182,10 @@ void AudioEditor::FinishPreview(ModuleAudio& audio)
 
 void AudioEditor::StoreFinishedEdit()
 {
-	if (!editedAsset.empty() && !ImGui::IsAnyItemActive()) StoreEdit();
+	if (editedAsset.empty()) return;
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	if (picker.Trying()) picker.WhenDone("Audio", StoreEdit);
+	else if (!ImGui::IsAnyItemActive()) StoreEdit();
 }
 
 void AudioEditor::Asset(ModuleAudio& audio, Resource& asset, bool writable, bool vault)

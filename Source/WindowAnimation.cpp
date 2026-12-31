@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "WindowAnimation.h"
+#include "InspectorReference.h"
 #include "AnimationValidation.h"
 #include "AnimationWidgets.h"
 #include "ComponentAnimator.h"
@@ -64,6 +65,7 @@ void WindowAnimation::Update()
 
 void WindowAnimation::Draw(GameObject& object)
 {
+	const Inspector::ObjectPicker::Subject subject(object.uuid);
 	ImGui::TextUnformatted(object.name.c_str());
 	ImGui::Separator();
 	if (name == "Timeline")
@@ -87,8 +89,7 @@ void WindowAnimation::Draw(GameObject& object)
 		Assets(animator->settings, ".skeleton", animator);
 		ImGui::TextUnformatted("Clip (.animation)");
 		Assets(animator->settings, ".animation", animator);
-		ImGui::Button("Drop an animated model");
-		auto id = Drop("ContentBrowserItem");
+		const std::string id = Inspector::AssetButton("Choose an animated model", RESOURCE_TYPE::MODEL);
 		if (ResourceProperties::Instance()->Find<ResourceModel>(id.c_str()))
 		{
 			animator->settings["model"] = id;
@@ -123,8 +124,10 @@ void WindowAnimation::Assets(Json& data, const char* extension, ComponentAnimato
 			message = "Saved " + path;
 		}
 		ImGui::SameLine();
-		ImGui::Button("Drop asset");
-		auto id = Drop("ContentBrowserItem");
+		Inspector::FieldOptions options;
+		options.title = std::string("Load ") + extension;
+		options.filter = [extension](Resource& resource) { return resource.GetAssetsFile().ends_with(extension); };
+		const std::string id = Inspector::AssetButton("Load asset", RESOURCE_TYPE::ANIMATION_DATA, options);
 		if (!id.empty())
 		{
 			auto asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());

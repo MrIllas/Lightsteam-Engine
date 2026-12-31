@@ -67,7 +67,9 @@ Shader "Lightsteam/Skybox"
 			float visible = 1;
 			if (atmosphereParams.x > 0) visible = smoothstep(-.02, .02, sunRay.y);
 			visible *= cloudTransmission;
-			rgb += sunColor.rgb * visible * (disk * 7 + .45 * pow(cosine, 450) + .08 * pow(cosine, 22));
+			float3 glow = sunRay.w > 1 ? LS_SunGlow(normalize(input.ray), sunRay.xyz, sunColor.rgb, 0) :
+				sunColor.rgb * (.08 * pow(cosine, 22));
+			rgb += visible * (sunColor.rgb * (disk * 7 + .45 * pow(cosine, 450)) + glow);
 		}
 		return float4(min(rgb * skyTint.rgb, 65504), 1);
 	}

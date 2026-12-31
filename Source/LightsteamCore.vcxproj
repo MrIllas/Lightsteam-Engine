@@ -193,6 +193,7 @@
     <ClInclude Include="ComponentAnimator.h" />
     <ClCompile Include="Animation.cpp" />
     <ClCompile Include="AnimatorGraph.cpp" />
+    <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="AnimationAssets.cpp" />
     <ClCompile Include="AnimationValidation.cpp" />
     <ClCompile Include="AnimationPhysics.cpp" />

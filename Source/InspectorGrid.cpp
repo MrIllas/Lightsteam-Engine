@@ -1,4 +1,5 @@
 #include "InspectorGrid.h"
+#include "NumberField.h"
 #include "InspectorComponents.h"
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -108,30 +109,33 @@ namespace Inspector
 		bool mixed = std::ranges::any_of(cells, [&](auto* other) { return *other != first; });
 		auto before = first.get<double>();
 		double next = before;
-		auto fmt = std::string(integer ? "%.0f" : "%.3f") + unit;
+		const std::string whole = "%.0f" + unit;
 		auto& io = ImGui::GetIO();
 		const bool click = io.ConfigDragClickToInputText;
 		io.ConfigDragClickToInputText = true;
 		ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
 		const bool typing = ImGui::TempInputIsActive(ImGui::GetID("##Value"));
 		bool changed = false;
-		if (slider)
+		if (slider && integer)
 		{
-			changed = ImGui::SliderScalar("##Value", ImGuiDataType_Double, &next, &lo, &hi, fmt.c_str(), ImGuiSliderFlags_AlwaysClamp);
+			changed = ImGui::SliderScalar("##Value", ImGuiDataType_Double, &next, &lo, &hi, whole.c_str(), ImGuiSliderFlags_AlwaysClamp);
 		}
-		else
+		else if (slider) changed = ImGui::SliderNumber("##Value", &next, lo, hi, unit.c_str(), ImGuiSliderFlags_AlwaysClamp);
+		else if (integer)
 		{
-			changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &next, float(step), &lo, &hi, fmt.c_str(),
+			changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &next, float(step), &lo, &hi, whole.c_str(),
 				ImGuiSliderFlags_AlwaysClamp);
 		}
+		else changed = ImGui::DragNumber("##Value", &next, float(step), lo, hi, unit.c_str(), ImGuiSliderFlags_AlwaysClamp);
 		ImGui::PopItemFlag();
 		io.ConfigDragClickToInputText = click;
 		if (!changed && delta == 0) return false;
-		if (delta) next = before + delta * step;
+		if (delta) next = ImGui::RoundToStep(before + delta * step, step);
 		if (!std::isfinite(next)) return false;
 		for (auto* cell : cells)
 		{
-			double n = std::clamp(typing ? next : cell->get<double>() + (next - before), lo, hi);
+			const double old = cell->get<double>();
+			const double n = std::clamp(typing || old == before ? next : old + (next - before), lo, hi);
 			*cell = integer ? Json(std::llround(n)) : Json(n);
 		}
 		return true;

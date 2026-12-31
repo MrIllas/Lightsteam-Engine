@@ -1,4 +1,6 @@
 #include "AnimationWidgets.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "ModuleResources.h"
 #include "misc/cpp/imgui_stdlib.h"
 #include <algorithm>
@@ -20,7 +22,7 @@ namespace AnimationWidgets
 	bool Number(Json& row, const char* key, const char* label, float low, float high, float initial)
 	{
 		float value = row.value(key, initial);
-		if (!ImGui::DragFloat(label, &value, .01f, low, high, "%.3f", ImGuiSliderFlags_AlwaysClamp)) return false;
+		if (!ImGui::DragNumber(label, &value, .01f, low, high, "", ImGuiSliderFlags_AlwaysClamp)) return false;
 		row[key] = value;
 		return true;
 	}
@@ -70,33 +72,23 @@ namespace AnimationWidgets
 
 	void Binding(Json& row, const char* field, const char* label, const char* type)
 	{
-		auto id = row.value(field, "");
-		auto title = std::string(label) + "  " + (id.empty() ? "Drop here" : id.substr(0, 8));
-		ImGui::Button(title.c_str());
-		auto next = Drop(type);
-		if (!next.empty())
+		std::string id = row.value(field, "");
+		bool changed = false;
+		if (std::string_view(type) == "Nodes") changed = Inspector::SceneField(label, id, {}, "object", "");
+		else
 		{
-			if (std::string_view(type) == "ContentBrowserItem")
-			{
-				auto* asset = ResourceProperties::Instance()->Find<Resource>(next.c_str());
-				auto expected = std::string_view(field) == "audio" ? RESOURCE_TYPE::AUDIO_CLIP : RESOURCE_TYPE::PREFAB;
-				if (asset && asset->GetType() == expected) row[field] = next;
-			}
-			else row[field] = next;
+			const bool audio = std::string_view(field) == "audio";
+			changed = Inspector::AssetField(label, id, audio ? RESOURCE_TYPE::AUDIO_CLIP : RESOURCE_TYPE::PREFAB);
 		}
-		if (!id.empty())
-		{
-			ImGui::SameLine();
-			ImGui::PushID(field);
-			if (ImGui::SmallButton("Clear")) row.erase(field);
-			ImGui::PopID();
-		}
+		if (!changed) return;
+		if (id.empty()) row.erase(field);
+		else row[field] = id;
 	}
 
 	std::vector<std::string> Bones(const Animation::Rig& rig)
 	{
 		std::vector<std::string> names;
-		for (auto& b : rig.bones) names.push_back(b.name);
+		for (const Animation::Bone& bone : rig.bones) names.push_back(bone.name);
 		return names;
 	}
 
@@ -115,7 +107,7 @@ namespace AnimationWidgets
 		if (!values.is_array() || values.empty() || values.size() > 4) return false;
 		float data[4]{};
 		for (size_t i = 0; i < values.size(); ++i) data[i] = values.at(i);
-		if (!ImGui::DragScalarN(label, ImGuiDataType_Float, data, int(values.size()), .01f)) return false;
+		if (!ImGui::DragNumbers(label, data, int(values.size()), .01f)) return false;
 		for (size_t i = 0; i < values.size(); ++i) values[i] = data[i];
 		return true;
 	}
@@ -128,7 +120,7 @@ namespace AnimationWidgets
 		if (index > 0) low = keys.at(index - 1).at("time").get<float>() + gap;
 		if (index + 1 < keys.size()) high = std::min(high, keys.at(index + 1).at("time").get<float>() - gap);
 		if (low < high) return Number(keys.at(index), "time", label, low, high);
-		ImGui::Text("%.3f s", keys.at(index).at("time").get<float>());
+		ImGui::Text("%s s", ImGui::NumberText(keys.at(index).at("time").get<float>()).c_str());
 		return false;
 	}
 }

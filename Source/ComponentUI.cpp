@@ -278,6 +278,30 @@ namespace UI
 			"List View"};
 		return names;
 	}
+	// World and Texture canvases have their own place, so controls only join them when asked to.
+	static GameObject* FindScreenCanvas(GameObject* node)
+	{
+		if (!node->active)
+		{
+			return nullptr;
+		}
+		if (const ComponentUI* canvas = Part(node, UI_CANVAS))
+		{
+			const std::string mode = canvas->properties.value("mode", "Overlay");
+			if (mode == "Overlay" || mode == "Camera")
+			{
+				return node;
+			}
+		}
+		for (GameObject* child : node->children)
+		{
+			if (GameObject* found = FindScreenCanvas(child))
+			{
+				return found;
+			}
+		}
+		return nullptr;
+	}
 	GameObject* Create(GameObject* parent, const std::string& preset)
 	{
 		if (!parent || std::find(Presets().begin(), Presets().end(), preset) == Presets().end())
@@ -288,7 +312,8 @@ namespace UI
 		{
 			while (parent->parent)
 				parent = parent->parent;
-			parent = Create(parent, "Canvas");
+			GameObject* existing = FindScreenCanvas(parent);
+			parent = existing ? existing : Create(parent, "Canvas");
 		}
 		auto* n = new GameObject(preset, preset == "World Canvas");
 		parent->AddChildren(n);

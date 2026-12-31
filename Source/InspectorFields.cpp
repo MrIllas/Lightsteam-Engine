@@ -15,6 +15,7 @@
 #include "Physics.h"
 #include "GameConfig.h"
 #include "PlayerAPI.h"
+#include "NumberField.h"
 #include <algorithm>
 #include <stdexcept>
 
@@ -240,7 +241,17 @@ namespace Inspector
 			return changed;
 		}
 
-		bool Reference(ReferencePicker& picker, const std::string& key, Json& value, bool mixed)
+		FieldOptions JointOptions(const std::vector<GameObject*>& nodes)
+		{
+			FieldOptions options;
+			options.empty = "World";
+			std::vector<std::string> owners;
+			for (const GameObject* node : nodes) owners.push_back(node->uuid);
+			options.items = [owners] { return JointTargets(owners); };
+			return options;
+		}
+
+		bool Reference(const std::string& key, Json& value, bool mixed, const FieldOptions& options = {})
 		{
 			auto id = value.get<std::string>();
 			auto type = key == "Mesh Uuid" ? RESOURCE_TYPE::MESH : RESOURCE_TYPE::MATERIAL;
@@ -250,9 +261,9 @@ namespace Inspector
 			if (key == "gradingLut") type = RESOURCE_TYPE::TEXTURE;
 			bool changed = false;
 			if (key == "connected")
-				changed = picker.Scene("##Reference", id, {}, "object", "", mixed);
+				changed = SceneField("##Reference", id, {}, "object", "", mixed, options);
 			else
-				changed = picker.Asset("##Reference", id, type, mixed);
+				changed = AssetField("##Reference", id, type, mixed, options);
 			if (changed) value = id;
 			if (key == "profileAsset")
 			{
@@ -353,7 +364,9 @@ namespace Inspector
 		}
 		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "material" || key == "connected" ||
 			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset" || key == "gradingLut"))
-			changed = Reference(panel.references, key, value, mixed);
+			{
+			changed = Reference(key, value, mixed, key == "connected" ? JointOptions(nodes) : FieldOptions{});
+		}
 		else if (!script && key == "constraints")
 		{
 			int bits = value;
@@ -646,7 +659,7 @@ namespace Inspector
 			ImGui::PushItemFlag(ImGuiItemFlags_MixedValue, mixed);
 			try
 			{
-				changed = ScriptUI::Property(shape, value, snapshot, panel.references);
+				changed = ScriptUI::Property(shape, value, snapshot);
 			}
 			catch (...)
 			{
@@ -759,6 +772,22 @@ namespace Inspector
 			if (!script)
 			{
 				for (size_t i = 0; i < values.size(); ++i) fields(part.data[i])[key] = values[i];
+			}
+		}
+	}
+
+	namespace
+	{
+		// A field that had no saved value goes back to following the script.
+		void RestoreOverrides(Objects& view, Section& part, const std::string& key, const Json& saved)
+		{
+			for (size_t i = 0; i < part.data.size(); ++i)
+			{
+				Json next = part.data[i];
+				if (saved.at(i).is_null()) next.at("fields").erase(key);
+				else next.at("fields")[key] = saved.at(i);
+				view.Assign(part, i, next);
+				part.data[i] = std::move(next);
 			}
 		}
 	}
@@ -986,7 +1015,15 @@ namespace Inspector
 					(vector && controlWidth < 12 * em);
 				Row row(label, column, overridden, values.front().is_number() || vector, stacked, !all);
 				row.Navigate(*this, part, key);
-				bool changed = false, reset = false;
+				bool changed = false, reset = false, cancelled = false;
+				ObjectPicker& picker = ObjectPicker::Instance();
+				Json before = {{"values", values}, {"saved", Json::array()}};
+				for (Json& data : part.data)
+				{
+					Json& saved = fields(data);
+					before["saved"].push_back(script && saved.contains(key) ? saved.at(key) : Json());
+				}
+				picker.Watch();
 				try
 				{
 					const bool particleMode = part.type == PARTICLE_EMITTER && key == "renderMode";
@@ -1023,6 +1060,11 @@ namespace Inspector
 				catch (const std::exception& e)
 				{
 					ImGui::TextWrapped("%s", e.what());
+				}
+				if (picker.Restore(before))
+				{
+					cancelled = true;
+					values = before.at("values").get<std::vector<Json>>();
 				}
 				auto& clip = panel.property;
 				std::string tag = script ? record.value("type", "") : std::to_string(part.type) + "/" + key;
@@ -1063,7 +1105,8 @@ namespace Inspector
 				{
 					try
 					{
-						ApplyField(*this, part, key, values, reset);
+						if (cancelled && script && !playing) RestoreOverrides(*this, part, key, before.at("saved"));
+						else ApplyField(*this, part, key, values, reset);
 					}
 					catch (const std::exception& e)
 					{
@@ -1149,7 +1192,7 @@ namespace Inspector
 						float pixels = level.at("pixels");
 						float low = i + 1 < levels.size() ? levels[i + 1].at("pixels").get<float>() + .01f : .01f;
 						float high = i ? levels[i - 1].at("pixels").get<float>() - .01f : 65536.f;
-						if (ImGui::DragFloat("##Height", &pixels, .5f, low, high, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+						if (ImGui::DragNumber("##Height", &pixels, .5f, low, high, "", ImGuiSliderFlags_AlwaysClamp))
 						{
 							level["pixels"] = pixels;
 							changed = true;
@@ -1157,7 +1200,7 @@ namespace Inspector
 					}
 					{
 						Row row("Mesh", column);
-						changed |= Reference(panel.references, "Mesh Uuid", level.at("mesh"), false);
+						changed |= Reference("Mesh Uuid", level.at("mesh"), false);
 					}
 					ImGui::PopID();
 					if (remove || level.at("mesh") == "")
@@ -1170,7 +1213,7 @@ namespace Inspector
 				Json mesh = "";
 				{
 					Row row("Add LOD", column);
-					if (Reference(panel.references, "Mesh Uuid", mesh, false) && mesh != "")
+					if (Reference("Mesh Uuid", mesh, false, {.empty = "Choose a mesh", .optional = false, .deferred = true}) && mesh != "")
 					{
 						float height = levels.empty() ? 128.f : levels.back().at("pixels").get<float>() * .5f;
 						levels.push_back({{"mesh", mesh}, {"pixels", height}});

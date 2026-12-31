@@ -22,11 +22,16 @@ public:
 	~CameraAsset() override;
 	static CameraAsset* Find(const std::string& id, RESOURCE_TYPE kind);
 	static Json Validate(RESOURCE_TYPE kind, const Json& values);
+	// Whether the material can run as a full-screen effect.
+	static bool IsEffect(const std::string& id);
 	static void ValidateGenerator(const std::string& id);
 	Json RuntimeSetting(const std::string& key, const Json& value);
 	void ResetOverrides();
 	void Import();
 	void Store(const Json& values);
+	// Uses the settings without writing the file.
+	void Try(const Json& values);
+	Json Stored() const;
 	const Json& Settings();
 	const RenderStyle& Style();
 	std::shared_ptr<const class SceneLighting> Lighting();
@@ -52,6 +57,8 @@ private:
 	std::unique_ptr<class TextureLease> probes[2];
 	std::unique_ptr<RenderStyle> style;
 	std::shared_ptr<const class SceneLighting> lighting;
+	Json Check(const Json& values);
+	void Use(Json next);
 	Json settings, authored;
 	Graphics::Handle pending = 0;
 	Graphics::Handle lastGenerator = 0;

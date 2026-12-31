@@ -54,7 +54,7 @@ namespace
 			std::lerp(lattice(i, j + 1), lattice(i + 1, j + 1), u), v);
 	}
 
-	float3 DaylightRadiance(const float3& d, bool disk = true)
+	float3 DaylightRadiance(const float3& d, bool fixedSun)
 	{
 		const float3 horizon(.83f, .94f, 1.08f);
 		if (d.y < 0)
@@ -63,7 +63,8 @@ namespace
 		}
 		const float3 zenith(.065f, .26f, .74f);
 		float3 sky = horizon + (zenith - horizon) * sqrtf(d.y);
-		const float sun = (std::max)(0.f, d.Dot(float3(.5f, .663414f, .55667f)));
+		// The shaders draw the disk and glow of a sun that follows a light.
+		const float sun = fixedSun ? (std::max)(0.f, d.Dot(float3(.5f, .663414f, .55667f))) : 0.f;
 		const float scale = 2.4f / (d.y + .14f);
 		float x = d.x * scale, y = d.z * scale;
 		float density = 0, weight = .48f;
@@ -79,7 +80,7 @@ namespace
 		coverage *= coverage * (3 - 2 * coverage) * (std::min)(1.f, d.y * 5);
 		const float3 cloud = float3(1.05f, 1.08f, 1.14f) * (1.55f - .68f * coverage + .45f * sun);
 		sky += (cloud - sky) * coverage;
-		return sky + float3(1.f, .92f, .8f) * (1.9f * powf(sun, 20.f) + (disk ? 4.f * powf(sun, 160.f) : 0.f));
+		return sky + float3(1.f, .92f, .8f) * (1.9f * powf(sun, 20.f) + 4.f * powf(sun, 160.f));
 	}
 
 	int MipCount(int width, int height)

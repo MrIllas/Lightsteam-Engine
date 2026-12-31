@@ -19,6 +19,12 @@ public:
 	static Json Validate(const Json& values);
 	static std::string CreateAsset(const std::filesystem::path& project, const std::string& scenePath, const Json& values);
 	static void Collect(const GameObject& root, RenderScene& scene);
+	// How the built-in sky draws the sun. A fixed sun is part of its image. The shaders draw
+	// a moving disk, and also its glow when there is no atmosphere to scatter the light.
+	enum class SkySun { Fixed, Disk, DiskAndGlow };
+	static SkySun DescribeSun(const Camera& camera);
+	static void ApplySun(Graphics::ViewData& view, const Camera& camera);
+	static float3 SunGlow(const Camera& camera, const float3& ray);
 	// Resolve on a temporary view. Authored camera settings survive scene changes.
 	static void Resolve(Camera& camera, const RenderScene& scene);
 	void Apply(Graphics::ViewData& view, const Json* sky = nullptr) const;

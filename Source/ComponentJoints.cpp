@@ -1,4 +1,5 @@
 #include "ComponentJoints.h"
+#include "NumberField.h"
 #include "GameObject.h"
 #include "LSUUID.h"
 
@@ -88,10 +89,10 @@ namespace
 		constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
 		if (joint.shape == "DistanceJoint")
 		{
-			ImGui::DragFloat("Min distance", &joint.minLimit, 0.01f, 0, joint.maxLimit, "%.3f m", clamp);
-			ImGui::DragFloat("Max distance", &joint.maxLimit, 0.01f, joint.minLimit, FLT_MAX, "%.3f m", clamp);
-			ImGui::DragFloat("Spring frequency", &joint.springFrequency, 0.05f, 0, 1000, "%.2f Hz", clamp);
-			ImGui::DragFloat("Spring damping", &joint.springDamping, 0.01f, 0, 1000, "%.2f", clamp);
+			ImGui::DragNumber("Min distance", &joint.minLimit, 0.01f, 0, joint.maxLimit, " m", clamp);
+			ImGui::DragNumber("Max distance", &joint.maxLimit, 0.01f, joint.minLimit, FLT_MAX, " m", clamp);
+			ImGui::DragNumber("Spring frequency", &joint.springFrequency, 0.05f, 0, 1000, " Hz", clamp);
+			ImGui::DragNumber("Spring damping", &joint.springDamping, 0.01f, 0, 1000, "", clamp);
 			return;
 		}
 		ImGui::Checkbox("Use limits", &joint.useLimits);
@@ -104,8 +105,8 @@ namespace
 		}
 		else
 		{
-			ImGui::DragFloat("Min distance", &joint.minLimit, 0.01f, -FLT_MAX, 0, "%.3f m", clamp);
-			ImGui::DragFloat("Max distance", &joint.maxLimit, 0.01f, 0, FLT_MAX, "%.3f m", clamp);
+			ImGui::DragNumber("Min distance", &joint.minLimit, 0.01f, -FLT_MAX, 0, " m", clamp);
+			ImGui::DragNumber("Max distance", &joint.maxLimit, 0.01f, 0, FLT_MAX, " m", clamp);
 		}
 	}
 
@@ -114,7 +115,8 @@ namespace
 		const bool hinge = joint.shape == "HingeJoint";
 		ImGui::Checkbox("Use motor", &joint.useMotor);
 		if (!joint.useMotor) return;
-		ImGui::DragFloat("Motor speed", &joint.motorSpeed, hinge ? 1.f : 0.01f, 0, 0, hinge ? "%.1f deg/s" : "%.2f m/s");
+		if (hinge) ImGui::DragFloat("Motor speed", &joint.motorSpeed, 1.f, 0, 0, "%.1f deg/s");
+		else ImGui::DragNumber("Motor speed", &joint.motorSpeed, 0.01f, 0, 0, " m/s");
 		ImGui::DragFloat(hinge ? "Motor torque" : "Motor force", &joint.motorForce, 1, 0, FLT_MAX, hinge ? "%.1f N m" : "%.1f N", ImGuiSliderFlags_AlwaysClamp);
 	}
 }
@@ -249,12 +251,12 @@ void ComponentJoints::UpdateGUI()
 		ImGui::SameLine();
 		ImGui::Checkbox("Collide with connected", &joint.collideConnected);
 		DrawTarget(owner, joint);
-		ImGui::DragFloat3("Anchor", &joint.anchor.x, 0.01f);
-		if (joint.shape == "DistanceJoint") ImGui::DragFloat3("Connected anchor", &joint.connectedAnchor.x, 0.01f);
+		ImGui::DragNumbers("Anchor", &joint.anchor.x, 3, 0.01f);
+		if (joint.shape == "DistanceJoint") ImGui::DragNumbers("Connected anchor", &joint.connectedAnchor.x, 3, 0.01f);
 		if (joint.HasAxis())
 		{
 			const auto previous = joint.axis;
-			ImGui::DragFloat3("Axis", &joint.axis.x, 0.01f);
+			ImGui::DragNumbers("Axis", &joint.axis.x, 3, 0.01f);
 			if (joint.axis.LengthSq() < 1e-6f) joint.axis = previous;
 		}
 		if (joint.HasLimits()) DrawLimits(joint);

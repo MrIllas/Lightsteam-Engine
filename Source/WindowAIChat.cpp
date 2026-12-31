@@ -1,7 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowAIChat.h"
 #include "Docs.h"
-#include <SDL3/SDL.h>
 #include "EditorTheme.h"
 #include "PugiXml/src/pugixml.hpp"
 #include <misc/cpp/imgui_stdlib.h>
@@ -1146,8 +1145,7 @@ void WindowAIChat::DrawConversation()
 	const float height = composer.Height(chat.draft, room.x, room.y * .45f);
 	const bool showControls = chatSession.vault.Enabled() && browser.HasControls();
 	const float bar = showControls ? ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ScrollbarSize + gap : 0.f;
-	const bool usingPlan = ai.Active() && Ember::UsesPlan(ai.Active()->provider);
-	const float available = room.y - height - gap - bar - (usingPlan ? ImGui::GetTextLineHeightWithSpacing() : 0.f);
+	const float available = room.y - height - gap - bar;
 	std::vector<const Ember::Worker*> members, approvals;
 	if (NeedsApproval(chat)) approvals.push_back(nullptr);
 	if (team && !team->closed)
@@ -1361,13 +1359,6 @@ void WindowAIChat::DrawConversation()
 		if (showControls)
 		{
 			browser.Controls();
-		}
-		if (usingPlan)
-		{
-			const auto provider = ai.Active()->provider;
-			ImGui::TextDisabled("%s", provider == Ember::Provider::ClaudeCode ? "Using Claude Code" : "Using ChatGPT plan");
-			ImGui::SameLine();
-			if (ImGui::TextLink("Manage usage")) SDL_OpenURL(Ember::GetProviderDetails(provider).manageUrl);
 		}
 		// A quote or send may request input focus one frame before the composer draws.
 		// Respect a newer choice of panel in the meantime.

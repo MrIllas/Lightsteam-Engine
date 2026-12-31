@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "CurveEditor.h"
+#include "NumberField.h"
 
 #include "imgui.h"
 #include "imgui_internal.h"
@@ -249,13 +250,13 @@ namespace CurveEditor
 			float position[] = {key.time, key.value};
 			float tangents[] = {key.in, key.out};
 			bool changed = false;
-			if (ImGui::InputFloat2("Time, value", position, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+			if (ImGui::InputNumbers("Time, value", position, 2, ImGuiInputTextFlags_EnterReturnsTrue))
 			{
 				key.time = position[0];
 				key.value = position[1];
 				changed = true;
 			}
-			if (ImGui::DragFloat2("Slope in, out", tangents, .02f))
+			if (ImGui::DragNumbers("Slope in, out", tangents, 2, .02f))
 			{
 				key.in = tangents[0];
 				key.out = tangents[1];

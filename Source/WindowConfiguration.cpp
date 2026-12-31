@@ -1,4 +1,6 @@
 #include "AudioEditor.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "WindowConfiguration.h"
 
 #include "Application.h"
@@ -92,7 +94,7 @@ WindowConfiguration::WindowConfiguration(ModuleAI& ai, bool enabled) : WindowSet
 																																																																																																																																																																																									 {"Performance", [this] { DrawHistory(); }, "framerate FPS frame time", true}}},
 		{"Native Window", {{"Brightness", [this]
 							{
-								ImGui::SliderFloat("##value", &nativeWindowProps->brightness, 0.1f, 1.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+								ImGui::SliderNumber("##value", &nativeWindowProps->brightness, 0.1f, 1.0f, "", ImGuiSliderFlags_AlwaysClamp);
 								if (ImGui::IsItemDeactivatedAfterEdit()) LOG(LOG_TYPE::ENGINE, "Brightness set to '%.2f'", nativeWindowProps->brightness);
 							}},
 							  {"Window size", [this]
@@ -169,19 +171,25 @@ void WindowConfiguration::DrawCamera()
 		ImGui::TextWrapped("There are no game objects with a Camera component.");
 		return;
 	}
-	int& main = cProps->mainCameraId;
-	if (ImGui::BeginCombo("##camera", cProps->Main() ? cameras[main]->owner->GetUUName().c_str() : "Select camera"))
+	Inspector::FieldOptions options;
+	options.empty = "Select camera";
+	options.optional = false;
+	options.title = "Select Camera in Scene";
+	options.items = [this]
 	{
-		for (int i = 0; i < int(cameras.size()); ++i)
+		std::vector<Inspector::PickerItem> items;
+		for (const ComponentCamera* camera : cProps->gameCameras)
 		{
-			ImGui::PushID(i);
-			if (ImGui::Selectable(cameras[i]->owner->name.c_str(), main == i, cameras[i]->Eligible() ? 0 : ImGuiSelectableFlags_Disabled))
-			{
-				cameras[i]->MakeMain();
-			}
-			ImGui::PopID();
+			if (camera->Eligible()) items.push_back(Inspector::NodeItem(*camera->owner));
 		}
-		ImGui::EndCombo();
+		return items;
+	};
+	const ComponentCamera* main = cProps->Main();
+	std::string id = main ? main->owner->uuid : "";
+	if (!Inspector::SceneField("##camera", id, {}, "object", "", false, options)) return;
+	for (ComponentCamera* camera : cameras)
+	{
+		if (camera->owner->uuid == id && camera->Eligible()) camera->MakeMain();
 	}
 }
 

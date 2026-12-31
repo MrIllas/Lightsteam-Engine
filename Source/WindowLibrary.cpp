@@ -294,54 +294,7 @@ const std::string& WindowLibrary::Entry::Path() const
 
 WindowLibrary::FileType WindowLibrary::GetFileType(const ProjectItem& item)
 {
-	switch (ModuleResources::GetResourceType(item.extension))
-	{
-		case RESOURCE_TYPE::SCRIPT:
-			return FileType::Script;
-
-		case RESOURCE_TYPE::ANIMATION_DATA:
-		case RESOURCE_TYPE::JSON_DOCUMENT:
-			return FileType::Json;
-
-		case RESOURCE_TYPE::UI_STYLE:
-		case RESOURCE_TYPE::UI_THEME:
-		case RESOURCE_TYPE::UI_ANIMATION:
-		case RESOURCE_TYPE::UI_ATLAS:
-		case RESOURCE_TYPE::PLAIN_TEXT:
-			return FileType::PlainText;
-
-		case RESOURCE_TYPE::MARKDOWN:
-			return FileType::Markdown;
-
-		case RESOURCE_TYPE::AUDIO_CLIP: return FileType::AudioClip;
-		case RESOURCE_TYPE::AUDIO_PLAYLIST: return FileType::Playlist;
-		case RESOURCE_TYPE::SKYBOX: return FileType::Skybox;
-		case RESOURCE_TYPE::LIGHTING: return FileType::Lighting;
-		case RESOURCE_TYPE::RENDER_PROFILE: return FileType::PostProcessingProfile;
-		case RESOURCE_TYPE::RENDER_TEXTURE: return FileType::RenderTexture;
-		case RESOURCE_TYPE::MATERIAL:
-			return FileType::Material;
-
-		case RESOURCE_TYPE::SHADER:
-			return FileType::Shader;
-
-		case RESOURCE_TYPE::MODEL:
-			return FileType::Model;
-
-		case RESOURCE_TYPE::MESH:
-			return FileType::Mesh;
-
-		case RESOURCE_TYPE::TEXTURE:
-			return FileType::Texture;
-
-		case RESOURCE_TYPE::SCENE:
-			return FileType::Scene;
-		case RESOURCE_TYPE::PREFAB:
-			return FileType::Prefab;
-
-		default:
-			return FileType::Unknown;
-	}
+	return LibraryTile::TypeOf(ModuleResources::GetResourceType(item.extension));
 }
 
 WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
@@ -360,8 +313,7 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 				.canDrag = true};
 
 		case FileType::Script:
-			return {.icon = "Library.CSharp",
-				.canOpen = true,
+			return {.canOpen = true,
 				.canRename = true,
 				.canDelete = true,
 				.canDrag = true};
@@ -386,7 +338,7 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 
 		case FileType::AudioClip:
 		case FileType::Playlist:
-			return {.icon = "Vault.Music", .canRename = true, .canDelete = true, .canDrag = true};
+			return {.canRename = true, .canDelete = true, .canDrag = true};
 
 		case FileType::Skybox:
 		case FileType::Lighting:
@@ -394,7 +346,6 @@ WindowLibrary::FileOptions WindowLibrary::OptionsFor(FileType type)
 		case FileType::RenderTexture:
 		case FileType::Material:
 			return {
-				.icon = "Library.Material",
 				.canRename = true,
 				.canDelete = true,
 				.canDrag = true};

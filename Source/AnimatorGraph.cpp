@@ -1,4 +1,5 @@
 #include "ComponentAnimator.h"
+#include "NumberField.h"
 #include "ImGui/imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -412,13 +413,13 @@ void ComponentAnimator::UpdateGUI()
 		ImGui::EndCombo();
 	}
 	if (ImGui::Checkbox("Loop", &loop)) settings["loop"] = loop;
-	if (ImGui::DragFloat("Speed", &speed, .01f, -10, 10)) settings["speed"] = speed;
+	if (ImGui::DragNumber("Speed", &speed, .01f, -10, 10)) settings["speed"] = speed;
 	ImGui::Checkbox("Play on start", &settings["playOnStart"].get_ref<bool&>());
 	ImGui::Checkbox("Unscaled time", &settings["unscaled"].get_ref<bool&>());
 	ImGui::Checkbox("Dual quaternion", &settings["dualQuaternion"].get_ref<bool&>());
 	if (auto clip = rig->Find(current))
 	{
 		float next = time;
-		if (ImGui::SliderFloat("Seconds", &next, 0, clip->length)) Seek(next);
+		if (ImGui::SliderNumber("Seconds", &next, 0, clip->length)) Seek(next);
 	}
 }

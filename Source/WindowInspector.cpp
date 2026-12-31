@@ -151,7 +151,6 @@ WindowInspector::WindowInspector(const GameConfig& config, WindowLibrary* librar
 	: config(config), library(library), panel(std::make_unique<Inspector::Panel>())
 {
 	name = "Inspector";
-	panel->references.library = library;
 }
 WindowInspector::~WindowInspector() = default;
 
@@ -481,6 +480,11 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 		panel->materials.StoreFinishedEdit();
 		return;
 	}
+	std::string subject = mesh;
+	for (const std::string& path : assets) subject += path;
+	if (!showingAssets) subject.clear();
+	for (const GameObject* object : objects) subject += object->uuid;
+	const Inspector::ObjectPicker::Subject scope(subject);
 	if (!previewObject && DrawLock(frozen, !target.empty()))
 	{
 		PinSelection(objects);

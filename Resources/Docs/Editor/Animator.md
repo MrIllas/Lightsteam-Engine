@@ -85,7 +85,7 @@ keeps its height above the ground. Placement pauses while a CharacterController 
 in the air. **Ground probe** controls the distance checked above and below each foot.
 
 For a travelling clip in InPlace mode, enable **Remove horizontal travel and turn**.
-For a moving hand, head or eye target, drag a Hierarchy node onto **Track scene node**
+For a moving hand, head or eye target, choose a node in **Track scene node**
 in the constraint. Lightsteam converts the node's position to model space each update.
 
 Use **Distant bone branches** to hold a branch and all its children in the bind
@@ -95,7 +95,7 @@ Events continue to use simulation time when a visual update is skipped.
 ## Share settings
 
 Select **Asset type**, enter a new name and press **Save as asset**. To apply a
-snapshot, choose the matching type and drop the file from Library onto **Drop asset**.
+snapshot, choose the matching type and drop the file from Library onto **Load asset**, or click the button to choose it.
 
 | File | What it applies |
 | --- | --- |

@@ -1028,7 +1028,7 @@ namespace Inspector
 				}
 			}
 			else if (UI::IsType(type))
-				UIEditor::Fields(type, nodes, panel.references);
+				UIEditor::Fields(type, nodes);
 			else
 				Fields(part, all);
 			if (type == MESH_RENDERER)

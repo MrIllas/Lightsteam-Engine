@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ComponentDirector.h"
+#include "NumberField.h"
 #include "AnimationValidation.h"
 #include "ComponentAnimator.h"
 #include "ComponentCamera.h"
@@ -94,7 +95,7 @@ void ComponentDirector::UpdateGUI()
 {
 	ImGui::Text("%zu tracks", settings.at("tracks").size());
 	float length = settings.at("length");
-	if (ImGui::DragFloat("Duration", &length, .1f, .01f, 86400.f)) settings["length"] = std::max(.01f, length);
+	if (ImGui::DragNumber("Duration", &length, .1f, .01f, 86400.f)) settings["length"] = std::max(.01f, length);
 	ImGui::Checkbox("Play on start", &settings["playOnStart"].get_ref<bool&>());
 	ImGui::Checkbox("Loop", &settings["loop"].get_ref<bool&>());
 	ImGui::Checkbox("Unscaled time", &settings["unscaled"].get_ref<bool&>());

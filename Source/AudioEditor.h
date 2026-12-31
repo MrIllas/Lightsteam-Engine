@@ -11,6 +11,8 @@ namespace AudioEditor
 	using Json = Audio::Json;
 	ModuleAudio& Engine();
 	bool Pick(const char* label, Json& value, RESOURCE_TYPE type = RESOURCE_TYPE::AUDIO_CLIP);
+	// Asks for one clip to add. Returns its ID once.
+	std::string PickNew(const char* label);
 	void Fields(CO_TYPE type, Json& item, GameObject* owner);
 	void Asset(ModuleAudio& audio, Resource& asset, bool writable, bool vault = false);
 	void FinishPreview(ModuleAudio& audio);

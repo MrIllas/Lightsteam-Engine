@@ -1,4 +1,5 @@
 #include "SceneToolbar.h"
+#include "NumberField.h"
 #include "SceneFind.h"
 #include "AudioEditor.h"
 #include "GameTime.h"
@@ -106,7 +107,7 @@ namespace
 	void Value(const char* name, float& value, float maximum)
 	{
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
-		ImGui::DragFloat(name, &value, .01f, .001f, maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragNumber(name, &value, .01f, .001f, maximum, "", ImGuiSliderFlags_AlwaysClamp);
 		if (!std::isfinite(value) || value <= 0) value = .001f;
 	}
 
@@ -126,9 +127,9 @@ void SceneToolbar::Grid(SceneSettings& settings, SceneProperties& scene)
 	ImGui::SetNextItemWidth(100);
 	if (ImGui::Combo("Plane", &plane, planeNames, 3)) grid.plane = ScenePlane(plane);
 	Value("Cell size", grid.size, 100000.f);
-	ImGui::SliderFloat("Opacity", &grid.opacity, 0.f, 1.f);
+	ImGui::SliderNumber("Opacity", &grid.opacity, 0.f, 1.f);
 	ImGui::Checkbox("Draw on top of meshes", &grid.drawOnTop);
-	ImGui::DragFloat3("Position", grid.position.ptr(), .05f);
+	ImGui::DragNumbers("Position", grid.position.ptr(), 3, .05f);
 	ImGui::DragFloat3("Rotation", grid.angles.ptr(), .5f, 0, 0, "%.1f");
 	auto* selected = scene.GetSelectedGO();
 	auto* transform = selected ? selected->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
@@ -171,7 +172,7 @@ void SceneToolbar::Layers(SceneSettings& settings)
 	ImGui::Checkbox("3D Icons", &settings.icons3D);
 	ImGui::SameLine(unit * 10);
 	ImGui::SetNextItemWidth(unit * 10);
-	ImGui::SliderFloat("##Icon size", &settings.iconSize, .1f, 4.f, "%.2fx");
+	ImGui::SliderNumber("##Icon size", &settings.iconSize, .1f, 4.f, "x");
 	ImGui::SetItemTooltip("Icon size");
 	ImGui::Checkbox("Spatial icons", &settings.spatialIcons);
 	ImGui::SetItemTooltip("Show markers for spatial nodes without a visible mesh or a type icon");

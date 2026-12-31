@@ -17,7 +17,8 @@ path at the top center or the top of the **Space** wheel. This works in 3D, **2D
 
 - Clear the selection to search the whole scene. Select a node to search its branch, including nested children.
   For multiple selections, Find starts at their nearest shared parent.
-- Click an arrow to expand a branch. Click a node to enter it. Click an ancestor in the path to move up.
+- Click an arrow to expand a branch. Click a node to select it and double-click
+  it to enter. Click an ancestor in the path to move up.
   The number beside a node counts its direct children.
 - Type a name or filter by component or script. **Spatial** shows nodes with a 3D Transform.
   **Non-spatial** includes logic nodes and UI elements with only a RectTransform. Click the active filter to clear it.
@@ -122,13 +123,13 @@ Open the draw mode on the left of the toolbar to change how the Scene looks. It 
 
 Gizmos are the icons, outlines and lines that show what you cannot see in the game. The **Gizmos** button hides them all. The grid, the cube and the transform tools stay. Its arrow opens the options:
 
-- **3D Icons** makes icons smaller with distance and lets objects cover them. Turn it off for a fixed size. **Fade Gizmos** hides small, distant ones.
+- **3D Icons** makes icons smaller with distance and lets objects cover them. Turn it off for a fixed size. **Fade Gizmos** fades out icons and gizmos that are small on screen. Its slider sets the size where fading starts.
 - **Spatial icons** controls the hollow circle for a spatial node without a usable mesh or type icon.
   Each node shows at most one icon. Point, spot and area lights use a bulb. Directional lights use a sun.
   Click a numbered group of overlapping icons to choose a node.
 - **Selection Outline** draws an orange line around the selection and a blue one around its children. **Selection Wire** shows its triangles.
 - **Vertex Normals** and **Face Normals** apply to renderers that show normals in the [Inspector](Inspector.md).
-- The table sets an **Icon** and a **Gizmo** for each component: **Off**, **Selected** or **Always**. For example, set Box Collider to Always to see every box.
+- The table sets an **Icon** and a **Gizmo** for each component: **Off**, **Selected** or **Always**. For example, set Box Collider to Always to see every box. Cameras start on **Always** and show their whole view, from the near to the far plane. Gizmos of nodes you have not selected are dimmer.
 - **Scripts** turns the [gizmos of your scripts](../Scripting/Gizmos.md) on or off.
 
 ## Debug geometry

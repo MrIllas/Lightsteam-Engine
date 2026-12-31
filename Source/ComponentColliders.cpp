@@ -1,4 +1,5 @@
 #include "ComponentColliders.h"
+#include "NumberField.h"
 #include "ComponentMeshRenderer.h"
 #include "GameObject.h"
 #include "LSUUID.h"
@@ -175,19 +176,19 @@ void ComponentColliders::UpdateGUI()
 		}
 		else
 		{
-			ImGui::DragFloat3("Center", &c.center.x, .01f);
-			if (c.shape == "BoxCollider") ImGui::DragFloat3("Size", &c.size.x, .01f, .0001f, FLT_MAX, "%.4f m", clamp);
-			else ImGui::DragFloat("Radius", &c.radius, .01f, .0001f, FLT_MAX, "%.4f m", clamp);
+			ImGui::DragNumbers("Center", &c.center.x, 3, .01f);
+			if (c.shape == "BoxCollider") ImGui::DragNumbers("Size", &c.size.x, 3, .01f, .0001f, FLT_MAX, " m", clamp);
+			else ImGui::DragNumber("Radius", &c.radius, .01f, .0001f, FLT_MAX, " m", clamp);
 			if (c.shape == "CapsuleCollider")
 			{
-				ImGui::DragFloat("Height", &c.height, .01f, .0001f, FLT_MAX, "%.4f m", clamp);
+				ImGui::DragNumber("Height", &c.height, .01f, .0001f, FLT_MAX, " m", clamp);
 				ImGui::Combo("Direction", &c.direction, "X\0Y\0Z\0");
 			}
 		}
 		if (!c.trigger)
 		{
-			ImGui::DragFloat("Friction", &c.friction, .01f, 0, 100, "%.2f", clamp);
-			ImGui::SliderFloat("Bounciness", &c.bounciness, 0, 1, "%.2f", clamp);
+			ImGui::DragNumber("Friction", &c.friction, .01f, 0, 100, "", clamp);
+			ImGui::SliderNumber("Bounciness", &c.bounciness, 0, 1, "", clamp);
 		}
 		bool remove = ImGui::SmallButton("Remove collider");
 		ImGui::PopID();

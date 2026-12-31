@@ -13,6 +13,7 @@
 #include "RenderingPackage.h"
 #include "GameTime.h"
 #include "misc/cpp/imgui_stdlib.h"
+#include "NumberField.h"
 #include <algorithm>
 #include <charconv>
 #include <format>
@@ -319,9 +320,9 @@ static bool StyleValue(const std::string& name, std::string& value)
 	if (end == value.c_str() || !std::isfinite(number))
 		return ImGui::InputText(name.c_str(), &value, ImGuiInputTextFlags_EnterReturnsTrue);
 	std::string suffix = end;
-	if (!ImGui::DragFloat(name.c_str(), &number, .05f, -100000, 100000, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+	if (!ImGui::DragNumber(name.c_str(), &number, .05f, -100000, 100000, "", ImGuiSliderFlags_AlwaysClamp))
 		return false;
-	value = std::format("{:.6g}", number) + suffix;
+	value = std::format("{}", number) + suffix;
 	return true;
 }
 

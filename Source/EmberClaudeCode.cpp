@@ -408,7 +408,7 @@ namespace Ember::ClaudeCode
 		{
 			const auto error = message.value("result", "");
 			if (error.contains("limit") || error.contains("quota") || error.contains("429"))
-				throw std::runtime_error("Claude Code usage limit reached. Check Manage usage or try later.");
+				throw std::runtime_error("Claude Code usage limit reached. Check Manage usage in Ember settings or try later.");
 			if (error.contains("login") || error.contains("log in") || error.contains("401")) throw std::runtime_error(signIn);
 			if (error.contains("effort")) throw RejectedEffort("Claude Code rejected this effort level.");
 			if (error.contains("model") || error.contains("403"))

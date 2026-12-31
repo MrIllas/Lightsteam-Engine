@@ -188,11 +188,20 @@ namespace
 		fs::copy_file(defaults / destination.filename(), destination, fs::copy_options::skip_existing);
 	}
 
-	void RefreshPackageMesh(const fs::path& source, const fs::path& destination)
+	void RefreshPackageMesh(const fs::path& root, const fs::path& source, const fs::path& destination)
 	{
 		// Update the read-only mesh without replacing its metadata or resource IDs.
 		if (fs::exists(destination) && GameFiles::Read(destination) == GameFiles::Read(source)) return;
 		fs::copy_file(source, destination, fs::copy_options::overwrite_existing);
+
+		// The editor imports a model again when its imported file is missing.
+		fs::path metadata = destination;
+		metadata += ".meta";
+		if (!fs::exists(metadata)) return;
+		const Json data = Json::parse(GameFiles::Read(metadata), nullptr, false);
+		if (!data.is_object()) return;
+		const std::string imported = data.value("Project Filepath", "");
+		if (imported.starts_with("Project/Models/")) fs::remove(root / imported);
 	}
 
 	bool Inside(const fs::path& folder, const fs::path& target)
@@ -577,10 +586,10 @@ std::string Projects::PrepareEditor(const fs::path& root)
 	const auto meshes = GameFiles::Binaries() / "Resources/Meshes";
 	fs::create_directories(primitives);
 	const auto preview = root / Primitives::materialPreview;
-	RefreshPackageMesh(meshes / preview.filename(), preview);
+	RefreshPackageMesh(root, meshes / preview.filename(), preview);
 	for (const auto& shape : Primitives::shapes)
 	{
-		RefreshPackageMesh(meshes / "Primitives" / shape.file, primitives / shape.file);
+		RefreshPackageMesh(root, meshes / "Primitives" / shape.file, primitives / shape.file);
 	}
 	if (!fs::exists(primitives / Primitives::material))
 	{

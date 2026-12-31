@@ -86,6 +86,15 @@ void ResourceMaterial::Store()
 	NotifyEdited();
 }
 
+bool ResourceMaterial::Stored() const
+{
+	const std::shared_ptr<Material> loaded = material.lock();
+	if (!loaded) return true;
+	Material saved;
+	Read(saved);
+	return saved.Save() == loaded->Save();
+}
+
 void ResourceMaterial::Reload()
 {
 	NotifyEdited();

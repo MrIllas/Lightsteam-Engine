@@ -223,6 +223,7 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 	{
 		std::string location = "Scene > New";
 		if (*item.group) location += std::string(" > ") + item.group;
+		if (*item.category) location += std::string(" > ") + item.category;
 		std::string name = "Create " + item.name;
 		if (std::string_view(item.group) == "Light Node") name += " Light";
 		commands.push_back({name, location, [scene, parent, &item]

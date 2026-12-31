@@ -42,5 +42,7 @@ private:
 	bool DrawRenderState(Material& material, float& column, const std::string& filter, Inspector::Objects* view,
 		const Inspector::Section* part);
 
+	void Store();
+
 	std::map<std::string, std::shared_ptr<Material>> edited;
 };

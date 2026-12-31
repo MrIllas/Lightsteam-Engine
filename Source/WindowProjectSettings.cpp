@@ -1,7 +1,9 @@
 #include "AudioEditor.h"
+#include "NumberField.h"
 #include "WindowProjectSettings.h"
 #include "Authoring.h"
 #include "EditorTheme.h"
+#include "InspectorReference.h"
 #include "ModuleScene.h"
 #include "GameTime.h"
 #include "Graphics.h"
@@ -44,32 +46,13 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 		  {"Theme",
 		   [this]
 		   {
-			   auto& id = settings.game.uiTheme;
-			   auto* pool = ResourceProperties::Instance();
-			   auto* theme = pool->Find<Resource>(id.c_str());
-			   if (!ImGui::BeginCombo("##theme", theme ? theme->GetName().c_str() : "Default"))
-				   return;
-			   if (ImGui::Selectable("Default", id.empty()))
-			   {
-				   id.clear();
-				   dirty = true;
-			   }
-			   for (auto& [key, asset] : pool->resources)
-			   {
-				   if (!asset || asset->GetType() != RESOURCE_TYPE::UI_THEME)
-					   continue;
-				   if (ImGui::Selectable((asset->GetName() + "##" + key).c_str(), key == id))
-				   {
-					   id = key;
-					   dirty = true;
-				   }
-			   }
-			   ImGui::EndCombo();
+			   if (Inspector::AssetField("##theme", settings.game.uiTheme, RESOURCE_TYPE::UI_THEME, false, {.empty = "Default"}))
+				   ApplyChoice();
 		   }},
 		  {"UI scale",
 		   [this]
 		   {
-			   if (ImGui::SliderFloat("##scale", &settings.game.uiScale, .5f, 3.f))
+			   if (ImGui::SliderNumber("##scale", &settings.game.uiScale, .5f, 3.f))
 				   dirty = true;
 		   }},
 		  Toggle("Reduced motion", settings.game.reducedMotion, changed)}},
@@ -137,7 +120,7 @@ WindowProjectSettings::WindowProjectSettings(ModuleScene& scene) : scene(scene)
 		}, "sample rate buffer active virtual voices doppler music crossfade", true}}},
 		{"Physics", {{"Gravity", [this]
 					  {
-						  if (ImGui::DragFloat3("##gravity", settings.game.gravity.data(), 0.05f, -1e6f, 1e6f, "%.2f m/s2", ImGuiSliderFlags_AlwaysClamp))
+						  if (ImGui::DragNumbers("##gravity", settings.game.gravity.data(), 3, 0.05f, -1e6f, 1e6f, " m/s2", ImGuiSliderFlags_AlwaysClamp))
 						  {
 							  dirty = true;
 							  pendingInput = ImGui::GetActiveID();
@@ -163,7 +146,7 @@ void WindowProjectSettings::DrawWorldSpeed()
 {
 	float scale = WorldTime::RequestedScale();
 	ImGui::BeginDisabled(!scene.Playing());
-	if (ImGui::DragFloat("##speed", &scale, 0.01f, 0, WorldTime::maxScale, "%.3fx", ImGuiSliderFlags_AlwaysClamp))
+	if (ImGui::DragNumber("##speed", &scale, 0.01f, 0, WorldTime::maxScale, "x", ImGuiSliderFlags_AlwaysClamp))
 	{
 		WorldTime::SetScale(scale);
 	}
@@ -554,28 +537,22 @@ void WindowProjectSettings::DrawProfileActions()
 	}
 }
 
+void WindowProjectSettings::ApplyChoice()
+{
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	chosen = !picker.Cancelling();
+	if (GameTime::IsStopped()) PlayerAPI::ApplySettings(settings.game);
+	picker.WhenDone("Project settings", [this]
+	{
+		if (chosen) dirty = true;
+		chosen = false;
+		SavePending();
+	});
+}
+
 void WindowProjectSettings::DrawPostProcessing(std::string& id)
 {
-	auto* pool = ResourceProperties::Instance();
-	auto* asset = pool->Find<Resource>(id.c_str());
-	const auto name = asset ? asset->GetName() : (id.empty() ? "None" : "Missing profile");
-	if (!ImGui::BeginCombo("Post-processing profile", name.c_str())) return;
-	if (ImGui::Selectable("None", id.empty()))
-	{
-		id.clear();
-		dirty = true;
-	}
-	auto assets = pool->GetResourcePool<Resource>(RESOURCE_TYPE::RENDER_PROFILE);
-	std::ranges::sort(assets, {}, &Resource::GetAssetsFile);
-	for (auto* item : assets)
-	{
-		if (ImGui::Selectable(item->GetAssetsFile().c_str(), id == item->GetUUID()))
-		{
-			id = item->GetUUID();
-			dirty = true;
-		}
-	}
-	ImGui::EndCombo();
+	if (Inspector::AssetField("Post-processing profile", id, RESOURCE_TYPE::RENDER_PROFILE)) ApplyChoice();
 }
 
 void WindowProjectSettings::DrawProfileSettings()
@@ -774,20 +751,30 @@ void WindowProjectSettings::Shortcuts()
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_B)) OpenCategory("General");
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_B)) Build(true);
 	if (!ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S) || scene.Playing()) return;
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	if (picker.HasFocus())
+	{
+		picker.Finish([this] { SaveCurrent(); });
+		return;
+	}
 	if (ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive()) return;
 	if (ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::GetDragDropPayload()) return;
 
 	auto* focused = ImGui::GetCurrentContext()->NavWindow;
 	if (!focused) return;
 	const std::string_view panel = focused->RootWindow->Name;
-	if (panel == "Scene" || panel == "##SceneFind" || panel == "Hierarchy" || panel == "Inspector") SaveCurrent();
+	if (panel == "Scene" || panel == "##SceneFind" || panel == "Hierarchy" || panel == "Inspector")
+	{
+		picker.Finish([this] { SaveCurrent(); });
+	}
 }
 
 void WindowProjectSettings::Dialogs()
 {
 	HandleDialog();
 	// Commit once on focus loss, including a direct switch between two text fields.
-	if (!pendingInput || ImGui::GetActiveID() != pendingInput) SavePending();
+	const bool typing = pendingInput && ImGui::GetActiveID() == pendingInput;
+	if (!typing && !Inspector::ObjectPicker::Instance().Trying()) SavePending();
 	if (!sceneError.empty()) ImGui::OpenPopup("Scene error");
 	if (ImGui::BeginPopupModal("Scene error", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 	{

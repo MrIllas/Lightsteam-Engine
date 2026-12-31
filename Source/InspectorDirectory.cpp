@@ -87,7 +87,7 @@ namespace Inspector
 			if (compact)
 			{
 				x = p.x + 4;
-				right = end.x - 4;
+				right += 2;
 			}
 			else if (auto image = ImGui::GetLabelIcon(warning ? "Icon.Warning" : icon))
 			{
@@ -125,6 +125,7 @@ namespace Inspector
 			if (hovered)
 			{
 				std::string tip = title;
+				if (part && count >= 0) tip += "\nExecution order: " + std::to_string(count);
 				if (warning) tip += "\nMissing script";
 				if (disabled) tip += "\nDisabled";
 				if (overridden) tip += "\nPrefab override";
@@ -132,15 +133,6 @@ namespace Inspector
 				ImGui::SetItemTooltip("%s", tip.c_str());
 			}
 			return clicked;
-		}
-
-		void GroupTitle(const char* label, int count)
-		{
-			ImGui::Spacing();
-			ImGui::TextDisabled("%s", label);
-			const auto text = std::to_string(count);
-			ImGui::SameLine(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(text.c_str()).x - 3);
-			ImGui::TextDisabled("%s", text.c_str());
 		}
 	}
 
@@ -283,8 +275,7 @@ namespace Inspector
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5, 5});
 		const float width = ImGui::GetContentRegionAvail().x;
 		const float button = ImGui::GetFrameHeight();
-		const float searchWidth = ImGui::GetFontSize() + 2 * ImGui::GetStyle().FramePadding.x;
-		const float reserve = root ? 0.f : searchWidth + 5 + (add ? button + 5 : 0);
+		const float reserve = add ? button + 5 : 0.f;
 		const auto title = nodes.size() > 1 ? std::to_string(nodes.size()) + " nodes selected" : first->name;
 		ImGui::SetNextItemWidth((std::max)(40.f, width - reserve));
 		if (ImGui::BeginCombo("##Object", title.c_str(), ImGuiComboFlags_HeightLarge))
@@ -293,11 +284,6 @@ namespace Inspector
 			ImGui::EndCombo();
 		}
 		ImGui::SetItemTooltip("%s\nNode settings", title.c_str());
-		if (!root)
-		{
-			ImGui::SameLine();
-			if (ImGui::IconButton("Hierarchy.search", "Find (Ctrl+F)")) panel.focusFilter = true;
-		}
 		if (add)
 		{
 			ImGui::SameLine();
@@ -338,71 +324,83 @@ namespace Inspector
 				ImGui::SetKeyboardFocusHere();
 				panel.focusFilter = false;
 			}
-			const char* hint = nav.current.empty() ? "Find component or field..." : "Find property...";
+			const ImVec2 padding = ImGui::GetStyle().FramePadding;
+			const float iconSize = ImGui::GetFontSize();
+			const ImVec2 position = ImGui::GetCursorScreenPos();
 			ImGui::SetNextItemWidth(-FLT_MIN);
-			ImGui::InputTextWithHint("##Find", hint, &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {padding.x + iconSize + 4, padding.y});
+			ImGui::InputText("##Find", &panel.filter, ImGuiInputTextFlags_EscapeClearsAll);
+			ImGui::PopStyleVar();
 			if (ImGui::IsItemEdited()) panel.scrollPage.clear();
+			ImGui::SetItemTooltip("Find (Ctrl+F)");
+			if (const ImTextureID icon = ImGui::GetLabelIcon("Hierarchy.search"))
+			{
+				const float top = position.y + padding.y;
+				ImGui::GetWindowDrawList()->AddImage(icon, {position.x + 4, top}, {position.x + 4 + iconSize, top + iconSize},
+					{0, 0}, {1, 1}, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+			}
 		}
 		ImGui::PopStyleVar();
 	}
 
 	void Objects::Directory()
 	{
-		auto& nav = *navigation;
+		Navigation& nav = *navigation;
 		const float width = ImGui::GetContentRegionAvail().x;
 		const float gap = 5.f;
 		const int columns = (std::max)(1, int((width + gap) / (ImGui::GetFontSize() * 9.5f + gap)));
 		const float tileWidth = (std::max)(1.f, (width + gap) / columns - gap);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {gap, 4.f});
-		for (bool script : {true, false})
+		int index = 0;
+		int scriptOrder = 0;
+		for (Section& part : sections)
 		{
-			if (!script && nav.scriptsOnly) break;
-			int count = int(std::ranges::count_if(sections, [script](const Section& part) { return (part.type == SCRIPT) == script; }));
-			if (count == 0) continue;
-			GroupTitle(script ? "Custom scripts" : "Built-in components", count);
-			int index = 0;
-			for (auto& part : sections)
+			const CO_TYPE type = part.type;
+			if (nav.scriptsOnly && type != SCRIPT) continue;
+			if (index++ % columns) ImGui::SameLine();
+			const std::string id = part.Id(0);
+			ImGui::PushID(id.c_str());
+			// Selected nodes can hold the same script at different positions, so number only one node's scripts.
+			int order = -1;
+			if (type == SCRIPT && nodes.size() == 1)
 			{
-				auto type = part.type;
-				if ((type == SCRIPT) != script) continue;
-				if (index++ % columns) ImGui::SameLine();
-				const auto id = part.Id(0);
-				ImGui::PushID(id.c_str());
-				if (Tile("##Tile", part.title, Icon(type), tileWidth, nav.recent == id, -1, &part, locked))
-					Navigate(id);
-				if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("Component actions");
-				if (type == SCRIPT && !playing && !locked && nodes.size() == 1)
-				{
-					if (ImGui::BeginDragDropSource())
-					{
-						ImGui::SetDragDropPayload("InspectorScript", id.c_str(), id.size() + 1);
-						ImGui::TextUnformatted(part.title.c_str());
-						ImGui::EndDragDropSource();
-					}
-					if (ImGui::BeginDragDropTarget())
-					{
-						if (auto* payload = ImGui::AcceptDragDropPayload("InspectorScript"))
-							pending = [this, id, from = std::string(static_cast<const char*>(payload->Data))]
-							{
-								auto& list = nodes.front()->GetComponent<ComponentScript>(SCRIPT)->entries;
-								auto src = std::ranges::find(list, from, &ScriptEntry::instanceId);
-								auto dst = std::ranges::find(list, id, &ScriptEntry::instanceId);
-								if (src == list.end() || dst == list.end()) return;
-								if (src < dst) std::rotate(src, src + 1, dst + 1);
-								if (dst < src) std::rotate(dst, src, src + 1);
-							};
-						ImGui::EndDragDropTarget();
-					}
-				}
-				if (ImGui::BeginPopup("Component actions"))
-				{
-					Menu(part);
-					ImGui::EndPopup();
-				}
-				ImGui::PopID();
+				++scriptOrder;
+				order = scriptOrder;
 			}
-			drewSection = true;
+			if (Tile("##Tile", part.title, Icon(type), tileWidth, nav.recent == id, order, &part, locked))
+				Navigate(id);
+			if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("Component actions");
+			if (type == SCRIPT && !playing && !locked && nodes.size() == 1)
+			{
+				if (ImGui::BeginDragDropSource())
+				{
+					ImGui::SetDragDropPayload("InspectorScript", id.c_str(), id.size() + 1);
+					ImGui::TextUnformatted(part.title.c_str());
+					ImGui::EndDragDropSource();
+				}
+				if (ImGui::BeginDragDropTarget())
+				{
+					if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("InspectorScript"))
+						pending = [this, id, from = std::string(static_cast<const char*>(payload->Data))]
+						{
+							std::vector<ScriptEntry>& list = nodes.front()->GetComponent<ComponentScript>(SCRIPT)->entries;
+							std::vector<ScriptEntry>::iterator src = std::ranges::find(list, from, &ScriptEntry::instanceId);
+							std::vector<ScriptEntry>::iterator dst = std::ranges::find(list, id, &ScriptEntry::instanceId);
+							if (src == list.end() || dst == list.end()) return;
+							if (src < dst) std::rotate(src, src + 1, dst + 1);
+							if (dst < src) std::rotate(dst, src, src + 1);
+						};
+					ImGui::EndDragDropTarget();
+				}
+			}
+			if (ImGui::BeginPopup("Component actions"))
+			{
+				Menu(part);
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
 		}
+		if (index > 0) drewSection = true;
 		if (nav.scriptsOnly && !drewSection)
 		{
 			ImGui::TextDisabled("No attached scripts");

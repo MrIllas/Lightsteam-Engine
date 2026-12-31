@@ -1,4 +1,5 @@
 #include "ComponentCharacterController.h"
+#include "NumberField.h"
 
 #include "ImGui/imgui.h"
 
@@ -46,11 +47,11 @@ ComponentCharacterController::ComponentCharacterController(GameObject* owner, st
 void ComponentCharacterController::UpdateGUI()
 {
 	constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
-	ImGui::DragFloat3("Center", &settings.center.x, 0.01f);
-	ImGui::DragFloat("Radius", &settings.radius, 0.01f, 0.01f, 1000, "%.3f m", clamp);
-	ImGui::DragFloat("Height", &settings.height, 0.01f, 0.02f, 1000, "%.3f m", clamp);
+	ImGui::DragNumbers("Center", &settings.center.x, 3, 0.01f);
+	ImGui::DragNumber("Radius", &settings.radius, 0.01f, 0.01f, 1000, " m", clamp);
+	ImGui::DragNumber("Height", &settings.height, 0.01f, 0.02f, 1000, " m", clamp);
 	ImGui::SliderFloat("Slope limit", &settings.slopeLimit, 0, 89, "%.0f deg", clamp);
-	ImGui::DragFloat("Step height", &settings.stepOffset, 0.01f, 0, 1000, "%.3f m", clamp);
+	ImGui::DragNumber("Step height", &settings.stepOffset, 0.01f, 0, 1000, " m", clamp);
 	ImGui::DragFloat("Push force", &settings.pushForce, 1, 0, 1e9f, "%.0f N", clamp);
 }
 

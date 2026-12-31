@@ -1,4 +1,6 @@
 #include "BakedLightingEditor.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "BakedLighting.h"
 #include "CameraAsset.h"
 #include "ComponentMeshRenderer.h"
@@ -70,38 +72,9 @@ namespace
 
 	bool ChooseAtlas(std::string& id, const char* label = "Lightmap atlas")
 	{
-		auto* pool = ResourceProperties::Instance();
-		auto* texture = pool->Find<ResourceTexture>(id.c_str());
-		std::string name = texture ? texture->GetName() : id.empty() ? "None" : "Missing texture";
-		bool changed = false;
-		if (ImGui::BeginCombo(label, name.c_str()))
-		{
-			if (ImGui::Selectable("None", id.empty()))
-			{
-				id.clear();
-				changed = true;
-			}
-			for (auto* item : pool->GetResourcePool<ResourceTexture>(RESOURCE_TYPE::TEXTURE))
-			{
-				if (!ImGui::Selectable((item->GetName() + "##" + item->GetUUID()).c_str(), texture == item)) continue;
-				id = item->GetUUID();
-				changed = true;
-			}
-			ImGui::EndCombo();
-		}
-		if (ImGui::BeginDragDropTarget())
-		{
-			if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-			{
-				if (auto* item = pool->Find<ResourceTexture>(static_cast<const char*>(payload->Data)))
-				{
-					id = item->GetUUID();
-					changed = true;
-				}
-			}
-			ImGui::EndDragDropTarget();
-		}
-		return changed;
+		Inspector::FieldOptions options;
+		options.filter = [](Resource& resource) { return resource.GetType() == RESOURCE_TYPE::TEXTURE; };
+		return Inspector::AssetField(label, id, RESOURCE_TYPE::TEXTURE, false, options);
 	}
 
 	void ProbeStatus(const ComponentMeshRenderer& renderer)
@@ -156,8 +129,19 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 	// Avoid serializing a potentially large per-vertex stream on every inspector frame.
 	auto data = surface ? surface->Save(false) : Json::object();
 	std::string id = data.value("atlas", "");
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	picker.Watch();
 	bool changed = ChooseAtlas(id);
 	const bool newAtlas = changed;
+	// Another atlas drops the baked data, so cancelling needs the whole surface.
+	Json previousSurface;
+	if (picker.Opened()) previousSurface = surface ? surface->Save() : Json::object();
+	if (picker.Restore(previousSurface))
+	{
+		if (previousSurface.empty()) surface.reset();
+		else surface = std::make_unique<BakedSurface>(previousSurface);
+		return;
+	}
 	if (changed && id.empty())
 	{
 		surface.reset();
@@ -176,8 +160,8 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 			data["uv"] = uv;
 			changed = true;
 		}
-		bool region = ImGui::DragFloat2("Atlas scale", st.data(), .001f, .001f, 1, "%.4f", ImGuiSliderFlags_AlwaysClamp);
-		region |= ImGui::DragFloat2("Atlas offset", st.data() + 2, .001f, 0, 1, "%.4f", ImGuiSliderFlags_AlwaysClamp);
+		bool region = ImGui::DragNumbers("Atlas scale", st.data(), 2, .001f, .001f, 1, "", ImGuiSliderFlags_AlwaysClamp);
+		region |= ImGui::DragNumbers("Atlas offset", st.data() + 2, 2, .001f, 0, 1, "", ImGuiSliderFlags_AlwaysClamp);
 		if (region)
 		{
 			st[2] = (std::min)(st[2], 1 - st[0]);
@@ -185,7 +169,7 @@ void BakedLightingEditor::Surface(ComponentMeshRenderer& renderer)
 			data["transform"] = st;
 			changed = true;
 		}
-		if (ImGui::DragFloat("Lightmap gain", &gain, .01f, 0, 65504.f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+		if (ImGui::DragNumber("Lightmap gain", &gain, .01f, 0, 65504.f, "", ImGuiSliderFlags_AlwaysClamp))
 		{
 			data["gain"] = gain;
 			changed = true;
@@ -483,9 +467,9 @@ void ProbeCapture::Draw(ComponentReflectionProbe& probe)
 	auto* root = SceneProperties::Instance()->root;
 	auto* lighting = root ? CameraAsset::Find(root->lighting, RESOURCE_TYPE::LIGHTING) : nullptr;
 	ChooseAtlas(probe.texture, "Panorama");
-	ImGui::DragFloat3("Box half size", probe.extents.ptr(), .05f, .001f, 1e6f, "%.3f", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::DragFloat("Blend distance", &probe.fade, .05f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-	ImGui::DragFloat("Intensity", &probe.intensity, .02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragNumbers("Box half size", probe.extents.ptr(), 3, .05f, .001f, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragNumber("Blend distance", &probe.fade, .05f, 0, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
+	ImGui::DragNumber("Intensity", &probe.intensity, .02f, 0, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::DragInt("Priority", &probe.priority, 1, -100, 100, "%d", ImGuiSliderFlags_AlwaysClamp);
 	ImGui::BeginDisabled(!lighting || targets[0] || !Graphics::Recording() || !probe.owner->GetComponent(TRANSFORM));
 	bool capture = ImGui::Button("Capture reflection");

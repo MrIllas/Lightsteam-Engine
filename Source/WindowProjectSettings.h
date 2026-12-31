@@ -24,7 +24,7 @@ private:
 	ModuleScene& scene;
 	Ember::ProjectInstructions instructions;
 	GameBuilder::Settings settings;
-	bool failed = false, loaded = false, dirty = false, saveFailed = false;
+	bool failed = false, loaded = false, dirty = false, saveFailed = false, chosen = false;
 	ImGuiID pendingInput = 0;
 	int selectedScene = -1;
 	std::string status, dialog, sceneError;
@@ -37,6 +37,8 @@ private:
 	void DrawForwardQuality(StandardQuality& quality);
 	void DrawRayQuality(RayQuality& rays);
 	void DrawPolyxQuality(PolyxQuality& polyx);
+	// Shows the choice at once. Writes the file when the user accepts it.
+	void ApplyChoice();
 	void DrawPostProcessing(std::string& id);
 	void DrawGameTime();
 	void DrawWorldSpeed();

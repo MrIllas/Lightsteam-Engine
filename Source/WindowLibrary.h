@@ -2,6 +2,7 @@
 #include "Window.h"
 #include "AssetGrid.h"
 #include "GridSelection.h"
+#include "LibraryTile.h"
 #include "EditorDrawer.h"
 #include "LibraryFiles.h"
 #include <functional>
@@ -60,39 +61,10 @@ public:
 private:
 #pragma region File types and capabilities
 
-	enum class FileType
-	{
-		Background,
-		Folder,
-		Script,
-		Markdown,
-		Style,
-		Theme,
-		Animation,
-		Atlas,
-		AudioClip,
-		Playlist,
-		PlainText,
-		Json,
-		Skybox,
-		PostProcessingProfile,
-		Lighting,
-		RenderTexture,
-		Material,
-		Shader,
-		ShaderInclude,
-		Model,
-		Mesh,
-		Clip,
-		Texture,
-		Scene,
-		Prefab,
-		Unknown
-	};
+	using FileType = LibraryTile::Type;
 
 	struct FileOptions
 	{
-		const char* icon = "Library.Default";
 		bool canOpen = false;
 		bool canCreate = false;
 		bool canRename = false;
@@ -136,7 +108,6 @@ private:
 	void AddParts(const Entry& model, std::vector<Entry>& entries) const;
 	void DrawTile(int index, ImVec2 size, float previewSize);
 	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize, bool hovered);
-	bool DrawModel(const Entry& entry, ImVec2 position, float previewSize, bool hovered);
 	void SelectionChanged();
 	void ClearSelection(bool inspect = true);
 	GridSelection::Tiles Tiles() const;

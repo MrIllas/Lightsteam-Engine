@@ -1,4 +1,5 @@
 #include "EmberSettings.h"
+#include "NumberField.h"
 #include <SDL3/SDL.h>
 #include "ModuleAI.h"
 #include "EmberProtocol.h"
@@ -672,7 +673,7 @@ void EmberSettings::DrawAdvanced()
 		{
 			Label("Temperature");
 			const float limit = draft.provider == Provider::Anthropic ? 1.f : 2.f;
-			dirty |= ImGui::SliderFloat("##temperature", &draft.temperature, 0.f, limit, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			dirty |= ImGui::SliderNumber("##temperature", &draft.temperature, 0.f, limit, "", ImGuiSliderFlags_AlwaysClamp);
 		}
 	}
 	else draft.temperature = -1;

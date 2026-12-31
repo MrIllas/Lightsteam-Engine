@@ -324,7 +324,7 @@ namespace Ember
 			const char* reason;
 		} reasons[] = {
 			{"subscription_sharing_user_not_eligible", "ChatGPT plan usage is unavailable for this account or workspace."},
-			{"subscription_sharing_usage_limit_exceeded", "ChatGPT limit reached. Open Manage usage to check your plan and app limits."},
+			{"subscription_sharing_usage_limit_exceeded", "ChatGPT limit reached. Open Manage usage in Ember settings to check your plan and app limits."},
 			{"subscription_sharing_usage_unavailable", "ChatGPT usage could not be checked. Try again later."},
 			{"subscription_sharing_unsupported_capability", "ChatGPT plan usage does not support this request option."},
 			{"subscription_sharing_route_not_supported", "ChatGPT plan usage does not support this endpoint."},

@@ -4,6 +4,7 @@
 #include "Resource.h"
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
+#include "NumberField.h"
 #include <algorithm>
 
 namespace Inspector
@@ -71,7 +72,7 @@ namespace Inspector
 		if (!different && first.is_null()) title = "Null";
 		const bool expanded = ImGui::TreeNodeEx("##List", ImGuiTreeNodeFlags_NoTreePushOnOpen, "%s", title.c_str());
 		ImGui::BeginDisabled(different);
-		const bool picked = panel.references.Collection(first, snapshot, element);
+		const bool picked = CollectionField(first, snapshot, element);
 		ImGui::SameLine();
 		const bool add = ImGui::SmallButton("Add");
 		ImGui::SetItemTooltip("Add element");
@@ -157,7 +158,7 @@ namespace ScriptUI
 	using namespace Authoring;
 	namespace
 	{
-		bool FieldControl(const char* label, const Json& shape, Json& value, const Json& objects, Inspector::ReferencePicker& picker)
+		bool FieldControl(const char* label, const Json& shape, Json& value, const Json& objects)
 		{
 			bool changed = false;
 			auto kind = shape.value("kind", "");
@@ -176,7 +177,7 @@ namespace ScriptUI
 				if (!shape.value("integral", false))
 				{
 					double n = value, lo = shape.value("min", 0.), hi = shape.value("max", 0.);
-					changed = slider ? ImGui::SliderScalar(label, ImGuiDataType_Double, &n, &lo, &hi, "%.3f", ImGuiSliderFlags_AlwaysClamp) : ImGui::InputScalar(label, ImGuiDataType_Double, &n);
+					changed = slider ? ImGui::SliderNumber(label, &n, lo, hi, "", ImGuiSliderFlags_AlwaysClamp) : ImGui::InputNumber(label, &n);
 					if (changed) value = n;
 				}
 				else if (shape.at("name") == "UInt64" && !slider)
@@ -232,7 +233,7 @@ namespace ScriptUI
 				{
 					for (auto& [name, part] : shape.at("parts").items())
 					{
-						changed |= FieldControl(name.c_str(), part, value.at(name), objects, picker);
+						changed |= FieldControl(name.c_str(), part, value.at(name), objects);
 					}
 					ImGui::TreePop();
 				}
@@ -260,7 +261,7 @@ namespace ScriptUI
 				{
 					v[i++] = value.at(a.get<std::string>());
 				}
-				changed = shape.at("name") == "Color" ? ImGui::ColorEdit4(label, v) : ImGui::DragScalarN(label, ImGuiDataType_Float, v, i, .02f);
+				changed = shape.at("name") == "Color" ? ImGui::ColorEdit4(label, v) : ImGui::DragNumbers(label, v, i, .02f);
 				i = 0;
 				if (changed)
 				{
@@ -277,16 +278,16 @@ namespace ScriptUI
 				const auto type = shape.value("type", "");
 				const bool mixed = (ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_MixedValue) != 0;
 				if (kind == "resource")
-					changed = picker.Asset(label, id, ResourceType(type), mixed);
+					changed = Inspector::AssetField(label, id, ResourceType(type), mixed);
 				else
-					changed = picker.Scene(label, id, objects, kind, type, mixed);
+					changed = Inspector::SceneField(label, id, objects, kind, type, mixed);
 				if (changed) value = id.empty() ? Json(nullptr) : Json(id);
 			}
 			return changed;
 		}
 	}
-	bool Property(const Json& shape, Json& value, const Json& objects, Inspector::ReferencePicker& picker)
+	bool Property(const Json& shape, Json& value, const Json& objects)
 	{
-		return FieldControl("##Value", shape, value, objects, picker);
+		return FieldControl("##Value", shape, value, objects);
 	}
 }

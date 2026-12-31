@@ -243,6 +243,8 @@ bool ModuleEditor::Start()
 	windows.emplace_back(hierarchy);
 	auto* library = new WindowLibrary(thumbnails);
 	drawer = library;
+	eProps->objectPicker.library = library;
+	eProps->objectPicker.thumbnails = &thumbnails;
 	windows.emplace_back(new WindowInspector(projectSettings->settings.game, library));
 	windows.emplace_back(library);
 	auto* usages = new WindowUsages();
@@ -299,6 +301,7 @@ bool ModuleEditor::Start()
 	};
 	windows.emplace_back(new WindowAbout());
 	history = new ProjectHistory(*app, *static_cast<WindowLibrary*>(PanelByTitle("Library")), *eProps->codeEditor, *projectSettings);
+	eProps->objectPicker.record = [this] { history->CaptureEdit(); };
 	windows.emplace_back(history);
 	ember->drawHistory = [this](const Ember::Conversation& chat) { history->DrawChatHistoryMenu(chat); };
 	ember->sceneDirty = [this] { return history->Dirty(); };
@@ -668,10 +671,13 @@ void ModuleEditor::MainMenuBar()
 
 void ModuleEditor::StartPlay()
 {
-	if (!console->ReportPlay(Authoring::GetProject().SetControl(*app->scene, Authoring::Control::Play)))
+	eProps->objectPicker.Finish([this]
 	{
-		OpenPanel(*console);
-	}
+		if (!console->ReportPlay(Authoring::GetProject().SetControl(*app->scene, Authoring::Control::Play)))
+		{
+			OpenPanel(*console);
+		}
+	});
 }
 
 void ModuleEditor::ToggleFullscreen()
@@ -717,6 +723,7 @@ void ModuleEditor::Shortcuts()
 		// Closing the menu uses up the key, so the tool behind it stays as it is.
 		if (escape) ImGui::SetKeyOwner(ImGuiKey_Escape, ImHashStr("##MainMenuBar"), ImGuiInputFlags_LockThisFrame);
 	}
+	eProps->objectPicker.HandleEscape();
 	StepBack(busy);
 
 	if (!busy && !popup)
@@ -975,6 +982,7 @@ ImVec2 ModuleEditor::GameRoom() const
 
 void ModuleEditor::UpdateWindows()
 {
+	thumbnails.BeginFrame();
 	maximizer.BeginPanels();
 	drawer->SlideDrawer();
 	ember->SlideDrawer();
@@ -1012,6 +1020,7 @@ void ModuleEditor::UpdateWindows()
 	drawer->DrawDrawer();
 	ember->DrawDrawer();
 	workspace.DrawShadows();
+	eProps->objectPicker.Draw();
 
 	AudioEditor::FinishPreview(*app->audio);
 	AudioEditor::StoreFinishedEdit();
@@ -1034,6 +1043,8 @@ void ModuleEditor::LoadSettingsData(pugi::xml_node& load)
 		if (auto* console = dynamic_cast<WindowConsole*>(windows[i])) console->LoadFilters(node);
 		if (auto* inspector = dynamic_cast<WindowInspector*>(windows[i])) inspector->LoadSettings(node);
 	}
+
+	eProps->objectPicker.LoadSettings(load.child("ObjectPicker"));
 
 	workspace.Start();
 	sceneView->enabled = true;
@@ -1067,6 +1078,9 @@ void ModuleEditor::SaveSettingsData(pugi::xml_node& save)
 		}
 	}
 
+	pugi::xml_node picker = save.child("ObjectPicker");
+	if (!picker) picker = save.append_child("ObjectPicker");
+	eProps->objectPicker.SaveSettings(picker);
 	EditorTheme::Save(save, eProps->colorMode);
 }
 

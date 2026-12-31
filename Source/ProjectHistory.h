@@ -33,6 +33,8 @@ public:
 	void Begin();
 	void End();
 	void PlayBoundary(ModuleScene&);
+	// Records everything that changed so far as a step of its own.
+	void CaptureEdit();
 	void Shortcuts();
 	void Menu();
 	void Update() override;

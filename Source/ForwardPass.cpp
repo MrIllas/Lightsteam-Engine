@@ -136,8 +136,8 @@ void ForwardPass::PrepareSky()
 	if (camera.options.skybox.empty() && camera.options.daylight > 0 &&
 		(camera.environment || standard) && camera.drawMode != DrawMode::Unlit)
 	{
-		const bool clouds = camera.environment && (camera.environment->followSun || camera.environment->atmosphere);
-		environment = TextureLease::Builtin(clouds ? "LS_Clouds" : "LS_Daylight");
+		const bool fixed = SceneLighting::DescribeSun(camera) == SceneLighting::SkySun::Fixed;
+		environment = TextureLease::Builtin(fixed ? "LS_Daylight" : "LS_Clouds");
 		view.environment[0] = 1;
 		view.environment[2] = .65f * camera.options.daylight;
 		view.environment[3] = camera.options.daylight;
@@ -160,7 +160,11 @@ void ForwardPass::PrepareWorld()
 	const auto& rgb = post.fogColor;
 	const auto fog = ShaderValues::ToLinear(float4(rgb[0], rgb[1], rgb[2], 1));
 	memcpy(view.fogColor, fog.ptr(), sizeof view.fogColor);
-	if (!camera.environment) return;
+	if (!camera.environment)
+	{
+		SceneLighting::ApplySun(view, camera);
+		return;
+	}
 	camera.environment->ApplyWorld(view, camera);
 	if (camera.environment->dynamicGI)
 	{

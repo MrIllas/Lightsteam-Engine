@@ -28,7 +28,7 @@ Quat SceneGrid::Rotation() const
 ScenePlane SceneGrid::Plane(const Camera& camera) const
 {
 	if (camera.frustum.type != OrthographicFrustum || !angles.Equals(float3::zero)) return plane;
-	const auto& front = camera.frustum.front;
+	const float3& front = camera.frustum.front;
 	if (fabsf(front.x) > .99999f) return ScenePlane::YZ;
 	if (fabsf(front.y) > .99999f) return ScenePlane::XZ;
 	if (fabsf(front.z) > .99999f) return ScenePlane::XY;
@@ -38,7 +38,7 @@ ScenePlane SceneGrid::Plane(const Camera& camera) const
 namespace
 {
 	const std::map<std::string, SceneLayer> defaultLayers = {
-		{"Camera", {"Camera", "Hierarchy.camera", true}},
+		{"Camera", {"Camera", "Hierarchy.camera", true, SceneVisibility::Always}},
 		{"Directional", {"Directional Light", "Hierarchy.sun", true}},
 		{"Point", {"Point Light", "Hierarchy.bulb", true}},
 		{"Spot", {"Spot Light", "Hierarchy.bulb", true}},
@@ -78,22 +78,29 @@ const char* SceneSettings::ObjectIcon(GameObject* object)
 	if (object->GetComponent(SCRIPT)) return "Hierarchy.file-code";
 	if (object->GetComponent(RIGIDBODY)) return defaultLayers.at("Rigidbody").icon;
 	if (object->GetComponent(CHARACTER_CONTROLLER)) return defaultLayers.at("CharacterController").icon;
-	if (auto* colliders = object->GetComponent<ComponentColliders>(COLLIDERS))
+	if (ComponentColliders* colliders = object->GetComponent<ComponentColliders>(COLLIDERS))
 	{
 		if (!colliders->entries.empty()) return defaultLayers.at(colliders->entries.front().shape).icon;
 	}
-	if (auto* joints = object->GetComponent<ComponentJoints>(JOINTS))
+	if (ComponentJoints* joints = object->GetComponent<ComponentJoints>(JOINTS))
 	{
 		if (!joints->entries.empty()) return defaultLayers.at(joints->entries.front().shape).icon;
 	}
 	return "Hierarchy.point";
 }
 
+float SceneSettings::GizmoOpacity(bool selected, float pixels) const
+{
+	const float opacity = selected ? 1.f : .35f;
+	if (!fade) return opacity;
+	return opacity * std::clamp(pixels / fadeSize, 0.f, 1.f);
+}
+
 SceneHighlight SceneSettings::Highlight(GameObject* object) const
 {
 	if (object->selected) return SceneHighlight::Selected;
-	auto highlight = SceneHighlight::None;
-	for (auto* node = object; node; node = node->parent)
+	SceneHighlight highlight = SceneHighlight::None;
+	for (GameObject* node = object; node; node = node->parent)
 	{
 		if (!findHover.empty() && node->uuid == findHover && (node == object || !node->GetComponent(TRANSFORM)))
 		{
@@ -128,7 +135,7 @@ const char* SceneSettings::ModeName(DrawMode mode)
 
 DrawMode SceneSettings::ParseMode(const std::string& value)
 {
-	for (auto mode : {DrawMode::Shaded, DrawMode::Wireframe, DrawMode::ShadedWireframe, DrawMode::Unlit})
+	for (DrawMode mode : {DrawMode::Shaded, DrawMode::Wireframe, DrawMode::ShadedWireframe, DrawMode::Unlit})
 	{
 		if (value == ModeName(mode)) return mode;
 	}
@@ -137,8 +144,8 @@ DrawMode SceneSettings::ParseMode(const std::string& value)
 
 void SceneSettings::RefreshScripts()
 {
-	const auto& project = Authoring::GetProject();
-	const auto assembly = project.Assembly();
+	const Authoring::Project& project = Authoring::GetProject();
+	const std::string assembly = project.Assembly();
 	if (assembly == scriptAssembly) return;
 	scriptAssembly = assembly;
 	for (auto& [name, layer] : scripts)
@@ -148,7 +155,7 @@ void SceneSettings::RefreshScripts()
 	}
 	for (const auto& [name, type] : project.Types().items())
 	{
-		auto& layer = scripts[name];
+		ScriptLayer& layer = scripts[name];
 		layer.draws = type.value("gizmos", false);
 		layer.icon = type.value("sceneIcon", "");
 	}
@@ -156,7 +163,7 @@ void SceneSettings::RefreshScripts()
 
 Gizmos::SnapSettings SceneSettings::Snapping() const
 {
-	auto result = snaps;
+	Gizmos::SnapSettings result = snaps;
 	result.absolute = snaps.absolute && space != SceneSpace::Local;
 	result.origin = grid.position;
 	result.grid = grid.Rotation();
@@ -170,12 +177,12 @@ void SceneSettings::Load()
 	{
 		std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("Lightsteam", "Engine"), SDL_free);
 		if (!path) return;
-		const auto key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
+		const size_t key = std::hash<std::string>{}(Projects::Utf8(std::filesystem::current_path()));
 		file = Projects::FromUtf8(path.get()) / "Scene" / (std::to_string(key) + ".json");
 		if (!std::filesystem::exists(file)) return;
 		saved = GameFiles::Read(file);
-		auto data = Json::parse(saved);
-		auto tool = data.value("tool", operation);
+		Json data = Json::parse(saved);
+		const int tool = data.value("tool", operation);
 		if (tool == ImGuizmo::TRANSLATE || tool == ImGuizmo::ROTATE || tool == ImGuizmo::SCALE) operation = tool;
 		center = data.value("center", center);
 		space = SceneSpace(std::clamp(data.value("space", int(space)), 0, 2));
@@ -213,7 +220,7 @@ void SceneSettings::Load()
 		for (auto& [name, entry] : data["layers"].items())
 		{
 			if (!layers.contains(name)) continue;
-			auto& layer = layers.at(name);
+			SceneLayer& layer = layers.at(name);
 			// Old preferences wrote every icon flag, including the default off for physics and meshes.
 			const bool oldOptIn = !data.contains("spatialIcons") && name != "Camera" && name != "Directional" &&
 				name != "Point" && name != "Spot" && name != "Area";
@@ -259,7 +266,7 @@ void SceneSettings::Save()
 			if (layer.showIcon && layer.visible) continue;
 			data["scripts"][name] = {{"icon", layer.showIcon}, {"visible", layer.visible}};
 		}
-		const auto text = data.dump(2);
+		const std::string text = data.dump(2);
 		if (saved == text) return;
 		std::filesystem::create_directories(file.parent_path());
 		GameFiles::Replace(file, text);

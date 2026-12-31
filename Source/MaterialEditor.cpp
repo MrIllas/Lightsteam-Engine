@@ -1,4 +1,5 @@
 #include "InspectorGrid.h"
+#include "NumberField.h"
 #include "InspectorComponents.h"
 #include "AssetVault.h"
 #include "LibraryFiles.h"
@@ -24,31 +25,11 @@
 
 namespace
 {
-	constexpr const char* builtinTextures[] = {"white", "black", "gray", "bump"};
-
 	void ShowProblem(const std::string& text)
 	{
 		ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Error);
 		ImGui::TextWrapped("%s", text.c_str());
 		ImGui::PopStyleColor();
-	}
-
-	// Returns the dropped asset when it has the right type.
-	template <class T> T* AcceptAsset()
-	{
-		T* result = nullptr;
-		if (!ImGui::BeginDragDropTarget()) return result;
-		if (const auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-		{
-			result = ResourceProperties::Instance()->Find<T>(static_cast<const char*>(payload->Data));
-		}
-		ImGui::EndDragDropTarget();
-		return result;
-	}
-
-	std::string AssetLabel(Resource& resource)
-	{
-		return resource.GetName() + "##" + resource.GetUUID();
 	}
 
 	// Int and Float properties accept both kinds of number.
@@ -60,7 +41,7 @@ namespace
 
 	bool DrawRange(float& value, const char* label, const ShaderProperty& property)
 	{
-		return ImGui::SliderFloat(label, &value, property.minimum, property.maximum, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+		return ImGui::SliderNumber(label, &value, property.minimum, property.maximum, "", ImGuiSliderFlags_AlwaysClamp);
 	}
 
 	bool Matches(const ShaderProperty& property, const std::string& filter)
@@ -334,6 +315,11 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 	{
 		Inspector::Row row("Shader", column, false, false, false, !filter.empty());
 		if (view && part) row.Navigate(*view, *part, "Material/Shader");
+		Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+		// Another shader can drop values, so cancelling brings back the whole material.
+		Inspector::Json before = Inspector::Json::array();
+		for (const std::shared_ptr<Material>& material : targets) before.push_back(material->Save());
+		picker.Watch();
 		if (DrawShader(first))
 		{
 			changed = true;
@@ -341,6 +327,10 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 			{
 				if (material.get() != &first) material->SetShader(first.ShaderId());
 			}
+		}
+		if (picker.Restore(before))
+		{
+			for (size_t i = 0; i < targets.size(); ++i) targets[i]->Load(before.at(i));
 		}
 	}
 	if (const auto problem = first.Problem(); !problem.empty()) ShowProblem(problem);
@@ -372,7 +362,26 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 					changed |= EditNumbers(targets, property, row);
 					return;
 				}
-				if (!DrawProperty(first, property)) return;
+				Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+				Inspector::Json saved = Inspector::Json::array();
+				for (const std::shared_ptr<Material>& m : targets)
+				{
+					const bool stored = m->Values().contains(property.name);
+					saved.push_back(stored ? ShaderValues::Write(*m->Get(property.name)) : Inspector::Json());
+				}
+				picker.Watch();
+				const bool edited = DrawProperty(first, property);
+				if (picker.Restore(saved))
+				{
+					changed = true;
+					for (size_t i = 0; i < targets.size(); ++i)
+					{
+						if (saved.at(i).is_null()) targets[i]->Reset(property.name);
+						else targets[i]->Set(property.name, ShaderValues::Read(saved.at(i)));
+					}
+					return;
+				}
+				if (!edited) return;
 				changed = true;
 				for (auto& m : targets)
 				{
@@ -443,13 +452,22 @@ bool MaterialEditor::Properties(const std::vector<std::shared_ptr<Material>>& ta
 
 void MaterialEditor::StoreFinishedEdit()
 {
-	if (edited.empty() || ImGui::IsAnyItemActive()) return;
+	if (edited.empty()) return;
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	if (picker.Trying()) picker.WhenDone("Materials", [this] { Store(); });
+	else if (!ImGui::IsAnyItemActive()) Store();
+}
+
+void MaterialEditor::Store()
+{
 	for (auto& [id, material] : edited)
 	{
 		auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
 		if (!asset || asset->Loaded() != material) continue;
 		try
 		{
+			// A cancelled choice leaves the file as it was.
+			if (asset->Stored()) continue;
 			asset->Store();
 			if (ProjectHistory::current) ProjectHistory::current->Imported();
 		}
@@ -463,28 +481,28 @@ void MaterialEditor::StoreFinishedEdit()
 
 bool MaterialEditor::DrawShader(Material& material)
 {
-	bool changed = false;
-	auto* shader = material.GetShader();
-	if (ImGui::BeginCombo("##Shader", shader ? shader->Name().c_str() : "Unavailable"))
+	Inspector::FieldOptions options;
+	options.optional = false;
+	options.filter = [](Resource& resource)
 	{
-		for (const auto& entry : ShaderManager::List())
+		const ResourceShader* shader = dynamic_cast<ResourceShader*>(&resource);
+		return shader && !ShaderManager::IsGenerator(*shader);
+	};
+	options.items = []
+	{
+		std::vector<Inspector::PickerItem> items;
+		for (const ShaderManager::Entry& entry : ShaderManager::List())
 		{
-			auto* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
+			ResourceShader* asset = ResourceProperties::Instance()->Find<ResourceShader>(entry.id.c_str());
 			if (asset && ShaderManager::IsGenerator(*asset)) continue;
-			const auto label = entry.name + "##" + entry.id;
-			if (!ImGui::Selectable(label.c_str(), entry.id == material.ShaderId())) continue;
-			material.SetShader(entry.id);
-			changed = true;
+			items.push_back({entry.id, entry.name, asset ? asset->GetAssetsFile() : ""});
 		}
-		ImGui::EndCombo();
-	}
-	if (auto* dropped = AcceptAsset<ResourceShader>())
-	{
-		if (ShaderManager::IsGenerator(*dropped)) return changed;
-		material.SetShader(dropped->GetUUID());
-		changed = true;
-	}
-	return changed;
+		return items;
+	};
+	std::string id = material.ShaderId();
+	if (!Inspector::AssetField("##Shader", id, RESOURCE_TYPE::SHADER, false, options) || id == material.ShaderId()) return false;
+	material.SetShader(id);
+	return true;
 }
 
 bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& property)
@@ -522,7 +540,7 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 				changed = ImGui::ColorEdit4(label, value.ptr(), ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaPreviewHalf);
 			}
 			else
-				changed = ImGui::DragFloat4(label, value.ptr(), 0.01f);
+				changed = ImGui::DragNumbers(label, value.ptr(), 4, 0.01f);
 			if (changed) material.Set(property.name, value);
 			break;
 		}
@@ -530,7 +548,7 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 		{
 			float value = ReadNumber(stored);
 			changed =
-				property.type == PropertyType::Range ? DrawRange(value, label, property) : ImGui::DragFloat(label, &value, 0.01f);
+				property.type == PropertyType::Range ? DrawRange(value, label, property) : ImGui::DragNumber(label, &value, 0.01f);
 			if (changed) material.Set(property.name, value);
 			break;
 		}
@@ -551,31 +569,17 @@ bool MaterialEditor::DrawProperty(Material& material, const ShaderProperty& prop
 
 bool MaterialEditor::DrawTexture(Material& material, const ShaderProperty& property)
 {
-	auto* resources = ResourceProperties::Instance();
-	const auto id = std::get<TextureReference>(material.Get(property.name).value_or(property.initial)).id;
-	auto* current = resources->Find<Resource>(id.c_str());
-	const bool builtin = std::ranges::find(builtinTextures, id) != std::end(builtinTextures);
-	const auto preview = current ? current->GetName() : builtin ? id : "Missing: " + id;
-
-	std::string selected;
-	if (ImGui::BeginCombo("##Texture", preview.c_str()))
-	{
-		for (const char* name : builtinTextures)
-		{
-			if (ImGui::Selectable(name, id == name)) selected = name;
-		}
-		ImGui::Separator();
-		for (auto& [uuid, texture] : resources->resources)
-		{
-			if (!texture || (texture->GetType() != RESOURCE_TYPE::TEXTURE && texture->GetType() != RESOURCE_TYPE::RENDER_TEXTURE)) continue;
-			if (ImGui::Selectable(AssetLabel(*texture).c_str(), texture == current)) selected = texture->GetUUID();
-		}
-		ImGui::EndCombo();
-	}
-	if (auto* dropped = AcceptAsset<Resource>(); dropped && (dropped->GetType() == RESOURCE_TYPE::TEXTURE || dropped->GetType() == RESOURCE_TYPE::RENDER_TEXTURE))
-		selected = dropped->GetUUID();
-	if (selected.empty() || selected == id) return false;
-	material.Set(property.name, TextureReference{selected});
+	const std::string current = std::get<TextureReference>(material.Get(property.name).value_or(property.initial)).id;
+	Inspector::FieldOptions options;
+	options.optional = false;
+	options.builtin = {
+		{.id = "white", .name = "White", .color = IM_COL32(255, 255, 255, 255), .special = true},
+		{.id = "black", .name = "Black", .color = IM_COL32(0, 0, 0, 255), .special = true},
+		{.id = "gray", .name = "Gray", .color = IM_COL32(128, 128, 128, 255), .special = true},
+		{.id = "bump", .name = "Flat normal", .color = IM_COL32(128, 128, 255, 255), .special = true}};
+	std::string id = current;
+	if (!Inspector::AssetField("##Texture", id, RESOURCE_TYPE::TEXTURE, false, options) || id == current) return false;
+	material.Set(property.name, TextureReference{id});
 	return true;
 }
 

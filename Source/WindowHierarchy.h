@@ -46,6 +46,8 @@ private:
 		const char* group;
 		std::string name;
 		std::function<void(GameObject*)> create;
+		// Submenu inside the group. Empty places the item directly in the group.
+		const char* category = "";
 	};
 	const std::vector<Creation>& Creations();
 	std::vector<Creation> creations;

@@ -8,15 +8,16 @@ Every type for menus and other game interfaces. Read [Build a game interface](..
 
 `static GameObject Create(string preset, GameObject parent = null)`
 
-Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, each control gets a new Canvas at the top of the scene, so pass a parent to keep them together. An unknown preset throws `InvalidOperationException`. The Hierarchy lists these presets under **New > UI**.
+Creates a UI object with everything it needs, such as the label of a button, and returns it. Without a Canvas above it, a control joins the first active **Overlay** or **Camera** Canvas in the scene, or gets a new one if there is none. To use a **World** or **Texture** Canvas, pass it or a node under it as the parent. An unknown preset throws `InvalidOperationException`. The Hierarchy lists these presets in the same groups under **New > UI**.
 
 | Group | Presets |
 | --- | --- |
-| Canvases | `Canvas`, `Camera Canvas`, `World Canvas`, `Texture Canvas` |
-| Graphics | `Panel`, `Text`, `Image`, `Shape`, `Separator`, `Progress Bar`, `Health Bar` |
-| Controls | `Button`, `Toggle`, `Checkbox`, `Radio Button`, `Slider`, `Scrollbar`, `Dropdown`, `Input Field` |
-| Layout | `UI Node`, `Horizontal Group`, `Vertical Group`, `Grid Group`, `Inventory Grid`, `Spacer` |
-| Containers | `Scroll View`, `List View`, `Tab Group`, `Window`, `Modal`, `Tooltip` |
+| Top of the menu | `Canvas`, `UI Node` |
+| Canvases | `Camera Canvas`, `Texture Canvas`, `World Canvas` |
+| Containers | `Inventory Grid`, `List View`, `Modal`, `Scroll View`, `Tab Group`, `Tooltip`, `Window` |
+| Controls | `Button`, `Checkbox`, `Dropdown`, `Input Field`, `Radio Button`, `Scrollbar`, `Slider`, `Toggle` |
+| Graphics | `Health Bar`, `Image`, `Panel`, `Progress Bar`, `Separator`, `Shape`, `Text` |
+| Layout | `Grid Group`, `Horizontal Group`, `Spacer`, `Vertical Group` |
 
 ```csharp
 using Lightsteam;

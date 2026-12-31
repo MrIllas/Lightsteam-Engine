@@ -24,7 +24,7 @@ API keys are stored in Windows Credential Manager, not in the project. Changing 
 2. Choose **Continue with ChatGPT**. In the browser, allow Lightsteam to use your plan. Return to the editor when prompted.
 3. Pick a model from the list and choose **Save profile**. Select the profile under **Active profile**.
 
-Eligible requests share your ChatGPT allowance and any credits you allow. **Manage usage** opens your ChatGPT limits. If you reach a limit, Ember stops. It never switches to a paid API key automatically. Switching authentication on an OpenAI profile keeps its saved key until you clear it or remove the profile.
+Eligible requests share your ChatGPT allowance and any credits you allow. **Manage usage** in the profile settings opens your ChatGPT limits. If you reach a limit, Ember stops. It never switches to a paid API key automatically. Switching authentication on an OpenAI profile keeps its saved key until you clear it or remove the profile.
 
 Windows protects the session for your Windows user. **Sign out** ends access for all profiles using that account on this computer. Removing a profile keeps the account available. Sign in again with the same account to reconnect, or add a new account for a different workspace.
 
@@ -41,7 +41,7 @@ If the list shows an older version than you expect, update Claude Code with `cla
 
 All Claude Code profiles share your terminal login. To sign out, run `claude auth logout` in a terminal. Removing a profile keeps your login. Switching between **Claude Code** and **API key** on the same Anthropic profile preserves the saved key. Ember never switches to it automatically. If Claude Code reports API billing or you have an API key or gateway override in your environment, Ember stops. Check `claude auth status` and restart the editor after changing environment variables.
 
-Requests count toward your Claude plan and may use enabled usage credits. Check **Manage usage** for limits. Ember records tokens without estimating an API charge. Plain text can stream. Editor actions appear after validation. Claude Code receives the context and attachments Ember sends. It runs without MCP or its own file and shell tools. Ember handles editor permissions, approvals and undo.
+Requests count toward your Claude plan and may use enabled usage credits. Check **Manage usage** in the profile settings for limits. Ember records tokens without estimating an API charge. Plain text can stream. Editor actions appear after validation. Claude Code receives the context and attachments Ember sends. It runs without MCP or its own file and shell tools. Ember handles editor permissions, approvals and undo.
 
 ### Notes for some providers
 

@@ -1,5 +1,7 @@
 #define NOMINMAX
 #include "WindowAnimation.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "AnimationValidation.h"
 #include "AnimationWidgets.h"
 #include "ComponentAnimator.h"
@@ -268,7 +270,8 @@ void WindowAnimation::Parameters(ComponentAnimator& animator)
 		}
 		else
 		{
-			changed = ImGui::DragFloat(key.c_str(), &value, type == "Integer" ? 1.f : .01f, 0, 0, type == "Integer" ? "%.0f" : "%.3f");
+			if (type == "Integer") changed = ImGui::DragFloat(key.c_str(), &value, 1.f, 0, 0, "%.0f");
+			else changed = ImGui::DragNumber(key.c_str(), &value, .01f);
 			if (changed) animator.SetParameter(key, value);
 		}
 		if (changed && GameTime::IsStopped()) data["parameters"][key] = value;
@@ -294,7 +297,7 @@ void WindowAnimation::LayerRows(ComponentAnimator& animator)
 			for (auto& b : bones)
 			{
 				float weight = row.contains("mask") ? row.at("mask").value(b, 0.f) : 1.f;
-				if (ImGui::SliderFloat(b.c_str(), &weight, 0, 1))
+				if (ImGui::SliderNumber(b.c_str(), &weight, 0, 1))
 				{
 					if (!row.contains("mask"))
 					{
@@ -325,8 +328,7 @@ void WindowAnimation::Retargeting(ComponentAnimator& animator)
 		ImGui::SameLine();
 		if (ImGui::Button("Use bind pose")) data.erase("reference");
 	}
-	ImGui::Button("Drop source model");
-	auto id = Drop("ContentBrowserItem");
+	const std::string id = Inspector::AssetButton("Add source model", RESOURCE_TYPE::MODEL);
 	if (!id.empty() && ResourceProperties::Instance()->Find<ResourceModel>(id.c_str()))
 		data["sources"].push_back({{"model", id}, {"prefix", "Imported_"}, {"humanoid", true}});
 	Rows(data, "sources", "Source", [&](Json& row)
@@ -415,7 +417,7 @@ void WindowAnimation::Constraints(ComponentAnimator& animator)
 	});
 	if (ImGui::Button("Build ragdoll") && !data.contains("bodies")) animator.ConfigureBodies(true);
 	Number(data, "drive", "Active drive", 0, 1000);
-	ImGui::SliderFloat("Ragdoll weight", &animator.physicsWeight, 0, 1);
+	ImGui::SliderNumber("Ragdoll weight", &animator.physicsWeight, 0, 1);
 }
 
 void WindowAnimation::Evaluation(ComponentAnimator& animator)

@@ -1,6 +1,7 @@
 #define NOMINMAX
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "WindowVault.h"
+#include "NumberField.h"
 #include "VaultPlayback.h"
 #include "AnimationWidgets.h"
 #include <ImGui/imgui_internal.h>
@@ -164,7 +165,7 @@ namespace
 		ImGui::Checkbox("Loop", &player.loop);
 		if (width >= loop + speed + spacing) ImGui::SameLine();
 		ImGui::SetNextItemWidth(-1);
-		ImGui::SliderFloat("##speed", &player.speed, .1f, 3.f, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::SliderNumber("##speed", &player.speed, .1f, 3.f, "x", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::SetItemTooltip("Playback speed");
 	}
 }

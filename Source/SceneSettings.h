@@ -42,6 +42,7 @@ public:
 	void Save();
 	void RefreshScripts();
 	Gizmos::SnapSettings Snapping() const;
+	float GizmoOpacity(bool selected, float pixels) const;
 	SceneHighlight Highlight(GameObject* object) const;
 	static unsigned HighlightColor(SceneHighlight highlight);
 	static const char* ObjectIcon(GameObject* object);

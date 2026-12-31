@@ -53,6 +53,7 @@ public:
 	COLORMODE colorMode = EditorTheme::Default;
 	EditorHierarchy hierarchy;
 	Inspector::ReferencePick referencePick;
+	Inspector::ObjectPicker objectPicker;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
 	std::function<void()> openLighting;
 

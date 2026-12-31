@@ -103,14 +103,13 @@ namespace
 		const auto* settings = daylight ? nullptr : &asset->Settings();
 		const bool cube = settings && settings->at("type") == 1;
 		const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
-		const bool tracked = daylight && camera.environment &&
-			(camera.environment->followSun || (standard && camera.environment->atmosphere));
+		const SceneLighting::SkySun sun = SceneLighting::DescribeSun(camera);
 		for (std::string key : {"panorama", "front", "back", "left", "right", "top", "bottom"})
 		{
 			if ((key == "panorama") == cube) continue;
 			if (daylight)
 			{
-				material.Set("panorama", TextureReference{tracked ? "LS_Clouds" : "LS_Daylight"});
+				material.Set("panorama", TextureReference{sun == SceneLighting::SkySun::Fixed ? "LS_Daylight" : "LS_Clouds"});
 				break;
 			}
 			auto id = settings->at(key).get<std::string>();
@@ -144,7 +143,7 @@ namespace
 			intensity *= camera.environment->exposure;
 			color = color.Mul(ShaderValues::ToLinear(float4(camera.environment->tint, 1)));
 		}
-		material.Set("sunRay", float4(camera.sunDirection, tracked ? 1.f : 0.f));
+		material.Set("sunRay", float4(camera.sunDirection, float(sun)));
 		material.Set("sunColor", float4(camera.sunColor, 0));
 		material.Set("skyOrigin", float4(f.pos, 1));
 		material.Set("cloudLayer", standard && camera.environment ? camera.environment->CloudLayer() : float4(0, 0, 0, 0));

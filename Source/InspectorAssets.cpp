@@ -25,6 +25,7 @@
 #include "RenderTarget.h"
 #include "imgui_internal.h"
 #include "misc/cpp/imgui_stdlib.h"
+#include "NumberField.h"
 #include <algorithm>
 #include <fstream>
 
@@ -163,6 +164,15 @@ namespace
 	}
 }
 
+static bool EffectField(const char* label, Inspector::Json& value, Inspector::FieldOptions options)
+{
+	options.filter = [](Resource& resource) { return CameraAsset::IsEffect(resource.GetUUID()); };
+	std::string id = value.get<std::string>();
+	if (!Inspector::AssetField(label, id, RESOURCE_TYPE::MATERIAL, false, options)) return false;
+	value = id;
+	return true;
+}
+
 static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& controls)
 {
 	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
@@ -203,11 +213,8 @@ static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& control
 		}
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(-1);
-		if (controls.Control("postMaterial", nullptr, {&effects[i]}, 0))
-		{
-			if (effects[i] == "") remove = i;
-			changed = true;
-		}
+		// An empty effect would leave the list. Remove does that.
+		if (EffectField("##Effect", effects[i], {.optional = false})) changed = true;
 		ImGui::PopID();
 	}
 	if (remove >= 0)
@@ -224,13 +231,13 @@ static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& control
 	{
 		Inspector::Row row("Add effect", controls.column);
 		Inspector::Json id = "";
-		if (controls.Control("postMaterial", nullptr, {&id}, 0) && id != "")
+		if (EffectField("##Effect", id, {.empty = "Choose a material", .optional = false, .deferred = true}))
 		{
 			effects.push_back(id);
 			changed = true;
 		}
 	}
-	if (changed) asset.Store(data);
+	if (changed) Inspector::StoreSettings(asset, data);
 }
 
 static void CameraAssetFields(CameraAsset& asset)
@@ -251,60 +258,35 @@ static void CameraAssetFields(CameraAsset& asset)
 			EditorProperties::Instance()->reflectionCapture.Draw(asset, key == "primaryProbe" ? 0 : 1);
 		if (key == "generator")
 		{
-			auto* pool = ResourceProperties::Instance();
-			auto* current = pool->Find<ResourceShader>(field.get_ref<const std::string&>().c_str());
-			std::string preview = current ? current->GetName() : (field == "" ? "Camera or UI" : "Missing generator");
-			if (ImGui::BeginCombo("Generator", preview.c_str()))
+			Inspector::FieldOptions options;
+			options.empty = "Camera or UI";
+			options.filter = [](Resource& resource) { return ShaderManager::IsGenerator(static_cast<ResourceShader&>(resource)); };
+			std::string id = field;
+			if (Inspector::AssetField("Generator", id, RESOURCE_TYPE::SHADER, false, options))
 			{
-				if (ImGui::Selectable("Camera or UI", field == "")) field = "";
-				for (auto* item : pool->GetResourcePool<ResourceShader>(RESOURCE_TYPE::SHADER))
-				{
-					if (!ShaderManager::IsGenerator(*item)) continue;
-					if (ImGui::Selectable((item->GetName() + "##" + item->GetUUID()).c_str(), current == item))
-						field = item->GetUUID();
-				}
-				ImGui::EndCombo();
+				field = id;
+				changed = true;
 			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-				{
-					auto* item = pool->Find<ResourceShader>(static_cast<const char*>(payload->Data));
-					if (item && ShaderManager::IsGenerator(*item)) field = item->GetUUID();
-				}
-				ImGui::EndDragDropTarget();
-			}
-			if (field != asset.Settings().at(key)) changed = true;
 			if (field != "") ImGui::TextWrapped("A generator owns this texture. Cameras and UI canvases cannot write into it.");
 		}
 		else if (key == "parameter")
 		{
 			if (data.at("generator") == "") continue;
 			float parameter = field;
-			changed |= ImGui::DragFloat("Parameter", &parameter, .01f);
+			changed |= ImGui::DragNumber("Parameter", &parameter, .01f);
 			field = parameter;
 		}
 		else if (field.is_string())
 		{
 			if (!key.ends_with("Probe") && (data.at("type") == 0) != (key == "panorama")) continue;
-			auto* pool = ResourceProperties::Instance();
-			auto* current = pool->Find<ResourceTexture>(field.get_ref<const std::string&>().c_str());
-			std::string preview = field == "" ? "None" : "Missing";
-			if (current) preview = current->GetName();
-			if (ImGui::BeginCombo(label.c_str(), preview.c_str()))
+			Inspector::FieldOptions options;
+			options.filter = [](Resource& resource) { return resource.GetType() == RESOURCE_TYPE::TEXTURE; };
+			std::string id = field;
+			if (Inspector::AssetField(label.c_str(), id, RESOURCE_TYPE::TEXTURE, false, options))
 			{
-				if (ImGui::Selectable("None")) field = "";
-				for (auto* item : pool->GetResourcePool<ResourceTexture>(RESOURCE_TYPE::TEXTURE))
-					if (ImGui::Selectable((item->GetName() + "##" + item->GetUUID()).c_str(), current == item)) field = item->GetUUID();
-				ImGui::EndCombo();
+				field = id;
+				changed = true;
 			}
-			if (ImGui::BeginDragDropTarget())
-			{
-				if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-					if (auto* item = pool->Find<ResourceTexture>(static_cast<const char*>(payload->Data))) field = item->GetUUID();
-				ImGui::EndDragDropTarget();
-			}
-			if (field != asset.Settings().at(key)) changed = true;
 		}
 		else if (key == "tint")
 		{
@@ -319,7 +301,7 @@ static void CameraAssetFields(CameraAsset& asset)
 		{
 			float v[3] = {field[0], field[1], field[2]};
 			const float low = key.ends_with("Extents") ? .001f : -FLT_MAX;
-			if (ImGui::DragFloat3(label.c_str(), v, .05f, low, FLT_MAX, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+			if (ImGui::DragNumbers(label.c_str(), v, 3, .05f, low, FLT_MAX, "", ImGuiSliderFlags_AlwaysClamp))
 			{
 				field = {v[0], v[1], v[2]};
 				changed = true;
@@ -328,7 +310,7 @@ static void CameraAssetFields(CameraAsset& asset)
 		else if (key == "rotation" || key == "exposure" || key.ends_with("Intensity") || key.ends_with("Fade"))
 		{
 			float v = field;
-			changed |= ImGui::DragFloat(label.c_str(), &v, key == "rotation" ? .2f : .01f, key == "rotation" ? -360.f : 0.f, 360.f);
+			changed |= ImGui::DragNumber(label.c_str(), &v, key == "rotation" ? .2f : .01f, key == "rotation" ? -360.f : 0.f, 360.f);
 			field = v;
 		}
 		else if (field.is_boolean())
@@ -349,7 +331,7 @@ static void CameraAssetFields(CameraAsset& asset)
 			field = v;
 		}
 	}
-	if (changed) asset.Store(data);
+	if (changed) Inspector::StoreSettings(asset, data);
 }
 
 void WindowInspector::DrawAssets()
@@ -572,7 +554,7 @@ void WindowInspector::DrawAssets()
 								continue;
 							float current = sprite.at(field).get<float>();
 							float high = std::string_view(field) == "slice" ? 4096.f : 1.f;
-							if (ImGui::DragFloat(field, &current, .005f, 0, high, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+							if (ImGui::DragNumber(field, &current, .005f, 0, high, "", ImGuiSliderFlags_AlwaysClamp))
 								sprite[field] = current;
 							changed |= ImGui::IsItemDeactivatedAfterEdit();
 						}
@@ -640,7 +622,7 @@ void WindowInspector::DrawAssets()
 		{
 			Row row("Alpha cutoff", column);
 			float cutoff = textures.front()->alphaCutoff;
-			if (ImGui::InputFloat("##MipCutoff", &cutoff, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
+			if (ImGui::InputNumber("##MipCutoff", &cutoff, ImGuiInputTextFlags_EnterReturnsTrue))
 				update([&](ResourceTexture& t) { t.SetMipFilter(t.normalMap, cutoff); });
 			ImGui::SetItemTooltip("Match the material cutoff to preserve coverage in distant mips. Enter 0 to disable.");
 		}

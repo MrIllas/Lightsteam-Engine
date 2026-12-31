@@ -147,7 +147,6 @@ private:
 
 namespace Inspector
 {
-	class ReferencePicker;
 }
 
 // Entry points shared with the Inspector and Project.
@@ -155,7 +154,7 @@ namespace ScriptUI
 {
 	void Open(const std::string& path, int line = 0, int column = 0);
 	void NewBehaviour(const std::string& folder);
-	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects, Inspector::ReferencePicker& picker);
+	bool Property(const Authoring::Json& shape, Authoring::Json& value, const Authoring::Json& objects);
 	ModuleScene& Scene();
 	bool Report(const Authoring::Result& result);
 	bool SetControl(Authoring::Control);

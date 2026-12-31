@@ -1,4 +1,5 @@
 #include "WindowEvolveEmber.h"
+#include "NumberField.h"
 #include "Application.h"
 #include "ModuleEditor.h"
 #include "ModuleScene.h"
@@ -480,7 +481,7 @@ void WindowEvolveEmber::DrawLimits()
 	if (api)
 	{
 		ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
-		ImGui::InputFloat("API cost limit (USD, 0 for none)", &costLimit, 0, 0, "%.2f");
+		ImGui::InputNumber("API cost limit (USD, 0 for none)", &costLimit);
 		costLimit = std::clamp(costLimit, 0.f, 10000.f);
 	}
 	if (!estimate.runs)

@@ -50,6 +50,7 @@ float4 LS_DiffuseProbe(LightingContext context)
 
 float3 LS_EnvironmentRadiance(float3 base, float3 positionWS, float3 direction, float blur)
 {
+	if (LS_WorldSun.w > 1) base += LS_SunGlow(direction, LS_WorldSun.xyz, LS_WorldRadiance.rgb, blur);
 	[branch] if (!LS_ExtendedLighting || !any(LS_WorldSky.xy > 0)) return base;
 	float transmission;
 	// Trace the cloud layer only once per visible sky pixel. Materials estimate

@@ -231,34 +231,59 @@ void CameraAsset::Import()
 	}
 }
 
-void CameraAsset::Store(const Json& values)
+bool CameraAsset::IsEffect(const std::string& id)
 {
-	auto* files = FileSystemProperties::Instance();
+	ResourceMaterial* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+	const std::shared_ptr<Material> material = asset ? asset->Get() : nullptr;
+	Shader* shader = material ? material->GetShader() : nullptr;
+	if (!shader || shader->Program().usesObject) return false;
+	return std::ranges::find(shader->Program().textures, "source", &Graphics::TextureField::name) != shader->Program().textures.end();
+}
+
+CameraAsset::Json CameraAsset::Check(const Json& values)
+{
+	FileSystemProperties* files = FileSystemProperties::Instance();
 	if (!files->IsAssetPath(assetsFile) || !files->CanUserWrite(assetsFile)) throw std::runtime_error("Read-only camera asset");
-	auto next = Validate(type, values);
+	Json next = Validate(type, values);
 	if (type == RESOURCE_TYPE::RENDER_TEXTURE) ValidateGenerator(next.at("generator").get<std::string>());
 	if (type == RESOURCE_TYPE::RENDER_PROFILE)
 	{
 		// Check new assignments before writing. A missing older reference can still be removed or repaired.
-		const auto previous = Settings().at("effects").get<std::vector<std::string>>();
-		for (const auto& effect : next.at("effects"))
+		const std::vector<std::string> previous = Settings().at("effects").get<std::vector<std::string>>();
+		for (const Json& effect : next.at("effects"))
 		{
-			const auto& id = effect.get_ref<const std::string&>();
+			const std::string& id = effect.get_ref<const std::string&>();
 			if (std::ranges::contains(previous, id)) continue;
-			auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
-			auto material = asset ? asset->Get() : nullptr;
-			auto* shader = material ? material->GetShader() : nullptr;
-			if (!shader || shader->Program().usesObject ||
-				std::ranges::find(shader->Program().textures, "source", &Graphics::TextureField::name) == shader->Program().textures.end())
-				throw std::runtime_error("Choose a material with a full-screen shader that reads the source texture.");
+			if (!IsEffect(id)) throw std::runtime_error("Choose a material with a full-screen shader that reads the source texture.");
 		}
 	}
-	auto text = next.dump(4);
+	return next;
+}
+
+void CameraAsset::Store(const Json& values)
+{
+	Json next = Check(values);
+	const std::string text = next.dump(4);
 	GameFiles::Write(projectFile, text);
 	GameFiles::Replace(assetsFile, text);
+	Use(std::move(next));
+}
+
+void CameraAsset::Try(const Json& values)
+{
+	Use(Check(values));
+}
+
+CameraAsset::Json CameraAsset::Stored() const
+{
+	return Validate(type, Json::parse(GameFiles::Load(projectFile)));
+}
+
+void CameraAsset::Use(Json next)
+{
 	// Rotation, tint and exposure do not change the filtered radiance.
 	const bool keepFaces = cubemap && next.at("type") == 1 && SkyFaces::Revisions(next) == faceSources;
-	const auto filtered = keepFaces ? cubemap : 0;
+	const Graphics::Handle filtered = keepFaces ? cubemap : 0;
 	if (keepFaces) cubemap = 0;
 	CleanInstance();
 	cubemap = filtered;
@@ -268,7 +293,7 @@ void CameraAsset::Store(const Json& values)
 
 const CameraAsset::Json& CameraAsset::Settings()
 {
-	if (settings.is_null()) settings = Validate(type, Json::parse(GameFiles::Load(projectFile)));
+	if (settings.is_null()) settings = Stored();
 	return settings;
 }
 

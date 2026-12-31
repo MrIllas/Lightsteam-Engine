@@ -51,7 +51,7 @@ After changing animation in the source model, choose **Reimport clips**. Lightst
 ## Events
 
 Type a name and press **Add event** at the cursor. An optional end time adds a second
-callback. Drop audio or a prefab on the corresponding button. Set a particle count
+callback. Choose the audio or prefab in its [reference field](Inspector.md#reference-fields). Set a particle count
 to fire a ParticleEmitter on this node. Use
 [OnAnimationEvent](../API/AnimationEvent.md) to handle the marker in C#.
 
@@ -61,7 +61,7 @@ Enter a new name and press **Save as asset**. The `.animation` file in Assets
 contains the selected take, its skeleton and its event markers. It includes your
 key edits. Keep any referenced audio and prefabs in the project.
 
-Drag the file from Library onto **Drop asset** in Animation. This replaces any
+Click **Load asset** in Animation and choose the file, or drag it from Library onto the button. This replaces any
 take and markers of the same name on that Animator. The model stays in place.
 To work without a mesh, select a node with a Transform, click **Add Animator**
 and drop a `.skeleton` or `.animation` file on its matching row. Turn on **Skeleton**

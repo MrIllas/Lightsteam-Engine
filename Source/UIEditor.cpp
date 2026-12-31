@@ -1,4 +1,6 @@
 #include "AudioEditor.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "UIEditor.h"
 #include "GameObject.h"
 #include "ScriptRuntime.h"
@@ -42,43 +44,21 @@ namespace UIEditor
 		}
 		return edited;
 	}
-	static bool EditText(CO_TYPE type, const std::string& key, std::string& value, Inspector::ReferencePicker& references)
+	static bool EditText(CO_TYPE type, const std::string& key, std::string& value)
 	{
 		auto label = key.c_str();
 		if (choices.contains(key))
 			return Select(label, value, choices.at(key));
 		if (key == "group" || key == "canvas" || key == "camera" || (key == "target" && type != UI_CANVAS) ||
 			((key == "up" || key == "down" || key == "left" || key == "right") && type != UI_SAFEAREA))
-			return references.Scene(label, value, {}, "object", "");
+			return Inspector::SceneField(label, value, {}, "object", "");
 		using R = RESOURCE_TYPE;
 		const auto kind = UI::AssetType(type, key);
 		if (kind == R::UNKNOWN)
 			return ImGui::InputText(label, &value);
-		auto* pool = ResourceProperties::Instance();
-		auto* selected = pool->Find<Resource>(value.c_str());
-		bool changed = false;
-		if (ImGui::BeginCombo(label, selected ? selected->GetName().c_str() : "None"))
-		{
-			if (ImGui::Selectable("None"))
-			{
-				value.clear();
-				changed = true;
-			}
-			for (auto& [id, r] : pool->resources)
-			{
-				if (!r || (r->GetType() != kind && !(key == "texture" && r->GetType() == R::RENDER_TEXTURE)))
-					continue;
-				if (ImGui::Selectable((r->GetName() + "##" + id).c_str(), value == id))
-				{
-					value = id;
-					changed = true;
-				}
-			}
-			ImGui::EndCombo();
-		}
-		return changed;
+		return Inspector::AssetField(label, value, kind);
 	}
-	static bool Bindings(Json& events, Inspector::ReferencePicker& references)
+	static bool Bindings(Json& events)
 	{
 		bool changed = false;
 		if (ImGui::SmallButton("+ Event"))
@@ -95,7 +75,7 @@ namespace UIEditor
 					   {"OnClick",	   "OnValueChanged", "OnSubmit",  "OnCancel", "OnPointerEnter", "OnPointerExit", "OnPointerDown",
 						"OnPointerUp", "OnDoubleClick",	 "OnFocus",	  "OnBlur",	  "OnNavigate",		"OnSelect",		 "OnDeselect",
 						"OnBeginDrag", "OnDrag",		 "OnEndDrag", "OnDrop",	  "OnScroll",		"OnTextChanged", "OnEndEdit"});
-			changed |= references.Scene("Target", binding["target"].get_ref<std::string&>(), {}, "object", "");
+			changed |= Inspector::SceneField("Target", binding["target"].get_ref<std::string&>(), {}, "object", "");
 			changed |= ImGui::InputTextWithHint("Method", "Public method on target", &binding["method"].get_ref<std::string&>());
 			bool remove = ImGui::SmallButton("Remove event");
 			ImGui::PopID();
@@ -146,7 +126,25 @@ namespace UIEditor
 										  {"width", (b.w / sx - box.w * (r - l)) / scale},
 										  {"height", (b.h / sy - box.h * (t - bottom)) / scale}});
 	}
-	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection, Inspector::ReferencePicker& references)
+	// Gives each node its own value back when the user cancels the object picker.
+	static bool RestoreNodes(CO_TYPE type, const std::string& key, const std::vector<GameObject*>& selection)
+	{
+		Json saved = Json::array();
+		for (GameObject* node : selection)
+		{
+			const ComponentUI* part = Part(node, type, true);
+			saved.push_back({{"value", part->properties.at(key)}, {"overridden", part->overrides.contains(key)}});
+		}
+		if (!Inspector::ObjectPicker::Instance().Restore(saved))
+			return false;
+		for (size_t i = 0; i < selection.size(); ++i)
+		{
+			const Json& state = saved.at(i);
+			UI::Styles::Override(*Part(selection[i], type, true), {{key, state.at("value")}}, !state.at("overridden").get<bool>());
+		}
+		return true;
+	}
+	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection)
 	{
 		auto* first = selection.front();
 		auto fields = Part(first, type, true)->properties;
@@ -200,12 +198,14 @@ namespace UIEditor
 			bool edit = false, reset = false;
 			ImGui::BeginDisabled(type == UI_RECTTRANSFORM && driven && (k == "x" || k == "y"));
 			auto v = value;
+			Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+			picker.Watch();
 			if (v.is_boolean())
 				edit = ImGui::Checkbox(label, &v.get_ref<bool&>());
 			else if (defaults.at(k).is_number_float())
 			{
 				float number = v.get<float>();
-				edit = ImGui::DragFloat(label, &number, .05f, -100000, 100000, "%.3f", ImGuiSliderFlags_AlwaysClamp);
+				edit = ImGui::DragNumber(label, &number, .05f, -100000, 100000, "", ImGuiSliderFlags_AlwaysClamp);
 				v = number;
 			}
 			else if (v.is_number())
@@ -217,9 +217,10 @@ namespace UIEditor
 			else if (k.starts_with("sound"))
 				edit = AudioEditor::Pick(label, v);
 			else if (v.is_string())
-				edit = EditText(type, k, v.get_ref<std::string&>(), references);
+				edit = EditText(type, k, v.get_ref<std::string&>());
 			else if (k == "events")
-				edit = Bindings(v, references);
+				edit = Bindings(v);
+			const bool cancelled = RestoreNodes(type, k, selection);
 			if (auto* rect = Part(first, UI_RECTTRANSFORM, true))
 			{
 				auto key = k == "color" && type != UI_TEXT ? "background" : k;
@@ -240,7 +241,7 @@ namespace UIEditor
 				}
 				ImGui::EndPopup();
 			}
-			if (edit)
+			if (edit && !cancelled)
 				for (auto n : selection)
 				{
 					if (k == "mode" && v == "World" && !n->GetComponent(TRANSFORM))

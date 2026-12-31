@@ -1,4 +1,6 @@
 #include "AudioEditor.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "ModuleAudio.h"
 #include "Application.h"
 #include "ModuleScene.h"
@@ -21,7 +23,7 @@ ModuleAudio& AudioEditor::Engine()
 void AudioEditor::Number(Json& data, const char* key, const char* label, float min, float max, float speed)
 {
 	float value = data.value(key, 0.f);
-	if (ImGui::DragFloat(label, &value, speed, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
+	if (ImGui::DragNumber(label, &value, speed, min, max, "", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
 }
 
 void AudioEditor::Toggle(Json& data, const char* key, const char* label)
@@ -43,45 +45,17 @@ void AudioEditor::Choice(Json& data, const char* key, const char* label, std::in
 
 bool AudioEditor::Pick(const char* label, Json& value, RESOURCE_TYPE type)
 {
-	auto* pool = ResourceProperties::Instance();
 	std::string id = value.is_string() ? value.get<std::string>() : "";
-	auto* current = pool->Find<Resource>(id.c_str());
-	auto title = current ? current->GetName() : id.empty() ? "None" : "Missing asset";
-	bool changed = false;
-	if (ImGui::BeginCombo(label, title.c_str()))
-	{
-		if (ImGui::Selectable("None", id.empty()))
-		{
-			value = "";
-			changed = true;
-		}
-		for (const auto& [key, resource] : pool->resources)
-		{
-			if (!resource || resource->GetType() != type) continue;
-			if (ImGui::Selectable((resource->GetAssetsFile() + "##" + key).c_str(), key == id))
-			{
-				value = key;
-				changed = true;
-			}
-		}
-		ImGui::EndCombo();
-	}
-	if (ImGui::BeginDragDropTarget())
-	{
-		if (auto p = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-		{
-			auto key = static_cast<const char*>(p->Data);
-			auto* asset = pool->Find<Resource>(key);
-			if (asset && asset->GetType() == type)
-			{
-				value = key;
-				changed = true;
-			}
-		}
-		ImGui::EndDragDropTarget();
-	}
-	if (current) ImGui::SetItemTooltip("%s", current->GetAssetsFile().c_str());
-	return changed;
+	if (!Inspector::AssetField(label, id, type)) return false;
+	value = id;
+	return true;
+}
+
+std::string AudioEditor::PickNew(const char* label)
+{
+	std::string id;
+	Inspector::AssetField(label, id, RESOURCE_TYPE::AUDIO_CLIP, false, {.empty = "Choose a clip", .optional = false, .deferred = true});
+	return id;
 }
 
 void AudioEditor::Effects(Json& effects)
@@ -200,8 +174,14 @@ void AudioEditor::Fields(CO_TYPE type, Json& item, GameObject* owner)
 		return;
 	}
 	bool music = type == MUSIC_PLAYER;
+	// A clip and a playlist replace each other, so cancelling brings both back.
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	Json source = {{"clip", item["clip"]}};
+	if (music) source["playlist"] = item["playlist"];
+	picker.Watch();
 	if (Pick("Clip", item["clip"]) && music) item["playlist"] = "";
 	if (music && Pick("Playlist", item["playlist"], RESOURCE_TYPE::AUDIO_PLAYLIST)) item["clip"] = "";
+	if (picker.Restore(source)) item.update(source);
 	Toggle(item, "playOnAwake", "Play On Awake");
 	Toggle(item, "loop", "Loop");
 	Number(item, "volume", "Volume", 0, 1);

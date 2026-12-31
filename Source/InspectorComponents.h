@@ -54,7 +54,6 @@ namespace Inspector
 		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
 		int cursor = 0;
 		MaterialEditor materials;
-		ReferencePicker references;
 	};
 
 	// One matching component or repeated entry per selected object, in selection order.

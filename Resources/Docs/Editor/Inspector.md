@@ -4,13 +4,37 @@ Open **View > Scene & Game > Inspector** and select an object in Scene or Hierar
 
 The object name, active state, layer and search stay above the scrolling list. All components start expanded. Click a heading to collapse it. Filter by component or property name. Clearing the filter restores the sections you had open. Drag the divider to resize the label column. Click a numeric field to type a value or drag to adjust it.
 
-Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Drag a numeric field to adjust each value by the same amount, or type to give them all one value. Changing X preserves each object's Y and Z. The Inspector shows common components and matches repeated shapes and behaviours by type and order. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.
+Select several objects in the [Hierarchy](Hierarchy.md) to edit them together. A dash means that the values differ. Drag a numeric field to adjust each value by the same amount, or type to give them all one value. Decimal fields show up to two decimals, or more for values below 0.01. Click a field to see and edit the full value. Changing X preserves each object's Y and Z. The Inspector shows common components and matches repeated shapes and behaviours by type and order. A selection with a [locked](Hierarchy.md#visibility-and-locking) object is read-only.
 
-## Picking a node
+## Reference fields
 
-Drag a node from [Find](Scene.md#find-nodes) onto a compatible reference field. You can also activate
-the field's picker and press **/** to search the entire scene, including nodes with no position.
-Choose a compatible result to assign it while keeping the current node in the Inspector.
+A reference field holds an asset, a node, a component or a script. The same field appears in the
+Inspector and in windows such as Lighting, Project Settings and Timeline.
+
+- Double-click the name to show the asset in the Library or frame the node in the Scene.
+- Click the round button, or an empty field, to open the picker.
+- Drag an asset from the Library, or a node from the Hierarchy or [Find](Scene.md#find-nodes), onto the field.
+- Click the eyedropper of a node field, then click a node in the Scene. Press **/** to search the entire
+  scene instead, including nodes with no position.
+
+### Object picker
+
+The picker lists only what fits the field. Type part of a name or path to search. Each choice applies
+at once, so you can compare results in the Scene while the window stays open.
+
+| Input | Action |
+| --- | --- |
+| Click or arrow keys | Try a result |
+| Double-click or **Enter** | Accept and close |
+| **Escape** | Restore the value from before you opened the picker |
+
+Closing the window, selecting another object, saving, undoing or starting Play accepts the current
+choice. All the choices you try count as one undo step. A saved asset, such as a material, changes on
+disk only when you accept.
+
+Use the slider to resize the pictures, or move it to the left for a list with paths. Point at a node in
+the list to highlight it in the Scene. If you drop a model with several meshes onto a mesh field, the
+picker lists the meshes of that model.
 
 ## Keep on Stop
 
@@ -70,7 +94,7 @@ The scene uses metres, kilograms and seconds. A new cube is one metre wide.
 
 ## Inspector and saved data
 
-An object can have several behaviours, including several of the same class. Drag a behaviour heading or use **Move Up** and **Move Down** to change the order in which they run. **Reassign** connects an entry to another class. Double-click the heading to open its source.
+An object can have several behaviours, including several of the same class. Drag a behaviour heading or use **Move Up** and **Move Down** to change the order in which they run. With one node selected, the number on each heading shows its place in that order. **Reassign** connects an entry to another class. Double-click the heading to open its source.
 
 ### Which fields appear
 
@@ -94,9 +118,8 @@ Supported types:
 - assets: Resource, Mesh, Texture, RenderTexture, Skybox, Material, Shader and Prefab
 - one-dimensional arrays and `List<T>` of these
 
-Drag an object or asset onto a reference field, or open the picker and search by name or path.
-Compare the paths to distinguish two materials named `Wood`. Use **Show in Library** beside an
-asset or a result to reveal it while keeping the same object in the Inspector.
+Assets, objects and components use [reference fields](#reference-fields). Compare the paths in the
+picker to distinguish two materials named `Wood`.
 
 If you drop a node with two matching colliders onto a collider field, **Choose an instance**
 lists those two colliders in Inspector order. Choose one to assign it or press **Escape** to

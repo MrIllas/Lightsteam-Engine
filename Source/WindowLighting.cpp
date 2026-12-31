@@ -1,4 +1,6 @@
 #include "WindowLighting.h"
+#include "NumberField.h"
+#include "InspectorReference.h"
 #include "BakedLightingEditor.h"
 #include "CameraAsset.h"
 #include "ComponentCamera.h"
@@ -24,35 +26,6 @@ namespace
 {
 	using Json = nlohmann::ordered_json;
 
-	bool Asset(const char* label, std::string& id, RESOURCE_TYPE kind, const char* empty)
-	{
-		auto* pool = ResourceProperties::Instance();
-		auto* item = pool->Find<Resource>(id.c_str());
-		std::string current = item ? item->GetAssetsFile() : (id.empty() ? empty : "Missing asset");
-		auto before = id;
-		if (ImGui::BeginCombo(label, current.c_str()))
-		{
-			if (ImGui::Selectable(empty, id.empty())) id.clear();
-			auto assets = pool->GetResourcePool<Resource>(kind);
-			std::ranges::sort(assets, {}, &Resource::GetAssetsFile);
-			for (auto* asset : assets)
-			{
-				if (ImGui::Selectable(asset->GetAssetsFile().c_str(), asset->GetUUID() == id)) id = asset->GetUUID();
-			}
-			ImGui::EndCombo();
-		}
-		if (ImGui::BeginDragDropTarget())
-		{
-			if (auto* payload = ImGui::AcceptDragDropPayload("ContentBrowserItem"))
-			{
-				auto* target = pool->Find<Resource>(static_cast<const char*>(payload->Data));
-				if (target && target->GetType() == kind) id = target->GetUUID();
-			}
-			ImGui::EndDragDropTarget();
-		}
-		return before != id;
-	}
-
 	void Color(Json& data, const char* key, const char* label)
 	{
 		auto rgb = data.at(key).get<std::array<float, 3>>();
@@ -62,7 +35,7 @@ namespace
 	void Number(Json& data, const char* key, const char* label, float min, float max, float step = .01f)
 	{
 		float value = data.at(key);
-		if (ImGui::DragFloat(label, &value, step, min, max, "%.3f", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
+		if (ImGui::DragNumber(label, &value, step, min, max, "", ImGuiSliderFlags_AlwaysClamp)) data[key] = value;
 	}
 
 	bool Toggle(Json& data, const char* key, const char* label)
@@ -75,7 +48,7 @@ namespace
 	void Position(Json& data, const char* key, const char* label, float minimum)
 	{
 		auto v = data.at(key).get<std::array<float, 3>>();
-		if (ImGui::DragFloat3(label, v.data(), .1f, minimum, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+		if (ImGui::DragNumbers(label, v.data(), 3, .1f, minimum, 1e6f, "", ImGuiSliderFlags_AlwaysClamp))
 			data[key] = v;
 	}
 
@@ -128,28 +101,32 @@ namespace
 		for (auto* child : node.children) Gather(*child, type, parts);
 	}
 
-	void Sun(GameObject& root, Json& data)
+	std::vector<ComponentLight*> DirectionalLights(GameObject& root)
 	{
 		std::vector<ComponentLight*> lights;
 		Gather(root, LIGHT, lights);
-		std::erase_if(lights, [](auto* light) { return light->settings.type != LightType::Directional; });
-		auto current = data.at("sun").get<std::string>();
+		std::erase_if(lights, [](const ComponentLight* light) { return light->settings.type != LightType::Directional; });
+		return lights;
+	}
+
+	void Sun(GameObject& root, Json& data)
+	{
+		const std::vector<ComponentLight*> lights = DirectionalLights(root);
+		std::string current = data.at("sun");
+		Inspector::FieldOptions options;
+		options.empty = "Automatic (brightest directional)";
+		options.title = "Select Sun in Scene";
+		options.items = []
+		{
+			std::vector<Inspector::PickerItem> items;
+			for (const ComponentLight* light : DirectionalLights(*SceneProperties::Instance()->root)) items.push_back(Inspector::NodeItem(*light->owner));
+			return items;
+		};
+		if (Inspector::SceneField("Sun", current, {}, "object", "", false, options)) data["sun"] = current;
 		ComponentLight* selected = nullptr;
-		for (auto* light : lights)
+		for (ComponentLight* light : lights)
 		{
 			if (light->owner->uuid == current) selected = light;
-		}
-		const char* automatic = "Automatic (brightest directional)";
-		if (ImGui::BeginCombo("Sun", selected ? selected->owner->name.c_str() : (current.empty() ? automatic : "Missing sun")))
-		{
-			if (ImGui::Selectable(automatic, current.empty())) data["sun"] = "";
-			for (auto* light : lights)
-			{
-				ImGui::PushID(light);
-				if (ImGui::Selectable(light->owner->name.c_str(), light == selected)) data["sun"] = light->owner->uuid;
-				ImGui::PopID();
-			}
-			ImGui::EndCombo();
 		}
 		if (!selected)
 		{
@@ -160,19 +137,19 @@ namespace
 		if (!selected->active || !selected->owner->active) ImGui::TextDisabled("Sun is disabled. Using automatic selection.");
 		auto& light = selected->settings;
 		if (auto* transform = selected->owner->GetComponent<ComponentTransform>(TRANSFORM))
-			ImGui::DragFloat3("Local rotation", transform->rotation.ptr(), .2f);
+			ImGui::DragNumbers("Local rotation", transform->rotation.ptr(), 3, .2f);
 		ImGui::ColorEdit3("Light color", light.color.ptr());
 		ImGui::Checkbox("Physical units", &light.physicalUnits);
-		ImGui::DragFloat(light.physicalUnits ? "Illuminance (lux)" : "Intensity", &light.intensity,
-			light.physicalUnits ? 10.f : .02f, 0, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragNumber(light.physicalUnits ? "Illuminance (lux)" : "Intensity", &light.intensity,
+			light.physicalUnits ? 10.f : .02f, 0, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
 		bool temperature = light.kelvin > 0;
 		if (ImGui::Checkbox("Color temperature", &temperature)) light.kelvin = temperature ? 6500.f : 0.f;
 		if (temperature) ImGui::SliderFloat("Kelvin", &light.kelvin, 1000, 40000, "%.0f K", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::Checkbox("Cast shadows", &light.shadows);
 		if (light.shadows)
 		{
-			ImGui::SliderFloat("Strength", &light.shadow.strength, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-			ImGui::DragFloat("Shadow distance", &light.shadow.distance, .25f, .1f, 1e6f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::SliderNumber("Strength", &light.shadow.strength, 0, 1, "", ImGuiSliderFlags_AlwaysClamp);
+			ImGui::DragNumber("Shadow distance", &light.shadow.distance, .25f, .1f, 1e6f, "", ImGuiSliderFlags_AlwaysClamp);
 			ImGui::Checkbox("Soft shadows", &light.shadow.filtered);
 		}
 	}
@@ -205,7 +182,7 @@ void WindowLighting::Draw(GameObject& root)
 {
 	const auto& path = scene.Path(false);
 	ImGui::TextWrapped("%s", path.empty() ? "Unsaved scene" : path.c_str());
-	if (Asset("Lighting asset", root.lighting, RESOURCE_TYPE::LIGHTING, "Use camera settings")) error.clear();
+	if (Inspector::AssetField("Lighting asset", root.lighting, RESOURCE_TYPE::LIGHTING, false, {.empty = "Use camera settings"})) error.clear();
 	if (ImGui::Button("New lighting asset"))
 	{
 		try
@@ -252,13 +229,14 @@ void WindowLighting::Draw(GameObject& root)
 
 void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 {
+	const Inspector::ObjectPicker::Subject subject(asset.GetUUID());
 	auto data = asset.Settings();
 	const bool readOnly = !FileSystemProperties::Instance()->CanUserWrite(asset.GetAssetsFile());
 	if (readOnly) ImGui::TextDisabled("This lighting asset is read-only.");
 	ImGui::BeginDisabled(readOnly);
 	ImGui::SeparatorText("Sky and ambient light");
 	auto sky = data.at("skybox").get<std::string>();
-	if (Asset("Skybox", sky, RESOURCE_TYPE::SKYBOX, "Built-in daylight")) data["skybox"] = sky;
+	if (Inspector::AssetField("Skybox", sky, RESOURCE_TYPE::SKYBOX, false, {.empty = "Built-in daylight"})) data["skybox"] = sky;
 	if (sky.empty())
 	{
 		Number(data, "daylight", "Daylight (0 disables)", 0, 8);
@@ -317,7 +295,7 @@ void WindowLighting::Environment(GameObject& root, CameraAsset& asset)
 	ImGui::EndDisabled();
 	if (data != asset.Settings())
 	{
-		asset.Store(data);
+		Inspector::StoreSettings(asset, data);
 		error.clear();
 	}
 }

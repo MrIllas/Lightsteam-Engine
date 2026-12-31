@@ -30,7 +30,7 @@ the linked environment for Play. Stop restores the saved asset.
 | Property | Meaning |
 | --- | --- |
 | `Skybox` | Skybox resource. Assign null to use daylight. |
-| `Daylight`, `FollowSun` | Daylight multiplier from 0 to 8 and whether its disk tracks the selected directional light. |
+| `Daylight`, `FollowSun` | Daylight multiplier from 0 to 8 and whether its sun and glow follow the selected directional light. |
 | `SkyRotation`, `SkyExposure`, `SkyTint` | Degrees, linear multiplier and sRGB color applied to the sky and its lighting. |
 | `IrradianceIntensity`, `SpecularIntensity` | Separate diffuse and reflection multipliers from 0 to 64. |
 | `FogColor`, `FogDensity`, `FogHeight`, `FogFalloff` | sRGB color, density from 0 to 2, base elevation in metres and falloff from 0 to 10. |

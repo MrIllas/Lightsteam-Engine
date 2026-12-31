@@ -127,6 +127,16 @@ namespace PrefabEditor
 			edit.undo.push_back(std::move(current));
 		}
 
+		void Travel(ModuleScene& scene, int direction)
+		{
+			// The choice that was just accepted is not a step yet.
+			RecordUndo(scene);
+			const size_t next = edit.cursor + direction;
+			if (next >= edit.undo.size()) return;
+			Restore(scene, edit.undo.at(next), GetSelection());
+			edit.cursor = next;
+		}
+
 		void Refresh(ModuleScene& scene)
 		{
 			auto rows = Scripts::Snapshot(scene.Authored());
@@ -717,7 +727,10 @@ namespace PrefabEditor
 		if (ImGui::Button("Save")) RequestSave();
 		ImGui::SetItemTooltip("Save prefab (Ctrl+S)");
 		auto& io = ImGui::GetIO();
-		const bool keyboard = io.KeyCtrl && !io.WantTextInput && !ImGui::IsAnyItemActive() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+		// The empty search box of the object picker has no use for these keys.
+		const Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+		const bool typing = picker.HasFocus() ? picker.IsSearching() : io.WantTextInput || ImGui::IsAnyItemActive();
+		const bool keyboard = io.KeyCtrl && !typing && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 		auto travel = [&](int direction, const char* label, ImGuiKey key, bool available)
 		{
 			ImGui::SameLine();
@@ -725,16 +738,14 @@ namespace PrefabEditor
 			const bool clicked = ImGui::Button(label);
 			if (available && (clicked || (keyboard && ImGui::IsKeyPressed(key, false))))
 			{
-				pending = [direction](ModuleScene& scene)
+				Inspector::ObjectPicker::Instance().Finish([direction]
 				{
-					auto next = edit.cursor + direction;
-					Restore(scene, edit.undo.at(next), GetSelection());
-					edit.cursor = next;
-				};
+					pending = [direction](ModuleScene& scene) { Travel(scene, direction); };
+				});
 			}
 			ImGui::EndDisabled();
 		};
-		travel(-1, "Undo", ImGuiKey_Z, edit.cursor > 0);
+		travel(-1, "Undo", ImGuiKey_Z, edit.cursor > 0 || picker.Trying());
 		travel(1, "Redo", ImGuiKey_Y, edit.cursor + 1 < edit.undo.size());
 		ImGui::SameLine();
 		const auto title = "Scene > " + edit.path;
@@ -814,7 +825,8 @@ namespace PrefabEditor
 				refreshNeeded = false;
 				Refresh(scene);
 			}
-			if (scene.editingPrefab && ShouldRecord(changed)) RecordUndo(scene);
+			const bool trying = Inspector::ObjectPicker::Instance().Trying();
+			if (scene.editingPrefab && ShouldRecord(changed) && !trying) RecordUndo(scene);
 		}
 		catch (const std::exception& e)
 		{

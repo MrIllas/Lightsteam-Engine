@@ -1,4 +1,5 @@
 #include "LightingBaker.h"
+#include "NumberField.h"
 #include "BackgroundJobManager.h"
 #include "BakedLighting.h"
 #include "CameraAsset.h"
@@ -158,6 +159,22 @@ namespace
 			}
 		}
 		return image;
+	}
+
+	void BakeSunGlow(IndirectBake::Texture& image, const Camera& camera, float rotation)
+	{
+		for (int y = 0; y < image.height; ++y)
+		{
+			const float latitude = 3.14159265f * ((y + .5f) / image.height - .5f);
+			const float radius = cosf(latitude);
+			for (int x = 0; x < image.width; ++x)
+			{
+				const float angle = 6.2831853f * ((x + .5f) / image.width - .5f) - rotation;
+				const float3 ray(radius * sinf(angle), sinf(latitude), -radius * cosf(angle));
+				float4& pixel = image.pixels[size_t(y) * image.width + x];
+				pixel += float4(SceneLighting::SunGlow(camera, ray), 0);
+			}
+		}
 	}
 
 	// The bake must never hold a moving cloud, so its cover contributes as a mean layer.
@@ -393,8 +410,10 @@ namespace
 				view.environment[0] = 1;
 				view.environment[2] = .65f * camera.options.daylight;
 			}
-			bool sun = !camera.environment || !camera.environment->followSun;
-			Add(sun ? "disk" : "clouds");
+			const SceneLighting::SkySun sun = SceneLighting::DescribeSun(camera);
+			const bool glow = sun == SceneLighting::SkySun::DiskAndGlow && camera.sunDirection.LengthSq() > .5f;
+			if (glow) Add("glow");
+			else Add(sun == SceneLighting::SkySun::Fixed ? "disk" : "clouds");
 			if (camera.environment) camera.environment->Apply(view, sky);
 			// Polyx draws neither effect, so its bake must not contain their light.
 			const bool standard = camera.Pipeline() != GraphicsPipeline::Polyx;
@@ -439,12 +458,14 @@ namespace
 				if (scene)
 				{
 					scene->panorama = int(scene->textures.size());
-					scene->textures.push_back(Panorama(sky, sun));
+					scene->textures.push_back(Panorama(sky, sun == SceneLighting::SkySun::Fixed));
 				}
 			}
 			if (scene)
 			{
 				scene->rotation = atan2f(view.environment[1], view.environment[0]);
+				if (glow && scene->panorama >= 0)
+					BakeSunGlow(scene->textures.at(scene->panorama), camera, scene->rotation);
 				if ((atmosphere || cloudLayer) && scene->panorama >= 0)
 					BakeAtmosphere(scene->textures.at(scene->panorama), camera, scene->rotation);
 				const auto* tint = view.environmentTint;
@@ -709,7 +730,7 @@ void LightingBaker::Draw(GameObject& root, const Camera& environment)
 		{
 			ImGui::Checkbox("Generate light probes", &probes);
 			if (probes)
-				ImGui::DragFloat("Probe spacing", &spacing, .05f, .05f, 1000.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				ImGui::DragNumber("Probe spacing", &spacing, .05f, .05f, 1000.f, "", ImGuiSliderFlags_AlwaysClamp);
 		}
 		ImGui::SliderInt("Samples per texel", &rays, 4, 256, "%d", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::EndDisabled();

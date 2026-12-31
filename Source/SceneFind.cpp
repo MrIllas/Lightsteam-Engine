@@ -134,6 +134,7 @@ void SceneFind::Close()
 	rename.clear();
 	draggingOver.clear();
 	anchor.clear();
+	picked.clear();
 }
 
 void SceneFind::Reveal(GameObject* node)
@@ -184,11 +185,18 @@ void SceneFind::EditName(GameObject* node)
 	focusRename = false;
 }
 
+bool SceneFind::StaysOnLevel() const
+{
+	if (picked.empty()) return false;
+	const std::vector<GameObject*> selection = Tree::Selection();
+	return selection.size() == 1 && selection.front()->uuid == picked;
+}
+
 GameObject* SceneFind::Scope()
 {
 	auto* scene = SceneProperties::Instance();
 	if (EditorProperties::Instance()->referencePick.Active()) return scene->root;
-	if (open && !view.root.empty() && (holding || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)))
+	if (open && !view.root.empty() && (holding || StaysOnLevel() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)))
 	{
 		if (auto* root = Scripts::Find(scene->root, view.root)) return root;
 	}
@@ -209,6 +217,7 @@ void SceneFind::Navigate(GameObject* node)
 	if (node->parent) scene->Select(node, false);
 	else scene->UnselectGO();
 	anchor = node->uuid;
+	picked.clear();
 	holding = false;
 }
 
@@ -515,7 +524,7 @@ void SceneFind::Search(GameObject* root)
 	}
 }
 
-void SceneFind::Select(int index, bool context)
+void SceneFind::Select(int index, bool context, bool enter)
 {
 	const auto& row = rows[index];
 	auto* node = row.node;
@@ -533,17 +542,19 @@ void SceneFind::Select(int index, bool context)
 		if (!node->parent) scene->UnselectGO();
 		else if (node->selected) scene->SetSelected(node, true);
 		else scene->Select(node, false);
+		picked = node->uuid;
 		holding = true;
 		return;
 	}
-	if (!node->parent)
+	if (!node->parent || enter)
 	{
 		Navigate(node);
 		return;
 	}
 	if (!io.KeyShift && !io.KeyCtrl)
 	{
-		Navigate(node);
+		scene->Select(node, false);
+		anchor = picked = node->uuid;
 		return;
 	}
 	const bool starting = !holding;
@@ -566,6 +577,8 @@ void SceneFind::Select(int index, bool context)
 		scene->Select(node, io.KeyCtrl);
 		anchor = node->uuid;
 	}
+	const std::vector<GameObject*> selection = Tree::Selection();
+	if (selection.size() == 1) picked = selection.front()->uuid;
 }
 
 void SceneFind::Drop(GameObject* target, bool insert, bool collapsed)
@@ -765,13 +778,19 @@ void SceneFind::DrawRow(int index, SceneSettings& settings)
 	if (editable) Drag(row);
 	if (rightClick && !picking)
 	{
-		Select(index, true);
+		Select(index, true, false);
 		wantContext = true;
 	}
 	if (clicked && !acted && !ImGui::IsMouseDragPastThreshold(0))
 	{
 		if (expandable && mouse.x < x) Expand(row, !Expanded(row));
-		else if (eligible) Select(index, false);
+		else if (eligible)
+		{
+			// The first click must have picked this row, so two quick clicks on different rows never enter one.
+			const bool modified = ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift;
+			const bool enter = !modified && ImGui::GetIO().MouseClickedLastCount[0] == 2 && picked == node->uuid;
+			Select(index, false, enter);
+		}
 	}
 }
 
@@ -807,7 +826,7 @@ void SceneFind::Keys(ModuleEditor& editor)
 	{
 		auto& picker = EditorProperties::Instance()->referencePick;
 		if (picker.Multiple()) picker.Finish();
-		else if (!view.Filtered() || current->matches || current->extra) Select(int(current - rows.begin()), false);
+		else if (!view.Filtered() || current->matches || current->extra) Select(int(current - rows.begin()), false, !io.KeyCtrl && !io.KeyShift);
 		return;
 	}
 	if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2) && !picking)
@@ -914,6 +933,13 @@ bool SceneFind::Draw(ModuleEditor& editor, SceneSettings& settings, bool input)
 	if (!open) return false;
 	const auto& io = ImGui::GetIO();
 	if (!io.KeyCtrl && !io.KeyShift && !ImGui::IsAnyMouseDown()) holding = false;
+	if (!picked.empty() && !StaysOnLevel())
+	{
+		// Deleting the picked node keeps its level open. Any other change follows the new selection.
+		const bool deleted = !scene->GetSelectedGO() && !Scripts::Find(scene->root, picked);
+		picked.clear();
+		if (deleted) Navigate(Scripts::Find(scene->root, view.root));
+	}
 	if (!ImGui::GetDragDropPayload()) draggingOver.clear();
 	const bool menu = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 	if (input && !menu && ImGui::IsWindowHovered() && !bounds.Contains(io.MousePos) &&
@@ -973,7 +999,7 @@ bool SceneFind::Draw(ModuleEditor& editor, SceneSettings& settings, bool input)
 	area.ClipWith(ImGui::GetCurrentWindow()->Rect());
 	const float width = ImMin(26 * font, ImMax(1.f, area.GetWidth() - 12));
 	const float height = ImGui::GetFrameHeight() + 2;
-	const float maxHeight = ImMin(area.GetHeight() * .6f, area.Max.y - top - 4);
+	const float maxHeight = ImMin(area.GetHeight() * .4f, area.Max.y - top - 4);
 	const float controls = 2 * style.WindowPadding.y + 3 * style.ItemSpacing.y + 2 * height + 3 +
 		(view.component ? ImGui::GetTextLineHeightWithSpacing() : 0);
 	const int count = int(rows.size()) + (view.Filtered() && rows.size() == 1 ? 1 : 0);

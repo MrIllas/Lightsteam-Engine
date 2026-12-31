@@ -41,6 +41,13 @@ namespace
 		}
 	}
 
+	// The same curve as smoothstep in the shaders. The one in MathGeoLib is linear.
+	float HermiteStep(float minimum, float maximum, float value)
+	{
+		const float amount = std::clamp((value - minimum) / (maximum - minimum), 0.f, 1.f);
+		return amount * amount * (3 - 2 * amount);
+	}
+
 	// Direct sunlight retains its moving cloud shadow outside this integral.
 	void IntegrateSky(Graphics::ViewData& view, const Camera& camera, const float4& parameters)
 	{
@@ -287,28 +294,29 @@ SceneLighting::SceneLighting(const Json& data)
 
 void SceneLighting::Collect(const GameObject& root, RenderScene& scene)
 {
-	if (root.lighting.empty()) return;
-	auto* asset = CameraAsset::Find(root.lighting, RESOURCE_TYPE::LIGHTING);
-	if (!asset || !asset->problem.empty() || asset->GetProjectFile().empty()) return;
-	try
+	CameraAsset* asset = root.lighting.empty() ? nullptr : CameraAsset::Find(root.lighting, RESOURCE_TYPE::LIGHTING);
+	if (asset && asset->problem.empty() && !asset->GetProjectFile().empty())
 	{
-		scene.lighting = asset->Lighting();
+		try
+		{
+			scene.lighting = asset->Lighting();
+			scene.ambient = scene.lighting->ambient;
+		}
+		catch (const std::exception& e)
+		{
+			asset->problem = e.what();
+			LOG(LOG_TYPE::ERRO, "Invalid scene lighting. %s", e.what());
+		}
 	}
-	catch (const std::exception& e)
-	{
-		asset->problem = e.what();
-		LOG(LOG_TYPE::ERRO, "Invalid scene lighting. %s", e.what());
-		return;
-	}
-	const auto& lighting = *scene.lighting;
-	scene.ambient = lighting.ambient;
+	// A new scene has no Lighting asset until it is saved. Its sky still follows the brightest light.
+	const std::string authored = scene.lighting ? scene.lighting->sun : std::string();
 	float brightest = -1;
 	for (size_t i = 0; i < scene.lights.size(); ++i)
 	{
 		const auto& light = scene.lights[i];
 		if (light.position[3] != 0) continue;
 		const auto* owner = scene.lightOwners[i];
-		const bool selected = owner && owner->uuid == lighting.sun;
+		const bool selected = owner && !authored.empty() && owner->uuid == authored;
 		const float power = light.color[0] + light.color[1] + light.color[2];
 		const unsigned id = unsigned(light.spot[3]);
 		if (!selected && (power < brightest || (power == brightest && id >= scene.sunId))) continue;
@@ -323,6 +331,8 @@ void SceneLighting::Collect(const GameObject& root, RenderScene& scene)
 void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 {
 	camera.environment = camera.options.overrideEnvironment ? nullptr : scene.lighting;
+	camera.sunDirection = scene.sunDirection;
+	camera.sunColor = scene.sunColor;
 	if (!camera.environment) return;
 	const auto& lighting = *camera.environment;
 	camera.options.skybox = lighting.skybox;
@@ -331,8 +341,6 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 	camera.options.post.fogDensity = lighting.fog.fogDensity;
 	camera.options.post.fogHeight = lighting.fog.fogHeight;
 	camera.options.post.fogFalloff = lighting.fog.fogFalloff;
-	camera.sunDirection = scene.sunDirection;
-	camera.sunColor = scene.sunColor;
 	if (lighting.atmosphere && lighting.skybox.empty() && camera.Pipeline() != GraphicsPipeline::Polyx)
 	{
 		// Treat the authored sun as above-atmosphere irradiance. Surface lighting,
@@ -347,6 +355,44 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 			camera.sunColor[i] *= day * day * (3 - 2 * day) * expf(-extinction * mass);
 		}
 	}
+}
+
+SceneLighting::SkySun SceneLighting::DescribeSun(const Camera& camera)
+{
+	if (!camera.options.skybox.empty() || camera.options.daylight <= 0)
+	{
+		return SkySun::Fixed;
+	}
+	if (!camera.environment)
+	{
+		return camera.sunDirection.LengthSq() > .5f ? SkySun::DiskAndGlow : SkySun::Fixed;
+	}
+	if (camera.environment->atmosphere && camera.Pipeline() != GraphicsPipeline::Polyx)
+	{
+		return SkySun::Disk;
+	}
+	return camera.environment->followSun ? SkySun::DiskAndGlow : SkySun::Fixed;
+}
+
+void SceneLighting::ApplySun(Graphics::ViewData& view, const Camera& camera)
+{
+	float linked = 0;
+	if (camera.sunDirection.LengthSq() > .5f)
+	{
+		// Above one, the sky also casts the light of the glow.
+		linked = DescribeSun(camera) == SkySun::DiskAndGlow ? 2.f : 1.f;
+	}
+	const float4 ray(camera.sunDirection, linked);
+	memcpy(view.worldSun, ray.ptr(), sizeof view.worldSun);
+	memcpy(view.worldRadiance, camera.sunColor.ptr(), sizeof(float) * 3);
+}
+
+float3 SceneLighting::SunGlow(const Camera& camera, const float3& ray)
+{
+	const float cosine = std::clamp(ray.Dot(camera.sunDirection), 0.f, 1.f);
+	const float horizon = HermiteStep(-.02f, .02f, ray.y);
+	const float height = HermiteStep(-.1f, .1f, camera.sunDirection.y);
+	return camera.sunColor * (.038f * 21 * powf(cosine, 20) * horizon * height);
 }
 
 void SceneLighting::Apply(Graphics::ViewData& view, const Json* sky) const
@@ -381,15 +427,11 @@ float4 SceneLighting::CloudLayer() const
 
 void SceneLighting::ApplyWorld(Graphics::ViewData& view, const Camera& camera) const
 {
+	ApplySun(view, camera);
 	const auto sky = SkyParameters(view.time[1]);
 	memcpy(view.worldSky, sky.ptr(), sizeof view.worldSky);
 	const auto layer = CloudLayer();
 	memcpy(view.cloudLayer, layer.ptr(), sizeof view.cloudLayer);
-	const bool linked = camera.sunDirection.LengthSq() > .5f;
-	const float4 ray(camera.sunDirection, linked ? 1.f : 0.f);
-	const float4 radiance(camera.sunColor, 0);
-	memcpy(view.worldSun, ray.ptr(), sizeof view.worldSun);
-	memcpy(view.worldRadiance, radiance.ptr(), sizeof view.worldRadiance);
 	if (sky.x > 0 && view.environment[2] > 0) IntegrateSky(view, camera, sky);
 	if (!camera.showFog || camera.options.debugView)
 	{

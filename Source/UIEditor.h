@@ -6,12 +6,11 @@ struct SceneProperties;
 class SceneSettings;
 namespace Inspector
 {
-	class ReferencePicker;
 }
 namespace UIEditor
 {
 	void PreserveRect(ModuleUI& ui, GameObject* child, GameObject* parent);
-	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection, Inspector::ReferencePicker& references);
+	void Fields(CO_TYPE type, const std::vector<GameObject*>& selection);
 	class SceneTool
 	{
 	public:

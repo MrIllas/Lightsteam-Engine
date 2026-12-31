@@ -56,7 +56,7 @@ namespace
 
 	void DrawMesh(GameObject* object, const float4x4& world)
 	{
-		const auto* mesh = ComponentColliders::MeshOf(object);
+		const Meshe* mesh = ComponentColliders::MeshOf(object);
 		if (!mesh) return;
 		Gizmos::matrix = world;
 		if (mesh->indices.size() / 3 > maxTriangles)
@@ -68,10 +68,23 @@ namespace
 		{
 			for (int corner = 0; corner < 3; ++corner)
 			{
-				const auto from = mesh->indices[i + corner], to = mesh->indices[i + (corner + 1) % 3];
+				const unsigned from = mesh->indices[i + corner], to = mesh->indices[i + (corner + 1) % 3];
 				if (from < mesh->vertices.size() && to < mesh->vertices.size()) Gizmos::DrawLine(mesh->vertices[from].position, mesh->vertices[to].position);
 			}
 		}
+	}
+
+	float ColliderExtent(GameObject* object, const Place& place, const ColliderSettings& collider)
+	{
+		const float3& scale = place.scale;
+		if (collider.shape == "MeshCollider")
+		{
+			const Meshe* mesh = ComponentColliders::MeshOf(object);
+			return mesh ? place.world.TransformDir(mesh->localAABB.Size()).Length() : 0.f;
+		}
+		if (collider.shape == "BoxCollider") return collider.size.Mul(scale).Length();
+		if (collider.shape == "SphereCollider") return collider.radius * 2 * scale.MaxElement();
+		return (std::max)(collider.height, collider.radius * 2) * scale.MaxElement();
 	}
 
 	void DrawCollider(GameObject* object, const Place& place, const ColliderSettings& collider, float opacity)
@@ -111,9 +124,9 @@ namespace
 	GameObject* FindObject(GameObject* object, const std::string& id)
 	{
 		if (object->uuid == id) return object;
-		for (auto* child : object->children)
+		for (GameObject* child : object->children)
 		{
-			if (auto* found = FindObject(child, id)) return found;
+			if (GameObject* found = FindObject(child, id)) return found;
 		}
 		return nullptr;
 	}
@@ -149,19 +162,23 @@ namespace
 		}
 	}
 
-	void DrawJoint(GameObject* object, const Place& place, const JointSettings& joint, float opacity)
+	void DrawJoint(GameObject* object, const SceneSettings& settings, const Place& place, const JointSettings& joint, float opacity, float pixels)
 	{
 		constexpr float size = 0.5f, mark = 0.05f;
-		Gizmos::color = jointColor;
-		Gizmos::color.w = opacity * (joint.enabled ? 1.f : 0.3f);
 		const float3 anchor = place.world.TransformPos(joint.anchor);
-		Gizmos::DrawWireCube(anchor, {mark, mark, mark});
-
-		auto* target = joint.connected.empty() ? nullptr : FindObject(SceneProperties::Instance()->root, joint.connected);
-		auto* targetTransform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+		GameObject* target = joint.connected.empty() ? nullptr : FindObject(SceneProperties::Instance()->root, joint.connected);
+		ComponentTransform* targetTransform = target ? target->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
 		const float4x4 connected = targetTransform ? targetTransform->GetWorldMatrix().Transposed() : float4x4::identity;
-		if (joint.shape == "DistanceJoint") Gizmos::DrawLine(anchor, connected.TransformPos(joint.connectedAnchor));
-		else if (targetTransform) Gizmos::DrawLine(anchor, connected.TranslatePart());
+		float3 end = anchor;
+		if (joint.shape == "DistanceJoint") end = connected.TransformPos(joint.connectedAnchor);
+		else if (targetTransform) end = connected.TranslatePart();
+
+		float extent = (std::max)(size, anchor.Distance(end));
+		if (joint.shape == "SliderJoint" && joint.useLimits) extent = (std::max)(extent, joint.maxLimit - joint.minLimit);
+		Gizmos::color = jointColor;
+		Gizmos::color.w = opacity * (joint.enabled ? 1.f : 0.3f) * settings.GizmoOpacity(object->selected, extent * pixels);
+		Gizmos::DrawWireCube(anchor, {mark, mark, mark});
+		if (joint.shape == "DistanceJoint" || targetTransform) Gizmos::DrawLine(anchor, end);
 		if (!joint.HasAxis()) return;
 
 		float3 axis = place.world.TransformDir(joint.axis);
@@ -180,45 +197,47 @@ namespace
 	}
 }
 
-void PhysicsGizmos::DrawColliders(GameObject* object, const SceneSettings& settings, float opacity)
+void PhysicsGizmos::DrawColliders(GameObject* object, const SceneSettings& settings, float opacity, float pixels)
 {
-	auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
-	auto* colliders = object->GetComponent<ComponentColliders>(COLLIDERS);
-	auto* character = object->GetComponent<ComponentCharacterController>(CHARACTER_CONTROLLER);
+	ComponentTransform* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+	ComponentColliders* colliders = object->GetComponent<ComponentColliders>(COLLIDERS);
+	ComponentCharacterController* character = object->GetComponent<ComponentCharacterController>(CHARACTER_CONTROLLER);
 	if (!transform || (!colliders && !character)) return;
 	const float4x4 matrix = std::exchange(Gizmos::matrix, float4x4::identity);
 	const float4 color = Gizmos::color;
 	const Place place(*transform);
 	if (colliders)
 	{
-		for (auto& collider : colliders->entries)
+		for (const ColliderSettings& collider : colliders->entries)
 		{
 			if ((!collider.enabled || !colliders->active) && !object->selected) continue;
 			if (!settings.layers.at(collider.shape).Visible(object->selected)) continue;
-			DrawCollider(object, place, collider, colliders->active ? opacity : opacity * .3f);
+			const float visibility = settings.GizmoOpacity(object->selected, ColliderExtent(object, place, collider) * pixels);
+			DrawCollider(object, place, collider, (colliders->active ? opacity : opacity * .3f) * visibility);
 		}
 	}
 	if (character && (character->active || object->selected) && settings.layers.at("CharacterController").Visible(object->selected))
 	{
-		DrawCharacter(place, *character, opacity);
+		const float extent = (std::max)(character->settings.height, character->settings.radius * 2) * place.scale.MaxElement();
+		DrawCharacter(place, *character, opacity * settings.GizmoOpacity(object->selected, extent * pixels));
 	}
 	Gizmos::matrix = matrix;
 	Gizmos::color = color;
 }
 
-void PhysicsGizmos::DrawJoints(GameObject* object, const SceneSettings& settings, float opacity)
+void PhysicsGizmos::DrawJoints(GameObject* object, const SceneSettings& settings, float opacity, float pixels)
 {
-	auto* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
-	auto* joints = object->GetComponent<ComponentJoints>(JOINTS);
+	ComponentTransform* transform = object->GetComponent<ComponentTransform>(TRANSFORM);
+	ComponentJoints* joints = object->GetComponent<ComponentJoints>(JOINTS);
 	if (!transform || !joints) return;
 	const float4x4 matrix = std::exchange(Gizmos::matrix, float4x4::identity);
 	const float4 color = Gizmos::color;
 	const Place place(*transform);
-	for (auto& joint : joints->entries)
+	for (const JointSettings& joint : joints->entries)
 	{
 		if ((!joint.enabled || !joints->active) && !object->selected) continue;
 		if (!settings.layers.at(joint.shape).Visible(object->selected)) continue;
-		DrawJoint(object, place, joint, joints->active ? opacity : opacity * .3f);
+		DrawJoint(object, settings, place, joint, joints->active ? opacity : opacity * .3f, pixels);
 	}
 	Gizmos::matrix = matrix;
 	Gizmos::color = color;

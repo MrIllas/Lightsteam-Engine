@@ -958,6 +958,8 @@ void ProjectHistory::StoreRecovery()
 void ProjectHistory::Capture(bool force)
 {
 	if (!started || app.scene->Playing() || app.scene->editingPrefab || !recovery.is_null()) return;
+	// The whole visit to the object picker is one step.
+	if (!force && !actor && Inspector::ObjectPicker::Instance().Trying()) return;
 	Json changes = Json::array();
 	if (generation != app.scene->generation)
 	{
@@ -1202,6 +1204,11 @@ void ProjectHistory::PlayBoundary(ModuleScene& scene)
 	// A scripted stop can happen without any mouse or keyboard event. The
 	// previous gesture and the batch brought back from Play must undo separately.
 	if (&scene != app.scene || !started || runningBackground) return;
+	CaptureEdit();
+}
+
+void ProjectHistory::CaptureEdit()
+{
 	Perform([&] { Capture(true); });
 	gesture.clear();
 }
@@ -1958,6 +1965,12 @@ const ProjectHistory::Json* ProjectHistory::Next(int chat, bool redo) const
 
 void ProjectHistory::Request(int chat, bool redo)
 {
+	Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	if (picker.IsOpen())
+	{
+		picker.Finish([this, chat, redo] { Request(chat, redo); });
+		return;
+	}
 	Perform([&]
 	{
 		Check(!app.scene->Playing() && !app.scene->Locked(), "Stop Play and finish prefab editing before using history.");
@@ -2608,7 +2621,10 @@ void ProjectHistory::Shortcuts()
 	auto* ctx = ImGui::GetCurrentContext();
 	auto* nav = ctx->NavWindow ? ctx->NavWindow->RootWindow : nullptr;
 	const bool available = CanEdit();
-	bool keyboard = available && !ctx->IO.WantTextInput && !ctx->ActiveId &&
+	// The empty search box of the object picker has no use for these keys.
+	const Inspector::ObjectPicker& picker = Inspector::ObjectPicker::Instance();
+	const bool typing = picker.HasFocus() ? picker.IsSearching() : ctx->IO.WantTextInput || ctx->ActiveId;
+	const bool keyboard = available && !typing &&
 		(!nav || nav != ImGui::FindWindowByName("Code Editor")) &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 	if (keyboard)

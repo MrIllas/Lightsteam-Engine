@@ -1,4 +1,5 @@
 #include "ComponentTransform.h"
+#include "NumberField.h"
 #include "Tools/MathGeoLibUtilities.h"
 #include <cstring>
 
@@ -35,9 +36,9 @@ void ComponentTransform::UpdateGUI()
 {
 	ImGui::NewLine();
 
-	ImGui::DragFloat3("Position", &position[0], 0.25f, 0.0f, 0.0f, "%.2f", ImGuiSliderFlags_NoInput);
-	ImGui::DragFloat3("Rotation", &rotation[0]);
-	ImGui::DragFloat3("Scale", &localScale[0], 0.25f, 0.0f, 0.0f, "%.2f");
+	ImGui::DragNumbers("Position", &position[0], 3, 0.25f, 0.0f, 0.0f, "", ImGuiSliderFlags_NoInput);
+	ImGui::DragNumbers("Rotation", &rotation[0], 3);
+	ImGui::DragNumbers("Scale", &localScale[0], 3, 0.25f, 0.0f, 0.0f);
 }
 
 float4x4 ComponentTransform::GetWorldMatrix()

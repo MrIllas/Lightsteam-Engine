@@ -8,6 +8,8 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- Scripts in the Inspector show a number with their execution order on the node.
+- Reference fields open a picker with a search, pictures of assets and the nodes of the scene. Choices apply while you browse, **Escape** restores the first value and the whole visit is one undo step. You can still drag assets and nodes onto the fields.
 - Models, meshes, prefabs, animations and skeletons show their picture in the Library, like in Vault. Hover over a tile to play its animation. List rows and **All Assets** show small pictures, also for materials.
 - Drag from an empty area in Vault to select assets with a box, like in the Library.
 - An open model in the Library lists its animation clips after its meshes. Unnamed meshes read **Mesh 1**, **Mesh 2** and so on instead of an ID.
@@ -37,11 +39,20 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- **New > UI** in the Hierarchy sorts its presets into Canvases, Containers, Controls, Graphics and Layout. **Canvas** and **UI Node** stay at the top.
+- Double-click the name in a reference field to show the asset in the Library or frame the node in the Scene.
+- The Inspector lists scripts and built-in components together.
+- In **Find**, one click selects a node and a double-click enters it.
+- The Inspector has a single search field with the search icon inside it, instead of a separate **Find** button. **Ctrl+F** still jumps to it.
+- Decimal fields show up to two decimals without extra zeros, or more for values below 0.01. They keep the full value and show it while you type.
+- Ember Chat no longer shows your plan above the message box. **Manage usage** is in the Ember profile settings.
 - Ember Chat slides in from the right like the Library and no longer docks or floats. The Scene, Game and Library make room for it. Drag its left edge to resize it and press **Escape** to step back and close it.
 - Ember and its workers show their activity at the right end of the Scene toolbar and over the running Game.
 - **Escape** closes the Library or Ember Chat, whichever has the focus. From the Scene, it closes the one you used last.
 - **Ctrl+Space** hides or restores the editor tools, instead of **Shift+Space**. The Library no longer has its own shortcut.
 - Moved Scene Tools into the Scene viewport. View controls use icons on the left and transform and snapping controls sit on the right. Narrow windows tuck extra controls into **More Scene tools**.
+- The Scene always shows the view of every camera, not only the selected one. Gizmos set to **Always** are dimmer while their node is not selected. Projects with saved gizmo settings keep their own choice for cameras.
+- **Fade Gizmos** looks at the size of a gizmo on screen, so large ones stay visible from far away.
 - The Scene navigation cube stays visible when you move the pointer away.
 - Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **View** and add the Ember character from **Hierarchy > New > Ember**.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
@@ -56,6 +67,9 @@ Work since December 2026. The engine reports version 0.4.1.
 
 - **Move to Recycle Bin** in Vault removes every selected asset instead of only one.
 - **Escape** no longer closes the Library together with its open menu.
+- Material previews show the front of the display model. Existing projects get the corrected model when you open them.
+- New UI controls join the scene's Overlay or Camera Canvas instead of each adding another one.
+- The glow of the built-in sky moves with the directional light, together with the light it adds to surfaces and reflections. Scenes without a Lighting asset follow the light too. Bake lighting again in scenes that use this sky.
 - Imported models are no longer mirrored. Existing imports stay mirrored until you import them again.
 - The Ember character plays the matching animation when turning left or right.
 - The Scene grid no longer flickers on surfaces that share its plane. **Draw on top of meshes** is off by default.

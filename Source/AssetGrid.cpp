@@ -75,9 +75,14 @@ namespace
 void AssetGrid::DrawZoom()
 {
 	ImGui::TextUnformatted("Zoom");
+	DrawZoomSlider(180);
+}
+
+void AssetGrid::DrawZoomSlider(float width)
+{
 	DrawZoomIcon(true);
 	ImGui::SameLine();
-	ImGui::SetNextItemWidth(180);
+	ImGui::SetNextItemWidth(width);
 	ImGui::SliderFloat("##zoom", &zoom, 0.f, 1.f, "",
 		ImGuiSliderFlags_NoInput | ImGuiSliderFlags_NoRoundToFormat);
 	ImGui::SameLine();

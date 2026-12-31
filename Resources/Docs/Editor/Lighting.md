@@ -15,7 +15,9 @@ local reflection probes are scene objects with transforms.
    For an LDR panorama enable **Environment** in the [Texture Inspector](../Assets/Import.md#textures).
 3. Select a directional light as **Sun**. Its rotation, color, intensity and shadow
    controls edit the actual light. Automatic selection uses the brightest active
-   directional light. **Follow sun** moves the built-in solar disk with the light.
+   directional light. **Follow sun** moves the built-in sun and its glow with the light,
+   including the light they add to surfaces and reflections. A scene without a Lighting
+   asset, such as a new one you have not saved, always follows its brightest directional light.
    A photograph keeps its own sun, so align it with **Sky rotation**.
 4. Adjust **Diffuse light** and **Reflections** independently. The sky multiplier,
    tint and rotation affect both the background and the light it supplies.

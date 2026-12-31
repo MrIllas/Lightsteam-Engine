@@ -22,6 +22,8 @@ public:
 
 	// Write the loaded values to the asset.
 	void Store();
+	// Whether the asset already has the loaded values.
+	bool Stored() const;
 	// Return the loaded material to the saved values.
 	void Reload();
 	// Engine packages are shared by every scene and stay unchanged.

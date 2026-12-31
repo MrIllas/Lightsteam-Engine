@@ -20,6 +20,7 @@
 #include "LSUUID.h"
 #include "ImGui/misc/cpp/imgui_stdlib.h"
 #include <algorithm>
+#include <map>
 #include <set>
 
 namespace
@@ -29,6 +30,22 @@ namespace
 	ImVec4 Color(int rgb, float alpha)
 	{
 		return {float(rgb >> 16) / 255, float((rgb >> 8) & 255) / 255, float(rgb & 255) / 255, alpha};
+	}
+
+	// Presets without a category stay at the top of the UI menu.
+	const char* InterfaceCategory(const std::string& preset)
+	{
+		static const std::map<std::string, const char*> categories = {
+			{"Camera Canvas", "Canvases"}, {"Texture Canvas", "Canvases"}, {"World Canvas", "Canvases"},
+			{"Inventory Grid", "Containers"}, {"List View", "Containers"}, {"Modal", "Containers"}, {"Scroll View", "Containers"},
+			{"Tab Group", "Containers"}, {"Tooltip", "Containers"}, {"Window", "Containers"},
+			{"Button", "Controls"}, {"Checkbox", "Controls"}, {"Dropdown", "Controls"}, {"Input Field", "Controls"},
+			{"Radio Button", "Controls"}, {"Scrollbar", "Controls"}, {"Slider", "Controls"}, {"Toggle", "Controls"},
+			{"Health Bar", "Graphics"}, {"Image", "Graphics"}, {"Panel", "Graphics"}, {"Progress Bar", "Graphics"},
+			{"Separator", "Graphics"}, {"Shape", "Graphics"}, {"Text", "Graphics"},
+			{"Grid Group", "Layout"}, {"Horizontal Group", "Layout"}, {"Spacer", "Layout"}, {"Vertical Group", "Layout"}};
+		const std::map<std::string, const char*>::const_iterator found = categories.find(preset);
+		return found == categories.end() ? "" : found->second;
 	}
 
 	Tree::Json CopyRows(const std::vector<GameObject*>& objects)
@@ -975,15 +992,19 @@ const std::vector<WindowHierarchy::Creation>& WindowHierarchy::Creations()
 	{
 		creations.push_back({"Primitives", shape.name, [shape](GameObject* parent) { Primitives::Place(shape, parent); }});
 	}
-	auto presets = UI::Presets();
-	std::ranges::sort(presets);
+	std::vector<std::string> presets = UI::Presets();
+	std::ranges::sort(presets, [](const std::string& left, const std::string& right)
+	{
+		const int order = strcmp(InterfaceCategory(left), InterfaceCategory(right));
+		return order == 0 ? left < right : order < 0;
+	});
 	for (const auto& preset : presets)
 	{
 		creations.push_back({"UI", preset, [preset](GameObject* parent)
 		{
 			auto* node = UI::Create(parent, preset);
 			SceneProperties::Instance()->Select(node, false);
-		}});
+		}, InterfaceCategory(preset)});
 	}
 	creations.push_back({"", "Camera Node", [](GameObject* parent)
 	{
@@ -1016,8 +1037,17 @@ void WindowHierarchy::CreateMenu(GameObject* parent, const std::string& folder)
 		const bool open = !nested || ImGui::BeginMenu(group);
 		do
 		{
-			const auto& item = items[i++];
-			if (open && ImGui::MenuItem(item.name.c_str())) item.create(parent);
+			const char* category = items[i].category;
+			const bool categorized = *category != 0;
+			if (open && categorized && !*items[i - 1].category) ImGui::Separator();
+			const bool categoryOpen = open && (!categorized || ImGui::BeginMenu(category));
+			do
+			{
+				const Creation& item = items[i++];
+				if (categoryOpen && ImGui::MenuItem(item.name.c_str())) item.create(parent);
+			}
+			while (i < items.size() && strcmp(items[i].group, group) == 0 && strcmp(items[i].category, category) == 0);
+			if (categoryOpen && categorized) ImGui::EndMenu();
 		}
 		while (i < items.size() && strcmp(items[i].group, group) == 0);
 		if (open && nested) ImGui::EndMenu();

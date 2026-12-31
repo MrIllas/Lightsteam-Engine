@@ -482,7 +482,7 @@ Job ModuleAI::Start(Task task, const Profile* profile, const std::string& newKey
 			{
 				if (status == 401) out.error = "Check your ChatGPT account and sign in again in Ember settings.";
 				if (status == 403) out.error = "ChatGPT plan access was denied. Check account, workspace and region eligibility.";
-				if (status == 429) out.error = "ChatGPT limit reached. Open Manage usage to check your plan and app limits.";
+				if (status == 429) out.error = "ChatGPT limit reached. Open Manage usage in Ember settings to check your plan and app limits.";
 				if (status == 503) out.error = "ChatGPT plan usage is temporarily unavailable. Try again later.";
 			}
 			if (job->remote && !request->image && !out.web) out.cost = EstimateCost(prices, p, out.usage);

@@ -1,4 +1,5 @@
 #include "ComponentParticleEmitter.h"
+#include "NumberField.h"
 #include "ComponentTransform.h"
 #include "GameObject.h"
 #include "Camera.h"
@@ -55,17 +56,17 @@ void ComponentParticleEmitter::UpdateGUI()
 	if (ImGui::Combo("Rendering", &index, modes, IM_ARRAYSIZE(modes))) mode = Mode(index);
 	if (mode != Mode::Solid)
 	{
-		ImGui::DragFloat("Soft distance", &softDistance, .01f, 0, 10, "%.2f m", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::DragNumber("Soft distance", &softDistance, .01f, 0, 10, " m", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::SetItemTooltip("Fade at opaque surfaces when scene depth is available. Zero disables the depth copy.");
 		ImGui::DragInt("Sorting Layer", &sortingLayer, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 		ImGui::DragInt("Sorting Order", &sortingOrder, 1, -32768, 32767, "%d", ImGuiSliderFlags_AlwaysClamp);
 	}
 	ImGui::DragInt("Burst", &count, 1, 1, 4096);
-	ImGui::DragFloat("Lifetime", &lifetime, .01f, .01f, 600);
-	ImGui::DragFloat("Size", &size, .001f, .001f, 10);
-	ImGui::DragFloat3("Velocity", &velocity.x, .01f);
-	ImGui::DragFloat("Spread", &spread, .01f, 0, 100);
-	ImGui::DragFloat("Gravity", &gravity, .01f);
+	ImGui::DragNumber("Lifetime", &lifetime, .01f, .01f, 600);
+	ImGui::DragNumber("Size", &size, .001f, .001f, 10);
+	ImGui::DragNumbers("Velocity", &velocity.x, 3, .01f);
+	ImGui::DragNumber("Spread", &spread, .01f, 0, 100);
+	ImGui::DragNumber("Gravity", &gravity, .01f);
 	ImGui::ColorEdit4("Color", &color.x);
 	if (ImGui::Button("Emit")) Burst();
 }

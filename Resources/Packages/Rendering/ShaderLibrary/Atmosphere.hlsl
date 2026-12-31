@@ -16,6 +16,18 @@ float2 LS_CloudInterval(float3 eye, float3 ray, float4 layer, float distance)
 	return float2(max(0, min(bounds.x, bounds.y)), min(limit, max(bounds.x, bounds.y)));
 }
 
+// The haze around the sun in the built-in sky. A wider blur keeps the same energy
+// for rough reflections. At 1 it matches the light on a diffuse surface.
+// Keep in sync with SceneLighting::SunGlow, which bakes the same light.
+float3 LS_SunGlow(float3 ray, float3 sun, float3 energy, float blur)
+{
+	float spread = blur * blur;
+	float sharpness = 20 / (1 + 19 * spread * spread);
+	float glow = .038 * (sharpness + 1) * pow(saturate(dot(ray, sun)), sharpness);
+	float horizon = lerp(smoothstep(-.02, .02, ray.y), 1, blur);
+	return energy * (glow * horizon * smoothstep(-.1, .1, sun.y));
+}
+
 // RGB is the radiance along the segment, alpha is the remaining transmittance.
 float4 LS_VolumetricClouds(float3 background, float3 eye, float3 ray, float3 sun, float3 light,
 	float4 sky, float4 layer, float blur, float2 interval)
