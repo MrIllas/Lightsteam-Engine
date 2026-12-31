@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "BackgroundJobManager.h"
+#include "PreviewFraming.h"
 #include "VaultModel.h"
 #include "VaultViewport.h"
 #include <algorithm>
@@ -452,7 +453,7 @@ namespace AssetVault
 		int height = viewport ? viewport->height : size;
 		if (width <= 0 || width > 4096 || height <= 0 || height > 4096) throw std::runtime_error("Invalid model preview size.");
 		if (!std::isfinite(span) || span <= 0) span = 1;
-		float scale = viewport ? 1.f / span : size * .63f / span;
+		float scale = viewport ? 1.f / span : size * PreviewFraming::fill / span;
 		Camera camera{viewport, width, height, cosf(yaw), sinf(yaw), cosf(pitch), sinf(pitch), center, scale};
 		Ember::Picture target{width, height};
 		target.rgba.resize(width * height * 4);

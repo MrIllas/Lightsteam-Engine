@@ -422,6 +422,7 @@ UpdateStatus ModuleEditor::Update()
 	vaultWindow->Poll();
 	DrawEditorGui();
 	thumbnails.scenes.Record();
+	thumbnails.models.Record();
 
 	return UPDATE_CONTINUE;
 }

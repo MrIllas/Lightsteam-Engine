@@ -133,7 +133,7 @@ BackgroundJob<std::unique_ptr<Playback>> WindowVault::LoadPreview(const Asset& i
 void WindowVault::ClearHover()
 {
 	hover.reset();
-	hoverKey.clear();
+	hoverTile = {};
 	hoverLoad.Cancel();
 	hoverLoading.clear();
 	if (hoverImage.handle) retired.push_back(hoverImage.handle);
@@ -142,16 +142,9 @@ void WindowVault::ClearHover()
 
 void WindowVault::HoverPreview(const Asset& item, ImVec2 center, float side)
 {
-	hoverFrame = lastFrame;
-	const double now = ImGui::GetTime();
-	const auto key = item.path + ":" + item.version;
-	if (hoverKey != key)
-	{
-		ClearHover();
-		hoverKey = key;
-		hoverStart = now;
-	}
-	if (now - hoverStart < .32 || ImGui::GetDragDropPayload()) return;
+	const std::string key = item.path + ":" + item.version;
+	if (!hoverTile.Is(key)) ClearHover();
+	if (!hoverTile.Play(key, lastFrame)) return;
 	try
 	{
 		if (hoverLoad.Ready())
@@ -164,19 +157,19 @@ void WindowVault::HoverPreview(const Asset& item, ImVec2 center, float side)
 			hoverLoading = key;
 			hoverLoad = LoadPreview(item, "Loading Vault hover preview");
 		}
-		if (hover && hover->Advance(now, 1. / 15))
+		if (hover && hover->Advance(ImGui::GetTime(), TileHover::playInterval))
 		{
-			auto picture = hover->Render(160);
+			const Picture picture = hover->Render(160);
 			if (hoverImage.handle) retired.push_back(hoverImage.handle);
 			hoverImage = {Graphics::CreateTexture(picture.width, picture.height, picture.rgba.data()), picture.width, picture.height};
 		}
 		if (!hoverImage.handle) return;
-		auto* draw = ImGui::GetWindowDrawList();
-		ImVec2 half(side * .5f, side * .5f);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const ImVec2 half(side * .5f, side * .5f);
 		draw->AddRectFilled(center - half, center + half, ImGui::GetColorU32(ImGuiCol_FrameBg), 3);
 		draw->AddImage(Graphics::UiTexture(hoverImage.handle), center - half, center + half);
 	}
-	catch (const std::exception&) { hoverStart = now + 60; }
+	catch (const std::exception&) { hoverTile.Postpone(); }
 }
 
 bool WindowVault::AssetPicker(const char* label, const std::string& value, bool models, std::string& choice)

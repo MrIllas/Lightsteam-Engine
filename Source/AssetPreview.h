@@ -1,5 +1,7 @@
 #pragma once
+#include "PreviewFraming.h"
 #include "Renderer.h"
+#include "Nlohmann/json.hpp"
 #include <map>
 #include <memory>
 
@@ -17,6 +19,8 @@ public:
 	};
 
 	explicit AssetPreview(Resource& source);
+	// Builds objects that are already loaded, such as those of a model file.
+	explicit AssetPreview(nlohmann::ordered_json rows);
 	~AssetPreview();
 
 	bool Empty() const { return scene.items.empty(); }
@@ -26,8 +30,19 @@ public:
 	void Render(Graphics::Handle target, float2 size, const Orbit& orbit);
 	Graphics::Handle Thumbnail(const std::shared_ptr<Material>& material, int resolution);
 
+	GameObject* Root() const { return root.get(); }
+	// Reads the objects again after a new pose.
+	void Refresh();
+	// A mesh ID limits both to the first object that draws this mesh.
+	PreviewFraming Measure(const std::string& mesh = {}) const;
+	// Draws from the Vault's angle over a clear background.
+	void RenderTile(Graphics::Handle target, int size, const PreviewFraming& framing, const std::string& mesh = {});
+
 private:
+	void Build(nlohmann::ordered_json rows);
+	void Prepare();
 	void CollectMeshes(GameObject* node);
+	std::vector<size_t> Drawn(const std::string& mesh) const;
 
 	std::unique_ptr<GameObject> root;
 	std::map<ComponentMeshRenderer*, std::pair<std::string, uint64_t>> meshes;

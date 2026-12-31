@@ -24,7 +24,7 @@ void MeshImporter::ImportMeshFromProject(ResourceMesh* resource)
 	resource->meshRenderer = new MeshRenderer(LoadMesh(resource->GetProjectFile()));
 	resource->meshRenderer->uuid = resource->GetUUID();
 	resource->meshRenderer->modelUuid = resource->modelUuid;
-	LOG(LOG_TYPE::ATTENTION, "RC > 0: Loading mesh '%s' to memory.", resource->GetProjectFile().c_str());
+	LOG(LOG_TYPE::ENGINE, "RC > 0: Loading mesh '%s' to memory.", resource->GetProjectFile().c_str());
 }
 
 GameObject* MeshImporter::ImportFromProject(ResourceModel* resource)

@@ -49,6 +49,27 @@
     <ClInclude Include="ScenePreviews.h">
       <Filter>Header</Filter>
     </ClInclude>
+    <ClInclude Include="ModelPreviews.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="ModelStage.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="GridSelection.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="TileHover.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="PreviewFraming.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="MotionPreview.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="PreviewInputs.h">
+      <Filter>Header</Filter>
+    </ClInclude>
     <ClInclude Include="LightingBaker.h">
       <Filter>Header</Filter>
     </ClInclude>
@@ -379,6 +400,27 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="ScenePreviews.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ModelPreviews.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="ModelStage.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="GridSelection.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="TileHover.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="PreviewFraming.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="MotionPreview.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="PreviewInputs.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="LightingBaker.cpp">

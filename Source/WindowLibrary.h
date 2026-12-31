@@ -1,6 +1,7 @@
 #pragma once
 #include "Window.h"
 #include "AssetGrid.h"
+#include "GridSelection.h"
 #include "EditorDrawer.h"
 #include "LibraryFiles.h"
 #include <functional>
@@ -82,6 +83,7 @@ private:
 		ShaderInclude,
 		Model,
 		Mesh,
+		Clip,
 		Texture,
 		Scene,
 		Prefab,
@@ -108,8 +110,11 @@ private:
 		ProjectFolder& folder; // The selected folder, or the containing folder for a file.
 		ProjectItem* item = nullptr;
 		ResourceMesh* mesh = nullptr; // Expanded submesh, owned by its model.
+		std::string part; // Name of an expanded mesh or clip.
 		FileOptions options = OptionsFor(type);
 
+		// Expanded meshes and clips are not files of their own.
+		bool IsPart() const { return !part.empty(); }
 		const std::string& Path() const;
 	};
 
@@ -128,14 +133,14 @@ private:
 	void RestoreSearch();
 	void DrawAssetGrid();
 	std::vector<Entry> VisibleEntries() const;
+	void AddParts(const Entry& model, std::vector<Entry>& entries) const;
 	void DrawTile(int index, ImVec2 size, float previewSize);
-	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize);
-	void Select(const std::vector<Entry>& entries, int index);
+	void DrawPreview(const Entry& entry, ImVec2 position, float previewSize, bool hovered);
+	bool DrawModel(const Entry& entry, ImVec2 position, float previewSize, bool hovered);
 	void SelectionChanged();
 	void ClearSelection(bool inspect = true);
-	void BeginBoxSelect(ImVec2 origin);
-	void UpdateBoxSelect(ImVec2 origin, ImVec2 tile, ImVec2 spacing, int columns);
-	void ScrollAtEdges();
+	GridSelection::Tiles Tiles() const;
+	void Select(int index);
 	void DragSource(const Entry& entry);
 	std::string DropProblem(const ProjectFolder& folder) const;
 	void DropTarget(ProjectFolder& folder);
@@ -209,6 +214,7 @@ private:
 	std::vector<Entry> grid;
 	bool gridDirty = true;
 	size_t folderSize = 0;
+	uint64_t clipVersion = 0;
 	uint64_t scriptVersion = 0;
 	std::vector<std::string> scannedScripts;
 	std::set<std::string> selected;
@@ -218,15 +224,7 @@ private:
 	bool scrollToTop = false;
 	bool revealCurrent = false;
 
-	// Positions are relative to the first tile, so the rectangle follows scrolling.
-	struct BoxSelect
-	{
-		bool pressed = false;
-		bool active = false;
-		ImVec2 start;
-		std::set<std::string> previous;
-		std::string previousAnchor;
-	} box;
+	GridSelection box{selected, anchor};
 
 	// Freeze the selection at drag start. Targets may be drawn before the source.
 	std::vector<LibraryFiles::Move> dragged;

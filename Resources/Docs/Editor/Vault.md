@@ -14,11 +14,13 @@ The bottom bar shows how many files Vault has found while **Scanning**. Once the
 
 Use the dropdown beside **+** to choose a category across all folders. It shows the current category's icon and name. Choose **All Assets** to clear the category filter. In a narrow window, search, **Filter** and **Refresh** move to the next row.
 
-Vault adds files and folders at the root of the collection. When you add a folder, each file keeps its relative path. Choose **New folder** from the **+** menu to create a folder. Right-click an asset to rename it, move it to a folder or send it to the Recycle Bin. Changes to originals affect the collection in every open editor.
+Vault adds files and folders at the root of the collection. When you add a folder, each file keeps its relative path. Choose **New folder** from the **+** menu to create a folder. Right-click an asset to rename it, move it to a folder or send it to the Recycle Bin. **Move to Recycle Bin** removes every selected asset, and any license file that only those assets use. An animation clip belongs to its model file and cannot be removed on its own. Changes to originals affect the collection in every open editor.
 
 Open the window options and drag **Zoom** all the way left for a list. Drag right for larger thumbnails. Vault and Library remember their zoom levels separately.
 
-Use **Ctrl+click** or **Shift+click** for multiple items. Search ranks matches in paths, categories and tags. Use **Filter** to choose a format, change the sort order or show supported assets only. A warning triangle means the Library cannot import that format. You may still be able to preview it.
+Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to select a range. Drag from an empty area to select with a box. Hold Shift to add to the selection or Ctrl to toggle it. **Escape** cancels the box.
+
+Search ranks matches in paths, categories and tags. Use **Filter** to choose a format, change the sort order or show supported assets only. A warning triangle means the Library cannot import that format. You may still be able to preview it.
 
 ## Inspect an asset
 

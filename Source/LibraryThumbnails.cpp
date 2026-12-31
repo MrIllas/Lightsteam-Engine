@@ -242,7 +242,8 @@ LibraryThumbnails::Cached* LibraryThumbnails::Reserve(const std::string& id, int
 
 void LibraryThumbnails::Remove(const std::string& id)
 {
-	auto it = cache.find(id);
+	models.Remove(id);
+	const std::unordered_map<std::string, Cached>::iterator it = cache.find(id);
 	if (it == cache.end()) return;
 	usedSlots -= it->second.slots;
 	Graphics::Destroy(it->second.preview.handle);
@@ -252,11 +253,12 @@ void LibraryThumbnails::Remove(const std::string& id)
 void LibraryThumbnails::Clear()
 {
 	scenes.Clear();
+	models.Clear();
 	materialPreview.reset();
 	fonts.Clear();
-	for (const auto& [id, entry] : cache)
+	for (const std::pair<const std::string, Cached>& item : cache)
 	{
-		Graphics::Destroy(entry.preview.handle);
+		Graphics::Destroy(item.second.preview.handle);
 	}
 	cache.clear();
 	usedSlots = 0;

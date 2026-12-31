@@ -1293,7 +1293,7 @@ void ProjectHistory::Reload(const std::set<std::string>& paths)
 	library.dropFolder = library.nextFolder = library.pasteFolder = nullptr;
 	library.rename = {};
 	library.newFileData = {};
-	library.box = {};
+	library.box.Reset();
 	library.grid.clear();
 	library.gridDirty = true;
 	if (actor)

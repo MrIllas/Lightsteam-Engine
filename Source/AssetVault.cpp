@@ -68,6 +68,17 @@ namespace AssetVault
 		return directory.empty() || path == directory || path.starts_with(directory + "/");
 	}
 
+	bool Under(std::string path, const std::set<std::string>& entries)
+	{
+		while (!entries.contains(path))
+		{
+			const size_t slash = path.rfind('/');
+			if (slash == path.npos) return false;
+			path.resize(slash);
+		}
+		return true;
+	}
+
 	static void CheckEntry(const fs::path& path)
 	{
 		auto flags = GetFileAttributesW(path.c_str());
@@ -1134,28 +1145,29 @@ namespace AssetVault
 		Refresh({path});
 	}
 
-	void Catalog::Recycle(const std::string& entry)
+	void Catalog::Recycle(const std::set<std::string>& entries)
 	{
 		CatalogLock lock;
-		auto file = Storage(root);
-		auto data = ReadCatalog(file);
+		const fs::path file = Storage(root);
+		Json data = ReadCatalog(file);
 		std::set<std::string> candidates, keep;
-		for (auto& [owner, record] : data.items())
+		for (Json::const_iterator record = data.cbegin(); record != data.cend(); ++record)
 		{
-			for (auto& link : record.value("licenses", Paths{}))
+			const std::string& owner = record.key();
+			for (const std::string& link : record->value("licenses", Paths{}))
 			{
 				if (!fs::exists(Path(owner))) continue;
-				if (Under(owner, entry)) candidates.insert(link);
+				if (Under(owner, entries)) candidates.insert(link);
 				else keep.insert(link);
 			}
 		}
 		// Move shared companions out of a folder before recycling that folder.
-		for (auto& link : keep)
+		for (const std::string& link : keep)
 		{
-			if (!Under(link, entry) || !fs::exists(Path(link))) continue;
+			if (!Under(link, entries) || !fs::exists(Path(link))) continue;
 			if (!VerifiedLicense(data, root, link)) throw std::runtime_error("Shared license changed. Relink it first.");
-			auto name = Native(link).filename();
-			auto target = Utf8(name);
+			const fs::path name = Native(link).filename();
+			std::string target = Utf8(name);
 			for (int i = 2; fs::exists(Path(target)) || data.contains(target); ++i)
 				target = Utf8(name.stem()) + " (" + std::to_string(i) + ")" + Utf8(name.extension());
 			fs::rename(Path(link), Path(target));
@@ -1163,21 +1175,24 @@ namespace AssetVault
 			metadataChanged = true;
 			data[target] = data.at(link);
 			data.erase(link);
-			for (auto& record : data)
+			for (Json& record : data)
 			{
 				if (!record.contains("licenses")) continue;
-				for (auto& value : record["licenses"])
+				for (Json& value : record["licenses"])
 				{
 					if (value == link) value = target;
 				}
 			}
 			GameFiles::Replace(file, data.dump());
 		}
-		Projects::RecycleVaultEntry(Path(entry));
-		Refresh({entry});
-		for (auto& link : candidates)
+		for (const std::string& entry : entries)
 		{
-			if (keep.contains(link) || Under(link, entry) || !VerifiedLicense(data, root, link)) continue;
+			Projects::RecycleVaultEntry(Path(entry));
+			Refresh({entry});
+		}
+		for (const std::string& link : candidates)
+		{
+			if (keep.contains(link) || Under(link, entries) || !VerifiedLicense(data, root, link)) continue;
 			Projects::RecycleVaultEntry(Path(link));
 			Refresh({link});
 		}

@@ -21,6 +21,9 @@ public:
 	std::vector<ResourceMesh*> meshes;
 	nlohmann::ordered_json importedMaterials = nlohmann::ordered_json::object();
 	std::shared_ptr<const Animation::Rig> AnimationRig();
+	bool HasRig() const { return rigLoaded; }
+	// Takes a rig that was already read from the project file.
+	void SetRig(std::shared_ptr<const Animation::Rig> loaded);
 	void ReleaseRig();
 
 private:

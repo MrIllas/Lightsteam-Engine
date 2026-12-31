@@ -44,7 +44,7 @@ Models imported by an earlier version look mirrored. Import them again.
 
 ## Using models
 
-Double-click a model in the Library to show its meshes. Drag the model into [Scene](../Editor/Scene.md) to place all of it. For static FBX and DAE files the nodes become game objects. A node with several meshes gets one child per mesh.
+Double-click a model in the Library to show its meshes and animation clips. Drag the model into [Scene](../Editor/Scene.md) to place all of it. For static FBX and DAE files the nodes become game objects. A node with several meshes gets one child per mesh.
 
 To use a simpler version of a static mesh at a distance, expand **Level of detail** on the [Mesh Renderer](../API/MeshRenderer.md#setlods). Assign a second mesh and the height on screen at which it should replace the original. Use matching pivots, scale and material UVs.
 

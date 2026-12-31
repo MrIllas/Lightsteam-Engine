@@ -609,7 +609,13 @@ void WindowVault::Manage()
 		editName.clear();
 		dialog = "Move";
 	}
-	if (ImGui::MenuItem("Move to Recycle Bin")) dialog = "Recycle";
+	if (ImGui::MenuItem("Move to Recycle Bin"))
+	{
+		// The menu always opens on a selected tile. A clip has no file of its own.
+		recycling = selected;
+		std::erase_if(recycling, [&](const std::string& path) { return clipEntries.files.contains(path); });
+		dialog = "Recycle";
+	}
 }
 
 const AssetVault::Asset& WindowVault::DisplayAsset(const std::string& path) const
@@ -689,34 +695,26 @@ void WindowVault::Filter()
 	dirty = false;
 }
 
+GridSelection::Tiles WindowVault::Tiles() const
+{
+	return {static_cast<int>(visible.size()), [this](int index) { return &visible[index]; }};
+}
+
 void WindowVault::Tile(const Asset& item, int index)
 {
 	const float width = view.tile.x;
 	const float height = view.tile.y;
 	ImGui::PushID(item.path.c_str());
-	auto at = ImGui::GetCursorScreenPos();
-	auto* draw = ImGui::GetWindowDrawList();
-	auto active = selected.contains(item.path);
-	if (ImGui::Selectable("##asset", active, ImGuiSelectableFlags_None, {width, height}))
-	{
-		auto start = std::ranges::find(visible, anchor);
-		if (ImGui::GetIO().KeyShift && start != visible.end())
-		{
-			auto end = visible.begin() + index;
-			selected.insert(std::min(start, end), std::max(start, end) + 1);
-		}
-		else
-		{
-			if (!ImGui::GetIO().KeyCtrl) selected.clear();
-			if (!selected.erase(item.path)) selected.insert(item.path);
-			anchor = item.path;
-		}
-	}
+	const ImVec2 at = ImGui::GetCursorScreenPos();
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const bool active = selected.contains(item.path);
+	if (ImGui::Selectable("##asset", active, ImGuiSelectableFlags_None, {width, height})) box.Click(Tiles(), index);
 	const bool hovered = ImGui::IsItemHovered();
+	if (hovered && view.AfterLabel(item.name, at) && ImGui::IsMouseClicked(0)) box.Press();
 	ImGui::SetItemTooltip("%s\n%s   %s%s", SourcePath(item.path).c_str(), item.category.c_str(), SizeLabel(item.bytes).c_str(),
 		CanImport(item) ? "" : "\nUnsupported format in the Library. Preview may still be available.");
 	const bool pending = discoveries.files.contains(SourcePath(item.path));
-	if (!pending && ImGui::BeginDragDropSource())
+	if (!pending && !box.Pressed() && ImGui::BeginDragDropSource())
 	{
 		if (SelectionReady())
 		{
@@ -752,7 +750,7 @@ void WindowVault::Tile(const Asset& item, int index)
 	view.DrawLabel(item.name, at, badge ? 22.f : 0.f);
 	if (badge)
 	{
-		auto pos = at + ImVec2(width - 10, 10);
+		const ImVec2 pos = at + ImVec2(width - 10, 10);
 		draw->AddCircleFilled(pos, 9, ImGui::GetColorU32(ImGuiCol_PopupBg));
 		if (CanImport(item)) ImGui::RenderCheckMark(draw, pos - ImVec2(6, 6), ImGui::GetColorU32(ImGuiCol_TextLink), 12);
 		else draw->AddImage(ImGui::GetLabelIcon("Icon.Warning"), pos - ImVec2(7, 7), pos + ImVec2(7, 7),
@@ -847,35 +845,21 @@ void WindowVault::Browser()
 	view.Layout([&]()
 	{
 		if (selected.empty()) return -1;
-		const auto focus = std::ranges::find(visible, selected.contains(anchor) ? anchor : *selected.begin());
+		const Paths::const_iterator focus = std::ranges::find(visible, selected.contains(anchor) ? anchor : *selected.begin());
 		return focus == visible.end() ? -1 : static_cast<int>(focus - visible.begin());
 	});
-	const int columns = view.columns;
 	if (std::exchange(revealSelection, false))
 	{
-		auto found = std::ranges::find(visible, anchor);
-		if (found != visible.end()) ImGui::SetScrollY(float((found - visible.begin()) / columns) * view.rowHeight);
+		const Paths::const_iterator found = std::ranges::find(visible, anchor);
+		if (found != visible.end()) ImGui::SetScrollY(view.RowTop(static_cast<int>(found - visible.begin())));
 	}
 	if (ImGui::IsWindowFocused() && !ImGui::GetIO().WantTextInput && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_A))
 		selected.insert(visible.begin(), visible.end());
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, view.spacing);
-	ImGuiListClipper clipper;
-	clipper.Begin(int(visible.size() + columns - 1) / columns, view.rowHeight);
-	while (clipper.Step())
-	{
-		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
-		{
-			for (int col = 0; col < columns; ++col)
-			{
-				int index = row * columns + col;
-				if (index >= visible.size()) break;
-				if (col) ImGui::SameLine();
-				Tile(DisplayAsset(visible[index]), index);
-			}
-		}
-	}
-	ImGui::PopStyleVar();
-	if (hoverFrame != lastFrame) ClearHover();
+	const ImVec2 origin = ImGui::GetCursorScreenPos();
+	const GridSelection::Tiles tiles = Tiles();
+	view.DrawTiles(tiles.count, [&](int index) { Tile(DisplayAsset(visible[index]), index); });
+	box.UpdateBox(tiles, view, origin);
+	if (hoverTile.Left(lastFrame)) ClearHover();
 	TrimThumbnails(images, 32 * 1024 * 1024, lastFrame);
 }
 
@@ -1101,6 +1085,11 @@ void WindowVault::DialogFields(std::string_view mode)
 		ImGui::InputText("New tag", &newTag);
 		return;
 	}
+	if (mode == "Recycle")
+	{
+		RecycleFields();
+		return;
+	}
 	ImGui::TextUnformatted(entry.c_str());
 	if (mode == "Move")
 	{
@@ -1112,22 +1101,40 @@ void WindowVault::DialogFields(std::string_view mode)
 		}
 		ImGui::EndCombo();
 	}
-	else if (mode == "Recycle")
+	else ImGui::InputText("Name", &editName);
+}
+
+void WindowVault::RecycleFields()
+{
+	constexpr size_t limit = 8;
+	size_t listed = 0;
+	for (const std::string& path : recycling)
 	{
-		ImGui::TextUnformatted("Move this entry and all its contents to the Recycle Bin?");
-		for (auto& [link, owners] : catalog.Data().references)
+		if (listed == limit) break;
+		ImGui::TextUnformatted(path.c_str());
+		++listed;
+	}
+	if (recycling.size() > listed) ImGui::TextDisabled("and %zu more", recycling.size() - listed);
+	if (recycling.size() == 1) ImGui::TextUnformatted("Move this entry and all its contents to the Recycle Bin?");
+	else ImGui::Text("Move these %zu entries and all their contents to the Recycle Bin?", recycling.size());
+	if (std::ranges::any_of(selected, [&](const std::string& path) { return clipEntries.files.contains(path); }))
+	{
+		ImGui::TextDisabled("Selected clips belong to a model file and are not removed on their own.");
+	}
+	for (const std::pair<const std::string, Paths>& reference : catalog.Data().references)
+	{
+		const Paths& owners = reference.second;
+		if (std::ranges::all_of(owners, [&](const std::string& owner) { return Under(owner, recycling); }))
 		{
-			if (std::ranges::all_of(owners, [&](auto& owner) { return Under(owner, entry); }))
-				ImGui::Text("Also recycle %s (%zu references)", link.c_str(), owners.size());
+			ImGui::Text("Also recycle %s (%zu references)", reference.first.c_str(), owners.size());
 		}
 	}
-	else ImGui::InputText("Name", &editName);
 }
 
 void WindowVault::ApplyDialog(std::string_view mode)
 {
 	if (mode == "Rename tag") RenameTag();
-	else if (mode == "Recycle") catalog.Recycle(entry);
+	else if (mode == "Recycle") Recycle();
 	else if (mode == "Move") MoveEntry(Utf8(Native(editName) / Native(entry).filename()));
 	else
 	{
@@ -1135,6 +1142,21 @@ void WindowVault::ApplyDialog(std::string_view mode)
 		if (mode == "Rename") MoveEntry(Utf8(Native(entry).parent_path() / Native(editName)));
 		else CreateFolder(Utf8(Native(entry) / Native(editName)));
 	}
+}
+
+void WindowVault::Recycle()
+{
+	try
+	{
+		catalog.Recycle(recycling);
+	}
+	catch (const std::exception&)
+	{
+		// Keep what is still there, so Confirm can try it again.
+		std::erase_if(recycling, [&](const std::string& path) { return !fs::exists(catalog.Path(path)); });
+		throw;
+	}
+	recycling.clear();
 }
 
 void WindowVault::RenameTag()
@@ -1212,7 +1234,7 @@ void WindowVault::DrawContents()
 	if (!(ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable))
 	{
 		int x = 0, y = 0;
-		if (auto* sdl = SDL_GetKeyboardFocus(); sdl && SDL_GetWindowPosition(sdl, &x, &y))
+		if (SDL_Window* sdl = SDL_GetKeyboardFocus(); sdl && SDL_GetWindowPosition(sdl, &x, &y))
 			topLeft += ImVec2(float(x), float(y));
 	}
 	bottomRight = topLeft + ImGui::GetWindowSize();
@@ -1250,7 +1272,9 @@ void WindowVault::DrawContents()
 		if (ImGui::SplitterBehavior(separator, ImGui::GetID("##detailWidth"), ImGuiAxis_X, &center, &side,
 				available * .40f, 135.f)) rightWidth = side;
 	}
-	if (!stacked || selected.empty())
+	// A narrow window shows either the browser or the details. A box selection finishes first.
+	const bool details = !selected.empty() && !box.Pressed();
+	if (!stacked || !details)
 	{
 		if (ImGui::BeginChild("##browser", {center, height}, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding))
 		{
@@ -1260,7 +1284,7 @@ void WindowVault::DrawContents()
 		ImGui::EndChild();
 	}
 	if (!stacked) ImGui::SameLine();
-	if (!stacked || !selected.empty())
+	if (!stacked || details)
 	{
 		if (ImGui::BeginChild("##details", {0, height}, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding))
 		{

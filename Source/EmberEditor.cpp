@@ -2241,7 +2241,7 @@ struct EmberEditor
 			editing = code.activePath == path && (active("Code Editor") || (ctx->NavWindow && ctx->NavWindow->RootWindow == ImGui::FindWindowByName("Code Editor") && (ctx->IO.WantTextInput || !ctx->IO.InputQueueCharacters.empty() || ImGui::IsMouseDown(0))));
 			if (op == "delete_asset" || op == "move_asset")
 			{
-				editing |= active("Library") || library.rename.open || library.box.active || !library.dragged.empty() ||
+				editing |= active("Library") || library.rename.open || library.box.Active() || !library.dragged.empty() ||
 					library.newFileData.openPopup || library.nextFolder || library.pasteFolder;
 			}
 		}

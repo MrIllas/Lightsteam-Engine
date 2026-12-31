@@ -59,6 +59,8 @@ namespace AssetVault
 	bool SameFileContents(const fs::path& left, const fs::path& right);
 	bool MatchesLicense(const fs::path& asset, const fs::path& license, bool unique);
 	bool Under(const std::string& path, const std::string& directory);
+	// Whether the path is one of these entries or inside one.
+	bool Under(std::string path, const std::set<std::string>& entries);
 	void ChangeTags(Json& data, const Paths& add, const Paths& remove);
 	Index Scan(const fs::path& root, const Index& previous);
 
@@ -83,7 +85,7 @@ namespace AssetVault
 		std::unique_ptr<Index> TakeDiscoveries();
 		void Edit(const Paths& paths, const std::function<void(const std::string&, Json&)>& modify);
 		void ChangeLicense(const Paths& assets, const fs::path& source, const std::string& remove = {}, const std::string& preferred = {});
-		void Recycle(const std::string& entry);
+		void Recycle(const std::set<std::string>& entries);
 		void RecycleOrphan(const std::string& path);
 		fs::path Path(const std::string& relative) const;
 		const Index& Data() const { return *index; }

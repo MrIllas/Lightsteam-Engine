@@ -13,6 +13,12 @@ std::shared_ptr<const Animation::Rig> ResourceModel::AnimationRig()
 	return rig;
 }
 
+void ResourceModel::SetRig(std::shared_ptr<const Animation::Rig> loaded)
+{
+	rig = std::move(loaded);
+	rigLoaded = true;
+}
+
 void ResourceModel::ReleaseRig()
 {
 	rig.reset();

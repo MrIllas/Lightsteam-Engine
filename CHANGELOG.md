@@ -8,6 +8,9 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- Models, meshes, prefabs, animations and skeletons show their picture in the Library, like in Vault. Hover over a tile to play its animation. List rows and **All Assets** show small pictures, also for materials.
+- Drag from an empty area in Vault to select assets with a box, like in the Library.
+- An open model in the Library lists its animation clips after its meshes. Unnamed meshes read **Mesh 1**, **Mesh 2** and so on instead of an ID.
 - Game UI: canvases for the screen and the 3D world, text, buttons and other controls, layouts, stylesheets, animations and a Canvas editor. Scripts use the `Lightsteam.UI` namespace.
 - Cameras can be orthographic, share the screen, draw selected layers and keep a fixed aspect ratio.
 - Skyboxes, and Render Textures for camera feeds.
@@ -51,6 +54,7 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Fixed
 
+- **Move to Recycle Bin** in Vault removes every selected asset instead of only one.
 - **Escape** no longer closes the Library together with its open menu.
 - Imported models are no longer mirrored. Existing imports stay mirrored until you import them again.
 - The Ember character plays the matching animation when turning left or right.

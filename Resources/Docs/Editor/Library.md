@@ -4,6 +4,16 @@
 
 Drag files or folders from Assets to [Vault](Vault.md) to keep a shared copy across projects. Drag Vault assets into a writable Library folder to import copies. For a linked asset, **Open License** in the Inspector reads the original document from Vault. The license stays outside the project.
 
+Models, prefabs, animations, skeletons and materials show a picture with the materials of
+your project. The picture changes when you edit the file or a material. Hover over a tile
+to play its animation. List rows and **All Assets** show small still pictures.
+
+An animation file without a mesh plays on the closest model in the project with a matching
+skeleton. If there is none, you see the bones.
+
+Pictures in a large folder appear a few at a time. During Play, finished pictures stay
+visible. New model pictures and hover playback wait until you stop.
+
 Font thumbnails show **Lightsteam** in the grid and **Ls** in the list when the font supports the sample. Select a font to preview custom text and inspect its embedded metadata.
 
 Saved scenes show their active main camera in the grid. Save the scene to update
@@ -26,16 +36,20 @@ type filter, selection and scroll position.
 | --- | --- |
 | Folder | Opens it |
 | Scene | Opens the scene |
-| Model | Shows or hides its meshes |
+| Model | Shows or hides its meshes and animation clips |
 | Prefab | Edits the [prefab](Prefabs.md#edit-the-source) |
 | Script, shader or document | Opens it in the [Code Editor](Code-Editor.md) |
+
+An open model lists its meshes first, as **Mesh 1**, **Mesh 2** and so on when they have no
+name. Its clips follow when there is more than one. Hover over a clip to play it. Click it to
+select the model. Search finds the model, not the clips inside it.
 
 Click to select, **Ctrl+click** to add or remove one item and **Shift+click** to select a range. Drag from an empty area to select with a box. Hold Shift to add to the selection or Ctrl to toggle it. **Escape** cancels the box.
 
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+F | Focus the search box in the current search scope. |
-| Ctrl+A | Select the files and folders shown by the current search. Expanded meshes belong to their model. |
+| Ctrl+A | Select the files and folders shown by the current search. Expanded meshes and clips belong to their model. |
 | Ctrl+2 | Rename a single file or folder. Files keep their extension. |
 | Ctrl+D | Duplicate the selection in place with numbered names. Your clipboard stays unchanged. |
 

@@ -31,6 +31,13 @@
     <ClInclude Include="ShaderAuthoring.h" />
     <ClInclude Include="BakedLightingEditor.h" />
     <ClInclude Include="ScenePreviews.h" />
+    <ClInclude Include="ModelPreviews.h" />
+    <ClInclude Include="ModelStage.h" />
+    <ClInclude Include="GridSelection.h" />
+    <ClInclude Include="TileHover.h" />
+    <ClInclude Include="PreviewFraming.h" />
+    <ClInclude Include="MotionPreview.h" />
+    <ClInclude Include="PreviewInputs.h" />
     <ClInclude Include="LightingBaker.h" />
     <ClInclude Include="IndirectBake.h" />
     <ClInclude Include="WindowLighting.h" />
@@ -184,6 +191,13 @@
     <ClCompile Include="InspectorAssets.cpp" />
     <ClCompile Include="BakedLightingEditor.cpp" />
     <ClCompile Include="ScenePreviews.cpp" />
+    <ClCompile Include="ModelPreviews.cpp" />
+    <ClCompile Include="ModelStage.cpp" />
+    <ClCompile Include="GridSelection.cpp" />
+    <ClCompile Include="TileHover.cpp" />
+    <ClCompile Include="PreviewFraming.cpp" />
+    <ClCompile Include="MotionPreview.cpp" />
+    <ClCompile Include="PreviewInputs.cpp" />
     <ClCompile Include="LightingBaker.cpp" />
     <ClCompile Include="IndirectBake.cpp" />
     <ClCompile Include="WindowLighting.cpp" />

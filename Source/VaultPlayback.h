@@ -1,5 +1,7 @@
 #pragma once
 #include "AssetVault.h"
+#include "MotionPreview.h"
+#include "PreviewFraming.h"
 #include "VaultModel.h"
 
 namespace AssetVault
@@ -34,7 +36,7 @@ namespace AssetVault
 		int Frame() const;
 		void SeekFrame(int frame);
 		bool Advance(double now, double minimumInterval = 0);
-		Ember::Picture Render(int size, float yaw = .55f, float pitch = .34f, VaultModelGPU* gpu = nullptr,
+		Ember::Picture Render(int size, float yaw = PreviewFraming::yaw, float pitch = PreviewFraming::pitch, VaultModelGPU* gpu = nullptr,
 			Graphics::Handle* rendered = nullptr, ViewportCamera* camera = nullptr);
 		size_t Triangles() const;
 		std::vector<size_t> VisibleParts() const;
@@ -57,18 +59,15 @@ namespace AssetVault
 
 		fs::path root;
 		std::string signature;
-		std::set<std::string> boneNames, aliases;
+		Animation::BoneNames bones;
 		Animation::Rig remapped;
 		std::map<std::string, std::string> versions;
 		std::vector<Animation::Pose> poses;
 		std::vector<float4x4> world;
 		std::vector<std::vector<Vertex>> posed;
-		float3 center = float3::zero;
+		PreviewFraming framing;
 		float3 halfSize = float3::zero;
-		float span = 0;
 		double last = -1, playhead = 0;
-		int motion = -1;
-		float4x4 motionStart = float4x4::identity;
-		bool lockHeading = false;
+		Animation::MotionAnchor anchor;
 	};
 }

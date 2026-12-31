@@ -58,91 +58,6 @@ namespace AssetVault
 			try { return Version(CheckedPath(root, relative)); }
 			catch (const std::exception&) { return {}; }
 		}
-
-		bool MotionRoot(const std::string& name)
-		{
-			return name == "root" || name == "rootbone" || name == "rootmotion" || name == "motionroot";
-		}
-
-		int MotionBone(const Animation::Rig& rig, const Animation::Clip& clip, const std::vector<float4x4>& world, float span)
-		{
-			// Exporters often key stationary armature nodes at both ends of a take.
-			std::vector<bool> moving(rig.bones.size());
-			for (const auto& track : clip.tracks)
-			{
-				if (track.positions.size() < 2) continue;
-				const int parent = rig.bones.at(track.bone).parent;
-				const auto start = track.positions.front().value;
-				for (const auto& key : track.positions)
-				{
-					auto delta = key.value - start;
-					if (parent >= 0) delta = world.at(parent).TransformDir(delta);
-					if (std::max(std::abs(delta.x), std::abs(delta.z)) <= span * .00001f) continue;
-					moving[track.bone] = true;
-					break;
-				}
-			}
-
-			int root = -1, hips = -1;
-			for (int i = 0; i < int(rig.bones.size()); ++i)
-			{
-				const auto name = Animation::Canonical(rig.bones[i].name);
-				if (MotionRoot(name))
-				{
-					if (moving[i]) return i;
-					root = i;
-				}
-				if (moving[i] && (name == "hips" || name == "hip" || name == "pelvis")) hips = i;
-			}
-			if (hips >= 0) return hips;
-			if (root >= 0) return root;
-
-			// On unnamed rigs, follow a moving ancestor shared by most joints, never a single paw.
-			std::vector<size_t> joints(rig.bones.size());
-			for (const auto& skin : rig.skins)
-			{
-				if (skin.joints.empty()) joints.at(skin.node) = 1;
-				for (const auto& joint : skin.joints) joints.at(joint.bone) = 1;
-			}
-			if (rig.skins.empty()) std::ranges::fill(joints, 1);
-			const size_t total = std::ranges::count(joints, 1);
-			for (int i = int(joints.size()) - 1; i >= 0; --i)
-			{
-				const int parent = rig.bones[i].parent;
-				if (parent >= 0) joints[parent] += joints[i];
-			}
-			for (size_t i = 0; i < joints.size(); ++i)
-			{
-				if (moving[i] && joints[i] > total / 2) return int(i);
-			}
-			return -1;
-		}
-
-		float HeadingCorrection(const float4x4& start, const float4x4& current)
-		{
-			// Project all three axes onto the floor. FBX rigs can have a vertical local Z axis.
-			float dot = 0, cross = 0;
-			for (int axis = 0; axis < 3; ++axis)
-			{
-				auto a = current.Col3(axis);
-				auto b = start.Col3(axis);
-				dot += a.x * b.x + a.z * b.z;
-				cross += a.z * b.x - a.x * b.z;
-			}
-			return std::atan2(cross, dot);
-		}
-
-		Paths JointNames(const Animation::Rig& rig)
-		{
-			std::set<int> indices;
-			for (const auto& skin : rig.skins)
-			{
-				for (const auto& joint : skin.joints) indices.insert(joint.bone);
-			}
-			Paths names;
-			for (int index : indices) names.push_back(rig.bones.at(index).name);
-			return names;
-		}
 	}
 
 	std::string SourcePath(const std::string& key)
@@ -170,27 +85,27 @@ namespace AssetVault
 	std::vector<Candidate> PreviewCandidates(const Index& index, const std::string& path)
 	{
 		// Prefer a character close to the take, and never walk unrelated packs on disk.
-		auto slash = path.find('/');
+		size_t slash = path.find('/');
 		if (slash != path.npos)
 		{
-			auto next = path.find('/', slash + 1);
+			const size_t next = path.find('/', slash + 1);
 			if (next != path.npos) slash = next;
 		}
-		const auto folder = path.substr(0, slash + 1);
-		std::vector<std::pair<size_t, std::string>> ranked;
-		for (auto it = index.files.lower_bound(folder); it != index.files.end() && it->first.starts_with(folder); ++it)
+		const std::string folder = path.substr(0, slash + 1);
+		std::vector<Animation::Performer> models;
+		for (std::map<std::string, Asset>::const_iterator it = index.files.lower_bound(folder);
+			it != index.files.end() && it->first.starts_with(folder); ++it)
 		{
-			const auto& candidate = it->second;
+			const Asset& candidate = it->second;
 			if (!candidate.skinned || candidate.category != "Models" || candidate.path == path) continue;
-			auto common = std::mismatch(path.begin(), path.end(), candidate.path.begin(), candidate.path.end()).first - path.begin();
-			size_t score = common * 2 + size_t(candidate.clips.empty());
-			ranked.emplace_back(score, candidate.path);
+			models.push_back({candidate.path, candidate.clips.empty()});
 		}
-		std::ranges::stable_sort(ranked, std::greater<>(), &std::pair<size_t, std::string>::first);
+		constexpr size_t limit = 128;
 		std::vector<Candidate> result;
-		for (size_t i = 0; i < std::min<size_t>(128, ranked.size()); ++i)
+		for (size_t i : Animation::Rank(path, models))
 		{
-			const auto& candidate = index.files.at(ranked[i].second);
+			if (result.size() == limit) break;
+			const Asset& candidate = index.files.at(models[i].path);
 			result.push_back({candidate.path, candidate.joints});
 		}
 		return result;
@@ -198,24 +113,24 @@ namespace AssetVault
 
 	Picture Playback::Poster(const fs::path& directory, const std::string& key, const std::string& version)
 	{
-		const auto prefix = key.contains(separator) ? "clip-pose2:" : "posed:";
-		auto image = Thumbnail(directory, prefix + key, version);
-		auto info = image;
+		const std::string prefix = key.contains(separator) ? "clip-pose2:" : "posed:";
+		const fs::path image = Thumbnail(directory, prefix + key, version);
+		fs::path info = image;
 		info.replace_extension(".json");
 		std::string settings;
 		try
 		{
-			auto config = CacheFile(directory, "PreviewSettings.json");
+			const fs::path config = CacheFile(directory, "PreviewSettings.json");
 			if (fs::exists(config)) settings = Version(config);
 			if (fs::is_regular_file(image) && fs::is_regular_file(info) && fs::file_size(info) < 1024 * 1024)
 			{
-				auto cache = Json::parse(GameFiles::Read(info));
-				const auto& inputs = cache.at("inputs");
+				const Json cache = Json::parse(GameFiles::Read(info));
+				const Json& inputs = cache.at("inputs");
 				bool valid = cache.at("settings") == settings && inputs.is_object() && inputs.contains(SourcePath(key));
-				for (const auto& [path, stamp] : inputs.items())
+				for (Json::const_iterator input = inputs.cbegin(); input != inputs.cend(); ++input)
 				{
 					BackgroundJobManager::ThrowIfCancelled();
-					if (!valid || stamp.get<std::string>() != Stamp(directory, path))
+					if (!valid || input->get<std::string>() != Stamp(directory, input.key()))
 					{
 						valid = false;
 						break;
@@ -227,9 +142,9 @@ namespace AssetVault
 		catch (const BackgroundJobCancelled&) { throw; }
 		catch (const std::exception&) {}
 		Playback player(directory, key);
-		if (const auto* take = player.Current()) player.time = take->length * .25f;
+		if (const Animation::Clip* take = player.Current()) player.time = take->length * PreviewFraming::still;
 		BackgroundJobManager::ThrowIfCancelled();
-		auto picture = player.Render(160);
+		const Picture picture = player.Render(160);
 		BackgroundJobManager::ThrowIfCancelled();
 		try
 		{
@@ -241,7 +156,7 @@ namespace AssetVault
 			}
 			if (key == player.file && player.Triangles() && player.source == player.target)
 			{
-				auto count = Thumbnail(directory, key, version);
+				fs::path count = Thumbnail(directory, key, version);
 				GameFiles::Replace(count.replace_extension(".txt"), std::to_string(player.Triangles()));
 			}
 		}
@@ -252,14 +167,9 @@ namespace AssetVault
 	std::string Playback::Compatibility(const Paths& joints) const
 	{
 		if (joints.empty()) return "Unchecked";
-		size_t exact = 0, mapped = 0;
-		for (const auto& name : joints)
-		{
-			if (boneNames.contains(name)) ++exact;
-			if (aliases.contains(Animation::Canonical(name))) ++mapped;
-		}
-		if (exact == joints.size()) return "Compatible";
-		if (mapped >= 3 && mapped * 2 >= joints.size()) return "Retargetable";
+		const Animation::JointMatch match = bones.Compare(joints);
+		if (match == Animation::JointMatch::Exact) return "Compatible";
+		if (match == Animation::JointMatch::Retargetable) return "Retargetable";
 		return "Incompatible";
 	}
 
@@ -267,18 +177,14 @@ namespace AssetVault
 		: root(directory), file(SourcePath(key)), meshFile(file)
 	{
 		source = target = Open(file);
-		auto& rig = source->model.rig;
+		const Animation::Rig& rig = source->model.rig;
 		signature = Signature(rig);
 		ChooseClip(ClipName(key));
 		visible.assign(source->model.parts.size(), 1);
 		Watch();
 		if (rig.clips.empty()) return;
-		for (const auto& bone : rig.bones)
-		{
-			boneNames.insert(bone.name);
-			aliases.insert(Animation::Canonical(bone.name));
-		}
-		auto saved = Preference(Preferences(root), "meshes", signature);
+		bones = Animation::BoneNames(rig);
+		const std::string saved = Preference(Preferences(root), "meshes", signature);
 		if (saved == "skeleton" && ChooseMesh({}, false)) return;
 		if (!saved.empty() && ChooseMesh(saved, false)) return;
 		if (!source->model.parts.empty()) return;
@@ -399,12 +305,12 @@ namespace AssetVault
 		warning.clear();
 		try
 		{
-			auto next = path.empty() || path == file ? source : Open(path);
+			std::shared_ptr<VaultModel> next = path.empty() || path == file ? source : Open(path);
 			Animation::Rig result;
 			if (next != source)
 			{
-				auto& match = matches[path];
-				auto names = JointNames(next->model.rig);
+				std::string& match = matches[path];
+				const std::vector<std::string> names = Animation::JointNames(next->model.rig);
 				match = names.empty() ? "Incompatible" : Compatibility(names);
 				if (match != "Incompatible")
 				{
@@ -455,9 +361,9 @@ namespace AssetVault
 	void Playback::Reframe()
 	{
 		dirty = true;
-		span = 0;
+		framing.span = 0;
 		last = -1;
-		motion = -1;
+		anchor.Clear();
 	}
 
 	double Playback::FrameRate() const
@@ -552,9 +458,9 @@ namespace AssetVault
 
 	void Playback::Pose()
 	{
-		const auto& model = target->model;
-		const auto& rig = model.rig;
-		const auto* clip = Current();
+		const Animation::Model& model = target->model;
+		const Animation::Rig& rig = model.rig;
+		const Animation::Clip* clip = Current();
 		if (clip) rig.Sample(*clip, time, poses);
 		else
 		{
@@ -562,21 +468,12 @@ namespace AssetVault
 			for (size_t i = 0; i < poses.size(); ++i) poses[i] = rig.bones[i].rest;
 		}
 		rig.Matrices(poses, world);
-		if (motion >= 0 && inPlace && time != 0)
-		{
-			const auto& current = world.at(motion);
-			auto anchor = motionStart.TranslatePart();
-			anchor.y = current.TranslatePart().y;
-			auto correction = float4x4::identity;
-			if (lockHeading) correction = float4x4::RotateY(HeadingCorrection(motionStart, current));
-			correction.SetTranslatePart(anchor - correction.TransformDir(current.TranslatePart()));
-			for (auto& matrix : world) matrix = correction * matrix;
-		}
+		if (inPlace && time != 0) anchor.Apply(world);
 		posed.resize(model.parts.size());
 		for (size_t i = 0; i < model.parts.size(); ++i)
 		{
 			BackgroundJobManager::ThrowIfCancelled();
-			auto& vertices = posed[i];
+			std::vector<Vertex>& vertices = posed[i];
 			vertices.clear();
 			if (!visible[i]) continue;
 			vertices = model.parts[i].mesh.vertices;
@@ -603,23 +500,15 @@ namespace AssetVault
 	void Playback::Measure(const AABB& bounds)
 	{
 		// Freeze framing and floor height at the start of the take.
-		center = bounds.CenterPoint();
-		const auto size = bounds.Size();
-		span = std::max({size.x, size.y, size.z, .0001f});
-		halfSize = size * (.5f / span);
-		const auto& rig = target->model.rig;
-		const auto* clip = Current();
-		if (!clip) return;
-		motion = MotionBone(rig, *clip, world, span);
-		if (motion < 0) return;
-		motionStart = world.at(motion);
-		lockHeading = MotionRoot(Animation::Canonical(rig.bones[motion].name));
+		framing = PreviewFraming::Of(bounds);
+		halfSize = bounds.Size() * (.5f / framing.span);
+		if (const Animation::Clip* clip = Current()) anchor.Set(target->model.rig, *clip, world, framing.span);
 	}
 
 	Picture Playback::Render(int size, float yaw, float pitch, VaultModelGPU* gpu, Graphics::Handle* rendered,
 		ViewportCamera* camera)
 	{
-		const bool reframe = span == 0;
+		const bool reframe = framing.span == 0;
 		const float previous = time;
 		if (reframe) time = 0;
 		Pose();
@@ -635,17 +524,17 @@ namespace AssetVault
 		{
 			camera->Frame(yaw, pitch, halfSize);
 			if (!reframe || time != 0) bounds = PoseBounds();
-			camera->shadowCenter = (bounds.CenterPoint() - center) / span;
-			camera->shadowRadius = bounds.Size() * (.5f / span);
+			camera->shadowCenter = (bounds.CenterPoint() - framing.center) / framing.span;
+			camera->shadowRadius = bounds.Size() * (.5f / framing.span);
 		}
 		dirty = false;
 		if (skeleton || target->model.parts.empty() || meshFile.empty())
-			return RenderModel(*target, posed, size, yaw, pitch, center, span, world, camera);
+			return RenderModel(*target, posed, size, yaw, pitch, framing.center, framing.span, world, camera);
 		if (gpu && rendered && Graphics::Recording())
 		{
-			*rendered = gpu->Render(*target, posed, size, yaw, pitch, center, span, camera);
+			*rendered = gpu->Render(*target, posed, size, yaw, pitch, framing.center, framing.span, camera);
 			if (*rendered) return {};
 		}
-		return RenderModel(*target, posed, size, yaw, pitch, center, span, {}, camera);
+		return RenderModel(*target, posed, size, yaw, pitch, framing.center, framing.span, {}, camera);
 	}
 }

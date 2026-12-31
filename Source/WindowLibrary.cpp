@@ -495,7 +495,7 @@ void WindowLibrary::NavigateTo(ProjectFolder& folder, bool inspect)
 	restoreScroll = -1;
 	gridDirty = true;
 	ClearSelection(inspect);
-	box = {};
+	box.Reset();
 	scrollToTop = true;
 	revealCurrent = true;
 }
@@ -634,7 +634,7 @@ void WindowLibrary::DeleteResource(ProjectItem* item, ProjectFolder* folder)
 
 bool WindowLibrary::CanUseShortcuts() const
 {
-	return !box.pressed && dragged.empty() && !ImGui::GetDragDropPayload() &&
+	return !box.Pressed() && dragged.empty() && !ImGui::GetDragDropPayload() &&
 		!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
 		!ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
 }
@@ -917,7 +917,7 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 		newFileData.packageSource = entry.Path();
 	}
 	if (options.canCreate) DrawNewMenu(entry.folder);
-	if (options.canExpand && ImGui::MenuItem("Show meshes", nullptr, &entry.item->active))
+	if (options.canExpand && ImGui::MenuItem("Show meshes and clips", nullptr, &entry.item->active))
 	{
 		gridDirty = true;
 	}

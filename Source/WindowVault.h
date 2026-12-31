@@ -5,6 +5,8 @@
 #include "AudioTypes.h"
 #include "Window.h"
 #include "AssetGrid.h"
+#include "GridSelection.h"
+#include "TileHover.h"
 #include "EmberMedia.h"
 #include "ModuleAI.h"
 #include "FontPreview.h"
@@ -81,6 +83,7 @@ private:
 	const Asset& DisplayAsset(const std::string& path) const;
 	bool SelectionReady() const;
 	void SortResults(Paths& results) const;
+	GridSelection::Tiles Tiles() const;
 	void Tile(const Asset& item, int index);
 	void Details();
 	void Properties(const Asset& item, ImVec2 previewSize, const FontInformation* font);
@@ -113,7 +116,9 @@ private:
 	void DrawThumbnail(const Asset& item, ImVec2 center, float side);
 	void Dialogs();
 	void DialogFields(std::string_view mode);
+	void RecycleFields();
 	void ApplyDialog(std::string_view mode);
+	void Recycle();
 	void RenameTag();
 	void CreateFolder(const std::string& target);
 	void MoveEntry(const std::string& target);
@@ -162,6 +167,8 @@ private:
 	std::map<std::string, Paths> suggestions;
 	bool pickingLicense = false, revealSelection = false;
 	std::string anchor, message, tagText, oldTag, newTag, dialog, entry, editName;
+	GridSelection box{selected, anchor};
+	std::set<std::string> recycling;
 	bool dirty = true, destinationPicker = false;
 	static constexpr float defaultRightWidth = 413.f;
 	float rightWidth = defaultRightWidth;
@@ -181,9 +188,8 @@ private:
 	std::unique_ptr<AssetVault::Playback> mesh, hover;
 	BackgroundJob<std::unique_ptr<AssetVault::Playback>> hoverLoad, previewLoad;
 	std::string previewLoading;
-	std::string hoverKey, hoverLoading, assetSearch;
-	double hoverStart = 0;
-	int hoverFrame = -1;
+	std::string hoverLoading, assetSearch;
+	TileHover hoverTile;
 	ThumbnailImage hoverImage;
 	AssetVault::ExtractMode mode = AssetVault::ExtractMode::Complete;
 	std::string previewKey, previewText, previewError;

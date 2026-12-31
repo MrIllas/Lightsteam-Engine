@@ -19,9 +19,9 @@ namespace
 	void DrawName(const std::string& name, ImVec2 position, float width, int lines)
 	{
 		const float lineHeight = ImGui::GetFontSize();
-		auto* draw = ImGui::GetWindowDrawList();
-		auto* font = ImGui::GetFont();
-		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		ImFont* font = ImGui::GetFont();
+		const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
 		const char* start = name.c_str();
 		const char* end = start + name.size();
 		for (int line = 0; line < lines && start < end; ++line)
@@ -47,9 +47,9 @@ namespace
 	{
 		const float size = ImGui::GetFrameHeight();
 		const float unit = size / 10;
-		const auto pos = ImGui::GetCursorScreenPos();
-		auto* draw = ImGui::GetWindowDrawList();
-		const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+		const ImVec2 pos = ImGui::GetCursorScreenPos();
+		ImDrawList* draw = ImGui::GetWindowDrawList();
+		const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
 		if (list)
 		{
 			for (int y : {2, 5, 8})
@@ -63,7 +63,7 @@ namespace
 			{
 				for (int x : {1, 6})
 				{
-					const auto start = pos + ImVec2(x * unit, y * unit);
+					const ImVec2 start = pos + ImVec2(x * unit, y * unit);
 					draw->AddRectFilled(start, start + ImVec2(3 * unit, 3 * unit), color);
 				}
 			}
@@ -110,7 +110,7 @@ void AssetGrid::Layout(const std::function<int()>& selectedIndex)
 		const int focus = selectedIndex();
 		if (focus >= 0)
 		{
-			const float top = (focus / columns) * rowHeight;
+			const float top = RowTop(focus);
 			const float room = std::max(0.f, ImGui::GetWindowHeight() - tile.y);
 			scroll = std::clamp(scroll, top - room, top);
 		}
@@ -120,6 +120,37 @@ void AssetGrid::Layout(const std::function<int()>& selectedIndex)
 	{
 		firstVisible = static_cast<int>(ImGui::GetScrollY() / rowHeight) * columns;
 	}
+}
+
+float AssetGrid::RowTop(int index) const
+{
+	return float(index / columns) * rowHeight;
+}
+
+void AssetGrid::DrawTiles(int count, const std::function<void(int)>& draw, int include) const
+{
+	// Clip complete, fixed-height rows.
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, spacing);
+	ImGuiListClipper clipper;
+	clipper.Begin((count + columns - 1) / columns, rowHeight);
+	if (include >= 0) clipper.IncludeItemByIndex(include / columns);
+	while (clipper.Step())
+	{
+		for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row)
+		{
+			for (int col = 0; col < columns && row * columns + col < count; ++col)
+			{
+				if (col) ImGui::SameLine();
+				draw(row * columns + col);
+			}
+		}
+	}
+	ImGui::PopStyleVar();
+}
+
+bool AssetGrid::AfterLabel(const std::string& name, ImVec2 position) const
+{
+	return zoom == 0 && ImGui::GetMousePos().x > position.x + preview + 8 + ImGui::CalcTextSize(name.c_str()).x;
 }
 
 void AssetGrid::DrawLabel(const std::string& name, ImVec2 position, float reserved) const
