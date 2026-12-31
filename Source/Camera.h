@@ -17,7 +17,6 @@
 class Renderer;
 struct TexelProbe;
 struct VisualPick;
-struct RenderStyle;
 
 GraphicsPipeline ProjectGraphicsPipeline();
 
@@ -65,7 +64,7 @@ struct CameraOptions
 	Mode mode = Mode::MainOnly;
 	Clear clear = Clear::SolidColor;
 	float4 background = float4(.5f, .5f, .5f, 1);
-	std::string skybox, target, postMaterial, profileAsset;
+	std::string skybox, target;
 	float depth = 0;
 	int mask = -1;
 	bool culling = true;
@@ -73,19 +72,15 @@ struct CameraOptions
 	float ratio = 16.f / 9;
 	float4 rect = float4(0, 0, 1, 1);
 	float fov = 60, orthoSize = 5;
-	bool overridePost = false;
+	// Draw the scene's effects. Lighting, fog and the physical lens settings below stay either way.
+	bool postProcessing = true;
 	bool overrideEnvironment = false;
 	int debugView = 0;
 	float daylight = 0;
-	float exposure = 0;
 	bool physicalCamera = false;
 	float aperture = 8, shutterSeconds = 1.f / 125, iso = 100;
 	float EV100() const;
 	void ApplyPhysicalLens(PostSettings& settings, const Frustum& lens, int height, float frameSeconds) const;
-	bool autoExposure = false;
-	float adaptationRate = 3;
-	bool toneMap = false;
-	PostSettings post;
 	PolyxViewSettings polyx;
 
 	CameraRect Viewport(int width, int height) const;
@@ -115,6 +110,10 @@ public:
 	Camera& operator=(const Camera&) = delete;
 	CameraOptions options;
 	std::shared_ptr<const class SceneLighting> environment;
+	// The scene's effects from the last frame. The Polyx grid reserves the border that they need.
+	std::shared_ptr<const class PostProfile> effects;
+	// Keeps the full-screen materials of these effects loaded between frames.
+	std::vector<std::shared_ptr<class Material>> postEffects;
 	float3 sunDirection = float3::zero;
 	float3 sunColor = float3::zero;
 	bool showFog = true;
@@ -142,9 +141,6 @@ public:
 	// Reused by the Polyx pipeline between frames.
 	std::shared_ptr<TexelProbe> probe;
 	std::shared_ptr<VisualPick> picking;
-	std::vector<std::shared_ptr<class Material>> postEffects;
-	const RenderStyle* Style() const;
-	const PostSettings& EffectivePost() const;
 	StandardQuality Quality() const;
 	nlohmann::ordered_json Settings() const;
 	void Configure(const nlohmann::ordered_json& data);
@@ -155,7 +151,7 @@ public:
 	CameraRect Presented(Camera& result, int width, int height) const;
 	void TrackTurn(uint64_t frame);
 	void ResetExposure();
-	void PrepareExposure(const CameraMapping& mapping, int width, int height);
+	void PrepareExposure(const CameraMapping& mapping, int width, int height, float adaptationRate);
 	bool Turning() const;
 	// Preserve overlays with incompatible viewports use the output depth image.
 	bool standardStack = false;

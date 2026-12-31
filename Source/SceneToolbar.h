@@ -24,7 +24,7 @@ public:
 	bool openSnaps = false;
 
 private:
-	enum class Section { Canvas, Mode, Grid, Gizmos, Audio, Transform, Handles, Snap, Rect };
+	enum class Section { Canvas, Mode, Effects, Grid, Gizmos, Audio, Transform, Handles, Snap, Rect };
 	struct Group
 	{
 		Section section;
@@ -40,5 +40,7 @@ private:
 	void Grid(SceneSettings& settings, SceneProperties& scene);
 	void Snaps(Gizmos::SnapSettings& snaps);
 	void Layers(SceneSettings& settings);
+	// Chooses which effects of the scene its view shows. The asset and the Game stay the same.
+	void Effects(SceneSettings& settings, const GameObject& root);
 	ImGuiTextFilter filter;
 };

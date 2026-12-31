@@ -6,6 +6,8 @@
 
 #include <vector>
 #include <functional>
+#include <set>
+#include <string>
 #include "Camera.h"
 #include "Graphics.h"
 #include "ShadowAtlas.h"
@@ -43,6 +45,7 @@ struct RenderScene
 	const class LightProbeGrid* lightProbes = nullptr;
 	mutable std::shared_ptr<class DynamicIrradiance> dynamicIrradiance;
 	std::shared_ptr<const class SceneLighting> lighting;
+	std::shared_ptr<const class PostProfile> effects;
 	uint32_t sunId = 0;
 	float3 sunDirection = float3::zero;
 	float3 sunColor = float3::zero;
@@ -80,6 +83,8 @@ public:
 	bool sceneSky = true;
 	bool sceneFog = true;
 	bool scenePost = true;
+	// Effects by name and materials by ID that only the Scene view leaves out.
+	std::set<std::string> hiddenEffects;
 	bool sceneLighting = true;
 	unsigned cleanTarget = 0;
 	Camera* cleanCamera = nullptr;

@@ -24,6 +24,7 @@
 #include "ScriptRuntime.h"
 #include "SceneFormat.h"
 #include "SceneLighting.h"
+#include "PostProfile.h"
 #include "ModuleResources.h"
 #include "Prefabs.h"
 #include <algorithm>
@@ -320,32 +321,41 @@ bool ModuleScene::RequestBuildScene(size_t index)
 	return true;
 }
 
+// Checks that a new asset can be written next to the scene. Returns the scene path that names it.
+static std::string AssetDestination(const std::string& path)
+{
+	const FileSystemProperties* files = FileSystemProperties::Instance();
+	const std::string destination = path.empty() ? "Assets/Scenes/Untitled.sc" : path;
+	if (!SceneFormat::IsAssetPath(destination) || !files->CanUserWrite(destination) || Ember::VaultPath(destination))
+		throw std::runtime_error("Choose a writable scene location for the new asset.");
+	if (!files->RootOf(destination)) throw std::runtime_error("The scene must belong to a project folder.");
+	return destination;
+}
+
 void ModuleScene::CreateLighting(const std::string& path)
 {
 	if (Playing() || Locked() || app->game) return;
-	auto* files = FileSystemProperties::Instance();
-	const auto dest = path.empty() ? std::string("Assets/Scenes/Untitled.sc") : path;
-	if (!SceneFormat::IsAssetPath(dest) || !files->CanUserWrite(dest) || Ember::VaultPath(dest))
-		throw std::runtime_error("Choose a writable scene location for lighting.");
-	auto& root = *sProps->root;
-	const auto& color = root.ambient;
+	const std::string destination = AssetDestination(path);
+	GameObject& root = *sProps->root;
+	const float3& color = root.ambient;
 	nlohmann::ordered_json data = {{"ambient", {color.x, color.y, color.z}}};
-	if (auto* main = CameraProperties::Instance()->Main())
+	if (const ComponentCamera* main = CameraProperties::Instance()->Main())
 	{
-		const auto& camera = main->camera;
-		const auto& fog = camera.EffectivePost();
-		data["skybox"] = camera.options.skybox;
-		data["daylight"] = camera.options.daylight;
-		data["fogDensity"] = fog.fogDensity;
-		data["fogHeight"] = fog.fogHeight;
-		data["fogFalloff"] = fog.fogFalloff;
-		data["fogColor"] = fog.fogColor;
+		data["skybox"] = main->camera.options.skybox;
+		data["daylight"] = main->camera.options.daylight;
 	}
-	auto* package = files->RootOf(dest);
-	if (!package) throw std::runtime_error("The scene must belong to a project folder.");
-	auto id = SceneLighting::CreateAsset({}, dest, data);
-	app->resources->RefreshPackage(package);
+	const std::string id = SceneLighting::CreateAsset({}, destination, data);
+	app->resources->RefreshPackage(FileSystemProperties::Instance()->RootOf(destination));
 	root.lighting = id;
+}
+
+void ModuleScene::CreatePostProcessing(const std::string& path, const nlohmann::ordered_json& settings)
+{
+	if (Playing() || Locked() || app->game) return;
+	const std::string destination = AssetDestination(path);
+	const std::string id = PostProfile::CreateAsset({}, destination, settings);
+	app->resources->RefreshPackage(FileSystemProperties::Instance()->RootOf(destination));
+	sProps->root->postProcessing = id;
 }
 
 bool ModuleScene::SaveScene(const std::string& path)

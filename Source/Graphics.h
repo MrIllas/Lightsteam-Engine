@@ -294,15 +294,24 @@ namespace Graphics
 		float jitterX = 0, jitterY = 0;
 		float preExposure = 1, previousScale = 1;
 		bool displayFxaa = false;
+		// Keep the finished picture open as a layer on the same grid. Later cameras draw over it.
+		bool reopen = false;
 		Handle vectors = 0, previous = 0, output = 0;
 		bool lutActive = false, focusActive = false;
 		float skyReprojection[3][4]{};
 	};
+	// Full-screen materials that draw over the finished picture, and the view that they read.
+	struct FinalEffects
+	{
+		std::span<const std::shared_ptr<Material>> materials;
+		const ViewData* view = nullptr;
+	};
 	Handle BeginMotion(int outputWidth, int outputHeight);
 	void EndMotion(std::span<MotionStream*> streams);
 	void EndLayer(int x, int y, int width, int height, const float* crop,
-		bool opaque = true, float exposure = 0, bool toneMap = false, bool fxaa = false, const PostSettings& post = {},
-		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr, CameraFinish* finish = nullptr);
+		bool opaque = true, bool fxaa = false, const PostSettings& post = {},
+		std::span<const std::shared_ptr<Material>> effects = {}, const ViewData* view = nullptr, ExposureHistory* metering = nullptr, CameraFinish* finish = nullptr,
+		const FinalEffects& finalEffects = {});
 	void Viewport(int x, int y, int width, int height, const float* clearColor, bool clearDepth);
 	struct DrawCounts
 	{

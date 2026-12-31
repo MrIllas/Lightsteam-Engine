@@ -117,22 +117,29 @@ void MaterialEditor::ApplySnapshot(MaterialSlot& renderer, nlohmann::ordered_jso
 
 ResourceMaterial& MaterialEditor::MakeUnique(MaterialSlot& renderer, const Material& source, unsigned requiredAccess)
 {
-	auto* pool = ResourceProperties::Instance();
-	auto* asset = pool->Find<ResourceMaterial>(renderer.MaterialId().c_str());
-	const auto path = asset && asset->Editable() ? asset->GetAssetsFile() : "Assets/Default.material";
-	auto folderPath = path.substr(0, path.find_last_of('/'));
-	auto* folder = LibraryFiles::FindFolder(folderPath);
+	ResourceMaterial* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(renderer.MaterialId().c_str());
+	ResourceMaterial& copy = Duplicate(asset, source, requiredAccess);
+	renderer.AssignMaterial(copy.GetUUID());
+	return copy;
+}
+
+ResourceMaterial& MaterialEditor::Duplicate(ResourceMaterial* asset, const Material& source, unsigned requiredAccess)
+{
+	ResourceProperties* pool = ResourceProperties::Instance();
+	const std::string path = asset && asset->Editable() ? asset->GetAssetsFile() : "Assets/Default.material";
+	const std::string folderPath = path.substr(0, path.find_last_of('/'));
+	ProjectFolder* folder = LibraryFiles::FindFolder(folderPath);
 	if (!folder || !folder->CanUserWrite()) throw std::runtime_error("Choose a writable project folder.");
 	if ((folder->access & requiredAccess) != requiredAccess) throw std::runtime_error("No permission to copy a material into this folder.");
-	auto name = asset ? asset->GetName() : source.name;
+	std::string name = asset ? asset->GetName() : source.name;
 	if (!LibraryFiles::ValidName(name)) name = "Material";
-	auto file = LibraryFiles::UniqueName(folderPath, name + ".material", false, {});
-	auto target = folderPath + "/" + file;
-	auto id = LS_UUID::Generate();
-	auto data = source.Save();
+	const std::string file = LibraryFiles::UniqueName(folderPath, name + ".material", false, {});
+	const std::string target = folderPath + "/" + file;
+	const std::string id = LS_UUID::Generate();
+	nlohmann::ordered_json data = source.Save();
 	data["UUID"] = id;
 	data["Name"] = ProjectManager::GetFilename(file);
-	const auto destination = AssetVault::CheckedPath(".", target);
+	const std::filesystem::path destination = AssetVault::CheckedPath(".", target);
 	AssetVault::CheckedPath(".", target + ".meta");
 	GameFiles::Write(destination, data.dump(4));
 	try
@@ -145,15 +152,14 @@ ResourceMaterial& MaterialEditor::MakeUnique(MaterialSlot& renderer, const Mater
 		copy->Save();
 		if (!ProjectManager::Exists(target + ".meta")) throw std::runtime_error("Cannot save material metadata.");
 		ProjectManager::FolderSystemUpdate(folder);
-		auto* item = folder->GetFile(target);
+		ProjectItem* item = folder->GetFile(target);
 		if (!item) throw std::runtime_error("Cannot index " + target);
 		item->resUuid = id;
 		item->hasMeta = true;
 		if (!pool->resources.emplace(id, copy.get()).second) throw std::runtime_error("Material ID already in use.");
-		auto* created = copy.release();
+		ResourceMaterial* created = copy.release();
 		Resource::NotifyChanged();
 		pool->requestFullFolderFileCheck = true;
-		renderer.AssignMaterial(id);
 		if (ProjectHistory::current) ProjectHistory::current->Imported();
 		return *created;
 	}

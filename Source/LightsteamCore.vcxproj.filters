@@ -182,6 +182,12 @@
     <ClCompile Include="CameraSettings.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
+    <ClCompile Include="PostEffects.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="PostProfile.cpp">
+      <Filter>Source\Core\Render\Graphics</Filter>
+    </ClCompile>
     <ClCompile Include="CameraAsset.cpp">
       <Filter>Source\Core\GameObjects</Filter>
     </ClCompile>
@@ -562,6 +568,12 @@
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="PostSettings.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PostEffects.h">
+      <Filter>Header\Core\Render\Graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="PostProfile.h">
       <Filter>Header\Core\Render\Graphics</Filter>
     </ClInclude>
     <ClInclude Include="LightClusters.h">

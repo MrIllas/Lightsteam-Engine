@@ -29,7 +29,7 @@ Rasterized and Ray-tracing use the Forward+ pass. Ray-tracing adds Vulkan ray qu
 | Step | Rasterized and Ray-tracing | Polyx |
 | --- | --- | --- |
 | `Samples` | The requested MSAA, or 1 with FXAA | 1 |
-| `PlanPost` | Blends grading volumes and applies photographic exposure | Removes grading tables, lens effects and grain |
+| `PlanPost` | Applies photographic exposure | Removes the effects that `PostEffects` marks as unsupported |
 | `SharesGrid` | Yes. An overlay draws into the grid of the camera below it | No |
 | `MapView` | Fills the output | Fits the pixel grid, snaps orthographic cameras and pads the raster |
 | `PrepareScene` | Uses the shared scene | Copies the scene to snap groups, hold poses and mark walls |
@@ -54,9 +54,13 @@ A camera that cannot share its depth or destination with a stack can use a nativ
 
 ## Shared profiles and full-screen passes
 
-`CameraAsset` imports version 1 `.renderprofile` assets. Their list of up to eight materials and shared post settings are resolved per camera. Camera settings stay intact when a profile is edited or removed. The project default applies to inheriting cameras. A local camera material runs after the shared list. See [Project Settings](../Resources/Docs/Editor/Project-Settings.md#share-a-look-between-cameras).
+[PostEffects.cpp](../Source/PostEffects.cpp) defines every built-in effect once: its name, fields, ranges, starting value and Polyx support. The editor window, the asset format, C# and Ember all read this table. To add an effect, add its entry there, its values to `PostSettings`, its math to `Resolve.shader` and its class to [PostProcessing.cs](../Managed/Lightsteam/PostProcessing.cs).
 
-The renderer includes each effect's texture inputs when scheduling camera feeds. Effects alternate between two per-flight color images. The original depth image stays readable through the chain. The final resolve handles ink, optional color reduction and presentation. Both modes support a palette or a per-channel level count. Dithering uses a 4 × 4 Bayer pattern indexed by the logical raster. A snapped camera adds a grid offset so the pattern follows the world. A second full-screen effect allocates a second target. A camera with no shared or local effects skips both.
+`CameraAsset` imports the `.renderprofile` asset linked from the scene root, or the project default when the scene has none. `PostProfile::Collect` turns it into `RenderScene::effects` once per frame. The Scene view removes the effects hidden in its toolbar from its own copy. A camera only decides whether it draws the effects. See [Post-Processing](../Resources/Docs/Editor/Post-Processing.md).
+
+`PlanStack` groups the cameras that share a layer, and the effects run after the last one that has them on. When a camera without effects follows, the layer is resolved, reopened and drawn into again.
+
+The renderer includes each effect's texture inputs when scheduling camera feeds. Effects alternate between two per-flight color images. The original depth image stays readable through the chain. The final resolve handles ink, optional color reduction and presentation. When materials run after grading, the resolve writes to `finalPass` instead, the materials read that picture, and a plain copy puts color and depth into the output. Both modes support a palette or a per-channel level count. Dithering uses a 4 × 4 Bayer pattern indexed by the logical raster. A snapped camera adds a grid offset so the pattern follows the world. A second full-screen effect allocates a second target. A camera without material effects skips both.
 
 The texture importer can bake BC1 RGB or BC3 RGBA chains. `BlockCompression` validates the DDS layout and provides the CPU decode path. Graphics checks BC support, the UNORM and sRGB views, format limits, filtering and mip count. The upload uses tightly packed blocks, including the final partial blocks at small mips. Unsupported hardware uses the same quantized data expanded on the CPU. The player ships with both paths.
 

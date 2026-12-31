@@ -47,8 +47,8 @@ included in that build.
 `static string ProfileId { get; set; }`
 
 Assign an ID from `Graphics.Profiles` during Play to change quality for every
-game camera without a restart. Cameras keep their projection, transform and
-local post-processing overrides. The renderer resets camera history for the
+game camera without a restart. Cameras keep their projection and transform, and
+the scene keeps its post-processing asset. The renderer resets camera history for the
 new profile. A null ID throws `ArgumentNullException`. An unknown ID or a
 write outside Play throws `InvalidOperationException`.
 

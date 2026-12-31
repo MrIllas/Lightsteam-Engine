@@ -75,6 +75,7 @@ public:
 	std::unique_ptr<class LightProbeGrid> lightProbes;
 	std::shared_ptr<class DynamicIrradiance> dynamicIrradiance;
 	std::string lighting;
+	std::string postProcessing;
 
 	std::map<CO_TYPE, Component*> components;
 

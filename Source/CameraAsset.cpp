@@ -2,7 +2,7 @@
 #include "SceneLighting.h"
 #include "SkyFaces.h"
 #include "TextureImporter.h"
-#include "Camera.h"
+#include "PostProfile.h"
 #include "TextureLease.h"
 #include "GameConfig.h"
 #include "Material.h"
@@ -10,6 +10,7 @@
 #include "GameTime.h"
 #include "ResourceShader.h"
 #include "ResourceMaterial.h"
+#include "ResourceTexture.h"
 #include <algorithm>
 #include "ModuleResources.h"
 #include "ModuleFileSystem.h"
@@ -35,57 +36,11 @@ CameraAsset* CameraAsset::Find(const std::string& id, RESOURCE_TYPE kind)
 	return nullptr;
 }
 
-namespace
+std::shared_ptr<const PostProfile> CameraAsset::Effects()
 {
-	using Json = CameraAsset::Json;
-
-	// Use camera validation for the exact same ranges, defaults and color space.
-	Json ValidateStyle(const Json& values)
-	{
-		Camera camera;
-		const auto defaults = camera.Settings();
-		Json result = {{"version", 1}, {"effects", Json::array()}};
-		for (auto key : {"bloom", "bloomThreshold", "saturation", "contrast", "vignette", "outline",
-			"crease", "outlineWidth", "inkColor", "colorLevels", "palette", "dither",
-			"lift", "gamma", "gain", "gradingLut", "lutStrength", "localExposure", "gradingVolumes",
-			"depthOfField", "focusDistance", "motionBlur", "grain", "lensDistortion", "chromaticAberration",
-			"temperature", "tint", "fogDensity", "fogHeight", "fogFalloff", "fogColor"})
-			result[key] = defaults.at(key);
-		if (!values.is_object()) throw std::runtime_error("Expected a post-processing profile");
-		Json fields = Json::object();
-		for (const auto& [key, value] : values.items())
-		{
-			result.at(key) = value;
-			if (key != "version" && key != "effects") fields[key] = value;
-		}
-		if (!result.at("version").is_number_integer() || result.at("version") != 1)
-			throw std::runtime_error("Unsupported post-processing profile version");
-		const auto& effects = result.at("effects");
-		if (!effects.is_array() || effects.size() > 8)
-			throw std::runtime_error("A post-processing profile supports up to eight full-screen materials");
-		for (const auto& effect : effects)
-			if (!effect.is_string() || effect == "") throw std::runtime_error("Expected a full-screen material ID");
-		camera.Configure(fields);
-		return result;
-	}
-}
-
-const RenderStyle& CameraAsset::Style()
-{
-	if (type != RESOURCE_TYPE::RENDER_PROFILE) throw std::logic_error("Expected a post-processing profile");
-	if (!style)
-	{
-		auto fields = Settings();
-		auto result = std::make_unique<RenderStyle>();
-		result->effects = fields.at("effects").get<std::vector<std::string>>();
-		fields.erase("effects");
-		fields.erase("version");
-		Camera camera;
-		camera.Configure(fields);
-		result->post = camera.options.post;
-		style = std::move(result);
-	}
-	return *style;
+	if (type != RESOURCE_TYPE::RENDER_PROFILE) throw std::logic_error("Expected a post-processing asset");
+	if (!effects) effects = std::make_shared<PostProfile>(Settings());
+	return effects;
 }
 
 std::shared_ptr<const SceneLighting> CameraAsset::Lighting()
@@ -98,7 +53,7 @@ std::shared_ptr<const SceneLighting> CameraAsset::Lighting()
 CameraAsset::Json CameraAsset::Validate(RESOURCE_TYPE kind, const Json& values)
 {
 	if (kind == RESOURCE_TYPE::LIGHTING) return SceneLighting::Validate(values);
-	if (kind == RESOURCE_TYPE::RENDER_PROFILE) return ValidateStyle(values);
+	if (kind == RESOURCE_TYPE::RENDER_PROFILE) return PostProfile::Validate(values);
 	Json result;
 	if (kind == RESOURCE_TYPE::SKYBOX)
 	{
@@ -197,6 +152,46 @@ CameraAsset::Json CameraAsset::RuntimeSetting(const std::string& key, const Json
 	return settings.at(key);
 }
 
+static const CameraAsset::Json* FindEffect(const CameraAsset::Json& settings, const std::string& name)
+{
+	const CameraAsset::Json& effects = settings.at("effects");
+	if (effects.contains(name)) return &effects.at(name);
+	for (const CameraAsset::Json& entry : settings.at("materials"))
+		if (entry.at("material") == name) return &entry;
+	return nullptr;
+}
+
+static std::string LookupTexture(const CameraAsset::Json& settings)
+{
+	const CameraAsset::Json* lookup = FindEffect(settings, "ColorLookup");
+	return lookup ? lookup->at("texture").get<std::string>() : "";
+}
+
+static void CheckTexture(const CameraAsset::Json& settings)
+{
+	const std::string id = LookupTexture(settings);
+	if (!id.empty() && !ResourceProperties::Instance()->Find<ResourceTexture>(id.c_str()))
+		throw std::runtime_error("Color Lookup requires a texture asset");
+}
+
+CameraAsset::Json CameraAsset::RuntimeEffect(const std::string& name, const std::string& key, const Json& value)
+{
+	if (type != RESOURCE_TYPE::RENDER_PROFILE) throw std::logic_error("Expected a post-processing asset");
+	const Json* current = FindEffect(Settings(), name);
+	if (!current) throw std::runtime_error("The scene's post-processing no longer has this effect");
+	if (!current->contains(key) || key == "material") throw std::runtime_error("Unknown effect setting " + key);
+	if (value.is_null() || value == current->at(key)) return current->at(key);
+	Json next = settings;
+	const_cast<Json&>(*FindEffect(next, name))[key] = value;
+	next = Validate(type, next);
+	CheckTexture(next);
+	if (authored.is_null()) authored = settings;
+	settings = std::move(next);
+	effects.reset();
+	++revision;
+	return FindEffect(settings, name)->at(key);
+}
+
 void CameraAsset::ResetOverrides()
 {
 	if (authored.is_null()) return;
@@ -249,13 +244,14 @@ CameraAsset::Json CameraAsset::Check(const Json& values)
 	if (type == RESOURCE_TYPE::RENDER_PROFILE)
 	{
 		// Check new assignments before writing. A missing older reference can still be removed or repaired.
-		const std::vector<std::string> previous = Settings().at("effects").get<std::vector<std::string>>();
-		for (const Json& effect : next.at("effects"))
+		const Json& previous = Settings();
+		for (const Json& entry : next.at("materials"))
 		{
-			const std::string& id = effect.get_ref<const std::string&>();
-			if (std::ranges::contains(previous, id)) continue;
+			const std::string id = entry.at("material").get<std::string>();
+			if (FindEffect(previous, id)) continue;
 			if (!IsEffect(id)) throw std::runtime_error("Choose a material with a full-screen shader that reads the source texture.");
 		}
+		if (LookupTexture(next) != LookupTexture(previous)) CheckTexture(next);
 	}
 	return next;
 }
@@ -376,7 +372,7 @@ void CameraAsset::CleanInstance()
 	sky.reset();
 	panorama.reset();
 	for (auto& probe : probes) probe.reset();
-	style.reset();
+	effects.reset();
 	lighting.reset();
 	Graphics::Destroy(cubemap);
 	cubemap = 0;

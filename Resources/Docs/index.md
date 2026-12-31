@@ -30,6 +30,7 @@ Game has focus, F3 goes to the game.
 | Play a sound or crossfade music | [Audio Mixer](Editor/Audio-Mixer.md) and [Audio from C#](API/Audio.md) |
 | Make a menu or a HUD | [Build a game interface](Editor/Game-UI.md) |
 | Set up split screen or a camera feed | [Game](Editor/Game.md#cameras) and [Camera](API/Camera.md) |
+| Add bloom, outlines or my own screen effect | [Post-Processing](Editor/Post-Processing.md) |
 | Add a light | [Hierarchy](Editor/Hierarchy.md#nodes-and-primitives) |
 | Move a player with the keyboard | [Input and player movement](Scripting/Behaviours.md#input-and-player-movement) |
 | Shape a movement with a curve | [Curves](Editor/Inspector.md#curves) |

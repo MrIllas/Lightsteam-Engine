@@ -37,6 +37,7 @@
 #include "ResourceMaterial.h"
 #include "ResourceTexture.h"
 #include "CameraAsset.h"
+#include "PostProfile.h"
 #include "Primitives.h"
 #include "ComponentAnimator.h"
 #include "ComponentDirector.h"
@@ -612,6 +613,15 @@ namespace
 			root->ambient = ambient;
 			return {{"ambient", Xyz(ambient)}};
 		}
+		if (op == "scene_post_processing")
+		{
+			Require(!tree.Locked(root), "The scene root is locked.");
+			if (a.contains("asset")) root->postProcessing = AssetReference(a.at("asset"), {RESOURCE_TYPE::RENDER_PROFILE});
+			CameraAsset* asset = PostProfile::Find(*root);
+			Json result = {{"projectDefault", root->postProcessing.empty()}, {"asset", asset ? asset->GetAssetsFile() : ""}};
+			if (asset) result["settings"] = asset->Settings();
+			return result;
+		}
 		if (op == "material" && a.contains("path")) return EmberMaterials::Edit(EmberMaterials::FindMaterial(GetField(a, "path")), a);
 		auto* o = resolvedNode ? resolvedNode : Object(root, GetField(a, "node"));
 		Require(o != root, "Choose a node other than the scene root.");
@@ -856,10 +866,7 @@ namespace
 			bool main = patch.value("main", false);
 			patch.erase("main");
 			if (patch.contains("skybox")) patch["skybox"] = AssetReference(patch.at("skybox"), {RESOURCE_TYPE::SKYBOX});
-			if (patch.contains("profileAsset")) patch["profileAsset"] = AssetReference(patch.at("profileAsset"), {RESOURCE_TYPE::RENDER_PROFILE});
 			if (patch.contains("targetTexture")) patch["targetTexture"] = AssetReference(patch.at("targetTexture"), {RESOURCE_TYPE::RENDER_TEXTURE});
-			if (patch.contains("gradingLut")) patch["gradingLut"] = AssetReference(patch.at("gradingLut"), {RESOURCE_TYPE::TEXTURE});
-			if (patch.contains("postMaterial")) patch["postMaterial"] = AssetReference(patch.at("postMaterial"), {RESOURCE_TYPE::MATERIAL});
 			if (main) Require(c->ActiveInScene() && patch.value("renderMode", int(c->camera.options.mode)) != 2, "Choose an active screen camera.");
 			if (!patch.empty()) c->ApplySettings(patch);
 			if (main) c->MakeMain();
@@ -1888,7 +1895,7 @@ struct EmberEditor
 		auto cameraProperties = [&]()
 		{
 			auto properties = a.value("properties", Json::object());
-			for (auto key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe", "gradingLut"})
+			for (const char* key : {"panorama", "front", "back", "left", "right", "top", "bottom", "primaryProbe", "secondaryProbe"})
 				if (properties.contains(key)) properties[key] = AssetReference(properties.at(key), {RESOURCE_TYPE::TEXTURE});
 			if (properties.contains("generator"))
 			{
@@ -1896,10 +1903,15 @@ struct EmberEditor
 				CameraAsset::ValidateGenerator(id);
 				properties["generator"] = id;
 			}
-			if (properties.contains("effects") && properties.at("effects").is_array())
+			if (properties.contains("effects") && properties.at("effects").contains("ColorLookup"))
 			{
-				for (auto& entry : properties.at("effects"))
-					entry = AssetReference(entry, {RESOURCE_TYPE::MATERIAL});
+				Json& lookup = properties.at("effects").at("ColorLookup");
+				if (lookup.contains("texture")) lookup["texture"] = AssetReference(lookup.at("texture"), {RESOURCE_TYPE::TEXTURE});
+			}
+			if (properties.contains("materials"))
+			{
+				for (Json& entry : properties.at("materials"))
+					entry["material"] = AssetReference(entry.at("material"), {RESOURCE_TYPE::MATERIAL});
 			}
 			return properties;
 		};
@@ -1910,7 +1922,10 @@ struct EmberEditor
 			if (a.contains("properties"))
 			{
 				auto data = asset->Settings();
-				data.update(CameraAsset::Json(cameraProperties()));
+				const CameraAsset::Json changes = cameraProperties();
+				// An effect keeps the settings that are not named. Null removes it.
+				if (asset->GetType() == RESOURCE_TYPE::RENDER_PROFILE) data.merge_patch(changes);
+				else data.update(changes);
 				asset->Store(data);
 			}
 			return asset->Settings();
@@ -2075,7 +2090,7 @@ struct EmberEditor
 		std::vector<std::string> keys;
 		const auto& op = step.action;
 		const auto& args = step.args;
-		if (op == "configuration" || op == "project_settings" || op == "scene_lighting") keys.push_back(op);
+		if (op == "configuration" || op == "project_settings" || op == "scene_lighting" || op == "scene_post_processing") keys.push_back(op);
 		if (op == "place_ember") keys.push_back("Assets/Ember");
 		if (op == "material" && args.contains("path"))
 			keys.push_back(EmberMaterials::FindMaterial(GetField(args, "path")).GetAssetsFile());

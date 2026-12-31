@@ -164,82 +164,6 @@ namespace
 	}
 }
 
-static bool EffectField(const char* label, Inspector::Json& value, Inspector::FieldOptions options)
-{
-	options.filter = [](Resource& resource) { return CameraAsset::IsEffect(resource.GetUUID()); };
-	std::string id = value.get<std::string>();
-	if (!Inspector::AssetField(label, id, RESOURCE_TYPE::MATERIAL, false, options)) return false;
-	value = id;
-	return true;
-}
-
-static void PostProcessingFields(CameraAsset& asset, Inspector::Objects& controls)
-{
-	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
-	auto data = asset.Settings();
-	bool changed = false;
-	ImGui::SeparatorText("Post-Processing Profile");
-	for (auto scope : {Inspector::FieldScope::Shared, Inspector::FieldScope::Pipeline})
-	{
-		bool group = true;
-		for (auto& [key, field] : data.items())
-		{
-			if (key == "version" || key == "effects" || Inspector::GraphicsField(CAMERA, key) != scope) continue;
-			if (group && scope == Inspector::FieldScope::Pipeline)
-			{
-				ImGui::SeparatorText(GraphicsPipelineName(ProjectGraphicsPipeline()));
-				group = false;
-			}
-			ImGui::PushID(key.c_str());
-			{
-				Inspector::Row row(Inspector::Label(key), controls.column, false, field.is_number());
-				changed |= controls.Control(key, nullptr, {&field}, row.drag);
-			}
-			ImGui::PopID();
-		}
-	}
-	ImGui::SeparatorText("Full-screen effects");
-	ImGui::TextWrapped("Effects run in order on linear color before grading. Each reads the original camera depth.");
-	auto& effects = data.at("effects");
-	int remove = -1, move = -1;
-	for (int i = 0; i < int(effects.size()); ++i)
-	{
-		ImGui::PushID(i);
-		if (ImGui::SmallButton("Remove")) remove = i;
-		if (i > 0)
-		{
-			ImGui::SameLine();
-			if (ImGui::SmallButton("Up")) move = i;
-		}
-		ImGui::SameLine();
-		ImGui::SetNextItemWidth(-1);
-		// An empty effect would leave the list. Remove does that.
-		if (EffectField("##Effect", effects[i], {.optional = false})) changed = true;
-		ImGui::PopID();
-	}
-	if (remove >= 0)
-	{
-		effects.erase(effects.begin() + remove);
-		changed = true;
-	}
-	else if (move > 0)
-	{
-		std::swap(effects[move - 1], effects[move]);
-		changed = true;
-	}
-	if (effects.size() < 8)
-	{
-		Inspector::Row row("Add effect", controls.column);
-		Inspector::Json id = "";
-		if (EffectField("##Effect", id, {.empty = "Choose a material", .optional = false, .deferred = true}))
-		{
-			effects.push_back(id);
-			changed = true;
-		}
-	}
-	if (changed) Inspector::StoreSettings(asset, data);
-}
-
 static void CameraAssetFields(CameraAsset& asset)
 {
 	if (!asset.problem.empty()) ImGui::TextWrapped("%s", asset.problem.c_str());
@@ -475,15 +399,22 @@ void WindowInspector::DrawAssets()
 	else if (kind == Kind::Skybox || kind == Kind::RenderTexture || kind == Kind::PostProcessingProfile)
 	{
 		if (assets.size() != 1 || !dynamic_cast<CameraAsset*>(asset)) return;
+		if (kind == Kind::PostProcessingProfile)
+		{
+			GameObject* root = SceneProperties::Instance()->root;
+			ImGui::BeginDisabled(!root || ScriptUI::Scene().Playing() || ScriptUI::Scene().Locked());
+			const bool assigned = root && root->postProcessing == asset->GetUUID();
+			if (ImGui::Button(assigned ? "Open Post-Processing" : "Use for scene and open Post-Processing"))
+			{
+				root->postProcessing = asset->GetUUID();
+				EditorProperties::Instance()->openPostProcessing();
+			}
+			ImGui::EndDisabled();
+		}
 		ImGui::BeginDisabled(entry.folder.ReadOnly() || ScriptUI::Scene().Playing());
 		try
 		{
-			if (kind == Kind::PostProcessingProfile)
-			{
-				const std::vector<GameObject*> none;
-				Inspector::Objects controls{*panel, ScriptUI::Scene(), column, none};
-				PostProcessingFields(*static_cast<CameraAsset*>(asset), controls);
-			}
+			if (kind == Kind::PostProcessingProfile) panel->effects.Draw(*static_cast<CameraAsset*>(asset), panel->materials, column);
 			else CameraAssetFields(*static_cast<CameraAsset*>(asset));
 		}
 		catch (const std::exception& e)

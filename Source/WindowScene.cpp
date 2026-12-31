@@ -182,6 +182,8 @@ void WindowScene::RenderSpace()
 	origin.x += ImGui::GetStyle().ImageBorderSize;
 	origin.y += ImGui::GetStyle().ImageBorderSize;
 	camera.drawMode = settings.mode;
+	camera.renderer->scenePost = settings.effects;
+	camera.renderer->hiddenEffects = settings.hiddenEffects;
 	camera.renderer->overlay = &display;
 	bool hovered = input && !overTools && ImGui::IsItemHovered();
 	auto imageItem = ImGui::GetCurrentContext()->LastItemData;

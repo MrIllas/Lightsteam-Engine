@@ -1,6 +1,7 @@
 #include "PolyxGrid.h"
 #include "../../GameConfig.h"
 #include "../../PlayerAPI.h"
+#include "../../PostProfile.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,9 +126,13 @@ void PolyxGrid::Fit(const Camera& camera, CameraMapping& view)
 	const bool smooth = snapCamera && settings.smoothPan;
 	int guard = smooth ? 1 : 0;
 	// Reserve the combined filter footprint without changing the displayed lens.
-	const auto& post = camera.EffectivePost();
-	if (post.bloom > 0) guard += 4;
-	if (post.outline > 0) guard += post.outlineWidth;
+	// Cameras without effects keep the same grid, so that they can share one picture in a stack.
+	if (camera.effects)
+	{
+		const PostSettings& post = camera.effects->settings;
+		if (post.bloom > 0) guard += 4;
+		if (post.outline > 0) guard += post.outlineWidth;
+	}
 	view.width = view.columns + 2 * guard;
 	view.height = view.rows + 2 * guard;
 	bool fill = quality.pixelFit == PolyxQuality::Fit::Fill;

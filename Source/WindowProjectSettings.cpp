@@ -552,7 +552,8 @@ void WindowProjectSettings::ApplyChoice()
 
 void WindowProjectSettings::DrawPostProcessing(std::string& id)
 {
-	if (Inspector::AssetField("Post-processing profile", id, RESOURCE_TYPE::RENDER_PROFILE)) ApplyChoice();
+	if (Inspector::AssetField("Default post-processing", id, RESOURCE_TYPE::RENDER_PROFILE)) ApplyChoice();
+	ImGui::SetItemTooltip("Used by every scene without its own post-processing asset.");
 }
 
 void WindowProjectSettings::DrawProfileSettings()

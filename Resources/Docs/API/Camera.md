@@ -38,13 +38,13 @@ when the project uses Polyx.
 `bool StandardStackFallback { get; }`
 
 A `DontClear` overlay shares the base layer when the output rectangles and
-sampling grids agree. Polyx also requires matching crops and display effects.
+sampling grids agree. Polyx also requires matching crops.
 `StandardStackFallback` reports when incompatible depth sharing or a multiply
 blend forces the stack to draw at native output resolution. The pipeline stays
 active. Polyx retains motion snapping. Use `DepthOnly` when an overlay needs
 only the earlier color.
 
-An empty `DontClear` overlay with no post material or pending pick can be skipped.
+An empty `DontClear` overlay with no pending pick can be skipped.
 It leaves the earlier cameras' sampling, exposure and depth intact.
 
 ## Standard 3D quality
@@ -73,67 +73,31 @@ takes precedence.
 For a diagnostic view, set `DebugView` to a `CameraDebugView` value. Generated surface
 shaders can show `Depth`, `Normals`, `LightClusters`, `ShadowTiles`, `Occlusion` or
 `IndirectDiffuse`. Restore `Shaded` to see the material again. A custom fragment pass
-controls its own output. Turn off grading for raw comparisons.
+controls its own output. Turn off [PostProcessing](#postprocessing) for raw comparisons.
 
 ## Physical exposure
 
-In Rasterized or Ray-tracing, enable `PhysicalCamera` and turn off auto exposure
-for manual photographic control. `Aperture` is the f-number, `ShutterSeconds`
+In Rasterized or Ray-tracing, enable `PhysicalCamera` and turn off **Automatic** in the scene's
+**Exposure** effect for manual photographic control. `Aperture` is the f-number, `ShutterSeconds`
 is the exposure time and `ISO` is the sensitivity. The read-only `EV100`
 is log₂(aperture² × 100 / (shutter seconds × ISO)). Raising EV100 by one
-halves the light recorded. `Exposure` remains a compensation in stops.
+halves the light recorded. The **Exposure** effect remains a compensation in stops.
 
 The renderer scales bright scene values before writing half-float targets.
 Metering and temporal history account for that scale. Custom fragment programs
 that write lit scene color should call [LS_EncodeRadiance](../Assets/Shaders.md#lighting-a-pixel).
-Depth of field and motion blur have independent controls.
-
-## Advanced grading and lenses
-
-These controls apply in Rasterized and Ray-tracing. Set `OverridePost` to edit
-the camera's local effects when a post-processing asset is assigned. Neutral values
-for `Lift`, `Gamma` and `Gain` are black, white and white. For `GradingLut`, use a linear
-RGB strip of width N² and height N, with N between 2 and 128. Red varies fastest and
-blue selects the tile. Adjust `LutStrength` between 0 and 1.
-
-`LocalExposure` balances extremes in the neighborhood of each pixel. Up to 64 spherical
-`GradingVolumes` blend by camera position, weight and distance from the sphere. The blend
-can change exposure, temperature, tint, saturation, contrast and local exposure.
-
-Set `FocusDistance` in metres for focus blur. Strengths for
-`DepthOfField`, `MotionBlur`, `Grain` and `ChromaticAberration` range from 0 to 1.
-`LensDistortion` ranges from −1 to 1. All strengths start at zero.
-
-## White balance and height fog
-
-`Temperature` and `Tint` accept −1 to 1. Zero is neutral. Positive values shift
-towards warm and magenta respectively. In Rasterized or Ray-tracing, set `FogDensity` from 0 to 2
-at the world elevation `FogHeight` in metres. Density falls exponentially above that
-height. Set `FogFalloff` to 0 for uniform fog or up to 10 for a shallow layer.
-`FogColor` takes sRGB. Set `FogDensity` to 0 to turn fog off. A post-processing profile
-supplies camera fog until you enable **Override Post Effects**. A linked scene supplies fog ahead of either setting unless **Override Scene Lighting** is enabled.
 
 ## PostProcessing
 
-`PostProcessingProfile PostProcessing { get; set; }`
+`bool PostProcessing { get; set; }`
 
-A `.renderprofile` asset shares grading, ink, a palette and up to eight full-screen
-materials across cameras. Assign it under **Post-Processing Profile** in the
-Inspector or set `camera.PostProcessing` during Play. This property returns
-the local assignment. Set it to null to use the active graphics profile's
-default asset. With neither asset assigned, the camera uses its local effects.
+Draws the scene's [post-processing effects](PostProcessing.md) through this camera. Defaults to
+true. While false, the camera skips all of them, including exposure and tone mapping. Lighting, fog,
+anti-aliasing and [physical exposure](#physical-exposure) still apply.
 
-## OverridePost
-
-`bool OverridePost { get; set; }`
-
-Enable **Override Post Effects** to use the camera's local settings and skip the
-shared asset's full-screen materials. The camera's [PostMaterial](#camera-effects)
-always runs last in the material sequence, before grading. The override starts off.
-
-Script properties such as `Outline` and `Palette` always read and write the
-camera's local values. Enable the override to see those changes when a shared
-asset supplies the current effects.
+Cameras that share a picture through `DontClear` run the effects once, right after the last camera
+with this property on. Cameras drawn after it stay clean. A `DepthOnly` camera processes its own
+picture. Choose the effects in the [Post-Processing](../Editor/Post-Processing.md) window.
 
 ## EffectiveSamples
 
@@ -146,132 +110,21 @@ Check these properties after a draw or open **Statistics** on the camera to
 see the result. Unsupported devices and incompatible depth-sharing stacks can
 fall back to one sample.
 
-## AutoExposure
-
-`bool AutoExposure { get; set; }`
-
-`float AdaptationRate { get; set; }`
+## AutoExposureActive
 
 `bool AutoExposureActive { get; }`
 
 `void ResetExposure()`
 
-Enable automatic exposure to adapt to changes in scene brightness. It starts off. The
-`Exposure` setting adds compensation in stops to the automatic value. Set `AdaptationRate`
-between 0.1 and 20 (default 3). Higher values respond faster.
-
-Check `AutoExposureActive` after a draw. A device without the required high dynamic range
-target or compute support uses manual exposure. Cameras sharing a depth layer also share
-the final adjustment. Match their exposure settings and adaptation rates.
+Turn on **Automatic** in the scene's [Exposure](PostProcessing.md#built-in-effects) effect to adapt to
+changes in brightness. Check `AutoExposureActive` after a draw. A device without the required high
+dynamic range target or compute support uses manual exposure. Cameras sharing a depth layer also
+share the final adjustment.
 
 Automatic exposure holds its value while paused. A new main camera, a change in projection,
 profile or resolution, switching between Play and edit mode, and large camera jumps restart
 metering. Call `ResetExposure()` during Play for a deliberate cut within the same camera.
 For a shared layer, call it on the base camera that owns the exposure meter.
-
-## Camera effects
-
-The camera applies effects before the screen HUD. Set `PostMaterial` to a full-screen
-[material](Material.md) to process linear scene color before the grade. Set it to null to
-remove the effect. All values below are writable during Play.
-
-| Property | Default | Range and behavior |
-| --- | --- | --- |
-| `float Exposure` | 0 | -16 to 16 stops |
-| `bool ToneMap` | false | Maps bright highlights into display range |
-| `float Bloom` | 0 | 0 to 5 |
-| `float BloomThreshold` | 1 | 0 to 100 |
-| `float Saturation` and `float Contrast` | 1 | 0 to 2 |
-| `float Vignette` | 0 | 0 to 1 |
-
-## Outline
-
-`float Outline { get; set; }`
-
-Set the line strength from 0 (off, the default) to 1. Start with a depth outline at 0.8.
-Override the line color or exclude a mesh with [MeshRenderer.Ink](MeshRenderer.md#ink).
-A Polyx camera draws the lines on its pixel grid before enlargement.
-
-## OutlineWidth
-
-`int OutlineWidth { get; set; }`
-
-Choose 1 to 4 pixels, with 1 as the default. Set [Outline](#outline) above zero to see
-the lines. Width uses the camera grid. At 4x enlargement, a two-pixel line spans eight
-output pixels. Perspective texel splatting draws outlines on its full-resolution output.
-
-## InkColor
-
-`Color InkColor { get; set; }`
-
-Choose the sRGB line color for renderers using `InkMode.Camera`. The default is black.
-`Outline` controls opacity. The camera ignores the color's alpha. A custom [Palette](#palette)
-also applies to ink, so include the intended line color in your palette.
-
-## Crease
-
-`float Crease { get; set; }`
-
-With [Outline](#outline) enabled, set a threshold from 1 to 180 degrees for lines where
-surface normals change. Try 45 degrees for sharp corners. Lower angles pick out shallower
-bends. Set 0 (the default) to skip the normal comparison. Boundaries between meshes can
-still carry ink when the camera draws per-mesh lines or uses Polyx wall fade.
-
-Per-mesh ink and crease lines require a camera layer with readable depth and high dynamic
-range support. Cameras sharing a `DontClear` layer use a depth outline. The depth-only
-fallback skips outlines when Polyx wall fade is active to avoid tracing the cutouts.
-
-## ColorLevels
-
-`int ColorLevels { get; set; }`
-
-All three pipelines keep full color at 0, the default. Choose 2 through 256 levels per
-channel to reduce colors after grading. For 16 levels per channel, set
-`camera.ColorLevels = 16`. To add bands to lighting, choose a [Cel material](../Assets/Shaders.md).
-A nonempty palette takes precedence over Color Levels.
-
-## Palette
-
-`Color[] Palette { get; set; }`
-
-Choose up to 16 sRGB colors for the world. The camera maps the graded
-image and outlines to these colors before the screen HUD. Texture and screen overlays
-can add other colors through blending. Palette entries use RGB channels from 0 to 1.
-The image keeps its own alpha.
-
-In the Inspector, open **Palette**, click **Start with black and white**, edit the two
-swatches and add colors as needed. Click **Clear palette** to use **Color Levels** again.
-From a script, assign an empty array or null. Reading `Palette`
-returns a copy. Assign the array back after editing it.
-
-```csharp
-var camera = Camera.Main;
-if (camera != null)
-{
-    camera.OverridePost = true;
-    camera.Outline = 1;
-    camera.OutlineWidth = 2;
-    camera.InkColor = new Color(.09f, .08f, .17f);
-    camera.Palette = new[]
-    {
-        camera.InkColor,
-        new Color(.26f, .34f, .47f),
-        new Color(.72f, .56f, .45f),
-        new Color(1f, .91f, .72f)
-    };
-    camera.Dither = .5f;
-}
-```
-
-## Dither
-
-`float Dither { get; set; }`
-
-Choose a strength from 0 (the default) to 1. Dithering requires a palette or at least two color levels. With a custom palette,
-0 selects the closest color. Higher values mix in the second closest color using a
-4 by 4 pattern on the camera grid. With orthographic grid snapping enabled, the pattern
-stays aligned to the world as you pan. With Color Levels enabled, the same control softens
-gradients between adjacent levels.
 
 ## PixelZoom
 
@@ -368,7 +221,7 @@ Generated surface shaders use the same ordered cutout across walls closer than a
 front bounds. The camera protects a circle around each of the first eight eligible projected
 mesh bounds. Keep the protected bounds compact. A target crossing the near plane can lose
 its reveal. Physics queries and sun shadows continue to use solid walls. Use an independent
-camera layer for [ink](#outline) on a fading wall.
+camera layer for [ink](PostProcessing.md#outline) on a fading wall.
 
 ## TexelSplatting
 
@@ -653,7 +506,7 @@ Color behind the scene with `SolidColor`, and with `Skybox` when the sky is miss
 
 `bool OverrideEnvironment { get; set; }`
 
-Defaults to false. A linked [Lighting asset](../Editor/Lighting.md) supplies the sky, diffuse and specular intensity and fog. Set this property to true to use the camera sky, daylight and fog instead. The camera keeps its own clear mode, viewpoint, post effects and exposure. Scene lights and baked surfaces remain shared.
+Defaults to false. A linked [Lighting asset](../Editor/Lighting.md) supplies the sky, diffuse and specular intensity and fog. Set this property to true to use the camera sky and daylight instead, without fog. The camera keeps its own clear mode, viewpoint and physical exposure. Scene lights and baked surfaces remain shared.
 
 ## Skybox
 

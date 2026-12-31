@@ -129,6 +129,8 @@
     <ClInclude Include="Pipelines\RayTracing\RayLighting.h" />
     <ClInclude Include="LiveReflections.h" />
     <ClInclude Include="PostSettings.h" />
+    <ClInclude Include="PostEffects.h" />
+    <ClInclude Include="PostProfile.h" />
     <ClInclude Include="GraphicsLimits.h" />
     <ClInclude Include="GraphicsDepth.h" />
     <ClInclude Include="GraphicsTexture.h" />
@@ -166,6 +168,8 @@
     <ClInclude Include="AutoExposureSpirv.h" />
     <ClInclude Include="ExposureHistory.h" />
     <ClCompile Include="CameraSettings.cpp" />
+    <ClCompile Include="PostEffects.cpp" />
+    <ClCompile Include="PostProfile.cpp" />
     <ClInclude Include="CameraAsset.h" />
     <ClInclude Include="ComponentReflectionProbe.h" />
     <ClInclude Include="SceneLighting.h" />

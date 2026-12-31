@@ -468,10 +468,12 @@ namespace LibraryFiles
 				};
 				if (asset.type == RESOURCE_TYPE::RENDER_PROFILE)
 				{
-					if (data.contains("gradingLut")) remap(data.at("gradingLut"), RESOURCE_TYPE::TEXTURE);
-					if (data.contains("effects") && data.at("effects").is_array())
+					const Json::json_pointer lookup("/effects/ColorLookup/texture");
+					if (data.contains(lookup)) remap(data.at(lookup), RESOURCE_TYPE::TEXTURE);
+					if (data.contains("materials") && data.at("materials").is_array())
 					{
-						for (auto& id : data.at("effects")) remap(id, RESOURCE_TYPE::MATERIAL);
+						for (Json& entry : data.at("materials"))
+							if (entry.is_object() && entry.contains("material")) remap(entry.at("material"), RESOURCE_TYPE::MATERIAL);
 					}
 				}
 				else if (asset.type == RESOURCE_TYPE::LIGHTING)

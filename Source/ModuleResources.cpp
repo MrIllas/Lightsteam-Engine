@@ -351,8 +351,16 @@ void ModuleResources::UnloadResource(Resource* resource)
 	resProps->resources.erase(uuid);
 }
 
+static void ForgetScan(ProjectFolder& folder)
+{
+	folder.scanned = false;
+	for (ProjectFolder* child : folder.children) ForgetScan(*child);
+}
+
 void ModuleResources::RefreshPackage(ProjectFolder* package)
 {
+	// A folder that was scanned before can hold new files.
+	ForgetScan(*package);
 	ProjectManager::FolderSystemUpdate(package, true);
 	FolderFileCheck(package, true);
 }

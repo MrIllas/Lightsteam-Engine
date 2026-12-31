@@ -30,12 +30,6 @@ public sealed class RenderTexture : Texture
 	}
 }
 
-public sealed class PostProcessingProfile : Resource
-{
-	internal PostProcessingProfile(string id) : base(id) { }
-	public static new PostProcessingProfile Find(string id) => Resource.Find(id) as PostProcessingProfile;
-}
-
 public sealed class Skybox : Resource
 {
 	internal Skybox(string id) : base(id) { }
@@ -47,145 +41,31 @@ public sealed class Skybox : Resource
 	public float SecondaryProbeIntensity { get => (float)Setting("secondaryIntensity"); set => Setting("secondaryIntensity", value); }
 }
 
-public sealed record GradingVolume(Vector3 Center, float Radius = 5, float BlendDistance = 2, float Weight = 1,
-	float Exposure = 0, float Temperature = 0, float Tint = 0, float Contrast = 1, float Saturation = 1, float LocalExposure = 0);
-
 public sealed partial class Camera
 {
 	JsonNode Setting(string name, JsonNode value = null) => Query("setting." + name, value);
-	[Usage("Use this post-processing asset instead of the active graphics profile default.")]
-	public PostProcessingProfile PostProcessing
-	{
-		get => (string)Setting("profileAsset") is { Length: > 0 } id ? PostProcessingProfile.Find(id) : null;
-		set => Setting("profileAsset", value?.Id ?? "");
-	}
-	[Usage("Use this camera's sky, daylight and fog instead of the scene's Lighting asset.")]
+	[Usage("Draw the scene's post-processing effects through this camera. On by default. See the PostProcessing class for the effects.")]
+	public bool PostProcessing { get => (bool)Setting("postProcessing"); set => Setting("postProcessing", value); }
+	[Usage("Use this camera's sky and daylight, without fog, instead of the scene's Lighting asset.")]
 	public bool OverrideEnvironment { get => (bool)Setting("overrideEnvironment"); set => Setting("overrideEnvironment", value); }
-	[Usage("Replace shared grading, ink, palette and effects with this camera's settings.")]
-	public bool OverridePost { get => (bool)Setting("overridePost"); set => Setting("overridePost", value); }
-	public bool AutoExposure { get => (bool)Setting("autoExposure"); set => Setting("autoExposure", value); }
 	public bool PhysicalCamera { get => (bool)Setting("physicalCamera"); set => Setting("physicalCamera", value); }
 	public float Aperture { get => (float)Setting("aperture"); set => Setting("aperture", value); }
 	public float ShutterSeconds { get => (float)Setting("shutterSeconds"); set => Setting("shutterSeconds", value); }
 	public float ISO { get => (float)Setting("iso"); set => Setting("iso", value); }
 	public float EV100 => System.MathF.Log2(Aperture * Aperture * 100f / (ShutterSeconds * ISO));
-	public float AdaptationRate { get => (float)Setting("adaptationRate"); set => Setting("adaptationRate", value); }
 	public bool AutoExposureActive => (bool)Query("autoExposureActive");
 	public float Daylight { get => (float)Setting("daylight"); set => Setting("daylight", value); }
-	public float LocalExposure { get => (float)Setting("localExposure"); set => Setting("localExposure", value); }
-	public float DepthOfField { get => (float)Setting("depthOfField"); set => Setting("depthOfField", value); }
-	public float FocusDistance { get => (float)Setting("focusDistance"); set => Setting("focusDistance", value); }
-	public float MotionBlur { get => (float)Setting("motionBlur"); set => Setting("motionBlur", value); }
-	public float Grain { get => (float)Setting("grain"); set => Setting("grain", value); }
-	public float LensDistortion { get => (float)Setting("lensDistortion"); set => Setting("lensDistortion", value); }
-	public float ChromaticAberration { get => (float)Setting("chromaticAberration"); set => Setting("chromaticAberration", value); }
-	public float LutStrength { get => (float)Setting("lutStrength"); set => Setting("lutStrength", value); }
 	public bool TemporalActive => (bool)Query("temporalActive");
 	public bool MotionActive => (bool)Query("motionActive");
 	public bool LutActive => (bool)Query("lutActive");
 	public bool DepthOfFieldActive => (bool)Query("depthOfFieldActive");
 	public bool DynamicActive => (bool)Query("dynamicActive");
 	public void ResetMotion() => Query("resetMotion");
-	public Color Lift { get => ReadRgb(Setting("lift")); set => Setting("lift", WriteRgb(value)); }
-	public Color Gamma { get => ReadRgb(Setting("gamma")); set => Setting("gamma", WriteRgb(value)); }
-	public Color Gain { get => ReadRgb(Setting("gain")); set => Setting("gain", WriteRgb(value)); }
-	public Texture GradingLut
-	{
-		get => (string)Setting("gradingLut") is { Length: > 0 } id ? Texture.Find(id) : null;
-		set => Setting("gradingLut", value?.Id ?? "");
-	}
-	public GradingVolume[] GradingVolumes
-	{
-		get
-		{
-			var entries = Setting("gradingVolumes").AsArray();
-			var result = new GradingVolume[entries.Count];
-			for (int i = 0; i < entries.Count; ++i)
-			{
-				var v = entries[i];
-				var center = v["center"];
-				result[i] = new GradingVolume(new Vector3((float)center[0], (float)center[1], (float)center[2]),
-					(float)v["radius"], (float)v["blendDistance"], (float)v["weight"], (float)v["exposure"],
-					(float)v["temperature"], (float)v["tint"], (float)v["contrast"], (float)v["saturation"], (float)v["localExposure"]);
-			}
-			return result;
-		}
-		set
-		{
-			var entries = new JsonArray();
-			foreach (var v in value ?? System.Array.Empty<GradingVolume>())
-			{
-				entries.Add(new JsonObject
-				{
-					["center"] = new JsonArray(v.Center.X, v.Center.Y, v.Center.Z),
-					["radius"] = v.Radius, ["blendDistance"] = v.BlendDistance, ["weight"] = v.Weight,
-					["exposure"] = v.Exposure, ["temperature"] = v.Temperature, ["tint"] = v.Tint,
-					["contrast"] = v.Contrast, ["saturation"] = v.Saturation, ["localExposure"] = v.LocalExposure
-				});
-			}
-			Setting("gradingVolumes", entries);
-		}
-	}
 	public bool OcclusionActive => (bool)Query("occlusionActive");
 	public bool EffectiveFxaa => (bool)Query("effectiveFxaa");
 	public CameraDebugView DebugView { get => (CameraDebugView)(int)Setting("debugView"); set => Setting("debugView", (int)value); }
-	public float Temperature { get => (float)Setting("temperature"); set => Setting("temperature", value); }
-	public float Tint { get => (float)Setting("tint"); set => Setting("tint", value); }
-	public float FogDensity { get => (float)Setting("fogDensity"); set => Setting("fogDensity", value); }
-	public float FogHeight { get => (float)Setting("fogHeight"); set => Setting("fogHeight", value); }
-	public float FogFalloff { get => (float)Setting("fogFalloff"); set => Setting("fogFalloff", value); }
-	public Color FogColor { get => ReadRgb(Setting("fogColor")); set => Setting("fogColor", WriteRgb(value)); }
 	public void ResetExposure() => Query("resetExposure");
-	public float Exposure { get => (float)Setting("exposure"); set => Setting("exposure", value); }
-	public bool ToneMap { get => (bool)Setting("toneMap"); set => Setting("toneMap", value); }
 	public int EffectiveSamples => (int)Query("effectiveSamples");
-	public float Bloom { get => (float)Setting("bloom"); set => Setting("bloom", value); }
-	public float BloomThreshold { get => (float)Setting("bloomThreshold"); set => Setting("bloomThreshold", value); }
-	public float Saturation { get => (float)Setting("saturation"); set => Setting("saturation", value); }
-	public float Contrast { get => (float)Setting("contrast"); set => Setting("contrast", value); }
-	public float Vignette { get => (float)Setting("vignette"); set => Setting("vignette", value); }
-	public float Outline { get => (float)Setting("outline"); set => Setting("outline", value); }
-	[Usage("When Outline is enabled, draw creases where surface normals differ by 1 to 180 degrees. Zero switches crease lines off.")]
-	public float Crease { get => (float)Setting("crease"); set => Setting("crease", value); }
-	[Usage("Line width from 1 to 4 pixels of the camera grid. Requires Outline above zero.")]
-	public int OutlineWidth { get => (int)Setting("outlineWidth"); set => Setting("outlineWidth", value); }
-	static Color ReadRgb(JsonNode rgb) => new((float)rgb[0], (float)rgb[1], (float)rgb[2]);
-	static JsonArray WriteRgb(Color c) => new(c.R, c.G, c.B);
-
-	[Usage("Default sRGB line color on meshes that inherit camera ink. Outline controls opacity.")]
-	public Color InkColor
-	{
-		get => ReadRgb(Setting("inkColor"));
-		set => Setting("inkColor", WriteRgb(value));
-	}
-
-	[Usage("Color levels per channel in all pipelines. Zero keeps full color. Valid reductions range from 2 to 256.")]
-	public int ColorLevels { get => (int)Setting("colorLevels"); set => Setting("colorLevels", value); }
-
-	[Usage("Up to 16 sRGB colors. A palette overrides ColorLevels. Assign null or an empty array to clear it. Alpha is ignored.")]
-	public Color[] Palette
-	{
-		get
-		{
-			var entries = Setting("palette").AsArray();
-			var result = new Color[entries.Count];
-			for (int i = 0; i < result.Length; ++i) result[i] = ReadRgb(entries[i]);
-			return result;
-		}
-		set
-		{
-			var entries = new JsonArray();
-			if (value != null)
-			{
-				foreach (var color in value) entries.Add(WriteRgb(color));
-			}
-			Setting("palette", entries);
-		}
-	}
-
-	[Usage("Ordered dithering strength from 0 to 1 for ColorLevels or Palette. Zero turns it off.")]
-	public float Dither { get => (float)Setting("dither"); set => Setting("dither", value); }
-
 	JsonNode PolyxSetting(string name, JsonNode value = null) => Query("polyx." + name, value);
 	public float PixelZoom { get => (float)PolyxSetting("pixelZoom"); set => PolyxSetting("pixelZoom", value); }
 	[Usage("Snap motion and the orthographic lens to the pixel grid for this Polyx camera. On by default and independent of texel splatting.")]
@@ -224,12 +104,6 @@ public sealed partial class Camera
 	public float Depth { get => (float)Setting("depth"); set => Setting("depth", value); }
 	public int CullingMask { get => (int)Setting("cullingMask"); set => Setting("cullingMask", value); }
 	public bool FrustumCulling { get => (bool)Setting("frustumCulling"); set => Setting("frustumCulling", value); }
-	[Usage("A full-screen material applied to linear scene color before the camera grade. Set to null to disable.")]
-	public Material PostMaterial
-	{
-		get => (string)Setting("postMaterial") is { Length: > 0 } id ? Material.Find(id) : null;
-		set => Setting("postMaterial", value?.Id ?? "");
-	}
 	public Skybox Skybox
 	{
 		get => (string)Setting("skybox") is { Length: > 0 } id ? Skybox.Find(id) : null;

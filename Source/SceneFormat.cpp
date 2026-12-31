@@ -12,6 +12,7 @@
 #include "ComponentLight.h"
 #include "ComponentRigidbody.h"
 #include "ComponentUI.h"
+#include "GameConfig.h"
 #include "GameObject.h"
 #include "Prefabs.h"
 #include "LSUUID.h"
@@ -82,6 +83,8 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		}
 		if (object.contains("Lighting") && (!ids.empty() || !object.at("Lighting").is_string()))
 			throw std::runtime_error("Lighting must reference an asset on the scene root.");
+		if (object.contains("PostProcessing") && (!ids.empty() || !object.at("PostProcessing").is_string()))
+			throw std::runtime_error("Post-processing must reference an asset on the scene root.");
 		if (object.contains("LightProbes"))
 		{
 			if (!ids.empty()) throw std::runtime_error("Light probes belong on the scene root.");
@@ -221,6 +224,42 @@ void SceneFormat::Validate(const nlohmann::ordered_json& scene, bool requireCame
 		throw std::runtime_error("Select exactly one active main camera.");
 }
 
+std::string SceneFormat::CreateAsset(const std::filesystem::path& project, const std::string& scenePath,
+	const std::string& extension, RESOURCE_TYPE type, const nlohmann::ordered_json& data)
+{
+	namespace fs = std::filesystem;
+	fs::path scene(std::u8string(scenePath.begin(), scenePath.end()));
+	fs::path base = scene.parent_path() / scene.stem();
+	for (unsigned i = 0; i < 10000; ++i)
+	{
+		fs::path path = base;
+		if (i) path += " " + std::to_string(i);
+		path += extension;
+		fs::path meta = path;
+		meta += ".meta";
+		if (fs::exists(project / path) || fs::exists(project / meta)) continue;
+		const std::string id = LS_UUID::Generate();
+		const std::u8string utf8 = path.generic_u8string();
+		const std::u8string filename = path.stem().u8string();
+		const nlohmann::ordered_json metadata = {{"Asset Filepath", std::string(utf8.begin(), utf8.end())}, {"Project Filepath", ""},
+			{"UUID", id}, {"Name", std::string(filename.begin(), filename.end())}, {"Version", "1"},
+			{"Type", int(type)}};
+		GameFiles::Write(project / path, data.dump(4));
+		try
+		{
+			GameFiles::Write(project / meta, metadata.dump(4));
+		}
+		catch (...)
+		{
+			std::error_code ignored;
+			fs::remove(project / path, ignored);
+			throw;
+		}
+		return id;
+	}
+	throw std::runtime_error("Choose another name for the scene asset.");
+}
+
 nlohmann::ordered_json SceneFormat::CreateDefault(GraphicsPipeline pipeline)
 {
 	using Json = nlohmann::ordered_json;
@@ -245,8 +284,7 @@ nlohmann::ordered_json SceneFormat::CreateDefault(GraphicsPipeline pipeline)
 	LightSettings daylight;
 	if (pipeline != GraphicsPipeline::Polyx)
 	{
-		camera["Camera"] = {{"daylight", 1.f}, {"clearFlags", int(CameraOptions::Clear::Skybox)},
-			{"toneMap", true}};
+		camera["Camera"] = {{"daylight", 1.f}, {"clearFlags", int(CameraOptions::Clear::Skybox)}};
 		daylight.intensity = 2.7f;
 		daylight.shadows = true;
 		daylight.shadow.resolution = 1024;

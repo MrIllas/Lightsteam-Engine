@@ -85,6 +85,8 @@ public:
 	uint64_t generation = 1;
 	void NewScene();
 	void CreateLighting(const std::string& scenePath);
+	// Writes a post-processing asset next to the scene and links it.
+	void CreatePostProcessing(const std::string& scenePath, const nlohmann::ordered_json& settings);
 	void Exchange(SceneDocument& document);
 	void RelocateScene(const std::string& from, const std::string& to);
 

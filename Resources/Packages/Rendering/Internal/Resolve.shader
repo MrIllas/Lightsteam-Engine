@@ -27,6 +27,7 @@ Shader "Lightsteam/Resolve"
 	float4 focal; // near, far, orthographic, focus distance
 	float4 optics; // defocus, motion blur, distortion, chromatic aberration
 	float4 film; // grain, seed, velocity jitter
+	float4 shown; // The part of the image that reaches the output
 	Texture2D gradingTable;
 	SamplerState sampler_gradingTable;
 	Texture2D motionField;
@@ -290,6 +291,8 @@ Shader "Lightsteam/Resolve"
 			lensUV = saturate(input.uv + radial * dot(radial, radial) * optics.z * .08);
 		// Copy the same source texel as the color resolve for full-resolution world UI.
 		depth = sceneDepth.SampleLevel(sampler_sceneDepth, lensUV, 0);
+		// After the player's own final effects, only a copy is left to do.
+		if (effects.w > 2.5) return ReadColor(input.uv);
 		// The display pass receives an already warped and graded image. Only the
 		// original depth needs the lens transform again.
 		if (effects.w > 1.5) return FilterEdge(input.uv, ReadColor(input.uv));
@@ -327,7 +330,7 @@ Shader "Lightsteam/Resolve"
 			float noise = frac(52.982 * frac(dot(p, float2(.06711056, .00583715)))) - .5;
 			c = max(0, c + noise * film.x * .12 * sqrt(saturate(Luminance(c))));
 		}
-		float2 offset = (input.uv - crop.xy) / crop.zw * 2 - 1;
+		float2 offset = (input.uv - shown.xy) / shown.zw * 2 - 1;
 		c *= 1 - finish.x * smoothstep(.15, 2, dot(offset, offset));
 		if (finish.y > 0)
 		{

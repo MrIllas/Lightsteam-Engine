@@ -4,7 +4,7 @@ The Scene is where you place and move nodes. It has its own camera, separate fro
 
 ## Scene toolbar
 
-The icons at the top left of the Scene switch to **2D / Rect**, choose a draw mode, show the grid or gizmos, and preview audio. Hover over an icon for a tooltip. On the right, choose Move, Rotate or Scale, set the handle position and orientation, and adjust snapping.
+The icons at the top left of the Scene switch to **2D / Rect**, choose a draw mode, toggle [post-processing effects](Post-Processing.md#choose-what-the-scene-view-shows), show the grid or gizmos, and preview audio. Hover over an icon for a tooltip. On the right, choose Move, Rotate or Scale, set the handle position and orientation, and adjust snapping.
 
 In **2D / Rect**, use **Snap** and **Isolate** for the [Canvas](Game-UI.md). Click the cube icon at the top left to return to 3D.
 

@@ -25,6 +25,7 @@
 #include "MeshImporter.h"
 #include "RuntimeMaterials.h"
 #include "CameraAsset.h"
+#include "PostProfile.h"
 #include "Graphics.h"
 #include "imgui.h"
 #include <set>
@@ -425,6 +426,31 @@ namespace Scripts
 				auto& ambient = Root()->ambient;
 				if (set) ambient = {value.at(0), value.at(1), value.at(2)};
 				return Json::array({ambient.x, ambient.y, ambient.z});
+			}
+			if (op == "postProcessing")
+			{
+				// The ID is an effect name or a full-screen material. Without one, the key reads the whole asset.
+				CameraAsset* profile = PostProfile::Find(*Root());
+				if (key == "profile")
+				{
+					if (!set) return profile ? profile->GetUUID() : "";
+					if (!value.get<std::string>().empty() && !CameraAsset::Find(value.get<std::string>(), RESOURCE_TYPE::RENDER_PROFILE))
+						throw std::runtime_error("Choose a post-processing asset");
+					Root()->postProcessing = value.get<std::string>();
+					return true;
+				}
+				if (key == "effects")
+				{
+					Json found = Json::array();
+					if (!profile) return found;
+					// A deleted material draws nothing and has no name.
+					for (const Json& effect : PostProfile::List(profile->Settings()))
+						if (PostEffects::Find(effect.get<std::string>()) || ResourceProperties::Instance()->Find<Resource>(effect.get<std::string>().c_str()))
+							found.push_back(effect);
+					return found;
+				}
+				if (!profile) throw std::runtime_error("The scene has no post-processing asset");
+				return profile->RuntimeEffect(id, key, value);
 			}
 			if (op != "material" && RuntimeMaterials::Process(op, id, key, value, result)) return result;
 			if (op == "resources" || op == "resourceName") return RuntimeObjects::Resources(op, id);

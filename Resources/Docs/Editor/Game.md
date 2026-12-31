@@ -59,9 +59,9 @@ manually so the camera keeps its rotation.
 3. For a clear view through obstacles, give the actor the **Target** reveal role and
    each wall the **Blocker** role. Set **Wall Fade** to 0.5 on this camera. A rear wall
    remains solid.
-4. Raise **Outline** to 0.8 and set **Crease** to 45 degrees for sharp corners. Choose
+4. Add **Outline** in [Post-Processing](Post-Processing.md) and set **Crease** to 45 degrees for sharp corners. Choose
    **White** ink for a character against a dark wall, or **Off** to omit a mesh. Use an
-   [independent camera layer](../API/Camera.md#crease) for ink on fading walls.
+   [independent camera layer](../API/PostProcessing.md#outline) for ink on fading walls.
 5. Keep a second camera on **Standard** for a smooth portrait. Send it to a
    [camera feed](#camera-feeds) and display it in a screen HUD. The cameras share the scene
    and the simulation.

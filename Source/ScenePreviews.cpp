@@ -80,6 +80,7 @@ namespace
 		RenderScene scene;
 		Renderer::Collect(root.get(), scene);
 		if (!root->lighting.empty() && !scene.lighting) throw std::runtime_error("Missing scene lighting");
+		if (!root->postProcessing.empty() && !scene.effects) throw std::runtime_error("Missing scene post-processing");
 		auto target = Graphics::CreateTarget(width, height);
 		try
 		{

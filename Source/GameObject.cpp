@@ -274,6 +274,7 @@ nlohmann::ordered_json GameObject::Save()
 	{
 		data.data["Ambient"] = {ambient.x, ambient.y, ambient.z};
 		if (!lighting.empty()) data.data["Lighting"] = lighting;
+		if (!postProcessing.empty()) data.data["PostProcessing"] = postProcessing;
 		if (lightProbes) data.data["LightProbes"] = lightProbes->Save();
 	}
 
@@ -293,6 +294,7 @@ void GameObject::Load(nlohmann::JsonData data)
 	layer = data.data.value("Layer", 0);
 	lightProbes.reset();
 	lighting = data.data.value("Lighting", "");
+	postProcessing = data.data.value("PostProcessing", "");
 	if (data.data.contains("LightProbes"))
 		lightProbes = std::make_unique<LightProbeGrid>(data.data.at("LightProbes"));
 	if (data.data.contains("Ambient"))

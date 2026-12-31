@@ -7,6 +7,7 @@
 #include "GameObject.h"
 #include "Material.h"
 #include "Renderer.h"
+#include "SceneFormat.h"
 
 #include <cmath>
 
@@ -213,37 +214,7 @@ SceneLighting::Json SceneLighting::Validate(const Json& values)
 
 std::string SceneLighting::CreateAsset(const std::filesystem::path& project, const std::string& scenePath, const Json& values)
 {
-	namespace fs = std::filesystem;
-	fs::path scene(std::u8string(scenePath.begin(), scenePath.end()));
-	auto base = scene.parent_path() / scene.stem();
-	for (unsigned i = 0; i < 10000; ++i)
-	{
-		auto path = base;
-		if (i) path += " " + std::to_string(i);
-		path += ".lighting";
-		auto meta = path;
-		meta += ".meta";
-		if (fs::exists(project / path) || fs::exists(project / meta)) continue;
-		auto id = LS_UUID::Generate();
-		const auto utf8 = path.generic_u8string();
-		const auto filename = path.stem().u8string();
-		Json metadata = {{"Asset Filepath", std::string(utf8.begin(), utf8.end())}, {"Project Filepath", ""},
-			{"UUID", id}, {"Name", std::string(filename.begin(), filename.end())}, {"Version", "1"},
-			{"Type", int(RESOURCE_TYPE::LIGHTING)}};
-		GameFiles::Write(project / path, Validate(values).dump(4));
-		try
-		{
-			GameFiles::Write(project / meta, metadata.dump(4));
-		}
-		catch (...)
-		{
-			std::error_code ignored;
-			fs::remove(project / path, ignored);
-			throw;
-		}
-		return id;
-	}
-	throw std::runtime_error("Choose another name for the scene lighting.");
+	return SceneFormat::CreateAsset(project, scenePath, ".lighting", RESOURCE_TYPE::LIGHTING, Validate(values));
 }
 
 SceneLighting::SceneLighting(const Json& data)
@@ -286,10 +257,10 @@ SceneLighting::SceneLighting(const Json& data)
 	giCenter = Color(data.at("giCenter"));
 	giSpacing = data.at("giSpacing");
 	giStrength = data.at("giStrength");
-	fog.fogDensity = data.at("fogDensity");
-	fog.fogHeight = data.at("fogHeight");
-	fog.fogFalloff = data.at("fogFalloff");
-	fog.fogColor = data.at("fogColor").get<std::array<float, 3>>();
+	fogDensity = data.at("fogDensity");
+	fogHeight = data.at("fogHeight");
+	fogFalloff = data.at("fogFalloff");
+	fogColor = Color(data.at("fogColor"));
 }
 
 void SceneLighting::Collect(const GameObject& root, RenderScene& scene)
@@ -337,10 +308,6 @@ void SceneLighting::Resolve(Camera& camera, const RenderScene& scene)
 	const auto& lighting = *camera.environment;
 	camera.options.skybox = lighting.skybox;
 	camera.options.daylight = lighting.daylight;
-	camera.options.post.fogColor = lighting.fog.fogColor;
-	camera.options.post.fogDensity = lighting.fog.fogDensity;
-	camera.options.post.fogHeight = lighting.fog.fogHeight;
-	camera.options.post.fogFalloff = lighting.fog.fogFalloff;
 	if (lighting.atmosphere && lighting.skybox.empty() && camera.Pipeline() != GraphicsPipeline::Polyx)
 	{
 		// Treat the authored sun as above-atmosphere irradiance. Surface lighting,

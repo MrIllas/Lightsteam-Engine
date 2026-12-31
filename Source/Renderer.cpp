@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "ForwardPass.h"
 #include "SceneLighting.h"
+#include "PostProfile.h"
 #include "ModuleCamera3D.h"
 #include "ComponentCamera.h"
 #include "ModuleResources.h"
@@ -138,6 +139,7 @@ void RenderScene::SelectLods(Camera& camera, const CameraMapping& mapping)
 void RenderScene::Clear()
 {
 	lighting = nullptr;
+	effects = nullptr;
 	sunId = 0;
 	sunDirection = sunColor = float3::zero;
 	lightProbes = nullptr;
@@ -220,6 +222,7 @@ void Renderer::Collect(GameObject* root, RenderScene& scene, const std::function
 	std::vector<ComponentMeshRenderer*> skins;
 	CollectNode(root, scene, exclude, skins);
 	SceneLighting::Collect(*root, scene);
+	PostProfile::Collect(*root, scene);
 	if (scene.lighting && scene.lighting->dynamicGI)
 	{
 		if (!root->dynamicIrradiance) root->dynamicIrradiance = std::make_shared<DynamicIrradiance>();
@@ -413,7 +416,7 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 	// Scene navigation and picking always use the editor lens. Borrow only the
 	// presentation from the main camera, never its transform, viewport or mask.
 	auto* main = CameraProperties::Instance()->Main();
-	if (!scene.lighting && !main && sceneLighting)
+	if (!scene.lighting && !scene.effects && !main && sceneLighting)
 	{
 		Draw(lens, dimensions, scene, indices);
 		return;
@@ -424,36 +427,33 @@ void Renderer::DrawEditor(Camera& lens, float2 dimensions, const RenderScene& sc
 	view.CopyView(lens);
 	auto& settings = view.options;
 	view.sceneView = true;
-	settings.overridePost = true;
 	settings.overrideEnvironment = false;
+	// The Scene toolbar decides which effects show here, not the checkbox of a camera.
+	settings.postProcessing = true;
 	settings.clear = sceneSky ? CameraOptions::Clear::Skybox : CameraOptions::Clear::SolidColor;
 	view.showFog = sceneFog;
 	if (!sceneLighting && view.drawMode == DrawMode::Shaded) view.drawMode = DrawMode::Unlit;
+	const bool shaded = view.drawMode == DrawMode::Shaded;
+	view.effects.reset();
+	if (scenePost && shaded && scene.effects)
+	{
+		PostProfile shown = scene.effects->Without(hiddenEffects);
+		// The Scene view of a Polyx project draws with Rasterized. Show what the game will show.
+		if (ProjectGraphicsPipeline() == GraphicsPipeline::Polyx) PostEffects::KeepPolyx(shown.settings);
+		view.effects = std::make_shared<PostProfile>(std::move(shown));
+	}
 	if (main)
 	{
 		const auto& options = main->camera.options;
 		settings.skybox = options.skybox;
 		settings.daylight = options.daylight;
 		settings.background = options.background;
-		const auto& post = main->camera.EffectivePost();
-		settings.post.fogColor = post.fogColor;
-		settings.post.fogDensity = post.fogDensity;
-		settings.post.fogHeight = post.fogHeight;
-		settings.post.fogFalloff = post.fogFalloff;
-		if (scenePost && view.drawMode == DrawMode::Shaded)
+		if (shaded)
 		{
-			settings.post = post;
-			settings.profileAsset = options.profileAsset;
-			settings.overridePost = options.overridePost;
-			settings.postMaterial = options.postMaterial;
-			settings.exposure = options.exposure;
 			settings.physicalCamera = options.physicalCamera;
 			settings.aperture = options.aperture;
 			settings.shutterSeconds = options.shutterSeconds;
 			settings.iso = options.iso;
-			settings.toneMap = options.toneMap;
-			settings.autoExposure = options.autoExposure;
-			settings.adaptationRate = options.adaptationRate;
 		}
 	}
 	const int width = int(dimensions.x), height = int(dimensions.y);

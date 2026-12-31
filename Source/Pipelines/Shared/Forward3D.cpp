@@ -3,22 +3,21 @@
 #include <algorithm>
 #include <cmath>
 
-void Forward3D::PlanPost(const Camera& camera, PostSettings& post, float& exposure, float& preExposure) const
+void Forward3D::PlanPost(const Camera& camera, PostSettings& post, float& preExposure) const
 {
 	const auto& options = camera.options;
-	exposure += post.BlendVolumes(camera.frustum.pos.ptr());
-	if (options.physicalCamera && !options.autoExposure)
+	if (options.physicalCamera && !post.autoExposure)
 	{
-		// Saturation-based photographic exposure, with Exposure as compensation.
-		exposure -= options.EV100() + std::log2(1.2f);
+		// Saturation-based photographic exposure, with the Exposure effect as compensation.
+		post.exposure -= options.EV100() + std::log2(1.2f);
 	}
-	exposure = std::clamp(exposure, -32.f, 24.f);
+	post.exposure = std::clamp(post.exposure, -32.f, 24.f);
 	if (options.debugView) return;
 	// Reserve highlight headroom before the first FP16 write. Keep automatic
 	// metering independent of both the storage scale and exposure compensation.
-	if (options.autoExposure) preExposure = Camera::captureScale;
-	else if (exposure < -4 || options.physicalCamera)
-		preExposure = std::exp2(std::clamp(std::floor(exposure), -12.f, 0.f));
+	if (post.autoExposure) preExposure = Camera::captureScale;
+	else if (post.exposure < -4 || options.physicalCamera)
+		preExposure = std::exp2(std::clamp(std::floor(post.exposure), -12.f, 0.f));
 }
 
 void Forward3D::PreparePost(const Camera& camera, const CameraMapping& view, float frameSeconds, bool lens,

@@ -15,6 +15,7 @@
 #include "Physics.h"
 #include "GameConfig.h"
 #include "PlayerAPI.h"
+#include "PostProfile.h"
 #include "NumberField.h"
 #include <algorithm>
 #include <stdexcept>
@@ -29,7 +30,8 @@ namespace Inspector
 			const auto& view = cameras->OwnsGameView(component) ? cameras->gameView : component.camera;
 			if (view.stats.rendered && view.Quality().temporalUpscaling && !view.stats.temporalActive)
 				ImGui::TextWrapped("Temporal reconstruction requires an independent view with readable depth and HDR.");
-			if (view.options.autoExposure && view.stats.rendered && !view.stats.autoExposureActive)
+			const bool automatic = view.options.postProcessing && view.effects && view.effects->settings.autoExposure;
+			if (automatic && view.stats.rendered && !view.stats.autoExposureActive)
 				ImGui::TextWrapped("Using manual exposure. Auto exposure needs HDR, compute support and a compatible stack.");
 			const int requested = view.Quality().antiAliasing;
 			if (requested > 1 && !view.stats.temporalActive && view.stats.rendered && view.stats.effectiveSamples != requested)
@@ -88,13 +90,11 @@ namespace Inspector
 			if (key == "connected") return "Connected to";
 			if (key == "trigger") return "Is Trigger";
 			if (key == "fov") return "Field of View";
-			if (key == "profileAsset") return "Post-Processing Profile";
+			if (key == "postProcessing") return "Post-Processing";
 			if (key == "overrideEnvironment") return "Override Scene Lighting";
-			if (key == "overridePost") return "Override Post Effects";
 			if (key == "polyxSnap") return "Snap Pivot";
 			if (key == "polyxYaw") return "Yaw Step";
 			if (key == "texelSplatting") return "Texel Splatting (Experimental)";
-			if (key == "crease") return "Crease (degrees)";
 			if (key == "polyxStatic") return "Static for Texel Splatting";
 			if (key == "polyxReveal") return "Reveal Role";
 			if (key == "poseRate") return "Pose Rate";
@@ -104,143 +104,6 @@ namespace Inspector
 			if (key == "viewport") return "X / Y / W / H";
 			return Label(key);
 		}
-		bool IsCameraFinish(const std::string& key)
-		{
-			return key == "lift" || key == "gamma" || key == "gain" || key == "gradingLut" || key == "lutStrength" ||
-				key == "localExposure" || key == "gradingVolumes" || key == "depthOfField" || key == "focusDistance" ||
-				key == "motionBlur" || key == "grain" || key == "lensDistortion" || key == "chromaticAberration";
-		}
-
-		bool IsPostField(const std::string& key)
-		{
-			return IsCameraFinish(key) || key == "temperature" || key == "tint" || key.starts_with("fog") ||
-				key == "bloom" || key == "bloomThreshold" || key == "saturation" || key == "contrast" ||
-				key == "vignette" || key == "outline" || key == "crease" || key == "outlineWidth" ||
-				key == "inkColor" || key == "colorLevels" || key == "palette" || key == "dither";
-		}
-
-		bool EditVolumes(const std::vector<Json*>& cells, bool mixed)
-		{
-			const auto [count, different] = CollectionLengths(cells);
-			std::string title = mixed ? "Mixed" : std::to_string(count) + " volumes";
-			if (!ImGui::BeginCombo("##Volumes", title.c_str(), ImGuiComboFlags_HeightLarge)) return false;
-			bool changed = false;
-			ImGui::TextWrapped("World-space spheres. Blend Distance fades the grade outside the radius.");
-			if (different) ImGui::TextWrapped("Lengths differ. Only shared indices are editable.");
-			for (size_t i = 0; i < count; ++i)
-			{
-				ImGui::PushID(int(i));
-				bool remove = false;
-				if (ImGui::TreeNode("##Volume", "Volume %d", int(i + 1)))
-				{
-					float split = .38f;
-					const GradingVolume defaults;
-					std::vector<Json> values(cells.size());
-					std::vector<Json*> members;
-					for (auto& value : values) members.push_back(&value);
-					auto edit = [&](const char* key, const Json& initial, double low, double high)
-					{
-						for (size_t j = 0; j < cells.size(); ++j) values[j] = cells[j]->at(i).value(key, initial);
-						Row row(Label(key), split, false, true, initial.is_array());
-						const bool edited = initial.is_array() ? Vector(members, {"X", "Y", "Z"}, row.drag, false, low, high, .1)
-							: Number(members, row.drag, low, high, .01);
-						if (!edited) return;
-						for (size_t j = 0; j < cells.size(); ++j) cells[j]->at(i)[key] = values[j];
-						changed = true;
-					};
-					edit("center", defaults.center, -1e8, 1e8);
-					edit("radius", defaults.radius, 0, 1e6);
-					edit("blendDistance", defaults.blendDistance, 0, 1e6);
-					edit("weight", defaults.weight, 0, 1);
-					edit("exposure", defaults.exposure, -16, 16);
-					edit("temperature", defaults.temperature, -1, 1);
-					edit("tint", defaults.tint, -1, 1);
-					edit("contrast", defaults.contrast, 0, 2);
-					edit("saturation", defaults.saturation, 0, 2);
-					edit("localExposure", defaults.localExposure, 0, 1);
-					ImGui::BeginDisabled(different);
-					remove = ImGui::Button("Remove volume");
-					ImGui::EndDisabled();
-					ImGui::TreePop();
-				}
-				ImGui::PopID();
-				if (remove)
-				{
-					for (auto* cell : cells) cell->erase(i);
-					changed = true;
-					break;
-				}
-			}
-			if (!different && count < 64 && ImGui::Button("Add volume"))
-			{
-				for (auto* cell : cells) cell->push_back(Json::object());
-				changed = true;
-			}
-			ImGui::EndCombo();
-			return changed;
-		}
-
-		bool EditPalette(const std::vector<Json*>& cells, bool mixed)
-		{
-			const auto [count, different] = CollectionLengths(cells);
-			const auto& value = *cells.front();
-			std::string label = "None";
-			if (!value.empty()) label = std::to_string(value.size()) + (value.size() == 1 ? " color" : " colors");
-			if (mixed) label = "Mixed palettes";
-			if (!ImGui::BeginCombo("##Palette", label.c_str(), ImGuiComboFlags_HeightLarge)) return false;
-			bool changed = false;
-			if (different) ImGui::TextWrapped("Lengths differ. Only shared indices are editable.");
-			for (size_t i = 0; i < count; ++i)
-			{
-				ImGui::PushID(int(i));
-				auto color = value.at(i).get<std::array<float, 3>>();
-				ImGui::SetNextItemWidth(-ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
-				if (ImGui::ColorEdit3("##Color", color.data(), ImGuiColorEditFlags_Float))
-				{
-					const auto before = value.at(i);
-					for (auto* cell : cells) Merge(cell->at(i), before, color);
-					changed = true;
-				}
-				ImGui::SameLine();
-				ImGui::BeginDisabled(different);
-				bool remove = ImGui::Button("-", ImVec2(ImGui::GetFrameHeight(), 0));
-				ImGui::EndDisabled();
-				ImGui::SetItemTooltip("Remove this color");
-				ImGui::PopID();
-				if (remove)
-				{
-					for (auto* cell : cells) cell->erase(i);
-					changed = true;
-					break;
-				}
-			}
-			ImGui::BeginDisabled(different);
-			if (value.empty())
-			{
-				if (ImGui::Button("Start with black and white"))
-				{
-					for (auto* cell : cells) *cell = Json::array({{0.f, 0.f, 0.f}, {1.f, 1.f, 1.f}});
-					changed = true;
-				}
-			}
-			else
-			{
-				if (value.size() < 16 && ImGui::Button("Add color"))
-				{
-					for (auto* cell : cells) cell->push_back(Json::array({.5f, .5f, .5f}));
-					changed = true;
-				}
-				if (ImGui::Button("Clear palette"))
-				{
-					for (auto* cell : cells) cell->clear();
-					changed = true;
-				}
-			}
-			ImGui::EndDisabled();
-			ImGui::EndCombo();
-			return changed;
-		}
-
 		FieldOptions JointOptions(const std::vector<GameObject*>& nodes)
 		{
 			FieldOptions options;
@@ -256,20 +119,13 @@ namespace Inspector
 			auto id = value.get<std::string>();
 			auto type = key == "Mesh Uuid" ? RESOURCE_TYPE::MESH : RESOURCE_TYPE::MATERIAL;
 			if (key == "skybox") type = RESOURCE_TYPE::SKYBOX;
-			if (key == "profileAsset") type = RESOURCE_TYPE::RENDER_PROFILE;
 			if (key == "targetTexture") type = RESOURCE_TYPE::RENDER_TEXTURE;
-			if (key == "gradingLut") type = RESOURCE_TYPE::TEXTURE;
 			bool changed = false;
 			if (key == "connected")
 				changed = SceneField("##Reference", id, {}, "object", "", mixed, options);
 			else
 				changed = AssetField("##Reference", id, type, mixed, options);
 			if (changed) value = id;
-			if (key == "profileAsset")
-			{
-				auto* profile = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
-				if (profile && !profile->problem.empty()) ImGui::TextWrapped("%s", profile->problem.c_str());
-			}
 			if (key == "targetTexture")
 			{
 				auto* target = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_TEXTURE);
@@ -293,7 +149,7 @@ namespace Inspector
 		{
 			return polyx ? FieldScope::Pipeline : FieldScope::Hidden;
 		}
-		if (IsCameraFinish(key) || key.starts_with("fog") || key == "daylight" || key == "debugView" ||
+		if (key == "daylight" || key == "debugView" ||
 			key == "physicalCamera" || key == "aperture" || key == "shutterSeconds" || key == "iso")
 		{
 			return polyx ? FieldScope::Hidden : FieldScope::Pipeline;
@@ -316,7 +172,7 @@ namespace Inspector
 				key == "aspectMode" || key == "customAspect") return "Projection";
 			if (key == "clearFlags" || key == "background" || key == "skybox") return "Environment";
 			if (key == "renderMode" || key == "depth" || key == "cullingMask" || key == "frustumCulling" ||
-				key == "targetTexture" || key == "postMaterial") return "Rendering";
+				key == "targetTexture" || key == "postProcessing") return "Rendering";
 			if (key == "viewport") return "Viewport Rect";
 			return "Shading and effects";
 		}
@@ -363,7 +219,7 @@ namespace Inspector
 			value = on;
 		}
 		else if (!script && (key == "Mesh Uuid" || key == "Material Uuid" || key == "material" || key == "connected" ||
-			key == "skybox" || key == "targetTexture" || key == "postMaterial" || key == "profileAsset" || key == "gradingLut"))
+			key == "skybox" || key == "targetTexture"))
 			{
 			changed = Reference(key, value, mixed, key == "connected" ? JointOptions(nodes) : FieldOptions{});
 		}
@@ -517,21 +373,7 @@ namespace Inspector
 			changed = ImGui::ColorEdit4("##Color", v);
 			for (int i = 0; i < 4; ++i) value[i] = v[i];
 		}
-		else if (!script && key == "gradingVolumes")
-		{
-			return EditVolumes(cells, mixed);
-		}
-		else if (!script && (key == "lift" || key == "gamma" || key == "gain"))
-		{
-			float low = key == "lift" ? -1.f : (key == "gamma" ? .1f : 0.f);
-			float high = key == "lift" ? 1.f : 4.f;
-			return Vector(cells, {"R", "G", "B"}, delta, false, low, high, .005);
-		}
-		else if (!script && key == "palette")
-		{
-			return EditPalette(cells, mixed);
-		}
-		else if (!script && (key == "color" || key == "inkColor" || key == "fogColor"))
+		else if (!script && key == "color")
 		{
 			float rgb[] = {value.at(0), value.at(1), value.at(2)};
 			changed = ImGui::ColorEdit3("##Value", rgb, ImGuiColorEditFlags_Float);
@@ -577,34 +419,10 @@ namespace Inspector
 				if (key == "shadowNormalBias") return Number(cells, delta, 0, 1, .001, " m", false);
 				if (key == "shadowDistance") return Number(cells, delta, .1, 1e6, .1, " m", false);
 				if (key == "daylight") return Number(cells, delta, 0, 8, .01, "", false);
-				if (key == "focusDistance") return Number(cells, delta, .01, 1e6, .05, " m", false);
-				if (key == "lensDistortion") return Number(cells, delta, -1, 1, .01, "", false);
-				if (IsCameraFinish(key)) return Number(cells, delta, 0, 1, .01, "", false);
-				if (key == "fogDensity") return Number(cells, delta, 0, 2, .005, "", false);
-				if (key == "temperature" || key == "tint") return Number(cells, delta, -1, 1, .01, "", false);
-				if (key == "fogHeight") return Number(cells, delta, -1e6, 1e6, .1, " m", false);
-				if (key == "fogFalloff") return Number(cells, delta, 0, 10, .01, "", false);
 				if (key == "pixelZoom") return Number(cells, delta, 1, 16, .01, "x", false);
 				if (key == "poseRate") return Number(cells, delta, 0, 120, 1, " Hz", true);
 				if (key == "polyxYaw") return Number(cells, delta, 0, 360, 1, " deg", false);
-				if (key == "bloom") return Number(cells, delta, 0, 5, .01, "", false);
-				if (key == "bloomThreshold") return Number(cells, delta, 0, 100, .02, "", false);
-				if (key == "saturation" || key == "contrast") return Number(cells, delta, 0, 2, .01, "", false);
-				if (key == "outlineWidth") return Number(cells, delta, 1, 4, 1, " px", true);
-				if (key == "colorLevels")
-				{
-					if (!Number(cells, delta, 0, 256, 1, "", true)) return false;
-					for (auto* cell : cells)
-					{
-						if (*cell == 1) *cell = before == 0 ? 2 : 0;
-					}
-					return true;
-				}
-				if (key == "dither") return Number(cells, delta, 0, 1, .01, "", false);
-				if (key == "crease") return Number(cells, delta, 0, 180, 1, "", false);
-				if (key == "vignette" || key == "outline" || key == "wallFade") return Number(cells, delta, 0, 1, .01, "", false);
-				if (key == "adaptationRate") return Number(cells, delta, .1, 20, .1, "", false);
-				if (key == "exposure") return Number(cells, delta, -16, 16, .02, " EV", false);
+				if (key == "wallFade") return Number(cells, delta, 0, 1, .01, "", false);
 				if (key == "customAspect" || key == "orthographicSize" || key == "near" || key == "far") lo = .0001;
 				if (key == "fov")
 				{
@@ -842,7 +660,6 @@ namespace Inspector
 		}
 		const auto pipeline = ProjectGraphicsPipeline();
 		const bool polyx = pipeline == GraphicsPipeline::Polyx;
-		const bool hasStyle = camera && camera->camera.Style();
 		bool expanded = true;
 		auto container = part.Container();
 		auto fields = [&](Json& data) -> Json& { return container.empty() ? data : data.at(container); };
@@ -877,20 +694,12 @@ namespace Inspector
 				if (key == "fov" && schema.at("projection") != 0) continue;
 				if (key == "orthographicSize" && schema.at("projection") == 0) continue;
 				if (key == "customAspect" && schema.at("aspectMode") != 6) continue;
-				if (key == "bloomThreshold" && schema.at("bloom") == 0) continue;
-				if (key == "focusDistance" && schema.value("depthOfField", 0.f) == 0) continue;
-				if (key == "lutStrength" && schema.value("gradingLut", "") == "") continue;
 				const auto* root = SceneProperties::Instance()->root;
 				const bool linked = root && !root->lighting.empty();
 				if (key == "overrideEnvironment" && !linked) continue;
 				if (linked && !schema.value("overrideEnvironment", false) &&
-					(key == "skybox" || key == "daylight" || key.starts_with("fog"))) continue;
+					(key == "skybox" || key == "daylight")) continue;
 				if (key == "daylight" && schema.value("skybox", "") != "") continue;
-				if (camera && !schema.value("overridePost", false))
-				{
-					if (hasStyle && IsPostField(key)) continue;
-					if (!hasStyle && key == "overridePost") continue;
-				}
 				if (polyx)
 				{
 					const bool perspective = schema.at("projection") == 0;
@@ -898,10 +707,8 @@ namespace Inspector
 					const bool snapCamera = !perspective && schema.at("pixelSnapping") == true;
 					if (!snapCamera && (key == "smoothPan" || key == "snapDuringTurns")) continue;
 				}
-				if (schema.value("outline", 0.f) <= 0 && (key == "crease" || key == "outlineWidth" || key == "inkColor")) continue;
 				if (key == "background" && schema.at("clearFlags") > 1) continue;
 				if (key == "targetTexture" && schema.at("renderMode") != 2) continue;
-				if (key == "adaptationRate" && !schema.value("autoExposure", false)) continue;
 				if ((key == "aperture" || key == "shutterSeconds" || key == "iso") &&
 					!schema.value("physicalCamera", false)) continue;
 			}
@@ -1004,7 +811,7 @@ namespace Inspector
 			ImGui::PushID(key.c_str());
 			{
 				const auto kind = script ? record.value("kind", "") : "";
-				const bool array = kind == "collection" || (!script && (key == "gradingVolumes" || key == "palette"));
+				const bool array = kind == "collection";
 				const bool lengthsDiffer = array && CollectionLengths(cells).different;
 				const bool reference = kind == "resource" || kind == "object" || kind == "component" || kind == "script";
 				const bool vector = kind == "vector" || (!script && values.front().is_array());
@@ -1030,21 +837,12 @@ namespace Inspector
 					changed = Control(script ? "" : particleMode ? "particleMode" : key, script ? record : Json{}, cells, row.drag);
 					if (part.type == PARTICLE_EMITTER && key == "softDistance")
 						ImGui::SetItemTooltip("Fade at opaque surfaces when scene depth is available. Zero disables the depth copy.");
-					if (!script && key == "profileAsset") ImGui::SetItemTooltip("Use this post-processing profile for the camera. Leave empty to inherit the graphics profile's effects.");
-					if (!script && key == "overridePost") ImGui::SetItemTooltip("Use the camera's grading, ink and palette instead of the asset's settings and effect stack. The camera Post Material still runs.");
-					if (!script && key == "gradingLut") ImGui::SetItemTooltip("Horizontal N squared by N linear RGB strip, N = 2 to 128. Red varies fastest, blue selects the tile.");
-					if (!script && key == "autoExposure") ImGui::SetItemTooltip("Adjust exposure to scene brightness. Exposure adds compensation in stops.");
-					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Use aperture, shutter time and ISO for manual exposure. Auto Exposure takes priority.");
+					if (!script && key == "postProcessing") ImGui::SetItemTooltip("Show the scene's effects through this camera. Edit them in View > Rendering > Post-Processing.");
+					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Use aperture, shutter time and ISO for manual exposure. Automatic exposure in the post-processing takes priority.");
 					if (!script && key == "pixelSnapping") ImGui::SetItemTooltip("Snap object motion and the orthographic camera to the pixel grid in this view. Turning this off keeps texel splatting and the grid resolution unchanged.");
 					if (!script && key == "smoothPan") ImGui::SetItemTooltip("Keep the scene snapped to the grid and pan one display pixel at a time. At 2x or larger, turn this off for whole grid steps.");
 					if (!script && key == "texelSplatting") ImGui::SetItemTooltip("On by default. Orthographic views keep their pixel grid and Smooth Pan. Perspective views use full resolution. Adds a camera color and depth pass.");
-					if (!script && key == "ink") ImGui::SetItemTooltip("Set Outline on the camera. Choose Camera to inherit its ink, Off to skip this mesh, or a color override.");
-					if (!script && key == "outlineWidth") ImGui::SetItemTooltip("Line width on the camera grid before enlargement.");
-					if (!script && key == "inkColor") ImGui::SetItemTooltip("Used by meshes set to Camera ink. An enabled palette also maps this color.");
-					if (!script && key == "colorLevels") ImGui::SetItemTooltip("Zero keeps full color. Choose 2 to 256 levels per channel.");
-					if (!script && key == "palette") ImGui::SetItemTooltip("Optionally map to up to 16 sRGB colors. Overrides Color Levels.");
-					if (!script && key == "dither") ImGui::SetItemTooltip("Ordered dithering for Color Levels or Palette. Zero keeps the closest color.");
-					if (!script && key == "crease") ImGui::SetItemTooltip("Draw edges where adjacent normals differ by at least this angle. Zero disables crease lines.");
+					if (!script && key == "ink") ImGui::SetItemTooltip("Needs the Outline effect. Choose Camera to use the effect's color, Off to skip this mesh, or a color override.");
 					if (!script && key == "polyxReveal") ImGui::SetItemTooltip("Target protects this mesh on Polyx cameras. Blocker enables an ordered fade on generated surface shaders.");
 					if (!script && key == "wallFade") ImGui::SetItemTooltip("Reveal up to eight target meshes through flagged blockers. Set both roles on Mesh Renderers.");
 					if (!script && key == "polyxStatic") ImGui::SetItemTooltip("Disable on moving props. Skinned, animated and physics objects use the original geometry.");
@@ -1154,12 +952,12 @@ namespace Inspector
 				ImGui::Text("Exposure %s", stats.autoExposureActive ? "automatic" : "manual");
 				if (view.Quality().dynamicResolution) ImGui::Text("Dynamic resolution %s", stats.dynamicActive ? "active" : "unavailable");
 				if (view.Quality().temporalUpscaling) ImGui::Text("Temporal reconstruction %s", stats.temporalActive ? "active" : "unavailable");
-				if (!polyx)
+				if (!polyx && view.effects && view.options.postProcessing)
 				{
-					const auto& post = view.EffectivePost();
+					const PostSettings& post = view.effects->settings;
 					if (post.motionBlur > 0) ImGui::Text("Motion vectors %s", stats.motionActive ? "active" : "unavailable");
 					if (post.depthOfField > 0) ImGui::Text("Depth of field %s", stats.depthOfFieldActive ? "active" : "unavailable");
-					if (post.lutStrength > 0 && !post.gradingLut.empty()) ImGui::Text("Grading LUT %s", stats.lutActive ? "active" : "missing or invalid");
+					if (post.lutStrength > 0 && !post.gradingLut.empty()) ImGui::Text("Color lookup %s", stats.lutActive ? "active" : "missing or invalid");
 				}
 			}
 		}

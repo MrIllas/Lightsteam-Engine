@@ -49,14 +49,11 @@ For a Standard 3D game, try these optional controls one at a time.
 
 Check each camera's rendered size, effective anti-aliasing and occlusion state in the Inspector after it draws.
 
-### Share a look between cameras
+### Share a look between scenes
 
-1. In the Library, create a **Post-Processing Profile**. The resulting `.renderprofile` contains grading, ink, color levels, an optional palette and an ordered list of full-screen materials.
-2. Select it as the **Post-processing profile** in Graphics or assign it to **Post-Processing Profile** on one camera. Camera assignments take priority. These assets cannot change pipelines.
-3. Use **Add effect** for a material made from the [Full Screen shader template](../Assets/Shaders.md). Use **Up** to reorder the list. Each of the eight available slots reads the previous pass's linear color through `source` and the original camera depth through `sceneDepth` when available. The camera's own **Post Material** runs last, before grading and palette mapping.
-4. To change one camera independently, enable **Override Post Effects**. This skips the shared materials and uses that camera's own grading, ink and palette. The camera controls exposure and pose rate.
+Choose the **Default post-processing** asset of the graphics profile. Every scene without its own asset uses it. A scene's own asset always wins. Edit the effects in [Post-Processing](Post-Processing.md).
 
-In the showcase, open `Assets/Rendering/Studio.renderprofile` and inspect its `StudioGrade` material. Stop Play and change the tint or brightness. Try another camera with that asset and toggle **Override Post Effects** to compare the two looks.
+In the showcase, open **View > Rendering > Post-Processing** and expand `StudioGrade` under **Your effects**. Change its tint or brightness, or turn the effect off to compare.
 
 Compare the polished and brushed copper spheres under the same panorama lighting. In `Assets/Rendering`, select `BrushedNormal.tga` to inspect [normal map filtering](../Assets/Import.md#textures). Open `Brushed copper.material` and reduce `normalScale` to 0 to see how the grooves change the highlights. The `StudioWave` [generated texture](../API/RenderTexture.md#generator) drives the band around the center platform.
 

@@ -4,8 +4,6 @@
 #include "ComponentCamera.h"
 #include "CameraAsset.h"
 #include "ModuleResources.h"
-#include "ResourceMaterial.h"
-#include "ResourceTexture.h"
 #if LIGHTSTEAM_HAS_POLYX
 #include "Pipelines/Polyx/TexelSplatting.h"
 #endif
@@ -319,16 +317,9 @@ namespace PlayerAPI
 				}
 				if (!value.is_null())
 				{
-					if (name == "gradingLut" && value != "" &&
-						!ResourceProperties::Instance()->Find<ResourceTexture>(value.get<std::string>().c_str()))
-						throw std::runtime_error("Grading LUT requires a texture asset");
-					if (name == "postMaterial" && value != "" &&
-						!ResourceProperties::Instance()->Find<ResourceMaterial>(value.get<std::string>().c_str()))
-						throw std::runtime_error("Camera post processing needs a material asset");
-					if ((name == "skybox" || name == "targetTexture" || name == "profileAsset") && value != "")
+					if ((name == "skybox" || name == "targetTexture") && value != "")
 					{
-						auto type = name == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
-						if (name == "profileAsset") type = RESOURCE_TYPE::RENDER_PROFILE;
+						const RESOURCE_TYPE type = name == "skybox" ? RESOURCE_TYPE::SKYBOX : RESOURCE_TYPE::RENDER_TEXTURE;
 						if (!CameraAsset::Find(value.get<std::string>(), type)) throw std::runtime_error("Wrong camera asset type");
 					}
 					c->ApplySettings({{name, value}});

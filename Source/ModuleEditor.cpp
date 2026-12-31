@@ -2,6 +2,7 @@
 #include "AudioEditor.h"
 #include "ModuleEditor.h"
 #include "WindowLighting.h"
+#include "WindowPostProcessing.h"
 #include "ShaderManager.h"
 #include "ModuleAI.h"
 
@@ -186,6 +187,7 @@ void ModuleEditor::LoadIcons()
 	load("Scene/arrows-diagonal-2.png", {"Scene.arrows-diagonal-2"});
 	load("Scene/view-360.png", {"Scene.view-360"});
 	load("Scene/sphere.png", {"Scene.sphere"});
+	load("Scene/sparkles.png", {"Scene.sparkles"});
 	load("Scene/circle-filled.png", {"Scene.circle-filled"});
 	load("Scene/3d-cube-sphere.png", {"Scene.3d-cube-sphere"});
 	load("Scene/vector-triangle.png", {"Scene.vector-triangle"});
@@ -280,6 +282,9 @@ bool ModuleEditor::Start()
 	auto* lighting = new WindowLighting(*app->scene);
 	windows.emplace_back(lighting);
 	eProps->openLighting = [this, lighting] { OpenPanel(*lighting); };
+	WindowPostProcessing* postProcessing = new WindowPostProcessing(*app->scene);
+	windows.emplace_back(postProcessing);
+	eProps->openPostProcessing = [this, postProcessing] { OpenPanel(*postProcessing); };
 	for (auto title : {"Animation", "Animator", "Timeline"}) windows.emplace_back(new WindowAnimation(title));
 	vaultWindow->revealVault = [this] { OpenPanel(*vaultWindow); };
 	library->showLicense = [this](const std::string& path, const std::string& id) { vaultWindow->ProjectLicense(path, id); };
@@ -561,7 +566,7 @@ const std::vector<ModuleEditor::ViewGroup>& ModuleEditor::ViewGroups()
 			}
 			if (group.members & Ember::Access::Chat) menus.push_back(WindowEvolveEmber::Title);
 		}
-		result.emplace_back(ViewGroup{"Rendering", {"Lighting"}});
+		result.emplace_back(ViewGroup{"Rendering", {"Lighting", "Post-Processing"}});
 		return result;
 	}();
 	return groups;

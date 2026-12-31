@@ -55,14 +55,6 @@ void ExposureHistory::Reset()
 	active = false;
 }
 
-bool PostSettings::Enabled() const
-{
-	return temperature != 0 || tint != 0 || bloom > 0 || saturation != 1 || contrast != 1 || vignette > 0 || outline > 0 ||
-		colorLevels >= 2 || paletteSize > 0 || lift != std::array<float, 3>{} || gamma != std::array<float, 3>{1, 1, 1} ||
-		gain != std::array<float, 3>{1, 1, 1} || (!gradingLut.empty() && lutStrength > 0) || localExposure > 0 ||
-		depthOfField > 0 || motionBlur > 0 || grain > 0 || lensDistortion != 0 || chromaticAberration > 0;
-}
-
 namespace Graphics
 {
 	namespace
@@ -2926,7 +2918,8 @@ namespace Graphics
 			std::array<Handle, framesInFlight> alternate{};
 			std::array<bool, framesInFlight> used{}, switched{};
 		};
-		TargetPass layerPass, shadowPass, effectPass, nextEffectPass, pickPass, inkPass, occlusionPass;
+		// The clean pass continues a layer after its effects. Only one of the two is open.
+		TargetPass layerPass, cleanPass, shadowPass, effectPass, nextEffectPass, finalPass, pickPass, inkPass, occlusionPass;
 #if LIGHTSTEAM_HAS_POLYX
 		TargetPass probePass, eyePass;
 #endif
@@ -2974,8 +2967,8 @@ namespace Graphics
 					Destroy(std::exchange(pass.alternate[slot], 0));
 			};
 			// Reflection images and temporal history have separate component owners.
-			for (auto* pass : {&layerPass, &shadowPass, &effectPass, &nextEffectPass,
-				&pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
+			for (TargetPass* pass : {&layerPass, &cleanPass, &shadowPass, &effectPass, &nextEffectPass,
+				&finalPass, &pickPass, &inkPass, &occlusionPass, &motionPass, &ambientPass, &depthRangePass, &coarseDepthPass})
 				release(*pass);
 #if LIGHTSTEAM_HAS_POLYX
 			release(probePass);
@@ -3217,8 +3210,9 @@ namespace Graphics
 		else if (activeHandle == eyePass.targets[slot]) operation = "eyeCapture";
 		else if (activeHandle == probePass.targets[slot]) operation = "probe";
 #endif
-		else if (activeHandle == layerPass.targets[slot]) operation = "layer";
-		else if (activeHandle == effectPass.targets[slot] || activeHandle == nextEffectPass.targets[slot]) operation = "effect";
+		else if (activeHandle == layerPass.targets[slot] || activeHandle == cleanPass.targets[slot]) operation = "layer";
+		else if (activeHandle == effectPass.targets[slot] || activeHandle == nextEffectPass.targets[slot] ||
+			activeHandle == finalPass.targets[slot]) operation = "effect";
 		TraceAttachments(operation, activeHandle, *activeTarget);
 		flights[slot].graphicsTimes.Mark(commands, operation, activeHandle);
 		activeTarget = nullptr;
@@ -3762,6 +3756,7 @@ namespace Graphics
 	void AbortLayer()
 	{
 		if (layerPass.parent) ClosePrivate(layerPass);
+		if (cleanPass.parent) ClosePrivate(cleanPass);
 	}
 
 	static Handle MeterExposure(Texture& source, ExposureHistory& history, float preExposure)
@@ -3920,11 +3915,43 @@ namespace Graphics
 		return finish.output;
 	}
 
-	void EndLayer(int x, int y, int width, int height, const float* crop,
-		bool opaque, float exposure, bool toneMap, bool fxaa, const PostSettings& post, std::span<const std::shared_ptr<Material>> effects,
-		const ViewData* view, ExposureHistory* metering, CameraFinish* finish)
+	// Alternates two color targets. All passes see the same depth. Returns the last picture.
+	static Handle DrawEffects(Handle color, Handle depth, VkExtent2D extent,
+		std::span<const std::shared_ptr<Material>> effects, const ViewData* view)
 	{
-		const auto source = layerPass.targets[slot];
+		for (const std::shared_ptr<Material>& effect : effects)
+		{
+			const MaterialDraw draw = effect->PrepareEffect(color, depth);
+			if (!draw.program) continue;
+			TargetPass& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
+			BeginPrivate(pass, int(extent.width), int(extent.height), false);
+			try
+			{
+				if (view) SetView(*view);
+				else SetView({});
+				DrawOptions options;
+				options.depthTest = false;
+				options.writeAlpha = true;
+				options.state.cull = CullMode::Off;
+				Draw(fullscreenTriangle, draw.program, options, draw.binding);
+				color = activeHandle;
+			}
+			catch (...)
+			{
+				ClosePrivate(pass);
+				throw;
+			}
+			ClosePrivate(pass);
+		}
+		return color;
+	}
+
+	void EndLayer(int x, int y, int width, int height, const float* crop,
+		bool opaque, bool fxaa, const PostSettings& post, std::span<const std::shared_ptr<Material>> effects,
+		const ViewData* view, ExposureHistory* metering, CameraFinish* finish, const FinalEffects& finalEffects)
+	{
+		TargetPass& open = cleanPass.parent ? cleanPass : layerPass;
+		const Handle source = open.targets[slot];
 		auto& layer = *activeTarget;
 		auto extent = layer.extent;
 		const bool depth = layer.canReadDepth;
@@ -3932,7 +3959,7 @@ namespace Graphics
 		if (depth) layer.depth.Transition(commands, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 		const float preExposure = finish ? finish->preExposure : 1;
 		const auto meter = metering ? MeterExposure(layer, *metering, preExposure) : 0;
-		ClosePrivate(layerPass);
+		ClosePrivate(open);
 		auto color = source;
 		auto depthSource = source;
 		// Store geometry history before screen-locked custom effects. Those effects
@@ -3943,35 +3970,9 @@ namespace Graphics
 			depthSource = color;
 			extent = {uint32_t(width), uint32_t(height)};
 		}
-		for (const auto& effect : effects)
-		{
-			// Alternate two color targets. All passes see the original camera depth.
-			auto draw = effect->PrepareEffect(color, depth ? depthSource : 0);
-			if (draw.program)
-			{
-				auto& pass = color == effectPass.targets[slot] ? nextEffectPass : effectPass;
-				BeginPrivate(pass, int(extent.width), int(extent.height), false);
-				try
-				{
-					if (view) SetView(*view);
-					else SetView({});
-					DrawOptions options;
-					options.depthTest = false;
-					options.writeAlpha = true;
-					options.state.cull = CullMode::Off;
-					Draw(fullscreenTriangle, draw.program, options, draw.binding);
-					color = activeHandle;
-				}
-				catch (...)
-				{
-					ClosePrivate(pass);
-					throw;
-				}
-				ClosePrivate(pass);
-			}
-		}
+		color = DrawEffects(color, depth ? depthSource : 0, extent, effects, view);
 		const auto bloom = post.bloom > 0 ? Bloom(color, extent, post.bloomThreshold * preExposure) : 0;
-		exposure -= std::log2(preExposure);
+		const float exposure = post.exposure - std::log2(preExposure);
 		CameraFinish fallback;
 		if (!finish) finish = &fallback;
 		finish->focusActive = depth && post.depthOfField > 0;
@@ -3984,17 +3985,18 @@ namespace Graphics
 		if (!shader) throw std::runtime_error("Missing built-in resolve shader");
 		const auto& ink = post.inkColor;
 		const auto tint = ShaderValues::ToLinear(float4(ink[0], ink[1], ink[2], 1));
-		const bool displayFxaa = finish->displayFxaa && fxaa &&
-			(toneMap || exposure != 0 || meter || post.Enabled());
-		float params[32 + 16 * 4 + 24] = {crop[0], crop[1], crop[2], crop[3], exposure, float(toneMap), float(post.colorLevels), float(fxaa && !displayFxaa),
+		const bool displayFxaa = finish->displayFxaa && fxaa && (exposure != 0 || post.Enabled());
+		const float whole[] = {0, 0, 1, 1};
+		const float* area = finish->reopen ? whole : crop;
+		float params[32 + 16 * 4 + 28] = {area[0], area[1], area[2], area[3], exposure, float(post.toneMap), float(post.colorLevels), float(fxaa && !displayFxaa),
 			1.f / extent.width, 1.f / extent.height, float(extent.width), float(extent.height),
 			post.bloom, post.bloomThreshold, post.saturation, post.contrast,
 			post.vignette, depth ? post.outline : 0.f, meter ? 1.f : 0.f,
 			layerInk ? (post.crease > 0 ? std::cos(post.crease * .01745329252f) : -1.f) : -2.f,
-			tint.x, tint.y, tint.z, float(post.outlineWidth), float(post.paletteSize), post.dither,
+			tint.x, tint.y, tint.z, float(post.outlineWidth), float(post.palette.size()), post.dither,
 			post.ditherOffset[0], post.ditherOffset[1],
 			post.temperature, post.tint, (!opaque || writeCoverage) ? 1.f : 0.f, post.smoothScale ? 1.f : 0.f};
-		for (int i = 0; i < post.paletteSize && i < 16; ++i)
+		for (size_t i = 0; i < post.palette.size() && i < 16; ++i)
 		{
 			const auto& color = post.palette[i];
 			const auto linear = ShaderValues::ToLinear(float4(color[0], color[1], color[2], 1));
@@ -4006,16 +4008,21 @@ namespace Graphics
 			post.gain[0], post.gain[1], post.gain[2], post.lutStrength,
 			finish->nearClip, finish->farClip, float(finish->orthographic), post.focusDistance,
 			depth ? post.depthOfField : 0.f, finish->vectors ? post.motionBlur : 0.f, post.lensDistortion, post.chromaticAberration,
-			post.grain, float(FrameCount() % 256), finish->jitterX, finish->jitterY};
+			post.grain, float(FrameCount() % 256), finish->jitterX, finish->jitterY,
+			crop[0], crop[1], crop[2], crop[3]};
 		memcpy(params + 32 + 16 * 4, camera, sizeof camera);
 		std::vector<uint8_t> bytes(sizeof(params));
 		memcpy(bytes.data(), params, sizeof(params));
 		const auto program = shader->Handle();
 		std::vector<TextureBinding> textures;
-		size_t sourceIndex = 0;
+		size_t sourceIndex = 0, depthIndex = 0;
 		for (auto& field : shader->Program().textures)
 		{
-			if (field.name == "sceneDepth") textures.push_back({depth ? depthSource : 0, true, depth});
+			if (field.name == "sceneDepth")
+			{
+				depthIndex = textures.size();
+				textures.push_back({depth ? depthSource : 0, true, depth});
+			}
 			else if (field.name == "motionField") textures.push_back({finish->vectors, true});
 			else if (field.name == "motionDepth") textures.push_back({finish->vectors, true, finish->vectors != 0});
 			else if (field.name == "gradingTable") textures.push_back({finish->lutActive ? finish->lut.texture : 0, true, false, {}, true});
@@ -4057,13 +4064,48 @@ namespace Graphics
 			memcpy(bytes.data(), params, sizeof(params));
 			material = BindMaterial(program, bytes, textures);
 		}
-		Viewport(x, y, width, height, nullptr, !depth);
 		DrawOptions options;
 		options.depthTest = depth;
 		options.state.depthWrite = depth;
 		options.writeAlpha = true;
 		options.state.cull = CullMode::Off;
-		options.state.blend = opaque ? BlendMode::Opaque : BlendMode::Premultiplied;
+		if (!finalEffects.materials.empty())
+		{
+			// Finish the picture at its final size first, so that these effects see what the player would see.
+			const VkExtent2D size = finish->reopen ? layer.extent : VkExtent2D{uint32_t(width), uint32_t(height)};
+			BeginPrivate(finalPass, int(size.width), int(size.height), false);
+			const Handle finished = activeHandle;
+			const bool finishedDepth = depth && activeTarget->canReadDepth;
+			try
+			{
+				Draw(fullscreenTriangle, program, options, material);
+			}
+			catch (...)
+			{
+				ClosePrivate(finalPass);
+				throw;
+			}
+			if (finishedDepth) EndDepthPass(finalPass);
+			else ClosePrivate(finalPass);
+			const Handle picture = DrawEffects(finished, finishedDepth ? finished : 0, size, finalEffects.materials, finalEffects.view);
+			// Then only copy the result and its depth to where the picture belongs.
+			std::ranges::fill(params, 0.f);
+			params[2] = params[3] = 1;
+			params[7] = 3;
+			memcpy(bytes.data(), params, sizeof(params));
+			textures[sourceIndex] = {picture};
+			textures[depthIndex] = {finishedDepth ? finished : 0, true, finishedDepth};
+			material = BindMaterial(program, bytes, textures);
+		}
+		if (finish->reopen)
+		{
+			layerInk = 0;
+			BeginPrivate(cleanPass, int(layer.extent.width), int(layer.extent.height), false, layer.requestedSamples);
+			const float empty[4]{};
+			Viewport(0, 0, int(layer.extent.width), int(layer.extent.height), empty, true);
+		}
+		else Viewport(x, y, width, height, nullptr, !depth);
+		options.state.blend = opaque || finish->reopen ? BlendMode::Opaque : BlendMode::Premultiplied;
 		Draw(fullscreenTriangle, program, options, material);
 	}
 
@@ -4480,8 +4522,10 @@ namespace Graphics
 		dirty = true;
 		resources.clear();
 		layerPass = {};
+		cleanPass = {};
 		effectPass = {};
 		nextEffectPass = {};
+		finalPass = {};
 		shadowPass = {};
 		pickPass = {};
 		inkPass = {};

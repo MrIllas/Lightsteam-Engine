@@ -414,6 +414,7 @@ namespace Inspector
 		if (nodes.size() == 1 && !nodes.front()->parent)
 		{
 			if (ImGui::Button("Open Lighting")) EditorProperties::Instance()->openLighting();
+			if (ImGui::Button("Open Post-Processing")) EditorProperties::Instance()->openPostProcessing();
 			return;
 		}
 		auto& nav = *navigation;

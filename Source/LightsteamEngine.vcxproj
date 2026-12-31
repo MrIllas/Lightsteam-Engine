@@ -44,6 +44,8 @@
     <ClInclude Include="LightingBaker.h" />
     <ClInclude Include="IndirectBake.h" />
     <ClInclude Include="WindowLighting.h" />
+    <ClInclude Include="WindowPostProcessing.h" />
+    <ClInclude Include="PostProcessingEditor.h" />
     <ClInclude Include="Authoring.h" />
     <ClCompile Include="Documents.cpp" />
     <ClCompile Include="Authoring.cpp" />
@@ -206,6 +208,8 @@
     <ClCompile Include="LightingBaker.cpp" />
     <ClCompile Include="IndirectBake.cpp" />
     <ClCompile Include="WindowLighting.cpp" />
+    <ClCompile Include="WindowPostProcessing.cpp" />
+    <ClCompile Include="PostProcessingEditor.cpp" />
     <ClCompile Include="MaterialEditor.cpp" />
     <ClCompile Include="AssetGrid.cpp" />
     <ClCompile Include="FontPreview.cpp" />

@@ -4,6 +4,7 @@
 #include "VisualPick.h"
 #include "GraphicsDepth.h"
 #include "CameraAsset.h"
+#include "PostProfile.h"
 #include "Material.h"
 #include "PassMaterials.h"
 #include "ShaderGlobals.h"
@@ -160,29 +161,6 @@ namespace
 
 	using Clear = CameraOptions::Clear;
 
-	void ResolveEffects(Camera& camera)
-	{
-		auto& effects = camera.postEffects;
-		size_t count = 0;
-		auto append = [&](const std::string& id)
-		{
-			auto* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
-			if (!asset) return;
-			auto material = asset->Get();
-			if (!material) return;
-			if (count < effects.size()) effects[count] = std::move(material);
-			else effects.push_back(std::move(material));
-			++count;
-		};
-		if (!camera.options.overridePost)
-		{
-			if (auto* style = camera.Style())
-				for (const auto& id : style->effects) append(id);
-		}
-		if (!camera.options.postMaterial.empty()) append(camera.options.postMaterial);
-		effects.resize(count);
-	}
-
 	struct View
 	{
 		Camera* camera;
@@ -191,14 +169,49 @@ namespace
 		bool layer = false;
 		bool share = false;
 		bool opaqueBase = false;
+		bool multiply = false;
+		// This camera asks for the scene's effects.
+		bool effects = false;
+		// The first camera that draws over a finished picture. The effects below it already ran.
+		bool clean = false;
 		bool fxaa = false;
 		bool temporal = false, dynamic = false;
-		float exposure = 0;
 		float preExposure = 1;
 		float frameSeconds = 0;
 		int samples = 1;
 		PostSettings post;
+		// The full-screen materials before and after the built-in effects.
+		std::vector<std::shared_ptr<Material>> materials, finalMaterials;
 	};
+
+	std::vector<std::shared_ptr<Material>> LoadEffects(const std::vector<std::string>& ids)
+	{
+		std::vector<std::shared_ptr<Material>> result;
+		for (const std::string& id : ids)
+		{
+			ResourceMaterial* asset = ResourceProperties::Instance()->Find<ResourceMaterial>(id.c_str());
+			std::shared_ptr<Material> material = asset ? asset->Get() : nullptr;
+			if (material) result.push_back(std::move(material));
+		}
+		return result;
+	}
+
+	// A camera without effects still applies the exposure of its physical lens settings.
+	void PlanEffects(View& view, bool effects)
+	{
+		view.post = {};
+		view.materials.clear();
+		view.finalMaterials.clear();
+		view.preExposure = 1;
+		if (effects)
+		{
+			const PostProfile& profile = *view.camera->effects;
+			view.post = profile.settings;
+			view.materials = LoadEffects(profile.materials);
+			view.finalMaterials = LoadEffects(profile.finalMaterials);
+		}
+		view.pipeline->PlanPost(*view.camera, view.post, view.preExposure);
+	}
 
 	bool Overlaps(CameraRect a, CameraRect b)
 	{
@@ -212,34 +225,63 @@ namespace
 			outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
 	}
 
-	bool ShareLayer(const View& a, View& b)
+	bool CanShare(const View& a, const View& b)
 	{
-		const auto& x = a.mapping;
-		auto& y = b.mapping;
-		if (!a.layer || a.pipeline != b.pipeline || !Contains(x.output, y.output) ||
-			!Contains(y.output, x.output) || !Contains(x.content, y.content) || !Contains(y.content, x.content))
-			return false;
-
-		if (a.pipeline->SharesGrid())
-		{
-			// A Preserve overlay draws into the base image. Keep the overlay's
-			// transform and lens, but use one sample grid and one final display transform.
-			y.width = y.columns = x.width;
-			y.height = y.rows = x.height;
-			b.layer = true;
-			b.samples = a.samples;
-			b.preExposure = a.preExposure;
-			b.fxaa = a.fxaa;
-			return true;
-		}
+		const CameraMapping& x = a.mapping;
+		const CameraMapping& y = b.mapping;
+		if (a.pipeline != b.pipeline || !Contains(x.output, y.output) || !Contains(y.output, x.output) ||
+			!Contains(x.content, y.content) || !Contains(y.content, x.content)) return false;
 		// Different Polyx crops can address different locations in the shared depth image.
-		auto& first = a.camera->options;
-		auto& second = b.camera->options;
-		return b.layer && a.samples == b.samples &&
-			a.camera->postEffects == b.camera->postEffects && first.autoExposure == second.autoExposure &&
-			(!first.autoExposure || first.adaptationRate == second.adaptationRate) &&
-			first.exposure == second.exposure && first.toneMap == second.toneMap && a.fxaa == b.fxaa && a.post == b.post &&
-			x.width == y.width && x.height == y.height && x.crop.Equals(y.crop, 1e-6f);
+		return a.pipeline->SharesGrid() || (x.width == y.width && x.height == y.height && x.crop.Equals(y.crop, 1e-6f));
+	}
+
+	// Puts a Preserve overlay into the layer of the view below it. A view that would draw straight
+	// to the output moves into a layer first, so that the effects of the overlay reach it too.
+	bool JoinLayer(std::vector<View>& views, size_t index)
+	{
+		View& view = views[index];
+		View& prior = views[index - 1];
+		// A multiply blend needs its actual destination in this layer.
+		if ((view.multiply && !prior.opaqueBase) || !CanShare(prior, view)) return false;
+		if (!prior.layer)
+		{
+			if (prior.camera->options.clear == Clear::Preserve && index > 1 && !JoinLayer(views, index - 1)) return false;
+			prior.layer = true;
+		}
+		if (view.pipeline->SharesGrid())
+		{
+			// Keep the overlay's transform and lens, but use one sample grid.
+			view.mapping.width = view.mapping.columns = prior.mapping.width;
+			view.mapping.height = view.mapping.rows = prior.mapping.height;
+		}
+		view.layer = view.share = true;
+		view.opaqueBase = prior.opaqueBase;
+		view.samples = prior.samples;
+		view.fxaa = prior.fxaa;
+		return true;
+	}
+
+	// The effects run once, right after the last camera that asks for them. Cameras above it stay clean.
+	void PlaceEffects(std::span<View> stack)
+	{
+		View& base = stack.front();
+		size_t finished = stack.size();
+		while (finished && !stack[finished - 1].effects) --finished;
+		// The lens and exposure of a shared picture come from its first camera.
+		if (finished && !base.effects) PlanEffects(base, true);
+		for (size_t i = 1; i < stack.size(); ++i)
+		{
+			View& view = stack[i];
+			if (!finished || i < finished)
+			{
+				view.preExposure = base.preExposure;
+				continue;
+			}
+			// The picture below is ready for display. Expose this camera while it draws.
+			view.clean = i == finished;
+			view.preExposure = std::exp2(view.post.exposure);
+			view.post = {};
+		}
 	}
 
 	const RenderScene& VisualScene(const View& view, const RenderScene& scene, RenderScene& adjusted)
@@ -270,7 +312,7 @@ namespace
 			if (material && material->State().blend == Graphics::BlendMode::Multiply)
 				return OverlayContent::Multiply;
 		}
-		if (!visible.empty() || !view.camera->postEffects.empty() || view.camera->picking)
+		if (!visible.empty() || view.camera->picking)
 			return OverlayContent::Independent;
 		for (auto* emitter : scene.emitters)
 		{
@@ -295,28 +337,32 @@ namespace
 			camera->AdaptResolution(milliseconds, Graphics::FrameCount() + 1);
 			camera->Fit(width, height);
 			camera->TrackTurn(Graphics::FrameCount() + 1);
+			// The Scene view brings its own selection of the effects.
+			if (!camera->sceneView) camera->effects = scene.effects;
 			views.push_back({camera, &RenderPipeline::For(camera->Pipeline()), camera->Mapping(width, height)});
 			auto& view = views.back();
 			const auto& options = camera->options;
-			view.post = camera->EffectivePost();
-			view.exposure = options.exposure;
+			view.effects = options.postProcessing && camera->effects && camera->effects->Active();
 			view.dynamic = milliseconds > 0;
-			view.pipeline->PlanPost(*camera, view.post, view.exposure, view.preExposure);
-			ResolveEffects(*camera);
+			PlanEffects(view, view.effects);
+			camera->postEffects = view.materials;
+			camera->postEffects.insert(camera->postEffects.end(), view.finalMaterials.begin(), view.finalMaterials.end());
 			view.fxaa = quality.antiAliasing == 1;
 			view.samples = (std::max)(1, quality.antiAliasing);
 			view.temporal = quality.temporalUpscaling && !options.debugView;
 			const bool scaled = view.mapping.width != view.mapping.content.width || view.mapping.height != view.mapping.content.height;
 			view.layer = view.temporal || view.samples > 1 || view.mapping.pixelated || scaled ||
-				view.exposure != 0 || options.autoExposure || options.toneMap || view.fxaa || view.post.Enabled() || !camera->postEffects.empty();
+				view.fxaa || view.post.Enabled() || !view.materials.empty() || !view.finalMaterials.empty();
 			// A multiply blend requires the existing destination, not a transparent
 			// scratch layer. Keep its ordered camera stack on the output image.
 			view.opaqueBase = options.clear == Clear::SolidColor || options.clear == Clear::Skybox;
-			bool multiply = false;
 			if (!view.opaqueBase)
 			{
 				auto content = InspectOverlay(view, scene);
-				if (content == OverlayContent::Empty && options.clear == Clear::Preserve)
+				// An empty camera can still ask for effects on the picture below it.
+				const View* prior = views.size() > 1 ? &views[views.size() - 2] : nullptr;
+				const bool finishes = view.effects && prior && !prior->effects && CanShare(*prior, view);
+				if (content == OverlayContent::Empty && options.clear == Clear::Preserve && !finishes)
 				{
 					// No color or depth writes. This camera cannot force an earlier
 					// camera out of its HDR layer, regardless of its settings.
@@ -327,8 +373,8 @@ namespace
 					views.pop_back();
 					continue;
 				}
-				multiply = content == OverlayContent::Multiply;
-				if (view.layer && multiply) camera->standardStack = true;
+				view.multiply = content == OverlayContent::Multiply;
+				if (view.layer && view.multiply) camera->standardStack = true;
 			}
 			if (options.clear != Clear::Preserve) continue;
 
@@ -340,14 +386,7 @@ namespace
 				auto& prior = views[--j];
 				if (!Overlaps(view.mapping.output, prior.mapping.output)) continue;
 				links.emplace_back(i, j);
-				if (j + 1 == i && (!multiply || prior.opaqueBase) && ShareLayer(prior, view))
-				{
-					view.share = true;
-					view.opaqueBase = prior.opaqueBase;
-					// A multiply blend now has the actual destination in this layer.
-					camera->standardStack = false;
-				}
-				else if (view.layer || prior.layer) camera->standardStack = true;
+				if (view.layer || prior.layer) camera->standardStack = j + 1 != i || !JoinLayer(views, i);
 				if (Contains(prior.mapping.output, view.mapping.output)) break;
 			}
 		}
@@ -378,7 +417,10 @@ namespace
 			for (auto* source : properties->gameCameras)
 			{
 				if (source && source->token == properties->boundToken)
+				{
 					source->camera.standardStack = view.camera->standardStack;
+					source->camera.effects = view.camera->effects;
+				}
 			}
 		}
 		// Preserve overlays read the base depth in place. Keep the entire linked
@@ -399,6 +441,7 @@ namespace
 					views[i].temporal = false;
 				}
 			}
+			if (base.layer) PlaceEffects({views.begin() + first, views.begin() + end});
 			first = end;
 		}
 		return views;
@@ -806,10 +849,12 @@ void Renderer::RenderFeeds(const std::vector<Camera*>& cameras, const RenderScen
 		}
 		for (auto& view : PlanStack(feed.views, data.at("width"), data.at("height"), scene))
 		{
-			for (const auto& effect : view.camera->postEffects)
+			std::vector<std::shared_ptr<Material>> effects = view.materials;
+			effects.insert(effects.end(), view.finalMaterials.begin(), view.finalMaterials.end());
+			for (const std::shared_ptr<Material>& effect : effects)
 			{
 				if (!effect->GetShader()) continue;
-				for (const auto& field : effect->GetShader()->Program().textures)
+				for (const Graphics::TextureField& field : effect->GetShader()->Program().textures)
 				{
 					if (field.name == "source" || field.name == "sceneDepth") continue;
 					auto value = effect->Get(field.name);
@@ -864,7 +909,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 	bool suppressOutline = false;
 	int effectiveSamples = 1;
 	size_t layerBase = 0;
-	Graphics::ViewData inputs{};
+	Graphics::ViewData inputs{}, shown{};
 	Graphics::SetWriteCoverage(texture);
 	try
 	{
@@ -909,7 +954,8 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				RenderTrace::counts.visible += unsigned(visible.size());
 			}
 
-			const bool resolve = view.layer && (i + 1 == views.size() || !views[i + 1].share);
+			const bool reopen = i + 1 < views.size() && views[i + 1].clean;
+			const bool resolve = view.layer && (i + 1 == views.size() || !views[i + 1].share || reopen);
 			const bool independent = resolve && !view.share && color && !options.debugView;
 			if (independent && depth && view.temporal)
 			{
@@ -928,12 +974,13 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				active = true;
 				Graphics::Viewport(0, 0, mapping.width, mapping.height, color ? background.ptr() : transparent, true);
 			}
+			else if (view.clean) layerBase = i;
 
 			if (!view.share) suppressOutline = false;
 			if (view.pipeline->CutsHoles(options)) suppressOutline = true;
 			auto before = Graphics::Counts();
 			Graphics::CameraFinish finish;
-			finish.preExposure = raster.preExposure;
+			finish.preExposure = views[layerBase].clean ? 1 : raster.preExposure;
 			if (independent && depth && (view.temporal || view.post.motionBlur > 0))
 			{
 				DrawMotion(view, raster, size, visual, visible, finish);
@@ -955,7 +1002,7 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 			view.pipeline->Draw(*view.camera, raster, size, scene, visual, visible, depth, finish.vectors);
 			view.camera->shadowHistory = std::move(raster.shadowHistory);
 			view.camera->planar = std::move(raster.planar);
-			if (view.layer && !view.share && !view.camera->postEffects.empty())
+			if (view.layer && !view.share && !view.materials.empty())
 			{
 				if (finish.temporal)
 				{
@@ -965,22 +1012,21 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 				inputs = DescribeView(raster, size, visual);
 			}
 			const auto& history = view.camera->metering;
-			if ((!view.layer || view.share || !options.autoExposure) && (history.texture || history.active))
+			if ((!view.layer || view.share || !view.post.autoExposure) && (history.texture || history.active))
 				view.camera->ResetExposure();
 			bool metered = false;
 			if (resolve)
 			{
 				const auto& base = views[layerBase];
 				auto& owner = *base.camera;
-				const auto& display = owner.options;
 				const auto& grid = base.mapping;
 				const auto& rect = grid.content;
 				auto post = base.post;
 				base.pipeline->PreparePost(owner, grid, base.frameSeconds, independent, post, finish);
-				post.smoothScale = !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
+				post.smoothScale = !reopen && !grid.pixelated && (grid.width != rect.width || grid.height != rect.height);
 				// A color-only outline sees every cutout as an edge. Keep holes free of ink.
 				if (suppressOutline) post.outline = 0;
-				if (display.autoExposure) owner.PrepareExposure(grid, width, height);
+				if (post.autoExposure) owner.PrepareExposure(grid, width, height, post.adaptationRate);
 				finish.nearClip = grid.draw.nearPlaneDistance;
 				finish.farClip = grid.draw.farPlaneDistance;
 				finish.orthographic = grid.draw.type == OrthographicFrustum;
@@ -998,14 +1044,26 @@ void Renderer::DrawStack(std::vector<Camera*> cameras, int width, int height, co
 					// Never blur or warp a composited overlay from another camera.
 					post.depthOfField = post.motionBlur = post.lensDistortion = post.chromaticAberration = post.grain = 0;
 				}
+				finish.reopen = reopen;
+				Graphics::FinalEffects finalEffects{base.finalMaterials, &shown};
+				if (!base.finalMaterials.empty())
+				{
+					// These effects see the picture as it is shown, without jitter or the border around the grid.
+					Camera presented;
+					presented.CopyView(owner);
+					presented.frustum = reopen ? grid.draw : grid.lens;
+					presented.position = presented.frustum.pos;
+					SceneLighting::Resolve(presented, visual);
+					const float2 resolution = reopen ? float2(float(grid.width), float(grid.height)) : float2(float(rect.width), float(rect.height));
+					shown = DescribeView(presented, resolution, visual);
+				}
 				Graphics::EndLayer(rect.x, rect.y, rect.width, rect.height, grid.crop.ptr(), opaque,
-					base.exposure, display.toneMap, base.fxaa, post, owner.postEffects, &inputs,
-					display.autoExposure ? &owner.metering : nullptr, &finish);
+					base.fxaa && !reopen, post, base.materials, &inputs, post.autoExposure ? &owner.metering : nullptr, &finish, finalEffects);
 				if (owner.motion) owner.motion->finish = finish;
-				metered = display.autoExposure && owner.metering.active;
+				metered = post.autoExposure && owner.metering.active;
 				for (size_t j = layerBase; j < i; ++j)
 					views[j].camera->stats.autoExposureActive = metered;
-				active = false;
+				active = reopen;
 			}
 			auto after = Graphics::Counts();
 			view.camera->stats = {area.width, area.height, int(count), int(visual.items.size() - count),

@@ -103,14 +103,14 @@ Yaw step in degrees for the selected snap group. Use 0 to keep free rotation or 
 
 `InkMode Ink { get; set; }`
 
-Enable [Camera.Outline](Camera.md#outline) to draw lines. Choose `InkMode.Camera` (0,
-the default) for the camera's usual ink, `Off` (1) to omit this mesh, `Black` (2) for dark
+Add the [Outline](PostProcessing.md#outline) effect to the scene to draw lines. Choose `InkMode.Camera` (0,
+the default) for the color of the effect, `Off` (1) to omit this mesh, `Black` (2) for dark
 lines, or `White` (3) for contrast against a dark background. The setting belongs to
 each mesh renderer, so two objects sharing a material can use different ink.
 
 The ink pass skips transparent materials. Use an opaque material with a cutout for
 a shaped edge. Per-mesh control requires an independent camera layer with readable depth
-and high dynamic range support. See [Camera.Crease](Camera.md#crease) for normal edges and layer restrictions.
+and high dynamic range support. See [Outline](PostProcessing.md#outline) for normal edges and layer restrictions.
 
 ## PolyxStatic
 

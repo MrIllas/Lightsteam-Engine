@@ -210,7 +210,7 @@ public sealed partial class MeshRenderer : Component
 		get => gameObject.Read<int>("material", "sortingOrder");
 		set => gameObject.Write("material", value, "sortingOrder");
 	}
-	[Usage("With Camera.Outline enabled, inherit the camera ink, omit this mesh or force black or white lines.")]
+	[Usage("With the Outline effect in the scene's post-processing, use its color, omit this mesh or force black or white lines.")]
 	public InkMode Ink
 	{
 		get => (InkMode)gameObject.Read<int>("material", "ink");

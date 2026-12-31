@@ -6,7 +6,7 @@
 class PolyxPipeline final : public RenderPipeline
 {
 public:
-	void PlanPost(const Camera& camera, PostSettings& post, float& exposure, float& preExposure) const override;
+	void PlanPost(const Camera& camera, PostSettings& post, float& preExposure) const override;
 	bool SharesGrid() const override { return false; }
 	void Draw(Camera& owner, Camera& raster, float2 size, const RenderScene& source, const RenderScene& scene,
 		const std::vector<size_t>& visible, bool depth, Graphics::Handle vectors) const override;

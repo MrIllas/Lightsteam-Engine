@@ -271,6 +271,7 @@ namespace
 			{
 				CheckBuild(stop);
 				if (node.contains("Lighting")) Include(node.at("Lighting"), Type::LIGHTING);
+				if (node.contains("PostProcessing")) Include(node.at("PostProcessing"), Type::RENDER_PROFILE);
 				if (node.contains("Prefab")) Include(node.at("Prefab").at("Asset"), Type::PREFAB);
 				for (auto& c : node.at("Components"))
 				{
@@ -395,10 +396,7 @@ namespace
 								auto& view = c.at("Camera");
 								if (pipeline != GraphicsPipeline::Polyx) PolyxViewSettings::Strip(view);
 								Include(view.value("skybox", ""), Type::SKYBOX);
-								Include(view.value("profileAsset", ""), Type::RENDER_PROFILE);
 								Include(view.value("targetTexture", ""), Type::RENDER_TEXTURE);
-								IncludeEffect(view.value("postMaterial", ""));
-								Include(view.value("gradingLut", ""), Type::TEXTURE);
 							}
 							break;
 						case REFLECTION_PROBE: Include(c.at("ReflectionProbe").value("texture", ""), Type::TEXTURE); break;
@@ -592,8 +590,9 @@ namespace
 					{
 						const auto data = CameraAsset::Validate(asset.type, Json::parse(bytes));
 						path = "Materials/" + id + ".renderprofile";
-						Include(data.value("gradingLut", ""), Type::TEXTURE);
-						for (const auto& effect : data.at("effects")) IncludeEffect(effect.get<std::string>());
+						if (data.at("effects").contains("ColorLookup"))
+							Include(data.at("effects").at("ColorLookup").at("texture"), Type::TEXTURE);
+						for (const Json& entry : data.at("materials")) IncludeEffect(entry.at("material").get<std::string>());
 						bytes = data.dump();
 						break;
 					}

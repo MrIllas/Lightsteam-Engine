@@ -4,6 +4,7 @@
 #include "InspectorPlay.h"
 #include "PrefabEditor.h"
 #include "MaterialEditor.h"
+#include "PostProcessingEditor.h"
 #include "Authoring.h"
 #include <functional>
 #include <filesystem>
@@ -54,6 +55,7 @@ namespace Inspector
 		bool closeRequested = false, inResults = false, focusFilter = false, jumpPending = false, beginRename = false;
 		int cursor = 0;
 		MaterialEditor materials;
+		PostProcessingEditor effects;
 	};
 
 	// One matching component or repeated entry per selected object, in selection order.

@@ -21,6 +21,8 @@ namespace Inspector
 class MaterialEditor
 {
 public:
+	// Writes a copy next to the original, or to Assets when the original belongs to a read-only package.
+	static ResourceMaterial& Duplicate(ResourceMaterial* asset, const Material& source, unsigned requiredAccess = 0);
 	static ResourceMaterial& MakeUnique(MaterialSlot& renderer, const Material& source, unsigned requiredAccess = 0);
 	static void ApplySnapshot(MaterialSlot& renderer, nlohmann::ordered_json saved);
 	void Draw(const std::vector<ComponentMeshRenderer*>& renderers, bool playing, const std::string& filter, float& column,

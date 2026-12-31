@@ -5,6 +5,7 @@
 #include "GameBuilder.h"
 #include "LSUUID.h"
 #include "SceneFormat.h"
+#include "PostProfile.h"
 #include "SceneLighting.h"
 #include "ModuleFileSystem.h"
 #include "ModuleResources.h"
@@ -324,6 +325,12 @@ fs::path Projects::Create(const fs::path& directory, const std::string& name, Gr
 		fs::create_directories(root / "Ember's Vault/Attachments");
 		GameFiles::Write(root / ".gitignore", "/Ember's Vault/\n/.lightsteam/History/\n/.lightsteam/Undo/\n/.lightsteam/Trash/\n");
 		const auto scene = InitialScene(root, pipeline);
+		if (pipeline != GraphicsPipeline::Polyx)
+		{
+			// Every scene uses this asset until it gets its own.
+			settings.game.graphics.Active().postProcessing = PostProfile::CreateAsset(root, "Assets/Default Post-Processing.sc",
+				{{"effects", {{"ToneMapping", Json::object()}}}});
+		}
 		GameFiles::Write(root / settings.game.scenes.front(), scene);
 		if (showcase) CreateSampleFiles(root, scene);
 		GameFiles::Write(root / "BuildSettings.json", Json(settings).dump(2));
@@ -396,7 +403,7 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 	gradeAsset->Store();
 	const auto profileId = find("Assets/Rendering/Studio.renderprofile", RESOURCE_TYPE::RENDER_PROFILE);
 	auto* profile = CameraAsset::Find(profileId, RESOURCE_TYPE::RENDER_PROFILE);
-	profile->Store({{"effects", Json::array({gradeId})}});
+	profile->Store({{"effects", {{"ToneMapping", Json::object()}}}, {"materials", Json::array({{{"material", gradeId}}})}});
 
 	// Leave the optional water material in the Library for a subdivided XZ surface.
 	const auto waterId = find("Assets/Rendering/Water.material", RESOURCE_TYPE::MATERIAL);
@@ -420,11 +427,12 @@ void Projects::PrepareRenderingShowcase(ModuleResources& resources)
 
 	const auto root = objects.at(0).at("UUID");
 	objects[0]["Ambient"] = {.36f, .4f, .47f};
+	objects[0]["PostProcessing"] = profileId;
 	auto& camera = objects.at(1).at("Components");
 	camera[0]["Position"] = {0, 2.8f, 6.4f};
 	camera[0]["Rotation"] = {17.f, 180.f, 0};
 	camera[1]["Camera"].update({{"fov", 40}, {"skybox", skybox}, {"clearFlags", 1},
-		{"profileAsset", profileId}, {"background", {.07f, .1f, .16f, 1}}});
+		{"background", {.07f, .1f, .16f, 1}}});
 	auto& sun = objects.at(2).at("Components").at(1).at("Light");
 	sun["shadows"] = true;
 	sun["shadowDistance"] = 24.f;

@@ -327,6 +327,8 @@ void RuntimeMaterials::Reset()
 		light->ResetOverrides();
 	for (auto* sky : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::SKYBOX))
 		sky->ResetOverrides();
+	for (CameraAsset* profile : ResourceProperties::Instance()->GetResourcePool<CameraAsset>(RESOURCE_TYPE::RENDER_PROFILE))
+		profile->ResetOverrides();
 	for (auto* asset : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
 	{
 		asset->Reload();

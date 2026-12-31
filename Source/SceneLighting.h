@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Graphics.h"
-#include "PostSettings.h"
 #include "MathGeoLib/include/Math/float3.h"
 #include "Resource.h"
 #include <filesystem>
@@ -74,7 +73,10 @@ public:
 	float3 giCenter;
 	float giSpacing;
 	float giStrength;
-	PostSettings fog;
+	float fogDensity;
+	float fogHeight;
+	float fogFalloff;
+	float3 fogColor;
 };
 
 // Match LS_SkyRadiance at diffuse roughness, with the cloud cover as a mean layer.

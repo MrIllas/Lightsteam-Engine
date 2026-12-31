@@ -5,6 +5,10 @@
 #include "GameTime.h"
 #include "ModuleAudio.h"
 #include "Renderer.h"
+#include "CameraAsset.h"
+#include "PostProfile.h"
+#include "ModuleEditor.h"
+#include "ModuleResources.h"
 #include "ModuleScene.h"
 #include "GameObject.h"
 #include "ComponentTransform.h"
@@ -242,9 +246,48 @@ void SceneToolbar::Layers(SceneSettings& settings)
 	ImGui::EndTable();
 }
 
+void SceneToolbar::Effects(SceneSettings& settings, const GameObject& root)
+{
+	ImGui::Checkbox("All effects", &settings.effects);
+	ImGui::SetItemTooltip("Only the Scene view changes. The Game keeps every effect.");
+	if (settings.mode != DrawMode::Shaded) ImGui::TextDisabled("Effects appear in the Shaded draw mode.");
+	ImGui::Separator();
+	CameraAsset* asset = PostProfile::Find(root);
+	bool any = false;
+	const auto toggle = [&settings, &any](const char* label, const std::string& id)
+	{
+		any = true;
+		bool shown = !settings.hiddenEffects.contains(id);
+		ImGui::PushID(id.c_str());
+		if (ImGui::Checkbox(label, &shown))
+		{
+			if (shown) settings.hiddenEffects.erase(id);
+			else settings.hiddenEffects.insert(id);
+		}
+		ImGui::PopID();
+	};
+	ImGui::BeginDisabled(!settings.effects);
+	if (asset && asset->problem.empty())
+	{
+		const nlohmann::ordered_json& data = asset->Settings();
+		for (const PostEffect& effect : PostEffects::All())
+			if (data.at("effects").contains(effect.name) && data.at("effects").at(effect.name).at("enabled")) toggle(effect.label, effect.name);
+		for (const nlohmann::ordered_json& entry : data.at("materials"))
+		{
+			const std::string id = entry.at("material").get<std::string>();
+			Resource* material = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+			if (material && entry.at("enabled")) toggle(material->GetName().c_str(), id);
+		}
+	}
+	ImGui::EndDisabled();
+	if (!any) ImGui::TextDisabled("This scene has no active effects.");
+	ImGui::Separator();
+	if (ImGui::MenuItem("Open Post-Processing")) EditorProperties::Instance()->openPostProcessing();
+}
+
 float SceneToolbar::Group::Measure(bool withLabels) const
 {
-	const bool dropdown = section == Section::Handles || section == Section::Mode;
+	const bool dropdown = section == Section::Handles || section == Section::Mode || section == Section::Effects;
 	float width = 2 * inset + buttons - 1;
 	for (int i = 0; i < buttons; ++i)
 	{
@@ -350,7 +393,7 @@ void SceneToolbar::DrawGroup(const Group& group, bool expanded, SceneSettings& s
 		}
 		break;
 	case Section::Mode:
-		if (Tool("##DrawMode", ModeIcon(settings.mode), expanded ? "Draw mode and effects" : SceneSettings::ModeName(settings.mode),
+		if (Tool("##DrawMode", ModeIcon(settings.mode), expanded ? "Draw mode and environment" : SceneSettings::ModeName(settings.mode),
 			false, label, true))
 		{
 			ImGui::OpenPopup("Draw mode");
@@ -364,11 +407,18 @@ void SceneToolbar::DrawGroup(const Group& group, bool expanded, SceneSettings& s
 				ImGui::SameLine();
 				if (ImGui::MenuItem(SceneSettings::ModeName(mode), nullptr, settings.mode == mode)) settings.mode = mode;
 			}
-			ImGui::SeparatorText("Effects");
+			ImGui::SeparatorText("Environment");
 			ImGui::Checkbox("Scene lighting", &renderer.sceneLighting);
 			ImGui::Checkbox("Skybox", &renderer.sceneSky);
 			ImGui::Checkbox("Fog", &renderer.sceneFog);
-			ImGui::Checkbox("Post-processing", &renderer.scenePost);
+			ImGui::EndPopup();
+		}
+		break;
+	case Section::Effects:
+		if (Tool("##Effects", "Scene.sparkles", "Post-processing in the Scene view", settings.effects, label, true)) ImGui::OpenPopup("Post-processing");
+		if (Dropdown("Post-processing"))
+		{
+			if (scene.root) Effects(settings, *scene.root);
 			ImGui::EndPopup();
 		}
 		break;
@@ -452,12 +502,13 @@ bool SceneToolbar::Draw(SceneSettings& settings, SceneProperties& scene, Rendere
 		ImGui::EndPopup();
 	}
 
-	std::array<Group, 8> groups{};
+	std::array<Group, 9> groups{};
 	int count = 0;
 	if (stopped) groups[count++] = {Section::Canvas, "SceneCanvas", 1, {rect ? "3D" : "2D / Rect"}};
 	if (!rect)
 	{
 		groups[count++] = {Section::Mode, "SceneDrawMode", 1, {SceneSettings::ModeName(settings.mode)}};
+		groups[count++] = {Section::Effects, "SceneEffects", 1, {"Effects"}};
 		groups[count++] = {Section::Grid, "SceneGrid", 1, {"Grid"}};
 		groups[count++] = {Section::Gizmos, "SceneGizmos", 1, {"Gizmos"}};
 	}

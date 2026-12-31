@@ -1606,6 +1606,10 @@ ProjectHistory::UsageResults ProjectHistory::References(const Values& files, boo
 			{
 				add("Lighting");
 			}
+			if (row.contains("PostProcessing") && ids.contains(row.at("PostProcessing").get<std::string>()))
+			{
+				add("Post-Processing");
+			}
 			for (const auto& component : row.at("Components"))
 			{
 				if (!refers(refers, component)) continue;

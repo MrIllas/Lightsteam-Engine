@@ -56,6 +56,7 @@ public:
 	Inspector::ObjectPicker objectPicker;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
 	std::function<void()> openLighting;
+	std::function<void()> openPostProcessing;
 
 	static EditorProperties* Instance();
 

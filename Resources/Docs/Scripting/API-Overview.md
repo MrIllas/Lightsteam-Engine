@@ -78,6 +78,7 @@ These types are in the `Lightsteam.UI` namespace. [Build a game interface](../Ed
 | [RenderTexture](../API/RenderTexture.md), [Skybox](../API/Skybox.md) | Camera feeds and backgrounds |
 | [MeshRenderer](../API/MeshRenderer.md) | Mesh and material of an object |
 | [Light](../API/Light.md), [LightType](../API/LightType.md), [RenderSettings](../API/RenderSettings.md) | Lamps and ambient light |
+| [PostProcessing](../API/PostProcessing.md), [PostEffect](../API/PostProcessing.md#posteffect) | Switch and change the effects of the scene |
 | [Material](../API/Material.md), [BlendMode](../API/BlendMode.md), [CullMode](../API/CullMode.md) | Surface values and render state |
 | [Shader](../API/Shader.md), [ShaderProperty](../API/ShaderProperty.md), [ShaderPropertyType](../API/ShaderPropertyType.md) | Shaders and global values |
 | [Gizmos](../API/Gizmos.md) | Lines, shapes, labels and handles |

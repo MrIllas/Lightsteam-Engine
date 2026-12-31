@@ -88,6 +88,12 @@
     <ClInclude Include="WindowLighting.h">
       <Filter>Header</Filter>
     </ClInclude>
+    <ClInclude Include="WindowPostProcessing.h">
+      <Filter>Header</Filter>
+    </ClInclude>
+    <ClInclude Include="PostProcessingEditor.h">
+      <Filter>Header</Filter>
+    </ClInclude>
     <ClInclude Include="ShaderAuthoring.h">
       <Filter>Header</Filter>
     </ClInclude>
@@ -445,6 +451,12 @@
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="WindowLighting.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowPostProcessing.cpp">
+      <Filter>Source\Core\Windows</Filter>
+    </ClCompile>
+    <ClCompile Include="PostProcessingEditor.cpp">
       <Filter>Source\Core\Windows</Filter>
     </ClCompile>
     <ClCompile Include="InspectorAssets.cpp">

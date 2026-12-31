@@ -13,7 +13,7 @@ public:
 
 	// Choose the exposure and keep only the post effects that the pipeline draws. The image is
 	// stored with preExposure applied, and the display pass removes it.
-	virtual void PlanPost(const Camera& camera, PostSettings& post, float& exposure, float& preExposure) const = 0;
+	virtual void PlanPost(const Camera& camera, PostSettings& post, float& preExposure) const = 0;
 	// A Preserve overlay with the same area can draw into the sample grid of the view below it.
 	virtual bool SharesGrid() const = 0;
 	// The probe sees world geometry. Screen passes use the same items with per-view poses and LODs.

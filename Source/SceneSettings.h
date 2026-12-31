@@ -4,6 +4,7 @@
 #include "Gizmos/Gizmos.h"
 #include <filesystem>
 #include <map>
+#include <set>
 
 class GameObject;
 
@@ -71,6 +72,9 @@ public:
 	SceneGrid grid;
 	Gizmos::SnapSettings snaps;
 	DrawMode mode = DrawMode::Shaded;
+	// Post-processing in the Scene view. Holds the names of effects and the IDs of materials to leave out.
+	bool effects = true;
+	std::set<std::string> hiddenEffects;
 	std::map<std::string, SceneLayer> layers;
 
 	struct ScriptLayer

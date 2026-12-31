@@ -7,6 +7,7 @@
 #include "../../ComponentTransform.h"
 #include "../../GameObject.h"
 #include "../../GameTime.h"
+#include "../../PostEffects.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -300,13 +301,9 @@ bool PolyxPipeline::CutsHoles(const CameraOptions& options) const
 }
 
 // Photographic grading and lens effects work on a full-resolution image, not on the pixel grid.
-void PolyxPipeline::PlanPost(const Camera&, PostSettings& post, float&, float&) const
+void PolyxPipeline::PlanPost(const Camera&, PostSettings& post, float&) const
 {
-	post.lift = {};
-	post.gamma = post.gain = {1, 1, 1};
-	post.gradingLut.clear();
-	post.localExposure = post.grain = post.lensDistortion = post.chromaticAberration = 0;
-	post.depthOfField = post.motionBlur = 0;
+	PostEffects::KeepPolyx(post);
 }
 
 void PolyxPipeline::PreparePost(const Camera&, const CameraMapping& view, float, bool, PostSettings& post, Graphics::CameraFinish&) const

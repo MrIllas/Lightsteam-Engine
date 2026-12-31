@@ -153,18 +153,17 @@ void ForwardPass::PrepareSky()
 // Fog, atmosphere and dynamic indirect light.
 void ForwardPass::PrepareWorld()
 {
-	const auto& post = camera.environment ? camera.environment->fog : camera.EffectivePost();
-	view.fog[0] = camera.showFog ? post.fogDensity : 0;
-	view.fog[1] = post.fogHeight;
-	view.fog[2] = post.fogFalloff;
-	const auto& rgb = post.fogColor;
-	const auto fog = ShaderValues::ToLinear(float4(rgb[0], rgb[1], rgb[2], 1));
-	memcpy(view.fogColor, fog.ptr(), sizeof view.fogColor);
 	if (!camera.environment)
 	{
 		SceneLighting::ApplySun(view, camera);
 		return;
 	}
+	const SceneLighting& lighting = *camera.environment;
+	view.fog[0] = camera.showFog ? lighting.fogDensity : 0;
+	view.fog[1] = lighting.fogHeight;
+	view.fog[2] = lighting.fogFalloff;
+	const float4 fog = ShaderValues::ToLinear(float4(lighting.fogColor, 1));
+	memcpy(view.fogColor, fog.ptr(), sizeof view.fogColor);
 	camera.environment->ApplyWorld(view, camera);
 	if (camera.environment->dynamicGI)
 	{

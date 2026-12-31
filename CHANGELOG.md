@@ -8,6 +8,10 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
+- **View > Rendering > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
+- Your own effects can run after grading, on the finished picture, for example for a CRT screen.
+- A menu beside **Draw mode** in the Scene toolbar turns effects on or off in the Scene view only.
+- Scripts use `PostProcessing` to switch effects, change their values or replace the whole asset.
 - Scripts in the Inspector show a number with their execution order on the node.
 - Reference fields open a picker with a search, pictures of assets and the nodes of the scene. Choices apply while you browse, **Escape** restores the first value and the whole visit is one undo step. You can still drag assets and nodes onto the fields.
 - Models, meshes, prefabs, animations and skeletons show their picture in the Library, like in Vault. Hover over a tile to play its animation. List rows and **All Assets** show small pictures, also for materials.
@@ -39,6 +43,8 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Post-processing belongs to the scene instead of each camera. Cameras keep one **Post-Processing** checkbox. Their own effects, **Override Post Effects**, **Post Material** and grading volumes are gone, together with `camera.Bloom` and the similar properties. A scene saved with the old camera settings does not open until you remove them from its `.sc` file.
+- Fog comes only from the scene's Lighting asset. A camera with **Override Scene Lighting** has no fog.
 - **New > UI** in the Hierarchy sorts its presets into Canvases, Containers, Controls, Graphics and Layout. **Canvas** and **UI Node** stay at the top.
 - Double-click the name in a reference field to show the asset in the Library or frame the node in the Scene.
 - The Inspector lists scripts and built-in components together.

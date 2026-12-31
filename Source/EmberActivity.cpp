@@ -33,7 +33,7 @@ namespace Ember
 			{"reparent_node", Activity::Place}, {"delete_node", Activity::Construct}, {"transform", Activity::Place},
 			{"inspect", Activity::Search}, {"set_active", Activity::Configure}, {"add_component", Activity::Construct},
 			{"physics", Activity::Physics}, {"remove_component", Activity::Construct}, {"camera", Activity::Camera},
-			{"light", Activity::Lighting}, {"scene_lighting", Activity::Lighting}, {"bind_asset", Activity::Assets},
+			{"light", Activity::Lighting}, {"scene_lighting", Activity::Lighting}, {"scene_post_processing", Activity::Camera}, {"bind_asset", Activity::Assets},
 			{"shaders", Activity::Shaders}, {"material", Activity::Materials}, {"attach_script", Activity::Program},
 			{"script_field", Activity::Program}, {"script_enabled", Activity::Program}, {"remove_script", Activity::Program},
 			{"vault_search", Activity::Search}, {"vault_inspect", Activity::Search}, {"vault_import", Activity::Import},

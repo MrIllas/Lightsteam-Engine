@@ -1,29 +1,10 @@
 #include "Camera.h"
-#include "CameraAsset.h"
 #include "GameConfig.h"
 #include "RenderPipeline.h"
 #include "PlayerAPI.h"
 
 #include <algorithm>
 #include <cmath>
-
-const RenderStyle* Camera::Style() const
-{
-	const auto& id = options.profileAsset.empty() ?
-		PlayerAPI::GetSettings().graphics.Active().postProcessing : options.profileAsset;
-	if (id.empty()) return nullptr;
-	auto* asset = CameraAsset::Find(id, RESOURCE_TYPE::RENDER_PROFILE);
-	if (!asset || asset->GetProjectFile().empty()) return nullptr;
-	try
-	{
-		return &asset->Style();
-	}
-	catch (const std::exception& error)
-	{
-		asset->problem = error.what();
-		return nullptr;
-	}
-}
 
 StandardQuality Camera::Quality() const
 {
@@ -78,46 +59,6 @@ void Camera::AdaptResolution(float milliseconds, uint64_t frame)
 		dynamicScale = (std::max)(quality.minRenderScale, quality.renderScale - .0625f);
 	else if (smoothedTime < quality.frameBudget * .87f)
 		dynamicScale = (std::min)(1.f, quality.renderScale + .0625f);
-}
-
-float PostSettings::BlendVolumes(const float* eye)
-{
-	float total = 0, coverage = 0, stops = 0;
-	float warmth = 0, green = 0, chroma = 0, slope = 0, local = 0;
-	for (const auto& volume : gradingVolumes)
-	{
-		const auto& center = volume.center;
-		const float distance = std::hypot(eye[0] - center[0], eye[1] - center[1], eye[2] - center[2]);
-		const float outside = (std::max)(0.f, distance - volume.radius);
-		if (outside > volume.blendDistance) continue;
-		const float t = volume.blendDistance > 0 ? 1 - outside / volume.blendDistance : 1;
-		const float w = volume.weight * t * t * (3 - 2 * t);
-		total += w;
-		coverage += (1 - coverage) * w;
-		stops += w * volume.exposure;
-		warmth += w * volume.temperature;
-		green += w * volume.tint;
-		chroma += w * volume.saturation;
-		slope += w * volume.contrast;
-		local += w * volume.localExposure;
-	}
-	if (total <= 0) return 0;
-	// Normalize intersecting volumes so the result is independent of authoring order.
-	temperature = std::lerp(temperature, warmth / total, coverage);
-	tint = std::lerp(tint, green / total, coverage);
-	saturation = std::lerp(saturation, chroma / total, coverage);
-	contrast = std::lerp(contrast, slope / total, coverage);
-	localExposure = std::lerp(localExposure, local / total, coverage);
-	return stops / total * coverage;
-}
-
-const PostSettings& Camera::EffectivePost() const
-{
-	if (!options.overridePost)
-	{
-		if (auto* style = Style()) return style->post;
-	}
-	return options.post;
 }
 
 GraphicsPipeline Camera::Pipeline() const

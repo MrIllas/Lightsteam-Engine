@@ -6,12 +6,6 @@
 
 class Material;
 
-struct RenderStyle
-{
-	PostSettings post;
-	std::vector<std::string> effects;
-};
-
 class CameraAsset : public Resource
 {
 public:
@@ -26,6 +20,8 @@ public:
 	static bool IsEffect(const std::string& id);
 	static void ValidateGenerator(const std::string& id);
 	Json RuntimeSetting(const std::string& key, const Json& value);
+	// Reads or changes one value in Play. The name is a built-in effect or the ID of a full-screen material.
+	Json RuntimeEffect(const std::string& name, const std::string& key, const Json& value);
 	void ResetOverrides();
 	void Import();
 	void Store(const Json& values);
@@ -33,7 +29,7 @@ public:
 	void Try(const Json& values);
 	Json Stored() const;
 	const Json& Settings();
-	const RenderStyle& Style();
+	std::shared_ptr<const class PostProfile> Effects();
 	std::shared_ptr<const class SceneLighting> Lighting();
 	void CleanInstance() override;
 
@@ -55,7 +51,7 @@ private:
 	std::array<uint64_t, 6> faceSources{};
 	std::unique_ptr<class TextureLease> panorama;
 	std::unique_ptr<class TextureLease> probes[2];
-	std::unique_ptr<RenderStyle> style;
+	std::shared_ptr<const class PostProfile> effects;
 	std::shared_ptr<const class SceneLighting> lighting;
 	Json Check(const Json& values);
 	void Use(Json next);

@@ -66,7 +66,11 @@ void ComponentCamera::ApplySettings(const nlohmann::ordered_json& data)
 		throw std::runtime_error("Select another Main Camera before switching to Render Texture");
 	auto oldMode = camera.options.mode;
 	auto oldTarget = camera.options.target;
+	const bool oldEffects = camera.options.postProcessing;
 	camera.Configure(data);
+	// A Render Texture shows up inside the picture of another camera, which adds the effects there.
+	if (oldMode != CameraOptions::Mode::Texture && camera.options.mode == CameraOptions::Mode::Texture &&
+		camera.options.postProcessing == oldEffects) camera.options.postProcessing = false;
 	if (camera.options.mode != oldMode || camera.options.target != oldTarget) camera.picking.reset();
 }
 

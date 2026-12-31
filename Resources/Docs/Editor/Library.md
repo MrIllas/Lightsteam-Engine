@@ -63,7 +63,7 @@ other files refer to it. You can follow a texture to a material and then to a sc
 
 ## Creating assets
 
-Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Lighting](Lighting.md), [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).
+Right-click a folder or an empty area and choose **New**: Folder, Behaviour, [Lighting](Lighting.md), [Post-Processing Profile](Post-Processing.md), [Skybox](Game.md#skyboxes), [Render Texture](Game.md#camera-feeds), Material, Shader, Markdown, Text File or JSON File. The **UI** submenu has the Stylesheet, Theme, Animation and Sprite Atlas of a [game interface](Game-UI.md#style-controls).
 
 To make a prefab, drag an object from the [Hierarchy](Hierarchy.md) into a folder. To bring in files from outside, see [Importing assets](../Assets/Import.md).
 

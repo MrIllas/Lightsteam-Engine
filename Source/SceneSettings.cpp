@@ -187,6 +187,8 @@ void SceneSettings::Load()
 		center = data.value("center", center);
 		space = SceneSpace(std::clamp(data.value("space", int(space)), 0, 2));
 		mode = ParseMode(data.value("mode", ModeName(mode)));
+		effects = data.value("effects", effects);
+		hiddenEffects = data.value("hiddenEffects", hiddenEffects);
 		gridVisible = data.value("grid", gridVisible);
 		grid.drawOnTop = data.value("gridOnTop", grid.drawOnTop);
 		locked = data.value("locked", locked);
@@ -247,6 +249,7 @@ void SceneSettings::Save()
 		auto vector = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
 		Json data = {
 			{"tool", operation}, {"center", center}, {"space", int(space)}, {"mode", ModeName(mode)},
+			{"effects", effects}, {"hiddenEffects", hiddenEffects},
 			{"grid", gridVisible}, {"gridOnTop", grid.drawOnTop}, {"plane", int(grid.plane)},
 			{"size", grid.size}, {"opacity", grid.opacity},
 			{"position", vector(grid.position)}, {"angles", vector(grid.angles)}, {"locked", locked},

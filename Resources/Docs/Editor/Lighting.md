@@ -32,15 +32,15 @@ sun falls back to automatic selection.
 ## Check the views
 
 Scene and Game share the linked environment. Scene keeps independent navigation.
-Use **Draw mode > Effects** in the Scene toolbar to preview lighting, sky, fog and post-processing.
-These switches affect the editor view only. For a visible Game sky choose
+Use the **Draw mode** menu in the Scene toolbar to preview lighting, sky and fog, and the menu beside it
+for [post-processing](Post-Processing.md#choose-what-the-scene-view-shows). These switches affect the editor view only. For a visible Game sky choose
 **Clear Flags > Skybox**. A solid color camera can still use environment lighting.
 Depth-only and preserving overlays keep the background beneath them.
 
 An orthographic view uses a virtual 60° vertical sky angle while geometry retains
 orthographic projection. For a separate portrait or camera feed, enable
 [Override Scene Lighting](../API/Camera.md#overrideenvironment) and choose a camera
-sky and fog. Use **Diagnostics** to find active light counts and camera overrides.
+sky. That view has no fog. Use **Diagnostics** to find active light counts and camera overrides.
 Use [RenderSettings](../API/RenderSettings.md) for temporary changes during Play.
 
 ## Outdoor sky and indirect light

@@ -1,9 +1,11 @@
 #include "EmberActions.h"
 #include "EmberProcedure.h"
 #include "AudioTypes.h"
+#include "PostEffects.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <format>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -145,13 +147,14 @@ namespace Ember
 			{"scene", "remove_component", "node,component, optional instance", Inspector, "Remove this component?"},
 			{"scene", "camera", "node. Optional main:true, projection:0 perspective/1 orthographic, fov, orthographicSize, near, far, aspectMode:0 auto/1 16:9/2 16:10/3 4:3/4 21:9/5 square/6 custom, customAspect, "
 				"clearFlags:0 solid/1 skybox/2 depth only/3 preserve, background:[r,g,b,a], skybox:path or UUID, renderMode:0 main only/1 always/2 render texture, targetTexture:path or UUID, depth, cullingMask:int, frustumCulling:bool, viewport:[x,y,w,h] normalized top-left, "
-				"exposure:-16..16, autoExposure:bool, adaptationRate:0.1..20, toneMap:bool, postMaterial:path or UUID, bloom:0..5, bloomThreshold:0..100, saturation/contrast:0..2, vignette/outline:0..1, crease:0 off or 1..180 degrees with outline, outlineWidth:1..4 pixels, inkColor:[r,g,b] sRGB 0..1. "
+				"postProcessing:bool shows the scene's effects through this camera, see scene_post_processing. physicalCamera:bool with aperture, shutterSeconds and iso sets the exposure by hand. overrideEnvironment:bool uses the camera's sky instead of the scene's lighting. "
 				"Rasterized and Ray-tracing support daylight 0..8 without a skybox. Set global render quality, anti-aliasing, shadows and ambient occlusion in Project Settings > Graphics. "
-				"debugView 0 shaded, 1 depth, 2 normals, 3 clusters, 4 shadow tiles, 5 occlusion, 6 indirect. temperature and tint -1..1, fogDensity 0..2, fogHeight metres, fogFalloff 0..10, fogColor sRGB. "
+				"debugView 0 shaded, 1 depth, 2 normals, 3 clusters, 4 shadow tiles, 5 occlusion, 6 indirect. "
 				"Polyx supports pixelZoom:1..16. Grid resolution and probe quality come from Project Settings > Graphics. "
-				"All pipelines support colorLevels:0 off or 2..256 per channel, palette:up to 16 sRGB [r,g,b] colors in 0..1 ([] clears, overrides colorLevels), dither:0..1. Polyx supports pixelSnapping:bool (default true, motion and orthographic camera), smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Both Polyx projections support experimental texelSplatting:bool (default true, keeps the orthographic grid and Smooth Pan).", Inspector},
+				"Polyx supports pixelSnapping:bool (default true, motion and orthographic camera), smoothPan:bool, snapDuringTurns:bool, poseRate:0..120 Hz, wallFade:0..1, revealMask:int, wallMask:int. Both Polyx projections support experimental texelSplatting:bool (default true, keeps the orthographic grid and Smooth Pan).", Inspector},
 			{"appearance", "light", "node, optional type:Directional/Point/Spot/Area,color:[r,g,b],intensity,physicalUnits (lux or local lumens),kelvin (0 off),width,height,range,spotAngle,innerSpotAngle in degrees. Returns the settings.", Inspector},
 			{"appearance", "scene_lighting", "optional ambient:[r,g,b] 0..1", Inspector},
+			{"appearance", "scene_post_processing", "optional asset:*.renderprofile path or UUID, empty returns to the project default. Links the effects that every camera of the scene shows. Returns the asset path and its settings. Edit them with camera_asset.", Inspector},
 			{"assets", "bind_asset", "node,component:mesh/material/shader,asset:path from assets (preferred), shader name or resource ID", Inspector | Library},
 			{"appearance", "shaders", "optional shader:name or path. Lists shaders, or one shader's properties with types, ranges, defaults and compile errors.", Library},
 			{"appearance", "material", "node or path:*.material, optional shader,properties:{name:value},reset:[names],blend:Opaque/Alpha/Premultiplied/Additive/AlphaAdditive/Multiply,cull:Off/Front/Back,depthWrite:bool,resetState:bool. "
@@ -170,8 +173,8 @@ namespace Ember
 			{"assets", "create_folder", "path", Library},
 			{"appearance", "create_skybox", "path:*.skybox, optional properties:{type:0 panorama/1 six faces,panorama or front,back,left,right,top,bottom texture paths,rotation,tint:[r,g,b],exposure,irradianceIntensity,specularIntensity,primaryProbe panorama path,primaryCenter:[x,y,z],primaryExtents:[x,y,z] half sizes,primaryFade,primaryIntensity,secondaryProbe,secondaryCenter,secondaryExtents,secondaryFade,secondaryIntensity}", Library},
 			{"appearance", "create_render_texture", "path:*.rendertexture, optional properties:{width,height,depthBuffer,filter:0 point/1 bilinear,wrap:0 clamp/1 repeat,updateMode:0 every frame/1 interval/2 manual,interval,generator:project shader path with #pragma generate or empty for camera/UI output,parameter:float}", Library},
-			{"appearance", "create_render_profile", "path:*.renderprofile, optional properties:{effects:[up to 8 full-screen material paths], bloom,bloomThreshold,saturation,contrast,vignette,outline,outlineWidth,crease,inkColor,colorLevels,palette,dither as for camera}. Use camera profileAsset to reference this asset and overridePost to use local effects.", Library},
-			{"appearance", "camera_asset", "path:*.skybox, *.renderprofile or *.rendertexture, read or update properties as for create_skybox/create_render_profile/create_render_texture", Library},
+			{"appearance", "create_render_profile", "path:*.renderprofile, optional properties:{effects:{Name:{enabled:bool and settings}},materials:[{material:full-screen material path,enabled:bool,afterGrading:bool}] up to 8, drawn in order before the effects, or on the finished picture with afterGrading:true}. Omitted settings start at a moderate value. Link it with scene_post_processing. Effects and settings: ", Library},
+			{"appearance", "camera_asset", "path:*.skybox, *.renderprofile or *.rendertexture, read or update properties as for create_skybox/create_render_profile/create_render_texture. In a *.renderprofile, effects changes only the named settings, an effect set to null is removed and materials replaces the whole list", Library},
 			{"appearance", "create_material", "path:*.material, optional shader,properties,blend,cull,depthWrite as for material", Library},
 			{"appearance", "texture", "path, optional wrapU,wrapV (Repeat/Clamp/Mirror), linear,nearest,mipmaps,anisotropic,environment,normalMap,compressed booleans and alphaCutoff (0-1). Use normalMap for normalized mips and linear for masks. Environment bakes a panorama for image-based lighting. Compression uses BC1 or BC3 for ordinary textures.", Library},
 			{"assets", "import_asset", "source:absolute local .fbx/.glb/.gltf/.dae/.png/.dds/.hdr/.wav/.mp3/.flac/.ogg/.md/.markdown/.txt/.json file,path:unused Assets path", Library,
@@ -658,6 +661,30 @@ namespace Ember
 		return selected;
 	}
 
+	// Lists every built-in effect with its settings and ranges.
+	static std::string EffectSettings()
+	{
+		const PostSettings initial;
+		std::string result;
+		for (const PostEffect& effect : PostEffects::All())
+		{
+			std::string fields;
+			for (const PostField& field : effect.fields)
+			{
+				const PostField::Json value = field.Save(initial);
+				std::string range = std::format("{:g}..{:g}", field.low, field.high);
+				if (value.is_boolean()) range = "bool";
+				else if (value.is_string()) range = "texture path";
+				else if (std::holds_alternative<PostField::Palette PostSettings::*>(field.member)) range = "up to 16 sRGB [r,g,b]";
+				else if (value.is_array()) range = "[r,g,b] " + range;
+				if (field.least > 0) range = std::format("0 off or {:g}..{:g}", field.least, field.high);
+				fields += (fields.empty() ? "" : ",") + std::string(field.key) + ":" + range;
+			}
+			result += std::string(result.empty() ? "" : " ") + effect.name + "{" + fields + "}";
+		}
+		return result;
+	}
+
 	std::string DiscoverTools(ToolGroups& selected, const Json& arguments)
 	{
 		const auto& names = RequireField(arguments, "groups", "array", "discover_tools");
@@ -716,6 +743,7 @@ namespace Ember
 			if (ResearchRead(cmd.name)) reads.append(" ").append(cmd.name);
 			names.push_back(cmd.name);
 			description.append("\n").append(cmd.name).append(" ").append(cmd.arguments);
+			if (std::string_view(cmd.name) == "create_render_profile") description.append(EffectSettings());
 			if (autoTesting && std::string_view(cmd.name) == "build") description += " Use play for a separate isolated test.";
 			for (auto panel : panels)
 			{
@@ -878,7 +906,7 @@ namespace Ember
 			return args.size() == args.count("path") + args.count("node") + args.count("component") + args.count("instance");
 		}
 		return args.empty() && (action == "configuration" || action == "project_settings" || action == "scene_lighting" ||
-			action == "scene_camera" || action == "log_filter");
+			action == "scene_post_processing" || action == "scene_camera" || action == "log_filter");
 	}
 
 	static void ValidateAudio(const Json& args, const std::string& path)
@@ -1045,6 +1073,7 @@ namespace Ember
 			optional("component");
 		}
 		if (action == "scene_camera") optional("drawMode");
+		if (action == "scene_post_processing") optional("asset");
 		if (action == "transform" || action == "scene_camera" || action == "scene_lighting" || action == "light")
 		{
 			for (auto key : {"position", "rotation", "scale", "target", "ambient", "color"})

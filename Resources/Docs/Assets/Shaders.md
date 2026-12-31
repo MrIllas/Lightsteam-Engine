@@ -241,7 +241,16 @@ Open **Passes** in a `.shader` tab to inspect the last successful compile. Expan
 
 ## Fullscreen post effects
 
-Choose **New > Shader > Fullscreen post effect**, create a material with that shader, and assign it to **Post Material** on a camera. In C# set `camera.PostMaterial` to the material or `null` to disable it. The effect runs on linear scene color before the camera grade and tone mapping. Start with **Brightness** at `1`. Change the tint and use its alpha to control how strongly the effect applies.
+Choose **New > Shader > Fullscreen post effect** and create a material with that shader. Then open [Post-Processing](../Editor/Post-Processing.md#your-own-effects), click **Add effect** and pick the material under **Your effects**. In C#, switch it through [PostProcessing](../API/PostProcessing.md#materialeffect). Start with **Brightness** at `1`. Change the tint and use its alpha to control how strongly the effect applies.
+
+**Runs** in the Post-Processing window sets what the shader receives:
+
+| Stage | `source` |
+|---|---|
+| **Before grading** | Linear scene color before exposure and tone mapping. Bright areas go above 1. Its size follows the render scale, or the pixel grid in Polyx. |
+| **After grading** | The finished picture in linear color from 0 to 1, after the built-in effects and FXAA. It has the output size, or the size of the shared layer when a camera without effects draws on top. |
+
+A color that you add yourself, such as fog, needs `LS_EncodeRadiance` before grading. The same call changes nothing after grading, so one shader can serve both stages.
 
 The template draws a fullscreen triangle. Its vertex function maps `position.xy * 0.5 + 0.5` to UV coordinates with the origin at the lower left. Keep the `source` texture active in the fragment function. The camera binds the following inputs by name, so leave them out of `Properties`.
 
