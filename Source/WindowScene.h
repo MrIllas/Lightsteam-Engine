@@ -32,8 +32,8 @@ public:
 	ImRect SelectionBounds(const std::vector<GameObject*>& objects) const;
 	SceneFind find;
 	ImVec2 gameResolution{960, 540};
-	// Room taken by Ember Chat on the right and the Library at the bottom.
-	ImVec2 inset;
+	// The space that the docked panels, Ember Chat and the Library leave.
+	ImRect area;
 	// Height of the open task list over the bottom right corner.
 	float taskListHeight = 0;
 

@@ -502,7 +502,7 @@ namespace AssetVault
 			std::ifstream stream(path, std::ios::binary);
 			if (ext == ".fbx") return InspectFbx(stream, size);
 			if (ext == ".dae") return InspectCollada(path, ReadText(stream, size));
-			if (ext == ".animation") return InspectAnimation(Parse(ReadText(stream, size)));
+			if (ext == ".lsanim") return InspectAnimation(Parse(ReadText(stream, size)));
 			if (ext == ".glb")
 			{
 				auto header = ReadText(stream, 20);
@@ -517,7 +517,7 @@ namespace AssetVault
 
 		bool Indexed(const std::string& ext)
 		{
-			return ext == ".fbx" || ext == ".dae" || ext == ".glb" || ext == ".gltf" || ext == ".animation";
+			return ext == ".fbx" || ext == ".dae" || ext == ".glb" || ext == ".gltf" || ext == ".lsanim";
 		}
 	}
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGui/imgui.h"
+#include "ImGuiUtilities.h"
 
 // A thin bar along the bottom of the editor. It opens the Library on the left and shows background tasks on the right.
 class EditorStatusBar
@@ -11,8 +11,8 @@ public:
 	// Reserves the bottom edge. Draw it before the windows that end above it.
 	// Returns true when the user clicks Library.
 	bool Draw(bool libraryOpen);
-	// Draws the open task list at the bottom right of the room that the inset leaves. Returns the height it takes.
-	float DrawTaskList(ImVec2 inset);
+	// Draws the open task list at the bottom right of the view. Returns the height it takes.
+	float DrawTaskList(const ImRect& view);
 	// The view should take the focus back after a click here.
 	bool TookFocus() const;
 	// Covers a drawer that slides out from under the bar.

@@ -370,20 +370,5 @@ void Animation::ReimportClips(ResourceModel& model)
 	data["Animation"] = std::move(result);
 	GameFiles::Replace(cache, data.dump());
 	model.ReleaseRig();
-	auto id = model.GetUUID();
-	auto refresh = [&](auto& recurse, GameObject* node) -> void
-	{
-		if (auto* animator = node->GetComponent<ComponentAnimator>(ANIMATOR))
-		{
-			auto& settings = animator->settings;
-			bool used = settings.value("model", "") == id;
-			if (settings.contains("sources"))
-			{
-				for (auto& source : settings.at("sources")) used |= source.value("model", "") == id;
-			}
-			if (used) animator->Reset();
-		}
-		for (auto* child : node->children) recurse(recurse, child);
-	};
-	refresh(refresh, SceneProperties::Instance()->root);
+	ComponentAnimator::Refresh(SceneProperties::Instance()->root, model.GetUUID());
 }

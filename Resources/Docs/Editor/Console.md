@@ -1,6 +1,6 @@
 # Console
 
-**View > Development > Console** collects messages from your scripts, the engine and Ember.
+**Panels > Console** collects messages from your scripts, the engine and Ember.
 
 ## Finding messages
 

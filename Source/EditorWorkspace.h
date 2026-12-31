@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ImGuiUtilities.h"
+
 #include <set>
 #include <string>
 #include <vector>
@@ -18,9 +20,22 @@ public:
 	void ForgetHidden();
 	void Toggle(PanelMaximizer& maximizer, SceneFind* find = nullptr);
 	void SetPlaying(bool playing, PanelMaximizer& maximizer);
+	// An asset editor covers the Scene. Each of the two keeps its own open tools.
+	void SetCovered(bool covered, PanelMaximizer& maximizer);
 	void BeforeFrame();
 	bool SavedOpen(const Window& panel) const;
 	static void Place(const Window& panel);
+
+	// Lets panels dock around the Scene, which nothing can cover or move. Draw it before the views and the panels.
+	// The inset is the room that Ember Chat takes on the right and the Library at the bottom.
+	void DrawDockSpace(ImVec2 inset);
+	// The space left for the Scene, the Game or an asset editor.
+	const ImRect& ViewArea() const { return viewArea; }
+	// True for a panel beside the Scene, also while it is closed.
+	static bool Docked(const Window& panel);
+	// Leaves every panel floating. Call it only between frames.
+	static void ResetDocking();
+
 	void AlignWindows() const;
 	void DrawShadows() const;
 
@@ -30,7 +45,11 @@ private:
 	void Apply(const Panels& panels);
 
 	const std::vector<Window*>& windows;
+	ImRect viewArea;
 	Panels hidden, editing, playTools;
+	// The tools of the view that is not in front.
+	Panels behind, hiddenBehind;
+	bool covered = false;
 	std::string editLayout;
 	const char* iniFilename = nullptr;
 	bool playing = false;

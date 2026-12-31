@@ -1,6 +1,6 @@
 # Inspector
 
-Open **View > Scene & Game > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. Click the lock beside the **⋮** window menu to keep inspecting that selection while you work elsewhere. Unlock to follow your latest selection. The lock stays visible but disabled when there is nothing to inspect. If you [hide the tab bar](../Getting-started/Overview.md#hiding-a-tab-bar), right-click the corner triangle and choose **Lock**. The triangle is highlighted while the Inspector is locked. **Show Debug** in the window menu adds IDs.
+Open **Panels > Inspector** and select an object in Scene or Hierarchy, or an asset in the Library. Click the lock beside the **⋮** window menu to keep inspecting that selection while you work elsewhere. Unlock to follow your latest selection. The lock stays visible but disabled when there is nothing to inspect. If you [hide the tab bar](../Getting-started/Overview.md#hiding-a-tab-bar), right-click the corner triangle and choose **Lock**. The triangle is highlighted while the Inspector is locked. **Show Debug** in the window menu adds IDs.
 
 The object name, active state, layer and search stay above the scrolling list. All components start expanded. Click a heading to collapse it. Filter by component or property name. Clearing the filter restores the sections you had open. Drag the divider to resize the label column. Click a numeric field to type a value or drag to adjust it.
 

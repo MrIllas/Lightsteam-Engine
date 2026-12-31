@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ProjectHistory.h"
+#include "AssetEditor.h"
 #include "InspectorPlay.h"
 #include "PrefabEditor.h"
 #include "Application.h"
@@ -2638,16 +2639,23 @@ void ProjectHistory::Shortcuts()
 	}
 }
 
-void ProjectHistory::Menu()
+void ProjectHistory::Menu(AssetEditor* editor)
 {
 	const bool available = CanEdit();
 	if (!ImGui::BeginMenu("Edit")) return;
-	for (bool redo : {false, true})
+	if (editor)
 	{
-		auto group = Next(0, redo);
-		std::string label = redo ? "Redo" : "Undo";
-		if (group) label += " " + group->value("label", "");
-		if (ImGui::MenuItem(label.c_str(), redo ? "Ctrl+Y" : "Ctrl+Z", false, available && group)) Request(0, redo);
+		editor->HistoryMenu();
+	}
+	else
+	{
+		for (bool redo : {false, true})
+		{
+			const Json* group = Next(0, redo);
+			std::string label = redo ? "Redo" : "Undo";
+			if (group) label += " " + group->value("label", "");
+			if (ImGui::MenuItem(label.c_str(), redo ? "Ctrl+Y" : "Ctrl+Z", false, available && group)) Request(0, redo);
+		}
 	}
 	ImGui::Separator();
 	if (ImGui::MenuItem("Refresh Assets", nullptr, false, available)) Perform([&] { Refresh(); });

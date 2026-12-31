@@ -7,7 +7,6 @@
 #include "ComponentJoints.h"
 #include "ComponentLight.h"
 #include "ComponentMeshRenderer.h"
-#include "ComponentAnimator.h"
 #include "ComponentRigidbody.h"
 #include "ComponentScript.h"
 #include "ComponentTransform.h"
@@ -166,31 +165,6 @@ void SceneGizmos::DrawObject(GameObject* object, const SceneSettings& settings, 
 		Gizmos::color.w *= settings.GizmoOpacity(object->selected, extent * pixels);
 	};
 
-	if (ComponentAnimator* animator = object->GetComponent<ComponentAnimator>(ANIMATOR); animator && (animator->drawBones || animator->onion) && object->selected)
-	{
-		animator->Resolve();
-		auto drawRig = [&](const std::vector<float4x4>& matrices, float4 tint)
-		{
-			for (size_t i = 0; i < matrices.size(); ++i)
-			{
-				const Animation::Bone& bone = animator->rig->bones[i];
-				const float3 point = world.TransformPos(matrices[i].TranslatePart());
-				Gizmos::color = bone.name == animator->selectedBone ? float4(1, .53f, .14f, tint.w) : tint;
-				if (bone.parent >= 0) Gizmos::DrawLine(point, world.TransformPos(matrices[bone.parent].TranslatePart()));
-				Gizmos::DrawSphere(point, std::clamp(.004f * height, .005f, .1f));
-			}
-		};
-		if (animator->onion && animator->rig)
-		{
-			for (float offset : {-.1f, .1f})
-			{
-				std::vector<float4x4> ghost;
-				animator->rig->Matrices(animator->PoseAt(animator->time + offset), ghost);
-				drawRig(ghost, offset < 0 ? float4(.3f, .55f, 1, .4f) : float4(.92f, .35f, .7f, .4f));
-			}
-		}
-		if (animator->drawBones) drawRig(animator->matrices, float4(.25f, 1, .8f, 1));
-	}
 	if (ComponentAudio* sources = object->GetComponent<ComponentAudio>(AUDIO_SOURCE); sources && object->selected && sources->active)
 	{
 		for (Audio::Json& entry : sources->settings)

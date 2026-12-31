@@ -147,6 +147,13 @@ namespace ImGui
 		return focused && focused->RootWindow->ID == ImHashStr(window) && context.OpenPopupStack.empty() && !IsAnyMouseDown();
 	}
 
+	ImGuiTabBar* BeginWindowTabBar()
+	{
+		ImGuiDockNode* node = GetWindowDockNode();
+		if (!node || node->VisibleWindow != GetCurrentWindow() || !DockNodeBeginAmendTabBar(node)) return nullptr;
+		return node->TabBar;
+	}
+
 	bool WindowTabButton(const char* id, const char* icon, const char* fallback, float right)
 	{
 		// ImGui places trailing tabs after the last label. Anchor them to the window edge instead.

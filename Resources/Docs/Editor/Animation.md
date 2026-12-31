@@ -16,58 +16,123 @@ and script under `Packages/Ember`. Adjust speed, acceleration, jump height, land
 threshold and idle timing in the Inspector. Gravity comes from the script. If Ember
 falls immediately, check the floor collider and the scene's layer settings.
 
-## Edit a clip
+## Open a clip
 
-Open **View > Development > Animation**. Select a model with an Animator and choose a
-clip. Drag the ruler to scrub. The ruler snaps to the displayed FPS. Use the arrow
-buttons for a single frame. Set **Rate** to a negative value to preview in reverse.
-Turn off **Loop preview** to stop at the end of the clip. **Skeleton** draws the hierarchy in Scene. **Onion skin**
-shows neighboring poses. Expand **Dope sheet** to see a row for each animated
-bone. Click a diamond to select its bone and jump to that key. Scrubbing or
-keying another clip keeps the Animator entry state. Change the entry with
-**Set entry** in the [Animator](Animator.md) window.
+- Double-click an animation clip of a model, or an `.lsanim` file, in the [Library](Library.md).
+- Select a character in the scene and press **Edit clip** on its Animator component.
+- Choose **Editors > Animation** to return to the last clip.
 
-Choose a bone. Adjust its local position, rotation in degrees or scale, then press
-**Key pose**. **Record** keys values as you change them. Enable **Key with scene gizmo**
-to key the selected bone with the Scene transform tools. Turn that option off to
-move the whole object again. **Expose bone** adds a child socket that follows the
-bone during playback. Parent a prop to that socket.
+The window opens as a tab beside **Scene**. Click a tab to switch between them. Drag the tab
+down to give the editor its own window, for example on a second screen. Drop its title on the
+tabs to bring it back. You can also right-click the tab. The editor remembers where it was.
 
-Open **Curve editor** and choose a channel and axis. Click the graph to scrub it.
-After **Key pose**, drag a point vertically to change the value or horizontally
-to retime the pose. Times snap to the frame grid and stay between neighboring
-keys. Bone rotations display in degrees.
+There is one Animation window. It lists all the clips of the open character under **Clips**.
+Another clip keeps the camera where it is. Pressing Play hides its tab until you press Stop.
 
-**Clip range and keys** controls the source start and playback length. Edit key
-times and choose step, linear or curved interpolation. Curve tangents are slopes
-per second. **Revert clip edits** clears the selected take's changes. Imported
-model data remains intact. For a face with morph targets, pick a target, adjust its
-weight and press **Key morph**.
+Drag the panels by their tabs to arrange them inside the editor. Close the ones you do not need, and
+press **+** on any tab bar to bring them back. The last panel cannot be closed. **F1** opens the wheel with the
+Library, Ember, the Inspector and Find. They open in the main window, also when the editor has
+its own.
+
+A clip in a read-only package is **View only**. Press **Duplicate to Assets** to edit a copy.
+
+## 3D view
+
+The character has its own light and floor, apart from your scene. The camera moves like the
+[Scene](Scene.md) camera.
+
+| Control | Action |
+| --- | --- |
+| Click a bone | Select it |
+| W, E, R | Move, rotate or scale the bone |
+| X | Switch between local and global axes |
+| F | Center the bone, or the character when no bone is selected |
+| **Skeleton** | Show the bones |
+| **Onion skin** | Show the poses shortly before and after |
+| **In place** | Keep the character on the spot. Turn it off to let it travel. |
+
+An `.lsanim` file has no mesh. The editor looks for a model with matching bones in the project.
+Choose a different one in **Preview model** under **Clip details**. When only some bone names
+match, the skeleton belongs to the clip and the mesh follows it.
+
+## Edit poses
+
+1. Drag the ruler of the timeline to the moment you want to change.
+2. Click a bone in the 3D view, or pick it under **Bones**.
+3. Move or rotate it with the handles, or type values under **Details**.
+4. Press **+ Key** or **K**.
+
+A pose without a key goes away when you move to another time. Turn on **Record** to key every
+change right away. A key changes the pose at its own time and blends to the keys beside it.
+
+For a face with morph targets, pick a target at the end of **Bones**, adjust its **Weight** and
+press **Key morph**.
+
+Press **Ctrl+S** to save. Every character that uses the clip gets the change, in all scenes.
+Edits to the clip of a model are saved in its `.meta` file and leave the model file as it is.
+**Revert clip edits** returns to the imported clip.
+
+The editor has its own **Undo** and **Redo**. Pressing **Ctrl+Z** in it never changes the scene.
+Closing it with unsaved changes asks what to do with them.
+
+## Timeline
+
+Each row holds the keys of a bone or morph target. The first row holds the events. Names in
+orange have changes on top of the imported clip.
+
+| Control | Action |
+| --- | --- |
+| Drag the ruler | Move through the clip. It snaps to the **FPS** under **Clip details**. |
+| Space | Play or stop |
+| Left, Right | Go to the previous or next frame |
+| Drag from an empty spot | Select keys with a box |
+| Ctrl+click | Add or remove one key |
+| Drag a key | Move the selected keys. **Escape** cancels. |
+| Ctrl+C, Ctrl+X, Ctrl+V | Copy, cut or paste keys at the current time |
+| Ctrl+A, Delete | Select all keys, or delete the selected ones |
+| Ctrl+scroll, Shift+scroll | Zoom or move sideways |
+
+A key that lands on another key of the same row replaces it. Set the playback speed beside
+**Loop**. A negative value plays in reverse.
+
+Select a key to change its time and curve under **Details**. **Step** holds the pose until the
+next key. **Curve** uses tangents, which are slopes per second.
+
+Open the **Curves** tab to see the values of the selected bone. Choose a channel and an axis.
+Drag a point up or down to change its value, or sideways to change its time.
+
+Under **Clip details**, **Source in** leaves out the start of the clip and **Length** sets where
+it ends.
 
 ## Reimport clips
 
-After changing animation in the source model, choose **Reimport clips**. Lightsteam updates the imported takes while keeping scene edits and mesh references. Use a separate model import if you changed the bone hierarchy or geometry.
+After changing an animation in the source model, press **Reimport clips**. Your edits stay on
+top of the new clips. Use a separate model import if you changed the bone hierarchy or geometry.
 
 ## Events
 
-Type a name and press **Add event** at the cursor. An optional end time adds a second
-callback. Choose the audio or prefab in its [reference field](Inspector.md#reference-fields). Set a particle count
-to fire a ParticleEmitter on this node. Use
-[OnAnimationEvent](../API/AnimationEvent.md) to handle the marker in C#.
+Double-click the **Events** row to add an event. Set its name under **Details**. An optional
+**End** adds a second callback. Choose the audio or prefab in its
+[reference field](Inspector.md#reference-fields). Set **Particles** to fire a ParticleEmitter
+on the character. Use [OnAnimationEvent](../API/AnimationEvent.md) to handle the event in C#.
 
-## Reuse
+Events are saved with the clip, so every character that plays it raises them.
 
-Enter a new name and press **Save as asset**. The `.animation` file in Assets
-contains the selected take, its skeleton and its event markers. It includes your
-key edits. Keep any referenced audio and prefabs in the project.
+## Clip files
 
-Click **Load asset** in Animation and choose the file, or drag it from Library onto the button. This replaces any
-take and markers of the same name on that Animator. The model stays in place.
-To work without a mesh, select a node with a Transform, click **Add Animator**
-and drop a `.skeleton` or `.animation` file on its matching row. Turn on **Skeleton**
-to inspect the result. Save the scene to keep these changes.
+Press **New clip** under **Clips** to create an `.lsanim` file beside the model. It holds one
+clip, its skeleton and its events. To use it, select a character and press **Add clip** on its
+Animator component, then choose the file.
 
-Loading an asset copies its values. To share later edits, save another asset
-and apply it to the other characters.
+The character keeps a link to the file. Changing the clip changes every character that uses it.
+A clip with the name of an imported one takes its place.
+
+To animate without a mesh, select a node with a Transform, open **Animator** and click
+**Add Animator**. Then add a `.skeleton` or `.lsanim` file.
+
+## Attach objects to a bone
+
+Select the character. Choose a bone on its Animator component and press **Expose bone**. This
+adds a child node that follows the bone. Parent a prop to it.
 
 See [Importing assets](../Assets/Import.md) and [Timeline](Timeline.md).

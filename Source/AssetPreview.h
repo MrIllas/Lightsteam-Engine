@@ -2,6 +2,7 @@
 #include "PreviewFraming.h"
 #include "Renderer.h"
 #include "Nlohmann/json.hpp"
+#include <functional>
 #include <map>
 #include <memory>
 
@@ -21,6 +22,8 @@ public:
 	explicit AssetPreview(Resource& source);
 	// Builds objects that are already loaded, such as those of a model file.
 	explicit AssetPreview(nlohmann::ordered_json rows);
+	// An empty world, for skeletons without a mesh.
+	AssetPreview();
 	~AssetPreview();
 
 	bool Empty() const { return scene.items.empty(); }
@@ -28,6 +31,8 @@ public:
 	size_t Vertices() const { return vertices; }
 	size_t Faces() const { return faces; }
 	void Render(Graphics::Handle target, float2 size, const Orbit& orbit);
+	// Draws from any camera. The overlay adds its shapes to the picture.
+	void Render(Graphics::Handle target, float2 size, Camera& view, const std::function<void()>& overlay = {});
 	Graphics::Handle Thumbnail(const std::shared_ptr<Material>& material, int resolution);
 
 	GameObject* Root() const { return root.get(); }

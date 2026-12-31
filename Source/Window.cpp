@@ -1,5 +1,7 @@
 #include "Window.h"
 
+#include <utility>
+
 namespace
 {
 	constexpr const char* optionsId = "##WindowOptions";
@@ -12,25 +14,13 @@ namespace
 		const ImGuiDockNode* node = ImGui::GetWindowDockNode();
 		return node && node->IsHiddenTabBar() ? node : nullptr;
 	}
-
-	ImGuiTabBar* BeginWindowTabBar()
-	{
-		ImGuiDockNode* node = ImGui::GetWindowDockNode();
-		if (!node || node->VisibleWindow != ImGui::GetCurrentWindow() || !ImGui::DockNodeBeginAmendTabBar(node))
-		{
-			return nullptr;
-		}
-		return node->TabBar;
-	}
 }
 
-bool BeginEditorBackdrop(const char* name, ImVec2 inset)
+bool BeginEditorBackdrop(const char* name, const ImRect& area)
 {
-	const ImGuiViewport* viewport = ImGui::GetMainViewport();
-	ImGui::SetNextWindowViewport(viewport->ID);
-	// ImGui keeps the room between the menu, the toolbar and the status bar.
-	ImGui::SetNextWindowPos(viewport->WorkPos);
-	ImGui::SetNextWindowSize({viewport->WorkSize.x - inset.x, viewport->WorkSize.y - inset.y});
+	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
+	ImGui::SetNextWindowPos(area.Min);
+	ImGui::SetNextWindowSize(area.GetSize());
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
@@ -68,6 +58,12 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 		windowClass.DockNodeFlagsOverrideSet |= ImGuiDockNodeFlags_HiddenTabBar;
 	}
 	ImGui::SetNextWindowClass(&windowClass);
+	if (dockTo)
+	{
+		ImGui::SetNextWindowDockID(std::exchange(dockTo, 0));
+		// ImGui undocks a window that also gets a position.
+		ImGui::GetCurrentContext()->NextWindowData.HasFlags &= ~ImGuiNextWindowDataFlags_HasPos;
+	}
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
 	const bool visible = ImGui::Begin(name.c_str(), &enabled, flags);
 	ImGui::PopStyleVar();
@@ -77,6 +73,7 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 	}
 
 	bool openOptions = false;
+	bool openPanels = false;
 	if (HiddenTabBarNode())
 	{
 		// ImGui moves the window when the triangle is dragged. The window class makes it ignore single clicks.
@@ -89,8 +86,9 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 			openOptions = ImGui::IsMouseReleased(ImGuiMouseButton_Right);
 		}
 	}
-	else if (const ImGuiTabBar* bar = BeginWindowTabBar())
+	else if (const ImGuiTabBar* bar = ImGui::BeginWindowTabBar())
 	{
+		openPanels = addable && panelMenu.TabButton(*bar);
 		openOptions = ImGui::WindowTabButton(optionsId, "Icon.More", "...", bar->BarRect.GetWidth());
 		ImGui::DockNodeEndAmendTabBar();
 	}
@@ -105,6 +103,11 @@ bool Window::BeginWindow(ImGuiWindowFlags flags, ImVec2 padding)
 		DrawOptionsMenu(sharesTabs);
 		ImGui::EndPopup();
 	}
+	// The panel can have an add menu of its own.
+	ImGui::PushID("Panels");
+	if (openPanels) panelMenu.Open();
+	panelMenu.Draw([this] { return addable(*this); });
+	ImGui::PopID();
 	return true;
 }
 
@@ -149,7 +152,7 @@ bool Window::DrawLock(bool& locked, bool canLock)
 		return false;
 	}
 
-	ImGuiTabBar* bar = BeginWindowTabBar();
+	ImGuiTabBar* bar = ImGui::BeginWindowTabBar();
 	if (!bar)
 	{
 		return false;

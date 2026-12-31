@@ -2,6 +2,7 @@
 #define __ModuleEditor_H__
 
 #include "Module.h"
+#include "AddMenu.h"
 #include "EditorTheme.h"
 #include "EditorHierarchy.h"
 #include "InspectorReference.h"
@@ -11,6 +12,8 @@
 #include "PanelMaximizer.h"
 #include "EditorLayouts.h"
 #include "EditorStatusBar.h"
+#include "EditorTabs.h"
+#include "InspectorAnimator.h"
 #include "EditorWorkspace.h"
 #include "EditorOverlays.h"
 #include "CommandPalette.h"
@@ -37,6 +40,7 @@ class WindowScene;
 class SceneFind;
 class WindowGame;
 class WindowLibrary;
+class AnimationEditor;
 class WindowConsole;
 class WindowAIChat;
 class WindowDocs;
@@ -58,8 +62,13 @@ public:
 	Inspector::ObjectPicker objectPicker;
 	NewScript newScript;
 	BakedLightingEditor::ProbeCapture reflectionCapture;
+	Inspector::AnimatorSection animatorSection;
 	std::function<void()> openLighting;
 	std::function<void()> openPostProcessing;
+	// Opens a clip of a model or an .lsanim file. The character is the object that plays it, if any.
+	std::function<void(const std::string& asset, const std::string& clip, GameObject* character)> openClip;
+	// Returns false while an asset editor asks about unsaved changes.
+	std::function<bool()> settleEditors;
 
 	static EditorProperties* Instance();
 
@@ -130,15 +139,20 @@ private:
 	void UpdateWindows();
 	// The room that Ember Chat takes on the right and the Library at the bottom.
 	ImVec2 DrawerInset() const;
-	// The space between the bars that a running Game has, including while its view is closed.
+	void AddEditor(AssetEditor& editor);
+	bool SettleEditors();
+	// The space that a running Game has, including while its view is closed.
 	ImVec2 GameRoom() const;
-	struct ViewGroup
+	// A separator divides the groups of a menu.
+	struct WindowMenu
 	{
 		const char* title;
-		std::vector<const char*> panels;
+		std::vector<std::vector<const char*>> groups;
 	};
-	static const std::vector<ViewGroup>& ViewGroups();
+	static const std::vector<WindowMenu>& WindowMenus();
 	Window* PanelByTitle(std::string_view title) const;
+	// The panels that the + in the tab bar of a window offers.
+	AddMenu::Entries Addable(const Window& host);
 	// Opens the window or brings it to the front. Never closes it.
 	void OpenPanel(Window& window);
 	WindowAIChat* ember = nullptr;
@@ -155,7 +169,7 @@ private:
 	void Shortcuts();
 	// Escape goes to the drawer in focus, or closes the last one that had the focus.
 	void StepBack(bool busy);
-	void DrawContext(float topInset);
+	void DrawContext(const ImRect& room);
 	void SyncPlayback();
 	void SwitchCamera();
 	void ToggleTools();
@@ -178,6 +192,9 @@ private:
 	EditorWorkspace workspace{windows};
 	EditorOverlays overlays;
 	EditorStatusBar statusBar;
+	EditorTabs tabs;
+	AssetEditor* lastFront = nullptr;
+	AnimationEditor* animation = nullptr;
 	WindowScene* sceneView = nullptr;
 	WindowGame* gameView = nullptr;
 	WindowLibrary* drawer = nullptr;

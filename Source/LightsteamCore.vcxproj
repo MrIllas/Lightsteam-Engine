@@ -193,12 +193,14 @@
     <ClCompile Include="GameObject.cpp" />
     <ClInclude Include="Animation.h" />
     <ClInclude Include="AnimationPose.h" />
+    <ClInclude Include="AnimationEdit.h" />
     <ClInclude Include="AnimationValidation.h" />
     <ClInclude Include="ComponentAnimator.h" />
     <ClCompile Include="Animation.cpp" />
     <ClCompile Include="AnimatorGraph.cpp" />
     <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="AnimationAssets.cpp" />
+    <ClCompile Include="AnimationEdit.cpp" />
     <ClCompile Include="AnimationValidation.cpp" />
     <ClCompile Include="AnimationPhysics.cpp" />
     <ClInclude Include="ComponentDirector.h" />
@@ -267,6 +269,7 @@
     <ClCompile Include="Renderer.cpp" />
     <ClCompile Include="CameraRendering.cpp" />
     <ClCompile Include="Resource.cpp" />
+    <ClCompile Include="ResourceAnimation.cpp" />
     <ClCompile Include="ResourceMaterial.cpp" />
     <ClCompile Include="ResourceMesh.cpp" />
     <ClCompile Include="ResourceModel.cpp" />
@@ -450,6 +453,7 @@
     <ClInclude Include="Point.h" />
     <ClInclude Include="Renderer.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="ResourceAnimation.h" />
     <ClInclude Include="ResourceMaterial.h" />
     <ClInclude Include="ResourceMesh.h" />
     <ClInclude Include="ResourceModel.h" />

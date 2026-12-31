@@ -316,7 +316,7 @@ namespace AssetVault
 			return "Images";
 		}
 		if (ModelFile(path) || is(" .glb .gltf .blend .stl .3ds .mh .ply .usd .usdz ")) return "Models";
-		if (is(" .anim .uianim .bvh .animator .animation .skeleton .motion .bonemask .retarget .timeline ")) return "Animations";
+		if (is(" .anim .uianim .bvh .animator .lsanim .skeleton .motion .bonemask .retarget .timeline ")) return "Animations";
 		if (is(" .mat .material .mtl .skybox .lighting .renderprofile .uitheme .lssui ")) return "Materials";
 		if (is(" .rendertexture ")) return "Textures";
 		if (is(" .lss .shader .hlsl .hlsli .glsl .vert .frag .spv .compute ")) return "Shaders";

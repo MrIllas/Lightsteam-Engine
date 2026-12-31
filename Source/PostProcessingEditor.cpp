@@ -137,7 +137,7 @@ void PostProcessingEditor::Draw(CameraAsset& asset, MaterialEditor& materials, f
 		for (ResourceMaterial* material : ResourceProperties::Instance()->GetResourcePool<ResourceMaterial>(RESOURCE_TYPE::MATERIAL))
 			if (CameraAsset::IsEffect(material->GetUUID())) available.emplace_back(material->GetUUID(), material->GetName());
 	}
-	addMenu.Draw("Effect", [this, &data] { return Addable(data); });
+	addMenu.Draw([this, &data] { return Addable(data); });
 	if (data.at("effects").empty() && data.at("materials").empty())
 		ImGui::TextWrapped("No effects yet. Choose Add effect to start.");
 	BuiltIn(data.at("effects"), column);

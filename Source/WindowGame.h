@@ -16,14 +16,17 @@ public:
 
 	void Update() override;
 	void DrawSettings();
+	void OpenSettings() { openSettings = true; }
+	// Call it once per frame, outside other windows.
+	void DrawSettingsPopup();
 	ImVec2 PrepareView(ImVec2 room, bool render);
 
 	ImVec2 Resolution() const { return resolution; }
 	ImVec2 DisplaySize() const { return windowSize; }
 	ImRect VisibleViewport() const { return visibleViewport; }
 	std::function<void(GameObject*)> revealCamera;
-	// Room taken by Ember Chat on the right and the Library at the bottom.
-	ImVec2 inset;
+	// The space that the docked panels, Ember Chat and the Library leave.
+	ImRect area;
 
 private:
 	void RenderSpace();
@@ -36,6 +39,7 @@ private:
 	CameraProperties* camInstance = nullptr;
 
 	bool bound = false;
+	bool openSettings = false;
 	int preset = 0, custom[2] = {1920, 1080};
 	ImVec2 resolution{};
 };

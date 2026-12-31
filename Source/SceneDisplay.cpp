@@ -15,16 +15,18 @@ SceneDisplay::~SceneDisplay()
 	Graphics::Destroy(quad);
 }
 
+Graphics::Handle SceneDisplay::CreateQuad()
+{
+	const Graphics::VertexData points[] = {{{-1, -1, 0}}, {{1, -1, 0}}, {{1, 1, 0}}, {{-1, 1, 0}}};
+	const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
+	return Graphics::CreateMesh(points, 4, indices, 6);
+}
+
 void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene, const std::vector<size_t>& visible)
 {
 	picking.Render(camera, size, scene, visible);
 	hasMask = false;
-	if (!quad && (settings.gridVisible || (settings.gizmos && settings.outline)))
-	{
-		const Graphics::VertexData points[] = {{{-1, -1, 0}}, {{1, -1, 0}}, {{1, 1, 0}}, {{-1, 1, 0}}};
-		const uint32_t indices[] = {0, 1, 2, 0, 2, 3};
-		quad = Graphics::CreateMesh(points, 4, indices, 6);
-	}
+	if (!quad && (settings.gridVisible || (settings.gizmos && settings.outline))) quad = CreateQuad();
 	if (!settings.gizmos || !settings.outline) return;
 	Graphics::DrawOptions options;
 	options.state.cull = Graphics::CullMode::Off;
@@ -67,9 +69,8 @@ void SceneDisplay::Prepare(Camera& camera, float2 size, const RenderScene& scene
 	if (hasMask) mask.End();
 }
 
-void SceneDisplay::DrawGrid(const Camera& camera)
+void SceneDisplay::DrawGrid(const Camera& camera, const SceneGrid& grid, Graphics::Handle quad)
 {
-	const auto& grid = settings.grid;
 	const auto plane = grid.Plane(camera);
 	const auto orientation = grid.Rotation();
 	const int horizontal = plane == ScenePlane::YZ ? 1 : 0;
@@ -154,7 +155,7 @@ void SceneDisplay::DrawLines(const RenderItem& item)
 
 void SceneDisplay::Draw(Camera& camera, const RenderScene& scene, const std::vector<size_t>& visible)
 {
-	if (settings.gridVisible) DrawGrid(camera);
+	if (settings.gridVisible) DrawGrid(camera, settings.grid, quad);
 	if (!settings.gizmos) return;
 	for (auto index : visible) DrawLines(scene.items[index]);
 	if (hasMask) DrawOutline();

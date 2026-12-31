@@ -42,19 +42,37 @@ The editor reopens the last saved scene you worked on. If that file is missing, 
 
 The menu at the top of the editor stays visible, also while you play. In fullscreen (**F11**), its right end has buttons to minimize, restore and exit.
 
+Open a window from **Editors**, such as [Animation](../Editor/Animation.md) or the [Code Editor](../Editor/Code-Editor.md), or from **Panels**, such as the [Inspector](../Editor/Inspector.md) or the [Console](../Editor/Console.md). **View** has the Command Palette and the [layouts](#saving-panel-layouts).
+
 The toolbar below it shows:
 
 - **Play**, **Pause** and **Step Frame** in the middle. See [Playback controls](../Editor/Game.md#playback-controls). While you edit a [prefab](../Editor/Prefabs.md#edit-the-source), the controls of the prefab take their place.
 - [Ember](../Editor/Ember-Chat.md) at the right end while it works. Click it to open the chat.
 
+Below the toolbar, the first tab shows the **Scene**, or the **Game** while you play. Editors such as [Animation](../Editor/Animation.md) open in a tab beside it.
+
 ## The bottom bar
 
 A thin bar runs along the bottom of the editor.
 
-- **Library** on the left opens and closes the [Library](../Editor/Library.md), like the **Space** wheel in the Scene.
+- **Library** on the left opens and closes the [Library](../Editor/Library.md), like the wheel that **Space** opens in the Scene and **F1** opens anywhere in the editor.
 - The right end shows background tasks, such as script compilation, game builds and Vault thumbnails, with their progress. A small clock means that nothing is running.
 
 Click the tasks or the clock to open the full list, which also keeps finished and failed tasks. **Clear inactive** removes those. Click anywhere outside the list to close it.
+
+## Docking panels
+
+Panels such as the Inspector, the Hierarchy and Lighting float over the **Scene**. To dock one, drag it by its tab onto one of the highlighted squares:
+
+- The squares at the edges of the window give the panel a full side.
+- The squares around the center of the Scene place it next to the Scene, between the panels that are already docked.
+- The squares over another docked panel split its place. The middle one adds a tab.
+
+The Scene always stays in the middle and cannot be moved or covered by a docked panel. It resizes to fill the space that is left, and so do the [Game](../Editor/Game.md) and editors such as [Animation](../Editor/Animation.md). Drag the line between two panels to resize them. Drag a tab away to make its panel float again.
+
+To add a panel without dragging, press **+** after the last tab of a tab bar. Search the list or pick a panel, and it opens there as a tab. A panel that is already open moves there. Inside an editor such as [Animation](../Editor/Animation.md), the list only has the panels of that editor.
+
+A closed panel keeps its place for the next time you open it. A docked [Inspector](../Editor/Inspector.md) stays open when nothing is selected.
 
 ## Maximizing a panel
 

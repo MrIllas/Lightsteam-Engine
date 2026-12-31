@@ -6,7 +6,7 @@ changes can appear in the editor as soon as the editor accepts them.
 
 ## Try a team
 
-Open **View > Ember > Ember Chat**. Give Ember a goal and say which parts can run together.
+Open **Panels > Ember Chat**. Give Ember a goal and say which parts can run together.
 For example, try this in a test project.
 
 ```text

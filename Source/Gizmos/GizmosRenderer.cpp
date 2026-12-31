@@ -28,14 +28,15 @@ namespace Gizmos
 		struct Geometry
 		{
 			Batch opaque, transparent, overlay;
-		} geometry[2];
+		} geometry[3]; // Scene, Game and panel.
+		constexpr int panel = 2;
 		std::unique_ptr<Material> material;
 
 		Batch& Current()
 		{
-			auto& [opaque, transparent, overlay] = geometry[Detail::view.game];
-			return !depthTest ? overlay : color.w < 1.f ? transparent
-														: opaque;
+			Geometry& layer = geometry[Detail::view.panel ? panel : int(Detail::view.game)];
+			if (!depthTest) return layer.overlay;
+			return color.w < 1.f ? layer.transparent : layer.opaque;
 		}
 
 		float4 Clip(float3 point)
@@ -79,14 +80,37 @@ namespace Gizmos
 			}
 			batch.Clear();
 		}
+
+		void Clear(Geometry& layer)
+		{
+			layer.opaque.Clear();
+			layer.transparent.Clear();
+			layer.overlay.Clear();
+		}
+
+		void Render(Geometry& layer)
+		{
+			if (layer.opaque.Empty() && layer.transparent.Empty() && layer.overlay.Empty()) return;
+			if (!Graphics::Recording())
+			{
+				Clear(layer);
+				return;
+			}
+			if (!material) material = std::make_unique<Material>("Gizmos", Shader::gizmos);
+			Draw(layer.opaque, true, false);
+			Draw(layer.transparent, true, true);
+			Draw(layer.overlay, false, true);
+		}
 	}
 
 	void Detail::ClearGeometry(bool game)
 	{
-		auto& [opaque, transparent, overlay] = geometry[game];
-		opaque.Clear();
-		transparent.Clear();
-		overlay.Clear();
+		Clear(geometry[game]);
+	}
+
+	void Detail::ClearPanel()
+	{
+		Clear(geometry[panel]);
 	}
 
 	void Detail::Mesh(uint32_t geometry, const float4x4& model)
@@ -129,17 +153,12 @@ namespace Gizmos
 
 	void Render(bool game)
 	{
-		if (!HasGeometry(game)) return;
-		if (!Graphics::Recording())
-		{
-			Detail::ClearGeometry(game);
-			return;
-		}
-		auto& [opaque, transparent, overlay] = geometry[game];
-		if (!material) material = std::make_unique<Material>("Gizmos", Shader::gizmos);
-		Draw(opaque, true, false);
-		Draw(transparent, true, true);
-		Draw(overlay, false, true);
+		Render(geometry[game]);
+	}
+
+	void RenderPanel()
+	{
+		Render(geometry[panel]);
 	}
 
 	void Shutdown()

@@ -67,6 +67,21 @@ void WindowGame::DrawSettings()
 	}
 }
 
+void WindowGame::DrawSettingsPopup()
+{
+	constexpr const char* title = "Game View";
+	if (openSettings)
+	{
+		openSettings = false;
+		ImGui::OpenPopup(title);
+	}
+	ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Appearing, {.5f, .5f});
+	if (!ImGui::BeginPopup(title)) return;
+	ImGui::SeparatorText(title);
+	DrawSettings();
+	ImGui::EndPopup();
+}
+
 ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 {
 	auto choice = preset == customResolution ? float2(float(custom[0]), float(custom[1])) : choices[preset];
@@ -96,7 +111,7 @@ ImVec2 WindowGame::PrepareView(ImVec2 room, bool render)
 void WindowGame::Update()
 {
 	visibleViewport = {};
-	if (BeginEditorBackdrop(name.c_str(), inset))
+	if (BeginEditorBackdrop(name.c_str(), area))
 	{
 		const auto room = ImGui::GetContentRegionAvail();
 		PrepareView(room, true);

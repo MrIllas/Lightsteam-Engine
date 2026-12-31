@@ -88,6 +88,9 @@ private:
 
 		// Expanded meshes and clips are not files of their own.
 		bool IsPart() const { return !part.empty(); }
+		// A clip of a model or an .lsanim file. Both open in the Animation window.
+		bool IsClip() const;
+		bool CanOpen() const { return options.canOpen || IsClip(); }
 		const std::string& Path() const;
 	};
 

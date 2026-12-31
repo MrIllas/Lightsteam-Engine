@@ -25,7 +25,14 @@ namespace Gizmos
 			unsigned id = 0;
 			bool game = false;
 			int frame = 0;
+			bool panel = false;
 		} capture;
+
+		// Only one view can hold the mouse.
+		bool HoldsCapture()
+		{
+			return capture.game == view.game && capture.panel == view.panel;
+		}
 
 		void CancelCapture()
 		{
@@ -35,27 +42,16 @@ namespace Gizmos
 		}
 	}
 
-	void Reset()
+	static void Open(Camera& camera, float2 origin, float2 size, bool hovered, bool frozen)
 	{
-		color = float4(1, 1, 1, 1);
-		matrix = float4x4::identity;
-		depthTest = true;
-		lineWidth = 1;
-		view.sequence = 0;
-	}
-
-	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game, bool frozen)
-	{
-		view.game = game;
 		view.snaps = {};
 		view.frozen = frozen;
 		Reset();
-		Detail::ClearGeometry(game);
-		if (capture.id && (capture.frame < ImGui::GetFrameCount() - 1 || (capture.game == game && frozen)))
+		if (capture.id && (capture.frame < ImGui::GetFrameCount() - 1 || (HoldsCapture() && frozen)))
 		{
 			CancelCapture();
 		}
-		view.active = capture.game == game ? capture.id : 0;
+		view.active = HoldsCapture() ? capture.id : 0;
 		view.camera = &camera;
 		view.projection = camera.frustum.ViewProjMatrix();
 		if (camera.frustum.type == OrthographicFrustum)
@@ -73,6 +69,31 @@ namespace Gizmos
 		ImGuizmo::SetOrthographic(camera.frustum.type == FrustumType::OrthographicFrustum);
 	}
 
+	void Reset()
+	{
+		color = float4(1, 1, 1, 1);
+		matrix = float4x4::identity;
+		depthTest = true;
+		lineWidth = 1;
+		view.sequence = 0;
+	}
+
+	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game, bool frozen)
+	{
+		view.game = game;
+		view.panel = false;
+		Detail::ClearGeometry(game);
+		Open(camera, origin, size, hovered, frozen);
+	}
+
+	void BeginPanel(Camera& camera, float2 origin, float2 size, bool hovered)
+	{
+		view.game = false;
+		view.panel = true;
+		Detail::ClearPanel();
+		Open(camera, origin, size, hovered, false);
+	}
+
 	void End()
 	{
 		if (view.active && (!view.submitted || !ImGui::IsMouseDown(ImGuiMouseButton_Left)))
@@ -80,10 +101,11 @@ namespace Gizmos
 			CancelCapture();
 			view.active = 0;
 		}
-		else if (view.active) capture = {view.active, view.game, ImGui::GetFrameCount()};
+		else if (view.active) capture = {view.active, view.game, ImGui::GetFrameCount(), view.panel};
 		ImGui::PopClipRect();
 		view.camera = nullptr;
-		Detail::ReleaseAssets(view.game, false);
+		if (!view.panel) Detail::ReleaseAssets(view.game, false);
+		view.panel = false;
 		Reset();
 	}
 

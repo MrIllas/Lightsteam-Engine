@@ -1,6 +1,6 @@
 # Evolve Ember
 
-**View > Ember > Evolve Ember** lets [Ember](Ember.md) practise requests and look for changes to its own instructions and settings that give better results with your model. The AI model itself does not change. Ember never practises or applies a change on its own.
+**Panels > Evolve Ember** lets [Ember](Ember.md) practise requests and look for changes to its own instructions and settings that give better results with your model. The AI model itself does not change. Ember never practises or applies a change on its own.
 
 **Practice can use millions of tokens.** Set a limit before you start.
 

@@ -1,6 +1,7 @@
 #include "UIStyle.h"
 #include "AudioTypes.h"
 #include "GameBuilder.h"
+#include "AnimationEdit.h"
 #include "BackgroundJobManager.h"
 #include "Primitives.h"
 #include "EmberActions.h"
@@ -124,6 +125,7 @@ namespace
 		Json audio = Json::object();
 		bool nearest = false, mipmaps = false, compressed = false;
 		Json sampling;
+		Json clips = Json::object();
 	};
 
 	// A metadata file cannot redirect a staged resource to an arbitrary project file.
@@ -222,7 +224,7 @@ namespace
 								  {type, PathText(source), meta.at("Project Filepath"), meta.value("Name", ""),
 								   meta.value("Version", ""), "", meta.value("Linear", false), meta.value("Sprites", Json::object()), meta.value("Audio", Json::object()),
 								   meta.value("Nearest", false), meta.value("Mipmaps", false), meta.value("Compressed", false),
-								   meta.value("Sampling", Json())});
+								   meta.value("Sampling", Json()), meta.value("Clip Edits", Json::object())});
 					if (type == Type::MODEL)
 					{
 						for (auto& mesh : meta.at("Model Meshes"))
@@ -263,6 +265,15 @@ namespace
 				Include(id, expected);
 			});
 			if (!result.ok) throw std::runtime_error(result.Message());
+		}
+
+		void IncludeEvents(const Json& events)
+		{
+			for (const Json& event : events)
+			{
+				Include(event.value("audio", ""), Type::AUDIO_CLIP);
+				Include(event.value("prefab", ""), Type::PREFAB);
+			}
 		}
 
 		void PrepareObjects(Json& objects, bool importedModel = false)
@@ -321,11 +332,8 @@ namespace
 								for (const auto& source : c.at("Animator").at("sources"))
 									Include(source.value("model", ""), Type::MODEL);
 							}
-							for (const auto& event : c.at("Animator").at("events"))
-							{
-								Include(event.value("audio", ""), Type::AUDIO_CLIP);
-								Include(event.value("prefab", ""), Type::PREFAB);
-							}
+							for (const Json& clip : c.at("Animator").value("clips", Json::array())) Include(clip, Type::ANIMATION_DATA);
+							IncludeEvents(c.at("Animator").at("events"));
 							break;
 						case DIRECTOR:
 							Include(c.at("Timeline").value("sequence", ""), Type::ANIMATION_DATA);
@@ -494,6 +502,11 @@ namespace
 					case Type::ANIMATION_DATA:
 						path = "Animations/" + id + PathText(Projects::FromUtf8(asset.source).extension());
 						if (!Json::accept(bytes)) throw std::runtime_error("Invalid animation asset.");
+						if (path.ends_with(".lsanim"))
+						{
+							const Animation::Rig take = Animation::ReadTake(Json::parse(bytes));
+							IncludeEvents(take.clips.front().events);
+						}
 						break;
 					case Type::AUDIO_CLIP:
 						path = "Audio/" + id + PathText(Projects::FromUtf8(asset.source).extension());
@@ -569,6 +582,7 @@ namespace
 						auto model = Json::parse(bytes);
 						SceneFormat::Validate({{"GameObjects", model.at("Model")}}, false);
 						PrepareObjects(model.at("Model"), true);
+						for (const Json& edit : asset.clips) IncludeEvents(edit.value("events", Json::array()));
 						if (pipeline != GraphicsPipeline::Polyx) bytes = model.dump();
 						break;
 					}
@@ -660,6 +674,7 @@ namespace
 				database[id] = {{"type", asset.type}, {"path", path}, {"name", asset.name},
 					{"version", asset.version}, {"model", asset.model}};
 				if (asset.type == Type::AUDIO_CLIP) database[id]["audio"] = asset.audio;
+				if (!asset.clips.empty()) database[id]["clips"] = asset.clips;
 				if (asset.linear) database[id]["linear"] = true;
 				if (asset.nearest) database[id]["nearest"] = true;
 				if (asset.sampling.is_object()) database[id]["Sampling"] = asset.sampling;

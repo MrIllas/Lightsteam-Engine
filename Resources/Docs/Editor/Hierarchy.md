@@ -1,6 +1,6 @@
 # Hierarchy
 
-**View > Scene & Game > Hierarchy** opens the full scene tree with editor folders. You can keep it open
+**Panels > Hierarchy** opens the full scene tree with editor folders. You can keep it open
 alongside [Find](Scene.md#find-nodes). Both follow the same selection and keep separate searches.
 Select a row to edit the node in the [Inspector](Inspector.md). Right-click a row for the menu.
 

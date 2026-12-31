@@ -10,6 +10,7 @@
 #include "LSUUID.h"
 
 #include "ResourceTexture.h"
+#include "ResourceAnimation.h"
 #include "ResourceModel.h"
 #include "ResourceMesh.h"
 #include "ResourceShader.h"
@@ -67,7 +68,7 @@ Resource* ResourceProperties::CreateResource(std::string assetsPath, RESOURCE_TY
 		case RESOURCE_TYPE::RENDER_TEXTURE: toReturn = new CameraAsset(uuid, type); break;
 		case RESOURCE_TYPE::MATERIAL: toReturn = new ResourceMaterial(uuid); break;
 		case RESOURCE_TYPE::AUDIO_CLIP: toReturn = new ResourceAudioClip(uuid); break;
-		case RESOURCE_TYPE::ANIMATION_DATA:
+		case RESOURCE_TYPE::ANIMATION_DATA: toReturn = new ResourceAnimation(uuid); break;
 		case RESOURCE_TYPE::AUDIO_PLAYLIST:
 		case RESOURCE_TYPE::SCENE:
 		case RESOURCE_TYPE::UI_STYLE:
@@ -183,6 +184,10 @@ bool ModuleResources::Init()
 			if (resource->GetType() == RESOURCE_TYPE::MESH)
 			{
 				static_cast<ResourceMesh*>(resource)->modelUuid = item.at("model");
+			}
+			if (resource->GetType() == RESOURCE_TYPE::MODEL && item.contains("clips"))
+			{
+				static_cast<ResourceModel*>(resource)->SetClipEdits(item.at("clips"));
 			}
 			if (resource->GetType() == RESOURCE_TYPE::SHADER)
 			{
@@ -441,7 +446,7 @@ RESOURCE_TYPE ModuleResources::GetResourceType(const std::string& extension)
 {
 	const auto is = [&](const char* ext) { return _stricmp(extension.c_str(), ext) == 0; };
 	if (is("ogg") || is("wav") || is("mp3") || is("flac")) return RESOURCE_TYPE::AUDIO_CLIP;
-	if (is("animator") || is("animation") || is("motion") || is("bonemask") || is("retarget") || is("timeline") || is("skeleton"))
+	if (is("animator") || is("lsanim") || is("motion") || is("bonemask") || is("retarget") || is("timeline") || is("skeleton"))
 		return RESOURCE_TYPE::ANIMATION_DATA;
 	if (is("playlist")) return RESOURCE_TYPE::AUDIO_PLAYLIST;
 	if (is("lssui"))

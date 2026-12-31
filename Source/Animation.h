@@ -51,6 +51,8 @@ namespace Animation
 		std::vector<Track> tracks;
 		std::map<std::string, std::vector<Key<float>>> shapes;
 		double framesPerSecond = 0;
+		// Events are kept beside the clip data, so Rig::Write leaves them out.
+		Json events = Json::array();
 	};
 
 	struct Influence

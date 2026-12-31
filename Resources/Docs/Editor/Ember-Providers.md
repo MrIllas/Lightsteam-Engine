@@ -4,7 +4,7 @@
 
 ## Profiles and providers
 
-A profile stores a provider, its address, an authentication method and a model. You can have several. Open **View > Settings > Configuration > Ember > General**.
+A profile stores a provider, its address, an authentication method and a model. You can have several. Open **Panels > Configuration > Ember > General**.
 
 1. Turn on **Enable Ember**. This sends nothing.
 2. Choose **Add profile**, give it a name and pick a provider.

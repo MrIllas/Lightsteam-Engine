@@ -1,6 +1,6 @@
 # Library
 
-Click **Library** in the bottom bar or choose **View > Development > Library** to open it. It shows the Library roots of the project: `Assets`, `Packages` and roots added by modules such as `Evolve Ember`. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
+Click **Library** in the bottom bar or choose **Panels > Library** to open it. It shows the Library roots of the project: `Assets`, `Packages` and roots added by modules such as `Evolve Ember`. Move and rename assets here so that references keep working. Most changes need Play to be stopped.
 
 Drag files or folders from Assets to [Vault](Vault.md) to keep a shared copy across projects. Drag Vault assets into a writable Library folder to import copies. For a linked asset, **Open License** in the Inspector reads the original document from Vault. The license stays outside the project.
 
@@ -37,6 +37,7 @@ type filter, selection and scroll position.
 | Folder | Opens it |
 | Scene | Opens the scene |
 | Model | Shows or hides its meshes and animation clips |
+| Animation clip or `.lsanim` file | Edits the clip in the [Animation](Animation.md) window |
 | Prefab | Edits the [prefab](Prefabs.md#edit-the-source) |
 | Script, shader or document | Opens it in the [Code Editor](Code-Editor.md) |
 

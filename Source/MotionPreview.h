@@ -47,6 +47,8 @@ namespace Animation
 		// The span is the largest side of the model. It separates real motion from stationary keys.
 		void Set(const Rig& rig, const Clip& clip, const std::vector<float4x4>& start, float span);
 		void Clear();
+		// What moves this pose back to the spot.
+		float4x4 Correction(const std::vector<float4x4>& world) const;
 		void Apply(std::vector<float4x4>& world) const;
 
 	private:

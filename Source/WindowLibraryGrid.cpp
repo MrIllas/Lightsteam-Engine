@@ -422,10 +422,14 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 		ClearSelection();
 		inspectedMesh = entry.mesh->GetUUID();
 	}
+	// Open on release. The second press of a double-click can also start a drag.
+	const bool opened = clicked && !toggle && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseClickedLastCount[0] == 2 &&
+		!ImGui::IsMouseDragPastThreshold(0);
 	if (entry.type == FileType::Clip && clicked)
 	{
 		// A clip has no file of its own, so select the model that contains it.
 		Select(static_cast<int>(std::ranges::find(grid, path, &Entry::Path) - grid.begin()));
+		if (opened) OpenEntry(entry);
 	}
 	if (!entry.IsPart())
 	{
@@ -436,11 +440,9 @@ void WindowLibrary::DrawTile(int index, ImVec2 size, float previewSize)
 			selected.insert(path);
 			anchor = path;
 		}
-		// Open on release. The second press of a double-click can also start a drag.
-		if (clicked && !toggle && ImGui::IsMouseReleased(0) && ImGui::GetIO().MouseClickedLastCount[0] == 2 &&
-			!ImGui::IsMouseDragPastThreshold(0))
+		if (opened)
 		{
-			if (entry.options.canOpen) OpenEntry(entry);
+			if (entry.CanOpen()) OpenEntry(entry);
 			if (entry.options.canExpand)
 			{
 				entry.item->active = !entry.item->active;

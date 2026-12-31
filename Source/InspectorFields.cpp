@@ -634,6 +634,7 @@ namespace Inspector
 				return;
 			}
 			nodes.front()->GetComponent(part.type)->UpdateGUI();
+			if (part.type == ANIMATOR) EditorProperties::Instance()->animatorSection.Draw(*nodes.front()->GetComponent<ComponentAnimator>(ANIMATOR));
 			return;
 		}
 		if (part.type == TESTING)
@@ -837,7 +838,7 @@ namespace Inspector
 					changed = Control(script ? "" : particleMode ? "particleMode" : key, script ? record : Json{}, cells, row.drag);
 					if (part.type == PARTICLE_EMITTER && key == "softDistance")
 						ImGui::SetItemTooltip("Fade at opaque surfaces when scene depth is available. Zero disables the depth copy.");
-					if (!script && key == "postProcessing") ImGui::SetItemTooltip("Show the scene's effects through this camera. Edit them in View > Rendering > Post-Processing.");
+					if (!script && key == "postProcessing") ImGui::SetItemTooltip("Show the scene's effects through this camera. Edit them in Panels > Post-Processing.");
 					if (!script && key == "physicalCamera") ImGui::SetItemTooltip("Use aperture, shutter time and ISO for manual exposure. Automatic exposure in the post-processing takes priority.");
 					if (!script && key == "pixelSnapping") ImGui::SetItemTooltip("Snap object motion and the orthographic camera to the pixel grid in this view. Turning this off keeps texel splatting and the grid resolution unchanged.");
 					if (!script && key == "smoothPan") ImGui::SetItemTooltip("Keep the scene snapped to the grid and pan one display pixel at a time. At 2x or larger, turn this off for whole grid steps.");

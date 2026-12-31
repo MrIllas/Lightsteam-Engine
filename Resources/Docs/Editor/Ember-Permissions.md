@@ -48,12 +48,12 @@ Web access is disabled in **Text only** and Evolve practice. If the active conne
 
 Open **Configuration > Ember > Permission**. Ember can only read, change, open or capture windows that are ticked here, even while they are hidden. You can always use them all yourself.
 
-| Menu | Allowed by default | Off by default |
+| Group | Allowed by default | Off by default |
 | --- | --- | --- |
-| View > Scene & Game | Scene, Game, Hierarchy, Inspector | |
-| View > Development | Library, Code Editor, Console | |
-| View > Ember | | Ember Chat |
-| View > Settings | | Configuration, Project Settings |
+| Scene & Game | Scene, Game, Hierarchy, Inspector | |
+| Development | Library, Code Editor, Console | |
+| Ember | | Ember Chat |
+| Settings | | Configuration, Project Settings |
 | Help | | About |
 
 - **Ember Chat** covers archives and screenshots of the chat. You can chat without it.

@@ -2,6 +2,7 @@
 #include "WindowInspector.h"
 #include "InspectorComponents.h"
 #include "InspectorPlay.h"
+#include "EditorWorkspace.h"
 #include "WindowLibrary.h"
 #include "WindowScene.h"
 #include "WindowCodeEditor.h"
@@ -222,6 +223,11 @@ void WindowInspector::SaveSettings(pugi::xml_node settings) const
 bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<GameObject*>& objects, bool maximized)
 {
 	if (maximized && !adaptive) return true;
+	if (EditorWorkspace::Docked(*this))
+	{
+		resetPlacement = true;
+		return true;
+	}
 	const ImGuiViewportP* viewport = static_cast<ImGuiViewportP*>(ImGui::GetMainViewport());
 	ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
 	ImGuiDockNode* node = window ? window->DockNode : nullptr;
@@ -280,7 +286,11 @@ bool WindowInspector::Place(const WindowScene* sceneView, const std::vector<Game
 		{
 			const ImVec2 desired = InitialSize(viewport->Size, scale);
 			const ImRect selection = sceneView ? sceneView->SelectionBounds(objects) : ImRect(0, 0, -1, -1);
-			const ImVec2 start = ImTrunc(InitialPosition(area, desired, selection) - origin);
+			// Open beside the docked panels when the Scene has the room.
+			ImRect room = area;
+			if (sceneView) room.ClipWith(sceneView->area);
+			if (room.GetWidth() < desired.x) room = area;
+			const ImVec2 start = ImTrunc(InitialPosition(room, desired, selection) - origin);
 			preferred = ImRect(start, start + desired);
 		}
 		else
@@ -460,7 +470,8 @@ void WindowInspector::DrawWorkspace(const WindowScene* sceneView, PanelMaximizer
 	{
 		// Keep the panel enabled while waiting. Closing it or hiding the workspace then prevents an automatic return.
 		const ImGuiWindow* window = ImGui::FindWindowByName(name.c_str());
-		if (!explicitOpen && adaptive && !frozen && !showingAssets && target.empty() && window && window->WasActive &&
+		// A docked Inspector stays, so the Scene does not change size with each selection.
+		if (!explicitOpen && adaptive && !EditorWorkspace::Docked(*this) && !frozen && !showingAssets && target.empty() && window && window->WasActive &&
 			(changed || selectionChanged))
 		{
 			waitingForSelection = true;

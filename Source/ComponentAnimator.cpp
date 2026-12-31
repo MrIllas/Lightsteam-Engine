@@ -76,6 +76,11 @@ void ComponentAnimator::Init()
 void ComponentAnimator::Resolve()
 {
 	std::string model = settings.value("model", "");
+	if (started && linkLookup != Resource::Changes())
+	{
+		linkLookup = Resource::Changes();
+		if (linkStamp != LinkStamp()) started = false;
+	}
 	if (started && loaded == model)
 	{
 		if (rig || model.empty()) return;
@@ -100,10 +105,23 @@ void ComponentAnimator::Load()
 	Reset();
 	loaded = model;
 	started = true;
+	linkLookup = Resource::Changes();
+	linkStamp = LinkStamp();
 	if (model.empty())
 	{
-		if (!settings.contains("skeleton")) return;
-		rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(settings.at("skeleton")));
+		if (settings.contains("skeleton"))
+		{
+			rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(settings.at("skeleton")));
+		}
+		else
+		{
+			// Without a model or a skeleton, the first clip supplies the bones.
+			const std::vector<std::shared_ptr<const Animation::Rig>> clips = LinkedClips();
+			if (clips.empty()) return;
+			std::shared_ptr<Animation::Rig> skeleton = std::make_shared<Animation::Rig>();
+			skeleton->bones = clips.front()->bones;
+			rig = std::move(skeleton);
+		}
 	}
 	else
 	{
@@ -113,7 +131,7 @@ void ComponentAnimator::Load()
 		rig = resource->AnimationRig();
 	}
 	if (!rig) return;
-	RebuildClips();
+	AddClips();
 	sampledBones = rig->bones.size();
 	for (auto& [name, value] : settings.at("parameters").items()) SetParameter(name, value);
 	speed = settings.at("speed");
@@ -178,7 +196,7 @@ void ComponentAnimator::SampleTrack(const Animation::Clip& clip, float seconds, 
 	layerTime = seconds;
 	SetTime(repeat ? Animation::Wrap(seconds, clip.length) : seconds);
 	ApplyAttachments();
-	if (before >= seconds || clip.length <= 0 || settings.at("events").empty()) return;
+	if (before >= seconds || clip.length <= 0 || (settings.at("events").empty() && clip.events.empty())) return;
 	if (!repeat)
 	{
 		Notify(before, time, false);
@@ -238,24 +256,30 @@ void ComponentAnimator::Sample()
 
 void ComponentAnimator::Notify(float start, float end, bool reverse)
 {
-	size_t first = events.size();
-	for (auto& event : settings.at("events"))
+	const size_t first = events.size();
+	const auto passed = [&](float t)
 	{
-		if (event.value("clip", "") != current) continue;
-		auto passed = [&](float t)
+		if (reverse) return t < start && t >= end;
+		return t > start && t <= end;
+	};
+	const auto fire = [&](const Json& rows)
+	{
+		for (const Json& event : rows)
 		{
-			if (reverse) return t < start && t >= end;
-			return t > start && t <= end;
-		};
-		for (auto field : {"time", "end"})
-		{
-			if (!event.contains(field) || !passed(event.at(field))) continue;
-			auto fired = event;
-			fired["phase"] = field;
-			fired["time"] = event.at(field);
-			if (events.size() < 256) events.push_back(std::move(fired));
+			if (event.value("clip", "") != current) continue;
+			for (const char* field : {"time", "end"})
+			{
+				if (!event.contains(field) || !passed(event.at(field))) continue;
+				Json fired = event;
+				fired["phase"] = field;
+				fired["time"] = event.at(field);
+				if (events.size() < 256) events.push_back(std::move(fired));
+			}
 		}
-	}
+	};
+	// A clip brings its own events. The controller can add more for this character.
+	if (const Animation::Clip* clip = rig->Find(current)) fire(clip->events);
+	fire(settings.at("events"));
 	if (events.size() > first + 1)
 	{
 		std::stable_sort(events.begin() + first, events.end(), [reverse](const Json& a, const Json& b)

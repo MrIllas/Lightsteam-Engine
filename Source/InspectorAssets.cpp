@@ -347,7 +347,7 @@ void WindowInspector::DrawAssets()
 	}
 	if (assets.size() == 1)
 	{
-		if (entry.options.canOpen && !entry.folder.ReadOnly() && !ScriptUI::Scene().Playing())
+		if (entry.CanOpen() && !entry.folder.ReadOnly() && !ScriptUI::Scene().Playing())
 		{
 			const char* button = "Open Editor";
 			if (kind == Kind::Prefab) button = "Open Prefab";

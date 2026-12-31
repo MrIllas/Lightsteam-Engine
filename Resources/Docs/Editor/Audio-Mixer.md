@@ -1,6 +1,6 @@
 # Audio Mixer
 
-Open **View > Development > Audio Mixer** to balance sound effects, music, menus, ambience and voices. Each strip sends its output to another strip. Master sends the stereo mix to the playback device.
+Open **Editors > Audio Mixer** to balance sound effects, music, menus, ambience and voices. Each strip sends its output to another strip. Master sends the stereo mix to the playback device.
 
 ## Play your first sound
 

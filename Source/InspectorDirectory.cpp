@@ -210,7 +210,7 @@ namespace Inspector
 		if (panel.addMenu.Button("Add Component", -FLT_MIN)) panel.dropScript.clear();
 		PasteMenu();
 		AttachDrop();
-		panel.addMenu.Draw("Component", [this] { return Addable(); });
+		panel.addMenu.Draw([this] { return Addable(); });
 		ImGui::EndDisabled();
 		EditorProperties::Instance()->newScript.DrawStatus(*nodes.front());
 	}

@@ -65,7 +65,7 @@ void WindowScene::Start()
 void WindowScene::Update()
 {
 	settings.RefreshScripts();
-	if (BeginEditorBackdrop(name.c_str(), inset))
+	if (BeginEditorBackdrop(name.c_str(), area))
 	{
 		RenderSpace();
 	}

@@ -6,7 +6,7 @@ supply diffuse bounced light. Direct lights and shadows still run in real time. 
 
 ## Bake in Lightsteam
 
-Open **View > Rendering > Lighting > Baked**. Choose an atlas size and sample count.
+Open **Panels > Lighting > Baked**. Choose an atlas size and sample count.
 Use **Selected hierarchies only** to limit lightmap receivers. Eligible opaque geometry
 can still block light. **Generate light probes** supplies diffuse lighting for moving
 objects. Reduce spacing to capture smaller changes in light.

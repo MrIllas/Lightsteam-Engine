@@ -1,6 +1,6 @@
 # Animator
 
-Open **View > Development > Animator** and select a rigged model. Each node has
+Open **Editors > Animator** and select a rigged model. Each node has
 its own clock, pose and parameters. Double-click a state to preview it. Press **Stop graph preview** to pause it. Drag a state to move it in the graph.
 
 ## Transitions
@@ -54,8 +54,8 @@ enabled for common humanoid bone names. Turn it off for exact names on generic
 rigs. Correct individual mappings and give each source a unique prefix.
 **Auto map** clears manual overrides.
 
-To align different rest poses, pose the destination in [Animation](Animation.md)
-and press **Use current reference pose**. **Use bind pose** returns to the
+To align different rest poses, save the reference pose as a clip in
+[Animation](Animation.md). Preview that clip here and press **Use current reference pose**. **Use bind pose** returns to the
 imported reference. Press **Rebuild clips** after changing the mapping or pose.
 Check a contact pose and a full stride before adjusting **Translation scale**.
 
@@ -105,5 +105,5 @@ snapshot, choose the matching type and drop the file from Library onto **Load as
 | `.retarget` | One source model and its mapping, plus an optional reference pose. Choose an existing **Source number** or the next slot, starting at 1. |
 | `.motion` | Motion matching samples for a rig with the corresponding clips. |
 
-Use [Animation](Animation.md#reuse) to share a single take and [Timeline](Timeline.md)
-to share a sequence. Each instance keeps its own copy of the loaded values.
+Each instance keeps its own copy of the loaded values. Use [Animation](Animation.md#clip-files)
+to share a clip that stays linked and [Timeline](Timeline.md) to share a sequence.

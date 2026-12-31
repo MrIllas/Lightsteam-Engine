@@ -1,6 +1,6 @@
 # Ember Chat
 
-**View > Ember > Ember Chat** is where you talk to [Ember](Ember.md). Each project has one conversation. It is saved in the project, with your draft.
+**Panels > Ember Chat** is where you talk to [Ember](Ember.md). Each project has one conversation. It is saved in the project, with your draft.
 
 ## Opening and closing
 
@@ -9,7 +9,7 @@ room for it. Drag its left edge to change the width. The editor remembers the wi
 whether the chat was open.
 
 To open it, hold **Space** over the Scene, move right to **Ember** and release. You can also
-use the **View** menu, or click Ember in the toolbar or a notice. The cursor starts in the
+use the **Panels** menu, or click Ember in the toolbar or a notice. The cursor starts in the
 message box.
 
 To close it, choose **Ember** in the Space wheel again or press **Escape** until it closes.
@@ -20,6 +20,9 @@ Each press goes back one step:
 3. Leave the message box.
 4. Return from Ember's Vault or a worker to the conversation.
 5. Close the chat.
+
+**F1** opens the same wheel anywhere in the editor, such as in the [Animation](Animation.md)
+window. During Play it works in the Scene view, while the Game view leaves the key to the game.
 
 When the chat and the Library are both open, **Escape** closes the one in focus. From the
 Scene, it closes the one you used last. While you play, the key goes to the game until you

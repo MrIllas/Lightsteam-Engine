@@ -1,14 +1,14 @@
 # Post-Processing
 
 Post-processing effects change the finished picture of a scene, such as a glow around lamps
-or darker corners. Open **View > Rendering > Post-Processing** to choose them.
+or darker corners. Open **Panels > Post-Processing** to choose them.
 
 The effects belong to the scene and live in a `.renderprofile` asset, so several scenes can
 share one look. Every camera draws them unless you turn off its **Post-Processing** checkbox.
 
 ## Add an effect
 
-1. Open a scene and choose **View > Rendering > Post-Processing**.
+1. Open a scene and choose **Panels > Post-Processing**.
 2. Click **New** for an empty asset, or **Duplicate** to start from the current one. Save the
    scene to keep the link.
 3. Click **Add effect** and choose one. It starts with a value you can see.

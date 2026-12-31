@@ -1,14 +1,27 @@
 #include "ResourceModel.h"
-#include "Animation.h"
+#include "AnimationEdit.h"
 #include "GameConfig.h"
+#include "Globals.h"
 #include "ModuleResources.h"
 #include "ResourceMesh.h"
 
 std::shared_ptr<const Animation::Rig> ResourceModel::AnimationRig()
 {
 	if (rigLoaded) return rig;
-	auto model = nlohmann::ordered_json::parse(GameFiles::Load(GetProjectFile()));
-	if (model.contains("Animation")) rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
+	const nlohmann::ordered_json model = nlohmann::ordered_json::parse(GameFiles::Load(GetProjectFile()));
+	if (model.contains("Animation"))
+	{
+		std::shared_ptr<Animation::Rig> loaded = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
+		try
+		{
+			Animation::ApplyEdits(*loaded, clipEdits);
+		}
+		catch (const std::exception& e)
+		{
+			LOG(LOG_TYPE::ERRO, "Cannot apply the clip edits of %s: %s", assetsFile.c_str(), e.what());
+		}
+		rig = std::move(loaded);
+	}
 	rigLoaded = true;
 	return rig;
 }
@@ -23,6 +36,13 @@ void ResourceModel::ReleaseRig()
 {
 	rig.reset();
 	rigLoaded = false;
+}
+
+void ResourceModel::SetClipEdits(nlohmann::ordered_json edits)
+{
+	clipEdits = std::move(edits);
+	++clipRevision;
+	ReleaseRig();
 }
 
 ResourceModel::ResourceModel(std::string uuid) : Resource(uuid, RESOURCE_TYPE::MODEL)
@@ -57,6 +77,7 @@ nlohmann::JsonData ResourceModel::SaveUnique(nlohmann::JsonData data)
 
 	data.data.emplace("Model Meshes", aux);
 	if (!importedMaterials.empty()) data.data["Imported Materials"] = importedMaterials;
+	if (!clipEdits.empty()) data.data["Clip Edits"] = clipEdits;
 
 	return data;
 }
@@ -65,6 +86,8 @@ void ResourceModel::LoadUnique(nlohmann::JsonData data)
 {
 	if (data.data.contains("Imported Materials") && data.data.at("Imported Materials").is_object())
 		importedMaterials = data.data.at("Imported Materials");
+	if (data.data.contains("Clip Edits") && data.data.at("Clip Edits").is_object())
+		clipEdits = data.data.at("Clip Edits");
 	std::vector<nlohmann::ordered_json> aux;
 
 	aux = data.data["Model Meshes"].get<nlohmann::ordered_json>();

@@ -36,6 +36,21 @@ bool AddMenu::Button(const char* label, float width)
 	return pressed;
 }
 
+bool AddMenu::TabButton(const ImGuiTabBar& bar)
+{
+	const ImGuiStyle& style = ImGui::GetStyle();
+	float end = 0;
+	for (const ImGuiTabItem& tab : bar.Tabs)
+	{
+		if (tab.Window) end = ImMax(end, tab.Offset + tab.Width - bar.ScrollingAnim);
+	}
+	const float width = ImGui::CalcTextSize("+").x + 2 * style.FramePadding.x;
+	const bool pressed = ImGui::WindowTabButton("##AddPanel", "", "+", end + style.ItemInnerSpacing.x + width);
+	button = ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+	ImGui::SetItemTooltip("Add a panel here");
+	return pressed;
+}
+
 void AddMenu::Open()
 {
 	search.clear();
@@ -63,7 +78,7 @@ void AddMenu::Place() const
 	ImGui::SetNextWindowSize({width, height});
 }
 
-void AddMenu::Draw(const char* title, const std::function<Entries()>& collect)
+void AddMenu::Draw(const std::function<Entries()>& collect)
 {
 	if (!ImGui::IsPopupOpen(popupId)) return;
 	Place();
@@ -91,7 +106,7 @@ void AddMenu::Draw(const char* title, const std::function<Entries()>& collect)
 		else chosen = Navigate(search.empty() ? Rows(entries, page) : Matches(entries));
 	}
 	bool finished = false;
-	const Entry* clicked = DrawPages(title, entries, finished);
+	const Entry* clicked = DrawPages(entries, finished);
 	if (clicked) chosen = clicked;
 	if (chosen || finished || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
 	ImGui::EndPopup();
@@ -201,7 +216,7 @@ void AddMenu::Back()
 	slide = 0;
 }
 
-const AddMenu::Entry* AddMenu::DrawPages(const char* title, const Entries& entries, bool& finished)
+const AddMenu::Entry* AddMenu::DrawPages(const Entries& entries, bool& finished)
 {
 	const Entry* chosen = nullptr;
 	constexpr ImGuiWindowFlags fixed = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
@@ -219,7 +234,7 @@ const AddMenu::Entry* AddMenu::DrawPages(const char* title, const Entries& entri
 		ImGui::SetCursorPos({direction * (remaining - size.x), 0});
 		if (ImGui::BeginChild(("##Page/" + previous).c_str(), size, ImGuiChildFlags_None, fixed | ImGuiWindowFlags_NoInputs))
 		{
-			DrawTitle(previous.empty() ? title : PageName(previous), !previous.empty());
+			if (!previous.empty()) DrawBackButton(PageName(previous));
 			if (!Form(entries, previous)) DrawRows(Rows(entries, previous), false);
 		}
 		ImGui::EndChild();
@@ -231,7 +246,7 @@ const AddMenu::Entry* AddMenu::DrawPages(const char* title, const Entries& entri
 	if (ImGui::BeginChild(searching ? "##Matches" : ("##Page/" + path).c_str(), size, ImGuiChildFlags_None, fixed))
 	{
 		const Entry* form = searching ? nullptr : Form(entries, path);
-		DrawTitle(searching ? "Search" : path.empty() ? title : PageName(path), !searching && !path.empty());
+		if (!searching && !path.empty()) DrawBackButton(PageName(path));
 		if (form)
 		{
 			ImGui::Spacing();
@@ -244,19 +259,19 @@ const AddMenu::Entry* AddMenu::DrawPages(const char* title, const Entries& entri
 	return chosen;
 }
 
-void AddMenu::DrawTitle(const std::string& title, bool canReturn)
+void AddMenu::DrawBackButton(const std::string& name)
 {
 	const ImVec2 start = ImGui::GetCursorScreenPos();
 	const ImVec2 size(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight());
 	const ImVec2 padding = ImGui::GetStyle().FramePadding;
 	ImDrawList* draw = ImGui::GetWindowDrawList();
-	const bool pressed = ImGui::InvisibleButton("##Title", size) && canReturn;
-	const bool hovered = canReturn && ImGui::IsItemHovered();
+	const bool pressed = ImGui::InvisibleButton("##Back", size);
+	const bool hovered = ImGui::IsItemHovered();
 	draw->AddRectFilled(start, start + size, ImGui::GetColorU32(hovered ? ImGuiCol_HeaderHovered : ImGuiCol_TableHeaderBg));
-	const float text = ImGui::CalcTextSize(title.c_str()).x;
+	const float text = ImGui::CalcTextSize(name.c_str()).x;
 	const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
-	draw->AddText(start + ImVec2(ImTrunc((size.x - text) * .5f), padding.y), color, title.c_str());
-	if (canReturn) ImGui::RenderArrow(draw, start + padding, color, ImGuiDir_Left);
+	draw->AddText(start + ImVec2(ImTrunc((size.x - text) * .5f), padding.y), color, name.c_str());
+	ImGui::RenderArrow(draw, start + padding, color, ImGuiDir_Left);
 	if (pressed) Back();
 }
 

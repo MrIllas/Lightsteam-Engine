@@ -8,6 +8,7 @@
 #include "ModuleScene.h"
 #include "ProjectHistory.h"
 #include "WindowCodeEditor.h"
+#include "WindowGame.h"
 #include "WindowHierarchy.h"
 #include "WindowLibrary.h"
 #include "WindowProjectSettings.h"
@@ -94,11 +95,11 @@ void CommandPalette::Panels(ModuleEditor& editor, Commands& commands)
 				"", "", "open show window panel"});
 		}
 	};
-	for (const auto& group : editor.ViewGroups())
+	for (const ModuleEditor::WindowMenu& menu : editor.WindowMenus())
 	{
-		for (auto title : group.panels)
+		for (const std::vector<const char*>& group : menu.groups)
 		{
-			panel(title, std::string("View > ") + group.title);
+			for (const char* title : group) panel(title, menu.title);
 		}
 	}
 	commands.push_back({"Hide or Restore Tools", "View", [&editor] { editor.ToggleTools(); }, "Ctrl+Space"});
@@ -159,6 +160,8 @@ void CommandPalette::SceneCommands(ModuleEditor& editor, Commands& commands)
 
 	commands.push_back({editor.inspecting ? "Return to Game" : "Inspect Scene", "Play", [&editor] { editor.SwitchCamera(); },
 		"F8", stopped ? "Start Play first" : ""});
+	commands.push_back({"Game Aspect Ratio", "Game", [&editor] { editor.gameView->OpenSettings(); },
+		"", "", "view settings resolution camera statistics"});
 	commands.push_back({"Fullscreen", "Scene", [&editor] { editor.ToggleFullscreen(); }, "F11", "", "borderless window"});
 	auto* view = static_cast<WindowScene*>(editor.PanelByTitle("Scene"));
 	commands.push_back({"Snap Settings", "Scene > Toolbar", [&editor, view]

@@ -27,6 +27,10 @@ namespace
 		{
 			stamp += ":" + std::to_string(material->Revision());
 		}
+		else if (const ResourceModel* model = dynamic_cast<ResourceModel*>(resource))
+		{
+			stamp += ":" + std::to_string(model->ClipRevision());
+		}
 		else if (const ResourceTexture* texture = dynamic_cast<ResourceTexture*>(resource))
 		{
 			stamp += ":" + std::to_string(texture->pixelRevision);

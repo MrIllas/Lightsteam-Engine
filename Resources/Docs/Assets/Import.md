@@ -17,7 +17,7 @@ name or a name reserved by a leftover `.meta` file, choose **Keep Both** or **Sk
 | Type | Drop onto the editor | Also imported from `Assets` |
 | --- | --- | --- |
 | Models | `.fbx`, `.dae`, `.glb`, `.gltf` | |
-| Animation data | `.animation`, `.animator`, `.skeleton`, `.bonemask`, `.retarget`, `.motion`, `.timeline` | |
+| Animation data | `.lsanim`, `.animator`, `.skeleton`, `.bonemask`, `.retarget`, `.motion`, `.timeline` | |
 | Textures | `.png`, `.dds`, `.hdr` | `.tga` |
 | [Audio](../Editor/Audio-Mixer.md) | .wav, .mp3, .flac, .ogg (Vorbis), .playlist | |
 | Fonts | | `.ttf`, `.otf` |
@@ -28,7 +28,7 @@ name or a name reserved by a leftover `.meta` file, choose **Keep Both** or **Sk
 - For a multi-file glTF, copy the folder into `Assets` with its relative buffers intact. Dropping a single file copies only that file.
 - Export glTF without Draco, Meshopt or quantized geometry. The importer names the extension when a file needs one it cannot read.
 - Use PNG or JPEG textures in glTF. A file that requires WebP or KTX2 does not import. When the extension is optional and has no PNG or JPEG fallback, the model imports without that texture and the Console names the map.
-- Models with a rig or animation clips create an [Animator](../Editor/Animator.md) on the root. Mesh children use the shared skeleton. Choose [Animation](../Editor/Animation.md) to inspect the clips.
+- Models with a rig or animation clips create an [Animator](../Editor/Animator.md) on the root. Mesh children use the shared skeleton. Double-click a clip in the Library to open it in [Animation](../Editor/Animation.md).
 
 Each imported file gets a `.meta` file with its ID. Keep the two together.
 

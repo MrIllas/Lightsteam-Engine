@@ -66,7 +66,7 @@ void AudioEditor::Effects(Json& effects)
 	static AddMenu menu;
 	menu.Button("Add effect");
 	ImGui::EndDisabled();
-	menu.Draw("Effect", [&effects]
+	menu.Draw([&effects]
 	{
 		AddMenu::Entries entries;
 		for (const char* kind : {"Low Pass", "High Pass", "Reverb", "Echo", "Distortion", "Compressor"})

@@ -54,7 +54,6 @@ void WindowAnimation::Update()
 				preview = record = false;
 				activeTrack = 0;
 				recorded.clear();
-				shape.clear();
 			}
 			Draw(*object);
 			if (!message.empty()) ImGui::TextWrapped("%s", message.c_str());
@@ -87,8 +86,8 @@ void WindowAnimation::Draw(GameObject& object)
 		ImGui::TextDisabled("Load a skeleton or a standalone animation");
 		ImGui::TextUnformatted("Skeleton (.skeleton)");
 		Assets(animator->settings, ".skeleton", animator);
-		ImGui::TextUnformatted("Clip (.animation)");
-		Assets(animator->settings, ".animation", animator);
+		ImGui::TextUnformatted("Clip (.lsanim)");
+		LoadClip(*animator);
 		const std::string id = Inspector::AssetButton("Choose an animated model", RESOURCE_TYPE::MODEL);
 		if (ResourceProperties::Instance()->Find<ResourceModel>(id.c_str()))
 		{
@@ -97,8 +96,22 @@ void WindowAnimation::Draw(GameObject& object)
 		}
 		return;
 	}
-	if (name == "Animator") Graph(*animator);
-	else Clips(*animator);
+	Graph(*animator);
+}
+
+void WindowAnimation::LoadClip(ComponentAnimator& animator)
+{
+	const std::string id = Inspector::ClipButton("Add clip");
+	if (id.empty()) return;
+	try
+	{
+		animator.LinkClip(id);
+		message.clear();
+	}
+	catch (const std::exception& e)
+	{
+		message = e.what();
+	}
 }
 
 void WindowAnimation::Assets(Json& data, const char* extension, ComponentAnimator* animator)

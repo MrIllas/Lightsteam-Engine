@@ -147,14 +147,21 @@ void MotionAnchor::Clear()
 	bone = -1;
 }
 
-void MotionAnchor::Apply(std::vector<float4x4>& world) const
+float4x4 MotionAnchor::Correction(const std::vector<float4x4>& world) const
 {
-	if (bone < 0) return;
+	if (bone < 0) return float4x4::identity;
 	const float4x4 current = world.at(bone);
 	float3 anchor = origin.TranslatePart();
 	anchor.y = current.TranslatePart().y;
 	float4x4 correction = float4x4::identity;
 	if (lockHeading) correction = float4x4::RotateY(HeadingCorrection(origin, current));
 	correction.SetTranslatePart(anchor - correction.TransformDir(current.TranslatePart()));
+	return correction;
+}
+
+void MotionAnchor::Apply(std::vector<float4x4>& world) const
+{
+	if (bone < 0) return;
+	const float4x4 correction = Correction(world);
 	for (float4x4& matrix : world) matrix = correction * matrix;
 }

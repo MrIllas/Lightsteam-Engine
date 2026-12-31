@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "VaultModel.h"
+#include "AnimationEdit.h"
 #include "AssetVault.h"
 #include "GameConfig.h"
 #include "MeshImporter.h"
@@ -365,11 +366,11 @@ namespace AssetVault
 			BackgroundJobManager::ThrowIfCancelled();
 			auto file = CheckedPath(root, path);
 			if (fs::file_size(file) > maxModelBytes) throw std::runtime_error("Model is too large.");
-			auto ext = Ember::Extension(path);
-			if (ext == ".animation" || ext == ".skeleton")
+			const std::string ext = Ember::Extension(path);
+			if (ext == ".lsanim") asset.model.rig = Animation::ReadTake(Animation::Json::parse(GameFiles::Read(file)));
+			else if (ext == ".skeleton")
 			{
-				auto data = Animation::Json::parse(GameFiles::Read(file));
-				asset.model.rig = Animation::Rig::Read(data.at(ext == ".animation" ? "take" : "skeleton"));
+				asset.model.rig = Animation::Rig::Read(Animation::Json::parse(GameFiles::Read(file)).at("skeleton"));
 			}
 			else
 			{

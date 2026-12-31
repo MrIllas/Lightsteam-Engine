@@ -1,5 +1,6 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "EditorWorkspace.h"
+#include "AssetEditor.h"
 #include "EditorLayouts.h"
 #include "PanelMaximizer.h"
 #include "SceneFind.h"
@@ -8,17 +9,29 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace
 {
+	ImGuiID DockSpaceId()
+	{
+		return ImHashStr("Editor/Panels");
+	}
+
 	bool Backdrop(const Window& panel)
 	{
-		return panel.name == "Scene" || panel.name == "Game";
+		return panel.name == "Scene" || panel.name == "Game" || panel.Backdrop();
+	}
+
+	// Library and Ember Chat stay with the user in every view.
+	bool Drawer(const std::string& name)
+	{
+		return name == "Library" || name == "Ember Chat";
 	}
 
 	ImGuiWindow* FloatingRoot(const Window& panel)
 	{
-		if (!panel.enabled || Backdrop(panel) || panel.name == "Library" || panel.name == "Ember Chat") return nullptr;
+		if (!panel.enabled || Backdrop(panel) || Drawer(panel.name) || EditorWorkspace::Docked(panel)) return nullptr;
 		auto* window = ImGui::FindWindowByName(panel.name.c_str());
 		return window && window->WasActive ? window->RootWindowDockTree : nullptr;
 	}
@@ -111,6 +124,24 @@ void EditorWorkspace::SetPlaying(bool active, PanelMaximizer& maximizer)
 	}
 }
 
+void EditorWorkspace::SetCovered(bool active, PanelMaximizer& maximizer)
+{
+	if (covered == active) return;
+	covered = active;
+	maximizer.Reset();
+	const Panels front = Visible();
+	Panels next = std::exchange(behind, {});
+	for (const Window* window : windows)
+	{
+		if (!front.contains(window->name)) continue;
+		// An asset editor in a window of its own also stays.
+		if (Drawer(window->name) || dynamic_cast<const AssetEditor*>(window)) next.insert(window->name);
+		else behind.insert(window->name);
+	}
+	std::swap(hidden, hiddenBehind);
+	Apply(next);
+}
+
 void EditorWorkspace::BeforeFrame()
 {
 	if (playing) return;
@@ -130,6 +161,7 @@ bool EditorWorkspace::SavedOpen(const Window& panel) const
 		if (!editing.empty()) return editing.contains(panel.name);
 		return hidden.contains(panel.name);
 	}
+	if (behind.contains(panel.name) || hiddenBehind.contains(panel.name)) return true;
 	return panel.enabled || panel.hidden || hidden.contains(panel.name);
 }
 
@@ -161,6 +193,43 @@ void EditorWorkspace::Place(const Window& panel)
 	ImGui::SetNextWindowPos(area.Min + offset + limit * pivot, ImGuiCond_FirstUseEver, pivot);
 }
 
+void EditorWorkspace::DrawDockSpace(ImVec2 inset)
+{
+	const ImGuiViewport* viewport = ImGui::GetMainViewport();
+	ImGui::SetNextWindowViewport(viewport->ID);
+	ImGui::SetNextWindowPos(viewport->WorkPos);
+	ImGui::SetNextWindowSize(ImMax(viewport->WorkSize - inset, ImVec2(1, 1)));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.f);
+	constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
+		ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollWithMouse |
+		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus;
+	ImGui::Begin("##DockSpace", nullptr, flags);
+	ImGui::PopStyleVar(3);
+	// The view behind shows through the empty center and gets its mouse input.
+	ImGui::DockSpace(DockSpaceId(), {0, 0}, ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode);
+	ImGui::End();
+
+	// A maximized panel covers the center. The view keeps its size behind it.
+	const ImGuiDockNode* center = ImGui::DockBuilderGetCentralNode(DockSpaceId());
+	if (center) viewArea = center->Rect();
+}
+
+bool EditorWorkspace::Docked(const Window& panel)
+{
+	ImGuiID place = 0;
+	if (const ImGuiWindow* window = ImGui::FindWindowByName(panel.name.c_str())) place = window->DockId;
+	else if (const ImGuiWindowSettings* saved = ImGui::FindWindowSettingsByID(ImHashStr(panel.name.c_str()))) place = saved->DockId;
+	ImGuiDockNode* node = ImGui::DockContextFindNodeByID(ImGui::GetCurrentContext(), place);
+	return node && ImGui::DockNodeGetRootNode(node)->ID == DockSpaceId();
+}
+
+void EditorWorkspace::ResetDocking()
+{
+	ImGui::DockBuilderRemoveNode(DockSpaceId());
+}
+
 void EditorWorkspace::AlignWindows() const
 {
 	const ImGuiContext& context = *ImGui::GetCurrentContext();
@@ -190,6 +259,7 @@ void EditorWorkspace::AlignWindows() const
 	};
 	const ImGuiViewport* main = ImGui::GetMainViewport();
 	edges({main->WorkPos, main->WorkPos + main->WorkSize}, false);
+	edges(viewArea, false);
 	for (const ImGuiPlatformMonitor& monitor : ImGui::GetPlatformIO().Monitors)
 		edges({monitor.WorkPos, monitor.WorkPos + monitor.WorkSize}, false);
 	for (const Window* panel : windows)
@@ -206,8 +276,10 @@ void EditorWorkspace::DrawShadows() const
 {
 	for (auto* window : ImGui::GetCurrentContext()->Windows)
 	{
-		if (!window->Active || window->Hidden || !window->DockNodeAsHost ||
-			window->Viewport != ImGui::GetMainViewport()) continue;
+		if (!window->Active || window->Hidden || window->Viewport != ImGui::GetMainViewport()) continue;
+		// The panels inside an asset editor have no shadow of their own.
+		const bool floating = window->DockNodeAsHost && !(window->Flags & ImGuiWindowFlags_ChildWindow);
+		if (!floating && !std::ranges::any_of(windows, [window](const Window* panel) { return FloatingRoot(*panel) == window; })) continue;
 		auto* draw = window->DrawList;
 		const ImRect rect = window->Rect();
 		draw->PushClipRectFullScreen();

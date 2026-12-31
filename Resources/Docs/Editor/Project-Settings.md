@@ -1,6 +1,6 @@
 # Project Settings
 
-**View > Settings > Project Settings** holds the settings of your game. They save by themselves to `BuildSettings.json` when you finish editing a field. The settings of the editor are in [Configuration](Configuration.md).
+**Panels > Project Settings** holds the settings of your game. They save by themselves to `BuildSettings.json` when you finish editing a field. The settings of the editor are in [Configuration](Configuration.md).
 
 ## Player and display
 
@@ -53,7 +53,7 @@ Check each camera's rendered size, effective anti-aliasing and occlusion state i
 
 Choose the **Default post-processing** asset of the graphics profile. Every scene without its own asset uses it. A scene's own asset always wins. Edit the effects in [Post-Processing](Post-Processing.md).
 
-In the showcase, open **View > Rendering > Post-Processing** and expand `StudioGrade` under **Your effects**. Change its tint or brightness, or turn the effect off to compare.
+In the showcase, open **Panels > Post-Processing** and expand `StudioGrade` under **Your effects**. Change its tint or brightness, or turn the effect off to compare.
 
 Compare the polished and brushed copper spheres under the same panorama lighting. In `Assets/Rendering`, select `BrushedNormal.tga` to inspect [normal map filtering](../Assets/Import.md#textures). Open `Brushed copper.material` and reduce `normalScale` to 0 to see how the grooves change the highlights. The `StudioWave` [generated texture](../API/RenderTexture.md#generator) drives the band around the center platform.
 
@@ -71,7 +71,7 @@ Choose the **Layer** of an object in the [Inspector](Inspector.md). Objects stor
 
 ## Time
 
-Open **View > Settings > Project Settings > Time** during Play. Drag **World speed** or Ctrl-click to enter a multiplier from 0 to 10. Zero pauses the simulation. A positive value restarts it. Speed changes apply on the next frame and reset to 1 on Stop. The Time page shows live session data and saves nothing to disk.
+Open **Panels > Project Settings > Time** during Play. Drag **World speed** or Ctrl-click to enter a multiplier from 0 to 10. Zero pauses the simulation. A positive value restarts it. Speed changes apply on the next frame and reset to 1 on Stop. The Time page shows live session data and saves nothing to disk.
 
 - **Game time** shows unscaled elapsed seconds, frame duration, frame count and editor pause.
 - **World time** shows simulation seconds, frame duration, advancing frames, world pause, effective speed, fixed steps this frame, total steps and discarded seconds.

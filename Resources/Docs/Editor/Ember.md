@@ -6,9 +6,9 @@ You bring the AI model. Ember connects to a cloud provider with your own key, or
 
 ## Quick start
 
-1. Open **View > Settings > Configuration > Ember > General** and turn on **Enable Ember**.
+1. Open **Panels > Configuration > Ember > General** and turn on **Enable Ember**.
 2. Add a profile with your provider and model, and choose **Save profile**. See [Profiles and providers](Ember-Providers.md#profiles-and-providers).
-3. Open **View > Ember > Ember Chat** and type a request.
+3. Open **Panels > Ember Chat** and type a request.
 
 To edit your project, Ember needs a model with tool calling. Other models can still answer questions.
 

@@ -81,14 +81,6 @@ namespace
 			auto source = Animation::Rig::Read(data.at(field));
 			RequireField(!source.bones.empty() && source.clips.empty() && source.skins.empty(), field);
 		}
-		if (data.contains("takes"))
-		{
-			for (auto& [name, value] : data.at("takes").items())
-			{
-				auto source = Animation::Rig::Read(value);
-				RequireField(source.clips.size() == 1 && source.clips.front().name == name && source.skins.empty(), "take");
-			}
-		}
 	}
 
 	void CheckMachines(const Animation::Json& machines)
@@ -102,33 +94,6 @@ namespace
 			{
 				RequireField(depth < machines.size() && machines.contains(entry.substr(1)), "cyclic or missing machine");
 				entry = machines.at(entry.substr(1)).at("entry").get<std::string>();
-			}
-		}
-	}
-
-	void CheckEdit(const Animation::Json& edit)
-	{
-		CheckFields(edit);
-		RequireField(edit.contains("name") && edit.at("bones").is_object(), "edited clip");
-		for (auto& keys : edit.at("bones"))
-		{
-			RequireField(keys.is_array(), "pose keys");
-			for (auto& key : keys)
-			{
-				CheckFields(key);
-				RequireField(key.contains("time"), "pose time");
-				for (auto field : {"position", "rotation", "scale"}) CheckVector(key.at(field), 3);
-			}
-		}
-		if (!edit.contains("shapes")) return;
-		RequireField(edit.at("shapes").is_object(), "shape channels");
-		for (auto& keys : edit.at("shapes"))
-		{
-			RequireField(keys.is_array(), "shape keys");
-			for (auto& key : keys)
-			{
-				CheckFields(key);
-				RequireField(key.contains("time") && key.at("value").is_number(), "shape key");
 			}
 		}
 	}
@@ -209,9 +174,14 @@ void Animation::ValidateSettings(const Json& data, bool timeline)
 		"events", "states", "transitions", "layers", "constraints"})
 		RequireField(data.contains(field), field);
 	RequireField(data.at("rootMotion") == "InPlace" || data.at("rootMotion") == "Apply" || data.at("rootMotion") == "Hybrid", "root motion");
-	for (auto field : {"parameters", "attachments", "bodies", "edits", "takes", "types", "machines"})
+	for (const char* field : {"parameters", "attachments", "bodies", "types", "machines"})
 	{
 		if (data.contains(field)) RequireField(data.at(field).is_object(), field);
+	}
+	if (data.contains("clips"))
+	{
+		RequireField(data.at("clips").is_array(), "clips");
+		for (const Json& id : data.at("clips")) RequireField(id.is_string(), "linked clip");
 	}
 	CheckRigs(data);
 	if (data.contains("lodBones"))
@@ -230,10 +200,6 @@ void Animation::ValidateSettings(const Json& data, bool timeline)
 		if (!data.contains(field)) continue;
 		for (auto& name : data.at(field)) RequireField(name.is_string(), field);
 	}
-	if (data.contains("edits"))
-	{
-		for (auto& edit : data.at("edits")) CheckEdit(edit);
-	}
 	for (auto group : {"states", "events", "layers", "transitions", "constraints", "sources", "motion", "feet"})
 	{
 		if (!data.contains(group)) continue;
@@ -242,5 +208,40 @@ void Animation::ValidateSettings(const Json& data, bool timeline)
 			CheckFields(row);
 			CheckRow(row, group);
 		}
+	}
+}
+
+void Animation::ValidateEdit(const Json& edit)
+{
+	CheckFields(edit);
+	RequireField(edit.contains("name") && edit.contains("bones") && edit.at("bones").is_object(), "edited clip");
+	for (const Json& keys : edit.at("bones"))
+	{
+		RequireField(keys.is_array(), "pose keys");
+		for (const Json& key : keys)
+		{
+			CheckFields(key);
+			RequireField(key.contains("time"), "pose time");
+			for (const char* field : {"position", "rotation", "scale"}) CheckVector(key.at(field), 3);
+		}
+	}
+	if (edit.contains("shapes"))
+	{
+		RequireField(edit.at("shapes").is_object(), "shape channels");
+		for (const Json& keys : edit.at("shapes"))
+		{
+			RequireField(keys.is_array(), "shape keys");
+			for (const Json& key : keys)
+			{
+				CheckFields(key);
+				RequireField(key.contains("time") && key.at("value").is_number(), "shape key");
+			}
+		}
+	}
+	if (!edit.contains("events")) return;
+	for (const Json& event : edit.at("events"))
+	{
+		CheckFields(event);
+		RequireField(event.contains("name") && event.contains("time"), "event");
 	}
 }

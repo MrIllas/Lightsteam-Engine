@@ -8,10 +8,16 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Added
 
-- The menu stays visible at the top of the editor. A toolbar below it has Play, Pause and Step Frame, and shows what Ember is doing. While you edit a prefab, it shows the controls of the prefab. **F1** has no use in the editor any more, so games can read it.
+- A new **Animation** window with its own 3D view, timeline, curves and list of clips. Open it with a double-click on a clip in the Library or **Edit clip** on an Animator. It has its own **Save**, **Undo** and **Redo**.
+- Select, move, copy, paste and delete several animation keys at once. Click bones in the 3D view and turn them with handles.
+- A tab bar above the Scene that is always visible. Editors open beside the **Scene** tab. Drag a tab out to give the editor its own window.
+- **Add clip** and **Expose bone** on the Animator component.
+- Panels dock around the Scene. Drag a tab to an edge, and the Scene, the Game and the asset editors resize to the space that is left.
+- A **+** on every tab bar adds a panel there from a searchable list. Asset editors list only their own panels, which can now be closed.
+- The menu stays visible at the top of the editor. A toolbar below it has Play, Pause and Step Frame, and shows what Ember is doing. While you edit a prefab, it shows the controls of the prefab. **F1** opens the wheel with Find, Inspector, Ember and Library anywhere in the editor. Games can read it during Play.
 - A thin bar along the bottom of the editor opens the Library and shows background tasks, which were in the corner of the Scene.
 - Hide the tab bar of a panel with **Hide** in its window menu. A small triangle stays in the corner. Double-click it to show the tab bar again, drag it to move the panel or right-click it for the window menu, which includes the Inspector lock.
-- **View > Rendering > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
+- **Panels > Post-Processing** edits the effects of a scene. They live in an asset that several scenes can share. Add built-in effects or your own full-screen materials, and turn each one on or off.
 - Your own effects can run after grading, on the finished picture, for example for a CRT screen.
 - A menu beside **Draw mode** in the Scene toolbar turns effects on or off in the Scene view only.
 - Scripts use `PostProcessing` to switch effects, change their values or replace the whole asset.
@@ -46,6 +52,8 @@ Work since December 2026. The engine reports version 0.4.1.
 
 ### Changed
 
+- Changes to an animation clip are saved with the clip instead of the scene object, so every character that uses it gets them. Importing the clips again keeps them. Clip edits and copied clips that older scenes saved on an Animator are not used any more.
+- Clip files are called `.lsanim` instead of `.animation`. Rename old files by hand. Characters link to the file instead of copying it.
 - Post-processing belongs to the scene instead of each camera. Cameras keep one **Post-Processing** checkbox. Their own effects, **Override Post Effects**, **Post Material** and grading volumes are gone, together with `camera.Bloom` and the similar properties. A scene saved with the old camera settings does not open until you remove them from its `.sc` file.
 - Fog comes only from the scene's Lighting asset. A camera with **Override Scene Lighting** has no fog.
 - **New > UI** in the Hierarchy sorts its presets into Canvases, Containers, Controls, Graphics and Layout. **Canvas** and **UI Node** stay at the top.
@@ -63,7 +71,10 @@ Work since December 2026. The engine reports version 0.4.1.
 - The Scene always shows the view of every camera, not only the selected one. Gizmos set to **Always** are dimmer while their node is not selected. Projects with saved gizmo settings keep their own choice for cameras.
 - **Fade Gizmos** looks at the size of a gizmo on screen, so large ones stay visible from far away.
 - The Scene navigation cube stays visible when you move the pointer away.
-- Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **View** and add the Ember character from **Hierarchy > New > Ember**.
+- Removed **Nodes** and **Ember** from the top menu bar. Open Ember tools from **Panels** and add the Ember character from **Hierarchy > New > Ember**.
+- Removed the **Scene** menu from the top menu bar. Focus the selection with **F** and switch fullscreen with **F11**, or find both in the Command Palette (**F3**).
+- Removed the **Play** menu from the top menu bar. The toolbar and **F5** to **F8** control Play. **Game Aspect Ratio** in the Command Palette (**F3**) has the settings of the Game view.
+- Moved the windows out of the **View** menu into two new menus, **Editors** and **Panels**.
 - Moved the Inspector lock next to the window options menu. It stays visible but disabled when there is nothing to inspect.
 - Scripts have two clocks. `GameTime` counts real session time and `WorldTime` the simulation, which can slow down or pause. `WorldUpdate` and `WorldLateUpdate` follow world time.
 - The engine is 64-bit only and uses current versions of all libraries. See [dependencies](Source/External/X64-DEPENDENCIES.md).

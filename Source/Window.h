@@ -1,12 +1,14 @@
 #pragma once
 
 // #include "ImGui/imgui.h"
+#include "AddMenu.h"
 #include "ImGuiUtilities.h"
 
+#include <functional>
 #include <string>
 
-// Fills the editor except for the inset on the right and at the bottom. Call End even when the viewport is clipped.
-bool BeginEditorBackdrop(const char* name, ImVec2 inset);
+// Fills an area of the main window behind the other tools. Call End even when the viewport is clipped.
+bool BeginEditorBackdrop(const char* name, const ImRect& area);
 
 class Window
 {
@@ -28,8 +30,20 @@ public:
 
 	bool BeginWindow(ImGuiWindowFlags flags = 0, ImVec2 padding = ImGui::GetStyle().WindowPadding);
 
+	// Moves the window to a tab of the dock node the next time it draws.
+	void DockTo(ImGuiID node) { dockTo = node; }
+
 	// Opt in after resolving this frame's selection. Returns true when the lock changes.
 	bool DrawLock(bool& locked, bool canLock);
+
+	// The window fills the editor behind the other tools, so hiding tools leaves it alone.
+	virtual bool Backdrop() const { return false; }
+
+	// Has changes that closing the window would lose.
+	virtual bool Unsaved() const { return false; }
+
+	// Returns the panels inside the window to their first places.
+	virtual void ResetLayout() {}
 
 	// XML element names cannot contain the spaces used in window titles.
 	virtual const char* SettingsKey() const { return name.c_str(); }
@@ -48,6 +62,12 @@ public:
 
 	std::string name = "EmptyWindow";
 
+	// The panels that the + of the tab bar offers. Without it, the bar has no +.
+	std::function<AddMenu::Entries(const Window&)> addable;
+
 private:
 	void DrawOptionsMenu(bool sharesTabs);
+
+	AddMenu panelMenu;
+	ImGuiID dockTo = 0;
 };

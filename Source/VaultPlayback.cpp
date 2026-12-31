@@ -74,7 +74,7 @@ namespace AssetVault
 	bool PreviewModel(const std::string& path)
 	{
 		const auto ext = Extension(path);
-		return ModelFile(path) || ext == ".animation" || ext == ".skeleton";
+		return ModelFile(path) || ext == ".lsanim" || ext == ".skeleton";
 	}
 
 	bool CanImport(const Asset& asset)

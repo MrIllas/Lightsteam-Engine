@@ -1,6 +1,6 @@
 # Configuration
 
-**View > Settings > Configuration** holds the settings of the editor. Search for a setting by name at the top. The settings of your game are in [Project Settings](Project-Settings.md).
+**Panels > Configuration** holds the settings of the editor. Search for a setting by name at the top. The settings of your game are in [Project Settings](Project-Settings.md).
 
 ## Editor and display
 

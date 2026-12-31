@@ -1,10 +1,13 @@
 #define NOMINMAX
 #include "ComponentAnimator.h"
 #include "Tools/MathGeoLibUtilities.h"
+#include "AnimationEdit.h"
 #include "AnimationPose.h"
 #include "AnimationValidation.h"
+#include "GameObject.h"
 #include "Globals.h"
 #include "ModuleResources.h"
+#include "ResourceAnimation.h"
 #include "ResourceModel.h"
 #include "GameConfig.h"
 #include <algorithm>
@@ -46,6 +49,7 @@ namespace Animation
 			output.length = clip.length;
 			output.framesPerSecond = clip.framesPerSecond;
 			output.shapes = clip.shapes;
+			SetEvents(output, clip.events);
 			for (auto& input : clip.tracks)
 			{
 				auto& bone = source.bones.at(input.bone);
@@ -103,120 +107,117 @@ namespace Animation
 	}
 }
 
-namespace
+std::vector<std::shared_ptr<const Animation::Rig>> ComponentAnimator::LinkedClips() const
 {
-	using namespace Animation;
-
-	void Edit(Rig& rig, const Json& edit)
+	std::vector<std::shared_ptr<const Animation::Rig>> clips;
+	if (!settings.contains("clips")) return clips;
+	for (const Json& link : settings.at("clips"))
 	{
-		std::string name = edit.at("name");
-		Clip clip;
-		if (auto* original = rig.Find(edit.value("source", name))) clip = *original;
-		clip.name = name;
-		clip.length = std::clamp(edit.value("length", clip.length), .001f, 86400.f);
-		float offset = edit.value("offset", 0.f);
-		for (auto& track : clip.tracks)
-		{
-			for (auto& key : track.positions) key.time -= offset;
-			for (auto& key : track.rotations) key.time -= offset;
-			for (auto& key : track.scales) key.time -= offset;
-		}
-		for (auto& [shape, curve] : clip.shapes)
-		{
-			for (auto& key : curve) key.time -= offset;
-		}
-		if (edit.contains("shapes"))
-		{
-			for (auto& [shape, keys] : edit.at("shapes").items())
-			{
-				auto& curve = clip.shapes[shape];
-				curve.clear();
-				for (auto& key : keys) curve.push_back({key.at("time"), key.at("value")});
-				std::ranges::sort(curve, {}, &Key<float>::time);
-			}
-		}
-		for (auto& [bone, keys] : edit.at("bones").items())
-		{
-			int id = rig.Index(bone);
-			if (id < 0 || keys.empty()) continue;
-			std::erase_if(clip.tracks, [id](auto& t) { return t.bone == id; });
-			auto& track = clip.tracks.emplace_back();
-			track.bone = id;
-			for (auto& key : keys)
-			{
-				float t = key.at("time");
-				auto read = [&](const char* field)
-				{
-					auto& v = key.at(field);
-					return float3(v.at(0), v.at(1), v.at(2));
-				};
-				track.positions.push_back({t, read("position")});
-				track.rotations.push_back({t, MathGeoLibUtilities::FromEulerDegrees(read("rotation"))});
-				track.scales.push_back({t, read("scale")});
-				auto mode = key.value("mode", "Linear");
-				auto curve = [&]<class T>(Key<T>& k)
-				{
-					if (mode == "Step") k.mode = Key<T>::Mode::Step;
-					if (mode == "Curve")
-					{
-						k.mode = Key<T>::Mode::Curve;
-						if constexpr (!std::is_same_v<T, Quat>)
-						{
-							k.in.fill(key.value("in", 0.f));
-							k.out.fill(key.value("out", 0.f));
-						}
-					}
-				};
-				curve(track.positions.back());
-				curve(track.rotations.back());
-				curve(track.scales.back());
-				if (track.rotations.size() > 1 && track.rotations[track.rotations.size() - 2].value.Dot(track.rotations.back().value) < 0)
-				{
-					auto& q = track.rotations.back().value;
-					q = Quat(-q.x, -q.y, -q.z, -q.w);
-				}
-			}
-			std::ranges::stable_sort(track.positions, {}, &Key<float3>::time);
-			std::ranges::stable_sort(track.rotations, {}, &Key<Quat>::time);
-			std::ranges::stable_sort(track.scales, {}, &Key<float3>::time);
-		}
-		auto existing = std::ranges::find(rig.clips, name, &Clip::name);
-		if (existing != rig.clips.end()) *existing = std::move(clip);
-		else rig.clips.push_back(std::move(clip));
+		const std::string id = link;
+		ResourceAnimation* asset = ResourceProperties::Instance()->Find<ResourceAnimation>(id.c_str());
+		if (!asset) continue;
+		std::shared_ptr<const Animation::Rig> take = asset->Take();
+		if (take) clips.push_back(std::move(take));
 	}
+	return clips;
 }
 
-void ComponentAnimator::RebuildClips()
+uint64_t ComponentAnimator::LinkStamp() const
 {
-	if (!rig || (!settings.contains("sources") && !settings.contains("edits") && !settings.contains("takes"))) return;
-	auto edited = std::make_shared<Animation::Rig>(*rig);
+	uint64_t stamp = 0;
+	if (!settings.contains("clips")) return stamp;
+	for (const Json& link : settings.at("clips"))
+	{
+		const std::string id = link;
+		const Resource* asset = ResourceProperties::Instance()->Find<Resource>(id.c_str());
+		stamp = stamp * 31 + (asset ? asset->serial : 0);
+	}
+	return stamp;
+}
+
+void ComponentAnimator::AddClips()
+{
+	const std::vector<std::shared_ptr<const Animation::Rig>> clips = LinkedClips();
+	if (clips.empty() && !settings.contains("sources")) return;
+	std::shared_ptr<Animation::Rig> extended = std::make_shared<Animation::Rig>(*rig);
 	std::optional<Animation::Rig> reference;
 	if (settings.contains("reference")) reference = Animation::Rig::Read(settings.at("reference"));
-	if (settings.contains("takes"))
+	for (const std::shared_ptr<const Animation::Rig>& take : clips)
 	{
-		for (auto& [name, data] : settings.at("takes").items())
-		{
-			auto source = Animation::Rig::Read(data);
-			std::erase_if(edited->clips, [&](auto& clip) { return clip.name == name; });
-			Retarget(source, *edited, Json::object(), reference ? &*reference : nullptr);
-			if (!edited->Find(name)) throw std::invalid_argument("No matching bones for " + name);
-		}
+		// A linked clip replaces the imported clip with the same name.
+		const std::string& name = take->clips.front().name;
+		std::erase_if(extended->clips, [&](const Animation::Clip& clip) { return clip.name == name; });
+		Retarget(*take, *extended, Json::object(), reference ? &*reference : nullptr);
+		if (extended->Find(name)) continue;
+		LOG(LOG_TYPE::ATTENTION, "The clip %s has no bones in common with %s.", name.c_str(), owner->name.c_str());
 	}
 	if (settings.contains("sources"))
 	{
-		for (auto& profile : settings.at("sources"))
+		for (const Json& profile : settings.at("sources"))
 		{
-			auto id = profile.value("model", "");
-			auto* model = ResourceProperties::Instance()->Find<ResourceModel>(id.c_str());
+			const std::string id = profile.value("model", "");
+			ResourceModel* model = ResourceProperties::Instance()->Find<ResourceModel>(id.c_str());
 			if (!model) continue;
-			if (auto source = model->AnimationRig()) Retarget(*source, *edited, profile, reference ? &*reference : nullptr);
+			const std::shared_ptr<const Animation::Rig> source = model->AnimationRig();
+			if (source) Retarget(*source, *extended, profile, reference ? &*reference : nullptr);
 		}
 	}
-	if (settings.contains("edits"))
+	rig = std::move(extended);
+}
+
+void ComponentAnimator::LinkClip(const std::string& id)
+{
+	ResourceAnimation* asset = ResourceProperties::Instance()->Find<ResourceAnimation>(id.c_str());
+	const std::shared_ptr<const Animation::Rig> take = asset ? asset->Take() : nullptr;
+	if (!take) throw std::invalid_argument("Choose a clip.");
+	const std::string name = take->clips.front().name;
+	const Json original = settings;
+	Json& clips = settings["clips"];
+	if (!clips.is_array()) clips = Json::array();
+	if (std::find(clips.begin(), clips.end(), id) == clips.end()) clips.push_back(id);
+	if (settings.at("clip") == "") settings["clip"] = name;
+	try
 	{
-		for (auto& edit : settings.at("edits")) Edit(*edited, edit);
+		Load();
+		if (!rig || !rig->Find(name)) throw std::invalid_argument("The clip " + name + " has no bones in common with this character.");
 	}
-	rig = std::move(edited);
+	catch (...)
+	{
+		settings = original;
+		Reset();
+		Resolve();
+		throw;
+	}
+	Play(name, 0, loop);
+}
+
+void ComponentAnimator::UnlinkClip(const std::string& id)
+{
+	if (!settings.contains("clips")) return;
+	std::erase(settings.at("clips").get_ref<Json::array_t&>(), id);
+	if (settings.at("clips").empty()) settings.erase("clips");
+	Reset();
+	Resolve();
+}
+
+void ComponentAnimator::Refresh(GameObject* root, const std::string& asset)
+{
+	if (ComponentAnimator* animator = root->GetComponent<ComponentAnimator>(ANIMATOR))
+	{
+		const Json& settings = animator->settings;
+		bool used = settings.value("model", "") == asset;
+		if (settings.contains("clips"))
+		{
+			const Json& clips = settings.at("clips");
+			used |= std::find(clips.begin(), clips.end(), asset) != clips.end();
+		}
+		if (settings.contains("sources"))
+		{
+			for (const Json& source : settings.at("sources")) used |= source.value("model", "") == asset;
+		}
+		if (used) animator->Reset();
+	}
+	for (GameObject* child : root->children) Refresh(child, asset);
 }
 
 std::vector<Animation::Pose> ComponentAnimator::PoseAt(float seconds) const
@@ -284,81 +285,14 @@ void ComponentAnimator::Preview(const std::string& bone, const Animation::Pose& 
 	Evaluate();
 }
 
-void ComponentAnimator::KeyPose(const std::string& bone, const Animation::Pose& pose)
-{
-	using namespace Animation;
-	if (!rig || !rig->Find(current)) return;
-	int index = rig->Index(bone);
-	if (index < 0) return;
-	float t = time;
-	auto* clip = rig->Find(current);
-	auto& edit = settings["edits"][current];
-	edit["name"] = current;
-	edit["length"] = clip->length;
-	auto& keys = edit["bones"][bone];
-	auto append = [&](float seconds, const Pose& value)
-	{
-		auto angles = MathGeoLibUtilities::ToEulerDegrees(value.rotation);
-		auto vector = [](float3 v) { return Json::array({v.x, v.y, v.z}); };
-		keys.push_back({{"time", seconds}, {"position", vector(value.position)}, {"rotation", vector(angles)},
-			{"scale", vector(value.scale)}, {"mode", "Linear"}});
-	};
-	if (!keys.is_array())
-	{
-		keys = Json::array();
-		std::vector<float> times;
-		for (auto& track : clip->tracks)
-		{
-			if (track.bone != index) continue;
-			for (auto& k : track.positions) times.push_back(k.time);
-			for (auto& k : track.scales) times.push_back(k.time);
-			for (auto& k : track.rotations) times.push_back(k.time);
-		}
-		std::ranges::sort(times);
-		times.erase(std::unique(times.begin(), times.end()), times.end());
-		std::vector<Pose> values;
-		for (float seconds : times)
-		{
-			rig->Sample(*clip, seconds, values);
-			append(seconds, values[index]);
-		}
-	}
-	auto& frames = keys.get_ref<Json::array_t&>();
-	std::erase_if(frames, [t](auto& key) { return fabsf(float(key.at("time")) - t) < .0001f; });
-	append(t, pose);
-	std::ranges::sort(frames, [](const Json& a, const Json& b) { return a.at("time") < b.at("time"); });
-	Rebuild();
-}
-
-void ComponentAnimator::Rebuild()
-{
-	const auto clip = current;
-	const float seconds = time;
-	const bool repeat = loop;
-	Reset();
-	Resolve();
-	if (!rig || !rig->Find(clip)) return;
-	Play(clip, 0, repeat);
-	Seek(seconds);
-}
-
 Animation::Json ComponentAnimator::ExportAsset(const std::string& extension, size_t slot) const
 {
 	if (!rig) throw std::invalid_argument("Choose a rig first.");
-	if (extension == ".skeleton" || extension == ".animation")
+	if (extension == ".skeleton")
 	{
 		Animation::Rig source;
 		source.bones = rig->bones;
-		if (extension == ".skeleton") return {{"skeleton", source.Write()}};
-		auto* clip = rig->Find(current);
-		if (!clip) throw std::invalid_argument("Choose a clip first.");
-		source.clips.push_back(*clip);
-		Json markers = Json::array();
-		for (auto& marker : settings.at("events"))
-		{
-			if (marker.at("clip") == current) markers.push_back(marker);
-		}
-		return {{"take", source.Write()}, {"events", std::move(markers)}};
+		return {{"skeleton", source.Write()}};
 	}
 	if (extension == ".bonemask")
 	{
@@ -385,32 +319,12 @@ Animation::Json ComponentAnimator::ExportAsset(const std::string& extension, siz
 void ComponentAnimator::ApplyAsset(const std::string& extension, const Json& asset, size_t slot)
 {
 	if (!asset.is_object()) throw std::invalid_argument("Invalid animation asset.");
-	auto next = settings;
-	std::string preview;
-	if (extension == ".animation" || extension == ".skeleton")
+	Json next = settings;
+	if (extension == ".skeleton")
 	{
-		bool take = extension == ".animation";
-		auto source = Animation::Rig::Read(asset.at(take ? "take" : "skeleton"));
-		if (source.bones.empty() || !source.skins.empty() || source.clips.size() != (take ? 1 : 0))
-			throw std::invalid_argument("Expected a skeleton or a single clip.");
-		if (take)
-		{
-			preview = source.clips.front().name;
-			if (preview.empty()) throw std::invalid_argument("Name the clip before saving.");
-			next["takes"][preview] = source.Write();
-			if (next.contains("edits")) next.at("edits").erase(preview);
-			if (next.at("clip") == "") next["clip"] = preview;
-			auto& events = next.at("events").get_ref<Json::array_t&>();
-			std::erase_if(events, [&](const Json& marker) { return marker.at("clip") == preview; });
-			for (auto& marker : asset.at("events"))
-			{
-				if (marker.at("clip") != preview) throw std::invalid_argument("Marker belongs to a different take.");
-				events.push_back(marker);
-			}
-			source.clips.clear();
-		}
-		if (next.at("model") == "" && (!take || !next.contains("skeleton"))) next["skeleton"] = source.Write();
-		else if (!take) next["reference"] = source.Write();
+		const Animation::Rig source = Animation::Rig::Read(asset.at("skeleton"));
+		if (source.bones.empty() || !source.skins.empty() || !source.clips.empty()) throw std::invalid_argument("Expected a skeleton.");
+		next[next.at("model") == "" ? "skeleton" : "reference"] = source.Write();
 	}
 	else if (extension == ".bonemask")
 	{
@@ -443,7 +357,6 @@ void ComponentAnimator::ApplyAsset(const std::string& extension, const Json& ass
 		settings = std::move(next);
 		Load();
 		if (!rig) throw std::invalid_argument("Choose a compatible rig.");
-		if (!preview.empty()) Play(preview, 0, loop);
 	}
 	catch (...)
 	{

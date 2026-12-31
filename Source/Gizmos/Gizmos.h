@@ -51,11 +51,15 @@ namespace Gizmos
 	};
 
 	void Begin(Camera& camera, float2 origin, float2 size, bool hovered, bool game = false, bool frozen = false);
+	// A view inside an editor window. Its shapes and handles stay apart from those of the Scene and the Game.
+	void BeginPanel(Camera& camera, float2 origin, float2 size, bool hovered);
 	void End();
 	bool CapturesMouse();
 	void ClearGame();
 	bool HasGeometry(bool game = false);
 	void Render(bool game = false);
+	// Draws the shapes of the panel into the target that is open.
+	void RenderPanel();
 	void Shutdown();
 	void Reset();
 
@@ -67,7 +71,7 @@ namespace Gizmos
 			Camera* camera = nullptr;
 			float4x4 projection;
 			float2 origin, size;
-			bool hovered = false, claimed = false, game = false, frozen = false;
+			bool hovered = false, claimed = false, game = false, panel = false, frozen = false;
 			unsigned active = 0, sequence = 0;
 			bool submitted = false;
 		};
@@ -78,6 +82,7 @@ namespace Gizmos
 		void Triangle(float3 a, float3 b, float3 c);
 		void Mesh(uint32_t geometry, const float4x4& model);
 		void ClearGeometry(bool game);
+		void ClearPanel();
 		void ReleaseAssets(bool game, bool all = true);
 		nlohmann::ordered_json Command(const nlohmann::ordered_json& command);
 	}

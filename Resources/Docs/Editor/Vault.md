@@ -2,7 +2,7 @@
 
 In Project Manager, select **Vault** in the upper-right corner to browse, add, preview and tag local assets. Choose **Back** to return to the project list.
 
-To import assets into a project, open it and choose **View > Development > Vault**. Vault shows the local files in `Documents\Lightsteam\Vault` across projects. **Ember's Vault** in [Ember Chat](Ember-Chat.md) holds conversation files for the current project.
+To import assets into a project, open it and choose **Panels > Vault**. Vault shows the local files in `Documents\Lightsteam\Vault` across projects. **Ember's Vault** in [Ember Chat](Ember-Chat.md) holds conversation files for the current project.
 
 ## Add and find assets
 
@@ -104,8 +104,8 @@ For one selected model or clip, choose the import mode below the preview before 
 | **Complete asset** | The source model with its animation and dependencies. Vault bundles external glTF data into the project copy. |
 | **Model only** | A GLB with the mesh hierarchy, materials and skinning, without clips. |
 | **Visible objects** | A GLB with just the visible objects and their supporting hierarchy. |
-| **Selected clip** | One native `.animation` file for the active take. |
-| **All clips** | A separate `.animation` file for each take. |
+| **Selected clip** | One native `.lsanim` file for the active take. |
+| **All clips** | A separate `.lsanim` file for each take. |
 | **Skeleton only** | A native `.skeleton` file with the bone hierarchy and rest pose. |
 
 Preview mesh choices, playback controls and texture visibility affect only the preview. **Model only** and **Visible objects** include manually assigned texture maps. Use these modes to bring an OBJ into the Library as a GLB.

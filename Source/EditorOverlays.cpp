@@ -75,27 +75,35 @@ bool EditorOverlays::RadialOpen() const
 	return radialOpen;
 }
 
-EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool inspector, bool emberOpen,
+EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool overScene, bool find, bool inspector, bool emberOpen,
 	bool library, WindowAIChat& chat, bool importing)
 {
 	constexpr const char* popup = "##SceneRadial";
-	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const ImVec2 mouse = ImGui::GetMousePos();
 	const ImGuiIO& io = ImGui::GetIO();
-	const bool pressed = ImGui::IsKeyChordPressed(ImGuiKey_Space);
+	const bool space = ImGui::IsKeyChordPressed(ImGuiKey_Space);
+	const bool function = ImGui::IsKeyChordPressed(ImGuiKey_F1);
+	const bool pressed = space || function;
 	const bool opening = !ImGui::IsPopupOpen(popup);
 	radialOpen = false;
 	if (opening)
 	{
+		const ImGuiViewport* hovered = ImGui::GetCurrentContext()->MouseViewport;
 		const bool typing = (io.WantTextInput || ImGui::IsAnyItemActive()) && !chat.YieldsSpace();
-		if (!allowOpen || !pressed || typing || io.AppFocusLost ||
+		const bool requested = function || (space && overScene && !typing);
+		if (!allowOpen || !requested || io.AppFocusLost ||
 			ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup) ||
-			!ImRect(viewport->Pos, viewport->Pos + viewport->Size).Contains(mouse)) return Tool::None;
+			!hovered || !ImRect(hovered->Pos, hovered->Pos + hovered->Size).Contains(mouse)) return Tool::None;
+		openedBy = function ? ImGuiKey_F1 : ImGuiKey_Space;
+		openedIn = hovered->ID;
 		holding = true;
 		pressedAt = ImGui::GetTime();
 		anchor = mouse;
 		ImGui::OpenPopup(popup);
 	}
+	// An asset editor can have a platform window of its own.
+	const ImGuiViewport* viewport = ImGui::FindViewportByID(openedIn);
+	if (!viewport) viewport = ImGui::GetMainViewport();
 
 	// Capture outside clicks without creating a movable tool or a separate platform window.
 	radialOpen = true;
@@ -115,7 +123,7 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 	const bool cancel = io.AppFocusLost || !ImGui::IsMousePosValid() || ImGui::IsMouseClicked(ImGuiMouseButton_Right) ||
 		ImGui::IsKeyPressed(ImGuiKey_Escape, false) || (!opening && pressed) ||
 		ImGui::IsKeyPressed(ImGuiKey_F5, false) || ImGui::IsKeyPressed(ImGuiKey_F8, false);
-	const bool released = holding && !ImGui::IsKeyDown(ImGuiKey_Space);
+	const bool released = holding && !ImGui::IsKeyDown(openedBy);
 	if (released) holding = false;
 	const bool tap = released && selected == Tool::None && ImGui::GetTime() - pressedAt < .24;
 	if (cancel || click || (released && !tap))
@@ -141,11 +149,10 @@ EditorOverlays::Tool EditorOverlays::Radial(bool allowOpen, bool find, bool insp
 	return Tool::None;
 }
 
-void EditorOverlays::Console(WindowConsole& console, float topInset, float rightInset)
+void EditorOverlays::Console(WindowConsole& console, const ImRect& room)
 {
-	const auto* viewport = ImGui::GetMainViewport();
-	const ImVec2 origin = viewport->Pos + ImVec2(ImGui::GetFontSize(), topInset + ImGui::GetFontSize());
-	console.DrawMessages(origin, (viewport->Size.x - rightInset) * .55f);
+	const ImVec2 origin = room.Min + ImVec2(ImGui::GetFontSize(), ImGui::GetFontSize());
+	console.DrawMessages(origin, room.GetWidth() * .55f);
 }
 
 int EditorOverlays::OverlayFlags() const
@@ -157,12 +164,11 @@ int EditorOverlays::OverlayFlags() const
 	return flags;
 }
 
-bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float rightInset)
+bool EditorOverlays::EmberNotice(WindowAIChat& chat, const ImRect& room)
 {
 	const auto* pending = chat.PendingRequest();
 	if (!pending && (chat.noticeUntil <= ImGui::GetTime() || chat.notice.empty())) return false;
-	const auto* viewport = ImGui::GetMainViewport();
-	if (viewport->Size.x < 1 || viewport->Size.y < 1) return false;
+	if (room.GetWidth() < 1 || room.GetHeight() < 1) return false;
 	std::string title = chat.notice;
 	if (pending)
 	{
@@ -172,10 +178,10 @@ bool EditorOverlays::EmberNotice(WindowAIChat& chat, float topInset, float right
 	}
 
 	const float em = ImGui::GetFontSize();
-	const float width = ImMin(ImGui::CalcTextSize(title.c_str()).x + em * 3.8f, viewport->Size.x * .39f);
+	const float width = ImMin(ImGui::CalcTextSize(title.c_str()).x + em * 3.8f, room.GetWidth() * .39f);
 	const ImVec2 size(width, em * 2.45f);
-	const auto pos = viewport->Pos + ImVec2(ImMax(0.f, viewport->Size.x - width - em - rightInset), topInset + em);
-	ImGui::SetNextWindowViewport(viewport->ID);
+	const ImVec2 pos(ImMax(room.Min.x, room.Max.x - width - em), room.Min.y + em);
+	ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 	ImGui::SetNextWindowPos(pos);
 	ImGui::SetNextWindowSize(size);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));

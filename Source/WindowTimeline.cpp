@@ -47,7 +47,7 @@ void WindowAnimation::Timeline(ComponentDirector& director)
 	auto& tracks = data.at("tracks");
 	float t = director.time;
 	addMenu.Button("Add track");
-	addMenu.Draw("Track", [this, &tracks, t, length] { return Addable(tracks, t, length); });
+	addMenu.Draw([this, &tracks, t, length] { return Addable(tracks, t, length); });
 	ImGui::SameLine();
 	if (ImGui::Button(preview ? "Pause" : "Preview")) preview = !preview;
 	ImGui::SameLine();

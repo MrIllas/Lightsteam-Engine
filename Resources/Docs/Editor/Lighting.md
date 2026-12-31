@@ -1,6 +1,6 @@
 # Lighting
 
-Open **View > Rendering > Lighting**. A new Standard 3D project starts with
+Open **Panels > Lighting**. A new Standard 3D project starts with
 `Assets/Scenes/Main.lighting`. The scene references it by asset ID. The sky, ambient
 color, environment intensity, sun selection and fog live in that file. Lights and
 local reflection probes are scene objects with transforms.

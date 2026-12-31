@@ -192,14 +192,14 @@ void EditorStatusBar::DrawTasks(float room)
 	}
 }
 
-float EditorStatusBar::DrawTaskList(ImVec2 inset)
+float EditorStatusBar::DrawTaskList(const ImRect& view)
 {
 	if (!tasksOpen) return 0;
 	const ImGuiViewport* viewport = ImGui::GetMainViewport();
 	const float em = ImGui::GetFontSize();
 	const float row = ImGui::GetFrameHeight() + 4;
 	const float margin = 8;
-	const ImVec2 room = viewport->WorkSize - inset;
+	const ImVec2 room = view.GetSize();
 	const float available = room.y - SceneToolbar::Height() - 2 * margin;
 	if (available < 2 * row || room.x < 14 * em) return 0;
 
@@ -208,7 +208,7 @@ float EditorStatusBar::DrawTaskList(ImVec2 inset)
 	const float width = ImMin(26 * em, room.x - 2 * margin);
 	const float height = ImMin(row * (1 + ImClamp(int(jobs.size()), 1, 8)) + 4, available * .5f + row);
 	const ImVec2 box(width, height);
-	const ImVec2 pos = viewport->WorkPos + room - box - ImVec2(margin, margin);
+	const ImVec2 pos = view.Max - box - ImVec2(margin, margin);
 	ImGui::SetNextWindowViewport(viewport->ID);
 	ImGui::SetNextWindowPos(pos);
 	ImGui::SetNextWindowSize(box);

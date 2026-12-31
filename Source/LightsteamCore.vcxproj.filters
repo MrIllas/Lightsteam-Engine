@@ -494,6 +494,9 @@
     <ClCompile Include="Resource.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
+    <ClCompile Include="ResourceAnimation.cpp">
+      <Filter>Source\Data\Resources</Filter>
+    </ClCompile>
     <ClCompile Include="ResourceMaterial.cpp">
       <Filter>Source\Data\Resources</Filter>
     </ClCompile>
@@ -1159,6 +1162,9 @@
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
     <ClInclude Include="ResourceMesh.h">
+      <Filter>Header\Data\Resources</Filter>
+    </ClInclude>
+    <ClInclude Include="ResourceAnimation.h">
       <Filter>Header\Data\Resources</Filter>
     </ClInclude>
     <ClInclude Include="ResourceModel.h">

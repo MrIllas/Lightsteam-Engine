@@ -1,4 +1,5 @@
 #include "EditorLayouts.h"
+#include "EditorWorkspace.h"
 #include "GameConfig.h"
 #include "PanelMaximizer.h"
 #include "ProjectCatalog.h"
@@ -94,7 +95,7 @@ void EditorLayouts::Save(const std::string& title, const std::vector<Window*>& w
 	layout.docking = CaptureDocking();
 	for (const auto* window : windows)
 	{
-		if (window->enabled) layout.panels.insert(window->name);
+		if (window->enabled && !window->Backdrop()) layout.panels.insert(window->name);
 	}
 	auto next = presets;
 	next[title] = std::move(layout);
@@ -133,16 +134,19 @@ void EditorLayouts::Apply(const std::vector<Window*>& windows, PanelMaximizer& m
 		// ImGui replaces the dock tree here. Never invalidate a window during its Update.
 		if (pending->empty())
 		{
+			EditorWorkspace::ResetDocking();
 			for (Window* panel : windows)
 			{
 				ImGui::ClearWindowSettings(panel->name.c_str());
 				panel->tabBarHidden = false;
+				panel->ResetLayout();
 			}
 		}
 		else ImGui::LoadIniSettingsFromMemory(layout.docking.data(), layout.docking.size());
 		for (Window* window : windows)
 		{
-			window->enabled = window == keepOpen || layout.panels.contains(window->name);
+			if (window->Backdrop()) continue;
+			window->enabled = window == keepOpen || window->Unsaved() || layout.panels.contains(window->name);
 			window->keepFocus = window->enabled;
 		}
 		ImGui::MarkIniSettingsDirty();

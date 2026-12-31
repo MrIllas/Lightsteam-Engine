@@ -520,8 +520,19 @@ void WindowLibrary::SynchronizeScripts()
 	}
 }
 
+bool WindowLibrary::Entry::IsClip() const
+{
+	return type == FileType::Clip || (item && item->path.ends_with(".lsanim"));
+}
+
 void WindowLibrary::OpenEntry(const Entry& entry)
 {
+	// Clips of read-only packages open too. The Animation window can copy them.
+	if (entry.IsClip())
+	{
+		EditorProperties::Instance()->openClip(entry.item->resUuid, entry.part, nullptr);
+		return;
+	}
 	if (entry.folder.ReadOnly() && entry.type != FileType::Folder)
 	{
 		if (entry.Path().starts_with(RenderingPackage::root))
@@ -862,10 +873,12 @@ void WindowLibrary::RightClickMenu(const Entry& entry, bool tree)
 		: ImGui::BeginPopupContextItem("LibraryMenu", flags);
 	if (!open) return;
 
-	auto options = entry.options;
+	FileOptions options = entry.options;
+	options.canOpen = entry.CanOpen();
 	if (entry.folder.ReadOnly())
 	{
-		options.canOpen = entry.type == FileType::Folder || (entry.item && entry.Path().starts_with(RenderingPackage::root));
+		options.canOpen = entry.type == FileType::Folder || entry.IsClip() ||
+			(entry.item && entry.Path().starts_with(RenderingPackage::root));
 		options.canCreate = options.canRename = options.canDelete = false;
 	}
 	if (options.canOpen && ImGui::MenuItem("Open")) OpenEntry(entry);

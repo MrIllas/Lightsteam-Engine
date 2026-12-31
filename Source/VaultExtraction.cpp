@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "VaultExtraction.h"
 #include "VaultModel.h"
+#include "AnimationEdit.h"
 #include "AssetVault.h"
 #include "GameConfig.h"
 #include <algorithm>
@@ -400,8 +401,7 @@ namespace AssetVault
 		if (options.mode != ExtractMode::Clip) throw std::runtime_error("Choose one clip, model or skeleton to extract.");
 		const auto* clip = rig.Find(options.clip);
 		if (!clip) throw std::runtime_error("Animation clip not found: " + options.clip);
-		result.clips.push_back(*clip);
-		return Animation::Json{{"take", result.Write()}, {"events", Animation::Json::array()}}.dump(4);
+		return Animation::WriteTake(rig.bones, *clip).dump(4);
 	}
 
 	std::string GltfInputs(const fs::path& root, const fs::path& source, std::map<std::string, std::string>& inputs, bool pack)

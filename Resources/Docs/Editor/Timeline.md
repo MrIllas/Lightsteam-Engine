@@ -1,6 +1,6 @@
 # Timeline
 
-Use **View > Development > Timeline** to coordinate several scene objects. Select
+Use **Editors > Timeline** to coordinate several scene objects. Select
 a node and add a Director. Choose the sequence duration in seconds. Add a track and
 drop a Hierarchy node on its row to bind it. An empty binding uses the Director's node.
 

@@ -26,6 +26,7 @@ struct ModelRequest
 	{
 		std::string id, path;
 		std::filesystem::path disk;
+		nlohmann::ordered_json clipEdits; // Only models have them.
 	};
 
 	static bool Supports(const Resource& resource);

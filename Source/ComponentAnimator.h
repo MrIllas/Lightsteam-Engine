@@ -16,7 +16,11 @@ public:
 
 	void Resolve();
 	void Reset();
-	void Rebuild();
+	// Loads the animation again in every object that uses the model or clip.
+	static void Refresh(GameObject* root, const std::string& asset);
+	// Clips stay in their own file. Characters only keep the ID, so all of them follow its changes.
+	void LinkClip(const std::string& id);
+	void UnlinkClip(const std::string& id);
 	Json ExportAsset(const std::string& extension, size_t slot = 0) const;
 	void ApplyAsset(const std::string& extension, const Json& asset, size_t slot = 0);
 
@@ -34,7 +38,6 @@ public:
 
 	Animation::Pose LocalPose(int index) const;
 	std::vector<Animation::Pose> PoseAt(float seconds) const;
-	void KeyPose(const std::string& bone, const Animation::Pose& pose);
 	void Preview(const std::string& bone, const Animation::Pose& pose);
 
 	void ApplyMotion(GameObject* root, float delta);
@@ -79,10 +82,6 @@ public:
 	std::vector<uint8_t> boneMask;
 	float evaluationMs = 0;
 
-	// Editor preview
-	bool drawBones = false, onion = false, editBone = false;
-	std::string selectedBone;
-
 private:
 	std::map<int, VisualPose> heldPoses;
 	float previousTime = 0;
@@ -99,10 +98,14 @@ private:
 	float3 warpTarget = float3::zero;
 	// Project file whose animation data could not be used.
 	std::string rejected;
+	// Tells when a linked clip appeared, was replaced or was deleted.
+	uint64_t linkStamp = 0, linkLookup = 0;
 	// Layers keep their own clock while the base clip loops or changes.
 	double layerTime = 0;
 	void Load();
-	void RebuildClips();
+	void AddClips();
+	std::vector<std::shared_ptr<const Animation::Rig>> LinkedClips() const;
+	uint64_t LinkStamp() const;
 	void SetTime(float seconds);
 	void Sample();
 	void Transition();

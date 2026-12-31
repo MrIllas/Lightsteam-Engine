@@ -76,7 +76,7 @@ void WindowAnimation::Graph(ComponentAnimator& animator)
 		animator.Evaluate();
 		animator.events.clear();
 	}
-	else if (GameTime::IsStopped() && ImGui::IsAnyItemActive() && !animator.editBone)
+	else if (GameTime::IsStopped() && ImGui::IsAnyItemActive())
 	{
 		animator.TrackTargets(SceneProperties::Instance()->root);
 		animator.Seek(animator.time);

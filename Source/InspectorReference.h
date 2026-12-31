@@ -58,6 +58,8 @@ namespace Inspector
 	bool CollectionField(Json& value, const Json& objects, const Json& element);
 	// A button that picks an asset, or takes one that is dropped on it. Returns the ID once.
 	std::string AssetButton(const char* label, RESOURCE_TYPE type, const FieldOptions& options = {});
+	// An asset button for .lsanim files.
+	std::string ClipButton(const char* label);
 
 	PickerItem NodeItem(const GameObject& node);
 	// The nodes that a joint of these owners can connect to.

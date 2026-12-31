@@ -197,7 +197,7 @@ namespace
 		{
 			if (static_cast<unsigned char>(ch) < 32 || std::string_view("\\/:*?\"<>|").contains(ch)) ch = '_';
 		}
-		return stem + (label.empty() ? "" : "_" + label) + (animation ? ".animation" : ".glb");
+		return stem + (label.empty() ? "" : "_" + label) + (animation ? ".lsanim" : ".glb");
 	}
 
 	bool IsGltf(const std::string& path)
@@ -290,7 +290,7 @@ void WindowVault::StartImport(const Paths& files, const std::string& target, con
 			else path = SourcePath(key);
 			auto& item = catalog.Data().files.at(path);
 			// Reimport the previously registered resource, regardless of the current preview mode.
-			if (!filename.empty() && ModelFile(path) && Extension(filename) == ".animation")
+			if (!filename.empty() && ModelFile(path) && Extension(filename) == ".lsanim")
 			{
 				options.mode = ExtractMode::Clip;
 				options.clip = ClipName(key);

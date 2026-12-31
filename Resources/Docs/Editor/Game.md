@@ -1,6 +1,6 @@
 # Game
 
-**View > Scene & Game > Game** shows the combined screen output. Select a camera and check **Main Camera** in its Inspector or use **Configuration > Diagnostics > Game**. A build scene requires one active main camera, unless it only shows an **Overlay** [Canvas](Game-UI.md#choose-a-canvas). Changing the main camera during Play lasts until Stop.
+**Game** shows the combined screen output while you play. Select a camera and check **Main Camera** in its Inspector or use **Configuration > Diagnostics > Game**. A build scene requires one active main camera, unless it only shows an **Overlay** [Canvas](Game-UI.md#choose-a-canvas). Changing the main camera during Play lasts until Stop.
 
 ## Cameras
 
@@ -23,6 +23,10 @@ to follow the selection again. Drag the upper-left corner to resize the preview.
 that camera alone. Expand **Statistics** in the Inspector to inspect visibility and draw counts.
 
 For split screen, set **Viewport Rect** to (0, 0, 0.5, 1) on the main camera and (0.5, 0, 0.5, 1) on a second **Always** camera. For a minimap, use **Orthographic**, a higher **Depth**, and (0.75, 0, 0.25, 0.25). **Culling Mask** uses Project Settings layer names. Screen HUD drawing runs once over the composition.
+
+## Aspect ratio
+
+Press **F3** and choose **Game Aspect Ratio** to try the game at another aspect ratio or at a fixed resolution. **Free Aspect** fills the available space. The same popup shows the UI draw counts and, while you edit the scene, its cameras.
 
 ## Polyx
 
@@ -83,7 +87,7 @@ geometry fills gaps. Check doorways and thin railings during a pan. See
 
 ## Skyboxes
 
-Open [View > Rendering > Lighting](Lighting.md) to choose the scene sky. Create a **Skybox** in the Library to use a panorama or six faces. With zero rotation the front face points toward −Z, right toward +X and top toward +Y. Use **Clear Flags > Skybox** on cameras that should draw it. For independent skies on a portrait or camera feed, enable **Override Scene Lighting**.
+Open [Panels > Lighting](Lighting.md) to choose the scene sky. Create a **Skybox** in the Library to use a panorama or six faces. With zero rotation the front face points toward −Z, right toward +X and top toward +Y. Use **Clear Flags > Skybox** on cameras that should draw it. For independent skies on a portrait or camera feed, enable **Override Scene Lighting**.
 
 ## Camera feeds
 
@@ -101,7 +105,7 @@ A [texture generator](../API/RenderTexture.md#generator) takes exclusive ownersh
 
 ## Playback controls
 
-The controls are in the middle of the toolbar below the menu, and in the **Play** menu.
+The controls are in the middle of the toolbar below the menu, and in the Command Palette (**F3**).
 
 | Control | Key | Effect |
 | --- | --- | --- |

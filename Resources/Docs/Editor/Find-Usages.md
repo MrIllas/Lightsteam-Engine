@@ -1,7 +1,7 @@
 # Find Usages
 
 Right-click an asset in the [Library](Library.md) and choose **Find Usages**. Reopen the panel
-from **View > Development > Find Usages**. Use **Refresh** to check again after making edits.
+from **Panels > Find Usages**. Use **Refresh** to check again after making edits.
 
 1. Start with a texture. Choose **Show in Library** on a material result to inspect it.
 2. Choose **Find Usages** on that result to see which nodes use the material. **Back** returns

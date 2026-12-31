@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "ModelStage.h"
+#include "AnimationEdit.h"
 #include "AnimationPose.h"
 #include "BackgroundJobManager.h"
 #include "ComponentAnimator.h"
@@ -23,7 +24,9 @@ namespace
 {
 	ModelRequest::File FileOf(const Resource& resource, const std::string& path)
 	{
-		return {resource.GetUUID(), path, std::filesystem::absolute(Projects::FromUtf8(path))};
+		ModelRequest::File file{resource.GetUUID(), path, std::filesystem::absolute(Projects::FromUtf8(path))};
+		if (const ResourceModel* model = dynamic_cast<const ResourceModel*>(&resource)) file.clipEdits = model->ClipEdits();
+		return file;
 	}
 
 	Json Parse(const ModelRequest::File& file)
@@ -133,7 +136,7 @@ bool ModelRequest::Supports(const Resource& resource)
 		case RESOURCE_TYPE::ANIMATION_DATA:
 		{
 			const std::string extension = Ember::Extension(resource.GetAssetsFile());
-			return extension == ".animation" || extension == ".skeleton";
+			return extension == ".lsanim" || extension == ".skeleton";
 		}
 	}
 	return false;
@@ -216,7 +219,10 @@ ModelData ModelData::Read(const ModelRequest& request)
 		{
 			const Json model = Parse(file);
 			Rig& rig = data.rigs[file.id];
-			if (model.contains("Animation")) rig = std::make_shared<Animation::Rig>(Animation::Rig::Read(model.at("Animation")));
+			if (!model.contains("Animation")) continue;
+			Animation::Rig source = Animation::Rig::Read(model.at("Animation"));
+			Animation::ApplyEdits(source, file.clipEdits);
+			rig = std::make_shared<Animation::Rig>(std::move(source));
 		}
 		return data;
 	}
@@ -232,7 +238,10 @@ ModelData ModelData::Read(const ModelRequest& request)
 		throw std::runtime_error("No animation data in this file.");
 	}
 
-	Animation::Rig rig = Animation::Rig::Read(file.at(section));
+	Animation::Rig rig;
+	if (request.kind == ModelRequest::Kind::Take) rig = Animation::ReadTake(file);
+	else rig = Animation::Rig::Read(file.at(section));
+	Animation::ApplyEdits(rig, request.source.clipEdits);
 	for (const Animation::Clip& clip : rig.clips) data.clips.push_back(clip.name);
 	if (!data.clips.empty()) data.clip = data.clips.front();
 	ForEachComponent(data.rows, ANIMATOR, [&](Json& component)

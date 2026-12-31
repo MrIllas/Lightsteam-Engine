@@ -27,8 +27,11 @@ public:
 
 	// Call Button, Open and Draw with the same ImGui ID stack.
 	bool Button(const char* label, float width = 0);
+	// Draws a + after the last tab. Call it between BeginWindowTabBar and DockNodeEndAmendTabBar.
+	// The popup belongs to the window, so call Open after them when this returns true.
+	bool TabButton(const ImGuiTabBar& bar);
 	void Open();
-	void Draw(const char* title, const std::function<Entries()>& collect);
+	void Draw(const std::function<Entries()>& collect);
 
 private:
 	struct Row
@@ -46,8 +49,9 @@ private:
 	const Entry* Navigate(const std::vector<Row>& rows);
 	const Entry* Activate(const Row& row);
 	void Back();
-	const Entry* DrawPages(const char* title, const Entries& entries, bool& finished);
-	void DrawTitle(const std::string& title, bool canReturn);
+	const Entry* DrawPages(const Entries& entries, bool& finished);
+	// The name of the open category. A click returns to the page before it.
+	void DrawBackButton(const std::string& name);
 	const Entry* DrawRows(const std::vector<Row>& rows, bool current);
 	bool DrawRow(const Row& row) const;
 

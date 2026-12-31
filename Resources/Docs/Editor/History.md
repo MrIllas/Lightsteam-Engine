@@ -1,6 +1,6 @@
 # History
 
-**View > Development > History** undoes changes, shows what happened in the project and restores deleted assets.
+**Panels > History** undoes changes, shows what happened in the project and restores deleted assets.
 
 ## Undo and redo
 

@@ -11,6 +11,7 @@
 #include "ResourceMesh.h"
 #include "ResourceModel.h"
 #include "SceneFormat.h"
+#include "ShaderValue.h"
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>
@@ -35,6 +36,11 @@ namespace
 AssetPreview::AssetPreview(Json rows)
 {
 	Build(std::move(rows));
+	Prepare();
+}
+
+AssetPreview::AssetPreview() : root(std::make_unique<GameObject>("Preview"))
+{
 	Prepare();
 }
 
@@ -147,10 +153,23 @@ void AssetPreview::Render(Graphics::Handle target, float2 size, const Orbit& orb
 	const float distance = radius * (materialRenderer ? 2.7f : 1.95f);
 	camera.Move(center + offset * (distance / orbit.zoom));
 	camera.LookAt(center);
+	Render(target, size, camera);
+}
+
+void AssetPreview::Render(Graphics::Handle target, float2 size, Camera& view, const std::function<void()>& overlay)
+{
+	const float4 background = ShaderValues::ToLinear(view.options.background);
 	Graphics::BeginTarget(target);
 	try
 	{
-		Renderer::Draw(camera, size, scene, visible);
+		Graphics::Viewport(0, 0, int(size.x), int(size.y), background.ptr(), true);
+		Renderer::Draw(view, size, scene, visible);
+		if (overlay)
+		{
+			Graphics::Viewport(0, 0, int(size.x), int(size.y), nullptr, false);
+			Graphics::SetView(Renderer::DescribeView(view, size, scene));
+			overlay();
+		}
 	}
 	catch (...)
 	{

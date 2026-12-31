@@ -175,16 +175,13 @@ bool ModuleCamera3D::AlignToView(ComponentTransform& transform, const Frustum& v
 	return true;
 }
 
-void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
+void ModuleCamera3D::Navigate(Camera& camera, float height, const float3* pivot, bool locked, float& flySpeed)
 {
-	auto& camera = cProps->editorCamera;
-	auto& f = camera.frustum;
-	auto& io = ImGui::GetIO();
-	auto* selectedGO = sProps->GetSelectedGO();
-	auto* selected = selectedGO ? selectedGO->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
-	auto* input = app->input;
-	const auto right = input->GetMouseButton(SDL_BUTTON_RIGHT);
-	const bool orbit = io.KeyAlt && selected && !locked;
+	CameraLens& f = camera.frustum;
+	const ImGuiIO& io = ImGui::GetIO();
+	ModuleInput* input = app->input;
+	const KEY_STATE right = input->GetMouseButton(SDL_BUTTON_RIGHT);
+	const bool orbit = io.KeyAlt && pivot && !locked;
 	float3 newPos = float3::zero;
 	const float wheel = input->GetMouseZ();
 	if (wheel && (right == KEY_DOWN || right == KEY_REPEAT) && !orbit)
@@ -201,12 +198,12 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 	{
 		f.pos += f.front * (app->fps * (io.KeyShift ? 16.f : 8.f) * wheel);
 	}
-	if (io.MouseDown[2] && camera.renderer && camera.renderer->size.y > 0)
+	if (io.MouseDown[2] && height > 0)
 	{
 		float distance = (camera.reference - f.pos).Dot(f.front);
 		if (distance < .1f) distance = 10.f;
-		float height = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
-		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (height / camera.renderer->size.y);
+		const float extent = f.type == OrthographicFrustum ? f.orthographicHeight : 2 * distance * tanf(f.verticalFov * .5f);
+		newPos += (f.up * io.MouseDelta.y - f.WorldRight() * io.MouseDelta.x) * (extent / height);
 	}
 	if (right == KEY_REPEAT)
 	{
@@ -220,32 +217,42 @@ void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
 		if (!locked && (input->GetMouseXMotion() || input->GetMouseYMotion()))
 		{
 			const float rate = math::DegToRad(orbit ? .25f : .1875f);
-			auto q = Quat::RotateY(input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
+			const Quat q = Quat::RotateY(input->GetMouseXMotion() * rate) * Quat(f.WorldMatrix()) *
 				Quat::RotateX(-input->GetMouseYMotion() * rate);
 			f.front = q.Transform(-float3::unitZ);
 			f.up = q.Transform(float3::unitY);
 			if (orbit)
 			{
-				camera.reference = selected->GetWorldMatrix().Transposed().TranslatePart();
+				camera.reference = *pivot;
 				f.pos = camera.reference - f.front * f.pos.Distance(camera.reference);
 			}
 			else
 			{
-				float distance = f.pos.Distance(camera.reference);
+				const float distance = f.pos.Distance(camera.reference);
 				camera.reference = f.pos + f.front * (distance < .1f ? 10.f : distance);
 			}
 		}
 	}
+	camera.reference += newPos;
+	f.pos += newPos;
+}
+
+void ModuleCamera3D::SceneCameraInput(bool locked, float& flySpeed)
+{
+	Camera& camera = cProps->editorCamera;
+	CameraLens& f = camera.frustum;
+	const ImGuiIO& io = ImGui::GetIO();
+	ModuleInput* input = app->input;
+	GameObject* selectedGO = sProps->GetSelectedGO();
+	ComponentTransform* selected = selectedGO ? selectedGO->GetComponent<ComponentTransform>(TRANSFORM) : nullptr;
+	const float3 pivot = selected ? selected->GetWorldMatrix().Transposed().TranslatePart() : float3::zero;
+	Navigate(camera, camera.renderer ? camera.renderer->size.y : 0, selected ? &pivot : nullptr, locked, flySpeed);
 
 	// Focus
 	if (input->GetKey(SDL_SCANCODE_F) == KEY_DOWN && selectedGO && !io.KeyCtrl && !io.WantTextInput)
 	{
 		if (sProps->focus) sProps->focus();
 	}
-
-	cProps->editorCamera.reference += newPos;
-	cProps->editorCamera.frustum.pos += newPos;
-
 
 	if (input->GetKey(SDL_SCANCODE_G) == KEY_DOWN && selected && !io.KeyCtrl &&
 		!io.WantTextInput && (!sProps->locked || !sProps->locked(selectedGO)))

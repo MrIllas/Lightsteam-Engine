@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ImGui/imgui.h"
+#include "ImGuiUtilities.h"
 
 class WindowAIChat;
 class WindowConsole;
@@ -17,15 +17,19 @@ public:
 		Library
 	};
 
-	Tool Radial(bool allowOpen, bool find, bool inspector, bool emberOpen, bool library, WindowAIChat& chat, bool importing);
+	// F1 opens the wheel in any editor window. Space does the same while the mouse is over the Scene.
+	Tool Radial(bool allowOpen, bool overScene, bool find, bool inspector, bool emberOpen, bool library, WindowAIChat& chat, bool importing);
 	bool RadialOpen() const;
-	void Console(WindowConsole& console, float topInset, float rightInset = 0.f);
-	bool EmberNotice(WindowAIChat& chat, float topInset, float rightInset = 0.f);
+	// Both stay in the upper corners of the room.
+	void Console(WindowConsole& console, const ImRect& room);
+	bool EmberNotice(WindowAIChat& chat, const ImRect& room);
 
 private:
 	int OverlayFlags() const;
 	bool radialOpen = false;
 	bool holding = false;
+	ImGuiKey openedBy = ImGuiKey_None;
+	ImGuiID openedIn = 0;
 	double pressedAt = 0;
 	ImVec2 anchor;
 };

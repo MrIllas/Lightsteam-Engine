@@ -646,6 +646,11 @@ namespace
 				if (type == PARTICLE_EMITTER && patch.contains("material"))
 					patch["material"] = AssetReference(patch.at("material"), {RESOURCE_TYPE::MATERIAL});
 				if (patch.contains("model")) patch["model"] = AssetReference(patch.at("model"), {RESOURCE_TYPE::MODEL});
+				if (patch.contains("clips"))
+				{
+					Require(patch.at("clips").is_array(), "Expected an array.");
+					for (Json& clip : patch.at("clips")) clip = AssetReference(clip, {RESOURCE_TYPE::ANIMATION_DATA});
+				}
 				for (auto key : {"tracks", "events", "states", "transitions", "layers", "constraints", "sources", "motion", "feet"})
 				{
 					if (!patch.contains(key)) continue;
